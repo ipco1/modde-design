@@ -160,7 +160,7 @@ pub struct FontLibrary {
 
 /// The font library of `ctx`, created on first use.
 pub fn library(ctx: &egui::Context) -> Arc<Mutex<FontLibrary>> {
-    let id = egui::Id::new("fc-font-library");
+    let id = egui::Id::unique("fc-font-library");
     ctx.data_mut(|data| data.get_temp_mut_or_insert_with(id, || Arc::new(Mutex::new(FontLibrary::new()))).clone())
 }
 

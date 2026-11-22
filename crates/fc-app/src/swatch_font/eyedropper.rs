@@ -35,7 +35,7 @@ enum Phase {
 type Shared = Arc<Mutex<Phase>>;
 
 fn shared(ctx: &egui::Context) -> Shared {
-    ctx.data_mut(|data| data.get_temp_mut_or_default::<Shared>(Id::new("fc-eyedropper")).clone())
+    ctx.data_mut(|data| data.get_temp_mut_or_default::<Shared>(Id::unique("fc-eyedropper")).clone())
 }
 
 /// The eyedropper button. `owner` tells pickers apart (one per inspector field). Returns the colour picked this
@@ -74,7 +74,7 @@ fn picking_layer(ctx: &egui::Context, phase: &Shared, owner: Id) -> Option<Rgba>
     let screen = ctx.content_rect();
     let mut picked = None;
     let mut is_done = ctx.input(|input| input.key_pressed(Key::Escape));
-    egui::Area::new(Id::new("fc-eyedropper-layer")).order(Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
+    egui::Area::new(Id::unique("fc-eyedropper-layer")).order(Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
         let response = ui.allocate_rect(screen, Sense::click());
         ctx.set_cursor_icon(CursorIcon::Crosshair);
         let Some(pointer) = response.hover_pos() else { return };

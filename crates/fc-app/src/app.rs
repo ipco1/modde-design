@@ -84,6 +84,7 @@ pub struct FrankApp {
     #[expect(dead_code, reason = "empty until phase 2 fills the area; its entry reads it")]
     pub page_editor_ui: page_editor::PageEditorState,
     pub image_viewer_ui: image_viewer::ImageViewerState,
+    pub swatch_font_ui: crate::swatch_font::SwatchFontState,
     pub show_inspector: bool,
     pub show_projects: bool,
     /// Animation clock (kept for animated props; the Motion timeline UI is parked).
@@ -129,6 +130,7 @@ impl FrankApp {
             clipboard_ui: clipboard::ClipboardState::default(),
             page_editor_ui: page_editor::PageEditorState::default(),
             image_viewer_ui: image_viewer::ImageViewerState::default(),
+            swatch_font_ui: crate::swatch_font::SwatchFontState::default(),
             show_inspector: false,
             show_projects: true,
             time: 0.0,
@@ -319,6 +321,7 @@ impl eframe::App for FrankApp {
         import::handle_os_drops(self, &ctx);
         import::poll(self, &ctx);
         remote::poll(self, &ctx);
+        crate::swatch_font::poll(self, &ctx);
 
         if self.show_projects {
             egui::Panel::left("projects")
