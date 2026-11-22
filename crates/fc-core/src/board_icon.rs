@@ -225,6 +225,37 @@ pub const LIBRARY: &[LibraryIcon] = &[
     LibraryIcon { name: "handshake", words: &["partners", "partner", "deal", "agreement", "socios", "acuerdo"] },
 ];
 
+/// What the icon picker offers for a board name and a search (`board_icon_suggest`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct IconChoices {
+    /// Library icons that match the whole name, best first. The first one is the automatic icon.
+    pub suggested: Vec<String>,
+    /// For each word of the name that matches something, the icons for that word alone.
+    pub per_word: Vec<WordIcons>,
+    /// Letters and numbers from the name, usable as `{"type": "initials", "text": ...}`.
+    pub initials: Vec<String>,
+    /// Library icons that match the search (empty without one).
+    pub search_results: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WordIcons {
+    pub word: String,
+    pub icons: Vec<String>,
+}
+
+impl IconChoices {
+    pub fn of(name: &str, query: &str) -> IconChoices {
+        let owned = |names: Vec<&'static str>| names.into_iter().map(str::to_owned).collect();
+        IconChoices {
+            suggested: owned(suggest(name)),
+            per_word: per_word(name).into_iter().map(|(word, icons)| WordIcons { word, icons: owned(icons) }).collect(),
+            initials: initials(name),
+            search_results: owned(search(query)),
+        }
+    }
+}
+
 /// The icon to show for a board with this icon setting, name and kind.
 pub fn resolve(icon: &CardIcon, name: &str, kind: BoardKind) -> ShownIcon {
     match icon {
@@ -412,6 +443,16 @@ mod tests {
         assert_eq!(initials("2024"), vec!["2024".to_owned()]);
         assert!(initials("Call 5551234567").iter().all(|text| text.len() <= 2), "long numbers are left out");
         assert!(initials("  ").is_empty());
+    }
+
+    #[test]
+    fn the_picker_choices_list_every_source() {
+        let choices = IconChoices::of("Haunted cellar 2", "cat");
+        assert_eq!(choices.suggested.first().map(String::as_str), Some("ghost"));
+        assert!(choices.per_word.iter().any(|row| row.word == "cellar" && row.icons.contains(&"stairs".to_owned())));
+        assert!(choices.initials.contains(&"HC".to_owned()));
+        assert!(choices.search_results.contains(&"cat".to_owned()));
+        assert!(IconChoices::of("Haunted", "").search_results.is_empty());
     }
 
     #[test]

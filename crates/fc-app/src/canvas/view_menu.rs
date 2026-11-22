@@ -32,6 +32,10 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
         ui.close();
     }
     ui.menu_button("Background", |ui| background_menu(app, ui));
+    if ui.button("Board settings…").clicked() {
+        ui.close();
+        crate::boards::open_settings(app, app.current);
+    }
     ui.separator();
     board_toggles(app, ui);
     let prefs = &mut app.canvas.view.prefs;

@@ -251,6 +251,8 @@ fn board_cards(doc: &Document, items: &[Id]) -> Vec<BoardId> {
 }
 
 /// Copies of moving items, their animation tracks and the links between them, taken from the source board.
+/// Like `items::Clip`, but a move carries board cards (a clip leaves them out, since a copy of a board's card would
+/// point at the same board) and keeps the request's order for the outcome.
 struct Copies {
     /// In the order of the move request (requested items, then followers).
     items: Vec<Item>,
@@ -452,6 +454,27 @@ mod tests {
         let cellar_card = card_of(&ws, cellar);
         let into_itself = move_items(project, vec![cellar_card], attic, None);
         assert!(apply(&mut ws, &into_itself, &user()).is_err(), "attic is inside cellar now");
+    }
+
+    #[test]
+    fn a_drawing_stuck_to_a_moved_item_moves_with_it_and_stays_stuck() {
+        let (mut ws, project, cellar) = two_boards();
+        let image = create(&mut ws, project, ItemKind::Rect { radius: 0.0 }, v2(100.0, 100.0), None);
+        let sketch = crate::kinds::drawing::Drawing { attached_to: Some(image), ..Default::default() };
+        let stuck = create(&mut ws, project, ItemKind::Drawing(sketch), v2(100.0, 100.0), None);
+        let loose = crate::kinds::drawing::Drawing::default();
+        let loose = create(&mut ws, project, ItemKind::Drawing(loose), v2(900.0, 900.0), None);
+
+        let outcome = run(&mut ws, move_items(project, vec![image], cellar, None));
+
+        assert_eq!(outcome.items.len(), 2, "the shape, then the drawing stuck to it");
+        let source = &ws.board(project).unwrap().doc;
+        assert!(source.item(image).is_none() && source.item(stuck).is_none());
+        assert!(source.item(loose).is_some(), "a drawing stuck to nothing stays");
+        let target = &ws.board(cellar).unwrap().doc;
+        let moved = target.item(outcome.items[1]).unwrap();
+        let ItemKind::Drawing(drawing) = &moved.kind else { panic!("{:?}", moved.kind) };
+        assert_eq!(drawing.attached_to, Some(outcome.items[0]), "it sticks to the moved shape's new id");
     }
 
     #[test]

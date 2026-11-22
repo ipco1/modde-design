@@ -7,7 +7,7 @@ use super::{ImageUse, paint_library, start_import, update_board};
 use crate::app::FrankApp;
 use crate::theme;
 use eframe::egui::{self, Align2, RichText, Sense, Stroke, StrokeKind, Vec2};
-use fc_core::board_icon;
+use fc_core::board_icon::IconChoices;
 use fc_core::board_settings::{BoardUpdate, CardIcon};
 use fc_core::BoardId;
 
@@ -27,25 +27,6 @@ pub struct PickerState {
 impl PickerState {
     pub fn new(board: BoardId) -> PickerState {
         PickerState { board, search: String::new() }
-    }
-}
-
-/// The lists the picker shows for a board name and a search.
-struct Choices {
-    suggested: Vec<&'static str>,
-    per_word: Vec<(String, Vec<&'static str>)>,
-    initials: Vec<String>,
-    found: Vec<&'static str>,
-}
-
-impl Choices {
-    fn of(name: &str, search: &str) -> Choices {
-        Choices {
-            suggested: board_icon::suggest(name),
-            per_word: board_icon::per_word(name),
-            initials: board_icon::initials(name),
-            found: board_icon::search(search),
-        }
     }
 }
 
@@ -75,7 +56,7 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
             if search.changed() {
                 ui.scroll_to_cursor(None);
             }
-            let choices = Choices::of(&name, &picker.search);
+            let choices = IconChoices::of(&name, &picker.search);
             let view = ChoiceView { current: &current, picked: &mut picked };
             contents(ui, &choices, &picker.search, view, &mut wants_upload);
         });
@@ -96,14 +77,14 @@ struct ChoiceView<'a> {
     picked: &'a mut Option<CardIcon>,
 }
 
-fn contents(ui: &mut egui::Ui, choices: &Choices, search: &str, mut view: ChoiceView<'_>, wants_upload: &mut bool) {
+fn contents(ui: &mut egui::Ui, choices: &IconChoices, search: &str, mut view: ChoiceView<'_>, wants_upload: &mut bool) {
     if !search.trim().is_empty() {
         heading(ui, "Results");
-        if choices.found.is_empty() {
+        if choices.search_results.is_empty() {
             ui.label(RichText::new("No icons match").color(theme::TEXT_3));
         }
         egui::ScrollArea::vertical().max_height(SEARCH_RESULTS_MAX_HEIGHT).show(ui, |ui| {
-            library_row(ui, &choices.found, &mut view);
+            library_row(ui, &choices.search_results, &mut view);
         });
     }
     ui.horizontal(|ui| {
@@ -119,9 +100,9 @@ fn contents(ui: &mut egui::Ui, choices: &Choices, search: &str, mut view: Choice
         heading(ui, "Suggested");
         library_row(ui, &choices.suggested, &mut view);
     }
-    for (word, icons) in &choices.per_word {
-        heading(ui, &format!("“{word}”"));
-        library_row(ui, icons, &mut view);
+    for row in &choices.per_word {
+        heading(ui, &format!("“{}”", row.word));
+        library_row(ui, &row.icons, &mut view);
     }
     if !choices.initials.is_empty() {
         heading(ui, "Letters and numbers");
@@ -141,15 +122,15 @@ fn heading(ui: &mut egui::Ui, title: &str) {
     ui.label(RichText::new(title).font(theme::medium(12.0)).color(theme::TEXT_2));
 }
 
-fn library_row(ui: &mut egui::Ui, names: &[&'static str], view: &mut ChoiceView<'_>) {
+fn library_row(ui: &mut egui::Ui, names: &[String], view: &mut ChoiceView<'_>) {
     ui.horizontal_wrapped(|ui| {
         for name in names {
-            let icon = CardIcon::Library { name: (*name).to_owned() };
+            let icon = CardIcon::Library { name: name.clone() };
             let is_chosen = *view.current == icon;
             let (rect, response) = choice_frame(ui, is_chosen);
             let glyph = egui::Rect::from_center_size(rect.center(), Vec2::splat(CHOICE_ICON_SIDE));
             paint_library(ui.painter(), glyph, name, theme::TEXT_2);
-            if response.on_hover_text(*name).clicked() {
+            if response.on_hover_text(name).clicked() {
                 *view.picked = Some(icon);
             }
         }
@@ -172,18 +153,4 @@ fn choice_frame(ui: &mut egui::Ui, is_chosen: bool) -> (egui::Rect, egui::Respon
         ui.painter().rect_stroke(rect, CHOICE_RADIUS, Stroke::new(2.0, theme::ACCENT), StrokeKind::Inside);
     }
     (rect, response)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_choices_follow_the_name_and_the_search() {
-        let choices = Choices::of("Haunted cellar 2", "cat");
-        assert_eq!(choices.suggested.first(), Some(&"ghost"));
-        assert!(choices.per_word.iter().any(|(word, _)| word == "cellar"));
-        assert!(choices.initials.contains(&"HC".to_owned()));
-        assert!(choices.found.contains(&"cat"));
-    }
 }

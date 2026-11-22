@@ -6,6 +6,7 @@ use crate::Server;
 use crate::media::{MediaFile, expand_tilde};
 use fc_core::assets::{self, AssetError, ImportedAsset};
 use fc_core::board::{BoardCommand, BoardDuplicate, BoardMoveItems};
+use fc_core::board_icon::IconChoices;
 use fc_core::board_info::BoardInfo;
 use fc_core::board_settings::{BoardUpdate, CardIcon};
 use fc_core::command::Command;
@@ -30,6 +31,12 @@ pub(super) fn tools() -> Vec<Tool> {
             ),
             schema: || schemars::schema_for!(BoardReadArgs),
             run: |s, args| board_info(s, parse::<BoardReadArgs>(args)?.board),
+        },
+        Tool {
+            name: "board_icon_suggest",
+            desc: Desc::Schema("Lists the icons the board's icon picker offers."),
+            schema: || schemars::schema_for!(BoardIconSuggest),
+            run: |s, args| icon_suggest(s, parse::<BoardIconSuggest>(args)?),
         },
         Tool {
             name: "board_icon_upload",
@@ -58,6 +65,17 @@ pub struct BoardIconUpload {
     pub file: MediaFile,
 }
 
+/// Lists what the board's icon picker offers: icons suggested by the board's name (the first is the automatic
+/// icon), icons for each word of the name, letters and numbers from the name, and the results of a free search.
+/// Set one with `board_update` (`icon: {"type": "library", "name": ...}` or `{"type": "initials", "text": ...}`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct BoardIconSuggest {
+    pub board: BoardId,
+    /// Words to search the icon library for, like the picker's search field.
+    #[serde(default)]
+    pub search: String,
+}
+
 #[derive(Serialize)]
 struct Uploaded {
     asset: String,
@@ -70,6 +88,16 @@ fn board_info(server: &mut Server, board: BoardId) -> Result<Value, String> {
     })?;
     let view: BoardView = serde_json::from_value(view).map_err(|e| format!("unexpected board read: {e}"))?;
     to_json(BoardInfo::of(&view))
+}
+
+/// `board_icon_suggest`: the picker's lists for the board's current name.
+fn icon_suggest(server: &mut Server, request: BoardIconSuggest) -> Result<Value, String> {
+    let board = request.board;
+    let view = server.query(&Request::Read { board }, |ws| {
+        query::board_read(ws, board).ok_or_else(|| format!("board {board} does not exist")).and_then(to_json)
+    })?;
+    let view: BoardView = serde_json::from_value(view).map_err(|e| format!("unexpected board read: {e}"))?;
+    to_json(IconChoices::of(&view.name, &request.search))
 }
 
 fn icon_upload(server: &mut Server, upload: BoardIconUpload) -> Result<Value, String> {

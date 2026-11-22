@@ -142,6 +142,11 @@ pub fn can_go_forward(app: &FrankApp) -> bool {
     app.boards_ui.history.can_go_forward(&app.ws)
 }
 
+/// Opens the settings window of `board` (the canvas background menu does it for the open board).
+pub fn open_settings(app: &mut FrankApp, board: BoardId) {
+    app.boards_ui.settings = Some(board);
+}
+
 pub fn open_icon_picker(app: &mut FrankApp, board: BoardId) {
     app.boards_ui.picker = Some(picker::PickerState::new(board));
 }
