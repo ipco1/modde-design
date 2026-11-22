@@ -24,8 +24,8 @@ use crate::board::{self, BoardCommand};
 use crate::color::ColorRef;
 use crate::ids::{ColorId, FontId, LabelId, PersonId};
 use crate::kinds::{
-    self, AudioCommand, BookmarkCommand, CommentCommand, DrawingCommand, FileCommand, FontCommand, ImageStackCreate,
-    ImageStackSplit, KanbanCommand, MapCommand, PageCommand, SwatchCommand, TableCommand, TodoCommand,
+    self, AudioCommand, BookmarkCommand, CommentCommand, DrawingCommand, FileCommand, FontCommand, ImageCommand,
+    ImageStackCommand, ImageStackCreate, ImageStackSplit, KanbanCommand, MapCommand, PageCommand, SwatchCommand, TableCommand, TodoCommand,
 };
 use crate::link::{self, Anchor, Arrowhead, Endpoint, LineStyle, Link, LinkCommand, Routing};
 use crate::math::{V2, v2};
@@ -92,6 +92,8 @@ pub enum Command {
     Comment(CommentCommand),
     Audio(AudioCommand),
     Link(LinkCommand),
+    Image(ImageCommand),
+    ImageStack(ImageStackCommand),
 }
 
 // ------------------------------------------------------------------ boards
@@ -522,6 +524,8 @@ impl Command {
             Comment(c) => c.board(),
             Audio(c) => c.board(),
             Link(c) => c.board(),
+            Image(c) => c.board(),
+            ImageStack(c) => c.board(),
         })
     }
 
@@ -552,6 +556,8 @@ impl Command {
             Drawing(c) => vec![c.item()],
             Comment(c) => vec![c.item()],
             Audio(c) => vec![c.item()],
+            Image(c) => vec![c.item()],
+            ImageStack(c) => vec![c.item()],
             ProjectCreate(_) | BoardCreate(_) | BoardRename(_) | BoardDelete(_) | BoardMove(_) | ItemCreate(_)
             | PathCreate(_) | ItemsDuplicate(_) | ItemsDelete(_) | ItemsReorder(_) | LinkCreate(_) | LinkUpdate(_)
             | LinkDelete(_) | Project(_) | Board(_) | LineCreate(_) | LinkStyle(_) | ImageStackCreate(_)
@@ -856,6 +862,8 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
         C::Comment(comment) => kinds::comment::apply(doc, comment, stamp),
         C::Audio(audio) => kinds::audio::apply(doc, audio),
         C::Link(link) => link::apply(doc, link),
+        C::Image(image) => kinds::image::apply(doc, image),
+        C::ImageStack(stack) => kinds::image_stack::apply(doc, stack),
         C::Arrange(arrange) => arrange::apply(doc, arrange),
         C::LinkUpdate(c) => {
             let Some(l) = doc.links.iter_mut().find(|l| l.id == c.link) else { return err(format!("link {} does not exist", c.link)) };

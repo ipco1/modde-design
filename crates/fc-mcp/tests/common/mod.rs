@@ -56,6 +56,12 @@ impl Session {
         ws.board(board).unwrap().doc.item(item).unwrap().clone()
     }
 
+    /// The project folder.
+    #[allow(dead_code, reason = "used by some of the test files that include this module")]
+    pub fn root(&self) -> &std::path::Path {
+        self.server.root()
+    }
+
     pub fn item_count(&self, board: u64) -> usize {
         project::load(self.server.root()).unwrap().unwrap().board(board).unwrap().doc.items.len()
     }

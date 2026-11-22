@@ -15,7 +15,8 @@ mod font;
 mod image_stack;
 mod kanban;
 mod map;
-mod media;
+pub mod media;
+mod media_panel;
 mod note;
 mod page;
 mod path;
@@ -159,10 +160,11 @@ pub enum DoubleClick {
     OpenLink,
     /// Add a note at the click point (inside a wall, it stacks there).
     AddNote,
+    /// Open the item in the large image viewer (`image_viewer.rs`): an image, or an image stack's gallery.
+    OpenViewer,
 }
 
 /// One frame of editing a part of a card (`Card::edit_part`).
-#[expect(dead_code, reason = "read by the cards that edit their parts (to-do, table, kanban) once they are built")]
 pub struct PartEdit<'a> {
     pub item: &'a Item,
     pub board: BoardId,

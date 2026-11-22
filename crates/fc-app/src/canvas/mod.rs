@@ -22,6 +22,7 @@ mod editor;
 mod grid;
 mod handles;
 mod hit;
+mod image_menu;
 mod index;
 mod ink;
 mod items;

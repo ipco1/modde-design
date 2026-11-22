@@ -14,7 +14,7 @@ const PNG_1X1: [u8; 67] = [
     0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
 ];
 
-const ALL_TOOLS: [&str; 93] = [
+const ALL_TOOLS: [&str; 101] = [
     "project_create", "board_create", "board_rename", "board_delete", "board_move", "item_create", "path_create",
     "item_update", "item_transform", "items_move", "item_style", "items_duplicate", "items_delete", "items_reorder",
     "wall_insert", "wall_detach", "link_create", "link_update", "link_delete", "key_set", "key_remove",
@@ -29,6 +29,8 @@ const ALL_TOOLS: [&str; 93] = [
     "items_copy", "items_paste", "items_paste_text", "items_paste_style", "items_synced_copy", "items_unsync",
     // Item kinds.
     "page_update", "bookmark_update", "map_update", "file_update", "image_stack_create", "image_stack_split",
+    "image_stack_reorder", "image_stack_pull",
+    "image_crop", "image_adjust", "image_replace", "image_origin_set", "image_info", "project_images",
     "swatch_update", "font_update",
     "todo_update", "todo_task_add", "todo_task_update", "todo_task_delete", "todo_task_move", "todo_clear_done",
     "table_update", "table_column_add", "table_column_update", "table_column_delete", "table_column_move",

@@ -1,11 +1,21 @@
 //! Blocking image and GIF decoding (run on media workers, never on the UI thread),
 //! plus the pure GIF timing helper.
+//!
+//! SVGs (stored sanitised by the import, DR5.5.8) are rasterised with resvg at the size the card covers on
+//! screen, so they stay sharp as you zoom in, up to `IMAGE_MAX_SIDE`.
+//!
+//! Colour adjustments (DR5.5.5) are applied to the decoded pixels. An adjusted card asks the media cache for its
+//! own entry, named by [`cache_key`] (`<asset>#<adjustments>`), so the original and the adjusted pixels never
+//! mix; [`split_key`] gets the asset and the adjustments back on the worker.
 
 use eframe::egui::{Color32, ColorImage};
+use fc_core::kinds::Adjust;
 use image::{AnimationDecoder, DynamicImage, ImageDecoder, RgbaImage};
+use resvg::{tiny_skia, usvg};
 use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
+use std::sync::{Arc, OnceLock};
 
 /// Longest side a still image decodes at, however big its card is on screen.
 pub const IMAGE_MAX_SIDE: u32 = 2048;
@@ -26,9 +36,40 @@ pub struct GifFrames {
     pub natural: [u32; 2],
 }
 
-/// Decodes a still image, applies EXIF orientation, fits it inside `max_side`.
-/// Returns the image and its natural (oriented, pre-downscale) size.
-pub fn decode_image(path: &Path, max_side: u32) -> Result<(ColorImage, [u32; 2]), String> {
+/// Separates an asset id from the adjustments in a media cache key.
+const KEY_SEPARATOR: char = '#';
+
+/// The media cache key of an asset shown with `adjust`: the asset id itself when nothing is adjusted.
+pub fn cache_key(asset: &str, adjust: Adjust) -> String {
+    if adjust.is_neutral() {
+        return asset.to_owned();
+    }
+    format!("{asset}{KEY_SEPARATOR}{}_{}_{}", adjust.brightness, adjust.contrast, adjust.saturation)
+}
+
+/// The asset id and the adjustments of a media cache key (see [`cache_key`]). Asset ids never hold a `#`.
+pub fn split_key(key: &str) -> (&str, Adjust) {
+    let Some((asset, values)) = key.split_once(KEY_SEPARATOR) else { return (key, Adjust::default()) };
+    let mut numbers = values.split('_').map(|value| value.parse::<i8>().unwrap_or(0));
+    let brightness = numbers.next().unwrap_or(0);
+    let contrast = numbers.next().unwrap_or(0);
+    let saturation = numbers.next().unwrap_or(0);
+    (asset, Adjust { brightness, contrast, saturation })
+}
+
+fn is_svg(path: &Path) -> bool {
+    path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("svg"))
+}
+
+/// Decodes a still image (or rasterises an SVG), applies EXIF orientation and `adjust`, fits it inside
+/// `max_side`. Returns the image and its natural (oriented, pre-downscale) size.
+pub fn decode_image(path: &Path, max_side: u32, adjust: Adjust) -> Result<(ColorImage, [u32; 2]), String> {
+    let (mut image, natural) = if is_svg(path) { rasterize_svg(path, max_side)? } else { decode_raster(path, max_side)? };
+    apply_adjust(&mut image, adjust);
+    Ok((to_color_image(&image), natural))
+}
+
+fn decode_raster(path: &Path, max_side: u32) -> Result<(RgbaImage, [u32; 2]), String> {
     let reader = image::ImageReader::open(path)
         .map_err(|e| e.to_string())?
         .with_guessed_format()
@@ -47,11 +88,107 @@ pub fn decode_image(path: &Path, max_side: u32) -> Result<(ColorImage, [u32; 2])
     } else if longest > max_side {
         img = img.resize(max_side, max_side, image::imageops::FilterType::Triangle);
     }
-    Ok((to_color_image(&img.to_rgba8()), natural))
+    Ok((img.to_rgba8(), natural))
 }
 
-/// Decodes up to `GIF_MAX_FRAMES` composited frames, each fit inside `max_side`.
-pub fn decode_gif(path: &Path, max_side: u32) -> Result<GifFrames, String> {
+/// The font SVG text falls back to, bundled with the app.
+const SVG_FALLBACK_FONT: &[u8] = crate::theme::INTER_REGULAR;
+const SVG_FALLBACK_FAMILY: &str = "Inter";
+
+/// System fonts for text in SVGs, loaded once on the first SVG (on a worker; it takes ~100 ms).
+fn svg_fonts() -> Arc<usvg::fontdb::Database> {
+    static FONTS: OnceLock<Arc<usvg::fontdb::Database>> = OnceLock::new();
+    let fonts = FONTS.get_or_init(|| {
+        let mut fonts = usvg::fontdb::Database::new();
+        fonts.load_system_fonts();
+        // The generic families map to Inter, which ships with the app, so text shows even on a system without
+        // the defaults fontdb expects (Arial, Times New Roman).
+        fonts.load_font_data(SVG_FALLBACK_FONT.to_vec());
+        fonts.set_sans_serif_family(SVG_FALLBACK_FAMILY);
+        fonts.set_serif_family(SVG_FALLBACK_FAMILY);
+        Arc::new(fonts)
+    });
+    Arc::clone(fonts)
+}
+
+/// Parses an SVG with no access to other files: embedded raster images load, any other `href` is ignored.
+/// The import already removed such references; this is the second lock on the same door.
+fn parse_svg(path: &Path) -> Result<usvg::Tree, String> {
+    let data = std::fs::read(path).map_err(|e| e.to_string())?;
+    let options = usvg::Options {
+        resources_dir: None,
+        font_family: SVG_FALLBACK_FAMILY.to_owned(),
+        fontdb: svg_fonts(),
+        image_href_resolver: usvg::ImageHrefResolver {
+            resolve_data: usvg::ImageHrefResolver::default_data_resolver(),
+            resolve_string: Box::new(|_, _| None),
+        },
+        ..Default::default()
+    };
+    usvg::Tree::from_data(&data, &options).map_err(|e| e.to_string())
+}
+
+/// The size an SVG reports as its natural size: its own size scaled so the longest side is `IMAGE_MAX_SIDE`.
+/// A vector has no pixel size; this keeps its aspect ratio, and lets the cache ask for sharper renders as the
+/// card grows on screen.
+fn svg_natural(tree: &usvg::Tree) -> [u32; 2] {
+    let size = tree.size();
+    let scale = IMAGE_MAX_SIDE as f32 / size.width().max(size.height()).max(f32::EPSILON);
+    [(size.width() * scale).round().max(1.0) as u32, (size.height() * scale).round().max(1.0) as u32]
+}
+
+fn rasterize_svg(path: &Path, max_side: u32) -> Result<(RgbaImage, [u32; 2]), String> {
+    let tree = parse_svg(path)?;
+    let size = tree.size();
+    let scale = max_side as f32 / size.width().max(size.height()).max(f32::EPSILON);
+    let width = (size.width() * scale).round().max(1.0) as u32;
+    let height = (size.height() * scale).round().max(1.0) as u32;
+    let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or("SVG has no size")?;
+    resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
+    // tiny-skia pixels are premultiplied; the texture upload wants straight alpha.
+    let mut pixels = pixmap.take();
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        let alpha = pixel[3];
+        if alpha > 0 && alpha < u8::MAX {
+            for channel in &mut pixel[..3] {
+                *channel = ((u16::from(*channel) * 255 + u16::from(alpha) / 2) / u16::from(alpha)).min(255) as u8;
+            }
+        }
+    }
+    let image = RgbaImage::from_raw(width, height, pixels).ok_or("SVG render has the wrong size")?;
+    Ok((image, svg_natural(&tree)))
+}
+
+/// Applies brightness, contrast and saturation (each -100..=100) to straight-alpha pixels.
+pub fn apply_adjust(image: &mut RgbaImage, adjust: Adjust) {
+    if adjust.is_neutral() {
+        return;
+    }
+    let brightness = f32::from(adjust.brightness) / 100.0;
+    let contrast = 1.0 + f32::from(adjust.contrast) / 100.0;
+    let saturation = 1.0 + f32::from(adjust.saturation) / 100.0;
+    for pixel in image.pixels_mut() {
+        let [red, green, blue] = [pixel[0], pixel[1], pixel[2]].map(|channel| f32::from(channel) / 255.0);
+        // Rec. 709 luma: the grey that keeps the perceived lightness.
+        let luma = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+        let adjusted = [red, green, blue].map(|channel| {
+            let saturated = luma + (channel - luma) * saturation;
+            let contrasted = (saturated - 0.5) * contrast + 0.5;
+            let brightened = if brightness >= 0.0 {
+                contrasted + (1.0 - contrasted) * brightness
+            } else {
+                contrasted * (1.0 + brightness)
+            };
+            (brightened.clamp(0.0, 1.0) * 255.0).round() as u8
+        });
+        pixel[0] = adjusted[0];
+        pixel[1] = adjusted[1];
+        pixel[2] = adjusted[2];
+    }
+}
+
+/// Decodes up to `GIF_MAX_FRAMES` composited frames, each fit inside `max_side`, with `adjust` applied.
+pub fn decode_gif(path: &Path, max_side: u32, adjust: Adjust) -> Result<GifFrames, String> {
     let file = File::open(path).map_err(|e| e.to_string())?;
     let decoder = image::codecs::gif::GifDecoder::new(BufReader::new(file)).map_err(|e| e.to_string())?;
     let mut out = GifFrames { frames: Vec::new(), delays_ms: Vec::new(), natural: [0, 0] };
@@ -69,7 +206,9 @@ pub fn decode_gif(path: &Path, max_side: u32) -> Result<GifFrames, String> {
         if out.frames.is_empty() {
             out.natural = [buf.width(), buf.height()];
         }
-        out.frames.push(to_color_image(&fit(buf, max_side)));
+        let mut frame = fit(buf, max_side);
+        apply_adjust(&mut frame, adjust);
+        out.frames.push(to_color_image(&frame));
     }
     if out.frames.is_empty() {
         return Err("GIF has no frames".into());
@@ -100,6 +239,9 @@ pub fn thin_frames(gif: &mut GifFrames, max_bytes: usize) {
 
 /// Cheap header-only size probe.
 pub fn probe_size(path: &Path) -> Result<[u32; 2], String> {
+    if is_svg(path) {
+        return parse_svg(path).map(|tree| svg_natural(&tree));
+    }
     // ponytail: ignores EXIF rotation; the full decode corrects the size later.
     image::image_dimensions(path).map(|(w, h)| [w, h]).map_err(|e| e.to_string())
 }
@@ -204,11 +346,50 @@ mod tests {
                 enc.encode_frame(Frame::from_parts(buf, 0, 0, Delay::from_numer_denom_ms(0, 1))).unwrap();
             }
         }
-        let gif = decode_gif(&path, GIF_MAX_SIDE).unwrap();
+        let gif = decode_gif(&path, GIF_MAX_SIDE, Adjust::default()).unwrap();
         let _ = std::fs::remove_file(&path);
         assert_eq!(gif.frames.len(), 2);
         assert_eq!(gif.natural, [10, 6]);
         assert_eq!(gif.delays_ms, vec![100, 100]);
+    }
+
+    #[test]
+    fn cache_keys_carry_the_adjustments_and_neutral_ones_are_the_asset() {
+        assert_eq!(cache_key("a.png", Adjust::default()), "a.png");
+        let adjust = Adjust { brightness: -20, contrast: 5, saturation: 100 };
+        let key = cache_key("a.png", adjust);
+        assert_eq!(split_key(&key), ("a.png", adjust));
+        assert_eq!(split_key("a.png"), ("a.png", Adjust::default()));
+    }
+
+    #[test]
+    fn adjustments_change_the_pixels_the_expected_way() {
+        let pixel = |adjust| {
+            let mut image = RgbaImage::from_pixel(1, 1, image::Rgba([200, 100, 50, 255]));
+            apply_adjust(&mut image, adjust);
+            image.get_pixel(0, 0).0
+        };
+        let grey = pixel(Adjust { saturation: -100, ..Default::default() });
+        assert!(grey[0] == grey[1] && grey[1] == grey[2], "{grey:?}");
+        assert_eq!(pixel(Adjust { brightness: 100, ..Default::default() }), [255, 255, 255, 255]);
+        assert_eq!(pixel(Adjust { brightness: -100, ..Default::default() }), [0, 0, 0, 255]);
+        let flat = pixel(Adjust { contrast: -100, ..Default::default() });
+        assert_eq!(flat, [128, 128, 128, 255]);
+        assert_eq!(pixel(Adjust::default()), [200, 100, 50, 255]);
+    }
+
+    #[test]
+    fn svgs_rasterise_at_the_asked_size_and_keep_their_aspect() {
+        let path = std::env::temp_dir().join(format!("fc-media-test-{}.svg", std::process::id()));
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10" fill="#f00"/></svg>"##;
+        std::fs::write(&path, svg).unwrap();
+        let (image, natural) = decode_image(&path, 256, Adjust::default()).unwrap();
+        let probed = probe_size(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(image.size, [256, 128], "a 20 px wide SVG renders sharp at 256 px");
+        assert_eq!(natural, [IMAGE_MAX_SIDE, IMAGE_MAX_SIDE / 2]);
+        assert_eq!(probed, natural);
+        assert_eq!(image.pixels[0], Color32::from_rgb(255, 0, 0));
     }
 
     #[test]

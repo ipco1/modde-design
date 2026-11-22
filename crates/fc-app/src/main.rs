@@ -9,6 +9,7 @@ mod color_picker;
 mod dashboard;
 mod demo;
 mod icons;
+mod image_viewer;
 mod import;
 mod inspector;
 mod media;

@@ -62,6 +62,15 @@ pub enum Icon {
     Eye,
     EyeSlash,
     Scribble,
+    Crop,
+    Stack,
+    Images,
+    DownloadSimple,
+    Copy,
+    ArrowsClockwise,
+    MagnifyingGlassPlus,
+    MagnifyingGlassMinus,
+    CaretLeft,
 }
 
 macro_rules! icon_table {
@@ -131,6 +140,15 @@ icon_table! {
     Eye => "eye",
     EyeSlash => "eye-slash",
     Scribble => "scribble",
+    Crop => "crop",
+    Stack => "stack",
+    Images => "images",
+    DownloadSimple => "download-simple",
+    Copy => "copy",
+    ArrowsClockwise => "arrows-clockwise",
+    MagnifyingGlassPlus => "magnifying-glass-plus",
+    MagnifyingGlassMinus => "magnifying-glass-minus",
+    CaretLeft => "caret-left",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).

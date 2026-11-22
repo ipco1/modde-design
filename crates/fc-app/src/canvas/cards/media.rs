@@ -3,19 +3,26 @@
 //! The card asks the media cache for a frame near the size it covers on screen, plays a video only while it is
 //! hovered or selected (the cache also enforces its own playback budget), and shows a skeleton while loading.
 //! The first time a file's size is known, the card's height is matched to the file's aspect ratio.
+//!
+//! Image edits (DR5.5, `Item::image`) are drawn here: the crop picks the part of the texture the card shows, and
+//! adjusted images ask the cache for their own adjusted pixels (`still::cache_key`). Double-clicking the picture
+//! opens the large viewer; double-clicking the caption edits it in place.
 
-use super::{Card, CardPaint, CardView, update};
+use super::{Card, CardPaint, CardView, DoubleClick, PartEdit, update};
 use crate::canvas::paint::{
     Anchor, CARD_RADIUS, Fonts, Geo, INK_2, Line, MUTED, SKELETON, card, cover_uv, radius, radius_top,
 };
+use crate::canvas::{Field, Part};
 use crate::icons::Icon;
-use crate::media::MediaFrame;
+use crate::media::{MediaCache, MediaFrame, still};
 use crate::theme::color;
-use eframe::egui::{self, Color32, CornerRadius, Painter, Vec2, epaint, vec2};
-use fc_core::{BoardId, Command, Item, ItemKind, MediaKind, V2, command, v2};
+use eframe::egui::{self, Color32, CornerRadius, Painter, Pos2, Rect, Vec2, epaint, pos2, vec2};
+use fc_core::kinds::image::{CAPTION_HEIGHT, card_height, shown_aspect};
+use fc_core::kinds::{Crop, ImageEdits};
+use fc_core::{AssetId, BoardId, Command, Item, ItemKind, MediaKind, V2, command, v2};
+use std::borrow::Cow;
 
-/// Caption row under an image (v3: 12 px text in a ~32 px row).
-const CAPTION_HEIGHT: f32 = 32.0;
+/// Caption text size (v3: 12 px text in the caption row).
 const CAPTION_FONT: f32 = 12.0;
 /// Caption text inset from the card's left and right edges (world units).
 const CAPTION_INSET: f32 = 12.0;
@@ -35,26 +42,38 @@ const BADGE_FONT: f32 = 11.0;
 const BADGE_MAX_WIDTH: f32 = 80.0;
 const BADGE_ICON: f32 = 12.0;
 
+/// The caption of a media card, as a part edited in place (`Field::Part`).
+pub const CAPTION_PART: Part = Part { id: 0, aspect: 0 };
+
 pub struct MediaCard;
 
 impl Card for MediaCard {
     fn paint(&self, paint: &mut CardPaint<'_>, view: &CardView<'_>) -> Option<V2> {
         let ItemKind::Media { asset, media } = &view.item.kind else { return None };
         let item = view.item;
-        let caption = &item.caption;
         let geo = view.geo;
-        let painter = paint.painter;
         let is_hovered = paint.hovered == Some(item.id);
         let wants_play = *media == MediaKind::Video && (is_hovered || paint.selection.contains(&item.id));
-        // Decode near the size the card covers on screen (physical pixels).
-        let display_px = geo.size.max_elem() * geo.scale * painter.ctx().pixels_per_point();
-        let frame = paint.media.frame_sized(painter.ctx(), asset, *media, wants_play, is_hovered, display_px);
-        let is_playing = wants_play && paint.media.is_playing(asset);
-        paint.is_loading |= matches!(frame, MediaFrame::Loading);
-        let resize = aspect_fit(paint, item, &frame);
-        let look = MediaLook { kind: *media, caption, is_playing, skeleton: paint.skeleton };
-        paint_media(painter, geo, paint.fonts, item, &frame, &look);
-        resize
+        let picture = Picture { asset, media: *media, edits: item.image.as_ref() };
+        let is_editing_caption = view.editing == Some(Field::Part(CAPTION_PART));
+        let caption_h = caption_height(&item.caption, is_editing_caption, geo.size.y);
+        let area = vec2(geo.size.x, (geo.size.y - caption_h).max(1.0));
+        let corners = if caption_h > 0.0 { radius_top(CARD_RADIUS * geo.scale) } else { radius(CARD_RADIUS * geo.scale) };
+
+        card(paint.painter, geo, color(item.style.fill, 1.0));
+        let place = PictureBox { min: Vec2::ZERO, size: area, corners };
+        let playback = Playback { wants_play, is_hovered };
+        let is_drawn = paint_picture(paint, geo, &picture, place, playback).is_some();
+        if is_drawn && geo.scale >= MIN_OVERLAY_SCALE {
+            let is_playing = wants_play && paint.media.is_playing(asset);
+            paint_kind_marker(paint.painter, geo, paint.fonts, *media, is_playing, area);
+        }
+        if caption_h > 0.0 && !is_editing_caption && geo.shows_text(CAPTION_FONT) {
+            let line = Line { text: &item.caption, font: paint.fonts.regular(CAPTION_FONT), color: INK_2 };
+            let at = vec2(CAPTION_INSET, area.y + caption_h * 0.5);
+            geo.line_mid(paint.painter, line, at, geo.size.x - CAPTION_INSET * 2.0, Anchor::Start);
+        }
+        aspect_fit(paint, item, &picture)
     }
 
     fn outline_radius(&self) -> f32 {
@@ -65,79 +84,189 @@ impl Card for MediaCard {
         true
     }
 
+    fn double_click(&self, item: &Item, local: V2, size: V2) -> DoubleClick {
+        let caption_h = caption_height(&item.caption, false, size.y);
+        if caption_h > 0.0 && local.y >= size.y - caption_h {
+            return DoubleClick::Edit(Field::Part(CAPTION_PART));
+        }
+        DoubleClick::OpenViewer
+    }
+
+    fn edit_part(&self, ui: &mut egui::Ui, edit: PartEdit<'_>) -> Option<egui::Response> {
+        if edit.part != CAPTION_PART {
+            return None;
+        }
+        if !edit.is_loaded {
+            *edit.buffer = edit.item.caption.clone();
+        }
+        let size = edit.item.transform.size;
+        let caption_h = CAPTION_HEIGHT.min(size.y * 0.5) * edit.scale;
+        let inset = CAPTION_INSET * edit.scale;
+        let row = Rect::from_min_max(
+            pos2(edit.card.left() + inset, edit.card.bottom() - caption_h),
+            pos2(edit.card.right() - inset, edit.card.bottom()),
+        );
+        let text_edit = egui::TextEdit::singleline(edit.buffer)
+            .id_salt(("caption_edit", edit.item.id))
+            .frame(egui::Frame::NONE)
+            .margin(egui::Margin::ZERO)
+            .align(egui::Align2::LEFT_CENTER)
+            .font(egui::FontId::proportional(CAPTION_FONT * edit.scale))
+            .text_color(INK_2)
+            .hint_text("Add a caption")
+            .desired_width(row.width());
+        let response = ui.put(row, text_edit);
+        if response.changed() {
+            edit.commands.extend(caption_commands(edit.board, edit.item, edit.buffer.clone()));
+        }
+        Some(response)
+    }
+
     fn inspector(&self, ui: &mut egui::Ui, item: &Item, board: BoardId, edits: &mut Vec<Command>) {
-        if !matches!(item.kind, ItemKind::Media { .. }) {
-            return;
-        }
-        let mut caption = item.caption.clone();
-        if ui.add(egui::TextEdit::singleline(&mut caption).hint_text("caption")).changed() {
-            edits.push(Command::ItemUpdate(command::ItemUpdate { caption: Some(caption), ..update(board, item.id) }));
-        }
+        super::media_panel::show(ui, item, board, edits);
     }
 }
 
+/// The commands that set a media card's caption. Adding the first character or removing the last one also
+/// grows or shrinks the card by the caption row, so the picture keeps its shape.
+pub fn caption_commands(board: BoardId, item: &Item, caption: String) -> Vec<Command> {
+    let had_caption = !item.caption.is_empty();
+    let has_caption = !caption.is_empty();
+    let mut commands = vec![Command::ItemUpdate(command::ItemUpdate { caption: Some(caption), ..update(board, item.id) })];
+    if had_caption != has_caption {
+        let size = item.transform.size;
+        let change = if has_caption { CAPTION_HEIGHT } else { -CAPTION_HEIGHT };
+        let new_size = v2(size.x, (size.y + change).max(CAPTION_HEIGHT));
+        let resize = command::ItemTransform { board, item: item.id, size: Some(new_size), ..Default::default() };
+        commands.push(Command::ItemTransform(resize));
+    }
+    commands
+}
+
+/// The caption row's height on a card `card_height` tall: none without a caption (unless it is being written).
+fn caption_height(caption: &str, is_editing: bool, card_height: f32) -> f32 {
+    if caption.is_empty() && !is_editing { 0.0 } else { CAPTION_HEIGHT.min(card_height * 0.5) }
+}
+
 /// The card's size once the file's natural size is known, the first time only (width stays, the height takes the
-/// file's aspect ratio plus the caption row). `None` when nothing changes.
-fn aspect_fit(paint: &mut CardPaint<'_>, item: &Item, frame: &MediaFrame) -> Option<V2> {
-    let ItemKind::Media { asset, media } = &item.kind else { return None };
-    let caption = &item.caption;
+/// shape of what the card shows, plus the caption row). `None` when nothing changes. Crops and replaced files set
+/// the height themselves, in their command (`kinds/image.rs`).
+fn aspect_fit(paint: &mut CardPaint<'_>, item: &Item, picture: &Picture<'_>) -> Option<V2> {
     let key = (paint.board, item.id);
     if paint.sized_media.contains(&key) {
         return None;
     }
-    let natural = match frame {
-        MediaFrame::Ready { size, .. } => Some(*size),
-        _ => paint.media.natural_size(asset, *media),
-    };
+    let natural = paint.media.natural_size(&picture.cache_key(), picture.media);
     let natural = natural.filter(|natural| natural.x > 0.0 && natural.y > 0.0)?;
     paint.sized_media.insert(key);
     let size = item.transform.size;
-    let height = size.x * natural.y / natural.x + caption_height(caption, size.y);
+    let aspect = shown_aspect([natural.x as u32, natural.y as u32], picture.crop());
+    let height = card_height(size.x, aspect, !item.caption.is_empty());
     if (height - size.y).abs() > 1.0 { Some(v2(size.x, height)) } else { None }
 }
 
-fn caption_height(caption: &str, card_height: f32) -> f32 {
-    if caption.is_empty() { 0.0 } else { CAPTION_HEIGHT.min(card_height * 0.5) }
+/// One picture to draw: a file and what was done to it.
+pub struct Picture<'a> {
+    pub asset: &'a AssetId,
+    pub media: MediaKind,
+    pub edits: Option<&'a ImageEdits>,
 }
 
-/// How the media card looks this frame, besides its frame.
-struct MediaLook<'a> {
-    kind: MediaKind,
-    caption: &'a str,
-    is_playing: bool,
-    skeleton: Color32,
+impl Picture<'_> {
+    pub fn crop(&self) -> Option<Crop> {
+        self.edits.and_then(|edits| edits.crop)
+    }
+
+    /// The media cache entry: the asset, or its adjusted pixels. Videos are never adjusted. Borrowed when nothing
+    /// is adjusted, so the cards on screen don't allocate a key every frame.
+    pub fn cache_key(&self) -> Cow<'_, str> {
+        let adjust = self.edits.map(|edits| edits.adjust).unwrap_or_default();
+        if self.media == MediaKind::Video || adjust.is_neutral() {
+            return Cow::Borrowed(self.asset.as_str());
+        }
+        Cow::Owned(still::cache_key(self.asset, adjust))
+    }
+
+    /// The current frame, decoded near `display_px` (the longest side it covers on screen, physical pixels).
+    pub fn frame(&self, media: &mut MediaCache, ctx: &egui::Context, playback: Playback, display_px: f32) -> MediaFrame {
+        let key = self.cache_key();
+        media.frame_sized(ctx, &key, self.media, playback.wants_play, playback.is_hovered, display_px)
+    }
 }
 
-fn paint_media(painter: &Painter, geo: &Geo, fonts: &Fonts, item: &Item, frame: &MediaFrame, look: &MediaLook<'_>) {
-    let scale = geo.scale;
-    card(painter, geo, color(item.style.fill, 1.0));
-    let caption_h = caption_height(look.caption, geo.size.y);
-    let image = vec2(geo.size.x, (geo.size.y - caption_h).max(1.0));
-    let corners = if caption_h > 0.0 { radius_top(CARD_RADIUS * scale) } else { radius(CARD_RADIUS * scale) };
+/// Whether a video should play this frame. A hovered video always plays; the others asking to play share the
+/// media cache's playback budget (`MAX_PLAYING`), so selecting every video doesn't play them all.
+#[derive(Clone, Copy, Default)]
+pub struct Playback {
+    pub wants_play: bool,
+    pub is_hovered: bool,
+}
+
+/// Where a picture goes inside a card: a local box (world units from the card's top-left) and its corners.
+#[derive(Clone, Copy)]
+pub struct PictureBox {
+    pub min: Vec2,
+    pub size: Vec2,
+    pub corners: CornerRadius,
+}
+
+/// Paints a picture (cropped, adjusted, covering its box) or its skeleton or failure state. Returns the frame's
+/// natural size when it was drawn.
+pub fn paint_picture(
+    paint: &mut CardPaint<'_>,
+    geo: &Geo,
+    picture: &Picture<'_>,
+    place: PictureBox,
+    playback: Playback,
+) -> Option<Vec2> {
+    let painter = paint.painter;
+    // Decode near the size the card covers on screen (physical pixels), more when only a crop of it shows.
+    let crop = picture.crop().unwrap_or(Crop::FULL);
+    let crop_share = crop.width.min(crop.height).max(fc_core::kinds::image::MIN_CROP_SIDE);
+    let display_px = place.size.max_elem() * geo.scale * painter.ctx().pixels_per_point() / crop_share;
+    let frame = picture.frame(paint.media, painter.ctx(), playback, display_px);
+    paint.is_loading |= matches!(frame, MediaFrame::Loading);
     match frame {
         MediaFrame::Ready { texture, size } => {
             let tint = Color32::WHITE.gamma_multiply(geo.opacity);
-            let shape = epaint::RectShape::filled(geo.sub(Vec2::ZERO, image), corners, tint)
-                .with_texture(*texture, cover_uv(*size, image))
+            let uv = crop_uv(size, crop, place.size);
+            let shape = epaint::RectShape::filled(geo.sub(place.min, place.size), place.corners, tint)
+                .with_texture(texture, uv)
                 .with_angle(geo.rotation);
             painter.add(shape);
-            if scale >= MIN_OVERLAY_SCALE {
-                paint_kind_marker(painter, geo, fonts, look, image);
-            }
+            Some(size)
         }
-        MediaFrame::Loading => geo.fill(painter, Vec2::ZERO, image, corners, look.skeleton),
-        MediaFrame::Failed(_) => paint_failed(painter, geo, fonts, look.kind, image, corners),
-    }
-    if caption_h > 0.0 && geo.shows_text(CAPTION_FONT) {
-        let line = Line { text: look.caption, font: fonts.regular(CAPTION_FONT), color: INK_2 };
-        let at = vec2(CAPTION_INSET, image.y + caption_h * 0.5);
-        geo.line_mid(painter, line, at, geo.size.x - CAPTION_INSET * 2.0, Anchor::Start);
+        MediaFrame::Loading => {
+            geo.fill(painter, place.min, place.size, place.corners, paint.skeleton);
+            None
+        }
+        MediaFrame::Failed(_) => {
+            paint_failed(painter, geo, paint.fonts, picture.media, place);
+            None
+        }
     }
 }
 
+/// UV rect of the part of a texture that covers `area`: the crop first, then `object-fit: cover` inside it.
+pub fn crop_uv(natural: Vec2, crop: Crop, area: Vec2) -> Rect {
+    let cropped = vec2(natural.x * crop.width, natural.y * crop.height);
+    let inner = cover_uv(cropped, area);
+    let origin = pos2(crop.x, crop.y);
+    let scale = vec2(crop.width, crop.height);
+    let map = |point: Pos2| origin + point.to_vec2() * scale;
+    Rect::from_min_max(map(inner.min), map(inner.max))
+}
+
 /// The GIF badge, the playing badge, or the play disc of an idle video.
-fn paint_kind_marker(painter: &Painter, geo: &Geo, fonts: &Fonts, look: &MediaLook<'_>, image: Vec2) {
-    match (look.kind, look.is_playing) {
+fn paint_kind_marker(
+    painter: &Painter,
+    geo: &Geo,
+    fonts: &Fonts,
+    kind: MediaKind,
+    is_playing: bool,
+    image: Vec2,
+) {
+    match (kind, is_playing) {
         (MediaKind::Gif, _) => badge(painter, geo, fonts, Badge::Gif),
         (MediaKind::Video, true) => badge(painter, geo, fonts, Badge::Playing),
         (MediaKind::Video, false) => {
@@ -152,11 +281,11 @@ fn paint_kind_marker(painter: &Painter, geo: &Geo, fonts: &Fonts, look: &MediaLo
     }
 }
 
-fn paint_failed(painter: &Painter, geo: &Geo, fonts: &Fonts, kind: MediaKind, image: Vec2, corners: CornerRadius) {
-    geo.fill(painter, Vec2::ZERO, image, corners, SKELETON);
+fn paint_failed(painter: &Painter, geo: &Geo, fonts: &Fonts, kind: MediaKind, place: PictureBox) {
+    geo.fill(painter, place.min, place.size, place.corners, SKELETON);
     let icon = if kind == MediaKind::Video { Icon::FilmStrip } else { Icon::Image };
-    let center = image * 0.5;
-    let shows_message = image.y >= FAILED_MESSAGE_MIN_HEIGHT && geo.shows_text(CAPTION_FONT);
+    let center = place.min + place.size * 0.5;
+    let shows_message = place.size.y >= FAILED_MESSAGE_MIN_HEIGHT && geo.shows_text(CAPTION_FONT);
     let icon_lift = if shows_message { 10.0 } else { 0.0 };
     geo.icon(painter, icon, center - vec2(0.0, icon_lift), FAILED_ICON, MUTED);
     if !shows_message {
@@ -166,7 +295,7 @@ fn paint_failed(painter: &Painter, geo: &Geo, fonts: &Fonts, kind: MediaKind, im
         MediaKind::Video => "Can't play this video",
         MediaKind::Image | MediaKind::Gif => "Can't load this image",
     };
-    let galley = geo.galley(painter, message, fonts.regular(CAPTION_FONT), MUTED, image.x - 16.0);
+    let galley = geo.galley(painter, message, fonts.regular(CAPTION_FONT), MUTED, place.size.x - 16.0);
     let size = galley.size() / geo.scale;
     let shape = epaint::TextShape::new(geo.at(vec2(center.x - size.x * 0.5, center.y + 8.0)), galley, MUTED);
     painter.add(shape.with_angle(geo.rotation));
@@ -200,5 +329,31 @@ fn badge(painter: &Painter, geo: &Geo, fonts: &Fonts, badge: Badge) {
             let center = vec2(BADGE_INSET + width * 0.5, BADGE_INSET + BADGE_HEIGHT * 0.5);
             geo.icon(painter, Icon::Play, center, BADGE_ICON, Color32::WHITE);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_crop_comes_first_then_cover_fills_the_card() {
+        let full = crop_uv(vec2(200.0, 100.0), Crop::FULL, vec2(100.0, 100.0));
+        assert_eq!(full, Rect::from_min_max(pos2(0.25, 0.0), pos2(0.75, 1.0)));
+        let right_half = Crop { x: 0.5, y: 0.0, width: 0.5, height: 1.0 };
+        let square = crop_uv(vec2(200.0, 100.0), right_half, vec2(100.0, 100.0));
+        assert_eq!(square, Rect::from_min_max(pos2(0.5, 0.0), pos2(1.0, 1.0)));
+    }
+
+    #[test]
+    fn the_first_caption_letter_grows_the_card_and_clearing_it_shrinks_it() {
+        let kind = ItemKind::Media { asset: "a.png".into(), media: MediaKind::Image };
+        let mut item = Item::new(1, "a".into(), kind, fc_core::Transform::new(V2::ZERO, v2(200.0, 100.0)));
+        let grow = caption_commands(1, &item, "G".into());
+        assert!(matches!(&grow[1], Command::ItemTransform(t) if t.size == Some(v2(200.0, 100.0 + CAPTION_HEIGHT))));
+        item.caption = "G".into();
+        assert_eq!(caption_commands(1, &item, "Ga".into()).len(), 1, "a longer caption keeps the size");
+        let shrink = caption_commands(1, &item, String::new());
+        assert!(matches!(&shrink[1], Command::ItemTransform(t) if t.size == Some(v2(200.0, 100.0 - CAPTION_HEIGHT))));
     }
 }

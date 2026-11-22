@@ -9,8 +9,8 @@ use crate::assets::{AssetId, MediaKind};
 use crate::author::Stamp;
 use crate::ids::{LabelId, PersonId, SyncGroupId};
 use crate::kinds::{
-    Attachment, Audio, Bookmark, CommentThread, Drawing, FontSample, ImageStack, Kanban, Page, Place, Swatch, Table,
-    TodoList,
+    Attachment, Audio, Bookmark, CommentThread, Drawing, FontSample, ImageEdits, ImageStack, Kanban, Page, Place,
+    Swatch, Table, TodoList,
 };
 use crate::math::{Aabb, V2, cubic_bezier, v2};
 use crate::motion::{Prop, Timeline};
@@ -298,6 +298,10 @@ pub struct Item {
     /// Where its content came from, shown as attribution (an image added from a URL, DR5.5.1, DR5.5.9).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<crate::origin::Origin>,
+    /// Crop, fixed ratio, adjustments and origin of an image, GIF or video card (DR5.5). `None` for other kinds
+    /// and for media nobody edited. Changed with the `image_*` commands (`kinds/image.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<ImageEdits>,
 }
 
 /// One emoji and the people who reacted with it.
@@ -331,6 +335,7 @@ impl Item {
             edited: None,
             synced: None,
             origin: None,
+            image: None,
         }
     }
 

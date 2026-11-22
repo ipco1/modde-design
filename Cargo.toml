@@ -22,6 +22,7 @@ rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "p
 resvg = "0.50"
 blake3 = "1"
 imagesize = "0.15"
+roxmltree = "0.21"
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 tempfile = "3"
 

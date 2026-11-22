@@ -116,7 +116,7 @@ fn normalize_ext(ext: &str) -> String {
 
 fn kind_from_ext(ext: &str) -> Option<MediaKind> {
     match normalize_ext(ext).as_str() {
-        "png" | "jpg" | "webp" | "bmp" => Some(MediaKind::Image),
+        "png" | "jpg" | "webp" | "bmp" | "svg" => Some(MediaKind::Image),
         "gif" => Some(MediaKind::Gif),
         "mp4" | "m4v" | "mov" | "webm" | "mkv" | "avi" => Some(MediaKind::Video),
         _ => None,
@@ -136,13 +136,22 @@ fn classify(head: &[u8], ext: &str) -> Option<(MediaKind, String)> {
             let chosen = if exts.contains(&ext.as_str()) { ext } else { exts[0].to_owned() };
             Some((f.kind(), chosen))
         }
+        None if crate::svg::looks_like_svg(head) => Some((MediaKind::Image, "svg".to_owned())),
         None => kind_from_ext(&ext).map(|k| (k, ext)),
     }
 }
 
+/// An SVG is stored sanitised (DR5.5.8, `svg.rs`): the stored bytes are the clean copy.
+fn sanitized_svg(bytes: &[u8], name: &str) -> Result<Vec<u8>, AssetError> {
+    crate::svg::sanitize(bytes)
+        .map(String::into_bytes)
+        .map_err(|e| AssetError::Unsupported(format!("{name}: {e}")))
+}
+
 /// Detects the media kind from magic bytes, falling back to the extension. `None` = not media.
 pub fn detect_kind(path: &Path, head: &[u8]) -> Option<MediaKind> {
-    Format::sniff(head).map(Format::kind).or_else(|| kind_from_ext(&path_ext(path)))
+    let svg = crate::svg::looks_like_svg(head).then_some(MediaKind::Image);
+    Format::sniff(head).map(Format::kind).or(svg).or_else(|| kind_from_ext(&path_ext(path)))
 }
 
 fn read_head(path: &Path) -> std::io::Result<Vec<u8>> {
@@ -163,6 +172,12 @@ fn image_size(kind: MediaKind, size: imagesize::ImageResult<imagesize::ImageSize
     }
     let s = size.ok()?;
     Some((u32::try_from(s.width).ok()?, u32::try_from(s.height).ok()?))
+}
+
+/// Pixel size of a stored SVG, from its width and height or its viewBox, rounded up.
+fn svg_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let [width, height] = crate::svg::size(std::str::from_utf8(bytes).ok()?)?;
+    Some((width.ceil() as u32, height.ceil() as u32))
 }
 
 /// Writes `target` via a temp file in the same directory + rename, so readers never see a partial file.
@@ -194,6 +209,13 @@ pub fn import_file(assets_dir: &Path, src: &Path) -> Result<ImportedAsset, Asset
     let head = read_head(src)?;
     let (kind, ext) =
         classify(&head, &path_ext(src)).ok_or_else(|| AssetError::Unsupported(src.display().to_string()))?;
+    if ext == "svg" {
+        // An SVG is small text, read whole and stored as its sanitised copy.
+        let limit = crate::svg::MAX_SVG_BYTES as u64 + 1;
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut std::io::Read::take(std::fs::File::open(src)?, limit), &mut bytes)?;
+        return import_bytes(assets_dir, &bytes, "svg", &file_name_of(src));
+    }
 
     // Stream the hash so large videos are never loaded whole.
     let mut hasher = blake3::Hasher::new();
@@ -213,6 +235,8 @@ pub fn import_file(assets_dir: &Path, src: &Path) -> Result<ImportedAsset, Asset
 pub fn import_bytes(assets_dir: &Path, bytes: &[u8], ext_hint: &str, name: &str) -> Result<ImportedAsset, AssetError> {
     let head = &bytes[..bytes.len().min(HEAD_LEN)];
     let (kind, ext) = classify(head, ext_hint).ok_or_else(|| AssetError::Unsupported(name.to_owned()))?;
+    let clean_svg = if ext == "svg" { Some(sanitized_svg(bytes, name)?) } else { None };
+    let bytes = clean_svg.as_deref().unwrap_or(bytes);
     let id = make_id(&blake3::hash(bytes), &ext);
 
     std::fs::create_dir_all(assets_dir)?;
@@ -220,7 +244,7 @@ pub fn import_bytes(assets_dir: &Path, bytes: &[u8], ext_hint: &str, name: &str)
     if !target.is_file() {
         write_atomic(&target, |out| std::io::Write::write_all(out, bytes))?;
     }
-    let size = image_size(kind, imagesize::blob_size(bytes));
+    let size = if clean_svg.is_some() { svg_size(bytes) } else { image_size(kind, imagesize::blob_size(bytes)) };
     Ok(ImportedAsset { id, kind, size, original_name: name.to_owned() })
 }
 
@@ -363,6 +387,24 @@ mod tests {
         assert!(matches!(import_file(dir.path(), &p), Err(AssetError::Unsupported(_))));
         assert!(matches!(import_bytes(dir.path(), b"hello", "txt", "x"), Err(AssetError::Unsupported(_))));
         assert!(matches!(import_file(dir.path(), &src.path().join("missing.png")), Err(AssetError::Io(_))));
+    }
+
+    #[test]
+    fn svgs_are_images_stored_sanitised() {
+        let src = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let p = src.path().join("logo.svg");
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><script>alert(1)</script></svg>"#;
+        std::fs::write(&p, svg).unwrap();
+        let a = import_file(dir.path(), &p).unwrap();
+        assert!(a.id.ends_with(".svg"), "{}", a.id);
+        assert_eq!((a.kind, a.size), (MediaKind::Image, Some((40, 20))));
+        let stored = std::fs::read_to_string(asset_path(dir.path(), &a.id)).unwrap();
+        assert!(!stored.contains("alert"), "{stored}");
+        assert_eq!(detect_kind(Path::new("x"), b"<svg xmlns"), Some(MediaKind::Image));
+        let broken = src.path().join("broken.svg");
+        std::fs::write(&broken, "<svg").unwrap();
+        assert!(matches!(import_file(dir.path(), &broken), Err(AssetError::Unsupported(_))));
     }
 
     #[test]

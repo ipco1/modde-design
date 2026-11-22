@@ -16,6 +16,7 @@ mod core;
 mod drawing;
 mod file;
 mod font;
+mod image;
 mod image_stack;
 mod items;
 mod kanban;
@@ -87,6 +88,7 @@ pub fn tools() -> Vec<Tool> {
         bookmark::tools(),
         map::tools(),
         file::tools(),
+        image::tools(),
         image_stack::tools(),
         swatch::tools(),
         font::tools(),
@@ -146,6 +148,8 @@ pub fn tool_name(c: &Command) -> &'static str {
         Command::Comment(c) => comment::tool_name(c),
         Command::Audio(c) => audio::tool_name(c),
         Command::Link(c) => links::tool_name(c),
+        Command::Image(c) => image::tool_name(c),
+        Command::ImageStack(c) => image_stack::tool_name(c),
     }
 }
 

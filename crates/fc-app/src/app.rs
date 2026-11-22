@@ -17,8 +17,8 @@ use crate::media::MediaCache;
 use crate::shortcuts::{Binding, Keys, Scope, command, command_shift};
 use crate::tool::Tool;
 use crate::{
-    boards, breadcrumb, canvas, clipboard, dashboard, demo, import, inspector, page_editor, projects, remote,
-    shortcuts, story, theme, toolbar, web,
+    boards, breadcrumb, canvas, clipboard, dashboard, demo, image_viewer, import, inspector, page_editor, projects,
+    remote, shortcuts, story, theme, toolbar, web,
 };
 use eframe::egui::{self, Key};
 use fc_core::{
@@ -84,6 +84,7 @@ pub struct FrankApp {
     pub clipboard_ui: clipboard::ClipboardState,
     #[expect(dead_code, reason = "empty until phase 2 fills the area; its entry reads it")]
     pub page_editor_ui: page_editor::PageEditorState,
+    pub image_viewer_ui: image_viewer::ImageViewerState,
     pub show_inspector: bool,
     pub show_projects: bool,
     /// Animation clock (kept for animated props; the Motion timeline UI is parked).
@@ -128,6 +129,7 @@ impl FrankApp {
             boards_ui: boards::BoardsState::default(),
             clipboard_ui: clipboard::ClipboardState::default(),
             page_editor_ui: page_editor::PageEditorState::default(),
+            image_viewer_ui: image_viewer::ImageViewerState::default(),
             show_inspector: false,
             show_projects: true,
             time: 0.0,
@@ -312,6 +314,7 @@ impl eframe::App for FrankApp {
         let ctx = ui.ctx().clone();
         // Canvas colour behind the floating islands (no dark strips in the panel margins).
         ui.painter().rect_filled(ui.max_rect(), 0.0, theme::CANVAS_BG);
+        image_viewer::take_keys(self, &ctx);
         shortcuts::handle(self, &ctx);
         clipboard::handle(self, &ctx);
         import::handle_os_drops(self, &ctx);
@@ -345,6 +348,7 @@ impl eframe::App for FrankApp {
         boards::show(self, &ctx);
         page_editor::show(self, &ctx);
         web::show(self, &ctx);
+        image_viewer::show(self, &ctx);
         self.media.end_frame();
         self.at_rest(&ctx);
     }

@@ -37,6 +37,7 @@ const SELECTION_SECTIONS: &[SelectionSection] = &[
     order,
     crate::web::menu_section,
     super::draw_mode::stick_section,
+    super::image_menu::section,
     delete,
     authorship,
 ];
