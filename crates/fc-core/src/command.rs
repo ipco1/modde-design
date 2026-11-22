@@ -34,6 +34,7 @@ use crate::motion::{Ease, Prop};
 use crate::patch;
 use crate::items::{self, ItemsCommand};
 use crate::project_info::{self, ProjectCommand};
+use crate::richtext::{self, RichTextCommand};
 use crate::wall;
 use crate::workspace::{BOARD_CARD_SIZE, BoardId, BoardKind, Workspace};
 use schemars::JsonSchema;
@@ -91,6 +92,7 @@ pub enum Command {
     Drawing(DrawingCommand),
     Comment(CommentCommand),
     Audio(AudioCommand),
+    RichText(RichTextCommand),
 }
 
 // ------------------------------------------------------------------ boards
@@ -517,6 +519,7 @@ impl Command {
             Drawing(c) => c.board(),
             Comment(c) => c.board(),
             Audio(c) => c.board(),
+            RichText(c) => c.board(),
         })
     }
 
@@ -547,6 +550,7 @@ impl Command {
             Drawing(c) => vec![c.item()],
             Comment(c) => vec![c.item()],
             Audio(c) => vec![c.item()],
+            RichText(c) => vec![c.item()],
             ProjectCreate(_) | BoardCreate(_) | BoardRename(_) | BoardDelete(_) | BoardMove(_) | ItemCreate(_)
             | PathCreate(_) | ItemsDuplicate(_) | ItemsDelete(_) | ItemsReorder(_) | LinkCreate(_) | LinkUpdate(_)
             | LinkDelete(_) | Project(_) | Board(_) | LineCreate(_) | LinkStyle(_) | ImageStackCreate(_)
@@ -855,6 +859,7 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
         C::Drawing(drawing) => kinds::drawing::apply(doc, drawing),
         C::Comment(comment) => kinds::comment::apply(doc, comment, stamp),
         C::Audio(audio) => kinds::audio::apply(doc, audio),
+        C::RichText(rich_text) => richtext::command::apply(doc, rich_text),
         C::Items(items) => items::apply(doc, items),
         C::Arrange(arrange) => arrange::apply(doc, arrange),
         C::LinkUpdate(c) => {

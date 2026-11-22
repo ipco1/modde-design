@@ -11,6 +11,7 @@
 
 use super::lines::{CENTER_SUFFIX, INDENT_SPACES, LineInfo, LineKind, lines};
 use super::tree::{Align, CalloutTone, HeadingLevel, MAX_INDENT};
+use crate::color::ColorRef;
 use std::ops::Range;
 
 /// A selection in byte offsets. `anchor` is where it started and `head` is where the caret is.
@@ -493,6 +494,49 @@ pub fn toggle_fold(text: &str, line_index: usize) -> Option<String> {
     Some(replace(text, marker_start..marker_start + old_len, new_marker))
 }
 
+/// Which colour of a span (DR6.3): its text, or the highlight behind it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ColorAttribute {
+    Text,
+    Highlight,
+}
+
+impl ColorAttribute {
+    fn key(self) -> &'static str {
+        match self {
+            ColorAttribute::Text => "color",
+            ColorAttribute::Highlight => "highlight",
+        }
+    }
+}
+
+/// Colours the selection (the text toolbar's colour and highlight swatches): `[text]{color=red}`, one span per line
+/// when it covers several. With a caret only, inserts an empty span with the caret inside, so typing comes out
+/// coloured.
+pub fn set_color(text: &str, selection: Selection, attribute: ColorAttribute, color: ColorRef) -> Edited {
+    let suffix = format!("]{{{}={color}}}", attribute.key());
+    if selection.is_caret() {
+        let at = selection.head;
+        let inserted = format!("[{suffix}");
+        return insert(text, at, &inserted, at + 1);
+    }
+    let infos = lines(text);
+    let mut edits = Vec::new();
+    for line in &infos {
+        let start = selection.start().max(line.content.start);
+        let end = selection.end().min(line.content.end);
+        let (start, end) = trim_range(text, start, end);
+        if start < end {
+            edits.push((start..start, "[".to_owned()));
+            edits.push((end..end, suffix.clone()));
+        }
+    }
+    // Every edit sits inside the selection, so the selection grows by what was added and covers the new spans.
+    let edited = apply_edits(text, &edits);
+    let grown = edited.len() - text.len();
+    Edited { text: edited, selection: Selection::new(selection.start(), selection.end() + grown) }
+}
+
 fn replace(text: &str, range: Range<usize>, with: &str) -> String {
     let mut out = String::with_capacity(text.len() + with.len());
     out.push_str(&text[..range.start]);
@@ -581,6 +625,23 @@ mod tests {
     fn enter_on(marked: &str) -> Option<String> {
         let (text, selection) = at(marked);
         enter(&text, selection).map(|edited| show(&edited))
+    }
+
+    #[test]
+    fn set_color_wraps_the_selection_per_line_and_reads_back_as_coloured_text() {
+        use crate::color::palette::PaletteColor;
+        let red = ColorRef::Palette { name: PaletteColor::Red };
+        let (text, selection) = at("a «big\n- bad» wolf");
+        let edited = set_color(&text, selection, ColorAttribute::Text, red);
+        assert_eq!(show(&edited), "a «[big]{color=red}\n- [bad]{color=red}» wolf");
+        let parsed = super::super::parse(&edited.text);
+        let first = parsed.blocks[0].content().unwrap();
+        assert_eq!(first[1].style.color, Some(red));
+
+        let (text, selection) = at("say |");
+        let mint = ColorRef::Palette { name: PaletteColor::Mint };
+        let edited = set_color(&text, selection, ColorAttribute::Highlight, mint);
+        assert_eq!(show(&edited), "say [|]{highlight=mint}", "a caret gets an empty span to type into");
     }
 
     #[test]

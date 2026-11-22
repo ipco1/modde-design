@@ -23,6 +23,7 @@ mod links;
 mod map;
 mod page;
 mod project;
+mod rich_text;
 mod swatch;
 mod table;
 mod todo;
@@ -96,6 +97,7 @@ pub fn tools() -> Vec<Tool> {
         drawing::tools(),
         comment::tools(),
         audio::tools(),
+        rich_text::tools(),
     ];
     families.into_iter().flatten().collect()
 }
@@ -145,6 +147,7 @@ pub fn tool_name(c: &Command) -> &'static str {
         Command::Drawing(c) => drawing::tool_name(c),
         Command::Comment(c) => comment::tool_name(c),
         Command::Audio(c) => audio::tool_name(c),
+        Command::RichText(c) => rich_text::tool_name(c),
     }
 }
 
