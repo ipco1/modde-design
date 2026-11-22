@@ -222,15 +222,17 @@ Status comes from reading the code, not from running the app.
   - [ ] DR5.3.6 Writing analysis: readability, words, sentences (P2, S)
   - [ ] DR5.3.7 Export to PDF, Word, Markdown, plain text (M+S, see DR14)
   - [ ] DR5.3.8 A document outside any board, in the project tree (P1, S)
-- [~] **DR5.4 Link** (P0 · M+S): url, title, description, preview image, domain, show image, show text, ratio:
-  `ItemKind::Bookmark`, `bookmark_update`, http(s) only (F1); [ ] card, preview fetch
-  - [ ] DR5.4.1 Automatic preview: Open Graph image, title, description, favicon; bare URL if it fails.
-    Rule: fetch off the UI thread, no redirects to private IPs (SSRF), time and size limits
-  - [ ] DR5.4.2 Edit what shows: hide image or text, change title or image (M+S)
-  - [ ] DR5.4.3 Open in the browser
-  - [~] DR5.4.4 YouTube/Vimeo URL → video: a bookmark gets an `embed` (F1); [ ] Google Maps URL → map
+- [x] **DR5.4 Link** (P0 · M+S): url, title, description, preview image, domain, show image, show text, ratio:
+  `ItemKind::Bookmark`, `bookmark_update`, http(s) only (F1); v3 card, preview fetch, `url_add` (A8)
+  - [x] DR5.4.1 Automatic preview: Open Graph image, title, description, favicon; bare URL if it fails.
+    Rule: fetch off the UI thread, no redirects to private IPs (SSRF), time and size limits. fc-net `cards`, app
+    worker `net.rs`; ICO/SVG favicons are skipped (globe icon instead)
+  - [x] DR5.4.2 Edit what shows: hide image or text, change title or image (M+S): inspector, `bookmark_update`
+  - [x] DR5.4.3 Open in the browser: double-click, context menu, inspector
+  - [x] DR5.4.4 YouTube/Vimeo URL → web video (thumbnail + play disc, opens the browser); Google Maps URL → map
 - [~] **DR5.5 Image** (P0 · M+S): asset, caption field; [ ] crop, fixed ratio, origin with attribution
-  - [~] DR5.5.1 Add: upload, drag in, paste; [ ] from a URL, from an image bank (DR15.4)
+  - [~] DR5.5.1 Add: upload, drag in, paste, from a URL (`url_add`, `media_import` `{url}`, Add link…, with origin);
+    [ ] from an image bank (DR15.4)
   - [ ] DR5.5.2 Project gallery to reuse uploaded images (P1, S). Files are already stored once by hash
   - [ ] DR5.5.3 Large viewer with zoom, pan and caption
   - [ ] DR5.5.4 Draw on top (DR5.17.6)
@@ -248,15 +250,16 @@ Status comes from reading the code, not from running the app.
   - [ ] DR5.7.2 Size limits (per plan in the cloud; a sane cap locally)
   - [~] DR5.7.3 File placeholder: an empty card waiting for a file (M): an `Attachment` without asset (F1); [ ] UI
 - [~] **DR5.8 Video** (P1 in the spec, P0 for the owner's mood board · M+S)
-  - [ ] DR5.8.1 YouTube and Vimeo embedded in the card
+  - [x] DR5.8.1 YouTube and Vimeo in the card: oEmbed title, channel and thumbnail; plays in the browser (egui
+    can't embed a player)
   - [~] DR5.8.2 Uploaded: our player (ffmpeg, muted autoplay, loop, play/pause, poster, playback budget);
     [ ] speed control (S)
   - [ ] DR5.8.3 Grab the current frame as a new image next to the video, linked to it (S)
   - [~] DR5.8.4 Caption: the field exists; [ ] shown on the card
 - [~] **DR5.9 Audio** (P2 · S): cover, player, loop a region, streaming links: data and `audio_update` (F1);
   [ ] player
-- [~] **DR5.10 Map** (P2 · M): from a Google Maps URL: name, address, coordinates, a view: `ItemKind::Map(Place)`,
-  `map_update` (F1); [ ] URL parsing, card
+- [x] **DR5.10 Map** (P2 · M): from a Google Maps URL: name, address, coordinates, a view: `ItemKind::Map(Place)`,
+  `map_update`, URL parsing (place, @, !3d!4d, ?q=, short links, consent page), OSM map picture, card (A8)
 - [ ] **DR5.11 Swatch** (P0 · M+S): high-precision value (16-bit sRGB or OKLCH), name, shown format (HEX, RGB, HSL,
   CMYK, hidden), card style (Classic, Spec, Chip). Rule: each swatch points at a project colour asset.
   [~] data (16-bit sRGB `Color16`), `swatch_update`, `project_color_create` / `_update` (F1); [ ] card
