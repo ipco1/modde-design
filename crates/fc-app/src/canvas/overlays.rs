@@ -1,0 +1,160 @@
+//! Overlays painted over the items: selection outlines, handles, drag previews (marquee, connect arrow, wall drop
+//! line), the pen path in progress, and the empty-board hint.
+//!
+//! To add an overlay: write a `paint_*` function here and call it from [`draw`] in the order it should stack.
+
+use super::camera::Camera;
+use super::cards;
+use super::drag::Drag;
+use super::handles;
+use super::links::{ARROW_SIZE, arrow_head, box_exit};
+use super::paint::{Geo, MUTED, WALL_RADIUS, radius};
+use crate::app::FrankApp;
+use crate::theme::{self, ACCENT};
+use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2, epaint, vec2};
+use fc_core::{Document, Id, Item, Transform, V2, v2, wall};
+
+/// A pen point this close to the first one closes the path (screen points).
+pub const PEN_CLOSE_DISTANCE: f32 = 10.0;
+
+pub fn draw(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
+    let hover = ui.input(|i| i.pointer.hover_pos());
+    paint_selection(app, painter, rect);
+    handles::paint(app, painter, rect);
+    if let Some(hover) = hover {
+        paint_drag(app, painter, rect, hover);
+    }
+    paint_pen(app, painter, rect, hover);
+}
+
+/// Outlines of the selected items, and a small amber diamond on animated ones.
+fn paint_selection(app: &FrankApp, painter: &Painter, rect: Rect) {
+    let cam = app.canvas.cam;
+    for id in &app.sel.items {
+        let Some(item) = app.doc.item(*id) else { continue };
+        let transform = app.doc.transform_at(item, app.time);
+        let corner = cards::card(&item.kind).outline_radius();
+        let geo = Geo::new(&cam, rect, &transform);
+        let stroke = Stroke::new(1.5, ACCENT);
+        let outline = epaint::RectShape::stroke(geo.full(), radius(corner * geo.scale), stroke, StrokeKind::Outside);
+        painter.add(outline.with_angle(transform.rotation));
+        if app.doc.timeline.is_animated(*id) {
+            let center = cam.to_screen(rect, transform.corners()[1]) + vec2(8.0, -8.0);
+            let half = 4.0;
+            let points = vec![
+                center - vec2(0.0, half),
+                center + vec2(half, 0.0),
+                center + vec2(0.0, half),
+                center - vec2(half, 0.0),
+            ];
+            painter.add(Shape::convex_polygon(points, theme::PUMPKIN, Stroke::NONE));
+        }
+    }
+}
+
+/// Feedback for the drag in progress, with the pointer at `hover`.
+fn paint_drag(app: &FrankApp, painter: &Painter, rect: Rect, hover: Pos2) {
+    let cam = app.canvas.cam;
+    match &app.canvas.drag {
+        Drag::Marquee { start, .. } => {
+            let marquee = Rect::from_two_pos(cam.to_screen(rect, *start), hover);
+            painter.rect(marquee, 0.0, ACCENT.gamma_multiply(0.08), Stroke::new(1.0, ACCENT), StrokeKind::Inside);
+        }
+        Drag::Connect { from } => {
+            let Some(item) = app.doc.item(*from) else { return };
+            let transform = app.doc.transform_at(item, app.time);
+            let start = cam.to_screen(rect, box_exit(&transform, cam.to_world(rect, hover)));
+            painter.extend(Shape::dashed_line(&[start, hover], Stroke::new(1.5, ACCENT), 8.0, 5.0));
+            arrow_head(painter, hover, hover - start, ARROW_SIZE, ACCENT);
+        }
+        Drag::Move { drop: Some((wall_id, index)), .. } => paint_wall_drop(app, painter, rect, *wall_id, *index),
+        Drag::None
+        | Drag::Pan
+        | Drag::Move { drop: None, .. }
+        | Drag::Resize { .. }
+        | Drag::Rotate { .. }
+        | Drag::Create { .. }
+        | Drag::PenHandle => {}
+    }
+}
+
+/// Drop target while moving cards over a wall: outline the wall and show where the cards will land.
+fn paint_wall_drop(app: &FrankApp, painter: &Painter, rect: Rect, wall_id: Id, index: usize) {
+    let cam = app.canvas.cam;
+    if let Some(wall_item) = app.doc.item(wall_id) {
+        let geo = Geo::new(&cam, rect, &wall_item.transform);
+        painter.rect_stroke(geo.full(), radius(WALL_RADIUS * geo.scale), Stroke::new(1.5, ACCENT), StrokeKind::Inside);
+    }
+    if let Some((start, end)) = insertion_line(&app.doc, wall_id, index) {
+        let (start, end) = (cam.to_screen(rect, start), cam.to_screen(rect, end));
+        painter.line_segment([start, end], Stroke::new(2.0, ACCENT));
+        painter.circle(start, 3.5, Color32::WHITE, Stroke::new(2.0, ACCENT));
+        painter.circle(end, 3.5, Color32::WHITE, Stroke::new(2.0, ACCENT));
+    }
+}
+
+/// World start and end of the drop line for inserting at `index` in `wall_id`.
+fn insertion_line(doc: &Document, wall_id: Id, index: usize) -> Option<(V2, V2)> {
+    let wall_box = doc.item(wall_id)?.transform;
+    let top = wall_box.pos.y - wall_box.size.y * 0.5;
+    let left = wall_box.pos.x - wall_box.size.x * 0.5 + wall::PAD;
+    let right = wall_box.pos.x + wall_box.size.x * 0.5 - wall::PAD;
+    let children: Vec<Transform> =
+        wall::children(doc, wall_id).iter().filter_map(|id| doc.item(*id)).map(|item| item.transform).collect();
+    let y = match children.as_slice() {
+        [] => top + wall::HEADER,
+        [first, ..] if index == 0 => first.pos.y - first.size.y * 0.5 - wall::GAP * 0.5,
+        stacked => {
+            let previous = stacked[(index - 1).min(stacked.len() - 1)];
+            previous.pos.y + previous.size.y * 0.5 + wall::GAP * 0.5
+        }
+    };
+    Some((v2(left, y), v2(right, y)))
+}
+
+/// The pen path in progress: its outline, a dashed line to the pointer, bezier handles and point markers.
+fn paint_pen(app: &FrankApp, painter: &Painter, rect: Rect, hover: Option<Pos2>) {
+    let pen = &app.canvas.pen;
+    if pen.is_empty() {
+        return;
+    }
+    let cam = app.canvas.cam;
+    let outline: Vec<Pos2> =
+        Item::path_outline(pen, false).into_iter().map(|point| cam.to_screen(rect, point)).collect();
+    painter.add(Shape::line(outline, Stroke::new(2.0, ACCENT)));
+    if let (Some(last), Some(hover), Drag::None) = (pen.last(), hover, &app.canvas.drag) {
+        let line = [cam.to_screen(rect, last.p), hover];
+        painter.extend(Shape::dashed_line(&line, Stroke::new(1.0, ACCENT), 6.0, 4.0));
+    }
+    for (index, point) in pen.iter().enumerate() {
+        let screen = cam.to_screen(rect, point.p);
+        if point.handle != V2::ZERO {
+            paint_pen_handle(painter, &cam, rect, point.p, point.handle);
+        }
+        let is_near_pointer = hover.is_some_and(|hover| hover.distance(screen) < PEN_CLOSE_DISTANCE);
+        let is_closing = index == 0 && pen.len() >= 2 && is_near_pointer;
+        let half = if is_closing { 7.0 } else { 4.0 };
+        let marker = Rect::from_center_size(screen, Vec2::splat(half * 2.0));
+        painter.rect(marker, 1.0, Color32::WHITE, Stroke::new(1.5, ACCENT), StrokeKind::Middle);
+    }
+}
+
+/// A pen point's bezier handle: a line through the point with a dot at each end.
+fn paint_pen_handle(painter: &Painter, cam: &Camera, rect: Rect, point: V2, handle: V2) {
+    let (forward, back) = (cam.to_screen(rect, point + handle), cam.to_screen(rect, point - handle));
+    painter.line_segment([forward, back], Stroke::new(1.0, ACCENT));
+    painter.circle_filled(forward, 3.0, ACCENT);
+    painter.circle_filled(back, 3.0, ACCENT);
+}
+
+pub fn empty_hint(app: &FrankApp, painter: &Painter, rect: Rect) {
+    if app.doc.items.is_empty() {
+        painter.text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            "Drop images, GIFs or videos here, or double-click for a note",
+            FontId::proportional(14.0),
+            MUTED,
+        );
+    }
+}

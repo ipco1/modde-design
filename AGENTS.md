@@ -48,11 +48,13 @@ on one infinite canvas, written in Rust.
 |:--|:--|
 | Core model (no UI deps) | `crates/fc-core/src/` (`model.rs`, `workspace.rs`, `wall.rs`, `assets.rs`, `project.rs`, `history.rs`) |
 | App shell & state (lead only) | `crates/fc-app/src/app.rs`, `main.rs`, both `Cargo.toml`s |
-| Canvas | `canvas.rs` |
+| Canvas | `canvas/` (map and how-tos in `canvas/README.md`); item kinds in `canvas/cards/`, one file each |
+| Tools and shortcuts | `tool.rs` (the `TOOLS` table), `shortcuts.rs` (the binding list) |
+| Inspector | `inspector.rs` (per-kind Content comes from the kind's card) |
 | Projects sidebar + breadcrumb | `projects.rs`, `breadcrumb.rs` |
 | Media decode/cache | `media/mod.rs`, `media/video.rs` |
 | Import (drag & drop, paste, picker) | `import.rs` |
-| Toolbar | `toolbar.rs` |
+| Toolbar | `toolbar.rs` (buttons from `tool::TOOLS` and `toolbar::ACTIONS`) |
 | Theme & icons | `theme.rs`, `icons.rs`, `crates/fc-app/assets/` |
 | Commands / queries / live protocol | `crates/fc-core/src/command.rs`, `query.rs`, `remote.rs` |
 | App live socket | `crates/fc-app/src/remote.rs` |

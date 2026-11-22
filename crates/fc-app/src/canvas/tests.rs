@@ -1,0 +1,277 @@
+//! Headless canvas: drives `show` with synthetic pointer events and checks that the model
+//! changed through commands as a user would expect.
+
+use super::{Field, show};
+use crate::app::FrankApp;
+use crate::tool::Tool;
+use eframe::egui::{self, Modifiers, PointerButton, Pos2, Rect, vec2};
+use fc_core::{BoardId, BoardKind, Command, Id, ItemKind, PathPoint, V2, command, v2, wall};
+
+/// Seconds between two clicks that egui must not read as a double-click.
+const CLICK_PAUSE_SECS: f64 = 1.0;
+
+struct Harness {
+    ctx: egui::Context,
+    app: FrankApp,
+    time_secs: f64,
+    _dir: std::path::PathBuf,
+}
+
+impl Harness {
+    /// An app on a fresh, empty project board.
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("fc-canvas-test-{}-{name}", std::process::id()));
+        let mut app = FrankApp::new(Some(dir.clone()));
+        let create = command::ProjectCreate { name: "Test".into() };
+        let outcome = app.dispatch(Command::ProjectCreate(create)).unwrap();
+        app.open_board(outcome.boards[0]);
+        let mut harness = Harness { ctx: egui::Context::default(), app, time_secs: 0.0, _dir: dir };
+        for _ in 0..12 {
+            harness.frame(vec![]); // let the startup fit settle
+        }
+        harness
+    }
+
+    fn frame(&mut self, events: Vec<egui::Event>) {
+        self.time_secs += 1.0 / 60.0;
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 800.0))),
+            time: Some(self.time_secs),
+            events,
+            ..Default::default()
+        };
+        let app = &mut self.app;
+        let mut output = self.ctx.run_ui(input, |ui| show(app, ui));
+        output.textures_delta.clear(); // no renderer in tests
+    }
+
+    fn screen(&self, world: V2) -> Pos2 {
+        self.app.canvas.cam.to_screen(self.app.canvas.rect, world)
+    }
+
+    fn button(&mut self, pos: Pos2, pressed: bool) {
+        let button = PointerButton::Primary;
+        let event = egui::Event::PointerButton { pos, button, pressed, modifiers: Modifiers::NONE };
+        self.frame(vec![egui::Event::PointerMoved(pos), event]);
+    }
+
+    fn click(&mut self, world: V2) {
+        let pos = self.screen(world);
+        self.frame(vec![egui::Event::PointerMoved(pos)]);
+        self.button(pos, true);
+        self.button(pos, false);
+        self.frame(vec![]);
+    }
+
+    fn double_click(&mut self, world: V2) {
+        self.time_secs += CLICK_PAUSE_SECS;
+        self.click(world);
+        self.click(world);
+    }
+
+    fn drag(&mut self, from: V2, to: V2) {
+        let (start, end) = (self.screen(from), self.screen(to));
+        self.frame(vec![egui::Event::PointerMoved(start)]);
+        self.button(start, true);
+        for step in 1..=10 {
+            self.frame(vec![egui::Event::PointerMoved(start + (end - start) * (step as f32 / 10.0))]);
+        }
+        self.button(end, false);
+        self.frame(vec![]);
+    }
+
+    fn key(&mut self, key: egui::Key, modifiers: Modifiers) {
+        let event = |pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers };
+        self.frame(vec![event(true)]);
+        self.frame(vec![event(false)]);
+        self.frame(vec![]);
+    }
+
+    fn create(&mut self, kind: ItemKind, pos: V2, size: V2) -> Id {
+        let cmd = command::ItemCreate {
+            board: self.app.current,
+            kind,
+            pos: Some(pos),
+            size: Some(size),
+            name: None,
+            wall: None,
+            index: None,
+        };
+        self.app.dispatch(Command::ItemCreate(cmd)).unwrap().items[0]
+    }
+
+    fn text_of(&self, id: Id) -> String {
+        match &self.app.doc.item(id).unwrap().kind {
+            ItemKind::Note { text } => text.clone(),
+            _ => panic!("not a note"),
+        }
+    }
+}
+
+#[test]
+fn note_tool_click_creates_a_note_and_typing_edits_it() {
+    let mut harness = Harness::new("note");
+    harness.app.set_tool(Tool::Note);
+    harness.click(v2(100.0, 50.0));
+    assert_eq!(harness.app.doc.items.len(), 1);
+    let note = &harness.app.doc.items[0];
+    assert!(matches!(note.kind, ItemKind::Note { .. }));
+    assert!((note.transform.pos - v2(100.0, 50.0)).length() < 1.0, "{:?}", note.transform.pos);
+    assert_eq!(harness.app.tool, Tool::Select);
+    assert_eq!(harness.app.canvas.editing.map(|(id, _)| id), Some(note.id));
+    let id = note.id;
+
+    harness.frame(vec![egui::Event::Text("Boo".into())]);
+    harness.frame(vec![]);
+    assert_eq!(harness.text_of(id), "Boo");
+}
+
+/// Board tool click → name editor; returns the new board's id after typing `name` and pressing `end`.
+fn new_board_named(harness: &mut Harness, name: &str, end: egui::Key) -> BoardId {
+    harness.time_secs += CLICK_PAUSE_SECS;
+    harness.app.set_tool(Tool::Board);
+    harness.click(v2(0.0, 0.0));
+    let card = harness.app.sel.single().unwrap();
+    let ItemKind::BoardRef { board } = harness.app.doc.item(card).unwrap().kind else { panic!("not a board card") };
+    assert!(harness.app.canvas.editing == Some((card, Field::Title)));
+    // Select the whole name and replace it.
+    let select_all = egui::Event::Key {
+        key: egui::Key::A,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::COMMAND,
+    };
+    harness.frame(vec![select_all, egui::Event::Text(name.into())]);
+    assert_eq!(harness.app.ws.board(board).unwrap().name, "New board", "renamed only on commit");
+    harness.key(end, Modifiers::NONE);
+    assert!(harness.app.canvas.editing.is_none());
+    board
+}
+
+#[test]
+fn board_card_rename_commits_on_enter_and_cancels_on_escape() {
+    let mut harness = Harness::new("rename");
+    let board = new_board_named(&mut harness, "Crypt", egui::Key::Enter);
+    assert_eq!(harness.app.ws.board(board).unwrap().name, "Crypt");
+    let board = new_board_named(&mut harness, "Nope", egui::Key::Escape);
+    assert_eq!(harness.app.ws.board(board).unwrap().name, "New board");
+}
+
+#[test]
+fn double_clicking_a_board_card_opens_the_board() {
+    let mut harness = Harness::new("open");
+    let create = command::BoardCreate {
+        parent: harness.app.current,
+        name: "Crypt".into(),
+        kind: BoardKind::Board,
+        at: Some(v2(0.0, 0.0)),
+        wall: None,
+        index: None,
+    };
+    let card = harness.app.dispatch(Command::BoardCreate(create)).unwrap().items[0];
+    let card_item = harness.app.doc.item(card).unwrap();
+    let ItemKind::BoardRef { board } = card_item.kind else { panic!("not a board card") };
+    // Above the name row, which renames instead.
+    let thumbnail = card_item.transform.pos - v2(0.0, card_item.transform.size.y * 0.25);
+    harness.frame(vec![]);
+    harness.double_click(thumbnail);
+    assert_eq!(harness.app.current, board);
+}
+
+#[test]
+fn double_clicking_empty_space_adds_a_note_and_edits_it() {
+    let mut harness = Harness::new("double-click");
+    harness.double_click(v2(0.0, 0.0));
+    assert_eq!(harness.app.doc.items.len(), 1);
+    let note = &harness.app.doc.items[0];
+    assert!(matches!(note.kind, ItemKind::Note { .. }));
+    assert_eq!(harness.app.canvas.editing, Some((note.id, Field::Main)));
+}
+
+#[test]
+fn a_connect_drag_from_a_note_to_empty_space_branches_a_new_linked_note() {
+    let mut harness = Harness::new("branch");
+    let from = harness.create(ItemKind::Note { text: "a".into() }, v2(0.0, 0.0), v2(220.0, 120.0));
+    harness.frame(vec![]);
+    harness.app.set_tool(Tool::Connect);
+    harness.drag(v2(0.0, 0.0), v2(500.0, 0.0));
+    assert_eq!(harness.app.doc.items.len(), 2);
+    let branch = harness.app.doc.items.iter().find(|item| item.id != from).unwrap();
+    assert!(matches!(branch.kind, ItemKind::Note { .. }));
+    let link = &harness.app.doc.links[0];
+    assert_eq!((link.from, link.to), (from, branch.id));
+    assert_eq!(harness.app.sel.link, Some(link.id));
+}
+
+#[test]
+fn dragging_a_card_moves_it() {
+    let mut harness = Harness::new("move");
+    let id = harness.create(ItemKind::Rect { radius: 0.0 }, v2(0.0, 0.0), v2(120.0, 120.0));
+    harness.frame(vec![]);
+    harness.drag(v2(0.0, 0.0), v2(150.0, 40.0));
+    let pos = harness.app.doc.item(id).unwrap().transform.pos;
+    assert!((pos - v2(150.0, 40.0)).length() < 1.0, "{pos:?}");
+    assert_eq!(harness.app.sel.items, vec![id]);
+}
+
+#[test]
+fn dropping_a_card_on_a_wall_stacks_it_and_dragging_out_detaches_it() {
+    let mut harness = Harness::new("wall");
+    let wall_size = v2(wall::DEFAULT_WIDTH, wall::EMPTY_HEIGHT);
+    let wall_id = harness.create(ItemKind::Wall { title: "Mood".into() }, v2(0.0, 0.0), wall_size);
+    let note = harness.create(ItemKind::Note { text: "a".into() }, v2(600.0, 0.0), v2(220.0, 120.0));
+    harness.frame(vec![]);
+    harness.drag(v2(600.0, 0.0), v2(0.0, 10.0));
+    assert_eq!(harness.app.doc.item(note).unwrap().parent, Some(wall_id));
+    let pos = harness.app.doc.item(note).unwrap().transform.pos;
+    harness.drag(pos, pos + v2(700.0, 0.0));
+    assert_eq!(harness.app.doc.item(note).unwrap().parent, None);
+}
+
+/// Drags the bottom-right resize handle of `id` by `delta` (world units).
+fn resize(harness: &mut Harness, id: Id, delta: V2) {
+    harness.app.sel.set(id);
+    harness.frame(vec![]);
+    let corner = harness.app.doc.item(id).unwrap().transform.corners()[2];
+    harness.time_secs += CLICK_PAUSE_SECS;
+    harness.drag(corner, corner + delta);
+}
+
+#[test]
+fn resizing_a_path_scales_its_points_from_the_drag_start() {
+    let mut harness = Harness::new("resize-path");
+    let points =
+        vec![PathPoint { p: v2(0.0, 0.0), handle: V2::ZERO }, PathPoint { p: v2(100.0, 100.0), handle: V2::ZERO }];
+    let create = command::PathCreate { board: harness.app.current, points, closed: false, name: None };
+    let path = harness.app.dispatch(Command::PathCreate(create)).unwrap().items[0];
+    resize(&mut harness, path, v2(100.0, 100.0));
+    let item = harness.app.doc.item(path).unwrap();
+    assert!((item.transform.size - v2(200.0, 200.0)).length() < 1.0, "{:?}", item.transform.size);
+    let ItemKind::Path { points, .. } = &item.kind else { unreachable!() };
+    assert!((points[1].p - v2(100.0, 100.0)).length() < 1.0, "{:?}", points[1].p);
+}
+
+#[test]
+fn resizing_a_text_label_scales_its_font_from_the_drag_start() {
+    let mut harness = Harness::new("resize-text");
+    let label = ItemKind::Text { text: "Boo".into(), font_size: 24.0 };
+    let text = harness.create(label, v2(400.0, 0.0), v2(60.0, 30.0));
+    harness.frame(vec![]); // auto-fit to the text
+    let start_size = harness.app.doc.item(text).unwrap().transform.size;
+    resize(&mut harness, text, start_size); // aspect is locked: double both sides
+    let ItemKind::Text { font_size, .. } = harness.app.doc.item(text).unwrap().kind else { unreachable!() };
+    assert!((font_size - 48.0).abs() < 1.5, "{font_size}");
+}
+
+#[test]
+fn rect_tool_drag_creates_a_rect_of_that_size() {
+    let mut harness = Harness::new("rect");
+    harness.app.set_tool(Tool::Rect);
+    harness.drag(v2(0.0, 0.0), v2(200.0, 100.0));
+    assert_eq!(harness.app.doc.items.len(), 1);
+    let transform = harness.app.doc.items[0].transform;
+    assert!((transform.size - v2(200.0, 100.0)).length() < 2.0, "{:?}", transform.size);
+    assert!((transform.pos - v2(100.0, 50.0)).length() < 2.0, "{:?}", transform.pos);
+    assert_eq!(harness.app.tool, Tool::Select);
+}

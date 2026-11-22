@@ -2,6 +2,28 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-22 · fc-app seams for parallel work (F3 app-structure, no behaviour change)
+- `canvas.rs` (1 851 lines) is now `crates/fc-app/src/canvas/`: camera, hit testing, pointer input, drags, item
+  creation, context menu, links, item drawing, overlays, handles, inline editor, paint helpers, tests, and
+  `cards/` with one file per item kind (note, scene, text, shapes, path, media, wall, board, plus a placeholder).
+  `canvas/README.md` says where to add a kind, a tool, a shortcut, a menu entry or an overlay.
+- Item kinds go through one `Card` trait and one exhaustive dispatch (`cards::card`): painting, selection outline,
+  double-click, inline editor, connect branching, aspect lock, and the inspector's Content section. A new kind is one
+  card file plus one match arm.
+- `tool.rs`: one `ToolInfo` table (`TOOLS`) replaces `Tool::ALL` tuples; the toolbar builds its buttons from it plus
+  `toolbar::ACTIONS` (Upload). `shortcuts.rs`: keyboard shortcuts moved out of `app.rs` into an ordered binding list.
+  The context menu is a list of selection sections and add sections.
+- Code style on the moved code: names, named constants, no `#[allow]`, `PathEnd` instead of a bool, `canvas::emit`
+  for commands whose outcome isn't needed (the error is on the status line), canvas colours switched to theme tokens
+  where the value was the same, link drawing builds an id map once per frame instead of two scans per link.
+- Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (no warnings), `cargo test --workspace`
+  (fc-app 46 → 55 tests: tool table, shortcuts, double-click on a board card and on empty space, connect branching,
+  the resize test split in two). Behaviour check: a temporary test (not committed) scripted a session (every board of
+  the demo workspace: select, hover, edit each field, move, marquee, context menus, every tool, wall drop, branch, pen,
+  resize, double-click) and dumped every painted shape and the model at 224 points; the old and new builds gave
+  byte-identical dumps. The same on the 138-file media sample (`app/`) matched except texture ids, which follow decode
+  order. The app window itself was not opened (no free workspace to show it without covering the owner's screen).
+
 ## 2026-11-22 · Code style skill (Rust now, web view later), performance at the target load
 - New local skill `.kiro/skills/code-style/SKILL.md` (gitignored, like the other skills): the owner's style guide for
   a Go + React app, adapted to this repo. Sections: data names and a glossary, names, functions and flow, data, types

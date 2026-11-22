@@ -616,13 +616,19 @@ binary can run in the cloud later.
 - [ ] GIFs decode every frame to fit 768 px whatever the card's size on screen, and every frame becomes a texture:
   40 large GIFs of 100 frames ≈ 9 GB. Decode at the displayed size (like `video_side`) and cap the total frames.
 - [ ] Autosave clones the workspace and writes the JSON on the UI thread after each edit; move it to a worker
-- [ ] `Document::item(id)` is a linear scan, and `link_endpoints` calls it twice per link per frame; links aren't culled
+- [~] `Document::item(id)` is a linear scan. The link loop (`canvas/links.rs`) and link hit test now build an id map
+  once per frame; [ ] links aren't culled; [ ] the media card checks `selection.contains` per card (a scan of the
+  selection for every media card, every frame)
 - [ ] Stress board for measuring (100+ images, 30 videos, 40 GIFs, hundreds of notes): a script over fc-mcp
   `media_import`, or a flag. Measure frame time in a release build.
 - [ ] Id newtypes: `Id` and `BoardId` are both `u64` aliases, so swapped ids compile (`#[serde(transparent)]` keeps
   the JSON)
-- [ ] Colours declared outside theme.rs: `projects.rs` `tone` (a ponytail copy "until theme.rs exposes light-chrome
-  tokens", which it does now) and the colour consts in `canvas.rs`; plus theme.rs's four legacy aliases
+- [~] Colours declared outside theme.rs: `projects.rs` `tone` (a ponytail copy "until theme.rs exposes light-chrome
+  tokens", which it does now); theme.rs's four legacy aliases. The canvas now uses `theme::CANVAS_BG`, `ACCENT`, `LINE`
+  and `SLIME` where its colours had the same value; [ ] the rest (`INK_2`, `MUTED`, skeleton, link, wall bar, Start
+  pill background) wait in `canvas/paint.rs` for theme tokens
+- [ ] Inspector board panel lists shortcuts that don't exist ("Space play/pause · Home rewind · F fit · Ctrl+O open";
+  fit is Shift+1). Generate the list from `shortcuts::bindings()` and `tool::TOOLS`
 - [ ] Show media error messages (MediaFrame::Failed text) in a tooltip
 - [ ] Phosphor `minus` + `corners-out` icons for the zoom pill
 - [ ] Remember sidebar expand/collapse state between runs
