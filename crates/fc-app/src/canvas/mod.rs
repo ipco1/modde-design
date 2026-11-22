@@ -17,6 +17,7 @@ mod drag;
 mod editor;
 mod handles;
 mod hit;
+mod image_menu;
 mod items;
 mod links;
 mod menu;

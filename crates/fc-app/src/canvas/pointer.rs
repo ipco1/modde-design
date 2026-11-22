@@ -115,5 +115,6 @@ fn double_click(app: &mut FrankApp, point: V2) {
         }
         DoubleClick::OpenBoard(board) => app.open_board(board),
         DoubleClick::AddNote => create_text_item(app, TextItem::Note, point),
+        DoubleClick::OpenViewer => crate::image_viewer::open(app, id),
     }
 }

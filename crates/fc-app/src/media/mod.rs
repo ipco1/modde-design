@@ -8,7 +8,7 @@
 //! Images, GIFs and videos decode near the size their card covers on screen, and decode again sharper when the
 //! card grows past that. The GIFs on screen share `GIF_TEXTURE_BUDGET` for their frames.
 
-mod still;
+pub mod still;
 pub mod video;
 
 use eframe::egui;
@@ -195,8 +195,14 @@ fn run_job(job: Job) {
     };
     let result = match kind {
         JobKind::Probe => Outcome::Probe(still::probe_size(&path)),
-        JobKind::Image(side) => Outcome::Image { side, result: still::decode_image(&path, side) },
-        JobKind::Gif(side) => Outcome::Gif { side, result: still::decode_gif(&path, side) },
+        JobKind::Image(side) => {
+            let (_, adjust) = still::split_key(&asset);
+            Outcome::Image { side, result: still::decode_image(&path, side, adjust) }
+        }
+        JobKind::Gif(side) => {
+            let (_, adjust) = still::split_key(&asset);
+            Outcome::Gif { side, result: still::decode_gif(&path, side, adjust) }
+        }
         JobKind::Poster => Outcome::Poster(video::poster(&path, POSTER_SIDE)),
         JobKind::OpenVideo(side) => Outcome::OpenVideo(VideoPlayer::open(&path, side)),
     };
@@ -542,7 +548,8 @@ impl MediaCache {
         let job = Job::Work {
             asset: asset.to_owned(),
             generation: entry.generation,
-            path: fc_core::assets::asset_path(&self.assets_dir, asset),
+            // An adjusted image's key names its asset plus the adjustments (`still::cache_key`).
+            path: fc_core::assets::asset_path(&self.assets_dir, still::split_key(asset).0),
             kind,
             ctx: self.ctx.clone(),
             reply: self.results_tx.clone(),
