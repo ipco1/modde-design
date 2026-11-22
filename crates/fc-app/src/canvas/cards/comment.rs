@@ -458,7 +458,8 @@ fn paint_resolved_chip(painter: &Painter, geo: &Geo, fonts: &Fonts, mid: f32) {
     let galley = geo.galley(painter, text, fonts.strong(CHIP_FONT), theme::SLIME, geo.size.x);
     let width = galley.size().x / geo.scale + CHIP_PAD * 2.0 + CHIP_FONT + 4.0;
     let min = vec2(geo.size.x - PAD - width, mid - CHIP_HEIGHT * 0.5);
-    geo.fill(painter, min, vec2(width, CHIP_HEIGHT), crate::canvas::paint::radius(CHIP_HEIGHT * 0.5 * geo.scale), START_BG);
+    let corners = crate::canvas::paint::radius(CHIP_HEIGHT * 0.5 * geo.scale);
+    geo.fill(painter, min, vec2(width, CHIP_HEIGHT), corners, START_BG);
     geo.icon(painter, Icon::CheckCircle, vec2(min.x + CHIP_PAD + CHIP_FONT * 0.5, mid), CHIP_FONT + 2.0, theme::SLIME);
     let line = Line { text, font: fonts.strong(CHIP_FONT), color: theme::SLIME };
     geo.line_mid(painter, line, vec2(min.x + CHIP_PAD + CHIP_FONT + 4.0, mid), width, Anchor::Start);

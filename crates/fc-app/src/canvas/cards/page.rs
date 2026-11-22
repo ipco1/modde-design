@@ -75,7 +75,8 @@ impl Card for PageCard {
         }
         let words = card_text::word_count(painter.ctx(), &page.content);
         let meta = Line { text: &word_label(words), font: paint.fonts.regular(META_FONT), color: MUTED };
-        geo.line_mid(painter, meta, vec2(PAD, geo.size.y - META_ROW_HEIGHT * 0.5), geo.size.x - PAD * 2.0, Anchor::Start);
+        let meta_mid = vec2(PAD, geo.size.y - META_ROW_HEIGHT * 0.5);
+        geo.line_mid(painter, meta, meta_mid, geo.size.x - PAD * 2.0, Anchor::Start);
         None
     }
 

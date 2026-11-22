@@ -4,9 +4,9 @@
 //! the page's link (`fc://item/<board>/<item>`), exports it (DR5.3.7), picks a cover from the board's images and
 //! switches the layout.
 //!
-//! Opening: `open` (the "New page" entry, the menu, a followed `fc://item` link to a page), `request_open` (cards and the inspector, which can't reach the
-//! app: the request waits in egui's memory and [`show`] picks it up the same frame), and `apply_view` (`page_open`
-//! over MCP live mode).
+//! Opening: `open` (the "New page" entry, the menu, a followed `fc://item` link to a page), `request_open` (cards
+//! and the inspector, which can't reach the app: the request waits in egui's memory and [`show`] picks it up the
+//! same frame), and `apply_view` (`page_open` over MCP live mode).
 //!
 //! [`show`] is called once per frame after the canvas and panels, so the editor draws over the board. The editor
 //! edits buffers and sends one `PageUpdate` per change (MCP parity). A buffer whose widget doesn't have the
@@ -296,7 +296,12 @@ struct EditorIds {
 impl EditorIds {
     fn new(open: OpenPage) -> Self {
         let base = egui::Id::unique(("fc-page-editor", open.board, open.item));
-        EditorIds { title: base.with("title"), content: base.with("content"), side_notes: base.with("notes"), scroll: base.with("scroll") }
+        EditorIds {
+            title: base.with("title"),
+            content: base.with("content"),
+            side_notes: base.with("notes"),
+            scroll: base.with("scroll"),
+        }
     }
 }
 
@@ -326,9 +331,15 @@ fn page_command(update: PageUpdate) -> Command {
     Command::Page(PageCommand::Update(update))
 }
 
-/// Icon, title, and the buttons: copy link, export, page options, layout, close.
+/// Icon, title, and the buttons: copy link, page options, export, side panel, layout, close. Escape closes the
+/// editor when no text field has the keyboard (the first Escape leaves the text).
 fn header(ui: &mut egui::Ui, state: &mut PageEditorState, shown: &Shown<'_>, ids: &EditorIds, changes: &mut Changes) {
     let open = shown.open;
+    // Any focused widget counts (an inspector field too): Escape first leaves it.
+    let is_typing = ui.ctx().memory(|memory| memory.focused().is_some());
+    if !is_typing && ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+        changes.is_closed = true;
+    }
     ui.horizontal(|ui| {
         icons::icon(ui, Icon::FileText, ICON_SIZE, theme::TEXT_2);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -336,6 +347,7 @@ fn header(ui: &mut egui::Ui, state: &mut PageEditorState, shown: &Shown<'_>, ids
                 changes.is_closed = true;
             }
             layout_button(ui, state);
+            side_panel_button(ui, state);
             export_button(ui, state, shown.page, changes);
             options_button(ui, shown, changes);
             let link = icons::icon_button(ui, Icon::Link, ICON_SIZE, false).on_hover_text("Copy the page's link");
@@ -352,7 +364,8 @@ fn header(ui: &mut egui::Ui, state: &mut PageEditorState, shown: &Shown<'_>, ids
                 .desired_width(ui.available_width());
             let response = ui.add(title);
             if response.changed() && !state.buffers.title.contains('\n') {
-                changes.commands.push(page_command(PageUpdate { title: Some(state.buffers.title.clone()), ..update(open) }));
+                let title = Some(state.buffers.title.clone());
+                changes.commands.push(page_command(PageUpdate { title, ..update(open) }));
             }
             if response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
                 ui.memory_mut(|memory| memory.request_focus(ids.content));
@@ -368,6 +381,15 @@ fn layout_button(ui: &mut egui::Ui, state: &mut PageEditorState) {
     };
     if icons::icon_button(ui, icon, ICON_SIZE, false).on_hover_text(hint).clicked() {
         state.layout = next;
+    }
+}
+
+/// Shows or hides the Outline, Notes and Analysis tabs beside the text.
+fn side_panel_button(ui: &mut egui::Ui, state: &mut PageEditorState) {
+    let hint = if state.is_side_hidden { "Show outline, notes and analysis" } else { "Hide the side panel" };
+    let button = icons::icon_button(ui, Icon::SidebarSimple, ICON_SIZE, !state.is_side_hidden).on_hover_text(hint);
+    if button.clicked() {
+        state.is_side_hidden = !state.is_side_hidden;
     }
 }
 
@@ -439,7 +461,8 @@ fn cover_choices(ui: &mut egui::Ui, shown: &Shown<'_>, changes: &mut Changes) {
             let label = cover_label(&item.caption, &item.name, count);
             let is_current = shown.page.cover.as_deref() == Some(asset.as_str());
             if ui.selectable_label(is_current, label).clicked() {
-                changes.commands.push(page_command(PageUpdate { cover: Some(Some(asset.clone())), ..update(shown.open) }));
+                let cover = Some(Some(asset.clone()));
+                changes.commands.push(page_command(PageUpdate { cover, ..update(shown.open) }));
                 ui.close();
             }
         }
@@ -517,7 +540,8 @@ fn text_column(
     let mut scroll = egui::ScrollArea::vertical().id_salt(ids.scroll).auto_shrink([false, false]);
     if let Some(byte) = state.jump_to.take() {
         let byte = state.buffers.content.floor_char_boundary(byte);
-        scroll = scroll.vertical_scroll_offset((offset_of(ui.ctx(), &state.buffers.content, &params, byte) - JUMP_MARGIN).max(0.0));
+        let heading_top = offset_of(ui.ctx(), &state.buffers.content, &params, byte);
+        scroll = scroll.vertical_scroll_offset((heading_top - JUMP_MARGIN).max(0.0));
         place_caret(ui.ctx(), ids.content, &state.buffers.content, byte);
     }
     let choices = ProjectChoices { ws: shown.ws, doc: shown.doc, board: open.board };
@@ -531,7 +555,8 @@ fn text_column(
         }
         let output = editor.show(ui);
         if output.changed {
-            changes.commands.push(page_command(PageUpdate { content: Some(state.buffers.content.clone()), ..update(open) }));
+            let content = Some(state.buffers.content.clone());
+            changes.commands.push(page_command(PageUpdate { content, ..update(open) }));
         }
         // Clicking under the text puts the caret at its end.
         let rest = ui.available_rect_before_wrap();
@@ -553,7 +578,8 @@ fn format_bar(
 ) -> Option<egui::LayerId> {
     let ctx = ui.ctx().clone();
     let layer = canvas::format_bar_layer(ids.content);
-    let bar_height = ctx.memory(|memory| memory.area_rect(layer.id)).map_or(FORMAT_BAR_FALLBACK_HEIGHT, |rect| rect.height());
+    let last_bar = ctx.memory(|memory| memory.area_rect(layer.id));
+    let bar_height = last_bar.map_or(FORMAT_BAR_FALLBACK_HEIGHT, |rect| rect.height());
     let strip_size = vec2(ui.available_width(), bar_height + canvas::FORMAT_BAR_GAP);
     let (strip, _) = ui.allocate_exact_size(strip_size, egui::Sense::hover());
     if !ctx.memory(|memory| memory.has_focus(ids.content)) {
@@ -592,10 +618,17 @@ fn place_caret(ctx: &egui::Context, editor: egui::Id, text: &str, byte: usize) {
     ctx.memory_mut(|memory| memory.request_focus(editor));
 }
 
-fn side_column(ui: &mut egui::Ui, state: &mut PageEditorState, shown: &Shown<'_>, ids: &EditorIds, changes: &mut Changes) {
+fn side_column(
+    ui: &mut egui::Ui,
+    state: &mut PageEditorState,
+    shown: &Shown<'_>,
+    ids: &EditorIds,
+    changes: &mut Changes,
+) {
     ui.vertical(|ui| {
         ui.horizontal(|ui| {
-            for (tab, label) in [(SideTab::Outline, "Outline"), (SideTab::Notes, "Notes"), (SideTab::Analysis, "Analysis")] {
+            let tabs = [(SideTab::Outline, "Outline"), (SideTab::Notes, "Notes"), (SideTab::Analysis, "Analysis")];
+            for (tab, label) in tabs {
                 if ui.selectable_label(state.tab == tab, label).clicked() {
                     state.tab = tab;
                 }
@@ -630,7 +663,8 @@ fn outline_tab(ui: &mut egui::Ui, state: &mut PageEditorState) {
         };
         ui.horizontal(|ui| {
             ui.add_space(indent);
-            let label = egui::Label::new(RichText::new(&entry.text).color(theme::TEXT)).truncate().sense(egui::Sense::click());
+            let text = RichText::new(&entry.text).color(theme::TEXT);
+            let label = egui::Label::new(text).truncate().sense(egui::Sense::click());
             if ui.add(label).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 jump = Some(entry.start_byte);
             }
@@ -641,7 +675,13 @@ fn outline_tab(ui: &mut egui::Ui, state: &mut PageEditorState) {
     }
 }
 
-fn notes_tab(ui: &mut egui::Ui, state: &mut PageEditorState, shown: &Shown<'_>, ids: &EditorIds, changes: &mut Changes) {
+fn notes_tab(
+    ui: &mut egui::Ui,
+    state: &mut PageEditorState,
+    shown: &Shown<'_>,
+    ids: &EditorIds,
+    changes: &mut Changes,
+) {
     let open = shown.open;
     hint(ui, "Notes for yourself. They aren't part of the page and stay out of exports.");
     ui.add_space(8.0);
@@ -652,7 +692,8 @@ fn notes_tab(ui: &mut egui::Ui, state: &mut PageEditorState, shown: &Shown<'_>, 
         .completions(&choices)
         .show(ui);
     if output.changed {
-        changes.commands.push(page_command(PageUpdate { side_notes: Some(state.buffers.side_notes.clone()), ..update(open) }));
+        let side_notes = Some(state.buffers.side_notes.clone());
+        changes.commands.push(page_command(PageUpdate { side_notes, ..update(open) }));
     }
 }
 

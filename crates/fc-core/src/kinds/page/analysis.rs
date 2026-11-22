@@ -293,7 +293,8 @@ mod tests {
 
     #[test]
     fn syllables_are_vowel_groups_without_a_silent_e() {
-        let expected = [("cat", 1), ("make", 1), ("table", 2), ("reading", 2), ("canción", 2), ("ghost.", 1), ("42", 0)];
+        let expected =
+            [("cat", 1), ("make", 1), ("table", 2), ("reading", 2), ("canción", 2), ("ghost.", 1), ("42", 0)];
         for (word, count) in expected {
             assert_eq!(syllable_count(word), count, "{word}");
         }
