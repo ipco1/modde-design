@@ -153,6 +153,8 @@ pub enum ResizeRule {
 pub fn resize_rule(kind: &ItemKind) -> ResizeRule {
     match kind {
         ItemKind::Note { .. } | ItemKind::Wall { .. } | ItemKind::Ticket(_) => ResizeRule::WidthOnly,
+        // A kanban's height follows its tallest column.
+        ItemKind::Kanban(_) => ResizeRule::WidthOnly,
         ItemKind::Text { .. } => ResizeRule::ScalesContent,
         ItemKind::Media { .. } | ItemKind::ImageStack(_) => ResizeRule::KeepAspect,
         ItemKind::Scene { .. }
@@ -168,7 +170,6 @@ pub fn resize_rule(kind: &ItemKind) -> ResizeRule {
         | ItemKind::Font(_)
         | ItemKind::Todo(_)
         | ItemKind::Table(_)
-        | ItemKind::Kanban(_)
         | ItemKind::Drawing(_)
         | ItemKind::Comment(_)
         | ItemKind::Audio(_) => ResizeRule::Free,

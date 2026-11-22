@@ -185,6 +185,17 @@ fn kanban_tickets_are_pulled_out_as_cards_edited_and_put_back() {
 }
 
 #[test]
+fn a_ticket_cards_description_is_read_and_ticked_with_the_rich_text_tools() {
+    let mut session = Session::new();
+    let board = session.project();
+    let card = session.create(board, json!({ "Ticket": { "title": "Fog", "description": "Props\n- [ ] dry ice" } }));
+    let read = session.ok("rich_text_read", json!({ "board": board, "item": card }));
+    assert_eq!(read["lines"][1]["kind"], "check", "{read}");
+    session.ok("rich_text_check_toggle", json!({ "board": board, "item": card, "line": 1 }));
+    assert_eq!(kind(&session, board, card)["description"], "Props\n- [x] dry ice");
+}
+
+#[test]
 fn drawing_tools_add_and_erase_strokes_and_attach() {
     let mut session = Session::new();
     let board = session.project();

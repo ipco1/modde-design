@@ -8,7 +8,7 @@ use fc_core::Rgba;
 use fc_core::color::ColorRef;
 use fc_core::color::palette::{self, Theme};
 use fc_core::kinds::Ticket;
-use fc_core::project_info::{Person, ProjectInfo};
+use fc_core::project_info::{Person, ProjectColor, ProjectInfo};
 
 use super::super::CardPaint;
 
@@ -47,17 +47,17 @@ pub struct TicketColors {
 }
 
 /// A ticket's colours: its own fill, or white, with text that keeps 4.5:1 on it.
-pub fn ticket_colors(color: Option<ColorRef>, project: &ProjectInfo) -> TicketColors {
+pub fn ticket_colors(color: Option<ColorRef>, project_colors: &[ProjectColor]) -> TicketColors {
     let Some(color) = color else {
         return TicketColors {
-            fill: Color32::WHITE,
+            fill: theme::ISLAND,
             text: theme::TEXT,
             muted: MUTED,
             outline: Some(theme::LINE),
             chip_fill: theme::HOVER,
         };
     };
-    let fill = color.fill(Theme::Light, &project.colors);
+    let fill = color.fill(Theme::Light, project_colors);
     let text = palette::text_on(fill);
     let chip_fill = palette::mix(fill, text, CHIP_TINT);
     // The due date sits on its chip, so it is checked against the chip.
@@ -142,7 +142,7 @@ impl<'a> TicketPainter<'a> {
 
     /// One ticket inside a kanban: its fill, its title on one line and, when it has any, a row of chips.
     pub fn ticket(&self, ticket: &Ticket, rect: Rect) {
-        let colors = ticket_colors(ticket.color, self.project);
+        let colors = ticket_colors(ticket.color, &self.project.colors);
         self.panel(rect, TICKET_RADIUS, colors.fill, colors.outline);
         if !self.geo.shows_text(TICKET_FONT) {
             return;
@@ -201,7 +201,8 @@ impl<'a> TicketPainter<'a> {
         let rect = Rect::from_min_size(min.to_pos2(), vec2(width, CHIP_HEIGHT));
         self.panel(rect, CHIP_HEIGHT * 0.5, fill, None);
         let line = Line { text, font: self.regular.clone(), color: text_color };
-        self.geo.line_mid(self.painter, line, vec2(min.x + CHIP_PAD, min.y + CHIP_HEIGHT * 0.5), text_max, Anchor::Start);
+        let at = vec2(min.x + CHIP_PAD, min.y + CHIP_HEIGHT * 0.5);
+        self.geo.line_mid(self.painter, line, at, text_max, Anchor::Start);
         Some(width)
     }
 }
@@ -215,7 +216,7 @@ mod tests {
     fn ticket_text_stays_readable_on_every_palette_colour() {
         let project = ProjectInfo::default();
         for entry in PALETTE {
-            let colors = ticket_colors(Some(ColorRef::Palette { name: entry.color }), &project);
+            let colors = ticket_colors(Some(ColorRef::Palette { name: entry.color }), &project.colors);
             let fill = rgba(colors.fill);
             assert!(contrast(rgba(colors.text), fill) >= 4.5, "{} title", entry.name);
             assert!(contrast(rgba(colors.muted), rgba(colors.chip_fill)) >= 4.5, "{} due date", entry.name);
@@ -229,7 +230,7 @@ mod tests {
     #[test]
     fn dark_custom_ticket_colours_get_light_text() {
         let night = ColorRef::Custom { rgba: Rgba::rgb(0x10, 0x10, 0x30) };
-        let colors = ticket_colors(Some(night), &ProjectInfo::default());
+        let colors = ticket_colors(Some(night), &[]);
         assert_eq!(colors.text, Color32::WHITE);
     }
 

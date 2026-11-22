@@ -493,7 +493,8 @@ mod tests {
         let storyboard = kanban_of(&doc, item).tickets[1].id;
         let to_done = KanbanTicketMove { board: 1, item, ticket: storyboard, column: done, index: None };
         apply(&mut doc, &KanbanCommand::TicketMove(to_done)).unwrap();
-        let add = KanbanTicketAdd { board: 1, item, column: done, title: "Pitch".into(), index: Some(0), ..Default::default() };
+        let title = "Pitch".to_owned();
+        let add = KanbanTicketAdd { board: 1, item, column: done, title, index: Some(0), ..Default::default() };
         apply(&mut doc, &KanbanCommand::TicketAdd(add)).unwrap();
         let kanban = kanban_of(&doc, item);
         assert_eq!(titles_in(kanban, todo), ["Script"]);
@@ -517,7 +518,8 @@ mod tests {
         let add = KanbanColumnAdd { board: 1, item, name: "Doing".into(), index: Some(1), color: None };
         let doing = ColumnId(apply(&mut doc, &KanbanCommand::ColumnAdd(add)).unwrap().parts[0]);
         let red = ColorRef::Palette { name: crate::color::palette::PaletteColor::Red };
-        let update = KanbanColumnUpdate { board: 1, item, column: todo, name: Some("Ideas".into()), color: Some(Some(red)) };
+        let name = Some("Ideas".to_owned());
+        let update = KanbanColumnUpdate { board: 1, item, column: todo, name, color: Some(Some(red)) };
         apply(&mut doc, &KanbanCommand::ColumnUpdate(update)).unwrap();
         let column_move = KanbanColumnMove { board: 1, item, column: done, index: 0 };
         apply(&mut doc, &KanbanCommand::ColumnMove(column_move)).unwrap();
@@ -560,11 +562,13 @@ mod tests {
     fn a_ticket_card_is_edited_with_ticket_update() {
         let mut doc = Document::default();
         let card = doc.add_item(ItemKind::Ticket(Ticket::default()), V2::ZERO, TICKET_CARD_SIZE);
-        let update = KanbanTicketUpdate { board: 1, item: card, title: Some("Fog machine".into()), ..Default::default() };
+        let title = Some("Fog machine".to_owned());
+        let update = KanbanTicketUpdate { board: 1, item: card, title, ..Default::default() };
         apply(&mut doc, &KanbanCommand::TicketUpdate(update)).unwrap();
         let ItemKind::Ticket(ticket) = &doc.item(card).unwrap().kind else { panic!() };
         assert_eq!(ticket.title, "Fog machine");
-        let bad_date = KanbanTicketUpdate { board: 1, item: card, due_date: Some(Some("31/10".into())), ..Default::default() };
+        let due_date = Some(Some("31/10".to_owned()));
+        let bad_date = KanbanTicketUpdate { board: 1, item: card, due_date, ..Default::default() };
         assert!(apply(&mut doc, &KanbanCommand::TicketUpdate(bad_date)).is_err());
     }
 
@@ -627,5 +631,17 @@ mod workspace_tests {
         assert!(outcome.is_err());
         let (_, outcome, _) = create_ticket(Ticket { assignees: vec![PersonId(99)], ..Default::default() });
         assert!(outcome.is_err());
+    }
+
+    #[test]
+    fn a_checkbox_in_a_ticket_cards_description_ticks_like_a_notes() {
+        use crate::richtext::{RichTextCheckToggle, RichTextCommand};
+        let ticket = Ticket { description: "Props\n- [ ] fog".into(), ..Default::default() };
+        let (mut ws, outcome, board) = create_ticket(ticket);
+        let card = outcome.unwrap().items[0];
+        let toggle = Command::RichText(RichTextCommand::CheckToggle(RichTextCheckToggle { board, item: card, line: 1 }));
+        apply(&mut ws, &toggle, &Stamp::new(Author::User, 2_000)).unwrap();
+        let item = ws.board(board).unwrap().doc.item(card).unwrap();
+        assert!(matches!(&item.kind, ItemKind::Ticket(ticket) if ticket.description == "Props\n- [x] fog"));
     }
 }

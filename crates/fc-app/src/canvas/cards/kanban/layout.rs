@@ -56,6 +56,8 @@ pub struct ColumnBox {
 
 pub struct TicketBox {
     pub id: TicketId,
+    /// Its index in `Kanban::tickets`, so painting reads it without a search.
+    pub index: usize,
     pub rect: Rect,
 }
 
@@ -95,7 +97,8 @@ pub fn layout(kanban: &Kanban, width: f32) -> KanbanLayout {
     let width = width.max(min_width(kanban.columns.len()));
     let title_width = width - PAD * 2.0 - ADD_COLUMN_WIDTH;
     let title = Rect::from_min_size(pos2(PAD, PAD), vec2(title_width.max(0.0), TITLE_HEIGHT));
-    let add_column = Rect::from_min_size(pos2(width - PAD - ADD_COLUMN_WIDTH, PAD), vec2(ADD_COLUMN_WIDTH, TITLE_HEIGHT));
+    let add_column_min = pos2(width - PAD - ADD_COLUMN_WIDTH, PAD);
+    let add_column = Rect::from_min_size(add_column_min, vec2(ADD_COLUMN_WIDTH, TITLE_HEIGHT));
     let body_top = PAD + TITLE_HEIGHT;
     if kanban.columns.is_empty() {
         let empty = Rect::from_min_size(pos2(PAD, body_top), vec2(width - PAD * 2.0, EMPTY_BODY_HEIGHT));
@@ -127,9 +130,11 @@ fn column_box(kanban: &Kanban, id: ColumnId, left: f32, top: f32, width: f32) ->
     let inner_width = width - COLUMN_PAD * 2.0;
     let mut y = header.max.y;
     let mut tickets = Vec::new();
-    for ticket in kanban.tickets_in(id) {
+    let in_column = kanban.tickets.iter().enumerate().filter(|(_, ticket)| ticket.column == id);
+    for (index, ticket) in in_column {
         let height = ticket_height(ticket);
-        tickets.push(TicketBox { id: ticket.id, rect: Rect::from_min_size(pos2(inner_left, y), vec2(inner_width, height)) });
+        let rect = Rect::from_min_size(pos2(inner_left, y), vec2(inner_width, height));
+        tickets.push(TicketBox { id: ticket.id, index, rect });
         y += height + TICKET_GAP;
     }
     let add_ticket = Rect::from_min_size(pos2(inner_left, y), vec2(inner_width, ADD_TICKET_HEIGHT));

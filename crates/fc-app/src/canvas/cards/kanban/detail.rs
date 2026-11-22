@@ -98,7 +98,12 @@ pub fn show(
 }
 
 /// The panel's sections. Returns true when the panel should close.
-fn contents(ui: &mut egui::Ui, target: &DetailTarget<'_>, state: &mut DetailState, commands: &mut Vec<Command>) -> bool {
+fn contents(
+    ui: &mut egui::Ui,
+    target: &DetailTarget<'_>,
+    state: &mut DetailState,
+    commands: &mut Vec<Command>,
+) -> bool {
     let ticket = target.ticket;
     let mut is_closed = false;
     ui.horizontal(|ui| {

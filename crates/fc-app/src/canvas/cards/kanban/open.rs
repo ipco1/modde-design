@@ -17,7 +17,7 @@ use crate::canvas::cards::PartEdit;
 use crate::canvas::paint::{Fonts, Geo};
 use crate::color_picker;
 use crate::theme;
-use eframe::egui::{self, Color32, Key, Pos2, Rect, Response, Sense, Stroke, Vec2, pos2, vec2};
+use eframe::egui::{self, Key, Pos2, Rect, Response, Sense, Stroke, Vec2, pos2, vec2};
 use fc_core::color::ColorRef;
 use fc_core::color::palette::PaletteColor;
 use fc_core::ids::{ColumnId, TicketId};
@@ -271,7 +271,9 @@ fn handle_pointer(
     if anchor.clicked() {
         match anchor.interact_pointer_pos().and_then(hit_at) {
             Some(KanbanHit::Ticket(ticket)) => state.detail = Some(ticket),
-            Some(KanbanHit::AddTicket(column)) => state.open_composer(Composer::AddTicket(column), buffer, String::new()),
+            Some(KanbanHit::AddTicket(column)) => {
+                state.open_composer(Composer::AddTicket(column), buffer, String::new());
+            }
             Some(KanbanHit::AddColumn) => state.open_composer(Composer::AddColumn, buffer, String::new()),
             Some(KanbanHit::Title | KanbanHit::ColumnHeader(_) | KanbanHit::Column(_)) | None => state.detail = None,
         }
@@ -305,7 +307,8 @@ fn end_drag(frame: &Frame<'_>, drag: Dragging, pointer: Pos2, commands: &mut Vec
             if !frame.card.card.contains(pointer) {
                 let card_center = local - grab + TICKET_CARD_SIZE_VEC * 0.5;
                 let pos = world_at(frame, card_center);
-                commands.push(Command::Kanban(KanbanCommand::TicketDetach(KanbanTicketDetach { board, item, ticket, pos })));
+                let detach = KanbanTicketDetach { board, item, ticket, pos };
+                commands.push(Command::Kanban(KanbanCommand::TicketDetach(detach)));
                 return;
             }
             let Some((column, index)) = frame.layout.drop_slot(local, Some(ticket)) else { return };
@@ -351,7 +354,8 @@ fn paint_overlay(ui: &egui::Ui, anchor: &Response, frame: &Frame<'_>, state: &Op
     let Some(drag) = state.drag else {
         if let Some(hovered) = hovered_rect(frame, local) {
             let stroke = Stroke::new(HOVER_OUTLINE, theme::ACCENT);
-            painter.rect_stroke(frame.card.to_screen(hovered), 6.0 * frame.card.scale, stroke, egui::StrokeKind::Outside);
+            let corner = look::TICKET_RADIUS * frame.card.scale;
+            painter.rect_stroke(frame.card.to_screen(hovered), corner, stroke, egui::StrokeKind::Outside);
         }
         return;
     };
@@ -362,7 +366,8 @@ fn paint_overlay(ui: &egui::Ui, anchor: &Response, frame: &Frame<'_>, state: &Op
                 && let Some((column, index)) = frame.layout.drop_slot(local, Some(ticket))
                 && let Some(line) = ticket_drop_line(frame, ticket, column, index)
             {
-                painter.line_segment([frame.card.to_screen(line).left_top(), frame.card.to_screen(line).right_top()], accent);
+                let line = frame.card.to_screen(line);
+                painter.line_segment([line.left_top(), line.right_top()], accent);
             }
             let Some(data) = frame.kanban.ticket(ticket) else { return };
             let Some(rect) = frame.layout.ticket(ticket).map(|ticket| ticket.rect) else { return };
@@ -416,7 +421,13 @@ fn column_drop_x(frame: &Frame<'_>, dragged: ColumnId, index: usize) -> Option<f
 }
 
 /// The dragged ticket under the pointer, slightly see-through.
-fn paint_ghost(ui: &egui::Ui, frame: &Frame<'_>, ws: &fc_core::Workspace, ticket: &fc_core::kinds::Ticket, ghost: Rect) {
+fn paint_ghost(
+    ui: &egui::Ui,
+    frame: &Frame<'_>,
+    ws: &fc_core::Workspace,
+    ticket: &fc_core::kinds::Ticket,
+    ghost: Rect,
+) {
     // ponytail: 85 % opacity for the ghost is my choice.
     const GHOST_OPACITY: f32 = 0.85;
     let fonts = Fonts::new(ui.painter());
@@ -467,7 +478,13 @@ fn show_menu(
     });
 }
 
-fn ticket_menu(ui: &mut egui::Ui, frame: &Frame<'_>, state: &mut OpenState, ticket: TicketId, commands: &mut Vec<Command>) {
+fn ticket_menu(
+    ui: &mut egui::Ui,
+    frame: &Frame<'_>,
+    state: &mut OpenState,
+    ticket: TicketId,
+    commands: &mut Vec<Command>,
+) {
     let Some(data) = frame.kanban.ticket(ticket) else { return };
     let (board, item) = (frame.board, frame.item.id);
     if ui.button("Open").clicked() {
@@ -611,8 +628,9 @@ fn show_composer(
     };
     let rect = frame.card.to_screen(local);
     let scale = frame.card.scale;
-    ui.painter().rect_filled(rect, 6.0 * scale, Color32::WHITE);
-    ui.painter().rect_stroke(rect, 6.0 * scale, Stroke::new(HOVER_OUTLINE, theme::ACCENT), egui::StrokeKind::Outside);
+    let corner = look::TICKET_RADIUS * scale;
+    ui.painter().rect_filled(rect, corner, theme::ISLAND);
+    ui.painter().rect_stroke(rect, corner, Stroke::new(HOVER_OUTLINE, theme::ACCENT), egui::StrokeKind::Outside);
     let fonts = Fonts::new(ui.painter());
     let hint = match composer {
         Composer::AddTicket(_) => "Ticket title",
@@ -674,7 +692,9 @@ fn commit(frame: &Frame<'_>, composer: Composer, buffer: &str, commands: &mut Ve
         Composer::AddTicket(column) => {
             KanbanCommand::TicketAdd(KanbanTicketAdd { board, item, column, title: text, ..Default::default() })
         }
-        Composer::AddColumn => KanbanCommand::ColumnAdd(KanbanColumnAdd { board, item, name: text, index: None, color: None }),
+        Composer::AddColumn => {
+            KanbanCommand::ColumnAdd(KanbanColumnAdd { board, item, name: text, index: None, color: None })
+        }
         Composer::RenameColumn(column) => {
             KanbanCommand::ColumnUpdate(KanbanColumnUpdate { board, item, column, name: Some(text), color: None })
         }
