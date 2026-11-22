@@ -92,12 +92,11 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     for board_request in take_requests(ctx) {
         run_request(app, ctx, board_request);
     }
-    let (is_back_pressed, is_forward_pressed) =
-        ctx.input(|i| (i.pointer.button_pressed(PointerButton::Extra1), i.pointer.button_pressed(PointerButton::Extra2)));
-    if is_back_pressed {
+    // The mouse's back and forward buttons.
+    if ctx.input(|i| i.pointer.button_pressed(PointerButton::Extra1)) {
         go_back(app);
     }
-    if is_forward_pressed {
+    if ctx.input(|i| i.pointer.button_pressed(PointerButton::Extra2)) {
         go_forward(app);
     }
     app.boards_ui.history.observe(app.current);
@@ -467,7 +466,8 @@ mod tests {
         let mut app = app("shortcut");
         let cellar = child_board(&mut app, "Cellar", v2(5000.0, 0.0));
         let to_cellar = create_shortcut(&mut app, cellar, v2(6000.0, 0.0)).unwrap();
-        let to_here = create_shortcut(&mut app, app.current, v2(7000.0, 0.0)).unwrap();
+        let here = app.current;
+        let to_here = create_shortcut(&mut app, here, v2(7000.0, 0.0)).unwrap();
         assert_eq!(app.sel.single(), Some(to_here), "the new shortcut is selected");
         assert_eq!(board_card_at(&app, v2(6000.0, 0.0), &[]), Some(cellar));
         assert_eq!(board_card_at(&app, v2(7000.0, 0.0), &[]), None);
@@ -478,10 +478,12 @@ mod tests {
     fn duplicating_from_the_menu_adds_the_copy_next_to_the_original() {
         let mut app = app("duplicate");
         let cellar = child_board(&mut app, "Cellar", v2(5000.0, 0.0));
-        let before = app.ws.children(app.current).len();
+        let board_cards = |app: &FrankApp| {
+            app.doc.items.iter().filter(|item| matches!(item.kind, ItemKind::BoardRef { .. })).count()
+        };
+        let before = board_cards(&app);
         duplicate_board(&mut app, cellar);
-        let after = app.doc.items.iter().filter(|item| matches!(item.kind, ItemKind::BoardRef { .. })).count();
-        assert_eq!(after, before + 1);
+        assert_eq!(board_cards(&app), before + 1);
         assert!(app.status.contains("Cellar copy"));
     }
 
