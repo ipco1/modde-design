@@ -31,6 +31,7 @@ pub type SelectionSection = fn(&mut FrankApp, &mut egui::Ui) -> ControlFlow<()>;
 // One section per line, so features built in parallel add lines without touching each other's.
 const SELECTION_SECTIONS: &[SelectionSection] = &[
     open_board,
+    crate::boards::menu_section,
     clipboard_entries,
     move_to_board,
     lock,

@@ -18,6 +18,7 @@ svgs![
     "armchair",
     "arrow-right",
     "arrow-square-out",
+    "arrow-up",
     "atom",
     "baby",
     "balloon",

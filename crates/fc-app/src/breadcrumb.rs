@@ -1,17 +1,20 @@
-//! Floating breadcrumb over the top-left of the canvas: [sidebar] ← back · Project / Board / Board.
+//! Floating breadcrumb over the top-left of the canvas: [sidebar] ← back · → forward · ↑ up · Project / Board.
 //! Milanote puts the path top-left (milanote.md "Breadcrumbs"); Storyflow shows a small board icon
-//! per crumb (storyflow-so.md §5.2, frames/crop-topbar-left.png).
-//!
-//! OWNER: agent `projects-nav`.
+//! per crumb (storyflow-so.md §5.2, frames/crop-topbar-left.png). Each crumb shows its board's own icon and
+//! colour (DR2.3.1); back and forward walk this session's history (DR2.3.3, `boards::go_back`).
 
 use crate::app::FrankApp;
-use crate::icons::{self, Icon};
-use crate::projects::{BoardDrag, can_nest, icon_button, kind_icon, nest_board, semibold, tone, truncated};
+use crate::boards::{self, IconStyle};
+use crate::icons::Icon;
+use crate::media::MediaCache;
+use crate::projects::{BoardDrag, can_nest, icon_button, nest_board, semibold, tone, truncated};
 use crate::shortcuts::{Binding, Keys, Scope};
 use eframe::egui::{
     self, Color32, FontId, Id, Key, KeyboardShortcut, Modifiers, Popup, Rect, Sense, Stroke, StrokeKind, pos2, vec2,
 };
 use fc_core::BoardId;
+use fc_core::board_icon::{self, ShownIcon};
+use fc_core::color::palette::Theme;
 use std::ops::Range;
 
 /// Alt+↑ opens the parent board.
@@ -70,19 +73,30 @@ pub fn fit_crumbs(widths: &[f32], max: f32) -> Vec<Slot> {
     slots
 }
 
+/// Side of the back, forward and up buttons' hit area, and of their icon (points).
+const NAV_BUTTON: f32 = 28.0;
+const NAV_ICON: f32 = 16.0;
+
+/// One crumb: the board, its name and the icon it shows.
+struct Crumb {
+    id: BoardId,
+    name: String,
+    icon: ShownIcon,
+    style: IconStyle,
+}
+
 enum Action {
     Open(BoardId),
     Up,
+    Back,
+    Forward,
     ShowProjects,
     Nest(BoardId, BoardId),
 }
 
 pub fn show(app: &mut FrankApp, ui: &mut egui::Ui, canvas: egui::Rect) {
     let path = app.ws.path(app.current);
-    let crumbs: Vec<(BoardId, String, Icon)> = path
-        .iter()
-        .filter_map(|&id| app.ws.board(id).map(|b| (id, b.name.clone(), kind_icon(&app.ws, id))))
-        .collect();
+    let crumbs: Vec<Crumb> = path.iter().filter_map(|&id| crumb_of(app, id)).collect();
     if crumbs.is_empty() {
         return;
     }
@@ -92,8 +106,8 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui, canvas: egui::Rect) {
     let widths: Vec<f32> = crumbs
         .iter()
         .enumerate()
-        .map(|(i, (_, name, _))| {
-            let w = ui.painter().layout_no_wrap(name.clone(), font_for(i), tone::TEXT).size().x;
+        .map(|(i, crumb)| {
+            let w = ui.painter().layout_no_wrap(crumb.name.clone(), font_for(i), tone::TEXT).size().x;
             PAD_L + CRUMB_ICON + PAD_MID + w + PAD_R
         })
         .collect();
@@ -102,8 +116,11 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui, canvas: egui::Rect) {
 
     let show_sidebar_btn = !app.show_projects;
     let can_up = crumbs.len() > 1;
+    let can_go_back = boards::can_go_back(app);
+    let can_go_forward = boards::can_go_forward(app);
     let mut actions = Vec::new();
     let ws = &app.ws;
+    let media = &mut app.media;
 
     egui::Area::new(Id::unique("fc-breadcrumb"))
         .order(egui::Order::Foreground)
@@ -122,7 +139,13 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui, canvas: egui::Rect) {
                         if show_sidebar_btn && icon_button(ui, Icon::SidebarSimple, "Show projects", true).clicked() {
                             actions.push(Action::ShowProjects);
                         }
-                        if icon_button(ui, Icon::ArrowLeft, "Up to parent board (Alt+↑)", can_up).clicked() {
+                        if icon_button(ui, Icon::ArrowLeft, "Back (Alt+←)", can_go_back).clicked() {
+                            actions.push(Action::Back);
+                        }
+                        if svg_button(ui, "arrow-right", "Forward (Alt+→)", can_go_forward).clicked() {
+                            actions.push(Action::Forward);
+                        }
+                        if svg_button(ui, "arrow-up", "Up to parent board (Alt+↑)", can_up).clicked() {
                             actions.push(Action::Up);
                         }
                         ui.add_space(4.0);
@@ -142,10 +165,11 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui, canvas: egui::Rect) {
                             }
                             match slot {
                                 Slot::Crumb(i) => {
-                                    let (id, name, icon) = &crumbs[*i];
+                                    let shown = &crumbs[*i];
+                                    let id = &shown.id;
                                     let is_last = *i == last;
                                     let width = if is_last { widths[*i].min((max_w - fixed).max(64.0)) } else { widths[*i] };
-                                    let resp = crumb(ui, *id, name, *icon, font_for(*i), is_last, width);
+                                    let resp = crumb(ui, media, shown, font_for(*i), is_last, width);
                                     if !is_last && resp.clicked() {
                                         actions.push(Action::Open(*id));
                                     }
@@ -169,9 +193,9 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui, canvas: egui::Rect) {
                                         tone::TEXT_MUTED,
                                     );
                                     Popup::menu(&resp).show(|ui| {
-                                        for (id, name, _) in &crumbs[range.clone()] {
-                                            if ui.button(name).clicked() {
-                                                actions.push(Action::Open(*id));
+                                        for hidden in &crumbs[range.clone()] {
+                                            if ui.button(&hidden.name).clicked() {
+                                                actions.push(Action::Open(hidden.id));
                                             }
                                         }
                                     });
@@ -186,10 +210,32 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui, canvas: egui::Rect) {
         match a {
             Action::Open(id) => app.open_board(id),
             Action::Up => app.go_up(),
+            Action::Back => boards::go_back(app),
+            Action::Forward => boards::go_forward(app),
             Action::ShowProjects => app.show_projects = true,
             Action::Nest(id, into) => nest_board(app, id, into),
         }
     }
+}
+
+fn crumb_of(app: &FrankApp, id: BoardId) -> Option<Crumb> {
+    let board = app.ws.board(id)?;
+    let icon = board_icon::resolve(&board.settings.icon, &board.name, board.kind);
+    let accent = board.settings.color.map(|color| color.fill(Theme::Light, &app.ws.project_info(id).colors));
+    let style = IconStyle { accent, ink: tone::TEXT_MUTED, opacity: 1.0 };
+    Some(Crumb { id, name: board.name.clone(), icon, style })
+}
+
+/// Like `projects::icon_button`, for an icon from the board icon set (`boards::paint_library`).
+fn svg_button(ui: &mut egui::Ui, name: &str, tip: &str, is_enabled: bool) -> egui::Response {
+    let sense = if is_enabled { Sense::click() } else { Sense::hover() };
+    let (rect, resp) = ui.allocate_exact_size(vec2(NAV_BUTTON, NAV_BUTTON), sense);
+    if is_enabled && resp.hovered() {
+        ui.painter().rect_filled(rect, 6.0, tone::HOVER);
+    }
+    let color = if is_enabled { tone::TEXT_MUTED } else { tone::DISABLED };
+    boards::paint_library(ui.painter(), Rect::from_center_size(rect.center(), vec2(NAV_ICON, NAV_ICON)), name, color);
+    resp.on_hover_text(tip)
 }
 
 /// Short slanted hairline between crumbs (drawn, not a text glyph).
@@ -205,13 +251,14 @@ fn separator(ui: &mut egui::Ui) {
 
 fn crumb(
     ui: &mut egui::Ui,
-    id: BoardId,
-    name: &str,
-    icon: Icon,
+    media: &mut MediaCache,
+    shown: &Crumb,
     font: FontId,
     current: bool,
     width: f32,
 ) -> egui::Response {
+    let id = shown.id;
+    let name = shown.name.as_str();
     let (rect, _) = ui.allocate_exact_size(vec2(width, H), Sense::hover());
     let sense = if current { Sense::hover() } else { Sense::click() };
     let resp = ui.interact(rect, Id::unique(("fc-crumb", id)), sense);
@@ -224,7 +271,7 @@ fn crumb(
     }
     let color = if current { tone::TEXT } else { tone::TEXT_MUTED };
     let icon_rect = Rect::from_min_size(pos2(rect.left() + PAD_L, rect.center().y - CRUMB_ICON * 0.5), vec2(CRUMB_ICON, CRUMB_ICON));
-    icons::paint(ui.painter(), icon_rect, icon, tone::TEXT_MUTED);
+    boards::paint_icon(ui.painter(), media, icon_rect, &shown.icon, &shown.style);
     let text_x = icon_rect.right() + PAD_MID;
     let galley = truncated(ui, name, font, color, rect.right() - PAD_R - text_x);
     let truncated_name = galley.elided;

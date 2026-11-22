@@ -12,7 +12,7 @@ mod library;
 mod picker;
 mod settings;
 
-pub use icon::{IconStyle, kind_icon, paint as paint_icon, paint_library};
+pub use icon::{IconStyle, paint as paint_icon, paint_library};
 
 use crate::app::FrankApp;
 use crate::shortcuts::{Binding, Keys, Scope};
@@ -204,6 +204,10 @@ pub fn create_shortcut(app: &mut FrankApp, board: BoardId, at: V2) -> Option<Id>
     Some(shortcut)
 }
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the move drag's end (canvas/drag.rs) calls it to drop cards on a board card")
+)]
 /// The board a board card or a shortcut at `world` opens, for dropping cards on it (DR2.2.7). Cards in `dragged`
 /// don't count (they are the ones moving), and neither does a shortcut to the open board or a deleted board.
 pub fn board_card_at(app: &FrankApp, world: V2, dragged: &[Id]) -> Option<BoardId> {
@@ -224,6 +228,10 @@ pub fn board_card_at(app: &FrankApp, world: V2, dragged: &[Id]) -> Option<BoardI
 /// Moves `items` from the open board into `board` (cards dropped on a board card, DR2.2.7). Locked items stay.
 /// Returns whether anything moved.
 // ponytail: the cards land at a free spot on the board until the Unsorted tray (DR7.3) exists.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the move drag's end (canvas/drag.rs) calls it to drop cards on a board card")
+)]
 pub fn drop_on_board(app: &mut FrankApp, items: &[Id], board: BoardId) -> bool {
     let movable: Vec<Id> = items.iter().copied().filter(|id| !crate::clipboard::is_locked(app, *id)).collect();
     if movable.is_empty() {

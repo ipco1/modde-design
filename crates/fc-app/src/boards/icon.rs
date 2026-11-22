@@ -58,7 +58,7 @@ pub fn paint(painter: &Painter, media: &mut MediaCache, rect: Rect, shown: &Show
 }
 
 /// The plain icon of a board or a folder.
-pub fn kind_icon(kind: BoardKind) -> Icon {
+fn kind_icon(kind: BoardKind) -> Icon {
     match kind {
         BoardKind::Board => Icon::SquaresFour,
         BoardKind::Folder => Icon::FolderSimple,
@@ -105,9 +105,4 @@ fn square_uv(natural: Vec2) -> Rect {
     let side = natural.x.min(natural.y);
     let half = Vec2::new(side / natural.x, side / natural.y) * 0.5;
     Rect::from_min_max(pos2(0.5 - half.x, 0.5 - half.y), pos2(0.5 + half.x, 0.5 + half.y))
-}
-
-/// Where a square icon of `side` sits centred at `center` (screen points).
-pub fn icon_rect(center: egui::Pos2, side: f32) -> Rect {
-    Rect::from_center_size(pos2(center.x, center.y), Vec2::splat(side))
 }

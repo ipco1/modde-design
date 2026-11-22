@@ -213,9 +213,6 @@ fn board_icon(kind: BoardKind) -> Icon {
     }
 }
 
-pub(crate) fn kind_icon(ws: &Workspace, id: BoardId) -> Icon {
-    board_icon(ws.board(id).map(|b| b.kind).unwrap_or_default())
-}
 
 // ---------------------------------------------------------------------------------------------
 // Workspace actions (shared with the breadcrumb)
@@ -618,6 +615,7 @@ fn row_ui(ui: &mut Ui, st: &mut ProjectsState, view: View<'_>, row: &Row, action
             actions.push(Action::ToTop(row.id));
             ui.close();
         }
+        crate::boards::tree_menu(ui, row.id, row.depth == 0);
         ui.separator();
         if ui.button("Delete…").clicked() {
             st.confirm_delete = Some(row.id);

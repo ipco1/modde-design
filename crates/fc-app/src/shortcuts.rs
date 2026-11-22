@@ -15,7 +15,7 @@
 
 use crate::app::FrankApp;
 use crate::tool::TOOLS;
-use crate::{app, breadcrumb, canvas, clipboard};
+use crate::{app, boards, breadcrumb, canvas, clipboard};
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 
 /// The keys that fire a binding.
@@ -50,7 +50,8 @@ pub struct Binding {
 }
 
 /// Every area's bindings. A new area adds its list here once.
-const AREAS: &[&[Binding]] = &[app::BINDINGS, clipboard::BINDINGS, breadcrumb::BINDINGS, canvas::BINDINGS];
+const AREAS: &[&[Binding]] =
+    &[app::BINDINGS, clipboard::BINDINGS, breadcrumb::BINDINGS, canvas::BINDINGS, boards::BINDINGS];
 
 /// The shortcut `key` with the platform's command key (Ctrl, or ⌘ on a Mac).
 pub const fn command(key: Key) -> KeyboardShortcut {
