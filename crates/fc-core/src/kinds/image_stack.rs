@@ -137,6 +137,9 @@ pub struct ImageStackPull {
 }
 
 pub(crate) fn create(doc: &mut Document, create: &ImageStackCreate) -> Result<Outcome, CommandError> {
+    if create.items.len() < 2 {
+        return error("stack at least two images");
+    }
     let mut images = Vec::with_capacity(create.items.len());
     for (index, id) in create.items.iter().enumerate() {
         if create.items[..index].contains(id) {

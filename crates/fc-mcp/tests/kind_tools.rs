@@ -212,3 +212,81 @@ fn image_stack_tools_stack_images_and_split_them_back() {
     let error = session.fail("image_stack_create", json!({ "board": board, "items": [images[0]] }));
     assert!(error.contains("at least two"), "{error}");
 }
+
+/// A PNG header saying `width` × `height` (enough for the import and for reading the size).
+fn png_header(width: u32, height: u32) -> Vec<u8> {
+    let mut bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR".to_vec();
+    bytes.extend_from_slice(&width.to_be_bytes());
+    bytes.extend_from_slice(&height.to_be_bytes());
+    bytes.extend_from_slice(&[8, 6, 0, 0, 0, 0, 0, 0, 0]);
+    bytes
+}
+
+/// Imports a `width` × `height` PNG onto `board` as a media card; returns its id.
+fn import_png(session: &mut Session, board: u64, name: &str, width: u32, height: u32) -> u64 {
+    let path = session.root().join(name);
+    std::fs::create_dir_all(session.root()).unwrap();
+    std::fs::write(&path, png_header(width, height)).unwrap();
+    let files = json!([{ "path": path.display().to_string() }]);
+    session.ok("media_import", json!({ "board": board, "files": files }))["items"][0].as_u64().unwrap()
+}
+
+#[test]
+fn image_tools_crop_adjust_credit_and_replace_a_card() {
+    let mut session = Session::new();
+    let board = session.project();
+    let image = import_png(&mut session, board, "wide.png", 400, 200);
+
+    // A square ratio without a crop: the server reads the file's size and the card turns square.
+    session.ok("image_crop", json!({ "board": board, "item": image, "ratio": { "width": 1, "height": 1 } }));
+    let item = session.item(board, image);
+    let edits = item.image.clone().unwrap();
+    assert_eq!(edits.crop.unwrap().width, 0.5);
+    assert_eq!(item.transform.size.x, item.transform.size.y);
+
+    session.ok("image_adjust", json!({ "board": board, "item": image, "saturation": -100 }));
+    assert_eq!(session.item(board, image).image.unwrap().adjust.saturation, -100);
+    let origin = json!({ "source": "image_bank", "provider": "Pexels", "author": "Ana" });
+    session.ok("image_origin_set", json!({ "board": board, "item": image, "origin": origin }));
+    let info = session.ok("image_info", json!({ "board": board, "item": image }));
+    assert_eq!(info["files"][0]["attribution"], "Photo by Ana on Pexels");
+    assert_eq!(info["files"][0]["source_size"], json!([400, 200]));
+    assert!(info["files"][0]["path"].as_str().unwrap().ends_with(".png"));
+
+    let tall = session.root().join("tall.png");
+    std::fs::write(&tall, png_header(100, 200)).unwrap();
+    let file = json!({ "path": tall.display().to_string() });
+    session.ok("image_replace", json!({ "board": board, "item": image, "file": file }));
+    let item = session.item(board, image);
+    assert_eq!(item.transform.size.y, item.transform.size.x * 2.0, "the card takes the new file's shape");
+    assert_eq!(item.image.unwrap().crop, None, "replacing clears the crop");
+    let error = session.fail("image_replace", json!({ "board": board, "item": image, "asset": "../../x.png" }));
+    assert!(error.contains("not an asset id"), "{error}");
+}
+
+#[test]
+fn project_images_lists_each_file_once_and_stack_tools_reorder_and_pull() {
+    let mut session = Session::new();
+    let board = session.project();
+    let a = import_png(&mut session, board, "a.png", 10, 10);
+    let b = import_png(&mut session, board, "b.png", 20, 10);
+    let asset_of = |session: &Session, item| match session.item(board, item).kind {
+        fc_core::ItemKind::Media { asset, .. } => asset,
+        other => panic!("{other:?}"),
+    };
+    let first_asset = asset_of(&session, a);
+    session.create(board, json!({ "Media": { "asset": first_asset, "media": "Image" } }));
+    let gallery = session.ok("project_images", json!({ "board": board }));
+    let gallery = gallery["result"].as_array().unwrap().clone();
+    assert_eq!(gallery.len(), 2);
+    assert_eq!(gallery[0]["uses"], 2);
+
+    let stack = session.ok("image_stack_create", json!({ "board": board, "items": [a, b] }))["items"][0].clone();
+    session.ok("image_stack_reorder", json!({ "board": board, "item": stack, "from": 1, "to": 0 }));
+    let images = kind(&session, board, stack.as_u64().unwrap())["images"].clone();
+    assert_ne!(images[0]["asset"], json!(first_asset), "b is on top now");
+    let pulled = session.ok("image_stack_pull", json!({ "board": board, "item": stack, "index": 1 }))["items"][0].clone();
+    assert_eq!(asset_of(&session, pulled.as_u64().unwrap()), first_asset);
+    let error = session.fail("image_stack_pull", json!({ "board": board, "item": stack, "index": 0 }));
+    assert!(error.contains("at least one"), "{error}");
+}

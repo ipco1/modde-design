@@ -70,7 +70,7 @@ impl MediaFile {
         }
     }
 
-    fn import(&self, assets_dir: &std::path::Path) -> Result<ImportedAsset, String> {
+    pub(crate) fn import(&self, assets_dir: &std::path::Path) -> Result<ImportedAsset, String> {
         let res = match self {
             MediaFile::Path { path } => assets::import_file(assets_dir, &expand_tilde(path)),
             MediaFile::Bytes { base64, name, ext } => {
