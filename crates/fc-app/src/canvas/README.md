@@ -15,7 +15,7 @@ Every model change still goes through `app.dispatch(Command)` (MCP parity skill)
 | `scrollbars.rs` | Scrollbars along the right and bottom edges |
 | `view_menu.rs` | The context menu's background section (select all, placeholder, background, view toggles) |
 | `pointer.rs` | Cursor per tool, clicks (Shift/Ctrl toggles), double-clicks, right-click, a tool dropped from the toolbar |
-| `drag.rs` | `Drag` and its begin / update / end per kind of drag (move, marquee, lasso, resize, scale a selection, rotate, create, connect); drop on a wall, a board card or a kanban column (`cards::drop_ticket_cards`) |
+| `drag.rs` | `Drag` and its begin / update / end per kind of drag (move, marquee, lasso, resize, scale a selection, rotate, create, connect); drop on a wall, a board card, a kanban column (`cards::drop_ticket_cards`) or a table row (`cards::drop_page_on_table_row`) |
 | `create.rs` | Creating items from tools and menus (`ItemCreate`, `BoardCreate`, `PathCreate`, `PlaceNext`): `place_with_tool` for a click, a key at the pointer or a toolbar drop, the ghost preview, the pen path |
 | `select.rs` | Selection rules: toggle, the area rule (marquee and lasso touch), Ctrl+A or a wall's cards |
 | `selection_keys.rs` | Keys on the selection: Ctrl+A, Shift/Ctrl+Enter (create next), arrow nudge |
@@ -73,6 +73,9 @@ card's style) and the command that stores a new source. Then:
    widget inside `edit.card` (`richtext::editor::RichEditor` for rich text, scaled by `edit.scale`), and push a
    command per change into `edit.commands`. Return the widget's response; the editor focuses it and ends editing
    when it loses focus. Leave the part out of `paint` while `view.editing == Some(Field::Part(..))` for it.
+
+A double-click that should open another item (a table row's page) returns `DoubleClick::OpenItem(id)`: the
+canvas selects that item and runs its card's double-click (edit or `act`).
 
 ## A card's own double-click action
 
