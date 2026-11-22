@@ -18,6 +18,8 @@ image.workspace = true
 rfd.workspace = true
 resvg.workspace = true
 arboard.workspace = true
+# Emoji names, groups and skin tones for the rich text emoji picker (DR6.9). Pure Rust, data only.
+emojis = "0.9"
 
 # winit's Wayland backend has no file drag & drop (0.30); we start on X11/XWayland when available.
 [target.'cfg(target_os = "linux")'.dependencies]

@@ -7,11 +7,13 @@
 use crate::theme;
 use eframe::egui::{Color32, FontFamily, FontId, Stroke, TextFormat};
 use fc_core::Rgba;
+use fc_core::project_info::ProjectColor;
 use fc_core::richtext::inline::{Run, RunRole};
 use fc_core::richtext::lines::LineKind;
 use fc_core::color::palette::{self, Theme};
 use fc_core::richtext::{CalloutTone, HeadingLevel, TextSize};
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 
 /// The body size every other size here is relative to (world units).
 pub const REFERENCE_BODY: f32 = 14.0;
@@ -46,29 +48,50 @@ pub const HIDDEN_FONT_SIZE: f32 = 0.01;
 /// How far a callout's fill moves from its tone colour toward the background (1 = the background).
 const CALLOUT_TINT: f32 = 0.85;
 
-/// The look of one rich text: its body size and colours. Part of the layout cache key.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// The look of one rich text: its body size, weight and colours. Part of the layout cache key.
+#[derive(Clone, Debug, PartialEq)]
 pub struct RichLook {
     /// Body text size in world units.
     pub font_size: f32,
+    /// Weight of body text: regular in notes, semibold in headings (DR5.2).
+    pub body_weight: Weight,
     pub text_color: Color32,
     /// What the text sits on. Coloured and highlighted text is adjusted to stay ≥ 4.5:1 on it.
     pub background: Color32,
     pub theme: Theme,
+    /// `#word` shows as a tag (DR6.10, a project setting); otherwise it is plain text.
+    pub shows_hashtags: bool,
+    /// The project's colours, which `project-<id>` text colours and highlights resolve against. Shared, so a look
+    /// is cheap to clone for every card.
+    pub project_colors: Arc<[ProjectColor]>,
 }
 
 impl Default for RichLook {
     fn default() -> Self {
-        RichLook { font_size: REFERENCE_BODY, text_color: theme::TEXT, background: theme::ISLAND, theme: Theme::Light }
+        RichLook {
+            font_size: REFERENCE_BODY,
+            body_weight: Weight::Regular,
+            text_color: theme::TEXT,
+            background: theme::ISLAND,
+            theme: Theme::Light,
+            shows_hashtags: false,
+            project_colors: Arc::from(Vec::new()),
+        }
     }
 }
 
 impl Hash for RichLook {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.font_size.to_bits().hash(state);
+        self.body_weight.hash(state);
         self.text_color.hash(state);
         self.background.hash(state);
         self.theme.hash(state);
+        self.shows_hashtags.hash(state);
+        for color in self.project_colors.iter() {
+            color.id.0.hash(state);
+            color.value.hash(state);
+        }
     }
 }
 
@@ -79,7 +102,7 @@ impl RichLook {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Weight {
     Regular,
     Medium,
@@ -97,7 +120,7 @@ pub struct LineMetrics {
 }
 
 pub fn line_metrics(kind: LineKind, look: &RichLook) -> LineMetrics {
-    let body = LineMetrics { size: 14.0, line_height: 20.0, weight: Weight::Regular, color: look.text_color };
+    let body = LineMetrics { size: 14.0, line_height: 20.0, weight: look.body_weight, color: look.text_color };
     match kind {
         LineKind::Heading(level) => {
             let (size, line_height) = match level {
@@ -110,10 +133,13 @@ pub fn line_metrics(kind: LineKind, look: &RichLook) -> LineMetrics {
         LineKind::Paragraph(TextSize::Small) => LineMetrics { size: 12.0, line_height: 16.0, ..body },
         LineKind::Quote => LineMetrics { color: theme::TEXT_2, ..body },
         LineKind::Check { is_checked: true, .. } => LineMetrics { color: theme::TEXT_3, ..body },
-        LineKind::ToggleStart { .. } => LineMetrics { weight: Weight::Medium, ..body },
+        LineKind::ToggleStart { .. } if look.body_weight == Weight::Regular => {
+            LineMetrics { weight: Weight::Medium, ..body }
+        }
         LineKind::CodeLine | LineKind::CodeFence { .. } => LineMetrics { size: 13.0, weight: Weight::Mono, ..body },
         LineKind::TableHeader => LineMetrics { weight: Weight::Semibold, ..body },
         LineKind::Paragraph(TextSize::Body)
+        | LineKind::ToggleStart { .. }
         | LineKind::Callout(_)
         | LineKind::Bullet(_)
         | LineKind::Numbered(_)
@@ -201,10 +227,11 @@ pub fn run_format(context: &FormatContext, run: &Run) -> TextFormat {
     let look = context.look;
     let mut format = context.base();
     let style = &run.style;
-    let highlight = style.highlight.map(|color| color32(palette::highlight_fill(color, look.theme, &[])));
+    let highlight =
+        style.highlight.map(|color| color32(palette::highlight_fill(color, look.theme, &look.project_colors)));
     let background = highlight.unwrap_or(look.background);
     if let Some(color) = style.color {
-        format.color = color32(color.fill(look.theme, &[]));
+        format.color = color32(color.fill(look.theme, &look.project_colors));
     }
     match &run.role {
         RunRole::Code => {
@@ -215,11 +242,11 @@ pub fn run_format(context: &FormatContext, run: &Run) -> TextFormat {
             format.color = theme::ACCENT;
             format.background = theme::ACCENT_SOFT;
         }
-        RunRole::Hashtag { .. } => {
+        RunRole::Hashtag { .. } if look.shows_hashtags => {
             format.color = theme::TEXT_2;
             format.font_id = font(Weight::Medium, format.font_id.size);
         }
-        RunRole::Text | RunRole::Marker { .. } => {}
+        RunRole::Hashtag { .. } | RunRole::Text | RunRole::Marker { .. } => {}
     }
     if style.link.is_some() {
         format.color = theme::ACCENT;

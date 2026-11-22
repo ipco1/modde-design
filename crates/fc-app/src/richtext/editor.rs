@@ -182,7 +182,7 @@ fn memoized_layout(
         return memo.layout;
     }
     let layout = Arc::new(layout(ctx, text, params, Mode::Edit { caret }));
-    let memo = Memo { source: text.to_owned(), caret, params: *params, layout: layout.clone() };
+    let memo = Memo { source: text.to_owned(), caret, params: params.clone(), layout: layout.clone() };
     ctx.data_mut(|data| data.insert_temp(memo_id, memo));
     layout
 }

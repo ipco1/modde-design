@@ -70,7 +70,7 @@ impl eframe::App for Demo {
             egui::ScrollArea::vertical().id_salt("editor").max_width(column_width).show(ui, |ui| {
                 card_frame().show(ui, |ui| {
                     let id = egui::Id::unique("rich_text_demo_editor");
-                    RichEditor::new(id, &mut self.source, params).hint("Start typing…").show(ui);
+                    RichEditor::new(id, &mut self.source, params.clone()).hint("Start typing…").show(ui);
                 });
             });
             egui::ScrollArea::vertical().id_salt("card").max_width(column_width).show(ui, |ui| {

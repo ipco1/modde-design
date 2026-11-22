@@ -30,7 +30,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 /// What to lay out at: the text area's width and the zoom.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct LayoutParams {
     /// Width of the text area in world units.
     pub width: f32,

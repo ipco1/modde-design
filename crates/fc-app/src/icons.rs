@@ -49,6 +49,19 @@ pub enum Icon {
     Ghost,
     Link,
     CheckSquare,
+    // Rich text toolbar (DR6.3).
+    TextB,
+    TextItalic,
+    TextUnderline,
+    TextStrikethrough,
+    Code,
+    TextHOne,
+    TextHTwo,
+    ListBullets,
+    ListChecks,
+    Quotes,
+    TextAlignCenter,
+    Smiley,
 }
 
 macro_rules! icon_table {
@@ -105,6 +118,18 @@ icon_table! {
     Ghost => "ghost",
     Link => "link",
     CheckSquare => "check-square",
+    TextB => "text-b",
+    TextItalic => "text-italic",
+    TextUnderline => "text-underline",
+    TextStrikethrough => "text-strikethrough",
+    Code => "code",
+    TextHOne => "text-h-one",
+    TextHTwo => "text-h-two",
+    ListBullets => "list-bullets",
+    ListChecks => "list-checks",
+    Quotes => "quotes",
+    TextAlignCenter => "text-align-center",
+    Smiley => "smiley",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).
