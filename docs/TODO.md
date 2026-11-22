@@ -307,16 +307,23 @@ Status comes from reading the code, not from running the app.
   (A10). Transcription is DR17
 - [x] **DR5.10 Map** (P2 · M): from a Google Maps URL: name, address, coordinates, a view: `ItemKind::Map(Place)`,
   `map_update`, URL parsing (place, @, !3d!4d, ?q=, short links, consent page), OSM map picture, card (A8)
-- [ ] **DR5.11 Swatch** (P0 · M+S): high-precision value (16-bit sRGB or OKLCH), name, shown format (HEX, RGB, HSL,
+- [x] **DR5.11 Swatch** (P0 · M+S): high-precision value (16-bit sRGB or OKLCH), name, shown format (HEX, RGB, HSL,
   CMYK, hidden), card style (Classic, Spec, Chip). Rule: each swatch points at a project colour asset.
-  [~] data (16-bit sRGB `Color16`), `swatch_update`, `project_color_create` / `_update` (F1); [ ] card
-  - [ ] DR5.11.1 Automatic readable name (M)
-  - [ ] DR5.11.2 Picker and eyedropper from any image on the board (S)
-  - [ ] DR5.11.3 Palette from an image: 5–8 swatches of its main colours (P1, New/S)
-  - [~] DR5.11.4 Project colours, shown in every colour picker; the base of Design colour styles (S): data
-    (`ProjectColor::is_in_palette`) and tools (F1); [ ] pickers
-- [~] **DR5.12 Font card** (P1 · S): sample text, name, weights; system, library and uploaded fonts, as a project
-  asset: `FontSample`, `ProjectFont`, `font_update`, `project_font_create` (F1); [ ] card, font loading
+  16-bit sRGB `Color16` with HSL/CMYK/OKLab conversions, card in three styles, `swatch_create` / `swatch_update`,
+  inspector edits the project colour (A11)
+  - [x] DR5.11.1 Automatic readable name (M): nearest of ~140 named colours in OKLab (`color::names`), offered
+    again in the inspector ("Name it …")
+  - [x] DR5.11.2 Picker and eyedropper from any image on the board (S): egui picker + HEX field + eyedropper in the
+    swatch inspector, eyedropper in every `color_picker::pick`; samples the window (outside the window: not
+    possible in egui)
+  - [x] DR5.11.3 Palette from an image: 5–8 swatches of its main colours (P1, New/S): menu "Extract palette" on an
+    image or stack (worker thread), `swatch_palette_from_image`
+  - [x] DR5.11.4 Project colours, shown in every colour picker; the base of Design colour styles (S): swatch
+    inspector "Show in every colour picker" (`project_color_update`); `color_picker::pick` lists them (A16)
+- [x] **DR5.12 Font card** (P1 · S): sample text, name, weights; system, library and uploaded fonts, as a project
+  asset: card with one sample line per weight in its own face (loaded on a worker, with a budget), inspector
+  (font, sample, weights, installed fonts, upload), `font_import`, `font_system_list` (A11). Library fonts (Google
+  Fonts) are looked up among the installed fonts: no download yet
 - [~] **DR5.13 To-do** (P0 · M+S): optional title; tasks with text, done, indent, due date, time, reminder,
   assignees: data and `todo_*` tools (add, update, delete, move, clear done) (F1); [ ] card and keyboard
   - [ ] DR5.13.1 Enter adds a task; Enter on an empty task leaves the list
