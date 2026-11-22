@@ -39,6 +39,8 @@ pub enum Request {
     Read { board: BoardId },
     /// `query::board_search`.
     Search { query: String },
+    /// `project_dashboard::project_list` (the projects dashboard).
+    ProjectList { args: crate::project_dashboard::ProjectListArgs },
     /// Things only a running app has: what's on screen, selection, camera.
     View { view: ViewCommand },
     /// Current board, selection, zoom.

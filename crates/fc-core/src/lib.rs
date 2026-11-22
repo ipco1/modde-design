@@ -22,10 +22,13 @@ pub mod model;
 pub mod motion;
 pub mod patch;
 pub mod project;
+mod project_copy;
+pub mod project_dashboard;
 pub mod project_info;
 pub mod query;
 pub mod remote;
 pub mod richtext;
+pub mod view_state;
 pub mod wall;
 pub mod workspace;
 

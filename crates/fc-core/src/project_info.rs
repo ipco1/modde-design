@@ -36,9 +36,10 @@ pub struct ProjectInfo {
     pub labels: Vec<Label>,
 }
 
-/// Project status (DR1.3).
+/// Project status (DR1.3). The order of the variants is the order of the dashboard's kanban columns and of a sort
+/// by status.
 // ponytail: new projects start as To-do (lead's judgment); the spec doesn't say.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ProjectStatus {
     Backlog,
@@ -46,6 +47,22 @@ pub enum ProjectStatus {
     Todo,
     InProgress,
     Completed,
+}
+
+impl ProjectStatus {
+    /// Every status, in workflow order.
+    pub const ALL: [ProjectStatus; 4] =
+        [ProjectStatus::Backlog, ProjectStatus::Todo, ProjectStatus::InProgress, ProjectStatus::Completed];
+
+    /// The name the user reads (spec: "Backlog, To-Do, In Progress, Completed").
+    pub fn label(self) -> &'static str {
+        match self {
+            ProjectStatus::Backlog => "Backlog",
+            ProjectStatus::Todo => "To-do",
+            ProjectStatus::InProgress => "In progress",
+            ProjectStatus::Completed => "Completed",
+        }
+    }
 }
 
 /// A colour of the project (DR5.11): a swatch shows one; the palette shows those with `is_in_palette`.
@@ -116,16 +133,19 @@ pub enum ProjectCommand {
     ColorCreate(ProjectColorCreate),
     ColorUpdate(ProjectColorUpdate),
     FontCreate(ProjectFontCreate),
+    Duplicate(ProjectDuplicate),
 }
 
 impl ProjectCommand {
-    /// The project (or a board inside it) the command changes. A colour edit names only the colour.
+    /// The project (or a board inside it) the command changes. A colour edit names only the colour, and a
+    /// duplicate changes no existing project (the copy is stamped as created through the outcome).
     pub fn board(&self) -> Option<BoardId> {
         match self {
             ProjectCommand::Update(update) => Some(update.project),
             ProjectCommand::ColorCreate(create) => Some(create.project),
             ProjectCommand::ColorUpdate(_) => None,
             ProjectCommand::FontCreate(create) => Some(create.project),
+            ProjectCommand::Duplicate(_) => None,
         }
     }
 }
@@ -190,6 +210,19 @@ fn system_source() -> FontSource {
     FontSource::System
 }
 
+/// Copies a whole project with its boards, items, colours, fonts and labels (dashboard or sidebar "Duplicate").
+/// The copy goes right after the original and references the same asset files. It doesn't copy comment cards or
+/// the undo history, and its synced copies stay in sync among themselves, not with the original. Returns the new
+/// project first in `boards`, then the boards inside it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectDuplicate {
+    /// The project to copy (a top-level board).
+    pub project: BoardId,
+    /// Name of the copy. Default: the original's name followed by " copy".
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
 // ------------------------------------------------------------------ apply
 
 /// Applies a project command. On error nothing is changed.
@@ -199,7 +232,21 @@ pub(crate) fn apply(ws: &mut Workspace, command: &ProjectCommand) -> Result<Outc
         ProjectCommand::ColorCreate(create) => color_create(ws, create),
         ProjectCommand::ColorUpdate(update) => color_update(ws, update),
         ProjectCommand::FontCreate(create) => font_create(ws, create),
+        ProjectCommand::Duplicate(duplicate) => project_duplicate(ws, duplicate),
     }
+}
+
+fn project_duplicate(ws: &mut Workspace, duplicate: &ProjectDuplicate) -> Result<Outcome, CommandError> {
+    let Some(original) = ws.board(duplicate.project).filter(|_| ws.projects.contains(&duplicate.project)) else {
+        return Err(CommandError(format!("board {} is not a project", duplicate.project)));
+    };
+    let name = match duplicate.name.as_deref().map(str::trim) {
+        Some(name) if !name.is_empty() => name.to_owned(),
+        _ => format!("{} copy", original.name),
+    };
+    let boards = crate::project_copy::duplicate_project(ws, duplicate.project, &name)
+        .map_err(|e| CommandError(format!("could not copy project {}: {e}", duplicate.project)))?;
+    Ok(Outcome { boards, ..Default::default() })
 }
 
 fn project_update(ws: &mut Workspace, update: &ProjectUpdate) -> Result<Outcome, CommandError> {
@@ -287,5 +334,25 @@ mod tests {
         project_update(&mut ws, &ProjectUpdate { project, cover: Some(None), ..Default::default() }).unwrap();
         assert_eq!(ws.project_info(project).cover, None);
         assert!(project_update(&mut ws, &ProjectUpdate { project: child, ..Default::default() }).is_err());
+    }
+
+    #[test]
+    fn duplicating_a_project_names_and_stamps_the_copy_and_refuses_inner_boards() {
+        use crate::author::{Author, Stamp};
+        use crate::command::{Command, apply};
+        let mut ws = Workspace::default();
+        let project = ws.add_project("Manor");
+        let child = ws.add_child(project, "Cellar", Default::default(), Default::default()).unwrap();
+        let agent = Stamp::new(Author::Agent { client: "kiro".into() }, 7);
+        let duplicate = |project| Command::Project(ProjectCommand::Duplicate(ProjectDuplicate { project, name: None }));
+
+        let outcome = apply(&mut ws, &duplicate(project), &agent).unwrap();
+
+        assert_eq!(outcome.boards.len(), 2, "the project and its board");
+        let copy = ws.board(outcome.boards[0]).unwrap();
+        assert_eq!(copy.name, "Manor copy");
+        assert_eq!(copy.created, Some(agent.clone()), "the copy belongs to whoever duplicated it");
+        assert_eq!(ws.board(project).unwrap().changed, None, "the original doesn't change");
+        assert!(apply(&mut ws, &duplicate(child), &agent).is_err());
     }
 }
