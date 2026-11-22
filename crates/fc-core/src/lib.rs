@@ -20,6 +20,7 @@ pub mod math;
 mod migrate;
 pub mod model;
 pub mod motion;
+pub mod origin;
 pub mod patch;
 pub mod project;
 pub mod project_info;

@@ -1139,6 +1139,10 @@ dependencies = [
 name = "fc-net"
 version = "0.1.0"
 dependencies = [
+ "fc-core",
+ "image",
+ "serde",
+ "serde_json",
  "ureq",
 ]
 

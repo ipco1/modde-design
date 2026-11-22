@@ -35,6 +35,7 @@ const SELECTION_SECTIONS: &[SelectionSection] = &[
     move_to_board,
     lock,
     order,
+    crate::web::menu_section,
     delete,
     authorship,
 ];

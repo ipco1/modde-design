@@ -50,6 +50,9 @@ pub enum Icon {
     Link,
     CheckSquare,
     Lock,
+    Globe,
+    MapPin,
+    MapTrifold,
 }
 
 macro_rules! icon_table {
@@ -107,6 +110,9 @@ icon_table! {
     Link => "link",
     CheckSquare => "check-square",
     Lock => "lock",
+    Globe => "globe",
+    MapPin => "map-pin",
+    MapTrifold => "map-trifold",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).

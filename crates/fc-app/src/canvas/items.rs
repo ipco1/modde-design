@@ -54,6 +54,7 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
         hovered,
         skeleton: lerp_color(SKELETON, SKELETON_HI, phase),
         is_loading: false,
+        fetching: &app.web.fetching,
     };
     let mut resizes: Vec<(Id, V2)> = Vec::new();
 

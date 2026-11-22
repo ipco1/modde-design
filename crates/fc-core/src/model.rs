@@ -295,6 +295,9 @@ pub struct Item {
     /// Synced copies share their content with every item of the same group (DR4.6).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub synced: Option<SyncGroupId>,
+    /// Where its content came from, shown as attribution (an image added from a URL, DR5.5.1, DR5.5.9).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<crate::origin::Origin>,
 }
 
 /// One emoji and the people who reacted with it.
@@ -327,6 +330,7 @@ impl Item {
             created: None,
             edited: None,
             synced: None,
+            origin: None,
         }
     }
 

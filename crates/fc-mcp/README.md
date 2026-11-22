@@ -130,7 +130,9 @@ It takes the same `mcpServers` block. Live mode needs Unix sockets, so on Window
 | `board_search` | Sidebar search |
 | `history_undo`, `history_redo` | Ctrl+Z, Ctrl+Shift+Z (one transaction per step) |
 | `history_checkpoint` | Ends the agent's turn (see below) |
-| `media_import` | Drop, paste or pick images, GIFs and videos (paths or base64; at a point or into a wall) |
+| `media_import` | Drop, paste or pick images, GIFs and videos (paths, base64 or web URLs; at a point or into a wall) |
+| `url_add` | Paste a URL or use Add link…: a link card with its preview, a web video, a map or an image card |
+| `bookmark_preview_fetch`, `map_preview_fetch` | Refresh preview / Refresh map: fetch a link card's or map's preview again |
 | `board_open` | Double-click a board card, breadcrumb, sidebar (live only) |
 | `selection_set` | Click, Shift+click, marquee (live only) |
 | `view_set` | Zoom, fit, center, toggle sidebar/inspector (live only) |
