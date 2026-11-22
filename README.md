@@ -2,47 +2,84 @@
 
 # Frankencanvas (kiroween1)
 
-Un Frankenstein para la Kiroween: **Milanote + Storyflow + Pen + Motion básico** cosidos en un solo canvas infinito, escrito en Rust.
+A Kiroween hackathon app: **Milanote + Storyflow + Pen + Figma, with a pinch of Motion**, stitched onto one
+infinite canvas, written in Rust (egui/eframe).
 
-| Órgano | Qué aporta | Herramientas |
-| --- | --- | --- |
-| Milanote | Notas tipo post-it que crecen con el texto, flechas entre tarjetas | Note `N`, Connect `C` |
-| Storyflow | Escenas conectadas por elecciones, preview jugable | Scene `S`, Connect `C`, ▶ Play story |
-| Pen | Rectángulos, elipses, texto, pluma bezier, resize/rotate con handles | `R`, `O`, `T`, `P` |
-| Motion | Keyframes de X, Y, rotación, escala, opacidad con easing y timeline | ◆ en el inspector, ⏺ Record, `K` |
+The app is built around a **mood board**. Story, design tools and motion plug into it later.
 
-## Ejecutar
+> **Status: work in progress.** Milestone 1 (mood board) is half built. The core model and the media back end are
+> done and tested. The UI that uses them (canvas cards, projects sidebar, import, toolbar) is not wired up yet.
+> Agents: read [`AGENTS.md`](AGENTS.md) first.
+
+## Run
 
 ```bash
-cargo run --release -p fc-app               # abre el tablero demo
-cargo run --release -p fc-app -- mi.frank.json   # abre/crea un archivo
+cargo run -p fc-app                  # opens ~/Documents/Frankencanvas (or $FRANKENCANVAS_HOME)
+cargo run -p fc-app -- /tmp/fc-test  # a throwaway project folder
+cargo test -p fc-core -p fc-app
+cargo clippy --all-targets
 ```
 
-## Estructura
+Video playback needs `ffmpeg` and `ffprobe` on `PATH`. Without them, video cards show a poster placeholder.
 
+A project folder looks like this:
+
+```text
+<root>/
+  workspace.json      all projects, boards and folders
+  assets/<hash>.ext   imported images, GIFs and videos (deduplicated by content hash)
 ```
+
+## Progress
+
+Milestone 1, mood board. Full checklist in [`docs/TODO.md`](docs/TODO.md), session log in [`docs/HISTORY.md`](docs/HISTORY.md).
+
+| Part | State |
+|:--|:--|
+| Workspace: projects with nested boards and folders, move, rename, delete | Done, tested |
+| Walls (Milanote columns): stacking, auto height, insert/detach | Done, tested |
+| Assets: kind by magic bytes, hash-named copy, dedupe, size probe | Done, tested |
+| Project folder: atomic save/load of `workspace.json`, migration from old `.frank.json` | Done, tested |
+| Media cache: images and animated GIFs decoded off the UI thread | Done, tested, not used by the canvas yet |
+| Video: muted looping playback through an `ffmpeg` child process | Done, not used by the canvas yet |
+| Theme: v3 light tokens, Inter + Geist Mono fonts | Done, applied |
+| Icons: official Phosphor duotone SVGs rasterized with resvg | Done, not used by the UI yet |
+| Canvas: image/GIF/video/wall/board cards in v3 style | To do |
+| Projects sidebar, breadcrumb, back navigation | Stub |
+| Import: drag & drop, paste, file picker | Stub |
+| Floating bottom toolbar | Stub |
+
+Later, in order: story (scenes, choices), design tools (frames, auto layout), motion timeline
+(parked in `crates/fc-app/parked/timeline.rs`, not compiled).
+
+## Layout
+
+```text
 crates/
-  fc-core/   modelo de documento sin dependencias de UI (serde)
-    model.rs     items, links, hit-testing, paths
-    motion.rs    tracks, keyframes, easing
-    history.rs   undo/redo por snapshots
-  fc-app/    app de escritorio con egui/eframe
-    canvas.rs    cámara, render, herramientas
-    inspector.rs panel derecho
-    timeline.rs  panel de Motion
-    story.rs     preview de Storyflow
-    demo.rs      tablero de ejemplo
+  fc-core/   document model, no UI dependencies
+    model.rs       items, links, hit testing, paths
+    workspace.rs   projects + nested boards/folders
+    wall.rs        wall layout
+    assets.rs      media import into the project folder
+    project.rs     project folder load/save
+    history.rs     undo/redo by snapshots
+  fc-app/    desktop app (egui/eframe)
+    app.rs         shell and state
+    canvas.rs      camera, rendering, tools
+    media/         decode/cache (mod.rs, still.rs) and video (video.rs)
+    projects.rs, breadcrumb.rs, import.rs, toolbar.rs   mood board UI (stubs)
+    theme.rs, icons.rs, assets/                          tokens, fonts, Phosphor icons
+docs/
+  research/   Milanote, StoryFlow Editor, storyflow.so, Pen
+  design/     briefs and exports of the Pencil frames
+kiroween thing.pen   Pencil design file (v1 bi8Au, v2 qRWlK / gdhY3 / Nufg1, v3 T0uGix, icon sheet x2tmo)
 ```
 
-`fc-core` no conoce egui. Si más adelante queremos GPUI, solo se reescribe `fc-app`.
+The visual reference for the mood board is the v3 frame `T0uGix` in `kiroween thing.pen`
+(export: `docs/design/frankencanvas-v3.png`).
 
-## Atajos
+## Known issues
 
-`V` select · `H` hand · `Space` play/pausa · `Home` rebobinar · `F` encuadrar · `K` keyframe de la selección ·
-`Del` borrar · `Ctrl+D` duplicar · `Ctrl+Z` / `Ctrl+Shift+Z` deshacer/rehacer · `Ctrl+S` guardar · `Ctrl+O` abrir ·
-botón central o scroll para mover el canvas · `Ctrl+scroll` zoom · click derecho para el menú contextual.
-
-## Limitaciones conocidas
-
-- Los paths cerrados no convexos se rellenan mal (el teselador de egui solo rellena polígonos convexos). Se puede arreglar con `lyon`.
-- Todavía no hay imágenes, tableros anidados, grupos ni exportación de video/GIF.
+- `cargo build` prints about 29 dead-code warnings because the new media and icon modules are not wired into the UI yet.
+- Closed non-convex paths fill incorrectly (egui only fills convex polygons). `lyon` would fix it.
+- The canvas still draws the old prototype items with some emoji glyphs (`▶`, `◆`). They go away with the v3 cards.

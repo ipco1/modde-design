@@ -1,9 +1,19 @@
-//! Phosphor duotone icons (official SVGs from @phosphor-icons/core, MIT), rasterized and cached as textures.
+//! Phosphor duotone icons: the official SVGs from `@phosphor-icons/core@2.1.1` (MIT, see `assets/icons/LICENSE`),
+//! rasterized with resvg in white at the exact pixel size, cached as textures and tinted when drawn.
 //!
-//! OWNER: agent `theme-icons`. The enum and the two function signatures are the contract;
-//! the bodies are stubs that draw a placeholder so other modules can compile and run.
+//! Duotone keeps its look after tinting: the `opacity="0.2"` fill layer is baked into the texture's alpha,
+//! so it stays at 20% of whatever colour the icon is tinted with.
 
-use eframe::egui::{self, Color32, Painter, Rect, Response, Sense, Ui, Vec2};
+// ponytail: temporary; toolbar/projects/breadcrumb don't call `paint`/`icon_button` yet. Remove once they do.
+#![allow(dead_code)]
+
+use crate::theme;
+use eframe::egui::{
+    self, Color32, ColorImage, Context, Id, Painter, Rect, Response, Sense, Stroke, StrokeKind, TextureHandle,
+    TextureOptions, Ui, Vec2, emath::GuiRounding, mutex::Mutex,
+};
+use resvg::{tiny_skia, usvg};
+use std::{collections::HashMap, sync::Arc};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Icon {
@@ -41,10 +51,126 @@ pub enum Icon {
     CheckSquare,
 }
 
+macro_rules! icon_table {
+    ($($variant:ident => $slug:literal),* $(,)?) => {
+        impl Icon {
+            /// Every variant, in declaration order.
+            pub const ALL: &'static [Icon] = &[$(Icon::$variant),*];
+
+            /// Phosphor name (`squares-four`), also usable as an accessible label.
+            pub fn slug(self) -> &'static str {
+                match self { $(Icon::$variant => $slug),* }
+            }
+
+            /// The vendored duotone SVG.
+            fn svg(self) -> &'static [u8] {
+                match self {
+                    $(Icon::$variant => include_bytes!(concat!("../assets/icons/", $slug, "-duotone.svg"))),*
+                }
+            }
+        }
+    };
+}
+
+icon_table! {
+    Cursor => "cursor",
+    Hand => "hand",
+    Note => "note",
+    Columns => "columns",
+    SquaresFour => "squares-four",
+    FolderSimple => "folder-simple",
+    Image => "image",
+    FilmStrip => "film-strip",
+    Gif => "gif",
+    UploadSimple => "upload-simple",
+    FlowArrow => "flow-arrow",
+    TextT => "text-t",
+    FilmSlate => "film-slate",
+    Square => "square",
+    Circle => "circle",
+    PenNib => "pen-nib",
+    Plus => "plus",
+    CaretRight => "caret-right",
+    CaretDown => "caret-down",
+    ArrowLeft => "arrow-left",
+    House => "house",
+    MagnifyingGlass => "magnifying-glass",
+    DotsThree => "dots-three",
+    Trash => "trash",
+    Play => "play",
+    Pause => "pause",
+    SpeakerSlash => "speaker-slash",
+    SidebarSimple => "sidebar-simple",
+    Export => "export",
+    Ghost => "ghost",
+    Link => "link",
+    CheckSquare => "check-square",
+}
+
+/// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).
+const MAX_PX: u32 = 256;
+/// Safety valve for continuous canvas zoom producing many sizes.
+const MAX_CACHED: usize = 512;
+
+type Cache = HashMap<(Icon, u32), TextureHandle>;
+
+fn cache(ctx: &Context) -> Arc<Mutex<Cache>> {
+    ctx.data_mut(|d| d.get_temp_mut_or_default::<Arc<Mutex<Cache>>>(Id::unique("fc-icons-cache")).clone())
+}
+
+/// Parses the icon with every `currentColor` replaced by white.
+fn tree(icon: Icon) -> Option<usvg::Tree> {
+    let svg = std::str::from_utf8(icon.svg()).ok()?.replace("currentColor", "#FFFFFF");
+    usvg::Tree::from_str(&svg, &usvg::Options::default()).ok()
+}
+
+/// White, premultiplied raster of `icon` at `px`×`px`.
+fn rasterize(icon: Icon, px: u32) -> Option<ColorImage> {
+    let tree = tree(icon)?;
+    let mut pixmap = tiny_skia::Pixmap::new(px, px)?;
+    let size = tree.size();
+    let scale = px as f32 / size.width().max(size.height());
+    resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
+    Some(ColorImage::from_rgba_premultiplied([px as usize, px as usize], pixmap.data()))
+}
+
+fn texture(ctx: &Context, icon: Icon, px: u32) -> Option<TextureHandle> {
+    let cache = cache(ctx);
+    let mut map = cache.lock();
+    if let Some(tex) = map.get(&(icon, px)) {
+        return Some(tex.clone());
+    }
+    let image = rasterize(icon, px)?;
+    if map.len() >= MAX_CACHED {
+        map.clear();
+    }
+    let tex = ctx.load_texture(format!("icon-{}-{px}", icon.slug()), image, TextureOptions::LINEAR);
+    map.insert((icon, px), tex.clone());
+    Some(tex)
+}
+
 /// Paints `icon` inside `rect` tinted with `color` (duotone: 20% fill layer + full stroke layer).
+/// The icon is square, centred in `rect`, and snapped to the pixel grid so it stays crisp.
 pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
-    let _ = icon;
-    painter.rect_stroke(rect.shrink(rect.width() * 0.2), 2.0, egui::Stroke::new(1.5, color), egui::StrokeKind::Inside);
+    let ppp = painter.pixels_per_point();
+    let side = rect.width().min(rect.height());
+    if side <= 0.0 {
+        return;
+    }
+    let px = ((side * ppp).round() as u32).clamp(1, MAX_PX);
+    let draw_side = px as f32 / ppp;
+    let min = (rect.center() - Vec2::splat(draw_side / 2.0)).round_to_pixels(ppp);
+    let dest = Rect::from_min_size(min, Vec2::splat(draw_side));
+    match texture(painter.ctx(), icon, px) {
+        Some(tex) => {
+            let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+            painter.image(tex.id(), dest, uv, color);
+        }
+        // Unreachable with the vendored SVGs (see the test); keeps the UI usable if one ever fails to parse.
+        None => {
+            painter.rect_stroke(dest.shrink(side * 0.2), 2.0, Stroke::new(1.5, color), StrokeKind::Inside);
+        }
+    }
 }
 
 /// Allocates `size`×`size` and paints the icon. Returns the response (for hover/click).
@@ -53,3 +179,62 @@ pub fn icon(ui: &mut Ui, icon: Icon, size: f32, color: Color32) -> Response {
     paint(ui.painter(), rect, icon, color);
     resp
 }
+
+/// Icon-only button: 36×36 hit area (grows with large icons), radius 8, HOVER on hover, ACTIVE when pressed or
+/// `selected`. Idle icons use TEXT_2; hovered/selected use TEXT (isaac-dsgn §6.4). Add `.on_hover_text(..)` at the
+/// call site for the tooltip.
+pub fn icon_button(ui: &mut Ui, icon: Icon, size: f32, selected: bool) -> Response {
+    let hit = Vec2::splat(36.0_f32.max(size + 8.0));
+    let (rect, resp) = ui.allocate_exact_size(hit, Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), selected, icon.slug()));
+
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let pressed = resp.is_pointer_button_down_on();
+        let fill = if selected || pressed {
+            theme::ACTIVE
+        } else if resp.hovered() {
+            theme::HOVER
+        } else {
+            Color32::TRANSPARENT
+        };
+        painter.rect_filled(rect, 8.0, fill);
+        if resp.has_focus() {
+            painter.rect_stroke(rect, 8.0, Stroke::new(2.0, theme::ACCENT), StrokeKind::Inside);
+        }
+        let mut color = if selected || resp.hovered() { theme::TEXT } else { theme::TEXT_2 };
+        if !ui.is_enabled() {
+            color = color.gamma_multiply(0.5);
+        }
+        paint(painter, Rect::from_center_size(rect.center(), Vec2::splat(size)), icon, color);
+    }
+    resp
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_icon_svg_parses() {
+        for &icon in Icon::ALL {
+            let tree = tree(icon).unwrap_or_else(|| panic!("{} failed to parse", icon.slug()));
+            assert_eq!(tree.size().width(), 256.0, "{}: unexpected viewBox", icon.slug());
+        }
+    }
+
+    #[test]
+    fn every_icon_rasterizes_with_a_duotone_layer() {
+        for &icon in Icon::ALL {
+            let img = rasterize(icon, 20).unwrap_or_else(|| panic!("{} failed to rasterize", icon.slug()));
+            let alphas: Vec<u8> = img.pixels.iter().map(|p| p.a()).collect();
+            assert!(alphas.iter().any(|&a| a > 200), "{}: no solid stroke pixels", icon.slug());
+            // White premultiplied: r == a everywhere (no stray colour left from currentColor).
+            assert!(img.pixels.iter().all(|p| p.r() == p.a()), "{}: not pure white", icon.slug());
+        }
+        // The 20% layer survives: a filled shape like `square` has interior pixels at ~51/255.
+        let img = rasterize(Icon::Square, 32).unwrap();
+        assert!(img.pixels.iter().any(|p| (45..=58).contains(&p.a())), "duotone fill layer missing");
+    }
+}
+
