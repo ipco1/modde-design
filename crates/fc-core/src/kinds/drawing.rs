@@ -101,10 +101,19 @@ impl Drawing {
         self.strokes.iter().map(|stroke| stroke.points.len()).sum()
     }
 
+    /// Stretches every stroke by `factor` along the item's axes (a resize). Stroke widths stay.
+    pub(crate) fn stretch(&mut self, factor: V2) {
+        for point in self.strokes.iter_mut().flat_map(|stroke| stroke.points.iter_mut()) {
+            point.x *= factor.x;
+            point.y *= factor.y;
+        }
+    }
+
     /// Whether a local point is on the ink, within `tolerance` (local units) of a stroke's edge. A
-    /// sketch is hit anywhere inside its frame (`half_size` is half the item's box).
+    /// sketch is hit anywhere inside its frame (`half_size` is half the item's box), and so is a
+    /// drawing without strokes, so it can still be selected and deleted.
     pub fn contains_local(&self, local: V2, half_size: V2, tolerance: f32) -> bool {
-        if self.has_frame {
+        if self.has_frame || self.strokes.is_empty() {
             return local.x.abs() <= half_size.x && local.y.abs() <= half_size.y;
         }
         self.strokes.iter().any(|stroke| {

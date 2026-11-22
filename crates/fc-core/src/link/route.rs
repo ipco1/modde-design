@@ -79,7 +79,9 @@ pub fn side_middle(transform: &Transform, anchor: Anchor) -> Option<V2> {
 /// The side of the item whose middle is closest to the world point.
 pub fn nearest_side(transform: &Transform, point: V2) -> Anchor {
     const SIDES: [Anchor; 4] = [Anchor::Top, Anchor::Right, Anchor::Bottom, Anchor::Left];
-    let distance = |anchor: Anchor| side_middle(transform, anchor).map_or(f32::INFINITY, |side| (side - point).length());
+    let distance = |anchor: Anchor| {
+        side_middle(transform, anchor).map_or(f32::INFINITY, |side| (side - point).length())
+    };
     SIDES.into_iter().min_by(|a, b| distance(*a).total_cmp(&distance(*b))).unwrap_or(Anchor::Auto)
 }
 

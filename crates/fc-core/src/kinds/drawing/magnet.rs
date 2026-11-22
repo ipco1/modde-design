@@ -47,8 +47,9 @@ pub fn group_target(doc: &Document, start: V2, bounds: Aabb, points: usize) -> O
 /// order count.
 pub fn card_under(doc: &Document, point: V2, below: Option<Id>) -> Option<Id> {
     let end = below.and_then(|id| doc.items.iter().position(|item| item.id == id)).unwrap_or(doc.items.len());
-    let is_candidate =
-        |item: &&Item| !item.is_hidden && !matches!(item.kind, ItemKind::Drawing(_)) && box_contains(&item.transform, point);
+    let is_candidate = |item: &&Item| {
+        !item.is_hidden && !matches!(item.kind, ItemKind::Drawing(_)) && box_contains(&item.transform, point)
+    };
     let mut candidates = doc.items[..end].iter().rev().filter(is_candidate);
     let first = candidates.next()?;
     if !matches!(first.kind, ItemKind::Wall { .. }) {
@@ -86,7 +87,9 @@ impl StuckDrawings {
             .items
             .iter()
             .filter_map(|item| match &item.kind {
-                ItemKind::Drawing(Drawing { attached_to: Some(target), .. }) => Some((item.id, *target, item.transform)),
+                ItemKind::Drawing(Drawing { attached_to: Some(target), .. }) => {
+                    Some((item.id, *target, item.transform))
+                }
                 _ => None,
             })
             .collect();
@@ -143,10 +146,7 @@ fn carry(drawing: &mut Item, before: &Transform, now: &Transform) {
     }
     drawing.transform.size = v2(drawing.transform.size.x * stretch.x, drawing.transform.size.y * stretch.y);
     if let ItemKind::Drawing(strokes) = &mut drawing.kind {
-        for point in strokes.strokes.iter_mut().flat_map(|stroke| stroke.points.iter_mut()) {
-            point.x *= stretch.x;
-            point.y *= stretch.y;
-        }
+        strokes.stretch(stretch);
     }
 }
 
@@ -285,7 +285,8 @@ mod tests {
         #[test]
         fn duplicating_a_card_copies_its_drawing_stuck_to_the_copy() {
             let (mut ws, board, card, drawing) = card_with_drawing();
-            let copies = run(&mut ws, Command::ItemsDuplicate(ItemsDuplicate { board, items: vec![card], offset: None }));
+            let duplicate = ItemsDuplicate { board, items: vec![card], offset: None };
+            let copies = run(&mut ws, Command::ItemsDuplicate(duplicate));
             assert_eq!(copies.items.len(), 2, "the card and its drawing");
             let doc = &ws.board(board).unwrap().doc;
             let copied_drawing = doc.item(copies.items[1]).unwrap();

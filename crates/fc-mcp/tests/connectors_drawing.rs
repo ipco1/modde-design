@@ -63,7 +63,8 @@ fn drawing_erase_cuts_part_of_a_stroke_and_a_hidden_drawing_is_flagged() {
 fn a_sketch_is_created_with_a_frame_and_keeps_its_size() {
     let mut session = Session::new();
     let board = session.project();
-    let create = json!({ "board": board, "kind": { "Drawing": { "has_frame": true } }, "size": { "x": 320, "y": 240 } });
+    let kind = json!({ "Drawing": { "has_frame": true } });
+    let create = json!({ "board": board, "kind": kind, "size": { "x": 320, "y": 240 } });
     let sketch = session.ok("item_create", create)["items"][0].as_u64().unwrap();
     let stroke = json!({ "points": [{ "x": 0, "y": 0 }, { "x": 10, "y": 10 }], "color": [0, 0, 0, 255], "width": 2 });
     session.ok("drawing_stroke_add", json!({ "board": board, "item": sketch, "stroke": stroke }));

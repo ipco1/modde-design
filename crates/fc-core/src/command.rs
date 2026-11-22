@@ -719,6 +719,7 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
                             }
                         }
                         ItemKind::Text { font_size, .. } => *font_size = (*font_size * k.y).max(4.0),
+                        ItemKind::Drawing(drawing) => drawing.stretch(k),
                         _ => {}
                     }
                 }

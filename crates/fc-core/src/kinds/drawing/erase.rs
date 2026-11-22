@@ -30,6 +30,12 @@ pub fn erase(strokes: &mut Vec<Stroke>, path: &[V2], radius: f32, mode: EraseMod
     }
 }
 
+/// Whether an eraser along `path` with `radius` (local units) would take anything from these strokes, so the
+/// app only sends an erase command when it changes something.
+pub fn touches(strokes: &[Stroke], path: &[V2], radius: f32) -> bool {
+    strokes.iter().any(|stroke| is_touched(stroke, path, radius))
+}
+
 fn is_touched(stroke: &Stroke, path: &[V2], radius: f32) -> bool {
     let reach = radius + stroke.width * 0.5;
     match stroke.points.as_slice() {
