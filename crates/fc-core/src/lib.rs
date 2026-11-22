@@ -12,6 +12,7 @@ pub mod motion;
 pub mod project;
 pub mod query;
 pub mod remote;
+pub mod richtext;
 pub mod wall;
 pub mod workspace;
 
