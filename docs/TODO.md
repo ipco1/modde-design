@@ -317,12 +317,21 @@ Status comes from reading the code, not from running the app.
   - [ ] DR5.14.6 A document per row, its title synced with the first cell (P2, S)
   - [ ] DR5.14.7 Regional formats for currency, numbers and dates (M)
   - [ ] DR5.14.8 CSV import and export (P2, New)
-- [~] **DR5.15 Kanban** (P1 · S): columns and tickets on the canvas. Rule: its tickets show in My tasks with to-dos.
-  Data and `kanban_*` tools; deleting a column moves its tickets to `tickets_to` or deletes them (F1); [ ] card
-  - [ ] DR5.15.1 Columns: add, rename, reorder, colour, delete (decide where the tickets go)
-  - [ ] DR5.15.2 Tickets: create in a column, drag between columns, open the full detail
-  - [ ] DR5.15.3 A ticket on its own on the canvas (S)
-  - [ ] DR5.15.4 Text and labels stay readable on any ticket colour (S)
+- [~] **DR5.15 Kanban** (P1 · S): columns and tickets on the canvas (`cards/kanban.rs` and `cards/kanban/`),
+  data and `kanban_*` tools. Double-click opens the kanban: then tickets and columns drag, a click opens a ticket,
+  right-click has the column and ticket menus. [ ] Rule: its tickets show in My tasks with to-dos (DR8.4)
+  - [x] DR5.15.1 Columns: add ("+ Column"), rename (double-click the name), reorder (drag the header, menu,
+    inspector), colour (menu, `color_picker`), delete with a choice: move the tickets to another column or delete
+    them (menu and inspector)
+  - [x] DR5.15.2 Tickets: "+ Add ticket" per column (Enter keeps adding), drag between columns and positions
+    (`kanban_ticket_move`, data kept), a click opens the detail panel: title, column, due date, assignees,
+    labels, colour, rich-text description (`RichEditor`), move to the board, delete
+  - [x] DR5.15.3 A ticket on its own: `ItemKind::Ticket` card (title, rich description with clickable boxes,
+    chips); drag a ticket out of an open kanban or "Move to the board" (`kanban_ticket_detach`), drop a ticket
+    card on a column (`kanban_ticket_attach`), "New ticket" in the add menu; edited with `kanban_ticket_update`.
+    [ ] labels are picked from the project's list, which has no UI or tool to make labels yet (DR7.4.4)
+  - [x] DR5.15.4 Ticket text, due date, label chips and column headers keep 4.5:1 on any colour (tested over the
+    palette and a dark custom colour)
 - [x] **DR5.16 Line or connector** (P0 · M+S): ends on items (with anchors) or free points, waypoints, style,
   routing (straight, curved, elbow), width, colour, arrowheads (none, arrow, dot, diamond) and a label, drawn and
   edited on the canvas and in the link inspector (`line_create`, `link_style`, `link_reconnect`)
