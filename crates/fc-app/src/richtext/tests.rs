@@ -193,6 +193,21 @@ fn the_cache_keeps_every_layout_drawn_this_frame_even_past_its_budget() {
 }
 
 #[test]
+fn the_cache_drops_its_layouts_when_egui_rebuilds_the_font_atlas() {
+    use egui::epaint::text::{FontData, FontInsert, FontPriority, InsertFontFamily};
+    let ctx = context();
+    let mut cache = LayoutCache::default();
+    let before = next_frame(&ctx, |ctx| cache.get(ctx, "note", &params(200.0)));
+    // A font card loading a face adds a font, which gives egui a new atlas.
+    let family = InsertFontFamily { family: egui::FontFamily::Name("Sample".into()), priority: FontPriority::Lowest };
+    let data = FontData::from_static(crate::theme::INTER_REGULAR);
+    ctx.add_font(FontInsert::new("sample-face", data, vec![family]));
+    next_frame(&ctx, |_| ());
+    let after = next_frame(&ctx, |ctx| cache.get(ctx, "note", &params(200.0)));
+    assert!(!Arc::ptr_eq(&before, &after), "a layout from the old atlas would draw scrambled glyphs");
+}
+
+#[test]
 fn every_block_style_lays_out_without_panicking() {
     in_frame(|ctx| {
         let source = "# H1\n## H2\n### H3\n-# small\n> quote\n! info\n!warning w\n!success s\n!error e\n- a\n  * b\n\

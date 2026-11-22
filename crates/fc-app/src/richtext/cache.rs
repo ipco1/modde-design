@@ -49,6 +49,34 @@ pub struct LayoutCache {
     max_bytes: usize,
     max_entries: usize,
     last_sweep_frame: u64,
+    /// The font atlas the cached galleys point into, checked once per frame.
+    atlas: Option<AtlasMark>,
+    atlas_checked_frame: Option<u64>,
+}
+
+/// What tells a font atlas apart from the one before it. egui builds a new atlas when fonts are added (a font card
+/// loads its faces, `swatch_font::fonts`) or the text options change, and clears it when it gets full; galleys laid
+/// out before point at glyphs that are no longer there and draw as scrambled letters.
+#[derive(Clone, Debug, PartialEq)]
+struct AtlasMark {
+    font_count: usize,
+    options: egui::epaint::text::TextOptions,
+    fill_ratio: f32,
+}
+
+impl AtlasMark {
+    fn of(ctx: &egui::Context) -> AtlasMark {
+        ctx.fonts(|fonts| AtlasMark {
+            font_count: fonts.definitions().font_data.len(),
+            options: *fonts.options(),
+            fill_ratio: fonts.font_atlas_fill_ratio(),
+        })
+    }
+
+    /// Whether `now` is a different atlas: other fonts or options, or emptied (it only fills up otherwise).
+    fn is_replaced_by(&self, now: &AtlasMark) -> bool {
+        self.font_count != now.font_count || self.options != now.options || now.fill_ratio < self.fill_ratio
+    }
 }
 
 impl Default for LayoutCache {
@@ -69,12 +97,36 @@ pub fn step_scale(step: i32) -> f32 {
 
 impl LayoutCache {
     pub fn with_budget(max_bytes: usize, max_entries: usize) -> Self {
-        LayoutCache { entries: HashMap::new(), cached_bytes: 0, max_bytes, max_entries, last_sweep_frame: 0 }
+        LayoutCache {
+            entries: HashMap::new(),
+            cached_bytes: 0,
+            max_bytes,
+            max_entries,
+            last_sweep_frame: 0,
+            atlas: None,
+            atlas_checked_frame: None,
+        }
+    }
+
+    /// Drops every layout when the font atlas was replaced or emptied since the last frame, so no galley points
+    /// into an old atlas.
+    fn drop_if_atlas_changed(&mut self, ctx: &egui::Context, frame: u64) {
+        if self.atlas_checked_frame == Some(frame) {
+            return;
+        }
+        self.atlas_checked_frame = Some(frame);
+        let now = AtlasMark::of(ctx);
+        if self.atlas.as_ref().is_some_and(|before| before.is_replaced_by(&now)) {
+            self.entries.clear();
+            self.cached_bytes = 0;
+        }
+        self.atlas = Some(now);
     }
 
     /// The display layout of `source` at `params`, with the scale snapped to its zoom step.
     pub fn get(&mut self, ctx: &egui::Context, source: &str, params: &LayoutParams) -> Arc<RichLayout> {
         let frame = ctx.cumulative_pass_nr();
+        self.drop_if_atlas_changed(ctx, frame);
         self.sweep(frame);
         let step = scale_step(params.scale);
         let key = Key {
