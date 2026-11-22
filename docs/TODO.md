@@ -63,7 +63,7 @@ Status comes from reading the code, not from running the app.
 - [x] 4. Autosave, no save button (Ctrl+S also works); [ ] continuous sync between users (DR10.6)
 - [x] 5. Colours, fonts and images are project assets that Design and Motion can reference: images and files in
   `assets/<hash>`, colours and fonts in `ProjectInfo` with workspace-unique ids (`project_color_create`,
-  `project_font_create`). [ ] generic file import (any type, for DR5.7)
+  `project_font_create`). [x] generic file import (any type, for DR5.7; A10)
 
 ### §1 Data model
 - [~] 1.1 Entities. Have: project with description, cover, status and dates; board with icon, colour, background,
@@ -281,20 +281,27 @@ Status comes from reading the code, not from running the app.
 - [x] **DR5.6 Image stack** (P1 · S): stacked card with a count badge, opens as a gallery grid in the viewer,
   "Stack images" from a selection (stacks join), "Unstack", reorder ("Put on top") and take one out:
   `image_stack_create`, `image_stack_split`, `image_stack_reorder`, `image_stack_pull`
-- [~] **DR5.7 File** (P0 · M+S): downloadable card with type icon, name and size: `ItemKind::File(Attachment)`,
-  `file_update` (F1). [ ] card; import only accepts images, GIFs and videos today
-  - [ ] DR5.7.1 PDF preview (P1, S)
-  - [ ] DR5.7.2 Size limits (per plan in the cloud; a sane cap locally)
-  - [~] DR5.7.3 File placeholder: an empty card waiting for a file (M): an `Attachment` without asset (F1); [ ] UI
+- [x] **DR5.7 File** (P0 · M+S): downloadable card with type icon, name and size: `ItemKind::File(Attachment)`,
+  `file_update` (F1); any file imports as a file card (drop, paste, "Upload files…", MCP `file_import`), sounds as
+  audio cards; double-click opens it in the system's app, "Save a copy…" (`file_export`) (A10)
+  - [x] DR5.7.1 PDF preview (P1, S): a page rendered by `pdftoppm` on a worker (skipped without poppler), page
+    badge and arrows under the card (`file_update preview_page`) (A10). [ ] a large page-by-page viewer
+  - [x] DR5.7.2 Size limits: 100 MB per image, 5 GB per other file (Storyflow's paid limits) on every import;
+    per plan in the cloud (DR10) (A10)
+  - [x] DR5.7.3 File placeholder: an empty file card (background menu "Add upload placeholder"), a dashed drop zone
+    that takes the next file dropped on it or one picked with a double-click (`file_import` with `item`) (A10)
 - [~] **DR5.8 Video** (P1 in the spec, P0 for the owner's mood board · M+S)
   - [x] DR5.8.1 YouTube and Vimeo in the card: oEmbed title, channel and thumbnail; plays in the browser (egui
     can't embed a player)
-  - [~] DR5.8.2 Uploaded: our player (ffmpeg, muted autoplay, loop, play/pause, poster, playback budget);
-    [ ] speed control (S)
-  - [ ] DR5.8.3 Grab the current frame as a new image next to the video, linked to it (S)
-  - [~] DR5.8.4 Caption: the field exists; [ ] shown on the card
-- [~] **DR5.9 Audio** (P2 · S): cover, player, loop a region, streaming links: data and `audio_update` (F1);
-  [ ] player
+  - [x] DR5.8.2 Uploaded: our player (ffmpeg, muted autoplay, loop, play/pause, poster, playback budget); speed
+    0.25×–4× in the bar under a selected video and its menu (playback only, UI-only like play/pause) (A10)
+  - [~] DR5.8.3 Grab the current frame as a new image next to the video, linked to it, with the video's origin:
+    bar and menu "Grab frame", MCP `video_frame_grab` (A10); [ ] from YouTube / Vimeo (needs a download)
+  - [x] DR5.8.4 Caption: shown under the card, edited in the inspector
+- [x] **DR5.9 Audio** (P2 · S): cover, player, loop a region, streaming links: card with cover, title, time and
+  progress with the loop marked; play/pause (double-click or the bar), seek, loop from the playhead, choose sound
+  or cover (`file_import` with `item`), streaming link in the inspector; played by `ffplay`, one sound at a time
+  (A10). Transcription is DR17
 - [x] **DR5.10 Map** (P2 · M): from a Google Maps URL: name, address, coordinates, a view: `ItemKind::Map(Place)`,
   `map_update`, URL parsing (place, @, !3d!4d, ?q=, short links, consent page), OSM map picture, card (A8)
 - [ ] **DR5.11 Swatch** (P0 · M+S): high-precision value (16-bit sRGB or OKLCH), name, shown format (HEX, RGB, HSL,

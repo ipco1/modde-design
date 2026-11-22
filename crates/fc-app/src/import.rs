@@ -1,19 +1,28 @@
-//! Getting media onto the board: OS drag & drop (one or many files), clipboard paste, file picker.
+//! Getting files onto the board and out again: OS drag & drop (one or many files), clipboard paste, file pickers,
+//! a video frame grabbed as an image, and "Save a copy" of a card's file.
 //!
-//! Every entry point ends in [`import_paths`] / [`import_sources`]. A worker thread copies the files into
+//! Every import ends in [`import_paths`] / [`import_sources`]. A worker thread copies the files into
 //! `<project>/assets/` (file I/O through `fc_core::assets`), because hashing and copying a big video takes seconds
-//! and must not freeze the UI. When the copy is done, [`poll`] places one Media card per file with
-//! `Command::ItemCreate`, in a grid around the drop point (or stacked into the wall under it), and selects the new
-//! cards. Cards are never added to the model directly (MCP parity).
+//! and must not freeze the UI. When the copy is done, [`poll`] places one card per file with `Command::ItemCreate`
+//! (`kinds::file::imported_card` picks it: media, audio or file card), in a grid around the drop point (or stacked
+//! into the wall under it), and selects the new cards. One file dropped on an empty file card fills it instead
+//! (DR5.7.3), and "Choose file…" / "Choose cover…" put one file into a file or audio card; both go through
+//! `kinds::file::fill_command`. Cards are never added to the model directly (MCP parity; the MCP twin is
+//! `file_import`).
+//!
+//! Grabbing a frame (DR5.8.3) runs ffmpeg on a worker too, then places the image with `video::frame_create` and
+//! links it from the video, like MCP `video_frame_grab`.
 
 use crate::app::FrankApp;
 use crate::icons::{self, Icon};
 use crate::theme;
 use eframe::egui::{self, CornerRadius, Pos2, Rect, Stroke, vec2};
-use fc_core::assets::{self, AssetError, ImportedAsset};
+use fc_core::assets::{self, AssetError, Imported, ImportedAsset};
+use fc_core::kinds::{self, file::imported_card};
 use fc_core::wall::{self, insertion_index};
-use fc_core::{BoardId, Command, Id, ItemKind, MediaKind, V2, command, project, v2};
+use fc_core::{AssetId, BoardId, Command, Id, ItemKind, MediaKind, V2, command, project, v2, video};
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread::JoinHandle;
@@ -28,6 +37,10 @@ const PROGRESS_REPAINT: Duration = Duration::from_millis(100);
 
 /// Extensions offered by the file picker (lower case; upper case is added for case-sensitive portals).
 const MEDIA_EXTS: [&str; 10] = ["png", "jpg", "jpeg", "webp", "gif", "mp4", "mov", "webm", "mkv", "m4v"];
+/// Extensions offered by "Add sound…".
+const AUDIO_EXTS: [&str; 9] = ["mp3", "wav", "ogg", "opus", "flac", "m4a", "aac", "aif", "aiff"];
+/// Extensions offered by "Choose cover…".
+const IMAGE_EXTS: [&str; 5] = ["png", "jpg", "jpeg", "webp", "gif"];
 
 #[derive(Default)]
 pub struct ImportState {
@@ -35,6 +48,18 @@ pub struct ImportState {
     pub hovering: usize,
     /// Imports whose files are still copying, oldest first.
     pending: Vec<PendingImport>,
+    /// Video frames ffmpeg is still grabbing.
+    pending_frames: Vec<PendingFrame>,
+    /// "Save a copy" copies still writing.
+    pending_exports: Vec<JoinHandle<Result<PathBuf, String>>>,
+}
+
+/// A frame of `video` being grabbed on a worker (ffmpeg, then the copy into `assets/`).
+struct PendingFrame {
+    board: BoardId,
+    video: Id,
+    at_ms: u64,
+    worker: JoinHandle<Result<ImportedAsset, String>>,
 }
 
 /// One drop, paste or pick whose files a worker thread is copying into the project.
@@ -44,6 +69,9 @@ struct PendingImport {
     at: V2,
     wall: Option<Id>,
     first_index: Option<usize>,
+    /// A card the one file goes into instead of a new card: an empty file card under the drop point, or the card
+    /// "Choose file…" / "Choose cover…" was picked for.
+    fill: Option<Id>,
     /// Inputs the caller rejected before the copy; they count in the status line.
     pre_skipped: usize,
     total: usize,
@@ -55,8 +83,8 @@ struct PendingImport {
 /// What a worker copied: the new assets in drop order, and what it skipped or couldn't copy.
 #[derive(Default)]
 struct CopyResult {
-    imported: Vec<ImportedAsset>,
-    /// Inputs that aren't an image or a video.
+    imported: Vec<Imported>,
+    /// Inputs that aren't files (folders).
     skipped: usize,
     /// One "name: error" per file that couldn't be read or written.
     failed: Vec<String>,
@@ -98,11 +126,60 @@ pub fn handle_os_drops(app: &mut FrankApp, ctx: &egui::Context) {
     handle_paste(app, ctx, pointer);
 }
 
+/// Opens the system file picker for any files (multi-select) and imports them at world point `at`.
+pub fn open_any_file_dialog(app: &mut FrankApp, at: V2) {
+    // ponytail: blocking dialog, like `open_file_dialog`.
+    let picked = rfd::FileDialog::new().set_title("Add files").pick_files();
+    if let Some(paths) = picked {
+        import_paths(app, &paths, at);
+    }
+}
+
+/// Opens the system file picker for sound files and imports them at world point `at` as audio cards (DR5.9).
+pub fn open_sound_dialog(app: &mut FrankApp, at: V2) {
+    let dialog = rfd::FileDialog::new().set_title("Add sounds").add_filter("Sound", &with_upper(&AUDIO_EXTS));
+    // ponytail: blocking dialog, like `open_file_dialog`.
+    if let Some(paths) = dialog.pick_files() {
+        import_paths(app, &paths, at);
+    }
+}
+
+/// Opens the system file picker for one file and puts it in `card`: any file in a file card (filling a placeholder,
+/// DR5.7.3, or replacing its file), a sound in an audio card.
+pub fn choose_file_for(app: &mut FrankApp, card: Id) {
+    let Some(found) = app.doc.item(card) else { return };
+    let at = found.transform.pos;
+    let dialog = rfd::FileDialog::new().set_title("Choose a file");
+    let dialog = match found.kind {
+        ItemKind::Audio(_) => dialog.add_filter("Sound", &with_upper(&AUDIO_EXTS)),
+        _ => dialog,
+    };
+    // ponytail: blocking dialog, like `open_file_dialog`.
+    let Some(path) = dialog.pick_file() else { return };
+    start_import(app, vec![Source::Path(path)], at, 0, Some(card));
+}
+
+/// Opens the system file picker for one image and makes it the cover of audio card `audio` (DR5.9).
+pub fn choose_cover_for(app: &mut FrankApp, audio: Id) {
+    let Some(found) = app.doc.item(audio) else { return };
+    let at = found.transform.pos;
+    let dialog = rfd::FileDialog::new().set_title("Choose a cover").add_filter("Image", &with_upper(&IMAGE_EXTS));
+    // ponytail: blocking dialog, like `open_file_dialog`.
+    let Some(path) = dialog.pick_file() else { return };
+    start_import(app, vec![Source::Path(path)], at, 0, Some(audio));
+}
+
+/// `exts` in lower and upper case, for pickers on case-sensitive portals.
+fn with_upper(exts: &[&str]) -> Vec<String> {
+    let lower = exts.iter().map(|ext| (*ext).to_owned());
+    let upper = exts.iter().map(|ext| ext.to_uppercase());
+    lower.chain(upper).collect()
+}
+
 /// Opens the system file picker (images, GIFs, videos; multi-select) and imports the result
 /// at the center of the canvas.
 pub fn open_file_dialog(app: &mut FrankApp) {
-    let mut media: Vec<String> = MEDIA_EXTS.iter().map(|e| (*e).to_owned()).collect();
-    media.extend(MEDIA_EXTS.iter().map(|e| e.to_uppercase()));
+    let media = with_upper(&MEDIA_EXTS);
     // ponytail: blocking dialog; the frame loop stalls while it is open. Move to rfd::AsyncFileDialog if it bothers.
     let picked = rfd::FileDialog::new()
         .set_title("Add images or videos")
@@ -124,6 +201,20 @@ pub fn import_paths(app: &mut FrankApp, paths: &[PathBuf], at: V2) {
 /// under it, when [`poll`] sees the copy finish. `pre_skipped` counts inputs the caller already rejected; they show
 /// up in the status line.
 pub fn import_sources(app: &mut FrankApp, sources: Vec<Source>, at: V2, pre_skipped: usize) {
+    let placeholder = if sources.len() == 1 { placeholder_at(app, at) } else { None };
+    start_import(app, sources, at, pre_skipped, placeholder);
+}
+
+/// The empty file card under world point `at`, if any (topmost first).
+fn placeholder_at(app: &FrankApp, at: V2) -> Option<Id> {
+    let time = app.time;
+    let doc = &app.doc;
+    let is_empty_file = |kind: &ItemKind| matches!(kind, ItemKind::File(attachment) if attachment.is_placeholder());
+    let under = doc.items.iter().rev().find(|item| doc.transform_at(item, time).aabb().contains(at))?;
+    if is_empty_file(&under.kind) { Some(under.id) } else { None }
+}
+
+fn start_import(app: &mut FrankApp, sources: Vec<Source>, at: V2, pre_skipped: usize, fill: Option<Id>) {
     let assets_dir = project::assets_dir(&app.root);
     let total = sources.len();
     let copied = Arc::new(AtomicUsize::new(0));
@@ -147,6 +238,7 @@ pub fn import_sources(app: &mut FrankApp, sources: Vec<Source>, at: V2, pre_skip
         at,
         wall: target_wall,
         first_index,
+        fill,
         pre_skipped,
         total,
         copied,
@@ -157,6 +249,8 @@ pub fn import_sources(app: &mut FrankApp, sources: Vec<Source>, at: V2, pre_skip
 /// Places the cards of every import whose copy finished. While other imports are still copying, it keeps the frame
 /// loop waking up, so the progress line moves and the cards land without waiting for input.
 pub fn poll(app: &mut FrankApp, ctx: &egui::Context) {
+    poll_frames(app, ctx);
+    poll_exports(app, ctx);
     if app.import_ui.pending.is_empty() {
         return;
     }
@@ -189,44 +283,59 @@ fn copy_into_project(assets_dir: &Path, sources: Vec<Source>, copied: &AtomicUsi
     let mut result = CopyResult::default();
     for source in sources {
         let imported = match &source {
-            Source::Path(path) if path.is_dir() => Err(AssetError::Unsupported(path.display().to_string())),
-            Source::Path(path) => assets::import_file(assets_dir, path),
-            Source::Bytes { bytes, ext, name } => assets::import_bytes(assets_dir, bytes, ext, name),
+            Source::Path(path) => assets::import_any_file(assets_dir, path),
+            Source::Bytes { bytes, ext, name } => import_any_bytes(assets_dir, bytes, ext, name),
         };
         match imported {
             Ok(asset) => result.imported.push(asset),
             Err(AssetError::Unsupported(_)) => result.skipped += 1,
-            Err(AssetError::Io(error)) => result.failed.push(format!("{}: {error}", source_name(&source))),
+            Err(error @ (AssetError::Io(_) | AssetError::TooLarge { .. })) => {
+                result.failed.push(format!("{}: {error}", source_name(&source)));
+            }
         }
         copied.fetch_add(1, Ordering::Relaxed);
     }
     result
 }
 
-/// Creates one Media card per copied file, in a grid around the drop point or stacked into the wall, and selects
-/// the new cards if their board is still the one on screen.
+/// [`assets::import_any_bytes`] with an extension hint for media bytes that have no name extension (a paste).
+fn import_any_bytes(assets_dir: &Path, bytes: &[u8], ext: &str, name: &str) -> Result<Imported, AssetError> {
+    let has_extension = Path::new(name).extension().is_some();
+    if has_extension || ext.is_empty() {
+        return assets::import_any_bytes(assets_dir, bytes, name);
+    }
+    assets::import_any_bytes(assets_dir, bytes, &format!("{name}.{ext}"))
+}
+
+/// Creates one card per copied file, in a grid around the drop point or stacked into the wall, and selects the new
+/// cards if their board is still the one on screen. A single file dropped on an empty file card fills it.
 fn place_cards(app: &mut FrankApp, import: PendingImport) {
     let Ok(copy) = import.worker.join() else {
         app.status = "Import failed: the copy thread crashed".to_owned();
         return;
     };
-    let sizes: Vec<V2> = copy.imported.iter().map(|asset| card_size(app, asset)).collect();
-    let centers = grid_centers(&sizes, import.at, CARD_W, GRID_GAP);
     let mut failed = copy.failed;
-    let mut ids = Vec::with_capacity(copy.imported.len());
-    for (offset, ((asset, size), center)) in copy.imported.into_iter().zip(sizes).zip(centers).enumerate() {
+    if let (Some(card), [imported]) = (import.fill, copy.imported.as_slice()) {
+        fill_card(app, import.board, card, imported);
+        return;
+    }
+    let cards: Vec<(ItemKind, String)> = copy.imported.iter().map(imported_card).collect();
+    let sizes: Vec<V2> = copy.imported.iter().zip(&cards).map(|(imported, (kind, _))| card_size(app, imported, kind)).collect();
+    let centers = grid_centers(&sizes, import.at, CARD_W, GRID_GAP);
+    let mut ids = Vec::with_capacity(cards.len());
+    for (offset, (((kind, name), size), center)) in cards.into_iter().zip(sizes).zip(centers).enumerate() {
         let create = Command::ItemCreate(command::ItemCreate {
             board: import.board,
-            kind: ItemKind::Media { asset: asset.id, media: asset.kind },
+            kind,
             pos: Some(center),
             size: Some(size),
-            name: Some(asset.original_name.clone()),
+            name: Some(name.clone()),
             wall: import.wall,
             index: import.first_index.map(|first| first + offset),
         });
         match app.dispatch(create) {
             Ok(outcome) => ids.extend(outcome.items),
-            Err(error) => failed.push(format!("{}: {error}", asset.original_name)),
+            Err(error) => failed.push(format!("{name}: {error}")),
         }
     }
     let added = ids.len();
@@ -237,6 +346,187 @@ fn place_cards(app: &mut FrankApp, import: PendingImport) {
     }
     let wall_name = import.wall.filter(|_| is_board_on_screen).and_then(|wall_id| wall_title(app, wall_id));
     app.status = status_line(added, copy.skipped + import.pre_skipped, &failed, wall_name);
+}
+
+/// Puts an imported file in `card` (a file card, or an audio card's sound or cover) and selects it.
+fn fill_card(app: &mut FrankApp, board: BoardId, card: Id, imported: &Imported) {
+    let (file_name, size_bytes) = match imported {
+        Imported::Media(asset) => {
+            // The asset file was just written, so this is a cheap stat.
+            let path = assets::asset_path(&project::assets_dir(&app.root), &asset.id);
+            (asset.original_name.clone(), std::fs::metadata(path).map_or(0, |meta| meta.len()))
+        }
+        Imported::File(file) => (file.file_name.clone(), file.size_bytes),
+    };
+    let Some(found) = doc_of(app, board).and_then(|doc| doc.item(card)) else { return };
+    let fill = match kinds::file::fill_command(board, found, imported, size_bytes) {
+        Ok(fill) => fill,
+        Err(error) => {
+            app.status = format!("Could not add {file_name}: {error}");
+            return;
+        }
+    };
+    if app.dispatch(fill).is_ok() {
+        if board == app.current {
+            app.sel.set(card);
+        }
+        app.status = format!("Added {file_name}");
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Video frames and copies out
+
+/// Starts grabbing the frame of `video` (on the board on screen) at `at_ms`. The image lands next to the video,
+/// linked from it, when [`poll`] sees ffmpeg finish.
+pub fn grab_video_frame(app: &mut FrankApp, video: Id, at_ms: u64) {
+    let Some(ItemKind::Media { asset, media: MediaKind::Video }) = app.doc.item(video).map(|item| &item.kind) else {
+        return;
+    };
+    let assets_dir = project::assets_dir(&app.root);
+    let path = assets::asset_path(&assets_dir, asset);
+    let spawned = std::thread::Builder::new().name("fc-frame-grab".to_owned()).spawn(move || {
+        let png = crate::media::video::frame_png(&path, at_ms)?;
+        assets::import_bytes(&assets_dir, &png, "png", "frame.png").map_err(|error| error.to_string())
+    });
+    match spawned {
+        Ok(worker) => {
+            app.import_ui.pending_frames.push(PendingFrame { board: app.current, video, at_ms, worker });
+            app.status = format!("Grabbing the frame at {}…", video::timecode(at_ms));
+        }
+        Err(error) => app.status = format!("Could not grab the frame: {error}"),
+    }
+}
+
+/// Places the grabbed frames whose worker finished: the image next to its video, a link from the video to it.
+fn poll_frames(app: &mut FrankApp, ctx: &egui::Context) {
+    if app.import_ui.pending_frames.is_empty() {
+        return;
+    }
+    let pending = std::mem::take(&mut app.import_ui.pending_frames);
+    let (finished, grabbing): (Vec<PendingFrame>, Vec<PendingFrame>) =
+        pending.into_iter().partition(|frame| frame.worker.is_finished());
+    app.import_ui.pending_frames = grabbing;
+    for frame in finished {
+        place_frame(app, frame);
+    }
+    if !app.import_ui.pending_frames.is_empty() {
+        ctx.request_repaint_after(PROGRESS_REPAINT);
+    }
+}
+
+fn place_frame(app: &mut FrankApp, frame: PendingFrame) {
+    let asset = match frame.worker.join() {
+        Ok(Ok(asset)) => asset,
+        Ok(Err(error)) => {
+            app.status = format!("Could not grab the frame: {error}");
+            return;
+        }
+        Err(_) => {
+            app.status = "Could not grab the frame: the worker crashed".to_owned();
+            return;
+        }
+    };
+    // The frame goes on the video's board, which may not be the one on screen any more.
+    let Some(doc) = doc_of(app, frame.board) else { return };
+    let create = match video::frame_create(doc, frame.board, frame.video, asset.id, asset.size, frame.at_ms) {
+        Ok(create) => create,
+        Err(error) => {
+            app.status = format!("Could not place the frame: {error}");
+            return;
+        }
+    };
+    let Ok(created) = app.dispatch(Command::ItemCreate(create)) else { return };
+    let Some(&image) = created.items.first() else { return };
+    let origin = doc_of(app, frame.board).and_then(|doc| video::frame_origin(doc, frame.board, frame.video, image));
+    // A failed link leaves the frame on the board; the status line says why.
+    if app.dispatch(Command::LinkCreate(video::frame_link(frame.board, frame.video, image))).is_ok() {
+        app.status = format!("Grabbed the frame at {}", video::timecode(frame.at_ms));
+    }
+    if let Some(origin) = origin
+        && let Err(error) = app.dispatch(Command::ItemUpdate(origin))
+    {
+        app.status = format!("Grabbed the frame, but not where it came from: {error}");
+    }
+    if frame.board == app.current {
+        app.sel.set(image);
+    }
+}
+
+/// A board's document: `app.doc` for the board on screen (its copy in `ws` is stale while it is open).
+fn doc_of(app: &FrankApp, board: BoardId) -> Option<&fc_core::Document> {
+    if board == app.current {
+        return Some(&app.doc);
+    }
+    app.ws.board(board).map(|found| &found.doc)
+}
+
+/// Opens `asset` in the app the system uses for its type (a PDF viewer, a spreadsheet), on a worker that waits for
+/// the opener to exit.
+// ponytail: the system app shows the asset's hash name; "Save a copy…" gives the file its own name.
+pub fn open_in_system(app: &mut FrankApp, asset: &AssetId) {
+    let path = assets::asset_path(&project::assets_dir(&app.root), asset);
+    let spawned = std::thread::Builder::new().name("fc-open-file".to_owned()).spawn(move || {
+        let opened = system_opener(&path).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        // Nobody waits for the result: a missing opener means the file just doesn't open.
+        drop(opened);
+    });
+    if let Err(error) = spawned {
+        app.status = format!("Could not open the file: {error}");
+    }
+}
+
+/// The command that opens a file with the system's default app.
+fn system_opener(path: &Path) -> std::process::Command {
+    if cfg!(target_os = "macos") {
+        let mut open = std::process::Command::new("open");
+        open.arg(path);
+        return open;
+    }
+    if cfg!(windows) {
+        let mut start = std::process::Command::new("cmd");
+        start.args(["/C", "start", ""]).arg(path);
+        return start;
+    }
+    let mut xdg_open = std::process::Command::new("xdg-open");
+    xdg_open.arg(path);
+    xdg_open
+}
+
+/// Asks where to save a copy of `asset` (offering `file_name`) and copies it there on a worker.
+pub fn save_copy(app: &mut FrankApp, asset: &AssetId, file_name: &str) {
+    let source = assets::asset_path(&project::assets_dir(&app.root), asset);
+    // ponytail: blocking dialog, like `open_file_dialog`.
+    let Some(target) = rfd::FileDialog::new().set_title("Save a copy").set_file_name(file_name).save_file() else {
+        return;
+    };
+    let spawned = std::thread::Builder::new().name("fc-save-copy".to_owned()).spawn(move || {
+        std::fs::copy(&source, &target).map_err(|error| format!("{}: {error}", target.display()))?;
+        Ok(target)
+    });
+    match spawned {
+        Ok(worker) => app.import_ui.pending_exports.push(worker),
+        Err(error) => app.status = format!("Could not save the copy: {error}"),
+    }
+}
+
+fn poll_exports(app: &mut FrankApp, ctx: &egui::Context) {
+    if app.import_ui.pending_exports.is_empty() {
+        return;
+    }
+    let pending = std::mem::take(&mut app.import_ui.pending_exports);
+    let (finished, copying): (Vec<_>, Vec<_>) = pending.into_iter().partition(|worker| worker.is_finished());
+    app.import_ui.pending_exports = copying;
+    for worker in finished {
+        app.status = match worker.join() {
+            Ok(Ok(target)) => format!("Saved a copy to {}", target.display()),
+            Ok(Err(error)) => format!("Could not save the copy: {error}"),
+            Err(_) => "Could not save the copy: the worker crashed".to_owned(),
+        };
+    }
+    if !app.import_ui.pending_exports.is_empty() {
+        ctx.request_repaint_after(PROGRESS_REPAINT);
+    }
 }
 
 /// Draws the "Drop to add N files" overlay while files hover the window.
@@ -406,9 +696,18 @@ fn canvas_center(app: &FrankApp) -> V2 {
     app.canvas.cam.to_world(app.canvas.rect, app.canvas.rect.center())
 }
 
+/// Card size for an imported file: media cards by their pixel aspect ([`media_card_size`]), other cards their
+/// kind's default size.
+fn card_size(app: &mut FrankApp, imported: &Imported, kind: &ItemKind) -> V2 {
+    match imported {
+        Imported::Media(asset) => media_card_size(app, asset),
+        Imported::File(_) => kinds::file::imported_card_size(kind),
+    }
+}
+
 /// Card size for a new asset: [`CARD_W`] wide, height from the pixel aspect.
 /// Videos use 16:9 unless the media cache already knows their size.
-fn card_size(app: &mut FrankApp, a: &ImportedAsset) -> V2 {
+fn media_card_size(app: &mut FrankApp, a: &ImportedAsset) -> V2 {
     let px = a.size.map(|(w, h)| (w as f32, h as f32)).or_else(|| {
         // Also kicks off the poster/probe job, so the real size arrives soon.
         app.media.natural_size(&a.id, a.kind).map(|s| (s.x, s.y))
@@ -472,7 +771,8 @@ fn status_line(added: usize, skipped: usize, failed: &[String], wall: Option<Str
         (n, _) => format!("Added {n}"),
     };
     if skipped > 0 {
-        s.push_str(&format!(" · skipped {skipped} (not an image or video)"));
+        let noun = if skipped == 1 { "folder" } else { "folders" };
+        s.push_str(&format!(" · skipped {skipped} {noun}"));
     }
     if let Some(first) = failed.first() {
         s.push_str(&format!(" · {} failed ({first})", failed.len()));
@@ -583,7 +883,7 @@ mod flow_tests {
     }
 
     #[test]
-    fn imports_into_canvas_and_skips_unsupported() {
+    fn imports_any_file_as_its_card_and_skips_folders() {
         let dir = temp_dir("canvas");
         let (a, b, txt) = (dir.join("a.png"), dir.join("b.png"), dir.join("notes.txt"));
         png(&a, 200, 100);
@@ -592,15 +892,19 @@ mod flow_tests {
 
         let mut app = FrankApp::new(Some(dir.join("project")));
         app.doc = fc_core::Document::default();
-        import_paths(&mut app, &[a, txt, b], v2(5000.0, 5000.0));
+        let folder = dir.join("folder");
+        std::fs::create_dir_all(&folder).unwrap();
+        import_paths(&mut app, &[a, txt, b, folder], v2(5000.0, 5000.0));
         let ids = wait_for_imports(&mut app);
-        assert_eq!(ids.len(), 2, "both images landed and got selected");
-        assert_eq!(app.status, "Added 2 · skipped 1 (not an image or video)");
+        assert_eq!(ids.len(), 3, "the images and the text file landed and got selected");
+        assert_eq!(app.status, "Added 3 · skipped 1 folder");
         let first = app.doc.item(ids[0]).unwrap();
         assert_eq!(first.name, "a.png");
         assert_eq!(first.transform.size, v2(280.0, 140.0));
         assert!(matches!(&first.kind, ItemKind::Media { .. }) && first.caption.is_empty());
-        assert_eq!(app.doc.item(ids[1]).unwrap().transform.size, v2(280.0, 280.0));
+        let text = app.doc.item(ids[1]).unwrap();
+        assert!(matches!(&text.kind, ItemKind::File(file) if file.file_name == "notes.txt" && file.size_bytes == 5));
+        assert_eq!(app.doc.item(ids[2]).unwrap().transform.size, v2(280.0, 280.0));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -619,6 +923,33 @@ mod flow_tests {
         assert_eq!(wait_for_imports(&mut app).len(), 1);
         assert_eq!(app.doc.items.len(), 1);
         assert_eq!(progress(&app), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn one_file_dropped_on_an_empty_file_card_fills_it() {
+        let dir = temp_dir("placeholder");
+        let pdf = dir.join("pitch.pdf");
+        std::fs::write(&pdf, b"%PDF-1.4").unwrap();
+
+        let mut app = FrankApp::new(Some(dir.join("project")));
+        app.doc = fc_core::Document::default();
+        let create = Command::ItemCreate(command::ItemCreate {
+            board: app.current,
+            kind: ItemKind::File(Default::default()),
+            pos: Some(v2(0.0, 0.0)),
+            size: None,
+            name: None,
+            wall: None,
+            index: None,
+        });
+        let placeholder = app.dispatch(create).unwrap().items[0];
+        import_paths(&mut app, &[pdf], v2(0.0, 0.0));
+        assert_eq!(wait_for_imports(&mut app), [placeholder]);
+        assert_eq!(app.doc.items.len(), 1, "no new card");
+        let ItemKind::File(file) = &app.doc.item(placeholder).unwrap().kind else { panic!("not a file card") };
+        assert_eq!((file.file_name.as_str(), file.size_bytes), ("pitch.pdf", 8));
+        assert!(file.asset.is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

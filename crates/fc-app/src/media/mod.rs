@@ -8,6 +8,8 @@
 //! Images, GIFs and videos decode near the size their card covers on screen, and decode again sharper when the
 //! card grows past that. The GIFs on screen share `GIF_TEXTURE_BUDGET` for their frames.
 
+pub mod audio;
+pub mod pdf;
 pub mod still;
 pub mod video;
 
@@ -70,6 +72,12 @@ pub struct MediaCache {
     playing_now: usize,
     /// `GIF_TEXTURE_BUDGET`, kept as a field so tests can make it small.
     gif_budget: usize,
+    /// Playback speed of each video the user sped up or slowed down (`video.rs`), kept while the app runs.
+    video_rates: HashMap<String, f32>,
+    /// The sound playing on an audio card (DR5.9).
+    pub audio: audio::AudioPlayer,
+    /// PDF page previews of file cards (DR5.7.1).
+    pub pdf: pdf::PdfPreviews,
 }
 
 /// What a texture slot holds.
@@ -260,6 +268,9 @@ impl MediaCache {
             next_gen: 0,
             playing_now: 0,
             gif_budget: GIF_TEXTURE_BUDGET,
+            video_rates: HashMap::new(),
+            audio: audio::AudioPlayer::default(),
+            pdf: pdf::PdfPreviews::default(),
         }
     }
 
@@ -472,6 +483,8 @@ impl MediaCache {
             let _ = self.jobs.send(Job::Drop(p));
         }
         self.evict_gifs_over_budget();
+        self.pdf.end_frame();
+        self.audio.end_frame(self.ctx.as_ref());
         self.frame_no += 1;
         self.playing_now = 0;
     }
@@ -567,6 +580,7 @@ impl MediaCache {
                 Outcome::Gif { result: Ok(_), .. } => self.gif_allowance(&done.asset),
                 _ => 0,
             };
+            let video_rate = self.video_rates.get(&done.asset).copied();
             let Some(entry) = self.entries.get_mut(&done.asset).filter(|e| e.generation == done.generation) else {
                 if let Outcome::OpenVideo(Ok(p)) = done.result {
                     let _ = self.jobs.send(Job::Drop(Box::new(p)));
@@ -620,7 +634,10 @@ impl MediaCache {
                     Err(e) => *poster = Slot::Failed(e),
                 },
                 (Outcome::OpenVideo(r), Content::Video { player, last_played, .. }) => match r {
-                    Ok(p) if matches!(player, Player::Opening) && last_played.elapsed() < EVICT_AFTER => {
+                    Ok(mut p) if matches!(player, Player::Opening) && last_played.elapsed() < EVICT_AFTER => {
+                        if let Some(rate) = video_rate {
+                            p.set_rate(rate);
+                        }
                         let info = p.info();
                         if info.width > 0 && info.height > 0 {
                             entry.size = Some(egui::vec2(info.width as f32, info.height as f32));

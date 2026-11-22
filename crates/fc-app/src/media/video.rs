@@ -12,6 +12,9 @@
 //!   That is the backpressure: while paused nobody receives, the channel and the pipe fill up and
 //!   ffmpeg blocks on write, so a paused video costs no CPU.
 //! - `poll()` paces frames by wall clock on the UI thread and drops queued frames when it falls behind.
+//! - Speed control (DR5.8.2) only changes that pacing: at 2× `poll` takes frames twice as often, so ffmpeg decodes
+//!   faster; at 0.5× it waits twice as long. The player counts the frames it took, which gives the position the
+//!   card is showing (for "Grab frame", DR5.8.3).
 
 use eframe::egui;
 use serde_json::Value;
@@ -29,6 +32,12 @@ const MAX_SIDE_CAP: u32 = 1920;
 const MIN_FPS: f32 = 1.0;
 const MAX_FPS: f32 = 60.0;
 const DEFAULT_FPS: f32 = 30.0;
+/// Playback speeds the player accepts (1.0 = normal). Faster than 4× makes ffmpeg decode 4× the frames, which a
+/// few playing videos at once can't keep up with.
+pub const MIN_RATE: f32 = 0.25;
+pub const MAX_RATE: f32 = 4.0;
+/// The speeds offered in the video's controls and menu.
+pub const RATES: [f32; 6] = [0.25, 0.5, 1.0, 1.5, 2.0, 4.0];
 
 pub struct VideoInfo {
     /// Display size (rotation applied) of the source, in px.
@@ -45,7 +54,12 @@ pub struct VideoPlayer {
     /// Size of the decoded frames (fits `max_side`, both even).
     #[cfg_attr(not(test), allow(dead_code))]
     out_size: [usize; 2],
+    /// Time between frames at the current speed.
     frame_dur: Duration,
+    /// Playback speed, `MIN_RATE..=MAX_RATE`.
+    rate: f32,
+    /// Frames taken from the decoder so far (shown or dropped to catch up), which tells the position.
+    frames_taken: u64,
     child: Option<Child>,
     /// `Option` so `Drop` can close the channel first, which unblocks a reader stuck on `send`.
     rx: Option<Receiver<egui::ColorImage>>,
@@ -97,6 +111,8 @@ impl VideoPlayer {
             info,
             out_size: [w as usize, h as usize],
             frame_dur: Duration::from_secs_f32(1.0 / fps),
+            rate: 1.0,
+            frames_taken: 0,
             child: Some(child),
             rx: Some(rx),
             reader: Some(reader),
@@ -119,6 +135,7 @@ impl VideoPlayer {
             match rx.try_recv() {
                 Ok(frame) => {
                     self.next_due = Some(now + self.frame_dur);
+                    self.frames_taken += 1;
                     return Some(frame);
                 }
                 Err(TryRecvError::Empty) => return None,
@@ -151,6 +168,7 @@ impl VideoPlayer {
             // Decoder is behind: stay due and retry next poll. Or it died: stop asking.
             return if gone { self.decoder_gone() } else { None };
         };
+        self.frames_taken += u64::from(taken);
 
         let mut next = due + self.frame_dur * taken;
         if next <= now {
@@ -171,6 +189,24 @@ impl VideoPlayer {
 
     pub fn is_playing(&self) -> bool {
         self.playing
+    }
+
+    /// Sets the playback speed (clamped to `MIN_RATE..=MAX_RATE`). The next frame keeps its due time.
+    pub fn set_rate(&mut self, rate: f32) {
+        let rate = rate.clamp(MIN_RATE, MAX_RATE);
+        self.rate = rate;
+        self.frame_dur = Duration::from_secs_f32(1.0 / (self.info.fps * rate));
+    }
+
+    #[cfg(test)]
+    fn rate(&self) -> f32 {
+        self.rate
+    }
+
+    /// Where in the video the frame on screen is (ms from the start), looping with the video. 0 before the first
+    /// frame. A file without a duration counts up without looping.
+    pub fn position_ms(&self) -> u64 {
+        position_ms(self.frames_taken, self.info.fps, self.info.duration_s)
     }
 
     /// Time until the next frame is due, for `ctx.request_repaint_after`.
@@ -210,6 +246,32 @@ impl Drop for VideoPlayer {
             let _ = reader.join();
         }
     }
+}
+
+/// Time of the `frames_taken`-th frame (the one on screen) in a video of `duration_s` (0 = unknown) at `fps`.
+fn position_ms(frames_taken: u64, fps: f32, duration_s: f32) -> u64 {
+    let shown = frames_taken.saturating_sub(1);
+    let at_ms = (shown as f64 * 1000.0 / f64::from(fps)).round() as u64;
+    let duration_ms = (f64::from(duration_s) * 1000.0).round() as u64;
+    if duration_ms == 0 { at_ms } else { at_ms % duration_ms }
+}
+
+/// The frame at `at_ms` as PNG bytes, at the video's own size, for "Grab frame" (DR5.8.3). Blocking: call off the
+/// UI thread. Same ffmpeg call as fc-mcp's `video_frame_grab`.
+pub fn frame_png(path: &Path, at_ms: u64) -> Result<Vec<u8>, String> {
+    let output = Command::new("ffmpeg")
+        .args(["-v", "error", "-nostdin", "-ss"])
+        .arg(format!("{:.3}", at_ms as f64 / 1000.0))
+        .arg("-i")
+        .arg(path)
+        .args(["-an", "-sn", "-dn", "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-"])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| spawn_error("ffmpeg", &e))?;
+    if output.stdout.is_empty() {
+        return Err(format!("no frame there: {}", first_line(&output.stderr)));
+    }
+    Ok(output.stdout)
 }
 
 /// Grabs one still (at ~10% of the duration) as a poster, scaled to fit `max_side`. Blocking: call off the UI thread.
@@ -359,6 +421,54 @@ fn fit_even(w: u32, h: u32, max_side: u32) -> (u32, u32) {
     (even(wf), even(hf))
 }
 
+/// Speed and position of the videos the cache plays (the controls under a selected video read and set them).
+/// Speed is per file, like the player, and kept while the app runs; it isn't saved with the board.
+impl super::MediaCache {
+    /// Sets how fast `asset`'s video plays, `MIN_RATE..=MAX_RATE` (1.0 = normal).
+    pub fn set_video_rate(&mut self, asset: &str, rate: f32) {
+        let rate = rate.clamp(MIN_RATE, MAX_RATE);
+        if rate == 1.0 {
+            self.video_rates.remove(asset);
+        } else {
+            self.video_rates.insert(asset.to_owned(), rate);
+        }
+        if let Some(player) = self.open_player(asset) {
+            player.set_rate(rate);
+        }
+    }
+
+    pub fn video_rate(&self, asset: &str) -> f32 {
+        self.video_rates.get(asset).copied().unwrap_or(1.0)
+    }
+
+    /// Position of the frame `asset`'s card shows (ms), while its player is open. `None` shows the poster, which
+    /// is taken at a tenth of the video.
+    pub fn video_position_ms(&self, asset: &str) -> Option<u64> {
+        match self.entries.get(asset).map(|entry| &entry.content) {
+            Some(super::Content::Video { player: super::Player::Open(player), .. }) => Some(player.position_ms()),
+            _ => None,
+        }
+    }
+
+    /// Length of `asset`'s video (ms), once its player has read it. `None` while unknown.
+    pub fn video_duration_ms(&self, asset: &str) -> Option<u64> {
+        match self.entries.get(asset).map(|entry| &entry.content) {
+            Some(super::Content::Video { player: super::Player::Open(player), .. }) => {
+                let duration_s = player.info().duration_s;
+                (duration_s > 0.0).then(|| (f64::from(duration_s) * 1000.0).round() as u64)
+            }
+            _ => None,
+        }
+    }
+
+    fn open_player(&mut self, asset: &str) -> Option<&mut VideoPlayer> {
+        match self.entries.get_mut(asset).map(|entry| &mut entry.content) {
+            Some(super::Content::Video { player: super::Player::Open(player), .. }) => Some(player),
+            _ => None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -374,6 +484,15 @@ mod tests {
         assert_eq!(fit_even(1920, 1080, 480), (480, 270));
         assert_eq!(fit_even(1921, 1081, 10_000), (1920, 1080)); // capped at 1920, even
         assert_eq!(fit_even(4000, 3, 100), (100, 2)); // never below 2
+    }
+
+    #[test]
+    fn the_position_is_the_frame_on_screen_and_loops_with_the_video() {
+        assert_eq!(position_ms(0, 25.0, 2.0), 0);
+        assert_eq!(position_ms(1, 25.0, 2.0), 0);
+        assert_eq!(position_ms(26, 25.0, 2.0), 1000);
+        assert_eq!(position_ms(51, 25.0, 2.0), 0, "frame 50 is the first frame again");
+        assert_eq!(position_ms(301, 25.0, 0.0), 12_000, "no duration: no loop");
     }
 
     #[test]
@@ -482,6 +601,21 @@ mod tests {
 
         p.set_playing(true);
         assert!(count_frames(&mut p, Duration::from_millis(500)) >= 2);
+    }
+
+    #[test]
+    fn double_speed_takes_frames_twice_as_often() {
+        let Some(clip) = Clip::new("rate") else { return };
+        let mut p = VideoPlayer::open(&clip.path, 160).unwrap();
+        p.set_rate(2.0);
+        assert_eq!(p.rate(), 2.0);
+        let played = count_frames(&mut p, Duration::from_millis(1000));
+        // 15 fps at 2× is 30 frames a second; a slow test machine shows fewer, never more.
+        assert!(played > 20, "only {played} frames in 1 s at 2×");
+        assert!(played <= 36, "{played} frames in 1 s at 2×: pacing broken");
+        assert!(p.position_ms() > 1000, "the position follows the frames taken");
+        p.set_rate(100.0);
+        assert_eq!(p.rate(), MAX_RATE);
     }
 
     #[test]
