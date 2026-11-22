@@ -10,7 +10,7 @@ on one infinite canvas, written in Rust.
 
 - **The program is built around a mood board.** Everything else (story, design, motion) plugs into it later.
 - Current priority, in order: (1) mood board, (2) story, (3) design tools, (4) motion (last, only if it makes the cut).
-- Research (read before designing a feature): `docs/research/milanote.md`, `storyflow.md` (StoryFlow Editor),
+- Research (read before designing a feature; local only, gitignored): `docs/research/milanote.md`, `storyflow.md` (StoryFlow Editor),
   `storyflow-so/storyflow-so.md` (storyflow.so, includes video frames), `pen.md`.
 - Visual direction: Pencil file `kiroween thing.pen`, frame **v3 `T0uGix`** (export `docs/design/frankencanvas-v3.png`).
   The Mood board section of v3 is the reference for the mood board.

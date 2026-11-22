@@ -2,6 +2,10 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-22 · Research out of git (lead)
+- Owner request: `docs/research/` removed from the repo (`git rm --cached`) and gitignored. The files stay on disk locally.
+- AGENTS.md marks the research as local only.
+
 ## 2026-11-22 · MCP parity rule (lead)
 - New local skill `.kiro/skills/mcp-parity/SKILL.md` (gitignored, as the owner asked). It sets the rule, the target
   architecture and a checklist, and holds an inventory of every current user action with its planned tool name.

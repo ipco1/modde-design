@@ -1,6 +1,6 @@
 /target
 *.frank.json
-docs/research/storyflow-so/videos/
+docs/research/
 
 # Local agent skills (owner request: keep out of git)
 .kiro/skills/
