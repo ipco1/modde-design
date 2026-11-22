@@ -7,12 +7,17 @@ use eframe::egui::{self, Pos2, pos2};
 use fc_core::richtext::LinkTarget;
 use std::sync::Arc;
 
-/// Runs `body` inside a frame of a context that has the app's fonts (they load one frame after `theme::apply`).
-fn in_frame<R>(body: impl FnOnce(&egui::Context) -> R) -> R {
+/// A context with the app's fonts (they load one frame after `theme::apply`) and no window.
+fn context() -> egui::Context {
     let ctx = egui::Context::default();
     crate::theme::apply(&ctx);
     // No renderer in tests: clear the texture uploads each frame.
     ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta.clear();
+    ctx
+}
+
+/// Runs `body` inside the next frame of `ctx`.
+fn next_frame<R>(ctx: &egui::Context, body: impl FnOnce(&egui::Context) -> R) -> R {
     let mut body = Some(body);
     let mut result = None;
     let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
@@ -22,6 +27,11 @@ fn in_frame<R>(body: impl FnOnce(&egui::Context) -> R) -> R {
     });
     output.textures_delta.clear();
     result.expect("the frame ran")
+}
+
+/// Runs `body` inside a frame of a fresh context with the app's fonts.
+fn in_frame<R>(body: impl FnOnce(&egui::Context) -> R) -> R {
+    next_frame(&context(), body)
 }
 
 fn params(width: f32) -> LayoutParams {
@@ -155,19 +165,31 @@ fn the_cache_reuses_layouts_within_a_zoom_step_and_relays_out_across_steps() {
 
 #[test]
 fn the_cache_drops_the_least_recent_layouts_past_its_budget() {
-    in_frame(|ctx| {
-        let mut cache = LayoutCache::with_budget(10, 100);
-        for source in ["aaaa", "bbbb", "cccc"] {
-            cache.get(ctx, source, &params(200.0));
-        }
-        assert_eq!(cache.len(), 2, "12 bytes over a 10 byte budget: the oldest goes");
-        assert_eq!(cache.cached_bytes(), 8);
-        let mut by_count = LayoutCache::with_budget(1_000, 2);
-        for source in ["a", "b", "c"] {
-            by_count.get(ctx, source, &params(200.0));
-        }
-        assert_eq!(by_count.len(), 2);
-    });
+    let ctx = context();
+    let mut cache = LayoutCache::with_budget(10, 100);
+    for source in ["aaaa", "bbbb", "cccc"] {
+        next_frame(&ctx, |ctx| cache.get(ctx, source, &params(200.0)));
+    }
+    assert_eq!(cache.len(), 2, "12 bytes over a 10 byte budget: the oldest goes");
+    assert_eq!(cache.cached_bytes(), 8);
+    let mut by_count = LayoutCache::with_budget(1_000, 2);
+    for source in ["a", "b", "c"] {
+        next_frame(&ctx, |ctx| by_count.get(ctx, source, &params(200.0)));
+    }
+    assert_eq!(by_count.len(), 2);
+}
+
+#[test]
+fn the_cache_keeps_every_layout_drawn_this_frame_even_past_its_budget() {
+    let ctx = context();
+    let mut cache = LayoutCache::with_budget(10, 2);
+    let sources = ["aaaa", "bbbb", "cccc", "dddd"];
+    let first = next_frame(&ctx, |ctx| sources.map(|source| cache.get(ctx, source, &params(200.0))));
+    assert_eq!(cache.len(), 4, "more text on screen than the budget: no card evicts another");
+    let again = next_frame(&ctx, |ctx| sources.map(|source| cache.get(ctx, source, &params(200.0))));
+    assert!(first.iter().zip(&again).all(|(a, b)| Arc::ptr_eq(a, b)), "the next frame reuses every layout");
+    next_frame(&ctx, |ctx| cache.get(ctx, "eeee", &params(200.0)));
+    assert_eq!(cache.len(), 2, "a later frame trims back to the budget");
 }
 
 #[test]

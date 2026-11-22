@@ -111,14 +111,19 @@ impl LayoutCache {
             self.cached_bytes -= replaced.source.len();
         }
         self.cached_bytes += source.len();
-        self.evict_over_budget();
+        self.evict_over_budget(frame);
     }
 
-    /// Drops the least recently drawn entries until the budget holds. The newest entry always stays.
-    fn evict_over_budget(&mut self) {
-        while (self.cached_bytes > self.max_bytes || self.entries.len() > self.max_entries) && self.entries.len() > 1 {
-            let oldest = self.entries.iter().min_by_key(|(_, entry)| entry.last_used_frame).map(|(key, _)| *key);
-            let Some(oldest) = oldest else { return };
+    /// Drops the least recently drawn entries until the budget holds. Entries drawn in this frame stay even past
+    /// the budget: evicting them would lay the same cards out again next frame, on every frame, while more text is
+    /// on screen than the budget holds. The overshoot goes on the next frame's inserts or the sweep.
+    fn evict_over_budget(&mut self, frame: u64) {
+        while self.cached_bytes > self.max_bytes || self.entries.len() > self.max_entries {
+            let oldest = self.entries.iter().min_by_key(|(_, entry)| entry.last_used_frame);
+            let Some((&oldest, entry)) = oldest else { return };
+            if entry.last_used_frame == frame {
+                return;
+            }
             if let Some(removed) = self.entries.remove(&oldest) {
                 self.cached_bytes -= removed.source.len();
             }
