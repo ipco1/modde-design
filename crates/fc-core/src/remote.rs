@@ -96,6 +96,10 @@ pub struct ViewSet {
     /// Double-clicking empty canvas adds a note (canvas menu, "Double-click adds a note"). On by default.
     #[serde(default)]
     pub double_click_creates_note: Option<bool>,
+    /// A card that grows while it is edited pushes the neighbours it would cover, and a wall dropped into a row of
+    /// walls opens the row (item menu, Arrange › "Avoid overlaps"). On by default.
+    #[serde(default)]
+    pub avoids_overlaps: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

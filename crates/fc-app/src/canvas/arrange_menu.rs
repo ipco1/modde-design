@@ -11,19 +11,16 @@ use eframe::egui;
 use fc_core::arrange::{
     AlignEdge, ArrangeCommand, Axis, ConnectPattern, ConvertTarget, ItemsAlign, ItemsConnect, ItemsConvert,
     ItemsDisconnect, ItemsDistribute, ItemsLayout, ItemsMakeRoom, ItemsSwap, ItemsWrap, LayoutShape, RoomDirection,
-    SequenceOrder, convert,
+    SequenceOrder, convert, layout::MAX_COLUMNS,
 };
 use fc_core::{Command, Id, ItemKind, V2};
 use std::collections::HashSet;
 use std::ops::ControlFlow;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Growth smaller than this doesn't make room, so measuring noise doesn't send commands (world units).
 const MIN_GROWTH: f32 = 0.5;
-
-/// The avoid-overlaps preference (DR4.13), on by default.
-// ponytail: a session-only preference, because the app has no preferences file yet; move it there when one exists.
-static AVOIDS_OVERLAPS: AtomicBool = AtomicBool::new(true);
+/// Where the Layout submenu remembers the column count the user picked (egui memory, this session).
+const COLUMNS_MEMORY: &str = "fc-arrange-layout-columns";
 
 const ALIGN_ENTRIES: [(&str, AlignEdge); 6] = [
     ("Left", AlignEdge::Left),
@@ -103,16 +100,11 @@ pub fn section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
     ControlFlow::Continue(())
 }
 
-/// Whether arranging and editing push overlapped neighbours away (DR4.13).
-pub fn avoids_overlaps() -> bool {
-    AVOIDS_OVERLAPS.load(Ordering::Relaxed)
-}
-
 /// Called after a card was resized to fit its content: when the card grew while the user edits it, its neighbours
 /// make room (DR4.13). `old_size` is its size before the resize.
 pub fn after_content_resize(app: &mut FrankApp, item: Id, old_size: Option<V2>) {
     let is_edited = app.canvas.editing.is_some_and(|(edited, _)| edited == item);
-    if !avoids_overlaps() || !is_edited {
+    if !app.canvas.view.prefs.avoids_overlaps || !is_edited {
         return;
     }
     let (Some(old), Some(new)) = (old_size, app.doc.item(item).map(|found| found.transform.size)) else { return };
@@ -124,7 +116,7 @@ pub fn after_content_resize(app: &mut FrankApp, item: Id, old_size: Option<V2>) 
 
 /// Called when a move drag that carried walls ends: each dropped wall opens the row it landed in (DR4.13.1).
 pub fn after_wall_drop(app: &mut FrankApp, dropped: &[Id]) {
-    if !avoids_overlaps() {
+    if !app.canvas.view.prefs.avoids_overlaps {
         return;
     }
     for id in dropped {
@@ -156,8 +148,10 @@ fn arrange_menu(app: &mut FrankApp, ui: &mut egui::Ui, targets: &Targets) {
     }
     ui.add_enabled_ui(can_line_up, |ui| {
         ui.menu_button("Layout", |ui| {
+            let columns = column_choice(ui);
             for (label, shape) in LAYOUT_ENTRIES {
-                command_button(app, ui, label, true, ArrangeCommand::Layout(layout(board, targets, shape)));
+                let layout = layout(board, targets, shape, columns);
+                command_button(app, ui, label, true, ArrangeCommand::Layout(layout));
             }
         });
     });
@@ -168,13 +162,27 @@ fn arrange_menu(app: &mut FrankApp, ui: &mut egui::Ui, targets: &Targets) {
         ui.close();
     }
     ui.separator();
-    let mut avoids = avoids_overlaps();
-    if ui.checkbox(&mut avoids, "Avoid overlaps").changed() {
-        AVOIDS_OVERLAPS.store(avoids, Ordering::Relaxed);
-    }
+    // The preference lives with the view preferences (session only, `view_set avoids_overlaps` over MCP).
+    ui.checkbox(&mut app.canvas.view.prefs.avoids_overlaps, "Avoid overlaps");
 }
 
-fn layout(board: fc_core::BoardId, targets: &Targets, shape: LayoutShape) -> ItemsLayout {
+/// The Layout submenu's column field, for grid and masonry: `None` is Auto (about the square root of the count).
+// ponytail: a plain number field at the top of the submenu (my call); the spec only says "N columns".
+fn column_choice(ui: &mut egui::Ui) -> Option<u32> {
+    let memory = egui::Id::unique(COLUMNS_MEMORY);
+    let mut count: u32 = ui.data(|data| data.get_temp(memory)).unwrap_or(0);
+    ui.horizontal(|ui| {
+        ui.label("Columns");
+        let field = egui::DragValue::new(&mut count)
+            .range(0..=MAX_COLUMNS)
+            .custom_formatter(|value, _| if value < 1.0 { "Auto".to_owned() } else { format!("{value}") });
+        ui.add(field).on_hover_text("Columns for Grid and Masonry; 0 is Auto");
+    });
+    ui.data_mut(|data| data.insert_temp(memory, count));
+    if count == 0 { None } else { Some(count) }
+}
+
+fn layout(board: fc_core::BoardId, targets: &Targets, shape: LayoutShape, columns: Option<u32>) -> ItemsLayout {
     // Orbit circles the first selected item, so it keeps the selection's order.
     let order = if shape == LayoutShape::Orbit { SequenceOrder::List } else { SequenceOrder::Position };
     ItemsLayout {
@@ -182,7 +190,7 @@ fn layout(board: fc_core::BoardId, targets: &Targets, shape: LayoutShape) -> Ite
         items: targets.free.clone(),
         shape,
         gap: None,
-        columns: None,
+        columns,
         column_width: None,
         center: targets.free.first().copied(),
         order,
@@ -314,6 +322,27 @@ mod tests {
         let old_size = grow(&mut app, measured, v2(100.0, 150.0));
         after_content_resize(&mut app, measured, old_size);
         assert_eq!(app.doc.item(below).unwrap().transform.pos, before);
+    }
+
+    #[test]
+    fn with_avoid_overlaps_off_a_growing_note_leaves_its_neighbours() {
+        let mut app = app("prefs-off");
+        app.canvas.view.prefs.avoids_overlaps = false;
+        let edited = note(&mut app, v2(50.0, 25.0), v2(100.0, 50.0));
+        let below = note(&mut app, v2(50.0, 100.0), v2(100.0, 50.0));
+        let before = app.doc.item(below).unwrap().transform.pos;
+        app.canvas.editing = Some((edited, Field::Main));
+        let old_size = grow(&mut app, edited, v2(100.0, 150.0));
+        after_content_resize(&mut app, edited, old_size);
+        assert_eq!(app.doc.item(below).unwrap().transform.pos, before);
+    }
+
+    #[test]
+    fn view_set_turns_avoid_overlaps_off() {
+        let mut app = app("view-set");
+        let view_set = fc_core::remote::ViewSet { avoids_overlaps: Some(false), ..Default::default() };
+        super::super::view::apply_view_set(&mut app, &view_set);
+        assert!(!app.canvas.view.prefs.avoids_overlaps);
     }
 
     #[test]

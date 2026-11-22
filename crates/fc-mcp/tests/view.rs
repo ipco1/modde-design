@@ -16,7 +16,7 @@ fn the_view_set_schema_lists_the_canvas_view_fields() {
     let tools = rpc(&mut server, "tools/list", json!({}));
     let view_set = tools["tools"].as_array().unwrap().iter().find(|tool| tool["name"] == "view_set").unwrap();
     let properties = &view_set["inputSchema"]["properties"];
-    for field in ["fit_selection", "minimap", "double_click_creates_note", "zoom", "center", "fit"] {
+    for field in ["fit_selection", "minimap", "double_click_creates_note", "avoids_overlaps", "zoom", "center", "fit"] {
         assert!(properties.get(field).is_some(), "{field} missing from {properties}");
     }
 }
@@ -42,13 +42,15 @@ fn view_set_sends_the_canvas_view_fields_to_the_running_app() {
     });
 
     let mut server = Server::new(root, false);
-    let args = json!({ "fit_selection": true, "minimap": false, "double_click_creates_note": false });
+    let args =
+        json!({ "fit_selection": true, "minimap": false, "double_click_creates_note": false, "avoids_overlaps": false });
     let result = rpc(&mut server, "tools/call", json!({ "name": "view_set", "arguments": args }));
     assert_eq!(result["isError"], false, "{result}");
     let expected = ViewSet {
         fit_selection: true,
         minimap: Some(false),
         double_click_creates_note: Some(false),
+        avoids_overlaps: Some(false),
         ..Default::default()
     };
     assert_eq!(app.join().unwrap(), Request::View { view: ViewCommand::ViewSet(expected) });
