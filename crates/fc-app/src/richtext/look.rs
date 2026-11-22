@@ -1,0 +1,243 @@
+//! How rich text looks: sizes and spacing per block style, and the egui text format of each run.
+//!
+//! Every size is in world units for a body size of [`REFERENCE_BODY`], and scales with the card's font size and
+//! with the zoom (AGENTS.md card-text gotcha: world units in, `× scale` at layout). The values sit on the 4 px grid
+//! at the reference size.
+
+use crate::theme;
+use eframe::egui::{Color32, FontFamily, FontId, Stroke, TextFormat};
+use fc_core::Rgba;
+use fc_core::richtext::inline::{Run, RunRole};
+use fc_core::richtext::lines::LineKind;
+use fc_core::richtext::palette::{self, Theme};
+use fc_core::richtext::{CalloutTone, HeadingLevel, TextSize};
+use std::hash::{Hash, Hasher};
+
+/// The body size every other size here is relative to (world units).
+pub const REFERENCE_BODY: f32 = 14.0;
+
+// ponytail: the type scale and spacing below are my call (v3 shows only body notes); review with the design pass.
+/// Space above a heading that follows other text.
+pub const HEADING_GAP: f32 = 8.0;
+/// Padding inside code and callout boxes.
+pub const BOX_PADDING: f32 = 8.0;
+/// Space between a box (code, callout, table) and the text around it.
+pub const BOX_GAP: f32 = 4.0;
+/// Width of one indent level.
+pub const INDENT_STEP: f32 = 20.0;
+/// Room left of a list item's text for its bullet, number or checkbox.
+pub const LIST_GUTTER: f32 = 20.0;
+/// Room left of a quote's text for its bar.
+pub const QUOTE_GUTTER: f32 = 16.0;
+pub const QUOTE_BAR_WIDTH: f32 = 3.0;
+/// Width of the coloured bar on a callout's left edge.
+pub const CALLOUT_BAR_WIDTH: f32 = 3.0;
+pub const CHECKBOX_SIZE: f32 = 12.0;
+pub const BULLET_RADIUS: f32 = 2.5;
+/// Room left of a toggle's summary for its arrow; also the indent of the toggle's content.
+pub const TOGGLE_GUTTER: f32 = 20.0;
+pub const TABLE_CELL_PADDING: f32 = 8.0;
+pub const BOX_CORNER: f32 = 6.0;
+
+/// Font size of markup the editor hides (screen points, not scaled). Small enough that a hidden marker takes no
+/// visible room, big enough that the font code keeps a real glyph for the caret to step over.
+pub const HIDDEN_FONT_SIZE: f32 = 0.01;
+
+/// How far a callout's fill moves from its tone colour toward the background (1 = the background).
+const CALLOUT_TINT: f32 = 0.85;
+
+/// The look of one rich text: its body size and colours. Part of the layout cache key.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RichLook {
+    /// Body text size in world units.
+    pub font_size: f32,
+    pub text_color: Color32,
+    /// What the text sits on. Coloured and highlighted text is adjusted to stay ≥ 4.5:1 on it.
+    pub background: Color32,
+    pub theme: Theme,
+}
+
+impl Default for RichLook {
+    fn default() -> Self {
+        RichLook { font_size: REFERENCE_BODY, text_color: theme::TEXT, background: theme::ISLAND, theme: Theme::Light }
+    }
+}
+
+impl Hash for RichLook {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.font_size.to_bits().hash(state);
+        self.text_color.hash(state);
+        self.background.hash(state);
+        self.theme.hash(state);
+    }
+}
+
+impl RichLook {
+    /// World units for a reference size, at this look's body size.
+    pub fn world(&self, reference: f32) -> f32 {
+        reference * self.font_size / REFERENCE_BODY
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Weight {
+    Regular,
+    Medium,
+    Semibold,
+    Mono,
+}
+
+/// Size, line height (both at the reference body size), weight and colour of a line's text.
+#[derive(Clone, Copy)]
+pub struct LineMetrics {
+    pub size: f32,
+    pub line_height: f32,
+    pub weight: Weight,
+    pub color: Color32,
+}
+
+pub fn line_metrics(kind: LineKind, look: &RichLook) -> LineMetrics {
+    let body = LineMetrics { size: 14.0, line_height: 20.0, weight: Weight::Regular, color: look.text_color };
+    match kind {
+        LineKind::Heading(level) => {
+            let (size, line_height) = match level {
+                HeadingLevel::One => (22.0, 28.0),
+                HeadingLevel::Two => (18.0, 24.0),
+                HeadingLevel::Three => (16.0, 24.0),
+            };
+            LineMetrics { size, line_height, weight: Weight::Semibold, ..body }
+        }
+        LineKind::Paragraph(TextSize::Small) => LineMetrics { size: 12.0, line_height: 16.0, ..body },
+        LineKind::Quote => LineMetrics { color: theme::TEXT_2, ..body },
+        LineKind::Check { is_checked: true, .. } => LineMetrics { color: theme::TEXT_3, ..body },
+        LineKind::ToggleStart { .. } => LineMetrics { weight: Weight::Medium, ..body },
+        LineKind::CodeLine | LineKind::CodeFence { .. } => LineMetrics { size: 13.0, weight: Weight::Mono, ..body },
+        LineKind::TableHeader => LineMetrics { weight: Weight::Semibold, ..body },
+        LineKind::Paragraph(TextSize::Body)
+        | LineKind::Callout(_)
+        | LineKind::Bullet(_)
+        | LineKind::Numbered(_)
+        | LineKind::Check { is_checked: false, .. }
+        | LineKind::Divider
+        | LineKind::ToggleEnd
+        | LineKind::TableDelimiter
+        | LineKind::TableRow => body,
+    }
+}
+
+pub fn font(weight: Weight, size: f32) -> FontId {
+    match weight {
+        Weight::Regular => theme::regular(size),
+        Weight::Medium => theme::medium(size),
+        Weight::Semibold => theme::semibold(size),
+        Weight::Mono => theme::mono(size),
+    }
+}
+
+/// Converts a core colour to egui.
+pub fn color32(rgba: Rgba) -> Color32 {
+    theme::color(rgba, 1.0)
+}
+
+fn rgba(color: Color32) -> Rgba {
+    Rgba::rgb(color.r(), color.g(), color.b())
+}
+
+/// `color` moved toward black or white until it reads at ≥ 4.5:1 on `background`.
+pub fn readable(color: Color32, background: Color32) -> Color32 {
+    color32(palette::readable(rgba(color), rgba(background)))
+}
+
+/// A callout's fill and its bar colour.
+pub fn callout_colors(tone: CalloutTone, look: &RichLook) -> (Color32, Color32) {
+    let color = match tone {
+        CalloutTone::Info => palette::PaletteColor::Blue,
+        CalloutTone::Warning => palette::PaletteColor::Yellow,
+        CalloutTone::Success => palette::PaletteColor::Green,
+        CalloutTone::Error => palette::PaletteColor::Red,
+    };
+    let fill = color.fill(look.theme);
+    let tinted = palette::mix(fill, rgba(look.background), CALLOUT_TINT);
+    (color32(tinted), color32(fill))
+}
+
+/// The format a hidden marker gets: tiny and transparent.
+pub fn hidden_format() -> TextFormat {
+    let font_id = FontId::new(HIDDEN_FONT_SIZE, FontFamily::Proportional);
+    TextFormat { font_id, color: Color32::TRANSPARENT, ..Default::default() }
+}
+
+/// Everything [`run_format`] needs about the line and the zoom.
+pub struct FormatContext<'a> {
+    pub look: &'a RichLook,
+    pub metrics: LineMetrics,
+    /// Screen points per world unit.
+    pub scale: f32,
+}
+
+impl FormatContext<'_> {
+    fn points(&self, reference: f32) -> f32 {
+        self.look.world(reference) * self.scale
+    }
+
+    /// The line's plain format (also used for revealed markers, in a muted colour).
+    pub fn base(&self) -> TextFormat {
+        TextFormat {
+            font_id: font(self.metrics.weight, self.points(self.metrics.size)),
+            color: self.metrics.color,
+            line_height: Some(self.points(self.metrics.line_height)),
+            ..Default::default()
+        }
+    }
+
+    /// A marker shown because the caret is in it: the line's font, muted.
+    pub fn revealed_marker(&self) -> TextFormat {
+        TextFormat { color: theme::TEXT_3, ..self.base() }
+    }
+}
+
+/// The format of a content run (text, code, mention, hashtag). Markers are formatted by the caller.
+pub fn run_format(context: &FormatContext, run: &Run) -> TextFormat {
+    let look = context.look;
+    let mut format = context.base();
+    let style = &run.style;
+    let highlight = style.highlight.map(|color| color32(palette::highlight_fill(color, look.theme, &[])));
+    let background = highlight.unwrap_or(look.background);
+    if let Some(color) = style.color {
+        format.color = color32(color.fill(look.theme, &[]));
+    }
+    match &run.role {
+        RunRole::Code => {
+            format.font_id = theme::mono(context.points(context.metrics.size * 0.93));
+            format.background = theme::HOVER;
+        }
+        RunRole::Mention { .. } => {
+            format.color = theme::ACCENT;
+            format.background = theme::ACCENT_SOFT;
+        }
+        RunRole::Hashtag { .. } => {
+            format.color = theme::TEXT_2;
+            format.font_id = font(Weight::Medium, format.font_id.size);
+        }
+        RunRole::Text | RunRole::Marker { .. } => {}
+    }
+    if style.link.is_some() {
+        format.color = theme::ACCENT;
+    }
+    if style.is_bold && context.metrics.weight != Weight::Mono && run.role != RunRole::Code {
+        format.font_id = theme::semibold(format.font_id.size);
+    }
+    format.italics = style.is_italic;
+    if let Some(fill) = highlight {
+        format.background = fill;
+    }
+    format.color = readable(format.color, background);
+    let stroke = Stroke::new(context.points(1.0).max(1.0), format.color);
+    if style.is_underlined || style.link.is_some() {
+        format.underline = stroke;
+    }
+    if style.is_struck {
+        format.strikethrough = stroke;
+    }
+    format
+}

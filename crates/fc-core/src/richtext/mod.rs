@@ -1,0 +1,163 @@
+//! Rich text (DR6): one engine for notes, headings, documents, table cells, tickets, line labels and comments.
+//!
+//! **Rich text is stored as a Markdown source string.** That string is what `workspace.json` keeps, what MCP tools
+//! read and write, and what the editor edits. [`parse`] reads it into a typed [`RichText`] tree, [`to_markdown`]
+//! writes a tree back, and `parse(&to_markdown(&text)) == text.normalized()` for every tree. Plain text from older
+//! files is valid: with no markup it parses to one paragraph per line and writes back unchanged.
+//!
+//! The parser is written here instead of using a CommonMark crate because the editor needs the byte range of every
+//! marker (to style the source while typing, see [`lines`] and [`inline`]), plain notes must keep their meaning
+//! (CommonMark turns 4-space-indented lines into code and `text\n---` into a heading), and the extensions below need
+//! a place in the grammar.
+//!
+//! # The dialect
+//!
+//! **Every source line is one block.** There are no lazy continuation lines: a line break in a note is a new line,
+//! as the user typed it, and a blank line is an empty line.
+//!
+//! | Block (DR6.2, DR6.4) | Source |
+//! |:--|:--|
+//! | Large heading, heading, heading 3 | `# `, `## `, `### ` (`####`–`######` read as heading 3) |
+//! | Body text, small text | plain line, `-# ` (small: Discord's subtext syntax) |
+//! | Quote | `> ` |
+//! | Callout info, warning, success, error | `! ` (also `!info `), `!warning `, `!success `, `!error ` |
+//! | Bullets | `- ` or `* ` (the character is kept) |
+//! | Numbered list | `1. ` (the renderer counts on from the first item, see [`lines::list_numbers`]) |
+//! | Checklist | `- [ ] `, `- [x] ` |
+//! | Divider | `---` |
+//! | Code block | ```` ```lang ```` … ```` ``` ```` |
+//! | Toggle (documents) | `::: Summary` (closed) or `:::+ Summary` (open) … `:::` |
+//! | Table (documents) | GitHub pipe table: header, `\| --- \| :---: \|`, rows |
+//! | Indent | two spaces per level before the marker, up to [`MAX_INDENT`] |
+//! | Centred | ` {.center}` at the end of a text line (Pandoc attribute syntax) |
+//!
+//! | Inline (DR6.3, DR6.7, DR6.8, DR6.10) | Source |
+//! |:--|:--|
+//! | Bold, italic | `**b**`, `*i*` |
+//! | Underline | `++u++` (markdown-it's insert syntax) |
+//! | Strikethrough | `~~s~~` |
+//! | Inline code | `` `c` `` |
+//! | Link | `[text](https://…)` |
+//! | Internal link | `[text](fc://board/12)`, `[text](fc://item/12/345)` (board, then item) |
+//! | Text colour, highlight | `[text]{color=red}`, `[text]{highlight=yellow}`, `[text]{color=red highlight=mint}` |
+//! | Colour values | a palette name, `#rrggbb` or `project-N` (see [`palette`]) |
+//! | Highlight shorthand | `==text==` (yellow) |
+//! | Mention | `@handle` after a space or at the start, or `@{Full Name}` anywhere |
+//! | Hashtag | `#tag` (needs a letter) after a space or at the start, or `#{two words}` |
+//! | Escape | `\` before any ASCII punctuation or a space |
+//!
+//! Emphasis may touch punctuation on either side (`**Note:**text` is bold), unlike CommonMark; see [`inline`].
+//!
+//! # Where the rest lives
+//!
+//! - [`edit`]: pure editing functions on (text, selection) → (text, selection) for the editor's shortcuts and
+//!   typing conversions (DR6.5), so they are tested without a UI.
+//! - [`palette`]: the shared colour palette (DR6.1) and the contrast rules.
+//! - fc-app's `richtext` module: layout, painting and the editor widget.
+
+pub mod edit;
+pub mod inline;
+pub mod lines;
+pub mod palette;
+mod parse;
+mod serialize;
+mod tree;
+
+pub use parse::{parse, parse_spans};
+pub use serialize::to_markdown;
+pub use tree::{
+    Align, Block, BlockKind, BulletMarker, CalloutTone, ColumnAlign, HeadingLevel, LinkTarget, MAX_INDENT, RichText,
+    Span, SpanContent, SpanStyle, Table, TextSize, normalize_spans,
+};
+
+impl RichText {
+    pub fn parse(source: &str) -> RichText {
+        parse(source)
+    }
+
+    pub fn to_markdown(&self) -> String {
+        to_markdown(self)
+    }
+
+    /// The words a reader sees, for search and word counts: one line per block, table cells separated by tabs,
+    /// mentions as `@handle`, no markup. Folded toggle content is included.
+    pub fn plain_text(&self) -> String {
+        let mut lines = Vec::new();
+        push_plain_lines(&self.blocks, &mut lines);
+        lines.join("\n")
+    }
+
+    /// Words in [`Self::plain_text`] (DR5.3 word count): runs of characters between whitespace.
+    pub fn word_count(&self) -> usize {
+        self.plain_text().split_whitespace().count()
+    }
+}
+
+/// Plain text of a Markdown source (see [`RichText::plain_text`]).
+pub fn plain_text(source: &str) -> String {
+    parse(source).plain_text()
+}
+
+fn spans_text(spans: &[Span]) -> String {
+    spans.iter().map(Span::display_text).collect()
+}
+
+fn push_plain_lines(blocks: &[Block], lines: &mut Vec<String>) {
+    for block in blocks {
+        match &block.kind {
+            BlockKind::Code { code, .. } => lines.push(code.clone()),
+            BlockKind::Divider => lines.push(String::new()),
+            BlockKind::Toggle { summary, children, .. } => {
+                lines.push(spans_text(summary));
+                push_plain_lines(children, lines);
+            }
+            BlockKind::Table(table) => {
+                for row in std::iter::once(&table.header).chain(&table.rows) {
+                    let cells: Vec<String> = row.iter().map(|cell| spans_text(cell)).collect();
+                    lines.push(cells.join("\t"));
+                }
+            }
+            BlockKind::Paragraph { content, .. }
+            | BlockKind::Heading { content, .. }
+            | BlockKind::Quote { content }
+            | BlockKind::Callout { content, .. }
+            | BlockKind::Bullet { content, .. }
+            | BlockKind::Numbered { content, .. }
+            | BlockKind::Check { content, .. } => lines.push(spans_text(content)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_text_drops_markup_and_keeps_words() {
+        let source = "# **Title**\n- [x] buy *milk* @ana\n```\ncode here\n```\n| a | b |\n| - | - |\n| 1 | 2 |";
+        assert_eq!(plain_text(source), "Title\nbuy milk @ana\ncode here\na\tb\n1\t2");
+    }
+
+    #[test]
+    fn plain_notes_from_older_files_stay_the_same_text() {
+        let note = "Shopping\neggs, 2 * milk\n\nC:\\path and 50% off!";
+        assert_eq!(plain_text(note), note);
+        assert_eq!(to_markdown(&parse(note)), note);
+        let indented = "Shopping\n  eggs\n    milk";
+        assert_eq!(to_markdown(&parse(indented)), indented);
+        assert_eq!(plain_text(indented), "Shopping\neggs\nmilk", "indentation is formatting, not text");
+    }
+
+    #[test]
+    fn word_count_counts_visible_words() {
+        assert_eq!(parse("**two words**\n- [ ] and three more").word_count(), 5);
+    }
+
+    #[test]
+    fn the_tree_serializes_to_json_for_agents_and_the_web_view() {
+        let text = parse("**b** [x]{color=red}");
+        let json = serde_json::to_string(&text).unwrap();
+        assert!(json.contains("\"color\":\"red\""), "{json}");
+        assert_eq!(serde_json::from_str::<RichText>(&json).unwrap(), text);
+    }
+}

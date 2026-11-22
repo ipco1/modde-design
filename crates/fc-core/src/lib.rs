@@ -22,6 +22,7 @@ pub mod project;
 pub mod project_info;
 pub mod query;
 pub mod remote;
+pub mod richtext;
 pub mod wall;
 pub mod workspace;
 
