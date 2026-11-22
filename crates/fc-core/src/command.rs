@@ -27,6 +27,7 @@ use crate::kinds::{
     self, AudioCommand, BookmarkCommand, CommentCommand, DrawingCommand, FileCommand, FontCommand, ImageStackCreate,
     ImageStackSplit, KanbanCommand, MapCommand, PageCommand, SwatchCommand, TableCommand, TodoCommand,
 };
+use crate::kinds::swatch::SwatchCreate;
 use crate::link::{Anchor, Arrowhead, Endpoint, LineStyle, Link, Routing};
 use crate::math::{V2, v2};
 use crate::model::{Document, Id, ItemKind, PathPoint, Rgba};
@@ -91,6 +92,7 @@ pub enum Command {
     Drawing(DrawingCommand),
     Comment(CommentCommand),
     Audio(AudioCommand),
+    SwatchCreate(SwatchCreate),
 }
 
 // ------------------------------------------------------------------ boards
@@ -517,6 +519,7 @@ impl Command {
             Drawing(c) => c.board(),
             Comment(c) => c.board(),
             Audio(c) => c.board(),
+            SwatchCreate(c) => c.board,
         })
     }
 
@@ -551,6 +554,7 @@ impl Command {
             | PathCreate(_) | ItemsDuplicate(_) | ItemsDelete(_) | ItemsReorder(_) | LinkCreate(_) | LinkUpdate(_)
             | LinkDelete(_) | Project(_) | Board(_) | LineCreate(_) | LinkStyle(_) | ImageStackCreate(_)
             | ImageStackSplit(_) => Vec::new(),
+            SwatchCreate(_) => Vec::new(),
         }
     }
 
@@ -579,6 +583,7 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
         }
         C::Project(project) => project_info::apply(ws, project),
         C::Board(board) => board::apply(ws, board, stamp),
+        C::SwatchCreate(create) => kinds::swatch::create(ws, create),
         C::BoardCreate(c) => board_create(ws, c),
         C::BoardRename(c) => {
             board(ws, c.board)?;
@@ -896,7 +901,8 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
         | C::ItemsDelete(_)
         | C::ItemUpdate(_)
         | C::Project(_)
-        | C::Board(_) => {
+        | C::Board(_)
+        | C::SwatchCreate(_) => {
             unreachable!("workspace-level command")
         }
     }

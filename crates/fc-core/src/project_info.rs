@@ -152,7 +152,7 @@ pub struct ProjectColorCreate {
     pub project: BoardId,
     /// `#RRGGBB`, `#RGB` or `#RRGGBBAA`.
     pub hex: String,
-    /// Default: the hex value.
+    /// Default: a readable name for the colour, such as "Royal Blue" (DR5.11.1).
     #[serde(default)]
     pub name: Option<String>,
     /// Show it in every colour picker of the project (Brand colours).
@@ -221,7 +221,8 @@ fn color_create(ws: &mut Workspace, create: &ProjectColorCreate) -> Result<Outco
         return Err(CommandError(format!("board {} does not exist", create.project)));
     }
     let id = ColorId(ws.alloc_id());
-    let name = create.name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| value.to_hex());
+    let automatic_name = || crate::color::names::readable_name(value).to_owned();
+    let name = create.name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(automatic_name);
     let color = ProjectColor { id, name, value, is_in_palette: create.is_in_palette };
     ws.project_info_mut(project).expect("project checked above").colors.push(color);
     Ok(Outcome { colors: vec![id], ..Default::default() })
@@ -264,7 +265,7 @@ mod tests {
     use crate::model::Rgba;
 
     #[test]
-    fn colours_get_workspace_unique_ids_and_default_to_their_hex_name() {
+    fn colours_get_workspace_unique_ids_and_default_to_a_readable_name() {
         let mut ws = Workspace::default();
         let project = ws.add_project("Manor");
         let create = ProjectColorCreate { project, hex: "#2563eb".into(), name: None, is_in_palette: true };
@@ -272,7 +273,7 @@ mod tests {
         let second = color_create(&mut ws, &create).unwrap().colors[0];
         assert_ne!(first, second);
         let color = ws.color(first).unwrap();
-        assert_eq!((color.name.as_str(), Rgba::from(color.value)), ("#2563EB", Rgba::rgb(0x25, 0x63, 0xEB)));
+        assert_eq!((color.name.as_str(), Rgba::from(color.value)), ("Royal Blue", Rgba::rgb(0x25, 0x63, 0xEB)));
         assert!(color_create(&mut ws, &ProjectColorCreate { hex: "blue".into(), ..create }).is_err());
     }
 
