@@ -9,10 +9,11 @@
 use crate::author::Stamp;
 use crate::board_settings::{self, BoardUpdate};
 use crate::command::{CommandError, Outcome, free_spot};
-use crate::link::Endpoint;
+use crate::ids::SyncGroupId;
+use crate::items::Clip;
+use crate::items::clip::{self, BoardCards, OutsideWall};
 use crate::math::V2;
 use crate::model::{Document, Id, Item, ItemKind};
-use crate::motion::Prop;
 use crate::wall;
 use crate::workspace::{BoardId, Workspace};
 use schemars::JsonSchema;
@@ -108,6 +109,8 @@ fn duplicate(ws: &mut Workspace, request: &BoardDuplicate, stamp: &Stamp) -> Res
 
     let subtree = subtree(ws, request.board);
     let new_ids: HashMap<BoardId, BoardId> = subtree.iter().map(|board| (*board, ws.alloc_id())).collect();
+    // Synced cards in the copy stay synced with each other, not with the originals (as a project duplicate does).
+    let mut new_groups: HashMap<SyncGroupId, SyncGroupId> = HashMap::new();
     for board in &subtree {
         let Some(mut copy) = ws.board(*board).cloned() else { continue };
         copy.id = new_ids[board];
@@ -127,6 +130,10 @@ fn duplicate(ws: &mut Workspace, request: &BoardDuplicate, stamp: &Stamp) -> Res
                 && let Some(new_board) = new_ids.get(board)
             {
                 *board = *new_board;
+            }
+            if let Some(group) = item.synced {
+                let fresh = *new_groups.entry(group).or_insert_with(|| SyncGroupId(ws.alloc_id()));
+                item.synced = Some(fresh);
             }
         }
         ws.boards.insert(copy.id, copy);
@@ -187,26 +194,34 @@ fn move_items(ws: &mut Workspace, request: &BoardMoveItems, stamp: &Stamp) -> Re
     if let Some(missing) = request.items.iter().find(|id| from_doc.item(**id).is_none()) {
         return error(format!("item {missing} does not exist on board {}", request.from));
     }
-    let moving = with_followers(from_doc, &request.items);
+    let moving = clip::with_followers(from_doc, &request.items, BoardCards::Carry);
     let moved_boards = board_cards(from_doc, &moving);
     if let Some(board) = moved_boards.iter().find(|board| ws.is_descendant(request.to, **board)) {
         return error(format!("can't move board {board} into itself or one of its boards"));
     }
 
     let from_doc = doc(ws, request.from)?;
-    let copies = Copies::of(from_doc, &moving);
+    let moved = Clip::of_items(from_doc, &moving);
     let target = doc(ws, request.to)?;
-    let offset = match request.at {
-        Some(at) => at - copies.center(),
-        None => free_spot(target) - copies.top_left(),
+    let offset = match (request.at, moved.center(), moved.top_left()) {
+        (Some(at), Some(center), _) => at - center,
+        (None, _, Some(top_left)) => free_spot(target) - top_left,
+        _ => return error("no items to move"),
     };
     let target = doc_mut(ws, request.to)?;
-    let outcome = copies.paste(target, offset, stamp);
+    let (pasted, links) = moved.paste(target, offset, OutsideWall::Leave);
+    // Moving is an edit: the items keep who created them.
+    let is_pasted: HashSet<Id> = pasted.iter().copied().collect();
+    for item in target.items.iter_mut().filter(|item| is_pasted.contains(&item.id)) {
+        item.edited = Some(stamp.clone());
+    }
     wall::layout(target);
+    let items = in_request_order(&request.items, &moving, &pasted);
 
     let source = doc_mut(ws, request.from)?;
     source.remove(&moving);
-    for item in source.items.iter_mut().filter(|item| item.parent.is_some_and(|wall| moving.contains(&wall))) {
+    let is_moved: HashSet<Id> = moving.iter().copied().collect();
+    for item in source.items.iter_mut().filter(|item| item.parent.is_some_and(|wall| is_moved.contains(&wall))) {
         item.parent = None;
     }
     wall::layout(source);
@@ -216,28 +231,17 @@ fn move_items(ws: &mut Workspace, request: &BoardMoveItems, stamp: &Stamp) -> Re
         }
     }
     stamp_source(ws, request.from, stamp);
-    Ok(outcome)
+    Ok(Outcome { items, links, ..Default::default() })
 }
 
-/// `items` plus what moves with them: the cards of moved walls and the drawings stuck to moved items, in that
-/// order after `items`.
-fn with_followers(doc: &Document, items: &[Id]) -> Vec<Id> {
-    let mut is_moving: HashSet<Id> = HashSet::new();
-    let mut all: Vec<Id> = items.iter().copied().filter(|id| is_moving.insert(*id)).collect();
-    for item in &doc.items {
-        let is_in_moved_wall = item.parent.is_some_and(|wall| is_moving.contains(&wall));
-        if is_in_moved_wall && is_moving.insert(item.id) {
-            all.push(item.id);
-        }
-    }
-    for item in &doc.items {
-        let ItemKind::Drawing(drawing) = &item.kind else { continue };
-        let is_stuck_to_moved = drawing.attached_to.is_some_and(|target| is_moving.contains(&target));
-        if is_stuck_to_moved && is_moving.insert(item.id) {
-            all.push(item.id);
-        }
-    }
-    all
+/// The new ids of a move in the request's order, then the followers (wall cards, stuck drawings) in board order.
+/// `moving` and `pasted` are the old and new ids, index for index.
+fn in_request_order(requested: &[Id], moving: &[Id], pasted: &[Id]) -> Vec<Id> {
+    let new_id: HashMap<Id, Id> = moving.iter().copied().zip(pasted.iter().copied()).collect();
+    let mut is_listed: HashSet<Id> = HashSet::new();
+    let requested_first = requested.iter().filter_map(|id| new_id.get(id).copied());
+    let followers = pasted.iter().copied();
+    requested_first.chain(followers).filter(|id| is_listed.insert(*id)).collect()
 }
 
 /// The boards whose cards are among `items`.
@@ -248,99 +252,6 @@ fn board_cards(doc: &Document, items: &[Id]) -> Vec<BoardId> {
         _ => None,
     };
     doc.items.iter().filter_map(card_board).collect()
-}
-
-/// Copies of moving items, their animation tracks and the links between them, taken from the source board.
-/// Like `items::Clip`, but a move carries board cards (a clip leaves them out, since a copy of a board's card would
-/// point at the same board) and keeps the request's order for the outcome.
-struct Copies {
-    /// In the order of the move request (requested items, then followers).
-    items: Vec<Item>,
-    tracks: Vec<crate::motion::Track>,
-    links: Vec<crate::link::Link>,
-}
-
-impl Copies {
-    fn of(doc: &Document, moving: &[Id]) -> Copies {
-        let by_id: HashMap<Id, &Item> = doc.items.iter().map(|item| (item.id, item)).collect();
-        let is_moving: HashSet<Id> = moving.iter().copied().collect();
-        let items = moving.iter().filter_map(|id| by_id.get(id).map(|item| (*item).clone())).collect();
-        let tracks = doc.timeline.tracks.iter().filter(|track| is_moving.contains(&track.item)).cloned().collect();
-        let ends_move = |end: &Endpoint| end.item_id().is_none_or(|item| is_moving.contains(&item));
-        let touches_moving = |link: &&crate::link::Link| {
-            [link.from, link.to].iter().any(|end| end.item_id().is_some_and(|item| is_moving.contains(&item)))
-        };
-        let links = doc
-            .links
-            .iter()
-            .filter(touches_moving)
-            .filter(|link| ends_move(&link.from) && ends_move(&link.to))
-            .cloned()
-            .collect();
-        Copies { items, tracks, links }
-    }
-
-    /// Bounds of the copies that aren't stacked in a wall (a wall places its own cards).
-    fn bounds(&self) -> (V2, V2) {
-        let mut free = self.items.iter().filter(|item| item.parent.is_none()).map(|item| item.transform.aabb());
-        let Some(first) = free.next() else { return (V2::ZERO, V2::ZERO) };
-        free.fold((first.min, first.max), |(min, max), bounds| (min.min(bounds.min), max.max(bounds.max)))
-    }
-
-    fn center(&self) -> V2 {
-        let (min, max) = self.bounds();
-        (min + max) * 0.5
-    }
-
-    fn top_left(&self) -> V2 {
-        self.bounds().0
-    }
-
-    /// Adds the copies to `doc`, shifted by `offset`, with new ids. Returns the new item and link ids.
-    fn paste(self, doc: &mut Document, offset: V2, stamp: &Stamp) -> Outcome {
-        let new_ids: HashMap<Id, Id> = self.items.iter().map(|item| (item.id, doc.alloc_id())).collect();
-        let mut outcome = Outcome::default();
-        for mut item in self.items {
-            item.id = new_ids[&item.id];
-            // A card whose wall stays behind leaves the wall.
-            item.parent = item.parent.and_then(|wall| new_ids.get(&wall).copied());
-            item.transform.pos = item.transform.pos + offset;
-            if let ItemKind::Drawing(drawing) = &mut item.kind {
-                drawing.attached_to = drawing.attached_to.and_then(|target| new_ids.get(&target).copied());
-            }
-            // Moving is an edit: the item keeps who created it.
-            item.edited = Some(stamp.clone());
-            outcome.items.push(item.id);
-            doc.items.push(item);
-        }
-        for mut track in self.tracks {
-            track.item = new_ids[&track.item];
-            let shift = match track.prop {
-                Prop::X => offset.x,
-                Prop::Y => offset.y,
-                _ => 0.0,
-            };
-            track.keys.iter_mut().for_each(|key| key.value += shift);
-            doc.timeline.tracks.push(track);
-        }
-        for mut link in self.links {
-            link.id = doc.alloc_id();
-            link.from = moved_end(link.from, &new_ids, offset);
-            link.to = moved_end(link.to, &new_ids, offset);
-            link.waypoints.iter_mut().for_each(|point| *point = *point + offset);
-            outcome.links.push(link.id);
-            doc.links.push(link);
-        }
-        outcome
-    }
-}
-
-/// A link end after the move: an item end points at the item's new id, a free point shifts with the items.
-fn moved_end(end: Endpoint, new_ids: &HashMap<Id, Id>, offset: V2) -> Endpoint {
-    match end {
-        Endpoint::Item { item, anchor } => Endpoint::Item { item: new_ids.get(&item).copied().unwrap_or(item), anchor },
-        Endpoint::Point { point } => Endpoint::Point { point: point + offset },
-    }
 }
 
 /// The source board of a move changed too: stamp it and its project. `command::apply` stamps the target.
@@ -487,6 +398,23 @@ mod tests {
     }
     fn duplicate(board: BoardId) -> Command {
         Command::Board(BoardCommand::Duplicate(BoardDuplicate { board, at: None }))
+    }
+
+    #[test]
+    fn synced_cards_in_a_duplicated_board_stay_synced_with_each_other_not_with_the_originals() {
+        let (mut ws, _, cellar) = two_boards();
+        let note = create(&mut ws, cellar, ItemKind::Note { text: "fog".into() }, V2::ZERO, None);
+        let group = crate::ids::SyncGroupId(ws.alloc_id());
+        for item in &mut ws.board_mut(cellar).unwrap().doc.items {
+            item.synced = Some(group);
+        }
+        let twin = create(&mut ws, cellar, ItemKind::Note { text: "fog".into() }, v2(400.0, 0.0), None);
+        ws.board_mut(cellar).unwrap().doc.item_mut(twin).unwrap().synced = Some(group);
+        let copy = run(&mut ws, duplicate(cellar)).boards[0];
+        let copied = &ws.board(copy).unwrap().doc;
+        let groups: Vec<_> = [note, twin].iter().map(|id| copied.item(*id).unwrap().synced).collect();
+        assert_eq!(groups[0], groups[1]);
+        assert_ne!(groups[0], Some(group));
     }
 
     #[test]

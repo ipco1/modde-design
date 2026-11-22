@@ -5,7 +5,9 @@
 //! links between them. [`Clip::paste`] adds them to a board with fresh ids, all shifted by the same offset, so they
 //! keep their positions relative to each other on any board.
 //!
-//! Board cards are never in a clip: a board has exactly one card, so a copy of it would point at the same board.
+//! Board cards are never in a copied clip: a board has exactly one card, so a copy of it would point at the same
+//! board. Moving items to another board (`board::MoveItems`) takes a clip that keeps them ([`BoardCards::Carry`]),
+//! since the card itself moves.
 
 use crate::link::{Endpoint, Link};
 use crate::math::V2;
@@ -30,6 +32,15 @@ pub struct Clip {
     pub tracks: Vec<Track>,
 }
 
+/// Whether a clip takes board cards.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BoardCards {
+    /// Left out (copy, cut, duplicate, synced copy).
+    Skip,
+    /// Taken (a move to another board: the card and its board go together).
+    Carry,
+}
+
 /// What happens to a card whose wall isn't in the clip.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum OutsideWall {
@@ -43,7 +54,12 @@ impl Clip {
     /// Copies of `items`, the cards of copied walls and the drawings stuck to copied items. Board cards and
     /// missing ids are left out.
     pub fn copy(doc: &Document, items: &[Id]) -> Clip {
-        let ids = with_followers(doc, items);
+        Clip::of_items(doc, &with_followers(doc, items, BoardCards::Skip))
+    }
+
+    /// Copies of exactly `ids` (followers already added, see [`with_followers`]), in board order, with their tracks
+    /// and the links between them.
+    pub(crate) fn of_items(doc: &Document, ids: &[Id]) -> Clip {
         let is_copied: HashSet<Id> = ids.iter().copied().collect();
         let clip_items = doc.items.iter().filter(|item| is_copied.contains(&item.id)).cloned().collect();
         let tracks = doc.timeline.tracks.iter().filter(|track| is_copied.contains(&track.item)).cloned().collect();
@@ -142,11 +158,11 @@ impl Clip {
     }
 }
 
-/// `items` (in board order) plus the cards of copied walls and the drawings stuck to copied items. Board cards and
-/// missing ids are left out.
-pub(crate) fn with_followers(doc: &Document, items: &[Id]) -> Vec<Id> {
+/// `items` (in board order) plus the cards of copied walls and the drawings stuck to copied items. Missing ids are
+/// left out, and board cards too unless `board_cards` carries them.
+pub(crate) fn with_followers(doc: &Document, items: &[Id], board_cards: BoardCards) -> Vec<Id> {
     let asked: HashSet<Id> = items.iter().copied().collect();
-    let is_board_card = |item: &Item| matches!(item.kind, ItemKind::BoardRef { .. });
+    let is_board_card = |item: &Item| board_cards == BoardCards::Skip && matches!(item.kind, ItemKind::BoardRef { .. });
     let mut copied: HashSet<Id> =
         doc.items.iter().filter(|item| asked.contains(&item.id) && !is_board_card(item)).map(|item| item.id).collect();
     for item in &doc.items {
