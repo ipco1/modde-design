@@ -11,8 +11,8 @@
 use crate::canvas::CanvasState;
 use crate::media::MediaCache;
 use crate::tool::Tool;
-use crate::{breadcrumb, canvas, demo, import, inspector, projects, remote, story, theme, toolbar};
-use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
+use crate::{breadcrumb, canvas, demo, import, inspector, projects, remote, shortcuts, story, theme, toolbar};
+use eframe::egui;
 use fc_core::{BoardId, Command, CommandError, Document, History, Id, Outcome, Workspace, command, project};
 use std::path::PathBuf;
 
@@ -243,72 +243,9 @@ impl FrankApp {
 
     pub fn set_tool(&mut self, tool: Tool) {
         if self.tool == Tool::Pen && tool != Tool::Pen {
-            canvas::finish_pen(self, false);
+            canvas::finish_pen(self, canvas::PathEnd::Open);
         }
         self.tool = tool;
-    }
-
-    fn shortcuts(&mut self, ctx: &egui::Context) {
-        let cmd = |k| KeyboardShortcut::new(Modifiers::COMMAND, k);
-        let cmd_shift = |k| KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, k);
-        let (redo, undo, save, dup, up) = ctx.input_mut(|i| {
-            (
-                i.consume_shortcut(&cmd_shift(Key::Z)) || i.consume_shortcut(&cmd(Key::Y)),
-                i.consume_shortcut(&cmd(Key::Z)),
-                i.consume_shortcut(&cmd(Key::S)),
-                i.consume_shortcut(&cmd(Key::D)),
-                i.consume_shortcut(&KeyboardShortcut::new(Modifiers::ALT, Key::ArrowUp)),
-            )
-        });
-        if save {
-            self.save();
-        }
-        if ctx.egui_wants_keyboard_input() {
-            return;
-        }
-        if redo {
-            self.redo();
-        }
-        if undo {
-            self.undo();
-        }
-        if dup {
-            self.duplicate_selection();
-        }
-        if up {
-            self.go_up();
-        }
-        let (del, esc, enter, fit, plain) = ctx.input(|i| {
-            let plain = i.modifiers.is_none();
-            (
-                i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace),
-                i.key_pressed(Key::Escape),
-                i.key_pressed(Key::Enter),
-                i.modifiers.shift && i.key_pressed(Key::Num1),
-                plain,
-            )
-        });
-        if plain {
-            for info in crate::tool::TOOLS {
-                if ctx.input(|i| i.key_pressed(info.key)) {
-                    self.set_tool(info.tool);
-                }
-            }
-        }
-        if del {
-            self.delete_selection();
-        }
-        if enter || esc {
-            if self.tool == Tool::Pen && !self.canvas.pen.is_empty() {
-                canvas::finish_pen(self, false);
-            } else if esc {
-                self.sel.clear();
-                self.set_tool(Tool::Select);
-            }
-        }
-        if fit {
-            self.canvas.fit_requested = true;
-        }
     }
 
     /// Records an undo step and autosaves when the user is at rest.
@@ -329,7 +266,7 @@ impl eframe::App for FrankApp {
         let ctx = ui.ctx().clone();
         // Canvas colour behind the floating islands (no dark strips in the panel margins).
         ui.painter().rect_filled(ui.max_rect(), 0.0, theme::CANVAS_BG);
-        self.shortcuts(&ctx);
+        shortcuts::handle(self, &ctx);
         import::handle_os_drops(self, &ctx);
         remote::poll(self, &ctx);
 

@@ -752,14 +752,24 @@ fn pen_add_point(app: &mut FrankApp, w: V2, screen: Pos2, rect: Rect) -> bool {
         && app.canvas.pen.len() >= 2
         && cam.to_screen(rect, first.p).distance(screen) < 10.0
     {
-        finish_pen(app, true);
+        finish_pen(app, PathEnd::Closed);
         return true;
     }
     app.canvas.pen.push(PathPoint { p: w, handle: V2::ZERO });
     false
 }
 
-pub fn finish_pen(app: &mut FrankApp, closed: bool) {
+/// How a pen path ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PathEnd {
+    /// An open line.
+    Open,
+    /// Back to the first point; the command gives closed paths a fill.
+    Closed,
+}
+
+pub fn finish_pen(app: &mut FrankApp, end: PathEnd) {
+    let closed = end == PathEnd::Closed;
     let points = std::mem::take(&mut app.canvas.pen);
     // Fewer than 2 points is not a path; leaving the Pen tool then just drops them (no error).
     if points.len() < 2 {
