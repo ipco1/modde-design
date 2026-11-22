@@ -14,7 +14,7 @@ const PNG_1X1: [u8; 67] = [
     0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
 ];
 
-const ALL_TOOLS: [&str; 91] = [
+const ALL_TOOLS: [&str; 94] = [
     "project_create", "board_create", "board_rename", "board_delete", "board_move", "item_create", "path_create",
     "item_update", "item_transform", "items_move", "item_style", "items_duplicate", "items_delete", "items_reorder",
     "wall_insert", "wall_detach", "link_create", "link_update", "link_delete", "key_set", "key_remove",
@@ -40,6 +40,8 @@ const ALL_TOOLS: [&str; 91] = [
     "audio_update",
     // Web: URLs, link and map previews.
     "url_add", "bookmark_preview_fetch", "map_preview_fetch",
+    // Files, video frames.
+    "file_import", "file_export", "video_frame_grab",
 ];
 
 struct T {

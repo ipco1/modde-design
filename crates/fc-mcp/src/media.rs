@@ -79,7 +79,7 @@ pub struct Imported {
 }
 
 impl MediaFile {
-    fn name(&self) -> String {
+    pub(crate) fn name(&self) -> String {
         match self {
             MediaFile::Path { path } => {
                 let p = std::path::Path::new(path);
@@ -112,6 +112,7 @@ impl MediaFile {
         let asset = res.map_err(|e| match e {
             AssetError::Unsupported(_) => "not an image, GIF or video".to_owned(),
             AssetError::Io(e) => e.to_string(),
+            too_large @ AssetError::TooLarge { .. } => too_large.to_string(),
         })?;
         Ok((asset, None))
     }

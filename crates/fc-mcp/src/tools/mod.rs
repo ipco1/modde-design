@@ -26,6 +26,7 @@ mod project;
 mod swatch;
 mod table;
 mod todo;
+mod video;
 
 use crate::Server;
 use fc_core::command::Command;
@@ -96,6 +97,7 @@ pub fn tools() -> Vec<Tool> {
         drawing::tools(),
         comment::tools(),
         audio::tools(),
+        video::tools(),
     ];
     families.into_iter().flatten().collect()
 }

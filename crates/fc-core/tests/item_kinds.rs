@@ -43,7 +43,7 @@ fn every_kind(color: ColorId, font: FontId) -> Vec<ItemKind> {
             location: Some(GeoPoint { latitude: 51.5, longitude: -0.12 }),
             view: Some("map.png".into()),
         }),
-        ItemKind::File(Attachment { asset: None, file_name: "script.pdf".into(), size_bytes: 0 }),
+        ItemKind::File(Attachment { asset: None, file_name: "script.pdf".into(), size_bytes: 0, preview_page: 0 }),
         ItemKind::ImageStack(ImageStack {
             images: vec![StackImage {
                 asset: "a.png".into(),

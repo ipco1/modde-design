@@ -13,6 +13,7 @@
 //! ends it when the user makes a change in between.
 
 mod base64;
+pub mod files;
 pub mod media;
 pub mod store;
 pub mod tools;
