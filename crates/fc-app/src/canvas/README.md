@@ -27,7 +27,8 @@ Every model change still goes through `app.dispatch(Command)` (MCP parity skill)
    everything else: outline radius, double-click, inline editor, connect branching, aspect lock on resize, and the
    inspector's Content section plus its text-colour and W/H rows.
 2. Add `mod <kind>;` in `cards/mod.rs` and one arm in `cards::card`. The match is exhaustive, so a new `ItemKind`
-   doesn't compile until it has an arm. Until the card exists, map the kind to `placeholder::PlaceholderCard`.
+   doesn't compile until it has an arm. Until the card is built, its methods call the `placeholder` helpers (every
+   DR5 kind already has such a file: `page.rs`, `todo.rs`, ...; build the kind's card there).
 3. If the user creates it from the canvas, add a tool or a menu entry (below), with a create function in `create.rs`
    that dispatches `ItemCreate` or the kind's own command.
 
@@ -48,7 +49,8 @@ while a text field has the keyboard.
 ## Add a context-menu entry
 
 In `menu.rs`, add an `AddEntry { label, add }` to a section of `ADD_SECTIONS` to create something at the clicked
-point, or a new inner slice for a new section (a line separates sections). For the selection, write a
+point, or a new inner slice for a new section (a line separates sections). An item kind's entries go in its card
+file's `ADD` slice instead; `cards::ADD_ENTRIES` collects them into the last section. For the selection, write a
 `SelectionSection` function and list it in `SELECTION_SECTIONS`.
 
 ## Add an overlay

@@ -3,8 +3,10 @@
 //!
 //! To add entries for the selection: write a [`SelectionSection`] and list it in [`SELECTION_SECTIONS`].
 //! To add something the menu creates: add an [`AddEntry`] to a section of [`ADD_SECTIONS`], or a new section
-//! (sections are separated by a line).
+//! (sections are separated by a line). An item kind lists its entries in its own card file (`cards/<kind>.rs`,
+//! `ADD`); they show together in a last section.
 
+use super::cards;
 use super::create::{TextItem, add_board, add_wall, create_text_item};
 use super::emit;
 use crate::app::FrankApp;
@@ -17,7 +19,13 @@ use std::ops::ControlFlow;
 pub type SelectionSection = fn(&mut FrankApp, &mut egui::Ui) -> ControlFlow<()>;
 
 /// Shown when something is selected, in this order, with no line between them.
-const SELECTION_SECTIONS: &[SelectionSection] = &[open_board, duplicate, reorder, delete];
+// One section per line, so features built in parallel add lines without touching each other's.
+const SELECTION_SECTIONS: &[SelectionSection] = &[
+    open_board,
+    duplicate,
+    reorder,
+    delete,
+];
 
 /// An entry that adds something at the clicked point (world units).
 pub struct AddEntry {
@@ -55,14 +63,24 @@ pub fn show(app: &mut FrankApp, response: &egui::Response) {
             if index > 0 {
                 ui.separator();
             }
-            for entry in *section {
-                if ui.button(entry.label).clicked() {
-                    ui.close();
-                    (entry.add)(app, point);
-                }
-            }
+            add_buttons(app, ui, section.iter(), point);
+        }
+        let mut kind_entries = cards::ADD_ENTRIES.iter().flat_map(|entries| entries.iter()).peekable();
+        if kind_entries.peek().is_some() {
+            ui.separator();
+            add_buttons(app, ui, kind_entries, point);
         }
     });
+}
+
+/// One button per entry; a click closes the menu and adds at `point` (world units).
+fn add_buttons<'a>(app: &mut FrankApp, ui: &mut egui::Ui, entries: impl Iterator<Item = &'a AddEntry>, point: V2) {
+    for entry in entries {
+        if ui.button(entry.label).clicked() {
+            ui.close();
+            (entry.add)(app, point);
+        }
+    }
 }
 
 /// "Open", for a single selected board card.

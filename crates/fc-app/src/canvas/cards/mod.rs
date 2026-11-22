@@ -5,14 +5,27 @@
 //! exhaustive, so a new `ItemKind` doesn't compile until it has one). Every method but `paint` has a default, so
 //! a card only writes what it does differently: an inline editor, a double-click, the inspector's Content section.
 
+mod audio;
 mod board;
+mod bookmark;
+mod comment;
+mod drawing;
+mod file;
+mod font;
+mod image_stack;
+mod kanban;
+mod map;
 mod media;
 mod note;
+mod page;
 mod path;
 mod placeholder;
 mod scene;
 mod shapes;
+mod swatch;
+mod table;
 mod text;
+mod todo;
 mod wall;
 
 pub use wall::{MIN_WALL_WIDTH, is_wall_item};
@@ -27,6 +40,24 @@ use eframe::egui::{self, Color32, Painter, Rect, Stroke};
 use fc_core::{BoardId, Command, Id, Item, ItemKind, Transform, V2, Workspace, command};
 use std::collections::{HashMap, HashSet};
 
+/// Each card file's context menu entries (its `ADD`), shown together as one menu section. A kind adds its entries
+/// in its own file, so kinds built in parallel don't edit the same lines.
+pub const ADD_ENTRIES: [&[super::menu::AddEntry]; 13] = [
+    page::ADD,
+    bookmark::ADD,
+    map::ADD,
+    file::ADD,
+    image_stack::ADD,
+    swatch::ADD,
+    font::ADD,
+    todo::ADD,
+    table::ADD,
+    kanban::ADD,
+    drawing::ADD,
+    comment::ADD,
+    audio::ADD,
+];
+
 /// The card for an item kind.
 pub fn card(kind: &ItemKind) -> &'static dyn Card {
     match kind {
@@ -39,20 +70,19 @@ pub fn card(kind: &ItemKind) -> &'static dyn Card {
         ItemKind::Media { .. } => &media::MediaCard,
         ItemKind::Wall { .. } => &wall::WallCard,
         ItemKind::BoardRef { .. } => &board::BoardCard,
-        // ponytail: the kinds below draw a placeholder card until each gets its own card file.
-        ItemKind::Page(_) => &placeholder::PlaceholderCard,
-        ItemKind::Bookmark(_) => &placeholder::PlaceholderCard,
-        ItemKind::Map(_) => &placeholder::PlaceholderCard,
-        ItemKind::File(_) => &placeholder::PlaceholderCard,
-        ItemKind::ImageStack(_) => &placeholder::PlaceholderCard,
-        ItemKind::Swatch(_) => &placeholder::PlaceholderCard,
-        ItemKind::Font(_) => &placeholder::PlaceholderCard,
-        ItemKind::Todo(_) => &placeholder::PlaceholderCard,
-        ItemKind::Table(_) => &placeholder::PlaceholderCard,
-        ItemKind::Kanban(_) => &placeholder::PlaceholderCard,
-        ItemKind::Drawing(_) => &placeholder::PlaceholderCard,
-        ItemKind::Comment(_) => &placeholder::PlaceholderCard,
-        ItemKind::Audio(_) => &placeholder::PlaceholderCard,
+        ItemKind::Page(_) => &page::PageCard,
+        ItemKind::Bookmark(_) => &bookmark::BookmarkCard,
+        ItemKind::Map(_) => &map::MapCard,
+        ItemKind::File(_) => &file::FileCard,
+        ItemKind::ImageStack(_) => &image_stack::ImageStackCard,
+        ItemKind::Swatch(_) => &swatch::SwatchCard,
+        ItemKind::Font(_) => &font::FontCard,
+        ItemKind::Todo(_) => &todo::TodoCard,
+        ItemKind::Table(_) => &table::TableCard,
+        ItemKind::Kanban(_) => &kanban::KanbanCard,
+        ItemKind::Drawing(_) => &drawing::DrawingCard,
+        ItemKind::Comment(_) => &comment::CommentCard,
+        ItemKind::Audio(_) => &audio::AudioCard,
     }
 }
 
