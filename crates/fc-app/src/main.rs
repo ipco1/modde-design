@@ -12,6 +12,7 @@ mod icons;
 mod import;
 mod inspector;
 mod media;
+mod net;
 mod page_editor;
 mod projects;
 mod remote;
@@ -21,6 +22,7 @@ mod story;
 mod theme;
 mod tool;
 mod toolbar;
+mod web;
 
 use eframe::egui;
 

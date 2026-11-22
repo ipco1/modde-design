@@ -114,6 +114,7 @@ fn double_click(app: &mut FrankApp, point: V2) {
             app.canvas.start_editing(id, field);
         }
         DoubleClick::OpenBoard(board) => app.open_board(board),
+        DoubleClick::OpenLink => crate::web::open_link(app, id),
         DoubleClick::AddNote => create_text_item(app, TextItem::Note, point),
     }
 }

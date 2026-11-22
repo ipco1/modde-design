@@ -27,6 +27,7 @@ mod table;
 mod text;
 mod todo;
 mod wall;
+mod web;
 
 pub use wall::{MIN_WALL_WIDTH, is_wall_item};
 /// An entry of a card's `ADD` slice.
@@ -154,6 +155,8 @@ pub enum DoubleClick {
     Edit(Field),
     /// Open the board the card shows.
     OpenBoard(BoardId),
+    /// Open the card's web link in the browser (link and map cards).
+    OpenLink,
     /// Add a note at the click point (inside a wall, it stacks there).
     AddNote,
 }
@@ -196,6 +199,8 @@ pub struct CardPaint<'a> {
     pub skeleton: Color32,
     /// Set by a card that is still loading, so the frame asks for another repaint.
     pub is_loading: bool,
+    /// Link and map cards whose preview is being fetched (board, item); they show a skeleton.
+    pub fetching: &'a HashSet<(BoardId, Id)>,
 }
 
 /// One item to paint.

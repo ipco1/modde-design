@@ -18,7 +18,7 @@ use crate::shortcuts::{Binding, Keys, Scope, command, command_shift};
 use crate::tool::Tool;
 use crate::{
     boards, breadcrumb, canvas, clipboard, dashboard, demo, import, inspector, page_editor, projects, remote,
-    shortcuts, story, theme, toolbar,
+    shortcuts, story, theme, toolbar, web,
 };
 use eframe::egui::{self, Key};
 use fc_core::{
@@ -73,6 +73,7 @@ pub struct FrankApp {
     pub media: MediaCache,
     pub projects_ui: projects::ProjectsState,
     pub import_ui: import::ImportState,
+    pub web: web::WebState,
     #[expect(dead_code, reason = "empty until phase 2 fills the area; its entry reads it")]
     pub dashboard_ui: dashboard::DashboardState,
     #[expect(dead_code, reason = "empty until phase 2 fills the area; its entry reads it")]
@@ -119,6 +120,7 @@ impl FrankApp {
             canvas: CanvasState::default(),
             projects_ui: projects::ProjectsState::default(),
             import_ui: import::ImportState::default(),
+            web: web::WebState::default(),
             dashboard_ui: dashboard::DashboardState::default(),
             boards_ui: boards::BoardsState::default(),
             clipboard_ui: clipboard::ClipboardState::default(),
@@ -359,6 +361,7 @@ impl eframe::App for FrankApp {
         dashboard::show(self, &ctx);
         boards::show(self, &ctx);
         page_editor::show(self, &ctx);
+        web::show(self, &ctx);
         self.media.end_frame();
         self.at_rest(&ctx);
     }

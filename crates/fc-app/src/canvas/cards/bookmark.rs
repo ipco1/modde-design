@@ -1,27 +1,255 @@
-//! The DR5.4 link card and web embeds. Draws the placeholder until this kind's card is built.
-// ponytail: placeholder look and inspector; this file is where the kind's card gets built.
+//! The link card (DR5.4) and the web video card (DR5.8.1), as in v3's mood board: the preview picture on top,
+//! then the title, the description and the site with its icon. The height follows what it shows; the user sets
+//! the width. A double-click opens the link in the browser.
+//!
+//! While the preview is being fetched (`CardPaint::fetching`) the picture area is a skeleton. A web video shows
+//! its thumbnail with a play disc.
+// ponytail: web videos can't play inside egui; the card shows the thumbnail and opens the browser.
 
-use super::{Card, CardPaint, CardView, placeholder};
+use super::web::{self, Picture, PictureState};
+use super::{Card, CardPaint, CardView, DoubleClick};
 use crate::canvas::menu::AddEntry;
-use eframe::egui;
-use fc_core::{BoardId, Command, Item, V2};
+use crate::canvas::paint::{CARD_RADIUS, Fonts, Geo, MUTED, SKELETON, card, radius, radius_top};
+use crate::icons::Icon;
+use crate::theme;
+use crate::web::{Purpose, WebRequest};
+use eframe::egui::{self, Color32, Vec2, vec2};
+use fc_core::kinds::{Bookmark, BookmarkCommand, bookmark::BookmarkUpdate};
+use fc_core::{BoardId, Command, Item, ItemKind, V2, v2};
 
-/// Context menu entries that add this kind at the clicked point (none yet).
-pub const ADD: &[AddEntry] = &[];
+/// Context menu and toolbar entry: asks for a URL, which becomes the right card.
+pub const ADD: &[AddEntry] = &[AddEntry {
+    label: "Add link…",
+    icon: Icon::Link,
+    add: |app, point| crate::web::ask_url(app, point, Purpose::Link),
+}];
+
+/// Inner padding of the text area (world units).
+const PAD: f32 = 12.0;
+const TITLE_FONT: f32 = 13.0;
+const DESCRIPTION_FONT: f32 = 12.0;
+const SITE_FONT: f32 = 11.0;
+const TITLE_ROWS: usize = 2;
+const DESCRIPTION_ROWS: usize = 2;
+/// Space between the title and the description, and above the site row (world units).
+const TEXT_GAP: f32 = 4.0;
+const SITE_GAP: f32 = 8.0;
+/// The site icon and the gap after it (world units).
+const SITE_ICON: f32 = 14.0;
+const SITE_ICON_GAP: f32 = 6.0;
+/// Height / width of the picture area while its size is unknown (a video thumbnail's 16:9).
+const DEFAULT_PICTURE_RATIO: f32 = 9.0 / 16.0;
+/// The picture area keeps between a wide banner and a tall portrait, whatever the image is.
+const MIN_PICTURE_RATIO: f32 = 0.25;
+const MAX_PICTURE_RATIO: f32 = 1.5;
+/// Play disc on a web video (world units).
+const PLAY_DISC: f32 = 44.0;
+const PLAY_ICON: f32 = 22.0;
+/// The link icon on a picture that failed to load (world units).
+const BROKEN_ICON: f32 = 24.0;
 
 pub struct BookmarkCard;
 
 impl Card for BookmarkCard {
     fn paint(&self, paint: &mut CardPaint<'_>, view: &CardView<'_>) -> Option<V2> {
-        placeholder::paint(paint, view);
-        None
+        let ItemKind::Bookmark(bookmark) = &view.item.kind else { return None };
+        let geo = view.geo;
+        let size = view.transform.size;
+        let is_fetching = paint.fetching.contains(&(paint.board, view.item.id));
+        let is_hovered = paint.hovered == Some(view.item.id);
+        card(paint.painter, geo, Color32::WHITE);
+
+        let picture_height = picture_height(paint, bookmark, is_fetching, size.x);
+        let shows_text = bookmark.shows_text || picture_height <= 0.0;
+        if picture_height > 0.0 {
+            let corner = CARD_RADIUS * geo.scale;
+            let corners = if shows_text { radius_top(corner) } else { radius(corner) };
+            let area = PictureArea { size: vec2(size.x, picture_height), corners };
+            paint_picture_area(paint, geo, bookmark, &area, is_fetching, is_hovered);
+        }
+        if !shows_text {
+            return resized(size, picture_height);
+        }
+        if !geo.shows_text(SITE_FONT) {
+            return None;
+        }
+        let text_height = paint_text(paint, geo, bookmark, picture_height, is_hovered);
+        resized(size, picture_height + text_height)
     }
 
     fn outline_radius(&self) -> f32 {
-        placeholder::OUTLINE_RADIUS
+        CARD_RADIUS
     }
 
-    fn inspector(&self, ui: &mut egui::Ui, item: &Item, _board: BoardId, _edits: &mut Vec<Command>) {
-        placeholder::inspector(ui, item);
+    fn double_click(&self, _item: &Item, _local: V2, _size: V2) -> DoubleClick {
+        DoubleClick::OpenLink
     }
+
+    fn is_size_editable(&self) -> bool {
+        false
+    }
+
+    fn inspector(&self, ui: &mut egui::Ui, item: &Item, board: BoardId, edits: &mut Vec<Command>) {
+        let ItemKind::Bookmark(bookmark) = &item.kind else { return };
+        let update = || BookmarkUpdate { board, item: item.id, ..Default::default() };
+        let mut push = |update: BookmarkUpdate| edits.push(Command::Bookmark(BookmarkCommand::Update(update)));
+
+        ui.label("Link");
+        if let Some(url) = web::url_field(ui, item.id, &bookmark.url) {
+            push(BookmarkUpdate { url: Some(url), ..update() });
+            crate::web::request(ui.ctx(), WebRequest::Refresh { board, item: item.id });
+        }
+        let mut title = bookmark.title.clone();
+        let title_field = egui::TextEdit::singleline(&mut title).hint_text("Title").desired_width(f32::INFINITY);
+        if ui.add(title_field).changed() {
+            push(BookmarkUpdate { title: Some(title), ..update() });
+        }
+        let mut description = bookmark.description.clone();
+        let description_field = egui::TextEdit::multiline(&mut description)
+            .hint_text("Description")
+            .desired_rows(2)
+            .desired_width(f32::INFINITY);
+        if ui.add(description_field).changed() {
+            push(BookmarkUpdate { description: Some(description), ..update() });
+        }
+        let mut shows_image = bookmark.shows_image;
+        if ui.checkbox(&mut shows_image, "Show image").changed() {
+            push(BookmarkUpdate { shows_image: Some(shows_image), ..update() });
+        }
+        let mut shows_text = bookmark.shows_text;
+        if ui.checkbox(&mut shows_text, "Show text").changed() {
+            push(BookmarkUpdate { shows_text: Some(shows_text), ..update() });
+        }
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Open").clicked() {
+                ui.ctx().open_url(egui::OpenUrl::new_tab(&bookmark.url));
+            }
+            if ui.button("Refresh preview").clicked() {
+                crate::web::request(ui.ctx(), WebRequest::Refresh { board, item: item.id });
+            }
+            if ui.button("Choose image…").clicked() {
+                crate::web::request(ui.ctx(), WebRequest::ChooseImage { board, item: item.id });
+            }
+            if ui.add_enabled(bookmark.image.is_some(), egui::Button::new("Remove image")).clicked() {
+                push(BookmarkUpdate { image: Some(None), ..update() });
+            }
+        });
+    }
+}
+
+/// The card's height when the content asks for another one.
+fn resized(size: V2, content_height: f32) -> Option<V2> {
+    let height = web::snapped(content_height.max(PAD * 2.0 + SITE_ICON));
+    if (height - size.y).abs() > 0.5 { Some(v2(size.x, height)) } else { None }
+}
+
+/// Height of the picture area for a card `width` wide: the user's ratio, else the image's, else 16:9 while a
+/// preview or thumbnail is on its way. 0 when there is no picture to show.
+fn picture_height(paint: &mut CardPaint<'_>, bookmark: &Bookmark, is_fetching: bool, width: f32) -> f32 {
+    if !bookmark.shows_image {
+        return 0.0;
+    }
+    let ratio = match (&bookmark.image, bookmark.aspect_ratio) {
+        (Some(_), Some(width_over_height)) => 1.0 / width_over_height,
+        (Some(asset), None) => match web::natural_size(paint, asset) {
+            Some(natural) => natural.y / natural.x,
+            None => DEFAULT_PICTURE_RATIO,
+        },
+        (None, _) if is_fetching || bookmark.embed.is_some() => DEFAULT_PICTURE_RATIO,
+        (None, _) => return 0.0,
+    };
+    width * ratio.clamp(MIN_PICTURE_RATIO, MAX_PICTURE_RATIO)
+}
+
+/// The picture area's box and corners.
+struct PictureArea {
+    size: Vec2,
+    corners: egui::CornerRadius,
+}
+
+fn paint_picture_area(
+    paint: &mut CardPaint<'_>,
+    geo: &Geo,
+    bookmark: &Bookmark,
+    area: &PictureArea,
+    is_fetching: bool,
+    is_hovered: bool,
+) {
+    let state = match &bookmark.image {
+        Some(asset) => {
+            let picture = Picture { asset, min: Vec2::ZERO, size: area.size, corners: area.corners };
+            web::paint_picture(paint, geo, &picture, is_hovered)
+        }
+        None if is_fetching => PictureState::Loading,
+        None => PictureState::Failed,
+    };
+    let painter = paint.painter;
+    match state {
+        PictureState::Shown => {}
+        PictureState::Loading => {
+            geo.fill(painter, Vec2::ZERO, area.size, area.corners, paint.skeleton);
+            paint.is_loading = true;
+        }
+        PictureState::Failed => {
+            geo.fill(painter, Vec2::ZERO, area.size, area.corners, SKELETON);
+            if bookmark.embed.is_none() {
+                geo.icon(painter, Icon::Link, area.size * 0.5, BROKEN_ICON, MUTED);
+            }
+        }
+    }
+    if bookmark.embed.is_some() {
+        let center = area.size * 0.5;
+        let disc = Vec2::splat(PLAY_DISC);
+        let disc_color = Color32::from_black_alpha(150);
+        geo.fill(painter, center - disc * 0.5, disc, radius(PLAY_DISC * 0.5 * geo.scale), disc_color);
+        geo.icon(painter, Icon::Play, center, PLAY_ICON, Color32::WHITE);
+    }
+}
+
+/// Paints the title, description and site row under the picture. Returns the text area's height (world units).
+fn paint_text(paint: &mut CardPaint<'_>, geo: &Geo, bookmark: &Bookmark, top: f32, is_hovered: bool) -> f32 {
+    let painter = paint.painter;
+    let fonts: &Fonts = paint.fonts;
+    let width = geo.size.x - PAD * 2.0;
+    let mut y = top + PAD;
+    let title_font = fonts.strong(TITLE_FONT);
+    let title = web::wrapped(painter, geo, bookmark.shown_title(), title_font, theme::TEXT, width, TITLE_ROWS);
+    let title_height = web::height_of(&title, geo);
+    web::paint_galley(painter, geo, title, vec2(PAD, y));
+    y += title_height;
+    if !bookmark.description.is_empty() {
+        let font = fonts.regular(DESCRIPTION_FONT);
+        let description = web::wrapped(painter, geo, &bookmark.description, font, MUTED, width, DESCRIPTION_ROWS);
+        y += TEXT_GAP;
+        let description_height = web::height_of(&description, geo);
+        web::paint_galley(painter, geo, description, vec2(PAD, y));
+        y += description_height;
+    }
+    y += SITE_GAP;
+    paint_site_row(paint, geo, bookmark, y, is_hovered);
+    y + SITE_ICON + PAD - top
+}
+
+/// The site's icon (or a globe) and its name: the domain, or the video provider.
+fn paint_site_row(paint: &mut CardPaint<'_>, geo: &Geo, bookmark: &Bookmark, top: f32, is_hovered: bool) {
+    let icon_min = vec2(PAD, top);
+    let icon_size = Vec2::splat(SITE_ICON);
+    let favicon_state = bookmark.favicon.as_deref().map(|asset| {
+        let corners = radius(2.0 * geo.scale);
+        let picture = Picture { asset, min: icon_min, size: icon_size, corners };
+        web::paint_picture(paint, geo, &picture, is_hovered)
+    });
+    let painter = paint.painter;
+    if !matches!(favicon_state, Some(PictureState::Shown)) {
+        geo.icon(painter, Icon::Globe, icon_min + icon_size * 0.5, SITE_ICON, MUTED);
+    }
+    let site = match &bookmark.embed {
+        Some(embed) => embed.provider_name(),
+        None => bookmark.domain.as_str(),
+    };
+    let text_left = PAD + SITE_ICON + SITE_ICON_GAP;
+    let font = paint.fonts.regular(SITE_FONT);
+    let galley = web::wrapped(painter, geo, site, font, MUTED, geo.size.x - text_left - PAD, 1);
+    let text_top = top + (SITE_ICON - web::height_of(&galley, geo)) * 0.5;
+    web::paint_galley(painter, geo, galley, vec2(text_left, text_top));
 }
