@@ -2,6 +2,36 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-22 · Phase 2 seams (agent S1 `seams`)
+- **Command sub-enums** (`fc-core`): `Command::Project(ProjectCommand)` in `project_info.rs` (update, colour create
+  and update, font create, moved in), `Command::Board(BoardCommand)` in new `board.rs` (`BoardUpdate` moved in, new
+  `BoardMoveItems`), `Command::Items(ItemsCommand)` in new `items.rs` (`ItemsLock` plus the locked rule
+  `check_unlocked`: no move, resize, rotate, delete, wall insert/detach, move to board or arrange of a locked item),
+  `Command::Arrange(ArrangeCommand)` in new `arrange.rs` (`ItemsAlign`). JSON is `{"type": "<area>", "op": ...}`.
+  MCP: `tools/project.rs`, `board.rs`, `items.rs`, `arrange.rs`, each with an exhaustive `tool_name`. Moved tools
+  keep their names; new tools `board_move_items`, `items_lock`, `arrange_align` (`<type>_<op>`, like the kinds).
+  A moved item keeps its `created` stamp; the source board is stamped changed too.
+- **Shortcuts:** `shortcuts.rs` joins each area's `pub const BINDINGS` (`app.rs`, `clipboard.rs`, `breadcrumb.rs`,
+  `canvas/mod.rs`) plus the tool keys; a binding runs a `fn(&mut FrankApp)`; consumed combinations match modifiers
+  exactly, so Ctrl+Z can't take Ctrl+Shift+Z.
+- **Area stubs** with a `*State` field on `FrankApp` and one frame entry: `dashboard.rs`, `boards.rs`,
+  `clipboard.rs`, `page_editor.rs` (draw nothing yet). `color_picker::pick` works (palette rows, project palette
+  colours, HEX field); nothing calls it yet.
+- **Canvas:** the toolbar's More menu ends with `cards::ADD_ENTRIES` (empty today, so no visible change);
+  `AddEntry` has an icon. `Field::Part(Part)` + `Card::edit_part` let a card edit its own parts; `double_click` gets
+  the local point and size. `canvas/snap.rs` hooks are called by the move and resize drags and return their input.
+- **`crates/fc-net`:** `fetch(url, Limits)` over ureq 3 + rustls; http/https only; every hop resolves through
+  `PublicOnly`, which refuses non-public addresses (IPv4 inside IPv6 too); env proxies ignored; time, size and
+  redirect caps. fc-app and fc-mcp depend on it.
+- **Migration to version 3:** note and text label text goes through `richtext::escape_plain` on load. Page content
+  is left alone (it was Markdown in version 2). Until DR6 draws notes with `richtext`, a migrated note with markup
+  characters shows its backslashes.
+- Docs: `docs/agents/history/` for phase 2 entries, `canvas/README.md` (part editing, shortcuts, snap, area state),
+  AGENTS.md code layout, fc-mcp README tool table.
+- Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (0 warnings), `cargo test
+  --workspace` (302 tests: fc-app 87, fc-core 162 + 11 integration, fc-mcp 6 + 30 integration + stdio 1, fc-net 5).
+  Not verified: the app window was not opened; no network fetch was made (the fc-net tests need no network).
+
 ## 2026-11-22 · Phase 1 review and trial merge (looker-1): F3, then F1, then F2
 - **Merge:** `t3/fc-app-structure`, `t3/core-model` and `t3/rich-text-editing` merged in that order. F1's fc-app
   edits (made against the old `canvas.rs`) re-applied on F3's `canvas/`: new kinds map to their cards in

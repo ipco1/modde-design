@@ -73,8 +73,8 @@ Status comes from reading the code, not from running the app.
   members, roles (cloud / DR10); template, guide (DR9); notification, agent connection (DR10, DR16)
 - [x] 1.2 Common item fields: id, kind, board, container (`parent`), position, size, z, fill, `caption` (every
   kind; old media captions migrated), `is_locked`, `is_hidden`, `labels`, `reactions`, `created` / `edited` (author
-  and time, stamped by `apply`), `synced` group. [ ] commands to lock, hide, label, react, sync (DR4.8, DR5.17.7,
-  DR7.4, DR7.5, DR4.6)
+  and time, stamped by `apply`), `synced` group. [x] command to lock (`items_lock`, DR4.8); [ ] commands to hide,
+  label, react, sync (DR5.17.7, DR7.4, DR7.5, DR4.6)
 - [x] 1.3 An item lives on one board; [ ] board shortcuts and synced copies for showing it in several places
 - [x] 1.3 Positions inside a stacking container follow the container; [ ] free positions inside a free wall
 - [ ] 1.3 Deleting sends to the trash instead of removing for good
@@ -106,7 +106,9 @@ Status comes from reading the code, not from running the app.
   - [~] DR2.2.5 Board colour from the shared palette (DR6.1): `BoardSettings::color` (`ColorRef`), `board_update`
     (F1); [ ] UI
   - [~] DR2.2.6 Open: double-click navigates; [ ] open in a new window
-  - [ ] DR2.2.7 Drop cards on a board card to move them inside, into its Unsorted tray (M)
+  - [~] DR2.2.7 Drop cards on a board card to move them inside, into its Unsorted tray (M): `BoardMoveItems`
+    command and `board_move_items` tool (wall cards, stuck drawings and shared links go along; lands at a free spot
+    until the Unsorted tray, DR7.3); [ ] the drop on the canvas
   - [ ] DR2.2.8 Board card thumbnail (S)
 - [~] **DR2.3 Navigate between boards** (P0 · M+S)
   - [x] DR2.3.1 Breadcrumb
@@ -162,7 +164,8 @@ Status comes from reading the code, not from running the app.
   - [ ] DR4.3.2 Nudge with arrow keys, a big step with a modifier
   - [x] DR4.3.3 Into and out of containers (walls)
   - [ ] DR4.3.4 Into a sub-board (DR2.2.7)
-  - [ ] DR4.3.5 Move to another board with a board picker; items land in its Unsorted tray (M)
+  - [~] DR4.3.5 Move to another board with a board picker; items land in its Unsorted tray (M): command and tool
+    as DR2.2.7; [ ] the board picker
 - [~] **DR4.4 Resize** (P0 · M+S) with handles; [ ] per-kind rules: notes set width and height follows the text,
   images keep their ratio unless forced, tables and documents resize freely
   - [ ] DR4.4.1 Resize a selection together (P2, S)
@@ -179,10 +182,13 @@ Status comes from reading the code, not from running the app.
   - [ ] DR4.6.1 Break the sync
 - [~] **DR4.7 Delete** (P0 · M+S): Delete key and menu; links to deleted items go too; [ ] to the trash; a container
   takes its contents; attached drawings go and come back with undo
-- [ ] **DR4.8 Lock position** (P0 · M+S): can't move, resize or delete; content still editable
+- [~] **DR4.8 Lock position** (P0 · M+S): can't move, resize or delete; content still editable. `ItemsLock`,
+  `items_lock` and the rule in `items::check_unlocked` (move, resize, rotate, delete, wall moves, move to board,
+  arrange are refused); [ ] menu entry, lock badge, UI that skips locked items in a mixed selection
 - [x] **DR4.9 Layer order** (P0 · M+S): forward, backward, front, back
 - [ ] **DR4.10 Align and distribute** (P1 · S)
-  - [ ] DR4.10.1 Align left, centre, right, top, middle, bottom
+  - [~] DR4.10.1 Align left, centre, right, top, middle, bottom: `ItemsAlign`, `arrange_align` (cards in a wall
+    are skipped); [ ] menu entries
   - [ ] DR4.10.2 Distribute horizontally or vertically
 - [ ] **DR4.11 Auto layout of a selection** (P1 · S), one transaction
   - [ ] DR4.11.1 Row
@@ -644,6 +650,10 @@ binary can run in the cloud later.
 - [ ] Inspector still uses emoji glyphs (🗑 ⬆ ⬇ ➡ ◆ ◇): switch to Phosphor icons
 
 ### Bugs, performance and polish
+- [ ] Notes and text labels are Markdown since file version 3, but their cards still draw the source as plain text,
+  so a migrated note with markup characters shows its escapes (`5\*3\*2`) until DR6 draws them with `richtext`
+- [ ] Re-seed `/home/longrun/.t3/fc-dep-seed` with fc-net's dependencies (ureq, rustls, ring, webpki-roots), or
+  every worktree compiles them once
 - [ ] Owner: re-test selecting ~50 videos; tune `MAX_PLAYING` (media/mod.rs) if needed
 - [ ] Optional: "play all" mode that round-robins the budget across selected videos
 - [ ] Test by hand: drag files from a file manager, paste an image, picker, drag cards into/out of walls (owner)

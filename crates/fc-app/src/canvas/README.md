@@ -16,7 +16,8 @@ Every model change still goes through `app.dispatch(Command)` (MCP parity skill)
 | `items.rs` | Paints items back to front through their cards, story marks, applies content sizes |
 | `overlays.rs` | Selection outlines, drag previews, pen preview, empty-board hint |
 | `handles.rs` | Resize / rotate / connect handles (positions shared by drawing and grabbing) |
-| `editor.rs` | Inline text editor placed where the card says |
+| `editor.rs` | Inline text editor placed where the card says; routes `Field::Part` to the card's `edit_part` |
+| `snap.rs` | `snap_point` / `snap_size`, called by the move and resize drags (return their input until DR3) |
 | `paint.rs` | Canvas palette, radii, fonts, `Geo` (local box → screen), card shadow |
 | `cards/` | One file per item kind, implementing the `Card` trait; `cards/mod.rs` has the dispatch |
 | `tests.rs` | Headless canvas tests: synthetic pointer and key events through `show` |
@@ -24,13 +25,24 @@ Every model change still goes through `app.dispatch(Command)` (MCP parity skill)
 ## Add an item kind
 
 1. Write `cards/<kind>.rs` with a unit struct that implements `Card`. Only `paint` is required. The defaults cover
-   everything else: outline radius, double-click, inline editor, connect branching, aspect lock on resize, and the
-   inspector's Content section plus its text-colour and W/H rows.
+   everything else: outline radius, double-click, inline editor, part editor, connect branching, aspect lock on
+   resize, and the inspector's Content section plus its text-colour and W/H rows.
 2. Add `mod <kind>;` in `cards/mod.rs` and one arm in `cards::card`. The match is exhaustive, so a new `ItemKind`
    doesn't compile until it has an arm. Until the card is built, its methods call the `placeholder` helpers (every
    DR5 kind already has such a file: `page.rs`, `todo.rs`, ...; build the kind's card there).
-3. If the user creates it from the canvas, add a tool or a menu entry (below), with a create function in `create.rs`
-   that dispatches `ItemCreate` or the kind's own command.
+3. If the user creates it from the canvas, give its card file's `ADD` slice an `AddEntry { label, icon, add }`. It
+   shows in the canvas context menu (at the clicked point) and at the end of the toolbar's More menu (in the middle
+   of the view). `add` dispatches `ItemCreate` or the kind's own command. A drawing kind may need a tool (below).
+
+## Edit a part of a card (a task, a cell, a ticket)
+
+1. In `Card::double_click(item, local, size)`, find the part under `local` (world units from the card's top-left
+   corner) and return `DoubleClick::Edit(Field::Part(Part { id, aspect }))`. The numbers mean what your card says:
+   usually the part's id, and which of its texts.
+2. Implement `Card::edit_part(ui, edit)`: fill `edit.buffer` from the part when `edit.is_loaded` is false, show your
+   widget inside `edit.card` (`richtext::editor::RichEditor` for rich text, scaled by `edit.scale`), and push a
+   command per change into `edit.commands`. Return the widget's response; the editor focuses it and ends editing
+   when it loses focus. Leave the part out of `paint` while `view.editing == Some(Field::Part(..))` for it.
 
 ## Add a tool
 
@@ -42,16 +54,31 @@ A toolbar button that runs an action instead of picking a tool is a line in `too
 
 ## Add a keyboard shortcut
 
-Add an `Action` variant, its arm in `run`, and a `Binding` line in `bindings()` in `src/shortcuts.rs`. Bindings
-fire in list order. A `Keys::Consume` combination is hidden from text fields. `Scope::Canvas` bindings don't fire
-while a text field has the keyboard.
+Add a `Binding { keys, scope, run }` line to your area's `pub const BINDINGS` (the canvas's is in `canvas/mod.rs`;
+app-wide ones in `app.rs`, `clipboard.rs`, `breadcrumb.rs`). `run` is a `fn(&mut FrankApp)`. A new area's list goes
+once into `AREAS` in `src/shortcuts.rs`. A `Keys::Consume` combination matches its modifiers exactly and is hidden
+from text fields, so Ctrl+Z never takes Ctrl+Shift+Z. `Scope::Canvas` bindings don't fire while a text field has the
+keyboard. Free single keys: everything except the tools' V H N W B C T S R O P.
 
 ## Add a context-menu entry
 
-In `menu.rs`, add an `AddEntry { label, add }` to a section of `ADD_SECTIONS` to create something at the clicked
+In `menu.rs`, add an `AddEntry { label, icon, add }` to a section of `ADD_SECTIONS` to create something at the clicked
 point, or a new inner slice for a new section (a line separates sections). An item kind's entries go in its card
 file's `ADD` slice instead; `cards::ADD_ENTRIES` collects them into the last section. For the selection, write a
 `SelectionSection` function and list it in `SELECTION_SECTIONS`.
+
+## Snap
+
+`snap.rs` is where grid and guide snapping go. The move drag snaps the first dragged item's center with
+`snap_point` and moves the rest of the selection by the same amount; the resize drag snaps the new size with
+`snap_size`.
+
+## Area state outside the canvas
+
+Each app area keeps its UI state in its own `*State` struct, one field on `FrankApp` (`dashboard_ui`, `boards_ui`,
+`clipboard_ui`, `page_editor_ui`, `projects_ui`, `import_ui`), and one entry the frame loop calls
+(`dashboard::show`, `boards::show`, `page_editor::show`, `clipboard::handle`). Add fields to your area's struct, not
+to `FrankApp`. Pick colours with `color_picker::pick(ui, &mut ColorRef, &ProjectInfo)`.
 
 ## Add an overlay
 
