@@ -34,6 +34,13 @@ pub struct ProjectInfo {
     pub fonts: Vec<ProjectFont>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub labels: Vec<Label>,
+    /// `#word` in rich text shows as a tag (DR6.10). Off by default, so `#` stays plain text.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub uses_hashtags: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// Project status (DR1.3).
@@ -142,6 +149,9 @@ pub struct ProjectUpdate {
     pub cover: Option<Option<AssetId>>,
     #[serde(default)]
     pub status: Option<ProjectStatus>,
+    /// Show `#word` in rich text as a tag (project settings, DR6.10).
+    #[serde(default)]
+    pub uses_hashtags: Option<bool>,
 }
 
 /// Adds a colour to a project (colour picker "add to project colours", creating a swatch).
@@ -211,6 +221,7 @@ fn project_update(ws: &mut Workspace, update: &ProjectUpdate) -> Result<Outcome,
     patch::set(&mut info.description, &update.description);
     patch::set(&mut info.cover, &update.cover);
     patch::set(&mut info.status, &update.status);
+    patch::set(&mut info.uses_hashtags, &update.uses_hashtags);
     Ok(Outcome::default())
 }
 
