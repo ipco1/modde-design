@@ -2,6 +2,38 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-22 · Code style skill (Rust now, web view later), performance at the target load
+- New local skill `.kiro/skills/code-style/SKILL.md` (gitignored, like the other skills): the owner's style guide for
+  a Go + React app, adapted to this repo. Sections: data names and a glossary, names, functions and flow, data, types
+  and errors, comments, egui UI code, performance at the target load (100+ images, 20–30+ videos, 40+ GIFs, lots of
+  text), tests, the future web view, enforcement, and a checklist. Every "Before" example is real code from the repo.
+- AGENTS.md: pointer to the skill in §2, and the owner's two new instructions in §3.
+- Found while writing it, added to `docs/TODO.md`: the idle-frame workspace compare, GIF decode size and VRAM, autosave
+  and import on the UI thread, id lookups in the link loop, id aliases, colours outside theme.rs, no formatter config,
+  and "project" meaning two things. No code changed.
+- Verified: the "Before" snippets match the current code, and the new "After" code compiles (rustc 1.99, edition 2024,
+  scratch file). Not built or run, since no code changed.
+
+## 2026-11-22 · Draft mode spec brought in, TODO rebuilt from it
+- Copied `~/Downloads/draft-funciones.md` to `docs/draft-funciones.md` (owner's spec for Draft mode, in Spanish) and
+  gitignored it.
+- `docs/TODO.md` rewritten around the spec: open decisions for the owner, a proposed Kiroween cut (lead's judgment,
+  not confirmed), the backlog by spec system (DR1–DR19, §20, appendix A) with what the code already does, the old
+  engineering backlog, and the earlier done items.
+- Status ticks come from reading the code (commands, tools, canvas input, save path), not from running the app.
+  Two stale items are closed: board undo (History is workspace-wide now) and wiring the media cache.
+- Second pass (owner: "le falta mucho del draft"): the first version folded most subfunctions into one-liners, and
+  186 of 227 had no line. Now every function and subfunction (346 ids) has its own line, plus §0.4, §1, the DR17
+  flows, DR18 preferences, DR19 quotas, §20, appendix A shortcuts and appendix B. A script checks that every spec id
+  starts a line. Found while checking: search only matches board names, and the zoom pill already resets to 100 %.
+
+## 2026-11-22 · `cargo run` opens the canvas
+- Root `Cargo.toml`: `default-members = ["crates/fc-app"]`, so plain `cargo run` starts the app instead of failing with
+  "could not determine which binary to run". fc-mcp stays a separate binary because the harness spawns it over stdio;
+  it reaches the running app through `<project>/.frankencanvas.sock`.
+- Side effect: plain `cargo build/test/clippy` now cover only fc-app. README and AGENTS.md commands use `--workspace`.
+- Verified: `cargo run` picks `frankencanvas`; `cargo build --workspace` and `cargo clippy --workspace --all-targets` pass.
+
 ## 2026-11-22 · MCP parity: code review, command layer, fc-mcp server (lead + 4 agents)
 - Code review first. Findings:
   - UI mutations happened in about 60 places across canvas, inspector, import, sidebar and app.

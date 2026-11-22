@@ -23,7 +23,7 @@ on one infinite canvas, written in Rust.
   When it is your judgment, say so and offer options.
 - Flag anything invented (sample data, new UI, colours) in your report and with a `// ponytail:` comment in code.
 - Don't overwrite or delete the owner's work without asking (Pencil frames, files). Build next to it.
-- Verify before saying "done": `cargo build`, `cargo clippy --all-targets` (no warnings in your files), tests,
+- Verify before saying "done": `cargo build --workspace`, `cargo clippy --workspace --all-targets` (no warnings in your files), tests,
   and run the app when the change is visible. Say what you verified and what you could not.
 - **Update `docs/HISTORY.md`** (newest first) after every work session: what changed, where, verified/not verified.
 - Keep `docs/TODO.md` current: tick what you finished, add what you found.
@@ -31,6 +31,9 @@ on one infinite canvas, written in Rust.
   exist as an MCP tool, usable over ACP/MCP from the user's harness. A feature is done only when it has a core
   `Command`, the UI emits that Command, there is an MCP tool for it and a test covers it. Load the skill before
   touching any user-facing feature.
+- **Code style (local skill `.kiro/skills/code-style/SKILL.md`, gitignored):** readable code for someone who arrives
+  without the project's history, and every feature built for the target load: 100+ images, 20–30+ videos, 40+ GIFs
+  and lots of text on one board. Load the skill before writing or reviewing code.
 - Design rules come from `~/Documents/design-work/isaac-dsgn.md`. The parts that apply here:
   - Chrome is grey. Colour only means something: content, people, state, plus **one** blue accent `#2563EB`.
   - Icons: **Phosphor duotone**, official SVGs, one weight. Never use emoji as icons.
@@ -78,16 +81,20 @@ Rules for parallel agents:
 ### Commands
 
 ```bash
-cargo run -p fc-app                 # opens ~/Documents/Frankencanvas (or $FRANKENCANVAS_HOME)
-cargo run -p fc-app -- /tmp/fc-test # a throwaway project folder
+cargo run                           # the canvas; opens ~/Documents/Frankencanvas (or $FRANKENCANVAS_HOME)
+cargo run -- /tmp/fc-test           # a throwaway project folder
 cargo run -p fc-mcp -- --project /tmp/fc-test   # MCP server (stdio); live if the app has that project open
-cargo test -p fc-core
-cargo clippy --all-targets
+cargo test --workspace              # plain cargo build/test/clippy only cover fc-app (default-members)
+cargo clippy --workspace --all-targets
 ```
 
 ## 3. Owner feedback log (newest first)
 
 - **2026-11-22**
+  - Code style: the owner's style guide (written for a Go + React app) adapted to Rust and to the future web view of
+    a project, kept as a local skill (`.kiro/skills/code-style/`). Good coding practices and readable code.
+  - "When making or developing something, think about optimization": target users have 100+ images, 20 or 30 or more
+    videos, 40 or more GIFs, a lot of text and more.
   - "Every function, ability or action the user can do also has to be added to MCP, to use it in ACP or MCP from the user's harness. We start building around that." Keep it as a skill, gitignored.
   - Bug report: selecting all videos made them all play, and the viewport crumbled and lagged. Keep media work bounded: a playback budget, decoding at the size shown on screen, and no per-frame work on the UI thread. Improve things without breaking what works.
   - "Our program would be built around a mood board." The mood board comes first.

@@ -23,10 +23,11 @@ Every action you can do in the app is also an MCP tool. Point your harness at `f
 ## Run
 
 ```bash
-cargo run -p fc-app                  # opens ~/Documents/Frankencanvas (or $FRANKENCANVAS_HOME)
-cargo run -p fc-app -- /tmp/fc-test  # a throwaway project folder
-cargo test -p fc-core -p fc-app
-cargo clippy --all-targets
+cargo run                            # opens ~/Documents/Frankencanvas (or $FRANKENCANVAS_HOME)
+cargo run -- /tmp/fc-test            # a throwaway project folder
+cargo build --workspace              # also builds fc-mcp, which your harness starts
+cargo test --workspace
+cargo clippy --workspace --all-targets
 ```
 
 Video playback needs `ffmpeg` and `ffprobe` on `PATH`. Without them, video cards show a poster placeholder.

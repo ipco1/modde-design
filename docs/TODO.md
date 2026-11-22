@@ -1,36 +1,600 @@
 # TODO
 
-Legend: `[ ]` open · `[x]` done · `(agent)` who owns it. Newest decisions on top of each section.
+Built from `docs/draft-funciones.md`, the owner's Draft mode spec (local only, gitignored). The spec is a draft, so
+this list follows it but isn't final, and there is more work outside it (last sections). Every function and
+subfunction of the spec is listed, with its `DRx.y` id. P0/P1/P2 are the spec's priorities: P0 is the first usable
+Draft, P1 the next pass, P2 later.
 
-## Now: Mood board (milestone 1)
+Legend: `[ ]` open · `[~]` partly done · `[x]` done · `(agent)` who owns it.
 
-### Core
-- [x] Workspace: projects + nested boards/folders, path, move, delete, rename (lead)
-- [x] Item kinds `Media`, `Wall`, `BoardRef`; `Item.parent` for wall membership (lead)
-- [x] Wall layout: stack cards, auto height, insertion index, insert/detach, tests (core-wall)
-- [x] Assets: detect kind by magic bytes, hash-named copy into `assets/`, dedupe, image size probe, tests (core-assets)
-- [x] Project folder: load/save `workspace.json` atomically, migrate old `.frank.json`, tests (core-assets)
+## Open decisions (owner)
 
-### App
-- [x] Shell: Layers sidebar removed, Motion timeline parked, inspector hidden by default (lead)
-- [x] Projects sidebar: projects list, board/folder tree, new/rename/delete, open, drag a board into another (projects-nav)
-- [x] Breadcrumb + back (Alt+↑), double-click a board card to open it (projects-nav, canvas-moodboard)
-- [x] Media cache: images + animated GIFs on background threads, texture upload, eviction (media-image)
-- [x] Video: ffmpeg child process, muted autoplay, loop, play/pause, poster (media-video)
-- [x] Drag & drop one or many files, drop into a wall, Ctrl+V image paste, file picker (import-dnd)
-- [x] Canvas: render image/GIF/video/wall/board cards in v3 style; drag cards into/out of walls; Wall + Board tools (canvas-moodboard)
-- [x] Floating bottom toolbar with Phosphor icons, Upload button, zoom pill (toolbar)
-- [x] Theme: v3 light tokens, Inter font, Phosphor duotone icons rendered from official SVGs (theme-icons)
-- [ ] Wire media cache, video and icons into canvas/toolbar (about 29 dead-code warnings until then)
-- [x] Integration pass, run end to end, fix, commit (lead)
+- **Story** isn't in the draft: its modes are Draft, Design and Motion. Does Story go inside Draft, become its own
+  mode, or wait? AGENTS.md still ranks it second.
+- **Collaboration**: before or after Story? A public room on a VPS for the judges, or self-hosted only?
+- **Sebastian**: the draft says he owns the UI. Add him to AGENTS.md?
+- **Naming**: our `Wall` stacks cards in a column, which is the draft's **Column** (DR7.2). The draft's **Wall**
+  (DR7.1) places cards freely. Rename ours, or keep "Wall" for the stacked one?
+- **Rich text** (DR6): a full editor, or Markdown-lite notes for Kiroween?
+- **One-key tools** clash with the spec (appendix A). Spec: T to-do, R table, H heading, D document, L line.
+  Ours: T Text, R Rectangle, H Hand.
+- **Formatting**: there is no `rustfmt.toml`, and `cargo fmt --check` shows 567 diffs at rustfmt's default width
+  (100). Proposal: `rustfmt.toml` with `max_width = 120`, then one formatting-only commit while no agent has open
+  work (code-style skill §9).
+- **"Project" means two things**: the folder on disk (`project.rs`, `--project`) and a top-level board in the sidebar
+  (`ProjectCreate`). Rename one of them? (code-style skill §0)
 
-## Next: MCP parity (see `.kiro/skills/mcp-parity/SKILL.md`)
-- [x] `fc-core::command`: `Command` enum + `apply` + `Outcome`; move undo snapshots there
-- [x] Route existing UI mutations through `app.dispatch(Command)` (sidebar, canvas, import, toolbar, inspector)
-- [x] `crates/fc-mcp`: stdio MCP server (initialize, tools/list, tools/call), offline mode on the project folder with a lock
-- [x] Live mode: local socket `<project>/.frankencanvas.sock`, app applies forwarded Commands each frame
-- [x] First tools: workspace_tree, board_read, board_create, item_create, media_import, item_delete, history_undo
-- [x] Docs: harness config snippet in README (Kiro / T3 / any MCP host)
+## Kiroween cut (proposal, lead's judgment, 15 days)
+
+In order. Each step points to the backlog below. Nothing here is decided until the owner confirms.
+
+1. **Mood board, v3 complete:** labels as tag pills (DR7.4), link card with preview (DR5.4), file card (DR5.7),
+   swatch with hex and palette from an image (DR5.11, DR5.11.3), to-do with due and assignee chips (DR5.13, DR8.1,
+   DR8.3), board card summary and thumbnail (DR2.2.2, DR2.2.8), captions (DR5.5), masonry layout (DR4.11.4),
+   copy/cut/paste and pasting text or URLs (DR4.5), lock (DR4.8), heading (DR5.2).
+2. **Operation log** (§0.4): author and transaction on every Command, one undo step per gesture and per agent turn
+   (DR11.2), trash instead of deleting for good (DR11.4, DR16.6).
+3. **Collaboration, self-hosted** (DR10): `fc-server`, share link over cloudflared, presence with the agent as a
+   collaborator (DR10.6.3), one undo stack per person (DR11.1).
+4. **MCP for the demo** (DR16, DR17): see images, batch create, images from a URL, palette and layout tools, so
+   "build me a mood board" works end to end from Kiro or T3.
+5. **Story**: waits for the decision above.
+
+Left out of the cut: documents, tables, kanban, the template library, notifications, export, accounts and OAuth,
+quotas, cloud hosting.
+
+## Draft spec backlog
+
+Every function (`DRx.y`) and subfunction (`DRx.y.z`) of the spec has a line here, in the spec's order. A subfunction
+has its parent's priority unless the line says otherwise. Origin: M = Milanote, S = Storyflow, New = neither.
+Status comes from reading the code, not from running the app.
+
+### §0.4 Architecture principles
+- [x] 1. Every change is an operation: a `Command` through one `apply`
+- [ ] 1. Operation record: id, author (user or agent), timestamp, before and after
+- [x] 2. Agents use the same operations as the user (fc-mcp sends Commands); [ ] permissions per agent
+- [ ] 3. Every operation belongs to a transaction: one gesture or one agent turn undoes at once
+- [x] 4. Autosave, no save button (Ctrl+S also works); [ ] continuous sync between users (DR10.6)
+- [ ] 5. Colours, fonts and images are project assets that Design and Motion can reference. Images already are
+  (`assets/<hash>`); colours and fonts aren't
+
+### §1 Data model
+- [~] 1.1 Entities. Have: project (top-level board), board (nested, name), item, connection (`Link`), image and
+  video assets. Missing: user, project fields (description, cover, status, owner, members, roles, dates), board
+  fields (icon, colour, background, grid settings, order), assets for files, colours and fonts, label, comment,
+  template, guide, operation, transaction, notification, agent connection
+- [~] 1.2 Common item fields. Have: id, kind, board, container (`parent`), position, size, z, fill. Missing:
+  `locked`, `hidden`, `labels[]`, `reactions[]`, a caption on every kind (only media has one), created and edited by
+  and when, synced group
+- [x] 1.3 An item lives on one board; [ ] board shortcuts and synced copies for showing it in several places
+- [x] 1.3 Positions inside a stacking container follow the container; [ ] free positions inside a free wall
+- [ ] 1.3 Deleting sends to the trash instead of removing for good
+
+### DR1 Projects and entering Draft
+- [x] **DR1.1 Create a project** (P0 · M+S): name; [ ] description and cover
+  - [ ] DR1.1.1 Create from a template (needs DR9)
+  - [x] DR1.1.2 An agent creates a project (`project_create`); [ ] behind a permission (DR16.6)
+- [ ] **DR1.2 Reopen a project where you left it** (P0 · New): last mode, last board, camera per board, per user.
+  Rule: switching mode doesn't reload the project
+- [ ] **DR1.3 Project status** (P1 · S): Backlog, To-Do, In Progress, Completed
+- [ ] **DR1.4 Projects dashboard** (P1 · S)
+  - [ ] DR1.4.1 Thumbnails: the cover or an automatic thumbnail of the root board
+  - [ ] DR1.4.2 Table: name, status, owner, last change; sortable
+  - [ ] DR1.4.3 Kanban by status; dragging a project changes its status
+  - [ ] DR1.4.4 Recent projects, boards and documents
+  - [ ] DR1.4.5 Filter by status
+- [ ] **DR1.5 Duplicate a project** (P1 · S): boards, items and assets. Rule: not members, sharing, comments or history
+- [~] **DR1.6 Delete a project** (P0 · M+S): deletes for good; [ ] to the trash (DR11.4), owner only
+
+### DR2 Boards and hierarchy
+- [x] **DR2.1 Root board** (P0 · M): a normal canvas, not a separate panel
+- [x] **DR2.2 Nested boards** (P0 · M+S): any depth, shown as a board card on the parent
+  - [x] DR2.2.1 Create like any item; starts with its name selected for renaming
+  - [~] DR2.2.2 Content summary: a total count; [ ] count per kind ("1 board, 7 cards, 1 doc")
+  - [ ] DR2.2.3 Automatic icon from the name (M)
+  - [ ] DR2.2.4 Icon picker: suggested, per word, initials, uploaded image, free search (M)
+  - [ ] DR2.2.5 Board colour from the shared palette (DR6.1)
+  - [~] DR2.2.6 Open: double-click navigates; [ ] open in a new window
+  - [ ] DR2.2.7 Drop cards on a board card to move them inside, into its Unsorted tray (M)
+  - [ ] DR2.2.8 Board card thumbnail (S)
+- [~] **DR2.3 Navigate between boards** (P0 · M+S)
+  - [x] DR2.3.1 Breadcrumb
+  - [x] DR2.3.2 Go to the parent (Alt+↑)
+  - [ ] DR2.3.3 Back and forward history for the session
+  - [~] DR2.3.4 Project tree (sidebar) with rename, new inside, move, delete; [ ] duplicate, open in another window,
+    documents in the tree
+  - [ ] DR2.3.5 Stable, readable link to each board and document (M). Desktop: a deep link
+- [ ] **DR2.4 Board shortcuts** (P1 · M): a card that points at a board elsewhere; marked broken if it's deleted
+- [x] **DR2.5 Move a board** (P0 · M+S), also to another project. Rule: never into itself or a descendant.
+  [ ] Permission check on both sides (with DR10)
+- [ ] **DR2.6 Board settings** (P0/P1 · M+S)
+  - [ ] DR2.6.1 Background colour or image (P1, M)
+  - [ ] DR2.6.2 Grid: show or hide (P0), cell size (P1) (S)
+  - [ ] DR2.6.3 Snap to grid per board (P1, S)
+  - [ ] DR2.6.4 Start zoom for a new board (P2, S)
+- [ ] **DR2.7 Turn a board into a template** (P1 · M+S): see DR9.3
+
+### DR3 Canvas
+- [x] **DR3.1 Infinite canvas** (P0 · M+S), negative coordinates too; camera is local to each user
+  - [ ] Rule: draw and sync only items near the view; a spatial index (quadtree or R-tree) per board
+- [~] **DR3.2 Pan** (P0 · M+S): Hand tool, middle button, scroll and trackpad; [ ] Space+drag, scrollbars
+- [x] **DR3.3 Zoom** (P0 · M+S)
+  - [x] DR3.3.1 Zoom in and out: Ctrl+scroll, zoom pill, limits 5 %–800 %; [ ] check pinch
+  - [x] DR3.3.2 Back to 100 % (click the zoom percentage)
+  - [x] DR3.3.3 Fit everything (Shift+1, zoom pill, `view_set fit`)
+  - [ ] DR3.3.4 Fit the selection
+- [ ] **DR3.4 Minimap** (P1 · S): item boxes only; click or drag moves the camera
+- [ ] **DR3.5 Grid and snap** (P1 · M+S)
+  - [ ] DR3.5.1 Dot grid, following the board setting (DR2.6.2)
+  - [ ] DR3.5.2 Snap when moving or resizing; a modifier turns it on while dragging (S)
+  - [ ] DR3.5.3 Smart guides to nearby edges and centres (P2, New)
+- [~] **DR3.6 Background menu** (P0 · M): new note, wall, board, folder, upload at that point; [ ] select all, change
+  background, file placeholder
+- [x] **DR3.7 Double-click creates a note** (P0 · M), ready to type; [ ] a setting to turn it off (DR18)
+
+### DR4 Item operations
+- [~] **DR4.1 Create items** (P0 · M+S): every path ends in the same Command (`item_create`)
+  - [ ] DR4.1.1 Drag from the toolbar (M)
+  - [x] DR4.1.2 Pick a tool and click to place (S); [ ] ghost preview under the cursor
+  - [~] DR4.1.3 One key per kind (S): our keys pick a tool; [ ] create at the cursor; settle the keys (appendix A)
+  - [x] DR4.1.4 Background context menu (DR3.6)
+  - [ ] DR4.1.5 Create next: same kind to the right or below (Shift+Enter); with walls, Ctrl+Enter adds an arrow (S)
+  - [~] DR4.1.6 Create inside a container when the point falls in one (S): media drops do; [ ] check notes and boards
+- [~] **DR4.2 Selection** (P0 · M+S)
+  - [x] DR4.2.1 Click
+  - [x] DR4.2.2 Shift+click adds or removes; [ ] Ctrl+click too
+  - [~] DR4.2.3 Marquee; [ ] lasso (P1, S); write down the touch-or-contain rule
+  - [~] DR4.2.4 Select all (Ctrl+A); [ ] with a container selected, select its contents (S)
+  - [ ] DR4.2.5 Select by kind or label (P2, New)
+- [~] **DR4.3 Move** (P0 · M+S)
+  - [~] DR4.3.1 Drag the whole selection; [ ] lock to one axis with a modifier
+  - [ ] DR4.3.2 Nudge with arrow keys, a big step with a modifier
+  - [x] DR4.3.3 Into and out of containers (walls)
+  - [ ] DR4.3.4 Into a sub-board (DR2.2.7)
+  - [ ] DR4.3.5 Move to another board with a board picker; items land in its Unsorted tray (M)
+- [~] **DR4.4 Resize** (P0 · M+S) with handles; [ ] per-kind rules: notes set width and height follows the text,
+  images keep their ratio unless forced, tables and documents resize freely
+  - [ ] DR4.4.1 Resize a selection together (P2, S)
+  - [ ] DR4.4.2 Equal widths or heights (P2, S)
+- [~] **DR4.5 Duplicate, copy, cut and paste** (P0 · M+S)
+  - [~] DR4.5.1 Duplicate (Ctrl+D, menu) keeps labels, drops comments and reactions; [ ] Alt+drag to duplicate
+  - [ ] DR4.5.2 Copy, cut, paste: an internal format for the app and text or an image for other apps; keep relative
+    positions when pasting on another board
+  - [ ] DR4.5.3 Paste style only (M)
+  - [~] DR4.5.4 Paste outside content: images and file paths work; [ ] plain text → note, Markdown → formatted note,
+    URL → link, file → file card, YouTube/Vimeo → video, Google Maps → map
+  - [ ] Rule: paste always uses the newest clipboard content (Storyflow bug)
+- [ ] **DR4.6 Synced copies** (P1 · M): shared content, own position and size; offer it on duplicate
+  - [ ] DR4.6.1 Break the sync
+- [~] **DR4.7 Delete** (P0 · M+S): Delete key and menu; links to deleted items go too; [ ] to the trash; a container
+  takes its contents; attached drawings go and come back with undo
+- [ ] **DR4.8 Lock position** (P0 · M+S): can't move, resize or delete; content still editable
+- [x] **DR4.9 Layer order** (P0 · M+S): forward, backward, front, back
+- [ ] **DR4.10 Align and distribute** (P1 · S)
+  - [ ] DR4.10.1 Align left, centre, right, top, middle, bottom
+  - [ ] DR4.10.2 Distribute horizontally or vertically
+- [ ] **DR4.11 Auto layout of a selection** (P1 · S), one transaction
+  - [ ] DR4.11.1 Row
+  - [ ] DR4.11.2 Stack
+  - [ ] DR4.11.3 Grid with N columns
+  - [ ] DR4.11.4 Masonry (matters for the mood board)
+  - [ ] DR4.11.5 Orbit around a centre item
+- [ ] **DR4.12 Swap two items** (P2 · S): position and size
+- [ ] **DR4.13 Avoid overlaps** (P1 · M): a growing item pushes its neighbours; a setting turns it off
+  - [ ] DR4.13.1 Make room: dropping a wall into a row of walls opens a gap (P2, S)
+- [ ] **DR4.14 Wrap the selection in a wall** (P1 · S), sized to its bounds plus a margin
+- [ ] **DR4.15 Bulk connect** (P2 · S): chain, star, cycle; disconnect the selection
+- [~] **DR4.16 Item context menu** (P0 · M+S): open, duplicate, order, delete; [ ] cut, copy, synced copy, move to
+  board, lock, convert, and an authorship footer (created by, last edited by)
+- [ ] **DR4.17 Convert an item** (P1 · M+S): note → document (suggest past a length); document → notes by headings
+  (P2); notes → document (P2); notes ↔ to-do (P2, New); table → kanban by a Status column (P2)
+
+### DR5 Item kinds
+- [~] **DR5.1 Note** (P0 · M+S): plain text and font size, placeholder; [ ] rich text (DR6), colour, transparent
+  - [~] DR5.1.1 Type right away: a new note opens for editing; [ ] typing on a selected note starts editing (S)
+  - [x] DR5.1.2 Height follows the text; the user sets the width
+  - [ ] DR5.1.3 Suggest turning a long note into a document (M)
+- [~] **DR5.2 Heading** (P0 · M+S): the `Text` item, no card behind it; [ ] heading style
+- [ ] **DR5.3 Document** (P0 · M+S): title, content (DR6), cover, icon, word count
+  - [ ] DR5.3.1 Compact card: icon, title, word count
+  - [ ] DR5.3.2 Preview: show the start of the text instead of the icon (M)
+  - [ ] DR5.3.3 Large editor, full screen or docked, with its own link; tables, toggles and video inside (S)
+  - [ ] DR5.3.4 Automatic outline from headings (P1, S)
+  - [ ] DR5.3.5 Side notes that aren't part of the text (P2, S)
+  - [ ] DR5.3.6 Writing analysis: readability, words, sentences (P2, S)
+  - [ ] DR5.3.7 Export to PDF, Word, Markdown, plain text (M+S, see DR14)
+  - [ ] DR5.3.8 A document outside any board, in the project tree (P1, S)
+- [ ] **DR5.4 Link** (P0 · M+S): url, title, description, preview image, domain, show image, show text, ratio
+  - [ ] DR5.4.1 Automatic preview: Open Graph image, title, description, favicon; bare URL if it fails.
+    Rule: fetch off the UI thread, no redirects to private IPs (SSRF), time and size limits
+  - [ ] DR5.4.2 Edit what shows: hide image or text, change title or image (M+S)
+  - [ ] DR5.4.3 Open in the browser
+  - [ ] DR5.4.4 YouTube/Vimeo URL → video, Google Maps URL → map
+- [~] **DR5.5 Image** (P0 · M+S): asset, caption field; [ ] crop, fixed ratio, origin with attribution
+  - [~] DR5.5.1 Add: upload, drag in, paste; [ ] from a URL, from an image bank (DR15.4)
+  - [ ] DR5.5.2 Project gallery to reuse uploaded images (P1, S). Files are already stored once by hash
+  - [ ] DR5.5.3 Large viewer with zoom, pan and caption
+  - [ ] DR5.5.4 Draw on top (DR5.17.6)
+  - [ ] DR5.5.5 Crop and adjust (P1)
+  - [ ] DR5.5.6 Remove background (P2)
+  - [ ] DR5.5.7 Download the original, replace the image, copy its address (M)
+  - [ ] DR5.5.8 SVG as a vector, sanitised first: no scripts, events or external references (P1, S)
+  - [ ] DR5.5.9 Attribution for image-bank pictures (M)
+  - [ ] Caption shown under the card (the field exists; `item_update` edits it)
+- [ ] **DR5.6 Image stack** (P1 · S): several images in one stacked card, opens as a gallery, can be split again
+- [ ] **DR5.7 File** (P0 · M+S): downloadable card with type icon, name and size. Import only accepts images, GIFs
+  and videos today
+  - [ ] DR5.7.1 PDF preview (P1, S)
+  - [ ] DR5.7.2 Size limits (per plan in the cloud; a sane cap locally)
+  - [ ] DR5.7.3 File placeholder: an empty card waiting for a file (M)
+- [~] **DR5.8 Video** (P1 in the spec, P0 for the owner's mood board · M+S)
+  - [ ] DR5.8.1 YouTube and Vimeo embedded in the card
+  - [~] DR5.8.2 Uploaded: our player (ffmpeg, muted autoplay, loop, play/pause, poster, playback budget);
+    [ ] speed control (S)
+  - [ ] DR5.8.3 Grab the current frame as a new image next to the video, linked to it (S)
+  - [~] DR5.8.4 Caption: the field exists; [ ] shown on the card
+- [ ] **DR5.9 Audio** (P2 · S): cover, player, loop a region, streaming links
+- [ ] **DR5.10 Map** (P2 · M): from a Google Maps URL: name, address, coordinates, a view
+- [ ] **DR5.11 Swatch** (P0 · M+S): high-precision value (16-bit sRGB or OKLCH), name, shown format (HEX, RGB, HSL,
+  CMYK, hidden), card style (Classic, Spec, Chip). Rule: each swatch points at a project colour asset
+  - [ ] DR5.11.1 Automatic readable name (M)
+  - [ ] DR5.11.2 Picker and eyedropper from any image on the board (S)
+  - [ ] DR5.11.3 Palette from an image: 5–8 swatches of its main colours (P1, New/S)
+  - [ ] DR5.11.4 Project colours, shown in every colour picker; the base of Design colour styles (S)
+- [ ] **DR5.12 Font card** (P1 · S): sample text, name, weights; system, library and uploaded fonts, as a project asset
+- [ ] **DR5.13 To-do** (P0 · M+S): optional title; tasks with text, done, indent, due date, time, reminder, assignees
+  - [ ] DR5.13.1 Enter adds a task; Enter on an empty task leaves the list
+  - [ ] DR5.13.2 Subtasks by indent (Tab, Shift+Tab); progress on a parent (New)
+  - [ ] DR5.13.3 Optional list title, suggested when the list grows (M)
+  - [ ] DR5.13.4 Mark done (dimmed); offer to delete completed tasks (M)
+  - [ ] DR5.13.5 Due date, reminder and assignees (DR8)
+  - [ ] DR5.13.6 Reorder tasks by drag, also into another list
+- [ ] **DR5.14 Table** (P1 · M+S): title, typed columns, rows, merged cells
+  - [ ] DR5.14.1 Edit cells: Tab, Shift+Tab, Enter; basic formatting
+  - [ ] DR5.14.2 Column types: text, number, currency, percent, date and time, duration, checkbox, rating, status,
+    labels, person, URL, email, phone, document (S)
+  - [ ] DR5.14.3 Formulas with `=`, A1 references and ranges: SUM, IF, MIN, MAX, COUNT, AVERAGE; errors marked (M)
+  - [ ] DR5.14.4 Insert, delete and reorder rows and columns; merge and split; alignment and cell colour
+  - [ ] DR5.14.5 Sort and filter by column type (P2)
+  - [ ] DR5.14.6 A document per row, its title synced with the first cell (P2, S)
+  - [ ] DR5.14.7 Regional formats for currency, numbers and dates (M)
+  - [ ] DR5.14.8 CSV import and export (P2, New)
+- [ ] **DR5.15 Kanban** (P1 · S): columns and tickets on the canvas. Rule: its tickets show in My tasks with to-dos
+  - [ ] DR5.15.1 Columns: add, rename, reorder, colour, delete (decide where the tickets go)
+  - [ ] DR5.15.2 Tickets: create in a column, drag between columns, open the full detail
+  - [ ] DR5.15.3 A ticket on its own on the canvas (S)
+  - [ ] DR5.15.4 Text and labels stay readable on any ticket colour (S)
+- [~] **DR5.16 Line or connector** (P0 · M+S): card-to-card links with a label; [ ] free endpoints, waypoints or
+  curvature, style (solid, dashed, dotted), routing (straight, curved, orthogonal), width, colour, arrowheads
+  - [~] DR5.16.1 Create by dragging: the Connect tool drags card to card; [ ] a handle on hover at the card edge (S)
+  - [x] DR5.16.2 Anchors follow their cards; a link goes when either card is deleted; [ ] anchor points on the edge
+  - [x] DR5.16.3 Label on the line (`link_update`)
+  - [ ] DR5.16.4 Bulk connect (DR4.15)
+- [~] **DR5.17 Freehand drawing** (P1 · M+S): the Pen tool draws vector paths; [ ] strokes with pressure
+  - [ ] DR5.17.1 Draw mode: pencil, highlighter (under the pencil), stroke eraser, partial eraser, select (S)
+  - [ ] DR5.17.2 Colour, width, ink effect (speed and pressure change width) (M); a modifier for straight lines (S)
+  - [ ] DR5.17.3 A drawing session is one transaction; keep or discard it
+  - [ ] DR5.17.4 Nearby strokes form one drawing, a far stroke starts another; edit a drawing again (S)
+  - [ ] DR5.17.5 Magnet: a drawing on a card sticks to it, moves, copies and deletes with it (S)
+  - [ ] DR5.17.6 Draw on an image: scales, crops and downloads with it (M+S)
+  - [ ] DR5.17.7 Hide and show drawings (P2, S)
+  - [ ] DR5.17.8 Sketch card: a framed card you draw inside (M)
+- [ ] **DR5.18 Comment card** (P1 · M): a thread as its own card (DR10.5)
+- [x] **DR5.19 Board card** (DR2.2)
+- [~] **DR5.20 Containers**: our stacking wall (see the naming decision); [ ] free wall (DR7.1), kanban (DR5.15),
+  frame (DR7.6)
+- Not in the spec: the `Scene` kind (story), `Rect` and `Ellipse` shapes, Motion keyframes
+
+### DR6 Rich text (one shared engine)
+- [ ] One rich-text model and engine for notes, headings, documents, cells, tickets, line labels and comments, so
+  content moves between them without losing format. The spec suggests ProseMirror or TipTap (web); we need a Rust
+  equivalent
+- [ ] **DR6.1 Shared colour palette** (P0 · M): about 12 solid colours, 7 pastels or neutrals, a custom HEX, the
+  project colours; adapted to light and dark themes
+- [ ] **DR6.2 Block styles** (P0 · M+S): large heading, heading, heading 3, body, small, quote, code block, callout
+  (info, warning, success, error), bullets, numbered list, checklist, divider; in documents also toggle and table
+- [ ] **DR6.3 Inline formatting** (P0 · M+S): bold, italic, underline, strikethrough, inline code, link, text colour
+  (6), highlight (6)
+- [ ] **DR6.4 Indent and alignment** (P0 · M+S): Tab and Shift+Tab, left or centred
+- [ ] **DR6.5 Markdown** (P0 · New)
+  - [ ] DR6.5.1 At line start: `#`, `##`, `###`, `*` and `-`, `1.`, `[]`, `>`, ```` ``` ````, `!`, `---`
+  - [ ] DR6.5.2 Inline while typing: `**bold**`, `*italic*`, `~~strike~~`, `` `code` ``, `[text](url)`
+  - [ ] DR6.5.3 Pasted Markdown keeps its formatting (S)
+- [ ] **DR6.6 Slash commands** (P1 · New/S): blocks, table, image, divider, emoji, mention, link to a board or item, date
+- [ ] **DR6.7 Mentions** (P0 · M+S): suggests project people, marks those without access and offers to invite them;
+  sends a notification
+- [ ] **DR6.8 Internal links** (P1 · M) to a board, document or item; navigate and centre; marked broken if deleted
+- [ ] **DR6.9 Emoji picker** (P1 · M): categories, search, skin tone
+- [ ] **DR6.10 Hashtags as labels** (P2 · New), behind a setting
+
+### DR7 Organisation
+- [ ] **DR7.1 Free wall** (P1 · S): a titled area that groups items and moves them as one; free placement inside
+  - [ ] DR7.1.1 Create empty, or around a selection (DR4.14)
+  - [ ] DR7.1.2 Walls inside walls
+  - [ ] DR7.1.3 Collapse to the title
+  - [ ] DR7.1.4 Themes: background, header and note colours at once; recolour notes only; several walls; reset (S)
+  - [ ] DR7.1.5 Header highlight style (P2, S)
+  - [ ] DR7.1.6 Walls in sequence (DR4.1.5)
+  - [ ] DR7.1.7 Present a wall step by step (P2, S)
+- [x] **DR7.2 Column** (P0 · M): our `Wall` stacks cards at its width, grows with them, reorders by drag, shows a count
+- [ ] **DR7.3 Unsorted tray per board** (P0 · M): items with no position yet, from board-card drops, move to board,
+  clipper, phone capture, or a command
+  - [ ] DR7.3.1 Count
+  - [ ] DR7.3.2 Drag out onto the canvas to place
+  - [ ] DR7.3.3 Send the selection to the tray (M)
+- [ ] **DR7.4 Labels** (P0 · M+S)
+  - [ ] DR7.4.1 Create on the fly from a new name
+  - [ ] DR7.4.2 Add and remove; several per item
+  - [ ] DR7.4.3 Manage: rename, recolour, delete, usage count (M)
+  - [ ] DR7.4.4 Project-wide scope, grouped by board (New)
+  - [ ] DR7.4.5 Ready-made packs: Priority, Status (P2, S)
+  - [ ] DR7.4.6 Filter by label: highlight on the canvas or list (P1, New)
+- [ ] **DR7.5 Reactions** (P1 · M+S): one emoji per user and item, counted
+- [ ] **DR7.6 Frames** (P2 · S): marks an area without grouping; for presenting, exporting and sharing a zone
+- [ ] **DR7.7 Favourites** (P2 · S/New): boards and items in a quick list
+
+### DR8 Tasks and planning
+- [ ] **DR8.1 Due date** (P0 · M+S), optional time, no past dates when setting it, shown as a chip
+- [ ] **DR8.2 Reminder** (P1 · M): none, 9:00 on the day, 9:00 the day before; custom time as an improvement
+- [ ] **DR8.3 Assignment** (P0 · M+S) to one or more people; invite and assign in one step; notifies
+- [ ] **DR8.4 My tasks** (P1 · New): every task and ticket assigned to me across projects, by date or project
+- [ ] **DR8.5 Calendar or timeline** (P2 · New)
+- [ ] **DR8.6 Task states** (P2 · S): to-dos can use kanban states
+
+### DR9 Templates and guides
+- [ ] **DR9.1 Template library** (P1 · M+S): system templates by category (mood board, creative brief, project plan,
+  storyboard, lean canvas, character profile, weekly plan…)
+  - [ ] DR9.1.1 Search and filter by category
+  - [ ] DR9.1.2 Live preview on the empty board before confirming (M)
+  - [ ] DR9.1.3 Keep or clear the sample content (M+S)
+  - [ ] DR9.1.4 Suggest templates when creating a board; a setting turns it off (M)
+- [ ] **DR9.2 Templates are data** (P1 · New): a serialised board with sample items marked; applied like a paste
+- [ ] **DR9.3 Save as template** (P1 · M+S): private or team; with or without sub-boards
+- [ ] **DR9.4 Step-by-step guides (Tactics)** (P2 · S)
+  - [ ] DR9.4.1 Front: title, subtitle, content, image
+  - [ ] DR9.4.2 Back: why it matters, how, questions, weak and strong examples, exercise
+  - [ ] DR9.4.3 Flip one card, or show every back
+  - [ ] DR9.4.4 Grid view or one step at a time
+  - [ ] DR9.4.5 Progress (New)
+  - [ ] DR9.4.6 Your own guides, shareable
+  - [ ] DR9.4.7 Context for agents over MCP (DR16)
+
+### DR10 Collaboration
+Our approach (proposal): self-hosted first. `fc-server` holds the document, applies everyone's Commands in one
+order and broadcasts them over WebSocket. The app starts it plus `cloudflared tunnel --url` to share. The same
+binary can run in the cloud later.
+- [ ] `fc-server` with the WebSocket protocol, sharing a link with a token, guests reconciling with the host's order
+- [ ] Assets travel by hash. Guests can never make the host read local paths (`media_import`)
+- [ ] **DR10.1 Roles** (P0 · M+S): owner, editor, commenter, viewer; optional overrides per board or document.
+  Rule: checked on the server for every operation and MCP call
+- [ ] **DR10.2 Invite** (P0 · M+S)
+  - [ ] DR10.2.1 By email with a role; a sign-up link for new people (M). Needs accounts (cloud)
+  - [ ] DR10.2.2 By invite link with a role; turn on, off, regenerate
+  - [ ] DR10.2.3 Guests collaborate for free (M+S)
+- [ ] **DR10.3 Share by scope** (P1 · S): the whole project, a board with its sub-boards, or one document or guide;
+  list of who has access; remove people
+- [ ] **DR10.4 Public read-only link** (P1 · M+S), no account needed
+  - [ ] DR10.4.1 Turn on, off, regenerate
+  - [ ] DR10.4.2 Password
+  - [ ] DR10.4.3 Welcome message
+  - [ ] DR10.4.4 Allow comments, reactions and drawing; visitors give a name or sign in
+  - [ ] DR10.4.5 Show download links for files
+  - [ ] DR10.4.6 Embed code (iframe)
+  - [ ] DR10.4.7 View counter
+  - [ ] DR10.4.8 Copy to my space (P2, S)
+- [ ] **DR10.5 Comments** (P0 · M+S)
+  - [ ] DR10.5.1 Anchored to an item, a text range or a canvas point (DR5.18)
+  - [ ] DR10.5.2 Thread: reply, edit, delete, author and date
+  - [ ] DR10.5.3 Resolve and reopen; resolved ones stay readable (S)
+  - [ ] DR10.5.4 Mentions (DR6.7)
+  - [ ] DR10.5.5 Open-comment count on each item
+  - [ ] DR10.5.6 Hide all comments (view setting, M)
+  - [ ] DR10.5.7 Comment colour (P2, S)
+- [ ] **DR10.6 Real time** (P0 · M+S)
+  - [ ] DR10.6.1 Sync under a second, with conflict handling (CRDT or an authoritative server; we pick the server).
+    Rich text needs character-level merging
+  - [ ] DR10.6.2 Presence: who is online, cursor, selection, board
+  - [ ] DR10.6.3 Agents in presence as "Agent of …", with their own cursor (S). Today their changes show live, but
+    not who made them
+  - [ ] DR10.6.4 Mark what others changed since your last visit (P2, S)
+  - [ ] DR10.6.5 Queue changes during a short disconnect (S); full offline mode is P2
+  - Product decision in the spec: real-time editing on every plan, like Milanote
+- [ ] **DR10.7 Notifications** (P1 · M+S): invite, mention, assignment, reply on something you follow, reminder,
+  changes in a shared project, daily digest; in app, desktop or push, email, each on or off per channel; follow an item
+- [ ] **DR10.8 Board activity** (P1 · S): what changed, who, when; filters; agent changes as "[user] via agent"
+
+### DR11 History and recovery
+- [~] **DR11.1 Undo and redo** (P0 · M+S): workspace-wide, board create, move and delete included; [ ] one stack per
+  person that only undoes their own transactions; at least 100 steps
+- [~] **DR11.2 Undo an agent turn** (P0 · S): each live agent command is one step; [ ] the whole turn as one step,
+  even after later edits by the user; report what couldn't be reverted
+- [ ] **DR11.3 Version history** (P1 · New): named or automatic snapshots (hourly, before big agent turns); view,
+  compare, restore all or one item
+- [ ] **DR11.4 Trash** (P0 · M+S)
+  - [ ] DR11.4.1 Deleted items, boards, documents and projects, with where they were
+  - [ ] DR11.4.2 Tabs: deleted by me, deleted by others (M)
+  - [ ] DR11.4.3 Grouped by date
+  - [ ] DR11.4.4 Restore to the old place, or to the root board's Unsorted tray if it's gone
+  - [ ] DR11.4.5 Empty; only the owner empties other people's
+  - [ ] DR11.4.6 Retention (Milanote 1 week free, 3 months paid; Storyflow 7 days)
+
+### DR12 Search
+- [~] **DR12.1 Global search** (P0 · M+S): board names (sidebar, `board_search`); [ ] text of every item, captions,
+  comments, labels
+  - [ ] DR12.1.1 Results with the board path, a snippet with the match highlighted, the item kind (M)
+  - [ ] DR12.1.2 Sort by relevance, last seen, last changed (M)
+  - [ ] DR12.1.3 Filters: person, kind (S), label, date, project (New)
+  - [ ] DR12.1.4 Open the result: board, camera on the item, match highlighted on the canvas (M)
+  - [ ] DR12.1.5 Share a search as a link (M)
+  - [ ] DR12.1.6 Recents when the box is empty
+- [ ] **DR12.2 Find in the board** (P1 · New), stepping through matches on the canvas
+- [ ] **DR12.3 Semantic image search** (P2 · S), with image embeddings
+
+### DR13 View and presentation
+- [ ] **DR13.1 Present** (P1 · M+S): full screen without chrome or grid; the board, the selection or frames
+- [ ] **DR13.2 Present the selection** (P1 · M)
+- [ ] **DR13.3 Frames as slides** (P2 · S), reorder, transitions; record to video (P2)
+- [ ] **DR13.4 Lock editing** for the current user (P1 · M)
+- [ ] **DR13.5 Light and dark themes** (P0 · M+S), item colours stay readable in both. Only v3 light exists
+
+### DR14 Import and export
+- [ ] **DR14.1 Export a board** (P1 · M+S)
+  - [ ] DR14.1.1 PNG or JPEG of the board, a selection or a frame
+  - [ ] DR14.1.2 PDF, standard or high quality (M)
+  - [ ] DR14.1.3 Linear document (Word, Markdown, text) ordered by position and containers, optionally with
+    sub-boards (M)
+  - [ ] DR14.1.4 Every file in a zip (M+S)
+- [ ] **DR14.2 Export a document** (P1 · M+S) to PDF, Word, Markdown or text; several at once in a zip (S)
+- [ ] **DR14.3 Import** (P2 · S/New)
+  - [~] DR14.3.1 Loose files: images, GIFs and videos work; [ ] PDF and documents
+  - [ ] DR14.3.2 Markdown or Word → a document, or cards split by headings
+  - [ ] DR14.3.3 CSV → a table
+  - [ ] DR14.3.4 Exports from Milanote, Miro or Notion
+  - [ ] DR14.3.5 Upload material and let an agent organise it (S)
+- [~] **DR14.4 Own project format** (P1 · New): the project folder (`workspace.json` + `assets/`); [ ] one-file
+  export and import of the whole project with all modes
+
+### DR15 Capturing outside content
+- [ ] **DR15.1 Browser extension (web clipper)** (P2 · M+S): page, selected text, full-size images, video frames,
+  into a board's Unsorted tray
+- [~] **DR15.2 Drag in from outside** (P0 · M+S): files at the drop point, many in a grid; [ ] links and images from
+  a browser. Rule: imports go through a queue with retry and progress (Storyflow lost images on big drops)
+- [ ] **DR15.3 Phone capture (Quick Notes)** (P2 · M), or a link or QR to upload phone photos to a board
+- [ ] **DR15.4 Built-in image bank** (P1 · M): Pexels or Unsplash search, added with attribution
+
+### DR16 MCP server (Draft)
+- [~] **DR16.1 Transport and connection** (P0 · S): today local stdio plus the live socket
+  - [ ] DR16.1.1 One remote URL with Streamable HTTP (with `fc-server` or the cloud)
+  - [ ] DR16.1.2 OAuth discovered from the URL
+  - [ ] DR16.1.3 Personal keys: shown once, expire (30 days), revocable
+  - [~] DR16.1.4 Setup steps per client: Kiro, T3/ACP, Claude Code and Claude Desktop in the README; [ ] ChatGPT,
+    Cursor, VS Code, Gemini CLI
+- [ ] **DR16.2 Authorisation screen** (P0 · S): which projects, read-only or read and write, can create projects;
+  warning for unknown clients; a recent sign-in to allow writes
+- [ ] **DR16.3 Connection management** (P0 · S): list with last use, revoke one or all within seconds, expiry,
+  password change cuts every connection
+- [~] **DR16.4 Read tools** (P0 · S)
+  - [x] DR16.4.1 List and search (`workspace_tree`, `board_search`); [ ] documents, search inside content
+  - [~] DR16.4.2 Read a board with kinds, content, positions, containers and links (`board_read`); [ ] labels, a
+    hierarchical summary plus detail on demand, pagination
+  - [ ] DR16.4.3 Read items by id, with a document's full content
+  - [ ] DR16.4.4 Read files: text from PDF, Word, Excel, CSV, plain text, in chunks
+  - [ ] DR16.4.5 See images: return the image or a thumbnail for vision agents
+  - [ ] DR16.4.6 What changed in a period, with author and date (from DR10.8)
+  - [ ] DR16.4.7 Project people, for assigning tasks
+  - [ ] DR16.4.8 Guides and templates
+  - [x] DR16.4.9 The user's selection and visible area (`app_status`)
+- [~] **DR16.5 Write tools** (P0 · S), grouped in the turn's transaction
+  - [~] DR16.5.1 Create any kind at a position (`item_create`); [ ] automatic placement near an item or in a
+    container without overlaps
+  - [~] DR16.5.2 Batch: `media_import` takes many files; [ ] a wall or column with N cards in one call (Storyflow:
+    up to 40), partial success
+  - [~] DR16.5.3 Edit content, colour and caption (`item_update`, `item_style`); [ ] labels, replace one section of
+    a document
+  - [~] DR16.5.4 Move and resize (`item_transform`, `items_move`); [ ] align and layouts (DR4.10, DR4.11)
+  - [x] DR16.5.5 Connect with a label (`link_create`)
+  - [ ] DR16.5.6 Tables: create, add rows and columns, write cells
+  - [ ] DR16.5.7 Tasks with due date and assignee
+  - [ ] DR16.5.8 Structures as editable items: mind map, flow chart with server layout, kanban, palette
+  - [ ] DR16.5.9 Apply a template or guide, then fill it
+  - [ ] DR16.5.10 Images from a URL, stored as assets with attribution
+  - [x] DR16.5.11 Create boards, sub-boards and projects (`board_create`, `project_create`); [ ] per permission
+  - [ ] DR16.5.12 Leave review comments anchored to items, marked as the agent's (New)
+  - [~] DR16.5.13 Let the user hand over photos: `media_import` accepts base64; [ ] an upload link (S)
+- [ ] **DR16.6 MCP safety rules** (P0 · S + New)
+  - [ ] No permanent delete: `items_delete` and `board_delete` must go to the trash
+  - [ ] Can't touch sharing links, permissions, password, plan or billing
+  - [ ] Limits per call (items per batch, rows) and per minute per connection
+  - [ ] Quota per plan, with a clear error and no change to the board
+  - [ ] Authorship: "[user] via [client]" on everything an agent does
+  - [ ] Undo per turn (DR11.2) and an automatic snapshot before big turns (DR11.3)
+  - [ ] Idempotency key on every call, so a repeat doesn't duplicate content
+- [x] **DR16.7 Live client** (P1 · S): the user watches the agent's changes on the canvas; [ ] a board view inside
+  the agent's chat when the client supports it
+- [x] Our rule on top of the spec: every UI action has a tool (`tool_name()` is an exhaustive match)
+
+### DR17 AI through agents (check the MCP can do each, and write a suggested prompt)
+- [ ] Board from an idea: walls, notes, tasks and structure from a description (DR16.5.1, .2, .8)
+- [ ] Mood board: find references, add them with attribution, lay them out in masonry (DR16.5.10, .4)
+- [ ] Colour palette: propose or extract colours, save them as project colours (DR16.5.8, DR5.11.4)
+- [ ] Mind map or diagram from the board's ideas (DR16.4.2, DR16.5.8)
+- [ ] Work plan: phases, tasks with dates and assignees, or a kanban (DR16.5.7, .8)
+- [ ] Tidy a messy board: group by theme into walls, align, move duplicates to the trash (DR16.4.2, DR16.5.4, DR4.14)
+- [ ] Summarise or draft: cards into a document, or a document into cards (DR16.5.3, DR4.17)
+- [ ] Review: comments on gaps, contradictions and next steps (DR16.5.12)
+- [ ] Guide with a framework: use a guide's back for the current step (DR16.4.8, DR9.4)
+- [ ] Rebuild a board from a screenshot (DR16.4.5, DR16.5.2)
+- [ ] Read sources: key points from PDF, Word or web pages into notes (DR16.4.4, DR16.5.1)
+- [ ] Publish the recommended agent behaviour in the tool descriptions: at most two rounds of questions, a card with
+  assumptions, next steps at the end, no invented URLs or numbers, say when something couldn't be read
+
+### DR18 User preferences (P1 unless marked)
+- [x] Double-click creates a note (P0); [ ] a setting to turn it off
+- [ ] Avoid overlaps when items grow (DR4.13)
+- [ ] Show the grid by default; start zoom for new boards
+- [ ] Suggest templates when creating a board
+- [ ] Helpers: offer synced copy on duplicate, suggest a document, suggest a to-do title, offer to delete done tasks
+- [ ] Ink effect and drawing magnet by default
+- [ ] Show undo and redo buttons
+- [ ] Theme: light, dark or system (P0); interface size small, medium or large
+- [ ] Turn each keyboard shortcut on or off (S)
+- [ ] Language ES and EN (P0); number and date formats, default currency, 12 or 24 h clock (M)
+- [ ] Notifications per event and channel (DR10.7)
+- [ ] Privacy: whether owners of a public board can see you visited (M)
+
+### DR19 Limits and quotas (cloud only; not for Kiroween)
+- [ ] Count and limit items per account (both tools: 100 on free)
+- [ ] Uploads and storage (both: 10 uploads and 1 GB on free)
+- [ ] Projects (Storyflow: 3 on free)
+- [ ] MCP actions per week (Storyflow: 25 on free)
+- [ ] Trash and version history retention
+- [ ] Usage panel
+- Spec recommendation: guests always collaborate for free, and real time doesn't depend on the plan
+
+### §20 Touch points with Design and Motion (don't build yet; keep the model ready)
+- [ ] 1. Project colours (DR5.11.4) become Design colour styles or variables: assets with stable ids
+- [ ] 2. Font cards (DR5.12) become Design text styles
+- [~] 3. Images are shared assets referenced by id, never copied (done for images and video); [ ] SVG
+- [ ] 4. Sketches and frames (DR5.17.8, DR7.6) can start a Design frame as an overlay
+- [ ] 5. A generic `link(source, target)` between ids of any mode
+- [ ] 6. Search, comments, permissions, trash, history and MCP as project-wide services, common to all three modes
+
+### Appendix A Shortcuts (spec suggestions; the UI owner decides)
+- [~] Note / Heading / To-do / Table / Wall / Kanban / Document / Line / Board: N H T R W K D L B. Ours: N note,
+  W wall, B board; H, T, R mean other things (see Open decisions); K, D, L unused
+- [x] Note on background double-click
+- [ ] Create next / next with arrow: Shift+Enter / Ctrl+Enter
+- [ ] Draw mode: Shift+D
+- [~] Select all / deselect: Ctrl+A / Esc (Ctrl+A done; check Esc)
+- [~] Duplicate: Ctrl+D done; [ ] Alt+drag
+- [ ] Cut, copy, paste, paste style: Ctrl+X / C / V / Ctrl+Alt+V (only image and path paste today)
+- [x] Undo / redo: Ctrl+Z / Ctrl+Shift+Z
+- [ ] Bring to front / send to back: Ctrl+Shift+↑ / ↓
+- [ ] Send to Unsorted: Alt+`
+- [ ] Search: Ctrl+K or Ctrl+F
+- [~] Fit all / 100 % / zoom in / zoom out: Shift+1 done; [ ] Z, Ctrl+0, Ctrl++, Ctrl+-
+- [~] Parent / back / forward: Alt+↑ for the parent; [ ] Ctrl+U, Ctrl+[, Ctrl+]
+- [ ] Present: Ctrl+Alt+P
+- [ ] Dark theme: Ctrl+Shift+D
+- [ ] Text formatting: Ctrl+B / I / U, Ctrl+Shift+X strikethrough, Ctrl+K link
+- [ ] Block styles: Ctrl+Shift+1 / 2 / 0 / 9
+- [ ] Show shortcuts: ? or /
+- [ ] Settle the clashes: Ctrl+K (search or link), Ctrl+Shift+D next to Shift+D, F (folder or frame in Storyflow)
+
+### Appendix B The spec's own P0 cut (for comparison with ours above)
+- Projects and boards: root board, sub-boards with breadcrumb, infinite canvas with pan and zoom
+- Items: note, heading, document, link with preview, image, file, swatch, to-do, anchored line, column
+- Operations: create, select, move, resize, duplicate, copy and paste (outside content too), delete to trash, lock,
+  layer order
+- Rich text with full Markdown and mentions; labels, Unsorted tray, due dates and assignment
+- Collaboration: roles, invites, comments, real time with presence; undo per transaction and trash
+- Global search; drag files in; MCP with authorisation, read, write and undo per turn
+- The spec's P1: walls, typed tables with formulas, kanban, drawing, video, fonts, minimap, align and layouts,
+  templates, My tasks, version history and activity, public link, notifications, project status and dashboard, export
+
+## Engineering backlog (outside the draft)
+
+### MCP parity follow-ups (see `.kiro/skills/mcp-parity/SKILL.md`)
 - [ ] Try fc-mcp from a real host (Kiro / T3) and fix whatever the host trips on
 - [ ] App respects/takes `<project>/.lock` while saving (offline fc-mcp + open app can race)
 - [ ] Remove the socket on SIGTERM too (only Drop removes it now; the next start replaces a stale one)
@@ -40,23 +604,62 @@ Legend: `[ ]` open · `[x]` done · `(agent)` who owns it. Newest decisions on t
 - [ ] Status line: say when a change came from an agent ("Agent: board_create")
 - [ ] Inspector still uses emoji glyphs (🗑 ⬆ ⬇ ➡ ◆ ◇): switch to Phosphor icons
 
-## Next
+### Bugs, performance and polish
 - [ ] Owner: re-test selecting ~50 videos; tune `MAX_PLAYING` (media/mod.rs) if needed
 - [ ] Optional: "play all" mode that round-robins the budget across selected videos
 - [ ] Test by hand: drag files from a file manager, paste an image, picker, drag cards into/out of walls (owner)
-- [ ] Undo for board create/rename/move/delete (workspace ops bypass the per-board history; undoing a board card leaves an unreachable board)
-- [ ] Import big videos on a worker thread (copy is synchronous now)
+- [ ] Import big videos on a worker thread (copy is synchronous now: each dropped file is read twice and written
+  once on the UI thread, so dropping 30 videos freezes the app)
+- [ ] Revision counter bumped by `dispatch`: `at_rest` compares the whole workspace with the last undo snapshot (a deep
+  `PartialEq`) on every idle frame, and playing media keeps frames coming. `draw_order` also rebuilds its sets and
+  maps every frame. Key both on the revision.
+- [ ] GIFs decode every frame to fit 768 px whatever the card's size on screen, and every frame becomes a texture:
+  40 large GIFs of 100 frames ≈ 9 GB. Decode at the displayed size (like `video_side`) and cap the total frames.
+- [ ] Autosave clones the workspace and writes the JSON on the UI thread after each edit; move it to a worker
+- [ ] `Document::item(id)` is a linear scan, and `link_endpoints` calls it twice per link per frame; links aren't culled
+- [ ] Stress board for measuring (100+ images, 30 videos, 40 GIFs, hundreds of notes): a script over fc-mcp
+  `media_import`, or a flag. Measure frame time in a release build.
+- [ ] Id newtypes: `Id` and `BoardId` are both `u64` aliases, so swapped ids compile (`#[serde(transparent)]` keeps
+  the JSON)
+- [ ] Colours declared outside theme.rs: `projects.rs` `tone` (a ponytail copy "until theme.rs exposes light-chrome
+  tokens", which it does now) and the colour consts in `canvas.rs`; plus theme.rs's four legacy aliases
 - [ ] Show media error messages (MediaFrame::Failed text) in a tooltip
 - [ ] Phosphor `minus` + `corners-out` icons for the zoom pill
 - [ ] Remember sidebar expand/collapse state between runs
 - [ ] Checkbox/control borders below 3:1 (LINE_2 on white); decide darker border
 - [ ] Wayland-native drag & drop (needs a winit with Wayland DnD, or a portal)
-- [ ] Undo across board create/move/delete (history is per open board for now)
-- [ ] Board card thumbnails (mini render of the child board)
-- [ ] Image cropping, captions under cards, link cards with preview, swatches, to-dos
 - [ ] Skeleton first paint for media cards (isaac-dsgn §16)
+- [ ] README: the "Status" paragraph and the "29 dead-code warnings" line are out of date
 
-## Later
-- [ ] Story (scenes, choices, variables, story check), bound screens
-- [ ] Design tools (frames, auto layout, components)
-- [ ] Motion timeline (parked in `crates/fc-app/parked/timeline.rs`): last, if it makes the cut
+## Later (other modes)
+- [ ] Story: scenes, choices, variables, story check, bound screens (waits for the Story decision)
+- [ ] Design mode: frames, auto layout, components, colour and text styles (spec to come)
+- [ ] Motion mode: timeline parked in `crates/fc-app/parked/timeline.rs`; last, if it makes the cut
+
+## Done before the draft
+
+### Milestone 1: mood board
+- [x] Workspace: projects + nested boards/folders, path, move, delete, rename (lead)
+- [x] Item kinds `Media`, `Wall`, `BoardRef`; `Item.parent` for wall membership (lead)
+- [x] Wall layout: stack cards, auto height, insertion index, insert/detach, tests (core-wall)
+- [x] Assets: detect kind by magic bytes, hash-named copy into `assets/`, dedupe, image size probe, tests (core-assets)
+- [x] Project folder: load/save `workspace.json` atomically, migrate old `.frank.json`, tests (core-assets)
+- [x] Shell: Layers sidebar removed, Motion timeline parked, inspector hidden by default (lead)
+- [x] Projects sidebar: projects list, board/folder tree, new/rename/delete, open, drag a board into another (projects-nav)
+- [x] Breadcrumb + back (Alt+↑), double-click a board card to open it (projects-nav, canvas-moodboard)
+- [x] Media cache: images + animated GIFs on background threads, texture upload, eviction (media-image)
+- [x] Video: ffmpeg child process, muted autoplay, loop, play/pause, poster, playback budget (media-video)
+- [x] Drag & drop one or many files, drop into a wall, Ctrl+V image paste, file picker (import-dnd)
+- [x] Canvas: render image/GIF/video/wall/board cards in v3 style; drag cards into/out of walls; Wall + Board tools (canvas-moodboard)
+- [x] Floating bottom toolbar with Phosphor icons, Upload button, zoom pill (toolbar)
+- [x] Theme: v3 light tokens, Inter font, Phosphor duotone icons rendered from official SVGs (theme-icons)
+- [x] Media cache, video and icons wired into canvas and toolbar
+- [x] Integration pass, run end to end, fix, commit (lead)
+
+### MCP parity
+- [x] `fc-core::command`: `Command` enum + `apply` + `Outcome`; undo snapshots moved there, workspace-wide
+- [x] Every UI mutation goes through `app.dispatch(Command)` (sidebar, canvas, import, toolbar, inspector)
+- [x] `crates/fc-mcp`: stdio MCP server (initialize, tools/list, tools/call), offline mode on the project folder with a lock
+- [x] Live mode: local socket `<project>/.frankencanvas.sock`, app applies forwarded Commands each frame
+- [x] Tools for every Command plus reads, history, media import and live view tools
+- [x] Docs: harness config snippet in README (Kiro / T3 / any MCP host)

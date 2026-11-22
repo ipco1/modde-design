@@ -4,3 +4,6 @@ docs/research/
 
 # Local agent skills (owner request: keep out of git)
 .kiro/skills/
+
+# Draft mode function spec (owner's working draft, local only)
+docs/draft-funciones.md

@@ -1,6 +1,9 @@
 [workspace]
 resolver = "3"
 members = ["crates/fc-core", "crates/fc-app", "crates/fc-mcp"]
+# Plain `cargo run` opens the canvas. fc-mcp is started by the user's harness, not by hand, and talks to the
+# running app over `<project>/.frankencanvas.sock`. Use `--workspace` to build, test or lint every crate.
+default-members = ["crates/fc-app"]
 
 [workspace.package]
 version = "0.1.0"
