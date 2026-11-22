@@ -72,6 +72,7 @@ pub fn card(kind: &ItemKind) -> &'static dyn Card {
         ItemKind::Media { .. } => &media::MediaCard,
         ItemKind::Wall { .. } => &wall::WallCard,
         ItemKind::BoardRef { .. } => &board::BoardCard,
+        ItemKind::BoardShortcut { .. } => &board::BoardCard,
         ItemKind::Page(_) => &page::PageCard,
         ItemKind::Bookmark(_) => &bookmark::BookmarkCard,
         ItemKind::Map(_) => &map::MapCard,

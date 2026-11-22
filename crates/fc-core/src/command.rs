@@ -554,9 +554,10 @@ impl Command {
         }
     }
 
-    /// Whether the items in its outcome are new (stamped `created`). Moved items keep their `created` stamp.
+    /// Whether the items in its outcome are new (stamped `created`). Moved items keep their `created` stamp; a
+    /// duplicated board's card is on the parent board, so `board::duplicate` stamps it itself.
     fn creates_outcome_items(&self) -> bool {
-        !matches!(self, Command::Board(BoardCommand::MoveItems(_)))
+        !matches!(self, Command::Board(BoardCommand::MoveItems(_) | BoardCommand::Duplicate(_)))
     }
 }
 
@@ -978,6 +979,7 @@ pub fn default_size(kind: &ItemKind) -> V2 {
         ItemKind::Wall { .. } => v2(wall::DEFAULT_WIDTH, wall::EMPTY_HEIGHT),
         ItemKind::Media { .. } => v2(280.0, 210.0),
         ItemKind::BoardRef { .. } => BOARD_CARD_SIZE,
+        ItemKind::BoardShortcut { .. } => BOARD_CARD_SIZE,
         ItemKind::Rect { .. } | ItemKind::Ellipse | ItemKind::Path { .. } => v2(120.0, 120.0),
         // ponytail: sizes of the new kinds are the lead's guesses on the 4 px grid; phase 2 tunes them.
         ItemKind::Page(_) => v2(240.0, 160.0),
@@ -1167,6 +1169,7 @@ fn check_references(ws: &Workspace, cmd: &Command) -> Result<(), CommandError> {
                 let labels: Vec<LabelId> = kanban.tickets.iter().flat_map(|t| t.labels.iter().copied()).collect();
                 check_labels(create.board, &labels)
             }
+            ItemKind::BoardShortcut { board } => crate::board::check_shortcut_target(ws, *board),
             _ => Ok(()),
         },
         Command::Swatch(SwatchCommand::Update(update)) => update.color.map_or(Ok(()), check_color),
