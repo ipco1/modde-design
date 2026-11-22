@@ -2,6 +2,22 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-22 · Video performance with many selected videos (lead)
+- Owner report: with every video selected they all start playing, and the viewport stutters and lags.
+- Cause: each selected video started its own ffmpeg process (about 50 in the report), decoded at 1024 px and converted every frame on the UI thread.
+- Fixes, all in `media/mod.rs` and `media/video.rs`, plus 4 lines in `canvas.rs`:
+  - Playback budget: at most 6 videos decode at once (`MAX_PLAYING`). The hovered card always plays on top of that.
+    Videos over the budget keep their last frame or poster, and their ▶ badge only shows while actually decoding.
+  - Decode size follows the card's size on screen, in steps of 128/256/512/1024. A player reopens sharper after zooming in 2×.
+  - Frames are converted to `ColorImage` on the reader thread, so the UI thread only uploads them.
+  - ffmpeg runs with `-threads 2`, so the processes don't fight over every core.
+  - Posters are decoded at 512 px instead of 1024 px.
+  - A paused video keeps its last frame instead of jumping back to the poster.
+- Verified:
+  - `cargo clippy --all-targets` is clean and `cargo test` passes: 37 app and 19 core tests.
+  - New tests cover the budget (12 playing → 6 + the hovered one) and the size buckets.
+- Not verified: the owner's 50-video board by hand.
+
 ## 2026-11-22 · Mood board milestone 1: parallel build + integration (lead + 9 agents)
 - Agents, one file set each:
   - `core-wall`: `wall.rs` (stacking, auto height, insert/detach, drop target), 7 tests.

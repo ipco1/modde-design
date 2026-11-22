@@ -1074,8 +1074,12 @@ fn draw_items(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, 
         let g = Geo::new(&cam, rect, &tr);
         match &item.kind {
             ItemKind::Media { asset, media, caption } => {
-                let playing = *media == MediaKind::Video && (hovered == Some(item.id) || app.sel.items.contains(&item.id));
-                let frame = app.media.frame(&ctx, asset, *media, playing);
+                let is_hovered = hovered == Some(item.id);
+                let wants_play = *media == MediaKind::Video && (is_hovered || app.sel.items.contains(&item.id));
+                // Decode near the size the card covers on screen (physical pixels).
+                let display_px = g.size.max_elem() * g.s * ctx.pixels_per_point();
+                let frame = app.media.frame_sized(&ctx, asset, *media, wants_play, is_hovered, display_px);
+                let playing = wants_play && app.media.is_playing(asset);
                 any_loading |= matches!(frame, MediaFrame::Loading);
                 if !app.canvas.sized.contains(&(board, item.id)) {
                     let natural = match &frame {

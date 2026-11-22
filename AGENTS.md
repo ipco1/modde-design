@@ -79,6 +79,7 @@ cargo clippy --all-targets
 ## 3. Owner feedback log (newest first)
 
 - **2026-11-22**
+  - Bug report: selecting all videos made them all play, and the viewport crumbled and lagged. Keep media work bounded: a playback budget, decoding at the size shown on screen, and no per-frame work on the UI thread. Improve things without breaking what works.
   - "Our program would be built around a mood board." The mood board comes first.
   - The mood board must accept dragging in one or many images, and placing GIFs and videos, in the v3 style.
   - Remove the Layers sidebar. In its place, show the user's projects. Like Milanote + Storyflow, boards and folders

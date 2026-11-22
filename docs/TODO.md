@@ -25,6 +25,8 @@ Legend: `[ ]` open · `[x]` done · `(agent)` who owns it. Newest decisions on t
 - [x] Integration pass, run end to end, fix, commit (lead)
 
 ## Next
+- [ ] Owner: re-test selecting ~50 videos; tune `MAX_PLAYING` (media/mod.rs) if needed
+- [ ] Optional: "play all" mode that round-robins the budget across selected videos
 - [ ] Test by hand: drag files from a file manager, paste an image, picker, drag cards into/out of walls (owner)
 - [ ] Undo for board create/rename/move/delete (workspace ops bypass the per-board history; undoing a board card leaves an unreachable board)
 - [ ] Import big videos on a worker thread (copy is synchronous now)

@@ -43,11 +43,12 @@ pub struct VideoInfo {
 pub struct VideoPlayer {
     info: VideoInfo,
     /// Size of the decoded frames (fits `max_side`, both even).
+    #[cfg_attr(not(test), allow(dead_code))]
     out_size: [usize; 2],
     frame_dur: Duration,
     child: Option<Child>,
     /// `Option` so `Drop` can close the channel first, which unblocks a reader stuck on `send`.
-    rx: Option<Receiver<Vec<u8>>>,
+    rx: Option<Receiver<egui::ColorImage>>,
     reader: Option<JoinHandle<()>>,
     playing: bool,
     /// When the next frame should be shown. `None` until the first frame was shown.
@@ -64,7 +65,7 @@ impl VideoPlayer {
         let fps = info.fps;
 
         let mut child = Command::new("ffmpeg")
-            .args(["-v", "error", "-nostdin", "-stream_loop", "-1", "-i"])
+            .args(["-v", "error", "-nostdin", "-threads", "2", "-stream_loop", "-1", "-i"])
             .arg(path)
             .args(["-an", "-sn", "-dn", "-vf"])
             .arg(format!("fps={fps:.6},scale={w}:{h}:flags=bilinear"))
@@ -83,7 +84,7 @@ impl VideoPlayer {
         let (tx, rx) = mpsc::sync_channel(2);
         let reader = std::thread::Builder::new()
             .name("fc-video-reader".into())
-            .spawn(move || read_frames(stdout, frame_bytes, tx));
+            .spawn(move || read_frames(stdout, [w as usize, h as usize], frame_bytes, tx));
         let reader = match reader {
             Ok(handle) => handle,
             Err(e) => {
@@ -118,7 +119,7 @@ impl VideoPlayer {
             match rx.try_recv() {
                 Ok(frame) => {
                     self.next_due = Some(now + self.frame_dur);
-                    return Some(self.to_image(&frame));
+                    return Some(frame);
                 }
                 Err(TryRecvError::Empty) => return None,
                 Err(TryRecvError::Disconnected) => return self.decoder_gone(),
@@ -157,7 +158,7 @@ impl VideoPlayer {
             next = now + self.frame_dur;
         }
         self.next_due = Some(next);
-        Some(self.to_image(&frame))
+        Some(frame)
     }
 
     pub fn set_playing(&mut self, playing: bool) {
@@ -190,9 +191,6 @@ impl VideoPlayer {
         None
     }
 
-    fn to_image(&self, rgba: &[u8]) -> egui::ColorImage {
-        egui::ColorImage::from_rgba_unmultiplied(self.out_size, rgba)
-    }
 
     #[cfg(test)]
     fn pid(&self) -> Option<u32> {
@@ -254,10 +252,14 @@ fn grab_frame(path: &Path, at_s: f32, w: u32, h: u32) -> Result<egui::ColorImage
 }
 
 /// Reader thread: exact-size frames from the pipe into the channel until EOF or the receiver is gone.
-fn read_frames(mut stdout: ChildStdout, frame_bytes: usize, tx: SyncSender<Vec<u8>>) {
+/// Converts to `ColorImage` here so the UI thread only uploads.
+fn read_frames(mut stdout: ChildStdout, size: [usize; 2], frame_bytes: usize, tx: SyncSender<egui::ColorImage>) {
+    let mut buf = vec![0u8; frame_bytes];
     loop {
-        let mut frame = vec![0u8; frame_bytes];
-        if stdout.read_exact(&mut frame).is_err() || tx.send(frame).is_err() {
+        if stdout.read_exact(&mut buf).is_err() {
+            return;
+        }
+        if tx.send(egui::ColorImage::from_rgba_unmultiplied(size, &buf)).is_err() {
             return;
         }
     }

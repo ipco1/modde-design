@@ -26,6 +26,15 @@ const EVICT_AFTER: Duration = Duration::from_secs(10);
 /// Longest side of video posters and playback frames.
 // ponytail: 1024 px is a guess; enough for a large card on a HiDPI screen.
 const VIDEO_MAX_SIDE: u32 = 1024;
+/// Posters are stills shown on every video card, so they stay small.
+// ponytail: 512 px keeps 50 posters ~60 MB of VRAM; zoomed-in paused videos look a bit soft.
+const POSTER_SIDE: u32 = 512;
+/// At most this many videos decode at once (each is an ffmpeg process + a texture upload per frame).
+/// The hovered card always plays on top of this. Others keep their last frame / poster.
+// ponytail: 6 keeps a laptop smooth with 1080p sources; raise if machines are faster.
+const MAX_PLAYING: usize = 6;
+/// Smallest decode size; playback is decoded near the size the card covers on screen.
+const VIDEO_MIN_SIDE: u32 = 128;
 /// Repaint interval for a playing video whose player gives no hint.
 // ponytail: guess, ~30 fps.
 const VIDEO_FALLBACK_TICK: Duration = Duration::from_millis(33);
@@ -49,6 +58,8 @@ pub struct MediaCache {
     ctx: Option<egui::Context>,
     frame_no: u64,
     next_gen: u64,
+    /// Videos granted playback this frame (see MAX_PLAYING).
+    playing_now: usize,
 }
 
 /// What a texture slot holds.
@@ -83,9 +94,11 @@ enum Content {
     Video {
         poster: Slot<egui::TextureHandle>,
         player: Player,
-        /// One texture reused for every playback frame.
+        /// One texture reused for every playback frame (kept when paused, so the card shows its last frame).
         live: Option<egui::TextureHandle>,
         last_played: Instant,
+        /// Longest side the current/opening player decodes at.
+        side: u32,
     },
 }
 
@@ -106,7 +119,8 @@ enum JobKind {
     Image,
     Gif,
     Poster,
-    OpenVideo,
+    /// Open a player decoding at this longest side.
+    OpenVideo(u32),
 }
 
 enum Job {
@@ -157,14 +171,23 @@ fn run_job(job: Job) {
         JobKind::Probe => Outcome::Probe(still::probe_size(&path)),
         JobKind::Image => Outcome::Image(still::decode_image(&path)),
         JobKind::Gif => Outcome::Gif(still::decode_gif(&path)),
-        JobKind::Poster => Outcome::Poster(video::poster(&path, VIDEO_MAX_SIDE)),
-        JobKind::OpenVideo => Outcome::OpenVideo(VideoPlayer::open(&path, VIDEO_MAX_SIDE)),
+        JobKind::Poster => Outcome::Poster(video::poster(&path, POSTER_SIDE)),
+        JobKind::OpenVideo(side) => Outcome::OpenVideo(VideoPlayer::open(&path, side)),
     };
     if reply.send(Done { asset, generation, result }).is_ok()
         && let Some(ctx) = ctx
     {
         ctx.request_repaint();
     }
+}
+
+/// Decode size bucket for a card covering `display_px` physical pixels.
+fn video_side(display_px: f32) -> u32 {
+    let mut side = VIDEO_MIN_SIDE;
+    while (side as f32) < display_px && side < VIDEO_MAX_SIDE {
+        side *= 2;
+    }
+    side
 }
 
 fn vec2(s: [u32; 2]) -> egui::Vec2 {
@@ -188,13 +211,37 @@ impl MediaCache {
             ctx: None,
             frame_no: 0,
             next_gen: 0,
+            playing_now: 0,
         }
     }
 
     /// Current frame of an asset. GIFs and videos advance with time and request repaints themselves.
     /// `playing` only matters for videos (GIFs always animate, like Milanote).
     /// Call every frame for every visible media card.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn frame(&mut self, ctx: &egui::Context, asset: &str, kind: MediaKind, playing: bool) -> MediaFrame {
+        self.frame_sized(ctx, asset, kind, playing, playing, VIDEO_MAX_SIDE as f32)
+    }
+
+    /// Like [`frame`](Self::frame), for cards on the canvas:
+    /// - `hovered` videos always play; other `playing` videos share a budget of `MAX_PLAYING` per frame.
+    /// - `display_px` = longest side the card covers on screen in physical pixels; playback decodes near
+    ///   that size (128/256/512/1024) and reopens bigger when you zoom in a lot.
+    pub fn frame_sized(
+        &mut self,
+        ctx: &egui::Context,
+        asset: &str,
+        kind: MediaKind,
+        playing: bool,
+        hovered: bool,
+        display_px: f32,
+    ) -> MediaFrame {
+        let playing = kind == MediaKind::Video && playing && (hovered || self.playing_now < MAX_PLAYING);
+        if playing {
+            self.playing_now += 1;
+        }
+        let want_side = video_side(display_px);
+        let mut drop_player: Option<Box<VideoPlayer>> = None;
         if self.ctx.is_none() {
             self.ctx = Some(ctx.clone());
         }
@@ -234,16 +281,24 @@ impl MediaCache {
                 }
                 Slot::Failed(e) => MediaFrame::Failed(e.clone()),
             },
-            Content::Video { poster, player, live, last_played } => {
+            Content::Video { poster, player, live, last_played, side } => {
                 if poster.is_empty() {
                     *poster = Slot::Pending;
                     want = Some(JobKind::Poster);
                 }
                 if playing {
                     *last_played = Instant::now();
+                    // Zoomed in well past the decode size: reopen sharper (old frame stays until the new one lands).
+                    if matches!(player, Player::Open(_))
+                        && want_side >= *side * 2
+                        && let Player::Open(p) = std::mem::replace(player, Player::None)
+                    {
+                        drop_player = Some(p);
+                    }
                     if matches!(player, Player::None) {
                         *player = Player::Opening;
-                        want2 = Some(JobKind::OpenVideo);
+                        *side = want_side;
+                        want2 = Some(JobKind::OpenVideo(want_side));
                     }
                 }
                 let mut size = size;
@@ -271,8 +326,9 @@ impl MediaCache {
                 }
                 entry.size = size;
                 let poster_frame = |t: &egui::TextureHandle| MediaFrame::Ready { texture: t.id(), size: size.unwrap_or_else(|| tex_size(t)) };
+                let _ = live_ready;
                 match (live, &*poster, &*player) {
-                    (Some(t), _, _) if live_ready => poster_frame(t),
+                    (Some(t), _, _) => poster_frame(t),
                     (_, Slot::Ready(t), _) => poster_frame(t),
                     (_, _, Player::Failed(e)) if playing => MediaFrame::Failed(e.clone()),
                     (_, Slot::Failed(e), _) if !playing || matches!(player, Player::Failed(_)) => MediaFrame::Failed(e.clone()),
@@ -283,7 +339,16 @@ impl MediaCache {
         for kind in [want, want2].into_iter().flatten() {
             self.submit(asset, kind);
         }
+        if let Some(p) = drop_player {
+            let _ = self.jobs.send(Job::Drop(p));
+        }
         out
+    }
+
+    /// True while this asset's video is actually decoding (it may be asked to play but be over budget).
+    pub fn is_playing(&self, asset: &str) -> bool {
+        matches!(self.entries.get(asset).map(|e| &e.content), Some(Content::Video { player: Player::Open(p), .. }) if p.is_playing())
+            || matches!(self.entries.get(asset).map(|e| &e.content), Some(Content::Video { player: Player::Opening, .. }))
     }
 
     /// Natural pixel size once known (images: header probe; videos: poster or player info).
@@ -343,6 +408,7 @@ impl MediaCache {
             let _ = self.jobs.send(Job::Drop(p));
         }
         self.frame_no += 1;
+        self.playing_now = 0;
     }
 
     /// Marks an entry as used this frame, creating it if needed.
@@ -359,7 +425,7 @@ impl MediaCache {
                 content: match kind {
                     MediaKind::Image => Content::Image(Slot::Empty),
                     MediaKind::Gif => Content::Gif(Slot::Empty),
-                    MediaKind::Video => Content::Video { poster: Slot::Empty, player: Player::None, live: None, last_played: now },
+                    MediaKind::Video => Content::Video { poster: Slot::Empty, player: Player::None, live: None, last_played: now, side: 0 },
                 },
                 last_used: now,
                 used_frame: frame,
@@ -504,6 +570,41 @@ mod video_tests {
     use super::*;
     use std::process::{Command, Stdio};
 
+    /// Many selected videos: only MAX_PLAYING decode at once, plus the hovered one.
+    #[test]
+    fn playback_budget_caps_decoders() {
+        let ffmpeg_ok = Command::new("ffmpeg").arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status();
+        if !ffmpeg_ok.is_ok_and(|s| s.success()) {
+            eprintln!("skipping: ffmpeg not installed");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("fc-media-budget-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ok = Command::new("ffmpeg")
+            .args(["-v", "error", "-nostdin", "-y", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=15"])
+            .args(["-t", "1", "-pix_fmt", "yuv420p"])
+            .arg(dir.join("a.mp4"))
+            .status()
+            .unwrap();
+        assert!(ok.success());
+        let names: Vec<String> = (0..12).map(|i| format!("v{i}.mp4")).collect();
+        for n in &names {
+            std::fs::copy(dir.join("a.mp4"), dir.join(n)).unwrap();
+        }
+        let ctx = egui::Context::default();
+        let mut cache = MediaCache::new(dir.clone());
+        for _ in 0..5 {
+            for (i, n) in names.iter().enumerate() {
+                cache.frame_sized(&ctx, n, MediaKind::Video, true, i == 11, 100.0);
+            }
+            cache.end_frame();
+        }
+        let active = names.iter().filter(|n| cache.is_playing(n)).count();
+        assert_eq!(active, MAX_PLAYING + 1, "budget plus the hovered card");
+        assert!(cache.is_playing("v11.mp4"), "hovered card always plays");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn video_poster_then_live_frames() {
         let ffmpeg_ok = Command::new("ffmpeg").arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status();
@@ -548,8 +649,16 @@ mod video_tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert!(live, "no live frame");
-        // Paused again: back to the poster.
-        assert!(matches!(cache.frame(&ctx, "clip.mp4", MediaKind::Video, false), MediaFrame::Ready { texture, .. } if texture == poster));
+        // Paused again: keeps the last played frame (not a jump back to the poster).
+        assert!(matches!(cache.frame(&ctx, "clip.mp4", MediaKind::Video, false), MediaFrame::Ready { texture, .. } if texture != poster));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn decode_side_buckets() {
+        assert_eq!(video_side(10.0), 128);
+        assert_eq!(video_side(129.0), 256);
+        assert_eq!(video_side(500.0), 512);
+        assert_eq!(video_side(5000.0), VIDEO_MAX_SIDE);
     }
 }
