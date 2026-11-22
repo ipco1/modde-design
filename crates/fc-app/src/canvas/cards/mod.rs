@@ -39,6 +39,20 @@ pub fn card(kind: &ItemKind) -> &'static dyn Card {
         ItemKind::Media { .. } => &media::MediaCard,
         ItemKind::Wall { .. } => &wall::WallCard,
         ItemKind::BoardRef { .. } => &board::BoardCard,
+        // ponytail: the kinds below draw a placeholder card until each gets its own card file.
+        ItemKind::Page(_) => &placeholder::PlaceholderCard,
+        ItemKind::Bookmark(_) => &placeholder::PlaceholderCard,
+        ItemKind::Map(_) => &placeholder::PlaceholderCard,
+        ItemKind::File(_) => &placeholder::PlaceholderCard,
+        ItemKind::ImageStack(_) => &placeholder::PlaceholderCard,
+        ItemKind::Swatch(_) => &placeholder::PlaceholderCard,
+        ItemKind::Font(_) => &placeholder::PlaceholderCard,
+        ItemKind::Todo(_) => &placeholder::PlaceholderCard,
+        ItemKind::Table(_) => &placeholder::PlaceholderCard,
+        ItemKind::Kanban(_) => &placeholder::PlaceholderCard,
+        ItemKind::Drawing(_) => &placeholder::PlaceholderCard,
+        ItemKind::Comment(_) => &placeholder::PlaceholderCard,
+        ItemKind::Audio(_) => &placeholder::PlaceholderCard,
     }
 }
 

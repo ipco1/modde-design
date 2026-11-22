@@ -5,14 +5,29 @@
 //! parent board as an `ItemKind::BoardRef` card, so the tree and the canvas
 //! always agree: creating a child board also drops its card on the parent.
 
+use crate::author::Stamp;
+use crate::board_settings::BoardSettings;
+use crate::ids::{ColorId, FontId};
 use crate::math::{V2, v2};
 use crate::model::{Document, Id, ItemKind};
+use crate::project_info::{Person, ProjectColor, ProjectFont, ProjectInfo, default_people};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub type BoardId = Id;
 
-pub const WORKSPACE_VERSION: u32 = 1;
+/// Version 2 moved media captions to every item and made link ends objects (see `migrate.rs`).
+pub const WORKSPACE_VERSION: u32 = 2;
+
+/// What [`Workspace::project_info`] returns for a board whose project has no info yet.
+static EMPTY_PROJECT_INFO: ProjectInfo = ProjectInfo {
+    description: String::new(),
+    cover: None,
+    status: crate::project_info::ProjectStatus::Todo,
+    colors: Vec::new(),
+    fonts: Vec::new(),
+    labels: Vec::new(),
+};
 
 /// Size of the card that represents a child board on its parent's canvas.
 pub const BOARD_CARD_SIZE: V2 = v2(220.0, 168.0);
@@ -34,6 +49,33 @@ pub struct Board {
     pub kind: BoardKind,
     pub parent: Option<BoardId>,
     pub doc: Document,
+    #[serde(default)]
+    pub settings: BoardSettings,
+    /// Project fields. Set on top-level boards; a board moved inside another keeps them unused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<ProjectInfo>,
+    /// Who created the board and when. `None` in files written before boards were stamped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created: Option<Stamp>,
+    /// The last change on this board, or for a project on any board inside it (DR1.4.2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed: Option<Stamp>,
+}
+
+impl Board {
+    fn new(id: BoardId, name: &str, kind: BoardKind, parent: Option<BoardId>) -> Board {
+        Board {
+            id,
+            name: name.to_owned(),
+            kind,
+            parent,
+            doc: Document::default(),
+            settings: BoardSettings::default(),
+            project: None,
+            created: None,
+            changed: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -43,7 +85,11 @@ pub struct Workspace {
     pub boards: BTreeMap<BoardId, Board>,
     /// Top-level boards in sidebar order.
     pub projects: Vec<BoardId>,
+    /// Next free id for boards and for workspace-level ids (colours, fonts, labels, people).
     pub next_id: BoardId,
+    /// People who can be mentioned or assigned. Always holds the local user.
+    #[serde(default = "default_people")]
+    pub people: Vec<Person>,
 }
 
 fn ws_version() -> u32 {
@@ -52,23 +98,64 @@ fn ws_version() -> u32 {
 
 impl Default for Workspace {
     fn default() -> Self {
-        Workspace { version: WORKSPACE_VERSION, boards: BTreeMap::new(), projects: Vec::new(), next_id: 1 }
+        Workspace {
+            version: WORKSPACE_VERSION,
+            boards: BTreeMap::new(),
+            projects: Vec::new(),
+            next_id: 1,
+            people: default_people(),
+        }
     }
 }
 
 impl Workspace {
+    /// Reads a `workspace.json`, migrating files written by older versions (see `migrate.rs`).
     pub fn from_json(s: &str) -> Result<Self, serde_json::Error> {
-        serde_json::from_str(s)
+        let mut ws: Workspace = crate::migrate::workspace_from_json(s)?;
+        ws.version = WORKSPACE_VERSION;
+        for project in ws.projects.clone() {
+            if let Some(board) = ws.board_mut(project) {
+                board.project.get_or_insert_with(ProjectInfo::default);
+            }
+        }
+        Ok(ws)
     }
 
     pub fn to_json(&self) -> String {
         serde_json::to_string_pretty(self).expect("workspace is always serializable")
     }
 
-    fn alloc(&mut self) -> BoardId {
+    /// Allocates an id from the workspace counter (boards and workspace-level ids share it).
+    pub(crate) fn alloc_id(&mut self) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
         id
+    }
+
+    /// Project fields of the project `board` belongs to (empty if it has none yet).
+    pub fn project_info(&self, board: BoardId) -> &ProjectInfo {
+        let project = self.project_of(board);
+        self.board(project).and_then(|b| b.project.as_ref()).unwrap_or(&EMPTY_PROJECT_INFO)
+    }
+
+    /// Mutable project fields of the project `board` belongs to, created if missing.
+    pub fn project_info_mut(&mut self, board: BoardId) -> Option<&mut ProjectInfo> {
+        let project = self.project_of(board);
+        Some(self.board_mut(project)?.project.get_or_insert_with(ProjectInfo::default))
+    }
+
+    /// A project colour by id, searched in every project (ids are workspace-unique).
+    pub fn color(&self, id: ColorId) -> Option<&ProjectColor> {
+        self.boards.values().filter_map(|b| b.project.as_ref()).flat_map(|p| &p.colors).find(|c| c.id == id)
+    }
+
+    pub fn color_mut(&mut self, id: ColorId) -> Option<&mut ProjectColor> {
+        self.boards.values_mut().filter_map(|b| b.project.as_mut()).flat_map(|p| &mut p.colors).find(|c| c.id == id)
+    }
+
+    /// A project font by id, searched in every project.
+    pub fn font(&self, id: FontId) -> Option<&ProjectFont> {
+        self.boards.values().filter_map(|b| b.project.as_ref()).flat_map(|p| &p.fonts).find(|f| f.id == id)
     }
 
     pub fn board(&self, id: BoardId) -> Option<&Board> {
@@ -81,8 +168,10 @@ impl Workspace {
 
     /// Creates a top-level project with an empty canvas.
     pub fn add_project(&mut self, name: &str) -> BoardId {
-        let id = self.alloc();
-        self.boards.insert(id, Board { id, name: name.to_owned(), kind: BoardKind::Board, parent: None, doc: Document::default() });
+        let id = self.alloc_id();
+        let mut board = Board::new(id, name, BoardKind::Board, None);
+        board.project = Some(ProjectInfo::default());
+        self.boards.insert(id, board);
         self.projects.push(id);
         id
     }
@@ -92,8 +181,8 @@ impl Workspace {
         if !self.boards.contains_key(&parent) {
             return None;
         }
-        let id = self.alloc();
-        self.boards.insert(id, Board { id, name: name.to_owned(), kind, parent: Some(parent), doc: Document::default() });
+        let id = self.alloc_id();
+        self.boards.insert(id, Board::new(id, name, kind, Some(parent)));
         let doc = &mut self.boards.get_mut(&parent)?.doc;
         let card = doc.add_item(ItemKind::BoardRef { board: id }, at, BOARD_CARD_SIZE);
         if let Some(item) = doc.item_mut(card) {
@@ -215,6 +304,9 @@ impl Workspace {
         }
         if let Some(b) = self.board_mut(id) {
             b.parent = new_parent;
+            if new_parent.is_none() {
+                b.project.get_or_insert_with(ProjectInfo::default);
+            }
         }
         true
     }

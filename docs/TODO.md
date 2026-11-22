@@ -21,6 +21,10 @@ Legend: `[ ]` open · `[~]` partly done · `[x]` done · `(agent)` who owns it.
 - **Formatting**: there is no `rustfmt.toml`, and `cargo fmt --check` shows 567 diffs at rustfmt's default width
   (100). Proposal: `rustfmt.toml` with `max_width = 120`, then one formatting-only commit while no agent has open
   work (code-style skill §9).
+- **The spec's Document (DR5.3) is `ItemKind::Page`** in code, because a board's content is already a `Document`
+  (code-style §0). Keep "page", or rename the board content type?
+- **New projects start as To-do** (`ProjectStatus` default, lead's judgment; the spec doesn't say).
+- **Agent turn length**: a turn ends after 60 s without a change (`TURN_IDLE`), or on `history_checkpoint`. A guess.
 - **"Project" means two things**: the folder on disk (`project.rs`, `--project`) and a top-level board in the sidebar
   (`ProjectCreate`). Rename one of them? (code-style skill §0)
 
@@ -51,32 +55,38 @@ Status comes from reading the code, not from running the app.
 
 ### §0.4 Architecture principles
 - [x] 1. Every change is an operation: a `Command` through one `apply`
-- [ ] 1. Operation record: id, author (user or agent), timestamp, before and after
+- [x] 1. Operation record: id, transaction, author (user or agent), timestamp, the command (`fc_core::journal`,
+  bounded log); the "before" is the transaction's undo snapshot. [ ] saved with the project (DR11.3, DR10.8)
 - [x] 2. Agents use the same operations as the user (fc-mcp sends Commands); [ ] permissions per agent
-- [ ] 3. Every operation belongs to a transaction: one gesture or one agent turn undoes at once
+- [x] 3. Every operation belongs to a transaction: one gesture or one agent turn undoes at once (`Journal`; agent
+  turns end on `history_checkpoint`, 60 s idle, undo/redo or a user edit; see fc-mcp README)
 - [x] 4. Autosave, no save button (Ctrl+S also works); [ ] continuous sync between users (DR10.6)
-- [ ] 5. Colours, fonts and images are project assets that Design and Motion can reference. Images already are
-  (`assets/<hash>`); colours and fonts aren't
+- [x] 5. Colours, fonts and images are project assets that Design and Motion can reference: images and files in
+  `assets/<hash>`, colours and fonts in `ProjectInfo` with workspace-unique ids (`project_color_create`,
+  `project_font_create`). [ ] generic file import (any type, for DR5.7)
 
 ### §1 Data model
-- [~] 1.1 Entities. Have: project (top-level board), board (nested, name), item, connection (`Link`), image and
-  video assets. Missing: user, project fields (description, cover, status, owner, members, roles, dates), board
-  fields (icon, colour, background, grid settings, order), assets for files, colours and fonts, label, comment,
-  template, guide, operation, transaction, notification, agent connection
-- [~] 1.2 Common item fields. Have: id, kind, board, container (`parent`), position, size, z, fill. Missing:
-  `locked`, `hidden`, `labels[]`, `reactions[]`, a caption on every kind (only media has one), created and edited by
-  and when, synced group
+- [~] 1.1 Entities. Have: project with description, cover, status and dates; board with icon, colour, background,
+  grid, snap, start zoom and dates (order = `projects` / card order); item; connection (`Link` with free ends and
+  style); assets for images, video and files, project colours and fonts; labels (data only); a local people list
+  (one local user); comment threads (comment card); operation and transaction (`Journal`). Missing: owner,
+  members, roles (cloud / DR10); template, guide (DR9); notification, agent connection (DR10, DR16)
+- [x] 1.2 Common item fields: id, kind, board, container (`parent`), position, size, z, fill, `caption` (every
+  kind; old media captions migrated), `is_locked`, `is_hidden`, `labels`, `reactions`, `created` / `edited` (author
+  and time, stamped by `apply`), `synced` group. [ ] commands to lock, hide, label, react, sync (DR4.8, DR5.17.7,
+  DR7.4, DR7.5, DR4.6)
 - [x] 1.3 An item lives on one board; [ ] board shortcuts and synced copies for showing it in several places
 - [x] 1.3 Positions inside a stacking container follow the container; [ ] free positions inside a free wall
 - [ ] 1.3 Deleting sends to the trash instead of removing for good
 
 ### DR1 Projects and entering Draft
-- [x] **DR1.1 Create a project** (P0 · M+S): name; [ ] description and cover
+- [x] **DR1.1 Create a project** (P0 · M+S): name; description and cover through `project_update` (F1); [ ] UI
   - [ ] DR1.1.1 Create from a template (needs DR9)
   - [x] DR1.1.2 An agent creates a project (`project_create`); [ ] behind a permission (DR16.6)
 - [ ] **DR1.2 Reopen a project where you left it** (P0 · New): last mode, last board, camera per board, per user.
   Rule: switching mode doesn't reload the project
-- [ ] **DR1.3 Project status** (P1 · S): Backlog, To-Do, In Progress, Completed
+- [~] **DR1.3 Project status** (P1 · S): Backlog, To-Do, In Progress, Completed: data, `project_update`, shown in
+  `workspace_tree` (F1); [ ] UI
 - [ ] **DR1.4 Projects dashboard** (P1 · S)
   - [ ] DR1.4.1 Thumbnails: the cover or an automatic thumbnail of the root board
   - [ ] DR1.4.2 Table: name, status, owner, last change; sortable
@@ -93,7 +103,8 @@ Status comes from reading the code, not from running the app.
   - [~] DR2.2.2 Content summary: a total count; [ ] count per kind ("1 board, 7 cards, 1 doc")
   - [ ] DR2.2.3 Automatic icon from the name (M)
   - [ ] DR2.2.4 Icon picker: suggested, per word, initials, uploaded image, free search (M)
-  - [ ] DR2.2.5 Board colour from the shared palette (DR6.1)
+  - [~] DR2.2.5 Board colour from the shared palette (DR6.1): `BoardSettings::color` (`ColorRef`), `board_update`
+    (F1); [ ] UI
   - [~] DR2.2.6 Open: double-click navigates; [ ] open in a new window
   - [ ] DR2.2.7 Drop cards on a board card to move them inside, into its Unsorted tray (M)
   - [ ] DR2.2.8 Board card thumbnail (S)
@@ -107,7 +118,7 @@ Status comes from reading the code, not from running the app.
 - [ ] **DR2.4 Board shortcuts** (P1 · M): a card that points at a board elsewhere; marked broken if it's deleted
 - [x] **DR2.5 Move a board** (P0 · M+S), also to another project. Rule: never into itself or a descendant.
   [ ] Permission check on both sides (with DR10)
-- [ ] **DR2.6 Board settings** (P0/P1 · M+S)
+- [~] **DR2.6 Board settings** (P0/P1 · M+S): all four are data with `board_update` (F1); [ ] UI and behaviour
   - [ ] DR2.6.1 Background colour or image (P1, M)
   - [ ] DR2.6.2 Grid: show or hide (P0), cell size (P1) (S)
   - [ ] DR2.6.3 Snap to grid per board (P1, S)
@@ -195,7 +206,8 @@ Status comes from reading the code, not from running the app.
   - [x] DR5.1.2 Height follows the text; the user sets the width
   - [ ] DR5.1.3 Suggest turning a long note into a document (M)
 - [~] **DR5.2 Heading** (P0 · M+S): the `Text` item, no card behind it; [ ] heading style
-- [ ] **DR5.3 Document** (P0 · M+S): title, content (DR6), cover, icon, word count
+- [~] **DR5.3 Document** (P0 · M+S): title, content (DR6), cover, icon, word count: `ItemKind::Page`, `page_update`
+  (F1; called page because a board's content is a `Document`); [ ] card, editor
   - [ ] DR5.3.1 Compact card: icon, title, word count
   - [ ] DR5.3.2 Preview: show the start of the text instead of the icon (M)
   - [ ] DR5.3.3 Large editor, full screen or docked, with its own link; tables, toggles and video inside (S)
@@ -204,12 +216,13 @@ Status comes from reading the code, not from running the app.
   - [ ] DR5.3.6 Writing analysis: readability, words, sentences (P2, S)
   - [ ] DR5.3.7 Export to PDF, Word, Markdown, plain text (M+S, see DR14)
   - [ ] DR5.3.8 A document outside any board, in the project tree (P1, S)
-- [ ] **DR5.4 Link** (P0 · M+S): url, title, description, preview image, domain, show image, show text, ratio
+- [~] **DR5.4 Link** (P0 · M+S): url, title, description, preview image, domain, show image, show text, ratio:
+  `ItemKind::Bookmark`, `bookmark_update`, http(s) only (F1); [ ] card, preview fetch
   - [ ] DR5.4.1 Automatic preview: Open Graph image, title, description, favicon; bare URL if it fails.
     Rule: fetch off the UI thread, no redirects to private IPs (SSRF), time and size limits
   - [ ] DR5.4.2 Edit what shows: hide image or text, change title or image (M+S)
   - [ ] DR5.4.3 Open in the browser
-  - [ ] DR5.4.4 YouTube/Vimeo URL → video, Google Maps URL → map
+  - [~] DR5.4.4 YouTube/Vimeo URL → video: a bookmark gets an `embed` (F1); [ ] Google Maps URL → map
 - [~] **DR5.5 Image** (P0 · M+S): asset, caption field; [ ] crop, fixed ratio, origin with attribution
   - [~] DR5.5.1 Add: upload, drag in, paste; [ ] from a URL, from an image bank (DR15.4)
   - [ ] DR5.5.2 Project gallery to reuse uploaded images (P1, S). Files are already stored once by hash
@@ -220,36 +233,44 @@ Status comes from reading the code, not from running the app.
   - [ ] DR5.5.7 Download the original, replace the image, copy its address (M)
   - [ ] DR5.5.8 SVG as a vector, sanitised first: no scripts, events or external references (P1, S)
   - [ ] DR5.5.9 Attribution for image-bank pictures (M)
-  - [ ] Caption shown under the card (the field exists; `item_update` edits it)
-- [ ] **DR5.6 Image stack** (P1 · S): several images in one stacked card, opens as a gallery, can be split again
-- [ ] **DR5.7 File** (P0 · M+S): downloadable card with type icon, name and size. Import only accepts images, GIFs
-  and videos today
+  - [ ] Caption shown under the card (the field exists on every item; `item_update` edits it)
+- [~] **DR5.6 Image stack** (P1 · S): several images in one stacked card, opens as a gallery, can be split again:
+  `image_stack_create`, `image_stack_split` (F1); [ ] card, gallery
+- [~] **DR5.7 File** (P0 · M+S): downloadable card with type icon, name and size: `ItemKind::File(Attachment)`,
+  `file_update` (F1). [ ] card; import only accepts images, GIFs and videos today
   - [ ] DR5.7.1 PDF preview (P1, S)
   - [ ] DR5.7.2 Size limits (per plan in the cloud; a sane cap locally)
-  - [ ] DR5.7.3 File placeholder: an empty card waiting for a file (M)
+  - [~] DR5.7.3 File placeholder: an empty card waiting for a file (M): an `Attachment` without asset (F1); [ ] UI
 - [~] **DR5.8 Video** (P1 in the spec, P0 for the owner's mood board · M+S)
   - [ ] DR5.8.1 YouTube and Vimeo embedded in the card
   - [~] DR5.8.2 Uploaded: our player (ffmpeg, muted autoplay, loop, play/pause, poster, playback budget);
     [ ] speed control (S)
   - [ ] DR5.8.3 Grab the current frame as a new image next to the video, linked to it (S)
   - [~] DR5.8.4 Caption: the field exists; [ ] shown on the card
-- [ ] **DR5.9 Audio** (P2 · S): cover, player, loop a region, streaming links
-- [ ] **DR5.10 Map** (P2 · M): from a Google Maps URL: name, address, coordinates, a view
+- [~] **DR5.9 Audio** (P2 · S): cover, player, loop a region, streaming links: data and `audio_update` (F1);
+  [ ] player
+- [~] **DR5.10 Map** (P2 · M): from a Google Maps URL: name, address, coordinates, a view: `ItemKind::Map(Place)`,
+  `map_update` (F1); [ ] URL parsing, card
 - [ ] **DR5.11 Swatch** (P0 · M+S): high-precision value (16-bit sRGB or OKLCH), name, shown format (HEX, RGB, HSL,
-  CMYK, hidden), card style (Classic, Spec, Chip). Rule: each swatch points at a project colour asset
+  CMYK, hidden), card style (Classic, Spec, Chip). Rule: each swatch points at a project colour asset.
+  [~] data (16-bit sRGB `Color16`), `swatch_update`, `project_color_create` / `_update` (F1); [ ] card
   - [ ] DR5.11.1 Automatic readable name (M)
   - [ ] DR5.11.2 Picker and eyedropper from any image on the board (S)
   - [ ] DR5.11.3 Palette from an image: 5–8 swatches of its main colours (P1, New/S)
-  - [ ] DR5.11.4 Project colours, shown in every colour picker; the base of Design colour styles (S)
-- [ ] **DR5.12 Font card** (P1 · S): sample text, name, weights; system, library and uploaded fonts, as a project asset
-- [ ] **DR5.13 To-do** (P0 · M+S): optional title; tasks with text, done, indent, due date, time, reminder, assignees
+  - [~] DR5.11.4 Project colours, shown in every colour picker; the base of Design colour styles (S): data
+    (`ProjectColor::is_in_palette`) and tools (F1); [ ] pickers
+- [~] **DR5.12 Font card** (P1 · S): sample text, name, weights; system, library and uploaded fonts, as a project
+  asset: `FontSample`, `ProjectFont`, `font_update`, `project_font_create` (F1); [ ] card, font loading
+- [~] **DR5.13 To-do** (P0 · M+S): optional title; tasks with text, done, indent, due date, time, reminder,
+  assignees: data and `todo_*` tools (add, update, delete, move, clear done) (F1); [ ] card and keyboard
   - [ ] DR5.13.1 Enter adds a task; Enter on an empty task leaves the list
   - [ ] DR5.13.2 Subtasks by indent (Tab, Shift+Tab); progress on a parent (New)
   - [ ] DR5.13.3 Optional list title, suggested when the list grows (M)
   - [ ] DR5.13.4 Mark done (dimmed); offer to delete completed tasks (M)
   - [ ] DR5.13.5 Due date, reminder and assignees (DR8)
   - [ ] DR5.13.6 Reorder tasks by drag, also into another list
-- [ ] **DR5.14 Table** (P1 · M+S): title, typed columns, rows, merged cells
+- [~] **DR5.14 Table** (P1 · M+S): title, typed columns, rows, merged cells: data and `table_*` tools (F1);
+  [ ] card, formulas, merge commands
   - [ ] DR5.14.1 Edit cells: Tab, Shift+Tab, Enter; basic formatting
   - [ ] DR5.14.2 Column types: text, number, currency, percent, date and time, duration, checkbox, rating, status,
     labels, person, URL, email, phone, document (S)
@@ -259,18 +280,21 @@ Status comes from reading the code, not from running the app.
   - [ ] DR5.14.6 A document per row, its title synced with the first cell (P2, S)
   - [ ] DR5.14.7 Regional formats for currency, numbers and dates (M)
   - [ ] DR5.14.8 CSV import and export (P2, New)
-- [ ] **DR5.15 Kanban** (P1 · S): columns and tickets on the canvas. Rule: its tickets show in My tasks with to-dos
+- [~] **DR5.15 Kanban** (P1 · S): columns and tickets on the canvas. Rule: its tickets show in My tasks with to-dos.
+  Data and `kanban_*` tools; deleting a column moves its tickets to `tickets_to` or deletes them (F1); [ ] card
   - [ ] DR5.15.1 Columns: add, rename, reorder, colour, delete (decide where the tickets go)
   - [ ] DR5.15.2 Tickets: create in a column, drag between columns, open the full detail
   - [ ] DR5.15.3 A ticket on its own on the canvas (S)
   - [ ] DR5.15.4 Text and labels stay readable on any ticket colour (S)
-- [~] **DR5.16 Line or connector** (P0 · M+S): card-to-card links with a label; [ ] free endpoints, waypoints or
-  curvature, style (solid, dashed, dotted), routing (straight, curved, orthogonal), width, colour, arrowheads
+- [~] **DR5.16 Line or connector** (P0 · M+S): card-to-card links with a label; free endpoints, waypoints, style,
+  routing, width, colour, arrowheads and anchors are data with `line_create` and `link_style` (F1); [ ] drawn
   - [~] DR5.16.1 Create by dragging: the Connect tool drags card to card; [ ] a handle on hover at the card edge (S)
   - [x] DR5.16.2 Anchors follow their cards; a link goes when either card is deleted; [ ] anchor points on the edge
   - [x] DR5.16.3 Label on the line (`link_update`)
   - [ ] DR5.16.4 Bulk connect (DR4.15)
-- [~] **DR5.17 Freehand drawing** (P1 · M+S): the Pen tool draws vector paths; [ ] strokes with pressure
+- [~] **DR5.17 Freehand drawing** (P1 · M+S): the Pen tool draws vector paths; strokes with pressure, pencil and
+  highlighter, `attached_to` are data with `drawing_*` tools, and attached drawings delete with their card (F1);
+  [ ] draw mode
   - [ ] DR5.17.1 Draw mode: pencil, highlighter (under the pencil), stroke eraser, partial eraser, select (S)
   - [ ] DR5.17.2 Colour, width, ink effect (speed and pressure change width) (M); a modifier for straight lines (S)
   - [ ] DR5.17.3 A drawing session is one transaction; keep or discard it
@@ -279,7 +303,8 @@ Status comes from reading the code, not from running the app.
   - [ ] DR5.17.6 Draw on an image: scales, crops and downloads with it (M+S)
   - [ ] DR5.17.7 Hide and show drawings (P2, S)
   - [ ] DR5.17.8 Sketch card: a framed card you draw inside (M)
-- [ ] **DR5.18 Comment card** (P1 · M): a thread as its own card (DR10.5)
+- [~] **DR5.18 Comment card** (P1 · M): a thread as its own card (DR10.5): `CommentThread`, `comment_*` tools,
+  signed by the command's author, only the author edits (F1); [ ] card
 - [x] **DR5.19 Board card** (DR2.2)
 - [~] **DR5.20 Containers**: our stacking wall (see the naming decision); [ ] free wall (DR7.1), kanban (DR5.15),
   frame (DR7.6)
@@ -406,8 +431,8 @@ binary can run in the cloud later.
 ### DR11 History and recovery
 - [~] **DR11.1 Undo and redo** (P0 · M+S): workspace-wide, board create, move and delete included; [ ] one stack per
   person that only undoes their own transactions; at least 100 steps
-- [~] **DR11.2 Undo an agent turn** (P0 · S): each live agent command is one step; [ ] the whole turn as one step,
-  even after later edits by the user; report what couldn't be reverted
+- [~] **DR11.2 Undo an agent turn** (P0 · S): the whole turn is one step (F1, `Journal`); [ ] undoing it after
+  later edits by the user (needs per-person undo); report what couldn't be reverted
 - [ ] **DR11.3 Version history** (P1 · New): named or automatic snapshots (hourly, before big agent turns); view,
   compare, restore all or one item
 - [ ] **DR11.4 Trash** (P0 · M+S)
@@ -506,8 +531,8 @@ binary can run in the cloud later.
   - [ ] Can't touch sharing links, permissions, password, plan or billing
   - [ ] Limits per call (items per batch, rows) and per minute per connection
   - [ ] Quota per plan, with a clear error and no change to the board
-  - [ ] Authorship: "[user] via [client]" on everything an agent does
-  - [ ] Undo per turn (DR11.2) and an automatic snapshot before big turns (DR11.3)
+  - [x] Authorship: "[user] via [client]" on everything an agent does (`Author::Agent { client }`, F1)
+  - [~] Undo per turn (DR11.2) (F1); [ ] an automatic snapshot before big turns (DR11.3)
   - [ ] Idempotency key on every call, so a repeat doesn't duplicate content
 - [x] **DR16.7 Live client** (P1 · S): the user watches the agent's changes on the canvas; [ ] a board view inside
   the agent's chat when the client supports it
@@ -599,6 +624,12 @@ binary can run in the cloud later.
 - [ ] App respects/takes `<project>/.lock` while saving (offline fc-mcp + open app can race)
 - [ ] Remove the socket on SIGTERM too (only Drop removes it now; the next start replaces a stale one)
 - [ ] Move import `grid_centers`/`card_size` into fc-core (duplicated in fc-app/import.rs and fc-mcp/media.rs)
+- [ ] A read tool for the operation log (`history_read`: recent transactions, who, when), once the app has a view
+- [ ] Undo snapshots keep the whole workspace (200 steps); drawings, tables and pages make it heavier. Measure at the
+  target load and consider per-board snapshots or command inverses
+- [ ] Shared `build-dir` across worktrees: cargo can call fc-core "Fresh" after another worktree built its own
+  copy (same unit hash), and then fails with missing modules. `touch crates/*/src/lib.rs` before building works
+  around it; a per-worktree build dir for workspace crates would fix it
 - [ ] Undo/redo reply `{changed: bool}` in live mode too; optional batch Apply so a live media import is one undo step
 - [ ] `ItemTransform` optional `x`/`y` (inspector X edit writes a Y key when animated)
 - [ ] Status line: say when a change came from an agent ("Agent: board_create")

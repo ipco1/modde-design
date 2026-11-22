@@ -6,14 +6,18 @@
 //!   so the canvas code can borrow it freely. `ws.boards[current].doc` is stale meanwhile.
 //! - **MCP parity:** every user action is a `fc_core::Command` applied with [`FrankApp::dispatch`]
 //!   (see `.kiro/skills/mcp-parity/SKILL.md`). UI code must not mutate `doc`/`ws` directly.
-//! - Undo history is workspace-wide (`History<Workspace>`), committed when the user is at rest.
+//! - Undo history is workspace-wide and per transaction (`fc_core::Journal`): the user's commands
+//!   join one gesture until the user is at rest; an agent's commands join its turn.
 
 use crate::canvas::CanvasState;
 use crate::media::MediaCache;
 use crate::tool::Tool;
 use crate::{breadcrumb, canvas, demo, import, inspector, projects, remote, shortcuts, story, theme, toolbar};
 use eframe::egui;
-use fc_core::{BoardId, Command, CommandError, Document, History, Id, Outcome, Workspace, command, project};
+use fc_core::{
+    Author, BoardId, Command, CommandError, Document, Id, Journal, Outcome, Stamp, TransactionKey, Workspace, command,
+    project,
+};
 use std::path::PathBuf;
 
 #[derive(Default)]
@@ -43,7 +47,7 @@ pub struct FrankApp {
     pub current: BoardId,
     /// The current board's canvas (see module docs).
     pub doc: Document,
-    pub history: History<Workspace>,
+    pub journal: Journal,
     pub status: String,
     pub sel: Selection,
     pub tool: Tool,
@@ -75,7 +79,7 @@ impl FrankApp {
         let mut app = FrankApp {
             media: MediaCache::new(assets),
             root,
-            history: History::new(&Workspace::default()),
+            journal: Journal::new(&Workspace::default()),
             doc: Document::default(),
             ws,
             current,
@@ -93,7 +97,7 @@ impl FrankApp {
             remote: None,
             dirty_since_save: false,
         };
-        app.history.reset(&app.ws);
+        app.journal.reset(&app.ws);
         app.take_doc();
         // Normalize walls of files written by older builds (derived layout, not a user action).
         fc_core::wall::layout(&mut app.doc);
@@ -115,9 +119,14 @@ impl FrankApp {
     /// Applies a user action. The single path that changes the model (UI and MCP live mode).
     /// On error nothing changes and the message goes to the status line.
     pub fn dispatch(&mut self, cmd: Command) -> Result<Outcome, CommandError> {
+        self.dispatch_as(cmd, Author::User, TransactionKey::Gesture)
+    }
+
+    /// [`FrankApp::dispatch`] for a command from someone else (an MCP agent), in its transaction.
+    pub fn dispatch_as(&mut self, cmd: Command, author: Author, key: TransactionKey) -> Result<Outcome, CommandError> {
         let path_before = self.ws.path(self.current);
         self.put_doc();
-        let r = command::apply(&mut self.ws, &cmd);
+        let r = self.journal.apply(&mut self.ws, &cmd, &Stamp::now(author), key);
         self.after_ws_change(&path_before);
         match &r {
             Ok(_) => self.dirty_since_save = true,
@@ -147,10 +156,19 @@ impl FrankApp {
         self.sel.link = self.sel.link.filter(|l| doc.links.iter().any(|x| x.id == *l));
     }
 
-    /// Records an undo step now (each MCP live command is its own step).
+    /// Closes the user's open gesture as one undo step (an agent's open turn stays open).
     pub fn commit_history(&mut self) {
         self.put_doc();
-        if self.history.commit(&self.ws) {
+        if self.journal.settle(&self.ws) {
+            self.dirty_since_save = true;
+        }
+        self.take_doc();
+    }
+
+    /// Ends the open transaction, whoever's it is (an agent called `history_checkpoint`).
+    pub fn end_agent_turn(&mut self) {
+        self.put_doc();
+        if self.journal.end_turn(&self.ws) {
             self.dirty_since_save = true;
         }
         self.take_doc();
@@ -226,7 +244,7 @@ impl FrankApp {
     pub fn undo(&mut self) {
         let path = self.ws.path(self.current);
         self.put_doc();
-        self.history.undo(&mut self.ws);
+        self.journal.undo(&mut self.ws);
         self.after_ws_change(&path);
         self.canvas.editing = None;
         self.dirty_since_save = true;
@@ -235,7 +253,7 @@ impl FrankApp {
     pub fn redo(&mut self) {
         let path = self.ws.path(self.current);
         self.put_doc();
-        self.history.redo(&mut self.ws);
+        self.journal.redo(&mut self.ws);
         self.after_ws_change(&path);
         self.canvas.editing = None;
         self.dirty_since_save = true;

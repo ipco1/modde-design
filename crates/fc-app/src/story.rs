@@ -34,7 +34,7 @@ pub fn window(app: &mut FrankApp, ctx: &egui::Context) {
         .doc
         .outgoing(current)
         .filter_map(|l| {
-            let target = app.doc.item(l.to)?;
+            let target = app.doc.item(l.to.item_id()?)?;
             let label = if l.label.is_empty() {
                 match &target.kind {
                     ItemKind::Scene { title, .. } => title.clone(),
@@ -43,7 +43,7 @@ pub fn window(app: &mut FrankApp, ctx: &egui::Context) {
             } else {
                 l.label.clone()
             };
-            Some((l.to, label))
+            Some((target.id, label))
         })
         .collect();
 

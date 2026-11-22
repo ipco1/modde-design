@@ -200,7 +200,7 @@ fn a_connect_drag_from_a_note_to_empty_space_branches_a_new_linked_note() {
     let branch = harness.app.doc.items.iter().find(|item| item.id != from).unwrap();
     assert!(matches!(branch.kind, ItemKind::Note { .. }));
     let link = &harness.app.doc.links[0];
-    assert_eq!((link.from, link.to), (from, branch.id));
+    assert_eq!((link.from.item_id(), link.to.item_id()), (Some(from), Some(branch.id)));
     assert_eq!(harness.app.sel.link, Some(link.id));
 }
 

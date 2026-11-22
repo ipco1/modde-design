@@ -29,7 +29,7 @@ pub fn link_at(app: &FrankApp, screen: Pos2, rect: Rect) -> Option<Id> {
     let cam = app.canvas.cam;
     let items_by_id = links::items_by_id(&app.doc);
     app.doc.links.iter().find_map(|link| {
-        let (from, to) = (items_by_id.get(&link.from)?, items_by_id.get(&link.to)?);
+        let (from, to) = links::item_ends(link, &items_by_id)?;
         let (start, end) = links::endpoints(&app.doc, from, to, app.time);
         let (start, end) = (cam.to_screen(rect, start), cam.to_screen(rect, end));
         let distance = fc_core::model::dist_to_segment(to_v2(screen), to_v2(start), to_v2(end));

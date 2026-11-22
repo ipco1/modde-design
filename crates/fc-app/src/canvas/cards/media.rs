@@ -39,8 +39,9 @@ pub struct MediaCard;
 
 impl Card for MediaCard {
     fn paint(&self, paint: &mut CardPaint<'_>, view: &CardView<'_>) -> Option<V2> {
-        let ItemKind::Media { asset, media, caption } = &view.item.kind else { return None };
+        let ItemKind::Media { asset, media } = &view.item.kind else { return None };
         let item = view.item;
+        let caption = &item.caption;
         let geo = view.geo;
         let painter = paint.painter;
         let is_hovered = paint.hovered == Some(item.id);
@@ -65,8 +66,10 @@ impl Card for MediaCard {
     }
 
     fn inspector(&self, ui: &mut egui::Ui, item: &Item, board: BoardId, edits: &mut Vec<Command>) {
-        let ItemKind::Media { caption, .. } = &item.kind else { return };
-        let mut caption = caption.clone();
+        if !matches!(item.kind, ItemKind::Media { .. }) {
+            return;
+        }
+        let mut caption = item.caption.clone();
         if ui.add(egui::TextEdit::singleline(&mut caption).hint_text("caption")).changed() {
             edits.push(Command::ItemUpdate(command::ItemUpdate { caption: Some(caption), ..update(board, item.id) }));
         }
@@ -76,7 +79,8 @@ impl Card for MediaCard {
 /// The card's size once the file's natural size is known, the first time only (width stays, the height takes the
 /// file's aspect ratio plus the caption row). `None` when nothing changes.
 fn aspect_fit(paint: &mut CardPaint<'_>, item: &Item, frame: &MediaFrame) -> Option<V2> {
-    let ItemKind::Media { asset, media, caption } = &item.kind else { return None };
+    let ItemKind::Media { asset, media } = &item.kind else { return None };
+    let caption = &item.caption;
     let key = (paint.board, item.id);
     if paint.sized_media.contains(&key) {
         return None;

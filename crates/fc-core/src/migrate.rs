@@ -1,0 +1,142 @@
+//! Reads files written by older versions. Changes that serde defaults can't express are rewritten
+//! here, on the JSON, before it becomes typed data.
+//!
+//! Version 1 → 2:
+//! - A media caption moves from `kind.Media.caption` to the item's `caption` (every item has one).
+//! - A link end `"from": 5` becomes `"from": {"item": 5}` (ends can be free points).
+//!
+//! Files that already have the current version skip the JSON pass.
+
+use crate::model::Document;
+use crate::workspace::Workspace;
+use serde::Deserialize;
+use serde_json::Value;
+
+/// The first version that needs no migration.
+const CURRENT: u32 = 2;
+
+/// Only the version, read before deciding how to parse the rest.
+#[derive(Deserialize)]
+struct Header {
+    /// Files from before the version field are the oldest format.
+    #[serde(default = "oldest")]
+    version: u32,
+}
+
+fn oldest() -> u32 {
+    1
+}
+
+pub(crate) fn workspace_from_json(text: &str) -> Result<Workspace, serde_json::Error> {
+    let header: Header = serde_json::from_str(text)?;
+    if header.version >= CURRENT {
+        return serde_json::from_str(text);
+    }
+    let mut value: Value = serde_json::from_str(text)?;
+    if let Some(boards) = value.get_mut("boards").and_then(Value::as_object_mut) {
+        for board in boards.values_mut() {
+            if let Some(doc) = board.get_mut("doc") {
+                document_v1_to_v2(doc);
+            }
+        }
+    }
+    serde_json::from_value(value)
+}
+
+pub(crate) fn document_from_json(text: &str) -> Result<Document, serde_json::Error> {
+    let header: Header = serde_json::from_str(text)?;
+    if header.version >= CURRENT {
+        return serde_json::from_str(text);
+    }
+    let mut value: Value = serde_json::from_str(text)?;
+    document_v1_to_v2(&mut value);
+    serde_json::from_value(value)
+}
+
+fn document_v1_to_v2(doc: &mut Value) {
+    if let Some(items) = doc.get_mut("items").and_then(Value::as_array_mut) {
+        items.iter_mut().for_each(move_media_caption);
+    }
+    if let Some(links) = doc.get_mut("links").and_then(Value::as_array_mut) {
+        for link in links {
+            for end in ["from", "to"] {
+                if let Some(item) = link.get(end).filter(|value| value.is_u64()).cloned() {
+                    link[end] = serde_json::json!({ "item": item });
+                }
+            }
+        }
+    }
+}
+
+fn move_media_caption(item: &mut Value) {
+    let caption = item
+        .get_mut("kind")
+        .and_then(|kind| kind.get_mut("Media"))
+        .and_then(Value::as_object_mut)
+        .and_then(|media| media.remove("caption"));
+    if let Some(Value::String(caption)) = caption
+        && !caption.is_empty()
+        && let Some(fields) = item.as_object_mut()
+    {
+        fields.insert("caption".into(), Value::String(caption));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::link::Endpoint;
+    use crate::model::ItemKind;
+
+    /// A `workspace.json` as version 1 wrote it: media caption inside the kind, link ends as ids.
+    const VERSION_1: &str = r#"{
+      "version": 1,
+      "boards": { "1": { "id": 1, "name": "Manor", "kind": "Board", "parent": null, "doc": {
+        "version": 1,
+        "items": [
+          { "id": 1, "name": "fog.png", "parent": null,
+            "kind": { "Media": { "asset": "ab.png", "media": "Image", "caption": "Fog at dawn" } },
+            "transform": { "pos": { "x": 0, "y": 0 }, "size": { "x": 280, "y": 210 }, "rotation": 0, "scale": 1, "opacity": 1 },
+            "style": { "fill": [255,255,255,255], "stroke": [0,0,0,0], "stroke_width": 0, "text_color": [24,24,27,255] } },
+          { "id": 2, "name": "Note 1",
+            "kind": { "Note": { "text": "boo" } },
+            "transform": { "pos": { "x": 400, "y": 0 }, "size": { "x": 220, "y": 120 }, "rotation": 0, "scale": 1, "opacity": 1 },
+            "style": { "fill": [255,255,255,255], "stroke": [0,0,0,0], "stroke_width": 0, "text_color": [24,24,27,255] } }
+        ],
+        "links": [ { "id": 3, "from": 1, "to": 2, "label": "then" } ],
+        "timeline": { "duration": 5.0, "fps": 30.0, "looping": true, "tracks": [] },
+        "next_id": 4 } } },
+      "projects": [1],
+      "next_id": 2
+    }"#;
+
+    #[test]
+    fn a_version_1_workspace_loads_with_captions_and_link_ends_moved() {
+        let ws = Workspace::from_json(VERSION_1).unwrap();
+        assert_eq!(ws.version, CURRENT);
+        let doc = &ws.board(1).unwrap().doc;
+        let media = doc.item(1).unwrap();
+        assert_eq!(media.caption, "Fog at dawn");
+        assert!(matches!(&media.kind, ItemKind::Media { asset, .. } if asset == "ab.png"));
+        assert_eq!(doc.item(2).unwrap().caption, "");
+        assert_eq!((doc.links[0].from, doc.links[0].to), (Endpoint::item(1), Endpoint::item(2)));
+        assert_eq!(doc.links[0].label, "then");
+        assert!(ws.board(1).unwrap().project.is_some(), "projects get their project fields");
+        assert_eq!(ws.people.len(), 1, "the local user is there");
+    }
+
+    #[test]
+    fn a_migrated_workspace_saves_and_loads_unchanged() {
+        let ws = Workspace::from_json(VERSION_1).unwrap();
+        let again = Workspace::from_json(&ws.to_json()).unwrap();
+        assert_eq!(again, ws);
+    }
+
+    #[test]
+    fn a_version_1_document_loads_too() {
+        let value: Value = serde_json::from_str(VERSION_1).unwrap();
+        let doc = Document::from_json(&value["boards"]["1"]["doc"].to_string()).unwrap();
+        assert_eq!(doc.item(1).unwrap().caption, "Fog at dawn");
+        assert_eq!(doc.version, CURRENT);
+    }
+}

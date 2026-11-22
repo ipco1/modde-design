@@ -1,6 +1,9 @@
 //! Read-only views of the workspace: what the user can *see*, as plain data for MCP tools.
 
+use crate::author::Stamp;
+use crate::board_settings::BoardSettings;
 use crate::model::{Id, Item, ItemKind, Link};
+use crate::project_info::{Person, ProjectInfo, ProjectStatus};
 use crate::wall;
 use crate::workspace::{BoardId, BoardKind, Workspace};
 use schemars::JsonSchema;
@@ -30,6 +33,12 @@ pub struct TreeNode {
     pub kind: BoardKind,
     /// Cards on this board (walls not counted).
     pub cards: usize,
+    /// Set on projects (top-level boards).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<ProjectStatus>,
+    /// The last change on this board (on a project: anywhere inside it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed: Option<Stamp>,
     pub children: Vec<TreeNode>,
 }
 
@@ -39,7 +48,8 @@ pub fn workspace_tree(ws: &Workspace) -> Vec<TreeNode> {
         let b = ws.board(id)?;
         let children = if depth > 64 { Vec::new() } else { ws.children(id).into_iter().filter_map(|c| node(ws, c, depth + 1)).collect() };
         let cards = b.doc.items.iter().filter(|i| !matches!(i.kind, ItemKind::Wall { .. })).count();
-        Some(TreeNode { id, name: b.name.clone(), kind: b.kind, cards, children })
+        let status = b.project.as_ref().filter(|_| b.parent.is_none()).map(|info| info.status);
+        Some(TreeNode { id, name: b.name.clone(), kind: b.kind, cards, status, changed: b.changed.clone(), children })
     }
     ws.projects.iter().filter_map(|p| node(ws, *p, 0)).collect()
 }
@@ -69,6 +79,16 @@ pub struct BoardView {
     pub items: Vec<Item>,
     pub links: Vec<Link>,
     pub walls: Vec<WallView>,
+    /// Icon, colour, background, grid and start zoom.
+    pub settings: BoardSettings,
+    /// The fields of the project this board is in: description, cover, status, colours, fonts, labels.
+    pub project: ProjectInfo,
+    /// Who can be mentioned or assigned (person ids for to-dos and tickets).
+    pub people: Vec<Person>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created: Option<Stamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed: Option<Stamp>,
 }
 
 /// Everything on one board.
@@ -84,7 +104,20 @@ pub fn board_read(ws: &Workspace, board: BoardId) -> Option<BoardView> {
             _ => None,
         })
         .collect();
-    Some(BoardView { id: board, name: b.name.clone(), kind: b.kind, path, items: b.doc.items.clone(), links: b.doc.links.clone(), walls })
+    Some(BoardView {
+        id: board,
+        name: b.name.clone(),
+        kind: b.kind,
+        path,
+        items: b.doc.items.clone(),
+        links: b.doc.links.clone(),
+        walls,
+        settings: b.settings.clone(),
+        project: ws.project_info(board).clone(),
+        people: ws.people.clone(),
+        created: b.created.clone(),
+        changed: b.changed.clone(),
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]

@@ -4,7 +4,7 @@ use super::paint::{INK_2, LINK};
 use crate::app::FrankApp;
 use crate::theme;
 use eframe::egui::{Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2, vec2};
-use fc_core::{Document, Id, Item, Transform, V2};
+use fc_core::{Document, Id, Item, Link, Transform, V2};
 use std::collections::HashMap;
 
 /// Arrow head length (screen points).
@@ -18,6 +18,15 @@ const LABEL_MIN_FONT: f32 = 6.0;
 /// The board's items by id, built once per frame so the link loop doesn't scan the items for every link.
 pub fn items_by_id(doc: &Document) -> HashMap<Id, &Item> {
     doc.items.iter().map(|item| (item.id, item)).collect()
+}
+
+/// The two items a link joins, when both of its ends are items on this board.
+// ponytail: lines with a free end (DR5.16) are neither drawn nor hit yet; the connector work draws points,
+// anchors and styles.
+pub fn item_ends<'a>(link: &Link, items_by_id: &HashMap<Id, &'a Item>) -> Option<(&'a Item, &'a Item)> {
+    let from = items_by_id.get(&link.from.item_id()?)?;
+    let to = items_by_id.get(&link.to.item_id()?)?;
+    Some((from, to))
 }
 
 /// Point where the segment from the item's center towards `toward` leaves its box.
@@ -48,13 +57,13 @@ pub fn draw(app: &FrankApp, painter: &Painter, rect: Rect) {
     let story_current = app.story.as_ref().map(|story| story.current);
     let items_by_id = items_by_id(&app.doc);
     for link in &app.doc.links {
-        let (Some(from), Some(to)) = (items_by_id.get(&link.from), items_by_id.get(&link.to)) else { continue };
+        let Some((from, to)) = item_ends(link, &items_by_id) else { continue };
         let (start, end) = endpoints(&app.doc, from, to, app.time);
         let (start, end) = (cam.to_screen(rect, start), cam.to_screen(rect, end));
         let is_selected = app.sel.link == Some(link.id);
         let color = if is_selected {
             theme::ACCENT
-        } else if story_current == Some(link.from) {
+        } else if story_current.is_some() && story_current == link.from.item_id() {
             theme::PUMPKIN
         } else {
             LINK

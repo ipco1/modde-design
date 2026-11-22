@@ -121,7 +121,7 @@ pub fn import_sources(app: &mut FrankApp, sources: Vec<Source>, at: V2, pre_skip
     for (k, ((asset, size), center)) in imported.into_iter().zip(sizes).zip(centers).enumerate() {
         let cmd = Command::ItemCreate(command::ItemCreate {
             board,
-            kind: ItemKind::Media { asset: asset.id, media: asset.kind, caption: String::new() },
+            kind: ItemKind::Media { asset: asset.id, media: asset.kind },
             pos: Some(center),
             size: Some(size),
             name: Some(asset.original_name.clone()),
@@ -482,7 +482,7 @@ mod flow_tests {
         let first = app.doc.item(ids[0]).unwrap();
         assert_eq!(first.name, "a.png");
         assert_eq!(first.transform.size, v2(280.0, 140.0));
-        assert!(matches!(&first.kind, ItemKind::Media { caption, .. } if caption.is_empty()));
+        assert!(matches!(&first.kind, ItemKind::Media { .. }) && first.caption.is_empty());
         assert_eq!(app.doc.item(ids[1]).unwrap().transform.size, v2(280.0, 280.0));
         let _ = std::fs::remove_dir_all(&dir);
     }

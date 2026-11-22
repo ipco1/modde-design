@@ -2,6 +2,37 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-22 · F1 core model: operations, transactions, project and board fields, 13 new item kinds
+- **Operations and transactions (§0.4):** new `fc_core::journal::Journal` records every applied command (id,
+  transaction, author, time, command) in a log bounded to 5 000 operations / 4 MB, and undoes per transaction on
+  top of the snapshot `History`. User commands join one gesture until the app is at rest; an agent's join its turn.
+  `command::apply` now takes a `Stamp` (author + time) and writes `created` / `edited` on items and `created` /
+  `changed` on boards and their project.
+- **Agent turns (fc-mcp):** changes are signed `Author::Agent { client }` from `clientInfo.name`; a turn ends on the
+  new `history_checkpoint` tool, after 60 s idle, on undo/redo, or on a user edit (live). Live protocol:
+  `Request::Apply { command, agent }` and `Request::Checkpoint`. Offline store runs on the journal. README updated.
+- **Data model (§1.1, §1.2):** `ProjectInfo` (description, cover, status, colours, fonts, labels), the workspace
+  people list (local user), `BoardSettings` (icon, colour, background, grid, snap, start zoom), common item fields
+  (caption on every kind, locked, hidden, labels, reactions, stamps, synced group), `Link` ends as an item or a free
+  point plus style, routing, width, colour, arrowheads, waypoints. New id newtypes in `ids.rs`, `ColorRef` and
+  16-bit `Color16` in `color.rs`.
+- **Item kinds (DR5):** `crates/fc-core/src/kinds/<kind>.rs` for page (spec's Document), bookmark (link card and web
+  video embed), map, file, image stack, swatch, font card, to-do, table, kanban, drawing, comment card, audio. Each
+  has its struct, a `<Kind>Command` enum wrapped by `Command::<Kind>`, and its `apply`. `item_create` takes every
+  kind with full data (part ids, comment authors and bookmark domains are filled in; colour, font, person and label
+  references are checked).
+- **Migration:** files become version 2; `migrate.rs` moves media captions to the item and wraps link ends. Old
+  files load (test with a real version-1 `workspace.json`).
+- **fc-mcp:** `tools.rs` split into `tools/` by family; 48 new tools (79 in total).
+- **fc-app (minimal, to compile):** `app.rs` uses the `Journal` (`dispatch_as`, `end_agent_turn`), `remote.rs`
+  handles agent turns and `Checkpoint`, link drawing takes item ends only, the media caption reads `item.caption`,
+  new kinds draw a placeholder card and an inspector label.
+- Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (no warnings), `cargo test
+  --workspace` (fc-app 46, fc-core 71 + 11 integration, fc-mcp 6 + 20 integration + stdio 1, all pass). A project
+  seeded over stdio fc-mcp (to-do, page, note, a line) opened in the app for 10 s without a panic; no screenshot,
+  because the window opened on a workspace that wasn't active. Not verified: how the placeholder cards look, and no
+  measurements at the target load.
+
 ## 2026-11-22 · fc-app seams for parallel work (F3 app-structure, no behaviour change)
 - `canvas.rs` (1 851 lines) is now `crates/fc-app/src/canvas/`: camera, hit testing, pointer input, drags, item
   creation, context menu, links, item drawing, overlays, handles, inline editor, paint helpers, tests, and

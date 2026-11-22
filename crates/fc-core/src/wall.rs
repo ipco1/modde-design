@@ -46,7 +46,7 @@ struct Column {
 fn card_height(item: &Item, inner_w: f32) -> f32 {
     let size = item.transform.size;
     match item.kind {
-        ItemKind::Media { .. } | ItemKind::BoardRef { .. } if size.x > 1e-3 => inner_w * size.y / size.x,
+        ItemKind::Media { .. } | ItemKind::BoardRef { .. } | ItemKind::ImageStack(_) if size.x > 1e-3 => inner_w * size.y / size.x,
         _ => size.y,
     }
 }
@@ -217,7 +217,7 @@ mod tests {
         let mut doc = Document::default();
         let w = wall(&mut doc, v2(0.0, 0.0));
         let m = doc.add_item(
-            ItemKind::Media { asset: Default::default(), media: MediaKind::Image, caption: String::new() },
+            ItemKind::Media { asset: Default::default(), media: MediaKind::Image },
             v2(400.0, 0.0),
             v2(400.0, 200.0),
         );

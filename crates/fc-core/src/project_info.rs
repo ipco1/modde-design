@@ -1,0 +1,255 @@
+//! What a project holds besides its boards (spec §1.1): description, cover and status (DR1.3), its
+//! colours (DR5.11, DR5.11.4), fonts (DR5.12) and labels (DR7.4), plus the workspace's people list.
+//!
+//! A project is a top-level board; its [`ProjectInfo`] lives on that board (`Board::project`).
+//! Colour, font and label ids come from `Workspace::next_id`, so they are unique in the whole
+//! workspace and an item keeps resolving them after its board moves to another project.
+//! Colours and fonts are project resources so Design can turn them into styles later (§0.4.5).
+
+use crate::assets::AssetId;
+use crate::color::{Color16, ColorRef};
+use crate::command::{CommandError, Outcome};
+use crate::ids::{ColorId, FontId, LabelId, PersonId};
+use crate::patch;
+use crate::workspace::{BoardId, Workspace};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// Font weights a font has when none are given (regular).
+pub const DEFAULT_FONT_WEIGHTS: [u16; 1] = [400];
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectInfo {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    /// Cover image (an asset in `assets/`). `None` = a thumbnail of the root board.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<AssetId>,
+    #[serde(default)]
+    pub status: ProjectStatus,
+    /// Every colour of the project. Swatches point here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub colors: Vec<ProjectColor>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fonts: Vec<ProjectFont>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<Label>,
+}
+
+/// Project status (DR1.3).
+// ponytail: new projects start as To-do (lead's judgment); the spec doesn't say.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ProjectStatus {
+    Backlog,
+    #[default]
+    Todo,
+    InProgress,
+    Completed,
+}
+
+/// A colour of the project (DR5.11): a swatch shows one; the palette shows those with `is_in_palette`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectColor {
+    pub id: ColorId,
+    pub name: String,
+    pub value: Color16,
+    /// Shown in every colour picker of the project (Brand colours, DR5.11.4).
+    #[serde(default)]
+    pub is_in_palette: bool,
+}
+
+/// A font of the project (DR5.12).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectFont {
+    pub id: FontId,
+    /// Family name, such as "Inter".
+    pub family: String,
+    pub source: FontSource,
+    /// Weights the project uses, such as [400, 600].
+    pub weights: Vec<u16>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum FontSource {
+    /// Installed on this computer.
+    System,
+    /// From a font library, such as "google_fonts".
+    Library { provider: String },
+    /// A font file the user added (an asset in `assets/`).
+    Uploaded { asset: AssetId },
+}
+
+/// A coloured label for items (DR7.4). Data only for now: nothing creates or assigns labels yet.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Label {
+    pub id: LabelId,
+    pub name: String,
+    pub color: ColorRef,
+}
+
+/// Someone who can be mentioned or assigned (DR6.7, DR8.3).
+// ponytail: a local list with the computer's user only; real members come with accounts (DR10).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Person {
+    pub id: PersonId,
+    pub name: String,
+}
+
+/// The list every workspace starts with: the local user.
+pub fn default_people() -> Vec<Person> {
+    vec![Person { id: PersonId::LOCAL, name: "Me".into() }]
+}
+
+// ------------------------------------------------------------------ commands
+
+/// Edits a project's description, cover or status (project settings, dashboard status menu).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectUpdate {
+    /// The project (a top-level board).
+    pub project: BoardId,
+    #[serde(default)]
+    pub description: Option<String>,
+    /// Asset id of the cover image (from `media_import`). `null` removes the cover.
+    #[serde(default, deserialize_with = "patch::clearable", skip_serializing_if = "Option::is_none")]
+    pub cover: Option<Option<AssetId>>,
+    #[serde(default)]
+    pub status: Option<ProjectStatus>,
+}
+
+/// Adds a colour to a project (colour picker "add to project colours", creating a swatch).
+/// Returns its id in `colors`; a swatch item then points at it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectColorCreate {
+    /// The project, or any board inside it.
+    pub project: BoardId,
+    /// `#RRGGBB`, `#RGB` or `#RRGGBBAA`.
+    pub hex: String,
+    /// Default: the hex value.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Show it in every colour picker of the project (Brand colours).
+    #[serde(default)]
+    pub is_in_palette: bool,
+}
+
+/// Renames a project colour, changes its value or adds/removes it from the palette. Every swatch
+/// showing it changes too.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectColorUpdate {
+    pub color: ColorId,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub hex: Option<String>,
+    #[serde(default)]
+    pub is_in_palette: Option<bool>,
+}
+
+/// Adds a font to a project (font card "add font"). Returns its id in `fonts`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectFontCreate {
+    /// The project, or any board inside it.
+    pub project: BoardId,
+    pub family: String,
+    #[serde(default = "system_source")]
+    pub source: FontSource,
+    /// Default: [400].
+    #[serde(default)]
+    pub weights: Vec<u16>,
+}
+
+fn system_source() -> FontSource {
+    FontSource::System
+}
+
+// ------------------------------------------------------------------ apply
+
+pub(crate) fn project_update(ws: &mut Workspace, update: &ProjectUpdate) -> Result<Outcome, CommandError> {
+    let is_project = ws.projects.contains(&update.project);
+    let info = ws.project_info_mut(update.project).filter(|_| is_project);
+    let Some(info) = info else {
+        return Err(CommandError(format!("board {} is not a project", update.project)));
+    };
+    patch::set(&mut info.description, &update.description);
+    patch::set(&mut info.cover, &update.cover);
+    patch::set(&mut info.status, &update.status);
+    Ok(Outcome::default())
+}
+
+pub(crate) fn color_create(ws: &mut Workspace, create: &ProjectColorCreate) -> Result<Outcome, CommandError> {
+    let value = parse_hex(&create.hex)?;
+    let project = ws.project_of(create.project);
+    if ws.board(project).is_none() {
+        return Err(CommandError(format!("board {} does not exist", create.project)));
+    }
+    let id = ColorId(ws.alloc_id());
+    let name = create.name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| value.to_hex());
+    let color = ProjectColor { id, name, value, is_in_palette: create.is_in_palette };
+    ws.project_info_mut(project).expect("project checked above").colors.push(color);
+    Ok(Outcome { colors: vec![id], ..Default::default() })
+}
+
+pub(crate) fn color_update(ws: &mut Workspace, update: &ProjectColorUpdate) -> Result<Outcome, CommandError> {
+    let value = update.hex.as_deref().map(parse_hex).transpose()?;
+    let Some(color) = ws.color_mut(update.color) else {
+        return Err(CommandError(format!("colour {} does not exist", update.color)));
+    };
+    patch::set(&mut color.name, &update.name);
+    patch::set(&mut color.value, &value);
+    patch::set(&mut color.is_in_palette, &update.is_in_palette);
+    Ok(Outcome::default())
+}
+
+pub(crate) fn font_create(ws: &mut Workspace, create: &ProjectFontCreate) -> Result<Outcome, CommandError> {
+    let family = create.family.trim();
+    if family.is_empty() {
+        return Err(CommandError("a font needs a family name".into()));
+    }
+    let project = ws.project_of(create.project);
+    if ws.board(project).is_none() {
+        return Err(CommandError(format!("board {} does not exist", create.project)));
+    }
+    let id = FontId(ws.alloc_id());
+    let weights = if create.weights.is_empty() { DEFAULT_FONT_WEIGHTS.to_vec() } else { create.weights.clone() };
+    let font = ProjectFont { id, family: family.to_owned(), source: create.source.clone(), weights };
+    ws.project_info_mut(project).expect("project checked above").fonts.push(font);
+    Ok(Outcome { fonts: vec![id], ..Default::default() })
+}
+
+fn parse_hex(hex: &str) -> Result<Color16, CommandError> {
+    Color16::from_hex(hex).ok_or_else(|| CommandError(format!("`{hex}` is not a colour; use #RRGGBB")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Rgba;
+
+    #[test]
+    fn colours_get_workspace_unique_ids_and_default_to_their_hex_name() {
+        let mut ws = Workspace::default();
+        let project = ws.add_project("Manor");
+        let create = ProjectColorCreate { project, hex: "#2563eb".into(), name: None, is_in_palette: true };
+        let first = color_create(&mut ws, &create).unwrap().colors[0];
+        let second = color_create(&mut ws, &create).unwrap().colors[0];
+        assert_ne!(first, second);
+        let color = ws.color(first).unwrap();
+        assert_eq!((color.name.as_str(), Rgba::from(color.value)), ("#2563EB", Rgba::rgb(0x25, 0x63, 0xEB)));
+        assert!(color_create(&mut ws, &ProjectColorCreate { hex: "blue".into(), ..create }).is_err());
+    }
+
+    #[test]
+    fn project_update_only_accepts_projects_and_null_clears_the_cover() {
+        let mut ws = Workspace::default();
+        let project = ws.add_project("Manor");
+        let child = ws.add_child(project, "Cellar", Default::default(), Default::default()).unwrap();
+        let set_cover = ProjectUpdate { project, cover: Some(Some("a.png".into())), ..Default::default() };
+        project_update(&mut ws, &set_cover).unwrap();
+        assert_eq!(ws.project_info(project).cover.as_deref(), Some("a.png"));
+        project_update(&mut ws, &ProjectUpdate { project, cover: Some(None), ..Default::default() }).unwrap();
+        assert_eq!(ws.project_info(project).cover, None);
+        assert!(project_update(&mut ws, &ProjectUpdate { project: child, ..Default::default() }).is_err());
+    }
+}

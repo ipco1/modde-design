@@ -2,12 +2,11 @@
 //!
 //! Map a new `ItemKind` to it in `cards::card` so the board shows the item, until the kind gets its own file.
 // ponytail: a grey label on a white card is my placeholder look; every kind replaces it with its own card.
-#![expect(dead_code, reason = "for item kinds that are added before their card exists")]
 
 use super::{Card, CardPaint, CardView};
 use crate::canvas::paint::{Anchor, CARD_RADIUS, Line, MUTED, card};
-use eframe::egui::{Color32, vec2};
-use fc_core::V2;
+use eframe::egui::{self, Color32, vec2};
+use fc_core::{BoardId, Command, Item, V2};
 
 const LABEL_FONT: f32 = 13.0;
 const LABEL_INSET: f32 = 12.0;
@@ -28,5 +27,11 @@ impl Card for PlaceholderCard {
 
     fn outline_radius(&self) -> f32 {
         CARD_RADIUS
+    }
+
+    // ponytail: the kind's name only; each kind gets its inspector section with its card. Agents edit the
+    // kind's data over MCP meanwhile.
+    fn inspector(&self, ui: &mut egui::Ui, item: &Item, _board: BoardId, _edits: &mut Vec<Command>) {
+        ui.label(item.kind.label());
     }
 }
