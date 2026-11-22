@@ -2,6 +2,584 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-22 · Phase 2: DR1–DR6 in 16 areas, merged and reviewed (agents A1–A16, looker-2)
+
+Merged into `main` by the lead in the order below (newest first), then reviewed and integrated by looker-2. Each
+area's entry is the agent's own from `docs/agents/history/`, kept as written under its original headline (in
+italics). Where looker-2 changed something an entry describes (origin, Maps parser, upload entries, Alt+drag), the
+looker-2 subsection says so.
+
+### Final integration review (looker-2)
+- **Keys** (`shortcuts.rs`): a shortcut that may not fire isn't consumed, so a focused text field keeps its own
+  Ctrl+Z (every `Consume` shortcut used to be taken from text fields and then dropped). New scope `App` (undo, redo,
+  the dashboard toggle) next to `Always` and `Canvas`; `Canvas` bindings and the tool keys stay off the board while
+  the page editor, dashboard, image viewer, URL prompt or eyedropper is open or a card is open for editing (Delete
+  in the page editor deleted the page card; Ctrl+A and Delete under the dashboard emptied the hidden board). Plain
+  Enter only (Shift+Enter ended a pen path and created the next item at once); Shift+1 also as `!`, the key egui
+  reports on layouts where Shift+1 types it.
+- **Pointer:** a double-click on a line no longer drops a note on it; Alt+drag duplicates only unlocked, non-board
+  items (a locked copy sat unseen on its original). The page editor records opened pages in Recent (DR1.4.4).
+- **Per frame:** the lock badge and the connector side handles hit test through the board index instead of
+  scanning every item on every hover frame; links are culled by their indexed bounds before routing; selection
+  outlines and the check after each command are linear in the board.
+- **Rich text cache** (`richtext/cache.rs`): found while running the app. A font card loading its faces makes egui
+  build a new font atlas, and every cached note, heading, task and ticket layout then drew scrambled glyphs. The
+  cache now drops its layouts when the atlas is replaced or emptied (test with `ctx.add_font`).
+- **One origin:** the image credit (A9's `ImageOrigin` in `Item::image`) is now A8's `Item::origin`, which gains
+  `author_url` and may name only a site or author. `ImageCommand::OriginSet` and `image_origin_set` are gone (use
+  `item_update`'s `origin`); stacked images keep their origin; `image_replace` takes the new file's origin (a URL
+  import no longer drops it). File version 4: `migrate.rs` moves `image.origin` to `origin` (a video-frame credit is
+  dropped), with a version 3 fixture test. The three version constants are one (`model::FILE_VERSION`).
+- **One Maps reader:** pasted text uses `kinds::bookmark::kind_for_url` (A5's parser removed); the app pastes a web
+  address through `web::add_url`, so it gets its preview or downloads its image.
+- **One clip:** moving items to another board uses `items::Clip` with `BoardCards::Carry` instead of
+  `board::Copies`; the outcome keeps the request order. A duplicated board's synced cards get fresh groups (they
+  stayed synced with the originals).
+- **Checks:** stacking a locked image, splitting a locked stack, deleting or moving a board whose card is locked
+  are refused; `item_create` refuses asset ids that are paths (`kinds::asset_ids`, exhaustive over kinds), and
+  `assets::asset_path` never resolves outside `assets/`.
+- **People:** `Command::People` (`people_add`, `people_rename`) and an "Add a person…" field under task and ticket
+  assignees, so assignees aren't only "Me". `Outcome::people`.
+- **One upload entry:** the toolbar's Upload and the canvas menu's "Upload…" open the same any-file picker; "Upload
+  media…" removed.
+- **MCP tests** for the 13 core tools only the tool list named (`tests/core_tools.rs`). `main` merged in (A13).
+- Docs: this history (agent entries folded in), TODO ticks and "Final integration follow-ups", AGENTS.md code
+  layout, canvas README (shortcut scopes), fc-mcp README (people, asset ids, origin), mcp-parity skill inventory.
+- Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (0 warnings), `cargo test
+  --workspace` (934 passed, 3 ignored: fc-app 325 + 2 ignored, fc-core 465 + 11 integration, fc-mcp 8 + 105
+  integration, fc-net 20 + 1 ignored). App run on `/tmp/fc-l2` (debug build) seeded over offline fc-mcp with all 24
+  kinds, on a headless Hyprland output so the user's screen stayed as it was; screenshots of the app window only:
+  every card draws (after the atlas fix), live `selection_set` of everything outlines all items and plays the two
+  videos. Not verified: clicks and keys by hand (headless tests cover the key scopes), a release-build measurement,
+  map and link previews (offline seed, no fetch).
+
+### A13 · table (DR5.14)
+_2026-11-22 · Table card (DR5.14), agent A13 table_
+
+- fc-core `kinds/table/` (split from `kinds/table.rs`): typed columns with alignment and currency, cells stored in
+  one canonical form per type (`cell.rs`: parse what a user types in their region, format values for a region,
+  validity, link targets), merged blocks, cell styles (alignment, fill), sort by type, filters, a page per row
+  with the title kept equal to the first cell both ways (`page_title_changed`, called from `command.rs`), CSV
+  import and export (`csv.rs`, 2 MB / 10 000 rows / 200 columns). New `formula.rs`: `=` formulas with A1
+  references and ranges, SUM, IF, MIN, MAX, COUNT, AVERAGE and a few more, error codes, cycle guard.
+- MCP: `table_cells_style`, `table_merge`, `table_split`, `table_sort`, `table_filter_set`,
+  `table_row_page_create`, `table_row_page_attach`, `table_csv_import`, `table_csv_export` (read only).
+- fc-app `cards/table.rs` + `cards/table/`: `layout.rs` (fixed row height, so culling and hits are arithmetic),
+  `display.rs` (what each cell shows per type, the editor's starting text, the system region), `cache.rs` (formula
+  values, shown rows and cell texts worked out once per change, keyed on a content hash, budget 200 000 cells,
+  10 s eviction), `look.rs` (title, letters, row numbers, grid, rich text cells through the shared layout cache,
+  numbers, checkboxes, stars, chips, links, page cells, red corner on invalid values, red error codes), `open.rs`
+  (the open table: select, Shift+click and drag ranges, type to replace, Enter/Tab/Shift+Tab/arrows, Delete,
+  checkbox and rating clicks, Ctrl+click links, drag headers and row numbers to reorder, drag header edges to
+  resize, "+ Row" and "+"), `cell_editor.rs` (rich text editor for text cells, plain field for the rest, title
+  and column name composers, choices under status/tags/person cells), `menu.rs` (cell, row, column and table
+  menus: merge, split, align, colour, clear, insert, move, page, sort, filter, type, delete), `inspector.rs`
+  (title, region, columns with type, currency and coloured choices, filters, CSV on a worker). "New table" in the
+  add menu.
+- Shared files, additive: `cards/mod.rs` (`PartEdit::doc`, `DoubleClick::OpenItem`, re-export of
+  `drop_page_on_table_row`), `editor.rs` (fills `PartEdit::doc`), `pointer.rs` (the `OpenItem` arm), `drag.rs`
+  (a page card dropped on a table row attaches to it), `icons.rs` (Table, Star, ArrowSquareOut), `arrange/convert.rs`
+  (its test builds a `Table` with the new fields).
+- Decisions (`// ponytail:`): new tables start with Name / Notes / Status (To do, Doing, Done) and three rows;
+  stars are amber; the user's region comes from `LC_ALL` / `LC_NUMERIC` / `LANG`, else en-US; a fixed list of 8
+  regions; inspector choice colours show the palette without project colours (`Card::inspector` gets no
+  workspace); a rotated table paints every row and opens unrotated; CSV dialogs block like the other pickers.
+- Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (no warnings), `cargo test
+  --workspace` (all green: fc-app 270 + 2 ignored, 28 of them table tests with 7 headless canvas tests; fc-core
+  384; fc-mcp table tools 4). App run on `/tmp/fc-a13` (debug build): every column type, a rich text cell, a cell
+  colour, a merged block, an invalid value and a `#DIV/0!` render as expected; a 5 000-row table with a formula
+  per row imports in 0.14 s over MCP, paints only the rows on screen and the app idles at 0 % CPU. Not clicked
+  through by hand: the open table's menus, drags and inspector (covered by headless tests where they emit
+  commands). Not measured in a release build.
+
+### A11 · swatch and font card (DR5.11, DR5.12)
+_2026-11-22 · A11 swatch and font card (DR5.11, DR5.12)_
+
+Two runs (the first stopped at the rate limit; its branch `t3/swatch-font-cards` was merged into the newer main and
+finished here).
+
+- **fc-core `color/`**: `convert.rs` (HSL, CMYK, OKLab of a `Color16`), `names.rs` (readable name: nearest CSS named
+  colour in OKLab, DR5.11.1), `extract.rs` (5–8 main colours of an image's pixels: 15-bit histogram, then weighted
+  k-means in OKLab, deterministic, DR5.11.3). `project_color_create` without a name now names the colour.
+- **fc-core `kinds/swatch.rs`**: `value_text` (HEX, RGB, HSL, CMYK as designers type them), the card layout numbers
+  (`card_height`, `card_size`: Classic 160 wide, Spec 208, Chip 256), `SwatchCreate` (new top-level
+  `Command::SwatchCreate`, workspace-level: each colour becomes a named project colour, a colour the project has is
+  reused), and `swatch_update` resizes the card to its layout (a new style takes its style's width).
+- **fc-core `kinds/font.rs`**: weights validated and sorted, `weight_name`, `DEFAULT_SAMPLE`, font file import into
+  assets by content hash (`import_font_bytes`, TTF/OTF/TTC, 32 MB cap).
+- **fc-mcp**: `swatch_create`, `swatch_palette_from_image`, `font_import`, `font_system_list` (+ existing
+  `swatch_update`, `font_update`, `project_color_*`, `project_font_create`); tests in `tests/swatch_font.rs`.
+- **fc-app `swatch_font/`** (new area module, `swatch_font_ui` on `FrankApp`, `poll` once per frame):
+  `palette.rs` (menu "Extract palette" on an image or stack, decode on a worker, at most 2 jobs, one `swatch_create`
+  when done), `fonts.rs` (installed fonts scanned once on a worker with fontdb; a font library that loads each
+  (font, weight) face on one worker and registers it with egui within a 128 MB / 64-face budget; font upload on a
+  worker into a new card or the selected one), `eyedropper.rs` (screenshot of the window, a magnifier layer over it,
+  click picks, Esc/right-click cancels; the picked colour goes to the button that asked).
+- **fc-app cards**: `cards/swatch.rs` (Classic, Spec, Chip; inspector: name, "Name it …", picker + HEX + eyedropper,
+  "Show in every colour picker", which colour, format, style; menu entry "Swatch" proposes a palette colour the
+  project doesn't have), `cards/font.rs` (family and source, one sample line per weight in its own face, skeleton
+  while loading, reason when it can't load; inspector: font, sample, weights, installed fonts with search, upload;
+  menu entries "Font card" and "Upload a font…"). Double-click on either opens the inspector.
+- **Shared files** (additive): `main.rs` (`mod swatch_font`), `app.rs` (field, default, `poll` call), `menu.rs`
+  (one section line), `cards/mod.rs` (`Card::inspector_with_app`), `inspector.rs` (Content section calls it),
+  `icons.rs` (Eyedropper, TextAa), `color_picker.rs` (eyedropper next to the HEX field), `command.rs`,
+  `items/mod.rs`, `items/sync.rs` (the `SwatchCreate` arms).
+- Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (no warnings), `cargo test
+  --workspace` (714 passed). App run on `/tmp/fc-a11` seeded through fc-mcp (offline and live): Classic, Spec and
+  Chip swatches, a 6-colour palette from a photo, font cards for DejaVu Sans (200/400/700 drawn in their faces),
+  Inter (bundled), and a missing family (label says "not installed on this computer"); swatch inspector shown.
+  Not verified by hand: clicking the eyedropper and the menus (no input injection here; the flows have unit and
+  app tests), a release-build measurement on a heavy board.
+
+### A12 · to-do (DR5.13)
+_2026-11-22 · A12 to-do card: tasks, subtasks, title suggestion, done and clear, due date and assignees, drag (DR5.13)_
+
+- **fc-core `kinds/todo.rs`** (+ `todo/dates.rs`, `todo/title.rs`): moving a task takes its subtasks along
+  (`TaskMove` with a new level), `TaskTransfer` moves a task and its subtasks into another list with fresh ids
+  (one undo step, both lists stamped), subtask progress, deepest Tab level, the suggested title (the word most
+  tasks share, skipping leading verbs, stop words and numbers), date helpers without a clock or date crate
+  (days ⇄ dates, reminder presets at 9:00 on the day or the day before).
+- **fc-mcp**: `todo_task_transfer`, `todo_suggest_title` (read only); tests in `tests/todo_tools.rs`, `ALL_TOOLS`.
+- **fc-app `canvas/cards/todo.rs` + `todo/`**: the card (white card, title row, checkbox, rich text per task through
+  a to-do layout cache with a budget, chips for due date (overdue in red), subtask progress and assignee initials,
+  grey bars at low zoom, rows off screen skipped, the card grows to fit). `edit.rs`: double-click edits a task or
+  the title in place with `RichEditor`; Enter adds the next task, Enter on an empty one leaves, Tab/Shift+Tab
+  change the level, Backspace on an empty task goes up, Enter in an empty title takes the suggestion.
+  `controls.rs` (`Card::interact`): checkboxes, the bin that deletes done tasks, and a drag handle that reorders
+  (drag right nests) or drops onto another list, with an accent drop line. `details.rs`: a "…" button per hovered
+  task opens a popup with quick due dates, a date field that refuses past days, time, reminder presets and
+  assignees from the workspace people list. "New to-do list" in the context menu and More menu.
+- Shared, additive: `Card::interact` and `CardPaint::commands` (`cards/mod.rs`, called and drained in `items.rs`),
+  `PartEdit::next_part` (`cards/mod.rs`, applied in `editor.rs`).
+- Ponytails: sizes and copy of the card and the popup (no design yet), overdue colours outside `theme.rs`, person
+  colour by list position, UTC "today", task text without project colours, reminders stored but nothing notifies
+  (DR10.7), no inviting people (DR10), the suggestion only shown on the hovered or selected card.
+- Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (no warnings), `cargo test
+  --workspace` (717 passed, 3 ignored), including 6 headless canvas tests (Enter, Tab, checkbox, drag reorder and
+  transfer, bin, details popup). App run on a throwaway project made with fc-mcp: the card, chips, progress,
+  dimmed done tasks and wrapping draw as intended (screenshot). Not verified by hand: the popup and the drag in
+  the running app (covered headless only), a heavy board in a release build.
+
+### A1 · projects (DR1)
+_A1 · projects (DR1)_
+
+What changed:
+- **Projects dashboard (DR1.4)**, `crates/fc-app/src/dashboard/` (`mod.rs`, `views.rs`, `card.rs`, `dialog.rs`):
+  Ctrl+Shift+H or the house button in the sidebar header. Grid of project cards (cover, or a thumbnail drawn from the
+  root board's cards, at most 200 cards and 6 decoded images per project), a table sortable by name, status, owner
+  and last change, a kanban by status where dropping a card changes the status, status filter chips, and a Recent
+  row. While it is open it takes the canvas's place (`dashboard::covers_canvas`), so the board, its islands and its
+  media cost nothing under it.
+- **Project dialogs (DR1.1, DR1.3):** a new project dialog (name, description, status, cover from the images on the
+  boards) from the sidebar "+" and the dashboard, one undo step; a project details dialog; a project menu (open,
+  details, status, duplicate, delete with confirmation) on dashboard cards, table rows and sidebar project rows.
+- **Reopen where you left it (DR1.2):** `fc-core/src/view_state.rs` (last project, last board per project, camera
+  per board, recent list, per person, with budgets) saved as `view-state.json` next to `workspace.json` by
+  `fc-app/src/resume.rs` on a worker, at most once a second. Startup opens the last board with its camera.
+- **Duplicate (DR1.5):** `fc-core/src/project_copy.rs`, `ProjectCommand::Duplicate`: fresh board, colour, font,
+  label and synced-group ids, every reference rewritten (including `project-<id>` colours and `fc://board` /
+  `fc://item` links in text), no comment cards, no history.
+- **Listing:** `fc-core/src/project_dashboard.rs` (`project_list`), also served live by the app
+  (`Request::ProjectList`).
+- MCP tools: `project_duplicate`, `project_list`, `view_state_read` (`fc-mcp/src/tools/project.rs`, README rows).
+
+Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (no warnings), `cargo test --workspace`
+(616 passed, 3 ignored). The app ran on a throwaway project filled over fc-mcp (4 projects, 6 images): grid, table
+and kanban looked right after two fixes (the canvas islands drew over the dashboard; kanban columns laid their cards
+out sideways). Not verified: clicks, drags and shortcuts in the running app (input injection didn't reach the
+window), a release build, a heavy board.
+
+### A7 · page and comment card (DR5.3, DR5.18)
+_A7 · page and comment card (DR5.3, DR5.18), 2026-11-22_
+
+Two runs: the first stopped on a rate limit (its work is on `t3/page-comment`); the second merged it into the newer
+`main` and finished it.
+
+What changed:
+
+- Page (the spec's Document), core: `fc-core/src/kinds/page.rs` gains `shows_preview`, `side_notes`, the outline
+  from headings (`outline`), the page's own link (`page_link`, `fc://item/<board>/<item>`) and `PageOpen` (live
+  view command). `kinds/page/analysis.rs`: writing analysis (words, sentences, paragraphs, readability score and
+  band, reading time, hard sentences with their byte offset). `kinds/page/export.rs`: Markdown and plain text
+  export with a safe file name; side notes stay out.
+- Page card (`canvas/cards/page.rs`): compact card with icon, title and word count, cover across the top, or the
+  title over the start of the text (preview, drawn through the shared rich text cache with the note's readable
+  look). Double-click, the menu's "Open page" and the inspector open the editor. "New page" in the add menu.
+- Large page editor (`page_editor.rs`): docked on the right of the canvas or full screen, title, cover from the
+  board's images, `RichEditor` with the `/ @ :` popup (document blocks: toggles, tables) and the text toolbar,
+  Outline / Notes / Analysis tabs (click a heading or a hard sentence to jump), export (save off the UI thread, or
+  copy), copy link, side panel toggle, Escape closes. A followed `fc://item` link to a page opens it. Drawn above the
+  board's islands, with its toolbar and popups above it.
+- Comment card (`canvas/cards/comment.rs`): header with message count and Resolved chip, messages with author
+  (people list) and relative time, reply row; double-click your own message to edit it (emptied = deleted), else
+  reply (Enter posts, Shift+Enter new line, Escape drops). Resolve / reopen from the menu and the inspector; a
+  resolved thread folds to its first message, dimmed. Heights measured at 100 % so zooming doesn't resize it.
+- MCP: `page_read` (outline, analysis, side notes, link), `page_export`, `page_open` (live only).
+- Small edits outside A7's files: `menu.rs` (two section lines), `canvas/mod.rs` (re-exports), `cards/mod.rs`
+  (module and re-exports), `icons.rs` (six icons), `remote.rs` ×2 (`PageOpen` view arm), `app.rs` (dropped a
+  `dead_code` expect), `richtext/editor.rs` (dropped two fulfilled expects), `editor.rs` (`ProjectChoices` public),
+  `format_bar.rs` (`BAR_GAP` public), `rich_card.rs` (one line: a followed link opens a page),
+  `fc-mcp/tests/handler.rs` (tool list).
+
+Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (no warnings), `cargo test
+--workspace` (all pass). Ran the app on a project filled over MCP offline (`/tmp/fc-a7`): cards drawn, `page_open`
+live opened the docked editor in place above the toolbar. Not verified: typing and the toolbar by hand (a
+headless test types into the editor), full screen by hand, a release-build measurement on a heavy board.
+
+### A14 · kanban (DR5.15)
+_2026-11-22 · Kanban and ticket cards (DR5.15), agent A14 kanban_
+
+- fc-core `kinds/kanban.rs`: `ItemKind::Ticket` (a ticket on its own, DR5.15.3), `KanbanCommand::TicketDetach`
+  (a ticket out of its kanban onto the board as a card, data kept) and `TicketAttach` (a ticket card into a
+  column; refused for a locked card), `TicketUpdate` edits a ticket in a kanban or a ticket card. Ticket cards are
+  checked for unknown labels and people on create (`command.rs`), get the 240×96 default size, resize width-only
+  (as kanbans now do, `place.rs`), copy as title + description text (`items/clip.rs`), and their description is
+  rich text for `rich_text_read` / `rich_text_check_toggle` (`richtext/command.rs`).
+- fc-app `cards/kanban.rs` + `cards/kanban/`: `layout.rs` (one layout shared by paint, hits, drags and drops,
+  no text measuring), `look.rs` (ticket, column, label and date colours readable on any fill, DR5.15.4),
+  `open.rs` (the open kanban: drag tickets between columns or out onto the board, drag column headers, click a
+  ticket for its detail, "+ Add ticket" and "+ Column" composers, double-click to rename, column and ticket menus
+  with colour and delete-with-a-target), `detail.rs` (the ticket panel: title, column, due date, assignees,
+  labels, colour, rich-text description with `RichEditor`, move to the board, delete), `ticket_card.rs` (the
+  card: one-line title, description through the rich text layout cache, chips). "New kanban" and "New ticket" in
+  the add menu. A ticket card dropped on a kanban goes into the column under the pointer (`drag.rs` calls
+  `cards::drop_ticket_cards`).
+- MCP: `kanban_ticket_detach`, `kanban_ticket_attach`; `item_create` takes `{"Ticket": {...}}`.
+- Decisions (`// ponytail:`): new kanbans start with To do / Doing / Done; one title line per ticket (in the
+  kanban and on a ticket card, so `Card::rich_text` knows where the description sits without measuring); the
+  kanban borrows the columns icon until `icons.rs` ships Phosphor's kanban icon; a rotated kanban opens unrotated;
+  labels come from the project list, which nothing can fill yet (DR7.4.4); My tasks (DR8.4) is not built.
+- Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (no warnings), `cargo test
+  --workspace` (all green: fc-app 209 + 2 ignored, 6 of them new headless kanban tests; fc-core 284; fc-mcp kind tools 12). App
+  run on `/tmp/fc-a14` (kanban with coloured columns and tickets, a ticket card with a checklist): renders as
+  expected. Not verified by hand in the app: the open kanban's drags, menus and detail panel (covered by the
+  headless tests, not clicked through).
+
+### A6 · arrange (DR4.10–DR4.15, DR4.17)
+_2026-11-22 · A6 arrange: align, distribute, layouts, swap, avoid overlaps, wrap, bulk connect, convert (DR4.10–DR4.15, DR4.17)_
+
+- **fc-core `arrange/`** (was `arrange.rs`), one file per topic, every op one `ArrangeCommand` variant and one undo
+  step: `align.rs` (align six edges, distribute with equal gaps), `layout.rs` (row, stack, grid with N columns,
+  masonry with one column width and images keeping their aspect, orbit clockwise around a centre item),
+  `swap.rs` (position and size, or two wall slots), `room.rs` (make room: push the neighbours a grown item covers,
+  or open a row of walls; locked neighbours stay), `wrap.rs` (a new wall around the selection's bounds plus a
+  margin), `connect.rs` (chain, star, cycle over A15's links; disconnect), `convert.rs` (note ↔ page, page → notes
+  by headings, notes → page in reading order, notes ↔ to-do, table → kanban by its status column). Locked items
+  refuse every op that names them. `command.rs`: `arrange::apply` gets the stamp; a conversion keeps the converted
+  item's created stamp.
+- **fc-mcp**: `arrange_distribute`, `arrange_layout`, `arrange_swap`, `arrange_make_room`, `arrange_wrap`,
+  `arrange_connect`, `arrange_disconnect`, `arrange_convert` (plus the existing `arrange_align`); tests in
+  `tests/area_tools.rs`, `ALL_TOOLS` updated. `view_set` takes `avoids_overlaps`.
+- **fc-app `canvas/arrange_menu.rs`**: item menu Arrange ▸ (Align ▸, Distribute, Layout ▸ with a Columns field for
+  grid and masonry, Swap, Wrap in wall, Avoid overlaps), Connect ▸, Convert to ▸, and "Turn this long note into a
+  page" for a long note. Hooks: a card that grows while edited makes room (`items.rs`), a dropped wall opens its
+  row (`drag.rs`). The avoid-overlaps switch lives in `ViewPrefs` (session only). The text toolbar's long-note hint
+  (A16, DR5.1.3) is now a "Convert to page" button (`format_bar.rs`, `editor.rs`).
+- Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (no warnings), `cargo test
+  --workspace` (606 passed; one run had the timing test `media::video::tests::loops_past_the_end` fail under load,
+  green alone and on the next full run). App run on `/tmp/fc-a6` with 20 scattered images: `arrange_layout masonry`
+  in live mode laid them out in 5 columns in one step. Not verified by hand: clicking the menus and the toolbar
+  button (no input injection here).
+
+### A2 · boards (DR2)
+_2026-11-22 · A2 boards: icons, summary, shortcuts, duplicate, settings, back/forward, deep links (DR2)_
+
+- **fc-core**: `board.rs` gains `BoardCommand::Duplicate` (board + subtree, cards and shortcuts point at the copies,
+  one undo step) and a test that `MoveItems` carries drawings stuck to moved items. `ItemKind::BoardShortcut`
+  (DR2.4), refused for a missing board, broken once its board is deleted. `board_icon.rs`: a 177-icon keyword
+  library (English + Spanish), automatic icon, suggestions by name, per word, initials, free search, and
+  `IconChoices` (what the picker shows). `board_info.rs`: `BoardSummary` by sort, stable link
+  `fc://board/<id>/<slug>` and its parser, `BoardInfo`.
+- **fc-mcp**: `board_duplicate`, `board_info`, `board_icon_suggest`, `board_icon_upload`; tests in
+  `tests/board_tools.rs`, `ALL_TOOLS` updated. Shortcuts are created with `item_create`.
+- **fc-app `boards/`**: settings window (icon, colour, background colour or image, grid, cell size, snap, start
+  zoom, link, disabled template entry), icon picker, back/forward history (`history.rs`, Alt+←/→, mouse buttons),
+  icon painting shared by card and crumb (`icon.rs`), the library's SVGs (`library.rs`, `assets/board-icons/`,
+  Phosphor duotone, MIT), item-menu and tree-menu board entries, a start zoom applied on a board's first visit,
+  images copied on a worker thread, `board_card_at` / `drop_on_board` for the move drag, deep link parsing.
+- **Board card** (`cards/board.rs`): icon on a chip of the board's colour, name, summary by sort, thumbnail with up
+  to 8 images, shortcut badge, "Missing board". **Breadcrumb**: back, forward, up, each crumb's own icon and colour.
+- Shared lines: `main.rs` (deep link), `shortcuts.rs` (`boards::BINDINGS`), `menu.rs` (`boards::menu_section`),
+  `projects.rs` (`boards::tree_menu`, unused `kind_icon` removed), `view_menu.rs` ("Board settings…"), `app.rs`
+  (`#[expect(dead_code)]` on `boards_ui` removed).
+- Verified: build, clippy (no warnings), `cargo test --workspace` green. App run on `/tmp/fc-a2` seeded over MCP:
+  board cards with icons, colour chips, summaries, image thumbnails and a shortcut; `fc://board/2/...` on the command
+  line opens that board with its crumb icon. Not verified by hand: clicking through the settings window and picker
+  (a headless test draws both), back/forward clicks, the image file dialog.
+
+### A10 · file, video, audio (DR5.7–DR5.9)
+_2026-11-22 · File card, PDF preview, video speed and frame grab, audio card (DR5.7, DR5.8.2–DR5.8.4, DR5.9), agent A10 file-video-audio_
+
+- fc-core: `assets.rs` imports any file as a generic asset (`import_any_file`, `import_any_bytes`, `Imported`) and
+  refuses files over 100 MB per image and 5 GB per other file (`AssetError::TooLarge`). `kinds/file.rs`:
+  `FileType` from the extension, `preview_page` on `Attachment`, `imported_card` (media, audio or file card for an
+  imported file), `fill_command` (one file into a file card, or a sound / cover into an audio card) and
+  `imported_card_size` (a PDF card leaves room for its page). `video.rs`: `frame_create` (right of the video in the
+  first free slot, or under it in a wall), `frame_link`, `frame_origin` (the frame keeps a web video's
+  `Item.origin`), `timecode`.
+- fc-mcp: `file_import` (any files; `item` fills a file card or an audio card's sound or cover), `file_export`
+  (never overwrites), `video_frame_grab` (ffmpeg); `src/files.rs`, `tools/file.rs`, `tools/video.rs`; tests in
+  `tests/file_video_audio.rs`. `file_import` refuses URL files (use `url_add` / `media_import`).
+- fc-app: `import.rs` imports any file on the worker with progress, fills placeholders and cards, "Upload
+  files…", "Add sound…", "Choose file…", "Choose cover…", grabs frames on a worker, "Save a copy…", opens a file in
+  the system's app. `media/pdf.rs` renders PDF pages with `pdftoppm` (2 workers, size buckets, 128 MiB texture
+  budget, evicted after 10 s off screen). `media/audio.rs` plays sounds with `ffplay` (one at a time, pause keeps
+  the position, loop regions, lengths from `ffprobe` on workers). `media/video.rs`: speed (0.25×–4×, pacing
+  only) and the position of the frame on screen. `cards/file.rs` (type icon, name, size, PDF page with a page
+  badge, dashed placeholder), `cards/audio.rs` (cover, play disc, time, progress with the loop region, inspector),
+  `canvas/media_controls.rs` (bar under a selected video / audio / file card, and the context-menu section).
+  New Phosphor icons (file types, music notes, repeat, camera, download, caret-left).
+- Decisions and `// ponytail:`: audio through `ffplay` instead of an audio crate (no native audio stack in the
+  build; the position is the wall clock); video speed and audio play / pause / seek are playback only (UI-only,
+  like hover-to-play), the loop region and the PDF page are saved (`audio_update`, `file_update`); "Open" shows the
+  asset's hash name in the system app; file, audio and controls looks are invented (v3 has none); file dialogs
+  block like the media picker; frames from YouTube / Vimeo are not grabbed (needs a download).
+- Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (clean), `cargo test --workspace`
+  (all green). Ran the app on `/tmp/fc-a10` filled over MCP (PDF, MP3, TXT, MP4, placeholder) and drove it live:
+  PDF page and badge render and switch pages, the video bar shows the time and speed, `video_frame_grab` lands a
+  linked frame, the audio card shows its loop region and bar, PDF cards no longer overlap the cards imported next
+  to them. Not verified: clicks in the bars by hand (no input automation), sound output from ffplay, a release
+  build.
+
+### A16 · rich text, notes and headings (DR6, DR5.1, DR5.2)
+_2026-11-22 · Rich text in the app, notes and headings (DR6.1–DR6.10, DR5.1, DR5.2), agent A16 `richtext-notes`_
+
+- **Core** (`fc-core/src/richtext/command.rs`, `complete.rs`): `Command::RichText(RichTextCommand)` with
+  `CheckToggle` and `FoldToggle` (tick a checklist box, open or close a toggle, by source line) and `rich_text_read`
+  (source, plain text, words, each line's kind, tree); completions as pure functions (`trigger_at`, the `/` command
+  table, `@` mention and link sources, dates). `ProjectInfo::uses_hashtags` + `ProjectUpdate::uses_hashtags`
+  (DR6.10). MCP: `rich_text_check_toggle`, `rich_text_fold_toggle`, `rich_text_read`; `project_update` takes
+  `uses_hashtags`.
+- **Cards** (`canvas/rich_card.rs`, `cards/note.rs`, `cards/text.rs`): a new `Card::rich_text` seam says where a
+  card's Markdown sits and which command stores it. Notes and headings draw through the shared layout cache
+  (`richtext::cache::shared_layout`), measured at 100 % so zooming never sends resize commands; below readable size
+  they draw grey bars per row (no glyphs, no layout at the zoom). Headings are semibold and hug their text
+  (`RichLayout::natural_width`). Text colours are moved to ≥ 4.5:1 on the note's fill. Note colour from the palette
+  and a Transparent switch in the inspector (`item_style`).
+- **Clicks** (hook in `pointer.rs`): a checkbox or toggle arrow dispatches `Command::RichText`; a link to a board
+  opens it, to an item opens its board, selects and centres it; http(s)/mailto open in the browser. A link whose
+  target is gone is struck through in red and says so in the status line (DR6.8).
+- **Typing on a selected note or heading** (hook in `shortcuts.rs`): a letter or digit starts editing with it
+  appended, and the one-key tool shortcut doesn't fire (DR5.1.1).
+- **Editor** (`canvas/editor.rs`, `richtext/editor.rs`, `richtext/popup.rs`, `richtext/emoji.rs`): `RichEditor` on
+  the card, with the `@` people list, the `/` menu (blocks, divider, emoji, mention, link to a board or item, date;
+  toggle and table only in documents) and `:` emoji search; arrows, Enter/Tab and Escape go to the popup while it is
+  open. Emoji picker with categories, search and skin tone (`emojis` crate, pure Rust data). The editor keeps focus
+  while the pointer is over its popup or toolbar (`SurrenderFocusOn::Never` around the `TextEdit`, as egui's
+  `CompletionPopup` does).
+- **Text toolbar** (`canvas/format_bar.rs`) above the edited card: bold, italic, underline, strike, code, H1, H2,
+  bullets, checklist, quote (second click puts the line back to body), centre, text colour and highlight (6 + 6),
+  link, emoji, and the project's `#` setting. Past 150 words a note suggests becoming a page (DR5.1.3).
+- New Phosphor duotone icons (official SVGs): text-b, text-italic, text-underline, text-strikethrough, code,
+  text-h-one, text-h-two, list-bullets, list-checks, quotes, text-align-center, smiley, hash, palette.
+- Decisions / `ponytail:`: typing on a selected card appends at the end; Transparent is fill alpha 0 (no new field);
+  a transparent card's text is checked against the default board colour; rotated text cards draw glyphs without
+  decorations; only emoji egui's monochrome font draws as one glyph are offered; the inspector's note colour has no
+  project colours (`Card::inspector` gets no workspace); mention access/invites and notifications are DR10; hashtag →
+  label linking waits for label commands (DR7.4); the long-note hint points at Convert instead of converting
+  (A6's `ItemsConvert` isn't merged); 150 words is my threshold.
+- Measured (`canvas::rich_bench`, debug build, our crates unoptimised, headless `show`, no tessellation), 300 rich
+  notes: 100 % (≈ 20 on screen) 0.20 ms median / 0.29 ms worst; 50 % (≈ 70) 0.64 / 0.73 ms; 18 % (all 300, bars)
+  1.45 / 1.53 ms; zooming 50 → 115 % 0.36 ms median, 12.3 ms worst (a zoom-step change lays out the visible notes).
+  Not measured in a release build (disk limit for this run).
+- Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (no warnings), `cargo test
+  --workspace` (all pass; new: 7 canvas tests in `rich_tests.rs`, 5 popup, 3 emoji, 2 note tests; core and MCP tests
+  for the rich text commands). The app started on a throwaway project without errors; the window could not be
+  captured, so the look is not verified by eye.
+
+### A4 · create, select, move, resize (DR4.1–DR4.4)
+_2026-11-22 · A4 create-select-move: create, select, move, resize (DR4.1–DR4.4)_
+
+- **fc-core `place.rs`** (new): `Command::Place(PlaceCommand)` with `Next` (an empty item of the same kind next to
+  one, right or below, inside its wall when stacked, optional arrow; a board card makes a new board; media, files,
+  links, swatches, fonts, audio and paths refuse with "duplicate it instead"), `Scale` (items and their distances
+  from an anchor, text font and path points too, 0.01–100) and `MatchSize` (width, height or both from the largest,
+  smallest or first; images keep their ratio, notes and walls their content height). `place::resize_rule` holds the
+  per-kind resize rules that the canvas handles follow too. Locked items refuse scale and match size. Tests in
+  `place/tests.rs`. **`select.rs`** (new): `find_items(doc, kind, label)`.
+- **fc-mcp**: `place_next`, `place_scale`, `place_match_size`, `items_find` (`tools/place.rs`); tests in
+  `tests/place_tools.rs`, `ALL_TOOLS` updated.
+- **fc-app canvas**: `create.rs` `place_with_tool` for a click, a tool key at the pointer (N, W, B, T, S put their card
+  down there and open it; other keys pick the tool) and a tool button dragged from the toolbar (egui drag and drop,
+  `tool::DraggedTool`); ghost preview of the card under the pointer; Shift+Enter / Ctrl+Enter create next (also in
+  the menu). `select.rs`: Ctrl+click toggles, lasso (Alt+drag on empty space) with the touch rule written down,
+  Ctrl+A selects a selected wall's cards. `drag.rs`: Alt+drag duplicates (`clipboard::duplicate_in_place`), locked
+  items stay out of a moving selection, dropping on a board card moves the items into that board
+  (`board_move_items`, card outlined while over it), resize follows `resize_rule` (images: Shift frees the ratio),
+  corner handles on a multi-selection's box scale it together. `selection_keys.rs`: arrow nudge 4 / 40 units.
+  `selection_menu.rs`: Add next, Select ▸ (cards in the wall, every kind, by label, everything), Same size ▸.
+  `handles.rs`: no resize or rotate handles on locked items; the multi-selection box.
+- **Shared files** (additive): `shortcuts.rs` gets `Keys::Exact` (exact modifiers, not consumed, so text fields keep
+  arrows and Ctrl+A) and calls `tool::press_key` for tool keys; `canvas/mod.rs` mod lines and re-exports;
+  `overlays.rs` two calls and two `Drag` arms; `menu.rs` three section lines; `clipboard/mod.rs` drops the
+  `expect(dead_code)` on `duplicate_in_place`.
+- Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (no warnings), `cargo test
+  --workspace` (fc-core 197, fc-app 139 with 13 new headless gesture tests, fc-mcp all green). App run on
+  `/tmp/fc-a4`: the multi-selection box and its corner handles show (selection set over live MCP). Not tried by hand:
+  the ghost, toolbar drag, lasso and nudge in the window (covered by headless tests only; no input injection here).
+  No release-build measurement: the new per-frame work is the ghost (one rect) and, during a move drag, one linear
+  scan for a board card under the pointer.
+
+### A9 · image and image stack (DR5.5, DR5.6)
+_2026-11-22 · Image and image stack (DR5.5, DR5.6), agent A9 `image`_
+
+- **Image edits** (`fc-core/src/kinds/image.rs`): `ImageEdits { crop, ratio, adjust, origin }` on a new common
+  field `Item::image` (`None` for other kinds and untouched media), and `Command::Image(ImageCommand)` with
+  `crop`, `adjust`, `replace`, `origin_set`. A crop or replace takes the file's pixel size (`source_size`) and sets
+  the card's height in the same command, so undo restores both. Asset ids are checked (no paths).
+- **Image stack** (`kinds/image_stack.rs`): stacked images keep their edits; stacking a stack with images joins
+  them; `Command::ImageStack(ImageStackCommand)` with `reorder` and `pull`.
+- **SVG** (`fc-core/src/svg.rs`, `assets.rs`): SVG files import as images, stored as a sanitised copy (no scripts,
+  `on…` attributes, foreign content, animations, external `href`/`url()`/`@import`); the app rasterises them with
+  resvg at the size on screen (`media/still.rs`), with no file access and Inter as the fallback font.
+- **Project gallery** (`fc-core/src/gallery.rs`, `image_viewer/gallery.rs`): every image of a project once; the
+  context menu and toolbar More menu entry "Image from the project…" places one again (same asset).
+- **App:** the media card draws the crop and adjusted pixels (`still::cache_key`, one cache entry per adjustment),
+  edits its caption in place (the card grows by the caption row), and opens the large viewer on double-click. The
+  inspector section (`cards/media_panel.rs`) has the caption, file actions, credit and adjustment sliders.
+  `image_viewer/` is the viewer (zoom at the pointer, pan, 2× on double-click, caption and credit), the crop tool
+  (drag the frame or a corner, ratio presets, Apply/Cancel), the stack's grid view (put on top, take out), and
+  Replace / Download original / Copy file path on worker threads. `canvas/image_menu.rs` adds the selection menu
+  section (View large, Crop, Add caption, Replace, Download, Copy path, Open gallery, Unstack, Stack images). The
+  stack card (`cards/image_stack.rs`) shows two fanned sheets and a count badge.
+- **MCP:** `image_crop`, `image_adjust`, `image_replace` (asset id or a file to import), `image_origin_set`,
+  `image_info`, `project_images`, `image_stack_reorder`, `image_stack_pull`. Viewer open/zoom/pan are UI-only.
+- Ponytails: the viewer's dark backdrop and crop overlay colours are invented (no Pencil frame); SVGs render up to
+  2048 px; `source_size` from fc-mcp ignores EXIF rotation; Remove background (DR5.5.6) skipped.
+- Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (clean), `cargo test --workspace`
+  (fc-core 182 + 5 + 6, fc-app 101, fc-mcp 6 + 3 + 14 + 10 + 5 + 1 + 5). Ran the app on a throwaway project filled
+  over MCP: crop, desaturation, caption, stack card, SVG with text, the viewer, the crop tool, the stack grid and the
+  gallery panel draw as intended. Not verified: clicks and keys by hand (input injection doesn't reach the app in
+  this session; the viewer was opened with a temporary hook, removed), Replace/Download dialogs, a release-build
+  frame-time measurement on a heavy board.
+
+### A15 · connectors and drawing (DR5.16, DR5.17)
+_2026-11-22 · Connectors and freehand drawing (DR5.16, DR5.17), agent A15 connectors-drawing_
+
+- fc-core: `link/route.rs` computes where a link runs (auto or side anchors, straight, curved, orthogonal, through
+  waypoints), shared by drawing and hit testing. `Command::Link(LinkCommand::Reconnect)` moves one end to an item
+  or a free point (tool `link_reconnect`).
+- fc-core drawings: `has_frame` (sketch card), `DrawingCommand::Erase` (whole strokes or only the touched part,
+  tool `drawing_erase`), `is_hidden` in `drawing_update`, box refit after erasing, an emptied drawing is deleted,
+  resizing stretches strokes. `kinds/drawing/magnet.rs`: where a stroke goes (`group_target`), what a new
+  drawing sticks to (`card_under`), and stuck drawings follow their card after any board command (hook in
+  `command::apply_unstamped`), stay above it, and are copied by `items_duplicate`. Drawings are hit on their
+  ink; hidden items are neither hit nor marquee-selected (`model.rs`).
+- fc-app: `canvas/links.rs` draws every routing, dashed/dotted lines, width, colour, the four arrowheads and the
+  label, culled; it also holds the link inspector. `canvas/connectors.rs`: side handles on the hovered card drag
+  into a new line (to a card, snapping to a side, or to a free point); a selected line's ends, bends and
+  add-a-bend dots drag. `canvas/draw_mode.rs`: the Draw tool (D) with its top bar (pencil, highlighter, two
+  erasers, select, inks, widths, ink effect, hide/show, Discard, Done), Shift for straight lines, one undo step
+  per session (`at_rest` waits while a session is open), double-click a drawing to draw into it.
+  `canvas/ink.rs` paints strokes; `cards/drawing.rs` paints drawings and sketches and adds "New sketch".
+- Decisions: a stuck drawing stretches with images and shapes but keeps its size and top-left offset on cards
+  whose size follows their text; strokes join a drawing within 48 world units on the same card; side handles sit
+  12 px outside the edge, and the single selected card shows no right handle (its connect port is there).
+- ponytail: the ink colour set is invented; the stretch assumes a drawing isn't turned relative to its card;
+  drawings on images aren't cropped with the image or baked into its download yet (A9); copy/paste and moving to
+  another board don't carry stuck drawings yet (A5, A2); autosave waits until a draw session ends.
+- Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (0 warnings), `cargo test
+  --workspace` (336 passed). Ran the app on a throwaway project seeded over MCP: all routings, styles, heads, a
+  stuck drawing with pressure and highlighter, and a sketch render. Not verified by hand: pointer drawing and the
+  handles in the real window (covered by headless tests in `canvas/draw_tests.rs`); release-build frame times.
+
+### A8 · web: link card, web video, map, images from a URL (DR5.4, DR5.8.1, DR5.10)
+_2026-11-22 · Link card, web video, map, images from a URL (DR5.4, DR5.8.1, DR5.10, DR5.5.1 URL part), agent A8 web_
+
+- fc-net: `page.rs` reads a page's `<head>` (Open Graph / Twitter tags, `<title>`, description, icon) and oEmbed
+  answers; `tiles.rs` makes a 512 × 320 map picture centred on a point from OpenStreetMap tiles (zoom 15);
+  `cards.rs` (`link_preview`, `map_preview`, `download_media`) fetches, stores pictures as assets and returns the
+  fc-core updates, shared by the app and fc-mcp. `fetch` now sends a User-Agent; new `fetch_start` (first N bytes)
+  and `resolve` (final URL after redirects). New deps of fc-net: fc-core, serde, serde_json, image (all workspace).
+- fc-core: `kinds/map.rs` reads Google Maps URLs (`/place/<name>`, `@lat,lng`, `!3d…!4d…`, `?q=`, `/search/`,
+  short links, the consent page) and keeps a map picture (`Place::view`); a new URL in `map_update` fills the place
+  in. `kinds/bookmark.rs`: `kind_for_url` (map / web video / link), `is_image_url`, `WebEmbed::oembed_url` and
+  `thumbnail_url`, `BookmarkUpdate::from_preview`. New `origin.rs`: `Item.origin` and `ItemUpdate.origin`
+  (attribution for content from the web).
+- fc-mcp: `url_add`, `bookmark_preview_fetch`, `map_preview_fetch` (`src/web.rs`, `tools/bookmark.rs`,
+  `tools/map.rs`); `media_import` accepts `{"url": ...}` files and sets their origin.
+- fc-app: `cards/bookmark.rs` (v3 link card, web video with thumbnail and play disc, inspector), `cards/map.rs`
+  (map picture, pin, OSM credit, name, address, coordinates), `cards/web.rs` (shared helpers), `net.rs` (two web
+  worker threads), `web.rs` ("Add link…" / "Add map…" prompt, `add_url` for paste, open in the browser,
+  context-menu "Open link" / "Refresh preview" / "Open source").
+- Decisions and `// ponytail:`: web videos and maps can't be live inside egui (thumbnail / stored picture, the
+  browser opens them); OSM tile servers used directly with our User-Agent and the credit on the card; the prompt
+  window's layout is mine; preview images are refreshed without wiping fields the fetch didn't find; a preview
+  lands as its own undo step after the card's creation; the "Choose image…" file dialog blocks like the media
+  picker; ICO and SVG favicons are skipped; URL downloads stop at 200 MB / 2 min.
+- Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (clean), `cargo test --workspace`
+  (all green; fc-core 180, fc-app 96, fc-net 20 + 1 ignored real-network test, fc-mcp 6 new). Ran the ignored
+  fc-net test against the real web (GitHub page, YouTube, Big Ben map, a Wikimedia PNG). Ran the app on
+  `/tmp/fc-a8` filled with `url_add` over MCP: link, YouTube, Vimeo, map and image cards render; a board of 206
+  web cards idles at 0 % CPU in a debug build (250 MB RSS). The prompt is tested headlessly with synthetic input.
+  Not verified: a release build (no release dependency seed, disk at 96 %); the inspector sections by eye (the
+  test window was too narrow to show the inspector).
+
+### A5 · clipboard, synced copies, delete, lock, order, item menu (DR4.5–DR4.9, DR4.16)
+_2026-11-22 · A5 clipboard-items: copy/cut/paste, synced copies, delete, lock, order, item menu (DR4.5–DR4.9, DR4.16)_
+
+- **fc-core `items/`** (was `items.rs`): `ItemsCommand` gains `Paste`, `PasteText`, `PasteStyle`, `SyncedCopy`,
+  `Unsync`, now applied at workspace level. `items/clip.rs`: `Clip` (items, wall cards, stuck drawings, tracks,
+  links between them) pasted with fresh ids and the same offset. `items/paste_text.rs`: text → note / Markdown note /
+  link card / web video / map (Google Maps URL parser). `items/sync.rs`: synced copies across boards; content (kind
+  data, caption, style) propagates after every content command (`items::propagate_synced`, hooked in
+  `command::apply`). Duplicate now goes through the clip (a wall takes its cards, links come along). Deleting a wall
+  deletes its cards; a locked card keeps its wall from being deleted.
+- **fc-mcp**: `items_copy` (read), `items_paste`, `items_paste_text`, `items_paste_style`, `items_synced_copy`,
+  `items_unsync`; tests in `tests/items_tools.rs`, `ALL_TOOLS` updated.
+- **fc-app `clipboard/`**: Ctrl+C/X from egui events, Ctrl+V through `import::handle_paste` (one call first, one
+  `else` for text). The newest clipboard content wins: our clip only while the OS clipboard holds our text or image
+  (fingerprint). Other apps get the words, a media file path, or the image (decoded on a worker, ≤ 4096 px).
+  Ctrl+Shift+L lock, Ctrl+Alt+V paste style, Ctrl+Shift+↑/↓ layer order. Delete and cut keep locked items.
+  `duplicate_in_place` for Alt+drag (A4 calls it).
+- **Context menu** (`canvas/menu.rs`): cut, copy, paste style, duplicate, synced copy, break sync, move to board,
+  lock/unlock, order submenu, delete, authorship footer; background: Paste, Paste synced copy.
+- **Inspector**: `item_panel` split into sections (header, content, style, transform, choices, item fields,
+  actions, authorship); new Locked checkbox, Break sync, Caption field. Lock badge (`canvas/lock_badge.rs`, Phosphor
+  `lock` duotone) on locked items while selected or hovered.
+- Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (no warnings), `cargo test
+  --workspace` (fc-core 183 + integration, fc-app 98, fc-mcp all green). App run on `/tmp/fc-a5` seeded over MCP:
+  synced copy, map and web video cards land. Not verified by hand: the menus, the lock badge and real OS clipboard
+  round trips (no input injection here).
+
+### A3 · canvas view (DR3)
+_2026-11-22 · Canvas view (DR3.1–DR3.7), agent A3 `canvas-view`_
+
+- **Spatial index** (`canvas/index.rs`): a uniform grid of 512-unit world cells over the open board, plus draw order,
+  cards per wall, item and link bounds and content bounds. Rebuilt when the new `FrankApp::doc_revision` changes
+  (bumped in `take_doc`, so after every command, undo, redo and board switch), never per frame. Items spanning more
+  than 64 cells go to a list every query checks. Used by hover hit testing (`hit::hit_at`), item culling and the
+  draw order in `items.rs`, `link_at`, the minimap, the scrollbars and smart guides. A test checks the indexed hit
+  against the full scan at 2 000 points.
+- **Pan and zoom** (`camera.rs`): Space+drag pans (pointer tools are skipped while Space is held and no tool drag
+  runs), pinch goes through egui's `zoom_delta` (test with a synthetic `Zoom` event), Shift+2 fits the selection,
+  Shift+0 goes to 100 %. **Scrollbars** (`scrollbars.rs`) on the right and bottom edges, shown per axis when the
+  content reaches past the view; drag the thumb or click the track.
+- **Minimap** (`minimap.rs`), top-right: item boxes from the index (mesh cached per index generation), selection in
+  blue, the view outlined; click or drag moves the camera; hidden on a canvas under 640 × 480.
+- **Background and dot grid** (`grid.rs`): the board's background colour or a screen-fixed cover image, and the dot
+  grid when `grid.is_shown`, doubling the spacing until dots are ≥ 16 pt apart and ≤ 40 000 on screen; mesh cached
+  by camera.
+- **Snap** (`snap.rs`): with `grid.snaps` (Ctrl/⌘ while dragging inverts it) a moved item's top-left corner and a
+  resized size land on the grid; otherwise smart guides snap edges and centres to the items on screen within 6 pt,
+  and `overlays.rs` draws them.
+- **Background menu** (`view_menu.rs`, one line in `menu.rs`): select all, "Add upload placeholder" (an empty file
+  card), Background (Default or a palette colour, via `color_picker::pick`), Show grid, Snap to grid, Show minimap,
+  Double-click adds a note. The double-click setting is read in `pointer.rs`.
+- **MCP:** `view_set` gains `fit_selection`, `minimap` and `double_click_creates_note` (`fc-core/src/remote.rs`;
+  applied by `canvas::apply_view_set`, called from `remote.rs`). Grid, snap and background go through `board_update`,
+  select all through `selection_set`, the placeholder through `item_create`. Snapping and guides are UI-only: the
+  commands carry exact positions.
+- Decisions / `ponytail:`: minimap on by default and top-right; view preferences live for the session only (DR18);
+  background image is screen-fixed and cover-fitted; dot colour is the background mixed 16 % toward its text colour.
+- Measured (debug build, our crates unoptimised, headless `show` only, no tessellation; machine under load ~10):
+  1 380 items zoomed in at 100 %: 0.86–1.09 ms → 0.26–0.33 ms per frame; all on screen at 9 %: 1.71–1.91 ms →
+  1.36–1.48 ms (with the minimap and scrollbars added). Not measured: a release build (it would rebuild every
+  dependency in release, too much disk with 16 worktrees), media-heavy boards, real trackpad pinch.
+- Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (no warnings), `cargo test
+  --workspace` (all pass; fc-app 111 + 1 ignored, fc-core 163, new fc-mcp `tests/view.rs` 2). Ran the app on
+  `/tmp/fc-a3` and drove it over MCP live: dot grid, minimap, scrollbars and selection look right.
+
 ## 2026-11-22 · Phase 2 seams (agent S1 `seams`)
 - **Command sub-enums** (`fc-core`): `Command::Project(ProjectCommand)` in `project_info.rs` (update, colour create
   and update, font create, moved in), `Command::Board(BoardCommand)` in new `board.rs` (`BoardUpdate` moved in, new
