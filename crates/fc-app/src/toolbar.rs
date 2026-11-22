@@ -190,13 +190,21 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui, canvas: Rect) {
     let left = canvas.left() + 16.0;
     let max_w = tools_pos.x - 16.0 - left;
     if max_w >= 120.0 {
-        let info = app.tool.info();
+        // ponytail: while files copy, their progress takes over the hint line ("Importing · 3 of 30 files"). A
+        // placeholder card at the drop point would show it in place; build that if the line goes unnoticed.
+        let (title, detail) = match crate::import::progress(app) {
+            Some(progress) => ("Importing", progress),
+            None => {
+                let info = app.tool.info();
+                (info.name, info.hint.to_owned())
+            }
+        };
         let mut job = LayoutJob::default();
         // ponytail: spec asked for #71717A; on the canvas grey (#EBEDEE) that is ~4.1:1, under the 4.5:1 rule,
         // so the hint uses TEXT_2 (#52525B, ~6.6:1). The tool name is Medium to separate it from the hint.
-        job.append(info.name, 0.0, egui::TextFormat::simple(theme::medium(13.0), theme::TEXT_2));
+        job.append(title, 0.0, egui::TextFormat::simple(theme::medium(13.0), theme::TEXT_2));
         job.append(" · ", 0.0, egui::TextFormat::simple(theme::regular(13.0), theme::TEXT_2));
-        job.append(info.hint, 0.0, egui::TextFormat::simple(theme::regular(13.0), theme::TEXT_2));
+        job.append(&detail, 0.0, egui::TextFormat::simple(theme::regular(13.0), theme::TEXT_2));
         job.wrap.max_width = max_w;
         job.wrap.max_rows = 1;
         job.wrap.break_anywhere = true;

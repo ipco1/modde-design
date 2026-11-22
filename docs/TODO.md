@@ -647,19 +647,32 @@ binary can run in the cloud later.
 - [ ] Owner: re-test selecting ~50 videos; tune `MAX_PLAYING` (media/mod.rs) if needed
 - [ ] Optional: "play all" mode that round-robins the budget across selected videos
 - [ ] Test by hand: drag files from a file manager, paste an image, picker, drag cards into/out of walls (owner)
-- [ ] Import big videos on a worker thread (copy is synchronous now: each dropped file is read twice and written
-  once on the UI thread, so dropping 30 videos freezes the app)
-- [ ] Revision counter bumped by `dispatch`: `at_rest` compares the whole workspace with the last undo snapshot (a deep
-  `PartialEq`) on every idle frame, and playing media keeps frames coming. `draw_order` also rebuilds its sets and
-  maps every frame. Key both on the revision.
-- [ ] GIFs decode every frame to fit 768 px whatever the card's size on screen, and every frame becomes a texture:
-  40 large GIFs of 100 frames ≈ 9 GB. Decode at the displayed size (like `video_side`) and cap the total frames.
+- [x] Import copies on a worker thread; `import::poll` places the cards when the copy ends (one undo step, as before)
+- [x] `at_rest` compares the workspace with the last undo snapshot only after a change (`has_uncommitted_changes`)
+- [ ] `draw_order` rebuilds its sets and maps every frame; cache it on a revision that `dispatch` bumps
+- [x] Images and GIFs decode near the size on screen (`decode_side`, sharper on zoom); GIF frames share
+  `GIF_TEXTURE_BUDGET` (equal shares, frames thinned, off-screen GIFs dropped first)
+- [ ] GIFs decoded while fewer GIFs were on screen keep their bigger budget share until they leave the screen;
+  re-decode them smaller on zoom-out if the total runs over in practice
+- [ ] Import progress only shows in the hint line ("Importing · 3 of 30 files"); a placeholder card at the drop point
+  would show it in place
+- [ ] Live socket path over 107 bytes (the Unix limit) fails to bind, so live mode is silently off for project folders
+  longer than ~87 characters. Fall back to `$XDG_RUNTIME_DIR/frankencanvas-<hash>.sock`, with fc-mcp computing the same
+- [ ] `app.status` is never drawn: save failures, import results and command refusals reach nobody (MCP `app_status`
+  doesn't carry it either)
+- [ ] Nothing saves on exit (no `eframe::App::on_exit`): a change made while busy (typing, mid-drag) right before
+  closing the window is lost
+- [ ] Dev builds decode media several times slower than release (stress board: ~10 s vs ~2 s after fit), probably
+  overflow checks and debug assertions in dependencies. Try `debug-assertions = false` and `overflow-checks = false`
+  under `[profile.dev.package."*"]` (root Cargo.toml, lead)
 - [ ] Autosave clones the workspace and writes the JSON on the UI thread after each edit; move it to a worker
 - [~] `Document::item(id)` is a linear scan. The link loop (`canvas/links.rs`) and link hit test now build an id map
   once per frame; [ ] links aren't culled; [ ] the media card checks `selection.contains` per card (a scan of the
   selection for every media card, every frame)
-- [ ] Stress board for measuring (100+ images, 30 videos, 40 GIFs, hundreds of notes): a script over fc-mcp
-  `media_import`, or a flag. Measure frame time in a release build.
+- [ ] Stress board generator in the repo (100+ images, 30 videos, 40 GIFs, hundreds of notes). The 2026-11-22 run used
+  throwaway scripts: ffmpeg `testsrc` media (with `hue` varied so files differ), fc-mcp offline `media_import` and
+  `item_create`, then the app on a hidden Hyprland workspace driven over MCP live (see HISTORY). Measure frame time
+  in a release build.
 - [ ] Id newtypes: `Id` and `BoardId` are both `u64` aliases, so swapped ids compile (`#[serde(transparent)]` keeps
   the JSON)
 - [~] Colours declared outside theme.rs: `projects.rs` `tone` (a ponytail copy "until theme.rs exposes light-chrome
