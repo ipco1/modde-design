@@ -20,8 +20,9 @@ pub use crate::link::Link;
 
 pub type Id = u64;
 
-/// Version 2 moved media captions to every item and made link ends objects (see `migrate.rs`).
-pub const FILE_VERSION: u32 = 2;
+/// Version 2 moved media captions to every item and made link ends objects; version 3 made note and text label
+/// text Markdown (see `migrate.rs`).
+pub const FILE_VERSION: u32 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Rgba(pub [u8; 4]);
@@ -113,11 +114,11 @@ pub struct PathPoint {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum ItemKind {
-    /// Milanote-style sticky card.
+    /// Milanote-style sticky card. `text` is rich text as Markdown (DR6).
     Note { text: String },
     /// Storyflow node: a scene with outgoing choices (links).
     Scene { title: String, body: String },
-    /// Free text label (Pen).
+    /// Free text label (Pen). `text` is rich text as Markdown (DR6).
     Text { text: String, font_size: f32 },
     /// Pen shapes.
     Rect { radius: f32 },

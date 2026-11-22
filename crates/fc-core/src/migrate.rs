@@ -5,15 +5,21 @@
 //! - A media caption moves from `kind.Media.caption` to the item's `caption` (every item has one).
 //! - A link end `"from": 5` becomes `"from": {"item": 5}` (ends can be free points).
 //!
-//! Files that already have the current version skip the JSON pass.
+//! Version 2 → 3:
+//! - Note text and text labels become rich text (Markdown, see `richtext`). They were plain text, so they go
+//!   through `richtext::escape_plain` once: `5*3*2` stays those characters instead of turning italic. Pages, tasks,
+//!   tickets and comments were Markdown already in version 2 and stay as they are.
+//!
+//! Files that already have the current version skip the JSON pass. Each step runs on files older than it.
 
 use crate::model::Document;
+use crate::richtext;
 use crate::workspace::Workspace;
 use serde::Deserialize;
 use serde_json::Value;
 
 /// The first version that needs no migration.
-const CURRENT: u32 = 2;
+const CURRENT: u32 = 3;
 
 /// Only the version, read before deciding how to parse the rest.
 #[derive(Deserialize)]
@@ -36,7 +42,7 @@ pub(crate) fn workspace_from_json(text: &str) -> Result<Workspace, serde_json::E
     if let Some(boards) = value.get_mut("boards").and_then(Value::as_object_mut) {
         for board in boards.values_mut() {
             if let Some(doc) = board.get_mut("doc") {
-                document_v1_to_v2(doc);
+                migrate_document(doc, header.version);
             }
         }
     }
@@ -49,8 +55,33 @@ pub(crate) fn document_from_json(text: &str) -> Result<Document, serde_json::Err
         return serde_json::from_str(text);
     }
     let mut value: Value = serde_json::from_str(text)?;
-    document_v1_to_v2(&mut value);
+    migrate_document(&mut value, header.version);
     serde_json::from_value(value)
+}
+
+/// Runs every step a board's document from `version` needs. The workspace's version decides for the documents in
+/// it: older builds always wrote both with the same version.
+fn migrate_document(doc: &mut Value, version: u32) {
+    if version < 2 {
+        document_v1_to_v2(doc);
+    }
+    if version < 3 {
+        document_v2_to_v3(doc);
+    }
+}
+
+fn document_v2_to_v3(doc: &mut Value) {
+    let Some(items) = doc.get_mut("items").and_then(Value::as_array_mut) else { return };
+    for item in items {
+        let Some(kind) = item.get_mut("kind") else { continue };
+        for rich_kind in ["Note", "Text"] {
+            if let Some(text) = kind.get_mut(rich_kind).and_then(|fields| fields.get_mut("text"))
+                && let Value::String(plain) = text
+            {
+                *plain = richtext::escape_plain(plain);
+            }
+        }
+    }
 }
 
 fn document_v1_to_v2(doc: &mut Value) {
@@ -123,6 +154,64 @@ mod tests {
         assert_eq!(doc.links[0].label, "then");
         assert!(ws.board(1).unwrap().project.is_some(), "projects get their project fields");
         assert_eq!(ws.people.len(), 1, "the local user is there");
+    }
+
+    /// A `workspace.json` as version 2 wrote it: plain note and label text that reads as markup, and a page whose
+    /// content was Markdown already.
+    const VERSION_2: &str = r##"{
+      "version": 2,
+      "boards": { "1": { "id": 1, "name": "Manor", "kind": "Board", "parent": null, "doc": {
+        "version": 2,
+        "items": [
+          { "id": 1, "name": "Note 1", "kind": { "Note": { "text": "5*3*2 and a==b" } },
+            "transform": { "pos": { "x": 0, "y": 0 }, "size": { "x": 220, "y": 120 }, "rotation": 0, "scale": 1, "opacity": 1 },
+            "style": { "fill": [255,255,255,255], "stroke": [0,0,0,0], "stroke_width": 0, "text_color": [24,24,27,255] } },
+          { "id": 2, "name": "Text 1", "kind": { "Text": { "text": "# not a heading", "font_size": 20 } },
+            "transform": { "pos": { "x": 400, "y": 0 }, "size": { "x": 60, "y": 30 }, "rotation": 0, "scale": 1, "opacity": 1 },
+            "style": { "fill": [0,0,0,0], "stroke": [0,0,0,0], "stroke_width": 0, "text_color": [24,24,27,255] } },
+          { "id": 3, "name": "Page 1", "kind": { "Page": { "title": "Plot", "content": "# Hall" } },
+            "transform": { "pos": { "x": 800, "y": 0 }, "size": { "x": 240, "y": 160 }, "rotation": 0, "scale": 1, "opacity": 1 },
+            "style": { "fill": [255,255,255,255], "stroke": [0,0,0,0], "stroke_width": 0, "text_color": [24,24,27,255] } }
+        ],
+        "links": [],
+        "timeline": { "duration": 5.0, "fps": 30.0, "looping": true, "tracks": [] },
+        "next_id": 4 } } },
+      "projects": [1],
+      "next_id": 2
+    }"##;
+
+    fn text_of(ws: &Workspace, item: u64) -> String {
+        match &ws.board(1).unwrap().doc.item(item).unwrap().kind {
+            ItemKind::Note { text } | ItemKind::Text { text, .. } => text.clone(),
+            ItemKind::Page(page) => page.content.clone(),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn version_2_note_and_label_text_is_escaped_so_it_reads_as_the_same_plain_text() {
+        let ws = Workspace::from_json(VERSION_2).unwrap();
+        assert_eq!(ws.version, CURRENT);
+        for (item, plain) in [(1, "5*3*2 and a==b"), (2, "# not a heading")] {
+            let source = text_of(&ws, item);
+            assert_eq!(source, richtext::escape_plain(plain));
+            assert_ne!(source, plain, "the markup characters got escaped");
+            assert_eq!(richtext::plain_text(&source), plain, "and read back as the text the user wrote");
+        }
+        assert_eq!(text_of(&ws, 3), "# Hall", "page content was Markdown already");
+    }
+
+    #[test]
+    fn a_version_3_file_is_not_escaped_again() {
+        let ws = Workspace::from_json(VERSION_2).unwrap();
+        let again = Workspace::from_json(&ws.to_json()).unwrap();
+        assert_eq!(again, ws);
+    }
+
+    #[test]
+    fn plain_text_without_markup_characters_is_unchanged() {
+        let migrated = Workspace::from_json(&VERSION_2.replace("5*3*2 and a==b", "Fog at dawn")).unwrap();
+        assert_eq!(text_of(&migrated, 1), "Fog at dawn");
     }
 
     #[test]

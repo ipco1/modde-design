@@ -192,7 +192,7 @@ pub struct ItemUpdate {
     /// Layer name. On a board card this renames the board.
     #[serde(default)]
     pub name: Option<String>,
-    /// Note or text label.
+    /// Note or text label text, as Markdown (rich text, see `richtext`).
     #[serde(default)]
     pub text: Option<String>,
     /// Wall or scene title.

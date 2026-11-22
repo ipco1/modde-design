@@ -16,8 +16,9 @@ use std::collections::BTreeMap;
 
 pub type BoardId = Id;
 
-/// Version 2 moved media captions to every item and made link ends objects (see `migrate.rs`).
-pub const WORKSPACE_VERSION: u32 = 2;
+/// Version 2 moved media captions to every item and made link ends objects; version 3 made note and text label
+/// text Markdown (see `migrate.rs`).
+pub const WORKSPACE_VERSION: u32 = 3;
 
 /// What [`Workspace::project_info`] returns for a board whose project has no info yet.
 static EMPTY_PROJECT_INFO: ProjectInfo = ProjectInfo {
