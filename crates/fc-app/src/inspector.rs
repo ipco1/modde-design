@@ -4,8 +4,12 @@
 //! current value (read fresh every frame) and, when it changes, the panel emits the matching
 //! `fc_core::Command` through `app.dispatch`. `apply` is synchronous, so the next frame reads
 //! back what the user typed; undo steps are still only committed when the user is at rest.
+//!
+//! The Content section, and whether Style shows a text colour and Transform shows W and H, come from the item's
+//! card (`canvas::cards`), so a new item kind brings its own inspector content in its card file.
 
 use crate::app::FrankApp;
+use crate::canvas::{self, cards};
 use crate::theme;
 use eframe::egui::{self, RichText};
 use fc_core::command::{self, Order};
@@ -73,18 +77,13 @@ fn link_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
     ui.add_space(6.0);
     ui.label("Choice label");
     if ui.text_edit_singleline(&mut label).changed() {
-        let _ = app.dispatch(Command::LinkUpdate(command::LinkUpdate { board, link: id, label }));
+        canvas::emit(app, Command::LinkUpdate(command::LinkUpdate { board, link: id, label }));
     }
     ui.add_space(6.0);
     if ui.button("Delete link").clicked() {
-        let _ = app.dispatch(Command::LinkDelete(command::LinkDelete { board, link: id }));
+        canvas::emit(app, Command::LinkDelete(command::LinkDelete { board, link: id }));
         app.sel.link = None;
     }
-}
-
-/// An `ItemUpdate` for `item` with no fields set.
-fn update(board: BoardId, item: Id) -> command::ItemUpdate {
-    command::ItemUpdate { board, item, ..Default::default() }
 }
 
 fn style(board: BoardId, item: Id) -> command::ItemStyle {
@@ -95,76 +94,20 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
     // A copy of the item as it is now: widgets edit locals and emit commands, never the model.
     let Some(item) = app.doc.item(id).cloned() else { return };
     let board = app.current;
+    let card = cards::card(&item.kind);
     let mut cmds: Vec<Command> = Vec::new();
 
     ui.horizontal(|ui| {
         ui.label(RichText::new(item.kind.label()).color(theme::PUMPKIN).strong());
         let is_board = matches!(item.kind, ItemKind::BoardRef { .. });
         if let Some(name) = name_field(ui, id, &item.name, is_board) {
-            cmds.push(Command::ItemUpdate(command::ItemUpdate { name: Some(name), ..update(board, id) }));
+            cmds.push(Command::ItemUpdate(command::ItemUpdate { name: Some(name), ..cards::update(board, id) }));
         }
     });
     ui.add_space(6.0);
 
     egui::CollapsingHeader::new("Content").default_open(true).show(ui, |ui| {
-        let mut push = |u: command::ItemUpdate| cmds.push(Command::ItemUpdate(u));
-        match &item.kind {
-            ItemKind::Note { text } => {
-                let mut text = text.clone();
-                if ui.add(egui::TextEdit::multiline(&mut text).desired_rows(4).desired_width(f32::INFINITY)).changed() {
-                    push(command::ItemUpdate { text: Some(text), ..update(board, id) });
-                }
-            }
-            ItemKind::Scene { title, body } => {
-                let (mut title, mut body) = (title.clone(), body.clone());
-                if ui.text_edit_singleline(&mut title).changed() {
-                    push(command::ItemUpdate { title: Some(title), ..update(board, id) });
-                }
-                if ui.add(egui::TextEdit::multiline(&mut body).desired_rows(4).desired_width(f32::INFINITY)).changed() {
-                    push(command::ItemUpdate { body: Some(body), ..update(board, id) });
-                }
-            }
-            ItemKind::Text { text, font_size } => {
-                let (mut text, mut font_size) = (text.clone(), *font_size);
-                if ui.add(egui::TextEdit::multiline(&mut text).desired_rows(2).desired_width(f32::INFINITY)).changed() {
-                    push(command::ItemUpdate { text: Some(text), ..update(board, id) });
-                }
-                if ui.add(egui::Slider::new(&mut font_size, 6.0..=160.0).text("size")).changed() {
-                    push(command::ItemUpdate { font_size: Some(font_size), ..update(board, id) });
-                }
-            }
-            ItemKind::Rect { radius } => {
-                let mut radius = *radius;
-                if ui.add(egui::Slider::new(&mut radius, 0.0..=120.0).text("corner radius")).changed() {
-                    push(command::ItemUpdate { radius: Some(radius), ..update(board, id) });
-                }
-            }
-            ItemKind::Ellipse => {
-                ui.label("Ellipse");
-            }
-            ItemKind::Path { points, closed } => {
-                ui.label(format!("{} points", points.len()));
-                let mut closed = *closed;
-                if ui.checkbox(&mut closed, "Closed").changed() {
-                    push(command::ItemUpdate { closed: Some(closed), ..update(board, id) });
-                }
-            }
-            ItemKind::Media { caption, .. } => {
-                let mut caption = caption.clone();
-                if ui.add(egui::TextEdit::singleline(&mut caption).hint_text("caption")).changed() {
-                    push(command::ItemUpdate { caption: Some(caption), ..update(board, id) });
-                }
-            }
-            ItemKind::Wall { title } => {
-                let mut title = title.clone();
-                if ui.text_edit_singleline(&mut title).changed() {
-                    push(command::ItemUpdate { title: Some(title), ..update(board, id) });
-                }
-            }
-            ItemKind::BoardRef { .. } => {
-                ui.label("Double-click the card to open this board.");
-            }
-        }
+        card.inspector(ui, &item, board, &mut cmds);
     });
 
     egui::CollapsingHeader::new("Style").default_open(true).show(ui, |ui| {
@@ -186,7 +129,7 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
                 }
             });
             ui.end_row();
-            if matches!(item.kind, ItemKind::Note { .. } | ItemKind::Scene { .. } | ItemKind::Text { .. }) {
+            if card.has_text_color() {
                 ui.label("Text");
                 if ui.color_edit_button_srgba_unmultiplied(&mut text).changed() {
                     cmds.push(Command::ItemStyle(command::ItemStyle { text_color: Some(Rgba(text)), ..style(board, id) }));
@@ -197,7 +140,7 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
     });
 
     egui::CollapsingHeader::new("Transform").default_open(true).show(ui, |ui| {
-        if !matches!(item.kind, ItemKind::Text { .. }) {
+        if card.is_size_editable() {
             let mut size = item.transform.size;
             ui.horizontal(|ui| {
                 ui.label("W");
@@ -254,7 +197,7 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
 
     // Apply this frame's edits before Duplicate/Delete so they act on the edited item.
     for cmd in cmds {
-        let _ = app.dispatch(cmd);
+        canvas::emit(app, cmd);
     }
 
     ui.horizontal(|ui| {

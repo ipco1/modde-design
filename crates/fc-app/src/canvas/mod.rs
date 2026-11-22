@@ -1,0 +1,154 @@
+//! The infinite canvas: camera, pointer tools, drawing and the inline text editor.
+//!
+//! Look: v3 mood board (`docs/design/frankencanvas-v3.png`): light grey board, white cards with a soft
+//! shadow, grey walls that stack cards, board cards with a thumbnail of the board inside.
+//!
+//! One frame ([`show`]): navigate (scroll, zoom, middle-drag), pointer input (clicks and drags per tool), the
+//! context menu, then paint links, items and overlays, then the inline editor on top.
+//! Every model change goes through `app.dispatch(Command)` (MCP parity). UI-only state (camera, drag in progress,
+//! pen points, the editor's buffer) lives in [`CanvasState`].
+//!
+//! Where things live, and how to add a kind, a tool, a menu entry or an overlay: `README.md` next to this file.
+
+mod camera;
+pub mod cards;
+mod create;
+mod drag;
+mod editor;
+mod handles;
+mod hit;
+mod items;
+mod links;
+mod menu;
+mod overlays;
+mod paint;
+mod pointer;
+#[cfg(test)]
+mod tests;
+
+pub use camera::Camera;
+pub use create::{PathEnd, finish_pen};
+
+use crate::app::FrankApp;
+use drag::Drag;
+use eframe::egui::{self, Pos2, Rect, Sense, vec2};
+use fc_core::{BoardId, Command, Id, PathPoint, V2};
+use std::collections::{HashMap, HashSet};
+
+/// Startup frames during which the camera keeps fitting the board, while the window settles to its real size.
+const STARTUP_FIT_FRAMES: u8 = 10;
+
+/// Which text field of an item is being edited inline.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Field {
+    Main,
+    Title,
+}
+
+pub struct CanvasState {
+    pub cam: Camera,
+    drag: Drag,
+    /// In-progress pen path, world space.
+    pub pen: Vec<PathPoint>,
+    pub editing: Option<(Id, Field)>,
+    focus_edit: bool,
+    /// Inline editor text. The model is only changed through `ItemUpdate` commands.
+    edit_buf: String,
+    /// Which (item, field) `edit_buf` was loaded from; `None` = load it on the next frame.
+    edit_loaded: Option<(Id, Field)>,
+    /// Escape was pressed while editing: a board rename is dropped instead of committed.
+    edit_cancel: bool,
+    pub rect: Rect,
+    pub fit_requested: bool,
+    /// Camera per board, so going back to a board restores its view.
+    pub cameras: HashMap<BoardId, Camera>,
+    /// Keep fitting while the window settles to its real size at startup.
+    pub startup_frames: u8,
+    /// World point of the last right-click, where the context menu creates things.
+    menu_world: V2,
+    /// Media cards whose height was already matched to the file's aspect ratio (board, item).
+    sized: HashSet<(BoardId, Id)>,
+}
+
+impl Default for CanvasState {
+    fn default() -> Self {
+        CanvasState {
+            cam: Camera::default(),
+            drag: Drag::None,
+            pen: Vec::new(),
+            editing: None,
+            focus_edit: false,
+            edit_buf: String::new(),
+            edit_loaded: None,
+            edit_cancel: false,
+            rect: Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 800.0)),
+            fit_requested: false,
+            startup_frames: STARTUP_FIT_FRAMES,
+            cameras: Default::default(),
+            menu_world: V2::ZERO,
+            sized: HashSet::new(),
+        }
+    }
+}
+
+impl CanvasState {
+    pub fn remember_camera(&mut self, board: BoardId) {
+        self.cameras.insert(board, self.cam);
+    }
+
+    /// Restores the board's last camera, or fits the board on first visit.
+    pub fn restore_camera(&mut self, board: BoardId) {
+        match self.cameras.get(&board) {
+            Some(camera) => self.cam = *camera,
+            None => self.fit_requested = true,
+        }
+    }
+
+    pub fn set_zoom_centered(&mut self, zoom: f32) {
+        let rect = self.rect;
+        self.cam.zoom_at(rect, rect.center(), zoom / self.cam.zoom);
+    }
+
+    pub fn start_editing(&mut self, id: Id, field: Field) {
+        self.editing = Some((id, field));
+        self.focus_edit = true;
+        // The text is read from the item on the editor's first frame.
+        self.edit_loaded = None;
+        self.edit_cancel = false;
+    }
+}
+
+pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
+    let (response, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
+    let rect = response.rect;
+    app.canvas.rect = rect;
+    if app.canvas.fit_requested || app.canvas.startup_frames > 0 {
+        camera::fit(app, rect);
+        app.canvas.fit_requested = false;
+        app.canvas.startup_frames = app.canvas.startup_frames.saturating_sub(1);
+    }
+
+    // Milanote has no dot grid; the board is a flat light grey.
+    painter.rect_filled(rect, 0.0, crate::theme::CANVAS_BG);
+
+    camera::navigate(app, ui, &response, rect);
+    pointer::handle(app, ui, &response, rect);
+    menu::show(app, &response);
+
+    let hovered = response
+        .hover_pos()
+        .filter(|_| response.hovered())
+        .and_then(|pos| hit::hit(&app.doc, app.canvas.cam.to_world(rect, pos), app.time));
+
+    links::draw(app, &painter, rect);
+    items::draw(app, ui, &painter, rect, hovered);
+    overlays::draw(app, ui, &painter, rect);
+    editor::show(app, ui, rect);
+    overlays::empty_hint(app, &painter, rect);
+}
+
+/// Dispatches a command whose outcome the canvas doesn't need. A refusal is not lost: `FrankApp::dispatch` puts
+/// its message on the status line.
+pub fn emit(app: &mut FrankApp, cmd: Command) {
+    let _ = app.dispatch(cmd);
+}

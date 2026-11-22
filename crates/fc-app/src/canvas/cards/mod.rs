@@ -1,0 +1,159 @@
+//! Cards: how each item kind looks and behaves on the canvas, one file per kind.
+//!
+//! The contract is the [`Card`] trait. [`card`] is the one dispatch place: it maps each `ItemKind` to its card.
+//! Adding a kind means one new file here that implements `Card`, plus one arm in [`card`] (the match is
+//! exhaustive, so a new `ItemKind` doesn't compile until it has one). Every method but `paint` has a default, so
+//! a card only writes what it does differently: an inline editor, a double-click, the inspector's Content section.
+
+mod board;
+mod media;
+mod note;
+mod path;
+mod placeholder;
+mod scene;
+mod shapes;
+mod text;
+mod wall;
+
+pub use wall::{MIN_WALL_WIDTH, is_wall_item};
+
+use super::Field;
+use super::camera::Camera;
+use super::editor::EditorSpec;
+use super::paint::{Fonts, Geo};
+use crate::media::MediaCache;
+use crate::theme::color;
+use eframe::egui::{self, Color32, Painter, Rect, Stroke};
+use fc_core::{BoardId, Command, Id, Item, ItemKind, Transform, V2, Workspace, command};
+use std::collections::{HashMap, HashSet};
+
+/// The card for an item kind.
+pub fn card(kind: &ItemKind) -> &'static dyn Card {
+    match kind {
+        ItemKind::Note { .. } => &note::NoteCard,
+        ItemKind::Scene { .. } => &scene::SceneCard,
+        ItemKind::Text { .. } => &text::TextCard,
+        ItemKind::Rect { .. } => &shapes::RectCard,
+        ItemKind::Ellipse => &shapes::EllipseCard,
+        ItemKind::Path { .. } => &path::PathCard,
+        ItemKind::Media { .. } => &media::MediaCard,
+        ItemKind::Wall { .. } => &wall::WallCard,
+        ItemKind::BoardRef { .. } => &board::BoardCard,
+    }
+}
+
+/// How one item kind looks and behaves on the canvas and in the inspector.
+///
+/// Methods get the whole `Item` and match their own `ItemKind` variant out of it. A card asked about another
+/// kind's item (a bug) does nothing.
+pub trait Card {
+    /// Paints the card. Returns the size the item should have when its content decides it (a note grows to fit its
+    /// text, a media card takes the file's aspect ratio) and differs from the current size, else `None`.
+    fn paint(&self, paint: &mut CardPaint<'_>, view: &CardView<'_>) -> Option<V2>;
+
+    /// Corner radius of the selection outline (world units).
+    fn outline_radius(&self) -> f32 {
+        0.0
+    }
+
+    /// What a double-click with the Select tool does. `local_y` is measured from the card's top edge and
+    /// `height` is the card's height, both in world units.
+    fn double_click(&self, _item: &Item, _local_y: f32, _height: f32) -> DoubleClick {
+        DoubleClick::Nothing
+    }
+
+    /// The inline editor for `field` of a card of `size` (world units), or `None` when the card has no such field.
+    fn editor(&self, _item: &Item, _field: Field, _size: V2) -> Option<EditorSpec> {
+        None
+    }
+
+    /// The kind created when a connect drag from this card ends on empty space (Storyflow branching).
+    fn branch_kind(&self, _item: &Item) -> Option<ItemKind> {
+        None
+    }
+
+    /// Resizing with a handle keeps the card's aspect ratio.
+    fn keeps_aspect(&self) -> bool {
+        false
+    }
+
+    /// The inspector shows a text colour for this card.
+    fn has_text_color(&self) -> bool {
+        false
+    }
+
+    /// The inspector shows W and H fields. Off for cards whose size follows their content.
+    fn is_size_editable(&self) -> bool {
+        true
+    }
+
+    /// The inspector's Content section. Widgets edit copies of the item's values and push a command for each
+    /// change; the inspector dispatches them.
+    fn inspector(&self, _ui: &mut egui::Ui, _item: &Item, _board: BoardId, _edits: &mut Vec<Command>) {}
+}
+
+/// What a double-click on a card does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DoubleClick {
+    Nothing,
+    /// Edit a text field inline.
+    Edit(Field),
+    /// Open the board the card shows.
+    OpenBoard(BoardId),
+    /// Add a note at the click point (inside a wall, it stacks there).
+    AddNote,
+}
+
+/// What every card can read and write while the frame paints items.
+pub struct CardPaint<'a> {
+    pub painter: &'a Painter,
+    pub fonts: &'a Fonts,
+    pub cam: Camera,
+    /// The canvas rect on screen.
+    pub rect: Rect,
+    /// The board being shown.
+    pub board: BoardId,
+    pub ws: &'a Workspace,
+    pub media: &'a mut MediaCache,
+    /// Media cards already matched to their file's aspect ratio (board, item).
+    pub sized_media: &'a mut HashSet<(BoardId, Id)>,
+    /// Number of cards stacked in each wall.
+    pub wall_counts: &'a HashMap<Id, usize>,
+    pub selection: &'a [Id],
+    pub hovered: Option<Id>,
+    /// Skeleton colour this frame (it pulses while media loads).
+    pub skeleton: Color32,
+    /// Set by a card that is still loading, so the frame asks for another repaint.
+    pub is_loading: bool,
+}
+
+/// One item to paint.
+pub struct CardView<'a> {
+    pub item: &'a Item,
+    /// The item's transform at the current time (it may be animated).
+    pub transform: &'a Transform,
+    pub geo: &'a Geo,
+    /// The field being edited inline; the card leaves it out so the editor shows instead.
+    pub editing: Option<Field>,
+}
+
+impl CardView<'_> {
+    pub fn fill(&self) -> Color32 {
+        color(self.item.style.fill, self.geo.opacity)
+    }
+
+    /// The item's outline, scaled with the zoom.
+    pub fn stroke(&self) -> Stroke {
+        let style = &self.item.style;
+        Stroke::new(style.stroke_width * self.geo.scale, color(style.stroke, self.geo.opacity))
+    }
+
+    pub fn text_color(&self) -> Color32 {
+        color(self.item.style.text_color, self.geo.opacity)
+    }
+}
+
+/// An `ItemUpdate` for `item` with no fields set.
+pub fn update(board: BoardId, item: Id) -> command::ItemUpdate {
+    command::ItemUpdate { board, item, ..Default::default() }
+}
