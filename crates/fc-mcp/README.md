@@ -76,8 +76,18 @@ It takes the same `mcpServers` block. Live mode needs Unix sockets, so on Window
   (`BoardRef`) on its parent's canvas.
 - Boards have a board id. Items and links have ids that are unique **per board**, so tools take both `board` and `item`.
 - Positions are item **centers** in world units. Sizes are width and height in world units.
-- Item kinds are externally tagged: `{"Note": {"text": "hi"}}`, `{"Wall": {"title": "Refs"}}`, `"Ellipse"`.
-- Tools that create things return the new ids (`{"boards": [...], "items": [...], "links": [...]}`), so calls chain.
+- Item kinds are externally tagged: `{"Note": {"text": "hi"}}`, `{"Wall": {"title": "Refs"}}`, `"Ellipse"`,
+  `{"Todo": {"title": "Props", "tasks": [{"text": "Candles"}]}}`. `item_create` accepts every kind with its full
+  data: `Page`, `Bookmark` (a link card; YouTube and Vimeo URLs become web videos), `Map`, `File`, `ImageStack`,
+  `Swatch`, `Font`, `Todo`, `Table`, `Kanban`, `Drawing`, `Comment`, `Audio`, plus the older ones. Leave the ids of
+  parts (tasks, columns, rows, tickets, comments) out: the board gives them. In a new table or kanban whose columns
+  come without ids, cells and tickets name their column by position (`"0"`, `0`).
+- A swatch shows a project colour and a font card a project font: create those first with
+  `project_color_create` / `project_font_create`, which return `colors` / `fonts` ids.
+- Link ends are `{"item": 5}` (optionally with `"anchor"`) or `{"point": {"x": 0, "y": 0}}`.
+- Tools that create things return the new ids (`{"boards": [...], "items": [...], "links": [...], "colors": [...],
+  "fonts": [...], "parts": [...]}`), so calls chain. `parts` are ids inside an item (a task, a row, a ticket...).
+- Clearable fields take `null` to clear (`"cover": null`); a missing field is left as it is.
 
 ## Tools
 
@@ -99,11 +109,24 @@ It takes the same `mcpServers` block. Live mode needs Unix sockets, so on Window
 | `items_reorder` | Bring forward / send backward / to front / to back |
 | `wall_insert`, `wall_detach` | Drop cards onto a wall, drag them out |
 | `link_create`, `link_update`, `link_delete` | Connect tool, link label, delete a link |
+| `line_create`, `link_style` | Line tool with free ends; line style, routing, width, colour, arrowheads, anchors |
 | `key_set`, `key_remove` | Motion keyframes (the Motion UI is parked) |
+| `project_update` | Project settings: description, cover, status |
+| `project_color_create`, `project_color_update` | Add a project colour (Brand colours), rename or change it |
+| `project_font_create` | Add a project font |
+| `board_update` | Board settings: icon, colour, background, grid, snap, start zoom |
+| `page_update`, `bookmark_update`, `map_update`, `file_update`, `swatch_update`, `font_update`, `audio_update` | Edit a page, link card, map, file card, swatch, font card or audio card |
+| `image_stack_create`, `image_stack_split` | Stack image cards into one, split a stack back |
+| `todo_update`, `todo_task_add`, `todo_task_update`, `todo_task_delete`, `todo_task_move`, `todo_clear_done` | Edit a to-do list and its tasks |
+| `table_update`, `table_column_*` (add, update, delete, move), `table_row_*` (add, delete, move), `table_cell_set` | Edit a table |
+| `kanban_update`, `kanban_column_*` (add, update, delete, move), `kanban_ticket_*` (add, update, move, delete) | Edit a kanban |
+| `drawing_stroke_add`, `drawing_strokes_erase`, `drawing_update` | Draw, erase strokes, stick a drawing to a card |
+| `comment_add`, `comment_edit`, `comment_delete`, `comment_resolve` | Reply in a comment card, edit or delete your own message, resolve |
 | `workspace_tree` | Look at the sidebar |
 | `board_read` | Open a board and look at it: items, links, walls, breadcrumb |
 | `board_search` | Sidebar search |
-| `history_undo`, `history_redo` | Ctrl+Z, Ctrl+Shift+Z |
+| `history_undo`, `history_redo` | Ctrl+Z, Ctrl+Shift+Z (one transaction per step) |
+| `history_checkpoint` | Ends the agent's turn (see below) |
 | `media_import` | Drop, paste or pick images, GIFs and videos (paths or base64; at a point or into a wall) |
 | `board_open` | Double-click a board card, breadcrumb, sidebar (live only) |
 | `selection_set` | Click, Shift+click, marquee (live only) |
@@ -132,6 +155,26 @@ imported, the call is an error.
 
 Paths are read with the permissions of the user running `fc-mcp`. Only images, GIFs and videos are accepted.
 
+## Authorship and agent turns
+
+Every change through `fc-mcp` is the agent's. It is stamped `{"type": "agent", "client": "<name>"}`, where the name is
+`clientInfo.name` from `initialize` (`mcp-client` if the host sends none), together with the time. Items show it in
+`created` and `edited`, boards in `created` and `changed`, comments in `posted`. A comment can only be edited or
+deleted by its author, so an agent can't change what the user wrote.
+
+The changes of one agent turn form one transaction, so `history_undo` (or Ctrl+Z in the app) takes back the whole
+turn at once, even if it created 50 items. MCP has no "turn" message, so the server decides:
+
+- **`history_checkpoint`** ends the turn now. Agents should call it when they finish a request.
+- **An idle gap** of 60 s without a change ends the turn too (`TURN_IDLE` in `src/lib.rs`), for agents that never
+  call `history_checkpoint`.
+- **`history_undo` and `history_redo`** end the turn, so what comes after is a new step.
+- **A user edit** in the app ends it (live mode): a transaction never mixes the user and an agent.
+
+Turn numbers start at the server's start time in ms, so two servers for the same client don't share turns. In live
+mode each command goes to the app as `Request::Apply { command, agent: {client, turn} }` and the app's journal groups
+them; `history_checkpoint` sends `Request::Checkpoint`. Offline, the server's own journal does the same.
+
 ## Live and offline mode
 
 The server decides the mode on every call:
@@ -143,8 +186,8 @@ The server decides the mode on every call:
 - **Offline**: there is no socket, or the connection is refused, or `--offline` is set. The server edits the
   project folder itself. It takes `<project>/.lock` (waits up to 2 s; a lock older than 30 s counts as stale and is
   removed), loads `workspace.json`, applies the command, saves atomically and releases the lock. Undo and redo use
-  an in-process history of the changes made by this server. If `workspace.json` changed on disk since the last
-  save, the server reloads it and clears that history.
+  an in-process journal of the changes made by this server, one step per turn. If `workspace.json` changed on disk
+  since the last save, the server reloads it and clears that history.
 - The live-only tools (`board_open`, `selection_set`, `view_set`, `app_status`) fail offline with
   "Frankencanvas isn't running; open the app to use this tool".
 
@@ -157,6 +200,6 @@ overwrite the file on its next save.
 ## Tests
 
 ```bash
-cargo test -p fc-mcp     # handler tests, a fake live app on the socket, and a stdio session with the real binary
+cargo test -p fc-mcp     # handler tests, item kinds and agent turns, a fake live app on the socket, a stdio session
 cargo clippy -p fc-mcp --all-targets
 ```

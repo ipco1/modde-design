@@ -54,8 +54,11 @@ Each board has its own items (notes, walls, media, scenes, text, shapes, pen pat
 Boards are addressed by board id; items and links by id, which is unique only within its board, so always pass both. \
 Start with workspace_tree, then board_read. Positions are item centers in world units; sizes are width and height in world units. \
 Item kinds are tagged objects, e.g. {\"Note\": {\"text\": \"hi\"}} or {\"Wall\": {\"title\": \"Refs\"}}. \
-Tools that create things return the new ids. When the app is running, changes appear live and board_open, selection_set, \
-view_set and app_status work; otherwise the project folder is edited directly.";
+Tools that create things return the new ids. item_create takes every kind with its full data (Page, Bookmark, Map, File, \
+ImageStack, Swatch, Font, Todo, Table, Kanban, Drawing, Comment, Audio and the older ones); swatches and font cards point at \
+project colours and fonts made with project_color_create and project_font_create. Everything you change in one turn undoes \
+as one step: call history_checkpoint when you finish a request. When the app is running, changes appear live and \
+board_open, selection_set, view_set and app_status work; otherwise the project folder is edited directly.";
 
 /// Command-line options.
 #[derive(Clone, Debug, PartialEq)]
