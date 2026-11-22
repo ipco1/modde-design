@@ -60,7 +60,6 @@ impl eframe::App for Demo {
         ui.painter().rect_filled(ui.max_rect(), 0.0, theme::CANVAS_BG);
         ui.horizontal(|ui| {
             ui.add(egui::Slider::new(&mut self.zoom, 0.5..=2.0).text("zoom"));
-            ui.label(format!("cached layouts: {}", self.cache.len()));
             if let Some(click) = &self.last_click {
                 ui.label(format!("last click: {click}"));
             }

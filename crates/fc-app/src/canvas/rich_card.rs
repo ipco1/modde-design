@@ -113,7 +113,7 @@ pub fn measure(ctx: &egui::Context, text: &CardText<'_>, width: f32) -> Arc<Rich
 }
 
 /// The text laid out at the card's zoom, as it is painted. Cached.
-fn display_layout(ctx: &egui::Context, text: &CardText<'_>, geo: &Geo) -> Arc<RichLayout> {
+pub(super) fn display_layout(ctx: &egui::Context, text: &CardText<'_>, geo: &Geo) -> Arc<RichLayout> {
     let params = LayoutParams { width: text.width, scale: geo.scale, look: text.look.clone() };
     cache::shared_layout(ctx, text.source, &params)
 }

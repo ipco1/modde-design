@@ -488,20 +488,20 @@ mod tests {
         let text = "/link to a b";
         let popup_frame = frame(text, &source);
         let mut state = PopupState::default();
-        let request = request(&mut state, &popup_frame).unwrap();
-        let edited = apply_pick(&mut state, &popup_frame, &request, Picked::Choice(ChoiceAction::Open(PendingKind::LinkBoard)));
+        let opened = request(&mut state, &popup_frame).unwrap();
+        let edited = apply_pick(&mut state, &popup_frame, &opened, Picked::Choice(ChoiceAction::Open(PendingKind::LinkBoard)));
         assert_eq!(edited.unwrap().text, "");
         assert_eq!(state.pending, Some(Pending { kind: PendingKind::LinkBoard, start: 0 }));
         assert_eq!(state.links.len(), 1);
 
         let typed = "mood";
         let popup_frame = frame(typed, &source);
-        let request = request(&mut state, &popup_frame).unwrap();
-        assert_eq!(request.query, "mood");
-        let choices = link_choices(&state.links, &request.query, PendingKind::LinkBoard);
+        let opened = request(&mut state, &popup_frame).unwrap();
+        assert_eq!(opened.query, "mood");
+        let choices = link_choices(&state.links, &opened.query, PendingKind::LinkBoard);
         let ChoiceAction::Insert(snippet) = &choices[0].action else { panic!("an insert") };
         let pick = Picked::Choice(ChoiceAction::Insert(snippet.clone()));
-        let edited = apply_pick(&mut state, &popup_frame, &request, pick).unwrap();
+        let edited = apply_pick(&mut state, &popup_frame, &opened, pick).unwrap();
         assert_eq!(edited.text, "[Moodboard](fc://board/7)");
         assert_eq!(state.pending, None);
     }
