@@ -22,7 +22,6 @@ const HEX_FIELD_WIDTH: f32 = 96.0;
 
 /// Shows the palette rows (solid colours, then soft ones), the project's palette colours, and a HEX field.
 /// Returns true when the user picked another colour, which is then in `color`.
-#[cfg_attr(not(test), expect(dead_code, reason = "the board, text and label colour pickers of phase 2 call it"))]
 pub fn pick(ui: &mut egui::Ui, color: &mut ColorRef, project: &ProjectInfo) -> bool {
     let mut is_changed = false;
     for group in [PaletteGroup::Solid, PaletteGroup::Soft] {
