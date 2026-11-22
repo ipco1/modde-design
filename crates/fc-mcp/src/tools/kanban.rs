@@ -1,4 +1,4 @@
-//! Tools for kanbans (DR5.15).
+//! Tools for kanbans and ticket cards (DR5.15).
 
 use super::{Tool, kind_tool};
 use fc_core::kinds::kanban::{
@@ -7,7 +7,9 @@ use fc_core::kinds::kanban::{
     KanbanColumnMove,
     KanbanColumnUpdate,
     KanbanTicketAdd,
+    KanbanTicketAttach,
     KanbanTicketDelete,
+    KanbanTicketDetach,
     KanbanTicketMove,
     KanbanTicketUpdate,
     KanbanUpdate,
@@ -25,6 +27,8 @@ pub(super) fn tools() -> Vec<Tool> {
         kind_tool!("kanban_ticket_update", Kanban, KanbanCommand::TicketUpdate, KanbanTicketUpdate),
         kind_tool!("kanban_ticket_move", Kanban, KanbanCommand::TicketMove, KanbanTicketMove),
         kind_tool!("kanban_ticket_delete", Kanban, KanbanCommand::TicketDelete, KanbanTicketDelete),
+        kind_tool!("kanban_ticket_detach", Kanban, KanbanCommand::TicketDetach, KanbanTicketDetach),
+        kind_tool!("kanban_ticket_attach", Kanban, KanbanCommand::TicketAttach, KanbanTicketAttach),
     ]
 }
 
@@ -40,5 +44,7 @@ pub(super) fn tool_name(cmd: &KanbanCommand) -> &'static str {
         KanbanCommand::TicketUpdate(_) => "kanban_ticket_update",
         KanbanCommand::TicketMove(_) => "kanban_ticket_move",
         KanbanCommand::TicketDelete(_) => "kanban_ticket_delete",
+        KanbanCommand::TicketDetach(_) => "kanban_ticket_detach",
+        KanbanCommand::TicketAttach(_) => "kanban_ticket_attach",
     }
 }

@@ -243,6 +243,7 @@ fn text_field(item: &Item) -> Option<Field> {
         | ItemKind::Todo(_)
         | ItemKind::Table(_)
         | ItemKind::Kanban(_)
+        | ItemKind::Ticket(_)
         | ItemKind::Drawing(_)
         | ItemKind::Comment(_)
         | ItemKind::Audio(_) => None,
