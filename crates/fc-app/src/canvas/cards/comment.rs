@@ -9,16 +9,18 @@
 //! it. A message emptied while editing is deleted. The choice made on the first frame is kept in egui's memory,
 //! because the part the canvas hands back doesn't say which message the pointer was on.
 
-use super::{Card, CardPaint, CardView, DoubleClick, PartEdit, card_text};
+use super::{Card, CardPaint, CardView, DoubleClick, PartEdit};
 use crate::app::FrankApp;
 use crate::canvas::create::create_item;
 use crate::canvas::menu::AddEntry;
 use crate::canvas::paint::{Anchor, CARD_RADIUS, Fonts, Geo, Line, MUTED, START_BG, card};
+use crate::canvas::rich_card::{self, MEASURE_SCALE, RichContext, TextStyle};
 use crate::canvas::{Field, Part, emit};
 use crate::icons::Icon;
+use crate::richtext::cache;
 use crate::richtext::editor::RichEditor;
 use crate::richtext::layout::{LayoutParams, RichLayout};
-use crate::richtext::look::RichLook;
+use crate::richtext::look::{RichLook, Weight};
 use crate::theme::{self, color};
 use eframe::egui::{self, Color32, Key, Modifiers, Painter, Rect, Vec2, vec2};
 use fc_core::author::unix_ms_now;
@@ -27,7 +29,7 @@ use fc_core::kinds::comment::{
     CommentAdd, CommentDelete, CommentEdit, CommentResolve, CommentThread, author_name,
 };
 use fc_core::kinds::CommentCommand;
-use fc_core::project_info::Person;
+use fc_core::project_info::{Person, ProjectInfo};
 use fc_core::{Author, BoardId, Command, Id, Item, ItemKind, V2, v2};
 use std::ops::ControlFlow;
 use std::sync::Arc;
@@ -92,9 +94,16 @@ impl Card for CommentCard {
             Some(Field::Part(_)) => edit_state(ctx, view.item.id),
             _ => None,
         };
-        let text_color = view.text_color();
-        let layout = thread_layout(ctx, thread, geo, text_color, editing.map(|state| state.reply_height));
-        let look = ThreadLook { fonts: paint.fonts, people: &paint.ws.people, text_color, now_ms: unix_ms_now() };
+        let context = RichContext::for_board(ctx, paint.ws, paint.board);
+        let message_look = message_look(&context, view.item);
+        let layout = thread_layout(ctx, thread, geo.size.x, &message_look, editing.map(|state| state.reply_height));
+        let look = ThreadLook {
+            fonts: paint.fonts,
+            people: &paint.ws.people,
+            text_color: view.text_color(),
+            message: message_look,
+            now_ms: unix_ms_now(),
+        };
         paint_header(painter, geo, thread, &look);
         paint_messages(painter, geo, thread, &layout, &look, editing.map(|state| state.target));
         if let Some(reply_top) = layout.reply_top
@@ -137,10 +146,11 @@ impl Card for CommentCard {
         let is_enter = has_focus && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
         let is_escape = ui.input(|input| input.key_pressed(Key::Escape));
 
-        let layout = thread_layout(&ctx, thread, &geo, theme::TEXT, Some(state.reply_height));
+        let look = edit_look(&ctx, edit.item);
+        let layout = thread_layout(&ctx, thread, geo.size.x, &look, Some(state.reply_height));
         let local = editor_area(&layout, state.target, geo.size.x);
         let screen = Rect::from_min_size(edit.card.min + local.min.to_vec2() * edit.scale, local.size() * edit.scale);
-        let params = message_params(local.width(), edit.scale, theme::TEXT);
+        let params = LayoutParams { width: local.width().max(1.0), scale: edit.scale, look };
         let before = edit.buffer.clone();
         let output = ui
             .scope_builder(egui::UiBuilder::new().max_rect(screen), |ui| {
@@ -284,7 +294,7 @@ fn start_edit(ctx: &egui::Context, thread: &CommentThread, geo: &Geo, edit: &Par
         && let Some(pointer) = pointer
     {
         let local = (pointer - edit.card.min) / edit.scale;
-        let layout = thread_layout(ctx, thread, geo, theme::TEXT, None);
+        let layout = thread_layout(ctx, thread, geo.size.x, &edit_look(ctx, edit.item), None);
         let row = layout.rows.iter().find(|row| (row.top..row.bottom()).contains(&local.y));
         let own = row.filter(|row| thread.messages.iter().any(|m| m.id == row.comment && m.posted.by == Author::User));
         if let Some(row) = own {
@@ -334,36 +344,56 @@ struct MessageRow {
     comment: CommentId,
     top: f32,
     text_top: f32,
-    text: Arc<RichLayout>,
+    /// The message measured at `MEASURE_SCALE`, for its height (painting lays it out again at the zoom).
+    measured: Arc<RichLayout>,
 }
 
 impl MessageRow {
     fn bottom(&self) -> f32 {
-        self.text_top + self.text.height().max(MESSAGE_FONT)
+        self.text_top + self.measured.height().max(MESSAGE_FONT)
     }
 }
 
-fn message_params(width: f32, scale: f32, text_color: Color32) -> LayoutParams {
-    let look = RichLook { font_size: MESSAGE_FONT, text_color, ..RichLook::default() };
-    LayoutParams { width: width.max(1.0), scale, look }
+/// The look of a thread's messages, from the card's style: the same rules as a note's text (readable on the
+/// card's fill, project colours).
+fn message_look(context: &RichContext, item: &Item) -> RichLook {
+    let style = TextStyle {
+        font_size: MESSAGE_FONT,
+        weight: Weight::Regular,
+        text_color: item.style.text_color,
+        background: rich_card::background_of(item.style.fill),
+    };
+    rich_card::look(context, &style)
 }
 
-/// Lays out the thread at the card's width. A resolved thread keeps only its first message and no reply row.
-/// `reply_height` is the height of a reply being typed, if any.
+/// The message look while editing. A part edit doesn't get the workspace, so project colours fall back to the
+/// palette; the layout (and so the card's height) is the same.
+fn edit_look(ctx: &egui::Context, item: &Item) -> RichLook {
+    message_look(&RichContext::new(ctx, &ProjectInfo::default()), item)
+}
+
+/// Width of a message's text in a card `card_width` wide (world units).
+fn message_width(card_width: f32) -> f32 {
+    (card_width - TEXT_X - PAD).max(1.0)
+}
+
+/// Lays out the thread for a card `card_width` wide, measured at `MEASURE_SCALE` so the card's height doesn't
+/// change while zooming. A resolved thread keeps only its first message and no reply row. `reply_height` is the
+/// height of a reply being typed, if any.
 fn thread_layout(
     ctx: &egui::Context,
     thread: &CommentThread,
-    geo: &Geo,
-    text_color: Color32,
+    card_width: f32,
+    look: &RichLook,
     reply_height: Option<f32>,
 ) -> ThreadLayout {
-    let params = message_params(geo.size.x - TEXT_X - PAD, geo.scale, text_color);
+    let params = LayoutParams { width: message_width(card_width), scale: MEASURE_SCALE, look: look.clone() };
     let shown = if thread.is_resolved { 1 } else { thread.messages.len() };
     let mut rows = Vec::with_capacity(shown);
     let mut y = HEADER_HEIGHT;
     for message in thread.messages.iter().take(shown) {
-        let text = card_text::layout(ctx, &message.text, &params);
-        let row = MessageRow { comment: message.id, top: y, text_top: y + NAME_ROW_HEIGHT, text };
+        let measured = cache::shared_layout(ctx, &message.text, &params);
+        let row = MessageRow { comment: message.id, top: y, text_top: y + NAME_ROW_HEIGHT, measured };
         y = row.bottom() + MESSAGE_GAP;
         rows.push(row);
     }
@@ -399,6 +429,8 @@ struct ThreadLook<'a> {
     fonts: &'a Fonts,
     people: &'a [Person],
     text_color: Color32,
+    /// The messages' rich text look.
+    message: RichLook,
     now_ms: u64,
 }
 
@@ -441,6 +473,7 @@ fn paint_messages(
     editing: Option<EditTarget>,
 ) {
     let fade = if thread.is_resolved { RESOLVED_FADE } else { 1.0 };
+    let params = LayoutParams { width: message_width(geo.size.x), scale: geo.scale, look: look.message.clone() };
     for (message, row) in thread.messages.iter().zip(&layout.rows) {
         let name = author_name(&message.posted.by, look.people);
         paint_avatar(painter, geo, look.fonts, &name, row.top);
@@ -453,7 +486,8 @@ fn paint_messages(
         // Rich text is laid out unrotated; a rotated thread shows its messages' names only.
         let is_edited_here = editing == Some(EditTarget::Message(message.id));
         if geo.rotation == 0.0 && !is_edited_here {
-            row.text.paint(painter, geo.at(vec2(TEXT_X, row.text_top)), geo.opacity * fade);
+            let text = cache::shared_layout(painter.ctx(), &message.text, &params);
+            text.paint(painter, geo.at(vec2(TEXT_X, row.text_top)), geo.opacity * fade);
         }
     }
 }

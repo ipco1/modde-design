@@ -63,6 +63,8 @@ pub use rich_card::start_typing_on_selection;
 pub use selection_keys::BINDINGS as SELECTION_BINDINGS;
 pub use view::apply_view_set;
 pub use paint::cover_uv;
+pub use editor::ProjectChoices;
+pub use format_bar::{BAR_GAP as FORMAT_BAR_GAP, BarFrame, layer as format_bar_layer, show as show_format_bar};
 
 use crate::app::FrankApp;
 use crate::shortcuts::{Binding, Keys, Scope};

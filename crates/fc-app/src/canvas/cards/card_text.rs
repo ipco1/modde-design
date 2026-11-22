@@ -1,33 +1,10 @@
-//! Rich text for the page and comment cards: display layouts and word counts, cached in egui's memory so a board
-//! of many pages and threads parses and lays out each text once, not every frame.
-//!
-//! Layouts go through a `richtext::cache::LayoutCache` of their own, with its budget and eviction. Word counts use
-//! an egui `FrameCache`: an entry not drawn in a frame is dropped, so a culled card costs nothing.
-// ponytail: these cards keep their own layout cache until the canvas hands every card the app's shared one; then
-// `layout` calls that instead.
+//! Rich text helpers for the page and comment cards: word counts cached while a card is on screen, and the start of
+//! a long text for a preview. Their layouts go through the app's shared cache (`richtext::cache::shared_layout`),
+//! like notes. A page preview lays out at most `PREVIEW_MAX_BYTES` (page.rs), so 200 previews take about 160 KB of
+//! that cache's 300 KB budget at one zoom step.
 
-use crate::richtext::cache::LayoutCache;
-use crate::richtext::layout::{LayoutParams, RichLayout};
-use eframe::egui::{self, mutex::Mutex};
+use eframe::egui;
 use fc_core::richtext::RichText;
-use std::sync::Arc;
-
-/// Source bytes the cards' layout cache keeps. Page previews are cut to `PREVIEW_MAX_BYTES` and comments are
-/// short, so 200 pages and 100 threads at two zoom steps fit. At about 170 B per laid-out character (see
-/// `richtext::cache`), this is about 25 MB.
-const CACHED_BYTES: usize = 150_000;
-/// Entries kept, whatever their size.
-const CACHED_ENTRIES: usize = 1_024;
-
-/// The display layout of `source` (a card's rich text) at `params`.
-pub fn layout(ctx: &egui::Context, source: &str, params: &LayoutParams) -> Arc<RichLayout> {
-    let cache = ctx.data_mut(|data| {
-        let id = egui::Id::unique("fc-card-text-layouts");
-        data.get_temp_mut_or_insert_with(id, || Arc::new(Mutex::new(LayoutCache::with_budget(CACHED_BYTES, CACHED_ENTRIES))))
-            .clone()
-    });
-    cache.lock().get(ctx, source, params)
-}
 
 /// Words a reader sees in `source` (Markdown), counted once while the card stays on screen.
 pub fn word_count(ctx: &egui::Context, source: &str) -> usize {

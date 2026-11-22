@@ -25,7 +25,7 @@ use fc_core::{BoardId, Command};
 const BUTTON_SIDE: f32 = 28.0;
 const ICON_SIDE: f32 = 16.0;
 /// Space between the bar and the card's top edge.
-const BAR_GAP: f32 = 8.0;
+pub const BAR_GAP: f32 = 8.0;
 /// Inner padding of the bar.
 const BAR_PADDING: i8 = 4;
 /// Side of a colour swatch in the colour row.

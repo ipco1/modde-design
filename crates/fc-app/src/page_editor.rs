@@ -14,6 +14,7 @@
 
 use crate::app::FrankApp;
 use crate::canvas::cards::word_label;
+use crate::canvas::{self, BarFrame, ProjectChoices};
 use crate::icons::{self, Icon};
 use crate::media::{MediaCache, MediaFrame};
 use crate::richtext::editor::RichEditor;
@@ -52,6 +53,8 @@ const COVER_HEIGHT: f32 = 120.0;
 const JUMP_MARGIN: f32 = 24.0;
 const ICON_SIZE: f32 = 20.0;
 const SMALL_TEXT: f32 = 12.0;
+/// Height of the text toolbar before it has been drawn once (one row of buttons and its padding, points).
+const FORMAT_BAR_FALLBACK_HEIGHT: f32 = 36.0;
 /// The cover menu scrolls past this height (points).
 const COVER_MENU_MAX_HEIGHT: f32 = 240.0;
 const UNTITLED: &str = "Untitled page";
@@ -117,7 +120,7 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     let doc = board_doc(&app.ws, &app.doc, app.current, open_page.board);
     match doc.and_then(|doc| Some((doc, page_in(doc, open_page.item)?))) {
         Some((doc, page)) => {
-            let shown = Shown { page, doc, open: open_page };
+            let shown = Shown { page, doc, ws: &app.ws, open: open_page };
             draw(ctx, &mut state, &mut app.media, &shown, rect, &mut changes);
         }
         None => changes.is_closed = true,
@@ -215,7 +218,10 @@ fn page_in(doc: &Document, item: Id) -> Option<&Page> {
 /// The page on screen, the board it is on, and where it is.
 struct Shown<'a> {
     page: &'a Page,
+    /// The page's board (its newest document).
     doc: &'a Document,
+    /// For the `@`, `/` and link lists, and the project's colours in the text toolbar.
+    ws: &'a Workspace,
     open: OpenPage,
 }
 
@@ -273,7 +279,7 @@ fn draw(
                     paint_cover(ui, media, cover);
                 }
                 ui.add_space(12.0);
-                body(ui, state, shown.open, &ids, changes);
+                body(ui, state, shown, &ids, changes);
             });
         });
 }
@@ -476,18 +482,18 @@ fn paint_cover(ui: &mut egui::Ui, media: &mut MediaCache, asset: &str) {
 }
 
 /// The text, and the side tabs next to it.
-fn body(ui: &mut egui::Ui, state: &mut PageEditorState, open: OpenPage, ids: &EditorIds, changes: &mut Changes) {
+fn body(ui: &mut egui::Ui, state: &mut PageEditorState, shown: &Shown<'_>, ids: &EditorIds, changes: &mut Changes) {
     let total = ui.available_width();
     let side_width = if state.is_side_hidden { 0.0 } else { SIDE_WIDTH.min(total * 0.4) };
     let text_width = (total - side_width - COLUMN_GAP).clamp(1.0, TEXT_MAX_WIDTH);
     let height = ui.available_height();
     ui.horizontal_top(|ui| {
         ui.allocate_ui(vec2(total - side_width - COLUMN_GAP, height), |ui| {
-            text_column(ui, state, open, ids, text_width, changes);
+            text_column(ui, state, shown, ids, text_width, changes);
         });
         if !state.is_side_hidden {
             ui.add_space(COLUMN_GAP);
-            ui.allocate_ui(vec2(side_width, height), |ui| side_column(ui, state, open, ids, changes));
+            ui.allocate_ui(vec2(side_width, height), |ui| side_column(ui, state, shown, ids, changes));
         }
     });
 }
@@ -499,11 +505,13 @@ fn body_params(width: f32) -> LayoutParams {
 fn text_column(
     ui: &mut egui::Ui,
     state: &mut PageEditorState,
-    open: OpenPage,
+    shown: &Shown<'_>,
     ids: &EditorIds,
     width: f32,
     changes: &mut Changes,
 ) {
+    let open = shown.open;
+    let bar_layer = format_bar(ui, state, shown, ids, changes);
     let params = body_params(width);
     let mut scroll = egui::ScrollArea::vertical().id_salt(ids.scroll).auto_shrink([false, false]);
     if let Some(byte) = state.jump_to.take() {
@@ -511,8 +519,15 @@ fn text_column(
         scroll = scroll.vertical_scroll_offset((offset_of(ui.ctx(), &state.buffers.content, &params, byte) - JUMP_MARGIN).max(0.0));
         place_caret(ui.ctx(), ids.content, &state.buffers.content, byte);
     }
+    let choices = ProjectChoices { ws: shown.ws, doc: shown.doc, board: open.board };
     scroll.show(ui, |ui| {
-        let editor = RichEditor::new(ids.content, &mut state.buffers.content, params).hint("Start writing…");
+        let mut editor = RichEditor::new(ids.content, &mut state.buffers.content, params)
+            .hint("Start writing…")
+            .completions(&choices)
+            .document(true);
+        if let Some(layer) = bar_layer {
+            editor = editor.keeps_focus_over(layer);
+        }
         let output = editor.show(ui);
         if output.changed {
             changes.commands.push(page_command(PageUpdate { content: Some(state.buffers.content.clone()), ..update(open) }));
@@ -523,6 +538,42 @@ fn text_column(
             output.response.request_focus();
         }
     });
+}
+
+/// The text toolbar (marks, blocks, colours, link, emoji) in a strip above the text, shown while the text has the
+/// keyboard. The strip is kept when the bar hides, so the text doesn't move when the focus does. Returns the bar's
+/// layer, so clicks on it don't take the focus from the text.
+fn format_bar(
+    ui: &mut egui::Ui,
+    state: &mut PageEditorState,
+    shown: &Shown<'_>,
+    ids: &EditorIds,
+    changes: &mut Changes,
+) -> Option<egui::LayerId> {
+    let ctx = ui.ctx().clone();
+    let layer = canvas::format_bar_layer(ids.content);
+    let bar_height = ctx.memory(|memory| memory.area_rect(layer.id)).map_or(FORMAT_BAR_FALLBACK_HEIGHT, |rect| rect.height());
+    let strip_size = vec2(ui.available_width(), bar_height + canvas::FORMAT_BAR_GAP);
+    let (strip, _) = ui.allocate_exact_size(strip_size, egui::Sense::hover());
+    if !ctx.memory(|memory| memory.has_focus(ids.content)) {
+        return None;
+    }
+    // The bar sits `FORMAT_BAR_GAP` plus its height above the box it is given: give it the strip's bottom edge.
+    let below_strip = Rect::from_min_size(strip.left_bottom(), vec2(strip.width(), 1.0));
+    let frame = BarFrame {
+        editor_id: ids.content,
+        card: below_strip,
+        project: shown.ws.project_info(shown.open.board),
+        board: shown.open.board,
+        note_words: None,
+    };
+    let bar = canvas::show_format_bar(&ctx, &frame, &mut state.buffers.content);
+    if bar.is_changed {
+        let content = Some(state.buffers.content.clone());
+        changes.commands.push(page_command(PageUpdate { content, ..update(shown.open) }));
+    }
+    changes.commands.extend(bar.commands);
+    Some(bar.layer)
 }
 
 /// Height of byte offset `byte` in the text, laid out as the editor shows it with the caret there.
@@ -540,7 +591,7 @@ fn place_caret(ctx: &egui::Context, editor: egui::Id, text: &str, byte: usize) {
     ctx.memory_mut(|memory| memory.request_focus(editor));
 }
 
-fn side_column(ui: &mut egui::Ui, state: &mut PageEditorState, open: OpenPage, ids: &EditorIds, changes: &mut Changes) {
+fn side_column(ui: &mut egui::Ui, state: &mut PageEditorState, shown: &Shown<'_>, ids: &EditorIds, changes: &mut Changes) {
     ui.vertical(|ui| {
         ui.horizontal(|ui| {
             for (tab, label) in [(SideTab::Outline, "Outline"), (SideTab::Notes, "Notes"), (SideTab::Analysis, "Analysis")] {
@@ -553,7 +604,7 @@ fn side_column(ui: &mut egui::Ui, state: &mut PageEditorState, open: OpenPage, i
         egui::ScrollArea::vertical().id_salt(ids.scroll.with("side")).auto_shrink([false, false]).show(ui, |ui| {
             match state.tab {
                 SideTab::Outline => outline_tab(ui, state),
-                SideTab::Notes => notes_tab(ui, state, open, ids, changes),
+                SideTab::Notes => notes_tab(ui, state, shown, ids, changes),
                 SideTab::Analysis => analysis_tab(ui, state),
             }
         });
@@ -589,11 +640,16 @@ fn outline_tab(ui: &mut egui::Ui, state: &mut PageEditorState) {
     }
 }
 
-fn notes_tab(ui: &mut egui::Ui, state: &mut PageEditorState, open: OpenPage, ids: &EditorIds, changes: &mut Changes) {
+fn notes_tab(ui: &mut egui::Ui, state: &mut PageEditorState, shown: &Shown<'_>, ids: &EditorIds, changes: &mut Changes) {
+    let open = shown.open;
     hint(ui, "Notes for yourself. They aren't part of the page and stay out of exports.");
     ui.add_space(8.0);
     let params = LayoutParams { width: ui.available_width(), scale: 1.0, look: RichLook::default() };
-    let output = RichEditor::new(ids.side_notes, &mut state.buffers.side_notes, params).hint("Add a note…").show(ui);
+    let choices = ProjectChoices { ws: shown.ws, doc: shown.doc, board: open.board };
+    let output = RichEditor::new(ids.side_notes, &mut state.buffers.side_notes, params)
+        .hint("Add a note…")
+        .completions(&choices)
+        .show(ui);
     if output.changed {
         changes.commands.push(page_command(PageUpdate { side_notes: Some(state.buffers.side_notes.clone()), ..update(open) }));
     }

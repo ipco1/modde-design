@@ -7,12 +7,14 @@ use crate::app::FrankApp;
 use crate::canvas::create::create_item;
 use crate::canvas::menu::AddEntry;
 use crate::canvas::paint::{Anchor, CARD_RADIUS, Fonts, Geo, Line, MUTED, SKELETON, card, cover_uv, radius_top};
+use crate::canvas::rich_card::{self, RichContext, TextStyle};
 use crate::canvas::{Field, Part};
 use crate::icons::Icon;
 use crate::media::{MediaCache, MediaFrame};
 use crate::page_editor;
+use crate::richtext::cache;
 use crate::richtext::layout::LayoutParams;
-use crate::richtext::look::RichLook;
+use crate::richtext::look::{RichLook, Weight};
 use crate::theme::{self, color};
 use eframe::egui::{self, Color32, Painter, Vec2, epaint, vec2};
 use fc_core::board_settings::CardIcon;
@@ -38,7 +40,7 @@ const PREVIEW_FONT: f32 = 12.0;
 /// Space between the title and the preview below it (world units).
 const PREVIEW_GAP: f32 = 8.0;
 /// The preview lays out at most this much of the text; the card shows only its first lines.
-pub const PREVIEW_MAX_BYTES: usize = 800;
+const PREVIEW_MAX_BYTES: usize = 800;
 /// Share of the card's height the cover takes.
 const COVER_SHARE: f32 = 0.45;
 /// The double-click part that opens the editor (a page has no inline parts).
@@ -65,7 +67,9 @@ impl Card for PageCard {
         // Text laid out unrotated can't follow a rotated card; a rotated page shows its icon instead.
         let can_preview = page.shows_preview && geo.rotation == 0.0 && geo.shows_text(PREVIEW_FONT);
         if can_preview {
-            paint_preview(painter, geo, page, &look);
+            let context = RichContext::for_board(painter.ctx(), paint.ws, paint.board);
+            let preview_look = preview_look(&context, view.item);
+            paint_preview(painter, geo, page, &look, preview_look);
         } else {
             paint_compact(painter, geo, page, &look);
         }
@@ -166,8 +170,20 @@ fn paint_compact(painter: &Painter, geo: &Geo, page: &Page, look: &PageLook<'_>)
     geo.line_mid(painter, title, vec2(PAD, title_mid), title_width, Anchor::Start);
 }
 
+/// The preview text's look, from the card's style: the same rules as a note's text (readable on the card's fill,
+/// project colours).
+fn preview_look(context: &RichContext, item: &Item) -> RichLook {
+    let style = TextStyle {
+        font_size: PREVIEW_FONT,
+        weight: Weight::Regular,
+        text_color: item.style.text_color,
+        background: rich_card::background_of(item.style.fill),
+    };
+    rich_card::look(context, &style)
+}
+
 /// Title on top, then the first lines of the text, cut at the word count row (DR5.3.2).
-fn paint_preview(painter: &Painter, geo: &Geo, page: &Page, look: &PageLook<'_>) {
+fn paint_preview(painter: &Painter, geo: &Geo, page: &Page, look: &PageLook<'_>, preview_look: RichLook) {
     let width = geo.size.x - PAD * 2.0;
     let title_mid = look.top + PAD + TITLE_FONT * 0.5;
     let title = Line { text: title_of(page), font: look.fonts.strong(TITLE_FONT), color: look.text_color };
@@ -177,10 +193,9 @@ fn paint_preview(painter: &Painter, geo: &Geo, page: &Page, look: &PageLook<'_>)
     if text_bottom <= text_top || page.content.trim().is_empty() {
         return;
     }
-    let rich_look = RichLook { font_size: PREVIEW_FONT, text_color: look.text_color, ..RichLook::default() };
-    let params = LayoutParams { width, scale: geo.scale, look: rich_look };
+    let params = LayoutParams { width, scale: geo.scale, look: preview_look };
     let source = card_text::start_of(&page.content, PREVIEW_MAX_BYTES);
-    let layout = card_text::layout(painter.ctx(), source, &params);
+    let layout = cache::shared_layout(painter.ctx(), source, &params);
     let clip = geo.sub(vec2(PAD, text_top), vec2(width, text_bottom - text_top));
     let clipped = painter.with_clip_rect(clip.intersect(painter.clip_rect()));
     layout.paint(&clipped, geo.at(vec2(PAD, text_top)), geo.opacity);
