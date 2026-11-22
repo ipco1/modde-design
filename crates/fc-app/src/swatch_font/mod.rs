@@ -20,8 +20,10 @@ pub struct SwatchFontState {
     pub font_uploads: Vec<fonts::FontUpload>,
 }
 
-/// Collects finished palette extractions and font uploads, and lets the font library register loaded faces.
+/// Collects finished palette extractions and font uploads, lets the font library register loaded faces, and
+/// draws the eyedropper's layer while it picks.
 pub fn poll(app: &mut FrankApp, ctx: &egui::Context) {
+    eyedropper::show_layer(ctx);
     palette::poll(app);
     fonts::poll_uploads(app);
     let assets_dir = fc_core::project::assets_dir(&app.root);
