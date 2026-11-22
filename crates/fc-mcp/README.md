@@ -131,6 +131,9 @@ It takes the same `mcpServers` block. Live mode needs Unix sockets, so on Window
 | `history_undo`, `history_redo` | Ctrl+Z, Ctrl+Shift+Z (one transaction per step) |
 | `history_checkpoint` | Ends the agent's turn (see below) |
 | `media_import` | Drop, paste or pick images, GIFs and videos (paths, base64 or web URLs; at a point or into a wall) |
+| `file_import` | Drop, paste or pick any files: file cards (type icon, name, size), audio cards for sounds, media cards for images and videos; with `item`, "Choose file…" into a file card or "Choose sound…" / "Choose cover…" on an audio card |
+| `file_export` | "Save a copy…" of a file card's file, an audio card's sound or a media card's original (never overwrites) |
+| `video_frame_grab` | "Grab frame" under a selected video: the frame at a time as an image next to the video, linked from it, with the video's origin |
 | `url_add` | Paste a URL or use Add link…: a link card with its preview, a web video, a map or an image card |
 | `bookmark_preview_fetch`, `map_preview_fetch` | Refresh preview / Refresh map: fetch a link card's or map's preview again |
 | `board_open` | Double-click a board card, breadcrumb, sidebar (live only) |
