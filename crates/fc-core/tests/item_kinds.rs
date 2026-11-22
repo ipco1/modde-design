@@ -55,7 +55,7 @@ fn every_kind(color: ColorId, font: FontId) -> Vec<ItemKind> {
             }],
         }),
         ItemKind::Swatch(Swatch { color, format: ColorFormat::Rgb, style: SwatchStyle::Chip }),
-        ItemKind::Font(FontSample { font, sample: "Boo".into() }),
+        ItemKind::Font(FontSample { font, sample: "Boo".into(), weights: Vec::new() }),
         ItemKind::Todo(TodoList {
             title: "Props".into(),
             tasks: vec![Task {
@@ -151,7 +151,7 @@ fn kinds_that_point_at_project_data_need_it_to_exist() {
     let (mut ws, board, _, _) = setup();
     let swatch = ItemKind::Swatch(Swatch { color: ColorId(999), format: ColorFormat::Hex, style: SwatchStyle::Classic });
     assert!(command::apply(&mut ws, &create(board, swatch), &user()).unwrap_err().0.contains("project_color_create"));
-    let font = ItemKind::Font(FontSample { font: FontId(999), sample: String::new() });
+    let font = ItemKind::Font(FontSample { font: FontId(999), sample: String::new(), weights: Vec::new() });
     assert!(command::apply(&mut ws, &create(board, font), &user()).is_err());
     let todo = ItemKind::Todo(TodoList {
         title: String::new(),

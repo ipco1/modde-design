@@ -100,6 +100,8 @@ pub enum Icon {
     MusicNotes,
     Repeat,
     Camera,
+    Eyedropper,
+    TextAa,
 }
 
 macro_rules! icon_table {
@@ -205,6 +207,8 @@ icon_table! {
     MusicNotes => "music-notes",
     Repeat => "repeat",
     Camera => "camera",
+    Eyedropper => "eyedropper",
+    TextAa => "text-aa",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).

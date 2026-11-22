@@ -40,6 +40,7 @@ use super::camera::Camera;
 use super::editor::EditorSpec;
 use super::paint::{Fonts, Geo};
 use super::rich_card::{CardText, RichContext};
+use crate::app::FrankApp;
 use crate::media::MediaCache;
 use crate::theme::color;
 use eframe::egui::{self, Color32, Painter, Rect, Stroke};
@@ -165,6 +166,14 @@ pub trait Card {
     /// The inspector's Content section. Widgets edit copies of the item's values and push a command for each
     /// change; the inspector dispatches them.
     fn inspector(&self, _ui: &mut egui::Ui, _item: &Item, _board: BoardId, _edits: &mut Vec<Command>) {}
+
+    /// The inspector's Content section for cards that need more than the item: the project's colours or fonts,
+    /// or a command whose result the next one needs (create a project font, then point the card at it). It may
+    /// dispatch through `app` itself; `edits` are dispatched after it, as for [`Card::inspector`], which is what
+    /// the default calls. `item` is a copy taken before this frame's edits.
+    fn inspector_with_app(&self, ui: &mut egui::Ui, item: &Item, app: &mut FrankApp, edits: &mut Vec<Command>) {
+        self.inspector(ui, item, app.current, edits);
+    }
 }
 
 /// What a double-click on a card does.

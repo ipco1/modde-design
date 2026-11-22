@@ -158,6 +158,7 @@ pub fn tool_name(c: &Command) -> &'static str {
         Command::ImageStack(c) => image_stack::tool_name(c),
         Command::Place(c) => place::tool_name(c),
         Command::RichText(c) => rich_text::tool_name(c),
+        Command::SwatchCreate(_) => "swatch_create",
     }
 }
 

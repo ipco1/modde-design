@@ -1,0 +1,147 @@
+//! Eyedropper (DR5.11.2): takes a colour from anything the window shows, such as an image card on the board.
+//!
+//! Clicking the button asks egui for a screenshot of the next frame. When it arrives, a transparent layer covers
+//! the window: it shows a magnifier with the pixel under the pointer, a click picks that pixel, and Escape or a
+//! right-click cancels. The layer takes the clicks, so the canvas under it doesn't select or move anything.
+// ponytail: only the app's own window. Picking outside it needs a platform screen-capture API (a portal on
+// Wayland), which egui doesn't offer.
+
+use crate::icons::{self, Icon};
+use crate::theme;
+use eframe::egui::{self, Color32, ColorImage, CursorIcon, Id, Key, Order, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
+use eframe::egui::mutex::Mutex;
+use fc_core::Rgba;
+use std::sync::Arc;
+
+/// Pixels shown across the magnifier (odd, so one sits in the middle).
+const LOUPE_CELLS: i32 = 11;
+/// Side of one magnified pixel (points).
+const LOUPE_CELL_SIDE: f32 = 8.0;
+/// Gap between the pointer and the magnifier (points).
+const LOUPE_OFFSET: f32 = 24.0;
+const LOUPE_RADIUS: f32 = 8.0;
+/// Size of the button's icon (points).
+const ICON_SIZE: f32 = 16.0;
+
+#[derive(Default)]
+enum Phase {
+    #[default]
+    Idle,
+    /// The screenshot was requested for the picker `owner`.
+    Waiting { owner: Id },
+    Picking { owner: Id, image: Arc<ColorImage> },
+}
+
+type Shared = Arc<Mutex<Phase>>;
+
+fn shared(ctx: &egui::Context) -> Shared {
+    ctx.data_mut(|data| data.get_temp_mut_or_default::<Shared>(Id::new("fc-eyedropper")).clone())
+}
+
+/// The eyedropper button. `owner` tells pickers apart (one per inspector field). Returns the colour picked this
+/// frame. While picking, it draws the layer over the window, so call it every frame the field shows.
+pub fn button(ui: &mut egui::Ui, owner: Id) -> Option<Rgba> {
+    let ctx = ui.ctx().clone();
+    let phase = shared(&ctx);
+    let is_active = matches!(&*phase.lock(), Phase::Waiting { owner: o } | Phase::Picking { owner: o, .. } if *o == owner);
+    let response = icons::icon_button(ui, Icon::Eyedropper, ICON_SIZE, is_active);
+    let response = response.on_hover_text("Pick a colour from the board (Esc cancels)");
+    if response.clicked() && !is_active {
+        start(&ctx, &phase, owner);
+    }
+    picking_layer(&ctx, &phase, owner)
+}
+
+fn start(ctx: &egui::Context, phase: &Shared, owner: Id) {
+    *phase.lock() = Phase::Waiting { owner };
+    let filled = Arc::clone(phase);
+    let repaint = ctx.clone();
+    ctx.request_screenshot(move |image| {
+        let mut phase = filled.lock();
+        if matches!(&*phase, Phase::Waiting { owner: o } if *o == owner) {
+            *phase = Phase::Picking { owner, image };
+        }
+        repaint.request_repaint();
+    });
+}
+
+/// The layer over the window while `owner` is picking. Returns the picked colour.
+fn picking_layer(ctx: &egui::Context, phase: &Shared, owner: Id) -> Option<Rgba> {
+    let image = match &*phase.lock() {
+        Phase::Picking { owner: o, image } if *o == owner => Arc::clone(image),
+        _ => return None,
+    };
+    let screen = ctx.content_rect();
+    let mut picked = None;
+    let mut is_done = ctx.input(|input| input.key_pressed(Key::Escape));
+    egui::Area::new(Id::new("fc-eyedropper-layer")).order(Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
+        let response = ui.allocate_rect(screen, Sense::click());
+        ctx.set_cursor_icon(CursorIcon::Crosshair);
+        let Some(pointer) = response.hover_pos() else { return };
+        let pixels_per_point = ctx.pixels_per_point();
+        if let Some(color) = pixel_at(&image, pointer, pixels_per_point) {
+            paint_loupe(ui, &image, pointer, pixels_per_point, color);
+            if response.clicked() {
+                picked = Some(Rgba(color.to_srgba_unmultiplied()));
+                is_done = true;
+            }
+        }
+        is_done |= response.secondary_clicked();
+    });
+    if is_done {
+        *phase.lock() = Phase::Idle;
+    }
+    picked
+}
+
+/// The screenshot pixel under `point` (screen points).
+fn pixel_at(image: &ColorImage, point: Pos2, pixels_per_point: f32) -> Option<Color32> {
+    pixel(image, (point.x * pixels_per_point) as i32, (point.y * pixels_per_point) as i32)
+}
+
+fn pixel(image: &ColorImage, x: i32, y: i32) -> Option<Color32> {
+    let [width, height] = image.size;
+    let x = usize::try_from(x).ok().filter(|x| *x < width)?;
+    let y = usize::try_from(y).ok().filter(|y| *y < height)?;
+    image.pixels.get(y * width + x).copied()
+}
+
+/// A magnifier of the pixels around `pointer`, with the middle one ringed and its HEX value under it.
+fn paint_loupe(ui: &egui::Ui, image: &ColorImage, pointer: Pos2, pixels_per_point: f32, color: Color32) {
+    let painter = ui.painter();
+    let side = LOUPE_CELLS as f32 * LOUPE_CELL_SIDE;
+    let origin = pointer + Vec2::splat(LOUPE_OFFSET);
+    let loupe = Rect::from_min_size(origin, Vec2::splat(side));
+    painter.rect_filled(loupe.expand(2.0), LOUPE_RADIUS, theme::ISLAND);
+    let center_x = (pointer.x * pixels_per_point) as i32;
+    let center_y = (pointer.y * pixels_per_point) as i32;
+    let half = LOUPE_CELLS / 2;
+    for row in 0..LOUPE_CELLS {
+        for column in 0..LOUPE_CELLS {
+            let fill = pixel(image, center_x + column - half, center_y + row - half).unwrap_or(Color32::BLACK);
+            let min = origin + Vec2::new(column as f32, row as f32) * LOUPE_CELL_SIDE;
+            painter.rect_filled(Rect::from_min_size(min, Vec2::splat(LOUPE_CELL_SIDE)), 0.0, fill);
+        }
+    }
+    let middle_min = origin + Vec2::splat(half as f32 * LOUPE_CELL_SIDE);
+    let middle = Rect::from_min_size(middle_min, Vec2::splat(LOUPE_CELL_SIDE));
+    painter.rect_stroke(middle, 0.0, Stroke::new(2.0, Color32::WHITE), StrokeKind::Outside);
+    painter.rect_stroke(loupe.expand(2.0), LOUPE_RADIUS, Stroke::new(1.0, theme::LINE_2), StrokeKind::Inside);
+    let hex = fc_core::color::Color16::from(Rgba(color.to_srgba_unmultiplied())).to_hex();
+    let label = Pos2::new(loupe.center().x, loupe.max.y + 6.0);
+    painter.text(label, egui::Align2::CENTER_TOP, hex, theme::mono(12.0), theme::TEXT);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pixels_outside_the_screenshot_are_none() {
+        let image = ColorImage::new([2, 2], vec![Color32::RED, Color32::GREEN, Color32::BLUE, Color32::WHITE]);
+        assert_eq!(pixel(&image, 1, 1), Some(Color32::WHITE));
+        assert_eq!(pixel_at(&image, Pos2::new(0.5, 0.0), 2.0), Some(Color32::GREEN));
+        assert_eq!(pixel(&image, -1, 0), None);
+        assert_eq!(pixel(&image, 2, 0), None);
+    }
+}
