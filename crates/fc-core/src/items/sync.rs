@@ -228,6 +228,7 @@ fn changes_content(cmd: &Command) -> bool {
         | C::Link(_)
         | C::ImageStackCreate(_)
         | C::ImageStackSplit(_)
-        | C::SwatchCreate(_) => false,
+        | C::SwatchCreate(_)
+        | C::People(_) => false,
     }
 }

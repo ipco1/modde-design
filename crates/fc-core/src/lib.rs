@@ -25,6 +25,7 @@ pub mod model;
 pub mod motion;
 pub mod origin;
 pub mod patch;
+pub mod people;
 pub mod place;
 pub mod project;
 mod project_copy;

@@ -227,6 +227,7 @@ fn assignees_row(ui: &mut egui::Ui, target: &DetailTarget<'_>, commands: &mut Ve
         let assignees = toggle(assigned, person);
         commands.push(update(target, KanbanTicketUpdate { assignees: Some(assignees), ..Default::default() }));
     }
+    commands.extend(crate::people::add_field(ui, ("ticket", target.ticket.id)));
 }
 
 fn labels_row(ui: &mut egui::Ui, target: &DetailTarget<'_>, commands: &mut Vec<Command>) {

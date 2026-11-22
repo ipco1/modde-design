@@ -23,6 +23,7 @@ mod kanban;
 mod links;
 mod map;
 mod page;
+mod people;
 mod place;
 mod project;
 mod rich_text;
@@ -104,6 +105,7 @@ pub fn tools() -> Vec<Tool> {
         place::tools(),
         rich_text::tools(),
         video::tools(),
+        people::tools(),
     ];
     families.into_iter().flatten().collect()
 }
@@ -159,6 +161,7 @@ pub fn tool_name(c: &Command) -> &'static str {
         Command::Place(c) => place::tool_name(c),
         Command::RichText(c) => rich_text::tool_name(c),
         Command::SwatchCreate(_) => "swatch_create",
+        Command::People(c) => people::tool_name(c),
     }
 }
 

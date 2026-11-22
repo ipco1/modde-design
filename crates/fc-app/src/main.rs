@@ -15,6 +15,7 @@ mod inspector;
 mod media;
 mod net;
 mod page_editor;
+mod people;
 mod projects;
 mod remote;
 mod resume;

@@ -82,3 +82,22 @@ fn due_date_reminder_and_assignee_come_from_the_task_menu() {
     session.ok("todo_task_update", clear);
     assert_eq!(list(&session, board, todo).tasks[0].due_date, None);
 }
+
+#[test]
+fn a_person_added_to_the_people_list_can_be_assigned_and_renamed() {
+    let mut session = Session::new();
+    let board = session.project();
+    let todo = session.create(board, json!({ "Todo": { "tasks": [{ "text": "Dig" }] } }));
+    let task = list(&session, board, todo).tasks[0].id.0;
+    let stranger = json!({ "board": board, "item": todo, "task": task, "assignees": [7] });
+    let unknown = session.fail("todo_task_update", stranger);
+    assert!(unknown.contains("not in the people list"), "{unknown}");
+
+    let ana = session.ok("people_add", json!({ "name": "Ana" }))["people"][0].clone();
+    session.ok("todo_task_update", json!({ "board": board, "item": todo, "task": task, "assignees": [ana] }));
+    assert_eq!(list(&session, board, todo).tasks[0].assignees.len(), 1);
+    session.ok("people_rename", json!({ "person": ana, "name": "Ana Ruiz" }));
+    let read = session.ok("board_read", json!({ "board": board }));
+    let names: Vec<&str> = read["people"].as_array().unwrap().iter().filter_map(|p| p["name"].as_str()).collect();
+    assert_eq!(names, ["Me", "Ana Ruiz"]);
+}

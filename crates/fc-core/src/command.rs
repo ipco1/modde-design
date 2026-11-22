@@ -29,6 +29,7 @@ use crate::kinds::{
 };
 use crate::link::{self, Anchor, Arrowhead, Endpoint, LineStyle, Link, LinkCommand, Routing};
 use crate::kinds::swatch::SwatchCreate;
+use crate::people::PeopleCommand;
 use crate::math::{V2, v2};
 use crate::model::{Document, Id, ItemKind, PathPoint, Rgba};
 use crate::motion::{Ease, Prop};
@@ -100,6 +101,7 @@ pub enum Command {
     Place(PlaceCommand),
     RichText(RichTextCommand),
     SwatchCreate(SwatchCreate),
+    People(PeopleCommand),
 }
 
 // ------------------------------------------------------------------ boards
@@ -464,6 +466,9 @@ pub struct Outcome {
     /// comment, or drawing stroke index.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parts: Vec<u64>,
+    /// People added to the people list.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub people: Vec<crate::ids::PersonId>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -535,6 +540,7 @@ impl Command {
             Place(c) => c.board(),
             RichText(c) => c.board(),
             SwatchCreate(c) => c.board,
+            People(_) => return None,
         })
     }
 
@@ -573,7 +579,7 @@ impl Command {
             | PathCreate(_) | ItemsDuplicate(_) | ItemsDelete(_) | ItemsReorder(_) | LinkCreate(_) | LinkUpdate(_)
             | LinkDelete(_) | Project(_) | Board(_) | LineCreate(_) | LinkStyle(_) | ImageStackCreate(_)
             | ImageStackSplit(_) | Link(_) => Vec::new(),
-            SwatchCreate(_) => Vec::new(),
+            SwatchCreate(_) | People(_) => Vec::new(),
         }
     }
 
@@ -612,6 +618,7 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
         C::Items(items) => items::apply(ws, items, stamp),
         C::Place(place) => place::apply(ws, place, stamp),
         C::SwatchCreate(create) => kinds::swatch::create(ws, create),
+        C::People(people) => crate::people::apply(ws, people),
         C::BoardCreate(c) => board_create(ws, c),
         C::BoardRename(c) => {
             board(ws, c.board)?;
@@ -928,7 +935,8 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
         | C::Board(_)
         | C::Items(_)
         | C::Place(_)
-        | C::SwatchCreate(_) => {
+        | C::SwatchCreate(_)
+        | C::People(_) => {
             unreachable!("workspace-level command")
         }
     }

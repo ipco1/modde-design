@@ -106,6 +106,7 @@ pub fn show(ctx: &egui::Context, paint: &mut CardPaint<'_>, frame: &DetailsFrame
     let row = &frame.layout.rows[index];
     let anchor = frame.geo.at(vec2(frame.geo.size.x - PAD_X, row.bottom())) + vec2(0.0, POPUP_GAP);
     let mut update = None;
+    let mut added_person = None;
     let area = egui::Area::new(egui::Id::unique(("fc-todo-details", frame.item)))
         .order(Order::Foreground)
         .pivot(Align2::RIGHT_TOP)
@@ -115,8 +116,10 @@ pub fn show(ctx: &egui::Context, paint: &mut CardPaint<'_>, frame: &DetailsFrame
             theme::island_frame().show(ui, |ui| {
                 ui.set_width(POPUP_WIDTH);
                 update = contents(ui, &mut open, task, frame);
+                added_person = crate::people::add_field(ui, frame.item);
             })
         });
+    paint.commands.extend(added_person);
     if let Some(update) = update {
         let update = TodoTaskUpdate { board: frame.board, item: frame.item, task: task.id, ..update };
         paint.commands.push(Command::Todo(TodoCommand::TaskUpdate(update)));
@@ -274,8 +277,7 @@ fn reminder_rows(ui: &mut egui::Ui, task: &Task, due_date: &str) -> Option<TodoT
     change
 }
 
-/// A checkbox per person in the workspace's people list (DR8.3).
-// ponytail: only people already in the list; inviting someone new is DR10 (accounts).
+/// A checkbox per person in the workspace's people list (DR8.3). The "Add a person" field under it adds names.
 fn assignee_rows(ui: &mut egui::Ui, task: &Task, people: &[Person]) -> Option<TodoTaskUpdate> {
     ui.label(RichText::new("Assigned to").strong().color(theme::TEXT));
     let mut change = None;
