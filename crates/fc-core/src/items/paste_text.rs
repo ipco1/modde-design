@@ -7,28 +7,29 @@
 //! | Markdown (headings, lists, quotes, code, bold, links...) | a note with that formatting |
 //! | anything else | a note with exactly that text (markup characters escaped) |
 //!
-//! File paths and images are pasted by the app's import (they become media or file cards), not here.
+//! File paths and images are pasted by the app's import (they become media or file cards), not here. Links are read
+//! by `kinds::bookmark::kind_for_url`, the same reader a typed URL and `url_add` use. In the app a pasted link goes
+//! through `web::add_url`, which also fetches its preview and downloads image links.
 
-use crate::kinds::{Bookmark, GeoPoint, Place};
+use crate::kinds::bookmark::kind_for_url;
 use crate::model::ItemKind;
 use crate::richtext::{self, BlockKind, RichText, Span, SpanContent, TextSize};
 
 /// The item a pasted text becomes.
 pub fn kind_for_text(text: &str) -> ItemKind {
     let trimmed = text.trim();
-    if is_single_web_url(trimmed) {
-        if let Some(place) = place_from_maps_url(trimmed) {
-            return ItemKind::Map(place);
-        }
-        return ItemKind::Bookmark(Bookmark::of_url(trimmed));
+    if is_single_web_url(trimmed)
+        && let Ok(kind) = kind_for_url(trimmed)
+    {
+        return kind;
     }
     let note_text = if looks_like_markdown(text) { text.to_owned() } else { richtext::escape_plain(text) };
     ItemKind::Note { text: note_text }
 }
 
+/// One web address and nothing else (no spaces, so a sentence that starts with a URL stays a note).
 fn is_single_web_url(text: &str) -> bool {
-    let has_scheme = text.starts_with("http://") || text.starts_with("https://");
-    has_scheme && !text.contains(char::is_whitespace) && text.len() > "https://".len()
+    !text.contains(char::is_whitespace) && crate::kinds::is_web_url(text)
 }
 
 /// Whether `text` uses Markdown on purpose: a block other than a body paragraph, or bold, strikethrough, inline
@@ -54,70 +55,6 @@ pub fn looks_like_markdown(text: &str) -> bool {
 fn is_deliberate_markup(span: &Span) -> bool {
     let style = &span.style;
     matches!(span.content, SpanContent::Code(_)) || style.is_bold || style.is_struck || style.link.is_some()
-}
-
-/// A place from a Google Maps link: `/maps/place/<name>/@<lat>,<lng>,<zoom>z`, `?q=<lat>,<lng>` or `?q=<name>`.
-/// Short links (`maps.app.goo.gl`) only keep the URL; their place needs a fetch.
-// ponytail: only the URL's own text is read; resolving short links and addresses waits for a geocoder.
-pub fn place_from_maps_url(url: &str) -> Option<Place> {
-    let after_scheme = url.split_once("://")?.1;
-    let (host, path) = after_scheme.split_once('/').unwrap_or((after_scheme, ""));
-    let host = host.to_ascii_lowercase();
-    let host = host.strip_prefix("www.").unwrap_or(&host);
-    let is_maps_host = host == "maps.app.goo.gl" || (host == "goo.gl" && path.starts_with("maps"));
-    let is_google_maps = (host.starts_with("google.") && path.starts_with("maps")) || host.starts_with("maps.google.");
-    if !(is_maps_host || is_google_maps) {
-        return None;
-    }
-    let mut place = Place { url: url.to_owned(), ..Place::default() };
-    if let Some(rest) = path.split("place/").nth(1) {
-        place.name = decode_query_text(rest.split('/').next().unwrap_or_default());
-    }
-    if let Some(at) = path.split('@').nth(1) {
-        place.location = geo_point(at);
-    }
-    let query = path.split_once('?').map_or("", |(_, query)| query);
-    let q = query.split('&').find_map(|pair| pair.strip_prefix("q=").or_else(|| pair.strip_prefix("query=")));
-    if let Some(q) = q {
-        match geo_point(q) {
-            Some(point) => place.location = place.location.or(Some(point)),
-            None if place.name.is_empty() => place.name = decode_query_text(q),
-            None => {}
-        }
-    }
-    Some(place)
-}
-
-/// `<lat>,<lng>` at the start of `text` (anything after a second comma is ignored), in range.
-fn geo_point(text: &str) -> Option<GeoPoint> {
-    let decoded = text.replace("%2C", ",").replace("%2c", ",");
-    let mut parts = decoded.split(',');
-    let latitude: f64 = parts.next()?.trim().parse().ok()?;
-    let longitude: f64 = parts.next()?.trim().trim_end_matches(|c: char| !c.is_ascii_digit()).parse().ok()?;
-    let is_in_range = (-90.0..=90.0).contains(&latitude) && (-180.0..=180.0).contains(&longitude);
-    if is_in_range { Some(GeoPoint { latitude, longitude }) } else { None }
-}
-
-/// `+` and `%xx` decoded; invalid escapes stay as they are.
-fn decode_query_text(text: &str) -> String {
-    let spaced = text.replace('+', " ");
-    let bytes = spaced.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        let escaped = bytes.get(index + 1..index + 3).and_then(|hex| std::str::from_utf8(hex).ok());
-        match (bytes[index], escaped.and_then(|hex| u8::from_str_radix(hex, 16).ok())) {
-            (b'%', Some(byte)) => {
-                out.push(byte);
-                index += 3;
-            }
-            (byte, _) => {
-                out.push(byte);
-                index += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 #[cfg(test)]
@@ -155,10 +92,10 @@ mod tests {
         assert_eq!(place.name, "Bran Castle");
         let location = place.location.unwrap();
         assert_eq!((location.latitude, location.longitude), (45.5149, 25.3672));
-        let query = place_from_maps_url("https://maps.google.com/?q=Whitby%20Abbey").unwrap();
+        let ItemKind::Map(query) = kind_for_text("https://maps.google.com/?q=Whitby%20Abbey") else { panic!("not a map") };
         assert_eq!((query.name.as_str(), query.location), ("Whitby Abbey", None));
-        let short = place_from_maps_url("https://maps.app.goo.gl/abc123").unwrap();
+        let ItemKind::Map(short) = kind_for_text("https://maps.app.goo.gl/abc123") else { panic!("not a map") };
         assert_eq!(short.url, "https://maps.app.goo.gl/abc123");
-        assert!(place_from_maps_url("https://example.com/maps/place/x").is_none());
+        assert!(matches!(kind_for_text("https://example.com/maps/place/x"), ItemKind::Bookmark(_)));
     }
 }

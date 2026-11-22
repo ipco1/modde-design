@@ -140,9 +140,14 @@ pub fn paste_event(app: &mut FrankApp, event: &egui::Event, at: V2) -> bool {
     is_ours
 }
 
-/// Pastes text copied in another app at `at` (world units): a note, a link card or a map card.
+/// Pastes text copied in another app at `at` (world units): a note, or for a single web address the card
+/// `web::add_url` makes (a link card, web video or map with its preview fetched, or an image downloaded).
 pub fn paste_text(app: &mut FrankApp, text: &str, at: V2) {
     if text.trim().is_empty() {
+        return;
+    }
+    if crate::web::looks_like_url(text) {
+        crate::web::add_url(app, text, at);
         return;
     }
     let paste = ItemsPasteText { board: app.current, text: text.to_owned(), at: Some(at) };
