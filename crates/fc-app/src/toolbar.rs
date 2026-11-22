@@ -58,7 +58,7 @@ pub struct ActionInfo {
 pub const ACTIONS: &[ActionInfo] = &[ActionInfo {
     icon: Icon::UploadSimple,
     name: "Upload",
-    hint: "Add images, GIFs or videos from your computer.",
+    hint: "Add images, GIFs, videos, sounds or any file from your computer.",
     group: ToolGroup::Cards,
     run: crate::import::open_file_dialog,
 }];

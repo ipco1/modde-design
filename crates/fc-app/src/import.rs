@@ -126,10 +126,17 @@ pub fn handle_os_drops(app: &mut FrankApp, ctx: &egui::Context) {
     handle_paste(app, ctx, pointer);
 }
 
-/// Opens the system file picker for any files (multi-select) and imports them at world point `at`.
-pub fn open_any_file_dialog(app: &mut FrankApp, at: V2) {
-    // ponytail: blocking dialog, like `open_file_dialog`.
-    let picked = rfd::FileDialog::new().set_title("Add files").pick_files();
+/// The one upload picker (toolbar Upload, the canvas menu's "Upload…"): any files, multi-select, imported at
+/// world point `at`. Each file becomes the card its type asks for (image, GIF, video, sound or file card,
+/// `kinds::file::imported_card`); the filters only narrow what the picker shows.
+pub fn open_upload_dialog(app: &mut FrankApp, at: V2) {
+    // ponytail: blocking dialog; the frame loop stalls while it is open. Move to rfd::AsyncFileDialog if it bothers.
+    let picked = rfd::FileDialog::new()
+        .set_title("Upload files")
+        .add_filter("All files", &["*"])
+        .add_filter("Images, GIFs and videos", &with_upper(&MEDIA_EXTS))
+        .add_filter("Sound", &with_upper(&AUDIO_EXTS))
+        .pick_files();
     if let Some(paths) = picked {
         import_paths(app, &paths, at);
     }
@@ -138,7 +145,7 @@ pub fn open_any_file_dialog(app: &mut FrankApp, at: V2) {
 /// Opens the system file picker for sound files and imports them at world point `at` as audio cards (DR5.9).
 pub fn open_sound_dialog(app: &mut FrankApp, at: V2) {
     let dialog = rfd::FileDialog::new().set_title("Add sounds").add_filter("Sound", &with_upper(&AUDIO_EXTS));
-    // ponytail: blocking dialog, like `open_file_dialog`.
+    // ponytail: blocking dialog, like `open_upload_dialog`.
     if let Some(paths) = dialog.pick_files() {
         import_paths(app, &paths, at);
     }
@@ -154,7 +161,7 @@ pub fn choose_file_for(app: &mut FrankApp, card: Id) {
         ItemKind::Audio(_) => dialog.add_filter("Sound", &with_upper(&AUDIO_EXTS)),
         _ => dialog,
     };
-    // ponytail: blocking dialog, like `open_file_dialog`.
+    // ponytail: blocking dialog, like `open_upload_dialog`.
     let Some(path) = dialog.pick_file() else { return };
     start_import(app, vec![Source::Path(path)], at, 0, Some(card));
 }
@@ -164,7 +171,7 @@ pub fn choose_cover_for(app: &mut FrankApp, audio: Id) {
     let Some(found) = app.doc.item(audio) else { return };
     let at = found.transform.pos;
     let dialog = rfd::FileDialog::new().set_title("Choose a cover").add_filter("Image", &with_upper(&IMAGE_EXTS));
-    // ponytail: blocking dialog, like `open_file_dialog`.
+    // ponytail: blocking dialog, like `open_upload_dialog`.
     let Some(path) = dialog.pick_file() else { return };
     start_import(app, vec![Source::Path(path)], at, 0, Some(audio));
 }
@@ -176,20 +183,10 @@ fn with_upper(exts: &[&str]) -> Vec<String> {
     lower.chain(upper).collect()
 }
 
-/// Opens the system file picker (images, GIFs, videos; multi-select) and imports the result
-/// at the center of the canvas.
+/// The toolbar's Upload button: [`open_upload_dialog`] at the center of the canvas.
 pub fn open_file_dialog(app: &mut FrankApp) {
-    let media = with_upper(&MEDIA_EXTS);
-    // ponytail: blocking dialog; the frame loop stalls while it is open. Move to rfd::AsyncFileDialog if it bothers.
-    let picked = rfd::FileDialog::new()
-        .set_title("Add images or videos")
-        .add_filter("Media", &media)
-        .add_filter("All files", &["*"])
-        .pick_files();
-    if let Some(paths) = picked {
-        let at = canvas_center(app);
-        import_paths(app, &paths, at);
-    }
+    let at = canvas_center(app);
+    open_upload_dialog(app, at);
 }
 
 /// Imports `paths` at world point `at` (into the wall under `at`, if any). See [`import_sources`].
@@ -496,7 +493,7 @@ fn system_opener(path: &Path) -> std::process::Command {
 /// Asks where to save a copy of `asset` (offering `file_name`) and copies it there on a worker.
 pub fn save_copy(app: &mut FrankApp, asset: &AssetId, file_name: &str) {
     let source = assets::asset_path(&project::assets_dir(&app.root), asset);
-    // ponytail: blocking dialog, like `open_file_dialog`.
+    // ponytail: blocking dialog, like `open_upload_dialog`.
     let Some(target) = rfd::FileDialog::new().set_title("Save a copy").set_file_name(file_name).save_file() else {
         return;
     };

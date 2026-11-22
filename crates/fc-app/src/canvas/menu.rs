@@ -80,11 +80,6 @@ const ADD_SECTIONS: &[&[AddEntry]] = &[
             icon: Icon::FolderSimple,
             add: |app, point| add_board(app, point, BoardKind::Folder),
         },
-        AddEntry {
-            label: "Upload media…",
-            icon: Icon::UploadSimple,
-            add: |app, _| crate::import::open_file_dialog(app),
-        },
     ],
     &[
         AddEntry {

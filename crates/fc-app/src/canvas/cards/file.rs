@@ -19,11 +19,12 @@ use fc_core::kinds::file::{Attachment, FILE_ROW_HEIGHT, FileType, FileUpdate, PD
 use fc_core::kinds::FileCommand;
 use fc_core::{BoardId, Command, Id, Item, ItemKind, V2, v2};
 
-/// Context menu and toolbar entry: picks any files, which land at the point as file, media or audio cards.
+/// The canvas menu's one upload entry (the toolbar's Upload button opens the same picker): any files, which land
+/// at the point as media, audio or file cards.
 pub const ADD: &[AddEntry] = &[AddEntry {
-    label: "Upload files…",
+    label: "Upload…",
     icon: Icon::UploadSimple,
-    add: crate::import::open_any_file_dialog,
+    add: crate::import::open_upload_dialog,
 }];
 
 /// Height of the row with the icon, the name and the size (world units).
