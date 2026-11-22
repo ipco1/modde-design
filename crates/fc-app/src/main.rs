@@ -15,6 +15,7 @@ mod media;
 mod page_editor;
 mod projects;
 mod remote;
+mod resume;
 mod richtext;
 mod shortcuts;
 mod story;
