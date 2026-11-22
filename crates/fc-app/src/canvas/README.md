@@ -94,9 +94,12 @@ A toolbar button that runs an action instead of picking a tool is a line in `too
 
 Add a `Binding { keys, scope, run }` line to your area's `pub const BINDINGS` (the canvas's is in `canvas/mod.rs`;
 app-wide ones in `app.rs`, `clipboard.rs`, `breadcrumb.rs`). `run` is a `fn(&mut FrankApp)`. A new area's list goes
-once into `AREAS` in `src/shortcuts.rs`. A `Keys::Consume` combination matches its modifiers exactly and is hidden
-from text fields, so Ctrl+Z never takes Ctrl+Shift+Z. `Scope::Canvas` bindings don't fire while a text field has the
-keyboard. Free single keys: everything except the tools' V H N W B C T S R O P.
+once into `AREAS` in `src/shortcuts.rs`. A `Keys::Consume` combination matches its modifiers exactly and is taken from
+the input only when its binding may fire, so Ctrl+Z never takes Ctrl+Shift+Z and a focused text field keeps its own
+Ctrl+Z. Scopes: `Always` (also while typing, Ctrl+S), `App` (not while typing, but over the page editor and the
+dashboard: undo, the dashboard toggle) and `Canvas` (not while typing, and not while the page editor, dashboard, image
+viewer, URL prompt or eyedropper covers the canvas, so Delete or the arrows never act on the board under them). The
+tool keys follow `Canvas`. Free single keys: everything except the tools' V H N W B C D T S R O P.
 
 ## Add a context-menu entry
 
