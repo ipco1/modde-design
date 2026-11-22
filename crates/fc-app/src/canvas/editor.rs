@@ -276,6 +276,7 @@ fn show_part(app: &mut FrankApp, ui: &mut egui::Ui, rect: Rect, id: Id, part: Pa
     let card = Rect::from_center_size(cam.to_screen(rect, transform.pos), vec(transform.size) * scale);
     let field = Field::Part(part);
     let mut commands = Vec::new();
+    let mut next_part = None;
     let edit = PartEdit {
         item,
         board: app.current,
@@ -285,11 +286,16 @@ fn show_part(app: &mut FrankApp, ui: &mut egui::Ui, rect: Rect, id: Id, part: Pa
         buffer: &mut app.canvas.edit_buf,
         is_loaded: app.canvas.edit_loaded == Some((id, field)),
         commands: &mut commands,
+        next_part: &mut next_part,
     };
     let response = cards::card(&item.kind).edit_part(ui, edit);
     app.canvas.edit_loaded = Some((id, field));
     for cmd in commands {
         emit(app, cmd);
+    }
+    if let Some(next) = next_part {
+        app.canvas.start_editing(id, Field::Part(next));
+        return;
     }
     let Some(response) = response else {
         stop_editing(app);
