@@ -24,8 +24,8 @@ use crate::board::{self, BoardCommand};
 use crate::color::ColorRef;
 use crate::ids::{ColorId, FontId, LabelId, PersonId};
 use crate::kinds::{
-    self, AudioCommand, BookmarkCommand, CommentCommand, DrawingCommand, FileCommand, FontCommand, ImageStackCreate,
-    ImageStackSplit, KanbanCommand, MapCommand, PageCommand, SwatchCommand, TableCommand, TodoCommand,
+    self, AudioCommand, BookmarkCommand, CommentCommand, DrawingCommand, FileCommand, FontCommand, ImageCommand,
+    ImageStackCommand, ImageStackCreate, ImageStackSplit, KanbanCommand, MapCommand, PageCommand, SwatchCommand, TableCommand, TodoCommand,
 };
 use crate::link::{Anchor, Arrowhead, Endpoint, LineStyle, Link, Routing};
 use crate::math::{V2, v2};
@@ -91,6 +91,8 @@ pub enum Command {
     Drawing(DrawingCommand),
     Comment(CommentCommand),
     Audio(AudioCommand),
+    Image(ImageCommand),
+    ImageStack(ImageStackCommand),
 }
 
 // ------------------------------------------------------------------ boards
@@ -517,6 +519,8 @@ impl Command {
             Drawing(c) => c.board(),
             Comment(c) => c.board(),
             Audio(c) => c.board(),
+            Image(c) => c.board(),
+            ImageStack(c) => c.board(),
         })
     }
 
@@ -547,6 +551,8 @@ impl Command {
             Drawing(c) => vec![c.item()],
             Comment(c) => vec![c.item()],
             Audio(c) => vec![c.item()],
+            Image(c) => vec![c.item()],
+            ImageStack(c) => vec![c.item()],
             ProjectCreate(_) | BoardCreate(_) | BoardRename(_) | BoardDelete(_) | BoardMove(_) | ItemCreate(_)
             | PathCreate(_) | ItemsDuplicate(_) | ItemsDelete(_) | ItemsReorder(_) | LinkCreate(_) | LinkUpdate(_)
             | LinkDelete(_) | Project(_) | Board(_) | LineCreate(_) | LinkStyle(_) | ImageStackCreate(_)
@@ -855,6 +861,8 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
         C::Drawing(drawing) => kinds::drawing::apply(doc, drawing),
         C::Comment(comment) => kinds::comment::apply(doc, comment, stamp),
         C::Audio(audio) => kinds::audio::apply(doc, audio),
+        C::Image(image) => kinds::image::apply(doc, image),
+        C::ImageStack(stack) => kinds::image_stack::apply(doc, stack),
         C::Items(items) => items::apply(doc, items),
         C::Arrange(arrange) => arrange::apply(doc, arrange),
         C::LinkUpdate(c) => {

@@ -10,6 +10,7 @@ pub mod board;
 pub mod board_settings;
 pub mod color;
 pub mod command;
+pub mod gallery;
 pub mod history;
 pub mod ids;
 pub mod items;
@@ -26,6 +27,7 @@ pub mod project_info;
 pub mod query;
 pub mod remote;
 pub mod richtext;
+pub mod svg;
 pub mod wall;
 pub mod workspace;
 

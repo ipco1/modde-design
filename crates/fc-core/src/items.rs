@@ -135,7 +135,9 @@ fn placed_items(cmd: &Command) -> Option<(BoardId, Vec<Id>)> {
         | C::Kanban(_)
         | C::Drawing(_)
         | C::Comment(_)
-        | C::Audio(_) => None,
+        | C::Audio(_)
+        | C::Image(_)
+        | C::ImageStack(_) => None,
     }
 }
 
