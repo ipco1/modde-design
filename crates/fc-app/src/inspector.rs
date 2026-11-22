@@ -107,7 +107,7 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
     ui.add_space(6.0);
 
     egui::CollapsingHeader::new("Content").default_open(true).show(ui, |ui| {
-        card.inspector(ui, &item, board, &mut cmds);
+        card.inspector_with_app(ui, &item, app, &mut cmds);
     });
 
     egui::CollapsingHeader::new("Style").default_open(true).show(ui, |ui| {
