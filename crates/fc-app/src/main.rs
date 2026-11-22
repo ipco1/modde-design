@@ -12,6 +12,7 @@ mod projects;
 mod remote;
 mod story;
 mod theme;
+mod tool;
 mod toolbar;
 
 use eframe::egui;

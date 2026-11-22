@@ -1,20 +1,22 @@
 //! Floating bottom toolbar over the canvas (v2/v3 island style), plus zoom pill and hint line.
 //!
-//! OWNER: agent `toolbar`.
-//!
 //! Layout (all positions relative to the canvas rect, 4 px grid):
 //! - bottom-center island, 12 px above the canvas bottom:
 //!   `[Select Hand] | [Note Wall Board Upload] | [Connect Text] | [More ▾]`
 //!   (grouping follows storyflow.so's toolbar, research §4; shapes and pen live behind "More").
 //! - bottom-right zoom pill: `[− 100% +] | [fit]`.
 //! - bottom-left hint line: "<Tool> · <hint>", clipped so it never runs under the toolbar.
+//!
+//! The buttons come from data: the tools from `tool::TOOLS` (each tool's `group` says where it sits, and
+//! `ToolGroup::More` puts it in the "More" menu), and the buttons that run an action from [`ACTIONS`].
 
-use crate::app::{FrankApp, Tool};
+use crate::app::FrankApp;
 use crate::icons::{self, Icon};
 use crate::theme;
+use crate::tool::{self, ToolGroup, ToolInfo};
 use eframe::egui::{
-    self, Align2, Color32, Id, Key, Margin, Order, PopupCloseBehavior, Pos2, Rect, RectAlign, Response, RichText,
-    Sense, Stroke, StrokeKind, Ui, Vec2, pos2, text::LayoutJob, vec2,
+    self, Align2, Color32, Id, Margin, Order, PopupCloseBehavior, Pos2, Rect, RectAlign, Response, RichText, Sense,
+    Stroke, StrokeKind, Ui, Vec2, pos2, text::LayoutJob, vec2,
 };
 
 /// Button hit area.
@@ -40,31 +42,48 @@ const TIP_DELAY: f64 = 0.15;
 /// After a tooltip closes, the next one within this time shows at once.
 const TIP_GRACE: f64 = 0.3;
 
-/// Tools reachable from the "More" menu.
-const MORE: [Tool; 4] = [Tool::Scene, Tool::Rect, Tool::Ellipse, Tool::Pen];
+/// A toolbar button that runs an action instead of picking a tool.
+pub struct ActionInfo {
+    pub icon: Icon,
+    pub name: &'static str,
+    pub hint: &'static str,
+    /// The bar group the button joins, after that group's tools.
+    pub group: ToolGroup,
+    pub run: fn(&mut FrankApp),
+}
+
+/// Buttons that run an action. Add a line to add a button.
+pub const ACTIONS: &[ActionInfo] = &[ActionInfo {
+    icon: Icon::UploadSimple,
+    name: "Upload",
+    hint: "Add images, GIFs or videos from your computer.",
+    group: ToolGroup::Cards,
+    run: crate::import::open_file_dialog,
+}];
 
 #[derive(Clone, Copy)]
 enum Slot {
-    Tool(Tool),
-    Upload,
+    Tool(&'static ToolInfo),
+    Action(&'static ActionInfo),
     More,
-    Div,
+    Divider,
 }
 
-const SLOTS: [Slot; 12] = [
-    Slot::Tool(Tool::Select),
-    Slot::Tool(Tool::Hand),
-    Slot::Div,
-    Slot::Tool(Tool::Note),
-    Slot::Tool(Tool::Wall),
-    Slot::Tool(Tool::Board),
-    Slot::Upload,
-    Slot::Div,
-    Slot::Tool(Tool::Connect),
-    Slot::Tool(Tool::Text),
-    Slot::Div,
-    Slot::More,
-];
+/// The bar, left to right: each group's tools and then its actions, a divider after each group, then "More".
+fn slots() -> Vec<Slot> {
+    let mut slots = Vec::new();
+    for group in ToolGroup::BAR {
+        let tools = tool::in_group(group).map(Slot::Tool);
+        let actions = ACTIONS.iter().filter(|action| action.group == group).map(Slot::Action);
+        let before = slots.len();
+        slots.extend(tools.chain(actions));
+        if slots.len() > before {
+            slots.push(Slot::Divider);
+        }
+    }
+    slots.push(Slot::More);
+    slots
+}
 
 pub fn show(app: &mut FrankApp, ui: &mut Ui, canvas: Rect) {
     if canvas.width() <= 0.0 || canvas.height() <= 0.0 {
@@ -72,10 +91,11 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui, canvas: Rect) {
     }
     let ctx = ui.ctx().clone();
     let more_id = Id::unique("fc-toolbar-more");
+    let slots = slots();
 
     // --- Tool island -------------------------------------------------------------------------------------------
-    let tools_w = row_width(SLOTS.iter().map(|s| match s {
-        Slot::Div => None,
+    let tools_w = row_width(slots.iter().map(|slot| match slot {
+        Slot::Divider => None,
         _ => Some(BTN),
     }));
     let tools_size = vec2(tools_w, BTN) + Vec2::splat(2.0 * PAD);
@@ -85,8 +105,8 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui, canvas: Rect) {
         let (row, _) = ui.allocate_exact_size(vec2(tools_w, BTN), Sense::hover());
         let mut x = row.left();
         let mut prev_was_button = false;
-        for (i, slot) in SLOTS.iter().enumerate() {
-            if let Slot::Div = slot {
+        for (i, slot) in slots.iter().enumerate() {
+            if let Slot::Divider = slot {
                 divider(ui, x, row.center().y);
                 x += DIV_W;
                 prev_was_button = false;
@@ -100,23 +120,22 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui, canvas: Rect) {
             prev_was_button = true;
             let id = ui.scope_id().with(("slot", i));
             match *slot {
-                Slot::Tool(tool) => {
-                    let (icon, name, key, hint) = entry(tool);
-                    let resp = button(ui, rect, id, Glyph::Icon(icon), app.tool == tool, name);
-                    tooltip(&resp, more_id, name, Some(key.name()), Some(hint));
+                Slot::Tool(info) => {
+                    let resp = button(ui, rect, id, Glyph::Icon(info.icon), app.tool == info.tool, info.name);
+                    tooltip(&resp, more_id, info.name, Some(info.key.name()), Some(info.hint));
                     if resp.clicked() {
-                        app.set_tool(tool);
+                        app.set_tool(info.tool);
                     }
                 }
-                Slot::Upload => {
-                    let resp = button(ui, rect, id, Glyph::Icon(Icon::UploadSimple), false, "Upload");
-                    tooltip(&resp, more_id, "Upload", None, Some("Add images, GIFs or videos from your computer."));
+                Slot::Action(action) => {
+                    let resp = button(ui, rect, id, Glyph::Icon(action.icon), false, action.name);
+                    tooltip(&resp, more_id, action.name, None, Some(action.hint));
                     if resp.clicked() {
-                        crate::import::open_file_dialog(app);
+                        (action.run)(app);
                     }
                 }
                 Slot::More => more_button(app, ui, rect, id, more_id),
-                Slot::Div => unreachable!("handled above"),
+                Slot::Divider => unreachable!("handled above"),
             }
         }
     });
@@ -171,13 +190,13 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui, canvas: Rect) {
     let left = canvas.left() + 16.0;
     let max_w = tools_pos.x - 16.0 - left;
     if max_w >= 120.0 {
-        let (_, name, _, hint) = entry(app.tool);
+        let info = app.tool.info();
         let mut job = LayoutJob::default();
         // ponytail: spec asked for #71717A; on the canvas grey (#EBEDEE) that is ~4.1:1, under the 4.5:1 rule,
         // so the hint uses TEXT_2 (#52525B, ~6.6:1). The tool name is Medium to separate it from the hint.
-        job.append(name, 0.0, egui::TextFormat::simple(theme::medium(13.0), theme::TEXT_2));
+        job.append(info.name, 0.0, egui::TextFormat::simple(theme::medium(13.0), theme::TEXT_2));
         job.append(" · ", 0.0, egui::TextFormat::simple(theme::regular(13.0), theme::TEXT_2));
-        job.append(hint, 0.0, egui::TextFormat::simple(theme::regular(13.0), theme::TEXT_2));
+        job.append(info.hint, 0.0, egui::TextFormat::simple(theme::regular(13.0), theme::TEXT_2));
         job.wrap.max_width = max_w;
         job.wrap.max_rows = 1;
         job.wrap.break_anywhere = true;
@@ -209,11 +228,6 @@ fn row_width(items: impl Iterator<Item = Option<f32>>) -> f32 {
         }
     }
     w
-}
-
-fn entry(tool: Tool) -> (Icon, &'static str, Key, &'static str) {
-    let (_, icon, name, key, hint) = Tool::ALL.iter().copied().find(|t| t.0 == tool).expect("all tools listed");
-    (icon, name, key, hint)
 }
 
 /// White floating island at `pos`: r12, hairline, soft shadow, 6 px padding.
@@ -286,14 +300,15 @@ fn text_button(ui: &Ui, rect: Rect, id: Id, text: &str) -> Response {
 
 /// "More ▾": icon + small caret. Shows the active tool's icon when that tool lives in the menu.
 fn more_button(app: &mut FrankApp, ui: &Ui, rect: Rect, id: Id, popup_id: Id) {
-    let active_more = MORE.contains(&app.tool);
+    let active = app.tool.info();
+    let active_more = active.group == ToolGroup::More;
     let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
     let resp = ui.interact(rect, id, Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, active_more, "More tools"));
     paint_bg(ui, rect, &resp, active_more || open);
 
     let color = icon_color(&resp, active_more || open);
-    let icon = if active_more { entry(app.tool).0 } else { Icon::DotsThree };
+    let icon = if active_more { active.icon } else { Icon::DotsThree };
     // Icon shifted 4 px left to make room for the caret; both stay inside the 36×36 button.
     let icon_rect = Rect::from_center_size(rect.center() - vec2(4.0, 0.0), Vec2::splat(ICON));
     icons::paint(ui.painter(), icon_rect, icon, color);
@@ -301,10 +316,10 @@ fn more_button(app: &mut FrankApp, ui: &Ui, rect: Rect, id: Id, popup_id: Id) {
     icons::paint(ui.painter(), caret_rect, Icon::CaretDown, color);
 
     if active_more {
-        let (_, name, key, hint) = entry(app.tool);
-        tooltip(&resp, popup_id, &format!("More · {name}"), Some(key.name()), Some(hint));
-    } else {
-        tooltip(&resp, popup_id, "More tools", None, Some("Scene, Rectangle, Ellipse, Pen."));
+        tooltip(&resp, popup_id, &format!("More · {}", active.name), Some(active.key.name()), Some(active.hint));
+    } else if resp.hovered() {
+        let names: Vec<&str> = tool::in_group(ToolGroup::More).map(|info| info.name).collect();
+        tooltip(&resp, popup_id, "More tools", None, Some(&format!("{}.", names.join(", "))));
     }
 
     egui::Popup::menu(&resp)
@@ -316,10 +331,9 @@ fn more_button(app: &mut FrankApp, ui: &Ui, rect: Rect, id: Id, popup_id: Id) {
         .frame(theme::island_frame().inner_margin(Margin::same(PAD as i8)).outer_margin(Margin::ZERO))
         .show(|ui| {
             ui.spacing_mut().item_spacing = vec2(0.0, GAP);
-            for tool in MORE {
-                let (icon, name, key, _) = entry(tool);
-                if menu_row(ui, icon, name, key.name(), app.tool == tool).clicked() {
-                    app.set_tool(tool);
+            for info in tool::in_group(ToolGroup::More) {
+                if menu_row(ui, info.icon, info.name, info.key.name(), app.tool == info.tool).clicked() {
+                    app.set_tool(info.tool);
                     ui.close();
                 }
             }

@@ -5,7 +5,8 @@
 //! OWNER: agent `canvas-moodboard`.
 
 use fc_core::{Command, command};
-use crate::app::{FrankApp, Tool};
+use crate::app::FrankApp;
+use crate::tool::Tool;
 use crate::icons::{self, Icon};
 use crate::media::MediaFrame;
 use crate::theme::{self, color, to_v2, vec};

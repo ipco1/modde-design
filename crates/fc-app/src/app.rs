@@ -9,45 +9,12 @@
 //! - Undo history is workspace-wide (`History<Workspace>`), committed when the user is at rest.
 
 use crate::canvas::CanvasState;
-use crate::icons::Icon;
 use crate::media::MediaCache;
+use crate::tool::Tool;
 use crate::{breadcrumb, canvas, demo, import, inspector, projects, remote, story, theme, toolbar};
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 use fc_core::{BoardId, Command, CommandError, Document, History, Id, Outcome, Workspace, command, project};
 use std::path::PathBuf;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Tool {
-    Select,
-    Hand,
-    Note,
-    Wall,
-    Board,
-    Connect,
-    Text,
-    Scene,
-    Rect,
-    Ellipse,
-    Pen,
-}
-
-impl Tool {
-    /// (tool, icon, name, shortcut, hint)
-    pub const ALL: [(Tool, Icon, &'static str, Key, &'static str); 11] = [
-        (Tool::Select, Icon::Cursor, "Select", Key::V, "Click to select, drag to move. Double-click a board to open it."),
-        (Tool::Hand, Icon::Hand, "Hand", Key::H, "Drag to pan. Scroll pans, Ctrl+scroll zooms."),
-        (Tool::Note, Icon::Note, "Note", Key::N, "Click to drop a note."),
-        (Tool::Wall, Icon::Columns, "Wall", Key::W, "Click to add a wall. Drop cards on it to stack them."),
-        (Tool::Board, Icon::SquaresFour, "Board", Key::B, "Click to add a board inside this one."),
-        (Tool::Connect, Icon::FlowArrow, "Connect", Key::C, "Drag from one card to another."),
-        (Tool::Text, Icon::TextT, "Text", Key::T, "Click to add a text label."),
-        (Tool::Scene, Icon::FilmSlate, "Scene", Key::S, "Click to add a story scene."),
-        (Tool::Rect, Icon::Square, "Rectangle", Key::R, "Drag to draw a rectangle."),
-        (Tool::Ellipse, Icon::Circle, "Ellipse", Key::O, "Drag to draw an ellipse."),
-        (Tool::Pen, Icon::PenNib, "Pen", Key::P, "Click for corners, drag for curves."),
-    ];
-
-}
 
 #[derive(Default)]
 pub struct Selection {
@@ -322,9 +289,9 @@ impl FrankApp {
             )
         });
         if plain {
-            for (tool, _, _, key, _) in Tool::ALL {
-                if ctx.input(|i| i.key_pressed(key)) {
-                    self.set_tool(tool);
+            for info in crate::tool::TOOLS {
+                if ctx.input(|i| i.key_pressed(info.key)) {
+                    self.set_tool(info.tool);
                 }
             }
         }
