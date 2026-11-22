@@ -94,6 +94,8 @@ pub enum ViewCommand {
     BoardOpen(BoardOpen),
     SelectionSet(SelectionSet),
     ViewSet(ViewSet),
+    /// The large page editor (DR5.3.3).
+    PageOpen(crate::kinds::page::PageOpen),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
