@@ -56,6 +56,7 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
         skeleton: lerp_color(SKELETON, SKELETON_HI, phase),
         is_loading: false,
         fetching: &app.web.fetching,
+        commands: Vec::new(),
     };
     let mut resizes: Vec<(Id, V2)> = Vec::new();
 
@@ -71,14 +72,20 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
         let geo = Geo::new(&cam, rect, &transform);
         let field = editing.filter(|(id, _)| *id == item.id).map(|(_, field)| field);
         let view = CardView { item, transform: &transform, geo: &geo, editing: field };
-        if let Some(size) = cards::card(&item.kind).paint(&mut paint, &view) {
+        let card = cards::card(&item.kind);
+        if let Some(size) = card.paint(&mut paint, &view) {
             resizes.push((item.id, size));
         }
+        card.interact(ui, &mut paint, &view);
         paint_story_marks(&paint, &view, &marks);
     }
 
     if paint.is_loading && !prefers_reduced_motion {
         painter.ctx().request_repaint();
+    }
+    let control_commands = std::mem::take(&mut paint.commands);
+    for cmd in control_commands {
+        emit(app, cmd);
     }
     apply_content_sizes(app, resizes);
 }

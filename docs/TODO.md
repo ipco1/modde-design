@@ -328,14 +328,16 @@ Status comes from reading the code, not from running the app.
     (`ProjectColor::is_in_palette`) and tools (F1); [ ] pickers
 - [~] **DR5.12 Font card** (P1 · S): sample text, name, weights; system, library and uploaded fonts, as a project
   asset: `FontSample`, `ProjectFont`, `font_update`, `project_font_create` (F1); [ ] card, font loading
-- [~] **DR5.13 To-do** (P0 · M+S): optional title; tasks with text, done, indent, due date, time, reminder,
-  assignees: data and `todo_*` tools (add, update, delete, move, clear done) (F1); [ ] card and keyboard
-  - [ ] DR5.13.1 Enter adds a task; Enter on an empty task leaves the list
-  - [ ] DR5.13.2 Subtasks by indent (Tab, Shift+Tab); progress on a parent (New)
-  - [ ] DR5.13.3 Optional list title, suggested when the list grows (M)
-  - [ ] DR5.13.4 Mark done (dimmed); offer to delete completed tasks (M)
-  - [ ] DR5.13.5 Due date, reminder and assignees (DR8)
-  - [ ] DR5.13.6 Reorder tasks by drag, also into another list
+- [x] **DR5.13 To-do** (P0 · M+S): optional title; tasks with text, done, indent, due date, time, reminder,
+  assignees: data and `todo_*` tools (F1); card, keyboard, controls and details popup (A12, `cards/todo/`)
+  - [x] DR5.13.1 Enter adds a task; Enter on an empty task leaves the list (also Backspace on an empty task goes up)
+  - [x] DR5.13.2 Subtasks by indent (Tab, Shift+Tab, or drag right); progress chip on a parent (New)
+  - [x] DR5.13.3 Optional list title, suggested when the list grows (M): `todo_suggest_title`, muted in the title
+    row while hovered or selected, Enter in the empty title takes it
+  - [x] DR5.13.4 Mark done (dimmed); delete completed tasks (M): bin in the title row, inspector button
+  - [~] DR5.13.5 Due date, reminder and assignees (DR8): "…" popup per task (quick dates, no past dates, time,
+    reminder presets, assignees from the people list); [ ] notifications (DR10.7), inviting people (DR10)
+  - [x] DR5.13.6 Reorder tasks by drag, also into another list (`todo_task_move`, `todo_task_transfer`)
 - [~] **DR5.14 Table** (P1 · M+S): title, typed columns, rows, merged cells: data and `table_*` tools (F1);
   [ ] card, formulas, merge commands
   - [ ] DR5.14.1 Edit cells: Tab, Shift+Tab, Enter; basic formatting
