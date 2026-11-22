@@ -32,10 +32,10 @@ pub const BINDINGS: &[Binding] = &[
     Binding { keys: Keys::Consume(&[command(Key::S)]), scope: Scope::Always, run: FrankApp::save },
     Binding {
         keys: Keys::Consume(&[command_shift(Key::Z), command(Key::Y)]),
-        scope: Scope::Canvas,
+        scope: Scope::App,
         run: FrankApp::redo,
     },
-    Binding { keys: Keys::Consume(&[command(Key::Z)]), scope: Scope::Canvas, run: FrankApp::undo },
+    Binding { keys: Keys::Consume(&[command(Key::Z)]), scope: Scope::App, run: FrankApp::undo },
 ];
 
 #[derive(Default)]

@@ -90,6 +90,11 @@ pub fn request(ctx: &egui::Context, request: WebRequest) {
     ctx.data_mut(|data| data.get_temp_mut_or_default::<Vec<WebRequest>>(key).push(request));
 }
 
+/// Whether the "Add link" prompt is open (canvas keys then stay off the board).
+pub fn has_prompt(app: &FrankApp) -> bool {
+    app.web.prompt.is_some()
+}
+
 /// Whether pasted text is a single web address (and nothing else), so it should become a card.
 pub fn looks_like_url(text: &str) -> bool {
     let text = text.trim();

@@ -155,8 +155,13 @@ pub fn open(app: &mut FrankApp, board: BoardId, item: Id) {
         state.jump_to = None;
     }
     state.open = Some(open_page);
+    crate::resume::note_document_opened(app, board, item);
 }
 
+/// Whether a page is open in the editor (canvas keys then don't act on the board under it).
+pub fn is_open(app: &FrankApp) -> bool {
+    app.page_editor_ui.open.is_some()
+}
 /// Asks [`show`] to open a page this frame, from code that can't reach the app (a card, the inspector).
 pub fn request_open(ctx: &egui::Context, board: BoardId, item: Id) {
     ctx.data_mut(|data| data.insert_temp(request_id(), OpenPage { board, item }));

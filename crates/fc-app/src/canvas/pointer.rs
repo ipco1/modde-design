@@ -43,7 +43,7 @@ pub fn handle(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect
         click(app, point, screen, rect, held);
     }
     if response.double_clicked() {
-        double_click(app, point);
+        double_click(app, point, screen, rect);
     }
     if response.secondary_clicked() {
         app.canvas.menu_world = point;
@@ -126,13 +126,14 @@ fn click_select(app: &mut FrankApp, point: V2, screen: Pos2, rect: Rect, is_togg
     }
 }
 
-/// Select tool: double-click on empty space adds a note; on a card, the card decides (`Card::double_click`).
-fn double_click(app: &mut FrankApp, point: V2) {
+/// Select tool: double-click on empty space adds a note; on a card, the card decides (`Card::double_click`). A
+/// line isn't empty space: the first click selected it, and the second must not drop a note on it.
+fn double_click(app: &mut FrankApp, point: V2, screen: Pos2, rect: Rect) {
     if app.tool != Tool::Select {
         return;
     }
     let Some(id) = hit(&app.doc, point, app.time) else {
-        if app.canvas.view.prefs.double_click_creates_note {
+        if app.canvas.view.prefs.double_click_creates_note && link_at(app, screen, rect).is_none() {
             create_text_item(app, TextItem::Note, point);
         }
         return;

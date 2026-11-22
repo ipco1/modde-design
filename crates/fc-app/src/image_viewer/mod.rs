@@ -175,7 +175,8 @@ pub fn open_gallery(app: &mut FrankApp, at: V2) {
 }
 
 /// While the viewer is open, takes this frame's key presses (without the command key) out of the input, so the
-/// canvas shortcuts and the tool keys don't see them. Ctrl+S and Ctrl+Z still reach the app.
+/// canvas shortcuts and the tool keys don't see them. Command-key shortcuts stay for the app's own scopes: Ctrl+S
+/// and Ctrl+Z still work, and `shortcuts` keeps canvas ones (Ctrl+D, Ctrl+A) off the board while it is open.
 pub fn take_keys(app: &mut FrankApp, ctx: &egui::Context) {
     if app.image_viewer_ui.viewer.is_none() {
         return;
@@ -193,6 +194,11 @@ pub fn take_keys(app: &mut FrankApp, ctx: &egui::Context) {
             _ => true,
         });
     });
+}
+
+/// Whether the large viewer is open.
+pub fn is_open(app: &FrankApp) -> bool {
+    app.image_viewer_ui.viewer.is_some()
 }
 
 /// Runs the requests, picks up finished file copies, and shows the gallery panel and the viewer.

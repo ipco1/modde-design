@@ -80,10 +80,17 @@ use std::collections::{HashMap, HashSet};
 const STARTUP_FIT_FRAMES: u8 = 10;
 
 /// Canvas keys. Escape comes before Enter, so pressing both ends a pen path without also clearing the selection.
+/// Enter is plain only: Shift+Enter and Ctrl+Enter create the next item (`selection_keys`). Shift+1 also matches
+/// `!`, because egui reports the typed character's key on layouts where Shift+1 types it.
 pub const BINDINGS: &[Binding] = &[
     Binding { keys: Keys::Pressed(&[Key::Escape]), scope: Scope::Canvas, run: escape },
-    Binding { keys: Keys::Pressed(&[Key::Enter]), scope: Scope::Canvas, run: enter },
-    Binding { keys: Keys::Shift(Key::Num1), scope: Scope::Canvas, run: |app| app.canvas.fit_requested = true },
+    Binding {
+        keys: Keys::Exact(&[egui::KeyboardShortcut::new(egui::Modifiers::NONE, Key::Enter)]),
+        scope: Scope::Canvas,
+        run: enter,
+    },
+    Binding { keys: Keys::Shift(Key::Num1), scope: Scope::Canvas, run: request_fit },
+    Binding { keys: Keys::Shift(Key::Exclamationmark), scope: Scope::Canvas, run: request_fit },
     Binding {
         keys: Keys::Shift(Key::Num2),
         scope: Scope::Canvas,
@@ -234,6 +241,11 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     editor::show(app, ui, rect);
     overlays::empty_hint(app, &painter, rect);
     draw_mode::bar(app, ui);
+}
+
+/// Shift+1: fit the whole board in the view.
+fn request_fit(app: &mut FrankApp) {
+    app.canvas.fit_requested = true;
 }
 
 /// Escape: ends the pen path in progress, or else clears the selection and goes back to the Select tool.

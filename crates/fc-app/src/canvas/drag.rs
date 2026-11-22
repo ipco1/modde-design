@@ -140,7 +140,24 @@ fn begin_select(app: &mut FrankApp, start: V2, screen_start: Pos2, rect: Rect, h
     }
     // Alt+drag: the copies are selected and move; the originals stay.
     if held.is_alt {
-        clipboard::duplicate_in_place(app);
+        return duplicate_and_move(app, start);
+    }
+    start_move(app, start)
+}
+
+/// Alt+drag on an item: duplicates the movable part of the selection in place and moves the copies (DR4.5.1).
+/// Locked items and board cards are left out, since a locked copy wouldn't move and a board card isn't duplicated:
+/// without that, the copy would sit unseen on its original.
+fn duplicate_and_move(app: &mut FrankApp, start: V2) -> Drag {
+    let selected: HashSet<Id> = app.sel.items.iter().copied().collect();
+    let is_movable = |item: &&fc_core::Item| {
+        selected.contains(&item.id) && !item.is_locked && !matches!(item.kind, ItemKind::BoardRef { .. })
+    };
+    let movable: HashSet<Id> = app.doc.items.iter().filter(is_movable).map(|item| item.id).collect();
+    app.sel.items.retain(|id| movable.contains(id));
+    if app.sel.items.is_empty() || !clipboard::duplicate_in_place(app) {
+        app.status = "Locked items and board cards aren't duplicated by Alt+drag".to_owned();
+        return Drag::None;
     }
     start_move(app, start)
 }

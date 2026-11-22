@@ -33,7 +33,7 @@ use fc_core::{BoardId, Command};
 
 /// Ctrl+Shift+H opens or closes the dashboard ("home").
 pub const BINDINGS: &[Binding] =
-    &[Binding { keys: Keys::Consume(&[command_shift(Key::H)]), scope: Scope::Canvas, run: toggle }];
+    &[Binding { keys: Keys::Consume(&[command_shift(Key::H)]), scope: Scope::App, run: toggle }];
 
 /// Space between the canvas edge and the dashboard's content.
 const PAGE_MARGIN: f32 = 32.0;

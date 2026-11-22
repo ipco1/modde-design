@@ -86,7 +86,6 @@ pub fn open_project(app: &mut FrankApp, project: BoardId) {
 }
 
 /// Records that the large editor opened a document (a page item), for the dashboard's Recent row.
-#[expect(dead_code, reason = "the page editor calls it once it opens pages (request for the lead, DR5.3)")]
 pub fn note_document_opened(app: &mut FrankApp, board: BoardId, item: Id) {
     let resume = &mut app.dashboard_ui.resume;
     resume.state.person_mut(PersonId::LOCAL).record_document(board, item, unix_ms_now());

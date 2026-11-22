@@ -60,6 +60,11 @@ pub fn button(ui: &mut egui::Ui, owner: Id) -> Option<Rgba> {
     picked
 }
 
+/// Whether a pick is running (its layer covers the window and Escape cancels it).
+pub fn is_picking(ctx: &egui::Context) -> bool {
+    matches!(*shared(ctx).lock(), Phase::Waiting { .. } | Phase::Picking { .. })
+}
+
 fn is_active_for(phase: &Phase, owner: Id) -> bool {
     match phase {
         Phase::Waiting { owner: waiting } => *waiting == owner,
