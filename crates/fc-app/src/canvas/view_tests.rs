@@ -88,19 +88,15 @@ impl Harness {
     }
 
     /// A primary-button drag from `start` to `end` (screen points), in 10 steps, with `modifiers` held.
-    fn drag_screen(&mut self, start: Pos2, end: Pos2, modifiers: Modifiers, held: Vec<egui::Event>) {
+    fn drag_screen(&mut self, start: Pos2, end: Pos2, modifiers: Modifiers) {
         let button = |pos, pressed| egui::Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers };
-        let with_held = |mut events: Vec<egui::Event>| {
-            events.extend(held.iter().cloned());
-            events
-        };
-        self.frame_with(with_held(vec![egui::Event::PointerMoved(start)]), modifiers);
-        self.frame_with(with_held(vec![button(start, true)]), modifiers);
+        self.frame_with(vec![egui::Event::PointerMoved(start)], modifiers);
+        self.frame_with(vec![button(start, true)], modifiers);
         for step in 1..=10 {
             let pos = start + (end - start) * (step as f32 / 10.0);
-            self.frame_with(with_held(vec![egui::Event::PointerMoved(pos)]), modifiers);
+            self.frame_with(vec![egui::Event::PointerMoved(pos)], modifiers);
         }
-        self.frame_with(with_held(vec![button(end, false)]), modifiers);
+        self.frame_with(vec![button(end, false)], modifiers);
         self.frame(vec![]);
     }
 
@@ -120,7 +116,7 @@ fn space_drag_pans_the_view_instead_of_moving_the_card_under_it() {
     let start = harness.screen(v2(0.0, 0.0));
     let offset_before = harness.app.canvas.cam.offset;
     harness.frame(vec![space_down()]);
-    harness.drag_screen(start, start + vec2(150.0, 60.0), Modifiers::NONE, vec![]);
+    harness.drag_screen(start, start + vec2(150.0, 60.0), Modifiers::NONE);
     let moved = harness.app.canvas.cam.offset - offset_before;
     assert!((moved - vec2(150.0, 60.0)).length() < 2.0, "{moved:?}");
     assert_eq!(harness.app.doc.item(card).unwrap().transform.pos, v2(0.0, 0.0), "the card stays put");
@@ -220,7 +216,7 @@ fn dragging_the_horizontal_scrollbar_pans_the_view_sideways() {
     let before = harness.app.canvas.cam.to_world(rect, rect.center());
     // The thumb is in the middle of the bottom edge; drag it 100 points right.
     let thumb = Pos2::new(rect.center().x, rect.bottom() - 5.0);
-    harness.drag_screen(thumb, thumb + vec2(100.0, 0.0), Modifiers::NONE, vec![]);
+    harness.drag_screen(thumb, thumb + vec2(100.0, 0.0), Modifiers::NONE);
     let after = harness.app.canvas.cam.to_world(rect, rect.center());
     assert!(after.x - before.x > 100.0, "the view moves further than the thumb: {before:?} → {after:?}");
     assert!((after.y - before.y).abs() < 1e-3);
@@ -235,7 +231,7 @@ fn holding_ctrl_snaps_a_moved_card_to_the_grid() {
     harness.app.canvas.cam.center_on(rect, v2(0.0, 0.0));
     harness.frame(vec![]);
     let start = harness.screen(v2(0.0, 0.0));
-    harness.drag_screen(start, start + vec2(37.0, 13.0), Modifiers::COMMAND, vec![]);
+    harness.drag_screen(start, start + vec2(37.0, 13.0), Modifiers::COMMAND);
     let transform = harness.app.doc.item(card).unwrap().transform;
     let top_left = transform.pos - transform.size * 0.5;
     let cell = fc_core::board_settings::DEFAULT_GRID_SIZE;
