@@ -9,6 +9,7 @@ pub mod author;
 pub mod board;
 pub mod board_settings;
 pub mod color;
+pub mod formula;
 pub mod command;
 pub mod history;
 pub mod ids;

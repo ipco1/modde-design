@@ -843,7 +843,16 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
         C::LinkStyle(style) => link_style(doc, style),
         C::ImageStackCreate(create) => kinds::image_stack::create(doc, create),
         C::ImageStackSplit(split) => kinds::image_stack::split(doc, split),
-        C::Page(page) => kinds::page::apply(doc, page),
+        C::Page(page) => {
+            let outcome = kinds::page::apply(doc, page)?;
+            // A row's page and the row's first cell keep the same title (DR5.14.6).
+            if let kinds::PageCommand::Update(update) = page
+                && update.title.is_some()
+            {
+                kinds::table::page_title_changed(doc, update.item);
+            }
+            Ok(outcome)
+        }
         C::Bookmark(bookmark) => kinds::bookmark::apply(doc, bookmark),
         C::Map(map) => kinds::map::apply(doc, map),
         C::File(file) => kinds::file::apply(doc, file),
