@@ -104,6 +104,32 @@ pub fn default_people() -> Vec<Person> {
 
 // ------------------------------------------------------------------ commands
 
+/// Edits to a project: its fields, colours and fonts. Wrapped by `Command::Project` and serialized as
+/// `{"type": "project", "op": "update", ...}`. The MCP tool of an op is `project_<op>` (`project_color_create`).
+///
+/// To add an edit: a variant here, its arm in [`apply`] and in [`ProjectCommand::board`], and its tool in
+/// `fc-mcp/src/tools/project.rs`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum ProjectCommand {
+    Update(ProjectUpdate),
+    ColorCreate(ProjectColorCreate),
+    ColorUpdate(ProjectColorUpdate),
+    FontCreate(ProjectFontCreate),
+}
+
+impl ProjectCommand {
+    /// The project (or a board inside it) the command changes. A colour edit names only the colour.
+    pub fn board(&self) -> Option<BoardId> {
+        match self {
+            ProjectCommand::Update(update) => Some(update.project),
+            ProjectCommand::ColorCreate(create) => Some(create.project),
+            ProjectCommand::ColorUpdate(_) => None,
+            ProjectCommand::FontCreate(create) => Some(create.project),
+        }
+    }
+}
+
 /// Edits a project's description, cover or status (project settings, dashboard status menu).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ProjectUpdate {
@@ -166,7 +192,17 @@ fn system_source() -> FontSource {
 
 // ------------------------------------------------------------------ apply
 
-pub(crate) fn project_update(ws: &mut Workspace, update: &ProjectUpdate) -> Result<Outcome, CommandError> {
+/// Applies a project command. On error nothing is changed.
+pub(crate) fn apply(ws: &mut Workspace, command: &ProjectCommand) -> Result<Outcome, CommandError> {
+    match command {
+        ProjectCommand::Update(update) => project_update(ws, update),
+        ProjectCommand::ColorCreate(create) => color_create(ws, create),
+        ProjectCommand::ColorUpdate(update) => color_update(ws, update),
+        ProjectCommand::FontCreate(create) => font_create(ws, create),
+    }
+}
+
+fn project_update(ws: &mut Workspace, update: &ProjectUpdate) -> Result<Outcome, CommandError> {
     let is_project = ws.projects.contains(&update.project);
     let info = ws.project_info_mut(update.project).filter(|_| is_project);
     let Some(info) = info else {
@@ -178,7 +214,7 @@ pub(crate) fn project_update(ws: &mut Workspace, update: &ProjectUpdate) -> Resu
     Ok(Outcome::default())
 }
 
-pub(crate) fn color_create(ws: &mut Workspace, create: &ProjectColorCreate) -> Result<Outcome, CommandError> {
+fn color_create(ws: &mut Workspace, create: &ProjectColorCreate) -> Result<Outcome, CommandError> {
     let value = parse_hex(&create.hex)?;
     let project = ws.project_of(create.project);
     if ws.board(project).is_none() {
@@ -191,7 +227,7 @@ pub(crate) fn color_create(ws: &mut Workspace, create: &ProjectColorCreate) -> R
     Ok(Outcome { colors: vec![id], ..Default::default() })
 }
 
-pub(crate) fn color_update(ws: &mut Workspace, update: &ProjectColorUpdate) -> Result<Outcome, CommandError> {
+fn color_update(ws: &mut Workspace, update: &ProjectColorUpdate) -> Result<Outcome, CommandError> {
     let value = update.hex.as_deref().map(parse_hex).transpose()?;
     let Some(color) = ws.color_mut(update.color) else {
         return Err(CommandError(format!("colour {} does not exist", update.color)));
@@ -202,7 +238,7 @@ pub(crate) fn color_update(ws: &mut Workspace, update: &ProjectColorUpdate) -> R
     Ok(Outcome::default())
 }
 
-pub(crate) fn font_create(ws: &mut Workspace, create: &ProjectFontCreate) -> Result<Outcome, CommandError> {
+fn font_create(ws: &mut Workspace, create: &ProjectFontCreate) -> Result<Outcome, CommandError> {
     let family = create.family.trim();
     if family.is_empty() {
         return Err(CommandError("a font needs a family name".into()));

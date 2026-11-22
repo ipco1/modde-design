@@ -9,14 +9,18 @@
 //! `created` and `edited` on items, `created` and `changed` on boards and their project.
 //!
 //! Kinds with their own edits (`kinds/<kind>.rs`) get one variant wrapping that kind's command
-//! enum, such as `Command::Todo(TodoCommand)`; the kind's file applies it.
+//! enum, such as `Command::Todo(TodoCommand)`; the kind's file applies it. Areas do the same:
+//! `Command::Project` (`project_info.rs`), `Command::Board` (`board.rs`), `Command::Items` (`items.rs`)
+//! and `Command::Arrange` (`arrange.rs`). A new edit in one of them is a variant of that file's enum, so
+//! this file doesn't change. The MCP tool of such an op is `<type>_<op>` (`board_move_items`).
 //!
 //! Commands address boards by `BoardId` and items/links by their `Id` (unique per board).
 //! Positions are world units, item positions are the item's **center**.
 //! Each args struct is also the JSON input schema of its MCP tool (doc comments become descriptions).
 
+use crate::arrange::{self, ArrangeCommand};
 use crate::author::Stamp;
-use crate::board_settings::{self, BoardUpdate};
+use crate::board::{self, BoardCommand};
 use crate::color::ColorRef;
 use crate::ids::{ColorId, FontId, LabelId, PersonId};
 use crate::kinds::{
@@ -28,7 +32,8 @@ use crate::math::{V2, v2};
 use crate::model::{Document, Id, ItemKind, PathPoint, Rgba};
 use crate::motion::{Ease, Prop};
 use crate::patch;
-use crate::project_info::{self, ProjectColorCreate, ProjectColorUpdate, ProjectFontCreate, ProjectUpdate};
+use crate::items::{self, ItemsCommand};
+use crate::project_info::{self, ProjectCommand};
 use crate::wall;
 use crate::workspace::{BOARD_CARD_SIZE, BoardId, BoardKind, Workspace};
 use schemars::JsonSchema;
@@ -66,11 +71,10 @@ pub enum Command {
     LinkDelete(LinkDelete),
     KeySet(KeySet),
     KeyRemove(KeyRemove),
-    ProjectUpdate(ProjectUpdate),
-    ProjectColorCreate(ProjectColorCreate),
-    ProjectColorUpdate(ProjectColorUpdate),
-    ProjectFontCreate(ProjectFontCreate),
-    BoardUpdate(BoardUpdate),
+    Project(ProjectCommand),
+    Board(BoardCommand),
+    Items(ItemsCommand),
+    Arrange(ArrangeCommand),
     LineCreate(LineCreate),
     LinkStyle(LinkStyle),
     ImageStackCreate(ImageStackCreate),
@@ -493,11 +497,10 @@ impl Command {
             LinkDelete(c) => c.board,
             KeySet(c) => c.board,
             KeyRemove(c) => c.board,
-            ProjectUpdate(c) => c.project,
-            ProjectColorCreate(c) => c.project,
-            ProjectColorUpdate(_) => return None,
-            ProjectFontCreate(c) => c.project,
-            BoardUpdate(c) => c.board,
+            Project(c) => return c.board(),
+            Board(c) => c.board(),
+            Items(c) => c.board(),
+            Arrange(c) => c.board(),
             LineCreate(c) => c.board,
             LinkStyle(c) => c.board,
             ImageStackCreate(c) => c.board,
@@ -530,6 +533,8 @@ impl Command {
             WallDetach(c) => c.items.clone(),
             KeySet(c) => vec![c.item],
             KeyRemove(c) => vec![c.item],
+            Items(c) => c.items().to_vec(),
+            Arrange(c) => c.items().to_vec(),
             Page(c) => vec![c.item()],
             Bookmark(c) => vec![c.item()],
             Map(c) => vec![c.item()],
@@ -544,10 +549,14 @@ impl Command {
             Audio(c) => vec![c.item()],
             ProjectCreate(_) | BoardCreate(_) | BoardRename(_) | BoardDelete(_) | BoardMove(_) | ItemCreate(_)
             | PathCreate(_) | ItemsDuplicate(_) | ItemsDelete(_) | ItemsReorder(_) | LinkCreate(_) | LinkUpdate(_)
-            | LinkDelete(_) | ProjectUpdate(_) | ProjectColorCreate(_) | ProjectColorUpdate(_)
-            | ProjectFontCreate(_) | BoardUpdate(_) | LineCreate(_) | LinkStyle(_) | ImageStackCreate(_)
+            | LinkDelete(_) | Project(_) | Board(_) | LineCreate(_) | LinkStyle(_) | ImageStackCreate(_)
             | ImageStackSplit(_) => Vec::new(),
         }
+    }
+
+    /// Whether the items in its outcome are new (stamped `created`). Moved items keep their `created` stamp.
+    fn creates_outcome_items(&self) -> bool {
+        !matches!(self, Command::Board(BoardCommand::MoveItems(_)))
     }
 }
 
@@ -555,6 +564,7 @@ impl Command {
 /// On error nothing is changed.
 pub fn apply(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<Outcome, CommandError> {
     check_references(ws, cmd)?;
+    items::check_unlocked(ws, cmd)?;
     let outcome = apply_unstamped(ws, cmd, stamp)?;
     stamp_changes(ws, cmd, &outcome, stamp);
     Ok(outcome)
@@ -567,11 +577,8 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
             let project = ws.add_project(non_empty(&create.name, "Untitled project"));
             Ok(Outcome { boards: vec![project], ..Default::default() })
         }
-        C::ProjectUpdate(update) => project_info::project_update(ws, update),
-        C::ProjectColorCreate(create) => project_info::color_create(ws, create),
-        C::ProjectColorUpdate(update) => project_info::color_update(ws, update),
-        C::ProjectFontCreate(create) => project_info::font_create(ws, create),
-        C::BoardUpdate(update) => board_settings::board_update(ws, update),
+        C::Project(project) => project_info::apply(ws, project),
+        C::Board(board) => board::apply(ws, board, stamp),
         C::BoardCreate(c) => board_create(ws, c),
         C::BoardRename(c) => {
             board(ws, c.board)?;
@@ -848,6 +855,8 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
         C::Drawing(drawing) => kinds::drawing::apply(doc, drawing),
         C::Comment(comment) => kinds::comment::apply(doc, comment, stamp),
         C::Audio(audio) => kinds::audio::apply(doc, audio),
+        C::Items(items) => items::apply(doc, items),
+        C::Arrange(arrange) => arrange::apply(doc, arrange),
         C::LinkUpdate(c) => {
             let Some(l) = doc.links.iter_mut().find(|l| l.id == c.link) else { return err(format!("link {} does not exist", c.link)) };
             l.label = c.label.clone();
@@ -886,11 +895,8 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
         | C::BoardMove(_)
         | C::ItemsDelete(_)
         | C::ItemUpdate(_)
-        | C::ProjectUpdate(_)
-        | C::ProjectColorCreate(_)
-        | C::ProjectColorUpdate(_)
-        | C::ProjectFontCreate(_)
-        | C::BoardUpdate(_) => {
+        | C::Project(_)
+        | C::Board(_) => {
             unreachable!("workspace-level command")
         }
     }
@@ -1187,7 +1193,8 @@ fn stamp_changes(ws: &mut Workspace, cmd: &Command, outcome: &Outcome, stamp: &S
     }
     let Some(board) = cmd.board() else { return };
     let project = ws.project_of(board);
-    let created: HashSet<Id> = outcome.items.iter().copied().collect();
+    let created: HashSet<Id> =
+        if cmd.creates_outcome_items() { outcome.items.iter().copied().collect() } else { HashSet::new() };
     let edited: HashSet<Id> = cmd.edited_items().into_iter().collect();
     if let Some(doc) = ws.board_mut(board).map(|b| &mut b.doc)
         && !(created.is_empty() && edited.is_empty())
@@ -1236,6 +1243,18 @@ mod tests {
         let j = serde_json::to_value(&c).unwrap();
         assert_eq!(j["type"], "board_rename");
         assert_eq!(serde_json::from_value::<Command>(j).unwrap(), c);
+    }
+
+    #[test]
+    fn area_commands_are_tagged_by_type_and_op_and_keep_their_tool_names() {
+        let update = project_info::ProjectUpdate { project: 3, ..Default::default() };
+        let json = serde_json::to_value(Command::Project(ProjectCommand::Update(update))).unwrap();
+        assert_eq!((&json["type"], &json["op"]), (&"project".into(), &"update".into()), "project_update");
+        let lock = items::ItemsLock { board: 3, items: vec![1], is_locked: true };
+        let cmd = Command::Items(ItemsCommand::Lock(lock));
+        let json = serde_json::to_value(&cmd).unwrap();
+        assert_eq!((&json["type"], &json["op"]), (&"items".into(), &"lock".into()), "items_lock");
+        assert_eq!(serde_json::from_value::<Command>(json).unwrap(), cmd);
     }
 
     #[test]

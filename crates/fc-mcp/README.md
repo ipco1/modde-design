@@ -115,6 +115,9 @@ It takes the same `mcpServers` block. Live mode needs Unix sockets, so on Window
 | `project_color_create`, `project_color_update` | Add a project colour (Brand colours), rename or change it |
 | `project_font_create` | Add a project font |
 | `board_update` | Board settings: icon, colour, background, grid, snap, start zoom |
+| `board_move_items` | Drop cards on a board card, or "Move to board": they move with their wall cards and shared links |
+| `items_lock` | Lock / unlock items (a locked item can't be moved, resized, rotated or deleted) |
+| `arrange_align` | Align the selection's left, center, right, top, middle or bottom |
 | `page_update`, `bookmark_update`, `map_update`, `file_update`, `swatch_update`, `font_update`, `audio_update` | Edit a page, link card, map, file card, swatch, font card or audio card |
 | `image_stack_create`, `image_stack_split` | Stack image cards into one, split a stack back |
 | `todo_update`, `todo_task_add`, `todo_task_update`, `todo_task_delete`, `todo_task_move`, `todo_clear_done` | Edit a to-do list and its tasks |

@@ -5,7 +5,7 @@ use fc_core::author::{Author, Stamp};
 use fc_core::command::{self, Command, ItemCreate};
 use fc_core::ids::{ColorId, FontId, PersonId};
 use fc_core::kinds::*;
-use fc_core::project_info::{FontSource, ProjectColorCreate, ProjectFontCreate};
+use fc_core::project_info::{FontSource, ProjectColorCreate, ProjectCommand, ProjectFontCreate};
 use fc_core::{BoardId, ItemKind, MediaKind, Rgba, Workspace, v2};
 
 fn user() -> Stamp {
@@ -24,9 +24,9 @@ fn setup() -> (Workspace, BoardId, ColorId, FontId) {
     let mut ws = Workspace::default();
     let board = ws.add_project("Manor");
     let color_create = ProjectColorCreate { project: board, hex: "#7C3AED".into(), name: None, is_in_palette: true };
-    let color = run(&mut ws, Command::ProjectColorCreate(color_create)).colors[0];
+    let color = run(&mut ws, Command::Project(ProjectCommand::ColorCreate(color_create))).colors[0];
     let font_create = ProjectFontCreate { project: board, family: "Inter".into(), source: FontSource::System, weights: vec![] };
-    let font = run(&mut ws, Command::ProjectFontCreate(font_create)).fonts[0];
+    let font = run(&mut ws, Command::Project(ProjectCommand::FontCreate(font_create))).fonts[0];
     (ws, board, color, font)
 }
 

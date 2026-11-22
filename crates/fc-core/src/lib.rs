@@ -3,13 +3,16 @@
 //! The UI crate only renders and edits this model, so the UI toolkit
 //! (egui today, maybe GPUI later) can be swapped without touching the data.
 
+pub mod arrange;
 pub mod assets;
 pub mod author;
+pub mod board;
 pub mod board_settings;
 pub mod color;
 pub mod command;
 pub mod history;
 pub mod ids;
+pub mod items;
 pub mod journal;
 pub mod kinds;
 pub mod link;

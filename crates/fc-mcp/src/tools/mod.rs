@@ -1,12 +1,15 @@
 //! The tool registry: one table drives both `tools/list` and `tools/call`.
 //!
 //! Tools are grouped by family, one file each: `core.rs` (projects, boards, items, history,
-//! queries, media, live view), `project.rs` (project fields, colours, fonts, board settings),
-//! `links.rs`, and one file per item kind with its own edits (`todo.rs`, `table.rs`, ...). Each
-//! family lists its tools in `tools()`; kind families also have an exhaustive `tool_name` for
-//! their command enum. A kind command's tool is named `<type>_<op>` (`todo_task_add`).
+//! queries, media, live view), `links.rs`, one file per command sub-enum (`project.rs`,
+//! `board.rs`, `items.rs`, `arrange.rs`) and one file per item kind with its own edits (`todo.rs`,
+//! `table.rs`, ...). Each family lists its tools in `tools()`; sub-enum and kind families also have
+//! an exhaustive `tool_name` for their command enum. Such a command's tool is named `<type>_<op>`
+//! (`todo_task_add`, `board_move_items`).
 
+mod arrange;
 mod audio;
+mod board;
 mod bookmark;
 mod comment;
 mod core;
@@ -14,6 +17,7 @@ mod drawing;
 mod file;
 mod font;
 mod image_stack;
+mod items;
 mod kanban;
 mod links;
 mod map;
@@ -75,6 +79,9 @@ pub fn tools() -> Vec<Tool> {
     let families = [
         core::tools(),
         project::tools(),
+        board::tools(),
+        items::tools(),
+        arrange::tools(),
         links::tools(),
         page::tools(),
         bookmark::tools(),
@@ -118,11 +125,10 @@ pub fn tool_name(c: &Command) -> &'static str {
         Command::LinkDelete(_) => "link_delete",
         Command::KeySet(_) => "key_set",
         Command::KeyRemove(_) => "key_remove",
-        Command::ProjectUpdate(_) => "project_update",
-        Command::ProjectColorCreate(_) => "project_color_create",
-        Command::ProjectColorUpdate(_) => "project_color_update",
-        Command::ProjectFontCreate(_) => "project_font_create",
-        Command::BoardUpdate(_) => "board_update",
+        Command::Project(c) => project::tool_name(c),
+        Command::Board(c) => board::tool_name(c),
+        Command::Items(c) => items::tool_name(c),
+        Command::Arrange(c) => arrange::tool_name(c),
         Command::LineCreate(_) => "line_create",
         Command::LinkStyle(_) => "link_style",
         Command::ImageStackCreate(_) => "image_stack_create",
@@ -167,7 +173,7 @@ macro_rules! command_tool {
 }
 pub(crate) use command_tool;
 
-/// A tool for one op of a kind's command enum: `Command::$variant($inner::$op(args))`.
+/// A tool for one op of a command sub-enum (a kind's or an area's): `Command::$variant($inner::$op(args))`.
 macro_rules! kind_tool {
     ($name:literal, $variant:ident, $inner:ident :: $op:ident, $args:ty) => {
         $crate::tools::Tool {

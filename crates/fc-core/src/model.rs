@@ -397,7 +397,7 @@ impl Document {
         serde_json::to_string_pretty(self).expect("document is always serializable")
     }
 
-    fn alloc_id(&mut self) -> Id {
+    pub(crate) fn alloc_id(&mut self) -> Id {
         let id = self.next_id;
         self.next_id += 1;
         id
