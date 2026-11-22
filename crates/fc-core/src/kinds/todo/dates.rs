@@ -64,6 +64,11 @@ pub fn add_days(date: &str, days: i64) -> Option<String> {
     days_from_date(date).map(|start| date_from_days(start + days))
 }
 
+/// Is `text` a time of day as a task stores it (`HH:MM`, 24-hour clock)?
+pub fn is_time_of_day(text: &str) -> bool {
+    crate::kinds::is_time(text)
+}
+
 /// The reminder (`YYYY-MM-DDTHH:MM`) a preset gives for a task due on `due_date`.
 pub fn reminder_at(due_date: &str, preset: ReminderPreset) -> Option<String> {
     let day = match preset {

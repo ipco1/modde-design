@@ -4,6 +4,8 @@
 //! Controls are registered only for the card under the pointer and for the card a task is being dragged from, so
 //! a board of many lists costs one card's widgets per frame. The drag in progress is kept in egui's memory.
 
+use super::chips::today;
+use super::details::{self, DetailsFrame};
 use super::layout::{CHECKBOX_SIZE, DropSlot, LINE_HEIGHT, ListLayout, PAD_X, TRASH_SIZE, drop_slot, trash_min};
 use super::measure::measure;
 use crate::canvas::cards::{CardPaint, CardView};
@@ -60,8 +62,9 @@ pub fn interact(ui: &egui::Ui, paint: &mut CardPaint<'_>, view: &CardView<'_>, l
     let item = view.item.id;
     let drag = drag_state(ctx);
     let is_drag_source = drag.is_some_and(|drag| drag.from == item);
+    let is_details_open = details::is_open_on(ctx, item);
     let local = pointer_local(ctx, geo).filter(|_| ctx.pointer_hover_pos().is_some_and(|p| paint.rect.contains(p)));
-    if local.is_none() && !is_drag_source {
+    if local.is_none() && !is_drag_source && !is_details_open {
         return;
     }
     let layout = measure(ctx, list, geo.size.x);
@@ -69,18 +72,25 @@ pub fn interact(ui: &egui::Ui, paint: &mut CardPaint<'_>, view: &CardView<'_>, l
     trash(ui, paint, geo, item, list);
     let hovered_row = local.and_then(|local| layout.row_at_y(local.y));
     for (index, task) in list.tasks.iter().enumerate() {
-        let grip_id = egui::Id::new(("fc-todo-grip", item, task.id.0));
+        let grip_id = egui::Id::unique(("fc-todo-grip", item, task.id.0));
         let is_dragged = drag == Some(TaskDrag { from: item, task: task.id }) || ctx.is_being_dragged(grip_id);
         if hovered_row == Some(index) || is_dragged {
             grip(ui, paint, view.item, list, &layout, index, grip_id);
         }
+        if hovered_row == Some(index) && drag.is_none() {
+            details::button(ui, paint, geo, item, task, &layout.rows[index]);
+        }
     }
+    let today = today();
+    let ws = paint.ws;
+    let frame = DetailsFrame { board: paint.board, item, list, layout: &layout, geo, people: &ws.people, today: &today };
+    details::show(ctx, paint, &frame);
 }
 
 fn checkboxes(ui: &egui::Ui, paint: &mut CardPaint<'_>, geo: &Geo, item: Id, list: &TodoList, layout: &ListLayout) {
     for (task, row) in list.tasks.iter().zip(&layout.rows) {
         let rect = geo.sub(vec(row.checkbox_min()), Vec2::splat(CHECKBOX_SIZE)).expand(CHECKBOX_SLOP * geo.scale);
-        let id = egui::Id::new(("fc-todo-check", item, task.id.0));
+        let id = egui::Id::unique(("fc-todo-check", item, task.id.0));
         let response = ui.interact(rect.intersect(paint.rect), id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
         if response.clicked() {
             let update = TodoTaskUpdate {
@@ -101,7 +111,7 @@ fn trash(ui: &egui::Ui, paint: &mut CardPaint<'_>, geo: &Geo, item: Id, list: &T
     }
     let rect = geo.sub(vec(trash_min(geo.size.x)), Vec2::splat(TRASH_SIZE));
     let response = ui
-        .interact(rect.intersect(paint.rect), egui::Id::new(("fc-todo-trash", item)), Sense::click())
+        .interact(rect.intersect(paint.rect), egui::Id::unique(("fc-todo-trash", item)), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand)
         .on_hover_text("Delete completed tasks");
     if response.clicked() {
@@ -214,7 +224,7 @@ fn drop_command(board: fc_core::BoardId, from: Id, list: &TodoList, index: usize
 
 /// The accent line where the dragged task would land, above every card.
 fn paint_drop_line(ctx: &egui::Context, canvas: Rect, target: &DropTarget<'_>, slot: &DropSlot) {
-    let layer = LayerId::new(Order::Foreground, egui::Id::new("fc-todo-drop-line"));
+    let layer = LayerId::new(Order::Foreground, egui::Id::unique("fc-todo-drop-line"));
     let painter = ctx.layer_painter(layer).with_clip_rect(canvas);
     let start = target.geo.at(vec(slot.line_start));
     let end = target.geo.at(vec2(target.layout.width - PAD_X, slot.line_start.y));
@@ -228,13 +238,15 @@ fn to_local(geo: &Geo, screen: Pos2) -> V2 {
 }
 
 fn drag_state(ctx: &egui::Context) -> Option<TaskDrag> {
-    ctx.data(|data| data.get_temp(egui::Id::new("fc-todo-task-drag")))
+    ctx.data(|data| data.get_temp(egui::Id::unique("fc-todo-task-drag")))
 }
 
 fn set_drag_state(ctx: &egui::Context, drag: Option<TaskDrag>) {
-    let id = egui::Id::new("fc-todo-task-drag");
+    let id = egui::Id::unique("fc-todo-task-drag");
     match drag {
-        Some(drag) => ctx.data_mut(|data| data.insert_temp(id, drag)),
+        Some(drag) => ctx.data_mut(|data| {
+            data.insert_temp(id, drag);
+        }),
         None => ctx.data_mut(|data| data.remove::<TaskDrag>(id)),
     }
 }

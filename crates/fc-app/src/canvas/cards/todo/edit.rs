@@ -66,7 +66,7 @@ pub fn edit_part(ui: &mut egui::Ui, list: &TodoList, edit: PartEdit<'_>) -> Opti
 }
 
 /// What a double-click hit: the title, a task, or the space under the last task (which adds a task).
-fn resolve_point(ui: &egui::Ui, list: &TodoList, mut edit: PartEdit<'_>) {
+fn resolve_point(ui: &egui::Ui, list: &TodoList, edit: PartEdit<'_>) {
     let layout = measure(ui.ctx(), list, edit.card.width() / edit.scale);
     *edit.next_part = match layout.spot(point_of(edit.part)) {
         Spot::Title => Some(title_part()),
@@ -133,7 +133,7 @@ fn edit_task(ui: &mut egui::Ui, list: &TodoList, mut edit: PartEdit<'_>) -> Opti
     if !edit.is_loaded {
         edit.buffer.clone_from(&task.text);
     }
-    let editor_id = egui::Id::new(("fc-todo-task-editor", edit.item.id, task_id.0));
+    let editor_id = egui::Id::unique(("fc-todo-task-editor", edit.item.id, task_id.0));
     if ui.memory(|memory| memory.has_focus(editor_id))
         && let Some(key) = take_list_key(ui, edit.buffer.is_empty())
     {
@@ -148,7 +148,7 @@ fn edit_task(ui: &mut egui::Ui, list: &TodoList, mut edit: PartEdit<'_>) -> Opti
     let area = text_area(&edit, &row);
     let editor = RichEditor::new(editor_id, &mut *edit.buffer, params).hint("Task");
     let output = ui.scope_builder(UiBuilder::new().max_rect(area), |ui| editor.show(ui)).inner;
-    if output.changed && *edit.buffer != task.text {
+    if *edit.buffer != task.text {
         let update = TodoTaskUpdate { text: Some(edit.buffer.clone()), ..task_update(&edit, task_id) };
         edit.commands.push(Command::Todo(TodoCommand::TaskUpdate(update)));
     }
@@ -240,7 +240,7 @@ fn edit_title(ui: &mut egui::Ui, list: &TodoList, mut edit: PartEdit<'_>) -> egu
         .text_color(theme::TEXT)
         .hint_text(hint)
         .desired_width(area.width())
-        .vertical_align(egui::Align::Center);
+        .align(egui::Align2::LEFT_CENTER);
     let response = ui.put(area, field);
     if response.changed() && *edit.buffer != list.title {
         let title = edit.buffer.clone();

@@ -29,9 +29,17 @@ const TASK_TEXT_CACHE_ENTRIES: usize = 4_096;
 type SharedCache = Arc<Mutex<LayoutCache>>;
 
 /// The look of a task's text. A done task is dimmed (DR5.13.4); `TEXT_3` keeps 4.8:1 on white.
+// ponytail: no project colours or hashtag setting (cards' `edit_part` gets no workspace), so `project-<id>` text
+// colours fall back to the default ink in tasks. Pass a `RichContext` once `PartEdit` carries one.
 pub fn task_look(is_done: bool) -> RichLook {
     let text_color = if is_done { theme::TEXT_3 } else { theme::TEXT };
-    RichLook { font_size: TASK_FONT, text_color, background: Color32::WHITE, theme: Theme::Light }
+    RichLook {
+        font_size: TASK_FONT,
+        text_color,
+        background: Color32::WHITE,
+        theme: Theme::Light,
+        ..RichLook::default()
+    }
 }
 
 /// The display layout of one task's text at `scale` (screen points per world unit).
@@ -67,7 +75,7 @@ pub fn has_chips(list: &TodoList, index: usize) -> bool {
 }
 
 fn shared_cache(ctx: &egui::Context) -> SharedCache {
-    let id = egui::Id::new("fc-todo-task-text-cache");
+    let id = egui::Id::unique("fc-todo-task-text-cache");
     let new_cache = || {
         let cache = LayoutCache::with_budget(TASK_TEXT_CACHE_BYTES, TASK_TEXT_CACHE_ENTRIES);
         Arc::new(Mutex::new(cache))
