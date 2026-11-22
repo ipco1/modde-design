@@ -191,7 +191,7 @@ fn clicking_the_minimap_centres_the_view_on_that_spot() {
     let rect = harness.app.canvas.rect;
     harness.app.canvas.cam.center_on(rect, v2(-2000.0, -1000.0));
     harness.frame(vec![]);
-    // The map's bottom-right corner shows the bottom-right card's corner of the board.
+    // The map's bottom-right corner shows the bottom-right corner of the board.
     let map = super::minimap::map_rect(rect);
     let target = map.right_bottom() - vec2(10.0, 10.0);
     let button = |pressed| egui::Event::PointerButton {

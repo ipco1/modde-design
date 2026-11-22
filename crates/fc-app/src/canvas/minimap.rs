@@ -1,5 +1,4 @@
-//! The minimap (DR3.4): the whole board in the canvas's bottom-right corner, above the zoom pill, as item boxes
-//! only, with the visible area outlined. Clicking or dragging on it moves the camera there.
+//! The minimap (DR3.4): the whole board in the canvas's top-right corner, as item boxes only, with the visible area outlined. Clicking or dragging on it moves the camera there.
 //!
 //! The boxes come from the board index, so drawing the map costs one rectangle per item and no item content. The
 //! map covers the board's content plus the visible area; while a drag on the map runs, that extent stays frozen
@@ -16,10 +15,8 @@ use std::sync::Arc;
 
 /// Size of the map (screen points), on the 4 px grid.
 const MAP_SIZE: Vec2 = vec2(192.0, 128.0);
-/// Gap from the canvas's right edge, and from the zoom pill below it.
+/// Gap from the canvas's top and right edges, as the breadcrumb's on the left.
 const EDGE: f32 = 12.0;
-/// Height of the zoom pill plus the gap above it (`toolbar.rs`: 36 pt buttons, 6 pt padding, 8 pt gap).
-const ZOOM_PILL_CLEARANCE: f32 = 36.0 + 2.0 * 6.0 + 8.0;
 /// Inner padding between the map's frame and the board drawn in it.
 const PADDING: f32 = 8.0;
 const CORNER_RADIUS: f32 = 8.0;
@@ -78,10 +75,12 @@ pub fn show(app: &mut FrankApp, ui: &egui::Ui, canvas: Rect) {
     navigate(app, &response, &map, extent, canvas);
 }
 
-/// The map's frame on screen: bottom-right, above the zoom pill.
+/// The map's frame on screen: the top-right corner. The bottom-right belongs to the zoom pill, which moves up
+/// on a narrow canvas.
+// ponytail: top-right is my call (Miro puts it bottom-right, next to its zoom controls).
 pub(super) fn map_rect(canvas: Rect) -> Rect {
-    let max = pos2(canvas.right() - EDGE, canvas.bottom() - EDGE - ZOOM_PILL_CLEARANCE);
-    Rect::from_min_max(max - MAP_SIZE, max)
+    let min = pos2(canvas.right() - EDGE - MAP_SIZE.x, canvas.top() + EDGE);
+    Rect::from_min_size(min, MAP_SIZE)
 }
 
 /// The world box the map shows: the content and the visible area, with a small margin.
