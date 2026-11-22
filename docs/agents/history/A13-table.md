@@ -29,7 +29,7 @@
   workspace); a rotated table paints every row and opens unrotated; CSV dialogs block like the other pickers.
 - Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (no warnings), `cargo test
   --workspace` (all green: fc-app 270 + 2 ignored, 28 of them table tests with 7 headless canvas tests; fc-core
-  384; fc-mcp table tools 5). App run on `/tmp/fc-a13` (debug build): every column type, a rich text cell, a cell
+  384; fc-mcp table tools 4). App run on `/tmp/fc-a13` (debug build): every column type, a rich text cell, a cell
   colour, a merged block, an invalid value and a `#DIV/0!` render as expected; a 5 000-row table with a formula
   per row imports in 0.14 s over MCP, paints only the rows on screen and the app idles at 0 % CPU. Not clicked
   through by hand: the open table's menus, drags and inspector (covered by headless tests where they emit
