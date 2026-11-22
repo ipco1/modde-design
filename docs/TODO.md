@@ -235,16 +235,19 @@ Status comes from reading the code, not from running the app.
   - [~] DR5.1.3 Suggest turning a long note into a document: the text toolbar says so past 150 words and points at
     Convert (DR4.17); left: a button that converts, once the arrange branch's `ItemsConvert` is merged
 - [x] **DR5.2 Heading** (P0 · M+S): the `Text` item, no card behind it, semibold rich text whose box hugs it
-- [~] **DR5.3 Document** (P0 · M+S): title, content (DR6), cover, icon, word count: `ItemKind::Page`, `page_update`
-  (F1; called page because a board's content is a `Document`); [ ] card, editor
-  - [ ] DR5.3.1 Compact card: icon, title, word count
-  - [ ] DR5.3.2 Preview: show the start of the text instead of the icon (M)
-  - [ ] DR5.3.3 Large editor, full screen or docked, with its own link; tables, toggles and video inside (S)
-  - [ ] DR5.3.4 Automatic outline from headings (P1, S)
-  - [ ] DR5.3.5 Side notes that aren't part of the text (P2, S)
-  - [ ] DR5.3.6 Writing analysis: readability, words, sentences (P2, S)
-  - [ ] DR5.3.7 Export to PDF, Word, Markdown, plain text (M+S, see DR14)
-  - [ ] DR5.3.8 A document outside any board, in the project tree (P1, S)
+- [x] **DR5.3 Document** (P0 · M+S): title, content (DR6), cover, icon, word count: `ItemKind::Page`, `page_update`
+  (F1; called page because a board's content is a `Document`); card and large editor (A7)
+  - [x] DR5.3.1 Compact card: icon, title, word count (cover across the top when set)
+  - [x] DR5.3.2 Preview: show the start of the text instead of the icon (`shows_preview`, inspector and editor)
+  - [~] DR5.3.3 Large editor, docked or full screen (`page_open` live), own link `fc://item/<board>/<item>` that
+    opens it when followed; DR6 with the `/ @ :` popup, toggles and tables, text toolbar; left: video inside the
+    text (no video block in the dialect yet), a deep link from outside the app (A2's `--board`/`fc://` handler)
+  - [x] DR5.3.4 Automatic outline from headings (Outline tab, click jumps; `page_read`)
+  - [x] DR5.3.5 Side notes that aren't part of the text (Notes tab, `page_update` `side_notes`)
+  - [x] DR5.3.6 Writing analysis: readability, words, sentences, hard sentences (Analysis tab; `page_read`)
+  - [~] DR5.3.7 Export to Markdown and plain text (save or copy; `page_export`); PDF and Word wait for DR14
+  - [ ] DR5.3.8 A document outside any board, in the project tree (P1, S): needs a project-level place for pages
+    and a row in A1's tree; the tree would call `page_editor::open`
 - [x] **DR5.4 Link** (P0 · M+S): url, title, description, preview image, domain, show image, show text, ratio:
   `ItemKind::Bookmark`, `bookmark_update`, http(s) only (F1); v3 card, preview fetch, `url_add` (A8)
   - [x] DR5.4.1 Automatic preview: Open Graph image, title, description, favicon; bare URL if it fails.
@@ -347,8 +350,9 @@ Status comes from reading the code, not from running the app.
     (A9's crop) and baked into the download (A9)
   - [x] DR5.17.7 Hide and show drawings (draw bar, `drawing_update` `is_hidden`; hidden ones aren't hit)
   - [x] DR5.17.8 Sketch card: a framed white card (New sketch), strokes cut at the frame, double-click to draw
-- [~] **DR5.18 Comment card** (P1 · M): a thread as its own card (DR10.5): `CommentThread`, `comment_*` tools,
-  signed by the command's author, only the author edits (F1); [ ] card
+- [x] **DR5.18 Comment card** (P1 · M): a thread as its own card (DR10.5): `CommentThread`, `comment_*` tools,
+  signed by the command's author, only the author edits (F1); card with messages, authors from the people list,
+  reply, edit and delete your own, resolve and reopen (menu, inspector), a resolved thread folds and dims (A7)
 - [x] **DR5.19 Board card** (DR2.2)
 - [~] **DR5.20 Containers**: our stacking wall (see the naming decision); [ ] free wall (DR7.1), kanban (DR5.15),
   frame (DR7.6)
