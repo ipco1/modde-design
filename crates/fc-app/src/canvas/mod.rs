@@ -10,6 +10,7 @@
 //!
 //! Where things live, and how to add a kind, a tool, a menu entry or an overlay: `README.md` next to this file.
 
+mod arrange_menu;
 mod camera;
 pub mod cards;
 mod create;

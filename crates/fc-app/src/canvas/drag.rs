@@ -350,6 +350,7 @@ fn end_move(app: &mut FrankApp, origins: &[(Id, V2)], point: V2) {
     let mut cards: Vec<Id> = origins.iter().map(|(id, _)| *id).collect();
     let has_wall = cards.iter().any(|id| wall::is_wall(&app.doc, *id));
     if has_wall {
+        super::arrange_menu::after_wall_drop(app, &cards);
         return;
     }
     let Some(target) = wall::wall_at(&app.doc, point, None) else { return };

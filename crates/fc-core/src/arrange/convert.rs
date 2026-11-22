@@ -217,7 +217,8 @@ fn add_tasks(list: &mut TodoList, text: &str) {
             LineKind::Check { is_checked, .. } => is_checked,
             _ => false,
         };
-        let task = Task { text: content.to_owned(), is_done, indent: line.indent.min(MAX_INDENT), ..Default::default() };
+        let indent = line.indent.min(MAX_INDENT);
+        let task = Task { text: content.to_owned(), is_done, indent, ..Default::default() };
         list.tasks.push(task);
     }
 }

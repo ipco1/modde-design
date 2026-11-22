@@ -25,6 +25,7 @@ const SELECTION_SECTIONS: &[SelectionSection] = &[
     open_board,
     duplicate,
     reorder,
+    super::arrange_menu::section,
     delete,
 ];
 
