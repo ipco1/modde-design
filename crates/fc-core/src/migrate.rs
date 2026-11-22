@@ -139,4 +139,26 @@ mod tests {
         assert_eq!(doc.item(1).unwrap().caption, "Fog at dawn");
         assert_eq!(doc.version, CURRENT);
     }
+
+    /// The sample project in the repo (`app/`) was saved as version 1: walls, notes, scenes, paths, shapes and 51
+    /// media cards. Every item and link survives the migration.
+    #[test]
+    fn the_version_1_sample_project_loads_with_every_item_and_link() {
+        let text = include_str!("../../../app/workspace.json");
+        let old: Value = serde_json::from_str(text).unwrap();
+        assert_eq!(old["version"], 1, "the sample must stay a version 1 file for this test to mean something");
+        let ws = Workspace::from_json(text).unwrap();
+        for (key, old_board) in old["boards"].as_object().unwrap() {
+            let board = ws.board(key.parse().unwrap()).unwrap();
+            let old_items = old_board["doc"]["items"].as_array().unwrap();
+            assert_eq!(board.doc.items.len(), old_items.len(), "board {key}");
+            assert_eq!(board.doc.links.len(), old_board["doc"]["links"].as_array().unwrap().len(), "board {key}");
+            for old_item in old_items {
+                let item = board.doc.item(old_item["id"].as_u64().unwrap()).unwrap();
+                let old_caption = old_item["kind"]["Media"]["caption"].as_str().unwrap_or_default();
+                assert_eq!(item.caption, old_caption, "item {} of board {key}", item.id);
+            }
+        }
+        assert_eq!(Workspace::from_json(&ws.to_json()).unwrap(), ws);
+    }
 }

@@ -82,7 +82,7 @@ pub enum PaletteColor {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SwatchGroup {
+pub enum PaletteGroup {
     Solid,
     /// Pastels and neutrals.
     Soft,
@@ -90,16 +90,16 @@ pub enum SwatchGroup {
 
 /// One palette entry: its fill in each theme.
 #[derive(Clone, Copy, Debug)]
-pub struct Swatch {
+pub struct PaletteEntry {
     pub color: PaletteColor,
     pub name: &'static str,
-    pub group: SwatchGroup,
+    pub group: PaletteGroup,
     pub light: Rgba,
     pub dark: Rgba,
 }
 
-const fn swatch(color: PaletteColor, name: &'static str, group: SwatchGroup, light: u32, dark: u32) -> Swatch {
-    Swatch { color, name, group, light: hex(light), dark: hex(dark) }
+const fn entry(color: PaletteColor, name: &'static str, group: PaletteGroup, light: u32, dark: u32) -> PaletteEntry {
+    PaletteEntry { color, name, group, light: hex(light), dark: hex(dark) }
 }
 
 const fn hex(value: u32) -> Rgba {
@@ -107,30 +107,30 @@ const fn hex(value: u32) -> Rgba {
 }
 
 use PaletteColor as P;
-use SwatchGroup::{Soft, Solid};
+use PaletteGroup::{Soft, Solid};
 
 /// The palette, in picker order. Solid light fills are Milanote's element colours (docs/research/milanote.md).
 /// ponytail: the dark fills and the seven soft tones are my call, until a design pass on the dark theme.
-pub const PALETTE: [Swatch; 19] = [
-    swatch(P::Blue, "blue", Solid, 0x4EBAFD, 0x1A6CA3),
-    swatch(P::Cobalt, "cobalt", Solid, 0x5882F8, 0x3355C4),
-    swatch(P::Teal, "teal", Solid, 0x62DBC8, 0x1D7A6C),
-    swatch(P::Green, "green", Solid, 0x7CD651, 0x3D7A22),
-    swatch(P::Yellow, "yellow", Solid, 0xFFD14D, 0x8A6A0F),
-    swatch(P::Orange, "orange", Solid, 0xFF8D48, 0xA84B12),
-    swatch(P::Red, "red", Solid, 0xFF5757, 0xB02A2A),
-    swatch(P::Pink, "pink", Solid, 0xFF6ED4, 0xA23383),
-    swatch(P::Purple, "purple", Solid, 0xAD6FFF, 0x6B37B8),
-    swatch(P::Brown, "brown", Solid, 0xCA896F, 0x7D4F3D),
-    swatch(P::Charcoal, "charcoal", Solid, 0x5F6672, 0x4A505A),
-    swatch(P::Grey, "grey", Solid, 0xBBBEC3, 0x6B6F77),
-    swatch(P::White, "white", Soft, 0xFFFFFF, 0x27272A),
-    swatch(P::Paper, "paper", Soft, 0xF7F7F8, 0x2E2E33),
-    swatch(P::Mist, "mist", Soft, 0xE4E6E8, 0x3F3F46),
-    swatch(P::Butter, "butter", Soft, 0xFFF4C2, 0x4A4220),
-    swatch(P::Mint, "mint", Soft, 0xDDF5E3, 0x1F3D2A),
-    swatch(P::Sky, "sky", Soft, 0xDCEEFF, 0x1E3550),
-    swatch(P::Blush, "blush", Soft, 0xFDE2E4, 0x4A2328),
+pub const PALETTE: [PaletteEntry; 19] = [
+    entry(P::Blue, "blue", Solid, 0x4EBAFD, 0x1A6CA3),
+    entry(P::Cobalt, "cobalt", Solid, 0x5882F8, 0x3355C4),
+    entry(P::Teal, "teal", Solid, 0x62DBC8, 0x1D7A6C),
+    entry(P::Green, "green", Solid, 0x7CD651, 0x3D7A22),
+    entry(P::Yellow, "yellow", Solid, 0xFFD14D, 0x8A6A0F),
+    entry(P::Orange, "orange", Solid, 0xFF8D48, 0xA84B12),
+    entry(P::Red, "red", Solid, 0xFF5757, 0xB02A2A),
+    entry(P::Pink, "pink", Solid, 0xFF6ED4, 0xA23383),
+    entry(P::Purple, "purple", Solid, 0xAD6FFF, 0x6B37B8),
+    entry(P::Brown, "brown", Solid, 0xCA896F, 0x7D4F3D),
+    entry(P::Charcoal, "charcoal", Solid, 0x5F6672, 0x4A505A),
+    entry(P::Grey, "grey", Solid, 0xBBBEC3, 0x6B6F77),
+    entry(P::White, "white", Soft, 0xFFFFFF, 0x27272A),
+    entry(P::Paper, "paper", Soft, 0xF7F7F8, 0x2E2E33),
+    entry(P::Mist, "mist", Soft, 0xE4E6E8, 0x3F3F46),
+    entry(P::Butter, "butter", Soft, 0xFFF4C2, 0x4A4220),
+    entry(P::Mint, "mint", Soft, 0xDDF5E3, 0x1F3D2A),
+    entry(P::Sky, "sky", Soft, 0xDCEEFF, 0x1E3550),
+    entry(P::Blush, "blush", Soft, 0xFDE2E4, 0x4A2328),
 ];
 
 /// The six text colours offered in the text toolbar (DR6.3). Any palette colour or HEX is accepted in the source.
@@ -141,23 +141,23 @@ pub const HIGHLIGHT_COLORS: [PaletteColor; 6] = [P::Yellow, P::Green, P::Blue, P
 pub const DEFAULT_HIGHLIGHT: PaletteColor = P::Yellow;
 
 impl PaletteColor {
-    pub fn swatch(self) -> &'static Swatch {
-        PALETTE.iter().find(|swatch| swatch.color == self).expect("every PaletteColor has a PALETTE entry")
+    pub fn entry(self) -> &'static PaletteEntry {
+        PALETTE.iter().find(|entry| entry.color == self).expect("every PaletteColor has a PALETTE entry")
     }
 
     pub fn name(self) -> &'static str {
-        self.swatch().name
+        self.entry().name
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
-        PALETTE.iter().find(|swatch| swatch.name == name).map(|swatch| swatch.color)
+        PALETTE.iter().find(|entry| entry.name == name).map(|entry| entry.color)
     }
 
     pub fn fill(self, theme: Theme) -> Rgba {
-        let swatch = self.swatch();
+        let entry = self.entry();
         match theme {
-            Theme::Light => swatch.light,
-            Theme::Dark => swatch.dark,
+            Theme::Light => entry.light,
+            Theme::Dark => entry.dark,
         }
     }
 }
@@ -223,37 +223,37 @@ mod tests {
 
     #[test]
     fn the_palette_has_twelve_solid_colours_and_seven_soft_tones() {
-        let solid = PALETTE.iter().filter(|swatch| swatch.group == SwatchGroup::Solid).count();
-        let soft = PALETTE.iter().filter(|swatch| swatch.group == SwatchGroup::Soft).count();
+        let solid = PALETTE.iter().filter(|entry| entry.group == PaletteGroup::Solid).count();
+        let soft = PALETTE.iter().filter(|entry| entry.group == PaletteGroup::Soft).count();
         assert_eq!((solid, soft), (12, 7));
     }
 
     #[test]
     fn every_palette_colour_has_a_unique_name_that_reads_back() {
-        for swatch in PALETTE {
-            assert_eq!(PaletteColor::from_name(swatch.name), Some(swatch.color));
-            assert_eq!(swatch.color.name(), swatch.name);
+        for entry in PALETTE {
+            assert_eq!(PaletteColor::from_name(entry.name), Some(entry.color));
+            assert_eq!(entry.color.name(), entry.name);
         }
     }
 
     #[test]
     fn text_on_any_palette_fill_reaches_four_and_a_half_to_one_in_both_themes() {
-        for swatch in PALETTE {
+        for entry in PALETTE {
             for theme in THEMES {
-                let fill = swatch.color.fill(theme);
+                let fill = entry.color.fill(theme);
                 let ratio = contrast(text_on(fill), fill);
-                assert!(ratio >= MIN_TEXT_CONTRAST, "{} {theme:?}: {ratio:.2}", swatch.name);
+                assert!(ratio >= MIN_TEXT_CONTRAST, "{} {theme:?}: {ratio:.2}", entry.name);
             }
         }
     }
 
     #[test]
     fn coloured_text_is_readable_on_the_theme_background_for_every_palette_colour() {
-        for swatch in PALETTE {
+        for entry in PALETTE {
             for theme in THEMES {
-                let ink = readable(swatch.color.fill(theme), theme.background());
+                let ink = readable(entry.color.fill(theme), theme.background());
                 let ratio = contrast(ink, theme.background());
-                assert!(ratio >= MIN_TEXT_CONTRAST, "{} {theme:?}: {ratio:.2}", swatch.name);
+                assert!(ratio >= MIN_TEXT_CONTRAST, "{} {theme:?}: {ratio:.2}", entry.name);
             }
         }
     }
@@ -275,11 +275,11 @@ mod tests {
 
     #[test]
     fn theme_text_stays_readable_on_every_highlight() {
-        for swatch in PALETTE {
+        for entry in PALETTE {
             for theme in THEMES {
-                let fill = highlight_fill(ColorRef::Palette { name: swatch.color }, theme, &[]);
+                let fill = highlight_fill(ColorRef::Palette { name: entry.color }, theme, &[]);
                 let ratio = contrast(theme.text(), fill);
-                assert!(ratio >= MIN_TEXT_CONTRAST, "{} {theme:?}: {ratio:.2}", swatch.name);
+                assert!(ratio >= MIN_TEXT_CONTRAST, "{} {theme:?}: {ratio:.2}", entry.name);
             }
         }
     }
