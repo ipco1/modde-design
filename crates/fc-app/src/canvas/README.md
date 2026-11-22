@@ -12,7 +12,10 @@ Every model change still goes through `app.dispatch(Command)` (MCP parity skill)
 | `drag.rs` | `Drag` and its begin / update / end per kind of drag (move, marquee, resize, rotate, create, connect) |
 | `create.rs` | Creating items from tools and menus (`ItemCreate`, `BoardCreate`, `PathCreate`), the pen path |
 | `menu.rs` | Context menu: selection sections, then add sections |
-| `links.rs` | Link geometry and drawing |
+| `links.rs` | Drawing links (routes from `fc_core::link::route`, styles, heads, labels), link hit test, link inspector |
+| `connectors.rs` | Side handles on hover that drag into a line; a selected line's end, bend and add-bend handles |
+| `draw_mode.rs` | The Draw tool: pens, erasers, the draw bar, the session (one undo step), where strokes go |
+| `ink.rs` | Painting ink strokes (pressure, highlighter, point decimation) |
 | `items.rs` | Paints items back to front through their cards, story marks, applies content sizes |
 | `overlays.rs` | Selection outlines, drag previews, pen preview, empty-board hint |
 | `handles.rs` | Resize / rotate / connect handles (positions shared by drawing and grabbing) |

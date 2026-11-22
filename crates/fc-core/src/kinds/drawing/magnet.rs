@@ -116,7 +116,9 @@ pub(crate) fn follow(doc: &mut Document, stuck: StuckDrawings) {
         return;
     }
     for entry in &stuck.0 {
-        let Some(target_now) = doc.item(entry.target).map(|item| item.transform) else { continue };
+        let Some(target) = doc.item(entry.target) else { continue };
+        let target_now = target.transform;
+        let resize = if is_stretched_with(&target.kind) { Resize::Stretch } else { Resize::KeepCorner };
         if target_now == entry.target_before {
             continue;
         }
@@ -124,21 +126,41 @@ pub(crate) fn follow(doc: &mut Document, stuck: StuckDrawings) {
         if drawing.transform != entry.drawing_before {
             continue;
         }
-        carry(drawing, &entry.target_before, &target_now);
+        carry(drawing, &entry.target_before, &target_now, resize);
     }
     for entry in &stuck.0 {
         keep_above(doc, entry.drawing, entry.target);
     }
 }
 
-/// Moves `drawing` the way its item went from `before` to `now`. A resize stretches the strokes along the
-/// item's axes.
+/// What a stuck drawing does when its item changes size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Resize {
+    /// The strokes stretch with the item: images and shapes, whose content scales (DR5.17.6).
+    Stretch,
+    /// The drawing keeps its size and its place from the item's top-left corner: cards whose size follows their
+    /// text (a note that grows while you type doesn't squash the drawing on it).
+    KeepCorner,
+}
+
+/// Whether drawings stuck to an item of this kind stretch when it is resized.
+fn is_stretched_with(kind: &ItemKind) -> bool {
+    matches!(kind, ItemKind::Media { .. } | ItemKind::ImageStack(_) | ItemKind::Rect { .. })
+        || matches!(kind, ItemKind::Ellipse | ItemKind::Path { .. })
+}
+
+/// Moves `drawing` the way its item went from `before` to `now`.
 // ponytail: the stretch assumes the drawing isn't turned relative to its item (the usual case); a turned
 // drawing on a resized card stretches along its own axes instead.
-fn carry(drawing: &mut Item, before: &Transform, now: &Transform) {
-    let stretch = v2(now.size.x / before.size.x.max(1e-3), now.size.y / before.size.y.max(1e-3));
+fn carry(drawing: &mut Item, before: &Transform, now: &Transform, resize: Resize) {
     let local = before.world_to_local(drawing.transform.pos);
-    drawing.transform.pos = now.local_to_world(v2(local.x * stretch.x, local.y * stretch.y));
+    let stretch = match resize {
+        Resize::Stretch => v2(now.size.x / before.size.x.max(1e-3), now.size.y / before.size.y.max(1e-3)),
+        Resize::KeepCorner => v2(1.0, 1.0),
+    };
+    let from_corner = local + before.size * 0.5;
+    let new_local = v2(from_corner.x * stretch.x, from_corner.y * stretch.y) - now.size * 0.5;
+    drawing.transform.pos = now.local_to_world(new_local);
     drawing.transform.rotation += now.rotation - before.rotation;
     drawing.transform.scale *= now.scale / before.scale.max(1e-4);
     if stretch == v2(1.0, 1.0) {
@@ -182,7 +204,7 @@ mod tests {
 
     fn board_with_a_card_and_a_stuck_drawing() -> (Document, Id, Id) {
         let mut doc = Document::default();
-        let card = doc.add_item(ItemKind::Note { text: String::new() }, v2(0.0, 0.0), v2(200.0, 100.0));
+        let card = doc.add_item(ItemKind::Rect { radius: 0.0 }, v2(0.0, 0.0), v2(200.0, 100.0));
         let drawing = Drawing { attached_to: Some(card), ..Default::default() };
         let drawing = doc.add_item(ItemKind::Drawing(drawing), v2(50.0, 0.0), v2(20.0, 20.0));
         (doc, card, drawing)
@@ -199,6 +221,19 @@ mod tests {
         let carried = doc.item(drawing).unwrap().transform;
         assert_eq!(carried.pos, v2(200.0, 10.0), "keeps its place on the card, stretched with it");
         assert_eq!(carried.size, v2(40.0, 20.0));
+    }
+
+    #[test]
+    fn a_drawing_on_a_note_that_grows_keeps_its_size_and_its_place_from_the_top_left() {
+        let (mut doc, card, drawing) = board_with_a_card_and_a_stuck_drawing();
+        doc.item_mut(card).unwrap().kind = ItemKind::Note { text: String::new() };
+        let stuck = StuckDrawings::before(&doc);
+        let grown = doc.item_mut(card).unwrap();
+        grown.transform.pos = v2(0.0, 50.0);
+        grown.transform.size = v2(200.0, 200.0);
+        follow(&mut doc, stuck);
+        let carried = doc.item(drawing).unwrap().transform;
+        assert_eq!((carried.pos, carried.size), (v2(50.0, 0.0), v2(20.0, 20.0)));
     }
 
     #[test]
