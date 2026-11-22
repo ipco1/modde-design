@@ -1129,6 +1129,8 @@ version = "0.1.0"
 dependencies = [
  "fc-core",
  "fc-net",
+ "fontdb",
+ "image",
  "schemars",
  "serde",
  "serde_json",
