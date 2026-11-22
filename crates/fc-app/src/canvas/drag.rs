@@ -348,6 +348,9 @@ pub fn end(app: &mut FrankApp, point: V2) {
 /// Walls were already re-stacked by the move commands.
 fn end_move(app: &mut FrankApp, origins: &[(Id, V2)], point: V2) {
     let mut cards: Vec<Id> = origins.iter().map(|(id, _)| *id).collect();
+    if cards::drop_ticket_cards(app, &cards, point) {
+        return;
+    }
     let has_wall = cards.iter().any(|id| wall::is_wall(&app.doc, *id));
     if has_wall {
         return;

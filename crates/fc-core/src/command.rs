@@ -990,6 +990,7 @@ pub fn default_size(kind: &ItemKind) -> V2 {
         ItemKind::Todo(_) => v2(260.0, 160.0),
         ItemKind::Table(_) => v2(480.0, 240.0),
         ItemKind::Kanban(_) => v2(720.0, 400.0),
+        ItemKind::Ticket(_) => kinds::kanban::TICKET_CARD_SIZE,
         ItemKind::Drawing(_) => v2(120.0, 120.0),
         ItemKind::Comment(_) => v2(280.0, 160.0),
         ItemKind::Audio(_) => v2(280.0, 96.0),
@@ -1166,6 +1167,10 @@ fn check_references(ws: &Workspace, cmd: &Command) -> Result<(), CommandError> {
                 check_people(kanban.assignees().collect())?;
                 let labels: Vec<LabelId> = kanban.tickets.iter().flat_map(|t| t.labels.iter().copied()).collect();
                 check_labels(create.board, &labels)
+            }
+            ItemKind::Ticket(ticket) => {
+                check_people(ticket.assignees.clone())?;
+                check_labels(create.board, &ticket.labels)
             }
             _ => Ok(()),
         },

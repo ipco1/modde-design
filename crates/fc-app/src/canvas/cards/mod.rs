@@ -28,6 +28,7 @@ mod text;
 mod todo;
 mod wall;
 
+pub use kanban::drop_ticket_cards;
 pub use wall::{MIN_WALL_WIDTH, is_wall_item};
 /// An entry of a card's `ADD` slice.
 pub use super::menu::AddEntry;
@@ -82,6 +83,7 @@ pub fn card(kind: &ItemKind) -> &'static dyn Card {
         ItemKind::Todo(_) => &todo::TodoCard,
         ItemKind::Table(_) => &table::TableCard,
         ItemKind::Kanban(_) => &kanban::KanbanCard,
+        ItemKind::Ticket(_) => &kanban::TicketCard,
         ItemKind::Drawing(_) => &drawing::DrawingCard,
         ItemKind::Comment(_) => &comment::CommentCard,
         ItemKind::Audio(_) => &audio::AudioCard,
@@ -159,7 +161,6 @@ pub enum DoubleClick {
 }
 
 /// One frame of editing a part of a card (`Card::edit_part`).
-#[expect(dead_code, reason = "read by the cards that edit their parts (to-do, table, kanban) once they are built")]
 pub struct PartEdit<'a> {
     pub item: &'a Item,
     pub board: BoardId,
@@ -173,6 +174,8 @@ pub struct PartEdit<'a> {
     pub is_loaded: bool,
     /// Commands for this frame's changes. The canvas dispatches them after `edit_part` returns.
     pub commands: &'a mut Vec<Command>,
+    /// For the project's labels, colours and people.
+    pub ws: &'a Workspace,
 }
 
 /// What every card can read and write while the frame paints items.
