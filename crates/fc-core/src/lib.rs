@@ -7,6 +7,8 @@ pub mod arrange;
 pub mod assets;
 pub mod author;
 pub mod board;
+pub mod board_icon;
+pub mod board_info;
 pub mod board_settings;
 pub mod color;
 pub mod command;

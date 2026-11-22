@@ -131,6 +131,10 @@ pub enum ItemKind {
     Wall { title: String },
     /// Mood board: a card that opens a nested board or folder.
     BoardRef { board: Id },
+    /// A card that points at a board that lives somewhere else (DR2.4). It opens that board and shows its name,
+    /// icon and summary; it reads as broken once the board is deleted. Unlike `BoardRef`, it doesn't make the board
+    /// a child of this one.
+    BoardShortcut { board: Id },
     /// Long text shown as a compact card and edited in a large editor (spec "Document", DR5.3).
     /// Called a page because a board's content is already a `Document`.
     Page(Page),
@@ -174,6 +178,7 @@ impl ItemKind {
             ItemKind::Media { media: MediaKind::Video, .. } => "Video",
             ItemKind::Wall { .. } => "Wall",
             ItemKind::BoardRef { .. } => "Board",
+            ItemKind::BoardShortcut { .. } => "Board shortcut",
             ItemKind::Page(_) => "Page",
             ItemKind::Bookmark(bookmark) if bookmark.embed.is_some() => "Web video",
             ItemKind::Bookmark(_) => "Link",
@@ -234,6 +239,7 @@ impl ItemKind {
             // ponytail: every new card kind starts as a white v3 card; phase 2 tunes each kind.
             ItemKind::Media { .. }
             | ItemKind::BoardRef { .. }
+            | ItemKind::BoardShortcut { .. }
             | ItemKind::Page(_)
             | ItemKind::Bookmark(_)
             | ItemKind::Map(_)

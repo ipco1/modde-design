@@ -96,7 +96,8 @@ pub(crate) fn prepare_new(kind: &mut ItemKind, stamp: &Stamp) -> Result<(), Comm
         | ItemKind::Path { .. }
         | ItemKind::Media { .. }
         | ItemKind::Wall { .. }
-        | ItemKind::BoardRef { .. } => Ok(()),
+        | ItemKind::BoardRef { .. }
+        | ItemKind::BoardShortcut { .. } => Ok(()),
     }
 }
 
