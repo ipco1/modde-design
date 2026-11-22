@@ -18,7 +18,7 @@ use crate::shortcuts::{Binding, Keys, Scope, command, command_shift};
 use crate::tool::Tool;
 use crate::{
     boards, breadcrumb, canvas, clipboard, dashboard, demo, image_viewer, import, inspector, page_editor, projects,
-    remote, shortcuts, story, theme, toolbar, web,
+    remote, resume, shortcuts, story, theme, toolbar, web,
 };
 use eframe::egui::{self, Key};
 use fc_core::{
@@ -77,7 +77,6 @@ pub struct FrankApp {
     pub projects_ui: projects::ProjectsState,
     pub import_ui: import::ImportState,
     pub web: web::WebState,
-    #[expect(dead_code, reason = "empty until phase 2 fills the area; its entry reads it")]
     pub dashboard_ui: dashboard::DashboardState,
     pub boards_ui: boards::BoardsState,
     pub clipboard_ui: clipboard::ClipboardState,
@@ -142,6 +141,7 @@ impl FrankApp {
         // Normalize walls of files written by older builds (derived layout, not a user action).
         fc_core::wall::layout(&mut app.doc);
         app.has_uncommitted_changes = true;
+        resume::start(&mut app);
         app
     }
 
@@ -334,6 +334,9 @@ impl eframe::App for FrankApp {
                 .show(ui, |ui| inspector::show(self, ui));
         }
         egui::CentralPanel::no_frame().show(ui, |ui| {
+            if dashboard::covers_canvas(self, ui) {
+                return;
+            }
             canvas::show(self, ui);
             let rect = self.canvas.rect;
             breadcrumb::show(self, ui, rect);

@@ -1,0 +1,301 @@
+//! Reopens each project where the user left it (DR1.2) and keeps the list of recently opened boards (DR1.4.4).
+//!
+//! The data is `fc_core::view_state` for the local person, in `<root>/view-state.json`. It is view state, not
+//! content: no command, no undo. At startup [`start`] opens the board the user had open last, with its camera, and
+//! the cameras of the other boards are handed to the canvas once the window has its real size. Every frame
+//! [`track`] notices board changes and camera moves; at most once per [`SAVE_DELAY`] it writes the file on a
+//! worker thread, so the UI thread never waits on the disk.
+//!
+//! MCP: `view_state_read` reads the same file; `board_open` and `view_set` take an agent where the user left off.
+
+use crate::app::FrankApp;
+use crate::canvas::{CanvasState, Camera};
+use eframe::egui;
+use fc_core::author::unix_ms_now;
+use fc_core::ids::PersonId;
+use fc_core::view_state::{self, BoardCamera, Recent, ViewState};
+use fc_core::{BoardId, Id};
+use std::path::PathBuf;
+use std::sync::mpsc::{self, Sender};
+use std::time::{Duration, Instant};
+
+/// How long after a change the file is written; changes in between are written together.
+const SAVE_DELAY: Duration = Duration::from_secs(1);
+/// Frames during which the restored startup camera is applied again, while the window settles to its real size.
+const SETTLE_FRAMES: u8 = 10;
+/// Zoom limits of a restored camera (the canvas camera's limits).
+const MIN_ZOOM: f32 = 0.05;
+const MAX_ZOOM: f32 = 8.0;
+
+/// What resuming remembers between frames. Lives in `DashboardState::resume`.
+#[derive(Default)]
+pub struct ResumeState {
+    state: ViewState,
+    /// The camera of the board opened at startup, applied again for `settle_frames` frames.
+    startup_camera: Option<BoardCamera>,
+    settle_frames: u8,
+    /// The saved cameras of other boards were given to the canvas (needs the settled canvas size).
+    has_seeded_cameras: bool,
+    /// The board seen last frame, to notice when another one opens.
+    last_board: Option<BoardId>,
+    /// The camera seen last frame (board, offset, zoom, canvas size), to notice a move.
+    last_camera: Option<(BoardId, [f32; 2], f32, [f32; 2])>,
+    /// When the pending change gets written. `None` = nothing to write.
+    save_at: Option<Instant>,
+    last_written: String,
+    writer: Option<Sender<String>>,
+}
+
+/// Loads the view state and opens the board the user left open, with its camera. Called once from `FrankApp::new`.
+pub fn start(app: &mut FrankApp) {
+    let mut state = ViewState::load(&app.root);
+    state.prune(&app.ws);
+    let person = state.person(PersonId::LOCAL).cloned().unwrap_or_default();
+    if let Some(project) = person.last_project.filter(|project| app.ws.projects.contains(project)) {
+        app.open_board(person.resume_board(&app.ws, project));
+    }
+    if let Some(camera) = person.camera(app.current).filter(is_valid) {
+        app.canvas.startup_frames = 0;
+        app.canvas.fit_requested = false;
+        apply_camera(&mut app.canvas, camera);
+        app.dashboard_ui.resume.startup_camera = Some(camera);
+        app.dashboard_ui.resume.settle_frames = SETTLE_FRAMES;
+    }
+    let resume = &mut app.dashboard_ui.resume;
+    resume.last_written = state.to_json();
+    resume.state = state;
+    resume.last_board = Some(app.current);
+}
+
+/// Follows board changes and camera moves and saves them. Called once per frame, after the canvas.
+pub fn track(app: &mut FrankApp, ctx: &egui::Context) {
+    settle_startup_camera(app, ctx);
+    seed_cameras(app);
+    note_board_change(app);
+    note_camera_move(app);
+    save_when_due(app, ctx);
+}
+
+/// Opens `project` where the user left it: its last board (which restores that board's camera), or its root.
+pub fn open_project(app: &mut FrankApp, project: BoardId) {
+    let board = match app.dashboard_ui.resume.state.person(PersonId::LOCAL) {
+        Some(person) => person.resume_board(&app.ws, project),
+        None => project,
+    };
+    app.open_board(board);
+}
+
+/// Records that the large editor opened a document (a page item), for the dashboard's Recent row.
+#[expect(dead_code, reason = "the page editor calls it once it opens pages (request for the lead, DR5.3)")]
+pub fn note_document_opened(app: &mut FrankApp, board: BoardId, item: Id) {
+    let resume = &mut app.dashboard_ui.resume;
+    resume.state.person_mut(PersonId::LOCAL).record_document(board, item, unix_ms_now());
+    resume.save_at.get_or_insert_with(|| Instant::now() + SAVE_DELAY);
+}
+
+/// The local person's recent boards and documents, newest first.
+pub fn recent(app: &FrankApp) -> &[Recent] {
+    app.dashboard_ui.resume.state.person(PersonId::LOCAL).map_or(&[], |person| person.recent.as_slice())
+}
+
+/// The local person's view state, if any was recorded.
+#[cfg(test)]
+pub fn person(app: &FrankApp) -> Option<&fc_core::view_state::PersonView> {
+    app.dashboard_ui.resume.state.person(PersonId::LOCAL)
+}
+
+fn is_valid(camera: &BoardCamera) -> bool {
+    camera.center.x.is_finite() && camera.center.y.is_finite() && camera.zoom.is_finite() && camera.zoom > 0.0
+}
+
+fn apply_camera(canvas: &mut CanvasState, camera: BoardCamera) {
+    let rect = canvas.rect;
+    canvas.cam.zoom = camera.zoom.clamp(MIN_ZOOM, MAX_ZOOM);
+    canvas.cam.center_on(rect, camera.center);
+}
+
+/// A canvas camera as a saved camera: the world point at the centre of the canvas, and the zoom.
+fn board_camera(board: BoardId, camera: Camera, canvas_rect: egui::Rect) -> BoardCamera {
+    let center = camera.to_world(canvas_rect, canvas_rect.center());
+    BoardCamera { board, center, zoom: camera.zoom }
+}
+
+/// Keeps the startup camera in place while the window settles, unless the user already moves the view.
+fn settle_startup_camera(app: &mut FrankApp, ctx: &egui::Context) {
+    let resume = &mut app.dashboard_ui.resume;
+    let Some(camera) = resume.startup_camera else { return };
+    let is_user_moving = ctx.input(|input| input.pointer.any_down() || input.smooth_scroll_delta != egui::Vec2::ZERO);
+    if resume.settle_frames == 0 || is_user_moving {
+        resume.startup_camera = None;
+        resume.settle_frames = 0;
+        return;
+    }
+    resume.settle_frames -= 1;
+    apply_camera(&mut app.canvas, camera);
+}
+
+/// Gives the canvas the saved cameras of the other boards, once its size is settled.
+fn seed_cameras(app: &mut FrankApp) {
+    let resume = &mut app.dashboard_ui.resume;
+    let is_settled = app.canvas.startup_frames == 0 && resume.startup_camera.is_none();
+    if resume.has_seeded_cameras || !is_settled {
+        return;
+    }
+    resume.has_seeded_cameras = true;
+    let Some(person) = resume.state.person(PersonId::LOCAL) else { return };
+    let rect = app.canvas.rect;
+    for saved in person.cameras.iter().filter(|saved| saved.board != app.current && is_valid(saved)) {
+        let mut camera = app.canvas.cam;
+        camera.zoom = saved.zoom.clamp(MIN_ZOOM, MAX_ZOOM);
+        camera.center_on(rect, saved.center);
+        app.canvas.cameras.entry(saved.board).or_insert(camera);
+    }
+}
+
+fn note_board_change(app: &mut FrankApp) {
+    let resume = &mut app.dashboard_ui.resume;
+    if resume.last_board == Some(app.current) {
+        return;
+    }
+    resume.last_board = Some(app.current);
+    let project = app.ws.project_of(app.current);
+    resume.state.person_mut(PersonId::LOCAL).record_open(project, app.current, unix_ms_now());
+    resume.save_at.get_or_insert_with(|| Instant::now() + SAVE_DELAY);
+}
+
+fn note_camera_move(app: &mut FrankApp) {
+    let cam = app.canvas.cam;
+    let size = app.canvas.rect.size();
+    let seen = (app.current, [cam.offset.x, cam.offset.y], cam.zoom, [size.x, size.y]);
+    let resume = &mut app.dashboard_ui.resume;
+    if resume.last_camera == Some(seen) {
+        return;
+    }
+    let is_first_frame = resume.last_camera.is_none();
+    resume.last_camera = Some(seen);
+    if !is_first_frame {
+        resume.save_at.get_or_insert_with(|| Instant::now() + SAVE_DELAY);
+    }
+}
+
+/// Writes the view state when its delay is over; until then asks for one repaint at that time.
+fn save_when_due(app: &mut FrankApp, ctx: &egui::Context) {
+    let Some(save_at) = app.dashboard_ui.resume.save_at else { return };
+    let now = Instant::now();
+    if now < save_at {
+        ctx.request_repaint_after(save_at - now);
+        return;
+    }
+    let rect = app.canvas.rect;
+    let current = board_camera(app.current, app.canvas.cam, rect);
+    let resume = &mut app.dashboard_ui.resume;
+    resume.save_at = None;
+    let person = resume.state.person_mut(PersonId::LOCAL);
+    for (board, camera) in &app.canvas.cameras {
+        if *board != app.current {
+            person.set_camera(board_camera(*board, *camera, rect));
+        }
+    }
+    person.set_camera(current);
+    resume.state.prune(&app.ws);
+    let json = resume.state.to_json();
+    if json == resume.last_written {
+        return;
+    }
+    if resume.writer.is_none() {
+        resume.writer = spawn_writer(app.root.clone());
+    }
+    let Some(writer) = &resume.writer else { return };
+    if writer.send(json.clone()).is_ok() {
+        resume.last_written = json;
+    }
+}
+
+/// A thread that writes the newest view state it receives. It ends when the app drops the sender.
+// ponytail: a write still queued when the app quits is lost (at most `SAVE_DELAY` of camera moves).
+fn spawn_writer(root: PathBuf) -> Option<Sender<String>> {
+    let (sender, receiver) = mpsc::channel::<String>();
+    let spawned = std::thread::Builder::new().name("fc-view-state".into()).spawn(move || {
+        while let Ok(mut json) = receiver.recv() {
+            // Only the newest state matters.
+            while let Ok(newer) = receiver.try_recv() {
+                json = newer;
+            }
+            // The project folder appears with the first save of the workspace; until then there is nowhere to write.
+            if let Err(e) = view_state::write(&root, &json)
+                && e.kind() != std::io::ErrorKind::NotFound
+            {
+                eprintln!("frankencanvas: could not save {}: {e}", view_state::VIEW_STATE_FILE);
+            }
+        }
+    });
+    match spawned {
+        Ok(_) => Some(sender),
+        Err(e) => {
+            eprintln!("frankencanvas: no thread to save the view state: {e}");
+            None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fc_core::{BoardKind, Command, V2, command, v2};
+
+    fn temp_root(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("fc-resume-test-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    /// A saved workspace with a project "Manor" holding "Cellar", and the app that has it open.
+    fn manor(root: &std::path::Path) -> (BoardId, BoardId) {
+        let mut ws = fc_core::Workspace::default();
+        let manor = ws.add_project("Manor");
+        let cellar = ws.add_child(manor, "Cellar", BoardKind::Board, V2::ZERO).unwrap();
+        fc_core::project::save(root, &ws).unwrap();
+        (manor, cellar)
+    }
+
+    #[test]
+    fn the_app_starts_on_the_board_and_camera_the_user_left() {
+        let root = temp_root("start");
+        let (manor, cellar) = manor(&root);
+        let mut state = ViewState::default();
+        let person = state.person_mut(PersonId::LOCAL);
+        person.record_open(manor, cellar, 1);
+        person.set_camera(BoardCamera { board: cellar, center: v2(500.0, 300.0), zoom: 2.0 });
+        view_state::write(&root, &state.to_json()).unwrap();
+
+        let app = FrankApp::new(Some(root.clone()));
+
+        assert_eq!(app.current, cellar, "`FrankApp::new` resumes");
+        assert_eq!(app.canvas.cam.zoom, 2.0);
+        let center = app.canvas.cam.to_world(app.canvas.rect, app.canvas.rect.center());
+        assert!((center.x - 500.0).abs() < 0.01 && (center.y - 300.0).abs() < 0.01, "{center:?}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn opening_a_project_goes_back_to_its_last_board() {
+        let root = temp_root("open");
+        let (manor, cellar) = manor(&root);
+        let mut app = FrankApp::new(Some(root.clone()));
+        let ctx = egui::Context::default();
+        let lighthouse = app.dispatch(Command::ProjectCreate(command::ProjectCreate { name: "Lighthouse".into() }));
+        let lighthouse = lighthouse.unwrap().boards[0];
+        app.open_board(cellar);
+        track(&mut app, &ctx);
+        app.open_board(lighthouse);
+        track(&mut app, &ctx);
+
+        open_project(&mut app, manor);
+
+        assert_eq!(app.current, cellar);
+        let recent: Vec<BoardId> = recent(&app).iter().map(|entry| entry.target.board()).collect();
+        assert_eq!(recent, vec![lighthouse, cellar]);
+        assert_eq!(person(&app).and_then(|person| person.last_project), Some(lighthouse));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}

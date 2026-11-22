@@ -58,7 +58,7 @@ pub fn paint(painter: &Painter, media: &mut MediaCache, rect: Rect, shown: &Show
 }
 
 /// The plain icon of a board or a folder.
-fn kind_icon(kind: BoardKind) -> Icon {
+pub fn kind_icon(kind: BoardKind) -> Icon {
     match kind {
         BoardKind::Board => Icon::SquaresFour,
         BoardKind::Folder => Icon::FolderSimple,

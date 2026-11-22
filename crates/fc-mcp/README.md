@@ -111,7 +111,10 @@ It takes the same `mcpServers` block. Live mode needs Unix sockets, so on Window
 | `link_create`, `link_update`, `link_delete` | Connect tool, link label, delete a link |
 | `line_create`, `link_style` | Line tool with free ends; line style, routing, width, colour, arrowheads, anchors |
 | `key_set`, `key_remove` | Motion keyframes (the Motion UI is parked) |
-| `project_update` | Project settings: description, cover, status |
+| `project_update` | Project details dialog or the new project dialog: description, cover, status; the status menu; dragging a project to another kanban column on the dashboard |
+| `project_duplicate` | "Duplicate project" in a project's menu (dashboard or sidebar): boards, items, colours, fonts and labels with fresh ids, no comment cards, no history |
+| `project_list` | Open the projects dashboard (Ctrl+Shift+H): every project with status, cover, owner, last change and counts, filtered by status and sorted like the table |
+| `view_state_read` | Where the user left each project (last board, camera per board) and the dashboard's Recent row |
 | `project_color_create`, `project_color_update` | Add a project colour (Brand colours), rename or change it |
 | `project_font_create` | Add a project font |
 | `board_update` | Board settings: icon, colour, background, grid, snap, start zoom |

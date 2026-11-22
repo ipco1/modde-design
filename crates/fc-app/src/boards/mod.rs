@@ -7,7 +7,7 @@
 //! `app.open_board`. Code that has no `&mut FrankApp` (the inspector, the project tree) asks with [`request`].
 
 mod history;
-mod icon;
+pub mod icon;
 mod library;
 mod picker;
 mod settings;

@@ -1,0 +1,83 @@
+//! The project tools behind the projects dashboard (DR1), called over MCP. Their rules are tested in fc-core
+//! (`project_info.rs`, `project_copy.rs`, `project_dashboard.rs`, `view_state.rs`).
+
+mod common;
+
+use common::Session;
+use fc_core::ids::PersonId;
+use fc_core::view_state::{BoardCamera, ViewState};
+use fc_core::v2;
+use fc_mcp::Server;
+use serde_json::{Value, json};
+
+#[test]
+fn project_duplicate_copies_the_boards_and_returns_the_new_project_first() {
+    let mut session = Session::new();
+    let manor = session.project();
+    let cellar = session.ok("board_create", json!({ "parent": manor, "name": "Cellar" }))["boards"][0].clone();
+    let note = session.create(cellar.as_u64().unwrap(), json!({ "Note": { "text": "bones" } }));
+
+    let outcome = session.ok("project_duplicate", json!({ "project": manor, "name": "Manor B" }));
+
+    let copy = outcome["boards"][0].as_u64().unwrap();
+    let copied_cellar = outcome["boards"][1].as_u64().unwrap();
+    let tree = session.ok("workspace_tree", json!({}));
+    let projects: Vec<(u64, &str)> = tree["result"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|node| (node["id"].as_u64().unwrap(), node["name"].as_str().unwrap()))
+        .collect();
+    assert_eq!(projects, vec![(manor, "Manor"), (copy, "Manor B")]);
+    assert_eq!(tree["result"][1]["children"][0]["id"], json!(copied_cellar));
+    assert!(matches!(session.item(copied_cellar, note).kind, fc_core::ItemKind::Note { text } if text == "bones"));
+    assert_eq!(session.item_count(copied_cellar), 1);
+    let error = session.fail("project_duplicate", json!({ "project": copied_cellar }));
+    assert!(error.contains("not a project"), "{error}");
+}
+
+#[test]
+fn project_list_filters_by_status_and_sorts_like_the_dashboard() {
+    let mut session = Session::new();
+    let manor = session.project();
+    session.ok("project_create", json!({ "name": "Attic" }));
+    session.ok("project_update", json!({ "project": manor, "status": "in_progress" }));
+
+    let by_name = session.ok("project_list", json!({ "sort": "name" }));
+    let names: Vec<&str> = by_name["result"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect();
+    assert_eq!(names, vec!["Attic", "Manor"]);
+
+    let in_progress = session.ok("project_list", json!({ "statuses": ["in_progress"] }));
+    let ids: Vec<u64> = in_progress["result"].as_array().unwrap().iter().map(|p| p["id"].as_u64().unwrap()).collect();
+    assert_eq!(ids, vec![manor]);
+}
+
+/// Calls a tool that must succeed on an offline server and returns its `structuredContent`.
+fn call_ok(server: &mut Server, name: &str, args: Value) -> Value {
+    let params = json!({ "name": name, "arguments": args });
+    let message = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params });
+    let reply = server.handle(message).expect("a reply");
+    assert_eq!(reply["result"]["isError"], false, "{name}: {reply}");
+    reply["result"]["structuredContent"].clone()
+}
+
+#[test]
+fn view_state_read_returns_where_the_user_left_each_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut server = Server::new(dir.path().to_owned(), true);
+    let empty = call_ok(&mut server, "view_state_read", json!({}));
+    assert_eq!(empty["projects"], json!([]), "nothing saved yet");
+
+    let manor = 7;
+    let mut state = ViewState::default();
+    let local = state.person_mut(PersonId::LOCAL);
+    local.record_open(manor, manor, 5);
+    local.set_camera(BoardCamera { board: manor, center: v2(100.0, 50.0), zoom: 0.5 });
+    fc_core::view_state::write(dir.path(), &state.to_json()).unwrap();
+
+    let read = call_ok(&mut server, "view_state_read", json!({}));
+    assert_eq!(read["last_project"], json!(manor));
+    assert_eq!(read["projects"][0]["last_board"], json!(manor));
+    assert_eq!(read["cameras"][0]["zoom"], json!(0.5));
+    assert_eq!(read["recent"][0]["target"], json!({ "type": "board", "board": manor }));
+}

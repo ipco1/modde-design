@@ -27,6 +27,8 @@ pub mod origin;
 pub mod patch;
 pub mod place;
 pub mod project;
+mod project_copy;
+pub mod project_dashboard;
 pub mod project_info;
 pub mod query;
 pub mod remote;
@@ -34,6 +36,7 @@ pub mod richtext;
 pub mod select;
 pub mod svg;
 pub mod video;
+pub mod view_state;
 pub mod wall;
 pub mod workspace;
 
