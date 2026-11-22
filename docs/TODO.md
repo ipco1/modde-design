@@ -80,21 +80,29 @@ Status comes from reading the code, not from running the app.
 - [ ] 1.3 Deleting sends to the trash instead of removing for good
 
 ### DR1 Projects and entering Draft
-- [x] **DR1.1 Create a project** (P0 · M+S): name; description and cover through `project_update` (F1); [ ] UI
-  - [ ] DR1.1.1 Create from a template (needs DR9)
+- [x] **DR1.1 Create a project** (P0 · M+S): name; description and cover through `project_update` (F1); new project
+  dialog with name, description, status and cover, from the sidebar "+" and the dashboard (A1)
+  - [~] DR1.1.1 Create from a template: hook only in `dashboard::create_project` (needs DR9)
   - [x] DR1.1.2 An agent creates a project (`project_create`); [ ] behind a permission (DR16.6)
-- [ ] **DR1.2 Reopen a project where you left it** (P0 · New): last mode, last board, camera per board, per user.
+- [x] **DR1.2 Reopen a project where you left it** (P0 · New): last project, last board per project and camera per
+  board for the local person in `view-state.json`, restored at startup and when a project opens; `view_state_read`
+  (A1). Mode is stored (only Draft exists). [ ] per user for real once accounts exist (DR10)
   Rule: switching mode doesn't reload the project
-- [~] **DR1.3 Project status** (P1 · S): Backlog, To-Do, In Progress, Completed: data, `project_update`, shown in
-  `workspace_tree` (F1); [ ] UI
-- [ ] **DR1.4 Projects dashboard** (P1 · S)
-  - [ ] DR1.4.1 Thumbnails: the cover or an automatic thumbnail of the root board
-  - [ ] DR1.4.2 Table: name, status, owner, last change; sortable
-  - [ ] DR1.4.3 Kanban by status; dragging a project changes its status
-  - [ ] DR1.4.4 Recent projects, boards and documents
-  - [ ] DR1.4.5 Filter by status
-- [ ] **DR1.5 Duplicate a project** (P1 · S): boards, items and assets. Rule: not members, sharing, comments or history
-- [~] **DR1.6 Delete a project** (P0 · M+S): deletes for good; [ ] to the trash (DR11.4), owner only
+- [x] **DR1.3 Project status** (P1 · S): Backlog, To-Do, In Progress, Completed: data, `project_update`, shown in
+  `workspace_tree` (F1); status in the project details dialog, the project menu (sidebar and dashboard) and the
+  kanban (A1)
+- [x] **DR1.4 Projects dashboard** (P1 · S): Ctrl+Shift+H or the house button; `project_list` (A1)
+  - [x] DR1.4.1 Thumbnails: the cover or an automatic thumbnail of the root board (drawn from its cards, capped;
+    [ ] swap in DR2's cached board thumbnail)
+  - [x] DR1.4.2 Table: name, status, owner, last change; sortable
+  - [x] DR1.4.3 Kanban by status; dragging a project changes its status
+  - [~] DR1.4.4 Recent projects, boards and documents: boards done; documents once the page editor calls
+    `resume::note_document_opened` (DR5.3)
+  - [x] DR1.4.5 Filter by status
+- [x] **DR1.5 Duplicate a project** (P1 · S): boards, items and assets. Rule: not members, sharing, comments or history.
+  `project_duplicate`: fresh board, colour, font, label and synced ids, internal links point at the copy (A1)
+- [~] **DR1.6 Delete a project** (P0 · M+S): deletes for good, with a confirmation, from the sidebar and the dashboard;
+  undo brings it back; [ ] to the trash (DR11.4), owner only (DR10)
 
 ### DR2 Boards and hierarchy
 - [x] **DR2.1 Root board** (P0 · M): a normal canvas, not a separate panel

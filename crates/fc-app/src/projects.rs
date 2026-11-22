@@ -3,7 +3,6 @@
 //! header, search, a "Projects" section with a count, and one expandable tree per project
 //! with tree guide lines and a card count per board (storyflow-so.md §2 "Sections").
 //!
-//! OWNER: agent `projects-nav` (this file + breadcrumb.rs).
 //! Every workspace change is a `fc_core::Command` sent with `app.dispatch(..)` (MCP parity);
 //! navigate with `app.open_board(id)`.
 //!
