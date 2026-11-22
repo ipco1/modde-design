@@ -23,6 +23,7 @@ mod menu;
 mod overlays;
 mod paint;
 mod pointer;
+mod snap;
 #[cfg(test)]
 mod tests;
 

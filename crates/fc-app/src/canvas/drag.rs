@@ -6,7 +6,7 @@ use super::cards;
 use super::create::{TextItem, add_board, add_wall, create_item, create_text_item, pen_add_point};
 use super::handles::{HANDLE_GRAB_SLOP, HANDLE_RADIUS, angle, handles, is_resizable, is_rotatable};
 use super::hit::hit;
-use super::{Field, emit};
+use super::{Field, emit, snap};
 use crate::app::FrankApp;
 use crate::tool::Tool;
 use eframe::egui::{Pos2, Rect};
@@ -219,6 +219,14 @@ fn update_move(
             delta.x = 0.0;
         }
     }
+    // The first dragged item snaps; the others keep their place relative to it. Unsnapped, delta stays exact.
+    if let Some((_, lead_origin)) = origins.first() {
+        let unsnapped = *lead_origin + delta;
+        let snapped = snap::snap_point(app, unsnapped);
+        if snapped != unsnapped {
+            delta = snapped - *lead_origin;
+        }
+    }
     let moves: Vec<command::ItemPos> =
         origins.iter().map(|(id, origin)| command::ItemPos { item: *id, pos: *origin + delta }).collect();
     let moved_wall = origins.iter().any(|(id, _)| wall::is_wall(&app.doc, *id));
@@ -251,7 +259,7 @@ fn update_resize(
         let ratio = original.size.x / original.size.y.max(1e-3);
         size = if size.x / size.y.max(1e-3) > ratio { v2(size.y * ratio, size.y) } else { v2(size.x, size.x / ratio) };
     }
-    size = size.max(v2(MIN_RESIZE, MIN_RESIZE));
+    size = snap::snap_size(app, size).max(v2(MIN_RESIZE, MIN_RESIZE));
     if matches!(original_kind, ItemKind::Wall { .. }) {
         size.x = size.x.max(cards::MIN_WALL_WIDTH);
     }
