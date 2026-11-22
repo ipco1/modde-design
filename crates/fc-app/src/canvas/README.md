@@ -15,7 +15,7 @@ Every model change still goes through `app.dispatch(Command)` (MCP parity skill)
 | `scrollbars.rs` | Scrollbars along the right and bottom edges |
 | `view_menu.rs` | The context menu's background section (select all, placeholder, background, view toggles) |
 | `pointer.rs` | Cursor per tool, clicks (Shift/Ctrl toggles), double-clicks, right-click, a tool dropped from the toolbar |
-| `drag.rs` | `Drag` and its begin / update / end per kind of drag (move, marquee, lasso, resize, scale a selection, rotate, create, connect); drop on a wall or a board card |
+| `drag.rs` | `Drag` and its begin / update / end per kind of drag (move, marquee, lasso, resize, scale a selection, rotate, create, connect); drop on a wall, a board card or a kanban column (`cards::drop_ticket_cards`) |
 | `create.rs` | Creating items from tools and menus (`ItemCreate`, `BoardCreate`, `PathCreate`, `PlaceNext`): `place_with_tool` for a click, a key at the pointer or a toolbar drop, the ghost preview, the pen path |
 | `select.rs` | Selection rules: toggle, the area rule (marquee and lasso touch), Ctrl+A or a wall's cards |
 | `selection_keys.rs` | Keys on the selection: Ctrl+A, Shift/Ctrl+Enter (create next), arrow nudge |

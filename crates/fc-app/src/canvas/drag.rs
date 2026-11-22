@@ -466,6 +466,9 @@ fn end_move(app: &mut FrankApp, origins: &[(Id, V2)], point: V2, board_drop: Opt
         move_into_board_card(app, cards, card);
         return;
     }
+    if cards::drop_ticket_cards(app, &cards, point) {
+        return;
+    }
     let has_wall = cards.iter().any(|id| wall::is_wall(&app.doc, *id));
     if has_wall {
         super::arrange_menu::after_wall_drop(app, &cards);

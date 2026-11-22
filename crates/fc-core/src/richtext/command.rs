@@ -60,11 +60,13 @@ impl RichTextCommand {
     }
 }
 
-/// The rich text an item kind shows as its main text: a note's or heading's text, a page's content.
+/// The rich text an item kind shows as its main text: a note's or heading's text, a page's content, a ticket
+/// card's description.
 pub fn rich_text(kind: &ItemKind) -> Option<&str> {
     match kind {
         ItemKind::Note { text } | ItemKind::Text { text, .. } => Some(text),
         ItemKind::Page(page) => Some(&page.content),
+        ItemKind::Ticket(ticket) => Some(&ticket.description),
         _ => None,
     }
 }
@@ -73,6 +75,7 @@ fn rich_text_mut(kind: &mut ItemKind) -> Option<&mut String> {
     match kind {
         ItemKind::Note { text } | ItemKind::Text { text, .. } => Some(text),
         ItemKind::Page(page) => Some(&mut page.content),
+        ItemKind::Ticket(ticket) => Some(&mut ticket.description),
         _ => None,
     }
 }

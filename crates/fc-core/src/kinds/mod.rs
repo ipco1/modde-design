@@ -84,6 +84,7 @@ pub(crate) fn prepare_new(kind: &mut ItemKind, stamp: &Stamp) -> Result<(), Comm
         ItemKind::Todo(list) => list.prepare_new(),
         ItemKind::Table(table) => table.prepare_new(),
         ItemKind::Kanban(kanban) => kanban.prepare_new(),
+        ItemKind::Ticket(ticket) => ticket.check(),
         ItemKind::Drawing(drawing) => drawing.check(),
         ItemKind::Comment(thread) => {
             thread.prepare_new(stamp);

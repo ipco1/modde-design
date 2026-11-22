@@ -156,6 +156,8 @@ pub enum ItemKind {
     Table(Table),
     /// Columns of tickets (DR5.15).
     Kanban(Kanban),
+    /// One kanban ticket on its own, as a card (DR5.15.3).
+    Ticket(crate::kinds::Ticket),
     /// Freehand strokes (DR5.17).
     Drawing(Drawing),
     /// A comment thread as its own card (DR5.18).
@@ -190,6 +192,7 @@ impl ItemKind {
             ItemKind::Todo(_) => "To-do",
             ItemKind::Table(_) => "Table",
             ItemKind::Kanban(_) => "Kanban",
+            ItemKind::Ticket(_) => "Ticket",
             ItemKind::Drawing(_) => "Drawing",
             ItemKind::Comment(_) => "Comment",
             ItemKind::Audio(_) => "Audio",
@@ -250,6 +253,7 @@ impl ItemKind {
             | ItemKind::Todo(_)
             | ItemKind::Table(_)
             | ItemKind::Kanban(_)
+            | ItemKind::Ticket(_)
             | ItemKind::Comment(_)
             | ItemKind::Audio(_) => Style {
                 fill: Rgba::rgb(255, 255, 255),

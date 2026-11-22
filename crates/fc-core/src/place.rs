@@ -152,7 +152,9 @@ pub enum ResizeRule {
 /// The resize rule of a kind.
 pub fn resize_rule(kind: &ItemKind) -> ResizeRule {
     match kind {
-        ItemKind::Note { .. } | ItemKind::Wall { .. } => ResizeRule::WidthOnly,
+        ItemKind::Note { .. } | ItemKind::Wall { .. } | ItemKind::Ticket(_) => ResizeRule::WidthOnly,
+        // A kanban's height follows its tallest column.
+        ItemKind::Kanban(_) => ResizeRule::WidthOnly,
         ItemKind::Text { .. } => ResizeRule::ScalesContent,
         ItemKind::Media { .. } | ItemKind::ImageStack(_) => ResizeRule::KeepAspect,
         ItemKind::Scene { .. }
@@ -169,7 +171,6 @@ pub fn resize_rule(kind: &ItemKind) -> ResizeRule {
         | ItemKind::Font(_)
         | ItemKind::Todo(_)
         | ItemKind::Table(_)
-        | ItemKind::Kanban(_)
         | ItemKind::Drawing(_)
         | ItemKind::Comment(_)
         | ItemKind::Audio(_) => ResizeRule::Free,
@@ -290,6 +291,7 @@ fn blank_like(kind: &ItemKind) -> Result<ItemKind, CommandError> {
         ItemKind::Todo(_) => ItemKind::Todo(Default::default()),
         ItemKind::Table(_) => ItemKind::Table(Default::default()),
         ItemKind::Kanban(_) => ItemKind::Kanban(Default::default()),
+        ItemKind::Ticket(_) => ItemKind::Ticket(Default::default()),
         ItemKind::Drawing(_) => ItemKind::Drawing(Default::default()),
         ItemKind::Comment(_) => ItemKind::Comment(Default::default()),
         ItemKind::BoardRef { .. }

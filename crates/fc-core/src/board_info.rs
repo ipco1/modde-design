@@ -56,6 +56,7 @@ fn summary_bucket(item: &Item) -> Option<fn(&mut BoardSummary) -> &mut usize> {
         | ItemKind::Todo(_)
         | ItemKind::Table(_)
         | ItemKind::Kanban(_)
+        | ItemKind::Ticket(_)
         | ItemKind::Comment(_) => |summary| &mut summary.cards,
     };
     Some(bucket)

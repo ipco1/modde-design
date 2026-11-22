@@ -159,6 +159,43 @@ fn kanban_tools_edit_columns_and_tickets() {
 }
 
 #[test]
+fn kanban_tickets_are_pulled_out_as_cards_edited_and_put_back() {
+    let mut session = Session::new();
+    let board = session.project();
+    let kanban = session.create(board, json!({ "Kanban": {
+        "columns": [{ "name": "To do" }, { "name": "Done" }],
+        "tickets": [{ "column": 0, "title": "Cast" }],
+    } }));
+    let data = kind(&session, board, kanban);
+    let (cast, done) = (data["tickets"][0]["id"].clone(), data["columns"][1]["id"].clone());
+    let detach = json!({ "board": board, "item": kanban, "ticket": cast, "pos": { "x": 800, "y": 40 } });
+    let card = session.ok("kanban_ticket_detach", detach)["items"][0].as_u64().unwrap();
+    assert_eq!(kind(&session, board, card)["title"], "Cast");
+    assert_eq!(kind(&session, board, kanban)["tickets"], json!([]));
+
+    session.ok("kanban_ticket_update", json!({ "board": board, "item": card, "title": "Cast the ghost" }));
+    let attach = json!({ "board": board, "item": kanban, "card": card, "column": done });
+    session.ok("kanban_ticket_attach", attach);
+    let tickets = kind(&session, board, kanban)["tickets"].clone();
+    assert_eq!((&tickets[0]["title"], &tickets[0]["column"]), (&json!("Cast the ghost"), &done), "{tickets}");
+    assert_eq!(session.item_count(board), 1, "the card is gone");
+
+    let standalone = session.create(board, json!({ "Ticket": { "title": "Fog" } }));
+    assert_eq!(kind(&session, board, standalone)["title"], "Fog");
+}
+
+#[test]
+fn a_ticket_cards_description_is_read_and_ticked_with_the_rich_text_tools() {
+    let mut session = Session::new();
+    let board = session.project();
+    let card = session.create(board, json!({ "Ticket": { "title": "Fog", "description": "Props\n- [ ] dry ice" } }));
+    let read = session.ok("rich_text_read", json!({ "board": board, "item": card }));
+    assert_eq!(read["lines"][1]["kind"], "check", "{read}");
+    session.ok("rich_text_check_toggle", json!({ "board": board, "item": card, "line": 1 }));
+    assert_eq!(kind(&session, board, card)["description"], "Props\n- [x] dry ice");
+}
+
+#[test]
 fn drawing_tools_add_and_erase_strokes_and_attach() {
     let mut session = Session::new();
     let board = session.project();
