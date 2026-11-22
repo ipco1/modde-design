@@ -10,6 +10,12 @@
 //!   through `richtext::escape_plain` once: `5*3*2` stays those characters instead of turning italic. Pages, tasks,
 //!   tickets and comments were Markdown already in version 2 and stay as they are.
 //!
+//! Version 3 → 4:
+//! - An image's credit moves from `image.origin` (a tagged `{"source": "url" | "image_bank" | "video_frame"}`) to
+//!   the item's `origin`, the one credit every kind has, unless the item has one already. The same happens to the
+//!   images inside an image stack. A `video_frame` credit is dropped: the frame keeps its link to the video, and no
+//!   version wrote one except through a tool call.
+//!
 //! Files that already have the current version skip the JSON pass. Each step runs on files older than it.
 
 use crate::model::Document;
@@ -19,7 +25,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 /// The first version that needs no migration.
-const CURRENT: u32 = 3;
+const CURRENT: u32 = crate::model::FILE_VERSION;
 
 /// Only the version, read before deciding how to parse the rest.
 #[derive(Deserialize)]
@@ -67,6 +73,60 @@ fn migrate_document(doc: &mut Value, version: u32) {
     }
     if version < 3 {
         document_v2_to_v3(doc);
+    }
+    if version < 4 {
+        document_v3_to_v4(doc);
+    }
+}
+
+fn document_v3_to_v4(doc: &mut Value) {
+    let Some(items) = doc.get_mut("items").and_then(Value::as_array_mut) else { return };
+    for item in items {
+        move_image_credit(item);
+        let stack = item.get_mut("kind").and_then(|kind| kind.get_mut("ImageStack"));
+        if let Some(images) = stack.and_then(|stack| stack.get_mut("images")).and_then(Value::as_array_mut) {
+            images.iter_mut().for_each(move_image_credit);
+        }
+    }
+}
+
+/// Moves `image.origin` of an item (or a stacked image) to its `origin`, and drops `image` when nothing is left.
+fn move_image_credit(holder: &mut Value) {
+    let Some(fields) = holder.as_object_mut() else { return };
+    let Some(image) = fields.get_mut("image").and_then(Value::as_object_mut) else { return };
+    let Some(old) = image.remove("origin") else { return };
+    if image.is_empty() {
+        fields.remove("image");
+    }
+    let has_origin = fields.get("origin").is_some_and(|origin| !origin.is_null());
+    if let Some(origin) = origin_of_image_credit(&old)
+        && !has_origin
+    {
+        fields.insert("origin".into(), origin);
+    }
+}
+
+/// The item `origin` for a version 3 image credit, `None` for a video frame or an unknown source.
+fn origin_of_image_credit(old: &Value) -> Option<Value> {
+    let text = |key: &str| old.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
+    match old.get("source").and_then(Value::as_str)? {
+        "url" => {
+            let url = text("url");
+            let site = crate::kinds::bookmark::domain_of(&url);
+            Some(serde_json::json!({ "url": url, "site": site }))
+        }
+        "image_bank" => {
+            let mut origin = serde_json::json!({
+                "url": text("page_url"),
+                "site": text("provider"),
+                "author": text("author"),
+            });
+            if let Some(author_url) = old.get("author_url").filter(|value| value.is_string()) {
+                origin["author_url"] = author_url.clone();
+            }
+            Some(origin)
+        }
+        _ => None,
     }
 }
 
@@ -202,10 +262,59 @@ mod tests {
     }
 
     #[test]
-    fn a_version_3_file_is_not_escaped_again() {
+    fn a_current_file_is_not_escaped_again() {
         let ws = Workspace::from_json(VERSION_2).unwrap();
         let again = Workspace::from_json(&ws.to_json()).unwrap();
         assert_eq!(again, ws);
+    }
+
+    /// A `workspace.json` as version 3 wrote it: Markdown notes, an image bank credit and a crop in `image`, and a
+    /// stacked image credited to a web address.
+    const VERSION_3: &str = r##"{
+      "version": 3,
+      "boards": { "1": { "id": 1, "name": "Manor", "kind": "Board", "parent": null, "doc": {
+        "version": 3,
+        "items": [
+          { "id": 1, "name": "Note 1", "kind": { "Note": { "text": "**bold**" } },
+            "transform": { "pos": { "x": 0, "y": 0 }, "size": { "x": 220, "y": 120 }, "rotation": 0, "scale": 1, "opacity": 1 },
+            "style": { "fill": [255,255,255,255], "stroke": [0,0,0,0], "stroke_width": 0, "text_color": [24,24,27,255] } },
+          { "id": 2, "name": "fog.png", "kind": { "Media": { "asset": "ab.png", "media": "Image" } },
+            "image": { "crop": { "x": 0, "y": 0, "width": 0.5, "height": 0.5 },
+                       "origin": { "source": "image_bank", "provider": "Pexels", "author": "Ana",
+                                   "page_url": "https://www.pexels.com/photo/1" } },
+            "transform": { "pos": { "x": 400, "y": 0 }, "size": { "x": 280, "y": 210 }, "rotation": 0, "scale": 1, "opacity": 1 },
+            "style": { "fill": [255,255,255,255], "stroke": [0,0,0,0], "stroke_width": 0, "text_color": [24,24,27,255] } },
+          { "id": 3, "name": "Stack", "kind": { "ImageStack": { "images": [
+              { "asset": "cd.png", "media": "Image", "size": { "x": 100, "y": 80 },
+                "image": { "origin": { "source": "url", "url": "https://www.example.com/cd.png" } } },
+              { "asset": "ef.png", "media": "Image", "size": { "x": 100, "y": 80 },
+                "image": { "origin": { "source": "video_frame", "video": "v.mp4", "time_ms": 1000 } } } ] } },
+            "transform": { "pos": { "x": 800, "y": 0 }, "size": { "x": 100, "y": 80 }, "rotation": 0, "scale": 1, "opacity": 1 },
+            "style": { "fill": [255,255,255,255], "stroke": [0,0,0,0], "stroke_width": 0, "text_color": [24,24,27,255] } }
+        ],
+        "links": [],
+        "timeline": { "duration": 5.0, "fps": 30.0, "looping": true, "tracks": [] },
+        "next_id": 4 } } },
+      "projects": [1],
+      "next_id": 2
+    }"##;
+
+    #[test]
+    fn a_version_3_image_credit_becomes_the_items_origin() {
+        let ws = Workspace::from_json(VERSION_3).unwrap();
+        assert_eq!(ws.version, CURRENT);
+        assert_eq!(text_of(&ws, 1), "**bold**", "version 3 Markdown is not escaped again");
+        let doc = &ws.board(1).unwrap().doc;
+        let image = doc.item(2).unwrap();
+        let origin = image.origin.as_ref().unwrap();
+        assert_eq!(origin.attribution(), "Ana · Pexels");
+        assert_eq!(origin.link(), Some("https://www.pexels.com/photo/1"));
+        assert!(image.image.as_ref().unwrap().crop.is_some(), "the crop stays");
+        let ItemKind::ImageStack(stack) = &doc.item(3).unwrap().kind else { panic!("not a stack") };
+        assert_eq!(stack.images[0].origin.as_ref().map(|origin| origin.site.as_str()), Some("example.com"));
+        assert_eq!(stack.images[0].image, None, "an emptied `image` is dropped");
+        assert_eq!(stack.images[1].origin, None, "a video frame credit is dropped");
+        assert_eq!(Workspace::from_json(&ws.to_json()).unwrap(), ws);
     }
 
     #[test]

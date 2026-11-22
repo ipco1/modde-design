@@ -114,6 +114,8 @@ struct Shown {
     asset: AssetId,
     media: MediaKind,
     edits: Option<ImageEdits>,
+    /// Where the picture came from (`Item::origin`, or the stacked image's).
+    origin: Option<fc_core::origin::Origin>,
     name: String,
     caption: String,
     /// Images in the stack (1 for a single card).
@@ -246,6 +248,7 @@ fn shown(app: &FrankApp, target: Target) -> Option<Shown> {
             asset: asset.clone(),
             media: *media,
             edits: item.image.clone(),
+            origin: item.origin.clone(),
             name: item.name.clone(),
             caption: item.caption.clone(),
             count: 1,
@@ -257,6 +260,7 @@ fn shown(app: &FrankApp, target: Target) -> Option<Shown> {
                 asset: image.asset.clone(),
                 media: image.media,
                 edits: image.image.clone(),
+                origin: image.origin.clone(),
                 name: image.name.clone(),
                 caption: image.caption.clone(),
                 count: stack.images.len(),
@@ -671,7 +675,7 @@ fn button(ui: &mut egui::Ui, icon: Icon, tooltip: &str) -> bool {
 
 /// The caption and the credit, or the crop tool's ratios and buttons. Returns where the bar is, if it shows.
 fn bottom_bar(app: &mut FrankApp, ui: &mut egui::Ui, screen: Rect, viewer: &mut Viewer, shown: &Shown) -> Option<Rect> {
-    let credit = shown.edits.as_ref().and_then(|edits| edits.origin.clone());
+    let credit = shown.origin.clone();
     let has_text = !shown.caption.is_empty() || credit.is_some();
     if viewer.crop.is_none() && !has_text {
         return None;

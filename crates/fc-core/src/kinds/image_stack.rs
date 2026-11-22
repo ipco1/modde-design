@@ -11,6 +11,7 @@ use crate::assets::{AssetId, MediaKind};
 use crate::command::{CommandError, Outcome};
 use crate::math::{V2, v2};
 use crate::model::{Document, Id, Item, ItemKind};
+use crate::origin::Origin;
 use crate::wall;
 use crate::workspace::BoardId;
 use schemars::JsonSchema;
@@ -37,9 +38,12 @@ pub struct StackImage {
     pub name: String,
     #[serde(default)]
     pub caption: String,
-    /// The card's crop, adjustments and origin (`Item::image`).
+    /// The card's crop and adjustments (`Item::image`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<ImageEdits>,
+    /// Where the card's picture came from (`Item::origin`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Origin>,
 }
 
 impl ImageStack {
@@ -69,6 +73,7 @@ impl StackImage {
             name: item.name.clone(),
             caption: item.caption.clone(),
             image: item.image.clone(),
+            origin: item.origin.clone(),
         }
     }
 
@@ -81,6 +86,7 @@ impl StackImage {
             }
             card.caption = self.caption;
             card.image = self.image;
+            card.origin = self.origin;
         }
         id
     }
@@ -285,6 +291,7 @@ mod tests {
         let b = image(&mut doc, "b.png", 200.0);
         let crop = Crop { x: 0.0, y: 0.0, width: 0.5, height: 0.5 };
         doc.item_mut(a).unwrap().image = Some(ImageEdits { crop: Some(crop), ..Default::default() });
+        doc.item_mut(a).unwrap().origin = Some(Origin::of_url("https://example.com/a.png"));
         let stack = create(&mut doc, &ImageStackCreate { board: 1, items: vec![b, a] }).unwrap().items[0];
         assert_eq!(doc.items.len(), 1);
         assert_eq!(doc.item(stack).unwrap().transform.pos, v2(200.0, 0.0));
@@ -294,6 +301,7 @@ mod tests {
         let second = doc.item(cards[1]).unwrap();
         assert_eq!(second.caption, "a.png caption");
         assert_eq!(second.image.as_ref().unwrap().crop, Some(crop), "the crop comes back too");
+        assert_eq!(second.origin.as_ref().map(|origin| origin.site.as_str()), Some("example.com"), "and the credit");
         assert_eq!(second.transform.pos.x, 200.0 + 100.0 + SPLIT_GAP);
     }
 

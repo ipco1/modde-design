@@ -9,8 +9,11 @@ use super::media::caption_commands;
 use crate::icons::{self, Icon};
 use crate::image_viewer::{self, ViewerRequest};
 use eframe::egui;
-use fc_core::kinds::image::{ADJUST_LIMIT, ImageAdjust, ImageOriginSet};
-use fc_core::kinds::{Adjust, ImageCommand, ImageOrigin};
+use fc_core::command::ItemUpdate;
+use fc_core::kinds::bookmark::domain_of;
+use fc_core::kinds::image::{ADJUST_LIMIT, ImageAdjust};
+use fc_core::kinds::{Adjust, ImageCommand};
+use fc_core::origin::Origin;
 use fc_core::{BoardId, Command, Id, Item, ItemKind, MediaKind};
 
 /// Width of the credit fields (points).
@@ -26,7 +29,7 @@ pub fn show(ui: &mut egui::Ui, item: &Item, board: BoardId, edits: &mut Vec<Comm
         edits.extend(caption_commands(board, item, caption));
     }
     file_actions(ui, item, board, *media);
-    let origin = item.image.as_ref().and_then(|image| image.origin.clone());
+    let origin = item.origin.clone();
     ui.add_space(4.0);
     credit(ui, board, item.id, origin, edits);
     if *media != MediaKind::Video {
@@ -59,10 +62,13 @@ fn file_actions(ui: &mut egui::Ui, item: &Item, board: BoardId, media: MediaKind
     });
 }
 
-/// Where the picture came from, editable: uploaded, a web address or an image bank with its credit.
-/// A source picked in the list but not filled in yet waits in egui's memory until a field is committed.
-fn credit(ui: &mut egui::Ui, board: BoardId, item: Id, origin: Option<ImageOrigin>, edits: &mut Vec<Command>) {
-    let set = |origin: Option<ImageOrigin>| Command::Image(ImageCommand::OriginSet(ImageOriginSet { board, item, origin }));
+/// Where the picture came from, editable: uploaded, a web address or an image bank with its credit. It is the item's
+/// `origin` (`item_update`), the same field a download from a URL fills. A source picked in the list but not filled
+/// in yet waits in egui's memory until a field is committed.
+fn credit(ui: &mut egui::Ui, board: BoardId, item: Id, origin: Option<Origin>, edits: &mut Vec<Command>) {
+    let set = |origin: Option<Origin>| {
+        Command::ItemUpdate(ItemUpdate { board, item, origin: Some(origin), ..Default::default() })
+    };
     if let Some(origin) = &origin {
         let line = origin.attribution();
         match origin.link() {
@@ -93,14 +99,11 @@ fn credit(ui: &mut egui::Ui, board: BoardId, item: Id, origin: Option<ImageOrigi
     }
     let committed = match picked {
         Source::Url => {
-            let url = match &origin {
-                Some(ImageOrigin::Url { url }) => url.clone(),
-                _ => String::new(),
-            };
-            committed_text(ui, draft_id(item, "url"), &url, "https://…").map(|url| ImageOrigin::Url { url })
+            let url = origin.as_ref().map(|origin| origin.url.clone()).unwrap_or_default();
+            committed_text(ui, draft_id(item, "url"), &url, "https://…").map(|url| Origin::of_url(&url))
         }
         Source::ImageBank => bank_fields(ui, item, origin.as_ref()),
-        Source::Upload | Source::VideoFrame => None,
+        Source::Upload => None,
     };
     if let Some(origin) = committed {
         ui.data_mut(|data| data.remove::<Source>(pending_id));
@@ -109,33 +112,21 @@ fn credit(ui: &mut egui::Ui, board: BoardId, item: Id, origin: Option<ImageOrigi
 }
 
 /// The image bank's name, the author and the picture's page. Returns the whole origin when one field changed.
-fn bank_fields(ui: &mut egui::Ui, item: Id, origin: Option<&ImageOrigin>) -> Option<ImageOrigin> {
-    let (mut provider, mut author, mut page) = match origin {
-        Some(ImageOrigin::ImageBank { provider, author, page_url, .. }) => {
-            (provider.clone(), author.clone(), page_url.clone().unwrap_or_default())
-        }
-        _ => (String::new(), String::new(), String::new()),
-    };
-    let author_url = match origin {
-        Some(ImageOrigin::ImageBank { author_url, .. }) => author_url.clone(),
-        _ => None,
-    };
+fn bank_fields(ui: &mut egui::Ui, item: Id, origin: Option<&Origin>) -> Option<Origin> {
+    let mut credit = origin.cloned().unwrap_or_default();
     let mut is_changed = false;
-    for (key, value, hint) in [("provider", &mut provider, "Bank, such as Pexels"), ("author", &mut author, "Author")] {
+    let fields = [
+        ("provider", &mut credit.site, "Bank, such as Pexels"),
+        ("author", &mut credit.author, "Author"),
+        ("page", &mut credit.url, "Picture page (https://…)"),
+    ];
+    for (key, value, hint) in fields {
         if let Some(text) = committed_text(ui, draft_id(item, key), value, hint) {
-            *value = text;
+            *value = text.trim().to_owned();
             is_changed = true;
         }
     }
-    if let Some(text) = committed_text(ui, draft_id(item, "page"), &page, "Picture page (https://…)") {
-        page = text;
-        is_changed = true;
-    }
-    if !is_changed {
-        return None;
-    }
-    let page_url = Some(page).filter(|url| !url.trim().is_empty());
-    Some(ImageOrigin::ImageBank { provider, author, author_url, page_url })
+    if is_changed { Some(credit) } else { None }
 }
 
 /// The source choices of the credit section.
@@ -144,16 +135,18 @@ enum Source {
     Upload,
     Url,
     ImageBank,
-    VideoFrame,
 }
 
 impl Source {
-    fn of(origin: Option<&ImageOrigin>) -> Source {
-        match origin {
-            None => Source::Upload,
-            Some(ImageOrigin::Url { .. }) => Source::Url,
-            Some(ImageOrigin::ImageBank { .. }) => Source::ImageBank,
-            Some(ImageOrigin::VideoFrame { .. }) => Source::VideoFrame,
+    /// A credit with an author, an author page or a site name of its own is an image bank's; one named after its
+    /// URL's host is a plain web address.
+    fn of(origin: Option<&Origin>) -> Source {
+        let Some(origin) = origin else { return Source::Upload };
+        let is_named_after_host = origin.site.is_empty() || origin.site == domain_of(&origin.url);
+        if origin.author.is_empty() && origin.author_url.is_none() && is_named_after_host {
+            Source::Url
+        } else {
+            Source::ImageBank
         }
     }
 
@@ -162,7 +155,6 @@ impl Source {
             Source::Upload => "Uploaded",
             Source::Url => "Web address",
             Source::ImageBank => "Image bank",
-            Source::VideoFrame => "Video frame",
         }
     }
 }

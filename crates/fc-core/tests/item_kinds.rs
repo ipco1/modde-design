@@ -52,6 +52,7 @@ fn every_kind(color: ColorId, font: FontId) -> Vec<ItemKind> {
                 name: "a.png".into(),
                 caption: String::new(),
                 image: None,
+                origin: None,
             }],
         }),
         ItemKind::Swatch(Swatch { color, format: ColorFormat::Rgb, style: SwatchStyle::Chip }),

@@ -120,8 +120,9 @@ fn send_replace(app: &mut FrankApp, target: Target, imported: ImportedAsset) {
         return;
     }
     let source_size = imported.size.map(|(width, height)| [width, height]);
-    let replace =
-        ImageReplace { board: target.board, item: target.item, asset: imported.id, media: imported.kind, source_size };
+    let (board, item) = (target.board, target.item);
+    // An uploaded file has no origin; the old file's origin goes with it.
+    let replace = ImageReplace { board, item, asset: imported.id, media: imported.kind, source_size, origin: None };
     // A refusal (a video for an image card) reaches the status line through `dispatch`.
     let _ = app.dispatch(Command::Image(ImageCommand::Replace(replace)));
 }

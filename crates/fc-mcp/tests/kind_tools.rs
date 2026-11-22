@@ -286,10 +286,11 @@ fn image_tools_crop_adjust_credit_and_replace_a_card() {
 
     session.ok("image_adjust", json!({ "board": board, "item": image, "saturation": -100 }));
     assert_eq!(session.item(board, image).image.unwrap().adjust.saturation, -100);
-    let origin = json!({ "source": "image_bank", "provider": "Pexels", "author": "Ana" });
-    session.ok("image_origin_set", json!({ "board": board, "item": image, "origin": origin }));
+    // The credit is the item's origin, set like any item field.
+    let origin = json!({ "site": "Pexels", "author": "Ana" });
+    session.ok("item_update", json!({ "board": board, "item": image, "origin": origin }));
     let info = session.ok("image_info", json!({ "board": board, "item": image }));
-    assert_eq!(info["files"][0]["attribution"], "Photo by Ana on Pexels");
+    assert_eq!(info["files"][0]["attribution"], "Ana · Pexels");
     assert_eq!(info["files"][0]["source_size"], json!([400, 200]));
     assert!(info["files"][0]["path"].as_str().unwrap().ends_with(".png"));
 
@@ -300,6 +301,7 @@ fn image_tools_crop_adjust_credit_and_replace_a_card() {
     let item = session.item(board, image);
     assert_eq!(item.transform.size.y, item.transform.size.x * 2.0, "the card takes the new file's shape");
     assert_eq!(item.image.unwrap().crop, None, "replacing clears the crop");
+    assert_eq!(item.origin, None, "and the old file's credit");
     let error = session.fail("image_replace", json!({ "board": board, "item": image, "asset": "../../x.png" }));
     assert!(error.contains("not an asset id"), "{error}");
 }

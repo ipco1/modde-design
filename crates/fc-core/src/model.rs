@@ -21,8 +21,8 @@ pub use crate::link::Link;
 pub type Id = u64;
 
 /// Version 2 moved media captions to every item and made link ends objects; version 3 made note and text label
-/// text Markdown (see `migrate.rs`).
-pub const FILE_VERSION: u32 = 3;
+/// text Markdown; version 4 moved an image's credit to the item's `origin` (see `migrate.rs`).
+pub const FILE_VERSION: u32 = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Rgba(pub [u8; 4]);

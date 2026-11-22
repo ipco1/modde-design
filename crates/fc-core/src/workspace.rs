@@ -16,9 +16,8 @@ use std::collections::BTreeMap;
 
 pub type BoardId = Id;
 
-/// Version 2 moved media captions to every item and made link ends objects; version 3 made note and text label
-/// text Markdown (see `migrate.rs`).
-pub const WORKSPACE_VERSION: u32 = 3;
+/// The workspace file and its board documents share one version (see `model::FILE_VERSION` and `migrate.rs`).
+pub const WORKSPACE_VERSION: u32 = crate::model::FILE_VERSION;
 
 /// What [`Workspace::project_info`] returns for a board whose project has no info yet.
 static EMPTY_PROJECT_INFO: ProjectInfo = ProjectInfo {

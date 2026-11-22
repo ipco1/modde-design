@@ -1,5 +1,5 @@
-//! Image edits (DR5.5): the crop, its fixed ratio, colour adjustments and where the picture came
-//! from (upload, a web address, an image bank with its credit, or a frame of a video).
+//! Image edits (DR5.5): the crop, its fixed ratio and colour adjustments. Where the picture came from (a web
+//! address, an image bank with its credit) is the item's `origin` (`crate::origin`), shared with every kind.
 //!
 //! Image, GIF and video cards stay `ItemKind::Media`; their edits live in `Item::image`, which is
 //! `None` for every other kind and for an image nobody has edited. The edits are applied when the
@@ -13,7 +13,7 @@
 //! command, so undo restores the crop and the size together. The app reads the size from its media
 //! cache and fc-mcp from the file's header.
 
-use super::{error, is_web_url, kind_command};
+use super::{error, kind_command};
 use crate::assets::{AssetId, MediaKind};
 use crate::command::{CommandError, Outcome};
 use crate::model::{Document, Id, Item, ItemKind};
@@ -31,8 +31,6 @@ pub const ADJUST_LIMIT: i8 = 100;
 pub const MIN_CROP_SIDE: f32 = 0.01;
 /// Float slack when checking that a crop stays inside the picture.
 const CROP_SLACK: f32 = 1e-4;
-/// Longest text an origin field may hold (a URL, an author's name).
-const MAX_ORIGIN_TEXT: usize = 2048;
 
 /// What was done to an image card. Every field is optional; an image with none of them has no
 /// `ImageEdits` at all (`Item::image` is `None`).
@@ -46,14 +44,11 @@ pub struct ImageEdits {
     pub ratio: Option<Ratio>,
     #[serde(default, skip_serializing_if = "Adjust::is_neutral")]
     pub adjust: Adjust,
-    /// Where the picture came from. `None` = uploaded (dropped, pasted or picked).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub origin: Option<ImageOrigin>,
 }
 
 impl ImageEdits {
     pub fn is_empty(&self) -> bool {
-        self.crop.is_none() && self.ratio.is_none() && self.adjust.is_neutral() && self.origin.is_none()
+        self.crop.is_none() && self.ratio.is_none() && self.adjust.is_neutral()
     }
 }
 
@@ -154,91 +149,6 @@ impl Adjust {
     }
 }
 
-/// Where a picture came from (DR5.5, DR5.5.9).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "source", rename_all = "snake_case")]
-pub enum ImageOrigin {
-    /// Downloaded from a web address.
-    Url { url: String },
-    /// From an image bank such as Pexels or Unsplash, with the credit it asks for.
-    ImageBank {
-        /// The bank's name, such as "Pexels".
-        provider: String,
-        /// The photographer or artist.
-        #[serde(default)]
-        author: String,
-        /// The author's page on the bank.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        author_url: Option<String>,
-        /// The picture's page on the bank.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        page_url: Option<String>,
-    },
-    /// A still taken from a video card.
-    VideoFrame {
-        /// The video's asset.
-        video: AssetId,
-        /// Where in the video, in milliseconds from the start.
-        time_ms: u64,
-    },
-}
-
-impl ImageOrigin {
-    /// The credit line shown with the picture ("Photo by Ana on Pexels", "From example.com").
-    pub fn attribution(&self) -> String {
-        match self {
-            ImageOrigin::Url { url } => format!("From {}", host(url)),
-            ImageOrigin::ImageBank { provider, author, .. } if author.trim().is_empty() => format!("From {provider}"),
-            ImageOrigin::ImageBank { provider, author, .. } => format!("Photo by {author} on {provider}"),
-            ImageOrigin::VideoFrame { time_ms, .. } => {
-                let seconds = time_ms / 1000;
-                format!("Frame at {}:{:02} of a video", seconds / 60, seconds % 60)
-            }
-        }
-    }
-
-    /// The web page the credit links to, if any.
-    pub fn link(&self) -> Option<&str> {
-        match self {
-            ImageOrigin::Url { url } => Some(url),
-            ImageOrigin::ImageBank { page_url, author_url, .. } => page_url.as_deref().or(author_url.as_deref()),
-            ImageOrigin::VideoFrame { .. } => None,
-        }
-    }
-
-    fn check(&self) -> Result<(), CommandError> {
-        let check_url = |url: &str| {
-            if url.len() > MAX_ORIGIN_TEXT || !is_web_url(url) {
-                return error(format!("`{url}` is not an http or https address"));
-            }
-            Ok(())
-        };
-        match self {
-            ImageOrigin::Url { url } => check_url(url),
-            ImageOrigin::ImageBank { provider, author, author_url, page_url } => {
-                if provider.trim().is_empty() {
-                    return error("an image bank origin needs the bank's name (`provider`)");
-                }
-                if provider.len() > MAX_ORIGIN_TEXT || author.len() > MAX_ORIGIN_TEXT {
-                    return error("the provider and author are too long");
-                }
-                for url in [author_url, page_url].into_iter().flatten() {
-                    check_url(url)?;
-                }
-                Ok(())
-            }
-            ImageOrigin::VideoFrame { video, .. } => check_asset_id(video),
-        }
-    }
-}
-
-/// The host part of a web address, for credit lines.
-fn host(url: &str) -> &str {
-    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
-    let host = rest.split(['/', '?', '#']).next().unwrap_or(rest);
-    host.strip_prefix("www.").unwrap_or(host)
-}
-
 /// Refuses asset ids that could point outside `assets/`: an asset id is a file name made by the import
 /// (`<hash>.<ext>`), so it has no path separators and no leading dot.
 pub fn check_asset_id(asset: &str) -> Result<(), CommandError> {
@@ -271,7 +181,6 @@ kind_command!(
         Crop(ImageCrop),
         Adjust(ImageAdjust),
         Replace(ImageReplace),
-        OriginSet(ImageOriginSet),
     }
 );
 
@@ -322,15 +231,9 @@ pub struct ImageReplace {
     /// The new file's pixel size `[width, height]`; the card's height follows it when given.
     #[serde(default)]
     pub source_size: Option<[u32; 2]>,
-}
-
-/// Sets where a picture came from and its credit (DR5.5.9), shown as "Photo by … on …" in the large viewer
-/// and the inspector. `null` marks it as uploaded.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct ImageOriginSet {
-    pub board: BoardId,
-    pub item: Id,
-    pub origin: Option<ImageOrigin>,
+    /// Where the new file came from (a web address). The old file's origin goes with it.
+    #[serde(default)]
+    pub origin: Option<crate::origin::Origin>,
 }
 
 /// Applies an image command. On error nothing is changed.
@@ -340,12 +243,6 @@ pub(crate) fn apply(doc: &mut Document, command: &ImageCommand) -> Result<Outcom
         ImageCommand::Crop(crop) => apply_crop(item, crop)?,
         ImageCommand::Adjust(adjust) => apply_adjust(item, adjust)?,
         ImageCommand::Replace(replace) => apply_replace(item, replace)?,
-        ImageCommand::OriginSet(set) => {
-            if let Some(origin) = &set.origin {
-                origin.check()?;
-            }
-            edit(item, |edits| edits.origin = set.origin.clone());
-        }
     }
     // A wall restacks its cards when one of them changes height.
     if item_is_in_wall(doc, command.item()) {
@@ -423,9 +320,12 @@ fn apply_replace(item: &mut Item, replace: &ImageReplace) -> Result<(), CommandE
     *asset = replace.asset.clone();
     *media = replace.media;
     let is_new_video = is_video(replace.media);
+    item.origin = match &replace.origin {
+        Some(origin) => Some(origin.checked()?),
+        None => None,
+    };
     edit(item, |edits| {
         edits.crop = None;
-        edits.origin = None;
         // Video frames come from ffmpeg as they are, so a video keeps no adjustments.
         if is_new_video {
             edits.adjust = Adjust::default();
@@ -447,6 +347,7 @@ fn fit_height(item: &mut Item, aspect: f32) {
 mod tests {
     use super::*;
     use crate::math::{V2, v2};
+    use crate::origin::Origin;
 
     fn image_doc() -> (Document, Id) {
         let mut doc = Document::default();
@@ -515,6 +416,7 @@ mod tests {
             asset: "b.gif".into(),
             media: MediaKind::Gif,
             source_size: Some([100, 100]),
+            origin: None,
         };
         apply(&mut doc, &ImageCommand::Replace(replace)).unwrap();
         let item = doc.item(id).unwrap();
@@ -528,7 +430,8 @@ mod tests {
     fn replace_refuses_paths_and_a_video_in_an_image_card() {
         let (mut doc, id) = image_doc();
         let replace = |asset: &str, media| {
-            ImageCommand::Replace(ImageReplace { board: 1, item: id, asset: asset.into(), media, source_size: None })
+            let asset = asset.into();
+            ImageCommand::Replace(ImageReplace { board: 1, item: id, asset, media, source_size: None, origin: None })
         };
         assert!(apply(&mut doc, &replace("../../etc/passwd", MediaKind::Image)).is_err());
         assert!(apply(&mut doc, &replace("/etc/passwd", MediaKind::Image)).is_err());
@@ -536,26 +439,20 @@ mod tests {
     }
 
     #[test]
-    fn an_origin_gives_a_credit_line_and_checks_its_addresses() {
+    fn replacing_the_file_takes_the_new_files_origin_and_drops_the_old_one() {
         let (mut doc, id) = image_doc();
-        let origin = ImageOrigin::ImageBank {
-            provider: "Pexels".into(),
-            author: "Ana Ruiz".into(),
-            author_url: None,
-            page_url: Some("https://www.pexels.com/photo/1".into()),
+        doc.item_mut(id).unwrap().origin = Some(Origin::of_url("https://old.example/a.png"));
+        let replace = |origin| {
+            let asset = "b.png".into();
+            let media = MediaKind::Image;
+            ImageCommand::Replace(ImageReplace { board: 1, item: id, asset, media, source_size: None, origin })
         };
-        let set = |origin| ImageCommand::OriginSet(ImageOriginSet { board: 1, item: id, origin });
-        apply(&mut doc, &set(Some(origin.clone()))).unwrap();
-        assert_eq!(origin.attribution(), "Photo by Ana Ruiz on Pexels");
-        assert_eq!(origin.link(), Some("https://www.pexels.com/photo/1"));
-        let web = ImageOrigin::Url { url: "https://www.example.com/a.png".into() };
-        assert_eq!(web.attribution(), "From example.com");
-        let frame = ImageOrigin::VideoFrame { video: "v.mp4".into(), time_ms: 75_400 };
-        assert_eq!(frame.attribution(), "Frame at 1:15 of a video");
-        let bad = ImageOrigin::Url { url: "javascript:alert(1)".into() };
-        assert!(apply(&mut doc, &set(Some(bad))).is_err());
-        apply(&mut doc, &set(None)).unwrap();
-        assert_eq!(doc.item(id).unwrap().image, None);
+        apply(&mut doc, &replace(None)).unwrap();
+        assert_eq!(doc.item(id).unwrap().origin, None);
+        apply(&mut doc, &replace(Some(Origin::of_url("https://new.example/b.png")))).unwrap();
+        assert_eq!(doc.item(id).unwrap().origin.as_ref().map(|origin| origin.site.as_str()), Some("new.example"));
+        let bad = Origin { url: "javascript:alert(1)".into(), ..Default::default() };
+        assert!(apply(&mut doc, &replace(Some(bad))).is_err());
     }
 
     #[test]
@@ -575,10 +472,8 @@ mod tests {
             crop: Some(Crop { x: 0.1, y: 0.2, width: 0.3, height: 0.4 }),
             ratio: Some(Ratio { width: 4, height: 5 }),
             adjust: Adjust { brightness: 5, contrast: -5, saturation: 0 },
-            origin: Some(ImageOrigin::Url { url: "https://example.com/a.png".into() }),
         };
         let json = serde_json::to_string(&edits).unwrap();
-        assert!(json.contains(r#""source":"url""#), "{json}");
         assert_eq!(serde_json::from_str::<ImageEdits>(&json).unwrap(), edits);
         assert_eq!(serde_json::to_string(&ImageEdits::default()).unwrap(), "{}");
     }

@@ -6,8 +6,8 @@
 //! asset; this module only lists what there is.
 
 use crate::assets::{AssetId, MediaKind};
-use crate::kinds::ImageOrigin;
 use crate::model::{Document, Id, ItemKind};
+use crate::origin::Origin;
 use crate::workspace::{BoardId, Workspace};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -34,7 +34,7 @@ pub struct GalleryImage {
     pub item: Id,
     /// Where the first card's picture came from, if it says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub origin: Option<ImageOrigin>,
+    pub origin: Option<Origin>,
 }
 
 /// The project `board` is in and every board inside it, parents before their children.
@@ -56,7 +56,7 @@ pub fn project_boards(ws: &Workspace, board: BoardId) -> Vec<BoardId> {
 pub fn collect<'a>(boards: impl IntoIterator<Item = (BoardId, &'a Document)>) -> Vec<GalleryImage> {
     let mut images: Vec<GalleryImage> = Vec::new();
     let mut index_of: HashMap<AssetId, usize> = HashMap::new();
-    let mut add = |board: BoardId, item: Id, asset: &AssetId, media: MediaKind, origin: Option<&ImageOrigin>| {
+    let mut add = |board: BoardId, item: Id, asset: &AssetId, media: MediaKind, origin: Option<&Origin>| {
         if media == MediaKind::Video {
             return;
         }
@@ -73,13 +73,11 @@ pub fn collect<'a>(boards: impl IntoIterator<Item = (BoardId, &'a Document)>) ->
         for item in &doc.items {
             match &item.kind {
                 ItemKind::Media { asset, media } => {
-                    let origin = item.image.as_ref().and_then(|edits| edits.origin.as_ref());
-                    add(board, item.id, asset, *media, origin);
+                    add(board, item.id, asset, *media, item.origin.as_ref());
                 }
                 ItemKind::ImageStack(stack) => {
                     for image in &stack.images {
-                        let origin = image.image.as_ref().and_then(|edits| edits.origin.as_ref());
-                        add(board, item.id, &image.asset, image.media, origin);
+                        add(board, item.id, &image.asset, image.media, image.origin.as_ref());
                     }
                 }
                 _ => {}
@@ -113,7 +111,7 @@ pub fn source_size(assets_dir: &Path, asset: &str) -> Option<[u32; 2]> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::kinds::{ImageEdits, ImageStack, StackImage};
+    use crate::kinds::{ImageStack, StackImage};
     use crate::math::{V2, v2};
     use crate::workspace::BoardKind;
 
@@ -129,8 +127,8 @@ mod tests {
         let other = ws.add_project("Other");
         let doc = &mut ws.board_mut(project).unwrap().doc;
         let first = media(doc, "a.png", MediaKind::Image);
-        let origin = ImageOrigin::Url { url: "https://example.com/a.png".into() };
-        doc.item_mut(first).unwrap().image = Some(ImageEdits { origin: Some(origin.clone()), ..Default::default() });
+        let origin = Origin::of_url("https://example.com/a.png");
+        doc.item_mut(first).unwrap().origin = Some(origin.clone());
         media(doc, "v.mp4", MediaKind::Video);
         let doc = &mut ws.board_mut(child).unwrap().doc;
         media(doc, "a.png", MediaKind::Image);
@@ -141,6 +139,7 @@ mod tests {
             name: String::new(),
             caption: String::new(),
             image: None,
+            origin: None,
         };
         let stack = ImageStack { images: vec![image("b.gif"), image("a.png")] };
         doc.add_item(ItemKind::ImageStack(stack), V2::ZERO, v2(10.0, 10.0));

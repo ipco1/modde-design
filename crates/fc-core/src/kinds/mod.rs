@@ -30,7 +30,7 @@ pub use comment::{Comment, CommentCommand, CommentThread};
 pub use drawing::{Drawing, DrawingCommand, Stroke, StrokePoint, StrokeTool};
 pub use file::{Attachment, FileCommand};
 pub use font::{FontCommand, FontSample};
-pub use image::{Adjust, Crop, ImageCommand, ImageEdits, ImageOrigin, Ratio};
+pub use image::{Adjust, Crop, ImageCommand, ImageEdits, Ratio};
 pub use image_stack::{ImageStack, ImageStackCommand, ImageStackCreate, ImageStackSplit, StackImage};
 pub use kanban::{Kanban, KanbanColumn, KanbanCommand, Ticket};
 pub use map::{GeoPoint, MapCommand, Place};

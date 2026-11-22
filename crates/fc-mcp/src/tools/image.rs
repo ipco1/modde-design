@@ -11,8 +11,9 @@ use crate::media::MediaFile;
 use fc_core::assets::{AssetId, MediaKind};
 use fc_core::command::Command;
 use fc_core::gallery::{self, GalleryImage, ProjectImagesArgs};
-use fc_core::kinds::image::{ImageAdjust, ImageCrop, ImageOriginSet, ImageReplace};
-use fc_core::kinds::{ImageCommand, ImageOrigin};
+use fc_core::kinds::image::{ImageAdjust, ImageCrop, ImageReplace};
+use fc_core::kinds::ImageCommand;
+use fc_core::origin::Origin;
 use fc_core::query::TreeNode;
 use fc_core::remote::Request;
 use fc_core::{BoardId, Document, Id, ItemKind, project};
@@ -35,7 +36,6 @@ pub(super) fn tools() -> Vec<Tool> {
             schema: || schemars::schema_for!(ImageReplaceArgs),
             run: |server, args| replace(server, parse::<ImageReplaceArgs>(args)?),
         },
-        kind_tool!("image_origin_set", Image, ImageCommand::OriginSet, ImageOriginSet),
         Tool {
             name: "image_info",
             desc: Desc::Hand(
@@ -64,7 +64,6 @@ pub(super) fn tool_name(cmd: &ImageCommand) -> &'static str {
         ImageCommand::Crop(_) => "image_crop",
         ImageCommand::Adjust(_) => "image_adjust",
         ImageCommand::Replace(_) => "image_replace",
-        ImageCommand::OriginSet(_) => "image_origin_set",
     }
 }
 
@@ -116,24 +115,24 @@ fn crop(server: &mut Server, mut crop: ImageCrop) -> Result<Value, String> {
 
 fn replace(server: &mut Server, args: ImageReplaceArgs) -> Result<Value, String> {
     let assets_dir = project::assets_dir(server.root());
-    let (asset, media, size) = match (args.asset, args.file) {
+    let (asset, media, size, origin) = match (args.asset, args.file) {
         (Some(asset), None) => {
             let size = source_size(server, &asset);
             let media = media_of(&asset);
-            (asset, media, size)
+            (asset, media, size, None)
         }
         (None, Some(file)) => {
             // Check the card first, so a bad target doesn't leave a copied file behind for nothing.
             let (doc, _) = server.board_doc(args.board)?;
             media_asset(&doc, args.item).ok_or_else(|| format!("item {} is not a media card", args.item))?;
-            // ponytail: a URL source's origin is dropped here; `image_origin_set` records it if needed.
-            let (imported, _origin) = file.import(&assets_dir)?;
+            // A file from a URL keeps that URL as the card's new origin.
+            let (imported, origin) = file.import(&assets_dir)?;
             let size = imported.size.map(|(width, height)| [width, height]);
-            (imported.id, imported.kind, size)
+            (imported.id, imported.kind, size, origin)
         }
         _ => return Err("give either `asset` or `file`".into()),
     };
-    let replace = ImageReplace { board: args.board, item: args.item, asset, media, source_size: size };
+    let replace = ImageReplace { board: args.board, item: args.item, asset, media, source_size: size, origin };
     server.apply(Command::Image(ImageCommand::Replace(replace))).and_then(to_json)
 }
 
@@ -150,11 +149,10 @@ fn media_of(asset: &str) -> MediaKind {
 fn info(server: &mut Server, args: ImageInfoArgs) -> Result<Value, String> {
     let (doc, _) = server.board_doc(args.board)?;
     let item = doc.item(args.item).ok_or_else(|| format!("item {} does not exist on board {}", args.item, args.board))?;
-    let origin_of = |image: &Option<fc_core::kinds::ImageEdits>| image.as_ref().and_then(|edits| edits.origin.clone());
-    let files: Vec<(AssetId, MediaKind, Option<ImageOrigin>)> = match &item.kind {
-        ItemKind::Media { asset, media } => vec![(asset.clone(), *media, origin_of(&item.image))],
+    let files: Vec<(AssetId, MediaKind, Option<Origin>)> = match &item.kind {
+        ItemKind::Media { asset, media } => vec![(asset.clone(), *media, item.origin.clone())],
         ItemKind::ImageStack(stack) => {
-            stack.images.iter().map(|image| (image.asset.clone(), image.media, origin_of(&image.image))).collect()
+            stack.images.iter().map(|image| (image.asset.clone(), image.media, image.origin.clone())).collect()
         }
         other => return Err(format!("item {} is a {}, not an image", args.item, other.label())),
     };
@@ -164,8 +162,8 @@ fn info(server: &mut Server, args: ImageInfoArgs) -> Result<Value, String> {
         .map(|(asset, media, origin)| ImageFile {
             path: fc_core::assets::asset_path(&assets_dir, &asset).display().to_string(),
             source_size: source_size(server, &asset),
-            attribution: origin.as_ref().map(ImageOrigin::attribution),
-            link: origin.as_ref().and_then(ImageOrigin::link).map(str::to_owned),
+            attribution: origin.as_ref().map(Origin::attribution),
+            link: origin.as_ref().and_then(Origin::link).map(str::to_owned),
             asset,
             media,
         })
