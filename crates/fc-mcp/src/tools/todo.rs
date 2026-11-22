@@ -10,7 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Reads the title the app suggests for a to-do list without one: the word most of its tasks share, shown muted
-/// in the list's title row once it has 3 tasks. `title` is absent when there is no suggestion. Set it with
+/// in the list's title row (while the list is hovered or selected) once it has 3 tasks. `title` is absent when there is no suggestion. Set it with
 /// `todo_update`, as the user does by pressing Enter in the empty title.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct TodoSuggestTitleArgs {

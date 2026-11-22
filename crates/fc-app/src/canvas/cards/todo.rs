@@ -9,6 +9,8 @@
 //!
 //! Every change is a `TodoCommand`, the same ones the `todo_*` MCP tools send.
 
+#[cfg(test)]
+mod canvas_tests;
 mod chips;
 mod controls;
 mod details;
