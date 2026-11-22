@@ -208,7 +208,8 @@ fn parse_point(text: &str) -> Option<GeoPoint> {
 fn data_point(data: &str) -> Option<GeoPoint> {
     let number_after = |marker: &str| -> Option<f64> {
         let start = data.find(marker)? + marker.len();
-        let digits: String = data[start..].chars().take_while(|c| c.is_ascii_digit() || matches!(c, '-' | '.')).collect();
+        let is_number_char = |c: &char| c.is_ascii_digit() || matches!(c, '-' | '.');
+        let digits: String = data[start..].chars().take_while(is_number_char).collect();
         digits.parse().ok()
     };
     parse_point(&format!("{},{}", number_after("!3d")?, number_after("!4d")?))

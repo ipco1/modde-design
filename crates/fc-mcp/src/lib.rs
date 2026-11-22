@@ -16,6 +16,7 @@ mod base64;
 pub mod media;
 pub mod store;
 pub mod tools;
+pub mod web;
 
 use fc_core::author::{Author, Stamp, unix_ms_now};
 use fc_core::command::{Command, Outcome};
@@ -56,7 +57,8 @@ Start with workspace_tree, then board_read. Positions are item centers in world 
 Item kinds are tagged objects, e.g. {\"Note\": {\"text\": \"hi\"}} or {\"Wall\": {\"title\": \"Refs\"}}. \
 Tools that create things return the new ids. item_create takes every kind with its full data (Page, Bookmark, Map, File, \
 ImageStack, Swatch, Font, Todo, Table, Kanban, Drawing, Comment, Audio and the older ones); swatches and font cards point at \
-project colours and fonts made with project_color_create and project_font_create. Everything you change in one turn undoes \
+project colours and fonts made with project_color_create and project_font_create. url_add pastes a web, video, maps or image \
+URL onto a board with its preview. Everything you change in one turn undoes \
 as one step: call history_checkpoint when you finish a request. When the app is running, changes appear live and \
 board_open, selection_set, view_set and app_status work; otherwise the project folder is edited directly.";
 

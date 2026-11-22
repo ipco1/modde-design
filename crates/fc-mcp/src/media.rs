@@ -1,8 +1,10 @@
-//! `media_import`: copy files into `<project>/assets/` and drop one media card per file.
+//! `media_import`: copy files into `<project>/assets/` and drop one media card per file. A file can be a path, its
+//! bytes, or a web URL (DR5.5.1); a URL's card keeps the URL as its origin ("From example.com").
 
 use crate::Server;
 use fc_core::assets::{self, AssetError, ImportedAsset};
-use fc_core::command::{self, Command, ItemCreate};
+use fc_core::command::{self, Command, ItemCreate, ItemUpdate};
+use fc_core::origin::Origin;
 use fc_core::{BoardId, Document, Id, ItemKind, MediaKind, V2, project, v2, wall};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -14,13 +16,16 @@ pub const CARD_W: f32 = 280.0;
 /// Gap between cards when several files land in a grid.
 pub const GAP: f32 = 16.0;
 
-/// Imports images, GIFs and videos onto a board as media cards, like dropping or pasting files
-/// or using the file picker. Each file is copied into the project's assets folder. Several files
-/// are laid out in a grid around `at`, or stacked in `wall`. Returns the new item ids.
+/// Imports images, GIFs and videos onto a board as media cards, like dropping or pasting files,
+/// using the file picker, or pasting an image URL. Each file is copied (or downloaded) into the
+/// project's assets folder. Several files are laid out in a grid around `at`, or stacked in
+/// `wall`. A downloaded file's card shows where it came from. Returns the new item ids and the
+/// files that were skipped, with the reason.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct MediaImport {
     pub board: BoardId,
-    /// One entry per file: `{"path": "/abs/file.png"}` or `{"base64": "...", "name": "file.png"}`.
+    /// One entry per file: `{"path": "/abs/file.png"}`, `{"base64": "...", "name": "file.png"}` or
+    /// `{"url": "https://example.com/cat.jpg"}`.
     pub files: Vec<MediaFile>,
     /// Center of the group of new cards. Default: right of the existing content.
     #[serde(default)]
@@ -57,6 +62,20 @@ pub enum MediaFile {
         #[serde(default)]
         ext: Option<String>,
     },
+    Url {
+        /// `http` or `https` address of an image, GIF or video. Addresses on this computer or the local network
+        /// are refused; downloads stop at 200 MB.
+        url: String,
+    },
+}
+
+/// A file copied into the project, ready for its card.
+pub struct Imported {
+    /// The card's name: the file name.
+    pub name: String,
+    pub asset: ImportedAsset,
+    /// Where it was downloaded from, for a URL.
+    pub origin: Option<Origin>,
 }
 
 impl MediaFile {
@@ -67,10 +86,15 @@ impl MediaFile {
                 p.file_name().map_or_else(|| path.clone(), |n| n.to_string_lossy().into_owned())
             }
             MediaFile::Bytes { name, .. } => name.clone(),
+            MediaFile::Url { url } => {
+                let path = url.split(['?', '#']).next().unwrap_or(url);
+                let last = path.trim_end_matches('/').rsplit('/').next().unwrap_or(path);
+                last.to_owned()
+            }
         }
     }
 
-    fn import(&self, assets_dir: &std::path::Path) -> Result<ImportedAsset, String> {
+    fn import(&self, assets_dir: &std::path::Path) -> Result<(ImportedAsset, Option<Origin>), String> {
         let res = match self {
             MediaFile::Path { path } => assets::import_file(assets_dir, &expand_tilde(path)),
             MediaFile::Bytes { base64, name, ext } => {
@@ -80,11 +104,16 @@ impl MediaFile {
                 });
                 assets::import_bytes(assets_dir, &bytes, &hint, name)
             }
+            MediaFile::Url { url } => {
+                let downloaded = fc_net::cards::download_media(assets_dir, url.trim()).map_err(|e| e.to_string())?;
+                return Ok((downloaded.0, Some(downloaded.1)));
+            }
         };
-        res.map_err(|e| match e {
+        let asset = res.map_err(|e| match e {
             AssetError::Unsupported(_) => "not an image, GIF or video".to_owned(),
             AssetError::Io(e) => e.to_string(),
-        })
+        })?;
+        Ok((asset, None))
     }
 }
 
@@ -141,21 +170,21 @@ pub fn grid_centers(sizes: &[V2], at: V2) -> Vec<V2> {
 }
 
 /// One `ItemCreate` per imported asset, positioned on `doc` (the target board's canvas).
-pub fn commands(doc: &Document, args: &MediaImport, imported: &[(String, ImportedAsset)]) -> Vec<Command> {
-    let sizes: Vec<V2> = imported.iter().map(|(_, a)| card_size(a)).collect();
+pub fn commands(doc: &Document, args: &MediaImport, imported: &[Imported]) -> Vec<Command> {
+    let sizes: Vec<V2> = imported.iter().map(|file| card_size(&file.asset)).collect();
     let at = args.at.unwrap_or_else(|| command::free_spot(doc) + grid_extent(&sizes) * 0.5);
     let centers = grid_centers(&sizes, at);
     imported
         .iter()
         .zip(sizes.iter().zip(centers))
         .enumerate()
-        .map(|(k, ((name, a), (size, center)))| {
+        .map(|(k, (file, (size, center)))| {
             Command::ItemCreate(ItemCreate {
                 board: args.board,
-                kind: ItemKind::Media { asset: a.id.clone(), media: a.kind },
+                kind: ItemKind::Media { asset: file.asset.id.clone(), media: file.asset.kind },
                 pos: if args.wall.is_some() { None } else { Some(center) },
                 size: Some(*size),
-                name: Some(name.clone()),
+                name: Some(file.name.clone()),
                 wall: args.wall,
                 index: args.index.map(|i| i + k),
             })
@@ -181,7 +210,7 @@ pub fn run(server: &mut Server, args: MediaImport) -> Result<Value, String> {
     for f in &args.files {
         let name = f.name();
         match f.import(&assets_dir) {
-            Ok(a) => imported.push((name, a)),
+            Ok((asset, origin)) => imported.push(Imported { name, asset, origin }),
             Err(reason) => skipped.push(Skipped { name, reason }),
         }
     }
@@ -191,21 +220,46 @@ pub fn run(server: &mut Server, args: MediaImport) -> Result<Value, String> {
     }
 
     let cmds = commands(&doc, &args, &imported);
-    let mut items: Vec<Id> = Vec::new();
+    // The card made for each imported file, when it was made.
+    let mut cards: Vec<(Id, &Imported)> = Vec::new();
     if live {
         // One Apply per card, like the app's own import.
-        for (cmd, (name, _)) in cmds.into_iter().zip(&imported) {
+        for (cmd, file) in cmds.into_iter().zip(&imported) {
             match server.apply_live(cmd) {
-                Ok(out) => items.extend(out.items),
-                Err(reason) => skipped.push(Skipped { name: name.clone(), reason }),
+                Ok(out) => cards.extend(out.items.into_iter().map(|id| (id, file))),
+                Err(reason) => skipped.push(Skipped { name: file.name.clone(), reason }),
             }
         }
     } else {
         // All the cards or none, in the agent's turn.
         let outcomes = server.apply_all_offline(&cmds)?;
-        items = outcomes.into_iter().flat_map(|out| out.items).collect();
+        cards = outcomes.into_iter().flat_map(|out| out.items).zip(&imported).collect();
     }
+    set_origins(server, args.board, &cards, live)?;
+    let items: Vec<Id> = cards.iter().map(|(id, _)| *id).collect();
     Ok(json!({ "items": items, "skipped": skipped }))
+}
+
+/// Gives each downloaded file's card its origin, in the same turn as the cards (so one undo removes both).
+fn set_origins(server: &mut Server, board: BoardId, cards: &[(Id, &Imported)], live: bool) -> Result<(), String> {
+    let updates: Vec<Command> = cards
+        .iter()
+        .filter_map(|(item, file)| {
+            let origin = file.origin.clone()?;
+            let update = ItemUpdate { board, item: *item, origin: Some(Some(origin)), ..Default::default() };
+            Some(Command::ItemUpdate(update))
+        })
+        .collect();
+    if updates.is_empty() {
+        return Ok(());
+    }
+    if live {
+        for update in updates {
+            server.apply_live(update)?;
+        }
+        return Ok(());
+    }
+    server.apply_all_offline(&updates).map(drop)
 }
 
 #[cfg(test)]

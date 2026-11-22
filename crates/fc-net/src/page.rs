@@ -246,7 +246,9 @@ fn best_icon(tags: &[Tag], page_url: &str) -> Option<String> {
         let found = icons.iter().find(|(rel, href)| is_wanted(rel) && is_showable(href));
         found.and_then(|(_, href)| resolve(page_url, href))
     };
-    pick(&|rel| rel.contains("apple-touch-icon")).or_else(|| pick(&|rel| rel.split_whitespace().any(|word| word == "icon")))
+    let is_touch_icon = |rel: &str| rel.contains("apple-touch-icon");
+    let is_icon = |rel: &str| rel.split_whitespace().any(|word| word == "icon");
+    pick(&is_touch_icon).or_else(|| pick(&is_icon))
 }
 
 /// `href` made absolute against `base`. `None` for anything that isn't `http` or `https` (`data:`,
