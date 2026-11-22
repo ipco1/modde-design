@@ -123,7 +123,10 @@ fn scale_multiplies_sizes_and_distances_from_the_anchor() {
 fn scale_refuses_absurd_factors_and_locked_items() {
     let (mut ws, board) = project();
     let id = note(&mut ws, board, V2::ZERO);
-    let scale = |factor| Command::Place(PlaceCommand::Scale(PlaceScale { board, items: vec![id], scale: factor, anchor: V2::ZERO }));
+    let scale = |factor| {
+        let request = PlaceScale { board, items: vec![id], scale: factor, anchor: V2::ZERO };
+        Command::Place(PlaceCommand::Scale(request))
+    };
     assert!(run(&mut ws, scale(0.0)).is_err());
     assert!(run(&mut ws, scale(f32::NAN)).is_err());
     let lock = ItemsCommand::Lock(ItemsLock { board, items: vec![id], is_locked: true });

@@ -14,6 +14,8 @@
 mod bench;
 mod camera;
 pub mod cards;
+#[cfg(test)]
+mod create_select_tests;
 mod create;
 mod drag;
 mod editor;

@@ -190,7 +190,10 @@ fn next(ws: &mut Workspace, next: &PlaceNext, stamp: &Stamp) -> Result<Outcome, 
     let doc = doc(ws, next.board)?;
     let source = item(doc, next.item)?.clone();
     let wall_slot = wall_slot_below(doc, &source, next.direction);
-    let center = if wall_slot.is_some() { source.transform.pos } else { free_spot_beside(doc, &source, next.direction) };
+    let center = match wall_slot {
+        Some(_) => source.transform.pos,
+        None => free_spot_beside(doc, &source, next.direction),
+    };
     let mut outcome = match &source.kind {
         ItemKind::BoardRef { board } => next_board(ws, next.board, *board, center)?,
         other => {
@@ -253,7 +256,8 @@ fn free_spot_beside(doc: &Document, source: &Item, direction: Direction) -> V2 {
         Direction::Right => (v2(reference.max.x + NEXT_GAP, reference.min.y), v2(size.x + NEXT_GAP, 0.0)),
         Direction::Below => (v2(reference.min.x, reference.max.y + NEXT_GAP), v2(0.0, size.y + NEXT_GAP)),
     };
-    let taken: Vec<Aabb> = doc.items.iter().filter(|item| item.parent.is_none()).map(|item| item.transform.aabb()).collect();
+    let taken: Vec<Aabb> =
+        doc.items.iter().filter(|item| item.parent.is_none()).map(|item| item.transform.aabb()).collect();
     let mut top_left = first_top_left;
     for _ in 0..MAX_NEXT_TRIES {
         let candidate = Aabb { min: top_left, max: top_left + size };
@@ -297,7 +301,8 @@ fn blank_like(kind: &ItemKind) -> Result<ItemKind, CommandError> {
         | ItemKind::Font(_)
         | ItemKind::Audio(_) => {
             let label = kind.label();
-            return Err(CommandError(format!("a new {label} needs its content; duplicate it instead (items_duplicate)")));
+            let message = format!("a new {label} needs its content; duplicate it instead (items_duplicate)");
+            return Err(CommandError(message));
         }
     };
     Ok(blank)

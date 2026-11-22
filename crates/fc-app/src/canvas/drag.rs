@@ -68,8 +68,8 @@ pub enum Drag {
     /// A freehand selection area (world points), closed back to its first point.
     Lasso { points: Vec<V2>, is_additive: bool },
     Resize { id: Id, corner: V2, original: Transform, original_kind: ItemKind },
-    /// Scaling a multi-selection from the corner opposite `anchor`; `applied` is the scale sent so far, relative to
-    /// the size when the drag began.
+    /// Scaling a multi-selection from `anchor`, the corner opposite the grabbed one; `grabbed` is where the pointer
+    /// pressed and `applied` the scale sent so far, relative to the size when the drag began.
     Scale { items: Vec<Id>, anchor: V2, grabbed: V2, applied: f32 },
     Rotate { id: Id, center: V2, start_angle: f32, original: f32 },
     Create { id: Id, start: V2 },
@@ -187,7 +187,7 @@ fn start_move(app: &mut FrankApp, start: V2) -> Drag {
 fn handle_drag(app: &FrankApp, screen: Pos2, rect: Rect) -> Option<Drag> {
     let is_near = |handle: Pos2| handle.distance(screen) <= HANDLE_RADIUS + HANDLE_GRAB_SLOP;
     if let Some(bounds) = selection_box(app) {
-        return scale_drag(app, bounds, rect, is_near);
+        return scale_drag(app, bounds, rect, screen);
     }
     let id = app.sel.single()?;
     let item = app.doc.item(id)?;
@@ -214,13 +214,14 @@ fn handle_drag(app: &FrankApp, screen: Pos2, rect: Rect) -> Option<Drag> {
     None
 }
 
-/// A grabbed corner of the multi-selection's box scales its free, unlocked items from the opposite corner.
-fn scale_drag(app: &FrankApp, bounds: Aabb, rect: Rect, is_near: impl Fn(Pos2) -> bool) -> Option<Drag> {
+/// A grabbed corner of the multi-selection's box scales its free, unlocked items from the opposite corner. The
+/// scale is measured from the pressed point, so grabbing the handle (a few points outside the items) doesn't jump.
+fn scale_drag(app: &FrankApp, bounds: Aabb, rect: Rect, screen: Pos2) -> Option<Drag> {
+    let is_near = |handle: Pos2| handle.distance(screen) <= HANDLE_RADIUS + HANDLE_GRAB_SLOP;
     let screen_corners = selection_corners(app, bounds, rect);
     let grabbed_index = screen_corners.iter().position(|corner| is_near(*corner))?;
-    let corners = world_corners(bounds);
-    let grabbed = corners[grabbed_index];
-    let anchor = corners[(grabbed_index + 2) % 4];
+    let anchor = world_corners(bounds)[(grabbed_index + 2) % 4];
+    let grabbed = app.canvas.cam.to_world(rect, screen);
     let selected: HashSet<Id> = app.sel.items.iter().copied().collect();
     let items: Vec<Id> = app
         .doc

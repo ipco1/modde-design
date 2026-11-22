@@ -1,0 +1,342 @@
+//! Headless tests of creating, selecting, moving and resizing (DR4.1–DR4.4): synthetic pointer and key events
+//! through the shortcuts and the canvas, as one app frame runs them.
+
+use super::selection_keys::{NUDGE_BIG_STEP, NUDGE_STEP};
+use super::{Field, show};
+use crate::app::FrankApp;
+use crate::shortcuts;
+use crate::tool::{DraggedTool, Tool};
+use eframe::egui::{self, Key, Modifiers, PointerButton, Pos2, Rect, vec2};
+use fc_core::{BoardKind, Command, Id, ItemKind, V2, command, v2, wall};
+
+/// Seconds between two gestures that egui must not read as a double-click.
+const CLICK_PAUSE_SECS: f64 = 1.0;
+
+struct Harness {
+    ctx: egui::Context,
+    app: FrankApp,
+    time_secs: f64,
+    _dir: std::path::PathBuf,
+}
+
+impl Harness {
+    /// An app on a fresh, empty project board, at zoom 1 with the world origin in the middle of the view.
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("fc-create-select-test-{}-{name}", std::process::id()));
+        let mut app = FrankApp::new(Some(dir.clone()));
+        let create = command::ProjectCreate { name: "Test".into() };
+        let outcome = app.dispatch(Command::ProjectCreate(create)).unwrap();
+        app.open_board(outcome.boards[0]);
+        let mut harness = Harness { ctx: egui::Context::default(), app, time_secs: 0.0, _dir: dir };
+        for _ in 0..12 {
+            harness.frame(vec![]); // let the startup fit settle
+        }
+        harness.app.canvas.cam = super::Camera { offset: vec2(600.0, 400.0), zoom: 1.0 };
+        harness.frame(vec![]);
+        harness
+    }
+
+    fn frame(&mut self, events: Vec<egui::Event>) {
+        self.frame_with(events, |_| {});
+    }
+
+    /// One frame of the app: shortcuts first, then the canvas. `before` runs at the start of the frame.
+    fn frame_with(&mut self, events: Vec<egui::Event>, before: impl Fn(&egui::Context)) {
+        self.time_secs += 1.0 / 60.0;
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 800.0))),
+            time: Some(self.time_secs),
+            events,
+            ..Default::default()
+        };
+        let app = &mut self.app;
+        let mut output = self.ctx.run_ui(input, |ui| {
+            before(ui.ctx());
+            shortcuts::handle(app, ui.ctx());
+            show(app, ui);
+        });
+        output.textures_delta.clear(); // no renderer in tests
+    }
+
+    fn screen(&self, world: V2) -> Pos2 {
+        self.app.canvas.cam.to_screen(self.app.canvas.rect, world)
+    }
+
+    fn button(&mut self, pos: Pos2, pressed: bool, modifiers: Modifiers) {
+        let button = PointerButton::Primary;
+        let event = egui::Event::PointerButton { pos, button, pressed, modifiers };
+        self.frame(vec![egui::Event::ModifiersChanged(modifiers), egui::Event::PointerMoved(pos), event]);
+    }
+
+    fn click(&mut self, world: V2, modifiers: Modifiers) {
+        self.time_secs += CLICK_PAUSE_SECS;
+        let pos = self.screen(world);
+        self.frame(vec![egui::Event::ModifiersChanged(modifiers), egui::Event::PointerMoved(pos)]);
+        self.button(pos, true, modifiers);
+        self.button(pos, false, modifiers);
+        self.frame(vec![egui::Event::ModifiersChanged(Modifiers::NONE)]);
+    }
+
+    /// Drags from `from` through `via` (in order) with `modifiers` held, in world units.
+    fn drag_through(&mut self, points: &[V2], modifiers: Modifiers) {
+        self.time_secs += CLICK_PAUSE_SECS;
+        let screens: Vec<Pos2> = points.iter().map(|point| self.screen(*point)).collect();
+        let start = screens[0];
+        self.frame(vec![egui::Event::ModifiersChanged(modifiers), egui::Event::PointerMoved(start)]);
+        self.button(start, true, modifiers);
+        for pair in screens.windows(2) {
+            for step in 1..=6 {
+                let pos = pair[0] + (pair[1] - pair[0]) * (step as f32 / 6.0);
+                self.frame(vec![egui::Event::ModifiersChanged(modifiers), egui::Event::PointerMoved(pos)]);
+            }
+        }
+        let end = *screens.last().unwrap();
+        self.button(end, false, modifiers);
+        self.frame(vec![egui::Event::ModifiersChanged(Modifiers::NONE)]);
+    }
+
+    fn drag(&mut self, from: V2, to: V2, modifiers: Modifiers) {
+        self.drag_through(&[from, to], modifiers);
+    }
+
+    fn key(&mut self, key: Key, modifiers: Modifiers) {
+        let event = |pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers };
+        self.frame(vec![egui::Event::ModifiersChanged(modifiers), event(true)]);
+        self.frame(vec![event(false), egui::Event::ModifiersChanged(Modifiers::NONE)]);
+    }
+
+    fn hover(&mut self, world: V2) {
+        let pos = self.screen(world);
+        self.frame(vec![egui::Event::PointerMoved(pos)]);
+    }
+
+    fn create(&mut self, kind: ItemKind, pos: V2, size: V2) -> Id {
+        let cmd = command::ItemCreate {
+            board: self.app.current,
+            kind,
+            pos: Some(pos),
+            size: Some(size),
+            name: None,
+            wall: None,
+            index: None,
+        };
+        let id = self.app.dispatch(Command::ItemCreate(cmd)).unwrap().items[0];
+        self.frame(vec![]);
+        id
+    }
+
+    fn rect_item(&mut self, pos: V2) -> Id {
+        self.create(ItemKind::Rect { radius: 0.0 }, pos, v2(100.0, 100.0))
+    }
+
+    fn pos(&self, id: Id) -> V2 {
+        self.app.doc.item(id).unwrap().transform.pos
+    }
+
+    fn size(&self, id: Id) -> V2 {
+        self.app.doc.item(id).unwrap().transform.size
+    }
+}
+
+fn is_near(a: V2, b: V2) -> bool {
+    (a - b).length() < 1.5
+}
+
+#[test]
+fn a_tool_key_over_the_canvas_adds_its_card_at_the_pointer_and_opens_it() {
+    let mut harness = Harness::new("key-at-pointer");
+    harness.hover(v2(100.0, 60.0));
+    harness.key(Key::N, Modifiers::NONE);
+    assert_eq!(harness.app.doc.items.len(), 1);
+    let note = &harness.app.doc.items[0];
+    assert!(matches!(&note.kind, ItemKind::Note { text } if text.is_empty()), "{:?}", note.kind);
+    assert!(is_near(note.transform.pos, v2(100.0, 60.0)), "{:?}", note.transform.pos);
+    assert_eq!(harness.app.canvas.editing, Some((note.id, Field::Main)));
+    assert_eq!(harness.app.tool, Tool::Select);
+}
+
+#[test]
+fn a_shape_key_picks_its_tool_instead_of_adding() {
+    let mut harness = Harness::new("shape-key");
+    harness.hover(v2(0.0, 0.0));
+    harness.key(Key::R, Modifiers::NONE);
+    assert_eq!(harness.app.tool, Tool::Rect);
+    assert!(harness.app.doc.items.is_empty());
+}
+
+#[test]
+fn a_tool_dropped_from_the_toolbar_adds_its_card_where_it_lands() {
+    let mut harness = Harness::new("toolbar-drop");
+    let pos = harness.screen(v2(-200.0, 100.0));
+    let button = PointerButton::Primary;
+    let press = egui::Event::PointerButton { pos, button, pressed: true, modifiers: Modifiers::NONE };
+    harness.frame_with(vec![egui::Event::PointerMoved(pos), press], |ctx| {
+        egui::DragAndDrop::set_payload(ctx, DraggedTool(Tool::Wall));
+    });
+    harness.button(pos, false, Modifiers::NONE);
+    assert_eq!(harness.app.doc.items.len(), 1);
+    let wall_item = &harness.app.doc.items[0];
+    assert!(matches!(wall_item.kind, ItemKind::Wall { .. }));
+    assert!(is_near(wall_item.transform.pos, v2(-200.0, 100.0)), "{:?}", wall_item.transform.pos);
+}
+
+#[test]
+fn shift_enter_adds_the_next_note_to_the_right_and_ctrl_enter_links_it() {
+    let mut harness = Harness::new("next");
+    let source = harness.create(ItemKind::Note { text: "a".into() }, v2(0.0, 0.0), v2(220.0, 120.0));
+    harness.app.sel.set(source);
+    harness.key(Key::Enter, Modifiers::SHIFT);
+    let next = harness.app.sel.single().unwrap();
+    assert_ne!(next, source);
+    assert!(harness.pos(next).x > harness.pos(source).x + 200.0);
+    assert_eq!(harness.app.canvas.editing, Some((next, Field::Main)));
+    assert!(harness.app.doc.links.is_empty());
+
+    harness.app.canvas.editing = None;
+    harness.frame(vec![]);
+    harness.key(Key::Enter, Modifiers::COMMAND);
+    let linked = harness.app.sel.single().unwrap();
+    let link = &harness.app.doc.links[0];
+    assert_eq!((link.from.item_id(), link.to.item_id()), (Some(next), Some(linked)));
+}
+
+#[test]
+fn ctrl_click_adds_an_item_and_takes_it_out_again() {
+    let mut harness = Harness::new("ctrl-click");
+    let first = harness.rect_item(v2(-200.0, 0.0));
+    let second = harness.rect_item(v2(200.0, 0.0));
+    harness.click(v2(-200.0, 0.0), Modifiers::NONE);
+    harness.click(v2(200.0, 0.0), Modifiers::COMMAND);
+    assert_eq!(harness.app.sel.items, vec![first, second]);
+    harness.click(v2(-200.0, 0.0), Modifiers::COMMAND);
+    assert_eq!(harness.app.sel.items, vec![second]);
+}
+
+#[test]
+fn an_alt_drag_on_empty_space_lassoes_what_it_touches() {
+    let mut harness = Harness::new("lasso");
+    let inside = harness.rect_item(v2(0.0, 0.0));
+    let outside = harness.rect_item(v2(400.0, 0.0));
+    let around = [v2(-120.0, -120.0), v2(120.0, -120.0), v2(120.0, 120.0), v2(-120.0, 120.0)];
+    harness.drag_through(&around, Modifiers::ALT);
+    assert_eq!(harness.app.sel.items, vec![inside]);
+    assert!(!harness.app.sel.items.contains(&outside));
+}
+
+#[test]
+fn ctrl_a_with_a_wall_selected_selects_its_cards_then_everything() {
+    let mut harness = Harness::new("select-contents");
+    let wall_size = v2(wall::DEFAULT_WIDTH, wall::EMPTY_HEIGHT);
+    let wall_id = harness.create(ItemKind::Wall { title: "Fog".into() }, v2(0.0, 0.0), wall_size);
+    let card = harness.create(ItemKind::Note { text: "a".into() }, v2(600.0, 0.0), v2(200.0, 80.0));
+    let insert = command::WallInsert { board: harness.app.current, wall: wall_id, items: vec![card], index: None };
+    harness.app.dispatch(Command::WallInsert(insert)).unwrap();
+    let loose = harness.rect_item(v2(900.0, 0.0));
+    harness.app.sel.set(wall_id);
+    harness.key(Key::A, Modifiers::COMMAND);
+    assert_eq!(harness.app.sel.items, vec![card]);
+    harness.key(Key::A, Modifiers::COMMAND);
+    assert_eq!(harness.app.sel.items.len(), 3);
+    assert!(harness.app.sel.items.contains(&loose));
+}
+
+#[test]
+fn alt_dragging_an_item_moves_a_copy_and_leaves_the_original() {
+    let mut harness = Harness::new("alt-drag");
+    let original = harness.rect_item(v2(0.0, 0.0));
+    harness.drag(v2(0.0, 0.0), v2(300.0, 0.0), Modifiers::ALT);
+    assert_eq!(harness.app.doc.items.len(), 2);
+    assert!(is_near(harness.pos(original), v2(0.0, 0.0)));
+    let copy = harness.app.sel.single().unwrap();
+    assert_ne!(copy, original);
+    assert!(is_near(harness.pos(copy), v2(300.0, 0.0)), "{:?}", harness.pos(copy));
+}
+
+#[test]
+fn moving_a_selection_leaves_its_locked_items_where_they_are() {
+    let mut harness = Harness::new("locked-move");
+    let free = harness.rect_item(v2(0.0, 0.0));
+    let locked = harness.rect_item(v2(300.0, 0.0));
+    let lock = fc_core::items::ItemsLock { board: harness.app.current, items: vec![locked], is_locked: true };
+    harness.app.dispatch(Command::Items(fc_core::items::ItemsCommand::Lock(lock))).unwrap();
+    harness.app.sel.items = vec![free, locked];
+    harness.drag(v2(0.0, 0.0), v2(0.0, 200.0), Modifiers::NONE);
+    assert!(is_near(harness.pos(free), v2(0.0, 200.0)), "{:?}", harness.pos(free));
+    assert!(is_near(harness.pos(locked), v2(300.0, 0.0)));
+}
+
+#[test]
+fn arrow_keys_nudge_the_selection_a_small_or_a_big_step() {
+    let mut harness = Harness::new("nudge");
+    let id = harness.rect_item(v2(0.0, 0.0));
+    harness.app.sel.set(id);
+    harness.key(Key::ArrowRight, Modifiers::NONE);
+    assert_eq!(harness.pos(id), v2(NUDGE_STEP, 0.0));
+    harness.key(Key::ArrowDown, Modifiers::SHIFT);
+    assert_eq!(harness.pos(id), v2(NUDGE_STEP, NUDGE_BIG_STEP));
+}
+
+#[test]
+fn dropping_a_card_on_a_board_card_moves_it_into_that_board() {
+    let mut harness = Harness::new("board-drop");
+    let create = command::BoardCreate {
+        parent: harness.app.current,
+        name: "Crypt".into(),
+        kind: BoardKind::Board,
+        at: Some(v2(400.0, 0.0)),
+        wall: None,
+        index: None,
+    };
+    let crypt = harness.app.dispatch(Command::BoardCreate(create)).unwrap().boards[0];
+    let note = harness.create(ItemKind::Note { text: "bones".into() }, v2(-200.0, 0.0), v2(200.0, 100.0));
+    harness.drag(v2(-200.0, 0.0), v2(400.0, 0.0), Modifiers::NONE);
+    assert!(harness.app.doc.item(note).is_none(), "the note left this board");
+    let inside = &harness.app.ws.board(crypt).unwrap().doc.items;
+    assert!(inside.iter().any(|item| matches!(&item.kind, ItemKind::Note { text } if text == "bones")));
+}
+
+/// Drags the bottom-right resize handle of the single item `id` by `delta` (world units).
+fn resize(harness: &mut Harness, id: Id, delta: V2, modifiers: Modifiers) {
+    harness.app.sel.set(id);
+    harness.frame(vec![]);
+    let corner = harness.app.doc.item(id).unwrap().transform.corners()[2];
+    harness.drag(corner, corner + delta, modifiers);
+}
+
+#[test]
+fn a_shape_resizes_freely_and_an_image_keeps_its_ratio_unless_shift_frees_it() {
+    let mut harness = Harness::new("resize-rules");
+    let shape = harness.create(ItemKind::Ellipse, v2(-300.0, 0.0), v2(100.0, 100.0));
+    resize(&mut harness, shape, v2(100.0, 0.0), Modifiers::NONE);
+    assert!(is_near(harness.size(shape), v2(200.0, 100.0)), "{:?}", harness.size(shape));
+
+    let media = ItemKind::Media { asset: "a.png".into(), media: fc_core::MediaKind::Image };
+    let image = harness.create(media, v2(200.0, 0.0), v2(200.0, 100.0));
+    harness.app.canvas.sized.insert((harness.app.current, image)); // no file: keep the size given
+    resize(&mut harness, image, v2(200.0, 0.0), Modifiers::NONE);
+    let kept = harness.size(image);
+    assert!((kept.x / kept.y - 2.0).abs() < 0.05, "{kept:?}");
+    resize(&mut harness, image, v2(0.0, 200.0), Modifiers::SHIFT);
+    let freed = harness.size(image);
+    assert!((freed.x / freed.y - 2.0).abs() > 0.2, "{freed:?}");
+}
+
+#[test]
+fn dragging_a_corner_of_a_multi_selection_scales_it_from_the_opposite_corner() {
+    let mut harness = Harness::new("scale-selection");
+    let left = harness.rect_item(v2(-100.0, 0.0));
+    let right = harness.rect_item(v2(100.0, 0.0));
+    harness.app.sel.items = vec![left, right];
+    harness.frame(vec![]);
+    let bounds = super::handles::selection_box(&harness.app).unwrap();
+    // The handle sits a few points outside the items. Pull it twice as far from the opposite corner.
+    let grab = harness.app.canvas.cam.to_world(harness.app.canvas.rect, {
+        super::handles::selection_corners(&harness.app, bounds, harness.app.canvas.rect)[2]
+    });
+    let width = bounds.max.x - bounds.min.x;
+    harness.drag(grab, grab + (grab - bounds.min), Modifiers::NONE);
+    assert!(is_near(harness.size(left), v2(200.0, 200.0)), "{:?}", harness.size(left));
+    let new_bounds = super::handles::selection_box(&harness.app).unwrap();
+    assert!(is_near(new_bounds.min, bounds.min), "the top-left corner stays: {new_bounds:?}");
+    assert!((new_bounds.max.x - new_bounds.min.x - 2.0 * width).abs() < 4.0, "{new_bounds:?}");
+}

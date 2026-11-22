@@ -17,8 +17,8 @@ use crate::icons::{self, Icon};
 use crate::theme;
 use crate::tool::{self, DraggedTool, ToolGroup, ToolInfo};
 use eframe::egui::{
-    self, Align2, Color32, CursorIcon, Id, Margin, Order, PopupCloseBehavior, Pos2, Rect, RectAlign, Response, RichText, Sense,
-    Stroke, StrokeKind, Ui, Vec2, pos2, text::LayoutJob, vec2,
+    self, Align2, Color32, CursorIcon, Id, Margin, Order, PopupCloseBehavior, Pos2, Rect, RectAlign, Response, RichText,
+    Sense, Stroke, StrokeKind, Ui, Vec2, pos2, text::LayoutJob, vec2,
 };
 
 /// Button hit area.
