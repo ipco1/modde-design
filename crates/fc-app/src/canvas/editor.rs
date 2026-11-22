@@ -286,6 +286,7 @@ fn show_part(app: &mut FrankApp, ui: &mut egui::Ui, rect: Rect, id: Id, part: Pa
         is_loaded: app.canvas.edit_loaded == Some((id, field)),
         commands: &mut commands,
         ws: &app.ws,
+        doc: &app.doc,
     };
     let response = cards::card(&item.kind).edit_part(ui, edit);
     app.canvas.edit_loaded = Some((id, field));
