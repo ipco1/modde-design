@@ -10,6 +10,7 @@ mod inspector;
 mod media;
 mod projects;
 mod remote;
+mod richtext;
 mod story;
 mod theme;
 mod toolbar;

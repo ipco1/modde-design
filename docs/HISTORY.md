@@ -2,6 +2,30 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-22 · Rich text engine (DR6), agent F2 `rich-text`
+- **Format:** rich text is a Markdown source string (lead's decision for this run). The dialect is documented in
+  `crates/fc-core/src/richtext/mod.rs`: one block per source line, plus extensions for what Markdown lacks: `-# `
+  small text, `! `/`!warning ` callouts, `++underline++`, `[t]{color=red highlight=mint}`, `==highlight==`,
+  ` {.center}`, `::: summary` toggles, `@handle`/`@{Full Name}`, `#tag`, `fc://board/<id>` and
+  `fc://item/<board>/<item>` links. Plain notes from older files read and write back unchanged.
+- **fc-core `richtext/`** (new, no new dependencies): `lines.rs` (block reading with byte ranges), `inline.rs`
+  (CommonMark-style delimiter matching with byte ranges), `parse.rs` and `serialize.rs` (tree ⇄ Markdown,
+  `parse(to_markdown(t)) == t.normalized()`), `tree.rs` (typed tree, normal form), `palette.rs` (DR6.1: 12 solid +
+  7 soft colours, light and dark fills, contrast helpers), `edit.rs` (Enter, Tab, Backspace, marks, link, block
+  style, centre, `[] `, paste, caret snapping, checkbox and toggle clicks as pure functions).
+- **fc-app `richtext/`** (new): `layout.rs` (source → one galley with markup at a near-zero size, rows moved for
+  indents and centring, decorations for bullets, numbers, checkboxes, quote bars, callout and code panels, dividers,
+  toggles, table rules; click targets), `cache.rs` (layout cache keyed by source, width, zoom step and look; 300 000
+  byte / 2 048 entry budget, LRU and idle eviction), `editor.rs` (`RichEditor` over egui's `TextEdit`), `look.rs`
+  (type scale and spacing, ponytail). Demo: `cargo run -p fc-app --example richtext`.
+- Outside the new modules: `pub mod richtext;` in `fc-core/src/lib.rs`, `mod richtext;` in `fc-app/src/main.rs`.
+  No canvas, model or MCP change: phase 2 wires the engine into cards.
+- Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (no warnings),
+  `cargo test --workspace` (fc-core 101, fc-app 65, fc-mcp 21). The serializer was fuzzed with 150 000 random trees
+  and 150 000 random sources (4 000 each in the committed tests). Ran the demo and checked the editor and card
+  rendering on screen; editor keys tested headlessly. Not verified: a heavy board (nothing on the canvas uses the
+  engine yet), a release-build timing, the dark theme on screen.
+
 ## 2026-11-22 · Code style skill (Rust now, web view later), performance at the target load
 - New local skill `.kiro/skills/code-style/SKILL.md` (gitignored, like the other skills): the owner's style guide for
   a Go + React app, adapted to this repo. Sections: data names and a glossary, names, functions and flow, data, types

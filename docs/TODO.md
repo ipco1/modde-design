@@ -286,26 +286,34 @@ Status comes from reading the code, not from running the app.
 - Not in the spec: the `Scene` kind (story), `Rect` and `Ellipse` shapes, Motion keyframes
 
 ### DR6 Rich text (one shared engine)
-- [ ] One rich-text model and engine for notes, headings, documents, cells, tickets, line labels and comments, so
-  content moves between them without losing format. The spec suggests ProseMirror or TipTap (web); we need a Rust
-  equivalent
-- [ ] **DR6.1 Shared colour palette** (P0 · M): about 12 solid colours, 7 pastels or neutrals, a custom HEX, the
-  project colours; adapted to light and dark themes
-- [ ] **DR6.2 Block styles** (P0 · M+S): large heading, heading, heading 3, body, small, quote, code block, callout
+- [~] One rich-text model and engine for notes, headings, documents, cells, tickets, line labels and comments, so
+  content moves between them without losing format. Done (F2): Markdown source as the stored format,
+  `fc_core::richtext` (parse, serialize, tree, edits) and `fc-app/src/richtext` (layout, cache, editor). Left: wiring
+  it into each kind's card and editor (phase 2), and MCP tools that edit rich text by structure (agents write Markdown
+  through `item_update` for now)
+- [~] **DR6.1 Shared colour palette** (P0 · M): about 12 solid colours, 7 pastels or neutrals, a custom HEX, the
+  project colours; adapted to light and dark themes. Done as data (`richtext::palette`, contrast ≥ 4.5:1 tested).
+  Left: a picker UI, and project colours resolved from the project (needs F1's field; `ColorRef::Project(n)` reads
+  as grey until then)
+- [x] **DR6.2 Block styles** (P0 · M+S): large heading, heading, heading 3, body, small, quote, code block, callout
   (info, warning, success, error), bullets, numbered list, checklist, divider; in documents also toggle and table
-- [ ] **DR6.3 Inline formatting** (P0 · M+S): bold, italic, underline, strikethrough, inline code, link, text colour
+- [x] **DR6.3 Inline formatting** (P0 · M+S): bold, italic, underline, strikethrough, inline code, link, text colour
   (6), highlight (6)
-- [ ] **DR6.4 Indent and alignment** (P0 · M+S): Tab and Shift+Tab, left or centred
-- [ ] **DR6.5 Markdown** (P0 · New)
-  - [ ] DR6.5.1 At line start: `#`, `##`, `###`, `*` and `-`, `1.`, `[]`, `>`, ```` ``` ````, `!`, `---`
-  - [ ] DR6.5.2 Inline while typing: `**bold**`, `*italic*`, `~~strike~~`, `` `code` ``, `[text](url)`
-  - [ ] DR6.5.3 Pasted Markdown keeps its formatting (S)
+- [x] **DR6.4 Indent and alignment** (P0 · M+S): Tab and Shift+Tab, left or centred (`Ctrl+\`)
+- [x] **DR6.5 Markdown** (P0 · New): engine and editor done; cards use it once phase 2 wires the editor in
+  - [x] DR6.5.1 At line start: `#`, `##`, `###`, `*` and `-`, `1.`, `[]`, `>`, ```` ``` ````, `!`, `---`
+  - [x] DR6.5.2 Inline while typing: `**bold**`, `*italic*`, `~~strike~~`, `` `code` ``, `[text](url)`
+  - [x] DR6.5.3 Pasted Markdown keeps its formatting (S)
 - [ ] **DR6.6 Slash commands** (P1 · New/S): blocks, table, image, divider, emoji, mention, link to a board or item, date
-- [ ] **DR6.7 Mentions** (P0 · M+S): suggests project people, marks those without access and offers to invite them;
-  sends a notification
-- [ ] **DR6.8 Internal links** (P1 · M) to a board, document or item; navigate and centre; marked broken if deleted
+- [~] **DR6.7 Mentions** (P0 · M+S): suggests project people, marks those without access and offers to invite them;
+  sends a notification. Done: the `@handle` / `@{Full Name}` token, parsed and drawn. Left: the `@` suggestion popup
+  over F1's people list; access and invites are cloud / DR10; notifications DR10.7
+- [~] **DR6.8 Internal links** (P1 · M) to a board, document or item; navigate and centre; marked broken if deleted.
+  Done: `fc://board/<id>` and `fc://item/<board>/<item>` links and click targets. Left: navigation on click and the
+  broken-link look
 - [ ] **DR6.9 Emoji picker** (P1 · M): categories, search, skin tone
-- [ ] **DR6.10 Hashtags as labels** (P2 · New), behind a setting
+- [~] **DR6.10 Hashtags as labels** (P2 · New), behind a setting. Done: the `#tag` / `#{two words}` token. Left: the
+  setting and linking to labels (DR7.4)
 
 ### DR7 Organisation
 - [ ] **DR7.1 Free wall** (P1 · S): a titled area that groups items and moves them as one; free placement inside
