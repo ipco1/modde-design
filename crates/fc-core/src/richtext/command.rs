@@ -9,6 +9,8 @@
 //! and its tool in `fc-mcp/src/tools/rich_text.rs`.
 
 use super::edit;
+use super::lines::LineKind;
+use super::tree::{HeadingLevel, TextSize};
 use crate::command::{CommandError, Outcome};
 use crate::model::{Document, Id, ItemKind};
 use crate::workspace::BoardId;
@@ -72,6 +74,77 @@ fn rich_text_mut(kind: &mut ItemKind) -> Option<&mut String> {
         ItemKind::Note { text } | ItemKind::Text { text, .. } => Some(text),
         ItemKind::Page(page) => Some(&mut page.content),
         _ => None,
+    }
+}
+
+/// What an agent reads of an item's rich text (`rich_text_read`): the source, the words, and each source line with
+/// what it is, so `rich_text_check_toggle` and `rich_text_fold_toggle` can name a line.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct RichTextRead {
+    /// The Markdown source, as stored.
+    pub source: String,
+    /// The text without markup (search, word counts).
+    pub plain_text: String,
+    pub word_count: usize,
+    pub lines: Vec<RichTextLine>,
+    /// The parsed document tree.
+    pub tree: super::RichText,
+}
+
+/// One source line of a rich text.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct RichTextLine {
+    /// Source line index, from 0.
+    pub line: usize,
+    /// `paragraph`, `small`, `heading_1`..`heading_3`, `quote`, `callout`, `bullet`, `numbered`, `check`, `divider`,
+    /// `code`, `code_fence`, `toggle`, `toggle_end`, `table_row`.
+    pub kind: String,
+    /// For `check` lines: ticked. For `toggle` lines: open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_on: Option<bool>,
+    /// The line's source, markup included.
+    pub source: String,
+}
+
+/// Reads an item's rich text, or `None` when the item has none.
+pub fn read(kind: &ItemKind) -> Option<RichTextRead> {
+    let source = rich_text(kind)?;
+    let tree = super::parse(source);
+    let lines = super::lines::lines(source)
+        .into_iter()
+        .enumerate()
+        .map(|(index, line)| {
+            let (kind, is_on) = line_kind_name(line.kind);
+            RichTextLine { line: index, kind: kind.to_owned(), is_on, source: source[line.range].to_owned() }
+        })
+        .collect();
+    Some(RichTextRead {
+        source: source.to_owned(),
+        plain_text: tree.plain_text(),
+        word_count: tree.word_count(),
+        lines,
+        tree,
+    })
+}
+
+fn line_kind_name(kind: LineKind) -> (&'static str, Option<bool>) {
+    match kind {
+        LineKind::Paragraph(TextSize::Body) => ("paragraph", None),
+        LineKind::Paragraph(TextSize::Small) => ("small", None),
+        LineKind::Heading(HeadingLevel::One) => ("heading_1", None),
+        LineKind::Heading(HeadingLevel::Two) => ("heading_2", None),
+        LineKind::Heading(HeadingLevel::Three) => ("heading_3", None),
+        LineKind::Quote => ("quote", None),
+        LineKind::Callout(_) => ("callout", None),
+        LineKind::Bullet(_) => ("bullet", None),
+        LineKind::Numbered(_) => ("numbered", None),
+        LineKind::Check { is_checked, .. } => ("check", Some(is_checked)),
+        LineKind::Divider => ("divider", None),
+        LineKind::CodeFence { .. } => ("code_fence", None),
+        LineKind::CodeLine => ("code", None),
+        LineKind::ToggleStart { is_open } => ("toggle", Some(is_open)),
+        LineKind::ToggleEnd => ("toggle_end", None),
+        LineKind::TableHeader | LineKind::TableDelimiter | LineKind::TableRow => ("table_row", None),
     }
 }
 
@@ -167,6 +240,20 @@ mod tests {
         let (mut workspace, board, item) = workspace_with(ItemKind::Ellipse);
         let error = run(&mut workspace, RichTextCommand::CheckToggle(RichTextCheckToggle { board, item, line: 0 }));
         assert!(error.unwrap_err().0.contains("has no rich text"));
+    }
+
+    #[test]
+    fn read_lists_each_line_with_its_kind_and_state() {
+        let note = ItemKind::Note { text: "# Props\n- [x] **candles**\n::: More\nfog\n:::".into() };
+        let read = read(&note).unwrap();
+        let kinds: Vec<(&str, Option<bool>)> = read.lines.iter().map(|line| (line.kind.as_str(), line.is_on)).collect();
+        assert_eq!(
+            kinds,
+            [("heading_1", None), ("check", Some(true)), ("toggle", Some(false)), ("paragraph", None), ("toggle_end", None)]
+        );
+        assert_eq!(read.plain_text, "Props\ncandles\nMore\nfog");
+        assert_eq!(read.word_count, 4);
+        assert!(super::read(&ItemKind::Ellipse).is_none());
     }
 
     #[test]
