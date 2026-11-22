@@ -96,8 +96,8 @@ Status comes from reading the code, not from running the app.
     [ ] swap in DR2's cached board thumbnail)
   - [x] DR1.4.2 Table: name, status, owner, last change; sortable
   - [x] DR1.4.3 Kanban by status; dragging a project changes its status
-  - [~] DR1.4.4 Recent projects, boards and documents: boards done; documents once the page editor calls
-    `resume::note_document_opened` (DR5.3)
+  - [x] DR1.4.4 Recent projects, boards and documents: the page editor records each page it opens
+    (`resume::note_document_opened`, looker-2)
   - [x] DR1.4.5 Filter by status
 - [x] **DR1.5 Duplicate a project** (P1 · S): boards, items and assets. Rule: not members, sharing, comments or history.
   `project_duplicate`: fresh board, colour, font, label and synced ids, internal links point at the copy (A1)
@@ -196,13 +196,16 @@ Status comes from reading the code, not from running the app.
   - [x] DR4.4.2 Equal widths or heights: menu Same size ▸ width / height / both, from the largest
     (`place_match_size`, also smallest or first)
 - [x] **DR4.5 Duplicate, copy, cut and paste** (P0 · M+S)
-  - [~] DR4.5.1 Duplicate (Ctrl+D, menu) keeps labels, drops reactions, takes a wall's cards and the links between
-    copies (`items::duplicate`); [~] Alt+drag: `clipboard::duplicate_in_place` exists, the move drag (A4) must call it
+  - [x] DR4.5.1 Duplicate (Ctrl+D, menu) keeps labels, drops reactions, takes a wall's cards and the links between
+    copies (`items::duplicate`); Alt+drag on an item duplicates and moves the copies (`drag.rs`, A4), skipping
+    locked items and board cards (looker-2)
   - [x] DR4.5.2 Copy, cut, paste (Ctrl+C/X/V, menu): internal `Clip` (`items_copy`, `items_paste`), the words, a
     media path or the image for other apps; relative positions kept on any board. Cut keeps locked items
   - [x] DR4.5.3 Paste style only (Ctrl+Alt+V, menu, `items_paste_style`): fill, stroke, width, text colour
   - [x] DR4.5.4 Paste outside content (`items_paste_text`): plain text → note, Markdown → formatted note, URL →
-    link card, YouTube/Vimeo → web video, Google Maps → map; images and file paths through the import (A10)
+    link card, YouTube/Vimeo → web video, Google Maps → map; images and file paths through the import (A10). In the
+    app a pasted URL goes through `web::add_url`, so it gets its preview or downloads its image (MCP: `url_add`);
+    one URL reader, `kinds::bookmark::kind_for_url` (looker-2)
   - [x] Rule: paste always uses the newest clipboard content: our clip only while the OS clipboard still holds it
 - [x] **DR4.6 Synced copies** (P1 · M): shared kind data, caption and style, own position and size, on any board
   (`items_synced_copy`, menu "Synced copy", "Paste synced copy"); edits propagate in `items::sync::propagate`
@@ -213,7 +216,8 @@ Status comes from reading the code, not from running the app.
 - [x] **DR4.8 Lock position** (P0 · M+S): can't move, resize or delete; content still editable. `ItemsLock`,
   `items_lock` and the rule in `items::check_unlocked` (also a wall holding a locked card); menu Lock/Unlock,
   Ctrl+Shift+L, inspector checkbox, lock badge on hover/selection, delete and cut skip locked items. Move drags
-  skipping locked items in a mixed selection are A4's (`drag.rs`)
+  skipping locked items in a mixed selection are A4's (`drag.rs`). Also refused: stacking a locked image,
+  splitting a locked stack, deleting or moving a board whose card is locked (looker-2)
 - [x] **DR4.9 Layer order** (P0 · M+S): forward, backward, front, back; menu "Order", Ctrl+Shift+↑/↓
 - [x] **DR4.10 Align and distribute** (P1 · S): item menu Arrange › Align ▸ / Distribute (cards in a wall are
   skipped, locked items left out)
@@ -266,8 +270,13 @@ Status comes from reading the code, not from running the app.
   - [x] DR5.3.5 Side notes that aren't part of the text (Notes tab, `page_update` `side_notes`)
   - [x] DR5.3.6 Writing analysis: readability, words, sentences, hard sentences (Analysis tab; `page_read`)
   - [~] DR5.3.7 Export to Markdown and plain text (save or copy; `page_export`); PDF and Word wait for DR14
-  - [ ] DR5.3.8 A document outside any board, in the project tree (P1, S): needs a project-level place for pages
-    and a row in A1's tree; the tree would call `page_editor::open`
+  - [ ] DR5.3.8 A document outside any board, in the project tree (P1, S). Plan: a hidden per-project "Pages"
+    board (`BoardKind::Pages`, made on first use by a `ProjectCommand::PageCreate`, tool `project_page_create`) holds
+    the page items, so every page command keeps its `(board, item)` address and undo, sync and search work as they
+    are; A1's tree lists that board's pages under the project (a row per page, double-click calls
+    `page_editor::open`), the board itself is never shown as a canvas, and A2's deep link `fc://item/<board>/<item>`
+    opens a page in the editor when its board is a Pages board. Not built: it touches the board model, the tree
+    and the deep link at once (looker-2)
 - [x] **DR5.4 Link** (P0 · M+S): url, title, description, preview image, domain, show image, show text, ratio:
   `ItemKind::Bookmark`, `bookmark_update`, http(s) only (F1); v3 card, preview fetch, `url_add` (A8)
   - [x] DR5.4.1 Automatic preview: Open Graph image, title, description, favicon; bare URL if it fails.
@@ -276,8 +285,8 @@ Status comes from reading the code, not from running the app.
   - [x] DR5.4.2 Edit what shows: hide image or text, change title or image (M+S): inspector, `bookmark_update`
   - [x] DR5.4.3 Open in the browser: double-click, context menu, inspector
   - [x] DR5.4.4 YouTube/Vimeo URL → web video (thumbnail + play disc, opens the browser); Google Maps URL → map
-- [x] **DR5.5 Image** (P0 · M+S): asset, caption, crop, fixed ratio, adjustments, origin with attribution
-  (`Item::image`, `kinds/image.rs`, `image_crop` / `image_adjust` / `image_replace` / `image_origin_set`)
+- [x] **DR5.5 Image** (P0 · M+S): asset, caption, crop, fixed ratio, adjustments (`Item::image`, `kinds/image.rs`,
+  `image_crop` / `image_adjust` / `image_replace`), origin with attribution (`Item::origin`, `item_update`)
   - [~] DR5.5.1 Add: upload, drag in, paste, SVG files, from a URL (`url_add`, `media_import` `{url}`, Add link…,
     with origin, A8); [ ] from an image bank (DR15.4; the `image_bank` origin is ready for it)
   - [x] DR5.5.2 Project gallery to reuse uploaded images: "Image from the project…" in the context menu and the
@@ -289,14 +298,15 @@ Status comes from reading the code, not from running the app.
   - [x] DR5.5.7 Download the original, replace the image, copy its path (menu, inspector, viewer; `image_info`)
   - [x] DR5.5.8 SVG as a vector, sanitised on import (`fc-core/src/svg.rs`), rendered by resvg at the size on
     screen up to 2048 px
-  - [x] DR5.5.9 Attribution: `ImageOrigin` (web address, image bank with author and page, video frame), shown as
-    "Photo by … on …" in the viewer and the inspector
+  - [x] DR5.5.9 Attribution: the item's `origin` (web address, or an image bank with author, author page and
+    picture page), shown as "From …" or "Author · Bank" in the viewer, the inspector and `image_info`; one type for
+    every kind since file version 4 (`migrate.rs` moves the old `image.origin`, looker-2)
   - [x] Caption shown under the card; double-click the caption (or "Add caption") edits it in place
 - [x] **DR5.6 Image stack** (P1 · S): stacked card with a count badge, opens as a gallery grid in the viewer,
   "Stack images" from a selection (stacks join), "Unstack", reorder ("Put on top") and take one out:
   `image_stack_create`, `image_stack_split`, `image_stack_reorder`, `image_stack_pull`
 - [x] **DR5.7 File** (P0 · M+S): downloadable card with type icon, name and size: `ItemKind::File(Attachment)`,
-  `file_update` (F1); any file imports as a file card (drop, paste, "Upload files…", MCP `file_import`), sounds as
+  `file_update` (F1); any file imports as a file card (drop, paste, "Upload…", MCP `file_import`), sounds as
   audio cards; double-click opens it in the system's app, "Save a copy…" (`file_export`) (A10)
   - [x] DR5.7.1 PDF preview (P1, S): a page rendered by `pdftoppm` on a worker (skipped without poppler), page
     badge and arrows under the card (`file_update preview_page`) (A10). [ ] a large page-by-page viewer
@@ -343,7 +353,8 @@ Status comes from reading the code, not from running the app.
     row while hovered or selected, Enter in the empty title takes it
   - [x] DR5.13.4 Mark done (dimmed); delete completed tasks (M): bin in the title row, inspector button
   - [~] DR5.13.5 Due date, reminder and assignees (DR8): "…" popup per task (quick dates, no past dates, time,
-    reminder presets, assignees from the people list); [ ] notifications (DR10.7), inviting people (DR10)
+    reminder presets, assignees from the people list, "Add a person…" adds a name: `people_add`, `people_rename`,
+    looker-2); [ ] notifications (DR10.7), inviting real members (DR10)
   - [x] DR5.13.6 Reorder tasks by drag, also into another list (`todo_task_move`, `todo_task_transfer`)
 - [x] **DR5.14 Table** (P1 · M+S): card `cards/table.rs` + `cards/table/`, core `kinds/table/`, `formula.rs`,
   tools `table_*` (A13)
@@ -796,8 +807,9 @@ binary can run in the cloud later.
 - [ ] README: the "Status" paragraph and the "29 dead-code warnings" line are out of date
 
 ### Phase 1 review follow-ups (looker, 2026-11-22; details in `docs/agents/phase2-conflict-map.md`)
-- [ ] Notes become rich text: run `richtext::escape_plain` once on older note text (a version 3 migration), or
+- [x] Notes become rich text: run `richtext::escape_plain` once on older note text (a version 3 migration), or
   `5*3*2`, `a==b`, `#{x}` and `! ` at a line start change meaning. `\\server` paths lose one backslash either way
+  (done by S1, `migrate.rs`)
 - [ ] `check_references` ends in `_ => Ok(())` over `Command` and `ItemKind`: project colour ids in `BoardUpdate`,
   `LinkStyle`, kanban and table colours aren't checked (they draw grey when missing). List every variant
 - [ ] Stamps: `BoardDelete` and `BoardMove` don't mark the old parent/project changed; `ProjectColorUpdate` marks
@@ -810,6 +822,43 @@ binary can run in the cloud later.
 - [ ] `shortcuts::bindings()` and `toolbar::slots()` build a `Vec` every frame; make them static
 - [ ] Two `Table` types (`kinds::Table` item, `richtext::Table` pipe table) and `kinds::Stroke` vs egui's `Stroke`
 - [ ] `color::palette::Theme` reads like fc-app's `theme` module; rename (`ColorTheme`) before the dark theme
+
+### Final integration follow-ups (looker-2, 2026-11-22; what parallel work left, biggest first)
+- [ ] Autosave runs on the UI thread after every gesture: `FrankApp::save` clones the workspace, serialises it and
+  fsyncs (`app.rs`, `project::save`). With many boards that is a hitch at the end of each drag or typing burst.
+  Plan: hand the snapshot to one writer thread like `resume::spawn_writer` and debounce it (code-style §6.3)
+- [ ] Every command bumps `doc_revision`, so a move drag rebuilds the whole board index (`canvas/index.rs`) on every
+  frame. Plan: a transform-only path that updates the moved items' bounds and cells in place
+- [ ] Two board thumbnails, neither cached: the board card (`cards/board.rs`, `paint_thumbnail`) and the dashboard's
+  project card (`dashboard/card.rs`) each walk up to 200 items of the child board every frame. Plan: one
+  `boards/thumbnail.rs` that caches a mesh per (board, revision) with a budget, used by both
+- [ ] Threads per request instead of a pool: import copy, frame grab, open file, save copy, font upload, palette,
+  image replace, page export, and one `fc-remote-conn` thread per socket connection (`remote.rs`, unbounded). Plan: a
+  small shared I/O pool (2 workers) and a cap on live connections
+- [ ] Pasting an image reads the clipboard image and encodes it as PNG on the UI thread (`import.rs`
+  `clipboard_image_png`, `clipboard/os.rs` `read`); a 4K screenshot stalls the frame. Move it to a worker
+- [ ] `Item::image` (crop, ratio, adjustments) sits beside `ItemKind::Media` on every item. Moving it into the
+  variant (`Media { asset, media, edits }`) needs a file version 5 step in `migrate.rs` and touches A9's viewer, the
+  stack and the clip; worth it only with the next media change
+- [ ] Synced copies share kind data, caption and style but not an image's crop, adjustments or origin
+  (`items/sync.rs` `SharedContent`). Decide with the owner whether a crop is content (shared) or layout (per copy)
+- [ ] To-do task text has its own layout cache next to the shared one and no project colours or hashtag setting
+  (`cards/todo/measure.rs`): pass the board's `RichContext` to `measure` and `task_text`, and use
+  `richtext::cache::shared_layout`
+- [ ] On-canvas popups that close on Escape (to-do details, ticket card) still let the canvas's Escape clear the
+  selection in the same frame; consume Escape in the popup. The page editor, dashboard, viewer, URL prompt,
+  eyedropper and cards open for editing are handled (`shortcuts::is_canvas_covered`)
+- [ ] One-key tools versus typing on a selected note (DR5.1.1): with one note or heading selected, V, H, D and the
+  other tool letters type into it. Owner's call: keep, or let tool keys win and start typing only on Enter
+- [ ] Alt+drag (lasso on empty space, duplicate on an item) is taken by most Linux window managers (GNOME, KDE,
+  Xfce move windows with it); Hyprland leaves it. Offer a second binding if the owner hits it
+- [ ] `check_references` still ends in `_ => Ok(())` over `Command` and over `ItemKind`; asset ids are checked on
+  create only (`kinds::asset_ids`), updates rely on `assets::asset_path` refusing paths. List every variant
+- [ ] People: add and rename only (`people_add`, `people_rename`); removing someone (and taking them off every task,
+  ticket and comment) waits for DR10's members list
+- [ ] The toolbar's More menu repeats the toolbar's Upload button (both come from the same entry lists)
+- [ ] Colours outside `theme.rs` in new code: to-do chips (overdue, person colours), image viewer backdrop and crop
+  overlay (all marked `ponytail:`)
 
 ## Later (other modes)
 - [ ] Story: scenes, choices, variables, story check, bound screens (waits for the Story decision)

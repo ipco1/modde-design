@@ -46,23 +46,23 @@ on one infinite canvas, written in Rust.
 
 | Area | Files |
 |:--|:--|
-| Core model (no UI deps) | `crates/fc-core/src/` (`model.rs`, `workspace.rs`, `wall.rs`, `assets.rs`, `project.rs`, `history.rs`, `link.rs`, `ids.rs`, `project_info.rs`, `board_settings.rs`, `migrate.rs`) |
-| Area commands | `Command::Project` in `project_info.rs`, `Command::Board` in `board.rs`, `Command::Items` in `items.rs` (with the locked rule), `Command::Arrange` in `arrange.rs`; tools in `crates/fc-mcp/src/tools/<area>.rs` |
-| HTTP fetches (SSRF-safe) | `crates/fc-net/` (`fetch(url, Limits)`) |
-| Item kinds (DR5) | `crates/fc-core/src/kinds/<kind>.rs` (data + `<Kind>Command`), `crates/fc-mcp/src/tools/<kind>.rs`, `crates/fc-app/src/canvas/cards/<kind>.rs` |
+| Core model (no UI deps) | `crates/fc-core/src/` (`model.rs`, `workspace.rs`, `wall.rs`, `assets.rs`, `project.rs`, `history.rs`, `link.rs` + `link/route.rs`, `ids.rs`, `project_info.rs`, `board_settings.rs`, `origin.rs` (one credit for every item), `people.rs`, `migrate.rs` (file versions 1–4), `svg.rs`, `video.rs`) |
+| Area commands | `Command::Project` in `project_info.rs` (+ `project_copy.rs`, `project_dashboard.rs`, `view_state.rs`), `Command::Board` in `board.rs` (+ `board_icon.rs`, `board_info.rs`), `Command::Items` in `items/` (locked rule, `clip.rs`, `paste_text.rs`, `sync.rs`), `Command::Arrange` in `arrange/`, `Command::Place` in `place.rs` + `place/`, `Command::People` in `people.rs`, `Command::RichText` in `richtext/command.rs`, `Command::Link` in `link.rs`, `Command::Image` in `kinds/image.rs`; tools in `crates/fc-mcp/src/tools/<area>.rs` |
+| HTTP fetches (SSRF-safe) | `crates/fc-net/` (`fetch(url, Limits)`, `page.rs` previews, `tiles.rs` map pictures, `cards.rs` shared by app and MCP); app worker `net.rs`, web cards UI `web.rs` |
+| Item kinds (DR5) | `crates/fc-core/src/kinds/<kind>.rs` (data + `<Kind>Command`; `kinds::asset_ids` and `prepare_new` list every kind), `crates/fc-mcp/src/tools/<kind>.rs`, `crates/fc-app/src/canvas/cards/<kind>.rs` (+ `cards/<kind>/` for big ones: kanban, table, todo). Table formulas: `fc-core/src/formula.rs` |
 | Operations, undo, authorship | `crates/fc-core/src/journal.rs`, `author.rs`, `history.rs` |
-| Colours and palette (DR6.1) | `crates/fc-core/src/color/` (`ColorRef`, `Color16`, `palette.rs`) |
-| Rich text (DR6) | `crates/fc-core/src/richtext/` (Markdown dialect, edits), `crates/fc-app/src/richtext/` (layout, cache, editor) |
+| Colours and palette (DR6.1) | `crates/fc-core/src/color/` (`ColorRef`, `Color16`, `palette.rs`, `convert.rs`, `names.rs`, `extract.rs`) |
+| Rich text (DR6) | `crates/fc-core/src/richtext/` (Markdown dialect, edits, completions), `crates/fc-app/src/richtext/` (layout, cache, editor, popup, emoji); cards use it through `canvas/rich_card.rs` |
 | App shell & state (lead only) | `crates/fc-app/src/app.rs`, `main.rs`, both `Cargo.toml`s |
-| Canvas | `canvas/` (map and how-tos in `canvas/README.md`); item kinds in `canvas/cards/`, one file each |
-| Tools and shortcuts | `tool.rs` (the `TOOLS` table), `shortcuts.rs` (joins each area's `BINDINGS`) |
-| Area UI stubs | `dashboard.rs` (DR1), `boards.rs` (DR2 settings), `clipboard.rs` (DR4.5), `page_editor.rs` (DR5.3), `color_picker.rs` (shared widget) |
+| Canvas | `canvas/` (map and how-tos in `canvas/README.md`): view (`index.rs`, `camera.rs`, `grid.rs`, `minimap.rs`, `scrollbars.rs`, `snap.rs`), input (`pointer.rs`, `drag.rs`, `create.rs`, `select.rs`, `selection_keys.rs`), lines and ink (`links.rs`, `connectors.rs`, `draw_mode.rs`, `ink.rs`), menus (`menu.rs`, `selection_menu.rs`, `arrange_menu.rs`, `image_menu.rs`, `view_menu.rs`), text (`editor.rs`, `format_bar.rs`), item kinds in `canvas/cards/`, one file each |
+| Tools and shortcuts | `tool.rs` (the `TOOLS` table), `shortcuts.rs` (joins each area's `BINDINGS`; scopes `Always`, `App`, `Canvas`) |
+| Areas | `dashboard/` (DR1), `resume.rs` (reopen where you left off), `boards/` (DR2 settings, icons, back/forward), `clipboard/` (DR4.5), `page_editor.rs` (DR5.3), `image_viewer/` (DR5.5 viewer, crop, gallery), `swatch_font/` (DR5.11–5.12 palette, fonts, eyedropper), `people.rs` (add a person), `color_picker.rs` (shared widget) |
 | Inspector | `inspector.rs` (per-kind Content comes from the kind's card) |
 | Projects sidebar + breadcrumb | `projects.rs`, `breadcrumb.rs` |
-| Media decode/cache | `media/mod.rs`, `media/video.rs` |
-| Import (drag & drop, paste, picker) | `import.rs` |
+| Media decode/cache | `media/mod.rs`, `media/still.rs` (images, SVG), `media/video.rs`, `media/audio.rs` (ffplay), `media/pdf.rs` (pdftoppm) |
+| Import (drag & drop, paste, picker) | `import.rs` (one upload picker, `open_upload_dialog`) |
 | Toolbar | `toolbar.rs` (buttons from `tool::TOOLS` and `toolbar::ACTIONS`) |
-| Theme & icons | `theme.rs`, `icons.rs`, `crates/fc-app/assets/` |
+| Theme & icons | `theme.rs`, `icons.rs`, `crates/fc-app/assets/` (+ `assets/board-icons/`) |
 | Commands / queries / live protocol | `crates/fc-core/src/command.rs`, `query.rs`, `remote.rs` |
 | App live socket | `crates/fc-app/src/remote.rs` |
 | MCP server | `crates/fc-mcp/` (see its README) |

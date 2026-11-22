@@ -88,7 +88,12 @@ It takes the same `mcpServers` block. Live mode needs Unix sockets, so on Window
   `font_import` for a font file.
 - Link ends are `{"item": 5}` (optionally with `"anchor"`) or `{"point": {"x": 0, "y": 0}}`.
 - Tools that create things return the new ids (`{"boards": [...], "items": [...], "links": [...], "colors": [...],
-  "fonts": [...], "parts": [...]}`), so calls chain. `parts` are ids inside an item (a task, a row, a ticket...).
+  "fonts": [...], "parts": [...], "people": [...]}`), so calls chain. `parts` are ids inside an item (a task, a row,
+  a ticket...).
+- Assignees are people ids from the people list (`board_read` returns `people`; the local user is `0`). Add someone
+  with `people_add` first.
+- Asset ids are file names in the project's `assets/` folder as the import names them (`<hash>.<ext>`); a path is
+  refused.
 - Clearable fields take `null` to clear (`"cover": null`); a missing field is left as it is.
 
 ## Tools
@@ -113,6 +118,7 @@ It takes the same `mcpServers` block. Live mode needs Unix sockets, so on Window
 | `link_create`, `link_update`, `link_delete` | Connect tool, link label, delete a link |
 | `line_create`, `link_style` | Line tool with free ends; line style, routing, width, colour, arrowheads, anchors |
 | `key_set`, `key_remove` | Motion keyframes (the Motion UI is parked) |
+| `people_add`, `people_rename` | "Add a person…" under a task's or ticket's assignees; renaming someone (the people list is local until accounts exist) |
 | `project_update` | Project details dialog or the new project dialog: description, cover, status; the status menu; dragging a project to another kanban column on the dashboard |
 | `project_duplicate` | "Duplicate project" in a project's menu (dashboard or sidebar): boards, items, colours, fonts and labels with fresh ids, no comment cards, no history |
 | `project_list` | Open the projects dashboard (Ctrl+Shift+H): every project with status, cover, owner, last change and counts, filtered by status and sorted like the table |
