@@ -9,6 +9,8 @@
 //! they stay as they are. References buried in item kinds (a swatch's colour, a kanban ticket's labels, a project
 //! colour in rich text) are rewritten on the board's JSON, so a kind added later is covered as long as it uses the
 //! shared shapes: `ColorRef`, a `labels` list, a `synced` group, or the `project-<id>` colour word in Markdown.
+//! Internal links in any text (`fc://board/<id>`, `fc://item/<board>/<item>`) that point inside the project are
+//! rewritten to the copy's boards.
 
 use crate::ids::{ColorId, FontId, LabelId};
 use crate::model::{Id, ItemKind};
@@ -18,6 +20,9 @@ use std::collections::{HashMap, HashSet};
 
 /// How a project colour is written in rich text's Markdown (`ColorRef::parse`): `project-12`.
 const PROJECT_COLOR_WORD: &str = "project-";
+/// How rich text links to a board and to an item on a board (`fc://item/<board>/<item>`).
+const BOARD_LINK_PREFIX: &str = "fc://board/";
+const ITEM_LINK_PREFIX: &str = "fc://item/";
 
 /// The new id of every old id the copy rewrites, by kind of id.
 #[derive(Debug, Default)]
@@ -148,7 +153,10 @@ fn rewrite_references(value: &mut Value, ids: &IdMap) {
             }
         }
         Value::Array(list) => list.iter_mut().for_each(|child| rewrite_references(child, ids)),
-        Value::String(text) => rewrite_color_words(text, &ids.colors),
+        Value::String(text) => {
+            rewrite_color_words(text, &ids.colors);
+            rewrite_board_links(text, &ids.boards);
+        }
         Value::Null | Value::Bool(_) | Value::Number(_) => {}
     }
 }
@@ -173,22 +181,35 @@ fn rewrite_field(value: &mut Value, field: &str, map: &HashMap<u64, u64>) {
 
 /// Rewrites every whole word `project-<id>` whose id is in `colors` (rich text colour marks).
 fn rewrite_color_words(text: &mut String, colors: &HashMap<u64, u64>) {
-    if colors.is_empty() || !text.contains(PROJECT_COLOR_WORD) {
+    rewrite_id_words(text, PROJECT_COLOR_WORD, colors);
+}
+
+/// Rewrites internal links to the copied boards (`fc://board/<id>`, `fc://item/<board>/<item>`), so a link inside
+/// the copy opens the copy's board, not the original's. Links to boards of other projects stay as they are.
+fn rewrite_board_links(text: &mut String, boards: &HashMap<u64, u64>) {
+    rewrite_id_words(text, BOARD_LINK_PREFIX, boards);
+    rewrite_id_words(text, ITEM_LINK_PREFIX, boards);
+}
+
+/// Rewrites every `<prefix><id>` that starts a word and whose id is in `map`. A prefix glued to a letter or a
+/// dash before it, or an id followed by a letter, is left alone (`myproject-12`, `project-12x`).
+fn rewrite_id_words(text: &mut String, prefix: &str, map: &HashMap<u64, u64>) {
+    if map.is_empty() || !text.contains(prefix) {
         return;
     }
     let mut out = String::with_capacity(text.len());
     let mut rest = text.as_str();
-    while let Some(start) = rest.find(PROJECT_COLOR_WORD) {
+    while let Some(start) = rest.find(prefix) {
         out.push_str(&rest[..start]);
-        let after_prefix = &rest[start + PROJECT_COLOR_WORD.len()..];
+        let after_prefix = &rest[start + prefix.len()..];
         let digit_count = after_prefix.bytes().take_while(u8::is_ascii_digit).count();
-        let word_len = PROJECT_COLOR_WORD.len() + digit_count;
+        let word_len = prefix.len() + digit_count;
         let is_word_start = out.chars().last().is_none_or(|c| !c.is_alphanumeric() && c != '-');
         let is_word_end = after_prefix[digit_count..].chars().next().is_none_or(|c| !c.is_alphanumeric());
         let old = after_prefix[..digit_count].parse::<u64>().ok().filter(|_| is_word_start && is_word_end);
-        match old.and_then(|old| colors.get(&old)) {
+        match old.and_then(|old| map.get(&old)) {
             Some(new) => {
-                out.push_str(PROJECT_COLOR_WORD);
+                out.push_str(prefix);
                 out.push_str(&new.to_string());
             }
             None => out.push_str(&rest[start..start + word_len]),
@@ -222,7 +243,8 @@ mod tests {
         let info = ws.project_info_mut(project).unwrap();
         let blood = Color16::from_hex("#8a0303").unwrap();
         info.colors.push(ProjectColor { id: color, name: "Blood".into(), value: blood, is_in_palette: true });
-        info.fonts.push(ProjectFont { id: font, family: "Inter".into(), source: FontSource::System, weights: vec![400] });
+        let inter = ProjectFont { id: font, family: "Inter".into(), source: FontSource::System, weights: vec![400] };
+        info.fonts.push(inter);
         info.labels.push(Label { id: label, name: "Act I".into(), color: ColorRef::Project { color } });
         let doc = &mut ws.board_mut(cellar).unwrap().doc;
         let swatch = Swatch { color, format: Default::default(), style: Default::default() };
@@ -290,5 +312,20 @@ mod tests {
         };
         assert!(has_comment(cellar));
         assert!(!has_comment(boards[1]));
+    }
+
+    #[test]
+    fn internal_links_to_the_copied_boards_point_at_the_copies() {
+        let (mut ws, project, cellar) = manor();
+        let other = ws.add_project("Lighthouse");
+        let text = format!("[a](fc://board/{cellar}) [b](fc://item/{cellar}/7) [c](fc://board/{other})");
+        let note = ws.board_mut(project).unwrap().doc.add_item(ItemKind::Note { text }, V2::ZERO, v2(100.0, 100.0));
+        let boards = copy_of(&mut ws, project);
+        let copied_cellar = boards[1];
+        let ItemKind::Note { text } = &ws.board(boards[0]).unwrap().doc.item(note).unwrap().kind else { panic!() };
+        let expected = format!(
+            "[a](fc://board/{copied_cellar}) [b](fc://item/{copied_cellar}/7) [c](fc://board/{other})"
+        );
+        assert_eq!(text, &expected, "a link to another project's board is kept");
     }
 }
