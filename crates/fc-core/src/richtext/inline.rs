@@ -142,8 +142,26 @@ impl Delimiter {
     }
 }
 
+/// Characters that start inline markup. A `\` before one of them is an escape anywhere in the line; the serializer
+/// escapes exactly these.
+pub(crate) const INLINE_SPECIALS: &[char] = &['\\', '*', '~', '+', '=', '`', '[', ']', '{', '}', '@', '#', '|'];
+
 fn is_escapable(c: char) -> bool {
     c.is_ascii_punctuation() || c == ' '
+}
+
+/// Whether the `\` at `at` escapes the next character `next`. Mid-line only [`INLINE_SPECIALS`] are escaped, so the
+/// backslashes of plain text (`C:\repo\.git`, `¯\_(ツ)_/¯`) stay literal. At the start of the content the serializer
+/// also escapes what would read as a block marker (any punctuation or a space, or the `.` after leading digits).
+fn is_escape(source: &str, content_start: usize, at: usize, next: char) -> bool {
+    if INLINE_SPECIALS.contains(&next) {
+        return true;
+    }
+    if at == content_start {
+        return is_escapable(next);
+    }
+    let before = &source[content_start..at];
+    next == '.' && before.bytes().all(|b| b.is_ascii_digit())
 }
 
 fn is_handle_char(c: char) -> bool {
@@ -187,7 +205,7 @@ fn token_at(source: &str, content: &Range<usize>, index: usize) -> Option<Token>
     let end = content.end;
     match bytes[index] {
         b'\\' => {
-            let next = source[index + 1..end].chars().next().filter(|&c| is_escapable(c))?;
+            let next = source[index + 1..end].chars().next().filter(|&c| is_escape(source, content.start, index, c))?;
             Some(Token::Escape(index..index + 1 + next.len_utf8()))
         }
         b'`' => code_span(bytes, index, end),

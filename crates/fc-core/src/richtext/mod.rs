@@ -2,8 +2,10 @@
 //!
 //! **Rich text is stored as a Markdown source string.** That string is what `workspace.json` keeps, what MCP tools
 //! read and write, and what the editor edits. [`parse`] reads it into a typed [`RichText`] tree, [`to_markdown`]
-//! writes a tree back, and `parse(&to_markdown(&text)) == text.normalized()` for every tree. Plain text from older
-//! files is valid: with no markup it parses to one paragraph per line and writes back unchanged.
+//! writes a tree back, and `parse(&to_markdown(&text)) == text.normalized()` for every tree. Plain text with no markup
+//! parses to one paragraph per line and writes back unchanged. Plain text that happens to contain markup (`5*3*2`,
+//! `a==b`, a line starting with `! `) would change meaning, so older notes go through [`escape_plain`] once when they
+//! become rich text.
 //!
 //! The parser is written here instead of using a CommonMark crate because the editor needs the byte range of every
 //! marker (to style the source while typing, see [`lines`] and [`inline`]), plain notes must keep their meaning
@@ -44,7 +46,7 @@
 //! | Highlight shorthand | `==text==` (yellow) |
 //! | Mention | `@handle` after a space or at the start, or `@{Full Name}` anywhere |
 //! | Hashtag | `#tag` (needs a letter) after a space or at the start, or `#{two words}` |
-//! | Escape | `\` before any ASCII punctuation or a space |
+//! | Escape | `\` before a markup character ([`inline::INLINE_SPECIALS`]); at a line start, any punctuation or space |
 //!
 //! Emphasis may touch punctuation on either side (`**Note:**text` is bold), unlike CommonMark; see [`inline`].
 //!
@@ -98,6 +100,17 @@ pub fn plain_text(source: &str) -> String {
     parse(source).plain_text()
 }
 
+/// Markdown source whose text is exactly `text`, with every character that would read as markup escaped.
+///
+/// For text written before rich text existed (a note from an older file): `5*3*2`, `a==b`, `#{x}` or a line
+/// starting with `! ` are plain text there, but markup in the dialect. Run it once when such text becomes rich text.
+pub fn escape_plain(text: &str) -> String {
+    let paragraph = |line: &str| {
+        Block::new(BlockKind::Paragraph { size: TextSize::Body, content: vec![Span::plain(line)] })
+    };
+    to_markdown(&RichText { blocks: text.split('\n').map(paragraph).collect() })
+}
+
 fn spans_text(spans: &[Span]) -> String {
     spans.iter().map(Span::display_text).collect()
 }
@@ -146,6 +159,36 @@ mod tests {
         let indented = "Shopping\n  eggs\n    milk";
         assert_eq!(to_markdown(&parse(indented)), indented);
         assert_eq!(plain_text(indented), "Shopping\neggs\nmilk", "indentation is formatting, not text");
+    }
+
+    #[test]
+    fn a_backslash_before_a_character_that_is_not_markup_stays_in_the_text() {
+        for note in ["¯\\_(ツ)_/¯", "C:\\repo\\.git", "a\\b", "trailing\\", "pi is 3\\.14"] {
+            assert_eq!(plain_text(note), note);
+            assert_eq!(to_markdown(&parse(note)), note);
+        }
+    }
+
+    #[test]
+    fn escaped_plain_text_reads_back_as_the_same_text_with_no_markup() {
+        let notes = [
+            "5*3*2 and a==b and x++y++",
+            "~~not struck~~ `not code` [not](a link) [x]{color=red}",
+            "@ana #tag #{ruby} ¯\\_(ツ)_/¯ \\\\server\\share \\*",
+            "! not a callout\n# not a heading\n- not a bullet\n1. not a list\n> not a quote\n---\n::: no toggle",
+            "   odd indent\n\ntrailing space \nwide {.center}",
+            "😀 漢字 | a | b |\n| - | - |",
+        ];
+        for note in notes {
+            let source = escape_plain(note);
+            let text = parse(&source);
+            assert_eq!(text.plain_text(), note, "{source:?}");
+            for block in &text.blocks {
+                let BlockKind::Paragraph { content, .. } = &block.kind else { panic!("{note:?} gave {block:?}") };
+                assert!(content.iter().all(|span| span.style == SpanStyle::default()), "{note:?} gave {content:?}");
+                assert!(content.iter().all(|span| matches!(span.content, SpanContent::Text(_))), "{note:?}");
+            }
+        }
     }
 
     #[test]

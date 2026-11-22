@@ -12,14 +12,13 @@
 //! writes every styled span as an attribute span, `[b]{bold underline}`, which has no such limit.
 
 use super::lines::{CENTER_SUFFIX, INDENT_SPACES};
+use super::inline::INLINE_SPECIALS;
 use super::palette::ColorRef;
 use super::parse::parse;
 use super::tree::{
     Align, Block, BlockKind, ColumnAlign, Mark, RichText, Span, SpanContent, SpanStyle, Table, TextSize,
 };
 
-/// Characters that start inline markup, escaped when a line has to be written with escapes.
-const INLINE_SPECIALS: &[char] = &['\\', '*', '~', '+', '=', '`', '[', ']', '{', '}', '@', '#', '|'];
 
 /// How a line is written, from the lightest to the most explicit. Each is tried until one reads back.
 #[derive(Clone, Copy, PartialEq, Eq)]
