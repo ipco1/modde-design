@@ -58,7 +58,10 @@ fn paint_footer(ui: &Ui, project: &ProjectSummary, footer: Rect, now_ms: u64) {
     ui.painter().galley(pos2(left, footer.top() + 10.0), name, theme::TEXT);
     let second_line_y = footer.top() + 36.0;
     let status_end = status_label(ui, pos2(left, second_line_y), project);
-    let changed = project.changed.as_ref().map_or("Never changed".to_owned(), |stamp| changed_label(stamp.at_ms, now_ms));
+    let changed = match &project.changed {
+        Some(stamp) => changed_label(stamp.at_ms, now_ms),
+        None => "Never changed".to_owned(),
+    };
     let changed_width = (footer.right() - 12.0 - status_end - 12.0).max(0.0);
     let changed = truncated(ui, &changed, theme::regular(SMALL_SIZE), theme::TEXT_3, changed_width);
     let changed_pos = pos2(footer.right() - 12.0 - changed.size().x, second_line_y - changed.size().y * 0.5);
@@ -76,7 +79,13 @@ pub(super) fn status_label(ui: &Ui, at: Pos2, project: &ProjectSummary) -> f32 {
 }
 
 /// The cover filling `rect`, or the root board's cards scaled to fit it.
-pub(super) fn paint_thumbnail(ui: &Ui, media: &mut MediaCache, rect: Rect, doc: Option<&Document>, cover: Option<&AssetId>) {
+pub(super) fn paint_thumbnail(
+    ui: &Ui,
+    media: &mut MediaCache,
+    rect: Rect,
+    doc: Option<&Document>,
+    cover: Option<&AssetId>,
+) {
     let painter = ui.painter();
     painter.rect_filled(rect, CornerRadius::same(THUMB_RADIUS), theme::CANVAS_BG);
     let display_px = rect.width().max(rect.height()) * ui.ctx().pixels_per_point();
@@ -95,6 +104,8 @@ pub(super) fn paint_thumbnail(ui: &Ui, media: &mut MediaCache, rect: Rect, doc: 
             MediaFrame::Failed(_) => {}
         }
     }
+    // ponytail: the root board is drawn from its cards here each frame (culled, capped); swap in the cached board
+    // thumbnail of the boards area (DR2) once it exists, and keep this as its fallback while it renders.
     if let Some(doc) = doc {
         paint_board_cards(ui, media, rect.shrink(THUMB_PADDING), doc);
     }
@@ -137,7 +148,8 @@ fn paint_board_cards(ui: &Ui, media: &mut MediaCache, area: Rect, doc: &Document
     let offset = area.min.to_vec2() + (area.size() - span * scale) * 0.5;
     let to_screen = |card_box: &Aabb| {
         let min = pos2(card_box.min.x - bounds.min.x, card_box.min.y - bounds.min.y) * scale + offset;
-        Rect::from_min_size(min, (vec2(card_box.max.x - card_box.min.x, card_box.max.y - card_box.min.y) * scale).max(Vec2::splat(1.0)))
+        let card_size = vec2(card_box.max.x - card_box.min.x, card_box.max.y - card_box.min.y);
+        Rect::from_min_size(min, (card_size * scale).max(Vec2::splat(1.0)))
     };
     let mut largest_images: Vec<usize> = (0..cards.len()).filter(|index| cards[*index].1.is_some()).collect();
     let area_of = |index: &usize| {

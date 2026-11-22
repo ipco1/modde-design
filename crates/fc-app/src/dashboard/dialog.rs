@@ -90,18 +90,22 @@ pub(super) fn show(app: &mut FrankApp, ctx: &egui::Context) {
         ui.label(RichText::new(title).font(theme::semibold(TEXT_SIZE + 3.0)).color(theme::TEXT));
         ui.add_space(12.0);
         field_label(ui, "Name");
-        let name = ui.add(egui::TextEdit::singleline(&mut dialog.fields.name).hint_text("Untitled project").desired_width(f32::INFINITY));
+        let name_field = egui::TextEdit::singleline(&mut dialog.fields.name).hint_text("Untitled project");
+        let name = ui.add(name_field.desired_width(f32::INFINITY));
         if dialog.is_name_focus_pending {
             dialog.is_name_focus_pending = false;
             name.request_focus();
         }
         ui.add_space(8.0);
         field_label(ui, "Description");
-        let description = egui::TextEdit::multiline(&mut dialog.fields.description).desired_rows(3).desired_width(f32::INFINITY);
+        let description = egui::TextEdit::multiline(&mut dialog.fields.description)
+            .desired_rows(3)
+            .desired_width(f32::INFINITY);
         ui.add(description.hint_text("What this project is about"));
         ui.add_space(8.0);
         field_label(ui, "Status");
-        egui::ComboBox::from_id_salt("fc-project-dialog-status").selected_text(dialog.fields.status.label()).show_ui(ui, |ui| {
+        let status_box = egui::ComboBox::from_id_salt("fc-project-dialog-status");
+        status_box.selected_text(dialog.fields.status.label()).show_ui(ui, |ui| {
             for status in ProjectStatus::ALL {
                 ui.selectable_value(&mut dialog.fields.status, status, status.label());
             }
@@ -158,7 +162,6 @@ fn save(app: &mut FrankApp, dialog: ProjectDialog) {
         description: Some(fields.description.clone()).filter(|text| *text != original.description),
         cover: Some(fields.cover.clone()).filter(|cover| *cover != original.cover),
         status: Some(fields.status).filter(|status| *status != original.status),
-
         ..ProjectUpdate::default()
     };
     if update.description.is_some() || update.cover.is_some() || update.status.is_some() {
@@ -167,7 +170,12 @@ fn save(app: &mut FrankApp, dialog: ProjectDialog) {
 }
 
 /// "Automatic" plus one tile per image; the chosen one has a blue ring.
-fn cover_picker(ui: &mut Ui, media: &mut crate::media::MediaCache, covers: &[(AssetId, MediaKind)], cover: &mut Option<AssetId>) {
+fn cover_picker(
+    ui: &mut Ui,
+    media: &mut crate::media::MediaCache,
+    covers: &[(AssetId, MediaKind)],
+    cover: &mut Option<AssetId>,
+) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
         let (rect, response) = ui.allocate_exact_size(vec2(COVER_TILE, COVER_TILE), Sense::click());

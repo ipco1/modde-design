@@ -187,6 +187,8 @@ fn duplicate(app: &mut FrankApp, project: BoardId) {
 }
 
 /// Creates a project from the new project dialog: one gesture, so one undo step.
+// ponytail: no "from a template" choice (DR1.1.1); templates are DR9. When they exist, the dialog gets a template
+// picker and this function applies the template's content to the new root board right after `ProjectCreate`.
 fn create_project(app: &mut FrankApp, fields: dialog::Fields) -> Option<BoardId> {
     let create = ProjectCreate { name: fields.name };
     let project = *app.dispatch(Command::ProjectCreate(create)).ok()?.boards.first()?;
@@ -195,7 +197,6 @@ fn create_project(app: &mut FrankApp, fields: dialog::Fields) -> Option<BoardId>
         description: Some(fields.description).filter(|text| !text.trim().is_empty()),
         cover: fields.cover.map(Some),
         status: Some(fields.status).filter(|status| *status != ProjectStatus::default()),
-
         ..ProjectUpdate::default()
     };
     let has_fields = update.description.is_some() || update.cover.is_some() || update.status.is_some();
@@ -210,7 +211,11 @@ fn create_project(app: &mut FrankApp, fields: dialog::Fields) -> Option<BoardId>
 /// read through [`View`] (the current board's canvas lives outside the workspace).
 fn summaries(app: &FrankApp) -> Vec<ProjectSummary> {
     let state = &app.dashboard_ui;
-    let args = ProjectListArgs { statuses: state.statuses.clone(), sort: state.sort, is_descending: state.is_descending };
+    let args = ProjectListArgs {
+        statuses: state.statuses.clone(),
+        sort: state.sort,
+        is_descending: state.is_descending,
+    };
     let view = View::of(app);
     let mut list = project_list(&app.ws, &args);
     for summary in &mut list {

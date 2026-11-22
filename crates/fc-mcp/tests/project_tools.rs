@@ -54,7 +54,8 @@ fn project_list_filters_by_status_and_sorts_like_the_dashboard() {
 
 /// Calls a tool that must succeed on an offline server and returns its `structuredContent`.
 fn call_ok(server: &mut Server, name: &str, args: Value) -> Value {
-    let message = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } });
+    let params = json!({ "name": name, "arguments": args });
+    let message = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params });
     let reply = server.handle(message).expect("a reply");
     assert_eq!(reply["result"]["isError"], false, "{name}: {reply}");
     reply["result"]["structuredContent"].clone()

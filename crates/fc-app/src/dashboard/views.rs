@@ -27,7 +27,13 @@ const KANBAN_GAP: f32 = 12.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct ProjectDrag(BoardId);
 
-pub(super) fn show(ui: &mut Ui, app: &mut FrankApp, projects: &[ProjectSummary], now_ms: u64, actions: &mut Vec<Action>) {
+pub(super) fn show(
+    ui: &mut Ui,
+    app: &mut FrankApp,
+    projects: &[ProjectSummary],
+    now_ms: u64,
+    actions: &mut Vec<Action>,
+) {
     if projects.is_empty() {
         let text = if app.ws.projects.is_empty() { "No projects yet" } else { "No projects with these statuses" };
         ui.label(egui::RichText::new(text).font(theme::regular(TEXT_SIZE)).color(theme::TEXT_3));
@@ -189,7 +195,8 @@ fn kanban_column(
             let (dot, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
             ui.painter().circle_filled(dot.center(), 4.0, status_color(status));
             ui.label(egui::RichText::new(status.label()).font(theme::semibold(TEXT_SIZE)).color(theme::TEXT));
-            ui.label(egui::RichText::new(projects.len().to_string()).font(theme::regular(SMALL_SIZE)).color(theme::TEXT_3));
+            let count = egui::RichText::new(projects.len().to_string()).font(theme::regular(SMALL_SIZE));
+            ui.label(count.color(theme::TEXT_3));
         });
         ui.add_space(8.0);
         ui.spacing_mut().item_spacing.y = KANBAN_GAP;
