@@ -318,8 +318,8 @@ Status comes from reading the code, not from running the app.
   through `item_update` for now)
 - [~] **DR6.1 Shared colour palette** (P0 · M): about 12 solid colours, 7 pastels or neutrals, a custom HEX, the
   project colours; adapted to light and dark themes. Done as data (`color::palette`, contrast ≥ 4.5:1 tested).
-  Left: a picker UI, and project colours resolved from the project (needs F1's field; `ColorRef::Project(n)` reads
-  as grey until then)
+  Left: a picker UI. Project colours resolve by `ColorId` from `ProjectInfo::colors` (a deleted one reads as grey);
+  rich text's layout still passes no project colours (`look.rs`), so `project-<id>` text draws grey there
 - [x] **DR6.2 Block styles** (P0 · M+S): large heading, heading, heading 3, body, small, quote, code block, callout
   (info, warning, success, error), bullets, numbered list, checklist, divider; in documents also toggle and table
 - [x] **DR6.3 Inline formatting** (P0 · M+S): bold, italic, underline, strikethrough, inline code, link, text colour
