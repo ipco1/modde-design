@@ -9,8 +9,7 @@ use crate::Server;
 use crate::media::{self, MediaFile, expand_tilde};
 use fc_core::assets::{self, AssetError, Imported};
 use fc_core::command::{self, Command, ItemCreate};
-use fc_core::kinds::file::{FileUpdate, imported_card};
-use fc_core::kinds::FileCommand;
+use fc_core::kinds::{self, file::imported_card};
 use fc_core::{BoardId, Id, ItemKind, MediaKind, V2, project, video, wall};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -21,8 +20,9 @@ use std::process::Stdio;
 /// Imports any files onto a board, like dropping them on the canvas: images, GIFs and videos become media cards,
 /// sound files audio cards, anything else a file card with its type icon, name and size. Each file is copied into
 /// the project's assets folder (limits: 100 MB per image, 5 GB per other file). With `item`, the one file goes
-/// into that file card instead (fills a placeholder or replaces its file). Returns the new item ids and the files
-/// skipped, with the reason.
+/// into that card instead: a file card takes it (fills a placeholder or replaces its file), an audio card takes a
+/// sound file as its sound or an image as its cover. Returns the new item ids and the files skipped, with the
+/// reason.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct FileImport {
     pub board: BoardId,
@@ -37,7 +37,8 @@ pub struct FileImport {
     /// Position of the first new card inside `wall` (0 = top). Default: end.
     #[serde(default)]
     pub index: Option<usize>,
-    /// A file card to put the file in (a placeholder, or a card whose file is replaced). Takes exactly one file.
+    /// A card to put the file in: a file card (a placeholder, or a card whose file is replaced) or an audio card
+    /// (a sound file, or an image for its cover). Takes exactly one file.
     #[serde(default)]
     pub item: Option<Id>,
 }
@@ -84,8 +85,8 @@ pub fn import(server: &mut Server, args: FileImport) -> Result<Value, String> {
     }
     if let Some(item) = args.item {
         let Some(found) = doc.item(item) else { return Err(format!("item {item} does not exist")) };
-        if !matches!(found.kind, ItemKind::File(_)) {
-            return Err(format!("item {item} is a {}, not a file card", found.kind.label()));
+        if !matches!(found.kind, ItemKind::File(_) | ItemKind::Audio(_)) {
+            return Err(format!("item {item} is a {}, not a file or audio card", found.kind.label()));
         }
         if args.files.len() != 1 {
             return Err("a file card takes exactly one file".into());
@@ -106,9 +107,12 @@ pub fn import(server: &mut Server, args: FileImport) -> Result<Value, String> {
         let why: Vec<String> = skipped.iter().map(|file| format!("{}: {}", file.name, file.reason)).collect();
         return Err(format!("nothing imported ({})", why.join("; ")));
     }
-    if let Some(item) = args.item {
-        let update = fill_card(&assets_dir, args.board, item, &imported[0]);
-        server.apply(Command::File(FileCommand::Update(update)))?;
+    if let Some(item) = args.item
+        && let Some(card) = doc.item(item)
+    {
+        let size_bytes = imported_size_bytes(&assets_dir, &imported[0]);
+        let fill = kinds::file::fill_command(args.board, card, &imported[0], size_bytes).map_err(|e| e.to_string())?;
+        server.apply(fill)?;
         return Ok(json!({ "items": [item], "skipped": skipped }));
     }
 
@@ -167,6 +171,9 @@ pub fn frame_grab(server: &mut Server, args: VideoFrameGrab) -> Result<Value, St
     let created = server.apply(Command::ItemCreate(create))?;
     let Some(&image) = created.items.first() else { return Err("the frame card was not created".into()) };
     let linked = server.apply(Command::LinkCreate(video::frame_link(args.board, args.item, image)))?;
+    if let Some(origin) = video::frame_origin(&doc, args.board, args.item, image) {
+        server.apply(Command::ItemUpdate(origin))?;
+    }
     Ok(json!({ "items": [image], "links": linked.links }))
 }
 
@@ -186,22 +193,14 @@ fn import_any(file: &MediaFile, assets_dir: &Path) -> Result<Imported, String> {
     })
 }
 
-/// The `file_update` that puts an imported file in file card `item`.
-fn fill_card(assets_dir: &Path, board: BoardId, item: Id, imported: &Imported) -> FileUpdate {
-    let (asset, file_name, size_bytes) = match imported {
+/// Size of an imported file: known for a generic file, read from the copy in `assets/` for media.
+fn imported_size_bytes(assets_dir: &Path, imported: &Imported) -> u64 {
+    match imported {
         Imported::Media(asset) => {
-            let size_bytes = std::fs::metadata(assets::asset_path(assets_dir, &asset.id)).map_or(0, |meta| meta.len());
-            (asset.id.clone(), asset.original_name.clone(), size_bytes)
+            let path = assets::asset_path(assets_dir, &asset.id);
+            std::fs::metadata(path).map_or(0, |meta| meta.len())
         }
-        Imported::File(file) => (file.id.clone(), file.file_name.clone(), file.size_bytes),
-    };
-    FileUpdate {
-        board,
-        item,
-        file_name: Some(file_name),
-        asset: Some(Some(asset)),
-        size_bytes: Some(size_bytes),
-        preview_page: None,
+        Imported::File(file) => file.size_bytes,
     }
 }
 

@@ -53,6 +53,21 @@ pub enum Icon {
     Globe,
     MapPin,
     MapTrifold,
+    // Files, audio and video (DR5.7, DR5.8, DR5.9).
+    File,
+    FileDashed,
+    FileDoc,
+    FileImage,
+    FilePdf,
+    FileText,
+    FileVideo,
+    FileXls,
+    FileZip,
+    FileAudio,
+    MusicNotes,
+    Repeat,
+    Camera,
+    DownloadSimple,
 }
 
 macro_rules! icon_table {
@@ -113,6 +128,20 @@ icon_table! {
     Globe => "globe",
     MapPin => "map-pin",
     MapTrifold => "map-trifold",
+    File => "file",
+    FileDashed => "file-dashed",
+    FileDoc => "file-doc",
+    FileImage => "file-image",
+    FilePdf => "file-pdf",
+    FileText => "file-text",
+    FileVideo => "file-video",
+    FileXls => "file-xls",
+    FileZip => "file-zip",
+    FileAudio => "file-audio",
+    MusicNotes => "music-notes",
+    Repeat => "repeat",
+    Camera => "camera",
+    DownloadSimple => "download-simple",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).

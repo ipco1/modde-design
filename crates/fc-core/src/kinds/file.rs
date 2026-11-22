@@ -2,10 +2,10 @@
 //! it is a placeholder waiting for a file (DR5.7.3).
 
 use super::{error, kind_command, kind_mut, wrong_kind};
-use crate::assets::{AssetId, Imported};
-use crate::kinds::Audio;
-use crate::command::{CommandError, Outcome};
-use crate::model::{Document, Id, ItemKind};
+use crate::assets::{AssetId, Imported, MediaKind};
+use crate::command::{Command, CommandError, Outcome};
+use crate::kinds::audio::{Audio, AudioCommand, AudioUpdate};
+use crate::model::{Document, Id, Item, ItemKind};
 use crate::patch;
 use crate::workspace::BoardId;
 use schemars::JsonSchema;
@@ -105,10 +105,7 @@ pub fn imported_card(imported: &Imported) -> (ItemKind, String) {
             (ItemKind::Media { asset: asset.id.clone(), media: asset.kind }, asset.original_name.clone())
         }
         Imported::File(file) if FileType::is_audio_name(&file.file_name) => {
-            let title = match file.file_name.rsplit_once('.') {
-                Some((stem, _)) if !stem.is_empty() => stem.to_owned(),
-                _ => file.file_name.clone(),
-            };
+            let title = stem(&file.file_name);
             let audio = Audio { asset: Some(file.id.clone()), title, ..Default::default() };
             (ItemKind::Audio(audio), file.file_name.clone())
         }
@@ -128,6 +125,55 @@ kind_command!(
     /// Edits a file card.
     FileCommand { Update(FileUpdate) }
 );
+
+/// The command that puts an imported file into an existing card: a file card takes any file (filling a
+/// placeholder, DR5.7.3, or replacing its file); an audio card takes a sound file as its sound or an image as its
+/// cover (DR5.9). `size_bytes` is the copied file's size. Used by a drop on a placeholder, "Choose file…",
+/// "Choose cover…" and MCP `file_import` with `item`.
+pub fn fill_command(
+    board: BoardId,
+    card: &Item,
+    imported: &Imported,
+    size_bytes: u64,
+) -> Result<Command, CommandError> {
+    let item = card.id;
+    match (&card.kind, imported) {
+        (ItemKind::File(_), _) => {
+            let (asset, file_name) = match imported {
+                Imported::Media(asset) => (asset.id.clone(), asset.original_name.clone()),
+                Imported::File(file) => (file.id.clone(), file.file_name.clone()),
+            };
+            let update = FileUpdate {
+                board,
+                item,
+                file_name: Some(file_name),
+                asset: Some(Some(asset)),
+                size_bytes: Some(size_bytes),
+                preview_page: None,
+            };
+            Ok(Command::File(FileCommand::Update(update)))
+        }
+        (ItemKind::Audio(_), Imported::Media(asset)) if asset.kind != MediaKind::Video => {
+            let update = AudioUpdate { board, item, cover: Some(Some(asset.id.clone())), ..Default::default() };
+            Ok(Command::Audio(AudioCommand::Update(update)))
+        }
+        (ItemKind::Audio(audio), Imported::File(file)) if FileType::is_audio_name(&file.file_name) => {
+            let title = if audio.title.is_empty() { Some(stem(&file.file_name)) } else { None };
+            let update = AudioUpdate { board, item, asset: Some(Some(file.id.clone())), title, ..Default::default() };
+            Ok(Command::Audio(AudioCommand::Update(update)))
+        }
+        (ItemKind::Audio(_), _) => error("an audio card takes a sound file, or an image as its cover"),
+        (other, _) => Err(wrong_kind(item, "file or audio card", other)),
+    }
+}
+
+/// A file name without its extension (`Howl.mp3` → `Howl`); a dotfile keeps its name.
+fn stem(file_name: &str) -> String {
+    match file_name.rsplit_once('.') {
+        Some((stem, _)) if !stem.is_empty() => stem.to_owned(),
+        _ => file_name.to_owned(),
+    }
+}
 
 /// Renames a file card, puts a file in it (filling a placeholder or replacing the file), or picks the PDF page it
 /// shows. To put a new file in, import it first with `file_import` (it returns the asset) or pass `item` there.
@@ -198,15 +244,50 @@ mod tests {
     #[test]
     fn imported_files_become_media_audio_or_file_cards() {
         use crate::assets::{ImportedAsset, ImportedFile};
-        use crate::MediaKind;
-        let file = |name: &str| Imported::File(ImportedFile { id: "h.x".into(), file_name: name.into(), size_bytes: 9 });
+        let file = |name: &str| {
+            Imported::File(ImportedFile { id: "h.x".into(), file_name: name.into(), size_bytes: 9 })
+        };
         let (kind, name) = imported_card(&file("Howl.mp3"));
         assert!(matches!(kind, ItemKind::Audio(Audio { ref title, .. }) if title == "Howl"));
         assert_eq!(name, "Howl.mp3");
         let (kind, _) = imported_card(&file("pitch.pdf"));
         assert!(matches!(kind, ItemKind::File(Attachment { size_bytes: 9, .. })));
-        let asset = ImportedAsset { id: "i.png".into(), kind: MediaKind::Image, size: None, original_name: "i.png".into() };
+        let asset =
+            ImportedAsset { id: "i.png".into(), kind: MediaKind::Image, size: None, original_name: "i.png".into() };
         assert!(matches!(imported_card(&Imported::Media(asset)).0, ItemKind::Media { .. }));
+    }
+
+    #[test]
+    fn a_file_card_takes_any_file_and_an_audio_card_a_sound_or_a_cover() {
+        use crate::assets::{ImportedAsset, ImportedFile};
+        use crate::math::{V2, v2};
+        let mut doc = Document::default();
+        let placeholder = doc.add_item(ItemKind::File(Attachment::default()), V2::ZERO, v2(240.0, 72.0));
+        let audio = doc.add_item(ItemKind::Audio(Audio::default()), V2::ZERO, v2(280.0, 96.0));
+        let note = doc.add_item(ItemKind::Note { text: String::new() }, V2::ZERO, v2(10.0, 10.0));
+        let sound = Imported::File(ImportedFile { id: "s.wav".into(), file_name: "Rain.wav".into(), size_bytes: 5 });
+        let zip = Imported::File(ImportedFile { id: "z.zip".into(), file_name: "refs.zip".into(), size_bytes: 5 });
+        let picture = Imported::Media(ImportedAsset {
+            id: "c.png".into(),
+            kind: MediaKind::Image,
+            size: None,
+            original_name: "c.png".into(),
+        });
+        let card = |id: Id| doc.item(id).unwrap();
+
+        let filled = fill_command(0, card(placeholder), &zip, 5).unwrap();
+        assert!(matches!(filled, Command::File(FileCommand::Update(FileUpdate { size_bytes: Some(5), .. }))));
+        let Command::Audio(AudioCommand::Update(sound_update)) = fill_command(0, card(audio), &sound, 5).unwrap() else {
+            panic!("a sound file fills an audio card");
+        };
+        assert_eq!(sound_update.asset, Some(Some("s.wav".into())));
+        assert_eq!(sound_update.title.as_deref(), Some("Rain"));
+        let Command::Audio(AudioCommand::Update(cover)) = fill_command(0, card(audio), &picture, 5).unwrap() else {
+            panic!("an image is an audio card's cover");
+        };
+        assert_eq!(cover.cover, Some(Some("c.png".into())));
+        assert!(fill_command(0, card(audio), &zip, 5).is_err());
+        assert!(fill_command(0, card(note), &zip, 5).is_err());
     }
 
     #[test]

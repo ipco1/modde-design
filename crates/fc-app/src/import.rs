@@ -392,8 +392,7 @@ fn place_frame(app: &mut FrankApp, frame: PendingFrame) {
         }
     };
     // The frame goes on the video's board, which may not be the one on screen any more.
-    let doc = if frame.board == app.current { Some(&app.doc) } else { app.ws.board(frame.board).map(|board| &board.doc) };
-    let Some(doc) = doc else { return };
+    let Some(doc) = doc_of(app, frame.board) else { return };
     let create = match video::frame_create(doc, frame.board, frame.video, asset.id, asset.size, frame.at_ms) {
         Ok(create) => create,
         Err(error) => {
@@ -403,13 +402,27 @@ fn place_frame(app: &mut FrankApp, frame: PendingFrame) {
     };
     let Ok(created) = app.dispatch(Command::ItemCreate(create)) else { return };
     let Some(&image) = created.items.first() else { return };
+    let origin = doc_of(app, frame.board).and_then(|doc| video::frame_origin(doc, frame.board, frame.video, image));
     // A failed link leaves the frame on the board; the status line says why.
     if app.dispatch(Command::LinkCreate(video::frame_link(frame.board, frame.video, image))).is_ok() {
         app.status = format!("Grabbed the frame at {}", video::timecode(frame.at_ms));
     }
+    if let Some(origin) = origin
+        && let Err(error) = app.dispatch(Command::ItemUpdate(origin))
+    {
+        app.status = format!("Grabbed the frame, but not where it came from: {error}");
+    }
     if frame.board == app.current {
         app.sel.set(image);
     }
+}
+
+/// A board's document: `app.doc` for the board on screen (its copy in `ws` is stale while it is open).
+fn doc_of(app: &FrankApp, board: BoardId) -> Option<&fc_core::Document> {
+    if board == app.current {
+        return Some(&app.doc);
+    }
+    app.ws.board(board).map(|found| &found.doc)
 }
 
 /// Asks where to save a copy of `asset` (offering `file_name`) and copies it there on a worker.

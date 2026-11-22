@@ -2,11 +2,12 @@
 //!
 //! Grabbing a frame (DR5.8.3) is two plain commands, so it undoes as one step with whatever else the gesture or
 //! the agent's turn did: an `ItemCreate` of an image next to the video ([`frame_create`]), then a `LinkCreate`
-//! from the video to it ([`frame_link`]). Pulling the frame out of the file needs ffmpeg, which lives in the app
-//! and in fc-mcp, not here.
+//! from the video to it ([`frame_link`]), then, for a video that came from the web, an `ItemUpdate` that copies
+//! its origin onto the frame ([`frame_origin`]). Pulling the frame out of the file needs ffmpeg, which lives in
+//! the app and in fc-mcp, not here.
 
 use crate::assets::{AssetId, MediaKind};
-use crate::command::{CommandError, ItemCreate, LinkCreate};
+use crate::command::{CommandError, ItemCreate, ItemUpdate, LinkCreate};
 use crate::math::{V2, v2};
 use crate::model::{Document, Id, Item, ItemKind};
 use crate::wall;
@@ -58,6 +59,14 @@ pub fn frame_create(
 /// The link from the video to its grabbed frame.
 pub fn frame_link(board: BoardId, video: Id, frame: Id) -> LinkCreate {
     LinkCreate { board, from: video, to: frame, label: None }
+}
+
+/// The `ItemUpdate` that gives a grabbed frame the video's origin (DR5.8.3), so a frame of a video downloaded from
+/// the web still says where it came from. `None` when the video has no origin (an uploaded file): the link from
+/// the video and the timecode in the frame's name are its source then.
+pub fn frame_origin(doc: &Document, board: BoardId, video: Id, frame: Id) -> Option<ItemUpdate> {
+    let origin = doc.item(video)?.origin.clone()?;
+    Some(ItemUpdate { board, item: frame, origin: Some(Some(origin)), ..Default::default() })
 }
 
 /// `m:ss.d` for a time in a video: `0:12.4`, `61:05.0`.
@@ -152,6 +161,22 @@ mod tests {
         let (first, second) = (doc.item(first).unwrap().transform, doc.item(second).unwrap().transform);
         assert_eq!(first.pos.x, second.pos.x);
         assert_eq!(second.aabb().min.y, first.aabb().max.y + FRAME_GAP);
+    }
+
+    #[test]
+    fn a_frame_of_a_web_video_keeps_the_video_origin() {
+        let (mut workspace, board, video) = board_with_video();
+        let frame = grab(&mut workspace, board, video, 1000);
+        let doc = &workspace.board(board).unwrap().doc;
+        assert!(frame_origin(doc, board, video, frame).is_none(), "an uploaded video has no origin to copy");
+
+        let origin = crate::origin::Origin::of_url("https://example.com/clip.mp4");
+        workspace.board_mut(board).unwrap().doc.item_mut(video).unwrap().origin = Some(origin.clone());
+        let doc = &workspace.board(board).unwrap().doc;
+        let update = frame_origin(doc, board, video, frame).unwrap();
+        apply(&mut workspace, &Command::ItemUpdate(update), &Stamp::now(Author::User)).unwrap();
+        let doc = &workspace.board(board).unwrap().doc;
+        assert_eq!(doc.item(frame).unwrap().origin, Some(origin));
     }
 
     #[test]

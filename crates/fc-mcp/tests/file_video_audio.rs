@@ -62,6 +62,26 @@ fn file_import_into_a_placeholder_fills_it() {
 }
 
 #[test]
+fn file_import_into_an_audio_card_sets_its_sound_or_its_cover() {
+    let mut session = Session::new();
+    let board = session.project();
+    let audio = session.create(board, json!({ "Audio": {} }));
+    let sound = json!({ "base64": "UklGRg==", "name": "Rain.wav" });
+    session.ok("file_import", json!({ "board": board, "item": audio, "files": [sound] }));
+    let cover = json!({ "base64": PNG_1X1_BASE64, "name": "cover.png" });
+    session.ok("file_import", json!({ "board": board, "item": audio, "files": [cover] }));
+    assert_eq!(session.item_count(board), 1, "no new card");
+    let ItemKind::Audio(card) = session.item(board, audio).kind else { panic!("not an audio card") };
+    assert!(card.asset.is_some_and(|asset| asset.ends_with(".wav")));
+    assert!(card.cover.is_some_and(|asset| asset.ends_with(".png")));
+    assert_eq!(card.title, "Rain");
+
+    let text = json!({ "base64": "aGVsbG8=", "name": "notes.txt" });
+    let refused = session.fail("file_import", json!({ "board": board, "item": audio, "files": [text] }));
+    assert!(refused.contains("sound file"), "{refused}");
+}
+
+#[test]
 fn file_export_copies_the_file_out_and_never_overwrites() {
     let mut session = Session::new();
     let board = session.project();
