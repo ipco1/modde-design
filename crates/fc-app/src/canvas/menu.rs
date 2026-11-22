@@ -41,6 +41,7 @@ const SELECTION_SECTIONS: &[SelectionSection] = &[
     super::image_menu::section,
     super::selection_menu::select,
     super::selection_menu::same_size,
+    super::arrange_menu::section,
     delete,
     authorship,
 ];

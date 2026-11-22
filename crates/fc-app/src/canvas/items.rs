@@ -171,6 +171,8 @@ fn apply_content_sizes(app: &mut FrankApp, resizes: Vec<(Id, V2)>) {
     let time = app.time;
     for (item, size) in resizes {
         let cmd = command::ItemTransform { board, item, size: Some(size), time, ..Default::default() };
+        let old_size = app.doc.item(item).map(|found| found.transform.size);
         emit(app, Command::ItemTransform(cmd));
+        super::arrange_menu::after_content_resize(app, item, old_size);
     }
 }
