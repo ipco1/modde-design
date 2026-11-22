@@ -100,32 +100,35 @@ Status comes from reading the code, not from running the app.
 - [x] **DR2.1 Root board** (P0 · M): a normal canvas, not a separate panel
 - [x] **DR2.2 Nested boards** (P0 · M+S): any depth, shown as a board card on the parent
   - [x] DR2.2.1 Create like any item; starts with its name selected for renaming
-  - [~] DR2.2.2 Content summary: a total count; [ ] count per kind ("1 board, 7 cards, 1 doc")
-  - [ ] DR2.2.3 Automatic icon from the name (M)
-  - [ ] DR2.2.4 Icon picker: suggested, per word, initials, uploaded image, free search (M)
-  - [~] DR2.2.5 Board colour from the shared palette (DR6.1): `BoardSettings::color` (`ColorRef`), `board_update`
-    (F1); [ ] UI
-  - [~] DR2.2.6 Open: double-click navigates; [ ] open in a new window
+  - [x] DR2.2.2 Content summary per sort ("1 board, 7 cards, 1 doc") on the card (`board_info::BoardSummary`, A2)
+  - [x] DR2.2.3 Automatic icon from the name: keyword library of 177 Phosphor icons, English + Spanish words (A2)
+  - [x] DR2.2.4 Icon picker: suggested, per word, initials, uploaded image, free search (`board_icon_suggest`, A2)
+  - [x] DR2.2.5 Board colour from the shared palette (DR6.1): settings window, icon chip on card and crumb (A2)
+  - [~] DR2.2.6 Open: double-click navigates, also shortcuts; [ ] open in a new window (needs egui multi-viewport
+    over one workspace; two processes on one project would overwrite each other's saves)
   - [~] DR2.2.7 Drop cards on a board card to move them inside, into its Unsorted tray (M): `BoardMoveItems`
     command and `board_move_items` tool (wall cards, stuck drawings and shared links go along; lands at a free spot
-    until the Unsorted tray, DR7.3); [ ] the drop on the canvas
-  - [ ] DR2.2.8 Board card thumbnail (S)
+    until the Unsorted tray, DR7.3); `boards::board_card_at` + `boards::drop_on_board` ready; [ ] the call from the
+    move drag's end (A4's `drag.rs`)
+  - [x] DR2.2.8 Board card thumbnail: the board's cards as blocks, up to 8 images drawn small (A2)
 - [~] **DR2.3 Navigate between boards** (P0 · M+S)
-  - [x] DR2.3.1 Breadcrumb
-  - [x] DR2.3.2 Go to the parent (Alt+↑)
-  - [ ] DR2.3.3 Back and forward history for the session
-  - [~] DR2.3.4 Project tree (sidebar) with rename, new inside, move, delete; [ ] duplicate, open in another window,
-    documents in the tree
-  - [ ] DR2.3.5 Stable, readable link to each board and document (M). Desktop: a deep link
-- [ ] **DR2.4 Board shortcuts** (P1 · M): a card that points at a board elsewhere; marked broken if it's deleted
+  - [x] DR2.3.1 Breadcrumb, with each board's icon and colour
+  - [x] DR2.3.2 Go to the parent (Alt+↑, ↑ button)
+  - [x] DR2.3.3 Back and forward history for the session (Alt+←/→, mouse buttons, breadcrumb arrows; A2)
+  - [~] DR2.3.4 Project tree (sidebar) with rename, new inside, move, delete, duplicate, settings, icon, copy link;
+    [ ] open in another window, documents in the tree (A7's pages)
+  - [x] DR2.3.5 Stable, readable link `fc://board/<id>/<slug>` (copy from menus and settings; `frankencanvas
+    fc://board/<id>` or `--board <id>` opens it). [ ] OS registration of the `fc://` scheme
+- [x] **DR2.4 Board shortcuts** (P1 · M): `ItemKind::BoardShortcut`, "Create shortcut" in a board card's menu, link
+  badge, opens the original, "Missing board" once it's deleted (A2)
 - [x] **DR2.5 Move a board** (P0 · M+S), also to another project. Rule: never into itself or a descendant.
   [ ] Permission check on both sides (with DR10)
-- [~] **DR2.6 Board settings** (P0/P1 · M+S): all four are data with `board_update` (F1); [ ] UI and behaviour
-  - [ ] DR2.6.1 Background colour or image (P1, M)
-  - [ ] DR2.6.2 Grid: show or hide (P0), cell size (P1) (S)
-  - [ ] DR2.6.3 Snap to grid per board (P1, S)
-  - [ ] DR2.6.4 Start zoom for a new board (P2, S)
-- [ ] **DR2.7 Turn a board into a template** (P1 · M+S): see DR9.3
+- [x] **DR2.6 Board settings** (P0/P1 · M+S): settings window (board card menu, tree, background menu; A2)
+  - [x] DR2.6.1 Background colour or image (images on the board or a file)
+  - [x] DR2.6.2 Grid: show or hide (P0), cell size (P1) (S)
+  - [x] DR2.6.3 Snap to grid per board (P1, S)
+  - [x] DR2.6.4 Start zoom for a new board (P2, S): replaces the fit on the board's first visit in a session
+- [ ] **DR2.7 Turn a board into a template** (P1 · M+S): see DR9.3. Disabled "Save as template" in the settings
 
 ### DR3 Canvas
 - [x] **DR3.1 Infinite canvas** (P0 · M+S), negative coordinates too; camera is local to each user
@@ -149,7 +152,7 @@ Status comes from reading the code, not from running the app.
     [ ] guides while resizing
 - [x] **DR3.6 Background menu** (P0 · M): new note, wall, board, folder, upload at that point; select all, background
   colour (and Default), upload placeholder (an empty file card), grid / snap / minimap / double-click toggles.
-  [ ] background image picker (DR2.6.1 UI is A2's; the canvas already draws an image background)
+  [x] background image picker (DR2.6.1, A2's board settings window)
 - [x] **DR3.7 Double-click creates a note** (P0 · M), ready to type; the setting to turn it off is in the canvas menu
   and `view_set double_click_creates_note` [ ] persisted with the app preferences (DR18)
 
