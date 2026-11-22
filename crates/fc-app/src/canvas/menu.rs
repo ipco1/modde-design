@@ -10,6 +10,7 @@ use super::cards;
 use super::create::{TextItem, add_board, add_wall, create_text_item};
 use super::emit;
 use crate::app::FrankApp;
+use crate::icons::Icon;
 use eframe::egui;
 use fc_core::{BoardKind, Command, ItemKind, V2, command};
 use std::ops::ControlFlow;
@@ -27,24 +28,51 @@ const SELECTION_SECTIONS: &[SelectionSection] = &[
     delete,
 ];
 
-/// An entry that adds something at the clicked point (world units).
+/// An entry that adds something at a point (world units): the clicked point in the context menu, the middle of
+/// the view in the toolbar's More menu (kinds' entries only, `cards::ADD_ENTRIES`).
 pub struct AddEntry {
     pub label: &'static str,
+    /// Shown in the toolbar's More menu. The context menu shows labels only.
+    pub icon: Icon,
     pub add: fn(&mut FrankApp, V2),
 }
 
 /// Always shown, after the selection's entries. A line separates the sections.
 const ADD_SECTIONS: &[&[AddEntry]] = &[
     &[
-        AddEntry { label: "New note", add: |app, point| create_text_item(app, TextItem::Note, point) },
-        AddEntry { label: "New wall", add: add_wall },
-        AddEntry { label: "New board", add: |app, point| add_board(app, point, BoardKind::Board) },
-        AddEntry { label: "New folder", add: |app, point| add_board(app, point, BoardKind::Folder) },
-        AddEntry { label: "Upload media…", add: |app, _| crate::import::open_file_dialog(app) },
+        AddEntry {
+            label: "New note",
+            icon: Icon::Note,
+            add: |app, point| create_text_item(app, TextItem::Note, point),
+        },
+        AddEntry { label: "New wall", icon: Icon::Columns, add: add_wall },
+        AddEntry {
+            label: "New board",
+            icon: Icon::SquaresFour,
+            add: |app, point| add_board(app, point, BoardKind::Board),
+        },
+        AddEntry {
+            label: "New folder",
+            icon: Icon::FolderSimple,
+            add: |app, point| add_board(app, point, BoardKind::Folder),
+        },
+        AddEntry {
+            label: "Upload media…",
+            icon: Icon::UploadSimple,
+            add: |app, _| crate::import::open_file_dialog(app),
+        },
     ],
     &[
-        AddEntry { label: "Add scene", add: |app, point| create_text_item(app, TextItem::Scene, point) },
-        AddEntry { label: "Add text", add: |app, point| create_text_item(app, TextItem::Label, point) },
+        AddEntry {
+            label: "Add scene",
+            icon: Icon::FilmSlate,
+            add: |app, point| create_text_item(app, TextItem::Scene, point),
+        },
+        AddEntry {
+            label: "Add text",
+            icon: Icon::TextT,
+            add: |app, point| create_text_item(app, TextItem::Label, point),
+        },
     ],
 ];
 

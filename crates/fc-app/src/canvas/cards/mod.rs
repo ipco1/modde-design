@@ -29,6 +29,8 @@ mod todo;
 mod wall;
 
 pub use wall::{MIN_WALL_WIDTH, is_wall_item};
+/// An entry of a card's `ADD` slice.
+pub use super::menu::AddEntry;
 
 use super::Field;
 use super::camera::Camera;

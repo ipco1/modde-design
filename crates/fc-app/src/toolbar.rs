@@ -8,9 +8,11 @@
 //! - bottom-left hint line: "<Tool> · <hint>", clipped so it never runs under the toolbar.
 //!
 //! The buttons come from data: the tools from `tool::TOOLS` (each tool's `group` says where it sits, and
-//! `ToolGroup::More` puts it in the "More" menu), and the buttons that run an action from [`ACTIONS`].
+//! `ToolGroup::More` puts it in the "More" menu), and the buttons that run an action from [`ACTIONS`]. The
+//! "More" menu ends with the item kinds' add entries (`cards::ADD_ENTRIES`, one `ADD` slice per card file).
 
 use crate::app::FrankApp;
+use crate::canvas;
 use crate::icons::{self, Icon};
 use crate::theme;
 use crate::tool::{self, ToolGroup, ToolInfo};
@@ -345,7 +347,31 @@ fn more_button(app: &mut FrankApp, ui: &Ui, rect: Rect, id: Id, popup_id: Id) {
                     ui.close();
                 }
             }
+            add_rows(app, ui);
         });
+}
+
+/// The item kinds' "add" entries (`cards::ADD_ENTRIES`), after a line. Each adds its item in the middle of the
+/// view. Nothing shows while no kind has an entry.
+fn add_rows(app: &mut FrankApp, ui: &mut Ui) {
+    let mut entries = canvas::cards::ADD_ENTRIES.iter().flat_map(|entries| entries.iter()).peekable();
+    if entries.peek().is_none() {
+        return;
+    }
+    ui.separator();
+    for entry in entries {
+        if menu_row(ui, entry.icon, entry.label, "", false).clicked() {
+            add_at_view_center(app, entry);
+            ui.close();
+        }
+    }
+}
+
+/// Runs an add entry at the world point in the middle of the canvas view.
+fn add_at_view_center(app: &mut FrankApp, entry: &canvas::cards::AddEntry) {
+    let view = app.canvas.rect;
+    let center = app.canvas.cam.to_world(view, view.center());
+    (entry.add)(app, center);
 }
 
 /// Menu row: 200×32, icon, name, shortcut right-aligned.
@@ -429,4 +455,40 @@ fn tooltip(resp: &Response, more_id: Id, title: &str, key: Option<&str>, hint: O
             });
     }
     ctx.data_mut(|d| d.insert_temp(state_id, st));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::canvas::Camera;
+    use fc_core::{Command, ItemKind, command, v2};
+
+    /// An add entry like a kind's: it creates a note at the point it is given.
+    const NOTE_ENTRY: canvas::cards::AddEntry = canvas::cards::AddEntry {
+        label: "Test note",
+        icon: Icon::Note,
+        add: |app, point| {
+            let create = command::ItemCreate {
+                board: app.current,
+                kind: ItemKind::Note { text: String::new() },
+                pos: Some(point),
+                size: None,
+                name: None,
+                wall: None,
+                index: None,
+            };
+            app.dispatch(Command::ItemCreate(create)).unwrap();
+        },
+    };
+
+    #[test]
+    fn a_kind_entry_in_the_more_menu_adds_in_the_middle_of_the_view() {
+        let dir = std::env::temp_dir().join(format!("fc-toolbar-test-{}", std::process::id()));
+        let mut app = FrankApp::new(Some(dir));
+        app.canvas.rect = Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0));
+        app.canvas.cam = Camera { offset: Vec2::ZERO, zoom: 2.0 };
+        add_at_view_center(&mut app, &NOTE_ENTRY);
+        let added = app.doc.items.last().unwrap();
+        assert_eq!(added.transform.pos, v2(200.0, 150.0));
+    }
 }
