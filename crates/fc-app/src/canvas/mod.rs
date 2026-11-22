@@ -24,6 +24,7 @@ mod index;
 mod items;
 mod links;
 mod lock_badge;
+mod media_controls;
 mod menu;
 mod minimap;
 mod overlays;
@@ -196,6 +197,7 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     overlays::draw(app, ui, &painter, rect);
     minimap::show(app, ui, rect);
     scrollbars::show(app, ui, rect);
+    media_controls::show(app, ui, rect);
     editor::show(app, ui, rect);
     overlays::empty_hint(app, &painter, rect);
 }

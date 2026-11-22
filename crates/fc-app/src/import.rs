@@ -6,7 +6,8 @@
 //! and must not freeze the UI. When the copy is done, [`poll`] places one card per file with `Command::ItemCreate`
 //! (`kinds::file::imported_card` picks it: media, audio or file card), in a grid around the drop point (or stacked
 //! into the wall under it), and selects the new cards. One file dropped on an empty file card fills it instead
-//! (`FileCommand::Update`, DR5.7.3). Cards are never added to the model directly (MCP parity; the MCP twin is
+//! (DR5.7.3), and "Choose file…" / "Choose cover…" put one file into a file or audio card; both go through
+//! `kinds::file::fill_command`. Cards are never added to the model directly (MCP parity; the MCP twin is
 //! `file_import`).
 //!
 //! Grabbing a frame (DR5.8.3) runs ffmpeg on a worker too, then places the image with `video::frame_create` and
@@ -17,11 +18,11 @@ use crate::icons::{self, Icon};
 use crate::theme;
 use eframe::egui::{self, CornerRadius, Pos2, Rect, Stroke, vec2};
 use fc_core::assets::{self, AssetError, Imported, ImportedAsset};
-use fc_core::kinds::FileCommand;
-use fc_core::kinds::file::{FileUpdate, imported_card};
+use fc_core::kinds::{self, file::imported_card};
 use fc_core::wall::{self, insertion_index};
 use fc_core::{AssetId, BoardId, Command, Id, ItemKind, MediaKind, V2, command, project, v2, video};
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread::JoinHandle;
@@ -36,6 +37,10 @@ const PROGRESS_REPAINT: Duration = Duration::from_millis(100);
 
 /// Extensions offered by the file picker (lower case; upper case is added for case-sensitive portals).
 const MEDIA_EXTS: [&str; 10] = ["png", "jpg", "jpeg", "webp", "gif", "mp4", "mov", "webm", "mkv", "m4v"];
+/// Extensions offered by "Add sound…".
+const AUDIO_EXTS: [&str; 9] = ["mp3", "wav", "ogg", "opus", "flac", "m4a", "aac", "aif", "aiff"];
+/// Extensions offered by "Choose cover…".
+const IMAGE_EXTS: [&str; 5] = ["png", "jpg", "jpeg", "webp", "gif"];
 
 #[derive(Default)]
 pub struct ImportState {
@@ -64,8 +69,9 @@ struct PendingImport {
     at: V2,
     wall: Option<Id>,
     first_index: Option<usize>,
-    /// An empty file card under the drop point: a single file fills it instead of making a new card.
-    placeholder: Option<Id>,
+    /// A card the one file goes into instead of a new card: an empty file card under the drop point, or the card
+    /// "Choose file…" / "Choose cover…" was picked for.
+    fill: Option<Id>,
     /// Inputs the caller rejected before the copy; they count in the status line.
     pre_skipped: usize,
     total: usize,
@@ -129,20 +135,51 @@ pub fn open_any_file_dialog(app: &mut FrankApp, at: V2) {
     }
 }
 
-/// Opens the system file picker for one file and puts it in the file card `placeholder` (DR5.7.3).
-pub fn choose_file_for(app: &mut FrankApp, placeholder: Id) {
-    let Some(card) = app.doc.item(placeholder) else { return };
-    let at = card.transform.pos;
+/// Opens the system file picker for sound files and imports them at world point `at` as audio cards (DR5.9).
+pub fn open_sound_dialog(app: &mut FrankApp, at: V2) {
+    let dialog = rfd::FileDialog::new().set_title("Add sounds").add_filter("Sound", &with_upper(&AUDIO_EXTS));
     // ponytail: blocking dialog, like `open_file_dialog`.
-    let Some(path) = rfd::FileDialog::new().set_title("Choose a file").pick_file() else { return };
-    start_import(app, vec![Source::Path(path)], at, 0, Some(placeholder));
+    if let Some(paths) = dialog.pick_files() {
+        import_paths(app, &paths, at);
+    }
+}
+
+/// Opens the system file picker for one file and puts it in `card`: any file in a file card (filling a placeholder,
+/// DR5.7.3, or replacing its file), a sound in an audio card.
+pub fn choose_file_for(app: &mut FrankApp, card: Id) {
+    let Some(found) = app.doc.item(card) else { return };
+    let at = found.transform.pos;
+    let dialog = rfd::FileDialog::new().set_title("Choose a file");
+    let dialog = match found.kind {
+        ItemKind::Audio(_) => dialog.add_filter("Sound", &with_upper(&AUDIO_EXTS)),
+        _ => dialog,
+    };
+    // ponytail: blocking dialog, like `open_file_dialog`.
+    let Some(path) = dialog.pick_file() else { return };
+    start_import(app, vec![Source::Path(path)], at, 0, Some(card));
+}
+
+/// Opens the system file picker for one image and makes it the cover of audio card `audio` (DR5.9).
+pub fn choose_cover_for(app: &mut FrankApp, audio: Id) {
+    let Some(found) = app.doc.item(audio) else { return };
+    let at = found.transform.pos;
+    let dialog = rfd::FileDialog::new().set_title("Choose a cover").add_filter("Image", &with_upper(&IMAGE_EXTS));
+    // ponytail: blocking dialog, like `open_file_dialog`.
+    let Some(path) = dialog.pick_file() else { return };
+    start_import(app, vec![Source::Path(path)], at, 0, Some(audio));
+}
+
+/// `exts` in lower and upper case, for pickers on case-sensitive portals.
+fn with_upper(exts: &[&str]) -> Vec<String> {
+    let lower = exts.iter().map(|ext| (*ext).to_owned());
+    let upper = exts.iter().map(|ext| ext.to_uppercase());
+    lower.chain(upper).collect()
 }
 
 /// Opens the system file picker (images, GIFs, videos; multi-select) and imports the result
 /// at the center of the canvas.
 pub fn open_file_dialog(app: &mut FrankApp) {
-    let mut media: Vec<String> = MEDIA_EXTS.iter().map(|e| (*e).to_owned()).collect();
-    media.extend(MEDIA_EXTS.iter().map(|e| e.to_uppercase()));
+    let media = with_upper(&MEDIA_EXTS);
     // ponytail: blocking dialog; the frame loop stalls while it is open. Move to rfd::AsyncFileDialog if it bothers.
     let picked = rfd::FileDialog::new()
         .set_title("Add images or videos")
@@ -177,7 +214,7 @@ fn placeholder_at(app: &FrankApp, at: V2) -> Option<Id> {
     if is_empty_file(&under.kind) { Some(under.id) } else { None }
 }
 
-fn start_import(app: &mut FrankApp, sources: Vec<Source>, at: V2, pre_skipped: usize, placeholder: Option<Id>) {
+fn start_import(app: &mut FrankApp, sources: Vec<Source>, at: V2, pre_skipped: usize, fill: Option<Id>) {
     let assets_dir = project::assets_dir(&app.root);
     let total = sources.len();
     let copied = Arc::new(AtomicUsize::new(0));
@@ -201,7 +238,7 @@ fn start_import(app: &mut FrankApp, sources: Vec<Source>, at: V2, pre_skipped: u
         at,
         wall: target_wall,
         first_index,
-        placeholder,
+        fill,
         pre_skipped,
         total,
         copied,
@@ -278,8 +315,8 @@ fn place_cards(app: &mut FrankApp, import: PendingImport) {
         return;
     };
     let mut failed = copy.failed;
-    if let (Some(placeholder), [imported]) = (import.placeholder, copy.imported.as_slice()) {
-        fill_placeholder(app, import.board, placeholder, imported);
+    if let (Some(card), [imported]) = (import.fill, copy.imported.as_slice()) {
+        fill_card(app, import.board, card, imported);
         return;
     }
     let cards: Vec<(ItemKind, String)> = copy.imported.iter().map(imported_card).collect();
@@ -311,28 +348,27 @@ fn place_cards(app: &mut FrankApp, import: PendingImport) {
     app.status = status_line(added, copy.skipped + import.pre_skipped, &failed, wall_name);
 }
 
-/// Puts an imported file in the empty file card `placeholder` and selects it.
-fn fill_placeholder(app: &mut FrankApp, board: BoardId, placeholder: Id, imported: &Imported) {
-    let assets_dir = project::assets_dir(&app.root);
-    let (asset, file_name, size_bytes) = match imported {
+/// Puts an imported file in `card` (a file card, or an audio card's sound or cover) and selects it.
+fn fill_card(app: &mut FrankApp, board: BoardId, card: Id, imported: &Imported) {
+    let (file_name, size_bytes) = match imported {
         Imported::Media(asset) => {
-            // The size was read while copying; the asset file is there, so this is a cheap stat.
-            let size_bytes = std::fs::metadata(assets::asset_path(&assets_dir, &asset.id)).map_or(0, |meta| meta.len());
-            (asset.id.clone(), asset.original_name.clone(), size_bytes)
+            // The asset file was just written, so this is a cheap stat.
+            let path = assets::asset_path(&project::assets_dir(&app.root), &asset.id);
+            (asset.original_name.clone(), std::fs::metadata(path).map_or(0, |meta| meta.len()))
         }
-        Imported::File(file) => (file.id.clone(), file.file_name.clone(), file.size_bytes),
+        Imported::File(file) => (file.file_name.clone(), file.size_bytes),
     };
-    let update = FileUpdate {
-        board,
-        item: placeholder,
-        file_name: Some(file_name.clone()),
-        asset: Some(Some(asset)),
-        size_bytes: Some(size_bytes),
-        preview_page: None,
+    let Some(found) = doc_of(app, board).and_then(|doc| doc.item(card)) else { return };
+    let fill = match kinds::file::fill_command(board, found, imported, size_bytes) {
+        Ok(fill) => fill,
+        Err(error) => {
+            app.status = format!("Could not add {file_name}: {error}");
+            return;
+        }
     };
-    if app.dispatch(Command::File(FileCommand::Update(update))).is_ok() {
+    if app.dispatch(fill).is_ok() {
         if board == app.current {
-            app.sel.set(placeholder);
+            app.sel.set(card);
         }
         app.status = format!("Added {file_name}");
     }
@@ -423,6 +459,38 @@ fn doc_of(app: &FrankApp, board: BoardId) -> Option<&fc_core::Document> {
         return Some(&app.doc);
     }
     app.ws.board(board).map(|found| &found.doc)
+}
+
+/// Opens `asset` in the app the system uses for its type (a PDF viewer, a spreadsheet), on a worker that waits for
+/// the opener to exit.
+// ponytail: the system app shows the asset's hash name; "Save a copy…" gives the file its own name.
+pub fn open_in_system(app: &mut FrankApp, asset: &AssetId) {
+    let path = assets::asset_path(&project::assets_dir(&app.root), asset);
+    let spawned = std::thread::Builder::new().name("fc-open-file".to_owned()).spawn(move || {
+        let opened = system_opener(&path).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        // Nobody waits for the result: a missing opener means the file just doesn't open.
+        drop(opened);
+    });
+    if let Err(error) = spawned {
+        app.status = format!("Could not open the file: {error}");
+    }
+}
+
+/// The command that opens a file with the system's default app.
+fn system_opener(path: &Path) -> std::process::Command {
+    if cfg!(target_os = "macos") {
+        let mut open = std::process::Command::new("open");
+        open.arg(path);
+        return open;
+    }
+    if cfg!(windows) {
+        let mut start = std::process::Command::new("cmd");
+        start.args(["/C", "start", ""]).arg(path);
+        return start;
+    }
+    let mut xdg_open = std::process::Command::new("xdg-open");
+    xdg_open.arg(path);
+    xdg_open
 }
 
 /// Asks where to save a copy of `asset` (offering `file_name`) and copies it there on a worker.

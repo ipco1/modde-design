@@ -198,7 +198,8 @@ impl VideoPlayer {
         self.frame_dur = Duration::from_secs_f32(1.0 / (self.info.fps * rate));
     }
 
-    pub fn rate(&self) -> f32 {
+    #[cfg(test)]
+    fn rate(&self) -> f32 {
         self.rate
     }
 

@@ -29,6 +29,7 @@ mod todo;
 mod wall;
 mod web;
 
+pub use audio::{clock, source_of as audio_source};
 pub use wall::{MIN_WALL_WIDTH, is_wall_item};
 /// An entry of a card's `ADD` slice.
 pub use super::menu::AddEntry;
@@ -89,6 +90,12 @@ pub fn card(kind: &ItemKind) -> &'static dyn Card {
     }
 }
 
+/// Runs the card's own action (`Card::act`) for `item` on the board on screen: what its double-click does.
+pub fn card_act(app: &mut crate::app::FrankApp, item: Id) {
+    let Some(found) = app.doc.item(item) else { return };
+    card(&found.kind).act(app, item);
+}
+
 /// How one item kind looks and behaves on the canvas and in the inspector.
 ///
 /// Methods get the whole `Item` and match their own `ItemKind` variant out of it. A card asked about another
@@ -121,6 +128,10 @@ pub trait Card {
     fn edit_part(&self, _ui: &mut egui::Ui, _edit: PartEdit<'_>) -> Option<egui::Response> {
         None
     }
+
+    /// What `DoubleClick::Act` does: an action of the card's own that needs the app, such as picking a file for a
+    /// placeholder or playing a sound.
+    fn act(&self, _app: &mut crate::app::FrankApp, _item: Id) {}
 
     /// The kind created when a connect drag from this card ends on empty space (Storyflow branching).
     fn branch_kind(&self, _item: &Item) -> Option<ItemKind> {
@@ -159,6 +170,8 @@ pub enum DoubleClick {
     OpenLink,
     /// Add a note at the click point (inside a wall, it stacks there).
     AddNote,
+    /// Run the card's own action (`Card::act`).
+    Act,
 }
 
 /// One frame of editing a part of a card (`Card::edit_part`).

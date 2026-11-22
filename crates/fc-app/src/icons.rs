@@ -68,6 +68,7 @@ pub enum Icon {
     Repeat,
     Camera,
     DownloadSimple,
+    CaretLeft,
 }
 
 macro_rules! icon_table {
@@ -142,6 +143,7 @@ icon_table! {
     Repeat => "repeat",
     Camera => "camera",
     DownloadSimple => "download-simple",
+    CaretLeft => "caret-left",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).
