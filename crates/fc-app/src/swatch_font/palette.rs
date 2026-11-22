@@ -9,6 +9,8 @@ use fc_core::color::extract::dominant_colors;
 use fc_core::command::Command;
 use fc_core::kinds::swatch::{self, CARD_WIDTH, ColorFormat, DEFAULT_PALETTE_SIZE, NewSwatch, SwatchCreate, SwatchStyle};
 use fc_core::{AssetId, BoardId, Id, Item, ItemKind, MediaKind, Rgba, project, v2};
+use eframe::egui;
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::thread::JoinHandle;
 
@@ -32,6 +34,17 @@ pub fn source_asset(item: &Item) -> Option<&AssetId> {
         ItemKind::ImageStack(stack) => stack.images.first().map(|image| &image.asset),
         _ => None,
     }
+}
+
+/// Context-menu section (listed in `menu::SELECTION_SECTIONS`): "Extract palette" on one selected image.
+pub fn menu_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
+    let Some(item) = app.sel.single() else { return ControlFlow::Continue(()) };
+    let is_image = app.doc.item(item).and_then(source_asset).is_some();
+    if is_image && ui.button("Extract palette").clicked() {
+        ui.close();
+        start(app, item);
+    }
+    ControlFlow::Continue(())
 }
 
 /// Starts extracting the palette of image card `item` on the current board.

@@ -14,9 +14,10 @@ use crate::app::FrankApp;
 use eframe::egui::{self, FontData, FontFamily, FontInsert, InsertFontFamily, mutex::Mutex};
 use fc_core::command::{Command, ItemCreate};
 use fc_core::ids::FontId;
-use fc_core::kinds::font::{self, FontSample, MAX_FONT_FILE_BYTES};
+use fc_core::kinds::FontCommand;
+use fc_core::kinds::font::{self, FontSample, FontSampleUpdate, MAX_FONT_FILE_BYTES};
 use fc_core::project_info::{FontSource, ProjectCommand, ProjectFont, ProjectFontCreate};
-use fc_core::{AssetId, BoardId, ItemKind, V2, project};
+use fc_core::{AssetId, BoardId, Id, ItemKind, V2, project};
 use resvg::usvg::fontdb;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -332,19 +333,50 @@ pub fn add_card(app: &mut FrankApp, font: FontId, at: V2) {
 }
 
 /// Adds a project font and a card for it at `at`.
-pub fn add_font_and_card(app: &mut FrankApp, family: String, source: FontSource, weights: Vec<u16>, at: V2) {
-    let create = ProjectFontCreate { project: app.current, family, source, weights };
-    if let Ok(outcome) = app.dispatch(Command::Project(ProjectCommand::FontCreate(create)))
-        && let Some(font) = outcome.fonts.first()
-    {
-        add_card(app, *font, at);
+pub fn add_font_and_card(app: &mut FrankApp, create: ProjectFontCreate, at: V2) {
+    if let Some(font) = add_font(app, create) {
+        add_card(app, font, at);
     }
+}
+
+/// Adds a project font and points font card `item` at it.
+pub fn show_new_font(app: &mut FrankApp, create: ProjectFontCreate, item: Id) {
+    let Some(font) = add_font(app, create) else { return };
+    let update = FontSampleUpdate { board: app.current, item, font: Some(font), ..Default::default() };
+    if let Err(e) = app.dispatch(Command::Font(FontCommand::Update(update))) {
+        app.status = e.to_string();
+    }
+}
+
+/// The project font for `create`: the project's font of the same family and source if it has one, else a new one.
+fn add_font(app: &mut FrankApp, create: ProjectFontCreate) -> Option<FontId> {
+    let fonts = &app.ws.project_info(create.project).fonts;
+    let same = fonts.iter().find(|font| font.family == create.family && font.source == create.source);
+    if let Some(font) = same {
+        return Some(font.id);
+    }
+    match app.dispatch(Command::Project(ProjectCommand::FontCreate(create))) {
+        Ok(outcome) => outcome.fonts.first().copied(),
+        Err(e) => {
+            app.status = e.to_string();
+            None
+        }
+    }
+}
+
+/// Where an uploaded font goes once it is in the project.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum UploadTarget {
+    /// A new font card at this point (world units).
+    NewCard { at: V2 },
+    /// This font card shows it.
+    Card { item: Id },
 }
 
 /// A font file being copied into the project.
 pub struct FontUpload {
     board: BoardId,
-    at: V2,
+    target: UploadTarget,
     worker: JoinHandle<Result<UploadedFont, String>>,
 }
 
@@ -354,8 +386,8 @@ struct UploadedFont {
     weight: u16,
 }
 
-/// Asks for a font file and starts copying it into the project; its card lands at `at` (world units).
-pub fn upload_dialog(app: &mut FrankApp, at: V2) {
+/// Asks for a font file and starts copying it into the project, for `target`.
+pub fn upload_dialog(app: &mut FrankApp, target: UploadTarget) {
     // ponytail: blocking dialog, like the media picker in import.rs; the frame loop waits while it is open.
     let picked = rfd::FileDialog::new()
         .set_title("Upload a font")
@@ -366,7 +398,7 @@ pub fn upload_dialog(app: &mut FrankApp, at: V2) {
     let spawned = std::thread::Builder::new().name("fc-font-upload".to_owned()).spawn(move || import(&assets_dir, &path));
     match spawned {
         Ok(worker) => {
-            app.swatch_font_ui.font_uploads.push(FontUpload { board: app.current, at, worker });
+            app.swatch_font_ui.font_uploads.push(FontUpload { board: app.current, target, worker });
             app.status = "Adding the font…".to_owned();
         }
         Err(e) => app.status = format!("Could not add the font: {e}"),
@@ -381,7 +413,7 @@ fn import(assets_dir: &Path, path: &Path) -> Result<UploadedFont, String> {
     Ok(UploadedFont { asset, family, weight })
 }
 
-/// Turns finished uploads into a project font and its card.
+/// Turns finished uploads into a project font shown by a new or an existing card.
 pub fn poll_uploads(app: &mut FrankApp) {
     let uploads = std::mem::take(&mut app.swatch_font_ui.font_uploads);
     let (finished, running): (Vec<_>, Vec<_>) = uploads.into_iter().partition(|upload| upload.worker.is_finished());
@@ -390,9 +422,14 @@ pub fn poll_uploads(app: &mut FrankApp) {
         let result = upload.worker.join().unwrap_or_else(|_| Err("the font upload crashed".to_owned()));
         match result {
             Ok(font) if upload.board == app.current => {
-                let source = FontSource::Uploaded { asset: font.asset };
                 app.status = format!("Added the font {}", font.family);
-                add_font_and_card(app, font.family, source, vec![font.weight], upload.at);
+                let source = FontSource::Uploaded { asset: font.asset };
+                let weights = vec![font.weight];
+                let create = ProjectFontCreate { project: app.current, family: font.family, source, weights };
+                match upload.target {
+                    UploadTarget::NewCard { at } => add_font_and_card(app, create, at),
+                    UploadTarget::Card { item } => show_new_font(app, create, item),
+                }
             }
             Ok(_) => app.status = "The font was added while another board was open; upload it again here".to_owned(),
             Err(e) => app.status = e,
