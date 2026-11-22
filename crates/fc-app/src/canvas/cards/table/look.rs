@@ -99,6 +99,10 @@ pub fn paint(paint: &CardPaint<'_>, view: &CardView<'_>, table: &Table, table_vi
     for block in layout.blocks() {
         let is_hidden = state.hidden_cell == Some((block.row, block.column));
         if !is_hidden && block.rect.max.y >= band.top && block.rect.min.y <= band.bottom {
+            // The block covers the grid lines between its cells.
+            let inset = vec2(HAIRLINE, HAIRLINE);
+            let (min, size) = (block.rect.min.to_vec2() + inset, block.rect.size() - inset * 2.0);
+            geo.fill(paint.painter, min, size, radius(0.0), view.fill());
             painter.cell(table, table_view, block.row, block.column, block.rect);
         }
     }
