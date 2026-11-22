@@ -44,23 +44,13 @@ This file is the shared brief. Every agent reads all of it, then its own section
   commits with clear messages. This overrides AGENTS.md's "don't commit" for this run: the lead merges branches.
   Never push. Never touch the main checkout at `/home/longrun/.t3/projects/kiroween1` except to read the gitignored
   files listed above.
-- **First step, before any cargo command:** share the dependency build cache, or the disk fills up. Run, in your
-  worktree root:
-
-  ```bash
-  mkdir -p .cargo && cat > .cargo/config.toml <<'EOF'
-  [build]
-  build-dir = "/home/longrun/.t3/projects/kiroween1/target"
-  incremental = false
-  [profile.dev]
-  debug = "line-tables-only"
-  [profile.dev.package."*"]
-  debug = false
-  EOF
-  ```
-
-  `.cargo/` is excluded from git; never commit it. If cargo prints "Blocking waiting for file lock", wait: other
-  agents share the cache. Never run `cargo clean` and never delete anything under the main checkout's `target/`.
+- **First step, before any cargo command:** run
+  `bash /home/longrun/.t3/projects/kiroween1/docs/agents/setup-worktree.sh` in your worktree root. It writes an
+  untracked `.cargo/config.toml` and gives your worktree a private build dir (`target/build`) seeded with hard links
+  to the already-built dependencies, so your first build compiles only our three crates and uses almost no disk.
+  Never commit `.cargo/`. Never run `cargo clean`, never change the profile settings in that file (deps would
+  rebuild and fill the disk), and never write under `/home/longrun/.t3/fc-dep-seed` or the main checkout's `target/`.
+  Your binaries are in your worktree's `target/debug`.
 - **Ownership.** Your section lists the files you own. You may add new files in your area. Edits to files you don't
   own must be small and additive (a registration line, a match arm, a menu entry) and listed in your report so the
   lead can merge them. Don't reformat, reorder or rename code you don't own. Don't run `cargo fmt`.
