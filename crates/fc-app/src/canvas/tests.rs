@@ -275,3 +275,39 @@ fn rect_tool_drag_creates_a_rect_of_that_size() {
     assert!((transform.pos - v2(100.0, 50.0)).length() < 2.0, "{:?}", transform.pos);
     assert_eq!(harness.app.tool, Tool::Select);
 }
+
+#[test]
+fn every_new_item_kind_draws_a_card_that_selects_and_moves() {
+    let mut harness = Harness::new("kinds");
+    // Swatch and Font point at a project colour or font, so they are left out here (fc-mcp's tests create them).
+    let kinds = [
+        serde_json::json!({ "Page": { "title": "Plot", "content": "# Act I" } }),
+        serde_json::json!({ "Bookmark": { "url": "https://vimeo.com/76979871" } }),
+        serde_json::json!({ "Map": { "name": "Manor" } }),
+        serde_json::json!({ "File": { "file_name": "script.pdf" } }),
+        serde_json::json!({ "ImageStack": { "images": [{ "asset": "a.png", "media": "Image", "size": { "x": 100, "y": 80 } }] } }),
+        serde_json::json!({ "Todo": { "title": "Props" } }),
+        serde_json::json!({ "Table": {} }),
+        serde_json::json!({ "Kanban": {} }),
+        serde_json::json!({ "Drawing": {} }),
+        serde_json::json!({ "Comment": {} }),
+        serde_json::json!({ "Audio": { "url": "https://example.com/howl.mp3" } }),
+    ];
+    let mut cards = Vec::new();
+    for (index, kind) in kinds.into_iter().enumerate() {
+        let kind: ItemKind = serde_json::from_value(kind).unwrap();
+        let pos = v2(index as f32 * 700.0, 0.0);
+        cards.push((harness.create(kind, pos, v2(240.0, 160.0)), pos));
+    }
+    harness.frame(vec![]);
+    let rect = harness.app.canvas.rect;
+    super::camera::fit(&mut harness.app, rect);
+    harness.frame(vec![]);
+    for (id, pos) in cards {
+        harness.click(pos);
+        assert_eq!(harness.app.sel.items, vec![id]);
+        harness.drag(pos, pos + v2(0.0, 400.0));
+        let moved = harness.app.doc.item(id).unwrap().transform.pos;
+        assert!((moved.y - 400.0).abs() < 1.0, "{moved:?}");
+    }
+}
