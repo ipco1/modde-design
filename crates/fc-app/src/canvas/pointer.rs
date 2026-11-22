@@ -140,7 +140,8 @@ fn double_click(app: &mut FrankApp, point: V2) {
     let Some(item) = app.doc.item(id) else { return };
     let transform = app.doc.transform_at(item, app.time);
     let local = transform.world_to_local(point) + transform.size * 0.5; // from the top-left corner
-    match cards::card(&item.kind).double_click(item, local, transform.size) {
+    let card = cards::card(&item.kind);
+    match card.double_click(item, local, transform.size) {
         DoubleClick::Nothing => {}
         DoubleClick::Edit(field) => {
             app.sel.set(id);
@@ -150,5 +151,6 @@ fn double_click(app: &mut FrankApp, point: V2) {
         DoubleClick::OpenLink => crate::web::open_link(app, id),
         DoubleClick::AddNote => create_text_item(app, TextItem::Note, point),
         DoubleClick::OpenViewer => crate::image_viewer::open(app, id),
+        DoubleClick::Act => card.act(app, id),
     }
 }

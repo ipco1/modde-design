@@ -31,6 +31,7 @@ pub mod remote;
 pub mod richtext;
 pub mod select;
 pub mod svg;
+pub mod video;
 pub mod wall;
 pub mod workspace;
 

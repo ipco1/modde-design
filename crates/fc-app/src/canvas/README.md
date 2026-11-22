@@ -31,6 +31,7 @@ Every model change still goes through `app.dispatch(Command)` (MCP parity skill)
 | `editor.rs` | Inline text editor placed where the card says: `RichEditor` for `Card::rich_text`, `Field::Part` to the card's `edit_part`, a `TextEdit` otherwise |
 | `rich_card.rs` | Rich text on cards: look, paint with level of detail, checkbox/toggle/link clicks, broken links, typing on the selected card |
 | `format_bar.rs` | The text toolbar above a card while its rich text is edited (marks, blocks, colours, link, emoji, hashtags) |
+| `media_controls.rs` | The bar under a selected video, audio or file card (speed, grab frame, play, seek, loop, PDF page, open, save a copy) and the same entries in the context menu |
 | `snap.rs` | Grid snapping (`snap_item`, `snap_point`, `snap_size`) and smart guides (`guides`) |
 | `paint.rs` | Canvas palette, radii, fonts, `Geo` (local box → screen), card shadow |
 | `cards/` | One file per item kind, implementing the `Card` trait; `cards/mod.rs` has the dispatch |
@@ -71,6 +72,11 @@ card's style) and the command that stores a new source. Then:
    widget inside `edit.card` (`richtext::editor::RichEditor` for rich text, scaled by `edit.scale`), and push a
    command per change into `edit.commands`. Return the widget's response; the editor focuses it and ends editing
    when it loses focus. Leave the part out of `paint` while `view.editing == Some(Field::Part(..))` for it.
+
+## A card's own double-click action
+
+When a double-click needs the app (pick a file, play a sound), return `DoubleClick::Act` from `Card::double_click`
+and do the work in `Card::act(app, item)`. `cards::card_act` runs the same action from a menu or a button.
 
 ## Add a tool
 

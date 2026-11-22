@@ -29,6 +29,7 @@ mod rich_text;
 mod swatch;
 mod table;
 mod todo;
+mod video;
 
 use crate::Server;
 use fc_core::command::Command;
@@ -102,6 +103,7 @@ pub fn tools() -> Vec<Tool> {
         audio::tools(),
         place::tools(),
         rich_text::tools(),
+        video::tools(),
     ];
     families.into_iter().flatten().collect()
 }
