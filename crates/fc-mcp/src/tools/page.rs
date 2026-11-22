@@ -73,8 +73,9 @@ pub(super) fn tools() -> Vec<Tool> {
         Tool {
             name: "page_export",
             desc: Desc::Hand(
-                "Exports a page as Markdown or plain text, like the page editor's Export menu: the title, then the text \
-                 (side notes stay out). Returns the text and a suggested file name; write the file yourself if needed.",
+                "Exports a page as Markdown or plain text, like the page editor's Export menu: the title, then the \
+                 text (side notes stay out). Returns the text and a suggested file name; write the file yourself if \
+                 needed.",
             ),
             schema: || schemars::schema_for!(PageExportArgs),
             run: |server, args| {

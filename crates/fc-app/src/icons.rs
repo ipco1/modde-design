@@ -49,6 +49,12 @@ pub enum Icon {
     Ghost,
     Link,
     CheckSquare,
+    FileText,
+    ChatCircle,
+    X,
+    ArrowsOut,
+    ArrowsIn,
+    CheckCircle,
 }
 
 macro_rules! icon_table {
@@ -105,6 +111,12 @@ icon_table! {
     Ghost => "ghost",
     Link => "link",
     CheckSquare => "check-square",
+    FileText => "file-text",
+    ChatCircle => "chat-circle",
+    X => "x",
+    ArrowsOut => "arrows-out",
+    ArrowsIn => "arrows-in",
+    CheckCircle => "check-circle",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).
