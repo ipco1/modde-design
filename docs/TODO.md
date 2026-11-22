@@ -13,18 +13,26 @@ Legend: `[ ]` open · `[x]` done · `(agent)` who owns it. Newest decisions on t
 
 ### App
 - [x] Shell: Layers sidebar removed, Motion timeline parked, inspector hidden by default (lead)
-- [ ] Projects sidebar: projects list, board/folder tree, new/rename/delete, open, drag a board into another (projects-nav)
-- [ ] Breadcrumb + back (Alt+↑), double-click a board card to open it (projects-nav, canvas-moodboard)
+- [x] Projects sidebar: projects list, board/folder tree, new/rename/delete, open, drag a board into another (projects-nav)
+- [x] Breadcrumb + back (Alt+↑), double-click a board card to open it (projects-nav, canvas-moodboard)
 - [x] Media cache: images + animated GIFs on background threads, texture upload, eviction (media-image)
 - [x] Video: ffmpeg child process, muted autoplay, loop, play/pause, poster (media-video)
-- [ ] Drag & drop one or many files, drop into a wall, Ctrl+V image paste, file picker (import-dnd)
-- [ ] Canvas: render image/GIF/video/wall/board cards in v3 style; drag cards into/out of walls; Wall + Board tools (canvas-moodboard)
-- [ ] Floating bottom toolbar with Phosphor icons, Upload button, zoom pill (toolbar)
+- [x] Drag & drop one or many files, drop into a wall, Ctrl+V image paste, file picker (import-dnd)
+- [x] Canvas: render image/GIF/video/wall/board cards in v3 style; drag cards into/out of walls; Wall + Board tools (canvas-moodboard)
+- [x] Floating bottom toolbar with Phosphor icons, Upload button, zoom pill (toolbar)
 - [x] Theme: v3 light tokens, Inter font, Phosphor duotone icons rendered from official SVGs (theme-icons)
 - [ ] Wire media cache, video and icons into canvas/toolbar (about 29 dead-code warnings until then)
-- [ ] Integration pass, run end to end, fix, commit (lead)
+- [x] Integration pass, run end to end, fix, commit (lead)
 
 ## Next
+- [ ] Test by hand: drag files from a file manager, paste an image, picker, drag cards into/out of walls (owner)
+- [ ] Undo for board create/rename/move/delete (workspace ops bypass the per-board history; undoing a board card leaves an unreachable board)
+- [ ] Import big videos on a worker thread (copy is synchronous now)
+- [ ] Show media error messages (MediaFrame::Failed text) in a tooltip
+- [ ] Phosphor `minus` + `corners-out` icons for the zoom pill
+- [ ] Remember sidebar expand/collapse state between runs
+- [ ] Checkbox/control borders below 3:1 (LINE_2 on white); decide darker border
+- [ ] Wayland-native drag & drop (needs a winit with Wayland DnD, or a portal)
 - [ ] Undo across board create/move/delete (history is per open board for now)
 - [ ] Board card thumbnails (mini render of the child board)
 - [ ] Image cropping, captions under cards, link cards with preview, swatches, to-dos

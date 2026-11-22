@@ -23,6 +23,7 @@ fn main() -> eframe::Result {
             .with_title("Frankencanvas")
             .with_inner_size([1440.0, 900.0])
             .with_min_inner_size([960.0, 600.0]),
+        event_loop_builder: x11_for_drag_and_drop(),
         ..Default::default()
     };
     eframe::run_native(
@@ -33,4 +34,22 @@ fn main() -> eframe::Result {
             Ok(Box::new(app::FrankApp::new(path)))
         }),
     )
+}
+
+/// winit 0.30 has no OS file drag & drop on Wayland, so prefer X11 (XWayland) when it is available.
+/// Set `FRANKENCANVAS_WAYLAND=1` to keep native Wayland (drops won't work there).
+#[cfg(target_os = "linux")]
+fn x11_for_drag_and_drop() -> Option<eframe::EventLoopBuilderHook> {
+    use winit::platform::x11::EventLoopBuilderExtX11;
+    if std::env::var_os("DISPLAY").is_none() || std::env::var_os("FRANKENCANVAS_WAYLAND").is_some() {
+        return None;
+    }
+    Some(Box::new(|b| {
+        b.with_x11();
+    }))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn x11_for_drag_and_drop() -> Option<eframe::EventLoopBuilderHook> {
+    None
 }

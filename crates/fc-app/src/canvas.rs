@@ -1,17 +1,52 @@
 //! The infinite canvas: camera, rendering and all pointer tools.
+//!
+//! Look: v3 mood board (`docs/design/frankencanvas-v3.png`): light grey board, white cards with a soft
+//! shadow, grey walls that stack cards, board cards with a thumbnail of the board inside.
+//! OWNER: agent `canvas-moodboard`.
 
 use crate::app::{FrankApp, Tool};
+use crate::icons::{self, Icon};
+use crate::media::MediaFrame;
 use crate::theme::{self, color, to_v2, vec};
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, FontId, Painter, PointerButton, Pos2, Rect, Sense, Shape, Stroke,
+    self, Align2, Color32, CornerRadius, FontFamily, FontId, Painter, PointerButton, Pos2, Rect, Sense, Shape, Stroke,
     StrokeKind, Vec2, epaint, pos2, vec2,
 };
-use fc_core::{Aabb, Document, Id, Item, ItemKind, PathPoint, Prop, Transform, V2, v2};
+use fc_core::{Aabb, Board, BoardId, BoardKind, Document, Id, Item, ItemKind, MediaKind, PathPoint, Prop, Transform, V2, v2, wall};
+use std::collections::{HashMap, HashSet};
 
 pub const NOTE_PAD: f32 = 12.0;
-pub const NOTE_FONT: f32 = 15.0;
+pub const NOTE_FONT: f32 = 14.0;
 pub const SCENE_HEADER: f32 = 34.0;
 const HANDLE_R: f32 = 6.0;
+
+// v3 palette (isaac-dsgn: grey chrome, one blue accent). Text colours meet 4.5:1 on white, wall and board.
+// ponytail: these belong in theme.rs; kept local so this file doesn't depend on the theme agent's names.
+const BOARD_BG: Color32 = Color32::from_rgb(0xEB, 0xED, 0xEE);
+const ACCENT: Color32 = Color32::from_rgb(0x25, 0x63, 0xEB);
+const INK_2: Color32 = Color32::from_rgb(0x3F, 0x3F, 0x46);
+/// Secondary text: 5.1:1 on the board, 5.6:1 on walls, 6:1 on white.
+const MUTED: Color32 = Color32::from_rgb(0x63, 0x63, 0x6B);
+const HAIRLINE: Color32 = Color32::from_rgb(0xE4, 0xE4, 0xE7);
+const SKELETON: Color32 = Color32::from_rgb(0xE4, 0xE4, 0xE7);
+const SKELETON_HI: Color32 = Color32::from_rgb(0xEF, 0xEF, 0xF1);
+const LINK: Color32 = Color32::from_rgb(0xA1, 0xA1, 0xAA);
+const WALL_BAR: Color32 = Color32::from_rgb(0x71, 0x71, 0x7A);
+// ponytail: "Start" pill colours are my choice (green = state, as in v3's `set` pills).
+const START_FG: Color32 = Color32::from_rgb(0x15, 0x80, 0x3D);
+const START_BG: Color32 = Color32::from_rgb(0xDC, 0xFC, 0xE7);
+
+const CARD_R: f32 = 10.0;
+const WALL_R: f32 = 14.0;
+/// Caption row under an image (v3: 12 px text in a ~32 px row).
+const CAPTION_H: f32 = 32.0;
+const CAPTION_FONT: f32 = 12.0;
+/// Bottom row of a board card (icon + name + count).
+const BOARD_ROW_H: f32 = 36.0;
+const THUMB_INSET: f32 = 8.0;
+/// Wall header: accent bar at x 12, title after it.
+const WALL_TITLE_X: f32 = 23.0;
+const MIN_WALL_W: f32 = 120.0;
 
 #[derive(Clone, Copy)]
 pub struct Camera {
@@ -56,7 +91,8 @@ pub enum Field {
 enum Drag {
     None,
     Pan,
-    Move { start: V2, origins: Vec<(Id, V2)> },
+    /// `drop` = wall + insertion index under the pointer (cards only), for the drop indicator.
+    Move { start: V2, origins: Vec<(Id, V2)>, drop: Option<(Id, usize)> },
     Marquee { start: V2, additive: bool },
     Resize { id: Id, corner: V2, orig: Transform, orig_kind: ItemKind },
     Rotate { id: Id, center: V2, start_angle: f32, orig: f32 },
@@ -75,10 +111,12 @@ pub struct CanvasState {
     pub rect: Rect,
     pub fit_requested: bool,
     /// Camera per board, so going back to a board restores its view.
-    pub cameras: std::collections::HashMap<fc_core::BoardId, Camera>,
+    pub cameras: HashMap<BoardId, Camera>,
     /// Keep fitting while the window settles to its real size at startup.
     pub startup_frames: u8,
     menu_world: V2,
+    /// Media cards whose height was already matched to the file's aspect ratio (board, item).
+    sized: HashSet<(BoardId, Id)>,
 }
 
 impl Default for CanvasState {
@@ -94,17 +132,18 @@ impl Default for CanvasState {
             startup_frames: 10,
             cameras: Default::default(),
             menu_world: V2::ZERO,
+            sized: HashSet::new(),
         }
     }
 }
 
 impl CanvasState {
-    pub fn remember_camera(&mut self, board: fc_core::BoardId) {
+    pub fn remember_camera(&mut self, board: BoardId) {
         self.cameras.insert(board, self.cam);
     }
 
     /// Restores the board's last camera, or fits the board on first visit.
-    pub fn restore_camera(&mut self, board: fc_core::BoardId) {
+    pub fn restore_camera(&mut self, board: BoardId) {
         match self.cameras.get(&board) {
             Some(c) => self.cam = *c,
             None => self.fit_requested = true,
@@ -132,18 +171,23 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
         app.canvas.startup_frames = app.canvas.startup_frames.saturating_sub(1);
     }
 
-    painter.rect_filled(rect, 0.0, theme::CANVAS);
-    draw_grid(&painter, rect, &app.canvas.cam);
+    // Milanote has no dot grid; the board is a flat light grey.
+    painter.rect_filled(rect, 0.0, BOARD_BG);
 
     navigate(app, ui, &response, rect);
     pointer(app, ui, &response, rect);
     context_menu(app, &response);
 
+    let hovered = response
+        .hover_pos()
+        .filter(|_| response.hovered())
+        .and_then(|p| hit(&app.doc, app.canvas.cam.to_world(rect, p), app.time));
+
     draw_links(app, &painter, rect);
-    draw_items(app, &painter, rect);
+    draw_items(app, ui, &painter, rect, hovered);
     draw_overlays(app, ui, &painter, rect);
     inline_editor(app, ui, rect);
-    hud(app, &painter, rect);
+    empty_hint(app, &painter, rect);
 }
 
 // ---------------------------------------------------------------- navigation
@@ -189,6 +233,58 @@ fn fit(app: &mut FrankApp, rect: Rect) {
     }
 }
 
+// ---------------------------------------------------------------- hit testing
+
+/// Topmost item under `p`. Cards in a wall are drawn above their wall, so they win over it.
+fn hit(doc: &Document, p: V2, t: f32) -> Option<Id> {
+    let id = doc.hit_test(p, t)?;
+    if wall::is_wall(doc, id)
+        && let Some(card) =
+            doc.items.iter().rev().find(|i| i.parent == Some(id) && doc.transform_at(i, t).aabb().contains(p))
+    {
+        return Some(card.id);
+    }
+    Some(id)
+}
+
+/// Item draw order: back to front, each wall immediately followed by its cards.
+/// Also returns the number of cards per wall.
+fn draw_order(doc: &Document) -> (Vec<usize>, HashMap<Id, usize>) {
+    let walls: HashSet<Id> = doc.items.iter().filter(|i| matches!(i.kind, ItemKind::Wall { .. })).map(|i| i.id).collect();
+    let in_wall = |i: &Item| i.parent.is_some_and(|p| walls.contains(&p));
+    let mut kids: HashMap<Id, Vec<usize>> = HashMap::new();
+    for (k, it) in doc.items.iter().enumerate() {
+        if in_wall(it)
+            && let Some(p) = it.parent
+        {
+            kids.entry(p).or_default().push(k);
+        }
+    }
+    let mut out = Vec::with_capacity(doc.items.len());
+    for (k, it) in doc.items.iter().enumerate() {
+        if in_wall(it) {
+            continue;
+        }
+        out.push(k);
+        if let Some(c) = kids.get(&it.id) {
+            out.extend(c);
+        }
+    }
+    let counts = kids.into_iter().map(|(w, c)| (w, c.len())).collect();
+    (out, counts)
+}
+
+/// Moves `ids` to the end of the draw order (keeping their relative order).
+fn bring_to_front(doc: &mut Document, ids: &[Id]) {
+    let (front, rest): (Vec<Item>, Vec<Item>) = std::mem::take(&mut doc.items).into_iter().partition(|i| ids.contains(&i.id));
+    doc.items = rest;
+    doc.items.extend(front);
+}
+
+fn is_wall_item(item: &Item) -> bool {
+    matches!(item.kind, ItemKind::Wall { .. })
+}
+
 // ---------------------------------------------------------------- pointer tools
 
 fn pointer(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect: Rect) {
@@ -197,7 +293,10 @@ fn pointer(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect: R
     let w = cam.to_world(rect, screen);
     let shift = ui.input(|i| i.modifiers.shift);
 
-    if matches!(app.tool, Tool::Note | Tool::Scene | Tool::Text | Tool::Rect | Tool::Ellipse | Tool::Pen) {
+    if matches!(
+        app.tool,
+        Tool::Note | Tool::Wall | Tool::Board | Tool::Scene | Tool::Text | Tool::Rect | Tool::Ellipse | Tool::Pen
+    ) {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
     } else if app.tool == Tool::Hand {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
@@ -221,7 +320,7 @@ fn pointer(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect: R
     }
     if response.secondary_clicked() {
         app.canvas.menu_world = w;
-        if let Some(id) = app.doc.hit_test(w, app.time)
+        if let Some(id) = hit(&app.doc, w, app.time)
             && !app.sel.items.contains(&id)
         {
             app.sel.set(id);
@@ -236,7 +335,7 @@ fn begin_drag(app: &mut FrankApp, w0: V2, screen0: Pos2, rect: Rect, shift: bool
         Tool::Select => {
             if let Some(d) = handle_drag(app, screen0, rect) {
                 d
-            } else if let Some(id) = app.doc.hit_test(w0, t) {
+            } else if let Some(id) = hit(&app.doc, w0, t) {
                 if !app.sel.items.contains(&id) {
                     if shift {
                         app.sel.items.push(id);
@@ -244,13 +343,7 @@ fn begin_drag(app: &mut FrankApp, w0: V2, screen0: Pos2, rect: Rect, shift: bool
                         app.sel.set(id);
                     }
                 }
-                let origins = app
-                    .sel
-                    .items
-                    .iter()
-                    .filter_map(|id| app.doc.item(*id).map(|it| (*id, app.doc.transform_at(it, t).pos)))
-                    .collect();
-                Drag::Move { start: w0, origins }
+                start_move(app, w0)
             } else {
                 if !shift {
                     app.sel.clear();
@@ -264,7 +357,7 @@ fn begin_drag(app: &mut FrankApp, w0: V2, screen0: Pos2, rect: Rect, shift: bool
             app.sel.set(id);
             Drag::Create { id, start: w0 }
         }
-        Tool::Connect => match app.doc.hit_test(w0, t) {
+        Tool::Connect => match hit(&app.doc, w0, t) {
             Some(from) => Drag::Connect { from },
             None => Drag::None,
         },
@@ -279,9 +372,35 @@ fn begin_drag(app: &mut FrankApp, w0: V2, screen0: Pos2, rect: Rect, shift: bool
             create_text_item(app, app.tool, w0);
             Drag::None
         }
-        // ponytail: agent canvas-moodboard implements Wall/Board placement.
-        Tool::Wall | Tool::Board => Drag::None,
+        Tool::Wall => {
+            add_wall(app, w0);
+            Drag::None
+        }
+        Tool::Board => {
+            add_board(app, w0, BoardKind::Board);
+            Drag::None
+        }
     };
+}
+
+/// Starts moving the selection. Cards leave their wall as soon as the drag starts
+/// (unless their wall is moving with them) and come to the front.
+fn start_move(app: &mut FrankApp, w0: V2) -> Drag {
+    let t = app.time;
+    let sel = app.sel.items.clone();
+    let parent_moves = |doc: &Document, id: Id| doc.item(id).and_then(|i| i.parent).is_some_and(|p| sel.contains(&p));
+    for id in &sel {
+        if !parent_moves(&app.doc, *id) && app.doc.item(*id).is_some_and(|i| i.parent.is_some()) {
+            wall::detach(&mut app.doc, *id);
+        }
+    }
+    let moving: Vec<Id> = sel.iter().copied().filter(|id| !parent_moves(&app.doc, *id)).collect();
+    bring_to_front(&mut app.doc, &moving);
+    let origins = moving
+        .iter()
+        .filter_map(|id| app.doc.item(*id).map(|it| (*id, app.doc.transform_at(it, t).pos)))
+        .collect();
+    Drag::Move { start: w0, origins, drop: None }
 }
 
 /// Resize / rotate / connect handles of the single selected item.
@@ -292,7 +411,7 @@ fn handle_drag(app: &FrankApp, screen: Pos2, rect: Rect) -> Option<Drag> {
     let cam = app.canvas.cam;
     let h = handles(&tr, &cam, rect);
     let near = |p: Pos2| p.distance(screen) <= HANDLE_R + 3.0;
-    if near(h.rotate) {
+    if rotatable(item) && near(h.rotate) {
         let center = tr.pos;
         let w = cam.to_world(rect, screen);
         return Some(Drag::Rotate { id, center, start_angle: angle(w - center), orig: tr.rotation });
@@ -300,44 +419,71 @@ fn handle_drag(app: &FrankApp, screen: Pos2, rect: Rect) -> Option<Drag> {
     if near(h.port) {
         return Some(Drag::Connect { from: id });
     }
-    let signs = [v2(-1.0, -1.0), v2(1.0, -1.0), v2(1.0, 1.0), v2(-1.0, 1.0)];
-    for (c, s) in h.corners.iter().zip(signs) {
-        if near(*c) {
-            return Some(Drag::Resize { id, corner: s, orig: tr, orig_kind: item.kind.clone() });
+    if resizable(item) {
+        let signs = [v2(-1.0, -1.0), v2(1.0, -1.0), v2(1.0, 1.0), v2(-1.0, 1.0)];
+        for (c, s) in h.corners.iter().zip(signs) {
+            if near(*c) {
+                return Some(Drag::Resize { id, corner: s, orig: tr, orig_kind: item.kind.clone() });
+            }
         }
     }
     None
 }
 
+/// Walls and stacked cards stay upright (the wall layout resets rotation).
+fn rotatable(item: &Item) -> bool {
+    !is_wall_item(item) && item.parent.is_none()
+}
+
+/// Stacked cards take the wall's width, so they have no resize handles.
+fn resizable(item: &Item) -> bool {
+    item.parent.is_none()
+}
+
 fn update_drag(app: &mut FrankApp, w: V2, shift: bool) {
     let (t, rec) = (app.time, app.record);
-    match &app.canvas.drag {
-        Drag::Move { start, origins } => {
+    let mut drag = std::mem::replace(&mut app.canvas.drag, Drag::None);
+    match &mut drag {
+        Drag::Move { start, origins, drop } => {
             let mut d = w - *start;
             if shift {
                 if d.x.abs() > d.y.abs() { d.y = 0.0 } else { d.x = 0.0 }
             }
-            for (id, o) in origins.clone() {
-                app.doc.set_prop(id, Prop::X, o.x + d.x, t, rec);
-                app.doc.set_prop(id, Prop::Y, o.y + d.y, t, rec);
+            let mut moved_wall = false;
+            for (id, o) in origins.iter() {
+                app.doc.set_prop(*id, Prop::X, o.x + d.x, t, rec);
+                app.doc.set_prop(*id, Prop::Y, o.y + d.y, t, rec);
+                moved_wall |= wall::is_wall(&app.doc, *id);
+            }
+            if moved_wall {
+                // The wall's cards follow it.
+                wall::layout(&mut app.doc);
+                *drop = None;
+            } else {
+                *drop = wall::wall_at(&app.doc, w, None).map(|wl| (wl, wall::insertion_index(&app.doc, wl, w)));
             }
         }
         Drag::Resize { id, corner, orig, orig_kind } => {
-            let (id, corner, orig, orig_kind) = (*id, *corner, *orig, orig_kind.clone());
+            let (id, corner, orig) = (*id, *corner, *orig);
             let h = orig.size * 0.5;
             let anchor = v2(-corner.x * h.x, -corner.y * h.y);
             let local = orig.world_to_local(w);
             let mut size = (local - anchor).abs();
-            if shift || matches!(orig_kind, ItemKind::Text { .. }) {
+            let keep_aspect = matches!(orig_kind, ItemKind::Text { .. } | ItemKind::Media { .. });
+            if shift || keep_aspect {
                 let ratio = orig.size.x / orig.size.y.max(1e-3);
                 size = if size.x / size.y.max(1e-3) > ratio { v2(size.y * ratio, size.y) } else { v2(size.x, size.x / ratio) };
             }
             size = size.max(v2(8.0, 8.0));
+            let is_wall = matches!(orig_kind, ItemKind::Wall { .. });
+            if is_wall {
+                size.x = size.x.max(MIN_WALL_W);
+            }
             let center = orig.local_to_world(anchor + v2(corner.x * size.x, corner.y * size.y) * 0.5);
             if let Some(item) = app.doc.item_mut(id) {
                 item.transform.size = size;
                 let k = v2(size.x / orig.size.x.max(1e-3), size.y / orig.size.y.max(1e-3));
-                match (&mut item.kind, &orig_kind) {
+                match (&mut item.kind, &*orig_kind) {
                     (ItemKind::Path { points, .. }, ItemKind::Path { points: src, .. }) => {
                         for (p, s) in points.iter_mut().zip(src) {
                             p.p = v2(s.p.x * k.x, s.p.y * k.y);
@@ -352,9 +498,12 @@ fn update_drag(app: &mut FrankApp, w: V2, shift: bool) {
             }
             app.doc.set_prop(id, Prop::X, center.x, t, rec);
             app.doc.set_prop(id, Prop::Y, center.y, t, rec);
+            if is_wall {
+                wall::layout(&mut app.doc);
+            }
         }
         Drag::Rotate { id, center, start_angle, orig } => {
-            let mut a = orig + angle(w - *center) - start_angle;
+            let mut a = *orig + angle(w - *center) - *start_angle;
             if shift {
                 let step = 15f32.to_radians();
                 a = (a / step).round() * step;
@@ -379,11 +528,28 @@ fn update_drag(app: &mut FrankApp, w: V2, shift: bool) {
         }
         Drag::None | Drag::Pan | Drag::Marquee { .. } | Drag::Connect { .. } => {}
     }
+    app.canvas.drag = drag;
 }
 
 fn end_drag(app: &mut FrankApp, w: V2) {
     let t = app.time;
     match std::mem::replace(&mut app.canvas.drag, Drag::None) {
+        Drag::Move { origins, .. } => {
+            let moving: Vec<Id> = origins.iter().map(|o| o.0).collect();
+            let has_wall = moving.iter().any(|id| wall::is_wall(&app.doc, *id));
+            if !has_wall && let Some(target) = wall::wall_at(&app.doc, w, None) {
+                // Dropped on a wall: stack the cards there, keeping their top-to-bottom order.
+                let first = wall::insertion_index(&app.doc, target, w);
+                let mut cards = moving;
+                let y = |id: &Id| app.doc.item(*id).map_or(0.0, |i| i.transform.pos.y);
+                cards.sort_by(|a, b| y(a).total_cmp(&y(b)));
+                for (idx, id) in (first..).zip(cards) {
+                    wall::insert(&mut app.doc, target, id, idx);
+                }
+            }
+            wall::layout(&mut app.doc);
+        }
+        Drag::Resize { .. } => wall::layout(&mut app.doc),
         Drag::Marquee { start, additive } => {
             let ids = app.doc.items_in(Aabb::from_points(start, w), t);
             if !additive {
@@ -405,7 +571,7 @@ fn end_drag(app: &mut FrankApp, w: V2) {
             app.tool = Tool::Select;
         }
         Drag::Connect { from } => {
-            let target = app.doc.hit_test(w, t).filter(|to| *to != from);
+            let target = hit(&app.doc, w, t).filter(|to| *to != from);
             let to = target.or_else(|| {
                 // Dropped on empty space: branch into a new item of the same family.
                 let kind = match &app.doc.item(from)?.kind {
@@ -433,7 +599,7 @@ fn click(app: &mut FrankApp, w: V2, screen: Pos2, rect: Rect, shift: bool) {
     let t = app.time;
     match app.tool {
         Tool::Select | Tool::Connect => {
-            if let Some(id) = app.doc.hit_test(w, t) {
+            if let Some(id) = hit(&app.doc, w, t) {
                 if shift {
                     if let Some(i) = app.sel.items.iter().position(|x| *x == id) {
                         app.sel.items.remove(i);
@@ -451,6 +617,8 @@ fn click(app: &mut FrankApp, w: V2, screen: Pos2, rect: Rect, shift: bool) {
             }
         }
         Tool::Note | Tool::Scene | Tool::Text => create_text_item(app, app.tool, w),
+        Tool::Wall => add_wall(app, w),
+        Tool::Board => add_board(app, w, BoardKind::Board),
         Tool::Rect | Tool::Ellipse => {
             let kind = if app.tool == Tool::Rect { ItemKind::Rect { radius: 0.0 } } else { ItemKind::Ellipse };
             let id = app.doc.add_item(kind, w, v2(120.0, 120.0));
@@ -460,7 +628,7 @@ fn click(app: &mut FrankApp, w: V2, screen: Pos2, rect: Rect, shift: bool) {
         Tool::Pen => {
             pen_add_point(app, w, screen, rect);
         }
-        Tool::Hand | Tool::Wall | Tool::Board => {}
+        Tool::Hand => {}
     }
 }
 
@@ -468,20 +636,34 @@ fn double_click(app: &mut FrankApp, w: V2) {
     if app.tool != Tool::Select {
         return;
     }
-    match app.doc.hit_test(w, app.time) {
-        Some(id) => {
-            let Some(item) = app.doc.item(id) else { return };
-            let tr = app.doc.transform_at(item, app.time);
-            let field = match item.kind {
-                ItemKind::Scene { .. } if tr.world_to_local(w).y < -tr.size.y * 0.5 + SCENE_HEADER => Field::Title,
-                ItemKind::Note { .. } | ItemKind::Scene { .. } | ItemKind::Text { .. } => Field::Main,
-                _ => return,
-            };
-            app.sel.set(id);
-            app.canvas.start_editing(id, field);
+    let Some(id) = hit(&app.doc, w, app.time) else {
+        create_text_item(app, Tool::Note, w);
+        return;
+    };
+    let Some(item) = app.doc.item(id) else { return };
+    let tr = app.doc.transform_at(item, app.time);
+    let local_y = tr.world_to_local(w).y + tr.size.y * 0.5; // from the top edge
+    let field = match item.kind {
+        ItemKind::BoardRef { board } => {
+            if local_y > tr.size.y - BOARD_ROW_H {
+                Field::Title // rename
+            } else {
+                app.open_board(board);
+                return;
+            }
         }
-        None => create_text_item(app, Tool::Note, w),
-    }
+        ItemKind::Wall { .. } if local_y < wall::HEADER => Field::Title,
+        // Double-click inside a wall adds a note to it (Milanote column behaviour).
+        ItemKind::Wall { .. } => {
+            create_text_item(app, Tool::Note, w);
+            return;
+        }
+        ItemKind::Scene { .. } if local_y < SCENE_HEADER => Field::Title,
+        ItemKind::Note { .. } | ItemKind::Scene { .. } | ItemKind::Text { .. } => Field::Main,
+        _ => return,
+    };
+    app.sel.set(id);
+    app.canvas.start_editing(id, field);
 }
 
 fn create_text_item(app: &mut FrankApp, tool: Tool, w: V2) {
@@ -491,9 +673,43 @@ fn create_text_item(app: &mut FrankApp, tool: Tool, w: V2) {
         _ => (ItemKind::Text { text: "Text".into(), font_size: 24.0 }, v2(60.0, 30.0), Field::Main),
     };
     let id = app.doc.add_item(kind, w, size);
+    if tool == Tool::Note {
+        drop_into_wall_at(app, id, w);
+    }
     app.sel.set(id);
     app.canvas.start_editing(id, field);
     app.tool = Tool::Select;
+}
+
+/// If `w` is over a wall, stacks `id` in it at that point.
+fn drop_into_wall_at(app: &mut FrankApp, id: Id, w: V2) {
+    if let Some(target) = wall::wall_at(&app.doc, w, Some(id)) {
+        let idx = wall::insertion_index(&app.doc, target, w);
+        wall::insert(&mut app.doc, target, id, idx);
+    }
+}
+
+fn add_wall(app: &mut FrankApp, w: V2) {
+    let id = app.doc.add_item(ItemKind::Wall { title: String::new() }, w, v2(wall::DEFAULT_WIDTH, wall::EMPTY_HEIGHT));
+    wall::layout(&mut app.doc);
+    app.sel.set(id);
+    app.canvas.start_editing(id, Field::Title);
+    app.tool = Tool::Select;
+}
+
+fn add_board(app: &mut FrankApp, w: V2, kind: BoardKind) {
+    let parent = app.current;
+    let name = match kind {
+        BoardKind::Board => "New board",
+        BoardKind::Folder => "New folder",
+    };
+    app.tool = Tool::Select;
+    let Some(board) = app.ws_op(|ws| ws.add_child(parent, name, kind, w)) else { return };
+    let Some(card) = app.doc.items.iter().find(|i| i.kind == (ItemKind::BoardRef { board })).map(|i| i.id) else { return };
+    drop_into_wall_at(app, card, w);
+    app.sel.set(card);
+    // ponytail: Milanote focuses the new board's name; I do the same (double-click the name row to rename later).
+    app.canvas.start_editing(card, Field::Title);
 }
 
 /// Adds a pen point. Returns true if the path got closed (and committed).
@@ -525,8 +741,18 @@ fn context_menu(app: &mut FrankApp, response: &egui::Response) {
     response.context_menu(|ui| {
         let w = app.canvas.menu_world;
         if !app.sel.items.is_empty() {
+            if let Some(board) = app.sel.single().and_then(|id| match app.doc.item(id)?.kind {
+                ItemKind::BoardRef { board } => Some(board),
+                _ => None,
+            }) && ui.button("Open").clicked()
+            {
+                app.open_board(board);
+                ui.close();
+                return;
+            }
             if ui.button("Duplicate").clicked() {
                 app.duplicate_selection();
+                wall::layout(&mut app.doc);
                 ui.close();
             }
             if let Some(id) = app.sel.single() {
@@ -545,7 +771,28 @@ fn context_menu(app: &mut FrankApp, response: &egui::Response) {
             }
             ui.separator();
         }
-        for (label, tool) in [("Add note", Tool::Note), ("Add scene", Tool::Scene), ("Add text", Tool::Text)] {
+        if ui.button("New note").clicked() {
+            create_text_item(app, Tool::Note, w);
+            ui.close();
+        }
+        if ui.button("New wall").clicked() {
+            add_wall(app, w);
+            ui.close();
+        }
+        if ui.button("New board").clicked() {
+            add_board(app, w, BoardKind::Board);
+            ui.close();
+        }
+        if ui.button("New folder").clicked() {
+            add_board(app, w, BoardKind::Folder);
+            ui.close();
+        }
+        if ui.button("Upload media…").clicked() {
+            ui.close();
+            crate::import::open_file_dialog(app);
+        }
+        ui.separator();
+        for (label, tool) in [("Add scene", Tool::Scene), ("Add text", Tool::Text)] {
             if ui.button(label).clicked() {
                 create_text_item(app, tool, w);
                 ui.close();
@@ -602,28 +849,163 @@ fn link_at(app: &FrankApp, screen: Pos2, rect: Rect) -> Option<Id> {
     })
 }
 
-// ---------------------------------------------------------------- rendering
-
-fn draw_grid(painter: &Painter, rect: Rect, cam: &Camera) {
-    let mut step = 40.0 * cam.zoom;
-    while step < 18.0 {
-        step *= 2.0;
-    }
-    let origin = rect.min + cam.offset;
-    let start = pos2(
-        rect.min.x + (origin.x - rect.min.x).rem_euclid(step),
-        rect.min.y + (origin.y - rect.min.y).rem_euclid(step),
-    );
-    let mut y = start.y;
-    while y < rect.max.y {
-        let mut x = start.x;
-        while x < rect.max.x {
-            painter.circle_filled(pos2(x, y), 1.1, theme::GRID);
-            x += step;
+/// Screen y-range and x-range of the drop line for inserting at `idx` in `wall_id` (world space).
+fn insertion_line(doc: &Document, wall_id: Id, idx: usize) -> Option<(V2, V2)> {
+    let wt = doc.item(wall_id)?.transform;
+    let top = wt.pos.y - wt.size.y * 0.5;
+    let (x0, x1) = (wt.pos.x - wt.size.x * 0.5 + wall::PAD, wt.pos.x + wt.size.x * 0.5 - wall::PAD);
+    let kids: Vec<Transform> = wall::children(doc, wall_id).iter().filter_map(|id| doc.item(*id)).map(|i| i.transform).collect();
+    let y = match kids.as_slice() {
+        [] => top + wall::HEADER,
+        [first, ..] if idx == 0 => first.pos.y - first.size.y * 0.5 - wall::GAP * 0.5,
+        k => {
+            let prev = k[(idx - 1).min(k.len() - 1)];
+            prev.pos.y + prev.size.y * 0.5 + wall::GAP * 0.5
         }
-        y += step;
+    };
+    Some((v2(x0, y), v2(x1, y)))
+}
+
+// ---------------------------------------------------------------- rendering helpers
+
+fn radius(px: f32) -> CornerRadius {
+    CornerRadius::same(px.round().clamp(0.0, 255.0) as u8)
+}
+
+fn radius_top(px: f32) -> CornerRadius {
+    let r = px.round().clamp(0.0, 255.0) as u8;
+    CornerRadius { nw: r, ne: r, sw: 0, se: 0 }
+}
+
+fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
+    let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+    Color32::from_rgb(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()))
+}
+
+/// Font families for this frame. Uses a medium/semibold family if the theme registered one.
+struct Fonts {
+    strong: FontFamily,
+}
+
+impl Fonts {
+    fn new(painter: &Painter) -> Self {
+        // Families registered by theme.rs; falls back to the regular face.
+        const CANDIDATES: [&str; 3] = ["Inter-SemiBold", "Inter-Medium", "semibold"];
+        let families = painter.fonts(|f| f.families());
+        let strong = families
+            .into_iter()
+            .find(|f| matches!(f, FontFamily::Name(n) if CANDIDATES.contains(&&**n)))
+            .unwrap_or(FontFamily::Proportional);
+        Fonts { strong }
+    }
+
+    fn regular(&self, size: f32) -> FontId {
+        FontId::proportional(size)
+    }
+
+    fn strong(&self, size: f32) -> FontId {
+        FontId::new(size, self.strong.clone())
     }
 }
+
+/// Screen-space geometry of one item: maps local points (from the box's top-left) through camera,
+/// scale and rotation.
+#[derive(Clone, Copy)]
+struct Geo {
+    center: Pos2,
+    size: Vec2,
+    s: f32,
+    rot: f32,
+    op: f32,
+}
+
+impl Geo {
+    fn new(cam: &Camera, rect: Rect, tr: &Transform) -> Self {
+        Geo { center: cam.to_screen(rect, tr.pos), size: vec(tr.size), s: cam.zoom * tr.scale, rot: tr.rotation, op: tr.opacity }
+    }
+
+    fn at(&self, l: Vec2) -> Pos2 {
+        self.center + egui::emath::Rot2::from_angle(self.rot) * ((l - self.size * 0.5) * self.s)
+    }
+
+    /// Unrotated screen rect of a local sub-box; rotate it with `.with_angle(self.rot)`.
+    fn sub(&self, min: Vec2, size: Vec2) -> Rect {
+        Rect::from_center_size(self.at(min + size * 0.5), size * self.s)
+    }
+
+    fn full(&self) -> Rect {
+        self.sub(Vec2::ZERO, self.size)
+    }
+
+    fn fill(&self, painter: &Painter, min: Vec2, size: Vec2, r: CornerRadius, fill: Color32) {
+        painter.add(epaint::RectShape::filled(self.sub(min, size), r, fill.gamma_multiply(self.op)).with_angle(self.rot));
+    }
+
+    fn shows_text(&self, font: f32) -> bool {
+        font * self.s >= 3.0
+    }
+
+    /// `font` is in world units; it is scaled with the zoom like everything else on the card.
+    fn galley(&self, painter: &Painter, text: &str, mut font: FontId, col: Color32, max_w: f32) -> std::sync::Arc<egui::Galley> {
+        font.size *= self.s;
+        let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, col.gamma_multiply(self.op));
+        job.wrap = egui::text::TextWrapping { max_width: (max_w * self.s).max(1.0), max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
+        painter.layout_job(job)
+    }
+
+    /// One line, vertically centred on local `y`, starting at `x` (or ending at `x` if `right`).
+    #[allow(clippy::too_many_arguments)]
+    fn line_mid(&self, painter: &Painter, text: &str, font: FontId, col: Color32, x: f32, y: f32, max_w: f32, right: bool) -> f32 {
+        let g = self.galley(painter, text, font, col, max_w);
+        let size = g.size() / self.s;
+        let x = if right { x - size.x } else { x };
+        painter.add(epaint::TextShape::new(self.at(vec2(x, y - size.y * 0.5)), g, col).with_angle(self.rot));
+        size.x
+    }
+
+    fn icon(&self, painter: &Painter, icon: Icon, center: Vec2, size: f32, col: Color32) {
+        if size * self.s >= 6.0 {
+            icons::paint(painter, Rect::from_center_size(self.at(center), Vec2::splat(size * self.s)), icon, col.gamma_multiply(self.op));
+        }
+    }
+}
+
+/// Soft card shadow (v3: white cards, r10, shadow only, no border).
+fn card_shadow(painter: &Painter, g: &Geo, r: f32) {
+    let base = g.full();
+    for (dy, blur, alpha) in [(1.0, 2.0, 18.0), (4.0, 14.0, 20.0)] {
+        let shape = epaint::RectShape::filled(base.translate(vec2(0.0, dy * g.s)), radius(r * g.s), Color32::from_black_alpha((alpha * g.op) as u8))
+            .with_blur_width(blur * g.s)
+            .with_angle(g.rot);
+        painter.add(shape);
+    }
+}
+
+fn card(painter: &Painter, g: &Geo, fill: Color32) {
+    card_shadow(painter, g, CARD_R);
+    g.fill(painter, Vec2::ZERO, g.size, radius(CARD_R * g.s), fill);
+}
+
+/// UV sub-rect that covers a `area`-shaped box with an image of `natural` size (CSS `object-fit: cover`).
+fn cover_uv(natural: Vec2, area: Vec2) -> Rect {
+    if natural.x <= 0.0 || natural.y <= 0.0 || area.x <= 0.0 || area.y <= 0.0 {
+        return Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
+    }
+    let (img, want) = (natural.x / natural.y, area.x / area.y);
+    if img > want {
+        let w = want / img;
+        Rect::from_min_max(pos2(0.5 - w * 0.5, 0.0), pos2(0.5 + w * 0.5, 1.0))
+    } else {
+        let h = img / want;
+        Rect::from_min_max(pos2(0.0, 0.5 - h * 0.5), pos2(1.0, 0.5 + h * 0.5))
+    }
+}
+
+fn caption_height(caption: &str, card_h: f32) -> f32 {
+    if caption.is_empty() { 0.0 } else { CAPTION_H.min(card_h * 0.5) }
+}
+
+// ---------------------------------------------------------------- rendering
 
 fn arrow_head(painter: &Painter, tip: Pos2, dir: Vec2, size: f32, col: Color32) {
     let d = dir.normalized();
@@ -640,124 +1022,333 @@ fn draw_links(app: &FrankApp, painter: &Painter, rect: Rect) {
         let (sa, sb) = (cam.to_screen(rect, a), cam.to_screen(rect, b));
         let selected = app.sel.link == Some(l.id);
         let col = if selected {
-            theme::SLIME
+            ACCENT
         } else if story_cur == Some(l.from) {
             theme::PUMPKIN
         } else {
-            Color32::from_rgb(170, 150, 210)
+            LINK
         };
-        let width = if selected { 3.0 } else { 2.0 };
+        let width = if selected { 2.0 } else { 1.5 };
         painter.line_segment([sa, sb], Stroke::new(width, col));
-        arrow_head(painter, sb, sb - sa, 12.0, col);
+        arrow_head(painter, sb, sb - sa, 10.0, col);
         let font = 12.0 * cam.zoom.min(1.5);
         if !l.label.is_empty() && font >= 6.0 {
             let mid = sa + (sb - sa) * 0.5;
-            let galley = painter.layout_no_wrap(l.label.clone(), FontId::proportional(font), Color32::WHITE);
+            let galley = painter.layout_no_wrap(l.label.clone(), FontId::proportional(font), INK_2);
             let r = Rect::from_center_size(mid, galley.size() + vec2(font, font * 0.5));
-            painter.rect_filled(r, 8.0, Color32::from_rgb(40, 32, 56));
-            painter.rect_stroke(r, 8.0, Stroke::new(1.0, col), StrokeKind::Inside);
-            painter.galley(r.center() - galley.size() * 0.5, galley, Color32::WHITE);
+            painter.rect_filled(r, r.height() * 0.5, Color32::WHITE);
+            let border = if selected { ACCENT } else { HAIRLINE };
+            painter.rect_stroke(r, r.height() * 0.5, Stroke::new(1.0, border), StrokeKind::Inside);
+            painter.galley(r.center() - galley.size() * 0.5, galley, INK_2);
         }
     }
 }
 
-fn draw_items(app: &mut FrankApp, painter: &Painter, rect: Rect) {
+fn draw_items(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, hovered: Option<Id>) {
     let cam = app.canvas.cam;
+    let t = app.time;
     let story_cur = app.story.as_ref().map(|s| s.current);
     let story_start = (!app.doc.links.is_empty()).then(|| app.doc.story_start()).flatten();
     let editing = app.canvas.editing;
+    let fonts = Fonts::new(painter);
+    let ctx = painter.ctx().clone();
+    // ponytail: egui has no OS "reduce motion" query; animation_time == 0 is the closest switch we have.
+    let reduced_motion = ui.style().animation_time <= 0.0;
+    let phase = if reduced_motion { 0.0 } else { ((ctx.input(|i| i.time) * std::f64::consts::TAU / 1.6).sin() as f32 + 1.0) * 0.5 };
+    let skeleton = lerp_color(SKELETON, SKELETON_HI, phase);
+    let mut any_loading = false;
     let mut auto_sizes = Vec::new();
+    let mut media_fixes = Vec::new();
+    let board = app.current;
+    let (order, counts) = draw_order(&app.doc);
 
-    for item in &app.doc.items {
-        let tr = app.doc.transform_at(item, app.time);
+    for idx in order {
+        let item = &app.doc.items[idx];
+        let tr = app.doc.transform_at(item, t);
         let bb = tr.aabb();
         let screen_bb = Rect::from_min_max(cam.to_screen(rect, bb.min), cam.to_screen(rect, bb.max)).expand(40.0);
         if !screen_bb.intersects(rect) {
             continue;
         }
         let edit_field = editing.filter(|e| e.0 == item.id).map(|e| e.1);
-        if let Some(size) = draw_item(painter, rect, &cam, item, &tr, edit_field) {
-            auto_sizes.push((item.id, size));
+        let g = Geo::new(&cam, rect, &tr);
+        match &item.kind {
+            ItemKind::Media { asset, media, caption } => {
+                let playing = *media == MediaKind::Video && (hovered == Some(item.id) || app.sel.items.contains(&item.id));
+                let frame = app.media.frame(&ctx, asset, *media, playing);
+                any_loading |= matches!(frame, MediaFrame::Loading);
+                if !app.canvas.sized.contains(&(board, item.id)) {
+                    let natural = match &frame {
+                        MediaFrame::Ready { size, .. } => Some(*size),
+                        _ => app.media.natural_size(asset, *media),
+                    };
+                    if let Some(n) = natural.filter(|n| n.x > 0.0 && n.y > 0.0) {
+                        let size = item.transform.size;
+                        let want = size.x * n.y / n.x + caption_height(caption, size.y);
+                        if (want - size.y).abs() > 1.0 {
+                            media_fixes.push((item.id, want));
+                        }
+                        app.canvas.sized.insert((board, item.id));
+                    }
+                }
+                draw_media(painter, &g, &fonts, item, &frame, *media, caption, playing, skeleton);
+            }
+            ItemKind::Wall { title } => {
+                let count = counts.get(&item.id).copied().unwrap_or(0);
+                draw_wall(painter, &g, &fonts, item, title, count, edit_field);
+            }
+            ItemKind::BoardRef { board: child } => {
+                let b = (*child != board).then(|| app.ws.board(*child)).flatten();
+                draw_board_card(painter, &g, &fonts, item, b, edit_field);
+            }
+            _ => {
+                if let Some(size) = draw_item(painter, rect, &cam, &g, item, &tr, edit_field) {
+                    auto_sizes.push((item.id, size));
+                }
+            }
         }
         if Some(item.id) == story_cur {
-            let r = Rect::from_center_size(cam.to_screen(rect, tr.pos), vec(tr.size) * cam.zoom * tr.scale);
-            let shape = epaint::RectShape::stroke(r.expand(6.0), 10.0, Stroke::new(3.0, theme::PUMPKIN), StrokeKind::Outside)
+            let shape = epaint::RectShape::stroke(g.full().expand(6.0), 10.0, Stroke::new(3.0, theme::PUMPKIN), StrokeKind::Outside)
                 .with_angle(tr.rotation);
             painter.add(shape);
         }
         if Some(item.id) == story_start && cam.zoom > 0.3 {
-            let p = cam.to_screen(rect, tr.corners()[0]) - vec2(0.0, 10.0);
-            painter.text(p, Align2::LEFT_BOTTOM, "▶ START", FontId::proportional(12.0), theme::SLIME);
+            let p = cam.to_screen(rect, tr.corners()[0]) - vec2(0.0, 6.0);
+            let galley = painter.layout_no_wrap("Start".into(), fonts.strong(11.0), START_FG);
+            let r = Rect::from_min_size(p - vec2(0.0, galley.size().y + 4.0), galley.size() + vec2(12.0, 4.0));
+            painter.rect_filled(r, r.height() * 0.5, START_BG);
+            painter.galley(r.min + vec2(6.0, 2.0), galley, START_FG);
         }
     }
 
+    if any_loading && !reduced_motion {
+        ctx.request_repaint();
+    }
+
     // Notes grow to fit their text; text labels hug theirs (Milanote/Figma behaviour).
+    let mut relayout = false;
     for (id, size) in auto_sizes {
         if let Some(item) = app.doc.item_mut(id)
             && (item.transform.size - size).length() > 0.5
         {
             item.transform.size = size;
+            relayout |= item.parent.is_some();
+        }
+    }
+    // Media cards take the file's aspect ratio once it is known (width stays).
+    for (id, h) in media_fixes {
+        if let Some(item) = app.doc.item_mut(id) {
+            item.transform.size.y = h;
+            relayout |= item.parent.is_some();
+        }
+    }
+    if relayout {
+        wall::layout(&mut app.doc);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_media(
+    painter: &Painter,
+    g: &Geo,
+    fonts: &Fonts,
+    item: &Item,
+    frame: &MediaFrame,
+    kind: MediaKind,
+    caption: &str,
+    playing: bool,
+    skeleton: Color32,
+) {
+    let s = g.s;
+    card(painter, g, color(item.style.fill, 1.0));
+    let cap_h = caption_height(caption, g.size.y);
+    let img = vec2(g.size.x, (g.size.y - cap_h).max(1.0));
+    let r = if cap_h > 0.0 { radius_top(CARD_R * s) } else { radius(CARD_R * s) };
+    match frame {
+        MediaFrame::Ready { texture, size } => {
+            let shape = epaint::RectShape::filled(g.sub(Vec2::ZERO, img), r, Color32::WHITE.gamma_multiply(g.op))
+                .with_texture(*texture, cover_uv(*size, img))
+                .with_angle(g.rot);
+            painter.add(shape);
+            if s >= 0.35 {
+                match (kind, playing) {
+                    (MediaKind::Gif, _) => badge(painter, g, fonts, Some("GIF")),
+                    (MediaKind::Video, true) => badge(painter, g, fonts, None),
+                    (MediaKind::Video, false) => {
+                        // Idle video: a play disc in the middle (it plays on hover or selection).
+                        let c = img * 0.5;
+                        g.fill(painter, c - Vec2::splat(20.0), Vec2::splat(40.0), radius(20.0 * s), Color32::from_black_alpha(150));
+                        g.icon(painter, Icon::Play, c, 20.0, Color32::WHITE);
+                    }
+                    (MediaKind::Image, _) => {}
+                }
+            }
+        }
+        MediaFrame::Loading => g.fill(painter, Vec2::ZERO, img, r, skeleton),
+        MediaFrame::Failed(_) => {
+            g.fill(painter, Vec2::ZERO, img, r, SKELETON);
+            let icon = if kind == MediaKind::Video { Icon::FilmStrip } else { Icon::Image };
+            let c = img * 0.5;
+            let show_msg = img.y >= 64.0 && g.shows_text(CAPTION_FONT);
+            g.icon(painter, icon, c - vec2(0.0, if show_msg { 10.0 } else { 0.0 }), 24.0, MUTED);
+            if show_msg {
+                let msg = match kind {
+                    MediaKind::Video => "Can't play this video",
+                    _ => "Can't load this image",
+                };
+                let g2 = g.galley(painter, msg, fonts.regular(CAPTION_FONT), MUTED, img.x - 16.0);
+                let sz = g2.size() / s;
+                painter.add(epaint::TextShape::new(g.at(vec2(c.x - sz.x * 0.5, c.y + 8.0)), g2, MUTED).with_angle(g.rot));
+            }
+        }
+    }
+    if cap_h > 0.0 && g.shows_text(CAPTION_FONT) {
+        g.line_mid(painter, caption, fonts.regular(CAPTION_FONT), INK_2, 12.0, img.y + cap_h * 0.5, g.size.x - 24.0, false);
+    }
+}
+
+/// Small dark pill in the image's top-left corner: "GIF" text or a play icon (video playing).
+fn badge(painter: &Painter, g: &Geo, fonts: &Fonts, text: Option<&str>) {
+    let (h, pad) = (20.0, 6.0);
+    let bg = Color32::from_black_alpha(160);
+    match text {
+        Some(t) => {
+            let galley = g.galley(painter, t, fonts.strong(11.0), Color32::WHITE, 80.0);
+            let w = galley.size().x / g.s + pad * 2.0;
+            g.fill(painter, vec2(8.0, 8.0), vec2(w, h), radius(h * 0.5 * g.s), bg);
+            g.line_mid(painter, t, fonts.strong(11.0), Color32::WHITE, 8.0 + pad, 8.0 + h * 0.5, 80.0, false);
+        }
+        None => {
+            g.fill(painter, vec2(8.0, 8.0), vec2(h + 4.0, h), radius(h * 0.5 * g.s), bg);
+            g.icon(painter, Icon::Play, vec2(8.0 + (h + 4.0) * 0.5, 8.0 + h * 0.5), 12.0, Color32::WHITE);
         }
     }
 }
 
-/// Draws one item. Returns an auto-fit size for text-driven items when it differs.
+fn draw_wall(painter: &Painter, g: &Geo, fonts: &Fonts, item: &Item, title: &str, count: usize, editing: Option<Field>) {
+    let st = &item.style;
+    // Hairline stays 1 px on screen at any zoom.
+    let stroke = Stroke::new(st.stroke_width, color(st.stroke, g.op));
+    painter.add(
+        epaint::RectShape::new(g.full(), radius(WALL_R * g.s), color(st.fill, g.op), stroke, StrokeKind::Inside).with_angle(g.rot),
+    );
+    let mid = wall::HEADER * 0.5;
+    g.fill(painter, vec2(12.0, mid - 8.0), vec2(3.0, 16.0), radius(1.5 * g.s), WALL_BAR);
+    if !g.shows_text(14.0) {
+        return;
+    }
+    let count_w = g.line_mid(painter, &count.to_string(), fonts.regular(12.0), MUTED, g.size.x - 12.0, mid, 60.0, true);
+    if editing != Some(Field::Title) {
+        let (text, col) = if title.is_empty() { ("Untitled", MUTED) } else { (title, color(st.text_color, 1.0)) };
+        let max_w = g.size.x - WALL_TITLE_X - count_w - 20.0;
+        g.line_mid(painter, text, fonts.strong(14.0), col, WALL_TITLE_X, mid, max_w, false);
+    }
+    if count == 0 {
+        let body_mid = wall::HEADER + (g.size.y - wall::HEADER - wall::PAD) * 0.5;
+        let galley = g.galley(painter, "Drop cards here", fonts.regular(12.0), MUTED, g.size.x - 24.0);
+        let sz = galley.size() / g.s;
+        painter.add(epaint::TextShape::new(g.at(vec2((g.size.x - sz.x) * 0.5, body_mid - sz.y * 0.5)), galley, MUTED).with_angle(g.rot));
+    }
+}
+
+fn draw_board_card(painter: &Painter, g: &Geo, fonts: &Fonts, item: &Item, board: Option<&Board>, editing: Option<Field>) {
+    let s = g.s;
+    card(painter, g, color(item.style.fill, 1.0));
+    let thumb_min = Vec2::splat(THUMB_INSET);
+    let thumb = vec2(g.size.x - THUMB_INSET * 2.0, (g.size.y - THUMB_INSET - BOARD_ROW_H).max(1.0));
+    g.fill(painter, thumb_min, thumb, radius(6.0 * s), BOARD_BG);
+
+    // The child board's cards as tiny white rects, scaled to fit the thumbnail.
+    if let Some(b) = board {
+        let items: Vec<Aabb> = b.doc.items.iter().filter(|i| i.parent.is_none()).take(200).map(|i| i.transform.aabb()).collect();
+        if let Some(first) = items.first() {
+            let mut bounds = *first;
+            for a in &items {
+                bounds.min = bounds.min.min(a.min);
+                bounds.max = bounds.max.max(a.max);
+            }
+            let inner = thumb - Vec2::splat(16.0);
+            let span = vec(bounds.max - bounds.min).max(Vec2::splat(1.0));
+            let k = (inner.x / span.x).min(inner.y / span.y);
+            let offset = thumb_min + Vec2::splat(8.0) + (inner - span * k) * 0.5;
+            for a in &items {
+                let min = offset + vec(a.min - bounds.min) * k;
+                let size = (vec(a.max - a.min) * k).max(Vec2::splat(1.0));
+                g.fill(painter, min, size, radius(2.0 * s), Color32::WHITE);
+            }
+        }
+    }
+
+    let row_mid = g.size.y - BOARD_ROW_H * 0.5;
+    let icon = match board.map(|b| b.kind) {
+        Some(BoardKind::Folder) => Icon::FolderSimple,
+        _ => Icon::SquaresFour,
+    };
+    g.icon(painter, icon, vec2(12.0 + 8.0, row_mid), 16.0, MUTED);
+    if !g.shows_text(13.0) {
+        return;
+    }
+    let cards = board.map_or(0, |b| b.doc.items.iter().filter(|i| !is_wall_item(i)).count());
+    let count = if cards == 1 { "1 card".to_owned() } else { format!("{cards} cards") };
+    let count_w = g.line_mid(painter, &count, fonts.regular(12.0), MUTED, g.size.x - 12.0, row_mid, 80.0, true);
+    if editing != Some(Field::Title) {
+        let name = board.map_or(item.name.as_str(), |b| b.name.as_str());
+        let max_w = g.size.x - 34.0 - count_w - 20.0;
+        g.line_mid(painter, name, fonts.strong(13.0), color(item.style.text_color, 1.0), 34.0, row_mid, max_w, false);
+    }
+}
+
+/// Draws notes, scenes, text and shapes. Returns an auto-fit size for text-driven items when it differs.
 fn draw_item(
     painter: &Painter,
     rect: Rect,
     cam: &Camera,
+    g: &Geo,
     item: &Item,
     tr: &Transform,
     editing: Option<Field>,
 ) -> Option<V2> {
-    let s = cam.zoom * tr.scale;
-    let center = cam.to_screen(rect, tr.pos);
-    let screen_rect = Rect::from_center_size(center, vec(tr.size) * s);
+    let s = g.s;
+    let screen_rect = g.full();
     let op = tr.opacity;
     let st = &item.style;
     let fill = color(st.fill, op);
     let stroke = Stroke::new(st.stroke_width * s, color(st.stroke, op));
     let text_col = color(st.text_color, op);
     let rot = tr.rotation;
-    // Top-left corner of the local box, offset by `l` (local units), in screen space.
-    let rot2 = egui::emath::Rot2::from_angle(rot);
-    let at = |l: Vec2| center + rot2 * (vec2(-tr.size.x * 0.5, -tr.size.y * 0.5) * s + l * s);
 
-    let text_shape = |text: &str, font: f32, wrap: f32, local: Vec2| {
-        let galley = painter.layout(text.to_owned(), FontId::proportional(font * s), text_col, wrap * s);
+    let text_shape = |text: &str, font: f32, wrap: f32, local: Vec2, col: Color32| {
+        let galley = painter.layout(text.to_owned(), FontId::proportional(font * s), col, wrap * s);
         let size = galley.size() / s;
-        (epaint::TextShape::new(at(local), galley, text_col).with_angle(rot), size)
+        (epaint::TextShape::new(g.at(local), galley, col).with_angle(rot), size)
     };
 
     match &item.kind {
         ItemKind::Note { text } => {
-            let shadow = epaint::RectShape::filled(screen_rect.translate(vec2(0.0, 4.0 * s)), 6.0 * s, Color32::from_black_alpha((90.0 * op) as u8));
-            painter.add(shadow.with_angle(rot));
-            painter.add(epaint::RectShape::new(screen_rect, 6.0 * s, fill, stroke, StrokeKind::Inside).with_angle(rot));
+            card_shadow(painter, g, CARD_R);
+            painter.add(epaint::RectShape::new(screen_rect, radius(CARD_R * s), fill, stroke, StrokeKind::Inside).with_angle(rot));
             let wrap = tr.size.x - NOTE_PAD * 2.0;
-            let shown = if text.is_empty() && editing.is_none() { "Empty note" } else { text.as_str() };
-            let (shape, size) = text_shape(shown, NOTE_FONT, wrap, vec2(NOTE_PAD, NOTE_PAD));
+            let (shown, col) = if text.is_empty() && editing.is_none() { ("Empty note", MUTED) } else { (text.as_str(), text_col) };
+            let (shape, size) = text_shape(shown, NOTE_FONT, wrap, vec2(NOTE_PAD, NOTE_PAD), col);
             if editing.is_none() && s * NOTE_FONT > 2.0 {
                 painter.add(shape);
             }
-            let h = (size.y + NOTE_PAD * 2.0).max(60.0);
+            // Snap to the 4 px grid so tiny zoom-dependent text metrics don't jitter the wall layout.
+            let h = (((size.y + NOTE_PAD * 2.0) / 4.0).ceil() * 4.0).max(48.0);
             return ((h - tr.size.y).abs() > 0.5).then_some(v2(tr.size.x, h));
         }
         ItemKind::Scene { title, body } => {
             painter.add(epaint::RectShape::new(screen_rect, 10.0 * s, fill, stroke, StrokeKind::Inside).with_angle(rot));
             let header = Rect::from_min_size(screen_rect.min, vec2(screen_rect.width(), SCENE_HEADER * s));
             let header_fill = color(st.stroke, op * 0.35);
-            painter.add(
-                epaint::RectShape::filled(header, CornerRadius { nw: (10.0 * s) as u8, ne: (10.0 * s) as u8, sw: 0, se: 0 }, header_fill)
-                    .with_angle_and_pivot(rot, center),
-            );
+            painter.add(epaint::RectShape::filled(header, radius_top(10.0 * s), header_fill).with_angle_and_pivot(rot, g.center));
             if s * NOTE_FONT > 2.0 {
                 if editing != Some(Field::Title) {
-                    let (shape, _) = text_shape(title, 17.0, tr.size.x - 24.0, vec2(12.0, 8.0));
+                    let (shape, _) = text_shape(title, 17.0, tr.size.x - 24.0, vec2(12.0, 8.0), text_col);
                     painter.add(shape);
                 }
                 if editing != Some(Field::Main) {
-                    let (shape, _) = text_shape(body, 14.0, tr.size.x - 24.0, vec2(12.0, SCENE_HEADER + 10.0));
+                    let (shape, _) = text_shape(body, 14.0, tr.size.x - 24.0, vec2(12.0, SCENE_HEADER + 10.0), text_col);
                     painter.add(shape);
                 }
             }
@@ -766,7 +1357,7 @@ fn draw_item(
             let galley = painter.layout_no_wrap(text.clone(), FontId::proportional(font_size * s), text_col);
             let size = galley.size() / s;
             if editing.is_none() && font_size * s > 1.5 {
-                painter.add(epaint::TextShape::new(at(Vec2::ZERO), galley, text_col).with_angle(rot));
+                painter.add(epaint::TextShape::new(g.at(Vec2::ZERO), galley, text_col).with_angle(rot));
             }
             let size = V2 { x: size.x.max(20.0), y: size.y.max(10.0) };
             return ((size - tr.size).length() > 0.5).then_some(size);
@@ -795,10 +1386,8 @@ fn draw_item(
                 painter.add(Shape::line(pts, stroke));
             }
         }
-        // ponytail: placeholder drawing until agent canvas-moodboard implements these.
-        ItemKind::Media { .. } | ItemKind::Wall { .. } | ItemKind::BoardRef { .. } => {
-            painter.add(epaint::RectShape::new(screen_rect, 10.0 * s, fill, stroke, StrokeKind::Inside).with_angle(rot));
-        }
+        // Drawn by draw_media / draw_wall / draw_board_card.
+        ItemKind::Media { .. } | ItemKind::Wall { .. } | ItemKind::BoardRef { .. } => {}
     }
     None
 }
@@ -812,11 +1401,20 @@ fn draw_overlays(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
     for id in &app.sel.items {
         let Some(item) = app.doc.item(*id) else { continue };
         let tr = app.doc.transform_at(item, t);
-        let corners: Vec<Pos2> = tr.corners().iter().map(|c| cam.to_screen(rect, *c)).collect();
-        painter.add(Shape::closed_line(corners, Stroke::new(1.5, theme::ACCENT)));
+        let r = match item.kind {
+            ItemKind::Wall { .. } => WALL_R,
+            ItemKind::Note { .. } | ItemKind::Media { .. } | ItemKind::BoardRef { .. } | ItemKind::Scene { .. } => CARD_R,
+            _ => 0.0,
+        };
+        let g = Geo::new(&cam, rect, &tr);
+        let shape = epaint::RectShape::stroke(g.full(), radius(r * g.s), Stroke::new(1.5, ACCENT), StrokeKind::Outside).with_angle(tr.rotation);
+        painter.add(shape);
         if app.doc.timeline.is_animated(*id) {
-            let p = cam.to_screen(rect, tr.corners()[1]) + vec2(6.0, -6.0);
-            painter.text(p, Align2::LEFT_BOTTOM, "◆", FontId::proportional(12.0), theme::PUMPKIN);
+            // Animated marker: a small amber diamond at the top-right corner.
+            let p = cam.to_screen(rect, tr.corners()[1]) + vec2(8.0, -8.0);
+            let d = 4.0;
+            let pts = vec![p - vec2(0.0, d), p + vec2(d, 0.0), p + vec2(0.0, d), p - vec2(d, 0.0)];
+            painter.add(Shape::convex_polygon(pts, theme::PUMPKIN, Stroke::NONE));
         }
     }
     if let (Some(id), Tool::Select, None) = (app.sel.single(), app.tool, app.canvas.editing)
@@ -824,14 +1422,21 @@ fn draw_overlays(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
     {
         let tr = app.doc.transform_at(item, t);
         let h = handles(&tr, &cam, rect);
-        painter.line_segment([h.rotate_base, h.rotate], Stroke::new(1.0, theme::ACCENT));
-        painter.circle(h.rotate, HANDLE_R, Color32::WHITE, Stroke::new(1.5, theme::ACCENT));
-        for c in h.corners {
-            let r = Rect::from_center_size(c, Vec2::splat(HANDLE_R * 1.6));
-            painter.rect(r, 2.0, Color32::WHITE, Stroke::new(1.5, theme::ACCENT), StrokeKind::Middle);
+        if rotatable(item) {
+            painter.line_segment([h.rotate_base, h.rotate], Stroke::new(1.0, ACCENT));
+            painter.circle(h.rotate, HANDLE_R, Color32::WHITE, Stroke::new(1.5, ACCENT));
         }
-        painter.circle(h.port, HANDLE_R + 1.0, theme::SLIME, Stroke::new(1.5, theme::CANVAS));
-        painter.text(h.port, Align2::CENTER_CENTER, "+", FontId::proportional(13.0), theme::CANVAS);
+        if resizable(item) {
+            for c in h.corners {
+                let r = Rect::from_center_size(c, Vec2::splat(HANDLE_R * 1.6));
+                painter.rect(r, 2.0, Color32::WHITE, Stroke::new(1.5, ACCENT), StrokeKind::Middle);
+            }
+        }
+        // Connect port: blue disc with a white plus.
+        painter.circle(h.port, HANDLE_R + 1.0, ACCENT, Stroke::new(1.5, Color32::WHITE));
+        let pl = 3.5;
+        painter.line_segment([h.port - vec2(pl, 0.0), h.port + vec2(pl, 0.0)], Stroke::new(1.5, Color32::WHITE));
+        painter.line_segment([h.port - vec2(0.0, pl), h.port + vec2(0.0, pl)], Stroke::new(1.5, Color32::WHITE));
     }
 
     // In-progress drags.
@@ -840,15 +1445,28 @@ fn draw_overlays(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
         match &app.canvas.drag {
             Drag::Marquee { start, .. } => {
                 let r = Rect::from_two_pos(cam.to_screen(rect, *start), hp);
-                painter.rect(r, 0.0, theme::ACCENT.gamma_multiply(0.12), Stroke::new(1.0, theme::ACCENT), StrokeKind::Inside);
+                painter.rect(r, 0.0, ACCENT.gamma_multiply(0.08), Stroke::new(1.0, ACCENT), StrokeKind::Inside);
             }
             Drag::Connect { from } => {
                 if let Some(item) = app.doc.item(*from) {
                     let tr = app.doc.transform_at(item, t);
                     let a = cam.to_screen(rect, box_exit(&tr, w));
                     let pts = [a, hp];
-                    painter.extend(Shape::dashed_line(&pts, Stroke::new(2.0, theme::SLIME), 8.0, 5.0));
-                    arrow_head(painter, hp, hp - a, 12.0, theme::SLIME);
+                    painter.extend(Shape::dashed_line(&pts, Stroke::new(1.5, ACCENT), 8.0, 5.0));
+                    arrow_head(painter, hp, hp - a, 10.0, ACCENT);
+                }
+            }
+            Drag::Move { drop: Some((wall_id, idx)), .. } => {
+                // Drop target: outline the wall and show where the card will land.
+                if let Some(wi) = app.doc.item(*wall_id) {
+                    let g = Geo::new(&cam, rect, &wi.transform);
+                    painter.rect_stroke(g.full(), radius(WALL_R * g.s), Stroke::new(1.5, ACCENT), StrokeKind::Inside);
+                }
+                if let Some((a, b)) = insertion_line(&app.doc, *wall_id, *idx) {
+                    let (a, b) = (cam.to_screen(rect, a), cam.to_screen(rect, b));
+                    painter.line_segment([a, b], Stroke::new(2.0, ACCENT));
+                    painter.circle(a, 3.5, Color32::WHITE, Stroke::new(2.0, ACCENT));
+                    painter.circle(b, 3.5, Color32::WHITE, Stroke::new(2.0, ACCENT));
                 }
             }
             _ => {}
@@ -859,26 +1477,22 @@ fn draw_overlays(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
     if !app.canvas.pen.is_empty() {
         let pen = &app.canvas.pen;
         let pts: Vec<Pos2> = Item::path_outline(pen, false).into_iter().map(|p| cam.to_screen(rect, p)).collect();
-        painter.add(Shape::line(pts, Stroke::new(2.0, theme::SLIME)));
+        painter.add(Shape::line(pts, Stroke::new(2.0, ACCENT)));
         if let (Some(last), Some(hp), Drag::None) = (pen.last(), hover, &app.canvas.drag) {
-            painter.extend(Shape::dashed_line(&[cam.to_screen(rect, last.p), hp], Stroke::new(1.0, theme::SLIME), 6.0, 4.0));
+            painter.extend(Shape::dashed_line(&[cam.to_screen(rect, last.p), hp], Stroke::new(1.0, ACCENT), 6.0, 4.0));
         }
         for (i, p) in pen.iter().enumerate() {
             let sp = cam.to_screen(rect, p.p);
             if p.handle != V2::ZERO {
                 let (h1, h2) = (cam.to_screen(rect, p.p + p.handle), cam.to_screen(rect, p.p - p.handle));
-                painter.line_segment([h1, h2], Stroke::new(1.0, theme::ACCENT));
-                painter.circle_filled(h1, 3.0, theme::ACCENT);
-                painter.circle_filled(h2, 3.0, theme::ACCENT);
+                painter.line_segment([h1, h2], Stroke::new(1.0, ACCENT));
+                painter.circle_filled(h1, 3.0, ACCENT);
+                painter.circle_filled(h2, 3.0, ACCENT);
             }
             let closing = i == 0 && pen.len() >= 2 && hover.is_some_and(|h| h.distance(sp) < 10.0);
             let r = if closing { 7.0 } else { 4.0 };
-            painter.rect(Rect::from_center_size(sp, Vec2::splat(r * 2.0)), 1.0, Color32::WHITE, Stroke::new(1.5, theme::SLIME), StrokeKind::Middle);
+            painter.rect(Rect::from_center_size(sp, Vec2::splat(r * 2.0)), 1.0, Color32::WHITE, Stroke::new(1.5, ACCENT), StrokeKind::Middle);
         }
-    }
-
-    if app.record {
-        painter.rect_stroke(rect.shrink(2.0), 0.0, Stroke::new(3.0, theme::BLOOD), StrokeKind::Inside);
     }
 }
 
@@ -893,8 +1507,14 @@ fn inline_editor(app: &mut FrankApp, ui: &mut egui::Ui, rect: Rect) {
     let s = cam.zoom * tr.scale;
     let tl = cam.to_screen(rect, tr.pos) - vec(tr.size) * s * 0.5;
     let text_col = color(item.style.text_color, 1.0);
+    let fonts = Fonts::new(ui.painter());
+    let board_ref = match item.kind {
+        ItemKind::BoardRef { board } => Some(board),
+        _ => None,
+    };
     let Some(item) = app.doc.item_mut(id) else { return };
 
+    let mut strong = false;
     let (text, area, font, multiline) = match (&mut item.kind, field) {
         (ItemKind::Note { text }, _) => {
             let r = Rect::from_min_size(tl + Vec2::splat(NOTE_PAD * s), vec2((tr.size.x - NOTE_PAD * 2.0) * s, (tr.size.y - NOTE_PAD * 2.0) * s));
@@ -911,6 +1531,18 @@ fn inline_editor(app: &mut FrankApp, ui: &mut egui::Ui, rect: Rect) {
             let f = *font_size;
             (text, Rect::from_min_size(tl, vec2(tr.size.x + 80.0, tr.size.y + f) * s), f, true)
         }
+        (ItemKind::Wall { title }, _) => {
+            let top = (wall::HEADER - 20.0) * 0.5;
+            let r = Rect::from_min_size(tl + vec2(WALL_TITLE_X, top) * s, vec2(tr.size.x - WALL_TITLE_X - 40.0, 20.0) * s);
+            strong = true;
+            (title, r, 14.0, false)
+        }
+        (ItemKind::BoardRef { .. }, _) => {
+            strong = true;
+            let top = tr.size.y - BOARD_ROW_H * 0.5 - 10.0;
+            let r = Rect::from_min_size(tl + vec2(34.0, top) * s, vec2(tr.size.x - 34.0 - 64.0, 20.0) * s);
+            (&mut item.name, r, 13.0, false)
+        }
         _ => {
             app.canvas.editing = None;
             return;
@@ -921,7 +1553,7 @@ fn inline_editor(app: &mut FrankApp, ui: &mut egui::Ui, rect: Rect) {
         .id_salt(("inline_edit", id))
         .frame(egui::Frame::NONE)
         .margin(egui::Margin::ZERO)
-        .font(FontId::proportional(font * s))
+        .font(if strong { fonts.strong(font * s) } else { fonts.regular(font * s) })
         .text_color(text_col)
         .desired_width(area.width());
     let resp = ui.put(area, edit);
@@ -930,25 +1562,23 @@ fn inline_editor(app: &mut FrankApp, ui: &mut egui::Ui, rect: Rect) {
         app.canvas.focus_edit = false;
     } else if !resp.has_focus() {
         app.canvas.editing = None;
+        // Board names live in the workspace; push the edited card label there.
+        if let Some(board) = board_ref {
+            let name = app.doc.item(id).map(|i| i.name.trim().to_owned()).unwrap_or_default();
+            let name = if name.is_empty() { "Untitled".to_owned() } else { name };
+            app.ws_op(|ws| ws.rename(board, &name));
+        }
     }
 }
 
-fn hud(app: &FrankApp, painter: &Painter, rect: Rect) {
-    let (_icon, name, hint) = app.tool.info();
-    let font = FontId::proportional(13.0);
-    painter.text(rect.left_bottom() + vec2(12.0, -10.0), Align2::LEFT_BOTTOM, format!("{name}  ·  {hint}"), font.clone(), theme::TEXT_DIM);
-    let zoom = format!("{:.0}%", app.canvas.cam.zoom * 100.0);
-    painter.text(rect.right_bottom() + vec2(-12.0, -10.0), Align2::RIGHT_BOTTOM, zoom, font.clone(), theme::TEXT_DIM);
-    if app.record {
-        painter.text(rect.left_top() + vec2(12.0, 10.0), Align2::LEFT_TOP, "⏺ REC: edits write keyframes", font, theme::BLOOD);
-    }
+fn empty_hint(app: &FrankApp, painter: &Painter, rect: Rect) {
     if app.doc.items.is_empty() {
         painter.text(
             rect.center(),
             Align2::CENTER_CENTER,
-            "Empty board. Double-click to add a note, or pick a tool on the left.",
-            FontId::proportional(16.0),
-            theme::TEXT_DIM,
+            "Drop images, GIFs or videos here, or double-click for a note",
+            FontId::proportional(14.0),
+            MUTED,
         );
     }
 }

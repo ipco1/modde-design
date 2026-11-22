@@ -58,6 +58,15 @@ Rules for parallel agents:
 - Workspace changes go through `app.ws_op(|ws| …)`. Navigation goes through `app.open_board(id)` / `app.go_up()`
   (see `app.rs` module docs).
 
+### Gotchas
+- `app.ws.boards[app.current].doc` is stale while that board is open; read `app.doc` for the current board.
+- Call `fc_core::wall::layout(&mut app.doc)` after any edit that changes wall contents or card heights.
+  It isn't run every frame because float drift would trigger history commits and autosaves.
+- Card text: pass world-unit font sizes to `Geo::galley`/`line_mid`, which scale them by the zoom.
+- Linux: the app runs on XWayland so OS file drops work (winit has no Wayland DnD). `FRANKENCANVAS_WAYLAND=1` opts out.
+- Screenshots: capture **only the app window** (`hyprctl clients -j` for its geometry, and check it's on the active
+  workspace and focused). Never capture the whole desktop.
+
 ### Commands
 
 ```bash

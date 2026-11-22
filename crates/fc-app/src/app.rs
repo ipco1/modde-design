@@ -45,10 +45,6 @@ impl Tool {
         (Tool::Pen, Icon::PenNib, "Pen", Key::P, "Click for corners, drag for curves."),
     ];
 
-    pub fn info(self) -> (Icon, &'static str, &'static str) {
-        let (_, icon, name, _, hint) = Tool::ALL.iter().find(|t| t.0 == self).copied().expect("all tools listed");
-        (icon, name, hint)
-    }
 }
 
 #[derive(Default)]
@@ -90,7 +86,6 @@ pub struct FrankApp {
     pub show_projects: bool,
     /// Animation clock (kept for animated props; the Motion timeline UI is parked).
     pub time: f32,
-    pub playing: bool,
     pub record: bool,
     pub story: Option<story::StoryState>,
     dirty_since_save: bool,
@@ -122,7 +117,6 @@ impl FrankApp {
             show_inspector: false,
             show_projects: true,
             time: 0.0,
-            playing: false,
             record: false,
             story: None,
             dirty_since_save: false,
@@ -150,10 +144,13 @@ impl FrankApp {
         self.put_doc();
         let r = f(&mut self.ws);
         if self.ws.board(self.current).is_none() {
-            // Current board was deleted: fall back to its nearest existing ancestor or the first project.
+            // Current board was deleted: fall back to the first project with a fresh history and camera.
             self.current = self.ws.projects.first().copied().unwrap_or_else(|| self.ws.add_project("Untitled"));
-        }
-        if let Some(b) = self.ws.board_mut(self.current) {
+            self.take_doc();
+            self.sel.clear();
+            self.canvas.editing = None;
+            self.canvas.restore_camera(self.current);
+        } else if let Some(b) = self.ws.board_mut(self.current) {
             self.doc = std::mem::take(&mut b.doc);
         }
         self.dirty_since_save = true;
@@ -228,6 +225,7 @@ impl FrankApp {
         if !ids.is_empty() {
             self.sel.items = ids;
         }
+        fc_core::wall::layout(&mut self.doc);
     }
 
     pub fn undo(&mut self) {
@@ -335,6 +333,8 @@ impl FrankApp {
 impl eframe::App for FrankApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        // Canvas colour behind the floating islands (no dark strips in the panel margins).
+        ui.painter().rect_filled(ui.max_rect(), 0.0, theme::CANVAS_BG);
         self.shortcuts(&ctx);
         import::handle_os_drops(self, &ctx);
 
@@ -361,6 +361,7 @@ impl eframe::App for FrankApp {
         });
 
         story::window(self, &ctx);
+        self.media.end_frame();
         self.at_rest(&ctx);
     }
 }

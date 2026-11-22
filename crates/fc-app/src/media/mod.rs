@@ -35,7 +35,8 @@ pub enum MediaFrame {
     Loading,
     /// Current frame. `size` = natural pixel size (use it for aspect ratio).
     Ready { texture: egui::TextureId, size: egui::Vec2 },
-    Failed(String),
+    // ponytail: the message isn't shown yet; surface it in a card tooltip.
+    Failed(#[allow(dead_code)] String),
 }
 
 pub struct MediaCache {
@@ -111,7 +112,7 @@ enum JobKind {
 enum Job {
     Work { asset: String, generation: u64, path: PathBuf, kind: JobKind, ctx: Option<egui::Context>, reply: Sender<Done> },
     /// Drops something whose destructor may block (a video player killing its child process).
-    Drop(Box<dyn Send>),
+    Drop(#[allow(dead_code)] Box<dyn Send>),
 }
 
 struct Done {

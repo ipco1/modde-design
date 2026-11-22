@@ -2,6 +2,33 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-22 · Mood board milestone 1: parallel build + integration (lead + 9 agents)
+- Agents, one file set each:
+  - `core-wall`: `wall.rs` (stacking, auto height, insert/detach, drop target), 7 tests.
+  - `core-assets`: `assets.rs` + `project.rs` (magic-byte detection, blake3 dedupe, atomic save, loads old `Document` files), 11 tests.
+  - `media-image`: `media/mod.rs` + `still.rs` (4-thread decoder pool, images ≤2048 px, animated GIFs ≤300 frames, video poster/player, 10 s eviction).
+  - `media-video`: `media/video.rs` (ffmpeg/ffprobe child process, muted loop, paced by fps, backpressure pause).
+  - `theme-icons`: v3 light tokens, Inter 4.1 + Geist Mono (OFL), 32 official Phosphor duotone SVGs rasterized with resvg, `icon_button`.
+  - `projects-nav`: Projects sidebar (search, tree with guide lines, counts, inline rename, context menu, drag a board into another) + breadcrumb (back, clickable crumbs, "…" overflow).
+  - `canvas-moodboard`: image/GIF/video/wall/board cards in v3 style, skeleton while loading, drag in/out of walls with an insertion line, Wall and Board tools, double-click a board card to open it.
+  - `import-dnd`: OS drop of one or many files (grid placement, into walls), image/path paste, file picker, drop overlay.
+  - `toolbar`: floating toolbar (Select Hand | Note Wall Board Upload | Connect Text | More), zoom pill, hint line.
+- Lead integration:
+  - `media.end_frame()` is now called every frame. Duplicate re-runs the wall layout.
+  - `ws_op` resets history and camera when the current board is deleted.
+  - Text items default to dark ink. The canvas colour is painted behind the islands.
+  - Card text now scales with zoom (titles and captions were drawn at a fixed screen size).
+  - Uses the theme's Inter SemiBold. Intentional dead code is marked.
+  - **Linux:** the app starts on X11/XWayland, because winit 0.30 has no file drag & drop on Wayland. `FRANKENCANVAS_WAYLAND=1` opts out.
+- Verified:
+  - `cargo clippy --all-targets` is clean. `cargo test` passes: 35 app tests and 19 core tests.
+  - The app runs on a seeded project. I took a screenshot of its window only. Sidebar, breadcrumb, walls, images, an animated GIF, a video poster with a play disc, board cards, toolbar and zoom pill all render.
+- Not verified by hand:
+  - a real OS drag from a file manager
+  - the clipboard paste and the file-picker dialog
+  - mouse drags into walls, and hover-to-play on video
+- Note: commits `7447b99` and `caeef2e` appeared during the agent run under the owner's git identity. Agents were told not to commit.
+
 ## 2026-11-22 · Mood board milestone: core + media back end (agents, committed by lead)
 - Core: `wall.rs` (stacking, auto height, insert/detach), `assets.rs` (magic-byte kind detection, hash-named copy,
   dedupe, size probe), `project.rs` (atomic `workspace.json` save/load, old `.frank.json` migration). All tested.

@@ -11,6 +11,8 @@ pub struct StoryState {
 }
 
 impl StoryState {
+    // ponytail: no "Play story" entry point while the mood board is the focus (see docs/TODO.md).
+    #[allow(dead_code)]
     pub fn start(doc: &Document) -> Option<Self> {
         doc.story_start().map(|current| StoryState { current, trail: Vec::new() })
     }

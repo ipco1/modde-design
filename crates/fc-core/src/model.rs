@@ -156,7 +156,7 @@ impl ItemKind {
                 fill: Rgba::TRANSPARENT,
                 stroke: Rgba::TRANSPARENT,
                 stroke_width: 0.0,
-                text_color: Rgba::rgb(236, 236, 240),
+                text_color: Rgba::rgb(24, 24, 27),
             },
             ItemKind::Rect { .. } | ItemKind::Ellipse => Style {
                 fill: Rgba::rgb(255, 128, 32),

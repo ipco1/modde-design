@@ -349,9 +349,10 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     section_header(app, ui, &mut actions);
     ui.add_space(4.0);
 
-    let view = View::of(app);
-    let rows = visible_tree(view, &app.projects_ui.filter, &app.projects_ui.expanded);
+    // Disjoint field borrows: `view` reads ws/doc while `st` edits the sidebar state.
+    let view = View { ws: &app.ws, current: app.current, doc: &app.doc };
     let st = &mut app.projects_ui;
+    let rows = visible_tree(view, &st.filter, &st.expanded);
     if st.renaming.is_some_and(|r| !rows.iter().any(|row| row.id == r)) {
         st.renaming = None; // row got hidden (collapsed, filtered or deleted)
     }
@@ -437,14 +438,15 @@ fn search_field(filter: &mut String, ui: &mut Ui) {
     let icon_rect = Rect::from_center_size(pos2(rect.left() + 8.0 + ICON * 0.5, rect.center().y), vec2(ICON, ICON));
     icons::paint(ui.painter(), icon_rect, Icon::MagnifyingGlass, tone::TEXT_MUTED);
     let field = Rect::from_min_max(pos2(icon_rect.right() + 4.0, rect.top()), pos2(rect.right() - 8.0, rect.bottom()));
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(field).layout(egui::Layout::left_to_right(egui::Align::Center)));
-    let resp = child.add(
+    let resp = ui.put(
+        field,
         egui::TextEdit::singleline(filter)
-            .id(Id::new("fc-projects-search"))
+            .id(Id::unique("fc-projects-search"))
             .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(4, 0)))
             .hint_text(RichText::new("Search boards").color(tone::TEXT_FAINT))
             .font(FontId::proportional(TEXT_SIZE))
             .text_color(tone::TEXT)
+            .align(egui::Align2::LEFT_CENTER)
             .desired_width(field.width()),
     );
     if resp.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
@@ -489,10 +491,10 @@ fn section_header(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
 
 fn row_ui(ui: &mut Ui, st: &mut ProjectsState, view: View<'_>, row: &Row, actions: &mut Vec<Action>) {
     let (_, rect) = ui.allocate_space(vec2(ui.available_width(), ROW_H));
-    let resp = ui.interact(rect, Id::new(("fc-board-row", row.id)), Sense::click_and_drag());
+    let resp = ui.interact(rect, Id::unique(("fc-board-row", row.id)), Sense::click_and_drag());
     let indent = rect.left() + row.depth as f32 * INDENT;
     let caret_rect = Rect::from_min_size(pos2(indent, rect.top()), vec2(CARET_W, ROW_H));
-    let caret = row.has_children.then(|| ui.interact(caret_rect, Id::new(("fc-board-caret", row.id)), Sense::click()));
+    let caret = row.has_children.then(|| ui.interact(caret_rect, Id::unique(("fc-board-caret", row.id)), Sense::click()));
     let renaming = st.renaming == Some(row.id);
 
     // Drag source + drop target.
@@ -546,7 +548,7 @@ fn row_ui(ui: &mut Ui, st: &mut ProjectsState, view: View<'_>, row: &Row, action
         let edit_rect = Rect::from_min_max(name_rect.min - vec2(4.0, 0.0), pos2(rect.right() - 4.0, name_rect.bottom()));
         ui.painter().rect_filled(edit_rect, 4.0, Color32::WHITE);
         ui.painter().rect_stroke(edit_rect, 4.0, Stroke::new(1.0, tone::ACCENT), StrokeKind::Inside);
-        let id = Id::new(("fc-board-rename", row.id));
+        let id = Id::unique(("fc-board-rename", row.id));
         let edit = ui.put(
             edit_rect,
             egui::TextEdit::singleline(&mut st.rename_buf)
@@ -554,7 +556,7 @@ fn row_ui(ui: &mut Ui, st: &mut ProjectsState, view: View<'_>, row: &Row, action
                 .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(4, 0)))
                 .font(FontId::proportional(TEXT_SIZE))
                 .text_color(tone::TEXT)
-                .vertical_align(egui::Align::Center)
+                .align(egui::Align2::LEFT_CENTER)
                 .desired_width(edit_rect.width()),
         );
         if st.rename_focus {
@@ -638,7 +640,7 @@ fn paint_drag_ghost(app: &FrankApp, ctx: &egui::Context) {
     let Some(pos) = ctx.pointer_interact_pos() else { return };
     let Some(board) = app.ws.board(drag.0) else { return };
     ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
-    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, Id::new("fc-board-drag")));
+    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, Id::unique("fc-board-drag")));
     let text = painter.layout_no_wrap(board.name.clone(), FontId::proportional(TEXT_SIZE), tone::TEXT);
     let rect = Rect::from_min_size(pos + vec2(12.0, 8.0), vec2(8.0 + ICON + 8.0 + text.size().x + 12.0, ROW_H));
     painter.rect_filled(rect, 8.0, Color32::WHITE);
@@ -725,6 +727,143 @@ mod tests {
         assert!(!can_nest(&ws, a, p), "already there");
         assert!(can_nest(&ws, r, c));
         assert!(can_nest(&ws, l, r), "a project can be nested");
+    }
+
+    /// Headless egui driver: runs `projects::show` on a real `FrankApp` (demo workspace) and feeds input events.
+    struct Harness {
+        ctx: egui::Context,
+        app: FrankApp,
+        t: f64,
+    }
+
+    impl Harness {
+        fn new() -> Self {
+            let dir = std::env::temp_dir().join(format!("fc-projects-nav-test-{}-{:?}", std::process::id(), std::thread::current().id()));
+            let mut h = Harness { ctx: egui::Context::default(), app: FrankApp::new(Some(dir)), t: 0.0 };
+            h.step(vec![]);
+            h.step(vec![]);
+            h
+        }
+        fn step(&mut self, events: Vec<egui::Event>) {
+            self.t += 0.05;
+            let raw = egui::RawInput {
+                time: Some(self.t),
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(260.0, 800.0))),
+                focused: true,
+                events,
+                ..Default::default()
+            };
+            let app = &mut self.app;
+            let mut out = self.ctx.run_ui(raw, |ui| show(app, ui));
+            out.textures_delta.clear();
+        }
+        fn row(&self, id: BoardId) -> Rect {
+            self.ctx.read_response(Id::unique(("fc-board-row", id))).expect("row is visible").rect
+        }
+        fn button(&mut self, p: egui::Pos2, button: egui::PointerButton, pressed: bool) {
+            self.step(vec![egui::Event::PointerButton { pos: p, button, pressed, modifiers: Default::default() }]);
+        }
+        fn click_with(&mut self, p: egui::Pos2, button: egui::PointerButton) {
+            self.step(vec![egui::Event::PointerMoved(p)]);
+            self.button(p, button, true);
+            self.button(p, button, false);
+        }
+        fn click(&mut self, p: egui::Pos2) {
+            self.click_with(p, egui::PointerButton::Primary);
+        }
+        fn key(&mut self, key: Key) {
+            let k = |pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Default::default() };
+            self.step(vec![k(true), k(false)]);
+        }
+        fn board_named(&self, name: &str) -> BoardId {
+            self.app.ws.boards.values().find(|b| b.name == name).expect("board exists").id
+        }
+    }
+
+    #[test]
+    fn ui_expand_open_rename_and_drag_to_nest() {
+        let mut h = Harness::new();
+        let manor = h.board_named("The Manor");
+        let act = h.board_named("Act II · The cellar");
+        let refs = h.board_named("References");
+        assert_eq!(h.app.current, manor);
+
+        // Caret expands the project.
+        let caret = h.row(manor).left_center() + vec2(CARET_W * 0.5, 0.0);
+        h.click(caret);
+        h.step(vec![]);
+        assert!(h.app.projects_ui.expanded.contains(&manor));
+
+        // Click opens a child board.
+        let p = h.row(act).center();
+        h.click(p);
+        assert_eq!(h.app.current, act);
+
+        // Double-click → inline rename; typing replaces the selected name; Enter commits.
+        h.step(vec![]);
+        let p = h.row(refs).center();
+        h.t += 1.0; // egui would count a third quick click (even elsewhere) as a triple-click
+        h.click(p);
+        h.click(p);
+        h.step(vec![]);
+        assert_eq!(h.app.projects_ui.renaming, Some(refs));
+        h.step(vec![egui::Event::Text("Crypt".into())]);
+        h.key(Key::Enter);
+        h.step(vec![]);
+        assert_eq!(h.app.projects_ui.renaming, None);
+        assert_eq!(h.app.ws.board(refs).unwrap().name, "Crypt");
+        // The card on the parent canvas follows (parent is not the current board here).
+        assert!(h.app.ws.board(manor).unwrap().doc.items.iter().any(|i| i.name == "Crypt"));
+
+        // Open "Act II", then drag "Crypt" onto it: Act II is current, so the card must land in app.doc.
+        let p = h.row(act).center();
+        h.click(p);
+        assert_eq!(h.app.current, act);
+        h.t += 1.0;
+        let from = h.row(refs).center();
+        let to = h.row(act).center();
+        h.step(vec![egui::Event::PointerMoved(from)]);
+        h.button(from, egui::PointerButton::Primary, true);
+        for k in 1..=6 {
+            let p = from + (to - from) * (k as f32 / 6.0);
+            h.step(vec![egui::Event::PointerMoved(p)]);
+        }
+        h.button(to, egui::PointerButton::Primary, false);
+        h.step(vec![]);
+        assert_eq!(h.app.ws.board(refs).unwrap().parent, Some(act));
+        assert!(h.app.doc.items.iter().any(|i| i.kind == (ItemKind::BoardRef { board: refs })));
+
+        // Dragging a parent onto its own child is refused.
+        h.step(vec![]);
+        let from = h.row(act).center();
+        let to = h.row(refs).center();
+        h.button(from, egui::PointerButton::Primary, true);
+        for k in 1..=6 {
+            h.step(vec![egui::Event::PointerMoved(from + (to - from) * (k as f32 / 6.0))]);
+        }
+        h.button(to, egui::PointerButton::Primary, false);
+        h.step(vec![]);
+        assert_eq!(h.app.ws.board(act).unwrap().parent, Some(manor));
+    }
+
+    #[test]
+    fn ui_context_menu_delete_needs_confirmation() {
+        let mut h = Harness::new();
+        let manor = h.board_named("The Manor");
+        let haunted = h.board_named("Haunted demo (v0.1)");
+        let p = h.row(manor).center();
+        h.click_with(p, egui::PointerButton::Secondary);
+        h.step(vec![]);
+        assert!(Popup::is_any_open(&h.ctx), "right-click opens the context menu");
+        // Clicking "Delete…" sets this; setting it directly avoids locating the menu entry by pixel.
+        h.app.projects_ui.confirm_delete = Some(manor);
+        h.step(vec![]);
+        assert_eq!(h.app.projects_ui.confirm_delete, Some(manor), "confirmation survives while the menu is open");
+        // Deleting the current project moves to another project first.
+        apply(&mut h.app, Action::Delete(manor));
+        assert!(h.app.ws.board(manor).is_none());
+        assert_eq!(h.app.current, haunted);
+        assert_eq!(h.app.ws.projects, vec![haunted]);
     }
 
     #[test]
