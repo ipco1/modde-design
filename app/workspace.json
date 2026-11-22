@@ -1,0 +1,1062 @@
+{
+  "version": 1,
+  "boards": {
+    "1": {
+      "id": 1,
+      "name": "The Manor",
+      "kind": "Board",
+      "parent": null,
+      "doc": {
+        "version": 1,
+        "items": [
+          {
+            "id": 2,
+            "name": "Note 1",
+            "kind": {
+              "Note": {
+                "text": "Drop images, GIFs or videos anywhere on the board."
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 3787.0913,
+                "y": -135.40262
+              },
+              "size": {
+                "x": 268.0,
+                "y": 60.0
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                20,
+                32,
+                255
+              ]
+            },
+            "parent": 1
+          },
+          {
+            "id": 45,
+            "name": "low-poly-1200x800-011.png",
+            "kind": {
+              "Media": {
+                "asset": "cd3ca032a6bdd868cad06f64d0407749.png",
+                "media": "Image",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 3787.0913,
+                "y": -8.069283
+              },
+              "size": {
+                "x": 268.0,
+                "y": 178.66667
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": 1
+          },
+          {
+            "id": 1,
+            "name": "Wall 1",
+            "kind": {
+              "Wall": {
+                "title": "Mood"
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 3787.0913,
+                "y": -57.069275
+              },
+              "size": {
+                "x": 288.0,
+                "y": 296.6667
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                247,
+                247,
+                248,
+                255
+              ],
+              "stroke": [
+                228,
+                228,
+                231,
+                255
+              ],
+              "stroke_width": 1.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          }
+        ],
+        "links": [],
+        "timeline": {
+          "duration": 4.0,
+          "fps": 30.0,
+          "looping": true,
+          "tracks": []
+        },
+        "next_id": 105
+      }
+    },
+    "4": {
+      "id": 4,
+      "name": "Haunted demo (v0.1)",
+      "kind": "Board",
+      "parent": null,
+      "doc": {
+        "version": 1,
+        "items": [
+          {
+            "id": 1,
+            "name": "Text 1",
+            "kind": {
+              "Text": {
+                "text": "Kiroween Frankencanvas",
+                "font_size": 44.0
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 80.0,
+                "y": -420.0
+              },
+              "size": {
+                "x": 520.0,
+                "y": 56.0
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 2,
+            "name": "Note 1",
+            "kind": {
+              "Note": {
+                "text": "Idea\nA haunted-house text adventure, drawn and animated on one canvas."
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": -640.0,
+                "y": -160.0
+              },
+              "size": {
+                "x": 220.0,
+                "y": 150.0
+              },
+              "rotation": -0.04,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                250,
+                232,
+                140,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                20,
+                32,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 3,
+            "name": "Note 2",
+            "kind": {
+              "Note": {
+                "text": "Palette\nink #120F18\npumpkin #FF8C28\nslime #7CFC8A"
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": -640.0,
+                "y": 30.0
+              },
+              "size": {
+                "x": 220.0,
+                "y": 150.0
+              },
+              "rotation": 0.03,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                190,
+                150,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                20,
+                32,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 4,
+            "name": "Note 3",
+            "kind": {
+              "Note": {
+                "text": "TODO\n- images on the board\n- nested boards\n- export GIF / MP4"
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": -640.0,
+                "y": 220.0
+              },
+              "size": {
+                "x": 220.0,
+                "y": 150.0
+              },
+              "rotation": -0.02,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                190,
+                240,
+                200,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                20,
+                32,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 5,
+            "name": "Scene 1",
+            "kind": {
+              "Scene": {
+                "title": "The Gate",
+                "body": "Rusty iron bars creak in the wind. A light flickers inside."
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": -280.0,
+                "y": -140.0
+              },
+              "size": {
+                "x": 240.0,
+                "y": 140.0
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                46,
+                36,
+                66,
+                255
+              ],
+              "stroke": [
+                160,
+                110,
+                255,
+                255
+              ],
+              "stroke_width": 2.0,
+              "text_color": [
+                236,
+                230,
+                255,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 6,
+            "name": "Scene 2",
+            "kind": {
+              "Scene": {
+                "title": "The Hall",
+                "body": "Portraits follow you with their eyes. Stairs go down."
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 200.0,
+                "y": -290.0
+              },
+              "size": {
+                "x": 240.0,
+                "y": 140.0
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                46,
+                36,
+                66,
+                255
+              ],
+              "stroke": [
+                160,
+                110,
+                255,
+                255
+              ],
+              "stroke_width": 2.0,
+              "text_color": [
+                236,
+                230,
+                255,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 7,
+            "name": "Scene 3",
+            "kind": {
+              "Scene": {
+                "title": "The Garden",
+                "body": "Pumpkins grin at you from the dead grass."
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 200.0,
+                "y": 10.0
+              },
+              "size": {
+                "x": 240.0,
+                "y": 140.0
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                46,
+                36,
+                66,
+                255
+              ],
+              "stroke": [
+                160,
+                110,
+                255,
+                255
+              ],
+              "stroke_width": 2.0,
+              "text_color": [
+                236,
+                230,
+                255,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 8,
+            "name": "Scene 4",
+            "kind": {
+              "Scene": {
+                "title": "The Lab",
+                "body": "Lightning! The creature on the table opens its eyes. THE END."
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 680.0,
+                "y": -140.0
+              },
+              "size": {
+                "x": 240.0,
+                "y": 140.0
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                46,
+                36,
+                66,
+                255
+              ],
+              "stroke": [
+                160,
+                110,
+                255,
+                255
+              ],
+              "stroke_width": 2.0,
+              "text_color": [
+                236,
+                230,
+                255,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 13,
+            "name": "Pumpkin",
+            "kind": "Ellipse",
+            "transform": {
+              "pos": {
+                "x": -180.0,
+                "y": 230.0
+              },
+              "size": {
+                "x": 190.0,
+                "y": 150.0
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                128,
+                32,
+                255
+              ],
+              "stroke": [
+                24,
+                20,
+                32,
+                255
+              ],
+              "stroke_width": 2.0,
+              "text_color": [
+                24,
+                20,
+                32,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 14,
+            "name": "Stem",
+            "kind": {
+              "Path": {
+                "points": [
+                  {
+                    "p": {
+                      "x": -14.0,
+                      "y": 16.652588
+                    },
+                    "handle": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  {
+                    "p": {
+                      "x": -2.0,
+                      "y": -13.347412
+                    },
+                    "handle": {
+                      "x": 10.0,
+                      "y": -6.0
+                    }
+                  },
+                  {
+                    "p": {
+                      "x": 14.0,
+                      "y": -15.347412
+                    },
+                    "handle": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  }
+                ],
+                "closed": false
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": -174.0,
+                "y": 143.34741
+              },
+              "size": {
+                "x": 28.0,
+                "y": 33.305176
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke": [
+                120,
+                230,
+                120,
+                255
+              ],
+              "stroke_width": 7.0,
+              "text_color": [
+                24,
+                20,
+                32,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 15,
+            "name": "Left eye",
+            "kind": {
+              "Path": {
+                "points": [
+                  {
+                    "p": {
+                      "x": -18.0,
+                      "y": 7.199997
+                    },
+                    "handle": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  {
+                    "p": {
+                      "x": 18.0,
+                      "y": 7.199997
+                    },
+                    "handle": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  {
+                    "p": {
+                      "x": 0.0,
+                      "y": -7.199997
+                    },
+                    "handle": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  }
+                ],
+                "closed": true
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": -215.0,
+                "y": 207.8
+              },
+              "size": {
+                "x": 36.0,
+                "y": 14.399994
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                40,
+                16,
+                0,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 3.0,
+              "text_color": [
+                24,
+                20,
+                32,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 16,
+            "name": "Right eye",
+            "kind": {
+              "Path": {
+                "points": [
+                  {
+                    "p": {
+                      "x": -18.0,
+                      "y": 7.199997
+                    },
+                    "handle": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  {
+                    "p": {
+                      "x": 18.0,
+                      "y": 7.199997
+                    },
+                    "handle": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  {
+                    "p": {
+                      "x": 0.0,
+                      "y": -7.199997
+                    },
+                    "handle": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  }
+                ],
+                "closed": true
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": -145.0,
+                "y": 207.8
+              },
+              "size": {
+                "x": 36.0,
+                "y": 14.399994
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                40,
+                16,
+                0,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 3.0,
+              "text_color": [
+                24,
+                20,
+                32,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 17,
+            "name": "Mouth",
+            "kind": {
+              "Path": {
+                "points": [
+                  {
+                    "p": {
+                      "x": -42.0,
+                      "y": -16.799988
+                    },
+                    "handle": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  {
+                    "p": {
+                      "x": 42.0,
+                      "y": -16.799988
+                    },
+                    "handle": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  {
+                    "p": {
+                      "x": 0.0,
+                      "y": 16.800018
+                    },
+                    "handle": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  }
+                ],
+                "closed": true
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": -180.0,
+                "y": 271.8
+              },
+              "size": {
+                "x": 84.0,
+                "y": 33.600006
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                40,
+                16,
+                0,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 3.0,
+              "text_color": [
+                24,
+                20,
+                32,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 18,
+            "name": "Ghost",
+            "kind": {
+              "Rect": {
+                "radius": 60.0
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 200.0,
+                "y": 250.0
+              },
+              "size": {
+                "x": 120.0,
+                "y": 150.0
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                236,
+                236,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 2.0,
+              "text_color": [
+                24,
+                20,
+                32,
+                255
+              ]
+            },
+            "parent": null
+          }
+        ],
+        "links": [
+          {
+            "id": 9,
+            "from": 5,
+            "to": 6,
+            "label": "Enter the house"
+          },
+          {
+            "id": 10,
+            "from": 5,
+            "to": 7,
+            "label": "Walk around"
+          },
+          {
+            "id": 11,
+            "from": 6,
+            "to": 8,
+            "label": "Go downstairs"
+          },
+          {
+            "id": 12,
+            "from": 7,
+            "to": 8,
+            "label": "Climb in the window"
+          }
+        ],
+        "timeline": {
+          "duration": 4.0,
+          "fps": 30.0,
+          "looping": true,
+          "tracks": [
+            {
+              "item": 13,
+              "prop": "Scale",
+              "keys": [
+                {
+                  "time": 0.0,
+                  "value": 1.0,
+                  "ease": "EaseOut"
+                },
+                {
+                  "time": 0.5,
+                  "value": 1.12,
+                  "ease": "EaseOut"
+                },
+                {
+                  "time": 1.0,
+                  "value": 1.0,
+                  "ease": "EaseOut"
+                },
+                {
+                  "time": 2.0,
+                  "value": 1.0,
+                  "ease": "EaseOut"
+                },
+                {
+                  "time": 2.5,
+                  "value": 1.12,
+                  "ease": "EaseOut"
+                },
+                {
+                  "time": 3.0,
+                  "value": 1.0,
+                  "ease": "EaseOut"
+                }
+              ]
+            },
+            {
+              "item": 18,
+              "prop": "Y",
+              "keys": [
+                {
+                  "time": 0.0,
+                  "value": 250.0,
+                  "ease": "EaseInOut"
+                },
+                {
+                  "time": 2.0,
+                  "value": 200.0,
+                  "ease": "EaseInOut"
+                },
+                {
+                  "time": 4.0,
+                  "value": 250.0,
+                  "ease": "EaseInOut"
+                }
+              ]
+            },
+            {
+              "item": 18,
+              "prop": "Opacity",
+              "keys": [
+                {
+                  "time": 0.0,
+                  "value": 0.25,
+                  "ease": "EaseInOut"
+                },
+                {
+                  "time": 2.0,
+                  "value": 0.95,
+                  "ease": "EaseInOut"
+                },
+                {
+                  "time": 4.0,
+                  "value": 0.25,
+                  "ease": "EaseInOut"
+                }
+              ]
+            },
+            {
+              "item": 18,
+              "prop": "Rotation",
+              "keys": [
+                {
+                  "time": 0.0,
+                  "value": -0.12,
+                  "ease": "EaseInOut"
+                },
+                {
+                  "time": 1.0,
+                  "value": 0.12,
+                  "ease": "EaseInOut"
+                },
+                {
+                  "time": 2.0,
+                  "value": -0.12,
+                  "ease": "EaseInOut"
+                },
+                {
+                  "time": 3.0,
+                  "value": 0.12,
+                  "ease": "EaseInOut"
+                },
+                {
+                  "time": 4.0,
+                  "value": -0.12,
+                  "ease": "EaseInOut"
+                }
+              ]
+            }
+          ]
+        },
+        "next_id": 19
+      }
+    }
+  },
+  "projects": [
+    1,
+    4
+  ],
+  "next_id": 5
+}
