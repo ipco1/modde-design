@@ -512,10 +512,9 @@ mod tests {
         let option = |name: &str| ChoiceOption { name: name.into(), color: None };
         let column = |name: &str, kind: ColumnKind, options: Vec<ChoiceOption>| TableColumn {
             id: ColumnId(0),
-            name: name.into(),
             kind,
-            width: 160.0,
             options,
+            ..TableColumn::named(name)
         };
         let row = |cells: [&str; 3]| {
             let by_position = cells.iter().enumerate().map(|(k, text)| (ColumnId(k as u64), (*text).to_owned()));
@@ -529,7 +528,7 @@ mod tests {
                 column("Owner", ColumnKind::Text, Vec::new()),
             ],
             rows: vec![row(["Gate", "Done", "Maya"]), row(["Hall", "", ""]), row(["Lab", "Blocked", ""])],
-            merges: Vec::new(),
+            ..Default::default()
         };
         let id = create(&mut ws, board, ItemKind::Table(table), V2::ZERO, v2(480.0, 240.0), None);
         arrange(&mut ws, convert(board, vec![id], ConvertTarget::Kanban)).unwrap();

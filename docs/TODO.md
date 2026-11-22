@@ -345,17 +345,20 @@ Status comes from reading the code, not from running the app.
   - [~] DR5.13.5 Due date, reminder and assignees (DR8): "…" popup per task (quick dates, no past dates, time,
     reminder presets, assignees from the people list); [ ] notifications (DR10.7), inviting people (DR10)
   - [x] DR5.13.6 Reorder tasks by drag, also into another list (`todo_task_move`, `todo_task_transfer`)
-- [~] **DR5.14 Table** (P1 · M+S): title, typed columns, rows, merged cells: data and `table_*` tools (F1);
-  [ ] card, formulas, merge commands
-  - [ ] DR5.14.1 Edit cells: Tab, Shift+Tab, Enter; basic formatting
-  - [ ] DR5.14.2 Column types: text, number, currency, percent, date and time, duration, checkbox, rating, status,
-    labels, person, URL, email, phone, document (S)
-  - [ ] DR5.14.3 Formulas with `=`, A1 references and ranges: SUM, IF, MIN, MAX, COUNT, AVERAGE; errors marked (M)
-  - [ ] DR5.14.4 Insert, delete and reorder rows and columns; merge and split; alignment and cell colour
-  - [ ] DR5.14.5 Sort and filter by column type (P2)
-  - [ ] DR5.14.6 A document per row, its title synced with the first cell (P2, S)
-  - [ ] DR5.14.7 Regional formats for currency, numbers and dates (M)
-  - [ ] DR5.14.8 CSV import and export (P2, New)
+- [x] **DR5.14 Table** (P1 · M+S): card `cards/table.rs` + `cards/table/`, core `kinds/table/`, `formula.rs`,
+  tools `table_*` (A13)
+  - [x] DR5.14.1 Edit cells: Tab, Shift+Tab, Enter; basic formatting (text cells are rich text, Ctrl+B and `**b**`)
+  - [x] DR5.14.2 Column types: text, number, currency, percent, date and time, duration, checkbox, rating, status,
+    labels, person, URL, email, phone, document (S); invalid values marked; choices with colours in the inspector
+  - [x] DR5.14.3 Formulas with `=`, A1 references and ranges: SUM, IF, MIN, MAX, COUNT, AVERAGE; errors marked (M)
+  - [x] DR5.14.4 Insert, delete and reorder rows and columns (menus and drags); merge and split; alignment and cell
+    colour; column resize by dragging the header edge
+  - [x] DR5.14.5 Sort and filter by column type (P2): column menu, filters listed in the inspector
+  - [~] DR5.14.6 A document per row, its title synced with the first cell (P2, S): create, attach by dropping a
+    page card on a row, detach, title sync both ways; double-click on the row's page cell selects the page and runs
+    its double-click, which opens A7's page editor
+  - [x] DR5.14.7 Regional formats for currency, numbers and dates (M): table region or the system locale
+  - [x] DR5.14.8 CSV import and export (P2, New): inspector, file read and write on a worker
 - [~] **DR5.15 Kanban** (P1 · S): columns and tickets on the canvas (`cards/kanban.rs` and `cards/kanban/`),
   data and `kanban_*` tools. Double-click opens the kanban: then tickets and columns drag, a click opens a ticket,
   right-click has the column and ticket menus. [ ] Rule: its tickets show in My tasks with to-dos (DR8.4)

@@ -106,6 +106,10 @@ pub enum Icon {
     CheckCircle,
     Eyedropper,
     TextAa,
+    // Table card (DR5.14).
+    Table,
+    Star,
+    ArrowSquareOut,
 }
 
 macro_rules! icon_table {
@@ -217,6 +221,10 @@ icon_table! {
     CheckCircle => "check-circle",
     Eyedropper => "eyedropper",
     TextAa => "text-aa",
+    // Table card (DR5.14).
+    Table => "table",
+    Star => "star",
+    ArrowSquareOut => "arrow-square-out",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).
