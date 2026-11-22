@@ -14,11 +14,14 @@ use crate::app::FrankApp;
 use crate::theme::{self, ACCENT};
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2, epaint, vec2};
 use fc_core::{Document, Id, Item, Transform, V2, v2, wall};
+use std::collections::HashSet;
 
 /// A pen point this close to the first one closes the path (screen points).
 pub const PEN_CLOSE_DISTANCE: f32 = 10.0;
 /// Smart guides run this far past the boxes they join (screen points).
 const GUIDE_OVERHANG: f32 = 8.0;
+/// A selection outline this far off screen is skipped; it covers the outline and the animation diamond (points).
+const SELECTION_CULL_MARGIN: f32 = 16.0;
 
 pub fn draw(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
     let hover = ui.input(|i| i.pointer.hover_pos());
@@ -53,14 +56,22 @@ fn paint_guides(app: &FrankApp, painter: &Painter, rect: Rect) {
     }
 }
 
-/// Outlines of the selected items, and a small amber diamond on animated ones.
+/// Outlines of the selected items on screen, and a small amber diamond on animated ones. One pass over the items
+/// with a set of the selection, so selecting everything on a big board stays linear.
 fn paint_selection(app: &FrankApp, painter: &Painter, rect: Rect) {
+    if app.sel.items.is_empty() {
+        return;
+    }
     let cam = app.canvas.cam;
-    for id in &app.sel.items {
-        let Some(item) = app.doc.item(*id) else { continue };
+    let selected: HashSet<Id> = app.sel.items.iter().copied().collect();
+    for item in app.doc.items.iter().filter(|item| selected.contains(&item.id)) {
+        let id = &item.id;
         let transform = app.doc.transform_at(item, app.time);
         let corner = cards::card(&item.kind).outline_radius();
         let geo = Geo::new(&cam, rect, &transform);
+        if !geo.full().expand(SELECTION_CULL_MARGIN).intersects(rect) {
+            continue;
+        }
         let stroke = Stroke::new(1.5, ACCENT);
         let outline = epaint::RectShape::stroke(geo.full(), radius(corner * geo.scale), stroke, StrokeKind::Outside);
         painter.add(outline.with_angle(transform.rotation));

@@ -106,10 +106,24 @@ pub fn base_color(app: &FrankApp, link: &Link) -> Color32 {
 }
 
 pub fn draw(app: &FrankApp, painter: &Painter, rect: Rect) {
+    if app.doc.links.is_empty() {
+        return;
+    }
     let cam = app.canvas.cam;
     let story_current = app.story.as_ref().map(|story| story.current);
     let items_by_id = items_by_id(&app.doc);
-    for link in &app.doc.links {
+    // Links whose indexed bounds are off screen are skipped before routing them (curves cost a flattening each).
+    let visible = cam.to_world(rect, rect.min);
+    let visible = fc_core::Aabb { min: visible, max: cam.to_world(rect, rect.max) };
+    let visible = super::index::expand(visible, CULL_MARGIN / cam.zoom.max(1e-4));
+    let index = &app.canvas.view.index;
+    let is_fresh = super::hit::is_index_fresh(app);
+    for (link_index, link) in app.doc.links.iter().enumerate() {
+        let is_off_screen =
+            is_fresh && index.link_bounds(link_index).is_some_and(|bounds| !bounds.intersects(&visible));
+        if is_off_screen {
+            continue;
+        }
         let Some(path) = path(&app.doc, link, &items_by_id, app.time) else { continue };
         let screen: Vec<Pos2> = path.iter().map(|point| cam.to_screen(rect, *point)).collect();
         if !is_on_screen(&screen, rect) {

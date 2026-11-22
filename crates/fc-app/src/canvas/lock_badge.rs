@@ -1,5 +1,6 @@
 //! The lock badge (DR4.8): a small lock in the top-right corner of a locked item while it is selected or under the
-//! pointer, so the user sees why it doesn't move. Only those few items are looked at, never the whole board.
+//! pointer, so the user sees why it doesn't move. The hovered item comes from the board index; one pass over the
+//! items checks a bool and a set, with no per-item search.
 
 use super::paint::Geo;
 use crate::app::FrankApp;
@@ -7,6 +8,7 @@ use crate::icons::{self, Icon};
 use crate::theme;
 use eframe::egui::{self, Painter, Rect, Stroke, vec2};
 use fc_core::Id;
+use std::collections::HashSet;
 
 /// Diameter of the badge and size of its icon (screen points, on the 4 px grid).
 const BADGE_SIZE: f32 = 20.0;
@@ -20,11 +22,10 @@ pub fn paint(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
     let hovered = ui
         .input(|input| input.pointer.hover_pos())
         .filter(|pos| rect.contains(*pos))
-        .and_then(|pos| app.doc.hit_test(app.canvas.cam.to_world(rect, pos), app.time));
-    let mut shown: Vec<Id> = app.sel.items.clone();
-    shown.extend(hovered.filter(|id| !shown.contains(id)));
-    for id in shown {
-        let Some(item) = app.doc.item(id).filter(|item| item.is_locked) else { continue };
+        .and_then(|pos| super::hit::hit_at(app, app.canvas.cam.to_world(rect, pos)));
+    let mut shown: HashSet<Id> = app.sel.items.iter().copied().collect();
+    shown.extend(hovered);
+    for item in app.doc.items.iter().filter(|item| item.is_locked && shown.contains(&item.id)) {
         let transform = app.doc.transform_at(item, app.time);
         let geo = Geo::new(&app.canvas.cam, rect, &transform);
         let screen = geo.full();

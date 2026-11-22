@@ -25,6 +25,7 @@ use fc_core::{
     Author, BoardId, Command, CommandError, Document, Id, Journal, Outcome, Stamp, TransactionKey, Workspace,
     project,
 };
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 /// Save, undo and redo. Redo is also Ctrl+Y.
@@ -197,7 +198,10 @@ impl FrankApp {
             self.take_doc();
         }
         let doc = &self.doc;
-        self.sel.items.retain(|id| doc.item(*id).is_some());
+        if !self.sel.items.is_empty() {
+            let existing: HashSet<Id> = doc.items.iter().map(|item| item.id).collect();
+            self.sel.items.retain(|id| existing.contains(id));
+        }
         self.sel.link = self.sel.link.filter(|l| doc.links.iter().any(|x| x.id == *l));
     }
 

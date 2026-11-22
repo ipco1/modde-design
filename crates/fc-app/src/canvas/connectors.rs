@@ -8,7 +8,6 @@
 //! The canvas calls [`handle`] before its own pointer handling (it returns true when it took the input) and
 //! [`paint`] after the overlays. Every change is a command: `line_create`, `link_reconnect`, `link_style`.
 
-use super::hit::hit;
 use super::links;
 use super::{Drag, emit};
 use crate::app::FrankApp;
@@ -165,19 +164,28 @@ fn edge_item(app: &FrankApp, screen: Pos2, rect: Rect) -> Option<(Id, Transform)
     let cam = app.canvas.cam;
     let world = cam.to_world(rect, screen);
     let can_connect = |item: &fc_core::Item| !item.is_hidden && !matches!(item.kind, ItemKind::Drawing(_));
-    if let Some(id) = hit(&app.doc, world, app.time)
+    if let Some(id) = super::hit::hit_at(app, world)
         && let Some(item) = app.doc.item(id).filter(|item| can_connect(item))
     {
         return Some((id, app.doc.transform_at(item, app.time)));
     }
+    // Just outside a card, where its side handles sit: only the items near the pointer, through the board index
+    // (this runs on every hover frame), or every item when a command changed the board earlier this frame.
     let reach = (SIDE_HANDLE_OFFSET + GRAB_DISTANCE) / cam.zoom.max(1e-4);
-    app.doc.items.iter().rev().filter(|item| can_connect(item)).find_map(|item| {
+    let near = |item: &fc_core::Item| {
         let transform = app.doc.transform_at(item, app.time);
         let local = transform.world_to_local(world);
         let half = transform.size * 0.5 + fc_core::v2(reach, reach) / transform.scale.max(1e-4);
         let is_inside = local.x.abs() <= half.x && local.y.abs() <= half.y;
         if is_inside { Some((item.id, transform)) } else { None }
-    })
+    };
+    if !super::hit::is_index_fresh(app) {
+        return app.doc.items.iter().rev().filter(|item| can_connect(item)).find_map(near);
+    }
+    let area = super::index::expand(fc_core::Aabb { min: world, max: world }, reach);
+    let candidates = app.canvas.view.index.items_in(area);
+    let near_items = candidates.iter().rev().filter_map(|index| app.doc.items.get(*index));
+    near_items.filter(|item| can_connect(item)).find_map(near)
 }
 
 /// Screen positions of a card's side handles. The single selected card shows no right handle: its connect
@@ -262,7 +270,7 @@ fn end(app: &mut FrankApp, world: V2, screen: Pos2, rect: Rect) {
 /// The card end a line dropped at `world` attaches to, unless the card is `except` (the line's other end):
 /// a side when the pointer is near its middle, else `Auto`. `None` over empty space.
 fn drop_end(app: &FrankApp, world: V2, rect: Rect, except: Option<Id>) -> Option<Endpoint> {
-    let target = hit(&app.doc, world, app.time).filter(|id| Some(*id) != except)?;
+    let target = super::hit::hit_at(app, world).filter(|id| Some(*id) != except)?;
     let item = app.doc.item(target)?;
     if matches!(item.kind, ItemKind::Drawing(_)) {
         return None;
