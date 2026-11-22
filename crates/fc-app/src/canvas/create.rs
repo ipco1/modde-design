@@ -1,19 +1,37 @@
-//! Creating items from the canvas tools and menus. Every function ends in a command (`ItemCreate`,
-//! `BoardCreate`, `PathCreate`), so an agent can do the same over MCP.
+//! Creating items from the canvas tools and menus (DR4.1). Every function ends in a command (`ItemCreate`,
+//! `BoardCreate`, `PathCreate`, `PlaceNext`), so an agent can do the same over MCP.
+//!
+//! A card tool (note, wall, board, scene, text, and the click size of the shapes) puts its card down in three
+//! ways that end in [`place_with_tool`]: a click with the tool, the tool's key with the pointer over the canvas,
+//! and a drag of the tool's button from the toolbar onto the canvas. While the tool is active (or its button is
+//! dragged), [`paint_ghost`] shows where the card will land. A card put down over a wall stacks in it (notes and
+//! boards); elsewhere its top-left corner lands on the grid while the board snaps.
 
 use super::Field;
+use super::drag::Drag;
 use super::hit::wall_slot_at;
 use super::overlays::PEN_CLOSE_DISTANCE;
+use super::paint::{CARD_RADIUS, WALL_RADIUS, radius};
+use super::snap;
 use crate::app::FrankApp;
-use crate::tool::Tool;
-use eframe::egui::{Pos2, Rect};
-use fc_core::{BoardKind, Command, Id, ItemKind, PathPoint, V2, command, v2, wall};
+use crate::theme::ACCENT;
+use crate::tool::{DraggedTool, Tool};
+use eframe::egui::{self, Painter, Pos2, Rect, Stroke, StrokeKind};
+use fc_core::place::{Direction, PlaceCommand, PlaceNext};
+use fc_core::workspace::BOARD_CARD_SIZE;
+use fc_core::{BoardKind, Command, Id, Item, ItemKind, PathPoint, V2, command, v2, wall};
 
 /// Sizes of new text items (world units).
 const NOTE_SIZE: V2 = V2 { x: 220.0, y: 120.0 };
 const SCENE_SIZE: V2 = V2 { x: 240.0, y: 140.0 };
 const LABEL_SIZE: V2 = V2 { x: 60.0, y: 30.0 };
 const LABEL_FONT: f32 = 24.0;
+/// A shape put down with a click (or a shape drag shorter than a few units) gets this size (world units).
+pub const CLICKED_SHAPE_SIZE: f32 = 120.0;
+// ponytail: the ghost's look (accent tint at 6 %, accent outline at 60 %) is my choice; v3 has no ghost state.
+/// Fill and outline strength of the ghost preview.
+const GHOST_FILL_ALPHA: f32 = 0.06;
+const GHOST_STROKE_ALPHA: f32 = 0.6;
 
 /// The text items a click creates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,6 +40,94 @@ pub enum TextItem {
     Scene,
     /// A free text label.
     Label,
+}
+
+/// Whether "create next" also draws an arrow from the selected item to the new one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NextLink {
+    /// Shift+Enter.
+    None,
+    /// Ctrl+Enter (⌘+Enter on a Mac).
+    Arrow,
+}
+
+/// The size of the card a tool puts down, or `None` for tools that don't put a card down where the pointer is
+/// (select, hand, connect, pen).
+pub fn placed_size(tool: Tool) -> Option<V2> {
+    match tool {
+        Tool::Note => Some(NOTE_SIZE),
+        Tool::Scene => Some(SCENE_SIZE),
+        Tool::Text => Some(LABEL_SIZE),
+        Tool::Wall => Some(v2(wall::DEFAULT_WIDTH, wall::EMPTY_HEIGHT)),
+        Tool::Board => Some(BOARD_CARD_SIZE),
+        Tool::Rect | Tool::Ellipse => Some(v2(CLICKED_SHAPE_SIZE, CLICKED_SHAPE_SIZE)),
+        Tool::Select | Tool::Hand | Tool::Connect | Tool::Pen => None,
+    }
+}
+
+/// Puts the card of `tool` down at world point `point` (a click, a key at the pointer, a drop from the toolbar).
+/// Text cards open for editing. Tools without a card do nothing.
+pub fn place_with_tool(app: &mut FrankApp, tool: Tool, point: V2) {
+    let Some(size) = placed_size(tool) else { return };
+    let center = placed_center(app, point, size);
+    match tool {
+        Tool::Note => create_text_item(app, TextItem::Note, center),
+        Tool::Scene => create_text_item(app, TextItem::Scene, center),
+        Tool::Text => create_text_item(app, TextItem::Label, center),
+        Tool::Wall => add_wall(app, center),
+        Tool::Board => add_board(app, center, BoardKind::Board),
+        Tool::Rect => add_shape(app, ItemKind::Rect { radius: 0.0 }, center, CLICKED_SHAPE_SIZE),
+        Tool::Ellipse => add_shape(app, ItemKind::Ellipse, center, CLICKED_SHAPE_SIZE),
+        Tool::Select | Tool::Hand | Tool::Connect | Tool::Pen => {}
+    }
+}
+
+/// Center of a new card of `size` put down at `point`: the point itself over a wall (the card stacks there), else
+/// with the card's top-left corner on the grid while the board snaps.
+fn placed_center(app: &FrankApp, point: V2, size: V2) -> V2 {
+    if wall_slot_at(app, point).is_some() {
+        return point;
+    }
+    let half = size * 0.5;
+    snap::snap_point(app, point - half) + half
+}
+
+/// The ghost of the card the pointer would put down (DR4.1.2): while a card tool is active and no drag runs, or
+/// while a tool button is dragged from the toolbar. `hover` is the pointer on screen.
+pub fn paint_ghost(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, hover: Pos2) {
+    if !rect.contains(hover) {
+        return;
+    }
+    let dragged = egui::DragAndDrop::payload::<DraggedTool>(ui.ctx()).map(|dragged| dragged.0);
+    let is_idle = matches!(app.canvas.drag, Drag::None) && app.canvas.editing.is_none();
+    let tool = match dragged {
+        Some(tool) => tool,
+        None if is_idle && super::pointer::is_over_canvas(ui.ctx(), rect, hover) => app.tool,
+        None => return,
+    };
+    let Some(size) = placed_size(tool) else { return };
+    let cam = app.canvas.cam;
+    let center = placed_center(app, cam.to_world(rect, hover), size);
+    let screen_size = egui::vec2(size.x, size.y) * cam.zoom;
+    let ghost = Rect::from_center_size(cam.to_screen(rect, center), screen_size);
+    let fill = ACCENT.gamma_multiply(GHOST_FILL_ALPHA);
+    let stroke = Stroke::new(1.0, ACCENT.gamma_multiply(GHOST_STROKE_ALPHA));
+    match tool {
+        Tool::Ellipse => {
+            let half = ghost.size() * 0.5;
+            let ellipse = egui::epaint::EllipseShape { center: ghost.center(), radius: half, fill, stroke, angle: 0.0 };
+            painter.add(ellipse);
+        }
+        Tool::Wall => {
+            painter.rect(ghost, radius(WALL_RADIUS * cam.zoom), fill, stroke, StrokeKind::Inside);
+        }
+        Tool::Rect | Tool::Text => {
+            painter.rect(ghost, 0.0, fill, stroke, StrokeKind::Inside);
+        }
+        Tool::Note | Tool::Scene | Tool::Board | Tool::Select | Tool::Hand | Tool::Connect | Tool::Pen => {
+            painter.rect(ghost, radius(CARD_RADIUS * cam.zoom), fill, stroke, StrokeKind::Inside);
+        }
+    }
 }
 
 /// Adds a text item centred at `point` and starts editing it. A note over a wall is stacked in it there.
@@ -97,6 +203,50 @@ pub fn add_board(app: &mut FrankApp, point: V2, kind: BoardKind) {
     app.sel.set(card);
     // ponytail: Milanote focuses the new board's name; I do the same (double-click the name row to rename later).
     app.canvas.start_editing(card, Field::Title);
+}
+
+/// Creates an empty item of the same kind and size next to the single selected item (DR4.1.5, Shift+Enter): below
+/// it when it is stacked in a wall, else to its right. With [`NextLink::Arrow`] (Ctrl+Enter) an arrow joins
+/// them. The new item is selected, and a text card opens for editing.
+pub fn create_next(app: &mut FrankApp, link: NextLink) {
+    let Some(item) = app.sel.single().and_then(|id| app.doc.item(id)) else {
+        app.status = "Select one item to add the next one beside it".to_owned();
+        return;
+    };
+    let direction = if item.parent.is_some() { Direction::Below } else { Direction::Right };
+    let next = PlaceNext { board: app.current, item: item.id, direction, connect: link == NextLink::Arrow };
+    let Ok(outcome) = app.dispatch(Command::Place(PlaceCommand::Next(next))) else { return };
+    let Some(&created) = outcome.items.first() else { return };
+    app.sel.set(created);
+    let field = app.doc.item(created).and_then(text_field);
+    if let Some(field) = field {
+        app.canvas.start_editing(created, field);
+    }
+}
+
+/// The text a new card of this kind opens for editing, if it has one the inline editor shows.
+fn text_field(item: &Item) -> Option<Field> {
+    match item.kind {
+        ItemKind::Note { .. } | ItemKind::Text { .. } => Some(Field::Main),
+        ItemKind::Scene { .. } | ItemKind::Wall { .. } | ItemKind::BoardRef { .. } => Some(Field::Title),
+        ItemKind::Rect { .. }
+        | ItemKind::Ellipse
+        | ItemKind::Path { .. }
+        | ItemKind::Media { .. }
+        | ItemKind::Page(_)
+        | ItemKind::Bookmark(_)
+        | ItemKind::Map(_)
+        | ItemKind::File(_)
+        | ItemKind::ImageStack(_)
+        | ItemKind::Swatch(_)
+        | ItemKind::Font(_)
+        | ItemKind::Todo(_)
+        | ItemKind::Table(_)
+        | ItemKind::Kanban(_)
+        | ItemKind::Drawing(_)
+        | ItemKind::Comment(_)
+        | ItemKind::Audio(_) => None,
+    }
 }
 
 /// Adds a pen point at `point` (screen `screen`). A click near the first point closes and commits the path.

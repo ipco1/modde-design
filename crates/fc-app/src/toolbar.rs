@@ -15,9 +15,9 @@ use crate::app::FrankApp;
 use crate::canvas;
 use crate::icons::{self, Icon};
 use crate::theme;
-use crate::tool::{self, ToolGroup, ToolInfo};
+use crate::tool::{self, DraggedTool, ToolGroup, ToolInfo};
 use eframe::egui::{
-    self, Align2, Color32, Id, Margin, Order, PopupCloseBehavior, Pos2, Rect, RectAlign, Response, RichText, Sense,
+    self, Align2, Color32, CursorIcon, Id, Margin, Order, PopupCloseBehavior, Pos2, Rect, RectAlign, Response, RichText, Sense,
     Stroke, StrokeKind, Ui, Vec2, pos2, text::LayoutJob, vec2,
 };
 
@@ -123,14 +123,24 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui, canvas: Rect) {
             let id = ui.scope_id().with(("slot", i));
             match *slot {
                 Slot::Tool(info) => {
-                    let resp = button(ui, rect, id, Glyph::Icon(info.icon), app.tool == info.tool, info.name);
+                    // A card tool's button can also be dragged onto the board to put the card there (DR4.1.1).
+                    let is_draggable = canvas::placed_size(info.tool).is_some();
+                    let sense = if is_draggable { Sense::click_and_drag() } else { Sense::click() };
+                    let is_active = app.tool == info.tool;
+                    let resp = button(ui, rect, id, Glyph::Icon(info.icon), is_active, info.name, sense);
                     tooltip(&resp, more_id, info.name, Some(info.key.name()), Some(info.hint));
+                    if resp.drag_started() {
+                        egui::DragAndDrop::set_payload(ui.ctx(), DraggedTool(info.tool));
+                    }
+                    if resp.dragged() {
+                        ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+                    }
                     if resp.clicked() {
                         app.set_tool(info.tool);
                     }
                 }
                 Slot::Action(action) => {
-                    let resp = button(ui, rect, id, Glyph::Icon(action.icon), false, action.name);
+                    let resp = button(ui, rect, id, Glyph::Icon(action.icon), false, action.name, Sense::click());
                     tooltip(&resp, more_id, action.name, None, Some(action.hint));
                     if resp.clicked() {
                         (action.run)(app);
@@ -160,7 +170,7 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui, canvas: Rect) {
         let div_x = in_r.right();
         let fit_r = at(div_x + DIV_W - row.left(), BTN);
 
-        let out = button(ui, out_r, ui.scope_id().with("out"), Glyph::Minus, false, "Zoom out");
+        let out = button(ui, out_r, ui.scope_id().with("out"), Glyph::Minus, false, "Zoom out", Sense::click());
         tooltip(&out, more_id, "Zoom out", None, None);
         if out.clicked() {
             app.canvas.set_zoom_centered(zoom / ZOOM_STEP);
@@ -172,7 +182,8 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui, canvas: Rect) {
             app.canvas.set_zoom_centered(1.0);
         }
 
-        let zin = button(ui, in_r, ui.scope_id().with("in"), Glyph::Icon(Icon::Plus), false, "Zoom in");
+        let zin_id = ui.scope_id().with("in");
+        let zin = button(ui, in_r, zin_id, Glyph::Icon(Icon::Plus), false, "Zoom in", Sense::click());
         tooltip(&zin, more_id, "Zoom in", None, None);
         if zin.clicked() {
             app.canvas.set_zoom_centered(zoom * ZOOM_STEP);
@@ -181,7 +192,8 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui, canvas: Rect) {
         divider(ui, div_x, row.center().y);
 
         // ponytail: SquaresFour until icons.rs vendors `corners-out` (SquaresFour is also the Board tool icon).
-        let fit = button(ui, fit_r, ui.scope_id().with("fit"), Glyph::Icon(Icon::SquaresFour), false, "Fit board");
+        let fit_id = ui.scope_id().with("fit");
+        let fit = button(ui, fit_r, fit_id, Glyph::Icon(Icon::SquaresFour), false, "Fit board", Sense::click());
         tooltip(&fit, more_id, "Fit board", Some("Shift+1"), Some("Zoom to show every card on this board."));
         if fit.clicked() {
             app.canvas.fit_requested = true;
@@ -281,8 +293,8 @@ enum Glyph {
 }
 
 /// 36×36 icon button.
-fn button(ui: &Ui, rect: Rect, id: Id, glyph: Glyph, selected: bool, label: &str) -> Response {
-    let resp = ui.interact(rect, id, Sense::click());
+fn button(ui: &Ui, rect: Rect, id: Id, glyph: Glyph, selected: bool, label: &str, sense: Sense) -> Response {
+    let resp = ui.interact(rect, id, sense);
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, label));
     paint_bg(ui, rect, &resp, selected);
     let color = icon_color(&resp, selected);

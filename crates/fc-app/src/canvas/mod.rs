@@ -30,6 +30,9 @@ mod overlays;
 mod paint;
 mod pointer;
 mod scrollbars;
+mod select;
+mod selection_keys;
+mod selection_menu;
 mod snap;
 #[cfg(test)]
 mod tests;
@@ -39,7 +42,9 @@ mod view_menu;
 mod view_tests;
 
 pub use camera::Camera;
-pub use create::{PathEnd, finish_pen};
+pub use create::{PathEnd, finish_pen, place_with_tool, placed_size};
+pub use pointer::pointer_world;
+pub use selection_keys::BINDINGS as SELECTION_BINDINGS;
 pub use view::apply_view_set;
 
 use crate::app::FrankApp;
