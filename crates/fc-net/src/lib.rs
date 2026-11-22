@@ -10,6 +10,13 @@
 //! - Time, size and redirects are capped by [`Limits`].
 //!
 //! `fetch` blocks until the response is read. Call it from a worker thread, never from the UI thread.
+//!
+//! On top of it: [`page`] reads what a web page says about itself, [`tiles`] makes a picture of a map, and
+//! [`cards`] fills in link, map and image cards with them (shared by the app and the MCP server).
+
+pub mod cards;
+pub mod page;
+pub mod tiles;
 
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
@@ -86,8 +93,46 @@ impl std::fmt::Display for FetchError {
 
 impl std::error::Error for FetchError {}
 
-/// GETs `url` within `limits`, refusing non-public addresses at every hop (see the module docs).
+/// GETs `url` within `limits`, refusing non-public addresses at every hop (see the module docs). A body larger
+/// than `limits.max_bytes` is an error.
 pub fn fetch(url: &str, limits: Limits) -> Result<Fetched, FetchError> {
+    let (mut response, head) = get(url, limits)?;
+    let body = response.body_mut().with_config().limit(limits.max_bytes).read_to_vec().map_err(fetch_error)?;
+    Ok(head.with_body(body))
+}
+
+/// Like [`fetch`], but reads only the first `limits.max_bytes` of the body and drops the rest without an error.
+/// For web pages, whose `<head>` (title, preview image) comes first however long the page is.
+pub fn fetch_start(url: &str, limits: Limits) -> Result<Fetched, FetchError> {
+    use std::io::Read;
+    let (mut response, head) = get(url, limits)?;
+    let mut body = Vec::new();
+    let reader = response.body_mut().as_reader();
+    reader.take(limits.max_bytes).read_to_end(&mut body).map_err(|error| FetchError::Network(error.to_string()))?;
+    Ok(head.with_body(body))
+}
+
+/// The URL `url` ends at after its redirects, without reading the body: how a short link (`maps.app.goo.gl/…`)
+/// is expanded.
+pub fn resolve(url: &str, limits: Limits) -> Result<String, FetchError> {
+    let (_response, head) = get(url, limits)?;
+    Ok(head.url)
+}
+
+/// The response's status line and headers, before its body is read.
+struct Head {
+    url: String,
+    status: u16,
+    content_type: Option<String>,
+}
+
+impl Head {
+    fn with_body(self, body: Vec<u8>) -> Fetched {
+        Fetched { url: self.url, status: self.status, content_type: self.content_type, body }
+    }
+}
+
+fn get(url: &str, limits: Limits) -> Result<(ureq::http::Response<ureq::Body>, Head), FetchError> {
     if !is_web_url(url) {
         return Err(FetchError::BadUrl(url.to_owned()));
     }
@@ -97,14 +142,19 @@ pub fn fetch(url: &str, limits: Limits) -> Result<Fetched, FetchError> {
         .proxy(None)
         .build();
     let agent = ureq::Agent::with_parts(config, DefaultConnector::default(), PublicOnly);
-    let mut response = agent.get(url).call().map_err(fetch_error)?;
+    let request = agent.get(url.trim()).header("User-Agent", USER_AGENT).header("Accept-Language", "en,*;q=0.5");
+    let response = request.call().map_err(fetch_error)?;
     let content_type = response.headers().get("content-type").and_then(|value| value.to_str().ok());
-    let content_type = content_type.map(str::to_owned);
-    let status = response.status().as_u16();
-    let final_url = response.get_uri().to_string();
-    let body = response.body_mut().with_config().limit(limits.max_bytes).read_to_vec().map_err(fetch_error)?;
-    Ok(Fetched { url: final_url, status, content_type, body })
+    let head = Head {
+        url: response.get_uri().to_string(),
+        status: response.status().as_u16(),
+        content_type: content_type.map(str::to_owned),
+    };
+    Ok((response, head))
 }
+
+/// Sent with every request. Map tile servers ask apps to name themselves; some sites refuse library defaults.
+pub const USER_AGENT: &str = concat!("Frankencanvas/", env!("CARGO_PKG_VERSION"), " (desktop mood board)");
 
 /// An absolute `http` or `https` URL with a host.
 fn is_web_url(url: &str) -> bool {
