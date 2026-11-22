@@ -75,7 +75,7 @@ fn palette_from_image(server: &mut Server, args: &PaletteFromImage) -> Result<fc
         ItemKind::ImageStack(stack) if !stack.images.is_empty() => stack.images[0].asset.clone(),
         other => return Err(format!("item {} is a {}, not an image", args.item, other.label())),
     };
-    let path = project::assets_dir(server.root()).join(&asset);
+    let path = fc_core::assets::asset_path(&project::assets_dir(server.root()), &asset);
     let colors = image_colors(&path, count)?;
     if colors.is_empty() {
         return Err("the image has no opaque pixels".into());

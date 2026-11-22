@@ -369,14 +369,36 @@ pub fn import_bytes(assets_dir: &Path, bytes: &[u8], ext_hint: &str, name: &str)
     Ok(ImportedAsset { id, kind, size, original_name: name.to_owned() })
 }
 
-/// Absolute path of an asset.
+/// Name a refused asset id resolves to: a hidden name no import writes and [`is_asset_id`] refuses, so it never
+/// exists.
+const NO_SUCH_ASSET: &str = ".not-an-asset";
+
+/// Absolute path of an asset. An id that isn't a plain file name (`../x`, `/etc/passwd`) resolves to a file that
+/// doesn't exist inside `assets_dir`, so a bad id in a file or from a tool can't read or copy anything outside it.
 pub fn asset_path(assets_dir: &Path, id: &str) -> PathBuf {
-    assets_dir.join(id)
+    if is_asset_id(id) { assets_dir.join(id) } else { assets_dir.join(NO_SUCH_ASSET) }
+}
+
+/// Whether `id` can name a file in the assets folder: what the import writes (`<hash>.<ext>`) has no path
+/// separators and no leading dot.
+pub fn is_asset_id(id: &str) -> bool {
+    let is_file_name_char = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-');
+    !id.is_empty() && !id.starts_with('.') && id.chars().all(is_file_name_char)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_asset_id_that_is_not_a_file_name_resolves_inside_the_assets_folder_to_nothing() {
+        let dir = Path::new("/project/assets");
+        assert_eq!(asset_path(dir, "ab12.png"), dir.join("ab12.png"));
+        for bad in ["../workspace.json", "/etc/passwd", "a/b.png", ".hidden", ""] {
+            assert!(!is_asset_id(bad), "{bad}");
+            assert_eq!(asset_path(dir, bad), dir.join(NO_SUCH_ASSET), "{bad}");
+        }
+    }
 
     /// A valid 1x1 RGBA PNG.
     const PNG_1X1: [u8; 67] = [

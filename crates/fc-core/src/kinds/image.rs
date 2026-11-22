@@ -152,10 +152,7 @@ impl Adjust {
 /// Refuses asset ids that could point outside `assets/`: an asset id is a file name made by the import
 /// (`<hash>.<ext>`), so it has no path separators and no leading dot.
 pub fn check_asset_id(asset: &str) -> Result<(), CommandError> {
-    let is_file_name = !asset.is_empty()
-        && !asset.starts_with('.')
-        && asset.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-');
-    if !is_file_name {
+    if !crate::assets::is_asset_id(asset) {
         return error(format!("`{asset}` is not an asset id (a file name in the project's assets folder)"));
     }
     Ok(())

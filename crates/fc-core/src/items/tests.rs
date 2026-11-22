@@ -96,6 +96,41 @@ fn a_wall_holding_a_locked_card_cant_be_deleted() {
     assert!(error.0.contains("locked"), "{error}");
 }
 
+#[test]
+fn a_locked_image_cant_be_stacked_and_a_locked_stack_cant_be_split() {
+    use crate::assets::MediaKind;
+    use crate::kinds::image_stack::{ImageStackCreate, ImageStackSplit};
+    let (mut ws, board, _) = two_boards();
+    let image = |asset: &str| ItemKind::Media { asset: asset.into(), media: MediaKind::Image };
+    let first = create(&mut ws, board, image("a.png"), V2::ZERO, None);
+    let second = create(&mut ws, board, image("b.png"), v2(400.0, 0.0), None);
+    let lock = |items| Command::Items(ItemsCommand::Lock(ItemsLock { board, items, is_locked: true }));
+    run(&mut ws, lock(vec![first]));
+    let stack = Command::ImageStackCreate(ImageStackCreate { board, items: vec![first, second] });
+    assert!(apply(&mut ws, &stack, &user()).unwrap_err().0.contains("locked"));
+
+    run(&mut ws, Command::Items(ItemsCommand::Lock(ItemsLock { board, items: vec![first], is_locked: false })));
+    let stacked = run(&mut ws, stack).items[0];
+    run(&mut ws, lock(vec![stacked]));
+    let split = Command::ImageStackSplit(ImageStackSplit { board, item: stacked });
+    assert!(apply(&mut ws, &split, &user()).unwrap_err().0.contains("locked"));
+}
+
+#[test]
+fn a_board_whose_card_is_locked_cant_be_deleted_or_moved() {
+    let (mut ws, project, cellar) = two_boards();
+    let attic = ws.add_child(project, "Attic", BoardKind::Board, v2(500.0, 0.0)).unwrap();
+    let is_cellar_card = |item: &&crate::model::Item| item.kind == (ItemKind::BoardRef { board: cellar });
+    let card = ws.board(project).unwrap().doc.items.iter().find(is_cellar_card).unwrap().id;
+    run(&mut ws, Command::Items(ItemsCommand::Lock(ItemsLock { board: project, items: vec![card], is_locked: true })));
+    let delete = Command::BoardDelete(command::BoardDelete { board: cellar });
+    let move_into = Command::BoardMove(command::BoardMove { board: cellar, parent: Some(attic), at: None });
+    for refused in [delete, move_into] {
+        assert!(apply(&mut ws, &refused, &user()).unwrap_err().0.contains("locked"), "{refused:?}");
+    }
+    assert!(ws.board(cellar).is_some());
+}
+
 // ------------------------------------------------------------------ delete and duplicate
 
 #[test]

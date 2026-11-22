@@ -1197,23 +1197,29 @@ pub(crate) fn check_references(ws: &Workspace, cmd: &Command) -> Result<(), Comm
             None => Ok(()),
         }
     };
+    let check_kind_references = |create: &ItemCreate| match &create.kind {
+        ItemKind::Swatch(swatch) => check_color(swatch.color),
+        ItemKind::Font(sample) => check_font(sample.font),
+        ItemKind::Todo(list) => check_people(list.assignees().collect()),
+        ItemKind::Kanban(kanban) => {
+            check_people(kanban.assignees().collect())?;
+            let labels: Vec<LabelId> = kanban.tickets.iter().flat_map(|t| t.labels.iter().copied()).collect();
+            check_labels(create.board, &labels)
+        }
+        ItemKind::BoardShortcut { board } => crate::board::check_shortcut_target(ws, *board),
+        ItemKind::Ticket(ticket) => {
+            check_people(ticket.assignees.clone())?;
+            check_labels(create.board, &ticket.labels)
+        }
+        _ => Ok(()),
+    };
     match cmd {
-        Command::ItemCreate(create) => match &create.kind {
-            ItemKind::Swatch(swatch) => check_color(swatch.color),
-            ItemKind::Font(sample) => check_font(sample.font),
-            ItemKind::Todo(list) => check_people(list.assignees().collect()),
-            ItemKind::Kanban(kanban) => {
-                check_people(kanban.assignees().collect())?;
-                let labels: Vec<LabelId> = kanban.tickets.iter().flat_map(|t| t.labels.iter().copied()).collect();
-                check_labels(create.board, &labels)
+        Command::ItemCreate(create) => {
+            for asset in kinds::asset_ids(&create.kind) {
+                kinds::image::check_asset_id(asset)?;
             }
-            ItemKind::BoardShortcut { board } => crate::board::check_shortcut_target(ws, *board),
-            ItemKind::Ticket(ticket) => {
-                check_people(ticket.assignees.clone())?;
-                check_labels(create.board, &ticket.labels)
-            }
-            _ => Ok(()),
-        },
+            check_kind_references(create)
+        }
         Command::Swatch(SwatchCommand::Update(update)) => update.color.map_or(Ok(()), check_color),
         Command::Font(FontCommand::Update(update)) => update.font.map_or(Ok(()), check_font),
         Command::Todo(TodoCommand::TaskUpdate(update)) => {
@@ -1384,5 +1390,19 @@ mod tests {
         assert!(matches!(w.board(p).unwrap().doc.item(t).unwrap().kind, ItemKind::Text { font_size, .. } if font_size == 20.0));
         run(&mut w, Command::ItemTransform(ItemTransform { board: p, item: t, size: Some(v2(160.0, 80.0)), scale_content: true, ..Default::default() }));
         assert!(matches!(w.board(p).unwrap().doc.item(t).unwrap().kind, ItemKind::Text { font_size, .. } if font_size == 40.0));
+    }
+
+    #[test]
+    fn item_create_refuses_an_asset_that_is_a_path() {
+        let (mut ws, board) = ws();
+        let create = |kind| {
+            Command::ItemCreate(ItemCreate { board, kind, pos: None, size: None, name: None, wall: None, index: None })
+        };
+        let media = |asset: &str| ItemKind::Media { asset: asset.into(), media: crate::MediaKind::Image };
+        let error = apply_as_user(&mut ws, &create(media("../../workspace.json"))).unwrap_err();
+        assert!(error.0.contains("not an asset id"), "{error}");
+        let file = crate::kinds::Attachment { asset: Some("/etc/passwd".into()), ..Default::default() };
+        assert!(apply_as_user(&mut ws, &create(ItemKind::File(file))).is_err());
+        apply_as_user(&mut ws, &create(media("ab12.png"))).unwrap();
     }
 }

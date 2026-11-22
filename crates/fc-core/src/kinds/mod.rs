@@ -104,6 +104,37 @@ pub(crate) fn prepare_new(kind: &mut ItemKind, stamp: &Stamp) -> Result<(), Comm
     }
 }
 
+/// The asset ids a kind's data names (its file, cover, preview pictures). Exhaustive, so a new kind says what it
+/// stores in `assets/`; `item_create` checks each one is an asset id and not a path.
+pub(crate) fn asset_ids(kind: &ItemKind) -> Vec<&str> {
+    match kind {
+        ItemKind::Media { asset, .. } => vec![asset.as_str()],
+        ItemKind::Page(page) => page.cover.iter().map(String::as_str).collect(),
+        ItemKind::Bookmark(bookmark) => bookmark.image.iter().chain(&bookmark.favicon).map(String::as_str).collect(),
+        ItemKind::Map(place) => place.view.iter().map(String::as_str).collect(),
+        ItemKind::File(attachment) => attachment.asset.iter().map(String::as_str).collect(),
+        ItemKind::ImageStack(stack) => stack.images.iter().map(|image| image.asset.as_str()).collect(),
+        ItemKind::Audio(audio) => audio.asset.iter().chain(&audio.cover).map(String::as_str).collect(),
+        ItemKind::Note { .. }
+        | ItemKind::Scene { .. }
+        | ItemKind::Text { .. }
+        | ItemKind::Rect { .. }
+        | ItemKind::Ellipse
+        | ItemKind::Path { .. }
+        | ItemKind::Wall { .. }
+        | ItemKind::BoardRef { .. }
+        | ItemKind::BoardShortcut { .. }
+        | ItemKind::Swatch(_)
+        | ItemKind::Font(_)
+        | ItemKind::Todo(_)
+        | ItemKind::Table(_)
+        | ItemKind::Kanban(_)
+        | ItemKind::Ticket(_)
+        | ItemKind::Drawing(_)
+        | ItemKind::Comment(_) => Vec::new(),
+    }
+}
+
 /// The kind data of item `item`, for a kind command.
 pub(crate) fn kind_mut(doc: &mut Document, item: Id) -> Result<&mut ItemKind, CommandError> {
     match doc.item_mut(item) {

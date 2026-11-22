@@ -18,6 +18,15 @@ fn part(outcome: &Value) -> Value {
 }
 
 #[test]
+fn item_create_refuses_an_asset_id_that_is_a_path() {
+    let mut session = Session::new();
+    let board = session.project();
+    let kind = json!({ "Media": { "asset": "../workspace.json", "media": "Image" } });
+    let error = session.fail("item_create", json!({ "board": board, "kind": kind }));
+    assert!(error.contains("not an asset id"), "{error}");
+}
+
+#[test]
 fn page_bookmark_map_file_and_audio_updates_reach_their_card() {
     let mut session = Session::new();
     let board = session.project();

@@ -59,7 +59,7 @@ pub fn start(app: &mut FrankApp, item: Id) {
         app.status = "Still extracting palettes; try again in a moment".to_owned();
         return;
     }
-    let path = project::assets_dir(&app.root).join(asset);
+    let path = fc_core::assets::asset_path(&project::assets_dir(&app.root), asset);
     let spawned = std::thread::Builder::new().name("fc-palette".to_owned()).spawn(move || image_colors(&path));
     match spawned {
         Ok(worker) => {

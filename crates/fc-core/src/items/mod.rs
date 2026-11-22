@@ -299,7 +299,7 @@ pub(crate) fn doc_mut(ws: &mut Workspace, board: BoardId) -> Result<&mut Documen
 /// Refuses a command that would move, resize, rotate or delete a locked item (DR4.8). Deleting a wall also
 /// deletes its cards, so a locked card keeps its wall from being deleted.
 pub(crate) fn check_unlocked(ws: &Workspace, cmd: &Command) -> Result<(), CommandError> {
-    let Some((board, items)) = placed_items(cmd) else { return Ok(()) };
+    let Some((board, items)) = placed_items(cmd).or_else(|| moved_board_card(ws, cmd)) else { return Ok(()) };
     let Some(doc) = ws.board(board).map(|found| &found.doc) else { return Ok(()) };
     let items = if matches!(cmd, Command::ItemsDelete(_)) { with_wall_contents(doc, &items) } else { items };
     let targets: HashSet<Id> = items.into_iter().collect();
@@ -309,7 +309,22 @@ pub(crate) fn check_unlocked(ws: &Workspace, cmd: &Command) -> Result<(), Comman
     }
 }
 
-/// The items whose place, size, rotation or existence a command changes, and their board.
+/// Deleting a board deletes its card on the parent board, and moving it moves the card: a locked card refuses both.
+fn moved_board_card(ws: &Workspace, cmd: &Command) -> Option<(BoardId, Vec<Id>)> {
+    let board = match cmd {
+        Command::BoardDelete(delete) => delete.board,
+        Command::BoardMove(move_board) => move_board.board,
+        _ => return None,
+    };
+    let parent = ws.board(board)?.parent?;
+    let is_card = |item: &&crate::model::Item| item.kind == (ItemKind::BoardRef { board });
+    let card = ws.board(parent)?.doc.items.iter().find(is_card)?;
+    Some((parent, vec![card.id]))
+}
+
+/// The items whose place, size, rotation or existence a command changes, and their board. Stacking image cards
+/// removes them and splitting a stack removes it, so both count. Board deletes and moves are
+/// [`moved_board_card`]'s, since their card is found on the parent board.
 fn placed_items(cmd: &Command) -> Option<(BoardId, Vec<Id>)> {
     use Command as C;
     match cmd {
@@ -330,6 +345,8 @@ fn placed_items(cmd: &Command) -> Option<(BoardId, Vec<Id>)> {
         C::Board(BoardCommand::MoveItems(move_items)) => Some((move_items.from, move_items.items.clone())),
         C::Arrange(arrange) => Some((arrange.board(), arrange.items().to_vec())),
         C::Place(place) => Some((place.board(), place.items().to_vec())),
+        C::ImageStackCreate(create) => Some((create.board, create.items.clone())),
+        C::ImageStackSplit(split) => Some((split.board, vec![split.item])),
         C::ProjectCreate(_)
         | C::BoardCreate(_)
         | C::BoardRename(_)
@@ -352,8 +369,6 @@ fn placed_items(cmd: &Command) -> Option<(BoardId, Vec<Id>)> {
         | C::Items(_)
         | C::LineCreate(_)
         | C::LinkStyle(_)
-        | C::ImageStackCreate(_)
-        | C::ImageStackSplit(_)
         | C::Page(_)
         | C::Bookmark(_)
         | C::Map(_)

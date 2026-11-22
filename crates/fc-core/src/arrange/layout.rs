@@ -294,7 +294,7 @@ mod tests {
     }
 
     fn image(ws: &mut Workspace, board: BoardId, pos: V2, size: V2) -> Id {
-        let kind = ItemKind::Media { asset: Default::default(), media: MediaKind::Image };
+        let kind = ItemKind::Media { asset: "a.png".into(), media: MediaKind::Image };
         create(ws, board, kind, pos, size, None)
     }
 

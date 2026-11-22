@@ -90,7 +90,7 @@ mod tests {
     #[test]
     fn a_swapped_image_takes_the_other_width_and_keeps_its_aspect_ratio() {
         let (mut ws, board) = board();
-        let kind = ItemKind::Media { asset: Default::default(), media: MediaKind::Image };
+        let kind = ItemKind::Media { asset: "a.png".into(), media: MediaKind::Image };
         let photo = create(&mut ws, board, kind, v2(0.0, 0.0), v2(200.0, 100.0), None);
         let other = note(&mut ws, board, v2(500.0, 0.0), v2(100.0, 300.0));
         arrange(&mut ws, ArrangeCommand::Swap(ItemsSwap { board, items: vec![photo, other] })).unwrap();

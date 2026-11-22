@@ -290,7 +290,8 @@ fn installed_face(family: &str, weight: u16) -> Result<LoadedFace, String> {
 }
 
 fn uploaded_face(assets_dir: &Path, asset: &str, weight: u16) -> Result<LoadedFace, String> {
-    let bytes = std::fs::read(assets_dir.join(asset)).map_err(|e| format!("the font file is missing ({e})"))?;
+    let path = fc_core::assets::asset_path(assets_dir, asset);
+    let bytes = std::fs::read(path).map_err(|e| format!("the font file is missing ({e})"))?;
     if bytes.len() > MAX_FONT_FILE_BYTES {
         return Err("the font file is too large".to_owned());
     }
