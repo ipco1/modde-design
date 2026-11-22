@@ -23,7 +23,8 @@ use fc_core::command::Command;
 use fc_core::ids::ColorId;
 use fc_core::kinds::SwatchCommand;
 use fc_core::kinds::swatch::{
-    CARD_PADDING, CHIP_HEIGHT, CLASSIC_BLOCK_RATIO, ColorFormat, NAME_ROW, NewSwatch, SPEC_BLOCK_RATIO, SwatchCreate, SwatchStyle, SwatchUpdate, VALUE_ROW, card_height, value_text,
+    CARD_PADDING, CHIP_HEIGHT, CLASSIC_BLOCK_RATIO, ColorFormat, NAME_ROW, NewSwatch, SPEC_BLOCK_RATIO, SwatchCreate,
+    SwatchStyle, SwatchUpdate, VALUE_ROW, card_height, value_text,
 };
 use fc_core::project_info::{ProjectColor, ProjectColorUpdate, ProjectCommand};
 use fc_core::{Id, Item, ItemKind, Rgba, V2, v2};
@@ -37,6 +38,10 @@ const VALUE_FONT: f32 = 11.0;
 const CHIP_DOT: f32 = 24.0;
 const CHIP_INSET: f32 = 8.0;
 const CHIP_TEXT_GAP: f32 = 8.0;
+/// Spec: width of the format label column (world units).
+const SPEC_LABEL_COLUMN: f32 = 40.0;
+/// Chip: most of the text width the name keeps when a value shares the line.
+const CHIP_NAME_SHARE: f32 = 0.45;
 /// Width of the HEX field in the inspector (points).
 const HEX_FIELD_WIDTH: f32 = 96.0;
 /// Fill of a swatch whose project colour was deleted.
@@ -169,10 +174,10 @@ fn paint_spec(paint: &CardPaint<'_>, geo: &Geo, shown: &Shown<'_>) {
     for (row, format) in ColorFormat::SHOWN.into_iter().enumerate() {
         let middle = rows_top + VALUE_ROW * (row as f32 + 0.5);
         let label = Line { text: format.label(), font: paint.fonts.regular(VALUE_FONT), color: MUTED };
-        let label_width = geo.line_mid(painter, label, vec2(CARD_PADDING, middle), text_width, Anchor::Start);
+        geo.line_mid(painter, label, vec2(CARD_PADDING, middle), SPEC_LABEL_COLUMN, Anchor::Start);
         let Some(value) = shown.value_text(format) else { continue };
         let value_line = Line { text: &value, font: theme::mono(VALUE_FONT), color: theme::TEXT };
-        let value_width = text_width - label_width - CARD_PADDING;
+        let value_width = text_width - SPEC_LABEL_COLUMN;
         geo.line_mid(painter, value_line, vec2(width - CARD_PADDING, middle), value_width, Anchor::End);
     }
 }
@@ -191,13 +196,18 @@ fn paint_chip(paint: &CardPaint<'_>, geo: &Geo, shown: &Shown<'_>, format: Color
     let text_left = CHIP_INSET + CHIP_DOT + CHIP_TEXT_GAP;
     let middle = CHIP_HEIGHT * 0.5;
     let right = geo.size.x - CHIP_HEIGHT * 0.5;
-    let mut name_width = right - text_left;
+    let available = right - text_left;
+    let name_font = paint.fonts.strong(NAME_FONT);
+    let mut name_width = available;
     if let Some(value) = shown.value_text(format) {
+        // The name keeps up to its share; the value takes the rest and is cut first.
+        let natural = geo.galley(painter, shown.name, name_font.clone(), theme::TEXT, available).size().x / geo.scale;
+        let value_room = available - natural.min(available * CHIP_NAME_SHARE) - CHIP_TEXT_GAP;
         let line = Line { text: &value, font: theme::mono(VALUE_FONT), color: MUTED };
-        let value_width = geo.line_mid(painter, line, vec2(right, middle), name_width * 0.5, Anchor::End);
+        let value_width = geo.line_mid(painter, line, vec2(right, middle), value_room.max(0.0), Anchor::End);
         name_width -= value_width + CHIP_TEXT_GAP;
     }
-    let name = Line { text: shown.name, font: paint.fonts.strong(NAME_FONT), color: theme::TEXT };
+    let name = Line { text: shown.name, font: name_font, color: theme::TEXT };
     geo.line_mid(painter, name, vec2(text_left, middle), name_width.max(0.0), Anchor::Start);
 }
 
@@ -329,6 +339,21 @@ mod tests {
         let second = proposed_color(&[first]);
         assert_ne!(first, second);
         assert_eq!(second, proposed_color(&[first, Color16::from(Rgba::rgb(1, 2, 3))]));
+    }
+
+    #[test]
+    fn the_new_swatch_entry_adds_a_named_project_colour_and_selects_its_card() {
+        let dir = std::env::temp_dir().join(format!("fc-swatch-card-test-{}", std::process::id()));
+        let mut app = FrankApp::new(Some(dir.clone()));
+        let colors_before = app.ws.project_info(app.current).colors.len();
+        add_swatch(&mut app, v2(10.0, 20.0));
+        let item = app.sel.single().and_then(|id| app.doc.item(id)).expect("the new swatch is selected");
+        assert!(matches!(item.kind, ItemKind::Swatch(_)));
+        assert_eq!(item.transform.pos, v2(10.0, 20.0));
+        let colors = &app.ws.project_info(app.current).colors;
+        assert_eq!(colors.len(), colors_before + 1);
+        assert!(!colors.last().unwrap().name.starts_with('#'), "named automatically");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

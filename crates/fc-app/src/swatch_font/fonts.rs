@@ -396,7 +396,8 @@ pub fn upload_dialog(app: &mut FrankApp, target: UploadTarget) {
         .pick_file();
     let Some(path) = picked else { return };
     let assets_dir = project::assets_dir(&app.root);
-    let spawned = std::thread::Builder::new().name("fc-font-upload".to_owned()).spawn(move || import(&assets_dir, &path));
+    let builder = std::thread::Builder::new().name("fc-font-upload".to_owned());
+    let spawned = builder.spawn(move || import(&assets_dir, &path));
     match spawned {
         Ok(worker) => {
             app.swatch_font_ui.font_uploads.push(FontUpload { board: app.current, target, worker });

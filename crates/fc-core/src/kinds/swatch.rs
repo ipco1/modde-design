@@ -20,8 +20,12 @@ use crate::workspace::{BoardId, Workspace};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Width of a new swatch card (world units).
+/// Width of a new Classic swatch card (world units).
 pub const CARD_WIDTH: f32 = 160.0;
+/// Width of a new Spec card: a format label and its value share a line, and `cmyk(84, 58, 0, 8)` needs it.
+pub const SPEC_CARD_WIDTH: f32 = 208.0;
+/// Width of a new Chip: the dot, a two-word name and `rgb(220, 38, 38)` on one line.
+pub const CHIP_CARD_WIDTH: f32 = 256.0;
 /// Gap between swatches created together in a row, and between an image and the palette under it (world units).
 pub const ROW_GAP: f32 = 16.0;
 /// Most colours one `swatch_create` takes.
@@ -146,6 +150,16 @@ pub fn card_height(style: SwatchStyle, format: ColorFormat, width: f32) -> f32 {
     }
 }
 
+/// Size of a new card of `style` and `format`; a card that changes style takes its new style's width.
+pub fn card_size(style: SwatchStyle, format: ColorFormat) -> V2 {
+    let width = match style {
+        SwatchStyle::Classic => CARD_WIDTH,
+        SwatchStyle::Spec => SPEC_CARD_WIDTH,
+        SwatchStyle::Chip => CHIP_CARD_WIDTH,
+    };
+    v2(width, card_height(style, format, width))
+}
+
 /// Center of the first card of a row of swatches of `card_size` under `item` (its transform), left-aligned with it,
 /// [`ROW_GAP`] below. Where "Extract palette" puts the palette of an image.
 pub fn row_under(item: &Transform, card_size: V2) -> V2 {
@@ -179,13 +193,14 @@ pub(crate) fn apply(doc: &mut Document, cmd: &SwatchCommand) -> Result<Outcome, 
         other => return Err(wrong_kind(item, "swatch", other)),
     };
     let SwatchCommand::Update(update) = cmd;
+    let is_new_style = update.style.is_some_and(|style| style != swatch.style);
     patch::set(&mut swatch.color, &update.color);
     patch::set(&mut swatch.format, &update.format);
     patch::set(&mut swatch.style, &update.style);
     let (style, format) = (swatch.style, swatch.format);
     if let Some(found) = doc.item_mut(item) {
-        let width = found.transform.size.x;
-        found.transform.size.y = card_height(style, format, width);
+        let width = if is_new_style { card_size(style, format).x } else { found.transform.size.x };
+        found.transform.size = v2(width, card_height(style, format, width));
     }
     Ok(Outcome::default())
 }
@@ -257,7 +272,7 @@ pub(crate) fn create(ws: &mut Workspace, create: &SwatchCreate) -> Result<Outcom
     }
 
     let doc = &mut ws.board_mut(create.board).expect("board checked above").doc;
-    let size = v2(CARD_WIDTH, card_height(create.style, create.format, CARD_WIDTH));
+    let size = card_size(create.style, create.format);
     let first = create.at.unwrap_or_else(|| free_spot(doc) + size * 0.5);
     for (index, color) in shown.into_iter().enumerate() {
         let pos = first + v2(index as f32 * (size.x + ROW_GAP), 0.0);
@@ -371,7 +386,11 @@ mod tests {
         let update = SwatchUpdate { board: project, item, style: Some(SwatchStyle::Chip), ..Default::default() };
         command::apply(&mut ws, &Command::Swatch(SwatchCommand::Update(update)), &Stamp::default()).unwrap();
         let card = ws.board(project).unwrap().doc.item(item).unwrap();
-        assert_eq!(card.transform.size, v2(CARD_WIDTH, CHIP_HEIGHT));
+        assert_eq!(card.transform.size, v2(CHIP_CARD_WIDTH, CHIP_HEIGHT));
+        let update = SwatchUpdate { board: project, item, format: Some(ColorFormat::Hidden), ..Default::default() };
+        command::apply(&mut ws, &Command::Swatch(SwatchCommand::Update(update)), &Stamp::default()).unwrap();
+        let card = ws.board(project).unwrap().doc.item(item).unwrap();
+        assert_eq!(card.transform.size.x, CHIP_CARD_WIDTH, "only a new style resets the width");
     }
 
     #[test]

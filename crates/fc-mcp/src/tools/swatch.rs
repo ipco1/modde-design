@@ -7,10 +7,10 @@ use fc_core::color::extract::dominant_colors;
 use fc_core::command::Command;
 use fc_core::kinds::SwatchCommand;
 use fc_core::kinds::swatch::{
-    self, CARD_WIDTH, ColorFormat, DEFAULT_PALETTE_SIZE, NewSwatch, PALETTE_SIZES, SwatchCreate, SwatchStyle,
+    self, ColorFormat, DEFAULT_PALETTE_SIZE, NewSwatch, PALETTE_SIZES, SwatchCreate, SwatchStyle,
     SwatchUpdate,
 };
-use fc_core::{BoardId, Id, ItemKind, MediaKind, project, v2};
+use fc_core::{BoardId, Id, ItemKind, MediaKind, project};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -80,7 +80,7 @@ fn palette_from_image(server: &mut Server, args: &PaletteFromImage) -> Result<fc
     if colors.is_empty() {
         return Err("the image has no opaque pixels".into());
     }
-    let card_size = v2(CARD_WIDTH, swatch::card_height(args.style, args.format, CARD_WIDTH));
+    let card_size = swatch::card_size(args.style, args.format);
     let create = SwatchCreate {
         board: args.board,
         colors: colors.into_iter().map(|color| NewSwatch { hex: Color16::from(color).to_hex(), name: None }).collect(),

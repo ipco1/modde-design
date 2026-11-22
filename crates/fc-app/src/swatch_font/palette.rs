@@ -7,8 +7,8 @@ use crate::app::FrankApp;
 use fc_core::color::Color16;
 use fc_core::color::extract::dominant_colors;
 use fc_core::command::Command;
-use fc_core::kinds::swatch::{self, CARD_WIDTH, ColorFormat, DEFAULT_PALETTE_SIZE, NewSwatch, SwatchCreate, SwatchStyle};
-use fc_core::{AssetId, BoardId, Id, Item, ItemKind, MediaKind, Rgba, project, v2};
+use fc_core::kinds::swatch::{self, ColorFormat, DEFAULT_PALETTE_SIZE, NewSwatch, SwatchCreate, SwatchStyle};
+use fc_core::{AssetId, BoardId, Id, Item, ItemKind, MediaKind, Rgba, project};
 use eframe::egui;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
@@ -88,7 +88,7 @@ pub fn poll(app: &mut FrankApp) {
 fn add_swatches(app: &mut FrankApp, board: BoardId, image: Id, colors: &[Rgba]) {
     let style = SwatchStyle::Classic;
     let format = ColorFormat::Hex;
-    let card_size = v2(CARD_WIDTH, swatch::card_height(style, format, CARD_WIDTH));
+    let card_size = swatch::card_size(style, format);
     let doc = if board == app.current { Some(&app.doc) } else { app.ws.board(board).map(|b| &b.doc) };
     let at = doc.and_then(|doc| doc.item(image)).map(|item| swatch::row_under(&item.transform, card_size));
     let new_swatches = colors.iter().map(|color| NewSwatch { hex: Color16::from(*color).to_hex(), name: None });
@@ -113,4 +113,50 @@ fn image_colors(path: &Path) -> Result<Vec<Rgba>, String> {
 
 fn display_name(path: &Path) -> String {
     path.file_name().map(PathBuf::from).unwrap_or_default().display().to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fc_core::V2;
+    use fc_core::command::ItemCreate;
+
+    #[test]
+    fn extract_palette_adds_one_swatch_per_main_colour_under_the_image() {
+        let dir = std::env::temp_dir().join(format!("fc-palette-test-{}", std::process::id()));
+        let mut app = FrankApp::new(Some(dir.clone()));
+        let assets = project::assets_dir(&app.root);
+        std::fs::create_dir_all(&assets).unwrap();
+        // Left half red, right half blue.
+        let picture = image::RgbaImage::from_fn(8, 8, |x, _| {
+            if x < 4 { image::Rgba([220, 38, 38, 255]) } else { image::Rgba([37, 99, 235, 255]) }
+        });
+        picture.save(assets.join("two-colours.png")).unwrap();
+        let kind = ItemKind::Media { asset: "two-colours.png".into(), media: MediaKind::Image };
+        let create = ItemCreate {
+            board: app.current,
+            kind,
+            pos: Some(V2::ZERO),
+            size: None,
+            name: None,
+            wall: None,
+            index: None,
+        };
+        let image = app.dispatch(Command::ItemCreate(create)).unwrap().items[0];
+
+        start(&mut app, image);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !app.swatch_font_ui.palette_jobs.is_empty() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            poll(&mut app);
+        }
+
+        let is_swatch = |item: &&Item| matches!(item.kind, ItemKind::Swatch(_));
+        let swatches: Vec<&Item> = app.doc.items.iter().filter(is_swatch).collect();
+        assert_eq!(swatches.len(), 2, "{}", app.status);
+        let image_bottom = app.doc.item(image).unwrap().transform.aabb().max.y;
+        assert!(swatches.iter().all(|swatch| swatch.transform.aabb().min.y > image_bottom), "the row sits under it");
+        assert_eq!(app.sel.items.len(), 2, "the new swatches are selected");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

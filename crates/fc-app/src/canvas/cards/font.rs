@@ -355,6 +355,21 @@ mod tests {
     }
 
     #[test]
+    fn a_font_card_in_a_project_without_fonts_adds_inter_first() {
+        let dir = std::env::temp_dir().join(format!("fc-font-card-test-{}", std::process::id()));
+        let mut app = FrankApp::new(Some(dir.clone()));
+        let had_fonts = !app.ws.project_info(app.current).fonts.is_empty();
+        add_font_card(&mut app, v2(0.0, 0.0));
+        let item = app.sel.single().and_then(|id| app.doc.item(id)).expect("the new card is selected");
+        let ItemKind::Font(sample) = &item.kind else { panic!("not a font card") };
+        let font = app.ws.font(sample.font).expect("the card shows a project font");
+        if !had_fonts {
+            assert_eq!(font.family, DEFAULT_FAMILY);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn the_card_grows_by_one_row_per_weight() {
         let row = LABEL_ROW + SAMPLE_ROW + WEIGHT_GAP;
         assert_eq!(card_height(2) - card_height(1), row);
