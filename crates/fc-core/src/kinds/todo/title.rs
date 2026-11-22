@@ -105,6 +105,7 @@ mod tests {
     #[test]
     fn stop_words_numbers_and_short_words_are_never_suggested() {
         assert_eq!(list(&["Print the 100 flyers", "Fold the 100 menus", "Call the DJ at 10"]).suggested_title(), None);
-        assert_eq!(list(&["Comprar las velas", "Encender las velas", "Apagar luces"]).suggested_title().as_deref(), Some("Velas"));
+        let spanish = list(&["Comprar las velas", "Encender las velas", "Apagar luces"]);
+        assert_eq!(spanish.suggested_title().as_deref(), Some("Velas"));
     }
 }

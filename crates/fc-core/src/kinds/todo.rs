@@ -410,7 +410,8 @@ mod tests {
     #[test]
     fn new_tasks_get_distinct_ids() {
         let mut doc = Document::default();
-        let item = list_with(&mut doc, vec![Task::default(), Task::default(), Task { id: TaskId(1), ..Default::default() }]);
+        let given = Task { id: TaskId(1), ..Default::default() };
+        let item = list_with(&mut doc, vec![Task::default(), Task::default(), given]);
         let mut ids: Vec<u64> = tasks(&doc, item).iter().map(|t| t.id.0).collect();
         assert_eq!(ids[2], 1, "a given id is kept");
         ids.sort();
@@ -423,7 +424,9 @@ mod tests {
     fn add_update_move_and_clear_done() {
         let mut doc = Document::default();
         let item = list_with(&mut doc, Vec::new());
-        let add = |text: &str| TodoCommand::TaskAdd(TodoTaskAdd { board: 1, item, text: text.into(), ..Default::default() });
+        let add = |text: &str| {
+            TodoCommand::TaskAdd(TodoTaskAdd { board: 1, item, text: text.into(), ..Default::default() })
+        };
         let first = TaskId(apply(&mut doc, &add("Buy candles")).unwrap().parts[0]);
         let second = TaskId(apply(&mut doc, &add("Carve pumpkin")).unwrap().parts[0]);
         let done = TodoTaskUpdate {
