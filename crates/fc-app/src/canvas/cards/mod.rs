@@ -38,10 +38,11 @@ use super::{Field, Part};
 use super::camera::Camera;
 use super::editor::EditorSpec;
 use super::paint::{Fonts, Geo};
+use super::rich_card::{CardText, RichContext};
 use crate::media::MediaCache;
 use crate::theme::color;
 use eframe::egui::{self, Color32, Painter, Rect, Stroke};
-use fc_core::{BoardId, Command, Id, Item, ItemKind, Transform, V2, Workspace, command};
+use fc_core::{BoardId, Command, Document, Id, Item, ItemKind, Transform, V2, Workspace, command};
 use std::collections::{HashMap, HashSet};
 
 /// Each card file's context menu entries (its `ADD`), shown together as one menu section. A kind adds its entries
@@ -123,6 +124,13 @@ pub trait Card {
         None
     }
 
+    /// The card's rich text for `field` (DR6): where it sits in a card of `size` and the command that stores it.
+    /// Clicks on its checkboxes and links, typing on the selected card and the inline rich-text editor all read it
+    /// (`canvas/rich_card.rs`). `None` when the field isn't rich text.
+    fn rich_text<'a>(&self, _item: &'a Item, _field: Field, _size: V2, _context: &RichContext) -> Option<CardText<'a>> {
+        None
+    }
+
     /// The kind created when a connect drag from this card ends on empty space (Storyflow branching).
     fn branch_kind(&self, _item: &Item) -> Option<ItemKind> {
         None
@@ -190,6 +198,8 @@ pub struct CardPaint<'a> {
     /// The board being shown.
     pub board: BoardId,
     pub ws: &'a Workspace,
+    /// The board being shown (newer than its copy in `ws` while it is open).
+    pub doc: &'a Document,
     pub media: &'a mut MediaCache,
     /// Media cards already matched to their file's aspect ratio (board, item).
     pub sized_media: &'a mut HashSet<(BoardId, Id)>,

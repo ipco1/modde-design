@@ -68,7 +68,8 @@ pub const fn command_shift(key: Key) -> KeyboardShortcut {
 
 /// Runs the tools and bindings whose keys were pressed this frame.
 pub fn handle(app: &mut FrankApp, ctx: &egui::Context) {
-    let is_typing = ctx.egui_wants_keyboard_input();
+    // Typing a letter on a selected note starts editing it (DR5.1.1) instead of picking a tool.
+    let is_typing = ctx.egui_wants_keyboard_input() || canvas::start_typing_on_selection(app, ctx);
     if !is_typing {
         let picked = ctx.input(|input| {
             // Several tool keys in one frame: the last tool in the table wins.

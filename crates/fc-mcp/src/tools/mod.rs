@@ -25,6 +25,7 @@ mod map;
 mod page;
 mod place;
 mod project;
+mod rich_text;
 mod swatch;
 mod table;
 mod todo;
@@ -100,6 +101,7 @@ pub fn tools() -> Vec<Tool> {
         comment::tools(),
         audio::tools(),
         place::tools(),
+        rich_text::tools(),
     ];
     families.into_iter().flatten().collect()
 }
@@ -153,6 +155,7 @@ pub fn tool_name(c: &Command) -> &'static str {
         Command::Image(c) => image::tool_name(c),
         Command::ImageStack(c) => image_stack::tool_name(c),
         Command::Place(c) => place::tool_name(c),
+        Command::RichText(c) => rich_text::tool_name(c),
     }
 }
 

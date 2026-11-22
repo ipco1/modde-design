@@ -35,6 +35,7 @@ use crate::patch;
 use crate::place::{self, PlaceCommand};
 use crate::items::{self, ItemsCommand};
 use crate::project_info::{self, ProjectCommand};
+use crate::richtext::{self, RichTextCommand};
 use crate::wall;
 use crate::workspace::{BOARD_CARD_SIZE, BoardId, BoardKind, Workspace};
 use schemars::JsonSchema;
@@ -96,6 +97,7 @@ pub enum Command {
     Image(ImageCommand),
     ImageStack(ImageStackCommand),
     Place(PlaceCommand),
+    RichText(RichTextCommand),
 }
 
 // ------------------------------------------------------------------ boards
@@ -529,6 +531,7 @@ impl Command {
             Image(c) => c.board(),
             ImageStack(c) => c.board(),
             Place(c) => c.board(),
+            RichText(c) => c.board(),
         })
     }
 
@@ -562,6 +565,7 @@ impl Command {
             Image(c) => vec![c.item()],
             ImageStack(c) => vec![c.item()],
             Place(c) => c.items().to_vec(),
+            RichText(c) => vec![c.item()],
             ProjectCreate(_) | BoardCreate(_) | BoardRename(_) | BoardDelete(_) | BoardMove(_) | ItemCreate(_)
             | PathCreate(_) | ItemsDuplicate(_) | ItemsDelete(_) | ItemsReorder(_) | LinkCreate(_) | LinkUpdate(_)
             | LinkDelete(_) | Project(_) | Board(_) | LineCreate(_) | LinkStyle(_) | ImageStackCreate(_)
@@ -869,6 +873,7 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
         C::Link(link) => link::apply(doc, link),
         C::Image(image) => kinds::image::apply(doc, image),
         C::ImageStack(stack) => kinds::image_stack::apply(doc, stack),
+        C::RichText(rich_text) => richtext::command::apply(doc, rich_text),
         C::Arrange(arrange) => arrange::apply(doc, arrange),
         C::LinkUpdate(c) => {
             let Some(l) = doc.links.iter_mut().find(|l| l.id == c.link) else { return err(format!("link {} does not exist", c.link)) };

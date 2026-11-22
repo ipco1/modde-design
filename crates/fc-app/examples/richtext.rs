@@ -4,6 +4,7 @@
 //! `cargo run -p fc-app --example richtext`
 
 #[path = "../src/richtext/mod.rs"]
+#[expect(dead_code, reason = "the demo uses the editor and the cache, not every part the app uses")]
 mod richtext;
 #[path = "../src/theme.rs"]
 mod theme;
@@ -59,7 +60,6 @@ impl eframe::App for Demo {
         ui.painter().rect_filled(ui.max_rect(), 0.0, theme::CANVAS_BG);
         ui.horizontal(|ui| {
             ui.add(egui::Slider::new(&mut self.zoom, 0.5..=2.0).text("zoom"));
-            ui.label(format!("cached layouts: {}", self.cache.len()));
             if let Some(click) = &self.last_click {
                 ui.label(format!("last click: {click}"));
             }
@@ -70,7 +70,7 @@ impl eframe::App for Demo {
             egui::ScrollArea::vertical().id_salt("editor").max_width(column_width).show(ui, |ui| {
                 card_frame().show(ui, |ui| {
                     let id = egui::Id::unique("rich_text_demo_editor");
-                    RichEditor::new(id, &mut self.source, params).hint("Start typing…").show(ui);
+                    RichEditor::new(id, &mut self.source, params.clone()).hint("Start typing…").show(ui);
                 });
             });
             egui::ScrollArea::vertical().id_salt("card").max_width(column_width).show(ui, |ui| {

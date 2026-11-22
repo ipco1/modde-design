@@ -28,11 +28,14 @@ Every model change still goes through `app.dispatch(Command)` (MCP parity skill)
 | `items.rs` | Paints items back to front through their cards, story marks, applies content sizes |
 | `overlays.rs` | Selection outlines, drag previews, pen preview, empty-board hint |
 | `handles.rs` | Resize / rotate / connect handles, and the box around a multi-selection (positions shared by drawing and grabbing) |
-| `editor.rs` | Inline text editor placed where the card says; routes `Field::Part` to the card's `edit_part` |
+| `editor.rs` | Inline text editor placed where the card says: `RichEditor` for `Card::rich_text`, `Field::Part` to the card's `edit_part`, a `TextEdit` otherwise |
+| `rich_card.rs` | Rich text on cards: look, paint with level of detail, checkbox/toggle/link clicks, broken links, typing on the selected card |
+| `format_bar.rs` | The text toolbar above a card while its rich text is edited (marks, blocks, colours, link, emoji, hashtags) |
 | `snap.rs` | Grid snapping (`snap_item`, `snap_point`, `snap_size`) and smart guides (`guides`) |
 | `paint.rs` | Canvas palette, radii, fonts, `Geo` (local box → screen), card shadow |
 | `cards/` | One file per item kind, implementing the `Card` trait; `cards/mod.rs` has the dispatch |
-| `tests.rs`, `view_tests.rs`, `create_select_tests.rs` | Headless canvas tests: synthetic pointer and key events through `show` |
+| `tests.rs`, `view_tests.rs`, `create_select_tests.rs`, `rich_tests.rs` | Headless canvas tests: synthetic pointer and key events through `show` |
+| `rich_bench.rs` | Ignored frame-time measurement on a board of 300 rich notes |
 | `bench.rs` | Ignored frame-time measurement on a 1 380-item board (`-- --ignored --nocapture`) |
 
 ## Add an item kind
@@ -46,6 +49,18 @@ Every model change still goes through `app.dispatch(Command)` (MCP parity skill)
 3. If the user creates it from the canvas, give its card file's `ADD` slice an `AddEntry { label, icon, add }`. It
    shows in the canvas context menu (at the clicked point) and at the end of the toolbar's More menu (in the middle
    of the view). `add` dispatches `ItemCreate` or the kind's own command. A drawing kind may need a tool (below).
+
+## Rich text on a card
+
+Implement `Card::rich_text(item, field, size, context)`: return a `rich_card::CardText` with the Markdown source,
+where the text sits (world units from the card's top-left corner), its width, its look (`rich_card::look` from the
+card's style) and the command that stores a new source. Then:
+
+- paint it with `rich_card::measure` (for the card's size; measured at 100 % so zooming never resizes) and
+  `rich_card::paint` (level of detail, cached layout, broken internal links struck through);
+- a click on a checkbox, toggle arrow or link already works (`rich_card::click`, from `pointer.rs`), as do typing on
+  the selected card (`rich_card::start_typing_on_selection`, from `shortcuts.rs`) and the inline editor with the
+  text toolbar (`format_bar.rs`) and the `@` `/` `:` popup (`editor.rs` → `richtext::editor::RichEditor`).
 
 ## Edit a part of a card (a task, a cell, a ticket)
 

@@ -21,6 +21,7 @@ mod create;
 mod drag;
 mod draw_mode;
 mod editor;
+mod format_bar;
 mod grid;
 mod handles;
 mod hit;
@@ -35,6 +36,11 @@ mod minimap;
 mod overlays;
 mod paint;
 mod pointer;
+#[cfg(test)]
+mod rich_bench;
+mod rich_card;
+#[cfg(test)]
+mod rich_tests;
 mod scrollbars;
 mod select;
 mod selection_keys;
@@ -53,6 +59,7 @@ pub use camera::Camera;
 pub use create::{PathEnd, finish_pen, place_with_tool, placed_size};
 pub use links::inspector as link_inspector;
 pub use pointer::pointer_world;
+pub use rich_card::start_typing_on_selection;
 pub use selection_keys::BINDINGS as SELECTION_BINDINGS;
 pub use view::apply_view_set;
 

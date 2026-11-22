@@ -367,6 +367,7 @@ fn placed_items(cmd: &Command) -> Option<(BoardId, Vec<Id>)> {
         | C::Audio(_)
         | C::Link(_)
         | C::Image(_)
-        | C::ImageStack(_) => None,
+        | C::ImageStack(_)
+        | C::RichText(_) => None,
     }
 }

@@ -1,5 +1,7 @@
-//! Inline text editing on a card. The card says where its field is ([`EditorSpec`], from `Card::editor`); this
-//! module puts a frameless `TextEdit` there.
+//! Inline text editing on a card. A card with rich text (`Card::rich_text`: notes, headings) is edited with the
+//! rich-text editor (`richtext::editor::RichEditor`) where its text is, with the text toolbar above the card
+//! (`format_bar.rs`) and the `@` `/` `:` popup. Other fields say where they are ([`EditorSpec`], from
+//! `Card::editor`) and get a frameless `TextEdit` there.
 //!
 //! The editor works on `CanvasState::edit_buf`. Changes reach the model as `ItemUpdate` commands: per keystroke
 //! for content, and on commit for board names (Escape drops a board rename).
@@ -9,16 +11,29 @@
 //! focus, and ends editing when the widget loses focus.
 
 use super::cards::PartEdit;
+use super::format_bar::{self, BarFrame};
+use super::paint::Geo;
+use super::rich_card::RichContext;
 use super::{Field, Part, cards, emit};
 use crate::app::FrankApp;
 use crate::canvas::paint::Fonts;
+use crate::richtext::editor::RichEditor;
+use crate::richtext::layout::LayoutParams;
+use crate::richtext::popup::{CompletionSource, LinkChoice};
 use crate::theme::{color, vec};
-use eframe::egui::{self, Rect, Vec2};
-use fc_core::{Command, Id, command};
+use eframe::egui::{self, Rect, UiBuilder, Vec2, vec2};
+use fc_core::richtext::complete::{board_link_source, item_link_source};
+use fc_core::{BoardId, BoardKind, Command, Document, Id, ItemKind, Workspace, command};
+
+/// Most items the "Link to an item" list reads from a board.
+const MAX_LINKABLE_ITEMS: usize = 500;
+/// Longest item label in the "Link to an item" list (characters).
+const MAX_ITEM_LABEL_CHARS: usize = 48;
 
 /// The item field the inline editor writes to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EditTarget {
+    #[expect(dead_code, reason = "for cards with a plain text field; notes and headings edit rich text instead")]
     Text,
     Title,
     Body,
@@ -48,14 +63,17 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui, rect: Rect) {
         return;
     };
     let cam = app.canvas.cam;
-    let Some(item) = app.doc.item(id) else {
-        stop_editing(app);
-        return;
-    };
     if let Field::Part(part) = field {
         show_part(app, ui, rect, id, part);
         return;
     }
+    if show_rich(app, ui, rect, id, field) {
+        return;
+    }
+    let Some(item) = app.doc.item(id) else {
+        stop_editing(app);
+        return;
+    };
     let transform = app.doc.transform_at(item, app.time);
     let Some(spec) = cards::card(&item.kind).editor(item, field, transform.size) else {
         stop_editing(app);
@@ -112,6 +130,132 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui, rect: Rect) {
             emit(app, Command::ItemUpdate(cmd));
         }
     }
+}
+
+/// The egui id of the rich-text editor for `item`.
+pub fn editor_id(item: Id) -> egui::Id {
+    egui::Id::unique(("fc-inline-rich-text", item))
+}
+
+/// Puts the caret of `item`'s rich-text editor at char `index`, before editing starts (typing on a selected card).
+pub fn place_caret(ctx: &egui::Context, item: Id, index: usize) {
+    crate::richtext::editor::place_caret(ctx, editor_id(item), index);
+}
+
+/// One frame of the rich-text editor on a card's `Card::rich_text`. Returns false when the field has no rich text.
+/// Every change is stored with the card's own update command, per keystroke.
+fn show_rich(app: &mut FrankApp, ui: &mut egui::Ui, rect: Rect, id: Id, field: Field) -> bool {
+    let ctx = ui.ctx().clone();
+    let Some(item) = app.doc.item(id) else { return false };
+    let transform = app.doc.transform_at(item, app.time);
+    let context = RichContext::for_board(&ctx, &app.ws, app.current);
+    let Some(text) = cards::card(&item.kind).rich_text(item, field, transform.size, &context) else { return false };
+    let geo = Geo::new(&app.canvas.cam, rect, &transform);
+    let params = LayoutParams { width: text.width + text.editor_slack, scale: geo.scale, look: text.look.clone() };
+    let text_min = geo.at(text.min);
+    let current = text.source.to_owned();
+    let update = text.update;
+    let hint = text.hint;
+    let is_document = text.is_document;
+    let is_note = matches!(item.kind, ItemKind::Note { .. });
+    if app.canvas.edit_loaded != Some((id, field)) {
+        app.canvas.edit_buf = current.clone();
+        app.canvas.edit_loaded = Some((id, field));
+        app.canvas.edit_cancel = false;
+    }
+    let mut buf = std::mem::take(&mut app.canvas.edit_buf);
+    let editor = editor_id(id);
+    let bar_frame = BarFrame {
+        editor_id: editor,
+        card: geo.full(),
+        project: app.ws.project_info(app.current),
+        board: app.current,
+        note_words: is_note.then(|| buf.split_whitespace().count()),
+    };
+    let bar = format_bar::show(&ctx, &bar_frame, &mut buf);
+    let choices = ProjectChoices { ws: &app.ws, doc: &app.doc, board: app.current };
+    let area = Rect::from_min_size(text_min, vec2(params.width * params.scale, geo.full().height().max(1.0)));
+    let output = ui
+        .scope_builder(UiBuilder::new().max_rect(area), |ui| {
+            RichEditor::new(editor, &mut buf, params)
+                .hint(hint)
+                .completions(&choices)
+                .document(is_document)
+                .keeps_focus_over(bar.layer)
+                .show(ui)
+        })
+        .inner;
+    if buf != current {
+        emit(app, update(app.current, id, buf.clone()));
+    }
+    app.canvas.edit_buf = buf;
+    for cmd in bar.commands {
+        emit(app, cmd);
+    }
+    if app.canvas.focus_edit {
+        output.response.request_focus();
+        app.canvas.focus_edit = false;
+    } else if !output.response.has_focus() {
+        stop_editing(app);
+    }
+    true
+}
+
+/// The choices the `@`, `/` and link lists offer: the workspace's people and boards, the open board's items.
+struct ProjectChoices<'a> {
+    ws: &'a Workspace,
+    doc: &'a Document,
+    board: BoardId,
+}
+
+impl CompletionSource for ProjectChoices<'_> {
+    fn people(&self) -> Vec<String> {
+        self.ws.people.iter().map(|person| person.name.clone()).collect()
+    }
+
+    fn boards(&self) -> Vec<LinkChoice> {
+        self.ws
+            .boards
+            .values()
+            .map(|board| LinkChoice {
+                label: board.name.clone(),
+                detail: if board.kind == BoardKind::Folder { "Folder".into() } else { "Board".into() },
+                source: board_link_source(&board.name, board.id),
+            })
+            .collect()
+    }
+
+    fn items(&self) -> Vec<LinkChoice> {
+        self.doc
+            .items
+            .iter()
+            .take(MAX_LINKABLE_ITEMS)
+            .map(|item| {
+                let label = item_label(item);
+                LinkChoice {
+                    source: item_link_source(&label, self.board, item.id),
+                    label,
+                    detail: item.kind.label().to_owned(),
+                }
+            })
+            .collect()
+    }
+}
+
+/// What an item is called in the link list: its name, else the first line of its text, else its kind.
+fn item_label(item: &fc_core::Item) -> String {
+    if !item.name.trim().is_empty() {
+        return item.name.clone();
+    }
+    let text = match &item.kind {
+        ItemKind::Note { text } | ItemKind::Text { text, .. } => fc_core::richtext::plain_text(text),
+        _ => String::new(),
+    };
+    let first_line = text.lines().find(|line| !line.trim().is_empty()).unwrap_or("").trim();
+    if first_line.is_empty() {
+        return item.kind.label().to_owned();
+    }
+    first_line.chars().take(MAX_ITEM_LABEL_CHARS).collect()
 }
 
 /// One frame of a card editing its own part. The card's commands are dispatched after it returns.

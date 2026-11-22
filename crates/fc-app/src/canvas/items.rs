@@ -47,6 +47,7 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
         rect,
         board: app.current,
         ws: &app.ws,
+        doc: &app.doc,
         media: &mut app.media,
         sized_media: &mut app.canvas.sized,
         wall_counts,

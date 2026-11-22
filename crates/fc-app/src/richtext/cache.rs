@@ -6,7 +6,7 @@
 //! at most 2.2 % off its exact size, positioned at the exact zoom. The layout's `scale` says which step it used.
 
 use super::layout::{LayoutParams, Mode, RichLayout, layout};
-use eframe::egui;
+use eframe::egui::{self, mutex::Mutex};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
@@ -89,18 +89,20 @@ impl LayoutCache {
             entry.last_used_frame = frame;
             return entry.layout.clone();
         }
-        let snapped = LayoutParams { scale: step_scale(step), ..*params };
+        let snapped = LayoutParams { scale: step_scale(step), ..params.clone() };
         let laid_out = Arc::new(layout(ctx, source, &snapped, Mode::Display));
         self.insert(key, source, laid_out.clone(), frame);
         laid_out
     }
 
     /// Entries held now.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by the tests and the rich text demo"))]
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
     /// Source bytes held now (see [`MAX_CACHED_BYTES`]).
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by the tests and the rich text demo"))]
     pub fn cached_bytes(&self) -> usize {
         self.cached_bytes
     }
@@ -152,3 +154,20 @@ fn hash_of(value: &(impl Hash + ?Sized)) -> u64 {
     value.hash(&mut hasher);
     hasher.finish()
 }
+
+/// The app's one layout cache, kept in egui's memory so every card reaches it through the `Context` (cards don't
+/// get the app). Clone the handle, then lock it only around `get`.
+pub fn shared(ctx: &egui::Context) -> Arc<Mutex<LayoutCache>> {
+    let key = egui::Id::unique("fc-rich-text-layout-cache");
+    ctx.data_mut(|data| data.get_temp_mut_or_default::<SharedCache>(key).0.clone())
+}
+
+/// The display layout of `source` from the shared cache (see [`LayoutCache::get`]).
+pub fn shared_layout(ctx: &egui::Context, source: &str, params: &LayoutParams) -> Arc<RichLayout> {
+    let cache = shared(ctx);
+    let mut cache = cache.lock();
+    cache.get(ctx, source, params)
+}
+
+#[derive(Clone, Default)]
+struct SharedCache(Arc<Mutex<LayoutCache>>);

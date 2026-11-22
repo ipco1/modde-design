@@ -52,11 +52,15 @@
 //!
 //! # Where the rest lives
 //!
+//! - [`command`]: `Command::RichText`, edits by structure (tick a box, open a toggle) for the UI and MCP.
+//! - [`complete`]: `@` mentions, `/` commands and `:` emoji search while typing (DR6.6, DR6.7, DR6.9).
 //! - [`edit`]: pure editing functions on (text, selection) → (text, selection) for the editor's shortcuts and
 //!   typing conversions (DR6.5), so they are tested without a UI.
 //! - [`crate::color::palette`]: the shared colour palette (DR6.1) and the contrast rules.
 //! - fc-app's `richtext` module: layout, painting and the editor widget.
 
+pub mod command;
+pub mod complete;
 pub mod edit;
 pub mod inline;
 pub mod lines;
@@ -65,6 +69,7 @@ mod serialize;
 mod tree;
 
 pub use parse::{parse, parse_spans};
+pub use command::{RichTextCheckToggle, RichTextCommand, RichTextFoldToggle, rich_text};
 pub use serialize::to_markdown;
 pub use tree::{
     Align, Block, BlockKind, BulletMarker, CalloutTone, ColumnAlign, HeadingLevel, LinkTarget, MAX_INDENT, RichText,

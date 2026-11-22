@@ -197,7 +197,8 @@ fn changes_content(cmd: &Command) -> bool {
         // An image's asset is kind data and syncs; its crop and adjustments (`Item::image`) stay per copy, because a
         // crop also sizes the card. ponytail: sync adjustments too if the owner wants them shared.
         | C::Image(_)
-        | C::ImageStack(_) => true,
+        | C::ImageStack(_)
+        | C::RichText(_) => true,
         C::ProjectCreate(_)
         | C::BoardCreate(_)
         | C::BoardRename(_)

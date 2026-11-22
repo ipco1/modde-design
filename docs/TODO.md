@@ -226,11 +226,15 @@ Status comes from reading the code, not from running the app.
   (P2); notes → document (P2); notes ↔ to-do (P2, New); table → kanban by a Status column (P2)
 
 ### DR5 Item kinds
-- [~] **DR5.1 Note** (P0 · M+S): plain text and font size, placeholder; [ ] rich text (DR6), colour, transparent
-  - [~] DR5.1.1 Type right away: a new note opens for editing; [ ] typing on a selected note starts editing (S)
-  - [x] DR5.1.2 Height follows the text; the user sets the width
-  - [ ] DR5.1.3 Suggest turning a long note into a document (M)
-- [~] **DR5.2 Heading** (P0 · M+S): the `Text` item, no card behind it; [ ] heading style
+- [x] **DR5.1 Note** (P0 · M+S): rich text (DR6) drawn through the layout cache and edited with `RichEditor`,
+  colour from the palette and Transparent in the inspector (`item_style`), placeholder, "Start typing…" hint.
+  Left: per-note font size (the model has none; P2/S)
+  - [x] DR5.1.1 Type right away: a new note opens for editing; typing a letter or digit on a selected note or
+    heading starts editing with it appended (it wins over the one-key tool shortcuts)
+  - [x] DR5.1.2 Height follows the text (measured at 100 %, so zooming never resizes); the user sets the width
+  - [~] DR5.1.3 Suggest turning a long note into a document: the text toolbar says so past 150 words and points at
+    Convert (DR4.17); left: a button that converts, once the arrange branch's `ItemsConvert` is merged
+- [x] **DR5.2 Heading** (P0 · M+S): the `Text` item, no card behind it, semibold rich text whose box hugs it
 - [~] **DR5.3 Document** (P0 · M+S): title, content (DR6), cover, icon, word count: `ItemKind::Page`, `page_update`
   (F1; called page because a board's content is a `Document`); [ ] card, editor
   - [ ] DR5.3.1 Compact card: icon, title, word count
@@ -353,32 +357,37 @@ Status comes from reading the code, not from running the app.
 ### DR6 Rich text (one shared engine)
 - [~] One rich-text model and engine for notes, headings, documents, cells, tickets, line labels and comments, so
   content moves between them without losing format. Done (F2): Markdown source as the stored format,
-  `fc_core::richtext` (parse, serialize, tree, edits) and `fc-app/src/richtext` (layout, cache, editor). Left: wiring
-  it into each kind's card and editor (phase 2), and MCP tools that edit rich text by structure (agents write Markdown
-  through `item_update` for now)
-- [~] **DR6.1 Shared colour palette** (P0 · M): about 12 solid colours, 7 pastels or neutrals, a custom HEX, the
-  project colours; adapted to light and dark themes. Done as data (`color::palette`, contrast ≥ 4.5:1 tested).
-  Left: a picker UI. Project colours resolve by `ColorId` from `ProjectInfo::colors` (a deleted one reads as grey);
-  rich text's layout still passes no project colours (`look.rs`), so `project-<id>` text draws grey there
+  `fc_core::richtext` (parse, serialize, tree, edits) and `fc-app/src/richtext` (layout, cache, editor). Notes and
+  headings use it (`Card::rich_text`); `rich_text_check_toggle`, `rich_text_fold_toggle` and `rich_text_read` edit
+  and read it by structure. Left: the other kinds' cards (their agents)
+- [x] **DR6.1 Shared colour palette** (P0 · M): about 12 solid colours, 7 pastels or neutrals, a custom HEX, the
+  project colours; adapted to light and dark themes. Data in `color::palette` (contrast ≥ 4.5:1 tested), picker
+  `color_picker::pick`, note colours, the text toolbar's 6 text and 6 highlight colours; rich text resolves
+  `project-<id>` colours. Left: the dark theme itself (DR13.5)
 - [x] **DR6.2 Block styles** (P0 · M+S): large heading, heading, heading 3, body, small, quote, code block, callout
   (info, warning, success, error), bullets, numbered list, checklist, divider; in documents also toggle and table
 - [x] **DR6.3 Inline formatting** (P0 · M+S): bold, italic, underline, strikethrough, inline code, link, text colour
   (6), highlight (6)
 - [x] **DR6.4 Indent and alignment** (P0 · M+S): Tab and Shift+Tab, left or centred (`Ctrl+\`)
-- [x] **DR6.5 Markdown** (P0 · New): engine and editor done; cards use it once phase 2 wires the editor in
+- [x] **DR6.5 Markdown** (P0 · New): engine and editor, used by notes and headings on the canvas
   - [x] DR6.5.1 At line start: `#`, `##`, `###`, `*` and `-`, `1.`, `[]`, `>`, ```` ``` ````, `!`, `---`
   - [x] DR6.5.2 Inline while typing: `**bold**`, `*italic*`, `~~strike~~`, `` `code` ``, `[text](url)`
   - [x] DR6.5.3 Pasted Markdown keeps its formatting (S)
-- [ ] **DR6.6 Slash commands** (P1 · New/S): blocks, table, image, divider, emoji, mention, link to a board or item, date
+- [x] **DR6.6 Slash commands** (P1 · New/S): blocks, table and toggle (documents), divider, emoji, mention, link to a
+  board or item, date (`complete.rs` + `richtext/popup.rs`). Left: "image" (a note can't hold one inline)
 - [~] **DR6.7 Mentions** (P0 · M+S): suggests project people, marks those without access and offers to invite them;
-  sends a notification. Done: the `@handle` / `@{Full Name}` token, parsed and drawn. Left: the `@` suggestion popup
-  over F1's people list; access and invites are cloud / DR10; notifications DR10.7
+  sends a notification. Done: the token, and the `@` popup over the workspace's people list. Left: access and
+  invites are cloud / DR10; notifications DR10.7
 - [~] **DR6.8 Internal links** (P1 · M) to a board, document or item; navigate and centre; marked broken if deleted.
-  Done: `fc://board/<id>` and `fc://item/<board>/<item>` links and click targets. Left: navigation on click and the
-  broken-link look
-- [ ] **DR6.9 Emoji picker** (P1 · M): categories, search, skin tone
-- [~] **DR6.10 Hashtags as labels** (P2 · New), behind a setting. Done: the `#tag` / `#{two words}` token. Left: the
-  setting and linking to labels (DR7.4)
+  Done: `fc://board/<id>` and `fc://item/<board>/<item>` links, `/` lists of boards and items, a click opens the
+  board or centres and selects the item, http(s)/mailto open in the browser, a deleted target is struck through in
+  red and says so on click
+- [x] **DR6.9 Emoji picker** (P1 · M): categories, search, skin tone (`richtext/emoji.rs`, the `emojis` crate),
+  from `:name`, `/emoji` and the toolbar. Only emoji egui's monochrome fallback font draws as one glyph are offered;
+  the inserted text keeps the full Unicode (skin tone included)
+- [~] **DR6.10 Hashtags as labels** (P2 · New), behind a setting. Done: the token, the project setting
+  (`uses_hashtags`, `project_update`, the toolbar's `#` button) and the tag look. Left: linking a tag to a project
+  label, which needs label commands (DR7.4)
 
 ### DR7 Organisation
 - [ ] **DR7.1 Free wall** (P1 · S): a titled area that groups items and moves them as one; free placement inside
@@ -684,8 +693,8 @@ binary can run in the cloud later.
 - [ ] Inspector still uses emoji glyphs (🗑 ⬆ ⬇ ➡ ◆ ◇): switch to Phosphor icons
 
 ### Bugs, performance and polish
-- [ ] Notes and text labels are Markdown since file version 3, but their cards still draw the source as plain text,
-  so a migrated note with markup characters shows its escapes (`5\*3\*2`) until DR6 draws them with `richtext`
+- [x] Notes and text labels are Markdown since file version 3, and their cards draw it with `richtext`, so a
+  migrated note's escapes (`5\*3\*2`) show as the plain text they stand for
 - [ ] Re-seed `/home/longrun/.t3/fc-dep-seed` with fc-net's dependencies (ureq, rustls, ring, webpki-roots), or
   every worktree compiles them once
 - [ ] Owner: re-test selecting ~50 videos; tune `MAX_PLAYING` (media/mod.rs) if needed
@@ -743,7 +752,8 @@ binary can run in the cloud later.
 - [ ] `Journal::apply` closes the open transaction before a command that then fails (an empty step, `can_undo` true)
 - [ ] Rich text layout: a zoom step change re-lays out every visible card in one frame (hitch risk with hundreds of
   cards); cap re-layouts per frame or draw the old step scaled. Measure first
-- [ ] Rich text hashtags are always parsed; DR6.10 says they are a project preference
+- [x] Rich text hashtags are always parsed; DR6.10 says they are a project preference (they only look like tags
+  with `uses_hashtags` on)
 - [ ] `shortcuts::bindings()` and `toolbar::slots()` build a `Vec` every frame; make them static
 - [ ] Two `Table` types (`kinds::Table` item, `richtext::Table` pipe table) and `kinds::Stroke` vs egui's `Stroke`
 - [ ] `color::palette::Theme` reads like fc-app's `theme` module; rename (`ColorTheme`) before the dark theme

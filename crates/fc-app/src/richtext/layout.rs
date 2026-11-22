@@ -30,7 +30,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 /// What to lay out at: the text area's width and the zoom.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct LayoutParams {
     /// Width of the text area in world units.
     pub width: f32,
@@ -160,7 +160,11 @@ pub struct RichLayout {
     /// Screen points per world unit this layout was made at.
     pub scale: f32,
     /// Width of the text area in world units.
+    #[expect(dead_code, reason = "kept with the layout for callers that place it; the canvas knows its widths")]
     pub width: f32,
+    /// Width of the widest line's text in world units, indent and gutter included, before centring. A heading's box
+    /// hugs it (DR5.2).
+    pub natural_width: f32,
     decorations: Vec<Decoration>,
     hits: Vec<Hit>,
 }
@@ -169,6 +173,12 @@ impl RichLayout {
     /// Height in world units (DR5.1.2: a note's height follows its text).
     pub fn height(&self) -> f32 {
         self.galley.rect.max.y / self.scale
+    }
+
+    /// The clickable parts (checkboxes, toggle arrows, links) in layout points from the galley's origin. Empty in
+    /// [`Mode::Edit`].
+    pub fn hit_regions(&self) -> impl Iterator<Item = (Rect, &HitTarget)> {
+        self.hits.iter().map(|hit| (hit.rect, &hit.target))
     }
 
     /// Paints the text with its top-left corner at `origin` (screen points).
@@ -236,6 +246,7 @@ pub fn layout(ctx: &egui::Context, source: &str, params: &LayoutParams, mode: Mo
     let (line_galleys, full_job, link_runs) =
         ctx.fonts_mut(|fonts| lay_out_lines(fonts, source, &infos, &plans, params, caret.as_ref()));
     let row_counts: Vec<usize> = line_galleys.iter().map(|galley| galley.rows.len()).collect();
+    let natural_width = natural_width(&line_galleys, &plans) / params.scale;
     let mut galley = Galley::concat(Arc::new(full_job), &line_galleys, pixels_per_point);
     galley.rect.max.y += trailing_space(&infos, &plans) * points_per_reference(params);
     let boxes = line_boxes(&galley, &row_counts);
@@ -247,7 +258,14 @@ pub fn layout(ctx: &egui::Context, source: &str, params: &LayoutParams, mode: Mo
         Mode::Display => hit_regions(&galley, &infos, &plans, &boxes, &link_runs, params),
         Mode::Edit { .. } => Vec::new(),
     };
-    RichLayout { galley: Arc::new(galley), scale: params.scale, width: params.width, decorations, hits }
+    RichLayout { galley: Arc::new(galley), scale: params.scale, width: params.width, natural_width, decorations, hits }
+}
+
+/// The widest visible row's right edge without centring, in layout points.
+fn natural_width(line_galleys: &[Arc<Galley>], plans: &[Plan]) -> f32 {
+    let visible = line_galleys.iter().zip(plans).filter(|(_, plan)| !plan.is_collapsed);
+    let widths = visible.flat_map(|(galley, plan)| galley.rows.iter().map(move |row| plan.x + row.size.x));
+    widths.fold(0.0, f32::max)
 }
 
 /// Layout points per reference unit (see `look.rs`).
