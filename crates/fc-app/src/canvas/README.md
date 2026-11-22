@@ -14,19 +14,22 @@ Every model change still goes through `app.dispatch(Command)` (MCP parity skill)
 | `minimap.rs` | The minimap, top-right; click or drag moves the camera |
 | `scrollbars.rs` | Scrollbars along the right and bottom edges |
 | `view_menu.rs` | The context menu's background section (select all, placeholder, background, view toggles) |
-| `pointer.rs` | Cursor per tool, clicks, double-clicks, right-click |
-| `drag.rs` | `Drag` and its begin / update / end per kind of drag (move, marquee, resize, rotate, create, connect) |
-| `create.rs` | Creating items from tools and menus (`ItemCreate`, `BoardCreate`, `PathCreate`), the pen path |
+| `pointer.rs` | Cursor per tool, clicks (Shift/Ctrl toggles), double-clicks, right-click, a tool dropped from the toolbar |
+| `drag.rs` | `Drag` and its begin / update / end per kind of drag (move, marquee, lasso, resize, scale a selection, rotate, create, connect); drop on a wall or a board card |
+| `create.rs` | Creating items from tools and menus (`ItemCreate`, `BoardCreate`, `PathCreate`, `PlaceNext`): `place_with_tool` for a click, a key at the pointer or a toolbar drop, the ghost preview, the pen path |
+| `select.rs` | Selection rules: toggle, the area rule (marquee and lasso touch), Ctrl+A or a wall's cards |
+| `selection_keys.rs` | Keys on the selection: Ctrl+A, Shift/Ctrl+Enter (create next), arrow nudge |
+| `selection_menu.rs` | Context-menu sections: Add next, Select ▸ (contents, kind, label), Same size ▸ |
 | `menu.rs` | Context menu: selection sections, then add sections |
 | `links.rs` | Link geometry and drawing |
 | `items.rs` | Paints items back to front through their cards, story marks, applies content sizes |
 | `overlays.rs` | Selection outlines, drag previews, pen preview, empty-board hint |
-| `handles.rs` | Resize / rotate / connect handles (positions shared by drawing and grabbing) |
+| `handles.rs` | Resize / rotate / connect handles, and the box around a multi-selection (positions shared by drawing and grabbing) |
 | `editor.rs` | Inline text editor placed where the card says; routes `Field::Part` to the card's `edit_part` |
 | `snap.rs` | Grid snapping (`snap_item`, `snap_point`, `snap_size`) and smart guides (`guides`) |
 | `paint.rs` | Canvas palette, radii, fonts, `Geo` (local box → screen), card shadow |
 | `cards/` | One file per item kind, implementing the `Card` trait; `cards/mod.rs` has the dispatch |
-| `tests.rs`, `view_tests.rs` | Headless canvas tests: synthetic pointer and key events through `show` |
+| `tests.rs`, `view_tests.rs`, `create_select_tests.rs` | Headless canvas tests: synthetic pointer and key events through `show` |
 | `bench.rs` | Ignored frame-time measurement on a 1 380-item board (`-- --ignored --nocapture`) |
 
 ## Add an item kind
@@ -56,6 +59,9 @@ Every model change still goes through `app.dispatch(Command)` (MCP parity skill)
 1. Add the variant to `Tool` and one `ToolInfo` line to `TOOLS` in `src/tool.rs` (icon, name, key, hint, group).
    The toolbar, the "More" menu (`ToolGroup::More`), the hint line and the one-key shortcut all read this table.
 2. Handle it in the exhaustive `match app.tool` in `pointer.rs` (`click`, `cursor`) and `drag.rs` (`begin`).
+3. A tool that puts a card down with one click gets its size in `create::placed_size` and its arm in
+   `create::place_with_tool`: that gives it the ghost, the drop from the toolbar and (with `Tool::creates_on_key`)
+   its key at the pointer.
 
 A toolbar button that runs an action instead of picking a tool is a line in `toolbar::ACTIONS`.
 

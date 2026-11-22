@@ -154,30 +154,36 @@ Status comes from reading the code, not from running the app.
   and `view_set double_click_creates_note` [ ] persisted with the app preferences (DR18)
 
 ### DR4 Item operations
-- [~] **DR4.1 Create items** (P0 · M+S): every path ends in the same Command (`item_create`)
-  - [ ] DR4.1.1 Drag from the toolbar (M)
-  - [x] DR4.1.2 Pick a tool and click to place (S); [ ] ghost preview under the cursor
-  - [~] DR4.1.3 One key per kind (S): our keys pick a tool; [ ] create at the cursor; settle the keys (appendix A)
+- [x] **DR4.1 Create items** (P0 · M+S): every path ends in a Command (`item_create`, `board_create`, `place_next`)
+  - [x] DR4.1.1 Drag from the toolbar: a card tool's button dropped on the board puts its card there
+  - [x] DR4.1.2 Pick a tool and click to place (S); ghost preview under the cursor (also while dragging a button)
+  - [x] DR4.1.3 One key per kind (S): N, W, B, T, S put their card down at the pointer and open it; with the pointer
+    off the board, and for R, O, P, C, V, H, the key picks the tool. [ ] settle the keys of appendix A (owner)
   - [x] DR4.1.4 Background context menu (DR3.6)
-  - [ ] DR4.1.5 Create next: same kind to the right or below (Shift+Enter); with walls, Ctrl+Enter adds an arrow (S)
-  - [~] DR4.1.6 Create inside a container when the point falls in one (S): media drops do; [ ] check notes and boards
-- [~] **DR4.2 Selection** (P0 · M+S)
+  - [x] DR4.1.5 Create next (`place_next`): Shift+Enter adds an empty item of the same kind to the right (below,
+    inside a wall); Ctrl+Enter also adds an arrow; menu "Add next". Media, files, links refuse (duplicate them)
+  - [x] DR4.1.6 Create inside a container: notes, boards and media stack in the wall under the point (kanban columns
+    hold tickets, not items: A14)
+- [x] **DR4.2 Selection** (P0 · M+S)
   - [x] DR4.2.1 Click
-  - [x] DR4.2.2 Shift+click adds or removes; [ ] Ctrl+click too
-  - [~] DR4.2.3 Marquee; [ ] lasso (P1, S); write down the touch-or-contain rule
-  - [~] DR4.2.4 Select all (Ctrl+A); [ ] with a container selected, select its contents (S)
-  - [ ] DR4.2.5 Select by kind or label (P2, New)
-- [~] **DR4.3 Move** (P0 · M+S)
-  - [~] DR4.3.1 Drag the whole selection; [ ] lock to one axis with a modifier
-  - [ ] DR4.3.2 Nudge with arrow keys, a big step with a modifier
+  - [x] DR4.2.2 Shift+click or Ctrl+click adds or removes
+  - [x] DR4.2.3 Marquee and lasso (Alt+drag on empty space). Rule: an area selects every item whose box it touches,
+    cards in walls included; Shift or Ctrl adds (`canvas/select.rs`)
+  - [x] DR4.2.4 Select all (Ctrl+A); with only walls selected, their cards; menu Select ▸ Cards in the wall
+  - [x] DR4.2.5 Select by kind or label: menu Select ▸ Every <kind> / Label: <name>; `items_find` for agents
+- [x] **DR4.3 Move** (P0 · M+S)
+  - [x] DR4.3.1 Drag the whole selection; Shift locks one axis; Alt+drag moves a copy; locked items stay behind
+  - [x] DR4.3.2 Nudge with arrow keys: 4 units, 40 with Shift
   - [x] DR4.3.3 Into and out of containers (walls)
-  - [ ] DR4.3.4 Into a sub-board (DR2.2.7)
-  - [~] DR4.3.5 Move to another board with a board picker; items land in its Unsorted tray (M): command and tool
-    as DR2.2.7; [ ] the board picker
-- [~] **DR4.4 Resize** (P0 · M+S) with handles; [ ] per-kind rules: notes set width and height follows the text,
-  images keep their ratio unless forced, tables and documents resize freely
-  - [ ] DR4.4.1 Resize a selection together (P2, S)
-  - [ ] DR4.4.2 Equal widths or heights (P2, S)
+  - [x] DR4.3.4 Into a sub-board: drop on a board card (`board_move_items`; outlined while over it)
+  - [x] DR4.3.5 Move to another board: menu "Move to board ▸" (A5) and `board_move_items`. [ ] Unsorted tray (DR7.3):
+    items land at a free spot until then
+- [x] **DR4.4 Resize** (P0 · M+S) with handles, rules per kind (`place::resize_rule`): notes and walls set the width
+  and the height follows the content; images keep their ratio unless Shift frees it; text labels scale their font;
+  the rest (tables, pages, shapes) resize freely, Shift keeps the ratio. Locked items have no handles
+  - [x] DR4.4.1 Resize a selection together: corner handles on the box around a multi-selection (`place_scale`)
+  - [x] DR4.4.2 Equal widths or heights: menu Same size ▸ width / height / both, from the largest
+    (`place_match_size`, also smallest or first)
 - [x] **DR4.5 Duplicate, copy, cut and paste** (P0 · M+S)
   - [~] DR4.5.1 Duplicate (Ctrl+D, menu) keeps labels, drops reactions, takes a wall's cards and the links between
     copies (`items::duplicate`); [~] Alt+drag: `clipboard::duplicate_in_place` exists, the move drag (A4) must call it
