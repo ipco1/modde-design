@@ -171,14 +171,22 @@ fn paint_grid(paint: &CardPaint<'_>, geo: &Geo, layout: &TableLayout, band: &Ban
 }
 
 /// Each column's letter (as formulas name it) and its name. A filtered column's name is blue.
-fn paint_headers(paint: &CardPaint<'_>, geo: &Geo, table: &Table, layout: &TableLayout, band: &Band, state: &PaintState) {
+fn paint_headers(
+    paint: &CardPaint<'_>,
+    geo: &Geo,
+    table: &Table,
+    layout: &TableLayout,
+    band: &Band,
+    state: &PaintState,
+) {
     let y = layout.header.center().y;
     for column in band.columns.clone() {
         let Some(data) = table.columns.get(column) else { continue };
         let cell = layout.header_cell(column);
         let letters = column_letters(column);
         let letter = Line { text: &letters, font: paint.fonts.regular(SMALL_FONT), color: MUTED };
-        let letter_width = geo.line_mid(paint.painter, letter, vec2(cell.min.x + CELL_PAD, y), cell.width(), Anchor::Start);
+        let letter_at = vec2(cell.min.x + CELL_PAD, y);
+        let letter_width = geo.line_mid(paint.painter, letter, letter_at, cell.width(), Anchor::Start);
         let name_x = cell.min.x + CELL_PAD + letter_width + CHIP_GAP;
         let is_filtered = state.filtered.get(column).copied().unwrap_or(false);
         let color = if is_filtered { theme::ACCENT } else { theme::TEXT_2 };
@@ -212,7 +220,8 @@ impl CellPainter<'_> {
         let fill = style.fill.map(|color| self.fill_of(color));
         if let Some(fill) = fill {
             let inset = vec2(HAIRLINE, HAIRLINE);
-            self.geo.fill(self.paint.painter, rect.min.to_vec2() + inset, rect.size() - inset, radius(0.0), theme::color(fill, 1.0));
+            let (min, size) = (rect.min.to_vec2() + inset, rect.size() - inset);
+            self.geo.fill(self.paint.painter, min, size, radius(0.0), theme::color(fill, 1.0));
         }
         let background = fill.unwrap_or(WHITE);
         let show = table_view.cell(row, column);
@@ -274,7 +283,8 @@ impl CellPainter<'_> {
     /// Formatted text, laid out through the shared rich text cache and clipped to the cell.
     fn rich(&self, source: &str, rect: Rect, background: Rgba) {
         let geo = self.geo;
-        let style = TextStyle { font_size: CELL_FONT, weight: Weight::Regular, text_color: rgba(theme::TEXT), background };
+        let text_color = rgba(theme::TEXT);
+        let style = TextStyle { font_size: CELL_FONT, weight: Weight::Regular, text_color, background };
         let look = rich_card::look(&self.context, &style);
         let params = LayoutParams { width: rect.width() - CELL_PAD * 2.0, scale: geo.scale, look };
         let ctx = self.paint.painter.ctx();
@@ -289,7 +299,8 @@ impl CellPainter<'_> {
         let corner = rect.right_top().to_vec2();
         let points = [corner, corner - vec2(INVALID_MARK, 0.0), corner + vec2(0.0, INVALID_MARK)];
         let points = points.map(|local| self.geo.at(local)).to_vec();
-        let shape = epaint::PathShape::convex_polygon(points, theme::BLOOD.gamma_multiply(self.geo.opacity), Stroke::NONE);
+        let fill = theme::BLOOD.gamma_multiply(self.geo.opacity);
+        let shape = epaint::PathShape::convex_polygon(points, fill, Stroke::NONE);
         self.paint.painter.add(shape);
     }
 
@@ -346,10 +357,12 @@ impl CellPainter<'_> {
             let text_color = theme::color(palette::readable(rgba(theme::TEXT), fill), 1.0);
             let font = self.paint.fonts.regular(SMALL_FONT);
             let room = right - x - CHIP_PAD * 2.0;
-            let text_width = geo.galley(self.paint.painter, &chip.name, font.clone(), text_color, room).size().x / geo.scale;
+            let galley = geo.galley(self.paint.painter, &chip.name, font.clone(), text_color, room);
+            let text_width = galley.size().x / geo.scale;
             let width = (text_width + CHIP_PAD * 2.0).min(right - x);
             let min = vec2(x, y - CHIP_HEIGHT * 0.5);
-            geo.fill(self.paint.painter, min, vec2(width, CHIP_HEIGHT), radius(CHIP_HEIGHT * 0.5 * geo.scale), theme::color(fill, 1.0));
+            let corners = radius(CHIP_HEIGHT * 0.5 * geo.scale);
+            geo.fill(self.paint.painter, min, vec2(width, CHIP_HEIGHT), corners, theme::color(fill, 1.0));
             let line = Line { text: &chip.name, font, color: text_color };
             geo.line_mid(self.paint.painter, line, vec2(x + CHIP_PAD, y), room, Anchor::Start);
             x += width + CHIP_GAP;

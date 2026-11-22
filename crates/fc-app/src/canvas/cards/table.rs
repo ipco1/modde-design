@@ -120,7 +120,9 @@ impl Card for TableCard {
         let layout = layout_of(table);
         let opened = match layout.hit(egui::pos2(local.x, local.y)) {
             Some(TableHit::Title) => Opened::Title,
-            Some(TableHit::Header(column) | TableHit::ColumnEdge(column)) => Opened::ColumnName(table.columns[column].id),
+            Some(TableHit::Header(column) | TableHit::ColumnEdge(column)) => {
+                Opened::ColumnName(table.columns[column].id)
+            }
             Some(TableHit::Cell { row, column }) => {
                 let row_data = &table.rows[row];
                 if let (ColumnKind::Document, Some(page)) = (table.columns[column].kind, row_data.page) {

@@ -32,7 +32,8 @@ fn csv_import_and_export_round_trip_with_formula_results() {
     let mut session = Session::new();
     let (board, table, columns, rows) = table_from_csv(&mut session, "Shot,Takes\nWide,3\nClose,4\n");
     assert_eq!(table_data(&session, board, table)["columns"][1]["kind"], "number");
-    let total = session.ok("table_row_add", at(board, table, json!({ "cells": { columns[1].to_string(): "=SUM(B1:B2)" } })));
+    let cells = json!({ "cells": { columns[1].to_string(): "=SUM(B1:B2)" } });
+    let total = session.ok("table_row_add", at(board, table, cells));
     assert_eq!(rows.len(), 2);
     assert!(total["parts"][0].is_u64());
     let exported = session.ok("table_csv_export", at(board, table, json!({})));
@@ -54,7 +55,8 @@ fn sort_filter_merge_split_and_style_reach_the_table() {
     session.ok("table_filter_set", at(board, table, json!({ "column": columns[1], "rule": rule })));
     assert_eq!(table_data(&session, board, table)["filters"][0]["rule"]["test"], "between");
 
-    session.ok("table_merge", at(board, table, json!({ "row": rows[1], "column": columns[0], "rows": 1, "columns": 2 })));
+    let block = json!({ "row": rows[1], "column": columns[0], "rows": 1, "columns": 2 });
+    session.ok("table_merge", at(board, table, block));
     assert_eq!(table_data(&session, board, table)["merges"][0]["columns"], 2);
     session.ok("table_split", at(board, table, json!({ "row": rows[1], "column": columns[1] })));
     assert!(table_data(&session, board, table).get("merges").is_none());
@@ -93,7 +95,9 @@ fn table_update_and_column_update_set_region_alignment_and_currency() {
     session.ok("table_column_update", at(board, table, update));
     let data = table_data(&session, board, table);
     assert_eq!(data["region"], "es-ES");
-    assert_eq!((data["columns"][0]["currency"].clone(), data["columns"][0]["align"].clone()), (json!("EUR"), json!("center")));
-    let error = session.fail("table_column_update", at(board, table, json!({ "column": columns[0], "currency": "euro" })));
+    assert_eq!(data["columns"][0]["currency"], json!("EUR"));
+    assert_eq!(data["columns"][0]["align"], json!("center"));
+    let bad_currency = json!({ "column": columns[0], "currency": "euro" });
+    let error = session.fail("table_column_update", at(board, table, bad_currency));
     assert!(error.contains("ISO 4217"), "{error}");
 }

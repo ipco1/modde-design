@@ -144,7 +144,7 @@ fn tools_list_has_every_tool_with_an_object_schema() {
     let tools = r["result"]["tools"].as_array().unwrap();
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
     for n in ALL_TOOLS {
-        assert!(names.contains(&n), "missing tool {n}");
+        assert!(names.contains(n), "missing tool {n}");
     }
     assert_eq!(names.len(), ALL_TOOLS.len(), "{names:?}");
     for tool in tools {

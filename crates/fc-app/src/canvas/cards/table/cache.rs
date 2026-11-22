@@ -33,10 +33,14 @@ impl TableView {
     /// Works the view out (runs every formula).
     pub fn build(table: &Table, context: &ShowContext<'_>) -> Self {
         let values = table.evaluate();
-        let shown = if table.filters.is_empty() { (0..table.rows.len()).collect() } else { table.visible_rows(&values) };
+        let shown =
+            if table.filters.is_empty() { (0..table.rows.len()).collect() } else { table.visible_rows(&values) };
         let layout = TableLayout::new(table, shown);
         let cells = (0..table.rows.len())
-            .map(|row| (0..table.columns.len()).map(|column| display::show(table, &values, row, column, context)).collect())
+            .map(|row| {
+                let columns = 0..table.columns.len();
+                columns.map(|column| display::show(table, &values, row, column, context)).collect()
+            })
             .collect();
         TableView { layout, cells }
     }

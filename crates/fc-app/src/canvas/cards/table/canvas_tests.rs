@@ -57,7 +57,8 @@ impl Harness {
     }
 
     fn button(&mut self, pos: Pos2, pressed: bool) {
-        let event = egui::Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        let button = PointerButton::Primary;
+        let event = egui::Event::PointerButton { pos, button, pressed, modifiers: Modifiers::NONE };
         self.frame(vec![egui::Event::PointerMoved(pos), event]);
     }
 

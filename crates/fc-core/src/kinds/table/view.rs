@@ -175,7 +175,8 @@ pub(super) fn sort(table: &mut Table, column: ColumnId, order: SortOrder) -> Res
         return error("split the merged cells that span several rows before sorting");
     }
     let values = table.evaluate();
-    let keys: Vec<SortKey> = values.iter().map(|row| sort_key(&table.columns[column_index], &row[column_index])).collect();
+    let column = &table.columns[column_index];
+    let keys: Vec<SortKey> = values.iter().map(|row| sort_key(column, &row[column_index])).collect();
     let mut order_of_rows: Vec<usize> = (0..table.rows.len()).collect();
     // Stable, so rows with equal keys keep their order.
     order_of_rows.sort_by(|a, b| compare_keys(&keys[*a], &keys[*b], order));

@@ -305,7 +305,8 @@ impl Table {
                 let cells = std::mem::take(&mut row.cells);
                 row.cells = cells.into_iter().filter_map(|(position, text)| Some((rekey(position)?, text))).collect();
                 let styles = std::mem::take(&mut row.styles);
-                row.styles = styles.into_iter().filter_map(|(position, style)| Some((rekey(position)?, style))).collect();
+                let rekeyed = styles.into_iter().filter_map(|(position, style)| Some((rekey(position)?, style)));
+                row.styles = rekeyed.collect();
             }
         }
         for index in 0..self.rows.len() {
@@ -712,7 +713,8 @@ fn apply_to_table(table: &mut Table, cmd: &TableCommand) -> Result<(Outcome, Aft
             check_width(width)?;
             check_options(&add.options)?;
             let id = ColumnId(next_part_id(table.columns.iter().map(|c| c.id.0)));
-            let column = TableColumn { id, kind: add.kind, width, options: add.options.clone(), ..TableColumn::named(&add.name) };
+            let options = add.options.clone();
+            let column = TableColumn { id, kind: add.kind, width, options, ..TableColumn::named(&add.name) };
             let index = add.index.unwrap_or(table.columns.len()).min(table.columns.len());
             table.columns.insert(index, column);
             return Ok((Outcome { parts: vec![id.0], ..Default::default() }, AfterEdit::Nothing));
@@ -846,7 +848,8 @@ fn create_row_page(doc: &mut Document, create: &TableRowPageCreate) -> Result<Ou
         return error(format!("row {} already has page {page}; detach it first with table_row_page_attach", create.row));
     }
     let title = table.first_cell_title(row);
-    let pages_above = table.rows[..row].iter().filter(|other| other.page.is_some_and(|page| doc.item(page).is_some())).count();
+    let has_page = |other: &&TableRow| other.page.is_some_and(|page| doc.item(page).is_some());
+    let pages_above = table.rows[..row].iter().filter(has_page).count();
     let (width, height) = ROW_PAGE_SIZE;
     let x = bounds.max.x + ROW_PAGE_GAP + width * 0.5;
     let y = bounds.min.y + height * 0.5 + pages_above as f32 * (height + ROW_PAGE_GAP);

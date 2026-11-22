@@ -312,7 +312,7 @@ pub fn canonicalize(kind: ColumnKind, value: &str) -> String {
     }
     let trimmed = value.trim();
     match kind {
-        ColumnKind::Percent => match trimmed.strip_suffix('%').and_then(|body| number(body)) {
+        ColumnKind::Percent => match trimmed.strip_suffix('%').and_then(number) {
             Some(percent) => number_text(percent / 100.0),
             None => trimmed.to_owned(),
         },
@@ -376,7 +376,8 @@ pub fn parse_number(text: &str, region: Region) -> Option<f64> {
 fn strip_currency<'a>(text: &'a str, column: &super::TableColumn, region: Region) -> &'a str {
     let code = column.currency.as_deref().unwrap_or(region.currency());
     let (symbol, _) = currency_style(code);
-    text.trim().trim_start_matches(symbol).trim_end_matches(symbol).trim_start_matches(code).trim_end_matches(code).trim()
+    let without_symbol = text.trim().trim_start_matches(symbol).trim_end_matches(symbol);
+    without_symbol.trim_start_matches(code).trim_end_matches(code).trim()
 }
 
 /// `25`, `25.0`, or stars typed as `***`.
@@ -578,7 +579,7 @@ pub fn format_date_time(stored: &str, region: Region) -> Option<String> {
     }
     let hour: u32 = time[0..2].parse().ok()?;
     let suffix = if hour < 12 { "AM" } else { "PM" };
-    let hour_12 = if hour % 12 == 0 { 12 } else { hour % 12 };
+    let hour_12 = if hour.is_multiple_of(12) { 12 } else { hour % 12 };
     Some(format!("{written} {hour_12}:{} {suffix}", &time[3..5]))
 }
 
@@ -604,7 +605,9 @@ pub fn format_value(value: &Value, column: &super::TableColumn, region: Region) 
 /// A number in the format of a column of `kind`.
 pub fn format_number_as(number: f64, column: &super::TableColumn, region: Region) -> String {
     match column.kind {
-        ColumnKind::Currency => format_currency(number, column.currency.as_deref().unwrap_or(region.currency()), region),
+        ColumnKind::Currency => {
+            format_currency(number, column.currency.as_deref().unwrap_or(region.currency()), region)
+        }
         ColumnKind::Percent => format_percent(number, region),
         ColumnKind::Duration => format_duration(number),
         _ => format_number(number, None, region),
@@ -700,7 +703,8 @@ mod tests {
         assert_eq!(link_target(ColumnKind::Phone, "+52 (55) 1234-5678").as_deref(), Some("tel:+525512345678"));
         assert_eq!(link_target(ColumnKind::Url, "javascript:alert(1)"), None);
         assert!(!is_valid(ColumnKind::Email, &[], "ana@"));
-        assert_eq!(parse_typed(&column(ColumnKind::Url), "www.example.com", Region::EnUs, &[]), "https://www.example.com");
+        let url = parse_typed(&column(ColumnKind::Url), "www.example.com", Region::EnUs, &[]);
+        assert_eq!(url, "https://www.example.com");
     }
 
     #[test]

@@ -394,7 +394,10 @@ pub fn step(layout: &TableLayout, from: (usize, usize), direction: Step) -> Opti
             if block_column > 0 {
                 return Some(layout.anchor(row, block_column - 1));
             }
-            if direction == Step::Previous && position > 0 { next(position - 1, columns.saturating_sub(1)) } else { None }
+            if direction != Step::Previous || position == 0 {
+                return None;
+            }
+            next(position - 1, columns.saturating_sub(1))
         }
         Step::Down => {
             let mut next_position = position + 1;
@@ -628,7 +631,9 @@ fn menu_target(frame: &Frame<'_>, state: &mut OpenState, hit: Option<TableHit>) 
             }
             MenuTarget::Cell(at)
         }
-        Some(TableHit::Header(column) | TableHit::ColumnEdge(column)) => MenuTarget::Column(frame.table.columns[column].id),
+        Some(TableHit::Header(column) | TableHit::ColumnEdge(column)) => {
+            MenuTarget::Column(frame.table.columns[column].id)
+        }
         Some(TableHit::RowNumber(row)) => MenuTarget::Row(frame.table.rows[row].id),
         Some(TableHit::Title | TableHit::AddRow | TableHit::AddColumn) | None => MenuTarget::Table,
     }

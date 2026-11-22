@@ -231,7 +231,8 @@ fn tokenize(source: &str) -> Result<Vec<Token>, FormulaError> {
             continue;
         }
         if first.is_alphabetic() || first == '$' || first == '_' {
-            let end = rest.find(|c: char| !(c.is_alphanumeric() || c == '$' || c == '_' || c == '.')).unwrap_or(rest.len());
+            let is_name_char = |c: char| c.is_alphanumeric() || c == '$' || c == '_' || c == '.';
+            let end = rest.find(|c: char| !is_name_char(c)).unwrap_or(rest.len());
             tokens.push(Token::Word(rest[..end].replace('$', "").to_uppercase()));
             rest = &rest[end..];
             continue;
@@ -264,7 +265,8 @@ fn read_string(rest: &str) -> Result<(String, &str), FormulaError> {
 fn cell_ref(word: &str) -> Option<CellRef> {
     let split = word.find(|c: char| c.is_ascii_digit())?;
     let (letters, digits) = word.split_at(split);
-    if letters.is_empty() || !letters.chars().all(|c| c.is_ascii_uppercase()) || !digits.chars().all(|c| c.is_ascii_digit()) {
+    let is_letters = !letters.is_empty() && letters.chars().all(|c| c.is_ascii_uppercase());
+    if !is_letters || !digits.chars().all(|c| c.is_ascii_digit()) {
         return None;
     }
     let mut column = 0usize;
@@ -714,7 +716,13 @@ mod tests {
 
     #[test]
     fn if_and_comparisons_pick_a_branch() {
-        let grid = [vec!["4", "=IF(A1>3, \"big\", \"small\")", "=IF(A1<>4; 1)", "=AND(A1>=4, NOT(A1=5))", "=ROUND(2.345, 2)"]];
+        let grid = [vec![
+            "4",
+            "=IF(A1>3, \"big\", \"small\")",
+            "=IF(A1<>4; 1)",
+            "=AND(A1>=4, NOT(A1=5))",
+            "=ROUND(2.345, 2)",
+        ]];
         assert_eq!(value(&grid, 0, 1), Value::Text("big".into()));
         assert_eq!(value(&grid, 0, 2), Value::Bool(false), "`;` separates arguments too");
         assert_eq!(value(&grid, 0, 3), Value::Bool(true));

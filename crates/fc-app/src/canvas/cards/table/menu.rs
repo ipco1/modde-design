@@ -28,7 +28,13 @@ const ALIGNMENTS: [(CellAlign, &str); 4] = [
 /// Width of the filter fields in the column menu (screen points).
 const FILTER_FIELD_WIDTH: f32 = 140.0;
 
-pub fn show(anchor: &Response, frame: &Frame<'_>, state: &mut OpenState, buffer: &mut String, commands: &mut Vec<Command>) {
+pub fn show(
+    anchor: &Response,
+    frame: &Frame<'_>,
+    state: &mut OpenState,
+    buffer: &mut String,
+    commands: &mut Vec<Command>,
+) {
     anchor.context_menu(|ui| {
         match state.menu {
             Some(MenuTarget::Cell(at)) => {
@@ -316,9 +322,10 @@ fn filter_menu(ui: &mut egui::Ui, frame: &Frame<'_>, state: &mut OpenState, inde
         | ColumnKind::DateTime
         | ColumnKind::Duration
         | ColumnKind::Rating => {
+            let half = FILTER_FIELD_WIDTH * 0.5;
             ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut state.filter.min).hint_text("From").desired_width(FILTER_FIELD_WIDTH * 0.5));
-                ui.add(egui::TextEdit::singleline(&mut state.filter.max).hint_text("To").desired_width(FILTER_FIELD_WIDTH * 0.5));
+                ui.add(egui::TextEdit::singleline(&mut state.filter.min).hint_text("From").desired_width(half));
+                ui.add(egui::TextEdit::singleline(&mut state.filter.max).hint_text("To").desired_width(half));
             });
             if entry(ui, "Show between") {
                 let read = |text: &str| {
@@ -329,7 +336,8 @@ fn filter_menu(ui: &mut egui::Ui, frame: &Frame<'_>, state: &mut OpenState, inde
             }
         }
         ColumnKind::Text | ColumnKind::Url | ColumnKind::Email | ColumnKind::Phone | ColumnKind::Document => {
-            ui.add(egui::TextEdit::singleline(&mut state.filter.text).hint_text("Contains").desired_width(FILTER_FIELD_WIDTH));
+            let field = egui::TextEdit::singleline(&mut state.filter.text).hint_text("Contains");
+            ui.add(field.desired_width(FILTER_FIELD_WIDTH));
             if entry(ui, "Show matching") && !state.filter.text.trim().is_empty() {
                 set(FilterRule::Contains { text: state.filter.text.trim().to_owned() });
             }

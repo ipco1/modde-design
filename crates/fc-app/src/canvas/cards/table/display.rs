@@ -102,7 +102,9 @@ fn show_stored(stored: &str, column: &TableColumn, context: &ShowContext<'_>) ->
                 None => CellShow::Invalid(stored.to_owned()),
             }
         }
-        ColumnKind::DateTime => CellShow::Number(cell::format_date_time(stored, region).unwrap_or_else(|| stored.to_owned())),
+        ColumnKind::DateTime => {
+            CellShow::Number(cell::format_date_time(stored, region).unwrap_or_else(|| stored.to_owned()))
+        }
         ColumnKind::Checkbox => CellShow::Check(cell::is_checked(stored)),
         ColumnKind::Rating => CellShow::Stars(cell::rating(stored).unwrap_or(0)),
         ColumnKind::Status => CellShow::Chips(vec![chip(column, stored.trim())]),
@@ -177,7 +179,8 @@ mod tests {
             ..TableColumn::named("Column")
         };
         let cells = BTreeMap::from([(ColumnId(1), stored.to_owned())]);
-        Table { columns: vec![column], rows: vec![TableRow { id: RowId(1), cells, ..Default::default() }], ..Default::default() }
+        let row = TableRow { id: RowId(1), cells, ..Default::default() };
+        Table { columns: vec![column], rows: vec![row], ..Default::default() }
     }
 
     fn shown(kind: ColumnKind, stored: &str, region: Region) -> CellShow {
@@ -197,7 +200,8 @@ mod tests {
         assert_eq!(shown(ColumnKind::Rating, "4", Region::EnUs), CellShow::Stars(4));
         let person = Chip { name: "Maya".into(), color: None };
         assert_eq!(shown(ColumnKind::Person, "4", Region::EnUs), CellShow::Chips(vec![person]));
-        assert_eq!(shown(ColumnKind::Url, "https://example.com", Region::EnUs), CellShow::Link("https://example.com".into()));
+        let url = "https://example.com";
+        assert_eq!(shown(ColumnKind::Url, url, Region::EnUs), CellShow::Link(url.into()));
         assert_eq!(shown(ColumnKind::Document, "", Region::EnUs), CellShow::Page(false));
     }
 

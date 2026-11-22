@@ -82,7 +82,8 @@ impl TableLayout {
             column_x.push(x);
         }
         let columns_right = x;
-        let title = Rect::from_min_size(pos2(PADDING, PADDING), vec2(columns_right + ADD_COLUMN_WIDTH - PADDING, TITLE_HEIGHT));
+        let title_width = columns_right + ADD_COLUMN_WIDTH - PADDING;
+        let title = Rect::from_min_size(pos2(PADDING, PADDING), vec2(title_width, TITLE_HEIGHT));
         let header_top = title.max.y;
         let header = Rect::from_min_max(pos2(left, header_top), pos2(columns_right, header_top + HEADER_HEIGHT));
         let add_column = Rect::from_min_size(pos2(columns_right, header_top), vec2(ADD_COLUMN_WIDTH, HEADER_HEIGHT));
@@ -128,7 +129,9 @@ impl TableLayout {
                 let (Some(first), Some(last)) = (shown_rows.first(), shown_rows.last()) else { continue };
                 let top = self.row_top(*first);
                 let bottom = self.row_top(*last) + ROW_HEIGHT;
-                let rect = Rect::from_min_max(pos2(self.column_x[column], top), pos2(self.column_x[column + columns], bottom));
+                let left = self.column_x[column];
+                let right = self.column_x[column + columns];
+                let rect = Rect::from_min_max(pos2(left, top), pos2(right, bottom));
                 let index = self.blocks.len();
                 self.blocks.push(Block { row, column, rect });
                 for covered_row in row..row + rows {
@@ -164,7 +167,8 @@ impl TableLayout {
 
     /// The column's header box.
     pub fn header_cell(&self, column: usize) -> Rect {
-        Rect::from_min_max(pos2(self.column_x[column], self.header.min.y), pos2(self.column_x[column + 1], self.header.max.y))
+        let (left, right) = (self.column_x[column], self.column_x[column + 1]);
+        Rect::from_min_max(pos2(left, self.header.min.y), pos2(right, self.header.max.y))
     }
 
     /// The box a cell shows in: its own, or its merged block's. `None` when the row is hidden.
@@ -256,8 +260,7 @@ impl TableLayout {
     /// The column slot (0 = first) a column dragged to local `x` lands in, counted after taking it out.
     pub fn column_slot(&self, x: f32, dragged: usize) -> usize {
         let centers = self.column_x.windows(2).map(|edges| (edges[0] + edges[1]) * 0.5);
-        let before = centers.enumerate().filter(|(column, center)| *column != dragged && *center < x).count();
-        before
+        centers.enumerate().filter(|(column, center)| *column != dragged && *center < x).count()
     }
 
     /// The row slot (0 = first stored row) a row dragged to local `y` lands in, counted after taking it out. Rows

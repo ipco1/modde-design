@@ -88,7 +88,7 @@ fn cell_values_are_cleaned_for_their_column_type() {
     assert_eq!(column_texts(&doc, item, 0), ["true"]);
     assert_eq!(column_texts(&doc, item, 1), ["0.25"]);
     set(&mut doc, item, row, columns[0], "no").unwrap();
-    assert!(table_of(&doc, item).rows[0].cells.get(&columns[0]).is_none(), "an unchecked box is an empty cell");
+    assert!(!table_of(&doc, item).rows[0].cells.contains_key(&columns[0]), "an unchecked box is an empty cell");
 }
 
 #[test]
@@ -118,7 +118,8 @@ fn filters_hide_rows_but_keep_their_numbers() {
     apply(&mut doc, &TableCommand::FilterSet(filter.clone())).unwrap();
     let table = table_of(&doc, item);
     assert_eq!(table.visible_rows(&table.evaluate()), [1, 2], "the formula's result (12) is filtered");
-    let contains = TableFilterSet { column: columns[0], rule: Some(FilterRule::Contains { text: "WIDE".into() }), ..filter.clone() };
+    let rule = Some(FilterRule::Contains { text: "WIDE".into() });
+    let contains = TableFilterSet { column: columns[0], rule, ..filter.clone() };
     apply(&mut doc, &TableCommand::FilterSet(contains)).unwrap();
     let table = table_of(&doc, item);
     assert_eq!(table.visible_rows(&table.evaluate()), [2]);
@@ -130,7 +131,8 @@ fn filters_hide_rows_but_keep_their_numbers() {
 fn sorting_orders_rows_by_the_columns_type_with_empty_cells_last() {
     let (mut doc, item, columns) = board_with_table(&[("Status", ColumnKind::Status), ("Takes", ColumnKind::Number)]);
     let options = vec![ChoiceOption::named("To do"), ChoiceOption::named("Doing"), ChoiceOption::named("Done")];
-    let update = TableColumnUpdate { board: BOARD, item, column: columns[0], options: Some(options), ..Default::default() };
+    let options = Some(options);
+    let update = TableColumnUpdate { board: BOARD, item, column: columns[0], options, ..Default::default() };
     apply(&mut doc, &TableCommand::ColumnUpdate(update)).unwrap();
     add_row(&mut doc, item, &[(columns[0], "Done"), (columns[1], "10")]);
     add_row(&mut doc, item, &[(columns[1], "9")]);
@@ -145,7 +147,8 @@ fn sorting_orders_rows_by_the_columns_type_with_empty_cells_last() {
 
 #[test]
 fn merged_blocks_cannot_overlap_and_split_by_any_covered_cell() {
-    let (mut doc, item, columns) = board_with_table(&[("A", ColumnKind::Text), ("B", ColumnKind::Text), ("C", ColumnKind::Text)]);
+    let text_columns = [("A", ColumnKind::Text), ("B", ColumnKind::Text), ("C", ColumnKind::Text)];
+    let (mut doc, item, columns) = board_with_table(&text_columns);
     let rows: Vec<RowId> = (0..3).map(|_| add_row(&mut doc, item, &[])).collect();
     let merge = TableMerge { board: BOARD, item, row: rows[0], column: columns[0], rows: 2, columns: 2 };
     apply(&mut doc, &TableCommand::Merge(merge.clone())).unwrap();
@@ -205,7 +208,8 @@ fn a_rows_page_and_its_first_cell_stay_equal_both_ways() {
 fn attaching_a_page_renames_the_row_or_the_untitled_page() {
     let (mut doc, item, columns) = board_with_table(&[("Scene", ColumnKind::Text)]);
     let row = add_row(&mut doc, item, &[(columns[0], "Hall")]);
-    let titled = doc.add_item(ItemKind::Page(Page { title: "Attic".into(), ..Default::default() }), V2::ZERO, v2(240.0, 160.0));
+    let attic = Page { title: "Attic".into(), ..Default::default() };
+    let titled = doc.add_item(ItemKind::Page(attic), V2::ZERO, v2(240.0, 160.0));
     let untitled = doc.add_item(ItemKind::Page(Page::default()), V2::ZERO, v2(240.0, 160.0));
     let attach = |page| TableCommand::RowPageAttach(TableRowPageAttach { board: BOARD, item, row, page });
     apply(&mut doc, &attach(Some(titled))).unwrap();
@@ -228,7 +232,8 @@ fn csv_import_replaces_or_appends_and_export_writes_values() {
     let kinds: Vec<ColumnKind> = table.columns.iter().map(|column| column.kind).collect();
     assert_eq!(kinds, [ColumnKind::Text, ColumnKind::Number, ColumnKind::DateTime]);
     assert_eq!(table.rows.len(), 2);
-    let append = TableCsvImport { csv: "Tilt,=SUM(B1:B2)\n".into(), has_header: false, mode: CsvImportMode::Append, ..import };
+    let csv = "Tilt,=SUM(B1:B2)\n".into();
+    let append = TableCsvImport { csv, has_header: false, mode: CsvImportMode::Append, ..import };
     apply(&mut doc, &TableCommand::CsvImport(append)).unwrap();
     let exported = csv::export(table_of(&doc, item));
     assert_eq!(exported, "Shot,Takes,Date\r\nWide,3,2026-11-22\r\n\"Close, low\",5,\r\nTilt,8,\r\n");
@@ -246,7 +251,9 @@ fn csv_import_refuses_files_past_the_limits() {
 fn column_choices_and_currencies_are_checked() {
     let (mut doc, item, columns) = board_with_table(&[("Status", ColumnKind::Status)]);
     let update = |options: Vec<ChoiceOption>, currency: Option<Option<String>>| {
-        let update = TableColumnUpdate { board: BOARD, item, column: columns[0], options: Some(options), currency, ..Default::default() };
+        let options = Some(options);
+        let column = columns[0];
+        let update = TableColumnUpdate { board: BOARD, item, column, options, currency, ..Default::default() };
         TableCommand::ColumnUpdate(update)
     };
     assert!(apply(&mut doc, &update(vec![ChoiceOption::named("a,b")], None)).is_err());
@@ -259,7 +266,8 @@ fn column_choices_and_currencies_are_checked() {
 #[test]
 fn table_update_sets_and_clears_the_region() {
     let (mut doc, item, _) = board_with_table(&[]);
-    let update: TableUpdate = serde_json::from_value(json!({ "board": BOARD, "item": item, "region": "es-MX" })).unwrap();
+    let json = json!({ "board": BOARD, "item": item, "region": "es-MX" });
+    let update: TableUpdate = serde_json::from_value(json).unwrap();
     apply(&mut doc, &TableCommand::Update(update)).unwrap();
     assert_eq!(table_of(&doc, item).region, Some(Region::EsMx));
     let clear: TableUpdate = serde_json::from_value(json!({ "board": BOARD, "item": item, "region": null })).unwrap();

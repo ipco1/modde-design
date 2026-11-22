@@ -123,7 +123,8 @@ fn column_row(
     ui.horizontal(|ui| {
         ui.label(egui::RichText::new(fc_core::formula::column_letters(index)).color(theme::TEXT_2));
         let mut name = column.name.clone();
-        if ui.add(egui::TextEdit::singleline(&mut name).desired_width(NAME_FIELD_WIDTH)).changed() && !name.trim().is_empty() {
+        let name_field = egui::TextEdit::singleline(&mut name).desired_width(NAME_FIELD_WIDTH);
+        if ui.add(name_field).changed() && !name.trim().is_empty() {
             change(ColumnChange::Name(name));
         }
         egui::ComboBox::from_id_salt(("table_column_kind", column.id))
@@ -149,8 +150,10 @@ fn currency_field(ui: &mut egui::Ui, column: &TableColumn, change: &mut dyn FnMu
     ui.horizontal(|ui| {
         ui.label("Currency");
         let id = egui::Id::unique(("table_currency", column.id));
-        let mut code = ui.data(|data| data.get_temp::<String>(id)).unwrap_or_else(|| column.currency.clone().unwrap_or_default());
-        let response = ui.add(egui::TextEdit::singleline(&mut code).hint_text("EUR").desired_width(CURRENCY_FIELD_WIDTH));
+        let typed = ui.data(|data| data.get_temp::<String>(id));
+        let mut code = typed.unwrap_or_else(|| column.currency.clone().unwrap_or_default());
+        let field = egui::TextEdit::singleline(&mut code).hint_text("EUR").desired_width(CURRENCY_FIELD_WIDTH);
+        let response = ui.add(field);
         if response.changed() {
             code = code.to_ascii_uppercase();
             let is_code = code.len() == 3 && code.bytes().all(|b| b.is_ascii_uppercase());
@@ -169,7 +172,12 @@ fn currency_field(ui: &mut egui::Ui, column: &TableColumn, change: &mut dyn FnMu
 }
 
 /// The choices of a status or tags column: each with its name, colour and delete; then "Add choice".
-fn options_editor(ui: &mut egui::Ui, column: &TableColumn, project: &ProjectInfo, change: &mut dyn FnMut(ColumnChange)) {
+fn options_editor(
+    ui: &mut egui::Ui,
+    column: &TableColumn,
+    project: &ProjectInfo,
+    change: &mut dyn FnMut(ColumnChange),
+) {
     let mut options = column.options.clone();
     let mut is_changed = false;
     let mut removed = None;
@@ -177,7 +185,8 @@ fn options_editor(ui: &mut egui::Ui, column: &TableColumn, project: &ProjectInfo
         ui.horizontal(|ui| {
             let mut name = option.name.clone();
             let is_name_ok = |name: &str| !name.trim().is_empty() && !name.contains(',');
-            if ui.add(egui::TextEdit::singleline(&mut name).desired_width(NAME_FIELD_WIDTH)).changed() && is_name_ok(&name) {
+            let name_field = egui::TextEdit::singleline(&mut name).desired_width(NAME_FIELD_WIDTH);
+            if ui.add(name_field).changed() && is_name_ok(&name) {
                 option.name = name;
                 is_changed = true;
             }
@@ -206,7 +215,8 @@ fn options_editor(ui: &mut egui::Ui, column: &TableColumn, project: &ProjectInfo
         options.push(ChoiceOption::named(&new_choice_name(&options)));
         is_changed = true;
     }
-    let is_unique = options.iter().enumerate().all(|(i, option)| options[..i].iter().all(|other| other.name != option.name));
+    let is_unique =
+        options.iter().enumerate().all(|(i, option)| options[..i].iter().all(|other| other.name != option.name));
     if is_changed && is_unique {
         change(ColumnChange::Options(options));
     }
@@ -214,7 +224,8 @@ fn options_editor(ui: &mut egui::Ui, column: &TableColumn, project: &ProjectInfo
 
 /// "Choice 1", "Choice 2", ...: the first such name the column doesn't have yet.
 fn new_choice_name(options: &[ChoiceOption]) -> String {
-    (1..).map(|n| format!("Choice {n}")).find(|name| options.iter().all(|option| option.name != *name)).unwrap_or_default()
+    let is_free = |name: &String| options.iter().all(|option| option.name != *name);
+    (1..).map(|n| format!("Choice {n}")).find(is_free).unwrap_or_default()
 }
 
 fn filters_section(ui: &mut egui::Ui, table: &Table, clear: &mut dyn FnMut(fc_core::ids::ColumnId)) {
@@ -318,9 +329,8 @@ fn csv_section(ui: &mut egui::Ui, table: &Table, item: Id, board: BoardId, push:
 /// Picks a CSV file and reads it on a worker (at most `MAX_CSV_BYTES`).
 fn start_read(job: &CsvJob) {
     // ponytail: blocking dialog, like the other file pickers (`import.rs`).
-    let Some(path) = rfd::FileDialog::new().set_title("Import CSV").add_filter("CSV", &["csv", "CSV", "txt"]).pick_file() else {
-        return;
-    };
+    let dialog = rfd::FileDialog::new().set_title("Import CSV").add_filter("CSV", &["csv", "CSV", "txt"]);
+    let Some(path) = dialog.pick_file() else { return };
     let job = job.clone();
     *job.1.lock() = true;
     std::thread::spawn(move || {
@@ -345,13 +355,13 @@ fn read_capped(path: &std::path::Path) -> Result<String, String> {
 fn start_write(job: &CsvJob, title: &str, text: String) {
     let name = if title.trim().is_empty() { "table".to_owned() } else { title.trim().replace(['/', '\\'], "-") };
     // ponytail: blocking dialog, like the other file pickers (`import.rs`).
-    let Some(path) = rfd::FileDialog::new().set_title("Export CSV").set_file_name(format!("{name}.csv")).save_file() else {
-        return;
-    };
+    let dialog = rfd::FileDialog::new().set_title("Export CSV").set_file_name(format!("{name}.csv"));
+    let Some(path) = dialog.save_file() else { return };
     let job = job.clone();
     *job.1.lock() = true;
     std::thread::spawn(move || {
-        let result = std::fs::write(&path, text).map(|()| path.clone()).map_err(|e| format!("Couldn't save {}: {e}", path.display()));
+        let written = std::fs::write(&path, text);
+        let result = written.map(|()| path.clone()).map_err(|e| format!("Couldn't save {}: {e}", path.display()));
         *job.0.lock() = Some(CsvResult::Written(result));
         *job.1.lock() = false;
     });
