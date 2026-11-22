@@ -167,6 +167,10 @@ fn handle(app: &mut FrankApp, req: Request) -> Response {
                 Ok(()) => Response::ok(status(app)),
                 Err(e) => Response::err(e),
             },
+            ViewCommand::PageOpen(open) => match crate::page_editor::apply_view(app, open) {
+                Ok(()) => Response::ok(status(app)),
+                Err(e) => Response::err(e),
+            },
         },
         Request::Status => Response::ok(status(app)),
     }

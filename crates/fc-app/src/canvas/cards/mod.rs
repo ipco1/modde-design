@@ -8,6 +8,7 @@
 mod audio;
 mod board;
 mod bookmark;
+mod card_text;
 mod comment;
 mod drawing;
 mod file;
@@ -29,6 +30,8 @@ mod todo;
 mod wall;
 
 pub use wall::{MIN_WALL_WIDTH, is_wall_item};
+pub use comment::selection_section as comment_selection_section;
+pub use page::word_label;
 /// An entry of a card's `ADD` slice.
 pub use super::menu::AddEntry;
 
@@ -159,7 +162,6 @@ pub enum DoubleClick {
 }
 
 /// One frame of editing a part of a card (`Card::edit_part`).
-#[expect(dead_code, reason = "read by the cards that edit their parts (to-do, table, kanban) once they are built")]
 pub struct PartEdit<'a> {
     pub item: &'a Item,
     pub board: BoardId,

@@ -29,6 +29,7 @@ mod tests;
 
 pub use camera::Camera;
 pub use create::{PathEnd, finish_pen};
+pub use paint::cover_uv;
 
 use crate::app::FrankApp;
 use crate::shortcuts::{Binding, Keys, Scope};
