@@ -1,19 +1,32 @@
-//! Right-hand inspector: content, style, transform (+ keyframe toggles).
+//! Right-hand inspector: content, style, transform (+ keyframe toggles), the item's common fields (lock, synced
+//! copy, caption), its actions and who made it.
 //!
 //! MCP parity: widgets never bind to model fields. Each widget edits a local copy of the
 //! current value (read fresh every frame) and, when it changes, the panel emits the matching
 //! `fc_core::Command` through `app.dispatch`. `apply` is synchronous, so the next frame reads
 //! back what the user typed; undo steps are still only committed when the user is at rest.
 //!
-//! The Content section, and whether Style shows a text colour and Transform shows W and H, come from the item's
-//! card (`canvas::cards`), so a new item kind brings its own inspector content in its card file.
+//! The item panel is a list of sections, one function each, that push their commands into one list applied at the
+//! end of the frame. The Content section, and whether Style shows a text colour and Transform shows W and H, come
+//! from the item's card (`canvas::cards`), so a new item kind brings its own inspector content in its card file.
 
 use crate::app::FrankApp;
 use crate::canvas::{self, cards};
+use crate::clipboard;
 use crate::theme;
 use eframe::egui::{self, RichText};
+use fc_core::author::{Author, unix_ms_now};
 use fc_core::command::{self, Order};
-use fc_core::{BoardId, Command, Id, ItemKind, Prop, Rgba, v2};
+use fc_core::items::{ItemsCommand, ItemsLock};
+use fc_core::ids::PersonId;
+use fc_core::{BoardId, Command, Id, Item, ItemKind, Prop, Rgba, v2};
+
+const MS_PER_MINUTE: u64 = 60_000;
+const MS_PER_HOUR: u64 = 60 * MS_PER_MINUTE;
+const MS_PER_DAY: u64 = 24 * MS_PER_HOUR;
+/// Older changes show a date instead of "3 days ago".
+const RELATIVE_DAYS: u64 = 7;
+const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -23,15 +36,7 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
         } else if let Some(id) = app.sel.single() {
             item_panel(app, ui, id);
         } else if !app.sel.items.is_empty() {
-            ui.heading(format!("{} items", app.sel.items.len()));
-            ui.horizontal(|ui| {
-                if ui.button("Duplicate").clicked() {
-                    app.duplicate_selection();
-                }
-                if ui.button("Delete").clicked() {
-                    app.delete_selection();
-                }
-            });
+            selection_panel(app, ui);
         } else {
             board_panel(app, ui);
         }
@@ -65,6 +70,26 @@ fn board_panel(app: &mut FrankApp, ui: &mut egui::Ui) {
     ui.label(
         "Space play/pause · Home rewind · F fit · Del delete\nCtrl+D duplicate · Ctrl+Z/Ctrl+Shift+Z undo/redo\nCtrl+S save · Ctrl+O open · Middle-drag pan · Ctrl+scroll zoom",
     );
+    ui.label(
+        "Ctrl+C/X/V copy, cut, paste · Ctrl+Alt+V paste style\nCtrl+Shift+L lock · Ctrl+Shift+↑/↓ bring forward, send backward",
+    );
+}
+
+/// Several items selected: the actions that apply to all of them.
+fn selection_panel(app: &mut FrankApp, ui: &mut egui::Ui) {
+    ui.heading(format!("{} items", app.sel.items.len()));
+    let is_all_locked = app.sel.items.iter().all(|id| clipboard::is_locked(app, *id));
+    ui.horizontal(|ui| {
+        if ui.button("Duplicate").clicked() {
+            clipboard::duplicate_selection(app);
+        }
+        if ui.button(if is_all_locked { "Unlock" } else { "Lock" }).clicked() {
+            clipboard::toggle_lock(app);
+        }
+        if ui.button(RichText::new("Delete").color(theme::BLOOD)).clicked() {
+            clipboard::delete_selection(app);
+        }
+    });
 }
 
 fn link_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
@@ -94,22 +119,49 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
     // A copy of the item as it is now: widgets edit locals and emit commands, never the model.
     let Some(item) = app.doc.item(id).cloned() else { return };
     let board = app.current;
-    let card = cards::card(&item.kind);
     let mut cmds: Vec<Command> = Vec::new();
 
+    header_section(ui, &item, board, &mut cmds);
+    content_section(ui, &item, board, &mut cmds);
+    style_section(ui, &item, board, &mut cmds);
+    transform_section(app, ui, &item, board, &mut cmds);
+    if let ItemKind::Scene { .. } = item.kind {
+        choices_section(app, ui, &item, board, &mut cmds);
+    }
+    item_fields_section(ui, &item, board, &mut cmds);
+
+    // Apply this frame's edits before the actions so they act on the edited item.
+    for cmd in cmds {
+        canvas::emit(app, cmd);
+    }
+    actions_section(app, ui, &item);
+    authorship_section(app, ui, &item);
+}
+
+/// The kind and the layer name.
+fn header_section(ui: &mut egui::Ui, item: &Item, board: BoardId, cmds: &mut Vec<Command>) {
     ui.horizontal(|ui| {
         ui.label(RichText::new(item.kind.label()).color(theme::PUMPKIN).strong());
         let is_board = matches!(item.kind, ItemKind::BoardRef { .. });
-        if let Some(name) = name_field(ui, id, &item.name, is_board) {
-            cmds.push(Command::ItemUpdate(command::ItemUpdate { name: Some(name), ..cards::update(board, id) }));
+        if let Some(name) = name_field(ui, item.id, &item.name, is_board) {
+            cmds.push(Command::ItemUpdate(command::ItemUpdate { name: Some(name), ..cards::update(board, item.id) }));
         }
     });
     ui.add_space(6.0);
+}
 
+/// What the item's card shows in its Content section.
+fn content_section(ui: &mut egui::Ui, item: &Item, board: BoardId, cmds: &mut Vec<Command>) {
+    let card = cards::card(&item.kind);
     egui::CollapsingHeader::new("Content").default_open(true).show(ui, |ui| {
-        card.inspector(ui, &item, board, &mut cmds);
+        card.inspector(ui, item, board, cmds);
     });
+}
 
+/// Fill, stroke and, for cards with text, the text colour.
+fn style_section(ui: &mut egui::Ui, item: &Item, board: BoardId, cmds: &mut Vec<Command>) {
+    let id = item.id;
+    let has_text_color = cards::card(&item.kind).has_text_color();
     egui::CollapsingHeader::new("Style").default_open(true).show(ui, |ui| {
         let (mut fill, mut stroke, mut width, mut text) =
             (item.style.fill.0, item.style.stroke.0, item.style.stroke_width, item.style.text_color.0);
@@ -129,7 +181,7 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
                 }
             });
             ui.end_row();
-            if card.has_text_color() {
+            if has_text_color {
                 ui.label("Text");
                 if ui.color_edit_button_srgba_unmultiplied(&mut text).changed() {
                     cmds.push(Command::ItemStyle(command::ItemStyle { text_color: Some(Rgba(text)), ..style(board, id) }));
@@ -138,9 +190,14 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
             }
         });
     });
+}
 
+/// Size (when the card allows it) and the animatable properties with their keyframe toggles.
+fn transform_section(app: &FrankApp, ui: &mut egui::Ui, item: &Item, board: BoardId, cmds: &mut Vec<Command>) {
+    let id = item.id;
+    let is_size_editable = cards::card(&item.kind).is_size_editable();
     egui::CollapsingHeader::new("Transform").default_open(true).show(ui, |ui| {
-        if card.is_size_editable() {
+        if is_size_editable {
             let mut size = item.transform.size;
             ui.horizontal(|ui| {
                 ui.label("W");
@@ -155,59 +212,154 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
         ui.label(RichText::new("◆ = keyframe at playhead").small().color(theme::TEXT_DIM));
         egui::Grid::new("transform").num_columns(3).spacing([8.0, 4.0]).show(ui, |ui| {
             for prop in Prop::ALL {
-                prop_row(app, ui, id, prop, &mut cmds);
+                prop_row(app, ui, id, prop, cmds);
                 ui.end_row();
             }
         });
     });
+}
 
-    if let ItemKind::Scene { .. } = item.kind {
-        egui::CollapsingHeader::new("Choices").default_open(true).show(ui, |ui| {
-            let choices: Vec<(Id, String, String)> = app
-                .doc
-                .outgoing(id)
-                .map(|l| (l.id, l.label.clone(), l.to.item_id().and_then(|to| app.doc.item(to)).map(|i| i.name.clone()).unwrap_or_default()))
-                .collect();
-            if choices.is_empty() {
-                ui.label(RichText::new("Use Connect (C) or the green + handle to add choices.").color(theme::TEXT_DIM));
-            }
-            for (link, mut label, target) in choices {
-                ui.horizontal(|ui| {
-                    if ui.add(egui::TextEdit::singleline(&mut label).hint_text("choice text").desired_width(130.0)).changed() {
-                        cmds.push(Command::LinkUpdate(command::LinkUpdate { board, link, label }));
-                    }
-                    ui.label(format!("➡ {target}"));
-                    if ui.small_button("🗑").clicked() {
-                        cmds.push(Command::LinkDelete(command::LinkDelete { board, link }));
-                    }
-                });
-            }
-        });
-    }
+/// A scene's outgoing links as story choices.
+fn choices_section(app: &FrankApp, ui: &mut egui::Ui, item: &Item, board: BoardId, cmds: &mut Vec<Command>) {
+    egui::CollapsingHeader::new("Choices").default_open(true).show(ui, |ui| {
+        let choices: Vec<(Id, String, String)> = app
+            .doc
+            .outgoing(item.id)
+            .map(|l| (l.id, l.label.clone(), l.to.item_id().and_then(|to| app.doc.item(to)).map(|i| i.name.clone()).unwrap_or_default()))
+            .collect();
+        if choices.is_empty() {
+            ui.label(RichText::new("Use Connect (C) or the green + handle to add choices.").color(theme::TEXT_DIM));
+        }
+        for (link, mut label, target) in choices {
+            ui.horizontal(|ui| {
+                if ui.add(egui::TextEdit::singleline(&mut label).hint_text("choice text").desired_width(130.0)).changed() {
+                    cmds.push(Command::LinkUpdate(command::LinkUpdate { board, link, label }));
+                }
+                ui.label(format!("to {target}"));
+                if ui.small_button("Remove").clicked() {
+                    cmds.push(Command::LinkDelete(command::LinkDelete { board, link }));
+                }
+            });
+        }
+    });
+}
 
+/// The fields every item has: locked (DR4.8), synced copy (DR4.6) and caption.
+fn item_fields_section(ui: &mut egui::Ui, item: &Item, board: BoardId, cmds: &mut Vec<Command>) {
+    egui::CollapsingHeader::new("Item").default_open(true).show(ui, |ui| {
+        let mut is_locked = item.is_locked;
+        let lock_hint = "A locked item can't be moved, resized or deleted. Its content stays editable.";
+        if ui.checkbox(&mut is_locked, "Locked").on_hover_text(lock_hint).changed() {
+            let lock = ItemsLock { board, items: vec![item.id], is_locked };
+            cmds.push(Command::Items(ItemsCommand::Lock(lock)));
+        }
+        if item.synced.is_some() {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Synced copy").color(theme::TEXT_2));
+                if ui.small_button("Break sync").clicked() {
+                    let unsync = fc_core::items::ItemsUnsync { board, items: vec![item.id] };
+                    cmds.push(Command::Items(ItemsCommand::Unsync(unsync)));
+                }
+            });
+        }
+        let mut caption = item.caption.clone();
+        ui.label("Caption");
+        if ui.add(egui::TextEdit::singleline(&mut caption).hint_text("Text under the card")).changed() {
+            cmds.push(Command::ItemUpdate(command::ItemUpdate { caption: Some(caption), ..cards::update(board, item.id) }));
+        }
+    });
+}
+
+/// Layer order, duplicate, synced copy and delete.
+fn actions_section(app: &mut FrankApp, ui: &mut egui::Ui, item: &Item) {
     ui.add_space(8.0);
     ui.horizontal(|ui| {
-        if ui.button("⬆ Forward").clicked() {
-            cmds.push(Command::ItemsReorder(command::ItemsReorder { board, items: vec![id], to: Order::Forward }));
+        if ui.button("Bring forward").clicked() {
+            clipboard::reorder(app, Order::Forward);
         }
-        if ui.button("⬇ Back").clicked() {
-            cmds.push(Command::ItemsReorder(command::ItemsReorder { board, items: vec![id], to: Order::Backward }));
+        if ui.button("Send backward").clicked() {
+            clipboard::reorder(app, Order::Backward);
         }
     });
-
-    // Apply this frame's edits before Duplicate/Delete so they act on the edited item.
-    for cmd in cmds {
-        canvas::emit(app, cmd);
-    }
-
     ui.horizontal(|ui| {
         if ui.button("Duplicate").clicked() {
-            app.duplicate_selection();
+            clipboard::duplicate_selection(app);
         }
-        if ui.button(RichText::new("Delete").color(theme::BLOOD)).clicked() {
-            app.delete_selection();
+        if fc_core::items::sync::can_sync(&item.kind) && ui.button("Synced copy").clicked() {
+            clipboard::synced_copy_selection(app);
+        }
+        let delete = ui.add_enabled(!item.is_locked, egui::Button::new(RichText::new("Delete").color(theme::BLOOD)));
+        if delete.on_disabled_hover_text("Unlock it to delete it").clicked() {
+            clipboard::delete_selection(app);
         }
     });
+}
+
+fn authorship_section(app: &FrankApp, ui: &mut egui::Ui, item: &Item) {
+    let lines = authorship_lines(app, item);
+    if lines.is_empty() {
+        return;
+    }
+    ui.add_space(8.0);
+    for line in lines {
+        ui.label(RichText::new(line).small().color(theme::TEXT_2));
+    }
+}
+
+/// "Created by Me · 5 min ago" and, when someone changed it since, "Edited by Me via kiro · 22 Nov 2026" (DR4.16).
+/// Empty for items from files written before authorship was stored.
+pub fn authorship_lines(app: &FrankApp, item: &Item) -> Vec<String> {
+    let now_ms = unix_ms_now();
+    let mut lines = Vec::new();
+    if let Some(created) = &item.created {
+        lines.push(format!("Created by {} · {}", author_name(app, &created.by), when(created.at_ms, now_ms)));
+    }
+    if let Some(edited) = item.edited.as_ref().filter(|edited| item.created.as_ref() != Some(*edited)) {
+        lines.push(format!("Edited by {} · {}", author_name(app, &edited.by), when(edited.at_ms, now_ms)));
+    }
+    lines
+}
+
+/// The local person's name, with the agent's client for changes made through MCP.
+fn author_name(app: &FrankApp, author: &Author) -> String {
+    let local = app.ws.people.iter().find(|person| person.id == PersonId::LOCAL).map(|person| person.name.as_str());
+    let local = local.unwrap_or("Me");
+    match author {
+        Author::User => local.to_owned(),
+        Author::Agent { client } => format!("{local} via {client}"),
+    }
+}
+
+/// "just now", "5 min ago", "3 h ago", "2 days ago", then the date (UTC) for changes older than a week.
+fn when(at_ms: u64, now_ms: u64) -> String {
+    let age_ms = now_ms.saturating_sub(at_ms);
+    match age_ms {
+        age if age < MS_PER_MINUTE => "just now".to_owned(),
+        age if age < MS_PER_HOUR => format!("{} min ago", age / MS_PER_MINUTE),
+        age if age < MS_PER_DAY => format!("{} h ago", age / MS_PER_HOUR),
+        age if age < RELATIVE_DAYS * MS_PER_DAY => {
+            let days = age / MS_PER_DAY;
+            if days == 1 { "yesterday".to_owned() } else { format!("{days} days ago") }
+        }
+        _ => utc_date(at_ms),
+    }
+}
+
+/// "22 Nov 2026" for a time in milliseconds since the Unix epoch (UTC; the civil-from-days algorithm by Howard
+/// Hinnant).
+// ponytail: UTC, because the app has no time zone database; local dates come with one.
+fn utc_date(at_ms: u64) -> String {
+    let days = i64::try_from(at_ms / MS_PER_DAY).unwrap_or(i64::MAX) + 719_468;
+    let era = days.div_euclid(146_097);
+    let day_of_era = days.rem_euclid(146_097);
+    let year_of_era = (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_index = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_index + 2) / 5 + 1;
+    let month = if month_index < 10 { month_index + 3 } else { month_index - 9 };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    let month_name = usize::try_from(month - 1).ok().and_then(|index| MONTHS.get(index)).copied().unwrap_or("?");
+    format!("{day} {month_name} {year}")
 }
 
 /// The layer name field. Returns the new name when it should be dispatched.
@@ -279,5 +431,23 @@ fn prop_row(app: &FrankApp, ui: &mut egui::Ui, id: Id, prop: Prop, cmds: &mut Ve
         } else {
             Command::KeySet(command::KeySet { board, item: id, prop, time, value, ease: None })
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recent_changes_read_relative_and_old_ones_as_a_utc_date() {
+        let now_ms = 1_795_000_000_000;
+        assert_eq!(when(now_ms - 5_000, now_ms), "just now");
+        assert_eq!(when(now_ms - 5 * MS_PER_MINUTE, now_ms), "5 min ago");
+        assert_eq!(when(now_ms - 3 * MS_PER_HOUR, now_ms), "3 h ago");
+        assert_eq!(when(now_ms - MS_PER_DAY, now_ms), "yesterday");
+        assert_eq!(when(now_ms - 3 * MS_PER_DAY, now_ms), "3 days ago");
+        assert_eq!(utc_date(0), "1 Jan 1970");
+        assert_eq!(utc_date(1_795_305_600_000), "22 Nov 2026");
+        assert_eq!(utc_date(951_782_400_000), "29 Feb 2000");
     }
 }

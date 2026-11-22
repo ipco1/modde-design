@@ -20,6 +20,7 @@ pub const PEN_CLOSE_DISTANCE: f32 = 10.0;
 pub fn draw(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
     let hover = ui.input(|i| i.pointer.hover_pos());
     paint_selection(app, painter, rect);
+    super::lock_badge::paint(app, ui, painter, rect);
     handles::paint(app, painter, rect);
     if let Some(hover) = hover {
         paint_drag(app, painter, rect, hover);

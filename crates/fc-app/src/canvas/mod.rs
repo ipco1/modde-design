@@ -19,6 +19,7 @@ mod handles;
 mod hit;
 mod items;
 mod links;
+mod lock_badge;
 mod menu;
 mod overlays;
 mod paint;
