@@ -541,7 +541,7 @@ impl Command {
             File(c) => vec![c.item()],
             Swatch(c) => vec![c.item()],
             Font(c) => vec![c.item()],
-            Todo(c) => vec![c.item()],
+            Todo(c) => c.edited_items(),
             Table(c) => vec![c.item()],
             Kanban(c) => vec![c.item()],
             Drawing(c) => vec![c.item()],
