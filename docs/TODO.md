@@ -129,21 +129,29 @@ Status comes from reading the code, not from running the app.
 
 ### DR3 Canvas
 - [x] **DR3.1 Infinite canvas** (P0 · M+S), negative coordinates too; camera is local to each user
-  - [ ] Rule: draw and sync only items near the view; a spatial index (quadtree or R-tree) per board
-- [~] **DR3.2 Pan** (P0 · M+S): Hand tool, middle button, scroll and trackpad; [ ] Space+drag, scrollbars
+  - [x] Rule: draw only items near the view; a spatial index per board (`canvas/index.rs`, a uniform grid of world
+    cells rebuilt on `doc_revision`, used by hover hits, culling, link hits, minimap, scrollbars, guides).
+    [ ] "sync only near the view" is cloud / DR10
+- [x] **DR3.2 Pan** (P0 · M+S): Hand tool, middle button, scroll and trackpad, Space+drag, scrollbars
 - [x] **DR3.3 Zoom** (P0 · M+S)
-  - [x] DR3.3.1 Zoom in and out: Ctrl+scroll, zoom pill, limits 5 %–800 %; [ ] check pinch
-  - [x] DR3.3.2 Back to 100 % (click the zoom percentage)
+  - [x] DR3.3.1 Zoom in and out: Ctrl+scroll, pinch (egui's `zoom_delta`, tested with a synthetic `Zoom` event;
+    not tried on real trackpad hardware), zoom pill, limits 5 %–800 %
+  - [x] DR3.3.2 Back to 100 % (click the zoom percentage, Shift+0)
   - [x] DR3.3.3 Fit everything (Shift+1, zoom pill, `view_set fit`)
-  - [ ] DR3.3.4 Fit the selection
-- [ ] **DR3.4 Minimap** (P1 · S): item boxes only; click or drag moves the camera
-- [ ] **DR3.5 Grid and snap** (P1 · M+S)
-  - [ ] DR3.5.1 Dot grid, following the board setting (DR2.6.2)
-  - [ ] DR3.5.2 Snap when moving or resizing; a modifier turns it on while dragging (S)
-  - [ ] DR3.5.3 Smart guides to nearby edges and centres (P2, New)
-- [~] **DR3.6 Background menu** (P0 · M): new note, wall, board, folder, upload at that point; [ ] select all, change
-  background, file placeholder
-- [x] **DR3.7 Double-click creates a note** (P0 · M), ready to type; [ ] a setting to turn it off (DR18)
+  - [x] DR3.3.4 Fit the selection (Shift+2, `view_set fit_selection`); [ ] a zoom-pill entry (toolbar is A4's)
+- [x] **DR3.4 Minimap** (P1 · S): item boxes only, top-right; click or drag moves the camera; toggle in the canvas
+  menu and `view_set minimap`
+- [x] **DR3.5 Grid and snap** (P1 · M+S)
+  - [x] DR3.5.1 Dot grid, following the board setting (DR2.6.2), with fewer dots when zoomed out
+  - [x] DR3.5.2 Snap when moving (top-left corner) or resizing (whole cells); Ctrl/⌘ while dragging inverts the
+    board setting
+  - [x] DR3.5.3 Smart guides to edges and centres of the items on screen, while moving and the grid doesn't snap;
+    [ ] guides while resizing
+- [x] **DR3.6 Background menu** (P0 · M): new note, wall, board, folder, upload at that point; select all, background
+  colour (and Default), upload placeholder (an empty file card), grid / snap / minimap / double-click toggles.
+  [ ] background image picker (DR2.6.1 UI is A2's; the canvas already draws an image background)
+- [x] **DR3.7 Double-click creates a note** (P0 · M), ready to type; the setting to turn it off is in the canvas menu
+  and `view_set double_click_creates_note` [ ] persisted with the app preferences (DR18)
 
 ### DR4 Item operations
 - [~] **DR4.1 Create items** (P0 · M+S): every path ends in the same Command (`item_create`)

@@ -6,8 +6,14 @@ Every model change still goes through `app.dispatch(Command)` (MCP parity skill)
 | File | What it does |
 |:--|:--|
 | `mod.rs` | `CanvasState` (camera, drag, pen, editor buffer), `Field`, the frame order in `show`, `emit` |
-| `camera.rs` | `Camera` (world ⇄ screen), scroll/zoom/middle-drag navigation, fit to board |
-| `hit.rs` | Which item, link or wall slot is under a point |
+| `camera.rs` | `Camera` (world ⇄ screen), scroll/pinch/zoom, middle-drag and Space+drag pan, fit board or selection |
+| `view.rs` | `ViewState` (`app.canvas.view`): board index, view preferences, fit-selection request, keys held this frame |
+| `index.rs` | `BoardIndex`: the open board's spatial grid, draw order and content bounds, rebuilt on `doc_revision` |
+| `hit.rs` | Which item, link or wall slot is under a point (`hit_at` and `link_at` go through the index) |
+| `grid.rs` | Board background (colour or image) and the dot grid |
+| `minimap.rs` | The minimap, top-right; click or drag moves the camera |
+| `scrollbars.rs` | Scrollbars along the right and bottom edges |
+| `view_menu.rs` | The context menu's background section (select all, placeholder, background, view toggles) |
 | `pointer.rs` | Cursor per tool, clicks, double-clicks, right-click |
 | `drag.rs` | `Drag` and its begin / update / end per kind of drag (move, marquee, resize, rotate, create, connect) |
 | `create.rs` | Creating items from tools and menus (`ItemCreate`, `BoardCreate`, `PathCreate`), the pen path |
@@ -17,10 +23,11 @@ Every model change still goes through `app.dispatch(Command)` (MCP parity skill)
 | `overlays.rs` | Selection outlines, drag previews, pen preview, empty-board hint |
 | `handles.rs` | Resize / rotate / connect handles (positions shared by drawing and grabbing) |
 | `editor.rs` | Inline text editor placed where the card says; routes `Field::Part` to the card's `edit_part` |
-| `snap.rs` | `snap_point` / `snap_size`, called by the move and resize drags (return their input until DR3) |
+| `snap.rs` | Grid snapping (`snap_item`, `snap_point`, `snap_size`) and smart guides (`guides`) |
 | `paint.rs` | Canvas palette, radii, fonts, `Geo` (local box → screen), card shadow |
 | `cards/` | One file per item kind, implementing the `Card` trait; `cards/mod.rs` has the dispatch |
-| `tests.rs` | Headless canvas tests: synthetic pointer and key events through `show` |
+| `tests.rs`, `view_tests.rs` | Headless canvas tests: synthetic pointer and key events through `show` |
+| `bench.rs` | Ignored frame-time measurement on a 1 380-item board (`-- --ignored --nocapture`) |
 
 ## Add an item kind
 
@@ -69,9 +76,18 @@ file's `ADD` slice instead; `cards::ADD_ENTRIES` collects them into the last sec
 
 ## Snap
 
-`snap.rs` is where grid and guide snapping go. The move drag snaps the first dragged item's center with
-`snap_point` and moves the rest of the selection by the same amount; the resize drag snaps the new size with
-`snap_size`.
+The move drag snaps the first dragged item with `snap::snap_item(app, item, center)` and moves the rest of the
+selection by the same amount; the resize drag snaps the new size with `snap_size`. With the board's grid snapping on
+(inverted by Ctrl/⌘ while dragging), the item's top-left corner lands on the grid; otherwise its edges and centre
+snap to the items on screen and `overlays.rs` draws the guides. `snap_point` snaps a bare point to the grid.
+
+## Per-frame work and the board index
+
+Anything that runs every frame over the board's items reads `app.canvas.view.index` instead of scanning
+`app.doc.items`: `items_in(area)` for what is near the view, `hit` for the item under a point, `draw_order`,
+`item_bounds`, `content_bounds`, `link_bounds`. The canvas refreshes it at the start of the frame and after pointer
+input. A command dispatched later in the frame makes it stale: check `index.is_fresh(..)` (as `items.rs` and
+`hit_at` do) before trusting indices into `doc.items`.
 
 ## Area state outside the canvas
 
