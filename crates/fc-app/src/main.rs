@@ -1,13 +1,18 @@
 //! Frankencanvas: Milanote + Storyflow + Pen + basic Motion, stitched onto one canvas.
 
 mod app;
+mod boards;
 mod breadcrumb;
 mod canvas;
+mod clipboard;
+mod color_picker;
+mod dashboard;
 mod demo;
 mod icons;
 mod import;
 mod inspector;
 mod media;
+mod page_editor;
 mod projects;
 mod remote;
 mod richtext;

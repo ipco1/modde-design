@@ -7,9 +7,19 @@
 use crate::app::FrankApp;
 use crate::icons::{self, Icon};
 use crate::projects::{BoardDrag, can_nest, icon_button, kind_icon, nest_board, semibold, tone, truncated};
-use eframe::egui::{self, Color32, FontId, Id, Popup, Rect, Sense, Stroke, StrokeKind, pos2, vec2};
+use crate::shortcuts::{Binding, Keys, Scope};
+use eframe::egui::{
+    self, Color32, FontId, Id, Key, KeyboardShortcut, Modifiers, Popup, Rect, Sense, Stroke, StrokeKind, pos2, vec2,
+};
 use fc_core::BoardId;
 use std::ops::Range;
+
+/// Alt+↑ opens the parent board.
+pub const BINDINGS: &[Binding] = &[Binding {
+    keys: Keys::Consume(&[KeyboardShortcut::new(Modifiers::ALT, Key::ArrowUp)]),
+    scope: Scope::Canvas,
+    run: FrankApp::go_up,
+}];
 
 const H: f32 = 28.0;
 const CRUMB_ICON: f32 = 14.0;

@@ -8,17 +8,35 @@
 //!   (see `.kiro/skills/mcp-parity/SKILL.md`). UI code must not mutate `doc`/`ws` directly.
 //! - Undo history is workspace-wide and per transaction (`fc_core::Journal`): the user's commands
 //!   join one gesture until the user is at rest; an agent's commands join its turn.
+//! - Each area keeps its UI state in its own `*State` struct, one field here (`projects_ui`,
+//!   `dashboard_ui`, ...), and has one entry the frame loop calls (`dashboard::show`, ...). An area
+//!   adds fields to its own struct, not to `FrankApp`.
 
 use crate::canvas::CanvasState;
 use crate::media::MediaCache;
+use crate::shortcuts::{Binding, Keys, Scope, command, command_shift};
 use crate::tool::Tool;
-use crate::{breadcrumb, canvas, demo, import, inspector, projects, remote, shortcuts, story, theme, toolbar};
-use eframe::egui;
+use crate::{
+    boards, breadcrumb, canvas, clipboard, dashboard, demo, import, inspector, page_editor, projects, remote,
+    shortcuts, story, theme, toolbar,
+};
+use eframe::egui::{self, Key};
 use fc_core::{
     Author, BoardId, Command, CommandError, Document, Id, Journal, Outcome, Stamp, TransactionKey, Workspace, command,
     project,
 };
 use std::path::PathBuf;
+
+/// Save, undo and redo. Redo is also Ctrl+Y.
+pub const BINDINGS: &[Binding] = &[
+    Binding { keys: Keys::Consume(&[command(Key::S)]), scope: Scope::Always, run: FrankApp::save },
+    Binding {
+        keys: Keys::Consume(&[command_shift(Key::Z), command(Key::Y)]),
+        scope: Scope::Canvas,
+        run: FrankApp::redo,
+    },
+    Binding { keys: Keys::Consume(&[command(Key::Z)]), scope: Scope::Canvas, run: FrankApp::undo },
+];
 
 #[derive(Default)]
 pub struct Selection {
@@ -55,6 +73,14 @@ pub struct FrankApp {
     pub media: MediaCache,
     pub projects_ui: projects::ProjectsState,
     pub import_ui: import::ImportState,
+    #[expect(dead_code, reason = "empty until phase 2 fills the area; its entry reads it")]
+    pub dashboard_ui: dashboard::DashboardState,
+    #[expect(dead_code, reason = "empty until phase 2 fills the area; its entry reads it")]
+    pub boards_ui: boards::BoardsState,
+    #[expect(dead_code, reason = "empty until phase 2 fills the area; its entry reads it")]
+    pub clipboard_ui: clipboard::ClipboardState,
+    #[expect(dead_code, reason = "empty until phase 2 fills the area; its entry reads it")]
+    pub page_editor_ui: page_editor::PageEditorState,
     pub show_inspector: bool,
     pub show_projects: bool,
     /// Animation clock (kept for animated props; the Motion timeline UI is parked).
@@ -93,6 +119,10 @@ impl FrankApp {
             canvas: CanvasState::default(),
             projects_ui: projects::ProjectsState::default(),
             import_ui: import::ImportState::default(),
+            dashboard_ui: dashboard::DashboardState::default(),
+            boards_ui: boards::BoardsState::default(),
+            clipboard_ui: clipboard::ClipboardState::default(),
+            page_editor_ui: page_editor::PageEditorState::default(),
             show_inspector: false,
             show_projects: true,
             time: 0.0,
@@ -298,6 +328,7 @@ impl eframe::App for FrankApp {
         // Canvas colour behind the floating islands (no dark strips in the panel margins).
         ui.painter().rect_filled(ui.max_rect(), 0.0, theme::CANVAS_BG);
         shortcuts::handle(self, &ctx);
+        clipboard::handle(self, &ctx);
         import::handle_os_drops(self, &ctx);
         import::poll(self, &ctx);
         remote::poll(self, &ctx);
@@ -325,6 +356,9 @@ impl eframe::App for FrankApp {
         });
 
         story::window(self, &ctx);
+        dashboard::show(self, &ctx);
+        boards::show(self, &ctx);
+        page_editor::show(self, &ctx);
         self.media.end_frame();
         self.at_rest(&ctx);
     }

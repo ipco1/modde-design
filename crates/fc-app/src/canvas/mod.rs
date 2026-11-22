@@ -30,13 +30,22 @@ pub use camera::Camera;
 pub use create::{PathEnd, finish_pen};
 
 use crate::app::FrankApp;
+use crate::shortcuts::{Binding, Keys, Scope};
+use crate::tool::Tool;
 use drag::Drag;
-use eframe::egui::{self, Pos2, Rect, Sense, vec2};
+use eframe::egui::{self, Key, Pos2, Rect, Sense, vec2};
 use fc_core::{BoardId, Command, Id, PathPoint, V2};
 use std::collections::{HashMap, HashSet};
 
 /// Startup frames during which the camera keeps fitting the board, while the window settles to its real size.
 const STARTUP_FIT_FRAMES: u8 = 10;
+
+/// Canvas keys. Escape comes before Enter, so pressing both ends a pen path without also clearing the selection.
+pub const BINDINGS: &[Binding] = &[
+    Binding { keys: Keys::Pressed(&[Key::Escape]), scope: Scope::Canvas, run: escape },
+    Binding { keys: Keys::Pressed(&[Key::Enter]), scope: Scope::Canvas, run: enter },
+    Binding { keys: Keys::Shift(Key::Num1), scope: Scope::Canvas, run: |app| app.canvas.fit_requested = true },
+];
 
 /// Which text field of an item is being edited inline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,6 +154,27 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     overlays::draw(app, ui, &painter, rect);
     editor::show(app, ui, rect);
     overlays::empty_hint(app, &painter, rect);
+}
+
+/// Escape: ends the pen path in progress, or else clears the selection and goes back to the Select tool.
+fn escape(app: &mut FrankApp) {
+    if is_drawing_a_path(app) {
+        finish_pen(app, PathEnd::Open);
+    } else {
+        app.sel.clear();
+        app.set_tool(Tool::Select);
+    }
+}
+
+/// Enter: ends the pen path in progress.
+fn enter(app: &mut FrankApp) {
+    if is_drawing_a_path(app) {
+        finish_pen(app, PathEnd::Open);
+    }
+}
+
+fn is_drawing_a_path(app: &FrankApp) -> bool {
+    app.tool == Tool::Pen && !app.canvas.pen.is_empty()
 }
 
 /// Dispatches a command whose outcome the canvas doesn't need. A refusal is not lost: `FrankApp::dispatch` puts
