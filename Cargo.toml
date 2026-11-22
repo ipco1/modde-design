@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/fc-core", "crates/fc-app", "crates/fc-mcp"]
+members = ["crates/fc-core", "crates/fc-app", "crates/fc-mcp", "crates/fc-net"]
 # Plain `cargo run` opens the canvas. fc-mcp is started by the user's harness, not by hand, and talks to the
 # running app over `<project>/.frankencanvas.sock`. Use `--workspace` to build, test or lint every crate.
 default-members = ["crates/fc-app"]
@@ -12,6 +12,7 @@ license = "AGPL-3.0-only"
 
 [workspace.dependencies]
 fc-core = { path = "crates/fc-core" }
+fc-net = { path = "crates/fc-net" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 schemars = "1"
