@@ -75,9 +75,9 @@ impl Card for WallCard {
         WALL_RADIUS
     }
 
-    fn double_click(&self, _item: &Item, local_y: f32, _height: f32) -> DoubleClick {
+    fn double_click(&self, _item: &Item, local: V2, _size: V2) -> DoubleClick {
         // Double-click inside a wall adds a note to it (Milanote column behaviour).
-        if local_y < wall::HEADER { DoubleClick::Edit(Field::Title) } else { DoubleClick::AddNote }
+        if local.y < wall::HEADER { DoubleClick::Edit(Field::Title) } else { DoubleClick::AddNote }
     }
 
     fn editor(&self, item: &Item, _field: Field, size: V2) -> Option<EditorSpec> {

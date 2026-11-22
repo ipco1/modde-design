@@ -60,8 +60,8 @@ impl Card for SceneCard {
         CARD_RADIUS
     }
 
-    fn double_click(&self, _item: &Item, local_y: f32, _height: f32) -> DoubleClick {
-        if local_y < SCENE_HEADER { DoubleClick::Edit(Field::Title) } else { DoubleClick::Edit(Field::Main) }
+    fn double_click(&self, _item: &Item, local: V2, _size: V2) -> DoubleClick {
+        if local.y < SCENE_HEADER { DoubleClick::Edit(Field::Title) } else { DoubleClick::Edit(Field::Main) }
     }
 
     fn editor(&self, item: &Item, field: Field, size: V2) -> Option<EditorSpec> {
@@ -76,6 +76,7 @@ impl Card for SceneCard {
                 is_multiline: false,
                 is_strong: false,
             },
+            Field::Part(_) => return None,
             Field::Main => {
                 let top = SCENE_HEADER + BODY_GAP;
                 EditorSpec {

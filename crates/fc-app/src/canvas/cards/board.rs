@@ -40,10 +40,10 @@ impl Card for BoardCard {
         CARD_RADIUS
     }
 
-    fn double_click(&self, item: &Item, local_y: f32, height: f32) -> DoubleClick {
+    fn double_click(&self, item: &Item, local: V2, size: V2) -> DoubleClick {
         let ItemKind::BoardRef { board } = item.kind else { return DoubleClick::Nothing };
         // The name row renames; the rest of the card opens the board.
-        if local_y > height - BOARD_ROW_HEIGHT {
+        if local.y > size.y - BOARD_ROW_HEIGHT {
             DoubleClick::Edit(Field::Title)
         } else {
             DoubleClick::OpenBoard(board)

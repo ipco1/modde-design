@@ -33,7 +33,7 @@ impl Card for TextCard {
         if (size - view.transform.size).length() > 0.5 { Some(size) } else { None }
     }
 
-    fn double_click(&self, _item: &Item, _local_y: f32, _height: f32) -> DoubleClick {
+    fn double_click(&self, _item: &Item, _local: V2, _size: V2) -> DoubleClick {
         DoubleClick::Edit(Field::Main)
     }
 

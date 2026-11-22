@@ -52,6 +52,17 @@ pub const BINDINGS: &[Binding] = &[
 pub enum Field {
     Main,
     Title,
+    /// A part inside the card that its card file edits itself (`Card::edit_part`): a task, a ticket, a cell.
+    Part(Part),
+}
+
+/// A part of a card's content. The card decides what the numbers mean: `id` is usually the part's id (a task, a
+/// ticket, a row) and `aspect` which of its texts (a cell's column id, a ticket's title or description; 0 when the
+/// part has one text).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Part {
+    pub id: u64,
+    pub aspect: u64,
 }
 
 pub struct CanvasState {

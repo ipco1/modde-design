@@ -313,3 +313,13 @@ fn every_new_item_kind_draws_a_card_that_selects_and_moves() {
         assert!((moved.y - 400.0).abs() < 1.0, "{moved:?}");
     }
 }
+
+#[test]
+fn editing_a_part_the_card_does_not_have_ends_editing() {
+    let mut harness = Harness::new("part");
+    let note = harness.create(ItemKind::Note { text: "a".into() }, v2(0.0, 0.0), v2(220.0, 120.0));
+    let part = super::Part { id: 7, aspect: 0 };
+    harness.app.canvas.start_editing(note, Field::Part(part));
+    harness.frame(vec![]);
+    assert_eq!(harness.app.canvas.editing, None, "a note has no parts, so its card's edit_part says None");
+}

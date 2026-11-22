@@ -50,7 +50,7 @@ impl Card for NoteCard {
         CARD_RADIUS
     }
 
-    fn double_click(&self, _item: &Item, _local_y: f32, _height: f32) -> DoubleClick {
+    fn double_click(&self, _item: &Item, _local: V2, _size: V2) -> DoubleClick {
         DoubleClick::Edit(Field::Main)
     }
 

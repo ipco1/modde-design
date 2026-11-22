@@ -32,7 +32,7 @@ pub use wall::{MIN_WALL_WIDTH, is_wall_item};
 /// An entry of a card's `ADD` slice.
 pub use super::menu::AddEntry;
 
-use super::Field;
+use super::{Field, Part};
 use super::camera::Camera;
 use super::editor::EditorSpec;
 use super::paint::{Fonts, Geo};
@@ -102,14 +102,22 @@ pub trait Card {
         0.0
     }
 
-    /// What a double-click with the Select tool does. `local_y` is measured from the card's top edge and
-    /// `height` is the card's height, both in world units.
-    fn double_click(&self, _item: &Item, _local_y: f32, _height: f32) -> DoubleClick {
+    /// What a double-click with the Select tool does. `local` is the clicked point from the card's top-left
+    /// corner and `size` the card's size, both in world units.
+    fn double_click(&self, _item: &Item, _local: V2, _size: V2) -> DoubleClick {
         DoubleClick::Nothing
     }
 
     /// The inline editor for `field` of a card of `size` (world units), or `None` when the card has no such field.
     fn editor(&self, _item: &Item, _field: Field, _size: V2) -> Option<EditorSpec> {
+        None
+    }
+
+    /// Edits one part of the card in place (`Field::Part`, started by `DoubleClick::Edit`). The card shows its own
+    /// widget inside `edit.card` (a `richtext::editor::RichEditor` for rich text, or a `TextEdit`) and pushes a
+    /// command for each change. Returns the widget's response, so the canvas focuses it when editing starts and
+    /// ends editing when it loses focus. `None` when the card has no such part, which ends editing.
+    fn edit_part(&self, _ui: &mut egui::Ui, _edit: PartEdit<'_>) -> Option<egui::Response> {
         None
     }
 
@@ -148,6 +156,23 @@ pub enum DoubleClick {
     OpenBoard(BoardId),
     /// Add a note at the click point (inside a wall, it stacks there).
     AddNote,
+}
+
+/// One frame of editing a part of a card (`Card::edit_part`).
+#[expect(dead_code, reason = "read by the cards that edit their parts (to-do, table, kanban) once they are built")]
+pub struct PartEdit<'a> {
+    pub item: &'a Item,
+    pub board: BoardId,
+    pub part: Part,
+    /// The card's box on screen (before rotation).
+    pub card: Rect,
+    /// Screen points per world unit (the zoom times the item's scale).
+    pub scale: f32,
+    /// The text being edited, kept between frames. Fill it from the part when `is_loaded` is false.
+    pub buffer: &'a mut String,
+    pub is_loaded: bool,
+    /// Commands for this frame's changes. The canvas dispatches them after `edit_part` returns.
+    pub commands: &'a mut Vec<Command>,
 }
 
 /// What every card can read and write while the frame paints items.

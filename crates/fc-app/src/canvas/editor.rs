@@ -3,13 +3,18 @@
 //!
 //! The editor works on `CanvasState::edit_buf`. Changes reach the model as `ItemUpdate` commands: per keystroke
 //! for content, and on commit for board names (Escape drops a board rename).
+//!
+//! A part inside a card (`Field::Part`: a task, a ticket, a cell) is edited by its card instead
+//! (`Card::edit_part`), with its own widget and commands; this module gives it the place, the buffer and the
+//! focus, and ends editing when the widget loses focus.
 
-use super::{cards, emit};
+use super::cards::PartEdit;
+use super::{Field, Part, cards, emit};
 use crate::app::FrankApp;
 use crate::canvas::paint::Fonts;
 use crate::theme::{color, vec};
 use eframe::egui::{self, Rect, Vec2};
-use fc_core::{Command, command};
+use fc_core::{Command, Id, command};
 
 /// The item field the inline editor writes to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,6 +52,10 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui, rect: Rect) {
         stop_editing(app);
         return;
     };
+    if let Field::Part(part) = field {
+        show_part(app, ui, rect, id, part);
+        return;
+    }
     let transform = app.doc.transform_at(item, app.time);
     let Some(spec) = cards::card(&item.kind).editor(item, field, transform.size) else {
         stop_editing(app);
@@ -105,8 +114,47 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui, rect: Rect) {
     }
 }
 
+/// One frame of a card editing its own part. The card's commands are dispatched after it returns.
+fn show_part(app: &mut FrankApp, ui: &mut egui::Ui, rect: Rect, id: Id, part: Part) {
+    let Some(item) = app.doc.item(id) else {
+        stop_editing(app);
+        return;
+    };
+    let cam = app.canvas.cam;
+    let transform = app.doc.transform_at(item, app.time);
+    let scale = cam.zoom * transform.scale;
+    let card = Rect::from_center_size(cam.to_screen(rect, transform.pos), vec(transform.size) * scale);
+    let field = Field::Part(part);
+    let mut commands = Vec::new();
+    let edit = PartEdit {
+        item,
+        board: app.current,
+        part,
+        card,
+        scale,
+        buffer: &mut app.canvas.edit_buf,
+        is_loaded: app.canvas.edit_loaded == Some((id, field)),
+        commands: &mut commands,
+    };
+    let response = cards::card(&item.kind).edit_part(ui, edit);
+    app.canvas.edit_loaded = Some((id, field));
+    for cmd in commands {
+        emit(app, cmd);
+    }
+    let Some(response) = response else {
+        stop_editing(app);
+        return;
+    };
+    if app.canvas.focus_edit {
+        response.request_focus();
+        app.canvas.focus_edit = false;
+    } else if !response.has_focus() {
+        stop_editing(app);
+    }
+}
+
 /// Writes one keystroke's text to the model. Board names wait for the commit instead.
-fn send_edit(app: &mut FrankApp, id: fc_core::Id, target: EditTarget, text: &str) {
+fn send_edit(app: &mut FrankApp, id: Id, target: EditTarget, text: &str) {
     let mut cmd = command::ItemUpdate { board: app.current, item: id, ..Default::default() };
     match target {
         EditTarget::Text => cmd.text = Some(text.to_owned()),
