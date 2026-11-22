@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 /// File name inside `<project>/assets/`, e.g. `3f9a…c1.png` (content hash + extension).
 pub type AssetId = String;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum MediaKind {
     Image,
     Gif,

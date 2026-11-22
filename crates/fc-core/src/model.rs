@@ -11,7 +11,7 @@ pub type Id = u64;
 
 pub const FILE_VERSION: u32 = 1;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Rgba(pub [u8; 4]);
 
 impl Rgba {
@@ -21,7 +21,7 @@ impl Rgba {
     pub const TRANSPARENT: Rgba = Rgba([0, 0, 0, 0]);
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Transform {
     /// Center of the item in world space.
     pub pos: V2,
@@ -83,7 +83,7 @@ impl Transform {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Style {
     pub fill: Rgba,
     pub stroke: Rgba,
@@ -93,13 +93,13 @@ pub struct Style {
 
 /// A path anchor. `handle` is the outgoing bezier handle relative to `p`;
 /// the incoming handle mirrors it (smooth point). Zero handle = corner point.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PathPoint {
     pub p: V2,
     pub handle: V2,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum ItemKind {
     /// Milanote-style sticky card.
     Note { text: String },
@@ -186,7 +186,7 @@ impl ItemKind {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Item {
     pub id: Id,
     pub name: String,
@@ -229,7 +229,7 @@ impl Item {
 }
 
 /// A connection between two items: a Storyflow choice or a Milanote arrow.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Link {
     pub id: Id,
     pub from: Id,

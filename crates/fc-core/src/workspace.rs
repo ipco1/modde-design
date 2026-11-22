@@ -17,7 +17,7 @@ pub const WORKSPACE_VERSION: u32 = 1;
 /// Size of the card that represents a child board on its parent's canvas.
 pub const BOARD_CARD_SIZE: V2 = v2(220.0, 168.0);
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum BoardKind {
     /// A canvas you open and arrange (Milanote board).
     #[default]

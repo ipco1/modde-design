@@ -4,11 +4,13 @@
 //! with tree guide lines and a card count per board (storyflow-so.md §2 "Sections").
 //!
 //! OWNER: agent `projects-nav` (this file + breadcrumb.rs).
-//! Use `app.ws_op(..)` for every workspace change and `app.open_board(id)` to navigate.
+//! Every workspace change is a `fc_core::Command` sent with `app.dispatch(..)` (MCP parity);
+//! navigate with `app.open_board(id)`.
 //!
 //! The current board's canvas lives in `app.doc` (its copy in `app.ws` is stale), so every
 //! read that needs a board's items goes through [`View`], which picks the right one.
 
+use fc_core::{Command, command};
 use crate::app::FrankApp;
 use crate::icons::{self, Icon};
 use eframe::egui::{
@@ -224,7 +226,7 @@ pub(crate) fn nest_board(app: &mut FrankApp, id: BoardId, into: BoardId) {
         return;
     }
     let at = View::of(app).doc_of(into).map(free_spot).unwrap_or(V2::ZERO);
-    if app.ws_op(|ws| ws.move_board(id, Some(into), at)) {
+    if app.dispatch(Command::BoardMove(command::BoardMove { board: id, parent: Some(into), at: Some(at) })).is_ok() {
         app.projects_ui.expanded.insert(into);
     }
 }
@@ -236,7 +238,8 @@ fn add_child(app: &mut FrankApp, parent: BoardId, kind: BoardKind) {
         BoardKind::Board => "Untitled board",
         BoardKind::Folder => "Untitled folder",
     };
-    if let Some(id) = app.ws_op(|ws| ws.add_child(parent, name, kind, at)) {
+    let cmd = Command::BoardCreate(command::BoardCreate { parent, name: name.into(), kind, at: Some(at), wall: None, index: None });
+    if let Some(id) = app.dispatch(cmd).ok().and_then(|o| o.boards.first().copied()) {
         app.projects_ui.expanded.insert(parent);
         app.projects_ui.filter.clear();
         start_rename(app, id);
@@ -244,7 +247,8 @@ fn add_child(app: &mut FrankApp, parent: BoardId, kind: BoardKind) {
 }
 
 fn new_project(app: &mut FrankApp) {
-    let id = app.ws_op(|ws| ws.add_project("Untitled project")); // ponytail: default name is mine.
+    // ponytail: default name is mine.
+    let Some(id) = app.dispatch(Command::ProjectCreate(command::ProjectCreate { name: "Untitled project".into() })).ok().and_then(|o| o.boards.first().copied()) else { return };
     app.open_board(id);
     app.projects_ui.filter.clear();
     start_rename(app, id);
@@ -266,7 +270,7 @@ fn commit_rename(app: &mut FrankApp, id: BoardId) {
     app.projects_ui.renaming = None;
     let unchanged = app.ws.board(id).is_none_or(|b| b.name == name);
     if !name.is_empty() && !unchanged {
-        app.ws_op(|ws| ws.rename(id, &name));
+        let _ = app.dispatch(Command::BoardRename(command::BoardRename { board: id, name }));
     }
 }
 
@@ -274,18 +278,8 @@ fn delete_board(app: &mut FrankApp, id: BoardId) {
     if app.ws.board(id).is_none() {
         return;
     }
-    // Leave the doomed subtree first, so `open_board` resets undo history for the new canvas
-    // (ws_op's own fallback switches boards without resetting it).
-    if app.ws.is_descendant(app.current, id) {
-        let parent = app.ws.board(id).and_then(|b| b.parent);
-        let fallback = parent.or_else(|| app.ws.projects.iter().copied().find(|p| *p != id));
-        let target = match fallback {
-            Some(f) => f,
-            None => app.ws_op(|ws| ws.add_project("Untitled project")),
-        };
-        app.open_board(target);
-    }
-    app.ws_op(|ws| ws.delete(id));
+    // `dispatch` leaves a deleted current board for its nearest surviving ancestor.
+    let _ = app.dispatch(Command::BoardDelete(command::BoardDelete { board: id }));
     let st = &mut app.projects_ui;
     st.expanded.retain(|b| app.ws.boards.contains_key(b));
     if st.renaming.is_some_and(|r| app.ws.board(r).is_none()) {
@@ -322,7 +316,7 @@ fn apply(app: &mut FrankApp, action: Action) {
         Action::NewChild(parent, kind) => add_child(app, parent, kind),
         Action::NewProject => new_project(app),
         Action::ToTop(id) => {
-            app.ws_op(|ws| ws.move_board(id, None, V2::ZERO));
+            let _ = app.dispatch(Command::BoardMove(command::BoardMove { board: id, parent: None, at: None }));
         }
         Action::Delete(id) => delete_board(app, id),
         Action::Nest(id, into) => nest_board(app, id, into),

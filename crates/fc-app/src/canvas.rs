@@ -4,6 +4,7 @@
 //! shadow, grey walls that stack cards, board cards with a thumbnail of the board inside.
 //! OWNER: agent `canvas-moodboard`.
 
+use fc_core::{Command, command};
 use crate::app::{FrankApp, Tool};
 use crate::icons::{self, Icon};
 use crate::media::MediaFrame;
@@ -704,9 +705,12 @@ fn add_board(app: &mut FrankApp, w: V2, kind: BoardKind) {
         BoardKind::Folder => "New folder",
     };
     app.tool = Tool::Select;
-    let Some(board) = app.ws_op(|ws| ws.add_child(parent, name, kind, w)) else { return };
-    let Some(card) = app.doc.items.iter().find(|i| i.kind == (ItemKind::BoardRef { board })).map(|i| i.id) else { return };
-    drop_into_wall_at(app, card, w);
+    let (wall, index) = match wall::wall_at(&app.doc, w, None) {
+        Some(wl) => (Some(wl), Some(wall::insertion_index(&app.doc, wl, w))),
+        None => (None, None),
+    };
+    let cmd = Command::BoardCreate(command::BoardCreate { parent, name: name.into(), kind, at: Some(w), wall, index });
+    let Some(&card) = app.dispatch(cmd).ok().and_then(|o| o.items.first().copied()).as_ref() else { return };
     app.sel.set(card);
     // ponytail: Milanote focuses the new board's name; I do the same (double-click the name row to rename later).
     app.canvas.start_editing(card, Field::Title);
@@ -1570,7 +1574,7 @@ fn inline_editor(app: &mut FrankApp, ui: &mut egui::Ui, rect: Rect) {
         if let Some(board) = board_ref {
             let name = app.doc.item(id).map(|i| i.name.trim().to_owned()).unwrap_or_default();
             let name = if name.is_empty() { "Untitled".to_owned() } else { name };
-            app.ws_op(|ws| ws.rename(board, &name));
+            let _ = app.dispatch(Command::BoardRename(command::BoardRename { board, name }));
         }
     }
 }

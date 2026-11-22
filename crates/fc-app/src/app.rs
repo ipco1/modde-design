@@ -4,14 +4,16 @@
 //! - `ws` holds every board. The board being shown is `current`.
 //! - While a board is shown, its `Document` lives in `self.doc` (taken out of `ws`),
 //!   so the canvas code can borrow it freely. `ws.boards[current].doc` is stale meanwhile.
-//! - Any `Workspace` operation must go through [`FrankApp::ws_op`] (puts the doc back first).
+//! - **MCP parity:** every user action is a `fc_core::Command` applied with [`FrankApp::dispatch`]
+//!   (see `.kiro/skills/mcp-parity/SKILL.md`). UI code must not mutate `doc`/`ws` directly.
+//! - Undo history is workspace-wide (`History<Workspace>`), committed when the user is at rest.
 
 use crate::canvas::CanvasState;
 use crate::icons::Icon;
 use crate::media::MediaCache;
 use crate::{breadcrumb, canvas, demo, import, inspector, projects, story, theme, toolbar};
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
-use fc_core::{BoardId, Document, History, Id, Workspace, project};
+use fc_core::{BoardId, Command, CommandError, Document, History, Id, Outcome, Workspace, command, project};
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,7 +76,7 @@ pub struct FrankApp {
     pub current: BoardId,
     /// The current board's canvas (see module docs).
     pub doc: Document,
-    pub history: History<Document>,
+    pub history: History<Workspace>,
     pub status: String,
     pub sel: Selection,
     pub tool: Tool,
@@ -104,7 +106,7 @@ impl FrankApp {
         let mut app = FrankApp {
             media: MediaCache::new(assets),
             root,
-            history: History::new(&Document::default()),
+            history: History::new(&Workspace::default()),
             doc: Document::default(),
             ws,
             current,
@@ -121,7 +123,10 @@ impl FrankApp {
             story: None,
             dirty_since_save: false,
         };
+        app.history.reset(&app.ws);
         app.take_doc();
+        // Normalize walls of files written by older builds (derived layout, not a user action).
+        fc_core::wall::layout(&mut app.doc);
         app
     }
 
@@ -129,8 +134,6 @@ impl FrankApp {
         if let Some(b) = self.ws.board_mut(self.current) {
             self.doc = std::mem::take(&mut b.doc);
         }
-        self.history.reset(&self.doc);
-        fc_core::wall::layout(&mut self.doc);
     }
 
     fn put_doc(&mut self) {
@@ -139,22 +142,48 @@ impl FrankApp {
         }
     }
 
-    /// Runs a workspace operation with the current doc put back in place.
-    pub fn ws_op<R>(&mut self, f: impl FnOnce(&mut Workspace) -> R) -> R {
+    /// Applies a user action. The single path that changes the model (UI and MCP live mode).
+    /// On error nothing changes and the message goes to the status line.
+    pub fn dispatch(&mut self, cmd: Command) -> Result<Outcome, CommandError> {
+        let path_before = self.ws.path(self.current);
         self.put_doc();
-        let r = f(&mut self.ws);
+        let r = command::apply(&mut self.ws, &cmd);
+        self.after_ws_change(&path_before);
+        match &r {
+            Ok(_) => self.dirty_since_save = true,
+            Err(e) => self.status = e.to_string(),
+        }
+        r
+    }
+
+    /// After the workspace changed under the current doc (command, undo, redo): re-take the current
+    /// doc, or leave a board that no longer exists for its nearest surviving ancestor.
+    fn after_ws_change(&mut self, path_before: &[BoardId]) {
         if self.ws.board(self.current).is_none() {
-            // Current board was deleted: fall back to the first project with a fresh history and camera.
-            self.current = self.ws.projects.first().copied().unwrap_or_else(|| self.ws.add_project("Untitled"));
+            let fallback = path_before.iter().rev().copied().find(|b| self.ws.board(*b).is_some());
+            let target = fallback.or_else(|| self.ws.projects.first().copied()).unwrap_or_else(|| self.ws.add_project("Untitled"));
+            self.current = target;
             self.take_doc();
             self.sel.clear();
+            self.story = None;
             self.canvas.editing = None;
-            self.canvas.restore_camera(self.current);
-        } else if let Some(b) = self.ws.board_mut(self.current) {
-            self.doc = std::mem::take(&mut b.doc);
+            self.canvas.pen.clear();
+            self.canvas.restore_camera(target);
+        } else {
+            self.take_doc();
         }
-        self.dirty_since_save = true;
-        r
+        let doc = &self.doc;
+        self.sel.items.retain(|id| doc.item(*id).is_some());
+        self.sel.link = self.sel.link.filter(|l| doc.links.iter().any(|x| x.id == *l));
+    }
+
+    /// Records an undo step now (each MCP live command is its own step).
+    pub fn commit_history(&mut self) {
+        self.put_doc();
+        if self.history.commit(&self.ws) {
+            self.dirty_since_save = true;
+        }
+        self.take_doc();
     }
 
     /// Switches the canvas to another board (keeps a camera per board).
@@ -166,6 +195,7 @@ impl FrankApp {
         self.put_doc();
         self.current = id;
         self.take_doc();
+        fc_core::wall::layout(&mut self.doc);
         self.sel.clear();
         self.story = None;
         self.canvas.editing = None;
@@ -200,49 +230,45 @@ impl FrankApp {
     }
 
     pub fn delete_selection(&mut self) {
+        let board = self.current;
         if let Some(link) = self.sel.link.take() {
-            self.doc.remove_link(link);
+            let _ = self.dispatch(Command::LinkDelete(command::LinkDelete { board, link }));
         }
-        let ids = std::mem::take(&mut self.sel.items);
-        // Deleting a board card deletes that board and everything inside it.
-        let boards: Vec<BoardId> = ids
-            .iter()
-            .filter_map(|id| match self.doc.item(*id).map(|i| &i.kind) {
-                Some(fc_core::ItemKind::BoardRef { board }) => Some(*board),
-                _ => None,
-            })
-            .collect();
-        self.doc.remove(&ids);
-        self.doc.items.iter_mut().filter(|i| i.parent.is_some_and(|p| ids.contains(&p))).for_each(|i| i.parent = None);
-        for b in boards {
-            self.ws_op(|ws| ws.delete(b));
+        let items = std::mem::take(&mut self.sel.items);
+        if !items.is_empty() {
+            // Deleting a board card deletes that board and everything inside it.
+            let _ = self.dispatch(Command::ItemsDelete(command::ItemsDelete { board, items }));
         }
-        fc_core::wall::layout(&mut self.doc);
     }
 
     pub fn duplicate_selection(&mut self) {
-        let ids = self.doc.duplicate(&self.sel.items, fc_core::v2(24.0, 24.0));
-        if !ids.is_empty() {
-            self.sel.items = ids;
+        let items = self.sel.items.clone();
+        if items.is_empty() {
+            return;
         }
-        fc_core::wall::layout(&mut self.doc);
+        if let Ok(out) = self.dispatch(Command::ItemsDuplicate(command::ItemsDuplicate { board: self.current, items, offset: None }))
+            && !out.items.is_empty()
+        {
+            self.sel.items = out.items;
+        }
     }
 
     pub fn undo(&mut self) {
-        self.history.undo(&mut self.doc);
-        self.after_history_jump();
+        let path = self.ws.path(self.current);
+        self.put_doc();
+        self.history.undo(&mut self.ws);
+        self.after_ws_change(&path);
+        self.canvas.editing = None;
+        self.dirty_since_save = true;
     }
 
     pub fn redo(&mut self) {
-        self.history.redo(&mut self.doc);
-        self.after_history_jump();
-    }
-
-    fn after_history_jump(&mut self) {
-        let doc = &self.doc;
-        self.sel.items.retain(|id| doc.item(*id).is_some());
-        self.sel.link = self.sel.link.filter(|l| doc.links.iter().any(|x| x.id == *l));
+        let path = self.ws.path(self.current);
+        self.put_doc();
+        self.history.redo(&mut self.ws);
+        self.after_ws_change(&path);
         self.canvas.editing = None;
+        self.dirty_since_save = true;
     }
 
     pub fn set_tool(&mut self, tool: Tool) {
@@ -321,9 +347,7 @@ impl FrankApp {
         if busy {
             return;
         }
-        if self.history.commit(&self.doc) {
-            self.dirty_since_save = true;
-        }
+        self.commit_history();
         if self.dirty_since_save {
             self.save();
         }

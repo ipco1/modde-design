@@ -3,7 +3,7 @@
 use crate::model::Id;
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum Prop {
     X,
     Y,
@@ -27,7 +27,7 @@ impl Prop {
 }
 
 /// Easing applied on the segment that *starts* at a keyframe.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum Ease {
     Linear,
     #[default]
@@ -67,7 +67,7 @@ impl Ease {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Keyframe {
     pub time: f32,
     pub value: f32,
