@@ -20,6 +20,7 @@ use eframe::egui::{self, Color32, CornerRadius, Painter, Pos2, Rect, Vec2, epain
 use fc_core::kinds::image::{CAPTION_HEIGHT, card_height, shown_aspect};
 use fc_core::kinds::{Crop, ImageEdits};
 use fc_core::{AssetId, BoardId, Command, Item, ItemKind, MediaKind, V2, command, v2};
+use std::borrow::Cow;
 
 /// Caption text size (v3: 12 px text in the caption row).
 const CAPTION_FONT: f32 = 12.0;
@@ -176,13 +177,14 @@ impl Picture<'_> {
         self.edits.and_then(|edits| edits.crop)
     }
 
-    /// The media cache entry: the asset, or its adjusted pixels. Videos are never adjusted.
-    pub fn cache_key(&self) -> String {
+    /// The media cache entry: the asset, or its adjusted pixels. Videos are never adjusted. Borrowed when nothing
+    /// is adjusted, so the cards on screen don't allocate a key every frame.
+    pub fn cache_key(&self) -> Cow<'_, str> {
         let adjust = self.edits.map(|edits| edits.adjust).unwrap_or_default();
-        match self.media {
-            MediaKind::Video => self.asset.clone(),
-            MediaKind::Image | MediaKind::Gif => still::cache_key(self.asset, adjust),
+        if self.media == MediaKind::Video || adjust.is_neutral() {
+            return Cow::Borrowed(self.asset.as_str());
         }
+        Cow::Owned(still::cache_key(self.asset, adjust))
     }
 
     /// The current frame, decoded near `display_px` (the longest side it covers on screen, physical pixels).

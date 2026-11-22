@@ -120,6 +120,9 @@ It takes the same `mcpServers` block. Live mode needs Unix sockets, so on Window
 | `arrange_align` | Align the selection's left, center, right, top, middle or bottom |
 | `page_update`, `bookmark_update`, `map_update`, `file_update`, `swatch_update`, `font_update`, `audio_update` | Edit a page, link card, map, file card, swatch, font card or audio card |
 | `image_stack_create`, `image_stack_split` | Stack image cards into one, split a stack back |
+| `image_stack_reorder`, `image_stack_pull` | Move an image inside a stack (0 = top), take one out as a card |
+| `image_crop`, `image_adjust`, `image_replace`, `image_origin_set` | Crop (with a fixed ratio), brightness/contrast/saturation, put another file in a media card, set its credit. Crop and replace read the file's pixel size when you leave `source_size` out |
+| `image_info`, `project_images` | Read the file behind an image card or stack (absolute path, size, credit); list every image of a project once (the gallery) |
 | `todo_update`, `todo_task_add`, `todo_task_update`, `todo_task_delete`, `todo_task_move`, `todo_clear_done` | Edit a to-do list and its tasks |
 | `table_update`, `table_column_*` (add, update, delete, move), `table_row_*` (add, delete, move), `table_cell_set` | Edit a table |
 | `kanban_update`, `kanban_column_*` (add, update, delete, move), `kanban_ticket_*` (add, update, move, delete) | Edit a kanban |

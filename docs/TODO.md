@@ -229,19 +229,25 @@ Status comes from reading the code, not from running the app.
   - [ ] DR5.4.2 Edit what shows: hide image or text, change title or image (M+S)
   - [ ] DR5.4.3 Open in the browser
   - [~] DR5.4.4 YouTube/Vimeo URL → video: a bookmark gets an `embed` (F1); [ ] Google Maps URL → map
-- [~] **DR5.5 Image** (P0 · M+S): asset, caption field; [ ] crop, fixed ratio, origin with attribution
-  - [~] DR5.5.1 Add: upload, drag in, paste; [ ] from a URL, from an image bank (DR15.4)
-  - [ ] DR5.5.2 Project gallery to reuse uploaded images (P1, S). Files are already stored once by hash
-  - [ ] DR5.5.3 Large viewer with zoom, pan and caption
-  - [ ] DR5.5.4 Draw on top (DR5.17.6)
-  - [ ] DR5.5.5 Crop and adjust (P1)
-  - [ ] DR5.5.6 Remove background (P2)
-  - [ ] DR5.5.7 Download the original, replace the image, copy its address (M)
-  - [ ] DR5.5.8 SVG as a vector, sanitised first: no scripts, events or external references (P1, S)
-  - [ ] DR5.5.9 Attribution for image-bank pictures (M)
-  - [ ] Caption shown under the card (the field exists on every item; `item_update` edits it)
-- [~] **DR5.6 Image stack** (P1 · S): several images in one stacked card, opens as a gallery, can be split again:
-  `image_stack_create`, `image_stack_split` (F1); [ ] card, gallery
+- [x] **DR5.5 Image** (P0 · M+S): asset, caption, crop, fixed ratio, adjustments, origin with attribution
+  (`Item::image`, `kinds/image.rs`, `image_crop` / `image_adjust` / `image_replace` / `image_origin_set`)
+  - [~] DR5.5.1 Add: upload, drag in, paste, and SVG files; [ ] from a URL (A8), from an image bank (DR15.4; the
+    `image_bank` origin is ready for it)
+  - [x] DR5.5.2 Project gallery to reuse uploaded images: "Image from the project…" in the context menu and the
+    toolbar's More menu; `project_images` lists them, `item_create` places one
+  - [x] DR5.5.3 Large viewer with zoom, pan, caption and credit (double-click an image; UI-only, viewing only)
+  - [~] DR5.5.4 Draw on top: nothing image-side is needed, a drawing's `attached_to` names the image (DR5.17.6, A15)
+  - [x] DR5.5.5 Crop (free, original, 1:1, 4:5, 3:2, 16:9, 9:16) and adjust (brightness, contrast, saturation)
+  - [ ] DR5.5.6 Remove background (P2): skipped, no cheap local model; hook: a `cutout` asset would be a Replace
+  - [x] DR5.5.7 Download the original, replace the image, copy its path (menu, inspector, viewer; `image_info`)
+  - [x] DR5.5.8 SVG as a vector, sanitised on import (`fc-core/src/svg.rs`), rendered by resvg at the size on
+    screen up to 2048 px
+  - [x] DR5.5.9 Attribution: `ImageOrigin` (web address, image bank with author and page, video frame), shown as
+    "Photo by … on …" in the viewer and the inspector
+  - [x] Caption shown under the card; double-click the caption (or "Add caption") edits it in place
+- [x] **DR5.6 Image stack** (P1 · S): stacked card with a count badge, opens as a gallery grid in the viewer,
+  "Stack images" from a selection (stacks join), "Unstack", reorder ("Put on top") and take one out:
+  `image_stack_create`, `image_stack_split`, `image_stack_reorder`, `image_stack_pull`
 - [~] **DR5.7 File** (P0 · M+S): downloadable card with type icon, name and size: `ItemKind::File(Attachment)`,
   `file_update` (F1). [ ] card; import only accepts images, GIFs and videos today
   - [ ] DR5.7.1 PDF preview (P1, S)
