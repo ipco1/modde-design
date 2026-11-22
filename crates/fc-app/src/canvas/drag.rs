@@ -40,7 +40,8 @@ pub enum Drag {
 pub fn begin(app: &mut FrankApp, start: V2, screen_start: Pos2, rect: Rect, is_shift: bool) {
     app.canvas.drag = match app.tool {
         Tool::Hand => Drag::Pan,
-        Tool::Select => begin_select(app, start, screen_start, rect, is_shift),
+        // Draw mode's own pens took the pointer before; what reaches here is its Select tool.
+        Tool::Select | Tool::Draw => begin_select(app, start, screen_start, rect, is_shift),
         Tool::Rect | Tool::Ellipse => {
             let kind = shape_kind(app.tool);
             match create_item(app, kind, start, v2(1.0, 1.0), None) {

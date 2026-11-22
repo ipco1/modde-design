@@ -20,6 +20,8 @@ pub enum Tool {
     Rect,
     Ellipse,
     Pen,
+    /// Draw mode: pencil, highlighter, erasers (`canvas/draw_mode.rs`).
+    Draw,
 }
 
 /// Where a tool's button sits. The bar shows its groups in [`ToolGroup::BAR`] order, with a divider between them.
@@ -101,6 +103,14 @@ pub const TOOLS: &[ToolInfo] = &[
         name: "Connect",
         key: Key::C,
         hint: "Drag from one card to another.",
+        group: ToolGroup::Annotate,
+    },
+    ToolInfo {
+        tool: Tool::Draw,
+        icon: Icon::PencilSimple,
+        name: "Draw",
+        key: Key::D,
+        hint: "Draw freehand; Shift draws a straight line. Esc or Done ends the session.",
         group: ToolGroup::Annotate,
     },
     ToolInfo {

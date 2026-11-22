@@ -23,6 +23,7 @@ pub type SelectionSection = fn(&mut FrankApp, &mut egui::Ui) -> ControlFlow<()>;
 // One section per line, so features built in parallel add lines without touching each other's.
 const SELECTION_SECTIONS: &[SelectionSection] = &[
     open_board,
+    super::draw_mode::stick_section,
     duplicate,
     reorder,
     delete,

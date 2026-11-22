@@ -12,11 +12,14 @@
 
 mod camera;
 pub mod cards;
+mod connectors;
 mod create;
 mod drag;
+mod draw_mode;
 mod editor;
 mod handles;
 mod hit;
+mod ink;
 mod items;
 mod links;
 mod menu;
@@ -26,9 +29,12 @@ mod pointer;
 mod snap;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod draw_tests;
 
 pub use camera::Camera;
 pub use create::{PathEnd, finish_pen};
+pub use links::inspector as link_inspector;
 
 use crate::app::FrankApp;
 use crate::shortcuts::{Binding, Keys, Scope};
@@ -89,6 +95,10 @@ pub struct CanvasState {
     menu_world: V2,
     /// Media cards whose height was already matched to the file's aspect ratio (board, item).
     sized: HashSet<(BoardId, Id)>,
+    /// Draw mode: pens, the open session, the stroke in progress (DR5.17).
+    pub draw: draw_mode::DrawState,
+    /// The line being drawn from a card's side handle or edited by its handles (DR5.16).
+    connector: connectors::ConnectorState,
 }
 
 impl Default for CanvasState {
@@ -108,6 +118,8 @@ impl Default for CanvasState {
             cameras: Default::default(),
             menu_world: V2::ZERO,
             sized: HashSet::new(),
+            draw: draw_mode::DrawState::default(),
+            connector: connectors::ConnectorState::default(),
         }
     }
 }
@@ -164,8 +176,11 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     links::draw(app, &painter, rect);
     items::draw(app, ui, &painter, rect, hovered);
     overlays::draw(app, ui, &painter, rect);
+    connectors::paint(app, ui, &painter, rect);
+    draw_mode::paint(app, ui, &painter, rect);
     editor::show(app, ui, rect);
     overlays::empty_hint(app, &painter, rect);
+    draw_mode::bar(app, ui);
 }
 
 /// Escape: ends the pen path in progress, or else clears the selection and goes back to the Select tool.
