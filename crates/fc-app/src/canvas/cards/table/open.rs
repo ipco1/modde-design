@@ -251,7 +251,12 @@ pub fn edit(ui: &mut egui::Ui, edit: PartEdit<'_>, table: &Table) -> Option<Resp
         is_closing = handle_keys(ui, &frame, &mut state, edit.buffer, commands);
     }
     paint_overlay(ui, &anchor, &frame, &state);
+    let had_field = state.is_editing_cell || state.composer.is_some();
     let field = cell_editor::show(ui, &frame, &mut state, edit.buffer, commands);
+    if had_field && field.is_none() {
+        // The field closed (Enter, Tab, Escape): the keyboard goes back to the table.
+        anchor.request_focus();
+    }
     let popup = cell_editor::choices(&ctx, &frame, &state, commands);
     menu::show(&anchor, &frame, &mut state, edit.buffer, commands);
 
