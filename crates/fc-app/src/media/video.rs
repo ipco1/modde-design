@@ -212,6 +212,24 @@ impl Drop for VideoPlayer {
     }
 }
 
+/// The frame at `at_ms` as PNG bytes, at the video's own size, for "Grab frame" (DR5.8.3). Blocking: call off the
+/// UI thread. Same ffmpeg call as fc-mcp's `video_frame_grab`.
+pub fn frame_png(path: &Path, at_ms: u64) -> Result<Vec<u8>, String> {
+    let output = Command::new("ffmpeg")
+        .args(["-v", "error", "-nostdin", "-ss"])
+        .arg(format!("{:.3}", at_ms as f64 / 1000.0))
+        .arg("-i")
+        .arg(path)
+        .args(["-an", "-sn", "-dn", "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-"])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| spawn_error("ffmpeg", &e))?;
+    if output.stdout.is_empty() {
+        return Err(format!("no frame there: {}", first_line(&output.stderr)));
+    }
+    Ok(output.stdout)
+}
+
 /// Grabs one still (at ~10% of the duration) as a poster, scaled to fit `max_side`. Blocking: call off the UI thread.
 pub fn poster(path: &Path, max_side: u32) -> Result<egui::ColorImage, String> {
     let info = probe(path)?;

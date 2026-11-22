@@ -177,6 +177,8 @@ fn import_any(file: &MediaFile, assets_dir: &Path) -> Result<Imported, String> {
             let bytes = crate::base64::decode(base64)?;
             assets::import_any_bytes(assets_dir, &bytes, name)
         }
+        // ponytail: a web file goes through `url_add` or `media_import` (A8's downloads); file cards take local files.
+        MediaFile::Url { .. } => return Err("a URL is not a file here: use url_add or media_import".into()),
     };
     imported.map_err(|error| match error {
         AssetError::Unsupported(_) => "a folder, not a file".to_owned(),

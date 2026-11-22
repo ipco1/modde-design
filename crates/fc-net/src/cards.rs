@@ -126,6 +126,7 @@ pub fn download_media(assets_dir: &Path, url: &str) -> Result<(ImportedAsset, Or
     let imported = assets::import_bytes(assets_dir, &fetched.body, &hint, &name).map_err(|error| match error {
         AssetError::Unsupported(_) => CardFetchError::NotMedia(url.to_owned()),
         AssetError::Io(error) => CardFetchError::Asset(error.to_string()),
+        too_large @ AssetError::TooLarge { .. } => CardFetchError::Asset(too_large.to_string()),
     })?;
     Ok((imported, Origin::of_url(url)))
 }
