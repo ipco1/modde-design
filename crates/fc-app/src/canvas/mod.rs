@@ -10,25 +10,36 @@
 //!
 //! Where things live, and how to add a kind, a tool, a menu entry or an overlay: `README.md` next to this file.
 
+#[cfg(test)]
+mod bench;
 mod camera;
 pub mod cards;
 mod create;
 mod drag;
 mod editor;
+mod grid;
 mod handles;
 mod hit;
+mod index;
 mod items;
 mod links;
 mod menu;
+mod minimap;
 mod overlays;
 mod paint;
 mod pointer;
+mod scrollbars;
 mod snap;
 #[cfg(test)]
 mod tests;
+mod view;
+mod view_menu;
+#[cfg(test)]
+mod view_tests;
 
 pub use camera::Camera;
 pub use create::{PathEnd, finish_pen};
+pub use view::apply_view_set;
 
 use crate::app::FrankApp;
 use crate::shortcuts::{Binding, Keys, Scope};
@@ -46,6 +57,12 @@ pub const BINDINGS: &[Binding] = &[
     Binding { keys: Keys::Pressed(&[Key::Escape]), scope: Scope::Canvas, run: escape },
     Binding { keys: Keys::Pressed(&[Key::Enter]), scope: Scope::Canvas, run: enter },
     Binding { keys: Keys::Shift(Key::Num1), scope: Scope::Canvas, run: |app| app.canvas.fit_requested = true },
+    Binding {
+        keys: Keys::Shift(Key::Num2),
+        scope: Scope::Canvas,
+        run: |app| app.canvas.view.fit_selection_requested = true,
+    },
+    Binding { keys: Keys::Shift(Key::Num0), scope: Scope::Canvas, run: |app| app.canvas.set_zoom_centered(1.0) },
 ];
 
 /// Which text field of an item is being edited inline.
@@ -89,6 +106,8 @@ pub struct CanvasState {
     menu_world: V2,
     /// Media cards whose height was already matched to the file's aspect ratio (board, item).
     sized: HashSet<(BoardId, Id)>,
+    /// The board index, view preferences and view keys (DR3).
+    pub view: view::ViewState,
 }
 
 impl Default for CanvasState {
@@ -108,6 +127,7 @@ impl Default for CanvasState {
             cameras: Default::default(),
             menu_world: V2::ZERO,
             sized: HashSet::new(),
+            view: view::ViewState::default(),
         }
     }
 }
@@ -143,27 +163,38 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     let (response, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
     let rect = response.rect;
     app.canvas.rect = rect;
+    let is_tool_dragging = !matches!(app.canvas.drag, Drag::None);
+    view::begin_frame(app, ui, is_tool_dragging);
     if app.canvas.fit_requested || app.canvas.startup_frames > 0 {
         camera::fit(app, rect);
         app.canvas.fit_requested = false;
         app.canvas.startup_frames = app.canvas.startup_frames.saturating_sub(1);
     }
+    if app.canvas.view.fit_selection_requested {
+        camera::fit_selection(app, rect);
+        app.canvas.view.fit_selection_requested = false;
+    }
 
-    // Milanote has no dot grid; the board is a flat light grey.
-    painter.rect_filled(rect, 0.0, crate::theme::CANVAS_BG);
+    grid::paint(app, &painter, rect);
 
     camera::navigate(app, ui, &response, rect);
-    pointer::handle(app, ui, &response, rect);
+    // Space+drag pans instead of using the tool (`camera::navigate`).
+    if !app.canvas.view.is_space_panning {
+        pointer::handle(app, ui, &response, rect);
+    }
     menu::show(app, &response);
+    view::refresh_index(app);
 
     let hovered = response
         .hover_pos()
         .filter(|_| response.hovered())
-        .and_then(|pos| hit::hit(&app.doc, app.canvas.cam.to_world(rect, pos), app.time));
+        .and_then(|pos| hit::hit_at(app, app.canvas.cam.to_world(rect, pos)));
 
     links::draw(app, &painter, rect);
     items::draw(app, ui, &painter, rect, hovered);
     overlays::draw(app, ui, &painter, rect);
+    minimap::show(app, ui, rect);
+    scrollbars::show(app, ui, rect);
     editor::show(app, ui, rect);
     overlays::empty_hint(app, &painter, rect);
 }

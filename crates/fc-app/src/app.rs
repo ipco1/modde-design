@@ -66,6 +66,9 @@ pub struct FrankApp {
     /// The current board's canvas (see module docs).
     pub doc: Document,
     pub journal: Journal,
+    /// Bumped every time `doc` is (re)taken from the workspace, so after every command, undo, redo and board
+    /// switch. Caches of the open board (the canvas's spatial index) rebuild when it changes.
+    pub doc_revision: u64,
     pub status: String,
     pub sel: Selection,
     pub tool: Tool,
@@ -111,6 +114,7 @@ impl FrankApp {
             root,
             journal: Journal::new(&Workspace::default()),
             doc: Document::default(),
+            doc_revision: 0,
             ws,
             current,
             status,
@@ -141,6 +145,7 @@ impl FrankApp {
     }
 
     fn take_doc(&mut self) {
+        self.doc_revision = self.doc_revision.wrapping_add(1);
         if let Some(b) = self.ws.board_mut(self.current) {
             self.doc = std::mem::take(&mut b.doc);
         }

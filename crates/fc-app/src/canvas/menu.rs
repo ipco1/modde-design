@@ -98,6 +98,7 @@ pub fn show(app: &mut FrankApp, response: &egui::Response) {
             ui.separator();
             add_buttons(app, ui, kind_entries, point);
         }
+        super::view_menu::show(app, ui);
     });
 }
 

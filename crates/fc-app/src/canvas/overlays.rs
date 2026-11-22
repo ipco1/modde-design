@@ -1,5 +1,5 @@
 //! Overlays painted over the items: selection outlines, handles, drag previews (marquee, connect arrow, wall drop
-//! line), the pen path in progress, and the empty-board hint.
+//! line, smart guides), the pen path in progress, and the empty-board hint.
 //!
 //! To add an overlay: write a `paint_*` function here and call it from [`draw`] in the order it should stack.
 
@@ -9,6 +9,7 @@ use super::drag::Drag;
 use super::handles;
 use super::links::{ARROW_SIZE, arrow_head, box_exit};
 use super::paint::{Geo, MUTED, WALL_RADIUS, radius};
+use super::snap::{self, Axis};
 use crate::app::FrankApp;
 use crate::theme::{self, ACCENT};
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2, epaint, vec2};
@@ -16,6 +17,8 @@ use fc_core::{Document, Id, Item, Transform, V2, v2, wall};
 
 /// A pen point this close to the first one closes the path (screen points).
 pub const PEN_CLOSE_DISTANCE: f32 = 10.0;
+/// Smart guides run this far past the boxes they join (screen points).
+const GUIDE_OVERHANG: f32 = 8.0;
 
 pub fn draw(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
     let hover = ui.input(|i| i.pointer.hover_pos());
@@ -24,7 +27,27 @@ pub fn draw(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
     if let Some(hover) = hover {
         paint_drag(app, painter, rect, hover);
     }
+    paint_guides(app, painter, rect);
     paint_pen(app, painter, rect, hover);
+}
+
+/// Smart guides (DR3.5.3) while moving items: a line along every edge or centre of the dragged item that lines up
+/// with an item on screen.
+fn paint_guides(app: &FrankApp, painter: &Painter, rect: Rect) {
+    let Drag::Move { origins, .. } = &app.canvas.drag else { return };
+    let Some((lead, _)) = origins.first() else { return };
+    let Some(item) = app.doc.item(*lead) else { return };
+    let center = app.doc.transform_at(item, app.time).pos;
+    let cam = app.canvas.cam;
+    let overhang = GUIDE_OVERHANG / cam.zoom;
+    let stroke = Stroke::new(1.0, ACCENT);
+    for guide in snap::guides(app, *lead, center) {
+        let (start, end) = match guide.axis {
+            Axis::X => (v2(guide.at, guide.from - overhang), v2(guide.at, guide.to + overhang)),
+            Axis::Y => (v2(guide.from - overhang, guide.at), v2(guide.to + overhang, guide.at)),
+        };
+        painter.line_segment([cam.to_screen(rect, start), cam.to_screen(rect, end)], stroke);
+    }
 }
 
 /// Outlines of the selected items, and a small amber diamond on animated ones.

@@ -220,9 +220,9 @@ fn update_move(
         }
     }
     // The first dragged item snaps; the others keep their place relative to it. Unsnapped, delta stays exact.
-    if let Some((_, lead_origin)) = origins.first() {
+    if let Some((lead, lead_origin)) = origins.first() {
         let unsnapped = *lead_origin + delta;
-        let snapped = snap::snap_point(app, unsnapped);
+        let snapped = snap::snap_item(app, *lead, unsnapped);
         if snapped != unsnapped {
             delta = snapped - *lead_origin;
         }

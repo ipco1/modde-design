@@ -101,7 +101,9 @@ fn double_click(app: &mut FrankApp, point: V2) {
         return;
     }
     let Some(id) = hit(&app.doc, point, app.time) else {
-        create_text_item(app, TextItem::Note, point);
+        if app.canvas.view.prefs.double_click_creates_note {
+            create_text_item(app, TextItem::Note, point);
+        }
         return;
     };
     let Some(item) = app.doc.item(id) else { return };

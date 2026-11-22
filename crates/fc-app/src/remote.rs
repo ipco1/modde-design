@@ -200,6 +200,7 @@ fn view_set(app: &mut FrankApp, v: ViewSet) -> Result<(), String> {
     if let Some(s) = v.inspector {
         app.show_inspector = s;
     }
+    crate::canvas::apply_view_set(app, &v);
     Ok(())
 }
 

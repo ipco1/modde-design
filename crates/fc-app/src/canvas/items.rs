@@ -27,7 +27,18 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
     // ponytail: egui has no OS "reduce motion" query; animation_time == 0 is the closest switch we have.
     let prefers_reduced_motion = ui.style().animation_time <= 0.0;
     let phase = skeleton_phase(painter.ctx().input(|i| i.time), prefers_reduced_motion);
-    let (order, wall_counts) = draw_order(&app.doc);
+    // The board index has the draw order and the items near the view; it is stale only if a command changed the
+    // board since `view::refresh_index` this frame, and then everything is worked out here instead.
+    let index = &app.canvas.view.index;
+    let is_index_fresh = index.is_fresh(&app.doc, app.current, app.doc_revision, time);
+    let rebuilt;
+    let (order, wall_counts) = if is_index_fresh {
+        (index.draw_order(), index.wall_counts())
+    } else {
+        rebuilt = draw_order(&app.doc);
+        (rebuilt.0.as_slice(), &rebuilt.1)
+    };
+    let near_view = if is_index_fresh { Some(near_view_mask(app, rect)) } else { None };
     let marks = StoryMarks { current: story_current, start: story_start };
     let mut paint = CardPaint {
         painter,
@@ -38,7 +49,7 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
         ws: &app.ws,
         media: &mut app.media,
         sized_media: &mut app.canvas.sized,
-        wall_counts: &wall_counts,
+        wall_counts,
         selection: &app.sel.items,
         hovered,
         skeleton: lerp_color(SKELETON, SKELETON_HI, phase),
@@ -46,7 +57,10 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
     };
     let mut resizes: Vec<(Id, V2)> = Vec::new();
 
-    for index in order {
+    for &index in order {
+        if near_view.as_ref().is_some_and(|mask| !mask[index]) {
+            continue;
+        }
         let item = &app.doc.items[index];
         let transform = app.doc.transform_at(item, time);
         if !is_on_screen(&cam, rect, &transform) {
@@ -65,6 +79,20 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
         painter.ctx().request_repaint();
     }
     apply_content_sizes(app, resizes);
+}
+
+/// Which items (by index in `doc.items`) the board index finds near the view, so the paint loop skips the rest
+/// without sampling their transforms.
+fn near_view_mask(app: &FrankApp, rect: Rect) -> Vec<bool> {
+    let margin = CULL_MARGIN / app.canvas.cam.zoom;
+    let near = super::index::expand(super::camera::visible_world(&app.canvas.cam, rect), margin);
+    let mut mask = vec![false; app.doc.items.len()];
+    for index in app.canvas.view.index.items_in(near) {
+        if let Some(is_near) = mask.get_mut(index) {
+            *is_near = true;
+        }
+    }
+    mask
 }
 
 fn is_on_screen(cam: &Camera, rect: Rect, transform: &Transform) -> bool {

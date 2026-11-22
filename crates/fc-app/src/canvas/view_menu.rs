@@ -1,0 +1,131 @@
+//! The background part of the canvas context menu (DR3.6): select all, an upload placeholder at the clicked
+//! point, the board's background colour, and the view toggles (grid, snap, minimap, double-click-to-note).
+//!
+//! Shown when the right-click was on empty canvas. Board changes go through `BoardUpdate` (MCP `board_update`),
+//! the selection through the same path as `selection_set`, and the view toggles are MCP `view_set` fields.
+
+use super::emit;
+use super::hit::hit_at;
+use crate::app::FrankApp;
+use crate::color_picker;
+use eframe::egui;
+use fc_core::board::BoardCommand;
+use fc_core::board_settings::{Background, BoardUpdate};
+use fc_core::color::ColorRef;
+use fc_core::color::palette::PaletteColor;
+use fc_core::kinds::file::Attachment;
+use fc_core::{Command, ItemKind, V2, command};
+
+/// The menu section, after the entries that add things.
+pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
+    let point = app.canvas.menu_world;
+    if hit_at(app, point).is_some() {
+        return;
+    }
+    ui.separator();
+    if ui.button("Select all").clicked() {
+        select_all(app);
+        ui.close();
+    }
+    if ui.button("Add upload placeholder").clicked() {
+        add_upload_placeholder(app, point);
+        ui.close();
+    }
+    ui.menu_button("Background", |ui| background_menu(app, ui));
+    ui.separator();
+    board_toggles(app, ui);
+    let prefs = &mut app.canvas.view.prefs;
+    ui.checkbox(&mut prefs.is_minimap_shown, "Show minimap");
+    ui.checkbox(&mut prefs.double_click_creates_note, "Double-click adds a note");
+}
+
+/// Selects every item on the board (cards in walls too).
+pub fn select_all(app: &mut FrankApp) {
+    app.sel.items = app.doc.items.iter().map(|item| item.id).collect();
+    app.sel.link = None;
+}
+
+/// An empty file card at `point` that a file can be dropped or picked into later (DR3.6, DR5.7.3).
+fn add_upload_placeholder(app: &mut FrankApp, point: V2) {
+    let create = command::ItemCreate {
+        board: app.current,
+        kind: ItemKind::File(Attachment::default()),
+        pos: Some(point),
+        size: None,
+        name: None,
+        wall: None,
+        index: None,
+    };
+    if let Ok(outcome) = app.dispatch(Command::ItemCreate(create))
+        && let Some(&id) = outcome.items.first()
+    {
+        app.sel.set(id);
+    }
+}
+
+/// "Default" and the colour picker. A picked colour becomes the board's background right away.
+fn background_menu(app: &mut FrankApp, ui: &mut egui::Ui) {
+    let Some(board) = app.ws.board(app.current) else { return };
+    let current = board.settings.background.clone();
+    if ui.selectable_label(current == Background::Default, "Default").clicked() {
+        update_board(app, BoardUpdate { background: Some(Background::Default), ..board_update(app) });
+        ui.close();
+    }
+    let mut color = match current {
+        Background::Color { color } => color,
+        // The picker needs a starting colour; grey is the closest to the default board.
+        Background::Default | Background::Image { .. } => ColorRef::Palette { name: PaletteColor::Grey },
+    };
+    let project = app.ws.project_info(app.current).clone();
+    if color_picker::pick(ui, &mut color, &project) {
+        update_board(app, BoardUpdate { background: Some(Background::Color { color }), ..board_update(app) });
+    }
+}
+
+/// "Show grid" and "Snap to grid", the board's own settings (DR2.6.2, DR2.6.3).
+fn board_toggles(app: &mut FrankApp, ui: &mut egui::Ui) {
+    let Some(board) = app.ws.board(app.current) else { return };
+    let mut grid = board.settings.grid;
+    if ui.checkbox(&mut grid.is_shown, "Show grid").changed() {
+        update_board(app, BoardUpdate { grid_shown: Some(grid.is_shown), ..board_update(app) });
+    }
+    if ui.checkbox(&mut grid.snaps, "Snap to grid").on_hover_text("Hold Ctrl while dragging to switch it").changed()
+    {
+        update_board(app, BoardUpdate { snaps_to_grid: Some(grid.snaps), ..board_update(app) });
+    }
+}
+
+/// A `BoardUpdate` of the open board that changes nothing yet.
+fn board_update(app: &FrankApp) -> BoardUpdate {
+    BoardUpdate { board: app.current, ..Default::default() }
+}
+
+fn update_board(app: &mut FrankApp, update: BoardUpdate) {
+    emit(app, Command::Board(BoardCommand::Update(update)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn select_all_selects_every_item_and_drops_the_link() {
+        let dir = std::env::temp_dir().join(format!("fc-view-menu-test-{}", std::process::id()));
+        let mut app = FrankApp::new(Some(dir));
+        app.sel.link = Some(1);
+        select_all(&mut app);
+        assert_eq!(app.sel.items.len(), app.doc.items.len());
+        assert_eq!(app.sel.link, None);
+    }
+
+    #[test]
+    fn the_upload_placeholder_is_an_empty_file_card_at_the_point() {
+        let dir = std::env::temp_dir().join(format!("fc-view-menu-placeholder-{}", std::process::id()));
+        let mut app = FrankApp::new(Some(dir));
+        add_upload_placeholder(&mut app, fc_core::v2(321.0, -40.0));
+        let id = app.sel.single().unwrap();
+        let item = app.doc.item(id).unwrap();
+        assert!(matches!(&item.kind, ItemKind::File(file) if file.asset.is_none()));
+        assert_eq!(item.transform.pos, fc_core::v2(321.0, -40.0));
+    }
+}
