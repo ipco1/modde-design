@@ -100,7 +100,8 @@ once into `AREAS` in `src/shortcuts.rs`. A `Keys::Consume` combination matches i
 the input only when its binding may fire, so Ctrl+Z never takes Ctrl+Shift+Z and a focused text field keeps its own
 Ctrl+Z. Scopes: `Always` (also while typing, Ctrl+S), `App` (not while typing, but over the page editor and the
 dashboard: undo, the dashboard toggle) and `Canvas` (not while typing, and not while the page editor, dashboard, image
-viewer, URL prompt or eyedropper covers the canvas, so Delete or the arrows never act on the board under them). The
+viewer, URL prompt or eyedropper covers the canvas or a card is open for editing, so Delete or the arrows never act on
+the board under them). The
 tool keys follow `Canvas`. Free single keys: everything except the tools' V H N W B C D T S R O P.
 
 ## Add a context-menu entry

@@ -117,10 +117,11 @@ pub fn handle(app: &mut FrankApp, ctx: &egui::Context) {
     }
 }
 
-/// Whether a window over the canvas owns the keys this frame, so canvas keys (Delete, arrows, Escape, tool keys)
-/// must not act on the board under it.
+/// Whether a window over the canvas, or a card open for editing (a table, a kanban, a to-do list), owns the keys
+/// this frame, so canvas keys (Delete, arrows, Escape, tool keys) must not act on the board or the selection.
 fn is_canvas_covered(app: &FrankApp, ctx: &egui::Context) -> bool {
     app.dashboard_ui.is_open
+        || app.canvas.editing.is_some()
         || crate::page_editor::is_open(app)
         || crate::image_viewer::is_open(app)
         || crate::web::has_prompt(app)
