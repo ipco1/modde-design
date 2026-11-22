@@ -4,7 +4,7 @@
 //! the page's link (`fc://item/<board>/<item>`), exports it (DR5.3.7), picks a cover from the board's images and
 //! switches the layout.
 //!
-//! Opening: `open` (the "New page" entry, the menu), `request_open` (cards and the inspector, which can't reach the
+//! Opening: `open` (the "New page" entry, the menu, a followed `fc://item` link to a page), `request_open` (cards and the inspector, which can't reach the
 //! app: the request waits in egui's memory and [`show`] picks it up the same frame), and `apply_view` (`page_open`
 //! over MCP live mode).
 //!
@@ -139,7 +139,8 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     }
 }
 
-/// Opens page `item` of `board` in the editor. Does nothing if it isn't a page.
+/// Opens page `item` of `board` in the editor. Does nothing if it isn't a page, so a followed internal link calls it
+/// for any item: a link to a page opens the page (its own address, DR5.3.3).
 pub fn open(app: &mut FrankApp, board: BoardId, item: Id) {
     let open_page = OpenPage { board, item };
     let doc = board_doc(&app.ws, &app.doc, app.current, board);
@@ -711,4 +712,105 @@ fn hash_of(text: &str) -> u64 {
     let mut hasher = DefaultHasher::new();
     text.hash(&mut hasher);
     hasher.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eframe::egui::{Pos2, Rect};
+    use fc_core::command::{self, ItemCreate, ProjectCreate};
+
+    fn app(name: &str) -> FrankApp {
+        let dir = std::env::temp_dir().join(format!("fc-page-editor-test-{}-{name}", std::process::id()));
+        let mut app = FrankApp::new(Some(dir));
+        let outcome = app.dispatch(Command::ProjectCreate(ProjectCreate { name: "Pages".into() })).unwrap();
+        app.open_board(outcome.boards[0]);
+        app
+    }
+
+    fn create(app: &mut FrankApp, kind: ItemKind) -> Id {
+        let create = ItemCreate {
+            board: app.current,
+            kind,
+            pos: None,
+            size: None,
+            name: None,
+            wall: None,
+            index: None,
+        };
+        app.dispatch(Command::ItemCreate(create)).unwrap().items[0]
+    }
+
+    fn content_of(app: &FrankApp, item: Id) -> String {
+        match &app.doc.item(item).unwrap().kind {
+            ItemKind::Page(page) => page.content.clone(),
+            other => panic!("not a page: {}", other.label()),
+        }
+    }
+
+    fn frame(ctx: &egui::Context, app: &mut FrankApp, time_secs: f64, events: Vec<egui::Event>) {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 800.0))),
+            time: Some(time_secs),
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| show(app, ui.ctx()));
+        output.textures_delta.clear(); // no renderer in tests
+    }
+
+    #[test]
+    fn page_open_opens_a_page_and_without_an_item_closes_the_editor() {
+        let mut app = app("open-close");
+        let page = create(&mut app, ItemKind::Page(Page::default()));
+        let board = app.current;
+        let open = PageOpen { board, item: Some(page), layout: Some(PageEditorLayout::FullScreen) };
+        apply_view(&mut app, open).unwrap();
+        assert_eq!(app.page_editor_ui.open, Some(OpenPage { board, item: page }));
+        assert_eq!(app.page_editor_ui.layout, PageEditorLayout::FullScreen);
+        apply_view(&mut app, PageOpen { board, item: None, layout: None }).unwrap();
+        assert_eq!(app.page_editor_ui.open, None);
+        assert_eq!(app.page_editor_ui.layout, PageEditorLayout::FullScreen, "the layout is kept for the next page");
+    }
+
+    #[test]
+    fn page_open_refuses_an_item_that_is_not_a_page_and_opens_nothing() {
+        let mut app = app("not-a-page");
+        let note = create(&mut app, ItemKind::Note { text: "hi".into() });
+        let board = app.current;
+        let error = apply_view(&mut app, PageOpen { board, item: Some(note), layout: None }).unwrap_err();
+        assert!(error.contains("not a page"), "{error}");
+        assert_eq!(app.page_editor_ui.open, None);
+        open(&mut app, board, note);
+        assert_eq!(app.page_editor_ui.open, None, "open ignores items that aren't pages");
+    }
+
+    #[test]
+    fn typing_in_the_editor_stores_the_text_with_a_page_update() {
+        let mut app = app("typing");
+        let page = create(&mut app, ItemKind::Page(Page::default()));
+        let board = app.current;
+        apply_view(&mut app, PageOpen { board, item: Some(page), layout: Some(PageEditorLayout::FullScreen) }).unwrap();
+        let ctx = egui::Context::default();
+        crate::theme::apply(&ctx);
+        frame(&ctx, &mut app, 0.0, vec![]);
+        let content = EditorIds::new(OpenPage { board, item: page }).content;
+        ctx.memory_mut(|memory| memory.request_focus(content));
+        frame(&ctx, &mut app, 0.1, vec![]);
+        frame(&ctx, &mut app, 0.2, vec![egui::Event::Text("Dark hall".into())]);
+        assert_eq!(content_of(&app, page), "Dark hall");
+    }
+
+    #[test]
+    fn a_page_deleted_while_open_closes_the_editor() {
+        let mut app = app("deleted");
+        let page = create(&mut app, ItemKind::Page(Page::default()));
+        let board = app.current;
+        open(&mut app, board, page);
+        let delete = command::ItemsDelete { board, items: vec![page] };
+        app.dispatch(Command::ItemsDelete(delete)).unwrap();
+        let ctx = egui::Context::default();
+        frame(&ctx, &mut app, 0.0, vec![]);
+        assert_eq!(app.page_editor_ui.open, None);
+    }
 }

@@ -241,6 +241,7 @@ fn follow_link(app: &mut FrankApp, ctx: &egui::Context, link: &LinkTarget) {
                 app.open_board(*board);
             }
             center_on_item(app, *item);
+            crate::page_editor::open(app, *board, *item);
         }
     }
 }
