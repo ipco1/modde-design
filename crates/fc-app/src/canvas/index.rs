@@ -10,10 +10,13 @@
 //! huge wall, an image zoomed far in) goes into a short `large` list that every query checks instead.
 
 use super::items::draw_order;
+use fc_core::link::Endpoint;
 use fc_core::{Aabb, BoardId, Document, Id, ItemKind, V2, v2};
 use std::collections::HashMap;
 
 /// Side of one grid cell (world units). About two cards wide: a query at 100 % zoom touches a few dozen cells.
+/// How far a link's drawn path may reach past its ends and waypoints (world units): curve bow plus label.
+const LINK_BOUNDS_MARGIN: f32 = 96.0;
 const CELL_SIZE: f32 = 512.0;
 /// An item spanning more cells than this (a 4096-unit square) is checked by every query instead.
 const MAX_CELLS_PER_ITEM: i64 = 64;
@@ -103,13 +106,21 @@ impl BoardIndex {
             self.insert(index as u32, expand(bounds, slop));
         }
         let index_by_id: HashMap<Id, usize> = doc.items.iter().enumerate().map(|(i, item)| (item.id, i)).collect();
-        let bounds_of = |end: Option<Id>| end.and_then(|id| index_by_id.get(&id)).map(|i| self.bounds[*i]);
+        let end_bounds = |end: &Endpoint| match end {
+            Endpoint::Item { item, .. } => index_by_id.get(item).map(|i| self.bounds[*i]),
+            Endpoint::Point { point } => Some(Aabb { min: *point, max: *point }),
+        };
         self.link_bounds = doc
             .links
             .iter()
-            .map(|link| match (bounds_of(link.from.item_id()), bounds_of(link.to.item_id())) {
-                (Some(from), Some(to)) => Some(union(from, to)),
-                _ => None,
+            .map(|link| {
+                let (from, to) = (end_bounds(&link.from)?, end_bounds(&link.to)?);
+                let mut bounds = union(from, to);
+                for waypoint in &link.waypoints {
+                    bounds = union(bounds, Aabb { min: *waypoint, max: *waypoint });
+                }
+                // Curves through waypoints can bow past their points, and wide lines past their path.
+                Some(expand(bounds, LINK_BOUNDS_MARGIN + link.width))
             })
             .collect();
         let (order, wall_counts) = draw_order(doc);
@@ -185,7 +196,7 @@ impl BoardIndex {
         self.generation
     }
 
-    /// Bounds of the link at `index` in `doc.links`, if both its ends are items on the board.
+    /// Bounds of the link at `index` in `doc.links` (its ends, waypoints and a margin), `None` if an end is missing.
     pub fn link_bounds(&self, index: usize) -> Option<Aabb> {
         self.link_bounds.get(index).copied().flatten()
     }

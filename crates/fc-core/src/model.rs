@@ -522,7 +522,7 @@ impl Document {
 
     /// Topmost item under a world point at time `t`.
     pub fn hit_test(&self, p: V2, t: f32) -> Option<Id> {
-        self.items.iter().rev().find(|item| self.item_contains(item, p, t)).map(|i| i.id)
+        self.items.iter().rev().find(|item| !item.is_hidden && self.item_contains(item, p, t)).map(|i| i.id)
     }
 
     /// Whether the world point `p` is on `item` at time `t` (its box, its ellipse, or near its path).
@@ -541,6 +541,8 @@ impl Document {
                 let near_edge = segments(&outline, *closed).any(|(a, b)| dist_to_segment(l, a, b) <= tol);
                 near_edge || (*closed && item.style.fill.0[3] > 0 && point_in_polygon(l, &outline))
             }
+            // A drawing is hit on its ink, so the card under it stays clickable.
+            ItemKind::Drawing(drawing) => drawing.contains_local(l, h, DRAWING_HIT_TOLERANCE / tr.scale.max(1e-3)),
             _ => l.x.abs() <= h.x && l.y.abs() <= h.y,
         }
     }
@@ -548,7 +550,7 @@ impl Document {
     pub fn items_in(&self, rect: Aabb, t: f32) -> Vec<Id> {
         self.items
             .iter()
-            .filter(|i| rect.intersects(&self.transform_at(i, t).aabb()))
+            .filter(|i| !i.is_hidden && rect.intersects(&self.transform_at(i, t).aabb()))
             .map(|i| i.id)
             .collect()
     }
@@ -576,6 +578,9 @@ fn segments(pts: &[V2], closed: bool) -> impl Iterator<Item = (V2, V2)> + '_ {
     let count = if closed { n } else { n.saturating_sub(1) };
     (0..count).map(move |i| (pts[i], pts[(i + 1) % n]))
 }
+
+/// A click this close to a drawing's ink hits it (world units).
+const DRAWING_HIT_TOLERANCE: f32 = 6.0;
 
 pub fn dist_to_segment(p: V2, a: V2, b: V2) -> f32 {
     let ab = b - a;

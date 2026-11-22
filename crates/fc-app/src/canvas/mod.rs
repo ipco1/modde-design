@@ -14,13 +14,16 @@
 mod bench;
 mod camera;
 pub mod cards;
+mod connectors;
 mod create;
 mod drag;
+mod draw_mode;
 mod editor;
 mod grid;
 mod handles;
 mod hit;
 mod index;
+mod ink;
 mod items;
 mod links;
 mod lock_badge;
@@ -37,9 +40,12 @@ mod view;
 mod view_menu;
 #[cfg(test)]
 mod view_tests;
+#[cfg(test)]
+mod draw_tests;
 
 pub use camera::Camera;
 pub use create::{PathEnd, finish_pen};
+pub use links::inspector as link_inspector;
 pub use view::apply_view_set;
 
 use crate::app::FrankApp;
@@ -109,6 +115,10 @@ pub struct CanvasState {
     sized: HashSet<(BoardId, Id)>,
     /// The board index, view preferences and view keys (DR3).
     pub view: view::ViewState,
+    /// Draw mode: pens, the open session, the stroke in progress (DR5.17).
+    pub draw: draw_mode::DrawState,
+    /// The line being drawn from a card's side handle or edited by its handles (DR5.16).
+    connector: connectors::ConnectorState,
 }
 
 impl Default for CanvasState {
@@ -129,6 +139,8 @@ impl Default for CanvasState {
             menu_world: V2::ZERO,
             sized: HashSet::new(),
             view: view::ViewState::default(),
+            draw: draw_mode::DrawState::default(),
+            connector: connectors::ConnectorState::default(),
         }
     }
 }
@@ -196,8 +208,11 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     overlays::draw(app, ui, &painter, rect);
     minimap::show(app, ui, rect);
     scrollbars::show(app, ui, rect);
+    connectors::paint(app, ui, &painter, rect);
+    draw_mode::paint(app, ui, &painter, rect);
     editor::show(app, ui, rect);
     overlays::empty_hint(app, &painter, rect);
+    draw_mode::bar(app, ui);
 }
 
 /// Escape: ends the pen path in progress, or else clears the selection and goes back to the Select tool.

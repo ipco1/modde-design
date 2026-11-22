@@ -1,55 +1,108 @@
-//! Links (arrows between items): geometry and drawing.
+//! Links (arrows and lines between items or free points, DR5.16): where they run this frame
+//! (`fc_core::link::route`), how they look (line style, width, colour, arrowheads, label), which one is under the
+//! pointer, and the link inspector. Editing a link on the canvas (its handles) is `connectors.rs`.
 
 use super::paint::{INK_2, LINK};
 use crate::app::FrankApp;
-use crate::theme;
-use eframe::egui::{Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2, vec2};
-use fc_core::{Document, Id, Item, Link, Transform, V2};
+use crate::color_picker;
+use crate::theme::{self, to_v2};
+use eframe::egui::{self, Color32, FontId, Painter, Pos2, Rect, RichText, Shape, Stroke, StrokeKind, Vec2, vec2};
+use fc_core::color::ColorRef;
+use fc_core::color::palette::{PaletteColor, Theme};
+use fc_core::link::route::{self, Place};
+use fc_core::link::{Arrowhead, Endpoint, LineStyle, Link, Routing};
+use fc_core::{Aabb, Command, Document, Id, Item, Transform, V2, command};
 use std::collections::HashMap;
 
-/// Arrow head length (screen points).
+/// Arrow head length for drag previews (screen points).
 pub const ARROW_SIZE: f32 = 10.0;
 /// Label font size at 100 % zoom; it grows with the zoom up to `LABEL_MAX_ZOOM`.
 const LABEL_FONT: f32 = 12.0;
 const LABEL_MAX_ZOOM: f32 = 1.5;
 /// Labels smaller than this on screen are not drawn.
 const LABEL_MIN_FONT: f32 = 6.0;
+/// A link never gets thinner than this on screen (screen points), so it stays visible zoomed out.
+const MIN_SCREEN_WIDTH: f32 = 1.0;
+/// Arrowhead length per screen point of line width, and its smallest length (screen points).
+const HEAD_PER_WIDTH: f32 = 4.0;
+const MIN_HEAD: f32 = 9.0;
+/// Extra width of a selected link (screen points).
+const SELECTED_EXTRA_WIDTH: f32 = 0.5;
+/// A click this close to a link's line (screen points, past half its width) selects it.
+const LINK_HIT_DISTANCE: f32 = 6.0;
+/// Links whose screen box is this close to the canvas are still drawn, so arrowheads don't pop in.
+const CULL_MARGIN: f32 = 24.0;
+/// Dash and gap of a dashed line, and the spacing of a dotted one, per screen point of width (plus a floor).
+const DASH_PER_WIDTH: f32 = 4.0;
+const GAP_PER_WIDTH: f32 = 3.0;
+const DOT_SPACING_PER_WIDTH: f32 = 2.5;
+/// Width range of the inspector's slider (world units); the command accepts 0.5–64.
+const INSPECTOR_MIN_WIDTH: f32 = 0.5;
+const INSPECTOR_MAX_WIDTH: f32 = 16.0;
 
 /// The board's items by id, built once per frame so the link loop doesn't scan the items for every link.
 pub fn items_by_id(doc: &Document) -> HashMap<Id, &Item> {
     doc.items.iter().map(|item| (item.id, item)).collect()
 }
 
-/// The two items a link joins, when both of its ends are items on this board.
-// ponytail: lines with a free end (DR5.16) are neither drawn nor hit yet; the connector work draws points,
-// anchors and styles.
-pub fn item_ends<'a>(link: &Link, items_by_id: &HashMap<Id, &'a Item>) -> Option<(&'a Item, &'a Item)> {
-    let from = items_by_id.get(&link.from.item_id()?)?;
-    let to = items_by_id.get(&link.to.item_id()?)?;
-    Some((from, to))
+/// Where an end of a link is at `time`, or `None` when its item isn't on the board.
+pub fn place(doc: &Document, end: Endpoint, items_by_id: &HashMap<Id, &Item>, time: f32) -> Option<Place> {
+    match end {
+        Endpoint::Item { item, anchor } => {
+            let transform = doc.transform_at(items_by_id.get(&item)?, time);
+            Some(Place::Item { transform, anchor })
+        }
+        Endpoint::Point { point } => Some(Place::Point(point)),
+    }
+}
+
+/// The link's path in world units at `time` (curves flattened).
+pub fn path(doc: &Document, link: &Link, items_by_id: &HashMap<Id, &Item>, time: f32) -> Option<Vec<V2>> {
+    let from = place(doc, link.from, items_by_id, time)?;
+    let to = place(doc, link.to, items_by_id, time)?;
+    Some(route::route(link, from, to))
 }
 
 /// Point where the segment from the item's center towards `toward` leaves its box.
 pub fn box_exit(transform: &Transform, toward: V2) -> V2 {
-    let local = transform.world_to_local(toward);
-    let half = transform.size * 0.5;
-    let k = (half.x / local.x.abs().max(1e-6)).min(half.y / local.y.abs().max(1e-6)).min(1.0);
-    transform.local_to_world(local * k)
+    route::box_exit(transform, toward)
 }
 
-/// World start and end of the arrow from `from` to `to`, on the edges of their boxes.
-pub fn endpoints(doc: &Document, from: &Item, to: &Item, time: f32) -> (V2, V2) {
-    let from = doc.transform_at(from, time);
-    let to = doc.transform_at(to, time);
-    (box_exit(&from, to.pos), box_exit(&to, from.pos))
-}
-
+/// A filled arrowhead with its tip at `tip`, pointing along `direction`.
 pub fn arrow_head(painter: &Painter, tip: Pos2, direction: Vec2, size: f32, color: Color32) {
+    head(painter, Arrowhead::Arrow, tip, direction, size, color);
+}
+
+fn head(painter: &Painter, kind: Arrowhead, tip: Pos2, direction: Vec2, size: f32, color: Color32) {
+    if direction == Vec2::ZERO {
+        return;
+    }
     let along = direction.normalized();
     let across = vec2(-along.y, along.x);
-    let base = tip - along * size;
-    let points = vec![tip, base + across * size * 0.5, base - across * size * 0.5];
-    painter.add(Shape::convex_polygon(points, color, Stroke::NONE));
+    match kind {
+        Arrowhead::None => {}
+        Arrowhead::Arrow => {
+            let base = tip - along * size;
+            let points = vec![tip, base + across * size * 0.5, base - across * size * 0.5];
+            painter.add(Shape::convex_polygon(points, color, Stroke::NONE));
+        }
+        Arrowhead::Dot => {
+            painter.circle_filled(tip - along * size * 0.3, size * 0.3, color);
+        }
+        Arrowhead::Diamond => {
+            let middle = tip - along * size * 0.5;
+            let points = vec![tip, middle + across * size * 0.35, tip - along * size, middle - across * size * 0.35];
+            painter.add(Shape::convex_polygon(points, color, Stroke::NONE));
+        }
+    }
+}
+
+/// The colour a link is drawn in when it isn't selected.
+pub fn base_color(app: &FrankApp, link: &Link) -> Color32 {
+    match link.color {
+        Some(color) => theme::color(color.fill(Theme::Light, &app.ws.project_info(app.current).colors), 1.0),
+        None => LINK,
+    }
 }
 
 pub fn draw(app: &FrankApp, painter: &Painter, rect: Rect) {
@@ -57,29 +110,177 @@ pub fn draw(app: &FrankApp, painter: &Painter, rect: Rect) {
     let story_current = app.story.as_ref().map(|story| story.current);
     let items_by_id = items_by_id(&app.doc);
     for link in &app.doc.links {
-        let Some((from, to)) = item_ends(link, &items_by_id) else { continue };
-        let (start, end) = endpoints(&app.doc, from, to, app.time);
-        let (start, end) = (cam.to_screen(rect, start), cam.to_screen(rect, end));
+        let Some(path) = path(&app.doc, link, &items_by_id, app.time) else { continue };
+        let screen: Vec<Pos2> = path.iter().map(|point| cam.to_screen(rect, *point)).collect();
+        if !is_on_screen(&screen, rect) {
+            continue;
+        }
         let is_selected = app.sel.link == Some(link.id);
+        let is_story_step = story_current.is_some() && story_current == link.from.item_id();
         let color = if is_selected {
             theme::ACCENT
-        } else if story_current.is_some() && story_current == link.from.item_id() {
+        } else if is_story_step {
             theme::PUMPKIN
         } else {
-            LINK
+            base_color(app, link)
         };
-        let width = if is_selected { 2.0 } else { 1.5 };
-        painter.line_segment([start, end], Stroke::new(width, color));
-        arrow_head(painter, end, end - start, ARROW_SIZE, color);
-        let font = LABEL_FONT * cam.zoom.min(LABEL_MAX_ZOOM);
-        if !link.label.is_empty() && font >= LABEL_MIN_FONT {
-            let mid = start + (end - start) * 0.5;
-            let galley = painter.layout_no_wrap(link.label.clone(), FontId::proportional(font), INK_2);
-            let pill = Rect::from_center_size(mid, galley.size() + vec2(font, font * 0.5));
-            painter.rect_filled(pill, pill.height() * 0.5, Color32::WHITE);
-            let border = if is_selected { theme::ACCENT } else { theme::LINE };
-            painter.rect_stroke(pill, pill.height() * 0.5, Stroke::new(1.0, border), StrokeKind::Inside);
-            painter.galley(pill.center() - galley.size() * 0.5, galley, INK_2);
+        let selected_extra = if is_selected { SELECTED_EXTRA_WIDTH } else { 0.0 };
+        let width = (link.width * cam.zoom).max(MIN_SCREEN_WIDTH) + selected_extra;
+        paint_line(painter, &screen, link.style, Stroke::new(width, color));
+        let head_size = (width * HEAD_PER_WIDTH).max(MIN_HEAD);
+        if let [first, second, ..] = screen.as_slice() {
+            head(painter, link.start_head, *first, *first - *second, head_size, color);
+        }
+        if let [.., before_last, last] = screen.as_slice() {
+            head(painter, link.end_head, *last, *last - *before_last, head_size, color);
+        }
+        paint_label(painter, link, &path, cam.zoom, |point| cam.to_screen(rect, point), is_selected);
+    }
+}
+
+fn is_on_screen(screen: &[Pos2], rect: Rect) -> bool {
+    let bounds = Rect::from_points(screen);
+    bounds.expand(CULL_MARGIN).intersects(rect)
+}
+
+fn paint_line(painter: &Painter, screen: &[Pos2], style: LineStyle, stroke: Stroke) {
+    let width = stroke.width;
+    match style {
+        LineStyle::Solid => {
+            painter.add(Shape::line(screen.to_vec(), stroke));
+        }
+        LineStyle::Dashed => {
+            let dash = width * DASH_PER_WIDTH + 4.0;
+            let gap = width * GAP_PER_WIDTH + 3.0;
+            painter.extend(Shape::dashed_line(screen, stroke, dash, gap));
+        }
+        LineStyle::Dotted => {
+            let spacing = width * DOT_SPACING_PER_WIDTH + 2.0;
+            painter.extend(Shape::dotted_line(screen, stroke.color, spacing, width * 0.5));
         }
     }
+}
+
+fn paint_label(
+    painter: &Painter,
+    link: &Link,
+    path: &[V2],
+    zoom: f32,
+    to_screen: impl Fn(V2) -> Pos2,
+    is_selected: bool,
+) {
+    let font = LABEL_FONT * zoom.min(LABEL_MAX_ZOOM);
+    if link.label.is_empty() || font < LABEL_MIN_FONT {
+        return;
+    }
+    let (middle, _) = route::halfway(path);
+    let galley = painter.layout_no_wrap(link.label.clone(), FontId::proportional(font), INK_2);
+    let pill = Rect::from_center_size(to_screen(middle), galley.size() + vec2(font, font * 0.5));
+    painter.rect_filled(pill, pill.height() * 0.5, Color32::WHITE);
+    let border = if is_selected { theme::ACCENT } else { theme::LINE };
+    painter.rect_stroke(pill, pill.height() * 0.5, Stroke::new(1.0, border), StrokeKind::Inside);
+    painter.galley(pill.center() - galley.size() * 0.5, galley, INK_2);
+}
+
+/// The topmost link under the screen point `screen`, if any.
+pub fn link_at(app: &FrankApp, screen: Pos2, rect: Rect) -> Option<Id> {
+    let cam = app.canvas.cam;
+    let items_by_id = items_by_id(&app.doc);
+    let pointer = to_v2(screen);
+    let index = &app.canvas.view.index;
+    let is_fresh = super::hit::is_index_fresh(app);
+    let point = cam.to_world(rect, screen);
+    let near = super::index::expand(Aabb { min: point, max: point }, LINK_HIT_DISTANCE / cam.zoom);
+    app.doc.links.iter().enumerate().rev().find_map(|(link_index, link)| {
+        let is_far = is_fresh && index.link_bounds(link_index).is_some_and(|bounds| !bounds.intersects(&near));
+        if is_far {
+            return None;
+        }
+        let path = path(&app.doc, link, &items_by_id, app.time)?;
+        let screen_path: Vec<V2> = path.iter().map(|point| to_v2(cam.to_screen(rect, *point))).collect();
+        let reach = LINK_HIT_DISTANCE + (link.width * cam.zoom).max(MIN_SCREEN_WIDTH) * 0.5;
+        if route::distance(&screen_path, pointer) < reach { Some(link.id) } else { None }
+    })
+}
+
+/// The inspector for the selected link: its ends, label, line style, routing, width, colour and arrowheads.
+pub fn inspector(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
+    let board = app.current;
+    let Some(link) = app.doc.links.iter().find(|link| link.id == id).cloned() else { return };
+    let end_name = |end: Endpoint| match end {
+        Endpoint::Item { item, .. } => app.doc.item(item).map_or_else(String::new, |found| found.name.clone()),
+        Endpoint::Point { .. } => "Free point".to_owned(),
+    };
+    let mut edits: Vec<Command> = Vec::new();
+    ui.heading("Line");
+    ui.label(RichText::new(format!("{}  →  {}", end_name(link.from), end_name(link.to))).color(theme::TEXT_2));
+    ui.add_space(8.0);
+    ui.label("Label");
+    let mut label = link.label.clone();
+    if ui.text_edit_singleline(&mut label).changed() {
+        edits.push(Command::LinkUpdate(command::LinkUpdate { board, link: id, label }));
+    }
+    let style = |change: command::LinkStyle| Command::LinkStyle(command::LinkStyle { board, link: id, ..change });
+    ui.add_space(8.0);
+    if let Some(line_style) = choice_row(ui, "Line", link.style, &LINE_STYLES) {
+        edits.push(style(command::LinkStyle { style: Some(line_style), ..Default::default() }));
+    }
+    if let Some(routing) = choice_row(ui, "Route", link.routing, &ROUTINGS) {
+        edits.push(style(command::LinkStyle { routing: Some(routing), ..Default::default() }));
+    }
+    if let Some(start_head) = choice_row(ui, "Start", link.start_head, &ARROWHEADS) {
+        edits.push(style(command::LinkStyle { start_head: Some(start_head), ..Default::default() }));
+    }
+    if let Some(end_head) = choice_row(ui, "End", link.end_head, &ARROWHEADS) {
+        edits.push(style(command::LinkStyle { end_head: Some(end_head), ..Default::default() }));
+    }
+    let mut width = link.width;
+    let slider = egui::Slider::new(&mut width, INSPECTOR_MIN_WIDTH..=INSPECTOR_MAX_WIDTH).text("Width");
+    if ui.add(slider).changed() {
+        edits.push(style(command::LinkStyle { width: Some(width), ..Default::default() }));
+    }
+    ui.add_space(8.0);
+    ui.label("Colour");
+    let mut color = link.color.unwrap_or(ColorRef::Palette { name: PaletteColor::Grey });
+    if color_picker::pick(ui, &mut color, app.ws.project_info(board)) {
+        edits.push(style(command::LinkStyle { color: Some(Some(color)), ..Default::default() }));
+    }
+    if link.color.is_some() && ui.button("Default colour").clicked() {
+        edits.push(style(command::LinkStyle { color: Some(None), ..Default::default() }));
+    }
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        if !link.waypoints.is_empty() && ui.button("Remove bends").clicked() {
+            edits.push(style(command::LinkStyle { waypoints: Some(Vec::new()), ..Default::default() }));
+        }
+        if ui.button("Delete line").clicked() {
+            edits.push(Command::LinkDelete(command::LinkDelete { board, link: id }));
+        }
+    });
+    let tip = "Drag the ends to reconnect, the dots to bend, double-click a bend to remove it.";
+    ui.label(RichText::new(tip).color(theme::TEXT_2));
+    for edit in edits {
+        super::emit(app, edit);
+    }
+}
+
+const LINE_STYLES: [(LineStyle, &str); 3] =
+    [(LineStyle::Solid, "Solid"), (LineStyle::Dashed, "Dashed"), (LineStyle::Dotted, "Dotted")];
+const ROUTINGS: [(Routing, &str); 3] =
+    [(Routing::Straight, "Straight"), (Routing::Curved, "Curved"), (Routing::Orthogonal, "Elbow")];
+const ARROWHEADS: [(Arrowhead, &str); 4] =
+    [(Arrowhead::None, "None"), (Arrowhead::Arrow, "Arrow"), (Arrowhead::Dot, "Dot"), (Arrowhead::Diamond, "Diamond")];
+
+/// A labelled row of choices. Returns the one picked this frame, if it differs from `current`.
+fn choice_row<T: Copy + PartialEq>(ui: &mut egui::Ui, label: &str, current: T, choices: &[(T, &str)]) -> Option<T> {
+    let mut picked = None;
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(label).color(theme::TEXT_2));
+        for (value, name) in choices {
+            if ui.selectable_label(current == *value, *name).clicked() && current != *value {
+                picked = Some(*value);
+            }
+        }
+    });
+    picked
 }

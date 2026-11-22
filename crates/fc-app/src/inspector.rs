@@ -32,7 +32,7 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         ui.add_space(6.0);
         if let Some(link) = app.sel.link {
-            link_panel(app, ui, link);
+            canvas::link_inspector(app, ui, link);
         } else if let Some(id) = app.sel.single() {
             item_panel(app, ui, id);
         } else if !app.sel.items.is_empty() {
@@ -90,25 +90,6 @@ fn selection_panel(app: &mut FrankApp, ui: &mut egui::Ui) {
             clipboard::delete_selection(app);
         }
     });
-}
-
-fn link_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
-    let board = app.current;
-    let name = |end: fc_core::link::Endpoint| end.item_id().and_then(|i| app.doc.item(i)).map(|x| x.name.clone()).unwrap_or_default();
-    let Some(link) = app.doc.links.iter().find(|l| l.id == id) else { return };
-    let (from, to, mut label) = (name(link.from), name(link.to), link.label.clone());
-    ui.heading("Link");
-    ui.label(format!("{from}  ➡  {to}"));
-    ui.add_space(6.0);
-    ui.label("Choice label");
-    if ui.text_edit_singleline(&mut label).changed() {
-        canvas::emit(app, Command::LinkUpdate(command::LinkUpdate { board, link: id, label }));
-    }
-    ui.add_space(6.0);
-    if ui.button("Delete link").clicked() {
-        canvas::emit(app, Command::LinkDelete(command::LinkDelete { board, link: id }));
-        app.sel.link = None;
-    }
 }
 
 fn style(board: BoardId, item: Id) -> command::ItemStyle {

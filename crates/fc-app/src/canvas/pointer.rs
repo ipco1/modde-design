@@ -11,6 +11,10 @@ use eframe::egui::{self, CursorIcon, PointerButton, Pos2, Rect};
 use fc_core::{BoardKind, V2};
 
 pub fn handle(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect: Rect) {
+    // Draw mode and the line handles take the pointer first when it is theirs.
+    if super::draw_mode::handle(app, ui, response, rect) || super::connectors::handle(app, ui, response, rect) {
+        return;
+    }
     let cam = app.canvas.cam;
     let Some(screen) = response.interact_pointer_pos().or(response.hover_pos()) else { return };
     let point = cam.to_world(rect, screen);
@@ -57,13 +61,13 @@ fn cursor(tool: Tool) -> Option<CursorIcon> {
         | Tool::Ellipse
         | Tool::Pen => Some(CursorIcon::Crosshair),
         Tool::Hand => Some(CursorIcon::Grab),
-        Tool::Select | Tool::Connect => None,
+        Tool::Select | Tool::Connect | Tool::Draw => None,
     }
 }
 
 fn click(app: &mut FrankApp, point: V2, screen: Pos2, rect: Rect, is_shift: bool) {
     match app.tool {
-        Tool::Select | Tool::Connect => click_select(app, point, screen, rect, is_shift),
+        Tool::Select | Tool::Connect | Tool::Draw => click_select(app, point, screen, rect, is_shift),
         Tool::Note => create_text_item(app, TextItem::Note, point),
         Tool::Scene => create_text_item(app, TextItem::Scene, point),
         Tool::Text => create_text_item(app, TextItem::Label, point),

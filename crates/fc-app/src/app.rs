@@ -291,7 +291,10 @@ impl FrankApp {
 
     /// Records an undo step and autosaves when the user is at rest.
     fn at_rest(&mut self, ctx: &egui::Context) {
-        let busy = ctx.input(|i| i.pointer.any_down()) || ctx.egui_wants_keyboard_input();
+        // A draw session is one undo step, committed when it ends (`canvas/draw_mode.rs`).
+        let busy = ctx.input(|i| i.pointer.any_down())
+            || ctx.egui_wants_keyboard_input()
+            || self.canvas.draw.is_in_session();
         if busy {
             return;
         }

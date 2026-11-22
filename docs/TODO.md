@@ -308,23 +308,30 @@ Status comes from reading the code, not from running the app.
   - [ ] DR5.15.2 Tickets: create in a column, drag between columns, open the full detail
   - [ ] DR5.15.3 A ticket on its own on the canvas (S)
   - [ ] DR5.15.4 Text and labels stay readable on any ticket colour (S)
-- [~] **DR5.16 Line or connector** (P0 · M+S): card-to-card links with a label; free endpoints, waypoints, style,
-  routing, width, colour, arrowheads and anchors are data with `line_create` and `link_style` (F1); [ ] drawn
-  - [~] DR5.16.1 Create by dragging: the Connect tool drags card to card; [ ] a handle on hover at the card edge (S)
-  - [x] DR5.16.2 Anchors follow their cards; a link goes when either card is deleted; [ ] anchor points on the edge
-  - [x] DR5.16.3 Label on the line (`link_update`)
-  - [ ] DR5.16.4 Bulk connect (DR4.15)
-- [~] **DR5.17 Freehand drawing** (P1 · M+S): the Pen tool draws vector paths; strokes with pressure, pencil and
-  highlighter, `attached_to` are data with `drawing_*` tools, and attached drawings delete with their card (F1);
-  [ ] draw mode
-  - [ ] DR5.17.1 Draw mode: pencil, highlighter (under the pencil), stroke eraser, partial eraser, select (S)
-  - [ ] DR5.17.2 Colour, width, ink effect (speed and pressure change width) (M); a modifier for straight lines (S)
-  - [ ] DR5.17.3 A drawing session is one transaction; keep or discard it
-  - [ ] DR5.17.4 Nearby strokes form one drawing, a far stroke starts another; edit a drawing again (S)
-  - [ ] DR5.17.5 Magnet: a drawing on a card sticks to it, moves, copies and deletes with it (S)
-  - [ ] DR5.17.6 Draw on an image: scales, crops and downloads with it (M+S)
-  - [ ] DR5.17.7 Hide and show drawings (P2, S)
-  - [ ] DR5.17.8 Sketch card: a framed card you draw inside (M)
+- [x] **DR5.16 Line or connector** (P0 · M+S): ends on items (with anchors) or free points, waypoints, style,
+  routing (straight, curved, elbow), width, colour, arrowheads (none, arrow, dot, diamond) and a label, drawn and
+  edited on the canvas and in the link inspector (`line_create`, `link_style`, `link_reconnect`)
+  - [x] DR5.16.1 Create by dragging: the Connect tool drags card to card; side handles show on hover at each edge
+    and drag into a line to a card or a free point
+  - [x] DR5.16.2 Anchors follow their cards (side or auto, picked when dropped near a side); a link goes when
+    either card is deleted; a selected line's ends drag to reconnect it, its bends drag and double-click away
+  - [x] DR5.16.3 Label on the line (`link_update`), at the middle of its path
+  - [ ] DR5.16.4 Bulk connect: DR4.15, A6's
+- [x] **DR5.17 Freehand drawing** (P1 · M+S): draw mode (D) with its bar; data and `drawing_*` tools
+  - [x] DR5.17.1 Draw mode: pencil, highlighter (translucent, under the pencil), stroke eraser, part eraser
+    (`drawing_erase`), select
+  - [x] DR5.17.2 Ink colours, three widths per pen, ink effect (speed thins the pencil); Shift draws a straight
+    line. [ ] device pressure: egui gives none on most platforms
+  - [x] DR5.17.3 A draw session is one undo step; Done keeps it, Discard undoes it
+  - [x] DR5.17.4 Nearby strokes on the same card form one drawing, a far stroke starts another; double-click a
+    drawing to draw more into it
+  - [x] DR5.17.5 Magnet: a new drawing sticks to the card under it, follows its moves, resizes and turns, stays
+    above it, is copied (duplicate) and deleted with it; stick/unstick from the context menu and inspector.
+    [ ] copy/paste (A5) and moving to another board (A2) don't carry it yet
+  - [~] DR5.17.6 Draw on an image: strokes stretch with the image and stay above it; [ ] cropped with it
+    (A9's crop) and baked into the download (A9)
+  - [x] DR5.17.7 Hide and show drawings (draw bar, `drawing_update` `is_hidden`; hidden ones aren't hit)
+  - [x] DR5.17.8 Sketch card: a framed white card (New sketch), strokes cut at the frame, double-click to draw
 - [~] **DR5.18 Comment card** (P1 · M): a thread as its own card (DR10.5): `CommentThread`, `comment_*` tools,
   signed by the command's author, only the author edits (F1); [ ] card
 - [x] **DR5.19 Board card** (DR2.2)

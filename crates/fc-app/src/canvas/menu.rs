@@ -36,6 +36,7 @@ const SELECTION_SECTIONS: &[SelectionSection] = &[
     lock,
     order,
     crate::web::menu_section,
+    super::draw_mode::stick_section,
     delete,
     authorship,
 ];

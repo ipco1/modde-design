@@ -53,6 +53,15 @@ pub enum Icon {
     Globe,
     MapPin,
     MapTrifold,
+    PencilSimple,
+    Highlighter,
+    Eraser,
+    Scissors,
+    Check,
+    X,
+    Eye,
+    EyeSlash,
+    Scribble,
 }
 
 macro_rules! icon_table {
@@ -113,6 +122,15 @@ icon_table! {
     Globe => "globe",
     MapPin => "map-pin",
     MapTrifold => "map-trifold",
+    PencilSimple => "pencil-simple",
+    Highlighter => "highlighter",
+    Eraser => "eraser",
+    Scissors => "scissors",
+    Check => "check",
+    X => "x",
+    Eye => "eye",
+    EyeSlash => "eye-slash",
+    Scribble => "scribble",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).

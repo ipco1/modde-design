@@ -219,6 +219,7 @@ fn changes_content(cmd: &Command) -> bool {
         | C::Arrange(_)
         | C::LineCreate(_)
         | C::LinkStyle(_)
+        | C::Link(_)
         | C::ImageStackCreate(_)
         | C::ImageStackSplit(_) => false,
     }
