@@ -20,6 +20,8 @@ const HISTOGRAM_BITS: u32 = 5;
 const ROUNDS: usize = 12;
 /// Two centres closer than this (squared OKLab distance) look like the same colour; the smaller one is dropped.
 const SAME_COLOR_DISTANCE_SQUARED: f32 = 0.0016;
+/// A colour covering less than this share of the opaque pixels is noise (an edge, a speck), not a main colour.
+const MIN_SHARE: f32 = 0.005;
 
 /// Up to `count` main colours of an image, most common first. `rgba` is tightly packed 8-bit RGBA (4 bytes per
 /// pixel). An image with fewer distinct colours gives fewer; a fully transparent one gives none.
@@ -35,7 +37,9 @@ pub fn dominant_colors(rgba: &[u8], count: usize) -> Vec<Rgba> {
         centres = moved;
         weights = moved_weights;
     }
-    let mut clusters: Vec<(Oklab, f32)> = centres.into_iter().zip(weights).filter(|(_, w)| *w > 0.0).collect();
+    let total: f32 = weights.iter().sum();
+    let is_main = |weight: f32| weight > 0.0 && weight >= total * MIN_SHARE;
+    let mut clusters: Vec<(Oklab, f32)> = centres.into_iter().zip(weights).filter(|(_, w)| is_main(*w)).collect();
     clusters.sort_by(|a, b| b.1.total_cmp(&a.1));
     let mut kept: Vec<Oklab> = Vec::with_capacity(clusters.len());
     for (centre, _) in clusters {
@@ -152,6 +156,12 @@ mod tests {
     fn at_most_count_colours_come_back() {
         let pixels = image(&[(BLUE, 300), (RED, 600), (CREAM, 100)]);
         assert_eq!(dominant_colors(&pixels, 2).len(), 2);
+    }
+
+    #[test]
+    fn a_speck_of_colour_is_not_a_main_colour() {
+        let pixels = image(&[(RED, 1000), (BLUE, 2)]);
+        assert_eq!(dominant_colors(&pixels, 6), vec![RED]);
     }
 
     #[test]

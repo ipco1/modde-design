@@ -15,6 +15,11 @@ fc-net.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 schemars.workspace = true
+# Palette extraction decodes image cards (`swatch_palette_from_image`).
+image.workspace = true
+# Reads font files and lists installed fonts (`font_import`, `font_system_list`); the same version and features
+# resvg already builds for fc-app.
+fontdb = { version = "0.24", default-features = false, features = ["fs", "fontconfig", "memmap"] }
 
 [dev-dependencies]
 tempfile.workspace = true

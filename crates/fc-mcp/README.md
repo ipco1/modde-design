@@ -83,7 +83,9 @@ It takes the same `mcpServers` block. Live mode needs Unix sockets, so on Window
   parts (tasks, columns, rows, tickets, comments) out: the board gives them. In a new table or kanban whose columns
   come without ids, cells and tickets name their column by position (`"0"`, `0`).
 - A swatch shows a project colour and a font card a project font: create those first with
-  `project_color_create` / `project_font_create`, which return `colors` / `fonts` ids.
+  `project_color_create` / `project_font_create`, which return `colors` / `fonts` ids. `swatch_create` does both
+  steps for swatches (new colours get a readable name, an existing colour of the same value is reused), and
+  `font_import` for a font file.
 - Link ends are `{"item": 5}` (optionally with `"anchor"`) or `{"point": {"x": 0, "y": 0}}`.
 - Tools that create things return the new ids (`{"boards": [...], "items": [...], "links": [...], "colors": [...],
   "fonts": [...], "parts": [...]}`), so calls chain. `parts` are ids inside an item (a task, a row, a ticket...).
@@ -119,6 +121,10 @@ It takes the same `mcpServers` block. Live mode needs Unix sockets, so on Window
 | `items_lock` | Lock / unlock items (a locked item can't be moved, resized, rotated or deleted) |
 | `arrange_align` | Align the selection's left, center, right, top, middle or bottom |
 | `page_update`, `bookmark_update`, `map_update`, `file_update`, `swatch_update`, `font_update`, `audio_update` | Edit a page, link card, map, file card, swatch, font card or audio card |
+| `swatch_create` | Canvas menu "New swatch", the eyedropper: swatches for one or more colours, in a row |
+| `swatch_palette_from_image` | Select an image, "Extract palette": 5–8 swatches of its main colours under it |
+| `font_import` | Canvas menu "Upload font…": a TTF/OTF/TTC file becomes a project font and a font card |
+| `font_system_list` | Font card inspector "Add a system font": installed families and their weights |
 | `image_stack_create`, `image_stack_split` | Stack image cards into one, split a stack back |
 | `todo_update`, `todo_task_add`, `todo_task_update`, `todo_task_delete`, `todo_task_move`, `todo_clear_done` | Edit a to-do list and its tasks |
 | `table_update`, `table_column_*` (add, update, delete, move), `table_row_*` (add, delete, move), `table_cell_set` | Edit a table |
