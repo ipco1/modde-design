@@ -191,20 +191,8 @@ fn kanban_column(
     let column = frame.show(ui, |ui| {
         ui.set_width(KANBAN_COLUMN_WIDTH - 24.0);
         ui.set_min_height(240.0);
-        ui.horizontal(|ui| {
-            let (dot, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
-            ui.painter().circle_filled(dot.center(), 4.0, status_color(status));
-            ui.label(egui::RichText::new(status.label()).font(theme::semibold(TEXT_SIZE)).color(theme::TEXT));
-            let count = egui::RichText::new(projects.len().to_string()).font(theme::regular(SMALL_SIZE));
-            ui.label(count.color(theme::TEXT_3));
-        });
-        ui.add_space(8.0);
-        ui.spacing_mut().item_spacing.y = KANBAN_GAP;
-        for project in projects {
-            let response = project_card(ui, media, view, project, KANBAN_CARD_SIZE, now_ms);
-            response.dnd_set_drag_payload(ProjectDrag(project.id));
-            card_interactions(&response, project, actions);
-        }
+        // The columns sit in a horizontal row; a column's header and cards stack vertically.
+        ui.vertical(|ui| kanban_column_content(ui, media, view, status, projects, now_ms, actions));
     });
     let drop_zone = Rect::from_min_size(column.response.rect.min, column.response.rect.size());
     let response = ui.interact(drop_zone, Id::unique(("fc-dashboard-kanban-column", status)), Sense::hover());
@@ -218,5 +206,31 @@ fn kanban_column(
         && let Some(dragged) = egui::DragAndDrop::take_payload::<ProjectDrag>(ui.ctx())
     {
         actions.push(Action::SetStatus(dragged.0, status));
+    }
+}
+
+/// A kanban column's header (status dot, name, count) and its cards, each one draggable to another column.
+fn kanban_column_content(
+    ui: &mut Ui,
+    media: &mut crate::media::MediaCache,
+    view: View<'_>,
+    status: ProjectStatus,
+    projects: &[&ProjectSummary],
+    now_ms: u64,
+    actions: &mut Vec<Action>,
+) {
+    ui.horizontal(|ui| {
+        let (dot, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
+        ui.painter().circle_filled(dot.center(), 4.0, status_color(status));
+        ui.label(egui::RichText::new(status.label()).font(theme::semibold(TEXT_SIZE)).color(theme::TEXT));
+        let count = egui::RichText::new(projects.len().to_string()).font(theme::regular(SMALL_SIZE));
+        ui.label(count.color(theme::TEXT_3));
+    });
+    ui.add_space(8.0);
+    ui.spacing_mut().item_spacing.y = KANBAN_GAP;
+    for project in projects {
+        let response = project_card(ui, media, view, project, KANBAN_CARD_SIZE, now_ms);
+        response.dnd_set_drag_payload(ProjectDrag(project.id));
+        card_interactions(&response, project, actions);
     }
 }

@@ -124,6 +124,17 @@ pub fn open(app: &mut FrankApp) {
     app.canvas.editing = None;
 }
 
+/// While the dashboard is open it takes the canvas's place: the board, its islands (breadcrumb, toolbar, zoom) and
+/// its media aren't drawn or interactive under it, so an open dashboard costs no board work. Keeps the canvas rect
+/// current, since the dashboard draws in it. Returns true when the dashboard is open.
+pub fn covers_canvas(app: &mut FrankApp, ui: &Ui) -> bool {
+    if !app.dashboard_ui.is_open {
+        return false;
+    }
+    app.canvas.rect = ui.available_rect_before_wrap();
+    true
+}
+
 pub fn toggle(app: &mut FrankApp) {
     if app.dashboard_ui.is_open {
         app.dashboard_ui.is_open = false;

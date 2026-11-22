@@ -336,6 +336,9 @@ impl eframe::App for FrankApp {
                 .show(ui, |ui| inspector::show(self, ui));
         }
         egui::CentralPanel::no_frame().show(ui, |ui| {
+            if dashboard::covers_canvas(self, ui) {
+                return;
+            }
             canvas::show(self, ui);
             let rect = self.canvas.rect;
             breadcrumb::show(self, ui, rect);
