@@ -61,7 +61,7 @@ fn histogram(rgba: &[u8]) -> Vec<Bin> {
     let stride = pixel_count.div_ceil(MAX_SAMPLES).max(1);
     let bin_count = 1usize << (HISTOGRAM_BITS * 3);
     let mut sums = vec![[0u32; 4]; bin_count];
-    for pixel in rgba.chunks_exact(4).step_by(stride) {
+    for pixel in rgba.as_chunks::<4>().0.iter().step_by(stride) {
         if pixel[3] < MIN_ALPHA {
             continue;
         }

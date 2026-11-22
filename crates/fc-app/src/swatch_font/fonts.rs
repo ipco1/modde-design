@@ -19,6 +19,7 @@ use fc_core::kinds::font::{self, FontSample, FontSampleUpdate, MAX_FONT_FILE_BYT
 use fc_core::project_info::{FontSource, ProjectCommand, ProjectFont, ProjectFontCreate};
 use fc_core::{AssetId, BoardId, Id, ItemKind, V2, project};
 use resvg::usvg::fontdb;
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -181,8 +182,8 @@ impl FontLibrary {
     /// The face of `font` at `weight`, starting to load it the first time it is asked for.
     pub fn face(&mut self, ctx: &egui::Context, font: &ProjectFont, weight: u16) -> Face<'_> {
         let key = FaceKey { font: font.id, weight };
-        if !self.faces.contains_key(&key) {
-            self.faces.insert(key, FaceState::Loading);
+        if let Entry::Vacant(entry) = self.faces.entry(key) {
+            entry.insert(FaceState::Loading);
             self.queue(ctx, key, font);
         }
         match &self.faces[&key] {
