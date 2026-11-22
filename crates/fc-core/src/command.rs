@@ -27,7 +27,7 @@ use crate::kinds::{
     self, AudioCommand, BookmarkCommand, CommentCommand, DrawingCommand, FileCommand, FontCommand, ImageStackCreate,
     ImageStackSplit, KanbanCommand, MapCommand, PageCommand, SwatchCommand, TableCommand, TodoCommand,
 };
-use crate::link::{Anchor, Arrowhead, Endpoint, LineStyle, Link, Routing};
+use crate::link::{self, Anchor, Arrowhead, Endpoint, LineStyle, Link, LinkCommand, Routing};
 use crate::math::{V2, v2};
 use crate::model::{Document, Id, ItemKind, PathPoint, Rgba};
 use crate::motion::{Ease, Prop};
@@ -91,6 +91,7 @@ pub enum Command {
     Drawing(DrawingCommand),
     Comment(CommentCommand),
     Audio(AudioCommand),
+    Link(LinkCommand),
 }
 
 // ------------------------------------------------------------------ boards
@@ -517,6 +518,7 @@ impl Command {
             Drawing(c) => c.board(),
             Comment(c) => c.board(),
             Audio(c) => c.board(),
+            Link(c) => c.board(),
         })
     }
 
@@ -550,7 +552,7 @@ impl Command {
             ProjectCreate(_) | BoardCreate(_) | BoardRename(_) | BoardDelete(_) | BoardMove(_) | ItemCreate(_)
             | PathCreate(_) | ItemsDuplicate(_) | ItemsDelete(_) | ItemsReorder(_) | LinkCreate(_) | LinkUpdate(_)
             | LinkDelete(_) | Project(_) | Board(_) | LineCreate(_) | LinkStyle(_) | ImageStackCreate(_)
-            | ImageStackSplit(_) => Vec::new(),
+            | ImageStackSplit(_) | Link(_) => Vec::new(),
         }
     }
 
@@ -638,7 +640,12 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
         }
         _ => {
             let board = cmd.board().expect("board-local command");
-            apply_doc(doc_mut(ws, board)?, cmd, stamp)
+            let doc = doc_mut(ws, board)?;
+            // Drawings stuck to an item follow it, whatever command moved it (DR5.17.5).
+            let stuck = kinds::drawing::magnet::StuckDrawings::before(doc);
+            let outcome = apply_doc(doc, cmd, stamp)?;
+            kinds::drawing::magnet::follow(doc, stuck);
+            Ok(outcome)
         }
     }
 }
@@ -775,7 +782,10 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
                 .copied()
                 .filter(|id| !matches!(doc.item(*id).map(|i| &i.kind), Some(ItemKind::BoardRef { .. })))
                 .collect();
+            // Drawings stuck to a copied card are copied with it and stick to the copy (DR5.17.5).
+            let ids = with_attached_drawings(doc, &ids);
             let new = doc.duplicate(&ids, c.offset.unwrap_or(v2(24.0, 24.0)));
+            kinds::drawing::magnet::stick_copies(doc, &ids, &new);
             wall::layout(doc);
             Ok(Outcome { items: new, ..Default::default() })
         }
@@ -855,6 +865,7 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
         C::Drawing(drawing) => kinds::drawing::apply(doc, drawing),
         C::Comment(comment) => kinds::comment::apply(doc, comment, stamp),
         C::Audio(audio) => kinds::audio::apply(doc, audio),
+        C::Link(link) => link::apply(doc, link),
         C::Items(items) => items::apply(doc, items),
         C::Arrange(arrange) => arrange::apply(doc, arrange),
         C::LinkUpdate(c) => {

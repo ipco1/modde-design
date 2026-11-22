@@ -113,7 +113,7 @@ fn deleting_an_item_deletes_the_drawings_stuck_to_it() {
     let card = apply(&mut ws, note(board), &at(Author::User, 1)).items[0];
     let sketch = Command::ItemCreate(ItemCreate {
         board,
-        kind: ItemKind::Drawing(Drawing { strokes: Vec::new(), attached_to: None }),
+        kind: ItemKind::Drawing(Drawing { strokes: Vec::new(), attached_to: None, has_frame: false }),
         pos: Some(V2::ZERO),
         size: None,
         name: None,
@@ -121,7 +121,7 @@ fn deleting_an_item_deletes_the_drawings_stuck_to_it() {
         index: None,
     });
     let drawing_id = apply(&mut ws, sketch, &at(Author::User, 1)).items[0];
-    let stick = drawing::DrawingUpdate { board, item: drawing_id, attached_to: Some(Some(card)) };
+    let stick = drawing::DrawingUpdate { board, item: drawing_id, attached_to: Some(Some(card)), is_hidden: None };
     apply(&mut ws, Command::Drawing(fc_core::kinds::DrawingCommand::Update(stick)), &at(Author::User, 2));
     apply(&mut ws, Command::ItemsDelete(ItemsDelete { board, items: vec![card] }), &at(Author::User, 3));
     assert!(ws.board(board).unwrap().doc.items.is_empty());
