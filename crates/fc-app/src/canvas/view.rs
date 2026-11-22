@@ -35,12 +35,14 @@ pub struct ViewPrefs {
     pub is_minimap_shown: bool,
     /// Double-clicking empty canvas adds a note (DR3.7).
     pub double_click_creates_note: bool,
+    /// Growing cards push their neighbours and dropped walls open their row (DR4.13, `arrange_menu`).
+    pub avoids_overlaps: bool,
 }
 
 impl Default for ViewPrefs {
     fn default() -> Self {
         // ponytail: the minimap is on by default (my call): a mood board grows past the screen quickly.
-        ViewPrefs { is_minimap_shown: true, double_click_creates_note: true }
+        ViewPrefs { is_minimap_shown: true, double_click_creates_note: true, avoids_overlaps: true }
     }
 }
 
@@ -72,6 +74,9 @@ pub fn apply_view_set(app: &mut FrankApp, view_set: &ViewSet) {
     }
     if let Some(creates_note) = view_set.double_click_creates_note {
         view.prefs.double_click_creates_note = creates_note;
+    }
+    if let Some(avoids_overlaps) = view_set.avoids_overlaps {
+        view.prefs.avoids_overlaps = avoids_overlaps;
     }
 }
 

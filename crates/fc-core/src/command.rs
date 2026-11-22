@@ -573,10 +573,15 @@ impl Command {
         }
     }
 
-    /// Whether the items in its outcome are new (stamped `created`). Moved items keep their `created` stamp; a
-    /// duplicated board's card is on the parent board, so `board::duplicate` stamps it itself.
+    /// Whether the items in its outcome are new (stamped `created`). Moved items keep their `created` stamp, and so
+    /// does an item converted in place (a conversion stamps the cards it adds itself). A duplicated board's card is
+    /// on the parent board, so `board::duplicate` stamps it itself.
     fn creates_outcome_items(&self) -> bool {
-        !matches!(self, Command::Board(BoardCommand::MoveItems(_) | BoardCommand::Duplicate(_)))
+        !matches!(
+            self,
+            Command::Board(BoardCommand::MoveItems(_) | BoardCommand::Duplicate(_))
+                | Command::Arrange(ArrangeCommand::Convert(_))
+        )
     }
 }
 
@@ -875,7 +880,7 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
         C::Image(image) => kinds::image::apply(doc, image),
         C::ImageStack(stack) => kinds::image_stack::apply(doc, stack),
         C::RichText(rich_text) => richtext::command::apply(doc, rich_text),
-        C::Arrange(arrange) => arrange::apply(doc, arrange),
+        C::Arrange(arrange) => arrange::apply(doc, arrange, stamp),
         C::LinkUpdate(c) => {
             let Some(l) = doc.links.iter_mut().find(|l| l.id == c.link) else { return err(format!("link {} does not exist", c.link)) };
             l.label = c.label.clone();

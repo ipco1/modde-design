@@ -207,26 +207,35 @@ Status comes from reading the code, not from running the app.
   Ctrl+Shift+L, inspector checkbox, lock badge on hover/selection, delete and cut skip locked items. Move drags
   skipping locked items in a mixed selection are A4's (`drag.rs`)
 - [x] **DR4.9 Layer order** (P0 · M+S): forward, backward, front, back; menu "Order", Ctrl+Shift+↑/↓
-- [ ] **DR4.10 Align and distribute** (P1 · S)
-  - [~] DR4.10.1 Align left, centre, right, top, middle, bottom: `ItemsAlign`, `arrange_align` (cards in a wall
-    are skipped); [ ] menu entries
-  - [ ] DR4.10.2 Distribute horizontally or vertically
-- [ ] **DR4.11 Auto layout of a selection** (P1 · S), one transaction
-  - [ ] DR4.11.1 Row
-  - [ ] DR4.11.2 Stack
-  - [ ] DR4.11.3 Grid with N columns
-  - [ ] DR4.11.4 Masonry (matters for the mood board)
-  - [ ] DR4.11.5 Orbit around a centre item
-- [ ] **DR4.12 Swap two items** (P2 · S): position and size
-- [ ] **DR4.13 Avoid overlaps** (P1 · M): a growing item pushes its neighbours; a setting turns it off
-  - [ ] DR4.13.1 Make room: dropping a wall into a row of walls opens a gap (P2, S)
-- [ ] **DR4.14 Wrap the selection in a wall** (P1 · S), sized to its bounds plus a margin
-- [ ] **DR4.15 Bulk connect** (P2 · S): chain, star, cycle; disconnect the selection
+- [x] **DR4.10 Align and distribute** (P1 · S): item menu Arrange › Align ▸ / Distribute (cards in a wall are
+  skipped, locked items left out)
+  - [x] DR4.10.1 Align left, centre, right, top, middle, bottom: `ArrangeCommand::Align`, `arrange_align`
+  - [x] DR4.10.2 Distribute horizontally or vertically (equal gaps, outer items stay): `arrange_distribute`
+- [x] **DR4.11 Auto layout of a selection** (P1 · S), one transaction: Arrange › Layout ▸, `arrange_layout`
+  (`shape`, `gap`, `columns`, `column_width`, `center`, `order`)
+  - [x] DR4.11.1 Row
+  - [x] DR4.11.2 Stack
+  - [x] DR4.11.3 Grid with N columns (the Layout submenu's Columns field, Auto ≈ √count)
+  - [x] DR4.11.4 Masonry (matters for the mood board): one column width, images keep their aspect, shortest
+    column first
+  - [x] DR4.11.5 Orbit around a centre item (the first selected), clockwise from the top
+- [x] **DR4.12 Swap two items** (P2 · S): position and size, also two cards in walls (their slots): `arrange_swap`
+- [x] **DR4.13 Avoid overlaps** (P1 · M): a card that grows while edited pushes the neighbours it would cover
+  (`arrange_make_room`, locked neighbours stay); Arrange › "Avoid overlaps" or `view_set avoids_overlaps` turns it
+  off (session only until the preferences file, DR18)
+  - [x] DR4.13.1 Make room: dropping a wall into a row of walls opens a gap (P2, S)
+- [x] **DR4.14 Wrap the selection in a wall** (P1 · S), sized to its bounds plus a margin: `arrange_wrap`; the
+  menu selects the new wall and edits its title
+- [x] **DR4.15 Bulk connect** (P2 · S): chain, star, cycle; disconnect the selection: `arrange_connect`,
+  `arrange_disconnect` (Connect ▸ in the item menu; already-linked pairs are skipped)
 - [x] **DR4.16 Item context menu** (P0 · M+S): open, cut, copy, paste style, duplicate, synced copy, break sync,
   move to board (this project's boards), lock, order, delete, and an authorship footer (created by, last edited by);
   convert is A6's section (DR4.17)
-- [ ] **DR4.17 Convert an item** (P1 · M+S): note → document (suggest past a length); document → notes by headings
-  (P2); notes → document (P2); notes ↔ to-do (P2, New); table → kanban by a Status column (P2)
+- [x] **DR4.17 Convert an item** (P1 · M+S): note → document (suggest past a length); document → notes by headings
+  (P2); notes → document (P2); notes ↔ to-do (P2, New); table → kanban by a Status column (P2).
+  `arrange_convert` (`to`: page, note, notes, todo, kanban); item menu "Convert to ▸"; the converted item keeps its
+  id, links, wall slot and creator
+
 
 ### DR5 Item kinds
 - [x] **DR5.1 Note** (P0 · M+S): rich text (DR6) drawn through the layout cache and edited with `RichEditor`,
@@ -235,8 +244,8 @@ Status comes from reading the code, not from running the app.
   - [x] DR5.1.1 Type right away: a new note opens for editing; typing a letter or digit on a selected note or
     heading starts editing with it appended (it wins over the one-key tool shortcuts)
   - [x] DR5.1.2 Height follows the text (measured at 100 %, so zooming never resizes); the user sets the width
-  - [~] DR5.1.3 Suggest turning a long note into a document: the text toolbar says so past 150 words and points at
-    Convert (DR4.17); left: a button that converts, once the arrange branch's `ItemsConvert` is merged
+  - [x] DR5.1.3 Suggest turning a long note into a document: past 150 words the text toolbar shows the count and a
+    "Convert to page" button, and the item menu a "Turn this long note into a page" entry (`arrange_convert`)
 - [x] **DR5.2 Heading** (P0 · M+S): the `Text` item, no card behind it, semibold rich text whose box hugs it
 - [~] **DR5.3 Document** (P0 · M+S): title, content (DR6), cover, icon, word count: `ItemKind::Page`, `page_update`
   (F1; called page because a board's content is a `Document`); [ ] card, editor
@@ -341,7 +350,7 @@ Status comes from reading the code, not from running the app.
   - [x] DR5.16.2 Anchors follow their cards (side or auto, picked when dropped near a side); a link goes when
     either card is deleted; a selected line's ends drag to reconnect it, its bends drag and double-click away
   - [x] DR5.16.3 Label on the line (`link_update`), at the middle of its path
-  - [ ] DR5.16.4 Bulk connect: DR4.15, A6's
+  - [x] DR5.16.4 Bulk connect: DR4.15 (`arrange_connect`, `arrange_disconnect`)
 - [x] **DR5.17 Freehand drawing** (P1 · M+S): draw mode (D) with its bar; data and `drawing_*` tools
   - [x] DR5.17.1 Draw mode: pencil, highlighter (translucent, under the pencil), stroke eraser, part eraser
     (`drawing_erase`), select
@@ -583,7 +592,7 @@ binary can run in the cloud later.
     up to 40), partial success
   - [~] DR16.5.3 Edit content, colour and caption (`item_update`, `item_style`); [ ] labels, replace one section of
     a document
-  - [~] DR16.5.4 Move and resize (`item_transform`, `items_move`); [ ] align and layouts (DR4.10, DR4.11)
+  - [x] DR16.5.4 Move and resize (`item_transform`, `items_move`); align and layouts (`arrange_align`, `arrange_distribute`, `arrange_layout`)
   - [x] DR16.5.5 Connect with a label (`link_create`)
   - [ ] DR16.5.6 Tables: create, add rows and columns, write cells
   - [ ] DR16.5.7 Tasks with due date and assignee
@@ -622,7 +631,8 @@ binary can run in the cloud later.
 
 ### DR18 User preferences (P1 unless marked)
 - [x] Double-click creates a note (P0); [ ] a setting to turn it off
-- [ ] Avoid overlaps when items grow (DR4.13)
+- [~] Avoid overlaps when items grow (DR4.13): the switch exists (Arrange menu, `view_set`); [ ] saved with the
+  preferences
 - [ ] Show the grid by default; start zoom for new boards
 - [ ] Suggest templates when creating a board
 - [ ] Helpers: offer synced copy on duplicate, suggest a document, suggest a to-do title, offer to delete done tasks

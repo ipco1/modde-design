@@ -31,9 +31,9 @@ const BAR_PADDING: i8 = 4;
 /// Side of a colour swatch in the colour row.
 const SWATCH_SIDE: f32 = 20.0;
 const DIVIDER_HEIGHT: f32 = 16.0;
-/// A note with more words than this suggests becoming a page (DR5.1.3). ponytail: my call; Milanote gives no
-/// number. Words are counted on the source, so markup like `**` counts as part of a word, which is close enough.
-pub const LONG_NOTE_WORDS: usize = 150;
+/// A note with more words than this suggests becoming a page (DR5.1.3), the same number as the item menu's
+/// suggestion. Words are counted on the source, so markup like `**` counts as part of a word, which is close enough.
+pub const LONG_NOTE_WORDS: usize = fc_core::arrange::convert::PAGE_SUGGESTION_WORDS;
 
 /// What one button does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -101,6 +101,9 @@ pub struct BarOutput {
     pub is_changed: bool,
     /// Commands outside the text (the hashtag setting).
     pub commands: Vec<Command>,
+    /// The long-note suggestion's button was clicked: the editor stores the text, then converts the note into a
+    /// page (DR5.1.3, `arrange_menu::convert_note_to_page`).
+    pub wants_page: bool,
 }
 
 /// Remembered between frames: is the colour row open.
@@ -119,7 +122,7 @@ pub fn show(ctx: &egui::Context, frame: &BarFrame<'_>, buffer: &mut String) -> B
     let bar_layer = layer(frame.editor_id);
     let state_id = frame.editor_id.with("rich_text_bar_state");
     let mut state: BarState = ctx.data(|data| data.get_temp(state_id)).unwrap_or_default();
-    let mut output = BarOutput { layer: bar_layer, is_changed: false, commands: Vec::new() };
+    let mut output = BarOutput { layer: bar_layer, is_changed: false, commands: Vec::new(), wants_page: false };
     let rows = bar_rows(state.is_color_row_open, frame.note_words);
     let height = rows * BUTTON_SIDE + (rows - 1.0) * 4.0 + 2.0 * f32::from(BAR_PADDING);
     let at = Pos2::new(frame.card.left(), frame.card.top() - BAR_GAP - height);
@@ -131,7 +134,7 @@ pub fn show(ctx: &egui::Context, frame: &BarFrame<'_>, buffer: &mut String) -> B
                 ui.horizontal(|ui| color_row(ui, frame, buffer, &mut output));
             }
             if let Some(words) = frame.note_words.filter(|words| *words > LONG_NOTE_WORDS) {
-                long_note_hint(ui, words);
+                ui.horizontal(|ui| output.wants_page = long_note_hint(ui, words));
             }
         });
     });
@@ -256,12 +259,11 @@ fn swatch(ui: &mut egui::Ui, color: ColorRef, project: &ProjectInfo) -> egui::Re
     response.on_hover_text(color.to_string())
 }
 
-/// DR5.1.3: a long note suggests becoming a page.
-fn long_note_hint(ui: &mut egui::Ui, words: usize) {
-    // ponytail: the suggestion points at the item menu's Convert entry (DR4.17, built in the arrange area) instead
-    // of converting here; make it a button that dispatches the conversion once that command is merged.
-    let text = format!("{words} words. A page holds long text better: right-click › Convert › Page");
+/// DR5.1.3: a long note suggests becoming a page. Returns whether its button was clicked.
+fn long_note_hint(ui: &mut egui::Ui, words: usize) -> bool {
+    let text = format!("{words} words. A page holds long text better.");
     ui.label(egui::RichText::new(text).color(theme::TEXT_2));
+    ui.button("Convert to page").clicked()
 }
 
 fn icon_button(ui: &mut egui::Ui, bar_button: &BarButton, is_on: bool) -> egui::Response {
