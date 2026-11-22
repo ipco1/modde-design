@@ -28,8 +28,10 @@ Every agent adds an entry after each session: date, what changed and where, veri
   handles agent turns and `Checkpoint`, link drawing takes item ends only, the media caption reads `item.caption`,
   new kinds draw a placeholder card and an inspector label.
 - Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (no warnings), `cargo test
-  --workspace` (fc-app 46, fc-core 71 + 11 integration, fc-mcp 6 + 20 integration + stdio 1, all pass). Not
-  verified: the app wasn't run (no display in this session); no measurements at the target load.
+  --workspace` (fc-app 46, fc-core 71 + 11 integration, fc-mcp 6 + 20 integration + stdio 1, all pass). A project
+  seeded over stdio fc-mcp (to-do, page, note, a line) opened in the app for 10 s without a panic; no screenshot,
+  because the window opened on a workspace that wasn't active. Not verified: how the placeholder cards look, and no
+  measurements at the target load.
 
 ## 2026-11-22 · Code style skill (Rust now, web view later), performance at the target load
 - New local skill `.kiro/skills/code-style/SKILL.md` (gitignored, like the other skills): the owner's style guide for
