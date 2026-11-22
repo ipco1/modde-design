@@ -33,6 +33,13 @@ pub struct MediaImport {
     pub index: Option<usize>,
 }
 
+/// A file that wasn't imported, and why.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct Skipped {
+    name: String,
+    reason: String,
+}
+
 /// A file on this machine, or its bytes as base64.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
@@ -145,7 +152,7 @@ pub fn commands(doc: &Document, args: &MediaImport, imported: &[(String, Importe
         .map(|(k, ((name, a), (size, center)))| {
             Command::ItemCreate(ItemCreate {
                 board: args.board,
-                kind: ItemKind::Media { asset: a.id.clone(), media: a.kind, caption: String::new() },
+                kind: ItemKind::Media { asset: a.id.clone(), media: a.kind },
                 pos: if args.wall.is_some() { None } else { Some(center) },
                 size: Some(*size),
                 name: Some(name.clone()),
@@ -175,11 +182,11 @@ pub fn run(server: &mut Server, args: MediaImport) -> Result<Value, String> {
         let name = f.name();
         match f.import(&assets_dir) {
             Ok(a) => imported.push((name, a)),
-            Err(reason) => skipped.push(json!({ "name": name, "reason": reason })),
+            Err(reason) => skipped.push(Skipped { name, reason }),
         }
     }
     if imported.is_empty() {
-        let why: Vec<String> = skipped.iter().map(|s| format!("{}: {}", s["name"].as_str().unwrap_or(""), s["reason"].as_str().unwrap_or(""))).collect();
+        let why: Vec<String> = skipped.iter().map(|file| format!("{}: {}", file.name, file.reason)).collect();
         return Err(format!("nothing imported ({})", why.join("; ")));
     }
 
@@ -190,18 +197,13 @@ pub fn run(server: &mut Server, args: MediaImport) -> Result<Value, String> {
         for (cmd, (name, _)) in cmds.into_iter().zip(&imported) {
             match server.apply_live(cmd) {
                 Ok(out) => items.extend(out.items),
-                Err(e) => skipped.push(json!({ "name": name, "reason": e })),
+                Err(reason) => skipped.push(Skipped { name: name.clone(), reason }),
             }
         }
     } else {
-        // One undo step for the whole import.
-        items = server.store().mutate(|ws| {
-            let mut ids = Vec::new();
-            for cmd in &cmds {
-                ids.extend(command::apply(ws, cmd).map_err(|e| e.to_string())?.items);
-            }
-            Ok(ids)
-        })?;
+        // All the cards or none, in the agent's turn.
+        let outcomes = server.apply_all_offline(&cmds)?;
+        items = outcomes.into_iter().flat_map(|out| out.items).collect();
     }
     Ok(json!({ "items": items, "skipped": skipped }))
 }

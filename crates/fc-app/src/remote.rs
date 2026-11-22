@@ -97,17 +97,32 @@ pub fn poll(app: &mut FrankApp, ctx: &egui::Context) {
 
 fn handle(app: &mut FrankApp, req: Request) -> Response {
     match req {
-        Request::Apply { command } => {
-            // The user's own pending edits stay their own undo step.
-            app.commit_history();
-            match app.dispatch(command) {
-                Ok(out) => {
+        Request::Apply { command, agent } => {
+            // An agent's command joins its turn's transaction; the journal closes the user's open
+            // gesture first, so the user's own edits stay their own undo step.
+            let result = match agent {
+                Some(turn) => {
+                    let author = fc_core::Author::Agent { client: turn.client };
+                    app.dispatch_as(command, author, fc_core::TransactionKey::AgentTurn { turn: turn.turn })
+                }
+                None => {
                     app.commit_history();
+                    let result = app.dispatch(command);
+                    app.commit_history();
+                    result
+                }
+            };
+            match result {
+                Ok(out) => {
                     app.save();
                     Response::ok(out)
                 }
                 Err(e) => Response::err(e.to_string()),
             }
+        }
+        Request::Checkpoint => {
+            app.end_agent_turn();
+            Response::ok(())
         }
         Request::Undo => {
             app.undo();
@@ -382,7 +397,7 @@ mod tests {
 
         // Apply: one board, one undo step, saved.
         let create = Command::BoardCreate(BoardCreate { parent: home, name: "Crypt".into(), kind: BoardKind::Board, at: None, wall: None, index: None });
-        let out = result!(Outcome, ask(&mut app, &ctx, Request::Apply { command: create }));
+        let out = result!(Outcome, ask(&mut app, &ctx, Request::Apply { command: create, agent: None }));
         let (board, card) = (out.boards[0], out.items[0]);
         assert!(app.doc.item(card).is_some(), "card is on the open board");
         let tree = result!(Vec<TreeNode>, ask(&mut app, &ctx, Request::Tree));
@@ -423,7 +438,7 @@ mod tests {
         let open = fc_core::remote::BoardOpen { board: 424_242 };
         assert!(!ask(&mut app, &ctx, Request::View { view: ViewCommand::BoardOpen(open) }).ok);
         let bad = Command::BoardCreate(BoardCreate { parent: 424_242, name: "x".into(), kind: BoardKind::Board, at: None, wall: None, index: None });
-        assert!(!ask(&mut app, &ctx, Request::Apply { command: bad }).ok);
+        assert!(!ask(&mut app, &ctx, Request::Apply { command: bad, agent: None }).ok);
 
         let st = result!(Status, ask(&mut app, &ctx, Request::View { view: ViewCommand::BoardOpen(fc_core::remote::BoardOpen { board }) }));
         assert_eq!(st.current_board, board);

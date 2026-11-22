@@ -4,12 +4,22 @@
 //! (egui today, maybe GPUI later) can be swapped without touching the data.
 
 pub mod assets;
+pub mod author;
+pub mod board_settings;
+pub mod color;
 pub mod command;
 pub mod history;
+pub mod ids;
+pub mod journal;
+pub mod kinds;
+pub mod link;
 pub mod math;
+mod migrate;
 pub mod model;
 pub mod motion;
+pub mod patch;
 pub mod project;
+pub mod project_info;
 pub mod query;
 pub mod remote;
 pub mod wall;
@@ -17,7 +27,9 @@ pub mod workspace;
 
 pub use assets::{AssetId, MediaKind};
 pub use command::{Command, CommandError, Outcome};
+pub use author::{Author, Stamp};
 pub use history::History;
+pub use journal::{Journal, TransactionKey};
 pub use math::{Aabb, V2, v2};
 pub use model::*;
 pub use motion::*;

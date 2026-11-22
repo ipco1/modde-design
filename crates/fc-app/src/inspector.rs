@@ -65,7 +65,7 @@ fn board_panel(app: &mut FrankApp, ui: &mut egui::Ui) {
 
 fn link_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
     let board = app.current;
-    let name = |i: Id| app.doc.item(i).map(|x| x.name.clone()).unwrap_or_default();
+    let name = |end: fc_core::link::Endpoint| end.item_id().and_then(|i| app.doc.item(i)).map(|x| x.name.clone()).unwrap_or_default();
     let Some(link) = app.doc.links.iter().find(|l| l.id == id) else { return };
     let (from, to, mut label) = (name(link.from), name(link.to), link.label.clone());
     ui.heading("Link");
@@ -149,8 +149,8 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
                     push(command::ItemUpdate { closed: Some(closed), ..update(board, id) });
                 }
             }
-            ItemKind::Media { caption, .. } => {
-                let mut caption = caption.clone();
+            ItemKind::Media { .. } => {
+                let mut caption = item.caption.clone();
                 if ui.add(egui::TextEdit::singleline(&mut caption).hint_text("caption")).changed() {
                     push(command::ItemUpdate { caption: Some(caption), ..update(board, id) });
                 }
@@ -163,6 +163,22 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
             }
             ItemKind::BoardRef { .. } => {
                 ui.label("Double-click the card to open this board.");
+            }
+            // ponytail: the new kinds get their inspector sections in phase 2; agents edit them over MCP.
+            ItemKind::Page(_)
+            | ItemKind::Bookmark(_)
+            | ItemKind::Map(_)
+            | ItemKind::File(_)
+            | ItemKind::ImageStack(_)
+            | ItemKind::Swatch(_)
+            | ItemKind::Font(_)
+            | ItemKind::Todo(_)
+            | ItemKind::Table(_)
+            | ItemKind::Kanban(_)
+            | ItemKind::Drawing(_)
+            | ItemKind::Comment(_)
+            | ItemKind::Audio(_) => {
+                ui.label(item.kind.label());
             }
         }
     });
@@ -223,7 +239,7 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
             let choices: Vec<(Id, String, String)> = app
                 .doc
                 .outgoing(id)
-                .map(|l| (l.id, l.label.clone(), app.doc.item(l.to).map(|i| i.name.clone()).unwrap_or_default()))
+                .map(|l| (l.id, l.label.clone(), l.to.item_id().and_then(|to| app.doc.item(to)).map(|i| i.name.clone()).unwrap_or_default()))
                 .collect();
             if choices.is_empty() {
                 ui.label(RichText::new("Use Connect (C) or the green + handle to add choices.").color(theme::TEXT_DIM));

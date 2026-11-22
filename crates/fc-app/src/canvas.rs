@@ -869,16 +869,17 @@ fn box_exit(tr: &Transform, toward: V2) -> V2 {
     tr.local_to_world(d * k)
 }
 
-fn link_endpoints(doc: &Document, from: Id, to: Id, t: f32) -> Option<(V2, V2)> {
-    let a = doc.transform_at(doc.item(from)?, t);
-    let b = doc.transform_at(doc.item(to)?, t);
+// ponytail: lines with a free end (DR5.16) aren't drawn yet; phase 2 draws points, anchors and styles.
+fn link_endpoints(doc: &Document, link: &fc_core::Link, t: f32) -> Option<(V2, V2)> {
+    let a = doc.transform_at(doc.item(link.from.item_id()?)?, t);
+    let b = doc.transform_at(doc.item(link.to.item_id()?)?, t);
     Some((box_exit(&a, b.pos), box_exit(&b, a.pos)))
 }
 
 fn link_at(app: &FrankApp, screen: Pos2, rect: Rect) -> Option<Id> {
     let cam = app.canvas.cam;
     app.doc.links.iter().find_map(|l| {
-        let (a, b) = link_endpoints(&app.doc, l.from, l.to, app.time)?;
+        let (a, b) = link_endpoints(&app.doc, l, app.time)?;
         let (a, b) = (cam.to_screen(rect, a), cam.to_screen(rect, b));
         (fc_core::model::dist_to_segment(to_v2(screen), to_v2(a), to_v2(b)) < 6.0).then_some(l.id)
     })
@@ -1053,12 +1054,12 @@ fn draw_links(app: &FrankApp, painter: &Painter, rect: Rect) {
     let cam = app.canvas.cam;
     let story_cur = app.story.as_ref().map(|s| s.current);
     for l in &app.doc.links {
-        let Some((a, b)) = link_endpoints(&app.doc, l.from, l.to, app.time) else { continue };
+        let Some((a, b)) = link_endpoints(&app.doc, l, app.time) else { continue };
         let (sa, sb) = (cam.to_screen(rect, a), cam.to_screen(rect, b));
         let selected = app.sel.link == Some(l.id);
         let col = if selected {
             ACCENT
-        } else if story_cur == Some(l.from) {
+        } else if story_cur.is_some() && story_cur == l.from.item_id() {
             theme::PUMPKIN
         } else {
             LINK
@@ -1108,7 +1109,8 @@ fn draw_items(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, 
         let edit_field = editing.filter(|e| e.0 == item.id).map(|e| e.1);
         let g = Geo::new(&cam, rect, &tr);
         match &item.kind {
-            ItemKind::Media { asset, media, caption } => {
+            ItemKind::Media { asset, media } => {
+                let caption = &item.caption;
                 let is_hovered = hovered == Some(item.id);
                 let wants_play = *media == MediaKind::Video && (is_hovered || app.sel.items.contains(&item.id));
                 // Decode near the size the card covers on screen (physical pixels).
@@ -1416,6 +1418,27 @@ fn draw_item(
         }
         // Drawn by draw_media / draw_wall / draw_board_card.
         ItemKind::Media { .. } | ItemKind::Wall { .. } | ItemKind::BoardRef { .. } => {}
+        // ponytail: a placeholder card with the kind's name until phase 2 draws each new kind.
+        ItemKind::Page(_)
+        | ItemKind::Bookmark(_)
+        | ItemKind::Map(_)
+        | ItemKind::File(_)
+        | ItemKind::ImageStack(_)
+        | ItemKind::Swatch(_)
+        | ItemKind::Font(_)
+        | ItemKind::Todo(_)
+        | ItemKind::Table(_)
+        | ItemKind::Kanban(_)
+        | ItemKind::Drawing(_)
+        | ItemKind::Comment(_)
+        | ItemKind::Audio(_) => {
+            card_shadow(painter, g, CARD_R);
+            painter.add(epaint::RectShape::new(screen_rect, radius(CARD_R * s), fill, stroke, StrokeKind::Inside).with_angle(rot));
+            if s * NOTE_FONT > 2.0 {
+                let (shape, _) = text_shape(item.kind.label(), NOTE_FONT, tr.size.x - NOTE_PAD * 2.0, vec2(NOTE_PAD, NOTE_PAD), MUTED);
+                painter.add(shape);
+            }
+        }
     }
     None
 }

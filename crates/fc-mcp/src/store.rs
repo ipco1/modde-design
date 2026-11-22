@@ -1,10 +1,13 @@
 //! Offline mode: edit the project folder directly when the app isn't running.
 //!
 //! Every mutation takes `<project>/.lock`, reloads `workspace.json` if someone else changed it,
-//! applies the change and saves atomically with `project::save`. Undo/redo use an in-process
-//! `History<Workspace>` that is reset whenever the file changed behind our back.
+//! applies the change and saves atomically with `project::save`. Changes go through an in-process
+//! [`Journal`]: each call is recorded, and the calls of one agent turn undo together. The journal's
+//! undo history is reset whenever the file changed behind our back.
 
-use fc_core::{History, Workspace, project};
+use fc_core::command::{Command, Outcome};
+use fc_core::journal::{Journal, TransactionKey};
+use fc_core::{Stamp, Workspace, project};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -14,20 +17,20 @@ const LOCK_STALE: Duration = Duration::from_secs(30);
 
 /// What `workspace.json` looked like when we last read or wrote it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Stamp {
+struct FileStamp {
     modified: Option<SystemTime>,
     len: u64,
 }
 
-fn stamp(root: &Path) -> Option<Stamp> {
+fn stamp(root: &Path) -> Option<FileStamp> {
     let m = std::fs::metadata(project::workspace_path(root)).ok()?;
-    Some(Stamp { modified: m.modified().ok(), len: m.len() })
+    Some(FileStamp { modified: m.modified().ok(), len: m.len() })
 }
 
 struct Cached {
     ws: Workspace,
-    history: History<Workspace>,
-    stamp: Option<Stamp>,
+    journal: Journal,
+    stamp: Option<FileStamp>,
 }
 
 pub struct Store {
@@ -49,7 +52,7 @@ impl Store {
             if self.cache.is_some() {
                 eprintln!("fc-mcp: workspace.json changed on disk; reloaded it and cleared undo history");
             }
-            self.cache = Some(Cached { history: History::new(&ws), ws, stamp: now });
+            self.cache = Some(Cached { journal: Journal::new(&ws), ws, stamp: now });
         }
         Ok(self.cache.as_mut().expect("just set"))
     }
@@ -59,21 +62,28 @@ impl Store {
         f(&c.ws)
     }
 
-    /// Runs `f` on a copy of the workspace. On success the copy is saved and becomes one undo step;
-    /// on error nothing changes.
-    pub fn mutate<T>(&mut self, f: impl FnOnce(&mut Workspace) -> Result<T, String>) -> Result<T, String> {
+    /// Applies every command (or none, on error) in the transaction `key`, and saves.
+    pub fn apply(&mut self, cmds: &[Command], by: &Stamp, key: TransactionKey) -> Result<Vec<Outcome>, String> {
         let _lock = Lock::take(&self.root)?;
         let root = self.root.clone();
         let c = self.sync()?;
-        let mut ws = c.ws.clone();
-        let out = f(&mut ws)?;
-        if ws != c.ws {
-            project::save(&root, &ws)?;
-            c.history.commit(&ws);
-            c.ws = ws;
-            c.stamp = stamp(&root);
+        let before = c.ws.clone();
+        let outcomes = c.journal.apply_all(&mut c.ws, cmds, by, key).map_err(|e| e.to_string())?;
+        if let Err(e) = project::save(&root, &c.ws) {
+            // Keep the cache, the journal and the file in agreement: drop the unsaved change.
+            c.ws = before;
+            c.journal.reset(&c.ws);
+            return Err(e);
         }
-        Ok(out)
+        c.stamp = stamp(&root);
+        Ok(outcomes)
+    }
+
+    /// Ends the open transaction, so the next change is a new undo step.
+    pub fn end_turn(&mut self) -> Result<(), String> {
+        let c = self.sync()?;
+        c.journal.end_turn(&c.ws);
+        Ok(())
     }
 
     /// Undo (`redo == false`) or redo. Returns whether anything changed.
@@ -81,21 +91,17 @@ impl Store {
         let _lock = Lock::take(&self.root)?;
         let root = self.root.clone();
         let c = self.sync()?;
-        let mut ws = c.ws.clone();
-        if redo {
-            c.history.redo(&mut ws);
-        } else {
-            c.history.undo(&mut ws);
-        }
-        if ws == c.ws {
+        let before = c.ws.clone();
+        let is_changed = if redo { c.journal.redo(&mut c.ws) } else { c.journal.undo(&mut c.ws) };
+        if !is_changed || c.ws == before {
             return Ok(false);
         }
-        if let Err(e) = project::save(&root, &ws) {
+        if let Err(e) = project::save(&root, &c.ws) {
             // Keep history and file in agreement: forget the steps rather than lie about them.
-            c.history.reset(&c.ws);
+            c.ws = before;
+            c.journal.reset(&c.ws);
             return Err(e);
         }
-        c.ws = ws;
         c.stamp = stamp(&root);
         Ok(true)
     }

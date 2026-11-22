@@ -1,0 +1,185 @@
+//! The tool registry: one table drives both `tools/list` and `tools/call`.
+//!
+//! Tools are grouped by family, one file each: `core.rs` (projects, boards, items, history,
+//! queries, media, live view), `project.rs` (project fields, colours, fonts, board settings),
+//! `links.rs`, and one file per item kind with its own edits (`todo.rs`, `table.rs`, ...). Each
+//! family lists its tools in `tools()`; kind families also have an exhaustive `tool_name` for
+//! their command enum. A kind command's tool is named `<type>_<op>` (`todo_task_add`).
+
+mod audio;
+mod bookmark;
+mod comment;
+mod core;
+mod drawing;
+mod file;
+mod font;
+mod image_stack;
+mod kanban;
+mod links;
+mod map;
+mod page;
+mod project;
+mod swatch;
+mod table;
+mod todo;
+
+use crate::Server;
+use fc_core::command::Command;
+use schemars::JsonSchema;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+/// Arguments of tools that take none.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct NoArgs {}
+
+/// Where a tool's description comes from.
+pub enum Desc {
+    /// The args struct's doc comment; the string is used if the struct has none.
+    Schema(&'static str),
+    /// A hand-written description (the struct's doc is about arguments, not the action).
+    Hand(&'static str),
+}
+
+pub struct Tool {
+    pub name: &'static str,
+    pub desc: Desc,
+    pub schema: fn() -> schemars::Schema,
+    pub run: fn(&mut Server, Value) -> Result<Value, String>,
+}
+
+impl Tool {
+    /// The `tools/list` entry.
+    pub fn listing(&self) -> Value {
+        let mut schema = serde_json::to_value((self.schema)()).unwrap_or_else(|_| json!({}));
+        let from_schema = schema.get("description").and_then(Value::as_str).map(str::to_owned);
+        let description = match self.desc {
+            Desc::Hand(d) => d.to_owned(),
+            Desc::Schema(fallback) => from_schema.unwrap_or_else(|| fallback.to_owned()),
+        };
+        if let Some(obj) = schema.as_object_mut() {
+            // Keep `$defs`; drop the metadata that duplicates the tool's own fields.
+            for k in ["$schema", "title", "description"] {
+                obj.remove(k);
+            }
+            obj.insert("type".into(), json!("object"));
+            obj.entry("properties").or_insert_with(|| json!({}));
+        }
+        json!({ "name": self.name, "description": description, "inputSchema": schema })
+    }
+}
+
+/// Every tool, in `tools/list` order.
+pub fn tools() -> Vec<Tool> {
+    let families = [
+        core::tools(),
+        project::tools(),
+        links::tools(),
+        page::tools(),
+        bookmark::tools(),
+        map::tools(),
+        file::tools(),
+        image_stack::tools(),
+        swatch::tools(),
+        font::tools(),
+        todo::tools(),
+        table::tools(),
+        kanban::tools(),
+        drawing::tools(),
+        comment::tools(),
+        audio::tools(),
+    ];
+    families.into_iter().flatten().collect()
+}
+
+/// MCP tool name of a command. Exhaustive on purpose: a new `Command` variant doesn't compile
+/// until it has a tool here and in its family's `tools()`.
+pub fn tool_name(c: &Command) -> &'static str {
+    match c {
+        Command::ProjectCreate(_) => "project_create",
+        Command::BoardCreate(_) => "board_create",
+        Command::BoardRename(_) => "board_rename",
+        Command::BoardDelete(_) => "board_delete",
+        Command::BoardMove(_) => "board_move",
+        Command::ItemCreate(_) => "item_create",
+        Command::PathCreate(_) => "path_create",
+        Command::ItemUpdate(_) => "item_update",
+        Command::ItemTransform(_) => "item_transform",
+        Command::ItemsMove(_) => "items_move",
+        Command::ItemStyle(_) => "item_style",
+        Command::ItemsDuplicate(_) => "items_duplicate",
+        Command::ItemsDelete(_) => "items_delete",
+        Command::ItemsReorder(_) => "items_reorder",
+        Command::WallInsert(_) => "wall_insert",
+        Command::WallDetach(_) => "wall_detach",
+        Command::LinkCreate(_) => "link_create",
+        Command::LinkUpdate(_) => "link_update",
+        Command::LinkDelete(_) => "link_delete",
+        Command::KeySet(_) => "key_set",
+        Command::KeyRemove(_) => "key_remove",
+        Command::ProjectUpdate(_) => "project_update",
+        Command::ProjectColorCreate(_) => "project_color_create",
+        Command::ProjectColorUpdate(_) => "project_color_update",
+        Command::ProjectFontCreate(_) => "project_font_create",
+        Command::BoardUpdate(_) => "board_update",
+        Command::LineCreate(_) => "line_create",
+        Command::LinkStyle(_) => "link_style",
+        Command::ImageStackCreate(_) => "image_stack_create",
+        Command::ImageStackSplit(_) => "image_stack_split",
+        Command::Page(c) => page::tool_name(c),
+        Command::Bookmark(c) => bookmark::tool_name(c),
+        Command::Map(c) => map::tool_name(c),
+        Command::File(c) => file::tool_name(c),
+        Command::Swatch(c) => swatch::tool_name(c),
+        Command::Font(c) => font::tool_name(c),
+        Command::Todo(c) => todo::tool_name(c),
+        Command::Table(c) => table::tool_name(c),
+        Command::Kanban(c) => kanban::tool_name(c),
+        Command::Drawing(c) => drawing::tool_name(c),
+        Command::Comment(c) => comment::tool_name(c),
+        Command::Audio(c) => audio::tool_name(c),
+    }
+}
+
+pub fn parse<T: DeserializeOwned>(args: Value) -> Result<T, String> {
+    serde_json::from_value(args).map_err(|e| format!("invalid arguments: {e}"))
+}
+
+pub(crate) fn to_json(v: impl Serialize) -> Result<Value, String> {
+    serde_json::to_value(v).map_err(|e| e.to_string())
+}
+
+/// A tool that wraps its args (type `$args`) into `Command::$variant` and applies it.
+macro_rules! command_tool {
+    ($name:literal, $variant:ident, $args:ty) => {
+        $crate::tools::Tool {
+            name: $name,
+            desc: $crate::tools::Desc::Schema(concat!("Applies `", $name, "`.")),
+            schema: || schemars::schema_for!($args),
+            run: |server, args| {
+                let cmd = fc_core::command::Command::$variant($crate::tools::parse::<$args>(args)?);
+                debug_assert_eq!($crate::tools::tool_name(&cmd), $name);
+                server.apply(cmd).and_then($crate::tools::to_json)
+            },
+        }
+    };
+}
+pub(crate) use command_tool;
+
+/// A tool for one op of a kind's command enum: `Command::$variant($inner::$op(args))`.
+macro_rules! kind_tool {
+    ($name:literal, $variant:ident, $inner:ident :: $op:ident, $args:ty) => {
+        $crate::tools::Tool {
+            name: $name,
+            desc: $crate::tools::Desc::Schema(concat!("Applies `", $name, "`.")),
+            schema: || schemars::schema_for!($args),
+            run: |server, args| {
+                let cmd = fc_core::command::Command::$variant($inner::$op($crate::tools::parse::<$args>(args)?));
+                debug_assert_eq!($crate::tools::tool_name(&cmd), $name);
+                server.apply(cmd).and_then($crate::tools::to_json)
+            },
+        }
+    };
+}
+pub(crate) use kind_tool;

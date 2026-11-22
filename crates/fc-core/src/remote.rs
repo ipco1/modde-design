@@ -20,9 +20,17 @@ pub fn socket_path(root: &Path) -> PathBuf {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
+#[expect(clippy::large_enum_variant, reason = "one request at a time goes through the socket; boxing buys nothing")]
 pub enum Request {
-    /// Apply a command as one undo step and save.
-    Apply { command: Command },
+    /// Apply a command and save. With `agent`, the command is the agent's and joins its turn's
+    /// transaction (one undo step per turn); without, it is the user's own step.
+    Apply {
+        command: Command,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent: Option<AgentTurn>,
+    },
+    /// The agent's turn is over: close its transaction, so its next command starts a new undo step.
+    Checkpoint,
     Undo,
     Redo,
     /// `query::workspace_tree` of the live workspace.
@@ -35,6 +43,15 @@ pub enum Request {
     View { view: ViewCommand },
     /// Current board, selection, zoom.
     Status,
+}
+
+/// Which agent sends a command, and which of its turns it belongs to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct AgentTurn {
+    /// The MCP client's name, such as "kiro".
+    pub client: String,
+    /// Counted by fc-mcp; a new number starts a new transaction.
+    pub turn: u64,
 }
 
 /// Opens a board on screen (double-click a board card, breadcrumb, sidebar). Live mode only.
@@ -132,10 +149,15 @@ mod tests {
 
     #[test]
     fn request_json_shape() {
-        let r = Request::Apply { command: Command::BoardDelete(crate::command::BoardDelete { board: 4 }) };
+        let r = Request::Apply { command: Command::BoardDelete(crate::command::BoardDelete { board: 4 }), agent: None };
         let j = serde_json::to_string(&r).unwrap();
         assert!(j.contains("\"op\":\"apply\"") && j.contains("\"type\":\"board_delete\""), "{j}");
         assert_eq!(serde_json::from_str::<Request>(&j).unwrap(), r);
+        let turn = AgentTurn { client: "kiro".into(), turn: 3 };
+        let from_agent = Request::Apply { command: Command::BoardDelete(crate::command::BoardDelete { board: 4 }), agent: Some(turn) };
+        let j = serde_json::to_string(&from_agent).unwrap();
+        assert!(j.contains("\"turn\":3"), "{j}");
+        assert_eq!(serde_json::from_str::<Request>(&j).unwrap(), from_agent);
         let v = Request::View { view: ViewCommand::ViewSet(ViewSet { fit: true, ..Default::default() }) };
         assert_eq!(serde_json::from_str::<Request>(&serde_json::to_string(&v).unwrap()).unwrap(), v);
     }

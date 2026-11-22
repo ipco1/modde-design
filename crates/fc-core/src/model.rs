@@ -1,15 +1,27 @@
 //! Document model shared by every "organ" of the Frankenstein:
 //! board notes (Milanote), story scenes + links (Storyflow),
 //! vector shapes (Pen) and keyframes (Motion) all live on one canvas.
+//!
+//! An [`Item`] has the fields every kind shares (spec §1.2) and an [`ItemKind`] with the fields of
+//! its kind (DR5). Kinds with their own data and commands live in `kinds/<kind>.rs`.
 
-use crate::math::{Aabb, V2, cubic_bezier, v2};
 use crate::assets::{AssetId, MediaKind};
+use crate::author::Stamp;
+use crate::ids::{LabelId, PersonId, SyncGroupId};
+use crate::kinds::{
+    Attachment, Audio, Bookmark, CommentThread, Drawing, FontSample, ImageStack, Kanban, Page, Place, Swatch, Table,
+    TodoList,
+};
+use crate::math::{Aabb, V2, cubic_bezier, v2};
 use crate::motion::{Prop, Timeline};
 use serde::{Deserialize, Serialize};
 
+pub use crate::link::Link;
+
 pub type Id = u64;
 
-pub const FILE_VERSION: u32 = 1;
+/// Version 2 moved media captions to every item and made link ends objects (see `migrate.rs`).
+pub const FILE_VERSION: u32 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Rgba(pub [u8; 4]);
@@ -112,11 +124,39 @@ pub enum ItemKind {
     Ellipse,
     Path { points: Vec<PathPoint>, closed: bool },
     /// Mood board: an image, animated GIF or video stored in the project's asset folder.
-    Media { asset: AssetId, media: MediaKind, caption: String },
+    /// Its caption is the item's `caption`.
+    Media { asset: AssetId, media: MediaKind },
     /// Mood board: a titled column that stacks the cards whose `parent` is this wall (Milanote column / Storyflow wall).
     Wall { title: String },
     /// Mood board: a card that opens a nested board or folder.
     BoardRef { board: Id },
+    /// Long text shown as a compact card and edited in a large editor (spec "Document", DR5.3).
+    /// Called a page because a board's content is already a `Document`.
+    Page(Page),
+    /// A web link with its preview, or an embedded web video (DR5.4, DR5.8.1).
+    Bookmark(Bookmark),
+    /// A place from a maps link (DR5.10).
+    Map(Place),
+    /// Any file, as a downloadable card (DR5.7).
+    File(Attachment),
+    /// Several images in one stacked card (DR5.6).
+    ImageStack(ImageStack),
+    /// A project colour (DR5.11).
+    Swatch(Swatch),
+    /// A project font with sample text (DR5.12).
+    Font(FontSample),
+    /// A to-do list (DR5.13).
+    Todo(TodoList),
+    /// A small spreadsheet (DR5.14).
+    Table(Table),
+    /// Columns of tickets (DR5.15).
+    Kanban(Kanban),
+    /// Freehand strokes (DR5.17).
+    Drawing(Drawing),
+    /// A comment thread as its own card (DR5.18).
+    Comment(CommentThread),
+    /// A sound file or stream with a player (DR5.9).
+    Audio(Audio),
 }
 
 impl ItemKind {
@@ -133,6 +173,20 @@ impl ItemKind {
             ItemKind::Media { media: MediaKind::Video, .. } => "Video",
             ItemKind::Wall { .. } => "Wall",
             ItemKind::BoardRef { .. } => "Board",
+            ItemKind::Page(_) => "Page",
+            ItemKind::Bookmark(bookmark) if bookmark.embed.is_some() => "Web video",
+            ItemKind::Bookmark(_) => "Link",
+            ItemKind::Map(_) => "Map",
+            ItemKind::File(_) => "File",
+            ItemKind::ImageStack(_) => "Image stack",
+            ItemKind::Swatch(_) => "Swatch",
+            ItemKind::Font(_) => "Font",
+            ItemKind::Todo(_) => "To-do",
+            ItemKind::Table(_) => "Table",
+            ItemKind::Kanban(_) => "Kanban",
+            ItemKind::Drawing(_) => "Drawing",
+            ItemKind::Comment(_) => "Comment",
+            ItemKind::Audio(_) => "Audio",
         }
     }
 
@@ -170,7 +224,27 @@ impl ItemKind {
                 stroke_width: 3.0,
                 text_color: dark,
             },
-            ItemKind::Media { .. } | ItemKind::BoardRef { .. } => Style {
+            ItemKind::Drawing(_) => Style {
+                fill: Rgba::TRANSPARENT,
+                stroke: Rgba::TRANSPARENT,
+                stroke_width: 0.0,
+                text_color: dark,
+            },
+            // ponytail: every new card kind starts as a white v3 card; phase 2 tunes each kind.
+            ItemKind::Media { .. }
+            | ItemKind::BoardRef { .. }
+            | ItemKind::Page(_)
+            | ItemKind::Bookmark(_)
+            | ItemKind::Map(_)
+            | ItemKind::File(_)
+            | ItemKind::ImageStack(_)
+            | ItemKind::Swatch(_)
+            | ItemKind::Font(_)
+            | ItemKind::Todo(_)
+            | ItemKind::Table(_)
+            | ItemKind::Kanban(_)
+            | ItemKind::Comment(_)
+            | ItemKind::Audio(_) => Style {
                 fill: Rgba::rgb(255, 255, 255),
                 stroke: Rgba::TRANSPARENT,
                 stroke_width: 0.0,
@@ -196,9 +270,65 @@ pub struct Item {
     /// Wall that stacks this card, if any. Cards in a wall are laid out by `wall::layout`.
     #[serde(default)]
     pub parent: Option<Id>,
+    /// Optional text under the item (DR5.5, DR5.8.4).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub caption: String,
+    /// Can't be moved, resized or deleted by accident; its content stays editable (DR4.8).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub is_locked: bool,
+    /// Not drawn (hidden drawings, DR5.17.7).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub is_hidden: bool,
+    /// Project labels on this item (DR7.4), in the order they were added.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<LabelId>,
+    /// Emoji reactions (DR7.5).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reactions: Vec<Reaction>,
+    /// Who created it and when. Set by `command::apply`; `None` in files from before stamping.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created: Option<Stamp>,
+    /// The last change to it (DR4.16 shows both).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edited: Option<Stamp>,
+    /// Synced copies share their content with every item of the same group (DR4.6).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub synced: Option<SyncGroupId>,
+}
+
+/// One emoji and the people who reacted with it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Reaction {
+    pub emoji: String,
+    pub people: Vec<PersonId>,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 impl Item {
+    /// An item with every common field at its default (no caption, labels or stamps).
+    pub fn new(id: Id, name: String, kind: ItemKind, transform: Transform) -> Item {
+        let style = kind.default_style();
+        Item {
+            id,
+            name,
+            kind,
+            transform,
+            style,
+            parent: None,
+            caption: String::new(),
+            is_locked: false,
+            is_hidden: false,
+            labels: Vec::new(),
+            reactions: Vec::new(),
+            created: None,
+            edited: None,
+            synced: None,
+        }
+    }
+
     /// Polyline of a path item in local space (beziers flattened).
     pub fn path_outline(points: &[PathPoint], closed: bool) -> Vec<V2> {
         const STEPS: usize = 16;
@@ -226,15 +356,6 @@ impl Item {
         }
         out
     }
-}
-
-/// A connection between two items: a Storyflow choice or a Milanote arrow.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct Link {
-    pub id: Id,
-    pub from: Id,
-    pub to: Id,
-    pub label: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -265,8 +386,11 @@ impl Default for Document {
 }
 
 impl Document {
+    /// Reads a single-board file, migrating files written by older versions (see `migrate.rs`).
     pub fn from_json(s: &str) -> Result<Self, serde_json::Error> {
-        serde_json::from_str(s)
+        let mut doc: Document = crate::migrate::document_from_json(s)?;
+        doc.version = FILE_VERSION;
+        Ok(doc)
     }
 
     pub fn to_json(&self) -> String {
@@ -283,8 +407,7 @@ impl Document {
         let id = self.alloc_id();
         let n = self.items.iter().filter(|i| i.kind.label() == kind.label()).count() + 1;
         let name = format!("{} {n}", kind.label());
-        let style = kind.default_style();
-        self.items.push(Item { id, name, kind, transform: Transform::new(pos, size), style, parent: None });
+        self.items.push(Item::new(id, name, kind, Transform::new(pos, size)));
         id
     }
 
@@ -308,11 +431,12 @@ impl Document {
     }
 
     pub fn add_link(&mut self, from: Id, to: Id) -> Option<Id> {
-        if from == to || self.links.iter().any(|l| l.from == from && l.to == to) {
+        let is_linked = |l: &Link| l.from.item_id() == Some(from) && l.to.item_id() == Some(to);
+        if from == to || self.links.iter().any(is_linked) {
             return None;
         }
         let id = self.alloc_id();
-        self.links.push(Link { id, from, to, label: String::new() });
+        self.links.push(Link::between(id, from, to));
         Some(id)
     }
 
@@ -326,7 +450,7 @@ impl Document {
 
     pub fn remove(&mut self, ids: &[Id]) {
         self.items.retain(|i| !ids.contains(&i.id));
-        self.links.retain(|l| !ids.contains(&l.from) && !ids.contains(&l.to));
+        self.links.retain(|l| !ids.iter().any(|id| l.touches(*id)));
         self.timeline.tracks.retain(|t| !ids.contains(&t.item));
     }
 
@@ -343,6 +467,9 @@ impl Document {
             let mut copy = src;
             copy.id = new_id;
             copy.name = format!("{} copy", copy.name);
+            // A duplicate keeps its labels, not its reactions, and is not a synced copy (DR4.5.1).
+            copy.reactions.clear();
+            copy.synced = None;
             copy.transform.pos = copy.transform.pos + offset;
             self.items.push(copy);
             let tracks: Vec<_> = self.timeline.tracks.iter().filter(|t| t.item == *id).cloned().collect();
@@ -426,7 +553,7 @@ impl Document {
         let mut first = None;
         for s in scenes {
             first.get_or_insert(s.id);
-            if !self.links.iter().any(|l| l.to == s.id) {
+            if !self.links.iter().any(|l| l.to.item_id() == Some(s.id)) {
                 return Some(s.id);
             }
         }
@@ -434,7 +561,7 @@ impl Document {
     }
 
     pub fn outgoing(&self, id: Id) -> impl Iterator<Item = &Link> {
-        self.links.iter().filter(move |l| l.from == id)
+        self.links.iter().filter(move |l| l.from.item_id() == Some(id))
     }
 }
 

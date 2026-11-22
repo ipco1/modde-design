@@ -14,12 +14,26 @@ const PNG_1X1: [u8; 67] = [
     0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
 ];
 
-const ALL_TOOLS: [&str; 31] = [
+const ALL_TOOLS: [&str; 79] = [
     "project_create", "board_create", "board_rename", "board_delete", "board_move", "item_create", "path_create",
     "item_update", "item_transform", "items_move", "item_style", "items_duplicate", "items_delete", "items_reorder",
     "wall_insert", "wall_detach", "link_create", "link_update", "link_delete", "key_set", "key_remove",
-    "workspace_tree", "board_read", "board_search", "history_undo", "history_redo", "media_import", "board_open",
-    "selection_set", "view_set", "app_status",
+    "workspace_tree", "board_read", "board_search", "history_undo", "history_redo", "history_checkpoint",
+    "media_import", "board_open", "selection_set", "view_set", "app_status",
+    // Project fields, board settings, lines.
+    "project_update", "project_color_create", "project_color_update", "project_font_create", "board_update",
+    "line_create", "link_style",
+    // Item kinds.
+    "page_update", "bookmark_update", "map_update", "file_update", "image_stack_create", "image_stack_split",
+    "swatch_update", "font_update",
+    "todo_update", "todo_task_add", "todo_task_update", "todo_task_delete", "todo_task_move", "todo_clear_done",
+    "table_update", "table_column_add", "table_column_update", "table_column_delete", "table_column_move",
+    "table_row_add", "table_row_delete", "table_row_move", "table_cell_set",
+    "kanban_update", "kanban_column_add", "kanban_column_update", "kanban_column_delete", "kanban_column_move",
+    "kanban_ticket_add", "kanban_ticket_update", "kanban_ticket_move", "kanban_ticket_delete",
+    "drawing_stroke_add", "drawing_strokes_erase", "drawing_update",
+    "comment_add", "comment_edit", "comment_delete", "comment_resolve",
+    "audio_update",
 ];
 
 struct T {
@@ -75,8 +89,11 @@ impl T {
         res["content"][0]["text"].as_str().unwrap().to_owned()
     }
 
+    /// Creates a project as its own undo step (the turn ends right after it).
     fn project(&mut self) -> u64 {
-        self.ok("project_create", json!({ "name": "Manor" }))["boards"][0].as_u64().unwrap()
+        let project = self.ok("project_create", json!({ "name": "Manor" }))["boards"][0].as_u64().unwrap();
+        self.ok("history_checkpoint", json!({}));
+        project
     }
 }
 
@@ -127,30 +144,23 @@ fn tools_list_has_every_tool_with_an_object_schema() {
 
 #[test]
 fn every_command_variant_has_a_tool() {
-    // Collect the `type` tags from Command's own schema, so a new variant without a tool fails here too.
-    fn tags(v: &Value, out: &mut Vec<String>) {
-        match v {
-            Value::Object(m) => {
-                if let Some(t) = m.get("properties").and_then(|p| p.get("type")) {
-                    if let Some(c) = t.get("const").and_then(Value::as_str) {
-                        out.push(c.to_owned());
-                    }
-                    if let Some(Value::Array(e)) = t.get("enum") {
-                        out.extend(e.iter().filter_map(Value::as_str).map(str::to_owned));
-                    }
-                }
-                m.values().for_each(|x| tags(x, out));
-            }
-            Value::Array(a) => a.iter().for_each(|x| tags(x, out)),
-            _ => {}
+    // Read the `type` tags (and the `op` tags of kind commands) from Command's own schema, so a new
+    // variant without a tool fails here too. A kind command's tool is `<type>_<op>`.
+    let schema = serde_json::to_value(schemars::schema_for!(fc_core::Command)).unwrap();
+    let tag = |branch: &Value, key: &str| branch["properties"][key]["const"].as_str().map(str::to_owned);
+    let mut expected = Vec::new();
+    for branch in schema["oneOf"].as_array().unwrap() {
+        let kind = tag(branch, "type").unwrap_or_else(|| panic!("no type tag: {branch}"));
+        let def = branch["$ref"].as_str().and_then(|r| r.strip_prefix("#/$defs/")).unwrap_or_default();
+        match schema["$defs"][def]["oneOf"].as_array() {
+            Some(ops) => expected.extend(ops.iter().map(|op| format!("{kind}_{}", tag(op, "op").unwrap()))),
+            None => expected.push(kind),
         }
     }
-    let mut found = Vec::new();
-    tags(&serde_json::to_value(schemars::schema_for!(fc_core::Command)).unwrap(), &mut found);
-    assert!(found.len() >= 21, "{found:?}");
+    assert!(expected.len() >= 68, "{expected:?}");
     let names = T::new().s.tool_names();
-    for tag in found {
-        assert!(names.contains(&tag.as_str()), "command `{tag}` has no MCP tool");
+    for name in expected {
+        assert!(names.contains(&name.as_str()), "command `{name}` has no MCP tool");
     }
 }
 
@@ -236,8 +246,8 @@ fn media_import_copies_assets_and_creates_media_cards() {
     let ws = project::load(t.root()).unwrap().unwrap();
     let doc = &ws.board(p).unwrap().doc;
     let first = doc.item(items[0]).unwrap();
-    let ItemKind::Media { asset, media, caption } = &first.kind else { panic!("{:?}", first.kind) };
-    assert_eq!((*media, caption.as_str()), (MediaKind::Image, ""));
+    let ItemKind::Media { asset, media } = &first.kind else { panic!("{:?}", first.kind) };
+    assert_eq!((*media, first.caption.as_str()), (MediaKind::Image, ""));
     assert_eq!(first.name, "dot.png");
     assert_eq!(first.transform.size, v2(280.0, 280.0), "1x1 → square card");
     // Two cards → 2 columns centered on `at`.
@@ -393,7 +403,8 @@ fn live_mode_forwards_requests_to_the_app() {
     assert_eq!(call("history_redo", json!({}))["structuredContent"], json!({}));
 
     let seen = app.join().unwrap();
-    assert!(matches!(&seen[0], Request::Apply { command: fc_core::Command::BoardCreate(c) } if c.name == "Live" && c.parent == 1));
+    assert!(matches!(&seen[0], Request::Apply { command: fc_core::Command::BoardCreate(c), .. } if c.name == "Live" && c.parent == 1));
+    assert!(matches!(&seen[0], Request::Apply { agent: Some(turn), .. } if turn.client == "mcp-client"), "{:?}", seen[0]);
     assert_eq!(seen[1], Request::Status);
     assert!(matches!(&seen[2], Request::View { view: ViewCommand::ViewSet(v) } if v.fit));
     assert_eq!(seen[3], Request::Undo);

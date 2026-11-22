@@ -6,20 +6,26 @@
 //! - **Offline:** no app (or `--offline`); the server edits `<project>/workspace.json` itself under
 //!   `<project>/.lock` (see [`store`]).
 //!
-//! OWNER: agent `mcp-server`.
+//! Every change is the agent's: it is stamped `Author::Agent { client }` (the client's name from
+//! `initialize`) and belongs to the agent's current turn. A turn is one transaction, so one undo
+//! step. MCP has no turn signal, so a turn ends when the agent calls `history_checkpoint`, after
+//! [`TURN_IDLE`] without changes, or on `history_undo` / `history_redo`. In live mode the app also
+//! ends it when the user makes a change in between.
 
 mod base64;
 pub mod media;
 pub mod store;
 pub mod tools;
 
-use fc_core::command::{self, Command, Outcome};
+use fc_core::author::{Author, Stamp, unix_ms_now};
+use fc_core::command::{Command, Outcome};
+use fc_core::journal::TransactionKey;
 use fc_core::query::BoardView;
-use fc_core::remote::{self, Request};
+use fc_core::remote::{self, AgentTurn, Request};
 use fc_core::{BoardId, Document, Workspace};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub use media::{MediaFile, MediaImport};
 pub use tools::tool_name;
@@ -31,6 +37,16 @@ pub const PROTOCOL_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-0
 const LIVE_TIMEOUT: Duration = Duration::from_secs(12);
 
 pub const NOT_RUNNING: &str = "Frankencanvas isn't running; open the app to use this tool";
+
+/// An agent's turn ends after this long without a change. Agents often think for 10–30 s
+/// between tool calls; a new user request usually comes later than this.
+// ponytail: a guess; tune it once we see real agent sessions.
+pub const TURN_IDLE: Duration = Duration::from_secs(60);
+
+/// Client name used when `initialize` doesn't send one.
+pub const UNKNOWN_CLIENT: &str = "mcp-client";
+/// Longest client name kept (the rest is cut).
+const MAX_CLIENT_NAME: usize = 64;
 
 const INSTRUCTIONS: &str = "Frankencanvas is an infinite-canvas mood board. The workspace is a tree of boards: \
 top-level boards are projects, and a board can hold child boards and folders, which appear as cards on its canvas. \
@@ -81,6 +97,36 @@ pub struct Server {
     force_offline: bool,
     store: store::Store,
     tools: Vec<tools::Tool>,
+    /// The MCP client's name (`clientInfo.name`), shown as the author of every change.
+    client: String,
+    turns: TurnClock,
+}
+
+/// Counts the agent's turns (see the module docs).
+struct TurnClock {
+    turn: u64,
+    last_change: Option<Instant>,
+}
+
+impl TurnClock {
+    /// Starts at the current time in ms, so two servers of the same client don't share turn numbers.
+    fn new() -> Self {
+        TurnClock { turn: unix_ms_now(), last_change: None }
+    }
+
+    /// The turn a change made `now` belongs to.
+    fn turn_for_change(&mut self, now: Instant) -> u64 {
+        if self.last_change.is_some_and(|last| now.duration_since(last) > TURN_IDLE) {
+            self.turn += 1;
+        }
+        self.last_change = Some(now);
+        self.turn
+    }
+
+    fn end(&mut self) {
+        self.turn += 1;
+        self.last_change = None;
+    }
 }
 
 /// A JSON-RPC error.
@@ -88,7 +134,19 @@ struct RpcError(i64, String);
 
 impl Server {
     pub fn new(root: PathBuf, force_offline: bool) -> Self {
-        Server { store: store::Store::new(root.clone()), root, force_offline, tools: tools::tools() }
+        Server {
+            store: store::Store::new(root.clone()),
+            root,
+            force_offline,
+            tools: tools::tools(),
+            client: UNKNOWN_CLIENT.to_owned(),
+            turns: TurnClock::new(),
+        }
+    }
+
+    /// The author of this server's changes.
+    pub fn author(&self) -> Author {
+        Author::Agent { client: self.client.clone() }
     }
 
     pub fn root(&self) -> &Path {
@@ -97,10 +155,6 @@ impl Server {
 
     pub fn tool_names(&self) -> Vec<&'static str> {
         self.tools.iter().map(|t| t.name).collect()
-    }
-
-    pub(crate) fn store(&mut self) -> &mut store::Store {
-        &mut self.store
     }
 
     // ------------------------------------------------------------- JSON-RPC
@@ -157,7 +211,12 @@ impl Server {
         })
     }
 
-    fn initialize(&self, params: &Value) -> Value {
+    fn initialize(&mut self, params: &Value) -> Value {
+        // Read by key: `clientInfo` is optional and its shape is the host's business.
+        let client = params.pointer("/clientInfo/name").and_then(Value::as_str).map(str::trim).unwrap_or("");
+        if !client.is_empty() {
+            self.client = client.chars().take(MAX_CLIENT_NAME).collect();
+        }
         let asked = params.get("protocolVersion").and_then(Value::as_str).unwrap_or("");
         let version = PROTOCOL_VERSIONS.iter().find(|v| **v == asked).copied().unwrap_or(PROTOCOL_VERSIONS[0]);
         json!({
@@ -204,20 +263,49 @@ impl Server {
         }
     }
 
-    /// Applies a command live (one undo step in the app) or offline.
+    /// The turn a change made now belongs to.
+    fn agent_turn(&mut self) -> AgentTurn {
+        AgentTurn { client: self.client.clone(), turn: self.turns.turn_for_change(Instant::now()) }
+    }
+
+    /// Applies a command as this agent, in its current turn: live (in the app's journal) or offline.
     pub(crate) fn apply(&mut self, cmd: Command) -> Result<Outcome, String> {
-        if let Some(r) = self.live(&Request::Apply { command: cmd.clone() }) {
+        let turn = self.agent_turn();
+        if let Some(r) = self.live(&Request::Apply { command: cmd.clone(), agent: Some(turn.clone()) }) {
             return r.and_then(outcome);
         }
-        self.store.mutate(|ws| command::apply(ws, &cmd).map_err(|e| e.to_string()))
+        let mut outcomes = self.apply_offline(std::slice::from_ref(&cmd), turn)?;
+        Ok(outcomes.remove(0))
     }
 
     /// Live-mode `apply` only (the caller already knows the app is running).
     pub(crate) fn apply_live(&mut self, cmd: Command) -> Result<Outcome, String> {
-        match self.live(&Request::Apply { command: cmd }) {
+        let turn = self.agent_turn();
+        match self.live(&Request::Apply { command: cmd, agent: Some(turn) }) {
             Some(r) => r.and_then(outcome),
             None => Err("Frankencanvas closed during the import".into()),
         }
+    }
+
+    /// Applies every command offline, or none, in the current turn.
+    pub(crate) fn apply_all_offline(&mut self, cmds: &[Command]) -> Result<Vec<Outcome>, String> {
+        let turn = self.agent_turn();
+        self.apply_offline(cmds, turn)
+    }
+
+    fn apply_offline(&mut self, cmds: &[Command], turn: AgentTurn) -> Result<Vec<Outcome>, String> {
+        let stamp = Stamp::now(self.author());
+        self.store.apply(cmds, &stamp, TransactionKey::AgentTurn { turn: turn.turn })
+    }
+
+    /// `history_checkpoint`: ends the agent's turn.
+    pub(crate) fn checkpoint(&mut self) -> Result<Value, String> {
+        self.turns.end();
+        if let Some(r) = self.live(&Request::Checkpoint) {
+            return r.map(|_| json!({}));
+        }
+        self.store.end_turn()?;
+        Ok(json!({}))
     }
 
     /// A read: the live workspace if the app runs, else the project on disk.
@@ -233,6 +321,8 @@ impl Server {
     }
 
     pub(crate) fn history(&mut self, redo: bool) -> Result<Value, String> {
+        // Undo closes the turn, so changes after it are a new undo step.
+        self.turns.end();
         let req = if redo { Request::Redo } else { Request::Undo };
         if let Some(r) = self.live(&req) {
             // The app answers `null`; keep the result an object.

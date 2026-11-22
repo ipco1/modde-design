@@ -2,19 +2,44 @@
 //!
 //! The UI emits a [`Command`] for each action and `fc-mcp` turns each MCP tool call into the
 //! same [`Command`]. Both go through [`apply`], the single code path that mutates a [`Workspace`].
-//! Undo snapshots are taken by the caller around `apply` with `History<Workspace>`.
+//! Callers apply through a [`Journal`](crate::journal::Journal), which records each command as an
+//! operation and groups them into transactions for undo.
+//!
+//! `apply` takes the [`Stamp`] (author and time) of the change and writes it on what changed:
+//! `created` and `edited` on items, `created` and `changed` on boards and their project.
+//!
+//! Kinds with their own edits (`kinds/<kind>.rs`) get one variant wrapping that kind's command
+//! enum, such as `Command::Todo(TodoCommand)`; the kind's file applies it.
 //!
 //! Commands address boards by `BoardId` and items/links by their `Id` (unique per board).
 //! Positions are world units, item positions are the item's **center**.
 //! Each args struct is also the JSON input schema of its MCP tool (doc comments become descriptions).
 
+use crate::author::Stamp;
+use crate::board_settings::{self, BoardUpdate};
+use crate::color::ColorRef;
+use crate::ids::{ColorId, FontId, LabelId, PersonId};
+use crate::kinds::{
+    self, AudioCommand, BookmarkCommand, CommentCommand, DrawingCommand, FileCommand, FontCommand, ImageStackCreate,
+    ImageStackSplit, KanbanCommand, MapCommand, PageCommand, SwatchCommand, TableCommand, TodoCommand,
+};
+use crate::link::{Anchor, Arrowhead, Endpoint, LineStyle, Link, Routing};
 use crate::math::{V2, v2};
 use crate::model::{Document, Id, ItemKind, PathPoint, Rgba};
 use crate::motion::{Ease, Prop};
+use crate::patch;
+use crate::project_info::{self, ProjectColorCreate, ProjectColorUpdate, ProjectFontCreate, ProjectUpdate};
 use crate::wall;
 use crate::workspace::{BOARD_CARD_SIZE, BoardId, BoardKind, Workspace};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+
+/// Gap between the existing content and an item placed without a position (world units).
+const FREE_SPOT_GAP: f32 = 48.0;
+/// Link widths a link accepts (world units).
+const MIN_LINK_WIDTH: f32 = 0.5;
+const MAX_LINK_WIDTH: f32 = 64.0;
 
 /// One user action. Serialized as `{"type": "board_create", ...fields}`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -41,6 +66,27 @@ pub enum Command {
     LinkDelete(LinkDelete),
     KeySet(KeySet),
     KeyRemove(KeyRemove),
+    ProjectUpdate(ProjectUpdate),
+    ProjectColorCreate(ProjectColorCreate),
+    ProjectColorUpdate(ProjectColorUpdate),
+    ProjectFontCreate(ProjectFontCreate),
+    BoardUpdate(BoardUpdate),
+    LineCreate(LineCreate),
+    LinkStyle(LinkStyle),
+    ImageStackCreate(ImageStackCreate),
+    ImageStackSplit(ImageStackSplit),
+    Page(PageCommand),
+    Bookmark(BookmarkCommand),
+    Map(MapCommand),
+    File(FileCommand),
+    Swatch(SwatchCommand),
+    Font(FontCommand),
+    Todo(TodoCommand),
+    Table(TableCommand),
+    Kanban(KanbanCommand),
+    Drawing(DrawingCommand),
+    Comment(CommentCommand),
+    Audio(AudioCommand),
 }
 
 // ------------------------------------------------------------------ boards
@@ -96,8 +142,12 @@ pub struct BoardMove {
 
 // ------------------------------------------------------------------ items
 
-/// Adds an item to a board: note, text, wall, scene, rectangle, ellipse, or a media card for an
-/// already-imported asset. Boards are created with `board_create`, pen paths with `path_create`.
+/// Adds an item of any kind to a board with all its data: note, text, wall, scene, rectangle,
+/// ellipse, a media card for an imported asset, page, link card (`Bookmark`), map, file, image
+/// stack, swatch (of a colour from `project_color_create`), font card (of a font from
+/// `project_font_create`), to-do, table, kanban, drawing, comment card or audio. Parts inside the
+/// item (tasks, columns, rows, tickets, comments) get their ids from the board; comments are signed
+/// by whoever creates them. Boards are created with `board_create`, pen paths with `path_create`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ItemCreate {
     pub board: BoardId,
@@ -147,10 +197,10 @@ pub struct ItemUpdate {
     /// Scene body.
     #[serde(default)]
     pub body: Option<String>,
-    /// Media caption.
+    /// Text under the item. Every kind has one.
     #[serde(default)]
     pub caption: Option<String>,
-    /// Text label font size.
+    /// Text label font size, 4–1000 world units. Values outside are clamped.
     #[serde(default)]
     pub font_size: Option<f32>,
     /// Rectangle corner radius.
@@ -307,6 +357,53 @@ pub struct LinkDelete {
     pub link: Id,
 }
 
+/// Draws a line or arrow whose ends are items or free points (line tool, DR5.16). An end attached
+/// to an item follows it. Returns the link id.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LineCreate {
+    pub board: BoardId,
+    /// `{"item": 5}` (optionally with `"anchor"`) or `{"point": {"x": 0, "y": 0}}`.
+    pub from: Endpoint,
+    pub to: Endpoint,
+    #[serde(default)]
+    pub label: Option<String>,
+}
+
+/// Changes how a link looks and runs: line style, routing, width, colour, arrowheads, waypoints
+/// and where its ends attach (line inspector).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LinkStyle {
+    pub board: BoardId,
+    pub link: Id,
+    #[serde(default)]
+    pub style: Option<LineStyle>,
+    #[serde(default)]
+    pub routing: Option<Routing>,
+    /// 0.5–64 world units.
+    #[serde(default)]
+    pub width: Option<f32>,
+    /// `null` = the default link colour.
+    #[serde(default, deserialize_with = "patch::clearable", skip_serializing_if = "Option::is_none")]
+    pub color: Option<Option<ColorRef>>,
+    #[serde(default)]
+    pub start_head: Option<Arrowhead>,
+    #[serde(default)]
+    pub end_head: Option<Arrowhead>,
+    /// Replaces the points the line passes through (world units). `[]` = direct.
+    #[serde(default)]
+    pub waypoints: Option<Vec<V2>>,
+    /// Where the start attaches, if it is on an item.
+    #[serde(default)]
+    pub from_anchor: Option<Anchor>,
+    #[serde(default)]
+    pub to_anchor: Option<Anchor>,
+    /// Moves a free start point (world units). Refused if the start is on an item.
+    #[serde(default)]
+    pub from_point: Option<V2>,
+    #[serde(default)]
+    pub to_point: Option<V2>,
+}
+
 // ------------------------------------------------------------------ motion (parked UI)
 
 /// Sets a keyframe (inspector ◆ toggle). Creates the track if needed.
@@ -341,6 +438,16 @@ pub struct Outcome {
     pub items: Vec<Id>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<Id>,
+    /// Project colours created.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub colors: Vec<ColorId>,
+    /// Project fonts created.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fonts: Vec<FontId>,
+    /// Parts created inside an item: a task, table column or row, kanban column or ticket,
+    /// comment, or drawing stroke index.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -386,15 +493,85 @@ impl Command {
             LinkDelete(c) => c.board,
             KeySet(c) => c.board,
             KeyRemove(c) => c.board,
+            ProjectUpdate(c) => c.project,
+            ProjectColorCreate(c) => c.project,
+            ProjectColorUpdate(_) => return None,
+            ProjectFontCreate(c) => c.project,
+            BoardUpdate(c) => c.board,
+            LineCreate(c) => c.board,
+            LinkStyle(c) => c.board,
+            ImageStackCreate(c) => c.board,
+            ImageStackSplit(c) => c.board,
+            Page(c) => c.board(),
+            Bookmark(c) => c.board(),
+            Map(c) => c.board(),
+            File(c) => c.board(),
+            Swatch(c) => c.board(),
+            Font(c) => c.board(),
+            Todo(c) => c.board(),
+            Table(c) => c.board(),
+            Kanban(c) => c.board(),
+            Drawing(c) => c.board(),
+            Comment(c) => c.board(),
+            Audio(c) => c.board(),
         })
+    }
+
+    /// Items whose content, place or look the command changes (stamped `edited`). Items it
+    /// creates come from its `Outcome`.
+    fn edited_items(&self) -> Vec<Id> {
+        use Command::*;
+        match self {
+            ItemUpdate(c) => vec![c.item],
+            ItemTransform(c) => vec![c.item],
+            ItemsMove(c) => c.moves.iter().map(|m| m.item).collect(),
+            ItemStyle(c) => vec![c.item],
+            WallInsert(c) => c.items.clone(),
+            WallDetach(c) => c.items.clone(),
+            KeySet(c) => vec![c.item],
+            KeyRemove(c) => vec![c.item],
+            Page(c) => vec![c.item()],
+            Bookmark(c) => vec![c.item()],
+            Map(c) => vec![c.item()],
+            File(c) => vec![c.item()],
+            Swatch(c) => vec![c.item()],
+            Font(c) => vec![c.item()],
+            Todo(c) => vec![c.item()],
+            Table(c) => vec![c.item()],
+            Kanban(c) => vec![c.item()],
+            Drawing(c) => vec![c.item()],
+            Comment(c) => vec![c.item()],
+            Audio(c) => vec![c.item()],
+            ProjectCreate(_) | BoardCreate(_) | BoardRename(_) | BoardDelete(_) | BoardMove(_) | ItemCreate(_)
+            | PathCreate(_) | ItemsDuplicate(_) | ItemsDelete(_) | ItemsReorder(_) | LinkCreate(_) | LinkUpdate(_)
+            | LinkDelete(_) | ProjectUpdate(_) | ProjectColorCreate(_) | ProjectColorUpdate(_)
+            | ProjectFontCreate(_) | BoardUpdate(_) | LineCreate(_) | LinkStyle(_) | ImageStackCreate(_)
+            | ImageStackSplit(_) => Vec::new(),
+        }
     }
 }
 
-/// Applies a command. On error nothing is changed.
-pub fn apply(ws: &mut Workspace, cmd: &Command) -> Result<Outcome, CommandError> {
+/// Applies a command made by `stamp.by` at `stamp.at_ms`, and stamps what it created or changed.
+/// On error nothing is changed.
+pub fn apply(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<Outcome, CommandError> {
+    check_references(ws, cmd)?;
+    let outcome = apply_unstamped(ws, cmd, stamp)?;
+    stamp_changes(ws, cmd, &outcome, stamp);
+    Ok(outcome)
+}
+
+fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<Outcome, CommandError> {
     use Command as C;
     match cmd {
-        C::ProjectCreate(c) => Ok(Outcome { boards: vec![ws.add_project(non_empty(&c.name, "Untitled project"))], ..Default::default() }),
+        C::ProjectCreate(create) => {
+            let project = ws.add_project(non_empty(&create.name, "Untitled project"));
+            Ok(Outcome { boards: vec![project], ..Default::default() })
+        }
+        C::ProjectUpdate(update) => project_info::project_update(ws, update),
+        C::ProjectColorCreate(create) => project_info::color_create(ws, create),
+        C::ProjectColorUpdate(update) => project_info::color_update(ws, update),
+        C::ProjectFontCreate(create) => project_info::font_create(ws, create),
+        C::BoardUpdate(update) => board_settings::board_update(ws, update),
         C::BoardCreate(c) => board_create(ws, c),
         C::BoardRename(c) => {
             board(ws, c.board)?;
@@ -433,8 +610,10 @@ pub fn apply(ws: &mut Workspace, cmd: &Command) -> Result<Outcome, CommandError>
                 })
                 .collect();
             let doc = doc_mut(ws, c.board)?;
-            doc.remove(&c.items);
-            doc.items.iter_mut().filter(|i| i.parent.is_some_and(|p| c.items.contains(&p))).for_each(|i| i.parent = None);
+            let deleted = with_attached_drawings(doc, &c.items);
+            doc.remove(&deleted);
+            let is_in_deleted_wall = |item: &crate::model::Item| item.parent.is_some_and(|p| deleted.contains(&p));
+            doc.items.iter_mut().filter(|item| is_in_deleted_wall(item)).for_each(|item| item.parent = None);
             wall::layout(doc);
             for b in boards {
                 ws.delete(b);
@@ -452,13 +631,13 @@ pub fn apply(ws: &mut Workspace, cmd: &Command) -> Result<Outcome, CommandError>
         }
         _ => {
             let board = cmd.board().expect("board-local command");
-            apply_doc(doc_mut(ws, board)?, cmd)
+            apply_doc(doc_mut(ws, board)?, cmd, stamp)
         }
     }
 }
 
 /// Board-local commands that only touch one canvas.
-fn apply_doc(doc: &mut Document, cmd: &Command) -> Result<Outcome, CommandError> {
+fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome, CommandError> {
     use Command as C;
     match cmd {
         C::ItemCreate(c) => {
@@ -475,8 +654,10 @@ fn apply_doc(doc: &mut Document, cmd: &Command) -> Result<Outcome, CommandError>
             if size.x <= 0.0 || size.y <= 0.0 || !size.x.is_finite() || !size.y.is_finite() {
                 return err("size must be positive");
             }
+            let mut kind = c.kind.clone();
+            kinds::prepare_new(&mut kind, stamp)?;
             let pos = c.pos.unwrap_or_else(|| free_spot(doc) + size * 0.5);
-            let id = doc.add_item(c.kind.clone(), pos, size);
+            let id = doc.add_item(kind, pos, size);
             if let Some(name) = c.name.as_deref().filter(|n| !n.is_empty())
                 && let Some(it) = doc.item_mut(id)
             {
@@ -651,6 +832,22 @@ fn apply_doc(doc: &mut Document, cmd: &Command) -> Result<Outcome, CommandError>
             }
             Ok(Outcome { links: vec![id], ..Default::default() })
         }
+        C::LineCreate(create) => line_create(doc, create),
+        C::LinkStyle(style) => link_style(doc, style),
+        C::ImageStackCreate(create) => kinds::image_stack::create(doc, create),
+        C::ImageStackSplit(split) => kinds::image_stack::split(doc, split),
+        C::Page(page) => kinds::page::apply(doc, page),
+        C::Bookmark(bookmark) => kinds::bookmark::apply(doc, bookmark),
+        C::Map(map) => kinds::map::apply(doc, map),
+        C::File(file) => kinds::file::apply(doc, file),
+        C::Swatch(swatch) => kinds::swatch::apply(doc, swatch),
+        C::Font(font) => kinds::font::apply(doc, font),
+        C::Todo(todo) => kinds::todo::apply(doc, todo),
+        C::Table(table) => kinds::table::apply(doc, table),
+        C::Kanban(kanban) => kinds::kanban::apply(doc, kanban),
+        C::Drawing(drawing) => kinds::drawing::apply(doc, drawing),
+        C::Comment(comment) => kinds::comment::apply(doc, comment, stamp),
+        C::Audio(audio) => kinds::audio::apply(doc, audio),
         C::LinkUpdate(c) => {
             let Some(l) = doc.links.iter_mut().find(|l| l.id == c.link) else { return err(format!("link {} does not exist", c.link)) };
             l.label = c.label.clone();
@@ -682,7 +879,18 @@ fn apply_doc(doc: &mut Document, cmd: &Command) -> Result<Outcome, CommandError>
             doc.timeline.remove_key(c.item, c.prop, c.time);
             Ok(Outcome::default())
         }
-        C::ProjectCreate(_) | C::BoardCreate(_) | C::BoardRename(_) | C::BoardDelete(_) | C::BoardMove(_) | C::ItemsDelete(_) | C::ItemUpdate(_) => {
+        C::ProjectCreate(_)
+        | C::BoardCreate(_)
+        | C::BoardRename(_)
+        | C::BoardDelete(_)
+        | C::BoardMove(_)
+        | C::ItemsDelete(_)
+        | C::ItemUpdate(_)
+        | C::ProjectUpdate(_)
+        | C::ProjectColorCreate(_)
+        | C::ProjectColorUpdate(_)
+        | C::ProjectFontCreate(_)
+        | C::BoardUpdate(_) => {
             unreachable!("workspace-level command")
         }
     }
@@ -722,9 +930,6 @@ fn item_update(doc: &mut Document, c: &ItemUpdate) -> Result<Outcome, CommandErr
     if c.body.is_some() && !matches!(it.kind, ItemKind::Scene { .. }) {
         return Err(bad("body"));
     }
-    if c.caption.is_some() && !matches!(it.kind, ItemKind::Media { .. }) {
-        return Err(bad("caption"));
-    }
     if c.font_size.is_some() && !matches!(it.kind, ItemKind::Text { .. }) {
         return Err(bad("font_size"));
     }
@@ -737,6 +942,7 @@ fn item_update(doc: &mut Document, c: &ItemUpdate) -> Result<Outcome, CommandErr
     if let Some(n) = &c.name {
         it.name = n.clone();
     }
+    patch::set(&mut it.caption, &c.caption);
     match &mut it.kind {
         ItemKind::Note { text } | ItemKind::Text { text, .. } if c.text.is_some() => *text = c.text.clone().expect("checked"),
         _ => {}
@@ -747,7 +953,6 @@ fn item_update(doc: &mut Document, c: &ItemUpdate) -> Result<Outcome, CommandErr
     }
     match &mut it.kind {
         ItemKind::Scene { body, .. } if c.body.is_some() => *body = c.body.clone().expect("checked"),
-        ItemKind::Media { caption, .. } if c.caption.is_some() => *caption = c.caption.clone().expect("checked"),
         ItemKind::Text { font_size, .. } if c.font_size.is_some() => *font_size = c.font_size.expect("checked").clamp(4.0, 1000.0),
         ItemKind::Rect { radius } if c.radius.is_some() => *radius = c.radius.expect("checked").max(0.0),
         ItemKind::Path { closed, .. } if c.closed.is_some() => *closed = c.closed.expect("checked"),
@@ -768,10 +973,24 @@ pub fn default_size(kind: &ItemKind) -> V2 {
         ItemKind::Media { .. } => v2(280.0, 210.0),
         ItemKind::BoardRef { .. } => BOARD_CARD_SIZE,
         ItemKind::Rect { .. } | ItemKind::Ellipse | ItemKind::Path { .. } => v2(120.0, 120.0),
+        // ponytail: sizes of the new kinds are the lead's guesses on the 4 px grid; phase 2 tunes them.
+        ItemKind::Page(_) => v2(240.0, 160.0),
+        ItemKind::Bookmark(_) => v2(280.0, 240.0),
+        ItemKind::Map(_) => v2(280.0, 200.0),
+        ItemKind::File(_) => v2(240.0, 72.0),
+        ItemKind::ImageStack(_) => v2(280.0, 210.0),
+        ItemKind::Swatch(_) => v2(160.0, 200.0),
+        ItemKind::Font(_) => v2(280.0, 160.0),
+        ItemKind::Todo(_) => v2(260.0, 160.0),
+        ItemKind::Table(_) => v2(480.0, 240.0),
+        ItemKind::Kanban(_) => v2(720.0, 400.0),
+        ItemKind::Drawing(_) => v2(120.0, 120.0),
+        ItemKind::Comment(_) => v2(280.0, 160.0),
+        ItemKind::Audio(_) => v2(280.0, 96.0),
     }
 }
 
-/// Top-left corner of free space: 48 units right of the top-level content, top-aligned.
+/// Top-left corner of free space: `FREE_SPOT_GAP` right of the top-level content, top-aligned.
 pub fn free_spot(doc: &Document) -> V2 {
     let mut bb: Option<(V2, V2)> = None;
     for it in doc.items.iter().filter(|i| i.parent.is_none()) {
@@ -782,7 +1001,7 @@ pub fn free_spot(doc: &Document) -> V2 {
         });
     }
     match bb {
-        Some((lo, hi)) => v2(hi.x + 48.0, lo.y),
+        Some((lo, hi)) => v2(hi.x + FREE_SPOT_GAP, lo.y),
         None => V2::ZERO,
     }
 }
@@ -812,6 +1031,183 @@ fn wall_id(doc: &Document, id: Id) -> Result<(), CommandError> {
     if wall::is_wall(doc, id) { Ok(()) } else { err(format!("item {id} is not a wall")) }
 }
 
+// ------------------------------------------------------------------ links, references, stamps
+
+fn line_create(doc: &mut Document, create: &LineCreate) -> Result<Outcome, CommandError> {
+    for end in [&create.from, &create.to] {
+        check_endpoint(doc, end)?;
+    }
+    if let (Some(from), Some(to)) = (create.from.item_id(), create.to.item_id())
+        && from == to
+    {
+        return err("a line needs two different items, or a free point");
+    }
+    let id = doc.next_id;
+    doc.next_id += 1;
+    let mut link = Link::new(id, create.from, create.to);
+    link.label = create.label.clone().unwrap_or_default();
+    doc.links.push(link);
+    Ok(Outcome { links: vec![id], ..Default::default() })
+}
+
+fn check_endpoint(doc: &Document, end: &Endpoint) -> Result<(), CommandError> {
+    match end {
+        Endpoint::Item { item: id, .. } => item(doc, *id).map(drop),
+        Endpoint::Point { point } if point.x.is_finite() && point.y.is_finite() => Ok(()),
+        Endpoint::Point { .. } => err("a line's points must be finite"),
+    }
+}
+
+fn link_style(doc: &mut Document, style: &LinkStyle) -> Result<Outcome, CommandError> {
+    if let Some(width) = style.width
+        && !(MIN_LINK_WIDTH..=MAX_LINK_WIDTH).contains(&width)
+    {
+        return err(format!("a link width must be {MIN_LINK_WIDTH}–{MAX_LINK_WIDTH}"));
+    }
+    let all_points = style.waypoints.iter().flatten().chain(&style.from_point).chain(&style.to_point);
+    if !all_points.into_iter().all(|p| p.x.is_finite() && p.y.is_finite()) {
+        return err("link points must be finite");
+    }
+    let Some(link) = doc.links.iter_mut().find(|l| l.id == style.link) else {
+        return err(format!("link {} does not exist", style.link));
+    };
+    // Check both ends before changing anything.
+    let mut from = link.from;
+    let mut to = link.to;
+    set_end(&mut from, style.from_anchor, style.from_point, "start")?;
+    set_end(&mut to, style.to_anchor, style.to_point, "end")?;
+    link.from = from;
+    link.to = to;
+    patch::set(&mut link.style, &style.style);
+    patch::set(&mut link.routing, &style.routing);
+    patch::set(&mut link.width, &style.width);
+    patch::set(&mut link.color, &style.color);
+    patch::set(&mut link.start_head, &style.start_head);
+    patch::set(&mut link.end_head, &style.end_head);
+    patch::set(&mut link.waypoints, &style.waypoints);
+    Ok(Outcome::default())
+}
+
+/// Changes an anchor (item end) or a point (free end); the other kind of change is refused.
+fn set_end(
+    end: &mut Endpoint,
+    new_anchor: Option<Anchor>,
+    new_point: Option<V2>,
+    which: &str,
+) -> Result<(), CommandError> {
+    match end {
+        Endpoint::Item { anchor, .. } => {
+            if new_point.is_some() {
+                return err(format!("the link's {which} is on an item; it has no free point to move"));
+            }
+            patch::set(anchor, &new_anchor);
+        }
+        Endpoint::Point { point } => {
+            if new_anchor.is_some() {
+                return err(format!("the link's {which} is a free point; it has no anchor"));
+            }
+            patch::set(point, &new_point);
+        }
+    }
+    Ok(())
+}
+
+/// `items` plus the drawings stuck to them, which are deleted with them (DR4.7, DR5.17.5).
+fn with_attached_drawings(doc: &Document, items: &[Id]) -> Vec<Id> {
+    let doomed: HashSet<Id> = items.iter().copied().collect();
+    let mut all = items.to_vec();
+    for item in &doc.items {
+        if let ItemKind::Drawing(drawing) = &item.kind
+            && drawing.attached_to.is_some_and(|target| doomed.contains(&target))
+            && !doomed.contains(&item.id)
+        {
+            all.push(item.id);
+        }
+    }
+    all
+}
+
+/// Refuses commands that point at project colours, fonts, labels or people that don't exist.
+fn check_references(ws: &Workspace, cmd: &Command) -> Result<(), CommandError> {
+    let check_color = |color: ColorId| match ws.color(color) {
+        Some(_) => Ok(()),
+        None => err(format!("colour {color} does not exist; create it with project_color_create")),
+    };
+    let check_font = |font: FontId| match ws.font(font) {
+        Some(_) => Ok(()),
+        None => err(format!("font {font} does not exist; create it with project_font_create")),
+    };
+    let check_people = |people: Vec<PersonId>| {
+        let is_known = |person: &PersonId| ws.people.iter().any(|known| known.id == *person);
+        match people.into_iter().find(|person| !is_known(person)) {
+            Some(person) => err(format!("person {person} is not in the people list")),
+            None => Ok(()),
+        }
+    };
+    let check_labels = |board: BoardId, labels: &[LabelId]| {
+        let known = &ws.project_info(board).labels;
+        match labels.iter().find(|label| !known.iter().any(|k| k.id == **label)) {
+            Some(label) => err(format!("label {label} does not exist in this project")),
+            None => Ok(()),
+        }
+    };
+    match cmd {
+        Command::ItemCreate(create) => match &create.kind {
+            ItemKind::Swatch(swatch) => check_color(swatch.color),
+            ItemKind::Font(sample) => check_font(sample.font),
+            ItemKind::Todo(list) => check_people(list.assignees().collect()),
+            ItemKind::Kanban(kanban) => {
+                check_people(kanban.assignees().collect())?;
+                let labels: Vec<LabelId> = kanban.tickets.iter().flat_map(|t| t.labels.iter().copied()).collect();
+                check_labels(create.board, &labels)
+            }
+            _ => Ok(()),
+        },
+        Command::Swatch(SwatchCommand::Update(update)) => update.color.map_or(Ok(()), check_color),
+        Command::Font(FontCommand::Update(update)) => update.font.map_or(Ok(()), check_font),
+        Command::Todo(TodoCommand::TaskUpdate(update)) => {
+            check_people(update.assignees.clone().unwrap_or_default())
+        }
+        Command::Kanban(KanbanCommand::TicketUpdate(update)) => {
+            check_people(update.assignees.clone().unwrap_or_default())?;
+            check_labels(update.board, update.labels.as_deref().unwrap_or_default())
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Writes `stamp` on what `cmd` created (`created` and `edited`) and changed (`edited`), and as the
+/// last change of its board and that board's project.
+fn stamp_changes(ws: &mut Workspace, cmd: &Command, outcome: &Outcome, stamp: &Stamp) {
+    for board in &outcome.boards {
+        if let Some(created) = ws.board_mut(*board) {
+            created.created = Some(stamp.clone());
+            created.changed = Some(stamp.clone());
+        }
+    }
+    let Some(board) = cmd.board() else { return };
+    let project = ws.project_of(board);
+    let created: HashSet<Id> = outcome.items.iter().copied().collect();
+    let edited: HashSet<Id> = cmd.edited_items().into_iter().collect();
+    if let Some(doc) = ws.board_mut(board).map(|b| &mut b.doc)
+        && !(created.is_empty() && edited.is_empty())
+    {
+        for item in &mut doc.items {
+            if created.contains(&item.id) {
+                item.created = Some(stamp.clone());
+            }
+            if created.contains(&item.id) || edited.contains(&item.id) {
+                item.edited = Some(stamp.clone());
+            }
+        }
+    }
+    for changed in [board, project] {
+        if let Some(changed) = ws.board_mut(changed) {
+            changed.changed = Some(stamp.clone());
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -822,8 +1218,16 @@ mod tests {
         (ws, p)
     }
 
+    fn user() -> Stamp {
+        Stamp::new(crate::author::Author::User, 1_000)
+    }
+
+    fn apply_as_user(ws: &mut Workspace, cmd: &Command) -> Result<Outcome, CommandError> {
+        apply(ws, cmd, &user())
+    }
+
     fn run(ws: &mut Workspace, c: Command) -> Outcome {
-        apply(ws, &c).unwrap_or_else(|e| panic!("{c:?}: {e}"))
+        apply_as_user(ws, &c).unwrap_or_else(|e| panic!("{c:?}: {e}"))
     }
 
     #[test]
@@ -843,12 +1247,12 @@ mod tests {
         let f = run(&mut w, Command::BoardCreate(BoardCreate { parent: a_id, name: "".into(), kind: BoardKind::Folder, at: None, wall: None, index: None })).boards[0];
         assert_eq!(w.board(f).unwrap().name, "Untitled folder");
         run(&mut w, Command::BoardRename(BoardRename { board: f, name: "Refs".into() }));
-        assert!(apply(&mut w, &Command::BoardMove(BoardMove { board: a_id, parent: Some(f), at: None })).is_err(), "cycle refused");
+        assert!(apply_as_user(&mut w, &Command::BoardMove(BoardMove { board: a_id, parent: Some(f), at: None })).is_err(), "cycle refused");
         run(&mut w, Command::BoardMove(BoardMove { board: f, parent: Some(p), at: None }));
         assert_eq!(w.children(p).len(), 2);
         run(&mut w, Command::BoardDelete(BoardDelete { board: a_id }));
         assert!(w.board(a_id).is_none());
-        assert!(apply(&mut w, &Command::BoardDelete(BoardDelete { board: 999 })).is_err());
+        assert!(apply_as_user(&mut w, &Command::BoardDelete(BoardDelete { board: 999 })).is_err());
     }
 
     #[test]
@@ -862,7 +1266,9 @@ mod tests {
         run(&mut w, Command::WallDetach(WallDetach { board: p, items: vec![n2] }));
         assert_eq!(wall::children(&w.board(p).unwrap().doc, wall), vec![n1]);
         run(&mut w, Command::ItemUpdate(ItemUpdate { board: p, item: n2, text: Some("hello".into()), ..Default::default() }));
-        assert!(apply(&mut w, &Command::ItemUpdate(ItemUpdate { board: p, item: n2, caption: Some("x".into()), ..Default::default() })).is_err());
+        run(&mut w, Command::ItemUpdate(ItemUpdate { board: p, item: n2, caption: Some("x".into()), ..Default::default() }));
+        assert_eq!(w.board(p).unwrap().doc.item(n2).unwrap().caption, "x", "every kind has a caption");
+        assert!(apply_as_user(&mut w, &Command::ItemUpdate(ItemUpdate { board: p, item: n2, title: Some("x".into()), ..Default::default() })).is_err());
         run(&mut w, Command::ItemsMove(ItemsMove { board: p, moves: vec![ItemPos { item: n2, pos: v2(500.0, 10.0) }], time: 0.0, record: false }));
         assert_eq!(w.board(p).unwrap().doc.item(n2).unwrap().transform.pos, v2(500.0, 10.0));
         let dup = run(&mut w, Command::ItemsDuplicate(ItemsDuplicate { board: p, items: vec![n2], offset: None })).items;
@@ -871,7 +1277,7 @@ mod tests {
         assert_eq!(wall::children(&w.board(p).unwrap().doc, wall), vec![n2, dup[0], n1]);
         run(&mut w, Command::ItemsDelete(ItemsDelete { board: p, items: vec![wall] }));
         assert!(w.board(p).unwrap().doc.items.iter().all(|i| i.parent.is_none()));
-        assert!(apply(&mut w, &Command::ItemCreate(ItemCreate { board: p, kind: ItemKind::BoardRef { board: p }, pos: None, size: None, name: None, wall: None, index: None })).is_err());
+        assert!(apply_as_user(&mut w, &Command::ItemCreate(ItemCreate { board: p, kind: ItemKind::BoardRef { board: p }, pos: None, size: None, name: None, wall: None, index: None })).is_err());
     }
 
     #[test]
@@ -892,7 +1298,7 @@ mod tests {
         let a = run(&mut w, Command::ItemCreate(ItemCreate { board: p, kind: ItemKind::Ellipse, pos: Some(V2::ZERO), size: None, name: None, wall: None, index: None })).items[0];
         let b = run(&mut w, Command::PathCreate(PathCreate { board: p, points: vec![PathPoint { p: V2::ZERO, handle: V2::ZERO }, PathPoint { p: v2(10.0, 0.0), handle: V2::ZERO }], closed: false, name: None })).items[0];
         let l = run(&mut w, Command::LinkCreate(LinkCreate { board: p, from: a, to: b, label: Some("go".into()) })).links[0];
-        assert!(apply(&mut w, &Command::LinkCreate(LinkCreate { board: p, from: a, to: b, label: None })).is_err(), "duplicate link");
+        assert!(apply_as_user(&mut w, &Command::LinkCreate(LinkCreate { board: p, from: a, to: b, label: None })).is_err(), "duplicate link");
         run(&mut w, Command::LinkUpdate(LinkUpdate { board: p, link: l, label: "went".into() }));
         run(&mut w, Command::ItemStyle(ItemStyle { board: p, item: a, fill: Some(Rgba::rgb(1, 2, 3)), ..Default::default() }));
         run(&mut w, Command::ItemsReorder(ItemsReorder { board: p, items: vec![b], to: Order::Back }));
