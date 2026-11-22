@@ -192,6 +192,12 @@ fn show_rich(app: &mut FrankApp, ui: &mut egui::Ui, rect: Rect, id: Id, field: F
     for cmd in bar.commands {
         emit(app, cmd);
     }
+    if bar.wants_page {
+        // After the text update above, so the page gets the latest text.
+        stop_editing(app);
+        super::arrange_menu::convert_note_to_page(app, id);
+        return true;
+    }
     if app.canvas.focus_edit {
         output.response.request_focus();
         app.canvas.focus_edit = false;

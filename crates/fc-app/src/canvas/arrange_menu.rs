@@ -239,7 +239,17 @@ fn convert_label(target: ConvertTarget, is_todo: bool) -> &'static str {
 
 /// Converts the unlocked selection and selects what it became.
 fn convert_to(app: &mut FrankApp, targets: &Targets, to: ConvertTarget) {
-    let convert = ItemsConvert { board: app.current, items: targets.unlocked.clone(), to, status_column: None };
+    convert_items(app, targets.unlocked.clone(), to);
+}
+
+/// Turns one note into a page and selects it: the button of the text toolbar's long-note suggestion (DR5.1.3).
+pub fn convert_note_to_page(app: &mut FrankApp, note: Id) {
+    convert_items(app, vec![note], ConvertTarget::Page);
+}
+
+/// Emits one conversion and selects what it became. A refused conversion (a locked item) changes nothing.
+fn convert_items(app: &mut FrankApp, items: Vec<Id>, to: ConvertTarget) {
+    let convert = ItemsConvert { board: app.current, items, to, status_column: None };
     if let Ok(outcome) = app.dispatch(Command::Arrange(ArrangeCommand::Convert(convert))) {
         app.sel.items = outcome.items;
     }
@@ -304,6 +314,19 @@ mod tests {
         let old_size = grow(&mut app, measured, v2(100.0, 150.0));
         after_content_resize(&mut app, measured, old_size);
         assert_eq!(app.doc.item(below).unwrap().transform.pos, before);
+    }
+
+    #[test]
+    fn the_long_note_button_turns_the_note_into_a_selected_page() {
+        let mut app = app("long-note");
+        let long_note = note(&mut app, v2(0.0, 0.0), v2(240.0, 400.0));
+        let text = "word ".repeat(fc_core::arrange::convert::PAGE_SUGGESTION_WORDS + 1);
+        let board = app.current;
+        let update = command::ItemUpdate { board, item: long_note, text: Some(text), ..Default::default() };
+        app.dispatch(Command::ItemUpdate(update)).unwrap();
+        convert_note_to_page(&mut app, long_note);
+        assert!(matches!(app.doc.item(long_note).unwrap().kind, ItemKind::Page(_)));
+        assert_eq!(app.sel.items, vec![long_note]);
     }
 
     #[test]
