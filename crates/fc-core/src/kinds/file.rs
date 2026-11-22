@@ -2,7 +2,8 @@
 //! it is a placeholder waiting for a file (DR5.7.3).
 
 use super::{error, kind_command, kind_mut, wrong_kind};
-use crate::assets::AssetId;
+use crate::assets::{AssetId, Imported};
+use crate::kinds::Audio;
 use crate::command::{CommandError, Outcome};
 use crate::model::{Document, Id, ItemKind};
 use crate::patch;
@@ -95,6 +96,34 @@ impl Attachment {
     }
 }
 
+/// The card an imported file becomes (a drop, a paste, the file picker, MCP `file_import`): a media card for an
+/// image, GIF or video, an audio card for a sound file (DR5.9), a file card for anything else (DR5.7). Returns the
+/// kind and the item's name.
+pub fn imported_card(imported: &Imported) -> (ItemKind, String) {
+    match imported {
+        Imported::Media(asset) => {
+            (ItemKind::Media { asset: asset.id.clone(), media: asset.kind }, asset.original_name.clone())
+        }
+        Imported::File(file) if FileType::is_audio_name(&file.file_name) => {
+            let title = match file.file_name.rsplit_once('.') {
+                Some((stem, _)) if !stem.is_empty() => stem.to_owned(),
+                _ => file.file_name.clone(),
+            };
+            let audio = Audio { asset: Some(file.id.clone()), title, ..Default::default() };
+            (ItemKind::Audio(audio), file.file_name.clone())
+        }
+        Imported::File(file) => {
+            let attachment = Attachment {
+                asset: Some(file.id.clone()),
+                file_name: file.file_name.clone(),
+                size_bytes: file.size_bytes,
+                preview_page: 0,
+            };
+            (ItemKind::File(attachment), file.file_name.clone())
+        }
+    }
+}
+
 kind_command!(
     /// Edits a file card.
     FileCommand { Update(FileUpdate) }
@@ -164,6 +193,20 @@ mod tests {
         assert_eq!(named("mystery.xyz").file_type(), FileType::Other);
         assert!(FileType::is_audio_name("Rain loop.WAV"));
         assert!(!FileType::is_audio_name("notes.txt"));
+    }
+
+    #[test]
+    fn imported_files_become_media_audio_or_file_cards() {
+        use crate::assets::{ImportedAsset, ImportedFile};
+        use crate::MediaKind;
+        let file = |name: &str| Imported::File(ImportedFile { id: "h.x".into(), file_name: name.into(), size_bytes: 9 });
+        let (kind, name) = imported_card(&file("Howl.mp3"));
+        assert!(matches!(kind, ItemKind::Audio(Audio { ref title, .. }) if title == "Howl"));
+        assert_eq!(name, "Howl.mp3");
+        let (kind, _) = imported_card(&file("pitch.pdf"));
+        assert!(matches!(kind, ItemKind::File(Attachment { size_bytes: 9, .. })));
+        let asset = ImportedAsset { id: "i.png".into(), kind: MediaKind::Image, size: None, original_name: "i.png".into() };
+        assert!(matches!(imported_card(&Imported::Media(asset)).0, ItemKind::Media { .. }));
     }
 
     #[test]

@@ -60,7 +60,7 @@ pub enum MediaFile {
 }
 
 impl MediaFile {
-    fn name(&self) -> String {
+    pub(crate) fn name(&self) -> String {
         match self {
             MediaFile::Path { path } => {
                 let p = std::path::Path::new(path);
