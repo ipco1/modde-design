@@ -70,22 +70,32 @@ pub struct SelectionSet {
     pub items: Vec<Id>,
 }
 
-/// Camera and panels (zoom pill, Shift+1 fit, sidebar toggle). Live mode only.
+/// Camera and panels (zoom pill, Shift+1 fit, Shift+2 fit selection, sidebar toggle, the canvas menu's view
+/// toggles). Live mode only. Zoom is applied first, then the center, then the fits on the next frame.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ViewSet {
-    /// 0.05 .. 8 (1 = 100 %).
+    /// 0.05 .. 8 (1 = 100 %, the zoom pill's percentage).
     #[serde(default)]
     pub zoom: Option<f32>,
-    /// World point to center on screen.
+    /// World point to center on screen (scrolling, dragging the minimap or a scrollbar).
     #[serde(default)]
     pub center: Option<V2>,
-    /// Zoom to fit the whole board.
+    /// Zoom to fit the whole board (Shift+1).
     #[serde(default)]
     pub fit: bool,
+    /// Zoom to fit the selected items (Shift+2). Nothing happens when nothing is selected.
+    #[serde(default)]
+    pub fit_selection: bool,
     #[serde(default)]
     pub sidebar: Option<bool>,
     #[serde(default)]
     pub inspector: Option<bool>,
+    /// Show the minimap in the canvas corner (canvas menu, "Show minimap").
+    #[serde(default)]
+    pub minimap: Option<bool>,
+    /// Double-clicking empty canvas adds a note (canvas menu, "Double-click adds a note"). On by default.
+    #[serde(default)]
+    pub double_click_creates_note: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -160,5 +170,26 @@ mod tests {
         assert_eq!(serde_json::from_str::<Request>(&j).unwrap(), from_agent);
         let v = Request::View { view: ViewCommand::ViewSet(ViewSet { fit: true, ..Default::default() }) };
         assert_eq!(serde_json::from_str::<Request>(&serde_json::to_string(&v).unwrap()).unwrap(), v);
+    }
+}
+
+#[cfg(test)]
+mod view_tests {
+    use super::*;
+
+    #[test]
+    fn view_set_reads_the_canvas_view_fields_and_defaults_the_rest() {
+        let json = r#"{"op":"view","view":{"type":"view_set","fit_selection":true,"minimap":false,
+            "double_click_creates_note":false}}"#;
+        let Request::View { view: ViewCommand::ViewSet(view) } = serde_json::from_str(json).unwrap() else {
+            panic!("not a view_set")
+        };
+        let expected = ViewSet {
+            fit_selection: true,
+            minimap: Some(false),
+            double_click_creates_note: Some(false),
+            ..Default::default()
+        };
+        assert_eq!(view, expected);
     }
 }

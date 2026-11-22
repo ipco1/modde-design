@@ -521,7 +521,8 @@ impl Document {
         self.items.iter().rev().find(|item| self.item_contains(item, p, t)).map(|i| i.id)
     }
 
-    fn item_contains(&self, item: &Item, p: V2, t: f32) -> bool {
+    /// Whether the world point `p` is on `item` at time `t` (its box, its ellipse, or near its path).
+    pub fn item_contains(&self, item: &Item, p: V2, t: f32) -> bool {
         let tr = self.transform_at(item, t);
         let l = tr.world_to_local(p);
         let h = tr.size * 0.5;
