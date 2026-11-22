@@ -31,6 +31,9 @@ pub enum Keys {
     /// The key with no modifier held. Not consumed.
     #[expect(dead_code, reason = "for one-key shortcuts of phase 2 areas; tool keys come from `tool::TOOLS`")]
     Plain(Key),
+    /// Any of these combinations, with exactly these modifiers. Not consumed, so a text field that has the keyboard
+    /// still gets them (arrows, Ctrl+A, Shift+Enter); pair it with `Scope::Canvas`.
+    Exact(&'static [KeyboardShortcut]),
 }
 
 /// When a binding may fire.
@@ -50,7 +53,8 @@ pub struct Binding {
 }
 
 /// Every area's bindings. A new area adds its list here once.
-const AREAS: &[&[Binding]] = &[app::BINDINGS, clipboard::BINDINGS, breadcrumb::BINDINGS, canvas::BINDINGS];
+const AREAS: &[&[Binding]] =
+    &[app::BINDINGS, clipboard::BINDINGS, breadcrumb::BINDINGS, canvas::BINDINGS, canvas::SELECTION_BINDINGS];
 
 /// The shortcut `key` with the platform's command key (Ctrl, or ⌘ on a Mac).
 pub const fn command(key: Key) -> KeyboardShortcut {
@@ -71,7 +75,7 @@ pub fn handle(app: &mut FrankApp, ctx: &egui::Context) {
             TOOLS.iter().rev().find(|info| input.modifiers.is_none() && input.key_pressed(info.key))
         });
         if let Some(info) = picked {
-            app.set_tool(info.tool);
+            crate::tool::press_key(app, ctx, info.tool);
         }
     }
     for binding in fired_bindings(ctx, &bindings()) {
@@ -104,6 +108,9 @@ fn fired_bindings(ctx: &egui::Context, bindings: &[Binding]) -> Vec<Binding> {
                 Keys::Pressed(keys) => keys.iter().any(|key| input.key_pressed(*key)),
                 Keys::Shift(key) => input.modifiers.shift && input.key_pressed(key),
                 Keys::Plain(key) => input.modifiers.is_none() && input.key_pressed(key),
+                Keys::Exact(shortcuts) => shortcuts.iter().any(|shortcut| {
+                    input.modifiers.matches_exact(shortcut.modifiers) && input.key_pressed(shortcut.logical_key)
+                }),
             };
         }
     });

@@ -1,5 +1,7 @@
-//! Handles of the single selected item: four resize corners, a rotate knob above, and a connect port on the right.
-//! Their positions are shared by the overlay that paints them and the drag that grabs them.
+//! Handles of the selection. One selected item has four resize corners, a rotate knob above and a connect port on
+//! the right. Two or more get a box around them with four corners that scale them together (DR4.4.1). Their
+//! positions are shared by the overlay that paints them and the drag that grabs them. Locked items have no resize
+//! or rotate handles (DR4.8).
 
 use super::camera::Camera;
 use super::cards::is_wall_item;
@@ -7,7 +9,8 @@ use crate::app::FrankApp;
 use crate::theme::ACCENT;
 use crate::tool::Tool;
 use eframe::egui::{Color32, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2, vec2};
-use fc_core::{Item, Transform, V2, v2};
+use fc_core::{Aabb, Item, Transform, V2, v2};
+use std::collections::HashSet;
 
 /// Handle radius (screen points).
 pub const HANDLE_RADIUS: f32 = 6.0;
@@ -18,6 +21,8 @@ const ROTATE_OFFSET: f32 = 26.0;
 const PORT_OFFSET: f32 = 18.0;
 /// Half-length of the plus drawn in the connect port (screen points).
 const PORT_PLUS: f32 = 3.5;
+/// Gap between a multi-selection and the box drawn around it (screen points).
+const SELECTION_BOX_MARGIN: f32 = 4.0;
 
 /// Screen positions of an item's handles.
 pub struct Handles {
@@ -41,14 +46,14 @@ pub fn handles(transform: &Transform, cam: &Camera, rect: Rect) -> Handles {
     }
 }
 
-/// Walls and stacked cards stay upright (the wall layout resets rotation).
+/// Walls and stacked cards stay upright (the wall layout resets rotation), and locked items stay as they are.
 pub fn is_rotatable(item: &Item) -> bool {
-    !is_wall_item(item) && item.parent.is_none()
+    !is_wall_item(item) && item.parent.is_none() && !item.is_locked
 }
 
-/// Stacked cards take the wall's width, so they have no resize handles.
+/// Stacked cards take the wall's width, so they have no resize handles; locked items keep their size.
 pub fn is_resizable(item: &Item) -> bool {
-    item.parent.is_none()
+    item.parent.is_none() && !item.is_locked
 }
 
 /// Angle of a direction, in radians.
@@ -56,8 +61,42 @@ pub fn angle(direction: V2) -> f32 {
     direction.y.atan2(direction.x)
 }
 
-/// Paints the handles of the single selected item, while the Select tool is active and nothing is being edited.
+/// The world box around a selection of two or more items, while the Select tool is active and nothing is edited.
+pub fn selection_box(app: &FrankApp) -> Option<Aabb> {
+    if app.sel.items.len() < 2 || app.tool != Tool::Select || app.canvas.editing.is_some() {
+        return None;
+    }
+    let selected: HashSet<_> = app.sel.items.iter().copied().collect();
+    let mut boxes = app
+        .doc
+        .items
+        .iter()
+        .filter(|item| selected.contains(&item.id))
+        .map(|item| app.doc.transform_at(item, app.time).aabb());
+    let first = boxes.next()?;
+    Some(boxes.fold(first, |bounds, other| Aabb { min: bounds.min.min(other.min), max: bounds.max.max(other.max) }))
+}
+
+/// Screen corners of the box around the multi-selection (top-left, top-right, bottom-right, bottom-left), a few
+/// points outside the items.
+pub fn selection_corners(app: &FrankApp, bounds: Aabb, rect: Rect) -> [Pos2; 4] {
+    let cam = app.canvas.cam;
+    let outer = Rect::from_two_pos(cam.to_screen(rect, bounds.min), cam.to_screen(rect, bounds.max))
+        .expand(SELECTION_BOX_MARGIN);
+    [outer.left_top(), outer.right_top(), outer.right_bottom(), outer.left_bottom()]
+}
+
+/// The world corners of `bounds` in the same order as [`selection_corners`].
+pub fn world_corners(bounds: Aabb) -> [V2; 4] {
+    [bounds.min, v2(bounds.max.x, bounds.min.y), bounds.max, v2(bounds.min.x, bounds.max.y)]
+}
+
+/// Paints the handles of the selection, while the Select tool is active and nothing is being edited.
 pub fn paint(app: &FrankApp, painter: &Painter, rect: Rect) {
+    if let Some(bounds) = selection_box(app) {
+        paint_selection_box(app, painter, rect, bounds);
+        return;
+    }
     let (Some(id), Tool::Select, None) = (app.sel.single(), app.tool, app.canvas.editing) else { return };
     let Some(item) = app.doc.item(id) else { return };
     let transform = app.doc.transform_at(item, app.time);
@@ -68,8 +107,7 @@ pub fn paint(app: &FrankApp, painter: &Painter, rect: Rect) {
     }
     if is_resizable(item) {
         for corner in handles.corners {
-            let square = Rect::from_center_size(corner, Vec2::splat(HANDLE_RADIUS * 1.6));
-            painter.rect(square, 2.0, Color32::WHITE, Stroke::new(1.5, ACCENT), StrokeKind::Middle);
+            paint_corner(painter, corner);
         }
     }
     // Connect port: blue disc with a white plus.
@@ -78,4 +116,19 @@ pub fn paint(app: &FrankApp, painter: &Painter, rect: Rect) {
     painter.circle(port, HANDLE_RADIUS + 1.0, ACCENT, white);
     painter.line_segment([port - vec2(PORT_PLUS, 0.0), port + vec2(PORT_PLUS, 0.0)], white);
     painter.line_segment([port - vec2(0.0, PORT_PLUS), port + vec2(0.0, PORT_PLUS)], white);
+}
+
+/// The box around a multi-selection, with a corner handle at each corner that scales the selection.
+fn paint_selection_box(app: &FrankApp, painter: &Painter, rect: Rect, bounds: Aabb) {
+    let corners = selection_corners(app, bounds, rect);
+    let outline = Rect::from_two_pos(corners[0], corners[2]);
+    painter.rect_stroke(outline, 0.0, Stroke::new(1.0, ACCENT), StrokeKind::Middle);
+    for corner in corners {
+        paint_corner(painter, corner);
+    }
+}
+
+fn paint_corner(painter: &Painter, corner: Pos2) {
+    let square = Rect::from_center_size(corner, Vec2::splat(HANDLE_RADIUS * 1.6));
+    painter.rect(square, 2.0, Color32::WHITE, Stroke::new(1.5, ACCENT), StrokeKind::Middle);
 }

@@ -3,9 +3,13 @@
 //! To add a tool: add a variant to [`Tool`] and one [`ToolInfo`] line to [`TOOLS`]. The toolbar, the "More" menu,
 //! the hint line and the one-key shortcuts all read this table. What a click or drag does with the tool lives in
 //! `canvas/pointer.rs` and `canvas/drag.rs`, whose `match` on `Tool` won't compile until the new tool is handled.
+//! A tool that puts a card down with one click also gets its size in `canvas/create.rs` (`placed_size`), which
+//! gives it the ghost preview, the drop from the toolbar and, with [`Tool::creates_on_key`], the key at the pointer.
 
+use crate::app::FrankApp;
+use crate::canvas;
 use crate::icons::Icon;
-use eframe::egui::Key;
+use eframe::egui::{self, Key};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Tool {
@@ -62,7 +66,7 @@ pub const TOOLS: &[ToolInfo] = &[
         icon: Icon::Cursor,
         name: "Select",
         key: Key::V,
-        hint: "Click to select, drag to move. Double-click a board to open it.",
+        hint: "Click to select, Shift or Ctrl adds. Drag to move, Alt+drag duplicates. Alt on empty space lassos.",
         group: ToolGroup::Navigate,
     },
     ToolInfo {
@@ -78,7 +82,7 @@ pub const TOOLS: &[ToolInfo] = &[
         icon: Icon::Note,
         name: "Note",
         key: Key::N,
-        hint: "Click to drop a note.",
+        hint: "Click to drop a note. Or press N where the pointer is, or drag this button onto the board.",
         group: ToolGroup::Cards,
     },
     ToolInfo {
@@ -86,7 +90,7 @@ pub const TOOLS: &[ToolInfo] = &[
         icon: Icon::Columns,
         name: "Wall",
         key: Key::W,
-        hint: "Click to add a wall. Drop cards on it to stack them.",
+        hint: "Click to add a wall, or press W at the pointer. Drop cards on it to stack them.",
         group: ToolGroup::Cards,
     },
     ToolInfo {
@@ -94,7 +98,7 @@ pub const TOOLS: &[ToolInfo] = &[
         icon: Icon::SquaresFour,
         name: "Board",
         key: Key::B,
-        hint: "Click to add a board inside this one.",
+        hint: "Click to add a board inside this one, or press B at the pointer.",
         group: ToolGroup::Cards,
     },
     ToolInfo {
@@ -118,7 +122,7 @@ pub const TOOLS: &[ToolInfo] = &[
         icon: Icon::TextT,
         name: "Text",
         key: Key::T,
-        hint: "Click to add a text label.",
+        hint: "Click to add a text label, or press T at the pointer.",
         group: ToolGroup::Annotate,
     },
     ToolInfo {
@@ -126,7 +130,7 @@ pub const TOOLS: &[ToolInfo] = &[
         icon: Icon::FilmSlate,
         name: "Scene",
         key: Key::S,
-        hint: "Click to add a story scene.",
+        hint: "Click to add a story scene, or press S at the pointer.",
         group: ToolGroup::More,
     },
     ToolInfo {
@@ -160,6 +164,32 @@ impl Tool {
     pub fn info(self) -> &'static ToolInfo {
         TOOLS.iter().find(|info| info.tool == self).expect("every Tool variant has a line in TOOLS")
     }
+
+    /// Whether the tool's key puts its card down at the pointer instead of picking the tool (DR4.1.3): the cards
+    /// placed with one click. Shapes and the pen are drawn with a drag, so their keys pick the tool.
+    pub fn creates_on_key(self) -> bool {
+        match self {
+            Tool::Note | Tool::Wall | Tool::Board | Tool::Text | Tool::Scene => true,
+            Tool::Select | Tool::Hand | Tool::Connect | Tool::Rect | Tool::Ellipse | Tool::Pen | Tool::Draw => false,
+        }
+    }
+}
+
+/// The drag-and-drop payload of a tool button dragged from the toolbar onto the canvas (DR4.1.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DraggedTool(pub Tool);
+
+/// A tool's key was pressed: a card tool puts its card down at the pointer when the pointer is over the canvas
+/// (N adds a note where the pointer is, and opens it for typing). Otherwise the key picks the tool.
+pub fn press_key(app: &mut FrankApp, ctx: &egui::Context, tool: Tool) {
+    if tool.creates_on_key()
+        && let Some(point) = canvas::pointer_world(app, ctx)
+    {
+        app.set_tool(Tool::Select);
+        canvas::place_with_tool(app, tool, point);
+        return;
+    }
+    app.set_tool(tool);
 }
 
 /// The tools of one group, in table order.

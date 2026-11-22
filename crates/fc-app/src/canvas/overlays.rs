@@ -27,7 +27,9 @@ pub fn draw(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
     handles::paint(app, painter, rect);
     if let Some(hover) = hover {
         paint_drag(app, painter, rect, hover);
+        super::create::paint_ghost(app, ui, painter, rect, hover);
     }
+    super::drag::paint(app, painter, rect);
     paint_guides(app, painter, rect);
     paint_pen(app, painter, rect, hover);
 }
@@ -95,7 +97,9 @@ fn paint_drag(app: &FrankApp, painter: &Painter, rect: Rect, hover: Pos2) {
         Drag::None
         | Drag::Pan
         | Drag::Move { drop: None, .. }
+        | Drag::Lasso { .. }
         | Drag::Resize { .. }
+        | Drag::Scale { .. }
         | Drag::Rotate { .. }
         | Drag::Create { .. }
         | Drag::PenHandle => {}

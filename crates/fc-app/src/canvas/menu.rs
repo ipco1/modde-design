@@ -32,12 +32,15 @@ pub type SelectionSection = fn(&mut FrankApp, &mut egui::Ui) -> ControlFlow<()>;
 const SELECTION_SECTIONS: &[SelectionSection] = &[
     open_board,
     clipboard_entries,
+    super::selection_menu::create_next,
     move_to_board,
     lock,
     order,
     crate::web::menu_section,
     super::draw_mode::stick_section,
     super::image_menu::section,
+    super::selection_menu::select,
+    super::selection_menu::same_size,
     delete,
     authorship,
 ];

@@ -32,6 +32,7 @@ use crate::math::{V2, v2};
 use crate::model::{Document, Id, ItemKind, PathPoint, Rgba};
 use crate::motion::{Ease, Prop};
 use crate::patch;
+use crate::place::{self, PlaceCommand};
 use crate::items::{self, ItemsCommand};
 use crate::project_info::{self, ProjectCommand};
 use crate::wall;
@@ -94,6 +95,7 @@ pub enum Command {
     Link(LinkCommand),
     Image(ImageCommand),
     ImageStack(ImageStackCommand),
+    Place(PlaceCommand),
 }
 
 // ------------------------------------------------------------------ boards
@@ -526,6 +528,7 @@ impl Command {
             Link(c) => c.board(),
             Image(c) => c.board(),
             ImageStack(c) => c.board(),
+            Place(c) => c.board(),
         })
     }
 
@@ -558,6 +561,7 @@ impl Command {
             Audio(c) => vec![c.item()],
             Image(c) => vec![c.item()],
             ImageStack(c) => vec![c.item()],
+            Place(c) => c.items().to_vec(),
             ProjectCreate(_) | BoardCreate(_) | BoardRename(_) | BoardDelete(_) | BoardMove(_) | ItemCreate(_)
             | PathCreate(_) | ItemsDuplicate(_) | ItemsDelete(_) | ItemsReorder(_) | LinkCreate(_) | LinkUpdate(_)
             | LinkDelete(_) | Project(_) | Board(_) | LineCreate(_) | LinkStyle(_) | ImageStackCreate(_)
@@ -592,6 +596,7 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
         C::Project(project) => project_info::apply(ws, project),
         C::Board(board) => board::apply(ws, board, stamp),
         C::Items(items) => items::apply(ws, items, stamp),
+        C::Place(place) => place::apply(ws, place, stamp),
         C::BoardCreate(c) => board_create(ws, c),
         C::BoardRename(c) => {
             board(ws, c.board)?;
@@ -905,7 +910,8 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
         | C::ItemUpdate(_)
         | C::Project(_)
         | C::Board(_)
-        | C::Items(_) => {
+        | C::Items(_)
+        | C::Place(_) => {
             unreachable!("workspace-level command")
         }
     }

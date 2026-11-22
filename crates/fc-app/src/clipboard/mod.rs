@@ -259,9 +259,8 @@ pub fn duplicate_selection(app: &mut FrankApp) {
 }
 
 /// Duplicates the selection in place and selects the copies, so a drag that is starting moves the copies and
-/// leaves the originals behind (Alt+drag, DR4.5.1). Returns whether anything was duplicated. For `canvas/drag.rs`
-/// to call when a move drag begins with Alt held.
-#[cfg_attr(not(test), expect(dead_code, reason = "the move drag (canvas/drag.rs) calls it once Alt+drag lands there"))]
+/// leaves the originals behind (Alt+drag, DR4.5.1). Returns whether anything was duplicated. `canvas/drag.rs`
+/// calls it when a move drag begins with Alt held.
 pub fn duplicate_in_place(app: &mut FrankApp) -> bool {
     duplicate(app, Some(V2::ZERO))
 }

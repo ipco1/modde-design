@@ -1,16 +1,34 @@
-//! Primary-button drags: what a drag does depends on the tool and on what it started on. [`begin`] picks the
-//! [`Drag`], [`update`] applies it every frame (as commands, so the board follows the pointer) and [`end`]
-//! finishes it (drop into a wall, select the marquee, create the link).
+//! Primary-button drags: what a drag does depends on the tool, the keys held and what it started on. [`begin`]
+//! picks the [`Drag`], [`update`] applies it every frame (as commands, so the board follows the pointer) and
+//! [`end`] finishes it (drop into a wall or onto a board card, select the marquee or lasso, create the link).
+//!
+//! With the Select tool (DR4.2, DR4.3, DR4.4):
+//! - on a handle: resize (per-kind rules from `fc_core::place::resize_rule`), rotate, connect; on a corner of the
+//!   box around a multi-selection, scale the selection together (`place_scale`);
+//! - on an item: move the selection. Shift keeps one axis, Alt duplicates first and moves the copies (DR4.5.1).
+//!   Locked items stay where they are (DR4.8). Dropped on a wall the cards stack there; dropped on a board card
+//!   they move into that board (`board_move_items`, DR4.3.4);
+//! - on empty space: a marquee, or a lasso with Alt. Shift or Ctrl adds to the selection.
 
 use super::cards;
-use super::create::{TextItem, add_board, add_wall, create_item, create_text_item, pen_add_point};
-use super::handles::{HANDLE_GRAB_SLOP, HANDLE_RADIUS, angle, handles, is_resizable, is_rotatable};
+use super::create::{CLICKED_SHAPE_SIZE, create_item, pen_add_point, place_with_tool};
+use super::handles::{
+    HANDLE_GRAB_SLOP, HANDLE_RADIUS, angle, handles, is_resizable, is_rotatable, selection_box, selection_corners,
+    world_corners,
+};
 use super::hit::hit;
+use super::paint::{CARD_RADIUS, Geo, radius};
+use super::select::{self, LASSO_STEP, MAX_LASSO_POINTS};
 use super::{Field, emit, snap};
 use crate::app::FrankApp;
+use crate::clipboard;
+use crate::theme::ACCENT;
 use crate::tool::Tool;
-use eframe::egui::{Pos2, Rect};
-use fc_core::{Aabb, BoardKind, Command, Document, Id, ItemKind, Transform, V2, command, v2, wall};
+use eframe::egui::{self, Painter, Pos2, Rect, Stroke, StrokeKind};
+use fc_core::board::{BoardCommand, BoardMoveItems};
+use fc_core::place::{self, PlaceCommand, PlaceScale, ResizeRule};
+use fc_core::{Aabb, Command, Document, Id, ItemKind, Transform, V2, command, v2, wall};
+use std::collections::HashSet;
 
 /// Shift snaps rotation to steps of this many degrees.
 const ROTATE_SNAP_DEGREES: f32 = 15.0;
@@ -18,18 +36,41 @@ const ROTATE_SNAP_DEGREES: f32 = 15.0;
 const MIN_RESIZE: f32 = 8.0;
 /// Smallest font a resized text label gets (world units).
 const MIN_RESIZED_FONT: f32 = 4.0;
-/// A shape drag shorter than this on both axes counts as a click (world units)...
+/// A shape drag shorter than this on both axes counts as a click (world units).
 const CLICK_DRAG: f32 = 4.0;
-/// ...and the shape gets this size instead (world units).
-pub const CLICKED_SHAPE_SIZE: f32 = 120.0;
+/// Smallest scale a selection can be dragged down to, from its size when the drag began.
+const MIN_SELECTION_SCALE: f32 = 0.05;
+/// A frame's scale step closer to 1 than this is skipped, so a still pointer sends no commands.
+const SCALE_EPSILON: f32 = 1e-4;
+
+/// The keys held when a drag or click starts.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Held {
+    pub is_shift: bool,
+    /// Ctrl, or ⌘ on a Mac.
+    pub is_command: bool,
+    pub is_alt: bool,
+}
+
+impl Held {
+    pub fn of(modifiers: egui::Modifiers) -> Self {
+        Held { is_shift: modifiers.shift, is_command: modifiers.command, is_alt: modifiers.alt }
+    }
+}
 
 pub enum Drag {
     None,
     Pan,
-    /// `drop` = wall + insertion index under the pointer (cards only), for the drop indicator.
-    Move { start: V2, origins: Vec<(Id, V2)>, drop: Option<(Id, usize)> },
+    /// `drop` = wall + insertion index under the pointer (cards only), for the drop indicator. `board_drop` = the
+    /// board card under the pointer, which the moved items go into when they are dropped.
+    Move { start: V2, origins: Vec<(Id, V2)>, drop: Option<(Id, usize)>, board_drop: Option<Id> },
     Marquee { start: V2, additive: bool },
+    /// A freehand selection area (world points), closed back to its first point.
+    Lasso { points: Vec<V2>, is_additive: bool },
     Resize { id: Id, corner: V2, original: Transform, original_kind: ItemKind },
+    /// Scaling a multi-selection from `anchor`, the corner opposite the grabbed one; `grabbed` is where the pointer
+    /// pressed and `applied` the scale sent so far, relative to the size when the drag began.
+    Scale { items: Vec<Id>, anchor: V2, grabbed: V2, applied: f32 },
     Rotate { id: Id, center: V2, start_angle: f32, original: f32 },
     Create { id: Id, start: V2 },
     Connect { from: Id },
@@ -37,11 +78,11 @@ pub enum Drag {
 }
 
 /// Starts a drag at world point `start` (screen `screen_start`).
-pub fn begin(app: &mut FrankApp, start: V2, screen_start: Pos2, rect: Rect, is_shift: bool) {
+pub fn begin(app: &mut FrankApp, start: V2, screen_start: Pos2, rect: Rect, held: Held) {
     app.canvas.drag = match app.tool {
         Tool::Hand => Drag::Pan,
         // Draw mode's own pens took the pointer before; what reaches here is its Select tool.
-        Tool::Select | Tool::Draw => begin_select(app, start, screen_start, rect, is_shift),
+        Tool::Select | Tool::Draw => begin_select(app, start, screen_start, rect, held),
         Tool::Rect | Tool::Ellipse => {
             let kind = shape_kind(app.tool);
             match create_item(app, kind, start, v2(1.0, 1.0), None) {
@@ -63,24 +104,8 @@ pub fn begin(app: &mut FrankApp, start: V2, screen_start: Pos2, rect: Rect, is_s
                 Drag::PenHandle
             }
         }
-        Tool::Note => {
-            create_text_item(app, TextItem::Note, start);
-            Drag::None
-        }
-        Tool::Scene => {
-            create_text_item(app, TextItem::Scene, start);
-            Drag::None
-        }
-        Tool::Text => {
-            create_text_item(app, TextItem::Label, start);
-            Drag::None
-        }
-        Tool::Wall => {
-            add_wall(app, start);
-            Drag::None
-        }
-        Tool::Board => {
-            add_board(app, start, BoardKind::Board);
+        Tool::Note | Tool::Scene | Tool::Text | Tool::Wall | Tool::Board => {
+            place_with_tool(app, app.tool, start);
             Drag::None
         }
     };
@@ -91,64 +116,85 @@ pub fn shape_kind(tool: Tool) -> ItemKind {
     if tool == Tool::Rect { ItemKind::Rect { radius: 0.0 } } else { ItemKind::Ellipse }
 }
 
-/// Select tool: a handle of the selected item, else the item under the pointer (moved with the selection),
-/// else a marquee on empty space.
-fn begin_select(app: &mut FrankApp, start: V2, screen_start: Pos2, rect: Rect, is_shift: bool) -> Drag {
+/// Select tool: a handle of the selection, else the item under the pointer (moved with the selection), else a
+/// marquee (or a lasso with Alt) on empty space.
+fn begin_select(app: &mut FrankApp, start: V2, screen_start: Pos2, rect: Rect, held: Held) -> Drag {
     if let Some(drag) = handle_drag(app, screen_start, rect) {
         return drag;
     }
+    let is_additive = held.is_shift || held.is_command;
     let Some(id) = hit(&app.doc, start, app.time) else {
-        if !is_shift {
+        if !is_additive {
             app.sel.clear();
         }
-        return Drag::Marquee { start, additive: is_shift };
+        if held.is_alt {
+            return Drag::Lasso { points: vec![start], is_additive };
+        }
+        return Drag::Marquee { start, additive: is_additive };
     };
     if !app.sel.items.contains(&id) {
-        if is_shift {
+        if is_additive {
             app.sel.items.push(id);
         } else {
             app.sel.set(id);
         }
     }
+    // Alt+drag: the copies are selected and move; the originals stay.
+    if held.is_alt {
+        clipboard::duplicate_in_place(app);
+    }
     start_move(app, start)
 }
 
-/// Starts moving the selection. Cards leave their wall as soon as the drag starts
-/// (unless their wall is moving with them) and come to the front.
+/// Starts moving the selection. Cards leave their wall as soon as the drag starts (unless their wall is moving with
+/// them) and come to the front. Locked items stay, so a mixed selection moves without them.
 fn start_move(app: &mut FrankApp, start: V2) -> Drag {
     let board = app.current;
-    let selection = app.sel.items.clone();
-    let parent_moves = |doc: &Document, id: Id| {
-        doc.item(id).and_then(|item| item.parent).is_some_and(|parent| selection.contains(&parent))
-    };
-    let detach: Vec<Id> = selection
-        .iter()
-        .copied()
-        .filter(|id| !parent_moves(&app.doc, *id) && app.doc.item(*id).is_some_and(|item| item.parent.is_some()))
-        .collect();
+    let selected: HashSet<Id> = app.sel.items.iter().copied().collect();
+    let mut unlocked = Vec::new();
+    let mut detach = Vec::new();
+    for item in app.doc.items.iter().filter(|item| selected.contains(&item.id) && !item.is_locked) {
+        let is_wall_moving = item.parent.is_some_and(|parent| selected.contains(&parent));
+        if is_wall_moving {
+            continue;
+        }
+        if item.parent.is_some() {
+            detach.push(item.id);
+        }
+        unlocked.push(item.id);
+    }
+    // Keep the selection's order, so the first selected item leads the snapping.
+    let is_moving: HashSet<Id> = unlocked.iter().copied().collect();
+    let moving: Vec<Id> = app.sel.items.iter().copied().filter(|id| is_moving.contains(id)).collect();
+    if moving.is_empty() {
+        if !selected.is_empty() {
+            app.status = "Locked items don't move; unlock them first".to_owned();
+        }
+        return Drag::None;
+    }
     if !detach.is_empty() {
         emit(app, Command::WallDetach(command::WallDetach { board, items: detach }));
     }
-    let moving: Vec<Id> = selection.iter().copied().filter(|id| !parent_moves(&app.doc, *id)).collect();
-    if !moving.is_empty() {
-        let reorder = command::ItemsReorder { board, items: moving.clone(), to: command::Order::Front };
-        emit(app, Command::ItemsReorder(reorder));
-    }
+    let reorder = command::ItemsReorder { board, items: moving.clone(), to: command::Order::Front };
+    emit(app, Command::ItemsReorder(reorder));
     let origins = moving
         .iter()
         .filter_map(|id| app.doc.item(*id).map(|item| (*id, app.doc.transform_at(item, app.time).pos)))
         .collect();
-    Drag::Move { start, origins, drop: None }
+    Drag::Move { start, origins, drop: None, board_drop: None }
 }
 
-/// Resize / rotate / connect handles of the single selected item.
+/// Resize / rotate / connect handles of the single selected item, or a corner of the multi-selection's box.
 fn handle_drag(app: &FrankApp, screen: Pos2, rect: Rect) -> Option<Drag> {
+    let is_near = |handle: Pos2| handle.distance(screen) <= HANDLE_RADIUS + HANDLE_GRAB_SLOP;
+    if let Some(bounds) = selection_box(app) {
+        return scale_drag(app, bounds, rect, screen);
+    }
     let id = app.sel.single()?;
     let item = app.doc.item(id)?;
     let transform = app.doc.transform_at(item, app.time);
     let cam = app.canvas.cam;
     let handles = handles(&transform, &cam, rect);
-    let is_near = |handle: Pos2| handle.distance(screen) <= HANDLE_RADIUS + HANDLE_GRAB_SLOP;
     if is_rotatable(item) && is_near(handles.rotate) {
         let center = transform.pos;
         let world = cam.to_world(rect, screen);
@@ -169,14 +215,41 @@ fn handle_drag(app: &FrankApp, screen: Pos2, rect: Rect) -> Option<Drag> {
     None
 }
 
+/// A grabbed corner of the multi-selection's box scales its free, unlocked items from the opposite corner. The
+/// scale is measured from the pressed point, so grabbing the handle (a few points outside the items) doesn't jump.
+fn scale_drag(app: &FrankApp, bounds: Aabb, rect: Rect, screen: Pos2) -> Option<Drag> {
+    let is_near = |handle: Pos2| handle.distance(screen) <= HANDLE_RADIUS + HANDLE_GRAB_SLOP;
+    let screen_corners = selection_corners(app, bounds, rect);
+    let grabbed_index = screen_corners.iter().position(|corner| is_near(*corner))?;
+    let anchor = world_corners(bounds)[(grabbed_index + 2) % 4];
+    let grabbed = app.canvas.cam.to_world(rect, screen);
+    let selected: HashSet<Id> = app.sel.items.iter().copied().collect();
+    let items: Vec<Id> = app
+        .doc
+        .items
+        .iter()
+        .filter(|item| selected.contains(&item.id) && item.parent.is_none() && !item.is_locked)
+        .map(|item| item.id)
+        .collect();
+    if items.is_empty() {
+        return None;
+    }
+    Some(Drag::Scale { items, anchor, grabbed, applied: 1.0 })
+}
+
 /// Applies the drag with the pointer at world point `point`.
 pub fn update(app: &mut FrankApp, point: V2, is_shift: bool) {
     let mut drag = std::mem::replace(&mut app.canvas.drag, Drag::None);
     match &mut drag {
-        Drag::Move { start, origins, drop } => *drop = update_move(app, point - *start, origins, point, is_shift),
+        Drag::Move { start, origins, drop, board_drop } => {
+            update_move(app, point - *start, origins, is_shift);
+            (*drop, *board_drop) = drop_targets(app, origins, point);
+        }
+        Drag::Lasso { points, .. } => extend_lasso(app, points, point),
         Drag::Resize { id, corner, original, original_kind } => {
             update_resize(app, *id, *corner, original, original_kind, point, is_shift);
         }
+        Drag::Scale { items, anchor, grabbed, applied } => update_scale(app, items, *anchor, *grabbed, applied, point),
         Drag::Rotate { id, center, start_angle, original } => {
             let mut rotation = *original + angle(point - *center) - *start_angle;
             if is_shift {
@@ -204,15 +277,8 @@ pub fn update(app: &mut FrankApp, point: V2, is_shift: bool) {
     app.canvas.drag = drag;
 }
 
-/// Moves the dragged items by `delta` (Shift keeps one axis). Returns the wall slot under the pointer for the drop
-/// indicator, unless a wall is among the moved items.
-fn update_move(
-    app: &mut FrankApp,
-    mut delta: V2,
-    origins: &[(Id, V2)],
-    point: V2,
-    is_shift: bool,
-) -> Option<(Id, usize)> {
+/// Moves the dragged items by `delta` (Shift keeps one axis).
+fn update_move(app: &mut FrankApp, mut delta: V2, origins: &[(Id, V2)], is_shift: bool) {
     if is_shift {
         if delta.x.abs() > delta.y.abs() {
             delta.y = 0.0;
@@ -230,19 +296,45 @@ fn update_move(
     }
     let moves: Vec<command::ItemPos> =
         origins.iter().map(|(id, origin)| command::ItemPos { item: *id, pos: *origin + delta }).collect();
-    let moved_wall = origins.iter().any(|(id, _)| wall::is_wall(&app.doc, *id));
     // The command re-stacks walls, so a moved wall's cards follow it.
     let cmd = command::ItemsMove { board: app.current, moves, time: app.time, record: app.record };
     emit(app, Command::ItemsMove(cmd));
-    if moved_wall {
-        return None;
+}
+
+/// Where the moved items would land if dropped at `point`: a wall slot (cards only, not when a wall moves), else a
+/// board card that isn't one of them.
+fn drop_targets(app: &FrankApp, origins: &[(Id, V2)], point: V2) -> (Option<(Id, usize)>, Option<Id>) {
+    let moved_wall = origins.iter().any(|(id, _)| wall::is_wall(&app.doc, *id));
+    if !moved_wall && let Some(wall_id) = wall::wall_at(&app.doc, point, None) {
+        return (Some((wall_id, wall::insertion_index(&app.doc, wall_id, point))), None);
     }
-    let wall_id = wall::wall_at(&app.doc, point, None)?;
-    Some((wall_id, wall::insertion_index(&app.doc, wall_id, point)))
+    let moving: HashSet<Id> = origins.iter().map(|(id, _)| *id).collect();
+    (None, board_card_at(&app.doc, point, app.time, &moving))
+}
+
+/// The topmost board card under `point` that isn't being moved.
+fn board_card_at(doc: &Document, point: V2, time: f32, moving: &HashSet<Id>) -> Option<Id> {
+    let is_target = |item: &&fc_core::Item| {
+        matches!(item.kind, ItemKind::BoardRef { .. })
+            && !moving.contains(&item.id)
+            && doc.transform_at(item, time).aabb().contains(point)
+    };
+    doc.items.iter().rev().find(is_target).map(|item| item.id)
+}
+
+/// Adds the pointer to the lasso once it has moved [`LASSO_STEP`] screen points, up to [`MAX_LASSO_POINTS`].
+fn extend_lasso(app: &FrankApp, points: &mut Vec<V2>, point: V2) {
+    let step = LASSO_STEP / app.canvas.cam.zoom;
+    let is_far_enough = points.last().is_none_or(|last| (point - *last).length() >= step);
+    if is_far_enough && points.len() < MAX_LASSO_POINTS {
+        points.push(point);
+    }
 }
 
 /// Resizes from the grabbed `corner` (signs: -1 = left/top, 1 = right/bottom) to `point`, keeping the opposite
-/// corner in place. Text labels and media keep their aspect; Shift keeps it for everything.
+/// corner in place. The kind's resize rule decides the aspect: images keep it unless Shift frees it, text labels
+/// always keep it (their font scales), notes and walls only change width (the height follows the content), and the
+/// rest resize freely, keeping the aspect with Shift.
 fn update_resize(
     app: &mut FrankApp,
     id: Id,
@@ -256,11 +348,21 @@ fn update_resize(
     let anchor = v2(-corner.x * half.x, -corner.y * half.y);
     let local = original.world_to_local(point);
     let mut size = (local - anchor).abs();
-    if is_shift || cards::card(original_kind).keeps_aspect() {
+    let rule = place::resize_rule(original_kind);
+    let keeps_aspect = match rule {
+        ResizeRule::KeepAspect => !is_shift,
+        ResizeRule::ScalesContent => true,
+        ResizeRule::Free => is_shift || cards::card(original_kind).keeps_aspect(),
+        ResizeRule::WidthOnly => false,
+    };
+    if keeps_aspect {
         let ratio = original.size.x / original.size.y.max(1e-3);
         size = if size.x / size.y.max(1e-3) > ratio { v2(size.y * ratio, size.y) } else { v2(size.x, size.x / ratio) };
     }
     size = snap::snap_size(app, size).max(v2(MIN_RESIZE, MIN_RESIZE));
+    if rule == ResizeRule::WidthOnly {
+        size.y = original.size.y;
+    }
     if matches!(original_kind, ItemKind::Wall { .. }) {
         size.x = size.x.max(cards::MIN_WALL_WIDTH);
     }
@@ -294,6 +396,26 @@ fn update_resize(
     }
 }
 
+/// Scales the selection so the grabbed corner follows the pointer along the box's diagonal (uniformly, from
+/// `anchor`). Each frame sends the step from the scale already applied, so the items end where the pointer is.
+fn update_scale(app: &mut FrankApp, items: &[Id], anchor: V2, grabbed: V2, applied: &mut f32, point: V2) {
+    let diagonal = grabbed - anchor;
+    let length_squared = diagonal.x * diagonal.x + diagonal.y * diagonal.y;
+    if length_squared <= f32::EPSILON {
+        return;
+    }
+    let pulled = point - anchor;
+    let target = ((pulled.x * diagonal.x + pulled.y * diagonal.y) / length_squared).max(MIN_SELECTION_SCALE);
+    let step = target / *applied;
+    if (step - 1.0).abs() < SCALE_EPSILON {
+        return;
+    }
+    let scale = PlaceScale { board: app.current, items: items.to_vec(), scale: step, anchor };
+    if app.dispatch(Command::Place(PlaceCommand::Scale(scale))).is_ok() {
+        *applied = target;
+    }
+}
+
 /// Sizes the shape being drawn from `start` to `point`. Shift makes it square.
 fn update_create(app: &mut FrankApp, id: Id, start: V2, point: V2, is_shift: bool) {
     let mut delta = point - start;
@@ -315,17 +437,14 @@ fn update_create(app: &mut FrankApp, id: Id, start: V2, point: V2, is_shift: boo
 /// Finishes the drag with the pointer released at world point `point`.
 pub fn end(app: &mut FrankApp, point: V2) {
     match std::mem::replace(&mut app.canvas.drag, Drag::None) {
-        Drag::Move { origins, .. } => end_move(app, &origins, point),
+        Drag::Move { origins, board_drop, .. } => end_move(app, &origins, point, board_drop),
         Drag::Marquee { start, additive } => {
             let ids = app.doc.items_in(Aabb::from_points(start, point), app.time);
-            if !additive {
-                app.sel.clear();
-            }
-            for id in ids {
-                if !app.sel.items.contains(&id) {
-                    app.sel.items.push(id);
-                }
-            }
+            select::select_area(app, ids, additive);
+        }
+        Drag::Lasso { points, is_additive } => {
+            let ids = select::lasso_hits(app, &points);
+            select::select_area(app, ids, is_additive);
         }
         Drag::Create { id, .. } => {
             let was_click = app
@@ -341,14 +460,23 @@ pub fn end(app: &mut FrankApp, point: V2) {
             app.tool = Tool::Select;
         }
         Drag::Connect { from } => end_connect(app, from, point),
-        Drag::None | Drag::Pan | Drag::Resize { .. } | Drag::Rotate { .. } | Drag::PenHandle => {}
+        Drag::None
+        | Drag::Pan
+        | Drag::Resize { .. }
+        | Drag::Scale { .. }
+        | Drag::Rotate { .. }
+        | Drag::PenHandle => {}
     }
 }
 
-/// Dropped on a wall: stack the cards there, keeping their top-to-bottom order.
-/// Walls were already re-stacked by the move commands.
-fn end_move(app: &mut FrankApp, origins: &[(Id, V2)], point: V2) {
+/// Dropped on a board card: the items move into that board. Dropped on a wall: the cards stack there, keeping
+/// their top-to-bottom order. Walls were already re-stacked by the move commands.
+fn end_move(app: &mut FrankApp, origins: &[(Id, V2)], point: V2, board_drop: Option<Id>) {
     let mut cards: Vec<Id> = origins.iter().map(|(id, _)| *id).collect();
+    if let Some(card) = board_drop {
+        move_into_board_card(app, cards, card);
+        return;
+    }
     let has_wall = cards.iter().any(|id| wall::is_wall(&app.doc, *id));
     if has_wall {
         return;
@@ -359,6 +487,19 @@ fn end_move(app: &mut FrankApp, origins: &[(Id, V2)], point: V2) {
     cards.sort_by(|a, b| top(a).total_cmp(&top(b)));
     let cmd = command::WallInsert { board: app.current, wall: target, items: cards, index: Some(first) };
     emit(app, Command::WallInsert(cmd));
+}
+
+/// Moves `items` into the board shown by the board card `card` (DR2.2.7, DR4.3.4), at a free spot there.
+// ponytail: the items land at a free spot right of the board's content; they go to its Unsorted tray with DR7.3.
+pub fn move_into_board_card(app: &mut FrankApp, items: Vec<Id>, card: Id) {
+    let Some(ItemKind::BoardRef { board }) = app.doc.item(card).map(|item| &item.kind) else { return };
+    let to = *board;
+    let move_items = BoardMoveItems { from: app.current, items, to, at: None };
+    if app.dispatch(Command::Board(BoardCommand::MoveItems(move_items))).is_ok() {
+        app.sel.clear();
+        let name = app.ws.board(to).map(|found| found.name.clone()).unwrap_or_default();
+        app.status = format!("Moved to {name}");
+    }
 }
 
 /// Links `from` to the item under `point`. On empty space, a note or a scene branches into a new card of its kind
@@ -384,4 +525,31 @@ fn branch(app: &mut FrankApp, from: Id, point: V2) -> Option<Id> {
     let id = create_item(app, kind, point + v2(size.x * 0.5, 0.0), size, None)?;
     app.canvas.start_editing(id, Field::Main);
     Some(id)
+}
+
+/// Drag feedback this file owns: the lasso path, and the board card the moved items would go into.
+pub fn paint(app: &FrankApp, painter: &Painter, rect: Rect) {
+    match &app.canvas.drag {
+        Drag::Lasso { points, .. } => select::paint_lasso(app, painter, rect, points),
+        Drag::Move { board_drop: Some(card), .. } => paint_board_drop(app, painter, rect, *card),
+        Drag::None
+        | Drag::Pan
+        | Drag::Move { board_drop: None, .. }
+        | Drag::Marquee { .. }
+        | Drag::Resize { .. }
+        | Drag::Scale { .. }
+        | Drag::Rotate { .. }
+        | Drag::Create { .. }
+        | Drag::Connect { .. }
+        | Drag::PenHandle => {}
+    }
+}
+
+/// Outlines the board card the moved items go into on release.
+fn paint_board_drop(app: &FrankApp, painter: &Painter, rect: Rect, card: Id) {
+    let Some(item) = app.doc.item(card) else { return };
+    let transform = app.doc.transform_at(item, app.time);
+    let geo = Geo::new(&app.canvas.cam, rect, &transform);
+    let outline = radius(CARD_RADIUS * geo.scale);
+    painter.rect_stroke(geo.full(), outline, Stroke::new(2.0, ACCENT), StrokeKind::Outside);
 }
