@@ -317,7 +317,7 @@ Status comes from reading the code, not from running the app.
   it into each kind's card and editor (phase 2), and MCP tools that edit rich text by structure (agents write Markdown
   through `item_update` for now)
 - [~] **DR6.1 Shared colour palette** (P0 · M): about 12 solid colours, 7 pastels or neutrals, a custom HEX, the
-  project colours; adapted to light and dark themes. Done as data (`richtext::palette`, contrast ≥ 4.5:1 tested).
+  project colours; adapted to light and dark themes. Done as data (`color::palette`, contrast ≥ 4.5:1 tested).
   Left: a picker UI, and project colours resolved from the project (needs F1's field; `ColorRef::Project(n)` reads
   as grey until then)
 - [x] **DR6.2 Block styles** (P0 · M+S): large heading, heading, heading 3, body, small, quote, code block, callout
