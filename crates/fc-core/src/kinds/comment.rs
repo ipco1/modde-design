@@ -5,9 +5,10 @@
 //! the user. Only a message's author can edit or delete it.
 
 use super::{error, kind_command, kind_mut, wrong_kind};
-use crate::author::Stamp;
+use crate::author::{Author, Stamp};
 use crate::command::{CommandError, Outcome};
-use crate::ids::{CommentId, next_part_id};
+use crate::ids::{CommentId, PersonId, next_part_id};
+use crate::project_info::Person;
 use crate::model::{Document, Id, ItemKind};
 use crate::workspace::BoardId;
 use schemars::JsonSchema;
@@ -61,6 +62,16 @@ impl CommentThread {
             return error(format!("comment {comment} was written by someone else; only its author can change it"));
         }
         Ok(index)
+    }
+}
+
+/// The name shown for a message's author: the local person's name from the people list, and
+/// "<name> via <client>" for an agent working for them (an agent acts for the person using the app).
+pub fn author_name(author: &Author, people: &[Person]) -> String {
+    let local = people.iter().find(|person| person.id == PersonId::LOCAL).map_or("Me", |person| person.name.as_str());
+    match author {
+        Author::User => local.to_owned(),
+        Author::Agent { client } => format!("{local} via {client}"),
     }
 }
 
@@ -157,6 +168,48 @@ mod tests {
         let ItemKind::Comment(thread) = &doc.item(item).unwrap().kind else { panic!() };
         assert_eq!(thread.messages[0].posted, user);
         assert_eq!((thread.messages[0].text.as_str(), thread.messages[0].edited_at_ms), ("Lighter", Some(30)));
+    }
+
+    #[test]
+    fn a_thread_is_resolved_and_reopened_and_keeps_its_messages() {
+        let mut doc = Document::default();
+        let thread = CommentThread {
+            messages: vec![Comment { text: "Darker?".into(), ..Default::default() }],
+            is_resolved: false,
+        };
+        let item = doc.add_item(ItemKind::Comment(thread), V2::ZERO, v2(240.0, 120.0));
+        let user = Stamp::new(Author::User, 10);
+        for is_resolved in [true, false] {
+            let resolve = CommentCommand::Resolve(CommentResolve { board: 1, item, is_resolved });
+            apply(&mut doc, &resolve, &user).unwrap();
+            let ItemKind::Comment(thread) = &doc.item(item).unwrap().kind else { panic!() };
+            assert_eq!((thread.is_resolved, thread.messages.len()), (is_resolved, 1));
+        }
+    }
+
+    #[test]
+    fn only_a_message_s_author_deletes_it_and_empty_replies_are_refused() {
+        let mut doc = Document::default();
+        let item = doc.add_item(ItemKind::Comment(CommentThread::default()), V2::ZERO, v2(240.0, 120.0));
+        let user = Stamp::new(Author::User, 10);
+        let agent = Stamp::new(Author::Agent { client: "kiro".into() }, 20);
+        let empty = CommentCommand::Add(CommentAdd { board: 1, item, text: "  \n".into() });
+        assert!(apply(&mut doc, &empty, &user).is_err());
+        let add = CommentCommand::Add(CommentAdd { board: 1, item, text: "Darker?".into() });
+        let comment = CommentId(apply(&mut doc, &add, &agent).unwrap().parts[0]);
+        let delete = CommentCommand::Delete(CommentDelete { board: 1, item, comment });
+        assert!(apply(&mut doc, &delete, &user).is_err());
+        apply(&mut doc, &delete, &agent).unwrap();
+        let ItemKind::Comment(thread) = &doc.item(item).unwrap().kind else { panic!() };
+        assert!(thread.messages.is_empty());
+    }
+
+    #[test]
+    fn authors_are_named_from_the_people_list() {
+        let people = vec![Person { id: PersonId::LOCAL, name: "Isaac".into() }];
+        assert_eq!(author_name(&Author::User, &people), "Isaac");
+        assert_eq!(author_name(&Author::Agent { client: "kiro".into() }, &people), "Isaac via kiro");
+        assert_eq!(author_name(&Author::User, &[]), "Me");
     }
 
     #[test]

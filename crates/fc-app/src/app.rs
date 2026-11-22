@@ -82,7 +82,6 @@ pub struct FrankApp {
     #[expect(dead_code, reason = "empty until phase 2 fills the area; its entry reads it")]
     pub boards_ui: boards::BoardsState,
     pub clipboard_ui: clipboard::ClipboardState,
-    #[expect(dead_code, reason = "empty until phase 2 fills the area; its entry reads it")]
     pub page_editor_ui: page_editor::PageEditorState,
     pub image_viewer_ui: image_viewer::ImageViewerState,
     pub show_inspector: bool,

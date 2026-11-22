@@ -8,6 +8,7 @@
 mod audio;
 mod board;
 mod bookmark;
+mod card_text;
 mod comment;
 mod drawing;
 mod file;
@@ -31,6 +32,8 @@ mod wall;
 mod web;
 
 pub use wall::{MIN_WALL_WIDTH, is_wall_item};
+pub use comment::selection_section as comment_selection_section;
+pub use page::word_label;
 /// An entry of a card's `ADD` slice.
 pub use super::menu::AddEntry;
 

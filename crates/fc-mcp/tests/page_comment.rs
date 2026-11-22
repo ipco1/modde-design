@@ -1,0 +1,79 @@
+//! MCP tests for the page (DR5.3) and comment card (DR5.18) tools: each tool called over JSON-RPC on an offline
+//! project, with the result checked in the saved workspace or the tool's answer.
+
+mod common;
+
+use common::Session;
+use fc_core::ItemKind;
+use fc_mcp::NOT_RUNNING;
+use serde_json::json;
+
+#[test]
+fn page_update_writes_side_notes_apart_from_the_text() {
+    let mut session = Session::new();
+    let board = session.project();
+    let page = session.create(board, json!({ "Page": { "title": "Plot", "content": "One two" } }));
+    session.ok("page_update", json!({ "board": board, "item": page, "side_notes": "- check dates" }));
+    let ItemKind::Page(saved) = session.item(board, page).kind else { panic!("not a page") };
+    assert_eq!((saved.content.as_str(), saved.side_notes.as_str()), ("One two", "- check dates"));
+}
+
+#[test]
+fn page_read_reports_the_outline_analysis_and_link() {
+    let mut session = Session::new();
+    let board = session.project();
+    let content = "# Act I\nThe hall was dark. Nobody came.\n## The **cellar**";
+    let page = session.create(board, json!({ "Page": { "title": "Plot", "content": content } }));
+    let report = session.ok("page_read", json!({ "board": board, "item": page }));
+    assert_eq!(report["word_count"], 10);
+    assert_eq!(report["link"], format!("fc://item/{board}/{page}"));
+    assert_eq!(report["outline"][1], json!({ "level": "two", "text": "The cellar", "line": 2, "start_byte": 40 }));
+    assert_eq!(report["analysis"]["sentences"], 4);
+    assert!(report["analysis"]["readability"]["score"].is_number(), "{report}");
+}
+
+#[test]
+fn page_read_refuses_an_item_that_is_not_a_page() {
+    let mut session = Session::new();
+    let board = session.project();
+    let note = session.create(board, json!({ "Note": { "text": "hi" } }));
+    let error = session.fail("page_read", json!({ "board": board, "item": note }));
+    assert!(error.contains("not a page"), "{error}");
+    assert_eq!(session.item_count(board), 1, "reading changes nothing");
+}
+
+#[test]
+fn page_export_returns_markdown_or_plain_text_with_a_file_name() {
+    let mut session = Session::new();
+    let board = session.project();
+    let page = session.create(board, json!({ "Page": { "title": "Act I", "content": "**Dark** hall" } }));
+    let markdown = session.ok("page_export", json!({ "board": board, "item": page }));
+    assert_eq!(markdown, json!({ "file_name": "Act I.md", "text": "# Act I\n\n**Dark** hall\n" }));
+    let plain = session.ok("page_export", json!({ "board": board, "item": page, "format": "plain_text" }));
+    assert_eq!(plain, json!({ "file_name": "Act I.txt", "text": "Act I\n\nDark hall\n" }));
+}
+
+#[test]
+fn page_open_needs_the_running_app() {
+    let mut session = Session::new();
+    let board = session.project();
+    let page = session.create(board, json!({ "Page": {} }));
+    let error = session.fail("page_open", json!({ "board": board, "item": page, "layout": "full_screen" }));
+    assert_eq!(error, NOT_RUNNING);
+}
+
+#[test]
+fn a_comment_thread_is_answered_resolved_and_reopened_over_mcp() {
+    let mut session = Session::new();
+    let board = session.project();
+    let thread = session.create(board, json!({ "Comment": { "messages": [{ "text": "Too bright?" }] } }));
+    session.ok("comment_add", json!({ "board": board, "item": thread, "text": "Darker, then" }));
+    session.ok("comment_resolve", json!({ "board": board, "item": thread, "is_resolved": true }));
+    let ItemKind::Comment(saved) = session.item(board, thread).kind else { panic!("not a comment") };
+    assert!(saved.is_resolved);
+    assert_eq!(saved.messages.len(), 2);
+    assert_eq!(saved.messages[1].posted.by, fc_core::Author::Agent { client: "kiro".into() });
+    session.ok("comment_resolve", json!({ "board": board, "item": thread, "is_resolved": false }));
+    let ItemKind::Comment(saved) = session.item(board, thread).kind else { panic!("not a comment") };
+    assert!(!saved.is_resolved, "reopened");
+}
