@@ -22,7 +22,7 @@ use crate::{
 };
 use eframe::egui::{self, Key};
 use fc_core::{
-    Author, BoardId, Command, CommandError, Document, Id, Journal, Outcome, Stamp, TransactionKey, Workspace, command,
+    Author, BoardId, Command, CommandError, Document, Id, Journal, Outcome, Stamp, TransactionKey, Workspace,
     project,
 };
 use std::path::PathBuf;
@@ -77,7 +77,6 @@ pub struct FrankApp {
     pub dashboard_ui: dashboard::DashboardState,
     #[expect(dead_code, reason = "empty until phase 2 fills the area; its entry reads it")]
     pub boards_ui: boards::BoardsState,
-    #[expect(dead_code, reason = "empty until phase 2 fills the area; its entry reads it")]
     pub clipboard_ui: clipboard::ClipboardState,
     #[expect(dead_code, reason = "empty until phase 2 fills the area; its entry reads it")]
     pub page_editor_ui: page_editor::PageEditorState,
@@ -258,30 +257,6 @@ impl FrankApp {
         };
     }
 
-    pub fn delete_selection(&mut self) {
-        let board = self.current;
-        if let Some(link) = self.sel.link.take() {
-            let _ = self.dispatch(Command::LinkDelete(command::LinkDelete { board, link }));
-        }
-        let items = std::mem::take(&mut self.sel.items);
-        if !items.is_empty() {
-            // Deleting a board card deletes that board and everything inside it.
-            let _ = self.dispatch(Command::ItemsDelete(command::ItemsDelete { board, items }));
-        }
-    }
-
-    pub fn duplicate_selection(&mut self) {
-        let items = self.sel.items.clone();
-        if items.is_empty() {
-            return;
-        }
-        if let Ok(out) = self.dispatch(Command::ItemsDuplicate(command::ItemsDuplicate { board: self.current, items, offset: None }))
-            && !out.items.is_empty()
-        {
-            self.sel.items = out.items;
-        }
-    }
-
     pub fn undo(&mut self) {
         let path = self.ws.path(self.current);
         self.put_doc();
@@ -367,7 +342,7 @@ impl eframe::App for FrankApp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fc_core::ItemKind;
+    use fc_core::{ItemKind, command};
 
     #[test]
     fn at_rest_commits_an_undo_step_only_after_a_change() {
