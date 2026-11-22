@@ -27,6 +27,10 @@ on one infinite canvas, written in Rust.
   and run the app when the change is visible. Say what you verified and what you could not.
 - **Update `docs/HISTORY.md`** (newest first) after every work session: what changed, where, verified/not verified.
 - Keep `docs/TODO.md` current: tick what you finished, add what you found.
+- **MCP parity (local skill `.kiro/skills/mcp-parity/SKILL.md`, gitignored):** every action a user can do must also
+  exist as an MCP tool, usable over ACP/MCP from the user's harness. A feature is done only when it has a core
+  `Command`, the UI emits that Command, there is an MCP tool for it and a test covers it. Load the skill before
+  touching any user-facing feature.
 - Design rules come from `~/Documents/design-work/isaac-dsgn.md`. The parts that apply here:
   - Chrome is grey. Colour only means something: content, people, state, plus **one** blue accent `#2563EB`.
   - Icons: **Phosphor duotone**, official SVGs, one weight. Never use emoji as icons.
@@ -79,6 +83,7 @@ cargo clippy --all-targets
 ## 3. Owner feedback log (newest first)
 
 - **2026-11-22**
+  - "Every function, ability or action the user can do also has to be added to MCP, to use it in ACP or MCP from the user's harness. We start building around that." Keep it as a skill, gitignored.
   - Bug report: selecting all videos made them all play, and the viewport crumbled and lagged. Keep media work bounded: a playback budget, decoding at the size shown on screen, and no per-frame work on the UI thread. Improve things without breaking what works.
   - "Our program would be built around a mood board." The mood board comes first.
   - The mood board must accept dragging in one or many images, and placing GIFs and videos, in the v3 style.

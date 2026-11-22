@@ -24,6 +24,14 @@ Legend: `[ ]` open · `[x]` done · `(agent)` who owns it. Newest decisions on t
 - [ ] Wire media cache, video and icons into canvas/toolbar (about 29 dead-code warnings until then)
 - [x] Integration pass, run end to end, fix, commit (lead)
 
+## Next: MCP parity (see `.kiro/skills/mcp-parity/SKILL.md`)
+- [ ] `fc-core::command`: `Command` enum + `apply` + `Outcome`; move undo snapshots there
+- [ ] Route existing UI mutations through `app.dispatch(Command)` (sidebar, canvas, import, toolbar, inspector)
+- [ ] `crates/fc-mcp`: stdio MCP server (initialize, tools/list, tools/call), offline mode on the project folder with a lock
+- [ ] Live mode: local socket `<project>/.frankencanvas.sock`, app applies forwarded Commands each frame
+- [ ] First tools: workspace_tree, board_read, board_create, item_create, media_import, item_delete, history_undo
+- [ ] Docs: harness config snippet in README (Kiro / T3 / any MCP host)
+
 ## Next
 - [ ] Owner: re-test selecting ~50 videos; tune `MAX_PLAYING` (media/mod.rs) if needed
 - [ ] Optional: "play all" mode that round-robins the budget across selected videos

@@ -2,6 +2,13 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-22 · MCP parity rule (lead)
+- New local skill `.kiro/skills/mcp-parity/SKILL.md` (gitignored, as the owner asked). It sets the rule, the target
+  architecture and a checklist, and holds an inventory of every current user action with its planned tool name.
+  - Architecture: a `Command` layer in fc-core, and an `fc-mcp` stdio server with a live mode (over a socket to the running app) and an offline mode (on the project folder).
+- AGENTS.md points to the skill and logs the owner's instruction. TODO.md has the MCP parity backlog.
+- Nothing is implemented yet. No code changed.
+
 ## 2026-11-22 · Video performance with many selected videos (lead)
 - Owner report: with every video selected they all start playing, and the viewport stutters and lags.
 - Cause: each selected video started its own ffmpeg process (about 50 in the report), decoded at 1024 px and converted every frame on the UI thread.
