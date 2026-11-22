@@ -285,7 +285,9 @@ fn every_new_item_kind_draws_a_card_that_selects_and_moves() {
         serde_json::json!({ "Bookmark": { "url": "https://vimeo.com/76979871" } }),
         serde_json::json!({ "Map": { "name": "Manor" } }),
         serde_json::json!({ "File": { "file_name": "script.pdf" } }),
-        serde_json::json!({ "ImageStack": { "images": [{ "asset": "a.png", "media": "Image", "size": { "x": 100, "y": 80 } }] } }),
+        serde_json::json!({
+            "ImageStack": { "images": [{ "asset": "a.png", "media": "Image", "size": { "x": 100, "y": 80 } }] }
+        }),
         serde_json::json!({ "Todo": { "title": "Props" } }),
         serde_json::json!({ "Table": {} }),
         serde_json::json!({ "Kanban": {} }),
