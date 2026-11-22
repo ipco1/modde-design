@@ -36,7 +36,10 @@ pub use kanban::{Kanban, KanbanColumn, KanbanCommand, Ticket};
 pub use map::{GeoPoint, MapCommand, Place};
 pub use page::{Page, PageCommand};
 pub use swatch::{ColorFormat, Swatch, SwatchCommand, SwatchStyle};
-pub use table::{CellMerge, ChoiceOption, ColumnKind, Table, TableColumn, TableCommand, TableRow};
+pub use table::{
+    CellAlign, CellMerge, CellStyle, ChoiceOption, ColumnKind, FilterRule, Region, SortOrder, Table, TableColumn,
+    TableCommand, TableFilter, TableRow,
+};
 pub use todo::{Task, TodoCommand, TodoList};
 
 use crate::author::Stamp;

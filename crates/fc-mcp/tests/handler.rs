@@ -14,7 +14,7 @@ const PNG_1X1: [u8; 67] = [
     0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
 ];
 
-const ALL_TOOLS: [&str; 125] = [
+const ALL_TOOLS: &[&str] = &[
     "project_create", "board_create", "board_rename", "board_delete", "board_move", "item_create", "path_create",
     "item_update", "item_transform", "items_move", "item_style", "items_duplicate", "items_delete", "items_reorder",
     "wall_insert", "wall_detach", "link_create", "link_update", "link_delete", "key_set", "key_remove",
@@ -42,6 +42,8 @@ const ALL_TOOLS: [&str; 125] = [
     "todo_update", "todo_task_add", "todo_task_update", "todo_task_delete", "todo_task_move", "todo_clear_done",
     "table_update", "table_column_add", "table_column_update", "table_column_delete", "table_column_move",
     "table_row_add", "table_row_delete", "table_row_move", "table_cell_set",
+    "table_cells_style", "table_merge", "table_split", "table_sort", "table_filter_set", "table_row_page_create",
+    "table_row_page_attach", "table_csv_import", "table_csv_export",
     "kanban_update", "kanban_column_add", "kanban_column_update", "kanban_column_delete", "kanban_column_move",
     "kanban_ticket_add", "kanban_ticket_update", "kanban_ticket_move", "kanban_ticket_delete",
     "kanban_ticket_detach", "kanban_ticket_attach",

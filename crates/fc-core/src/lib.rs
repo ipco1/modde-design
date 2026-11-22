@@ -11,6 +11,7 @@ pub mod board_icon;
 pub mod board_info;
 pub mod board_settings;
 pub mod color;
+pub mod formula;
 pub mod command;
 pub mod gallery;
 pub mod history;
