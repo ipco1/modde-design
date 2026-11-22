@@ -522,7 +522,7 @@ impl Command {
 
     /// Items whose content, place or look the command changes (stamped `edited`). Items it
     /// creates come from its `Outcome`.
-    fn edited_items(&self) -> Vec<Id> {
+    pub(crate) fn edited_items(&self) -> Vec<Id> {
         use Command::*;
         match self {
             ItemUpdate(c) => vec![c.item],
@@ -566,6 +566,7 @@ pub fn apply(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<Outcome
     check_references(ws, cmd)?;
     items::check_unlocked(ws, cmd)?;
     let outcome = apply_unstamped(ws, cmd, stamp)?;
+    items::propagate_synced(ws, cmd, stamp);
     stamp_changes(ws, cmd, &outcome, stamp);
     Ok(outcome)
 }
@@ -579,6 +580,7 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
         }
         C::Project(project) => project_info::apply(ws, project),
         C::Board(board) => board::apply(ws, board, stamp),
+        C::Items(items) => items::apply(ws, items, stamp),
         C::BoardCreate(c) => board_create(ws, c),
         C::BoardRename(c) => {
             board(ws, c.board)?;
@@ -617,7 +619,7 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
                 })
                 .collect();
             let doc = doc_mut(ws, c.board)?;
-            let deleted = with_attached_drawings(doc, &c.items);
+            let deleted = with_attached_drawings(doc, &items::with_wall_contents(doc, &c.items));
             doc.remove(&deleted);
             let is_in_deleted_wall = |item: &crate::model::Item| item.parent.is_some_and(|p| deleted.contains(&p));
             doc.items.iter_mut().filter(|item| is_in_deleted_wall(item)).for_each(|item| item.parent = None);
@@ -765,20 +767,7 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
             }
             Ok(Outcome::default())
         }
-        C::ItemsDuplicate(c) => {
-            for id in &c.items {
-                item(doc, *id)?;
-            }
-            let ids: Vec<Id> = c
-                .items
-                .iter()
-                .copied()
-                .filter(|id| !matches!(doc.item(*id).map(|i| &i.kind), Some(ItemKind::BoardRef { .. })))
-                .collect();
-            let new = doc.duplicate(&ids, c.offset.unwrap_or(v2(24.0, 24.0)));
-            wall::layout(doc);
-            Ok(Outcome { items: new, ..Default::default() })
-        }
+        C::ItemsDuplicate(duplicate) => items::duplicate(doc, duplicate),
         C::ItemsReorder(c) => {
             for id in &c.items {
                 item(doc, *id)?;
@@ -855,7 +844,6 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
         C::Drawing(drawing) => kinds::drawing::apply(doc, drawing),
         C::Comment(comment) => kinds::comment::apply(doc, comment, stamp),
         C::Audio(audio) => kinds::audio::apply(doc, audio),
-        C::Items(items) => items::apply(doc, items),
         C::Arrange(arrange) => arrange::apply(doc, arrange),
         C::LinkUpdate(c) => {
             let Some(l) = doc.links.iter_mut().find(|l| l.id == c.link) else { return err(format!("link {} does not exist", c.link)) };
@@ -896,7 +884,8 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
         | C::ItemsDelete(_)
         | C::ItemUpdate(_)
         | C::Project(_)
-        | C::Board(_) => {
+        | C::Board(_)
+        | C::Items(_) => {
             unreachable!("workspace-level command")
         }
     }
@@ -1134,7 +1123,7 @@ fn with_attached_drawings(doc: &Document, items: &[Id]) -> Vec<Id> {
 }
 
 /// Refuses commands that point at project colours, fonts, labels or people that don't exist.
-fn check_references(ws: &Workspace, cmd: &Command) -> Result<(), CommandError> {
+pub(crate) fn check_references(ws: &Workspace, cmd: &Command) -> Result<(), CommandError> {
     let check_color = |color: ColorId| match ws.color(color) {
         Some(_) => Ok(()),
         None => err(format!("colour {color} does not exist; create it with project_color_create")),

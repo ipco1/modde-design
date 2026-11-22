@@ -1,0 +1,368 @@
+//! Edits to the common fields of several items at once (DR4): locking, pasting, pasting a style, synced copies.
+//!
+//! [`ItemsCommand`] is wrapped by `Command::Items` and serialized as `{"type": "items", "op": "lock", ...}`. The
+//! MCP tool of an op is `items_<op>` (`items_lock`). To add an edit: a variant here, its arms in [`apply`],
+//! [`ItemsCommand::board`] and [`ItemsCommand::items`], and its tool in `fc-mcp/src/tools/items.rs`.
+//!
+//! - [`clip`]: copies of items that paste on any board keeping their relative positions (copy, cut, duplicate).
+//! - [`paste_text`]: what a text pasted from another app becomes (a note, a link card, a map).
+//! - [`sync`]: synced copies and how an edit reaches every copy.
+//!
+//! The locked rule lives here too: [`check_unlocked`] refuses any command that would move, resize, rotate or
+//! delete a locked item (DR4.8). Its content stays editable.
+
+pub mod clip;
+pub mod paste_text;
+pub mod sync;
+#[cfg(test)]
+mod tests;
+
+pub use clip::Clip;
+
+use crate::author::Stamp;
+use crate::board::BoardCommand;
+use crate::command::{self, Command, CommandError, ItemCreate, ItemsDuplicate, Outcome, default_size, free_spot};
+use crate::kinds;
+use crate::math::{V2, v2};
+use crate::model::{Document, Id, ItemKind, Style};
+use crate::wall;
+use crate::workspace::{BoardId, Workspace};
+use clip::OutsideWall;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+
+/// Offset of a duplicate from its original when none is given (world units).
+const DUPLICATE_OFFSET: f32 = 24.0;
+/// Stroke widths a pasted style accepts (world units), as `item_style` clamps them.
+const MAX_STROKE_WIDTH: f32 = 200.0;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum ItemsCommand {
+    Lock(ItemsLock),
+    Paste(ItemsPaste),
+    PasteText(ItemsPasteText),
+    PasteStyle(ItemsPasteStyle),
+    SyncedCopy(ItemsSyncedCopy),
+    Unsync(ItemsUnsync),
+}
+
+impl ItemsCommand {
+    /// The board the command changes. A synced copy changes the board its copies land on.
+    pub fn board(&self) -> BoardId {
+        match self {
+            ItemsCommand::Lock(lock) => lock.board,
+            ItemsCommand::Paste(paste) => paste.board,
+            ItemsCommand::PasteText(paste) => paste.board,
+            ItemsCommand::PasteStyle(paste) => paste.board,
+            ItemsCommand::SyncedCopy(copy) => copy.to.unwrap_or(copy.board),
+            ItemsCommand::Unsync(unsync) => unsync.board,
+        }
+    }
+
+    /// The existing items the command changes (stamped `edited`). Items it creates come from its `Outcome`.
+    pub fn items(&self) -> &[Id] {
+        match self {
+            ItemsCommand::Lock(lock) => &lock.items,
+            ItemsCommand::PasteStyle(paste) => &paste.items,
+            ItemsCommand::Unsync(unsync) => &unsync.items,
+            ItemsCommand::Paste(_) | ItemsCommand::PasteText(_) | ItemsCommand::SyncedCopy(_) => &[],
+        }
+    }
+}
+
+/// Locks or unlocks items (context menu Lock / Unlock, Ctrl+Shift+L). A locked item can't be moved, resized,
+/// rotated or deleted until it is unlocked; its content stays editable.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ItemsLock {
+    pub board: BoardId,
+    pub items: Vec<Id>,
+    /// `true` locks, `false` unlocks.
+    pub is_locked: bool,
+}
+
+/// Pastes copied items on a board (Ctrl+V after Ctrl+C or Ctrl+X, on this board or another). The items keep their
+/// positions relative to each other, links between them come along, and they get new ids (in `items` of the
+/// outcome, in the clip's order). Get a clip with `items_copy`. Board cards in the clip are skipped; labels the
+/// board's project doesn't have are dropped; reactions are not copied and a pasted item is not a synced copy.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ItemsPaste {
+    pub board: BoardId,
+    pub clip: Clip,
+    /// Center of the pasted items (the pointer in the app). Default: right of the existing content.
+    #[serde(default)]
+    pub at: Option<V2>,
+}
+
+/// Pastes text copied in another app (Ctrl+V): a Google Maps link becomes a map card, any other web link a link
+/// card (a YouTube or Vimeo link a web video), Markdown a formatted note and other text a note with exactly that
+/// text.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ItemsPasteText {
+    pub board: BoardId,
+    pub text: String,
+    /// Center of the new item. Default: right of the existing content.
+    #[serde(default)]
+    pub at: Option<V2>,
+}
+
+/// Gives items the style of a copied item (Ctrl+Alt+V, context menu "Paste style"): fill, stroke, stroke width and
+/// text colour. Read an item's `style` with `board_read`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ItemsPasteStyle {
+    pub board: BoardId,
+    pub items: Vec<Id>,
+    pub style: Style,
+}
+
+/// Makes synced copies of items (context menu "Synced copy"): each copy shares its content (text, data, caption,
+/// style) with its original, so editing either one changes both; position and size stay each copy's own. Cards
+/// of a copied wall get synced copies too. Board cards and drawings can't be synced. Returns the copies' ids.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ItemsSyncedCopy {
+    /// The board the originals are on.
+    pub board: BoardId,
+    pub items: Vec<Id>,
+    /// The board the copies go to. Default: the same board.
+    #[serde(default)]
+    pub to: Option<BoardId>,
+    /// Center of the copies. Default: 24 right and down of the originals on the same board, or right of the
+    /// existing content on another board.
+    #[serde(default)]
+    pub at: Option<V2>,
+}
+
+/// Breaks the sync of items (context menu "Break sync"): they keep their current content and stop following the
+/// other copies. A copy left alone in its group stops being synced too.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ItemsUnsync {
+    pub board: BoardId,
+    pub items: Vec<Id>,
+}
+
+/// Applies an items command made at `stamp`. On error nothing is changed.
+pub(crate) fn apply(ws: &mut Workspace, command: &ItemsCommand, stamp: &Stamp) -> Result<Outcome, CommandError> {
+    match command {
+        ItemsCommand::Lock(lock) => set_locked(doc_mut(ws, lock.board)?, lock),
+        ItemsCommand::Paste(paste_items) => paste(ws, paste_items, stamp),
+        ItemsCommand::PasteText(paste) => self::paste_text(ws, paste, stamp),
+        ItemsCommand::PasteStyle(paste) => paste_style(doc_mut(ws, paste.board)?, paste),
+        ItemsCommand::SyncedCopy(copy) => sync::synced_copy(ws, copy, stamp),
+        ItemsCommand::Unsync(unsync) => sync::unsync(ws, unsync),
+    }
+}
+
+/// After any command: the content it changed reaches the other synced copies (see [`sync`]).
+pub(crate) fn propagate_synced(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) {
+    sync::propagate(ws, cmd, stamp);
+}
+
+fn set_locked(doc: &mut Document, lock: &ItemsLock) -> Result<Outcome, CommandError> {
+    check_exist(doc, &lock.items)?;
+    let targets: HashSet<Id> = lock.items.iter().copied().collect();
+    for item in doc.items.iter_mut().filter(|item| targets.contains(&item.id)) {
+        item.is_locked = lock.is_locked;
+    }
+    Ok(Outcome::default())
+}
+
+fn paste(ws: &mut Workspace, paste: &ItemsPaste, stamp: &Stamp) -> Result<Outcome, CommandError> {
+    doc(ws, paste.board)?;
+    check_point(paste.at)?;
+    let clip = checked_clip(ws, paste, stamp)?;
+    let target = doc(ws, paste.board)?;
+    let offset = match (paste.at, clip.center(), clip.top_left()) {
+        (Some(at), Some(center), _) => at - center,
+        (None, _, Some(top_left)) => free_spot(target) - top_left,
+        _ => return Err(CommandError("nothing to paste: the clip has no items".into())),
+    };
+    let target = doc_mut(ws, paste.board)?;
+    let (items, links) = clip.paste(target, offset, OutsideWall::Leave);
+    wall::layout(target);
+    Ok(Outcome { items, links, ..Default::default() })
+}
+
+/// The clip of a paste, checked like `item_create` checks a new item, without board cards, without labels the
+/// target project lacks, and without reactions or sync groups.
+fn checked_clip(ws: &Workspace, paste: &ItemsPaste, stamp: &Stamp) -> Result<Clip, CommandError> {
+    let mut clip = paste.clip.clone();
+    clip.items.retain(|item| !matches!(item.kind, ItemKind::BoardRef { .. }));
+    let mut seen = HashSet::new();
+    if let Some(repeated) = clip.items.iter().find(|item| !seen.insert(item.id)) {
+        return Err(CommandError(format!("the clip has item {} twice", repeated.id)));
+    }
+    let known_labels: HashSet<_> = ws.project_info(paste.board).labels.iter().map(|label| label.id).collect();
+    for item in &mut clip.items {
+        let transform = &item.transform;
+        let is_placed = transform.pos.x.is_finite() && transform.pos.y.is_finite();
+        let is_sized = transform.size.x > 0.0 && transform.size.y > 0.0;
+        if !(is_placed && is_sized && transform.size.x.is_finite() && transform.size.y.is_finite()) {
+            return Err(CommandError(format!("item {} needs a finite position and a positive size", item.id)));
+        }
+        let as_new = ItemCreate {
+            board: paste.board,
+            kind: item.kind.clone(),
+            pos: None,
+            size: None,
+            name: None,
+            wall: None,
+            index: None,
+        };
+        command::check_references(ws, &Command::ItemCreate(as_new))?;
+        kinds::prepare_new(&mut item.kind, stamp)?;
+        item.labels.retain(|label| known_labels.contains(label));
+        item.reactions.clear();
+        item.synced = None;
+    }
+    Ok(clip)
+}
+
+fn paste_text(ws: &mut Workspace, paste: &ItemsPasteText, stamp: &Stamp) -> Result<Outcome, CommandError> {
+    if paste.text.trim().is_empty() {
+        return Err(CommandError("nothing to paste: the text is empty".into()));
+    }
+    check_point(paste.at)?;
+    let mut kind = paste_text::kind_for_text(&paste.text);
+    kinds::prepare_new(&mut kind, stamp)?;
+    let doc = doc_mut(ws, paste.board)?;
+    let size = default_size(&kind);
+    let pos = paste.at.unwrap_or_else(|| free_spot(doc) + size * 0.5);
+    let id = doc.add_item(kind, pos, size);
+    Ok(Outcome { items: vec![id], ..Default::default() })
+}
+
+fn paste_style(doc: &mut Document, paste: &ItemsPasteStyle) -> Result<Outcome, CommandError> {
+    check_exist(doc, &paste.items)?;
+    let mut style = paste.style.clone();
+    style.stroke_width = if style.stroke_width.is_finite() { style.stroke_width.clamp(0.0, MAX_STROKE_WIDTH) } else { 0.0 };
+    let targets: HashSet<Id> = paste.items.iter().copied().collect();
+    for item in doc.items.iter_mut().filter(|item| targets.contains(&item.id)) {
+        item.style = style.clone();
+    }
+    Ok(Outcome::default())
+}
+
+/// Duplicates items on their board (Ctrl+D, `items_duplicate`), with the cards of duplicated walls, the drawings
+/// stuck to them and the links between them. A card whose wall isn't duplicated stays in that wall. Copies keep
+/// their labels, not their reactions, and are not synced copies (DR4.5.1). Board cards are skipped.
+pub(crate) fn duplicate(doc: &mut Document, duplicate: &ItemsDuplicate) -> Result<Outcome, CommandError> {
+    check_exist(doc, &duplicate.items)?;
+    let mut clip = Clip::copy(doc, &duplicate.items);
+    for item in &mut clip.items {
+        item.name = format!("{} copy", item.name);
+        item.reactions.clear();
+        item.synced = None;
+    }
+    let offset = duplicate.offset.unwrap_or(v2(DUPLICATE_OFFSET, DUPLICATE_OFFSET));
+    let (items, links) = clip.paste(doc, offset, OutsideWall::Keep);
+    wall::layout(doc);
+    Ok(Outcome { items, links, ..Default::default() })
+}
+
+/// `items` plus the cards of the walls among them: deleting a wall deletes its cards (DR4.7).
+pub(crate) fn with_wall_contents(doc: &Document, items: &[Id]) -> Vec<Id> {
+    let asked: HashSet<Id> = items.iter().copied().collect();
+    let mut all = items.to_vec();
+    let is_in_asked_wall = |parent: Option<Id>| parent.is_some_and(|wall| asked.contains(&wall));
+    for item in doc.items.iter().filter(|item| is_in_asked_wall(item.parent) && !asked.contains(&item.id)) {
+        all.push(item.id);
+    }
+    all
+}
+
+fn check_point(point: Option<V2>) -> Result<(), CommandError> {
+    match point {
+        Some(point) if !(point.x.is_finite() && point.y.is_finite()) => {
+            Err(CommandError("`at` must be a finite point".into()))
+        }
+        _ => Ok(()),
+    }
+}
+
+pub(crate) fn check_exist(doc: &Document, items: &[Id]) -> Result<(), CommandError> {
+    match items.iter().find(|id| doc.item(**id).is_none()) {
+        Some(missing) => Err(CommandError(format!("item {missing} does not exist on this board"))),
+        None => Ok(()),
+    }
+}
+
+pub(crate) fn doc(ws: &Workspace, board: BoardId) -> Result<&Document, CommandError> {
+    ws.board(board).map(|found| &found.doc).ok_or_else(|| CommandError(format!("board {board} does not exist")))
+}
+
+pub(crate) fn doc_mut(ws: &mut Workspace, board: BoardId) -> Result<&mut Document, CommandError> {
+    let found = ws.board_mut(board).map(|found| &mut found.doc);
+    found.ok_or_else(|| CommandError(format!("board {board} does not exist")))
+}
+
+/// Refuses a command that would move, resize, rotate or delete a locked item (DR4.8). Deleting a wall also
+/// deletes its cards, so a locked card keeps its wall from being deleted.
+pub(crate) fn check_unlocked(ws: &Workspace, cmd: &Command) -> Result<(), CommandError> {
+    let Some((board, items)) = placed_items(cmd) else { return Ok(()) };
+    let Some(doc) = ws.board(board).map(|found| &found.doc) else { return Ok(()) };
+    let items = if matches!(cmd, Command::ItemsDelete(_)) { with_wall_contents(doc, &items) } else { items };
+    let targets: HashSet<Id> = items.into_iter().collect();
+    match doc.items.iter().find(|item| item.is_locked && targets.contains(&item.id)) {
+        Some(locked) => Err(CommandError(format!("item {} is locked; unlock it first (items_lock)", locked.id))),
+        None => Ok(()),
+    }
+}
+
+/// The items whose place, size, rotation or existence a command changes, and their board.
+fn placed_items(cmd: &Command) -> Option<(BoardId, Vec<Id>)> {
+    use Command as C;
+    match cmd {
+        C::ItemTransform(transform) => {
+            let changes_place = transform.pos.is_some()
+                || transform.size.is_some()
+                || transform.rotation.is_some()
+                || transform.scale.is_some();
+            if !changes_place {
+                return None;
+            }
+            Some((transform.board, vec![transform.item]))
+        }
+        C::ItemsMove(move_items) => Some((move_items.board, move_items.moves.iter().map(|m| m.item).collect())),
+        C::ItemsDelete(delete) => Some((delete.board, delete.items.clone())),
+        C::WallInsert(insert) => Some((insert.board, insert.items.clone())),
+        C::WallDetach(detach) => Some((detach.board, detach.items.clone())),
+        C::Board(BoardCommand::MoveItems(move_items)) => Some((move_items.from, move_items.items.clone())),
+        C::Arrange(arrange) => Some((arrange.board(), arrange.items().to_vec())),
+        C::ProjectCreate(_)
+        | C::BoardCreate(_)
+        | C::BoardRename(_)
+        | C::BoardDelete(_)
+        | C::BoardMove(_)
+        | C::ItemCreate(_)
+        | C::PathCreate(_)
+        | C::ItemUpdate(_)
+        | C::ItemStyle(_)
+        | C::ItemsDuplicate(_)
+        | C::ItemsReorder(_)
+        | C::LinkCreate(_)
+        | C::LinkUpdate(_)
+        | C::LinkDelete(_)
+        | C::KeySet(_)
+        | C::KeyRemove(_)
+        | C::Project(_)
+        | C::Board(BoardCommand::Update(_))
+        | C::Items(_)
+        | C::LineCreate(_)
+        | C::LinkStyle(_)
+        | C::ImageStackCreate(_)
+        | C::ImageStackSplit(_)
+        | C::Page(_)
+        | C::Bookmark(_)
+        | C::Map(_)
+        | C::File(_)
+        | C::Swatch(_)
+        | C::Font(_)
+        | C::Todo(_)
+        | C::Table(_)
+        | C::Kanban(_)
+        | C::Drawing(_)
+        | C::Comment(_)
+        | C::Audio(_) => None,
+    }
+}
