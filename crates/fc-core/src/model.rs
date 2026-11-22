@@ -3,6 +3,7 @@
 //! vector shapes (Pen) and keyframes (Motion) all live on one canvas.
 
 use crate::math::{Aabb, V2, cubic_bezier, v2};
+use crate::assets::{AssetId, MediaKind};
 use crate::motion::{Prop, Timeline};
 use serde::{Deserialize, Serialize};
 
@@ -110,6 +111,12 @@ pub enum ItemKind {
     Rect { radius: f32 },
     Ellipse,
     Path { points: Vec<PathPoint>, closed: bool },
+    /// Mood board: an image, animated GIF or video stored in the project's asset folder.
+    Media { asset: AssetId, media: MediaKind, caption: String },
+    /// Mood board: a titled column that stacks the cards whose `parent` is this wall (Milanote column / Storyflow wall).
+    Wall { title: String },
+    /// Mood board: a card that opens a nested board or folder.
+    BoardRef { board: Id },
 }
 
 impl ItemKind {
@@ -121,6 +128,11 @@ impl ItemKind {
             ItemKind::Rect { .. } => "Rectangle",
             ItemKind::Ellipse => "Ellipse",
             ItemKind::Path { .. } => "Path",
+            ItemKind::Media { media: MediaKind::Image, .. } => "Image",
+            ItemKind::Media { media: MediaKind::Gif, .. } => "GIF",
+            ItemKind::Media { media: MediaKind::Video, .. } => "Video",
+            ItemKind::Wall { .. } => "Wall",
+            ItemKind::BoardRef { .. } => "Board",
         }
     }
 
@@ -157,6 +169,18 @@ impl ItemKind {
                 stroke_width: 3.0,
                 text_color: dark,
             },
+            ItemKind::Media { .. } | ItemKind::BoardRef { .. } => Style {
+                fill: Rgba::rgb(255, 255, 255),
+                stroke: Rgba::TRANSPARENT,
+                stroke_width: 0.0,
+                text_color: Rgba::rgb(24, 24, 27),
+            },
+            ItemKind::Wall { .. } => Style {
+                fill: Rgba::rgb(247, 247, 248),
+                stroke: Rgba::rgb(228, 228, 231),
+                stroke_width: 1.0,
+                text_color: Rgba::rgb(24, 24, 27),
+            },
         }
     }
 }
@@ -168,6 +192,9 @@ pub struct Item {
     pub kind: ItemKind,
     pub transform: Transform,
     pub style: Style,
+    /// Wall that stacks this card, if any. Cards in a wall are laid out by `wall::layout`.
+    #[serde(default)]
+    pub parent: Option<Id>,
 }
 
 impl Item {
@@ -256,7 +283,7 @@ impl Document {
         let n = self.items.iter().filter(|i| i.kind.label() == kind.label()).count() + 1;
         let name = format!("{} {n}", kind.label());
         let style = kind.default_style();
-        self.items.push(Item { id, name, kind, transform: Transform::new(pos, size), style });
+        self.items.push(Item { id, name, kind, transform: Transform::new(pos, size), style, parent: None });
         id
     }
 

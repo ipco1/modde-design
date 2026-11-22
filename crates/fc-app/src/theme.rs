@@ -37,3 +37,14 @@ pub fn color(c: Rgba, opacity: f32) -> Color32 {
     let [r, g, b, a] = c.0;
     Color32::from_rgba_unmultiplied(r, g, b, a).gamma_multiply(opacity)
 }
+
+/// White floating island (v2/v3 panels): 12 radius, hairline, soft shadow, 8 px outer margin.
+/// OWNER: agent `theme-icons` (restyle freely, keep the signature).
+pub fn island_frame() -> egui::Frame {
+    egui::Frame::new()
+        .fill(Color32::WHITE)
+        .corner_radius(12)
+        .stroke(egui::Stroke::new(1.0, Color32::from_rgb(228, 228, 231)))
+        .inner_margin(egui::Margin::same(10))
+        .outer_margin(egui::Margin::same(8))
+}

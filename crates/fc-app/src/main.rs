@@ -1,16 +1,22 @@
 //! Frankencanvas: Milanote + Storyflow + Pen + basic Motion, stitched onto one canvas.
 
 mod app;
+mod breadcrumb;
 mod canvas;
 mod demo;
+mod icons;
+mod import;
 mod inspector;
+mod media;
+mod projects;
 mod story;
 mod theme;
-mod timeline;
+mod toolbar;
 
 use eframe::egui;
 
 fn main() -> eframe::Result {
+    // Optional argument: project folder (default: $FRANKENCANVAS_HOME or ~/Documents/Frankencanvas).
     let path = std::env::args().nth(1).map(std::path::PathBuf::from);
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()

@@ -108,6 +108,15 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
             ui.label(format!("{} points", points.len()));
             ui.checkbox(closed, "Closed");
         }
+        ItemKind::Media { caption, .. } => {
+            ui.add(egui::TextEdit::singleline(caption).hint_text("caption"));
+        }
+        ItemKind::Wall { title } => {
+            ui.text_edit_singleline(title);
+        }
+        ItemKind::BoardRef { .. } => {
+            ui.label("Double-click the card to open this board.");
+        }
     });
 
     egui::CollapsingHeader::new("Style").default_open(true).show(ui, |ui| {

@@ -1,7 +1,17 @@
+//! App state and frame loop. OWNER: lead (integration). Agents: do not edit; ask the lead.
+//!
+//! Workspace / current board contract:
+//! - `ws` holds every board. The board being shown is `current`.
+//! - While a board is shown, its `Document` lives in `self.doc` (taken out of `ws`),
+//!   so the canvas code can borrow it freely. `ws.boards[current].doc` is stale meanwhile.
+//! - Any `Workspace` operation must go through [`FrankApp::ws_op`] (puts the doc back first).
+
 use crate::canvas::CanvasState;
-use crate::{canvas, demo, inspector, story, theme, timeline};
-use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, RichText};
-use fc_core::{Document, History, Id};
+use crate::icons::Icon;
+use crate::media::MediaCache;
+use crate::{breadcrumb, canvas, demo, import, inspector, projects, story, theme, toolbar};
+use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
+use fc_core::{BoardId, Document, History, Id, Workspace, project};
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -9,9 +19,11 @@ pub enum Tool {
     Select,
     Hand,
     Note,
-    Scene,
+    Wall,
+    Board,
     Connect,
     Text,
+    Scene,
     Rect,
     Ellipse,
     Pen,
@@ -19,19 +31,21 @@ pub enum Tool {
 
 impl Tool {
     /// (tool, icon, name, shortcut, hint)
-    pub const ALL: [(Tool, &'static str, &'static str, Key, &'static str); 9] = [
-        (Tool::Select, "⬉", "Select", Key::V, "Click to select, drag to move. Double-click to edit text."),
-        (Tool::Hand, "✋", "Hand", Key::H, "Drag to pan. Scroll pans, Ctrl+scroll zooms."),
-        (Tool::Note, "🗒", "Note", Key::N, "Click to drop a note (Milanote)."),
-        (Tool::Scene, "🎬", "Scene", Key::S, "Click to add a story scene (Storyflow)."),
-        (Tool::Connect, "➡", "Connect", Key::C, "Drag from one item to another. Drop on empty space to branch."),
-        (Tool::Text, "T", "Text", Key::T, "Click to add a text label."),
-        (Tool::Rect, "⬛", "Rectangle", Key::R, "Drag to draw a rectangle. Shift keeps it square."),
-        (Tool::Ellipse, "⚫", "Ellipse", Key::O, "Drag to draw an ellipse. Shift keeps it round."),
-        (Tool::Pen, "✒", "Pen", Key::P, "Click for corners, drag for curves. Click the first point to close, Enter/Esc to finish."),
+    pub const ALL: [(Tool, Icon, &'static str, Key, &'static str); 11] = [
+        (Tool::Select, Icon::Cursor, "Select", Key::V, "Click to select, drag to move. Double-click a board to open it."),
+        (Tool::Hand, Icon::Hand, "Hand", Key::H, "Drag to pan. Scroll pans, Ctrl+scroll zooms."),
+        (Tool::Note, Icon::Note, "Note", Key::N, "Click to drop a note."),
+        (Tool::Wall, Icon::Columns, "Wall", Key::W, "Click to add a wall. Drop cards on it to stack them."),
+        (Tool::Board, Icon::SquaresFour, "Board", Key::B, "Click to add a board inside this one."),
+        (Tool::Connect, Icon::FlowArrow, "Connect", Key::C, "Drag from one card to another."),
+        (Tool::Text, Icon::TextT, "Text", Key::T, "Click to add a text label."),
+        (Tool::Scene, Icon::FilmSlate, "Scene", Key::S, "Click to add a story scene."),
+        (Tool::Rect, Icon::Square, "Rectangle", Key::R, "Drag to draw a rectangle."),
+        (Tool::Ellipse, Icon::Circle, "Ellipse", Key::O, "Drag to draw an ellipse."),
+        (Tool::Pen, Icon::PenNib, "Pen", Key::P, "Click for corners, drag for curves."),
     ];
 
-    pub fn info(self) -> (&'static str, &'static str, &'static str) {
+    pub fn info(self) -> (Icon, &'static str, &'static str) {
         let (_, icon, name, _, hint) = Tool::ALL.iter().find(|t| t.0 == self).copied().expect("all tools listed");
         (icon, name, hint)
     }
@@ -58,74 +72,134 @@ impl Selection {
 }
 
 pub struct FrankApp {
+    /// Project folder (workspace.json + assets/).
+    pub root: PathBuf,
+    pub ws: Workspace,
+    pub current: BoardId,
+    /// The current board's canvas (see module docs).
     pub doc: Document,
-    pub history: History,
-    pub path: String,
+    pub history: History<Document>,
     pub status: String,
     pub sel: Selection,
     pub tool: Tool,
     pub canvas: CanvasState,
+    pub media: MediaCache,
+    pub projects_ui: projects::ProjectsState,
+    pub import_ui: import::ImportState,
+    pub show_inspector: bool,
+    pub show_projects: bool,
+    /// Animation clock (kept for animated props; the Motion timeline UI is parked).
     pub time: f32,
     pub playing: bool,
     pub record: bool,
     pub story: Option<story::StoryState>,
-    pub timeline_ui: timeline::TimelineState,
+    dirty_since_save: bool,
 }
 
 impl FrankApp {
-    pub fn new(path: Option<PathBuf>) -> Self {
-        let (doc, path, status) = match path {
-            Some(p) if p.exists() => match load(&p) {
-                Ok(doc) => (doc, p, "Opened".to_owned()),
-                Err(e) => (Document::default(), p, format!("Could not open: {e}")),
-            },
-            Some(p) => (Document::default(), p, "New file".to_owned()),
-            None => (demo::build(), PathBuf::from("untitled.frank.json"), "Demo board loaded".to_owned()),
+    pub fn new(root: Option<PathBuf>) -> Self {
+        let root = root.unwrap_or_else(project::default_root);
+        let (ws, status) = match project::load(&root) {
+            Ok(Some(ws)) if !ws.projects.is_empty() => (ws, format!("Opened {}", root.display())),
+            Ok(_) => (demo::workspace(), "New workspace".to_owned()),
+            Err(e) => (demo::workspace(), format!("Could not open {}: {e}", root.display())),
         };
-        let mut canvas = CanvasState::default();
-        canvas.fit_requested = true;
-        FrankApp {
-            history: History::new(&doc),
-            doc,
-            path: path.display().to_string(),
+        let current = ws.projects[0];
+        let assets = project::assets_dir(&root);
+        let mut app = FrankApp {
+            media: MediaCache::new(assets),
+            root,
+            history: History::new(&Document::default()),
+            doc: Document::default(),
+            ws,
+            current,
             status,
             sel: Selection::default(),
             tool: Tool::Select,
-            canvas,
+            canvas: CanvasState::default(),
+            projects_ui: projects::ProjectsState::default(),
+            import_ui: import::ImportState::default(),
+            show_inspector: false,
+            show_projects: true,
             time: 0.0,
             playing: false,
             record: false,
             story: None,
-            timeline_ui: timeline::TimelineState::default(),
+            dirty_since_save: false,
+        };
+        app.take_doc();
+        app
+    }
+
+    fn take_doc(&mut self) {
+        if let Some(b) = self.ws.board_mut(self.current) {
+            self.doc = std::mem::take(&mut b.doc);
+        }
+        self.history.reset(&self.doc);
+        fc_core::wall::layout(&mut self.doc);
+    }
+
+    fn put_doc(&mut self) {
+        if let Some(b) = self.ws.board_mut(self.current) {
+            b.doc = std::mem::take(&mut self.doc);
         }
     }
 
-    fn replace_doc(&mut self, doc: Document) {
-        self.doc = doc;
-        self.history.reset(&self.doc);
+    /// Runs a workspace operation with the current doc put back in place.
+    pub fn ws_op<R>(&mut self, f: impl FnOnce(&mut Workspace) -> R) -> R {
+        self.put_doc();
+        let r = f(&mut self.ws);
+        if self.ws.board(self.current).is_none() {
+            // Current board was deleted: fall back to its nearest existing ancestor or the first project.
+            self.current = self.ws.projects.first().copied().unwrap_or_else(|| self.ws.add_project("Untitled"));
+        }
+        if let Some(b) = self.ws.board_mut(self.current) {
+            self.doc = std::mem::take(&mut b.doc);
+        }
+        self.dirty_since_save = true;
+        r
+    }
+
+    /// Switches the canvas to another board (keeps a camera per board).
+    pub fn open_board(&mut self, id: BoardId) {
+        if id == self.current || self.ws.board(id).is_none() {
+            return;
+        }
+        self.canvas.remember_camera(self.current);
+        self.put_doc();
+        self.current = id;
+        self.take_doc();
         self.sel.clear();
         self.story = None;
         self.canvas.editing = None;
         self.canvas.pen.clear();
-        self.canvas.fit_requested = true;
-        self.time = 0.0;
+        self.canvas.restore_camera(id);
+    }
+
+    /// Opens the parent board, if any.
+    pub fn go_up(&mut self) {
+        if let Some(p) = self.ws.board(self.current).and_then(|b| b.parent) {
+            self.open_board(p);
+        }
+    }
+
+    /// A full copy of the workspace with the current doc in place (for saving / thumbnails).
+    pub fn snapshot(&self) -> Workspace {
+        let mut ws = self.ws.clone();
+        if let Some(b) = ws.board_mut(self.current) {
+            b.doc = self.doc.clone();
+        }
+        ws
     }
 
     pub fn save(&mut self) {
-        self.status = match std::fs::write(&self.path, self.doc.to_json()) {
-            Ok(()) => format!("Saved {}", self.path),
+        self.status = match project::save(&self.root, &self.snapshot()) {
+            Ok(()) => {
+                self.dirty_since_save = false;
+                format!("Saved to {}", self.root.display())
+            }
             Err(e) => format!("Save failed: {e}"),
         };
-    }
-
-    pub fn open(&mut self) {
-        match load(&PathBuf::from(&self.path)) {
-            Ok(doc) => {
-                self.replace_doc(doc);
-                self.status = format!("Opened {}", self.path);
-            }
-            Err(e) => self.status = format!("Open failed: {e}"),
-        }
     }
 
     pub fn delete_selection(&mut self) {
@@ -133,7 +207,20 @@ impl FrankApp {
             self.doc.remove_link(link);
         }
         let ids = std::mem::take(&mut self.sel.items);
+        // Deleting a board card deletes that board and everything inside it.
+        let boards: Vec<BoardId> = ids
+            .iter()
+            .filter_map(|id| match self.doc.item(*id).map(|i| &i.kind) {
+                Some(fc_core::ItemKind::BoardRef { board }) => Some(*board),
+                _ => None,
+            })
+            .collect();
         self.doc.remove(&ids);
+        self.doc.items.iter_mut().filter(|i| i.parent.is_some_and(|p| ids.contains(&p))).for_each(|i| i.parent = None);
+        for b in boards {
+            self.ws_op(|ws| ws.delete(b));
+        }
+        fc_core::wall::layout(&mut self.doc);
     }
 
     pub fn duplicate_selection(&mut self) {
@@ -167,41 +254,20 @@ impl FrankApp {
         self.tool = tool;
     }
 
-    fn advance_time(&mut self, ctx: &egui::Context) {
-        if !self.playing {
-            return;
-        }
-        let dt = ctx.input(|i| i.stable_dt).min(0.1);
-        let dur = self.doc.timeline.duration.max(0.1);
-        self.time += dt;
-        if self.time > dur {
-            if self.doc.timeline.looping {
-                self.time %= dur;
-            } else {
-                self.time = dur;
-                self.playing = false;
-            }
-        }
-        ctx.request_repaint();
-    }
-
     fn shortcuts(&mut self, ctx: &egui::Context) {
         let cmd = |k| KeyboardShortcut::new(Modifiers::COMMAND, k);
         let cmd_shift = |k| KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, k);
-        let (redo, undo, save, open, dup) = ctx.input_mut(|i| {
+        let (redo, undo, save, dup, up) = ctx.input_mut(|i| {
             (
                 i.consume_shortcut(&cmd_shift(Key::Z)) || i.consume_shortcut(&cmd(Key::Y)),
                 i.consume_shortcut(&cmd(Key::Z)),
                 i.consume_shortcut(&cmd(Key::S)),
-                i.consume_shortcut(&cmd(Key::O)),
                 i.consume_shortcut(&cmd(Key::D)),
+                i.consume_shortcut(&KeyboardShortcut::new(Modifiers::ALT, Key::ArrowUp)),
             )
         });
         if save {
             self.save();
-        }
-        if open {
-            self.open();
         }
         if ctx.egui_wants_keyboard_input() {
             return;
@@ -215,22 +281,19 @@ impl FrankApp {
         if dup {
             self.duplicate_selection();
         }
-        let (del, esc, enter, space, home, fit, key, plain) = ctx.input(|i| {
+        if up {
+            self.go_up();
+        }
+        let (del, esc, enter, fit, plain) = ctx.input(|i| {
             let plain = i.modifiers.is_none();
             (
                 i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace),
                 i.key_pressed(Key::Escape),
                 i.key_pressed(Key::Enter),
-                i.key_pressed(Key::Space),
-                i.key_pressed(Key::Home),
-                plain && i.key_pressed(Key::F),
-                plain && i.key_pressed(Key::K),
+                i.modifiers.shift && i.key_pressed(Key::Num1),
                 plain,
             )
         });
-        if key {
-            timeline::key_selection(self);
-        }
         if plain {
             for (tool, _, _, key, _) in Tool::ALL {
                 if ctx.input(|i| i.key_pressed(key)) {
@@ -249,134 +312,55 @@ impl FrankApp {
                 self.set_tool(Tool::Select);
             }
         }
-        if space {
-            self.playing = !self.playing;
-        }
-        if home {
-            self.time = 0.0;
-        }
         if fit {
             self.canvas.fit_requested = true;
         }
     }
 
-    fn top_bar(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("🎃 Frankencanvas").strong().color(theme::PUMPKIN).size(16.0));
-            ui.separator();
-            ui.menu_button("File", |ui| {
-                if ui.button("New board").clicked() {
-                    self.replace_doc(Document::default());
-                    ui.close();
-                }
-                if ui.button("Load demo board").clicked() {
-                    self.replace_doc(demo::build());
-                    ui.close();
-                }
-                ui.separator();
-                if ui.button("Open (Ctrl+O)").clicked() {
-                    self.open();
-                    ui.close();
-                }
-                if ui.button("Save (Ctrl+S)").clicked() {
-                    self.save();
-                    ui.close();
-                }
-            });
-            ui.menu_button("Edit", |ui| {
-                if ui.add_enabled(self.history.can_undo(), egui::Button::new("Undo (Ctrl+Z)")).clicked() {
-                    self.undo();
-                }
-                if ui.add_enabled(self.history.can_redo(), egui::Button::new("Redo (Ctrl+Shift+Z)")).clicked() {
-                    self.redo();
-                }
-                ui.separator();
-                let has_sel = !self.sel.items.is_empty();
-                if ui.add_enabled(has_sel, egui::Button::new("Duplicate (Ctrl+D)")).clicked() {
-                    self.duplicate_selection();
-                }
-                if ui.add_enabled(has_sel || self.sel.link.is_some(), egui::Button::new("Delete (Del)")).clicked() {
-                    self.delete_selection();
-                }
-            });
-            ui.menu_button("View", |ui| {
-                if ui.button("Zoom to fit (F)").clicked() {
-                    self.canvas.fit_requested = true;
-                    ui.close();
-                }
-                if ui.button("Zoom 100%").clicked() {
-                    self.canvas.set_zoom_centered(1.0);
-                    ui.close();
-                }
-            });
-            ui.separator();
-            if ui.button("▶ Play story").on_hover_text("Walk through the Storyflow scenes").clicked() {
-                self.story = story::StoryState::start(&self.doc);
-                if self.story.is_none() {
-                    self.status = "Add a Scene (S) to play a story".into();
-                }
-            }
-            ui.separator();
-            ui.label("File:");
-            ui.add(egui::TextEdit::singleline(&mut self.path).desired_width(220.0));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(RichText::new(&self.status).color(theme::TEXT_DIM));
-            });
-        });
-    }
-
-    fn toolbar(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(6.0);
-        ui.vertical_centered(|ui| {
-            for (tool, icon, name, key, hint) in Tool::ALL {
-                let btn = egui::Button::new(RichText::new(icon).size(18.0))
-                    .selected(self.tool == tool)
-                    .min_size(egui::vec2(36.0, 36.0));
-                let resp = ui.add(btn).on_hover_text(format!("{name} ({key:?})\n{hint}"));
-                if resp.clicked() {
-                    self.set_tool(tool);
-                }
-                if matches!(tool, Tool::Hand | Tool::Connect) {
-                    ui.separator();
-                }
-            }
-        });
-    }
-
-    /// Records an undo step whenever the user is at rest.
-    fn commit_history(&mut self, ctx: &egui::Context) {
+    /// Records an undo step and autosaves when the user is at rest.
+    fn at_rest(&mut self, ctx: &egui::Context) {
         let busy = ctx.input(|i| i.pointer.any_down()) || ctx.egui_wants_keyboard_input();
-        if !busy && !self.playing {
-            self.history.commit(&self.doc);
+        if busy {
+            return;
+        }
+        if self.history.commit(&self.doc) {
+            self.dirty_since_save = true;
+        }
+        if self.dirty_since_save {
+            self.save();
         }
     }
-}
-
-fn load(path: &std::path::Path) -> Result<Document, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-    Document::from_json(&text).map_err(|e| e.to_string())
 }
 
 impl eframe::App for FrankApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        self.advance_time(&ctx);
         self.shortcuts(&ctx);
+        import::handle_os_drops(self, &ctx);
 
-        egui::Panel::top("top_bar").show(ui, |ui| self.top_bar(ui));
-        egui::Panel::left("tools").exact_size(52.0).resizable(false).show(ui, |ui| self.toolbar(ui));
-        egui::Panel::right("inspector")
-            .default_size(290.0)
-            .min_size(240.0)
-            .show(ui, |ui| inspector::show(self, ui));
-        egui::Panel::bottom("timeline")
-            .default_size(200.0)
-            .min_size(120.0)
-            .resizable(true)
-            .show(ui, |ui| timeline::show(self, ui));
-        egui::CentralPanel::no_frame().show(ui, |ui| canvas::show(self, ui));
+        if self.show_projects {
+            egui::Panel::left("projects")
+                .default_size(248.0)
+                .min_size(200.0)
+                .frame(theme::island_frame())
+                .show(ui, |ui| projects::show(self, ui));
+        }
+        if self.show_inspector {
+            egui::Panel::right("inspector")
+                .default_size(272.0)
+                .min_size(240.0)
+                .frame(theme::island_frame())
+                .show(ui, |ui| inspector::show(self, ui));
+        }
+        egui::CentralPanel::no_frame().show(ui, |ui| {
+            canvas::show(self, ui);
+            let rect = self.canvas.rect;
+            breadcrumb::show(self, ui, rect);
+            toolbar::show(self, ui, rect);
+            import::paint_drop_overlay(self, ui, rect);
+        });
 
         story::window(self, &ctx);
-        self.commit_history(&ctx);
+        self.at_rest(&ctx);
     }
 }

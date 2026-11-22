@@ -1,0 +1,84 @@
+# AGENTS.md: instructions for every agent working on Frankencanvas
+
+Read this file before you touch the repo. It holds the owner's standing instructions and feedback.
+New feedback from the owner gets added **here, the moment it is given** (section 3), with the date.
+
+## 1. Product
+
+Frankencanvas is a Kiroween hackathon app: **Milanote + Storyflow + Pen + Figma, with a pinch of Motion**,
+on one infinite canvas, written in Rust.
+
+- **The program is built around a mood board.** Everything else (story, design, motion) plugs into it later.
+- Current priority, in order: (1) mood board, (2) story, (3) design tools, (4) motion (last, only if it makes the cut).
+- Research (read before designing a feature): `docs/research/milanote.md`, `storyflow.md` (StoryFlow Editor),
+  `storyflow-so/storyflow-so.md` (storyflow.so, includes video frames), `pen.md`.
+- Visual direction: Pencil file `kiroween thing.pen`, frame **v3 `T0uGix`** (export `docs/design/frankencanvas-v3.png`).
+  The Mood board section of v3 is the reference for the mood board.
+  The v2 shell is `qRWlK` and the owner's empty-state variant is `Nufg1`. Briefs: `docs/design/frankencanvas-v2.md`, `-v3.md`.
+
+## 2. How we work
+
+- **Chat with the owner in Spanish**, short and direct. **Write files in English.**
+- Every decision has a source: the owner's words → owner's references → research docs → code → your judgment.
+  When it is your judgment, say so and offer options.
+- Flag anything invented (sample data, new UI, colours) in your report and with a `// ponytail:` comment in code.
+- Don't overwrite or delete the owner's work without asking (Pencil frames, files). Build next to it.
+- Verify before saying "done": `cargo build`, `cargo clippy --all-targets` (no warnings in your files), tests,
+  and run the app when the change is visible. Say what you verified and what you could not.
+- **Update `docs/HISTORY.md`** (newest first) after every work session: what changed, where, verified/not verified.
+- Keep `docs/TODO.md` current: tick what you finished, add what you found.
+- Design rules come from `~/Documents/design-work/isaac-dsgn.md`. The parts that apply here:
+  - Chrome is grey. Colour only means something: content, people, state, plus **one** blue accent `#2563EB`.
+  - Icons: **Phosphor duotone**, official SVGs, one weight. Never use emoji as icons.
+  - Text contrast ≥ 4.5:1. Never use `#A1A1AA` for text on white.
+  - 4 px grid. Equal things are equal.
+  - Motion explains a change. Nothing slides in sideways on load. First paint is a skeleton, revealed in place.
+  - Respect reduced motion.
+
+### Code layout (who owns what)
+
+| Area | Files |
+|:--|:--|
+| Core model (no UI deps) | `crates/fc-core/src/` (`model.rs`, `workspace.rs`, `wall.rs`, `assets.rs`, `project.rs`, `history.rs`) |
+| App shell & state (lead only) | `crates/fc-app/src/app.rs`, `main.rs`, both `Cargo.toml`s |
+| Canvas | `canvas.rs` |
+| Projects sidebar + breadcrumb | `projects.rs`, `breadcrumb.rs` |
+| Media decode/cache | `media/mod.rs`, `media/video.rs` |
+| Import (drag & drop, paste, picker) | `import.rs` |
+| Toolbar | `toolbar.rs` |
+| Theme & icons | `theme.rs`, `icons.rs`, `crates/fc-app/assets/` |
+| Parked (not compiled) | `crates/fc-app/parked/` (Motion timeline) |
+
+Rules for parallel agents:
+- Edit **only** the files you were assigned.
+- If you need a change elsewhere (a new field on `FrankApp`, a new dependency, a core API), don't make it. Put it under
+  "Requests for the lead" in your final report.
+- Don't commit. The lead reviews and commits.
+- Shared `target/`: if cargo says "Blocking waiting for file lock", wait.
+- Workspace changes go through `app.ws_op(|ws| …)`. Navigation goes through `app.open_board(id)` / `app.go_up()`
+  (see `app.rs` module docs).
+
+### Commands
+
+```bash
+cargo run -p fc-app                 # opens ~/Documents/Frankencanvas (or $FRANKENCANVAS_HOME)
+cargo run -p fc-app -- /tmp/fc-test # a throwaway project folder
+cargo test -p fc-core
+cargo clippy --all-targets
+```
+
+## 3. Owner feedback log (newest first)
+
+- **2026-11-22**
+  - "Our program would be built around a mood board." The mood board comes first.
+  - The mood board must accept dragging in one or many images, and placing GIFs and videos, in the v3 style.
+  - Remove the Layers sidebar. In its place, show the user's projects. Like Milanote + Storyflow, boards and folders
+    go inside existing ones, and the user can go back and forth between them.
+  - Remove the Motion timeline for now. It is built last, if it makes the cut.
+  - Work quick and functional; we come back to polish later.
+  - Keep a history `.md` and always update it. Keep this AGENTS.md with instructions and feedback.
+- **2026-11-21**
+  - The first egui build looked "horripilante": emoji icons, default widgets, a cheap Halloween palette. Halloween
+    goes in the content, not the chrome.
+  - The owner asked for formal research on each product before designing. That research is in `docs/research/`.
+  - Use the `isaac-dsgn` skill. Design in Pencil before code.

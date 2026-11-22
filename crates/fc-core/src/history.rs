@@ -1,31 +1,28 @@
-//! Snapshot-based undo/redo.
+//! Snapshot-based undo/redo, generic over the snapshot type.
 //!
 //! The app calls [`History::commit`] whenever the user is "at rest" (no drag,
 //! no focused text field). Any difference from the last committed snapshot
 //! becomes one undo step, so individual edit paths never need to record undo.
 
-use crate::model::Document;
-
 const MAX_STEPS: usize = 200;
 
-pub struct History {
-    undo: Vec<Document>,
-    redo: Vec<Document>,
-    committed: Document,
+pub struct History<T: Clone + PartialEq> {
+    undo: Vec<T>,
+    redo: Vec<T>,
+    committed: T,
 }
 
-impl History {
-    pub fn new(doc: &Document) -> Self {
-        History { undo: Vec::new(), redo: Vec::new(), committed: doc.clone() }
+impl<T: Clone + PartialEq> History<T> {
+    pub fn new(state: &T) -> Self {
+        History { undo: Vec::new(), redo: Vec::new(), committed: state.clone() }
     }
 
-    /// Records `doc` as a new undo step if it changed since the last commit.
-    /// Returns `true` if something was recorded.
-    pub fn commit(&mut self, doc: &Document) -> bool {
-        if *doc == self.committed {
+    /// Records `state` as a new undo step if it changed since the last commit.
+    pub fn commit(&mut self, state: &T) -> bool {
+        if *state == self.committed {
             return false;
         }
-        let prev = std::mem::replace(&mut self.committed, doc.clone());
+        let prev = std::mem::replace(&mut self.committed, state.clone());
         self.undo.push(prev);
         if self.undo.len() > MAX_STEPS {
             self.undo.remove(0);
@@ -34,18 +31,18 @@ impl History {
         true
     }
 
-    pub fn undo(&mut self, doc: &mut Document) {
-        self.commit(doc);
+    pub fn undo(&mut self, state: &mut T) {
+        self.commit(state);
         if let Some(prev) = self.undo.pop() {
             self.redo.push(std::mem::replace(&mut self.committed, prev.clone()));
-            *doc = prev;
+            *state = prev;
         }
     }
 
-    pub fn redo(&mut self, doc: &mut Document) {
+    pub fn redo(&mut self, state: &mut T) {
         if let Some(next) = self.redo.pop() {
             self.undo.push(std::mem::replace(&mut self.committed, next.clone()));
-            *doc = next;
+            *state = next;
         }
     }
 
@@ -57,8 +54,7 @@ impl History {
         !self.redo.is_empty()
     }
 
-    /// Forget history (e.g. after opening another file).
-    pub fn reset(&mut self, doc: &Document) {
-        *self = History::new(doc);
+    pub fn reset(&mut self, state: &T) {
+        *self = History::new(state);
     }
 }

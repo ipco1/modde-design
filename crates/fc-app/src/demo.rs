@@ -110,3 +110,28 @@ pub fn build() -> Document {
 
     d
 }
+
+/// First-run workspace: one mood-board project with a wall and a nested board,
+/// plus the old haunted demo as a second project.
+// ponytail: sample data; replace with an onboarding board once the mood board ships.
+pub fn workspace() -> fc_core::Workspace {
+    use fc_core::{BoardKind, ItemKind, Workspace};
+    let mut ws = Workspace::default();
+    let p = ws.add_project("The Manor");
+    if let Some(b) = ws.board_mut(p) {
+        let d = &mut b.doc;
+        let wall = d.add_item(ItemKind::Wall { title: "Mood".into() }, v2(0.0, 0.0), v2(fc_core::wall::DEFAULT_WIDTH, 120.0));
+        let n = d.add_item(ItemKind::Note { text: "Drop images, GIFs or videos anywhere on the board.".into() }, v2(0.0, 0.0), v2(268.0, 80.0));
+        if let Some(it) = d.item_mut(n) {
+            it.parent = Some(wall);
+            it.style.fill = Rgba::rgb(255, 255, 255);
+        }
+    }
+    ws.add_child(p, "Act II · The cellar", BoardKind::Board, v2(360.0, 0.0));
+    ws.add_child(p, "References", BoardKind::Folder, v2(360.0, 200.0));
+    let old = ws.add_project("Haunted demo (v0.1)");
+    if let Some(b) = ws.board_mut(old) {
+        b.doc = build();
+    }
+    ws
+}

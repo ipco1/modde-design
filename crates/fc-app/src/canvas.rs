@@ -74,6 +74,8 @@ pub struct CanvasState {
     focus_edit: bool,
     pub rect: Rect,
     pub fit_requested: bool,
+    /// Camera per board, so going back to a board restores its view.
+    pub cameras: std::collections::HashMap<fc_core::BoardId, Camera>,
     /// Keep fitting while the window settles to its real size at startup.
     pub startup_frames: u8,
     menu_world: V2,
@@ -90,12 +92,25 @@ impl Default for CanvasState {
             rect: Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 800.0)),
             fit_requested: false,
             startup_frames: 10,
+            cameras: Default::default(),
             menu_world: V2::ZERO,
         }
     }
 }
 
 impl CanvasState {
+    pub fn remember_camera(&mut self, board: fc_core::BoardId) {
+        self.cameras.insert(board, self.cam);
+    }
+
+    /// Restores the board's last camera, or fits the board on first visit.
+    pub fn restore_camera(&mut self, board: fc_core::BoardId) {
+        match self.cameras.get(&board) {
+            Some(c) => self.cam = *c,
+            None => self.fit_requested = true,
+        }
+    }
+
     pub fn set_zoom_centered(&mut self, zoom: f32) {
         let r = self.rect;
         self.cam.zoom_at(r, r.center(), zoom / self.cam.zoom);
@@ -264,6 +279,8 @@ fn begin_drag(app: &mut FrankApp, w0: V2, screen0: Pos2, rect: Rect, shift: bool
             create_text_item(app, app.tool, w0);
             Drag::None
         }
+        // ponytail: agent canvas-moodboard implements Wall/Board placement.
+        Tool::Wall | Tool::Board => Drag::None,
     };
 }
 
@@ -443,7 +460,7 @@ fn click(app: &mut FrankApp, w: V2, screen: Pos2, rect: Rect, shift: bool) {
         Tool::Pen => {
             pen_add_point(app, w, screen, rect);
         }
-        Tool::Hand => {}
+        Tool::Hand | Tool::Wall | Tool::Board => {}
     }
 }
 
@@ -778,6 +795,10 @@ fn draw_item(
                 painter.add(Shape::line(pts, stroke));
             }
         }
+        // ponytail: placeholder drawing until agent canvas-moodboard implements these.
+        ItemKind::Media { .. } | ItemKind::Wall { .. } | ItemKind::BoardRef { .. } => {
+            painter.add(epaint::RectShape::new(screen_rect, 10.0 * s, fill, stroke, StrokeKind::Inside).with_angle(rot));
+        }
     }
     None
 }
@@ -913,9 +934,9 @@ fn inline_editor(app: &mut FrankApp, ui: &mut egui::Ui, rect: Rect) {
 }
 
 fn hud(app: &FrankApp, painter: &Painter, rect: Rect) {
-    let (icon, name, hint) = app.tool.info();
+    let (_icon, name, hint) = app.tool.info();
     let font = FontId::proportional(13.0);
-    painter.text(rect.left_bottom() + vec2(12.0, -10.0), Align2::LEFT_BOTTOM, format!("{icon} {name}  ·  {hint}"), font.clone(), theme::TEXT_DIM);
+    painter.text(rect.left_bottom() + vec2(12.0, -10.0), Align2::LEFT_BOTTOM, format!("{name}  ·  {hint}"), font.clone(), theme::TEXT_DIM);
     let zoom = format!("{:.0}%", app.canvas.cam.zoom * 100.0);
     painter.text(rect.right_bottom() + vec2(-12.0, -10.0), Align2::RIGHT_BOTTOM, zoom, font.clone(), theme::TEXT_DIM);
     if app.record {
