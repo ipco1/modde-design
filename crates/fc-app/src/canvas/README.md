@@ -20,6 +20,7 @@ Every model change still goes through `app.dispatch(Command)` (MCP parity skill)
 | `select.rs` | Selection rules: toggle, the area rule (marquee and lasso touch), Ctrl+A or a wall's cards |
 | `selection_keys.rs` | Keys on the selection: Ctrl+A, Shift/Ctrl+Enter (create next), arrow nudge |
 | `selection_menu.rs` | Context-menu sections: Add next, Select ▸ (contents, kind, label), Same size ▸ |
+| `arrange_menu.rs` | Context-menu section: Arrange ▸ (align, distribute, layouts, swap, wrap in a wall, avoid overlaps), Connect ▸, Convert to ▸; the make-room hooks after a content resize and a wall drop |
 | `menu.rs` | Context menu: selection sections, then add sections |
 | `links.rs` | Drawing links (routes from `fc_core::link::route`, styles, heads, labels), link hit test, link inspector |
 | `connectors.rs` | Side handles on hover that drag into a line; a selected line's end, bend and add-bend handles |
