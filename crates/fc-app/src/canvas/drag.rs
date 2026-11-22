@@ -25,9 +25,8 @@ use crate::clipboard;
 use crate::theme::ACCENT;
 use crate::tool::Tool;
 use eframe::egui::{self, Painter, Pos2, Rect, Stroke, StrokeKind};
-use fc_core::board::{BoardCommand, BoardMoveItems};
 use fc_core::place::{self, PlaceCommand, PlaceScale, ResizeRule};
-use fc_core::{Aabb, Command, Document, Id, ItemKind, Transform, V2, command, v2, wall};
+use fc_core::{Aabb, Command, Id, ItemKind, Transform, V2, command, v2, wall};
 use std::collections::HashSet;
 
 /// Shift snaps rotation to steps of this many degrees.
@@ -308,18 +307,8 @@ fn drop_targets(app: &FrankApp, origins: &[(Id, V2)], point: V2) -> (Option<(Id,
     if !moved_wall && let Some(wall_id) = wall::wall_at(&app.doc, point, None) {
         return (Some((wall_id, wall::insertion_index(&app.doc, wall_id, point))), None);
     }
-    let moving: HashSet<Id> = origins.iter().map(|(id, _)| *id).collect();
-    (None, board_card_at(&app.doc, point, app.time, &moving))
-}
-
-/// The topmost board card under `point` that isn't being moved.
-fn board_card_at(doc: &Document, point: V2, time: f32, moving: &HashSet<Id>) -> Option<Id> {
-    let is_target = |item: &&fc_core::Item| {
-        matches!(item.kind, ItemKind::BoardRef { .. })
-            && !moving.contains(&item.id)
-            && doc.transform_at(item, time).aabb().contains(point)
-    };
-    doc.items.iter().rev().find(is_target).map(|item| item.id)
+    let moving: Vec<Id> = origins.iter().map(|(id, _)| *id).collect();
+    (None, crate::boards::board_card_at(app, point, &moving).map(|(card, _)| card))
 }
 
 /// Adds the pointer to the lasso once it has moved [`LASSO_STEP`] screen points, up to [`MAX_LASSO_POINTS`].
@@ -489,17 +478,14 @@ fn end_move(app: &mut FrankApp, origins: &[(Id, V2)], point: V2, board_drop: Opt
     emit(app, Command::WallInsert(cmd));
 }
 
-/// Moves `items` into the board shown by the board card `card` (DR2.2.7, DR4.3.4), at a free spot there.
-// ponytail: the items land at a free spot right of the board's content; they go to its Unsorted tray with DR7.3.
+/// Moves `items` into the board shown by the board card or shortcut `card` (DR2.2.7, DR4.3.4), at a free spot
+/// there; locked items stay (`boards::drop_on_board`).
 pub fn move_into_board_card(app: &mut FrankApp, items: Vec<Id>, card: Id) {
-    let Some(ItemKind::BoardRef { board }) = app.doc.item(card).map(|item| &item.kind) else { return };
-    let to = *board;
-    let move_items = BoardMoveItems { from: app.current, items, to, at: None };
-    if app.dispatch(Command::Board(BoardCommand::MoveItems(move_items))).is_ok() {
-        app.sel.clear();
-        let name = app.ws.board(to).map(|found| found.name.clone()).unwrap_or_default();
-        app.status = format!("Moved to {name}");
-    }
+    let board = match app.doc.item(card).map(|item| &item.kind) {
+        Some(ItemKind::BoardRef { board } | ItemKind::BoardShortcut { board }) => *board,
+        _ => return,
+    };
+    crate::boards::drop_on_board(app, &items, board);
 }
 
 /// Links `from` to the item under `point`. On empty space, a note or a scene branches into a new card of its kind

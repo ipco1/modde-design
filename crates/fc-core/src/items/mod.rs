@@ -348,6 +348,7 @@ fn placed_items(cmd: &Command) -> Option<(BoardId, Vec<Id>)> {
         | C::KeyRemove(_)
         | C::Project(_)
         | C::Board(BoardCommand::Update(_))
+        | C::Board(BoardCommand::Duplicate(_))
         | C::Items(_)
         | C::LineCreate(_)
         | C::LinkStyle(_)

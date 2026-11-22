@@ -233,6 +233,7 @@ fn text_field(item: &Item) -> Option<Field> {
         | ItemKind::Ellipse
         | ItemKind::Path { .. }
         | ItemKind::Media { .. }
+        | ItemKind::BoardShortcut { .. }
         | ItemKind::Page(_)
         | ItemKind::Bookmark(_)
         | ItemKind::Map(_)

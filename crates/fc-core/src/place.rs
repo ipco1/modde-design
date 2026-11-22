@@ -160,6 +160,7 @@ pub fn resize_rule(kind: &ItemKind) -> ResizeRule {
         | ItemKind::Ellipse
         | ItemKind::Path { .. }
         | ItemKind::BoardRef { .. }
+        | ItemKind::BoardShortcut { .. }
         | ItemKind::Page(_)
         | ItemKind::Bookmark(_)
         | ItemKind::Map(_)
@@ -292,6 +293,7 @@ fn blank_like(kind: &ItemKind) -> Result<ItemKind, CommandError> {
         ItemKind::Drawing(_) => ItemKind::Drawing(Default::default()),
         ItemKind::Comment(_) => ItemKind::Comment(Default::default()),
         ItemKind::BoardRef { .. }
+        | ItemKind::BoardShortcut { .. }
         | ItemKind::Path { .. }
         | ItemKind::Media { .. }
         | ItemKind::Bookmark(_)

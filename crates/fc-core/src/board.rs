@@ -1,8 +1,9 @@
-//! Edits to a board as a whole: its settings (DR2.2.3–DR2.2.5, DR2.6) and moving items to another board
-//! (DR2.2.7 dropping cards on a board card, DR4.3.5 "Move to board").
+//! Edits to a board as a whole: its settings (DR2.2.3–DR2.2.5, DR2.6), moving items to another board
+//! (DR2.2.7 dropping cards on a board card, DR4.3.5 "Move to board") and duplicating a board with everything inside
+//! (DR2.3.4, the project tree's "Duplicate").
 //!
 //! [`BoardCommand`] is wrapped by `Command::Board` and serialized as `{"type": "board", "op": "update", ...}`.
-//! The MCP tool of an op is `board_<op>` (`board_update`, `board_move_items`). To add an edit: a variant here, its
+//! The MCP tool of an op is `board_<op>` (`board_update`, `board_move_items`, `board_duplicate`). To add an edit: a variant here, its
 //! arms in [`apply`] and [`BoardCommand::board`], and its tool in `fc-mcp/src/tools/board.rs`.
 
 use crate::author::Stamp;
@@ -23,6 +24,7 @@ use std::collections::{HashMap, HashSet};
 pub enum BoardCommand {
     Update(BoardUpdate),
     MoveItems(BoardMoveItems),
+    Duplicate(BoardDuplicate),
 }
 
 impl BoardCommand {
@@ -31,6 +33,7 @@ impl BoardCommand {
         match self {
             BoardCommand::Update(update) => update.board,
             BoardCommand::MoveItems(move_items) => move_items.to,
+            BoardCommand::Duplicate(duplicate) => duplicate.board,
         }
     }
 }
@@ -53,12 +56,123 @@ pub struct BoardMoveItems {
     pub at: Option<V2>,
 }
 
+/// Duplicates a board and every board inside it, with their items and links (the project tree's "Duplicate").
+/// The copy is named "<name> copy" and its card lands next to the original's card on the same parent board. Cards
+/// in the copies open the copied boards; shortcuts to boards inside the copied tree point at the copies too.
+/// Projects (top-level boards) are duplicated with the project commands instead.
+///
+/// `boards` in the outcome holds the new boards, the copy of `board` first; `items` holds the new card.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct BoardDuplicate {
+    pub board: BoardId,
+    /// Center of the new card on the parent board (world units). Default: right of the original card.
+    #[serde(default)]
+    pub at: Option<V2>,
+}
+
+/// Gap between a board card and the card of its duplicate (world units), on the 4 px grid.
+const DUPLICATE_GAP: f32 = 24.0;
+/// Boards deeper than this inside the duplicated one aren't copied (a guard against a corrupt file's cycles).
+const MAX_DUPLICATE_DEPTH: usize = 64;
+
 /// Applies a board command made at `stamp`. On error nothing is changed.
 pub(crate) fn apply(ws: &mut Workspace, command: &BoardCommand, stamp: &Stamp) -> Result<Outcome, CommandError> {
     match command {
         BoardCommand::Update(update) => board_settings::board_update(ws, update),
         BoardCommand::MoveItems(move_items) => self::move_items(ws, move_items, stamp),
+        BoardCommand::Duplicate(duplicate) => self::duplicate(ws, duplicate, stamp),
     }
+}
+
+/// Refuses a shortcut (DR2.4) to a board that doesn't exist. Checked when the shortcut card is created.
+pub(crate) fn check_shortcut_target(ws: &Workspace, board: BoardId) -> Result<(), CommandError> {
+    match ws.board(board) {
+        Some(_) => Ok(()),
+        None => error(format!("board {board} does not exist, so a shortcut can't point at it")),
+    }
+}
+
+fn duplicate(ws: &mut Workspace, request: &BoardDuplicate, stamp: &Stamp) -> Result<Outcome, CommandError> {
+    let Some(original) = ws.board(request.board) else {
+        return error(format!("board {} does not exist", request.board));
+    };
+    let Some(parent) = original.parent else {
+        return error("a project is duplicated with the project commands, not board_duplicate");
+    };
+    let parent_doc = doc(ws, parent)?;
+    let is_original_card = |item: &&Item| item.kind == (ItemKind::BoardRef { board: request.board });
+    let Some(original_card) = parent_doc.items.iter().find(is_original_card) else {
+        return error(format!("board {} has no card on its parent board", request.board));
+    };
+    let original_card = original_card.clone();
+
+    let subtree = subtree(ws, request.board);
+    let new_ids: HashMap<BoardId, BoardId> = subtree.iter().map(|board| (*board, ws.alloc_id())).collect();
+    for board in &subtree {
+        let Some(mut copy) = ws.board(*board).cloned() else { continue };
+        copy.id = new_ids[board];
+        copy.parent = match copy.parent {
+            _ if *board == request.board => Some(parent),
+            Some(old_parent) => Some(new_ids.get(&old_parent).copied().unwrap_or(old_parent)),
+            None => None,
+        };
+        if *board == request.board {
+            copy.name = format!("{} copy", copy.name);
+        }
+        copy.created = None;
+        copy.changed = None;
+        copy.project = None;
+        for item in &mut copy.doc.items {
+            if let ItemKind::BoardRef { board } | ItemKind::BoardShortcut { board } = &mut item.kind
+                && let Some(new_board) = new_ids.get(board)
+            {
+                *board = *new_board;
+            }
+        }
+        ws.boards.insert(copy.id, copy);
+    }
+
+    let copy_root = new_ids[&request.board];
+    let copy_name = ws.board(copy_root).map(|board| board.name.clone()).unwrap_or_default();
+    let at = request.at.unwrap_or_else(|| {
+        let offset = original_card.transform.size.x + DUPLICATE_GAP;
+        original_card.transform.pos + crate::math::v2(offset, 0.0)
+    });
+    let parent_doc = doc_mut(ws, parent)?;
+    let mut card = original_card;
+    card.id = parent_doc.alloc_id();
+    card.kind = ItemKind::BoardRef { board: copy_root };
+    card.name = copy_name;
+    card.parent = None;
+    card.is_locked = false;
+    card.synced = None;
+    card.transform.pos = at;
+    card.created = Some(stamp.clone());
+    card.edited = Some(stamp.clone());
+    let card_id = card.id;
+    parent_doc.items.push(card);
+    stamp_source(ws, parent, stamp);
+
+    let mut boards = vec![copy_root];
+    boards.extend(subtree.iter().filter(|board| **board != request.board).map(|board| new_ids[board]));
+    Ok(Outcome { boards, items: vec![card_id], ..Default::default() })
+}
+
+/// `board` and every board inside it, parents before their children.
+fn subtree(ws: &Workspace, board: BoardId) -> Vec<BoardId> {
+    let mut all = vec![board];
+    let mut is_seen: HashSet<BoardId> = HashSet::from([board]);
+    let mut level = vec![board];
+    for _ in 0..MAX_DUPLICATE_DEPTH {
+        let next: Vec<BoardId> =
+            level.iter().flat_map(|parent| ws.children(*parent)).filter(|child| is_seen.insert(*child)).collect();
+        if next.is_empty() {
+            break;
+        }
+        all.extend(&next);
+        level = next;
+    }
+    all
 }
 
 fn move_items(ws: &mut Workspace, request: &BoardMoveItems, stamp: &Stamp) -> Result<Outcome, CommandError> {
@@ -137,6 +251,8 @@ fn board_cards(doc: &Document, items: &[Id]) -> Vec<BoardId> {
 }
 
 /// Copies of moving items, their animation tracks and the links between them, taken from the source board.
+/// Like `items::Clip`, but a move carries board cards (a clip leaves them out, since a copy of a board's card would
+/// point at the same board) and keeps the request's order for the outcome.
 struct Copies {
     /// In the order of the move request (requested items, then followers).
     items: Vec<Item>,
@@ -341,11 +457,95 @@ mod tests {
     }
 
     #[test]
+    fn a_drawing_stuck_to_a_moved_item_moves_with_it_and_stays_stuck() {
+        let (mut ws, project, cellar) = two_boards();
+        let image = create(&mut ws, project, ItemKind::Rect { radius: 0.0 }, v2(100.0, 100.0), None);
+        let sketch = crate::kinds::drawing::Drawing { attached_to: Some(image), ..Default::default() };
+        let stuck = create(&mut ws, project, ItemKind::Drawing(sketch), v2(100.0, 100.0), None);
+        let loose = crate::kinds::drawing::Drawing::default();
+        let loose = create(&mut ws, project, ItemKind::Drawing(loose), v2(900.0, 900.0), None);
+
+        let outcome = run(&mut ws, move_items(project, vec![image], cellar, None));
+
+        assert_eq!(outcome.items.len(), 2, "the shape, then the drawing stuck to it");
+        let source = &ws.board(project).unwrap().doc;
+        assert!(source.item(image).is_none() && source.item(stuck).is_none());
+        assert!(source.item(loose).is_some(), "a drawing stuck to nothing stays");
+        let target = &ws.board(cellar).unwrap().doc;
+        let moved = target.item(outcome.items[1]).unwrap();
+        let ItemKind::Drawing(drawing) = &moved.kind else { panic!("{:?}", moved.kind) };
+        assert_eq!(drawing.attached_to, Some(outcome.items[0]), "it sticks to the moved shape's new id");
+    }
+
+    #[test]
     fn moving_to_the_same_board_or_a_missing_item_is_refused() {
         let (mut ws, project, cellar) = two_boards();
         let note = create(&mut ws, project, ItemKind::Note { text: "a".into() }, V2::ZERO, None);
         assert!(apply(&mut ws, &move_items(project, vec![note], project, None), &user()).is_err());
         assert!(apply(&mut ws, &move_items(project, vec![999], cellar, None), &user()).is_err());
         assert!(apply(&mut ws, &move_items(project, vec![note], 999, None), &user()).is_err());
+    }
+    fn duplicate(board: BoardId) -> Command {
+        Command::Board(BoardCommand::Duplicate(BoardDuplicate { board, at: None }))
+    }
+
+    #[test]
+    fn duplicating_a_board_copies_its_subtree_with_cards_pointing_at_the_copies() {
+        let (mut ws, project, cellar) = two_boards();
+        let crypt = ws.add_child(cellar, "Crypt", BoardKind::Folder, V2::ZERO).unwrap();
+        create(&mut ws, crypt, ItemKind::Note { text: "bones".into() }, V2::ZERO, None);
+        create(&mut ws, cellar, ItemKind::BoardShortcut { board: crypt }, v2(400.0, 0.0), None);
+
+        let outcome = run(&mut ws, duplicate(cellar));
+
+        let [cellar_copy, crypt_copy] = outcome.boards[..] else { panic!("two boards: {:?}", outcome.boards) };
+        assert_eq!(ws.board(cellar_copy).unwrap().name, "Cellar copy");
+        assert_eq!(ws.board(cellar_copy).unwrap().parent, Some(project));
+        assert_eq!(ws.board(crypt_copy).unwrap().parent, Some(cellar_copy));
+        assert_eq!(ws.board(crypt_copy).unwrap().kind, BoardKind::Folder);
+        assert_eq!(ws.children(project), vec![cellar, cellar_copy]);
+        assert_eq!(ws.children(cellar_copy), vec![crypt_copy]);
+        assert_eq!(ws.board(crypt_copy).unwrap().doc.items.len(), 1, "the note was copied");
+        let copied_items = &ws.board(cellar_copy).unwrap().doc.items;
+        assert!(copied_items.iter().any(|item| item.kind == ItemKind::BoardShortcut { board: crypt_copy }));
+        assert_eq!(ws.children(cellar), vec![crypt], "the original is untouched");
+        let card = ws.board(project).unwrap().doc.item(outcome.items[0]).unwrap();
+        assert_eq!(card.name, "Cellar copy");
+        assert!(card.created.is_some());
+    }
+
+    #[test]
+    fn duplicating_is_one_undo_step_and_refuses_projects() {
+        let (mut ws, project, cellar) = two_boards();
+        let before = ws.clone();
+        let mut journal = crate::journal::Journal::new(&ws);
+        let key = crate::journal::TransactionKey::Gesture;
+        journal.apply(&mut ws, &duplicate(cellar), &user(), key).unwrap();
+        journal.settle(&ws);
+        journal.undo(&mut ws);
+        assert_eq!(ws.boards.len(), before.boards.len());
+        assert!(apply(&mut ws, &duplicate(project), &user()).is_err());
+        assert!(apply(&mut ws, &duplicate(999), &user()).is_err());
+    }
+
+    #[test]
+    fn a_shortcut_needs_an_existing_board_and_reads_broken_after_a_delete() {
+        let (mut ws, project, cellar) = two_boards();
+        let missing = ItemCreate {
+            board: project,
+            kind: ItemKind::BoardShortcut { board: 999 },
+            pos: None,
+            size: None,
+            name: None,
+            wall: None,
+            index: None,
+        };
+        assert!(apply(&mut ws, &Command::ItemCreate(missing), &user()).is_err());
+        let shortcut = create(&mut ws, project, ItemKind::BoardShortcut { board: cellar }, v2(800.0, 0.0), None);
+        assert_eq!(ws.children(project), vec![cellar], "a shortcut doesn't make a child board");
+        run(&mut ws, Command::BoardDelete(crate::command::BoardDelete { board: cellar }));
+        let item = ws.board(project).unwrap().doc.item(shortcut).unwrap();
+        assert_eq!(item.kind, ItemKind::BoardShortcut { board: cellar }, "the shortcut stays, pointing nowhere");
+        assert!(ws.board(cellar).is_none());
     }
 }

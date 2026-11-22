@@ -220,13 +220,23 @@ fn cache(ctx: &Context) -> Arc<Mutex<Cache>> {
 
 /// Parses the icon with every `currentColor` replaced by white.
 fn tree(icon: Icon) -> Option<usvg::Tree> {
-    let svg = std::str::from_utf8(icon.svg()).ok()?.replace("currentColor", "#FFFFFF");
+    svg_tree(icon.svg())
+}
+
+/// Parses a Phosphor SVG with every `currentColor` replaced by white.
+fn svg_tree(svg: &[u8]) -> Option<usvg::Tree> {
+    let svg = std::str::from_utf8(svg).ok()?.replace("currentColor", "#FFFFFF");
     usvg::Tree::from_str(&svg, &usvg::Options::default()).ok()
 }
 
 /// White, premultiplied raster of `icon` at `px`×`px`.
 fn rasterize(icon: Icon, px: u32) -> Option<ColorImage> {
-    let tree = tree(icon)?;
+    rasterize_svg(icon.svg(), px)
+}
+
+/// White, premultiplied raster of a Phosphor SVG at `px`×`px`.
+fn rasterize_svg(svg: &[u8], px: u32) -> Option<ColorImage> {
+    let tree = svg_tree(svg)?;
     let mut pixmap = tiny_skia::Pixmap::new(px, px)?;
     let size = tree.size();
     let scale = px as f32 / size.width().max(size.height());
@@ -271,6 +281,51 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             painter.rect_stroke(dest.shrink(side * 0.2), 2.0, Stroke::new(1.5, color), StrokeKind::Inside);
         }
     }
+}
+
+type SvgCache = HashMap<(&'static str, u32), TextureHandle>;
+
+/// Paints a Phosphor duotone SVG that isn't one of [`Icon`]'s (such as the board icon library) inside `rect`,
+/// tinted with `color`, the same way [`paint`] does. `key` names the SVG in the texture cache.
+pub fn paint_svg(painter: &Painter, rect: Rect, key: &'static str, svg: &'static [u8], color: Color32) {
+    let ppp = painter.pixels_per_point();
+    let side = rect.width().min(rect.height());
+    if side <= 0.0 {
+        return;
+    }
+    let px = ((side * ppp).round() as u32).clamp(1, MAX_PX);
+    let draw_side = px as f32 / ppp;
+    let min = (rect.center() - Vec2::splat(draw_side / 2.0)).round_to_pixels(ppp);
+    let dest = Rect::from_min_size(min, Vec2::splat(draw_side));
+    let ctx = painter.ctx();
+    let cache = ctx.data_mut(|d| d.get_temp_mut_or_default::<Arc<Mutex<SvgCache>>>(Id::unique("fc-svg-cache")).clone());
+    let mut map = cache.lock();
+    let texture = match map.get(&(key, px)) {
+        Some(texture) => Some(texture.clone()),
+        None => rasterize_svg(svg, px).map(|image| {
+            if map.len() >= MAX_CACHED {
+                map.clear();
+            }
+            let texture = ctx.load_texture(format!("svg-{key}-{px}"), image, TextureOptions::LINEAR);
+            map.insert((key, px), texture.clone());
+            texture
+        }),
+    };
+    match texture {
+        Some(texture) => {
+            let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+            painter.image(texture.id(), dest, uv, color);
+        }
+        None => {
+            painter.rect_stroke(dest.shrink(side * 0.2), 2.0, Stroke::new(1.5, color), StrokeKind::Inside);
+        }
+    }
+}
+
+/// Whether a Phosphor SVG parses and rasterizes with a solid layer (for tests of other icon tables).
+#[cfg(test)]
+pub fn svg_rasterizes(svg: &[u8]) -> bool {
+    rasterize_svg(svg, 20).is_some_and(|image| image.pixels.iter().any(|pixel| pixel.a() > 200))
 }
 
 /// Allocates `size`×`size` and paints the icon. Returns the response (for hover/click).

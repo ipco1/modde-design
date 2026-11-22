@@ -195,6 +195,7 @@ pub fn item_plain_text(item: &Item) -> Option<String> {
         | ItemKind::Ellipse
         | ItemKind::Path { .. }
         | ItemKind::BoardRef { .. }
+        | ItemKind::BoardShortcut { .. }
         | ItemKind::File(_)
         | ItemKind::ImageStack(_)
         | ItemKind::Swatch(_)

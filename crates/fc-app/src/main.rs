@@ -28,8 +28,11 @@ mod web;
 use eframe::egui;
 
 fn main() -> eframe::Result {
-    // Optional argument: project folder (default: $FRANKENCANVAS_HOME or ~/Documents/Frankencanvas).
-    let path = std::env::args().nth(1).map(std::path::PathBuf::from);
+    // Optional arguments: project folder (default: $FRANKENCANVAS_HOME or ~/Documents/Frankencanvas), and a board
+    // link (`fc://board/<id>/<slug>` or `--board <id>`) to open.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let board = boards::board_from_args(&args);
+    let path = boards::args_without_link(&args).into_iter().next().map(std::path::PathBuf::from);
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Frankencanvas")
@@ -43,7 +46,11 @@ fn main() -> eframe::Result {
         options,
         Box::new(|cc| {
             theme::apply(&cc.egui_ctx);
-            Ok(Box::new(app::FrankApp::new(path)))
+            let mut app = app::FrankApp::new(path);
+            if let Some(board) = board {
+                app.open_board(board);
+            }
+            Ok(Box::new(app))
         }),
     )
 }

@@ -14,7 +14,7 @@ const PNG_1X1: [u8; 67] = [
     0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
 ];
 
-const ALL_TOOLS: [&str; 111] = [
+const ALL_TOOLS: [&str; 115] = [
     "project_create", "board_create", "board_rename", "board_delete", "board_move", "item_create", "path_create",
     "item_update", "item_transform", "items_move", "item_style", "items_duplicate", "items_delete", "items_reorder",
     "wall_insert", "wall_detach", "link_create", "link_update", "link_delete", "key_set", "key_remove",
@@ -29,6 +29,8 @@ const ALL_TOOLS: [&str; 111] = [
     "items_copy", "items_paste", "items_paste_text", "items_paste_style", "items_synced_copy", "items_unsync",
     // Create next, scale together, same size, find by kind or label.
     "place_next", "place_scale", "place_match_size", "items_find",
+    // Board duplicate, info and icon image.
+    "board_duplicate", "board_info", "board_icon_suggest", "board_icon_upload",
     // Item kinds.
     "page_update", "bookmark_update", "map_update", "file_update", "image_stack_create", "image_stack_split",
     "image_stack_reorder", "image_stack_pull",

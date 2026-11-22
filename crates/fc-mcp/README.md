@@ -116,6 +116,9 @@ It takes the same `mcpServers` block. Live mode needs Unix sockets, so on Window
 | `project_font_create` | Add a project font |
 | `board_update` | Board settings: icon, colour, background, grid, snap, start zoom |
 | `board_move_items` | Drop cards on a board card, or "Move to board": they move with their wall cards and shared links |
+| `board_duplicate` | "Duplicate" in the project tree or a board card's menu: the board and every board inside it |
+| `board_info` | Look at a board card or crumb: icon shown, colour, summary by sort, stable link `fc://board/<id>/<slug>` |
+| `board_icon_suggest`, `board_icon_upload` | The icon picker's lists (by name, per word, initials, search); "Upload image" as the icon |
 | `items_lock` | Lock / unlock items (a locked item can't be moved, resized, rotated or deleted) |
 | `arrange_align` | Align the selection's left, center, right, top, middle or bottom |
 | `page_update`, `bookmark_update`, `map_update`, `file_update`, `swatch_update`, `font_update`, `audio_update` | Edit a page, link card, map, file card, swatch, font card or audio card |

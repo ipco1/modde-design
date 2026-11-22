@@ -79,7 +79,6 @@ pub struct FrankApp {
     pub web: web::WebState,
     #[expect(dead_code, reason = "empty until phase 2 fills the area; its entry reads it")]
     pub dashboard_ui: dashboard::DashboardState,
-    #[expect(dead_code, reason = "empty until phase 2 fills the area; its entry reads it")]
     pub boards_ui: boards::BoardsState,
     pub clipboard_ui: clipboard::ClipboardState,
     #[expect(dead_code, reason = "empty until phase 2 fills the area; its entry reads it")]
