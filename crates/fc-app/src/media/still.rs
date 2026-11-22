@@ -91,12 +91,21 @@ fn decode_raster(path: &Path, max_side: u32) -> Result<(RgbaImage, [u32; 2]), St
     Ok((img.to_rgba8(), natural))
 }
 
+/// The font SVG text falls back to, bundled with the app.
+const SVG_FALLBACK_FONT: &[u8] = crate::theme::INTER_REGULAR;
+const SVG_FALLBACK_FAMILY: &str = "Inter";
+
 /// System fonts for text in SVGs, loaded once on the first SVG (on a worker; it takes ~100 ms).
 fn svg_fonts() -> Arc<usvg::fontdb::Database> {
     static FONTS: OnceLock<Arc<usvg::fontdb::Database>> = OnceLock::new();
     let fonts = FONTS.get_or_init(|| {
         let mut fonts = usvg::fontdb::Database::new();
         fonts.load_system_fonts();
+        // The generic families map to Inter, which ships with the app, so text shows even on a system without
+        // the defaults fontdb expects (Arial, Times New Roman).
+        fonts.load_font_data(SVG_FALLBACK_FONT.to_vec());
+        fonts.set_sans_serif_family(SVG_FALLBACK_FAMILY);
+        fonts.set_serif_family(SVG_FALLBACK_FAMILY);
         Arc::new(fonts)
     });
     Arc::clone(fonts)
@@ -108,6 +117,7 @@ fn parse_svg(path: &Path) -> Result<usvg::Tree, String> {
     let data = std::fs::read(path).map_err(|e| e.to_string())?;
     let options = usvg::Options {
         resources_dir: None,
+        font_family: SVG_FALLBACK_FAMILY.to_owned(),
         fontdb: svg_fonts(),
         image_href_resolver: usvg::ImageHrefResolver {
             resolve_data: usvg::ImageHrefResolver::default_data_resolver(),

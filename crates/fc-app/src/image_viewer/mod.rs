@@ -37,8 +37,10 @@ const BACKDROP: Color32 = Color32::from_rgba_premultiplied(10, 10, 12, 235);
 const CROP_SHADE: Color32 = Color32::from_rgba_premultiplied(0, 0, 0, 150);
 /// Space around the picture and between the bars and the window edge (points).
 const MARGIN: f32 = 24.0;
-/// Height of the top and bottom bars (points).
-const BAR_HEIGHT: f32 = 48.0;
+/// Height of the top and bottom bars, with the island's margins (points): a 36 pt button row inside.
+const BAR_HEIGHT: f32 = 72.0;
+/// The previous and next buttons of a stack (points).
+const ARROW_SIDE: f32 = 48.0;
 /// Icon size in the bars (points).
 const ICON_SIZE: f32 = 16.0;
 /// How far the viewer zooms in, from the fitted size.
@@ -267,11 +269,17 @@ fn draw(app: &mut FrankApp, ctx: &egui::Context, viewer: &mut Viewer, shown: &Sh
         .order(egui::Order::Foreground)
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
+            // Above the toolbar and the breadcrumb, which live in the same order.
+            ui.ctx().move_to_top(ui.layer_id());
             let (rect, backdrop) = ui.allocate_exact_size(screen.size(), Sense::click_and_drag());
             ui.painter().rect_filled(rect, 0.0, BACKDROP);
+            // The bars come first, so they take the clicks over the backdrop; the picture goes between them.
+            let (stays_open, top) = top_bar(app, ui, rect, viewer, shown);
+            is_open &= stays_open;
+            let bottom = bottom_bar(app, ui, rect, viewer, shown).map_or(rect.max.y - MARGIN, |bar| bar.top());
             let stage = Rect::from_min_max(
-                rect.min + vec2(MARGIN, BAR_HEIGHT + MARGIN * 1.5),
-                rect.max - vec2(MARGIN, BAR_HEIGHT + MARGIN * 1.5),
+                pos2(rect.min.x + MARGIN, top.bottom() + MARGIN * 0.5),
+                pos2(rect.max.x - MARGIN, bottom - MARGIN * 0.5),
             );
             let picture_rect = match (viewer.mode, viewer.crop.is_some()) {
                 (Mode::Grid, _) => {
@@ -286,8 +294,6 @@ fn draw(app: &mut FrankApp, ctx: &egui::Context, viewer: &mut Viewer, shown: &Sh
             if clicked_backdrop && viewer.crop.is_none() && viewer.mode == Mode::Single {
                 is_open = false;
             }
-            is_open &= top_bar(app, ui, rect, viewer, shown);
-            bottom_bar(app, ui, rect, viewer, shown);
         });
     is_open
 }
@@ -414,7 +420,7 @@ fn stack_arrows(ui: &mut egui::Ui, stage: Rect, viewer: &mut Viewer, shown: &Sho
     let count = shown.count;
     for (icon, step, x) in [(Icon::CaretLeft, count - 1, stage.left()), (Icon::CaretRight, 1, stage.right())] {
         let center = pos2(x, stage.center().y);
-        let rect = Rect::from_center_size(center, Vec2::splat(BAR_HEIGHT));
+        let rect = Rect::from_center_size(center, Vec2::splat(ARROW_SIDE));
         let response = ui.put(rect, |ui: &mut egui::Ui| {
             egui::Frame::new().fill(theme::ISLAND).corner_radius(8.0).show(ui, |ui| icons::icon_button(ui, icon, ICON_SIZE, false)).inner
         });
@@ -450,7 +456,11 @@ fn grid(app: &mut FrankApp, ui: &mut egui::Ui, stage: Rect, viewer: &mut Viewer)
                                 let uv = crate::canvas::cards::media::crop_uv(size, crop, rect.size());
                                 ui.painter().image(texture, rect, uv, Color32::WHITE);
                             }
-                            MediaFrame::Loading | MediaFrame::Failed(_) => {
+                            MediaFrame::Loading => {
+                                ui.painter().rect_filled(rect, 8.0, Color32::from_white_alpha(20));
+                                ui.ctx().request_repaint();
+                            }
+                            MediaFrame::Failed(_) => {
                                 ui.painter().rect_filled(rect, 8.0, Color32::from_white_alpha(20));
                             }
                         }
@@ -566,17 +576,22 @@ fn apply_crop(app: &mut FrankApp, viewer: &mut Viewer) {
     let _ = app.dispatch(Command::Image(ImageCommand::Crop(command)));
 }
 
-/// Name, position in a stack, zoom, actions and Close. Returns `false` when Close was clicked.
-fn top_bar(app: &mut FrankApp, ui: &mut egui::Ui, screen: Rect, viewer: &mut Viewer, shown: &Shown) -> bool {
-    let bar = Rect::from_min_size(screen.min + Vec2::splat(MARGIN), vec2(screen.width() - MARGIN * 2.0, BAR_HEIGHT));
+/// Name, position in a stack, zoom, actions and Close. Returns `false` when Close was clicked, and where the bar
+/// is.
+fn top_bar(app: &mut FrankApp, ui: &mut egui::Ui, screen: Rect, viewer: &mut Viewer, shown: &Shown) -> (bool, Rect) {
+    let bar = Rect::from_min_size(screen.min + vec2(MARGIN, MARGIN * 0.5), vec2(screen.width() - MARGIN * 2.0, BAR_HEIGHT));
     let mut is_open = true;
-    ui.scope_builder(egui::UiBuilder::new().max_rect(bar), |ui| {
+    let placed = ui.scope_builder(egui::UiBuilder::new().max_rect(bar), |ui| {
         theme::island_frame().show(ui, |ui| {
-            ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 let title = if shown.name.is_empty() { "Image" } else { shown.name.as_str() };
                 ui.label(egui::RichText::new(title).font(theme::medium(14.0)).color(theme::TEXT));
                 if shown.is_stack {
-                    ui.label(egui::RichText::new(format!("{} / {}", viewer.target.index + 1, shown.count)).color(theme::TEXT_2));
+                    let position = match viewer.mode {
+                        Mode::Grid => format!("{} images", shown.count),
+                        Mode::Single => format!("{} / {}", viewer.target.index + 1, shown.count),
+                    };
+                    ui.label(egui::RichText::new(position).color(theme::TEXT_2));
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if button(ui, Icon::X, "Close (Esc)") {
@@ -587,7 +602,7 @@ fn top_bar(app: &mut FrankApp, ui: &mut egui::Ui, screen: Rect, viewer: &mut Vie
             });
         });
     });
-    is_open
+    (is_open, placed.response.rect)
 }
 
 /// The action buttons, right to left.
@@ -648,18 +663,18 @@ fn button(ui: &mut egui::Ui, icon: Icon, tooltip: &str) -> bool {
     icons::icon_button(ui, icon, ICON_SIZE, false).on_hover_text(tooltip).clicked()
 }
 
-/// The caption and the credit, or the crop tool's ratios and buttons.
-fn bottom_bar(app: &mut FrankApp, ui: &mut egui::Ui, screen: Rect, viewer: &mut Viewer, shown: &Shown) {
+/// The caption and the credit, or the crop tool's ratios and buttons. Returns where the bar is, if it shows.
+fn bottom_bar(app: &mut FrankApp, ui: &mut egui::Ui, screen: Rect, viewer: &mut Viewer, shown: &Shown) -> Option<Rect> {
     let credit = shown.edits.as_ref().and_then(|edits| edits.origin.clone());
     let has_text = !shown.caption.is_empty() || credit.is_some();
     if viewer.crop.is_none() && !has_text {
-        return;
+        return None;
     }
     let bar = Rect::from_min_size(
-        pos2(screen.min.x + MARGIN, screen.max.y - MARGIN - BAR_HEIGHT),
+        pos2(screen.min.x + MARGIN, screen.max.y - MARGIN * 0.5 - BAR_HEIGHT),
         vec2(screen.width() - MARGIN * 2.0, BAR_HEIGHT),
     );
-    ui.scope_builder(egui::UiBuilder::new().max_rect(bar), |ui| {
+    let placed = ui.scope_builder(egui::UiBuilder::new().max_rect(bar), |ui| {
         theme::island_frame().show(ui, |ui| {
             ui.horizontal(|ui| {
                 if viewer.crop.is_some() {
@@ -683,6 +698,7 @@ fn bottom_bar(app: &mut FrankApp, ui: &mut egui::Ui, screen: Rect, viewer: &mut 
             });
         });
     });
+    Some(placed.response.rect)
 }
 
 /// Free, Original, the preset ratios, then Reset, Cancel and Apply.

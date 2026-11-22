@@ -110,7 +110,11 @@ fn thumbnail(app: &mut FrankApp, ui: &mut egui::Ui, image: &GalleryImage) -> egu
         MediaFrame::Ready { texture, size } => {
             painter.image(texture, rect, crop_uv(size, Crop::FULL, rect.size()), Color32::WHITE);
         }
-        MediaFrame::Loading | MediaFrame::Failed(_) => {
+        MediaFrame::Loading => {
+            painter.rect_filled(rect, 4.0, theme::LINE);
+            ui.ctx().request_repaint();
+        }
+        MediaFrame::Failed(_) => {
             painter.rect_filled(rect, 4.0, theme::LINE);
         }
     }
