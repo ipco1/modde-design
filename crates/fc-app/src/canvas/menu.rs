@@ -32,6 +32,8 @@ pub type SelectionSection = fn(&mut FrankApp, &mut egui::Ui) -> ControlFlow<()>;
 const SELECTION_SECTIONS: &[SelectionSection] = &[
     open_board,
     crate::boards::menu_section,
+    crate::page_editor::selection_section,
+    cards::comment_selection_section,
     clipboard_entries,
     super::selection_menu::create_next,
     move_to_board,

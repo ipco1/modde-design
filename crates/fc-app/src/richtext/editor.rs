@@ -75,7 +75,6 @@ pub struct EditorOutput {
     /// The source changed this frame (typing, a shortcut, a paste).
     pub changed: bool,
     /// Height of the text in world units, for cards whose height follows their text (DR5.1.2).
-    #[expect(dead_code, reason = "cards measure their text themselves; for editors outside the canvas")]
     pub height: f32,
 }
 

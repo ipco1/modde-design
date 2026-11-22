@@ -14,7 +14,7 @@ const PNG_1X1: [u8; 67] = [
     0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
 ];
 
-const ALL_TOOLS: [&str; 125] = [
+const ALL_TOOLS: [&str; 128] = [
     "project_create", "board_create", "board_rename", "board_delete", "board_move", "item_create", "path_create",
     "item_update", "item_transform", "items_move", "item_style", "items_duplicate", "items_delete", "items_reorder",
     "wall_insert", "wall_detach", "link_create", "link_update", "link_delete", "key_set", "key_remove",
@@ -54,6 +54,8 @@ const ALL_TOOLS: [&str; 125] = [
     "rich_text_check_toggle", "rich_text_fold_toggle", "rich_text_read",
     // Files, video frames.
     "file_import", "file_export", "video_frame_grab",
+    // Page editor reads and the live editor.
+    "page_read", "page_export", "page_open",
 ];
 
 struct T {

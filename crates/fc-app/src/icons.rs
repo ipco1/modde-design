@@ -100,6 +100,10 @@ pub enum Icon {
     MusicNotes,
     Repeat,
     Camera,
+    ChatCircle,
+    ArrowsOut,
+    ArrowsIn,
+    CheckCircle,
 }
 
 macro_rules! icon_table {
@@ -205,6 +209,10 @@ icon_table! {
     MusicNotes => "music-notes",
     Repeat => "repeat",
     Camera => "camera",
+    ChatCircle => "chat-circle",
+    ArrowsOut => "arrows-out",
+    ArrowsIn => "arrows-in",
+    CheckCircle => "check-circle",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).

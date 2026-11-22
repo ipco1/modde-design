@@ -208,10 +208,11 @@ fn show_rich(app: &mut FrankApp, ui: &mut egui::Ui, rect: Rect, id: Id, field: F
 }
 
 /// The choices the `@`, `/` and link lists offer: the workspace's people and boards, the open board's items.
-struct ProjectChoices<'a> {
-    ws: &'a Workspace,
-    doc: &'a Document,
-    board: BoardId,
+pub struct ProjectChoices<'a> {
+    pub ws: &'a Workspace,
+    /// The board whose items are offered (its newest document).
+    pub doc: &'a Document,
+    pub board: BoardId,
 }
 
 impl CompletionSource for ProjectChoices<'_> {

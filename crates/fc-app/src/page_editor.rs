@@ -1,14 +1,915 @@
-//! The large page editor (DR5.3): a page card opens its whole text here, edited with `richtext::RichEditor`.
+//! The large page editor (DR5.3.3): one page's title and whole text, edited with `richtext::editor::RichEditor`,
+//! docked on the right of the canvas or full screen. Beside the text, three tabs: the outline from the headings
+//! (DR5.3.4, click to jump), the page's side notes (DR5.3.5) and the writing analysis (DR5.3.6). The header copies
+//! the page's link (`fc://item/<board>/<item>`), exports it (DR5.3.7), picks a cover from the board's images and
+//! switches the layout.
 //!
-//! [`show`] is called once per frame after the canvas and panels, so the editor draws over the board. Today it
-//! draws nothing. Changes go through `Command::Page` (`fc_core::kinds::page`).
+//! Opening: `open` (the "New page" entry, the menu, a followed `fc://item` link to a page), `request_open` (cards
+//! and the inspector, which can't reach the app: the request waits in egui's memory and [`show`] picks it up the
+//! same frame), and `apply_view` (`page_open` over MCP live mode).
+//!
+//! [`show`] is called once per frame after the canvas and panels, so the editor draws over the board. The editor
+//! edits buffers and sends one `PageUpdate` per change (MCP parity). A buffer whose widget doesn't have the
+//! keyboard is reloaded from the page when they differ, so an agent's or an undo's change shows up.
 
 use crate::app::FrankApp;
-use eframe::egui;
+use crate::canvas::cards::word_label;
+use crate::canvas::{self, BarFrame, ProjectChoices};
+use crate::icons::{self, Icon};
+use crate::media::{MediaCache, MediaFrame};
+use crate::richtext::editor::RichEditor;
+use crate::richtext::popup;
+use crate::richtext::layout::{LayoutParams, Mode, layout};
+use crate::richtext::look::RichLook;
+use crate::theme;
+use eframe::egui::text::{CCursor, CCursorRange};
+use eframe::egui::text_edit::TextEditState;
+use eframe::egui::{self, Align, Layout, Rect, RichText, Vec2, vec2};
+use fc_core::kinds::page::analysis::{self, WarningLevel, WritingAnalysis};
+use fc_core::kinds::page::export::{self, ExportFormat};
+use fc_core::kinds::page::{self, OutlineEntry, Page, PageCommand, PageEditorLayout, PageOpen, PageUpdate};
+use fc_core::{BoardId, Command, Document, Id, ItemKind, MediaKind, Workspace};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::ops::ControlFlow;
+use std::path::PathBuf;
+use std::thread::JoinHandle;
 
-/// What the page editor remembers between frames (the open page, its scroll position).
+/// Width of the docked editor (points). It takes at most `DOCKED_MAX_SHARE` of the canvas.
+const DOCKED_WIDTH: f32 = 640.0;
+const DOCKED_MAX_SHARE: f32 = 0.7;
+/// Space between the editor and the window or canvas edges (points).
+const EDGE_MARGIN: f32 = 8.0;
+/// Inner padding of the editor (points).
+const PADDING: f32 = 24.0;
+const FRAME_STROKE: f32 = 1.0;
+const TITLE_SIZE: f32 = 22.0;
+/// Body text size in the editor (points at 100 %): larger than a card's, for reading long text.
+const BODY_SIZE: f32 = 16.0;
+const SIDE_WIDTH: f32 = 220.0;
+/// Space between the text and the side tabs (points).
+const COLUMN_GAP: f32 = 24.0;
+/// Full screen keeps the text to a readable line length (points).
+const TEXT_MAX_WIDTH: f32 = 720.0;
+const COVER_HEIGHT: f32 = 120.0;
+/// A jump leaves this much room above the heading (points).
+const JUMP_MARGIN: f32 = 24.0;
+const ICON_SIZE: f32 = 20.0;
+const SMALL_TEXT: f32 = 12.0;
+/// Height of the text toolbar before it has been drawn once (one row of buttons and its padding, points).
+const FORMAT_BAR_FALLBACK_HEIGHT: f32 = 36.0;
+/// The cover menu scrolls past this height (points).
+const COVER_MENU_MAX_HEIGHT: f32 = 240.0;
+const UNTITLED: &str = "Untitled page";
+
+/// What the page editor remembers between frames.
 #[derive(Debug, Default)]
-pub struct PageEditorState {}
+pub struct PageEditorState {
+    open: Option<OpenPage>,
+    layout: PageEditorLayout,
+    tab: SideTab,
+    is_side_hidden: bool,
+    buffers: Buffers,
+    /// Byte offset in the text to scroll to and put the caret at, on the next frame.
+    jump_to: Option<usize>,
+    /// The analysis of the text it was computed from (by hash), so it reruns only when the text changes.
+    analysis: Option<(u64, WritingAnalysis)>,
+    outline: Option<(u64, Vec<OutlineEntry>)>,
+    /// A file being written by an export (off the UI thread).
+    export_job: Option<JoinHandle<Result<PathBuf, String>>>,
+}
 
-/// Draws the open page. Nothing yet.
-pub fn show(_app: &mut FrankApp, _ctx: &egui::Context) {}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct OpenPage {
+    board: BoardId,
+    item: Id,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum SideTab {
+    #[default]
+    Outline,
+    Notes,
+    Analysis,
+}
+
+/// The texts being edited, and which page they were loaded from.
+#[derive(Debug, Default)]
+struct Buffers {
+    page: Option<OpenPage>,
+    title: String,
+    content: String,
+    side_notes: String,
+}
+
+/// What the editor's widgets ask for this frame, done after drawing.
+#[derive(Default)]
+struct Changes {
+    commands: Vec<Command>,
+    status: Option<String>,
+    is_closed: bool,
+}
+
+/// Draws the open page, if any. Called once per frame.
+pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
+    if let Some(requested) = take_request(ctx) {
+        open(app, requested.board, requested.item);
+    }
+    poll_export(app);
+    let Some(open_page) = app.page_editor_ui.open else { return };
+    let mut state = std::mem::take(&mut app.page_editor_ui);
+    let mut changes = Changes::default();
+    let rect = editor_rect(ctx, app.canvas.rect, state.layout);
+    let doc = board_doc(&app.ws, &app.doc, app.current, open_page.board);
+    match doc.and_then(|doc| Some((doc, page_in(doc, open_page.item)?))) {
+        Some((doc, page)) => {
+            let shown = Shown { page, doc, ws: &app.ws, open: open_page };
+            draw(ctx, &mut state, &mut app.media, &shown, rect, &mut changes);
+        }
+        None => changes.is_closed = true,
+    }
+    if changes.is_closed {
+        state.open = None;
+        state.buffers = Buffers::default();
+    }
+    app.page_editor_ui = state;
+    if let Some(status) = changes.status {
+        app.status = status;
+    }
+    for cmd in changes.commands {
+        // A refusal goes to the status line (`FrankApp::dispatch`); the editor keeps its buffer.
+        let _ = app.dispatch(cmd);
+    }
+}
+
+/// Opens page `item` of `board` in the editor. Does nothing if it isn't a page, so a followed internal link calls it
+/// for any item: a link to a page opens the page (its own address, DR5.3.3).
+pub fn open(app: &mut FrankApp, board: BoardId, item: Id) {
+    let open_page = OpenPage { board, item };
+    let doc = board_doc(&app.ws, &app.doc, app.current, board);
+    if doc.and_then(|doc| page_in(doc, item)).is_none() {
+        return;
+    }
+    let state = &mut app.page_editor_ui;
+    if state.open != Some(open_page) {
+        state.buffers = Buffers::default();
+        state.jump_to = None;
+    }
+    state.open = Some(open_page);
+}
+
+/// Asks [`show`] to open a page this frame, from code that can't reach the app (a card, the inspector).
+pub fn request_open(ctx: &egui::Context, board: BoardId, item: Id) {
+    ctx.data_mut(|data| data.insert_temp(request_id(), OpenPage { board, item }));
+}
+
+/// `page_open` over MCP live mode: opens a page (opening its board first) or closes the editor.
+pub fn apply_view(app: &mut FrankApp, request: PageOpen) -> Result<(), String> {
+    if app.ws.board(request.board).is_none() {
+        return Err(format!("board {} does not exist", request.board));
+    }
+    if let Some(layout) = request.layout {
+        app.page_editor_ui.layout = layout;
+    }
+    let Some(item) = request.item else {
+        app.page_editor_ui.open = None;
+        return Ok(());
+    };
+    app.open_board(request.board);
+    match app.doc.item(item).map(|found| &found.kind) {
+        Some(ItemKind::Page(_)) => {
+            open(app, request.board, item);
+            Ok(())
+        }
+        Some(other) => Err(format!("item {item} is a {}, not a page", other.label())),
+        None => Err(format!("item {item} does not exist on board {}", request.board)),
+    }
+}
+
+/// The selection menu's "Open page", for one selected page card.
+pub fn selection_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
+    let Some(id) = app.sel.single() else { return ControlFlow::Continue(()) };
+    if !matches!(app.doc.item(id).map(|item| &item.kind), Some(ItemKind::Page(_))) {
+        return ControlFlow::Continue(());
+    }
+    if ui.button("Open page").clicked() {
+        open(app, app.current, id);
+        ui.close();
+    }
+    ControlFlow::Continue(())
+}
+
+fn request_id() -> egui::Id {
+    egui::Id::unique("fc-page-editor-request")
+}
+
+fn take_request(ctx: &egui::Context) -> Option<OpenPage> {
+    ctx.data_mut(|data| data.remove_temp::<OpenPage>(request_id()))
+}
+
+/// The board's document: the open one when it is the current board (`ws` holds a stale copy of that one).
+fn board_doc<'a>(ws: &'a Workspace, doc: &'a Document, current: BoardId, board: BoardId) -> Option<&'a Document> {
+    if board == current { Some(doc) } else { ws.board(board).map(|found| &found.doc) }
+}
+
+fn page_in(doc: &Document, item: Id) -> Option<&Page> {
+    match &doc.item(item)?.kind {
+        ItemKind::Page(page) => Some(page),
+        _ => None,
+    }
+}
+
+/// The page on screen, the board it is on, and where it is.
+struct Shown<'a> {
+    page: &'a Page,
+    /// The page's board (its newest document).
+    doc: &'a Document,
+    /// For the `@`, `/` and link lists, and the project's colours in the text toolbar.
+    ws: &'a Workspace,
+    open: OpenPage,
+}
+
+fn poll_export(app: &mut FrankApp) {
+    let state = &mut app.page_editor_ui;
+    if !state.export_job.as_ref().is_some_and(JoinHandle::is_finished) {
+        return;
+    }
+    let Some(job) = state.export_job.take() else { return };
+    app.status = match job.join() {
+        Ok(Ok(path)) => format!("Exported to {}", path.display()),
+        Ok(Err(error)) => format!("Export failed: {error}"),
+        Err(_) => "Export failed".to_owned(),
+    };
+}
+
+/// Where the editor goes: the right of the canvas, or the whole window.
+fn editor_rect(ctx: &egui::Context, canvas: Rect, layout: PageEditorLayout) -> Rect {
+    match layout {
+        PageEditorLayout::FullScreen => ctx.content_rect().shrink(EDGE_MARGIN),
+        PageEditorLayout::Docked => {
+            let width = DOCKED_WIDTH.min(canvas.width() * DOCKED_MAX_SHARE);
+            let min = egui::pos2(canvas.max.x - width - EDGE_MARGIN, canvas.min.y + EDGE_MARGIN);
+            Rect::from_min_max(min, canvas.max - Vec2::splat(EDGE_MARGIN))
+        }
+    }
+}
+
+fn draw(
+    ctx: &egui::Context,
+    state: &mut PageEditorState,
+    media: &mut MediaCache,
+    shown: &Shown<'_>,
+    rect: Rect,
+    changes: &mut Changes,
+) {
+    let ids = EditorIds::new(shown.open);
+    sync_buffers(ctx, &mut state.buffers, shown.page, shown.open, &ids);
+    let frame = egui::Frame::new()
+        .fill(theme::ISLAND)
+        .corner_radius(12)
+        .stroke(egui::Stroke::new(FRAME_STROKE, theme::LINE))
+        .shadow(egui::Shadow { offset: [0, 4], blur: 16, spread: 0, color: egui::Color32::from_black_alpha(25) })
+        .inner_margin(egui::Margin::same(PADDING as i8));
+    // Egui sizes a new area in a first pass without a width limit and keeps that size, so the widgets inside take
+    // their widths from `inner_size`, never from `ui.available_width()`. The frame's stroke is part of its size.
+    let inner_size = rect.size() - Vec2::splat((PADDING + FRAME_STROKE) * 2.0);
+    let layer = egui::LayerId::new(egui::Order::Foreground, area_id());
+    egui::Area::new(layer.id)
+        .order(layer.order)
+        .fixed_pos(rect.min)
+        .default_size(rect.size())
+        .show(ctx, |ui| {
+            frame.show(ui, |ui| {
+                ui.set_min_size(inner_size);
+                ui.set_max_size(inner_size);
+                header(ui, state, shown, &ids, changes);
+                if let Some(cover) = &shown.page.cover {
+                    paint_cover(ui, media, cover);
+                }
+                ui.add_space(12.0);
+                body(ui, state, shown, &ids, inner_size.x, changes);
+            });
+        });
+    stack_above_the_board_islands(ctx, layer, &ids);
+}
+
+fn area_id() -> egui::Id {
+    egui::Id::unique("fc-page-editor")
+}
+
+/// Keeps the editor above the islands that float over the board (toolbar, breadcrumb, zoom, minimap, all
+/// `Foreground`), with its own text toolbar and `@` `/` `:` popups above it.
+fn stack_above_the_board_islands(ctx: &egui::Context, editor: egui::LayerId, ids: &EditorIds) {
+    ctx.move_to_top(editor);
+    let own_layers = [canvas::format_bar_layer(ids.content), popup::layer(ids.content), popup::layer(ids.side_notes)];
+    for layer in own_layers {
+        ctx.set_sublayer(editor, layer);
+    }
+}
+
+/// The ids of the editor's text widgets, per page (focus and caret live in egui's memory under them).
+struct EditorIds {
+    title: egui::Id,
+    content: egui::Id,
+    side_notes: egui::Id,
+    scroll: egui::Id,
+}
+
+impl EditorIds {
+    fn new(open: OpenPage) -> Self {
+        let base = egui::Id::unique(("fc-page-editor", open.board, open.item));
+        EditorIds {
+            title: base.with("title"),
+            content: base.with("content"),
+            side_notes: base.with("notes"),
+            scroll: base.with("scroll"),
+        }
+    }
+}
+
+/// Loads the buffers from the page when another page opens, and reloads a buffer whose widget doesn't have the
+/// keyboard when the page changed under it.
+fn sync_buffers(ctx: &egui::Context, buffers: &mut Buffers, page: &Page, open: OpenPage, ids: &EditorIds) {
+    let is_new_page = buffers.page != Some(open);
+    let has_focus = |id: egui::Id| ctx.memory(|memory| memory.has_focus(id));
+    let pairs = [
+        (&mut buffers.title, &page.title, ids.title),
+        (&mut buffers.content, &page.content, ids.content),
+        (&mut buffers.side_notes, &page.side_notes, ids.side_notes),
+    ];
+    for (buffer, current, id) in pairs {
+        if is_new_page || (!has_focus(id) && buffer != current) {
+            buffer.clone_from(current);
+        }
+    }
+    buffers.page = Some(open);
+}
+
+fn update(open: OpenPage) -> PageUpdate {
+    PageUpdate { board: open.board, item: open.item, ..Default::default() }
+}
+
+fn page_command(update: PageUpdate) -> Command {
+    Command::Page(PageCommand::Update(update))
+}
+
+/// Icon, title, and the buttons: copy link, page options, export, side panel, layout, close. Escape closes the
+/// editor when no text field has the keyboard (the first Escape leaves the text).
+fn header(ui: &mut egui::Ui, state: &mut PageEditorState, shown: &Shown<'_>, ids: &EditorIds, changes: &mut Changes) {
+    let open = shown.open;
+    // Any focused widget counts (an inspector field too): Escape first leaves it.
+    let is_typing = ui.ctx().memory(|memory| memory.focused().is_some());
+    if !is_typing && ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+        changes.is_closed = true;
+    }
+    ui.horizontal(|ui| {
+        icons::icon(ui, Icon::FileText, ICON_SIZE, theme::TEXT_2);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if icons::icon_button(ui, Icon::X, ICON_SIZE, false).on_hover_text("Close").clicked() {
+                changes.is_closed = true;
+            }
+            layout_button(ui, state);
+            side_panel_button(ui, state);
+            export_button(ui, state, shown.page, changes);
+            options_button(ui, shown, changes);
+            let link = icons::icon_button(ui, Icon::Link, ICON_SIZE, false).on_hover_text("Copy the page's link");
+            if link.clicked() {
+                ui.ctx().copy_text(page::page_link(open.board, open.item));
+                changes.status = Some("Copied the page's link; paste it in any text to link here".to_owned());
+            }
+            let title = egui::TextEdit::singleline(&mut state.buffers.title)
+                .id(ids.title)
+                .frame(egui::Frame::NONE)
+                .font(theme::semibold(TITLE_SIZE))
+                .text_color(theme::TEXT)
+                .hint_text(UNTITLED)
+                .desired_width(ui.available_width());
+            let response = ui.add(title);
+            if response.changed() && !state.buffers.title.contains('\n') {
+                let title = Some(state.buffers.title.clone());
+                changes.commands.push(page_command(PageUpdate { title, ..update(open) }));
+            }
+            if response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
+                ui.memory_mut(|memory| memory.request_focus(ids.content));
+            }
+        });
+    });
+}
+
+fn layout_button(ui: &mut egui::Ui, state: &mut PageEditorState) {
+    let (icon, hint, next) = match state.layout {
+        PageEditorLayout::Docked => (Icon::ArrowsOut, "Full screen", PageEditorLayout::FullScreen),
+        PageEditorLayout::FullScreen => (Icon::ArrowsIn, "Dock beside the board", PageEditorLayout::Docked),
+    };
+    if icons::icon_button(ui, icon, ICON_SIZE, false).on_hover_text(hint).clicked() {
+        state.layout = next;
+    }
+}
+
+/// Shows or hides the Outline, Notes and Analysis tabs beside the text.
+fn side_panel_button(ui: &mut egui::Ui, state: &mut PageEditorState) {
+    let hint = if state.is_side_hidden { "Show outline, notes and analysis" } else { "Hide the side panel" };
+    let button = icons::icon_button(ui, Icon::SidebarSimple, ICON_SIZE, !state.is_side_hidden).on_hover_text(hint);
+    if button.clicked() {
+        state.is_side_hidden = !state.is_side_hidden;
+    }
+}
+
+/// Export menu: save as a file (written off the UI thread) or copy, in Markdown or plain text.
+fn export_button(ui: &mut egui::Ui, state: &mut PageEditorState, page: &Page, changes: &mut Changes) {
+    let button = icons::icon_button(ui, Icon::Export, ICON_SIZE, false).on_hover_text("Export");
+    egui::Popup::menu(&button).show(|ui| {
+        for (format, name) in [(ExportFormat::Markdown, "Markdown"), (ExportFormat::PlainText, "plain text")] {
+            if ui.button(format!("Save as {name}…")).clicked() {
+                start_export(state, page, format, changes);
+                ui.close();
+            }
+            if ui.button(format!("Copy as {name}")).clicked() {
+                ui.ctx().copy_text(export::export(page, format));
+                changes.status = Some(format!("Copied the page as {name}"));
+                ui.close();
+            }
+        }
+        // ponytail: PDF and Word come with the export system (DR14); shown disabled so the menu says where they go.
+        ui.add_enabled(false, egui::Button::new("PDF and Word (later)"));
+    });
+}
+
+fn start_export(state: &mut PageEditorState, page: &Page, format: ExportFormat, changes: &mut Changes) {
+    if state.export_job.is_some() {
+        changes.status = Some("An export is still being written".to_owned());
+        return;
+    }
+    // ponytail: blocking dialog, like the media picker in import.rs; move both to rfd's async dialog together.
+    let picked = rfd::FileDialog::new()
+        .set_file_name(export::file_name(page, format))
+        .add_filter(format.extension(), &[format.extension()])
+        .save_file();
+    let Some(path) = picked else { return };
+    let text = export::export(page, format);
+    state.export_job = Some(std::thread::spawn(move || {
+        std::fs::write(&path, text).map_err(|error| error.to_string())?;
+        Ok(path)
+    }));
+}
+
+/// Page options: the card's preview, and the cover from the images on the page's board.
+fn options_button(ui: &mut egui::Ui, shown: &Shown<'_>, changes: &mut Changes) {
+    let (page, open) = (shown.page, shown.open);
+    let button = icons::icon_button(ui, Icon::DotsThree, ICON_SIZE, false).on_hover_text("Page options");
+    egui::Popup::menu(&button).show(|ui| {
+        let mut shows_preview = page.shows_preview;
+        if ui.checkbox(&mut shows_preview, "Show the start of the text on the card").changed() {
+            changes.commands.push(page_command(PageUpdate { shows_preview: Some(shows_preview), ..update(open) }));
+        }
+        ui.separator();
+        if page.cover.is_some() && ui.button("Remove cover").clicked() {
+            changes.commands.push(page_command(PageUpdate { cover: Some(None), ..update(open) }));
+            ui.close();
+        }
+        hint(ui, "Cover from the board's images:");
+        cover_choices(ui, shown, changes);
+    });
+}
+
+/// Covers to pick from: the images on the page's board, by caption or name. Listed only while the menu is open.
+// ponytail: images only from the page's board; a project-wide asset gallery (DR5.5) would list every image.
+fn cover_choices(ui: &mut egui::Ui, shown: &Shown<'_>, changes: &mut Changes) {
+    let mut count = 0;
+    egui::ScrollArea::vertical().max_height(COVER_MENU_MAX_HEIGHT).show(ui, |ui| {
+        for item in &shown.doc.items {
+            let ItemKind::Media { asset, media: MediaKind::Image } = &item.kind else { continue };
+            count += 1;
+            let label = cover_label(&item.caption, &item.name, count);
+            let is_current = shown.page.cover.as_deref() == Some(asset.as_str());
+            if ui.selectable_label(is_current, label).clicked() {
+                let cover = Some(Some(asset.clone()));
+                changes.commands.push(page_command(PageUpdate { cover, ..update(shown.open) }));
+                ui.close();
+            }
+        }
+    });
+    if count == 0 {
+        hint(ui, "No images on this board");
+    }
+}
+
+fn cover_label(caption: &str, name: &str, number: usize) -> String {
+    if !caption.trim().is_empty() {
+        return caption.to_owned();
+    }
+    if !name.trim().is_empty() {
+        return name.to_owned();
+    }
+    format!("Image {number}")
+}
+
+/// The cover across the top of the editor, cropped to fill.
+fn paint_cover(ui: &mut egui::Ui, media: &mut MediaCache, asset: &str) {
+    ui.add_space(12.0);
+    let size = vec2(ui.available_width(), COVER_HEIGHT);
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let display_px = rect.width() * ui.ctx().pixels_per_point();
+    let frame = media.frame_sized(ui.ctx(), asset, MediaKind::Image, false, false, display_px);
+    match frame {
+        MediaFrame::Ready { texture, size } => {
+            let uv = crate::canvas::cover_uv(size, rect.size());
+            let shape = egui::epaint::RectShape::filled(rect, 8, egui::Color32::WHITE).with_texture(texture, uv);
+            ui.painter().add(shape);
+        }
+        MediaFrame::Loading => {
+            ui.painter().rect_filled(rect, 8, theme::LINE);
+            ui.ctx().request_repaint();
+        }
+        MediaFrame::Failed(_) => {
+            ui.painter().rect_filled(rect, 8, theme::LINE);
+        }
+    }
+}
+
+/// The text, and the side tabs next to it.
+/// `total` is the width inside the editor's padding (points).
+fn body(
+    ui: &mut egui::Ui,
+    state: &mut PageEditorState,
+    shown: &Shown<'_>,
+    ids: &EditorIds,
+    total: f32,
+    changes: &mut Changes,
+) {
+    let side_width = if state.is_side_hidden { 0.0 } else { SIDE_WIDTH.min(total * 0.4) };
+    let gap = if state.is_side_hidden { 0.0 } else { COLUMN_GAP };
+    let column_width = (total - side_width - gap).max(1.0);
+    let height = ui.available_height();
+    let item_spacing = ui.spacing().item_spacing;
+    ui.horizontal_top(|ui| {
+        // The columns are `COLUMN_GAP` apart, with no item spacing on top of it; inside them it is back.
+        ui.spacing_mut().item_spacing.x = 0.0;
+        // Each column stacks its parts top to bottom (the row's horizontal layout would put them side by side).
+        ui.allocate_ui_with_layout(vec2(column_width, height), Layout::top_down(Align::Min), |ui| {
+            ui.set_width(column_width);
+            ui.spacing_mut().item_spacing = item_spacing;
+            text_column(ui, state, shown, ids, column_width, changes);
+        });
+        if !state.is_side_hidden {
+            ui.add_space(COLUMN_GAP);
+            ui.allocate_ui_with_layout(vec2(side_width, height), Layout::top_down(Align::Min), |ui| {
+                ui.set_width(side_width);
+                ui.spacing_mut().item_spacing = item_spacing;
+                side_column(ui, state, shown, ids, changes);
+            });
+        }
+    });
+}
+
+fn body_params(width: f32) -> LayoutParams {
+    LayoutParams { width, scale: 1.0, look: RichLook { font_size: BODY_SIZE, ..RichLook::default() } }
+}
+
+fn text_column(
+    ui: &mut egui::Ui,
+    state: &mut PageEditorState,
+    shown: &Shown<'_>,
+    ids: &EditorIds,
+    column_width: f32,
+    changes: &mut Changes,
+) {
+    let open = shown.open;
+    let bar_layer = format_bar(ui, state, shown, ids, column_width, changes);
+    let params = body_params(column_width.min(TEXT_MAX_WIDTH));
+    let mut scroll = egui::ScrollArea::vertical().id_salt(ids.scroll).auto_shrink([false, false]);
+    if let Some(byte) = state.jump_to.take() {
+        let byte = state.buffers.content.floor_char_boundary(byte);
+        let heading_top = offset_of(ui.ctx(), &state.buffers.content, &params, byte);
+        scroll = scroll.vertical_scroll_offset((heading_top - JUMP_MARGIN).max(0.0));
+        place_caret(ui.ctx(), ids.content, &state.buffers.content, byte);
+    }
+    let choices = ProjectChoices { ws: shown.ws, doc: shown.doc, board: open.board };
+    scroll.show(ui, |ui| {
+        let mut editor = RichEditor::new(ids.content, &mut state.buffers.content, params)
+            .hint("Start writing…")
+            .completions(&choices)
+            .document(true);
+        if let Some(layer) = bar_layer {
+            editor = editor.keeps_focus_over(layer);
+        }
+        let output = editor.show(ui);
+        if output.changed {
+            let content = Some(state.buffers.content.clone());
+            changes.commands.push(page_command(PageUpdate { content, ..update(open) }));
+        }
+        // Clicking under the text puts the caret at its end.
+        let rest = ui.available_rect_before_wrap();
+        if rest.height() > 0.0 && ui.allocate_rect(rest, egui::Sense::click()).clicked() {
+            output.response.request_focus();
+        }
+    });
+}
+
+/// The text toolbar (marks, blocks, colours, link, emoji) in a strip above the text, shown while the text has the
+/// keyboard. The strip is kept when the bar hides, so the text doesn't move when the focus does. Returns the bar's
+/// layer, so clicks on it don't take the focus from the text.
+fn format_bar(
+    ui: &mut egui::Ui,
+    state: &mut PageEditorState,
+    shown: &Shown<'_>,
+    ids: &EditorIds,
+    width: f32,
+    changes: &mut Changes,
+) -> Option<egui::LayerId> {
+    let ctx = ui.ctx().clone();
+    let layer = canvas::format_bar_layer(ids.content);
+    let last_bar = ctx.memory(|memory| memory.area_rect(layer.id));
+    let bar_height = last_bar.map_or(FORMAT_BAR_FALLBACK_HEIGHT, |rect| rect.height());
+    let strip_size = vec2(width, bar_height + canvas::FORMAT_BAR_GAP);
+    let (strip, _) = ui.allocate_exact_size(strip_size, egui::Sense::hover());
+    if !ctx.memory(|memory| memory.has_focus(ids.content)) {
+        return None;
+    }
+    // The bar sits `FORMAT_BAR_GAP` plus its height above the box it is given: give it the strip's bottom edge.
+    let below_strip = Rect::from_min_size(strip.left_bottom(), vec2(strip.width(), 1.0));
+    let frame = BarFrame {
+        editor_id: ids.content,
+        card: below_strip,
+        project: shown.ws.project_info(shown.open.board),
+        board: shown.open.board,
+        note_words: None,
+    };
+    let bar = canvas::show_format_bar(&ctx, &frame, &mut state.buffers.content);
+    if bar.is_changed {
+        let content = Some(state.buffers.content.clone());
+        changes.commands.push(page_command(PageUpdate { content, ..update(shown.open) }));
+    }
+    changes.commands.extend(bar.commands);
+    Some(bar.layer)
+}
+
+/// Height of byte offset `byte` in the text, laid out as the editor shows it with the caret there.
+fn offset_of(ctx: &egui::Context, text: &str, params: &LayoutParams, byte: usize) -> f32 {
+    let laid_out = layout(ctx, text, params, Mode::Edit { caret: byte });
+    let char_index = text[..byte].chars().count();
+    laid_out.galley.pos_from_cursor(CCursor::new(char_index)).min.y
+}
+
+fn place_caret(ctx: &egui::Context, editor: egui::Id, text: &str, byte: usize) {
+    let mut text_state = TextEditState::load(ctx, editor).unwrap_or_default();
+    let cursor = CCursor::new(text[..byte].chars().count());
+    text_state.cursor.set_char_range(Some(CCursorRange::one(cursor)));
+    text_state.store(ctx, editor);
+    ctx.memory_mut(|memory| memory.request_focus(editor));
+}
+
+fn side_column(
+    ui: &mut egui::Ui,
+    state: &mut PageEditorState,
+    shown: &Shown<'_>,
+    ids: &EditorIds,
+    changes: &mut Changes,
+) {
+    ui.vertical(|ui| {
+        ui.horizontal(|ui| {
+            let tabs = [(SideTab::Outline, "Outline"), (SideTab::Notes, "Notes"), (SideTab::Analysis, "Analysis")];
+            for (tab, label) in tabs {
+                if ui.selectable_label(state.tab == tab, label).clicked() {
+                    state.tab = tab;
+                }
+            }
+        });
+        ui.separator();
+        egui::ScrollArea::vertical().id_salt(ids.scroll.with("side")).auto_shrink([false, false]).show(ui, |ui| {
+            match state.tab {
+                SideTab::Outline => outline_tab(ui, state),
+                SideTab::Notes => notes_tab(ui, state, shown, ids, changes),
+                SideTab::Analysis => analysis_tab(ui, state),
+            }
+        });
+    });
+}
+
+fn outline_tab(ui: &mut egui::Ui, state: &mut PageEditorState) {
+    let hash = hash_of(&state.buffers.content);
+    if state.outline.as_ref().is_none_or(|(cached, _)| *cached != hash) {
+        state.outline = Some((hash, page::outline(&state.buffers.content)));
+    }
+    let Some((_, entries)) = &state.outline else { return };
+    if entries.is_empty() {
+        hint(ui, "Headings (#, ##, ###) show here, to jump to each section.");
+    }
+    let mut jump = None;
+    for entry in entries {
+        let indent = match entry.level {
+            fc_core::richtext::HeadingLevel::One => 0.0,
+            fc_core::richtext::HeadingLevel::Two => 12.0,
+            fc_core::richtext::HeadingLevel::Three => 24.0,
+        };
+        ui.horizontal(|ui| {
+            ui.add_space(indent);
+            let text = RichText::new(&entry.text).color(theme::TEXT);
+            let label = egui::Label::new(text).truncate().sense(egui::Sense::click());
+            if ui.add(label).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                jump = Some(entry.start_byte);
+            }
+        });
+    }
+    if jump.is_some() {
+        state.jump_to = jump;
+    }
+}
+
+fn notes_tab(
+    ui: &mut egui::Ui,
+    state: &mut PageEditorState,
+    shown: &Shown<'_>,
+    ids: &EditorIds,
+    changes: &mut Changes,
+) {
+    let open = shown.open;
+    hint(ui, "Notes for yourself. They aren't part of the page and stay out of exports.");
+    ui.add_space(8.0);
+    let params = LayoutParams { width: ui.available_width(), scale: 1.0, look: RichLook::default() };
+    let choices = ProjectChoices { ws: shown.ws, doc: shown.doc, board: open.board };
+    let output = RichEditor::new(ids.side_notes, &mut state.buffers.side_notes, params)
+        .hint("Add a note…")
+        .completions(&choices)
+        .show(ui);
+    if output.changed {
+        let side_notes = Some(state.buffers.side_notes.clone());
+        changes.commands.push(page_command(PageUpdate { side_notes, ..update(open) }));
+    }
+}
+
+fn analysis_tab(ui: &mut egui::Ui, state: &mut PageEditorState) {
+    let hash = hash_of(&state.buffers.content);
+    if state.analysis.as_ref().is_none_or(|(cached, _)| *cached != hash) {
+        state.analysis = Some((hash, analysis::analyze(&state.buffers.content)));
+    }
+    let Some((_, report)) = &state.analysis else { return };
+    let readability = match report.readability {
+        Some(readability) => format!("{} ({:.0} / 100)", readability.band.label(), readability.score),
+        None => "No text yet".to_owned(),
+    };
+    egui::Grid::new("fc-page-analysis").num_columns(2).spacing(vec2(12.0, 4.0)).show(ui, |ui| {
+        for (label, value) in [
+            ("Readability", readability),
+            ("Words", word_label(report.words)),
+            ("Sentences", report.sentences.to_string()),
+            ("Paragraphs", report.paragraphs.to_string()),
+            ("Characters", report.characters.to_string()),
+            ("Words per sentence", format!("{:.1}", report.average_sentence_words)),
+            ("Reading time", format!("{} min", report.reading_minutes)),
+        ] {
+            ui.label(RichText::new(label).color(theme::TEXT_2));
+            ui.label(value);
+            ui.end_row();
+        }
+    });
+    ui.add_space(12.0);
+    if report.warnings.is_empty() {
+        hint(ui, "No sentence is hard to read.");
+        return;
+    }
+    ui.label(RichText::new("Hard to read").strong());
+    let mut jump = None;
+    for warning in &report.warnings {
+        let level = match warning.level {
+            WarningLevel::Hard => "Long",
+            WarningLevel::VeryHard => "Very long",
+        };
+        let text = format!("{level} ({} words): {}", warning.words, warning.quote);
+        let label = egui::Label::new(RichText::new(text).size(SMALL_TEXT)).wrap().sense(egui::Sense::click());
+        if ui.add(label).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            jump = Some(warning.start_byte);
+        }
+    }
+    if jump.is_some() {
+        state.jump_to = jump;
+    }
+}
+
+fn hint(ui: &mut egui::Ui, text: &str) {
+    ui.label(RichText::new(text).size(SMALL_TEXT).color(theme::TEXT_2));
+}
+
+fn hash_of(text: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    text.hash(&mut hasher);
+    hasher.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eframe::egui::{Pos2, Rect};
+    use fc_core::command::{self, ItemCreate, ProjectCreate};
+
+    fn app(name: &str) -> FrankApp {
+        let dir = std::env::temp_dir().join(format!("fc-page-editor-test-{}-{name}", std::process::id()));
+        let mut app = FrankApp::new(Some(dir));
+        let outcome = app.dispatch(Command::ProjectCreate(ProjectCreate { name: "Pages".into() })).unwrap();
+        app.open_board(outcome.boards[0]);
+        app
+    }
+
+    fn create(app: &mut FrankApp, kind: ItemKind) -> Id {
+        let create = ItemCreate {
+            board: app.current,
+            kind,
+            pos: None,
+            size: None,
+            name: None,
+            wall: None,
+            index: None,
+        };
+        app.dispatch(Command::ItemCreate(create)).unwrap().items[0]
+    }
+
+    fn content_of(app: &FrankApp, item: Id) -> String {
+        match &app.doc.item(item).unwrap().kind {
+            ItemKind::Page(page) => page.content.clone(),
+            other => panic!("not a page: {}", other.label()),
+        }
+    }
+
+    fn frame(ctx: &egui::Context, app: &mut FrankApp, time_secs: f64, events: Vec<egui::Event>) {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 800.0))),
+            time: Some(time_secs),
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| show(app, ui.ctx()));
+        output.textures_delta.clear(); // no renderer in tests
+    }
+
+    #[test]
+    fn page_open_opens_a_page_and_without_an_item_closes_the_editor() {
+        let mut app = app("open-close");
+        let page = create(&mut app, ItemKind::Page(Page::default()));
+        let board = app.current;
+        let open = PageOpen { board, item: Some(page), layout: Some(PageEditorLayout::FullScreen) };
+        apply_view(&mut app, open).unwrap();
+        assert_eq!(app.page_editor_ui.open, Some(OpenPage { board, item: page }));
+        assert_eq!(app.page_editor_ui.layout, PageEditorLayout::FullScreen);
+        apply_view(&mut app, PageOpen { board, item: None, layout: None }).unwrap();
+        assert_eq!(app.page_editor_ui.open, None);
+        assert_eq!(app.page_editor_ui.layout, PageEditorLayout::FullScreen, "the layout is kept for the next page");
+    }
+
+    #[test]
+    fn page_open_refuses_an_item_that_is_not_a_page_and_opens_nothing() {
+        let mut app = app("not-a-page");
+        let note = create(&mut app, ItemKind::Note { text: "hi".into() });
+        let board = app.current;
+        let error = apply_view(&mut app, PageOpen { board, item: Some(note), layout: None }).unwrap_err();
+        assert!(error.contains("not a page"), "{error}");
+        assert_eq!(app.page_editor_ui.open, None);
+        open(&mut app, board, note);
+        assert_eq!(app.page_editor_ui.open, None, "open ignores items that aren't pages");
+    }
+
+    #[test]
+    fn typing_in_the_editor_stores_the_text_with_a_page_update() {
+        let mut app = app("typing");
+        let page = create(&mut app, ItemKind::Page(Page::default()));
+        let board = app.current;
+        apply_view(&mut app, PageOpen { board, item: Some(page), layout: Some(PageEditorLayout::FullScreen) }).unwrap();
+        let ctx = egui::Context::default();
+        crate::theme::apply(&ctx);
+        frame(&ctx, &mut app, 0.0, vec![]);
+        let content = EditorIds::new(OpenPage { board, item: page }).content;
+        ctx.memory_mut(|memory| memory.request_focus(content));
+        frame(&ctx, &mut app, 0.1, vec![]);
+        frame(&ctx, &mut app, 0.2, vec![egui::Event::Text("Dark hall".into())]);
+        assert_eq!(content_of(&app, page), "Dark hall");
+    }
+
+    #[test]
+    fn the_docked_editor_stays_inside_its_box_on_the_right_of_the_canvas() {
+        let mut app = app("docked");
+        let content = "# Act I\nThe hall was dark and nobody came for the lantern, and the stairs creaked.".repeat(20);
+        let page = create(&mut app, ItemKind::Page(Page { title: "Short".into(), content, ..Page::default() }));
+        let board = app.current;
+        open(&mut app, board, page);
+        app.canvas.rect = Rect::from_min_max(egui::pos2(240.0, 0.0), egui::pos2(1200.0, 800.0));
+        let ctx = egui::Context::default();
+        crate::theme::apply(&ctx);
+        for step in 0..4 {
+            frame(&ctx, &mut app, f64::from(step) * 0.1, vec![]);
+        }
+        let expected = editor_rect(&ctx, app.canvas.rect, PageEditorLayout::Docked);
+        let drawn = ctx.memory(|memory| memory.area_rect(area_id())).unwrap();
+        assert!(expected.expand(0.5).contains_rect(drawn), "drawn {drawn:?}, expected inside {expected:?}");
+    }
+
+    #[test]
+    fn a_page_deleted_while_open_closes_the_editor() {
+        let mut app = app("deleted");
+        let page = create(&mut app, ItemKind::Page(Page::default()));
+        let board = app.current;
+        open(&mut app, board, page);
+        let delete = command::ItemsDelete { board, items: vec![page] };
+        app.dispatch(Command::ItemsDelete(delete)).unwrap();
+        let ctx = egui::Context::default();
+        frame(&ctx, &mut app, 0.0, vec![]);
+        assert_eq!(app.page_editor_ui.open, None);
+    }
+}

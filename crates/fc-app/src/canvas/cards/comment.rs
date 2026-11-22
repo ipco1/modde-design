@@ -1,27 +1,590 @@
-//! The DR5.18 comment card. Draws the placeholder until this kind's card is built.
-// ponytail: placeholder look and inspector; this file is where the kind's card gets built.
+//! Comment card (DR5.18): a comment thread that lives as its own card. A header with the message count and the
+//! thread's state, the messages oldest first (author from the people list, when, rich text), and a reply row.
+//!
+//! A resolved thread folds to its header and first message, dimmed, and can still be read in the inspector or by
+//! reopening it (DR10.5.3). The card's height follows its messages.
+//!
+//! Editing is a part edit (`Card::edit_part`): a double-click on one of your own messages edits it, anywhere else
+//! it starts a reply. Enter posts the reply (Shift+Enter is a new line), Escape drops it, and clicking away posts
+//! it. A message emptied while editing is deleted. The choice made on the first frame is kept in egui's memory,
+//! because the part the canvas hands back doesn't say which message the pointer was on.
 
-use super::{Card, CardPaint, CardView, placeholder};
+use super::{Card, CardPaint, CardView, DoubleClick, PartEdit};
+use crate::app::FrankApp;
+use crate::canvas::create::create_item;
 use crate::canvas::menu::AddEntry;
-use eframe::egui;
-use fc_core::{BoardId, Command, Item, V2};
+use crate::canvas::paint::{Anchor, CARD_RADIUS, Fonts, Geo, Line, MUTED, START_BG, card};
+use crate::canvas::rich_card::{self, MEASURE_SCALE, RichContext, TextStyle};
+use crate::canvas::{Field, Part, emit};
+use crate::icons::Icon;
+use crate::richtext::cache;
+use crate::richtext::editor::RichEditor;
+use crate::richtext::layout::{LayoutParams, RichLayout};
+use crate::richtext::look::{RichLook, Weight};
+use crate::theme::{self, color};
+use eframe::egui::{self, Color32, Key, Modifiers, Painter, Rect, Vec2, vec2};
+use fc_core::author::unix_ms_now;
+use fc_core::ids::CommentId;
+use fc_core::kinds::comment::{
+    CommentAdd, CommentDelete, CommentEdit, CommentResolve, CommentThread, author_name,
+};
+use fc_core::kinds::CommentCommand;
+use fc_core::project_info::{Person, ProjectInfo};
+use fc_core::{Author, BoardId, Command, Id, Item, ItemKind, V2, v2};
+use std::ops::ControlFlow;
+use std::sync::Arc;
 
-/// Context menu entries that add this kind at the clicked point (none yet).
-pub const ADD: &[AddEntry] = &[];
+/// Context menu entries that add this kind at the clicked point.
+pub const ADD: &[AddEntry] = &[AddEntry { label: "New comment", icon: Icon::ChatCircle, add: add_comment }];
+
+/// Size of a new comment card (world units); the height then follows the messages.
+const COMMENT_SIZE: V2 = V2 { x: 280.0, y: 120.0 };
+const PAD: f32 = 12.0;
+const HEADER_HEIGHT: f32 = 36.0;
+const HEADER_FONT: f32 = 13.0;
+const HEADER_ICON: f32 = 16.0;
+/// Avatar disc left of each message (world units).
+const AVATAR_SIZE: f32 = 20.0;
+/// Where a message's name and text start, right of the avatar.
+const TEXT_X: f32 = PAD + AVATAR_SIZE + 8.0;
+const NAME_FONT: f32 = 12.0;
+/// Height of the name and time line of a message.
+const NAME_ROW_HEIGHT: f32 = 20.0;
+/// Body size of a message's rich text (world units).
+const MESSAGE_FONT: f32 = 13.0;
+/// Space between two messages (world units).
+const MESSAGE_GAP: f32 = 12.0;
+const REPLY_ROW_HEIGHT: f32 = 36.0;
+const REPLY_FONT: f32 = 13.0;
+/// Resolved chip in the header (world units).
+const CHIP_HEIGHT: f32 = 20.0;
+const CHIP_PAD: f32 = 8.0;
+const CHIP_FONT: f32 = 11.0;
+/// Opacity of a resolved thread's text.
+const RESOLVED_FADE: f32 = 0.6;
+/// A comment card is never shorter than this (world units).
+const MIN_HEIGHT: f32 = 96.0;
+/// Heights snap to this grid, so zoom-dependent text metrics don't make the card jitter.
+const HEIGHT_GRID: f32 = 4.0;
+
+/// Double-click part: edit the own message under the pointer, or reply.
+const PICK_PART: Part = Part { id: 0, aspect: 0 };
+/// Part that always starts a reply (a new comment card).
+const REPLY_PART: Part = Part { id: 0, aspect: 1 };
+
+const HOUR_MS: u64 = 60 * MINUTE_MS;
+const MINUTE_MS: u64 = 60_000;
+const DAY_MS: u64 = 24 * HOUR_MS;
+/// Messages older than this show their date instead of "3 d ago".
+const RELATIVE_FOR_MS: u64 = 7 * DAY_MS;
 
 pub struct CommentCard;
 
 impl Card for CommentCard {
     fn paint(&self, paint: &mut CardPaint<'_>, view: &CardView<'_>) -> Option<V2> {
-        placeholder::paint(paint, view);
-        None
+        let ItemKind::Comment(thread) = &view.item.kind else { return None };
+        let geo = view.geo;
+        let painter = paint.painter;
+        card(painter, geo, color(view.item.style.fill, 1.0));
+        if !geo.shows_text(MESSAGE_FONT) {
+            return None;
+        }
+        let ctx = painter.ctx();
+        let editing = match view.editing {
+            Some(Field::Part(_)) => edit_state(ctx, view.item.id),
+            _ => None,
+        };
+        let context = RichContext::for_board(ctx, paint.ws, paint.board);
+        let message_look = message_look(&context, view.item);
+        let layout = thread_layout(ctx, thread, geo.size.x, &message_look, editing.map(|state| state.reply_height));
+        let look = ThreadLook {
+            fonts: paint.fonts,
+            people: &paint.ws.people,
+            text_color: view.text_color(),
+            message: message_look,
+            now_ms: unix_ms_now(),
+        };
+        paint_header(painter, geo, thread, &look);
+        paint_messages(painter, geo, thread, &layout, &look, editing.map(|state| state.target));
+        if let Some(reply_top) = layout.reply_top
+            && editing.is_none_or(|state| state.target != EditTarget::Reply)
+        {
+            paint_reply_row(painter, geo, reply_top, paint.fonts);
+        }
+        let height = snapped_height(layout.height);
+        if (height - view.transform.size.y).abs() > 0.5 { Some(v2(view.transform.size.x, height)) } else { None }
     }
 
     fn outline_radius(&self) -> f32 {
-        placeholder::OUTLINE_RADIUS
+        CARD_RADIUS
     }
 
-    fn inspector(&self, ui: &mut egui::Ui, item: &Item, _board: BoardId, _edits: &mut Vec<Command>) {
-        placeholder::inspector(ui, item);
+    fn double_click(&self, item: &Item, _local: V2, _size: V2) -> DoubleClick {
+        match item.kind {
+            ItemKind::Comment(_) => DoubleClick::Edit(Field::Part(PICK_PART)),
+            _ => DoubleClick::Nothing,
+        }
+    }
+
+    fn edit_part(&self, ui: &mut egui::Ui, edit: PartEdit<'_>) -> Option<egui::Response> {
+        let ItemKind::Comment(thread) = &edit.item.kind else { return None };
+        let ctx = ui.ctx().clone();
+        let item = edit.item.id;
+        let geo = edit_geo(&edit);
+        let mut state = match (edit.is_loaded, edit_state(&ctx, item)) {
+            (true, Some(state)) => state,
+            _ => start_edit(&ctx, thread, &geo, &edit),
+        };
+        if !edit.is_loaded {
+            *edit.buffer = match state.target {
+                EditTarget::Message(comment) => message_text(thread, comment).unwrap_or_default().to_owned(),
+                EditTarget::Reply => String::new(),
+            };
+        }
+        let editor_id = egui::Id::unique(("fc-comment-editor", item));
+        let has_focus = ctx.memory(|memory| memory.has_focus(editor_id));
+        let is_enter = has_focus && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
+        let is_escape = ui.input(|input| input.key_pressed(Key::Escape));
+
+        let look = edit_look(&ctx, edit.item);
+        let layout = thread_layout(&ctx, thread, geo.size.x, &look, Some(state.reply_height));
+        let local = editor_area(&layout, state.target, geo.size.x);
+        let screen = Rect::from_min_size(edit.card.min + local.min.to_vec2() * edit.scale, local.size() * edit.scale);
+        let params = LayoutParams { width: local.width().max(1.0), scale: edit.scale, look };
+        let before = edit.buffer.clone();
+        let output = ui
+            .scope_builder(egui::UiBuilder::new().max_rect(screen), |ui| {
+                RichEditor::new(editor_id, edit.buffer, params).hint("Reply…").show(ui)
+            })
+            .inner;
+        state.reply_height = output.height.max(REPLY_FONT);
+        store_edit_state(&ctx, item, state);
+
+        let target = Target { board: edit.board, item };
+        if let EditTarget::Message(comment) = state.target
+            && *edit.buffer != before
+            && !edit.buffer.trim().is_empty()
+        {
+            edit.commands.push(target.edit(comment, edit.buffer));
+        }
+        let is_finished = is_enter || output.response.lost_focus();
+        if !is_finished {
+            return Some(output.response);
+        }
+        clear_edit_state(&ctx, item);
+        if !is_escape {
+            finish(state.target, target, edit.buffer, edit.commands);
+        }
+        if is_enter { None } else { Some(output.response) }
+    }
+
+    fn is_size_editable(&self) -> bool {
+        false
+    }
+
+    fn inspector(&self, ui: &mut egui::Ui, item: &Item, board: BoardId, edits: &mut Vec<Command>) {
+        let ItemKind::Comment(thread) = &item.kind else { return };
+        let target = Target { board, item: item.id };
+        let label = if thread.is_resolved { "Reopen thread" } else { "Resolve thread" };
+        if ui.button(label).clicked() {
+            edits.push(target.resolve(!thread.is_resolved));
+        }
+        let now_ms = unix_ms_now();
+        for message in &thread.messages {
+            ui.separator();
+            let when = when_label(message.posted.at_ms, now_ms);
+            ui.label(egui::RichText::new(format!("{} · {when}", inspector_name(&message.posted.by))).strong());
+            ui.label(fc_core::richtext::plain_text(&message.text));
+            if message.posted.by == Author::User && ui.small_button("Delete").clicked() {
+                edits.push(target.delete(message.id));
+            }
+        }
+        ui.label(egui::RichText::new("Double-click the card to reply.").color(theme::TEXT_2));
+    }
+}
+
+/// The selection menu's "Resolve thread" / "Reopen thread", for one selected comment card.
+pub fn selection_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
+    let Some(id) = app.sel.single() else { return ControlFlow::Continue(()) };
+    let Some(ItemKind::Comment(thread)) = app.doc.item(id).map(|item| &item.kind) else {
+        return ControlFlow::Continue(());
+    };
+    let is_resolved = thread.is_resolved;
+    let label = if is_resolved { "Reopen thread" } else { "Resolve thread" };
+    if ui.button(label).clicked() {
+        emit(app, Target { board: app.current, item: id }.resolve(!is_resolved));
+        ui.close();
+    }
+    ControlFlow::Continue(())
+}
+
+/// "New comment": adds an empty thread at `point` and starts the first message.
+fn add_comment(app: &mut FrankApp, point: V2) {
+    let kind = ItemKind::Comment(CommentThread::default());
+    let Some(id) = create_item(app, kind, point, COMMENT_SIZE, None) else { return };
+    app.sel.set(id);
+    app.canvas.start_editing(id, Field::Part(REPLY_PART));
+}
+
+/// The thread a command goes to.
+#[derive(Clone, Copy)]
+struct Target {
+    board: BoardId,
+    item: Id,
+}
+
+impl Target {
+    fn add(self, text: &str) -> Command {
+        Command::Comment(CommentCommand::Add(CommentAdd { board: self.board, item: self.item, text: text.to_owned() }))
+    }
+
+    fn edit(self, comment: CommentId, text: &str) -> Command {
+        let edit = CommentEdit { board: self.board, item: self.item, comment, text: text.to_owned() };
+        Command::Comment(CommentCommand::Edit(edit))
+    }
+
+    fn delete(self, comment: CommentId) -> Command {
+        Command::Comment(CommentCommand::Delete(CommentDelete { board: self.board, item: self.item, comment }))
+    }
+
+    fn resolve(self, is_resolved: bool) -> Command {
+        let resolve = CommentResolve { board: self.board, item: self.item, is_resolved };
+        Command::Comment(CommentCommand::Resolve(resolve))
+    }
+}
+
+/// What a part edit of a comment card writes to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum EditTarget {
+    /// One of the user's own messages.
+    Message(CommentId),
+    #[default]
+    Reply,
+}
+
+/// A comment card's edit in progress, kept in egui's memory between frames.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct EditState {
+    target: EditTarget,
+    /// Height of the reply being typed (world units), so the card makes room for it.
+    reply_height: f32,
+}
+
+fn edit_state_id(item: Id) -> egui::Id {
+    egui::Id::unique(("fc-comment-edit", item))
+}
+
+fn edit_state(ctx: &egui::Context, item: Id) -> Option<EditState> {
+    ctx.data(|data| data.get_temp(edit_state_id(item)))
+}
+
+fn store_edit_state(ctx: &egui::Context, item: Id, state: EditState) {
+    ctx.data_mut(|data| data.insert_temp(edit_state_id(item), state));
+}
+
+fn clear_edit_state(ctx: &egui::Context, item: Id) {
+    ctx.data_mut(|data| data.remove_temp::<EditState>(edit_state_id(item)));
+}
+
+/// Picks what the edit writes to on its first frame: the user's own message under the pointer, else a reply.
+fn start_edit(ctx: &egui::Context, thread: &CommentThread, geo: &Geo, edit: &PartEdit<'_>) -> EditState {
+    let mut target = EditTarget::Reply;
+    let pointer = ctx.input(|input| input.pointer.interact_pos());
+    if edit.part == PICK_PART
+        && let Some(pointer) = pointer
+    {
+        let local = (pointer - edit.card.min) / edit.scale;
+        let layout = thread_layout(ctx, thread, geo.size.x, &edit_look(ctx, edit.item), None);
+        let row = layout.rows.iter().find(|row| (row.top..row.bottom()).contains(&local.y));
+        let own = row.filter(|row| thread.messages.iter().any(|m| m.id == row.comment && m.posted.by == Author::User));
+        if let Some(row) = own {
+            target = EditTarget::Message(row.comment);
+        }
+    }
+    let state = EditState { target, reply_height: REPLY_FONT };
+    store_edit_state(ctx, edit.item.id, state);
+    state
+}
+
+/// The commands that end an edit: post a reply, or delete a message emptied while editing.
+fn finish(edit_target: EditTarget, target: Target, buffer: &str, commands: &mut Vec<Command>) {
+    let is_empty = buffer.trim().is_empty();
+    match edit_target {
+        EditTarget::Reply if !is_empty => commands.push(target.add(buffer)),
+        EditTarget::Message(comment) if is_empty => commands.push(target.delete(comment)),
+        EditTarget::Reply | EditTarget::Message(_) => {}
+    }
+}
+
+fn message_text(thread: &CommentThread, comment: CommentId) -> Option<&str> {
+    thread.messages.iter().find(|message| message.id == comment).map(|message| message.text.as_str())
+}
+
+/// A `Geo` for the card being edited, unrotated (comment editing ignores rotation).
+fn edit_geo(edit: &PartEdit<'_>) -> Geo {
+    Geo {
+        center: edit.card.center(),
+        size: edit.card.size() / edit.scale,
+        scale: edit.scale,
+        rotation: 0.0,
+        opacity: 1.0,
+    }
+}
+
+/// Where each message and the reply row sit, from the card's top (world units).
+struct ThreadLayout {
+    rows: Vec<MessageRow>,
+    /// Top of the reply row; `None` for a resolved thread.
+    reply_top: Option<f32>,
+    /// The card's height for this content.
+    height: f32,
+}
+
+struct MessageRow {
+    comment: CommentId,
+    top: f32,
+    text_top: f32,
+    /// The message measured at `MEASURE_SCALE`, for its height (painting lays it out again at the zoom).
+    measured: Arc<RichLayout>,
+}
+
+impl MessageRow {
+    fn bottom(&self) -> f32 {
+        self.text_top + self.measured.height().max(MESSAGE_FONT)
+    }
+}
+
+/// The look of a thread's messages, from the card's style: the same rules as a note's text (readable on the
+/// card's fill, project colours).
+fn message_look(context: &RichContext, item: &Item) -> RichLook {
+    let style = TextStyle {
+        font_size: MESSAGE_FONT,
+        weight: Weight::Regular,
+        text_color: item.style.text_color,
+        background: rich_card::background_of(item.style.fill),
+    };
+    rich_card::look(context, &style)
+}
+
+/// The message look while editing. A part edit doesn't get the workspace, so project colours fall back to the
+/// palette; the layout (and so the card's height) is the same.
+fn edit_look(ctx: &egui::Context, item: &Item) -> RichLook {
+    message_look(&RichContext::new(ctx, &ProjectInfo::default()), item)
+}
+
+/// Width of a message's text in a card `card_width` wide (world units).
+fn message_width(card_width: f32) -> f32 {
+    (card_width - TEXT_X - PAD).max(1.0)
+}
+
+/// Lays out the thread for a card `card_width` wide, measured at `MEASURE_SCALE` so the card's height doesn't
+/// change while zooming. A resolved thread keeps only its first message and no reply row. `reply_height` is the
+/// height of a reply being typed, if any.
+fn thread_layout(
+    ctx: &egui::Context,
+    thread: &CommentThread,
+    card_width: f32,
+    look: &RichLook,
+    reply_height: Option<f32>,
+) -> ThreadLayout {
+    let params = LayoutParams { width: message_width(card_width), scale: MEASURE_SCALE, look: look.clone() };
+    let shown = if thread.is_resolved { 1 } else { thread.messages.len() };
+    let mut rows = Vec::with_capacity(shown);
+    let mut y = HEADER_HEIGHT;
+    for message in thread.messages.iter().take(shown) {
+        let measured = cache::shared_layout(ctx, &message.text, &params);
+        let row = MessageRow { comment: message.id, top: y, text_top: y + NAME_ROW_HEIGHT, measured };
+        y = row.bottom() + MESSAGE_GAP;
+        rows.push(row);
+    }
+    if thread.is_resolved {
+        return ThreadLayout { rows, reply_top: None, height: y.max(MIN_HEIGHT) };
+    }
+    let reply_extra = reply_height.map_or(0.0, |height| (height - REPLY_FONT).max(0.0));
+    let reply_top = if rows.is_empty() { y } else { y - MESSAGE_GAP * 0.5 };
+    let height = (reply_top + REPLY_ROW_HEIGHT + reply_extra).max(MIN_HEIGHT);
+    ThreadLayout { rows, reply_top: Some(reply_top), height }
+}
+
+/// The editor's box for `target`, in world units from the card's top-left corner.
+fn editor_area(layout: &ThreadLayout, target: EditTarget, card_width: f32) -> Rect {
+    let text_width = card_width - TEXT_X - PAD;
+    let message_row = match target {
+        EditTarget::Message(comment) => layout.rows.iter().find(|row| row.comment == comment),
+        EditTarget::Reply => None,
+    };
+    if let Some(row) = message_row {
+        return Rect::from_min_size(egui::pos2(TEXT_X, row.text_top), vec2(text_width, row.bottom() - row.text_top));
+    }
+    let top = layout.reply_top.unwrap_or(HEADER_HEIGHT) + (REPLY_ROW_HEIGHT - REPLY_FONT) * 0.5;
+    Rect::from_min_size(egui::pos2(PAD, top), vec2(card_width - PAD * 2.0, REPLY_FONT))
+}
+
+fn snapped_height(height: f32) -> f32 {
+    ((height / HEIGHT_GRID).ceil() * HEIGHT_GRID).max(MIN_HEIGHT)
+}
+
+/// What every part of the thread is painted with.
+struct ThreadLook<'a> {
+    fonts: &'a Fonts,
+    people: &'a [Person],
+    text_color: Color32,
+    /// The messages' rich text look.
+    message: RichLook,
+    now_ms: u64,
+}
+
+/// Icon, "Comment" or the message count, and the Resolved chip.
+fn paint_header(painter: &Painter, geo: &Geo, thread: &CommentThread, look: &ThreadLook<'_>) {
+    let mid = HEADER_HEIGHT * 0.5;
+    geo.icon(painter, Icon::ChatCircle, vec2(PAD + HEADER_ICON * 0.5, mid), HEADER_ICON, theme::TEXT_2);
+    let count = thread.messages.len();
+    let title = match count {
+        0 => "Comment".to_owned(),
+        1 => "1 message".to_owned(),
+        _ => format!("{count} messages"),
+    };
+    let x = PAD + HEADER_ICON + 8.0;
+    let line = Line { text: &title, font: look.fonts.strong(HEADER_FONT), color: look.text_color };
+    geo.line_mid(painter, line, vec2(x, mid), geo.size.x * 0.5, Anchor::Start);
+    if thread.is_resolved {
+        paint_resolved_chip(painter, geo, look.fonts, mid);
+    }
+}
+
+/// "Resolved" in green at the right of the header (green = state, as v3's state pills).
+fn paint_resolved_chip(painter: &Painter, geo: &Geo, fonts: &Fonts, mid: f32) {
+    let text = "Resolved";
+    let galley = geo.galley(painter, text, fonts.strong(CHIP_FONT), theme::SLIME, geo.size.x);
+    let width = galley.size().x / geo.scale + CHIP_PAD * 2.0 + CHIP_FONT + 4.0;
+    let min = vec2(geo.size.x - PAD - width, mid - CHIP_HEIGHT * 0.5);
+    let corners = crate::canvas::paint::radius(CHIP_HEIGHT * 0.5 * geo.scale);
+    geo.fill(painter, min, vec2(width, CHIP_HEIGHT), corners, START_BG);
+    geo.icon(painter, Icon::CheckCircle, vec2(min.x + CHIP_PAD + CHIP_FONT * 0.5, mid), CHIP_FONT + 2.0, theme::SLIME);
+    let line = Line { text, font: fonts.strong(CHIP_FONT), color: theme::SLIME };
+    geo.line_mid(painter, line, vec2(min.x + CHIP_PAD + CHIP_FONT + 4.0, mid), width, Anchor::Start);
+}
+
+fn paint_messages(
+    painter: &Painter,
+    geo: &Geo,
+    thread: &CommentThread,
+    layout: &ThreadLayout,
+    look: &ThreadLook<'_>,
+    editing: Option<EditTarget>,
+) {
+    let fade = if thread.is_resolved { RESOLVED_FADE } else { 1.0 };
+    let params = LayoutParams { width: message_width(geo.size.x), scale: geo.scale, look: look.message.clone() };
+    for (message, row) in thread.messages.iter().zip(&layout.rows) {
+        let name = author_name(&message.posted.by, look.people);
+        paint_avatar(painter, geo, look.fonts, &name, row.top);
+        let when = when_label(message.posted.at_ms, look.now_ms);
+        let edited = if message.edited_at_ms.is_some() { " · edited" } else { "" };
+        let header = format!("{name} · {when}{edited}");
+        let line = Line { text: &header, font: look.fonts.strong(NAME_FONT), color: MUTED };
+        let name_mid = row.top + NAME_ROW_HEIGHT * 0.5;
+        geo.line_mid(painter, line, vec2(TEXT_X, name_mid), geo.size.x - TEXT_X - PAD, Anchor::Start);
+        // Rich text is laid out unrotated; a rotated thread shows its messages' names only.
+        let is_edited_here = editing == Some(EditTarget::Message(message.id));
+        if geo.rotation == 0.0 && !is_edited_here {
+            let text = cache::shared_layout(painter.ctx(), &message.text, &params);
+            text.paint(painter, geo.at(vec2(TEXT_X, row.text_top)), geo.opacity * fade);
+        }
+    }
+}
+
+/// A grey disc with the author's initial.
+// ponytail: one neutral colour for everyone; give people their own colour when the people list has one (DR10).
+fn paint_avatar(painter: &Painter, geo: &Geo, fonts: &Fonts, name: &str, top: f32) {
+    let center = vec2(PAD + AVATAR_SIZE * 0.5, top + NAME_ROW_HEIGHT * 0.5);
+    let corner = crate::canvas::paint::radius(AVATAR_SIZE * 0.5 * geo.scale);
+    geo.fill(painter, center - Vec2::splat(AVATAR_SIZE * 0.5), Vec2::splat(AVATAR_SIZE), corner, theme::ACTIVE);
+    let initial: String = name.chars().next().map(|first| first.to_uppercase().collect()).unwrap_or_default();
+    let galley = geo.galley(painter, &initial, fonts.strong(NAME_FONT - 1.0), theme::TEXT_2, AVATAR_SIZE);
+    let width = galley.size().x / geo.scale;
+    let line = Line { text: &initial, font: fonts.strong(NAME_FONT - 1.0), color: theme::TEXT_2 };
+    geo.line_mid(painter, line, vec2(center.x - width * 0.5, center.y), AVATAR_SIZE, Anchor::Start);
+}
+
+/// A hairline and "Reply…", where a double-click starts typing.
+fn paint_reply_row(painter: &Painter, geo: &Geo, top: f32, fonts: &Fonts) {
+    geo.fill(painter, vec2(PAD, top), vec2(geo.size.x - PAD * 2.0, 1.0), egui::CornerRadius::ZERO, theme::LINE);
+    let line = Line { text: "Reply…", font: fonts.regular(REPLY_FONT), color: MUTED };
+    geo.line_mid(painter, line, vec2(PAD, top + REPLY_ROW_HEIGHT * 0.5), geo.size.x - PAD * 2.0, Anchor::Start);
+}
+
+/// "You via kiro" style names, for the inspector (no people list there).
+fn inspector_name(author: &Author) -> String {
+    match author {
+        Author::User => "You".to_owned(),
+        Author::Agent { client } => format!("You via {client}"),
+    }
+}
+
+/// "just now", "5 min ago", "3 h ago", "2 d ago", then the date (`2026-11-20`, UTC).
+fn when_label(at_ms: u64, now_ms: u64) -> String {
+    let age = now_ms.saturating_sub(at_ms);
+    match age {
+        age if age < MINUTE_MS => "just now".to_owned(),
+        age if age < HOUR_MS => format!("{} min ago", age / MINUTE_MS),
+        age if age < DAY_MS => format!("{} h ago", age / HOUR_MS),
+        age if age < RELATIVE_FOR_MS => format!("{} d ago", age / DAY_MS),
+        _ => date_label(at_ms),
+    }
+}
+
+/// `YYYY-MM-DD` (UTC) of a time in ms since the Unix epoch (Howard Hinnant's days-to-civil algorithm).
+fn date_label(at_ms: u64) -> String {
+    let days = i64::try_from(at_ms / DAY_MS).unwrap_or(0) + 719_468;
+    let era = days.div_euclid(146_097);
+    let day_of_era = days.rem_euclid(146_097);
+    let year_of_era = (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_index = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_index + 2) / 5 + 1;
+    let month = if month_index < 10 { month_index + 3 } else { month_index - 9 };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recent_messages_say_how_long_ago_and_older_ones_their_date() {
+        let now = 1_795_000_000_000;
+        assert_eq!(when_label(now - 5_000, now), "just now");
+        assert_eq!(when_label(now - 5 * MINUTE_MS, now), "5 min ago");
+        assert_eq!(when_label(now - 3 * HOUR_MS, now), "3 h ago");
+        assert_eq!(when_label(now - 2 * DAY_MS, now), "2 d ago");
+        assert_eq!(when_label(now + 1_000, now), "just now", "a clock a little ahead is not the future");
+    }
+
+    #[test]
+    fn dates_are_civil_utc_days() {
+        assert_eq!(date_label(0), "1970-01-01");
+        assert_eq!(date_label(951_782_400_000), "2000-02-29");
+        assert_eq!(date_label(1_795_305_600_000), "2026-11-22");
+    }
+
+    #[test]
+    fn ending_an_edit_posts_a_reply_or_deletes_an_emptied_message() {
+        let target = Target { board: 1, item: 2 };
+        let mut commands = Vec::new();
+        finish(EditTarget::Reply, target, "  ", &mut commands);
+        assert!(commands.is_empty(), "an empty reply posts nothing");
+        finish(EditTarget::Reply, target, "Darker", &mut commands);
+        finish(EditTarget::Message(CommentId(3)), target, "", &mut commands);
+        finish(EditTarget::Message(CommentId(4)), target, "kept", &mut commands);
+        assert!(matches!(&commands[0], Command::Comment(CommentCommand::Add(add)) if add.text == "Darker"));
+        assert!(matches!(&commands[1], Command::Comment(CommentCommand::Delete(delete)) if delete.comment.0 == 3));
+        assert_eq!(commands.len(), 2);
+    }
+
+    #[test]
+    fn card_heights_snap_to_the_grid_and_never_go_below_the_minimum() {
+        assert_eq!(snapped_height(10.0), MIN_HEIGHT);
+        assert_eq!(snapped_height(101.2), 104.0);
     }
 }
