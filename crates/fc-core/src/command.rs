@@ -213,6 +213,9 @@ pub struct ItemUpdate {
     /// Path closed or open.
     #[serde(default)]
     pub closed: Option<bool>,
+    /// Where the item's content came from, shown as "From …" (any kind). `null` removes it.
+    #[serde(default, deserialize_with = "crate::patch::clearable", skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Option<crate::origin::Origin>>,
 }
 
 /// Moves, resizes, rotates, scales or fades one item (drag, resize/rotate handles, inspector).
@@ -945,6 +948,12 @@ fn item_update(doc: &mut Document, c: &ItemUpdate) -> Result<Outcome, CommandErr
     if c.closed.is_some() && !matches!(it.kind, ItemKind::Path { .. }) {
         return Err(bad("closed"));
     }
+    let origin = match &c.origin {
+        Some(Some(origin)) => Some(Some(origin.checked()?)),
+        Some(None) => Some(None),
+        None => None,
+    };
+    patch::set(&mut it.origin, &origin);
     if let Some(n) = &c.name {
         it.name = n.clone();
     }

@@ -77,7 +77,7 @@ pub(crate) fn prepare_new(kind: &mut ItemKind, stamp: &Stamp) -> Result<(), Comm
     match kind {
         ItemKind::Page(_) | ItemKind::File(_) | ItemKind::Swatch(_) | ItemKind::Font(_) => Ok(()),
         ItemKind::Bookmark(bookmark) => bookmark.prepare_new(),
-        ItemKind::Map(place) => place.check(),
+        ItemKind::Map(place) => place.prepare_new(),
         ItemKind::ImageStack(stack) => stack.check(),
         ItemKind::Todo(list) => list.prepare_new(),
         ItemKind::Table(table) => table.prepare_new(),

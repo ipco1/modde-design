@@ -5,6 +5,7 @@
 //! [`WebEmbed`] when the item is created or its URL changes.
 // ponytail: web videos can't play inside egui; the card shows the thumbnail and opens the browser.
 
+use super::map::Place;
 use super::{error, is_web_url, kind_command, kind_mut, wrong_kind};
 use crate::assets::AssetId;
 use crate::command::{CommandError, Outcome};
@@ -60,7 +61,7 @@ pub enum EmbedProvider {
 }
 
 impl WebEmbed {
-    /// The video behind a YouTube (`watch?v=`, `youtu.be/`, `shorts/`) or Vimeo URL.
+    /// The video behind a YouTube (`watch?v=`, `youtu.be/`, `shorts/`, `embed/`) or Vimeo URL.
     pub fn detect(url: &str) -> Option<WebEmbed> {
         let host = host_of(url)?;
         let path = path_of(url);
@@ -71,25 +72,75 @@ impl WebEmbed {
         };
         let youtube = |video_id: String| WebEmbed { provider: EmbedProvider::Youtube, video_id };
         match host.as_str() {
-            "youtube.com" | "m.youtube.com" => {
+            "youtube.com" | "m.youtube.com" | "music.youtube.com" | "youtube-nocookie.com" => {
                 if let Some(query) = path.strip_prefix("watch?") {
                     let value = query.split('&').find_map(|pair| pair.strip_prefix("v="))?;
                     return video_id(value).map(youtube);
                 }
-                path.strip_prefix("shorts/").and_then(video_id).map(youtube)
+                let after_prefix = path.strip_prefix("shorts/").or_else(|| path.strip_prefix("embed/"));
+                after_prefix.or_else(|| path.strip_prefix("live/")).and_then(video_id).map(youtube)
             }
             "youtu.be" => video_id(path).map(youtube),
-            "vimeo.com" => {
-                let id: String = path.chars().take_while(char::is_ascii_digit).collect();
+            "vimeo.com" | "player.vimeo.com" => {
+                let digits = path.strip_prefix("video/").unwrap_or(path);
+                let id: String = digits.chars().take_while(char::is_ascii_digit).collect();
                 if id.is_empty() { None } else { Some(WebEmbed { provider: EmbedProvider::Vimeo, video_id: id }) }
             }
             _ => None,
         }
     }
+
+    /// The provider's oEmbed endpoint for this video: it answers with the title, author and thumbnail as JSON.
+    pub fn oembed_url(&self) -> String {
+        match self.provider {
+            EmbedProvider::Youtube => {
+                let watch = format!("https://www.youtube.com/watch?v={}", self.video_id);
+                format!("https://www.youtube.com/oembed?format=json&url={}", percent_encode(&watch))
+            }
+            EmbedProvider::Vimeo => {
+                let page = format!("https://vimeo.com/{}", self.video_id);
+                format!("https://vimeo.com/api/oembed.json?url={}", percent_encode(&page))
+            }
+        }
+    }
+
+    /// A thumbnail URL that needs no lookup (YouTube only); Vimeo's comes from [`WebEmbed::oembed_url`].
+    pub fn thumbnail_url(&self) -> Option<String> {
+        match self.provider {
+            EmbedProvider::Youtube => Some(format!("https://i.ytimg.com/vi/{}/hqdefault.jpg", self.video_id)),
+            EmbedProvider::Vimeo => None,
+        }
+    }
+
+    /// The provider's name as people write it.
+    pub fn provider_name(&self) -> &'static str {
+        match self.provider {
+            EmbedProvider::Youtube => "YouTube",
+            EmbedProvider::Vimeo => "Vimeo",
+        }
+    }
+}
+
+/// `text` with everything but unreserved URL characters percent-encoded (for a URL inside a query).
+fn percent_encode(text: &str) -> String {
+    let mut encoded = String::with_capacity(text.len() * 3);
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            encoded.push(char::from(byte));
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    encoded
+}
+
+/// Host of a web URL, lowercase, without `www.` and port; empty when there is none. Shown as the card's domain.
+pub fn domain_of(url: &str) -> String {
+    host_of(url).unwrap_or_default()
 }
 
 /// Lowercase host of a web URL without `www.` and port.
-fn host_of(url: &str) -> Option<String> {
+pub(super) fn host_of(url: &str) -> Option<String> {
     let after_scheme = url.trim().split_once("://")?.1;
     let authority = after_scheme.split(['/', '?', '#']).next()?;
     let host = authority.rsplit('@').next()?.split(':').next()?.to_ascii_lowercase();
@@ -98,12 +149,66 @@ fn host_of(url: &str) -> Option<String> {
 }
 
 /// Everything after the host's `/`.
-fn path_of(url: &str) -> &str {
+pub(super) fn path_of(url: &str) -> &str {
     let after_scheme = url.trim().split_once("://").map_or("", |(_, rest)| rest);
     after_scheme.split_once('/').map_or("", |(_, path)| path)
 }
 
+/// File extensions of a URL that points straight at an image or GIF, which become an image card instead of a
+/// link card (DR5.5.1).
+const IMAGE_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
+
+/// Whether `url` points straight at an image or GIF file (judged by the extension of its path).
+pub fn is_image_url(url: &str) -> bool {
+    let path = path_of(url).split(['?', '#']).next().unwrap_or_default();
+    let Some((_, extension)) = path.rsplit_once('.') else { return false };
+    let extension = extension.to_ascii_lowercase();
+    IMAGE_EXTENSIONS.contains(&extension.as_str())
+}
+
+/// The card a pasted or typed URL becomes (DR5.4.4): a Google Maps URL is a map, anything else a link card (a
+/// YouTube or Vimeo URL gets its video embed). Image URLs are the caller's to check first with [`is_image_url`],
+/// because they need a download. Refuses URLs that aren't `http` or `https`.
+pub fn kind_for_url(url: &str) -> Result<ItemKind, CommandError> {
+    let url = url.trim();
+    check_url(url)?;
+    if let Some(place) = Place::from_maps_url(url) {
+        return Ok(ItemKind::Map(place));
+    }
+    Ok(ItemKind::Bookmark(Bookmark::of_url(url)))
+}
+
+/// What a preview fetch found (DR5.4.1), with its images already stored as assets.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FetchedPreview {
+    pub title: String,
+    pub description: String,
+    pub image: Option<AssetId>,
+    pub favicon: Option<AssetId>,
+}
+
+impl BookmarkUpdate {
+    /// Writes a fetched preview into a link card. What the fetch didn't find keeps its current value, so a
+    /// refresh never wipes a title or image the user chose.
+    pub fn from_preview(board: BoardId, item: Id, preview: FetchedPreview) -> BookmarkUpdate {
+        let non_empty = |text: String| if text.is_empty() { None } else { Some(text) };
+        BookmarkUpdate {
+            board,
+            item,
+            title: non_empty(preview.title),
+            description: non_empty(preview.description),
+            image: preview.image.map(Some),
+            favicon: preview.favicon.map(Some),
+            ..Default::default()
+        }
+    }
+}
+
 impl Bookmark {
+    /// The title to show: the fetched or edited title, or the URL when there is none.
+    pub fn shown_title(&self) -> &str {
+        if self.title.is_empty() { &self.url } else { &self.title }
+    }
     /// A bookmark of `url` with nothing fetched yet.
     pub fn of_url(url: &str) -> Bookmark {
         let mut bookmark = Bookmark {
@@ -229,5 +334,65 @@ mod tests {
         assert_eq!(bookmark.domain, "example.com");
         bookmark.url = "javascript:alert(1)".into();
         assert!(bookmark.prepare_new().is_err());
+    }
+
+    #[test]
+    fn more_youtube_and_vimeo_url_shapes_are_videos() {
+        let youtube = |id: &str| Some(WebEmbed { provider: EmbedProvider::Youtube, video_id: id.into() });
+        assert_eq!(WebEmbed::detect("https://www.youtube.com/embed/abc123?rel=0"), youtube("abc123"));
+        assert_eq!(WebEmbed::detect("https://youtube.com/live/xyz"), youtube("xyz"));
+        let vimeo = Some(WebEmbed { provider: EmbedProvider::Vimeo, video_id: "42".into() });
+        assert_eq!(WebEmbed::detect("https://player.vimeo.com/video/42?h=1"), vimeo);
+    }
+
+    #[test]
+    fn video_embeds_know_their_oembed_endpoint_and_thumbnail() {
+        let youtube = WebEmbed { provider: EmbedProvider::Youtube, video_id: "dQw4w9WgXcQ".into() };
+        assert_eq!(
+            youtube.oembed_url(),
+            "https://www.youtube.com/oembed?format=json&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DdQw4w9WgXcQ"
+        );
+        assert_eq!(youtube.thumbnail_url().as_deref(), Some("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"));
+        let vimeo = WebEmbed { provider: EmbedProvider::Vimeo, video_id: "76979871".into() };
+        assert_eq!(vimeo.oembed_url(), "https://vimeo.com/api/oembed.json?url=https%3A%2F%2Fvimeo.com%2F76979871");
+        assert_eq!(vimeo.thumbnail_url(), None);
+    }
+
+    #[test]
+    fn a_url_becomes_a_map_a_web_video_or_a_link_card() {
+        let maps = kind_for_url("https://www.google.com/maps/place/Sagrada+Fam%C3%ADlia/@41.40,2.17,17z").unwrap();
+        assert!(matches!(maps, ItemKind::Map(place) if place.name == "Sagrada Família"));
+        let video = kind_for_url(" https://youtu.be/dQw4w9WgXcQ ").unwrap();
+        assert!(matches!(video, ItemKind::Bookmark(Bookmark { embed: Some(_), .. })));
+        let page = kind_for_url("https://example.com/post").unwrap();
+        assert!(matches!(page, ItemKind::Bookmark(Bookmark { embed: None, ref domain, .. }) if domain == "example.com"));
+        assert!(kind_for_url("ftp://example.com").is_err());
+    }
+
+    #[test]
+    fn image_urls_are_told_apart_by_their_extension() {
+        assert!(is_image_url("https://example.com/cats/tabby.JPG?w=800"));
+        assert!(is_image_url("https://example.com/loop.gif#t"));
+        assert!(!is_image_url("https://example.com/post.html"));
+        assert!(!is_image_url("https://example.com/"));
+        assert!(!is_image_url("https://png.example.com/page"));
+    }
+
+    #[test]
+    fn a_preview_fills_only_what_it_found() {
+        let found = FetchedPreview { title: "Manor".into(), image: Some("a.png".into()), ..Default::default() };
+        let update = BookmarkUpdate::from_preview(1, 2, found);
+        assert_eq!(update.title.as_deref(), Some("Manor"));
+        assert_eq!(update.description, None, "an empty description keeps the current one");
+        assert_eq!(update.image, Some(Some("a.png".into())));
+        assert_eq!(update.favicon, None);
+    }
+
+    #[test]
+    fn a_link_card_without_a_title_shows_its_url() {
+        let mut bookmark = Bookmark::of_url("https://example.com/a");
+        assert_eq!(bookmark.shown_title(), "https://example.com/a");
+        bookmark.title = "A".into();
+        assert_eq!(bookmark.shown_title(), "A");
     }
 }
