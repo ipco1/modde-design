@@ -139,8 +139,9 @@ impl ItemKind {
     pub fn default_style(&self) -> Style {
         let dark = Rgba::rgb(24, 20, 32);
         match self {
+            // Mood-board notes are white cards (Milanote, v3 design).
             ItemKind::Note { .. } => Style {
-                fill: Rgba::rgb(250, 232, 140),
+                fill: Rgba::rgb(255, 255, 255),
                 stroke: Rgba::TRANSPARENT,
                 stroke_width: 0.0,
                 text_color: dark,
