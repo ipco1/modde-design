@@ -329,6 +329,7 @@ fn placed_items(cmd: &Command) -> Option<(BoardId, Vec<Id>)> {
         C::WallDetach(detach) => Some((detach.board, detach.items.clone())),
         C::Board(BoardCommand::MoveItems(move_items)) => Some((move_items.from, move_items.items.clone())),
         C::Arrange(arrange) => Some((arrange.board(), arrange.items().to_vec())),
+        C::Place(place) => Some((place.board(), place.items().to_vec())),
         C::ProjectCreate(_)
         | C::BoardCreate(_)
         | C::BoardRename(_)

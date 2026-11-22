@@ -22,6 +22,7 @@ mod kanban;
 mod links;
 mod map;
 mod page;
+mod place;
 mod project;
 mod swatch;
 mod table;
@@ -96,6 +97,7 @@ pub fn tools() -> Vec<Tool> {
         drawing::tools(),
         comment::tools(),
         audio::tools(),
+        place::tools(),
     ];
     families.into_iter().flatten().collect()
 }
@@ -145,6 +147,7 @@ pub fn tool_name(c: &Command) -> &'static str {
         Command::Drawing(c) => drawing::tool_name(c),
         Command::Comment(c) => comment::tool_name(c),
         Command::Audio(c) => audio::tool_name(c),
+        Command::Place(c) => place::tool_name(c),
     }
 }
 

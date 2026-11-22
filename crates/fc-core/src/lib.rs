@@ -21,11 +21,13 @@ mod migrate;
 pub mod model;
 pub mod motion;
 pub mod patch;
+pub mod place;
 pub mod project;
 pub mod project_info;
 pub mod query;
 pub mod remote;
 pub mod richtext;
+pub mod select;
 pub mod wall;
 pub mod workspace;
 
