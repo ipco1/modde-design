@@ -13,6 +13,8 @@ mod layout;
 mod look;
 mod open;
 mod ticket_card;
+#[cfg(test)]
+mod canvas_tests;
 
 use super::{Card, CardPaint, CardView, DoubleClick, PartEdit};
 use crate::app::FrankApp;
