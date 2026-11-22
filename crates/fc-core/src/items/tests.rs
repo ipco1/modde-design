@@ -1,0 +1,354 @@
+use super::*;
+use crate::author::{Author, Stamp};
+use crate::command::{
+    ItemCreate, ItemPos, ItemTransform, ItemUpdate, ItemsDelete, ItemsMove, LinkCreate, WallInsert, apply,
+};
+use crate::color::ColorRef;
+use crate::ids::{LabelId, SyncGroupId};
+use crate::kinds::{Drawing, TodoCommand};
+use crate::math::{V2, v2};
+use crate::model::{ItemKind, Rgba};
+use crate::project_info::Label;
+use crate::workspace::BoardKind;
+
+fn user() -> Stamp {
+    Stamp::new(Author::User, 1_000)
+}
+
+fn run(ws: &mut Workspace, cmd: Command) -> Outcome {
+    apply(ws, &cmd, &user()).unwrap_or_else(|error| panic!("{cmd:?}: {error}"))
+}
+
+fn create(ws: &mut Workspace, board: BoardId, kind: ItemKind, pos: V2, wall: Option<Id>) -> Id {
+    let create = ItemCreate { board, kind, pos: Some(pos), size: None, name: None, wall, index: None };
+    run(ws, Command::ItemCreate(create)).items[0]
+}
+
+fn note(text: &str) -> ItemKind {
+    ItemKind::Note { text: text.into() }
+}
+
+fn item(ws: &Workspace, board: BoardId, id: Id) -> &crate::model::Item {
+    ws.board(board).unwrap().doc.item(id).unwrap()
+}
+
+/// A project with a child board.
+fn two_boards() -> (Workspace, BoardId, BoardId) {
+    let mut ws = Workspace::default();
+    let project = ws.add_project("Manor");
+    let cellar = ws.add_child(project, "Cellar", BoardKind::Board, v2(-500.0, 0.0)).unwrap();
+    (ws, project, cellar)
+}
+
+fn locked_note() -> (Workspace, BoardId, Id) {
+    let mut ws = Workspace::default();
+    let board = ws.add_project("Manor");
+    let note = create(&mut ws, board, note("fixed"), V2::ZERO, None);
+    let lock = ItemsCommand::Lock(ItemsLock { board, items: vec![note], is_locked: true });
+    run(&mut ws, Command::Items(lock));
+    (ws, board, note)
+}
+
+// ------------------------------------------------------------------ lock
+
+#[test]
+fn a_locked_item_cant_be_moved_resized_or_deleted_but_its_text_changes() {
+    let (mut ws, board, note) = locked_note();
+    assert!(item(&ws, board, note).is_locked);
+    let moves = vec![ItemPos { item: note, pos: v2(50.0, 0.0) }];
+    let refused = [
+        Command::ItemsMove(ItemsMove { board, moves, time: 0.0, record: false }),
+        Command::ItemTransform(ItemTransform { board, item: note, size: Some(v2(10.0, 10.0)), ..Default::default() }),
+        Command::ItemsDelete(ItemsDelete { board, items: vec![note] }),
+    ];
+    for cmd in refused {
+        let error = apply(&mut ws, &cmd, &user()).unwrap_err();
+        assert!(error.0.contains("locked"), "{cmd:?}: {error}");
+    }
+    let edit = ItemUpdate { board, item: note, text: Some("still editable".into()), ..Default::default() };
+    run(&mut ws, Command::ItemUpdate(edit));
+}
+
+#[test]
+fn an_unlocked_item_moves_again_and_locking_a_missing_item_is_refused() {
+    let (mut ws, board, note) = locked_note();
+    let unlock = ItemsCommand::Lock(ItemsLock { board, items: vec![note], is_locked: false });
+    run(&mut ws, Command::Items(unlock));
+    let moves = vec![ItemPos { item: note, pos: v2(50.0, 0.0) }];
+    run(&mut ws, Command::ItemsMove(ItemsMove { board, moves, time: 0.0, record: false }));
+    let missing = ItemsCommand::Lock(ItemsLock { board, items: vec![999], is_locked: true });
+    assert!(apply(&mut ws, &Command::Items(missing), &user()).is_err());
+}
+
+#[test]
+fn locking_stamps_the_items_as_edited() {
+    let (ws, board, note) = locked_note();
+    assert_eq!(item(&ws, board, note).edited, Some(user()));
+}
+
+#[test]
+fn a_wall_holding_a_locked_card_cant_be_deleted() {
+    let (mut ws, board, _) = locked_note();
+    let wall = create(&mut ws, board, ItemKind::Wall { title: "Fog".into() }, v2(600.0, 0.0), None);
+    let card = create(&mut ws, board, note("pinned"), V2::ZERO, Some(wall));
+    run(&mut ws, Command::Items(ItemsCommand::Lock(ItemsLock { board, items: vec![card], is_locked: true })));
+    let error = apply(&mut ws, &Command::ItemsDelete(ItemsDelete { board, items: vec![wall] }), &user()).unwrap_err();
+    assert!(error.0.contains("locked"), "{error}");
+}
+
+// ------------------------------------------------------------------ delete and duplicate
+
+#[test]
+fn deleting_a_wall_deletes_its_cards() {
+    let (mut ws, board, _) = two_boards();
+    let wall = create(&mut ws, board, ItemKind::Wall { title: "Fog".into() }, V2::ZERO, None);
+    let card = create(&mut ws, board, note("in wall"), V2::ZERO, Some(wall));
+    let loose = create(&mut ws, board, note("loose"), v2(800.0, 0.0), None);
+    run(&mut ws, Command::ItemsDelete(ItemsDelete { board, items: vec![wall] }));
+    let doc = &ws.board(board).unwrap().doc;
+    assert!(doc.item(wall).is_none() && doc.item(card).is_none());
+    assert!(doc.item(loose).is_some());
+}
+
+#[test]
+fn duplicating_a_wall_duplicates_its_cards_and_the_links_between_them() {
+    let (mut ws, board, _) = two_boards();
+    let wall = create(&mut ws, board, ItemKind::Wall { title: "Fog".into() }, V2::ZERO, None);
+    let first = create(&mut ws, board, note("a"), V2::ZERO, Some(wall));
+    let second = create(&mut ws, board, note("b"), V2::ZERO, Some(wall));
+    run(&mut ws, Command::LinkCreate(LinkCreate { board, from: first, to: second, label: None }));
+    let duplicate = ItemsDuplicate { board, items: vec![wall], offset: None };
+    let outcome = run(&mut ws, Command::ItemsDuplicate(duplicate));
+    assert_eq!(outcome.items.len(), 3, "the wall and its two cards");
+    assert_eq!(outcome.links.len(), 1);
+    let doc = &ws.board(board).unwrap().doc;
+    let copy = outcome.items[0];
+    assert_eq!(wall::children(doc, copy), outcome.items[1..].to_vec());
+    assert_eq!(wall::children(doc, wall), vec![first, second], "the original keeps its cards");
+}
+
+#[test]
+fn a_duplicated_card_stays_in_its_wall_and_keeps_labels_but_not_reactions() {
+    let (mut ws, board, _) = two_boards();
+    let wall = create(&mut ws, board, ItemKind::Wall { title: "Fog".into() }, V2::ZERO, None);
+    let card = create(&mut ws, board, note("a"), V2::ZERO, Some(wall));
+    let original = ws.board_mut(board).unwrap().doc.item_mut(card).unwrap();
+    original.labels = vec![LabelId(7)];
+    original.reactions = vec![crate::model::Reaction { emoji: "👻".into(), people: vec![] }];
+    original.synced = Some(SyncGroupId(3));
+    let copy = run(&mut ws, Command::ItemsDuplicate(ItemsDuplicate { board, items: vec![card], offset: None })).items[0];
+    let copied = item(&ws, board, copy);
+    assert_eq!(copied.parent, Some(wall));
+    assert_eq!(copied.labels, vec![LabelId(7)]);
+    assert!(copied.reactions.is_empty() && copied.synced.is_none());
+}
+
+// ------------------------------------------------------------------ copy and paste
+
+#[test]
+fn pasting_on_another_board_keeps_relative_positions_and_links_and_gives_new_ids() {
+    let (mut ws, project, cellar) = two_boards();
+    let left = create(&mut ws, project, note("left"), v2(0.0, 0.0), None);
+    let right = create(&mut ws, project, note("right"), v2(300.0, 100.0), None);
+    run(&mut ws, Command::LinkCreate(LinkCreate { board: project, from: left, to: right, label: Some("to".into()) }));
+    let clip = Clip::copy(&ws.board(project).unwrap().doc, &[left, right]);
+    assert_eq!(clip.links.len(), 1);
+
+    let at = v2(1000.0, 1000.0);
+    let paste = ItemsPaste { board: cellar, clip, at: Some(at) };
+    let outcome = run(&mut ws, Command::Items(ItemsCommand::Paste(paste)));
+
+    assert_eq!(outcome.items.len(), 2);
+    let (new_left, new_right) = (item(&ws, cellar, outcome.items[0]), item(&ws, cellar, outcome.items[1]));
+    assert_eq!(new_right.transform.pos - new_left.transform.pos, v2(300.0, 100.0));
+    let center = (new_left.transform.aabb().min + new_right.transform.aabb().max) * 0.5;
+    assert_eq!(center, at);
+    let link = &ws.board(cellar).unwrap().doc.links[0];
+    assert_eq!((link.from.item_id(), link.to.item_id()), (Some(new_left.id), Some(new_right.id)));
+    assert_eq!(new_left.created, Some(user()), "a pasted item is new");
+    assert!(item(&ws, project, left).transform.pos == V2::ZERO, "the original stays");
+}
+
+#[test]
+fn a_pasted_card_whose_wall_stayed_behind_lands_loose() {
+    let (mut ws, project, cellar) = two_boards();
+    let wall = create(&mut ws, project, ItemKind::Wall { title: "Fog".into() }, V2::ZERO, None);
+    let card = create(&mut ws, project, note("in wall"), V2::ZERO, Some(wall));
+    let clip = Clip::copy(&ws.board(project).unwrap().doc, &[card]);
+    let paste = ItemsPaste { board: project, clip, at: Some(v2(900.0, 0.0)) };
+    let pasted = run(&mut ws, Command::Items(ItemsCommand::Paste(paste))).items[0];
+    assert_eq!(item(&ws, project, pasted).parent, None);
+    let clip = Clip::copy(&ws.board(project).unwrap().doc, &[wall]);
+    assert_eq!(clip.items.len(), 2, "a copied wall takes its cards");
+    let outcome = run(&mut ws, Command::Items(ItemsCommand::Paste(ItemsPaste { board: cellar, clip, at: None })));
+    assert_eq!(item(&ws, cellar, outcome.items[1]).parent, Some(outcome.items[0]));
+}
+
+#[test]
+fn a_clip_leaves_out_board_cards_and_a_paste_drops_labels_the_project_lacks() {
+    let mut ws = Workspace::default();
+    let manor = ws.add_project("Manor");
+    let crypt = ws.add_project("Crypt");
+    let child = ws.add_child(manor, "Attic", BoardKind::Board, V2::ZERO).unwrap();
+    let card = ws.board(manor).unwrap().doc.items.iter().find(|i| i.kind == ItemKind::BoardRef { board: child });
+    let card = card.unwrap().id;
+    let note_id = create(&mut ws, manor, note("tagged"), v2(500.0, 0.0), None);
+    let fog = Label { id: LabelId(40), name: "fog".into(), color: ColorRef::Custom { rgba: Rgba::rgb(1, 2, 3) } };
+    ws.project_info_mut(manor).unwrap().labels.push(fog);
+    ws.board_mut(manor).unwrap().doc.item_mut(note_id).unwrap().labels = vec![LabelId(40)];
+
+    let clip = Clip::copy(&ws.board(manor).unwrap().doc, &[card, note_id]);
+    assert_eq!(clip.items.len(), 1, "no board card");
+    let pasted = run(&mut ws, Command::Items(ItemsCommand::Paste(ItemsPaste { board: crypt, clip, at: None }))).items[0];
+    assert!(item(&ws, crypt, pasted).labels.is_empty());
+}
+
+#[test]
+fn a_paste_refuses_a_clip_with_a_repeated_id_or_a_bad_size_and_an_empty_clip() {
+    let (mut ws, project, _) = two_boards();
+    let note_id = create(&mut ws, project, note("a"), V2::ZERO, None);
+    let mut clip = Clip::copy(&ws.board(project).unwrap().doc, &[note_id]);
+    clip.items.push(clip.items[0].clone());
+    let paste = |clip: Clip| Command::Items(ItemsCommand::Paste(ItemsPaste { board: project, clip, at: None }));
+    assert!(apply(&mut ws, &paste(clip.clone()), &user()).unwrap_err().0.contains("twice"));
+    clip.items.pop();
+    clip.items[0].transform.size = v2(0.0, 10.0);
+    assert!(apply(&mut ws, &paste(clip), &user()).unwrap_err().0.contains("positive size"));
+    assert!(apply(&mut ws, &paste(Clip::default()), &user()).is_err());
+}
+
+#[test]
+fn a_cut_is_a_copy_then_a_delete_and_pasting_it_brings_the_items_back() {
+    let (mut ws, project, cellar) = two_boards();
+    let note_id = create(&mut ws, project, note("moving out"), V2::ZERO, None);
+    let clip = Clip::copy(&ws.board(project).unwrap().doc, &[note_id]);
+    run(&mut ws, Command::ItemsDelete(ItemsDelete { board: project, items: vec![note_id] }));
+    let pasted = run(&mut ws, Command::Items(ItemsCommand::Paste(ItemsPaste { board: cellar, clip, at: None }))).items[0];
+    assert!(matches!(&item(&ws, cellar, pasted).kind, ItemKind::Note { text } if text == "moving out"));
+}
+
+#[test]
+fn clip_plain_text_joins_the_words_of_its_items() {
+    let (mut ws, project, _) = two_boards();
+    let first = create(&mut ws, project, note("**Fog** rolls in"), V2::ZERO, None);
+    let shape = create(&mut ws, project, ItemKind::Ellipse, v2(300.0, 0.0), None);
+    let clip = Clip::copy(&ws.board(project).unwrap().doc, &[first, shape]);
+    assert_eq!(clip.plain_text(), "Fog rolls in");
+}
+
+#[test]
+fn pasting_text_creates_the_item_it_reads_as() {
+    let (mut ws, project, _) = two_boards();
+    let paste = |text: &str| {
+        let paste = ItemsPasteText { board: project, text: text.into(), at: Some(v2(10.0, 20.0)) };
+        Command::Items(ItemsCommand::PasteText(paste))
+    };
+    let note_id = run(&mut ws, paste("buy candles")).items[0];
+    assert_eq!(item(&ws, project, note_id).transform.pos, v2(10.0, 20.0));
+    let link = run(&mut ws, paste("https://vimeo.com/76979871")).items[0];
+    assert!(matches!(&item(&ws, project, link).kind, ItemKind::Bookmark(bookmark) if bookmark.embed.is_some()));
+    assert!(apply(&mut ws, &paste("  \n"), &user()).is_err());
+}
+
+#[test]
+fn pasting_a_style_gives_every_item_the_copied_style() {
+    let (mut ws, project, _) = two_boards();
+    let first = create(&mut ws, project, note("a"), V2::ZERO, None);
+    let second = create(&mut ws, project, ItemKind::Rect { radius: 4.0 }, v2(300.0, 0.0), None);
+    let mut style = item(&ws, project, first).style.clone();
+    style.fill = Rgba::rgb(200, 30, 30);
+    style.stroke_width = 9_999.0;
+    let paste = ItemsPasteStyle { board: project, items: vec![first, second], style };
+    run(&mut ws, Command::Items(ItemsCommand::PasteStyle(paste)));
+    for id in [first, second] {
+        assert_eq!(item(&ws, project, id).style.fill, Rgba::rgb(200, 30, 30));
+        assert_eq!(item(&ws, project, id).style.stroke_width, MAX_STROKE_WIDTH, "clamped like item_style");
+    }
+}
+
+// ------------------------------------------------------------------ synced copies
+
+fn synced_copy(ws: &mut Workspace, board: BoardId, items: Vec<Id>, to: Option<BoardId>) -> Outcome {
+    run(ws, Command::Items(ItemsCommand::SyncedCopy(ItemsSyncedCopy { board, items, to, at: None })))
+}
+
+fn note_text(ws: &Workspace, board: BoardId, id: Id) -> String {
+    match &item(ws, board, id).kind {
+        ItemKind::Note { text } => text.clone(),
+        other => panic!("not a note: {other:?}"),
+    }
+}
+
+#[test]
+fn editing_a_synced_copy_updates_the_original_on_another_board_but_not_its_place() {
+    let (mut ws, project, cellar) = two_boards();
+    let original = create(&mut ws, project, note("first draft"), V2::ZERO, None);
+    let copy = synced_copy(&mut ws, project, vec![original], Some(cellar)).items[0];
+    assert_eq!(item(&ws, project, original).synced, item(&ws, cellar, copy).synced);
+    assert!(item(&ws, cellar, copy).synced.is_some());
+
+    let edit = ItemUpdate { board: cellar, item: copy, text: Some("final".into()), ..Default::default() };
+    let later = Stamp::new(Author::Agent { client: "kiro".into() }, 2_000);
+    apply(&mut ws, &Command::ItemUpdate(edit), &later).unwrap();
+    assert_eq!(ws.board(project).unwrap().changed, Some(later.clone()));
+    let moves = vec![ItemPos { item: copy, pos: v2(777.0, 0.0) }];
+    run(&mut ws, Command::ItemsMove(ItemsMove { board: cellar, moves, time: 0.0, record: false }));
+
+    assert_eq!(note_text(&ws, project, original), "final");
+    assert_eq!(item(&ws, project, original).edited, Some(later), "the original is stamped by the editor");
+    assert_eq!(item(&ws, project, original).transform.pos, V2::ZERO, "the position is each copy's own");
+}
+
+#[test]
+fn a_kind_edit_and_a_style_reach_every_synced_copy() {
+    let (mut ws, project, _) = two_boards();
+    let list = crate::kinds::TodoList { title: "Rituals".into(), ..Default::default() };
+    let original = create(&mut ws, project, ItemKind::Todo(list), V2::ZERO, None);
+    let copies = synced_copy(&mut ws, project, vec![original], None).items;
+    let second = synced_copy(&mut ws, project, copies.clone(), None).items;
+    let update = crate::kinds::todo::TodoUpdate { board: project, item: second[0], title: "Rites".into() };
+    run(&mut ws, Command::Todo(TodoCommand::Update(update)));
+    for id in [original, copies[0], second[0]] {
+        assert!(matches!(&item(&ws, project, id).kind, ItemKind::Todo(list) if list.title == "Rites"), "{id}");
+    }
+}
+
+#[test]
+fn breaking_the_sync_frees_the_copy_and_a_lone_original_too() {
+    let (mut ws, project, cellar) = two_boards();
+    let original = create(&mut ws, project, note("shared"), V2::ZERO, None);
+    let copy = synced_copy(&mut ws, project, vec![original], Some(cellar)).items[0];
+    run(&mut ws, Command::Items(ItemsCommand::Unsync(ItemsUnsync { board: cellar, items: vec![copy] })));
+    assert!(item(&ws, cellar, copy).synced.is_none());
+    assert!(item(&ws, project, original).synced.is_none(), "a group of one is no sync");
+    let edit = ItemUpdate { board: cellar, item: copy, text: Some("mine now".into()), ..Default::default() };
+    run(&mut ws, Command::ItemUpdate(edit));
+    assert_eq!(note_text(&ws, project, original), "shared");
+}
+
+#[test]
+fn board_cards_and_drawings_cant_have_synced_copies() {
+    let (mut ws, project, cellar) = two_boards();
+    let card = ws.board(project).unwrap().doc.items.iter().find(|i| i.kind == ItemKind::BoardRef { board: cellar });
+    let card = card.unwrap().id;
+    let drawing = create(&mut ws, project, ItemKind::Drawing(Drawing::default()), V2::ZERO, None);
+    for refused in [card, drawing] {
+        let copy = ItemsSyncedCopy { board: project, items: vec![refused], to: None, at: None };
+        assert!(apply(&mut ws, &Command::Items(ItemsCommand::SyncedCopy(copy)), &user()).is_err());
+    }
+}
+
+#[test]
+fn a_synced_wall_syncs_each_of_its_cards() {
+    let (mut ws, project, _) = two_boards();
+    let wall = create(&mut ws, project, ItemKind::Wall { title: "Fog".into() }, V2::ZERO, None);
+    let card = create(&mut ws, project, note("a"), V2::ZERO, Some(wall));
+    let copies = synced_copy(&mut ws, project, vec![wall], None).items;
+    assert_eq!(copies.len(), 2);
+    let edit = ItemUpdate { board: project, item: card, text: Some("b".into()), ..Default::default() };
+    run(&mut ws, Command::ItemUpdate(edit));
+    assert_eq!(note_text(&ws, project, copies[1]), "b");
+    let insert = WallInsert { board: project, wall, items: vec![copies[1]], index: None };
+    run(&mut ws, Command::WallInsert(insert));
+    assert_eq!(note_text(&ws, project, card), "b", "moving a copy changes nothing else");
+}

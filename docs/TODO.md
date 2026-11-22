@@ -178,22 +178,26 @@ Status comes from reading the code, not from running the app.
   images keep their ratio unless forced, tables and documents resize freely
   - [ ] DR4.4.1 Resize a selection together (P2, S)
   - [ ] DR4.4.2 Equal widths or heights (P2, S)
-- [~] **DR4.5 Duplicate, copy, cut and paste** (P0 · M+S)
-  - [~] DR4.5.1 Duplicate (Ctrl+D, menu) keeps labels, drops comments and reactions; [ ] Alt+drag to duplicate
-  - [ ] DR4.5.2 Copy, cut, paste: an internal format for the app and text or an image for other apps; keep relative
-    positions when pasting on another board
-  - [ ] DR4.5.3 Paste style only (M)
-  - [~] DR4.5.4 Paste outside content: images and file paths work; [ ] plain text → note, Markdown → formatted note,
-    URL → link, file → file card, YouTube/Vimeo → video, Google Maps → map
-  - [ ] Rule: paste always uses the newest clipboard content (Storyflow bug)
-- [ ] **DR4.6 Synced copies** (P1 · M): shared content, own position and size; offer it on duplicate
-  - [ ] DR4.6.1 Break the sync
-- [~] **DR4.7 Delete** (P0 · M+S): Delete key and menu; links to deleted items go too; [ ] to the trash; a container
-  takes its contents; attached drawings go and come back with undo
-- [~] **DR4.8 Lock position** (P0 · M+S): can't move, resize or delete; content still editable. `ItemsLock`,
-  `items_lock` and the rule in `items::check_unlocked` (move, resize, rotate, delete, wall moves, move to board,
-  arrange are refused); [ ] menu entry, lock badge, UI that skips locked items in a mixed selection
-- [x] **DR4.9 Layer order** (P0 · M+S): forward, backward, front, back
+- [x] **DR4.5 Duplicate, copy, cut and paste** (P0 · M+S)
+  - [~] DR4.5.1 Duplicate (Ctrl+D, menu) keeps labels, drops reactions, takes a wall's cards and the links between
+    copies (`items::duplicate`); [~] Alt+drag: `clipboard::duplicate_in_place` exists, the move drag (A4) must call it
+  - [x] DR4.5.2 Copy, cut, paste (Ctrl+C/X/V, menu): internal `Clip` (`items_copy`, `items_paste`), the words, a
+    media path or the image for other apps; relative positions kept on any board. Cut keeps locked items
+  - [x] DR4.5.3 Paste style only (Ctrl+Alt+V, menu, `items_paste_style`): fill, stroke, width, text colour
+  - [x] DR4.5.4 Paste outside content (`items_paste_text`): plain text → note, Markdown → formatted note, URL →
+    link card, YouTube/Vimeo → web video, Google Maps → map; images and file paths through the import (A10)
+  - [x] Rule: paste always uses the newest clipboard content: our clip only while the OS clipboard still holds it
+- [x] **DR4.6 Synced copies** (P1 · M): shared kind data, caption and style, own position and size, on any board
+  (`items_synced_copy`, menu "Synced copy", "Paste synced copy"); edits propagate in `items::sync::propagate`
+  - [x] DR4.6.1 Break the sync (`items_unsync`, menu, inspector); a copy left alone stops being synced too
+- [~] **DR4.7 Delete** (P0 · M+S): Delete key and menu; links to deleted items go too; a wall takes its cards;
+  attached drawings go and come back with undo; locked items stay; [ ] to the trash (DR11.4: delete is permanent
+  until then, undo brings it back)
+- [x] **DR4.8 Lock position** (P0 · M+S): can't move, resize or delete; content still editable. `ItemsLock`,
+  `items_lock` and the rule in `items::check_unlocked` (also a wall holding a locked card); menu Lock/Unlock,
+  Ctrl+Shift+L, inspector checkbox, lock badge on hover/selection, delete and cut skip locked items. Move drags
+  skipping locked items in a mixed selection are A4's (`drag.rs`)
+- [x] **DR4.9 Layer order** (P0 · M+S): forward, backward, front, back; menu "Order", Ctrl+Shift+↑/↓
 - [ ] **DR4.10 Align and distribute** (P1 · S)
   - [~] DR4.10.1 Align left, centre, right, top, middle, bottom: `ItemsAlign`, `arrange_align` (cards in a wall
     are skipped); [ ] menu entries
@@ -209,8 +213,9 @@ Status comes from reading the code, not from running the app.
   - [ ] DR4.13.1 Make room: dropping a wall into a row of walls opens a gap (P2, S)
 - [ ] **DR4.14 Wrap the selection in a wall** (P1 · S), sized to its bounds plus a margin
 - [ ] **DR4.15 Bulk connect** (P2 · S): chain, star, cycle; disconnect the selection
-- [~] **DR4.16 Item context menu** (P0 · M+S): open, duplicate, order, delete; [ ] cut, copy, synced copy, move to
-  board, lock, convert, and an authorship footer (created by, last edited by)
+- [x] **DR4.16 Item context menu** (P0 · M+S): open, cut, copy, paste style, duplicate, synced copy, break sync,
+  move to board (this project's boards), lock, order, delete, and an authorship footer (created by, last edited by);
+  convert is A6's section (DR4.17)
 - [ ] **DR4.17 Convert an item** (P1 · M+S): note → document (suggest past a length); document → notes by headings
   (P2); notes → document (P2); notes ↔ to-do (P2, New); table → kanban by a Status column (P2)
 

@@ -292,6 +292,10 @@ fn handle_paste(app: &mut FrankApp, ctx: &egui::Context, pointer: Option<Pos2>) 
     });
     for event in pasted {
         let at = drop_point(app, pointer);
+        // Items copied in this app, while the OS clipboard still holds that copy (the newest content wins).
+        if crate::clipboard::paste_event(app, &event, at) {
+            continue;
+        }
         match event {
             egui::Event::Paste(text) => {
                 if let Some(paths) = parse_path_list(&text, Path::is_file) {
@@ -299,6 +303,9 @@ fn handle_paste(app: &mut FrankApp, ctx: &egui::Context, pointer: Option<Pos2>) 
                 } else if let Some(png) = clipboard_image_png() {
                     // Text and an image on the clipboard (browsers): the image is what a mood board wants.
                     paste_png(app, png, at);
+                } else {
+                    // Text: a note, a link card or a map card.
+                    crate::clipboard::paste_text(app, &text, at);
                 }
             }
             egui::Event::PasteImage(img) => match color_image_png(&img) {

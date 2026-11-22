@@ -1,5 +1,6 @@
-//! The canvas context menu (right-click). With a selection, it starts with the selection's entries; then the
-//! entries that add something at the clicked point.
+//! The canvas context menu (right-click). With a selection, it starts with the selection's entries (DR4.16: open,
+//! cut, copy, paste style, duplicate, synced copy, move to board, lock, order, delete, and who made the item);
+//! then the paste entries and the entries that add something at the clicked point.
 //!
 //! To add entries for the selection: write a [`SelectionSection`] and list it in [`SELECTION_SECTIONS`].
 //! To add something the menu creates: add an [`AddEntry`] to a section of [`ADD_SECTIONS`], or a new section
@@ -8,24 +9,34 @@
 
 use super::cards;
 use super::create::{TextItem, add_board, add_wall, create_text_item};
-use super::emit;
 use crate::app::FrankApp;
+use crate::clipboard;
 use crate::icons::Icon;
-use eframe::egui;
-use fc_core::{BoardKind, Command, ItemKind, V2, command};
+use eframe::egui::{self, RichText};
+use fc_core::board::{BoardCommand, BoardMoveItems};
+use fc_core::command::Order;
+use fc_core::{BoardId, BoardKind, Command, Id, ItemKind, V2};
 use std::ops::ControlFlow;
+
+/// Height of the "Move to board" list before it scrolls (points).
+const BOARD_LIST_MAX_HEIGHT: f32 = 320.0;
+/// Indent per level in the "Move to board" list (points, on the 4 px grid).
+const BOARD_LIST_INDENT: f32 = 12.0;
 
 /// One block of entries for the selection. Returns `Break` when an entry left the board, so the rest of the menu
 /// must not show this frame.
 pub type SelectionSection = fn(&mut FrankApp, &mut egui::Ui) -> ControlFlow<()>;
 
-/// Shown when something is selected, in this order, with no line between them.
+/// Shown when something is selected, in this order. A section that starts a new group draws its own line.
 // One section per line, so features built in parallel add lines without touching each other's.
 const SELECTION_SECTIONS: &[SelectionSection] = &[
     open_board,
-    duplicate,
-    reorder,
+    clipboard_entries,
+    move_to_board,
+    lock,
+    order,
     delete,
+    authorship,
 ];
 
 /// An entry that adds something at a point (world units): the clicked point in the context menu, the middle of
@@ -39,6 +50,7 @@ pub struct AddEntry {
 
 /// Always shown, after the selection's entries. A line separates the sections.
 const ADD_SECTIONS: &[&[AddEntry]] = &[
+    &[AddEntry { label: "Paste", icon: Icon::Plus, add: clipboard::paste_at }],
     &[
         AddEntry {
             label: "New note",
@@ -92,6 +104,10 @@ pub fn show(app: &mut FrankApp, response: &egui::Response) {
                 ui.separator();
             }
             add_buttons(app, ui, section.iter(), point);
+            if index == 0 && clipboard::has_copy(app) && ui.button("Paste synced copy").clicked() {
+                ui.close();
+                clipboard::paste_synced_copy(app, point);
+            }
         }
         let mut kind_entries = cards::ADD_ENTRIES.iter().flat_map(|entries| entries.iter()).peekable();
         if kind_entries.peek().is_some() {
@@ -127,31 +143,143 @@ fn open_board(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
     ControlFlow::Break(())
 }
 
-fn duplicate(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
-    if ui.button("Duplicate").clicked() {
-        app.duplicate_selection();
+/// Cut, Copy, Paste style, Duplicate, Synced copy and Break sync.
+fn clipboard_entries(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
+    let ctx = ui.ctx().clone();
+    if ui.button("Cut").clicked() {
         ui.close();
+        clipboard::cut_selection(app, &ctx);
+    }
+    if ui.button("Copy").clicked() {
+        ui.close();
+        clipboard::copy_selection(app, &ctx);
+    }
+    if clipboard::has_copy(app) && ui.button("Paste style").clicked() {
+        ui.close();
+        clipboard::paste_style(app);
+    }
+    if ui.button("Duplicate").clicked() {
+        ui.close();
+        clipboard::duplicate_selection(app);
+    }
+    if ui.button("Synced copy").clicked() {
+        ui.close();
+        clipboard::synced_copy_selection(app);
+    }
+    let has_synced = app.sel.items.iter().any(|id| clipboard::is_synced(app, *id));
+    if has_synced && ui.button("Break sync").clicked() {
+        ui.close();
+        clipboard::unsync_selection(app);
     }
     ControlFlow::Continue(())
 }
 
-/// "Bring forward" and "Send backward", for a single selected item.
-fn reorder(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
-    let Some(id) = app.sel.single() else { return ControlFlow::Continue(()) };
-    let board = app.current;
-    for (label, to) in [("Bring forward", command::Order::Forward), ("Send backward", command::Order::Backward)] {
-        if ui.button(label).clicked() {
-            emit(app, Command::ItemsReorder(command::ItemsReorder { board, items: vec![id], to }));
-            ui.close();
+/// "Move to board ▸" with the boards of this project (DR4.3.5). Locked items stay.
+// ponytail: a submenu of the project's boards; a searchable picker across projects can replace it.
+fn move_to_board(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
+    let movable: Vec<Id> = app.sel.items.iter().copied().filter(|id| !clipboard::is_locked(app, *id)).collect();
+    let mut target = None;
+    ui.add_enabled_ui(!movable.is_empty(), |ui| {
+        ui.menu_button("Move to board", |ui| {
+            egui::ScrollArea::vertical().max_height(BOARD_LIST_MAX_HEIGHT).show(ui, |ui| {
+                let project = app.ws.project_of(app.current);
+                board_list(app, ui, project, 0, &mut target);
+            });
+        });
+    });
+    let Some(to) = target else { return ControlFlow::Continue(()) };
+    ui.close();
+    let from = app.current;
+    let name = app.ws.board(to).map(|board| board.name.clone()).unwrap_or_default();
+    let move_items = BoardMoveItems { from, items: movable, to, at: None };
+    if app.dispatch(Command::Board(BoardCommand::MoveItems(move_items))).is_ok() {
+        app.sel.clear();
+        app.status = format!("Moved to {name}");
+    }
+    ControlFlow::Continue(())
+}
+
+/// One button per board under `board` (itself included), indented by depth. The board on screen can't be picked.
+fn board_list(app: &FrankApp, ui: &mut egui::Ui, board: BoardId, depth: usize, target: &mut Option<BoardId>) {
+    let Some(found) = app.ws.board(board) else { return };
+    ui.horizontal(|ui| {
+        ui.add_space(BOARD_LIST_INDENT * depth as f32);
+        let is_current = board == app.current;
+        if ui.add_enabled(!is_current, egui::Button::new(&found.name)).clicked() {
+            *target = Some(board);
         }
+    });
+    for child in children(app, board) {
+        board_list(app, ui, child, depth + 1, target);
+    }
+}
+
+/// The boards whose cards are on `board`, in its order. The board on screen reads `app.doc` (its copy in `ws` is
+/// stale while it is open).
+fn children(app: &FrankApp, board: BoardId) -> Vec<BoardId> {
+    if board != app.current {
+        return app.ws.children(board);
+    }
+    let card_board = |item: &fc_core::Item| match item.kind {
+        ItemKind::BoardRef { board } if app.ws.board(board).is_some() => Some(board),
+        _ => None,
+    };
+    app.doc.items.iter().filter_map(card_board).collect()
+}
+
+/// "Lock" or "Unlock" (Ctrl+Shift+L).
+fn lock(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
+    let is_all_locked = app.sel.items.iter().all(|id| clipboard::is_locked(app, *id));
+    let label = if is_all_locked { "Unlock" } else { "Lock" };
+    if ui.button(label).clicked() {
+        ui.close();
+        clipboard::toggle_lock(app);
+    }
+    ControlFlow::Continue(())
+}
+
+/// "Order ▸": bring to front, forward, backward, send to back (DR4.9).
+fn order(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
+    let entries = [
+        ("Bring to front", Order::Front),
+        ("Bring forward", Order::Forward),
+        ("Send backward", Order::Backward),
+        ("Send to back", Order::Back),
+    ];
+    let mut picked = None;
+    ui.menu_button("Order", |ui| {
+        for (label, to) in entries {
+            if ui.button(label).clicked() {
+                picked = Some(to);
+            }
+        }
+    });
+    if let Some(to) = picked {
+        ui.close();
+        clipboard::reorder(app, to);
     }
     ControlFlow::Continue(())
 }
 
 fn delete(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
+    ui.separator();
     if ui.button("Delete").clicked() {
-        app.delete_selection();
+        clipboard::delete_selection(app);
         ui.close();
+    }
+    ControlFlow::Continue(())
+}
+
+/// Who created a single selected item and who changed it last, in small text at the bottom (DR4.16).
+fn authorship(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
+    let Some(item) = app.sel.single().and_then(|id| app.doc.item(id)) else { return ControlFlow::Continue(()) };
+    let lines = crate::inspector::authorship_lines(app, item);
+    if lines.is_empty() {
+        return ControlFlow::Continue(());
+    }
+    ui.separator();
+    for line in lines {
+        ui.label(RichText::new(line).small().color(crate::theme::TEXT_2));
     }
     ControlFlow::Continue(())
 }

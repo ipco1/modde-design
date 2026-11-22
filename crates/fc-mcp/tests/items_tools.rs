@@ -1,0 +1,75 @@
+//! The copy and paste and synced-copy tools (`items_copy`, `items_paste`, `items_paste_text`, `items_paste_style`,
+//! `items_synced_copy`, `items_unsync`), called over MCP with the result checked in the saved workspace. Their
+//! rules are tested in fc-core (`items/tests.rs`).
+
+mod common;
+
+use common::Session;
+use fc_core::ItemKind;
+use serde_json::json;
+
+fn note_text(session: &Session, board: u64, item: u64) -> String {
+    match session.item(board, item).kind {
+        ItemKind::Note { text } => text,
+        other => panic!("not a note: {other:?}"),
+    }
+}
+
+#[test]
+fn items_copy_then_items_paste_puts_a_copy_on_another_board() {
+    let mut session = Session::new();
+    let board = session.project();
+    let cellar = session.ok("board_create", json!({ "parent": board, "name": "Cellar" }))["boards"][0].as_u64().unwrap();
+    let note = session.create(board, json!({ "Note": { "text": "bones" } }));
+
+    let clip = session.ok("items_copy", json!({ "board": board, "items": [note] }));
+    assert_eq!(clip["items"].as_array().unwrap().len(), 1, "{clip}");
+    let outcome = session.ok("items_paste", json!({ "board": cellar, "clip": clip, "at": { "x": 0, "y": 0 } }));
+
+    let pasted = outcome["items"][0].as_u64().unwrap();
+    assert_eq!(session.item_count(cellar), 1);
+    assert_eq!(note_text(&session, cellar, pasted), "bones");
+    assert_eq!(session.item(cellar, pasted).transform.pos, fc_core::v2(0.0, 0.0));
+    assert_eq!(note_text(&session, board, note), "bones", "copying leaves the original");
+    let error = session.fail("items_copy", json!({ "board": board, "items": [999] }));
+    assert!(error.contains("does not exist"), "{error}");
+}
+
+#[test]
+fn items_paste_text_turns_a_maps_link_into_a_map_card() {
+    let mut session = Session::new();
+    let board = session.project();
+    let url = "https://www.google.com/maps/place/Bran+Castle/@45.5149,25.3672,17z";
+    let outcome = session.ok("items_paste_text", json!({ "board": board, "text": url }));
+    let item = session.item(board, outcome["items"][0].as_u64().unwrap());
+    assert!(matches!(item.kind, ItemKind::Map(place) if place.name == "Bran Castle"));
+}
+
+#[test]
+fn items_paste_style_copies_a_fill_onto_other_items() {
+    let mut session = Session::new();
+    let board = session.project();
+    let source = session.create(board, json!({ "Note": { "text": "red" } }));
+    let target = session.create(board, json!("Ellipse"));
+    session.ok("item_style", json!({ "board": board, "item": source, "fill": [200, 30, 30, 255] }));
+    let style = serde_json::to_value(session.item(board, source).style).unwrap();
+    session.ok("items_paste_style", json!({ "board": board, "items": [target], "style": style }));
+    assert_eq!(session.item(board, target).style.fill, fc_core::Rgba([200, 30, 30, 255]));
+}
+
+#[test]
+fn items_synced_copy_shares_edits_until_items_unsync() {
+    let mut session = Session::new();
+    let board = session.project();
+    let original = session.create(board, json!({ "Note": { "text": "shared" } }));
+    let copy = session.ok("items_synced_copy", json!({ "board": board, "items": [original] }))["items"][0].clone();
+    let copy = copy.as_u64().unwrap();
+
+    session.ok("item_update", json!({ "board": board, "item": copy, "text": "edited in the copy" }));
+    assert_eq!(note_text(&session, board, original), "edited in the copy");
+
+    session.ok("items_unsync", json!({ "board": board, "items": [copy] }));
+    session.ok("item_update", json!({ "board": board, "item": copy, "text": "only mine" }));
+    assert_eq!(note_text(&session, board, original), "edited in the copy");
+    assert!(session.item(board, original).synced.is_none());
+}

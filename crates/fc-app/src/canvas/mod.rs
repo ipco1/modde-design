@@ -23,6 +23,7 @@ mod hit;
 mod index;
 mod items;
 mod links;
+mod lock_badge;
 mod menu;
 mod minimap;
 mod overlays;
