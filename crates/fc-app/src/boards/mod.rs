@@ -509,6 +509,21 @@ mod tests {
     }
 
     #[test]
+    fn the_settings_window_and_icon_picker_draw_for_a_board() {
+        let mut app = app("windows");
+        let cellar = child_board(&mut app, "Haunted cellar 2", v2(5000.0, 0.0));
+        open_settings(&mut app, cellar);
+        open_icon_picker(&mut app, cellar);
+        let ctx = egui::Context::default();
+        for _ in 0..2 {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| show(&mut app, ui.ctx()));
+            output.textures_delta.clear(); // no renderer in tests
+        }
+        assert_eq!(app.boards_ui.settings, Some(cellar), "both windows stay open until closed");
+        assert!(app.boards_ui.picker.is_some());
+    }
+
+    #[test]
     fn a_start_zoom_replaces_the_fit_on_the_first_visit() {
         let mut app = app("start-zoom");
         let cellar = child_board(&mut app, "Cellar", v2(5000.0, 0.0));

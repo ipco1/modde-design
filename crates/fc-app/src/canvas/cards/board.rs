@@ -34,6 +34,8 @@ const THUMB_MAX_CARDS: usize = 200;
 const THUMB_MAX_IMAGES: usize = 8;
 /// Images draw as pictures once the thumbnail covers this many screen points; smaller, they're grey blocks.
 const THUMB_MIN_IMAGE_SIDE: f32 = 48.0;
+/// The thumbnail shows at least this much of the board (world units), so one note doesn't fill it.
+const THUMB_MIN_SPAN: Vec2 = vec2(960.0, 640.0);
 /// Where the name and summary start (world units), right of the icon.
 const TEXT_X: f32 = 40.0;
 const ICON_X: f32 = 22.0;
@@ -152,7 +154,8 @@ fn paint_thumbnail(painter: &Painter, media: &mut MediaCache, geo: &Geo, target:
     let Some(bounds) = boxes.iter().map(|(_, bounds)| *bounds).reduce(union) else { return };
     let inner = thumb - Vec2::splat(THUMB_PADDING * 2.0);
     let span = vec(bounds.max - bounds.min).max(Vec2::splat(1.0));
-    let scale = (inner.x / span.x).min(inner.y / span.y);
+    let shown_span = span.max(THUMB_MIN_SPAN);
+    let scale = (inner.x / shown_span.x).min(inner.y / shown_span.y);
     let offset = thumb_min + Vec2::splat(THUMB_PADDING) + (inner - span * scale) * 0.5;
     let shows_images = thumb.max_elem() * geo.scale >= THUMB_MIN_IMAGE_SIDE;
     let mut images_left = THUMB_MAX_IMAGES;
@@ -202,6 +205,8 @@ fn union(a: Aabb, b: Aabb) -> Aabb {
 /// A white chip with a link icon in the thumbnail's top-left corner.
 fn paint_shortcut_badge(painter: &Painter, geo: &Geo) {
     let min = Vec2::splat(THUMB_INSET + 6.0);
+    let outline = Vec2::splat(1.0);
+    geo.fill(painter, min - outline, Vec2::splat(BADGE_SIZE) + outline * 2.0, radius(7.0 * geo.scale), theme::LINE_2);
     geo.fill(painter, min, Vec2::splat(BADGE_SIZE), radius(6.0 * geo.scale), Color32::WHITE);
     geo.icon(painter, crate::icons::Icon::Link, min + Vec2::splat(BADGE_SIZE * 0.5), BADGE_ICON, MUTED);
 }
