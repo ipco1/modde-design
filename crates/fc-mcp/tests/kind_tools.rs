@@ -175,7 +175,10 @@ fn drawing_tools_add_and_erase_strokes_and_attach() {
     session.ok("drawing_strokes_erase", json!({ "board": board, "item": drawing, "strokes": [0] }));
     session.ok("drawing_update", json!({ "board": board, "item": drawing, "attached_to": note }));
     let data = kind(&session, board, drawing);
-    assert_eq!(data["strokes"], json!([second]));
+    assert_eq!(data["strokes"].as_array().unwrap().len(), 1);
+    assert_eq!(data["strokes"][0]["points"].as_array().unwrap().len(), second["points"].as_array().unwrap().len());
+    // The box refits to the stroke that is left: (50, 0)–(60, 5), 2 wide.
+    assert_eq!(session.item(board, drawing).transform.pos, fc_core::v2(55.0, 2.5));
     assert_eq!(data["attached_to"], note);
 }
 
