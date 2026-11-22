@@ -1,6 +1,8 @@
-//! Media assets (images, GIFs, videos) copied into the project folder.
+//! Assets: files copied into the project's `assets/` folder under a content-hash name.
 //!
-//! OWNER: agent `core-assets`.
+//! Images, GIFs and videos are media ([`import_file`], [`import_bytes`]): their kind comes from their magic bytes.
+//! Any other file is a generic file ([`import_any_file`], [`import_any_bytes`]) for a file or audio card (DR5.7,
+//! DR5.9). Every import refuses files over the local size limits ([`MAX_IMAGE_BYTES`], [`MAX_FILE_BYTES`]).
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -25,10 +27,38 @@ pub struct ImportedAsset {
     pub original_name: String,
 }
 
+/// Largest image or GIF a project accepts (bytes). Storyflow's limit per image on its paid plans (owner's spec,
+/// DR5.7.2). Decoding a bigger image would also hold hundreds of MB while it decodes.
+pub const MAX_IMAGE_BYTES: u64 = 100 * 1024 * 1024;
+/// Largest video or other file a project accepts (bytes). Storyflow's limit per file on its paid plans (DR5.7.2).
+// ponytail: one local limit; per-plan limits come with the cloud (DR10).
+pub const MAX_FILE_BYTES: u64 = 5 * 1024 * 1024 * 1024;
+/// Longest extension kept on a generic file's asset name. Longer or odd extensions are dropped.
+const MAX_EXT_LEN: usize = 10;
+
+/// A generic file copied into the project (DR5.7).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ImportedFile {
+    /// `<hash>.<ext>`, or `<hash>` when the file has no usable extension.
+    pub id: AssetId,
+    /// Original file name without directories, shown on the card.
+    pub file_name: String,
+    pub size_bytes: u64,
+}
+
+/// What [`import_any_file`] made of a file: media for a media card, or a generic file.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Imported {
+    Media(ImportedAsset),
+    File(ImportedFile),
+}
+
 #[derive(Debug)]
 pub enum AssetError {
     Io(std::io::Error),
     Unsupported(String),
+    /// The file is over the project's size limit for its kind.
+    TooLarge { size_bytes: u64, limit_bytes: u64 },
 }
 
 impl std::fmt::Display for AssetError {
@@ -36,6 +66,9 @@ impl std::fmt::Display for AssetError {
         match self {
             AssetError::Io(e) => write!(f, "{e}"),
             AssetError::Unsupported(s) => write!(f, "unsupported file: {s}"),
+            AssetError::TooLarge { size_bytes, limit_bytes } => {
+                write!(f, "the file is {}, over the limit of {}", human_size(*size_bytes), human_size(*limit_bytes))
+            }
         }
     }
 }
@@ -76,6 +109,9 @@ impl Format {
             Some(Format::Webp)
         } else if at(0, b"RIFF") && at(8, b"AVI ") {
             Some(Format::Avi)
+        } else if at(4, b"ftyp") && (at(8, b"M4A ") || at(8, b"M4B ") || at(8, b"M4P ")) {
+            // Audio in an MP4 container (iTunes): not a video, so it becomes an audio card.
+            None
         } else if at(4, b"ftyp") {
             Some(Format::IsoBmff(at(8, b"qt  ")))
         } else if at(0, &[0x1A, 0x45, 0xDF, 0xA3]) {
@@ -154,7 +190,8 @@ fn read_head(path: &Path) -> std::io::Result<Vec<u8>> {
 
 fn make_id(hash: &blake3::Hash, ext: &str) -> AssetId {
     let hex = hash.to_hex();
-    format!("{}.{ext}", &hex.as_str()[..32])
+    let stem = &hex.as_str()[..32];
+    if ext.is_empty() { stem.to_owned() } else { format!("{stem}.{ext}") }
 }
 
 fn image_size(kind: MediaKind, size: imagesize::ImageResult<imagesize::ImageSize>) -> Option<(u32, u32)> {
@@ -189,37 +226,121 @@ fn file_name_of(path: &Path) -> String {
     path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// Copies `src` into `assets_dir` under a content-hash name (dedupes identical files).
+/// The size limit for a file of this media kind, or for a generic file (`None`).
+pub fn size_limit(kind: Option<MediaKind>) -> u64 {
+    match kind {
+        Some(MediaKind::Image | MediaKind::Gif) => MAX_IMAGE_BYTES,
+        Some(MediaKind::Video) | None => MAX_FILE_BYTES,
+    }
+}
+
+fn check_size(size_bytes: u64, kind: Option<MediaKind>) -> Result<(), AssetError> {
+    let limit_bytes = size_limit(kind);
+    if size_bytes > limit_bytes {
+        return Err(AssetError::TooLarge { size_bytes, limit_bytes });
+    }
+    Ok(())
+}
+
+/// Copies `src` into `assets_dir` under a content-hash name, after checking it is media (dedupes identical files).
 pub fn import_file(assets_dir: &Path, src: &Path) -> Result<ImportedAsset, AssetError> {
     let head = read_head(src)?;
     let (kind, ext) =
         classify(&head, &path_ext(src)).ok_or_else(|| AssetError::Unsupported(src.display().to_string()))?;
+    check_size(std::fs::metadata(src)?.len(), Some(kind))?;
+    let id = copy_hashed(assets_dir, src, &ext)?;
+    let size = image_size(kind, imagesize::size(asset_path(assets_dir, &id)));
+    Ok(ImportedAsset { id, kind, size, original_name: file_name_of(src) })
+}
 
+/// Copies `src` into `assets_dir` as `<hash>.<ext>` and returns the id. Skips the copy when the asset exists.
+fn copy_hashed(assets_dir: &Path, src: &Path, ext: &str) -> Result<AssetId, AssetError> {
     // Stream the hash so large videos are never loaded whole.
     let mut hasher = blake3::Hasher::new();
     std::io::copy(&mut std::fs::File::open(src)?, &mut hasher)?;
-    let id = make_id(&hasher.finalize(), &ext);
+    let id = make_id(&hasher.finalize(), ext);
 
     std::fs::create_dir_all(assets_dir)?;
     let target = asset_path(assets_dir, &id);
     if !target.is_file() {
         write_atomic(&target, |out| std::io::copy(&mut std::fs::File::open(src)?, out).map(drop))?;
     }
-    let size = image_size(kind, imagesize::size(&target));
-    Ok(ImportedAsset { id, kind, size, original_name: file_name_of(src) })
+    Ok(id)
+}
+
+/// Imports any file: media when it is an image, GIF or video, else a generic file (DR5.7). A folder is
+/// `Unsupported`.
+pub fn import_any_file(assets_dir: &Path, src: &Path) -> Result<Imported, AssetError> {
+    if src.is_dir() {
+        return Err(AssetError::Unsupported(src.display().to_string()));
+    }
+    match import_file(assets_dir, src) {
+        Err(AssetError::Unsupported(_)) => {}
+        other => return other.map(Imported::Media),
+    }
+    let size_bytes = std::fs::metadata(src)?.len();
+    check_size(size_bytes, None)?;
+    let id = copy_hashed(assets_dir, src, &file_ext(&path_ext(src)))?;
+    Ok(Imported::File(ImportedFile { id, file_name: file_name_of(src), size_bytes }))
+}
+
+/// Same as [`import_any_file`] for in-memory bytes named `name` (a paste, an MCP upload).
+pub fn import_any_bytes(assets_dir: &Path, bytes: &[u8], name: &str) -> Result<Imported, AssetError> {
+    let ext = Path::new(name).extension().and_then(|e| e.to_str()).unwrap_or_default();
+    match import_bytes(assets_dir, bytes, ext, name) {
+        Err(AssetError::Unsupported(_)) => {}
+        other => return other.map(Imported::Media),
+    }
+    let size_bytes = bytes.len() as u64;
+    check_size(size_bytes, None)?;
+    let id = write_hashed(assets_dir, bytes, &file_ext(ext))?;
+    Ok(Imported::File(ImportedFile { id, file_name: name.to_owned(), size_bytes }))
+}
+
+/// The extension a generic file keeps on its asset name: lower case ASCII letters and digits only, so an asset
+/// name never holds a path separator. `""` when the extension is missing, too long or has other characters.
+fn file_ext(ext: &str) -> String {
+    let ext = normalize_ext(ext);
+    let is_plain = !ext.is_empty() && ext.len() <= MAX_EXT_LEN && ext.bytes().all(|b| b.is_ascii_alphanumeric());
+    if is_plain { ext } else { String::new() }
+}
+
+/// Writes `bytes` into `assets_dir` as `<hash>.<ext>` (or `<hash>`) and returns the id.
+fn write_hashed(assets_dir: &Path, bytes: &[u8], ext: &str) -> Result<AssetId, AssetError> {
+    let id = make_id(&blake3::hash(bytes), ext);
+    std::fs::create_dir_all(assets_dir)?;
+    let target = asset_path(assets_dir, &id);
+    if !target.is_file() {
+        write_atomic(&target, |out| std::io::Write::write_all(out, bytes))?;
+    }
+    Ok(id)
+}
+
+/// A byte count for people: `512 B`, `1.5 KB`, `20 MB`, `5 GB` (powers of 1024).
+pub fn human_size(size_bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
+    if size_bytes < 1024 {
+        return format!("{size_bytes} B");
+    }
+    let mut value = size_bytes as f64 / 1024.0;
+    let mut unit = 0;
+    while value >= 1024.0 && unit + 1 < UNITS.len() {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if value < 10.0 && value.fract() >= 0.05 {
+        format!("{value:.1} {}", UNITS[unit])
+    } else {
+        format!("{value:.0} {}", UNITS[unit])
+    }
 }
 
 /// Same as [`import_file`] for in-memory bytes (clipboard paste). `ext_hint` like "png".
 pub fn import_bytes(assets_dir: &Path, bytes: &[u8], ext_hint: &str, name: &str) -> Result<ImportedAsset, AssetError> {
     let head = &bytes[..bytes.len().min(HEAD_LEN)];
     let (kind, ext) = classify(head, ext_hint).ok_or_else(|| AssetError::Unsupported(name.to_owned()))?;
-    let id = make_id(&blake3::hash(bytes), &ext);
-
-    std::fs::create_dir_all(assets_dir)?;
-    let target = asset_path(assets_dir, &id);
-    if !target.is_file() {
-        write_atomic(&target, |out| std::io::Write::write_all(out, bytes))?;
-    }
+    check_size(bytes.len() as u64, Some(kind))?;
+    let id = write_hashed(assets_dir, bytes, &ext)?;
     let size = image_size(kind, imagesize::blob_size(bytes));
     Ok(ImportedAsset { id, kind, size, original_name: name.to_owned() })
 }
@@ -375,5 +496,61 @@ mod tests {
         assert_eq!(a.kind, MediaKind::Image);
         assert_eq!(a.size, Some((1, 1)));
         assert_eq!(import_bytes(dir.path(), &PNG_1X1, "", "paste").unwrap().size, Some((1, 1)));
+    }
+
+    #[test]
+    fn any_file_that_is_not_media_is_imported_as_a_generic_file() {
+        let src = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let script = src.path().join("Script v2.PDF");
+        std::fs::write(&script, b"%PDF-1.4 not really").unwrap();
+        let Imported::File(file) = import_any_file(dir.path(), &script).unwrap() else { panic!("not a file") };
+        assert_eq!(file.file_name, "Script v2.PDF");
+        assert_eq!(file.size_bytes, 19);
+        assert!(file.id.ends_with(".pdf") && file.id.len() == 32 + 4, "{}", file.id);
+        assert_eq!(std::fs::read(asset_path(dir.path(), &file.id)).unwrap(), b"%PDF-1.4 not really");
+
+        let image = src.path().join("dot.png");
+        std::fs::write(&image, PNG_1X1).unwrap();
+        assert!(matches!(import_any_file(dir.path(), &image).unwrap(), Imported::Media(_)));
+        assert!(matches!(import_any_file(dir.path(), src.path()), Err(AssetError::Unsupported(_))));
+    }
+
+    #[test]
+    fn a_generic_file_keeps_only_a_plain_extension_on_its_asset_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let id = |name: &str| match import_any_bytes(dir.path(), name.as_bytes(), name).unwrap() {
+            Imported::File(file) => file.id,
+            Imported::Media(_) => panic!("{name} is not media"),
+        };
+        assert!(id("notes.TXT").ends_with(".txt"));
+        assert_eq!(id("README").len(), 32, "no extension, no dot");
+        assert_eq!(id("evil.a/../b").len(), 32, "a separator in the extension drops it");
+        assert_eq!(id("archive.waytoolongextension").len(), 32);
+    }
+
+    #[test]
+    fn m4a_audio_is_not_taken_for_a_video() {
+        assert_eq!(detect_kind(Path::new("song.m4a"), &ftyp(b"M4A ")), None);
+        assert_eq!(detect_kind(Path::new("clip.mp4"), &ftyp(b"mp42")), Some(MediaKind::Video));
+    }
+
+    #[test]
+    fn files_over_the_size_limit_of_their_kind_are_refused() {
+        assert!(check_size(MAX_IMAGE_BYTES, Some(MediaKind::Image)).is_ok());
+        assert!(matches!(
+            check_size(MAX_IMAGE_BYTES + 1, Some(MediaKind::Gif)),
+            Err(AssetError::TooLarge { limit_bytes: MAX_IMAGE_BYTES, .. })
+        ));
+        assert!(check_size(MAX_IMAGE_BYTES + 1, Some(MediaKind::Video)).is_ok());
+        assert!(check_size(MAX_FILE_BYTES + 1, None).is_err());
+    }
+
+    #[test]
+    fn sizes_read_in_binary_units() {
+        assert_eq!(human_size(512), "512 B");
+        assert_eq!(human_size(1536), "1.5 KB");
+        assert_eq!(human_size(20 * 1024 * 1024), "20 MB");
+        assert_eq!(human_size(MAX_FILE_BYTES), "5 GB");
     }
 }

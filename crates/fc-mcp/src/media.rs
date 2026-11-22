@@ -84,6 +84,7 @@ impl MediaFile {
         res.map_err(|e| match e {
             AssetError::Unsupported(_) => "not an image, GIF or video".to_owned(),
             AssetError::Io(e) => e.to_string(),
+            too_large @ AssetError::TooLarge { .. } => too_large.to_string(),
         })
     }
 }

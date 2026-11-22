@@ -196,7 +196,9 @@ fn copy_into_project(assets_dir: &Path, sources: Vec<Source>, copied: &AtomicUsi
         match imported {
             Ok(asset) => result.imported.push(asset),
             Err(AssetError::Unsupported(_)) => result.skipped += 1,
-            Err(AssetError::Io(error)) => result.failed.push(format!("{}: {error}", source_name(&source))),
+            Err(error @ (AssetError::Io(_) | AssetError::TooLarge { .. })) => {
+                result.failed.push(format!("{}: {error}", source_name(&source)));
+            }
         }
         copied.fetch_add(1, Ordering::Relaxed);
     }
