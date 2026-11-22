@@ -39,7 +39,7 @@ use super::paint::{Fonts, Geo};
 use crate::media::MediaCache;
 use crate::theme::color;
 use eframe::egui::{self, Color32, Painter, Rect, Stroke};
-use fc_core::{BoardId, Command, Id, Item, ItemKind, Transform, V2, Workspace, command};
+use fc_core::{BoardId, Command, Document, Id, Item, ItemKind, Transform, V2, Workspace, command};
 use std::collections::{HashMap, HashSet};
 
 /// Each card file's context menu entries (its `ADD`), shown together as one menu section. A kind adds its entries
@@ -144,6 +144,12 @@ pub trait Card {
     /// The inspector's Content section. Widgets edit copies of the item's values and push a command for each
     /// change; the inspector dispatches them.
     fn inspector(&self, _ui: &mut egui::Ui, _item: &Item, _board: BoardId, _edits: &mut Vec<Command>) {}
+
+    /// Pointer input on controls the card draws (a checkbox, a drag handle, a button), called right after `paint`
+    /// for each card on screen. Rects given to `ui.interact` here sit above the canvas, so they take the click or
+    /// the drag before the canvas selects or moves the card. Push a command per change into `paint.commands`.
+    /// Keep it cheap: register controls only for the card under the pointer (or the one being dragged).
+    fn interact(&self, _ui: &egui::Ui, _paint: &mut CardPaint<'_>, _view: &CardView<'_>) {}
 }
 
 /// What a double-click on a card does.
@@ -159,7 +165,6 @@ pub enum DoubleClick {
 }
 
 /// One frame of editing a part of a card (`Card::edit_part`).
-#[expect(dead_code, reason = "read by the cards that edit their parts (to-do, table, kanban) once they are built")]
 pub struct PartEdit<'a> {
     pub item: &'a Item,
     pub board: BoardId,
@@ -173,6 +178,9 @@ pub struct PartEdit<'a> {
     pub is_loaded: bool,
     /// Commands for this frame's changes. The canvas dispatches them after `edit_part` returns.
     pub commands: &'a mut Vec<Command>,
+    /// Set to move editing to another part of the same card from the next frame (Enter in a list goes to the new
+    /// task). The canvas applies it after `commands`, so the part may be one those commands create.
+    pub next_part: &'a mut Option<Part>,
 }
 
 /// What every card can read and write while the frame paints items.
@@ -185,6 +193,8 @@ pub struct CardPaint<'a> {
     /// The board being shown.
     pub board: BoardId,
     pub ws: &'a Workspace,
+    /// The shown board's content (`app.doc`; the copy in `ws` is stale while the board is open).
+    pub doc: &'a Document,
     pub media: &'a mut MediaCache,
     /// Media cards already matched to their file's aspect ratio (board, item).
     pub sized_media: &'a mut HashSet<(BoardId, Id)>,
@@ -196,6 +206,8 @@ pub struct CardPaint<'a> {
     pub skeleton: Color32,
     /// Set by a card that is still loading, so the frame asks for another repaint.
     pub is_loading: bool,
+    /// Commands from the cards' controls this frame (`Card::interact`), dispatched after every card is painted.
+    pub commands: Vec<Command>,
 }
 
 /// One item to paint.
