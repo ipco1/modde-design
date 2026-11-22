@@ -554,9 +554,10 @@ impl Command {
         }
     }
 
-    /// Whether the items in its outcome are new (stamped `created`). Moved items keep their `created` stamp.
+    /// Whether the items in its outcome are new (stamped `created`). Moved items keep their `created` stamp, and so
+    /// does an item converted in place (a conversion stamps the cards it adds itself).
     fn creates_outcome_items(&self) -> bool {
-        !matches!(self, Command::Board(BoardCommand::MoveItems(_)))
+        !matches!(self, Command::Board(BoardCommand::MoveItems(_)) | Command::Arrange(ArrangeCommand::Convert(_)))
     }
 }
 
@@ -856,7 +857,7 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
         C::Comment(comment) => kinds::comment::apply(doc, comment, stamp),
         C::Audio(audio) => kinds::audio::apply(doc, audio),
         C::Items(items) => items::apply(doc, items),
-        C::Arrange(arrange) => arrange::apply(doc, arrange),
+        C::Arrange(arrange) => arrange::apply(doc, arrange, stamp),
         C::LinkUpdate(c) => {
             let Some(l) = doc.links.iter_mut().find(|l| l.id == c.link) else { return err(format!("link {} does not exist", c.link)) };
             l.label = c.label.clone();

@@ -14,7 +14,7 @@ const PNG_1X1: [u8; 67] = [
     0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
 ];
 
-const ALL_TOOLS: [&str; 82] = [
+const ALL_TOOLS: [&str; 90] = [
     "project_create", "board_create", "board_rename", "board_delete", "board_move", "item_create", "path_create",
     "item_update", "item_transform", "items_move", "item_style", "items_duplicate", "items_delete", "items_reorder",
     "wall_insert", "wall_detach", "link_create", "link_update", "link_delete", "key_set", "key_remove",
@@ -25,6 +25,8 @@ const ALL_TOOLS: [&str; 82] = [
     "line_create", "link_style",
     // Moving items between boards, locking, arranging.
     "board_move_items", "items_lock", "arrange_align",
+    "arrange_distribute", "arrange_layout", "arrange_swap", "arrange_make_room", "arrange_wrap", "arrange_connect",
+    "arrange_disconnect", "arrange_convert",
     // Item kinds.
     "page_update", "bookmark_update", "map_update", "file_update", "image_stack_create", "image_stack_split",
     "swatch_update", "font_update",
