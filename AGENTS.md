@@ -51,6 +51,9 @@ on one infinite canvas, written in Rust.
 | Import (drag & drop, paste, picker) | `import.rs` |
 | Toolbar | `toolbar.rs` |
 | Theme & icons | `theme.rs`, `icons.rs`, `crates/fc-app/assets/` |
+| Commands / queries / live protocol | `crates/fc-core/src/command.rs`, `query.rs`, `remote.rs` |
+| App live socket | `crates/fc-app/src/remote.rs` |
+| MCP server | `crates/fc-mcp/` (see its README) |
 | Parked (not compiled) | `crates/fc-app/parked/` (Motion timeline) |
 
 Rules for parallel agents:
@@ -59,13 +62,14 @@ Rules for parallel agents:
   "Requests for the lead" in your final report.
 - Don't commit. The lead reviews and commits.
 - Shared `target/`: if cargo says "Blocking waiting for file lock", wait.
-- Workspace changes go through `app.ws_op(|ws| …)`. Navigation goes through `app.open_board(id)` / `app.go_up()`
-  (see `app.rs` module docs).
+- **Every model change goes through `app.dispatch(Command)`** (MCP parity). `ws_op` no longer exists.
+  Navigation goes through `app.open_board(id)` / `app.go_up()` (see `app.rs` module docs).
 
 ### Gotchas
 - `app.ws.boards[app.current].doc` is stale while that board is open; read `app.doc` for the current board.
-- Call `fc_core::wall::layout(&mut app.doc)` after any edit that changes wall contents or card heights.
-  It isn't run every frame because float drift would trigger history commits and autosaves.
+- Commands run `wall::layout` themselves when wall contents change. Don't call it from UI code.
+- New user action = new `Command` variant + its `apply` arm + core test + an fc-mcp tool. `tool_name()` in fc-mcp is an
+  exhaustive match, so a new variant won't compile until it has a tool.
 - Card text: pass world-unit font sizes to `Geo::galley`/`line_mid`, which scale them by the zoom.
 - Linux: the app runs on XWayland so OS file drops work (winit has no Wayland DnD). `FRANKENCANVAS_WAYLAND=1` opts out.
 - Screenshots: capture **only the app window** (`hyprctl clients -j` for its geometry, and check it's on the active
@@ -76,6 +80,7 @@ Rules for parallel agents:
 ```bash
 cargo run -p fc-app                 # opens ~/Documents/Frankencanvas (or $FRANKENCANVAS_HOME)
 cargo run -p fc-app -- /tmp/fc-test # a throwaway project folder
+cargo run -p fc-mcp -- --project /tmp/fc-test   # MCP server (stdio); live if the app has that project open
 cargo test -p fc-core
 cargo clippy --all-targets
 ```

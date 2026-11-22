@@ -2,6 +2,35 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-22 · MCP parity: code review, command layer, fc-mcp server (lead + 4 agents)
+- Code review first. Findings:
+  - UI mutations happened in about 60 places across canvas, inspector, import, sidebar and app.
+  - Undo was per board, so board create/move/delete couldn't be undone.
+  - Duplicating a board card made a second card pointing at the same board; deleting either one then deleted the board.
+  - The inline editor and the inspector were bound to model fields directly.
+- Core (lead):
+  - `fc-core::command` has 21 `Command`s. Each is plain serde/JsonSchema data and goes through `apply`, the single mutation path.
+  - `query` holds the read-only views: tree, board, search.
+  - `remote` is the live socket protocol.
+  - Undo is now workspace-wide (`History<Workspace>`). Duplicate skips board cards.
+- App: `FrankApp::dispatch(Command)` replaces `ws_op`. Every UI change goes through it:
+  - lead: sidebar, board creation, delete, duplicate
+  - `canvas-commands`: all gestures, plus an edit buffer for the inline editor
+  - `panels-commands`: inspector and import
+- `live-server`: the running app listens on `<project>/.frankencanvas.sock` and applies commands on the next frame. Each agent command is its own undo step and is saved.
+- `mcp-server`: `crates/fc-mcp` is a stdio MCP server with 31 tools, built from the same Command structs.
+  - Offline mode works on the project folder, using `.lock` and its own in-process undo.
+  - Live mode works through the socket.
+  - The README has harness config for Kiro, T3/ACP and Claude.
+- Verified:
+  - `cargo clippy --all-targets` is clean. `cargo test` passes: 46 app, 27 core and 21 mcp tests.
+  - A grep finds no direct model mutations left in fc-app. The only one is wall normalisation when a board opens.
+  - End to end, with the real app running on a temp project and `fc-mcp` over stdio: `app_status`, `board_create` (folder), wall, a note into the wall, `media_import` of a PNG into the wall, `view_set fit`, `board_read`, and an error on a bad board. All worked live.
+- Not verified:
+  - a real MCP host (Kiro / T3)
+  - a screenshot, because the window wasn't on the visible workspace
+  - a normal window close (killing the app leaves a stale socket, which the next start replaces)
+
 ## 2026-11-22 · Research out of git (lead)
 - Owner request: `docs/research/` removed from the repo (`git rm --cached`) and gitignored. The files stay on disk locally.
 - AGENTS.md marks the research as local only.

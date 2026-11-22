@@ -11,6 +11,15 @@ The app is built around a **mood board**. Story, design tools and motion plug in
 > done and tested. The UI that uses them (canvas cards, projects sidebar, import, toolbar) is not wired up yet.
 > Agents: read [`AGENTS.md`](AGENTS.md) first.
 
+## Use it from your agent (MCP)
+
+Every action you can do in the app is also an MCP tool. Point your harness at `fc-mcp`; see
+[`crates/fc-mcp/README.md`](crates/fc-mcp/README.md). With the app open on the same project you'll see the agent work live.
+
+```json
+{ "mcpServers": { "frankencanvas": { "command": "/path/to/target/debug/fc-mcp", "args": ["--project", "~/Documents/Frankencanvas"] } } }
+```
+
 ## Run
 
 ```bash

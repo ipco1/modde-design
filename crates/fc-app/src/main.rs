@@ -9,6 +9,7 @@ mod import;
 mod inspector;
 mod media;
 mod projects;
+mod remote;
 mod story;
 mod theme;
 mod toolbar;

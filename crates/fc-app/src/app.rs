@@ -11,7 +11,7 @@
 use crate::canvas::CanvasState;
 use crate::icons::Icon;
 use crate::media::MediaCache;
-use crate::{breadcrumb, canvas, demo, import, inspector, projects, story, theme, toolbar};
+use crate::{breadcrumb, canvas, demo, import, inspector, projects, remote, story, theme, toolbar};
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 use fc_core::{BoardId, Command, CommandError, Document, History, Id, Outcome, Workspace, command, project};
 use std::path::PathBuf;
@@ -90,6 +90,8 @@ pub struct FrankApp {
     pub time: f32,
     pub record: bool,
     pub story: Option<story::StoryState>,
+    /// MCP live-mode socket. Started on the first frame (needs the egui context), see `remote.rs`.
+    pub remote: Option<remote::RemoteServer>,
     dirty_since_save: bool,
 }
 
@@ -121,6 +123,7 @@ impl FrankApp {
             time: 0.0,
             record: false,
             story: None,
+            remote: None,
             dirty_since_save: false,
         };
         app.history.reset(&app.ws);
@@ -361,6 +364,7 @@ impl eframe::App for FrankApp {
         ui.painter().rect_filled(ui.max_rect(), 0.0, theme::CANVAS_BG);
         self.shortcuts(&ctx);
         import::handle_os_drops(self, &ctx);
+        remote::poll(self, &ctx);
 
         if self.show_projects {
             egui::Panel::left("projects")

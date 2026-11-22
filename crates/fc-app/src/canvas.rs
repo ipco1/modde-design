@@ -13,7 +13,7 @@ use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontFamily, FontId, Painter, PointerButton, Pos2, Rect, Sense, Shape, Stroke,
     StrokeKind, Vec2, epaint, pos2, vec2,
 };
-use fc_core::{Aabb, Board, BoardId, BoardKind, Document, Id, Item, ItemKind, MediaKind, PathPoint, Prop, Transform, V2, v2, wall};
+use fc_core::{Aabb, Board, BoardId, BoardKind, Document, Id, Item, ItemKind, MediaKind, PathPoint, Transform, V2, v2, wall};
 use std::collections::{HashMap, HashSet};
 
 pub const NOTE_PAD: f32 = 12.0;
@@ -109,6 +109,12 @@ pub struct CanvasState {
     pub pen: Vec<PathPoint>,
     pub editing: Option<(Id, Field)>,
     focus_edit: bool,
+    /// Inline editor text. The model is only changed through `ItemUpdate` commands.
+    edit_buf: String,
+    /// Which (item, field) `edit_buf` was loaded from; `None` = load it on the next frame.
+    edit_loaded: Option<(Id, Field)>,
+    /// Escape was pressed while editing: a board rename is dropped instead of committed.
+    edit_cancel: bool,
     pub rect: Rect,
     pub fit_requested: bool,
     /// Camera per board, so going back to a board restores its view.
@@ -128,6 +134,9 @@ impl Default for CanvasState {
             pen: Vec::new(),
             editing: None,
             focus_edit: false,
+            edit_buf: String::new(),
+            edit_loaded: None,
+            edit_cancel: false,
             rect: Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 800.0)),
             fit_requested: false,
             startup_frames: 10,
@@ -159,6 +168,9 @@ impl CanvasState {
     pub fn start_editing(&mut self, id: Id, field: Field) {
         self.editing = Some((id, field));
         self.focus_edit = true;
+        // The text is read from the item on the editor's first frame.
+        self.edit_loaded = None;
+        self.edit_cancel = false;
     }
 }
 
@@ -275,13 +287,6 @@ fn draw_order(doc: &Document) -> (Vec<usize>, HashMap<Id, usize>) {
     (out, counts)
 }
 
-/// Moves `ids` to the end of the draw order (keeping their relative order).
-fn bring_to_front(doc: &mut Document, ids: &[Id]) {
-    let (front, rest): (Vec<Item>, Vec<Item>) = std::mem::take(&mut doc.items).into_iter().partition(|i| ids.contains(&i.id));
-    doc.items = rest;
-    doc.items.extend(front);
-}
-
 fn is_wall_item(item: &Item) -> bool {
     matches!(item.kind, ItemKind::Wall { .. })
 }
@@ -354,9 +359,13 @@ fn begin_drag(app: &mut FrankApp, w0: V2, screen0: Pos2, rect: Rect, shift: bool
         }
         Tool::Rect | Tool::Ellipse => {
             let kind = if app.tool == Tool::Rect { ItemKind::Rect { radius: 0.0 } } else { ItemKind::Ellipse };
-            let id = app.doc.add_item(kind, w0, v2(1.0, 1.0));
-            app.sel.set(id);
-            Drag::Create { id, start: w0 }
+            match create_item(app, kind, w0, v2(1.0, 1.0), None) {
+                Some(id) => {
+                    app.sel.set(id);
+                    Drag::Create { id, start: w0 }
+                }
+                None => Drag::None,
+            }
         }
         Tool::Connect => match hit(&app.doc, w0, t) {
             Some(from) => Drag::Connect { from },
@@ -388,15 +397,21 @@ fn begin_drag(app: &mut FrankApp, w0: V2, screen0: Pos2, rect: Rect, shift: bool
 /// (unless their wall is moving with them) and come to the front.
 fn start_move(app: &mut FrankApp, w0: V2) -> Drag {
     let t = app.time;
+    let board = app.current;
     let sel = app.sel.items.clone();
     let parent_moves = |doc: &Document, id: Id| doc.item(id).and_then(|i| i.parent).is_some_and(|p| sel.contains(&p));
-    for id in &sel {
-        if !parent_moves(&app.doc, *id) && app.doc.item(*id).is_some_and(|i| i.parent.is_some()) {
-            wall::detach(&mut app.doc, *id);
-        }
+    let detach: Vec<Id> = sel
+        .iter()
+        .copied()
+        .filter(|id| !parent_moves(&app.doc, *id) && app.doc.item(*id).is_some_and(|i| i.parent.is_some()))
+        .collect();
+    if !detach.is_empty() {
+        let _ = app.dispatch(Command::WallDetach(command::WallDetach { board, items: detach }));
     }
     let moving: Vec<Id> = sel.iter().copied().filter(|id| !parent_moves(&app.doc, *id)).collect();
-    bring_to_front(&mut app.doc, &moving);
+    if !moving.is_empty() {
+        let _ = app.dispatch(Command::ItemsReorder(command::ItemsReorder { board, items: moving.clone(), to: command::Order::Front }));
+    }
     let origins = moving
         .iter()
         .filter_map(|id| app.doc.item(*id).map(|it| (*id, app.doc.transform_at(it, t).pos)))
@@ -443,6 +458,7 @@ fn resizable(item: &Item) -> bool {
 
 fn update_drag(app: &mut FrankApp, w: V2, shift: bool) {
     let (t, rec) = (app.time, app.record);
+    let board = app.current;
     let mut drag = std::mem::replace(&mut app.canvas.drag, Drag::None);
     match &mut drag {
         Drag::Move { start, origins, drop } => {
@@ -450,15 +466,11 @@ fn update_drag(app: &mut FrankApp, w: V2, shift: bool) {
             if shift {
                 if d.x.abs() > d.y.abs() { d.y = 0.0 } else { d.x = 0.0 }
             }
-            let mut moved_wall = false;
-            for (id, o) in origins.iter() {
-                app.doc.set_prop(*id, Prop::X, o.x + d.x, t, rec);
-                app.doc.set_prop(*id, Prop::Y, o.y + d.y, t, rec);
-                moved_wall |= wall::is_wall(&app.doc, *id);
-            }
+            let moves: Vec<command::ItemPos> = origins.iter().map(|(id, o)| command::ItemPos { item: *id, pos: *o + d }).collect();
+            let moved_wall = origins.iter().any(|(id, _)| wall::is_wall(&app.doc, *id));
+            // The command re-stacks walls, so a moved wall's cards follow it.
+            let _ = app.dispatch(Command::ItemsMove(command::ItemsMove { board, moves, time: t, record: rec }));
             if moved_wall {
-                // The wall's cards follow it.
-                wall::layout(&mut app.doc);
                 *drop = None;
             } else {
                 *drop = wall::wall_at(&app.doc, w, None).map(|wl| (wl, wall::insertion_index(&app.doc, wl, w)));
@@ -481,26 +493,28 @@ fn update_drag(app: &mut FrankApp, w: V2, shift: bool) {
                 size.x = size.x.max(MIN_WALL_W);
             }
             let center = orig.local_to_world(anchor + v2(corner.x * size.x, corner.y * size.y) * 0.5);
-            if let Some(item) = app.doc.item_mut(id) {
-                item.transform.size = size;
-                let k = v2(size.x / orig.size.x.max(1e-3), size.y / orig.size.y.max(1e-3));
-                match (&mut item.kind, &*orig_kind) {
-                    (ItemKind::Path { points, .. }, ItemKind::Path { points: src, .. }) => {
-                        for (p, s) in points.iter_mut().zip(src) {
-                            p.p = v2(s.p.x * k.x, s.p.y * k.y);
-                            p.handle = v2(s.handle.x * k.x, s.handle.y * k.y);
-                        }
-                    }
-                    (ItemKind::Text { font_size, .. }, ItemKind::Text { font_size: f0, .. }) => {
-                        *font_size = (f0 * k.y).max(4.0);
-                    }
-                    _ => {}
-                }
-            }
-            app.doc.set_prop(id, Prop::X, center.x, t, rec);
-            app.doc.set_prop(id, Prop::Y, center.y, t, rec);
-            if is_wall {
-                wall::layout(&mut app.doc);
+            // Text labels re-fit their box to the text every frame, so their font size is set from the
+            // drag start instead of scaling relative to the current (auto-fitted) size.
+            let text_font = match &*orig_kind {
+                ItemKind::Text { font_size: f0, .. } => Some((f0 * size.y / orig.size.y.max(1e-3)).max(4.0)),
+                _ => None,
+            };
+            // `scale_content` scales path points relative to the current size, which is last frame's
+            // `size`, so the points end up at `orig` points × size / orig.size as before.
+            let cmd = command::ItemTransform {
+                board,
+                item: id,
+                pos: Some(center),
+                size: Some(size),
+                scale_content: text_font.is_none(),
+                time: t,
+                record: rec,
+                ..Default::default()
+            };
+            // The command re-stacks a resized wall's cards.
+            let _ = app.dispatch(Command::ItemTransform(cmd));
+            if let Some(f) = text_font {
+                let _ = app.dispatch(Command::ItemUpdate(command::ItemUpdate { board, item: id, font_size: Some(f), ..Default::default() }));
             }
         }
         Drag::Rotate { id, center, start_angle, orig } => {
@@ -509,7 +523,8 @@ fn update_drag(app: &mut FrankApp, w: V2, shift: bool) {
                 let step = 15f32.to_radians();
                 a = (a / step).round() * step;
             }
-            app.doc.set_prop(*id, Prop::Rotation, a, t, rec);
+            let cmd = command::ItemTransform { board, item: *id, rotation: Some(a), time: t, record: rec, ..Default::default() };
+            let _ = app.dispatch(Command::ItemTransform(cmd));
         }
         Drag::Create { id, start } => {
             let mut d = w - *start;
@@ -517,10 +532,15 @@ fn update_drag(app: &mut FrankApp, w: V2, shift: bool) {
                 let m = d.x.abs().max(d.y.abs());
                 d = v2(m * d.x.signum(), m * d.y.signum());
             }
-            if let Some(item) = app.doc.item_mut(*id) {
-                item.transform.pos = *start + d * 0.5;
-                item.transform.size = d.abs().max(v2(1.0, 1.0));
-            }
+            let cmd = command::ItemTransform {
+                board,
+                item: *id,
+                pos: Some(*start + d * 0.5),
+                size: Some(d.abs().max(v2(1.0, 1.0))),
+                time: t,
+                ..Default::default()
+            };
+            let _ = app.dispatch(Command::ItemTransform(cmd));
         }
         Drag::PenHandle => {
             if let Some(last) = app.canvas.pen.last_mut() {
@@ -534,6 +554,7 @@ fn update_drag(app: &mut FrankApp, w: V2, shift: bool) {
 
 fn end_drag(app: &mut FrankApp, w: V2) {
     let t = app.time;
+    let board = app.current;
     match std::mem::replace(&mut app.canvas.drag, Drag::None) {
         Drag::Move { origins, .. } => {
             let moving: Vec<Id> = origins.iter().map(|o| o.0).collect();
@@ -544,13 +565,11 @@ fn end_drag(app: &mut FrankApp, w: V2) {
                 let mut cards = moving;
                 let y = |id: &Id| app.doc.item(*id).map_or(0.0, |i| i.transform.pos.y);
                 cards.sort_by(|a, b| y(a).total_cmp(&y(b)));
-                for (idx, id) in (first..).zip(cards) {
-                    wall::insert(&mut app.doc, target, id, idx);
-                }
+                let cmd = command::WallInsert { board, wall: target, items: cards, index: Some(first) };
+                let _ = app.dispatch(Command::WallInsert(cmd));
             }
-            wall::layout(&mut app.doc);
+            // Walls were already re-stacked by the move / insert commands.
         }
-        Drag::Resize { .. } => wall::layout(&mut app.doc),
         Drag::Marquee { start, additive } => {
             let ids = app.doc.items_in(Aabb::from_points(start, w), t);
             if !additive {
@@ -563,11 +582,9 @@ fn end_drag(app: &mut FrankApp, w: V2) {
             }
         }
         Drag::Create { id, .. } => {
-            if let Some(item) = app.doc.item_mut(id)
-                && item.transform.size.x < 4.0
-                && item.transform.size.y < 4.0
-            {
-                item.transform.size = v2(120.0, 120.0);
+            if app.doc.item(id).is_some_and(|i| i.transform.size.x < 4.0 && i.transform.size.y < 4.0) {
+                let cmd = command::ItemTransform { board, item: id, size: Some(v2(120.0, 120.0)), time: t, ..Default::default() };
+                let _ = app.dispatch(Command::ItemTransform(cmd));
             }
             app.tool = Tool::Select;
         }
@@ -581,12 +598,13 @@ fn end_drag(app: &mut FrankApp, w: V2) {
                     _ => return None,
                 };
                 let size = app.doc.item(from)?.transform.size;
-                let id = app.doc.add_item(kind, w + v2(size.x * 0.5, 0.0), size);
+                let id = create_item(app, kind, w + v2(size.x * 0.5, 0.0), size, None)?;
                 app.canvas.start_editing(id, Field::Main);
                 Some(id)
             });
             if let Some(to) = to
-                && let Some(link) = app.doc.add_link(from, to)
+                && let Ok(out) = app.dispatch(Command::LinkCreate(command::LinkCreate { board, from, to, label: None }))
+                && let Some(&link) = out.links.first()
             {
                 app.sel.clear();
                 app.sel.link = Some(link);
@@ -622,8 +640,9 @@ fn click(app: &mut FrankApp, w: V2, screen: Pos2, rect: Rect, shift: bool) {
         Tool::Board => add_board(app, w, BoardKind::Board),
         Tool::Rect | Tool::Ellipse => {
             let kind = if app.tool == Tool::Rect { ItemKind::Rect { radius: 0.0 } } else { ItemKind::Ellipse };
-            let id = app.doc.add_item(kind, w, v2(120.0, 120.0));
-            app.sel.set(id);
+            if let Some(id) = create_item(app, kind, w, v2(120.0, 120.0), None) {
+                app.sel.set(id);
+            }
             app.tool = Tool::Select;
         }
         Tool::Pen => {
@@ -673,29 +692,40 @@ fn create_text_item(app: &mut FrankApp, tool: Tool, w: V2) {
         Tool::Scene => (ItemKind::Scene { title: "New scene".into(), body: String::new() }, v2(240.0, 140.0), Field::Title),
         _ => (ItemKind::Text { text: "Text".into(), font_size: 24.0 }, v2(60.0, 30.0), Field::Main),
     };
-    let id = app.doc.add_item(kind, w, size);
-    if tool == Tool::Note {
-        drop_into_wall_at(app, id, w);
-    }
+    // Notes dropped over a wall are stacked in it at that point.
+    let into_wall = if tool == Tool::Note { wall_slot_at(app, w) } else { None };
+    app.tool = Tool::Select;
+    let Some(id) = create_item(app, kind, w, size, into_wall) else { return };
     app.sel.set(id);
     app.canvas.start_editing(id, field);
-    app.tool = Tool::Select;
 }
 
-/// If `w` is over a wall, stacks `id` in it at that point.
-fn drop_into_wall_at(app: &mut FrankApp, id: Id, w: V2) {
-    if let Some(target) = wall::wall_at(&app.doc, w, Some(id)) {
-        let idx = wall::insertion_index(&app.doc, target, w);
-        wall::insert(&mut app.doc, target, id, idx);
-    }
+/// The wall under `w` and the insertion index there, if any.
+fn wall_slot_at(app: &FrankApp, w: V2) -> Option<(Id, usize)> {
+    wall::wall_at(&app.doc, w, None).map(|wl| (wl, wall::insertion_index(&app.doc, wl, w)))
+}
+
+/// Adds an item centred at `pos` on the current board (optionally stacked in a wall) via `ItemCreate`.
+/// Returns the new id; on error the status line has the message.
+fn create_item(app: &mut FrankApp, kind: ItemKind, pos: V2, size: V2, wall: Option<(Id, usize)>) -> Option<Id> {
+    let cmd = command::ItemCreate {
+        board: app.current,
+        kind,
+        pos: Some(pos),
+        size: Some(size),
+        name: None,
+        wall: wall.map(|w| w.0),
+        index: wall.map(|w| w.1),
+    };
+    app.dispatch(Command::ItemCreate(cmd)).ok()?.items.first().copied()
 }
 
 fn add_wall(app: &mut FrankApp, w: V2) {
-    let id = app.doc.add_item(ItemKind::Wall { title: String::new() }, w, v2(wall::DEFAULT_WIDTH, wall::EMPTY_HEIGHT));
-    wall::layout(&mut app.doc);
+    app.tool = Tool::Select;
+    let kind = ItemKind::Wall { title: String::new() };
+    let Some(id) = create_item(app, kind, w, v2(wall::DEFAULT_WIDTH, wall::EMPTY_HEIGHT), None) else { return };
     app.sel.set(id);
     app.canvas.start_editing(id, Field::Title);
-    app.tool = Tool::Select;
 }
 
 fn add_board(app: &mut FrankApp, w: V2, kind: BoardKind) {
@@ -705,10 +735,8 @@ fn add_board(app: &mut FrankApp, w: V2, kind: BoardKind) {
         BoardKind::Folder => "New folder",
     };
     app.tool = Tool::Select;
-    let (wall, index) = match wall::wall_at(&app.doc, w, None) {
-        Some(wl) => (Some(wl), Some(wall::insertion_index(&app.doc, wl, w))),
-        None => (None, None),
-    };
+    let slot = wall_slot_at(app, w);
+    let (wall, index) = (slot.map(|s| s.0), slot.map(|s| s.1));
     let cmd = Command::BoardCreate(command::BoardCreate { parent, name: name.into(), kind, at: Some(w), wall, index });
     let Some(&card) = app.dispatch(cmd).ok().and_then(|o| o.items.first().copied()).as_ref() else { return };
     app.sel.set(card);
@@ -732,10 +760,15 @@ fn pen_add_point(app: &mut FrankApp, w: V2, screen: Pos2, rect: Rect) -> bool {
 
 pub fn finish_pen(app: &mut FrankApp, closed: bool) {
     let points = std::mem::take(&mut app.canvas.pen);
-    if let Some(id) = app.doc.add_path(points, closed) {
-        if closed && let Some(item) = app.doc.item_mut(id) {
-            item.style.fill = fc_core::Rgba([124, 252, 138, 90]);
-        }
+    // Fewer than 2 points is not a path; leaving the Pen tool then just drops them (no error).
+    if points.len() < 2 {
+        return;
+    }
+    // The command gives closed paths their fill.
+    let cmd = command::PathCreate { board: app.current, points, closed, name: None };
+    if let Ok(out) = app.dispatch(Command::PathCreate(cmd))
+        && let Some(&id) = out.items.first()
+    {
         app.sel.set(id);
         app.tool = Tool::Select;
     }
@@ -756,17 +789,15 @@ fn context_menu(app: &mut FrankApp, response: &egui::Response) {
             }
             if ui.button("Duplicate").clicked() {
                 app.duplicate_selection();
-                wall::layout(&mut app.doc);
                 ui.close();
             }
             if let Some(id) = app.sel.single() {
-                if ui.button("Bring forward").clicked() {
-                    app.doc.reorder(id, 1);
-                    ui.close();
-                }
-                if ui.button("Send backward").clicked() {
-                    app.doc.reorder(id, -1);
-                    ui.close();
+                let board = app.current;
+                for (label, to) in [("Bring forward", command::Order::Forward), ("Send backward", command::Order::Backward)] {
+                    if ui.button(label).clicked() {
+                        let _ = app.dispatch(Command::ItemsReorder(command::ItemsReorder { board, items: vec![id], to }));
+                        ui.close();
+                    }
                 }
             }
             if ui.button("Delete").clicked() {
@@ -1134,24 +1165,13 @@ fn draw_items(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, 
     }
 
     // Notes grow to fit their text; text labels hug theirs (Milanote/Figma behaviour).
-    let mut relayout = false;
-    for (id, size) in auto_sizes {
-        if let Some(item) = app.doc.item_mut(id)
-            && (item.transform.size - size).length() > 0.5
-        {
-            item.transform.size = size;
-            relayout |= item.parent.is_some();
-        }
-    }
     // Media cards take the file's aspect ratio once it is known (width stays).
-    for (id, h) in media_fixes {
-        if let Some(item) = app.doc.item_mut(id) {
-            item.transform.size.y = h;
-            relayout |= item.parent.is_some();
-        }
-    }
-    if relayout {
-        wall::layout(&mut app.doc);
+    // The command re-stacks the wall when the item is in one.
+    let fixes = media_fixes.into_iter().filter_map(|(id, h)| Some((id, v2(app.doc.item(id)?.transform.size.x, h))));
+    let resizes: Vec<(Id, V2)> = auto_sizes.into_iter().chain(fixes).collect();
+    for (id, size) in resizes {
+        let cmd = command::ItemTransform { board, item: id, size: Some(size), time: t, ..Default::default() };
+        let _ = app.dispatch(Command::ItemTransform(cmd));
     }
 }
 
@@ -1504,11 +1524,26 @@ fn draw_overlays(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
     }
 }
 
+/// The item field the inline editor writes to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EditTarget {
+    Text,
+    Title,
+    Body,
+    /// A board card's name: the board is renamed when editing ends (not per keystroke).
+    BoardName,
+}
+
+/// Inline text editing. The editor works on `CanvasState::edit_buf`; changes reach the model as
+/// `ItemUpdate` commands (per keystroke for content, on commit for board names).
 fn inline_editor(app: &mut FrankApp, ui: &mut egui::Ui, rect: Rect) {
-    let Some((id, field)) = app.canvas.editing else { return };
+    let Some((id, field)) = app.canvas.editing else {
+        app.canvas.edit_loaded = None;
+        return;
+    };
     let cam = app.canvas.cam;
     let Some(item) = app.doc.item(id) else {
-        app.canvas.editing = None;
+        stop_editing(app);
         return;
     };
     let tr = app.doc.transform_at(item, app.time);
@@ -1516,47 +1551,51 @@ fn inline_editor(app: &mut FrankApp, ui: &mut egui::Ui, rect: Rect) {
     let tl = cam.to_screen(rect, tr.pos) - vec(tr.size) * s * 0.5;
     let text_col = color(item.style.text_color, 1.0);
     let fonts = Fonts::new(ui.painter());
-    let board_ref = match item.kind {
-        ItemKind::BoardRef { board } => Some(board),
-        _ => None,
-    };
-    let Some(item) = app.doc.item_mut(id) else { return };
 
     let mut strong = false;
-    let (text, area, font, multiline) = match (&mut item.kind, field) {
+    let (current, target, area, font, multiline) = match (&item.kind, field) {
         (ItemKind::Note { text }, _) => {
             let r = Rect::from_min_size(tl + Vec2::splat(NOTE_PAD * s), vec2((tr.size.x - NOTE_PAD * 2.0) * s, (tr.size.y - NOTE_PAD * 2.0) * s));
-            (text, r, NOTE_FONT, true)
+            (text, EditTarget::Text, r, NOTE_FONT, true)
         }
         (ItemKind::Scene { title, .. }, Field::Title) => {
-            (title, Rect::from_min_size(tl + vec2(12.0, 8.0) * s, vec2(tr.size.x - 24.0, 22.0) * s), 17.0, false)
+            (title, EditTarget::Title, Rect::from_min_size(tl + vec2(12.0, 8.0) * s, vec2(tr.size.x - 24.0, 22.0) * s), 17.0, false)
         }
         (ItemKind::Scene { body, .. }, Field::Main) => {
             let top = SCENE_HEADER + 10.0;
-            (body, Rect::from_min_size(tl + vec2(12.0, top) * s, vec2(tr.size.x - 24.0, tr.size.y - top - 8.0) * s), 14.0, true)
+            let r = Rect::from_min_size(tl + vec2(12.0, top) * s, vec2(tr.size.x - 24.0, tr.size.y - top - 8.0) * s);
+            (body, EditTarget::Body, r, 14.0, true)
         }
         (ItemKind::Text { text, font_size }, _) => {
             let f = *font_size;
-            (text, Rect::from_min_size(tl, vec2(tr.size.x + 80.0, tr.size.y + f) * s), f, true)
+            (text, EditTarget::Text, Rect::from_min_size(tl, vec2(tr.size.x + 80.0, tr.size.y + f) * s), f, true)
         }
         (ItemKind::Wall { title }, _) => {
             let top = (wall::HEADER - 20.0) * 0.5;
             let r = Rect::from_min_size(tl + vec2(WALL_TITLE_X, top) * s, vec2(tr.size.x - WALL_TITLE_X - 40.0, 20.0) * s);
             strong = true;
-            (title, r, 14.0, false)
+            (title, EditTarget::Title, r, 14.0, false)
         }
         (ItemKind::BoardRef { .. }, _) => {
             strong = true;
             let top = tr.size.y - BOARD_ROW_H * 0.5 - 10.0;
             let r = Rect::from_min_size(tl + vec2(34.0, top) * s, vec2(tr.size.x - 34.0 - 64.0, 20.0) * s);
-            (&mut item.name, r, 13.0, false)
+            (&item.name, EditTarget::BoardName, r, 13.0, false)
         }
         _ => {
-            app.canvas.editing = None;
+            stop_editing(app);
             return;
         }
     };
-    let edit = if multiline { egui::TextEdit::multiline(text) } else { egui::TextEdit::singleline(text) };
+    let current = current.clone();
+    if app.canvas.edit_loaded != Some((id, field)) {
+        app.canvas.edit_buf = current.clone();
+        app.canvas.edit_loaded = Some((id, field));
+        app.canvas.edit_cancel = false;
+    }
+
+    let mut buf = std::mem::take(&mut app.canvas.edit_buf);
+    let edit = if multiline { egui::TextEdit::multiline(&mut buf) } else { egui::TextEdit::singleline(&mut buf) };
     let edit = edit
         .id_salt(("inline_edit", id))
         .frame(egui::Frame::NONE)
@@ -1565,18 +1604,43 @@ fn inline_editor(app: &mut FrankApp, ui: &mut egui::Ui, rect: Rect) {
         .text_color(text_col)
         .desired_width(area.width());
     let resp = ui.put(area, edit);
+    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        app.canvas.edit_cancel = true;
+    }
+    if resp.changed() && buf != current {
+        let mut cmd = command::ItemUpdate { board: app.current, item: id, ..Default::default() };
+        match target {
+            EditTarget::Text => cmd.text = Some(buf.clone()),
+            EditTarget::Title => cmd.title = Some(buf.clone()),
+            EditTarget::Body => cmd.body = Some(buf.clone()),
+            EditTarget::BoardName => {}
+        }
+        if target != EditTarget::BoardName {
+            let _ = app.dispatch(Command::ItemUpdate(cmd));
+        }
+    }
+    app.canvas.edit_buf = buf;
+
     if app.canvas.focus_edit {
         resp.request_focus();
         app.canvas.focus_edit = false;
     } else if !resp.has_focus() {
-        app.canvas.editing = None;
-        // Board names live in the workspace; push the edited card label there.
-        if let Some(board) = board_ref {
-            let name = app.doc.item(id).map(|i| i.name.trim().to_owned()).unwrap_or_default();
-            let name = if name.is_empty() { "Untitled".to_owned() } else { name };
-            let _ = app.dispatch(Command::BoardRename(command::BoardRename { board, name }));
+        let cancel = app.canvas.edit_cancel;
+        let name = std::mem::take(&mut app.canvas.edit_buf);
+        stop_editing(app);
+        // Board names live in the workspace: rename the board on commit (Enter / click away), not on Escape.
+        // The command trims the name and falls back to "Untitled".
+        if target == EditTarget::BoardName && !cancel && name.trim() != current {
+            let cmd = command::ItemUpdate { board: app.current, item: id, name: Some(name), ..Default::default() };
+            let _ = app.dispatch(Command::ItemUpdate(cmd));
         }
     }
+}
+
+fn stop_editing(app: &mut FrankApp) {
+    app.canvas.editing = None;
+    app.canvas.edit_loaded = None;
+    app.canvas.edit_cancel = false;
 }
 
 fn empty_hint(app: &FrankApp, painter: &Painter, rect: Rect) {
@@ -1588,5 +1652,200 @@ fn empty_hint(app: &FrankApp, painter: &Painter, rect: Rect) {
             FontId::proportional(14.0),
             MUTED,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! Headless canvas: drives `show` with synthetic pointer events and checks that the model
+    //! changed through commands as a user would expect.
+    use super::*;
+
+    struct Harness {
+        ctx: egui::Context,
+        app: FrankApp,
+        t: f64,
+        _dir: std::path::PathBuf,
+    }
+
+    impl Harness {
+        /// An app on a fresh, empty project board.
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("fc-canvas-test-{}-{name}", std::process::id()));
+            let mut app = FrankApp::new(Some(dir.clone()));
+            let out = app.dispatch(Command::ProjectCreate(command::ProjectCreate { name: "Test".into() })).unwrap();
+            app.open_board(out.boards[0]);
+            let mut h = Harness { ctx: egui::Context::default(), app, t: 0.0, _dir: dir };
+            for _ in 0..12 {
+                h.frame(vec![]); // let the startup fit settle
+            }
+            h
+        }
+
+        fn frame(&mut self, events: Vec<egui::Event>) {
+            self.t += 1.0 / 60.0;
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 800.0))),
+                time: Some(self.t),
+                events,
+                ..Default::default()
+            };
+            let app = &mut self.app;
+            let mut out = self.ctx.run_ui(input, |ui| show(app, ui));
+            out.textures_delta.clear(); // no renderer in tests
+        }
+
+        fn screen(&self, w: V2) -> Pos2 {
+            self.app.canvas.cam.to_screen(self.app.canvas.rect, w)
+        }
+
+        fn button(&mut self, pos: Pos2, pressed: bool) {
+            let ev = egui::Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+            self.frame(vec![egui::Event::PointerMoved(pos), ev]);
+        }
+
+        fn click(&mut self, w: V2) {
+            let p = self.screen(w);
+            self.frame(vec![egui::Event::PointerMoved(p)]);
+            self.button(p, true);
+            self.button(p, false);
+            self.frame(vec![]);
+        }
+
+        fn drag(&mut self, from: V2, to: V2) {
+            let (a, b) = (self.screen(from), self.screen(to));
+            self.frame(vec![egui::Event::PointerMoved(a)]);
+            self.button(a, true);
+            for k in 1..=10 {
+                self.frame(vec![egui::Event::PointerMoved(a + (b - a) * (k as f32 / 10.0))]);
+            }
+            self.button(b, false);
+            self.frame(vec![]);
+        }
+
+        fn create(&mut self, kind: ItemKind, pos: V2, size: V2) -> Id {
+            let cmd = command::ItemCreate { board: self.app.current, kind, pos: Some(pos), size: Some(size), name: None, wall: None, index: None };
+            self.app.dispatch(Command::ItemCreate(cmd)).unwrap().items[0]
+        }
+    }
+
+    #[test]
+    fn note_tool_click_creates_a_note_and_typing_edits_it() {
+        let mut h = Harness::new("note");
+        h.app.set_tool(Tool::Note);
+        h.click(v2(100.0, 50.0));
+        assert_eq!(h.app.doc.items.len(), 1);
+        let note = &h.app.doc.items[0];
+        assert!(matches!(note.kind, ItemKind::Note { .. }));
+        assert!((note.transform.pos - v2(100.0, 50.0)).length() < 1.0, "{:?}", note.transform.pos);
+        assert_eq!(h.app.tool, Tool::Select);
+        assert_eq!(h.app.canvas.editing.map(|e| e.0), Some(note.id));
+        let id = note.id;
+
+        h.frame(vec![egui::Event::Text("Boo".into())]);
+        h.frame(vec![]);
+        let text = match &h.app.doc.item(id).unwrap().kind {
+            ItemKind::Note { text } => text.clone(),
+            _ => unreachable!(),
+        };
+        assert_eq!(text, "Boo");
+    }
+
+    fn key(h: &mut Harness, key: egui::Key) {
+        let ev = |pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE };
+        h.frame(vec![ev(true)]);
+        h.frame(vec![ev(false)]);
+        h.frame(vec![]);
+    }
+
+    /// Board tool click → name editor; returns the new board's id after typing `name` and pressing `end`.
+    fn new_board_named(h: &mut Harness, name: &str, end: egui::Key) -> BoardId {
+        h.t += 1.0; // not a double-click with the previous click
+        h.app.set_tool(Tool::Board);
+        h.click(v2(0.0, 0.0));
+        let card = h.app.sel.single().unwrap();
+        let ItemKind::BoardRef { board } = h.app.doc.item(card).unwrap().kind else { panic!("not a board card") };
+        assert!(h.app.canvas.editing == Some((card, Field::Title)));
+        // Select the whole name and replace it.
+        let all = egui::Event::Key { key: egui::Key::A, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::COMMAND };
+        h.frame(vec![all, egui::Event::Text(name.into())]);
+        assert_eq!(h.app.ws.board(board).unwrap().name, "New board", "renamed only on commit");
+        key(h, end);
+        assert!(h.app.canvas.editing.is_none());
+        board
+    }
+
+    #[test]
+    fn board_card_rename_commits_on_enter_and_cancels_on_escape() {
+        let mut h = Harness::new("rename");
+        let b = new_board_named(&mut h, "Crypt", egui::Key::Enter);
+        assert_eq!(h.app.ws.board(b).unwrap().name, "Crypt");
+        let b = new_board_named(&mut h, "Nope", egui::Key::Escape);
+        assert_eq!(h.app.ws.board(b).unwrap().name, "New board");
+    }
+
+    #[test]
+    fn dragging_a_card_moves_it() {
+        let mut h = Harness::new("move");
+        let id = h.create(ItemKind::Rect { radius: 0.0 }, v2(0.0, 0.0), v2(120.0, 120.0));
+        h.frame(vec![]);
+        h.drag(v2(0.0, 0.0), v2(150.0, 40.0));
+        let pos = h.app.doc.item(id).unwrap().transform.pos;
+        assert!((pos - v2(150.0, 40.0)).length() < 1.0, "{pos:?}");
+        assert_eq!(h.app.sel.items, vec![id]);
+    }
+
+    #[test]
+    fn dropping_a_card_on_a_wall_stacks_it_and_dragging_out_detaches_it() {
+        let mut h = Harness::new("wall");
+        let wall_id = h.create(ItemKind::Wall { title: "Mood".into() }, v2(0.0, 0.0), v2(wall::DEFAULT_WIDTH, wall::EMPTY_HEIGHT));
+        let note = h.create(ItemKind::Note { text: "a".into() }, v2(600.0, 0.0), v2(220.0, 120.0));
+        h.frame(vec![]);
+        h.drag(v2(600.0, 0.0), v2(0.0, 10.0));
+        assert_eq!(h.app.doc.item(note).unwrap().parent, Some(wall_id));
+        let p = h.app.doc.item(note).unwrap().transform.pos;
+        h.drag(p, p + v2(700.0, 0.0));
+        assert_eq!(h.app.doc.item(note).unwrap().parent, None);
+    }
+
+    /// Drags the bottom-right resize handle of `id` by `d` (world units).
+    fn resize(h: &mut Harness, id: Id, d: V2) {
+        h.app.sel.set(id);
+        h.frame(vec![]);
+        let corner = h.app.doc.item(id).unwrap().transform.corners()[2];
+        h.t += 1.0;
+        h.drag(corner, corner + d);
+    }
+
+    #[test]
+    fn resizing_scales_path_points_and_text_font_from_the_drag_start() {
+        let mut h = Harness::new("resize");
+        let pts = vec![PathPoint { p: v2(0.0, 0.0), handle: V2::ZERO }, PathPoint { p: v2(100.0, 100.0), handle: V2::ZERO }];
+        let out = h.app.dispatch(Command::PathCreate(command::PathCreate { board: h.app.current, points: pts, closed: false, name: None }));
+        let path = out.unwrap().items[0];
+        resize(&mut h, path, v2(100.0, 100.0));
+        let it = h.app.doc.item(path).unwrap();
+        assert!((it.transform.size - v2(200.0, 200.0)).length() < 1.0, "{:?}", it.transform.size);
+        let ItemKind::Path { points, .. } = &it.kind else { unreachable!() };
+        assert!((points[1].p - v2(100.0, 100.0)).length() < 1.0, "{:?}", points[1].p);
+
+        let text = h.create(ItemKind::Text { text: "Boo".into(), font_size: 24.0 }, v2(400.0, 0.0), v2(60.0, 30.0));
+        h.frame(vec![]); // auto-fit to the text
+        let size0 = h.app.doc.item(text).unwrap().transform.size;
+        resize(&mut h, text, size0); // aspect is locked: double both sides
+        let ItemKind::Text { font_size, .. } = h.app.doc.item(text).unwrap().kind else { unreachable!() };
+        assert!((font_size - 48.0).abs() < 1.5, "{font_size}");
+    }
+
+    #[test]
+    fn rect_tool_drag_creates_a_rect_of_that_size() {
+        let mut h = Harness::new("rect");
+        h.app.set_tool(Tool::Rect);
+        h.drag(v2(0.0, 0.0), v2(200.0, 100.0));
+        assert_eq!(h.app.doc.items.len(), 1);
+        let tr = h.app.doc.items[0].transform;
+        assert!((tr.size - v2(200.0, 100.0)).length() < 2.0, "{:?}", tr.size);
+        assert!((tr.pos - v2(100.0, 50.0)).length() < 2.0, "{:?}", tr.pos);
+        assert_eq!(h.app.tool, Tool::Select);
     }
 }

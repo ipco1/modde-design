@@ -25,12 +25,20 @@ Legend: `[ ]` open · `[x]` done · `(agent)` who owns it. Newest decisions on t
 - [x] Integration pass, run end to end, fix, commit (lead)
 
 ## Next: MCP parity (see `.kiro/skills/mcp-parity/SKILL.md`)
-- [ ] `fc-core::command`: `Command` enum + `apply` + `Outcome`; move undo snapshots there
-- [ ] Route existing UI mutations through `app.dispatch(Command)` (sidebar, canvas, import, toolbar, inspector)
-- [ ] `crates/fc-mcp`: stdio MCP server (initialize, tools/list, tools/call), offline mode on the project folder with a lock
-- [ ] Live mode: local socket `<project>/.frankencanvas.sock`, app applies forwarded Commands each frame
-- [ ] First tools: workspace_tree, board_read, board_create, item_create, media_import, item_delete, history_undo
-- [ ] Docs: harness config snippet in README (Kiro / T3 / any MCP host)
+- [x] `fc-core::command`: `Command` enum + `apply` + `Outcome`; move undo snapshots there
+- [x] Route existing UI mutations through `app.dispatch(Command)` (sidebar, canvas, import, toolbar, inspector)
+- [x] `crates/fc-mcp`: stdio MCP server (initialize, tools/list, tools/call), offline mode on the project folder with a lock
+- [x] Live mode: local socket `<project>/.frankencanvas.sock`, app applies forwarded Commands each frame
+- [x] First tools: workspace_tree, board_read, board_create, item_create, media_import, item_delete, history_undo
+- [x] Docs: harness config snippet in README (Kiro / T3 / any MCP host)
+- [ ] Try fc-mcp from a real host (Kiro / T3) and fix whatever the host trips on
+- [ ] App respects/takes `<project>/.lock` while saving (offline fc-mcp + open app can race)
+- [ ] Remove the socket on SIGTERM too (only Drop removes it now; the next start replaces a stale one)
+- [ ] Move import `grid_centers`/`card_size` into fc-core (duplicated in fc-app/import.rs and fc-mcp/media.rs)
+- [ ] Undo/redo reply `{changed: bool}` in live mode too; optional batch Apply so a live media import is one undo step
+- [ ] `ItemTransform` optional `x`/`y` (inspector X edit writes a Y key when animated)
+- [ ] Status line: say when a change came from an agent ("Agent: board_create")
+- [ ] Inspector still uses emoji glyphs (🗑 ⬆ ⬇ ➡ ◆ ◇): switch to Phosphor icons
 
 ## Next
 - [ ] Owner: re-test selecting ~50 videos; tune `MAX_PLAYING` (media/mod.rs) if needed

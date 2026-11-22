@@ -1,9 +1,15 @@
 //! Right-hand inspector: content, style, transform (+ keyframe toggles).
+//!
+//! MCP parity: widgets never bind to model fields. Each widget edits a local copy of the
+//! current value (read fresh every frame) and, when it changes, the panel emits the matching
+//! `fc_core::Command` through `app.dispatch`. `apply` is synchronous, so the next frame reads
+//! back what the user typed; undo steps are still only committed when the user is at rest.
 
 use crate::app::FrankApp;
 use crate::theme;
 use eframe::egui::{self, RichText};
-use fc_core::{Id, ItemKind, Prop};
+use fc_core::command::{self, Order};
+use fc_core::{BoardId, Command, Id, ItemKind, Prop, Rgba, v2};
 
 pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -58,125 +64,178 @@ fn board_panel(app: &mut FrankApp, ui: &mut egui::Ui) {
 }
 
 fn link_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
+    let board = app.current;
     let name = |i: Id| app.doc.item(i).map(|x| x.name.clone()).unwrap_or_default();
     let Some(link) = app.doc.links.iter().find(|l| l.id == id) else { return };
-    let (from, to) = (name(link.from), name(link.to));
+    let (from, to, mut label) = (name(link.from), name(link.to), link.label.clone());
     ui.heading("Link");
     ui.label(format!("{from}  ➡  {to}"));
     ui.add_space(6.0);
     ui.label("Choice label");
-    if let Some(link) = app.doc.links.iter_mut().find(|l| l.id == id) {
-        ui.text_edit_singleline(&mut link.label);
+    if ui.text_edit_singleline(&mut label).changed() {
+        let _ = app.dispatch(Command::LinkUpdate(command::LinkUpdate { board, link: id, label }));
     }
     ui.add_space(6.0);
     if ui.button("Delete link").clicked() {
-        app.doc.remove_link(id);
+        let _ = app.dispatch(Command::LinkDelete(command::LinkDelete { board, link: id }));
         app.sel.link = None;
     }
 }
 
+/// An `ItemUpdate` for `item` with no fields set.
+fn update(board: BoardId, item: Id) -> command::ItemUpdate {
+    command::ItemUpdate { board, item, ..Default::default() }
+}
+
+fn style(board: BoardId, item: Id) -> command::ItemStyle {
+    command::ItemStyle { board, item, ..Default::default() }
+}
+
 fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
-    let time = app.time;
-    let record = app.record;
-    let Some(item) = app.doc.item_mut(id) else { return };
+    // A copy of the item as it is now: widgets edit locals and emit commands, never the model.
+    let Some(item) = app.doc.item(id).cloned() else { return };
+    let board = app.current;
+    let mut cmds: Vec<Command> = Vec::new();
 
     ui.horizontal(|ui| {
         ui.label(RichText::new(item.kind.label()).color(theme::PUMPKIN).strong());
-        ui.text_edit_singleline(&mut item.name);
+        let is_board = matches!(item.kind, ItemKind::BoardRef { .. });
+        if let Some(name) = name_field(ui, id, &item.name, is_board) {
+            cmds.push(Command::ItemUpdate(command::ItemUpdate { name: Some(name), ..update(board, id) }));
+        }
     });
     ui.add_space(6.0);
 
-    egui::CollapsingHeader::new("Content").default_open(true).show(ui, |ui| match &mut item.kind {
-        ItemKind::Note { text } => {
-            ui.add(egui::TextEdit::multiline(text).desired_rows(4).desired_width(f32::INFINITY));
-        }
-        ItemKind::Scene { title, body } => {
-            ui.text_edit_singleline(title);
-            ui.add(egui::TextEdit::multiline(body).desired_rows(4).desired_width(f32::INFINITY));
-        }
-        ItemKind::Text { text, font_size } => {
-            ui.add(egui::TextEdit::multiline(text).desired_rows(2).desired_width(f32::INFINITY));
-            ui.add(egui::Slider::new(font_size, 6.0..=160.0).text("size"));
-        }
-        ItemKind::Rect { radius } => {
-            ui.add(egui::Slider::new(radius, 0.0..=120.0).text("corner radius"));
-        }
-        ItemKind::Ellipse => {
-            ui.label("Ellipse");
-        }
-        ItemKind::Path { points, closed } => {
-            ui.label(format!("{} points", points.len()));
-            ui.checkbox(closed, "Closed");
-        }
-        ItemKind::Media { caption, .. } => {
-            ui.add(egui::TextEdit::singleline(caption).hint_text("caption"));
-        }
-        ItemKind::Wall { title } => {
-            ui.text_edit_singleline(title);
-        }
-        ItemKind::BoardRef { .. } => {
-            ui.label("Double-click the card to open this board.");
+    egui::CollapsingHeader::new("Content").default_open(true).show(ui, |ui| {
+        let mut push = |u: command::ItemUpdate| cmds.push(Command::ItemUpdate(u));
+        match &item.kind {
+            ItemKind::Note { text } => {
+                let mut text = text.clone();
+                if ui.add(egui::TextEdit::multiline(&mut text).desired_rows(4).desired_width(f32::INFINITY)).changed() {
+                    push(command::ItemUpdate { text: Some(text), ..update(board, id) });
+                }
+            }
+            ItemKind::Scene { title, body } => {
+                let (mut title, mut body) = (title.clone(), body.clone());
+                if ui.text_edit_singleline(&mut title).changed() {
+                    push(command::ItemUpdate { title: Some(title), ..update(board, id) });
+                }
+                if ui.add(egui::TextEdit::multiline(&mut body).desired_rows(4).desired_width(f32::INFINITY)).changed() {
+                    push(command::ItemUpdate { body: Some(body), ..update(board, id) });
+                }
+            }
+            ItemKind::Text { text, font_size } => {
+                let (mut text, mut font_size) = (text.clone(), *font_size);
+                if ui.add(egui::TextEdit::multiline(&mut text).desired_rows(2).desired_width(f32::INFINITY)).changed() {
+                    push(command::ItemUpdate { text: Some(text), ..update(board, id) });
+                }
+                if ui.add(egui::Slider::new(&mut font_size, 6.0..=160.0).text("size")).changed() {
+                    push(command::ItemUpdate { font_size: Some(font_size), ..update(board, id) });
+                }
+            }
+            ItemKind::Rect { radius } => {
+                let mut radius = *radius;
+                if ui.add(egui::Slider::new(&mut radius, 0.0..=120.0).text("corner radius")).changed() {
+                    push(command::ItemUpdate { radius: Some(radius), ..update(board, id) });
+                }
+            }
+            ItemKind::Ellipse => {
+                ui.label("Ellipse");
+            }
+            ItemKind::Path { points, closed } => {
+                ui.label(format!("{} points", points.len()));
+                let mut closed = *closed;
+                if ui.checkbox(&mut closed, "Closed").changed() {
+                    push(command::ItemUpdate { closed: Some(closed), ..update(board, id) });
+                }
+            }
+            ItemKind::Media { caption, .. } => {
+                let mut caption = caption.clone();
+                if ui.add(egui::TextEdit::singleline(&mut caption).hint_text("caption")).changed() {
+                    push(command::ItemUpdate { caption: Some(caption), ..update(board, id) });
+                }
+            }
+            ItemKind::Wall { title } => {
+                let mut title = title.clone();
+                if ui.text_edit_singleline(&mut title).changed() {
+                    push(command::ItemUpdate { title: Some(title), ..update(board, id) });
+                }
+            }
+            ItemKind::BoardRef { .. } => {
+                ui.label("Double-click the card to open this board.");
+            }
         }
     });
 
     egui::CollapsingHeader::new("Style").default_open(true).show(ui, |ui| {
+        let (mut fill, mut stroke, mut width, mut text) =
+            (item.style.fill.0, item.style.stroke.0, item.style.stroke_width, item.style.text_color.0);
         egui::Grid::new("style").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
             ui.label("Fill");
-            ui.color_edit_button_srgba_unmultiplied(&mut item.style.fill.0);
+            if ui.color_edit_button_srgba_unmultiplied(&mut fill).changed() {
+                cmds.push(Command::ItemStyle(command::ItemStyle { fill: Some(Rgba(fill)), ..style(board, id) }));
+            }
             ui.end_row();
             ui.label("Stroke");
             ui.horizontal(|ui| {
-                ui.color_edit_button_srgba_unmultiplied(&mut item.style.stroke.0);
-                ui.add(egui::DragValue::new(&mut item.style.stroke_width).speed(0.2).range(0.0..=40.0));
+                if ui.color_edit_button_srgba_unmultiplied(&mut stroke).changed() {
+                    cmds.push(Command::ItemStyle(command::ItemStyle { stroke: Some(Rgba(stroke)), ..style(board, id) }));
+                }
+                if ui.add(egui::DragValue::new(&mut width).speed(0.2).range(0.0..=40.0)).changed() {
+                    cmds.push(Command::ItemStyle(command::ItemStyle { stroke_width: Some(width), ..style(board, id) }));
+                }
             });
             ui.end_row();
             if matches!(item.kind, ItemKind::Note { .. } | ItemKind::Scene { .. } | ItemKind::Text { .. }) {
                 ui.label("Text");
-                ui.color_edit_button_srgba_unmultiplied(&mut item.style.text_color.0);
+                if ui.color_edit_button_srgba_unmultiplied(&mut text).changed() {
+                    cmds.push(Command::ItemStyle(command::ItemStyle { text_color: Some(Rgba(text)), ..style(board, id) }));
+                }
                 ui.end_row();
             }
         });
     });
 
     egui::CollapsingHeader::new("Transform").default_open(true).show(ui, |ui| {
-        if let Some(item) = app.doc.item_mut(id)
-            && !matches!(item.kind, ItemKind::Text { .. })
-        {
-            let size = &mut item.transform.size;
+        if !matches!(item.kind, ItemKind::Text { .. }) {
+            let mut size = item.transform.size;
             ui.horizontal(|ui| {
                 ui.label("W");
-                ui.add(egui::DragValue::new(&mut size.x).speed(1.0).range(4.0..=10_000.0));
+                let w = ui.add(egui::DragValue::new(&mut size.x).speed(1.0).range(4.0..=10_000.0)).changed();
                 ui.label("H");
-                ui.add(egui::DragValue::new(&mut size.y).speed(1.0).range(4.0..=10_000.0));
+                let h = ui.add(egui::DragValue::new(&mut size.y).speed(1.0).range(4.0..=10_000.0)).changed();
+                if w || h {
+                    cmds.push(Command::ItemTransform(command::ItemTransform { board, item: id, size: Some(size), ..Default::default() }));
+                }
             });
         }
         ui.label(RichText::new("◆ = keyframe at playhead").small().color(theme::TEXT_DIM));
         egui::Grid::new("transform").num_columns(3).spacing([8.0, 4.0]).show(ui, |ui| {
             for prop in Prop::ALL {
-                prop_row(app, ui, id, prop, time, record);
+                prop_row(app, ui, id, prop, &mut cmds);
                 ui.end_row();
             }
         });
     });
 
-    if let Some(ItemKind::Scene { .. }) = app.doc.item(id).map(|i| &i.kind) {
+    if let ItemKind::Scene { .. } = item.kind {
         egui::CollapsingHeader::new("Choices").default_open(true).show(ui, |ui| {
-            let targets: Vec<(Id, String)> = app
+            let choices: Vec<(Id, String, String)> = app
                 .doc
                 .outgoing(id)
-                .map(|l| (l.id, app.doc.item(l.to).map(|i| i.name.clone()).unwrap_or_default()))
+                .map(|l| (l.id, l.label.clone(), app.doc.item(l.to).map(|i| i.name.clone()).unwrap_or_default()))
                 .collect();
-            if targets.is_empty() {
+            if choices.is_empty() {
                 ui.label(RichText::new("Use Connect (C) or the green + handle to add choices.").color(theme::TEXT_DIM));
             }
-            for (link_id, target) in targets {
+            for (link, mut label, target) in choices {
                 ui.horizontal(|ui| {
-                    if let Some(l) = app.doc.links.iter_mut().find(|l| l.id == link_id) {
-                        ui.add(egui::TextEdit::singleline(&mut l.label).hint_text("choice text").desired_width(130.0));
+                    if ui.add(egui::TextEdit::singleline(&mut label).hint_text("choice text").desired_width(130.0)).changed() {
+                        cmds.push(Command::LinkUpdate(command::LinkUpdate { board, link, label }));
                     }
                     ui.label(format!("➡ {target}"));
                     if ui.small_button("🗑").clicked() {
-                        app.doc.remove_link(link_id);
+                        cmds.push(Command::LinkDelete(command::LinkDelete { board, link }));
                     }
                 });
             }
@@ -186,12 +245,18 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
     ui.add_space(8.0);
     ui.horizontal(|ui| {
         if ui.button("⬆ Forward").clicked() {
-            app.doc.reorder(id, 1);
+            cmds.push(Command::ItemsReorder(command::ItemsReorder { board, items: vec![id], to: Order::Forward }));
         }
         if ui.button("⬇ Back").clicked() {
-            app.doc.reorder(id, -1);
+            cmds.push(Command::ItemsReorder(command::ItemsReorder { board, items: vec![id], to: Order::Backward }));
         }
     });
+
+    // Apply this frame's edits before Duplicate/Delete so they act on the edited item.
+    for cmd in cmds {
+        let _ = app.dispatch(cmd);
+    }
+
     ui.horizontal(|ui| {
         if ui.button("Duplicate").clicked() {
             app.duplicate_selection();
@@ -202,9 +267,34 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
     });
 }
 
-fn prop_row(app: &mut FrankApp, ui: &mut egui::Ui, id: Id, prop: Prop, time: f32, record: bool) {
+/// The layer name field. Returns the new name when it should be dispatched.
+///
+/// A board card's name is the board's name, and `apply` trims it (empty → "Untitled"). Echoing
+/// that back while the user types would eat trailing spaces, so for board cards the field keeps
+/// its own text while focused and only sends non-empty names.
+fn name_field(ui: &mut egui::Ui, item: Id, current: &str, is_board: bool) -> Option<String> {
+    if !is_board {
+        let mut name = current.to_owned();
+        return ui.text_edit_singleline(&mut name).changed().then_some(name);
+    }
+    let edit_id = ui.make_persistent_id(("inspector-board-name", item));
+    let buf_id = edit_id.with("buffer");
+    let focused = ui.memory(|m| m.has_focus(edit_id));
+    let mut name = focused.then(|| ui.data(|d| d.get_temp::<String>(buf_id))).flatten().unwrap_or_else(|| current.to_owned());
+    let r = ui.add(egui::TextEdit::singleline(&mut name).id(edit_id));
+    if r.has_focus() {
+        ui.data_mut(|d| d.insert_temp(buf_id, name.clone()));
+    } else {
+        ui.data_mut(|d| d.remove::<String>(buf_id));
+    }
+    (r.changed() && !name.trim().is_empty() && name.trim() != current).then_some(name)
+}
+
+fn prop_row(app: &FrankApp, ui: &mut egui::Ui, id: Id, prop: Prop, cmds: &mut Vec<Command>) {
+    let (board, time, record) = (app.current, app.time, app.record);
     let Some(item) = app.doc.item(id) else { return };
-    let value = app.doc.transform_at(item, time).get(prop);
+    let now = app.doc.transform_at(item, time);
+    let value = now.get(prop);
     let track = app.doc.timeline.track(id, prop);
     let animated = track.is_some();
     let has_key = track.and_then(|t| t.key_at(time)).is_some();
@@ -222,12 +312,16 @@ fn prop_row(app: &mut FrankApp, ui: &mut egui::Ui, id: Id, prop: Prop, time: f32
         Prop::Opacity => egui::DragValue::new(&mut shown).speed(1.0).range(0.0..=100.0).suffix("%").fixed_decimals(0),
     };
     if ui.add(drag).changed() {
-        let v = match prop {
-            Prop::Rotation => shown.to_radians(),
-            Prop::Opacity => shown / 100.0,
-            _ => shown,
-        };
-        app.doc.set_prop(id, prop, v, time, record);
+        let mut t = command::ItemTransform { board, item: id, time, record, ..Default::default() };
+        match prop {
+            // `pos` carries both coordinates; the other one keeps its current value.
+            Prop::X => t.pos = Some(v2(shown, now.pos.y)),
+            Prop::Y => t.pos = Some(v2(now.pos.x, shown)),
+            Prop::Rotation => t.rotation = Some(shown.to_radians()),
+            Prop::Scale => t.scale = Some(shown),
+            Prop::Opacity => t.opacity = Some(shown / 100.0),
+        }
+        cmds.push(Command::ItemTransform(t));
     }
 
     let (icon, col) = match (has_key, animated) {
@@ -237,10 +331,10 @@ fn prop_row(app: &mut FrankApp, ui: &mut egui::Ui, id: Id, prop: Prop, time: f32
     };
     let tip = if has_key { "Remove keyframe" } else { "Add keyframe at playhead" };
     if ui.add(egui::Button::new(RichText::new(icon).color(col)).frame(false)).on_hover_text(tip).clicked() {
-        if has_key {
-            app.doc.timeline.remove_key(id, prop, time);
+        cmds.push(if has_key {
+            Command::KeyRemove(command::KeyRemove { board, item: id, prop, time })
         } else {
-            app.doc.timeline.set_key(id, prop, time, value);
-        }
+            Command::KeySet(command::KeySet { board, item: id, prop, time, value, ease: None })
+        });
     }
 }

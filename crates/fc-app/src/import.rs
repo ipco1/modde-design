@@ -3,15 +3,17 @@
 //! OWNER: agent `import-dnd`.
 //!
 //! Every entry point ends in [`import_paths`] / [`import_sources`]: files are copied into
-//! `<project>/assets/`, one Media card per file is laid out in a grid around the drop point
-//! (or stacked into the wall under it), and the new cards get selected.
+//! `<project>/assets/` (file I/O through `fc_core::assets`), then one `Command::ItemCreate` per file
+//! places a Media card in a grid around the drop point (or stacks it into the wall under it),
+//! and the new cards get selected. Cards are never added to the model directly (MCP parity).
 
 use crate::app::FrankApp;
 use crate::icons::{self, Icon};
 use crate::theme;
 use eframe::egui::{self, CornerRadius, Pos2, Rect, Stroke, vec2};
 use fc_core::assets::{self, AssetError, ImportedAsset};
-use fc_core::{Id, ItemKind, MediaKind, V2, project, v2, wall};
+use fc_core::wall::{self, insertion_index};
+use fc_core::{Command, Id, ItemKind, MediaKind, V2, command, project, v2};
 use std::path::{Path, PathBuf};
 
 /// Width of a new media card, in world units.
@@ -111,23 +113,25 @@ pub fn import_sources(app: &mut FrankApp, sources: Vec<Source>, at: V2, pre_skip
     let sizes: Vec<V2> = imported.iter().map(|a| card_size(app, a)).collect();
     let centers = grid_centers(&sizes, at, CARD_W, GRID_GAP);
     let target_wall = wall::wall_at(&app.doc, at, None);
-    let first_index = target_wall.map(|w| wall::insertion_index(&app.doc, w, at));
+    // Read-only queries; the cards themselves are created by `ItemCreate` below.
+    let first_index = target_wall.map(|w| insertion_index(&app.doc, w, at));
 
+    let board = app.current;
     let mut ids = Vec::with_capacity(imported.len());
-    for ((asset, size), center) in imported.into_iter().zip(sizes).zip(centers) {
-        let name = asset.original_name.clone();
-        let kind = ItemKind::Media { asset: asset.id, media: asset.kind, caption: String::new() };
-        let id = app.doc.add_item(kind, center, size);
-        if let Some(item) = app.doc.item_mut(id).filter(|_| !name.is_empty()) {
-            item.name = name;
+    for (k, ((asset, size), center)) in imported.into_iter().zip(sizes).zip(centers).enumerate() {
+        let cmd = Command::ItemCreate(command::ItemCreate {
+            board,
+            kind: ItemKind::Media { asset: asset.id, media: asset.kind, caption: String::new() },
+            pos: Some(center),
+            size: Some(size),
+            name: Some(asset.original_name.clone()),
+            wall: target_wall,
+            index: first_index.map(|first| first + k),
+        });
+        match app.dispatch(cmd) {
+            Ok(out) => ids.extend(out.items),
+            Err(e) => failed.push(format!("{}: {e}", asset.original_name)),
         }
-        ids.push(id);
-    }
-    if let (Some(w), Some(first)) = (target_wall, first_index) {
-        for (k, id) in ids.iter().enumerate() {
-            wall::insert(&mut app.doc, w, *id, first + k);
-        }
-        wall::layout(&mut app.doc);
     }
 
     if !ids.is_empty() {
@@ -492,10 +496,27 @@ mod flow_tests {
 
         let mut app = FrankApp::new(Some(dir.join("project")));
         app.doc = fc_core::Document::default();
-        let w = app.doc.add_item(ItemKind::Wall { title: "Refs".into() }, v2(0.0, 0.0), v2(288.0, 400.0));
-        let ids = import_paths(&mut app, &[a, b], v2(0.0, 0.0));
+        let wall_cmd = Command::ItemCreate(command::ItemCreate {
+            board: app.current,
+            kind: ItemKind::Wall { title: "Refs".into() },
+            pos: Some(v2(0.0, 0.0)),
+            size: Some(v2(288.0, 400.0)),
+            name: None,
+            wall: None,
+            index: None,
+        });
+        let w = app.dispatch(wall_cmd).unwrap().items[0];
+        app.commit_history();
+        // An empty wall is laid out to its empty height; drop on wherever it ended up.
+        let on_wall = app.doc.item(w).unwrap().transform.pos;
+        let ids = import_paths(&mut app, &[a, b], on_wall);
         assert_eq!(wall::children(&app.doc, w), ids);
         assert_eq!(app.status, "Added 2 to Refs");
+        // The cards came in through commands on the workspace, so one undo takes them out again.
+        app.commit_history();
+        app.undo();
+        assert!(ids.iter().all(|id| app.doc.item(*id).is_none()));
+        assert!(wall::children(&app.doc, w).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

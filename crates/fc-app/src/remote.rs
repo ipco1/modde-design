@@ -1,0 +1,503 @@
+//! MCP live mode, app side: a local socket that lets `fc-mcp` drive the running app (MCP parity).
+//!
+//! - The app listens on `<project>/.frankencanvas.sock` (Unix only, mode 0600). The protocol lives in
+//!   `fc_core::remote`: one JSON [`Request`] per line in, one JSON [`Response`] per line out.
+//! - Socket threads never touch the model. Each request goes to the UI thread over a channel and
+//!   [`poll`] handles it on the next frame, so the user sees the agent work. The UI thread never
+//!   blocks on a socket: it only drains the channel with `try_iter`.
+//! - One window per project: if another Frankencanvas already answers on the socket, this window
+//!   does not take it over and live mode stays off here.
+//! - When nothing connects, nothing changes: no requests, no extra repaints.
+
+use crate::app::FrankApp;
+use eframe::egui;
+use fc_core::query;
+use fc_core::remote::{Request, Response, Status, ViewCommand, ViewSet};
+use std::path::Path;
+use std::sync::mpsc::{Receiver, Sender};
+use std::time::{Duration, Instant};
+
+/// How long a connection waits for the UI thread to answer.
+const REPLY_TIMEOUT: Duration = Duration::from_secs(10);
+/// Requests handled per frame; the rest wait for the next frame (which is requested right away).
+const MAX_PER_FRAME: usize = 64;
+
+/// One request waiting for the UI thread.
+struct Pending {
+    req: Request,
+    reply: Sender<Response>,
+    /// After this the connection has already answered "timed out", so the request is dropped unapplied.
+    deadline: Instant,
+}
+
+pub struct RemoteServer {
+    /// `None` = live mode is off in this window.
+    rx: Option<Receiver<Pending>>,
+    /// Why live mode is off, for the status line.
+    note: Option<String>,
+    #[cfg(unix)]
+    _bound: Option<unix::Bound>,
+}
+
+impl RemoteServer {
+    /// Starts listening on the project's socket. Never fails: on any problem live mode is just off
+    /// (see [`RemoteServer::note`]).
+    pub fn start(root: &Path, ctx: egui::Context) -> RemoteServer {
+        #[cfg(unix)]
+        {
+            match unix::bind(root, ctx) {
+                Ok((rx, bound)) => RemoteServer { rx: Some(rx), note: None, _bound: Some(bound) },
+                Err(note) => RemoteServer { rx: None, note: Some(note), _bound: None },
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = (root, ctx);
+            RemoteServer { rx: None, note: None }
+        }
+    }
+
+    /// Whether this window answers MCP live requests.
+    #[cfg(test)]
+    pub fn is_live(&self) -> bool {
+        self.rx.is_some()
+    }
+
+    /// Why live mode is off, if it is off for a reason worth telling the user.
+    pub fn note(&self) -> Option<&str> {
+        self.note.as_deref()
+    }
+}
+
+/// Called once per frame, before the canvas is drawn. Starts the server on the first frame
+/// (`FrankApp::new` has no `egui::Context`), then applies pending agent requests.
+pub fn poll(app: &mut FrankApp, ctx: &egui::Context) {
+    if app.remote.is_none() {
+        let server = RemoteServer::start(&app.root, ctx.clone());
+        if let Some(note) = server.note() {
+            app.status = note.to_owned();
+        }
+        app.remote = Some(server);
+    }
+    let batch: Vec<Pending> = match app.remote.as_ref().and_then(|r| r.rx.as_ref()) {
+        Some(rx) => rx.try_iter().take(MAX_PER_FRAME).collect(),
+        None => return,
+    };
+    if batch.len() == MAX_PER_FRAME {
+        ctx.request_repaint();
+    }
+    for p in batch {
+        if Instant::now() >= p.deadline {
+            continue;
+        }
+        let resp = handle(app, p.req);
+        let _ = p.reply.send(resp);
+    }
+}
+
+fn handle(app: &mut FrankApp, req: Request) -> Response {
+    match req {
+        Request::Apply { command } => {
+            // The user's own pending edits stay their own undo step.
+            app.commit_history();
+            match app.dispatch(command) {
+                Ok(out) => {
+                    app.commit_history();
+                    app.save();
+                    Response::ok(out)
+                }
+                Err(e) => Response::err(e.to_string()),
+            }
+        }
+        Request::Undo => {
+            app.undo();
+            app.save();
+            Response::ok(())
+        }
+        Request::Redo => {
+            app.redo();
+            app.save();
+            Response::ok(())
+        }
+        Request::Tree => Response::ok(query::workspace_tree(&app.snapshot())),
+        Request::Read { board } => match query::board_read(&app.snapshot(), board) {
+            Some(view) => Response::ok(view),
+            None => missing(board),
+        },
+        Request::Search { query } => Response::ok(query::board_search(&app.snapshot(), &query)),
+        Request::View { view } => match view {
+            ViewCommand::BoardOpen(c) => {
+                if app.ws.board(c.board).is_none() {
+                    return missing(c.board);
+                }
+                app.open_board(c.board);
+                Response::ok(status(app))
+            }
+            ViewCommand::SelectionSet(c) => {
+                if app.ws.board(c.board).is_none() {
+                    return missing(c.board);
+                }
+                app.open_board(c.board);
+                let mut items = Vec::with_capacity(c.items.len());
+                for id in c.items {
+                    if app.doc.item(id).is_some() && !items.contains(&id) {
+                        items.push(id);
+                    }
+                }
+                app.sel.items = items;
+                app.sel.link = None;
+                Response::ok(status(app))
+            }
+            ViewCommand::ViewSet(v) => match view_set(app, v) {
+                Ok(()) => Response::ok(status(app)),
+                Err(e) => Response::err(e),
+            },
+        },
+        Request::Status => Response::ok(status(app)),
+    }
+}
+
+fn missing(board: fc_core::BoardId) -> Response {
+    Response::err(format!("board {board} does not exist"))
+}
+
+/// Zoom first, then center (centering depends on the zoom). `fit` runs on the next canvas frame.
+fn view_set(app: &mut FrankApp, v: ViewSet) -> Result<(), String> {
+    if v.zoom.is_some_and(|z| !z.is_finite()) {
+        return Err("zoom must be a finite number".into());
+    }
+    if v.center.is_some_and(|c| !c.x.is_finite() || !c.y.is_finite()) {
+        return Err("center must be finite".into());
+    }
+    if let Some(z) = v.zoom {
+        app.canvas.set_zoom_centered(z.clamp(0.05, 8.0));
+    }
+    if let Some(c) = v.center {
+        let rect = app.canvas.rect;
+        app.canvas.cam.center_on(rect, c);
+    }
+    if v.fit {
+        app.canvas.fit_requested = true;
+    }
+    if let Some(s) = v.sidebar {
+        app.show_projects = s;
+    }
+    if let Some(s) = v.inspector {
+        app.show_inspector = s;
+    }
+    Ok(())
+}
+
+fn status(app: &FrankApp) -> Status {
+    Status { current_board: app.current, selection: app.sel.items.clone(), zoom: app.canvas.cam.zoom }
+}
+
+#[cfg(unix)]
+mod unix {
+    use super::{Pending, REPLY_TIMEOUT};
+    use eframe::egui;
+    use fc_core::remote::{Request, Response, socket_path};
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
+    use std::os::unix::net::{UnixListener, UnixStream};
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    /// Longest request line accepted (commands are small; media goes by file path).
+    const MAX_LINE: u64 = 64 * 1024 * 1024;
+    /// Extra wait on the connection side, so a request the UI started just before its deadline
+    /// still gets its real answer.
+    const GRACE: Duration = Duration::from_secs(1);
+
+    pub(super) const OWNED: &str = "Another window has this project open; MCP live mode is off here";
+
+    /// The socket this window owns. Dropping it stops the accept thread and removes the file.
+    pub(super) struct Bound {
+        path: PathBuf,
+        /// (device, inode) of the socket we created, so we never delete someone else's.
+        file: (u64, u64),
+        stop: Arc<AtomicBool>,
+    }
+
+    impl Drop for Bound {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::SeqCst);
+            // Wake the accept thread so it sees `stop` and exits.
+            let _ = UnixStream::connect(&self.path);
+            if std::fs::symlink_metadata(&self.path).is_ok_and(|m| (m.dev(), m.ino()) == self.file) {
+                let _ = std::fs::remove_file(&self.path);
+            }
+        }
+    }
+
+    pub(super) fn bind(root: &Path, ctx: egui::Context) -> Result<(Receiver<Pending>, Bound), String> {
+        let off = |e: &dyn std::fmt::Display| format!("MCP live mode is off: {e}");
+        let path = socket_path(root);
+        std::fs::create_dir_all(root).map_err(|e| off(&e))?;
+        if let Ok(meta) = std::fs::symlink_metadata(&path) {
+            if !meta.file_type().is_socket() {
+                return Err(off(&format!("{} exists and is not a socket", path.display())));
+            }
+            if UnixStream::connect(&path).is_ok() {
+                return Err(OWNED.to_owned());
+            }
+            // Left behind by a window that crashed.
+            std::fs::remove_file(&path).map_err(|e| off(&e))?;
+        }
+        let listener = match UnixListener::bind(&path) {
+            Ok(l) => l,
+            // Another window bound it between our check and our bind.
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => return Err(OWNED.to_owned()),
+            Err(e) => return Err(off(&e)),
+        };
+        let meta = std::fs::symlink_metadata(&path).map_err(|e| off(&e))?;
+        let bound = Bound { path: path.clone(), file: (meta.dev(), meta.ino()), stop: Arc::new(AtomicBool::new(false)) };
+        // From here on, dropping `bound` cleans up the file on every error path.
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).map_err(|e| off(&e))?;
+        let (tx, rx) = mpsc::channel::<Pending>();
+        let stop = bound.stop.clone();
+        std::thread::Builder::new()
+            .name("fc-remote-accept".into())
+            .spawn(move || accept_loop(listener, tx, ctx, stop))
+            .map_err(|e| off(&e))?;
+        Ok((rx, bound))
+    }
+
+    fn accept_loop(listener: UnixListener, tx: Sender<Pending>, ctx: egui::Context, stop: Arc<AtomicBool>) {
+        for conn in listener.incoming() {
+            if stop.load(Ordering::SeqCst) {
+                return;
+            }
+            match conn {
+                Ok(stream) => {
+                    let (tx, ctx) = (tx.clone(), ctx.clone());
+                    let _ = std::thread::Builder::new().name("fc-remote-conn".into()).spawn(move || serve(stream, tx, ctx));
+                }
+                // E.g. out of file descriptors: back off instead of spinning.
+                Err(_) => std::thread::sleep(Duration::from_millis(50)),
+            }
+        }
+    }
+
+    /// One connection: newline-delimited requests, answered in order.
+    fn serve(stream: UnixStream, tx: Sender<Pending>, ctx: egui::Context) {
+        let Ok(mut out) = stream.try_clone() else { return };
+        let mut reader = BufReader::new(stream);
+        let mut buf = Vec::new();
+        loop {
+            buf.clear();
+            match (&mut reader).take(MAX_LINE).read_until(b'\n', &mut buf) {
+                Ok(0) | Err(_) => return,
+                Ok(_) => {}
+            }
+            let too_long = buf.last() != Some(&b'\n') && buf.len() as u64 >= MAX_LINE;
+            if buf.iter().all(u8::is_ascii_whitespace) {
+                continue;
+            }
+            let resp = if too_long {
+                Response::err("request too long")
+            } else {
+                match serde_json::from_slice::<Request>(&buf) {
+                    Ok(req) => ask_ui(req, &tx, &ctx),
+                    Err(e) => Response::err(format!("invalid request: {e}")),
+                }
+            };
+            let mut line = serde_json::to_string(&resp).unwrap_or_else(|_| r#"{"ok":false,"error":"could not encode the response"}"#.to_owned());
+            line.push('\n');
+            if out.write_all(line.as_bytes()).is_err() || too_long {
+                return;
+            }
+        }
+    }
+
+    fn ask_ui(req: Request, tx: &Sender<Pending>, ctx: &egui::Context) -> Response {
+        let (reply, answer) = mpsc::channel();
+        let deadline = Instant::now() + REPLY_TIMEOUT;
+        if tx.send(Pending { req, reply, deadline }).is_err() {
+            return Response::err("the app is closing");
+        }
+        ctx.request_repaint();
+        match answer.recv_timeout(REPLY_TIMEOUT + GRACE) {
+            Ok(r) => r,
+            Err(RecvTimeoutError::Timeout) => Response::err("the app did not answer within 10 s (is its window minimized?); nothing was applied"),
+            Err(RecvTimeoutError::Disconnected) => Response::err("the app is closing"),
+        }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use fc_core::command::{BoardCreate, Command};
+    use fc_core::query::{BoardView, TreeNode};
+    use fc_core::remote::{SelectionSet, call};
+    use fc_core::{BoardId, BoardKind, Outcome};
+    use std::path::PathBuf;
+
+    fn temp_project(tag: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().subsec_nanos();
+        let dir = std::env::temp_dir().join(format!("fc-remote-{tag}-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Sends `req` from a client thread and keeps polling the app (like frames) until it answers.
+    fn ask(app: &mut FrankApp, ctx: &egui::Context, req: Request) -> Response {
+        let root = app.root.clone();
+        let client = std::thread::spawn(move || call(&root, &req, Duration::from_secs(5)));
+        let start = Instant::now();
+        while !client.is_finished() {
+            assert!(start.elapsed() < Duration::from_secs(5), "no answer");
+            poll(app, ctx);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        client.join().unwrap().expect("socket call")
+    }
+
+    /// The typed result of a successful response.
+    macro_rules! result {
+        ($t:ty, $r:expr) => {{
+            let r: Response = $r;
+            assert!(r.ok, "{:?}", r.error);
+            serde_json::from_value::<$t>(r.result).unwrap()
+        }};
+    }
+
+    fn find(nodes: &[TreeNode], id: BoardId) -> bool {
+        nodes.iter().any(|n| n.id == id || find(&n.children, id))
+    }
+
+    #[test]
+    fn remote_requests_drive_the_app() {
+        let dir = temp_project("drive");
+        let ctx = egui::Context::default();
+        let mut app = FrankApp::new(Some(dir.clone()));
+        app.remote = Some(RemoteServer::start(&dir, ctx.clone()));
+        assert!(app.remote.as_ref().unwrap().is_live());
+        assert!(fc_core::remote::socket_path(&dir).exists());
+        let home = app.current;
+
+        // Apply: one board, one undo step, saved.
+        let create = Command::BoardCreate(BoardCreate { parent: home, name: "Crypt".into(), kind: BoardKind::Board, at: None, wall: None, index: None });
+        let out = result!(Outcome, ask(&mut app, &ctx, Request::Apply { command: create }));
+        let (board, card) = (out.boards[0], out.items[0]);
+        assert!(app.doc.item(card).is_some(), "card is on the open board");
+        let tree = result!(Vec<TreeNode>, ask(&mut app, &ctx, Request::Tree));
+        assert!(find(&tree, board));
+        let saved = fc_core::project::load(&dir).unwrap().unwrap();
+        assert!(saved.board(board).is_some(), "autosaved");
+
+        // Read sees the current board's live doc (not the stale ws copy).
+        let view = result!(BoardView, ask(&mut app, &ctx, Request::Read { board: home }));
+        assert!(view.items.iter().any(|i| i.id == card));
+        let hits = result!(Vec<query::SearchHit>, ask(&mut app, &ctx, Request::Search { query: "cryp".into() }));
+        assert_eq!(hits.iter().map(|h| h.id).collect::<Vec<_>>(), vec![board]);
+
+        // Selection (unknown ids dropped) and status.
+        let sel = SelectionSet { board: home, items: vec![card, 999_999, card] };
+        let st = result!(Status, ask(&mut app, &ctx, Request::View { view: ViewCommand::SelectionSet(sel) }));
+        assert_eq!(st.selection, vec![card]);
+        assert_eq!(app.sel.items, vec![card]);
+        let st = result!(Status, ask(&mut app, &ctx, Request::Status));
+        assert_eq!((st.current_board, st.selection), (home, vec![card]));
+
+        // View: zoom is clamped, panels toggle.
+        let vs = ViewSet { zoom: Some(100.0), inspector: Some(true), ..Default::default() };
+        let st = result!(Status, ask(&mut app, &ctx, Request::View { view: ViewCommand::ViewSet(vs) }));
+        assert_eq!(st.zoom, 8.0);
+        assert!(app.show_inspector);
+
+        // Undo removes the board and its card; redo brings it back.
+        assert!(ask(&mut app, &ctx, Request::Undo).ok);
+        assert!(app.ws.board(board).is_none() && app.doc.item(card).is_none());
+        assert!(app.sel.items.is_empty());
+        assert!(ask(&mut app, &ctx, Request::Redo).ok);
+        assert!(app.ws.board(board).is_some());
+
+        // Errors are answers, not crashes; the connection survives bad JSON.
+        let r = ask(&mut app, &ctx, Request::Read { board: 424_242 });
+        assert_eq!(r.error.as_deref(), Some("board 424242 does not exist"));
+        let open = fc_core::remote::BoardOpen { board: 424_242 };
+        assert!(!ask(&mut app, &ctx, Request::View { view: ViewCommand::BoardOpen(open) }).ok);
+        let bad = Command::BoardCreate(BoardCreate { parent: 424_242, name: "x".into(), kind: BoardKind::Board, at: None, wall: None, index: None });
+        assert!(!ask(&mut app, &ctx, Request::Apply { command: bad }).ok);
+
+        let st = result!(Status, ask(&mut app, &ctx, Request::View { view: ViewCommand::BoardOpen(fc_core::remote::BoardOpen { board }) }));
+        assert_eq!(st.current_board, board);
+        assert_eq!(app.current, board);
+
+        drop(app);
+        assert!(!fc_core::remote::socket_path(&dir).exists(), "socket removed on drop");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn invalid_json_gets_an_error_and_the_connection_stays_open() {
+        use std::io::{BufRead, BufReader, Write};
+        let dir = temp_project("json");
+        let ctx = egui::Context::default();
+        let mut app = FrankApp::new(Some(dir.clone()));
+        app.remote = Some(RemoteServer::start(&dir, ctx.clone()));
+        let path = fc_core::remote::socket_path(&dir);
+        let client = std::thread::spawn(move || {
+            let s = std::os::unix::net::UnixStream::connect(path).unwrap();
+            s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let mut w = s.try_clone().unwrap();
+            let mut r = BufReader::new(s);
+            let mut lines = Vec::new();
+            for req in ["{nope\n", "\n", "{\"op\":\"status\"}\n"] {
+                w.write_all(req.as_bytes()).unwrap();
+                if req.trim().is_empty() {
+                    continue;
+                }
+                let mut l = String::new();
+                r.read_line(&mut l).unwrap();
+                lines.push(serde_json::from_str::<Response>(&l).unwrap());
+            }
+            lines
+        });
+        let start = Instant::now();
+        while !client.is_finished() {
+            assert!(start.elapsed() < Duration::from_secs(5), "no answer");
+            poll(&mut app, &ctx);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let lines = client.join().unwrap();
+        assert!(!lines[0].ok && lines[0].error.as_deref().unwrap().starts_with("invalid request"));
+        assert!(lines[1].ok, "same connection still answers");
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn second_window_does_not_steal_the_socket_and_stale_files_are_replaced() {
+        let dir = temp_project("owner");
+        let ctx = egui::Context::default();
+        let first = RemoteServer::start(&dir, ctx.clone());
+        assert!(first.is_live());
+        let second = RemoteServer::start(&dir, ctx.clone());
+        assert!(!second.is_live());
+        assert_eq!(second.note(), Some(unix::OWNED));
+        drop(second);
+        assert!(fc_core::remote::socket_path(&dir).exists(), "the refused window leaves the owner's socket alone");
+
+        // The lazy start in `poll` reports the refusal on the status line.
+        let mut app = FrankApp::new(Some(dir.clone()));
+        poll(&mut app, &ctx);
+        assert_eq!(app.status, unix::OWNED);
+        drop(app);
+
+        // A socket file nobody listens on (crashed window) is replaced.
+        drop(first);
+        let stale = std::os::unix::net::UnixListener::bind(fc_core::remote::socket_path(&dir)).unwrap();
+        drop(stale);
+        assert!(fc_core::remote::socket_path(&dir).exists());
+        let third = RemoteServer::start(&dir, ctx);
+        assert!(third.is_live(), "{:?}", third.note());
+        drop(third);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

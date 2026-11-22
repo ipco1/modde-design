@@ -1,0 +1,404 @@
+//! Handler-level tests: JSON-RPC messages in, JSON-RPC messages out, against a temp project folder.
+
+use fc_core::wall;
+use fc_core::{ItemKind, MediaKind, project, v2};
+use fc_mcp::{NOT_RUNNING, Server};
+use serde_json::{Value, json};
+use std::path::Path;
+
+/// A valid 1x1 RGBA PNG.
+const PNG_1X1: [u8; 67] = [
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00,
+    0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A, 0x49,
+    0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00,
+    0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+];
+
+const ALL_TOOLS: [&str; 31] = [
+    "project_create", "board_create", "board_rename", "board_delete", "board_move", "item_create", "path_create",
+    "item_update", "item_transform", "items_move", "item_style", "items_duplicate", "items_delete", "items_reorder",
+    "wall_insert", "wall_detach", "link_create", "link_update", "link_delete", "key_set", "key_remove",
+    "workspace_tree", "board_read", "board_search", "history_undo", "history_redo", "media_import", "board_open",
+    "selection_set", "view_set", "app_status",
+];
+
+struct T {
+    _dir: tempfile::TempDir,
+    s: Server,
+    next: u64,
+}
+
+impl T {
+    fn new() -> T {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Server::new(dir.path().join("proj"), true);
+        T { _dir: dir, s, next: 1 }
+    }
+
+    fn root(&self) -> &Path {
+        self.s.root()
+    }
+
+    fn rpc(&mut self, method: &str, params: Value) -> Value {
+        self.next += 1;
+        let id = self.next;
+        let r = self.s.handle(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })).expect("a reply");
+        assert_eq!(r["jsonrpc"], "2.0");
+        assert_eq!(r["id"], id);
+        r
+    }
+
+    /// The `CallToolResult` of a tool call.
+    fn call(&mut self, name: &str, args: Value) -> Value {
+        let r = self.rpc("tools/call", json!({ "name": name, "arguments": args }));
+        assert!(r.get("error").is_none(), "{r}");
+        let res = r["result"].clone();
+        assert!(res["structuredContent"].is_object(), "{res}");
+        assert_eq!(res["content"][0]["type"], "text");
+        res
+    }
+
+    /// `structuredContent` of a call that must succeed.
+    fn ok(&mut self, name: &str, args: Value) -> Value {
+        let res = self.call(name, args.clone());
+        assert_eq!(res["isError"], false, "{name} {args}: {res}");
+        let text: Value = serde_json::from_str(res["content"][0]["text"].as_str().unwrap()).unwrap();
+        let sc = res["structuredContent"].clone();
+        assert!(text == sc || sc["result"] == text, "text and structuredContent agree");
+        sc
+    }
+
+    /// Error text of a call that must fail.
+    fn fail(&mut self, name: &str, args: Value) -> String {
+        let res = self.call(name, args);
+        assert_eq!(res["isError"], true, "{res}");
+        res["content"][0]["text"].as_str().unwrap().to_owned()
+    }
+
+    fn project(&mut self) -> u64 {
+        self.ok("project_create", json!({ "name": "Manor" }))["boards"][0].as_u64().unwrap()
+    }
+}
+
+fn id(v: &Value) -> u64 {
+    v.as_u64().unwrap_or_else(|| panic!("not an id: {v}"))
+}
+
+#[test]
+fn initialize_negotiates_the_version() {
+    let mut t = T::new();
+    let r = t.rpc("initialize", json!({ "protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": { "name": "test", "version": "0" } }));
+    let res = &r["result"];
+    assert_eq!(res["protocolVersion"], "2025-03-26");
+    assert_eq!(res["capabilities"], json!({ "tools": { "listChanged": false } }));
+    assert_eq!(res["serverInfo"]["name"], "frankencanvas");
+    assert_eq!(res["serverInfo"]["version"], env!("CARGO_PKG_VERSION"));
+    assert!(res["instructions"].as_str().unwrap().contains("centers"));
+    assert_eq!(t.rpc("initialize", json!({ "protocolVersion": "1999-01-01" }))["result"]["protocolVersion"], "2025-06-18");
+    assert_eq!(t.rpc("ping", json!({}))["result"], json!({}));
+}
+
+#[test]
+fn tools_list_has_every_tool_with_an_object_schema() {
+    let mut t = T::new();
+    let r = t.rpc("tools/list", json!({}));
+    let tools = r["result"]["tools"].as_array().unwrap();
+    let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
+    for n in ALL_TOOLS {
+        assert!(names.contains(&n), "missing tool {n}");
+    }
+    assert_eq!(names.len(), ALL_TOOLS.len(), "{names:?}");
+    for tool in tools {
+        let name = tool["name"].as_str().unwrap();
+        assert!(name.len() <= 64 && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'), "{name}");
+        assert!(!tool["description"].as_str().unwrap().is_empty(), "{name}");
+        let schema = &tool["inputSchema"];
+        assert_eq!(schema["type"], "object", "{name}: {schema}");
+        assert!(schema["properties"].is_object(), "{name}");
+        // Every $ref must point into this schema's own $defs.
+        let text = schema.to_string();
+        for r in text.split("\"$ref\":\"").skip(1) {
+            let target = r.split('"').next().unwrap();
+            let def = target.strip_prefix("#/$defs/").unwrap_or_else(|| panic!("{name}: odd $ref {target}"));
+            assert!(schema["$defs"][def].is_object(), "{name}: dangling $ref {target}");
+        }
+    }
+}
+
+#[test]
+fn every_command_variant_has_a_tool() {
+    // Collect the `type` tags from Command's own schema, so a new variant without a tool fails here too.
+    fn tags(v: &Value, out: &mut Vec<String>) {
+        match v {
+            Value::Object(m) => {
+                if let Some(t) = m.get("properties").and_then(|p| p.get("type")) {
+                    if let Some(c) = t.get("const").and_then(Value::as_str) {
+                        out.push(c.to_owned());
+                    }
+                    if let Some(Value::Array(e)) = t.get("enum") {
+                        out.extend(e.iter().filter_map(Value::as_str).map(str::to_owned));
+                    }
+                }
+                m.values().for_each(|x| tags(x, out));
+            }
+            Value::Array(a) => a.iter().for_each(|x| tags(x, out)),
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    tags(&serde_json::to_value(schemars::schema_for!(fc_core::Command)).unwrap(), &mut found);
+    assert!(found.len() >= 21, "{found:?}");
+    let names = T::new().s.tool_names();
+    for tag in found {
+        assert!(names.contains(&tag.as_str()), "command `{tag}` has no MCP tool");
+    }
+}
+
+#[test]
+fn project_board_and_read_round_trip_through_disk() {
+    let mut t = T::new();
+    let p = t.project();
+    let out = t.ok("board_create", json!({ "parent": p, "name": "Cellar" }));
+    let (child, card) = (id(&out["boards"][0]), id(&out["items"][0]));
+    let view = t.ok("board_read", json!({ "board": p }));
+    let items = view["items"].as_array().unwrap();
+    assert!(items.iter().any(|i| i["id"] == card && i["kind"] == json!({ "BoardRef": { "board": child } })), "{view}");
+    assert_eq!(view["path"][0]["name"], "Manor");
+
+    let tree = t.ok("workspace_tree", json!({}));
+    assert_eq!(tree["result"][0]["children"][0]["name"], "Cellar");
+    assert_eq!(t.ok("board_search", json!({ "query": "cell" }))["result"][0]["id"], child);
+
+    // Saved on disk, lock released.
+    let ws = project::load(t.root()).unwrap().unwrap();
+    assert_eq!(ws.board(child).unwrap().name, "Cellar");
+    assert!(!t.root().join(".lock").exists());
+
+    t.ok("board_rename", json!({ "board": child, "name": "Crypt" }));
+    assert_eq!(project::load(t.root()).unwrap().unwrap().board(child).unwrap().name, "Crypt");
+}
+
+#[test]
+fn bad_input_is_a_tool_error_not_a_crash() {
+    let mut t = T::new();
+    assert!(t.fail("board_read", json!({ "board": 42 })).contains("does not exist"));
+    assert!(t.fail("board_create", json!({ "parent": 42, "name": "x" })).contains("board 42 does not exist"));
+    assert!(t.fail("item_create", json!({ "board": 42, "kind": "Ellipse" })).contains("does not exist"));
+    assert!(t.fail("board_create", json!({ "name": "no parent" })).contains("invalid arguments"));
+    assert!(t.fail("item_create", json!({ "board": "one", "kind": 5 })).contains("invalid arguments"));
+    // Nothing was written for failed calls.
+    assert!(project::load(t.root()).unwrap().is_none());
+}
+
+#[test]
+fn note_into_a_wall() {
+    let mut t = T::new();
+    let p = t.project();
+    let w = id(&t.ok("item_create", json!({ "board": p, "kind": { "Wall": { "title": "Refs" } }, "pos": { "x": 0, "y": 0 } }))["items"][0]);
+    let a = id(&t.ok("item_create", json!({ "board": p, "kind": { "Note": { "text": "a" } }, "wall": w }))["items"][0]);
+    let b = id(&t.ok("item_create", json!({ "board": p, "kind": { "Note": { "text": "b" } }, "wall": w, "index": 0 }))["items"][0]);
+    let view = t.ok("board_read", json!({ "board": p }));
+    let wv = view["walls"].as_array().unwrap().iter().find(|x| x["wall"] == w).unwrap().clone();
+    assert_eq!(wv["cards"], json!([b, a]));
+    let ws = project::load(t.root()).unwrap().unwrap();
+    assert_eq!(wall::children(&ws.board(p).unwrap().doc, w), vec![b, a]);
+    // A note is not a wall.
+    assert!(t.fail("item_create", json!({ "board": p, "kind": { "Note": { "text": "c" } }, "wall": a })).contains("not a wall"));
+}
+
+#[test]
+fn media_import_copies_assets_and_creates_media_cards() {
+    let mut t = T::new();
+    let p = t.project();
+    let src = tempfile::tempdir().unwrap();
+    let png = src.path().join("dot.png");
+    std::fs::write(&png, PNG_1X1).unwrap();
+    let txt = src.path().join("notes.txt");
+    std::fs::write(&txt, "boo").unwrap();
+    let b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==";
+
+    let out = t.ok(
+        "media_import",
+        json!({ "board": p, "at": { "x": 1000, "y": 0 }, "files": [
+            { "path": png.to_str().unwrap() },
+            { "base64": b64, "name": "pasted.png" },
+            { "path": txt.to_str().unwrap() },
+            { "path": src.path().join("missing.gif").to_str().unwrap() },
+        ] }),
+    );
+    let items: Vec<u64> = out["items"].as_array().unwrap().iter().map(id).collect();
+    assert_eq!(items.len(), 2, "{out}");
+    let skipped = out["skipped"].as_array().unwrap();
+    assert_eq!(skipped.len(), 2, "{out}");
+    assert_eq!(skipped[0]["name"], "notes.txt");
+    assert!(skipped[0]["reason"].as_str().unwrap().contains("not an image"));
+
+    let ws = project::load(t.root()).unwrap().unwrap();
+    let doc = &ws.board(p).unwrap().doc;
+    let first = doc.item(items[0]).unwrap();
+    let ItemKind::Media { asset, media, caption } = &first.kind else { panic!("{:?}", first.kind) };
+    assert_eq!((*media, caption.as_str()), (MediaKind::Image, ""));
+    assert_eq!(first.name, "dot.png");
+    assert_eq!(first.transform.size, v2(280.0, 280.0), "1x1 → square card");
+    // Two cards → 2 columns centered on `at`.
+    assert_eq!(first.transform.pos, v2(1000.0 - 148.0, 0.0));
+    assert_eq!(doc.item(items[1]).unwrap().transform.pos, v2(1000.0 + 148.0, 0.0));
+    assert_eq!(doc.item(items[1]).unwrap().name, "pasted.png");
+    let copied = project::assets_dir(t.root()).join(asset);
+    assert_eq!(std::fs::read(copied).unwrap(), PNG_1X1);
+    // Identical content is stored once.
+    assert_eq!(std::fs::read_dir(project::assets_dir(t.root())).unwrap().count(), 1);
+
+    // One undo step for the whole import.
+    t.ok("history_undo", json!({}));
+    let ws = project::load(t.root()).unwrap().unwrap();
+    assert!(ws.board(p).unwrap().doc.items.iter().all(|i| !matches!(i.kind, ItemKind::Media { .. })));
+}
+
+#[test]
+fn media_import_into_a_wall_and_bad_targets() {
+    let mut t = T::new();
+    let p = t.project();
+    let w = id(&t.ok("item_create", json!({ "board": p, "kind": { "Wall": { "title": "Mood" } } }))["items"][0]);
+    let b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg";
+    let out = t.ok("media_import", json!({ "board": p, "wall": w, "files": [{ "base64": b64, "name": "a.png" }, { "base64": b64, "name": "b.png" }] }));
+    let items: Vec<u64> = out["items"].as_array().unwrap().iter().map(id).collect();
+    let ws = project::load(t.root()).unwrap().unwrap();
+    assert_eq!(wall::children(&ws.board(p).unwrap().doc, w), items);
+
+    assert!(t.fail("media_import", json!({ "board": 99, "files": [{ "base64": b64, "name": "a.png" }] })).contains("does not exist"));
+    assert!(t.fail("media_import", json!({ "board": p, "wall": items[0], "files": [{ "base64": b64, "name": "a.png" }] })).contains("not a wall"));
+    assert!(t.fail("media_import", json!({ "board": p, "files": [] })).contains("empty"));
+    assert!(t.fail("media_import", json!({ "board": p, "files": [{ "base64": "!!", "name": "x.png" }] })).contains("nothing imported"));
+}
+
+#[test]
+fn undo_redo_and_external_changes() {
+    let mut t = T::new();
+    let p = t.project();
+    let n = id(&t.ok("item_create", json!({ "board": p, "kind": { "Note": { "text": "boo" } } }))["items"][0]);
+    let has_note = |root: &Path| project::load(root).unwrap().unwrap().board(p).unwrap().doc.item(n).is_some();
+    assert!(has_note(t.root()));
+    assert_eq!(t.ok("history_undo", json!({}))["changed"], true);
+    assert!(!has_note(t.root()));
+    assert_eq!(t.ok("history_redo", json!({}))["changed"], true);
+    assert!(has_note(t.root()));
+    assert_eq!(t.ok("history_redo", json!({}))["changed"], false, "nothing to redo");
+
+    // Someone else (the app) saved the project: we reload it and forget our undo steps.
+    let mut ws = project::load(t.root()).unwrap().unwrap();
+    ws.rename(p, "Edited elsewhere, with a longer name");
+    project::save(t.root(), &ws).unwrap();
+    assert_eq!(t.ok("history_undo", json!({}))["changed"], false);
+    assert_eq!(t.ok("workspace_tree", json!({}))["result"][0]["name"], "Edited elsewhere, with a longer name");
+}
+
+#[test]
+fn live_only_tools_fail_offline() {
+    let mut t = T::new();
+    let p = t.project();
+    assert_eq!(t.fail("board_open", json!({ "board": p })), NOT_RUNNING);
+    assert_eq!(t.fail("selection_set", json!({ "board": p, "items": [] })), NOT_RUNNING);
+    assert_eq!(t.fail("view_set", json!({ "fit": true })), NOT_RUNNING);
+    assert_eq!(t.fail("app_status", json!({})), NOT_RUNNING);
+}
+
+#[test]
+fn without_a_running_app_the_server_falls_back_to_offline() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = Server::new(dir.path().to_path_buf(), false);
+    let r = s.handle(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "project_create", "arguments": { "name": "P" } } })).unwrap();
+    assert_eq!(r["result"]["isError"], false, "{r}");
+    assert!(project::load(dir.path()).unwrap().is_some());
+}
+
+#[test]
+fn protocol_errors() {
+    let mut t = T::new();
+    assert_eq!(t.rpc("resources/read", json!({}))["error"]["code"], -32601);
+    assert_eq!(t.rpc("tools/call", json!({ "name": "nope" }))["error"]["code"], -32602);
+    assert_eq!(t.rpc("tools/call", json!({}))["error"]["code"], -32602);
+    assert_eq!(t.rpc("tools/call", json!({ "name": "workspace_tree", "arguments": [1] }))["error"]["code"], -32602);
+    // Missing `arguments` is fine for tools without required args.
+    assert_eq!(t.rpc("tools/call", json!({ "name": "workspace_tree" }))["result"]["isError"], false);
+    // Notifications and stray responses get no reply.
+    assert!(t.s.handle(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).is_none());
+    assert!(t.s.handle(json!({ "jsonrpc": "2.0", "id": 9, "result": {} })).is_none());
+    // Bad JSON and non-objects.
+    let r: Value = serde_json::from_str(&t.s.handle_line("{nope").unwrap()).unwrap();
+    assert_eq!(r["error"]["code"], -32700);
+    assert_eq!(t.s.handle(json!(7)).unwrap()["error"]["code"], -32600);
+    assert!(t.s.handle_line("   ").is_none());
+}
+
+#[test]
+fn cli_args() {
+    use fc_mcp::parse_args;
+    let a = |v: &[&str]| parse_args(v.iter().map(|s| s.to_string()));
+    let c = a(&["--project", "/x/p", "--offline"]).unwrap().unwrap();
+    assert_eq!((c.root.to_str().unwrap(), c.force_offline), ("/x/p", true));
+    let home = std::env::var("HOME").unwrap();
+    assert_eq!(a(&["--project=~/fc"]).unwrap().unwrap().root, Path::new(&home).join("fc"));
+    assert_eq!(a(&[]).unwrap().unwrap().root, project::default_root());
+    assert!(a(&["--help"]).unwrap().is_none());
+    assert!(a(&["--bogus"]).is_err());
+    assert!(a(&["--project"]).is_err());
+}
+
+/// A fake app on the live socket: checks that tools map onto the right `Request`s.
+#[cfg(unix)]
+#[test]
+fn live_mode_forwards_requests_to_the_app() {
+    use fc_core::remote::{Request, Response, Status, ViewCommand, socket_path};
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::net::UnixListener;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().to_path_buf();
+    let listener = UnixListener::bind(socket_path(&root)).unwrap();
+    let app = std::thread::spawn(move || {
+        let mut seen = Vec::new();
+        for stream in listener.incoming().take(6) {
+            let mut s = stream.unwrap();
+            let mut line = String::new();
+            BufReader::new(&s).read_line(&mut line).unwrap();
+            let req: Request = serde_json::from_str(&line).unwrap();
+            let resp = match &req {
+                Request::Apply { .. } => Response::ok(json!({ "boards": [7], "items": [3] })),
+                Request::Status => Response::ok(Status { current_board: 1, selection: vec![3], zoom: 1.0 }),
+                Request::View { .. } => Response::ok(json!({})),
+                Request::Undo => Response::err("nothing to undo"),
+                Request::Redo => Response::ok(()),
+                Request::Tree => Response::ok(json!([])),
+                _ => Response::err("unexpected"),
+            };
+            writeln!(s, "{}", serde_json::to_string(&resp).unwrap()).unwrap();
+            seen.push(req);
+        }
+        seen
+    });
+
+    let mut s = Server::new(root.clone(), false);
+    let mut call = |name: &str, args: Value| {
+        s.handle(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } })).unwrap()["result"].clone()
+    };
+    let r = call("board_create", json!({ "parent": 1, "name": "Live" }));
+    assert_eq!(r["structuredContent"], json!({ "boards": [7], "items": [3] }));
+    let r = call("app_status", json!({}));
+    assert_eq!(r["structuredContent"]["selection"], json!([3]));
+    assert_eq!(call("view_set", json!({ "fit": true }))["isError"], false);
+    let r = call("history_undo", json!({}));
+    assert_eq!((r["isError"].clone(), r["content"][0]["text"].clone()), (json!(true), json!("nothing to undo")));
+    assert_eq!(call("workspace_tree", json!({}))["structuredContent"], json!({ "result": [] }));
+    assert_eq!(call("history_redo", json!({}))["structuredContent"], json!({}));
+
+    let seen = app.join().unwrap();
+    assert!(matches!(&seen[0], Request::Apply { command: fc_core::Command::BoardCreate(c) } if c.name == "Live" && c.parent == 1));
+    assert_eq!(seen[1], Request::Status);
+    assert!(matches!(&seen[2], Request::View { view: ViewCommand::ViewSet(v) } if v.fit));
+    assert_eq!(seen[3], Request::Undo);
+    assert_eq!(seen[4], Request::Tree);
+    assert_eq!(seen[5], Request::Redo);
+    // Live mode never touches the project file.
+    assert!(project::load(&root).unwrap().is_none());
+}
