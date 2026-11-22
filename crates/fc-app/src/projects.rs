@@ -246,14 +246,6 @@ fn add_child(app: &mut FrankApp, parent: BoardId, kind: BoardKind) {
     }
 }
 
-fn new_project(app: &mut FrankApp) {
-    // ponytail: default name is mine.
-    let Some(id) = app.dispatch(Command::ProjectCreate(command::ProjectCreate { name: "Untitled project".into() })).ok().and_then(|o| o.boards.first().copied()) else { return };
-    app.open_board(id);
-    app.projects_ui.filter.clear();
-    start_rename(app, id);
-}
-
 fn start_rename(app: &mut FrankApp, id: BoardId) {
     let Some(b) = app.ws.board(id) else { return };
     let st = &mut app.projects_ui;
@@ -299,6 +291,8 @@ enum Action {
     ToTop(BoardId),
     Delete(BoardId),
     Nest(BoardId, BoardId),
+    /// A project action shared with the dashboard (details, status, duplicate).
+    Project(crate::dashboard::Action),
 }
 
 fn apply(app: &mut FrankApp, action: Action) {
@@ -314,12 +308,14 @@ fn apply(app: &mut FrankApp, action: Action) {
         Action::CommitRename(id) => commit_rename(app, id),
         Action::CancelRename => app.projects_ui.renaming = None,
         Action::NewChild(parent, kind) => add_child(app, parent, kind),
-        Action::NewProject => new_project(app),
+        // The new project dialog (name, description, status, cover), shared with the dashboard.
+        Action::NewProject => crate::dashboard::apply(app, crate::dashboard::Action::NewProject),
         Action::ToTop(id) => {
             let _ = app.dispatch(Command::BoardMove(command::BoardMove { board: id, parent: None, at: None }));
         }
         Action::Delete(id) => delete_board(app, id),
         Action::Nest(id, into) => nest_board(app, id, into),
+        Action::Project(action) => crate::dashboard::apply(app, action),
     }
 }
 
@@ -421,6 +417,9 @@ fn header(app: &mut FrankApp, ui: &mut Ui) {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if icon_button(ui, Icon::SidebarSimple, "Hide projects", true).clicked() {
                 app.show_projects = false;
+            }
+            if icon_button(ui, Icon::House, "All projects (Ctrl+Shift+H)", true).clicked() {
+                crate::dashboard::toggle(app);
             }
         });
     });
@@ -608,6 +607,16 @@ fn row_ui(ui: &mut Ui, st: &mut ProjectsState, view: View<'_>, row: &Row, action
         if ui.button("New folder inside").clicked() {
             actions.push(Action::NewChild(row.id, BoardKind::Folder));
             ui.close();
+        }
+        if row.depth == 0 {
+            ui.separator();
+            let status = view.ws.project_info(row.id).status;
+            let mut picked = Vec::new();
+            crate::dashboard::project_entries(ui, row.id, status, &mut picked);
+            if !picked.is_empty() {
+                actions.extend(picked.into_iter().map(Action::Project));
+                ui.close();
+            }
         }
         ui.separator();
         if ui.button("Rename").clicked() {

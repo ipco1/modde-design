@@ -1,0 +1,294 @@
+//! Copying a whole project (DR1.5): its boards, items, colours, fonts and labels.
+//!
+//! Rules (spec, from Storyflow): the copy has no members or sharing (there are none locally), no comment cards and
+//! no undo history (the journal isn't part of the workspace). It references the same asset files, which are named
+//! by their content hash and shared by every project in the folder.
+//!
+//! Board ids and workspace-level ids (colours, fonts, labels, synced groups) are unique in the whole workspace, so
+//! the copy gets fresh ones and every reference inside it is rewritten. Item and link ids are unique per board, so
+//! they stay as they are. References buried in item kinds (a swatch's colour, a kanban ticket's labels, a project
+//! colour in rich text) are rewritten on the board's JSON, so a kind added later is covered as long as it uses the
+//! shared shapes: `ColorRef`, a `labels` list, a `synced` group, or the `project-<id>` colour word in Markdown.
+
+use crate::ids::{ColorId, FontId, LabelId};
+use crate::model::{Id, ItemKind};
+use crate::workspace::{Board, BoardId, Workspace};
+use serde_json::Value;
+use std::collections::{HashMap, HashSet};
+
+/// How a project colour is written in rich text's Markdown (`ColorRef::parse`): `project-12`.
+const PROJECT_COLOR_WORD: &str = "project-";
+
+/// The new id of every old id the copy rewrites, by kind of id.
+#[derive(Debug, Default)]
+struct IdMap {
+    boards: HashMap<u64, u64>,
+    colors: HashMap<u64, u64>,
+    fonts: HashMap<u64, u64>,
+    labels: HashMap<u64, u64>,
+    sync_groups: HashMap<u64, u64>,
+}
+
+/// Copies `project` and every board inside it as a new project named `name`, placed right after the original.
+/// Returns the new project first, then its boards in tree order. The caller checks that `project` is a project.
+pub(crate) fn duplicate_project(ws: &mut Workspace, project: BoardId, name: &str) -> Result<Vec<BoardId>, String> {
+    let originals = subtree(ws, project);
+    let ids = allocate_ids(ws, project, &originals);
+    let mut copies = Vec::with_capacity(originals.len());
+    for original in &originals {
+        let Some(board) = ws.board(*original) else { continue };
+        copies.push(copy_board(board, &ids)?);
+    }
+    let mut new_ids = Vec::with_capacity(copies.len());
+    for mut copy in copies {
+        if copy.parent.is_none() {
+            copy.name = name.to_owned();
+        }
+        new_ids.push(copy.id);
+        ws.boards.insert(copy.id, copy);
+    }
+    let Some(&new_project) = new_ids.first() else { return Err("the project has no boards".into()) };
+    let index = ws.projects.iter().position(|p| *p == project).map_or(ws.projects.len(), |i| i + 1);
+    ws.projects.insert(index, new_project);
+    Ok(new_ids)
+}
+
+/// `project` and every board below it, parents before children, each once (a corrupt file can't loop).
+fn subtree(ws: &Workspace, project: BoardId) -> Vec<BoardId> {
+    let mut seen = HashSet::from([project]);
+    let mut order = vec![project];
+    let mut next = 0;
+    while let Some(&board) = order.get(next) {
+        next += 1;
+        for child in ws.children(board) {
+            if seen.insert(child) {
+                order.push(child);
+            }
+        }
+    }
+    order
+}
+
+/// Fresh ids for the boards, the project's colours, fonts and labels, and every synced group used inside.
+fn allocate_ids(ws: &mut Workspace, project: BoardId, boards: &[BoardId]) -> IdMap {
+    let info = ws.project_info(project).clone();
+    let sync_groups: HashSet<u64> = boards
+        .iter()
+        .filter_map(|board| ws.board(*board))
+        .flat_map(|board| &board.doc.items)
+        .filter_map(|item| item.synced.map(|group| group.0))
+        .collect();
+    let mut ids = IdMap::default();
+    for board in boards {
+        ids.boards.insert(*board, ws.alloc_id());
+    }
+    for color in &info.colors {
+        ids.colors.insert(color.id.0, ws.alloc_id());
+    }
+    for font in &info.fonts {
+        ids.fonts.insert(font.id.0, ws.alloc_id());
+    }
+    for label in &info.labels {
+        ids.labels.insert(label.id.0, ws.alloc_id());
+    }
+    for group in sync_groups {
+        ids.sync_groups.insert(group, ws.alloc_id());
+    }
+    ids
+}
+
+/// A copy of one board with its comment cards removed and every id rewritten.
+fn copy_board(board: &Board, ids: &IdMap) -> Result<Board, String> {
+    let mut source = board.clone();
+    let comments: Vec<Id> =
+        source.doc.items.iter().filter(|item| matches!(item.kind, ItemKind::Comment(_))).map(|item| item.id).collect();
+    source.doc.remove(&comments);
+    let mut json = serde_json::to_value(&source).map_err(|e| e.to_string())?;
+    rewrite_references(&mut json, ids);
+    let mut copy: Board = serde_json::from_value(json).map_err(|e| e.to_string())?;
+    copy.id = new_id(&ids.boards, board.id);
+    copy.parent = board.parent.map(|parent| new_id(&ids.boards, parent));
+    copy.created = None;
+    copy.changed = None;
+    for item in &mut copy.doc.items {
+        if let ItemKind::BoardRef { board } = &mut item.kind {
+            *board = new_id(&ids.boards, *board);
+        }
+    }
+    if let Some(info) = &mut copy.project {
+        info.colors.iter_mut().for_each(|color| color.id = ColorId(new_id(&ids.colors, color.id.0)));
+        info.fonts.iter_mut().for_each(|font| font.id = FontId(new_id(&ids.fonts, font.id.0)));
+        info.labels.iter_mut().for_each(|label| label.id = LabelId(new_id(&ids.labels, label.id.0)));
+    }
+    Ok(copy)
+}
+
+/// The copy's id for `old`, or `old` itself when the copy doesn't rewrite it (an id from another project).
+fn new_id(map: &HashMap<u64, u64>, old: u64) -> u64 {
+    map.get(&old).copied().unwrap_or(old)
+}
+
+/// Rewrites the ids that item kinds and settings point at: project colours (`{"type": "project", "color": 12}`, a
+/// swatch's `color`, `project-12` in Markdown), fonts (a font card's `font`), labels (any `labels` list of ids) and
+/// synced groups (`synced`).
+fn rewrite_references(value: &mut Value, ids: &IdMap) {
+    match value {
+        Value::Object(fields) => {
+            let is_project_color = fields.get("type").and_then(Value::as_str) == Some("project");
+            for (key, child) in fields.iter_mut() {
+                match key.as_str() {
+                    "color" if is_project_color => rewrite_number(child, &ids.colors),
+                    "labels" => rewrite_list(child, &ids.labels),
+                    "synced" => rewrite_number(child, &ids.sync_groups),
+                    "Swatch" => rewrite_field(child, "color", &ids.colors),
+                    "Font" => rewrite_field(child, "font", &ids.fonts),
+                    _ => {}
+                }
+                rewrite_references(child, ids);
+            }
+        }
+        Value::Array(list) => list.iter_mut().for_each(|child| rewrite_references(child, ids)),
+        Value::String(text) => rewrite_color_words(text, &ids.colors),
+        Value::Null | Value::Bool(_) | Value::Number(_) => {}
+    }
+}
+
+fn rewrite_number(value: &mut Value, map: &HashMap<u64, u64>) {
+    if let Some(new) = value.as_u64().and_then(|old| map.get(&old)) {
+        *value = Value::from(*new);
+    }
+}
+
+fn rewrite_list(value: &mut Value, map: &HashMap<u64, u64>) {
+    if let Value::Array(list) = value {
+        list.iter_mut().for_each(|entry| rewrite_number(entry, map));
+    }
+}
+
+fn rewrite_field(value: &mut Value, field: &str, map: &HashMap<u64, u64>) {
+    if let Some(child) = value.get_mut(field) {
+        rewrite_number(child, map);
+    }
+}
+
+/// Rewrites every whole word `project-<id>` whose id is in `colors` (rich text colour marks).
+fn rewrite_color_words(text: &mut String, colors: &HashMap<u64, u64>) {
+    if colors.is_empty() || !text.contains(PROJECT_COLOR_WORD) {
+        return;
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text.as_str();
+    while let Some(start) = rest.find(PROJECT_COLOR_WORD) {
+        out.push_str(&rest[..start]);
+        let after_prefix = &rest[start + PROJECT_COLOR_WORD.len()..];
+        let digit_count = after_prefix.bytes().take_while(u8::is_ascii_digit).count();
+        let word_len = PROJECT_COLOR_WORD.len() + digit_count;
+        let is_word_start = out.chars().last().is_none_or(|c| !c.is_alphanumeric() && c != '-');
+        let is_word_end = after_prefix[digit_count..].chars().next().is_none_or(|c| !c.is_alphanumeric());
+        let old = after_prefix[..digit_count].parse::<u64>().ok().filter(|_| is_word_start && is_word_end);
+        match old.and_then(|old| colors.get(&old)) {
+            Some(new) => {
+                out.push_str(PROJECT_COLOR_WORD);
+                out.push_str(&new.to_string());
+            }
+            None => out.push_str(&rest[start..start + word_len]),
+        }
+        rest = &rest[start + word_len..];
+    }
+    out.push_str(rest);
+    *text = out;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::color::{Color16, ColorRef};
+    use crate::ids::SyncGroupId;
+    use crate::kinds::{CommentThread, FontSample, Swatch};
+    use crate::math::{V2, v2};
+    use crate::project_info::{FontSource, Label, ProjectColor, ProjectFont};
+    use crate::workspace::BoardKind;
+
+    /// "Manor" with a child board "Cellar", one colour, one font, one label, a swatch, a font card, a labelled
+    /// note with the colour in its text, two synced notes and a comment card.
+    fn manor() -> (Workspace, BoardId, BoardId) {
+        let mut ws = Workspace::default();
+        let project = ws.add_project("Manor");
+        let cellar = ws.add_child(project, "Cellar", BoardKind::Board, v2(400.0, 0.0)).unwrap();
+        let color = ColorId(ws.alloc_id());
+        let font = FontId(ws.alloc_id());
+        let label = LabelId(ws.alloc_id());
+        let group = SyncGroupId(ws.alloc_id());
+        let info = ws.project_info_mut(project).unwrap();
+        let blood = Color16::from_hex("#8a0303").unwrap();
+        info.colors.push(ProjectColor { id: color, name: "Blood".into(), value: blood, is_in_palette: true });
+        info.fonts.push(ProjectFont { id: font, family: "Inter".into(), source: FontSource::System, weights: vec![400] });
+        info.labels.push(Label { id: label, name: "Act I".into(), color: ColorRef::Project { color } });
+        let doc = &mut ws.board_mut(cellar).unwrap().doc;
+        let swatch = Swatch { color, format: Default::default(), style: Default::default() };
+        doc.add_item(ItemKind::Swatch(swatch), V2::ZERO, v2(100.0, 100.0));
+        doc.add_item(ItemKind::Font(FontSample { font, sample: String::new() }), V2::ZERO, v2(100.0, 100.0));
+        let text = format!("{{color:project-{0}}} red, not project-{0}x or myproject-{0}", color.0);
+        let note = doc.add_item(ItemKind::Note { text }, V2::ZERO, v2(100.0, 100.0));
+        doc.item_mut(note).unwrap().labels.push(label);
+        doc.item_mut(note).unwrap().synced = Some(group);
+        let twin = doc.add_item(ItemKind::Note { text: "twin".into() }, V2::ZERO, v2(100.0, 100.0));
+        doc.item_mut(twin).unwrap().synced = Some(group);
+        doc.add_item(ItemKind::Comment(CommentThread::default()), V2::ZERO, v2(100.0, 100.0));
+        (ws, project, cellar)
+    }
+
+    fn copy_of(ws: &mut Workspace, project: BoardId) -> Vec<BoardId> {
+        duplicate_project(ws, project, "Manor copy").unwrap()
+    }
+
+    #[test]
+    fn the_copy_is_a_new_project_after_the_original_with_fresh_board_ids() {
+        let (mut ws, project, cellar) = manor();
+        let other = ws.add_project("Lighthouse");
+        let boards = copy_of(&mut ws, project);
+        assert_eq!(ws.projects, vec![project, boards[0], other]);
+        assert_eq!(ws.board(boards[0]).unwrap().name, "Manor copy");
+        let child = ws.children(boards[0]);
+        assert_eq!(child, vec![boards[1]], "the copy's card points at the copied board");
+        assert_ne!(boards[1], cellar);
+        assert_eq!(ws.board(boards[1]).unwrap().parent, Some(boards[0]));
+        assert_eq!(ws.children(project), vec![cellar], "the original is untouched");
+    }
+
+    #[test]
+    fn colours_fonts_labels_and_synced_groups_get_new_ids_everywhere_in_the_copy() {
+        let (mut ws, project, cellar) = manor();
+        let old_info = ws.project_info(project).clone();
+        let boards = copy_of(&mut ws, project);
+        let new_info = ws.project_info(boards[0]).clone();
+        let (old_color, new_color) = (old_info.colors[0].id, new_info.colors[0].id);
+        assert_ne!(old_color, new_color);
+        assert_ne!(old_info.fonts[0].id, new_info.fonts[0].id);
+        assert_ne!(old_info.labels[0].id, new_info.labels[0].id);
+        assert_eq!(new_info.labels[0].color, ColorRef::Project { color: new_color });
+
+        let copy = &ws.board(boards[1]).unwrap().doc;
+        let original = &ws.board(cellar).unwrap().doc;
+        assert!(matches!(&copy.items[0].kind, ItemKind::Swatch(swatch) if swatch.color == new_color));
+        assert!(matches!(&copy.items[1].kind, ItemKind::Font(sample) if sample.font == new_info.fonts[0].id));
+        let ItemKind::Note { text } = &copy.items[2].kind else { panic!("a note") };
+        let old = old_color.0;
+        let expected = format!("{{color:project-{}}} red, not project-{old}x or myproject-{old}", new_color.0);
+        assert_eq!(text, &expected, "only whole colour words change");
+        assert_eq!(copy.items[2].labels, vec![new_info.labels[0].id]);
+        assert_eq!(copy.items[2].synced, copy.items[3].synced, "the copies stay synced with each other");
+        assert_ne!(copy.items[2].synced, original.items[2].synced, "but not with the original");
+    }
+
+    #[test]
+    fn the_copy_leaves_out_comment_cards() {
+        let (mut ws, project, cellar) = manor();
+        let boards = copy_of(&mut ws, project);
+        let has_comment = |board: BoardId| {
+            ws.board(board).unwrap().doc.items.iter().any(|item| matches!(item.kind, ItemKind::Comment(_)))
+        };
+        assert!(has_comment(cellar));
+        assert!(!has_comment(boards[1]));
+    }
+}

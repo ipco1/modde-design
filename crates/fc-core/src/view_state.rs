@@ -1,0 +1,277 @@
+//! Where each person left each project (DR1.2) and what they opened lately (DR1.4.4).
+//!
+//! This is view state, not content: it lives in its own file next to `workspace.json`
+//! (`<root>/view-state.json`), outside undo and outside the commands. Opening a project goes back to the board
+//! and the camera the person left it at; the dashboard's Recent row reads the recent list.
+//!
+//! Positions are world units. A camera is stored as the world point at the centre of the canvas and the zoom, so it
+//! means the same thing in any window size. The file is disposable: a missing or broken one reads as empty.
+
+use crate::ids::PersonId;
+use crate::math::V2;
+use crate::model::Id;
+use crate::workspace::{BoardId, Workspace};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+pub const VIEW_STATE_FILE: &str = "view-state.json";
+/// Cameras kept per person. Each takes about 60 bytes of JSON, so a full list is ~30 KB.
+pub const MAX_CAMERAS: usize = 500;
+/// Entries in the recent list per person (the dashboard shows the first few).
+pub const MAX_RECENT: usize = 24;
+
+pub fn view_state_path(root: &Path) -> PathBuf {
+    root.join(VIEW_STATE_FILE)
+}
+
+/// Every person's view state.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ViewState {
+    #[serde(default)]
+    pub people: Vec<PersonView>,
+}
+
+/// A mode of a project. Only Draft exists today; Design and Motion come later.
+/// Rule (spec): switching mode doesn't reload the project; it is the same workspace with another view and tools.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    #[default]
+    Draft,
+}
+
+/// One person's view state.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PersonView {
+    pub person: PersonId,
+    /// The project open last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_project: Option<BoardId>,
+    /// Where the person left each project.
+    #[serde(default)]
+    pub projects: Vec<ProjectView>,
+    /// The camera of each board the person looked at, most recently used last.
+    #[serde(default)]
+    pub cameras: Vec<BoardCamera>,
+    /// Boards and documents opened lately, newest first.
+    #[serde(default)]
+    pub recent: Vec<Recent>,
+}
+
+/// Where a person left one project.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectView {
+    pub project: BoardId,
+    #[serde(default)]
+    pub mode: Mode,
+    /// The board open last in this project (the project itself or a board inside it).
+    pub last_board: BoardId,
+}
+
+/// The camera of one board: the world point at the centre of the canvas, and the zoom (1 = 100 %).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct BoardCamera {
+    pub board: BoardId,
+    pub center: V2,
+    pub zoom: f32,
+}
+
+/// Something the person opened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum RecentTarget {
+    /// A board, folder or project.
+    Board { board: BoardId },
+    /// A page (document) item, opened in the large editor.
+    Document { board: BoardId, item: Id },
+}
+
+impl RecentTarget {
+    /// The board it is on.
+    pub fn board(self) -> BoardId {
+        match self {
+            RecentTarget::Board { board } | RecentTarget::Document { board, .. } => board,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Recent {
+    pub target: RecentTarget,
+    /// When it was opened, ms since the Unix epoch.
+    pub at_ms: u64,
+}
+
+impl ViewState {
+    /// Reads `<root>/view-state.json`. A missing or unreadable file is an empty state (it is only view state).
+    pub fn load(root: &Path) -> ViewState {
+        let Ok(text) = std::fs::read_to_string(view_state_path(root)) else { return ViewState::default() };
+        serde_json::from_str(&text).unwrap_or_default()
+    }
+
+    pub fn to_json(&self) -> String {
+        serde_json::to_string_pretty(self).expect("view state is always serializable")
+    }
+
+    /// The view state of `person`, if they have one.
+    pub fn person(&self, person: PersonId) -> Option<&PersonView> {
+        self.people.iter().find(|view| view.person == person)
+    }
+
+    /// The view state of `person`, created empty if missing.
+    pub fn person_mut(&mut self, person: PersonId) -> &mut PersonView {
+        let index = match self.people.iter().position(|view| view.person == person) {
+            Some(index) => index,
+            None => {
+                self.people.push(PersonView { person, ..Default::default() });
+                self.people.len() - 1
+            }
+        };
+        &mut self.people[index]
+    }
+
+    /// Forgets boards and documents that no longer exist in `ws`.
+    pub fn prune(&mut self, ws: &Workspace) {
+        for view in &mut self.people {
+            view.prune(ws);
+        }
+    }
+}
+
+/// Atomically writes `json` (a [`ViewState::to_json`]) to `<root>/view-state.json`. Call it off the UI thread.
+pub fn write(root: &Path, json: &str) -> std::io::Result<()> {
+    let path = view_state_path(root);
+    let tmp = root.join(format!("{VIEW_STATE_FILE}.tmp"));
+    std::fs::write(&tmp, json)?;
+    std::fs::rename(&tmp, &path)
+}
+
+impl PersonView {
+    /// Records that `board` (in `project`) was opened at `at_ms`: it becomes the project's last board and the newest
+    /// recent entry.
+    pub fn record_open(&mut self, project: BoardId, board: BoardId, at_ms: u64) {
+        self.last_project = Some(project);
+        match self.projects.iter_mut().find(|view| view.project == project) {
+            Some(view) => view.last_board = board,
+            None => self.projects.push(ProjectView { project, mode: Mode::Draft, last_board: board }),
+        }
+        self.record_recent(RecentTarget::Board { board }, at_ms);
+    }
+
+    /// Records that a document (a page item) was opened. Called by the page editor.
+    pub fn record_document(&mut self, board: BoardId, item: Id, at_ms: u64) {
+        self.record_recent(RecentTarget::Document { board, item }, at_ms);
+    }
+
+    fn record_recent(&mut self, target: RecentTarget, at_ms: u64) {
+        self.recent.retain(|recent| recent.target != target);
+        self.recent.insert(0, Recent { target, at_ms });
+        self.recent.truncate(MAX_RECENT);
+    }
+
+    /// Stores the camera of a board, dropping the least recently used one past [`MAX_CAMERAS`].
+    pub fn set_camera(&mut self, camera: BoardCamera) {
+        self.cameras.retain(|known| known.board != camera.board);
+        self.cameras.push(camera);
+        let overflow = self.cameras.len().saturating_sub(MAX_CAMERAS);
+        self.cameras.drain(..overflow);
+    }
+
+    pub fn camera(&self, board: BoardId) -> Option<BoardCamera> {
+        self.cameras.iter().find(|camera| camera.board == board).copied()
+    }
+
+    /// The board to open for `project`: the one left open last, if it still exists inside the project, else the
+    /// project's root board.
+    pub fn resume_board(&self, ws: &Workspace, project: BoardId) -> BoardId {
+        let last = self.projects.iter().find(|view| view.project == project).map(|view| view.last_board);
+        match last {
+            Some(board) if ws.board(board).is_some() && ws.project_of(board) == project => board,
+            _ => project,
+        }
+    }
+
+    fn prune(&mut self, ws: &Workspace) {
+        let exists = |board: BoardId| ws.board(board).is_some();
+        self.last_project = self.last_project.filter(|project| exists(*project));
+        self.projects.retain(|view| exists(view.project) && exists(view.last_board));
+        self.cameras.retain(|camera| exists(camera.board));
+        self.recent.retain(|recent| match recent.target {
+            RecentTarget::Board { board } => exists(board),
+            RecentTarget::Document { board, item } => ws.board(board).is_some_and(|b| b.doc.item(item).is_some()),
+        });
+    }
+}
+
+/// Arguments of `view_state_read` (none).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ViewStateReadArgs {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::math::v2;
+    use crate::workspace::BoardKind;
+
+    fn manor() -> (Workspace, BoardId, BoardId) {
+        let mut ws = Workspace::default();
+        let project = ws.add_project("Manor");
+        let cellar = ws.add_child(project, "Cellar", BoardKind::Board, V2::ZERO).unwrap();
+        (ws, project, cellar)
+    }
+
+    #[test]
+    fn opening_a_board_makes_it_the_project_s_resume_board_and_the_newest_recent() {
+        let (ws, project, cellar) = manor();
+        let mut view = PersonView::default();
+        assert_eq!(view.resume_board(&ws, project), project, "a new project opens at its root");
+        view.record_open(project, project, 1);
+        view.record_open(project, cellar, 2);
+        view.record_open(project, project, 3);
+        view.record_open(project, cellar, 4);
+        assert_eq!(view.resume_board(&ws, project), cellar);
+        let targets: Vec<RecentTarget> = view.recent.iter().map(|recent| recent.target).collect();
+        assert_eq!(targets, vec![RecentTarget::Board { board: cellar }, RecentTarget::Board { board: project }]);
+        assert_eq!(view.last_project, Some(project));
+    }
+
+    #[test]
+    fn a_deleted_or_moved_away_last_board_resumes_at_the_project_root() {
+        let (mut ws, project, cellar) = manor();
+        let other = ws.add_project("Lighthouse");
+        let mut view = PersonView::default();
+        view.record_open(project, cellar, 1);
+        ws.move_board(cellar, Some(other), V2::ZERO);
+        assert_eq!(view.resume_board(&ws, project), project);
+        ws.delete(cellar);
+        view.prune(&ws);
+        assert!(view.recent.is_empty() && view.projects.is_empty());
+    }
+
+    #[test]
+    fn the_recent_list_and_the_cameras_stay_within_their_budgets() {
+        let mut view = PersonView::default();
+        for board in 0..(MAX_RECENT as u64 + 5) {
+            view.record_open(1, board, board);
+        }
+        assert_eq!(view.recent.len(), MAX_RECENT);
+        for board in 0..(MAX_CAMERAS as u64 + 5) {
+            view.set_camera(BoardCamera { board, center: V2::ZERO, zoom: 1.0 });
+        }
+        assert_eq!(view.cameras.len(), MAX_CAMERAS);
+        assert!(view.camera(0).is_none(), "the least recently used camera goes first");
+        assert!(view.camera(MAX_CAMERAS as u64 + 4).is_some());
+    }
+
+    #[test]
+    fn the_file_round_trips_and_a_broken_file_reads_as_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut state = ViewState::default();
+        state.person_mut(PersonId::LOCAL).set_camera(BoardCamera { board: 3, center: v2(10.0, -4.0), zoom: 0.5 });
+        write(dir.path(), &state.to_json()).unwrap();
+        assert_eq!(ViewState::load(dir.path()), state);
+        std::fs::write(view_state_path(dir.path()), "{ broken").unwrap();
+        assert_eq!(ViewState::load(dir.path()), ViewState::default());
+    }
+}
