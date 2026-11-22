@@ -20,7 +20,7 @@
   kanban borrows the columns icon until `icons.rs` ships Phosphor's kanban icon; a rotated kanban opens unrotated;
   labels come from the project list, which nothing can fill yet (DR7.4.4); My tasks (DR8.4) is not built.
 - Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (no warnings), `cargo test
-  --workspace` (all green, fc-app 211 with 6 new headless kanban tests, fc-core 285, fc-mcp kind tools 13). App
+  --workspace` (all green: fc-app 209 + 2 ignored, 6 of them new headless kanban tests; fc-core 284; fc-mcp kind tools 12). App
   run on `/tmp/fc-a14` (kanban with coloured columns and tickets, a ticket card with a checklist): renders as
   expected. Not verified by hand in the app: the open kanban's drags, menus and detail panel (covered by the
   headless tests, not clicked through).
