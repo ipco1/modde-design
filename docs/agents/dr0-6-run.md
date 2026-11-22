@@ -165,3 +165,47 @@ must pass. F1 changes fc-core at the same time; don't change fc-core.
 5. Fix the code-style issues you touch on the way (names, numbers, `#[expect]`), but nothing that changes behaviour.
 6. Leave a short `crates/fc-app/src/canvas/README.md` or module doc: where to add a kind, a tool, a shortcut, a menu
    entry, an overlay.
+
+## S1 · seams (between phase 1 and phase 2)
+
+Read `docs/agents/phase2-conflict-map.md` first: it is looker-1's map of the hot spots. You land the seams it asks
+for, so that 16 phase 2 agents can each work in their own files. No user-visible behaviour change except the
+migration in item 9. Keep every test green; add tests for each seam's rule. Owns everything listed here.
+
+1. **Command sub-enums** like the kind ones (`Command::Todo(TodoCommand)`), each in its own file with its own
+   `apply`, plus an MCP tools file with its own exhaustive `tool_name`. Move the existing variants in; tool names
+   don't change.
+   - `Command::Project(ProjectCommand)` in `fc-core/src/project_info.rs`: move `ProjectUpdate`, `ProjectColorCreate`,
+     `ProjectColorUpdate`, `ProjectFontCreate`. Tools in `fc-mcp/src/tools/project.rs`.
+   - `Command::Board(BoardCommand)` in a new `fc-core/src/board.rs` (or `board_settings.rs`): move `BoardUpdate`,
+     and add a new `MoveItems { from, items, to, at }` that moves items (with their wall children and the links
+     between moved items) to another board at a free spot. It is DR2.2.7 and DR4.3.5; both phase 2 agents call it.
+     Tool `items_move_to_board` in a new `fc-mcp/src/tools/board.rs`.
+   - `Command::Items(ItemsCommand)` in a new `fc-core/src/items.rs`, with one real variant `SetLocked { board,
+     items, is_locked }` (DR4.8; `apply` refuses to move, resize or delete locked items: add that rule). Tools in
+     `fc-mcp/src/tools/items.rs` (`items_lock`).
+   - `Command::Arrange(ArrangeCommand)` in a new `fc-core/src/arrange.rs`, one real variant `Align { board, items,
+     edge }` (DR4.10.1). Tools in `fc-mcp/src/tools/arrange.rs` (`items_align`).
+2. **Shortcuts without a central enum:** a binding's action is a `fn(&mut FrankApp)`, and each area keeps its own
+   `pub const BINDINGS: &[Binding]` in its own module; `shortcuts.rs` only concatenates the lists and matches
+   modifiers exactly, so list order stops mattering (keep a test that Ctrl+Shift+Z isn't taken by Ctrl+Z).
+3. **Per-area modules and state**, each a stub file with a `*State` struct (derived `Default`), one field on
+   `FrankApp`, and a `show(app, ctx)` (or `ui`) entry called once from the frame loop that does nothing yet:
+   `dashboard.rs` (DR1 projects dashboard), `boards.rs` (DR2 board settings and icon picker), `clipboard.rs` (DR4.5),
+   `page_editor.rs` (DR5.3 large editor), `color_picker.rs` (a small working palette picker widget over
+   `fc_core::color::palette` and project colours: `fn pick(ui, &mut ColorRef, &ProjectInfo) -> bool`).
+4. **Toolbar add menu:** the toolbar's More menu lists the entries collected from the cards' `ADD` slices
+   (`cards::ADD_ENTRIES`), so a kind agent adds its creation entry in its own card file only.
+5. **Card-owned editing:** an `EditTarget::Card { item, part }` (or similar) that `canvas/editor.rs` routes to a new
+   `Card` method, so a kind edits its own parts (a task, a cell, a ticket) inside its card file, with
+   `fc_app::richtext::RichEditor` where the part is rich text.
+6. **`canvas/snap.rs`** with `snap_point(app, world) -> V2` and `snap_size(app, size) -> V2` that return their input
+   for now, called from the move and resize drags. DR3 fills them in.
+7. **`crates/fc-net`**, a new workspace crate for HTTP fetches (used by fc-app and fc-mcp): `ureq` with rustls, a
+   `fetch(url, limits) -> Result<Fetched, FetchError>` that refuses private, loopback and link-local addresses at
+   every redirect (SSRF), caps time and bytes. Small tests that don't need the network.
+8. **Docs:** `docs/agents/history/` (each phase 2 agent writes its HISTORY entry there as `<agent>.md`, the lead
+   folds them in), and update `canvas/README.md` with the new seams.
+9. **Migration:** files before this version store notes as plain text. On load, run `richtext::escape_plain` on
+   note text (and any other field that becomes rich text: `Text` labels, page content written before), bump the
+   file version, and test it with a note like `5*3*2 and a==b`.
