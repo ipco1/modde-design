@@ -1,11 +1,10 @@
 //! Getting media onto the board: OS drag & drop (one or many files), clipboard paste, file picker.
 //!
-//! OWNER: agent `import-dnd`.
-//!
-//! Every entry point ends in [`import_paths`] / [`import_sources`]: files are copied into
-//! `<project>/assets/` (file I/O through `fc_core::assets`), then one `Command::ItemCreate` per file
-//! places a Media card in a grid around the drop point (or stacks it into the wall under it),
-//! and the new cards get selected. Cards are never added to the model directly (MCP parity).
+//! Every entry point ends in [`import_paths`] / [`import_sources`]. A worker thread copies the files into
+//! `<project>/assets/` (file I/O through `fc_core::assets`), because hashing and copying a big video takes seconds
+//! and must not freeze the UI. When the copy is done, [`poll`] places one Media card per file with
+//! `Command::ItemCreate`, in a grid around the drop point (or stacked into the wall under it), and selects the new
+//! cards. Cards are never added to the model directly (MCP parity).
 
 use crate::app::FrankApp;
 use crate::icons::{self, Icon};
@@ -13,13 +12,19 @@ use crate::theme;
 use eframe::egui::{self, CornerRadius, Pos2, Rect, Stroke, vec2};
 use fc_core::assets::{self, AssetError, ImportedAsset};
 use fc_core::wall::{self, insertion_index};
-use fc_core::{Command, Id, ItemKind, MediaKind, V2, command, project, v2};
+use fc_core::{BoardId, Command, Id, ItemKind, MediaKind, V2, command, project, v2};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread::JoinHandle;
+use std::time::Duration;
 
 /// Width of a new media card, in world units.
 pub const CARD_W: f32 = 280.0;
 /// Gap between cards when several files land at once.
 pub const GRID_GAP: f32 = 16.0;
+/// How often the frame loop wakes up while files copy: to move the progress line and to place the finished cards.
+const PROGRESS_REPAINT: Duration = Duration::from_millis(100);
 
 /// Extensions offered by the file picker (lower case; upper case is added for case-sensitive portals).
 const MEDIA_EXTS: [&str; 10] = ["png", "jpg", "jpeg", "webp", "gif", "mp4", "mov", "webm", "mkv", "m4v"];
@@ -28,6 +33,33 @@ const MEDIA_EXTS: [&str; 10] = ["png", "jpg", "jpeg", "webp", "gif", "mp4", "mov
 pub struct ImportState {
     /// Files currently hovering over the window (for the drop overlay).
     pub hovering: usize,
+    /// Imports whose files are still copying, oldest first.
+    pending: Vec<PendingImport>,
+}
+
+/// One drop, paste or pick whose files a worker thread is copying into the project.
+struct PendingImport {
+    /// Where the cards go, decided when the files were dropped.
+    board: BoardId,
+    at: V2,
+    wall: Option<Id>,
+    first_index: Option<usize>,
+    /// Inputs the caller rejected before the copy; they count in the status line.
+    pre_skipped: usize,
+    total: usize,
+    /// Files the worker has finished, for the progress line.
+    copied: Arc<AtomicUsize>,
+    worker: JoinHandle<CopyResult>,
+}
+
+/// What a worker copied: the new assets in drop order, and what it skipped or couldn't copy.
+#[derive(Default)]
+struct CopyResult {
+    imported: Vec<ImportedAsset>,
+    /// Inputs that aren't an image or a video.
+    skipped: usize,
+    /// One "name: error" per file that couldn't be read or written.
+    failed: Vec<String>,
 }
 
 /// One thing to import: a file on disk or in-memory bytes (clipboard, drops without a path).
@@ -83,63 +115,128 @@ pub fn open_file_dialog(app: &mut FrankApp) {
     }
 }
 
-/// Imports `paths` at world point `at` (into the wall under `at`, if any) and selects the new cards.
-pub fn import_paths(app: &mut FrankApp, paths: &[PathBuf], at: V2) -> Vec<Id> {
-    import_sources(app, paths.iter().cloned().map(Source::Path).collect(), at, 0)
+/// Imports `paths` at world point `at` (into the wall under `at`, if any). See [`import_sources`].
+pub fn import_paths(app: &mut FrankApp, paths: &[PathBuf], at: V2) {
+    import_sources(app, paths.iter().cloned().map(Source::Path).collect(), at, 0);
 }
 
-/// Imports `sources` at world point `at`. `pre_skipped` counts inputs already rejected by the
-/// caller (they show up in the status line). Returns the new card ids, in order.
-pub fn import_sources(app: &mut FrankApp, sources: Vec<Source>, at: V2, pre_skipped: usize) -> Vec<Id> {
-    let dir = project::assets_dir(&app.root);
-    let mut imported: Vec<ImportedAsset> = Vec::new();
-    let mut skipped = pre_skipped;
-    let mut failed: Vec<String> = Vec::new();
-
-    // ponytail: move to a worker if big videos stall the UI (import hashes and copies synchronously).
-    for src in sources {
-        let result = match &src {
-            Source::Path(p) if p.is_dir() => Err(AssetError::Unsupported(p.display().to_string())),
-            Source::Path(p) => assets::import_file(&dir, p),
-            Source::Bytes { bytes, ext, name } => assets::import_bytes(&dir, bytes, ext, name),
-        };
-        match result {
-            Ok(a) => imported.push(a),
-            Err(AssetError::Unsupported(_)) => skipped += 1,
-            Err(AssetError::Io(e)) => failed.push(format!("{}: {e}", source_name(&src))),
+/// Starts copying `sources` into the project on a worker thread. The cards land at world point `at`, or in the wall
+/// under it, when [`poll`] sees the copy finish. `pre_skipped` counts inputs the caller already rejected; they show
+/// up in the status line.
+pub fn import_sources(app: &mut FrankApp, sources: Vec<Source>, at: V2, pre_skipped: usize) {
+    let assets_dir = project::assets_dir(&app.root);
+    let total = sources.len();
+    let copied = Arc::new(AtomicUsize::new(0));
+    let worker_copied = Arc::clone(&copied);
+    let spawned = std::thread::Builder::new()
+        .name("fc-import".to_owned())
+        .spawn(move || copy_into_project(&assets_dir, sources, &worker_copied));
+    let worker = match spawned {
+        Ok(worker) => worker,
+        Err(error) => {
+            app.status = format!("Could not start the import: {error}");
+            return;
         }
-    }
-
-    let sizes: Vec<V2> = imported.iter().map(|a| card_size(app, a)).collect();
-    let centers = grid_centers(&sizes, at, CARD_W, GRID_GAP);
+    };
+    // Read-only queries, made now on the board the files were dropped on: the user may open another board while
+    // the files copy. The cards themselves are created by `ItemCreate` in `place_cards`.
     let target_wall = wall::wall_at(&app.doc, at, None);
-    // Read-only queries; the cards themselves are created by `ItemCreate` below.
-    let first_index = target_wall.map(|w| insertion_index(&app.doc, w, at));
+    let first_index = target_wall.map(|wall_id| insertion_index(&app.doc, wall_id, at));
+    app.import_ui.pending.push(PendingImport {
+        board: app.current,
+        at,
+        wall: target_wall,
+        first_index,
+        pre_skipped,
+        total,
+        copied,
+        worker,
+    });
+}
 
-    let board = app.current;
-    let mut ids = Vec::with_capacity(imported.len());
-    for (k, ((asset, size), center)) in imported.into_iter().zip(sizes).zip(centers).enumerate() {
-        let cmd = Command::ItemCreate(command::ItemCreate {
-            board,
+/// Places the cards of every import whose copy finished. While other imports are still copying, it keeps the frame
+/// loop waking up, so the progress line moves and the cards land without waiting for input.
+pub fn poll(app: &mut FrankApp, ctx: &egui::Context) {
+    if app.import_ui.pending.is_empty() {
+        return;
+    }
+    let pending = std::mem::take(&mut app.import_ui.pending);
+    let (finished, copying): (Vec<PendingImport>, Vec<PendingImport>) =
+        pending.into_iter().partition(|import| import.worker.is_finished());
+    app.import_ui.pending = copying;
+    for import in finished {
+        place_cards(app, import);
+    }
+    if !app.import_ui.pending.is_empty() {
+        ctx.request_repaint_after(PROGRESS_REPAINT);
+    }
+}
+
+/// "3 of 30 files" while files are copying (for the hint line), else `None`.
+pub fn progress(app: &FrankApp) -> Option<String> {
+    let pending = &app.import_ui.pending;
+    if pending.is_empty() {
+        return None;
+    }
+    let total: usize = pending.iter().map(|import| import.total).sum();
+    let copied: usize = pending.iter().map(|import| import.copied.load(Ordering::Relaxed)).sum();
+    let noun = if total == 1 { "file" } else { "files" };
+    Some(format!("{copied} of {total} {noun}"))
+}
+
+/// Copies each source into the project's assets folder, counting finished files in `copied`. Runs on a worker.
+fn copy_into_project(assets_dir: &Path, sources: Vec<Source>, copied: &AtomicUsize) -> CopyResult {
+    let mut result = CopyResult::default();
+    for source in sources {
+        let imported = match &source {
+            Source::Path(path) if path.is_dir() => Err(AssetError::Unsupported(path.display().to_string())),
+            Source::Path(path) => assets::import_file(assets_dir, path),
+            Source::Bytes { bytes, ext, name } => assets::import_bytes(assets_dir, bytes, ext, name),
+        };
+        match imported {
+            Ok(asset) => result.imported.push(asset),
+            Err(AssetError::Unsupported(_)) => result.skipped += 1,
+            Err(AssetError::Io(error)) => result.failed.push(format!("{}: {error}", source_name(&source))),
+        }
+        copied.fetch_add(1, Ordering::Relaxed);
+    }
+    result
+}
+
+/// Creates one Media card per copied file, in a grid around the drop point or stacked into the wall, and selects
+/// the new cards if their board is still the one on screen.
+fn place_cards(app: &mut FrankApp, import: PendingImport) {
+    let Ok(copy) = import.worker.join() else {
+        app.status = "Import failed: the copy thread crashed".to_owned();
+        return;
+    };
+    let sizes: Vec<V2> = copy.imported.iter().map(|asset| card_size(app, asset)).collect();
+    let centers = grid_centers(&sizes, import.at, CARD_W, GRID_GAP);
+    let mut failed = copy.failed;
+    let mut ids = Vec::with_capacity(copy.imported.len());
+    for (offset, ((asset, size), center)) in copy.imported.into_iter().zip(sizes).zip(centers).enumerate() {
+        let create = Command::ItemCreate(command::ItemCreate {
+            board: import.board,
             kind: ItemKind::Media { asset: asset.id, media: asset.kind, caption: String::new() },
             pos: Some(center),
             size: Some(size),
             name: Some(asset.original_name.clone()),
-            wall: target_wall,
-            index: first_index.map(|first| first + k),
+            wall: import.wall,
+            index: import.first_index.map(|first| first + offset),
         });
-        match app.dispatch(cmd) {
-            Ok(out) => ids.extend(out.items),
-            Err(e) => failed.push(format!("{}: {e}", asset.original_name)),
+        match app.dispatch(create) {
+            Ok(outcome) => ids.extend(outcome.items),
+            Err(error) => failed.push(format!("{}: {error}", asset.original_name)),
         }
     }
-
-    if !ids.is_empty() {
-        app.sel.items = ids.clone();
+    let added = ids.len();
+    let is_board_on_screen = import.board == app.current;
+    if is_board_on_screen && added > 0 {
+        app.sel.items = ids;
         app.sel.link = None;
     }
-    app.status = status_line(ids.len(), skipped, &failed, target_wall.and_then(|w| wall_title(app, w)));
-    ids
+    let wall_name = import.wall.filter(|_| is_board_on_screen).and_then(|wall_id| wall_title(app, wall_id));
+    app.status = status_line(added, copy.skipped + import.pre_skipped, &failed, wall_name);
 }
 
 /// Draws the "Drop to add N files" overlay while files hover the window.
@@ -465,6 +562,19 @@ mod flow_tests {
         image::RgbaImage::new(w, h).save(path).unwrap();
     }
 
+    /// Runs `poll` the way the frame loop does until every import has landed. Returns the selection: the new cards.
+    fn wait_for_imports(app: &mut FrankApp) -> Vec<Id> {
+        let ctx = egui::Context::default();
+        for _ in 0..500 {
+            poll(app, &ctx);
+            if app.import_ui.pending.is_empty() {
+                return app.sel.items.clone();
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("the import never finished");
+    }
+
     #[test]
     fn imports_into_canvas_and_skips_unsupported() {
         let dir = temp_dir("canvas");
@@ -475,15 +585,33 @@ mod flow_tests {
 
         let mut app = FrankApp::new(Some(dir.join("project")));
         app.doc = fc_core::Document::default();
-        let ids = import_paths(&mut app, &[a, txt, b], v2(5000.0, 5000.0));
-        assert_eq!(ids.len(), 2);
-        assert_eq!(app.sel.items, ids);
+        import_paths(&mut app, &[a, txt, b], v2(5000.0, 5000.0));
+        let ids = wait_for_imports(&mut app);
+        assert_eq!(ids.len(), 2, "both images landed and got selected");
         assert_eq!(app.status, "Added 2 · skipped 1 (not an image or video)");
         let first = app.doc.item(ids[0]).unwrap();
         assert_eq!(first.name, "a.png");
         assert_eq!(first.transform.size, v2(280.0, 140.0));
         assert!(matches!(&first.kind, ItemKind::Media { caption, .. } if caption.is_empty()));
         assert_eq!(app.doc.item(ids[1]).unwrap().transform.size, v2(280.0, 280.0));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn files_copy_on_a_worker_and_the_cards_land_on_a_later_poll() {
+        let dir = temp_dir("worker");
+        let image = dir.join("a.png");
+        png(&image, 10, 10);
+
+        let mut app = FrankApp::new(Some(dir.join("project")));
+        app.doc = fc_core::Document::default();
+        import_paths(&mut app, &[image], v2(0.0, 0.0));
+        assert!(app.doc.items.is_empty(), "the drop returns before any card exists");
+        assert!(progress(&app).is_some_and(|line| line.ends_with("of 1 file")));
+
+        assert_eq!(wait_for_imports(&mut app).len(), 1);
+        assert_eq!(app.doc.items.len(), 1);
+        assert_eq!(progress(&app), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -509,7 +637,8 @@ mod flow_tests {
         app.commit_history();
         // An empty wall is laid out to its empty height; drop on wherever it ended up.
         let on_wall = app.doc.item(w).unwrap().transform.pos;
-        let ids = import_paths(&mut app, &[a, b], on_wall);
+        import_paths(&mut app, &[a, b], on_wall);
+        let ids = wait_for_imports(&mut app);
         assert_eq!(wall::children(&app.doc, w), ids);
         assert_eq!(app.status, "Added 2 to Refs");
         // The cards came in through commands on the workspace, so one undo takes them out again.

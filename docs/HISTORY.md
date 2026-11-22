@@ -2,6 +2,40 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-22 · Target load: media decodes at the size on screen, import off the UI thread, idle frames skip the undo compare
+- Media (`media/mod.rs`, `media/still.rs`): images and GIFs decode near the size their card covers on screen, in the
+  same 128/256/512… buckets as video (`decode_side`), and decode again sharper when the card reaches twice the decoded
+  side. Big reductions use `thumbnail` (one averaging pass); the Triangle filter made decoding slower than before.
+  GIF frames share `GIF_TEXTURE_BUDGET` (512 MiB, a ponytail guess): each new GIF gets an equal share among the GIFs on
+  screen and keeps every n-th frame if it needs more (`still::thin_frames`, loop length kept). Off-screen GIFs are
+  dropped first when the total is over.
+- Import (`import.rs`, `toolbar.rs`, `app.rs`): a worker thread hashes and copies the files, and `import::poll` places
+  the cards when the copy ends, as one undo step like before. While files copy, the hint line reads
+  "Importing · 3 of 30 files" (new UI, marked ponytail).
+- Undo commit (`app.rs`): `at_rest` compares the workspace with the last snapshot only after a change
+  (`has_uncommitted_changes`, set by `after_ws_change`, by wall normalisation and at load).
+- Tests: decode buckets, sharper decode on zoom, GIF budget and eviction, frame thinning, import on a worker, the
+  at-rest commit. `cargo test --workspace` (100 tests) and `cargo clippy --workspace --all-targets` pass, no warnings.
+- Measured on a stress board: 100 JPG (1080p), 40 GIF (480×270, 60 frames), 30 MP4 (720p) and 300 notes, built with
+  fc-mcp offline. Each build opened the board on a hidden Hyprland workspace (no focus stolen), driven over MCP live.
+
+  | Scene | Before | After |
+  |:--|:--|:--|
+  | GPU memory, whole board on screen (debug builds, `nvidia-smi` per process) | 2 859 MiB | 491 MiB |
+  | RSS, same scene (debug builds) | 893 MiB | 485 MiB |
+  | Decode work after "fit" (release builds) | ~2 s, 3.4 CPU-s | ~2 s, 3.3 CPU-s |
+  | CPU at idle with GIFs playing (release builds) | ~1 % | ~1 % |
+  | All 30 videos selected | 6 ffmpeg (budget) | 6 ffmpeg |
+
+  In release builds `nvidia-smi`'s per-process number stayed at 555 MiB for both versions, so the memory rows use the
+  debug builds; texture sizes don't depend on the build. In debug builds the new code still decodes slower (~10 s vs
+  ~7 s after fit), see TODO about the dev profile. The undo compare was cheap at 470 items; the fix keeps it O(1) as
+  projects grow.
+- Not verified: the hint-line progress and the end of the import freeze by hand (an OS drop can't be scripted here;
+  the unit test shows the drop returns before the copy), and GIF/image sharpness by eye (the window was hidden).
+- Found while measuring (TODO): a live socket path over 107 bytes fails to bind; `app.status` is drawn nowhere;
+  nothing saves on exit; dev builds decode several times slower than release.
+
 ## 2026-11-22 · Code style skill (Rust now, web view later), performance at the target load
 - New local skill `.kiro/skills/code-style/SKILL.md` (gitignored, like the other skills): the owner's style guide for
   a Go + React app, adapted to this repo. Sections: data names and a glossary, names, functions and flow, data, types

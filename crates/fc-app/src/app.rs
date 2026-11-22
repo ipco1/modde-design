@@ -93,6 +93,10 @@ pub struct FrankApp {
     /// MCP live-mode socket. Started on the first frame (needs the egui context), see `remote.rs`.
     pub remote: Option<remote::RemoteServer>,
     dirty_since_save: bool,
+    /// Set by every change to the model since the last undo commit. While it is false, `at_rest` skips the commit,
+    /// whose comparison with the last snapshot walks the whole workspace (and idle frames keep coming while videos
+    /// and GIFs play).
+    has_uncommitted_changes: bool,
 }
 
 impl FrankApp {
@@ -125,11 +129,13 @@ impl FrankApp {
             story: None,
             remote: None,
             dirty_since_save: false,
+            has_uncommitted_changes: false,
         };
         app.history.reset(&app.ws);
         app.take_doc();
         // Normalize walls of files written by older builds (derived layout, not a user action).
         fc_core::wall::layout(&mut app.doc);
+        app.has_uncommitted_changes = true;
         app
     }
 
@@ -162,6 +168,7 @@ impl FrankApp {
     /// After the workspace changed under the current doc (command, undo, redo): re-take the current
     /// doc, or leave a board that no longer exists for its nearest surviving ancestor.
     fn after_ws_change(&mut self, path_before: &[BoardId]) {
+        self.has_uncommitted_changes = true;
         if self.ws.board(self.current).is_none() {
             let fallback = path_before.iter().rev().copied().find(|b| self.ws.board(*b).is_some());
             let target = fallback.or_else(|| self.ws.projects.first().copied()).unwrap_or_else(|| self.ws.add_project("Untitled"));
@@ -187,6 +194,7 @@ impl FrankApp {
             self.dirty_since_save = true;
         }
         self.take_doc();
+        self.has_uncommitted_changes = false;
     }
 
     /// Switches the canvas to another board (keeps a camera per board).
@@ -199,6 +207,7 @@ impl FrankApp {
         self.current = id;
         self.take_doc();
         fc_core::wall::layout(&mut self.doc);
+        self.has_uncommitted_changes = true;
         self.sel.clear();
         self.story = None;
         self.canvas.editing = None;
@@ -350,7 +359,9 @@ impl FrankApp {
         if busy {
             return;
         }
-        self.commit_history();
+        if self.has_uncommitted_changes {
+            self.commit_history();
+        }
         if self.dirty_since_save {
             self.save();
         }
@@ -364,6 +375,7 @@ impl eframe::App for FrankApp {
         ui.painter().rect_filled(ui.max_rect(), 0.0, theme::CANVAS_BG);
         self.shortcuts(&ctx);
         import::handle_os_drops(self, &ctx);
+        import::poll(self, &ctx);
         remote::poll(self, &ctx);
 
         if self.show_projects {
@@ -391,5 +403,42 @@ impl eframe::App for FrankApp {
         story::window(self, &ctx);
         self.media.end_frame();
         self.at_rest(&ctx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fc_core::ItemKind;
+
+    #[test]
+    fn at_rest_commits_an_undo_step_only_after_a_change() {
+        let dir = std::env::temp_dir().join(format!("fc-app-at-rest-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut app = FrankApp::new(Some(dir.clone()));
+        let ctx = egui::Context::default();
+        app.at_rest(&ctx); // commits whatever loading normalised
+        let loaded = app.snapshot();
+        app.history.reset(&loaded);
+
+        app.at_rest(&ctx);
+        assert!(!app.history.can_undo(), "an idle frame records nothing");
+        assert!(!app.has_uncommitted_changes);
+
+        let note = command::ItemCreate {
+            board: app.current,
+            kind: ItemKind::Note { text: "Hi".into() },
+            pos: None,
+            size: None,
+            name: None,
+            wall: None,
+            index: None,
+        };
+        app.dispatch(Command::ItemCreate(note)).unwrap();
+        assert!(app.has_uncommitted_changes);
+        app.at_rest(&ctx);
+        assert!(app.history.can_undo(), "the command became an undo step");
+        assert!(!app.has_uncommitted_changes);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
