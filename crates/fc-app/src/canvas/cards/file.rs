@@ -15,7 +15,7 @@ use crate::icons::Icon;
 use crate::media::pdf::PdfPage;
 use crate::theme;
 use eframe::egui::{self, Color32, Stroke, Vec2, epaint, vec2};
-use fc_core::kinds::file::{Attachment, FileType, FileUpdate};
+use fc_core::kinds::file::{Attachment, FILE_ROW_HEIGHT, FileType, FileUpdate, PDF_PAGE_RATIO};
 use fc_core::kinds::FileCommand;
 use fc_core::{BoardId, Command, Id, Item, ItemKind, V2, v2};
 
@@ -27,7 +27,7 @@ pub const ADD: &[AddEntry] = &[AddEntry {
 }];
 
 /// Height of the row with the icon, the name and the size (world units).
-const ROW_HEIGHT: f32 = 72.0;
+const ROW_HEIGHT: f32 = FILE_ROW_HEIGHT;
 const PAD: f32 = 16.0;
 /// The tile behind the type icon, and the icon (world units).
 const ICON_TILE: f32 = 40.0;
@@ -40,7 +40,7 @@ const META_FONT: f32 = 11.0;
 /// Distance between the name's and the size's centre lines (world units).
 const LINE_SPACING: f32 = 18.0;
 /// Height / width of a page while its size is unknown (A4 portrait).
-const DEFAULT_PAGE_RATIO: f32 = 1.414;
+const DEFAULT_PAGE_RATIO: f32 = PDF_PAGE_RATIO;
 /// A page area stays between a wide slide and a tall poster, whatever the page is.
 const MIN_PAGE_RATIO: f32 = 0.4;
 const MAX_PAGE_RATIO: f32 = 1.6;

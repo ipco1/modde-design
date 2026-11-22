@@ -207,7 +207,7 @@ fn imported_size_bytes(assets_dir: &Path, imported: &Imported) -> u64 {
 fn card_size(imported: &Imported, kind: &ItemKind) -> V2 {
     match imported {
         Imported::Media(asset) => media::card_size(asset),
-        Imported::File(_) => command::default_size(kind),
+        Imported::File(_) => kinds::file::imported_card_size(kind),
     }
 }
 

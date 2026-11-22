@@ -121,6 +121,26 @@ pub fn imported_card(imported: &Imported) -> (ItemKind, String) {
     }
 }
 
+/// Height of a file card's row with the type icon, name and size (world units).
+pub const FILE_ROW_HEIGHT: f32 = 72.0;
+/// Height / width of a PDF page while its real size is unknown (A4 portrait).
+pub const PDF_PAGE_RATIO: f32 = 1.414;
+/// Distance between the heights a file card takes (world units); its content height is rounded up to it.
+const HEIGHT_GRID: f32 = 4.0;
+
+/// Size of a new card for an imported file: a PDF card leaves room for its first page (A4 until the page is
+/// rendered), so cards imported next to it don't end up under it when it grows. Other kinds take their default.
+pub fn imported_card_size(kind: &ItemKind) -> crate::math::V2 {
+    let default = crate::command::default_size(kind);
+    match kind {
+        ItemKind::File(attachment) if attachment.asset.is_some() && attachment.file_type() == FileType::Pdf => {
+            let height = default.x * PDF_PAGE_RATIO + FILE_ROW_HEIGHT;
+            crate::math::v2(default.x, (height / HEIGHT_GRID).ceil() * HEIGHT_GRID)
+        }
+        _ => default,
+    }
+}
+
 kind_command!(
     /// Edits a file card.
     FileCommand { Update(FileUpdate) }
@@ -288,6 +308,17 @@ mod tests {
         assert_eq!(cover.cover, Some(Some("c.png".into())));
         assert!(fill_command(0, card(audio), &zip, 5).is_err());
         assert!(fill_command(0, card(note), &zip, 5).is_err());
+    }
+
+    #[test]
+    fn a_new_pdf_card_leaves_room_for_its_first_page() {
+        let card = |file_name: &str| {
+            ItemKind::File(Attachment { asset: Some("a.x".into()), file_name: file_name.into(), ..Default::default() })
+        };
+        let pdf = imported_card_size(&card("pitch.pdf"));
+        assert_eq!(pdf.x, 240.0);
+        assert_eq!(pdf.y, 412.0, "240 × 1.414 + 72, rounded up to the 4-unit grid");
+        assert_eq!(imported_card_size(&card("notes.txt")), crate::math::v2(240.0, FILE_ROW_HEIGHT));
     }
 
     #[test]

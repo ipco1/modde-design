@@ -701,7 +701,7 @@ fn canvas_center(app: &FrankApp) -> V2 {
 fn card_size(app: &mut FrankApp, imported: &Imported, kind: &ItemKind) -> V2 {
     match imported {
         Imported::Media(asset) => media_card_size(app, asset),
-        Imported::File(_) => command::default_size(kind),
+        Imported::File(_) => kinds::file::imported_card_size(kind),
     }
 }
 
