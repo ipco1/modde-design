@@ -1,6 +1,6 @@
 //! A small colour picker over the shared palette (DR6.1) and the project's palette colours (DR5.11.4), plus a
-//! HEX field for a custom value. Every area that picks a colour (board colour, text colour, kanban labels, ...)
-//! calls [`pick`] instead of drawing its own swatches.
+//! HEX field for a custom value and an eyedropper. Every area that picks a colour (board colour, text colour,
+//! kanban labels, ...) calls [`pick`] instead of drawing its own swatches.
 //!
 //! The widget only edits the `ColorRef` it is given; the caller turns a change into its `Command`.
 
@@ -38,8 +38,23 @@ pub fn pick(ui: &mut egui::Ui, color: &mut ColorRef, project: &ProjectInfo) -> b
     if !project_choices.is_empty() {
         is_changed |= swatch_row(ui, color, project, project_choices.into_iter());
     }
-    is_changed |= hex_field(ui, color, project);
+    ui.horizontal(|ui| {
+        is_changed |= hex_field(ui, color, project);
+        is_changed |= eyedropper(ui, color);
+    });
     is_changed
+}
+
+/// The eyedropper next to the HEX field (DR5.11.2): the picked pixel becomes a custom colour.
+fn eyedropper(ui: &mut egui::Ui, color: &mut ColorRef) -> bool {
+    let owner = ui.make_persistent_id("fc-color-picker-eyedropper");
+    let Some(rgba) = crate::swatch_font::eyedropper::button(ui, owner) else { return false };
+    let custom = ColorRef::Custom { rgba };
+    if custom == *color {
+        return false;
+    }
+    *color = custom;
+    true
 }
 
 /// One row of swatches. Returns true when one was clicked.

@@ -83,7 +83,9 @@ It takes the same `mcpServers` block. Live mode needs Unix sockets, so on Window
   parts (tasks, columns, rows, tickets, comments) out: the board gives them. In a new table or kanban whose columns
   come without ids, cells and tickets name their column by position (`"0"`, `0`).
 - A swatch shows a project colour and a font card a project font: create those first with
-  `project_color_create` / `project_font_create`, which return `colors` / `fonts` ids.
+  `project_color_create` / `project_font_create`, which return `colors` / `fonts` ids. `swatch_create` does both
+  steps for swatches (new colours get a readable name, an existing colour of the same value is reused), and
+  `font_import` for a font file.
 - Link ends are `{"item": 5}` (optionally with `"anchor"`) or `{"point": {"x": 0, "y": 0}}`.
 - Tools that create things return the new ids (`{"boards": [...], "items": [...], "links": [...], "colors": [...],
   "fonts": [...], "parts": [...]}`), so calls chain. `parts` are ids inside an item (a task, a row, a ticket...).
@@ -115,7 +117,7 @@ It takes the same `mcpServers` block. Live mode needs Unix sockets, so on Window
 | `project_duplicate` | "Duplicate project" in a project's menu (dashboard or sidebar): boards, items, colours, fonts and labels with fresh ids, no comment cards, no history |
 | `project_list` | Open the projects dashboard (Ctrl+Shift+H): every project with status, cover, owner, last change and counts, filtered by status and sorted like the table |
 | `view_state_read` | Where the user left each project (last board, camera per board) and the dashboard's Recent row |
-| `project_color_create`, `project_color_update` | Add a project colour (Brand colours), rename or change it |
+| `project_color_create`, `project_color_update` | Add a project colour (Brand colours), rename or change it (swatch inspector: name, value, eyedropper, "Show in every colour picker") |
 | `project_font_create` | Add a project font |
 | `board_update` | Board settings: icon, colour, background, grid, snap, start zoom |
 | `board_move_items` | Drop cards on a board card, or "Move to board": they move with their wall cards and shared links |
@@ -125,6 +127,10 @@ It takes the same `mcpServers` block. Live mode needs Unix sockets, so on Window
 | `items_lock` | Lock / unlock items (a locked item can't be moved, resized, rotated or deleted) |
 | `arrange_align` | Align the selection's left, center, right, top, middle or bottom |
 | `page_update`, `bookmark_update`, `map_update`, `file_update`, `swatch_update`, `font_update`, `audio_update` | Edit a page, link card, map, file card, swatch, font card or audio card |
+| `swatch_create` | Canvas menu "Swatch": swatches for one or more colours, in a row |
+| `swatch_palette_from_image` | Select an image, "Extract palette": 5–8 swatches of its main colours under it |
+| `font_import` | Canvas menu "Upload a font…": a TTF/OTF/TTC file becomes a project font and a font card |
+| `font_system_list` | Font card inspector "Use an installed font": installed families and their weights |
 | `image_stack_create`, `image_stack_split` | Stack image cards into one, split a stack back |
 | `image_stack_reorder`, `image_stack_pull` | Move an image inside a stack (0 = top), take one out as a card |
 | `image_crop`, `image_adjust`, `image_replace`, `image_origin_set` | Crop (with a fixed ratio), brightness/contrast/saturation, put another file in a media card, set its credit. Crop and replace read the file's pixel size when you leave `source_size` out |

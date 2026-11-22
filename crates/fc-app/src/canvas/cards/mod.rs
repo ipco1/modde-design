@@ -44,6 +44,7 @@ use super::camera::Camera;
 use super::editor::EditorSpec;
 use super::paint::{Fonts, Geo};
 use super::rich_card::{CardText, RichContext};
+use crate::app::FrankApp;
 use crate::media::MediaCache;
 use crate::theme::color;
 use eframe::egui::{self, Color32, Painter, Rect, Stroke};
@@ -176,6 +177,13 @@ pub trait Card {
     /// the drag before the canvas selects or moves the card. Push a command per change into `paint.commands`.
     /// Keep it cheap: register controls only for the card under the pointer (or the one being dragged).
     fn interact(&self, _ui: &egui::Ui, _paint: &mut CardPaint<'_>, _view: &CardView<'_>) {}
+    /// The inspector's Content section for cards that need more than the item: the project's colours or fonts,
+    /// or a command whose result the next one needs (create a project font, then point the card at it). It may
+    /// dispatch through `app` itself; `edits` are dispatched after it, as for [`Card::inspector`], which is what
+    /// the default calls. `item` is a copy taken before this frame's edits.
+    fn inspector_with_app(&self, ui: &mut egui::Ui, item: &Item, app: &mut FrankApp, edits: &mut Vec<Command>) {
+        self.inspector(ui, item, app.current, edits);
+    }
 }
 
 /// What a double-click on a card does.

@@ -21,6 +21,7 @@ mod resume;
 mod richtext;
 mod shortcuts;
 mod story;
+mod swatch_font;
 mod theme;
 mod tool;
 mod toolbar;

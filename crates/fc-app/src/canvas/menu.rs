@@ -42,6 +42,7 @@ const SELECTION_SECTIONS: &[SelectionSection] = &[
     crate::web::menu_section,
     super::draw_mode::stick_section,
     super::image_menu::section,
+    crate::swatch_font::palette::menu_section,
     super::selection_menu::select,
     super::selection_menu::same_size,
     super::media_controls::menu_section,

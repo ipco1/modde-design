@@ -103,7 +103,7 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
     let mut cmds: Vec<Command> = Vec::new();
 
     header_section(ui, &item, board, &mut cmds);
-    content_section(ui, &item, board, &mut cmds);
+    content_section(app, ui, &item, &mut cmds);
     style_section(ui, &item, board, &mut cmds);
     transform_section(app, ui, &item, board, &mut cmds);
     if let ItemKind::Scene { .. } = item.kind {
@@ -132,10 +132,10 @@ fn header_section(ui: &mut egui::Ui, item: &Item, board: BoardId, cmds: &mut Vec
 }
 
 /// What the item's card shows in its Content section.
-fn content_section(ui: &mut egui::Ui, item: &Item, board: BoardId, cmds: &mut Vec<Command>) {
+fn content_section(app: &mut FrankApp, ui: &mut egui::Ui, item: &Item, cmds: &mut Vec<Command>) {
     let card = cards::card(&item.kind);
     egui::CollapsingHeader::new("Content").default_open(true).show(ui, |ui| {
-        card.inspector(ui, item, board, cmds);
+        card.inspector_with_app(ui, item, app, cmds);
     });
 }
 

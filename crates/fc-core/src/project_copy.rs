@@ -249,7 +249,7 @@ mod tests {
         let doc = &mut ws.board_mut(cellar).unwrap().doc;
         let swatch = Swatch { color, format: Default::default(), style: Default::default() };
         doc.add_item(ItemKind::Swatch(swatch), V2::ZERO, v2(100.0, 100.0));
-        doc.add_item(ItemKind::Font(FontSample { font, sample: String::new() }), V2::ZERO, v2(100.0, 100.0));
+        doc.add_item(ItemKind::Font(FontSample { font, sample: String::new(), weights: Vec::new() }), V2::ZERO, v2(100.0, 100.0));
         let text = format!("{{color:project-{0}}} red, not project-{0}x or myproject-{0}", color.0);
         let note = doc.add_item(ItemKind::Note { text }, V2::ZERO, v2(100.0, 100.0));
         doc.item_mut(note).unwrap().labels.push(label);
