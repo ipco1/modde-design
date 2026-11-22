@@ -46,7 +46,11 @@ on one infinite canvas, written in Rust.
 
 | Area | Files |
 |:--|:--|
-| Core model (no UI deps) | `crates/fc-core/src/` (`model.rs`, `workspace.rs`, `wall.rs`, `assets.rs`, `project.rs`, `history.rs`) |
+| Core model (no UI deps) | `crates/fc-core/src/` (`model.rs`, `workspace.rs`, `wall.rs`, `assets.rs`, `project.rs`, `history.rs`, `link.rs`, `ids.rs`, `project_info.rs`, `board_settings.rs`, `migrate.rs`) |
+| Item kinds (DR5) | `crates/fc-core/src/kinds/<kind>.rs` (data + `<Kind>Command`), `crates/fc-mcp/src/tools/<kind>.rs`, `crates/fc-app/src/canvas/cards/<kind>.rs` |
+| Operations, undo, authorship | `crates/fc-core/src/journal.rs`, `author.rs`, `history.rs` |
+| Colours and palette (DR6.1) | `crates/fc-core/src/color/` (`ColorRef`, `Color16`, `palette.rs`) |
+| Rich text (DR6) | `crates/fc-core/src/richtext/` (Markdown dialect, edits), `crates/fc-app/src/richtext/` (layout, cache, editor) |
 | App shell & state (lead only) | `crates/fc-app/src/app.rs`, `main.rs`, both `Cargo.toml`s |
 | Canvas | `canvas/` (map and how-tos in `canvas/README.md`); item kinds in `canvas/cards/`, one file each |
 | Tools and shortcuts | `tool.rs` (the `TOOLS` table), `shortcuts.rs` (the binding list) |

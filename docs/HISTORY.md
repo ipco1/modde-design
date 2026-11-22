@@ -2,6 +2,31 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-22 · Phase 1 review and trial merge (looker-1): F3, then F1, then F2
+- **Merge:** `t3/fc-app-structure`, `t3/core-model` and `t3/rich-text-editing` merged in that order. F1's fc-app
+  edits (made against the old `canvas.rs`) re-applied on F3's `canvas/`: new kinds map to their cards in
+  `cards::card()`, `links::item_ends` resolves a link's two item ends (free-ended lines aren't drawn or hit yet),
+  the media card reads `item.caption`, the story highlight compares `Endpoint::item_id`.
+- **One `ColorRef`:** F1 and F2 each defined one, with different JSON, palette names and project-colour addressing.
+  Now `fc_core::color::ColorRef` (F1's tagged JSON, the typed `PaletteColor`, project colours by `ColorId`), with
+  F2's Markdown spelling as `ColorRef::parse` / `Display`. F2's palette moved to `fc_core::color::palette`; its
+  `Swatch` is `PaletteEntry` (Swatch is the DR5.11 item kind). `Rgba` derives `Hash`.
+- **Rich text fixes:** a backslash escapes only markup characters mid-line, so `¯\_(ツ)_/¯` and `C:\repo\.git` keep
+  their backslashes; `richtext::escape_plain` for notes written before rich text; the layout cache never evicts a
+  layout drawn in the same frame (it re-laid out every card every frame once the screen held more text than the
+  budget).
+- **MCP parity:** `fc-mcp/tests/kind_tools.rs` calls the 37 F1 tools that no test called; the test session moved to
+  `tests/common`. Migration test on the repo's version-1 sample `app/workspace.json` (every item, link, caption).
+- **Phase 2 seams:** a card file per new kind (`cards/<kind>.rs`, placeholder look), a per-kind `ADD` slice of
+  context-menu entries collected into a last section (empty, no visible change), `SELECTION_SECTIONS` one per line,
+  a canvas test that draws, selects and drags every new kind. `docs/agents/phase2-conflict-map.md`: hot spots and a
+  proposed ownership split. AGENTS.md code layout lists the new modules. Review follow-ups in `docs/TODO.md`.
+- Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (0 warnings), `cargo test --workspace`
+  (269 tests: fc-app 76, fc-core 148 + 11 integration, fc-mcp 6 + 28 integration + stdio 1). A throwaway project
+  (the sample plus six new kinds and a free-ended line, seeded over offline fc-mcp) migrated to version 2. Not
+  verified: the app window was not opened (no virtual display, and launching on a hidden Hyprland workspace failed
+  with its Lua config), so the placeholder cards were only checked headless. No measurements at the target load.
+
 ## 2026-11-22 · Rich text engine (DR6), agent F2 `rich-text`
 - **Format:** rich text is a Markdown source string (lead's decision for this run). The dialect is documented in
   `crates/fc-core/src/richtext/mod.rs`: one block per source line, plus extensions for what Markdown lacks: `-# `

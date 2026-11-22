@@ -676,6 +676,21 @@ binary can run in the cloud later.
 - [ ] Skeleton first paint for media cards (isaac-dsgn §16)
 - [ ] README: the "Status" paragraph and the "29 dead-code warnings" line are out of date
 
+### Phase 1 review follow-ups (looker, 2026-11-22; details in `docs/agents/phase2-conflict-map.md`)
+- [ ] Notes become rich text: run `richtext::escape_plain` once on older note text (a version 3 migration), or
+  `5*3*2`, `a==b`, `#{x}` and `! ` at a line start change meaning. `\\server` paths lose one backslash either way
+- [ ] `check_references` ends in `_ => Ok(())` over `Command` and `ItemKind`: project colour ids in `BoardUpdate`,
+  `LinkStyle`, kanban and table colours aren't checked (they draw grey when missing). List every variant
+- [ ] Stamps: `BoardDelete` and `BoardMove` don't mark the old parent/project changed; `ProjectColorUpdate` marks
+  nothing; `ItemsReorder` and wall siblings re-laid out aren't marked edited
+- [ ] `Journal::apply` closes the open transaction before a command that then fails (an empty step, `can_undo` true)
+- [ ] Rich text layout: a zoom step change re-lays out every visible card in one frame (hitch risk with hundreds of
+  cards); cap re-layouts per frame or draw the old step scaled. Measure first
+- [ ] Rich text hashtags are always parsed; DR6.10 says they are a project preference
+- [ ] `shortcuts::bindings()` and `toolbar::slots()` build a `Vec` every frame; make them static
+- [ ] Two `Table` types (`kinds::Table` item, `richtext::Table` pipe table) and `kinds::Stroke` vs egui's `Stroke`
+- [ ] `color::palette::Theme` reads like fc-app's `theme` module; rename (`ColorTheme`) before the dark theme
+
 ## Later (other modes)
 - [ ] Story: scenes, choices, variables, story check, bound screens (waits for the Story decision)
 - [ ] Design mode: frames, auto layout, components, colour and text styles (spec to come)
