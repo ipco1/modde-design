@@ -29,6 +29,8 @@ mod minimap;
 mod overlays;
 mod paint;
 mod pointer;
+#[cfg(test)]
+mod rich_bench;
 mod rich_card;
 #[cfg(test)]
 mod rich_tests;
