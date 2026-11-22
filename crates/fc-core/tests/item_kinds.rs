@@ -74,9 +74,13 @@ fn every_kind(color: ColorId, font: FontId) -> Vec<ItemKind> {
                 kind: ColumnKind::Status,
                 width: 120.0,
                 options: vec![ChoiceOption { name: "Done".into(), color: None }],
+                align: Default::default(),
+                currency: Some("EUR".into()),
             }],
             rows: vec![TableRow::default()],
             merges: Vec::new(),
+            filters: Vec::new(),
+            region: Some(Region::EsMx),
         }),
         ItemKind::Kanban(Kanban {
             title: "Production".into(),

@@ -21,7 +21,6 @@ mod media_panel;
 mod note;
 mod page;
 mod path;
-mod placeholder;
 mod scene;
 mod shapes;
 mod swatch;
@@ -33,6 +32,7 @@ mod web;
 
 pub use audio::{clock, source_of as audio_source};
 pub use kanban::drop_ticket_cards;
+pub use table::drop_page_on_table_row;
 pub use wall::{MIN_WALL_WIDTH, is_wall_item};
 pub use comment::selection_section as comment_selection_section;
 pub use page::word_label;
@@ -202,6 +202,8 @@ pub enum DoubleClick {
     OpenViewer,
     /// Run the card's own action (`Card::act`).
     Act,
+    /// Select another item and double-click it: a table row's page (DR5.14.6).
+    OpenItem(Id),
 }
 
 /// One frame of editing a part of a card (`Card::edit_part`).
@@ -223,6 +225,8 @@ pub struct PartEdit<'a> {
     /// Set to move editing to another part of the same card from the next frame (Enter in a list goes to the new
     /// task). The canvas applies it after `commands`, so the part may be one those commands create.
     pub next_part: &'a mut Option<Part>,
+    /// The board being shown (newer than its copy in `ws` while it is open).
+    pub doc: &'a Document,
 }
 
 /// What every card can read and write while the frame paints items.

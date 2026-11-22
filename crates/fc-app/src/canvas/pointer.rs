@@ -153,5 +153,23 @@ fn double_click(app: &mut FrankApp, point: V2, screen: Pos2, rect: Rect) {
         DoubleClick::AddNote => create_text_item(app, TextItem::Note, point),
         DoubleClick::OpenViewer => crate::image_viewer::open(app, id),
         DoubleClick::Act => card.act(app, id),
+        DoubleClick::OpenItem(other) => {
+            let Some(found) = app.doc.item(other) else { return };
+            let size = app.doc.transform_at(found, app.time).size;
+            let other_card = cards::card(&found.kind);
+            let action = other_card.double_click(found, size * 0.5, size);
+            app.sel.set(other);
+            match action {
+                DoubleClick::Edit(field) => app.canvas.start_editing(other, field),
+                DoubleClick::Act => other_card.act(app, other),
+                // A page opens by editing or by its own action; nothing else applies to it.
+                DoubleClick::Nothing
+                | DoubleClick::OpenBoard(_)
+                | DoubleClick::OpenLink
+                | DoubleClick::AddNote
+                | DoubleClick::OpenViewer
+                | DoubleClick::OpenItem(_) => {}
+            }
+        }
     }
 }
