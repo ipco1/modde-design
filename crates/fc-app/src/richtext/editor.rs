@@ -10,13 +10,19 @@
 //! - After the `TextEdit` runs, `[] ` turns into a checklist item (`edit::after_typing`), and a caret that moved
 //!   into hidden markup is put back on the text (`edit::snap_caret`).
 //!
+//! - With a [`CompletionSource`], typing `@`, `/` or `:` opens the popup under the caret (`popup.rs`): people,
+//!   commands, emoji, boards and items to link to.
+//! - Focus stays in the editor while the pointer is over its popup or over a layer the caller names with
+//!   [`RichEditor::keeps_focus_over`] (a formatting toolbar), so clicking them doesn't end editing.
+//!
 //! The editor lays out at the card's zoom step (see `cache.rs`), so text doesn't move when editing starts.
 
 use super::cache::{scale_step, step_scale};
 use super::layout::{LayoutParams, Mode, RichLayout, layout};
+use super::popup::{self, CompletionSource, PopupFrame, PopupState};
 use eframe::egui::text::{CCursor, CCursorRange, Galley};
 use eframe::egui::text_edit::TextEditState;
-use eframe::egui::{self, Event, Key, Shape, TextBuffer};
+use eframe::egui::{self, Event, Key, LayerId, Rect, Shape, SurrenderFocusOn, TextBuffer};
 use fc_core::richtext::HeadingLevel;
 use fc_core::richtext::edit::{self, BlockStyle, Edited, IndentDirection, InlineMark, Selection};
 use std::sync::Arc;
@@ -67,8 +73,10 @@ const SHORTCUTS: [Shortcut; 14] = [
 pub struct EditorOutput {
     pub response: egui::Response,
     /// The source changed this frame (typing, a shortcut, a paste).
+    #[expect(dead_code, reason = "the canvas compares the buffer instead; for editors that don't keep a copy")]
     pub changed: bool,
     /// Height of the text in world units, for cards whose height follows their text (DR5.1.2).
+    #[expect(dead_code, reason = "cards measure their text themselves; for editors outside the canvas")]
     pub height: f32,
 }
 
@@ -78,6 +86,9 @@ pub struct RichEditor<'a> {
     source: &'a mut String,
     params: LayoutParams,
     hint: Option<&'a str>,
+    completions: Option<&'a dyn CompletionSource>,
+    is_document: bool,
+    keeps_focus_over: Vec<LayerId>,
 }
 
 /// The last layout, kept in egui's memory so an unchanged frame doesn't lay out again.
@@ -92,7 +103,25 @@ struct Memo {
 impl<'a> RichEditor<'a> {
     pub fn new(id: egui::Id, source: &'a mut String, params: LayoutParams) -> Self {
         let snapped = LayoutParams { scale: step_scale(scale_step(params.scale)), ..params };
-        RichEditor { id, source, params: snapped, hint: None }
+        RichEditor { id, source, params: snapped, hint: None, completions: None, is_document: false, keeps_focus_over: Vec::new() }
+    }
+
+    /// Opens the `@`, `/` and `:` popup with choices from `source` (DR6.6, DR6.7, DR6.9).
+    pub fn completions(mut self, source: &'a dyn CompletionSource) -> Self {
+        self.completions = Some(source);
+        self
+    }
+
+    /// The text is a document's: the `/` menu also offers toggles and tables.
+    pub fn document(mut self, is_document: bool) -> Self {
+        self.is_document = is_document;
+        self
+    }
+
+    /// Clicks on this layer (a toolbar the caller draws) don't take the focus from the editor.
+    pub fn keeps_focus_over(mut self, layer: LayerId) -> Self {
+        self.keeps_focus_over.push(layer);
+        self
     }
 
     /// Placeholder shown while the text is empty (DR5.1: "Start typing…").
@@ -102,11 +131,17 @@ impl<'a> RichEditor<'a> {
     }
 
     pub fn show(self, ui: &mut egui::Ui) -> EditorOutput {
-        let RichEditor { id, source, params, hint } = self;
+        let RichEditor { id, source, params, hint, completions, is_document, keeps_focus_over } = self;
         let ctx = ui.ctx().clone();
         let previous = TextEditState::load(&ctx, id).and_then(|state| state.cursor.char_range());
         let mut changed = false;
-        if ctx.memory(|memory| memory.has_focus(id)) {
+        let has_focus = ctx.memory(|memory| memory.has_focus(id));
+        let popup_keys = if has_focus && completions.is_some() {
+            popup::take_keys(ui, &PopupState::load(&ctx, id))
+        } else {
+            popup::PopupKeys::default()
+        };
+        if has_focus {
             let selection = previous.map_or(Selection::caret(source.len()), |range| to_selection(source, range));
             if let Some(edited) = take_editing_keys(ui, source, selection) {
                 *source = edited.text;
@@ -137,7 +172,9 @@ impl<'a> RichEditor<'a> {
         if let Some(hint) = hint {
             text_edit = text_edit.hint_text(hint);
         }
-        let output = text_edit.show(ui);
+        let mut layers = keeps_focus_over;
+        layers.push(popup::layer(id));
+        let output = show_keeping_focus(ui, text_edit, &layers);
         let height = laid_out.as_ref().map_or(0.0, |layout| layout.height());
         if let Some(layout) = &laid_out {
             ui.painter().set(behind, layout.behind_shape(output.galley_pos, 1.0));
@@ -160,8 +197,81 @@ impl<'a> RichEditor<'a> {
                 }
             }
         }
+        if let Some(source_of_choices) = completions {
+            let caret = caret_byte(&ctx, id, source);
+            let caret_rect = caret_rect(&output.galley, output.galley_pos, source, caret);
+            let frame = PopupFrame {
+                id,
+                text: source,
+                caret,
+                caret_rect,
+                source: source_of_choices,
+                is_document,
+                has_focus: output.response.response.has_focus(),
+            };
+            if let Some(edited) = popup::show(ui, &frame, popup_keys) {
+                *source = edited.text;
+                store_selection(&ctx, id, source, edited.selection);
+                changed = true;
+                ctx.request_repaint();
+            }
+        }
         EditorOutput { response: output.response.response, changed, height }
     }
+}
+
+/// Shows the `TextEdit`, without losing focus to a click on one of `layers`.
+fn show_keeping_focus(ui: &mut egui::Ui, text_edit: egui::TextEdit<'_>, layers: &[LayerId]) -> egui::text_edit::TextEditOutput {
+    let ctx = ui.ctx().clone();
+    let pointer_layer = ctx.pointer_interact_pos().and_then(|pos| ctx.layer_id_at(pos));
+    let is_over_own_layer = pointer_layer.is_some_and(|layer| layers.contains(&layer));
+    let surrender_focus_on = ctx.options(|options| options.input_options.surrender_focus_on);
+    if is_over_own_layer {
+        ctx.options_mut(|options| options.input_options.surrender_focus_on = SurrenderFocusOn::Never);
+    }
+    let output = text_edit.show(ui);
+    ctx.options_mut(|options| options.input_options.surrender_focus_on = surrender_focus_on);
+    output
+}
+
+/// The caret's box on screen.
+fn caret_rect(galley: &Galley, galley_pos: egui::Pos2, text: &str, caret: usize) -> Rect {
+    galley.pos_from_cursor(CCursor::new(char_at_byte(text, caret))).translate(galley_pos.to_vec2())
+}
+
+/// The caret of editor `id` as a byte offset into `text` (the end when it has none yet).
+pub fn caret_byte(ctx: &egui::Context, id: egui::Id, text: &str) -> usize {
+    let range = TextEditState::load(ctx, id).and_then(|state| state.cursor.char_range());
+    range.map_or(text.len(), |range| byte_at_char(text, range.primary.index.0))
+}
+
+/// Applies `edit` to the selection of editor `id` in `source`, as a toolbar button does. Returns true when the text
+/// changed.
+pub fn edit_source(
+    ctx: &egui::Context,
+    id: egui::Id,
+    source: &mut String,
+    edit: impl FnOnce(&str, Selection) -> Edited,
+) -> bool {
+    let range = TextEditState::load(ctx, id).and_then(|state| state.cursor.char_range());
+    let selection = range.map_or(Selection::caret(source.len()), |range| to_selection(source, range));
+    let edited = edit(source, selection);
+    store_selection(ctx, id, &edited.text, edited.selection);
+    let is_changed = edited.text != *source;
+    *source = edited.text;
+    is_changed
+}
+
+/// Puts the caret of editor `id` at char `index`, for the next time it shows.
+pub fn place_caret(ctx: &egui::Context, id: egui::Id, index: usize) {
+    let mut state = TextEditState::load(ctx, id).unwrap_or_default();
+    state.cursor.set_char_range(Some(CCursorRange::one(CCursor::new(index))));
+    state.store(ctx, id);
+}
+
+/// Opens the emoji picker at the caret of editor `id` (the toolbar's emoji button, DR6.9).
+pub fn open_emoji_picker(ctx: &egui::Context, id: egui::Id, source: &str) {
+    popup::open_emoji_picker(ctx, id, caret_byte(ctx, id, source));
 }
 
 fn memoized_layout(

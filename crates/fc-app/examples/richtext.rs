@@ -4,6 +4,7 @@
 //! `cargo run -p fc-app --example richtext`
 
 #[path = "../src/richtext/mod.rs"]
+#[expect(dead_code, reason = "the demo uses the editor and the cache, not every part the app uses")]
 mod richtext;
 #[path = "../src/theme.rs"]
 mod theme;

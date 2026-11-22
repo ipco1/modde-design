@@ -62,6 +62,8 @@ pub enum Icon {
     Quotes,
     TextAlignCenter,
     Smiley,
+    Hash,
+    Palette,
 }
 
 macro_rules! icon_table {
@@ -130,6 +132,8 @@ icon_table! {
     Quotes => "quotes",
     TextAlignCenter => "text-align-center",
     Smiley => "smiley",
+    Hash => "hash",
+    Palette => "palette",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).

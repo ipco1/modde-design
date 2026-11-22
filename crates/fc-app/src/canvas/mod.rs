@@ -17,6 +17,7 @@ pub mod cards;
 mod create;
 mod drag;
 mod editor;
+mod format_bar;
 mod grid;
 mod handles;
 mod hit;
@@ -28,6 +29,9 @@ mod minimap;
 mod overlays;
 mod paint;
 mod pointer;
+mod rich_card;
+#[cfg(test)]
+mod rich_tests;
 mod scrollbars;
 mod snap;
 #[cfg(test)]
@@ -39,6 +43,7 @@ mod view_tests;
 
 pub use camera::Camera;
 pub use create::{PathEnd, finish_pen};
+pub use rich_card::start_typing_on_selection;
 pub use view::apply_view_set;
 
 use crate::app::FrankApp;

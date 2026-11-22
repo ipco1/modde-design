@@ -5,6 +5,7 @@ use super::cards::{self, DoubleClick};
 use super::create::{TextItem, add_board, add_shape, add_wall, create_text_item, pen_add_point};
 use super::drag::{self, CLICKED_SHAPE_SIZE, Drag, shape_kind};
 use super::hit::{hit, link_at};
+use super::rich_card;
 use crate::app::FrankApp;
 use crate::tool::Tool;
 use eframe::egui::{self, CursorIcon, PointerButton, Pos2, Rect};
@@ -29,7 +30,10 @@ pub fn handle(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect
     if response.drag_stopped() && !matches!(app.canvas.drag, Drag::None) {
         drag::end(app, point);
     }
-    if response.clicked() {
+    // A click on a checkbox, toggle arrow or link in a card's text acts on it instead of selecting.
+    if response.clicked()
+        && !(app.tool == Tool::Select && !is_shift && rich_card::click(app, ui.ctx(), point, screen))
+    {
         click(app, point, screen, rect, is_shift);
     }
     if response.double_clicked() {

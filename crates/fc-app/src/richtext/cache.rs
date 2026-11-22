@@ -96,11 +96,13 @@ impl LayoutCache {
     }
 
     /// Entries held now.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by the tests and the rich text demo"))]
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
     /// Source bytes held now (see [`MAX_CACHED_BYTES`]).
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by the tests and the rich text demo"))]
     pub fn cached_bytes(&self) -> usize {
         self.cached_bytes
     }
@@ -156,7 +158,7 @@ fn hash_of(value: &(impl Hash + ?Sized)) -> u64 {
 /// The app's one layout cache, kept in egui's memory so every card reaches it through the `Context` (cards don't
 /// get the app). Clone the handle, then lock it only around `get`.
 pub fn shared(ctx: &egui::Context) -> Arc<Mutex<LayoutCache>> {
-    let key = egui::Id::new("fc-rich-text-layout-cache");
+    let key = egui::Id::unique("fc-rich-text-layout-cache");
     ctx.data_mut(|data| data.get_temp_mut_or_default::<SharedCache>(key).0.clone())
 }
 
