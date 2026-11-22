@@ -18,6 +18,7 @@ use crate::canvas::{self, BarFrame, ProjectChoices};
 use crate::icons::{self, Icon};
 use crate::media::{MediaCache, MediaFrame};
 use crate::richtext::editor::RichEditor;
+use crate::richtext::popup;
 use crate::richtext::layout::{LayoutParams, Mode, layout};
 use crate::richtext::look::RichLook;
 use crate::theme;
@@ -40,6 +41,7 @@ const DOCKED_MAX_SHARE: f32 = 0.7;
 const EDGE_MARGIN: f32 = 8.0;
 /// Inner padding of the editor (points).
 const PADDING: f32 = 24.0;
+const FRAME_STROKE: f32 = 1.0;
 const TITLE_SIZE: f32 = 22.0;
 /// Body text size in the editor (points at 100 %): larger than a card's, for reading long text.
 const BODY_SIZE: f32 = 16.0;
@@ -264,13 +266,17 @@ fn draw(
     let frame = egui::Frame::new()
         .fill(theme::ISLAND)
         .corner_radius(12)
-        .stroke(egui::Stroke::new(1.0, theme::LINE))
+        .stroke(egui::Stroke::new(FRAME_STROKE, theme::LINE))
         .shadow(egui::Shadow { offset: [0, 4], blur: 16, spread: 0, color: egui::Color32::from_black_alpha(25) })
         .inner_margin(egui::Margin::same(PADDING as i8));
-    let inner_size = rect.size() - Vec2::splat(PADDING * 2.0);
-    egui::Area::new(egui::Id::unique("fc-page-editor"))
-        .order(egui::Order::Middle)
+    // Egui sizes a new area in a first pass without a width limit and keeps that size, so the widgets inside take
+    // their widths from `inner_size`, never from `ui.available_width()`. The frame's stroke is part of its size.
+    let inner_size = rect.size() - Vec2::splat((PADDING + FRAME_STROKE) * 2.0);
+    let layer = egui::LayerId::new(egui::Order::Foreground, area_id());
+    egui::Area::new(layer.id)
+        .order(layer.order)
         .fixed_pos(rect.min)
+        .default_size(rect.size())
         .show(ctx, |ui| {
             frame.show(ui, |ui| {
                 ui.set_min_size(inner_size);
@@ -280,9 +286,24 @@ fn draw(
                     paint_cover(ui, media, cover);
                 }
                 ui.add_space(12.0);
-                body(ui, state, shown, &ids, changes);
+                body(ui, state, shown, &ids, inner_size.x, changes);
             });
         });
+    stack_above_the_board_islands(ctx, layer, &ids);
+}
+
+fn area_id() -> egui::Id {
+    egui::Id::unique("fc-page-editor")
+}
+
+/// Keeps the editor above the islands that float over the board (toolbar, breadcrumb, zoom, minimap, all
+/// `Foreground`), with its own text toolbar and `@` `/` `:` popups above it.
+fn stack_above_the_board_islands(ctx: &egui::Context, editor: egui::LayerId, ids: &EditorIds) {
+    ctx.move_to_top(editor);
+    let own_layers = [canvas::format_bar_layer(ids.content), popup::layer(ids.content), popup::layer(ids.side_notes)];
+    for layer in own_layers {
+        ctx.set_sublayer(editor, layer);
+    }
 }
 
 /// The ids of the editor's text widgets, per page (focus and caret live in egui's memory under them).
@@ -506,18 +527,36 @@ fn paint_cover(ui: &mut egui::Ui, media: &mut MediaCache, asset: &str) {
 }
 
 /// The text, and the side tabs next to it.
-fn body(ui: &mut egui::Ui, state: &mut PageEditorState, shown: &Shown<'_>, ids: &EditorIds, changes: &mut Changes) {
-    let total = ui.available_width();
+/// `total` is the width inside the editor's padding (points).
+fn body(
+    ui: &mut egui::Ui,
+    state: &mut PageEditorState,
+    shown: &Shown<'_>,
+    ids: &EditorIds,
+    total: f32,
+    changes: &mut Changes,
+) {
     let side_width = if state.is_side_hidden { 0.0 } else { SIDE_WIDTH.min(total * 0.4) };
-    let text_width = (total - side_width - COLUMN_GAP).clamp(1.0, TEXT_MAX_WIDTH);
+    let gap = if state.is_side_hidden { 0.0 } else { COLUMN_GAP };
+    let column_width = (total - side_width - gap).max(1.0);
     let height = ui.available_height();
+    let item_spacing = ui.spacing().item_spacing;
     ui.horizontal_top(|ui| {
-        ui.allocate_ui(vec2(total - side_width - COLUMN_GAP, height), |ui| {
-            text_column(ui, state, shown, ids, text_width, changes);
+        // The columns are `COLUMN_GAP` apart, with no item spacing on top of it; inside them it is back.
+        ui.spacing_mut().item_spacing.x = 0.0;
+        // Each column stacks its parts top to bottom (the row's horizontal layout would put them side by side).
+        ui.allocate_ui_with_layout(vec2(column_width, height), Layout::top_down(Align::Min), |ui| {
+            ui.set_width(column_width);
+            ui.spacing_mut().item_spacing = item_spacing;
+            text_column(ui, state, shown, ids, column_width, changes);
         });
         if !state.is_side_hidden {
             ui.add_space(COLUMN_GAP);
-            ui.allocate_ui(vec2(side_width, height), |ui| side_column(ui, state, shown, ids, changes));
+            ui.allocate_ui_with_layout(vec2(side_width, height), Layout::top_down(Align::Min), |ui| {
+                ui.set_width(side_width);
+                ui.spacing_mut().item_spacing = item_spacing;
+                side_column(ui, state, shown, ids, changes);
+            });
         }
     });
 }
@@ -531,12 +570,12 @@ fn text_column(
     state: &mut PageEditorState,
     shown: &Shown<'_>,
     ids: &EditorIds,
-    width: f32,
+    column_width: f32,
     changes: &mut Changes,
 ) {
     let open = shown.open;
-    let bar_layer = format_bar(ui, state, shown, ids, changes);
-    let params = body_params(width);
+    let bar_layer = format_bar(ui, state, shown, ids, column_width, changes);
+    let params = body_params(column_width.min(TEXT_MAX_WIDTH));
     let mut scroll = egui::ScrollArea::vertical().id_salt(ids.scroll).auto_shrink([false, false]);
     if let Some(byte) = state.jump_to.take() {
         let byte = state.buffers.content.floor_char_boundary(byte);
@@ -574,13 +613,14 @@ fn format_bar(
     state: &mut PageEditorState,
     shown: &Shown<'_>,
     ids: &EditorIds,
+    width: f32,
     changes: &mut Changes,
 ) -> Option<egui::LayerId> {
     let ctx = ui.ctx().clone();
     let layer = canvas::format_bar_layer(ids.content);
     let last_bar = ctx.memory(|memory| memory.area_rect(layer.id));
     let bar_height = last_bar.map_or(FORMAT_BAR_FALLBACK_HEIGHT, |rect| rect.height());
-    let strip_size = vec2(ui.available_width(), bar_height + canvas::FORMAT_BAR_GAP);
+    let strip_size = vec2(width, bar_height + canvas::FORMAT_BAR_GAP);
     let (strip, _) = ui.allocate_exact_size(strip_size, egui::Sense::hover());
     if !ctx.memory(|memory| memory.has_focus(ids.content)) {
         return None;
@@ -840,6 +880,24 @@ mod tests {
         frame(&ctx, &mut app, 0.1, vec![]);
         frame(&ctx, &mut app, 0.2, vec![egui::Event::Text("Dark hall".into())]);
         assert_eq!(content_of(&app, page), "Dark hall");
+    }
+
+    #[test]
+    fn the_docked_editor_stays_inside_its_box_on_the_right_of_the_canvas() {
+        let mut app = app("docked");
+        let content = "# Act I\nThe hall was dark and nobody came for the lantern, and the stairs creaked.".repeat(20);
+        let page = create(&mut app, ItemKind::Page(Page { title: "Short".into(), content, ..Page::default() }));
+        let board = app.current;
+        open(&mut app, board, page);
+        app.canvas.rect = Rect::from_min_max(egui::pos2(240.0, 0.0), egui::pos2(1200.0, 800.0));
+        let ctx = egui::Context::default();
+        crate::theme::apply(&ctx);
+        for step in 0..4 {
+            frame(&ctx, &mut app, f64::from(step) * 0.1, vec![]);
+        }
+        let expected = editor_rect(&ctx, app.canvas.rect, PageEditorLayout::Docked);
+        let drawn = ctx.memory(|memory| memory.area_rect(area_id())).unwrap();
+        assert!(expected.expand(0.5).contains_rect(drawn), "drawn {drawn:?}, expected inside {expected:?}");
     }
 
     #[test]
