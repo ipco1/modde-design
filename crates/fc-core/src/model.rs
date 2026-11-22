@@ -23,7 +23,7 @@ pub type Id = u64;
 /// Version 2 moved media captions to every item and made link ends objects (see `migrate.rs`).
 pub const FILE_VERSION: u32 = 2;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Rgba(pub [u8; 4]);
 
 impl Rgba {

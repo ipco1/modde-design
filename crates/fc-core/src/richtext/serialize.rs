@@ -13,7 +13,7 @@
 
 use super::lines::{CENTER_SUFFIX, INDENT_SPACES};
 use super::inline::INLINE_SPECIALS;
-use super::palette::ColorRef;
+use crate::color::ColorRef;
 use super::parse::parse;
 use super::tree::{
     Align, Block, BlockKind, ColumnAlign, Mark, RichText, Span, SpanContent, SpanStyle, Table, TextSize,
@@ -329,7 +329,7 @@ fn escape_line_start(line: &mut String) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::richtext::palette::PaletteColor;
+    use crate::color::palette::PaletteColor;
     use crate::richtext::tree::{BulletMarker, CalloutTone, HeadingLevel, LinkTarget, MAX_INDENT, SpanStyle};
 
     /// A span style with only these marks.
@@ -465,10 +465,10 @@ mod tests {
                 };
                 let mut style = marks(random.chance(3), random.chance(3), random.chance(5), random.chance(5));
                 if random.chance(5) {
-                    style.color = Some(ColorRef::Palette(PaletteColor::Red));
+                    style.color = Some(ColorRef::Palette { name: PaletteColor::Red });
                 }
                 if random.chance(6) {
-                    style.highlight = Some(ColorRef::Hex(crate::Rgba::rgb(1, 2, 3)));
+                    style.highlight = Some(ColorRef::Custom { rgba: crate::Rgba::rgb(1, 2, 3) });
                 }
                 if random.chance(5) {
                     style.link = Some(if random.chance(2) {

@@ -253,7 +253,7 @@ pub(crate) fn apply(doc: &mut Document, cmd: &KanbanCommand) -> Result<Outcome, 
         KanbanCommand::ColumnAdd(add) => {
             let id = ColumnId(next_part_id(kanban.columns.iter().map(|c| c.id.0)));
             let index = add.index.unwrap_or(kanban.columns.len()).min(kanban.columns.len());
-            kanban.columns.insert(index, KanbanColumn { id, name: add.name.clone(), color: add.color.clone() });
+            kanban.columns.insert(index, KanbanColumn { id, name: add.name.clone(), color: add.color });
             return Ok(Outcome { parts: vec![id.0], ..Default::default() });
         }
         KanbanCommand::ColumnUpdate(update) => {

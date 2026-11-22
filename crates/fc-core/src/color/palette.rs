@@ -9,7 +9,9 @@
 //!   and custom HEX go through it, so no user choice can produce unreadable text.
 //! - [`highlight_fill`] tints a colour toward the theme background far enough that the theme's text stays readable.
 
+use super::ColorRef;
 use crate::Rgba;
+use crate::project_info::ProjectColor;
 use serde::{Deserialize, Serialize};
 
 /// Minimum WCAG contrast for text (AGENTS.md design rules).
@@ -160,94 +162,6 @@ impl PaletteColor {
     }
 }
 
-/// A colour as rich text and items refer to it.
-///
-/// In the Markdown source and in JSON it is one string: a palette name (`red`), `#rrggbb`, or `project-N` for the
-/// N-th project colour (0-based).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(try_from = "String", into = "String")]
-#[schemars(with = "String")]
-pub enum ColorRef {
-    Palette(PaletteColor),
-    /// A custom colour. Its alpha is always 255.
-    Hex(Rgba),
-    /// An index into the project's colours (DR5.11.4).
-    Project(u16),
-}
-
-// By hand because `Rgba` doesn't derive `Hash`; the layout cache hashes styles.
-impl std::hash::Hash for ColorRef {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        std::mem::discriminant(self).hash(state);
-        match self {
-            ColorRef::Palette(color) => color.hash(state),
-            ColorRef::Hex(rgba) => rgba.0.hash(state),
-            ColorRef::Project(index) => index.hash(state),
-        }
-    }
-}
-
-const PROJECT_PREFIX: &str = "project-";
-
-impl ColorRef {
-    pub fn parse(text: &str) -> Option<ColorRef> {
-        if let Some(digits) = text.strip_prefix('#') {
-            return parse_hex(digits).map(ColorRef::Hex);
-        }
-        if let Some(index) = text.strip_prefix(PROJECT_PREFIX) {
-            let is_canonical = !index.is_empty() && index.bytes().all(|b| b.is_ascii_digit());
-            let is_canonical = is_canonical && (index == "0" || !index.starts_with('0'));
-            return if is_canonical { index.parse().ok().map(ColorRef::Project) } else { None };
-        }
-        PaletteColor::from_name(text).map(ColorRef::Palette)
-    }
-
-    /// The fill this colour shows in `theme`. A project colour index past the end reads as grey.
-    pub fn fill(self, theme: Theme, project_colors: &[Rgba]) -> Rgba {
-        match self {
-            ColorRef::Palette(color) => color.fill(theme),
-            ColorRef::Hex(rgba) => rgba,
-            ColorRef::Project(index) => {
-                project_colors.get(usize::from(index)).copied().unwrap_or_else(|| PaletteColor::Grey.fill(theme))
-            }
-        }
-    }
-}
-
-impl std::fmt::Display for ColorRef {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            ColorRef::Palette(color) => f.write_str(color.name()),
-            ColorRef::Hex(Rgba([r, g, b, _])) => write!(f, "#{r:02x}{g:02x}{b:02x}"),
-            ColorRef::Project(index) => write!(f, "{PROJECT_PREFIX}{index}"),
-        }
-    }
-}
-
-impl From<ColorRef> for String {
-    fn from(color: ColorRef) -> String {
-        color.to_string()
-    }
-}
-
-impl TryFrom<String> for ColorRef {
-    type Error = String;
-
-    fn try_from(text: String) -> Result<Self, Self::Error> {
-        let error = || format!("unknown colour {text:?}: use a palette name, #rrggbb or project-N");
-        ColorRef::parse(&text).ok_or_else(error)
-    }
-}
-
-/// `rrggbb`, either case. Exactly six hex digits.
-fn parse_hex(digits: &str) -> Option<Rgba> {
-    if digits.len() != 6 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return None;
-    }
-    let value = u32::from_str_radix(digits, 16).ok()?;
-    Some(hex(value))
-}
-
 /// The text colour to write on `fill`: the light theme's dark ink, or white, whichever contrasts more.
 pub fn text_on(fill: Rgba) -> Rgba {
     if contrast(LIGHT_TEXT, fill) >= contrast(WHITE, fill) { LIGHT_TEXT } else { WHITE }
@@ -272,7 +186,7 @@ pub fn readable(color: Rgba, background: Rgba) -> Rgba {
 }
 
 /// The background of highlighted text: `color` tinted toward the theme background.
-pub fn highlight_fill(color: ColorRef, theme: Theme, project_colors: &[Rgba]) -> Rgba {
+pub fn highlight_fill(color: ColorRef, theme: Theme, project_colors: &[ProjectColor]) -> Rgba {
     mix(color.fill(theme, project_colors), theme.background(), HIGHLIGHT_TINT)
 }
 
@@ -363,35 +277,10 @@ mod tests {
     fn theme_text_stays_readable_on_every_highlight() {
         for swatch in PALETTE {
             for theme in THEMES {
-                let fill = highlight_fill(ColorRef::Palette(swatch.color), theme, &[]);
+                let fill = highlight_fill(ColorRef::Palette { name: swatch.color }, theme, &[]);
                 let ratio = contrast(theme.text(), fill);
                 assert!(ratio >= MIN_TEXT_CONTRAST, "{} {theme:?}: {ratio:.2}", swatch.name);
             }
         }
-    }
-
-    #[test]
-    fn colour_refs_read_and_write_names_hex_and_project_slots() {
-        for text in ["red", "#a1b2c3", "project-0", "project-12"] {
-            assert_eq!(ColorRef::parse(text).unwrap().to_string(), text);
-        }
-        assert_eq!(ColorRef::parse("#A1B2C3"), ColorRef::parse("#a1b2c3"));
-        for bad in ["crimson", "#abc", "#gggggg", "project-", "project-01", "project-x"] {
-            assert_eq!(ColorRef::parse(bad), None, "{bad}");
-        }
-    }
-
-    #[test]
-    fn a_missing_project_colour_falls_back_to_grey() {
-        let colors = [hex(0x123456)];
-        assert_eq!(ColorRef::Project(0).fill(Theme::Light, &colors), hex(0x123456));
-        assert_eq!(ColorRef::Project(5).fill(Theme::Light, &colors), PaletteColor::Grey.fill(Theme::Light));
-    }
-
-    #[test]
-    fn colour_refs_are_plain_strings_in_json() {
-        let json = serde_json::to_string(&ColorRef::Palette(PaletteColor::Mint)).unwrap();
-        assert_eq!(json, "\"mint\"");
-        assert!(serde_json::from_str::<ColorRef>("\"nope\"").is_err());
     }
 }

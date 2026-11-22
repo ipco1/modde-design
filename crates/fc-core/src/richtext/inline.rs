@@ -8,7 +8,8 @@
 //! simplification: a delimiter can open when the next character isn't whitespace, and close when the previous one
 //! isn't. So `**Note:**text` is bold here, which CommonMark refuses. Every tree the serializer writes reads back.
 
-use super::palette::{ColorRef, DEFAULT_HIGHLIGHT};
+use crate::color::ColorRef;
+use crate::color::palette::DEFAULT_HIGHLIGHT;
 use super::tree::{LinkTarget, SpanStyle};
 use std::ops::Range;
 
@@ -57,7 +58,7 @@ impl Emphasis {
             Emphasis::Italic => style.is_italic = true,
             Emphasis::Underline => style.is_underlined = true,
             Emphasis::Strike => style.is_struck = true,
-            Emphasis::Highlight => style.highlight = Some(ColorRef::Palette(DEFAULT_HIGHLIGHT)),
+            Emphasis::Highlight => style.highlight = Some(ColorRef::Palette { name: DEFAULT_HIGHLIGHT }),
         }
     }
 }
@@ -621,7 +622,7 @@ mod tests {
         assert!(styles[2].1.is_italic);
         assert!(styles[4].1.is_underlined);
         assert!(styles[6].1.is_struck);
-        assert_eq!(styles[8].1.highlight, Some(ColorRef::Palette(DEFAULT_HIGHLIGHT)));
+        assert_eq!(styles[8].1.highlight, Some(ColorRef::Palette { name: DEFAULT_HIGHLIGHT }));
     }
 
     #[test]

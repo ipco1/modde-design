@@ -4,7 +4,7 @@
 //! [`SpanStyle`], so the renderer can turn a block into one text layout without walking a nested tree.
 //! Two trees are equal when they look the same; [`RichText::normalized`] gives the one canonical form.
 
-use super::palette::ColorRef;
+use crate::color::ColorRef;
 use crate::{BoardId, Id};
 use serde::{Deserialize, Serialize};
 

@@ -42,7 +42,7 @@
 //! | Link | `[text](https://…)` |
 //! | Internal link | `[text](fc://board/12)`, `[text](fc://item/12/345)` (board, then item) |
 //! | Text colour, highlight | `[text]{color=red}`, `[text]{highlight=yellow}`, `[text]{color=red highlight=mint}` |
-//! | Colour values | a palette name, `#rrggbb` or `project-N` (see [`palette`]) |
+//! | Colour values | a palette name, `#rrggbb` or `project-<id>` (see [`crate::color::ColorRef::parse`]) |
 //! | Highlight shorthand | `==text==` (yellow) |
 //! | Mention | `@handle` after a space or at the start, or `@{Full Name}` anywhere |
 //! | Hashtag | `#tag` (needs a letter) after a space or at the start, or `#{two words}` |
@@ -54,13 +54,12 @@
 //!
 //! - [`edit`]: pure editing functions on (text, selection) → (text, selection) for the editor's shortcuts and
 //!   typing conversions (DR6.5), so they are tested without a UI.
-//! - [`palette`]: the shared colour palette (DR6.1) and the contrast rules.
+//! - [`crate::color::palette`]: the shared colour palette (DR6.1) and the contrast rules.
 //! - fc-app's `richtext` module: layout, painting and the editor widget.
 
 pub mod edit;
 pub mod inline;
 pub mod lines;
-pub mod palette;
 mod parse;
 mod serialize;
 mod tree;
@@ -200,7 +199,7 @@ mod tests {
     fn the_tree_serializes_to_json_for_agents_and_the_web_view() {
         let text = parse("**b** [x]{color=red}");
         let json = serde_json::to_string(&text).unwrap();
-        assert!(json.contains("\"color\":\"red\""), "{json}");
+        assert!(json.contains(r#""color":{"type":"palette","name":"red"}"#), "{json}");
         assert_eq!(serde_json::from_str::<RichText>(&json).unwrap(), text);
     }
 }

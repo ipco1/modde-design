@@ -9,7 +9,7 @@ use eframe::egui::{Color32, FontFamily, FontId, Stroke, TextFormat};
 use fc_core::Rgba;
 use fc_core::richtext::inline::{Run, RunRole};
 use fc_core::richtext::lines::LineKind;
-use fc_core::richtext::palette::{self, Theme};
+use fc_core::color::palette::{self, Theme};
 use fc_core::richtext::{CalloutTone, HeadingLevel, TextSize};
 use std::hash::{Hash, Hasher};
 

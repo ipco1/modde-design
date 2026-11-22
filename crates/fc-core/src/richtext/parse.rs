@@ -114,7 +114,7 @@ fn table(source: &str, infos: &[LineInfo], index: &mut usize, header: &LineInfo)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::richtext::palette::ColorRef;
+    use crate::color::ColorRef;
     use crate::richtext::tree::{Align, BulletMarker, CalloutTone, HeadingLevel, LinkTarget, SpanStyle, TextSize};
 
     fn first(source: &str) -> BlockKind {
