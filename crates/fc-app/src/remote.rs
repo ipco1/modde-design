@@ -90,12 +90,12 @@ pub fn poll(app: &mut FrankApp, ctx: &egui::Context) {
         if Instant::now() >= p.deadline {
             continue;
         }
-        let resp = handle(app, p.req);
+        let resp = handle(app, ctx, p.req);
         let _ = p.reply.send(resp);
     }
 }
 
-fn handle(app: &mut FrankApp, req: Request) -> Response {
+fn handle(app: &mut FrankApp, ctx: &egui::Context, req: Request) -> Response {
     match req {
         Request::Apply { command, agent } => {
             // An agent's command joins its turn's transaction; the journal closes the user's open
@@ -218,7 +218,7 @@ fn handle(app: &mut FrankApp, req: Request) -> Response {
                 app.sel.link = None;
                 Response::ok(status(app))
             }
-            ViewCommand::ViewSet(v) => match view_set(app, v) {
+            ViewCommand::ViewSet(v) => match view_set(app, ctx, v) {
                 Ok(()) => Response::ok(status(app)),
                 Err(e) => Response::err(e),
             },
@@ -243,8 +243,9 @@ fn missing(board: fc_core::BoardId) -> Response {
     Response::err(format!("board {board} does not exist"))
 }
 
-/// Zoom first, then center (centering depends on the zoom). `fit` runs on the next canvas frame.
-fn view_set(app: &mut FrankApp, v: ViewSet) -> Result<(), String> {
+/// Zoom first, then center (centering depends on the zoom). `fit` runs on the next canvas frame. The theme goes
+/// through `prefs::set_theme`, the same path as the theme button, so it is saved as the user's preference.
+fn view_set(app: &mut FrankApp, ctx: &egui::Context, v: ViewSet) -> Result<(), String> {
     if v.zoom.is_some_and(|z| !z.is_finite()) {
         return Err("zoom must be a finite number".into());
     }
@@ -267,12 +268,20 @@ fn view_set(app: &mut FrankApp, v: ViewSet) -> Result<(), String> {
     if let Some(s) = v.inspector {
         app.show_inspector = s;
     }
+    if let Some(theme) = v.theme {
+        crate::prefs::set_theme(ctx, theme);
+    }
     crate::canvas::apply_view_set(app, &v);
     Ok(())
 }
 
 fn status(app: &FrankApp) -> Status {
-    Status { current_board: app.current, selection: app.sel.items.clone(), zoom: app.canvas.cam.zoom }
+    Status {
+        current_board: app.current,
+        selection: app.sel.items.clone(),
+        zoom: app.canvas.cam.zoom,
+        theme: crate::theme::mode(),
+    }
 }
 
 #[cfg(unix)]
@@ -514,6 +523,28 @@ mod tests {
 
         drop(app);
         assert!(!fc_core::remote::socket_path(&dir).exists(), "socket removed on drop");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn view_set_switches_the_theme_and_the_status_reports_it() {
+        use fc_core::remote::ThemeMode;
+        let _mode = crate::theme::lock_mode_for_test();
+        let dir = temp_project("theme");
+        let ctx = egui::Context::default();
+        let mut app = FrankApp::new(Some(dir.clone()));
+        app.remote = Some(RemoteServer::start(&dir, ctx.clone()));
+
+        let dark = ViewSet { theme: Some(ThemeMode::Dark), ..Default::default() };
+        let status = result!(Status, ask(&mut app, &ctx, Request::View { view: ViewCommand::ViewSet(dark) }));
+        assert_eq!(status.theme, ThemeMode::Dark);
+        assert_eq!(crate::theme::bg_canvas(), crate::theme::DARK.bg_canvas, "the tokens follow");
+        assert!(ctx.global_style().visuals.dark_mode, "egui's style follows");
+
+        let light = ViewSet { theme: Some(ThemeMode::Light), ..Default::default() };
+        let status = result!(Status, ask(&mut app, &ctx, Request::View { view: ViewCommand::ViewSet(light) }));
+        assert_eq!(status.theme, ThemeMode::Light);
+        drop(app);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
