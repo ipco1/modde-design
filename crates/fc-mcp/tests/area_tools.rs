@@ -14,7 +14,8 @@ fn board_move_items_moves_a_note_into_a_child_board() {
     let note = session.create(board, json!({ "Note": { "text": "bones" } }));
     let before = session.item_count(board);
 
-    let outcome = session.ok("board_move_items", json!({ "from": board, "items": [note], "to": cellar }));
+    let at = json!({ "x": 0, "y": 0 });
+    let outcome = session.ok("board_move_items", json!({ "from": board, "items": [note], "to": cellar, "at": at }));
 
     assert_eq!(session.item_count(board), before - 1);
     let moved = outcome["items"][0].as_u64().unwrap();

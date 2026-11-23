@@ -64,6 +64,10 @@ const ALL_TOOLS: &[&str] = &[
     "page_read", "page_export", "page_open",
     // The people list (assignees, mentions).
     "people_add", "people_rename",
+    // Organisation: labels, the Unsorted tray, reactions, favourites.
+    "label_create", "label_update", "label_delete", "label_assign", "label_unassign", "label_pack_add",
+    "label_usage", "label_items", "tray_send", "tray_place", "tray_read", "reaction_set", "favourite_add",
+    "favourite_remove", "favourite_list",
 ];
 
 struct T {

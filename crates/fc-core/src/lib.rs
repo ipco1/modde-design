@@ -26,6 +26,7 @@ pub mod math;
 mod migrate;
 pub mod model;
 pub mod motion;
+pub mod organisation;
 pub mod origin;
 pub mod patch;
 pub mod people;
