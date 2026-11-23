@@ -146,6 +146,12 @@ It takes the same `mcpServers` block. Live mode needs Unix sockets, so on Window
 | `kanban_update`, `kanban_column_*` (add, update, delete, move), `kanban_ticket_*` (add, update, move, delete) | Edit a kanban |
 | `drawing_stroke_add`, `drawing_strokes_erase`, `drawing_update` | Draw, erase strokes, stick a drawing to a card |
 | `comment_add`, `comment_edit`, `comment_delete`, `comment_resolve` | Reply in a comment card, edit or delete your own message, resolve |
+| `template_list`, `template_read` | The template library: search and filter by category or origin (`system`, `user`); read a template's boards, cards (which are sample content) and guide steps |
+| `template_apply` | "Use template" in the library, the suggestions on an empty board, "Start from" in the new project dialog: the content lands on a board like a paste, sub-boards become boards inside it; `keeps_sample: false` leaves the sample cards out |
+| `template_save`, `template_update`, `template_delete` | Board settings "Save as template…" (with or without the boards inside, cards marked as sample or not); rename, recategorise or delete one of your templates in the library |
+| `template_suggestions_set` | "Don't suggest" under the template suggestions on an empty board |
+| `guide_create`, `guide_step_add`, `guide_step_update`, `guide_flip_all` | "New guide", a step's "Add a step", editing a step's front (your work) and back (the guide), the done check and the flip button, "Show every back" / "Show every front" |
+| `guide_read` | The guides on a board with every step's front and back, progress and the first step not done: the context to help with the user's current step |
 | `workspace_tree` | Look at the sidebar |
 | `board_read` | Open a board and look at it: items, links, walls, breadcrumb |
 | `board_search` | Sidebar search |

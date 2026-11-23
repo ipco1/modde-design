@@ -84,7 +84,8 @@ Status comes from reading the code, not from running the app.
 ### DR1 Projects and entering Draft
 - [x] **DR1.1 Create a project** (P0 · M+S): name; description and cover through `project_update` (F1); new project
   dialog with name, description, status and cover, from the sidebar "+" and the dashboard (A1)
-  - [~] DR1.1.1 Create from a template: hook only in `dashboard::create_project` (needs DR9)
+  - [x] DR1.1.1 Create from a template: "Start from" in the new project dialog applies the template to the new root
+    board in the same undo step; agents chain `project_create` + `template_apply` (R4)
   - [x] DR1.1.2 An agent creates a project (`project_create`); [ ] behind a permission (DR16.6)
 - [x] **DR1.2 Reopen a project where you left it** (P0 · New): last project, last board per project and camera per
   board for the local person in `view-state.json`, restored at startup and when a project opens; `view_state_read`
@@ -138,7 +139,7 @@ Status comes from reading the code, not from running the app.
   - [x] DR2.6.2 Grid: show or hide (P0), cell size (P1) (S)
   - [x] DR2.6.3 Snap to grid per board (P1, S)
   - [x] DR2.6.4 Start zoom for a new board (P2, S): replaces the fit on the board's first visit in a session
-- [ ] **DR2.7 Turn a board into a template** (P1 · M+S): see DR9.3. Disabled "Save as template" in the settings
+- [x] **DR2.7 Turn a board into a template** (P1 · M+S): see DR9.3. "Save as template…" in the board settings (R4)
 
 ### DR3 Canvas
 - [x] **DR3.1 Infinite canvas** (P0 · M+S), negative coordinates too; camera is local to each user
@@ -523,22 +524,32 @@ Status comes from reading the code, not from running the app.
 - [ ] **DR8.6 Task states** (P2 · S): to-dos can use kanban states
 
 ### DR9 Templates and guides
-- [ ] **DR9.1 Template library** (P1 · M+S): system templates by category (mood board, creative brief, project plan,
-  storyboard, lean canvas, character profile, weekly plan…)
-  - [ ] DR9.1.1 Search and filter by category
-  - [ ] DR9.1.2 Live preview on the empty board before confirming (M)
-  - [ ] DR9.1.3 Keep or clear the sample content (M+S)
-  - [ ] DR9.1.4 Suggest templates when creating a board; a setting turns it off (M)
-- [ ] **DR9.2 Templates are data** (P1 · New): a serialised board with sample items marked; applied like a paste
-- [ ] **DR9.3 Save as template** (P1 · M+S): private or team; with or without sub-boards
-- [ ] **DR9.4 Step-by-step guides (Tactics)** (P2 · S)
-  - [ ] DR9.4.1 Front: title, subtitle, content, image
-  - [ ] DR9.4.2 Back: why it matters, how, questions, weak and strong examples, exercise
-  - [ ] DR9.4.3 Flip one card, or show every back
-  - [ ] DR9.4.4 Grid view or one step at a time
-  - [ ] DR9.4.5 Progress (New)
-  - [ ] DR9.4.6 Your own guides, shareable
-  - [ ] DR9.4.7 Context for agents over MCP (DR16)
+- [~] **DR9.1 Template library** (P1 · M+S): window from the board background menu "Templates…" and the
+  suggestions' "More templates…"; 8 invented system templates (mood board, creative brief, storyboard, project plan,
+  character profile, weekly plan, the v3 sample board "The Manor", the three-act guide) in 7 categories, plus "My
+  templates"; `template_list`, `template_read` (R4). [ ] lean canvas and more of Milanote's catalogue; real copy
+  - [x] DR9.1.1 Search and filter by category (and by origin: system or mine)
+  - [x] DR9.1.2 Live preview on the empty board before confirming: the template's cards drawn faded through the real
+    cards, camera fitted, nothing applied until "Use template" (`canvas/template_preview.rs`)
+  - [x] DR9.1.3 Keep or clear the sample content: sample marks per item; clearing keeps walls, headings and help
+    notes (`keeps_sample`)
+  - [~] DR9.1.4 Suggest templates on an empty board (bottom right, four fixed suggestions, close for this board, "Don't
+    suggest" = `template_suggestions_set`, stored in the workspace). [ ] suggestions by the board's name; the
+    setting in a preferences screen (DR18)
+- [x] **DR9.2 Templates are data** (P1 · New): `TemplateContent` (boards, colours, fonts, labels, sample marks),
+  applied like a paste with fresh ids and every reference rewritten (`templates/place.rs`); user templates live in
+  `workspace.json`, shared between undo snapshots
+- [~] **DR9.3 Save as template** (P1 · M+S): private; with or without sub-boards; cards marked as sample or not;
+  rename and delete in the library (`template_save`, `template_update`, `template_delete`). [ ] team (DR10)
+- [x] **DR9.4 Step-by-step guides (Tactics)** (P2 · S): `ItemKind::GuideStep`, `Command::Guide` (R4)
+  - [x] DR9.4.1 Front: title, subtitle, content (rich text), image (from the board's images)
+  - [x] DR9.4.2 Back: why it matters, how, questions, weak and strong examples, exercise
+  - [x] DR9.4.3 Flip one card (its button), or show every back (`guide_flip_all`, inspector)
+  - [x] DR9.4.4 Grid view (the board) or one step at a time (step view window, previous / next)
+  - [x] DR9.4.5 Progress: done check per step; "2 of 5 done" on the hovered or selected step and in the step view
+  - [~] DR9.4.6 Your own guides ("New guide", "Add a step", `guide_create`); shared as a saved template inside the
+    project folder. [ ] sharing with other people (DR10)
+  - [x] DR9.4.7 Context for agents over MCP: `guide_read` (steps, backs, progress, current step), `template_read`
 
 ### DR10 Collaboration
 Our approach (proposal): self-hosted first. `fc-server` holds the document, applies everyone's Commands in one

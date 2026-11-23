@@ -47,6 +47,8 @@ const SECTION_GAP: f32 = 10.0;
 const BACK_FONT: f32 = 13.0;
 /// Controls smaller than this on screen (points) take no clicks.
 const MIN_CONTROL_PX: f32 = 10.0;
+/// Board items the inspector's image list looks through, so a 1 000-card board stays cheap to inspect.
+const MAX_IMAGE_SCAN: usize = 2_000;
 
 /// Parts edited in place (`Field::Part`): the step's title and subtitle.
 pub const TITLE_PART: Part = Part { id: 0, aspect: 0 };
@@ -233,10 +235,7 @@ impl Card for GuideStepCard {
         is_changed |= text_row(ui, "Title", &step.front.title, &mut update.title, false);
         is_changed |= text_row(ui, "Subtitle", &step.front.subtitle, &mut update.subtitle, false);
         is_changed |= text_row(ui, "My work", &step.front.content, &mut update.content, true);
-        if step.front.image.is_some() && ui.button("Remove image").clicked() {
-            update.image = Some(None);
-            is_changed = true;
-        }
+        is_changed |= image_row(ui, app, step, &mut update);
         ui.collapsing("The guide (back)", |ui| {
             let back = &step.back;
             is_changed |= text_row(ui, "Why it matters", &back.why, &mut update.why, true);
@@ -281,6 +280,37 @@ fn text_row(ui: &mut egui::Ui, label: &str, current: &str, out: &mut Option<Stri
         *out = Some(text);
     }
     is_changed
+}
+
+/// The front's image: none, or one of the images on the board (drop or import it first). Sets `update.image` and
+/// returns true when the user picked another one.
+// ponytail: only images already on the board are offered; an upload button comes with the image picker work.
+fn image_row(ui: &mut egui::Ui, app: &FrankApp, step: &GuideStep, update: &mut GuideStepUpdate) -> bool {
+    let mut images: Vec<(&str, &str)> = Vec::new();
+    for item in app.doc.items.iter().take(MAX_IMAGE_SCAN) {
+        if let ItemKind::Media { asset, media: MediaKind::Image | MediaKind::Gif } = &item.kind
+            && !images.iter().any(|(known, _)| known == asset)
+        {
+            images.push((asset.as_str(), item.name.as_str()));
+        }
+    }
+    let mut chosen = step.front.image.clone();
+    let shown = chosen
+        .as_deref()
+        .and_then(|asset| images.iter().find(|(known, _)| *known == asset).map(|(_, name)| *name))
+        .unwrap_or(if chosen.is_some() { "Image" } else { "None" });
+    ui.label(egui::RichText::new("Image").color(theme::TEXT_2));
+    egui::ComboBox::from_id_salt(("fc-guide-image", step.guide.0, step.number)).selected_text(shown).show_ui(ui, |ui| {
+        ui.selectable_value(&mut chosen, None, "None");
+        for (asset, name) in &images {
+            ui.selectable_value(&mut chosen, Some((*asset).to_owned()), *name);
+        }
+    });
+    if chosen == step.front.image {
+        return false;
+    }
+    update.image = Some(chosen);
+    true
 }
 
 fn flip_all(board: BoardId, step: &GuideStep, is_flipped: bool) -> Command {
