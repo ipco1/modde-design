@@ -2,6 +2,7 @@
 //! path of one image card; open or unstack one image stack; stack several images.
 
 use super::cards::media::CAPTION_PART;
+use super::menu::{divider, entry};
 use super::{Field, emit};
 use crate::app::FrankApp;
 use crate::image_viewer;
@@ -23,49 +24,56 @@ pub fn section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
             _ => {}
         }
     }
-    if can_stack(app) && ui.button("Stack images").clicked() {
-        let items = app.sel.items.clone();
-        if let Ok(outcome) = app.dispatch(Command::ImageStackCreate(ImageStackCreate { board: app.current, items })) {
-            app.sel.items = outcome.items;
-        }
+    if can_stack(app) && entry(ui, "Stack images", "") {
+        stack_selection(app);
         ui.close();
     }
     ControlFlow::Continue(())
 }
 
+/// Stacks the selected images into one image stack and selects it (MCP `image_stack_create`).
+pub fn stack_selection(app: &mut FrankApp) {
+    let items = app.sel.items.clone();
+    if let Ok(outcome) = app.dispatch(Command::ImageStackCreate(ImageStackCreate { board: app.current, items })) {
+        app.sel.items = outcome.items;
+    }
+}
+
 fn media_entries(app: &mut FrankApp, ui: &mut egui::Ui, id: Id, media: MediaKind, has_no_caption: bool) {
-    if ui.button("View large").clicked() {
+    divider(ui);
+    if entry(ui, "View large", "") {
         image_viewer::open(app, id);
         ui.close();
     }
-    if media != MediaKind::Video && ui.button("Crop…").clicked() {
+    if media != MediaKind::Video && entry(ui, "Crop…", "") {
         image_viewer::open_crop(app, id);
         ui.close();
     }
-    if has_no_caption && ui.button("Add caption").clicked() {
+    if has_no_caption && entry(ui, "Add caption", "") {
         app.canvas.start_editing(id, Field::Part(CAPTION_PART));
         ui.close();
     }
-    if ui.button("Replace…").clicked() {
+    if entry(ui, "Replace…", "") {
         ui.close();
         image_viewer::replace(app, id);
     }
-    if ui.button("Download original…").clicked() {
+    if entry(ui, "Download original…", "") {
         ui.close();
         image_viewer::download(app, id);
     }
-    if ui.button("Copy file path").clicked() {
+    if entry(ui, "Copy file path", "") {
         image_viewer::copy_path(app, ui.ctx(), id);
         ui.close();
     }
 }
 
 fn stack_entries(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
-    if ui.button("Open gallery").clicked() {
+    divider(ui);
+    if entry(ui, "Open gallery", "") {
         image_viewer::open(app, id);
         ui.close();
     }
-    if ui.button("Unstack").clicked() {
+    if entry(ui, "Unstack", "") {
         let board = app.current;
         emit(app, Command::ImageStackSplit(ImageStackSplit { board, item: id }));
         ui.close();
@@ -73,7 +81,7 @@ fn stack_entries(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
 }
 
 /// Two or more selected items, all images, GIFs or stacks. One pass over the board's items.
-fn can_stack(app: &FrankApp) -> bool {
+pub fn can_stack(app: &FrankApp) -> bool {
     if app.sel.items.len() < 2 {
         return false;
     }

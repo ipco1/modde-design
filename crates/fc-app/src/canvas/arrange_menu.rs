@@ -5,58 +5,88 @@
 //! Every entry emits one `Command::Arrange` (one undo step). Locked items are left out of the selection the entries
 //! act on, so a mixed selection still arranges its unlocked items.
 
+use super::menu::{divider, entry, entry_if, submenu, toggle_entry};
 use super::{Field, emit};
 use crate::app::FrankApp;
+use crate::icons::Icon;
 use eframe::egui;
 use fc_core::arrange::{
-    AlignEdge, ArrangeCommand, Axis, ConnectPattern, ConvertTarget, ItemsAlign, ItemsConnect, ItemsConvert,
-    ItemsDisconnect, ItemsDistribute, ItemsLayout, ItemsMakeRoom, ItemsSwap, ItemsWrap, LayoutShape, RoomDirection,
-    SequenceOrder, convert, layout::MAX_COLUMNS,
+    AlignEdge, ArrangeCommand, Axis, ConnectPattern, ConvertTarget, DEFAULT_GAP, ItemsAlign, ItemsConnect,
+    ItemsConvert, ItemsDisconnect, ItemsDistribute, ItemsLayout, ItemsMakeRoom, ItemsSwap, ItemsWrap, LayoutShape,
+    RoomDirection, SequenceOrder, convert, layout::MAX_COLUMNS,
 };
-use fc_core::{Command, Id, ItemKind, V2};
+use fc_core::{BoardId, Command, Id, ItemKind, V2};
 use std::collections::HashSet;
 use std::ops::ControlFlow;
 
 /// Growth smaller than this doesn't make room, so measuring noise doesn't send commands (world units).
 const MIN_GROWTH: f32 = 0.5;
-/// Where the Layout submenu remembers the column count the user picked (egui memory, this session).
-const COLUMNS_MEMORY: &str = "fc-arrange-layout-columns";
+/// Where the layout choices remember the columns and spacing the user picked (egui memory, this session).
+const LAYOUT_MEMORY: &str = "fc-arrange-layout-settings";
+/// Largest spacing the layout field offers (world units).
+pub const MAX_SPACING: f32 = 400.0;
 
-const ALIGN_ENTRIES: [(&str, AlignEdge); 6] = [
-    ("Left", AlignEdge::Left),
-    ("Centre", AlignEdge::Center),
-    ("Right", AlignEdge::Right),
-    ("Top", AlignEdge::Top),
-    ("Middle", AlignEdge::Middle),
-    ("Bottom", AlignEdge::Bottom),
+/// One arrange choice: what the menu row and the inspector's icon button say, and what it does.
+pub struct Choice<T> {
+    pub label: &'static str,
+    pub icon: Icon,
+    pub value: T,
+}
+
+const fn choice<T>(label: &'static str, icon: Icon, value: T) -> Choice<T> {
+    Choice { label, icon, value }
+}
+
+/// Align (DR4.10), in the order of the kit's icon row.
+pub const ALIGN_CHOICES: [Choice<AlignEdge>; 6] = [
+    choice("Left", Icon::AlignLeft, AlignEdge::Left),
+    choice("Centre", Icon::AlignCenterHorizontal, AlignEdge::Center),
+    choice("Right", Icon::AlignRight, AlignEdge::Right),
+    choice("Top", Icon::AlignTop, AlignEdge::Top),
+    choice("Middle", Icon::AlignCenterVertical, AlignEdge::Middle),
+    choice("Bottom", Icon::AlignBottom, AlignEdge::Bottom),
 ];
 
-const LAYOUT_ENTRIES: [(&str, LayoutShape); 5] = [
-    ("Row", LayoutShape::Row),
-    ("Stack", LayoutShape::Stack),
-    ("Grid", LayoutShape::Grid),
-    ("Masonry", LayoutShape::Masonry),
-    ("Orbit around the first selected", LayoutShape::Orbit),
+/// Distribute (DR4.10): even gaps along one axis, for three or more items.
+pub const DISTRIBUTE_CHOICES: [Choice<Axis>; 2] = [
+    choice("Distribute horizontally", Icon::ArrowsOutLineHorizontal, Axis::Horizontal),
+    choice("Distribute vertically", Icon::ArrowsOutLineVertical, Axis::Vertical),
 ];
 
-/// The selected items each entry can act on, read once per menu frame.
-struct Targets {
+/// Layouts (DR4.11).
+pub const LAYOUT_CHOICES: [Choice<LayoutShape>; 5] = [
+    choice("Row", Icon::Columns, LayoutShape::Row),
+    choice("Stack", Icon::Rows, LayoutShape::Stack),
+    choice("Grid", Icon::GridFour, LayoutShape::Grid),
+    choice("Masonry", Icon::Layout, LayoutShape::Masonry),
+    choice("Orbit around the first selected", Icon::CirclesThree, LayoutShape::Orbit),
+];
+
+/// Connect patterns (DR4.15) and the fewest items each needs.
+pub const CONNECT_CHOICES: [(Choice<ConnectPattern>, usize); 3] = [
+    (choice("Chain", Icon::Path, ConnectPattern::Chain), 2),
+    (choice("Star from the first selected", Icon::Graph, ConnectPattern::Star), 2),
+    (choice("Cycle", Icon::ArrowsClockwise, ConnectPattern::Cycle), 3),
+];
+
+/// The selected items each entry can act on, read once per frame by the menu and the inspector.
+pub struct Targets {
     /// Unlocked, in selection order.
-    unlocked: Vec<Id>,
+    pub unlocked: Vec<Id>,
     /// Unlocked and not stacked in a wall: what align, distribute and layouts move.
-    free: Vec<Id>,
+    pub free: Vec<Id>,
     /// Unlocked and not walls: what can go into a wall.
-    cards: Vec<Id>,
+    pub cards: Vec<Id>,
     /// Every selected item, locked or not: connecting doesn't move anything.
-    all: Vec<Id>,
-    has_links: bool,
-    converts_to: Vec<ConvertTarget>,
+    pub all: Vec<Id>,
+    pub has_links: bool,
+    pub converts_to: Vec<ConvertTarget>,
     /// A single long note: the menu suggests turning it into a page (DR5.1.3).
-    is_long_note: bool,
+    pub is_long_note: bool,
 }
 
 impl Targets {
-    fn of(app: &FrankApp) -> Targets {
+    pub fn of(app: &FrankApp) -> Targets {
         let index: std::collections::HashMap<Id, usize> =
             app.doc.items.iter().enumerate().map(|(at, item)| (item.id, at)).collect();
         let selected: Vec<&fc_core::Item> =
@@ -81,21 +111,111 @@ impl Targets {
             is_long_note,
         }
     }
+
+    /// Align and layouts need two free items.
+    pub fn can_line_up(&self) -> bool {
+        self.free.len() >= 2
+    }
+
+    pub fn can_distribute(&self) -> bool {
+        self.free.len() >= 3
+    }
+
+    pub fn can_swap(&self) -> bool {
+        self.unlocked.len() == 2
+    }
+
+    pub fn can_wrap(&self) -> bool {
+        !self.cards.is_empty()
+    }
+
+    pub fn can_connect(&self, minimum: usize) -> bool {
+        self.all.len() >= minimum
+    }
+
+    pub fn align(&self, board: BoardId, edge: AlignEdge) -> ArrangeCommand {
+        ArrangeCommand::Align(ItemsAlign { board, items: self.free.clone(), edge })
+    }
+
+    pub fn distribute(&self, board: BoardId, axis: Axis) -> ArrangeCommand {
+        ArrangeCommand::Distribute(ItemsDistribute { board, items: self.free.clone(), axis })
+    }
+
+    pub fn swap(&self, board: BoardId) -> ArrangeCommand {
+        ArrangeCommand::Swap(ItemsSwap { board, items: self.unlocked.clone() })
+    }
+
+    pub fn connect(&self, board: BoardId, pattern: ConnectPattern) -> ArrangeCommand {
+        let items = self.all.clone();
+        ArrangeCommand::Connect(ItemsConnect { board, items, pattern, order: SequenceOrder::Position, center: None })
+    }
+
+    pub fn disconnect(&self, board: BoardId) -> ArrangeCommand {
+        ArrangeCommand::Disconnect(ItemsDisconnect { board, items: self.all.clone() })
+    }
+
+    /// A layout with the column count and spacing remembered this session (`layout_settings`).
+    pub fn layout(&self, board: BoardId, shape: LayoutShape, settings: LayoutSettings) -> ArrangeCommand {
+        // Orbit circles the first selected item, so it keeps the selection's order.
+        let order = if shape == LayoutShape::Orbit { SequenceOrder::List } else { SequenceOrder::Position };
+        ArrangeCommand::Layout(ItemsLayout {
+            board,
+            items: self.free.clone(),
+            shape,
+            gap: settings.spacing,
+            columns: settings.columns,
+            column_width: None,
+            center: self.free.first().copied(),
+            order,
+        })
+    }
+}
+
+/// What the layout choices use besides the shape: picked in the inspector or the Layout submenu, remembered in
+/// egui memory for the session (view state, not saved). `None` is the default.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LayoutSettings {
+    /// Columns for Grid and Masonry; `None` is Auto (about the square root of the count).
+    pub columns: Option<u32>,
+    /// Gap between items (world units); `None` is `DEFAULT_GAP`.
+    pub spacing: Option<f32>,
+}
+
+/// The layout settings remembered this session.
+pub fn layout_settings(ctx: &egui::Context) -> LayoutSettings {
+    ctx.data(|data| data.get_temp(egui::Id::unique(LAYOUT_MEMORY))).unwrap_or_default()
+}
+
+pub fn set_layout_settings(ctx: &egui::Context, settings: LayoutSettings) {
+    ctx.data_mut(|data| data.insert_temp(egui::Id::unique(LAYOUT_MEMORY), settings));
+}
+
+/// A number field for the columns: 0 reads "Auto".
+pub fn columns_field(count: &mut u32) -> egui::DragValue<'_> {
+    egui::DragValue::new(count)
+        .range(0..=MAX_COLUMNS)
+        .custom_formatter(|value, _| if value < 1.0 { "Auto".to_owned() } else { format!("{value}") })
+}
+
+/// The spacing shown when none was picked.
+pub fn shown_spacing(settings: LayoutSettings) -> f32 {
+    settings.spacing.unwrap_or(DEFAULT_GAP)
 }
 
 /// The context menu section: Arrange, Connect and Convert submenus. Listed in `menu::SELECTION_SECTIONS`.
 pub fn section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
     let targets = Targets::of(app);
-    if targets.is_long_note && ui.button("Turn this long note into a page").clicked() {
+    divider(ui);
+    if targets.is_long_note && entry(ui, "Turn this long note into a page", "") {
         convert_to(app, &targets, ConvertTarget::Page);
         ui.close();
     }
-    ui.menu_button("Arrange", |ui| arrange_menu(app, ui, &targets));
+    submenu(ui, "Arrange", true, |ui| arrange_menu(app, ui, &targets));
     if targets.all.len() >= 2 || targets.has_links {
-        ui.menu_button("Connect", |ui| connect_menu(app, ui, &targets));
+        submenu(ui, "Connect", true, |ui| connect_menu(app, ui, &targets));
     }
     if !targets.converts_to.is_empty() {
-        ui.menu_button("Convert to", |ui| convert_menu(app, ui, &targets));
+        submenu(ui, "Convert to", true, |ui| convert_menu(app, ui, &targets));
     }
     ControlFlow::Continue(())
 }
@@ -133,72 +253,52 @@ fn make_room(app: &mut FrankApp, item: Id, direction: RoomDirection) {
 
 fn arrange_menu(app: &mut FrankApp, ui: &mut egui::Ui, targets: &Targets) {
     let board = app.current;
-    let can_line_up = targets.free.len() >= 2;
-    ui.add_enabled_ui(can_line_up, |ui| {
-        ui.menu_button("Align", |ui| {
-            for (label, edge) in ALIGN_ENTRIES {
-                let align = ItemsAlign { board, items: targets.free.clone(), edge };
-                command_button(app, ui, label, true, ArrangeCommand::Align(align));
-            }
-        });
+    let can_line_up = targets.can_line_up();
+    submenu(ui, "Align", can_line_up, |ui| {
+        for align in &ALIGN_CHOICES {
+            command_entry(app, ui, align.label, true, targets.align(board, align.value));
+        }
     });
-    for (label, axis) in [("Distribute horizontally", Axis::Horizontal), ("Distribute vertically", Axis::Vertical)] {
-        let distribute = ItemsDistribute { board, items: targets.free.clone(), axis };
-        command_button(app, ui, label, targets.free.len() >= 3, ArrangeCommand::Distribute(distribute));
+    for distribute in &DISTRIBUTE_CHOICES {
+        let command = targets.distribute(board, distribute.value);
+        command_entry(app, ui, distribute.label, targets.can_distribute(), command);
     }
-    ui.add_enabled_ui(can_line_up, |ui| {
-        ui.menu_button("Layout", |ui| {
-            let columns = column_choice(ui);
-            for (label, shape) in LAYOUT_ENTRIES {
-                let layout = layout(board, targets, shape, columns);
-                command_button(app, ui, label, true, ArrangeCommand::Layout(layout));
-            }
-        });
+    submenu(ui, "Layout", can_line_up, |ui| {
+        let settings = column_choice(ui);
+        for layout in &LAYOUT_CHOICES {
+            command_entry(app, ui, layout.label, true, targets.layout(board, layout.value, settings));
+        }
     });
-    let swap = ItemsSwap { board, items: targets.unlocked.clone() };
-    command_button(app, ui, "Swap", targets.unlocked.len() == 2, ArrangeCommand::Swap(swap));
-    if ui.add_enabled(!targets.cards.is_empty(), egui::Button::new("Wrap in wall")).clicked() {
+    command_entry(app, ui, "Swap", targets.can_swap(), targets.swap(board));
+    if entry_if(ui, targets.can_wrap(), "Wrap in wall", "", "") {
         wrap(app, targets);
         ui.close();
     }
-    ui.separator();
+    divider(ui);
     // The preference lives with the view preferences (session only, `view_set avoids_overlaps` over MCP).
-    ui.checkbox(&mut app.canvas.view.prefs.avoids_overlaps, "Avoid overlaps");
-}
-
-/// The Layout submenu's column field, for grid and masonry: `None` is Auto (about the square root of the count).
-// ponytail: a plain number field at the top of the submenu (my call); the spec only says "N columns".
-fn column_choice(ui: &mut egui::Ui) -> Option<u32> {
-    let memory = egui::Id::unique(COLUMNS_MEMORY);
-    let mut count: u32 = ui.data(|data| data.get_temp(memory)).unwrap_or(0);
-    ui.horizontal(|ui| {
-        ui.label("Columns");
-        let field = egui::DragValue::new(&mut count)
-            .range(0..=MAX_COLUMNS)
-            .custom_formatter(|value, _| if value < 1.0 { "Auto".to_owned() } else { format!("{value}") });
-        ui.add(field).on_hover_text("Columns for Grid and Masonry; 0 is Auto");
-    });
-    ui.data_mut(|data| data.insert_temp(memory, count));
-    if count == 0 { None } else { Some(count) }
-}
-
-fn layout(board: fc_core::BoardId, targets: &Targets, shape: LayoutShape, columns: Option<u32>) -> ItemsLayout {
-    // Orbit circles the first selected item, so it keeps the selection's order.
-    let order = if shape == LayoutShape::Orbit { SequenceOrder::List } else { SequenceOrder::Position };
-    ItemsLayout {
-        board,
-        items: targets.free.clone(),
-        shape,
-        gap: None,
-        columns,
-        column_width: None,
-        center: targets.free.first().copied(),
-        order,
+    let prefs = &mut app.canvas.view.prefs;
+    if toggle_entry(ui, prefs.avoids_overlaps, "Avoid overlaps") {
+        prefs.avoids_overlaps = !prefs.avoids_overlaps;
     }
 }
 
+/// The Layout submenu's column field, for grid and masonry. Returns the settings with the count picked.
+// ponytail: a plain number field at the top of the submenu (my call); the spec only says "N columns".
+fn column_choice(ui: &mut egui::Ui) -> LayoutSettings {
+    let mut settings = layout_settings(ui.ctx());
+    let mut count = settings.columns.unwrap_or(0);
+    ui.horizontal(|ui| {
+        ui.add_space(8.0);
+        ui.label("Columns");
+        ui.add(columns_field(&mut count)).on_hover_text("Columns for Grid and Masonry; 0 is Auto");
+    });
+    settings.columns = if count == 0 { None } else { Some(count) };
+    set_layout_settings(ui.ctx(), settings);
+    settings
+}
+
 /// Wraps the cards in a new wall, selects it and starts editing its title.
-fn wrap(app: &mut FrankApp, targets: &Targets) {
+pub fn wrap(app: &mut FrankApp, targets: &Targets) {
     let wrap = ItemsWrap { board: app.current, items: targets.cards.clone(), title: None };
     let Ok(outcome) = app.dispatch(Command::Arrange(ArrangeCommand::Wrap(wrap))) else { return };
     if let Some(wall) = outcome.items.first() {
@@ -209,25 +309,18 @@ fn wrap(app: &mut FrankApp, targets: &Targets) {
 
 fn connect_menu(app: &mut FrankApp, ui: &mut egui::Ui, targets: &Targets) {
     let board = app.current;
-    let patterns = [
-        ("Chain", ConnectPattern::Chain, 2),
-        ("Star from the first selected", ConnectPattern::Star, 2),
-        ("Cycle", ConnectPattern::Cycle, 3),
-    ];
-    for (label, pattern, minimum) in patterns {
-        let items = targets.all.clone();
-        let connect = ItemsConnect { board, items, pattern, order: SequenceOrder::Position, center: None };
-        command_button(app, ui, label, targets.all.len() >= minimum, ArrangeCommand::Connect(connect));
+    for (connect, minimum) in &CONNECT_CHOICES {
+        let command = targets.connect(board, connect.value);
+        command_entry(app, ui, connect.label, targets.can_connect(*minimum), command);
     }
-    let disconnect = ItemsDisconnect { board, items: targets.all.clone() };
-    command_button(app, ui, "Disconnect", targets.has_links, ArrangeCommand::Disconnect(disconnect));
+    command_entry(app, ui, "Disconnect", targets.has_links, targets.disconnect(board));
 }
 
 fn convert_menu(app: &mut FrankApp, ui: &mut egui::Ui, targets: &Targets) {
     let first = targets.unlocked.first().and_then(|id| app.doc.item(*id));
     let is_todo = first.is_some_and(|item| matches!(item.kind, ItemKind::Todo(_)));
     for target in targets.converts_to.clone() {
-        if ui.button(convert_label(target, is_todo)).clicked() {
+        if entry(ui, convert_label(target, is_todo), "") {
             convert_to(app, targets, target);
             ui.close();
         }
@@ -263,9 +356,9 @@ fn convert_items(app: &mut FrankApp, items: Vec<Id>, to: ConvertTarget) {
     }
 }
 
-/// A button that emits `command` and closes the menu; greyed out unless `is_enabled`.
-fn command_button(app: &mut FrankApp, ui: &mut egui::Ui, label: &str, is_enabled: bool, command: ArrangeCommand) {
-    if ui.add_enabled(is_enabled, egui::Button::new(label)).clicked() {
+/// An entry that emits `command` and closes the menu; greyed out unless `is_enabled`.
+fn command_entry(app: &mut FrankApp, ui: &mut egui::Ui, label: &str, is_enabled: bool, command: ArrangeCommand) {
+    if entry_if(ui, is_enabled, label, "", "") {
         emit(app, Command::Arrange(command));
         ui.close();
     }
