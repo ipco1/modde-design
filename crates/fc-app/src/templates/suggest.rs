@@ -20,8 +20,10 @@ const SUGGESTED: [SystemTemplate; 4] = [
 ];
 /// The close button's icon (points).
 const CLOSE_ICON: f32 = 16.0;
-/// Gap between the bar and the canvas's bottom-right corner (points), clear of the minimap and scrollbars.
-const CORNER_GAP: f32 = 24.0;
+/// Gap between the bar and the canvas's right edge, and between the bar and the bottom edge, which leaves room
+/// for the zoom controls under it (points).
+const RIGHT_GAP: f32 = 24.0;
+const BOTTOM_GAP: f32 = 80.0;
 
 /// What the user did in the bar this frame.
 enum Request {
@@ -37,8 +39,10 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
         return;
     }
     let mut request = Request::None;
-    let anchor = app.canvas.rect.right_bottom() - vec2(CORNER_GAP, CORNER_GAP);
-    egui::Area::new(egui::Id::unique("fc-template-suggestions")).pivot(Align2::RIGHT_BOTTOM).fixed_pos(anchor).show(ctx, |ui| {
+    let anchor = app.canvas.rect.right_bottom() - vec2(RIGHT_GAP, BOTTOM_GAP);
+    let id = egui::Id::unique("fc-template-suggestions");
+    let area = egui::Area::new(id).pivot(Align2::RIGHT_BOTTOM).fixed_pos(anchor);
+    area.show(ctx, |ui| {
         theme::island_frame().show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(RichText::new("Start from a template").font(theme::medium(13.0)).color(theme::TEXT));
@@ -79,7 +83,7 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
 }
 
 /// On an empty board, with suggestions on, not closed for this board, and nothing else covering the canvas.
-fn is_shown(app: &FrankApp) -> bool {
+pub(super) fn is_shown(app: &FrankApp) -> bool {
     let state = &app.templates_ui;
     app.ws.templates.suggests_templates
         && app.doc.items.is_empty()

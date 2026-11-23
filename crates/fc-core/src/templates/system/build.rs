@@ -18,6 +18,8 @@ pub const ROW_TOP: f32 = 96.0;
 /// Font size of a template's heading (world units).
 const HEADING_FONT: f32 = 40.0;
 const HEADING_HEIGHT: f32 = 56.0;
+/// Average width of a heading character, as a share of the font size (Inter semibold).
+const HEADING_CHAR_WIDTH: f32 = 0.55;
 /// Height of a card stacked in a wall when its content doesn't decide it; notes grow to fit their text.
 pub const CARD_HEIGHT: f32 = 80.0;
 
@@ -42,9 +44,11 @@ impl BoardBuilder {
         BoardBuilder { id, name: name.to_owned(), doc: Document::default(), samples: Vec::new() }
     }
 
-    /// The board's title, top-left at `(left, 0)`.
-    pub fn heading(&mut self, text: &str, left: f32, width: f32) -> Id {
+    /// The board's title, top-left at `(left, 0)`. A text card hugs its text around its center, so the box is
+    /// about the text's width and the title starts at `left`.
+    pub fn heading(&mut self, text: &str, left: f32) -> Id {
         let kind = ItemKind::Text { text: text.to_owned(), font_size: HEADING_FONT };
+        let width = text.chars().count() as f32 * HEADING_FONT * HEADING_CHAR_WIDTH;
         let center = v2(left + width * 0.5, HEADING_HEIGHT * 0.5);
         self.doc.add_item(kind, center, v2(width, HEADING_HEIGHT))
     }

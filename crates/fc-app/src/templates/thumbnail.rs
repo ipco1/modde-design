@@ -35,7 +35,9 @@ fn look(kind: &ItemKind) -> (Color32, Stroke) {
     match kind {
         ItemKind::Wall { .. } => (theme::WALL_BG, Stroke::new(1.0, theme::LINE)),
         ItemKind::Text { .. } => (theme::TEXT_3, Stroke::NONE),
-        ItemKind::BoardRef { .. } | ItemKind::BoardShortcut { .. } => (theme::SECTION_BG, Stroke::new(1.0, theme::LINE_2)),
+        ItemKind::BoardRef { .. } | ItemKind::BoardShortcut { .. } => {
+            (theme::SECTION_BG, Stroke::new(1.0, theme::LINE_2))
+        }
         ItemKind::GuideStep(_) => (Color32::WHITE, Stroke::new(1.0, theme::ACCENT)),
         _ => (Color32::WHITE, Stroke::new(1.0, theme::LINE)),
     }

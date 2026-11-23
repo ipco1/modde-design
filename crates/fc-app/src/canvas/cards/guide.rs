@@ -13,7 +13,7 @@ use crate::icons::Icon;
 use crate::media::MediaFrame;
 use crate::richtext::look::Weight;
 use crate::theme;
-use eframe::egui::{self, Color32, CursorIcon, FontId, Rect, Sense, Vec2, epaint, pos2, vec2};
+use eframe::egui::{self, Color32, CursorIcon, FontId, Pos2, Rect, Sense, Vec2, epaint, pos2, vec2};
 use eframe::egui::text::{LayoutJob, TextWrapping};
 use fc_core::kinds::guide::{self, GuideCommand, GuideCreate, GuideFlipAll, GuideStepAdd, GuideStepUpdate, StepContent};
 use fc_core::kinds::{GuideStep, StepFront};
@@ -52,8 +52,8 @@ const MIN_CONTROL_PX: f32 = 10.0;
 pub const TITLE_PART: Part = Part { id: 0, aspect: 0 };
 pub const SUBTITLE_PART: Part = Part { id: 0, aspect: 1 };
 
-/// Fill of a card's back: grey, as guide text is chrome, not the user's content.
-const BACK_FILL: Color32 = theme::WALL_BG;
+/// Fill of a card's back: a darker grey than the front, as guide text is chrome, not the user's content.
+const BACK_FILL: Color32 = theme::SECTION_BG;
 
 pub struct GuideStepCard;
 
@@ -120,9 +120,16 @@ impl Card for GuideStepCard {
     fn edit_part(&self, ui: &mut egui::Ui, edit: PartEdit<'_>) -> Option<egui::Response> {
         let ItemKind::GuideStep(step) = &edit.item.kind else { return None };
         let layout = front_layout(step, edit.item.transform.size);
+        let scale = edit.scale;
         let (text, top, height, font, hint) = match edit.part {
-            TITLE_PART => (&step.front.title, layout.title_top, TITLE_HEIGHT, theme::semibold(TITLE_FONT * edit.scale), "Step title"),
-            SUBTITLE_PART => (&step.front.subtitle, layout.subtitle_top, SUBTITLE_HEIGHT, theme::regular(SUBTITLE_FONT * edit.scale), "Subtitle"),
+            TITLE_PART => {
+                let font = theme::semibold(TITLE_FONT * scale);
+                (&step.front.title, layout.title_top, TITLE_HEIGHT, font, "Step title")
+            }
+            SUBTITLE_PART => {
+                let font = theme::regular(SUBTITLE_FONT * scale);
+                (&step.front.subtitle, layout.subtitle_top, SUBTITLE_HEIGHT, font, "Subtitle")
+            }
             _ => return None,
         };
         if !edit.is_loaded {
@@ -183,7 +190,8 @@ impl Card for GuideStepCard {
             return;
         }
         let ctx = ui.ctx();
-        let is_over = ctx.pointer_hover_pos().is_some_and(|pointer| geo.full().contains(pointer) && paint.rect.contains(pointer));
+        let is_on_card = |pointer: Pos2| geo.full().contains(pointer) && paint.rect.contains(pointer);
+        let is_over = ctx.pointer_hover_pos().is_some_and(is_on_card);
         if !is_over {
             return;
         }
@@ -307,7 +315,8 @@ fn paint_front(paint: &mut CardPaint<'_>, view: &CardView<'_>, step: &GuideStep)
     if view.editing != Some(Field::Part(TITLE_PART)) {
         let (text, color) = placeholder(&step.front.title, "Untitled step", view.text_color());
         let title = Line { text, font: paint.fonts.strong(TITLE_FONT), color };
-        geo.line_mid(paint.painter, title, vec2(PAD, layout.title_top + TITLE_HEIGHT * 0.5), size.x - PAD * 2.0, Anchor::Start);
+        let at = vec2(PAD, layout.title_top + TITLE_HEIGHT * 0.5);
+        geo.line_mid(paint.painter, title, at, size.x - PAD * 2.0, Anchor::Start);
     }
     if !step.front.subtitle.is_empty() && view.editing != Some(Field::Part(SUBTITLE_PART)) {
         let subtitle = Line { text: &step.front.subtitle, font: paint.fonts.regular(SUBTITLE_FONT), color: MUTED };
@@ -355,17 +364,20 @@ fn paint_back(paint: &CardPaint<'_>, geo: &Geo, step: &GuideStep) {
     geo.line_mid(paint.painter, label_line, vec2(PAD, PAD + LABEL_HEIGHT * 0.5), width - ICON_SIZE, Anchor::Start);
     let (title, color) = placeholder(&step.front.title, "Untitled step", theme::TEXT);
     let title_line = Line { text: title, font: paint.fonts.strong(SUBTITLE_FONT + 2.0), color };
-    geo.line_mid(paint.painter, title_line, vec2(PAD, PAD + LABEL_HEIGHT + SUBTITLE_HEIGHT * 0.5), width, Anchor::Start);
+    let title_at = vec2(PAD, PAD + LABEL_HEIGHT + SUBTITLE_HEIGHT * 0.5);
+    geo.line_mid(paint.painter, title_line, title_at, width, Anchor::Start);
     let bottom = size.y - FOOTER_HEIGHT;
     let mut top = PAD + LABEL_HEIGHT + SUBTITLE_HEIGHT + SECTION_GAP;
     let sections = step.back.sections();
     if sections.is_empty() {
-        let hint = Line { text: "No guide yet: write it in the inspector.", font: paint.fonts.regular(BACK_FONT), color: MUTED };
+        let text = "No guide yet: write it in the inspector.";
+        let hint = Line { text, font: paint.fonts.regular(BACK_FONT), color: MUTED };
         geo.line_mid(paint.painter, hint, vec2(PAD, top + BACK_FONT), width, Anchor::Start);
         return;
     }
     for (heading, text) in sections {
-        if top + SECTION_FONT * 2.0 > bottom {
+        // A heading needs room for itself and one line of its text.
+        if top + SECTION_FONT + 6.0 + BACK_FONT * 1.3 > bottom {
             break;
         }
         let heading_line = Line { text: heading, font: paint.fonts.strong(SECTION_FONT), color: MUTED };
@@ -460,7 +472,8 @@ fn paint_image(paint: &mut CardPaint<'_>, geo: &Geo, asset: &str, height: f32) {
 /// "New guide": a guide of one empty step at the clicked point, ready for its title.
 fn add_guide(app: &mut FrankApp, at: V2) {
     let step = StepContent { front: StepFront { title: "Step 1".into(), ..Default::default() }, ..Default::default() };
-    let create = GuideCreate { board: app.current, name: "My guide".into(), steps: vec![step], at: Some(at), columns: None };
+    let name = "My guide".to_owned();
+    let create = GuideCreate { board: app.current, name, steps: vec![step], at: Some(at), columns: None };
     if let Ok(outcome) = app.dispatch(Command::Guide(GuideCommand::Create(create)))
         && let Some(item) = outcome.items.first()
     {

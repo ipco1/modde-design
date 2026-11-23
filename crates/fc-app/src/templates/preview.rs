@@ -71,7 +71,9 @@ pub fn confirm_bar(app: &mut FrankApp, ctx: &egui::Context) {
     let name = preview.name.clone();
     let mut action = Action::None;
     let anchor = app.canvas.rect.center_bottom() - vec2(0.0, BAR_BOTTOM_GAP);
-    egui::Area::new(egui::Id::unique("fc-template-preview-bar")).pivot(Align2::CENTER_BOTTOM).fixed_pos(anchor).show(ctx, |ui| {
+    let id = egui::Id::unique("fc-template-preview-bar");
+    let area = egui::Area::new(id).pivot(Align2::CENTER_BOTTOM).fixed_pos(anchor);
+    area.show(ctx, |ui| {
         theme::island_frame().show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(format!("Preview: {name}")).color(theme::TEXT));

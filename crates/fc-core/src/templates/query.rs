@@ -135,7 +135,8 @@ pub fn run(ws: &Workspace, query: &TemplateQuery) -> Result<Value, String> {
 pub fn list(ws: &Workspace, args: &TemplateListArgs) -> Vec<TemplateSummary> {
     let system = SystemTemplate::ALL.into_iter().map(|template| {
         let info = template.info();
-        summary(TemplateRef::System(template), info.name, info.description, info.category, &super::system::content(template))
+        let content = super::system::content(template);
+        summary(TemplateRef::System(template), info.name, info.description, info.category, &content)
     });
     let user = ws.templates.templates.iter().map(|template| {
         let reference = TemplateRef::User(template.id);

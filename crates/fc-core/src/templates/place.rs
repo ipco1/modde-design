@@ -57,11 +57,14 @@ pub fn place(
     for group in sync_groups(&boards) {
         ids.sync_groups.insert(group, ws.alloc_id());
     }
-    let guides: HashMap<GuideId, GuideId> = guides(&boards).into_iter().map(|guide| (guide, GuideId(ws.alloc_id()))).collect();
+    let mut new_guides: HashMap<GuideId, GuideId> = HashMap::new();
+    for guide in guides(&boards) {
+        new_guides.insert(guide, GuideId(ws.alloc_id()));
+    }
 
     let mut docs = Vec::with_capacity(boards.len());
     for board in &boards {
-        docs.push(rewritten_doc(&board.doc, &ids, &guides, stamp)?);
+        docs.push(rewritten_doc(&board.doc, &ids, &new_guides, stamp)?);
     }
     let parents = parents(&docs, &boards, &ids);
 
@@ -154,12 +157,11 @@ fn with_followers(doc: &Document, samples: &[Id]) -> Vec<Id> {
             removed.insert(item.id);
         }
     }
-    let stuck: Vec<Id> = doc
-        .items
-        .iter()
-        .filter(|item| matches!(&item.kind, ItemKind::Drawing(drawing) if drawing.attached_to.is_some_and(|target| removed.contains(&target))))
-        .map(|item| item.id)
-        .collect();
+    let is_stuck_to_removed = |item: &&crate::model::Item| match &item.kind {
+        ItemKind::Drawing(drawing) => drawing.attached_to.is_some_and(|target| removed.contains(&target)),
+        _ => false,
+    };
+    let stuck: Vec<Id> = doc.items.iter().filter(is_stuck_to_removed).map(|item| item.id).collect();
     removed.extend(stuck);
     removed.into_iter().collect()
 }

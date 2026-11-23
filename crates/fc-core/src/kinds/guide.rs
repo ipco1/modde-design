@@ -333,7 +333,9 @@ fn create_steps(doc: &mut Document, create: &GuideCreate, guide: GuideId) -> Res
 }
 
 fn step_add(doc: &mut Document, add: &GuideStepAdd) -> Result<Outcome, CommandError> {
-    let Some(after) = doc.item(add.item) else { return error(format!("item {} does not exist on this board", add.item)) };
+    let Some(after) = doc.item(add.item) else {
+        return error(format!("item {} does not exist on this board", add.item));
+    };
     let Some(previous) = step(after) else { return Err(wrong_kind(add.item, "guide step", &after.kind)) };
     let guide = previous.guide;
     let number = previous.number + 1;
@@ -357,7 +359,9 @@ fn step_update(doc: &mut Document, update: &GuideStepUpdate) -> Result<Outcome, 
     let Some(item) = doc.item_mut(update.item) else {
         return error(format!("item {} does not exist on this board", update.item));
     };
-    let ItemKind::GuideStep(step) = &mut item.kind else { return Err(wrong_kind(update.item, "guide step", &item.kind)) };
+    let ItemKind::GuideStep(step) = &mut item.kind else {
+        return Err(wrong_kind(update.item, "guide step", &item.kind));
+    };
     patch::set(&mut step.guide_name, &update.guide_name);
     patch::set(&mut step.front.title, &update.title);
     patch::set(&mut step.front.subtitle, &update.subtitle);
@@ -428,7 +432,8 @@ mod tests {
         let (ws, board, items) = story();
         let doc = doc(&ws, board);
         let guide = guides_on(doc)[0];
-        let titles: Vec<&str> = steps_of(doc, guide).iter().map(|item| step(item).unwrap().front.title.as_str()).collect();
+        let steps = steps_of(doc, guide);
+        let titles: Vec<&str> = steps.iter().map(|item| step(item).unwrap().front.title.as_str()).collect();
         assert_eq!(titles, ["Setup", "Conflict", "Ending"]);
         let positions: Vec<V2> = items.iter().map(|id| doc.item(*id).unwrap().transform.pos).collect();
         assert_eq!(positions[0].y, positions[1].y, "two per row");
@@ -473,7 +478,8 @@ mod tests {
         let (mut ws, board, _) = story();
         let empty = GuideCreate { board, name: "None".into(), steps: Vec::new(), at: None, columns: None };
         assert!(apply(&mut ws, &Command::Guide(GuideCommand::Create(empty)), &user()).is_err());
-        let note = ws.board_mut(board).unwrap().doc.add_item(ItemKind::Note { text: String::new() }, V2::ZERO, STEP_SIZE);
+        let doc = &mut ws.board_mut(board).unwrap().doc;
+        let note = doc.add_item(ItemKind::Note { text: String::new() }, V2::ZERO, STEP_SIZE);
         let update = GuideStepUpdate { board, item: note, is_done: Some(true), ..Default::default() };
         assert!(apply(&mut ws, &Command::Guide(GuideCommand::StepUpdate(update)), &user()).is_err());
     }

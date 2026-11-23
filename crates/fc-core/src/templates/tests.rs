@@ -311,7 +311,8 @@ fn the_library_filters_by_words_category_and_origin() {
     assert_eq!(mine.len(), 1);
     assert_eq!(mine[0].boards, 2);
     let words = list(&ws, &TemplateListArgs { search: "BRIEF creative".into(), ..Default::default() });
-    assert_eq!(words.iter().map(|found| found.template).collect::<Vec<_>>(), vec![TemplateRef::System(SystemTemplate::CreativeBrief)]);
+    let found: Vec<TemplateRef> = words.iter().map(|found| found.template).collect();
+    assert_eq!(found, vec![TemplateRef::System(SystemTemplate::CreativeBrief)]);
     let guides = list(&ws, &TemplateListArgs { category: Some(TemplateCategory::Guides), ..Default::default() });
     assert_eq!(guides.len(), 1);
     assert_eq!(guides[0].steps, 5);

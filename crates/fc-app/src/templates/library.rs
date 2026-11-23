@@ -73,7 +73,7 @@ impl Library {
 }
 
 /// What the user did in the window this frame.
-enum Request {
+pub(super) enum Request {
     None,
     Close,
     Choose(TemplateRef),
@@ -124,7 +124,7 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     handle(app, library, request);
 }
 
-fn handle(app: &mut FrankApp, mut library: Library, request: Request) {
+pub(super) fn handle(app: &mut FrankApp, mut library: Library, request: Request) {
     match request {
         Request::None => {}
         Request::Close => {
@@ -167,7 +167,8 @@ fn handle(app: &mut FrankApp, mut library: Library, request: Request) {
 /// Rebuilds the cached list when the filter or the user's templates changed.
 fn refresh_list(app: &FrankApp, library: &mut Library) {
     let user_templates = app.ws.templates.templates.iter().map(|found| (found.id, found.name.clone(), found.category));
-    let key = ListKey { shelf: library.shelf, search: library.search.clone(), user_templates: user_templates.collect() };
+    let search = library.search.clone();
+    let key = ListKey { shelf: library.shelf, search, user_templates: user_templates.collect() };
     if library.listed.as_ref().is_some_and(|(listed, _)| *listed == key) {
         return;
     }

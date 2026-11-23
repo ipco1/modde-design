@@ -86,7 +86,7 @@ const THREE_ACTS: [Step; 5] = [
 pub fn three_act_story() -> TemplateContent {
     let name = "Three-act story";
     let mut board = BoardBuilder::new(1, name);
-    board.heading(name, 0.0, STEP_SIZE.x * 2.0);
+    board.heading(name, 0.0);
     let columns = DEFAULT_COLUMNS as usize;
     for (index, step) in THREE_ACTS.iter().enumerate() {
         let [why, how, questions, weak_example, strong_example, exercise] = step.back.map(str::to_owned);

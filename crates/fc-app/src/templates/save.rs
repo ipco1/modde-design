@@ -91,7 +91,7 @@ fn label(ui: &mut Ui, text: &str) {
     ui.label(RichText::new(text).font(theme::medium(12.0)).color(theme::TEXT_2));
 }
 
-fn save(app: &mut FrankApp, dialog: SaveDialog) {
+pub(super) fn save(app: &mut FrankApp, dialog: SaveDialog) {
     let save = TemplateSave {
         board: dialog.board,
         name: Some(dialog.name.trim().to_owned()).filter(|name| !name.is_empty()),

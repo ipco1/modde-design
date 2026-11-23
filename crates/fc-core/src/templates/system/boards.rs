@@ -1,7 +1,7 @@
 //! The system templates that are boards of walls and cards. Help texts are structure; examples are sample content.
 
 use super::build::{BoardBuilder, ROW_TOP, Role, colors, single, swatch, todo};
-use crate::ids::ColorId;
+use crate::ids::{ColorId, ColumnId};
 use crate::kinds::{Kanban, KanbanColumn, Page, Ticket};
 use crate::math::v2;
 use crate::model::ItemKind;
@@ -9,15 +9,13 @@ use crate::templates::TemplateContent;
 
 use Role::{Sample, Structure};
 
-/// Width of a heading that spans a few walls (world units).
-const HEADING_WIDTH: f32 = 600.0;
 /// Size of a scene card in the storyboard (world units).
 const SHOT_SIZE: crate::math::V2 = v2(240.0, 160.0);
 const SHOT_GAP: f32 = 48.0;
 
 pub fn mood_board() -> TemplateContent {
     let mut board = BoardBuilder::new(1, "Mood board");
-    board.heading("Mood board", 0.0, HEADING_WIDTH);
+    board.heading("Mood board", 0.0);
     let inspiration = board.wall("Inspiration", BoardBuilder::column(0), ROW_TOP);
     board.note(inspiration, "Drop images, GIFs and videos here, or paste a link.", Structure);
     board.note(inspiration, "**Example:** fog over a lake at dawn, shot from low down.", Sample);
@@ -40,10 +38,10 @@ pub fn mood_board() -> TemplateContent {
 
 pub fn creative_brief() -> TemplateContent {
     let mut board = BoardBuilder::new(1, "Creative brief");
-    board.heading("Creative brief", 0.0, HEADING_WIDTH);
+    board.heading("Creative brief", 0.0);
     let sections = [
-        ("Project", "What are we making, and by when?", "A two-minute teaser for a haunted-house game, due October 31."),
-        ("Audience", "Who is it for? What do they already know?", "Players who like slow, quiet horror more than jump scares."),
+        ("Project", "What are we making, and by when?", "A two-minute teaser for a haunted-house game, due Oct 31."),
+        ("Audience", "Who is it for? What do they already know?", "Players who like slow, quiet horror."),
         ("Message", "The one thing they should remember.", "The house remembers everyone who lived in it."),
     ];
     for (index, (title, help, example)) in sections.iter().enumerate() {
@@ -61,7 +59,7 @@ pub fn creative_brief() -> TemplateContent {
 
 pub fn storyboard() -> TemplateContent {
     let mut board = BoardBuilder::new(1, "Storyboard");
-    board.heading("Storyboard", 0.0, HEADING_WIDTH);
+    board.heading("Storyboard", 0.0);
     let hints = [
         "Wide: show where we are.",
         "Medium: who is there.",
@@ -89,7 +87,7 @@ pub fn storyboard() -> TemplateContent {
 
 pub fn project_plan() -> TemplateContent {
     let mut board = BoardBuilder::new(1, "Project plan");
-    board.heading("Project plan", 0.0, HEADING_WIDTH);
+    board.heading("Project plan", 0.0);
     let goals = board.wall("Goals", BoardBuilder::column(0), ROW_TOP);
     board.note(goals, "What does done look like? Two or three goals.", Structure);
     board.note(goals, "Ship a playable demo for the festival.", Sample);
@@ -98,9 +96,10 @@ pub fn project_plan() -> TemplateContent {
     let risks = board.wall("Risks", BoardBuilder::column(2), ROW_TOP);
     board.note(risks, "What could go wrong, and what you'll do about it.", Structure);
     board.note(risks, "Voice actors book up in October: ask in September.", Sample);
-    let columns = ["To do", "Doing", "Done"].map(|name| KanbanColumn { id: Default::default(), name: name.into(), color: None });
+    let column = |name: &str| KanbanColumn { id: Default::default(), name: name.into(), color: None };
+    let columns = ["To do", "Doing", "Done"].map(column);
     let tickets = [("Write the opening scene", 0), ("Sketch the house", 1), ("Pick the palette", 2)]
-        .map(|(title, column)| Ticket { title: title.into(), column: crate::ids::ColumnId(column), ..Default::default() });
+        .map(|(title, position)| Ticket { title: title.into(), column: ColumnId(position), ..Default::default() });
     let kanban = Kanban { title: "Tasks".into(), columns: columns.to_vec(), tickets: tickets.to_vec() };
     let size = crate::command::default_size(&ItemKind::Kanban(Kanban::default()));
     let left = BoardBuilder::column(3);
@@ -110,7 +109,7 @@ pub fn project_plan() -> TemplateContent {
 
 pub fn character_profile() -> TemplateContent {
     let mut board = BoardBuilder::new(1, "Character profile");
-    board.heading("Character profile", 0.0, HEADING_WIDTH);
+    board.heading("Character profile", 0.0);
     let basics = board.wall("Basics", BoardBuilder::column(0), ROW_TOP);
     board.note(basics, "Name, age, where they live, what they do.", Structure);
     board.note(basics, "**Elsie**, 19 forever. The ghost of the manor's last maid.", Sample);
@@ -135,7 +134,7 @@ pub fn character_profile() -> TemplateContent {
 
 pub fn weekly_plan() -> TemplateContent {
     let mut board = BoardBuilder::new(1, "Weekly plan");
-    board.heading("This week", 0.0, HEADING_WIDTH);
+    board.heading("This week", 0.0);
     let days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Weekend"];
     for (index, day) in days.iter().enumerate() {
         let column = board.wall(day, BoardBuilder::column(index), ROW_TOP);
@@ -152,7 +151,7 @@ pub fn weekly_plan() -> TemplateContent {
 pub fn sample_board() -> TemplateContent {
     let cellar_id = 2;
     let mut board = BoardBuilder::new(1, "The Manor");
-    board.heading("The Manor", 0.0, HEADING_WIDTH);
+    board.heading("The Manor", 0.0);
     let brief = board.wall("Brief", BoardBuilder::column(0), ROW_TOP);
     let pitch = "A haunted-house story you play in one sitting. Seven rooms, two endings. Halloween jam, due Sunday.";
     board.note(brief, pitch, Sample);

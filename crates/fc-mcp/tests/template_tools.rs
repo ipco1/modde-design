@@ -53,7 +53,8 @@ fn a_saved_template_applies_to_a_new_project_with_its_sub_boards_and_can_be_rena
     let project = session.project();
     let cellar = child(&mut session, project, "Cellar");
     session.create(cellar, json!({ "Note": { "text": "jars" } }));
-    let saved = session.ok("template_save", json!({ "board": project, "name": "Manor kit", "category": "storyboards" }));
+    let save = json!({ "board": project, "name": "Manor kit", "category": "storyboards" });
+    let saved = session.ok("template_save", save);
     let template = saved["templates"][0].as_u64().unwrap();
     let mine = session.ok("template_list", json!({ "origin": "user" }))["result"].clone();
     assert_eq!(mine[0]["name"], "Manor kit");
@@ -95,7 +96,8 @@ fn guide_tools_create_steps_track_progress_and_flip_them() {
     assert_eq!(items.len(), 2);
 
     session.ok("guide_step_update", json!({ "board": project, "item": items[0], "is_done": true, "content": "Fog." }));
-    let added = session.ok("guide_step_add", json!({ "board": project, "item": items[0] }))["items"][0].as_u64().unwrap();
+    let added = session.ok("guide_step_add", json!({ "board": project, "item": items[0] }));
+    let added = added["items"][0].as_u64().unwrap();
     let read = session.ok("guide_read", json!({ "board": project }));
     let guide = &read["result"][0];
     assert_eq!(guide["name"], "Teaser");

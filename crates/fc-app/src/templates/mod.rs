@@ -11,6 +11,8 @@ mod save;
 mod step_view;
 mod suggest;
 mod thumbnail;
+#[cfg(test)]
+mod tests;
 
 pub use preview::Preview;
 

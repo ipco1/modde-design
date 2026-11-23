@@ -45,7 +45,8 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
         .collapsible(false)
         .default_size(vec2(WINDOW_WIDTH, WINDOW_HEIGHT))
         .show(ctx, |ui| {
-            let label = format!("Step {} of {} · {} of {} done", position + 1, steps.len(), progress.done, progress.total);
+            let step_count = steps.len();
+            let label = format!("Step {} of {step_count} · {} of {} done", position + 1, progress.done, progress.total);
             ui.label(RichText::new(label).color(theme::TEXT_3));
             ui.add(egui::ProgressBar::new(fraction(progress)).desired_height(4.0));
             ui.add_space(8.0);
