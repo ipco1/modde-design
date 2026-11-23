@@ -38,6 +38,7 @@ use crate::place::{self, PlaceCommand};
 use crate::items::{self, ItemsCommand};
 use crate::project_info::{self, ProjectCommand};
 use crate::richtext::{self, RichTextCommand};
+use crate::trash::TrashCommand;
 use crate::wall;
 use crate::workspace::{BOARD_CARD_SIZE, BoardId, BoardKind, Workspace};
 use schemars::JsonSchema;
@@ -102,6 +103,7 @@ pub enum Command {
     RichText(RichTextCommand),
     SwatchCreate(SwatchCreate),
     People(PeopleCommand),
+    Trash(TrashCommand),
 }
 
 // ------------------------------------------------------------------ boards
@@ -138,7 +140,8 @@ pub struct BoardRename {
     pub name: String,
 }
 
-/// Deletes a board, everything inside it, and its card on the parent.
+/// Deletes a board, everything inside it, and its card on the parent. A top-level board deletes the project. It all
+/// goes to the trash (`trash_list`, `trash_restore`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct BoardDelete {
     pub board: BoardId,
@@ -302,7 +305,8 @@ pub struct ItemsDuplicate {
     pub offset: Option<V2>,
 }
 
-/// Deletes items (Delete key). Deleting a board card deletes that board and everything inside it.
+/// Deletes items (Delete key): they go to the trash with the cards of deleted walls, the drawings stuck to them and
+/// their links (`trash_list`, `trash_restore`). Deleting a board card deletes that board and everything inside it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ItemsDelete {
     pub board: BoardId,
@@ -541,6 +545,7 @@ impl Command {
             RichText(c) => c.board(),
             SwatchCreate(c) => c.board,
             People(_) => return None,
+            Trash(c) => return c.board(),
         })
     }
 
@@ -579,7 +584,7 @@ impl Command {
             | PathCreate(_) | ItemsDuplicate(_) | ItemsDelete(_) | ItemsReorder(_) | LinkCreate(_) | LinkUpdate(_)
             | LinkDelete(_) | Project(_) | Board(_) | LineCreate(_) | LinkStyle(_) | ImageStackCreate(_)
             | ImageStackSplit(_) | Link(_) => Vec::new(),
-            SwatchCreate(_) | People(_) => Vec::new(),
+            SwatchCreate(_) | People(_) | Trash(_) => Vec::new(),
         }
     }
 
@@ -619,17 +624,15 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
         C::Place(place) => place::apply(ws, place, stamp),
         C::SwatchCreate(create) => kinds::swatch::create(ws, create),
         C::People(people) => crate::people::apply(ws, people),
+        C::Trash(trash) => crate::trash::apply(ws, trash, stamp),
         C::BoardCreate(c) => board_create(ws, c),
         C::BoardRename(c) => {
             board(ws, c.board)?;
             ws.rename(c.board, non_empty(&c.name, "Untitled"));
             Ok(Outcome::default())
         }
-        C::BoardDelete(c) => {
-            board(ws, c.board)?;
-            ws.delete(c.board);
-            Ok(Outcome::default())
-        }
+        // Deleting moves to the trash (DR11.4).
+        C::BoardDelete(c) => crate::trash::delete_board(ws, c.board, stamp),
         C::BoardMove(c) => {
             board(ws, c.board)?;
             if let Some(p) = c.parent {
@@ -646,27 +649,7 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
             ws.move_board(c.board, c.parent, at);
             Ok(Outcome::default())
         }
-        C::ItemsDelete(c) => {
-            let doc = doc(ws, c.board)?;
-            let boards: Vec<BoardId> = c
-                .items
-                .iter()
-                .filter_map(|id| match doc.item(*id).map(|i| &i.kind) {
-                    Some(ItemKind::BoardRef { board }) => Some(*board),
-                    _ => None,
-                })
-                .collect();
-            let doc = doc_mut(ws, c.board)?;
-            let deleted = with_attached_drawings(doc, &items::with_wall_contents(doc, &c.items));
-            doc.remove(&deleted);
-            let is_in_deleted_wall = |item: &crate::model::Item| item.parent.is_some_and(|p| deleted.contains(&p));
-            doc.items.iter_mut().filter(|item| is_in_deleted_wall(item)).for_each(|item| item.parent = None);
-            wall::layout(doc);
-            for b in boards {
-                ws.delete(b);
-            }
-            Ok(Outcome::default())
-        }
+        C::ItemsDelete(c) => crate::trash::delete_items(ws, c.board, &c.items, stamp),
         C::ItemUpdate(c) => {
             // A board card's name is the board's name.
             if let (Some(name), Some(ItemKind::BoardRef { board })) = (&c.name, doc(ws, c.board)?.item(c.item).map(|i| i.kind.clone())) {
@@ -945,7 +928,8 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
         | C::Items(_)
         | C::Place(_)
         | C::SwatchCreate(_)
-        | C::People(_) => {
+        | C::People(_)
+        | C::Trash(_) => {
             unreachable!("workspace-level command")
         }
     }
@@ -1176,7 +1160,7 @@ fn set_end(
 }
 
 /// `items` plus the drawings stuck to them, which are deleted with them (DR4.7, DR5.17.5).
-fn with_attached_drawings(doc: &Document, items: &[Id]) -> Vec<Id> {
+pub(crate) fn with_attached_drawings(doc: &Document, items: &[Id]) -> Vec<Id> {
     let doomed: HashSet<Id> = items.iter().copied().collect();
     let mut all = items.to_vec();
     for item in &doc.items {
@@ -1253,7 +1237,9 @@ pub(crate) fn check_references(ws: &Workspace, cmd: &Command) -> Result<(), Comm
 /// Writes `stamp` on what `cmd` created (`created` and `edited`) and changed (`edited`), and as the
 /// last change of its board and that board's project.
 fn stamp_changes(ws: &mut Workspace, cmd: &Command, outcome: &Outcome, stamp: &Stamp) {
-    for board in &outcome.boards {
+    // Restored boards keep who created them; `trash::apply` stamps where they landed.
+    let is_restore = matches!(cmd, Command::Trash(_));
+    for board in outcome.boards.iter().filter(|_| !is_restore) {
         if let Some(created) = ws.board_mut(*board) {
             created.created = Some(stamp.clone());
             created.changed = Some(stamp.clone());

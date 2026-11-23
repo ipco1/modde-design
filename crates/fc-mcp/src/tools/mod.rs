@@ -30,6 +30,7 @@ mod rich_text;
 mod swatch;
 mod table;
 mod todo;
+mod trash;
 mod video;
 
 use crate::Server;
@@ -106,6 +107,7 @@ pub fn tools() -> Vec<Tool> {
         rich_text::tools(),
         video::tools(),
         people::tools(),
+        trash::tools(),
     ];
     families.into_iter().flatten().collect()
 }
@@ -162,6 +164,7 @@ pub fn tool_name(c: &Command) -> &'static str {
         Command::RichText(c) => rich_text::tool_name(c),
         Command::SwatchCreate(_) => "swatch_create",
         Command::People(c) => people::tool_name(c),
+        Command::Trash(c) => trash::tool_name(c),
     }
 }
 

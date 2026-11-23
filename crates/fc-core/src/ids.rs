@@ -75,6 +75,14 @@ id_type!(
     /// A transaction: the operations that undo together (one gesture, one agent turn).
     TransactionId
 );
+id_type!(
+    /// An entry of the trash (`Workspace::trash`): what one delete removed.
+    TrashId
+);
+id_type!(
+    /// A saved version of the project folder (`.history/`), DR11.3. The milliseconds it was taken at.
+    VersionId
+);
 
 impl PersonId {
     /// The person using this computer. Present in every workspace, never allocated.

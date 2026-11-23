@@ -28,6 +28,7 @@ static EMPTY_PROJECT_INFO: ProjectInfo = ProjectInfo {
     fonts: Vec::new(),
     labels: Vec::new(),
     uses_hashtags: false,
+    trash_retention_days: None,
 };
 
 /// Size of the card that represents a child board on its parent's canvas.
@@ -91,6 +92,9 @@ pub struct Workspace {
     /// People who can be mentioned or assigned. Always holds the local user.
     #[serde(default = "default_people")]
     pub people: Vec<Person>,
+    /// What was deleted, oldest first, with where it was (DR11.4, `trash.rs`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trash: Vec<crate::trash::TrashEntry>,
 }
 
 fn ws_version() -> u32 {
@@ -105,6 +109,7 @@ impl Default for Workspace {
             projects: Vec::new(),
             next_id: 1,
             people: default_people(),
+            trash: Vec::new(),
         }
     }
 }

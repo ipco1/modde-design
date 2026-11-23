@@ -141,6 +141,7 @@ fn handle(app: &mut FrankApp, req: Request) -> Response {
         },
         Request::Search { query } => Response::ok(query::board_search(&app.snapshot(), &query)),
         Request::ProjectList { args } => Response::ok(fc_core::project_dashboard::project_list(&app.snapshot(), &args)),
+        Request::TrashList { args } => Response::ok(fc_core::trash::list(&app.ws, &args)),
         Request::View { view } => match view {
             ViewCommand::BoardOpen(c) => {
                 if app.ws.board(c.board).is_none() {

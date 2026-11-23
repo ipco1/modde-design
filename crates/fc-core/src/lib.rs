@@ -37,6 +37,7 @@ pub mod remote;
 pub mod richtext;
 pub mod select;
 pub mod svg;
+pub mod trash;
 pub mod video;
 pub mod view_state;
 pub mod wall;

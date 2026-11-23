@@ -42,7 +42,16 @@ pub fn workspace_path(root: &Path) -> PathBuf {
 
 /// Loads `<root>/workspace.json`. Missing file → `Ok(None)`.
 /// Also accepts an old single-board `Document` JSON (wraps it with `Workspace::from_document`).
+/// Trash entries whose retention ran out are dropped on the way in (DR11.4.6, `trash::expire`).
 pub fn load(root: &Path) -> Result<Option<Workspace>, String> {
+    let mut loaded = load_unexpired(root)?;
+    if let Some(ws) = loaded.as_mut() {
+        crate::trash::expire(ws, crate::author::unix_ms_now());
+    }
+    Ok(loaded)
+}
+
+fn load_unexpired(root: &Path) -> Result<Option<Workspace>, String> {
     let path = workspace_path(root);
     let text = match std::fs::read_to_string(&path) {
         Ok(t) => t,
