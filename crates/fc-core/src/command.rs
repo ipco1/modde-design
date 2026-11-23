@@ -102,6 +102,8 @@ pub enum Command {
     RichText(RichTextCommand),
     SwatchCreate(SwatchCreate),
     People(PeopleCommand),
+    Template(crate::templates::TemplateCommand),
+    Guide(crate::kinds::GuideCommand),
 }
 
 // ------------------------------------------------------------------ boards
@@ -469,6 +471,9 @@ pub struct Outcome {
     /// People added to the people list.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub people: Vec<crate::ids::PersonId>,
+    /// Templates saved (`template_save`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub templates: Vec<crate::ids::TemplateId>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -541,6 +546,8 @@ impl Command {
             RichText(c) => c.board(),
             SwatchCreate(c) => c.board,
             People(_) => return None,
+            Template(c) => return c.board(),
+            Guide(c) => c.board(),
         })
     }
 
@@ -575,11 +582,12 @@ impl Command {
             ImageStack(c) => vec![c.item()],
             Place(c) => c.items().to_vec(),
             RichText(c) => vec![c.item()],
+            Guide(c) => c.edited_items(),
             ProjectCreate(_) | BoardCreate(_) | BoardRename(_) | BoardDelete(_) | BoardMove(_) | ItemCreate(_)
             | PathCreate(_) | ItemsDuplicate(_) | ItemsDelete(_) | ItemsReorder(_) | LinkCreate(_) | LinkUpdate(_)
             | LinkDelete(_) | Project(_) | Board(_) | LineCreate(_) | LinkStyle(_) | ImageStackCreate(_)
             | ImageStackSplit(_) | Link(_) => Vec::new(),
-            SwatchCreate(_) | People(_) => Vec::new(),
+            SwatchCreate(_) | People(_) | Template(_) => Vec::new(),
         }
     }
 
@@ -619,6 +627,8 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
         C::Place(place) => place::apply(ws, place, stamp),
         C::SwatchCreate(create) => kinds::swatch::create(ws, create),
         C::People(people) => crate::people::apply(ws, people),
+        C::Template(template) => crate::templates::command::apply(ws, template, stamp),
+        C::Guide(guide) => kinds::guide::apply(ws, guide),
         C::BoardCreate(c) => board_create(ws, c),
         C::BoardRename(c) => {
             board(ws, c.board)?;
@@ -945,7 +955,9 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
         | C::Items(_)
         | C::Place(_)
         | C::SwatchCreate(_)
-        | C::People(_) => {
+        | C::People(_)
+        | C::Template(_)
+        | C::Guide(_) => {
             unreachable!("workspace-level command")
         }
     }
@@ -1050,6 +1062,7 @@ pub fn default_size(kind: &ItemKind) -> V2 {
         ItemKind::Drawing(_) => v2(120.0, 120.0),
         ItemKind::Comment(_) => v2(280.0, 160.0),
         ItemKind::Audio(_) => v2(280.0, 96.0),
+        ItemKind::GuideStep(_) => kinds::guide::STEP_SIZE,
     }
 }
 

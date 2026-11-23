@@ -41,6 +41,8 @@ pub enum Request {
     Search { query: String },
     /// `project_dashboard::project_list` (the projects dashboard).
     ProjectList { args: crate::project_dashboard::ProjectListArgs },
+    /// `templates::query::run`: the template library, one template, or a board's guides (DR9).
+    Templates { query: crate::templates::query::TemplateQuery },
     /// Things only a running app has: what's on screen, selection, camera.
     View { view: ViewCommand },
     /// Current board, selection, zoom.

@@ -91,6 +91,9 @@ pub struct Workspace {
     /// People who can be mentioned or assigned. Always holds the local user.
     #[serde(default = "default_people")]
     pub people: Vec<Person>,
+    /// The user's own templates and the template suggestion setting (DR9).
+    #[serde(default, skip_serializing_if = "crate::templates::TemplateLibrary::is_default")]
+    pub templates: crate::templates::TemplateLibrary,
 }
 
 fn ws_version() -> u32 {
@@ -105,6 +108,7 @@ impl Default for Workspace {
             projects: Vec::new(),
             next_id: 1,
             people: default_people(),
+            templates: crate::templates::TemplateLibrary::default(),
         }
     }
 }

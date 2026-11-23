@@ -50,6 +50,7 @@ struct Actions {
     open_picker: bool,
     import: Option<ImageUse>,
     copy_link: bool,
+    save_template: bool,
 }
 
 pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
@@ -82,6 +83,9 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     }
     if actions.copy_link {
         super::copy_link(app, ctx, board);
+    }
+    if actions.save_template {
+        crate::templates::open_save_dialog(app, board);
     }
 }
 
@@ -126,8 +130,9 @@ fn contents(ui: &mut egui::Ui, media: &mut MediaCache, shown: &Shown, actions: &
     section(ui, "Link");
     link_row(ui, shown, actions);
     ui.add_space(8.0);
-    // ponytail: templates are DR9.3; the entry shows where it will live.
-    ui.add_enabled(false, egui::Button::new("Save as template")).on_disabled_hover_text("Templates come later");
+    if ui.button("Save as template…").on_hover_text("Reuse this board for new boards and projects").clicked() {
+        actions.save_template = true;
+    }
 }
 
 fn section(ui: &mut egui::Ui, title: &str) {

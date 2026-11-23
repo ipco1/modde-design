@@ -23,6 +23,7 @@ mod richtext;
 mod shortcuts;
 mod story;
 mod swatch_font;
+mod templates;
 mod theme;
 mod tool;
 mod toolbar;

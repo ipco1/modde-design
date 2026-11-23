@@ -16,6 +16,7 @@ mod core;
 mod drawing;
 mod file;
 mod font;
+mod guide;
 mod image;
 mod image_stack;
 mod items;
@@ -29,6 +30,7 @@ mod project;
 mod rich_text;
 mod swatch;
 mod table;
+mod template;
 mod todo;
 mod video;
 
@@ -106,6 +108,8 @@ pub fn tools() -> Vec<Tool> {
         rich_text::tools(),
         video::tools(),
         people::tools(),
+        template::tools(),
+        guide::tools(),
     ];
     families.into_iter().flatten().collect()
 }
@@ -162,6 +166,8 @@ pub fn tool_name(c: &Command) -> &'static str {
         Command::RichText(c) => rich_text::tool_name(c),
         Command::SwatchCreate(_) => "swatch_create",
         Command::People(c) => people::tool_name(c),
+        Command::Template(c) => template::tool_name(c),
+        Command::Guide(c) => guide::tool_name(c),
     }
 }
 

@@ -173,6 +173,7 @@ pub fn resize_rule(kind: &ItemKind) -> ResizeRule {
         | ItemKind::Table(_)
         | ItemKind::Drawing(_)
         | ItemKind::Comment(_)
+        | ItemKind::GuideStep(_)
         | ItemKind::Audio(_) => ResizeRule::Free,
     }
 }
@@ -294,6 +295,13 @@ fn blank_like(kind: &ItemKind) -> Result<ItemKind, CommandError> {
         ItemKind::Ticket(_) => ItemKind::Ticket(Default::default()),
         ItemKind::Drawing(_) => ItemKind::Drawing(Default::default()),
         ItemKind::Comment(_) => ItemKind::Comment(Default::default()),
+        // The next step of the same guide (a step card's "Add a step" also renumbers the later steps).
+        ItemKind::GuideStep(step) => ItemKind::GuideStep(crate::kinds::GuideStep {
+            guide: step.guide,
+            guide_name: step.guide_name.clone(),
+            number: step.number + 1,
+            ..Default::default()
+        }),
         ItemKind::BoardRef { .. }
         | ItemKind::BoardShortcut { .. }
         | ItemKind::Path { .. }

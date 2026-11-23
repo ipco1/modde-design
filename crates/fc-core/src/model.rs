@@ -164,6 +164,8 @@ pub enum ItemKind {
     Comment(CommentThread),
     /// A sound file or stream with a player (DR5.9).
     Audio(Audio),
+    /// One step of a step-by-step guide, with a front and a back (DR9.4).
+    GuideStep(crate::kinds::GuideStep),
 }
 
 impl ItemKind {
@@ -196,6 +198,7 @@ impl ItemKind {
             ItemKind::Drawing(_) => "Drawing",
             ItemKind::Comment(_) => "Comment",
             ItemKind::Audio(_) => "Audio",
+            ItemKind::GuideStep(_) => "Guide step",
         }
     }
 
@@ -255,7 +258,8 @@ impl ItemKind {
             | ItemKind::Kanban(_)
             | ItemKind::Ticket(_)
             | ItemKind::Comment(_)
-            | ItemKind::Audio(_) => Style {
+            | ItemKind::Audio(_)
+            | ItemKind::GuideStep(_) => Style {
                 fill: Rgba::rgb(255, 255, 255),
                 stroke: Rgba::TRANSPARENT,
                 stroke_width: 0.0,

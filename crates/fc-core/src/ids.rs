@@ -76,6 +76,15 @@ id_type!(
     TransactionId
 );
 
+id_type!(
+    /// A template the user saved (`Workspace::templates`, DR9.3).
+    TemplateId
+);
+id_type!(
+    /// A step-by-step guide on a board (DR9.4): its steps share it, and progress counts them.
+    GuideId
+);
+
 impl PersonId {
     /// The person using this computer. Present in every workspace, never allocated.
     pub const LOCAL: PersonId = PersonId(0);

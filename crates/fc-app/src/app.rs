@@ -84,6 +84,7 @@ pub struct FrankApp {
     pub page_editor_ui: page_editor::PageEditorState,
     pub image_viewer_ui: image_viewer::ImageViewerState,
     pub swatch_font_ui: crate::swatch_font::SwatchFontState,
+    pub templates_ui: crate::templates::TemplatesState,
     pub show_inspector: bool,
     pub show_projects: bool,
     /// Animation clock (kept for animated props; the Motion timeline UI is parked).
@@ -130,6 +131,7 @@ impl FrankApp {
             page_editor_ui: page_editor::PageEditorState::default(),
             image_viewer_ui: image_viewer::ImageViewerState::default(),
             swatch_font_ui: crate::swatch_font::SwatchFontState::default(),
+            templates_ui: crate::templates::TemplatesState::default(),
             show_inspector: false,
             show_projects: true,
             time: 0.0,
@@ -357,6 +359,7 @@ impl eframe::App for FrankApp {
         page_editor::show(self, &ctx);
         web::show(self, &ctx);
         image_viewer::show(self, &ctx);
+        crate::templates::show(self, &ctx);
         self.media.end_frame();
         self.at_rest(&ctx);
     }

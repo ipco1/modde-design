@@ -15,6 +15,7 @@ pub mod comment;
 pub mod drawing;
 pub mod file;
 pub mod font;
+pub mod guide;
 pub mod image;
 pub mod image_stack;
 pub mod kanban;
@@ -30,6 +31,7 @@ pub use comment::{Comment, CommentCommand, CommentThread};
 pub use drawing::{Drawing, DrawingCommand, Stroke, StrokePoint, StrokeTool};
 pub use file::{Attachment, FileCommand};
 pub use font::{FontCommand, FontSample};
+pub use guide::{GuideCommand, GuideStep, StepBack, StepFront};
 pub use image::{Adjust, Crop, ImageCommand, ImageEdits, Ratio};
 pub use image_stack::{ImageStack, ImageStackCommand, ImageStackCreate, ImageStackSplit, StackImage};
 pub use kanban::{Kanban, KanbanColumn, KanbanCommand, Ticket};
@@ -94,6 +96,7 @@ pub(crate) fn prepare_new(kind: &mut ItemKind, stamp: &Stamp) -> Result<(), Comm
             Ok(())
         }
         ItemKind::Audio(audio) => audio.check(),
+        ItemKind::GuideStep(_) => Ok(()),
         ItemKind::Note { .. }
         | ItemKind::Scene { .. }
         | ItemKind::Text { .. }
@@ -118,6 +121,7 @@ pub(crate) fn asset_ids(kind: &ItemKind) -> Vec<&str> {
         ItemKind::File(attachment) => attachment.asset.iter().map(String::as_str).collect(),
         ItemKind::ImageStack(stack) => stack.images.iter().map(|image| image.asset.as_str()).collect(),
         ItemKind::Audio(audio) => audio.asset.iter().chain(&audio.cover).map(String::as_str).collect(),
+        ItemKind::GuideStep(step) => step.front.image.iter().map(String::as_str).collect(),
         ItemKind::Note { .. }
         | ItemKind::Scene { .. }
         | ItemKind::Text { .. }

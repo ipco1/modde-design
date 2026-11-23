@@ -13,6 +13,7 @@ mod comment;
 mod drawing;
 mod file;
 mod font;
+mod guide;
 mod image_stack;
 mod kanban;
 mod map;
@@ -36,6 +37,7 @@ pub use table::drop_page_on_table_row;
 pub use wall::{MIN_WALL_WIDTH, is_wall_item};
 pub use comment::selection_section as comment_selection_section;
 pub use page::word_label;
+pub use guide::TITLE_PART as GUIDE_TITLE_PART;
 /// An entry of a card's `ADD` slice.
 pub use super::menu::AddEntry;
 
@@ -53,7 +55,7 @@ use std::collections::{HashMap, HashSet};
 
 /// Each card file's context menu entries (its `ADD`), shown together as one menu section. A kind adds its entries
 /// in its own file, so kinds built in parallel don't edit the same lines.
-pub const ADD_ENTRIES: [&[super::menu::AddEntry]; 13] = [
+pub const ADD_ENTRIES: [&[super::menu::AddEntry]; 14] = [
     page::ADD,
     bookmark::ADD,
     map::ADD,
@@ -67,6 +69,7 @@ pub const ADD_ENTRIES: [&[super::menu::AddEntry]; 13] = [
     drawing::ADD,
     comment::ADD,
     audio::ADD,
+    guide::ADD,
 ];
 
 /// The card for an item kind.
@@ -96,6 +99,7 @@ pub fn card(kind: &ItemKind) -> &'static dyn Card {
         ItemKind::Drawing(_) => &drawing::DrawingCard,
         ItemKind::Comment(_) => &comment::CommentCard,
         ItemKind::Audio(_) => &audio::AudioCard,
+        ItemKind::GuideStep(_) => &guide::GuideStepCard,
     }
 }
 

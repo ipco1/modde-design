@@ -29,6 +29,8 @@ pub(super) struct Fields {
     pub description: String,
     pub status: ProjectStatus,
     pub cover: Option<AssetId>,
+    /// The template the new project's root board starts from (DR1.1.1). `None` = blank.
+    pub template: Option<fc_core::templates::TemplateRef>,
 }
 
 pub(super) struct ProjectDialog {
@@ -40,6 +42,8 @@ pub(super) struct ProjectDialog {
     /// Cover choices: (asset, kind), collected once when the dialog opens.
     covers: Vec<(AssetId, MediaKind)>,
     is_name_focus_pending: bool,
+    /// Template choices for a new project, collected once when the dialog opens.
+    templates: Vec<fc_core::templates::query::TemplateSummary>,
 }
 
 pub(super) fn open_new(app: &mut FrankApp) {
@@ -48,10 +52,18 @@ pub(super) fn open_new(app: &mut FrankApp) {
         description: String::new(),
         status: ProjectStatus::default(),
         cover: None,
+        template: None,
     };
     let covers = cover_choices(app, None);
-    app.dashboard_ui.dialog =
-        Some(ProjectDialog { project: None, original: fields.clone(), fields, covers, is_name_focus_pending: true });
+    let templates = crate::templates::choices(app);
+    app.dashboard_ui.dialog = Some(ProjectDialog {
+        project: None,
+        original: fields.clone(),
+        fields,
+        covers,
+        is_name_focus_pending: true,
+        templates,
+    });
 }
 
 pub(super) fn open_details(app: &mut FrankApp, project: BoardId) {
@@ -62,6 +74,7 @@ pub(super) fn open_details(app: &mut FrankApp, project: BoardId) {
         description: info.description.clone(),
         status: info.status,
         cover: info.cover.clone(),
+        template: None,
     };
     let covers = cover_choices(app, Some(project));
     app.dashboard_ui.dialog = Some(ProjectDialog {
@@ -70,6 +83,7 @@ pub(super) fn open_details(app: &mut FrankApp, project: BoardId) {
         fields,
         covers,
         is_name_focus_pending: false,
+        templates: Vec::new(),
     });
 }
 
@@ -113,6 +127,11 @@ pub(super) fn show(app: &mut FrankApp, ctx: &egui::Context) {
         ui.add_space(8.0);
         field_label(ui, "Cover");
         cover_picker(ui, media, &dialog.covers, &mut dialog.fields.cover);
+        if dialog.project.is_none() {
+            ui.add_space(8.0);
+            field_label(ui, "Start from");
+            crate::templates::picker(ui, &dialog.templates, &mut dialog.fields.template);
+        }
         ui.add_space(16.0);
         ui.horizontal(|ui| {
             let confirm = if dialog.project.is_some() { "Save" } else { "Create" };
