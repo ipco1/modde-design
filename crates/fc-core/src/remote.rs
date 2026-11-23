@@ -33,6 +33,14 @@ pub enum Request {
     Checkpoint,
     Undo,
     Redo,
+    /// Undoes `client`'s own last turn (`history_undo`); answers a `journal::UndoReport`.
+    UndoOwn { client: String },
+    /// Redoes what `client` undid last (`history_redo`); answers a `journal::UndoReport`.
+    RedoOwn { client: String },
+    /// Undoes one transaction by id, whoever made it (`history_transaction_undo`, the history panel). `client` asks.
+    UndoTransaction { transaction: crate::ids::TransactionId, client: String },
+    /// `Journal::history` of the app (`history_list`).
+    History,
     /// `query::workspace_tree` of the live workspace.
     Tree,
     /// `query::board_read`.

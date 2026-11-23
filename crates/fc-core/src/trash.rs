@@ -673,7 +673,7 @@ fn is_stuck_drawing(item: &Item, ids: &HashSet<Id>) -> bool {
 }
 
 /// "Note “Buy candles”", or just the kind when the item has no words.
-fn item_label(item: &Item) -> String {
+pub(crate) fn item_label(item: &Item) -> String {
     let kind = item.kind.label();
     let words = crate::items::clip::item_plain_text(item).unwrap_or_else(|| item.name.clone());
     let first_line = words.lines().find(|line| !line.trim().is_empty()).unwrap_or("").trim();

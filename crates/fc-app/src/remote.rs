@@ -134,6 +134,28 @@ fn handle(app: &mut FrankApp, req: Request) -> Response {
             app.save();
             Response::ok(())
         }
+        Request::UndoOwn { client } => {
+            let author = fc_core::Author::Agent { client };
+            let report = app.with_history(|ws, journal| journal.undo_own(ws, &author));
+            app.save();
+            Response::ok(report)
+        }
+        Request::RedoOwn { client } => {
+            let author = fc_core::Author::Agent { client };
+            let report = app.with_history(|ws, journal| journal.redo_own(ws, &author));
+            app.save();
+            Response::ok(report)
+        }
+        Request::UndoTransaction { transaction, client } => {
+            let author = fc_core::Author::Agent { client };
+            let result = app.with_history(|ws, journal| journal.undo_transaction(ws, transaction, &author));
+            app.save();
+            match result {
+                Ok(report) => Response::ok(report),
+                Err(e) => Response::err(e.to_string()),
+            }
+        }
+        Request::History => Response::ok(app.journal.history()),
         Request::Tree => Response::ok(query::workspace_tree(&app.snapshot())),
         Request::Read { board } => match query::board_read(&app.snapshot(), board) {
             Some(view) => Response::ok(view),

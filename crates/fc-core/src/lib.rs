@@ -38,6 +38,7 @@ pub mod richtext;
 pub mod select;
 pub mod svg;
 pub mod trash;
+pub mod versions;
 pub mod video;
 pub mod view_state;
 pub mod wall;
@@ -46,7 +47,7 @@ pub mod workspace;
 pub use assets::{AssetId, MediaKind};
 pub use command::{Command, CommandError, Outcome};
 pub use author::{Author, Stamp};
-pub use history::History;
+
 pub use journal::{Journal, TransactionKey};
 pub use math::{Aabb, V2, v2};
 pub use model::*;

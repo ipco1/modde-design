@@ -5,8 +5,10 @@
 //! [`Journal`]: each call is recorded, and the calls of one agent turn undo together. The journal's
 //! undo history is reset whenever the file changed behind our back.
 
+use fc_core::author::Author;
 use fc_core::command::{Command, Outcome};
-use fc_core::journal::{Journal, TransactionKey};
+use fc_core::ids::TransactionId;
+use fc_core::journal::{HistoryRow, Journal, TransactionKey, UndoReport};
 use fc_core::{Stamp, Workspace, project};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
@@ -86,15 +88,38 @@ impl Store {
         Ok(())
     }
 
-    /// Undo (`redo == false`) or redo. Returns whether anything changed.
-    pub fn step(&mut self, redo: bool) -> Result<bool, String> {
+    /// Undo (`redo == false`) or redo of `author`'s own last transaction. The report says what changed back and
+    /// what was kept because someone changed it since.
+    pub fn step(&mut self, redo: bool, author: &Author) -> Result<UndoReport, String> {
+        self.change_history(|ws, journal| {
+            let report = if redo { journal.redo_own(ws, author) } else { journal.undo_own(ws, author) };
+            Ok(report)
+        })
+    }
+
+    /// Undoes one transaction by id, whoever made it.
+    pub fn undo_transaction(&mut self, transaction: TransactionId, by: &Author) -> Result<UndoReport, String> {
+        self.change_history(|ws, journal| journal.undo_transaction(ws, transaction, by).map_err(|e| e.to_string()))
+    }
+
+    /// The transactions this server recorded since it last loaded the project, newest first.
+    pub fn history(&mut self) -> Result<Vec<HistoryRow>, String> {
+        let c = self.sync()?;
+        Ok(c.journal.history())
+    }
+
+    /// Runs an undo-like change under the lock and saves it.
+    fn change_history(
+        &mut self,
+        change: impl FnOnce(&mut Workspace, &mut Journal) -> Result<UndoReport, String>,
+    ) -> Result<UndoReport, String> {
         let _lock = Lock::take(&self.root)?;
         let root = self.root.clone();
         let c = self.sync()?;
         let before = c.ws.clone();
-        let is_changed = if redo { c.journal.redo(&mut c.ws) } else { c.journal.undo(&mut c.ws) };
-        if !is_changed || c.ws == before {
-            return Ok(false);
+        let report = change(&mut c.ws, &mut c.journal)?;
+        if c.ws == before {
+            return Ok(report);
         }
         if let Err(e) = project::save(&root, &c.ws) {
             // Keep history and file in agreement: forget the steps rather than lie about them.
@@ -103,7 +128,7 @@ impl Store {
             return Err(e);
         }
         c.stamp = stamp(&root);
-        Ok(true)
+        Ok(report)
     }
 }
 

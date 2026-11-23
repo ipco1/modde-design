@@ -270,22 +270,28 @@ impl FrankApp {
         };
     }
 
+    /// Ctrl+Z: undoes the user's own last transaction. An agent's turns undo from the History panel.
     pub fn undo(&mut self) {
-        let path = self.ws.path(self.current);
-        self.put_doc();
-        self.journal.undo(&mut self.ws);
-        self.after_ws_change(&path);
-        self.canvas.editing = None;
-        self.dirty_since_save = true;
+        let report = self.with_history(|ws, journal| journal.undo_own(ws, &Author::User));
+        self.status = crate::versions::undo_status(&report, crate::versions::UndoMove::Undo);
     }
 
+    /// Ctrl+Shift+Z: redoes what the user undid last.
     pub fn redo(&mut self) {
+        let report = self.with_history(|ws, journal| journal.redo_own(ws, &Author::User));
+        self.status = crate::versions::undo_status(&report, crate::versions::UndoMove::Redo);
+    }
+
+    /// Changes the workspace through the journal outside a command (undo, redo, undoing an agent's turn, restoring
+    /// a version), then takes the current doc again, or leaves a board that is gone.
+    pub fn with_history<T>(&mut self, change: impl FnOnce(&mut Workspace, &mut Journal) -> T) -> T {
         let path = self.ws.path(self.current);
         self.put_doc();
-        self.journal.redo(&mut self.ws);
+        let result = change(&mut self.ws, &mut self.journal);
         self.after_ws_change(&path);
         self.canvas.editing = None;
         self.dirty_since_save = true;
+        result
     }
 
     pub fn set_tool(&mut self, tool: Tool) {
