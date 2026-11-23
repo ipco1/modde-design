@@ -33,9 +33,11 @@ mod templates;
 mod theme;
 mod tool;
 mod toolbar;
+mod topbar;
 mod trash;
 mod versions;
 mod web;
+mod widgets;
 
 use eframe::egui;
 

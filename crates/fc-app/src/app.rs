@@ -17,8 +17,8 @@ use crate::media::MediaCache;
 use crate::shortcuts::{Binding, Keys, Scope, command, command_shift};
 use crate::tool::Tool;
 use crate::{
-    boards, breadcrumb, canvas, clipboard, dashboard, demo, image_viewer, import, inspector, page_editor, projects,
-    remote, resume, search, shortcuts, story, theme, toolbar, web,
+    boards, canvas, clipboard, dashboard, demo, image_viewer, import, inspector, page_editor, projects,
+    remote, resume, search, shortcuts, story, theme, toolbar, topbar, web, widgets,
 };
 use eframe::egui::{self, Key};
 use fc_core::{
@@ -333,6 +333,41 @@ impl FrankApp {
     }
 }
 
+impl FrankApp {
+    /// The Draft screen: top bar, side panels, canvas and its floating bars.
+    fn draft_shell(&mut self, ui: &mut egui::Ui) {
+        egui::Panel::top("topbar")
+            .exact_size(theme::TOPBAR_HEIGHT)
+            .resizable(false)
+            .frame(widgets::docked_frame())
+            .show(ui, |ui| topbar::show(self, ui));
+        if self.show_projects {
+            egui::Panel::left("projects")
+                .default_size(theme::PANEL_LEFT_WIDTH)
+                .min_size(200.0)
+                .frame(widgets::docked_frame())
+                .show(ui, |ui| projects::show(self, ui));
+        }
+        if self.show_inspector {
+            egui::Panel::right("inspector")
+                .default_size(theme::PANEL_RIGHT_WIDTH)
+                .min_size(theme::PANEL_RIGHT_WIDTH)
+                .frame(widgets::docked_frame())
+                .show(ui, |ui| inspector::show(self, ui));
+        }
+        egui::CentralPanel::no_frame().show(ui, |ui| {
+            if dashboard::covers_canvas(self, ui) || crate::my_tasks::covers_canvas(self, ui) {
+                return;
+            }
+            canvas::show(self, ui);
+            let rect = self.canvas.rect;
+            toolbar::show(self, ui, rect);
+            crate::organise::tray::show(self, ui, rect);
+            import::paint_drop_overlay(self, ui, rect);
+        });
+    }
+}
+
 impl eframe::App for FrankApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
@@ -346,31 +381,13 @@ impl eframe::App for FrankApp {
         remote::poll(self, &ctx);
         crate::swatch_font::poll(self, &ctx);
 
-        if self.show_projects {
-            egui::Panel::left("projects")
-                .default_size(248.0)
-                .min_size(200.0)
-                .frame(theme::island_frame())
-                .show(ui, |ui| projects::show(self, ui));
+        // Shell (pen `Barras y paneles`): a 44 px top bar across the window, docked 240 px side panels, the canvas
+        // in the middle with the floating toolbar and zoom. Home (the dashboard) replaces the whole Draft shell.
+        if dashboard::covers_window(self) {
+            egui::CentralPanel::no_frame().show(ui, |ui| dashboard::show_home(self, ui));
+        } else {
+            self.draft_shell(ui);
         }
-        if self.show_inspector {
-            egui::Panel::right("inspector")
-                .default_size(272.0)
-                .min_size(240.0)
-                .frame(theme::island_frame())
-                .show(ui, |ui| inspector::show(self, ui));
-        }
-        egui::CentralPanel::no_frame().show(ui, |ui| {
-            if dashboard::covers_canvas(self, ui) || crate::my_tasks::covers_canvas(self, ui) {
-                return;
-            }
-            canvas::show(self, ui);
-            let rect = self.canvas.rect;
-            breadcrumb::show(self, ui, rect);
-            toolbar::show(self, ui, rect);
-            crate::organise::tray::show(self, ui, rect);
-            import::paint_drop_overlay(self, ui, rect);
-        });
 
         story::window(self, &ctx);
         dashboard::show(self, &ctx);

@@ -1119,6 +1119,7 @@ dependencies = [
  "libc",
  "resvg",
  "rfd",
+ "serde",
  "serde_json",
  "winit",
  "zbus",

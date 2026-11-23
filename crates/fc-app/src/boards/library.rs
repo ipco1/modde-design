@@ -1,11 +1,11 @@
 //! The SVGs of the board icon library (`fc_core::board_icon::LIBRARY`), plus a few UI icons the board screens use
-//! that the app-wide `Icon` set doesn't have. Official Phosphor duotone SVGs, MIT (`assets/board-icons/LICENSE`).
+//! that the app-wide `Icon` set doesn't have. Official Phosphor regular SVGs, MIT (`assets/icons/regular/LICENSE`).
 
 /// Declares `SVGS`, one `(name, bytes)` per file in `assets/board-icons/`, sorted by name.
 macro_rules! svgs {
     ($($name:literal),* $(,)?) => {
         const SVGS: &[(&str, &[u8])] = &[
-            $(($name, include_bytes!(concat!("../../assets/board-icons/", $name, "-duotone.svg")))),*
+            $(($name, include_bytes!(concat!("../../assets/icons/regular/", $name, ".svg")))),*
         ];
     };
 }

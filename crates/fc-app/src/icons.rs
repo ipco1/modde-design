@@ -1,8 +1,8 @@
-//! Phosphor duotone icons: the official SVGs from `@phosphor-icons/core@2.1.1` (MIT, see `assets/icons/LICENSE`),
-//! rasterized with resvg in white at the exact pixel size, cached as textures and tinted when drawn.
-//!
-//! Duotone keeps its look after tinting: the `opacity="0.2"` fill layer is baked into the texture's alpha,
-//! so it stays at 20% of whatever colour the icon is tinted with.
+//! Phosphor regular icons: the official SVGs from `@phosphor-icons/core@2.1.1` (MIT, see
+//! `assets/icons/regular/LICENSE`), rasterized with resvg in white at the exact pixel size, cached as textures and
+//! tinted when drawn. The whole regular set is vendored, so a new icon is one `Variant => "slug"` line in
+//! `icon_table!` (slugs as on phosphoricons.com). `Icon::Cursor` is `navigation-arrow`, the select arrow without a
+//! tail (owner's call).
 
 // ponytail: temporary; toolbar/projects/breadcrumb don't call `paint`/`icon_button` yet. Remove once they do.
 #![allow(dead_code)]
@@ -130,10 +130,10 @@ macro_rules! icon_table {
                 match self { $(Icon::$variant => $slug),* }
             }
 
-            /// The vendored duotone SVG.
+            /// The vendored regular SVG.
             fn svg(self) -> &'static [u8] {
                 match self {
-                    $(Icon::$variant => include_bytes!(concat!("../assets/icons/", $slug, "-duotone.svg"))),*
+                    $(Icon::$variant => include_bytes!(concat!("../assets/icons/regular/", $slug, ".svg"))),*
                 }
             }
         }
@@ -141,7 +141,7 @@ macro_rules! icon_table {
 }
 
 icon_table! {
-    Cursor => "cursor",
+    Cursor => "navigation-arrow",
     Hand => "hand",
     Note => "note",
     Columns => "columns",
@@ -291,7 +291,7 @@ fn texture(ctx: &Context, icon: Icon, px: u32) -> Option<TextureHandle> {
     Some(tex)
 }
 
-/// Paints `icon` inside `rect` tinted with `color` (duotone: 20% fill layer + full stroke layer).
+/// Paints `icon` inside `rect` tinted with `color`.
 /// The icon is square, centred in `rect`, and snapped to the pixel grid so it stays crisp.
 pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
     let ppp = painter.pixels_per_point();
@@ -317,7 +317,7 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
 
 type SvgCache = HashMap<(&'static str, u32), TextureHandle>;
 
-/// Paints a Phosphor duotone SVG that isn't one of [`Icon`]'s (such as the board icon library) inside `rect`,
+/// Paints a Phosphor SVG that isn't one of [`Icon`]'s (such as the board icon library) inside `rect`,
 /// tinted with `color`, the same way [`paint`] does. `key` names the SVG in the texture cache.
 pub fn paint_svg(painter: &Painter, rect: Rect, key: &'static str, svg: &'static [u8], color: Color32) {
     let ppp = painter.pixels_per_point();
@@ -411,7 +411,7 @@ mod tests {
     }
 
     #[test]
-    fn every_icon_rasterizes_with_a_duotone_layer() {
+    fn every_icon_rasterizes_white_with_solid_strokes() {
         for &icon in Icon::ALL {
             let img = rasterize(icon, 20).unwrap_or_else(|| panic!("{} failed to rasterize", icon.slug()));
             let alphas: Vec<u8> = img.pixels.iter().map(|p| p.a()).collect();
@@ -419,9 +419,6 @@ mod tests {
             // White premultiplied: r == a everywhere (no stray colour left from currentColor).
             assert!(img.pixels.iter().all(|p| p.r() == p.a()), "{}: not pure white", icon.slug());
         }
-        // The 20% layer survives: a filled shape like `square` has interior pixels at ~51/255.
-        let img = rasterize(Icon::Square, 32).unwrap();
-        assert!(img.pixels.iter().any(|p| (45..=58).contains(&p.a())), "duotone fill layer missing");
     }
 }
 

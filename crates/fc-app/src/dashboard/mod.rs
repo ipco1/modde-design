@@ -135,6 +135,17 @@ pub fn covers_canvas(app: &mut FrankApp, ui: &Ui) -> bool {
     true
 }
 
+/// Whether Home (pen `08 · Inicio`) takes the whole window instead of the Draft shell.
+// ponytail: false until the Home screen is built; then the dashboard stops covering only the canvas.
+pub fn covers_window(_app: &FrankApp) -> bool {
+    false
+}
+
+/// Draws Home over the whole window: its own top bar, sidebar and the project grid or list.
+pub fn show_home(app: &mut FrankApp, ui: &mut Ui) {
+    let _ = (app, ui);
+}
+
 pub fn toggle(app: &mut FrankApp) {
     if app.dashboard_ui.is_open {
         app.dashboard_ui.is_open = false;
