@@ -169,7 +169,8 @@ pub(crate) fn take(doc: &mut Document, ids: &[Id]) -> Vec<Id> {
         }
         doc.tray.items.push(item);
     }
-    let touches_moved = |link: &Link| [link.from, link.to].iter().any(|end| end.item_id().is_some_and(|id| is_moving.contains(&id)));
+    let is_moved_end = |end: &crate::link::Endpoint| end.item_id().is_some_and(|id| is_moving.contains(&id));
+    let touches_moved = |link: &Link| is_moved_end(&link.from) || is_moved_end(&link.to);
     let (to_tray, kept): (Vec<Link>, Vec<Link>) = std::mem::take(&mut doc.links).into_iter().partition(touches_moved);
     doc.links = kept;
     doc.tray.links.extend(to_tray);
@@ -275,7 +276,8 @@ fn bring_out(doc: &mut Document, group: &HashSet<Id>, leader: Id, offset: V2) {
 /// Moves back to the canvas every tray link whose item ends are all on the canvas.
 fn restore_links(doc: &mut Document) {
     let on_canvas: HashSet<Id> = doc.items.iter().map(|item| item.id).collect();
-    let is_ready = |link: &Link| [link.from, link.to].iter().all(|end| end.item_id().is_none_or(|id| on_canvas.contains(&id)));
+    let is_placed_end = |end: &crate::link::Endpoint| end.item_id().is_none_or(|id| on_canvas.contains(&id));
+    let is_ready = |link: &Link| is_placed_end(&link.from) && is_placed_end(&link.to);
     let (ready, waiting): (Vec<Link>, Vec<Link>) = std::mem::take(&mut doc.tray.links).into_iter().partition(is_ready);
     doc.tray.links = waiting;
     doc.links.extend(ready);

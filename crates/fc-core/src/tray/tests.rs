@@ -121,7 +121,8 @@ fn items_moved_to_a_board_without_a_point_wait_in_its_tray_but_board_cards_land_
     let project = ws.add_project("Manor");
     let cellar = ws.add_child(project, "Cellar", BoardKind::Board, v2(-600.0, 0.0)).unwrap();
     let attic = ws.add_child(project, "Attic", BoardKind::Board, v2(-900.0, 0.0)).unwrap();
-    let attic_card = doc(&ws, project).items.iter().find(|item| item.kind == ItemKind::BoardRef { board: attic }).unwrap().id;
+    let is_attic_card = |item: &&Item| item.kind == ItemKind::BoardRef { board: attic };
+    let attic_card = doc(&ws, project).items.iter().find(is_attic_card).unwrap().id;
     let first = note(&mut ws, project, V2::ZERO);
     let second = note(&mut ws, project, v2(300.0, 0.0));
     run(&mut ws, Command::LinkCreate(LinkCreate { board: project, from: first, to: second, label: None })).unwrap();

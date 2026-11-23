@@ -186,7 +186,8 @@ fn update(ws: &mut Workspace, update: &LabelUpdate) -> Result<Outcome, CommandEr
     let project = project_of_label(ws, update.label)?;
     let name = update.name.as_deref().map(checked_name).transpose()?;
     if let Some(name) = &name
-        && let Some(other) = find_by_name(&ws.project_info(project).labels, name).filter(|other| other.id != update.label)
+        && let Some(other) =
+            find_by_name(&ws.project_info(project).labels, name).filter(|other| other.id != update.label)
     {
         return error(format!("the project already has the label \"{}\" (id {})", other.name, other.id));
     }
@@ -318,7 +319,12 @@ pub fn usage(ws: &Workspace, board: BoardId, open: Option<(BoardId, &Document)>)
 
 /// The items with `label` on every board of `board`'s project, grouped by board (boards without any are left out).
 /// Items in a tray aren't listed: they have no place to show.
-pub fn items_with(ws: &Workspace, board: BoardId, label: LabelId, open: Option<(BoardId, &Document)>) -> Vec<LabelledItems> {
+pub fn items_with(
+    ws: &Workspace,
+    board: BoardId,
+    label: LabelId,
+    open: Option<(BoardId, &Document)>,
+) -> Vec<LabelledItems> {
     let project = ws.project_of(board);
     let info = ws.project_info(project);
     let mut groups = Vec::new();
@@ -350,7 +356,9 @@ pub fn item_labels(item: &Item, labels: &[Label], uses_hashtags: bool) -> Vec<La
     };
     match &item.kind {
         ItemKind::Ticket(ticket) => ticket.labels.iter().copied().for_each(&mut add),
-        ItemKind::Kanban(kanban) => kanban.tickets.iter().flat_map(|ticket| ticket.labels.iter().copied()).for_each(&mut add),
+        ItemKind::Kanban(kanban) => {
+            kanban.tickets.iter().flat_map(|ticket| ticket.labels.iter().copied()).for_each(&mut add);
+        }
         _ => {}
     }
     if uses_hashtags {
@@ -469,7 +477,8 @@ fn existing_project(ws: &Workspace, board: BoardId) -> Result<BoardId, CommandEr
 
 /// The project that owns `label`.
 fn project_of_label(ws: &Workspace, label: LabelId) -> Result<BoardId, CommandError> {
-    let owner = ws.projects.iter().copied().find(|project| ws.project_info(*project).labels.iter().any(|l| l.id == label));
+    let owns_label = |project: &BoardId| ws.project_info(*project).labels.iter().any(|known| known.id == label);
+    let owner = ws.projects.iter().copied().find(owns_label);
     owner.ok_or_else(|| CommandError(format!("label {label} does not exist")))
 }
 

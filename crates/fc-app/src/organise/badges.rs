@@ -109,7 +109,8 @@ fn paint_pills(
         let text = if is_last_room { format!("+{}", known.len() - shown) } else { (*name).to_owned() };
         let (fill, text_color) = if is_last_room { (theme::ISLAND, theme::TEXT_2) } else { (fill, text_color) };
         let galley = painter.layout_no_wrap(text, font.clone(), text_color);
-        let pill = Rect::from_min_size(pos2(left, card.bottom() - PILL_HEIGHT * 0.5), vec2(galley.size().x + PILL_PADDING * 2.0, PILL_HEIGHT));
+        let pill_size = vec2(galley.size().x + PILL_PADDING * 2.0, PILL_HEIGHT);
+        let pill = Rect::from_min_size(pos2(left, card.bottom() - PILL_HEIGHT * 0.5), pill_size);
         if pill.right() > max_right && shown > 0 {
             break;
         }
@@ -140,7 +141,8 @@ fn reaction_chips(
         let label = format!("{} {}", reaction.emoji, reaction.people.len());
         let galley = painter.layout_no_wrap(label, font.clone(), theme::TEXT);
         let width = galley.size().x + PILL_PADDING * 2.0;
-        let chip = Rect::from_min_size(pos2(right - width, card.bottom() - PILL_HEIGHT * 0.5), vec2(width, PILL_HEIGHT));
+        let chip_min = pos2(right - width, card.bottom() - PILL_HEIGHT * 0.5);
+        let chip = Rect::from_min_size(chip_min, vec2(width, PILL_HEIGHT));
         if chip.left() < card.center().x && index + 1 < item.reactions.len() {
             break;
         }

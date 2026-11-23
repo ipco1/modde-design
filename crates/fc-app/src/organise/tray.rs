@@ -1,5 +1,5 @@
-//! The Unsorted tray in the app (DR7.3): an island at the canvas's bottom-left with the tray's count, which opens
-//! into the list of what waits there. Drag an entry onto the canvas to place it there (DR7.3.2), or click it to
+//! The Unsorted tray in the app (DR7.3): an island at the canvas's bottom-left, above the toolbar's hint line,
+//! with the tray's count, which opens into the list of what waits there. Drag an entry onto the canvas to place it there (DR7.3.2), or click it to
 //! place it in the middle of the view. The same island holds the label manager button and the active label filter.
 //! "Send to Unsorted tray" in the item menu sends the selection (DR7.3.3).
 
@@ -12,8 +12,11 @@ use fc_core::items::clip::item_plain_text;
 use fc_core::model::{Id, Item, ItemKind};
 use fc_core::tray::{TrayCommand, TrayPlace, TraySend};
 
-/// Gap between the island and the canvas's bottom-left corner (screen points).
+/// Gap between the island and the canvas's left edge (screen points).
 const ISLAND_INSET: f32 = 12.0;
+/// Gap between the island's bottom and the canvas's bottom (screen points): above the toolbar row and its hint line
+/// (the toolbar's 48 px island, 12 px from the edge, plus a 12 px gap).
+const ISLAND_BOTTOM_OFFSET: f32 = 72.0;
 /// Inner padding of the island (points).
 const ISLAND_PADDING: i8 = 6;
 /// Width of the open tray list (points).
@@ -34,7 +37,7 @@ pub struct TrayDrag(pub Id);
 /// The island at the canvas's bottom-left: tray count (when the tray has anything), labels, active filter.
 pub fn show(app: &mut FrankApp, ui: &egui::Ui, rect: Rect) {
     let ctx = ui.ctx().clone();
-    let corner = pos2(rect.left() + ISLAND_INSET, rect.bottom() - ISLAND_INSET);
+    let corner = pos2(rect.left() + ISLAND_INSET, rect.bottom() - ISLAND_BOTTOM_OFFSET);
     let mut place: Option<Id> = None;
     egui::Area::new(egui::Id::unique("fc-organise-island"))
         .order(Order::Foreground)
@@ -62,7 +65,8 @@ fn buttons(app: &mut FrankApp, ui: &mut egui::Ui) {
     if count > 0 || app.organise_ui.is_tray_open {
         let is_open = app.organise_ui.is_tray_open;
         let tray = icons::icon_button(ui, Icon::Tray, ICON_SIZE, is_open).on_hover_text("Unsorted tray");
-        let count_label = ui.add(egui::Label::new(RichText::new(format!("Unsorted {count}")).color(theme::TEXT_2)).sense(Sense::click()));
+        let count_text = RichText::new(format!("Unsorted {count}")).color(theme::TEXT_2);
+        let count_label = ui.add(egui::Label::new(count_text).sense(Sense::click()));
         if tray.clicked() || count_label.clicked() {
             app.organise_ui.is_tray_open = !is_open;
         }
@@ -72,10 +76,13 @@ fn buttons(app: &mut FrankApp, ui: &mut egui::Ui) {
         app.organise_ui.is_manager_open = !is_manager_open;
     }
     let Some(filter) = app.organise_ui.filter else { return };
-    let name = app.ws.project_info(app.current).labels.iter().find(|label| label.id == filter).map(|label| label.name.clone());
+    let labels = &app.ws.project_info(app.current).labels;
+    let name = labels.iter().find(|label| label.id == filter).map(|label| label.name.clone());
     let Some(name) = name else { return };
-    let chip = ui.add(egui::Button::new(RichText::new(format!("Showing {name}")).color(theme::ACCENT)).fill(theme::ACCENT_SOFT));
-    if icons::icon_button(ui, Icon::X, ICON_SIZE, false).on_hover_text("Clear the label filter").clicked() || chip.clicked() {
+    let chip_text = RichText::new(format!("Showing {name}")).color(theme::ACCENT);
+    let chip = ui.add(egui::Button::new(chip_text).fill(theme::ACCENT_SOFT));
+    let clear = icons::icon_button(ui, Icon::X, ICON_SIZE, false).on_hover_text("Clear the label filter");
+    if clear.clicked() || chip.clicked() {
         app.organise_ui.filter = None;
     }
 }
@@ -163,8 +170,8 @@ fn paint_drag_ghost(app: &FrankApp, ctx: &egui::Context) {
 pub fn send_entry(app: &mut FrankApp, ui: &mut egui::Ui) {
     let is_sendable = |item: &Item| !item.is_locked && !matches!(item.kind, ItemKind::BoardRef { .. });
     let selected: std::collections::HashSet<Id> = app.sel.items.iter().copied().collect();
-    let items: Vec<Id> =
-        app.doc.items.iter().filter(|item| selected.contains(&item.id) && is_sendable(item)).map(|item| item.id).collect();
+    let is_picked = |item: &&Item| selected.contains(&item.id) && is_sendable(item);
+    let items: Vec<Id> = app.doc.items.iter().filter(is_picked).map(|item| item.id).collect();
     if items.is_empty() {
         return;
     }

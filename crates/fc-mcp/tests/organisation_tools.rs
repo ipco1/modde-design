@@ -60,7 +60,8 @@ fn items_go_to_the_tray_and_back_over_mcp() {
 fn moving_items_to_a_board_without_a_point_fills_its_tray() {
     let mut session = Session::new();
     let board = session.project();
-    let cellar = session.ok("board_create", json!({ "parent": board, "name": "Cellar" }))["boards"][0].as_u64().unwrap();
+    let created = session.ok("board_create", json!({ "parent": board, "name": "Cellar" }));
+    let cellar = created["boards"][0].as_u64().unwrap();
     let item = note(&mut session, board, "fog");
     session.ok("board_move_items", json!({ "from": board, "items": [item], "to": cellar }));
     assert_eq!(session.item_count(cellar), 0);

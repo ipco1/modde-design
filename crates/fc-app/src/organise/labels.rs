@@ -108,10 +108,11 @@ fn picker(app: &mut FrankApp, ui: &mut egui::Ui) {
         if label_row(ui, app, label, coverage).clicked() {
             let labels = vec![label.id];
             let items = items.clone();
-            commands.push(match coverage {
-                Coverage::All => Command::Label(LabelCommand::Unassign(LabelUnassign { board, items, labels })),
-                Coverage::None | Coverage::Some => Command::Label(LabelCommand::Assign(LabelAssign { board, items, labels })),
-            });
+            let command = match coverage {
+                Coverage::All => LabelCommand::Unassign(LabelUnassign { board, items, labels }),
+                Coverage::None | Coverage::Some => LabelCommand::Assign(LabelAssign { board, items, labels }),
+            };
+            commands.push(Command::Label(command));
         }
     }
     let is_new = !query.is_empty() && labels::find_by_name(&project_labels, &query).is_none();
@@ -154,12 +155,14 @@ fn label_row(ui: &mut egui::Ui, app: &FrankApp, label: &Label, coverage: Coverag
     painter.circle(dot, DOT_SIZE * 0.5, fill, Stroke::new(1.0, theme::LINE_2));
     let text = painter.layout_no_wrap(label.name.clone(), theme::regular(13.0), theme::TEXT);
     painter.galley(egui::pos2(dot.x + DOT_SIZE, rect.center().y - text.size().y * 0.5), text, theme::TEXT);
-    let mark_rect = egui::Rect::from_center_size(egui::pos2(rect.right() - 16.0, rect.center().y), vec2(ROW_ICON, ROW_ICON));
+    let mark_center = egui::pos2(rect.right() - 16.0, rect.center().y);
+    let mark_rect = egui::Rect::from_center_size(mark_center, vec2(ROW_ICON, ROW_ICON));
     match coverage {
         Coverage::All => icons::paint(painter, mark_rect, Icon::Check, theme::ACCENT),
         Coverage::Some => {
             let half = vec2(4.0, 0.0);
-            painter.line_segment([mark_rect.center() - half, mark_rect.center() + half], Stroke::new(2.0, theme::TEXT_2));
+            let dash = [mark_rect.center() - half, mark_rect.center() + half];
+            painter.line_segment(dash, Stroke::new(2.0, theme::TEXT_2));
         }
         Coverage::None => {}
     }
@@ -305,7 +308,12 @@ fn usage_tooltip(row: &LabelUsage) -> String {
     lines.join("\n")
 }
 
-fn color_button(ui: &mut egui::Ui, label: &Label, project: &fc_core::project_info::ProjectInfo, commands: &mut Vec<Command>) {
+fn color_button(
+    ui: &mut egui::Ui,
+    label: &Label,
+    project: &fc_core::project_info::ProjectInfo,
+    commands: &mut Vec<Command>,
+) {
     let (fill, _) = label_colors(label.color, project);
     let (rect, response) = ui.allocate_exact_size(vec2(ROW_HEIGHT, ROW_HEIGHT), Sense::click());
     if response.hovered() {
@@ -316,7 +324,8 @@ fn color_button(ui: &mut egui::Ui, label: &Label, project: &fc_core::project_inf
     egui::Popup::menu(&response).show(|ui| {
         let mut color = label.color;
         if color_picker::pick(ui, &mut color, project) {
-            commands.push(Command::Label(LabelCommand::Update(LabelUpdate { label: label.id, name: None, color: Some(color) })));
+            let update = LabelUpdate { label: label.id, name: None, color: Some(color) };
+            commands.push(Command::Label(LabelCommand::Update(update)));
         }
     });
 }
@@ -397,7 +406,8 @@ fn filter_list(app: &mut FrankApp, ui: &mut egui::Ui, go_to: &mut Option<(BoardI
         app.organise_ui.cache.groups_key = Some(key);
     }
     ui.separator();
-    let name = app.ws.project_info(app.current).labels.iter().find(|known| known.id == label).map(|known| known.name.clone());
+    let labels = &app.ws.project_info(app.current).labels;
+    let name = labels.iter().find(|known| known.id == label).map(|known| known.name.clone());
     ui.horizontal(|ui| {
         ui.label(RichText::new(format!("Items with {}", name.unwrap_or_default())).strong());
         if ui.small_button("Clear filter").clicked() {

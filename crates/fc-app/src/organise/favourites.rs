@@ -83,7 +83,8 @@ fn row_ui(ui: &mut egui::Ui, row: &Favourite) -> egui::Response {
     if response.hovered() {
         painter.rect_filled(rect, 6.0, theme::HOVER);
     }
-    let icon_rect = Rect::from_min_size(pos2(rect.left() + 8.0, rect.center().y - ICON_SIZE * 0.5), vec2(ICON_SIZE, ICON_SIZE));
+    let icon_min = pos2(rect.left() + 8.0, rect.center().y - ICON_SIZE * 0.5);
+    let icon_rect = Rect::from_min_size(icon_min, vec2(ICON_SIZE, ICON_SIZE));
     icons::paint(painter, icon_rect, Icon::Star, theme::TEXT_2);
     let detail = match row.target {
         FavouriteTarget::Board { .. } => String::new(),

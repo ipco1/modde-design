@@ -114,9 +114,12 @@ pub fn list(ws: &Workspace, open: Option<(BoardId, &Document)>) -> Vec<Favourite
             _ => &board.doc,
         };
         let row = match *target {
-            FavouriteTarget::Board { .. } => {
-                Favourite { target: *target, name: board.name.clone(), board_name: board.name.clone(), kind: String::new() }
-            }
+            FavouriteTarget::Board { .. } => Favourite {
+                target: *target,
+                name: board.name.clone(),
+                board_name: board.name.clone(),
+                kind: String::new(),
+            },
             FavouriteTarget::Item { item, .. } => {
                 let Some(found) = doc.item(item) else { continue };
                 let kind = found.kind.label().to_owned();
@@ -172,7 +175,8 @@ mod tests {
     fn missing_targets_are_refused_and_a_deleted_item_drops_out_of_the_list() {
         let mut ws = Workspace::default();
         let board = ws.add_project("Manor");
-        assert!(run(&mut ws, FavouriteCommand::Add(FavouriteAdd { target: FavouriteTarget::Board { board: 99 } })).is_err());
+        let missing_board = FavouriteTarget::Board { board: 99 };
+        assert!(run(&mut ws, FavouriteCommand::Add(FavouriteAdd { target: missing_board })).is_err());
         let missing = FavouriteTarget::Item { board, item: 99 };
         assert!(run(&mut ws, FavouriteCommand::Add(FavouriteAdd { target: missing })).is_err());
         let item = note(&mut ws, board);

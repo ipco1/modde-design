@@ -92,7 +92,8 @@ pub fn reaction_of(item: &Item, person: PersonId) -> Option<&str> {
 fn checked_emoji(emoji: &str) -> Result<String, CommandError> {
     let emoji = emoji.trim();
     let count = emoji.chars().count();
-    let is_emoji_like = count > 0 && count <= MAX_EMOJI_CHARS && !emoji.chars().any(char::is_whitespace) && !emoji.is_ascii();
+    let has_space = emoji.chars().any(char::is_whitespace);
+    let is_emoji_like = count > 0 && count <= MAX_EMOJI_CHARS && !has_space && !emoji.is_ascii();
     if !is_emoji_like {
         return error(format!("`{emoji}` is not an emoji; send one emoji such as \"👍\""));
     }
@@ -124,7 +125,13 @@ mod tests {
         Stamp::new(Author::User, 1)
     }
 
-    fn react(ws: &mut Workspace, board: BoardId, item: Id, emoji: Option<&str>, person: Option<PersonId>) -> Result<Outcome, CommandError> {
+    fn react(
+        ws: &mut Workspace,
+        board: BoardId,
+        item: Id,
+        emoji: Option<&str>,
+        person: Option<PersonId>,
+    ) -> Result<Outcome, CommandError> {
         let set = ReactionSet { board, item, emoji: emoji.map(str::to_owned), person };
         command::apply(ws, &Command::Reaction(ReactionCommand::Set(set)), &user())
     }

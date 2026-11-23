@@ -50,7 +50,8 @@ impl Harness {
     }
 
     fn button(&mut self, pos: Pos2, pressed: bool, dragging: Option<tray::TrayDrag>) {
-        let event = egui::Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        let button = PointerButton::Primary;
+        let event = egui::Event::PointerButton { pos, button, pressed, modifiers: Modifiers::NONE };
         self.frame(vec![egui::Event::PointerMoved(pos), event], dragging);
     }
 
@@ -133,7 +134,14 @@ fn a_tray_entry_dropped_on_the_canvas_lands_under_the_pointer_and_is_selected() 
 fn opening_a_favourite_item_opens_its_board_with_the_item_selected() {
     let mut harness = Harness::new("favourite");
     let home = harness.app.current;
-    let create = command::BoardCreate { parent: home, name: "Cellar".into(), kind: BoardKind::Board, at: None, wall: None, index: None };
+    let create = command::BoardCreate {
+        parent: home,
+        name: "Cellar".into(),
+        kind: BoardKind::Board,
+        at: None,
+        wall: None,
+        index: None,
+    };
     let cellar = harness.app.dispatch(Command::BoardCreate(create)).unwrap().boards[0];
     harness.app.open_board(cellar);
     let note = harness.note(V2::ZERO);
