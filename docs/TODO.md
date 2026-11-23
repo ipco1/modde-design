@@ -355,8 +355,8 @@ Status comes from reading the code, not from running the app.
     row while hovered or selected, Enter in the empty title takes it
   - [x] DR5.13.4 Mark done (dimmed); delete completed tasks (M): bin in the title row, inspector button
   - [~] DR5.13.5 Due date, reminder and assignees (DR8): "…" popup per task (quick dates, no past dates, time,
-    reminder presets, assignees from the people list, "Add a person…" adds a name: `people_add`, `people_rename`,
-    looker-2); [ ] notifications (DR10.7), inviting real members (DR10)
+    reminder presets, assignees from the people list, "Assign someone new…" adds and assigns: `task_assign_new`,
+    looker-2, R3); reminders notify in the app (DR8.2); [ ] email/push (DR10.7), inviting real members (DR10)
   - [x] DR5.13.6 Reorder tasks by drag, also into another list (`todo_task_move`, `todo_task_transfer`)
 - [x] **DR5.14 Table** (P1 · M+S): card `cards/table.rs` + `cards/table/`, core `kinds/table/`, `formula.rs`,
   tools `table_*` (A13)
@@ -374,7 +374,7 @@ Status comes from reading the code, not from running the app.
   - [x] DR5.14.8 CSV import and export (P2, New): inspector, file read and write on a worker
 - [~] **DR5.15 Kanban** (P1 · S): columns and tickets on the canvas (`cards/kanban.rs` and `cards/kanban/`),
   data and `kanban_*` tools. Double-click opens the kanban: then tickets and columns drag, a click opens a ticket,
-  right-click has the column and ticket menus. [ ] Rule: its tickets show in My tasks with to-dos (DR8.4)
+  right-click has the column and ticket menus. [x] Rule: its tickets show in My tasks with to-dos (DR8.4)
   - [x] DR5.15.1 Columns: add ("+ Column"), rename (double-click the name), reorder (drag the header, menu,
     inspector), colour (menu, `color_picker`), delete with a choice: move the tickets to another column or delete
     them (menu and inspector)
@@ -515,12 +515,24 @@ Status comes from reading the code, not from running the app.
 - [ ] **DR7.7 Favourites** (P2 · S/New): boards and items in a quick list
 
 ### DR8 Tasks and planning
-- [ ] **DR8.1 Due date** (P0 · M+S), optional time, no past dates when setting it, shown as a chip
-- [ ] **DR8.2 Reminder** (P1 · M): none, 9:00 on the day, 9:00 the day before; custom time as an improvement
-- [ ] **DR8.3 Assignment** (P0 · M+S) to one or more people; invite and assign in one step; notifies
-- [ ] **DR8.4 My tasks** (P1 · New): every task and ticket assigned to me across projects, by date or project
-- [ ] **DR8.5 Calendar or timeline** (P2 · New)
-- [ ] **DR8.6 Task states** (P2 · S): to-dos can use kanban states
+- [x] **DR8.1 Due date** (P0 · M+S), optional time, no past dates when setting it, shown as a chip: to-do tasks
+  (popup) and tickets (detail panel: date, time; past days refused in both); chips on cards and in My tasks.
+  `task_update` takes any date (agents may record past work)
+- [~] **DR8.2 Reminder** (P1 · M): none, 9:00 on the day, 9:00 the day before (to-dos and tickets); custom time over
+  MCP (`reminder`). In-app notice bottom-right with Open / Dismiss and a desktop notification on Linux (D-Bus,
+  `reminders.rs`), times in the local zone (`clock.rs`). [ ] email/push (DR10.7); [ ] remembering which were shown
+  across restarts (missed ones up to 12 h back show once per run); [ ] custom time picker in the UI
+- [~] **DR8.3 Assignment** (P0 · M+S) to one or more people; "Assign someone new…" adds and assigns in one step
+  (`task_assign_new`); a task an agent assigns to you shows a notice. [ ] inviting a real member (DR10)
+- [x] **DR8.4 My tasks** (P1 · New): every task and ticket assigned to me across projects, by date (overdue, today,
+  this week, later, no date) or project, "Everyone" and "Show done" filters, tick done, right-click due dates, click
+  opens the card (`my_tasks.rs`, sidebar row, Ctrl+Shift+T; `task_list`, `task_update`)
+- [x] **DR8.5 Calendar or timeline** (P2 · New): month and week views in My tasks (`calendar.rs`), pills open the
+  card, right-click moves the date. [ ] drag a pill to another day
+- [x] **DR8.6 Task states** (P2 · S): a to-do task shared with a kanban ("Share with <kanban>" in its popup,
+  `task_link`) takes the ticket's column as its state; done ⇄ last column, text ⇄ title, dates and assignees copy
+  both ways, survives dragging the ticket out and back (`fc-core/src/tasks/link.rs`). [ ] state chip on the to-do
+  card (state shows in the popup and My tasks)
 
 ### DR9 Templates and guides
 - [ ] **DR9.1 Template library** (P1 · M+S): system templates by category (mood board, creative brief, project plan,
