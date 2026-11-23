@@ -25,7 +25,7 @@ impl Harness {
         let outcome = app.dispatch(Command::ProjectCreate(create)).unwrap();
         app.open_board(outcome.boards[0]);
         let mut harness = Harness { ctx: egui::Context::default(), app, time_secs: 0.0, dir };
-        harness.frames(3);
+        harness.frames(STARTUP_FRAMES);
         harness
     }
 
@@ -58,6 +58,9 @@ impl Drop for Harness {
     }
 }
 
+/// Frames the canvas takes to settle its startup fit.
+const STARTUP_FRAMES: usize = 12;
+
 const MOOD_BOARD: TemplateRef = TemplateRef::System(SystemTemplate::MoodBoard);
 
 #[test]
@@ -67,6 +70,7 @@ fn a_preview_draws_on_the_empty_board_and_applies_only_when_used() {
     harness.frames(2);
     assert!(harness.app.templates_ui.preview.is_some());
     assert!(harness.app.doc.items.is_empty(), "previewing applies nothing");
+    assert!(harness.app.canvas.cam.zoom < 1.0, "the view fits the previewed content");
 
     preview::finish(&mut harness.app, Action::Use, true);
     harness.frames(1);

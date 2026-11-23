@@ -7,7 +7,7 @@ use eframe::egui::{self, Align2, RichText, vec2};
 use fc_core::templates::place::root_preview;
 use fc_core::templates::query::read;
 use fc_core::templates::{TemplateRef, content_of};
-use fc_core::{BoardId, Document};
+use fc_core::{BoardId, Document, Workspace};
 
 /// Gap between the confirm bar and the bottom of the canvas (points), above the toolbar.
 const BAR_BOTTOM_GAP: f32 = 88.0;
@@ -20,6 +20,11 @@ pub struct Preview {
     pub has_sample: bool,
     /// The root content as it would land on the empty board.
     pub doc: Document,
+    /// A one-project workspace holding the template's colours, fonts and labels, so the previewed cards find
+    /// them by the template's own ids (the real project gets them only when the template is applied).
+    pub ws: Workspace,
+    /// The project of `ws`.
+    pub project: BoardId,
     /// Fit the camera on the preview on its next frame.
     pub needs_fit: bool,
 }
@@ -31,7 +36,14 @@ impl Preview {
         let doc = root_preview(&content, keeps_sample)?;
         let name = read(&app.ws, template).map(|view| view.summary.name).unwrap_or_default();
         let has_sample = content.sample_count() > 0;
-        Some(Preview { board, template, name, keeps_sample, has_sample, doc, needs_fit: true })
+        let mut ws = Workspace::default();
+        let project = ws.add_project(&name);
+        if let Some(info) = ws.project_info_mut(project) {
+            info.colors = content.colors.clone();
+            info.fonts = content.fonts.clone();
+            info.labels = content.labels.clone();
+        }
+        Some(Preview { board, template, name, keeps_sample, has_sample, doc, ws, project, needs_fit: true })
     }
 }
 

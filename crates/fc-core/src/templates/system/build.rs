@@ -19,7 +19,7 @@ pub const ROW_TOP: f32 = 96.0;
 const HEADING_FONT: f32 = 40.0;
 const HEADING_HEIGHT: f32 = 56.0;
 /// Average width of a heading character, as a share of the font size (Inter semibold).
-const HEADING_CHAR_WIDTH: f32 = 0.55;
+const HEADING_CHAR_WIDTH: f32 = 0.65;
 /// Height of a card stacked in a wall when its content doesn't decide it; notes grow to fit their text.
 pub const CARD_HEIGHT: f32 = 80.0;
 
@@ -65,9 +65,16 @@ impl BoardBuilder {
         index as f32 * (wall::DEFAULT_WIDTH + WALL_GAP)
     }
 
-    /// A card stacked at the end of `wall`.
+    /// A card stacked at the end of `wall`. Notes start [`CARD_HEIGHT`] high and grow to their text; other kinds
+    /// take their usual height, so the stack is laid out right before the cards first draw.
     pub fn stack(&mut self, wall: Id, kind: ItemKind, role: Role) -> Id {
-        let size = v2(wall::DEFAULT_WIDTH - wall::PAD * 2.0, CARD_HEIGHT);
+        let width = wall::DEFAULT_WIDTH - wall::PAD * 2.0;
+        let height = match &kind {
+            ItemKind::Note { .. } => CARD_HEIGHT,
+            ItemKind::Swatch(swatch) => crate::kinds::swatch::card_height(swatch.style, swatch.format, width),
+            _ => crate::command::default_size(&kind).y,
+        };
+        let size = v2(width, height);
         let id = self.loose(kind, V2::ZERO, size, role);
         if let Some(item) = self.doc.item_mut(id) {
             item.parent = Some(wall);

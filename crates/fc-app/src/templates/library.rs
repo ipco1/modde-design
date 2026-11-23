@@ -18,6 +18,8 @@ use std::collections::HashMap;
 
 const WINDOW_WIDTH: f32 = 560.0;
 const WINDOW_HEIGHT: f32 = 520.0;
+/// Gap between the window and the canvas's top-right corner (points).
+const WINDOW_GAP: f32 = 16.0;
 const SIDEBAR_WIDTH: f32 = 128.0;
 /// A tile's thumbnail (points), on the 4 px grid.
 const TILE_WIDTH: f32 = 180.0;
@@ -87,7 +89,7 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     refresh_list(app, &mut library);
     let mut request = Request::None;
     let mut is_open = true;
-    let anchor = app.canvas.rect.right_top() + vec2(-16.0, 16.0);
+    let anchor = app.canvas.rect.right_top() + vec2(-WINDOW_GAP, WINDOW_GAP);
     egui::Window::new("Templates")
         .id(egui::Id::unique("fc-template-library"))
         .open(&mut is_open)

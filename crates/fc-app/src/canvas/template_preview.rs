@@ -37,8 +37,8 @@ pub fn paint(app: &mut FrankApp, painter: &Painter, rect: Rect) {
         fonts: &fonts,
         cam: app.canvas.cam,
         rect,
-        board: app.current,
-        ws: &app.ws,
+        board: preview.project,
+        ws: &preview.ws,
         doc: &preview.doc,
         media: &mut app.media,
         sized_media: &mut sized,
@@ -69,6 +69,10 @@ pub fn paint(app: &mut FrankApp, painter: &Painter, rect: Rect) {
 
 /// Fits the camera on the preview the first frame it shows.
 fn fit_once(app: &mut FrankApp, rect: Rect) {
+    // The canvas fits the (empty) board itself while the window settles at startup.
+    if app.canvas.startup_frames > 0 {
+        return;
+    }
     let Some(preview) = &mut app.templates_ui.preview else { return };
     if !preview.needs_fit {
         return;

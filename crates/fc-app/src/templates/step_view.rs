@@ -11,6 +11,8 @@ use fc_core::{BoardId, Command, Id};
 
 const WINDOW_WIDTH: f32 = 520.0;
 const WINDOW_HEIGHT: f32 = 560.0;
+/// Gap between the window and the canvas's top-right corner (points).
+const WINDOW_GAP: f32 = 16.0;
 
 pub struct StepView {
     pub board: BoardId,
@@ -39,10 +41,14 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     let mut request = Request::None;
     let mut is_open = true;
     let title = if step.guide_name.is_empty() { "Guide".to_owned() } else { step.guide_name.clone() };
+    // Over the right of the canvas, clear of the sidebar and the breadcrumb.
+    let anchor = app.canvas.rect.right_top() + vec2(-WINDOW_GAP, WINDOW_GAP);
     egui::Window::new(title)
         .id(egui::Id::unique("fc-guide-step-view"))
         .open(&mut is_open)
         .collapsible(false)
+        .pivot(egui::Align2::RIGHT_TOP)
+        .default_pos(anchor)
         .default_size(vec2(WINDOW_WIDTH, WINDOW_HEIGHT))
         .show(ctx, |ui| {
             let step_count = steps.len();
