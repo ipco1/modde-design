@@ -31,7 +31,8 @@ fn board_with_tasks(session: &mut Session) -> (u64, u64, u64) {
     let board = session.project();
     let todo = session.create(board, json!({ "Todo": { "tasks": [{ "text": "Fog" }, { "text": "Bats" }] } }));
     let columns = json!([{ "name": "To do" }, { "name": "Done" }]);
-    let kanban = session.create(board, json!({ "Kanban": { "columns": columns, "tickets": [{ "column": 0, "title": "Script" }] } }));
+    let tickets = json!([{ "column": 0, "title": "Script" }]);
+    let kanban = session.create(board, json!({ "Kanban": { "columns": columns, "tickets": tickets } }));
     (board, todo, kanban)
 }
 

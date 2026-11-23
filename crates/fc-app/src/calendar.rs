@@ -58,20 +58,23 @@ pub(crate) fn month(ui: &mut Ui, list: &TaskList, day: &str, today: &str, action
     weekday_row(ui, cell_width);
     let height = ui.available_height() - CELL_GAP * 5.0;
     let cell_height = (height / 6.0).max(MIN_CELL_HEIGHT);
-    let origin = ui.cursor().min;
-    let grid = Rect::from_min_size(origin, vec2(width, cell_height * 6.0 + CELL_GAP * 5.0));
-    ui.allocate_rect(grid, Sense::hover());
     let shown_month = &first[..7];
-    for index in 0..WEEKS_SHOWN * DAYS_PER_WEEK {
-        let Some(date) = dates::add_days(&start, index) else { continue };
-        let column = (index % DAYS_PER_WEEK) as f32;
-        let row = (index / DAYS_PER_WEEK) as f32;
-        let min = origin + vec2(column * (cell_width + CELL_GAP), row * (cell_height + CELL_GAP));
-        let cell = Rect::from_min_size(min, vec2(cell_width, cell_height));
-        let tasks = by_day.get(date.as_str()).map(Vec::as_slice).unwrap_or_default();
-        let is_other_month = &date[..7] != shown_month;
-        day_cell(ui, &date, cell, tasks, today, is_other_month, actions);
-    }
+    // A short window scrolls the weeks rather than squeezing the days.
+    egui::ScrollArea::vertical().id_salt("fc-calendar-month").auto_shrink([false, false]).show(ui, |ui| {
+        let origin = ui.cursor().min;
+        let grid = Rect::from_min_size(origin, vec2(width, cell_height * 6.0 + CELL_GAP * 5.0));
+        ui.allocate_rect(grid, Sense::hover());
+        for index in 0..WEEKS_SHOWN * DAYS_PER_WEEK {
+            let Some(date) = dates::add_days(&start, index) else { continue };
+            let column = (index % DAYS_PER_WEEK) as f32;
+            let row = (index / DAYS_PER_WEEK) as f32;
+            let min = origin + vec2(column * (cell_width + CELL_GAP), row * (cell_height + CELL_GAP));
+            let cell = Rect::from_min_size(min, vec2(cell_width, cell_height));
+            let tasks = by_day.get(date.as_str()).map(Vec::as_slice).unwrap_or_default();
+            let is_other_month = &date[..7] != shown_month;
+            day_cell(ui, &date, cell, tasks, today, is_other_month, actions);
+        }
+    });
 }
 
 /// The week view: seven columns from Monday, each with every task due that day.
@@ -82,16 +85,21 @@ pub(crate) fn week(ui: &mut Ui, list: &TaskList, day: &str, today: &str, actions
     let width = ui.available_width();
     let cell_width = (width - CELL_GAP * 6.0) / 7.0;
     weekday_row(ui, cell_width);
-    let height = ui.available_height().max(MIN_CELL_HEIGHT);
-    let origin = ui.cursor().min;
-    ui.allocate_rect(Rect::from_min_size(origin, vec2(width, height)), Sense::hover());
-    for index in 0..DAYS_PER_WEEK {
-        let Some(date) = dates::add_days(&start, index) else { continue };
-        let min = origin + vec2(index as f32 * (cell_width + CELL_GAP), 0.0);
-        let cell = Rect::from_min_size(min, vec2(cell_width, height));
-        let tasks = by_day.get(date.as_str()).map(Vec::as_slice).unwrap_or_default();
-        day_cell(ui, &date, cell, tasks, today, false, actions);
-    }
+    // A week shows every task of each day: the columns grow to the busiest day and scroll.
+    let busiest = by_day.values().map(Vec::len).max().unwrap_or(0) as f32;
+    let needed = CELL_PAD * 2.0 + DAY_NUMBER_HEIGHT + 4.0 + busiest * (PILL_HEIGHT + PILL_GAP);
+    let height = ui.available_height().max(MIN_CELL_HEIGHT).max(needed);
+    egui::ScrollArea::vertical().id_salt("fc-calendar-week").auto_shrink([false, false]).show(ui, |ui| {
+        let origin = ui.cursor().min;
+        ui.allocate_rect(Rect::from_min_size(origin, vec2(width, height)), Sense::hover());
+        for index in 0..DAYS_PER_WEEK {
+            let Some(date) = dates::add_days(&start, index) else { continue };
+            let min = origin + vec2(index as f32 * (cell_width + CELL_GAP), 0.0);
+            let cell = Rect::from_min_size(min, vec2(cell_width, height));
+            let tasks = by_day.get(date.as_str()).map(Vec::as_slice).unwrap_or_default();
+            day_cell(ui, &date, cell, tasks, today, false, actions);
+        }
+    });
 }
 
 /// The dated tasks of the list per due date, in the list's order (by time within a day).
@@ -181,15 +189,16 @@ fn day_cell(
     let room = cell.bottom() - CELL_PAD - pills_top;
     let fits = ((room + PILL_GAP) / (PILL_HEIGHT + PILL_GAP)).floor().max(0.0) as usize;
     let shown = if tasks.len() > fits { fits.saturating_sub(1) } else { tasks.len() };
+    let pill_size = vec2(cell.width() - CELL_PAD * 2.0, PILL_HEIGHT);
     for (index, task) in tasks.iter().take(shown).enumerate() {
         let top = pills_top + index as f32 * (PILL_HEIGHT + PILL_GAP);
-        let pill = Rect::from_min_size(pos2(cell.left() + CELL_PAD, top), vec2(cell.width() - CELL_PAD * 2.0, PILL_HEIGHT));
+        let pill = Rect::from_min_size(pos2(cell.left() + CELL_PAD, top), pill_size);
         task_pill(ui, task, pill, today, actions);
     }
     let hidden = tasks.len() - shown;
     if hidden > 0 {
         let top = pills_top + shown as f32 * (PILL_HEIGHT + PILL_GAP);
-        let more = Rect::from_min_size(pos2(cell.left() + CELL_PAD, top), vec2(cell.width() - CELL_PAD * 2.0, PILL_HEIGHT));
+        let more = Rect::from_min_size(pos2(cell.left() + CELL_PAD, top), pill_size);
         let response = ui.interact(more, Id::unique(("fc-calendar-more", date)), Sense::click());
         let color = if response.hovered() { theme::TEXT } else { theme::TEXT_2 };
         let galley = ui.painter().layout_no_wrap(format!("+{hidden} more"), theme::medium(SMALL_SIZE), color);

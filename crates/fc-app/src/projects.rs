@@ -331,7 +331,9 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     header(app, ui);
     ui.add_space(8.0);
     search_field(&mut app.projects_ui.filter, ui);
-    ui.add_space(12.0);
+    ui.add_space(4.0);
+    crate::my_tasks::sidebar_row(app, ui);
+    ui.add_space(8.0);
     section_header(app, ui, &mut actions);
     ui.add_space(4.0);
 
@@ -416,9 +418,6 @@ fn header(app: &mut FrankApp, ui: &mut Ui) {
             }
             if icon_button(ui, Icon::House, "All projects (Ctrl+Shift+H)", true).clicked() {
                 crate::dashboard::toggle(app);
-            }
-            if icon_button(ui, Icon::ListChecks, "My tasks (Ctrl+Shift+T)", true).clicked() {
-                crate::my_tasks::toggle(app);
             }
         });
     });

@@ -226,12 +226,18 @@ fn due_date_row(ui: &mut egui::Ui, target: &DetailTarget<'_>, state: &mut Detail
     }
     let Some(Ok(due_date)) = checked.filter(|_| is_changed) else { return };
     let ticket = target.ticket;
-    let update = TaskUpdate::due_change(target.task(), ticket.due_date.as_deref(), ticket.reminder.as_deref(), due_date);
+    let (old_date, reminder) = (ticket.due_date.as_deref(), ticket.reminder.as_deref());
+    let update = TaskUpdate::due_change(target.task(), old_date, reminder, due_date);
     commands.push(Command::Task(TaskCommand::Update(update)));
 }
 
 /// The due time and the reminder of a ticket with a due date (DR8.1, DR8.2).
-fn due_time_and_reminder_rows(ui: &mut egui::Ui, target: &DetailTarget<'_>, due_date: &str, commands: &mut Vec<Command>) {
+fn due_time_and_reminder_rows(
+    ui: &mut egui::Ui,
+    target: &DetailTarget<'_>,
+    due_date: &str,
+    commands: &mut Vec<Command>,
+) {
     row_label(ui, "Time");
     if let Some(due_time) = crate::task_fields::time_field(ui, target.task(), target.ticket.due_time.as_deref()) {
         commands.push(update(target, KanbanTicketUpdate { due_time: Some(due_time), ..Default::default() }));

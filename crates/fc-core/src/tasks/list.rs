@@ -144,7 +144,10 @@ pub fn task_list(
     let person = args.person.unwrap_or(PersonId::LOCAL);
     let is_listed = |entry: &TaskEntry| {
         let is_in_range = match entry.due_date.as_deref() {
-            Some(due) => args.from.as_deref().is_none_or(|from| due >= from) && args.to.as_deref().is_none_or(|to| due <= to),
+            Some(due) => {
+                let is_after_from = args.from.as_deref().is_none_or(|from| due >= from);
+                is_after_from && args.to.as_deref().is_none_or(|to| due <= to)
+            }
             None => args.from.is_none() && args.to.is_none(),
         };
         (args.everyone || entry.assignees.contains(&person))

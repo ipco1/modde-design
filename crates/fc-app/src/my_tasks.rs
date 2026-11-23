@@ -55,6 +55,8 @@ const CHIPS_MAX_WIDTH: f32 = 320.0;
 /// The quick due dates of a row's menu: a label and days from today.
 const QUICK_DATES: [(&str, i64); 3] = [("Today", 0), ("Tomorrow", 1), ("Next week", 7)];
 const SEGMENT_WIDTH: f32 = 72.0;
+/// The sidebar row, as tall as a board row of the tree.
+const SIDEBAR_ROW_HEIGHT: f32 = 28.0;
 
 /// What My tasks remembers between frames.
 #[derive(Default)]
@@ -167,6 +169,26 @@ pub fn toggle(app: &mut FrankApp) {
         app.my_tasks_ui.is_open = false;
     } else {
         open(app);
+    }
+}
+
+/// The sidebar's "My tasks" row, under the search field: opens or closes the screen, highlighted while it is open.
+pub fn sidebar_row(app: &mut FrankApp, ui: &mut Ui) {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), SIDEBAR_ROW_HEIGHT), Sense::click());
+    let is_open = app.my_tasks_ui.is_open;
+    let (fill, color) = match (is_open, response.hovered()) {
+        (true, _) => (theme::ACCENT_SOFT, theme::ACCENT),
+        (false, true) => (theme::HOVER, theme::TEXT),
+        (false, false) => (Color32::TRANSPARENT, theme::TEXT),
+    };
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::same(6), fill);
+    let icon_rect = Rect::from_center_size(pos2(rect.left() + 8.0 + 8.0, rect.center().y), vec2(16.0, 16.0));
+    icons::paint(painter, icon_rect, Icon::ListChecks, if is_open { theme::ACCENT } else { theme::TEXT_2 });
+    let label = painter.layout_no_wrap("My tasks".to_owned(), theme::regular(TEXT_SIZE), color);
+    painter.galley(pos2(icon_rect.right() + 8.0, rect.center().y - label.size().y * 0.5), label, color);
+    if response.on_hover_text("Tasks and tickets assigned to you (Ctrl+Shift+T)").clicked() {
+        toggle(app);
     }
 }
 
@@ -404,7 +426,12 @@ fn task_row(ui: &mut Ui, people: &[Person], task: &ListedTask, today: &str, widt
     let text_width = (chips_left - text_left - CHIP_GAP).max(0.0);
     let title_color = if entry.is_done { theme::TEXT_3 } else { theme::TEXT };
     let title = crate::projects::truncated(ui, &entry.title, theme::medium(TEXT_SIZE), title_color, text_width);
-    let place = format!("{} / {}", entry.project_name, entry.board_name);
+    // A task on a project's own board names the project once.
+    let place = if entry.board_name == entry.project_name {
+        entry.project_name.clone()
+    } else {
+        format!("{} / {}", entry.project_name, entry.board_name)
+    };
     let place = crate::projects::truncated(ui, &place, theme::regular(SMALL_SIZE), theme::TEXT_3, text_width);
     let title_pos = pos2(text_left, rect.top() + 8.0);
     let place_pos = pos2(text_left, rect.top() + 27.0);
@@ -477,7 +504,8 @@ pub(crate) fn chip_right_aligned(ui: &Ui, label: &str, right: f32, center_y: f32
     let painter = ui.painter();
     let galley = painter.layout_no_wrap(label.to_owned(), theme::medium(SMALL_SIZE), text);
     let width = galley.size().x + CHIP_PAD_X * 2.0;
-    let chip = Rect::from_min_max(pos2(right - width, center_y - CHIP_HEIGHT * 0.5), pos2(right, center_y + CHIP_HEIGHT * 0.5));
+    let top_left = pos2(right - width, center_y - CHIP_HEIGHT * 0.5);
+    let chip = Rect::from_min_max(top_left, pos2(right, center_y + CHIP_HEIGHT * 0.5));
     let radius = CornerRadius::same(10);
     painter.rect(chip, radius, fill, Stroke::new(1.0, theme::LINE), StrokeKind::Inside);
     painter.galley(pos2(chip.left() + CHIP_PAD_X, center_y - galley.size().y * 0.5), galley, text);
@@ -552,7 +580,8 @@ mod tests {
         let create = Command::ProjectCreate(fc_core::command::ProjectCreate { name: "Manor".into() });
         let board = app.dispatch(create).unwrap().boards[0];
         let kind: ItemKind = serde_json::from_value(serde_json::json!({ "Todo": { "tasks": tasks } })).unwrap();
-        let create = ItemCreate { board, kind, pos: Some(v2(0.0, 0.0)), size: None, name: None, wall: None, index: None };
+        let pos = Some(v2(0.0, 0.0));
+        let create = ItemCreate { board, kind, pos, size: None, name: None, wall: None, index: None };
         let list = app.dispatch(Command::ItemCreate(create)).unwrap().items[0];
         (app, board, list, dir)
     }

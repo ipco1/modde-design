@@ -1,6 +1,8 @@
 //! Task reminders (DR8.2) and assignment notices (DR8.3) while the app is open. When a reminder's time comes, a
 //! notice appears in the bottom-right corner of the window, and on Linux as a desktop notification, with the task's
-//! title and a button that opens it. When an agent assigns a task to the user, a notice says so.
+//! title and a button that opens it. When an agent assigns a task to the user, a notice says so: a task newly
+//! assigned to the user on a board an agent changed since the last scan (read from the operation log, since the
+//! card's own "edited" stamp is soon the user's when the card grows to fit).
 //!
 //! The schedule is rebuilt when a command changes the workspace (`FrankApp::doc_revision`), from a scan of the
 //! to-do tasks and tickets that have a reminder; their text is only read when one fires. Between changes a frame
@@ -21,7 +23,9 @@ use fc_core::model::{Document, ItemKind};
 use fc_core::tasks::{TaskRef, TicketAt, TodoTaskAt, is_done_column};
 use fc_core::workspace::{BoardId, Workspace};
 use fc_core::{Author, richtext};
-use std::collections::HashSet;
+use fc_core::Journal;
+use fc_core::ids::OperationId;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 /// How far back a reminder missed while the app was closed still shows at start.
@@ -50,6 +54,8 @@ pub struct RemindersState {
     fired: HashSet<(TaskRef, String)>,
     /// The tasks assigned to the user at the last scan (`None` before the first), to notice new assignments.
     assigned_to_me: Option<HashSet<TaskRef>>,
+    /// The newest operation of the log at the last scan.
+    last_operation: Option<OperationId>,
     notices: Vec<Notice>,
     desktop: desktop::Notifier,
 }
@@ -86,9 +92,8 @@ pub enum NoticeKind {
 #[derive(Default)]
 struct Scan {
     schedule: Vec<Scheduled>,
-    assigned_to_me: HashSet<TaskRef>,
-    /// Of `assigned_to_me`: the tasks whose card an agent edited last, and the agent's name.
-    edited_by_agent: Vec<(TaskRef, String, String)>,
+    /// The tasks assigned to the user, and their text.
+    assigned_to_me: Vec<(TaskRef, String)>,
 }
 
 /// Fires the reminders whose time came, notices new assignments, and draws the notices.
@@ -113,18 +118,35 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
 /// Rebuilds the schedule and compares the user's assignments with the last scan's.
 fn rescan(app: &mut FrankApp) {
     let scan = scan(&app.ws, Some((app.current, &app.doc)));
+    let agents = agents_since(&app.journal, app.reminders_ui.last_operation);
     let state = &mut app.reminders_ui;
     state.revision = Some(app.doc_revision);
+    state.last_operation = app.journal.operations().next_back().map(|operation| operation.id);
     state.schedule = scan.schedule;
-    let before = state.assigned_to_me.replace(scan.assigned_to_me);
+    let now_assigned: HashSet<TaskRef> = scan.assigned_to_me.iter().map(|(task, _)| *task).collect();
+    let before = state.assigned_to_me.replace(now_assigned);
     // The first scan only learns what is assigned already.
     let Some(before) = before else { return };
-    for (task, agent, text) in scan.edited_by_agent {
+    for (task, text) in scan.assigned_to_me {
+        let Some(agent) = agents.get(&task.board()) else { continue };
         if !before.contains(&task) {
             let title = richtext::plain_text(&text);
-            push_notice(state, Notice { kind: NoticeKind::Assigned { by: agent }, task, title });
+            push_notice(state, Notice { kind: NoticeKind::Assigned { by: agent.clone() }, task, title });
         }
     }
+}
+
+/// The boards agents changed after operation `after` (all of the log when `None`), and the last agent on each.
+fn agents_since(journal: &Journal, after: Option<OperationId>) -> HashMap<BoardId, String> {
+    let mut agents = HashMap::new();
+    let newer = journal.operations().rev().take_while(|operation| after.is_none_or(|after| operation.id > after));
+    for operation in newer {
+        let (Author::Agent { client }, Some(board)) = (&operation.stamp.by, operation.command.board()) else {
+            continue;
+        };
+        agents.entry(board).or_insert_with(|| client.clone());
+    }
+    agents
 }
 
 /// Shows every reminder whose time came and that wasn't shown yet. Reminders older than [`CATCH_UP_MS`] before the
@@ -169,20 +191,13 @@ fn scan(ws: &Workspace, open: Option<(BoardId, &Document)>) -> Scan {
             _ => &board.doc,
         };
         for item in &doc.items {
-            let agent = match item.edited.as_ref().map(|stamp| &stamp.by) {
-                Some(Author::Agent { client }) => Some(client.as_str()),
-                _ => None,
-            };
             let mut found = |task: TaskRef, fields: TaskFields<'_>| {
                 if fields.is_done {
                     return;
                 }
                 let is_mine = fields.assignees.contains(&PersonId::LOCAL);
                 if is_mine {
-                    scan.assigned_to_me.insert(task);
-                    if let Some(agent) = agent {
-                        scan.edited_by_agent.push((task, agent.to_owned(), fields.text.to_owned()));
-                    }
+                    scan.assigned_to_me.push((task, fields.text.to_owned()));
                 }
                 let Some(reminder) = fields.reminder else { return };
                 if !is_mine && !fields.assignees.is_empty() {
@@ -431,7 +446,8 @@ mod tests {
         let mut ws = Workspace::default();
         let board = ws.add_project("Manor");
         let kind: ItemKind = serde_json::from_value(serde_json::json!({ "Todo": { "tasks": tasks } })).unwrap();
-        let create = ItemCreate { board, kind, pos: Some(v2(0.0, 0.0)), size: None, name: None, wall: None, index: None };
+        let pos = Some(v2(0.0, 0.0));
+        let create = ItemCreate { board, kind, pos, size: None, name: None, wall: None, index: None };
         command::apply(&mut ws, &Command::ItemCreate(create), &Stamp::new(Author::User, 1)).unwrap();
         ws
     }
@@ -487,8 +503,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let mut app = FrankApp::new(Some(dir.clone()));
         let board = app.current;
-        let kind: ItemKind = serde_json::from_value(serde_json::json!({ "Todo": { "tasks": [{ "text": "Dig" }] } })).unwrap();
-        let create = ItemCreate { board, kind, pos: Some(v2(0.0, 0.0)), size: None, name: None, wall: None, index: None };
+        let tasks = serde_json::json!({ "Todo": { "tasks": [{ "text": "Dig" }] } });
+        let kind: ItemKind = serde_json::from_value(tasks).unwrap();
+        let pos = Some(v2(0.0, 0.0));
+        let create = ItemCreate { board, kind, pos, size: None, name: None, wall: None, index: None };
         let list = app.dispatch(Command::ItemCreate(create)).unwrap().items[0];
         rescan(&mut app);
         let task = fc_core::tasks::TaskRef::Todo(TodoTaskAt { board, item: list, task: fc_core::ids::TaskId(1) });

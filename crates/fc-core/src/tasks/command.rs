@@ -369,7 +369,9 @@ fn todo_task(ws: &Workspace, at: TodoTaskAt) -> Result<&Task, CommandError> {
 fn kanban(ws: &Workspace, at: TicketAt) -> Result<&Kanban, CommandError> {
     match item_kind(ws, at.board, at.item)? {
         ItemKind::Kanban(kanban) => Ok(kanban),
-        ItemKind::Ticket(_) => error("a ticket card on its own has no columns; put it in a kanban (kanban_ticket_attach)"),
+        ItemKind::Ticket(_) => {
+            error("a ticket card on its own has no columns; put it in a kanban (kanban_ticket_attach)")
+        }
         other => error(format!("item {} is a {}, not a kanban", at.item, other.label())),
     }
 }

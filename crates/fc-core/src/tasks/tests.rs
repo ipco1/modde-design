@@ -114,7 +114,8 @@ fn my_tasks_lists_open_tasks_and_tickets_assigned_to_me_across_projects_by_date(
     let other_project = fixture.ws.add_project("Crypt");
     let other_list = create(&mut fixture.ws, other_project, json!({ "Todo": { "tasks": [{ "text": "Candles" }] } }));
     let candles = TodoTaskAt { board: other_project, item: other_list, task: TaskId(1) };
-    fixture.update(TaskUpdate { due_date: Some(Some("2026-11-24".into())), ..assign_me(TaskRef::Todo(candles)) }).unwrap();
+    let candles_due = TaskUpdate { due_date: Some(Some("2026-11-24".into())), ..assign_me(TaskRef::Todo(candles)) };
+    fixture.update(candles_due).unwrap();
     let script = TaskRef::Ticket(fixture.ticket(0));
     fixture.update(TaskUpdate { due_date: Some(Some(TODAY.into())), ..assign_me(script) }).unwrap();
     fixture.update(assign_me(TaskRef::Todo(fixture.task(1)))).unwrap();
@@ -137,7 +138,8 @@ fn done_tasks_are_listed_only_on_request_and_a_range_keeps_dated_tasks() {
     let mut fixture = Fixture::new();
     let fog = TaskRef::Todo(fixture.task(0));
     let bats = TaskRef::Todo(fixture.task(1));
-    fixture.update(TaskUpdate { is_done: Some(true), due_date: Some(Some("2026-11-20".into())), ..assign_me(fog) }).unwrap();
+    let fog_done = TaskUpdate { is_done: Some(true), due_date: Some(Some("2026-11-20".into())), ..assign_me(fog) };
+    fixture.update(fog_done).unwrap();
     fixture.update(TaskUpdate { due_date: Some(Some("2026-12-02".into())), ..assign_me(bats) }).unwrap();
     assert_eq!(titles(&mine(&fixture.ws)), ["Bats"]);
     let with_done = TaskListArgs { include_done: true, ..Default::default() };
@@ -219,7 +221,8 @@ fn assigning_someone_new_adds_them_and_assigns_the_task_in_one_command() {
     let people_before = fixture.ws.people.len();
     let nameless = TaskAssignNew { task: fog, name: "  ".into() };
     assert!(run(&mut fixture.ws, Command::Task(TaskCommand::AssignNew(nameless))).is_err());
-    let missing = TaskAssignNew { task: TaskRef::Todo(TodoTaskAt { task: TaskId(99), ..fixture.task(0) }), name: "Ygor".into() };
+    let no_task = TaskRef::Todo(TodoTaskAt { task: TaskId(99), ..fixture.task(0) });
+    let missing = TaskAssignNew { task: no_task, name: "Ygor".into() };
     assert!(run(&mut fixture.ws, Command::Task(TaskCommand::AssignNew(missing))).is_err());
     assert_eq!(fixture.ws.people.len(), people_before, "a refused command adds nobody");
 }
@@ -235,14 +238,17 @@ fn a_shared_task_and_its_ticket_copy_their_edits_both_ways() {
     assert_eq!(shared.column, fixture.columns[0]);
 
     // Ticking the task on its card moves the ticket to Done.
-    let tick = TodoTaskUpdate { board: fixture.board, item: fixture.list, task: fog.task, is_done: Some(true), ..Default::default() };
+    let (board, list, kanban_item) = (fixture.board, fixture.list, fixture.kanban);
+    let tick = TodoTaskUpdate { board, item: list, task: fog.task, is_done: Some(true), ..Default::default() };
     run(&mut fixture.ws, Command::Todo(TodoCommand::TaskUpdate(tick))).unwrap();
     assert_eq!(fixture.column_of(ticket), fixture.columns[2]);
 
     // Dragging the ticket back to Doing un-ticks the task; renaming it renames the task.
-    let drag = KanbanTicketMove { board: fixture.board, item: fixture.kanban, ticket: ticket.ticket, column: fixture.columns[1], index: None };
+    let doing = fixture.columns[1];
+    let drag = KanbanTicketMove { board, item: kanban_item, ticket: ticket.ticket, column: doing, index: None };
     run(&mut fixture.ws, Command::Kanban(KanbanCommand::TicketMove(drag))).unwrap();
-    let rename = KanbanTicketUpdate { board: fixture.board, item: fixture.kanban, ticket: ticket.ticket, title: Some("Thick fog".into()), ..Default::default() };
+    let title = Some("Thick fog".to_owned());
+    let rename = KanbanTicketUpdate { board, item: kanban_item, ticket: ticket.ticket, title, ..Default::default() };
     run(&mut fixture.ws, Command::Kanban(KanbanCommand::TicketUpdate(rename))).unwrap();
     let task = todo(&fixture.ws, fixture.board, fixture.list).tasks[0].clone();
     assert!(!task.is_done);
@@ -265,11 +271,12 @@ fn sharing_survives_a_ticket_dragged_out_of_its_kanban() {
     let mut fixture = Fixture::new();
     let fog = fixture.task(0);
     let ticket = fixture.link_first_task();
-    let detach = KanbanTicketDetach { board: fixture.board, item: fixture.kanban, ticket: ticket.ticket, pos: V2::ZERO };
+    let (board, kanban_item) = (fixture.board, fixture.kanban);
+    let detach = KanbanTicketDetach { board, item: kanban_item, ticket: ticket.ticket, pos: V2::ZERO };
     let card = run(&mut fixture.ws, Command::Kanban(KanbanCommand::TicketDetach(detach))).unwrap().items[0];
     let card_at = TicketAt { board: fixture.board, item: card, ticket: TicketId::default() };
     assert_eq!(todo(&fixture.ws, fixture.board, fixture.list).tasks[0].ticket, Some(card_at));
-    let rename = KanbanTicketUpdate { board: fixture.board, item: card, title: Some("Mist".into()), ..Default::default() };
+    let rename = KanbanTicketUpdate { board, item: card, title: Some("Mist".into()), ..Default::default() };
     run(&mut fixture.ws, Command::Kanban(KanbanCommand::TicketUpdate(rename))).unwrap();
     assert_eq!(todo(&fixture.ws, fixture.board, fixture.list).tasks[0].text, "Mist");
     assert_eq!(super::command::shared_ticket(&fixture.ws, fog), Some(card_at));
