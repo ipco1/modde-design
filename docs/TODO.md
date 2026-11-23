@@ -1,6 +1,8 @@
 # TODO
 
-Built from `docs/draft-funciones.md`, the owner's Draft mode spec (local only, gitignored). The spec is a draft, so
+Built from `docs/draft-funciones-v1.01.md`, the owner's Draft mode spec (local only, gitignored; v1.01 replaces
+`draft-funciones.md` and adds DR5.21, the design space card). The Design mode inventory is
+`docs/design-funciones.md`; what we have of it is in `docs/design-gap.md`. The spec is a draft, so
 this list follows it but isn't final, and there is more work outside it (last sections). Every function and
 subfunction of the spec is listed, with its `DRx.y` id. P0/P1/P2 are the spec's priorities: P0 is the first usable
 Draft, P1 the next pass, P2 later.
@@ -415,6 +417,39 @@ Status comes from reading the code, not from running the app.
 - [x] **DR5.19 Board card** (DR2.2)
 - [~] **DR5.20 Containers**: our stacking wall (see the naming decision); [ ] free wall (DR7.1), kanban (DR5.15),
   frame (DR7.6)
+- [ ] **DR5.21 Design space card** (P0 · New, v1.01): a board card that points at a Design-mode workspace
+  (`DesignSpace` entity: name, content version, preview asset and version, empty flag, dates). The card only points
+  at the space (`space_id`), so the space outlives the card and can have several cards. Card fields: `space_id`,
+  preview (`all` or `cover`), cover frame, size. Needs Design mode for the inside; the card, the entity, the empty
+  state and the mode switch can be built first
+  - [ ] DR5.21.1 Create a new space: card + empty `DesignSpace` in one transaction, named "New design space";
+    optional starting frame size (desktop, tablet, phone, social, custom) (P1)
+  - [ ] DR5.21.2 Link an existing space, so one space has cards on several boards (P1)
+  - [ ] DR5.21.3 Empty state: a blank preview with the name and an empty marker, no image generated
+  - [ ] DR5.21.4 Live preview: the whole content framed (or a cover frame, P1); regenerated 2–5 s after the last
+    change when the preview version is older than the content version; keeps the old one marked "updating";
+    rendered by Design's renderer and stored as a versioned asset; small and large sizes; read-only. Waits for the
+    Design renderer
+  - [ ] DR5.21.5 Enter the space (double-click, "Open in Design"): switch to Design without reloading the project
+    (`view_state::Mode` already has the slot), frame everything the first time, then the user's last camera there;
+    straight to the cover frame (P1)
+  - [ ] DR5.21.6 Back to Draft: a command returns to the board and the card; back/forward (DR2.3.3) and the
+    breadcrumb (DR2.3.1) cross modes (`Project / Draft / Board "Idea" / Space "Mobile app"`)
+  - [ ] DR5.21.7 Name synced both ways between the card(s) and the space
+  - [ ] DR5.21.8 Card resizes freely; the preview fits without distortion; nothing changes in Design
+  - [ ] DR5.21.9 Delete: removing a card keeps the space; the last card asks whether to trash the space too
+    (default no); a space deleted in Design leaves its cards as "space deleted" with restore (needs DR11.4)
+  - [ ] DR5.21.10 Common card functions: labels, comments, reactions, links to and from other cards, lock, order
+    (mostly free once it is an `ItemKind`)
+  - [ ] DR5.21.11 Presence: avatar of whoever works inside (P2, needs DR10)
+  - [ ] DR5.21.12 Drop images, colours or fonts on the card to add them to the space's resources by reference (P2)
+  - [ ] DR5.21.13 Duplicate the card = another card of the same space; "Duplicate space" copies the design
+  - [ ] DR5.21.14 Permissions: view the preview with project access, edit with the space's permission (DR10.1)
+  - [ ] DR5.21.15 Without a card: the mode switch opens the last space or a list of spaces, marking those with no
+    card in Draft
+  - [ ] DR5.21.16 Agents: MCP tools to create and list spaces, read the preview, link one on a board; tools for
+    inside the space come with the Design spec
+  - Spec note: Motion should get the same pattern later (an "animation space" card)
 - Not in the spec: the `Scene` kind (story), `Rect` and `Ellipse` shapes, Motion keyframes
 
 ### DR6 Rich text (one shared engine)
@@ -475,7 +510,8 @@ Status comes from reading the code, not from running the app.
   - [ ] DR7.4.5 Ready-made packs: Priority, Status (P2, S)
   - [ ] DR7.4.6 Filter by label: highlight on the canvas or list (P1, New)
 - [ ] **DR7.5 Reactions** (P1 · M+S): one emoji per user and item, counted
-- [ ] **DR7.6 Frames** (P2 · S): marks an area without grouping; for presenting, exporting and sharing a zone
+- [ ] **DR7.6 Zone frames** (P2 · S): marks an area of a Draft board without grouping; for presenting, exporting
+  and sharing a zone. v1.01: not a Design frame (those live inside a design space, DR5.21)
 - [ ] **DR7.7 Favourites** (P2 · S/New): boards and items in a quick list
 
 ### DR8 Tasks and planning
@@ -701,35 +737,42 @@ binary can run in the cloud later.
 - [ ] 1. Project colours (DR5.11.4) become Design colour styles or variables: assets with stable ids
 - [ ] 2. Font cards (DR5.12) become Design text styles
 - [~] 3. Images are shared assets referenced by id, never copied (done for images and video); [ ] SVG
-- [ ] 4. Sketches and frames (DR5.17.8, DR7.6) can start a Design frame as an overlay
-- [ ] 5. A generic `link(source, target)` between ids of any mode
+- [ ] 4. Sketches and zone frames (DR5.17.8, DR7.6) can start a design space (DR5.21) as an overlaid reference
+- [ ] 5. Links between modes: the design space card (DR5.21) is the first one and is part of Draft's first version
+  (v1.01); [ ] a generic `link(source, target)` between ids of any mode for the rest
 - [ ] 6. Search, comments, permissions, trash, history and MCP as project-wide services, common to all three modes
 
 ### Appendix A Shortcuts (spec suggestions; the UI owner decides)
 - [~] Note / Heading / To-do / Table / Wall / Kanban / Document / Line / Board: N H T R W K D L B. Ours: N note,
-  W wall, B board; H, T, R mean other things (see Open decisions); K, D, L unused
+  W wall, B board, T text label, S scene (each creates at the pointer, A4), D draw (A15); H hand, R rectangle; K, L
+  unused (see Open decisions)
+- [ ] Design space: E; open in Design / back to Draft: double-click or Enter on the card / a back command (v1.01,
+  DR5.21)
 - [x] Note on background double-click
-- [ ] Create next / next with arrow: Shift+Enter / Ctrl+Enter
-- [ ] Draw mode: Shift+D
-- [~] Select all / deselect: Ctrl+A / Esc (Ctrl+A done; check Esc)
-- [~] Duplicate: Ctrl+D done; [ ] Alt+drag
-- [ ] Cut, copy, paste, paste style: Ctrl+X / C / V / Ctrl+Alt+V (only image and path paste today)
+- [x] Create next / next with arrow: Shift+Enter / Ctrl+Enter (A4)
+- [~] Draw mode: D (A15); [ ] Shift+D
+- [x] Select all / deselect: Ctrl+A / Esc
+- [x] Duplicate: Ctrl+D, Alt+drag (A4, A5)
+- [x] Cut, copy, paste, paste style: Ctrl+X / C / V / Ctrl+Alt+V (A5)
 - [x] Undo / redo: Ctrl+Z / Ctrl+Shift+Z
-- [ ] Bring to front / send to back: Ctrl+Shift+↑ / ↓
-- [ ] Send to Unsorted: Alt+`
+- [~] Layer order: Ctrl+Shift+↑ / ↓ forward and backward (A5); [ ] front and back (Ctrl+Alt clashes with window
+  managers)
+- [ ] Send to Unsorted: Alt+` (needs DR7.3)
 - [ ] Search: Ctrl+K or Ctrl+F
-- [~] Fit all / 100 % / zoom in / zoom out: Shift+1 done; [ ] Z, Ctrl+0, Ctrl++, Ctrl+-
-- [~] Parent / back / forward: Alt+↑ for the parent; [ ] Ctrl+U, Ctrl+[, Ctrl+]
+- [~] Fit all / 100 % / zoom in / zoom out: Shift+1, Shift+0, Shift+2 fit selection (A3); [ ] Z, Ctrl+0, Ctrl++, Ctrl+-
+- [~] Parent / back / forward: Alt+↑, Alt+← / Alt+→ and mouse buttons (A2); [ ] Ctrl+U, Ctrl+[, Ctrl+]
 - [ ] Present: Ctrl+Alt+P
 - [ ] Dark theme: Ctrl+Shift+D
-- [ ] Text formatting: Ctrl+B / I / U, Ctrl+Shift+X strikethrough, Ctrl+K link
-- [ ] Block styles: Ctrl+Shift+1 / 2 / 0 / 9
+- [x] Text formatting: Ctrl+B / I / U, Ctrl+Shift+X strikethrough, Ctrl+K link (F2, A16)
+- [x] Block styles: Ctrl+Shift+1 / 2 / 0 / 9 (F2)
 - [ ] Show shortcuts: ? or /
 - [ ] Settle the clashes: Ctrl+K (search or link), Ctrl+Shift+D next to Shift+D, F (folder or frame in Storyflow)
 
 ### Appendix B The spec's own P0 cut (for comparison with ours above)
 - Projects and boards: root board, sub-boards with breadcrumb, infinite canvas with pan and zoom
-- Items: note, heading, document, link with preview, image, file, swatch, to-do, anchored line, column
+- Items: note, heading, document, link with preview, image, file, swatch, to-do, anchored line, column, and
+  (v1.01) the design space card with its empty state and the switch in and out of Design; its live preview waits for
+  Design's renderer
 - Operations: create, select, move, resize, duplicate, copy and paste (outside content too), delete to trash, lock,
   layer order
 - Rich text with full Markdown and mentions; labels, Unsorted tray, due dates and assignment
@@ -862,7 +905,8 @@ binary can run in the cloud later.
 
 ## Later (other modes)
 - [ ] Story: scenes, choices, variables, story check, bound screens (waits for the Story decision)
-- [ ] Design mode: frames, auto layout, components, colour and text styles (spec to come)
+- [ ] Design mode: inventory in `docs/design-funciones.md` (Figma + Pencil, 477 functions); what Draft already
+  gives it and what is missing: `docs/design-gap.md`. Entry point from Draft: DR5.21
 - [ ] Motion mode: timeline parked in `crates/fc-app/parked/timeline.rs`; last, if it makes the cut
 
 ## Done before the draft

@@ -2,6 +2,19 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-22 · Draft spec v1.01 and the Design gap analysis
+- Copied `~/Downloads/draft-funciones-v1.01.md` and `design-funciones.md` to `docs/` (gitignored, like the first
+  draft).
+- `docs/TODO.md` now follows v1.01: the new DR5.21 design space card with its 16 subfunctions (all open; the live
+  preview waits for Design's renderer), DR7.6 renamed to zone frames, §20.4 and §20.5, the `E` key in appendix A and
+  the card in appendix B. Appendix A was also brought up to date with the shortcuts phase 2 built.
+- New `docs/design-gap.md`: every one of the 477 functions in `design-funciones.md` checked against the code by five
+  read-only agents (one per pair of parts), plus the shortcut table. Result: 49 there, 141 partly, 280 missing,
+  7 n/a. It lists what Draft already gives Design, the biggest gaps, and problems found on the way (concave pen
+  fills, egui's Ctrl+=/- interface zoom, stale shortcut text in the inspector).
+- Verified: one row per inventory function (477), counts summed by script. Not verified: statuses come from reading
+  the code; nobody ran the app for this.
+
 ## 2026-11-22 · Phase 2: DR1–DR6 in 16 areas, merged and reviewed (agents A1–A16, looker-2)
 
 Merged into `main` by the lead in the order below (newest first), then reviewed and integrated by looker-2. Each

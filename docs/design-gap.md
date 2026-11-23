@@ -1,0 +1,1297 @@
+# Design mode: what we have and what is missing
+
+Gap analysis of `docs/design-funciones.md` (the owner's inventory of Figma Design and Pencil functions, 477
+functions in parts A to I plus the shortcut table J) against the code on `main` after the Draft §0–DR6 run
+(2026-11-22). Every function of the inventory has one row, with its id.
+
+There is no Design mode yet: the app only has Draft. The statuses say whether the **capability** exists anywhere in
+the code today (mostly on the Draft canvas), so it can be reused when Design is built.
+
+- `[x]` the app does it today, usable as is or nearly
+- `[~]` partly: the cell says what exists and what is missing
+- `[ ]` missing
+- `n/a` doesn't apply to this app (the cell says why)
+
+How it was made: five agents each read a part of the inventory and checked the code (fc-core, fc-app, fc-mcp) with
+grep and by opening the functions. Nobody ran the app for this; statuses come from reading the code. The entry
+point from Draft into Design is the design space card, DR5.21 in `draft-funciones-v1.01.md` (not built yet,
+tracked in `docs/TODO.md`).
+
+## Summary
+
+| Part | Topic | Functions | [x] | [~] | [ ] | n/a |
+|:--|:--|--:|--:|--:|--:|--:|
+| A | File, interface and canvas | 57 | 11 | 27 | 18 | 1 |
+| B | Layers, selection and transformation | 58 | 13 | 20 | 25 | 0 |
+| C | Shapes, vectors, drawing and illustration | 47 | 3 | 17 | 27 | 0 |
+| D | Fill, stroke, effects and images | 56 | 5 | 18 | 32 | 1 |
+| E | Text and typography | 53 | 11 | 13 | 29 | 0 |
+| F | Auto layout and layout | 43 | 0 | 17 | 24 | 2 |
+| G | Components | 63 | 1 | 7 | 54 | 1 |
+| H | Styles, variables and libraries | 46 | 0 | 13 | 31 | 2 |
+| I | Collaboration, history and import | 54 | 5 | 9 | 40 | 0 |
+| **Total** | | **477** | **49** | **141** | **280** | **7** |
+
+Shortcuts (J): of 178 shortcuts in the table, 34 use the same key in our app, 16 exist under another key and 128
+have no binding.
+
+About 10 % is there, 30 % partly, 59 % missing. What Draft already gives Design is the canvas and the hands-on
+basics; the parts that make Design a design tool (frames, auto layout, components, variables) are almost entirely
+missing.
+
+## What Draft already gives Design
+
+- **Canvas:** infinite canvas, pan (Space, middle button, scroll), zoom and fit (all, selection, 100 %), minimap,
+  dot grid with snap, smart guides, board background colour or image, spatial index (A3).
+- **Selection and transform:** click, Shift/Ctrl+click, marquee, lasso, select all and by kind; move with axis lock
+  and arrow nudge; resize, rotate (15° steps with Shift) and scale a selection; align, distribute, row/stack/grid/
+  masonry layouts; layer order; lock; rename; duplicate, copy, paste, paste style (A4, A5, A6).
+- **Shapes and drawing:** rectangle (one corner radius), ellipse, Pen paths with bezier handles, connector lines
+  with dashes and arrowheads, freehand pencil and highlighter with two erasers, SVG import (A9, A15).
+- **Style and colour:** one solid fill and one stroke per item, layer opacity, colour picker with eyedropper (in the
+  window), project colours that update everything that references them (A11, A16).
+- **Text:** a Markdown rich-text engine with headings, lists, bold, italic, underline, strike, links, colours and
+  highlights; font cards with system and uploaded fonts (F2, A16, A11).
+- **Images:** crop with ratios, brightness/contrast/saturation, replace, viewer (A9).
+- **Platform:** one Command per action with undo per transaction, an MCP tool for each (147 tools), live editing by
+  agents over a socket, a readable JSON project folder that Git can version.
+
+## Biggest gaps, by weight for a Design mode
+
+1. **Frames and groups (B3, B11):** no clip-content containers, no groups, no masks; walls are the only parent and
+   only one level deep. Everything in F and G builds on this.
+2. **Auto layout (F):** walls are a fixed vertical stack; there is no layout property on a container (direction,
+   gap, padding, sizing modes, wrap, grid, absolute children, nesting).
+3. **Components (G):** none. Synced copies (DR4.6) are the nearest thing, with no main component, overrides,
+   variants, properties or slots.
+4. **Variables and styles (H):** project colours act as one colour-only variable list, but shape fill and stroke are
+   raw colours that don't follow them; no number/string/boolean variables, modes, text or effect styles, libraries.
+5. **Vector editing (C4, C5, C9):** a pen path can't be edited after it is placed; no booleans, outline, flatten.
+6. **Paint (D1, D7, D8, D9):** no stacked fills, gradients, image fills, effects, blend modes; dashed strokes and
+   arrowheads exist only on connectors.
+7. **Typography (E3, E6, E10):** text always draws in Inter; no line height, letter spacing, justified or right
+   alignment, OpenType features, right-to-left or CJK text. egui limits several of these.
+8. **Layers panel (B2):** the owner had the Layers sidebar removed for Draft; Design will want one back.
+9. **Collaboration (I):** no second human user, presence, sharing, permissions, version history or branches (DR10,
+   DR11 territory).
+
+## Problems found while checking (fix independently of Design)
+
+- Closed pen paths fill with `convex_polygon` (`crates/fc-app/src/canvas/cards/path.rs:18`), so concave shapes fill
+  wrongly.
+- `Ctrl+=`, `Ctrl+-` and `Ctrl+0` probably scale the whole interface (egui's default keyboard zoom, never turned
+  off); Figma and Pencil use them for canvas zoom. Not confirmed by running the app.
+- The inspector's board panel lists shortcuts that aren't bound (Space, Home, F, Ctrl+O; `inspector.rs:68`).
+- The inspector can't be opened or closed by the user from the interface (`show_inspector`, `app.rs:87`).
+- `place_scale` (scaling a multi-selection) doesn't scale stroke widths.
+- Number fields don't evaluate equations (`10*2`).
+- Our keys that clash with the keys Figma and Pencil share: `C` (Connect here, Comment there), Ctrl+click (adds to
+  the selection here, selects a nested layer there), Shift+Enter (create next here, select parent there),
+  Ctrl+Shift+H (dashboard here, hide layer in Figma), `Ctrl+\` (centre text here, hide interface in Figma). Nudge
+  is 4/40 units here, 1/10 there.
+
+---
+
+## A. File, interface and canvas
+
+Summary: 57 functions · [x] 11 · [~] 27 · [ ] 18 · n/a 1. Draft already gives Design a usable base: an infinite canvas with pan, zoom and fit, a background colour per board, a readable JSON project folder with autosave, projects on a dashboard, and nested boards that can stand in for pages. The biggest gaps are the view aids (pixel grid, rulers, guides, outlines, measuring), a command palette, a shortcut reference, find and replace, themes, read-only access and a preferences window.
+
+### A1 Files
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| A1.1 | Create a file | Figma + Pencil | [~] | Projects (`project_create`, new project dialog, DR1.1). There is no Design file of its own and no template choice (DR1.1.1) |
+| A1.2 | Drafts | Figma + Pencil | [~] | Every change autosaves when the user is at rest (`FrankApp::at_rest`, app.rs:298). There is no drafts area apart from projects |
+| A1.3 | File browser and Home | Figma + Pencil | [~] | Projects dashboard (DR1.4, Ctrl+Shift+H, `project_list`): grid with thumbnails, sortable table, kanban, Recent row, status filter. No search by name or content |
+| A1.4 | Open files and document tabs | Figma + Pencil | [~] | Projects open from the sidebar or dashboard; another folder opens from the command line (`-- <dir>`, `--board`). No open dialog, no tabs, no second window |
+| A1.5 | Saving | Figma + Pencil | [x] | Ctrl+S plus autosave at rest; atomic write through a temp file and rename (`project::save`, fc-core/src/project.rs:63). No Save As |
+| A1.6 | Recovery copy | Pencil | [ ] | Autosave writes `workspace.json` directly; the atomic rename only prevents a half-written file. There is no separate recovery copy |
+| A1.7 | File name, location and menu | Figma + Pencil | [~] | Rename (`board_rename` on the root board, F2) and a project menu (details, status, duplicate, delete). The location is the folder chosen at start; it can't be moved from the app |
+| A1.8 | Duplicate a file | Figma | [x] | `project_duplicate` (DR1.5): boards, items and assets with fresh ids, internal links rewritten; leaves out comments and history like Figma |
+| A1.9 | Delete and restore files | Figma + Pencil | [~] | Delete a project with a confirmation, and undo brings it back (DR1.6). No trash, restore or permanent delete (DR11.4) |
+| A1.10 | File URL and links to nodes | Figma | [~] | `fc://board/<id>/<slug>` (DR2.3.5, `board_info`) and `fc://item/<board>/<item>` in rich text. The OS doesn't register the scheme; no link focuses an item |
+| A1.11 | Load pages on demand | Figma | [~] | Media decode only near the view, at screen size (DR3.1 index). All boards load at start from one `workspace.json` |
+| A1.12 | Document format | Figma + Pencil | [x] | Readable JSON (`workspace.json` + `assets/`), versioned with migrations for versions 1–4 (`fc-core/src/migrate.rs`). Like `.pen`, it is open and local |
+| A1.13 | Save a local copy and import it | Figma | [~] | The project folder is already local and can be copied by hand. No one-file export or import of a whole project (DR14.4) |
+| A1.14 | Working with Git | Pencil | [~] | JSON and hash-named assets can be committed. All projects share one `workspace.json`; nothing helps with merge conflicts |
+| A1.15 | Editing inside the IDE | Pencil | n/a | Pencil's VS Code and Cursor extension. Agents reach us through fc-mcp and the live socket instead |
+| A1.16 | External resources of the document | Pencil | [x] | Images, videos, sounds and uploaded fonts are stored in `assets/` by hash and referenced by id (`assets.rs`, `font_import`) |
+
+### A2 Pages
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| A2.1 | Multiple pages | Figma | [~] | Nested boards are separate canvases: `board_create`, `board_duplicate`, `board_rename`, `board_delete`, "Move to board", background per board. No flat page list, drag reorder or separators |
+
+### A3 Canvas organisation
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| A3.1 | Sections | Figma | [~] | Walls are titled containers, and `arrange_wrap` wraps a selection in one, but they stack cards in a column. No free-placement section (DR7.1, DR7.6) |
+| A3.2 | Sticky notes | Pencil | [x] | Note tool (N at the pointer, double-click on the background), rich text, fill colour through `item_style` |
+
+### A4 Editor interface
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| A4.1 | General layout | Figma + Pencil | [x] | Projects sidebar on the left, canvas, inspector on the right, toolbar at the bottom, breadcrumb, zoom pill and minimap (app.rs:329-350) |
+| A4.2 | Toolbar | Figma + Pencil | [~] | `tool::TOOLS`: Select, Hand, Note, Wall, Board, Connect, Draw, Text, then Scene, Rectangle, Ellipse and Pen under More; Upload. No Frame, Section, Line, Polygon, Star, Scale or Zoom tool |
+| A4.3 | Navigation bar and left sidebar | Figma + Pencil | [~] | The projects sidebar (tree, search, resizable, can be hidden) replaces the Layers panel, which the owner removed. No Assets, Variables or Libraries tabs |
+| A4.4 | Properties panel (right sidebar) | Figma + Pencil | [~] | `inspector.rs`: per-kind content, style, transform, lock, author, multi-selection and link panels. Only swatch and font cards or `view_set` open it, and its board panel text is stale |
+| A4.5 | Minimize panels | Figma + Pencil | [~] | The projects sidebar hides and shows from buttons; `view_set` toggles both panels. No shortcut, and the inspector has no button |
+| A4.6 | Hide the whole interface | Figma + Pencil | [ ] | Nothing hides the chrome; Present mode (DR13.1) is not built |
+| A4.7 | Interface theme | Figma + Pencil | [ ] | Only the v3 light theme exists (`theme.rs`); dark, system and high contrast are open (DR13.5, DR18) |
+| A4.8 | Actions menu and command palette | Figma + Pencil | [ ] | No palette. Actions live in the context menus (`canvas/menu.rs`) and the More menu |
+| A4.9 | In-app shortcut reference | Figma + Pencil | [~] | Tooltips and the hint line show keys (`toolbar.rs` `tooltip`). No shortcut panel ("? or /" is open in TODO appendix A); the inspector's list (inspector.rs:68-75) is stale |
+| A4.10 | Interface scale | Figma | [~] | egui's default Ctrl+= / Ctrl+- / Ctrl+0 scales the whole interface (`zoom_with_keyboard` is not turned off). No menu or setting (DR18). Not verified by running the app |
+| A4.11 | Interface language | Pencil | [ ] | English only; ES and EN are planned (DR18) |
+| A4.12 | Read-only access | Figma + Pencil | [ ] | No viewers, public link or edit lock (DR10.1, DR10.4, DR13.4) |
+| A4.13 | Keyboard use | Figma | [~] | Tool keys place a card at the pointer (DR4.1.3), arrows nudge, Shift/Ctrl+Enter creates the next item. No toolbar focus, keyboard marquee or screen-reader mode |
+
+### A5 Canvas and navigation
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| A5.1 | Canvas and coordinate system | Figma + Pencil | [x] | Infinite canvas with negative coordinates and a stacking order (DR3.1, `items_reorder`). Cards in walls are placed by the wall |
+| A5.2 | Pan | Figma + Pencil | [x] | Space+drag, middle button, scroll and trackpad, Shift+wheel horizontal (egui), Hand tool H, scrollbars (`camera.rs`). Arrow keys don't pan when nothing is selected |
+| A5.3 | Canvas zoom | Figma + Pencil | [x] | Ctrl+scroll, pinch, zoom pill (−, %, +, fit), Shift+0/1/2, 5–800 %, camera remembered per board (DR1.2, DR3.3). No typed percentage, Zoom tool or wheel-zoom setting |
+| A5.4 | Canvas background colour | Figma | [x] | Board background colour or image per board (DR2.6.1, `board_update`, background menu) |
+
+### A6 View options
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| A6.1 | Pixel grid | Figma + Pencil | [~] | Dot grid per board with show/hide and a cell size of at least 4 (DR2.6.2, `grid.rs`). No 1 px grid at high zoom, no Ctrl+' |
+| A6.2 | Snap to pixel grid | Figma + Pencil | [~] | Grid snap per board for moves and sizes (DR2.6.3, `snap.rs`); Ctrl inverts it. The minimum cell is 4, so there is no 1 px rounding |
+| A6.3 | Snap to objects | Pencil | [~] | Smart guides snap to the edges and centres of items on screen when grid snap is off (DR3.5.3). No setting turns them off on their own; none while resizing |
+| A6.4 | Pixel preview | Figma | [ ] | Not built |
+| A6.5 | Show or hide layout guides | Figma | [ ] | No layout guides exist |
+| A6.6 | Multiplayer cursors | Figma | [ ] | No real-time presence (DR10.6.2) |
+| A6.7 | Outlines view | Figma | [ ] | Not built |
+| A6.8 | Rulers | Figma | [ ] | Not built |
+| A6.9 | Guides | Figma | [ ] | Not built; smart guides are temporary snap lines only |
+
+### A7 Measuring
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| A7.1 | Measure distances between layers | Figma | [ ] | No Alt+hover measuring; smart guides draw lines without distances (`overlays.rs` `paint_guides`) |
+
+### A8 Find and replace
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| A8.1 | Find in the document | Figma + Pencil | [~] | The sidebar search finds boards by name (`board_search`); Select ▸ Every kind or label; `items_find` for agents. No find in board content or by id (DR12.1, DR12.2) |
+| A8.2 | Replace text | Figma | [ ] | Not built |
+
+### A9 Spell check
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| A9.1 | Spell checker | Figma | [ ] | The rich text editor (`richtext/editor.rs`) has no spell check or dictionary |
+
+### A10 Colour management
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| A10.1 | Document colour profiles | Figma | [ ] | Everything is sRGB (`color/convert.rs`); no Display P3, assign or convert |
+
+### A11 Preferences
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| A11.1 | Access and scope of preferences | Figma + Pencil | [~] | Session-only view toggles in the canvas menu (`ViewPrefs`: minimap, double-click note, avoid overlaps) and settings per board. No preferences window or file (DR18) |
+| A11.2 | Nudge amount | Figma + Pencil | [~] | Fixed 4 and 40 units (`NUDGE_STEP`, `NUDGE_BIG_STEP`, selection_keys.rs:19). Can't be changed, and it doesn't apply to path points |
+| A11.3 | Highlight layers on hover | Figma | [~] | Hover shows the lock badge and connector side handles, but no outline, and there is no setting |
+| A11.4 | Ctrl+click opens the context menu | Figma | [ ] | Ctrl+click adds to the selection; no preference |
+| A11.5 | Keyboard layout | Figma | [ ] | No layout choice; keys are egui logical keys |
+| A11.6 | Interface animations and effects | Pencil | [~] | The skeleton shimmer stops when egui `animation_time` is 0 (canvas/items.rs:27). No user setting |
+
+### A12 File thumbnail
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| A12.1 | File thumbnail or preview | Figma + Pencil | [x] | Dashboard grid uses the project cover or an automatic thumbnail of the root board (DR1.4.1); the cover is set in the project dialog (`project_update`) |
+
+---
+
+---
+
+## B. Layers, selection and transformation
+
+Summary: 58 functions · [x] 13 · [~] 20 · [ ] 25 · n/a 0. Draft already covers selection, move, nudge, rotate, align, distribute, z-order, lock, duplicate, copy/paste and paste style, all with Commands and MCP tools. The biggest gaps are containers (no frames, groups, clip or masks), the layers panel, flip, constraints, layout guides and 3D.
+
+### B1 Layer types and basic properties
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| B1.1 | Layer types | Figma + Pencil | [~] | `ItemKind` has Text, Rect, Ellipse, Path, Media and many cards (`model.rs`); no frame, group, polygon, star, component; images are cards, not fills |
+| B1.2 | Common layer properties | Figma + Pencil | [~] | `Transform` (centre pos, size, rotation, scale, opacity), `name`, `Style` fill/stroke/width; inspector sections per kind. No flip, effects or per-property enable |
+
+### B2 Layers panel and hierarchy
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| B2.1 | Layers panel | Figma + Pencil | [ ] | Layers sidebar removed on the owner's request (2026-11-22); the sidebar lists projects and boards (`projects.rs`). Draw order lives in `BoardIndex` |
+| B2.2 | Parent, child, sibling; reparenting | Figma + Pencil | [~] | One level only: cards stack in walls (`parent`, `wall_insert`/`wall_detach`, drop on a wall, DR4.3.3); drawings stick to cards. No nested frames, no relative coordinates |
+| B2.3 | Stacking order (Z) | Figma + Pencil | [x] | `items_reorder` forward/backward/front/back, menu Order, Ctrl+Shift+Up/Down (DR4.9). No drag in a panel; no `[`/`]` keys |
+| B2.4 | Find layers | Figma + Pencil | [ ] | Only board-name search (`board_search`) and `items_find` by kind or label. No Ctrl+F over item names or text, no replace |
+
+### B3 Containers: frames, groups and sections
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| B3.1 | Create frames | Figma + Pencil | [ ] | No frame kind. Closest: "Wrap in a wall" around a selection (`arrange_wrap`, DR4.14) and the sketch card (DR5.17.8) |
+| B3.2 | Frame presets | Figma | [ ] | None; DR5.21.1 plans starting frame sizes (desktop, tablet, phone, social) |
+| B3.3 | Frame properties and Clip content | Figma + Pencil | [ ] | No frames. Only the sketch card cuts its strokes at its edge (DR5.17.8) |
+| B3.4 | Resize frames, fit to content | Figma + Pencil | [~] | Corner handles and W/H fields work on any item; walls hug their cards (`wall::layout`). No Resize to fit, no ungroup-frame |
+| B3.5 | Groups | Figma + Pencil | [ ] | No group/ungroup. Free wall that moves items as one is planned (DR7.1) |
+| B3.6 | Frame vs group vs section | Figma + Pencil | [ ] | None of the three. Draft has stacking walls; zone frames are planned (DR7.6) |
+
+### B4 Selection
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| B4.1 | Basic and nested selection | Figma + Pencil | [~] | Click selects (DR4.2.1); a wall's cards via Ctrl+A on the wall or Select ▸ Cards in the wall. No Enter/Shift+Enter levels, Tab siblings, deep select or Select layer menu |
+| B4.2 | Multi-select and marquee | Figma + Pencil | [x] | Shift/Ctrl+click toggles, marquee and Alt lasso touch rule (`select.rs`, DR4.2.2-3), `selection_set`. No Selection colors |
+| B4.3 | Select all and deselect | Figma + Pencil | [x] | Ctrl+A, Esc, click on empty canvas (`selection_keys.rs`, DR4.2.4) |
+| B4.4 | Invert and select by property | Figma | [~] | Select ▸ Every <kind> / Label (`selection_menu.rs`, `items_find`, DR4.2.5). No invert, no same fill/stroke/font |
+| B4.5 | Matching objects | Figma | [ ] | Nothing |
+| B4.6 | Selection colour by type | Pencil | [ ] | One accent outline for everything (`overlays.rs`); no components to tell apart |
+| B4.7 | Read-only selection | Figma | [ ] | No permission model; roles wait for cloud work (DR10) |
+
+### B5 Bulk editing
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| B5.1 | Edit many layers at once | Figma | [~] | Align, distribute, layout, lock, reorder, duplicate, delete, paste style and `place_scale` act on the selection. Multi-select inspector has only Duplicate/Lock/Delete; no per-parent actions |
+| B5.2 | Multi-edit text | Figma | [ ] | Nothing |
+| B5.3 | Multi-edit variants | Figma | [ ] | No variants |
+
+### B6 Position, size, rotation and scale
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| B6.1 | X/Y position | Figma + Pencil | [x] | Inspector X/Y and drag (`item_transform`, `items_move`). X/Y are the item centre, not top-left; no parent-relative coordinates |
+| B6.2 | Keyboard nudge | Figma + Pencil | [x] | Arrows 4 units, Shift+arrows 40 (`selection_keys.rs`, DR4.3.2). Amounts not configurable |
+| B6.3 | Resize | Figma + Pencil | [~] | Four corner handles, W/H fields, Shift keeps ratio, per-kind rules (`place::resize_rule`, DR4.4). No edge handles, aspect-lock toggle, resize from centre or size label |
+| B6.4 | Scale tool | Figma + Pencil | [~] | Multi-selection box scales items and text (`place_scale` with `anchor`); inspector Scale field (`Transform.scale`). No K tool, no anchor grid or factor field |
+| B6.5 | Rotation | Figma + Pencil | [x] | Rotate knob, Shift snaps 15° (`drag.rs`), degrees field, `item_transform rotation`. Single item only; pivot fixed at centre |
+| B6.6 | Flip | Figma + Pencil | [ ] | No flip fields or Shift+H/V |
+| B6.7 | Equations and scrub in number fields | Figma | [~] | egui `DragValue` scrubs by dragging. No expressions, `Mixed+100` or `%` |
+
+### B7 Align, distribute and snapping
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| B7.1 | Align | Figma + Pencil | [x] | Arrange ▸ Align six edges, `arrange_align` (DR4.10.1). No Alt+W/A/S/D keys, panel buttons or align to parent |
+| B7.2 | Distribute | Figma | [x] | Equal gaps, outer items fixed, `arrange_distribute` (DR4.10.2). No spacing field |
+| B7.3 | Tidy up | Figma | [~] | Arrange ▸ Layout row, stack, grid with gap (`arrange_layout`, DR4.11). Not automatic from current positions |
+| B7.4 | Snapping on move and resize | Figma + Pencil | [~] | Grid snap and smart guides to edges and centres, Ctrl inverts (`snap.rs`, DR3.5). No pixel grid, no geometry snap |
+
+### B8 Smart selection
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| B8.1 | Create a smart selection | Figma | [ ] | Nothing |
+| B8.2 | Adjust spacing between layers | Figma | [ ] | Only by re-running Layout with a new gap (`arrange_layout`) |
+| B8.3 | Reorder layers | Figma | [~] | Swap two items (`arrange_swap`, DR4.12); drag cards within a wall. No drop indicator on free lists |
+| B8.4 | Duplicate, resize, delete inside | Figma | [~] | Inside a wall the stack reflows on add, delete and resize (`wall::layout`). Not for free rows or grids |
+
+### B9 Copy, paste and duplicate
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| B9.1 | Copy, paste, cut, delete | Figma + Pencil | [x] | Ctrl+C/X/V, Delete (`items_copy`, `items_paste`, `items_delete`, DR4.5.2, DR4.7) |
+| B9.2 | Auto placement on paste | Figma | [~] | Pastes at the pointer keeping relative positions, default right of content (`ItemsPaste.at`). No container or viewport rules |
+| B9.3 | Duplicate | Figma + Pencil | [x] | Ctrl+D offset 24 (`items_duplicate`), Alt+drag copies (DR4.5.1). No repeat of the last transform |
+| B9.4 | Paste to replace | Figma + Pencil | [~] | Only Replace file on a media card (`image_replace`). No general Ctrl+Shift+R |
+| B9.5 | Paste over, paste here, multi-paste | Figma | [~] | Paste lands at the pointer (like Paste here). No paste over selection or into many frames |
+| B9.6 | Paste images from clipboard | Figma | [x] | Pasted images go through the import and become media cards (`import.rs`, `media_import`, DR4.5.4) |
+| B9.7 | Copy as image | Figma + Pencil | [~] | Copying one image or GIF card puts its pixels on the OS clipboard (`clipboard/os.rs`). No render of a selection, no SVG |
+| B9.8 | Copy and paste properties | Figma | [~] | Paste style Ctrl+Alt+V: fill, stroke, width, text colour (`items_paste_style`, DR4.5.3). No per-section copy, no text runs |
+
+### B10 Lock, hide and rename
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| B10.1 | Lock layers | Figma | [x] | `items_lock`, Ctrl+Shift+L, menu, inspector, badge (DR4.8). Locked items stay selectable on canvas; no parent-child lock |
+| B10.2 | Hide and show | Figma + Pencil | [~] | `Item.is_hidden` exists but only drawings toggle it (`drawing_update`, DR5.17.7). No general command, shortcut or eye |
+| B10.3 | Rename a layer | Figma + Pencil | [x] | Inspector layer-name field, `item_update name` (`inspector.rs`). No rename on canvas for shapes |
+| B10.4 | Batch rename | Figma | [ ] | Nothing |
+
+### B11 Flatten and masks
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| B11.1 | Flatten | Figma | [ ] | Nothing |
+| B11.2 | Masks | Figma | [ ] | Nothing; image crop (`image_crop`) only cuts an image to a rectangle |
+
+### B12 Constraints and layout guides
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| B12.1 | Constraints | Figma | [ ] | Nothing; needs frames first |
+| B12.2 | Layout guides: types and settings | Figma | [ ] | Only the board dot grid (`grid.rs`, DR3.5.1) |
+| B12.3 | Manage layout guides | Figma | [ ] | Nothing |
+| B12.4 | Combine guides and constraints | Figma | [ ] | Nothing |
+
+### B13 3D transform and perspective
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| B13.1 | 3D transform effect | Figma | [ ] | Nothing; rotation is in-plane only |
+| B13.2 | Perspective effect | Figma | [ ] | Nothing |
+| B13.3 | Keep nested layers 3D, flat plane | Figma | [ ] | Nothing |
+
+## C. Shapes, vectors, drawing and illustration
+
+Summary: 47 functions · [x] 3 · [~] 17 · [ ] 27 · n/a 0. Draft gives rectangles, ellipses, a Pen tool with bezier handles, connector lines with arrowheads and dashes, freehand drawing with erasers and SVG import as an image. Everything after drawing is missing: no vector edit mode, booleans, arcs, polygons, stars, per-corner radius, outline, flatten or text on a path.
+
+### C1 Shape tools
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| C1.1 | Shape menu and creation modifiers | Figma + Pencil | [~] | Rect (R) and Ellipse (O) in the toolbar's More menu; click or drag, Shift makes it square (`create.rs`, `drag.rs`). No Alt from centre, no line, arrow, polygon or star entries |
+| C1.2 | Rectangle | Figma + Pencil | [x] | `ItemKind::Rect { radius }`, R key, `item_create`, fill/stroke via `item_style` |
+| C1.3 | Line | Figma | [~] | Connector lines with free ends (`line_create`, `link_style`: width, colour, dashed, DR5.16). They are links, not shape layers; no L key |
+| C1.4 | Arrow | Figma | [~] | Connector arrowheads none, arrow, dot, diamond per end (`link_style` `start_head`/`end_head`). No Shift+L arrow shape |
+| C1.5 | Ellipse | Figma + Pencil | [x] | `ItemKind::Ellipse`, O key, `item_create`. Can't be opened as a vector |
+| C1.6 | Arc, ring and sector | Figma + Pencil | [ ] | Ellipse has no sweep, start or inner radius |
+| C1.7 | Polygon | Figma + Pencil | [ ] | No polygon kind; a closed Pen path is the only way |
+| C1.8 | Star | Figma | [ ] | Nothing |
+
+### C2 Corner radius and smoothing
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| C2.1 | Corner radius for the whole shape | Figma + Pencil | [~] | One radius on Rect only: inspector slider 0-120, `item_update radius` (`cards/shapes.rs`). No canvas handle, no paths or polygons, no variables |
+| C2.2 | Per-corner radius | Figma + Pencil | [ ] | Single `radius` value |
+| C2.3 | Radius on vector points | Figma | [ ] | Nothing |
+| C2.4 | Corner smoothing (squircle) | Figma | [ ] | Nothing |
+
+### C3 Boolean operations and shape builder
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| C3.1 | Boolean operations | Figma | [ ] | Nothing |
+| C3.2 | Shape builder | Figma | [ ] | Nothing |
+
+### C4 Pen and vector model
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| C4.1 | Vector model: networks vs SVG path | Figma + Pencil | [~] | `Path { points: Vec<PathPoint>, closed }`, one mirrored handle per point. No branches or regions; closed fill uses `convex_polygon`, so concave fills draw wrong |
+| C4.2 | Pen tool | Figma + Pencil | [x] | P key, click corners, drag curves, click first point closes, Esc/Enter leaves open (`create.rs`, `path_create`). No Shift angle lock, no extending a path |
+| C4.3 | End caps of open paths | Figma + Pencil | [~] | Arrowheads on connector ends only (`Arrowhead`). Pen paths have no cap setting |
+| C4.4 | Path fill rule | Pencil | [ ] | No `fillRule` |
+
+### C5 Vector edit mode
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| C5.1 | Enter and exit the mode | Figma + Pencil | [ ] | No vector edit mode; a path's inspector shows only its point count and Closed (`cards/path.rs`) |
+| C5.2 | Select, move and add points | Figma + Pencil | [~] | Only connector bends: drag and add-bend handles (`connectors.rs`). Pen path points can't be edited after drawing |
+| C5.3 | Curves and bezier handles | Figma + Pencil | [~] | Handles set while drawing with Pen, always mirrored (`PathPoint.handle`); curved link routing. No later handle editing or mirroring modes |
+| C5.4 | Straighten a segment | Pencil | [ ] | Nothing |
+| C5.5 | Close paths and join points | Figma + Pencil | [~] | Close on the first point while drawing; Closed checkbox (`item_update closed`). No join of points |
+| C5.6 | Delete points, segments, handles | Figma + Pencil | [~] | Double-click removes a connector bend. No point deletion on paths, no delete and heal |
+| C5.7 | Cut | Figma + Pencil | [ ] | Nothing for paths |
+| C5.8 | Lasso | Figma | [~] | Alt+drag lasso selects items (DR4.2.3), not points |
+| C5.9 | Bounding box for several points | Figma | [ ] | Nothing |
+| C5.10 | Eraser and split vector | Figma | [~] | Draw mode part eraser cuts freehand strokes (`drawing/erase.rs`, `drawing_strokes_erase`). Not on paths or shapes; no Split vector |
+| C5.11 | Paint closed regions | Figma | [ ] | Nothing |
+| C5.12 | Edit several vector layers | Figma | [ ] | Nothing |
+| C5.13 | Duplicate points | Pencil | [ ] | Nothing |
+
+### C6 Figma Draw (illustration mode)
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| C6.1 | Switch between Design and Draw | Figma | [~] | Draw mode (D) with its own bar, Done/Discard as one undo step (`draw_mode.rs`, DR5.17.1). `view_state::Mode` has a Design slot; no mode switcher |
+
+### C7 Pencil and brushes
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| C7.1 | Pencil tool | Figma | [~] | Draw-mode pencil, Shift straight line, colours, three widths, stays active (DR5.17.2, `drawing_stroke_add`). Strokes aren't editable vectors; no fill, no Ctrl+click sampling |
+| C7.2 | Brush and brush styles | Figma | [~] | Only the translucent highlighter pen. No stretch or scatter brushes |
+| C7.3 | Custom brushes | Figma | [ ] | Nothing |
+
+### C8 Variable stroke width
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| C8.1 | Variable width tool | Figma | [~] | Strokes store per-point `pressure` and the ink effect thins fast strokes (`StrokePoint`, `ink.rs`). No width points to place or edit |
+| C8.2 | Width profiles | Figma | [ ] | Nothing |
+
+### C9 Geometry operations on vectors
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| C9.1 | Outline stroke | Figma | [ ] | Nothing |
+| C9.2 | Flatten | Figma | [ ] | Nothing |
+| C9.3 | Simplify vector | Figma | [ ] | Only paint-time point decimation of ink (`ink.rs`); stored points are never simplified |
+| C9.4 | Offset vector | Figma | [ ] | Nothing |
+| C9.5 | Swap fill and stroke | Figma | [ ] | Nothing |
+
+### C10 Patterns and repeat transforms
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| C10.1 | Pattern fill or stroke | Figma | [ ] | Fill is one `Rgba` |
+| C10.2 | Radial and linear repeat | Figma | [ ] | No repeat groups. Layout orbit and row (`arrange_layout`, DR4.11.5) only place existing items once |
+
+### C11 Text on a path
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| C11.1 | Text on a path | Figma | [ ] | Nothing; link labels sit at a line's midpoint only (DR5.16.3) |
+
+### C12 Import vectors
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| C12.1 | Paste or import SVG and Illustrator vectors | Figma + Pencil | [~] | Drop, paste or pick an SVG: sanitised (`svg.rs`) and drawn sharp as a media card (resvg, DR5.5.8). Not converted to editable layers |
+| C12.2 | Vectorize image | Pencil | [ ] | Nothing |
+
+---
+
+## D. Fill, stroke, effects and images
+
+Summary: 56 functions · [x] 5 · [~] 18 · [ ] 32 · n/a 1. Reusable: one solid fill, stroke colour and width per item (`item_style`), layer opacity, rectangle radius, link dash and arrowheads, the eyedropper, and the image pipeline (crop, adjust, replace, video and GIF playback). Biggest gaps: the paint model itself (stacked fills, gradients, image fills), effects, shaders and blend modes.
+
+### D1 Fills
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| D1.1 | Manage and stack fills | Figma + Pencil | [~] | One solid `Style.fill` (RGBA) per item, `item_style`; no list of fills, per-fill hide, reorder or remove |
+| D1.2 | Solid colour | Figma + Pencil | [x] | `Style.fill` `Rgba` with alpha, inspector Style picker (`inspector.rs`), `item_style`; no colour variables yet |
+| D1.3 | Linear, radial and angular gradients | Figma + Pencil | [ ] | No gradient paint anywhere in `model.rs` or the painters |
+| D1.4 | Diamond gradient | Figma | [ ] | No gradients |
+| D1.5 | Mesh gradient | Pencil | [ ] | No gradients |
+| D1.6 | Pattern fill | Figma | [ ] | Nothing repeats another object as a fill |
+
+### D2 Colour picker and colour models
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| D2.1 | Colour picker | Figma + Pencil | [~] | egui picker (HSV square, hue, alpha) for fill/stroke; `color_picker::pick` has palette, project colours, HEX, eyedropper. Two pickers, no fill-type tabs |
+| D2.2 | Colour models and notation | Figma + Pencil | [~] | HEX field, egui sRGB 0–255 fields; swatch shows HEX/RGB/HSL/CMYK (`color/convert.rs`, OKLab too); no CSS, HSB input or P3 |
+| D2.3 | Contrast check (WCAG) | Figma | [~] | `color::palette::contrast` and `readable` keep chrome text ≥ 4.5:1 automatically; no user-facing checker, AA/AAA badges or auto-fix |
+
+### D3 Eyedropper
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| D3.1 | Eyedropper | Figma + Pencil | [~] | `swatch_font/eyedropper.rs` with loupe and HEX, in `color_picker::pick` and swatch inspector; app window only; not on fill/stroke buttons, no `I` key, no copy |
+| D3.2 | Sample and create styles or variables | Figma | [ ] | No colour styles or variables; project colours (DR5.11.4) are the planned base |
+
+### D4 Colours of a mixed selection
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| D4.1 | Selection colors | Figma | [ ] | Multi-selection inspector only offers Duplicate, Lock, Delete; `items_paste_style` and "Select ▸" by kind exist, not by colour |
+
+### D5 Strokes
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| D5.1 | Add strokes and stroke paints | Figma + Pencil | [~] | One solid `Style.stroke` + `stroke_width` per item (`item_style`); no multiple paints, hide toggle or non-solid paints |
+| D5.2 | Stroke position | Figma + Pencil | [~] | Fixed per kind: rectangles inside (`cards/shapes.rs`), ellipses and paths centred; not selectable |
+| D5.3 | Weight and per-side weight | Figma + Pencil | [~] | `stroke_width` 0–200 (inspector, `item_style`); no per-side widths |
+| D5.4 | Stroke caps | Figma + Pencil | [ ] | Paths draw with egui's default ends; no cap setting |
+| D5.5 | Arrowheads | Figma | [~] | Connectors and free lines: `Arrowhead` None/Arrow/Dot/Diamond per end (`link.rs`, `link_style`); not on paths, no reverse triangle |
+| D5.6 | Joins and miter angle | Figma + Pencil | [ ] | No join setting |
+| D5.7 | Dashed and dotted strokes | Figma + Pencil | [~] | Links have `LineStyle` Solid/Dashed/Dotted (`link_style`); item strokes are solid only, no custom dash list |
+| D5.8 | Width profile | Figma | [~] | Freehand pencil strokes vary width with pen pressure (`canvas/ink.rs`); no profiles for paths |
+| D5.9 | Brush stroke | Figma | [~] | Drawings have two stroke tools, Pencil and Highlighter (`StrokeTool`, `drawing_stroke_add`); no brush styles or direction |
+| D5.10 | Dynamic stroke | Figma | [ ] | Nothing like frequency or wiggle |
+| D5.11 | Stroke properties per layer type | Figma | n/a | Reference table, not a user action; follows from D5.1–D5.8 |
+| D5.12 | Scale vs resize strokes | Figma + Pencil | [~] | Resize keeps stroke width; `transform.scale` (inspector Scale, `item_transform`) scales it; the multi-selection scale box (`place_scale`) keeps widths |
+
+### D6 Corner radius and smoothing
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| D6.1 | Uniform corner radius | Figma + Pencil | [x] | `Rect { radius }`, inspector slider 0–120, `item_update` radius; rectangles only, no on-canvas radius handles |
+| D6.2 | Per-corner radius | Figma + Pencil | [ ] | One radius per rectangle |
+| D6.3 | Corner smoothing (squircle) | Figma | [ ] | Not drawn or stored |
+
+### D7 Effects
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| D7.1 | Manage effects | Figma + Pencil | [ ] | No effect list on items |
+| D7.2 | Drop shadow | Figma + Pencil | [ ] | Only the fixed v3 card shadow (`paint::card_shadow`, blurred `RectShape`); not configurable, not on shapes |
+| D7.3 | Inner shadow | Figma + Pencil | [ ] | None |
+| D7.4 | Layer blur | Figma + Pencil | [ ] | None |
+| D7.5 | Background blur | Figma + Pencil | [ ] | None |
+| D7.6 | Glass | Figma | [ ] | None |
+| D7.7 | Noise | Figma | [ ] | None |
+| D7.8 | Texture | Figma | [ ] | None |
+| D7.9 | Effect render order | Figma + Pencil | [ ] | No effects to order |
+
+### D8 Shaders
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| D8.1 | Shader fill | Figma + Pencil | [ ] | egui painter only; no GPU shader paints |
+| D8.2 | Shader effect | Figma + Pencil | [ ] | None |
+| D8.3 | Shader catalogue | Figma + Pencil | [ ] | None |
+| D8.4 | Shader parameters | Figma + Pencil | [ ] | None |
+| D8.5 | Animated and interactive shaders | Figma + Pencil | [ ] | None |
+
+### D9 Opacity and blend modes
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| D9.1 | Layer opacity | Figma + Pencil | [x] | `Transform.opacity`, inspector Opacity row, `item_transform`; separate from fill alpha |
+| D9.2 | Layer blend mode | Figma | [ ] | None |
+| D9.3 | Fill and stroke blend mode | Figma + Pencil | [ ] | None |
+| D9.4 | Effect blend mode | Figma + Pencil | [ ] | None |
+| D9.5 | Blend mode catalogue | Figma + Pencil | [ ] | None |
+
+### D10 Images and video
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| D10.1 | Add images | Figma + Pencil | [~] | Drop, paste, picker, URL (`media_import`, `url_add`), PNG/JPG/WebP/BMP/GIF/SVG (DR5.5.1); a Media card, not a shape fill; SVG stays one image |
+| D10.2 | Place images and videos in batch | Figma | [~] | Dropping or `media_import` of many files lays a grid; no place-by-click cursor with counter, no fill replacement |
+| D10.3 | Image fill modes | Figma + Pencil | [~] | Media cards keep aspect and draw cover inside the crop (`cover_uv`); no Fit, Tile or Stretch |
+| D10.4 | Replace image or video | Figma | [x] | `image_replace`, inspector "Replace…": keeps place, width, caption, adjustments; clears the crop |
+| D10.5 | Rotate image fill 90° | Figma | [ ] | Only the whole item rotates |
+| D10.6 | Image adjustments | Figma | [~] | `image_adjust`: brightness, contrast, saturation −100..100 (DR5.5.5); no temperature, tint, highlights, shadows |
+| D10.7 | Crop image | Figma + Pencil | [x] | `image_crop`, non-destructive, ratios free/original/1:1/4:5/3:2/16:9/9:16 (`image_viewer/crop.rs`); no rotate inside crop |
+| D10.8 | Video and GIF fill | Figma | [~] | Video and GIF Media cards with playback budget (`media/video.rs`, DR5.8.2); not usable as a fill of other layers |
+| D10.9 | Remove background | Pencil | [ ] | DR5.5.6 skipped: no cheap local model |
+| D10.10 | Vectorize image | Pencil | [ ] | None |
+
+## E. Text and typography
+
+Summary: 53 functions · [x] 11 · [~] 13 · [ ] 29 · n/a 0. Reusable: the Text tool and heading item, the Markdown rich-text engine (bold, italic, underline, strike, colour, lists, indent, links, emoji), the scale box that scales font size, and project fonts (system and uploaded). Biggest gaps: text never uses a project font (always Inter), and there is no line height, letter spacing, alignment beyond left/centre, OpenType, RTL or CJK.
+
+### E1 Text layer: create and edit
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| E1.1 | Create a text layer | Figma + Pencil | [x] | Text tool `T` (`tool.rs`) makes `ItemKind::Text` that hugs its text (auto width); `item_create`. No drag for a fixed box |
+| E1.2 | Edit the content | Figma + Pencil | [x] | Double-click edits; typing on a selected card starts editing (DR5.1.1); `item_update` text |
+| E1.3 | Multi-edit text | Figma | [ ] | Editing is one card at a time |
+| E1.4 | Text on a path | Figma | [ ] | None |
+| E1.5 | Non-typographic text properties | Figma + Pencil | [~] | `Style.text_color` (`item_style`) and per-span colour and highlight; no stroke, gradient or effects on glyphs |
+
+### E2 Layer dimensions and resizing
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| E2.1 | Bounding box and dimensions | Figma + Pencil | [~] | Notes take W in the inspector, height follows text; headings hug text and resizing changes font size (`cards/text.rs`) |
+| E2.2 | Resizing modes (auto width, auto height, fixed) | Figma + Pencil | [~] | Fixed per kind: heading = auto width, note = auto height; no fixed size and no mode switch |
+| E2.3 | Scale text with the Scale tool | Figma + Pencil | [x] | Multi-selection scale box (`place_scale`) multiplies heading `font_size`; resizing a heading does the same |
+| E2.4 | Vertical trim | Figma | [ ] | None |
+
+### E3 Basic typographic properties
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| E3.1 | Font family | Figma + Pencil | [ ] | Rich text always draws in Inter (`theme.rs`); project fonts only show on font cards |
+| E3.2 | Font weight and style | Figma + Pencil | [~] | Bold and italic spans (Ctrl+B, Ctrl+I), headings semibold; no weight choice |
+| E3.3 | Font size | Figma + Pencil | [~] | Heading `font_size` (inspector 6–160, `item_update`); notes use fixed block sizes (headings 1–3, body, small); no per-span size |
+| E3.4 | Line height | Figma + Pencil | [ ] | None |
+| E3.5 | Letter spacing | Figma + Pencil | [ ] | None |
+| E3.6 | Horizontal alignment | Figma + Pencil | [~] | Left or centred per line (`{.center}`, Ctrl+\, DR6.4); no right or justify |
+| E3.7 | Vertical alignment | Figma + Pencil | [ ] | None |
+| E3.8 | Wrap style | Figma | [ ] | None |
+| E3.9 | Type settings panel and preview | Figma | [ ] | None |
+
+### E4 Paragraph, case, decoration and truncation
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| E4.1 | Paragraph spacing | Figma | [ ] | Fixed spacing in the layout; blank lines only |
+| E4.2 | Paragraph indent | Figma | [ ] | Tab indents list levels, not a first-line indent |
+| E4.3 | Hanging quotes | Figma | [ ] | None |
+| E4.4 | Letter case | Figma | [ ] | None |
+| E4.5 | Underline and strikethrough | Figma + Pencil | [x] | Spans `++u++` (Ctrl+U) and `~~s~~` (Ctrl+Shift+X), format bar (DR6.3); no underline style, thickness or offset |
+| E4.6 | Truncation and max lines | Figma | [ ] | Only internal: card titles cut with "…" (`Geo` line in `paint.rs`); no user setting |
+
+### E5 Lists
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| E5.1 | Bulleted list | Figma | [x] | `- ` or `* `, format bar, Enter continues (DR6.2, DR6.5) |
+| E5.2 | Numbered list | Figma | [x] | `1. ` and slash menu, counts on (`lines::list_numbers`), Backspace removes the marker; numbers at every level, no letters or roman |
+| E5.3 | List item indent | Figma | [x] | Tab and Shift+Tab, up to 8 levels (`MAX_INDENT`), Enter on an empty item ends the list |
+| E5.4 | List spacing | Figma | [ ] | None |
+| E5.5 | Hanging lists | Figma | [ ] | No option |
+| E5.6 | Bullet and counter style | Figma | [ ] | None |
+
+### E6 Numbers, OpenType and variable fonts
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| E6.1 | Number options | Figma | [ ] | egui text has no shaping features |
+| E6.2 | OpenType features | Figma | [ ] | None |
+| E6.3 | Variable fonts | Figma | [ ] | Font cards load faces per weight; no axes |
+
+### E7 Fonts
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| E7.1 | Font picker | Figma + Pencil | [~] | Font card inspector: project fonts plus "Use an installed font" with search (`cards/font.rs`, `font_system_list`); not available for text |
+| E7.2 | Bundled fonts | Figma + Pencil | [~] | Inter and Geist Mono bundled; "Library" fonts (Google Fonts) only resolve if installed, no download (DR5.12) |
+| E7.3 | Add your own fonts | Figma + Pencil | [x] | System fonts and TTF/OTF/TTC upload per project (`font_import`, `project_font_create`, `swatch_font/fonts.rs`) |
+| E7.4 | Source priority and version conflicts | Figma | [ ] | None |
+| E7.5 | Missing fonts | Figma + Pencil | [~] | Font card shows "not installed on this computer" per weight; no warning list or bulk replace |
+| E7.6 | Fallback font | Figma | [~] | egui default fonts stay after Inter as fallback for symbols and emoji (`theme.rs`); no Noto CJK or RTL fallback |
+
+### E8 Emoji, symbols and icons
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| E8.1 | Emoji in text | Figma + Pencil | [x] | `:name` search, `/emoji`, toolbar picker with skin tones (DR6.9, `richtext/emoji.rs`); monochrome glyphs only |
+| E8.2 | Smart quotes and symbols | Figma | [ ] | `edit::after_typing` only converts Markdown markers |
+| E8.3 | Icon fonts | Figma | [ ] | Text can't use an uploaded font |
+| E8.4 | Library icon layer | Pencil | [ ] | No icon item; the Phosphor board-icon set and picker (`boards/`, DR2) could be reused |
+
+### E9 Links in text
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| E9.1 | Create a link | Figma + Pencil | [x] | Ctrl+K and format bar wrap a span, `[text](url)` (DR6.8); http(s), mailto and internal `fc://` targets |
+| E9.2 | Copy internal links for text | Figma | [x] | Board "Copy link" (`fc://board/<id>/<slug>`), page link in the page editor, `/` lists boards and items to link |
+| E9.3 | Preview, follow, edit and remove links | Figma | [~] | Click opens the board, centres the item or opens the browser; broken targets struck through; no hover URL preview, edit in source |
+
+### E10 Languages and writing systems
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| E10.1 | Right-to-left and bidirectional text | Figma | [ ] | egui text layout has no bidi |
+| E10.2 | Chinese, Japanese and Korean text | Figma | [ ] | No CJK font bundled or used as fallback |
+
+### E11 Convert text to vector
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| E11.1 | Flatten text | Figma | [ ] | None |
+| E11.2 | Outline text | Figma | [ ] | None |
+
+### E12 Rich text, text styles and variables
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| E12.1 | Mixed styles in one layer | Figma | [~] | Per-span bold, italic, underline, strike, code, colour, highlight, link (`richtext` spans); no per-span font, size or spacing |
+| E12.2 | Apply text styles | Figma | [~] | Fixed block styles (large heading, heading, heading 3, body, small); no user-defined text styles (TODO: font cards become them) |
+| E12.3 | Variables in text properties | Figma + Pencil | [ ] | No variables |
+
+---
+
+## F. Auto layout and layout
+
+Summary: 43 functions · [x] 0 · [~] 17 · [ ] 24 · n/a 2. The wall (`wall::layout`) is a live vertical stack with fixed gap, padding, hug height and fill width, and `arrange_layout` / `arrange_distribute` / `arrange_align` give one-shot row, stack, grid and spacing. There is no layout property on a container: no editable gap or padding, no sizing modes, no wrap or grid flow, no absolute children, no nesting, no clip.
+
+### F1 Turn auto layout on and off
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| F1.1 | Add auto layout | Figma + Pencil | [~] | `arrange_wrap` (DR4.14, `arrange/wrap.rs`) wraps a selection in a wall that stacks it; no Shift+A, no layout property on frames |
+| F1.2 | Suggest auto layout | Figma | [ ] | Nothing infers containers; `arrange_layout` only applies a shape the user picks |
+| F1.3 | Remove auto layout | Figma + Pencil | [~] | `wall_detach` takes cards out where they stand; no "make freeform" on a container, no recursive removal |
+| F1.4 | Auto layout engine version | Figma | n/a | Legacy-engine compatibility; a new engine implements only the new behaviour (the inventory's own note) |
+
+### F2 Flows (direction)
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| F2.1 | Horizontal and vertical flow | Figma + Pencil | [~] | Wall is a live vertical flow only; Row and Stack in `arrange_layout` (DR4.11.1–2) are one-shot |
+| F2.2 | Wrap | Figma | [ ] | No live wrap; one-shot Grid and Masonry (`LayoutShape`, `arrange/layout.rs`) are the nearest |
+| F2.3 | Grid flow | Figma | [~] | One-shot `LayoutShape::Grid` with N columns and a gap (DR4.11.3); no live grid container |
+| F2.4 | Manual grids and tables | Pencil | [ ] | Containers can't nest (walls refuse walls); the Table card (DR5.14) is content, not layout |
+
+### F3 Spacing between children (gap)
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| F3.1 | Numeric gap | Figma + Pencil | [~] | Wall gap is the constant `wall::GAP` = 8; one-shot `gap` on `arrange_layout` (0–2000, default 16); no negative gap |
+| F3.2 | Auto gap and distribution | Figma + Pencil | [~] | `arrange_distribute` (DR4.10.2) gives equal gaps with outer items fixed (space-between), one-shot; no Evenly or Around |
+| F3.3 | Gap between wrapped lines | Figma | [ ] | No wrap; the one-shot grid uses one gap for rows and columns |
+
+### F4 Padding
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| F4.1 | Frame padding | Figma + Pencil | [~] | Walls have fixed padding `wall::PAD` = 10 plus a 40-unit header; not editable, no per-side values |
+| F4.2 | On-canvas padding and gap handles | Figma | [ ] | No padding or gap handles on the canvas |
+
+### F5 Child alignment
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| F5.1 | Alignment box | Figma + Pencil | [~] | `arrange_align` (DR4.10.1) aligns a selection once (left, centre, right, top, middle, bottom); no parent-level alignment or 3×3 box |
+| F5.2 | Text baseline alignment | Figma | [ ] | `AlignEdge` has no baseline |
+
+### F6 Resizing behaviour
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| F6.1 | Fixed size | Figma + Pencil | [~] | Every item has a fixed `Transform.size` set by resize or `item_transform`; no per-axis sizing mode |
+| F6.2 | Hug contents | Figma + Pencil | [~] | Wall height hugs its stack; note height and text label box follow their text; not a selectable mode |
+| F6.3 | Fill container | Figma + Pencil | [~] | Cards in a wall take its inner width (`wall::layout`, media keep aspect); not per child, no main-axis fill |
+| F6.4 | Min and max width and height | Figma | [ ] | Only hard-coded minimums (`cards::MIN_WALL_WIDTH`, `MIN_RESIZE` in `canvas/drag.rs`) |
+| F6.5 | Fallback size for dynamic sizes | Pencil | [ ] | No dynamic sizes to fall back from |
+| F6.6 | Text layers inside auto layout | Figma + Pencil | [~] | Notes and texts in a wall take its width and wrap, height follows content; no Fill/Hug choice for text |
+
+### F7 Absolute position inside auto layout
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| F7.1 | Ignore auto layout | Figma + Pencil | [ ] | A card is either stacked in a wall (`item.parent`) or loose; nothing stays inside out of the flow |
+| F7.2 | Constraints with auto layout | Figma | [ ] | No constraints in the app |
+
+### F8 Children: order, insertion, visibility and stacking
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| F8.1 | Reorder children | Figma + Pencil | [~] | Drag a card within a wall (`wall::insertion_index`, `wall_insert` with `index`); no arrow-key reorder in walls, no layers panel |
+| F8.2 | Add children by dragging | Figma | [~] | Dropping cards on a wall stacks them at the slot under the pointer with a drop indicator (`canvas/drag.rs`); no nested target |
+| F8.3 | Duplicate inside the flow | Figma | [~] | Ctrl+D on a card in a wall keeps the copy in that wall (`items::duplicate`), but at the end, not right after |
+| F8.4 | Remove or hide children | Figma | [~] | Drag out (`wall_detach`) or delete re-stacks the wall; `is_hidden` exists only for drawings and the wall ignores it |
+| F8.5 | Canvas stacking | Figma | [ ] | No overlapping children in walls, no first/last-on-top option |
+
+### F9 Grid auto layout
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| F9.1 | Number of columns and rows | Figma | [~] | One-shot grid `columns` (1–200, Auto ≈ √count), rows follow the count; no live grid or row count |
+| F9.2 | Track sizes | Figma | [ ] | One-shot grid sizes tracks to the largest item; no Fixed, `fr` or Hug tracks |
+| F9.3 | Reorder tracks | Figma | [ ] | No tracks |
+| F9.4 | Delete tracks | Figma | [ ] | No tracks |
+| F9.5 | Grid gap and padding | Figma | [ ] | One-shot grid has a single gap, no padding, no row/column gaps |
+| F9.6 | Automatic placement | Figma | [ ] | One-shot grid places in reading order; no live re-flow or manual anchors |
+| F9.7 | Span across cells | Figma | [ ] | No spans |
+| F9.8 | Align objects in their cell | Figma | [ ] | No cells; alignment is selection-wide (`arrange_align`) |
+| F9.9 | Add, move and swap grid objects | Figma | [ ] | No grid; `arrange_swap` swaps two items' places, which could back the swap gesture |
+| F9.10 | Cell object sizing | Figma | [ ] | No cells or sizing modes |
+
+### F10 Strokes and layout
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| F10.1 | Include stroke in layout | Figma + Pencil | [ ] | Layouts use item boxes; stroke width never counts |
+
+### F11 Content clipping
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| F11.1 | Clip content in an auto layout frame | Figma + Pencil | [ ] | No container clips its children; crop exists only per image (`image_crop`, DR5.5) |
+
+### F12 Nesting
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| F12.1 | Nested auto layout | Figma + Pencil | [ ] | Walls can't go in walls (`ItemsWrap` refuses; DR7.1.2 open in `docs/TODO.md`) |
+
+### F13 Auto layout in components and instances
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| F13.1 | What an instance may change | Figma | [ ] | No components or instances (see part G) |
+
+### F14 Relation to CSS flexbox and grid
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| F14.1 | CSS equivalences | Figma + Pencil | n/a | Reference table for building the engine, not a feature; `wall::layout` covers only column, gap, padding, fill width |
+
+## G. Components
+
+Summary: 63 functions · [x] 1 · [~] 7 · [ ] 54 · n/a 1. The only reuse mechanism is synced copies (DR4.6, `items/sync.rs`): peer items that share kind data, caption and style on any board, with Break sync as detach. There is no main component, no per-property override, no variants, component properties, slots, swap or component panel.
+
+### G1 Create and manage main components
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| G1.1 | Create a component | Figma + Pencil | [ ] | No reusable or main item; nearest is "Synced copy" (`items_synced_copy`), which has no main |
+| G1.2 | Create several components at once | Figma | [ ] | Nothing |
+| G1.3 | Turn a component back into a layer | Figma + Pencil | [ ] | No components; Break sync (G5.1) is the nearest |
+| G1.4 | Delete and restore a main component | Figma | [ ] | No main; deleting a synced copy leaves the others, nothing to restore |
+| G1.5 | Visual marks for components and instances | Figma + Pencil | [~] | Inspector shows a "Synced copy" row (`inspector.rs` `item_fields_section`); no canvas badge or selection colour |
+| G1.6 | Component derived from an instance | Pencil | [ ] | Nothing |
+
+### G2 Instances: model, insertion and navigation
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| G2.1 | Main component and instance relation | Figma + Pencil | [~] | `Item.synced` group: copies share kind data, caption and style (`sync::propagate`); peers, no main, no override layer |
+| G2.2 | Insert an instance from a components panel | Figma + Pencil | [ ] | No components panel; the only asset browser is the image gallery (`project_images`) |
+| G2.3 | Component details modal and playground | Figma | [ ] | Nothing |
+| G2.4 | Quick insert from the keyboard | Figma | [ ] | No insert palette |
+| G2.5 | Create instances by copying or duplicating | Figma + Pencil | [~] | "Synced copy" and "Paste synced copy" (`items_synced_copy`, any board); Ctrl+D and plain paste make unlinked copies |
+| G2.6 | Go to main component | Figma + Pencil | [ ] | No way to jump from a synced copy to the others |
+| G2.7 | Nested instances | Figma + Pencil | [ ] | Items have no children except wall cards; no nested links |
+
+### G3 Overrides
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| G3.1 | What an instance can override | Figma + Pencil | [~] | Each synced copy keeps its position, size, layer, wall, lock, labels and image crop; all other content is shared |
+| G3.2 | Precedence when the main changes | Figma + Pencil | [ ] | No per-property overrides; an edit on any copy overwrites the whole shared content everywhere |
+| G3.3 | Address inner and nested layers | Figma + Pencil | [ ] | No layer tree inside items |
+| G3.4 | Replace nodes inside an instance | Pencil | [ ] | Nothing |
+| G3.5 | Keep overrides on variant change or swap | Figma | [ ] | No variants or swap |
+| G3.6 | Reset overrides | Figma | [ ] | No overrides to reset |
+| G3.7 | Push overrides to the main | Figma | [~] | Every edit on a synced copy already reaches all copies (`sync::propagate`); no main, no selective push |
+
+### G4 Swap instances
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| G4.1 | Instance menu | Figma | [ ] | Nothing |
+| G4.2 | Replace by dragging from Assets | Figma | [ ] | No Assets panel |
+| G4.3 | Replace with quick insert | Figma | [ ] | No quick insert |
+| G4.4 | Swap from the context menu | Figma | [ ] | Nothing |
+| G4.5 | Bulk library swap | Figma | [ ] | No libraries |
+
+### G5 Detach instances
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| G5.1 | Detach an instance | Figma + Pencil | [x] | "Break sync" in menu and inspector (`items_unsync`, DR4.6.1) leaves an independent item with its current content |
+
+### G6 Edit the main component
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| G6.1 | Edit the main and propagate | Figma + Pencil | [~] | Edits reach every synced copy on every board at once, stamped (`sync::propagate`); no main, overrides not kept |
+
+### G7 Variants and component sets
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| G7.1 | Component set | Figma + Pencil | [ ] | Nothing |
+| G7.2 | Variant properties and values | Figma + Pencil | [ ] | Nothing |
+| G7.3 | Variant name syntax | Figma | [ ] | Nothing |
+| G7.4 | Create variants | Figma | [ ] | Nothing |
+| G7.5 | Combine as variants | Figma | [ ] | Nothing |
+| G7.6 | Pick a variant on an instance | Figma + Pencil | [ ] | Nothing |
+| G7.7 | Default variant | Figma + Pencil | [ ] | Nothing |
+| G7.8 | Component set layout and style | Figma + Pencil | [ ] | Nothing |
+| G7.9 | Manage variant properties and values | Figma | [ ] | Nothing |
+| G7.10 | Multi-edit variants | Figma | [ ] | Nothing |
+
+### G8 Component properties
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| G8.1 | Instance properties panel | Figma | [ ] | Nothing |
+| G8.2 | Boolean property | Figma | [ ] | Nothing; `is_hidden` exists only for drawings (DR5.17.7) |
+| G8.3 | Text property | Figma | [ ] | Nothing |
+| G8.4 | Instance swap property | Figma | [ ] | Nothing |
+| G8.5 | Preferred instances | Figma | [ ] | Nothing |
+| G8.6 | Change a layer's linked property | Figma | [ ] | Nothing |
+| G8.7 | Change a property's default | Figma | [ ] | Nothing |
+| G8.8 | Unlink, rename, reorder, delete properties | Figma | [ ] | Nothing |
+| G8.9 | Expose nested instances | Figma | [ ] | Nothing |
+
+### G9 Slots
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| G9.1 | Create a slot | Figma + Pencil | [ ] | Nothing |
+| G9.2 | Slot settings on the main | Figma | [ ] | Nothing |
+| G9.3 | Slot preferred instances or suggestions | Figma + Pencil | [ ] | Nothing |
+| G9.4 | Slot limits and warnings | Figma | [ ] | Nothing |
+| G9.5 | Add and edit slot content in an instance | Figma + Pencil | [ ] | Nothing |
+| G9.6 | What the slot layer allows in an instance | Figma + Pencil | [ ] | Nothing |
+| G9.7 | Hide an unused slot | Pencil | [ ] | Nothing |
+| G9.8 | Reset and empty a slot | Figma | [ ] | Nothing |
+| G9.9 | Remove a slot from the main | Figma | [ ] | Nothing |
+| G9.10 | Component properties and slots | Figma | [ ] | Nothing |
+| G9.11 | Migrate placeholders to native slots | Figma | [ ] | Nothing |
+
+### G10 Naming, organisation and documentation
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| G10.1 | Name components | Figma + Pencil | [ ] | Items have a layer `name`, but no component list to search or group by slashes |
+| G10.2 | Organise by file structure | Figma | [ ] | No assets panel |
+| G10.3 | Description and documentation link | Figma | [ ] | No description field on items (caption is visible text under the card) |
+
+### G11 Practices that affect behaviour
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| G11.1 | Choose the right mechanism | Figma + Pencil | n/a | User guidance on variants, properties, swaps and slots; no behaviour of its own |
+| G11.2 | Breaking and non-breaking changes | Figma | [ ] | Depends on properties, variants and name-matched overrides, none exist |
+| G11.3 | Name inner layers | Figma | [~] | Every item has a `name`, editable in the inspector and by `item_update`; names drive no override matching |
+
+---
+
+## H. Styles, variables and libraries
+
+Summary: 46 functions · [x] 0 · [~] 13 · [ ] 31 · n/a 2. Project colours (`ProjectInfo::colors`, referenced through `ColorRef::Project`) already behave like a single, colour-only variable list: named, editable in one place, shown in pickers, and followed by swatches, rich text, board colours, kanban and links. The biggest gaps: shape fill and stroke store raw `Rgba` (not linked), there are no number, string or boolean variables, no modes the user controls, no style entity (text, effect, grid) and no libraries.
+
+### H1 Styles
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| H1.1 | Style types and model | Figma | [~] | Project colours (DR5.11.4) and project fonts (DR5.12) are reusable assets; no style entity for fill stacks, text, effects or grids |
+| H1.2 | Create styles | Figma | [~] | `project_color_create`, `swatch_create`, "Extract palette", `project_font_create`, `font_import`; no "new style from the selected object's properties" |
+| H1.3 | Apply styles | Figma | [~] | `color_picker::pick` offers in-palette project colours (board, rich text, kanban, links); inspector fill and stroke are raw RGBA; paste style copies values only |
+| H1.4 | Detach a style | Figma | [ ] | No detach command; picking another colour just replaces the `ColorRef` |
+| H1.5 | Edit a style | Figma | [~] | Swatch inspector and `project_color_update` (name, value) update every user of the colour; no description or per-property show/hide |
+| H1.6 | Organize styles | Figma | [ ] | No list of project colours or fonts; swatch and font cards on the board are the only view |
+| H1.7 | Copy, duplicate, delete, move styles | Figma | [~] | `project_duplicate` copies colours and fonts with fresh ids and rewrites refs; no delete, duplicate or move of one colour |
+
+### H2 Variables: model and management
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| H2.1 | Variable types | Figma + Pencil | [~] | Colour only: `ProjectColor` (16-bit `Color16`, alpha in `#RRGGBBAA`); no number, string or boolean variables |
+| H2.2 | Variables view | Figma + Pencil | [ ] | No variables table; project colours are seen only as swatch cards |
+| H2.3 | Create, duplicate, copy, delete variables | Figma + Pencil | [~] | Create and rename colours (`project_color_create`/`_update`, `swatch_create` reuses same value); no duplicate, copy or delete |
+| H2.4 | Edit variables (panel, bulk) | Figma | [~] | Swatch inspector edits name, value (with eyedropper) and "Show in every colour picker"; no description, scope or bulk edit |
+| H2.5 | Variable scoping | Figma | [~] | `is_in_palette` hides a colour from every picker; no per-property scopes |
+| H2.6 | Variable collections | Figma | [ ] | One colour list per project (`ProjectInfo::colors`), no collections |
+| H2.7 | Variable groups | Figma | [ ] | No groups or slash-name grouping |
+| H2.8 | Variable aliases | Figma + Pencil | [ ] | A project colour holds a value only; no reference to another colour |
+| H2.9 | Import and export tokens (DTCG JSON) | Figma | [ ] | Missing; `workspace.json` is JSON but there is no token import or export |
+| H2.10 | Variables when copying between files | Figma + Pencil | [~] | `project_duplicate` rewrites colour refs (`project_copy.rs`); pasting a clip into another project doesn't carry colours, no conflict dialog |
+| H2.11 | Extended collections (multi-brand) | Figma | [ ] | Missing |
+
+### H3 Modes and themes
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| H3.1 | Create and manage modes | Figma + Pencil | [~] | Shared palette has fixed light and dark variants (`palette::Theme`); the app always renders Light (DR13.5); users can't add modes |
+| H3.2 | Default mode | Figma + Pencil | [ ] | `Theme::Light` is hard-coded as the default; no setting |
+| H3.3 | Assign a mode to a layer or page, inheritance | Figma + Pencil | [ ] | No theme per board or item, no inheritance |
+| H3.4 | Mode conflicts | Figma | [ ] | Missing (needs libraries and modes) |
+| H3.5 | Variables in variant properties | Figma | [ ] | Missing (no variants, see Part G) |
+
+### H4 Applying variables to properties
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| H4.1 | Variable picker | Figma + Pencil | [~] | `color_picker::pick` shows project colours as a swatch row; no search, filter or descriptions; not offered in note or shape style |
+| H4.2 | Colour variables | Figma + Pencil | [~] | `ColorRef::Project` works for board colour, rich text, kanban, links, swatches; not item fill or stroke (`Style` is `Rgba`), no gradients or shadows |
+| H4.3 | Number variables | Figma + Pencil | [ ] | Missing; radius, stroke width, font size are plain numbers |
+| H4.4 | String variables | Figma + Pencil | [ ] | Missing; text can't reference a project font or a string value |
+| H4.5 | Boolean variables | Figma + Pencil | [ ] | Missing; `Item::is_hidden` exists (the UI uses it for drawings) but can't bind to a variable |
+| H4.6 | Variables inside styles | Figma | [ ] | Missing (no style entity) |
+| H4.7 | Variables in components and instances | Figma + Pencil | [ ] | No components; synced copies (`items_synced_copy`) share content and style but no variable bindings |
+| H4.8 | Detach a variable | Figma | [ ] | Missing |
+
+### H5 Styles versus variables
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| H5.1 | When to use styles or variables | Figma | n/a | Guidance, not a feature; informs our own model decision (TODO §20.1, §20.2) |
+
+### H6 Libraries
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| H6.1 | Publish or create a library | Figma + Pencil | [ ] | Missing; projects share only the `assets/` folder by hash |
+| H6.2 | Publish updates | Figma + Pencil | [ ] | Missing |
+| H6.3 | Hide assets when publishing | Figma | [ ] | Missing |
+| H6.4 | Unpublish a library | Figma | [ ] | Missing |
+| H6.5 | Add or remove a library in a file | Figma + Pencil | [ ] | Missing |
+| H6.6 | Libraries in drafts | Figma | n/a | Figma cloud drafts space; we have no drafts |
+| H6.7 | Review and accept updates | Figma + Pencil | [ ] | Missing |
+| H6.8 | Swap library | Figma | [ ] | Missing |
+| H6.9 | Move published components between files | Figma | [ ] | Missing |
+| H6.10 | Paste library assets into another document | Figma + Pencil | [ ] | Missing; a pasted swatch from another project loses its colour (reads grey) |
+| H6.11 | Asset descriptions and docs | Figma | [ ] | Project colours and fonts have names only; projects have descriptions (`project_update`) |
+| H6.12 | Library analytics | Figma | [ ] | Missing |
+
+### H7 Ready-made design systems
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| H7.1 | UI kits and bundled systems | Figma + Pencil | [ ] | No templates or kits (DR9 not started) |
+
+### H8 Design review against the system
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| H8.1 | Check designs | Figma | [ ] | Missing; contrast helpers (`palette::contrast`, `readable`) exist but only pick text colours automatically |
+
+## I. Collaboration, history and import
+
+Summary: 54 functions · [x] 5 · [~] 9 · [ ] 40 · n/a 0. Reusable today: comment cards with threads, resolve, own-message edit and delete, Markdown, emoji and `@` mentions; undo and redo per transaction; agents editing live over the app socket; a plain-JSON project folder that Git can version; SVG and image import. Missing: everything that needs other people (presence, sharing, permissions, live chat), version history, branches, anchored comments and `.fig`, Sketch or web-page import.
+
+### I1 Multiplayer and presence
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| I1.1 | Real-time co-editing | Figma + Pencil | [~] | Agents edit the open project live over `.frankencanvas.sock` (`remote.rs`); no second human (fc-server, DR10.6 not started) |
+| I1.2 | Avatars, cursors, Multiplayer tools | Figma | [ ] | Missing; agents have no presence or cursor (DR10.6.2, DR10.6.3) |
+| I1.3 | Follow someone | Figma | [ ] | Missing |
+| I1.4 | Spotlight | Figma | [ ] | Missing |
+| I1.5 | People limits per file | Figma | [ ] | No multiplayer yet; caps would come with fc-server (DR10) |
+
+### I2 Live communication
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| I2.1 | Cursor chat | Figma | [ ] | Missing |
+| I2.2 | Audio | Figma | [ ] | Missing |
+| I2.3 | Stamps, emotes, high five | Figma | [ ] | Missing; reactions are still open (DR5.21.10, DR10.4.4) |
+
+### I3 Comments
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| I3.1 | Comment mode | Figma + Pencil | [ ] | No Comment tool in `tool.rs`; comments are cards added from the canvas menu "New comment" |
+| I3.2 | Create and anchor a comment | Figma + Pencil | [~] | Comment card at a canvas point (DR5.18); no anchoring to an item, text range or region (DR10.5.1) |
+| I3.3 | Content: formatting, emoji, images | Figma + Pencil | [~] | Messages are rich text (Markdown) with `:` emoji completion; no image attachments |
+| I3.4 | Mentions | Figma | [~] | `@` completion over the people list (`richtext/complete.rs`, DR6.7); no notifications or real accounts |
+| I3.5 | Threads: reply and react | Figma + Pencil | [~] | Reply in the card, `comment_add`; no reactions |
+| I3.6 | Show and hide comments on canvas | Figma + Pencil | [~] | Comment cards are on the canvas, resolved ones fold and dim; no hide-all (DR10.5.6) or clusters |
+| I3.7 | Comment list: sort, filter, navigate | Figma + Pencil | [ ] | No comment panel or list; `board_read` returns the cards |
+| I3.8 | Resolve and reopen | Figma + Pencil | [x] | `comment_resolve`, card menu and inspector |
+| I3.9 | Edit a comment | Figma | [x] | `comment_edit`, double-click your own message; only the author can edit |
+| I3.10 | Move a comment's pin | Figma | [x] | The comment card moves like any card; there are no pins |
+| I3.11 | Comments when the anchored layer changes | Figma + Pencil | [ ] | No anchoring; `project_duplicate` drops comment cards, like Figma's duplicate |
+| I3.12 | Unread, link, notifications | Figma | [ ] | Missing (DR10.7); `fc://item` links exist but no "Copy link" on comments |
+| I3.13 | Delete a comment or thread | Figma | [x] | `comment_delete` for your own message; deleting the card (`items_delete`) removes the thread |
+
+### I4 Sharing and file permissions
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| I4.1 | Share dialog and model | Figma + Pencil | [ ] | Missing (DR10.3, DR10.4) |
+| I4.2 | Permission levels | Figma + Pencil | [ ] | Missing (DR10.1 roles) |
+| I4.3 | Link access (audience) | Figma + Pencil | [ ] | Missing (DR10.4 public link, password) |
+| I4.4 | Invite specific people | Figma + Pencil | [ ] | Missing (DR10.2); the people list (`people_add`) is names only |
+| I4.5 | Permissions inherited from folders | Figma | [ ] | Boards and folders nest, but carry no permissions |
+| I4.6 | Request edit access | Figma | [ ] | Missing |
+| I4.7 | Update the shared snapshot | Pencil | [ ] | Missing |
+| I4.8 | Revoke the link | Pencil | [ ] | Missing (DR10.4.1) |
+| I4.9 | Open and download a shared design | Pencil | [ ] | Missing; no one-file project export (DR14.4) |
+
+### I5 History and version control
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| I5.1 | Undo and redo | Figma + Pencil | [x] | Ctrl+Z, Ctrl+Shift+Z, `history_undo`/`_redo`; one step per gesture or agent turn (`journal.rs`), 200 steps |
+| I5.2 | Version history and auto checkpoints | Figma | [ ] | Missing (DR11.3); the operation log is in memory only |
+| I5.3 | Create and name versions | Figma | [ ] | Missing |
+| I5.4 | View an earlier version | Figma | [ ] | Missing |
+| I5.5 | Restore a version | Figma | [ ] | Missing |
+| I5.6 | Duplicate a version | Figma | [ ] | Missing; `project_duplicate` copies only the current state |
+| I5.7 | Share a link to a version | Figma | [ ] | Missing |
+| I5.8 | Delete a version's info | Figma | [ ] | Missing |
+| I5.9 | Git versioning and recovery copy | Pencil | [~] | Project is a folder (`workspace.json` + `assets/`), saved atomically, Git-friendly; no recovery copy after a crash |
+
+### I6 Branching
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| I6.1 | Create a branch | Figma | [ ] | Missing |
+| I6.2 | Share a branch | Figma | [ ] | Missing |
+| I6.3 | Update from main | Figma | [ ] | Missing |
+| I6.4 | Resolve conflicts | Figma | [ ] | Missing |
+| I6.5 | Request a review | Figma | [ ] | Missing |
+| I6.6 | Review a branch's changes | Figma | [ ] | Missing |
+| I6.7 | Merge a branch | Figma | [ ] | Missing |
+| I6.8 | View and manage branches | Figma | [ ] | Missing; nearest is `project_duplicate` (an independent copy) |
+| I6.9 | Branches and comments | Figma | [ ] | Missing |
+| I6.10 | Incomplete merges or updates | Figma | [ ] | Missing |
+
+### I7 Import
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| I7.1 | Import a Figma file (.fig) | Figma + Pencil | [ ] | Missing |
+| I7.2 | Import Sketch files | Figma | [ ] | Missing |
+| I7.3 | Paste from other tools | Figma + Pencil | [~] | SVG files import as sanitised vectors (`svg.rs`), images paste from the OS clipboard; pasted SVG markup becomes a note, not layers |
+| I7.4 | Import web pages as layers | Pencil | [ ] | Missing; a pasted URL becomes a link card with a preview (`fc-net` `page.rs`, `url_add`) |
+
+### I8 Platforms
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| I8.1 | Where each tool runs | Figma + Pencil | [~] | Native desktop app (Rust, egui; Linux is the tested one) plus `fc-mcp` for harnesses; no web editor or mobile app |
+
+---
+
+## J. Keyboard shortcuts (compared table)
+
+Summary: 178 shortcuts · same key 34 · other key or gesture 16 · none 128. The common core is already ours: tools V, H, R, O, P, T and N, select all, Esc, the Delete and Ctrl+D/C/X/V/Z/S basics, Ctrl+Shift+L lock, Shift+1/2/0 and the Shift-drag modifiers. What's missing is mostly keys for features we don't have yet (frames, auto layout, components, point editing, booleans, view aids). A few of our keys clash with the shared Figma/Pencil set (listed after the tables).
+
+How to read "Ours today":
+- **same**: our key or gesture does that action.
+- **other**: we do the action with a different key or gesture.
+- **none**: no shortcut. The action may still exist from a menu (named in the cell) or not at all.
+
+Where our keys come from (all in `crates/fc-app/src/`):
+- Tool keys: `tool.rs:63` (`TOOLS`).
+- Bindings: `app.rs:32`, `clipboard/mod.rs:34`, `breadcrumb.rs:21`, `canvas/mod.rs:85`, `canvas/selection_keys.rs:31`, `boards/mod.rs:30` and `dashboard/mod.rs:35`, joined in `shortcuts.rs:80` (`AREAS`).
+- Rich text keys: `richtext/editor.rs:55` (`SHORTCUTS`).
+- Pointer modifiers: `canvas/drag.rs`, `canvas/view.rs:55` and `canvas/draw_mode.rs`.
+- Copy, cut and paste: egui events, in `clipboard/mod.rs:76` and `import.rs`.
+- Other keys outside the binding lists: F2 (`projects.rs:358`), image viewer keys (`image_viewer/mod.rs:315`), and egui's own interface zoom.
+
+### Tools
+Same 7 · other 2 · none 11.
+
+| Action | Figma | Pencil | Ours today | Match |
+|:--|:--|:--|:--|:--|
+| Move | `V` | `V` | `V` Select | same |
+| Hand | `H`; hold `Space` | `H`; `Space` + drag | `H`; `Space` + drag; middle button | same |
+| Scale | `K` | `K` | No tool; corner handles of a multi-selection scale it (`place_scale`) | none |
+| Frame | `F` or `A` | `A` or `F` | No frames; `F` and `A` are free | none |
+| Section | `Shift + S` | — | No sections; `S` alone adds a scene | none |
+| Rectangle | `R` | `R` | `R` | same |
+| Ellipse | `O` | `O` | `O` | same |
+| Line | `L` | — | Lines are dragged from a card's side handles (`connectors.rs`); `L` is free | none |
+| Arrow | `Shift + L` | — | `C` Connect draws an arrow between two cards | other |
+| Polygon and Star | — | — | No polygon or star | none |
+| Place image | `Ctrl + Shift + K` | — | Toolbar Upload button (`import::open_file_dialog`) | none |
+| Pen | `P` | `P` | `P` | same |
+| Pencil (freehand) | `Shift + P` | — | `D` Draw mode (pencil, highlighter, erasers) | other |
+| Text | `T` | `T` | `T` (places a text label at the pointer) | same |
+| Comment | `C` | `C` | Comment cards from the context menu; `C` is Connect (clash) | none |
+| Sticky note | — | `N` | `N` (note at the pointer, ready to type) | same |
+| Zoom tool | hold `Z` [nd] | hold `Z` | No Zoom tool; `Z` is free | none |
+| Eyedropper | `I` | `I` | Eyedropper button in the colour picker (`swatch_font/eyedropper.rs`) | none |
+| Actions menu / command palette | `Ctrl + /` (`Ctrl + K` [nd]) | `Ctrl + P` | No palette | none |
+| Focus the toolbar | `Ctrl + F6` | — | None | none |
+
+Our tool keys that neither tool lists: `W` wall, `B` board, `S` scene, `D` draw (Figma uses `Shift + D` for Dev Mode).
+
+### Selection
+Same 3 · other 2 · none 8.
+
+| Action | Figma | Pencil | Ours today | Match |
+|:--|:--|:--|:--|:--|
+| Select all | `Ctrl + A` | `Ctrl + A` | `Ctrl + A` (with only walls selected, their cards) | same |
+| Add to selection | `Shift + click` | `Shift + click` | `Shift + click` or `Ctrl + click`, toggles | same |
+| Deep select (nested layer) | `Ctrl + click` | `Ctrl + click` | `Ctrl + click` adds to the selection (clash); cards in walls are selected directly | none |
+| Marquee over nested layers | `Ctrl + drag` | `Ctrl + drag` | A plain marquee already takes cards in walls; `Ctrl + drag` adds to the selection | other |
+| Select children | `Enter` (or double-click) | `Enter` | `Ctrl + A` with a wall selected selects its cards | other |
+| Select parent | `Shift + Enter` (`\` [nd]) | `Shift + Enter` | None; `Shift + Enter` creates the next item (clash) | none |
+| Next / previous sibling | `Tab` / `Shift + Tab` | — | None | none |
+| Clear selection | `Esc` | `Esc` | `Esc` (also returns to Select) | same |
+| Invert selection | `Ctrl + Shift + A` | — | None | none |
+| Select matching layers | `Ctrl + Alt + A` | — | Menu Select ▸ Every <kind> or Label (`items_find`) | none |
+| Keyboard marquee | `Ctrl + Space` | — | None | none |
+| Range / loose select in the layers panel | `Shift + click` / `Ctrl + click` | — (not listed) | No layers panel | none |
+| "Select layer" menu under the cursor | `Ctrl + right-click` [tt] | — | None | none |
+
+Our own: `Alt + drag` on empty space draws a lasso (`drag.rs` `begin_select`).
+
+### Transform
+Same 3 · other 3 · none 12.
+
+| Action | Figma | Pencil | Ours today | Match |
+|:--|:--|:--|:--|:--|
+| Move 1 / 10 units | arrows / `Shift + arrows` | arrows / `Shift + arrows` | arrows / `Shift + arrows`, but 4 / 40 units (`NUDGE_STEP`) | same |
+| Reorder auto layout / flex children | arrows | arrows | None; wall cards reorder by drag only | none |
+| Resize keeping proportions | `Shift + drag` | — (not listed) | `Shift + drag` keeps the ratio; on images it frees it, since images keep it by default | same |
+| Resize from the centre | `Alt + drag` | — (not listed) | None | none |
+| Resize ignoring constraints | `Ctrl + drag` | — | None (no constraints); `Ctrl` inverts grid snap | none |
+| Rotate in 15° steps | `Shift + drag` | — (not listed) | `Shift` on the rotate handle (`ROTATE_SNAP_DEGREES`) | same |
+| Show and move the rotation origin | `Alt + R` | — | None | none |
+| Flip horizontal | `Shift + H` | `Shift + H` | No flip | none |
+| Flip vertical | `Shift + V` | `Shift + V` | No flip | none |
+| Align top / left / bottom / right | `Alt + W/A/S/D` | `Alt + W/A/S/D` | Menu Arrange ▸ Align (`arrange_align`) | none |
+| Centre horizontal / vertical | `Alt + H` / `Alt + V` | `Alt + H` / `Alt + V` | Menu Arrange ▸ Align | none |
+| Distribute horizontal / vertical | `Alt + Shift + H/V` [nd] | — | Menu Arrange ▸ Distribute (`arrange_distribute`) | none |
+| Tidy up | `Ctrl + Alt + Shift + T` [nd] | — | Menu Arrange ▸ Layout grid (`arrange_layout`) | none |
+| Resize frame to fit content | `Ctrl + Alt + Shift + R` | — | None; notes and walls fit their height on their own | none |
+| Turn snapping off for a moment | hold `Ctrl` | — | Hold `Ctrl`: inverts the board's grid snap (`view.rs:55`), so with snap off it turns it on | other |
+| Toggle snap to pixel grid | `Ctrl + Shift + '` | `Ctrl + Shift + '` | None; grid snap per board in settings and the background menu | none |
+| Step a number field by 1 / 10 | `↑` / `↓`, with `Shift` [nd] | — (not listed) | Inspector fields (egui `DragValue`) step with `↑` / `↓`; no ×10 with Shift | other |
+| Drag to change a value (scrub) | `Alt` + drag on the field | — (not listed) | Plain drag on an inspector field; `Shift` slows it | other |
+
+### Layers
+Same 4 · other 3 · none 20.
+
+| Action | Figma | Pencil | Ours today | Match |
+|:--|:--|:--|:--|:--|
+| Group | `Ctrl + G` | `Ctrl + G` | No groups | none |
+| Ungroup (also remove a frame) | `Ctrl + Shift + G` or `Ctrl + Backspace` | `Ctrl + Shift + G` | No groups | none |
+| Wrap in a frame | `Ctrl + Alt + G` | `Ctrl + Alt + G` | Menu Arrange ▸ Wrap in a wall (`arrange_wrap`) | none |
+| Add auto layout / flex | `Shift + A` | `Shift + A` | Menu Arrange ▸ Layout (one-off, not live) | none |
+| Remove auto layout / flex | `Alt + Shift + A` | `Shift + Alt + A` | None | none |
+| Suggest auto layout | `Ctrl + Alt + Shift + A` | — | None | none |
+| Duplicate | `Ctrl + D` | `Ctrl + D` | `Ctrl + D` (doesn't repeat the last offset) | same |
+| Duplicate by dragging | `Alt + drag` | — (not listed) | `Alt + drag` (skips locked items and board cards) | same |
+| Delete | `Delete` / `Backspace` | `Delete` / `Backspace` | `Delete` / `Backspace` | same |
+| Bring forward | `Ctrl + ]` | `Ctrl + ]` | `Ctrl + Shift + ↑` | other |
+| Send backward | `Ctrl + [` | `Ctrl + [` | `Ctrl + Shift + ↓` | other |
+| Bring to front | `Ctrl + Shift + ]` | `]` | Menu Order (`items_reorder`) | none |
+| Send to back | `Ctrl + Shift + [` | `[` | Menu Order (`items_reorder`) | none |
+| Show / hide layer | `Ctrl + Shift + H` | — | Only drawings hide (menu); `Ctrl + Shift + H` opens the dashboard (clash) | none |
+| Lock / unlock | `Ctrl + Shift + L` | — | `Ctrl + Shift + L` (`items_lock`) | same |
+| Rename | `Ctrl + R` | — (not listed) | `F2` renames the current board (sidebar) | other |
+| Use as mask | `Ctrl + Alt + M` | — | No masks | none |
+| Flatten | `Alt + Shift + F` | — | None | none |
+| Booleans: union / subtract / intersect / exclude | `Alt + Shift + U/S/I/E` | — | No booleans | none |
+| Outline stroke | `Ctrl + Alt + O` | — | None | none |
+| Layer opacity | `1`–`9`, `0` [nd] [tt] | — | Opacity only in the inspector (`item_transform`); digits are free | none |
+| Padding on opposite / all sides | `Alt` / `Alt + Shift` on the padding handle | — | No padding | none |
+| Padding on all sides (panel) | `Ctrl + click` on the padding field | — | No padding | none |
+| Hug / Fill from the canvas | double-click / `Alt` + double-click an edge | — | None | none |
+| Auto layout alignment box | arrows, `W A S D`, `B`, `X` | — | None | none |
+| Drop into a nested auto layout | hold `Ctrl` while dragging | — | Dropping on a wall stacks the card, no key needed | none |
+| Avoid nesting while dragging | hold `Space` [nd] | — | None | none |
+
+### View and zoom
+Same 5 · other 1 · none 17.
+
+| Action | Figma | Pencil | Ours today | Match |
+|:--|:--|:--|:--|:--|
+| Zoom in / out | `Ctrl + +` / `Ctrl + -` (`Shift + +` / `Shift + -`) | `Ctrl + +` / `Ctrl + -` | Zoom pill buttons only; `Ctrl + =` / `Ctrl + -` scale the whole interface (egui default, clash) | none |
+| Zoom with the wheel | `Ctrl + wheel` | `Ctrl + wheel` | `Ctrl + wheel`, pinch | same |
+| Zoom to 100 % | `Shift + 0` [tt] (`Ctrl + 0` [nd]) | `Ctrl + 0` | `Shift + 0`, or click the zoom percentage | same |
+| Fit everything | `Shift + 1` | `Shift + 1` | `Shift + 1` | same |
+| Fit the selection | `Shift + 2` | `Shift + 2` | `Shift + 2` | same |
+| Next / previous frame | `N` / `Shift + N` [nd] | — | None; `N` adds a note | none |
+| Zoom tool | hold `Z`; `Alt + Z` out [nd] | `Z` + click / `Alt` + click / drag | None | none |
+| Pan the canvas | `Space + drag`; arrows with nothing selected | `Space + drag`, middle button, `Shift + wheel` | `Space + drag`, middle button, scroll, `Shift + wheel` (egui); arrows don't pan | same |
+| Pixel grid | `Ctrl + '` | `Ctrl + '` | Dot grid toggle in the background menu, no key | none |
+| Pixel preview | `Ctrl + Alt + P` | — | None | none |
+| Layout guides | `Shift + G` (or `Ctrl + Shift + 4`) | — | None | none |
+| Rulers | `Shift + R` [nd] [tt] | — | None | none |
+| Outlines view | `Ctrl + Shift + O` | — | None | none |
+| Multiplayer cursors | `Ctrl + Alt + \` | — | None | none |
+| Show / hide comments | `Shift + C` | — | None | none |
+| Hide the whole interface | `Ctrl + \` | — (`Cmd + \` on macOS) | None; `Ctrl + \` centres text while editing rich text | none |
+| Minimize the sidebars | `Ctrl + Shift + \` | — | Buttons hide and show the projects sidebar; no key | none |
+| Interface scale bigger / smaller / default | `Ctrl + Shift + Alt + =` / `-` / `0` | — | `Ctrl + =` / `Ctrl + -` / `Ctrl + 0` (egui default; not verified by running the app) | other |
+| File tab (pages and layers) | `Alt + 1` | — | None | none |
+| Assets tab | `Alt + 2` | — | None | none |
+| Libraries | `Alt + 3` | — | None | none |
+| Design panel | `Alt + 8` [nd] | — | None | none |
+| Switch file tab | `Ctrl + Tab` [nd] | — | No tabs | none |
+
+Our own: `Alt + ←` / `Alt + →` back and forward between boards, `Alt + ↑` to the parent board, `Ctrl + Shift + H` the projects dashboard.
+
+### Text
+Same 3 · other 3 · none 6.
+
+| Action | Figma | Pencil | Ours today | Match |
+|:--|:--|:--|:--|:--|
+| Edit the selected text | `Enter` (or double-click) | — (double-click) | Double-click, or start typing on a selected note (`start_typing_on_selection`); `Enter` does nothing | other |
+| End editing | `Esc` [nd] | — (not listed) | `Esc` (`canvas/editor.rs:111`) | same |
+| Multi-edit text | `Enter` with several texts | — | None | none |
+| Bold / italic / underline | `Ctrl + B` / `Ctrl + I` / `Ctrl + U` | — | `Ctrl + B` / `Ctrl + I` / `Ctrl + U` | same |
+| Font size | `Ctrl + Shift + <` / `>` | — | None | none |
+| Font weight | `Ctrl + Alt + <` / `>` | — | None | none |
+| Letter spacing | `Alt + <` / `>` | — | None | none |
+| Line height | `Alt + Shift + <` / `>` | — | None | none |
+| Align text left / centre / right / justify | `Ctrl + Alt + L/T/R/J` [nd] | — | `Ctrl + \` centres a block; no other alignments | other |
+| Bulleted / numbered list | `Ctrl + Shift + 8` / `7` [nd] | — | Type `- ` or `1. ` (Markdown), or the `/` menu | other |
+| Add a link | `Ctrl + Shift + U` (`Ctrl + K` [nd]) | — | `Ctrl + K` | same |
+| Paste without formatting | `Ctrl + Shift + V` | — | None | none |
+
+Our own, while editing rich text: `Ctrl + Shift + X` strikethrough, `Ctrl + J` highlight, `Ctrl + Shift + 1/2/0/9` heading 1, heading 2, body, small, `Tab` / `Shift + Tab` indent, `Shift + Enter` line break.
+
+### Components
+Same 0 · other 0 · none 10.
+
+| Action | Figma | Pencil | Ours today | Match |
+|:--|:--|:--|:--|:--|
+| Create a component | `Ctrl + Alt + K` | `Ctrl + Alt + K` | No components; the closest is "Synced copy" in the menu (`items_synced_copy`) | none |
+| Detach an instance | `Ctrl + Alt + B` | `Ctrl + Alt + X` | Menu "Break sync" on a synced copy (`items_unsync`), no key | none |
+| Go to the main component | `Ctrl + Alt + Shift + K` | — | None | none |
+| Insert an instance (quick insert) | `Shift + I` | — | None | none |
+| Swap an instance | `Alt` + drag from Assets | — | None | none |
+| Replace content inside an instance | — | `Alt + Shift + R` | None | none |
+| Turn a frame into a slot | `Ctrl + Shift + S` | — | None | none |
+| Remove a slot's frame, keep the property | `Ctrl + Shift + G` | — | None | none |
+| Multi-edit variants | `Q` | — | None | none |
+| Duplicate a component or variant | `Ctrl + D` | `Ctrl + D` | `Ctrl + D` duplicates items; there are no components | none |
+
+### Vector editing
+Same 1 · other 1 · none 27. A pen path can't be edited after it is made: no point-edit mode.
+
+| Action | Figma | Pencil | Ours today | Match |
+|:--|:--|:--|:--|:--|
+| Enter point editing | `Enter` (or double-click) | `Enter` | No point-edit mode | none |
+| Leave point editing | `Enter` (`Esc` [nd]) | `Enter` | No point-edit mode | none |
+| Move or select points | `V` | `V` | `V` picks Select on the canvas; no point selection | none |
+| Pen inside editing | `P` | `P` | `P` picks the Pen tool for a new path | none |
+| Cut paths | `X` | `X` | None | none |
+| Lasso | `Q` | — | `Alt + drag` lassoes items, not points | none |
+| Eraser | `Shift + E` | — | Draw mode erasers work on ink strokes only, no key | none |
+| Paint closed regions | `Shift + B` | — | None | none |
+| Bend | hold `Ctrl` [nd] | `Ctrl + drag` a segment | None | none |
+| Bend a segment without moving its neighbours | — (not listed) | `Ctrl + Alt + drag` | None | none |
+| Straighten a segment | — (not listed) | `Ctrl + double-click` | None | none |
+| Toggle smooth / corner point | `Ctrl + click` [nd] | double-click the point | None | none |
+| Pull out symmetric handles | — (not listed) | `Ctrl + drag` a point | Drag while placing a point with Pen pulls a curve handle (`Drag::PenHandle`) | other |
+| Break handle symmetry | `Alt + drag` [nd] | `Alt + drag` the handle | None | none |
+| Move both handles together | `Shift + click` each, then drag | — | None | none |
+| Join points | `Ctrl + J` [nd] | `Ctrl + J` | None | none |
+| Select all points | — (not listed) | `Ctrl + A` | None | none |
+| Duplicate points | — (not listed) | `Ctrl + D`; `Alt + drag` | None | none |
+| Move points 1 / 10 | — (not listed) | arrows / `Shift + arrows` | None | none |
+| Delete points, segments or handles | `Delete` | `Delete` / `Backspace` | None | none |
+| Delete and heal | `Shift + Delete` | — | None | none |
+| Add several vector layers to editing | `Shift + click` | — | None | none |
+| Switch to another vector layer | `Ctrl + click` | — | None | none |
+| Insert a point on a segment with Pen | click the path | `Alt + click` the segment | None | none |
+| Move a point with Pen without drawing | — (not listed) | `Alt + drag` the point | None | none |
+| Finish an open path | `Esc` | `Esc` | `Esc` or `Enter`; clicking the first point closes it | same |
+| Multi-point box: ratio / centre / 15° / reposition | `Shift` / `Alt` / `Shift` / hold `Space` | — | None | none |
+| Shape builder: subtract a region | `Alt + click` | — | No shape builder | none |
+| Measure between points | `Alt` + hover | — | None | none |
+
+### Drawing
+Same 4 · other 0 · none 7.
+
+| Action | Figma | Pencil | Ours today | Match |
+|:--|:--|:--|:--|:--|
+| Squares, circles and regular polygons | `Shift + drag` | — (not listed) | `Shift + drag` with Rectangle or Ellipse (`update_create`) | same |
+| Draw or resize from the centre | `Alt + drag` | — (not listed) | None | none |
+| Pencil: straight stroke | hold `Shift` | — | Hold `Shift` in Draw mode | same |
+| Leave Pencil | `Esc` | — | `Esc` or the Done button ends the draw session | same |
+| Radius of one corner | `Alt` + drag the corner handle | — (not listed) | One radius for all corners, in the inspector (`item_update` radius) | none |
+| Crop image: apply / opposite sides / change ratio | `Enter` / `Alt` / `Ctrl` | — | Image viewer crop: `Enter` applies, `Esc` cancels; fixed ratios from a menu | same |
+| Eyedropper: make a style or variable | hold `Ctrl + Shift`, then `Enter` or click | — | None | none |
+| Remove fill / remove stroke | `Alt + /` / `Shift + /` [nd] | — | None | none |
+| Swap fill and stroke | `Shift + X` [nd] | — | None | none |
+| Lighten or darken a hex value | `Shift + ↑` / `↓` on the hex [nd] | — | None | none |
+| Open the variable picker in a number field | `=` | — | No variables | none |
+
+### Other
+Same 4 · other 1 · none 10.
+
+| Action | Figma | Pencil | Ours today | Match |
+|:--|:--|:--|:--|:--|
+| Show the shortcut reference | `Ctrl + Shift + ?` | `?` | None; the inspector's shortcut text (inspector.rs:68-75) lists keys that aren't bound (Space, Home, F, Ctrl+O) | none |
+| Find | `Ctrl + F` | `Ctrl + F` | None; the sidebar search field finds boards by name | none |
+| Copy / cut / paste | `Ctrl + C` / `Ctrl + X` / `Ctrl + V` | same | `Ctrl + C` / `Ctrl + X` / `Ctrl + V` | same |
+| Paste to replace the selection | `Ctrl + Shift + R` | `Ctrl + Shift + R` | None; "Replace" on a media card picks a file (`image_replace`) | none |
+| Paste over the selection | `Ctrl + Shift + V` | — | None | none |
+| Copy as PNG | `Ctrl + Shift + C` | `Ctrl + Shift + C` | None; `Ctrl + C` on an image card also puts the image on the OS clipboard | none |
+| Copy as HTML | — | `Ctrl + Alt + C` | None | none |
+| Copy / paste properties | `Ctrl + Alt + C` / `Ctrl + Alt + V` | — | `Ctrl + C`, then `Ctrl + Alt + V` pastes the style (fill, stroke, width, text colour) | same |
+| Undo / redo | `Ctrl + Z` / `Ctrl + Shift + Z` [tt] | `Ctrl + Z` / `Ctrl + Shift + Z` | `Ctrl + Z` / `Ctrl + Shift + Z` or `Ctrl + Y` | same |
+| Save to version history | `Ctrl + Alt + S` | — | No version history (DR11.3) | none |
+| Save / save as | — (not listed) | `Ctrl + S` / `Ctrl + Shift + S` | `Ctrl + S` (plus autosave); no Save As | same |
+| New file / Home / open file | — (not listed) | `Ctrl + Shift + N` / `Ctrl + N` / `Ctrl + O` | `Ctrl + Shift + H` toggles the projects dashboard; no new or open key | other |
+| Cursor chat | `/` | — | None | none |
+| Measure distances | hold `Alt` + hover | — | None | none |
+| Duplicate variables | `Shift + Enter` | — | None; `Shift + Enter` creates the next item | none |
+
+### Clashes with the shared Figma and Pencil set
+These keys would surprise a Figma or Pencil user in a Design mode:
+- `C` is Connect; both tools use it for Comment.
+- `Ctrl + click` adds to the selection; both tools use it for deep select.
+- `Shift + Enter` creates the next item; both tools use it to select the parent.
+- `Ctrl + Shift + H` opens the projects dashboard; Figma uses it to show or hide a layer.
+- `Ctrl + =`, `Ctrl + -` and `Ctrl + 0` scale the whole interface (egui default); both tools use them for canvas zoom.
+- `Ctrl + Shift + ↑` / `↓` reorder layers; both tools use `Ctrl + ]` / `[`, and those keys are free here.
+- `Ctrl + \` centres rich text; Figma uses it to hide the interface.
+- `N` adds a note, like Pencil; Figma [nd] uses it for the next frame.
+- `D` opens Draw mode and `S` adds a scene. Neither tool binds these keys alone (Figma has `Shift + D` and `Shift + S`).
+
+The common set's free keys here are `F`/`A` (Frame), `K` (Scale), `G` combinations (group), `I` (eyedropper) and `Z` (Zoom tool). The single-letter keys we already use are V H N W B C D T S R O P.
+
+Counts: A: 57 functions · [x] 11 · [~] 27 · [ ] 18 · n/a 1. J: 178 shortcuts · same 34 · other 16 · none 128.
