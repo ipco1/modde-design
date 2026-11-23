@@ -140,6 +140,7 @@ fn handle(app: &mut FrankApp, req: Request) -> Response {
             None => missing(board),
         },
         Request::Search { query } => Response::ok(query::board_search(&app.snapshot(), &query)),
+        Request::SearchItems { args } => Response::ok(crate::search::answer(app, &args)),
         Request::ProjectList { args } => Response::ok(fc_core::project_dashboard::project_list(&app.snapshot(), &args)),
         Request::View { view } => match view {
             ViewCommand::BoardOpen(c) => {
@@ -172,6 +173,10 @@ fn handle(app: &mut FrankApp, req: Request) -> Response {
                 Ok(()) => Response::ok(status(app)),
                 Err(e) => Response::err(e),
             },
+            ViewCommand::SearchOpen(open) => {
+                crate::search::open_with(app, open.search);
+                Response::ok(status(app))
+            }
         },
         Request::Status => Response::ok(status(app)),
     }

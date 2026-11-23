@@ -53,6 +53,7 @@ fn item_describe_lets_search_find_an_image_by_what_it_shows() {
     assert_eq!(found["hits"][0]["field"], "description");
     let too_long = json!({ "board": board, "item": photo, "text": "a".repeat(3_000) });
     assert!(session.fail("item_describe", too_long).contains("at most"));
+    assert_eq!(session.item_count(board), 1, "describing adds nothing");
 }
 
 #[test]

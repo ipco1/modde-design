@@ -35,6 +35,7 @@ pub fn draw(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
     super::drag::paint(app, painter, rect);
     paint_guides(app, painter, rect);
     paint_pen(app, painter, rect, hover);
+    crate::search::paint_marks(app, ui, painter, rect);
 }
 
 /// Smart guides (DR3.5.3) while moving items: a line along every edge or centre of the dragged item that lines up

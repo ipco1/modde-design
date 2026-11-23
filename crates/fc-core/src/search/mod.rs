@@ -97,10 +97,16 @@ pub struct LastSeen {
 impl LastSeen {
     /// From one person's view state; empty when they have none.
     pub fn of(view: Option<&PersonView>) -> LastSeen {
-        let mut seen = LastSeen::default();
-        let Some(view) = view else { return seen };
-        seen.recent = view.recent.clone();
-        for recent in &view.recent {
+        match view {
+            Some(view) => LastSeen::from_recent(&view.recent),
+            None => LastSeen::default(),
+        }
+    }
+
+    /// From a recent list, newest first (`PersonView::recent`).
+    pub fn from_recent(recent_list: &[Recent]) -> LastSeen {
+        let mut seen = LastSeen { recent: recent_list.to_vec(), ..Default::default() };
+        for recent in recent_list {
             let board = recent.target.board();
             let newest = seen.boards.entry(board).or_insert(recent.at_ms);
             *newest = (*newest).max(recent.at_ms);

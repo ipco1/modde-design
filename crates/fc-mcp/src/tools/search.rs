@@ -24,7 +24,7 @@ pub(super) fn tools() -> Vec<Tool> {
             desc: Desc::Schema("Live mode only: opens the app's search box with a search."),
             schema: || schemars::schema_for!(SearchOpen),
             run: |s, args| {
-                let view = ViewCommand::SearchOpen(parse::<SearchOpen>(args)?);
+                let view = ViewCommand::SearchOpen(Box::new(parse::<SearchOpen>(args)?));
                 s.live_only(&Request::View { view })
             },
         },
@@ -35,7 +35,7 @@ pub(super) fn tools() -> Vec<Tool> {
 /// the user's view state for "last seen" and the recents.
 fn run_search(server: &mut Server, args: SearchArgs) -> Result<Value, String> {
     let root = server.root().to_path_buf();
-    let request = Request::SearchItems { args: args.clone() };
+    let request = Request::SearchItems { args: Box::new(args.clone()) };
     server.query(&request, |ws| {
         let state = ViewState::load(&root);
         let seen = LastSeen::of(state.person(PersonId::LOCAL));

@@ -20,6 +20,7 @@ mod projects;
 mod remote;
 mod resume;
 mod richtext;
+mod search;
 mod shortcuts;
 mod story;
 mod swatch_font;
