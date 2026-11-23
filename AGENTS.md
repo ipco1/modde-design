@@ -101,6 +101,12 @@ cargo clippy --workspace --all-targets
 
 ## 3. Owner feedback log (newest first)
 
+- **2026-11-22 (app interface in Pencil, brief `interfaz-kit/instrucciones-interfaz.md`)**
+  - Icon library: **Phosphor regular** for every icon. The select/cursor icon must have no tail (like Lucide's
+    `mouse-pointer-2`); use Phosphor `navigation-arrow`.
+  - Accent: **one accent for everything** (option A). The `mode/*` colours stay unused.
+  - Before moving on, fix anything that is not well fitted (overflowing rows) and look for similar problems.
+
 - **2026-11-22**
   - "`.kiro` has to go in the repo; if it doesn't, we get disqualified." The skills are tracked from now on. This
     replaces "gitignored" in the two entries below.

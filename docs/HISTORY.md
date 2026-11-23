@@ -2,6 +2,144 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-22 · Pencil file: layout reflow and recovery
+- pen.dev froze while reflowing the canvas (the file is ~8 MB, ~3,400 instances, remote stock images). Killed all
+  `Pen` processes and relaunched it through Explorer (launching from the agent's shell exits immediately). The file
+  takes ~4–5 minutes and ~4 GB of RAM to open. Backup before the reflow:
+  `docs/design/backup/kiroween thing.backup-interfaz-2026-11-22.pen`.
+- Reflow (owner request: frames side by side instead of going down): rows are now 00–02 · 03, 04, 05, 06 ·
+  08–31 screens in one row. 04 and 06 panels split into 3 columns; 06 light and dark side by side. 03 was not split
+  (the operation timed out twice and did not apply).
+- Suggested next step to keep pen.dev usable: split into several `.pen` files (system vs screens) and use local
+  images instead of remote URLs.
+
+## 2026-11-22 · App interface: contrast fixes and extra states (Pencil)
+- Owner chose options 1 and 4 (not AGENTS.md update, not code).
+- Contrast: `accent/default` #0D99FF → #0070D6 (4.9:1 with white), `accent/hover` #005FB8 / dark #0075D9,
+  `accent/pressed` #00519E / dark #0062B8, `accent/subtle` #0070D61A / dark #3D9BFF33, `accent/text` light
+  #0068C7 (5.5:1 on white). `selection/box` stays #0D99FF (graphic, 3:1 is enough). `text/tertiary` keeps its value
+  but is now used only for disabled states: hidden layer names and out-of-month calendar days moved to
+  `text/secondary`. Fundamentos notes, swatch labels and the Modal/Variables sample row updated.
+- New frames `30 · Estados extra · Claro` (`B0kVK`) and `31 · Estados extra · Oscuro` (`F0fk3`): E-01 Motion
+  disabled, E-02 board loading (skeleton in place), E-03 offline + upload error + failed link + error toast,
+  E-04 public read-only view, E-05 compact window 1024 × 720. Cover legend updated.
+- HD exports: `Pantallas HD/Estados extra/`. Flow thumbnails re-exported. Earlier HD exports (components, bars,
+  screens) still show the old accent and need re-exporting if they are used.
+- Icons: no changes; the owner had already approved them.
+
+## 2026-11-22 · App interface, phase 5 of 5: screens, delivery 3 (Design + transition) and final review (Pencil)
+- `20 · Design · Claro` (`b3W41`) and `21 · Design · Oscuro` (`VWmoM`): G-01 to G-13 from brief 7.2, plus the
+  transition row (7.3: H-05 → D-01 → D-06 → G-01 → G-02 → D-02) using thumbnails in `docs/design/interfaz/flujo/`.
+  Sample content `Sample/AppScreen` (home, recipe, profile) is the user's app being designed; its colours are
+  fixed on purpose (content, not chrome) and stay light in the dark theme.
+- Final review: 14 root frames; 423 components + 77 variant sets (508 variants); 3,371 instances; 377 icons
+  (289 Phosphor, 88 hand-drawn). Hard-coded colours outside sample content: 15 value chips in Modal/Variables (they
+  show the variable values) and the white ring of the colour picker. Library icons used directly instead of as
+  components: `navigation-arrow-fill` (cursors) and `thumbs-up` (reaction chip), both Phosphor. The layout check
+  reported clipped notes in 20 · Design, but a full export showed them intact (stale bounds after a move).
+- HD exports: `Pantallas HD/Design/Claro`, `/Oscuro` and the two transition rows. Verified visually in both themes.
+
+## 2026-11-22 · App interface, phase 5 of 5: screens, delivery 2 (Draft, Pencil)
+- `10 · Draft · Claro` (`zZiQ3`) and `11 · Draft · Oscuro` (`XDzPi`, copy with `mode: dark`): D-01 to D-13 from
+  brief 7.1, each with a state/functions note. Sample board content is a component `Sample/Moodboard` (`CVajk`,
+  inside 10) reused by most screens; overlays (selection, menus, pickers, cursors, modals) sit on top.
+- Note for whoever builds more screens: overlays placed by `x/y` inside an absolute canvas came out 50 px low
+  because of variant cell padding in the component; positions were corrected per node.
+- Invented: all sample content (people, dates, links, search results, share URL). Judgment: D-13 keeps a small
+  logo + "show panels" button; D-07 shows back/forward buttons on the canvas.
+- HD exports: `Pantallas HD/Draft/Claro` and `/Oscuro` (13 each). Verified visually in both themes.
+
+## 2026-11-22 · App interface, phase 5 of 5: screens, delivery 1 (Inicio, Pencil)
+- `08 · Inicio · Claro` (`brMHZ`) and `09 · Inicio · Oscuro` (`ftQbq`, copy with `mode: dark`): H-01 first use,
+  H-02 recents grid, H-03 all projects list with the status filter open, H-04 project context menu, H-05 new
+  project modal (name, description, starting point; note "Crear → D-01"), H-06 project search with grouped results.
+  Each screen has a note with its state and function codes. Built only from instances plus screen-level overlays.
+- Invented: sample projects, owners, dates, search results.
+- HD exports: `Pantallas HD/Inicio/Claro` and `/Oscuro`. Verified visually in both themes.
+
+## 2026-11-22 · App interface, phase 4 of 5: bars and panels (Pencil)
+- New frame `06 · Barras y paneles` (`WEDZ9`), light masters (`rvlkR`) and dark instance mirror (`F3gkG0`).
+- Components: window diagram (6.1), TopBar (mode draft/design × breadcrumb short/truncated, "Volver a Draft" in
+  Design), Toolbar/Draft (More flyout as icon grid), Toolbar/Design (flyouts move, frame, shape, pen, text with
+  shortcuts), Toolbar/DraftDrawing, Toolbar/Design-Draw (instance of Toolbar/Draw), CanvasZoom (minimap + zoom),
+  LeftPanel/Draft (boards, unsorted), LeftPanel/Design (layers, assets, empty), RightPanel/Draft (none, note,
+  design-space, multiple), RightPanel/Design (page, rectangle, autolayout, text, instance), HomeTopBar, NavItem,
+  HomeSidebar, HomeHeader (grid/list), ProjectMenu, SelectionBar, HomeLayout (projects, empty, selected, multiple).
+- Judgment calls (not in the brief): panel-toggle buttons sit in the top bar; "Plantillas" and "Papelera" at the
+  bottom of the Draft left panel; "Ajustes" and "Ayuda" at the bottom of the Home sidebar; sample project names.
+- HD exports: `Barras y paneles HD/Claro` and `/Oscuro` (13 each). Verified visually in both themes.
+
+## 2026-11-22 · App interface, phase 3 of 5: components, part 2 (Draft and Design, Pencil)
+- `04 · Componentes Draft` (`hqWmw`): 23 sections from brief 5.2. Sample images `img/*` (stock), chips (Label,
+  Reaction, Due, Assignee), CommentPin/CommentThread, all Card/* types with default/hover/selected (8 handles) and
+  editing where it applies, Card/DesignSpace with empty/preview/updating/deleted/presence/hover/selected, TaskRow,
+  Ticket, Container/Wall/Column/ZoneFrame, Connector, SelectionOverlay, TextFormatBar, UnsortedItem, Minimap.
+- `05 · Componentes Design` (`KELfE`): 9 sections from brief 5.3. Canvas overlays (FrameLabel, Selection, Measure,
+  SmartGuide, AutoLayoutOverlay, VectorPoints, Ruler), Layers/Row, Layers/PageRow, Assets/ComponentTile, Props/*
+  (Position, Layout fixed/auto, Appearance, Fill solid/media, Stroke, Effects, Typography, Component),
+  Popover/ColorPicker, Popover/EffectMenu (3D and Perspective with a Beta badge), Toolbar/VectorEdit, Toolbar/Draw,
+  Modal/Variables.
+- Both frames have light masters and a dark mirror made of instances. New variable `selection/component-subtle`.
+- Invented: all sample copy ("App de recetas"), the Fraunces sample font, connector label, brush names.
+- HD exports: `Componentes Draft HD/` and `Componentes Design HD/` (Claro/Oscuro). Verified visually in both themes.
+
+## 2026-11-22 · App interface, phase 3 of 5: components, part 1 (base components, Pencil)
+- New frame `03 · Componentes base` (`EtTVv`), light masters (`V2wCs5`) and dark instances (`hbq4h`, mirrors the light
+  layout). 23 sections, all from brief 5.1: Button, IconButton, ToolButton, Tooltip, Badge, StatusBadge, ShortcutKey,
+  Segment/SegmentedControl, ModeSwitcher, Input, MenuItem/Menu/ContextMenu, Select, Tab/Tabs, Checkbox/Switch/Radio,
+  Slider, ColorChip/ColorField, PropertyRow, PanelSection, TreeRow, Avatar/AvatarStack, BreadcrumbItem/Breadcrumb,
+  Toast, Modal, Popover, EmptyState, Cursor, ProjectCard, NewProjectCard, ProjectRow. States are `variants` axes.
+- New variables: `accent/pressed`, `bg/tooltip`, `text/on-tooltip`, `text/on-tooltip-secondary`,
+  `status/danger-hover`, `overlay/scrim`, `bg/on-tooltip-hover`. All invented values.
+- pen.dev drops `$space/*` and `$size/*` when bound to width/height (the size collapses), so control sizes are numeric.
+  Colours, radii, gaps, paddings and type still use variables.
+- Stock photos (Unsplash via pen.dev) fill the ProjectCard thumbnails and the image avatars: sample content.
+- HD exports per section: `Componentes base HD/Claro` and `/Oscuro`. Verified visually in both themes.
+- Not done yet: `04 · Componentes Draft` and `05 · Componentes Design` (the rest of phase 3).
+
+## 2026-11-22 · App interface, phase 2 of 5: icons (Pencil)
+- Owner decisions: Phosphor regular for every icon; tail-less select cursor (`navigation-arrow`); one accent (A).
+  Logged in AGENTS.md. The Fundamentos notes for `Acento` and `Identidad de cada modo` now say so.
+- New frame `02 · Iconos` (`VxxJu`): rules sheet (16 px grid, base shapes, rules, do/don't), a review sheet of the
+  hand-drawn icons at 16 and 48 px, and categories J, A–I plus K (playback) in light (377 master components,
+  `icon/<category>/<name>`, each with `context`) and dark (instances, theme `mode: dark`).
+- 289 icons come from Phosphor; 88 are hand-drawn (filled paths built from 1 px round-cap strokes, or Inter glyphs for
+  AA/aa/Aa/fi/¶/ / /B). 23 icons were added after reviewing the function docs (marked `+`).
+- pen.dev's Phosphor set is older than 2.1: names such as `images`, `waveform`, `unite`, `flip-horizontal`, `paragraph`
+  do not exist, and `text-h`, `text-bolder`, `text-align-*` exist but render empty. Those were swapped or hand-drawn.
+- Verified with PNG exports (`docs/design/interfaz/02-*.png`), checked visually for empty icons in every category.
+
+## 2026-11-22 · App interface, phase 2 of 5: icons, step 1 (library comparison)
+- New frame `02a · Comparación de bibliotecas de iconos` (`WJdfW`): 12 icons in Phosphor regular, Material Symbols
+  Outlined 200 and 300, and Lucide, at 16 px and ×2, dark and light, next to the reference image
+  (copied to `docs/design/interfaz/referencia-iconos.png`). Recommendation: Phosphor regular. Waiting for approval.
+- Verified with a PNG export. The bounds check over-reports clipping inside horizontal rows (y offset of ~50 px),
+  so the export is the source of truth for this frame.
+
+## 2026-11-22 · App interface, phase 1 of 5: foundations (Pencil)
+- Brief: `~/.t3/scratch/2026-11-22-puedes-revisar-la-web-o-c1492cda/interfaz-kit/instrucciones-interfaz.md`.
+  Built in `kiroween thing.pen` because the owner asked for "ese mismo pen.dev" (the brief suggested a new file).
+- Variables: theme axis `mode` (light/dark), 133 variables (UI colours, mode colours, Draft card colours, editor text
+  and highlight colours, type sizes and line heights, weights, spacing, radii, control sizes, shadows, focus ring).
+- Frames: `00 · Portada` (`S6fIOP`) and `01 · Fundamentos` (`kyKL4`, light and dark columns). Sheet components
+  `doc/*`, `brand/logo` (`SeZoN`), `brand/name` (`ZVVU2`) and `brand/lockup` (`oMDtG`).
+- Invented (not in the brief): all Draft card / text / highlight colour values, `card/<color>-on` text colours,
+  shadow colour variables. pen.dev does not bind variables in text content, so the app name is the `brand/name` component.
+- Previews: `docs/design/interfaz/`. Verified with screenshots in both themes; phases 2–5 not started.
+- Layout fixes after owner review: the spacing, radius and shadow rows overflowed their 560 px half-columns
+  (Radios by 96 px); spacing and radii now stack full width, shadows have a fixed 640 px column. The spacing bars were
+  0 px wide (a variable-bound width did not resolve) and are now numeric. Size table rows have equal height, the
+  sheet components wrap into two rows, and the note dot on the cover is centred on the first line. A bounds check over
+  every node in both themes reports no overflow and no zero-size nodes.
+
+## 2026-11-22 · Pencil file cleared (owner request)
+- The owner asked to empty `kiroween thing.pen`. Deleted all 7 top-level frames (icons `x2tmo`, v2 `gdhY3`/`qRWlK`/`Nufg1`,
+  v3 `T0uGix`, v4 `EsSjE`, `xYNfe`), which also removed every reusable icon component, and cleared the variables. Saved.
+- Backup of the previous file: `docs/design/backup/kiroween thing.backup-2026-11-22.pen`. The PNG exports in `docs/design/`
+  are untouched.
+- AGENTS.md still points to frame `T0uGix` as the visual reference; that frame now only exists in the backup and in
+  `docs/design/frankencanvas-v3.png`.
+- Verified: the document has 0 top-level nodes and no variables after saving.
 ## 2026-11-22 · `.kiro/` goes in the repo
 - Owner: Kiroween disqualifies a project without `.kiro/`. `.gitignore` no longer ignores `.kiro/skills/` (a comment
   says never to ignore `.kiro/`), and both skills are committed: `mcp-parity` and `code-style`.

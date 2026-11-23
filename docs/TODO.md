@@ -994,3 +994,13 @@ binary can run in the cloud later.
 - [x] Live mode: local socket `<project>/.frankencanvas.sock`, app applies forwarded Commands each frame
 - [x] Tools for every Command plus reads, history, media import and live view tools
 - [x] Docs: harness config snippet in README (Kiro / T3 / any MCP host)
+
+## App interface design (Pencil, `kiroween thing.pen`)
+- [x] Phases 1-5 done: foundations, icons, components, bars and panels, screens (Inicio, Draft, Design, transition).
+- [x] `text/tertiary` limited to disabled states; other uses moved to `text/secondary`.
+- [x] Accent darkened to #0070D6 (4.9:1 with white).
+- [ ] Owner: review the 88 hand-drawn icons (sheet in `02 · Iconos`).
+- [ ] Reconcile AGENTS.md visual rules (accent #2563EB, Phosphor duotone) with the new interface brief.
+- [ ] Re-export `docs/design/interfaz/flujo/*.png` if H-05, D-01, D-06, G-01, G-02 or D-02 change (transition row uses them).
+- [x] Extra states: Motion disabled, loading, errors/offline, read-only, compact window.
+- [ ] Re-export the HD folders (components, bars, screens) so they show the new accent.
