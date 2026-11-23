@@ -85,6 +85,7 @@ pub struct FrankApp {
     pub image_viewer_ui: image_viewer::ImageViewerState,
     pub swatch_font_ui: crate::swatch_font::SwatchFontState,
     pub search_ui: search::SearchState,
+    pub organise_ui: crate::organise::OrganiseState,
     pub show_inspector: bool,
     pub show_projects: bool,
     /// Animation clock (kept for animated props; the Motion timeline UI is parked).
@@ -132,6 +133,7 @@ impl FrankApp {
             image_viewer_ui: image_viewer::ImageViewerState::default(),
             swatch_font_ui: crate::swatch_font::SwatchFontState::default(),
             search_ui: search::SearchState::default(),
+            organise_ui: crate::organise::OrganiseState::default(),
             show_inspector: false,
             show_projects: true,
             time: 0.0,
@@ -350,12 +352,14 @@ impl eframe::App for FrankApp {
             let rect = self.canvas.rect;
             breadcrumb::show(self, ui, rect);
             toolbar::show(self, ui, rect);
+            crate::organise::tray::show(self, ui, rect);
             import::paint_drop_overlay(self, ui, rect);
         });
 
         story::window(self, &ctx);
         dashboard::show(self, &ctx);
         boards::show(self, &ctx);
+        crate::organise::show(self, &ctx);
         page_editor::show(self, &ctx);
         web::show(self, &ctx);
         image_viewer::show(self, &ctx);

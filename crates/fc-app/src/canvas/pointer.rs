@@ -18,6 +18,8 @@ pub fn handle(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect
         return;
     }
     let cam = app.canvas.cam;
+    // Before the tool drop: egui's `take_payload` drops a payload of another type.
+    crate::organise::tray::drop_on_canvas(app, ui, response, rect);
     drop_dragged_tool(app, ui, response, rect);
     let Some(screen) = response.interact_pointer_pos().or(response.hover_pos()) else { return };
     let point = cam.to_world(rect, screen);

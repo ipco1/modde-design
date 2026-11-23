@@ -233,6 +233,7 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     links::draw(app, &painter, rect);
     items::draw(app, ui, &painter, rect, hovered);
     overlays::draw(app, ui, &painter, rect);
+    crate::organise::badges::show(app, ui, &painter, rect);
     minimap::show(app, ui, rect);
     scrollbars::show(app, ui, rect);
     connectors::paint(app, ui, &painter, rect);
@@ -241,6 +242,16 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     editor::show(app, ui, rect);
     overlays::empty_hint(app, &painter, rect);
     draw_mode::bar(app, ui);
+}
+
+/// Indices in `app.doc.items` of the items near the view, from the board index. `None` while the index is stale
+/// (a command changed the board since the canvas refreshed it this frame).
+pub fn items_near_view(app: &FrankApp) -> Option<Vec<usize>> {
+    let index = &app.canvas.view.index;
+    if !index.is_fresh(&app.doc, app.current, app.doc_revision, app.time) {
+        return None;
+    }
+    Some(index.items_in(camera::visible_world(&app.canvas.cam, app.canvas.rect)))
 }
 
 /// Shift+1: fit the whole board in the view.

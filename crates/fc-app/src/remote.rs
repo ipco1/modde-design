@@ -179,6 +179,10 @@ fn handle(app: &mut FrankApp, req: Request) -> Response {
             }
         },
         Request::Status => Response::ok(status(app)),
+        Request::Organisation { read } => match fc_core::organisation::read(&app.snapshot(), &read) {
+            Ok(value) => Response::ok(value),
+            Err(message) => Response::err(message),
+        },
     }
 }
 

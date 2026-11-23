@@ -332,6 +332,7 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     ui.add_space(8.0);
     search_field(&mut app.projects_ui.filter, ui);
     ui.add_space(12.0);
+    crate::organise::favourites::sidebar(app, ui);
     section_header(app, ui, &mut actions);
     ui.add_space(4.0);
 
@@ -624,6 +625,7 @@ fn row_ui(ui: &mut Ui, st: &mut ProjectsState, view: View<'_>, row: &Row, action
             ui.close();
         }
         crate::boards::tree_menu(ui, row.id, row.depth == 0);
+        crate::organise::favourites::tree_menu(ui, view.ws, row.id);
         ui.separator();
         if ui.button("Delete…").clicked() {
             st.confirm_delete = Some(row.id);

@@ -117,8 +117,8 @@ Status comes from reading the code, not from running the app.
   - [~] DR2.2.6 Open: double-click navigates, also shortcuts; [ ] open in a new window (needs egui multi-viewport
     over one workspace; two processes on one project would overwrite each other's saves)
   - [~] DR2.2.7 Drop cards on a board card to move them inside, into its Unsorted tray (M): `BoardMoveItems`
-    command and `board_move_items` tool (wall cards, stuck drawings and shared links go along; lands at a free spot
-    until the Unsorted tray, DR7.3); `boards::board_card_at` + `boards::drop_on_board` ready; [ ] the call from the
+    command and `board_move_items` tool (wall cards, stuck drawings and shared links go along; without `at` they
+    land in the target's Unsorted tray, DR7.3, board cards on its canvas); `boards::board_card_at` + `boards::drop_on_board` ready; [ ] the call from the
     move drag's end (A4's `drag.rs`)
   - [x] DR2.2.8 Board card thumbnail: the board's cards as blocks, up to 8 images drawn small (A2)
 - [~] **DR2.3 Navigate between boards** (P0 · M+S)
@@ -189,8 +189,8 @@ Status comes from reading the code, not from running the app.
   - [x] DR4.3.2 Nudge with arrow keys: 4 units, 40 with Shift
   - [x] DR4.3.3 Into and out of containers (walls)
   - [x] DR4.3.4 Into a sub-board: drop on a board card (`board_move_items`; outlined while over it)
-  - [x] DR4.3.5 Move to another board: menu "Move to board ▸" (A5) and `board_move_items`. [ ] Unsorted tray (DR7.3):
-    items land at a free spot until then
+  - [x] DR4.3.5 Move to another board: menu "Move to board ▸" (A5) and `board_move_items`. [x] Unsorted tray (DR7.3):
+    the items wait in the target board's tray
 - [x] **DR4.4 Resize** (P0 · M+S) with handles, rules per kind (`place::resize_rule`): notes and walls set the width
   and the height follows the content; images keep their ratio unless Shift frees it; text labels scale their font;
   the rest (tables, pages, shapes) resize freely, Shift keeps the ratio. Locked items have no handles
@@ -483,9 +483,10 @@ Status comes from reading the code, not from running the app.
 - [x] **DR6.9 Emoji picker** (P1 · M): categories, search, skin tone (`richtext/emoji.rs`, the `emojis` crate),
   from `:name`, `/emoji` and the toolbar. Only emoji egui's monochrome fallback font draws as one glyph are offered;
   the inserted text keeps the full Unicode (skin tone included)
-- [~] **DR6.10 Hashtags as labels** (P2 · New), behind a setting. Done: the token, the project setting
-  (`uses_hashtags`, `project_update`, the toolbar's `#` button) and the tag look. Left: linking a tag to a project
-  label, which needs label commands (DR7.4)
+- [x] **DR6.10 Hashtags as labels** (P2 · New), behind a setting. Done: the token, the project setting
+  (`uses_hashtags`, `project_update`, the toolbar's `#` button) and the tag look; with it on, `#word` links the item
+  to the label named `word` for filters and usage (`labels::item_labels`), and the label manager offers to create
+  labels for tags that have none. Left: tags aren't drawn in their label's colour
 
 ### DR7 Organisation
 - [ ] **DR7.1 Free wall** (P1 · S): a titled area that groups items and moves them as one; free placement inside
@@ -497,22 +498,30 @@ Status comes from reading the code, not from running the app.
   - [ ] DR7.1.6 Walls in sequence (DR4.1.5)
   - [ ] DR7.1.7 Present a wall step by step (P2, S)
 - [x] **DR7.2 Column** (P0 · M): our `Wall` stacks cards at its width, grows with them, reorders by drag, shows a count
-- [ ] **DR7.3 Unsorted tray per board** (P0 · M): items with no position yet, from board-card drops, move to board,
-  clipper, phone capture, or a command
-  - [ ] DR7.3.1 Count
-  - [ ] DR7.3.2 Drag out onto the canvas to place
-  - [ ] DR7.3.3 Send the selection to the tray (M)
-- [ ] **DR7.4 Labels** (P0 · M+S)
-  - [ ] DR7.4.1 Create on the fly from a new name
-  - [ ] DR7.4.2 Add and remove; several per item
-  - [ ] DR7.4.3 Manage: rename, recolour, delete, usage count (M)
-  - [ ] DR7.4.4 Project-wide scope, grouped by board (New)
-  - [ ] DR7.4.5 Ready-made packs: Priority, Status (P2, S)
-  - [ ] DR7.4.6 Filter by label: highlight on the canvas or list (P1, New)
-- [ ] **DR7.5 Reactions** (P1 · M+S): one emoji per user and item, counted
+- [x] **DR7.3 Unsorted tray per board** (P0 · M): items with no position yet, from board-card drops, move to board,
+  clipper, phone capture, or a command. `Document::tray` (`fc-core/src/tray.rs`), `tray_send`, `tray_place`,
+  `tray_read`; `board_move_items` without `at` fills the target's tray (board cards still land on the canvas);
+  `tray::add_clip` for the trash restore (R5) and the clipper (DR15). Left: the clipper and phone capture (DR15),
+  deleting straight from the tray (place it, then delete), synced copies in a tray don't follow their group
+  - [x] DR7.3.1 Count (the bottom-left island, "Unsorted N")
+  - [x] DR7.3.2 Drag out onto the canvas to place (or click an entry: middle of the view)
+  - [x] DR7.3.3 Send the selection to the tray (M): item menu "Send to Unsorted tray"
+- [x] **DR7.4 Labels** (P0 · M+S): `fc-core/src/labels.rs`, `label_*` tools, app `organise/labels.rs`; pills on
+  cards (`organise/badges.rs`)
+  - [x] DR7.4.1 Create on the fly from a new name (item menu Labels ▸, type, Create)
+  - [x] DR7.4.2 Add and remove; several per item (`label_assign`, `label_unassign`)
+  - [x] DR7.4.3 Manage: rename, recolour, delete, usage count (M): label manager window (tag button, bottom-left)
+  - [x] DR7.4.4 Project-wide scope, grouped by board (New): `label_usage` per board, `label_items` by board
+  - [x] DR7.4.5 Ready-made packs: Priority, Status (P2, S): `label_pack_add`
+  - [x] DR7.4.6 Filter by label: highlight on the canvas or list (P1, New): eye button in the manager dims the
+    rest and outlines matches; the manager lists them per board and opens a board with them selected
+- [x] **DR7.5 Reactions** (P1 · M+S): one emoji per user and item, counted. `reaction_set`, chips on cards (click
+  your own to take it off), item menu React ▸ with the A16 emoji picker. Left: other people react with DR10
 - [ ] **DR7.6 Zone frames** (P2 · S): marks an area of a Draft board without grouping; for presenting, exporting
   and sharing a zone. v1.01: not a Design frame (those live inside a design space, DR5.21)
-- [ ] **DR7.7 Favourites** (P2 · S/New): boards and items in a quick list
+- [x] **DR7.7 Favourites** (P2 · S/New): boards and items in a quick list. `Workspace::favourites`,
+  `favourite_add`, `favourite_remove`, `favourite_list`; sidebar Favourites section, item menu and project tree
+  row menu entries. Left: one list for the local user until accounts (DR10), no reordering
 
 ### DR8 Tasks and planning
 - [ ] **DR8.1 Due date** (P0 · M+S), optional time, no past dates when setting it, shown as a chip
@@ -808,6 +817,11 @@ binary can run in the cloud later.
 - [ ] Inspector still uses emoji glyphs (🗑 ⬆ ⬇ ➡ ◆ ◇): switch to Phosphor icons
 
 ### Bugs, performance and polish
+- [ ] egui's `dnd_release_payload::<T>` takes the payload whatever its type, so `pointer.rs`'s toolbar-tool drop
+  swallows any other drag released over the canvas. The tray drop runs first and checks the type
+  (`has_payload_of_type`); the tool drop should do the same (R2)
+- [ ] Label pills and reaction chips hang half off a card's bottom edge; in a wall they can touch the next card.
+  Cards could reserve a strip for them (R2, my judgment)
 - [x] Notes and text labels are Markdown since file version 3, and their cards draw it with `richtext`, so a
   migrated note's escapes (`5\*3\*2`) show as the plain text they stand for
 - [ ] Re-seed `/home/longrun/.t3/fc-dep-seed` with fc-net's dependencies (ureq, rustls, ring, webpki-roots), or

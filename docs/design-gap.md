@@ -70,7 +70,10 @@ missing.
 6. **Paint (D1, D7, D8, D9):** no stacked fills, gradients, image fills, effects, blend modes; dashed strokes and
    arrowheads exist only on connectors.
 7. **Typography (E3, E6, E10):** text always draws in Inter; no line height, letter spacing, justified or right
-   alignment, OpenType features, right-to-left or CJK text. egui limits several of these.
+   alignment, OpenType features, right-to-left or CJK text. Most of these are missing in our code, not in egui:
+   egui 0.37 shapes with harfrust (kerning, ligatures, complex scripts), reads variable-font axes, has line
+   height, letter spacing, justify and alignment, and draws colour fonts (the feature is on). Its real limits:
+   no bidi (right-to-left order) and no way to pick OpenType features (`ShapeOptions::new()` only).
 8. **Layers panel (B2):** the owner had the Layers sidebar removed for Draft; Design will want one back.
 9. **Collaboration (I):** no second human user, presence, sharing, permissions, version history or branches (DR10,
    DR11 territory).
@@ -577,7 +580,7 @@ Summary: 53 functions · [x] 11 · [~] 13 · [ ] 29 · n/a 0. Reusable: the Text
 ### E6 Numbers, OpenType and variable fonts
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| E6.1 | Number options | Figma | [ ] | egui text has no shaping features |
+| E6.1 | Number options | Figma | [ ] | egui shapes with harfrust's default features but can't pick others (tabular figures, fractions), so this needs a change in epaint |
 | E6.2 | OpenType features | Figma | [ ] | None |
 | E6.3 | Variable fonts | Figma | [ ] | Font cards load faces per weight; no axes |
 

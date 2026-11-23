@@ -66,6 +66,10 @@ const ALL_TOOLS: &[&str] = &[
     "people_add", "people_rename",
     // Search (DR12).
     "search", "item_describe", "search_open",
+    // Organisation: labels, the Unsorted tray, reactions, favourites.
+    "label_create", "label_update", "label_delete", "label_assign", "label_unassign", "label_pack_add",
+    "label_usage", "label_items", "tray_send", "tray_place", "tray_read", "reaction_set", "favourite_add",
+    "favourite_remove", "favourite_list",
 ];
 
 struct T {

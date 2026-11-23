@@ -22,6 +22,7 @@ mod items;
 mod kanban;
 mod links;
 mod map;
+mod organisation;
 mod page;
 mod people;
 mod place;
@@ -108,6 +109,7 @@ pub fn tools() -> Vec<Tool> {
         video::tools(),
         people::tools(),
         search::tools(),
+        organisation::tools(),
     ];
     families.into_iter().flatten().collect()
 }
@@ -165,6 +167,10 @@ pub fn tool_name(c: &Command) -> &'static str {
         Command::SwatchCreate(_) => "swatch_create",
         Command::People(c) => people::tool_name(c),
         Command::ItemDescribe(_) => "item_describe",
+        Command::Label(c) => organisation::label_tool_name(c),
+        Command::Tray(c) => organisation::tray_tool_name(c),
+        Command::Reaction(c) => organisation::reaction_tool_name(c),
+        Command::Favourite(c) => organisation::favourite_tool_name(c),
     }
 }
 

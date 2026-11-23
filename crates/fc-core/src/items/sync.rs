@@ -231,6 +231,10 @@ fn changes_content(cmd: &Command) -> bool {
         | C::SwatchCreate(_)
         | C::People(_)
         // ponytail: a description stays on its copy; share it across synced copies if the owner wants that.
-        | C::ItemDescribe(_) => false,
+        | C::ItemDescribe(_)
+        | C::Label(_)
+        | C::Tray(_)
+        | C::Reaction(_)
+        | C::Favourite(_) => false,
     }
 }

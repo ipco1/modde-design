@@ -291,7 +291,7 @@ fn dropping_a_card_on_a_board_card_moves_it_into_that_board() {
     let note = harness.create(ItemKind::Note { text: "bones".into() }, v2(-200.0, 0.0), v2(200.0, 100.0));
     harness.drag(v2(-200.0, 0.0), v2(400.0, 0.0), Modifiers::NONE);
     assert!(harness.app.doc.item(note).is_none(), "the note left this board");
-    let inside = &harness.app.ws.board(crypt).unwrap().doc.items;
+    let inside = &harness.app.ws.board(crypt).unwrap().doc.tray.items;
     assert!(inside.iter().any(|item| matches!(&item.kind, ItemKind::Note { text } if text == "bones")));
 }
 

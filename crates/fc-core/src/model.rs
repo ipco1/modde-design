@@ -391,6 +391,9 @@ pub struct Document {
     pub links: Vec<Link>,
     pub timeline: Timeline,
     pub next_id: Id,
+    /// Items that belong to the board but have no place on it yet (the Unsorted tray, DR7.3, `tray.rs`).
+    #[serde(default, skip_serializing_if = "crate::tray::Tray::is_empty")]
+    pub tray: crate::tray::Tray,
 }
 
 fn file_version() -> u32 {
@@ -405,6 +408,7 @@ impl Default for Document {
             links: Vec::new(),
             timeline: Timeline::default(),
             next_id: 1,
+            tray: crate::tray::Tray::default(),
         }
     }
 }

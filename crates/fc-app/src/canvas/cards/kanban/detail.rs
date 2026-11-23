@@ -234,8 +234,8 @@ fn labels_row(ui: &mut egui::Ui, target: &DetailTarget<'_>, commands: &mut Vec<C
     row_label(ui, "Labels");
     let labels = &target.project.labels;
     if labels.is_empty() {
-        // ponytail: labels are made in the project's settings (DR7.4.4, not built yet); agents use project tools.
-        ui.label(RichText::new("No labels in this project yet").color(theme::TEXT_2));
+        // Labels are made in the label manager (the tag button at the canvas's bottom-left) or with `label_create`.
+        ui.label(RichText::new("No labels yet: add them with the tag button, bottom-left").color(theme::TEXT_2));
         return;
     }
     let chosen = &target.ticket.labels;

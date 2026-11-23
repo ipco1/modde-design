@@ -44,7 +44,8 @@ impl BoardCommand {
 /// other links to them are removed. A moved board card moves its board inside `to`.
 ///
 /// The items get new ids on `to`: `items` in the outcome holds them in the order given, then the cards and
-/// drawings that followed; `links` holds the moved links. Locked items can't be moved.
+/// drawings that followed; `links` holds the moved links. Without `at` they wait in `to`'s Unsorted tray, with the
+/// links between them. Locked items can't be moved.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct BoardMoveItems {
     /// The board the items are on now.
@@ -52,7 +53,8 @@ pub struct BoardMoveItems {
     pub items: Vec<Id>,
     /// The board they move to.
     pub to: BoardId,
-    /// Center of the moved items on `to` (world units). Default: right of the existing content.
+    /// Center of the moved items on `to` (world units). Default: they go to `to`'s Unsorted tray (DR7.3, see
+    /// `tray_read`), except board cards, which land right of the existing content.
     #[serde(default)]
     pub at: Option<V2>,
 }
@@ -215,6 +217,15 @@ fn move_items(ws: &mut Workspace, request: &BoardMoveItems, stamp: &Stamp) -> Re
     for item in target.items.iter_mut().filter(|item| is_pasted.contains(&item.id)) {
         item.edited = Some(stamp.clone());
     }
+    if request.at.is_none() {
+        let to_tray: Vec<Id> = target
+            .items
+            .iter()
+            .filter(|item| is_pasted.contains(&item.id) && !matches!(item.kind, ItemKind::BoardRef { .. }))
+            .map(|item| item.id)
+            .collect();
+        crate::tray::take(target, &to_tray);
+    }
     wall::layout(target);
     let items = in_request_order(&request.items, &moving, &pasted);
 
@@ -376,7 +387,7 @@ mod tests {
         let loose = crate::kinds::drawing::Drawing::default();
         let loose = create(&mut ws, project, ItemKind::Drawing(loose), v2(900.0, 900.0), None);
 
-        let outcome = run(&mut ws, move_items(project, vec![image], cellar, None));
+        let outcome = run(&mut ws, move_items(project, vec![image], cellar, Some(V2::ZERO)));
 
         assert_eq!(outcome.items.len(), 2, "the shape, then the drawing stuck to it");
         let source = &ws.board(project).unwrap().doc;

@@ -47,6 +47,8 @@ pub enum Request {
     View { view: ViewCommand },
     /// Current board, selection, zoom.
     Status,
+    /// `organisation::read`: labels, a board's tray, favourites.
+    Organisation { read: crate::organisation::OrganisationRead },
 }
 
 /// Which agent sends a command, and which of its turns it belongs to.
