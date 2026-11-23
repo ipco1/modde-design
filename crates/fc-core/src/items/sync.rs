@@ -229,6 +229,10 @@ fn changes_content(cmd: &Command) -> bool {
         | C::ImageStackCreate(_)
         | C::ImageStackSplit(_)
         | C::SwatchCreate(_)
-        | C::People(_) => false,
+        | C::People(_)
+        | C::Label(_)
+        | C::Tray(_)
+        | C::Reaction(_)
+        | C::Favourite(_) => false,
     }
 }

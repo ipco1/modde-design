@@ -386,6 +386,10 @@ fn placed_items(cmd: &Command) -> Option<(BoardId, Vec<Id>)> {
         | C::ImageStack(_)
         | C::RichText(_)
         | C::SwatchCreate(_)
-        | C::People(_) => None,
+        | C::People(_)
+        | C::Label(_)
+        | C::Tray(_)
+        | C::Reaction(_)
+        | C::Favourite(_) => None,
     }
 }

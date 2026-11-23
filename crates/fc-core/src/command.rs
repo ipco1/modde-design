@@ -102,6 +102,10 @@ pub enum Command {
     RichText(RichTextCommand),
     SwatchCreate(SwatchCreate),
     People(PeopleCommand),
+    Label(crate::labels::LabelCommand),
+    Tray(crate::tray::TrayCommand),
+    Reaction(crate::reactions::ReactionCommand),
+    Favourite(crate::favourites::FavouriteCommand),
 }
 
 // ------------------------------------------------------------------ boards
@@ -469,6 +473,9 @@ pub struct Outcome {
     /// People added to the people list.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub people: Vec<crate::ids::PersonId>,
+    /// Project labels created (or, for a label pack, the pack's labels).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<LabelId>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -541,6 +548,10 @@ impl Command {
             RichText(c) => c.board(),
             SwatchCreate(c) => c.board,
             People(_) => return None,
+            Label(c) => return c.board(),
+            Tray(c) => c.board(),
+            Reaction(c) => c.board(),
+            Favourite(_) => return None,
         })
     }
 
@@ -575,11 +586,13 @@ impl Command {
             ImageStack(c) => vec![c.item()],
             Place(c) => c.items().to_vec(),
             RichText(c) => vec![c.item()],
+            Label(c) => c.edited_items(),
+            Tray(c) => c.items().to_vec(),
             ProjectCreate(_) | BoardCreate(_) | BoardRename(_) | BoardDelete(_) | BoardMove(_) | ItemCreate(_)
             | PathCreate(_) | ItemsDuplicate(_) | ItemsDelete(_) | ItemsReorder(_) | LinkCreate(_) | LinkUpdate(_)
             | LinkDelete(_) | Project(_) | Board(_) | LineCreate(_) | LinkStyle(_) | ImageStackCreate(_)
             | ImageStackSplit(_) | Link(_) => Vec::new(),
-            SwatchCreate(_) | People(_) => Vec::new(),
+            SwatchCreate(_) | People(_) | Reaction(_) | Favourite(_) => Vec::new(),
         }
     }
 
@@ -591,6 +604,7 @@ impl Command {
             self,
             Command::Board(BoardCommand::MoveItems(_) | BoardCommand::Duplicate(_))
                 | Command::Arrange(ArrangeCommand::Convert(_))
+                | Command::Tray(_)
         )
     }
 }
@@ -619,6 +633,10 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
         C::Place(place) => place::apply(ws, place, stamp),
         C::SwatchCreate(create) => kinds::swatch::create(ws, create),
         C::People(people) => crate::people::apply(ws, people),
+        C::Label(label) => crate::labels::apply(ws, label),
+        C::Tray(tray) => crate::tray::apply(ws, tray),
+        C::Reaction(reaction) => crate::reactions::apply(ws, reaction),
+        C::Favourite(favourite) => crate::favourites::apply(ws, favourite),
         C::BoardCreate(c) => board_create(ws, c),
         C::BoardRename(c) => {
             board(ws, c.board)?;
@@ -945,7 +963,11 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
         | C::Items(_)
         | C::Place(_)
         | C::SwatchCreate(_)
-        | C::People(_) => {
+        | C::People(_)
+        | C::Label(_)
+        | C::Tray(_)
+        | C::Reaction(_)
+        | C::Favourite(_) => {
             unreachable!("workspace-level command")
         }
     }

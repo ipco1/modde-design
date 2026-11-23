@@ -91,6 +91,9 @@ pub struct Workspace {
     /// People who can be mentioned or assigned. Always holds the local user.
     #[serde(default = "default_people")]
     pub people: Vec<Person>,
+    /// Boards and items in the quick list (DR7.7, `favourites.rs`), oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub favourites: Vec<crate::favourites::FavouriteTarget>,
 }
 
 fn ws_version() -> u32 {
@@ -105,6 +108,7 @@ impl Default for Workspace {
             projects: Vec::new(),
             next_id: 1,
             people: default_people(),
+            favourites: Vec::new(),
         }
     }
 }
