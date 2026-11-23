@@ -229,6 +229,9 @@ fn follow_link(app: &mut FrankApp, ctx: &egui::Context, link: &LinkTarget) {
     }
     match link {
         LinkTarget::Url { url } => {
+            if crate::search::open_link(app, url) {
+                return;
+            }
             if OPENABLE_SCHEMES.iter().any(|scheme| url.starts_with(scheme)) {
                 ctx.open_url(egui::OpenUrl::new_tab(url));
             } else {

@@ -84,6 +84,7 @@ const AREAS: &[&[Binding]] = &[
     canvas::SELECTION_BINDINGS,
     boards::BINDINGS,
     dashboard::BINDINGS,
+    crate::search::BINDINGS,
 ];
 
 /// The shortcut `key` with the platform's command key (Ctrl, or ⌘ on a Mac).
@@ -125,6 +126,7 @@ fn is_canvas_covered(app: &FrankApp, ctx: &egui::Context) -> bool {
         || crate::page_editor::is_open(app)
         || crate::image_viewer::is_open(app)
         || crate::web::has_prompt(app)
+        || crate::search::covers_canvas(app)
         || crate::swatch_font::eyedropper::is_picking(ctx)
 }
 

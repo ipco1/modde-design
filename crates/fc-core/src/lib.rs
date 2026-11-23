@@ -35,6 +35,7 @@ pub mod project_info;
 pub mod query;
 pub mod remote;
 pub mod richtext;
+pub mod search;
 pub mod select;
 pub mod svg;
 pub mod video;

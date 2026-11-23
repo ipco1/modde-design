@@ -102,6 +102,7 @@ pub enum Command {
     RichText(RichTextCommand),
     SwatchCreate(SwatchCreate),
     People(PeopleCommand),
+    ItemDescribe(crate::search::ItemDescribe),
 }
 
 // ------------------------------------------------------------------ boards
@@ -541,6 +542,7 @@ impl Command {
             RichText(c) => c.board(),
             SwatchCreate(c) => c.board,
             People(_) => return None,
+            ItemDescribe(c) => c.board,
         })
     }
 
@@ -575,6 +577,7 @@ impl Command {
             ImageStack(c) => vec![c.item()],
             Place(c) => c.items().to_vec(),
             RichText(c) => vec![c.item()],
+            ItemDescribe(c) => vec![c.item],
             ProjectCreate(_) | BoardCreate(_) | BoardRename(_) | BoardDelete(_) | BoardMove(_) | ItemCreate(_)
             | PathCreate(_) | ItemsDuplicate(_) | ItemsDelete(_) | ItemsReorder(_) | LinkCreate(_) | LinkUpdate(_)
             | LinkDelete(_) | Project(_) | Board(_) | LineCreate(_) | LinkStyle(_) | ImageStackCreate(_)
@@ -901,6 +904,7 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
         C::Image(image) => kinds::image::apply(doc, image),
         C::ImageStack(stack) => kinds::image_stack::apply(doc, stack),
         C::RichText(rich_text) => richtext::command::apply(doc, rich_text),
+        C::ItemDescribe(describe) => crate::search::describe::apply(doc, describe),
         C::Arrange(arrange) => arrange::apply(doc, arrange, stamp),
         C::LinkUpdate(c) => {
             let Some(l) = doc.links.iter_mut().find(|l| l.id == c.link) else { return err(format!("link {} does not exist", c.link)) };

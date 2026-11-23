@@ -39,6 +39,8 @@ pub enum Request {
     Read { board: BoardId },
     /// `query::board_search`.
     Search { query: String },
+    /// `search::run` over the app's search index (the search box, DR12).
+    SearchItems { args: Box<crate::search::SearchArgs> },
     /// `project_dashboard::project_list` (the projects dashboard).
     ProjectList { args: crate::project_dashboard::ProjectListArgs },
     /// Things only a running app has: what's on screen, selection, camera.
@@ -112,6 +114,8 @@ pub enum ViewCommand {
     ViewSet(ViewSet),
     /// The large page editor (DR5.3.3).
     PageOpen(crate::kinds::page::PageOpen),
+    /// The search box with a search in it (DR12).
+    SearchOpen(Box<crate::search::SearchOpen>),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]

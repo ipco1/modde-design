@@ -27,6 +27,7 @@ mod people;
 mod place;
 mod project;
 mod rich_text;
+mod search;
 mod swatch;
 mod table;
 mod todo;
@@ -106,6 +107,7 @@ pub fn tools() -> Vec<Tool> {
         rich_text::tools(),
         video::tools(),
         people::tools(),
+        search::tools(),
     ];
     families.into_iter().flatten().collect()
 }
@@ -162,6 +164,7 @@ pub fn tool_name(c: &Command) -> &'static str {
         Command::RichText(c) => rich_text::tool_name(c),
         Command::SwatchCreate(_) => "swatch_create",
         Command::People(c) => people::tool_name(c),
+        Command::ItemDescribe(_) => "item_describe",
     }
 }
 

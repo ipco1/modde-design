@@ -149,6 +149,9 @@ It takes the same `mcpServers` block. Live mode needs Unix sockets, so on Window
 | `workspace_tree` | Look at the sidebar |
 | `board_read` | Open a board and look at it: items, links, walls, breadcrumb |
 | `board_search` | Sidebar search |
+| `search` | The search box (Ctrl+K): board names and every item's words (notes, pages, tasks, cells, tickets, captions, comments, labels, image descriptions), with kind, label, person, date, project and board filters, sort by relevance, last seen or last changed; each hit has the board path, a snippet with byte ranges of the matches and its `fc://item/…` link, and the results the search's `fc://search?…` link. Empty: the recents. With `board`: find in the board (Ctrl+F). Live mode answers from the app's index |
+| `item_describe` | Item menu "Describe for search…": what an image shows, in words and tags, so search finds it by content (DR12.3; look at the image with `image_info`'s path first). `search` with `is_described: false` lists the images still to describe |
+| `search_open` | Open the search box with a search, like pasting a search link (live only) |
 | `history_undo`, `history_redo` | Ctrl+Z, Ctrl+Shift+Z (one transaction per step) |
 | `history_checkpoint` | Ends the agent's turn (see below) |
 | `media_import` | Drop, paste or pick images, GIFs and videos (paths, base64 or web URLs; at a point or into a wall) |
