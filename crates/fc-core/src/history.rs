@@ -651,10 +651,23 @@ fn merge_order(ws: &mut Workspace, board: Option<BoardId>, expected: &[Id], want
             Some(found) => found.doc.items.iter().map(|item| item.id).collect(),
             None => return false,
         },
-        None => ws.projects.clone(),
+        None => {
+            // The project list is also which boards are projects: a project brought back by the board writes joins
+            // it, and one they removed leaves it.
+            let mut projects = ws.projects.clone();
+            projects.extend(wanted.iter().copied().filter(|id| !ws.projects.contains(id) && is_top_level(ws, *id)));
+            projects
+        }
     };
-    let merged = merged_order(&current, expected, wanted);
-    if merged == current {
+    let mut merged = merged_order(&current, expected, wanted);
+    if board.is_none() {
+        merged.retain(|id| is_top_level(ws, *id));
+    }
+    let is_unchanged = match board {
+        Some(_) => merged == current,
+        None => merged == ws.projects,
+    };
+    if is_unchanged {
         return false;
     }
     match board {
@@ -667,6 +680,10 @@ fn merge_order(ws: &mut Workspace, board: Option<BoardId>, expected: &[Id], want
         None => ws.projects = merged,
     }
     true
+}
+
+fn is_top_level(ws: &Workspace, board: BoardId) -> bool {
+    ws.board(board).is_some_and(|found| found.parent.is_none())
 }
 
 fn merged_order(current: &[Id], expected: &[Id], wanted: &[Id]) -> Vec<Id> {

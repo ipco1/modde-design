@@ -41,6 +41,12 @@ pub enum Request {
     UndoTransaction { transaction: crate::ids::TransactionId, client: String },
     /// `Journal::history` of the app (`history_list`).
     History,
+    /// Saves the app's workspace as a named version (`version_save`); answers a `versions::VersionInfo`.
+    VersionSave { name: String, client: String },
+    /// `versions::compare` of a version with the app's workspace (`version_compare`).
+    VersionCompare { args: crate::versions::VersionCompare },
+    /// Restores a version in the app, in the agent's turn (`version_restore`).
+    VersionRestore { args: crate::versions::VersionRestore, agent: AgentTurn },
     /// `query::workspace_tree` of the live workspace.
     Tree,
     /// `query::board_read`.

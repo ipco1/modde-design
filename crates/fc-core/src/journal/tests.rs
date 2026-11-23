@@ -357,3 +357,18 @@ fn undoing_a_board_delete_brings_the_board_back_and_empties_the_trash_entry() {
     assert!(ws.board(cellar).is_none());
     assert_eq!(ws.trash.len(), 1);
 }
+
+#[test]
+fn undoing_a_new_project_takes_it_off_the_project_list_and_redo_puts_it_back() {
+    let mut ws = Workspace::default();
+    let first = ws.add_project("First");
+    let mut journal = Journal::new(&ws);
+    let create = Command::ProjectCreate(ProjectCreate { name: "Crypt".into() });
+    let crypt = journal.apply(&mut ws, &create, &user(), TransactionKey::Gesture).unwrap().boards[0];
+    journal.settle(&ws);
+    journal.undo_own(&mut ws, &Author::User);
+    assert_eq!(ws.projects, vec![first]);
+    assert!(ws.board(crypt).is_none());
+    journal.redo_own(&mut ws, &Author::User);
+    assert_eq!(ws.projects, vec![first, crypt]);
+}

@@ -66,6 +66,9 @@ const ALL_TOOLS: &[&str] = &[
     "people_add", "people_rename",
     // Trash.
     "trash_list", "trash_restore", "trash_delete", "trash_empty",
+    // Undo per author and the version history.
+    "history_list", "history_transaction_undo",
+    "version_list", "version_save", "version_compare", "version_restore", "version_delete",
 ];
 
 struct T {
@@ -321,17 +324,17 @@ fn undo_redo_and_external_changes() {
     let n = id(&t.ok("item_create", json!({ "board": p, "kind": { "Note": { "text": "boo" } } }))["items"][0]);
     let has_note = |root: &Path| project::load(root).unwrap().unwrap().board(p).unwrap().doc.item(n).is_some();
     assert!(has_note(t.root()));
-    assert_eq!(t.ok("history_undo", json!({}))["changed"], true);
+    assert!(t.ok("history_undo", json!({}))["reverted"].as_u64().unwrap() > 0);
     assert!(!has_note(t.root()));
-    assert_eq!(t.ok("history_redo", json!({}))["changed"], true);
+    assert!(t.ok("history_redo", json!({}))["reverted"].as_u64().unwrap() > 0);
     assert!(has_note(t.root()));
-    assert_eq!(t.ok("history_redo", json!({}))["changed"], false, "nothing to redo");
+    assert_eq!(t.ok("history_redo", json!({}))["reverted"], 0, "nothing to redo");
 
     // Someone else (the app) saved the project: we reload it and forget our undo steps.
     let mut ws = project::load(t.root()).unwrap().unwrap();
     ws.rename(p, "Edited elsewhere, with a longer name");
     project::save(t.root(), &ws).unwrap();
-    assert_eq!(t.ok("history_undo", json!({}))["changed"], false);
+    assert_eq!(t.ok("history_undo", json!({}))["reverted"], 0);
     assert_eq!(t.ok("workspace_tree", json!({}))["result"][0]["name"], "Edited elsewhere, with a longer name");
 }
 
@@ -409,8 +412,8 @@ fn live_mode_forwards_requests_to_the_app() {
                 Request::Apply { .. } => Response::ok(json!({ "boards": [7], "items": [3] })),
                 Request::Status => Response::ok(Status { current_board: 1, selection: vec![3], zoom: 1.0 }),
                 Request::View { .. } => Response::ok(json!({})),
-                Request::Undo => Response::err("nothing to undo"),
-                Request::Redo => Response::ok(()),
+                Request::UndoOwn { .. } => Response::err("nothing to undo"),
+                Request::RedoOwn { .. } => Response::ok(()),
                 Request::Tree => Response::ok(json!([])),
                 _ => Response::err("unexpected"),
             };
@@ -439,9 +442,9 @@ fn live_mode_forwards_requests_to_the_app() {
     assert!(matches!(&seen[0], Request::Apply { agent: Some(turn), .. } if turn.client == "mcp-client"), "{:?}", seen[0]);
     assert_eq!(seen[1], Request::Status);
     assert!(matches!(&seen[2], Request::View { view: ViewCommand::ViewSet(v) } if v.fit));
-    assert_eq!(seen[3], Request::Undo);
+    assert_eq!(seen[3], Request::UndoOwn { client: "mcp-client".into() });
     assert_eq!(seen[4], Request::Tree);
-    assert_eq!(seen[5], Request::Redo);
+    assert_eq!(seen[5], Request::RedoOwn { client: "mcp-client".into() });
     // Live mode never touches the project file.
     assert!(project::load(&root).unwrap().is_none());
 }

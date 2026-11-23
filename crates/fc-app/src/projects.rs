@@ -417,6 +417,12 @@ fn header(app: &mut FrankApp, ui: &mut Ui) {
             if icon_button(ui, Icon::House, "All projects (Ctrl+Shift+H)", true).clicked() {
                 crate::dashboard::toggle(app);
             }
+            if icon_button(ui, Icon::Trash, "Trash", true).clicked() {
+                crate::trash::toggle(app);
+            }
+            if icon_button(ui, Icon::ClockCounterClockwise, "History: undo an agent's turn, versions", true).clicked() {
+                crate::versions::toggle(app);
+            }
         });
     });
 }

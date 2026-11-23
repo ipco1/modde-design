@@ -1,7 +1,7 @@
 //! The tool registry: one table drives both `tools/list` and `tools/call`.
 //!
 //! Tools are grouped by family, one file each: `core.rs` (projects, boards, items, history,
-//! queries, media, live view), `links.rs`, one file per command sub-enum (`project.rs`,
+//! queries, media, live view), `versions.rs` (version history), `links.rs`, one file per command sub-enum (`project.rs`,
 //! `board.rs`, `items.rs`, `arrange.rs`) and one file per item kind with its own edits (`todo.rs`,
 //! `table.rs`, ...). Each family lists its tools in `tools()`; sub-enum and kind families also have
 //! an exhaustive `tool_name` for their command enum. Such a command's tool is named `<type>_<op>`
@@ -31,6 +31,7 @@ mod swatch;
 mod table;
 mod todo;
 mod trash;
+mod versions;
 mod video;
 
 use crate::Server;
@@ -108,6 +109,7 @@ pub fn tools() -> Vec<Tool> {
         video::tools(),
         people::tools(),
         trash::tools(),
+        versions::tools(),
     ];
     families.into_iter().flatten().collect()
 }

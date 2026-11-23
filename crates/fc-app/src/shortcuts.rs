@@ -84,6 +84,7 @@ const AREAS: &[&[Binding]] = &[
     canvas::SELECTION_BINDINGS,
     boards::BINDINGS,
     dashboard::BINDINGS,
+    crate::versions::BINDINGS,
 ];
 
 /// The shortcut `key` with the platform's command key (Ctrl, or ⌘ on a Mac).

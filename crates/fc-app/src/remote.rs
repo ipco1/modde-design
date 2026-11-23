@@ -156,6 +156,25 @@ fn handle(app: &mut FrankApp, req: Request) -> Response {
             }
         }
         Request::History => Response::ok(app.journal.history()),
+        Request::VersionSave { name, client } => {
+            let author = fc_core::Author::Agent { client };
+            match crate::versions::live_save(app, &name, author) {
+                Ok(info) => Response::ok(info),
+                Err(error) => Response::err(error),
+            }
+        }
+        Request::VersionCompare { args } => match crate::versions::live_compare(app, &args) {
+            Ok(diff) => Response::ok(diff),
+            Err(error) => Response::err(error),
+        },
+        Request::VersionRestore { args, agent } => {
+            let result = crate::versions::live_restore(app, &args, agent);
+            app.save();
+            match result {
+                Ok(()) => Response::ok(()),
+                Err(error) => Response::err(error),
+            }
+        }
         Request::Tree => Response::ok(query::workspace_tree(&app.snapshot())),
         Request::Read { board } => match query::board_read(&app.snapshot(), board) {
             Some(view) => Response::ok(view),
@@ -475,6 +494,41 @@ mod tests {
 
         drop(app);
         assert!(!fc_core::remote::socket_path(&dir).exists(), "socket removed on drop");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_agents_undo_reverts_its_own_turn_and_leaves_the_users_edit() {
+        let dir = temp_project("undo-own");
+        let ctx = egui::Context::default();
+        let mut app = FrankApp::new(Some(dir.clone()));
+        app.remote = Some(RemoteServer::start(&dir, ctx.clone()));
+        app.commit_history();
+        let board = app.current;
+        let note = |text: &str| {
+            Command::ItemCreate(fc_core::command::ItemCreate {
+                board,
+                kind: fc_core::ItemKind::Note { text: text.into() },
+                pos: None,
+                size: None,
+                name: None,
+                wall: None,
+                index: None,
+            })
+        };
+        let turn = fc_core::remote::AgentTurn { client: "kiro".into(), turn: 1 };
+        let applied = ask(&mut app, &ctx, Request::Apply { command: note("theirs"), agent: Some(turn) });
+        let theirs = result!(fc_core::Outcome, applied).items[0];
+        let mine = app.dispatch(note("mine")).unwrap().items[0];
+        app.commit_history();
+
+        let report = ask(&mut app, &ctx, Request::UndoOwn { client: "kiro".into() });
+        assert!(report.ok, "{:?}", report.error);
+        assert!(app.doc.item(mine).is_some(), "the user's note stays");
+        assert!(app.doc.item(theirs).is_none(), "the agent's note is undone");
+        let rows = result!(Vec<fc_core::journal::HistoryRow>, ask(&mut app, &ctx, Request::History));
+        assert!(rows.iter().any(|row| row.is_undone));
+        drop(app);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

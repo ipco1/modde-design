@@ -333,7 +333,8 @@ impl Server {
         let client = self.client.clone();
         let req = if redo { Request::RedoOwn { client } } else { Request::UndoOwn { client } };
         if let Some(r) = self.live(&req) {
-            return r;
+            // An app that answers `null`; keep the result an object.
+            return r.map(|v| if v.is_null() { json!({}) } else { v });
         }
         let report = self.store.step(redo, &self.author())?;
         tools::to_json(report)
@@ -356,6 +357,26 @@ impl Server {
             return r;
         }
         tools::to_json(self.store.history()?)
+    }
+
+    /// `version_save`: the app's workspace when it runs, else the project on disk.
+    pub(crate) fn version_save(&mut self, name: &str) -> Result<Value, String> {
+        if let Some(r) = self.live(&Request::VersionSave { name: name.to_owned(), client: self.client.clone() }) {
+            return r;
+        }
+        tools::to_json(self.store.version_save(name, &Stamp::now(self.author()))?)
+    }
+
+    /// `version_restore`, as a change of this agent's current turn.
+    pub(crate) fn version_restore(&mut self, restore: fc_core::versions::VersionRestore) -> Result<Value, String> {
+        let turn = self.agent_turn();
+        let request = Request::VersionRestore { args: restore.clone(), agent: turn.clone() };
+        if let Some(r) = self.live(&request) {
+            return r;
+        }
+        let key = TransactionKey::AgentTurn { turn: turn.turn };
+        self.store.version_restore(&restore, &Stamp::now(self.author()), key)?;
+        Ok(json!({}))
     }
 
     /// The canvas of `board` and whether it came from the live app.
