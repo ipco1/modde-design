@@ -144,7 +144,14 @@ fn restoring_one_item_brings_back_its_old_content_with_the_same_id() {
 fn restoring_a_project_replaces_its_boards_and_brings_a_deleted_project_back() {
     let (mut ws, project) = setup();
     let other = ws.add_project("Other");
-    let create = BoardCreate { parent: project, name: "Cellar".into(), kind: BoardKind::Board, at: None, wall: None, index: None };
+    let create = BoardCreate {
+        parent: project,
+        name: "Cellar".into(),
+        kind: BoardKind::Board,
+        at: None,
+        wall: None,
+        index: None,
+    };
     let cellar = run(&mut ws, Command::BoardCreate(create)).boards[0];
     let bones = note(&mut ws, cellar, "bones");
     let version = ws.clone();
@@ -202,7 +209,9 @@ fn a_big_or_deleting_agent_turn_wants_a_version_and_the_users_gestures_never_do(
     assert_eq!(wants_snapshot_before_turn(&journal).as_deref(), Some("kiro"));
 
     let next = TransactionKey::AgentTurn { turn: 2 };
-    journal.apply(&mut ws, &Command::ItemsDelete(ItemsDelete { board: project, items: vec![first] }), &kiro, next).unwrap();
+    journal
+        .apply(&mut ws, &Command::ItemsDelete(ItemsDelete { board: project, items: vec![first] }), &kiro, next)
+        .unwrap();
     assert_eq!(wants_snapshot_before_turn(&journal).as_deref(), Some("kiro"), "a delete is big");
 
     for _ in 0..BIG_TURN_OPERATIONS {

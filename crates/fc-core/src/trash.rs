@@ -262,7 +262,8 @@ pub(crate) fn delete_board(ws: &mut Workspace, board: BoardId, stamp: &Stamp) ->
     // A board without a card (a broken file): trash its tree on its own.
     let boards = take_subtree(ws, board);
     let board_name = ws.board(parent).map(|found| found.name.clone()).unwrap_or_default();
-    let trashed = TrashedItems { board: parent, board_name, items: Vec::new(), links: Vec::new(), tracks: Vec::new(), boards };
+    let trashed =
+        TrashedItems { board: parent, board_name, items: Vec::new(), links: Vec::new(), tracks: Vec::new(), boards };
     let project = ws.project_of(parent);
     push(ws, project, Trashed::Items(trashed), stamp);
     Ok(Outcome::default())
@@ -278,7 +279,8 @@ fn take_items(doc: &mut Document, is_deleted: &HashSet<Id>) -> TrashedItems {
         .filter(|(_, item)| is_deleted.contains(&item.id))
         .map(|(index, item)| TrashedItem { index, item: item.clone() })
         .collect();
-    let touches_deleted = |link: &Link| [link.from, link.to].iter().any(|end| end.item_id().is_some_and(|id| is_deleted.contains(&id)));
+    let touches_deleted =
+        |link: &Link| [link.from, link.to].iter().any(|end| end.item_id().is_some_and(|id| is_deleted.contains(&id)));
     let links = doc.links.iter().filter(|link| touches_deleted(link)).cloned().collect();
     let tracks = doc.timeline.tracks.iter().filter(|track| is_deleted.contains(&track.item)).cloned().collect();
     let ids: Vec<Id> = items.iter().map(|trashed| trashed.item.id).collect();
@@ -311,7 +313,8 @@ fn push(ws: &mut Workspace, project: BoardId, content: Trashed, stamp: &Stamp) {
         Trashed::Items(_) => ws.board(project).map(|root| root.name.clone()),
     };
     let id = TrashId(ws.alloc_id());
-    let entry = TrashEntry { id, deleted: stamp.clone(), project, project_name: project_name.unwrap_or_default(), content };
+    let entry =
+        TrashEntry { id, deleted: stamp.clone(), project, project_name: project_name.unwrap_or_default(), content };
     ws.trash.push(entry);
     keep_within_budget(&mut ws.trash, MAX_TRASH_ITEMS);
 }
@@ -410,7 +413,9 @@ fn check_restorable(ws: &Workspace, entries: &[TrashId]) -> Result<(), CommandEr
             Trashed::Project(project) => &project.boards,
             Trashed::Items(items) => &items.boards,
         };
-        if let Some(taken) = boards.iter().find(|board| ws.boards.contains_key(&board.id) || restored_boards.contains(&board.id)) {
+        if let Some(taken) =
+            boards.iter().find(|board| ws.boards.contains_key(&board.id) || restored_boards.contains(&board.id))
+        {
             return Err(CommandError(format!("board {} already exists", taken.id)));
         }
         let exists = |board: BoardId| ws.boards.contains_key(&board) || restored_boards.contains(&board);
@@ -474,7 +479,8 @@ fn insert_at_old_places(doc: &mut Document, trashed: &TrashedItems) -> Vec<Id> {
     }
     detach_missing_drawings(doc, &ids);
     let existing: HashSet<Id> = doc.items.iter().map(|item| item.id).collect();
-    let ends_exist = |link: &Link| [link.from, link.to].iter().all(|end| end.item_id().is_none_or(|id| existing.contains(&id)));
+    let ends_exist =
+        |link: &Link| [link.from, link.to].iter().all(|end| end.item_id().is_none_or(|id| existing.contains(&id)));
     for link in trashed.links.iter().filter(|link| ends_exist(link)) {
         let mut link = link.clone();
         if doc.links.iter().any(|other| other.id == link.id) {
@@ -511,7 +517,8 @@ fn restore_elsewhere(ws: &mut Workspace, trashed: TrashedItems, root: BoardId) -
 
 fn clip_of(trashed: &TrashedItems) -> Clip {
     let ids: HashSet<Id> = trashed.items.iter().map(|restored| restored.item.id).collect();
-    let ends_in_clip = |link: &&Link| [link.from, link.to].iter().all(|end| end.item_id().is_none_or(|id| ids.contains(&id)));
+    let ends_in_clip =
+        |link: &&Link| [link.from, link.to].iter().all(|end| end.item_id().is_none_or(|id| ids.contains(&id)));
     let mut by_index: Vec<&TrashedItem> = trashed.items.iter().collect();
     by_index.sort_by_key(|restored| restored.index);
     Clip {
@@ -653,13 +660,15 @@ fn row(ws: &Workspace, entry: &TrashEntry) -> TrashRow {
 fn items_label(trashed: &TrashedItems) -> (TrashKind, String) {
     let ids: HashSet<Id> = trashed.items.iter().map(|restored| restored.item.id).collect();
     let followed = |item: &Item| item.parent.is_some_and(|wall| ids.contains(&wall)) || is_stuck_drawing(item, &ids);
-    let leaders: Vec<&Item> = trashed.items.iter().map(|restored| &restored.item).filter(|item| !followed(item)).collect();
+    let leaders: Vec<&Item> =
+        trashed.items.iter().map(|restored| &restored.item).filter(|item| !followed(item)).collect();
     match leaders.as_slice() {
         [] if !trashed.boards.is_empty() => (TrashKind::Board, format!("Board “{}”", trashed.boards[0].name)),
         [] => (TrashKind::Items, "Nothing".to_owned()),
         [only] => match only.kind {
             ItemKind::BoardRef { board } => {
-                let name = trashed.boards.iter().find(|restored| restored.id == board).map_or(only.name.as_str(), |b| &b.name);
+                let name =
+                    trashed.boards.iter().find(|restored| restored.id == board).map_or(only.name.as_str(), |b| &b.name);
                 (TrashKind::Board, format!("Board “{name}”"))
             }
             _ => (TrashKind::Items, item_label(only)),

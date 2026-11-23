@@ -100,7 +100,13 @@ fn version_path(root: &Path, id: VersionId) -> PathBuf {
 }
 
 /// Saves `ws` as a new version and prunes old automatic ones. `name` is used for named versions.
-pub fn save(root: &Path, ws: &Workspace, name: &str, reason: VersionReason, stamp: &Stamp) -> Result<VersionInfo, String> {
+pub fn save(
+    root: &Path,
+    ws: &Workspace,
+    name: &str,
+    reason: VersionReason,
+    stamp: &Stamp,
+) -> Result<VersionInfo, String> {
     if reason == VersionReason::Named && name.trim().is_empty() {
         return Err("a named version needs a name".into());
     }
@@ -119,7 +125,12 @@ pub fn save(root: &Path, ws: &Workspace, name: &str, reason: VersionReason, stam
         reason,
         saved: stamp.clone(),
         bytes: u64::try_from(json.len()).unwrap_or(u64::MAX),
-        project_names: ws.projects.iter().filter_map(|project| ws.board(*project)).map(|root| root.name.clone()).collect(),
+        project_names: ws
+            .projects
+            .iter()
+            .filter_map(|project| ws.board(*project))
+            .map(|root| root.name.clone())
+            .collect(),
         item_count: ws.boards.values().map(|board| board.doc.items.len()).sum(),
     };
     index.push(info.clone());
@@ -350,13 +361,18 @@ fn is_in_project(ws: &Workspace, board: BoardId, project: BoardId) -> bool {
 /// Puts a whole project back as it was in `version`: every board inside it now is replaced by the version's
 /// boards, and a project that was deleted since comes back at its place in the sidebar. People the version
 /// mentions are added back to the people list. Returns the restored boards.
-pub fn restore_project(ws: &mut Workspace, version: &Workspace, project: BoardId) -> Result<Vec<BoardId>, CommandError> {
+pub fn restore_project(
+    ws: &mut Workspace,
+    version: &Workspace,
+    project: BoardId,
+) -> Result<Vec<BoardId>, CommandError> {
     let is_project = version.board(project).is_some_and(|root| root.parent.is_none());
     if !is_project {
         return Err(CommandError(format!("board {project} isn't a project in that version")));
     }
     let restored = subtree(version, project);
-    let mut doomed: HashSet<BoardId> = if ws.board(project).is_some() { subtree(ws, project).into_iter().collect() } else { HashSet::new() };
+    let mut doomed: HashSet<BoardId> =
+        if ws.board(project).is_some() { subtree(ws, project).into_iter().collect() } else { HashSet::new() };
     // Boards of this project that were moved to another project since come back here.
     doomed.extend(restored.iter().copied().filter(|board| ws.boards.contains_key(board)));
     for board in &doomed {
@@ -405,7 +421,8 @@ pub fn restore_item(ws: &mut Workspace, version: &Workspace, board: BoardId, ite
     }
     let existing: HashSet<Id> = doc.items.iter().map(|found| found.id).collect();
     let ends_exist = |link: &&crate::link::Link| {
-        link.touches(item) && [link.from, link.to].iter().all(|end| end.item_id().is_none_or(|id| existing.contains(&id)))
+        link.touches(item)
+            && [link.from, link.to].iter().all(|end| end.item_id().is_none_or(|id| existing.contains(&id)))
     };
     let known_links: HashSet<Id> = doc.links.iter().map(|link| link.id).collect();
     for link in source_doc.links.iter().filter(ends_exist).filter(|link| !known_links.contains(&link.id)) {
@@ -437,8 +454,13 @@ fn remove_card_on_parent(ws: &mut Workspace, board: BoardId, doomed: &HashSet<Bo
         return;
     };
     if let Some(found) = ws.board_mut(parent) {
-        let cards: Vec<Id> =
-            found.doc.items.iter().filter(|item| item.kind == (ItemKind::BoardRef { board })).map(|item| item.id).collect();
+        let cards: Vec<Id> = found
+            .doc
+            .items
+            .iter()
+            .filter(|item| item.kind == (ItemKind::BoardRef { board }))
+            .map(|item| item.id)
+            .collect();
         found.doc.remove(&cards);
     }
 }

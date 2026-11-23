@@ -320,7 +320,12 @@ impl Journal {
 
     /// Reverts one transaction by id, even after later changes by others (undoing an agent's turn from the history
     /// panel). `by` is who asks; their redo brings it back.
-    pub fn undo_transaction(&mut self, ws: &mut Workspace, transaction: TransactionId, by: &Author) -> Result<UndoReport, CommandError> {
+    pub fn undo_transaction(
+        &mut self,
+        ws: &mut Workspace,
+        transaction: TransactionId,
+        by: &Author,
+    ) -> Result<UndoReport, CommandError> {
         self.close(ws);
         let Some(index) = self.steps.iter().position(|step| step.info.transaction == transaction) else {
             return Err(CommandError(format!("transaction {transaction} can't be undone: it isn't in the history")));
@@ -386,8 +391,16 @@ impl Journal {
     /// The history, newest first: the open transaction, the undone ones waiting for a redo, then the steps.
     pub fn history(&self) -> Vec<HistoryRow> {
         let open = self.open.iter().map(|open| HistoryRow { info: open.info.clone(), is_undone: false, is_open: true });
-        let undone = self.undone.iter().rev().map(|undone| HistoryRow { info: undone.step.info.clone(), is_undone: true, is_open: false });
-        let steps = self.steps.iter().rev().map(|step| HistoryRow { info: step.info.clone(), is_undone: false, is_open: false });
+        let undone = self.undone.iter().rev().map(|undone| HistoryRow {
+            info: undone.step.info.clone(),
+            is_undone: true,
+            is_open: false,
+        });
+        let steps = self.steps.iter().rev().map(|step| HistoryRow {
+            info: step.info.clone(),
+            is_undone: false,
+            is_open: false,
+        });
         open.chain(undone).chain(steps).collect()
     }
 
@@ -480,7 +493,9 @@ impl Journal {
         self.steps_weight += step.weight;
         self.steps.push_back(step);
         // Keep at least the newest step, even when it alone is over the weight budget.
-        while self.steps.len() > 1 && (self.steps.len() > self.undo_budget.steps || self.steps_weight > self.undo_budget.weight) {
+        while self.steps.len() > 1
+            && (self.steps.len() > self.undo_budget.steps || self.steps_weight > self.undo_budget.weight)
+        {
             if let Some(oldest) = self.steps.pop_front() {
                 self.steps_weight -= oldest.weight;
             }

@@ -225,7 +225,8 @@ fn take_automatic_versions(app: &mut FrankApp, now_ms: u64) {
         state.has_edits_since_auto = true;
     }
     let open = app.journal.open_transaction();
-    if open.is_some() && open != state.snapshot_taken_for
+    if open.is_some()
+        && open != state.snapshot_taken_for
         && let Some(client) = versions::wants_snapshot_before_turn(&app.journal)
     {
         state.snapshot_taken_for = open;
@@ -250,7 +251,13 @@ fn restore_loaded(app: &mut FrankApp, request: &VersionRestore) {
         return;
     }
     let before = app.snapshot();
-    app.versions_ui.workers.save(&app.root, before, String::new(), VersionReason::BeforeRestore, Stamp::now(Author::User));
+    app.versions_ui.workers.save(
+        &app.root,
+        before,
+        String::new(),
+        VersionReason::BeforeRestore,
+        Stamp::now(Author::User),
+    );
     let result = restore_into(app, &version, request, Author::User, TransactionKey::Gesture);
     app.status = match result {
         Ok(()) => "Restored from the version".to_owned(),
@@ -290,7 +297,11 @@ pub fn live_compare(app: &mut FrankApp, compare: &VersionCompare) -> Result<Vers
 }
 
 /// `version_restore` from an agent while the app runs, in the agent's turn.
-pub fn live_restore(app: &mut FrankApp, request: &VersionRestore, agent: fc_core::remote::AgentTurn) -> Result<(), String> {
+pub fn live_restore(
+    app: &mut FrankApp,
+    request: &VersionRestore,
+    agent: fc_core::remote::AgentTurn,
+) -> Result<(), String> {
     let version = versions::load(&app.root, request.version)?;
     let author = Author::Agent { client: agent.client };
     versions::save(&app.root, &app.snapshot(), "", VersionReason::BeforeRestore, &Stamp::now(author.clone()))?;
@@ -379,7 +390,11 @@ mod tests {
         let nothing = UndoReport::default();
         assert!(undo_status(&nothing, UndoMove::Undo).contains("Ctrl+Alt+Z"));
         let kept = Kept { board: None, item: Some(3), reason: "Note 3: it was changed later".into() };
-        let report = UndoReport { transaction: Some(TransactionId(1)), reverted: 2, kept: vec![kept], ..Default::default() };
-        assert_eq!(undo_status(&report, UndoMove::Undo), "Undone; kept 1 change made since: Note 3: it was changed later");
+        let report =
+            UndoReport { transaction: Some(TransactionId(1)), reverted: 2, kept: vec![kept], ..Default::default() };
+        assert_eq!(
+            undo_status(&report, UndoMove::Undo),
+            "Undone; kept 1 change made since: Note 3: it was changed later"
+        );
     }
 }

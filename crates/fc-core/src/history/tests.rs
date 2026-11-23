@@ -6,7 +6,10 @@ fn workspace_with_notes(texts: &[&str]) -> (Workspace, BoardId, Vec<Id>) {
     let mut ws = Workspace::default();
     let board = ws.add_project("Manor");
     let doc = &mut ws.board_mut(board).unwrap().doc;
-    let ids = texts.iter().map(|text| doc.add_item(ItemKind::Note { text: (*text).into() }, V2::ZERO, v2(100.0, 60.0))).collect();
+    let ids = texts
+        .iter()
+        .map(|text| doc.add_item(ItemKind::Note { text: (*text).into() }, V2::ZERO, v2(100.0, 60.0)))
+        .collect();
     (ws, board, ids)
 }
 

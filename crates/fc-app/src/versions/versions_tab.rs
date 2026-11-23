@@ -6,10 +6,10 @@ use super::{Action, ago, author_name, size_label};
 use crate::app::FrankApp;
 use crate::theme;
 use eframe::egui::{self, RichText};
+use fc_core::BoardId;
 use fc_core::author::unix_ms_now;
 use fc_core::ids::VersionId;
 use fc_core::versions::{self, ItemRow, VersionDiff, VersionInfo};
-use fc_core::BoardId;
 
 /// Items listed per group of the comparison, at most.
 const MAX_ITEMS_SHOWN: usize = 20;
@@ -134,10 +134,19 @@ fn summary(diff: &VersionDiff, project_name: &str) -> String {
     if diff.is_empty() {
         return format!("“{project_name}” hasn't changed since this version.");
     }
-    let cards = [("added", diff.items_added.len()), ("deleted", diff.items_removed.len()), ("changed", diff.items_changed.len())];
-    let boards = [("added", diff.boards_added.len()), ("deleted", diff.boards_removed.len()), ("changed", diff.boards_changed.len())];
+    let cards = [
+        ("added", diff.items_added.len()),
+        ("deleted", diff.items_removed.len()),
+        ("changed", diff.items_changed.len()),
+    ];
+    let boards = [
+        ("added", diff.boards_added.len()),
+        ("deleted", diff.boards_removed.len()),
+        ("changed", diff.boards_changed.len()),
+    ];
     let parts = |noun: &str, counts: &[(&str, usize)]| -> Option<String> {
-        let listed: Vec<String> = counts.iter().filter(|(_, count)| *count > 0).map(|(verb, count)| format!("{count} {verb}")).collect();
+        let listed: Vec<String> =
+            counts.iter().filter(|(_, count)| *count > 0).map(|(verb, count)| format!("{count} {verb}")).collect();
         if listed.is_empty() { None } else { Some(format!("{noun}: {}", listed.join(", "))) }
     };
     let groups: Vec<String> = [parts("cards", &cards), parts("boards", &boards)].into_iter().flatten().collect();
@@ -163,7 +172,11 @@ fn item_group(ui: &mut egui::Ui, title: &str, rows: &[ItemRow], version: Version
     }
     let more = rows.len().saturating_sub(MAX_ITEMS_SHOWN);
     if more > 0 {
-        ui.label(RichText::new(format!("{more} more (version_compare lists them all)")).size(SMALL_TEXT).color(theme::TEXT_2));
+        ui.label(
+            RichText::new(format!("{more} more (version_compare lists them all)"))
+                .size(SMALL_TEXT)
+                .color(theme::TEXT_2),
+        );
     }
 }
 
@@ -181,7 +194,10 @@ mod tests {
             boards_added: vec![BoardRow { board: 2, name: "Cellar".into() }],
             ..Default::default()
         };
-        assert_eq!(summary(&diff, "Manor"), "Since this version, in “Manor”: cards: 2 added, 1 deleted; boards: 1 added.");
+        assert_eq!(
+            summary(&diff, "Manor"),
+            "Since this version, in “Manor”: cards: 2 added, 1 deleted; boards: 1 added."
+        );
         assert_eq!(summary(&VersionDiff::default(), "Manor"), "“Manor” hasn't changed since this version.");
     }
 }

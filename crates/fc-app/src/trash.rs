@@ -12,8 +12,8 @@ use fc_core::author::unix_ms_now;
 use fc_core::ids::TrashId;
 use fc_core::project_info::{ProjectCommand, ProjectUpdate};
 use fc_core::trash::{
-    self, DEFAULT_RETENTION_DAYS, DeletedBy, RestoreTarget, TrashCommand, TrashDelete, TrashEmpty, TrashKind, TrashListArgs,
-    TrashRestore, TrashRow,
+    self, DEFAULT_RETENTION_DAYS, DeletedBy, RestoreTarget, TrashCommand, TrashDelete, TrashEmpty, TrashKind,
+    TrashListArgs, TrashRestore, TrashRow,
 };
 use fc_core::{BoardId, Command};
 
@@ -150,16 +150,20 @@ fn retention_row(ui: &mut egui::Ui, project: BoardId, retention: u32, actions: &
 fn list(ui: &mut egui::Ui, rows: &[TrashRow], tab: Tab, actions: &mut Vec<Action>) {
     if rows.is_empty() {
         let empty = match tab {
-            Tab::Others => "Nothing deleted by others. Agents' deletes land here; other people's will once boards are shared.",
+            Tab::Others => {
+                "Nothing deleted by others. Agents' deletes land here; other people's will once boards are shared."
+            }
             Tab::All | Tab::Mine => "The trash is empty.",
         };
         ui.label(RichText::new(empty).color(theme::TEXT_2));
         return;
     }
     let now_ms = unix_ms_now();
-    egui::ScrollArea::vertical().id_salt("fc-trash-rows").auto_shrink([false, false]).max_height(ui.available_height() - 40.0).show(
-        ui,
-        |ui| {
+    egui::ScrollArea::vertical()
+        .id_salt("fc-trash-rows")
+        .auto_shrink([false, false])
+        .max_height(ui.available_height() - 40.0)
+        .show(ui, |ui| {
             let mut last_group = None;
             for row in rows {
                 let group = day_group(row.deleted.at_ms, now_ms);
@@ -171,8 +175,7 @@ fn list(ui: &mut egui::Ui, rows: &[TrashRow], tab: Tab, actions: &mut Vec<Action
                 row_ui(ui, row, now_ms, actions);
                 ui.add_space(ROW_GAP);
             }
-        },
-    );
+        });
 }
 
 fn row_ui(ui: &mut egui::Ui, row: &TrashRow, now_ms: u64, actions: &mut Vec<Action>) {
@@ -213,7 +216,8 @@ fn empty_row(
             return;
         }
         let count = rows.len();
-        let question = if count == 1 { "Delete 1 thing for good?".to_owned() } else { format!("Delete {count} things for good?") };
+        let question =
+            if count == 1 { "Delete 1 thing for good?".to_owned() } else { format!("Delete {count} things for good?") };
         ui.label(RichText::new(question).color(theme::TEXT));
         if ui.button(RichText::new("Delete for good").color(theme::BLOOD)).clicked() {
             actions.push(Action::Empty { project, deleted_by: state.tab.deleted_by() });
@@ -229,7 +233,9 @@ fn run(app: &mut FrankApp, action: Action) {
     let command = match action {
         Action::Restore(entry) => Command::Trash(TrashCommand::Restore(TrashRestore { entries: vec![entry] })),
         Action::DeleteForever(entry) => Command::Trash(TrashCommand::Delete(TrashDelete { entries: vec![entry] })),
-        Action::Empty { project, deleted_by } => Command::Trash(TrashCommand::Empty(TrashEmpty { project, deleted_by })),
+        Action::Empty { project, deleted_by } => {
+            Command::Trash(TrashCommand::Empty(TrashEmpty { project, deleted_by }))
+        }
         Action::SetRetention(project, days) => {
             let update = ProjectUpdate { project, trash_retention_days: Some(days), ..Default::default() };
             Command::Project(ProjectCommand::Update(update))
@@ -276,7 +282,9 @@ fn detail(row: &TrashRow, now_ms: u64) -> String {
 fn restore_hint(row: &TrashRow) -> String {
     match row.restores_to {
         RestoreTarget::OriginalPlace => "Put it back where it was".to_owned(),
-        RestoreTarget::ProjectRoot => format!("“{}” is gone: it goes to the root of “{}”", row.board_name, row.project_name),
+        RestoreTarget::ProjectRoot => {
+            format!("“{}” is gone: it goes to the root of “{}”", row.board_name, row.project_name)
+        }
         RestoreTarget::NeedsProject => format!("Restore the project “{}” first", row.project_name),
     }
 }

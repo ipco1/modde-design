@@ -100,10 +100,13 @@ fn end_turn_closes_the_turn_so_the_same_number_starts_a_new_one() {
 #[test]
 fn apply_all_is_all_or_nothing() {
     let (mut ws, board, mut journal) = setup();
-    let bad = Command::ItemCreate(ItemCreate { board: 99, ..match note(board, "x") {
-        Command::ItemCreate(create) => create,
-        _ => unreachable!(),
-    } });
+    let bad = Command::ItemCreate(ItemCreate {
+        board: 99,
+        ..match note(board, "x") {
+            Command::ItemCreate(create) => create,
+            _ => unreachable!(),
+        }
+    });
     let before = ws.clone();
     assert!(journal.apply_all(&mut ws, &[note(board, "a"), bad], &user(), TransactionKey::Gesture).is_err());
     assert_eq!(ws, before);
@@ -220,10 +223,13 @@ fn undoing_a_turn_keeps_a_wall_the_user_put_a_card_in_since() {
     let wall = journal.apply(&mut ws, &wall, &stamp, turn).unwrap().items[0];
     journal.end_turn(&ws);
     let turn_id = journal.steps().last().unwrap().info.transaction;
-    let card = Command::ItemCreate(ItemCreate { wall: Some(wall), ..match note(board, "mine") {
-        Command::ItemCreate(create) => create,
-        _ => unreachable!(),
-    } });
+    let card = Command::ItemCreate(ItemCreate {
+        wall: Some(wall),
+        ..match note(board, "mine") {
+            Command::ItemCreate(create) => create,
+            _ => unreachable!(),
+        }
+    });
     journal.apply(&mut ws, &card, &user(), TransactionKey::Gesture).unwrap();
     journal.settle(&ws);
 

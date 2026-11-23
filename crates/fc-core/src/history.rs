@@ -11,13 +11,13 @@
 //! never conflict: they are merged.
 //!
 //! Some fields are derived and don't count as a change by someone else: the place and size of a card in a wall and
-//! the height of a wall below its top edge (`wall::layout`), a board's `changed` stamp and the id counters (ids are never handed out
-//! twice, so counters only grow).
+//! the height of a wall below its top edge (`wall::layout`), a board's `changed` stamp and the id counters (ids are
+//! never handed out twice, so counters only grow).
 
+use crate::ids::TrashId;
 use crate::link::Link;
 use crate::model::{Document, Id, Item, ItemKind};
 use crate::project_info::Person;
-use crate::ids::TrashId;
 use crate::trash::TrashEntry;
 use crate::wall;
 use crate::workspace::{Board, BoardId, Workspace};
@@ -26,8 +26,14 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 /// One thing that can change on its own.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Unit {
-    Item { board: BoardId, item: Id },
-    Link { board: BoardId, link: Id },
+    Item {
+        board: BoardId,
+        item: Id,
+    },
+    Link {
+        board: BoardId,
+        link: Id,
+    },
     /// A board's own fields: everything but its items and links.
     Board(BoardId),
     People,
@@ -89,7 +95,8 @@ impl Changes {
             Some(_) => 1,
             None => 0,
         };
-        let units: usize = self.units.iter().map(|change| unit_weight(&change.before) + unit_weight(&change.after)).sum();
+        let units: usize =
+            self.units.iter().map(|change| unit_weight(&change.before) + unit_weight(&change.after)).sum();
         units + self.orders.len()
     }
 
@@ -362,8 +369,10 @@ impl<'a> Verdicts<'a> {
 fn check_moves<'a>(ws: &Workspace, moves: &'a [Move<'a>]) -> (Vec<&'a Move<'a>>, Vec<Kept>) {
     let mut verdicts = Verdicts::default();
     check_values(ws, moves, &mut verdicts);
-    let removals: Vec<&Move> =
-        moves.iter().filter(|unit_move| unit_move.wanted.is_none() && !verdicts.is_kept(&unit_move.change.unit)).collect();
+    let removals: Vec<&Move> = moves
+        .iter()
+        .filter(|unit_move| unit_move.wanted.is_none() && !verdicts.is_kept(&unit_move.change.unit))
+        .collect();
     check_left_pointing(ws, &removals, &mut verdicts);
     check_boards_and_cards(ws, moves, &removals, &mut verdicts);
     let ready = moves.iter().filter(|unit_move| !verdicts.is_kept(&unit_move.change.unit)).collect();
@@ -420,7 +429,12 @@ fn check_left_pointing<'a>(ws: &Workspace, removals: &[&'a Move<'a>], verdicts: 
 
 /// A removed board stays while anything of it stays (its card, or items nobody removes), and a removed board card
 /// stays while its board stays.
-fn check_boards_and_cards<'a>(ws: &Workspace, moves: &'a [Move<'a>], removals: &[&'a Move<'a>], verdicts: &mut Verdicts<'a>) {
+fn check_boards_and_cards<'a>(
+    ws: &Workspace,
+    moves: &'a [Move<'a>],
+    removals: &[&'a Move<'a>],
+    verdicts: &mut Verdicts<'a>,
+) {
     let removed_items: HashSet<(BoardId, Id)> = removals
         .iter()
         .filter(|unit_move| !verdicts.is_kept(&unit_move.change.unit))
@@ -446,7 +460,8 @@ fn check_boards_and_cards<'a>(ws: &Workspace, moves: &'a [Move<'a>], removals: &
         let Some(UnitValue::Item(item)) = unit_move.expected else { continue };
         let ItemKind::BoardRef { board } = item.kind else { continue };
         let board_unit = Unit::Board(board);
-        let is_board_removed = moves.iter().any(|other| other.change.unit == board_unit) && !verdicts.is_kept(&board_unit);
+        let is_board_removed =
+            moves.iter().any(|other| other.change.unit == board_unit) && !verdicts.is_kept(&board_unit);
         if !is_board_removed && ws.board(board).is_some() {
             verdicts.keep(ws, &unit_move.change.unit, "its board stays".to_owned());
         }
@@ -493,11 +508,13 @@ fn left_pointing_at(
     removed_links: &HashSet<(BoardId, Id)>,
 ) -> Option<String> {
     let doc = &ws.board(board)?.doc;
-    let has_staying_card = doc.items.iter().any(|card| card.parent == Some(item) && !removed_items.contains(&(board, card.id)));
+    let has_staying_card =
+        doc.items.iter().any(|card| card.parent == Some(item) && !removed_items.contains(&(board, card.id)));
     if has_staying_card {
         return Some("cards were put in it later".to_owned());
     }
-    let has_staying_link = doc.links.iter().any(|link| link.touches(item) && !removed_links.contains(&(board, link.id)));
+    let has_staying_link =
+        doc.links.iter().any(|link| link.touches(item) && !removed_links.contains(&(board, link.id)));
     if has_staying_link {
         return Some("it was connected to something later".to_owned());
     }
@@ -508,7 +525,8 @@ fn kept_for(ws: &Workspace, unit: &Unit, reason: String) -> Kept {
     let board_name = |board: BoardId| ws.board(board).map(|found| format!(" on “{}”", found.name)).unwrap_or_default();
     match unit {
         Unit::Item { board, item } => {
-            let kind = ws.board(*board).and_then(|found| found.doc.item(*item)).map_or("Item", |found| found.kind.label());
+            let kind =
+                ws.board(*board).and_then(|found| found.doc.item(*item)).map_or("Item", |found| found.kind.label());
             let reason = format!("{kind} {item}{}: {reason}", board_name(*board));
             Kept { board: Some(*board), item: Some(*item), reason }
         }
@@ -538,7 +556,9 @@ fn current(ws: &Workspace, unit: &Unit) -> Option<UnitValue> {
         }
         Unit::Board(board) => ws.board(*board).map(|found| UnitValue::Board(Box::new(board_meta(found)))),
         Unit::People => Some(UnitValue::People(ws.people.clone())),
-        Unit::Trash(entry) => ws.trash.iter().find(|found| found.id == *entry).map(|found| UnitValue::Trash(Box::new(found.clone()))),
+        Unit::Trash(entry) => {
+            ws.trash.iter().find(|found| found.id == *entry).map(|found| UnitValue::Trash(Box::new(found.clone())))
+        }
     }
 }
 
@@ -635,7 +655,8 @@ fn write_trash(ws: &mut Workspace, entry: TrashId, wanted: Option<&UnitValue>) {
         }
         (None, Some(UnitValue::Trash(value))) => {
             // Keep the trash oldest first.
-            let at = ws.trash.iter().position(|found| found.deleted.at_ms > value.deleted.at_ms).unwrap_or(ws.trash.len());
+            let at =
+                ws.trash.iter().position(|found| found.deleted.at_ms > value.deleted.at_ms).unwrap_or(ws.trash.len());
             ws.trash.insert(at, (**value).clone());
         }
         _ => {}

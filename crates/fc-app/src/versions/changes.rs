@@ -93,7 +93,11 @@ fn report_box(ui: &mut egui::Ui, report: &UndoReport) {
             return;
         }
         let count = report.kept.len();
-        let kept = if count == 1 { "Kept 1 change made since:".to_owned() } else { format!("Kept {count} changes made since:") };
+        let kept = if count == 1 {
+            "Kept 1 change made since:".to_owned()
+        } else {
+            format!("Kept {count} changes made since:")
+        };
         ui.label(RichText::new(kept).size(SMALL_TEXT).color(theme::TEXT_2));
         for kept in report.kept.iter().take(MAX_KEPT_SHOWN) {
             ui.label(RichText::new(format!("• {}", kept.reason)).size(SMALL_TEXT).color(theme::TEXT_2));
@@ -109,7 +113,8 @@ mod tests {
     use fc_core::journal::{CommandCount, TransactionInfo};
 
     fn row(commands: &[(&str, usize)], is_open: bool) -> HistoryRow {
-        let commands = commands.iter().map(|(name, count)| CommandCount { name: (*name).into(), count: *count }).collect();
+        let commands =
+            commands.iter().map(|(name, count)| CommandCount { name: (*name).into(), count: *count }).collect();
         let info = TransactionInfo {
             transaction: TransactionId(1),
             author: Author::User,
