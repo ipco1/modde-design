@@ -331,6 +331,9 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     header(app, ui);
     ui.add_space(8.0);
     search_field(&mut app.projects_ui.filter, ui);
+    ui.add_space(4.0);
+    crate::my_tasks::sidebar_row(app, ui);
+    ui.add_space(8.0);
     ui.add_space(12.0);
     crate::organise::favourites::sidebar(app, ui);
     section_header(app, ui, &mut actions);

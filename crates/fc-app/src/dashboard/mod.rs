@@ -327,8 +327,8 @@ fn filter_row(ui: &mut Ui, app: &FrankApp, actions: &mut Vec<Action>) {
     });
 }
 
-/// A rounded toggle chip, with an optional status dot.
-fn chip(ui: &mut Ui, text: &str, dot: Option<Color32>, is_on: bool) -> egui::Response {
+/// A rounded toggle chip, with an optional status dot (also My tasks' filters).
+pub(crate) fn chip(ui: &mut Ui, text: &str, dot: Option<Color32>, is_on: bool) -> egui::Response {
     let font = theme::medium(SMALL_SIZE);
     let text_color = if is_on { theme::ACCENT } else { theme::TEXT_2 };
     let galley = ui.painter().layout_no_wrap(text.to_owned(), font, text_color);

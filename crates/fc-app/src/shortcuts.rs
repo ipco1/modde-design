@@ -86,6 +86,7 @@ const AREAS: &[&[Binding]] = &[
     dashboard::BINDINGS,
     crate::search::BINDINGS,
     crate::versions::BINDINGS,
+    crate::my_tasks::BINDINGS,
 ];
 
 /// The shortcut `key` with the platform's command key (Ctrl, or ⌘ on a Mac).
@@ -123,6 +124,7 @@ pub fn handle(app: &mut FrankApp, ctx: &egui::Context) {
 /// this frame, so canvas keys (Delete, arrows, Escape, tool keys) must not act on the board or the selection.
 fn is_canvas_covered(app: &FrankApp, ctx: &egui::Context) -> bool {
     app.dashboard_ui.is_open
+        || crate::my_tasks::is_open(app)
         || app.canvas.editing.is_some()
         || crate::page_editor::is_open(app)
         || crate::image_viewer::is_open(app)

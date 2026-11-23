@@ -36,6 +36,10 @@ use layout::{
 use measure::TASK_FONT;
 use std::ops::Range;
 
+/// The due-date and assignee looks My tasks and the calendar share with the card (DR8.4, DR8.5).
+pub use chips::{OVERDUE_BG, OVERDUE_TEXT, due_label, initial, person_fill};
+pub use details::{parse_due, parse_time};
+
 /// Context menu entries that add this kind at the clicked point.
 pub const ADD: &[AddEntry] = &[AddEntry { label: "New to-do list", icon: Icon::ListChecks, add: add_list }];
 

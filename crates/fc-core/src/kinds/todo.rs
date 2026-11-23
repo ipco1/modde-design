@@ -55,6 +55,10 @@ pub struct Task {
     pub reminder: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub assignees: Vec<PersonId>,
+    /// The kanban ticket this task is shared with (DR8.6, `task_link`): the task takes the ticket's column as its
+    /// state, and edits on either side copy to the other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticket: Option<crate::tasks::TicketAt>,
 }
 
 /// How many of a task's subtasks are done (DR5.13.2).

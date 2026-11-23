@@ -59,6 +59,8 @@ pub enum Request {
     ProjectList { args: crate::project_dashboard::ProjectListArgs },
     /// `trash::list` (the trash window).
     TrashList { args: crate::trash::TrashListArgs },
+    /// `tasks::task_list` (My tasks and the calendar).
+    TaskList { args: crate::tasks::TaskListArgs },
     /// Things only a running app has: what's on screen, selection, camera.
     View { view: ViewCommand },
     /// Current board, selection, zoom.

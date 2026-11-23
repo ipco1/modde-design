@@ -79,6 +79,8 @@ pub struct FrankApp {
     pub import_ui: import::ImportState,
     pub web: web::WebState,
     pub dashboard_ui: dashboard::DashboardState,
+    pub my_tasks_ui: crate::my_tasks::MyTasksState,
+    pub reminders_ui: crate::reminders::RemindersState,
     pub boards_ui: boards::BoardsState,
     pub clipboard_ui: clipboard::ClipboardState,
     pub page_editor_ui: page_editor::PageEditorState,
@@ -129,6 +131,8 @@ impl FrankApp {
             import_ui: import::ImportState::default(),
             web: web::WebState::default(),
             dashboard_ui: dashboard::DashboardState::default(),
+            my_tasks_ui: crate::my_tasks::MyTasksState::default(),
+            reminders_ui: crate::reminders::RemindersState::default(),
             boards_ui: boards::BoardsState::default(),
             clipboard_ui: clipboard::ClipboardState::default(),
             page_editor_ui: page_editor::PageEditorState::default(),
@@ -355,7 +359,7 @@ impl eframe::App for FrankApp {
                 .show(ui, |ui| inspector::show(self, ui));
         }
         egui::CentralPanel::no_frame().show(ui, |ui| {
-            if dashboard::covers_canvas(self, ui) {
+            if dashboard::covers_canvas(self, ui) || crate::my_tasks::covers_canvas(self, ui) {
                 return;
             }
             canvas::show(self, ui);
@@ -368,6 +372,8 @@ impl eframe::App for FrankApp {
 
         story::window(self, &ctx);
         dashboard::show(self, &ctx);
+        crate::my_tasks::show(self, &ctx);
+        crate::reminders::show(self, &ctx);
         boards::show(self, &ctx);
         crate::organise::show(self, &ctx);
         page_editor::show(self, &ctx);

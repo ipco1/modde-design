@@ -1110,15 +1110,18 @@ name = "fc-app"
 version = "0.1.0"
 dependencies = [
  "arboard",
+ "async-io",
  "eframe",
  "emojis",
  "fc-core",
  "fc-net",
  "image",
+ "libc",
  "resvg",
  "rfd",
  "serde_json",
  "winit",
+ "zbus",
 ]
 
 [[package]]
@@ -1142,6 +1145,7 @@ dependencies = [
  "fc-net",
  "fontdb",
  "image",
+ "libc",
  "schemars",
  "serde",
  "serde_json",

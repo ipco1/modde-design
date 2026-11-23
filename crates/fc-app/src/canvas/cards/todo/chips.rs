@@ -11,7 +11,6 @@ use fc_core::ids::PersonId;
 use fc_core::kinds::TodoList;
 use fc_core::kinds::todo::dates;
 use fc_core::project_info::Person;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Chip text size (world units).
 pub const CHIP_FONT: f32 = 12.0;
@@ -22,15 +21,14 @@ const AVATAR_SIZE: f32 = CHIP_HEIGHT;
 
 // ponytail: the overdue tones are my pick (Tailwind red 100 / 700, 5.3:1); move them to theme.rs with the theme
 // owner, next to BLOOD.
-const OVERDUE_BG: Color32 = Color32::from_rgb(0xFE, 0xE2, 0xE2);
-const OVERDUE_TEXT: Color32 = Color32::from_rgb(0xB9, 0x1C, 0x1C);
+pub const OVERDUE_BG: Color32 = Color32::from_rgb(0xFE, 0xE2, 0xE2);
+pub const OVERDUE_TEXT: Color32 = Color32::from_rgb(0xB9, 0x1C, 0x1C);
 
 const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /// Today's date (`YYYY-MM-DD`), for due-date labels and the date picker.
 pub fn today() -> String {
-    let since_epoch = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
-    dates::date_from_unix_ms(i64::try_from(since_epoch.as_millis()).unwrap_or(0))
+    crate::clock::today()
 }
 
 /// "Today", "Tomorrow", "Yesterday" or "Oct 31" (with the year when it isn't this year), then the time if set.

@@ -5,7 +5,7 @@
 //! kanban with `TicketDetach` and put back into a column with `TicketAttach`; both keep all its data. Its edits
 //! use the same `TicketUpdate` as a ticket in a kanban.
 
-use super::{check_date, error, kind_command, kind_mut, move_to, wrong_kind};
+use super::{check_date, check_format, error, is_date_time, is_time, kind_command, kind_mut, move_to, wrong_kind};
 use crate::color::ColorRef;
 use crate::command::{CommandError, Outcome};
 use crate::ids::{ColumnId, LabelId, PersonId, TicketId, next_part_id};
@@ -59,10 +59,19 @@ pub struct Ticket {
     /// `YYYY-MM-DD`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub due_date: Option<String>,
+    /// `HH:MM`, with a due date (DR8.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due_time: Option<String>,
+    /// `YYYY-MM-DDTHH:MM`, local time (DR8.2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reminder: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub assignees: Vec<PersonId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<ColorRef>,
+    /// The to-do task this ticket is shared with (DR8.6, `task_link`). Edits on either side copy to the other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<crate::tasks::TodoTaskAt>,
 }
 
 impl Kanban {
@@ -78,7 +87,7 @@ impl Kanban {
         }
         for index in 0..self.tickets.len() {
             let ticket = &self.tickets[index];
-            check_date("due_date", &Some(ticket.due_date.clone()))?;
+            ticket.check()?;
             let column = if has_column_ids {
                 positions.iter().position(|id| *id == ticket.column)
             } else {
@@ -240,6 +249,12 @@ pub struct KanbanTicketUpdate {
     /// `YYYY-MM-DD`. `null` removes it.
     #[serde(default, deserialize_with = "patch::clearable", skip_serializing_if = "Option::is_none")]
     pub due_date: Option<Option<String>>,
+    /// `HH:MM`. `null` removes it.
+    #[serde(default, deserialize_with = "patch::clearable", skip_serializing_if = "Option::is_none")]
+    pub due_time: Option<Option<String>>,
+    /// `YYYY-MM-DDTHH:MM`. `null` removes it. The app offers 09:00 on the due day or the day before (DR8.2).
+    #[serde(default, deserialize_with = "patch::clearable", skip_serializing_if = "Option::is_none")]
+    pub reminder: Option<Option<String>>,
     /// Replaces the assignees (person ids from `board_read`'s `people`).
     #[serde(default)]
     pub assignees: Option<Vec<PersonId>>,
@@ -298,7 +313,9 @@ pub struct KanbanTicketAttach {
 impl Ticket {
     /// Checks a new ticket card's data.
     pub(super) fn check(&self) -> Result<(), CommandError> {
-        check_date("due_date", &Some(self.due_date.clone()))
+        check_date("due_date", &Some(self.due_date.clone()))?;
+        check_format("due_time", &Some(self.due_time.clone()), is_time, "HH:MM")?;
+        check_format("reminder", &Some(self.reminder.clone()), is_date_time, "YYYY-MM-DDTHH:MM")
     }
 }
 
@@ -403,6 +420,8 @@ fn add_ticket(kanban: &mut Kanban, add: &KanbanTicketAdd) -> Result<Outcome, Com
 /// Edits a ticket of a kanban, or the ticket of a ticket card.
 fn update_ticket(doc: &mut Document, update: &KanbanTicketUpdate) -> Result<Outcome, CommandError> {
     check_date("due_date", &update.due_date)?;
+    check_format("due_time", &update.due_time, is_time, "HH:MM")?;
+    check_format("reminder", &update.reminder, is_date_time, "YYYY-MM-DDTHH:MM")?;
     let ticket = match kind_mut(doc, update.item)? {
         ItemKind::Kanban(kanban) => {
             let index = kanban.ticket_index(update.ticket)?;
@@ -415,6 +434,8 @@ fn update_ticket(doc: &mut Document, update: &KanbanTicketUpdate) -> Result<Outc
     patch::set(&mut ticket.description, &update.description);
     patch::set(&mut ticket.labels, &update.labels);
     patch::set(&mut ticket.due_date, &update.due_date);
+    patch::set(&mut ticket.due_time, &update.due_time);
+    patch::set(&mut ticket.reminder, &update.reminder);
     patch::set(&mut ticket.assignees, &update.assignees);
     patch::set(&mut ticket.color, &update.color);
     Ok(Outcome::default())

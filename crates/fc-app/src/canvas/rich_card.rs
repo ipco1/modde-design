@@ -250,7 +250,7 @@ fn follow_link(app: &mut FrankApp, ctx: &egui::Context, link: &LinkTarget) {
 }
 
 /// Selects `item` on the open board and moves the camera so it is in the middle, at the same zoom.
-fn center_on_item(app: &mut FrankApp, item: Id) {
+pub fn center_on_item(app: &mut FrankApp, item: Id) {
     let Some(found) = app.doc.item(item) else { return };
     let center = app.doc.transform_at(found, app.time).pos;
     app.sel.set(item);

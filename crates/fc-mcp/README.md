@@ -118,7 +118,11 @@ It takes the same `mcpServers` block. Live mode needs Unix sockets, so on Window
 | `link_create`, `link_update`, `link_delete` | Connect tool, link label, delete a link |
 | `line_create`, `link_style` | Line tool with free ends; line style, routing, width, colour, arrowheads, anchors |
 | `key_set`, `key_remove` | Motion keyframes (the Motion UI is parked) |
-| `people_add`, `people_rename` | "Add a person…" under a task's or ticket's assignees; renaming someone (the people list is local until accounts exist) |
+| `people_add`, `people_rename` | Renaming someone, or adding a name without assigning it; renaming someone (the people list is local until accounts exist) |
+| `task_list` | My tasks and the calendar (DR8.4, DR8.5): to-do tasks and kanban tickets assigned to the user (or `everyone`), across projects, grouped by date (`overdue`, `today`, `this_week`, `later`, `no_date`, `earlier`), with `from`/`to` for a month or week; `today` defaults to the answering machine's local date |
+| `task_update` | A row of My tasks or a pill of the calendar: done, due date and time, reminder, assignees, `state` (kanban column) of a to-do task or a ticket (`task: {"kind": "todo", ...}` or `{"kind": "ticket", ...}`); done moves a ticket to its kanban's last column |
+| `task_assign_new` | "Assign someone new…" under a task's or ticket's assignees: adds the person and assigns them in one step (DR8.3) |
+| `task_link`, `task_unlink` | "Share with <kanban>" / "Stop sharing" in a to-do task's menu (DR8.6): the task and its new ticket copy each other's edits; the task's state is the ticket's column |
 | `project_update` | Project details dialog or the new project dialog: description, cover, status; the status menu; dragging a project to another kanban column on the dashboard |
 | `project_duplicate` | "Duplicate project" in a project's menu (dashboard or sidebar): boards, items, colours, fonts and labels with fresh ids, no comment cards, no history |
 | `project_list` | Open the projects dashboard (Ctrl+Shift+H): every project with status, cover, owner, last change and counts, filtered by status and sorted like the table |

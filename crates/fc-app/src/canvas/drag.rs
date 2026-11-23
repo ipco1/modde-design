@@ -66,7 +66,7 @@ pub enum Drag {
     Marquee { start: V2, additive: bool },
     /// A freehand selection area (world points), closed back to its first point.
     Lasso { points: Vec<V2>, is_additive: bool },
-    Resize { id: Id, corner: V2, original: Transform, original_kind: ItemKind },
+    Resize { id: Id, corner: V2, original: Transform, original_kind: Box<ItemKind> },
     /// Scaling a multi-selection from `anchor`, the corner opposite the grabbed one; `grabbed` is where the pointer
     /// pressed and `applied` the scale sent so far, relative to the size when the drag began.
     Scale { items: Vec<Id>, anchor: V2, grabbed: V2, applied: f32 },
@@ -224,7 +224,7 @@ fn handle_drag(app: &FrankApp, screen: Pos2, rect: Rect) -> Option<Drag> {
         let signs = [v2(-1.0, -1.0), v2(1.0, -1.0), v2(1.0, 1.0), v2(-1.0, 1.0)];
         for (corner, sign) in handles.corners.iter().zip(signs) {
             if is_near(*corner) {
-                return Some(Drag::Resize { id, corner: sign, original: transform, original_kind: item.kind.clone() });
+                return Some(Drag::Resize { id, corner: sign, original: transform, original_kind: Box::new(item.kind.clone()) });
             }
         }
     }

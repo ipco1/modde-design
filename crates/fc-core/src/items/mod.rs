@@ -375,6 +375,7 @@ fn placed_items(cmd: &Command) -> Option<(BoardId, Vec<Id>)> {
         | C::File(_)
         | C::Swatch(_)
         | C::Font(_)
+        | C::Task(_)
         | C::Todo(_)
         | C::Table(_)
         | C::Kanban(_)

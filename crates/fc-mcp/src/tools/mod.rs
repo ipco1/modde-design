@@ -31,6 +31,7 @@ mod rich_text;
 mod search;
 mod swatch;
 mod table;
+mod task;
 mod todo;
 mod trash;
 mod versions;
@@ -114,6 +115,7 @@ pub fn tools() -> Vec<Tool> {
         organisation::tools(),
         trash::tools(),
         versions::tools(),
+        task::tools(),
     ];
     families.into_iter().flatten().collect()
 }
@@ -176,6 +178,7 @@ pub fn tool_name(c: &Command) -> &'static str {
         Command::Reaction(c) => organisation::reaction_tool_name(c),
         Command::Favourite(c) => organisation::favourite_tool_name(c),
         Command::Trash(c) => trash::tool_name(c),
+        Command::Task(c) => task::tool_name(c),
     }
 }
 

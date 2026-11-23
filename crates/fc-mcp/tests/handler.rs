@@ -75,6 +75,7 @@ const ALL_TOOLS: &[&str] = &[
     // Undo per author and the version history.
     "history_list", "history_transaction_undo",
     "version_list", "version_save", "version_compare", "version_restore", "version_delete",
+    "task_update", "task_assign_new", "task_link", "task_unlink", "task_list",
 ];
 
 struct T {

@@ -30,6 +30,7 @@ use crate::kinds::{
 use crate::link::{self, Anchor, Arrowhead, Endpoint, LineStyle, Link, LinkCommand, Routing};
 use crate::kinds::swatch::SwatchCreate;
 use crate::people::PeopleCommand;
+use crate::tasks::TaskCommand;
 use crate::math::{V2, v2};
 use crate::model::{Document, Id, ItemKind, PathPoint, Rgba};
 use crate::motion::{Ease, Prop};
@@ -109,6 +110,7 @@ pub enum Command {
     Reaction(crate::reactions::ReactionCommand),
     Favourite(crate::favourites::FavouriteCommand),
     Trash(TrashCommand),
+    Task(TaskCommand),
 }
 
 // ------------------------------------------------------------------ boards
@@ -559,6 +561,7 @@ impl Command {
             Reaction(c) => c.board(),
             Favourite(_) => return None,
             Trash(c) => return c.board(),
+            Task(c) => c.board(),
         })
     }
 
@@ -596,6 +599,7 @@ impl Command {
             ItemDescribe(c) => vec![c.item],
             Label(c) => c.edited_items(),
             Tray(c) => c.items().to_vec(),
+            Task(c) => vec![c.item()],
             ProjectCreate(_) | BoardCreate(_) | BoardRename(_) | BoardDelete(_) | BoardMove(_) | ItemCreate(_)
             | PathCreate(_) | ItemsDuplicate(_) | ItemsDelete(_) | ItemsReorder(_) | LinkCreate(_) | LinkUpdate(_)
             | LinkDelete(_) | Project(_) | Board(_) | LineCreate(_) | LinkStyle(_) | ImageStackCreate(_)
@@ -623,6 +627,7 @@ pub fn apply(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<Outcome
     check_references(ws, cmd)?;
     items::check_unlocked(ws, cmd)?;
     let outcome = apply_unstamped(ws, cmd, stamp)?;
+    crate::tasks::sync_after(ws, cmd, &outcome, stamp);
     items::propagate_synced(ws, cmd, stamp);
     stamp_changes(ws, cmd, &outcome, stamp);
     Ok(outcome)
@@ -646,6 +651,7 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
         C::Reaction(reaction) => crate::reactions::apply(ws, reaction),
         C::Favourite(favourite) => crate::favourites::apply(ws, favourite),
         C::Trash(trash) => crate::trash::apply(ws, trash, stamp),
+        C::Task(task) => crate::tasks::apply(ws, task, stamp),
         C::BoardCreate(c) => board_create(ws, c),
         C::BoardRename(c) => {
             board(ws, c.board)?;
@@ -955,7 +961,8 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
         | C::Tray(_)
         | C::Reaction(_)
         | C::Favourite(_)
-        | C::Trash(_) => {
+        | C::Trash(_)
+        | C::Task(_) => {
             unreachable!("workspace-level command")
         }
     }
