@@ -113,6 +113,8 @@ pub enum Icon {
     // Organisation (DR7.3, DR7.4).
     Tag,
     Tray,
+    // History and trash (DR11).
+    ClockCounterClockwise,
 }
 
 macro_rules! icon_table {
@@ -230,6 +232,7 @@ icon_table! {
     ArrowSquareOut => "arrow-square-out",
     Tag => "tag",
     Tray => "tray",
+    ClockCounterClockwise => "clock-counter-clockwise",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).

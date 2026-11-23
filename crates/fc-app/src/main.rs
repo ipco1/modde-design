@@ -28,6 +28,8 @@ mod swatch_font;
 mod theme;
 mod tool;
 mod toolbar;
+mod trash;
+mod versions;
 mod web;
 
 use eframe::egui;

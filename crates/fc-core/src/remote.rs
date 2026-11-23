@@ -33,6 +33,20 @@ pub enum Request {
     Checkpoint,
     Undo,
     Redo,
+    /// Undoes `client`'s own last turn (`history_undo`); answers a `journal::UndoReport`.
+    UndoOwn { client: String },
+    /// Redoes what `client` undid last (`history_redo`); answers a `journal::UndoReport`.
+    RedoOwn { client: String },
+    /// Undoes one transaction by id, whoever made it (`history_transaction_undo`, the history panel). `client` asks.
+    UndoTransaction { transaction: crate::ids::TransactionId, client: String },
+    /// `Journal::history` of the app (`history_list`).
+    History,
+    /// Saves the app's workspace as a named version (`version_save`); answers a `versions::VersionInfo`.
+    VersionSave { name: String, client: String },
+    /// `versions::compare` of a version with the app's workspace (`version_compare`).
+    VersionCompare { args: crate::versions::VersionCompare },
+    /// Restores a version in the app, in the agent's turn (`version_restore`).
+    VersionRestore { args: crate::versions::VersionRestore, agent: AgentTurn },
     /// `query::workspace_tree` of the live workspace.
     Tree,
     /// `query::board_read`.
@@ -43,6 +57,8 @@ pub enum Request {
     SearchItems { args: Box<crate::search::SearchArgs> },
     /// `project_dashboard::project_list` (the projects dashboard).
     ProjectList { args: crate::project_dashboard::ProjectListArgs },
+    /// `trash::list` (the trash window).
+    TrashList { args: crate::trash::TrashListArgs },
     /// Things only a running app has: what's on screen, selection, camera.
     View { view: ViewCommand },
     /// Current board, selection, zoom.

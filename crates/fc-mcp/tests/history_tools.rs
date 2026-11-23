@@ -1,0 +1,84 @@
+//! The history and version tools (`history_list`, `history_transaction_undo`, `version_*`), called over MCP with the
+//! result checked in the saved project. Their rules are tested in fc-core (`journal/tests.rs`, `versions/tests.rs`).
+
+mod common;
+
+use common::Session;
+use serde_json::json;
+
+#[test]
+fn history_list_shows_the_turns_and_history_transaction_undo_reverts_one() {
+    let mut session = Session::new();
+    let board = session.project();
+    session.create(board, json!({ "Note": { "text": "first turn" } }));
+    session.ok("history_checkpoint", json!({}));
+    let second = session.create(board, json!({ "Note": { "text": "second turn" } }));
+    session.ok("history_checkpoint", json!({}));
+
+    let rows = session.ok("history_list", json!({}))["result"].clone();
+    assert_eq!(rows[0]["author"], json!({ "type": "agent", "client": "kiro" }));
+    assert_eq!(rows[0]["commands"][0], json!({ "name": "item_create", "count": 1 }));
+    let older_turn = rows[1]["transaction"].clone();
+
+    let report = session.ok("history_transaction_undo", json!({ "transaction": older_turn }));
+    assert!(report["reverted"].as_u64().unwrap() > 0, "{report}");
+    assert_eq!(session.item_count(board), 1);
+    assert!(matches!(session.item(board, second).kind, fc_core::ItemKind::Note { .. }));
+    let error = session.fail("history_transaction_undo", json!({ "transaction": 424_242 }));
+    assert!(error.contains("isn't in the history"), "{error}");
+}
+
+#[test]
+fn a_saved_version_compares_with_now_and_restores_a_deleted_item() {
+    let mut session = Session::new();
+    let board = session.project();
+    let note = session.create(board, json!({ "Note": { "text": "keep me" } }));
+    let saved = session.ok("version_save", json!({ "name": "Before cleanup" }));
+    assert_eq!(saved["name"], "Before cleanup");
+    let version = saved["id"].clone();
+    let listed = session.ok("version_list", json!({}))["result"].clone();
+    assert_eq!(listed[0]["id"], version);
+
+    session.ok("items_delete", json!({ "board": board, "items": [note] }));
+    let diff = session.ok("version_compare", json!({ "version": version, "project": board }));
+    assert_eq!(diff["items_removed"][0]["item"], json!(note));
+
+    session.ok("version_restore", json!({ "version": version, "board": board, "item": note }));
+    assert!(matches!(session.item(board, note).kind, fc_core::ItemKind::Note { text } if text == "keep me"));
+    let reasons: Vec<String> = session.ok("version_list", json!({}))["result"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|version| version["reason"]["type"].as_str().unwrap().to_owned())
+        .collect();
+    assert!(reasons.contains(&"before_restore".to_owned()), "{reasons:?}");
+
+    let error = session.fail("version_restore", json!({ "version": version, "board": board }));
+    assert!(error.contains("either"), "{error}");
+    session.ok("version_delete", json!({ "version": version }));
+    assert!(session.fail("version_compare", json!({ "version": version })).contains("does not exist"));
+}
+
+#[test]
+fn restoring_a_project_brings_it_back_after_a_delete() {
+    let mut session = Session::new();
+    let board = session.project();
+    session.create(board, json!({ "Note": { "text": "bones" } }));
+    let version = session.ok("version_save", json!({ "name": "Start" }))["id"].clone();
+    session.ok("board_delete", json!({ "board": board }));
+    session.ok("version_restore", json!({ "version": version, "project": board }));
+    assert_eq!(session.item_count(board), 1);
+}
+
+#[test]
+fn a_big_agent_turn_saves_a_version_of_the_project_before_it() {
+    let mut session = Session::new();
+    let board = session.project();
+    for index in 0..fc_core::versions::BIG_TURN_OPERATIONS {
+        session.create(board, json!({ "Note": { "text": format!("note {index}") } }));
+    }
+    let listed = session.ok("version_list", json!({}))["result"].clone();
+    assert_eq!(listed.as_array().unwrap().len(), 1, "{listed}");
+    assert_eq!(listed[0]["reason"], json!({ "type": "before_agent_turn", "client": "kiro" }));
+    assert_eq!(listed[0]["item_count"], 0, "the project as it was before the turn");
+}

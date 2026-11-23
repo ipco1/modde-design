@@ -37,6 +37,9 @@ pub struct ProjectInfo {
     /// `#word` in rich text shows as a tag (DR6.10). Off by default, so `#` stays plain text.
     #[serde(default, skip_serializing_if = "is_false")]
     pub uses_hashtags: bool,
+    /// Days a deleted thing stays in the trash before it goes for good (DR11.4.6). `None` = 30.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trash_retention_days: Option<u32>,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -172,6 +175,9 @@ pub struct ProjectUpdate {
     /// Show `#word` in rich text as a tag (project settings, DR6.10).
     #[serde(default)]
     pub uses_hashtags: Option<bool>,
+    /// Days deleted things stay in the project's trash, 1–3650 (the trash window's "Keep for"). Default 30.
+    #[serde(default)]
+    pub trash_retention_days: Option<u32>,
 }
 
 /// Adds a colour to a project (colour picker "add to project colours", creating a swatch).
@@ -260,6 +266,7 @@ fn project_duplicate(ws: &mut Workspace, duplicate: &ProjectDuplicate) -> Result
 }
 
 fn project_update(ws: &mut Workspace, update: &ProjectUpdate) -> Result<Outcome, CommandError> {
+    crate::trash::check_retention(update.trash_retention_days)?;
     let is_project = ws.projects.contains(&update.project);
     let info = ws.project_info_mut(update.project).filter(|_| is_project);
     let Some(info) = info else {
@@ -269,6 +276,9 @@ fn project_update(ws: &mut Workspace, update: &ProjectUpdate) -> Result<Outcome,
     patch::set(&mut info.cover, &update.cover);
     patch::set(&mut info.status, &update.status);
     patch::set(&mut info.uses_hashtags, &update.uses_hashtags);
+    if let Some(days) = update.trash_retention_days {
+        info.trash_retention_days = Some(days);
+    }
     Ok(Outcome::default())
 }
 

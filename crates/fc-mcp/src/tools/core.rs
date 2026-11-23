@@ -5,6 +5,16 @@ use crate::media::MediaImport;
 use fc_core::command as cmd;
 use fc_core::query::{self, BoardReadArgs, BoardSearchArgs, TreeArgs};
 use fc_core::remote::{BoardOpen, Request, SelectionSet, ViewCommand, ViewSet};
+use schemars::JsonSchema;
+use serde::Deserialize;
+
+/// Undoes one transaction by id from `history_list` (History panel, "Undo" on a row): an agent's whole turn even
+/// after the user edited since, or one of the user's gestures. What someone changed since stays and is listed under
+/// `kept`. The redo is yours (history_redo).
+#[derive(Deserialize, JsonSchema)]
+struct TransactionUndo {
+    transaction: fc_core::ids::TransactionId,
+}
 
 /// A live-only tool sending `ViewCommand::$variant`.
 macro_rules! view_tool {
@@ -84,9 +94,11 @@ pub(super) fn tools() -> Vec<Tool> {
         Tool {
             name: "history_undo",
             desc: Desc::Hand(
-                "Undoes the last transaction (Ctrl+Z): one user gesture, or one whole agent turn. With the app running \
-                 this is the app's undo; otherwise it undoes changes made through this server since it last loaded the \
-                 project.",
+                "Undoes your own last turn: everything you changed in it, as one step. It never reverts the user's \
+                 edits: what someone changed since stays, listed under `kept`. To undo another transaction (the \
+                 user's, or an older turn), use history_list and history_transaction_undo. With the app running this \
+                 is the app's history; otherwise it holds the changes made through this server since it last loaded \
+                 the project.",
             ),
             schema: || schemars::schema_for!(NoArgs),
             run: |s, args| {
@@ -96,11 +108,33 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "history_redo",
-            desc: Desc::Hand("Redoes the last undone transaction (Ctrl+Shift+Z)."),
+            desc: Desc::Hand("Redoes what you undid last (your own history_undo or history_transaction_undo)."),
             schema: || schemars::schema_for!(NoArgs),
             run: |s, args| {
                 parse::<NoArgs>(args)?;
                 s.history(true)
+            },
+        },
+        Tool {
+            name: "history_list",
+            desc: Desc::Hand(
+                "Lists the recent transactions, newest first, like the History panel: who made each one (the user or \
+                 an agent), when, how many operations and which commands. Undone ones wait for a redo; the open one \
+                 may still grow.",
+            ),
+            schema: || schemars::schema_for!(NoArgs),
+            run: |s, args| {
+                parse::<NoArgs>(args)?;
+                s.history_list()
+            },
+        },
+        Tool {
+            name: "history_transaction_undo",
+            desc: Desc::Schema("Undoes one transaction by id."),
+            schema: || schemars::schema_for!(TransactionUndo),
+            run: |s, args| {
+                let args = parse::<TransactionUndo>(args)?;
+                s.undo_transaction(args.transaction)
             },
         },
         Tool {

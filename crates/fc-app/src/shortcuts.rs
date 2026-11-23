@@ -85,6 +85,7 @@ const AREAS: &[&[Binding]] = &[
     boards::BINDINGS,
     dashboard::BINDINGS,
     crate::search::BINDINGS,
+    crate::versions::BINDINGS,
 ];
 
 /// The shortcut `key` with the platform's command key (Ctrl, or ⌘ on a Mac).

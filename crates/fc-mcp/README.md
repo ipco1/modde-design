@@ -152,8 +152,11 @@ It takes the same `mcpServers` block. Live mode needs Unix sockets, so on Window
 | `search` | The search box (Ctrl+K): board names and every item's words (notes, pages, tasks, cells, tickets, captions, comments, labels, image descriptions), with kind, label, person, date, project and board filters, sort by relevance, last seen or last changed; each hit has the board path, a snippet with byte ranges of the matches and its `fc://item/…` link, and the results the search's `fc://search?…` link. Empty: the recents. With `board`: find in the board (Ctrl+F). Live mode answers from the app's index |
 | `item_describe` | Item menu "Describe for search…": what an image shows, in words and tags, so search finds it by content (DR12.3; look at the image with `image_info`'s path first). `search` with `is_described: false` lists the images still to describe |
 | `search_open` | Open the search box with a search, like pasting a search link (live only) |
-| `history_undo`, `history_redo` | Ctrl+Z, Ctrl+Shift+Z (one transaction per step) |
+| `history_undo`, `history_redo` | The agent's own Ctrl+Z, Ctrl+Shift+Z: its last turn (never the user's edits) |
+| `history_list`, `history_transaction_undo` | History window, Changes tab: the recent transactions, and Undo on one of them (an agent turn after later user edits; what changed since is kept and listed) |
 | `history_checkpoint` | Ends the agent's turn (see below) |
+| `trash_list`, `trash_restore`, `trash_delete`, `trash_empty` | Trash window: what was deleted and where it was, Restore, Delete forever, Empty trash (deletes always go to the trash; retention is `project_update`'s `trash_retention_days`) |
+| `version_list`, `version_save`, `version_compare`, `version_restore`, `version_delete` | History window, Versions tab: named and automatic versions of the project folder (`.history/`), what changed since, restore a project or one item |
 | `media_import` | Drop, paste or pick images, GIFs and videos (paths, base64 or web URLs; at a point or into a wall) |
 | `file_import` | Drop, paste or pick any files: file cards (type icon, name, size), audio cards for sounds, media cards for images and videos; with `item`, "Choose file…" into a file card or "Choose sound…" / "Choose cover…" on an audio card |
 | `file_export` | "Save a copy…" of a file card's file, an audio card's sound or a media card's original (never overwrites) |
@@ -194,8 +197,12 @@ Every change through `fc-mcp` is the agent's. It is stamped `{"type": "agent", "
 `created` and `edited`, boards in `created` and `changed`, comments in `posted`. A comment can only be edited or
 deleted by its author, so an agent can't change what the user wrote.
 
-The changes of one agent turn form one transaction, so `history_undo` (or Ctrl+Z in the app) takes back the whole
-turn at once, even if it created 50 items. MCP has no "turn" message, so the server decides:
+The changes of one agent turn form one transaction, so `history_undo` takes back the whole turn at once, even if it
+created 50 items. Undo is per author: the agent's `history_undo` undoes its own turns and the user's Ctrl+Z the
+user's own gestures. Any one transaction undoes with `history_transaction_undo` (the History window's Undo, or
+Ctrl+Alt+Z for the newest agent turn), even after later changes by someone else: what nobody changed since is
+reverted, and the rest comes back in the report's `kept`. A turn of 20+ operations or with a delete saves a version of
+the project as it was before the turn. MCP has no "turn" message, so the server decides:
 
 - **`history_checkpoint`** ends the turn now. Agents should call it when they finish a request.
 - **An idle gap** of 60 s without a change ends the turn too (`TURN_IDLE` in `src/lib.rs`), for agents that never
@@ -212,7 +219,8 @@ them; `history_checkpoint` sends `Request::Checkpoint`. Offline, the server's ow
 The server decides the mode on every call:
 
 - **Live**: the app is running and listens on `<project>/.frankencanvas.sock`. The call is forwarded as a
-  `fc_core::remote::Request` (Apply, Undo/Redo, Tree/Read/Search, View, Status). The app applies it on its next
+  `fc_core::remote::Request` (Apply, UndoOwn/RedoOwn/UndoTransaction/History, Tree/Read/Search, TrashList,
+  VersionSave/VersionCompare/VersionRestore, View, Status). The app applies it on its next
   frame, as one undo step, so the user watches the agent work. `media_import` copies the files into the shared
   assets folder itself and then sends one Apply per card.
 - **Offline**: there is no socket, or the connection is refused, or `--offline` is set. The server edits the

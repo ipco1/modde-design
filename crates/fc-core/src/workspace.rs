@@ -28,6 +28,7 @@ static EMPTY_PROJECT_INFO: ProjectInfo = ProjectInfo {
     fonts: Vec::new(),
     labels: Vec::new(),
     uses_hashtags: false,
+    trash_retention_days: None,
 };
 
 /// Size of the card that represents a child board on its parent's canvas.
@@ -94,6 +95,9 @@ pub struct Workspace {
     /// Boards and items in the quick list (DR7.7, `favourites.rs`), oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub favourites: Vec<crate::favourites::FavouriteTarget>,
+    /// What was deleted, oldest first, with where it was (DR11.4, `trash.rs`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trash: Vec<crate::trash::TrashEntry>,
 }
 
 fn ws_version() -> u32 {
@@ -109,6 +113,7 @@ impl Default for Workspace {
             next_id: 1,
             people: default_people(),
             favourites: Vec::new(),
+            trash: Vec::new(),
         }
     }
 }

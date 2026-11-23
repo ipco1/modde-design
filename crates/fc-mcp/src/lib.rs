@@ -326,16 +326,57 @@ impl Server {
         self.live(req).unwrap_or_else(|| Err(NOT_RUNNING.into()))
     }
 
+    /// `history_undo` / `history_redo`: this agent's own last turn. Answers a `journal::UndoReport`.
     pub(crate) fn history(&mut self, redo: bool) -> Result<Value, String> {
         // Undo closes the turn, so changes after it are a new undo step.
         self.turns.end();
-        let req = if redo { Request::Redo } else { Request::Undo };
+        let client = self.client.clone();
+        let req = if redo { Request::RedoOwn { client } } else { Request::UndoOwn { client } };
         if let Some(r) = self.live(&req) {
-            // The app answers `null`; keep the result an object.
+            // An app that answers `null`; keep the result an object.
             return r.map(|v| if v.is_null() { json!({}) } else { v });
         }
-        let changed = self.store.step(redo)?;
-        Ok(json!({ "changed": changed }))
+        let report = self.store.step(redo, &self.author())?;
+        tools::to_json(report)
+    }
+
+    /// `history_transaction_undo`: undoes one transaction by id, whoever made it.
+    pub(crate) fn undo_transaction(&mut self, transaction: fc_core::ids::TransactionId) -> Result<Value, String> {
+        self.turns.end();
+        let req = Request::UndoTransaction { transaction, client: self.client.clone() };
+        if let Some(r) = self.live(&req) {
+            return r;
+        }
+        let report = self.store.undo_transaction(transaction, &self.author())?;
+        tools::to_json(report)
+    }
+
+    /// `history_list`: the app's history when it runs, else the turns of this server since it loaded the project.
+    pub(crate) fn history_list(&mut self) -> Result<Value, String> {
+        if let Some(r) = self.live(&Request::History) {
+            return r;
+        }
+        tools::to_json(self.store.history()?)
+    }
+
+    /// `version_save`: the app's workspace when it runs, else the project on disk.
+    pub(crate) fn version_save(&mut self, name: &str) -> Result<Value, String> {
+        if let Some(r) = self.live(&Request::VersionSave { name: name.to_owned(), client: self.client.clone() }) {
+            return r;
+        }
+        tools::to_json(self.store.version_save(name, &Stamp::now(self.author()))?)
+    }
+
+    /// `version_restore`, as a change of this agent's current turn.
+    pub(crate) fn version_restore(&mut self, restore: fc_core::versions::VersionRestore) -> Result<Value, String> {
+        let turn = self.agent_turn();
+        let request = Request::VersionRestore { args: restore.clone(), agent: turn.clone() };
+        if let Some(r) = self.live(&request) {
+            return r;
+        }
+        let key = TransactionKey::AgentTurn { turn: turn.turn };
+        self.store.version_restore(&restore, &Stamp::now(self.author()), key)?;
+        Ok(json!({}))
     }
 
     /// The canvas of `board` and whether it came from the live app.

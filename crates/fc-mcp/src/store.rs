@@ -5,8 +5,11 @@
 //! [`Journal`]: each call is recorded, and the calls of one agent turn undo together. The journal's
 //! undo history is reset whenever the file changed behind our back.
 
+use fc_core::author::Author;
 use fc_core::command::{Command, Outcome};
-use fc_core::journal::{Journal, TransactionKey};
+use fc_core::ids::TransactionId;
+use fc_core::journal::{HistoryRow, Journal, TransactionKey, UndoReport};
+use fc_core::versions::{self, VersionInfo, VersionReason, VersionRestore};
 use fc_core::{Stamp, Workspace, project};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
@@ -31,6 +34,8 @@ struct Cached {
     ws: Workspace,
     journal: Journal,
     stamp: Option<FileStamp>,
+    /// The agent turn a version was saved before, so a big turn gets one version, not one per call.
+    snapshot_taken_for: Option<TransactionId>,
 }
 
 pub struct Store {
@@ -52,7 +57,7 @@ impl Store {
             if self.cache.is_some() {
                 eprintln!("fc-mcp: workspace.json changed on disk; reloaded it and cleared undo history");
             }
-            self.cache = Some(Cached { journal: Journal::new(&ws), ws, stamp: now });
+            self.cache = Some(Cached { journal: Journal::new(&ws), ws, stamp: now, snapshot_taken_for: None });
         }
         Ok(self.cache.as_mut().expect("just set"))
     }
@@ -69,6 +74,7 @@ impl Store {
         let c = self.sync()?;
         let before = c.ws.clone();
         let outcomes = c.journal.apply_all(&mut c.ws, cmds, by, key).map_err(|e| e.to_string())?;
+        Store::snapshot_before_big_turn(&root, c, by);
         if let Err(e) = project::save(&root, &c.ws) {
             // Keep the cache, the journal and the file in agreement: drop the unsaved change.
             c.ws = before;
@@ -86,15 +92,81 @@ impl Store {
         Ok(())
     }
 
-    /// Undo (`redo == false`) or redo. Returns whether anything changed.
-    pub fn step(&mut self, redo: bool) -> Result<bool, String> {
+    /// Undo (`redo == false`) or redo of `author`'s own last transaction. The report says what changed back and
+    /// what was kept because someone changed it since.
+    pub fn step(&mut self, redo: bool, author: &Author) -> Result<UndoReport, String> {
+        self.change_history(|ws, journal| {
+            let report = if redo { journal.redo_own(ws, author) } else { journal.undo_own(ws, author) };
+            Ok(report)
+        })
+    }
+
+    /// Undoes one transaction by id, whoever made it.
+    pub fn undo_transaction(&mut self, transaction: TransactionId, by: &Author) -> Result<UndoReport, String> {
+        self.change_history(|ws, journal| journal.undo_transaction(ws, transaction, by).map_err(|e| e.to_string()))
+    }
+
+    /// The transactions this server recorded since it last loaded the project, newest first.
+    pub fn history(&mut self) -> Result<Vec<HistoryRow>, String> {
+        let c = self.sync()?;
+        Ok(c.journal.history())
+    }
+
+    /// Saves the project as a named version.
+    pub fn version_save(&mut self, name: &str, by: &Stamp) -> Result<VersionInfo, String> {
+        let _lock = Lock::take(&self.root)?;
+        let root = self.root.clone();
+        let c = self.sync()?;
+        versions::save(&root, &c.ws, name, VersionReason::Named, by)
+    }
+
+    /// Restores a version in the transaction `key`, after saving the project as it is as an automatic version.
+    pub fn version_restore(&mut self, restore: &VersionRestore, by: &Stamp, key: TransactionKey) -> Result<(), String> {
+        let version = versions::load(&self.root, restore.version)?;
+        let root = self.root.clone();
+        let _lock = Lock::take(&root)?;
+        let c = self.sync()?;
+        versions::save(&root, &c.ws, "", VersionReason::BeforeRestore, by)?;
+        let before = c.ws.clone();
+        let restored = |ws: &mut Workspace| versions::restore(ws, &version, restore);
+        c.journal.apply_change(&mut c.ws, versions::RESTORE_NAME, by, key, restored).map_err(|e| e.to_string())?;
+        if let Err(e) = project::save(&root, &c.ws) {
+            c.ws = before;
+            c.journal.reset(&c.ws);
+            return Err(e);
+        }
+        c.stamp = stamp(&root);
+        Ok(())
+    }
+
+    /// Saves the project as it was before the open agent turn when the turn is big (`versions::BIG_TURN_OPERATIONS`
+    /// or a delete), once per turn. Called with the lock held.
+    fn snapshot_before_big_turn(root: &Path, c: &mut Cached, by: &Stamp) {
+        let Some(open) = c.journal.open_transaction() else { return };
+        if c.snapshot_taken_for == Some(open) {
+            return;
+        }
+        let Some(client) = versions::wants_snapshot_before_turn(&c.journal) else { return };
+        c.snapshot_taken_for = Some(open);
+        let reason = VersionReason::BeforeAgentTurn { client };
+        // A failed snapshot must not fail the agent's change: say so in the log and go on.
+        if let Err(e) = versions::save(root, c.journal.before_open_transaction(), "", reason, by) {
+            eprintln!("fc-mcp: could not save a version before the turn: {e}");
+        }
+    }
+
+    /// Runs an undo-like change under the lock and saves it.
+    fn change_history(
+        &mut self,
+        change: impl FnOnce(&mut Workspace, &mut Journal) -> Result<UndoReport, String>,
+    ) -> Result<UndoReport, String> {
         let _lock = Lock::take(&self.root)?;
         let root = self.root.clone();
         let c = self.sync()?;
         let before = c.ws.clone();
-        let is_changed = if redo { c.journal.redo(&mut c.ws) } else { c.journal.undo(&mut c.ws) };
-        if !is_changed || c.ws == before {
-            return Ok(false);
+        let report = change(&mut c.ws, &mut c.journal)?;
+        if c.ws == before {
+            return Ok(report);
         }
         if let Err(e) = project::save(&root, &c.ws) {
             // Keep history and file in agreement: forget the steps rather than lie about them.
@@ -103,7 +175,7 @@ impl Store {
             return Err(e);
         }
         c.stamp = stamp(&root);
-        Ok(true)
+        Ok(report)
     }
 }
 
