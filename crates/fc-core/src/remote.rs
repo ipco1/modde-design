@@ -41,6 +41,8 @@ pub enum Request {
     Search { query: String },
     /// `project_dashboard::project_list` (the projects dashboard).
     ProjectList { args: crate::project_dashboard::ProjectListArgs },
+    /// `tasks::task_list` (My tasks and the calendar).
+    TaskList { args: crate::tasks::TaskListArgs },
     /// Things only a running app has: what's on screen, selection, camera.
     View { view: ViewCommand },
     /// Current board, selection, zoom.

@@ -24,3 +24,10 @@ emojis = "0.9"
 # winit's Wayland backend has no file drag & drop (0.30); we start on X11/XWayland when available.
 [target.'cfg(target_os = "linux")'.dependencies]
 winit = { version = "0.30", default-features = false, features = ["x11"] }
+# Task reminders as desktop notifications (DR8.2) over the session D-Bus. Already built for accesskit with these
+# features, so it adds no compile time.
+zbus = { version = "5", default-features = false, features = ["async-io"] }
+
+# The local time zone offset for due dates and reminders (`clock.rs`): `localtime_r`.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

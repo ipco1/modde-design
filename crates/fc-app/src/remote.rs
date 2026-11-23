@@ -141,6 +141,13 @@ fn handle(app: &mut FrankApp, req: Request) -> Response {
         },
         Request::Search { query } => Response::ok(query::board_search(&app.snapshot(), &query)),
         Request::ProjectList { args } => Response::ok(fc_core::project_dashboard::project_list(&app.snapshot(), &args)),
+        Request::TaskList { args } => {
+            let open = Some((app.current, &app.doc));
+            match fc_core::tasks::task_list(&app.ws, open, &args, &crate::clock::today()) {
+                Ok(list) => Response::ok(list),
+                Err(message) => Response::err(message),
+            }
+        }
         Request::View { view } => match view {
             ViewCommand::BoardOpen(c) => {
                 if app.ws.board(c.board).is_none() {

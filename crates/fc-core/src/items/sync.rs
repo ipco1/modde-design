@@ -198,7 +198,8 @@ fn changes_content(cmd: &Command) -> bool {
         // crop also sizes the card. ponytail: sync adjustments too if the owner wants them shared.
         | C::Image(_)
         | C::ImageStack(_)
-        | C::RichText(_) => true,
+        | C::RichText(_)
+        | C::Task(_) => true,
         C::ProjectCreate(_)
         | C::BoardCreate(_)
         | C::BoardRename(_)

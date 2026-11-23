@@ -1115,10 +1115,12 @@ dependencies = [
  "fc-core",
  "fc-net",
  "image",
+ "libc",
  "resvg",
  "rfd",
  "serde_json",
  "winit",
+ "zbus",
 ]
 
 [[package]]

@@ -5,6 +5,7 @@ mod boards;
 mod breadcrumb;
 mod canvas;
 mod clipboard;
+mod clock;
 mod color_picker;
 mod dashboard;
 mod demo;

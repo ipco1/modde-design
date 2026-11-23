@@ -64,6 +64,7 @@ const ALL_TOOLS: &[&str] = &[
     "page_read", "page_export", "page_open",
     // The people list (assignees, mentions).
     "people_add", "people_rename",
+    "task_update", "task_assign_new", "task_link", "task_unlink", "task_list",
 ];
 
 struct T {
