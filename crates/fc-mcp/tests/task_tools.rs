@@ -86,6 +86,7 @@ fn a_linked_task_follows_its_ticket_and_unlinking_stops_it() {
     let bats = json!({ "board": board, "item": todo, "task": 2 });
     let outcome = session.ok("task_link", json!({ "task": bats, "kanban": kanban_item }));
     let ticket = outcome["parts"][0].as_u64().unwrap();
+    assert_eq!(session.item_count(board), 2, "sharing adds a ticket to the kanban, not a card");
     let done = kanban(&session, board, kanban_item).columns[1].id.0;
     session.ok("kanban_ticket_move", json!({ "board": board, "item": kanban_item, "ticket": ticket, "column": done }));
     assert!(list(&session, board, todo).tasks[1].is_done, "the ticket's move ticked the task");

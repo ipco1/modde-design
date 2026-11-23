@@ -58,6 +58,10 @@ pub fn unix_ms_of_local(date_time: &str) -> Option<i64> {
 
 /// Seconds east of UTC of the local zone at `unix_seconds`.
 #[cfg(unix)]
+#[cfg_attr(
+    target_pointer_width = "64",
+    expect(clippy::useless_conversion, reason = "`tm_gmtoff` is a `c_long`: `i64` here, `i32` on 32-bit Unix")
+)]
 fn offset_seconds(unix_seconds: i64) -> i64 {
     // `time_t` is 64 bits on every platform the app ships for; a 32-bit one would wrap after 2038.
     let time = unix_seconds as libc::time_t;

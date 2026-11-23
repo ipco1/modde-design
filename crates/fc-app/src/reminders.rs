@@ -416,3 +416,96 @@ mod desktop {
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fc_core::author::Stamp;
+    use fc_core::command::{self, Command, ItemCreate};
+    use fc_core::{TransactionKey, v2};
+
+    const MINUTE_MS: i64 = 60_000;
+
+    /// A workspace with one to-do list holding the given tasks (JSON).
+    fn workspace_with_tasks(tasks: serde_json::Value) -> Workspace {
+        let mut ws = Workspace::default();
+        let board = ws.add_project("Manor");
+        let kind: ItemKind = serde_json::from_value(serde_json::json!({ "Todo": { "tasks": tasks } })).unwrap();
+        let create = ItemCreate { board, kind, pos: Some(v2(0.0, 0.0)), size: None, name: None, wall: None, index: None };
+        command::apply(&mut ws, &Command::ItemCreate(create), &Stamp::new(Author::User, 1)).unwrap();
+        ws
+    }
+
+    fn state_for(ws: &Workspace) -> RemindersState {
+        RemindersState { schedule: scan(ws, None).schedule, ..Default::default() }
+    }
+
+    #[test]
+    fn a_reminder_shows_once_when_its_time_comes() {
+        let ws = workspace_with_tasks(serde_json::json!([
+            { "text": "**Light** candles", "due_date": "2026-11-26", "reminder": "2026-11-26T09:00" },
+        ]));
+        let mut state = state_for(&ws);
+        let at = crate::clock::unix_ms_of_local("2026-11-26T09:00").unwrap();
+        fire_due(&mut state, at - MINUTE_MS, at - MINUTE_MS, "2026-11-26");
+        assert!(state.notices.is_empty(), "not yet");
+        fire_due(&mut state, at, at - MINUTE_MS, "2026-11-26");
+        assert_eq!(state.notices.len(), 1);
+        assert_eq!(state.notices[0].title, "Light candles");
+        assert_eq!(state.notices[0].kind, NoticeKind::Reminder { due: Some("Today".into()) });
+        fire_due(&mut state, at + MINUTE_MS, at - MINUTE_MS, "2026-11-26");
+        assert_eq!(state.notices.len(), 1, "a reminder shows once");
+    }
+
+    #[test]
+    fn a_reminder_missed_long_before_the_app_started_is_skipped() {
+        let ws = workspace_with_tasks(serde_json::json!([{ "text": "Old", "reminder": "2026-11-20T09:00" }]));
+        let mut state = state_for(&ws);
+        let at = crate::clock::unix_ms_of_local("2026-11-20T09:00").unwrap();
+        let started = at + CATCH_UP_MS + MINUTE_MS;
+        fire_due(&mut state, started, started, "2026-11-21");
+        assert!(state.notices.is_empty());
+        let mut state = state_for(&ws);
+        fire_due(&mut state, at + MINUTE_MS, at + MINUTE_MS, "2026-11-20");
+        assert_eq!(state.notices.len(), 1, "missed a minute before the start: shown");
+    }
+
+    #[test]
+    fn done_tasks_and_other_peoples_tasks_do_not_remind_the_user() {
+        let ws = workspace_with_tasks(serde_json::json!([
+            { "text": "Done", "is_done": true, "reminder": "2026-11-26T09:00" },
+            { "text": "Mine", "assignees": [0], "reminder": "2026-11-26T09:00" },
+            { "text": "Nobody's", "reminder": "2026-11-26T10:00" },
+        ]));
+        let texts: Vec<String> = scan(&ws, None).schedule.into_iter().map(|scheduled| scheduled.text).collect();
+        assert_eq!(texts, ["Mine", "Nobody's"]);
+    }
+
+    #[test]
+    fn a_task_an_agent_assigns_to_the_user_shows_a_notice() {
+        let dir = std::env::temp_dir().join(format!("fc-reminders-assign-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut app = FrankApp::new(Some(dir.clone()));
+        let board = app.current;
+        let kind: ItemKind = serde_json::from_value(serde_json::json!({ "Todo": { "tasks": [{ "text": "Dig" }] } })).unwrap();
+        let create = ItemCreate { board, kind, pos: Some(v2(0.0, 0.0)), size: None, name: None, wall: None, index: None };
+        let list = app.dispatch(Command::ItemCreate(create)).unwrap().items[0];
+        rescan(&mut app);
+        let task = fc_core::tasks::TaskRef::Todo(TodoTaskAt { board, item: list, task: fc_core::ids::TaskId(1) });
+        let update = fc_core::tasks::TaskUpdate {
+            assignees: Some(vec![PersonId::LOCAL]),
+            ..fc_core::tasks::TaskUpdate::new(task)
+        };
+        let agent = Author::Agent { client: "kiro".into() };
+        let command = Command::Task(fc_core::tasks::TaskCommand::Update(update));
+        app.dispatch_as(command, agent, TransactionKey::AgentTurn { turn: 1 }).unwrap();
+        rescan(&mut app);
+        let notices = &app.reminders_ui.notices;
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices[0].kind, NoticeKind::Assigned { by: "kiro".into() });
+        assert_eq!(notices[0].title, "Dig");
+        rescan(&mut app);
+        assert_eq!(app.reminders_ui.notices.len(), 1, "an assignment shows once");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

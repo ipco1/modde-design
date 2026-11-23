@@ -535,3 +535,107 @@ fn empty_state(ui: &mut Ui, state: &MyTasksState, actions: &mut Vec<Action>) {
     });
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fc_core::command::ItemCreate;
+    use fc_core::ids::PersonId;
+    use fc_core::tasks::TodoTaskAt;
+    use fc_core::{ItemKind, v2};
+
+    /// An app on a new project holding one to-do list with the given tasks (JSON).
+    fn app_with_tasks(name: &str, tasks: serde_json::Value) -> (FrankApp, BoardId, fc_core::Id, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("fc-my-tasks-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut app = FrankApp::new(Some(dir.clone()));
+        let create = Command::ProjectCreate(fc_core::command::ProjectCreate { name: "Manor".into() });
+        let board = app.dispatch(create).unwrap().boards[0];
+        let kind: ItemKind = serde_json::from_value(serde_json::json!({ "Todo": { "tasks": tasks } })).unwrap();
+        let create = ItemCreate { board, kind, pos: Some(v2(0.0, 0.0)), size: None, name: None, wall: None, index: None };
+        let list = app.dispatch(Command::ItemCreate(create)).unwrap().items[0];
+        (app, board, list, dir)
+    }
+
+    fn frame(ctx: &egui::Context, app: &mut FrankApp) {
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(1200.0, 800.0));
+        app.canvas.rect = screen;
+        let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+        let mut output = ctx.run_ui(input, |ui| show(app, ui.ctx()));
+        output.textures_delta.clear(); // no renderer in tests
+    }
+
+    fn listed(app: &FrankApp) -> Vec<String> {
+        let cached = app.my_tasks_ui.cache.as_ref().expect("read on the last frame");
+        cached.list.tasks.iter().map(|task| task.entry.title.clone()).collect()
+    }
+
+    #[test]
+    fn my_tasks_lists_the_users_tasks_and_ticking_one_takes_it_off_the_list() {
+        let tasks = serde_json::json!([{ "text": "Rent a hearse", "assignees": [0] }, { "text": "Not mine" }]);
+        let (mut app, board, list, dir) = app_with_tasks("list", tasks);
+        let ctx = egui::Context::default();
+        open(&mut app);
+        frame(&ctx, &mut app);
+        assert!(listed(&app).contains(&"Rent a hearse".to_owned()));
+        assert!(!listed(&app).contains(&"Not mine".to_owned()));
+
+        let task = TaskRef::Todo(TodoTaskAt { board, item: list, task: fc_core::ids::TaskId(1) });
+        apply(&mut app, Action::Update(TaskUpdate { is_done: Some(true), ..TaskUpdate::new(task) }));
+        frame(&ctx, &mut app);
+        assert!(!listed(&app).contains(&"Rent a hearse".to_owned()), "the list is read again after the command");
+        apply(&mut app, Action::SetEveryone(true));
+        apply(&mut app, Action::SetShowsDone(true));
+        frame(&ctx, &mut app);
+        assert!(listed(&app).contains(&"Not mine".to_owned()));
+        assert!(listed(&app).contains(&"Rent a hearse".to_owned()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn opening_a_task_shows_its_board_with_its_card_selected() {
+        let (mut app, board, list, dir) = app_with_tasks("open", serde_json::json!([{ "text": "Fog" }]));
+        let other = app.ws.projects[0];
+        app.open_board(other);
+        open(&mut app);
+        let task = TaskRef::Todo(TodoTaskAt { board, item: list, task: fc_core::ids::TaskId(1) });
+        apply(&mut app, Action::Open(task));
+        assert!(!app.my_tasks_ui.is_open);
+        assert_eq!(app.current, board);
+        assert_eq!(app.sel.items, [list]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_calendar_reads_the_days_of_its_month_or_week() {
+        let today = crate::clock::today();
+        let tasks = serde_json::json!([{ "text": "Séance", "assignees": [0], "due_date": today, "due_time": "21:00" }]);
+        let (mut app, _, _, dir) = app_with_tasks("calendar", tasks);
+        let ctx = egui::Context::default();
+        open(&mut app);
+        apply(&mut app, Action::SetView(TasksView::Month));
+        frame(&ctx, &mut app);
+        let args = &app.my_tasks_ui.cache.as_ref().unwrap().args;
+        assert_eq!(args.from.clone().zip(args.to.clone()), calendar::month_range(&today));
+        assert!(listed(&app).contains(&"Séance".to_owned()));
+        apply(&mut app, Action::SetView(TasksView::Week));
+        frame(&ctx, &mut app);
+        let args = &app.my_tasks_ui.cache.as_ref().unwrap().args;
+        assert_eq!(args.from.clone().zip(args.to.clone()), calendar::week_range(&today));
+        assert!(listed(&app).contains(&"Séance".to_owned()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn opening_my_tasks_closes_the_dashboard_and_the_dashboard_on_top_closes_my_tasks() {
+        let (mut app, _, _, dir) = app_with_tasks("dashboard", serde_json::json!([]));
+        crate::dashboard::open(&mut app);
+        toggle(&mut app);
+        assert!(app.my_tasks_ui.is_open && !app.dashboard_ui.is_open);
+        crate::dashboard::open(&mut app);
+        frame(&egui::Context::default(), &mut app);
+        assert!(!app.my_tasks_ui.is_open);
+        assert_eq!(PersonId::LOCAL, app.ws.people[0].id);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
