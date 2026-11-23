@@ -237,7 +237,7 @@ fn color_row(ui: &mut egui::Ui, frame: &BarFrame<'_>, buffer: &mut String, outpu
         if index > 0 {
             divider(ui);
         }
-        ui.label(egui::RichText::new(label).color(theme::TEXT_2));
+        ui.label(egui::RichText::new(label).color(theme::text_secondary()));
         for name in colors {
             let color = ColorRef::Palette { name: *name };
             if !swatch(ui, color, frame.project).clicked() {
@@ -254,7 +254,7 @@ fn swatch(ui: &mut egui::Ui, color: ColorRef, project: &ProjectInfo) -> egui::Re
     let fill = color32(color.fill(Theme::Light, &project.colors));
     ui.painter().circle_filled(rect.center(), SWATCH_SIDE * 0.5 - 2.0, fill);
     if response.hovered() {
-        ui.painter().circle_stroke(rect.center(), SWATCH_SIDE * 0.5, Stroke::new(1.0, theme::LINE_2));
+        ui.painter().circle_stroke(rect.center(), SWATCH_SIDE * 0.5, Stroke::new(1.0, theme::border_strong()));
     }
     response.on_hover_text(color.to_string())
 }
@@ -262,21 +262,21 @@ fn swatch(ui: &mut egui::Ui, color: ColorRef, project: &ProjectInfo) -> egui::Re
 /// DR5.1.3: a long note suggests becoming a page. Returns whether its button was clicked.
 fn long_note_hint(ui: &mut egui::Ui, words: usize) -> bool {
     let text = format!("{words} words. A page holds long text better.");
-    ui.label(egui::RichText::new(text).color(theme::TEXT_2));
+    ui.label(egui::RichText::new(text).color(theme::text_secondary()));
     ui.button("Convert to page").clicked()
 }
 
 fn icon_button(ui: &mut egui::Ui, bar_button: &BarButton, is_on: bool) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(BUTTON_SIDE), Sense::click());
     let fill = if is_on || response.is_pointer_button_down_on() {
-        theme::ACTIVE
+        theme::bg_pressed()
     } else if response.hovered() {
-        theme::HOVER
+        theme::bg_hover()
     } else {
         egui::Color32::TRANSPARENT
     };
     ui.painter().rect_filled(rect, 6.0, fill);
-    let color = if is_on || response.hovered() { theme::TEXT } else { theme::TEXT_2 };
+    let color = if is_on || response.hovered() { theme::text_primary() } else { theme::text_secondary() };
     icons::paint(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(ICON_SIDE)), bar_button.icon, color);
     response.on_hover_text(bar_button.label)
 }
@@ -284,5 +284,5 @@ fn icon_button(ui: &mut egui::Ui, bar_button: &BarButton, is_on: bool) -> egui::
 fn divider(ui: &mut egui::Ui) {
     let (rect, _) = ui.allocate_exact_size(vec2(1.0, BUTTON_SIDE), Sense::hover());
     let y = rect.center().y;
-    ui.painter().vline(rect.center().x, (y - DIVIDER_HEIGHT * 0.5)..=(y + DIVIDER_HEIGHT * 0.5), (1.0, theme::LINE));
+    ui.painter().vline(rect.center().x, (y - DIVIDER_HEIGHT * 0.5)..=(y + DIVIDER_HEIGHT * 0.5), (1.0, theme::border()));
 }

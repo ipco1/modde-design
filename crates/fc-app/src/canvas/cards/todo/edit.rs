@@ -237,7 +237,7 @@ fn edit_title(ui: &mut egui::Ui, list: &TodoList, mut edit: PartEdit<'_>) -> egu
         .frame(egui::Frame::NONE)
         .margin(egui::Margin::ZERO)
         .font(Fonts::new(ui.painter()).strong(font_size))
-        .text_color(theme::TEXT)
+        .text_color(theme::text_primary())
         .hint_text(hint)
         .desired_width(area.width())
         .align(egui::Align2::LEFT_CENTER);

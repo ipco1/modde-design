@@ -102,7 +102,7 @@ impl Card for TicketCard {
             edits.push(Command::Kanban(KanbanCommand::TicketUpdate(update)));
         }
         let hint = "Double-click the card for its description, labels, dates and people.";
-        ui.label(egui::RichText::new(hint).color(theme::TEXT_2));
+        ui.label(egui::RichText::new(hint).color(theme::text_secondary()));
     }
 }
 

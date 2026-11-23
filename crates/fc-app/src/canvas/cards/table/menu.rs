@@ -209,7 +209,7 @@ fn row_menu(ui: &mut egui::Ui, frame: &Frame<'_>, state: &OpenState, row: RowId,
         rows = vec![row];
     }
     let label = if rows.len() > 1 { format!("Delete {} rows", rows.len()) } else { "Delete row".to_owned() };
-    if ui.button(egui::RichText::new(label).color(theme::BLOOD)).clicked() {
+    if ui.button(egui::RichText::new(label).color(theme::danger())).clicked() {
         ui.close();
         push(frame, commands, TableCommand::RowDelete(TableRowDelete { board, item, rows }));
     }
@@ -279,7 +279,7 @@ fn column_menu(
         }
     });
     ui.separator();
-    if ui.button(egui::RichText::new("Delete column").color(theme::BLOOD)).clicked() {
+    if ui.button(egui::RichText::new("Delete column").color(theme::danger())).clicked() {
         ui.close();
         push(frame, commands, TableCommand::ColumnDelete(TableColumnDelete { board, item, column }));
     }

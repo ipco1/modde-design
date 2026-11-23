@@ -6,7 +6,7 @@
 use super::camera::Camera;
 use super::cards::is_wall_item;
 use crate::app::FrankApp;
-use crate::theme::ACCENT;
+use crate::theme;
 use crate::tool::Tool;
 use eframe::egui::{Color32, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2, vec2};
 use fc_core::{Aabb, Item, Transform, V2, v2};
@@ -102,8 +102,8 @@ pub fn paint(app: &FrankApp, painter: &Painter, rect: Rect) {
     let transform = app.doc.transform_at(item, app.time);
     let handles = handles(&transform, &app.canvas.cam, rect);
     if is_rotatable(item) {
-        painter.line_segment([handles.rotate_base, handles.rotate], Stroke::new(1.0, ACCENT));
-        painter.circle(handles.rotate, HANDLE_RADIUS, Color32::WHITE, Stroke::new(1.5, ACCENT));
+        painter.line_segment([handles.rotate_base, handles.rotate], Stroke::new(1.0, theme::accent()));
+        painter.circle(handles.rotate, HANDLE_RADIUS, Color32::WHITE, Stroke::new(1.5, theme::accent()));
     }
     if is_resizable(item) {
         for corner in handles.corners {
@@ -113,7 +113,7 @@ pub fn paint(app: &FrankApp, painter: &Painter, rect: Rect) {
     // Connect port: blue disc with a white plus.
     let port = handles.port;
     let white = Stroke::new(1.5, Color32::WHITE);
-    painter.circle(port, HANDLE_RADIUS + 1.0, ACCENT, white);
+    painter.circle(port, HANDLE_RADIUS + 1.0, theme::accent(), white);
     painter.line_segment([port - vec2(PORT_PLUS, 0.0), port + vec2(PORT_PLUS, 0.0)], white);
     painter.line_segment([port - vec2(0.0, PORT_PLUS), port + vec2(0.0, PORT_PLUS)], white);
 }
@@ -122,7 +122,7 @@ pub fn paint(app: &FrankApp, painter: &Painter, rect: Rect) {
 fn paint_selection_box(app: &FrankApp, painter: &Painter, rect: Rect, bounds: Aabb) {
     let corners = selection_corners(app, bounds, rect);
     let outline = Rect::from_two_pos(corners[0], corners[2]);
-    painter.rect_stroke(outline, 0.0, Stroke::new(1.0, ACCENT), StrokeKind::Middle);
+    painter.rect_stroke(outline, 0.0, Stroke::new(1.0, theme::accent()), StrokeKind::Middle);
     for corner in corners {
         paint_corner(painter, corner);
     }
@@ -130,5 +130,5 @@ fn paint_selection_box(app: &FrankApp, painter: &Painter, rect: Rect, bounds: Aa
 
 fn paint_corner(painter: &Painter, corner: Pos2) {
     let square = Rect::from_center_size(corner, Vec2::splat(HANDLE_RADIUS * 1.6));
-    painter.rect(square, 2.0, Color32::WHITE, Stroke::new(1.5, ACCENT), StrokeKind::Middle);
+    painter.rect(square, 2.0, Color32::WHITE, Stroke::new(1.5, theme::accent()), StrokeKind::Middle);
 }

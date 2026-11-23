@@ -154,7 +154,7 @@ fn paint_map(paint: &mut CardPaint<'_>, geo: &Geo, place: &Place, size: Vec2, is
 fn paint_pin(painter: &egui::Painter, geo: &Geo, center: Vec2) {
     let disc = Vec2::splat(PIN_DISC);
     geo.fill(painter, center - disc * 0.5, disc, radius(PIN_DISC * 0.5 * geo.scale), Color32::WHITE);
-    geo.icon(painter, Icon::MapPin, center, PIN_ICON, theme::BLOOD);
+    geo.icon(painter, Icon::MapPin, center, PIN_ICON, theme::danger());
 }
 
 /// "© OpenStreetMap" on a white pill in the picture's bottom-right corner (the tile licence asks for it).
@@ -179,7 +179,7 @@ fn paint_text(paint: &CardPaint<'_>, geo: &Geo, place: &Place, top: f32) -> f32 
     let width = geo.size.x - PAD * 2.0;
     let mut y = top + PAD;
     let name = if place.name.is_empty() { "Map" } else { place.name.as_str() };
-    let name_galley = web::wrapped(painter, geo, name, paint.fonts.strong(NAME_FONT), theme::TEXT, width, 2);
+    let name_galley = web::wrapped(painter, geo, name, paint.fonts.strong(NAME_FONT), theme::text_primary(), width, 2);
     let name_height = web::height_of(&name_galley, geo);
     web::paint_galley(painter, geo, name_galley, vec2(PAD, y));
     y += name_height;

@@ -379,17 +379,17 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, size: f32, selected: bool) -> Respon
         let painter = ui.painter();
         let pressed = resp.is_pointer_button_down_on();
         let fill = if selected || pressed {
-            theme::ACTIVE
+            theme::bg_pressed()
         } else if resp.hovered() {
-            theme::HOVER
+            theme::bg_hover()
         } else {
             Color32::TRANSPARENT
         };
         painter.rect_filled(rect, 8.0, fill);
         if resp.has_focus() {
-            painter.rect_stroke(rect, 8.0, Stroke::new(2.0, theme::ACCENT), StrokeKind::Inside);
+            painter.rect_stroke(rect, 8.0, Stroke::new(2.0, theme::accent()), StrokeKind::Inside);
         }
-        let mut color = if selected || resp.hovered() { theme::TEXT } else { theme::TEXT_2 };
+        let mut color = if selected || resp.hovered() { theme::text_primary() } else { theme::text_secondary() };
         if !ui.is_enabled() {
             color = color.gamma_multiply(0.5);
         }

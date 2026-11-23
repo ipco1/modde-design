@@ -50,11 +50,11 @@ pub struct TicketColors {
 pub fn ticket_colors(color: Option<ColorRef>, project_colors: &[ProjectColor]) -> TicketColors {
     let Some(color) = color else {
         return TicketColors {
-            fill: theme::ISLAND,
-            text: theme::TEXT,
+            fill: theme::bg_panel(),
+            text: theme::text_primary(),
             muted: MUTED,
-            outline: Some(theme::LINE),
-            chip_fill: theme::HOVER,
+            outline: Some(theme::border()),
+            chip_fill: theme::bg_hover(),
         };
     };
     let fill = color.fill(Theme::Light, project_colors);
@@ -73,9 +73,9 @@ pub fn ticket_colors(color: Option<ColorRef>, project_colors: &[ProjectColor]) -
 
 /// A column's panel fill and its header text colour.
 pub fn column_colors(color: Option<ColorRef>, project: &ProjectInfo) -> (Color32, Color32) {
-    let Some(color) = color else { return (theme::HOVER, theme::TEXT) };
+    let Some(color) = color else { return (theme::bg_hover(), theme::text_primary()) };
     let panel = palette::mix(color.fill(Theme::Light, &project.colors), WHITE, COLUMN_TINT);
-    let text = palette::readable(rgba(theme::TEXT), panel);
+    let text = palette::readable(rgba(theme::text_primary()), panel);
     (theme::color(panel, 1.0), theme::color(text, 1.0))
 }
 
@@ -180,9 +180,9 @@ impl<'a> TicketPainter<'a> {
                 return;
             }
             let center = vec2(x + CHIP_HEIGHT * 0.5, min.y + CHIP_HEIGHT * 0.5);
-            let fill = theme::SECTION_BG.gamma_multiply(self.geo.opacity);
+            let fill = theme::bg_section().gamma_multiply(self.geo.opacity);
             self.painter.circle_filled(self.geo.at(center), CHIP_HEIGHT * 0.5 * self.geo.scale, fill);
-            let line = Line { text: &initial(person), font: self.regular.clone(), color: theme::TEXT };
+            let line = Line { text: &initial(person), font: self.regular.clone(), color: theme::text_primary() };
             let width = self.geo.galley(self.painter, line.text, line.font.clone(), line.color, CHIP_HEIGHT).size().x;
             let start = vec2(center.x - width / self.geo.scale * 0.5, center.y);
             self.geo.line_mid(self.painter, line, start, CHIP_HEIGHT, Anchor::Start);

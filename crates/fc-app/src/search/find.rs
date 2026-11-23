@@ -93,9 +93,9 @@ pub(super) enum Step {
 fn bar_contents(ui: &mut egui::Ui, find: &mut Find, step: &mut Step, is_closed: &mut bool) {
     let icon_size = vec2(16.0, 16.0);
     let (icon_rect, _) = ui.allocate_exact_size(icon_size, egui::Sense::hover());
-    crate::icons::paint(ui.painter(), icon_rect, Icon::MagnifyingGlass, theme::TEXT_3);
+    crate::icons::paint(ui.painter(), icon_rect, Icon::MagnifyingGlass, theme::text_secondary());
     let field = egui::TextEdit::singleline(&mut find.query)
-        .hint_text(RichText::new("Find in this board").color(theme::TEXT_3))
+        .hint_text(RichText::new("Find in this board").color(theme::text_secondary()))
         .font(theme::regular(TEXT_SIZE))
         .desired_width(FIELD_WIDTH)
         .frame(egui::Frame::NONE);
@@ -114,7 +114,7 @@ fn bar_contents(ui: &mut egui::Ui, find: &mut Find, step: &mut Step, is_closed: 
     if has_escape && (response.has_focus() || response.lost_focus()) {
         *is_closed = true;
     }
-    ui.label(RichText::new(count_text(find)).font(theme::regular(TEXT_SIZE)).color(theme::TEXT_2));
+    ui.label(RichText::new(count_text(find)).font(theme::regular(TEXT_SIZE)).color(theme::text_secondary()));
     let has_matches = !find.matches.is_empty();
     if icon_button(ui, Icon::CaretLeft, "Previous match (Shift+Enter)", has_matches).clicked() {
         *step = Step::Previous;

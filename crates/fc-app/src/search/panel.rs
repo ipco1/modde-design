@@ -186,10 +186,10 @@ fn contents(
     let moved = arrow_keys(ui, panel);
     ui.horizontal(|ui| {
         let (icon_rect, _) = ui.allocate_exact_size(vec2(ICON_SIZE, ICON_SIZE), Sense::hover());
-        icons::paint(ui.painter(), icon_rect, Icon::MagnifyingGlass, theme::TEXT_3);
+        icons::paint(ui.painter(), icon_rect, Icon::MagnifyingGlass, theme::text_secondary());
         let field_width = ui.available_width() - 2.0 * 32.0;
         let field = egui::TextEdit::singleline(&mut panel.args.query)
-            .hint_text(RichText::new("Search every board, card and document, or paste a search link").color(theme::TEXT_3))
+            .hint_text(RichText::new("Search every board, card and document, or paste a search link").color(theme::text_secondary()))
             .font(theme::regular(FIELD_TEXT_SIZE))
             .frame(egui::Frame::NONE)
             .desired_width(field_width);
@@ -215,7 +215,7 @@ fn contents(
     ui.horizontal_wrapped(|ui| filters(ui, panel, facets, ws, current));
     ui.add_space(8.0);
     ui.separator();
-    ui.label(RichText::new(summary(panel)).font(theme::medium(META_TEXT_SIZE)).color(theme::TEXT_2));
+    ui.label(RichText::new(summary(panel)).font(theme::medium(META_TEXT_SIZE)).color(theme::text_secondary()));
     ui.add_space(4.0);
     if let Some(index) = result_list(ui, panel, moved) {
         action = Some(Action::Open(index));
@@ -413,27 +413,27 @@ fn result_list(ui: &mut egui::Ui, panel: &mut Panel, has_moved: bool) -> Option<
 fn result_row(ui: &mut egui::Ui, hit: &SearchHit, is_selected: bool) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
     if is_selected {
-        ui.painter().rect_filled(rect, ROW_RADIUS, theme::ACTIVE);
+        ui.painter().rect_filled(rect, ROW_RADIUS, theme::bg_pressed());
     } else if response.hovered() {
-        ui.painter().rect_filled(rect, ROW_RADIUS, theme::HOVER);
+        ui.painter().rect_filled(rect, ROW_RADIUS, theme::bg_hover());
     }
     let inner = rect.shrink(ROW_PADDING);
     let snippet = snippet_job(hit, inner.width());
     let snippet = ui.painter().layout_job(snippet);
-    ui.painter().galley(inner.left_top(), snippet, theme::TEXT);
+    ui.painter().galley(inner.left_top(), snippet, theme::text_primary());
     let meta = meta_job(hit, inner.width());
     let meta = ui.painter().layout_job(meta);
     let meta_top = Rect::from_min_max(inner.left_bottom() - vec2(0.0, meta.size().y), inner.right_bottom());
-    ui.painter().galley(meta_top.left_top(), meta, theme::TEXT_2);
+    ui.painter().galley(meta_top.left_top(), meta, theme::text_secondary());
     response
 }
 
 /// The snippet on one line, its matches on the accent's soft fill.
 fn snippet_job(hit: &SearchHit, width: f32) -> LayoutJob {
-    let plain = TextFormat { font_id: theme::regular(SNIPPET_TEXT_SIZE), color: theme::TEXT, ..Default::default() };
+    let plain = TextFormat { font_id: theme::regular(SNIPPET_TEXT_SIZE), color: theme::text_primary(), ..Default::default() };
     let marked = TextFormat {
         font_id: theme::medium(SNIPPET_TEXT_SIZE),
-        background: theme::ACCENT_SOFT,
+        background: theme::accent_subtle(),
         ..plain.clone()
     };
     let mut job = LayoutJob::default();
@@ -458,7 +458,7 @@ fn meta_job(hit: &SearchHit, width: f32) -> LayoutJob {
     let path: Vec<&str> = hit.path.iter().map(|crumb| crumb.name.as_str()).collect();
     let text = format!("{} · {}", hit.kind, path.join(" › "));
     // TEXT_2, not TEXT_3: the picked row's grey fill would take TEXT_3 under 4.5:1.
-    let mut job = LayoutJob::simple_singleline(text, theme::regular(META_TEXT_SIZE), theme::TEXT_2);
+    let mut job = LayoutJob::simple_singleline(text, theme::regular(META_TEXT_SIZE), theme::text_secondary());
     job.wrap = TextWrapping::truncate_at_width(width);
     job
 }

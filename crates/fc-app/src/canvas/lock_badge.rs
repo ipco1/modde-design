@@ -34,8 +34,8 @@ pub fn paint(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
         }
         let corner = app.canvas.cam.to_screen(rect, transform.corners()[1]);
         let center = corner + vec2(-BADGE_INSET - BADGE_SIZE / 2.0, BADGE_INSET + BADGE_SIZE / 2.0);
-        painter.circle(center, BADGE_SIZE / 2.0, theme::ISLAND, Stroke::new(1.0, theme::LINE_2));
+        painter.circle(center, BADGE_SIZE / 2.0, theme::bg_panel(), Stroke::new(1.0, theme::border_strong()));
         let icon_rect = Rect::from_center_size(center, vec2(ICON_SIZE, ICON_SIZE));
-        icons::paint(painter, icon_rect, Icon::Lock, theme::TEXT_2);
+        icons::paint(painter, icon_rect, Icon::Lock, theme::text_secondary());
     }
 }

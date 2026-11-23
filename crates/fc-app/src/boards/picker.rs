@@ -81,7 +81,7 @@ fn contents(ui: &mut egui::Ui, choices: &IconChoices, search: &str, mut view: Ch
     if !search.trim().is_empty() {
         heading(ui, "Results");
         if choices.search_results.is_empty() {
-            ui.label(RichText::new("No icons match").color(theme::TEXT_3));
+            ui.label(RichText::new("No icons match").color(theme::text_secondary()));
         }
         egui::ScrollArea::vertical().max_height(SEARCH_RESULTS_MAX_HEIGHT).show(ui, |ui| {
             library_row(ui, &choices.search_results, &mut view);
@@ -119,7 +119,7 @@ fn contents(ui: &mut egui::Ui, choices: &IconChoices, search: &str, mut view: Ch
 
 fn heading(ui: &mut egui::Ui, title: &str) {
     ui.add_space(8.0);
-    ui.label(RichText::new(title).font(theme::medium(12.0)).color(theme::TEXT_2));
+    ui.label(RichText::new(title).font(theme::medium(12.0)).color(theme::text_secondary()));
 }
 
 fn library_row(ui: &mut egui::Ui, names: &[String], view: &mut ChoiceView<'_>) {
@@ -129,7 +129,7 @@ fn library_row(ui: &mut egui::Ui, names: &[String], view: &mut ChoiceView<'_>) {
             let is_chosen = *view.current == icon;
             let (rect, response) = choice_frame(ui, is_chosen);
             let glyph = egui::Rect::from_center_size(rect.center(), Vec2::splat(CHOICE_ICON_SIDE));
-            paint_library(ui.painter(), glyph, name, theme::TEXT_2);
+            paint_library(ui.painter(), glyph, name, theme::text_secondary());
             if response.on_hover_text(name).clicked() {
                 *view.picked = Some(icon);
             }
@@ -139,7 +139,7 @@ fn library_row(ui: &mut egui::Ui, names: &[String], view: &mut ChoiceView<'_>) {
 
 fn initials_choice(ui: &mut egui::Ui, text: &str, is_chosen: bool) -> egui::Response {
     let (rect, response) = choice_frame(ui, is_chosen);
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, theme::semibold(14.0), theme::TEXT);
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, theme::semibold(14.0), theme::text_primary());
     response
 }
 
@@ -147,10 +147,10 @@ fn initials_choice(ui: &mut egui::Ui, text: &str, is_chosen: bool) -> egui::Resp
 fn choice_frame(ui: &mut egui::Ui, is_chosen: bool) -> (egui::Rect, egui::Response) {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(CHOICE_SIDE), Sense::click());
     if response.hovered() {
-        ui.painter().rect_filled(rect, CHOICE_RADIUS, theme::HOVER);
+        ui.painter().rect_filled(rect, CHOICE_RADIUS, theme::bg_hover());
     }
     if is_chosen {
-        ui.painter().rect_stroke(rect, CHOICE_RADIUS, Stroke::new(2.0, theme::ACCENT), StrokeKind::Inside);
+        ui.painter().rect_stroke(rect, CHOICE_RADIUS, Stroke::new(2.0, theme::accent()), StrokeKind::Inside);
     }
     (rect, response)
 }

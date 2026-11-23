@@ -88,7 +88,7 @@ pub fn confirm_bar(app: &mut FrankApp, ctx: &egui::Context) {
     area.show(ctx, |ui| {
         theme::island_frame().show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(format!("Preview: {name}")).color(theme::TEXT));
+                ui.label(RichText::new(format!("Preview: {name}")).color(theme::text_primary()));
                 if has_sample {
                     ui.checkbox(&mut keeps_sample, "Keep sample content");
                 }

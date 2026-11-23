@@ -58,15 +58,15 @@ pub fn window(app: &mut FrankApp, ctx: &egui::Context) {
         .default_width(380.0)
         .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-310.0, 50.0))
         .show(ctx, |ui| {
-            ui.label(RichText::new(&title).heading().color(theme::PUMPKIN));
+            ui.label(RichText::new(&title).heading().color(theme::warning()));
             ui.add_space(4.0);
             ui.label(&body);
             ui.add_space(10.0);
             if choices.is_empty() {
-                ui.label(RichText::new("— The End —").italics().color(theme::TEXT_DIM));
+                ui.label(RichText::new("— The End —").italics().color(theme::text_secondary()));
             }
             for (to, label) in &choices {
-                if ui.button(RichText::new(format!("➡ {label}")).color(theme::SLIME)).clicked() {
+                if ui.button(RichText::new(format!("➡ {label}")).color(theme::success())).clicked() {
                     go = Some(*to);
                 }
             }

@@ -11,7 +11,7 @@
 
 use super::view_menu;
 use crate::app::FrankApp;
-use crate::theme::ACCENT;
+use crate::theme;
 use eframe::egui::{Painter, Pos2, Rect, Shape, Stroke};
 use fc_core::{Aabb, Id, ItemKind, V2, v2};
 use std::collections::HashSet;
@@ -157,7 +157,7 @@ pub fn paint_lasso(app: &FrankApp, painter: &Painter, rect: Rect, points: &[V2])
         return;
     }
     // A freehand path isn't convex and egui fills convex shapes only, so the lasso is its outline.
-    painter.add(Shape::closed_line(screen, Stroke::new(1.0, ACCENT)));
+    painter.add(Shape::closed_line(screen, Stroke::new(1.0, theme::accent())));
 }
 
 #[cfg(test)]

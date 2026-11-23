@@ -36,7 +36,7 @@ pub(super) fn show(
 ) {
     if projects.is_empty() {
         let text = if app.ws.projects.is_empty() { "No projects yet" } else { "No projects with these statuses" };
-        ui.label(egui::RichText::new(text).font(theme::regular(TEXT_SIZE)).color(theme::TEXT_3));
+        ui.label(egui::RichText::new(text).font(theme::regular(TEXT_SIZE)).color(theme::text_secondary()));
         if app.dashboard_ui.view != DashboardView::Kanban {
             return;
         }
@@ -89,7 +89,7 @@ fn table(ui: &mut Ui, app: &FrankApp, projects: &[ProjectSummary], now_ms: u64, 
         Column { title: "Last change", sort: ProjectSort::Changed, width: TABLE_CHANGED_WIDTH },
     ];
     let state = &app.dashboard_ui;
-    egui::Frame::new().fill(theme::ISLAND).corner_radius(12).stroke(Stroke::new(1.0, theme::LINE)).show(ui, |ui| {
+    egui::Frame::new().fill(theme::bg_panel()).corner_radius(12).stroke(Stroke::new(1.0, theme::border())).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
@@ -117,11 +117,11 @@ fn table(ui: &mut Ui, app: &FrankApp, projects: &[ProjectSummary], now_ms: u64, 
 fn header_cell(ui: &mut Ui, text: &str, width: f32) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(vec2(width, TABLE_ROW_HEIGHT), Sense::click());
     if response.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::ZERO, theme::HOVER);
+        ui.painter().rect_filled(rect, CornerRadius::ZERO, theme::bg_hover());
     }
-    let galley = ui.painter().layout_no_wrap(text.to_owned(), theme::medium(SMALL_SIZE), theme::TEXT_2);
-    ui.painter().galley(pos2(rect.left() + 16.0, rect.center().y - galley.size().y * 0.5), galley, theme::TEXT_2);
-    ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, theme::LINE));
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), theme::medium(SMALL_SIZE), theme::text_secondary());
+    ui.painter().galley(pos2(rect.left() + 16.0, rect.center().y - galley.size().y * 0.5), galley, theme::text_secondary());
+    ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, theme::border()));
     response
 }
 
@@ -137,25 +137,25 @@ fn table_row(
     let (rect, response) = ui.allocate_exact_size(vec2(width, TABLE_ROW_HEIGHT), Sense::click());
     let painter = ui.painter();
     if response.hovered() {
-        painter.rect_filled(rect, CornerRadius::ZERO, theme::HOVER);
+        painter.rect_filled(rect, CornerRadius::ZERO, theme::bg_hover());
     }
-    painter.hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, theme::LINE));
+    painter.hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, theme::border()));
     let mut x = rect.left();
     let mid_y = rect.center().y;
     let cell_text = |x: f32, text: &str, cell_width: f32, color| {
         let galley = truncated(ui, text, theme::regular(TEXT_SIZE), color, cell_width - 32.0);
         ui.painter().galley(pos2(x + 16.0, mid_y - galley.size().y * 0.5), galley, color);
     };
-    cell_text(x, &project.name, columns[0].width, theme::TEXT);
+    cell_text(x, &project.name, columns[0].width, theme::text_primary());
     x += columns[0].width;
     status_label(ui, pos2(x + 16.0, mid_y), project);
     x += columns[1].width;
-    cell_text(x, person_name(&app.ws, project.owner), columns[2].width, theme::TEXT_2);
+    cell_text(x, person_name(&app.ws, project.owner), columns[2].width, theme::text_secondary());
     x += columns[2].width;
     let changed = project.changed.as_ref().map_or("Never".to_owned(), |stamp| changed_label(stamp.at_ms, now_ms));
-    cell_text(x, &changed, columns[3].width, theme::TEXT_2);
+    cell_text(x, &changed, columns[3].width, theme::text_secondary());
     x += columns[3].width;
-    cell_text(x, &project.boards.to_string(), TABLE_BOARDS_WIDTH, theme::TEXT_2);
+    cell_text(x, &project.boards.to_string(), TABLE_BOARDS_WIDTH, theme::text_secondary());
     card_interactions(&response.on_hover_cursor(egui::CursorIcon::PointingHand), project, actions);
 }
 
@@ -187,7 +187,7 @@ fn kanban_column(
     now_ms: u64,
     actions: &mut Vec<Action>,
 ) {
-    let frame = egui::Frame::new().fill(theme::SECTION_BG).corner_radius(12).inner_margin(12);
+    let frame = egui::Frame::new().fill(theme::bg_section()).corner_radius(12).inner_margin(12);
     let column = frame.show(ui, |ui| {
         ui.set_width(KANBAN_COLUMN_WIDTH - 24.0);
         ui.set_min_height(240.0);
@@ -199,7 +199,7 @@ fn kanban_column(
     let dragged = egui::DragAndDrop::payload::<ProjectDrag>(ui.ctx());
     let is_hovering_with_card = dragged.is_some() && response.contains_pointer();
     if is_hovering_with_card {
-        ui.painter().rect_stroke(drop_zone, 12, Stroke::new(2.0, theme::ACCENT), StrokeKind::Inside);
+        ui.painter().rect_stroke(drop_zone, 12, Stroke::new(2.0, theme::accent()), StrokeKind::Inside);
     }
     if is_hovering_with_card
         && ui.input(|input| input.pointer.any_released())
@@ -222,9 +222,9 @@ fn kanban_column_content(
     ui.horizontal(|ui| {
         let (dot, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
         ui.painter().circle_filled(dot.center(), 4.0, status_color(status));
-        ui.label(egui::RichText::new(status.label()).font(theme::semibold(TEXT_SIZE)).color(theme::TEXT));
+        ui.label(egui::RichText::new(status.label()).font(theme::semibold(TEXT_SIZE)).color(theme::text_primary()));
         let count = egui::RichText::new(projects.len().to_string()).font(theme::regular(SMALL_SIZE));
-        ui.label(count.color(theme::TEXT_3));
+        ui.label(count.color(theme::text_secondary()));
     });
     ui.add_space(8.0);
     ui.spacing_mut().item_spacing.y = KANBAN_GAP;

@@ -354,13 +354,13 @@ fn paint_overlay(ui: &egui::Ui, anchor: &Response, frame: &Frame<'_>, state: &Op
     let local = frame.card.to_local(pointer);
     let Some(drag) = state.drag else {
         if let Some(hovered) = hovered_rect(frame, local) {
-            let stroke = Stroke::new(HOVER_OUTLINE, theme::ACCENT);
+            let stroke = Stroke::new(HOVER_OUTLINE, theme::accent());
             let corner = look::TICKET_RADIUS * frame.card.scale;
             painter.rect_stroke(frame.card.to_screen(hovered), corner, stroke, egui::StrokeKind::Outside);
         }
         return;
     };
-    let accent = Stroke::new(DROP_LINE_WIDTH, theme::ACCENT);
+    let accent = Stroke::new(DROP_LINE_WIDTH, theme::accent());
     match drag {
         Dragging::Ticket { ticket, grab } => {
             if frame.card.card.contains(pointer)
@@ -596,7 +596,7 @@ fn delete_column_menu(ui: &mut egui::Ui, frame: &Frame<'_>, column: ColumnId, co
             }
         }
         let label = format!("Delete it with its {}", tickets_label(ticket_count));
-        if ui.button(egui::RichText::new(label).color(theme::BLOOD)).clicked() {
+        if ui.button(egui::RichText::new(label).color(theme::danger())).clicked() {
             ui.close();
             delete(None);
         }
@@ -630,8 +630,8 @@ fn show_composer(
     let rect = frame.card.to_screen(local);
     let scale = frame.card.scale;
     let corner = look::TICKET_RADIUS * scale;
-    ui.painter().rect_filled(rect, corner, theme::ISLAND);
-    ui.painter().rect_stroke(rect, corner, Stroke::new(HOVER_OUTLINE, theme::ACCENT), egui::StrokeKind::Outside);
+    ui.painter().rect_filled(rect, corner, theme::bg_panel());
+    ui.painter().rect_stroke(rect, corner, Stroke::new(HOVER_OUTLINE, theme::accent()), egui::StrokeKind::Outside);
     let fonts = Fonts::new(ui.painter());
     let hint = match composer {
         Composer::AddTicket(_) => "Ticket title",
@@ -644,7 +644,7 @@ fn show_composer(
         .frame(egui::Frame::NONE)
         .margin(egui::Margin::symmetric(8, 0))
         .font(fonts.regular(TICKET_FONT * scale))
-        .text_color(theme::TEXT)
+        .text_color(theme::text_primary())
         .align(egui::Align2::LEFT_CENTER)
         .desired_width(rect.width());
     let response = ui.put(rect, edit);

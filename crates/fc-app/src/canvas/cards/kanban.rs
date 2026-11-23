@@ -160,7 +160,7 @@ fn paint_kanban_title(
     }
     let line = match kanban.title.as_str() {
         "" => Line { text: "Untitled kanban", font: paint.fonts.strong(KANBAN_TITLE_FONT), color: MUTED },
-        title => Line { text: title, font: paint.fonts.strong(KANBAN_TITLE_FONT), color: theme::TEXT },
+        title => Line { text: title, font: paint.fonts.strong(KANBAN_TITLE_FONT), color: theme::text_primary() },
     };
     let title = layout.title;
     geo.line_mid(paint.painter, line, vec2(title.min.x, title.center().y), title.width(), Anchor::Start);
@@ -232,7 +232,7 @@ fn kanban_inspector(ui: &mut egui::Ui, kanban: &Kanban, item: Id, board: BoardId
     if ui.add(title_edit).changed() {
         edits.push(Command::Kanban(KanbanCommand::Update(KanbanUpdate { board, item, title })));
     }
-    ui.label(egui::RichText::new("Columns").color(theme::TEXT_2));
+    ui.label(egui::RichText::new("Columns").color(theme::text_secondary()));
     let count = kanban.columns.len();
     for (index, column) in kanban.columns.iter().enumerate() {
         ui.horizontal(|ui| {
@@ -286,7 +286,7 @@ fn inspector_delete_column(
                 delete(Some(other.id));
             }
         }
-        if ui.button(egui::RichText::new("Delete with its tickets").color(theme::BLOOD)).clicked() {
+        if ui.button(egui::RichText::new("Delete with its tickets").color(theme::danger())).clicked() {
             ui.close();
             delete(None);
         }

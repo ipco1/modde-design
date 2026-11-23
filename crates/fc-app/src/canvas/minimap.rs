@@ -27,7 +27,9 @@ const MIN_BOX_SIDE: f32 = 1.5;
 /// Share of the extent added around the board, so edge items don't touch the frame.
 const EXTENT_MARGIN: f32 = 0.05;
 /// Item boxes: a quiet grey (not text, so the contrast rule doesn't apply).
-const BOX_COLOR: Color32 = theme::LINE_2;
+fn box_color() -> Color32 {
+    theme::border_strong()
+}
 
 #[derive(Default)]
 pub struct MinimapState {
@@ -123,11 +125,11 @@ impl MapTransform {
 
 fn paint(app: &FrankApp, painter: &egui::Painter, frame: Rect, map: &MapTransform, visible: Aabb) {
     let painter = painter.with_clip_rect(frame);
-    painter.rect(frame, CORNER_RADIUS, theme::ISLAND, Stroke::new(1.0, theme::LINE), StrokeKind::Inside);
+    painter.rect(frame, CORNER_RADIUS, theme::bg_panel(), Stroke::new(1.0, theme::border()), StrokeKind::Inside);
     painter.add(Shape::Mesh(app.canvas.view.minimap.boxes.clone()));
     paint_selection(app, &painter, map);
     let view = Rect::from_min_max(map.to_map(visible.min), map.to_map(visible.max)).intersect(frame);
-    painter.rect(view, 2.0, theme::ACCENT.gamma_multiply(0.08), Stroke::new(1.5, theme::ACCENT), StrokeKind::Inside);
+    painter.rect(view, 2.0, theme::accent().gamma_multiply(0.08), Stroke::new(1.5, theme::accent()), StrokeKind::Inside);
 }
 
 /// One grey box per item, back to front.
@@ -137,7 +139,7 @@ fn item_boxes(app: &FrankApp, map: &MapTransform) -> Mesh {
     let mut boxes = Mesh::default();
     for item_index in index.draw_order() {
         if let Some(item_bounds) = bounds.get(*item_index) {
-            boxes.add_colored_rect(map.box_rect(*item_bounds), BOX_COLOR);
+            boxes.add_colored_rect(map.box_rect(*item_bounds), box_color());
         }
     }
     boxes
@@ -153,7 +155,7 @@ fn paint_selection(app: &FrankApp, painter: &egui::Painter, map: &MapTransform) 
     let mut boxes = Mesh::default();
     for (item, item_bounds) in app.doc.items.iter().zip(bounds) {
         if selected.contains(&item.id) {
-            boxes.add_colored_rect(map.box_rect(*item_bounds), theme::ACCENT);
+            boxes.add_colored_rect(map.box_rect(*item_bounds), theme::accent());
         }
     }
     painter.add(Shape::mesh(boxes));

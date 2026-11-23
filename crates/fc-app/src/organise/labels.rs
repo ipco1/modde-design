@@ -122,7 +122,7 @@ fn picker(app: &mut FrankApp, ui: &mut egui::Ui) {
         app.organise_ui.label_query.clear();
     }
     if project_labels.is_empty() && query.is_empty() {
-        ui.label(RichText::new("Type a name to create the first label").color(theme::TEXT_2));
+        ui.label(RichText::new("Type a name to create the first label").color(theme::text_secondary()));
     }
     ui.separator();
     if ui.button("Manage labels…").clicked() {
@@ -148,21 +148,21 @@ fn label_row(ui: &mut egui::Ui, app: &FrankApp, label: &Label, coverage: Coverag
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
     let painter = ui.painter();
     if response.hovered() {
-        painter.rect_filled(rect, 6.0, theme::HOVER);
+        painter.rect_filled(rect, 6.0, theme::bg_hover());
     }
     let (fill, _) = label_colors(label.color, app.ws.project_info(app.current));
     let dot = egui::pos2(rect.left() + 8.0 + DOT_SIZE * 0.5, rect.center().y);
-    painter.circle(dot, DOT_SIZE * 0.5, fill, Stroke::new(1.0, theme::LINE_2));
-    let text = painter.layout_no_wrap(label.name.clone(), theme::regular(13.0), theme::TEXT);
-    painter.galley(egui::pos2(dot.x + DOT_SIZE, rect.center().y - text.size().y * 0.5), text, theme::TEXT);
+    painter.circle(dot, DOT_SIZE * 0.5, fill, Stroke::new(1.0, theme::border_strong()));
+    let text = painter.layout_no_wrap(label.name.clone(), theme::regular(13.0), theme::text_primary());
+    painter.galley(egui::pos2(dot.x + DOT_SIZE, rect.center().y - text.size().y * 0.5), text, theme::text_primary());
     let mark_center = egui::pos2(rect.right() - 16.0, rect.center().y);
     let mark_rect = egui::Rect::from_center_size(mark_center, vec2(ROW_ICON, ROW_ICON));
     match coverage {
-        Coverage::All => icons::paint(painter, mark_rect, Icon::Check, theme::ACCENT),
+        Coverage::All => icons::paint(painter, mark_rect, Icon::Check, theme::accent()),
         Coverage::Some => {
             let half = vec2(4.0, 0.0);
             let dash = [mark_rect.center() - half, mark_rect.center() + half];
-            painter.line_segment(dash, Stroke::new(2.0, theme::TEXT_2));
+            painter.line_segment(dash, Stroke::new(2.0, theme::text_secondary()));
         }
         Coverage::None => {}
     }
@@ -272,7 +272,7 @@ fn refresh_usage(app: &mut FrankApp) {
 fn label_list(app: &mut FrankApp, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
     let rows = app.organise_ui.cache.usage.clone();
     if rows.is_empty() {
-        ui.label(RichText::new("No labels yet. Add one below, or a ready-made pack.").color(theme::TEXT_2));
+        ui.label(RichText::new("No labels yet. Add one below, or a ready-made pack.").color(theme::text_secondary()));
         return;
     }
     let project = app.ws.project_info(app.current).clone();
@@ -292,7 +292,7 @@ fn label_list(app: &mut FrankApp, ui: &mut egui::Ui, commands: &mut Vec<Command>
                     if filter.on_hover_text("Highlight the items with this label").clicked() {
                         toggle_filter(app, row.label.id);
                     }
-                    let count = ui.label(RichText::new(row.count.to_string()).color(theme::TEXT_2));
+                    let count = ui.label(RichText::new(row.count.to_string()).color(theme::text_secondary()));
                     count.on_hover_text(usage_tooltip(row));
                 });
             });
@@ -317,9 +317,9 @@ fn color_button(
     let (fill, _) = label_colors(label.color, project);
     let (rect, response) = ui.allocate_exact_size(vec2(ROW_HEIGHT, ROW_HEIGHT), Sense::click());
     if response.hovered() {
-        ui.painter().rect_filled(rect, 6.0, theme::HOVER);
+        ui.painter().rect_filled(rect, 6.0, theme::bg_hover());
     }
-    ui.painter().circle(rect.center(), DOT_SIZE * 0.5, fill, Stroke::new(1.0, theme::LINE_2));
+    ui.painter().circle(rect.center(), DOT_SIZE * 0.5, fill, Stroke::new(1.0, theme::border_strong()));
     let response = response.on_hover_text("Change colour");
     egui::Popup::menu(&response).show(|ui| {
         let mut color = label.color;
@@ -369,7 +369,7 @@ fn new_label_row(app: &mut FrankApp, ui: &mut egui::Ui, commands: &mut Vec<Comma
 
 fn packs_row(app: &FrankApp, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
     ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new("Add a pack:").color(theme::TEXT_2));
+        ui.label(RichText::new("Add a pack:").color(theme::text_secondary()));
         for pack in LabelPack::ALL {
             let names: Vec<&str> = pack.labels().iter().map(|(name, _)| *name).collect();
             if ui.button(pack.title()).on_hover_text(names.join(", ")).clicked() {
@@ -387,7 +387,7 @@ fn hashtag_row(app: &FrankApp, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
     }
     ui.add_space(4.0);
     ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new("Tags without a label:").color(theme::TEXT_2));
+        ui.label(RichText::new("Tags without a label:").color(theme::text_secondary()));
         for tag in tags {
             if ui.button(format!("#{tag}")).on_hover_text("Create this label").clicked() {
                 let create = LabelCreate { project: app.current, name: tag.clone(), color: None };
@@ -416,7 +416,7 @@ fn filter_list(app: &mut FrankApp, ui: &mut egui::Ui, go_to: &mut Option<(BoardI
     });
     let groups = &app.organise_ui.cache.groups;
     if groups.is_empty() {
-        ui.label(RichText::new("No items have this label").color(theme::TEXT_2));
+        ui.label(RichText::new("No items have this label").color(theme::text_secondary()));
     }
     for group in groups {
         let text = format!("{} · {}", group.name, group.items.len());

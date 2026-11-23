@@ -60,7 +60,7 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
         .open(&mut is_open)
         .show(ctx, |ui| {
             let hint = "What it shows, such as \"two children on a beach at sunset\"";
-            ui.label(RichText::new("Search finds it by these words").color(theme::TEXT_2));
+            ui.label(RichText::new("Search finds it by these words").color(theme::text_secondary()));
             ui.add_space(4.0);
             let text = egui::TextEdit::multiline(&mut draft.text).hint_text(hint).desired_rows(TEXT_ROWS);
             let response = ui.add(text.desired_width(f32::INFINITY));
@@ -69,7 +69,7 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
                 draft.wants_focus = false;
             }
             ui.add_space(8.0);
-            ui.label(RichText::new("Tags, separated by commas").color(theme::TEXT_2));
+            ui.label(RichText::new("Tags, separated by commas").color(theme::text_secondary()));
             let tags = egui::TextEdit::singleline(&mut draft.tags).hint_text("beach, sunset, film grain");
             ui.add(tags.desired_width(f32::INFINITY));
             ui.add_space(8.0);

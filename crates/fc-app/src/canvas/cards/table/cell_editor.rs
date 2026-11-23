@@ -77,8 +77,8 @@ fn show_cell_editor(
     };
     let local = frame.layout().cell_rect(row, column)?;
     let rect = frame.card.to_screen(local);
-    ui.painter().rect_filled(rect, 0.0, theme::ISLAND);
-    ui.painter().rect_stroke(rect, 0.0, Stroke::new(FIELD_OUTLINE, theme::ACCENT), egui::StrokeKind::Inside);
+    ui.painter().rect_filled(rect, 0.0, theme::bg_panel());
+    ui.painter().rect_stroke(rect, 0.0, Stroke::new(FIELD_OUTLINE, theme::accent()), egui::StrokeKind::Inside);
     let field_rect = frame.card.to_screen(open::cell_field(local));
     let editor_id = open::state_id(frame.item.id).with(("cell", at.row, at.column));
     let has_focus = ui.ctx().memory(|memory| memory.has_focus(editor_id));
@@ -124,8 +124,8 @@ fn rich_field(ui: &mut egui::Ui, frame: &Frame<'_>, id: egui::Id, rect: Rect, bu
     let style = TextStyle {
         font_size: CELL_FONT,
         weight: Weight::Regular,
-        text_color: super::look::rgba(theme::TEXT),
-        background: super::look::rgba(theme::ISLAND),
+        text_color: super::look::rgba(theme::text_primary()),
+        background: super::look::rgba(theme::bg_panel()),
     };
     let look = rich_card::look(&context, &style);
     let params = LayoutParams { width: rect.width() / frame.card.scale, scale: frame.card.scale, look };
@@ -151,7 +151,7 @@ fn plain_field(
         .frame(egui::Frame::NONE)
         .margin(egui::Margin::ZERO)
         .font(fonts.regular(CELL_FONT * frame.card.scale))
-        .text_color(theme::TEXT)
+        .text_color(theme::text_primary())
         .align(egui::Align2::LEFT_CENTER)
         .desired_width(rect.width());
     ui.put(rect, edit)
@@ -178,8 +178,8 @@ fn show_composer(
         }
     };
     let rect = frame.card.to_screen(local);
-    ui.painter().rect_filled(rect, 0.0, theme::ISLAND);
-    ui.painter().rect_stroke(rect, 0.0, Stroke::new(FIELD_OUTLINE, theme::ACCENT), egui::StrokeKind::Inside);
+    ui.painter().rect_filled(rect, 0.0, theme::bg_panel());
+    ui.painter().rect_stroke(rect, 0.0, Stroke::new(FIELD_OUTLINE, theme::accent()), egui::StrokeKind::Inside);
     let fonts = Fonts::new(ui.painter());
     let id = open::state_id(frame.item.id).with(("composer", composer));
     let has_focus = ui.ctx().memory(|memory| memory.has_focus(id));
@@ -190,7 +190,7 @@ fn show_composer(
         .frame(egui::Frame::NONE)
         .margin(egui::Margin::symmetric(8, 0))
         .font(fonts.strong(font_size * frame.card.scale))
-        .text_color(theme::TEXT)
+        .text_color(theme::text_primary())
         .align(egui::Align2::LEFT_CENTER)
         .desired_width(rect.width());
     let response = ui.put(rect, edit);
@@ -265,7 +265,7 @@ pub fn choices(ctx: &egui::Context, frame: &Frame<'_>, state: &OpenState, comman
                     }
                 }
                 if choices.is_empty() {
-                    ui.label(egui::RichText::new("No choices yet: add them in the inspector").color(theme::TEXT_2));
+                    ui.label(egui::RichText::new("No choices yet: add them in the inspector").color(theme::text_secondary()));
                 }
             });
         });

@@ -20,18 +20,18 @@ pub(super) fn show(app: &mut FrankApp, ui: &mut egui::Ui, actions: &mut Vec<Acti
     save_row(app, ui, actions);
     ui.add_space(8.0);
     if let Some(error) = app.versions_ui.error.take() {
-        ui.label(RichText::new(error).size(SMALL_TEXT).color(theme::BLOOD));
+        ui.label(RichText::new(error).size(SMALL_TEXT).color(theme::danger()));
     }
     if app.versions_ui.versions.is_none() && !app.versions_ui.workers.is_listing() {
         let root = app.root.clone();
         app.versions_ui.workers.list(&root);
     }
     let Some(listed) = app.versions_ui.versions.clone() else {
-        ui.label(RichText::new("Reading versions…").color(theme::TEXT_2));
+        ui.label(RichText::new("Reading versions…").color(theme::text_secondary()));
         return;
     };
     if listed.is_empty() {
-        ui.label(RichText::new("No versions yet. They are also saved hourly while you edit.").color(theme::TEXT_2));
+        ui.label(RichText::new("No versions yet. They are also saved hourly while you edit.").color(theme::text_secondary()));
         return;
     }
     let project = app.ws.project_of(app.current);
@@ -90,8 +90,8 @@ fn version_row(ui: &mut egui::Ui, version: &VersionInfo, is_selected: bool, now_
     );
     ui.horizontal(|ui| {
         let response = ui.vertical(|ui| {
-            let label = ui.selectable_label(is_selected, RichText::new(title).color(theme::TEXT));
-            ui.label(RichText::new(detail).size(SMALL_TEXT).color(theme::TEXT_2));
+            let label = ui.selectable_label(is_selected, RichText::new(title).color(theme::text_primary()));
+            ui.label(RichText::new(detail).size(SMALL_TEXT).color(theme::text_secondary()));
             label
         });
         if response.inner.clicked() && !is_selected {
@@ -114,13 +114,13 @@ fn selected_details(
     is_loading: bool,
     actions: &mut Vec<Action>,
 ) {
-    egui::Frame::new().fill(theme::HOVER).corner_radius(6.0).inner_margin(8.0).show(ui, |ui| {
+    egui::Frame::new().fill(theme::bg_hover()).corner_radius(6.0).inner_margin(8.0).show(ui, |ui| {
         ui.set_width(ui.available_width());
         let Some(diff) = diff.filter(|_| !is_loading) else {
-            ui.label(RichText::new("Reading the version…").size(SMALL_TEXT).color(theme::TEXT_2));
+            ui.label(RichText::new("Reading the version…").size(SMALL_TEXT).color(theme::text_secondary()));
             return;
         };
-        ui.label(RichText::new(summary(diff, project_name)).size(SMALL_TEXT).color(theme::TEXT));
+        ui.label(RichText::new(summary(diff, project_name)).size(SMALL_TEXT).color(theme::text_primary()));
         if ui.button(format!("Restore project “{project_name}”")).clicked() {
             actions.push(Action::RestoreProject(version, project));
         }
@@ -158,11 +158,11 @@ fn item_group(ui: &mut egui::Ui, title: &str, rows: &[ItemRow], version: Version
         return;
     }
     ui.add_space(4.0);
-    ui.label(RichText::new(title).size(SMALL_TEXT).color(theme::TEXT_2));
+    ui.label(RichText::new(title).size(SMALL_TEXT).color(theme::text_secondary()));
     for row in rows.iter().take(MAX_ITEMS_SHOWN) {
         ui.horizontal(|ui| {
             let label = format!("{} on “{}”", row.label, row.board_name);
-            ui.label(RichText::new(label).size(SMALL_TEXT).color(theme::TEXT));
+            ui.label(RichText::new(label).size(SMALL_TEXT).color(theme::text_primary()));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.small_button("Restore").clicked() {
                     actions.push(Action::RestoreItem(version, row.board, row.item));
@@ -175,7 +175,7 @@ fn item_group(ui: &mut egui::Ui, title: &str, rows: &[ItemRow], version: Version
         ui.label(
             RichText::new(format!("{more} more (version_compare lists them all)"))
                 .size(SMALL_TEXT)
-                .color(theme::TEXT_2),
+                .color(theme::text_secondary()),
         );
     }
 }

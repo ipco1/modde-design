@@ -213,7 +213,7 @@ fn paint_text(paint: &mut CardPaint<'_>, geo: &Geo, bookmark: &Bookmark, top: f3
     let width = geo.size.x - PAD * 2.0;
     let mut y = top + PAD;
     let title_font = fonts.strong(TITLE_FONT);
-    let title = web::wrapped(painter, geo, bookmark.shown_title(), title_font, theme::TEXT, width, TITLE_ROWS);
+    let title = web::wrapped(painter, geo, bookmark.shown_title(), title_font, theme::text_primary(), width, TITLE_ROWS);
     let title_height = web::height_of(&title, geo);
     web::paint_galley(painter, geo, title, vec2(PAD, y));
     y += title_height;

@@ -113,7 +113,7 @@ impl Card for FileCard {
         if ui.add(name_field).changed() && !file_name.contains(['/', '\\']) {
             push(FileUpdate { file_name: Some(file_name), ..update() });
         }
-        ui.label(egui::RichText::new(meta_line(attachment)).color(theme::TEXT_2));
+        ui.label(egui::RichText::new(meta_line(attachment)).color(theme::text_secondary()));
         if attachment.file_type() == FileType::Pdf {
             let mut page = attachment.preview_page + 1;
             ui.horizontal(|ui| {
@@ -135,11 +135,11 @@ fn resized(size: V2, content_height: f32) -> Option<V2> {
 /// The dashed drop zone of an empty card, with its icon and the two lines that say what to do.
 fn paint_placeholder(paint: &CardPaint<'_>, geo: &Geo) {
     let painter = paint.painter;
-    geo.fill(painter, Vec2::ZERO, vec2(geo.size.x, ROW_HEIGHT), radius(CARD_RADIUS * geo.scale), theme::WALL_BG);
+    geo.fill(painter, Vec2::ZERO, vec2(geo.size.x, ROW_HEIGHT), radius(CARD_RADIUS * geo.scale), theme::bg_wall());
     let width = geo.size.x;
     let corners = [v2(0.0, 0.0), v2(width, 0.0), v2(width, ROW_HEIGHT), v2(0.0, ROW_HEIGHT), v2(0.0, 0.0)];
     let outline: Vec<egui::Pos2> = corners.iter().map(|corner| geo.at(theme::vec(*corner))).collect();
-    let stroke = Stroke::new(DASH_WIDTH, theme::LINE_2.gamma_multiply(geo.opacity));
+    let stroke = Stroke::new(DASH_WIDTH, theme::border_strong().gamma_multiply(geo.opacity));
     painter.extend(egui::Shape::dashed_line(&outline, stroke, DASH, DASH_GAP));
     let tile_center = vec2(PAD + ICON_TILE * 0.5, ROW_HEIGHT * 0.5);
     geo.icon(painter, Icon::FileDashed, tile_center, ICON_SIZE, MUTED);
@@ -149,7 +149,7 @@ fn paint_placeholder(paint: &CardPaint<'_>, geo: &Geo) {
     let text_left = PAD + ICON_TILE + TEXT_GAP;
     let text_width = width - text_left - PAD;
     let middle = ROW_HEIGHT * 0.5;
-    let title = Line { text: "Drop a file here", font: paint.fonts.strong(NAME_FONT), color: theme::TEXT };
+    let title = Line { text: "Drop a file here", font: paint.fonts.strong(NAME_FONT), color: theme::text_primary() };
     geo.line_mid(painter, title, vec2(text_left, middle - LINE_SPACING * 0.5), text_width, Anchor::Start);
     let hint = Line { text: "or double-click to choose one", font: paint.fonts.regular(META_FONT), color: MUTED };
     geo.line_mid(painter, hint, vec2(text_left, middle + LINE_SPACING * 0.5), text_width, Anchor::Start);
@@ -174,7 +174,7 @@ fn paint_pdf_page(paint: &mut CardPaint<'_>, geo: &Geo, asset: &str, page: u32) 
                 .with_angle(geo.rotation);
             painter.add(shape);
             // A hairline under the page, so a white page doesn't melt into the white card.
-            geo.fill(painter, vec2(0.0, area.y - 1.0 / geo.scale), vec2(width, 1.0 / geo.scale), radius(0.0), theme::LINE);
+            geo.fill(painter, vec2(0.0, area.y - 1.0 / geo.scale), vec2(width, 1.0 / geo.scale), radius(0.0), theme::border());
             paint_page_badge(paint, geo, asset, page);
             area.y
         }
@@ -214,11 +214,11 @@ fn paint_row(paint: &CardPaint<'_>, geo: &Geo, attachment: &Attachment, top: f32
     let tile_min = vec2(PAD, middle - ICON_TILE * 0.5);
     geo.fill(painter, tile_min, Vec2::splat(ICON_TILE), radius(TILE_RADIUS * geo.scale), SKELETON);
     let icon = type_icon(attachment.file_type());
-    geo.icon(painter, icon, tile_min + Vec2::splat(ICON_TILE * 0.5), ICON_SIZE, theme::TEXT_2);
+    geo.icon(painter, icon, tile_min + Vec2::splat(ICON_TILE * 0.5), ICON_SIZE, theme::text_secondary());
     let text_left = PAD + ICON_TILE + TEXT_GAP;
     let text_width = geo.size.x - text_left - PAD;
     let name = shown_name(attachment);
-    let name_line = Line { text: name, font: paint.fonts.strong(NAME_FONT), color: theme::TEXT };
+    let name_line = Line { text: name, font: paint.fonts.strong(NAME_FONT), color: theme::text_primary() };
     geo.line_mid(painter, name_line, vec2(text_left, middle - LINE_SPACING * 0.5), text_width, Anchor::Start);
     let meta = meta_line(attachment);
     let meta_line = Line { text: &meta, font: paint.fonts.regular(META_FONT), color: MUTED };

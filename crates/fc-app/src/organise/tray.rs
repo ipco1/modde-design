@@ -65,7 +65,7 @@ fn buttons(app: &mut FrankApp, ui: &mut egui::Ui) {
     if count > 0 || app.organise_ui.is_tray_open {
         let is_open = app.organise_ui.is_tray_open;
         let tray = icons::icon_button(ui, Icon::Tray, ICON_SIZE, is_open).on_hover_text("Unsorted tray");
-        let count_text = RichText::new(format!("Unsorted {count}")).color(theme::TEXT_2);
+        let count_text = RichText::new(format!("Unsorted {count}")).color(theme::text_secondary());
         let count_label = ui.add(egui::Label::new(count_text).sense(Sense::click()));
         if tray.clicked() || count_label.clicked() {
             app.organise_ui.is_tray_open = !is_open;
@@ -79,8 +79,8 @@ fn buttons(app: &mut FrankApp, ui: &mut egui::Ui) {
     let labels = &app.ws.project_info(app.current).labels;
     let name = labels.iter().find(|label| label.id == filter).map(|label| label.name.clone());
     let Some(name) = name else { return };
-    let chip_text = RichText::new(format!("Showing {name}")).color(theme::ACCENT);
-    let chip = ui.add(egui::Button::new(chip_text).fill(theme::ACCENT_SOFT));
+    let chip_text = RichText::new(format!("Showing {name}")).color(theme::accent());
+    let chip = ui.add(egui::Button::new(chip_text).fill(theme::accent_subtle()));
     let clear = icons::icon_button(ui, Icon::X, ICON_SIZE, false).on_hover_text("Clear the label filter");
     if clear.clicked() || chip.clicked() {
         app.organise_ui.filter = None;
@@ -93,10 +93,10 @@ fn tray_list(app: &FrankApp, ui: &mut egui::Ui) -> Option<Id> {
     let entries: Vec<&Item> = app.doc.tray.entries().collect();
     if entries.is_empty() {
         let hint = "Nothing waits here. Cards dropped on this board's card, or sent from the item menu, land here.";
-        ui.label(RichText::new(hint).color(theme::TEXT_2));
+        ui.label(RichText::new(hint).color(theme::text_secondary()));
         return None;
     }
-    ui.label(RichText::new("Drag onto the board to place, or click").color(theme::TEXT_2).small());
+    ui.label(RichText::new("Drag onto the board to place, or click").color(theme::text_secondary()).small());
     let mut clicked = None;
     egui::ScrollArea::vertical().max_height(LIST_MAX_HEIGHT).show(ui, |ui| {
         for item in entries.iter().rev() {
@@ -114,15 +114,15 @@ fn entry_row(ui: &mut egui::Ui, item: &Item) -> egui::Response {
     response.dnd_set_drag_payload(TrayDrag(item.id));
     let painter = ui.painter();
     if response.hovered() {
-        painter.rect_filled(rect, 6.0, theme::HOVER);
+        painter.rect_filled(rect, 6.0, theme::bg_hover());
     }
-    let kind = painter.layout_no_wrap(item.kind.label().to_owned(), theme::regular(11.0), theme::TEXT_2);
+    let kind = painter.layout_no_wrap(item.kind.label().to_owned(), theme::regular(11.0), theme::text_secondary());
     let preview = preview(item);
-    let mut job = egui::text::LayoutJob::simple_singleline(preview, theme::regular(13.0), theme::TEXT);
+    let mut job = egui::text::LayoutJob::simple_singleline(preview, theme::regular(13.0), theme::text_primary());
     job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width() - 16.0);
     let text = painter.layout_job(job);
-    painter.galley(pos2(rect.left() + 8.0, rect.top() + 4.0), kind, theme::TEXT_2);
-    painter.galley(pos2(rect.left() + 8.0, rect.bottom() - 4.0 - text.size().y), text, theme::TEXT);
+    painter.galley(pos2(rect.left() + 8.0, rect.top() + 4.0), kind, theme::text_secondary());
+    painter.galley(pos2(rect.left() + 8.0, rect.bottom() - 4.0 - text.size().y), text, theme::text_primary());
     response.on_hover_cursor(egui::CursorIcon::Grab)
 }
 
@@ -160,10 +160,10 @@ fn paint_drag_ghost(app: &FrankApp, ctx: &egui::Context) {
     let Some(item) = app.doc.tray.items.iter().find(|item| item.id == drag.0) else { return };
     ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
     let painter = ctx.layer_painter(egui::LayerId::new(Order::Tooltip, egui::Id::unique("fc-tray-drag")));
-    let text = painter.layout_no_wrap(preview(item), theme::regular(13.0), theme::TEXT);
+    let text = painter.layout_no_wrap(preview(item), theme::regular(13.0), theme::text_primary());
     let ghost = Rect::from_min_size(pos + vec2(12.0, 8.0), vec2(text.size().x + 24.0, 28.0));
-    painter.rect(ghost, 8.0, theme::ISLAND, Stroke::new(1.0, theme::LINE), StrokeKind::Inside);
-    painter.galley(pos2(ghost.left() + 12.0, ghost.center().y - text.size().y * 0.5), text, theme::TEXT);
+    painter.rect(ghost, 8.0, theme::bg_panel(), Stroke::new(1.0, theme::border()), StrokeKind::Inside);
+    painter.galley(pos2(ghost.left() + 12.0, ghost.center().y - text.size().y * 0.5), text, theme::text_primary());
 }
 
 /// "Send to Unsorted tray" for the selection's unlocked items that aren't board cards.

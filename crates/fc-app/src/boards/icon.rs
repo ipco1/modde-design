@@ -92,7 +92,7 @@ fn paint_image(painter: &Painter, media: &mut MediaCache, rect: Rect, asset: &st
             painter.add(shape);
         }
         MediaFrame::Loading | MediaFrame::Failed(_) => {
-            painter.rect_filled(rect, corner, theme::ACTIVE.gamma_multiply(opacity));
+            painter.rect_filled(rect, corner, theme::bg_pressed().gamma_multiply(opacity));
         }
     }
 }

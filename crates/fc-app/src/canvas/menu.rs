@@ -288,7 +288,7 @@ fn authorship(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
     }
     ui.separator();
     for line in lines {
-        ui.label(RichText::new(line).small().color(crate::theme::TEXT_2));
+        ui.label(RichText::new(line).small().color(crate::theme::text_secondary()));
     }
     ControlFlow::Continue(())
 }

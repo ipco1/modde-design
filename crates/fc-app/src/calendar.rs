@@ -117,7 +117,7 @@ fn tasks_by_day(list: &TaskList) -> HashMap<&str, Vec<&ListedTask>> {
 fn header(ui: &mut Ui, title: &str, view: TasksView, day: &str, actions: &mut Vec<Action>) {
     ui.horizontal(|ui| {
         ui.set_height(HEADER_HEIGHT);
-        ui.label(RichText::new(title).font(theme::semibold(16.0)).color(theme::TEXT));
+        ui.label(RichText::new(title).font(theme::semibold(16.0)).color(theme::text_primary()));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let step = |forward: bool| match view {
                 TasksView::Month => shift_month(day, if forward { 1 } else { -1 }),
@@ -143,8 +143,8 @@ fn weekday_row(ui: &mut Ui, cell_width: f32) {
     let painter = ui.painter();
     for (index, name) in WEEKDAY_NAMES.iter().enumerate() {
         let x = origin.x + index as f32 * (cell_width + CELL_GAP) + CELL_PAD;
-        let galley = painter.layout_no_wrap((*name).to_owned(), theme::medium(SMALL_SIZE), theme::TEXT_3);
-        painter.galley(pos2(x, origin.y + 4.0), galley, theme::TEXT_3);
+        let galley = painter.layout_no_wrap((*name).to_owned(), theme::medium(SMALL_SIZE), theme::text_secondary());
+        painter.galley(pos2(x, origin.y + 4.0), galley, theme::text_secondary());
     }
 }
 
@@ -163,18 +163,18 @@ fn day_cell(
         return;
     }
     let painter = ui.painter();
-    let fill = if is_other_month { theme::WALL_BG } else { theme::ISLAND };
-    painter.rect(cell, CornerRadius::same(CELL_RADIUS), fill, Stroke::new(1.0, theme::LINE), StrokeKind::Inside);
+    let fill = if is_other_month { theme::bg_wall() } else { theme::bg_panel() };
+    painter.rect(cell, CornerRadius::same(CELL_RADIUS), fill, Stroke::new(1.0, theme::border()), StrokeKind::Inside);
     let number = date[8..10].trim_start_matches('0').to_owned();
     let number_center = pos2(cell.left() + CELL_PAD + DAY_NUMBER_HEIGHT * 0.5, cell.top() + CELL_PAD + 10.0);
     let is_today = date == today;
     let number_color = match (is_today, is_other_month) {
         (true, _) => Color32::WHITE,
-        (false, true) => theme::TEXT_3,
-        (false, false) => theme::TEXT_2,
+        (false, true) => theme::text_secondary(),
+        (false, false) => theme::text_secondary(),
     };
     if is_today {
-        painter.circle_filled(number_center, DAY_NUMBER_HEIGHT * 0.5, theme::ACCENT);
+        painter.circle_filled(number_center, DAY_NUMBER_HEIGHT * 0.5, theme::accent());
     }
     let galley = painter.layout_no_wrap(number, theme::medium(SMALL_SIZE), number_color);
     painter.galley(number_center - galley.size() * 0.5, galley, number_color);
@@ -200,7 +200,7 @@ fn day_cell(
         let top = pills_top + shown as f32 * (PILL_HEIGHT + PILL_GAP);
         let more = Rect::from_min_size(pos2(cell.left() + CELL_PAD, top), pill_size);
         let response = ui.interact(more, Id::unique(("fc-calendar-more", date)), Sense::click());
-        let color = if response.hovered() { theme::TEXT } else { theme::TEXT_2 };
+        let color = if response.hovered() { theme::text_primary() } else { theme::text_secondary() };
         let galley = ui.painter().layout_no_wrap(format!("+{hidden} more"), theme::medium(SMALL_SIZE), color);
         ui.painter().galley(pos2(more.left() + PILL_PAD_X, more.center().y - galley.size().y * 0.5), galley, color);
         if response.clicked() {
@@ -217,10 +217,10 @@ fn task_pill(ui: &mut Ui, task: &ListedTask, pill: Rect, today: &str, actions: &
     let is_late = task.group == DateGroup::Overdue;
     let (fill, text) = match (is_late, entry.is_done) {
         (true, _) => (OVERDUE_BG, OVERDUE_TEXT),
-        (false, true) => (theme::HOVER, theme::TEXT_3),
-        (false, false) => (theme::ACCENT_SOFT, theme::TEXT),
+        (false, true) => (theme::bg_hover(), theme::text_secondary()),
+        (false, false) => (theme::accent_subtle(), theme::text_primary()),
     };
-    let fill = if response.hovered() { theme::ACTIVE } else { fill };
+    let fill = if response.hovered() { theme::bg_pressed() } else { fill };
     let painter = ui.painter();
     painter.rect_filled(pill, CornerRadius::same(PILL_RADIUS), fill);
     let label = match &entry.due_time {
@@ -235,7 +235,7 @@ fn task_pill(ui: &mut Ui, task: &ListedTask, pill: Rect, today: &str, actions: &
     if entry.is_done {
         let y = pill.center().y;
         let strike = [pos2(text_pos.x, y), pos2(text_pos.x + text_width, y)];
-        ui.painter().line_segment(strike, Stroke::new(1.0, theme::TEXT_3));
+        ui.painter().line_segment(strike, Stroke::new(1.0, theme::text_secondary()));
     }
     let tip = format!("{}\n{} / {}", entry.title, entry.project_name, entry.board_name);
     let response = response.on_hover_text(RichText::new(tip).font(theme::regular(TEXT_SIZE)));

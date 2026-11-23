@@ -158,17 +158,17 @@ fn paint_story_marks(paint: &CardPaint<'_>, view: &CardView<'_>, marks: &StoryMa
     let painter = paint.painter;
     let id = view.item.id;
     if marks.current == Some(id) {
-        let stroke = Stroke::new(3.0, theme::PUMPKIN);
+        let stroke = Stroke::new(3.0, theme::warning());
         let outline = epaint::RectShape::stroke(view.geo.full().expand(6.0), 10.0, stroke, StrokeKind::Outside);
         painter.add(outline.with_angle(view.transform.rotation));
     }
     if marks.start == Some(id) && paint.cam.zoom > START_PILL_MIN_ZOOM {
         let corner = paint.cam.to_screen(paint.rect, view.transform.corners()[0]) - vec2(0.0, 6.0);
-        let galley = painter.layout_no_wrap("Start".into(), paint.fonts.strong(11.0), theme::SLIME);
+        let galley = painter.layout_no_wrap("Start".into(), paint.fonts.strong(11.0), theme::success());
         let pill_min = corner - vec2(0.0, galley.size().y + 4.0);
         let pill = Rect::from_min_size(pill_min, galley.size() + vec2(12.0, 4.0));
         painter.rect_filled(pill, pill.height() * 0.5, START_BG);
-        painter.galley(pill.min + vec2(6.0, 2.0), galley, theme::SLIME);
+        painter.galley(pill.min + vec2(6.0, 2.0), galley, theme::success());
     }
 }
 

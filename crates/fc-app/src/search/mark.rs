@@ -75,7 +75,7 @@ pub fn paint(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
         for &(item, at) in find.matches() {
             let is_current = Some(item) == current;
             let width = if is_current { RING_WIDTH } else { MATCH_RING_WIDTH };
-            ring(app, painter, rect, (item, at), Stroke::new(width, theme::ACCENT));
+            ring(app, painter, rect, (item, at), Stroke::new(width, theme::accent()));
         }
     }
     let Some(mark) = &app.search_ui.mark else { return };
@@ -89,7 +89,7 @@ pub fn paint(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
     }
     // Fading explains that the ring is temporary; under reduced motion it stays solid until it goes.
     let opacity = if prefers_reduced_motion { 1.0 } else { (1.0 - age / MARK_SECS) as f32 };
-    let stroke = Stroke::new(RING_WIDTH, theme::ACCENT.gamma_multiply(opacity));
+    let stroke = Stroke::new(RING_WIDTH, theme::accent().gamma_multiply(opacity));
     ring(app, painter, rect, (mark.item, mark.at), stroke);
     let remaining = Duration::from_secs_f64(MARK_SECS - age);
     if prefers_reduced_motion {

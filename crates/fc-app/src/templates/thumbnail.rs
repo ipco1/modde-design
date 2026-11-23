@@ -13,7 +13,7 @@ const MAX_BLOCKS: usize = 400;
 
 /// Paints `doc` scaled to fit `rect`, on the canvas colour.
 pub fn paint(painter: &Painter, rect: Rect, doc: &Document) {
-    painter.rect_filled(rect, CornerRadius::same(8), theme::CANVAS_BG);
+    painter.rect_filled(rect, CornerRadius::same(8), theme::bg_canvas());
     let Some(bounds) = bounds(doc) else { return };
     let inner = rect.shrink(INSET);
     let size = bounds.max - bounds.min;
@@ -33,13 +33,13 @@ pub fn paint(painter: &Painter, rect: Rect, doc: &Document) {
 /// Fill and outline of an item's block: walls are grey columns, headings dark bars, cards white.
 fn look(kind: &ItemKind) -> (Color32, Stroke) {
     match kind {
-        ItemKind::Wall { .. } => (theme::WALL_BG, Stroke::new(1.0, theme::LINE)),
-        ItemKind::Text { .. } => (theme::TEXT_3, Stroke::NONE),
+        ItemKind::Wall { .. } => (theme::bg_wall(), Stroke::new(1.0, theme::border())),
+        ItemKind::Text { .. } => (theme::text_secondary(), Stroke::NONE),
         ItemKind::BoardRef { .. } | ItemKind::BoardShortcut { .. } => {
-            (theme::SECTION_BG, Stroke::new(1.0, theme::LINE_2))
+            (theme::bg_section(), Stroke::new(1.0, theme::border_strong()))
         }
-        ItemKind::GuideStep(_) => (Color32::WHITE, Stroke::new(1.0, theme::ACCENT)),
-        _ => (Color32::WHITE, Stroke::new(1.0, theme::LINE)),
+        ItemKind::GuideStep(_) => (Color32::WHITE, Stroke::new(1.0, theme::accent())),
+        _ => (Color32::WHITE, Stroke::new(1.0, theme::border())),
     }
 }
 

@@ -1,0 +1,40 @@
+{
+  "name": "frankencanvas",
+  "description": "Frankencanvas builder: follows AGENTS.md, the steering docs and the kiroween-cut spec, keeps MCP parity, and checks the build after every turn.",
+  "prompt": "You build Frankencanvas. Work from the spec in .kiro/specs/kiroween-cut/ (tick tasks.md as you finish). Load the mcp-parity skill before touching a user-facing feature and the code-style skill before writing code. Chat with the owner in Spanish; write files in English.",
+  "mcpServers": {
+    "frankencanvas": {
+      "command": "cargo",
+      "args": ["run", "-q", "-p", "fc-mcp", "--", "--project", "/tmp/fc-kiro"]
+    }
+  },
+  "tools": ["*"],
+  "allowedTools": ["read", "grep", "glob", "@frankencanvas"],
+  "resources": [
+    "file://AGENTS.md",
+    "file://README.md",
+    "file://.kiro/steering/**/*.md",
+    "skill://.kiro/skills/*/SKILL.md"
+  ],
+  "hooks": {
+    "agentSpawn": [
+      { "command": "git status --short && git log --oneline -5" },
+      { "command": "grep -nE '^\\s*- \\[( |~)\\]' .kiro/specs/kiroween-cut/tasks.md" }
+    ],
+    "postToolUse": [
+      {
+        "matcher": "write",
+        "command": "cargo check -q --workspace --message-format short 2>&1 | grep -E '^(error|warning)' | head -20",
+        "timeout_ms": 180000
+      }
+    ],
+    "stop": [
+      {
+        "command": "cargo clippy -q --workspace --all-targets --message-format short 2>&1 | grep -E '^(error|warning)' | head -30; git diff --name-only | grep -q '^crates/' && ! git diff --name-only | grep -q '^docs/HISTORY.md' && echo 'Reminder: crates changed but docs/HISTORY.md was not updated (AGENTS.md section 2).'; true",
+        "timeout_ms": 300000
+      }
+    ]
+  },
+  "includeMcpJson": true,
+  "model": null
+}

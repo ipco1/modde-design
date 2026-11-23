@@ -71,8 +71,8 @@ impl Default for RichLook {
         RichLook {
             font_size: REFERENCE_BODY,
             body_weight: Weight::Regular,
-            text_color: theme::TEXT,
-            background: theme::ISLAND,
+            text_color: theme::text_primary(),
+            background: theme::bg_panel(),
             theme: Theme::Light,
             shows_hashtags: false,
             project_colors: Arc::from(Vec::new()),
@@ -131,8 +131,8 @@ pub fn line_metrics(kind: LineKind, look: &RichLook) -> LineMetrics {
             LineMetrics { size, line_height, weight: Weight::Semibold, ..body }
         }
         LineKind::Paragraph(TextSize::Small) => LineMetrics { size: 12.0, line_height: 16.0, ..body },
-        LineKind::Quote => LineMetrics { color: theme::TEXT_2, ..body },
-        LineKind::Check { is_checked: true, .. } => LineMetrics { color: theme::TEXT_3, ..body },
+        LineKind::Quote => LineMetrics { color: theme::text_secondary(), ..body },
+        LineKind::Check { is_checked: true, .. } => LineMetrics { color: theme::text_secondary(), ..body },
         LineKind::ToggleStart { .. } if look.body_weight == Weight::Regular => {
             LineMetrics { weight: Weight::Medium, ..body }
         }
@@ -218,7 +218,7 @@ impl FormatContext<'_> {
 
     /// A marker shown because the caret is in it: the line's font, muted.
     pub fn revealed_marker(&self) -> TextFormat {
-        TextFormat { color: theme::TEXT_3, ..self.base() }
+        TextFormat { color: theme::text_secondary(), ..self.base() }
     }
 }
 
@@ -236,20 +236,20 @@ pub fn run_format(context: &FormatContext, run: &Run) -> TextFormat {
     match &run.role {
         RunRole::Code => {
             format.font_id = theme::mono(context.points(context.metrics.size * 0.93));
-            format.background = theme::HOVER;
+            format.background = theme::bg_hover();
         }
         RunRole::Mention { .. } => {
-            format.color = theme::ACCENT;
-            format.background = theme::ACCENT_SOFT;
+            format.color = theme::accent();
+            format.background = theme::accent_subtle();
         }
         RunRole::Hashtag { .. } if look.shows_hashtags => {
-            format.color = theme::TEXT_2;
+            format.color = theme::text_secondary();
             format.font_id = font(Weight::Medium, format.font_id.size);
         }
         RunRole::Hashtag { .. } | RunRole::Text | RunRole::Marker { .. } => {}
     }
     if style.link.is_some() {
-        format.color = theme::ACCENT;
+        format.color = theme::accent();
     }
     if style.is_bold && context.metrics.weight != Weight::Mono && run.role != RunRole::Code {
         format.font_id = theme::semibold(format.font_id.size);

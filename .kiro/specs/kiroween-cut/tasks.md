@@ -1,0 +1,61 @@
+# Tasks: the Kiroween cut
+
+Ticked tasks were built before this spec was written (2026-11-23); see `docs/HISTORY.md` for when and where.
+
+- [x] 1. Mood board v3
+  - [x] 1.1 Import images, GIFs and videos by drop, paste and picker; dedupe by hash
+    - _Requirements: 1.1_
+  - [x] 1.2 Off-thread media cache, video playback budget
+    - _Requirements: 1.2_
+  - [x] 1.3 Link card with preview through `fc-net`
+    - _Requirements: 1.3_
+  - [x] 1.4 Extract palette from an image
+    - _Requirements: 1.4_
+  - [x] 1.5 Masonry layout
+    - _Requirements: 1.5_
+  - [~] 1.6 Labels, file, to-do, captions, heading, lock, copy/paste (assignment DR8.3 still partial)
+    - _Requirements: 1.6_
+  - [x] 1.7 Board card summary and thumbnail
+    - _Requirements: 1.7_
+  - [ ] 1.8 Load check at the target size; record frame times in `docs/HISTORY.md`
+    - _Requirements: 1.2_
+
+- [x] 2. Operation log
+  - [x] 2.1 Author and transaction on every Command (`journal.rs`)
+    - _Requirements: 2.1_
+  - [x] 2.2 Undo per author, agent turn as one step
+    - _Requirements: 2.2, 2.3_
+  - [x] 2.3 Trash instead of permanent delete
+    - _Requirements: 2.4_
+
+- [ ] 3. MCP for the demo
+  - [x] 3.1 One tool per Command, live mode
+    - _Requirements: 3.1, 3.2_
+  - [ ] 3.2 `image_view` tool returning a thumbnail for vision agents (DR16.4.5)
+    - _Requirements: 3.3_
+  - [ ] 3.3 Images from a URL with attribution (DR16.5.10)
+    - _Requirements: 3.4_
+  - [ ] 3.4 Batch create a wall with N cards, partial success (DR16.5.2)
+    - _Requirements: 3.5_
+  - [ ] 3.5 Per-call limits and the remaining safety rules (DR16.6)
+    - _Requirements: 3.6_
+  - [ ] 3.6 Run "build me a mood board about <theme>" from Kiro end to end; fix what the host trips on
+    - _Requirements: 3.1–3.5_
+
+- [ ] 4. Collaboration, self-hosted
+  - [ ] 4.1 `fc-server` crate: WebSocket, one Command order, broadcast
+    - _Requirements: 4.2_
+  - [ ] 4.2 Share link with token over `cloudflared`
+    - _Requirements: 4.1_
+  - [ ] 4.3 Assets by hash, no local paths from guests
+    - _Requirements: 4.3_
+  - [ ] 4.4 Presence for people and agents, undo per person
+    - _Requirements: 4.4_
+
+- [ ] 5. Property-based tests
+  - [ ] 5.1 `proptest`: apply then undo restores the workspace
+    - _Requirements: 2.2_
+  - [ ] 5.2 `proptest`: same Command order gives the same workspace
+    - _Requirements: 4.2_
+  - [ ] 5.3 `proptest`: masonry never overlaps cards
+    - _Requirements: 1.5_

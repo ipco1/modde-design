@@ -432,7 +432,7 @@ fn stack_arrows(ui: &mut egui::Ui, stage: Rect, viewer: &mut Viewer, shown: &Sho
         let center = pos2(x, stage.center().y);
         let rect = Rect::from_center_size(center, Vec2::splat(ARROW_SIDE));
         let response = ui.put(rect, |ui: &mut egui::Ui| {
-            egui::Frame::new().fill(theme::ISLAND).corner_radius(8.0).show(ui, |ui| icons::icon_button(ui, icon, ICON_SIZE, false)).inner
+            egui::Frame::new().fill(theme::bg_panel()).corner_radius(8.0).show(ui, |ui| icons::icon_button(ui, icon, ICON_SIZE, false)).inner
         });
         if response.clicked() {
             step_to(viewer, (viewer.target.index + step) % count);
@@ -475,7 +475,7 @@ fn grid(app: &mut FrankApp, ui: &mut egui::Ui, stage: Rect, viewer: &mut Viewer)
                             }
                         }
                         if response.hovered() {
-                            ui.painter().rect_stroke(rect, 0.0, Stroke::new(2.0, theme::ACCENT), StrokeKind::Inside);
+                            ui.painter().rect_stroke(rect, 0.0, Stroke::new(2.0, theme::accent()), StrokeKind::Inside);
                         }
                         if response.clicked() {
                             picked = Some(index);
@@ -595,13 +595,13 @@ fn top_bar(app: &mut FrankApp, ui: &mut egui::Ui, screen: Rect, viewer: &mut Vie
         theme::island_frame().show(ui, |ui| {
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 let title = if shown.name.is_empty() { "Image" } else { shown.name.as_str() };
-                ui.label(egui::RichText::new(title).font(theme::medium(14.0)).color(theme::TEXT));
+                ui.label(egui::RichText::new(title).font(theme::medium(14.0)).color(theme::text_primary()));
                 if shown.is_stack {
                     let position = match viewer.mode {
                         Mode::Grid => format!("{} images", shown.count),
                         Mode::Single => format!("{} / {}", viewer.target.index + 1, shown.count),
                     };
-                    ui.label(egui::RichText::new(position).color(theme::TEXT_2));
+                    ui.label(egui::RichText::new(position).color(theme::text_secondary()));
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if button(ui, Icon::X, "Close (Esc)") {
@@ -692,10 +692,10 @@ fn bottom_bar(app: &mut FrankApp, ui: &mut egui::Ui, screen: Rect, viewer: &mut 
                     return;
                 }
                 if !shown.caption.is_empty() {
-                    ui.label(egui::RichText::new(&shown.caption).font(theme::regular(14.0)).color(theme::TEXT));
+                    ui.label(egui::RichText::new(&shown.caption).font(theme::regular(14.0)).color(theme::text_primary()));
                 }
                 if let Some(origin) = credit {
-                    let line = egui::RichText::new(origin.attribution()).color(theme::TEXT_2);
+                    let line = egui::RichText::new(origin.attribution()).color(theme::text_secondary());
                     match origin.link() {
                         Some(link) => {
                             ui.hyperlink_to(line, link);
@@ -736,7 +736,7 @@ fn crop_controls(app: &mut FrankApp, ui: &mut egui::Ui, viewer: &mut Viewer) {
             draft.ratio = None;
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            apply = ui.button(egui::RichText::new("Apply").color(theme::ACCENT)).clicked();
+            apply = ui.button(egui::RichText::new("Apply").color(theme::accent())).clicked();
             cancel = ui.button("Cancel").clicked();
         });
     }

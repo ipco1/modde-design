@@ -71,9 +71,9 @@ fn swatch_row(
             let (rect, response) = ui.allocate_exact_size(Vec2::splat(SWATCH_SIDE), Sense::click());
             let fill = theme::color(choice.fill(Theme::Light, &project.colors), 1.0);
             ui.painter().rect_filled(rect, SWATCH_RADIUS, fill);
-            ui.painter().rect_stroke(rect, SWATCH_RADIUS, Stroke::new(1.0, theme::LINE), StrokeKind::Inside);
+            ui.painter().rect_stroke(rect, SWATCH_RADIUS, Stroke::new(1.0, theme::border()), StrokeKind::Inside);
             if choice == *color {
-                let ring = Stroke::new(CHOSEN_RING, theme::ACCENT);
+                let ring = Stroke::new(CHOSEN_RING, theme::accent());
                 let ring_radius = SWATCH_RADIUS + CHOSEN_RING;
                 ui.painter().rect_stroke(rect.expand(CHOSEN_RING), ring_radius, ring, StrokeKind::Inside);
             }

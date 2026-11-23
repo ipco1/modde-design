@@ -102,15 +102,15 @@ impl Decoration {
                 }
                 Shape::Vec(shapes)
             }
-            Decoration::QuoteBar { rect } => Shape::rect_filled(rect.translate(origin), 0.0, fade(theme::LINE_2)),
+            Decoration::QuoteBar { rect } => Shape::rect_filled(rect.translate(origin), 0.0, fade(theme::border_strong())),
             Decoration::Bullet { center, radius, is_hollow: false } => {
-                Shape::circle_filled(*center + origin, *radius, fade(theme::TEXT))
+                Shape::circle_filled(*center + origin, *radius, fade(theme::text_primary()))
             }
             Decoration::Bullet { center, radius, is_hollow: true } => {
-                Shape::circle_stroke(*center + origin, *radius, Stroke::new(hairline, fade(theme::TEXT)))
+                Shape::circle_stroke(*center + origin, *radius, Stroke::new(hairline, fade(theme::text_primary())))
             }
             Decoration::Number { galley, pos } => {
-                Shape::Text(TextShape::new(*pos + origin, galley.clone(), theme::TEXT_2).with_opacity_factor(opacity))
+                Shape::Text(TextShape::new(*pos + origin, galley.clone(), theme::text_secondary()).with_opacity_factor(opacity))
             }
             Decoration::CheckBox { rect, is_checked } => {
                 check_box_shape(rect.translate(origin), *is_checked, opacity, scale)
@@ -129,10 +129,10 @@ fn check_box_shape(rect: Rect, is_checked: bool, opacity: f32, scale: f32) -> Sh
     let corner = CornerRadius::same((3.0 * scale).round().clamp(0.0, 255.0) as u8);
     let stroke_width = (1.5 * scale).max(1.0);
     if !is_checked {
-        let stroke = Stroke::new(stroke_width, theme::TEXT_3.gamma_multiply(opacity));
+        let stroke = Stroke::new(stroke_width, theme::text_secondary().gamma_multiply(opacity));
         return Shape::rect_stroke(rect, corner, stroke, StrokeKind::Inside);
     }
-    let fill = Shape::rect_filled(rect, corner, theme::ACCENT.gamma_multiply(opacity));
+    let fill = Shape::rect_filled(rect, corner, theme::accent().gamma_multiply(opacity));
     let (w, h) = (rect.width(), rect.height());
     let tick = vec![
         rect.min + vec2(w * 0.25, h * 0.52),
@@ -150,7 +150,7 @@ fn fold_arrow_shape(center: Pos2, size: f32, is_open: bool, opacity: f32) -> Sha
     } else {
         vec![center + vec2(-half * 0.5, -half), center + vec2(half * 0.6, 0.0), center + vec2(-half * 0.5, half)]
     };
-    Shape::convex_polygon(points, theme::TEXT_2.gamma_multiply(opacity), Stroke::NONE)
+    Shape::convex_polygon(points, theme::text_secondary().gamma_multiply(opacity), Stroke::NONE)
 }
 
 /// Laid-out rich text, ready to paint at any position.
@@ -184,7 +184,7 @@ impl RichLayout {
     /// Paints the text with its top-left corner at `origin` (screen points).
     pub fn paint(&self, painter: &Painter, origin: Pos2, opacity: f32) {
         self.paint_behind(painter, origin, opacity);
-        painter.add(TextShape::new(origin, self.galley.clone(), theme::TEXT).with_opacity_factor(opacity));
+        painter.add(TextShape::new(origin, self.galley.clone(), theme::text_primary()).with_opacity_factor(opacity));
         self.paint_in_front(painter, origin, opacity);
     }
 
@@ -665,7 +665,7 @@ fn decorate(
                 let shown = numbers[index].unwrap_or(1);
                 let metrics = line_metrics(line.kind, &params.look);
                 let context = FormatContext { look: &params.look, metrics, scale: params.scale };
-                let format = TextFormat { color: theme::TEXT_2, ..context.base() };
+                let format = TextFormat { color: theme::text_secondary(), ..context.base() };
                 let galley = fonts.layout_job(LayoutJob::single_section(format!("{shown}."), format));
                 let pos = pos2(plan.x - 4.0 * unit - galley.rect.width(), line_box.top);
                 decorations.push(Decoration::Number { galley, pos });
@@ -688,11 +688,11 @@ fn decorate(
             }),
             LineKind::Divider if caret.is_none_or(|caret| caret.line != index) => {
                 let y = line_box.first_row_middle;
-                let rule = Decoration::Rule { from: pos2(plan.indent_x, y), to: pos2(right, y), color: theme::LINE };
+                let rule = Decoration::Rule { from: pos2(plan.indent_x, y), to: pos2(right, y), color: theme::border() };
                 decorations.push(rule);
             }
             LineKind::TableHeader | LineKind::TableRow => {
-                let color = if line.kind == LineKind::TableHeader { theme::LINE_2 } else { theme::LINE };
+                let color = if line.kind == LineKind::TableHeader { theme::border_strong() } else { theme::border() };
                 let y = line_box.bottom;
                 decorations.push(Decoration::Rule { from: pos2(plan.indent_x, y), to: pos2(right, y), color });
             }
@@ -759,7 +759,7 @@ fn extend_panel(
             let (fill, bar_color) = look::callout_colors(tone, &place.params.look);
             (fill, Some(Bar { width: CALLOUT_BAR_WIDTH * unit, color: bar_color }))
         }
-        LineKind::CodeFence { .. } | LineKind::CodeLine => (theme::HOVER, None),
+        LineKind::CodeFence { .. } | LineKind::CodeLine => (theme::bg_hover(), None),
         _ => return None,
     };
     let top = place.line_box.top - BOX_PADDING * unit;

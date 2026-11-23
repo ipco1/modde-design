@@ -98,7 +98,7 @@ pub fn look(context: &RichContext, style: &TextStyle) -> RichLook {
 /// What a transparent card's text sits on: the board. ponytail: the default board colour, not a board's own
 /// background colour or image (DR2.6); read the board settings here once cards get them.
 pub fn background_of(fill: Rgba) -> Rgba {
-    if fill.0[3] == 0 { Rgba(theme::CANVAS_BG.to_array()) } else { fill }
+    if fill.0[3] == 0 { Rgba(theme::bg_canvas().to_array()) } else { fill }
 }
 
 fn opaque(color: Rgba) -> Rgba {
@@ -166,7 +166,7 @@ fn mark_broken_links(paint: &CardPaint<'_>, layout: &RichLayout, origin: Pos2) {
             continue;
         }
         let rect = rect.translate(origin.to_vec2());
-        let stroke = Stroke::new((BROKEN_LINK_STROKE * layout.scale).max(1.0), theme::BLOOD);
+        let stroke = Stroke::new((BROKEN_LINK_STROKE * layout.scale).max(1.0), theme::danger());
         paint.painter.line_segment([rect.left_center(), rect.right_center()], stroke);
     }
 }

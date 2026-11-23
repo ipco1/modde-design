@@ -46,7 +46,7 @@ pub fn time_field(ui: &mut egui::Ui, task: TaskRef, current: Option<&str>) -> Op
             Ok(time) => change = Some(time),
             Err(message) => {
                 // BLOOD on white is 4.8:1.
-                ui.label(RichText::new(message).color(theme::BLOOD));
+                ui.label(RichText::new(message).color(theme::danger()));
             }
         }
     }
@@ -73,7 +73,7 @@ pub fn reminder_choice(ui: &mut egui::Ui, due_date: &str, reminder: Option<&str>
         }
     }
     if let (Some(custom), Some(None)) = (reminder, current) {
-        ui.label(RichText::new(format!("Custom: {}", custom.replace('T', " "))).color(theme::TEXT_2));
+        ui.label(RichText::new(format!("Custom: {}", custom.replace('T', " "))).color(theme::text_secondary()));
     }
     change
 }
@@ -116,7 +116,7 @@ impl<'a> Boards<'a> {
 /// The kanban section of a to-do task (DR8.6). A shared task picks its state among its kanban's columns or stops
 /// sharing; another task offers the kanbans on its board to share with.
 pub fn sharing_rows(ui: &mut egui::Ui, boards: Boards<'_>, at: TodoTaskAt, task: &Task) -> Option<Command> {
-    ui.label(RichText::new("Kanban").strong().color(theme::TEXT));
+    ui.label(RichText::new("Kanban").strong().color(theme::text_primary()));
     let shared = task.ticket.and_then(|ticket| boards.shared_kanban(at, ticket).map(|kanban| (ticket, kanban)));
     let Some((ticket_at, kanban)) = shared else {
         return share_buttons(ui, boards, at);
@@ -151,7 +151,7 @@ fn share_buttons(ui: &mut egui::Ui, boards: Boards<'_>, at: TodoTaskAt) -> Optio
         })
         .unwrap_or_default();
     if kanbans.is_empty() {
-        ui.label(RichText::new("Add a kanban to this board to share the task with it").color(theme::TEXT_2));
+        ui.label(RichText::new("Add a kanban to this board to share the task with it").color(theme::text_secondary()));
         return None;
     }
     let mut command = None;

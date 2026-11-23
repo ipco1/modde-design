@@ -269,9 +269,9 @@ fn draw(
     let ids = EditorIds::new(shown.open);
     sync_buffers(ctx, &mut state.buffers, shown.page, shown.open, &ids);
     let frame = egui::Frame::new()
-        .fill(theme::ISLAND)
+        .fill(theme::bg_panel())
         .corner_radius(12)
-        .stroke(egui::Stroke::new(FRAME_STROKE, theme::LINE))
+        .stroke(egui::Stroke::new(FRAME_STROKE, theme::border()))
         .shadow(egui::Shadow { offset: [0, 4], blur: 16, spread: 0, color: egui::Color32::from_black_alpha(25) })
         .inner_margin(egui::Margin::same(PADDING as i8));
     // Egui sizes a new area in a first pass without a width limit and keeps that size, so the widgets inside take
@@ -367,7 +367,7 @@ fn header(ui: &mut egui::Ui, state: &mut PageEditorState, shown: &Shown<'_>, ids
         changes.is_closed = true;
     }
     ui.horizontal(|ui| {
-        icons::icon(ui, Icon::FileText, ICON_SIZE, theme::TEXT_2);
+        icons::icon(ui, Icon::FileText, ICON_SIZE, theme::text_secondary());
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if icons::icon_button(ui, Icon::X, ICON_SIZE, false).on_hover_text("Close").clicked() {
                 changes.is_closed = true;
@@ -385,7 +385,7 @@ fn header(ui: &mut egui::Ui, state: &mut PageEditorState, shown: &Shown<'_>, ids
                 .id(ids.title)
                 .frame(egui::Frame::NONE)
                 .font(theme::semibold(TITLE_SIZE))
-                .text_color(theme::TEXT)
+                .text_color(theme::text_primary())
                 .hint_text(UNTITLED)
                 .desired_width(ui.available_width());
             let response = ui.add(title);
@@ -522,11 +522,11 @@ fn paint_cover(ui: &mut egui::Ui, media: &mut MediaCache, asset: &str) {
             ui.painter().add(shape);
         }
         MediaFrame::Loading => {
-            ui.painter().rect_filled(rect, 8, theme::LINE);
+            ui.painter().rect_filled(rect, 8, theme::border());
             ui.ctx().request_repaint();
         }
         MediaFrame::Failed(_) => {
-            ui.painter().rect_filled(rect, 8, theme::LINE);
+            ui.painter().rect_filled(rect, 8, theme::border());
         }
     }
 }
@@ -708,7 +708,7 @@ fn outline_tab(ui: &mut egui::Ui, state: &mut PageEditorState) {
         };
         ui.horizontal(|ui| {
             ui.add_space(indent);
-            let text = RichText::new(&entry.text).color(theme::TEXT);
+            let text = RichText::new(&entry.text).color(theme::text_primary());
             let label = egui::Label::new(text).truncate().sense(egui::Sense::click());
             if ui.add(label).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 jump = Some(entry.start_byte);
@@ -762,7 +762,7 @@ fn analysis_tab(ui: &mut egui::Ui, state: &mut PageEditorState) {
             ("Words per sentence", format!("{:.1}", report.average_sentence_words)),
             ("Reading time", format!("{} min", report.reading_minutes)),
         ] {
-            ui.label(RichText::new(label).color(theme::TEXT_2));
+            ui.label(RichText::new(label).color(theme::text_secondary()));
             ui.label(value);
             ui.end_row();
         }
@@ -791,7 +791,7 @@ fn analysis_tab(ui: &mut egui::Ui, state: &mut PageEditorState) {
 }
 
 fn hint(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text).size(SMALL_TEXT).color(theme::TEXT_2));
+    ui.label(RichText::new(text).size(SMALL_TEXT).color(theme::text_secondary()));
 }
 
 fn hash_of(text: &str) -> u64 {

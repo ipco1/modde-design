@@ -11,7 +11,7 @@
 use super::links;
 use super::{Drag, emit};
 use crate::app::FrankApp;
-use crate::theme::{self, ACCENT, vec};
+use crate::theme::{self, vec};
 use crate::tool::Tool;
 use eframe::egui::{self, Color32, Painter, PointerButton, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
 use fc_core::link::route;
@@ -327,8 +327,8 @@ fn paint_side_handles(app: &FrankApp, painter: &Painter, rect: Rect, hover: Pos2
     let Some((item, transform)) = edge_item(app, hover, rect) else { return };
     for (_, handle) in side_handles(app, item, &transform, rect) {
         let is_hovered = handle.distance(hover) <= GRAB_DISTANCE;
-        let fill = if is_hovered { ACCENT } else { Color32::WHITE };
-        painter.circle(handle, HANDLE_RADIUS, fill, Stroke::new(1.5, ACCENT));
+        let fill = if is_hovered { theme::accent() } else { Color32::WHITE };
+        painter.circle(handle, HANDLE_RADIUS, fill, Stroke::new(1.5, theme::accent()));
     }
 }
 
@@ -344,28 +344,28 @@ fn paint_new_line(app: &FrankApp, painter: &Painter, rect: Rect, from: Id, ancho
     {
         let target_transform = app.doc.transform_at(target_item, app.time);
         let geo = super::paint::Geo::new(&cam, rect, &target_transform);
-        let outline = egui::epaint::RectShape::stroke(geo.full(), 4.0, Stroke::new(1.5, ACCENT), StrokeKind::Outside);
+        let outline = egui::epaint::RectShape::stroke(geo.full(), 4.0, Stroke::new(1.5, theme::accent()), StrokeKind::Outside);
         painter.add(outline.with_angle(target_transform.rotation));
         let start_world = cam.to_world(rect, start);
         tip = cam.to_screen(rect, route::anchor_point(&target_transform, target_anchor, start_world));
     }
-    let stroke = Stroke::new(1.5, ACCENT);
+    let stroke = Stroke::new(1.5, theme::accent());
     painter.extend(Shape::dashed_line(&[start, tip], stroke, PREVIEW_DASH, PREVIEW_GAP));
-    links::arrow_head(painter, tip, tip - start, links::ARROW_SIZE, ACCENT);
+    links::arrow_head(painter, tip, tip - start, links::ARROW_SIZE, theme::accent());
 }
 
 fn paint_line_handles(app: &FrankApp, painter: &Painter, rect: Rect) {
     let Some(handles) = line_handles(app, rect) else { return };
     let cam = app.canvas.cam;
-    let outline = Stroke::new(1.5, ACCENT);
+    let outline = Stroke::new(1.5, theme::accent());
     for at in &handles.add_bends {
-        painter.circle(cam.to_screen(rect, *at), ADD_BEND_RADIUS, Color32::WHITE, Stroke::new(1.0, ACCENT));
+        painter.circle(cam.to_screen(rect, *at), ADD_BEND_RADIUS, Color32::WHITE, Stroke::new(1.0, theme::accent()));
     }
     for bend in &handles.bends {
         let square = Rect::from_center_size(*bend, Vec2::splat(BEND_HALF_SIDE * 2.0));
         painter.rect(square, 1.0, Color32::WHITE, outline, StrokeKind::Middle);
     }
     for end in [handles.start, handles.end] {
-        painter.circle(end, HANDLE_RADIUS, theme::ISLAND, outline);
+        painter.circle(end, HANDLE_RADIUS, theme::bg_panel(), outline);
     }
 }

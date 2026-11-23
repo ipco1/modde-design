@@ -67,7 +67,7 @@ fn bar_ui(app: &mut FrankApp, ui: &egui::Ui, canvas: Rect, bar: Bar, range: Aabb
     let thickness = if is_active { THICKNESS_HOVERED } else { THICKNESS };
     let thumb = thumb_rect(track_rect(canvas, bar, thickness), bar, track_start + geometry.start, geometry.len);
     let alpha = if is_active { THUMB_ALPHA_HOVERED } else { THUMB_ALPHA };
-    ui.painter().rect_filled(thumb, thickness * 0.5, theme::TEXT_3.gamma_multiply(alpha));
+    ui.painter().rect_filled(thumb, thickness * 0.5, theme::text_secondary().gamma_multiply(alpha));
     let world_per_point = geometry.world_per_point;
 
     if response.drag_started() {

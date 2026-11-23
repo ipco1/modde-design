@@ -147,7 +147,7 @@ pub fn picker(ui: &mut egui::Ui, state: &mut PickerState, query: &str) -> Option
         catalog(&ctx).entries.iter().map(|entry| entry.emoji).filter(|emoji| emoji.group() == group).collect()
     };
     if shown.is_empty() {
-        ui.label(egui::RichText::new("No emoji match").color(theme::TEXT_2));
+        ui.label(egui::RichText::new("No emoji match").color(theme::text_secondary()));
         return None;
     }
     let tone = SKIN_TONES[state.tone.min(SKIN_TONES.len() - 1)].0;
@@ -167,12 +167,12 @@ fn group_tabs(ui: &mut egui::Ui, state: &mut PickerState) {
 
 fn tone_row(ui: &mut egui::Ui, state: &mut PickerState) {
     ui.horizontal(|ui| {
-        ui.label(egui::RichText::new("Skin tone").color(theme::TEXT_2));
+        ui.label(egui::RichText::new("Skin tone").color(theme::text_secondary()));
         for (index, (_, swatch)) in SKIN_TONES.iter().enumerate() {
             let (rect, response) = ui.allocate_exact_size(Vec2::splat(TONE_SIDE), Sense::click());
             ui.painter().circle_filled(rect.center(), TONE_SIDE * 0.5, *swatch);
             if state.tone == index {
-                ui.painter().circle_stroke(rect.center(), TONE_SIDE * 0.5 + 2.0, (2.0, theme::ACCENT));
+                ui.painter().circle_stroke(rect.center(), TONE_SIDE * 0.5 + 2.0, (2.0, theme::accent()));
             }
             if response.clicked() {
                 state.tone = index;
@@ -208,10 +208,10 @@ fn grid(ui: &mut egui::Ui, shown: &[&'static Emoji], tone: SkinTone) -> Option<&
 fn emoji_cell(ui: &mut egui::Ui, emoji: &'static Emoji) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(CELL_SIDE), Sense::click());
     if response.hovered() {
-        ui.painter().rect_filled(rect, 4.0, theme::HOVER);
+        ui.painter().rect_filled(rect, 4.0, theme::bg_hover());
     }
     let font = FontId::proportional(EMOJI_SIZE);
-    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, base_glyph(emoji.as_str()), font, theme::TEXT);
+    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, base_glyph(emoji.as_str()), font, theme::text_primary());
     response.on_hover_text(emoji.name())
 }
 

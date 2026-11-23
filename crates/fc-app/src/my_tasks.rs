@@ -177,14 +177,14 @@ pub fn sidebar_row(app: &mut FrankApp, ui: &mut Ui) {
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), SIDEBAR_ROW_HEIGHT), Sense::click());
     let is_open = app.my_tasks_ui.is_open;
     let (fill, color) = match (is_open, response.hovered()) {
-        (true, _) => (theme::ACCENT_SOFT, theme::ACCENT),
-        (false, true) => (theme::HOVER, theme::TEXT),
-        (false, false) => (Color32::TRANSPARENT, theme::TEXT),
+        (true, _) => (theme::accent_subtle(), theme::accent()),
+        (false, true) => (theme::bg_hover(), theme::text_primary()),
+        (false, false) => (Color32::TRANSPARENT, theme::text_primary()),
     };
     let painter = ui.painter();
     painter.rect_filled(rect, CornerRadius::same(6), fill);
     let icon_rect = Rect::from_center_size(pos2(rect.left() + 8.0 + 8.0, rect.center().y), vec2(16.0, 16.0));
-    icons::paint(painter, icon_rect, Icon::ListChecks, if is_open { theme::ACCENT } else { theme::TEXT_2 });
+    icons::paint(painter, icon_rect, Icon::ListChecks, if is_open { theme::accent() } else { theme::text_secondary() });
     let label = painter.layout_no_wrap("My tasks".to_owned(), theme::regular(TEXT_SIZE), color);
     painter.galley(pos2(icon_rect.right() + 8.0, rect.center().y - label.size().y * 0.5), label, color);
     if response.on_hover_text("Tasks and tickets assigned to you (Ctrl+Shift+T)").clicked() {
@@ -257,7 +257,7 @@ fn overlay(app: &FrankApp, ctx: &egui::Context, today: &str, actions: &mut Vec<A
         ui.set_min_size(rect.size());
         ui.set_max_size(rect.size());
         ui.set_clip_rect(rect);
-        ui.painter().rect_filled(rect, 0.0, theme::CANVAS_BG);
+        ui.painter().rect_filled(rect, 0.0, theme::bg_canvas());
         // Takes the clicks and drags that land on the background, so they never reach the canvas underneath.
         ui.interact(rect, Id::unique("fc-my-tasks-background"), Sense::click_and_drag());
         ui.scope_builder(UiBuilder::new().max_rect(rect.shrink(PAGE_MARGIN)), |ui| {
@@ -286,8 +286,8 @@ fn title_row(ui: &mut Ui, state: &MyTasksState, count: usize, actions: &mut Vec<
         }
         ui.add_space(4.0);
         let title = if state.is_everyone { "All tasks" } else { "My tasks" };
-        ui.label(RichText::new(title).font(theme::semibold(TITLE_SIZE)).color(theme::TEXT));
-        ui.label(RichText::new(count.to_string()).font(theme::regular(TEXT_SIZE)).color(theme::TEXT_3));
+        ui.label(RichText::new(title).font(theme::semibold(TITLE_SIZE)).color(theme::text_primary()));
+        ui.label(RichText::new(count.to_string()).font(theme::regular(TEXT_SIZE)).color(theme::text_secondary()));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             segmented(ui, state.view, actions);
         });
@@ -296,13 +296,13 @@ fn title_row(ui: &mut Ui, state: &MyTasksState, count: usize, actions: &mut Vec<
 
 /// List | Month | Week. Drawn right to left, so the entries are added in reverse.
 fn segmented(ui: &mut Ui, current: TasksView, actions: &mut Vec<Action>) {
-    egui::Frame::new().fill(theme::SECTION_BG).corner_radius(8).inner_margin(2).show(ui, |ui| {
+    egui::Frame::new().fill(theme::bg_section()).corner_radius(8).inner_margin(2).show(ui, |ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
         for view in TasksView::ALL.iter().rev() {
             let is_current = *view == current;
-            let color = if is_current { theme::TEXT } else { theme::TEXT_2 };
+            let color = if is_current { theme::text_primary() } else { theme::text_secondary() };
             let label = RichText::new(view.label()).font(theme::medium(TEXT_SIZE)).color(color);
-            let fill = if is_current { theme::ISLAND } else { Color32::TRANSPARENT };
+            let fill = if is_current { theme::bg_panel() } else { Color32::TRANSPARENT };
             let button = egui::Button::new(label).fill(fill).corner_radius(6).min_size(vec2(SEGMENT_WIDTH, 28.0));
             if ui.add(button).clicked() {
                 actions.push(Action::SetView(*view));
@@ -394,13 +394,13 @@ fn by_project<'a>(list: &'a TaskList, projects: &[BoardId]) -> Vec<(String, Vec<
 fn group_header(ui: &mut Ui, label: &str, count: usize, width: f32) {
     let (rect, _) = ui.allocate_exact_size(vec2(width, GROUP_HEADER_HEIGHT), Sense::hover());
     let painter = ui.painter();
-    let label_galley = painter.layout_no_wrap(label.to_owned(), theme::semibold(TEXT_SIZE), theme::TEXT);
+    let label_galley = painter.layout_no_wrap(label.to_owned(), theme::semibold(TEXT_SIZE), theme::text_primary());
     let label_pos = pos2(rect.left() + 4.0, rect.center().y - label_galley.size().y * 0.5);
     let count_x = label_pos.x + label_galley.size().x + 8.0;
-    painter.galley(label_pos, label_galley, theme::TEXT);
-    let count_galley = painter.layout_no_wrap(count.to_string(), theme::regular(SMALL_SIZE), theme::TEXT_3);
+    painter.galley(label_pos, label_galley, theme::text_primary());
+    let count_galley = painter.layout_no_wrap(count.to_string(), theme::regular(SMALL_SIZE), theme::text_secondary());
     let count_pos = pos2(count_x, rect.center().y - count_galley.size().y * 0.5);
-    painter.galley(count_pos, count_galley, theme::TEXT_3);
+    painter.galley(count_pos, count_galley, theme::text_secondary());
 }
 
 /// One task: checkbox, title, where it lives, and its state, due date and assignee chips.
@@ -416,7 +416,7 @@ fn task_row(ui: &mut Ui, people: &[Person], task: &ListedTask, today: &str, widt
         vec2(CHECK_SIZE, CHECK_SIZE),
     );
     let check = ui.interact(check_rect.expand(4.0), Id::unique(("fc-my-tasks-check", entry.task)), Sense::click());
-    let row_fill = if response.hovered() && !check.hovered() { theme::HOVER } else { theme::ISLAND };
+    let row_fill = if response.hovered() && !check.hovered() { theme::bg_hover() } else { theme::bg_panel() };
     let painter = ui.painter();
     painter.rect_filled(rect.shrink2(vec2(0.0, 2.0)), CornerRadius::same(TASK_ROW_RADIUS), row_fill);
     paint_checkbox(painter, check_rect, entry.is_done, check.hovered());
@@ -424,7 +424,7 @@ fn task_row(ui: &mut Ui, people: &[Person], task: &ListedTask, today: &str, widt
     let chips_left = paint_chips(ui, people, task, today, rect);
     let text_left = check_rect.right() + CHECK_GAP;
     let text_width = (chips_left - text_left - CHIP_GAP).max(0.0);
-    let title_color = if entry.is_done { theme::TEXT_3 } else { theme::TEXT };
+    let title_color = if entry.is_done { theme::text_secondary() } else { theme::text_primary() };
     let title = crate::projects::truncated(ui, &entry.title, theme::medium(TEXT_SIZE), title_color, text_width);
     // A task on a project's own board names the project once.
     let place = if entry.board_name == entry.project_name {
@@ -432,16 +432,16 @@ fn task_row(ui: &mut Ui, people: &[Person], task: &ListedTask, today: &str, widt
     } else {
         format!("{} / {}", entry.project_name, entry.board_name)
     };
-    let place = crate::projects::truncated(ui, &place, theme::regular(SMALL_SIZE), theme::TEXT_3, text_width);
+    let place = crate::projects::truncated(ui, &place, theme::regular(SMALL_SIZE), theme::text_secondary(), text_width);
     let title_pos = pos2(text_left, rect.top() + 8.0);
     let place_pos = pos2(text_left, rect.top() + 27.0);
     let title_width = title.size().x;
     let painter = ui.painter();
     painter.galley(title_pos, title, title_color);
-    painter.galley(place_pos, place, theme::TEXT_3);
+    painter.galley(place_pos, place, theme::text_secondary());
     if entry.is_done {
         let y = title_pos.y + 8.0;
-        painter.line_segment([pos2(text_left, y), pos2(text_left + title_width, y)], Stroke::new(1.0, theme::TEXT_3));
+        painter.line_segment([pos2(text_left, y), pos2(text_left + title_width, y)], Stroke::new(1.0, theme::text_secondary()));
     }
 
     if check.clicked() {
@@ -456,12 +456,12 @@ fn task_row(ui: &mut Ui, people: &[Person], task: &ListedTask, today: &str, widt
 fn paint_checkbox(painter: &egui::Painter, rect: Rect, is_done: bool, is_hovered: bool) {
     let radius = CornerRadius::same(4);
     if is_done {
-        painter.rect_filled(rect, radius, theme::ACCENT);
+        painter.rect_filled(rect, radius, theme::accent());
         icons::paint(painter, rect.shrink(2.0), Icon::Check, Color32::WHITE);
         return;
     }
-    let stroke = if is_hovered { theme::TEXT_2 } else { theme::LINE_2 };
-    painter.rect(rect, radius, theme::ISLAND, Stroke::new(1.5, stroke), StrokeKind::Inside);
+    let stroke = if is_hovered { theme::text_secondary() } else { theme::border_strong() };
+    painter.rect(rect, radius, theme::bg_panel(), Stroke::new(1.5, stroke), StrokeKind::Inside);
 }
 
 /// Paints the chips right-aligned in the row: assignees, then the due date, then the state. Returns where the
@@ -489,12 +489,12 @@ fn paint_chips(ui: &Ui, people: &[Person], task: &ListedTask, today: &str, rect:
     }
     if let Some(due) = &entry.due_date {
         let is_late = task.group == DateGroup::Overdue;
-        let (fill, text) = if is_late { (OVERDUE_BG, OVERDUE_TEXT) } else { (theme::SECTION_BG, theme::TEXT_2) };
+        let (fill, text) = if is_late { (OVERDUE_BG, OVERDUE_TEXT) } else { (theme::bg_section(), theme::text_secondary()) };
         let label = due_label(due, entry.due_time.as_deref(), today);
         right = chip_right_aligned(ui, &label, right, center_y, fill, text) - CHIP_GAP;
     }
     if let Some(state) = &entry.state {
-        right = chip_right_aligned(ui, state, right, center_y, theme::ISLAND, theme::TEXT_2) - CHIP_GAP;
+        right = chip_right_aligned(ui, state, right, center_y, theme::bg_panel(), theme::text_secondary()) - CHIP_GAP;
     }
     right
 }
@@ -507,7 +507,7 @@ pub(crate) fn chip_right_aligned(ui: &Ui, label: &str, right: f32, center_y: f32
     let top_left = pos2(right - width, center_y - CHIP_HEIGHT * 0.5);
     let chip = Rect::from_min_max(top_left, pos2(right, center_y + CHIP_HEIGHT * 0.5));
     let radius = CornerRadius::same(10);
-    painter.rect(chip, radius, fill, Stroke::new(1.0, theme::LINE), StrokeKind::Inside);
+    painter.rect(chip, radius, fill, Stroke::new(1.0, theme::border()), StrokeKind::Inside);
     painter.galley(pos2(chip.left() + CHIP_PAD_X, center_y - galley.size().y * 0.5), galley, text);
     chip.left()
 }
@@ -546,14 +546,14 @@ fn due_change(task: &ListedTask, new_date: Option<String>) -> TaskUpdate {
 fn empty_state(ui: &mut Ui, state: &MyTasksState, actions: &mut Vec<Action>) {
     ui.add_space(48.0);
     ui.vertical_centered(|ui| {
-        icons::icon(ui, Icon::ListChecks, 32.0, theme::TEXT_3);
+        icons::icon(ui, Icon::ListChecks, 32.0, theme::text_secondary());
         ui.add_space(8.0);
         let message = if state.is_everyone {
             "No open tasks. Add a to-do list or a kanban to a board."
         } else {
             "Nothing assigned to you. Assign yourself in a task's \u{2026} menu or a ticket's details."
         };
-        ui.label(RichText::new(message).font(theme::regular(TEXT_SIZE)).color(theme::TEXT_2));
+        ui.label(RichText::new(message).font(theme::regular(TEXT_SIZE)).color(theme::text_secondary()));
         if !state.is_everyone {
             ui.add_space(8.0);
             if crate::dashboard::chip(ui, "Show everyone's tasks", None, false).clicked() {

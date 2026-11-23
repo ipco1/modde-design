@@ -116,7 +116,7 @@ impl Card for TodoCard {
             edits.push(Command::Todo(TodoCommand::Update(update)));
         }
         let done = list.done_count();
-        ui.label(egui::RichText::new(format!("{done} of {} done", list.tasks.len())).color(theme::TEXT_2));
+        ui.label(egui::RichText::new(format!("{done} of {} done", list.tasks.len())).color(theme::text_secondary()));
         let clear = ui.add_enabled(done > 0, egui::Button::new("Delete completed tasks"));
         if clear.clicked() {
             let clear = TodoClearDone { board, item: item.id };
@@ -171,7 +171,7 @@ fn paint_title(paint: &CardPaint<'_>, view: &CardView<'_>, list: &TodoList, is_a
     let has_done = list.done_count() > 0;
     if has_done {
         let center = vec(trash_min(width)) + Vec2::splat(TRASH_SIZE * 0.5);
-        geo.icon(paint.painter, Icon::Trash, center, TRASH_SIZE, theme::TEXT_3);
+        geo.icon(paint.painter, Icon::Trash, center, TRASH_SIZE, theme::text_secondary());
     }
     let is_editing_title = view.editing.is_some_and(|field| field == Field::Part(edit::title_part()));
     if is_editing_title || !geo.shows_text(TITLE_FONT) {
@@ -183,9 +183,9 @@ fn paint_title(paint: &CardPaint<'_>, view: &CardView<'_>, list: &TodoList, is_a
     // The suggestion scans every task's words, so it is only worked out for the card under the pointer.
     let suggestion = if is_active { list.suggested_title() } else { None };
     let (text, color) = match (list.title.trim().is_empty(), suggestion) {
-        (false, _) => (list.title.clone(), theme::TEXT),
-        (true, Some(suggestion)) => (suggestion, theme::TEXT_3),
-        (true, None) => (TITLE_PLACEHOLDER.to_owned(), theme::TEXT_3),
+        (false, _) => (list.title.clone(), theme::text_primary()),
+        (true, Some(suggestion)) => (suggestion, theme::text_secondary()),
+        (true, None) => (TITLE_PLACEHOLDER.to_owned(), theme::text_secondary()),
     };
     let line = Line { text: &text, font: paint.fonts.strong(TITLE_FONT), color };
     geo.line_mid(paint.painter, line, at, max_width, Anchor::Start);
@@ -229,7 +229,7 @@ fn paint_tasks(
 
 fn paint_empty_hint(paint: &CardPaint<'_>, geo: &Geo, layout: &ListLayout) {
     let at = vec2(PAD_X + CHECKBOX_SIZE + CHECKBOX_GAP, layout.tasks_top + LINE_HEIGHT * 0.5);
-    let line = Line { text: EMPTY_HINT, font: paint.fonts.regular(TASK_FONT), color: theme::TEXT_3 };
+    let line = Line { text: EMPTY_HINT, font: paint.fonts.regular(TASK_FONT), color: theme::text_secondary() };
     geo.line_mid(paint.painter, line, at, layout::text_width(geo.size.x, 0), Anchor::Start);
 }
 
@@ -239,11 +239,11 @@ fn paint_checkbox(paint: &CardPaint<'_>, geo: &Geo, task: &Task, row: &TaskRow) 
     let size = Vec2::splat(CHECKBOX_SIZE);
     let corners = radius(CHECKBOX_RADIUS * geo.scale);
     if task.is_done {
-        geo.fill(paint.painter, min, size, corners, theme::ACCENT);
+        geo.fill(paint.painter, min, size, corners, theme::accent());
         geo.icon(paint.painter, Icon::Check, min + size * 0.5, CHECK_ICON, egui::Color32::WHITE);
         return;
     }
-    let stroke = egui::Stroke::new(CHECKBOX_STROKE * geo.scale, theme::TEXT_3.gamma_multiply(geo.opacity));
+    let stroke = egui::Stroke::new(CHECKBOX_STROKE * geo.scale, theme::text_secondary().gamma_multiply(geo.opacity));
     let rect = geo.sub(min, size);
     let shape = epaint::RectShape::new(rect, corners, egui::Color32::TRANSPARENT, stroke, StrokeKind::Inside);
     paint.painter.add(shape.with_angle(geo.rotation));
@@ -252,7 +252,7 @@ fn paint_checkbox(paint: &CardPaint<'_>, geo: &Geo, task: &Task, row: &TaskRow) 
 fn paint_task_text(paint: &CardPaint<'_>, geo: &Geo, task: &Task, row: &TaskRow) {
     if task.text.is_empty() {
         let at = vec2(row.text_x, row.top + LINE_HEIGHT * 0.5);
-        let line = Line { text: EMPTY_TASK_HINT, font: paint.fonts.regular(TASK_FONT), color: theme::TEXT_3 };
+        let line = Line { text: EMPTY_TASK_HINT, font: paint.fonts.regular(TASK_FONT), color: theme::text_secondary() };
         geo.line_mid(paint.painter, line, at, row.text_width, Anchor::Start);
         return;
     }
@@ -261,7 +261,7 @@ fn paint_task_text(paint: &CardPaint<'_>, geo: &Geo, task: &Task, row: &TaskRow)
     let origin = geo.at(vec2(row.text_x, row.top));
     if geo.rotation != 0.0 {
         // ponytail: like rotated notes, a rotated list shows its glyphs without checklist boxes or highlights.
-        let shape = epaint::TextShape::new(origin, layout.galley.clone(), theme::TEXT);
+        let shape = epaint::TextShape::new(origin, layout.galley.clone(), theme::text_primary());
         paint.painter.add(shape.with_opacity_factor(geo.opacity).with_angle(geo.rotation));
         return;
     }
@@ -270,7 +270,7 @@ fn paint_task_text(paint: &CardPaint<'_>, geo: &Geo, task: &Task, row: &TaskRow)
 
 /// Level of detail: a grey bar per task when the text is too small to read.
 fn paint_bars(paint: &CardPaint<'_>, geo: &Geo, layout: &ListLayout) {
-    let color = theme::TEXT_3.gamma_multiply(0.25);
+    let color = theme::text_secondary().gamma_multiply(0.25);
     for row in &layout.rows {
         let min = vec2(row.checkbox_x, row.top + LINE_HEIGHT * 0.25);
         let size = vec2(row.text_x - row.checkbox_x + row.text_width * 0.6, LINE_HEIGHT * 0.5);

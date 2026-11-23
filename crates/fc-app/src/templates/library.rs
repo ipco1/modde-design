@@ -213,7 +213,7 @@ fn grid(ui: &mut Ui, library: &mut Library) -> Request {
         } else {
             "No template matches."
         };
-        ui.label(RichText::new(hint).color(theme::TEXT_2));
+        ui.label(RichText::new(hint).color(theme::text_secondary()));
         return Request::None;
     }
     let mut request = Request::None;
@@ -237,18 +237,18 @@ fn tile(ui: &mut Ui, summary: &TemplateSummary, doc: Option<&Document>, is_chose
     if let Some(doc) = doc {
         thumbnail::paint(ui.painter(), thumb, doc);
     }
-    let ring = if is_chosen { theme::ACCENT } else if response.hovered() { theme::LINE_2 } else { theme::LINE };
+    let ring = if is_chosen { theme::accent() } else if response.hovered() { theme::border_strong() } else { theme::border() };
     let width = if is_chosen { 2.0 } else { 1.0 };
     ui.painter().rect_stroke(thumb, 8.0, Stroke::new(width, ring), StrokeKind::Inside);
     let name_at = egui::pos2(rect.left(), thumb.bottom() + 6.0);
-    let name = ui.painter().layout(summary.name.clone(), theme::medium(13.0), theme::TEXT, TILE_WIDTH);
-    ui.painter().galley(name_at, name, theme::TEXT);
+    let name = ui.painter().layout(summary.name.clone(), theme::medium(13.0), theme::text_primary(), TILE_WIDTH);
+    ui.painter().galley(name_at, name, theme::text_primary());
     response.on_hover_text(&summary.description)
 }
 
 fn details(ui: &mut Ui, library: &mut Library) -> Request {
     let Some(template) = library.chosen else {
-        ui.label(RichText::new("Choose a template to see it here.").color(theme::TEXT_2));
+        ui.label(RichText::new("Choose a template to see it here.").color(theme::text_secondary()));
         return Request::None;
     };
     let Some((_, found)) = &library.listed else { return Request::None };
@@ -262,9 +262,9 @@ fn details(ui: &mut Ui, library: &mut Library) -> Request {
             thumbnail::paint(ui.painter(), thumb, doc);
         }
         ui.vertical(|ui| {
-            ui.label(RichText::new(&summary.name).font(theme::semibold(15.0)).color(theme::TEXT));
-            ui.label(RichText::new(&summary.description).color(theme::TEXT_2));
-            ui.label(RichText::new(counts(&summary)).color(theme::TEXT_3));
+            ui.label(RichText::new(&summary.name).font(theme::semibold(15.0)).color(theme::text_primary()));
+            ui.label(RichText::new(&summary.description).color(theme::text_secondary()));
+            ui.label(RichText::new(counts(&summary)).color(theme::text_secondary()));
             if summary.sample_cards > 0 {
                 ui.checkbox(&mut library.keeps_sample, "Keep sample content")
                     .on_hover_text("Off: only the structure and the help texts");

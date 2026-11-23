@@ -141,7 +141,7 @@ fn paint_title(paint: &CardPaint<'_>, geo: &Geo, table: &Table, layout: &TableLa
     }
     let line = match table.title.trim() {
         "" => Line { text: "Untitled table", font: paint.fonts.strong(TITLE_FONT), color: MUTED },
-        title => Line { text: title, font: paint.fonts.strong(TITLE_FONT), color: theme::TEXT },
+        title => Line { text: title, font: paint.fonts.strong(TITLE_FONT), color: theme::text_primary() },
     };
     let title = layout.title;
     geo.line_mid(paint.painter, line, vec2(title.min.x, title.center().y), title.width(), Anchor::Start);
@@ -151,12 +151,12 @@ fn paint_header_band(paint: &CardPaint<'_>, geo: &Geo, layout: &TableLayout) {
     let header = layout.header;
     let min = vec2(PADDING, header.min.y);
     let size = vec2(header.max.x + ADD_COLUMN_WIDTH - PADDING, header.height());
-    geo.fill(paint.painter, min, size, radius(0.0), theme::HOVER);
+    geo.fill(paint.painter, min, size, radius(0.0), theme::bg_hover());
 }
 
 /// Row lines across the shown band, and column lines from the header to the last row.
 fn paint_grid(paint: &CardPaint<'_>, geo: &Geo, layout: &TableLayout, band: &Band) {
-    let stroke = Stroke::new(HAIRLINE, theme::LINE.gamma_multiply(geo.opacity));
+    let stroke = Stroke::new(HAIRLINE, theme::border().gamma_multiply(geo.opacity));
     let line = |from: Vec2, to: Vec2| paint.painter.line_segment([geo.at(from), geo.at(to)], stroke);
     let left = PADDING;
     let right = layout.header.max.x;
@@ -193,7 +193,7 @@ fn paint_headers(
         let letter_width = geo.line_mid(paint.painter, letter, letter_at, cell.width(), Anchor::Start);
         let name_x = cell.min.x + CELL_PAD + letter_width + CHIP_GAP;
         let is_filtered = state.filtered.get(column).copied().unwrap_or(false);
-        let color = if is_filtered { theme::ACCENT } else { theme::TEXT_2 };
+        let color = if is_filtered { theme::accent() } else { theme::text_secondary() };
         let name = if data.name.trim().is_empty() { "Untitled" } else { data.name.as_str() };
         let name_line = Line { text: name, font: paint.fonts.strong(HEADER_FONT), color };
         geo.line_mid(paint.painter, name_line, vec2(name_x, y), cell.max.x - CELL_PAD - name_x, Anchor::Start);
@@ -230,7 +230,7 @@ impl CellPainter<'_> {
         let background = fill.unwrap_or(WHITE);
         let show = table_view.cell(row, column);
         let align = cell_align(table, row, column, show);
-        let text_color = theme::color(palette::readable(rgba(theme::TEXT), background), 1.0);
+        let text_color = theme::color(palette::readable(rgba(theme::text_primary()), background), 1.0);
         match show {
             CellShow::Empty => {}
             CellShow::Text { is_rich: true, .. } if self.geo.rotation == 0.0 => {
@@ -238,7 +238,7 @@ impl CellPainter<'_> {
             }
             CellShow::Text { text, .. } | CellShow::Number(text) => self.text(text, rect, align, text_color),
             CellShow::Link(text) => {
-                let link = theme::color(palette::readable(rgba(theme::ACCENT), background), 1.0);
+                let link = theme::color(palette::readable(rgba(theme::accent()), background), 1.0);
                 self.text(text, rect, align, link);
             }
             CellShow::Invalid(text) => {
@@ -246,7 +246,7 @@ impl CellPainter<'_> {
                 self.invalid_mark(rect);
             }
             CellShow::Error(code) => {
-                self.text(code, rect, align, theme::color(palette::readable(rgba(theme::BLOOD), background), 1.0));
+                self.text(code, rect, align, theme::color(palette::readable(rgba(theme::danger()), background), 1.0));
             }
             CellShow::Check(is_checked) => self.check(rect, align, *is_checked),
             CellShow::Stars(stars) => self.stars(rect, align, *stars),
@@ -287,7 +287,7 @@ impl CellPainter<'_> {
     /// Formatted text, laid out through the shared rich text cache and clipped to the cell.
     fn rich(&self, source: &str, rect: Rect, background: Rgba) {
         let geo = self.geo;
-        let text_color = rgba(theme::TEXT);
+        let text_color = rgba(theme::text_primary());
         let style = TextStyle { font_size: CELL_FONT, weight: Weight::Regular, text_color, background };
         let look = rich_card::look(&self.context, &style);
         let params = LayoutParams { width: rect.width() - CELL_PAD * 2.0, scale: geo.scale, look };
@@ -303,7 +303,7 @@ impl CellPainter<'_> {
         let corner = rect.right_top().to_vec2();
         let points = [corner, corner - vec2(INVALID_MARK, 0.0), corner + vec2(0.0, INVALID_MARK)];
         let points = points.map(|local| self.geo.at(local)).to_vec();
-        let fill = theme::BLOOD.gamma_multiply(self.geo.opacity);
+        let fill = theme::danger().gamma_multiply(self.geo.opacity);
         let shape = epaint::PathShape::convex_polygon(points, fill, Stroke::NONE);
         self.paint.painter.add(shape);
     }
@@ -319,7 +319,7 @@ impl CellPainter<'_> {
         let screen = geo.sub(local.min.to_vec2(), local.size());
         let corner = radius(3.0 * geo.scale);
         if is_checked {
-            let fill = epaint::RectShape::filled(screen, corner, theme::ACCENT.gamma_multiply(geo.opacity));
+            let fill = epaint::RectShape::filled(screen, corner, theme::accent().gamma_multiply(geo.opacity));
             self.paint.painter.add(fill.with_angle(geo.rotation));
             let tick = [vec2(0.25, 0.52), vec2(0.43, 0.70), vec2(0.76, 0.32)]
                 .map(|fraction| geo.at(local.min.to_vec2() + fraction * CHECK_SIZE))
@@ -328,7 +328,7 @@ impl CellPainter<'_> {
             self.paint.painter.add(epaint::PathShape::line(tick, stroke));
             return;
         }
-        let stroke = Stroke::new((1.5 * geo.scale).max(1.0), theme::TEXT_3.gamma_multiply(geo.opacity));
+        let stroke = Stroke::new((1.5 * geo.scale).max(1.0), theme::text_secondary().gamma_multiply(geo.opacity));
         let outline = epaint::RectShape::stroke(screen, corner, stroke, StrokeKind::Inside);
         self.paint.painter.add(outline.with_angle(geo.rotation));
     }
@@ -337,8 +337,8 @@ impl CellPainter<'_> {
         let x = mark_x(rect, align, stars_width());
         let y = Self::row_mid(rect);
         for star in 0..MAX_RATING {
-            // ponytail: stars are amber (theme::PUMPKIN), my choice: rating is content, not chrome.
-            let color = if star < stars { theme::PUMPKIN } else { theme::LINE_2 };
+            // ponytail: stars are amber (theme::warning()), my choice: rating is content, not chrome.
+            let color = if star < stars { theme::warning() } else { theme::border_strong() };
             let center = vec2(x + f32::from(star) * (STAR_SIZE + STAR_GAP) + STAR_SIZE * 0.5, y);
             self.geo.icon(self.paint.painter, Icon::Star, center, STAR_SIZE, color);
         }
@@ -356,9 +356,9 @@ impl CellPainter<'_> {
             }
             let fill = match chip.color {
                 Some(color) => palette::mix(self.fill_of(color), WHITE, CHIP_TINT),
-                None => rgba(theme::HOVER),
+                None => rgba(theme::bg_hover()),
             };
-            let text_color = theme::color(palette::readable(rgba(theme::TEXT), fill), 1.0);
+            let text_color = theme::color(palette::readable(rgba(theme::text_primary()), fill), 1.0);
             let font = self.paint.fonts.regular(SMALL_FONT);
             let room = right - x - CHIP_PAD * 2.0;
             let galley = geo.galley(self.paint.painter, &chip.name, font.clone(), text_color, room);
@@ -380,8 +380,8 @@ impl CellPainter<'_> {
         let geo = self.geo;
         let y = Self::row_mid(rect);
         let icon_center = vec2(rect.min.x + CELL_PAD + ICON_SIZE * 0.5, y);
-        geo.icon(self.paint.painter, Icon::FileText, icon_center, ICON_SIZE, theme::TEXT_2);
-        let line = Line { text: "Page", font: self.paint.fonts.regular(CELL_FONT), color: theme::TEXT_2 };
+        geo.icon(self.paint.painter, Icon::FileText, icon_center, ICON_SIZE, theme::text_secondary());
+        let line = Line { text: "Page", font: self.paint.fonts.regular(CELL_FONT), color: theme::text_secondary() };
         let x = rect.min.x + CELL_PAD + ICON_SIZE + CHIP_GAP;
         geo.line_mid(self.paint.painter, line, vec2(x, y), rect.max.x - CELL_PAD - x, Anchor::Start);
     }

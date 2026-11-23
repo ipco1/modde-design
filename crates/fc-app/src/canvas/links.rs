@@ -132,9 +132,9 @@ pub fn draw(app: &FrankApp, painter: &Painter, rect: Rect) {
         let is_selected = app.sel.link == Some(link.id);
         let is_story_step = story_current.is_some() && story_current == link.from.item_id();
         let color = if is_selected {
-            theme::ACCENT
+            theme::accent()
         } else if is_story_step {
-            theme::PUMPKIN
+            theme::warning()
         } else {
             base_color(app, link)
         };
@@ -191,7 +191,7 @@ fn paint_label(
     let galley = painter.layout_no_wrap(link.label.clone(), FontId::proportional(font), INK_2);
     let pill = Rect::from_center_size(to_screen(middle), galley.size() + vec2(font, font * 0.5));
     painter.rect_filled(pill, pill.height() * 0.5, Color32::WHITE);
-    let border = if is_selected { theme::ACCENT } else { theme::LINE };
+    let border = if is_selected { theme::accent() } else { theme::border() };
     painter.rect_stroke(pill, pill.height() * 0.5, Stroke::new(1.0, border), StrokeKind::Inside);
     painter.galley(pill.center() - galley.size() * 0.5, galley, INK_2);
 }
@@ -227,7 +227,7 @@ pub fn inspector(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
     };
     let mut edits: Vec<Command> = Vec::new();
     ui.heading("Line");
-    ui.label(RichText::new(format!("{}  →  {}", end_name(link.from), end_name(link.to))).color(theme::TEXT_2));
+    ui.label(RichText::new(format!("{}  →  {}", end_name(link.from), end_name(link.to))).color(theme::text_secondary()));
     ui.add_space(8.0);
     ui.label("Label");
     let mut label = link.label.clone();
@@ -272,7 +272,7 @@ pub fn inspector(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
         }
     });
     let tip = "Drag the ends to reconnect, the dots to bend, double-click a bend to remove it.";
-    ui.label(RichText::new(tip).color(theme::TEXT_2));
+    ui.label(RichText::new(tip).color(theme::text_secondary()));
     for edit in edits {
         super::emit(app, edit);
     }
@@ -289,7 +289,7 @@ const ARROWHEADS: [(Arrowhead, &str); 4] =
 fn choice_row<T: Copy + PartialEq>(ui: &mut egui::Ui, label: &str, current: T, choices: &[(T, &str)]) -> Option<T> {
     let mut picked = None;
     ui.horizontal(|ui| {
-        ui.label(RichText::new(label).color(theme::TEXT_2));
+        ui.label(RichText::new(label).color(theme::text_secondary()));
         for (value, name) in choices {
             if ui.selectable_label(current == *value, *name).clicked() && current != *value {
                 picked = Some(*value);

@@ -34,7 +34,7 @@ pub fn sidebar(app: &mut FrankApp, ui: &mut egui::Ui) {
     if rows.is_empty() {
         return;
     }
-    ui.label(RichText::new("Favourites").size(11.0).color(theme::TEXT_2));
+    ui.label(RichText::new("Favourites").size(11.0).color(theme::text_secondary()));
     ui.add_space(4.0);
     let mut open: Option<FavouriteTarget> = None;
     let mut remove: Option<FavouriteTarget> = None;
@@ -81,21 +81,21 @@ fn row_ui(ui: &mut egui::Ui, row: &Favourite) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
     let painter = ui.painter();
     if response.hovered() {
-        painter.rect_filled(rect, 6.0, theme::HOVER);
+        painter.rect_filled(rect, 6.0, theme::bg_hover());
     }
     let icon_min = pos2(rect.left() + 8.0, rect.center().y - ICON_SIZE * 0.5);
     let icon_rect = Rect::from_min_size(icon_min, vec2(ICON_SIZE, ICON_SIZE));
-    icons::paint(painter, icon_rect, Icon::Star, theme::TEXT_2);
+    icons::paint(painter, icon_rect, Icon::Star, theme::text_secondary());
     let detail = match row.target {
         FavouriteTarget::Board { .. } => String::new(),
         FavouriteTarget::Item { .. } => format!("  {} · {}", row.kind, row.board_name),
     };
     let mut job = egui::text::LayoutJob::default();
-    job.append(&row.name, 0.0, egui::TextFormat::simple(theme::regular(TEXT_SIZE), theme::TEXT));
-    job.append(&detail, 0.0, egui::TextFormat::simple(theme::regular(11.0), theme::TEXT_2));
+    job.append(&row.name, 0.0, egui::TextFormat::simple(theme::regular(TEXT_SIZE), theme::text_primary()));
+    job.append(&detail, 0.0, egui::TextFormat::simple(theme::regular(11.0), theme::text_secondary()));
     job.wrap = egui::text::TextWrapping::truncate_at_width(rect.right() - icon_rect.right() - 16.0);
     let text = painter.layout_job(job);
-    painter.galley(pos2(icon_rect.right() + 8.0, rect.center().y - text.size().y * 0.5), text, theme::TEXT);
+    painter.galley(pos2(icon_rect.right() + 8.0, rect.center().y - text.size().y * 0.5), text, theme::text_primary());
     response.on_hover_text(&row.board_name)
 }
 

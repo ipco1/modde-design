@@ -94,8 +94,8 @@ pub fn show(
         .fixed_pos(at)
         .show(ctx, |ui| {
             egui::Frame::new()
-                .fill(theme::ISLAND)
-                .stroke(egui::Stroke::new(1.0, theme::LINE))
+                .fill(theme::bg_panel())
+                .stroke(egui::Stroke::new(1.0, theme::border()))
                 .corner_radius(PANEL_RADIUS)
                 .inner_margin(PANEL_MARGIN)
                 .shadow(ui.style().visuals.popup_shadow)
@@ -117,7 +117,7 @@ fn contents(
     let ticket = target.ticket;
     let mut is_closed = false;
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Ticket").color(theme::TEXT_2));
+        ui.label(RichText::new("Ticket").color(theme::text_secondary()));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             is_closed = ui.button("Close").clicked();
         });
@@ -143,7 +143,7 @@ fn contents(
     labels_row(ui, target, commands);
     color_row(ui, target, commands);
     ui.add_space(SECTION_GAP);
-    ui.label(RichText::new("Description").color(theme::TEXT_2));
+    ui.label(RichText::new("Description").color(theme::text_secondary()));
     let mut description = ticket.description.clone();
     let look = RichLook { font_size: DESCRIPTION_FONT, ..Default::default() };
     let params = LayoutParams { width: PANEL_WIDTH, scale: 1.0, look };
@@ -158,7 +158,7 @@ fn contents(
             commands.push(detach_beside(target.board, target.item, target.ticket_id));
             is_closed = true;
         }
-        if ui.button(RichText::new("Delete ticket").color(theme::BLOOD)).clicked() {
+        if ui.button(RichText::new("Delete ticket").color(theme::danger())).clicked() {
             commands.push(delete(target));
             is_closed = true;
         }
@@ -184,7 +184,7 @@ fn delete(target: &DetailTarget<'_>) -> Command {
 /// A row title above its controls.
 fn row_label(ui: &mut egui::Ui, text: &str) {
     ui.add_space(SECTION_GAP * 0.5);
-    ui.label(RichText::new(text).color(theme::TEXT_2));
+    ui.label(RichText::new(text).color(theme::text_secondary()));
 }
 
 /// The ticket's column, one button per column; picking another moves the ticket to its end (its status changes).
@@ -222,7 +222,7 @@ fn due_date_row(ui: &mut egui::Ui, target: &DetailTarget<'_>, state: &mut Detail
     };
     if let Some(Err(message)) = checked {
         // BLOOD on white is 4.8:1.
-        ui.label(RichText::new(message).color(theme::BLOOD));
+        ui.label(RichText::new(message).color(theme::danger()));
     }
     let Some(Ok(due_date)) = checked.filter(|_| is_changed) else { return };
     let ticket = target.ticket;
@@ -284,7 +284,7 @@ fn labels_row(ui: &mut egui::Ui, target: &DetailTarget<'_>, commands: &mut Vec<C
     let labels = &target.project.labels;
     if labels.is_empty() {
         // Labels are made in the label manager (the tag button at the canvas's bottom-left) or with `label_create`.
-        ui.label(RichText::new("No labels yet: add them with the tag button, bottom-left").color(theme::TEXT_2));
+        ui.label(RichText::new("No labels yet: add them with the tag button, bottom-left").color(theme::text_secondary()));
         return;
     }
     let chosen = &target.ticket.labels;

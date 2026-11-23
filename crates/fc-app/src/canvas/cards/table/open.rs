@@ -752,12 +752,12 @@ fn take_typed_text(ui: &mut egui::Ui) -> Option<String> {
 /// The selected range and cell, the hovered resize edge, and while dragging where the column or row lands.
 fn paint_overlay(ui: &egui::Ui, anchor: &Response, frame: &Frame<'_>, state: &OpenState) {
     let painter = ui.painter();
-    let accent = Stroke::new(SELECTION_WIDTH, theme::ACCENT);
+    let accent = Stroke::new(SELECTION_WIDTH, theme::accent());
     let layout = frame.layout();
     for at in menu::range_cells(frame, state) {
         let Some((row, column)) = frame.index(at) else { continue };
         if let Some(rect) = layout.cell_rect(row, column) {
-            painter.rect_filled(frame.card.to_screen(rect), 0.0, theme::ACCENT.gamma_multiply(RANGE_TINT));
+            painter.rect_filled(frame.card.to_screen(rect), 0.0, theme::accent().gamma_multiply(RANGE_TINT));
         }
     }
     if let Some((row, column)) = state.selected.and_then(|at| frame.index(at))

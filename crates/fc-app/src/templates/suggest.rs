@@ -45,7 +45,7 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     area.show(ctx, |ui| {
         theme::island_frame().show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Start from a template").font(theme::medium(13.0)).color(theme::TEXT));
+                ui.label(RichText::new("Start from a template").font(theme::medium(13.0)).color(theme::text_primary()));
                 if icons::icon_button(ui, Icon::X, CLOSE_ICON, false).on_hover_text("Not for this board").clicked() {
                     request = Request::Close;
                 }
@@ -61,7 +61,7 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
                 if ui.link("More templates…").clicked() {
                     request = Request::More;
                 }
-                if ui.link(RichText::new("Don't suggest").color(theme::TEXT_2)).clicked() {
+                if ui.link(RichText::new("Don't suggest").color(theme::text_secondary())).clicked() {
                     request = Request::TurnOff;
                 }
             });

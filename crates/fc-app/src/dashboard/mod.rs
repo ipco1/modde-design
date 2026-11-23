@@ -247,7 +247,7 @@ fn overlay(app: &mut FrankApp, ctx: &egui::Context, actions: &mut Vec<Action>) {
         ui.set_min_size(rect.size());
         ui.set_max_size(rect.size());
         ui.set_clip_rect(rect);
-        ui.painter().rect_filled(rect, 0.0, theme::CANVAS_BG);
+        ui.painter().rect_filled(rect, 0.0, theme::bg_canvas());
         // Takes the clicks and drags that land on the background, so they never reach the canvas underneath.
         ui.interact(rect, Id::unique("fc-dashboard-background"), Sense::click_and_drag());
         let content = rect.shrink(PAGE_MARGIN);
@@ -273,8 +273,8 @@ fn title_row(ui: &mut Ui, count: usize, current: DashboardView, actions: &mut Ve
             actions.push(Action::Close);
         }
         ui.add_space(4.0);
-        ui.label(RichText::new("Projects").font(theme::semibold(TITLE_SIZE)).color(theme::TEXT));
-        ui.label(RichText::new(count.to_string()).font(theme::regular(TEXT_SIZE)).color(theme::TEXT_3));
+        ui.label(RichText::new("Projects").font(theme::semibold(TITLE_SIZE)).color(theme::text_primary()));
+        ui.label(RichText::new(count.to_string()).font(theme::regular(TEXT_SIZE)).color(theme::text_secondary()));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if primary_button(ui, "New project").clicked() {
                 actions.push(Action::NewProject);
@@ -288,19 +288,19 @@ fn title_row(ui: &mut Ui, count: usize, current: DashboardView, actions: &mut Ve
 /// The blue button for the main action of a screen.
 pub(crate) fn primary_button(ui: &mut Ui, text: &str) -> egui::Response {
     let label = RichText::new(text).font(theme::medium(TEXT_SIZE)).color(Color32::WHITE);
-    let button = egui::Button::new(label).fill(theme::ACCENT).corner_radius(8).min_size(vec2(0.0, 32.0));
+    let button = egui::Button::new(label).fill(theme::accent()).corner_radius(8).min_size(vec2(0.0, 32.0));
     ui.add(button)
 }
 
 /// Grid | Table | Kanban. Drawn right to left, so the entries are added in reverse.
 fn segmented(ui: &mut Ui, current: DashboardView, actions: &mut Vec<Action>) {
-    egui::Frame::new().fill(theme::SECTION_BG).corner_radius(8).inner_margin(2).show(ui, |ui| {
+    egui::Frame::new().fill(theme::bg_section()).corner_radius(8).inner_margin(2).show(ui, |ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
         for view in DashboardView::ALL.iter().rev() {
             let is_current = *view == current;
-            let color = if is_current { theme::TEXT } else { theme::TEXT_2 };
+            let color = if is_current { theme::text_primary() } else { theme::text_secondary() };
             let label = RichText::new(view.label()).font(theme::medium(TEXT_SIZE)).color(color);
-            let fill = if is_current { theme::ISLAND } else { Color32::TRANSPARENT };
+            let fill = if is_current { theme::bg_panel() } else { Color32::TRANSPARENT };
             let button = egui::Button::new(label).fill(fill).corner_radius(6).min_size(vec2(64.0, 28.0));
             if ui.add(button).clicked() {
                 actions.push(Action::SetView(*view));
@@ -332,17 +332,17 @@ fn filter_row(ui: &mut Ui, app: &FrankApp, actions: &mut Vec<Action>) {
 /// A rounded toggle chip, with an optional status dot (also My tasks' filters).
 pub(crate) fn chip(ui: &mut Ui, text: &str, dot: Option<Color32>, is_on: bool) -> egui::Response {
     let font = theme::medium(SMALL_SIZE);
-    let text_color = if is_on { theme::ACCENT } else { theme::TEXT_2 };
+    let text_color = if is_on { theme::accent() } else { theme::text_secondary() };
     let galley = ui.painter().layout_no_wrap(text.to_owned(), font, text_color);
     let dot_space = if dot.is_some() { 14.0 } else { 0.0 };
     let size = vec2(galley.size().x + dot_space + 24.0, CHIP_HEIGHT);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let fill = match (is_on, response.hovered()) {
-        (true, _) => theme::ACCENT_SOFT,
-        (false, true) => theme::HOVER,
-        (false, false) => theme::ISLAND,
+        (true, _) => theme::accent_subtle(),
+        (false, true) => theme::bg_hover(),
+        (false, false) => theme::bg_panel(),
     };
-    let stroke = if is_on { theme::ACCENT } else { theme::LINE };
+    let stroke = if is_on { theme::accent() } else { theme::border() };
     let painter = ui.painter();
     painter.rect(rect, CornerRadius::same(CHIP_RADIUS), fill, Stroke::new(1.0, stroke), StrokeKind::Inside);
     let mut x = rect.left() + 12.0;
@@ -362,7 +362,7 @@ fn recent_row(ui: &mut Ui, app: &FrankApp, actions: &mut Vec<Action>) {
     }
     ui.add_space(ROW_GAP);
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Recent").font(theme::medium(SMALL_SIZE)).color(theme::TEXT_2));
+        ui.label(RichText::new("Recent").font(theme::medium(SMALL_SIZE)).color(theme::text_secondary()));
         ui.add_space(4.0);
         for entry in recent.iter().filter(|entry| app.ws.board(entry.target.board()).is_some()).take(RECENT_SHOWN) {
             if recent_chip(ui, app, entry.target).clicked() {
@@ -392,15 +392,15 @@ fn recent_chip(ui: &mut Ui, app: &FrankApp, target: RecentTarget) -> egui::Respo
         _ => String::new(),
     };
     let text = if project_name.is_empty() { name } else { format!("{name} · {project_name}") };
-    let galley = crate::projects::truncated(ui, &text, theme::regular(SMALL_SIZE), theme::TEXT, RECENT_MAX_WIDTH);
+    let galley = crate::projects::truncated(ui, &text, theme::regular(SMALL_SIZE), theme::text_primary(), RECENT_MAX_WIDTH);
     let size = vec2(12.0 + 16.0 + 8.0 + galley.size().x + 12.0, CHIP_HEIGHT);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    let fill = if response.hovered() { theme::HOVER } else { theme::ISLAND };
-    ui.painter().rect(rect, CornerRadius::same(CHIP_RADIUS), fill, Stroke::new(1.0, theme::LINE), StrokeKind::Inside);
+    let fill = if response.hovered() { theme::bg_hover() } else { theme::bg_panel() };
+    ui.painter().rect(rect, CornerRadius::same(CHIP_RADIUS), fill, Stroke::new(1.0, theme::border()), StrokeKind::Inside);
     let icon_rect = Rect::from_center_size(egui::pos2(rect.left() + 20.0, rect.center().y), vec2(16.0, 16.0));
-    icons::paint(ui.painter(), icon_rect, icon, theme::TEXT_2);
+    icons::paint(ui.painter(), icon_rect, icon, theme::text_secondary());
     let text_pos = egui::pos2(icon_rect.right() + 8.0, rect.center().y - galley.size().y * 0.5);
-    ui.painter().galley(text_pos, galley, theme::TEXT);
+    ui.painter().galley(text_pos, galley, theme::text_primary());
     response
 }
 
@@ -408,10 +408,10 @@ fn recent_chip(ui: &mut Ui, app: &FrankApp, target: RecentTarget) -> egui::Respo
 // ponytail: the status colours are mine (grey, grey, accent blue, green); the v3 frame has no status.
 pub(crate) fn status_color(status: ProjectStatus) -> Color32 {
     match status {
-        ProjectStatus::Backlog => theme::TEXT_3,
-        ProjectStatus::Todo => theme::TEXT_2,
-        ProjectStatus::InProgress => theme::ACCENT,
-        ProjectStatus::Completed => theme::SLIME,
+        ProjectStatus::Backlog => theme::text_secondary(),
+        ProjectStatus::Todo => theme::text_secondary(),
+        ProjectStatus::InProgress => theme::accent(),
+        ProjectStatus::Completed => theme::success(),
     }
 }
 
@@ -425,7 +425,7 @@ pub(crate) fn project_menu(ui: &mut Ui, project: BoardId, status: ProjectStatus,
     }
     project_entries(ui, project, status, actions);
     ui.separator();
-    if ui.button(RichText::new("Delete…").color(theme::BLOOD)).clicked() {
+    if ui.button(RichText::new("Delete…").color(theme::danger())).clicked() {
         actions.push(Action::AskDelete(project));
     }
     let is_picked = actions.len() > picked_before;
@@ -468,15 +468,15 @@ fn delete_confirmation(app: &mut FrankApp, ctx: &egui::Context) {
     let mut is_cancelled = false;
     let modal = egui::Modal::new(Id::unique("fc-dashboard-delete")).show(ctx, |ui| {
         ui.set_width(320.0);
-        ui.label(RichText::new(question).font(theme::semibold(TEXT_SIZE + 1.0)).color(theme::TEXT));
+        ui.label(RichText::new(question).font(theme::semibold(TEXT_SIZE + 1.0)).color(theme::text_primary()));
         ui.add_space(4.0);
         // ponytail: deleting is permanent until the trash exists (DR11.4); undo (Ctrl+Z) brings it back meanwhile.
         let note = "Everything inside it is deleted too. Undo (Ctrl+Z) brings it back.";
-        ui.label(RichText::new(note).font(theme::regular(SMALL_SIZE)).color(theme::TEXT_2));
+        ui.label(RichText::new(note).font(theme::regular(SMALL_SIZE)).color(theme::text_secondary()));
         ui.add_space(12.0);
         ui.horizontal(|ui| {
             let delete = RichText::new("Delete").font(theme::medium(TEXT_SIZE)).color(Color32::WHITE);
-            is_confirmed = ui.add(egui::Button::new(delete).fill(theme::BLOOD).corner_radius(8)).clicked();
+            is_confirmed = ui.add(egui::Button::new(delete).fill(theme::danger()).corner_radius(8)).clicked();
             is_cancelled = ui.button("Cancel").clicked();
         });
     });

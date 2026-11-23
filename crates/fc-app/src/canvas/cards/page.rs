@@ -119,7 +119,7 @@ impl Card for PageCard {
         if page.cover.is_some() && ui.button("Remove cover").clicked() {
             edits.push(Command::Page(PageCommand::Update(PageUpdate { cover: Some(None), ..update() })));
         }
-        ui.label(egui::RichText::new(word_label(page.word_count())).color(theme::TEXT_2));
+        ui.label(egui::RichText::new(word_label(page.word_count())).color(theme::text_secondary()));
         if ui.button("Open page").clicked() {
             page_editor::request_open(ui.ctx(), board, item.id);
         }
@@ -212,14 +212,14 @@ fn paint_icon(painter: &Painter, geo: &Geo, page: &Page, center: Vec2, size: f32
         CardIcon::Library { name } => Icon::ALL.iter().copied().find(|icon| icon.slug() == name),
         CardIcon::Initials { text } => {
             let font = egui::FontId::proportional(size * 0.6);
-            let letters = Line { text, font, color: theme::TEXT_2 };
+            let letters = Line { text, font, color: theme::text_secondary() };
             geo.line_mid(painter, letters, center - vec2(size * 0.5, 0.0), size, Anchor::Start);
             return;
         }
         // ponytail: an image icon shows the document icon on the card; draw the image once boards draw theirs.
         CardIcon::Auto | CardIcon::Image { .. } => None,
     };
-    geo.icon(painter, icon.unwrap_or(Icon::FileText), center, size, theme::TEXT_2);
+    geo.icon(painter, icon.unwrap_or(Icon::FileText), center, size, theme::text_secondary());
 }
 
 /// Paints the cover across the top of the card and returns its height (world units).

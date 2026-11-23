@@ -25,12 +25,12 @@ pub(super) fn show(app: &mut FrankApp, ui: &mut egui::Ui, actions: &mut Vec<Acti
     ui.label(
         RichText::new("Ctrl+Z undoes your own changes. Undo an agent's turn here, or with Ctrl+Alt+Z.")
             .size(SMALL_TEXT)
-            .color(theme::TEXT_2),
+            .color(theme::text_secondary()),
     );
     ui.add_space(8.0);
     let rows = app.journal.history();
     if rows.is_empty() {
-        ui.label(RichText::new("Nothing changed in this session yet.").color(theme::TEXT_2));
+        ui.label(RichText::new("Nothing changed in this session yet.").color(theme::text_secondary()));
         return;
     }
     let now_ms = unix_ms_now();
@@ -47,12 +47,12 @@ fn row_ui(ui: &mut egui::Ui, row: &HistoryRow, now_ms: u64, actions: &mut Vec<Ac
         ui.vertical(|ui| {
             let who = author_name(&row.info.author);
             let when = ago(row.info.ended_ms, now_ms);
-            ui.label(RichText::new(format!("{who} · {when}")).color(theme::TEXT));
-            ui.label(RichText::new(commands_label(row)).size(SMALL_TEXT).color(theme::TEXT_2));
+            ui.label(RichText::new(format!("{who} · {when}")).color(theme::text_primary()));
+            ui.label(RichText::new(commands_label(row)).size(SMALL_TEXT).color(theme::text_secondary()));
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if row.is_undone {
-                ui.label(RichText::new("Undone").size(SMALL_TEXT).color(theme::TEXT_2));
+                ui.label(RichText::new("Undone").size(SMALL_TEXT).color(theme::text_secondary()));
             } else if ui.button("Undo").clicked() {
                 actions.push(Action::UndoTransaction(row.info.transaction));
             }
@@ -84,11 +84,11 @@ fn commands_label(row: &HistoryRow) -> String {
 }
 
 fn report_box(ui: &mut egui::Ui, report: &UndoReport) {
-    egui::Frame::new().fill(theme::HOVER).corner_radius(6.0).inner_margin(8.0).show(ui, |ui| {
+    egui::Frame::new().fill(theme::bg_hover()).corner_radius(6.0).inner_margin(8.0).show(ui, |ui| {
         ui.set_width(ui.available_width());
         let who = report.author.as_ref().map(author_name).unwrap_or_default();
         let headline = format!("Undid {who}: {} changes back", report.reverted);
-        ui.label(RichText::new(headline).color(theme::TEXT));
+        ui.label(RichText::new(headline).color(theme::text_primary()));
         if report.kept.is_empty() {
             return;
         }
@@ -98,9 +98,9 @@ fn report_box(ui: &mut egui::Ui, report: &UndoReport) {
         } else {
             format!("Kept {count} changes made since:")
         };
-        ui.label(RichText::new(kept).size(SMALL_TEXT).color(theme::TEXT_2));
+        ui.label(RichText::new(kept).size(SMALL_TEXT).color(theme::text_secondary()));
         for kept in report.kept.iter().take(MAX_KEPT_SHOWN) {
-            ui.label(RichText::new(format!("• {}", kept.reason)).size(SMALL_TEXT).color(theme::TEXT_2));
+            ui.label(RichText::new(format!("• {}", kept.reason)).size(SMALL_TEXT).color(theme::text_secondary()));
         }
     });
 }

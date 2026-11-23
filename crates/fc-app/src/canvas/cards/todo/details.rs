@@ -63,7 +63,7 @@ pub fn button(ui: &egui::Ui, paint: &CardPaint<'_>, geo: &Geo, item: Id, task: &
         .interact(rect.intersect(paint.rect), id, Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand)
         .on_hover_text("Due date, reminder and assignees");
-    let color = if response.hovered() { theme::TEXT_2 } else { theme::TEXT_3 };
+    let color = if response.hovered() { theme::text_primary() } else { theme::text_secondary() };
     geo.icon(paint.painter, Icon::DotsThree, center, BUTTON_ICON, color);
     if !response.clicked() {
         return;
@@ -158,7 +158,7 @@ fn contents(ui: &mut egui::Ui, open: &mut OpenDetails, task: &Task, frame: &Deta
 }
 
 fn due_date_rows(ui: &mut egui::Ui, open: &mut OpenDetails, task: &Task, today: &str) -> Option<TodoTaskUpdate> {
-    ui.label(RichText::new("Due date").strong().color(theme::TEXT));
+    ui.label(RichText::new("Due date").strong().color(theme::text_primary()));
     let mut change = None;
     ui.horizontal_wrapped(|ui| {
         for (label, days) in QUICK_DATES {
@@ -178,7 +178,7 @@ fn due_date_rows(ui: &mut egui::Ui, open: &mut OpenDetails, task: &Task, today: 
         let field = egui::TextEdit::singleline(&mut open.due_text).id(field_id).hint_text("YYYY-MM-DD");
         let response = ui.add_sized(vec2(DATE_FIELD_WIDTH, ui.spacing().interact_size.y), field);
         if let Some(due_date) = &task.due_date {
-            ui.label(RichText::new(due_label(due_date, None, today)).color(theme::TEXT_2));
+            ui.label(RichText::new(due_label(due_date, None, today)).color(theme::text_secondary()));
         }
         response
     });
@@ -190,7 +190,7 @@ fn due_date_rows(ui: &mut egui::Ui, open: &mut OpenDetails, task: &Task, today: 
     }
     if let Some(message) = open.error {
         // BLOOD on white is 4.8:1.
-        ui.label(RichText::new(message).color(theme::BLOOD));
+        ui.label(RichText::new(message).color(theme::danger()));
     }
     change
 }
@@ -240,7 +240,7 @@ fn time_row(ui: &mut egui::Ui, open: &mut OpenDetails, task: &Task) -> Option<To
         open.time_text = task.due_time.clone().unwrap_or_default();
     }
     let field = ui.horizontal(|ui| {
-        ui.label(RichText::new("Time").strong().color(theme::TEXT));
+        ui.label(RichText::new("Time").strong().color(theme::text_primary()));
         let field = egui::TextEdit::singleline(&mut open.time_text).id(field_id).hint_text("HH:MM");
         ui.add_sized(vec2(TIME_FIELD_WIDTH, ui.spacing().interact_size.y), field)
     });
@@ -262,7 +262,7 @@ fn time_row(ui: &mut egui::Ui, open: &mut OpenDetails, task: &Task) -> Option<To
 /// None, 9:00 on the due day or 9:00 the day before (DR8.2).
 // ponytail: the reminder is stored but nothing notifies yet; notifications are DR10.7.
 fn reminder_rows(ui: &mut egui::Ui, task: &Task, due_date: &str) -> Option<TodoTaskUpdate> {
-    ui.label(RichText::new("Reminder").strong().color(theme::TEXT));
+    ui.label(RichText::new("Reminder").strong().color(theme::text_primary()));
     let current = task.reminder.as_deref().map(|reminder| dates::reminder_preset(due_date, reminder));
     let choices = [
         ("None", None),
@@ -281,14 +281,14 @@ fn reminder_rows(ui: &mut egui::Ui, task: &Task, due_date: &str) -> Option<TodoT
         }
     }
     if let (Some(custom), Some(None)) = (&task.reminder, current) {
-        ui.label(RichText::new(format!("Custom: {}", custom.replace('T', " "))).color(theme::TEXT_2));
+        ui.label(RichText::new(format!("Custom: {}", custom.replace('T', " "))).color(theme::text_secondary()));
     }
     change
 }
 
 /// A checkbox per person in the workspace's people list (DR8.3). The "Add a person" field under it adds names.
 fn assignee_rows(ui: &mut egui::Ui, task: &Task, people: &[Person]) -> Option<TodoTaskUpdate> {
-    ui.label(RichText::new("Assigned to").strong().color(theme::TEXT));
+    ui.label(RichText::new("Assigned to").strong().color(theme::text_primary()));
     let mut change = None;
     for person in people {
         let mut is_assigned = task.assignees.contains(&person.id);

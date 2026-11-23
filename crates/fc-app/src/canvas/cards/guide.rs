@@ -54,10 +54,12 @@ const MAX_IMAGE_SCAN: usize = 2_000;
 pub const TITLE_PART: Part = Part { id: 0, aspect: 0 };
 pub const SUBTITLE_PART: Part = Part { id: 0, aspect: 1 };
 
-/// Fill of a card's back: a darker grey than the front, as guide text is chrome, not the user's content.
-const BACK_FILL: Color32 = theme::SECTION_BG;
-
 pub struct GuideStepCard;
+
+/// Fill of a card's back: a darker grey than the front, as guide text is chrome, not the user's content.
+fn back_fill() -> Color32 {
+    theme::bg_section()
+}
 
 /// Where the front's parts sit (world units from the card's top-left corner).
 struct FrontLayout {
@@ -82,7 +84,7 @@ impl Card for GuideStepCard {
     fn paint(&self, paint: &mut CardPaint<'_>, view: &CardView<'_>) -> Option<V2> {
         let ItemKind::GuideStep(step) = &view.item.kind else { return None };
         let geo = view.geo;
-        let fill = if step.is_flipped { BACK_FILL } else { view.fill() };
+        let fill = if step.is_flipped { back_fill() } else { view.fill() };
         card(paint.painter, geo, fill);
         let is_focused = paint.hovered == Some(view.item.id) || paint.selection.contains(&view.item.id);
         let progress = if is_focused { Some(guide::progress(paint.doc, step.guide)) } else { None };
@@ -146,7 +148,7 @@ impl Card for GuideStepCard {
             .frame(egui::Frame::NONE)
             .margin(egui::Margin::ZERO)
             .font(font)
-            .text_color(theme::TEXT)
+            .text_color(theme::text_primary())
             .hint_text(hint)
             .desired_width(row.width());
         let response = ui.put(row, text_edit);
@@ -268,7 +270,7 @@ impl Card for GuideStepCard {
 
 /// One labelled text field of the inspector. Sets `out` and returns true when the user changed the text.
 fn text_row(ui: &mut egui::Ui, label: &str, current: &str, out: &mut Option<String>, is_multiline: bool) -> bool {
-    ui.label(egui::RichText::new(label).color(theme::TEXT_2));
+    ui.label(egui::RichText::new(label).color(theme::text_secondary()));
     let mut text = current.to_owned();
     let field = if is_multiline {
         egui::TextEdit::multiline(&mut text).desired_rows(3).desired_width(f32::INFINITY)
@@ -299,7 +301,7 @@ fn image_row(ui: &mut egui::Ui, app: &FrankApp, step: &GuideStep, update: &mut G
         .as_deref()
         .and_then(|asset| images.iter().find(|(known, _)| *known == asset).map(|(_, name)| *name))
         .unwrap_or(if chosen.is_some() { "Image" } else { "None" });
-    ui.label(egui::RichText::new("Image").color(theme::TEXT_2));
+    ui.label(egui::RichText::new("Image").color(theme::text_secondary()));
     egui::ComboBox::from_id_salt(("fc-guide-image", step.guide.0, step.number)).selected_text(shown).show_ui(ui, |ui| {
         ui.selectable_value(&mut chosen, None, "None");
         for (asset, name) in &images {
@@ -392,7 +394,7 @@ fn paint_back(paint: &CardPaint<'_>, geo: &Geo, step: &GuideStep) {
     let label = format!("HOW TO · STEP {}", step.number);
     let label_line = Line { text: &label, font: paint.fonts.strong(LABEL_FONT), color: MUTED };
     geo.line_mid(paint.painter, label_line, vec2(PAD, PAD + LABEL_HEIGHT * 0.5), width - ICON_SIZE, Anchor::Start);
-    let (title, color) = placeholder(&step.front.title, "Untitled step", theme::TEXT);
+    let (title, color) = placeholder(&step.front.title, "Untitled step", theme::text_primary());
     let title_line = Line { text: title, font: paint.fonts.strong(SUBTITLE_FONT + 2.0), color };
     let title_at = vec2(PAD, PAD + LABEL_HEIGHT + SUBTITLE_HEIGHT * 0.5);
     geo.line_mid(paint.painter, title_line, title_at, width, Anchor::Start);
@@ -445,7 +447,7 @@ fn paint_clipped(paint: &CardPaint<'_>, geo: &Geo, text: &str, min: Vec2, width:
 
 /// The done check, top-right on both faces.
 fn paint_header_check(paint: &CardPaint<'_>, geo: &Geo, step: &GuideStep) {
-    let color = if step.is_done { theme::ACCENT } else { theme::LINE_2 };
+    let color = if step.is_done { theme::accent() } else { theme::border_strong() };
     let icon = if step.is_done { Icon::CheckCircle } else { Icon::Circle };
     let center = vec2(geo.size.x - PAD - ICON_SIZE * 0.5, PAD + LABEL_HEIGHT * 0.5);
     geo.icon(paint.painter, icon, center, ICON_SIZE, color);
@@ -457,9 +459,9 @@ fn paint_footer(paint: &CardPaint<'_>, geo: &Geo, step: &GuideStep, progress: Op
         return;
     }
     let middle = geo.size.y - FOOTER_HEIGHT * 0.5;
-    geo.icon(paint.painter, Icon::ArrowsClockwise, vec2(PAD + ICON_SIZE * 0.5, middle), ICON_SIZE * 0.8, theme::TEXT_2);
+    geo.icon(paint.painter, Icon::ArrowsClockwise, vec2(PAD + ICON_SIZE * 0.5, middle), ICON_SIZE * 0.8, theme::text_secondary());
     let label = if step.is_flipped { "My work" } else { "How to" };
-    let flip = Line { text: label, font: paint.fonts.regular(FOOTER_FONT), color: theme::TEXT_2 };
+    let flip = Line { text: label, font: paint.fonts.regular(FOOTER_FONT), color: theme::text_secondary() };
     geo.line_mid(paint.painter, flip, vec2(PAD + ICON_SIZE + 4.0, middle), geo.size.x * 0.5, Anchor::Start);
     if let Some(progress) = progress {
         let text = format!("{} of {} done", progress.done, progress.total);

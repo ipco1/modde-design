@@ -436,7 +436,7 @@ pub fn paint(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
         && let Some(item) = app.doc.item(target)
     {
         let geo = super::paint::Geo::new(&cam, rect, &item.transform);
-        let stroke = Stroke::new(1.0, theme::ACCENT.gamma_multiply(0.5));
+        let stroke = Stroke::new(1.0, theme::accent().gamma_multiply(0.5));
         let outline = egui::epaint::RectShape::stroke(geo.full(), 0.0, stroke, StrokeKind::Outside);
         painter.add(outline.with_angle(item.transform.rotation));
     }
@@ -452,7 +452,7 @@ pub fn paint(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
     if is_erasing
         && let Some(hover) = ui.input(|i| i.pointer.hover_pos()).filter(|hover| rect.contains(*hover))
     {
-        painter.circle_stroke(hover, ERASER_RADIUS, Stroke::new(1.5, theme::TEXT_2));
+        painter.circle_stroke(hover, ERASER_RADIUS, Stroke::new(1.5, theme::text_secondary()));
     }
 }
 
@@ -508,9 +508,9 @@ fn pen_controls(app: &mut FrankApp, ui: &mut egui::Ui) {
     for ink in INKS {
         let (rect, response) = ui.allocate_exact_size(Vec2::splat(SWATCH_SIDE), Sense::click());
         let swatch_radius = SWATCH_SIDE * 0.5 - 2.0;
-        ui.painter().circle(rect.center(), swatch_radius, theme::color(ink, 1.0), Stroke::new(1.0, theme::LINE_2));
+        ui.painter().circle(rect.center(), swatch_radius, theme::color(ink, 1.0), Stroke::new(1.0, theme::border_strong()));
         if pen.color == ink {
-            ui.painter().circle_stroke(rect.center(), SWATCH_SIDE * 0.5, Stroke::new(2.0, theme::ACCENT));
+            ui.painter().circle_stroke(rect.center(), SWATCH_SIDE * 0.5, Stroke::new(2.0, theme::accent()));
         }
         if response.clicked() {
             pen.color = ink;
@@ -521,11 +521,11 @@ fn pen_controls(app: &mut FrankApp, ui: &mut egui::Ui) {
         let (rect, response) = ui.allocate_exact_size(Vec2::splat(SWATCH_SIDE + 4.0), Sense::click());
         let is_current = pen.width == width;
         if is_current || response.hovered() {
-            let fill = if is_current { theme::ACTIVE } else { theme::HOVER };
+            let fill = if is_current { theme::bg_pressed() } else { theme::bg_hover() };
             ui.painter().rect_filled(rect, 6.0, fill);
         }
         let dot = WIDTH_DOT_MIN + WIDTH_DOT_STEP * index as f32;
-        ui.painter().circle_filled(rect.center(), dot, theme::TEXT);
+        ui.painter().circle_filled(rect.center(), dot, theme::text_primary());
         if response.on_hover_text(format!("{width} wide")).clicked() {
             pen.width = width;
         }

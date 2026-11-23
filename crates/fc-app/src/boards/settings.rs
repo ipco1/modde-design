@@ -116,7 +116,7 @@ fn read(app: &FrankApp, board: BoardId) -> Option<Shown> {
 
 fn contents(ui: &mut egui::Ui, media: &mut MediaCache, shown: &Shown, actions: &mut Actions) {
     ui.set_width(WINDOW_WIDTH);
-    ui.label(RichText::new(&shown.summary).color(theme::TEXT_2));
+    ui.label(RichText::new(&shown.summary).color(theme::text_secondary()));
     section(ui, "Icon");
     icon_row(ui, media, shown, actions);
     section(ui, "Colour");
@@ -137,7 +137,7 @@ fn contents(ui: &mut egui::Ui, media: &mut MediaCache, shown: &Shown, actions: &
 
 fn section(ui: &mut egui::Ui, title: &str) {
     ui.add_space(8.0);
-    ui.label(RichText::new(title).font(theme::medium(12.0)).color(theme::TEXT_2));
+    ui.label(RichText::new(title).font(theme::medium(12.0)).color(theme::text_secondary()));
 }
 
 fn update(shown: &Shown) -> BoardUpdate {
@@ -149,7 +149,7 @@ fn icon_row(ui: &mut egui::Ui, media: &mut MediaCache, shown: &Shown, actions: &
     let accent = shown.settings.color.map(|color| color.fill(Theme::Light, &shown.project.colors));
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(PREVIEW_SIDE), Sense::hover());
-        let style = IconStyle { accent, ink: theme::TEXT_2, opacity: 1.0 };
+        let style = IconStyle { accent, ink: theme::text_secondary(), opacity: 1.0 };
         super::paint_icon(ui.painter(), media, rect, &icon, &style);
         if ui.button("Change…").clicked() {
             actions.open_picker = true;
@@ -159,7 +159,7 @@ fn icon_row(ui: &mut egui::Ui, media: &mut MediaCache, shown: &Shown, actions: &
             actions.updates.push(BoardUpdate { icon: Some(CardIcon::Auto), ..update(shown) });
         }
         if is_auto && matches!(icon, ShownIcon::Kind { .. }) {
-            ui.label(RichText::new("No icon matches the name").color(theme::TEXT_3));
+            ui.label(RichText::new("No icon matches the name").color(theme::text_secondary()));
         }
     });
 }
@@ -190,7 +190,7 @@ fn background_rows(ui: &mut egui::Ui, media: &mut MediaCache, shown: &Shown, act
             actions.updates.push(BoardUpdate { background: Some(Background::Color { color }), ..update(shown) });
         }
     });
-    ui.label(RichText::new("Image").color(theme::TEXT_2));
+    ui.label(RichText::new("Image").color(theme::text_secondary()));
     ui.horizontal_wrapped(|ui| {
         for asset in &shown.backgrounds {
             let is_chosen = matches!(current, Background::Image { asset: chosen } if chosen == asset);
@@ -204,16 +204,16 @@ fn background_rows(ui: &mut egui::Ui, media: &mut MediaCache, shown: &Shown, act
         }
     });
     if shown.backgrounds.is_empty() {
-        ui.label(RichText::new("Images on this board show here").color(theme::TEXT_3));
+        ui.label(RichText::new("Images on this board show here").color(theme::text_secondary()));
     }
 }
 
 /// A square thumbnail of a board image; a ring marks the chosen one.
 fn image_choice(ui: &mut egui::Ui, media: &mut MediaCache, asset: &str, is_chosen: bool) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(CHOICE_SIDE), Sense::click());
-    let style = IconStyle { accent: None, ink: theme::TEXT_2, opacity: 1.0 };
+    let style = IconStyle { accent: None, ink: theme::text_secondary(), opacity: 1.0 };
     super::paint_icon(ui.painter(), media, rect, &ShownIcon::Image { asset: asset.to_owned() }, &style);
-    let ring = if is_chosen { Stroke::new(2.0, theme::ACCENT) } else { Stroke::new(1.0, theme::LINE) };
+    let ring = if is_chosen { Stroke::new(2.0, theme::accent()) } else { Stroke::new(1.0, theme::border()) };
     ui.painter().rect_stroke(rect, CHOICE_RADIUS, ring, StrokeKind::Outside);
     response.on_hover_text("Use as background")
 }
@@ -260,7 +260,7 @@ fn start_zoom_row(ui: &mut egui::Ui, shown: &Shown, actions: &mut Actions) {
 fn link_row(ui: &mut egui::Ui, shown: &Shown, actions: &mut Actions) {
     let link = board_link(shown.board, &shown.name);
     ui.horizontal(|ui| {
-        ui.label(RichText::new(&link).monospace().color(theme::TEXT_2));
+        ui.label(RichText::new(&link).monospace().color(theme::text_secondary()));
         if ui.button("Copy").clicked() {
             actions.copy_link = true;
         }

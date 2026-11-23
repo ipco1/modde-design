@@ -32,7 +32,7 @@ type SharedCache = Arc<Mutex<LayoutCache>>;
 // ponytail: no project colours or hashtag setting (cards' `edit_part` gets no workspace), so `project-<id>` text
 // colours fall back to the default ink in tasks. Pass a `RichContext` once `PartEdit` carries one.
 pub fn task_look(is_done: bool) -> RichLook {
-    let text_color = if is_done { theme::TEXT_3 } else { theme::TEXT };
+    let text_color = if is_done { theme::text_secondary() } else { theme::text_primary() };
     RichLook {
         font_size: TASK_FONT,
         text_color,

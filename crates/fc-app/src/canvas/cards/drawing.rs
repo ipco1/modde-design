@@ -82,7 +82,7 @@ impl Card for DrawingCard {
         ui.label(format!("{kind} · {} strokes · {} points", drawing.strokes.len(), drawing.point_count()));
         let update = DrawingUpdate { board, item: item.id, attached_to: None, is_hidden: None };
         if drawing.attached_to.is_some() {
-            ui.label(egui::RichText::new("Stuck to the card under it: it moves with that card.").color(theme::TEXT_2));
+            ui.label(egui::RichText::new("Stuck to the card under it: it moves with that card.").color(theme::text_secondary()));
             if ui.button("Unstick").clicked() {
                 let unstick = DrawingUpdate { attached_to: Some(None), ..update.clone() };
                 edits.push(Command::Drawing(DrawingCommand::Update(unstick)));
@@ -92,7 +92,7 @@ impl Card for DrawingCard {
             let hide = DrawingUpdate { is_hidden: Some(true), ..update };
             edits.push(Command::Drawing(DrawingCommand::Update(hide)));
         }
-        ui.label(egui::RichText::new("Double-click it to draw more.").color(theme::TEXT_2));
+        ui.label(egui::RichText::new("Double-click it to draw more.").color(theme::text_secondary()));
     }
 }
 
@@ -101,7 +101,7 @@ fn paint_frame(painter: &Painter, view: &CardView<'_>, is_empty: bool) {
     let geo = view.geo;
     paint::card(painter, geo, egui::Color32::WHITE);
     let radius = paint::radius(paint::CARD_RADIUS * geo.scale);
-    let frame = epaint::RectShape::stroke(geo.full(), radius, Stroke::new(1.0, theme::LINE), StrokeKind::Inside);
+    let frame = epaint::RectShape::stroke(geo.full(), radius, Stroke::new(1.0, theme::border()), StrokeKind::Inside);
     painter.add(frame.with_angle(geo.rotation));
     if is_empty && geo.shows_text(SKETCH_HINT_FONT) {
         let font = FontId::proportional(SKETCH_HINT_FONT * geo.scale);

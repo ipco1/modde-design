@@ -537,10 +537,10 @@ pub fn paint_drop_overlay(app: &mut FrankApp, ui: &mut egui::Ui, canvas: egui::R
     let layer = egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("fc-drop-overlay"));
     let painter = ctx.layer_painter(layer).with_clip_rect(canvas);
 
-    painter.rect_filled(canvas, 0.0, theme::ACCENT_SOFT.gamma_multiply(0.6));
+    painter.rect_filled(canvas, 0.0, theme::accent_subtle().gamma_multiply(0.6));
     let frame = canvas.shrink(12.0);
     let outline = rounded_rect_outline(frame, 12.0);
-    painter.extend(egui::Shape::dashed_line(&outline, Stroke::new(2.0, theme::ACCENT), 8.0, 6.0));
+    painter.extend(egui::Shape::dashed_line(&outline, Stroke::new(2.0, theme::accent()), 8.0, 6.0));
 
     let pointer = ctx.input(|i| i.pointer.latest_pos());
     let wall = pointer
@@ -553,16 +553,16 @@ pub fn paint_drop_overlay(app: &mut FrankApp, ui: &mut egui::Ui, canvas: egui::R
         text.push_str(&format!(" to {title}"));
     }
 
-    let galley = painter.layout_no_wrap(text, theme::medium(14.0), theme::TEXT);
+    let galley = painter.layout_no_wrap(text, theme::medium(14.0), theme::text_primary());
     let (pad, icon, gap, h) = (16.0, 20.0, 8.0, 40.0);
     let pill = Rect::from_center_size(canvas.center(), vec2(pad + icon + gap + galley.size().x + pad, h));
     let radius = CornerRadius::same((h / 2.0) as u8);
     painter.add(theme::card_shadow().as_shape(pill, radius));
-    painter.rect(pill, radius, theme::ISLAND, Stroke::new(1.0, theme::LINE), egui::StrokeKind::Inside);
+    painter.rect(pill, radius, theme::bg_panel(), Stroke::new(1.0, theme::border()), egui::StrokeKind::Inside);
     let icon_rect = Rect::from_min_size(Pos2::new(pill.min.x + pad, pill.center().y - icon / 2.0), vec2(icon, icon));
-    icons::paint(&painter, icon_rect, Icon::UploadSimple, theme::ACCENT);
+    icons::paint(&painter, icon_rect, Icon::UploadSimple, theme::accent());
     let text_pos = Pos2::new(icon_rect.max.x + gap, pill.center().y - galley.size().y / 2.0);
-    painter.galley(text_pos, galley, theme::TEXT);
+    painter.galley(text_pos, galley, theme::text_primary());
 }
 
 // ---------------------------------------------------------------------------------------------

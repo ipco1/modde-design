@@ -101,7 +101,7 @@ pub(super) fn show(app: &mut FrankApp, ctx: &egui::Context) {
     let media = &mut app.media;
     let modal = egui::Modal::new(Id::unique("fc-project-dialog")).show(ctx, |ui| {
         ui.set_width(DIALOG_WIDTH);
-        ui.label(RichText::new(title).font(theme::semibold(TEXT_SIZE + 3.0)).color(theme::TEXT));
+        ui.label(RichText::new(title).font(theme::semibold(TEXT_SIZE + 3.0)).color(theme::text_primary()));
         ui.add_space(12.0);
         field_label(ui, "Name");
         let name_field = egui::TextEdit::singleline(&mut dialog.fields.name).hint_text("Untitled project");
@@ -155,7 +155,7 @@ pub(super) fn show(app: &mut FrankApp, ctx: &egui::Context) {
 }
 
 fn field_label(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).font(theme::medium(SMALL_SIZE)).color(theme::TEXT_2));
+    ui.label(RichText::new(text).font(theme::medium(SMALL_SIZE)).color(theme::text_secondary()));
 }
 
 fn save(app: &mut FrankApp, dialog: ProjectDialog) {
@@ -198,14 +198,14 @@ fn cover_picker(
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
         let (rect, response) = ui.allocate_exact_size(vec2(COVER_TILE, COVER_TILE), Sense::click());
-        ui.painter().rect_filled(rect, CornerRadius::same(8), theme::CANVAS_BG);
+        ui.painter().rect_filled(rect, CornerRadius::same(8), theme::bg_canvas());
         let auto = ui.painter().layout(
             "Auto".to_owned(),
             theme::regular(SMALL_SIZE),
-            theme::TEXT_2,
+            theme::text_secondary(),
             COVER_TILE,
         );
-        ui.painter().galley(rect.center() - auto.size() * 0.5, auto, theme::TEXT_2);
+        ui.painter().galley(rect.center() - auto.size() * 0.5, auto, theme::text_secondary());
         ring(ui, rect, cover.is_none(), response.hovered());
         if response.on_hover_text("A thumbnail of the root board").clicked() {
             *cover = None;
@@ -216,7 +216,7 @@ fn cover_picker(
             match media.frame_sized(ui.ctx(), asset, *kind, false, false, display_px) {
                 MediaFrame::Ready { texture, size } => paint_image_filling(ui, texture, size, rect, 8),
                 MediaFrame::Loading | MediaFrame::Failed(_) => {
-                    ui.painter().rect_filled(rect, CornerRadius::same(8), theme::SECTION_BG);
+                    ui.painter().rect_filled(rect, CornerRadius::same(8), theme::bg_section());
                 }
             }
             ring(ui, rect, cover.as_ref() == Some(asset), response.hovered());
@@ -227,15 +227,15 @@ fn cover_picker(
     });
     if covers.is_empty() {
         let hint = "Images you add to a board can be used as the cover.";
-        ui.label(RichText::new(hint).font(theme::regular(SMALL_SIZE)).color(theme::TEXT_3));
+        ui.label(RichText::new(hint).font(theme::regular(SMALL_SIZE)).color(theme::text_secondary()));
     }
 }
 
 fn ring(ui: &Ui, rect: egui::Rect, is_chosen: bool, is_hovered: bool) {
     let stroke = match (is_chosen, is_hovered) {
-        (true, _) => Stroke::new(2.0, theme::ACCENT),
-        (false, true) => Stroke::new(1.0, theme::LINE_2),
-        (false, false) => Stroke::new(1.0, theme::LINE),
+        (true, _) => Stroke::new(2.0, theme::accent()),
+        (false, true) => Stroke::new(1.0, theme::border_strong()),
+        (false, false) => Stroke::new(1.0, theme::border()),
     };
     ui.painter().rect_stroke(rect, CornerRadius::same(8), stroke, StrokeKind::Inside);
 }

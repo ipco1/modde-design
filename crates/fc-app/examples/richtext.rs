@@ -57,7 +57,7 @@ struct Demo {
 
 impl eframe::App for Demo {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        ui.painter().rect_filled(ui.max_rect(), 0.0, theme::CANVAS_BG);
+        ui.painter().rect_filled(ui.max_rect(), 0.0, theme::bg_canvas());
         ui.horizontal(|ui| {
             ui.add(egui::Slider::new(&mut self.zoom, 0.5..=2.0).text("zoom"));
             if let Some(click) = &self.last_click {
@@ -104,7 +104,7 @@ impl Demo {
 }
 
 fn card_frame() -> egui::Frame {
-    egui::Frame::new().fill(theme::ISLAND).corner_radius(8).inner_margin(egui::Margin::same(MARGIN as i8))
+    egui::Frame::new().fill(theme::bg_panel()).corner_radius(8).inner_margin(egui::Margin::same(MARGIN as i8))
 }
 
 fn main() -> eframe::Result {

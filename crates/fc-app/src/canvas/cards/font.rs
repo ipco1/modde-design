@@ -145,7 +145,7 @@ fn paint_header(paint: &CardPaint<'_>, geo: &Geo, font: Option<&ProjectFont>) {
     let source = font.map_or("", |font| source_label(&font.source));
     let meta = Line { text: source, font: paint.fonts.regular(META_FONT), color: MUTED };
     let meta_width = geo.line_mid(painter, meta, vec2(geo.size.x - PAD, middle), width * 0.5, Anchor::End);
-    let name = Line { text: family, font: paint.fonts.strong(NAME_FONT), color: theme::TEXT };
+    let name = Line { text: family, font: paint.fonts.strong(NAME_FONT), color: theme::text_primary() };
     geo.line_mid(painter, name, vec2(PAD, middle), width - meta_width - PAD, Anchor::Start);
 }
 
@@ -217,9 +217,9 @@ fn weight_label(weight: u16, face: &ShownFace) -> String {
 }
 
 fn paint_sample(paint: &CardPaint<'_>, geo: &Geo, text: &str, font: FontId, middle: f32, width: f32) {
-    let galley = geo.galley(paint.painter, text, font, theme::TEXT, width);
+    let galley = geo.galley(paint.painter, text, font, theme::text_primary(), width);
     let height = galley.size().y / geo.scale;
-    let shape = epaint::TextShape::new(geo.at(vec2(PAD, middle - height * 0.5)), galley, theme::TEXT);
+    let shape = epaint::TextShape::new(geo.at(vec2(PAD, middle - height * 0.5)), galley, theme::text_primary());
     paint.painter.add(shape.with_angle(geo.rotation));
 }
 
@@ -278,7 +278,7 @@ fn weight_choice(ui: &mut egui::Ui, sample: &FontSample, font: &ProjectFont) -> 
 fn add_font_fields(ui: &mut egui::Ui, app: &mut FrankApp, item: Id) {
     ui.collapsing("Use an installed font", |ui| {
         let Some(families) = fonts::system_families(ui.ctx()) else {
-            ui.label(egui::RichText::new("Looking for installed fonts…").color(theme::TEXT_2));
+            ui.label(egui::RichText::new("Looking for installed fonts…").color(theme::text_secondary()));
             return;
         };
         let filter_id = ui.make_persistent_id("font-card-filter");

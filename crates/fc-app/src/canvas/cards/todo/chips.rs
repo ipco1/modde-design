@@ -97,12 +97,12 @@ pub fn paint(chips: &ChipsPaint<'_>, list: &TodoList, index: usize, row: &TaskRo
     if let Some(due_date) = &task.due_date {
         let label = due_label(due_date, task.due_time.as_deref(), chips.today);
         let is_late = !task.is_done && is_overdue(due_date, chips.today);
-        let (fill, text) = if is_late { (OVERDUE_BG, OVERDUE_TEXT) } else { (theme::HOVER, theme::TEXT_2) };
+        let (fill, text) = if is_late { (OVERDUE_BG, OVERDUE_TEXT) } else { (theme::bg_hover(), theme::text_secondary()) };
         x = text_chip(chips, &label, x, top, end, fill, text);
     }
     if let Some(progress) = list.progress(index) {
         let is_complete = progress.done == progress.total;
-        let (fill, text) = if is_complete { (START_BG, theme::SLIME) } else { (theme::HOVER, theme::TEXT_2) };
+        let (fill, text) = if is_complete { (START_BG, theme::success()) } else { (theme::bg_hover(), theme::text_secondary()) };
         x = text_chip(chips, &format!("{}/{}", progress.done, progress.total), x, top, end, fill, text);
     }
     for person in &task.assignees {

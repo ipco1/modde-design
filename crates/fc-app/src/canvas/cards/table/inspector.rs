@@ -43,12 +43,12 @@ pub fn show(ui: &mut egui::Ui, table: &Table, item: Id, board: BoardId, edits: &
     region_choice(ui, table, &mut |region| {
         push(TableCommand::Update(TableUpdate { board, item, title: None, region: Some(region) }));
     });
-    ui.label(egui::RichText::new(format!("{} rows", table.rows.len())).color(theme::TEXT_2));
+    ui.label(egui::RichText::new(format!("{} rows", table.rows.len())).color(theme::text_secondary()));
     if ui.button("Add row").clicked() {
         push(TableCommand::RowAdd(TableRowAdd { board, item, index: None, cells: Default::default() }));
     }
     ui.separator();
-    ui.label(egui::RichText::new("Columns").color(theme::TEXT_2));
+    ui.label(egui::RichText::new("Columns").color(theme::text_secondary()));
     for (index, column) in table.columns.iter().enumerate() {
         column_row(ui, index, column, &project, &mut |update| push(update_command(board, item, column, update)));
         let column_move = |to: usize| TableColumnMove { board, item, column: column.id, index: to };
@@ -59,7 +59,7 @@ pub fn show(ui: &mut egui::Ui, table: &Table, item: Id, board: BoardId, edits: &
             if index + 1 < table.columns.len() && ui.small_button("Right").clicked() {
                 push(TableCommand::ColumnMove(column_move(index + 1)));
             }
-            if ui.small_button(egui::RichText::new("Delete").color(theme::BLOOD)).clicked() {
+            if ui.small_button(egui::RichText::new("Delete").color(theme::danger())).clicked() {
                 push(TableCommand::ColumnDelete(TableColumnDelete { board, item, column: column.id }));
             }
         });
@@ -121,7 +121,7 @@ fn column_row(
     change: &mut dyn FnMut(ColumnChange),
 ) {
     ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(fc_core::formula::column_letters(index)).color(theme::TEXT_2));
+        ui.label(egui::RichText::new(fc_core::formula::column_letters(index)).color(theme::text_secondary()));
         let mut name = column.name.clone();
         let name_field = egui::TextEdit::singleline(&mut name).desired_width(NAME_FIELD_WIDTH);
         if ui.add(name_field).changed() && !name.trim().is_empty() {
@@ -233,7 +233,7 @@ fn filters_section(ui: &mut egui::Ui, table: &Table, clear: &mut dyn FnMut(fc_co
         return;
     }
     ui.separator();
-    ui.label(egui::RichText::new("Filters").color(theme::TEXT_2));
+    ui.label(egui::RichText::new("Filters").color(theme::text_secondary()));
     for filter in &table.filters {
         let name = table.columns.iter().find(|c| c.id == filter.column).map_or("Column", |c| c.name.as_str());
         ui.horizontal(|ui| {
@@ -290,7 +290,7 @@ fn csv_section(ui: &mut egui::Ui, table: &Table, item: Id, board: BoardId, push:
     let message_id = egui::Id::unique(("table_csv_message", board, item));
     let job: CsvJob = ui.data_mut(|data| data.get_temp_mut_or_default::<CsvJob>(job_id).clone());
     let mut options: ImportOptions = ui.data(|data| data.get_temp(options_id)).unwrap_or_default();
-    ui.label(egui::RichText::new("CSV").color(theme::TEXT_2));
+    ui.label(egui::RichText::new("CSV").color(theme::text_secondary()));
     ui.checkbox(&mut options.has_header, "First line names the columns");
     ui.horizontal(|ui| {
         ui.radio_value(&mut options.mode, CsvImportMode::Replace, "Replace the table");
@@ -321,7 +321,7 @@ fn csv_section(ui: &mut egui::Ui, table: &Table, item: Id, board: BoardId, push:
         None => ui.data(|data| data.get_temp::<String>(message_id)),
     };
     if let Some(message) = message {
-        ui.label(egui::RichText::new(&message).color(theme::TEXT_2));
+        ui.label(egui::RichText::new(&message).color(theme::text_secondary()));
         ui.data_mut(|data| data.insert_temp(message_id, message));
     }
 }

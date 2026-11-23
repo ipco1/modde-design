@@ -208,7 +208,7 @@ fn paint_text(paint: &CardPaint<'_>, geo: &Geo, item: &Item, audio: &Audio, stat
     let painter = paint.painter;
     let width = geo.size.x - column.left - PAD;
     let title = shown_title(item, audio);
-    let title_line = Line { text: title, font: paint.fonts.strong(TITLE_FONT), color: theme::TEXT };
+    let title_line = Line { text: title, font: paint.fonts.strong(TITLE_FONT), color: theme::text_primary() };
     geo.line_mid(painter, title_line, vec2(column.left, column.top + TITLE_Y), width, Anchor::Start);
     let time = time_line(audio, state);
     let time_line = Line { text: &time, font: paint.fonts.regular(TIME_FONT), color: MUTED };
@@ -253,11 +253,11 @@ fn paint_progress(paint: &CardPaint<'_>, geo: &Geo, region: Option<LoopRegion>, 
         let start = fraction(region.start_ms) * width;
         let end = fraction(region.end_ms) * width;
         let span = vec2((end - start).max(1.0 / geo.scale), BAR_HEIGHT);
-        geo.fill(painter, vec2(column.left + start, top), span, corners, theme::ACCENT.gamma_multiply(0.3));
+        geo.fill(painter, vec2(column.left + start, top), span, corners, theme::accent().gamma_multiply(0.3));
     }
     let played = fraction(state.position_ms) * width;
     if played > 0.0 {
-        geo.fill(painter, vec2(column.left, top), vec2(played, BAR_HEIGHT), corners, theme::ACCENT);
+        geo.fill(painter, vec2(column.left, top), vec2(played, BAR_HEIGHT), corners, theme::accent());
     }
 }
 

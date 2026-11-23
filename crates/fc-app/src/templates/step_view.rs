@@ -53,7 +53,7 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
         .show(ctx, |ui| {
             let step_count = steps.len();
             let label = format!("Step {} of {step_count} · {} of {} done", position + 1, progress.done, progress.total);
-            ui.label(RichText::new(label).color(theme::TEXT_3));
+            ui.label(RichText::new(label).color(theme::text_secondary()));
             ui.add(egui::ProgressBar::new(fraction(progress)).desired_height(4.0));
             ui.add_space(8.0);
             egui::ScrollArea::vertical().max_height(WINDOW_HEIGHT - 120.0).show(ui, |ui| {
@@ -99,7 +99,7 @@ fn front(ui: &mut Ui, step: &GuideStep, update: &mut GuideStepUpdate) {
         update.subtitle = Some(subtitle);
     }
     ui.add_space(8.0);
-    ui.label(RichText::new("My work").font(theme::medium(12.0)).color(theme::TEXT_2));
+    ui.label(RichText::new("My work").font(theme::medium(12.0)).color(theme::text_secondary()));
     let mut content = step.front.content.clone();
     let content_field = egui::TextEdit::multiline(&mut content).desired_rows(6).desired_width(f32::INFINITY);
     if ui.add(content_field.hint_text("Your work on this step…")).changed() {
@@ -111,12 +111,12 @@ fn front(ui: &mut Ui, step: &GuideStep, update: &mut GuideStepUpdate) {
 fn back(ui: &mut Ui, step: &GuideStep) {
     let sections = step.back.sections();
     if sections.is_empty() {
-        ui.label(RichText::new("This step has no guide yet. Write it in the inspector.").color(theme::TEXT_3));
+        ui.label(RichText::new("This step has no guide yet. Write it in the inspector.").color(theme::text_secondary()));
         return;
     }
     for (heading, text) in sections {
-        ui.label(RichText::new(heading.to_uppercase()).font(theme::medium(11.0)).color(theme::TEXT_3));
-        ui.label(RichText::new(fc_core::richtext::plain_text(text)).color(theme::TEXT));
+        ui.label(RichText::new(heading.to_uppercase()).font(theme::medium(11.0)).color(theme::text_secondary()));
+        ui.label(RichText::new(fc_core::richtext::plain_text(text)).color(theme::text_primary()));
         ui.add_space(8.0);
     }
 }

@@ -160,7 +160,7 @@ fn video_bar(app: &mut FrankApp, ui: &mut egui::Ui, item: Id, asset: &AssetId) {
         }
         _ => "–:––".to_owned(),
     };
-    ui.label(egui::RichText::new(time).font(theme::mono(12.0)).color(theme::TEXT_2));
+    ui.label(egui::RichText::new(time).font(theme::mono(12.0)).color(theme::text_secondary()));
     let current = app.media.video_rate(asset);
     egui::ComboBox::from_id_salt(("fc-video-speed", item)).width(56.0).selected_text(rate_label(current)).show_ui(
         ui,
@@ -226,7 +226,7 @@ fn audio_bar(app: &mut FrankApp, ui: &mut egui::Ui, item: Id) {
         Some(duration_ms) => format!("{} / {}", cards::clock(position_ms), cards::clock(duration_ms)),
         None => cards::clock(position_ms),
     };
-    ui.label(egui::RichText::new(time).font(theme::mono(12.0)).color(theme::TEXT_2));
+    ui.label(egui::RichText::new(time).font(theme::mono(12.0)).color(theme::text_secondary()));
     let loop_hint = if region.is_some() { "Stop looping" } else { "Loop from here" };
     if icons::icon_button(ui, Icon::Repeat, ICON, region.is_some()).on_hover_text(loop_hint).clicked() {
         let new_region = match region {
@@ -250,7 +250,7 @@ fn audio_bar(app: &mut FrankApp, ui: &mut egui::Ui, item: Id) {
         save_copy(app, item, &asset);
     }
     if let Some(error) = &app.media.audio.last_error {
-        ui.label(egui::RichText::new(error).color(theme::BLOOD));
+        ui.label(egui::RichText::new(error).color(theme::danger()));
     }
 }
 
@@ -302,7 +302,7 @@ fn file_bar(app: &mut FrankApp, ui: &mut egui::Ui, item: Id, asset: Option<&Asse
         if previous.inner.on_hover_text("Previous page").clicked() {
             set_page(app, item, shown - 1);
         }
-        ui.label(egui::RichText::new(format!("{} / {count}", shown + 1)).color(theme::TEXT_2));
+        ui.label(egui::RichText::new(format!("{} / {count}", shown + 1)).color(theme::text_secondary()));
         let next = ui.add_enabled_ui(has_next, |ui| icons::icon_button(ui, Icon::CaretRight, ICON, false));
         if next.inner.on_hover_text("Next page").clicked() {
             set_page(app, item, shown + 1);

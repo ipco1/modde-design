@@ -254,7 +254,7 @@ pub fn menu_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
     let card_pos = item.transform.pos;
     let card_width = item.transform.size.x;
     if app.ws.board(board).is_none() {
-        ui.label(egui::RichText::new("This shortcut's board was deleted").color(crate::theme::TEXT_2));
+        ui.label(egui::RichText::new("This shortcut's board was deleted").color(crate::theme::text_secondary()));
         ui.separator();
         return ControlFlow::Continue(());
     }

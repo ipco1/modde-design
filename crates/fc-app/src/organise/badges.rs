@@ -107,14 +107,14 @@ fn paint_pills(
         let (fill, text_color) = label_colors(*color, project);
         let is_last_room = shown == MAX_PILLS;
         let text = if is_last_room { format!("+{}", known.len() - shown) } else { (*name).to_owned() };
-        let (fill, text_color) = if is_last_room { (theme::ISLAND, theme::TEXT_2) } else { (fill, text_color) };
+        let (fill, text_color) = if is_last_room { (theme::bg_panel(), theme::text_secondary()) } else { (fill, text_color) };
         let galley = painter.layout_no_wrap(text, font.clone(), text_color);
         let pill_size = vec2(galley.size().x + PILL_PADDING * 2.0, PILL_HEIGHT);
         let pill = Rect::from_min_size(pos2(left, card.bottom() - PILL_HEIGHT * 0.5), pill_size);
         if pill.right() > max_right && shown > 0 {
             break;
         }
-        painter.rect(pill, PILL_HEIGHT * 0.5, fill, Stroke::new(1.0, theme::ISLAND), StrokeKind::Outside);
+        painter.rect(pill, PILL_HEIGHT * 0.5, fill, Stroke::new(1.0, theme::bg_panel()), StrokeKind::Outside);
         painter.galley(pill.min + vec2(PILL_PADDING, (PILL_HEIGHT - galley.size().y) * 0.5), galley, text_color);
         left = pill.right() + PILL_GAP;
         if is_last_room {
@@ -139,7 +139,7 @@ fn reaction_chips(
     for (index, reaction) in item.reactions.iter().enumerate().rev() {
         let is_mine = mine == Some(reaction.emoji.as_str());
         let label = format!("{} {}", reaction.emoji, reaction.people.len());
-        let galley = painter.layout_no_wrap(label, font.clone(), theme::TEXT);
+        let galley = painter.layout_no_wrap(label, font.clone(), theme::text_primary());
         let width = galley.size().x + PILL_PADDING * 2.0;
         let chip_min = pos2(right - width, card.bottom() - PILL_HEIGHT * 0.5);
         let chip = Rect::from_min_size(chip_min, vec2(width, PILL_HEIGHT));
@@ -149,7 +149,7 @@ fn reaction_chips(
         let response = ui.interact(chip, egui::Id::unique(("fc-reaction-chip", item.id, index)), Sense::click());
         let (fill, stroke) = chip_look(is_mine, response.hovered());
         painter.rect(chip, PILL_HEIGHT * 0.5, fill, Stroke::new(1.0, stroke), StrokeKind::Inside);
-        painter.galley(chip.min + vec2(PILL_PADDING, (PILL_HEIGHT - galley.size().y) * 0.5), galley, theme::TEXT);
+        painter.galley(chip.min + vec2(PILL_PADDING, (PILL_HEIGHT - galley.size().y) * 0.5), galley, theme::text_primary());
         let names: Vec<&str> = reaction
             .people
             .iter()
@@ -167,19 +167,19 @@ fn reaction_chips(
 /// A chip's fill and outline: the accent for your own reaction, grey otherwise.
 fn chip_look(is_mine: bool, is_hovered: bool) -> (Color32, Color32) {
     match (is_mine, is_hovered) {
-        (true, _) => (theme::ACCENT_SOFT, theme::ACCENT),
-        (false, true) => (theme::HOVER, theme::LINE_2),
-        (false, false) => (theme::ISLAND, theme::LINE_2),
+        (true, _) => (theme::accent_subtle(), theme::accent()),
+        (false, true) => (theme::bg_hover(), theme::border_strong()),
+        (false, false) => (theme::bg_panel(), theme::border_strong()),
     }
 }
 
 /// Dims the visible items without the filtered label and outlines those with it.
 fn paint_filter(painter: &Painter, visible: &[(Id, Rect)], matches: &std::collections::HashSet<Id>) {
-    let dim = theme::CANVAS_BG.gamma_multiply(FILTER_DIM_OPACITY);
+    let dim = theme::bg_canvas().gamma_multiply(FILTER_DIM_OPACITY);
     for (id, screen) in visible {
         if matches.contains(id) {
             let outline = screen.expand(FILTER_OUTLINE_GAP);
-            painter.rect_stroke(outline, 10.0, Stroke::new(FILTER_OUTLINE_WIDTH, theme::ACCENT), StrokeKind::Outside);
+            painter.rect_stroke(outline, 10.0, Stroke::new(FILTER_OUTLINE_WIDTH, theme::accent()), StrokeKind::Outside);
         } else {
             painter.rect_filled(*screen, 0.0, dim);
         }

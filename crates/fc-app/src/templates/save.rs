@@ -43,7 +43,7 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     let mut choice = Choice::Open;
     let modal = egui::Modal::new(egui::Id::unique("fc-template-save")).show(ctx, |ui| {
         ui.set_width(DIALOG_WIDTH);
-        ui.label(RichText::new("Save as template").font(theme::semibold(16.0)).color(theme::TEXT));
+        ui.label(RichText::new("Save as template").font(theme::semibold(16.0)).color(theme::text_primary()));
         ui.add_space(12.0);
         fields(ui, &mut dialog);
         ui.add_space(16.0);
@@ -88,7 +88,7 @@ fn fields(ui: &mut Ui, dialog: &mut SaveDialog) {
 }
 
 fn label(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).font(theme::medium(12.0)).color(theme::TEXT_2));
+    ui.label(RichText::new(text).font(theme::medium(12.0)).color(theme::text_secondary()));
 }
 
 pub(super) fn save(app: &mut FrankApp, dialog: SaveDialog) {

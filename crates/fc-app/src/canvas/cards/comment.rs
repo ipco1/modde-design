@@ -199,7 +199,7 @@ impl Card for CommentCard {
                 edits.push(target.delete(message.id));
             }
         }
-        ui.label(egui::RichText::new("Double-click the card to reply.").color(theme::TEXT_2));
+        ui.label(egui::RichText::new("Double-click the card to reply.").color(theme::text_secondary()));
     }
 }
 
@@ -437,7 +437,7 @@ struct ThreadLook<'a> {
 /// Icon, "Comment" or the message count, and the Resolved chip.
 fn paint_header(painter: &Painter, geo: &Geo, thread: &CommentThread, look: &ThreadLook<'_>) {
     let mid = HEADER_HEIGHT * 0.5;
-    geo.icon(painter, Icon::ChatCircle, vec2(PAD + HEADER_ICON * 0.5, mid), HEADER_ICON, theme::TEXT_2);
+    geo.icon(painter, Icon::ChatCircle, vec2(PAD + HEADER_ICON * 0.5, mid), HEADER_ICON, theme::text_secondary());
     let count = thread.messages.len();
     let title = match count {
         0 => "Comment".to_owned(),
@@ -455,13 +455,13 @@ fn paint_header(painter: &Painter, geo: &Geo, thread: &CommentThread, look: &Thr
 /// "Resolved" in green at the right of the header (green = state, as v3's state pills).
 fn paint_resolved_chip(painter: &Painter, geo: &Geo, fonts: &Fonts, mid: f32) {
     let text = "Resolved";
-    let galley = geo.galley(painter, text, fonts.strong(CHIP_FONT), theme::SLIME, geo.size.x);
+    let galley = geo.galley(painter, text, fonts.strong(CHIP_FONT), theme::success(), geo.size.x);
     let width = galley.size().x / geo.scale + CHIP_PAD * 2.0 + CHIP_FONT + 4.0;
     let min = vec2(geo.size.x - PAD - width, mid - CHIP_HEIGHT * 0.5);
     let corners = crate::canvas::paint::radius(CHIP_HEIGHT * 0.5 * geo.scale);
     geo.fill(painter, min, vec2(width, CHIP_HEIGHT), corners, START_BG);
-    geo.icon(painter, Icon::CheckCircle, vec2(min.x + CHIP_PAD + CHIP_FONT * 0.5, mid), CHIP_FONT + 2.0, theme::SLIME);
-    let line = Line { text, font: fonts.strong(CHIP_FONT), color: theme::SLIME };
+    geo.icon(painter, Icon::CheckCircle, vec2(min.x + CHIP_PAD + CHIP_FONT * 0.5, mid), CHIP_FONT + 2.0, theme::success());
+    let line = Line { text, font: fonts.strong(CHIP_FONT), color: theme::success() };
     geo.line_mid(painter, line, vec2(min.x + CHIP_PAD + CHIP_FONT + 4.0, mid), width, Anchor::Start);
 }
 
@@ -498,17 +498,17 @@ fn paint_messages(
 fn paint_avatar(painter: &Painter, geo: &Geo, fonts: &Fonts, name: &str, top: f32) {
     let center = vec2(PAD + AVATAR_SIZE * 0.5, top + NAME_ROW_HEIGHT * 0.5);
     let corner = crate::canvas::paint::radius(AVATAR_SIZE * 0.5 * geo.scale);
-    geo.fill(painter, center - Vec2::splat(AVATAR_SIZE * 0.5), Vec2::splat(AVATAR_SIZE), corner, theme::ACTIVE);
+    geo.fill(painter, center - Vec2::splat(AVATAR_SIZE * 0.5), Vec2::splat(AVATAR_SIZE), corner, theme::bg_pressed());
     let initial: String = name.chars().next().map(|first| first.to_uppercase().collect()).unwrap_or_default();
-    let galley = geo.galley(painter, &initial, fonts.strong(NAME_FONT - 1.0), theme::TEXT_2, AVATAR_SIZE);
+    let galley = geo.galley(painter, &initial, fonts.strong(NAME_FONT - 1.0), theme::text_secondary(), AVATAR_SIZE);
     let width = galley.size().x / geo.scale;
-    let line = Line { text: &initial, font: fonts.strong(NAME_FONT - 1.0), color: theme::TEXT_2 };
+    let line = Line { text: &initial, font: fonts.strong(NAME_FONT - 1.0), color: theme::text_secondary() };
     geo.line_mid(painter, line, vec2(center.x - width * 0.5, center.y), AVATAR_SIZE, Anchor::Start);
 }
 
 /// A hairline and "Reply…", where a double-click starts typing.
 fn paint_reply_row(painter: &Painter, geo: &Geo, top: f32, fonts: &Fonts) {
-    geo.fill(painter, vec2(PAD, top), vec2(geo.size.x - PAD * 2.0, 1.0), egui::CornerRadius::ZERO, theme::LINE);
+    geo.fill(painter, vec2(PAD, top), vec2(geo.size.x - PAD * 2.0, 1.0), egui::CornerRadius::ZERO, theme::border());
     let line = Line { text: "Reply…", font: fonts.regular(REPLY_FONT), color: MUTED };
     geo.line_mid(painter, line, vec2(PAD, top + REPLY_ROW_HEIGHT * 0.5), geo.size.x - PAD * 2.0, Anchor::Start);
 }

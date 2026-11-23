@@ -40,8 +40,8 @@ pub(super) fn project_card(
     }
     let painter = ui.painter();
     painter.add(theme::card_shadow().as_shape(rect, CornerRadius::same(CARD_RADIUS)));
-    let border = if response.hovered() { theme::LINE_2 } else { theme::LINE };
-    painter.rect(rect, CornerRadius::same(CARD_RADIUS), theme::ISLAND, Stroke::new(1.0, border), StrokeKind::Inside);
+    let border = if response.hovered() { theme::border_strong() } else { theme::border() };
+    painter.rect(rect, CornerRadius::same(CARD_RADIUS), theme::bg_panel(), Stroke::new(1.0, border), StrokeKind::Inside);
     let thumb = Rect::from_min_max(
         rect.min + Vec2::splat(THUMB_INSET),
         pos2(rect.right() - THUMB_INSET, rect.bottom() - FOOTER_HEIGHT),
@@ -54,8 +54,8 @@ pub(super) fn project_card(
 fn paint_footer(ui: &Ui, project: &ProjectSummary, footer: Rect, now_ms: u64) {
     let left = footer.left() + 12.0;
     let width = footer.width() - 24.0;
-    let name = truncated(ui, &project.name, theme::semibold(TEXT_SIZE + 1.0), theme::TEXT, width);
-    ui.painter().galley(pos2(left, footer.top() + 10.0), name, theme::TEXT);
+    let name = truncated(ui, &project.name, theme::semibold(TEXT_SIZE + 1.0), theme::text_primary(), width);
+    ui.painter().galley(pos2(left, footer.top() + 10.0), name, theme::text_primary());
     let second_line_y = footer.top() + 36.0;
     let status_end = status_label(ui, pos2(left, second_line_y), project);
     let changed = match &project.changed {
@@ -63,18 +63,18 @@ fn paint_footer(ui: &Ui, project: &ProjectSummary, footer: Rect, now_ms: u64) {
         None => "Never changed".to_owned(),
     };
     let changed_width = (footer.right() - 12.0 - status_end - 12.0).max(0.0);
-    let changed = truncated(ui, &changed, theme::regular(SMALL_SIZE), theme::TEXT_3, changed_width);
+    let changed = truncated(ui, &changed, theme::regular(SMALL_SIZE), theme::text_secondary(), changed_width);
     let changed_pos = pos2(footer.right() - 12.0 - changed.size().x, second_line_y - changed.size().y * 0.5);
-    ui.painter().galley(changed_pos, changed, theme::TEXT_3);
+    ui.painter().galley(changed_pos, changed, theme::text_secondary());
 }
 
 /// A status dot and its name, vertically centred on `at.y`. Returns the x where it ends.
 pub(super) fn status_label(ui: &Ui, at: Pos2, project: &ProjectSummary) -> f32 {
     let painter = ui.painter();
     painter.circle_filled(pos2(at.x + 4.0, at.y), 4.0, status_color(project.status));
-    let label = painter.layout_no_wrap(project.status.label().to_owned(), theme::regular(SMALL_SIZE), theme::TEXT_2);
+    let label = painter.layout_no_wrap(project.status.label().to_owned(), theme::regular(SMALL_SIZE), theme::text_secondary());
     let end = at.x + 14.0 + label.size().x;
-    painter.galley(pos2(at.x + 14.0, at.y - label.size().y * 0.5), label, theme::TEXT_2);
+    painter.galley(pos2(at.x + 14.0, at.y - label.size().y * 0.5), label, theme::text_secondary());
     end
 }
 
@@ -87,7 +87,7 @@ pub(super) fn paint_thumbnail(
     cover: Option<&AssetId>,
 ) {
     let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::same(THUMB_RADIUS), theme::CANVAS_BG);
+    painter.rect_filled(rect, CornerRadius::same(THUMB_RADIUS), theme::bg_canvas());
     let display_px = rect.width().max(rect.height()) * ui.ctx().pixels_per_point();
     if let Some(cover) = cover {
         let kind = fc_core::assets::detect_kind(std::path::Path::new(cover), &[]).unwrap_or(MediaKind::Image);
@@ -97,7 +97,7 @@ pub(super) fn paint_thumbnail(
                 return;
             }
             MediaFrame::Loading => {
-                painter.rect_filled(rect, CornerRadius::same(THUMB_RADIUS), theme::SECTION_BG);
+                painter.rect_filled(rect, CornerRadius::same(THUMB_RADIUS), theme::bg_section());
                 return;
             }
             // A cover that can't be read falls back to the thumbnail.
@@ -169,7 +169,7 @@ fn paint_board_cards(ui: &Ui, media: &mut MediaCache, area: Rect, doc: &Document
         match frame {
             Some(MediaFrame::Ready { texture, size }) => paint_image_filling(ui, texture, size, screen, 2),
             Some(MediaFrame::Loading) => {
-                ui.painter().rect_filled(screen, CornerRadius::same(2), theme::SECTION_BG);
+                ui.painter().rect_filled(screen, CornerRadius::same(2), theme::bg_section());
             }
             Some(MediaFrame::Failed(_)) | None => {
                 ui.painter().rect_filled(screen, CornerRadius::same(2), Color32::WHITE);

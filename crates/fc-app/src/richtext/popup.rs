@@ -406,7 +406,7 @@ fn popup_area<R>(ctx: &egui::Context, frame: &PopupFrame<'_>, add: impl FnOnce(&
     let area = egui::Area::new(popup_layer.id).order(popup_layer.order).fixed_pos(at).constrain(true);
     let shown = area.show(ctx, |ui| {
         egui::Frame::popup(ui.style())
-            .fill(theme::ISLAND)
+            .fill(theme::bg_panel())
             .show(ui, |ui| {
                 ui.set_width(POPUP_WIDTH);
                 add(ui)

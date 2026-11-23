@@ -12,9 +12,11 @@ on one infinite canvas, written in Rust.
 - Current priority, in order: (1) mood board, (2) story, (3) design tools, (4) motion (last, only if it makes the cut).
 - Research (read before designing a feature; local only, gitignored): `docs/research/milanote.md`, `storyflow.md` (StoryFlow Editor),
   `storyflow-so/storyflow-so.md` (storyflow.so, includes video frames), `pen.md`.
-- Visual direction: Pencil file `kiroween thing.pen`, frame **v3 `T0uGix`** (export `docs/design/frankencanvas-v3.png`).
-  The Mood board section of v3 is the reference for the mood board.
-  The v2 shell is `qRWlK` and the owner's empty-state variant is `Nufg1`. Briefs: `docs/design/frankencanvas-v2.md`, `-v3.md`.
+- Visual direction: Pencil file `kiroween thing.pen` (the interface kit, light and dark). Foundations `kyKL4`, icons
+  `VxxJu`, base components `EtTVv`, Draft components `hqWmw`, Design components `KELfE`, bars and panels `WEDZ9`,
+  screens Inicio `brMHZ`/`ftQbq`, Draft `zZiQ3`/`XDzPi`, Design `b3W41`/`VWmoM`, extra states `B0kVK`/`F0fk3`
+  (light/dark). PNG exports: `docs/design/interfaz/` (`pantallas/<area>/<frame id>.png`, `componentes/`). The old v3
+  frame survives in `docs/design/backup/` and `docs/design/frankencanvas-v3.png`.
 
 ## 2. How we work
 
@@ -37,8 +39,9 @@ on one infinite canvas, written in Rust.
   without the project's history, and every feature built for the target load: 100+ images, 20–30+ videos, 40+ GIFs
   and lots of text on one board. Load the skill before writing or reviewing code.
 - Design rules come from `~/Documents/design-work/isaac-dsgn.md`. The parts that apply here:
-  - Chrome is grey. Colour only means something: content, people, state, plus **one** blue accent `#2563EB`.
-  - Icons: **Phosphor duotone**, official SVGs, one weight. Never use emoji as icons.
+  - Chrome is grey. Colour only means something: content, people, state, plus **one** blue accent `#0070D6`.
+    Light and dark themes; every colour is a token function in `theme.rs` named after its pen variable.
+  - Icons: **Phosphor regular**, official SVGs, one weight. Never use emoji as icons.
   - Text contrast ≥ 4.5:1. Never use `#A1A1AA` for text on white.
   - 4 px grid. Equal things are equal.
   - Motion explains a change. Nothing slides in sideways on load. First paint is a skeleton, revealed in place.

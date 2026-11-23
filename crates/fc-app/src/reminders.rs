@@ -293,7 +293,7 @@ fn draw(ctx: &egui::Context, state: &mut RemindersState, opened: &mut Option<Tas
                 theme::island_frame().show(ui, |ui| {
                     ui.set_width(NOTICE_WIDTH);
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(more).font(theme::regular(12.0)).color(theme::TEXT_2));
+                        ui.label(RichText::new(more).font(theme::regular(12.0)).color(theme::text_secondary()));
                         if ui.button("Dismiss all").clicked() {
                             dismissed.extend(0..state.notices.len());
                         }
@@ -335,12 +335,12 @@ fn notice_card(ui: &mut Ui, notice: &Notice) -> Option<NoticeChoice> {
     };
     let mut choice = None;
     ui.horizontal(|ui| {
-        icons::icon(ui, Icon::Clock, 16.0, theme::TEXT_2);
-        ui.label(RichText::new(kind_label).font(theme::medium(12.0)).color(theme::TEXT_2));
+        icons::icon(ui, Icon::Clock, 16.0, theme::text_secondary());
+        ui.label(RichText::new(kind_label).font(theme::medium(12.0)).color(theme::text_secondary()));
     });
-    ui.label(RichText::new(&notice.title).font(theme::semibold(13.0)).color(theme::TEXT));
+    ui.label(RichText::new(&notice.title).font(theme::semibold(13.0)).color(theme::text_primary()));
     if let Some(detail) = detail {
-        ui.label(RichText::new(detail).font(theme::regular(12.0)).color(theme::TEXT_2));
+        ui.label(RichText::new(detail).font(theme::regular(12.0)).color(theme::text_secondary()));
     }
     ui.horizontal(|ui| {
         if crate::dashboard::primary_button(ui, "Open").clicked() {

@@ -43,13 +43,13 @@ struct DotKey {
 /// Paints the board's background and, if the board shows it, the dot grid.
 pub fn paint(app: &mut FrankApp, painter: &Painter, rect: Rect) {
     let Some(board) = app.ws.board(app.current) else {
-        painter.rect_filled(rect, 0.0, theme::CANVAS_BG);
+        painter.rect_filled(rect, 0.0, theme::bg_canvas());
         return;
     };
     let settings = board.settings.clone();
     let project_colors = &app.ws.project_info(app.current).colors;
     let base = match &settings.background {
-        Background::Default | Background::Image { .. } => theme::CANVAS_BG,
+        Background::Default | Background::Image { .. } => theme::bg_canvas(),
         Background::Color { color } => theme::color(color.fill(Theme::Light, project_colors), 1.0),
     };
     painter.rect_filled(rect, 0.0, base);

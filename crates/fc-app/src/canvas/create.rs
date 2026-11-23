@@ -14,7 +14,7 @@ use super::overlays::PEN_CLOSE_DISTANCE;
 use super::paint::{CARD_RADIUS, WALL_RADIUS, radius};
 use super::snap;
 use crate::app::FrankApp;
-use crate::theme::ACCENT;
+use crate::theme;
 use crate::tool::{DraggedTool, Tool};
 use eframe::egui::{self, Painter, Pos2, Rect, Stroke, StrokeKind};
 use fc_core::place::{Direction, PlaceCommand, PlaceNext};
@@ -110,8 +110,8 @@ pub fn paint_ghost(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect,
     let center = placed_center(app, cam.to_world(rect, hover), size);
     let screen_size = egui::vec2(size.x, size.y) * cam.zoom;
     let ghost = Rect::from_center_size(cam.to_screen(rect, center), screen_size);
-    let fill = ACCENT.gamma_multiply(GHOST_FILL_ALPHA);
-    let stroke = Stroke::new(1.0, ACCENT.gamma_multiply(GHOST_STROKE_ALPHA));
+    let fill = theme::accent().gamma_multiply(GHOST_FILL_ALPHA);
+    let stroke = Stroke::new(1.0, theme::accent().gamma_multiply(GHOST_STROKE_ALPHA));
     match tool {
         Tool::Ellipse => {
             let half = ghost.size() * 0.5;

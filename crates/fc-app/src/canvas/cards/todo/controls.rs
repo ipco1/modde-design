@@ -136,7 +136,7 @@ fn grip(
     let center = geo.at(vec(row.grip_center()));
     let rect = Rect::from_center_size(center, vec2(GRIP_WIDTH, LINE_HEIGHT) * geo.scale);
     let response = ui.interact(rect.intersect(paint.rect), grip_id, Sense::drag()).on_hover_cursor(CursorIcon::Grab);
-    let color = if response.hovered() || response.dragged() { theme::TEXT_2 } else { theme::TEXT_3 };
+    let color = if response.hovered() || response.dragged() { theme::text_primary() } else { theme::text_secondary() };
     paint_grip(paint, center, geo.scale, color);
     if response.drag_started() {
         set_drag_state(ui.ctx(), Some(TaskDrag { from: item.id, task }));
@@ -228,8 +228,8 @@ fn paint_drop_line(ctx: &egui::Context, canvas: Rect, target: &DropTarget<'_>, s
     let painter = ctx.layer_painter(layer).with_clip_rect(canvas);
     let start = target.geo.at(vec(slot.line_start));
     let end = target.geo.at(vec2(target.layout.width - PAD_X, slot.line_start.y));
-    painter.line_segment([start, end], Stroke::new(DROP_LINE_WIDTH, theme::ACCENT));
-    painter.circle_filled(start, DROP_DOT_RADIUS, theme::ACCENT);
+    painter.line_segment([start, end], Stroke::new(DROP_LINE_WIDTH, theme::accent()));
+    painter.circle_filled(start, DROP_DOT_RADIUS, theme::accent());
 }
 
 fn to_local(geo: &Geo, screen: Pos2) -> V2 {

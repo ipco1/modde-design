@@ -155,7 +155,7 @@ fn paint_loupe(ui: &egui::Ui, image: &ColorImage, pointer: Pos2, pixels_per_poin
     let side = LOUPE_CELLS as f32 * LOUPE_CELL_SIDE;
     let origin = pointer + Vec2::splat(LOUPE_OFFSET);
     let loupe = Rect::from_min_size(origin, Vec2::splat(side));
-    painter.rect_filled(loupe.expand(2.0), LOUPE_RADIUS, theme::ISLAND);
+    painter.rect_filled(loupe.expand(2.0), LOUPE_RADIUS, theme::bg_panel());
     let center_x = (pointer.x * pixels_per_point) as i32;
     let center_y = (pointer.y * pixels_per_point) as i32;
     let half = LOUPE_CELLS / 2;
@@ -169,10 +169,10 @@ fn paint_loupe(ui: &egui::Ui, image: &ColorImage, pointer: Pos2, pixels_per_poin
     let middle_min = origin + Vec2::splat(half as f32 * LOUPE_CELL_SIDE);
     let middle = Rect::from_min_size(middle_min, Vec2::splat(LOUPE_CELL_SIDE));
     painter.rect_stroke(middle, 0.0, Stroke::new(2.0, Color32::WHITE), StrokeKind::Outside);
-    painter.rect_stroke(loupe.expand(2.0), LOUPE_RADIUS, Stroke::new(1.0, theme::LINE_2), StrokeKind::Inside);
+    painter.rect_stroke(loupe.expand(2.0), LOUPE_RADIUS, Stroke::new(1.0, theme::border_strong()), StrokeKind::Inside);
     let hex = fc_core::color::Color16::from(Rgba(color.to_srgba_unmultiplied())).to_hex();
     let label = Pos2::new(loupe.center().x, loupe.max.y + LABEL_GAP);
-    painter.text(label, egui::Align2::CENTER_TOP, hex, theme::mono(LABEL_FONT), theme::TEXT);
+    painter.text(label, egui::Align2::CENTER_TOP, hex, theme::mono(LABEL_FONT), theme::text_primary());
 }
 
 #[cfg(test)]

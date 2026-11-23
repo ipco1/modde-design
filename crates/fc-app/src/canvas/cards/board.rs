@@ -120,7 +120,7 @@ impl Card for BoardCard {
         } else {
             "Double-click the card to open this board."
         };
-        ui.label(egui::RichText::new(hint).color(theme::TEXT_2));
+        ui.label(egui::RichText::new(hint).color(theme::text_secondary()));
         ui.horizontal_wrapped(|ui| {
             let entries = [
                 ("Settings…", BoardRequest::OpenSettings(board)),
@@ -140,7 +140,7 @@ impl Card for BoardCard {
 fn paint_thumbnail(painter: &Painter, media: &mut MediaCache, geo: &Geo, target: Option<&Target<'_>>) {
     let thumb_min = Vec2::splat(THUMB_INSET);
     let thumb = vec2(geo.size.x - THUMB_INSET * 2.0, (geo.size.y - THUMB_INSET - BOARD_ROW_HEIGHT).max(1.0));
-    let fill = target.map_or(theme::CANVAS_BG, |target| background_fill(target.board));
+    let fill = target.map_or(theme::bg_canvas(), |target| background_fill(target.board));
     geo.fill(painter, thumb_min, thumb, radius(6.0 * geo.scale), fill);
     let Some(target) = target else { return };
     let Some(doc) = target.doc else { return };
@@ -181,8 +181,8 @@ fn paint_thumbnail(painter: &Painter, media: &mut MediaCache, geo: &Geo, target:
             }
         }
         let block = match item.kind {
-            ItemKind::Wall { .. } => theme::WALL_BG,
-            ItemKind::Media { .. } => theme::ACTIVE,
+            ItemKind::Wall { .. } => theme::bg_wall(),
+            ItemKind::Media { .. } => theme::bg_pressed(),
             _ => Color32::WHITE,
         };
         geo.fill(painter, min, size, radius(2.0 * geo.scale), block);
@@ -194,7 +194,7 @@ fn background_fill(board: &Board) -> Color32 {
     match &board.settings.background {
         // ponytail: project colours aren't reachable from here, so a project background colour reads as its default.
         Background::Color { color: choice } => theme::color(choice.fill(Theme::Light, &[]), 1.0),
-        Background::Default | Background::Image { .. } => theme::CANVAS_BG,
+        Background::Default | Background::Image { .. } => theme::bg_canvas(),
     }
 }
 
@@ -206,7 +206,7 @@ fn union(a: Aabb, b: Aabb) -> Aabb {
 fn paint_shortcut_badge(painter: &Painter, geo: &Geo) {
     let min = Vec2::splat(THUMB_INSET + 6.0);
     let outline = Vec2::splat(1.0);
-    geo.fill(painter, min - outline, Vec2::splat(BADGE_SIZE) + outline * 2.0, radius(7.0 * geo.scale), theme::LINE_2);
+    geo.fill(painter, min - outline, Vec2::splat(BADGE_SIZE) + outline * 2.0, radius(7.0 * geo.scale), theme::border_strong());
     geo.fill(painter, min, Vec2::splat(BADGE_SIZE), radius(6.0 * geo.scale), Color32::WHITE);
     geo.icon(painter, crate::icons::Icon::Link, min + Vec2::splat(BADGE_SIZE * 0.5), BADGE_ICON, MUTED);
 }
@@ -239,7 +239,7 @@ fn paint_bottom(painter: &Painter, paint: &mut CardPaint<'_>, view: &CardView<'_
     if view.editing != Some(Field::Title) {
         let (name, name_color) = match target {
             Some(target) => (target.board.name.as_str(), color(view.item.style.text_color, 1.0)),
-            None => ("Missing board", theme::TEXT_3),
+            None => ("Missing board", theme::text_secondary()),
         };
         let line = Line { text: name, font: fonts.strong(NAME_FONT), color: name_color };
         geo.line_mid(painter, line, vec2(TEXT_X, row_top + NAME_MID), max_width, Anchor::Start);
@@ -249,6 +249,6 @@ fn paint_bottom(painter: &Painter, paint: &mut CardPaint<'_>, view: &CardView<'_
         Some(Target { doc: None, .. }) => "Open now".to_owned(),
         None => "Its board was deleted".to_owned(),
     };
-    let line = Line { text: &summary, font: fonts.regular(SUMMARY_FONT), color: theme::TEXT_3 };
+    let line = Line { text: &summary, font: fonts.regular(SUMMARY_FONT), color: theme::text_secondary() };
     geo.line_mid(painter, line, vec2(TEXT_X, row_top + SUMMARY_MID), max_width, Anchor::Start);
 }

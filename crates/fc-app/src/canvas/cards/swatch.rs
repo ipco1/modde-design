@@ -86,7 +86,7 @@ impl Card for SwatchCard {
         match colors.iter().find(|color| color.id == swatch.color) {
             Some(color) => color_fields(ui, item.id, color, edits),
             None => {
-                ui.label(egui::RichText::new("This colour was deleted from the project.").color(theme::TEXT_2));
+                ui.label(egui::RichText::new("This colour was deleted from the project.").color(theme::text_secondary()));
             }
         }
         ui.add_space(8.0);
@@ -147,7 +147,7 @@ fn paint_classic(paint: &CardPaint<'_>, geo: &Geo, shown: &Shown<'_>, format: Co
     }
     let text_width = width - CARD_PADDING * 2.0;
     let name_middle = block_height + CARD_PADDING + NAME_ROW * 0.5;
-    let name = Line { text: shown.name, font: paint.fonts.strong(NAME_FONT), color: theme::TEXT };
+    let name = Line { text: shown.name, font: paint.fonts.strong(NAME_FONT), color: theme::text_primary() };
     geo.line_mid(painter, name, vec2(CARD_PADDING, name_middle), text_width, Anchor::Start);
     if let Some(value) = shown.value_text(format) {
         let value_middle = block_height + CARD_PADDING + NAME_ROW + VALUE_ROW * 0.5;
@@ -168,7 +168,7 @@ fn paint_spec(paint: &CardPaint<'_>, geo: &Geo, shown: &Shown<'_>) {
     }
     let text_width = width - CARD_PADDING * 2.0;
     let name_middle = block_height + CARD_PADDING + NAME_ROW * 0.5;
-    let name = Line { text: shown.name, font: paint.fonts.strong(NAME_FONT), color: theme::TEXT };
+    let name = Line { text: shown.name, font: paint.fonts.strong(NAME_FONT), color: theme::text_primary() };
     geo.line_mid(painter, name, vec2(CARD_PADDING, name_middle), text_width, Anchor::Start);
     let rows_top = block_height + CARD_PADDING + NAME_ROW;
     for (row, format) in ColorFormat::SHOWN.into_iter().enumerate() {
@@ -176,7 +176,7 @@ fn paint_spec(paint: &CardPaint<'_>, geo: &Geo, shown: &Shown<'_>) {
         let label = Line { text: format.label(), font: paint.fonts.regular(VALUE_FONT), color: MUTED };
         geo.line_mid(painter, label, vec2(CARD_PADDING, middle), SPEC_LABEL_COLUMN, Anchor::Start);
         let Some(value) = shown.value_text(format) else { continue };
-        let value_line = Line { text: &value, font: theme::mono(VALUE_FONT), color: theme::TEXT };
+        let value_line = Line { text: &value, font: theme::mono(VALUE_FONT), color: theme::text_primary() };
         let value_width = text_width - SPEC_LABEL_COLUMN;
         geo.line_mid(painter, value_line, vec2(width - CARD_PADDING, middle), value_width, Anchor::End);
     }
@@ -201,13 +201,13 @@ fn paint_chip(paint: &CardPaint<'_>, geo: &Geo, shown: &Shown<'_>, format: Color
     let mut name_width = available;
     if let Some(value) = shown.value_text(format) {
         // The name keeps up to its share; the value takes the rest and is cut first.
-        let natural = geo.galley(painter, shown.name, name_font.clone(), theme::TEXT, available).size().x / geo.scale;
+        let natural = geo.galley(painter, shown.name, name_font.clone(), theme::text_primary(), available).size().x / geo.scale;
         let value_room = available - natural.min(available * CHIP_NAME_SHARE) - CHIP_TEXT_GAP;
         let line = Line { text: &value, font: theme::mono(VALUE_FONT), color: MUTED };
         let value_width = geo.line_mid(painter, line, vec2(right, middle), value_room.max(0.0), Anchor::End);
         name_width -= value_width + CHIP_TEXT_GAP;
     }
-    let name = Line { text: shown.name, font: name_font, color: theme::TEXT };
+    let name = Line { text: shown.name, font: name_font, color: theme::text_primary() };
     geo.line_mid(painter, name, vec2(text_left, middle), name_width.max(0.0), Anchor::Start);
 }
 
@@ -246,7 +246,7 @@ fn color_fields(ui: &mut egui::Ui, item: Id, color: &ProjectColor, edits: &mut V
         push(ProjectColorUpdate { is_in_palette: Some(is_in_palette), ..update() });
     }
     let note = "Name and value belong to the project colour: every swatch of it changes.";
-    ui.label(egui::RichText::new(note).small().color(theme::TEXT_2));
+    ui.label(egui::RichText::new(note).small().color(theme::text_secondary()));
 }
 
 /// A HEX field whose text lives in egui's memory while the user types. Returns a valid new value.

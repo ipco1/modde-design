@@ -111,15 +111,15 @@ fn thumbnail(app: &mut FrankApp, ui: &mut egui::Ui, image: &GalleryImage) -> egu
             painter.image(texture, rect, crop_uv(size, Crop::FULL, rect.size()), Color32::WHITE);
         }
         MediaFrame::Loading => {
-            painter.rect_filled(rect, 4.0, theme::LINE);
+            painter.rect_filled(rect, 4.0, theme::border());
             ui.ctx().request_repaint();
         }
         MediaFrame::Failed(_) => {
-            painter.rect_filled(rect, 4.0, theme::LINE);
+            painter.rect_filled(rect, 4.0, theme::border());
         }
     }
     if response.hovered() {
-        painter.rect_stroke(rect, 4.0, Stroke::new(2.0, theme::ACCENT), StrokeKind::Inside);
+        painter.rect_stroke(rect, 4.0, Stroke::new(2.0, theme::accent()), StrokeKind::Inside);
     }
     let uses = if image.uses == 1 { "Used once".to_owned() } else { format!("Used {} times", image.uses) };
     response.on_hover_text(uses)

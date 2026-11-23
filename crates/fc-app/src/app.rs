@@ -337,7 +337,7 @@ impl eframe::App for FrankApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         // Canvas colour behind the floating islands (no dark strips in the panel margins).
-        ui.painter().rect_filled(ui.max_rect(), 0.0, theme::CANVAS_BG);
+        ui.painter().rect_filled(ui.max_rect(), 0.0, theme::bg_canvas());
         image_viewer::take_keys(self, &ctx);
         shortcuts::handle(self, &ctx);
         clipboard::handle(self, &ctx);

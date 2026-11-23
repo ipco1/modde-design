@@ -19,7 +19,7 @@ pub const SKELETON: Color32 = Color32::from_rgb(0xE4, 0xE4, 0xE7);
 pub const SKELETON_HI: Color32 = Color32::from_rgb(0xEF, 0xEF, 0xF1);
 pub const LINK: Color32 = Color32::from_rgb(0xA1, 0xA1, 0xAA);
 pub const WALL_BAR: Color32 = Color32::from_rgb(0x71, 0x71, 0x7A);
-// ponytail: "Start" pill background is my choice (green = state, as in v3's `set` pills); its text is theme::SLIME.
+// ponytail: "Start" pill background is my choice (green = state, as in v3's `set` pills); its text is theme::success().
 pub const START_BG: Color32 = Color32::from_rgb(0xDC, 0xFC, 0xE7);
 
 /// Corner radius of a card (world units).

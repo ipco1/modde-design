@@ -216,9 +216,9 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui, canvas: Rect) {
         let mut job = LayoutJob::default();
         // ponytail: spec asked for #71717A; on the canvas grey (#EBEDEE) that is ~4.1:1, under the 4.5:1 rule,
         // so the hint uses TEXT_2 (#52525B, ~6.6:1). The tool name is Medium to separate it from the hint.
-        job.append(title, 0.0, egui::TextFormat::simple(theme::medium(13.0), theme::TEXT_2));
-        job.append(" · ", 0.0, egui::TextFormat::simple(theme::regular(13.0), theme::TEXT_2));
-        job.append(&detail, 0.0, egui::TextFormat::simple(theme::regular(13.0), theme::TEXT_2));
+        job.append(title, 0.0, egui::TextFormat::simple(theme::medium(13.0), theme::text_secondary()));
+        job.append(" · ", 0.0, egui::TextFormat::simple(theme::regular(13.0), theme::text_secondary()));
+        job.append(&detail, 0.0, egui::TextFormat::simple(theme::regular(13.0), theme::text_secondary()));
         job.wrap.max_width = max_w;
         job.wrap.max_rows = 1;
         job.wrap.break_anywhere = true;
@@ -226,7 +226,7 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui, canvas: Rect) {
         let galley = painter.layout_job(job);
         let center_y = canvas.bottom() - EDGE - tools_size.y / 2.0;
         let pos = pos2(left, center_y - galley.size().y / 2.0).round();
-        painter.with_clip_rect(canvas).galley(pos, galley, theme::TEXT_2);
+        painter.with_clip_rect(canvas).galley(pos, galley, theme::text_secondary());
     }
 }
 
@@ -261,26 +261,26 @@ fn island(ctx: &egui::Context, id: &str, pos: Pos2, add: impl FnOnce(&mut Ui)) {
 
 fn divider(ui: &Ui, x: f32, center_y: f32) {
     let x = x + (DIV_W / 2.0).floor() + 0.5;
-    ui.painter().vline(x, (center_y - DIV_H / 2.0)..=(center_y + DIV_H / 2.0), Stroke::new(1.0, theme::LINE));
+    ui.painter().vline(x, (center_y - DIV_H / 2.0)..=(center_y + DIV_H / 2.0), Stroke::new(1.0, theme::border()));
 }
 
 /// Background for a button state: ACTIVE when selected or pressed, HOVER on hover.
 fn paint_bg(ui: &Ui, rect: Rect, resp: &Response, selected: bool) {
     let fill = if selected || resp.is_pointer_button_down_on() {
-        theme::ACTIVE
+        theme::bg_pressed()
     } else if resp.hovered() {
-        theme::HOVER
+        theme::bg_hover()
     } else {
         Color32::TRANSPARENT
     };
     ui.painter().rect_filled(rect, 8.0, fill);
     if resp.has_focus() {
-        ui.painter().rect_stroke(rect, 8.0, Stroke::new(2.0, theme::ACCENT), StrokeKind::Inside);
+        ui.painter().rect_stroke(rect, 8.0, Stroke::new(2.0, theme::accent()), StrokeKind::Inside);
     }
 }
 
 fn icon_color(resp: &Response, selected: bool) -> Color32 {
-    if selected || resp.hovered() { theme::TEXT } else { theme::TEXT_2 }
+    if selected || resp.hovered() { theme::text_primary() } else { theme::text_secondary() }
 }
 
 /// What a button shows.
@@ -395,8 +395,8 @@ fn menu_row(ui: &mut Ui, icon: Icon, name: &str, key: &str, selected: bool) -> R
     let icon_rect = Rect::from_center_size(pos2(rect.left() + 8.0 + ICON / 2.0, rect.center().y), Vec2::splat(ICON));
     icons::paint(ui.painter(), icon_rect, icon, color);
     let p = ui.painter();
-    p.text(pos2(rect.left() + 36.0, rect.center().y), Align2::LEFT_CENTER, name, theme::regular(14.0), theme::TEXT);
-    p.text(pos2(rect.right() - 8.0, rect.center().y), Align2::RIGHT_CENTER, key, theme::regular(13.0), theme::TEXT_3);
+    p.text(pos2(rect.left() + 36.0, rect.center().y), Align2::LEFT_CENTER, name, theme::regular(14.0), theme::text_primary());
+    p.text(pos2(rect.right() - 8.0, rect.center().y), Align2::RIGHT_CENTER, key, theme::regular(13.0), theme::text_secondary());
     resp
 }
 
@@ -447,19 +447,19 @@ fn tooltip(resp: &Response, more_id: Id, title: &str, key: Option<&str>, hint: O
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     ui.add(
-                        egui::Label::new(RichText::new(title).font(theme::medium(13.0)).color(theme::TEXT))
+                        egui::Label::new(RichText::new(title).font(theme::medium(13.0)).color(theme::text_primary()))
                             .selectable(false),
                     );
                     if let Some(k) = key {
                         ui.add(
-                            egui::Label::new(RichText::new(k).font(theme::regular(13.0)).color(theme::TEXT_3))
+                            egui::Label::new(RichText::new(k).font(theme::regular(13.0)).color(theme::text_secondary()))
                                 .selectable(false),
                         );
                     }
                 });
                 if let Some(h) = hint {
                     ui.add(
-                        egui::Label::new(RichText::new(h).font(theme::regular(12.0)).color(theme::TEXT_2))
+                        egui::Label::new(RichText::new(h).font(theme::regular(12.0)).color(theme::text_secondary()))
                             .selectable(false)
                             .wrap(),
                     );

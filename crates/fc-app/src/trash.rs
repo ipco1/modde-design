@@ -136,7 +136,7 @@ fn header(ui: &mut egui::Ui, state: &mut TrashState, project_name: &str) {
 
 fn retention_row(ui: &mut egui::Ui, project: BoardId, retention: u32, actions: &mut Vec<Action>) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Keep deleted things for").size(SMALL_TEXT).color(theme::TEXT_2));
+        ui.label(RichText::new("Keep deleted things for").size(SMALL_TEXT).color(theme::text_secondary()));
         egui::ComboBox::from_id_salt("fc-trash-retention").selected_text(days_label(retention)).show_ui(ui, |ui| {
             for days in RETENTION_CHOICES {
                 if ui.selectable_label(days == retention, days_label(days)).clicked() && days != retention {
@@ -155,7 +155,7 @@ fn list(ui: &mut egui::Ui, rows: &[TrashRow], tab: Tab, actions: &mut Vec<Action
             }
             Tab::All | Tab::Mine => "The trash is empty.",
         };
-        ui.label(RichText::new(empty).color(theme::TEXT_2));
+        ui.label(RichText::new(empty).color(theme::text_secondary()));
         return;
     }
     let now_ms = unix_ms_now();
@@ -170,7 +170,7 @@ fn list(ui: &mut egui::Ui, rows: &[TrashRow], tab: Tab, actions: &mut Vec<Action
                 if last_group != Some(group) {
                     last_group = Some(group);
                     ui.add_space(4.0);
-                    ui.label(RichText::new(group.label()).size(SMALL_TEXT).strong().color(theme::TEXT_2));
+                    ui.label(RichText::new(group.label()).size(SMALL_TEXT).strong().color(theme::text_secondary()));
                 }
                 row_ui(ui, row, now_ms, actions);
                 ui.add_space(ROW_GAP);
@@ -181,10 +181,10 @@ fn list(ui: &mut egui::Ui, rows: &[TrashRow], tab: Tab, actions: &mut Vec<Action
 fn row_ui(ui: &mut egui::Ui, row: &TrashRow, now_ms: u64, actions: &mut Vec<Action>) {
     ui.horizontal(|ui| {
         let (icon_rect, _) = ui.allocate_exact_size(vec2(ICON_SIZE, ICON_SIZE), Sense::hover());
-        icons::paint(ui.painter(), icon_rect, kind_icon(row.kind), theme::TEXT_2);
+        icons::paint(ui.painter(), icon_rect, kind_icon(row.kind), theme::text_secondary());
         ui.vertical(|ui| {
-            ui.label(RichText::new(&row.label).color(theme::TEXT));
-            ui.label(RichText::new(detail(row, now_ms)).size(SMALL_TEXT).color(theme::TEXT_2));
+            ui.label(RichText::new(&row.label).color(theme::text_primary()));
+            ui.label(RichText::new(detail(row, now_ms)).size(SMALL_TEXT).color(theme::text_secondary()));
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.small_button("Delete").on_hover_text("Delete forever").clicked() {
@@ -218,8 +218,8 @@ fn empty_row(
         let count = rows.len();
         let question =
             if count == 1 { "Delete 1 thing for good?".to_owned() } else { format!("Delete {count} things for good?") };
-        ui.label(RichText::new(question).color(theme::TEXT));
-        if ui.button(RichText::new("Delete for good").color(theme::BLOOD)).clicked() {
+        ui.label(RichText::new(question).color(theme::text_primary()));
+        if ui.button(RichText::new("Delete for good").color(theme::danger())).clicked() {
             actions.push(Action::Empty { project, deleted_by: state.tab.deleted_by() });
             state.is_confirming_empty = false;
         }

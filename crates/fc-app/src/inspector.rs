@@ -51,7 +51,7 @@ fn board_panel(app: &mut FrankApp, ui: &mut egui::Ui) {
         app.doc.links.len(),
         app.doc.timeline.tracks.len()
     ))
-    .color(theme::TEXT_DIM));
+    .color(theme::text_secondary()));
     ui.add_space(8.0);
     ui.label(RichText::new("How the pieces fit").strong());
     for (who, what) in [
@@ -61,7 +61,7 @@ fn board_panel(app: &mut FrankApp, ui: &mut egui::Ui) {
         ("Motion", "Toggle ◆ next to a property, or turn on ⏺ Record and move things at different times."),
     ] {
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(who).color(theme::PUMPKIN).strong());
+            ui.label(RichText::new(who).color(theme::warning()).strong());
             ui.label(what);
         });
     }
@@ -86,7 +86,7 @@ fn selection_panel(app: &mut FrankApp, ui: &mut egui::Ui) {
         if ui.button(if is_all_locked { "Unlock" } else { "Lock" }).clicked() {
             clipboard::toggle_lock(app);
         }
-        if ui.button(RichText::new("Delete").color(theme::BLOOD)).clicked() {
+        if ui.button(RichText::new("Delete").color(theme::danger())).clicked() {
             clipboard::delete_selection(app);
         }
     });
@@ -122,7 +122,7 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
 /// The kind and the layer name.
 fn header_section(ui: &mut egui::Ui, item: &Item, board: BoardId, cmds: &mut Vec<Command>) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(item.kind.label()).color(theme::PUMPKIN).strong());
+        ui.label(RichText::new(item.kind.label()).color(theme::warning()).strong());
         let is_board = matches!(item.kind, ItemKind::BoardRef { .. });
         if let Some(name) = name_field(ui, item.id, &item.name, is_board) {
             cmds.push(Command::ItemUpdate(command::ItemUpdate { name: Some(name), ..cards::update(board, item.id) }));
@@ -190,7 +190,7 @@ fn transform_section(app: &FrankApp, ui: &mut egui::Ui, item: &Item, board: Boar
                 }
             });
         }
-        ui.label(RichText::new("◆ = keyframe at playhead").small().color(theme::TEXT_DIM));
+        ui.label(RichText::new("◆ = keyframe at playhead").small().color(theme::text_secondary()));
         egui::Grid::new("transform").num_columns(3).spacing([8.0, 4.0]).show(ui, |ui| {
             for prop in Prop::ALL {
                 prop_row(app, ui, id, prop, cmds);
@@ -209,7 +209,7 @@ fn choices_section(app: &FrankApp, ui: &mut egui::Ui, item: &Item, board: BoardI
             .map(|l| (l.id, l.label.clone(), l.to.item_id().and_then(|to| app.doc.item(to)).map(|i| i.name.clone()).unwrap_or_default()))
             .collect();
         if choices.is_empty() {
-            ui.label(RichText::new("Use Connect (C) or the green + handle to add choices.").color(theme::TEXT_DIM));
+            ui.label(RichText::new("Use Connect (C) or the green + handle to add choices.").color(theme::text_secondary()));
         }
         for (link, mut label, target) in choices {
             ui.horizontal(|ui| {
@@ -236,7 +236,7 @@ fn item_fields_section(ui: &mut egui::Ui, item: &Item, board: BoardId, cmds: &mu
         }
         if item.synced.is_some() {
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Synced copy").color(theme::TEXT_2));
+                ui.label(RichText::new("Synced copy").color(theme::text_secondary()));
                 if ui.small_button("Break sync").clicked() {
                     let unsync = fc_core::items::ItemsUnsync { board, items: vec![item.id] };
                     cmds.push(Command::Items(ItemsCommand::Unsync(unsync)));
@@ -269,7 +269,7 @@ fn actions_section(app: &mut FrankApp, ui: &mut egui::Ui, item: &Item) {
         if fc_core::items::sync::can_sync(&item.kind) && ui.button("Synced copy").clicked() {
             clipboard::synced_copy_selection(app);
         }
-        let delete = ui.add_enabled(!item.is_locked, egui::Button::new(RichText::new("Delete").color(theme::BLOOD)));
+        let delete = ui.add_enabled(!item.is_locked, egui::Button::new(RichText::new("Delete").color(theme::danger())));
         if delete.on_disabled_hover_text("Unlock it to delete it").clicked() {
             clipboard::delete_selection(app);
         }
@@ -283,7 +283,7 @@ fn authorship_section(app: &FrankApp, ui: &mut egui::Ui, item: &Item) {
     }
     ui.add_space(8.0);
     for line in lines {
-        ui.label(RichText::new(line).small().color(theme::TEXT_2));
+        ui.label(RichText::new(line).small().color(theme::text_secondary()));
     }
 }
 
@@ -401,9 +401,9 @@ fn prop_row(app: &FrankApp, ui: &mut egui::Ui, id: Id, prop: Prop, cmds: &mut Ve
     }
 
     let (icon, col) = match (has_key, animated) {
-        (true, _) => ("◆", theme::PUMPKIN),
-        (false, true) => ("◇", theme::PUMPKIN),
-        (false, false) => ("◇", theme::TEXT_DIM),
+        (true, _) => ("◆", theme::warning()),
+        (false, true) => ("◇", theme::warning()),
+        (false, false) => ("◇", theme::text_secondary()),
     };
     let tip = if has_key { "Remove keyframe" } else { "Add keyframe at playhead" };
     if ui.add(egui::Button::new(RichText::new(icon).color(col)).frame(false)).on_hover_text(tip).clicked() {

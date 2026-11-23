@@ -11,7 +11,7 @@ use super::links::{ARROW_SIZE, arrow_head, box_exit};
 use super::paint::{Geo, MUTED, WALL_RADIUS, radius};
 use super::snap::{self, Axis};
 use crate::app::FrankApp;
-use crate::theme::{self, ACCENT};
+use crate::theme;
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2, epaint, vec2};
 use fc_core::{Document, Id, Item, Transform, V2, v2, wall};
 use std::collections::HashSet;
@@ -47,7 +47,7 @@ fn paint_guides(app: &FrankApp, painter: &Painter, rect: Rect) {
     let center = app.doc.transform_at(item, app.time).pos;
     let cam = app.canvas.cam;
     let overhang = GUIDE_OVERHANG / cam.zoom;
-    let stroke = Stroke::new(1.0, ACCENT);
+    let stroke = Stroke::new(1.0, theme::accent());
     for guide in snap::guides(app, *lead, center) {
         let (start, end) = match guide.axis {
             Axis::X => (v2(guide.at, guide.from - overhang), v2(guide.at, guide.to + overhang)),
@@ -73,7 +73,7 @@ fn paint_selection(app: &FrankApp, painter: &Painter, rect: Rect) {
         if !geo.full().expand(SELECTION_CULL_MARGIN).intersects(rect) {
             continue;
         }
-        let stroke = Stroke::new(1.5, ACCENT);
+        let stroke = Stroke::new(1.5, theme::accent());
         let outline = epaint::RectShape::stroke(geo.full(), radius(corner * geo.scale), stroke, StrokeKind::Outside);
         painter.add(outline.with_angle(transform.rotation));
         if app.doc.timeline.is_animated(*id) {
@@ -85,7 +85,7 @@ fn paint_selection(app: &FrankApp, painter: &Painter, rect: Rect) {
                 center + vec2(0.0, half),
                 center - vec2(half, 0.0),
             ];
-            painter.add(Shape::convex_polygon(points, theme::PUMPKIN, Stroke::NONE));
+            painter.add(Shape::convex_polygon(points, theme::warning(), Stroke::NONE));
         }
     }
 }
@@ -96,14 +96,14 @@ fn paint_drag(app: &FrankApp, painter: &Painter, rect: Rect, hover: Pos2) {
     match &app.canvas.drag {
         Drag::Marquee { start, .. } => {
             let marquee = Rect::from_two_pos(cam.to_screen(rect, *start), hover);
-            painter.rect(marquee, 0.0, ACCENT.gamma_multiply(0.08), Stroke::new(1.0, ACCENT), StrokeKind::Inside);
+            painter.rect(marquee, 0.0, theme::accent().gamma_multiply(0.08), Stroke::new(1.0, theme::accent()), StrokeKind::Inside);
         }
         Drag::Connect { from } => {
             let Some(item) = app.doc.item(*from) else { return };
             let transform = app.doc.transform_at(item, app.time);
             let start = cam.to_screen(rect, box_exit(&transform, cam.to_world(rect, hover)));
-            painter.extend(Shape::dashed_line(&[start, hover], Stroke::new(1.5, ACCENT), 8.0, 5.0));
-            arrow_head(painter, hover, hover - start, ARROW_SIZE, ACCENT);
+            painter.extend(Shape::dashed_line(&[start, hover], Stroke::new(1.5, theme::accent()), 8.0, 5.0));
+            arrow_head(painter, hover, hover - start, ARROW_SIZE, theme::accent());
         }
         Drag::Move { drop: Some((wall_id, index)), .. } => paint_wall_drop(app, painter, rect, *wall_id, *index),
         Drag::None
@@ -123,13 +123,13 @@ fn paint_wall_drop(app: &FrankApp, painter: &Painter, rect: Rect, wall_id: Id, i
     let cam = app.canvas.cam;
     if let Some(wall_item) = app.doc.item(wall_id) {
         let geo = Geo::new(&cam, rect, &wall_item.transform);
-        painter.rect_stroke(geo.full(), radius(WALL_RADIUS * geo.scale), Stroke::new(1.5, ACCENT), StrokeKind::Inside);
+        painter.rect_stroke(geo.full(), radius(WALL_RADIUS * geo.scale), Stroke::new(1.5, theme::accent()), StrokeKind::Inside);
     }
     if let Some((start, end)) = insertion_line(&app.doc, wall_id, index) {
         let (start, end) = (cam.to_screen(rect, start), cam.to_screen(rect, end));
-        painter.line_segment([start, end], Stroke::new(2.0, ACCENT));
-        painter.circle(start, 3.5, Color32::WHITE, Stroke::new(2.0, ACCENT));
-        painter.circle(end, 3.5, Color32::WHITE, Stroke::new(2.0, ACCENT));
+        painter.line_segment([start, end], Stroke::new(2.0, theme::accent()));
+        painter.circle(start, 3.5, Color32::WHITE, Stroke::new(2.0, theme::accent()));
+        painter.circle(end, 3.5, Color32::WHITE, Stroke::new(2.0, theme::accent()));
     }
 }
 
@@ -161,10 +161,10 @@ fn paint_pen(app: &FrankApp, painter: &Painter, rect: Rect, hover: Option<Pos2>)
     let cam = app.canvas.cam;
     let outline: Vec<Pos2> =
         Item::path_outline(pen, false).into_iter().map(|point| cam.to_screen(rect, point)).collect();
-    painter.add(Shape::line(outline, Stroke::new(2.0, ACCENT)));
+    painter.add(Shape::line(outline, Stroke::new(2.0, theme::accent())));
     if let (Some(last), Some(hover), Drag::None) = (pen.last(), hover, &app.canvas.drag) {
         let line = [cam.to_screen(rect, last.p), hover];
-        painter.extend(Shape::dashed_line(&line, Stroke::new(1.0, ACCENT), 6.0, 4.0));
+        painter.extend(Shape::dashed_line(&line, Stroke::new(1.0, theme::accent()), 6.0, 4.0));
     }
     for (index, point) in pen.iter().enumerate() {
         let screen = cam.to_screen(rect, point.p);
@@ -175,16 +175,16 @@ fn paint_pen(app: &FrankApp, painter: &Painter, rect: Rect, hover: Option<Pos2>)
         let is_closing = index == 0 && pen.len() >= 2 && is_near_pointer;
         let half = if is_closing { 7.0 } else { 4.0 };
         let marker = Rect::from_center_size(screen, Vec2::splat(half * 2.0));
-        painter.rect(marker, 1.0, Color32::WHITE, Stroke::new(1.5, ACCENT), StrokeKind::Middle);
+        painter.rect(marker, 1.0, Color32::WHITE, Stroke::new(1.5, theme::accent()), StrokeKind::Middle);
     }
 }
 
 /// A pen point's bezier handle: a line through the point with a dot at each end.
 fn paint_pen_handle(painter: &Painter, cam: &Camera, rect: Rect, point: V2, handle: V2) {
     let (forward, back) = (cam.to_screen(rect, point + handle), cam.to_screen(rect, point - handle));
-    painter.line_segment([forward, back], Stroke::new(1.0, ACCENT));
-    painter.circle_filled(forward, 3.0, ACCENT);
-    painter.circle_filled(back, 3.0, ACCENT);
+    painter.line_segment([forward, back], Stroke::new(1.0, theme::accent()));
+    painter.circle_filled(forward, 3.0, theme::accent());
+    painter.circle_filled(back, 3.0, theme::accent());
 }
 
 pub fn empty_hint(app: &FrankApp, painter: &Painter, rect: Rect) {

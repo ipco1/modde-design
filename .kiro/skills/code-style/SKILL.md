@@ -346,8 +346,8 @@ when you touch it: group the parameters in a struct, or write the reason. `as` c
 **5.5 Colours and sizes live in `theme.rs`**, named by role, with one name per colour. No `Color32::from_rgb` in a
 widget file. Today `canvas.rs` and `projects.rs` declare theme colours again under other names (`BOARD_BG` is
 `theme::CANVAS_BG`, `HAIRLINE` is `theme::LINE`, `tone::DANGER` is `theme::BLOOD`). Switch a use to the theme token
-when you touch it. The design rules in AGENTS.md apply: grey chrome, one blue accent `#2563EB`, text contrast ≥ 4.5:1,
-the 4 px grid, Phosphor duotone icons, no emoji as icons, and reduced motion respected.
+when you touch it. The design rules in AGENTS.md apply: grey chrome, one blue accent `#0070D6`, text contrast ≥ 4.5:1,
+the 4 px grid, Phosphor regular icons, no emoji as icons, and reduced motion respected.
 
 ## 6. Performance at the target load
 
