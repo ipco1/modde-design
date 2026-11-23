@@ -47,6 +47,7 @@ const SELECTION_SECTIONS: &[SelectionSection] = &[
     super::selection_menu::same_size,
     super::media_controls::menu_section,
     super::arrange_menu::section,
+    crate::organise::menu_section,
     delete,
     authorship,
 ];
@@ -201,7 +202,7 @@ fn move_to_board(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
     let move_items = BoardMoveItems { from, items: movable, to, at: None };
     if app.dispatch(Command::Board(BoardCommand::MoveItems(move_items))).is_ok() {
         app.sel.clear();
-        app.status = format!("Moved to {name}");
+        app.status = format!("Moved to {name}'s Unsorted tray");
     }
     ControlFlow::Continue(())
 }

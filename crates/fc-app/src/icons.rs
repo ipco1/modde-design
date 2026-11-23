@@ -110,6 +110,9 @@ pub enum Icon {
     Table,
     Star,
     ArrowSquareOut,
+    // Organisation (DR7.3, DR7.4).
+    Tag,
+    Tray,
 }
 
 macro_rules! icon_table {
@@ -225,6 +228,8 @@ icon_table! {
     Table => "table",
     Star => "star",
     ArrowSquareOut => "arrow-square-out",
+    Tag => "tag",
+    Tray => "tray",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).

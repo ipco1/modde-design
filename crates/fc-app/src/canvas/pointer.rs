@@ -19,6 +19,7 @@ pub fn handle(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect
     }
     let cam = app.canvas.cam;
     drop_dragged_tool(app, ui, response, rect);
+    crate::organise::tray::drop_on_canvas(app, ui, response, rect);
     let Some(screen) = response.interact_pointer_pos().or(response.hover_pos()) else { return };
     let point = cam.to_world(rect, screen);
     let held = ui.input(|i| Held::of(i.modifiers));

@@ -14,6 +14,7 @@ mod import;
 mod inspector;
 mod media;
 mod net;
+mod organise;
 mod page_editor;
 mod people;
 mod projects;

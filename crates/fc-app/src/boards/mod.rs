@@ -225,9 +225,8 @@ pub fn board_card_at(app: &FrankApp, world: V2, dragged: &[Id]) -> Option<(Id, B
     None
 }
 
-/// Moves `items` from the open board into `board` (cards dropped on a board card, DR2.2.7). Locked items stay.
-/// Returns whether anything moved.
-// ponytail: the cards land at a free spot on the board until the Unsorted tray (DR7.3) exists.
+/// Moves `items` from the open board into `board` (cards dropped on a board card, DR2.2.7). They wait in that
+/// board's Unsorted tray (DR7.3); board cards land on its canvas. Locked items stay. Returns whether anything moved.
 pub fn drop_on_board(app: &mut FrankApp, items: &[Id], board: BoardId) -> bool {
     let movable: Vec<Id> = items.iter().copied().filter(|id| !crate::clipboard::is_locked(app, *id)).collect();
     if movable.is_empty() {
@@ -239,7 +238,7 @@ pub fn drop_on_board(app: &mut FrankApp, items: &[Id], board: BoardId) -> bool {
     }
     app.sel.clear();
     let name = app.ws.board(board).map(|found| found.name.clone()).unwrap_or_default();
-    app.status = format!("Moved to {name}");
+    app.status = format!("Moved to {name}'s Unsorted tray");
     true
 }
 
@@ -455,7 +454,7 @@ mod tests {
         assert_eq!(board_card_at(&app, v2(5000.0, 600.0), &[ghost]), None, "the dragged note isn't a target");
         assert!(drop_on_board(&mut app, &[ghost], cellar));
         assert!(app.doc.item(ghost).is_none());
-        assert_eq!(app.ws.board(cellar).unwrap().doc.items.len(), 1);
+        assert_eq!(app.ws.board(cellar).unwrap().doc.tray.count(), 1, "it waits in the board's tray");
     }
 
     #[test]
