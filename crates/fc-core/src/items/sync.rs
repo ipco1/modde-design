@@ -229,6 +229,8 @@ fn changes_content(cmd: &Command) -> bool {
         | C::ImageStackCreate(_)
         | C::ImageStackSplit(_)
         | C::SwatchCreate(_)
-        | C::People(_) => false,
+        | C::People(_)
+        // ponytail: a description stays on its copy; share it across synced copies if the owner wants that.
+        | C::ItemDescribe(_) => false,
     }
 }

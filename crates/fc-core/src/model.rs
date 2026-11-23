@@ -312,6 +312,9 @@ pub struct Item {
     /// and for media nobody edited. Changed with the `image_*` commands (`kinds/image.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<ImageEdits>,
+    /// What the item shows, in words and tags, for search (DR12.3). Set with `item_describe`; not drawn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<crate::search::Description>,
 }
 
 /// One emoji and the people who reacted with it.
@@ -346,6 +349,7 @@ impl Item {
             synced: None,
             origin: None,
             image: None,
+            description: None,
         }
     }
 
