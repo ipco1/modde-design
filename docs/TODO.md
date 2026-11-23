@@ -79,7 +79,7 @@ Status comes from reading the code, not from running the app.
   label, react, sync (DR5.17.7, DR7.4, DR7.5, DR4.6)
 - [x] 1.3 An item lives on one board; [ ] board shortcuts and synced copies for showing it in several places
 - [x] 1.3 Positions inside a stacking container follow the container; [ ] free positions inside a free wall
-- [ ] 1.3 Deleting sends to the trash instead of removing for good
+- [x] 1.3 Deleting sends to the trash instead of removing for good (`fc_core::trash`, R5)
 
 ### DR1 Projects and entering Draft
 - [x] **DR1.1 Create a project** (P0 · M+S): name; description and cover through `project_update` (F1); new project
@@ -103,8 +103,8 @@ Status comes from reading the code, not from running the app.
   - [x] DR1.4.5 Filter by status
 - [x] **DR1.5 Duplicate a project** (P1 · S): boards, items and assets. Rule: not members, sharing, comments or history.
   `project_duplicate`: fresh board, colour, font, label and synced ids, internal links point at the copy (A1)
-- [~] **DR1.6 Delete a project** (P0 · M+S): deletes for good, with a confirmation, from the sidebar and the dashboard;
-  undo brings it back; [ ] to the trash (DR11.4), owner only (DR10)
+- [~] **DR1.6 Delete a project** (P0 · M+S): with a confirmation, from the sidebar and the dashboard; goes to the
+  trash with its whole tree and comes back at its place in the sidebar (R5); undo brings it back; [ ] owner only (DR10)
 
 ### DR2 Boards and hierarchy
 - [x] **DR2.1 Root board** (P0 · M): a normal canvas, not a separate panel
@@ -213,8 +213,8 @@ Status comes from reading the code, not from running the app.
   (`items_synced_copy`, menu "Synced copy", "Paste synced copy"); edits propagate in `items::sync::propagate`
   - [x] DR4.6.1 Break the sync (`items_unsync`, menu, inspector); a copy left alone stops being synced too
 - [~] **DR4.7 Delete** (P0 · M+S): Delete key and menu; links to deleted items go too; a wall takes its cards;
-  attached drawings go and come back with undo; locked items stay; [ ] to the trash (DR11.4: delete is permanent
-  until then, undo brings it back)
+  attached drawings go and come back with undo; locked items stay; [x] to the trash with their links and walls
+  (DR11.4, R5). Cut also goes through `items_delete`, so a cut leaves a trash entry
 - [x] **DR4.8 Lock position** (P0 · M+S): can't move, resize or delete; content still editable. `ItemsLock`,
   `items_lock` and the rule in `items::check_unlocked` (also a wall holding a locked card); menu Lock/Unlock,
   Ctrl+Shift+L, inspector checkbox, lock badge on hover/selection, delete and cut skip locked items. Move drags
@@ -585,19 +585,31 @@ binary can run in the cloud later.
 - [ ] **DR10.8 Board activity** (P1 · S): what changed, who, when; filters; agent changes as "[user] via agent"
 
 ### DR11 History and recovery
-- [~] **DR11.1 Undo and redo** (P0 · M+S): workspace-wide, board create, move and delete included; [ ] one stack per
-  person that only undoes their own transactions; at least 100 steps
-- [~] **DR11.2 Undo an agent turn** (P0 · S): the whole turn is one step (F1, `Journal`); [ ] undoing it after
-  later edits by the user (needs per-person undo); report what couldn't be reverted
-- [ ] **DR11.3 Version history** (P1 · New): named or automatic snapshots (hourly, before big agent turns); view,
-  compare, restore all or one item
-- [ ] **DR11.4 Trash** (P0 · M+S)
-  - [ ] DR11.4.1 Deleted items, boards, documents and projects, with where they were
-  - [ ] DR11.4.2 Tabs: deleted by me, deleted by others (M)
-  - [ ] DR11.4.3 Grouped by date
-  - [ ] DR11.4.4 Restore to the old place, or to the root board's Unsorted tray if it's gone
-  - [ ] DR11.4.5 Empty; only the owner empties other people's
-  - [ ] DR11.4.6 Retention (Milanote 1 week free, 3 months paid; Storyflow 7 days)
+- [x] **DR11.1 Undo and redo** (P0 · M+S): one stack per author: Ctrl+Z undoes only the user's transactions, an
+  agent's `history_undo` only its own turns (`Journal::undo_own`); 200 steps, bounded by `MAX_UNDO_WEIGHT`. Steps
+  hold per-unit before/after (`history::diff`), not whole-workspace snapshots (R5). [ ] one stack per person once
+  there are several people (DR10: `Author::User` has no person id yet)
+- [x] **DR11.2 Undo an agent turn** (P0 · S): the whole turn is one step (F1); it undoes after later user edits,
+  reverting what nobody changed since and reporting the rest (`UndoReport::kept`): History window's Changes tab,
+  Ctrl+Alt+Z, `history_transaction_undo`, `history_list` (R5)
+- [x] **DR11.3 Version history** (P1 · New): named and automatic versions of the project folder in `.history/`
+  (hourly while editing, before an agent turn of 20+ operations or with a delete, before a restore; 48 automatic /
+  200 MB kept, named ones stay); History window's Versions tab and `version_list`, `version_save`,
+  `version_compare`, `version_restore` (a project or one item), `version_delete` (R5). [ ] versions per board;
+  restore is not a `Command` (the version is on disk), like `history_undo`
+- [x] **DR11.4 Trash** (P0 · M+S): `Workspace::trash`, `Command::Trash`, `trash_list`, `trash_restore`,
+  `trash_delete`, `trash_empty`; trash window from the sidebar's trash button (R5)
+  - [x] DR11.4.1 Deleted items, boards, documents (pages) and projects, with where they were: board, place in the
+    draw order and wall, links, the boards inside a deleted board card
+  - [~] DR11.4.2 Tabs: all, deleted by me, deleted by others (agents); [ ] other people (DR10)
+  - [x] DR11.4.3 Grouped by day (today, yesterday, earlier this week, earlier; UTC days)
+  - [~] DR11.4.4 Restore to the old place with the same ids; if the board is gone, to the project's root board;
+    [ ] into the root board's Unsorted tray (R2's tray: switch `trash::restore_elsewhere`)
+  - [~] DR11.4.5 Empty (per project, per tab, with a confirmation) and delete forever; [ ] only the owner empties
+    other people's (DR10)
+  - [x] DR11.4.6 Retention: 30 days by default, a project setting (`project_update` `trash_retention_days`,
+    1–3650; the window offers 1 week, 30 days, 3 months, 1 year); expired entries go on load. Trash capped at
+    5 000 items (`MAX_TRASH_ITEMS`)
 
 ### DR12 Search
 - [~] **DR12.1 Global search** (P0 · M+S): board names (sidebar, `board_search`); [ ] text of every item, captions,
@@ -683,12 +695,13 @@ binary can run in the cloud later.
   - [ ] DR16.5.12 Leave review comments anchored to items, marked as the agent's (New)
   - [~] DR16.5.13 Let the user hand over photos: `media_import` accepts base64; [ ] an upload link (S)
 - [ ] **DR16.6 MCP safety rules** (P0 · S + New)
-  - [ ] No permanent delete: `items_delete` and `board_delete` must go to the trash
+  - [x] No permanent delete: `items_delete` and `board_delete` go to the trash (R5); `trash_delete` and
+    `trash_empty` delete for good, as the user can
   - [ ] Can't touch sharing links, permissions, password, plan or billing
   - [ ] Limits per call (items per batch, rows) and per minute per connection
   - [ ] Quota per plan, with a clear error and no change to the board
   - [x] Authorship: "[user] via [client]" on everything an agent does (`Author::Agent { client }`, F1)
-  - [~] Undo per turn (DR11.2) (F1); [ ] an automatic snapshot before big turns (DR11.3)
+  - [x] Undo per turn (DR11.2) (F1, R5); an automatic version before big turns (DR11.3, R5)
   - [ ] Idempotency key on every call, so a repeat doesn't duplicate content
 - [x] **DR16.7 Live client** (P1 · S): the user watches the agent's changes on the canvas; [ ] a board view inside
   the agent's chat when the client supports it
