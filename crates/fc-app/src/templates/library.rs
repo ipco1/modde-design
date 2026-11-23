@@ -269,10 +269,10 @@ fn details(ui: &mut Ui, library: &mut Library) -> Request {
             if crate::dashboard::primary_button(ui, "Use template").clicked() {
                 request = Request::Use;
             }
-            if let TemplateRef::User(id) = template {
-                if let Some(action) = user_actions(ui, library, id, &summary.name) {
-                    request = action;
-                }
+            if let TemplateRef::User(id) = template
+                && let Some(action) = user_actions(ui, library, id, &summary.name)
+            {
+                request = action;
             }
         });
     });

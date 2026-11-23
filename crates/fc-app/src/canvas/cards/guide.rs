@@ -212,7 +212,9 @@ impl Card for GuideStepCard {
         ui.horizontal(|ui| {
             let mut is_done = step.is_done;
             is_changed |= ui.checkbox(&mut is_done, "Done").changed();
-            update.is_done = Some(is_done).filter(|_| is_done != step.is_done);
+            if is_done != step.is_done {
+                update.is_done = Some(is_done);
+            }
             let face = if step.is_flipped { "Show my work" } else { "Show the guide" };
             if ui.button(face).clicked() {
                 update.is_flipped = Some(!step.is_flipped);

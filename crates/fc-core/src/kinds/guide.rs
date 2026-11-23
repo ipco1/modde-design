@@ -150,6 +150,7 @@ pub fn step(item: &Item) -> Option<&GuideStep> {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "op", rename_all = "snake_case")]
+#[expect(clippy::large_enum_variant, reason = "a command is applied once and dropped; boxing buys nothing")]
 pub enum GuideCommand {
     Create(GuideCreate),
     StepAdd(GuideStepAdd),

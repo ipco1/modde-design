@@ -64,6 +64,10 @@ const ALL_TOOLS: &[&str] = &[
     "page_read", "page_export", "page_open",
     // The people list (assignees, mentions).
     "people_add", "people_rename",
+    // Templates and guides.
+    "template_save", "template_apply", "template_update", "template_delete", "template_suggestions_set",
+    "template_list", "template_read", "guide_create", "guide_step_add", "guide_step_update", "guide_flip_all",
+    "guide_read",
 ];
 
 struct T {

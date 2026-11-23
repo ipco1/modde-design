@@ -575,6 +575,7 @@ mod tests {
             description: "Act III".into(),
             status: ProjectStatus::Backlog,
             cover: None,
+            template: None,
         };
         let project = create_project(&mut app, fields).unwrap();
         assert_eq!(app.ws.project_info(project).description, "Act III");
