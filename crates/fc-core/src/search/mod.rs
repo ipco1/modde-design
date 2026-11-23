@@ -19,7 +19,7 @@ pub mod index;
 pub mod link;
 pub mod rank;
 
-pub use args::{PersonFilter, SearchArgs, SearchSort};
+pub use args::{PersonFilter, SearchArgs, SearchOpen, SearchSort};
 pub use describe::{Description, ItemDescribe};
 pub use extract::FieldKind;
 pub use index::SearchIndex;

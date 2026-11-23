@@ -57,6 +57,14 @@ pub struct SearchArgs {
     pub limit: Option<usize>,
 }
 
+/// Opens the app's search box (Ctrl+K) with this search, like pasting a search link in it, so the user sees the
+/// results. Live mode only. To search without showing it, use `search`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct SearchOpen {
+    #[serde(flatten)]
+    pub search: SearchArgs,
+}
+
 /// A person a search is limited to.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
