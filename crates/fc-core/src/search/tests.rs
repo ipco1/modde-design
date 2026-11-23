@@ -222,3 +222,40 @@ fn search_args_serialize_with_the_tool_field_names() {
     assert_eq!(args.sort, SearchSort::LastChanged);
     assert_eq!(args.person, Some(PersonFilter::ChangedBy { author: Author::User }));
 }
+
+/// Index and query times on a heavy workspace: 20 boards of 500 rich notes (~300 bytes each) and 100 images.
+/// `cargo test -p fc-core --lib search::tests::heavy -- --ignored --nocapture`.
+#[test]
+#[ignore = "timing measurement, run by hand"]
+fn heavy_workspace_timings() {
+    let mut ws = Workspace::default();
+    let project = ws.add_project("Heavy");
+    let words = "**fog** and *mist* over the [moor](https://example.com) while the - lantern swings, ";
+    for board_index in 0..20 {
+        let board = ws.add_child(project, &format!("Board {board_index}"), BoardKind::Board, v2(0.0, 0.0)).unwrap();
+        let doc = &mut ws.board_mut(board).unwrap().doc;
+        for note_index in 0..500 {
+            let text = format!("{} card {board_index}-{note_index}", words.repeat(3));
+            doc.add_item(ItemKind::Note { text }, v2(0.0, 0.0), v2(100.0, 100.0));
+        }
+        for _ in 0..100 {
+            let media = ItemKind::Media { asset: "abc.jpg".into(), media: MediaKind::Image };
+            doc.add_item(media, v2(0.0, 0.0), v2(100.0, 100.0));
+        }
+    }
+    let started = std::time::Instant::now();
+    let mut index = SearchIndex::build(&ws, None);
+    let build = started.elapsed();
+    let started = std::time::Instant::now();
+    index.refresh(&ws, None);
+    let refresh = started.elapsed();
+    let started = std::time::Instant::now();
+    let results = run(&index, &SearchArgs::words("lantern 7-49"), &LastSeen::default());
+    let query = started.elapsed();
+    println!(
+        "items {}, text {} KB: build {build:?}, refresh unchanged {refresh:?}, query {query:?} ({} hits)",
+        index.item_count(),
+        index.text_bytes() / 1024,
+        results.total
+    );
+}
