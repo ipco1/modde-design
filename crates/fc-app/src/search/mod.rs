@@ -100,6 +100,8 @@ pub fn answer(app: &mut FrankApp, args: &SearchArgs) -> SearchResults {
 }
 
 /// Brings the index up to date with the workspace if it changed since the last refresh.
+// ponytail: runs on the UI thread. At 12 000 items the first build takes ~0.7 s in a debug build (a refresh with few
+// changes ~20 ms); move the first build to a worker over a snapshot if it shows as a hitch in release.
 fn refresh_index(app: &mut FrankApp) {
     if app.search_ui.indexed_revision == Some(app.doc_revision) {
         return;

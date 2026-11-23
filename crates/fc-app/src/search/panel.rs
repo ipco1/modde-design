@@ -384,7 +384,10 @@ fn result_list(ui: &mut egui::Ui, panel: &mut Panel, has_moved: bool) -> Option<
     let mut clicked = None;
     let hits = &panel.results.hits;
     let selected = panel.selected;
-    egui::ScrollArea::vertical().max_height(LIST_MAX_HEIGHT).auto_shrink([false, true]).show_rows(
+    // The window has no height of its own, so the list asks for the height of its rows (up to the maximum).
+    let list_height = (hits.len() as f32 * ROW_HEIGHT).min(LIST_MAX_HEIGHT);
+    let scroll = egui::ScrollArea::vertical().max_height(list_height).min_scrolled_height(list_height);
+    scroll.auto_shrink([false, true]).show_rows(
         ui,
         ROW_HEIGHT,
         hits.len(),

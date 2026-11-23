@@ -600,16 +600,24 @@ binary can run in the cloud later.
   - [ ] DR11.4.6 Retention (Milanote 1 week free, 3 months paid; Storyflow 7 days)
 
 ### DR12 Search
-- [~] **DR12.1 Global search** (P0 · M+S): board names (sidebar, `board_search`); [ ] text of every item, captions,
-  comments, labels
-  - [ ] DR12.1.1 Results with the board path, a snippet with the match highlighted, the item kind (M)
-  - [ ] DR12.1.2 Sort by relevance, last seen, last changed (M)
-  - [ ] DR12.1.3 Filters: person, kind (S), label, date, project (New)
-  - [ ] DR12.1.4 Open the result: board, camera on the item, match highlighted on the canvas (M)
-  - [ ] DR12.1.5 Share a search as a link (M)
-  - [ ] DR12.1.6 Recents when the box is empty
-- [ ] **DR12.2 Find in the board** (P1 · New), stepping through matches on the canvas
-- [ ] **DR12.3 Semantic image search** (P2 · S), with image embeddings
+- [x] **DR12.1 Global search** (P0 · M+S): the search box (Ctrl+K, R6) over board and project names and the words of
+  every item: notes, headings, pages and side notes, tasks, cells, tickets, captions, comments, link previews, places,
+  file names, labels, image descriptions (`fc-core/src/search/`, `fc-app/src/search/`, tool `search`). Index rebuilt
+  on change, reparsing only changed items. Sidebar `board_search` stays for names
+  - [x] DR12.1.1 Results with the board path, a snippet with the matches marked, the item kind
+  - [x] DR12.1.2 Sort by relevance, last seen (view-state recents), last changed
+  - [x] DR12.1.3 Filters: person (changed by me or an agent, assigned to), kind, label, date (24 h, 7 d, 30 d or a
+    link's range), project. People are local until DR10
+  - [~] DR12.1.4 Open the result: board, camera on the item (readable zoom), selected, a fading accent ring;
+    [ ] mark the matching words inside the card (needs per-range backgrounds in the card painters)
+  - [x] DR12.1.5 Share a search as a link: `fc://search?q=…` (copy button, paste in the box, click in a card,
+    `search_open`); [ ] a command-line deep link like `fc://board/`
+  - [x] DR12.1.6 Recents when the box is empty (boards and documents from the view state)
+- [x] **DR12.2 Find in the board** (P1 · New): Ctrl+F bar, Enter / Shift+Enter step through matches in reading
+  order, the camera follows, every match ringed (`search` with `board` for agents)
+- [~] **DR12.3 Semantic image search** (P2 · S): descriptions and tags per item (`item_describe`, item menu
+  "Describe for search…"), searched like text; `is_described` filter lists images to describe. [ ] Embeddings (no
+  local model: hook in `search/describe.rs`)
 
 ### DR13 View and presentation
 - [ ] **DR13.1 Present** (P1 · M+S): full screen without chrome or grid; the board, the selection or frames
@@ -758,7 +766,7 @@ binary can run in the cloud later.
 - [~] Layer order: Ctrl+Shift+↑ / ↓ forward and backward (A5); [ ] front and back (Ctrl+Alt clashes with window
   managers)
 - [ ] Send to Unsorted: Alt+` (needs DR7.3)
-- [ ] Search: Ctrl+K or Ctrl+F
+- [x] Search: Ctrl+K (every project; inside a text field Ctrl+K stays the link shortcut), Ctrl+F (find in the board) (R6)
 - [~] Fit all / 100 % / zoom in / zoom out: Shift+1, Shift+0, Shift+2 fit selection (A3); [ ] Z, Ctrl+0, Ctrl++, Ctrl+-
 - [~] Parent / back / forward: Alt+↑, Alt+← / Alt+→ and mouse buttons (A2); [ ] Ctrl+U, Ctrl+[, Ctrl+]
 - [ ] Present: Ctrl+Alt+P

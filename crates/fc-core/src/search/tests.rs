@@ -165,7 +165,9 @@ fn described_images_are_found_by_their_description_and_tags() {
     command::apply(&mut manor.ws, &Command::ItemDescribe(describe), &agent).unwrap();
     let hit = find(&manor.ws, SearchArgs::words("sunset beach")).hits.remove(0);
     assert_eq!((hit.item, hit.field), (Some(manor.photo), Some(FieldKind::Description)));
-    assert_eq!(find(&manor.ws, SearchArgs::words("grain")).hits[0].field, Some(FieldKind::Tag));
+    let by_tag = find(&manor.ws, SearchArgs::words("grain")).hits.remove(0);
+    assert_eq!(by_tag.field, Some(FieldKind::Tag));
+    assert_eq!(by_tag.snippet, "Two children on a beach at sunset", "a tag hit shows the description");
     let to_describe = SearchArgs { kinds: vec!["Image".into()], is_described: Some(false), ..Default::default() };
     assert!(find(&manor.ws, to_describe).hits.is_empty());
 }

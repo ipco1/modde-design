@@ -251,12 +251,24 @@ fn item_id(candidate: &Candidate) -> Option<Id> {
     candidate.item.map(|item| item.item)
 }
 
+/// The item's description text for search, if it has one.
+fn description_of(item: Option<&ItemEntry>) -> Option<&str> {
+    let fields = &item?.fields;
+    fields.iter().find(|field| field.kind == FieldKind::Description).map(|field| field.text.as_str())
+}
+
 fn hit(candidate: &Candidate, terms: &[String]) -> SearchHit {
     let text = match candidate.field {
+        // A bare tag says little; the description around it says what the image shows.
+        Some(field) if field.kind == FieldKind::Tag => description_of(candidate.item).unwrap_or(&field.text),
         Some(field) => field.text.as_str(),
         None => candidate.board.name.as_str(),
     };
-    let (snippet, highlights) = snippet(text, candidate.match_at, terms);
+    let match_at = match candidate.field {
+        Some(field) if field.kind == FieldKind::Tag && description_of(candidate.item).is_some() => None,
+        _ => candidate.match_at,
+    };
+    let (snippet, highlights) = snippet(text, match_at, terms);
     let board = candidate.board.board;
     let item = candidate.item.map(|entry| entry.item);
     SearchHit {
