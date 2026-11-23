@@ -2,6 +2,14 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-22 · `.kiro/` goes in the repo
+- Owner: Kiroween disqualifies a project without `.kiro/`. `.gitignore` no longer ignores `.kiro/skills/` (a comment
+  says never to ignore `.kiro/`), and both skills are committed: `mcp-parity` and `code-style`.
+- AGENTS.md: a rule in §2 to keep `.kiro/` tracked, "gitignored" dropped from the two skill rules, the owner's words
+  in §3.
+- Verified: `git check-ignore` no longer matches anything under `.kiro/`; both skills read through before committing
+  (rules and tool inventory only, no secrets or private paths).
+
 ## 2026-11-22 · Draft spec v1.01 and the Design gap analysis
 - Copied `~/Downloads/draft-funciones-v1.01.md` and `design-funciones.md` to `docs/` (gitignored, like the first
   draft).

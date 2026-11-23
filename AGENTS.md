@@ -27,11 +27,13 @@ on one infinite canvas, written in Rust.
   and run the app when the change is visible. Say what you verified and what you could not.
 - **Update `docs/HISTORY.md`** (newest first) after every work session: what changed, where, verified/not verified.
 - Keep `docs/TODO.md` current: tick what you finished, add what you found.
-- **MCP parity (local skill `.kiro/skills/mcp-parity/SKILL.md`, gitignored):** every action a user can do must also
+- **`.kiro/` is part of the repo.** Kiroween disqualifies a project without it, so never gitignore it and commit the
+  skills there like code.
+- **MCP parity (skill `.kiro/skills/mcp-parity/SKILL.md`):** every action a user can do must also
   exist as an MCP tool, usable over ACP/MCP from the user's harness. A feature is done only when it has a core
   `Command`, the UI emits that Command, there is an MCP tool for it and a test covers it. Load the skill before
   touching any user-facing feature.
-- **Code style (local skill `.kiro/skills/code-style/SKILL.md`, gitignored):** readable code for someone who arrives
+- **Code style (skill `.kiro/skills/code-style/SKILL.md`):** readable code for someone who arrives
   without the project's history, and every feature built for the target load: 100+ images, 20–30+ videos, 40+ GIFs
   and lots of text on one board. Load the skill before writing or reviewing code.
 - Design rules come from `~/Documents/design-work/isaac-dsgn.md`. The parts that apply here:
@@ -100,6 +102,8 @@ cargo clippy --workspace --all-targets
 ## 3. Owner feedback log (newest first)
 
 - **2026-11-22**
+  - "`.kiro` has to go in the repo; if it doesn't, we get disqualified." The skills are tracked from now on. This
+    replaces "gitignored" in the two entries below.
   - Code style: the owner's style guide (written for a Go + React app) adapted to Rust and to the future web view of
     a project, kept as a local skill (`.kiro/skills/code-style/`). Good coding practices and readable code.
   - "When making or developing something, think about optimization": target users have 100+ images, 20 or 30 or more

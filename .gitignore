@@ -2,8 +2,7 @@
 *.frank.json
 docs/research/
 
-# Local agent skills (owner request: keep out of git)
-.kiro/skills/
+# Never ignore .kiro/: Kiroween requires it in the repo (owner, 2026-11-22).
 
 # Draft mode function spec (owner's working draft, local only)
 docs/draft-funciones.md

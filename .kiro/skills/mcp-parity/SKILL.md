@@ -1,0 +1,195 @@
+---
+name: mcp-parity
+description: Frankencanvas rule. Every function, ability or action a user can do in the app must also be exposed as an MCP tool, so the user's harness (ACP clients such as Kiro or T3 Code, or any MCP host) can do it too. Use this skill whenever you add or change a user-facing feature, command, shortcut, menu item, tool, drag/drop behaviour or setting in Frankencanvas, and whenever you work on the MCP server, the command layer or `fc-core`.
+---
+
+# MCP parity: everything the user can do, an agent can do
+
+> Owner (2026-11-22): every function, ability or action the user can do must also be added to MCP, so it can be used
+> through ACP or MCP from the user's harness. We build around that from now on.
+
+## The rule
+
+A feature is **not done** until all of these exist:
+
+1. **Command.** The action is one variant of `fc_core::command::Command`, a serde type with plain data and no egui
+   types. It is applied by `fc_core::command::apply(&mut Workspace, &Command) -> Result<Outcome, CommandError>`.
+2. **UI.** The UI (canvas, sidebar, toolbar, shortcuts, menus) **only emits Commands** for that action. There must be
+   no second code path that mutates the model directly.
+3. **MCP tool.** The `fc-mcp` server exposes the action as a tool with a JSON Schema input. The tool maps 1:1 onto the
+   Command, plus read-only query tools for anything the user can *see*.
+4. **Test.** A core test applies the Command. An MCP test calls the tool and checks the resulting workspace.
+5. **Inventory.** The row in the table below is ticked, and `docs/HISTORY.md` says so.
+
+If an action really cannot be an MCP tool, write down why in the inventory and mark it **UI-only**. Examples are pure
+viewport feedback, such as hover-to-play. Default to exposing it.
+
+## Architecture (target)
+
+```text
+ UI (egui)  ──emit──►  Command  ──apply──►  Workspace (fc-core)  ◄──apply── Command ◄── MCP tool call
+                                                │                                        ▲
+                                         project folder (workspace.json + assets/)       │
+                                                                              fc-mcp (stdio JSON-RPC)
+```
+
+- **`fc-core::command`** is the single source of truth for mutations, and the only place undo snapshots are taken.
+  - Commands address things by stable ids: `BoardId` + item `Id`. Positions are in world units.
+  - Commands that create things return the new ids in `Outcome`, so agents can chain calls.
+- **`crates/fc-mcp`** is a binary that speaks MCP over stdio (`initialize`, `tools/list`, `tools/call`; `resources/list`
+  is optional). It has two modes:
+  - **Live:** when the app is running, it forwards Commands to it over a local socket at
+    `<project>/.frankencanvas.sock`. The app applies them on its next frame, so the user sees the agent work.
+  - **Offline:** otherwise it opens the project folder itself, applies the Command and saves atomically
+    (`project::save`). It holds `<project>/.lock` while doing so.
+- **Media import** tools take absolute file paths or base64 bytes and go through `assets::import_file` / `import_bytes`.
+- Tool names follow MCP rules (`^[a-zA-Z0-9_-]{1,64}$`): `snake_case`, noun first. Examples: `board_create`, `item_move`,
+  `media_import`. Every tool gets a one-line description that says what the user would do in the UI to get the same result.
+- Errors are tool results with `isError: true` and a plain message, such as "board 12 does not exist". Never panic.
+- Harness config example for users (Kiro `.kiro/settings/mcp.json`, T3/ACP clients similar):
+  ```json
+  { "mcpServers": { "frankencanvas": { "command": "fc-mcp", "args": ["--project", "~/Documents/Frankencanvas"] } } }
+  ```
+
+## How to add or change a feature (checklist)
+
+1. Add or extend the `Command` variant and its `apply` arm in `fc-core`, with a unit test.
+2. Make the UI emit that Command (`app.dispatch(cmd)`), and delete any direct mutation it replaces.
+3. Add the MCP tool in `fc-mcp`: its schema, the mapping to the Command, the outcome as JSON, and a test.
+4. Update the inventory below and `docs/TODO.md` / `docs/HISTORY.md`.
+5. Verify with `cargo test`. Then try the tool from a real MCP host, or with the stdio smoke script once it exists.
+
+## Inventory of user actions (keep it current)
+
+Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` UI + Command + MCP tool · `UI-only` (with reason).
+
+### Projects and boards
+| Action (UI) | Planned tool | Status |
+|:--|:--|:--|
+| List projects and the board tree (sidebar) | `workspace_tree` | [x] |
+| Search boards by name | `board_search` | [x] |
+| New project | `project_create` | [x] |
+| New board / folder inside a board (toolbar Board, context menu, sidebar) | `board_create` | [x] |
+| Rename board | `board_rename` | [x] |
+| Delete board and its subtree | `board_delete` | [x] |
+| Move board into another / to top level (sidebar drag, breadcrumb drop) | `board_move` | [x] |
+| Open board / go up (double-click card, breadcrumb, Alt+↑) | `board_open` (live only) | [x] |
+
+### Items on a board
+| Action (UI) | Planned tool | Status |
+|:--|:--|:--|
+| Read a board's items, links, walls | `board_read` | [x] |
+| Add note / text / wall / scene / rectangle / ellipse | `item_create` (kind + fields) | [x] |
+| Draw a pen path | `path_create` (world points) | [x] |
+| Edit note text, wall title, scene title/body, caption, name | `item_update` | [x] |
+| Move / resize / rotate | `item_transform`, `items_move` | [x] |
+| Style: fill, stroke, text colour, font size, corner radius (inspector) | `item_style` | [x] |
+| Duplicate (Ctrl+D) | `items_duplicate` | [x] |
+| Delete (Del) | `items_delete` | [x] |
+| Bring forward / send backward | `items_reorder` | [x] |
+| Put a card into a wall at an index / take it out | `wall_insert`, `wall_detach` | [x] |
+| Connect two items, label a link, delete a link | `link_create`, `link_update`, `link_delete` | [x] |
+| Select items (marquee, click) | `selection_set` (live mode) | [x] |
+
+### Media
+| Action (UI) | Planned tool | Status |
+|:--|:--|:--|
+| Drop / paste / pick images, GIFs, videos (into a wall or at a point) | `media_import` (paths or base64, board, position or wall) | [x] |
+| Play / pause a video | — | UI-only: hover/selection playback is viewport feedback; the file is unchanged |
+
+### View and app
+| Action (UI) | Planned tool | Status |
+|:--|:--|:--|
+| Undo / redo (Ctrl+Z, Ctrl+Shift+Z) | `history_undo`, `history_redo` | [x] |
+| Save (Ctrl+S, autosave) | implicit: every tool call saves (live: the app saves) | [x] |
+| Zoom in/out/100 %/fit, pan | `view_set` (live mode) | [x] |
+| Toggle sidebar / inspector | `view_set` (live mode) | [x] |
+| Export board as image/PDF | `board_export` (when the feature exists) | [ ] |
+
+### Story / motion (parked features, expose when they return)
+| Action (UI) | Planned tool | Status |
+|:--|:--|:--|
+| Play story preview, choose a choice | `story_start`, `story_choose` | [ ] |
+| Keyframes: set/remove key, easing, record | `key_set`, `key_remove` (+ `time`/`record` on transforms) | [x] |
+
+### Projects (DR1)
+| Action (UI) | Tool | Status |
+|:--|:--|:--|
+| Project details, status, cover, description; dashboard kanban drag | `project_update` | [x] |
+| Duplicate a project | `project_duplicate` | [x] |
+| Projects dashboard (grid, table, kanban, filter) | `project_list` (read) | [x] |
+| Reopen where you left off, Recent row | `view_state_read` (read) | [x] |
+| Project colours and fonts | `project_color_create`, `project_color_update`, `project_font_create` | [x] |
+| Hashtags setting (DR6.10) | `project_update` (`uses_hashtags`) | [x] |
+| Open the dashboard, filter chips, sort | — | UI-only: view state |
+
+### Boards (DR2)
+| Action (UI) | Tool | Status |
+|:--|:--|:--|
+| Board settings: icon, colour, background, grid, snap, start zoom | `board_update` | [x] |
+| Drop cards on a board card / move to board | `board_move_items` | [x] |
+| Duplicate a board (subtree) | `board_duplicate` | [x] |
+| Board summary, stable link | `board_info` (read) | [x] |
+| Icon picker suggestions, custom icon image | `board_icon_suggest` (read), `board_icon_upload` | [x] |
+| Board shortcut card | `item_create` (`BoardShortcut`) | [x] |
+| Back / forward (Alt+←/→), deep link | `board_open` | [x] |
+
+### Canvas view (DR3)
+| Action (UI) | Tool | Status |
+|:--|:--|:--|
+| Fit, fit selection, 100 %, minimap, double-click adds a note, avoid overlaps | `view_set` (live) | [x] |
+| Select all | `selection_set` (live) | [x] |
+| Space+drag, scrollbars, pinch, smart guides, snapping | — | UI-only: the commands carry exact positions |
+
+### Item operations (DR4)
+| Action (UI) | Tool | Status |
+|:--|:--|:--|
+| Create next (Shift/Ctrl+Enter), scale a selection, same size | `place_next`, `place_scale`, `place_match_size` | [x] |
+| Select by kind or label | `items_find` (read) + `selection_set` | [x] |
+| Copy, cut, paste, paste style, paste outside text | `items_copy` (read), `items_paste`, `items_paste_style`, `items_paste_text`; a pasted URL in the app = `url_add` | [x] |
+| Synced copy, break the sync | `items_synced_copy`, `items_unsync` | [x] |
+| Lock / unlock (Ctrl+Shift+L) | `items_lock` | [x] |
+| Align, distribute, layouts (masonry), swap, make room, wrap in wall, connect, disconnect, convert | `arrange_align`, `arrange_distribute`, `arrange_layout`, `arrange_swap`, `arrange_make_room`, `arrange_wrap`, `arrange_connect`, `arrange_disconnect`, `arrange_convert` | [x] |
+| Alt+drag duplicate, arrow nudge, lasso, Ctrl+click | `items_duplicate`, `items_move`, `selection_set` | [x] |
+
+### Item kinds (DR5)
+| Action (UI) | Tool | Status |
+|:--|:--|:--|
+| Page: edit, outline, analysis, export, open the editor | `page_update`, `page_read`, `page_export`, `page_open` (live) | [x] |
+| Link card, web video, map (add a URL, refresh preview) | `url_add`, `bookmark_update`, `bookmark_preview_fetch`, `map_update`, `map_preview_fetch` | [x] |
+| Image: crop, adjust, replace, credit, info, gallery | `image_crop`, `image_adjust`, `image_replace`, `item_update` (`origin`), `image_info`, `project_images` | [x] |
+| Image stack: stack, unstack, reorder, take out | `image_stack_create`, `image_stack_split`, `image_stack_reorder`, `image_stack_pull` | [x] |
+| Image viewer zoom and pan | — | UI-only: viewing |
+| File card: import, fill, page, save a copy | `file_import`, `file_update`, `file_export` | [x] |
+| Video frame grab; speed | `video_frame_grab`; speed is UI-only (playback) | [x] |
+| Audio: loop region, sound, cover; play/pause/seek | `audio_update`, `file_import` (`item`); playback UI-only | [x] |
+| Swatch: new, edit, palette from an image | `swatch_create`, `swatch_update`, `swatch_palette_from_image` | [x] |
+| Font card: edit, upload, installed fonts | `font_update`, `font_import`, `font_system_list` (read) | [x] |
+| Eyedropper | — | UI-only: reads screen pixels, the picked colour goes through the swatch/colour commands |
+| To-do: tasks, subtasks, move, transfer, clear done, title suggestion | `todo_update`, `todo_task_add`, `todo_task_update`, `todo_task_delete`, `todo_task_move`, `todo_task_transfer`, `todo_clear_done`, `todo_suggest_title` (read) | [x] |
+| People for assignees and mentions ("Add a person…") | `people_add`, `people_rename` | [x] |
+| Table: columns, rows, cells, styles, merge, sort, filter, row pages, CSV | `table_*` (18 tools) | [x] |
+| Kanban: columns, tickets, detach / attach ticket cards | `kanban_*` (11 tools) | [x] |
+| Lines: free ends, style, routing, reconnect, waypoints | `line_create`, `link_style`, `link_reconnect`, `link_update` | [x] |
+| Drawing: strokes, erase, hide, sketch card | `drawing_stroke_add`, `drawing_strokes_erase`, `drawing_erase`, `drawing_update` | [x] |
+| Comment: add, edit, delete, resolve | `comment_add`, `comment_edit`, `comment_delete`, `comment_resolve` | [x] |
+
+### Rich text (DR6)
+| Action (UI) | Tool | Status |
+|:--|:--|:--|
+| Tick a checklist box, open/close a toggle | `rich_text_check_toggle`, `rich_text_fold_toggle` | [x] |
+| Read a card's text by structure | `rich_text_read` (read) | [x] |
+| Typing, toolbar, slash commands, mentions, emoji | the field's update tool (`item_update`, `page_update`, `todo_task_update`...) with Markdown | [x] |
+
+### Status (2026-11-22, after the DR1–DR6 run)
+147 tools (`fc-mcp/tests/handler.rs` `ALL_TOOLS`, checked against `tools/list`; `every_command_variant_has_a_tool`
+reads the `Command` schema). Every tool has an MCP test (`tests/core_tools.rs` covers the older board and item
+tools). Gaps: story preview tools, board export, pages outside a board (DR5.3.8), removing people (DR10).
+`image_origin_set` was removed: the credit is `item_update`'s `origin`.
+
+## Don'ts
+
+- Don't add a user action that mutates `Document`/`Workspace` from UI code directly. Route it through a Command.
+- Don't put egui, file dialogs or pixels into a Command. Paths and plain numbers only.
+- Don't make MCP tools that do more than the user could do, such as editing hidden fields or bypassing the cycle guard.
+- Don't break the app when the MCP server is absent. Live mode is optional.
