@@ -36,6 +36,7 @@ pub use table::drop_page_on_table_row;
 pub use wall::{MIN_WALL_WIDTH, is_wall_item};
 pub use comment::selection_section as comment_selection_section;
 pub use page::word_label;
+pub use todo::{OVERDUE_BG, OVERDUE_TEXT, due_label, initial, person_fill};
 /// An entry of a card's `ADD` slice.
 pub use super::menu::AddEntry;
 

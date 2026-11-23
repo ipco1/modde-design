@@ -289,3 +289,15 @@ fn unlinking_keeps_both_sides_and_stops_the_copies() {
     let state = TaskUpdate { state: Some(fixture.columns[1]), ..TaskUpdate::new(TaskRef::Todo(fog)) };
     assert!(fixture.update(state).unwrap_err().0.contains("task_link"));
 }
+
+#[test]
+fn a_new_due_date_moves_a_preset_reminder_and_clearing_it_clears_time_and_reminder() {
+    let task = TaskRef::Todo(TodoTaskAt { board: 1, item: 2, task: TaskId(3) });
+    let moved = TaskUpdate::due_change(task, Some("2026-11-26"), Some("2026-11-25T09:00"), Some("2026-12-03".into()));
+    assert_eq!(moved.due_date, Some(Some("2026-12-03".into())));
+    assert_eq!(moved.reminder, Some(Some("2026-12-02T09:00".into())));
+    let custom = TaskUpdate::due_change(task, Some("2026-11-26"), Some("2026-11-25T17:15"), Some("2026-12-03".into()));
+    assert_eq!(custom.reminder, None, "a custom reminder stays where it is");
+    let cleared = TaskUpdate::due_change(task, Some("2026-11-26"), None, None);
+    assert_eq!((cleared.due_date, cleared.due_time, cleared.reminder), (Some(None), Some(None), Some(None)));
+}

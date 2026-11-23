@@ -417,6 +417,9 @@ fn header(app: &mut FrankApp, ui: &mut Ui) {
             if icon_button(ui, Icon::House, "All projects (Ctrl+Shift+H)", true).clicked() {
                 crate::dashboard::toggle(app);
             }
+            if icon_button(ui, Icon::ListChecks, "My tasks (Ctrl+Shift+T)", true).clicked() {
+                crate::my_tasks::toggle(app);
+            }
         });
     });
 }

@@ -21,13 +21,6 @@ pub struct LocalNow {
     pub time: String,
 }
 
-impl LocalNow {
-    /// `YYYY-MM-DDTHH:MM`, the format a reminder is stored in, so reminders compare with it as text.
-    pub fn date_time(&self) -> String {
-        format!("{}T{}", self.date, self.time)
-    }
-}
-
 /// The local date and time now.
 pub fn now() -> LocalNow {
     let unix_ms = i64::try_from(fc_core::author::unix_ms_now()).unwrap_or(i64::MAX);
@@ -93,13 +86,12 @@ mod tests {
         assert_eq!(at(unix_ms, 0), LocalNow { unix_ms, date: "2026-11-23".into(), time: "01:30".into() });
         let west = at(unix_ms, -5 * 3_600);
         assert_eq!((west.date.as_str(), west.time.as_str()), ("2026-11-22", "20:30"));
-        assert_eq!(west.date_time(), "2026-11-22T20:30");
     }
 
     #[test]
     fn a_local_date_time_converts_back_to_the_same_instant() {
         let now = now();
-        let back = unix_ms_of_local(&now.date_time()).unwrap();
+        let back = unix_ms_of_local(&format!("{}T{}", now.date, now.time)).unwrap();
         // `now` has seconds; the stored form keeps minutes.
         assert!((now.unix_ms - back).abs() < 60_000, "{} vs {back}", now.unix_ms);
         assert_eq!(unix_ms_of_local("2026-11-22 09:00"), None);

@@ -11,7 +11,7 @@ use crate::author::Stamp;
 use crate::command::{CommandError, Outcome};
 use crate::ids::{ColumnId, PersonId, TicketId};
 use crate::kinds::kanban::{KanbanTicketAdd, KanbanTicketMove, KanbanTicketUpdate};
-use crate::kinds::todo::TodoTaskUpdate;
+use crate::kinds::todo::{TodoTaskUpdate, dates};
 use crate::kinds::{Kanban, KanbanCommand, Task, Ticket, TodoCommand};
 use crate::model::{Document, Id, ItemKind};
 use crate::patch;
@@ -89,6 +89,18 @@ impl TaskUpdate {
             assignees: None,
             state: None,
         }
+    }
+
+    /// The update that sets (or, with `None`, clears) the due date of a task whose due date and reminder are
+    /// `due_date` and `reminder` now, as the date menus do: clearing the date also clears its time and reminder, and
+    /// a preset reminder (09:00 on the day or the day before) moves with the date.
+    pub fn due_change(task: TaskRef, due_date: Option<&str>, reminder: Option<&str>, new_date: Option<String>) -> Self {
+        let Some(new_date) = new_date else {
+            return TaskUpdate { due_date: Some(None), due_time: Some(None), reminder: Some(None), ..Self::new(task) };
+        };
+        let preset = due_date.zip(reminder).and_then(|(old, reminder)| dates::reminder_preset(old, reminder));
+        let reminder = preset.map(|preset| dates::reminder_at(&new_date, preset));
+        TaskUpdate { due_date: Some(Some(new_date)), reminder, ..Self::new(task) }
     }
 }
 

@@ -1110,6 +1110,7 @@ name = "fc-app"
 version = "0.1.0"
 dependencies = [
  "arboard",
+ "async-io",
  "eframe",
  "emojis",
  "fc-core",
