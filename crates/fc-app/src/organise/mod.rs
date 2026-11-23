@@ -72,3 +72,6 @@ pub fn menu_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
     favourites::menu_entry(app, ui);
     ControlFlow::Continue(())
 }
+
+#[cfg(test)]
+mod tests;

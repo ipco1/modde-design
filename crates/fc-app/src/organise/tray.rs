@@ -129,6 +129,10 @@ fn preview(item: &Item) -> String {
 
 /// An entry dragged from the island and released over the canvas lands under the pointer (DR7.3.2).
 pub fn drop_on_canvas(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect: Rect) {
+    // `dnd_release_payload` takes any payload, so look at its type first and leave other drags alone.
+    if !egui::DragAndDrop::has_payload_of_type::<TrayDrag>(ui.ctx()) {
+        return;
+    }
     let Some(dragged) = response.dnd_release_payload::<TrayDrag>() else { return };
     let Some(screen) = ui.input(|input| input.pointer.latest_pos()) else { return };
     let point = app.canvas.cam.to_world(rect, screen);
