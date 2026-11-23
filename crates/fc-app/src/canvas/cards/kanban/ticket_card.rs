@@ -156,6 +156,7 @@ fn edit_detail(ui: &mut egui::Ui, edit: PartEdit<'_>, ticket: &Ticket) -> egui::
         columns: &[],
         project: edit.ws.project_info(edit.board),
         people: &edit.ws.people,
+        boards: crate::task_fields::Boards { ws: edit.ws, open_board: edit.board, open_doc: edit.doc },
     };
     let output = detail::show(&ctx, edit.card, &target, &mut state, edit.commands);
     ctx.data_mut(|data| data.insert_temp(id, state));

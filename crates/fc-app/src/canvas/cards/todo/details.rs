@@ -1,4 +1,5 @@
-//! A task's details (DR5.13.5, DR8.1–DR8.3): due date and time, reminder and assignees, in a popup under the task.
+//! A task's details (DR5.13.5, DR8.1–DR8.3, DR8.6): due date and time, reminder, assignees and the kanban the task is
+//! shared with, in a popup under the task.
 //!
 //! A hovered task shows a "…" button in the card's right padding (the drag handle sits in the left one). Its click
 //! opens the popup; a click outside it or Escape closes it. One popup is open at a time, kept in egui's memory
@@ -16,6 +17,7 @@ use fc_core::kinds::todo::dates::{self, ReminderPreset};
 use fc_core::kinds::todo::{TodoCommand, TodoTaskUpdate};
 use fc_core::kinds::{Task, TodoList};
 use fc_core::project_info::Person;
+use fc_core::tasks::{TaskRef, TodoTaskAt};
 use fc_core::{BoardId, Command, Id};
 
 /// Centre of the details button, from the card's right edge (world units): mirrors the drag handle on the left.
@@ -107,6 +109,9 @@ pub fn show(ctx: &egui::Context, paint: &mut CardPaint<'_>, frame: &DetailsFrame
     let anchor = frame.geo.at(vec2(frame.geo.size.x - PAD_X, row.bottom())) + vec2(0.0, POPUP_GAP);
     let mut update = None;
     let mut added_person = None;
+    let mut sharing = None;
+    let boards = crate::task_fields::Boards { ws: paint.ws, open_board: paint.board, open_doc: paint.doc };
+    let task_at = TodoTaskAt { board: frame.board, item: frame.item, task: task.id };
     let area = egui::Area::new(egui::Id::unique(("fc-todo-details", frame.item)))
         .order(Order::Foreground)
         .pivot(Align2::RIGHT_TOP)
@@ -116,10 +121,14 @@ pub fn show(ctx: &egui::Context, paint: &mut CardPaint<'_>, frame: &DetailsFrame
             theme::island_frame().show(ui, |ui| {
                 ui.set_width(POPUP_WIDTH);
                 update = contents(ui, &mut open, task, frame);
-                added_person = crate::people::add_field(ui, frame.item);
+                // Adds the person and assigns them in one step (DR8.3).
+                added_person = crate::task_fields::assign_new_field(ui, TaskRef::Todo(task_at));
+                ui.add_space(8.0);
+                sharing = crate::task_fields::sharing_rows(ui, boards, task_at, task);
             })
         });
     paint.commands.extend(added_person);
+    paint.commands.extend(sharing);
     if let Some(update) = update {
         let update = TodoTaskUpdate { board: frame.board, item: frame.item, task: task.id, ..update };
         paint.commands.push(Command::Todo(TodoCommand::TaskUpdate(update)));

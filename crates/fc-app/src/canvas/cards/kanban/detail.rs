@@ -16,6 +16,7 @@ use fc_core::ids::{LabelId, PersonId, TicketId};
 use fc_core::kinds::kanban::{KanbanTicketDelete, KanbanTicketMove, KanbanTicketUpdate};
 use fc_core::kinds::{KanbanColumn, KanbanCommand, Ticket};
 use fc_core::project_info::{Person, ProjectInfo};
+use fc_core::tasks::{TaskCommand, TaskRef, TaskUnlink, TaskUpdate, TicketAt};
 use fc_core::{BoardId, Command, Item, command};
 
 /// Width of the panel's content (screen points).
@@ -51,6 +52,15 @@ pub struct DetailTarget<'a> {
     pub columns: &'a [KanbanColumn],
     pub project: &'a ProjectInfo,
     pub people: &'a [Person],
+    /// Where the to-do task a ticket is shared with is looked up (DR8.6).
+    pub boards: crate::task_fields::Boards<'a>,
+}
+
+impl DetailTarget<'_> {
+    /// The shown ticket, for the task commands (`task_*`).
+    fn task(&self) -> TaskRef {
+        TaskRef::Ticket(TicketAt { board: self.board, item: self.item.id, ticket: self.ticket_id })
+    }
 }
 
 pub struct DetailOutput {
@@ -125,7 +135,11 @@ fn contents(
         column_row(ui, target, commands);
     }
     due_date_row(ui, target, state, commands);
+    if let Some(due_date) = &ticket.due_date {
+        due_time_and_reminder_rows(ui, target, due_date, commands);
+    }
     assignees_row(ui, target, commands);
+    sharing_row(ui, target, commands);
     labels_row(ui, target, commands);
     color_row(ui, target, commands);
     ui.add_space(SECTION_GAP);
@@ -193,22 +207,50 @@ fn column_row(ui: &mut egui::Ui, target: &DetailTarget<'_>, commands: &mut Vec<C
     });
 }
 
-/// The due date as `YYYY-MM-DD`, sent when it is complete or emptied. fc-core refuses a date that isn't one, and
-/// the status line says why.
+/// The due date as `YYYY-MM-DD`, sent when it is complete or emptied. A day before today is refused (DR8.1: no
+/// past dates when setting one). Clearing the date also clears its time and reminder, and a preset reminder moves
+/// with the date (`TaskUpdate::due_change`, as in the to-do popup).
 fn due_date_row(ui: &mut egui::Ui, target: &DetailTarget<'_>, state: &mut DetailState, commands: &mut Vec<Command>) {
     row_label(ui, "Due date");
     let edit = egui::TextEdit::singleline(&mut state.due_date).hint_text("YYYY-MM-DD").desired_width(f32::INFINITY);
-    if !ui.add(edit).changed() {
-        return;
-    }
+    let is_changed = ui.add(edit).changed();
     let text = state.due_date.trim();
-    let due_date = match text.len() {
-        0 => Some(None),
-        DATE_LENGTH => Some(Some(text.to_owned())),
+    let checked = match text.len() {
+        0 => Some(Ok(None)),
+        DATE_LENGTH => Some(crate::canvas::cards::parse_due(text, &crate::clock::today())),
         _ => None,
     };
-    if due_date.is_some() {
-        commands.push(update(target, KanbanTicketUpdate { due_date, ..Default::default() }));
+    if let Some(Err(message)) = checked {
+        // BLOOD on white is 4.8:1.
+        ui.label(RichText::new(message).color(theme::BLOOD));
+    }
+    let Some(Ok(due_date)) = checked.filter(|_| is_changed) else { return };
+    let ticket = target.ticket;
+    let update = TaskUpdate::due_change(target.task(), ticket.due_date.as_deref(), ticket.reminder.as_deref(), due_date);
+    commands.push(Command::Task(TaskCommand::Update(update)));
+}
+
+/// The due time and the reminder of a ticket with a due date (DR8.1, DR8.2).
+fn due_time_and_reminder_rows(ui: &mut egui::Ui, target: &DetailTarget<'_>, due_date: &str, commands: &mut Vec<Command>) {
+    row_label(ui, "Time");
+    if let Some(due_time) = crate::task_fields::time_field(ui, target.task(), target.ticket.due_time.as_deref()) {
+        commands.push(update(target, KanbanTicketUpdate { due_time: Some(due_time), ..Default::default() }));
+    }
+    row_label(ui, "Reminder");
+    if let Some(reminder) = crate::task_fields::reminder_choice(ui, due_date, target.ticket.reminder.as_deref()) {
+        commands.push(update(target, KanbanTicketUpdate { reminder: Some(reminder), ..Default::default() }));
+    }
+}
+
+/// "Shared with a to-do task" and its "Stop sharing" button, for a ticket a to-do task follows (DR8.6).
+fn sharing_row(ui: &mut egui::Ui, target: &DetailTarget<'_>, commands: &mut Vec<Command>) {
+    let TaskRef::Ticket(at) = target.task() else { return };
+    if !target.boards.is_ticket_shared(at, target.ticket.task) {
+        return;
+    }
+    row_label(ui, "Shared with a to-do task");
+    if ui.button("Stop sharing").on_hover_text("The to-do task stays in its list").clicked() {
+        commands.push(Command::Task(TaskCommand::Unlink(TaskUnlink { task: target.task() })));
     }
 }
 
@@ -227,7 +269,8 @@ fn assignees_row(ui: &mut egui::Ui, target: &DetailTarget<'_>, commands: &mut Ve
         let assignees = toggle(assigned, person);
         commands.push(update(target, KanbanTicketUpdate { assignees: Some(assignees), ..Default::default() }));
     }
-    commands.extend(crate::people::add_field(ui, ("ticket", target.ticket.id)));
+    // Adds the person and assigns them in one step (DR8.3).
+    commands.extend(crate::task_fields::assign_new_field(ui, target.task()));
 }
 
 fn labels_row(ui: &mut egui::Ui, target: &DetailTarget<'_>, commands: &mut Vec<Command>) {
