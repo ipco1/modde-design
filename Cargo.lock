@@ -1145,6 +1145,7 @@ dependencies = [
  "fc-net",
  "fontdb",
  "image",
+ "libc",
  "schemars",
  "serde",
  "serde_json",
