@@ -29,6 +29,7 @@ mod shortcuts;
 mod story;
 mod swatch_font;
 mod task_fields;
+mod templates;
 mod theme;
 mod tool;
 mod toolbar;

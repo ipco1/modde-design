@@ -111,6 +111,8 @@ pub enum Command {
     Favourite(crate::favourites::FavouriteCommand),
     Trash(TrashCommand),
     Task(TaskCommand),
+    Template(crate::templates::TemplateCommand),
+    Guide(crate::kinds::GuideCommand),
 }
 
 // ------------------------------------------------------------------ boards
@@ -483,6 +485,9 @@ pub struct Outcome {
     /// Project labels created (or, for a label pack, the pack's labels).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub labels: Vec<LabelId>,
+    /// Templates saved (`template_save`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub templates: Vec<crate::ids::TemplateId>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -562,6 +567,8 @@ impl Command {
             Favourite(_) => return None,
             Trash(c) => return c.board(),
             Task(c) => c.board(),
+            Template(c) => return c.board(),
+            Guide(c) => c.board(),
         })
     }
 
@@ -600,11 +607,12 @@ impl Command {
             Label(c) => c.edited_items(),
             Tray(c) => c.items().to_vec(),
             Task(c) => vec![c.item()],
+            Guide(c) => c.edited_items(),
             ProjectCreate(_) | BoardCreate(_) | BoardRename(_) | BoardDelete(_) | BoardMove(_) | ItemCreate(_)
             | PathCreate(_) | ItemsDuplicate(_) | ItemsDelete(_) | ItemsReorder(_) | LinkCreate(_) | LinkUpdate(_)
             | LinkDelete(_) | Project(_) | Board(_) | LineCreate(_) | LinkStyle(_) | ImageStackCreate(_)
             | ImageStackSplit(_) | Link(_) => Vec::new(),
-            SwatchCreate(_) | People(_) | Reaction(_) | Favourite(_) | Trash(_) => Vec::new(),
+            SwatchCreate(_) | People(_) | Reaction(_) | Favourite(_) | Trash(_) | Template(_) => Vec::new(),
         }
     }
 
@@ -652,6 +660,8 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
         C::Favourite(favourite) => crate::favourites::apply(ws, favourite),
         C::Trash(trash) => crate::trash::apply(ws, trash, stamp),
         C::Task(task) => crate::tasks::apply(ws, task, stamp),
+        C::Template(template) => crate::templates::command::apply(ws, template, stamp),
+        C::Guide(guide) => kinds::guide::apply(ws, guide),
         C::BoardCreate(c) => board_create(ws, c),
         C::BoardRename(c) => {
             board(ws, c.board)?;
@@ -962,7 +972,9 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
         | C::Reaction(_)
         | C::Favourite(_)
         | C::Trash(_)
-        | C::Task(_) => {
+        | C::Task(_)
+        | C::Template(_)
+        | C::Guide(_) => {
             unreachable!("workspace-level command")
         }
     }
@@ -1067,6 +1079,7 @@ pub fn default_size(kind: &ItemKind) -> V2 {
         ItemKind::Drawing(_) => v2(120.0, 120.0),
         ItemKind::Comment(_) => v2(280.0, 160.0),
         ItemKind::Audio(_) => v2(280.0, 96.0),
+        ItemKind::GuideStep(_) => kinds::guide::STEP_SIZE,
     }
 }
 

@@ -393,6 +393,8 @@ fn placed_items(cmd: &Command) -> Option<(BoardId, Vec<Id>)> {
         | C::Tray(_)
         | C::Reaction(_)
         | C::Favourite(_)
-        | C::Trash(_) => None,
+        | C::Trash(_)
+        | C::Template(_)
+        | C::Guide(_) => None,
     }
 }

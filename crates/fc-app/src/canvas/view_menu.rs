@@ -36,6 +36,10 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
         ui.close();
         crate::boards::open_settings(app, app.current);
     }
+    if ui.button("Templates…").clicked() {
+        ui.close();
+        crate::templates::open_library(app);
+    }
     ui.separator();
     board_toggles(app, ui);
     let prefs = &mut app.canvas.view.prefs;

@@ -25,13 +25,14 @@ const BOARD_LINK_PREFIX: &str = "fc://board/";
 const ITEM_LINK_PREFIX: &str = "fc://item/";
 
 /// The new id of every old id the copy rewrites, by kind of id.
+/// Also used by `templates::place`, which rewrites a template's ids into the board it is applied to.
 #[derive(Debug, Default)]
-struct IdMap {
-    boards: HashMap<u64, u64>,
-    colors: HashMap<u64, u64>,
-    fonts: HashMap<u64, u64>,
-    labels: HashMap<u64, u64>,
-    sync_groups: HashMap<u64, u64>,
+pub(crate) struct IdMap {
+    pub(crate) boards: HashMap<u64, u64>,
+    pub(crate) colors: HashMap<u64, u64>,
+    pub(crate) fonts: HashMap<u64, u64>,
+    pub(crate) labels: HashMap<u64, u64>,
+    pub(crate) sync_groups: HashMap<u64, u64>,
 }
 
 /// Copies `project` and every board inside it as a new project named `name`, placed right after the original.
@@ -136,7 +137,7 @@ fn new_id(map: &HashMap<u64, u64>, old: u64) -> u64 {
 /// Rewrites the ids that item kinds and settings point at: project colours (`{"type": "project", "color": 12}`, a
 /// swatch's `color`, `project-12` in Markdown), fonts (a font card's `font`), labels (any `labels` list of ids) and
 /// synced groups (`synced`).
-fn rewrite_references(value: &mut Value, ids: &IdMap) {
+pub(crate) fn rewrite_references(value: &mut Value, ids: &IdMap) {
     match value {
         Value::Object(fields) => {
             let is_project_color = fields.get("type").and_then(Value::as_str) == Some("project");

@@ -191,6 +191,10 @@ fn handle(app: &mut FrankApp, req: Request) -> Response {
                 Err(message) => Response::err(message),
             }
         }
+        Request::Templates { query } => match fc_core::templates::query::run(&app.snapshot(), &query) {
+            Ok(answer) => Response::ok(answer),
+            Err(error) => Response::err(error),
+        },
         Request::View { view } => match view {
             ViewCommand::BoardOpen(c) => {
                 if app.ws.board(c.board).is_none() {

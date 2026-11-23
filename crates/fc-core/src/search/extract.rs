@@ -195,6 +195,18 @@ fn kind_fields<'a>(kind: &'a ItemKind, names: &Names<'a>, push: &mut impl FnMut(
             }
         }
         ItemKind::Audio(audio) => push(F::Title, &audio.title, Plain),
+        ItemKind::GuideStep(step) => {
+            push(F::Title, &step.guide_name, Plain);
+            push(F::Title, &step.front.title, Plain);
+            push(F::Text, &step.front.subtitle, Plain);
+            push(F::Text, &step.front.content, Rich);
+            // The back's sections are rich text written by the guide's author.
+            for text in [&step.back.why, &step.back.how, &step.back.questions, &step.back.weak_example,
+                &step.back.strong_example, &step.back.exercise]
+            {
+                push(F::Notes, text, Rich);
+            }
+        }
         ItemKind::Rect { .. }
         | ItemKind::Ellipse
         | ItemKind::Path { .. }

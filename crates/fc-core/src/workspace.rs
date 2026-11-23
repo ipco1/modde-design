@@ -98,6 +98,9 @@ pub struct Workspace {
     /// What was deleted, oldest first, with where it was (DR11.4, `trash.rs`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub trash: Vec<crate::trash::TrashEntry>,
+    /// The user's own templates and the template suggestion setting (DR9).
+    #[serde(default, skip_serializing_if = "crate::templates::TemplateLibrary::is_default")]
+    pub templates: crate::templates::TemplateLibrary,
 }
 
 fn ws_version() -> u32 {
@@ -114,6 +117,7 @@ impl Default for Workspace {
             people: default_people(),
             favourites: Vec::new(),
             trash: Vec::new(),
+            templates: crate::templates::TemplateLibrary::default(),
         }
     }
 }

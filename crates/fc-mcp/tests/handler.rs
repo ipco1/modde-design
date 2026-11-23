@@ -76,6 +76,10 @@ const ALL_TOOLS: &[&str] = &[
     "history_list", "history_transaction_undo",
     "version_list", "version_save", "version_compare", "version_restore", "version_delete",
     "task_update", "task_assign_new", "task_link", "task_unlink", "task_list",
+    // Templates and guides.
+    "template_save", "template_apply", "template_update", "template_delete", "template_suggestions_set",
+    "template_list", "template_read", "guide_create", "guide_step_add", "guide_step_update", "guide_flip_all",
+    "guide_read",
 ];
 
 struct T {

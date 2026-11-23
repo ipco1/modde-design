@@ -50,6 +50,7 @@ mod selection_menu;
 mod snap;
 #[cfg(test)]
 mod tests;
+mod template_preview;
 mod view;
 mod view_menu;
 #[cfg(test)]
@@ -232,6 +233,7 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
 
     links::draw(app, &painter, rect);
     items::draw(app, ui, &painter, rect, hovered);
+    template_preview::paint(app, &painter, rect);
     overlays::draw(app, ui, &painter, rect);
     crate::organise::badges::show(app, ui, &painter, rect);
     minimap::show(app, ui, rect);

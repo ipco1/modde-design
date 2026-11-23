@@ -197,12 +197,14 @@ fn duplicate(app: &mut FrankApp, project: BoardId) {
     }
 }
 
-/// Creates a project from the new project dialog: one gesture, so one undo step.
-// ponytail: no "from a template" choice (DR1.1.1); templates are DR9. When they exist, the dialog gets a template
-// picker and this function applies the template's content to the new root board right after `ProjectCreate`.
+/// Creates a project from the new project dialog: one gesture, so one undo step. A chosen template fills the new
+/// root board (DR1.1.1), with its sample content.
 fn create_project(app: &mut FrankApp, fields: dialog::Fields) -> Option<BoardId> {
     let create = ProjectCreate { name: fields.name };
     let project = *app.dispatch(Command::ProjectCreate(create)).ok()?.boards.first()?;
+    if let Some(template) = fields.template {
+        crate::templates::apply(app, template, project, true);
+    }
     let update = ProjectUpdate {
         project,
         description: Some(fields.description).filter(|text| !text.trim().is_empty()),
@@ -573,6 +575,7 @@ mod tests {
             description: "Act III".into(),
             status: ProjectStatus::Backlog,
             cover: None,
+            template: None,
         };
         let project = create_project(&mut app, fields).unwrap();
         assert_eq!(app.ws.project_info(project).description, "Act III");

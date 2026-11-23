@@ -16,6 +16,7 @@ mod core;
 mod drawing;
 mod file;
 mod font;
+mod guide;
 mod image;
 mod image_stack;
 mod items;
@@ -32,6 +33,7 @@ mod search;
 mod swatch;
 mod table;
 mod task;
+mod template;
 mod todo;
 mod trash;
 mod versions;
@@ -116,6 +118,8 @@ pub fn tools() -> Vec<Tool> {
         trash::tools(),
         versions::tools(),
         task::tools(),
+        template::tools(),
+        guide::tools(),
     ];
     families.into_iter().flatten().collect()
 }
@@ -179,6 +183,8 @@ pub fn tool_name(c: &Command) -> &'static str {
         Command::Favourite(c) => organisation::favourite_tool_name(c),
         Command::Trash(c) => trash::tool_name(c),
         Command::Task(c) => task::tool_name(c),
+        Command::Template(c) => template::tool_name(c),
+        Command::Guide(c) => guide::tool_name(c),
     }
 }
 

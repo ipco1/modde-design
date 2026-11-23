@@ -46,6 +46,7 @@ pub mod tray;
 pub mod trash;
 pub mod versions;
 pub mod tasks;
+pub mod templates;
 pub mod video;
 pub mod view_state;
 pub mod wall;

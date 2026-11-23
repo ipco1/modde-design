@@ -207,6 +207,10 @@ pub fn item_plain_text(item: &Item) -> Option<String> {
             });
             join_lines(std::iter::once(list.title.clone()).chain(tasks))
         }
+        ItemKind::GuideStep(step) => {
+            let front = [step.front.title.clone(), step.front.subtitle.clone(), rich(&step.front.content)];
+            join_lines(front)
+        }
         ItemKind::Media { .. }
         | ItemKind::Rect { .. }
         | ItemKind::Ellipse

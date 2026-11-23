@@ -61,6 +61,8 @@ pub enum Request {
     TrashList { args: crate::trash::TrashListArgs },
     /// `tasks::task_list` (My tasks and the calendar).
     TaskList { args: crate::tasks::TaskListArgs },
+    /// `templates::query::run`: the template library, one template, or a board's guides (DR9).
+    Templates { query: crate::templates::query::TemplateQuery },
     /// Things only a running app has: what's on screen, selection, camera.
     View { view: ViewCommand },
     /// Current board, selection, zoom.
