@@ -285,7 +285,9 @@ fn restore_into(
 /// `version_save` from an agent while the app runs. Writes on the UI thread: agents save versions rarely.
 // ponytail: a large project blocks one frame (~10–50 ms per MB of JSON); move it to the worker if agents save often.
 pub fn live_save(app: &mut FrankApp, name: &str, author: Author) -> Result<VersionInfo, String> {
-    let info = versions::save(&app.root, &app.snapshot(), name, VersionReason::Named, &Stamp::now(author))?;
+    let root = app.root.clone();
+    let stamp = Stamp::now(author);
+    let info = app.read_workspace(|ws| versions::save(&root, ws, name, VersionReason::Named, &stamp))?;
     app.versions_ui.versions = None;
     Ok(info)
 }
@@ -293,7 +295,7 @@ pub fn live_save(app: &mut FrankApp, name: &str, author: Author) -> Result<Versi
 /// `version_compare` from an agent while the app runs.
 pub fn live_compare(app: &mut FrankApp, compare: &VersionCompare) -> Result<VersionDiff, String> {
     let version = versions::load(&app.root, compare.version)?;
-    Ok(versions::compare(&version, &app.snapshot(), compare.project))
+    Ok(app.read_workspace(|ws| versions::compare(&version, ws, compare.project)))
 }
 
 /// `version_restore` from an agent while the app runs, in the agent's turn.
@@ -304,7 +306,9 @@ pub fn live_restore(
 ) -> Result<(), String> {
     let version = versions::load(&app.root, request.version)?;
     let author = Author::Agent { client: agent.client };
-    versions::save(&app.root, &app.snapshot(), "", VersionReason::BeforeRestore, &Stamp::now(author.clone()))?;
+    let root = app.root.clone();
+    let stamp = Stamp::now(author.clone());
+    app.read_workspace(|ws| versions::save(&root, ws, "", VersionReason::BeforeRestore, &stamp))?;
     let key = TransactionKey::AgentTurn { turn: agent.turn };
     restore_into(app, &version, request, author, key)?;
     app.versions_ui.versions = None;

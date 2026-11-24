@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 4,
   "boards": {
     "1": {
       "id": 1,
@@ -20,11 +20,11 @@
             "transform": {
               "pos": {
                 "x": 3943.1885,
-                "y": -82.48897
+                "y": -78.48897
               },
               "size": {
                 "x": 268.0,
-                "y": 56.0
+                "y": 64.0
               },
               "rotation": 0.0,
               "scale": 1.0,
@@ -51,7 +51,13 @@
                 255
               ]
             },
-            "parent": 1
+            "parent": 1,
+            "edited": {
+              "by": {
+                "type": "user"
+              },
+              "at_ms": 1795480887903
+            }
           },
           {
             "id": 45,
@@ -59,14 +65,13 @@
             "kind": {
               "Media": {
                 "asset": "cd3ca032a6bdd868cad06f64d0407749.png",
-                "media": "Image",
-                "caption": ""
+                "media": "Image"
               }
             },
             "transform": {
               "pos": {
                 "x": 3943.1885,
-                "y": 42.844368
+                "y": 50.844368
               },
               "size": {
                 "x": 268.0,
@@ -110,11 +115,11 @@
             "transform": {
               "pos": {
                 "x": 3943.1885,
-                "y": -4.1556244
+                "y": -0.15562439
               },
               "size": {
                 "x": 288.0,
-                "y": 292.6667
+                "y": 300.6667
               },
               "rotation": 0.0,
               "scale": 1.0,
@@ -149,8 +154,7 @@
             "kind": {
               "Media": {
                 "asset": "b658d0c01540b92dccf638d43c7d9030.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -195,8 +199,7 @@
             "kind": {
               "Media": {
                 "asset": "cf90a5c0845dfcddf16fe123c4195939.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -241,8 +244,7 @@
             "kind": {
               "Media": {
                 "asset": "a31a78b498c270c322157856c89fa87a.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -287,8 +289,7 @@
             "kind": {
               "Media": {
                 "asset": "064191576b05ade275344350a08d50f3.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -333,8 +334,7 @@
             "kind": {
               "Media": {
                 "asset": "a61bb92e961bf8cd0a5b95f0bf268b29.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -379,8 +379,7 @@
             "kind": {
               "Media": {
                 "asset": "a194f8dd9925ed966ae9f3dfc1678255.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -425,8 +424,7 @@
             "kind": {
               "Media": {
                 "asset": "a8df4c14b89e2ff8a41093bcbbc19536.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -471,8 +469,7 @@
             "kind": {
               "Media": {
                 "asset": "f2c94334918fe266e9e31d0e402e51f2.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -517,8 +514,7 @@
             "kind": {
               "Media": {
                 "asset": "e598ceef6f783af05b4cfe95026fbeb3.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -563,8 +559,7 @@
             "kind": {
               "Media": {
                 "asset": "1339bca0cf71e9021f2740aa2b6c9ee1.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -609,8 +604,7 @@
             "kind": {
               "Media": {
                 "asset": "1d8975cf3af0d03d4f0e500f2f3837fc.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -655,8 +649,7 @@
             "kind": {
               "Media": {
                 "asset": "82109d17766c2f65b05159bfbb9a2a7a.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -701,8 +694,7 @@
             "kind": {
               "Media": {
                 "asset": "aa6b03163c576483257014857aed30ec.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -747,8 +739,7 @@
             "kind": {
               "Media": {
                 "asset": "bcb3e8d87318d441e60ffbcf46a70709.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -793,8 +784,7 @@
             "kind": {
               "Media": {
                 "asset": "3af90ca0a9548c15b0be7b6d83ad1c17.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -839,8 +829,7 @@
             "kind": {
               "Media": {
                 "asset": "f3eb1853c0968999f21d2e69a9010c48.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -885,8 +874,7 @@
             "kind": {
               "Media": {
                 "asset": "3e4f2804e4e40c6b1945024b3a2bca22.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -931,8 +919,7 @@
             "kind": {
               "Media": {
                 "asset": "8f36c17f7414a765a00bb554dcf6ae09.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -977,8 +964,7 @@
             "kind": {
               "Media": {
                 "asset": "ab108e17c6dcbcd62d75e34a6ffb1454.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -1023,8 +1009,7 @@
             "kind": {
               "Media": {
                 "asset": "97fc91579f53d66c7749c7c733a4c9d2.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -1069,8 +1054,7 @@
             "kind": {
               "Media": {
                 "asset": "8f76bd94defd837b8e9b0c3c3248ffa0.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -1115,8 +1099,7 @@
             "kind": {
               "Media": {
                 "asset": "8a0f33e6daa1d973700f394757edddc7.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -1161,8 +1144,7 @@
             "kind": {
               "Media": {
                 "asset": "77b69e1315b1ff3d981de58bc46a463d.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -1207,8 +1189,7 @@
             "kind": {
               "Media": {
                 "asset": "064191576b05ade275344350a08d50f3.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -1253,8 +1234,7 @@
             "kind": {
               "Media": {
                 "asset": "157b77793e7d1bfc9efaaa0f03998ec5.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -1299,8 +1279,7 @@
             "kind": {
               "Media": {
                 "asset": "3af90ca0a9548c15b0be7b6d83ad1c17.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -1345,8 +1324,7 @@
             "kind": {
               "Media": {
                 "asset": "06a10176b42b9a677190cd89e2607536.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -1391,8 +1369,7 @@
             "kind": {
               "Media": {
                 "asset": "bcb3e8d87318d441e60ffbcf46a70709.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -1437,8 +1414,7 @@
             "kind": {
               "Media": {
                 "asset": "810aafb90181f7bec8136e8f38717507.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -1483,8 +1459,7 @@
             "kind": {
               "Media": {
                 "asset": "be3a3e58d3d4a5a92f519ce309d261a3.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -1529,8 +1504,7 @@
             "kind": {
               "Media": {
                 "asset": "cf90a5c0845dfcddf16fe123c4195939.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -1575,8 +1549,7 @@
             "kind": {
               "Media": {
                 "asset": "ccc611c6fc81de978c1efb96694a679e.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -1621,8 +1594,7 @@
             "kind": {
               "Media": {
                 "asset": "8ccfd0cd29eec2e23c58fa973eb5b615.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -1667,8 +1639,7 @@
             "kind": {
               "Media": {
                 "asset": "810aafb90181f7bec8136e8f38717507.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -1713,8 +1684,7 @@
             "kind": {
               "Media": {
                 "asset": "b89fd9d1231960732a2b7462c218f9d3.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -1759,8 +1729,7 @@
             "kind": {
               "Media": {
                 "asset": "d59dac83631b56628d10db97e5905c70.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -1805,8 +1774,7 @@
             "kind": {
               "Media": {
                 "asset": "3af90ca0a9548c15b0be7b6d83ad1c17.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -1851,8 +1819,7 @@
             "kind": {
               "Media": {
                 "asset": "a550018a747ca353e9fd0a2109154e17.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -1897,8 +1864,7 @@
             "kind": {
               "Media": {
                 "asset": "a61bb92e961bf8cd0a5b95f0bf268b29.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -1943,8 +1909,7 @@
             "kind": {
               "Media": {
                 "asset": "a194f8dd9925ed966ae9f3dfc1678255.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -1989,8 +1954,7 @@
             "kind": {
               "Media": {
                 "asset": "1339bca0cf71e9021f2740aa2b6c9ee1.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -2035,8 +1999,7 @@
             "kind": {
               "Media": {
                 "asset": "4998b1819c47686a6d5e6ae3202ccddb.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -2081,8 +2044,7 @@
             "kind": {
               "Media": {
                 "asset": "a194f8dd9925ed966ae9f3dfc1678255.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -2127,8 +2089,7 @@
             "kind": {
               "Media": {
                 "asset": "d147d2c94d89331d6d0e3272448b78cb.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -2173,8 +2134,7 @@
             "kind": {
               "Media": {
                 "asset": "7d9099e955ee1595183fc17cf6d32aa0.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -2219,8 +2179,7 @@
             "kind": {
               "Media": {
                 "asset": "a61bb92e961bf8cd0a5b95f0bf268b29.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -2265,8 +2224,7 @@
             "kind": {
               "Media": {
                 "asset": "fdc566eab5fab7717970854954e1c9ab.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -2311,8 +2269,7 @@
             "kind": {
               "Media": {
                 "asset": "ff5321609028d3b2e85e54f11ae3e73e.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -2357,8 +2314,7 @@
             "kind": {
               "Media": {
                 "asset": "b67cc1d056b8c3565848a83243461d47.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -2403,8 +2359,7 @@
             "kind": {
               "Media": {
                 "asset": "fdc566eab5fab7717970854954e1c9ab.mp4",
-                "media": "Video",
-                "caption": ""
+                "media": "Video"
               }
             },
             "transform": {
@@ -2452,6 +2407,22 @@
           "tracks": []
         },
         "next_id": 157
+      },
+      "settings": {
+        "grid": {
+          "is_shown": false,
+          "size": 24.0,
+          "snaps": false
+        }
+      },
+      "project": {
+        "status": "todo"
+      },
+      "changed": {
+        "by": {
+          "type": "user"
+        },
+        "at_ms": 1795480887903
       }
     },
     "4": {
@@ -2556,7 +2527,7 @@
             "name": "Note 2",
             "kind": {
               "Note": {
-                "text": "Palette\nink #120F18\npumpkin #FF8C28\nslime #7CFC8A"
+                "text": "Palette\nink \\#120F18\npumpkin \\#FF8C28\nslime \\#7CFC8A"
               }
             },
             "transform": {
@@ -2600,7 +2571,7 @@
             "name": "Note 3",
             "kind": {
               "Note": {
-                "text": "TODO\n- images on the board\n- nested boards\n- export GIF / MP4"
+                "text": "TODO\n\\- images on the board\n\\- nested boards\n\\- export GIF / MP4"
               }
             },
             "transform": {
@@ -3211,27 +3182,51 @@
         "links": [
           {
             "id": 9,
-            "from": 5,
-            "to": 6,
-            "label": "Enter the house"
+            "from": {
+              "item": 5
+            },
+            "to": {
+              "item": 6
+            },
+            "label": "Enter the house",
+            "width": 2.0,
+            "end_head": "arrow"
           },
           {
             "id": 10,
-            "from": 5,
-            "to": 7,
-            "label": "Walk around"
+            "from": {
+              "item": 5
+            },
+            "to": {
+              "item": 7
+            },
+            "label": "Walk around",
+            "width": 2.0,
+            "end_head": "arrow"
           },
           {
             "id": 11,
-            "from": 6,
-            "to": 8,
-            "label": "Go downstairs"
+            "from": {
+              "item": 6
+            },
+            "to": {
+              "item": 8
+            },
+            "label": "Go downstairs",
+            "width": 2.0,
+            "end_head": "arrow"
           },
           {
             "id": 12,
-            "from": 7,
-            "to": 8,
-            "label": "Climb in the window"
+            "from": {
+              "item": 7
+            },
+            "to": {
+              "item": 8
+            },
+            "label": "Climb in the window",
+            "width": 2.0,
+            "end_head": "arrow"
           }
         ],
         "timeline": {
@@ -3351,6 +3346,16 @@
           ]
         },
         "next_id": 19
+      },
+      "settings": {
+        "grid": {
+          "is_shown": false,
+          "size": 24.0,
+          "snaps": false
+        }
+      },
+      "project": {
+        "status": "todo"
       }
     }
   },
@@ -3358,5 +3363,11 @@
     1,
     4
   ],
-  "next_id": 6
+  "next_id": 6,
+  "people": [
+    {
+      "id": 0,
+      "name": "Me"
+    }
+  ]
 }

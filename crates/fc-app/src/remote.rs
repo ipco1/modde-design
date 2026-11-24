@@ -113,10 +113,7 @@ fn handle(app: &mut FrankApp, req: Request) -> Response {
                 }
             };
             match result {
-                Ok(out) => {
-                    app.save();
-                    Response::ok(out)
-                }
+                Ok(out) => Response::ok(out),
                 Err(e) => Response::err(e.to_string()),
             }
         }
@@ -126,30 +123,25 @@ fn handle(app: &mut FrankApp, req: Request) -> Response {
         }
         Request::Undo => {
             app.undo();
-            app.save();
             Response::ok(())
         }
         Request::Redo => {
             app.redo();
-            app.save();
             Response::ok(())
         }
         Request::UndoOwn { client } => {
             let author = fc_core::Author::Agent { client };
             let report = app.with_history(|ws, journal| journal.undo_own(ws, &author));
-            app.save();
             Response::ok(report)
         }
         Request::RedoOwn { client } => {
             let author = fc_core::Author::Agent { client };
             let report = app.with_history(|ws, journal| journal.redo_own(ws, &author));
-            app.save();
             Response::ok(report)
         }
         Request::UndoTransaction { transaction, client } => {
             let author = fc_core::Author::Agent { client };
             let result = app.with_history(|ws, journal| journal.undo_transaction(ws, transaction, &author));
-            app.save();
             match result {
                 Ok(report) => Response::ok(report),
                 Err(e) => Response::err(e.to_string()),
@@ -169,20 +161,21 @@ fn handle(app: &mut FrankApp, req: Request) -> Response {
         },
         Request::VersionRestore { args, agent } => {
             let result = crate::versions::live_restore(app, &args, agent);
-            app.save();
             match result {
                 Ok(()) => Response::ok(()),
                 Err(error) => Response::err(error),
             }
         }
-        Request::Tree => Response::ok(query::workspace_tree(&app.snapshot())),
-        Request::Read { board } => match query::board_read(&app.snapshot(), board) {
+        Request::Tree => Response::ok(app.read_workspace(query::workspace_tree)),
+        Request::Read { board } => match app.read_workspace(|ws| query::board_read(ws, board)) {
             Some(view) => Response::ok(view),
             None => missing(board),
         },
-        Request::Search { query } => Response::ok(query::board_search(&app.snapshot(), &query)),
+        Request::Search { query } => Response::ok(app.read_workspace(|ws| query::board_search(ws, &query))),
         Request::SearchItems { args } => Response::ok(crate::search::answer(app, &args)),
-        Request::ProjectList { args } => Response::ok(fc_core::project_dashboard::project_list(&app.snapshot(), &args)),
+        Request::ProjectList { args } => {
+            Response::ok(app.read_workspace(|ws| fc_core::project_dashboard::project_list(ws, &args)))
+        }
         Request::TrashList { args } => Response::ok(fc_core::trash::list(&app.ws, &args)),
         Request::TaskList { args } => {
             let open = Some((app.current, &app.doc));
@@ -191,7 +184,7 @@ fn handle(app: &mut FrankApp, req: Request) -> Response {
                 Err(message) => Response::err(message),
             }
         }
-        Request::Templates { query } => match fc_core::templates::query::run(&app.snapshot(), &query) {
+        Request::Templates { query } => match app.read_workspace(|ws| fc_core::templates::query::run(ws, &query)) {
             Ok(answer) => Response::ok(answer),
             Err(error) => Response::err(error),
         },
@@ -232,7 +225,7 @@ fn handle(app: &mut FrankApp, req: Request) -> Response {
             }
         },
         Request::Status => Response::ok(status(app)),
-        Request::Organisation { read } => match fc_core::organisation::read(&app.snapshot(), &read) {
+        Request::Organisation { read } => match app.read_workspace(|ws| fc_core::organisation::read(ws, &read)) {
             Ok(value) => Response::ok(value),
             Err(message) => Response::err(message),
         },
@@ -470,8 +463,9 @@ mod tests {
         assert!(app.doc.item(card).is_some(), "card is on the open board");
         let tree = result!(Vec<TreeNode>, ask(&mut app, &ctx, Request::Tree));
         assert!(find(&tree, board));
+        app.save(); // what the autosave thread does within `SAVE_INTERVAL`
         let saved = fc_core::project::load(&dir).unwrap().unwrap();
-        assert!(saved.board(board).is_some(), "autosaved");
+        assert!(saved.board(board).is_some(), "the agent's change is in the saved file");
 
         // Read sees the current board's live doc (not the stale ws copy).
         let view = result!(BoardView, ask(&mut app, &ctx, Request::Read { board: home }));

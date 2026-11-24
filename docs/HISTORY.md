@@ -2,6 +2,117 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-23 · Live MCP reads without copying the workspace
+- `FrankApp::read_workspace(|ws| ...)` (`app.rs`): moves the open doc into `ws` for the read and back, with no clone
+  and no `doc_revision` bump. `remote.rs` uses it for `Tree`, `Read`, `Search`, `ProjectList`, `Templates` and
+  `Organisation`; `versions/mod.rs` for the agent's `live_save`, `live_compare` and `live_restore`. `snapshot()` stays
+  for the two places that must own a copy (the save thread, the version worker). Test
+  `read_workspace_sees_the_open_board_and_leaves_it_open`.
+- Verified: build, clippy (only the old `image_viewer` warning), `cargo test --workspace` (1 145 passed). Live
+  benchmark, debug build, the same 1 500-card project (2.4 MB) with the app warmed up, 40 calls each, against a copy
+  where `read_workspace` clones as before:
+
+  | Tool | Before (median / p95) | After (median / p95) |
+  |:--|:--|:--|
+  | `board_read` (3 MB reply) | 1 001 ms / 1 020 ms | 193 ms / 205 ms |
+  | `workspace_tree` | 6.1 ms / 1 001 ms | 5.5 ms / 5.8 ms |
+  | `board_search` | 11.0 ms / 12.9 ms | 5.5 ms / 7.0 ms |
+
+- Found on the way (in TODO): `board_read` of a big board is a 3 MB answer (DR16.4.2 pagination); right after an
+  agent creates 1 500 cards, the first frames lay out all the new text and live requests wait ~1 s for them.
+
+## 2026-11-23 · Fixes: link-preview UTF-8 crash, autosave off the UI thread
+- `fc-net/src/page.rs`: `decode_entities` searches the bytes for `;` (`MAX_ENTITY_BYTES`) instead of slicing the
+  `str` at byte 12, which panicked inside a multi-byte character. Test
+  `an_ampersand_before_multi_byte_text_never_panics_and_keeps_the_text` tries every distance for 2-, 3- and 4-byte
+  characters, in titles and attributes.
+- New `fc-app/src/autosave.rs`: one save thread writes the newest snapshot it gets; `FrankApp::autosave` sends one at
+  most every `SAVE_INTERVAL` (1 s), whether or not the user is at rest, and asks for a repaint so the last change of
+  a burst still goes out. Ctrl+S (`FrankApp::save`) flushes and waits; `on_exit` queues the last changes and waits
+  for the thread. Successful autosaves are silent; failures go to the status line and retry. `at_rest` only commits
+  undo steps now. `remote.rs` no longer saves after each live request (7 call sites); its test flushes before
+  reading the file. 3 tests in `autosave.rs`.
+- Verified: `cargo build --workspace --all-targets`, `cargo clippy --workspace --all-targets` (only the old
+  `image_viewer/mod.rs:458` warning), `cargo test --workspace` (1 144 passed, 0 failed). Live end to end (debug
+  build, throwaway project, same script on the previous commit built in a scratch copy):
+
+  | `item_create` calls over live MCP | Before: time / writes of `workspace.json` | After: time / writes |
+  |:--|:--|:--|
+  | 100 (file ~30 KB) | 0.57 s / 115 | 0.54–0.57 s / 1–3 |
+  | 1 500 (file grows to 2 MB) | 282 s (median 24 ms, p95 1.0 s per call) / 1 535 | 8.3 s (median 5.6 ms, p95 5.9 ms) / 9 |
+
+  Every card was in the saved file in all runs.
+- Not done: a kill (SIGTERM) skips `on_exit`, so up to 1 s of changes can be lost; view state and autosave writers
+  are two copies of one pattern; live read requests still clone the whole workspace. All three in `docs/TODO.md`.
+
+## 2026-11-23 · Global code check and code-style skill
+- Checked `main` (`9729383`), not the unmerged `ui/*` branches: `cargo build --workspace --all-targets`,
+  `cargo clippy --workspace --all-targets` (1 old warning, `image_viewer/mod.rs:458`), `cargo test --workspace`
+  (1 140 passed, 0 failed, 4 ignored), a pedantic clippy pass, `cargo fmt --check` (~5 500 diffs at width 100), and
+  pattern scans (unwrap/expect/panic outside tests, `let _ =`, `unsafe`, byte slicing, blocking work).
+- Confirmed bug: `fc-net/src/page.rs` `decode_entities` slices `rest[..rest.len().min(12)]` and panics on a page
+  whose text has `&`, ten ASCII letters and a multi-byte character (reproduced in a scratch crate). Not fixed.
+- Other findings, not fixed: live MCP saves the whole workspace with `fsync` on the UI thread after every command
+  (`remote.rs`, up to 64 per frame); task dates are checked only on apply, while `calendar.rs` byte-slices them;
+  `offset_seconds` is duplicated in fc-app and fc-mcp and is UTC on Windows; ids come from counters inside `apply`
+  (blocks offline creation and P2P); `ItemCreate.index` is an array position.
+- `.kiro/skills/code-style/SKILL.md` rewritten: new section 8 (ready to sync: cloud and P2P), 2.6 reuse and
+  visibility, 3.5 invalid values, 3.6 UTF-8 slicing, 4.6 `unsafe`, 6.4 saving, hostile-input tests; stale facts
+  updated (board index, theme tokens, fmt count, fc-core dependencies).
+
+## 2026-11-23 · Milestones
+- New `docs/MILESTONES.md`: M1 mood board (90 %), M2 interface kit (8 branches, none merged), M3 agents for the demo
+  (13 %), M4 SVG export (0 %), M5 Kiroween submission checklist from the official rules, then M6–M12 after the
+  deadline (Draft P0 local 88 %, Draft P0 full 77 %, Draft 72 %, collaboration 0 %, Design basic 41 % as reusable
+  capability, design system 12 %, code export 0 %). Counts from `docs/TODO.md` and `docs/design-gap.md`: done 1,
+  partly 0.5. Milestone membership and target dates are the lead's proposal.
+- `AGENTS.md` §2 and `.kiro/steering/product.md`: keep the milestones current.
+
+## 2026-11-23 · Recommendations written down
+- `docs/agents/recommendations-2026-11-23.md`: the session's judgment calls, not decisions: YouTube/Vimeo in the app
+  (floating webview mini player recommended), frames without downloads (screen-region capture recommended), Design
+  export order (SVG first, code after frames), what to spend time on before the deadline, Kiro usage for the
+  submission. Linked from `docs/TODO.md` open decisions.
+
+## 2026-11-23 · Fact check of the function specs
+- Checked the competitor claims in `docs/draft-funciones-v1.01.md` (local) against `docs/research/` and the
+  Milanote and Storyflow sites. The spec's own sources (`milanote-funciones.md`, `storyflow-funciones.md`) are not
+  in the repo.
+- Fixed in the spec: DR14.3.4 (what can really be imported from Notion, Milanote and Miro; Storyflow already
+  rebuilds boards from screenshots), DR11.4.6 (Milanote keeps the trash 3 months), DR5.7.2 (the 100 MB / 5 GB limits
+  were Milanote Pro's), DR19 (Storyflow's free plan isn't out yet), DR9.1 (Milanote has 100+ templates), DR6.5.1,
+  DR16 ("the most complete MCP" dropped), DR5.8.1 and DR5.8.3 (egui can't embed a web player; no YouTube downloads;
+  decisions pending), DR5.3.6 (AI-text detector dropped, owner), DR6 (TipTap is JavaScript). Storyflow MCP numbers
+  marked unverified. New note in §0.2 on functions that need a server, and a "Verificación" section under Fuentes.
+- `docs/TODO.md`: two open decisions (video inside the app, frames from YouTube/Vimeo), DR5.8.3 and DR14.3.4 lines.
+- `docs/design-funciones.md` part K: two wrong references fixed (Part B scope notes, D5.2).
+- Not verified: docs only. Backup of the spec before the edits in the session scratchpad.
+
+## 2026-11-23 · Design mode export (part K)
+- Owner: what is made in Design must export as HTML + CSS + JS, HTML + Tailwind and React + CSS, and logos and other
+  vectors as SVG. The inventory had excluded code generation and export.
+- `docs/design-funciones.md` (local): new **Parte K** (5 systems, 16 functions, tag `[Nuevo]`): K1 SVG, K2 the
+  intermediate tree and the design-to-code mapping, K3 the three code formats, K4 where you export (panel, preview,
+  Copy as, zip, MCP), K5 order and dependencies. Scope, legend, summary (493 functions) and the B9.7 note updated.
+- `docs/design-gap.md`: part K rows, all missing (15 `[ ]`, 1 n/a) with what exists to build on; totals updated.
+- `docs/TODO.md`: export under "Later → Design mode", SVG first, code after frames and auto layout.
+- Owner: SVG export goes into the Kiroween cut. `.kiro/specs/kiroween-cut/`: Requirement 5 (8 EARS criteria), an
+  `export/svg.rs` row and decision in the design (a query in fc-core, not a Command), task 6 (7 subtasks) and PBT 5.4.
+  `docs/TODO.md` cut step 5. Shapes have no dashes today (only connectors), so the spec doesn't promise them.
+- Not verified: nothing to run, docs only.
+
+## 2026-11-23 · Kiroween submission checks: LICENSE and `.kiro/`
+- `LICENSE` (MIT, matches `Cargo.toml`) so GitHub shows the licence in the About box.
+- `.kiro/steering/`: `product.md` (always, pulls in AGENTS.md), `tech.md` (always, verification commands),
+  `structure.md` (when touching `crates/**`).
+- `.kiro/specs/kiroween-cut/`: requirements (EARS), design and tasks from the TODO's Kiroween cut. Tasks built before
+  the spec are ticked and say so.
+- `.kiro/agents/frankencanvas.json`: custom Kiro CLI agent (what ACP sessions can run as) with the steering, skills
+  and the fc-mcp server, plus hooks: `agentSpawn` (git status, open spec tasks), `postToolUse` on `write`
+  (`cargo check`), `stop` (clippy, reminder to update this file).
+- Verified: `kiro-cli agent validate` passes and `kiro-cli agent list` shows it; each hook command runs; fc-mcp answers
+  `initialize` through the agent's `cargo run` command. Not verified: a full Kiro session using the agent.
+
 ## 2026-11-22 · Pencil file: layout reflow and recovery
 - pen.dev froze while reflowing the canvas (the file is ~8 MB, ~3,400 instances, remote stock images). Killed all
   `Pen` processes and relaunched it through Explorer (launching from the agent's shell exits immediately). The file

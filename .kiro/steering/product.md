@@ -12,7 +12,8 @@ ACP, or any MCP host) builds boards next to them, live.
 - Target user: someone collecting references for a creative project. Target load per board: 100+ images,
   20–30+ videos, 40+ GIFs, hundreds of text cards. Those numbers are the floor.
 - Halloween lives in the content, never in the chrome. Chrome is grey, one blue accent, Phosphor icons, no emoji.
-- The current plan is the spec `.kiro/specs/kiroween-cut/`. The full backlog is `docs/TODO.md`.
+- The current plan is the spec `.kiro/specs/kiroween-cut/`. Milestones and the submission checklist:
+  `docs/MILESTONES.md`. The full backlog is `docs/TODO.md`.
 
 The owner's standing instructions and feedback log are in AGENTS.md, which wins on any conflict:
 

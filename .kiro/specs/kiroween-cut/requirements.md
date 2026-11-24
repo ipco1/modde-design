@@ -4,7 +4,8 @@
 
 What Frankencanvas ships for Kiroween 2026 (deadline 2026-12-04). This spec formalises the "Kiroween cut" in
 `docs/TODO.md` (written 2026-11-23); the `DRx.y` ids point at the owner's Draft spec backlog there. Story, design tools
-and motion are out of this cut.
+and motion are out of this cut, except SVG export (Requirement 5, added 2026-11-23), whose `Kx.y` ids point at part K
+of `docs/design-funciones.md`.
 
 ## Requirements
 
@@ -70,3 +71,24 @@ team) can join a live session.
    path.
 4. WHEN people and agents are connected THEN each SHALL appear as a collaborator with presence (DR10.6.3), and undo
    SHALL stay per person (DR11.1).
+
+### Requirement 5: Export to SVG
+
+**User Story:** As someone who drew a logo or an icon on the board, I want to export it as SVG, so that I can use it
+in a website, an app or another design tool without losing quality.
+
+#### Acceptance Criteria
+
+1. WHEN the user exports a selection of rectangles, ellipses, paths and text THEN the system SHALL write one SVG file
+   whose `viewBox` fits the selection's bounds (K1.1.1).
+2. WHEN a shape has a fill, a stroke (width and colour) or opacity THEN the SVG SHALL draw it the same way, and
+   paths SHALL keep their bezier curves (K1.1.2).
+3. WHEN the selection contains text THEN the system SHALL export it as `<text>` with its font, size, weight and colour
+   (K1.1.3). Converting text to outlines is out of this cut.
+4. WHEN the selection contains an image or an imported SVG THEN the system SHALL embed it as a `data:` URI (K1.1.4).
+5. WHEN the user picks "Copy as → SVG" THEN the system SHALL put the same SVG markup on the clipboard (K1.2).
+6. WHEN the selection contains something that can't be drawn in SVG (video, link, board cards, to-dos and other
+   cards) THEN the system SHALL leave it out and list it in a warning before exporting (K1.3.3).
+7. WHEN an agent calls the `export_svg` tool with item ids THEN `fc-mcp` SHALL return the same SVG as text, without
+   changing the workspace (K4.5).
+8. WHEN an exported SVG is imported back THEN it SHALL pass `svg::sanitize` and draw at the same size.

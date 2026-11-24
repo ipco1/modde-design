@@ -27,6 +27,12 @@ Legend: `[ ]` open · `[~]` partly done · `[x]` done · `(agent)` who owns it.
   (code-style §0). Keep "page", or rename the board content type?
 - **New projects start as To-do** (`ProjectStatus` default, lead's judgment; the spec doesn't say).
 - **Agent turn length**: a turn ends after 60 s without a change (`TURN_IDLE`), or on `history_checkpoint`. A guess.
+- Recommendations for the open points below (video, frames, export, what to cut): `docs/agents/recommendations-2026-11-23.md`
+- **YouTube / Vimeo inside the app** (DR5.8.1): today the card plays them in the browser, because egui can't embed a
+  web player. Options: a webview (`wry`) mini player floating in a corner, or one webview over the selected card that
+  follows the camera; or keep the browser.
+- **Frames from YouTube / Vimeo** (DR5.8.3): no download. Options: the video's public thumbnails, or a screen-region
+  capture the user makes while watching (desktop screenshot portal), saved as an image linked to the video and minute.
 - **"Project" means two things**: the folder on disk (`project.rs`, `--project`) and a top-level board in the sidebar
   (`ProjectCreate`). Rename one of them? (code-style skill §0)
 
@@ -44,7 +50,9 @@ In order. Each step points to the backlog below. Nothing here is decided until t
    collaborator (DR10.6.3), one undo stack per person (DR11.1).
 4. **MCP for the demo** (DR16, DR17): see images, batch create, images from a URL, palette and layout tools, so
    "build me a mood board" works end to end from Kiro or T3.
-5. **Story**: waits for the decision above.
+5. **SVG export** (part K1 of `docs/design-funciones.md`, owner 2026-11-23): selection to an SVG file, Copy as SVG
+   and an `export_svg` MCP tool. Spec: `.kiro/specs/kiroween-cut/` Requirement 5, task 6.
+6. **Story**: waits for the decision above.
 
 Left out of the cut: documents, tables, kanban, the template library, notifications, export, accounts and OAuth,
 quotas, cloud hosting.
@@ -323,7 +331,8 @@ Status comes from reading the code, not from running the app.
   - [x] DR5.8.2 Uploaded: our player (ffmpeg, muted autoplay, loop, play/pause, poster, playback budget); speed
     0.25×–4× in the bar under a selected video and its menu (playback only, UI-only like play/pause) (A10)
   - [~] DR5.8.3 Grab the current frame as a new image next to the video, linked to it, with the video's origin:
-    bar and menu "Grab frame", MCP `video_frame_grab` (A10); [ ] from YouTube / Vimeo (needs a download)
+    bar and menu "Grab frame", MCP `video_frame_grab` (A10); YouTube / Vimeo: not viable as written (it needs a
+    download, which YouTube doesn't allow); alternatives wait for the decision below
   - [x] DR5.8.4 Caption: shown under the card, edited in the inspector
 - [x] **DR5.9 Audio** (P2 · S): cover, player, loop a region, streaming links: card with cover, title, time and
   progress with the loop marked; play/pause (double-click or the bar), seek, loop from the playhead, choose sound
@@ -682,7 +691,8 @@ binary can run in the cloud later.
   - [~] DR14.3.1 Loose files: images, GIFs and videos work; [ ] PDF and documents
   - [ ] DR14.3.2 Markdown or Word → a document, or cards split by headings
   - [ ] DR14.3.3 CSV → a table
-  - [ ] DR14.3.4 Exports from Milanote, Miro or Notion
+  - [ ] DR14.3.4 Exports from other tools: Notion (Markdown, CSV) is viable; Milanote gives back only text and files
+    (no API, no board layout); Miro needs its API with OAuth. Rebuild from a screenshot is DR17
   - [ ] DR14.3.5 Upload material and let an agent organise it (S)
 - [~] **DR14.4 Own project format** (P1 · New): the project folder (`workspace.json` + `assets/`); [ ] one-file
   export and import of the whole project with all modes
@@ -883,7 +893,8 @@ binary can run in the cloud later.
 - [ ] Dev builds decode media several times slower than release (stress board: ~10 s vs ~2 s after fit), probably
   overflow checks and debug assertions in dependencies. Try `debug-assertions = false` and `overflow-checks = false`
   under `[profile.dev.package."*"]` (root Cargo.toml, lead)
-- [ ] Autosave clones the workspace and writes the JSON on the UI thread after each edit; move it to a worker
+- [x] Autosave clones the workspace and writes the JSON on the UI thread after each edit; move it to a worker
+  (`autosave.rs`, 2026-11-23)
 - [~] `Document::item(id)` is a linear scan. The link loop (`canvas/links.rs`) and link hit test now build an id map
   once per frame; [ ] links aren't culled; [ ] the media card checks `selection.contains` per card (a scan of the
   selection for every media card, every frame)
@@ -925,9 +936,20 @@ binary can run in the cloud later.
 - [ ] `color::palette::Theme` reads like fc-app's `theme` module; rename (`ColorTheme`) before the dark theme
 
 ### Final integration follow-ups (looker-2, 2026-11-22; what parallel work left, biggest first)
-- [ ] Autosave runs on the UI thread after every gesture: `FrankApp::save` clones the workspace, serialises it and
-  fsyncs (`app.rs`, `project::save`). With many boards that is a hitch at the end of each drag or typing burst.
-  Plan: hand the snapshot to one writer thread like `resume::spawn_writer` and debounce it (code-style §6.3)
+- [x] Autosave runs on the UI thread after every gesture: `FrankApp::save` clones the workspace, serialises it and
+  fsyncs (`app.rs`, `project::save`). Done in `autosave.rs`: one save thread, newest snapshot only, at most every
+  `SAVE_INTERVAL` (1 s), flushed on Ctrl+S and on close; live MCP no longer saves per command
+- [ ] `autosave.rs` and `resume::spawn_writer` are the same pattern (a thread that writes the newest value it gets).
+  Make one generic writer with flush and finish, so the view state stops losing its last write at quit
+- [x] Live MCP read requests (`Tree`, `Read`, `Search`, ...) cloned the whole workspace each. They now use
+  `FrankApp::read_workspace`, which moves the open doc into `ws` for the read; so do the agent's version save,
+  compare and restore
+- [ ] `board_read` of a 1 500-card board answers ~3 MB of JSON (~190 ms in a debug build). DR16.4.2's summary plus
+  detail on demand and pagination would cut it
+- [ ] Right after an agent creates many cards, the first frames lay out all the new text at once, and live
+  requests wait for those frames (~1 s per request in a debug build at 1 500 cards). Spread the layout over frames
+- [ ] A kill (SIGTERM, logout) skips `on_exit`, so up to `SAVE_INTERVAL` of changes can be lost. Flush on SIGTERM too
+  (the socket cleanup has the same gap)
 - [ ] Every command bumps `doc_revision`, so a move drag rebuilds the whole board index (`canvas/index.rs`) on every
   frame. Plan: a transform-only path that updates the moved items' bounds and cells in place
 - [ ] Two board thumbnails, neither cached: the board card (`cards/board.rs`, `paint_thumbnail`) and the dashboard's
@@ -963,8 +985,12 @@ binary can run in the cloud later.
 
 ## Later (other modes)
 - [ ] Story: scenes, choices, variables, story check, bound screens (waits for the Story decision)
-- [ ] Design mode: inventory in `docs/design-funciones.md` (Figma + Pencil, 477 functions); what Draft already
-  gives it and what is missing: `docs/design-gap.md`. Entry point from Draft: DR5.21
+- [ ] Design mode: inventory in `docs/design-funciones.md` (Figma + Pencil, 477 functions, plus 16 of our own in
+  part K); what Draft already gives it and what is missing: `docs/design-gap.md`. Entry point from Draft: DR5.21
+  - [ ] Export (part K, owner 2026-11-23): SVG for logos, icons and vectors (K1), then code as HTML + CSS + JS,
+    HTML + Tailwind and React + CSS from one intermediate tree (K2, K3), in an Export panel, "Copy as" and MCP (K4)
+    - [ ] K1 SVG export: in the Kiroween cut (step 5 above), on the Draft shapes and paths that exist today
+    - [ ] K2–K3 code export: waits for frames and auto layout (part F), then components (G) and variables (H)
 - [ ] Motion mode: timeline parked in `crates/fc-app/parked/timeline.rs`; last, if it makes the cut
 
 ## Done before the draft

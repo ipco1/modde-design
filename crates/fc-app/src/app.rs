@@ -12,6 +12,7 @@
 //!   `dashboard_ui`, ...), and has one entry the frame loop calls (`dashboard::show`, ...). An area
 //!   adds fields to its own struct, not to `FrankApp`.
 
+use crate::autosave::Autosave;
 use crate::canvas::CanvasState;
 use crate::media::MediaCache;
 use crate::shortcuts::{Binding, Keys, Scope, command, command_shift};
@@ -27,6 +28,7 @@ use fc_core::{
 };
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::time::Instant;
 
 /// Save, undo and redo. Redo is also Ctrl+Y.
 pub const BINDINGS: &[Binding] = &[
@@ -99,6 +101,9 @@ pub struct FrankApp {
     pub story: Option<story::StoryState>,
     /// MCP live-mode socket. Started on the first frame (needs the egui context), see `remote.rs`.
     pub remote: Option<remote::RemoteServer>,
+    /// Writes the project on its own thread (see `autosave.rs`).
+    autosave: Autosave,
+    /// Set by every change to the model; cleared when a snapshot goes to the save thread.
     dirty_since_save: bool,
     /// Set by every change to the model since the last undo commit. While it is false, `at_rest` skips the commit,
     /// whose comparison with the last snapshot walks the whole workspace (and idle frames keep coming while videos
@@ -116,6 +121,7 @@ impl FrankApp {
         };
         let current = ws.projects[0];
         let assets = project::assets_dir(&root);
+        let autosave = Autosave::start(root.clone());
         let mut app = FrankApp {
             media: MediaCache::new(assets),
             root,
@@ -150,6 +156,7 @@ impl FrankApp {
             record: false,
             story: None,
             remote: None,
+            autosave,
             dirty_since_save: false,
             has_uncommitted_changes: false,
         };
@@ -265,7 +272,20 @@ impl FrankApp {
         }
     }
 
-    /// A full copy of the workspace with the current doc in place (for saving / thumbnails).
+    /// Runs `read` on the whole workspace with the open board's doc in place, without copying anything: the doc is
+    /// moved into `ws` for the call and back out after. For reads that only need `&Workspace` (live MCP queries,
+    /// comparing or saving a version). Doesn't bump `doc_revision`, since nothing changed.
+    pub fn read_workspace<T>(&mut self, read: impl FnOnce(&Workspace) -> T) -> T {
+        self.put_doc();
+        let result = read(&self.ws);
+        if let Some(board) = self.ws.board_mut(self.current) {
+            self.doc = std::mem::take(&mut board.doc);
+        }
+        result
+    }
+
+    /// A full copy of the workspace with the current doc in place, for work that must own it (the save thread, a
+    /// version written by a worker). To only read it, use [`Self::read_workspace`].
     pub fn snapshot(&self) -> Workspace {
         let mut ws = self.ws.clone();
         if let Some(b) = ws.board_mut(self.current) {
@@ -274,14 +294,38 @@ impl FrankApp {
         ws
     }
 
+    /// Writes the project now and waits for it (Ctrl+S). Changes otherwise save on their own, see [`Self::autosave`].
     pub fn save(&mut self) {
-        self.status = match project::save(&self.root, &self.snapshot()) {
-            Ok(()) => {
-                self.dirty_since_save = false;
-                format!("Saved to {}", self.root.display())
+        let snapshot = self.snapshot();
+        self.dirty_since_save = false;
+        self.status = match self.autosave.flush(snapshot) {
+            Ok(()) => format!("Saved to {}", self.root.display()),
+            Err(error) => {
+                self.dirty_since_save = true;
+                format!("Save failed: {error}")
             }
-            Err(e) => format!("Save failed: {e}"),
         };
+    }
+
+    /// Hands a snapshot to the save thread when there are unsaved changes, at most every `SAVE_INTERVAL`, whether or
+    /// not the user is at rest, so a long drag or a focused text field doesn't hold the save back. Successful saves
+    /// are silent; a failure goes to the status line and the next frame past the interval retries.
+    fn autosave(&mut self, ctx: &egui::Context) {
+        if let Some(error) = self.autosave.take_failure() {
+            self.dirty_since_save = true;
+            self.status = format!("Save failed: {error}");
+        }
+        if !self.dirty_since_save {
+            return;
+        }
+        let now = Instant::now();
+        if let Some(wait) = self.autosave.wait_before_next(now) {
+            ctx.request_repaint_after(wait);
+            return;
+        }
+        let snapshot = self.snapshot();
+        self.autosave.send(snapshot, now);
+        self.dirty_since_save = false;
     }
 
     /// Ctrl+Z: undoes the user's own last transaction. An agent's turns undo from the History panel.
@@ -315,7 +359,7 @@ impl FrankApp {
         self.tool = tool;
     }
 
-    /// Records an undo step and autosaves when the user is at rest.
+    /// Records an undo step when the user is at rest.
     fn at_rest(&mut self, ctx: &egui::Context) {
         // A draw session is one undo step, committed when it ends (`canvas/draw_mode.rs`).
         let busy = ctx.input(|i| i.pointer.any_down())
@@ -326,9 +370,6 @@ impl FrankApp {
         }
         if self.has_uncommitted_changes {
             self.commit_history();
-        }
-        if self.dirty_since_save {
-            self.save();
         }
     }
 }
@@ -405,6 +446,17 @@ impl eframe::App for FrankApp {
         crate::templates::show(self, &ctx);
         self.media.end_frame();
         self.at_rest(&ctx);
+        self.autosave(&ctx);
+    }
+
+    /// Closing the window: queue the last changes and wait until everything queued is on disk.
+    fn on_exit(&mut self) {
+        if self.dirty_since_save {
+            let snapshot = self.snapshot();
+            self.autosave.send(snapshot, Instant::now());
+            self.dirty_since_save = false;
+        }
+        self.autosave.finish();
     }
 }
 
@@ -441,6 +493,34 @@ mod tests {
         app.at_rest(&ctx);
         assert!(app.journal.can_undo(), "the command became an undo step");
         assert!(!app.has_uncommitted_changes);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_workspace_sees_the_open_board_and_leaves_it_open() {
+        let dir = std::env::temp_dir().join(format!("fc-app-read-workspace-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut app = FrankApp::new(Some(dir.clone()));
+        let note = command::ItemCreate {
+            board: app.current,
+            kind: ItemKind::Note { text: "Read me".into() },
+            pos: None,
+            size: None,
+            name: None,
+            wall: None,
+            index: None,
+        };
+        let created = app.dispatch(Command::ItemCreate(note)).unwrap().items[0];
+        let revision = app.doc_revision;
+        let items_before = app.doc.items.len();
+
+        let current = app.current;
+        let seen = app.read_workspace(|ws| ws.board(current).is_some_and(|board| board.doc.item(created).is_some()));
+
+        assert!(seen, "the read sees the open board's live doc, not the stale copy in ws");
+        assert_eq!(app.doc.items.len(), items_before, "the doc is back on the canvas");
+        assert!(app.doc.item(created).is_some());
+        assert_eq!(app.doc_revision, revision, "a read doesn't rebuild the canvas caches");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

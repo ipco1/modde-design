@@ -1,6 +1,7 @@
 //! Frankencanvas: Milanote + Storyflow + Pen + basic Motion, stitched onto one canvas.
 
 mod app;
+mod autosave;
 mod boards;
 mod breadcrumb;
 mod calendar;

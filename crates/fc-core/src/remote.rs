@@ -22,7 +22,7 @@ pub fn socket_path(root: &Path) -> PathBuf {
 #[serde(tag = "op", rename_all = "snake_case")]
 #[expect(clippy::large_enum_variant, reason = "one request at a time goes through the socket; boxing buys nothing")]
 pub enum Request {
-    /// Apply a command and save. With `agent`, the command is the agent's and joins its turn's
+    /// Apply a command (the app saves it within a second). With `agent`, the command is the agent's and joins its turn's
     /// transaction (one undo step per turn); without, it is the user's own step.
     Apply {
         command: Command,

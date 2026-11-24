@@ -29,6 +29,8 @@ on one infinite canvas, written in Rust.
   and run the app when the change is visible. Say what you verified and what you could not.
 - **Update `docs/HISTORY.md`** (newest first) after every work session: what changed, where, verified/not verified.
 - Keep `docs/TODO.md` current: tick what you finished, add what you found.
+- Keep `docs/MILESTONES.md` current: when a function you tick belongs to a milestone, update that milestone's row
+  and counts. It holds the Kiroween order (M1–M5) and the submission checklist.
 - **`.kiro/` is part of the repo.** Kiroween disqualifies a project without it, so never gitignore it and commit the
   skills there like code.
 - **MCP parity (skill `.kiro/skills/mcp-parity/SKILL.md`):** every action a user can do must also

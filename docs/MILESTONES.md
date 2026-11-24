@@ -1,0 +1,158 @@
+# Milestones
+
+Where Frankencanvas stands against each goal, and what is left. Kiroween deadline: **2026-12-04, 14:00 Pacific**
+(22:00 UTC). No extensions.
+
+How to read it:
+- Progress counts each function as done = 1, partly done = 0.5, not started = 0, from `docs/TODO.md` (Draft, `DRx.y`)
+  and `docs/design-gap.md` (Design, `Xn.m`). Those statuses come from reading the code, not from running the app.
+- Which functions belong to each milestone is a judgment call (lead, 2026-11-23). The owner can move them.
+- Target dates are proposals, not decisions.
+- **Keep it current:** when you tick a function in `docs/TODO.md` that a milestone lists, update its row here.
+
+Counted on **2026-11-23**. The UI-kit branches (`ui/*`) are not merged yet and are not in these numbers.
+
+## Summary
+
+| # | Milestone | Progress | Done | Partly | Not started | Total | Target |
+|:--|:--|--:|--:|--:|--:|--:|:--|
+| M1 | Mood board, functional | **90 %** | 34 | 4 | 2 | 40 | 11-26 |
+| M2 | Interface kit applied (light and dark) | see below | — | — | — | 8 branches | 11-27 |
+| M3 | Agents for the demo (MCP + use cases) | **13 %** | 1 | 3 | 15 | 19 | 11-30 |
+| M4 | SVG export (K1) | **0 %** | 0 | 0 | 4 | 4 | 12-01 |
+| M5 | Kiroween submission | see checklist | — | — | — | — | **12-03** (a day of margin) |
+| M6 | Draft P0, local (no server, no Design) | 88 % | 41 | 9 | 2 | 52 | after Kiroween |
+| M7 | Draft P0, full spec | 77 % | 41 | 9 | 9 | 59 | needs a server |
+| M8 | Draft complete (DR1–DR16) | 72 % | 77 | 18 | 25 | 120 | later |
+| M9 | Collaboration (DR10) | 0 % | 0 | 0 | 8 | 8 | later |
+| M10 | Design mode, basic (design one screen) | 41 % | 30 | 71 | 59 | 160 | later |
+| M11 | Design system (components, styles, variables) | 12 % | 1 | 20 | 72 | 93 | later |
+| M12 | Code export (K2–K4) | 0 % | 0 | 0 | 11 | 11 | after M10 |
+| — | Design complete (parts A–I) | 25 % | 49 | 141 | 280 | 470 | — |
+| — | Story | not specified | | | | | waits for a decision |
+| — | Motion | not specified | | | | | last (timeline parked) |
+
+M1–M5 are the Kiroween cut, in that order. Everything from M6 on is after the deadline unless the owner pulls it in.
+
+---
+
+## M1. Mood board, functional (90 %)
+
+The board someone uses to collect a project's references.
+
+**Functions (40):** boards and navigation DR2.1–DR2.3; canvas DR3.1–DR3.3, DR3.7; items DR4.1–DR4.5, DR4.7–DR4.9,
+DR4.11 (masonry); kinds DR5.1 note, DR5.2 heading, DR5.4 link, DR5.5 image, DR5.6 image stack, DR5.7 file, DR5.8 video,
+DR5.11 swatch, DR5.12 font, DR5.16 line; text DR6.1–DR6.5; organisation DR7.2 column, DR7.3 Unsorted, DR7.4 labels;
+DR11.1 undo, DR11.4 trash, DR12.1 search, DR13.5 themes, DR15.2 drag in, DR15.4 image bank.
+
+**Left:**
+- [ ] DR13.5 Light and dark themes: in `ui/kit` (theme preference, `view_set` theme), not merged (M2)
+- [ ] DR15.4 Built-in image bank (Pexels or Unsplash, with attribution)
+- [~] DR15.2 Drag in from outside: files work; links and images dragged from a browser don't
+- [~] DR5.8 Video: YouTube/Vimeo play in the browser; options in `docs/agents/recommendations-2026-11-23.md`
+- [~] DR2.3 Navigate between boards
+- [~] DR4.7 Delete
+- [ ] Load check at the target size (100+ images, 20–30+ videos, 40+ GIFs), frame times in `docs/HISTORY.md`
+  (spec task 1.8)
+
+**Done when:** all of the above, and a fresh project can be turned into a v3-style mood board by hand without a crash
+or a visible lag at the target load.
+
+## M2. Interface kit applied (light and dark)
+
+The app looks like the kit in `kiroween thing.pen`, in both themes. Detail: `docs/agents/ui-kit-status.md`.
+
+| Branch | Committed | Uncommitted | Merged |
+|:--|:--|:--|:--|
+| `ui/kit` | 1 | yes | no |
+| `ui/topbar` | 0 | yes (~1,000 lines) | no |
+| `ui/toolbar` | 0 | yes (~965 lines) | no |
+| `ui/leftpanel` | 1 | small | no |
+| `ui/rightpanel` | 1 | yes | no |
+| `ui/home` | 0 | no (not started) | no |
+| `ui/cards` | 0 | no (not started) | no |
+| `ui/sweep` | 0 | no (not started) | no |
+
+**Done when:** the 8 branches are merged, build, clippy and tests pass, the app runs in light and dark, window-only
+screenshots match the kit PNGs (D-02…D-13, H-01…H-06, E-01…E-05), and the 2 review agents have run.
+
+## M3. Agents for the demo (13 %)
+
+"Kiro, build me a mood board about X" works end to end, and the agent's work shows live and undoes in one step.
+This is the differentiator and most of the "Technological Implementation" score.
+
+**Functions (19):** DR16.1–DR16.7 and the 12 DR17 use cases.
+- Done: DR16.7 live client. Partly: DR16.1 transport, DR16.4 read tools, DR16.5 write tools.
+- Not started, and needed for the demo (spec `.kiro/specs/kiroween-cut/` task 3):
+  - [ ] DR16.4.5 see images (an `image_view` tool with a thumbnail)
+  - [ ] DR16.5.10 images from a URL, with attribution
+  - [ ] DR16.5.2 batch: a wall or column with N cards in one call, partial success
+  - [ ] DR16.6 safety rules: per-call limits (the rest needs a server)
+  - [ ] Run the DR17 cases from Kiro and tick the ones that work: at least board from an idea, mood board, colour
+    palette, tidy a messy board
+- Not for Kiroween: DR16.2 authorisation screen and DR16.3 connection management (they need a server).
+
+**Done when:** the four DR17 cases above run from Kiro (with `--agent frankencanvas`) on a fresh project, and each
+one undoes as one agent turn.
+
+## M4. SVG export (0 %)
+
+Logos, icons and drawings export as SVG. Spec `.kiro/specs/kiroween-cut/` Requirement 5, task 6; part K1 of
+`docs/design-funciones.md`.
+
+- [ ] K1.1 Export to an SVG file (`fc-core/src/export/svg.rs`): rectangles, ellipses, bezier paths, text, images
+- [ ] K1.2 Copy as SVG
+- [ ] K1.3 Warnings for what can't be exported
+- [ ] K1.4 Export a logo or icon in one click (needs frames: may slip to M10)
+- [ ] `fc-mcp` `export_svg` tool, and PBT 5.4 (round trip through `svg::sanitize`)
+
+**Done when:** K1.1–K1.3 and the MCP tool work, and an exported SVG reimports at the same size.
+
+## M5. Kiroween submission
+
+From the official rules (2026-11-16 version). Target 2026-12-03 to keep a day of margin.
+
+**Repository**
+- [x] `/.kiro/` at the root and not in `.gitignore` (steering, specs, hooks in the custom agent, skills)
+- [x] `LICENSE` (MIT) at the root
+- [ ] Repository public on GitHub, and the licence shows in the About box
+- [ ] Check `app/workspace.json` (tracked) for personal test data before going public
+- [ ] Credit third-party assets in the README (Phosphor icons, Inter and Geist Mono fonts)
+- [ ] README: what it is, how to build and run, ffmpeg requirement, how to connect the MCP server
+
+**Running app for the judges**
+- [ ] A URL to a working build: GitHub Releases with binaries (Linux at least; Windows and macOS if they build),
+  plus build steps for the rest. The judges may only watch the video, but the link is required
+- [ ] Test it on a clean machine or container from the README alone
+
+**Submission form**
+- [ ] Category: **Frankenstein**
+- [ ] Text description: features and functionality
+- [ ] Kiro writeup: CLI over ACP (T3 Code), custom agent, hooks, spec-driven work (`kiroween-cut`), steering, MCP
+  (`fc-mcp` and the agent building boards), PBT (spec task 5), parallel agents in worktrees with briefs and reviewers.
+  Evidence: `.kiro/`, `docs/HISTORY.md`, about 142 local Kiro sessions on this project
+- [ ] Video under 3 minutes, public on YouTube, no copyrighted music or third-party trademarks: problem, who it is
+  for, the mood board, Kiro building a board live, undo of the agent turn, SVG export
+- [ ] Team members on Devpost (Sebastian, if he is on the team; 3 at most)
+
+**Optional bonuses**
+- [ ] Blog post about the build that says it is for Kiroween 2026 (Bonus Blog Prize)
+- [ ] Social post that starts with `#KiroweenHackathon26` (Social Blitz)
+- [ ] Kiro credits: the request form closes **2026-12-01, 12:00 Pacific**
+
+## M6–M12. After Kiroween
+
+| # | Milestone | What is missing, biggest first |
+|:--|:--|:--|
+| M6 | Draft P0, local | Not started: DR13.5 themes, DR16.6 MCP safety rules. Partly done: DR1.6, DR2.3, DR4.7, DR6.7, DR8.3, DR15.2, DR16.1, DR16.4, DR16.5. Leaves out what needs a server and DR5.21 (needs Design) |
+| M7 | Draft P0, full | M6 plus roles, invites, comments and real time (DR10.1, DR10.2, DR10.5, DR10.6), MCP authorisation and connections (DR16.2, DR16.3), the design space card (DR5.21) |
+| M8 | Draft complete | M7 plus presentation (DR13.1–DR13.4), export and import (DR14), web clipper and phone capture (DR15), free walls and zone frames (DR7.1, DR7.6) |
+| M9 | Collaboration | `fc-server`, share link with a token, assets by hash, presence with the agent as a collaborator, undo per person (spec task 4) |
+| M10 | Design mode, basic | The mode itself (switcher, DR5.21), frames (B3: 0 of 6 done), auto layout (F: 0 of 41 done), text properties (E3), effects (D7). Draft already gives the canvas, shapes, pen, fills and selection |
+| M11 | Design system | Components (G: 1 of 63), styles and variables (H1–H4), modes and themes |
+| M12 | Code export | K2–K4 (HTML + CSS + JS, HTML + Tailwind, React + CSS) on one intermediate tree; needs M10, then M11 for variables and components |
+| — | Story | Waits for the owner's decision: inside Draft, its own mode, or later |
+| — | Motion | Last. The timeline is parked in `crates/fc-app/parked/timeline.rs` |
+
+## Changelog
+- 2026-11-23: first version.

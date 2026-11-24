@@ -59,3 +59,22 @@ Ticked tasks were built before this spec was written (2026-11-23); see `docs/HIS
     - _Requirements: 4.2_
   - [ ] 5.3 `proptest`: masonry never overlaps cards
     - _Requirements: 1.5_
+  - [ ] 5.4 `proptest`: exported SVG passes `svg::sanitize` and keeps its size on import
+    - _Requirements: 5.8_
+
+- [ ] 6. Export to SVG (part K1 of `docs/design-funciones.md`)
+  - [ ] 6.1 `fc-core/src/export/svg.rs`: rectangles, ellipses and bezier paths with fill, stroke and opacity;
+    `viewBox` fitted to the selection
+    - _Requirements: 5.1, 5.2_
+  - [ ] 6.2 Text as `<text>` with font, size, weight and colour
+    - _Requirements: 5.3_
+  - [ ] 6.3 Images and imported SVGs embedded as `data:` URIs
+    - _Requirements: 5.4_
+  - [ ] 6.4 Skip unsupported cards and return them as warnings
+    - _Requirements: 5.6_
+  - [ ] 6.5 App: "Export as SVG…" (save dialog) and "Copy as → SVG" in the selection menu, with the warning list
+    - _Requirements: 5.1, 5.5, 5.6_
+  - [ ] 6.6 `fc-mcp` `export_svg` tool (read-only) and its MCP test
+    - _Requirements: 5.7_
+  - [ ] 6.7 Core tests: one per item kind, plus a round trip through `svg::sanitize` and `svg::size`
+    - _Requirements: 5.8_

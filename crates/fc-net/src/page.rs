@@ -10,6 +10,8 @@ use serde::Deserialize;
 pub const MAX_TITLE_CHARS: usize = 300;
 /// Longest description kept (characters).
 pub const MAX_DESCRIPTION_CHARS: usize = 1000;
+/// Longest character reference decoded, `&` and `;` included (bytes). `&#x10FFFF;` is 10; anything longer is text.
+const MAX_ENTITY_BYTES: usize = 12;
 
 /// What a page's head says about it. URLs are absolute `http`/`https`; empty fields weren't found.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -185,7 +187,9 @@ fn decode_entities(text: &str) -> String {
     while let Some(start) = rest.find('&') {
         decoded.push_str(&rest[..start]);
         rest = &rest[start..];
-        let Some(end) = rest[..rest.len().min(12)].find(';') else {
+        // Search the bytes, not a `str` slice: a cut at a fixed byte can land inside a character, while `;` is
+        // ASCII, so its position is always a character boundary.
+        let Some(end) = rest.bytes().take(MAX_ENTITY_BYTES).position(|byte| byte == b';') else {
             decoded.push('&');
             rest = &rest[1..];
             continue;
@@ -358,5 +362,20 @@ mod tests {
         assert_eq!(oembed.title, "Haunted");
         assert_eq!(oembed.thumbnail_url.as_deref(), Some("https://i.vimeocdn.com/1.jpg"));
         assert!(parse_oembed(b"<html>").is_err());
+    }
+
+    #[test]
+    fn an_ampersand_before_multi_byte_text_never_panics_and_keeps_the_text() {
+        // Every distance from the `&` to a 2-, 3- and 4-byte character, across the reference length limit.
+        for wide in ["é", "日", "👻"] {
+            for letters in 0..2 * MAX_ENTITY_BYTES {
+                let text = format!("&{}{wide}; and more", "a".repeat(letters));
+                assert_eq!(decode_entities(&text), text, "{letters} letters before {wide}");
+                let page = format!(r#"<head><title>{text}</title><meta name="description" content="{text}"></head>"#);
+                let preview = parse(&page, "https://example.com/");
+                assert_eq!(preview.title, text);
+            }
+        }
+        assert_eq!(decode_entities("caf&eacute;s &amp; té&#233;"), "caf&eacute;s & téé");
     }
 }

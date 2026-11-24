@@ -1,8 +1,8 @@
 # Design mode: what we have and what is missing
 
-Gap analysis of `docs/design-funciones.md` (the owner's inventory of Figma Design and Pencil functions, 477
-functions in parts A to I plus the shortcut table J) against the code on `main` after the Draft §0–DR6 run
-(2026-11-22). Every function of the inventory has one row, with its id.
+Gap analysis of `docs/design-funciones.md` (the owner's inventory of Figma Design and Pencil functions, 493
+functions in parts A to I and K plus the shortcut table J; part K, export, was added on 2026-11-23) against the code
+on `main` after the Draft §0–DR6 run (2026-11-22). Every function of the inventory has one row, with its id.
 
 There is no Design mode yet: the app only has Draft. The statuses say whether the **capability** exists anywhere in
 the code today (mostly on the Draft canvas), so it can be reused when Design is built.
@@ -30,12 +30,13 @@ tracked in `docs/TODO.md`).
 | G | Components | 63 | 1 | 7 | 54 | 1 |
 | H | Styles, variables and libraries | 46 | 0 | 13 | 31 | 2 |
 | I | Collaboration, history and import | 54 | 5 | 9 | 40 | 0 |
-| **Total** | | **477** | **49** | **141** | **280** | **7** |
+| K | Export to SVG and code (owner's, New) | 16 | 0 | 0 | 15 | 1 |
+| **Total** | | **493** | **49** | **141** | **295** | **8** |
 
 Shortcuts (J): of 178 shortcuts in the table, 34 use the same key in our app, 16 exist under another key and 128
 have no binding.
 
-About 10 % is there, 30 % partly, 59 % missing. What Draft already gives Design is the canvas and the hands-on
+About 10 % is there, 29 % partly, 60 % missing. What Draft already gives Design is the canvas and the hands-on
 basics; the parts that make Design a design tool (frames, auto layout, components, variables) are almost entirely
 missing.
 
@@ -1017,6 +1018,51 @@ Summary: 54 functions · [x] 5 · [~] 9 · [ ] 40 · n/a 0. Reusable today: comm
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
 | I8.1 | Where each tool runs | Figma + Pencil | [~] | Native desktop app (Rust, egui; Linux is the tested one) plus `fc-mcp` for harnesses; no web editor or mobile app |
+
+## K. Export to SVG and code
+
+Added 2026-11-23 with part K of the inventory (the owner's own functions, `[Nuevo]`, not from Figma or Pencil).
+Nothing exports yet. What exists to build on: the shape model (`ItemKind::Rect { radius }`, `Ellipse`,
+`Path { points, closed }` in `fc-core/src/model.rs`), SVG **import** and sanitising (`fc-core/src/svg.rs`, drawn with
+resvg), `wall::layout` (a column with gap and padding, the only flex-like layout), the inspector and `fc-mcp`.
+
+### K1 Export as SVG
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| K1.1 | Export to an SVG file | New | [ ] | Missing. The shapes and bezier paths it needs are in the model; one corner radius only (no per-corner, C), no gradients (D), text is rich text drawn by egui (no glyph outlines for K1.1.3) |
+| K1.2 | Copy as SVG | New | [ ] | Missing; `Ctrl + C` on an image card copies pixels only (`clipboard/os.rs`) |
+| K1.3 | Fidelity and limits | New | [ ] | Missing; there are no inside/outside strokes, shadows or glass yet, so nothing to warn about today |
+| K1.4 | Export a logo or icon | New | [ ] | Missing; needs frames (A4.2) to mark as assets |
+
+### K2 Code export model
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| K2.1 | Intermediate tree | New | [ ] | Missing; would live in `fc-core` (no UI deps) so the app and fc-mcp share it |
+| K2.2 | Design to code mapping | New | [ ] | Missing. Blocked by frames and auto layout (F: 0 done); `wall::layout` maps only to a flex column with gap and padding. Variables (H) and components (G) don't exist |
+| K2.3 | Code quality | New | [ ] | Missing |
+
+### K3 Code formats
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| K3.1 | HTML + CSS + JS | New | [ ] | Missing |
+| K3.2 | HTML + Tailwind | New | [ ] | Missing; K3.2.2 needs variables (H) |
+| K3.3 | React + CSS | New | [ ] | Missing; K3.3.1 variants and slots need components (G) |
+
+### K4 Where you export
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| K4.1 | Export panel | New | [ ] | Missing; the inspector (`inspector.rs`) is where the section would go |
+| K4.2 | Code preview | New | [ ] | Missing |
+| K4.3 | Menu and shortcut | New | [ ] | Missing; `Ctrl + Alt + V` pastes style here, `Ctrl + Alt + C` is free in the app but means different things in Figma and Pencil |
+| K4.4 | Destination | New | [ ] | Missing; no zip writer in the dependencies |
+| K4.5 | From the agent (MCP) | New | [ ] | Missing; mcp-parity rule: each export becomes a read-only tool in `fc-mcp` (`export_svg`, `export_code`); it needs no `Command` because exporting doesn't change the model |
+
+### K5 Order and dependencies
+| Id | Function | Source | Status | What we have / what's missing |
+|:--|:--|:--|:--|:--|
+| K5.1 | What each part needs | New | n/a | A plan, not a feature. SVG (K1) can ship on Draft shapes before Design; code (K2–K3) waits for F, then G and H |
+
+Counts: K: 16 functions · [x] 0 · [~] 0 · [ ] 15 · n/a 1.
 
 ---
 
