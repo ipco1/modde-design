@@ -132,7 +132,7 @@ impl<'a> Input<'a> {
         if let Some(id_salt) = self.id_salt {
             edit = edit.id_salt(id_salt);
         }
-        let response = ui.put(text_rect, edit);
+        let response = ui.place(text_rect, edit);
         let frame = field_frame(ui, rect, &response);
         ui.painter().set(frame_slot, frame);
         response
@@ -193,7 +193,37 @@ fn field_frame(ui: &Ui, rect: Rect, response: &Response) -> Shape {
     }
     let is_hovered = ui.is_enabled() && ui.rect_contains_pointer(rect);
     let fill = if is_hovered { hovered_input(palette) } else { palette.bg_input };
-    Shape::Rect(egui::epaint::RectShape::filled(rect, radius, fill))
+    let outline = field_outline(ui).unwrap_or(Stroke::NONE);
+    Shape::Rect(egui::epaint::RectShape::new(rect, radius, fill, outline, StrokeKind::Inside))
+}
+
+/// The hairline a field fill needs where it would vanish: the dark theme's `bg/input` is the same grey as
+/// `bg/elevated`, so a field inside a window, modal, menu or popup gets a `border/default` edge there.
+// ponytail: the pen gives dark inputs no edge (it only draws them on panels); the edge is our call, drop it if the
+// pen gets a darker dark `bg/input`.
+pub(super) fn field_outline(ui: &Ui) -> Option<Stroke> {
+    let palette = theme::palette();
+    if palette.bg_input != palette.bg_elevated || !is_on_elevated_surface(ui) {
+        return None;
+    }
+    Some(Stroke::new(1.0, palette.border_default))
+}
+
+/// Whether `ui` sits on `bg/elevated`: inside a window, modal, menu, popup or picker.
+fn is_on_elevated_surface(ui: &Ui) -> bool {
+    use egui::UiKind;
+    ui.stack().iter().any(|frame| {
+        matches!(frame.kind(), Some(UiKind::Window | UiKind::Modal | UiKind::Menu | UiKind::Popup | UiKind::Picker))
+    })
+}
+
+/// Paints `rect` as an idle field fill, with [`field_outline`] when it needs one.
+pub(super) fn paint_field_fill(ui: &Ui, rect: Rect, fill: Color32) {
+    let painter = ui.painter();
+    painter.rect_filled(rect, theme::RADIUS_MD, fill);
+    if let Some(outline) = field_outline(ui) {
+        painter.rect_stroke(rect, theme::RADIUS_MD, outline, StrokeKind::Inside);
+    }
 }
 
 /// `bg/input` with the hover overlay on top, as one opaque colour.
@@ -431,7 +461,7 @@ fn paint_select(ui: &Ui, rect: Rect, response: &Response, label: &str, is_open: 
         painter.rect_stroke(rect, radius, Stroke::new(1.0, palette.accent), StrokeKind::Inside);
     } else {
         let is_hovered = is_enabled && response.hovered();
-        painter.rect_filled(rect, radius, if is_hovered { hovered_input(palette) } else { palette.bg_input });
+        paint_field_fill(ui, rect, if is_hovered { hovered_input(palette) } else { palette.bg_input });
     }
     focus_ring(ui, response, rect, theme::RADIUS_MD);
     let text_color = if is_enabled { palette.text_primary } else { palette.text_tertiary };
@@ -530,8 +560,8 @@ pub fn color_field(ui: &mut Ui, value: &ColorFieldValue<'_>, width: f32) -> Resp
     let palette = theme::palette();
     let is_hovered = ui.is_enabled() && response.hovered();
     let fill = if is_hovered { hovered_input(palette) } else { palette.bg_input };
+    paint_field_fill(ui, rect, fill);
     let painter = ui.painter();
-    painter.rect_filled(rect, theme::RADIUS_MD, fill);
     focus_ring(ui, &response, rect, theme::RADIUS_MD);
     let chip_rect = Rect::from_min_size(
         pos2(rect.left() + 4.0, rect.center().y - COLOR_CHIP_SIDE / 2.0),

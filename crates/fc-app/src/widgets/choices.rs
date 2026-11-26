@@ -198,7 +198,7 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, current: &mut T, segments: &[
         .collect();
     let width = widths.iter().sum::<f32>() + SEGMENT_INSET * 2.0;
     let (track, mut control) = ui.allocate_exact_size(vec2(width, SEGMENT_HEIGHT), Sense::hover());
-    ui.painter().rect_filled(track, theme::RADIUS_MD, palette.bg_input);
+    super::fields::paint_field_fill(ui, track, palette.bg_input);
     let mut x = track.left() + SEGMENT_INSET;
     for (segment, segment_width) in segments.iter().zip(widths) {
         let rect = Rect::from_min_size(pos2(x, track.top() + SEGMENT_INSET), vec2(segment_width, SEGMENT_HEIGHT - 4.0));
