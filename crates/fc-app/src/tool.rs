@@ -1,10 +1,12 @@
 //! Canvas tools: the one table of every tool with its icon, name, shortcut key, hint and toolbar place.
 //!
-//! To add a tool: add a variant to [`Tool`] and one [`ToolInfo`] line to [`TOOLS`]. The toolbar, the "More" menu,
-//! the hint line and the one-key shortcuts all read this table. What a click or drag does with the tool lives in
-//! `canvas/pointer.rs` and `canvas/drag.rs`, whose `match` on `Tool` won't compile until the new tool is handled.
-//! A tool that puts a card down with one click also gets its size in `canvas/create.rs` (`placed_size`), which
-//! gives it the ghost preview, the drop from the toolbar and, with [`Tool::creates_on_key`], the key at the pointer.
+//! To add a tool: add a variant to [`Tool`] and one [`ToolInfo`] line to [`TOOLS`]. The hint line, the one-key
+//! shortcuts and the "More" flyout ([`ToolGroup::More`]) read this table; a [`ToolGroup::Bar`] tool also gets one
+//! line in `toolbar::BAR`, which puts the bar's buttons in the order of the interface kit (a test checks that every
+//! bar tool is there). What a click or drag does with the tool lives in `canvas/pointer.rs` and `canvas/drag.rs`,
+//! whose `match` on `Tool` won't compile until the new tool is handled. A tool that puts a card down with one
+//! click also gets its size in `canvas/create.rs` (`placed_size`), which gives it the ghost preview, the drop from
+//! the toolbar and, with [`Tool::creates_on_key`], the key at the pointer.
 
 use crate::app::FrankApp;
 use crate::canvas;
@@ -18,7 +20,9 @@ pub enum Tool {
     Note,
     Wall,
     Board,
+    /// Draws a line from one card to another (a link).
     Connect,
+    /// A free text label, the kit's heading.
     Text,
     Scene,
     Rect,
@@ -28,22 +32,13 @@ pub enum Tool {
     Draw,
 }
 
-/// Where a tool's button sits. The bar shows its groups in [`ToolGroup::BAR`] order, with a divider between them.
+/// Where a tool's button sits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToolGroup {
-    /// Select and pan.
-    Navigate,
-    /// Cards of the mood board (the toolbar's Upload button joins this group).
-    Cards,
-    /// Arrows and labels.
-    Annotate,
-    /// Behind the "More" button at the end of the bar, for tools used less often.
+    /// A button on the floating bar, at its place in `toolbar::BAR`.
+    Bar,
+    /// A tile in the "More" flyout at the end of the bar, for tools used less often.
     More,
-}
-
-impl ToolGroup {
-    /// The groups shown as buttons on the bar, left to right. `More` is the menu after them.
-    pub const BAR: [ToolGroup; 3] = [ToolGroup::Navigate, ToolGroup::Cards, ToolGroup::Annotate];
 }
 
 /// One tool as the user sees it.
@@ -59,7 +54,7 @@ pub struct ToolInfo {
     pub group: ToolGroup,
 }
 
-/// Every tool, in toolbar order within each group. A slice, so adding a line doesn't touch a count.
+/// Every tool; the More flyout lists its tools in this order. A slice, so adding a line doesn't touch a count.
 pub const TOOLS: &[ToolInfo] = &[
     ToolInfo {
         tool: Tool::Select,
@@ -67,7 +62,7 @@ pub const TOOLS: &[ToolInfo] = &[
         name: "Select",
         key: Key::V,
         hint: "Click to select, Shift or Ctrl adds. Drag to move, Alt+drag duplicates. Alt on empty space lassos.",
-        group: ToolGroup::Navigate,
+        group: ToolGroup::Bar,
     },
     ToolInfo {
         tool: Tool::Hand,
@@ -75,7 +70,7 @@ pub const TOOLS: &[ToolInfo] = &[
         name: "Hand",
         key: Key::H,
         hint: "Drag to pan. Scroll pans, Ctrl+scroll zooms.",
-        group: ToolGroup::Navigate,
+        group: ToolGroup::Bar,
     },
     ToolInfo {
         tool: Tool::Note,
@@ -83,7 +78,7 @@ pub const TOOLS: &[ToolInfo] = &[
         name: "Note",
         key: Key::N,
         hint: "Click to drop a note. Or press N where the pointer is, or drag this button onto the board.",
-        group: ToolGroup::Cards,
+        group: ToolGroup::Bar,
     },
     ToolInfo {
         tool: Tool::Wall,
@@ -91,7 +86,7 @@ pub const TOOLS: &[ToolInfo] = &[
         name: "Wall",
         key: Key::W,
         hint: "Click to add a wall, or press W at the pointer. Drop cards on it to stack them.",
-        group: ToolGroup::Cards,
+        group: ToolGroup::Bar,
     },
     ToolInfo {
         tool: Tool::Board,
@@ -99,31 +94,31 @@ pub const TOOLS: &[ToolInfo] = &[
         name: "Board",
         key: Key::B,
         hint: "Click to add a board inside this one, or press B at the pointer.",
-        group: ToolGroup::Cards,
+        group: ToolGroup::Bar,
     },
     ToolInfo {
         tool: Tool::Connect,
-        icon: Icon::FlowArrow,
-        name: "Connect",
+        icon: Icon::LineSegment,
+        name: "Line",
         key: Key::C,
-        hint: "Drag from one card to another.",
-        group: ToolGroup::Annotate,
+        hint: "Drag from one card to another to connect them.",
+        group: ToolGroup::Bar,
     },
     ToolInfo {
         tool: Tool::Draw,
-        icon: Icon::PencilSimple,
+        icon: Icon::Scribble,
         name: "Draw",
         key: Key::D,
-        hint: "Draw freehand; Shift draws a straight line. Esc or Done ends the session.",
-        group: ToolGroup::Annotate,
+        hint: "Draw freehand; Shift draws a straight line. Save or Esc keeps the drawing, Discard drops it.",
+        group: ToolGroup::Bar,
     },
     ToolInfo {
         tool: Tool::Text,
-        icon: Icon::TextT,
-        name: "Text",
+        icon: Icon::TextH,
+        name: "Heading",
         key: Key::T,
-        hint: "Click to add a text label, or press T at the pointer.",
-        group: ToolGroup::Annotate,
+        hint: "Click to add a heading, or press T at the pointer.",
+        group: ToolGroup::Bar,
     },
     ToolInfo {
         tool: Tool::Scene,
