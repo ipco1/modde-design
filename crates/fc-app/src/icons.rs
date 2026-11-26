@@ -117,6 +117,22 @@ pub enum Icon {
     Tray,
     // History and trash (DR11).
     ClockCounterClockwise,
+    // topbar
+    Diamond,
+    NotePencil,
+    Bell,
+    ArrowRight,
+    ArrowCounterClockwise,
+    ArrowClockwise,
+    FolderPlus,
+    Moon,
+    Sun,
+    Keyboard,
+    CornersOut,
+    DotsThreeVertical,
+    PlugsConnected,
+    SelectionAll,
+    GearSix,
 }
 
 macro_rules! icon_table {
@@ -237,6 +253,22 @@ icon_table! {
     Tag => "tag",
     Tray => "tray",
     ClockCounterClockwise => "clock-counter-clockwise",
+    // topbar
+    Diamond => "diamond",
+    NotePencil => "note-pencil",
+    Bell => "bell",
+    ArrowRight => "arrow-right",
+    ArrowCounterClockwise => "arrow-counter-clockwise",
+    ArrowClockwise => "arrow-clockwise",
+    FolderPlus => "folder-plus",
+    Moon => "moon",
+    Sun => "sun",
+    Keyboard => "keyboard",
+    CornersOut => "corners-out",
+    DotsThreeVertical => "dots-three-vertical",
+    PlugsConnected => "plugs-connected",
+    SelectionAll => "selection-all",
+    GearSix => "gear-six",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).
