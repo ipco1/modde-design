@@ -133,7 +133,6 @@ pub enum Icon {
     Path,
     Graph,
     LinkBreak,
-    Minus,
     SelectionForeground,
     SelectionBackground,
     ArrowElbowDownRight,
@@ -146,6 +145,8 @@ pub enum Icon {
     GearSix,
     Info,
     Diamond,
+    BracketsCurly,
+    HighlighterCircle,
 }
 
 macro_rules! icon_table {
@@ -282,7 +283,6 @@ icon_table! {
     Path => "path",
     Graph => "graph",
     LinkBreak => "link-break",
-    Minus => "minus",
     SelectionForeground => "selection-foreground",
     SelectionBackground => "selection-background",
     ArrowElbowDownRight => "arrow-elbow-down-right",
@@ -295,6 +295,8 @@ icon_table! {
     GearSix => "gear-six",
     Info => "info",
     Diamond => "diamond",
+    BracketsCurly => "brackets-curly",
+    HighlighterCircle => "highlighter-circle",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).

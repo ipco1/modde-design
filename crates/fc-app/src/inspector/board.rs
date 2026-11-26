@@ -99,7 +99,7 @@ fn background_row(app: &mut FrankApp, ui: &mut egui::Ui, shown: &Shown, updates:
         if is_default {
             return;
         }
-        let reset = widgets::icon_button(ui, Icon::Minus, IconButtonSize::Small, false, "Use the default background");
+        let reset = widgets::icon_button(ui, Icon::X, IconButtonSize::Small, false, "Use the default background");
         if reset.clicked() {
             updates.push(BoardUpdate { background: Some(Background::Default), ..update(shown.board) });
         }

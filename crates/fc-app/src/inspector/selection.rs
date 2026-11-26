@@ -4,7 +4,7 @@
 //! Every button emits the same `Command::Arrange` as the context menu's Arrange and Connect submenus, built from
 //! the same tables (`canvas::arrange_menu`), so both stay in step. Locked items are left out of what moves.
 
-use super::{header, kind_count, section};
+use super::{header, kind_count, section, wide_button};
 use crate::app::FrankApp;
 use crate::canvas::arrange_menu::{
     self, ALIGN_CHOICES, CONNECT_CHOICES, Choice, DISTRIBUTE_CHOICES, LAYOUT_CHOICES, LayoutSettings, MAX_SPACING,
@@ -39,7 +39,8 @@ pub(super) fn panel(app: &mut FrankApp, ui: &mut egui::Ui) {
             ui.spacing_mut().item_spacing.x = ICON_GAP;
             for align in &ALIGN_CHOICES {
                 let command = targets.align(board, align.value);
-                choice_button(ui, align, targets.can_line_up(), "Select two or more free items", command, &mut commands);
+                let why = "Select two or more free items";
+                choice_button(ui, align, targets.can_line_up(), why, command, &mut commands);
             }
             for distribute in &DISTRIBUTE_CHOICES {
                 let command = targets.distribute(board, distribute.value);
@@ -98,7 +99,8 @@ fn kinds_text(app: &FrankApp) -> String {
             None => counts.push((label, 1)),
         }
     }
-    let mut parts: Vec<String> = counts.iter().take(MAX_KINDS_NAMED).map(|(label, count)| kind_count(label, *count)).collect();
+    let named = counts.iter().take(MAX_KINDS_NAMED);
+    let mut parts: Vec<String> = named.map(|(label, count)| kind_count(label, *count)).collect();
     if counts.len() > MAX_KINDS_NAMED {
         parts.push("…".to_owned());
     }
@@ -173,11 +175,4 @@ fn choice_button<T>(
     if button.inner.on_disabled_hover_text(why_disabled).clicked() {
         commands.push(command);
     }
-}
-
-/// A full-width button (the kit's outlined panel action). Returns true when clicked.
-fn wide_button(ui: &mut egui::Ui, label: &str, is_enabled: bool) -> bool {
-    let width = ui.available_width();
-    let button = egui::Button::new(egui::RichText::new(label).font(theme::regular(theme::UI_MD)));
-    ui.add_enabled(is_enabled, button.min_size(egui::vec2(width, widgets::BUTTON_HEIGHT_MD))).clicked()
 }

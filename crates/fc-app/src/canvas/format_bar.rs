@@ -1,36 +1,50 @@
-//! The text toolbar above a card while its rich text is edited: inline marks (DR6.3), block styles (DR6.2),
-//! centring (DR6.4), text colour and highlight (DR6.3, from the shared palette DR6.1), a link (DR6.8), emoji
-//! (DR6.9), the project's hashtag setting (DR6.10), and the suggestion to turn a long note into a page (DR5.1.3).
+//! The text toolbar above a card while its rich text is edited (`TextFormatBar/closed` and `/open` in the kit,
+//! D-03): the block-style dropdown (DR6.2), inline marks and a link (DR6.3, DR6.8), text colour and highlight from
+//! the shared palette (DR6.3, DR6.1), lists and centring (DR6.2, DR6.4), emoji (DR6.9), the project's hashtag
+//! setting (DR6.10), and the suggestion to turn a long note into a page (DR5.1.3).
 //!
 //! The bar edits the editor's buffer only (`richtext::editor::edit_source`), with the same pure functions as the
 //! keyboard shortcuts; the canvas editor stores the change with the card's update command like any keystroke. The
 //! hashtag switch is a project setting and comes back as a `Command::Project`.
 //!
-//! The editor keeps keyboard focus while the pointer is over the bar's layer ([`layer`]).
+//! The editor keeps keyboard focus while the pointer is over the bar's layer ([`layer`]), so the block dropdown and
+//! the colour lists are drawn inside that same layer, under the bar, instead of as separate popups: a click in
+//! them must not end editing.
 
 use crate::icons::{self, Icon};
 use crate::richtext::editor::{caret_byte, edit_source, open_emoji_picker};
 use crate::richtext::look::color32;
 use crate::theme;
-use eframe::egui::{self, LayerId, Margin, Order, Pos2, Rect, Sense, Stroke, Vec2, vec2};
+use crate::widgets::{self, MenuRowKind};
+use eframe::egui::{self, Align2, LayerId, Order, Pos2, Rect, Sense, Stroke, Vec2, pos2, vec2};
 use fc_core::color::ColorRef;
 use fc_core::color::palette::{HIGHLIGHT_COLORS, PaletteColor, TEXT_COLORS, Theme};
 use fc_core::project_info::{ProjectCommand, ProjectInfo, ProjectUpdate};
 use fc_core::richtext::edit::{self, BlockStyle, ColorAttribute, InlineMark, Selection, line_at};
 use fc_core::richtext::lines::{LineKind, lines};
-use fc_core::richtext::HeadingLevel;
+use fc_core::richtext::{CalloutTone, HeadingLevel, TextSize};
 use fc_core::{BoardId, Command};
 
-/// Side of a button (screen points, 4 px grid).
-const BUTTON_SIDE: f32 = 28.0;
-const ICON_SIDE: f32 = 16.0;
+/// Side of a button (`IconButton/32`).
+const BUTTON_SIDE: f32 = theme::TOOL_BUTTON_SIZE;
+/// Width of the block-style dropdown button ("Paragraph ▾").
+const BLOCK_BUTTON_WIDTH: f32 = 112.0;
+/// Inner padding left and right of the block-style button's text.
+const BLOCK_BUTTON_PADDING: f32 = 8.0;
+/// Size of the carets on the dropdown buttons.
+const CARET_SIDE: f32 = 12.0;
 /// Space between the bar and the card's top edge.
 pub const BAR_GAP: f32 = 8.0;
-/// Inner padding of the bar.
-const BAR_PADDING: i8 = 4;
-/// Side of a colour swatch in the colour row.
-const SWATCH_SIDE: f32 = 20.0;
-const DIVIDER_HEIGHT: f32 = 16.0;
+/// Inner padding of the bar (the kit's menu frame).
+const BAR_PADDING: f32 = 4.0;
+/// Gap between the bar and the dropdown under it.
+const DROPDOWN_GAP: f32 = 4.0;
+/// Width of the block-style dropdown (`ContextMenu` rows).
+const DROPDOWN_WIDTH: f32 = 240.0;
+/// Side of a colour swatch in the colour lists.
+const SWATCH_SIDE: f32 = 24.0;
+/// Space between buttons.
+const BUTTON_GAP: f32 = 4.0;
 /// A note with more words than this suggests becoming a page (DR5.1.3), the same number as the item menu's
 /// suggestion. Words are counted on the source, so markup like `**` counts as part of a word, which is close enough.
 pub const LONG_NOTE_WORDS: usize = fc_core::arrange::convert::PAGE_SUGGESTION_WORDS;
@@ -42,8 +56,8 @@ enum BarAction {
     Block(BlockStyle),
     Center,
     Link,
-    /// Shows or hides the row of text and highlight colours.
-    Colors,
+    /// Opens or closes the list of text colours or of highlights.
+    Colors(ColorAttribute),
     Emoji,
     Hashtags,
 }
@@ -58,7 +72,7 @@ const fn button(icon: Icon, label: &'static str, action: BarAction) -> BarButton
     BarButton { icon, label, action }
 }
 
-/// The buttons, in groups separated by a divider.
+/// The buttons after the block-style dropdown, in groups separated by a divider, in the kit's order.
 const GROUPS: [&[BarButton]; 4] = [
     &[
         button(Icon::TextB, "Bold (Ctrl+B)", BarAction::Mark(InlineMark::Bold)),
@@ -66,22 +80,59 @@ const GROUPS: [&[BarButton]; 4] = [
         button(Icon::TextUnderline, "Underline (Ctrl+U)", BarAction::Mark(InlineMark::Underline)),
         button(Icon::TextStrikethrough, "Strikethrough (Ctrl+Shift+X)", BarAction::Mark(InlineMark::Strike)),
         button(Icon::Code, "Inline code", BarAction::Mark(InlineMark::Code)),
+        button(Icon::Link, "Link (Ctrl+K)", BarAction::Link),
     ],
     &[
-        button(Icon::TextHOne, "Large heading (Ctrl+Shift+1)", BarAction::Block(BlockStyle::Heading(HeadingLevel::One))),
-        button(Icon::TextHTwo, "Heading (Ctrl+Shift+2)", BarAction::Block(BlockStyle::Heading(HeadingLevel::Two))),
+        button(Icon::TextAUnderline, "Text colour", BarAction::Colors(ColorAttribute::Text)),
+        button(Icon::HighlighterCircle, "Highlight", BarAction::Colors(ColorAttribute::Highlight)),
+    ],
+    &[
         button(Icon::ListBullets, "Bulleted list", BarAction::Block(BlockStyle::Bullet)),
+        button(Icon::ListNumbers, "Numbered list", BarAction::Block(BlockStyle::Numbered)),
         button(Icon::ListChecks, "Checklist", BarAction::Block(BlockStyle::Check)),
-        button(Icon::Quotes, "Quote", BarAction::Block(BlockStyle::Quote)),
         button(Icon::TextAlignCenter, "Centre (Ctrl+\\)", BarAction::Center),
     ],
     &[
-        button(Icon::Palette, "Text colour and highlight", BarAction::Colors),
-        button(Icon::Link, "Link (Ctrl+K)", BarAction::Link),
         button(Icon::Smiley, "Emoji", BarAction::Emoji),
+        button(Icon::Hash, "Show #words as tags in this project", BarAction::Hashtags),
     ],
-    &[button(Icon::Hash, "Show #words as tags in this project", BarAction::Hashtags)],
 ];
+
+/// What a row of the block-style dropdown sets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BlockChoice {
+    Style(BlockStyle),
+    /// A fenced code block, inserted at the caret on its own lines.
+    CodeBlock,
+}
+
+struct BlockRow {
+    icon: Icon,
+    label: &'static str,
+    shortcut: &'static str,
+    choice: BlockChoice,
+}
+
+const fn block(icon: Icon, label: &'static str, shortcut: &'static str, choice: BlockChoice) -> BlockRow {
+    BlockRow { icon, label, shortcut, choice }
+}
+
+/// The block-style dropdown, in the kit's order. The kit's "Toggle" is left out: toggles only show in documents
+/// (pages), and a note's bar can't tell which it edits.
+const BLOCK_ROWS: [BlockRow; 8] = [
+    block(Icon::Paragraph, "Paragraph", "Ctrl+Shift+0", BlockChoice::Style(BlockStyle::Body)),
+    block(Icon::TextHOne, "Heading 1", "Ctrl+Shift+1", BlockChoice::Style(BlockStyle::Heading(HeadingLevel::One))),
+    block(Icon::TextHTwo, "Heading 2", "Ctrl+Shift+2", BlockChoice::Style(BlockStyle::Heading(HeadingLevel::Two))),
+    block(Icon::TextHThree, "Heading 3", "", BlockChoice::Style(BlockStyle::Heading(HeadingLevel::Three))),
+    block(Icon::TextAa, "Small text", "Ctrl+Shift+9", BlockChoice::Style(BlockStyle::Small)),
+    block(Icon::Quotes, "Quote", "", BlockChoice::Style(BlockStyle::Quote)),
+    block(Icon::BracketsCurly, "Code block", "", BlockChoice::CodeBlock),
+    block(Icon::Lightbulb, "Callout", "", BlockChoice::Style(BlockStyle::Callout(CalloutTone::Info))),
+];
+
+/// A fenced code block and where the caret goes in it (on the empty line inside).
+const CODE_BLOCK: &str = "```\n\n```";
+const CODE_BLOCK_CARET: usize = 4;
 
 /// The editor the bar acts on, and where.
 pub struct BarFrame<'a> {
@@ -106,10 +157,19 @@ pub struct BarOutput {
     pub wants_page: bool,
 }
 
-/// Remembered between frames: is the colour row open.
+/// Which list hangs under the bar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Dropdown {
+    #[default]
+    Closed,
+    Blocks,
+    Colors(ColorAttribute),
+}
+
+/// Remembered between frames (view state): which list is open.
 #[derive(Clone, Copy, Default)]
 struct BarState {
-    is_color_row_open: bool,
+    dropdown: Dropdown,
 }
 
 /// The bar's layer for the editor `editor_id`.
@@ -123,56 +183,84 @@ pub fn show(ctx: &egui::Context, frame: &BarFrame<'_>, buffer: &mut String) -> B
     let state_id = frame.editor_id.with("rich_text_bar_state");
     let mut state: BarState = ctx.data(|data| data.get_temp(state_id)).unwrap_or_default();
     let mut output = BarOutput { layer: bar_layer, is_changed: false, commands: Vec::new(), wants_page: false };
-    let rows = bar_rows(state.is_color_row_open, frame.note_words);
-    let height = rows * BUTTON_SIDE + (rows - 1.0) * 4.0 + 2.0 * f32::from(BAR_PADDING);
+    let rows = bar_rows(frame.note_words);
+    let height = rows * BUTTON_SIDE + (rows - 1.0) * BUTTON_GAP + 2.0 * BAR_PADDING;
     let at = Pos2::new(frame.card.left(), frame.card.top() - BAR_GAP - height);
     egui::Area::new(bar_layer.id).order(bar_layer.order).fixed_pos(at).constrain(true).show(ctx, |ui| {
-        theme::island_frame().inner_margin(Margin::same(BAR_PADDING)).outer_margin(Margin::ZERO).show(ui, |ui| {
-            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-            ui.horizontal(|ui| button_row(ui, frame, &mut state, buffer, &mut output));
-            if state.is_color_row_open {
-                ui.horizontal(|ui| color_row(ui, frame, buffer, &mut output));
-            }
+        ui.spacing_mut().item_spacing = vec2(BUTTON_GAP, DROPDOWN_GAP);
+        let bar = widgets::menu_frame().show(ui, |ui| {
+            ui.spacing_mut().item_spacing = vec2(BUTTON_GAP, BUTTON_GAP);
+            let row = ui.horizontal(|ui| button_row(ui, frame, &mut state, buffer, &mut output));
             if let Some(words) = frame.note_words.filter(|words| *words > LONG_NOTE_WORDS) {
                 ui.horizontal(|ui| output.wants_page = long_note_hint(ui, words));
             }
+            row.inner
+        });
+        // The list hangs under the button that opened it.
+        let indent = bar.inner.map_or(0.0, |button_left| button_left - bar.response.rect.left());
+        ui.horizontal(|ui| {
+            ui.add_space(indent);
+            dropdown(ui, frame, &mut state, buffer, &mut output);
         });
     });
     ctx.data_mut(|data| data.insert_temp(state_id, state));
     output
 }
 
-fn bar_rows(is_color_row_open: bool, note_words: Option<usize>) -> f32 {
+fn bar_rows(note_words: Option<usize>) -> f32 {
     let has_hint = note_words.is_some_and(|words| words > LONG_NOTE_WORDS);
-    1.0 + f32::from(u8::from(is_color_row_open)) + f32::from(u8::from(has_hint))
+    1.0 + f32::from(u8::from(has_hint))
 }
 
+/// The bar's buttons. Returns the left edge (screen x) of the colour button whose list is open.
 fn button_row(
     ui: &mut egui::Ui,
     frame: &BarFrame<'_>,
     state: &mut BarState,
     buffer: &mut String,
     output: &mut BarOutput,
-) {
+) -> Option<f32> {
     let caret = caret_byte(ui.ctx(), frame.editor_id, buffer);
-    for (index, group) in GROUPS.iter().enumerate() {
-        if index > 0 {
-            divider(ui);
-        }
+    let label = block_label(buffer, caret);
+    if block_button(ui, label, state.dropdown == Dropdown::Blocks).clicked() {
+        state.dropdown = toggled(state.dropdown, Dropdown::Blocks);
+    }
+    let mut open_button_left = None;
+    for group in GROUPS.iter() {
+        divider(ui);
         for bar_button in group.iter() {
             let is_on = is_on(bar_button.action, frame, state, buffer, caret);
-            if !icon_button(ui, bar_button, is_on).clicked() {
+            let has_dropdown = matches!(bar_button.action, BarAction::Colors(_));
+            let response = icon_button(ui, bar_button, is_on, has_dropdown);
+            if has_dropdown && is_on {
+                open_button_left = Some(response.rect.left());
+            }
+            if !response.clicked() {
                 continue;
             }
             run(bar_button.action, frame, state, buffer, output, ui.ctx());
         }
     }
+    divider(ui);
+    // ponytail: comments on a piece of text come with anchored comments (DR10.5); shown disabled until then.
+    let comment = ui.add_enabled_ui(false, |ui| {
+        let (rect, response) = ui.allocate_exact_size(Vec2::splat(BUTTON_SIDE), Sense::click());
+        paint_icon(ui, rect, Icon::ChatCircle, theme::icon_disabled());
+        response
+    });
+    comment.inner.on_disabled_hover_text("Comments on text are coming soon");
+    open_button_left
 }
 
-/// Is the button's state on: the colour row open, hashtags shown, the caret's line in that block style.
+/// `open` when `current` is something else, closed when it is already `open`.
+fn toggled(current: Dropdown, open: Dropdown) -> Dropdown {
+    if current == open { Dropdown::Closed } else { open }
+}
+
+/// Is the button's state on: its colour list open, hashtags shown, the caret's line in that block style.
 fn is_on(action: BarAction, frame: &BarFrame<'_>, state: &BarState, buffer: &str, caret: usize) -> bool {
     match action {
-        BarAction::Colors => state.is_color_row_open,
+        BarAction::Colors(attribute) => state.dropdown == Dropdown::Colors(attribute),
         BarAction::Hashtags => frame.project.uses_hashtags,
         BarAction::Block(style) => caret_line_has(buffer, caret, style),
         BarAction::Mark(_) | BarAction::Center | BarAction::Link | BarAction::Emoji => false,
@@ -190,14 +278,15 @@ fn run(
     let id = frame.editor_id;
     match action {
         BarAction::Mark(mark) => {
-            output.is_changed |= edit_source(ctx, id, buffer, |text, selection| edit::toggle_mark(text, selection, mark));
+            let toggle = |text: &str, selection| edit::toggle_mark(text, selection, mark);
+            output.is_changed |= edit_source(ctx, id, buffer, toggle);
         }
         BarAction::Block(style) => {
             output.is_changed |= edit_source(ctx, id, buffer, |text, selection| toggle_block(text, selection, style));
         }
         BarAction::Center => output.is_changed |= edit_source(ctx, id, buffer, edit::toggle_center),
         BarAction::Link => output.is_changed |= edit_source(ctx, id, buffer, edit::insert_link),
-        BarAction::Colors => state.is_color_row_open = !state.is_color_row_open,
+        BarAction::Colors(attribute) => state.dropdown = toggled(state.dropdown, Dropdown::Colors(attribute)),
         BarAction::Emoji => open_emoji_picker(ctx, id, buffer),
         BarAction::Hashtags => {
             let update = ProjectUpdate {
@@ -208,6 +297,105 @@ fn run(
             output.commands.push(Command::Project(ProjectCommand::Update(update)));
         }
     }
+}
+
+/// The open list under the bar: block styles or a colour palette. A pick closes it.
+fn dropdown(
+    ui: &mut egui::Ui,
+    frame: &BarFrame<'_>,
+    state: &mut BarState,
+    buffer: &mut String,
+    output: &mut BarOutput,
+) {
+    match state.dropdown {
+        Dropdown::Closed => {}
+        Dropdown::Blocks => {
+            widgets::menu_frame().show(ui, |ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(DROPDOWN_WIDTH);
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    if block_rows(ui, frame, buffer, output) {
+                        state.dropdown = Dropdown::Closed;
+                    }
+                });
+            });
+        }
+        Dropdown::Colors(attribute) => {
+            widgets::menu_frame().show(ui, |ui| {
+                ui.spacing_mut().item_spacing = vec2(BUTTON_GAP, BUTTON_GAP);
+                ui.horizontal(|ui| {
+                    if color_row(ui, frame, attribute, buffer, output) {
+                        state.dropdown = Dropdown::Closed;
+                    }
+                });
+            });
+        }
+    }
+}
+
+/// One row per block style, the caret line's style checked. Returns true when one was picked.
+fn block_rows(ui: &mut egui::Ui, frame: &BarFrame<'_>, buffer: &mut String, output: &mut BarOutput) -> bool {
+    let caret = caret_byte(ui.ctx(), frame.editor_id, buffer);
+    let current = block_label(buffer, caret);
+    let mut picked = None;
+    for row in &BLOCK_ROWS {
+        let kind = if row.label == current { MenuRowKind::Checked } else { MenuRowKind::Default };
+        let icon = if kind == MenuRowKind::Checked { None } else { Some(row.icon) };
+        if widgets::menu_row(ui, kind, icon, row.label, row.shortcut).clicked() {
+            picked = Some(row.choice);
+        }
+    }
+    let Some(choice) = picked else { return false };
+    let id = frame.editor_id;
+    output.is_changed |= match choice {
+        BlockChoice::Style(style) => edit_source(ui.ctx(), id, buffer, |text, selection| {
+            edit::set_block_style(text, selection, style)
+        }),
+        BlockChoice::CodeBlock => edit_source(ui.ctx(), id, buffer, insert_code_block),
+    };
+    true
+}
+
+/// The block-style name of the caret's line, as the dropdown button shows it.
+fn block_label(text: &str, caret: usize) -> &'static str {
+    let infos = lines(text);
+    let Some(line) = infos.get(line_at(&infos, caret.min(text.len()))) else { return "Paragraph" };
+    match line.kind {
+        LineKind::Heading(HeadingLevel::One) => "Heading 1",
+        LineKind::Heading(HeadingLevel::Two) => "Heading 2",
+        LineKind::Heading(HeadingLevel::Three) => "Heading 3",
+        LineKind::Paragraph(TextSize::Small) => "Small text",
+        LineKind::Quote => "Quote",
+        LineKind::Callout(_) => "Callout",
+        LineKind::CodeFence { .. } | LineKind::CodeLine => "Code block",
+        LineKind::Bullet(_) => "Bulleted list",
+        LineKind::Numbered(_) => "Numbered list",
+        LineKind::Check { .. } => "Checklist",
+        LineKind::Paragraph(_)
+        | LineKind::Divider
+        | LineKind::ToggleStart { .. }
+        | LineKind::ToggleEnd
+        | LineKind::TableHeader
+        | LineKind::TableDelimiter
+        | LineKind::TableRow => "Paragraph",
+    }
+}
+
+/// Replaces the selection with a fenced code block on lines of its own and puts the caret inside it.
+fn insert_code_block(text: &str, selection: Selection) -> edit::Edited {
+    let start = selection.start();
+    let end = selection.end();
+    let is_line_start = start == 0 || text[..start].ends_with('\n');
+    let is_line_end = end == text.len() || text[end..].starts_with('\n');
+    let before = if is_line_start { "" } else { "\n" };
+    let after = if is_line_end { "" } else { "\n" };
+    let inserted = format!("{before}{CODE_BLOCK}{after}");
+    let mut edited = String::with_capacity(text.len() + inserted.len());
+    edited.push_str(&text[..start]);
+    edited.push_str(&inserted);
+    edited.push_str(&text[end..]);
+    let caret = start + before.len() + CODE_BLOCK_CARET;
+    edit::Edited { text: edited, selection: Selection::caret(caret) }
 }
 
 /// Sets `style` on the selected lines, or puts them back to body text when the caret's line already has it, so a
@@ -230,31 +418,40 @@ fn caret_line_has(text: &str, caret: usize, style: BlockStyle) -> bool {
     }
 }
 
-fn color_row(ui: &mut egui::Ui, frame: &BarFrame<'_>, buffer: &mut String, output: &mut BarOutput) {
-    let rows: [(ColorAttribute, &[PaletteColor; 6], &str); 2] =
-        [(ColorAttribute::Text, &TEXT_COLORS, "Text"), (ColorAttribute::Highlight, &HIGHLIGHT_COLORS, "Highlight")];
-    for (index, (attribute, colors, label)) in rows.into_iter().enumerate() {
-        if index > 0 {
-            divider(ui);
+/// The palette for text colour or highlight. Returns true when a colour was picked.
+fn color_row(
+    ui: &mut egui::Ui,
+    frame: &BarFrame<'_>,
+    attribute: ColorAttribute,
+    buffer: &mut String,
+    output: &mut BarOutput,
+) -> bool {
+    let colors: &[PaletteColor; 6] = match attribute {
+        ColorAttribute::Text => &TEXT_COLORS,
+        ColorAttribute::Highlight => &HIGHLIGHT_COLORS,
+    };
+    let mut is_picked = false;
+    for name in colors {
+        let color = ColorRef::Palette { name: *name };
+        if !swatch(ui, color, frame.project).clicked() {
+            continue;
         }
-        ui.label(egui::RichText::new(label).color(theme::text_secondary()));
-        for name in colors {
-            let color = ColorRef::Palette { name: *name };
-            if !swatch(ui, color, frame.project).clicked() {
-                continue;
-            }
-            let edit = |text: &str, selection| edit::set_color(text, selection, attribute, color);
-            output.is_changed |= edit_source(ui.ctx(), frame.editor_id, buffer, edit);
-        }
+        let edit = |text: &str, selection| edit::set_color(text, selection, attribute, color);
+        output.is_changed |= edit_source(ui.ctx(), frame.editor_id, buffer, edit);
+        is_picked = true;
     }
+    is_picked
 }
 
 fn swatch(ui: &mut egui::Ui, color: ColorRef, project: &ProjectInfo) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(SWATCH_SIDE), Sense::click());
     let fill = color32(color.fill(Theme::Light, &project.colors));
-    ui.painter().circle_filled(rect.center(), SWATCH_SIDE * 0.5 - 2.0, fill);
+    let chip = rect.shrink(2.0);
+    ui.painter().rect_filled(chip, theme::RADIUS_SM, fill);
+    ui.painter().rect_stroke(chip, theme::RADIUS_SM, Stroke::new(1.0, theme::border()), egui::StrokeKind::Inside);
     if response.hovered() {
-        ui.painter().circle_stroke(rect.center(), SWATCH_SIDE * 0.5, Stroke::new(1.0, theme::border_strong()));
+        let ring = Stroke::new(2.0, theme::accent());
+        ui.painter().rect_stroke(rect, theme::RADIUS_MD, ring, egui::StrokeKind::Inside);
     }
     response.on_hover_text(color.to_string())
 }
@@ -262,11 +459,33 @@ fn swatch(ui: &mut egui::Ui, color: ColorRef, project: &ProjectInfo) -> egui::Re
 /// DR5.1.3: a long note suggests becoming a page. Returns whether its button was clicked.
 fn long_note_hint(ui: &mut egui::Ui, words: usize) -> bool {
     let text = format!("{words} words. A page holds long text better.");
-    ui.label(egui::RichText::new(text).color(theme::text_secondary()));
-    ui.button("Convert to page").clicked()
+    ui.label(egui::RichText::new(text).font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
+    let size = widgets::ButtonSize::Small;
+    widgets::button(ui, widgets::ButtonKind::Secondary, size, None, "Convert to page").clicked()
 }
 
-fn icon_button(ui: &mut egui::Ui, bar_button: &BarButton, is_on: bool) -> egui::Response {
+/// "Paragraph ▾": the caret line's block style; a click opens the dropdown.
+fn block_button(ui: &mut egui::Ui, label: &str, is_open: bool) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(BLOCK_BUTTON_WIDTH, BUTTON_SIDE), Sense::click());
+    let fill = if is_open || response.is_pointer_button_down_on() {
+        theme::bg_pressed()
+    } else if response.hovered() {
+        theme::bg_hover()
+    } else {
+        theme::bg_input()
+    };
+    let painter = ui.painter();
+    painter.rect_filled(rect, theme::RADIUS_MD, fill);
+    let text_pos = pos2(rect.left() + BLOCK_BUTTON_PADDING, rect.center().y);
+    painter.text(text_pos, Align2::LEFT_CENTER, label, theme::regular(theme::UI_MD), theme::text_primary());
+    let caret_center = pos2(rect.right() - BLOCK_BUTTON_PADDING - CARET_SIDE / 2.0, rect.center().y);
+    let caret = Rect::from_center_size(caret_center, Vec2::splat(CARET_SIDE));
+    icons::paint(painter, caret, Icon::CaretDown, theme::icon_secondary());
+    response.on_hover_text("Block style")
+}
+
+/// A 32 px bar button; `is_on` is the pressed fill, `has_dropdown` the kit's small corner marker.
+fn icon_button(ui: &mut egui::Ui, bar_button: &BarButton, is_on: bool, has_dropdown: bool) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(BUTTON_SIDE), Sense::click());
     let fill = if is_on || response.is_pointer_button_down_on() {
         theme::bg_pressed()
@@ -275,14 +494,51 @@ fn icon_button(ui: &mut egui::Ui, bar_button: &BarButton, is_on: bool) -> egui::
     } else {
         egui::Color32::TRANSPARENT
     };
-    ui.painter().rect_filled(rect, 6.0, fill);
-    let color = if is_on || response.hovered() { theme::text_primary() } else { theme::text_secondary() };
-    icons::paint(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(ICON_SIDE)), bar_button.icon, color);
+    ui.painter().rect_filled(rect, theme::RADIUS_MD, fill);
+    paint_icon(ui, rect, bar_button.icon, theme::icon_default());
+    if has_dropdown {
+        // A 4 px triangle in the bottom-right corner, like the kit's dropdown marker.
+        let corner = rect.right_bottom() + vec2(-4.0, -4.0);
+        let points = vec![corner, corner + vec2(-4.0, 0.0), corner + vec2(0.0, -4.0)];
+        ui.painter().add(egui::Shape::convex_polygon(points, theme::icon_secondary(), Stroke::NONE));
+    }
     response.on_hover_text(bar_button.label)
 }
 
+fn paint_icon(ui: &egui::Ui, rect: Rect, icon: Icon, color: egui::Color32) {
+    icons::paint(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(theme::ICON_SIZE)), icon, color);
+}
+
 fn divider(ui: &mut egui::Ui) {
-    let (rect, _) = ui.allocate_exact_size(vec2(1.0, BUTTON_SIDE), Sense::hover());
-    let y = rect.center().y;
-    ui.painter().vline(rect.center().x, (y - DIVIDER_HEIGHT * 0.5)..=(y + DIVIDER_HEIGHT * 0.5), (1.0, theme::border()));
+    widgets::vertical_separator(ui, theme::ICON_SIZE);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_code_block_lands_on_its_own_lines_with_the_caret_inside() {
+        let edited = insert_code_block("abc", Selection::caret(3));
+        assert_eq!(edited.text, "abc\n```\n\n```");
+        assert_eq!(edited.selection, Selection::caret(8));
+        let edited = insert_code_block("", Selection::caret(0));
+        assert_eq!(edited.text, "```\n\n```");
+        assert_eq!(edited.selection, Selection::caret(4));
+    }
+
+    #[test]
+    fn a_code_block_in_the_middle_of_a_line_splits_it() {
+        let edited = insert_code_block("ab", Selection::caret(1));
+        assert_eq!(edited.text, "a\n```\n\n```\nb");
+    }
+
+    #[test]
+    fn the_block_button_names_the_caret_lines_style() {
+        let text = "# Title\nbody\n- item\n> quote";
+        assert_eq!(block_label(text, 2), "Heading 1");
+        assert_eq!(block_label(text, 10), "Paragraph");
+        assert_eq!(block_label(text, 16), "Bulleted list");
+        assert_eq!(block_label(text, text.len()), "Quote");
+    }
 }

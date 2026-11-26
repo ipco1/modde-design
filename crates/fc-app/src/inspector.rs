@@ -183,7 +183,8 @@ fn collapsible_section(ui: &mut egui::Ui, title: &str, is_open_by_default: bool,
         let width = ui.available_width();
         let (rect, response) = ui.allocate_exact_size(vec2(width, widgets::SECTION_HEADER_HEIGHT), Sense::click());
         let caret = if is_open { Icon::CaretDown } else { Icon::CaretRight };
-        let caret_rect = egui::Rect::from_center_size(pos2(rect.left() + CARET_SIDE / 2.0, rect.center().y), Vec2::splat(CARET_SIDE));
+        let caret_center = pos2(rect.left() + CARET_SIDE / 2.0, rect.center().y);
+        let caret_rect = egui::Rect::from_center_size(caret_center, Vec2::splat(CARET_SIDE));
         icons::paint(ui.painter(), caret_rect, caret, theme::icon_secondary());
         let text_pos = pos2(caret_rect.right() + 4.0, rect.center().y);
         let font = theme::semibold(theme::UI_SM);
@@ -229,6 +230,32 @@ fn color_field(ui: &mut egui::Ui, chip: egui::Color32, text: &str, width: f32) -
     let font = theme::regular(theme::UI_SM);
     painter.text(text_pos, egui::Align2::LEFT_CENTER, text, font, theme::text_primary());
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A full-width outlined button (the kit's panel action, "Wrap in a wall"). Returns true when clicked.
+// ponytail: move to widgets.rs as an outlined `ButtonKind` once the kit has one.
+fn wide_button(ui: &mut egui::Ui, label: &str, is_enabled: bool) -> bool {
+    let size = vec2(ui.available_width(), widgets::BUTTON_HEIGHT_MD);
+    let sense = if is_enabled { Sense::click() } else { Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(size, sense);
+    let palette = theme::palette();
+    let fill = if !is_enabled {
+        egui::Color32::TRANSPARENT
+    } else if response.is_pointer_button_down_on() {
+        palette.bg_pressed
+    } else if response.hovered() {
+        palette.bg_hover
+    } else {
+        egui::Color32::TRANSPARENT
+    };
+    let text_color = if is_enabled { palette.text_primary } else { palette.text_tertiary };
+    let painter = ui.painter();
+    painter.rect_filled(rect, theme::RADIUS_MD, fill);
+    painter.rect_stroke(rect, theme::RADIUS_MD, egui::Stroke::new(1.0, theme::border()), egui::StrokeKind::Inside);
+    let font = theme::medium(theme::UI_MD);
+    painter.text(rect.center(), egui::Align2::CENTER_CENTER, label, font, text_color);
+    widgets::focus_ring(ui, &response, rect, theme::RADIUS_MD);
+    is_enabled && response.clicked()
 }
 
 /// "F5F5F5" for a colour, as the kit's colour fields show it.

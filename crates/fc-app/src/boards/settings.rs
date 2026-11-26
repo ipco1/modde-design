@@ -2,14 +2,17 @@
 //! link). Opened from a board card's menu, the project tree, or the canvas background menu for the open board.
 //!
 //! The window reads the board once per frame, collects the user's changes, and dispatches one `BoardUpdate` per
-//! change after drawing (MCP `board_update`).
+//! change after drawing (MCP `board_update`). It is a kit modal (`Modal` in the interface kit): a title with a close
+//! button, then panel sections with switches and property rows, like the right panel's board settings.
 
 use super::{ImageUse, IconStyle, start_import, update_board};
 use crate::app::FrankApp;
 use crate::color_picker;
+use crate::icons::Icon;
 use crate::media::MediaCache;
 use crate::theme;
-use eframe::egui::{self, RichText, Sense, Stroke, StrokeKind, Vec2};
+use crate::widgets::{self, ButtonKind, ButtonSize, IconButtonSize};
+use eframe::egui::{self, Align, Layout, RichText, Sense, Stroke, StrokeKind, Vec2};
 use fc_core::board_icon::{self, ShownIcon};
 use fc_core::board_info::{BoardSummary, board_link};
 use fc_core::board_settings::{
@@ -26,7 +29,11 @@ const MAX_BACKGROUND_CHOICES: usize = 12;
 /// Side of a background choice and of the icon preview (points), on the 4 px grid.
 const CHOICE_SIDE: f32 = 40.0;
 const PREVIEW_SIDE: f32 = 32.0;
-const CHOICE_RADIUS: f32 = 6.0;
+const CHOICE_RADIUS: u8 = theme::RADIUS_MD;
+/// Width of a number field in a property row.
+const NUMBER_FIELD_WIDTH: f32 = 96.0;
+/// Space under a section's content, above its hairline.
+const SECTION_GAP: f32 = 8.0;
 /// Step of the grid cell field (world units), so cells stay on the 4 px grid.
 const GRID_STEP: f64 = 4.0;
 /// Start zoom a board gets when the user turns the setting on (1 = 100 %).
@@ -64,11 +71,21 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     let media = &mut app.media;
     egui::Window::new(format!("{} settings", shown.name))
         .id(egui::Id::unique("fc-board-settings"))
-        .open(&mut is_open)
+        .title_bar(false)
+        // Above the floating toolbar and zoom pill, like every kit modal.
+        .order(egui::Order::Foreground)
+        .pivot(egui::Align2::CENTER_CENTER)
+        .default_pos(ctx.content_rect().center())
+        .frame(widgets::modal_frame())
         .collapsible(false)
         .resizable(false)
         .default_width(WINDOW_WIDTH)
-        .show(ctx, |ui| contents(ui, media, &shown, &mut actions));
+        .show(ctx, |ui| {
+            if title_row(ui, &shown.name) {
+                is_open = false;
+            }
+            contents(ui, media, &shown, &mut actions);
+        });
     if !is_open {
         app.boards_ui.settings = None;
     }
@@ -114,9 +131,26 @@ fn read(app: &FrankApp, board: BoardId) -> Option<Shown> {
     })
 }
 
+/// "<name> settings" and a close button. Returns true when the close button was clicked.
+fn title_row(ui: &mut egui::Ui, name: &str) -> bool {
+    ui.horizontal(|ui| {
+        ui.set_width(WINDOW_WIDTH);
+        let title = RichText::new(format!("{name} settings")).font(theme::semibold(theme::UI_LG));
+        let title_width = WINDOW_WIDTH - theme::ICON_BUTTON_SIZE - ui.spacing().item_spacing.x;
+        let title = egui::Label::new(title.color(theme::text_primary())).truncate();
+        let title_size = egui::vec2(title_width, theme::ICON_BUTTON_SIZE);
+        ui.allocate_ui_with_layout(title_size, Layout::left_to_right(Align::Center), |ui| ui.add(title));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            widgets::icon_button(ui, Icon::X, IconButtonSize::Small, false, "Close").clicked()
+        })
+        .inner
+    })
+    .inner
+}
+
 fn contents(ui: &mut egui::Ui, media: &mut MediaCache, shown: &Shown, actions: &mut Actions) {
     ui.set_width(WINDOW_WIDTH);
-    ui.label(RichText::new(&shown.summary).color(theme::text_secondary()));
+    ui.label(RichText::new(&shown.summary).font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
     section(ui, "Icon");
     icon_row(ui, media, shown, actions);
     section(ui, "Colour");
@@ -129,15 +163,36 @@ fn contents(ui: &mut egui::Ui, media: &mut MediaCache, shown: &Shown, actions: &
     start_zoom_row(ui, shown, actions);
     section(ui, "Link");
     link_row(ui, shown, actions);
-    ui.add_space(8.0);
-    if ui.button("Save as template…").on_hover_text("Reuse this board for new boards and projects").clicked() {
+    ui.add_space(SECTION_GAP);
+    widgets::separator(ui);
+    ui.add_space(SECTION_GAP);
+    let save = widgets::button(ui, ButtonKind::Secondary, ButtonSize::Medium, None, "Save as template…");
+    if save.on_hover_text("Reuse this board for new boards and projects").clicked() {
         actions.save_template = true;
     }
 }
 
+/// A hairline above every section but the first, then the section's title (`PanelSection`).
 fn section(ui: &mut egui::Ui, title: &str) {
-    ui.add_space(8.0);
-    ui.label(RichText::new(title).font(theme::medium(12.0)).color(theme::text_secondary()));
+    ui.add_space(SECTION_GAP);
+    widgets::separator(ui);
+    widgets::section_header(ui, title, None);
+}
+
+/// A small secondary button (`Button/secondary/sm`).
+fn small_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
+    widgets::button(ui, ButtonKind::Secondary, ButtonSize::Small, None, label)
+}
+
+/// A number field sized for a property row.
+fn number_field(ui: &mut egui::Ui, field: egui::DragValue<'_>) -> egui::Response {
+    let width = NUMBER_FIELD_WIDTH.min(ui.available_width());
+    ui.add_sized([width, theme::FIELD_HEIGHT], field)
+}
+
+/// Secondary text for hints inside a section.
+fn hint(ui: &mut egui::Ui, text: &str) {
+    ui.label(RichText::new(text).font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
 }
 
 fn update(shown: &Shown) -> BoardUpdate {
@@ -151,15 +206,15 @@ fn icon_row(ui: &mut egui::Ui, media: &mut MediaCache, shown: &Shown, actions: &
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(PREVIEW_SIDE), Sense::hover());
         let style = IconStyle { accent, ink: theme::text_secondary(), opacity: 1.0 };
         super::paint_icon(ui.painter(), media, rect, &icon, &style);
-        if ui.button("Change…").clicked() {
+        if small_button(ui, "Change…").clicked() {
             actions.open_picker = true;
         }
         let is_auto = shown.settings.icon == CardIcon::Auto;
-        if !is_auto && ui.button("Automatic").on_hover_text("Pick an icon from the board's name").clicked() {
+        if !is_auto && small_button(ui, "Automatic").on_hover_text("Pick an icon from the board's name").clicked() {
             actions.updates.push(BoardUpdate { icon: Some(CardIcon::Auto), ..update(shown) });
         }
         if is_auto && matches!(icon, ShownIcon::Kind { .. }) {
-            ui.label(RichText::new("No icon matches the name").color(theme::text_secondary()));
+            hint(ui, "No icon matches the name");
         }
     });
 }
@@ -190,7 +245,7 @@ fn background_rows(ui: &mut egui::Ui, media: &mut MediaCache, shown: &Shown, act
             actions.updates.push(BoardUpdate { background: Some(Background::Color { color }), ..update(shown) });
         }
     });
-    ui.label(RichText::new("Image").color(theme::text_secondary()));
+    hint(ui, "Image");
     ui.horizontal_wrapped(|ui| {
         for asset in &shown.backgrounds {
             let is_chosen = matches!(current, Background::Image { asset: chosen } if chosen == asset);
@@ -199,12 +254,12 @@ fn background_rows(ui: &mut egui::Ui, media: &mut MediaCache, shown: &Shown, act
                 actions.updates.push(BoardUpdate { background: Some(background), ..update(shown) });
             }
         }
-        if ui.button("Choose file…").clicked() {
+        if small_button(ui, "Choose file…").clicked() {
             actions.import = Some(ImageUse::Background);
         }
     });
     if shown.backgrounds.is_empty() {
-        ui.label(RichText::new("Images on this board show here").color(theme::text_secondary()));
+        hint(ui, "Images on this board show here");
     }
 }
 
@@ -220,39 +275,43 @@ fn image_choice(ui: &mut egui::Ui, media: &mut MediaCache, asset: &str, is_chose
 
 fn grid_rows(ui: &mut egui::Ui, shown: &Shown, actions: &mut Actions) {
     let mut grid = shown.settings.grid;
-    if ui.checkbox(&mut grid.is_shown, "Show grid").changed() {
+    if widgets::switch(ui, &mut grid.is_shown, "Show grid").changed() {
         actions.updates.push(BoardUpdate { grid_shown: Some(grid.is_shown), ..update(shown) });
     }
-    ui.horizontal(|ui| {
-        ui.label("Cell size");
+    let snap = widgets::switch(ui, &mut grid.snaps, "Snap to grid");
+    let snap = snap.on_hover_text("Hold Ctrl while dragging to switch it");
+    if snap.changed() {
+        actions.updates.push(BoardUpdate { snaps_to_grid: Some(grid.snaps), ..update(shown) });
+    }
+    widgets::property_row(ui, "Cell size", |ui| {
         let field = egui::DragValue::new(&mut grid.size)
             .range(MIN_GRID_SIZE..=MAX_GRID_SIZE)
             .speed(GRID_STEP)
             .suffix(" px");
-        if ui.add(field).changed() {
+        if number_field(ui, field).changed() {
             actions.updates.push(BoardUpdate { grid_size: Some(grid.size), ..update(shown) });
         }
     });
-    let snap = ui.checkbox(&mut grid.snaps, "Snap to grid").on_hover_text("Hold Ctrl while dragging to switch it");
-    if snap.changed() {
-        actions.updates.push(BoardUpdate { snaps_to_grid: Some(grid.snaps), ..update(shown) });
-    }
 }
 
 fn start_zoom_row(ui: &mut egui::Ui, shown: &Shown, actions: &mut Actions) {
     let mut has_start_zoom = shown.settings.start_zoom.is_some();
-    let toggle = ui.checkbox(&mut has_start_zoom, "Open at a fixed zoom").on_hover_text("Otherwise it fits the board");
+    let toggle = widgets::switch(ui, &mut has_start_zoom, "Open at a fixed zoom");
+    let toggle = toggle.on_hover_text("Otherwise it fits the board");
     if toggle.changed() {
         let start_zoom = if has_start_zoom { Some(DEFAULT_START_ZOOM) } else { None };
         actions.updates.push(BoardUpdate { start_zoom: Some(start_zoom), ..update(shown) });
     }
     let Some(zoom) = shown.settings.start_zoom else { return };
     let mut percent = zoom * 100.0;
-    let field = egui::DragValue::new(&mut percent)
-        .range(MIN_START_ZOOM * 100.0..=MAX_START_ZOOM * 100.0)
-        .speed(5.0)
-        .suffix(" %");
-    if ui.add(field).changed() {
+    let is_changed = widgets::property_row(ui, "Zoom", |ui| {
+        let field = egui::DragValue::new(&mut percent)
+            .range(MIN_START_ZOOM * 100.0..=MAX_START_ZOOM * 100.0)
+            .speed(5.0)
+            .suffix(" %");
+        number_field(ui, field).changed()
+    });
+    if is_changed {
         actions.updates.push(BoardUpdate { start_zoom: Some(Some(percent / 100.0)), ..update(shown) });
     }
 }
@@ -260,8 +319,11 @@ fn start_zoom_row(ui: &mut egui::Ui, shown: &Shown, actions: &mut Actions) {
 fn link_row(ui: &mut egui::Ui, shown: &Shown, actions: &mut Actions) {
     let link = board_link(shown.board, &shown.name);
     ui.horizontal(|ui| {
-        ui.label(RichText::new(&link).monospace().color(theme::text_secondary()));
-        if ui.button("Copy").clicked() {
+        let link_size = egui::vec2(WINDOW_WIDTH - NUMBER_FIELD_WIDTH, theme::FIELD_HEIGHT);
+        let text = RichText::new(&link).monospace().color(theme::text_secondary());
+        let label = egui::Label::new(text).truncate();
+        ui.allocate_ui_with_layout(link_size, Layout::left_to_right(Align::Center), |ui| ui.add(label));
+        if small_button(ui, "Copy").clicked() {
             actions.copy_link = true;
         }
     });

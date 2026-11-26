@@ -281,8 +281,13 @@ fn prop_row(app: &FrankApp, ui: &mut egui::Ui, id: Id, prop: Prop, commands: &mu
 
 /// The transform that sets `prop` to `shown` (degrees for rotation, percent for opacity) at the playhead.
 fn prop_change(app: &FrankApp, id: Id, prop: Prop, shown: f32, pos: fc_core::V2) -> command::ItemTransform {
-    let mut transform =
-        command::ItemTransform { board: app.current, item: id, time: app.time, record: app.record, ..Default::default() };
+    let mut transform = command::ItemTransform {
+        board: app.current,
+        item: id,
+        time: app.time,
+        record: app.record,
+        ..Default::default()
+    };
     match prop {
         // `pos` carries both coordinates; the other one keeps its current value.
         Prop::X => transform.pos = Some(v2(shown, pos.y)),
@@ -317,7 +322,8 @@ fn choice_rows(app: &FrankApp, ui: &mut egui::Ui, item: &Item, board: BoardId, c
     }
     for (link, mut label, target) in choices {
         ui.horizontal(|ui| {
-            let field = egui::TextEdit::singleline(&mut label).hint_text("Choice text").desired_width(CHOICE_FIELD_WIDTH);
+            let field = egui::TextEdit::singleline(&mut label).hint_text("Choice text");
+            let field = field.desired_width(CHOICE_FIELD_WIDTH);
             if ui.add(field).changed() {
                 commands.push(Command::LinkUpdate(command::LinkUpdate { board, link, label }));
             }
