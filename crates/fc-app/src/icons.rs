@@ -145,6 +145,7 @@ pub enum Icon {
     Swap,
     GearSix,
     Info,
+    Diamond,
 }
 
 macro_rules! icon_table {
@@ -293,6 +294,7 @@ icon_table! {
     Swap => "swap",
     GearSix => "gear-six",
     Info => "info",
+    Diamond => "diamond",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).
