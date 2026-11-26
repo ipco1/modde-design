@@ -6,7 +6,9 @@
 //! - `fields`: `Input` (text, prefix, unit, search), `NumberInput`, `select`, `color_chip`, `color_field`.
 //! - `choices`: `checkbox`, `radio`, `segmented`, `tabs`, `slider`.
 //! - `hints`: kit tooltips (`TooltipExt::tooltip`, `tooltip_with_shortcut`) and `shortcut_keys`.
-//! - `surfaces`: `empty_state`, `popover_frame`, `modal_title_bar`, `modal_footer`, `skeleton_block`.
+//! - `surfaces`: `empty_state`, `popover_frame`, `modal_title_bar`, `modal_footer`, `collapsible_section`,
+//!   `skeleton_block`.
+//!
 //! Toasts live in `toast.rs` and the banner under the top bar in `banner.rs`.
 //!
 //! Every UI module builds its chrome from these, so equal things look equal. Colours and sizes come from `theme.rs`.
@@ -20,9 +22,11 @@ mod fields;
 mod hints;
 mod surfaces;
 
+#[expect(unused_imports, reason = "the UI modules switch to these as the interface pass lands; drop this then")]
 pub use choices::*;
 pub use fields::*;
 pub use hints::*;
+#[expect(unused_imports, reason = "the UI modules switch to these as the interface pass lands; drop this then")]
 pub use surfaces::*;
 
 use crate::icons::{self, Icon};

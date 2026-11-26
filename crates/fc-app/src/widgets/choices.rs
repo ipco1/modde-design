@@ -66,8 +66,12 @@ pub fn checkbox_state(ui: &mut Ui, state: CheckState, label: &str) -> Response {
     let painter = ui.painter();
     let radius = CornerRadius::same(theme::RADIUS_SM);
     match (is_enabled, is_on) {
-        (true, true) => painter.rect_filled(box_rect, radius, pick_accent(&response)),
-        (false, _) => painter.rect_filled(box_rect, radius, palette.bg_input),
+        (true, true) => {
+            painter.rect_filled(box_rect, radius, pick_accent(&response));
+        }
+        (false, _) => {
+            painter.rect_filled(box_rect, radius, palette.bg_input);
+        }
         (true, false) => {
             painter.rect_filled(box_rect, radius, palette.bg_panel);
             let border = if response.hovered() { palette.icon_secondary } else { palette.border_strong };
@@ -102,7 +106,9 @@ pub fn radio(ui: &mut Ui, is_selected: bool, label: &str) -> Response {
             painter.circle_filled(center, radius, pick_accent(&response));
             painter.circle_filled(center, radius * 0.375, palette.icon_on_accent);
         }
-        (false, _) => painter.circle_filled(center, radius, palette.bg_input),
+        (false, _) => {
+            painter.circle_filled(center, radius, palette.bg_input);
+        }
         (true, false) => {
             let border = if response.hovered() { palette.icon_secondary } else { palette.border_strong };
             painter.circle(center, radius - 0.5, palette.bg_panel, Stroke::new(1.0, border));

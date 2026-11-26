@@ -612,7 +612,7 @@ mod tests {
     #[test]
     fn text_tokens_keep_4_5_to_1_on_their_surfaces() {
         for palette in [&LIGHT, &DARK] {
-            for surface in [palette.bg_panel, palette.bg_elevated, palette.bg_canvas] {
+            for surface in [palette.bg_panel, palette.bg_elevated, palette.bg_canvas, palette.bg_input] {
                 assert!(contrast(palette.text_primary, surface) >= 4.5);
                 assert!(contrast(palette.text_secondary, surface) >= 4.5);
             }

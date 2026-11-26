@@ -46,7 +46,10 @@ pub fn apply_at_startup(ctx: &egui::Context) {
 
 /// Switches between light and dark (the moon/sun button, the app menu's theme entry) and saves the choice.
 /// `app` is the same argument every app action takes; the preference itself lives outside the project.
-#[expect(dead_code, reason = "the top bar's logo menu and Home's top bar wire their moon/sun buttons to it")]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the top bar's logo menu and Home's top bar wire their moon/sun buttons to it")
+)]
 pub fn toggle_theme(_app: &mut FrankApp, ctx: &egui::Context) {
     let next = match theme::mode() {
         ThemeMode::Light => ThemeMode::Dark,
