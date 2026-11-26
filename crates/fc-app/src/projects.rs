@@ -51,6 +51,8 @@ const ROW_HEIGHT: f32 = theme::LAYER_ROW_HEIGHT;
 const INDENT: f32 = 16.0;
 /// The caret's column at the start of a row.
 const CARET_WIDTH: f32 = 16.0;
+/// Space between a row's left edge and its level-0 caret (`TreeRow`).
+const ROW_INSET: f32 = 8.0;
 /// Space between the panel's edges and its content.
 const PANEL_PADDING: f32 = 8.0;
 /// The tab row's height, the top bar's, so the hairline under the tabs lines up with nothing above it.
@@ -770,7 +772,7 @@ mod tests {
         assert_eq!(h.app.current, manor);
 
         // Caret expands the project.
-        let caret = h.row(manor).left_center() + vec2(CARET_WIDTH * 0.5, 0.0);
+        let caret = h.row(manor).left_center() + vec2(ROW_INSET + CARET_WIDTH * 0.5, 0.0);
         h.click(caret);
         h.step(vec![]);
         assert!(h.app.projects_ui.expanded.contains(&manor));

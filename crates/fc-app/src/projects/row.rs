@@ -2,7 +2,7 @@
 //! `accent_subtle` for the open board and for a drop target, an inline field while renaming. On hover the row shows
 //! "+" (new board inside) and "…" (the row's menu, the same one a right-click opens).
 
-use super::{Action, BoardDrag, CARET_WIDTH, INDENT, ProjectsState, ROW_HEIGHT, Row, View, can_nest, row_icon};
+use super::{Action, BoardDrag, CARET_WIDTH, INDENT, ProjectsState, ROW_HEIGHT, ROW_INSET, Row, View, can_nest, row_icon};
 use crate::app::FrankApp;
 use crate::icons;
 use crate::icons::Icon;
@@ -23,7 +23,7 @@ const MENU_MIN_WIDTH: f32 = 200.0;
 pub(super) fn row_ui(ui: &mut Ui, st: &mut ProjectsState, view: View<'_>, row: &Row, actions: &mut Vec<Action>) {
     let (_, rect) = ui.allocate_space(vec2(ui.available_width(), ROW_HEIGHT));
     let response = ui.interact(rect, Id::unique(("fc-board-row", row.id)), Sense::click_and_drag());
-    let indent = rect.left() + row.depth as f32 * INDENT;
+    let indent = rect.left() + ROW_INSET + row.depth as f32 * INDENT;
     let caret_rect = Rect::from_min_size(pos2(indent, rect.top()), vec2(CARET_WIDTH, ROW_HEIGHT));
     let caret = if row.has_children {
         Some(ui.interact(caret_rect, Id::unique(("fc-board-caret", row.id)), Sense::click()))
