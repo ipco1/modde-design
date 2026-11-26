@@ -37,6 +37,10 @@ const HEADER_PADDING_Y: i8 = 8;
 const SECTION_PADDING_BOTTOM: i8 = 12;
 /// Gap between a title and its subtitle in the header.
 const SUBTITLE_GAP: f32 = 2.0;
+/// Gap between the header's icon buttons.
+const HEADER_ACTION_GAP: f32 = 4.0;
+/// Room the header keeps on the right for its icon buttons: two small buttons and their gap.
+const HEADER_ACTIONS_WIDTH: f32 = 2.0 * theme::ICON_BUTTON_SIZE + HEADER_ACTION_GAP;
 /// Size of a colour chip in a colour field (`ColorChip`).
 const COLOR_CHIP_SIDE: f32 = 16.0;
 /// Inner padding of a colour field, left.
@@ -83,10 +87,23 @@ fn link_panel(app: &mut FrankApp, ui: &mut egui::Ui, link: fc_core::Id) {
 /// The panel header: a semibold title, a secondary subtitle, and a "…" button whose menu `menu` fills. Long texts
 /// end in "…" instead of wrapping.
 fn header(ui: &mut egui::Ui, title: &str, subtitle: &str, menu: impl FnOnce(&mut egui::Ui)) {
+    header_with_actions(ui, title, subtitle, |_| {}, menu);
+}
+
+/// [`header`] with more icon buttons left of the "…" (`actions` adds them, right to left).
+fn header_with_actions(
+    ui: &mut egui::Ui,
+    title: &str,
+    subtitle: &str,
+    actions: impl FnOnce(&mut egui::Ui),
+    menu: impl FnOnce(&mut egui::Ui),
+) {
     let margin = Margin::symmetric(widgets::PANEL_INSET as i8, HEADER_PADDING_Y);
     egui::Frame::new().inner_margin(margin).show(ui, |ui| {
         ui.horizontal_top(|ui| {
-            let text_width = ui.available_width() - theme::ICON_BUTTON_SIZE - ITEM_SPACING.x;
+            ui.spacing_mut().item_spacing.x = HEADER_ACTION_GAP;
+            let buttons_width = HEADER_ACTIONS_WIDTH;
+            let text_width = ui.available_width() - buttons_width - ITEM_SPACING.x;
             ui.vertical(|ui| {
                 ui.set_width(text_width);
                 ui.spacing_mut().item_spacing.y = SUBTITLE_GAP;
@@ -100,6 +117,7 @@ fn header(ui: &mut egui::Ui, title: &str, subtitle: &str, menu: impl FnOnce(&mut
             ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                 let more = widgets::icon_button(ui, Icon::DotsThree, IconButtonSize::Small, false, "More actions");
                 menu_popup(&more, menu);
+                actions(ui);
             });
         });
     });
