@@ -1,12 +1,13 @@
-//! Page card (DR5.3, the spec's Document): a compact white card with the page's icon, title and word count
-//! (DR5.3.1), or its title over the start of its text (DR5.3.2, "Card view"). A cover image, when the page has
-//! one, fills the top of the card. Double-click opens the large editor (`page_editor`).
+//! Page card (DR5.3, the spec's Document; `Card/Document` in `04 · Componentes Draft`): the page's icon on an
+//! accent tile, its title and word count (DR5.3.1), and in "Card view" the start of its text under them (DR5.3.2).
+//! A cover image, when the page has one, fills the top of the card. Double-click opens the large editor
+//! (`page_editor`).
 
 use super::{Card, CardPaint, CardView, DoubleClick, PartEdit, card_text};
 use crate::app::FrankApp;
 use crate::canvas::create::create_item;
 use crate::canvas::menu::AddEntry;
-use crate::canvas::paint::{Anchor, CARD_RADIUS, Fonts, Geo, Line, MUTED, SKELETON, card, cover_uv, radius_top};
+use crate::canvas::paint::{Anchor, CARD_RADIUS, Fonts, Geo, Line, card, cover_uv, radius, radius_top, skeleton};
 use crate::canvas::rich_card::{self, RichContext, TextStyle};
 use crate::canvas::{Field, Part};
 use crate::icons::Icon;
@@ -15,7 +16,7 @@ use crate::page_editor;
 use crate::richtext::cache;
 use crate::richtext::layout::LayoutParams;
 use crate::richtext::look::{RichLook, Weight};
-use crate::theme::{self, color};
+use crate::theme;
 use eframe::egui::{self, Color32, Painter, Vec2, epaint, vec2};
 use fc_core::board_settings::CardIcon;
 use fc_core::kinds::page::{Page, PageCommand, PageUpdate};
@@ -27,18 +28,21 @@ pub const ADD: &[AddEntry] = &[AddEntry { label: "New page", icon: Icon::FileTex
 /// Size of a new page card (world units): a little wider than a note, for a title and a few preview lines.
 const PAGE_SIZE: V2 = V2 { x: 240.0, y: 160.0 };
 /// Inner padding of the card (world units).
-const PAD: f32 = 16.0;
-const ICON_SIZE: f32 = 24.0;
-/// Space between the icon and the title below it (world units).
-const ICON_GAP: f32 = 12.0;
-const TITLE_FONT: f32 = 15.0;
+const PAD: f32 = 12.0;
+/// The accent tile behind the page's icon, and the icon (world units).
+const ICON_TILE: f32 = 32.0;
+const ICON_SIZE: f32 = 18.0;
+/// Space between the icon tile and the title right of it (world units).
+const ICON_GAP: f32 = 10.0;
+const TITLE_FONT: f32 = 14.0;
 const META_FONT: f32 = 12.0;
-/// Height of the word count row at the bottom of the card (world units).
-const META_ROW_HEIGHT: f32 = 32.0;
-/// Body size of the preview text (world units): smaller than a note, so a few lines fit.
-const PREVIEW_FONT: f32 = 12.0;
-/// Space between the title and the preview below it (world units).
-const PREVIEW_GAP: f32 = 8.0;
+/// Middles of the title and word count lines, from the top of the icon tile (world units).
+const TITLE_MID: f32 = 9.0;
+const META_MID: f32 = 25.0;
+/// Body size of the preview text (world units).
+const PREVIEW_FONT: f32 = 13.0;
+/// Space between the header and the preview below it (world units).
+const PREVIEW_GAP: f32 = 10.0;
 /// The preview lays out at most this much of the text; the card shows only its first lines.
 const PREVIEW_MAX_BYTES: usize = 800;
 /// Share of the card's height the cover takes.
@@ -55,7 +59,7 @@ impl Card for PageCard {
         let ItemKind::Page(page) = &view.item.kind else { return None };
         let geo = view.geo;
         let painter = paint.painter;
-        card(painter, geo, color(view.item.style.fill, 1.0));
+        card(painter, geo, view.fill());
         let cover_height = match &page.cover {
             Some(asset) => paint_cover(paint, geo, asset),
             None => 0.0,
@@ -63,20 +67,21 @@ impl Card for PageCard {
         if !geo.shows_text(META_FONT) {
             return None;
         }
-        let look = PageLook { fonts: paint.fonts, text_color: view.text_color(), top: cover_height };
-        // Text laid out unrotated can't follow a rotated card; a rotated page shows its icon instead.
+        let look = PageLook {
+            fonts: paint.fonts,
+            text_color: view.text_color(),
+            meta_color: view.meta_color(),
+            top: cover_height,
+        };
+        let words = card_text::word_count(painter.ctx(), &page.content);
+        paint_header(painter, geo, page, &look, &word_label(words));
+        // Text laid out unrotated can't follow a rotated card; a rotated page shows its header only.
         let can_preview = page.shows_preview && geo.rotation == 0.0 && geo.shows_text(PREVIEW_FONT);
         if can_preview {
             let context = RichContext::for_board(painter.ctx(), paint.ws, paint.board);
             let preview_look = preview_look(&context, view.item);
             paint_preview(painter, geo, page, &look, preview_look);
-        } else {
-            paint_compact(painter, geo, page, &look);
         }
-        let words = card_text::word_count(painter.ctx(), &page.content);
-        let meta = Line { text: &word_label(words), font: paint.fonts.regular(META_FONT), color: MUTED };
-        let meta_mid = vec2(PAD, geo.size.y - META_ROW_HEIGHT * 0.5);
-        geo.line_mid(painter, meta, meta_mid, geo.size.x - PAD * 2.0, Anchor::Start);
         None
     }
 
@@ -150,25 +155,24 @@ pub fn word_label(words: usize) -> String {
 struct PageLook<'a> {
     fonts: &'a Fonts,
     text_color: Color32,
+    meta_color: Color32,
     /// Where the text area starts (below the cover), world units.
     top: f32,
 }
 
-/// Icon, then the title under it (DR5.3.1). With a cover, the icon sits left of the title instead.
-fn paint_compact(painter: &Painter, geo: &Geo, page: &Page, look: &PageLook<'_>) {
-    let title_width = geo.size.x - PAD * 2.0;
+/// The icon on its accent tile, with the title and the word count right of it (DR5.3.1).
+fn paint_header(painter: &Painter, geo: &Geo, page: &Page, look: &PageLook<'_>, words: &str) {
+    let top = look.top + PAD;
+    let tile_min = vec2(PAD, top);
+    let corners = radius(f32::from(theme::RADIUS_MD) * geo.scale);
+    geo.fill(painter, tile_min, Vec2::splat(ICON_TILE), corners, theme::accent_subtle());
+    paint_icon(painter, geo, page, tile_min + Vec2::splat(ICON_TILE * 0.5), ICON_SIZE);
+    let text_left = PAD + ICON_TILE + ICON_GAP;
+    let text_width = geo.size.x - text_left - PAD;
     let title = Line { text: title_of(page), font: look.fonts.strong(TITLE_FONT), color: look.text_color };
-    if look.top > 0.0 {
-        let row_mid = look.top + PAD + TITLE_FONT * 0.5;
-        paint_icon(painter, geo, page, vec2(PAD + META_FONT * 0.5, row_mid), META_FONT + 4.0);
-        let x = PAD + META_FONT + 12.0;
-        geo.line_mid(painter, title, vec2(x, row_mid), title_width - (x - PAD), Anchor::Start);
-        return;
-    }
-    let icon_center = vec2(PAD + ICON_SIZE * 0.5, PAD + ICON_SIZE * 0.5);
-    paint_icon(painter, geo, page, icon_center, ICON_SIZE);
-    let title_mid = PAD + ICON_SIZE + ICON_GAP + TITLE_FONT * 0.5;
-    geo.line_mid(painter, title, vec2(PAD, title_mid), title_width, Anchor::Start);
+    geo.line_mid(painter, title, vec2(text_left, top + TITLE_MID), text_width, Anchor::Start);
+    let meta = Line { text: words, font: look.fonts.regular(META_FONT), color: look.meta_color };
+    geo.line_mid(painter, meta, vec2(text_left, top + META_MID), text_width, Anchor::Start);
 }
 
 /// The preview text's look, from the card's style: the same rules as a note's text (readable on the card's fill,
@@ -183,14 +187,11 @@ fn preview_look(context: &RichContext, item: &Item) -> RichLook {
     rich_card::look(context, &style)
 }
 
-/// Title on top, then the first lines of the text, cut at the word count row (DR5.3.2).
+/// The first lines of the text under the header, cut at the card's bottom padding (DR5.3.2).
 fn paint_preview(painter: &Painter, geo: &Geo, page: &Page, look: &PageLook<'_>, preview_look: RichLook) {
     let width = geo.size.x - PAD * 2.0;
-    let title_mid = look.top + PAD + TITLE_FONT * 0.5;
-    let title = Line { text: title_of(page), font: look.fonts.strong(TITLE_FONT), color: look.text_color };
-    geo.line_mid(painter, title, vec2(PAD, title_mid), width, Anchor::Start);
-    let text_top = look.top + PAD + TITLE_FONT + PREVIEW_GAP;
-    let text_bottom = geo.size.y - META_ROW_HEIGHT;
+    let text_top = look.top + PAD + ICON_TILE + PREVIEW_GAP;
+    let text_bottom = geo.size.y - PAD;
     if text_bottom <= text_top || page.content.trim().is_empty() {
         return;
     }
@@ -212,14 +213,14 @@ fn paint_icon(painter: &Painter, geo: &Geo, page: &Page, center: Vec2, size: f32
         CardIcon::Library { name } => Icon::ALL.iter().copied().find(|icon| icon.slug() == name),
         CardIcon::Initials { text } => {
             let font = egui::FontId::proportional(size * 0.6);
-            let letters = Line { text, font, color: theme::text_secondary() };
+            let letters = Line { text, font, color: theme::accent_text() };
             geo.line_mid(painter, letters, center - vec2(size * 0.5, 0.0), size, Anchor::Start);
             return;
         }
         // ponytail: an image icon shows the document icon on the card; draw the image once boards draw theirs.
         CardIcon::Auto | CardIcon::Image { .. } => None,
     };
-    geo.icon(painter, icon.unwrap_or(Icon::FileText), center, size, theme::text_secondary());
+    geo.icon(painter, icon.unwrap_or(Icon::FileText), center, size, theme::accent_text());
 }
 
 /// Paints the cover across the top of the card and returns its height (world units).
@@ -238,9 +239,9 @@ fn paint_cover(paint: &mut CardPaint<'_>, geo: &Geo, asset: &str) -> f32 {
         }
         MediaFrame::Loading => {
             paint.is_loading = true;
-            geo.fill(paint.painter, Vec2::ZERO, area, corners, paint.skeleton);
+            geo.fill(paint.painter, Vec2::ZERO, area, corners, skeleton());
         }
-        MediaFrame::Failed(_) => geo.fill(paint.painter, Vec2::ZERO, area, corners, SKELETON),
+        MediaFrame::Failed(_) => geo.fill(paint.painter, Vec2::ZERO, area, corners, skeleton()),
     }
     height
 }

@@ -13,7 +13,7 @@ use super::{Card, CardPaint, CardView, DoubleClick, PartEdit};
 use crate::app::FrankApp;
 use crate::canvas::create::create_item;
 use crate::canvas::menu::AddEntry;
-use crate::canvas::paint::{Anchor, CARD_RADIUS, Fonts, Geo, Line, MUTED, START_BG, card};
+use crate::canvas::paint::{Anchor, CARD_RADIUS, Fonts, Geo, Line, card, success_fill, success_text};
 use crate::canvas::rich_card::{self, MEASURE_SCALE, RichContext, TextStyle};
 use crate::canvas::{Field, Part, emit};
 use crate::icons::Icon;
@@ -21,7 +21,7 @@ use crate::richtext::cache;
 use crate::richtext::editor::RichEditor;
 use crate::richtext::layout::{LayoutParams, RichLayout};
 use crate::richtext::look::{RichLook, Weight};
-use crate::theme::{self, color};
+use crate::theme;
 use eframe::egui::{self, Color32, Key, Modifiers, Painter, Rect, Vec2, vec2};
 use fc_core::author::unix_ms_now;
 use fc_core::ids::CommentId;
@@ -55,6 +55,9 @@ const MESSAGE_FONT: f32 = 13.0;
 /// Space between two messages (world units).
 const MESSAGE_GAP: f32 = 12.0;
 const REPLY_ROW_HEIGHT: f32 = 36.0;
+/// The reply box sits this far inside its row, and its text this far inside the box (world units).
+const REPLY_FIELD_INSET: f32 = 2.0;
+const REPLY_TEXT_INSET: f32 = 8.0;
 const REPLY_FONT: f32 = 13.0;
 /// Resolved chip in the header (world units).
 const CHIP_HEIGHT: f32 = 20.0;
@@ -85,7 +88,7 @@ impl Card for CommentCard {
         let ItemKind::Comment(thread) = &view.item.kind else { return None };
         let geo = view.geo;
         let painter = paint.painter;
-        card(painter, geo, color(view.item.style.fill, 1.0));
+        card(painter, geo, view.fill());
         if !geo.shows_text(MESSAGE_FONT) {
             return None;
         }
@@ -417,7 +420,8 @@ fn editor_area(layout: &ThreadLayout, target: EditTarget, card_width: f32) -> Re
         return Rect::from_min_size(egui::pos2(TEXT_X, row.text_top), vec2(text_width, row.bottom() - row.text_top));
     }
     let top = layout.reply_top.unwrap_or(HEADER_HEIGHT) + (REPLY_ROW_HEIGHT - REPLY_FONT) * 0.5;
-    Rect::from_min_size(egui::pos2(PAD, top), vec2(card_width - PAD * 2.0, REPLY_FONT))
+    let inset = PAD + REPLY_TEXT_INSET;
+    Rect::from_min_size(egui::pos2(inset, top), vec2(card_width - inset * 2.0, REPLY_FONT))
 }
 
 fn snapped_height(height: f32) -> f32 {
@@ -450,18 +454,21 @@ fn paint_header(painter: &Painter, geo: &Geo, thread: &CommentThread, look: &Thr
     if thread.is_resolved {
         paint_resolved_chip(painter, geo, look.fonts, mid);
     }
+    // The hairline under the header (`CommentThread`), across the whole card.
+    let hairline = vec2(geo.size.x, 1.0 / geo.scale);
+    geo.fill(painter, vec2(0.0, HEADER_HEIGHT - hairline.y), hairline, egui::CornerRadius::ZERO, theme::border_subtle());
 }
 
 /// "Resolved" in green at the right of the header (green = state, as v3's state pills).
 fn paint_resolved_chip(painter: &Painter, geo: &Geo, fonts: &Fonts, mid: f32) {
     let text = "Resolved";
-    let galley = geo.galley(painter, text, fonts.strong(CHIP_FONT), theme::success(), geo.size.x);
+    let galley = geo.galley(painter, text, fonts.strong(CHIP_FONT), success_text(), geo.size.x);
     let width = galley.size().x / geo.scale + CHIP_PAD * 2.0 + CHIP_FONT + 4.0;
     let min = vec2(geo.size.x - PAD - width, mid - CHIP_HEIGHT * 0.5);
     let corners = crate::canvas::paint::radius(CHIP_HEIGHT * 0.5 * geo.scale);
-    geo.fill(painter, min, vec2(width, CHIP_HEIGHT), corners, START_BG);
-    geo.icon(painter, Icon::CheckCircle, vec2(min.x + CHIP_PAD + CHIP_FONT * 0.5, mid), CHIP_FONT + 2.0, theme::success());
-    let line = Line { text, font: fonts.strong(CHIP_FONT), color: theme::success() };
+    geo.fill(painter, min, vec2(width, CHIP_HEIGHT), corners, success_fill());
+    geo.icon(painter, Icon::CheckCircle, vec2(min.x + CHIP_PAD + CHIP_FONT * 0.5, mid), CHIP_FONT + 2.0, success_text());
+    let line = Line { text, font: fonts.strong(CHIP_FONT), color: success_text() };
     geo.line_mid(painter, line, vec2(min.x + CHIP_PAD + CHIP_FONT + 4.0, mid), width, Anchor::Start);
 }
 
@@ -481,7 +488,7 @@ fn paint_messages(
         let when = when_label(message.posted.at_ms, look.now_ms);
         let edited = if message.edited_at_ms.is_some() { " · edited" } else { "" };
         let header = format!("{name} · {when}{edited}");
-        let line = Line { text: &header, font: look.fonts.strong(NAME_FONT), color: MUTED };
+        let line = Line { text: &header, font: look.fonts.strong(NAME_FONT), color: theme::text_secondary() };
         let name_mid = row.top + NAME_ROW_HEIGHT * 0.5;
         geo.line_mid(painter, line, vec2(TEXT_X, name_mid), geo.size.x - TEXT_X - PAD, Anchor::Start);
         // Rich text is laid out unrotated; a rotated thread shows its messages' names only.
@@ -506,11 +513,15 @@ fn paint_avatar(painter: &Painter, geo: &Geo, fonts: &Fonts, name: &str, top: f3
     geo.line_mid(painter, line, vec2(center.x - width * 0.5, center.y), AVATAR_SIZE, Anchor::Start);
 }
 
-/// A hairline and "Reply…", where a double-click starts typing.
+/// "Reply…" in a field-coloured box (`CommentThread` reply), where a double-click starts typing.
 fn paint_reply_row(painter: &Painter, geo: &Geo, top: f32, fonts: &Fonts) {
-    geo.fill(painter, vec2(PAD, top), vec2(geo.size.x - PAD * 2.0, 1.0), egui::CornerRadius::ZERO, theme::border());
-    let line = Line { text: "Reply…", font: fonts.regular(REPLY_FONT), color: MUTED };
-    geo.line_mid(painter, line, vec2(PAD, top + REPLY_ROW_HEIGHT * 0.5), geo.size.x - PAD * 2.0, Anchor::Start);
+    let field_min = vec2(PAD, top + REPLY_FIELD_INSET);
+    let field = vec2(geo.size.x - PAD * 2.0, REPLY_ROW_HEIGHT - REPLY_FIELD_INSET * 2.0);
+    let corners = crate::canvas::paint::radius(f32::from(theme::RADIUS_MD) * geo.scale);
+    geo.fill(painter, field_min, field, corners, theme::bg_input());
+    let line = Line { text: "Reply…", font: fonts.regular(REPLY_FONT), color: theme::text_secondary() };
+    let text_x = PAD + REPLY_TEXT_INSET;
+    geo.line_mid(painter, line, vec2(text_x, top + REPLY_ROW_HEIGHT * 0.5), field.x - REPLY_TEXT_INSET * 2.0, Anchor::Start);
 }
 
 /// "You via kiro" style names, for the inspector (no people list there).

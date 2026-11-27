@@ -6,11 +6,11 @@
 use super::web::{self, Picture, PictureState};
 use super::{Card, CardPaint, CardView, DoubleClick};
 use crate::canvas::menu::AddEntry;
-use crate::canvas::paint::{CARD_RADIUS, Geo, MUTED, SKELETON, card, radius, radius_top};
+use crate::canvas::paint::{card_surface, CARD_RADIUS, Geo, card, radius, radius_top, skeleton};
 use crate::icons::Icon;
 use crate::theme;
 use crate::web::{Purpose, WebRequest};
-use eframe::egui::{self, Color32, Vec2, vec2};
+use eframe::egui::{self, Vec2, vec2};
 use fc_core::kinds::map::MapUpdate;
 use fc_core::kinds::{GeoPoint, MapCommand, Place};
 use fc_core::{BoardId, Command, Item, ItemKind, V2, v2};
@@ -31,7 +31,7 @@ const ADDRESS_ROWS: usize = 2;
 const TEXT_GAP: f32 = 4.0;
 /// Height / width of the map picture: the 512 × 320 view fc-net makes.
 const MAP_RATIO: f32 = fc_net::tiles::VIEW_HEIGHT_PX as f32 / fc_net::tiles::VIEW_WIDTH_PX as f32;
-/// The pin in the middle of the map, on a white disc (world units).
+/// The pin in the middle of the map, on a red disc (world units).
 const PIN_DISC: f32 = 28.0;
 const PIN_ICON: f32 = 20.0;
 /// The map icon of a map without a picture (world units).
@@ -40,6 +40,7 @@ const EMPTY_ICON: f32 = 28.0;
 const CREDIT_FONT: f32 = 9.0;
 const CREDIT_PAD: f32 = 4.0;
 const CREDIT_INSET: f32 = 6.0;
+const CREDIT_PILL_OPACITY: f32 = 0.86;
 /// Coordinates step of the inspector's drag fields, in degrees (about 10 m).
 const COORDINATE_STEP: f64 = 0.0001;
 
@@ -52,7 +53,7 @@ impl Card for MapCard {
         let size = view.transform.size;
         let is_fetching = paint.fetching.contains(&(paint.board, view.item.id));
         let is_hovered = paint.hovered == Some(view.item.id);
-        card(paint.painter, geo, Color32::WHITE);
+        card(paint.painter, geo, card_surface());
         let picture_size = vec2(size.x, size.x * MAP_RATIO);
         paint_map(paint, geo, place, picture_size, is_fetching, is_hovered);
         if !geo.shows_text(COORDINATES_FONT) {
@@ -140,21 +141,31 @@ fn paint_map(paint: &mut CardPaint<'_>, geo: &Geo, place: &Place, size: Vec2, is
             paint_credit(paint, geo, size);
         }
         PictureState::Loading => {
-            geo.fill(painter, Vec2::ZERO, size, corners, paint.skeleton);
+            geo.fill(painter, Vec2::ZERO, size, corners, skeleton());
             paint.is_loading = true;
         }
         PictureState::Failed => {
-            geo.fill(painter, Vec2::ZERO, size, corners, SKELETON);
-            geo.icon(painter, Icon::MapTrifold, size * 0.5, EMPTY_ICON, MUTED);
+            // E-03: the place stays readable under it; the picture area says the map didn't come.
+            geo.fill(painter, Vec2::ZERO, size, corners, skeleton());
+            let shows_message = geo.shows_text(ADDRESS_FONT);
+            let icon_lift = if shows_message { EMPTY_ICON * 0.4 } else { 0.0 };
+            geo.icon(painter, Icon::MapTrifold, size * 0.5 - vec2(0.0, icon_lift), EMPTY_ICON, theme::icon_secondary());
+            if shows_message {
+                let font = paint.fonts.regular(ADDRESS_FONT);
+                let notice = web::wrapped(painter, geo, "Map picture unavailable", font, theme::text_secondary(), size.x, 1);
+                let notice_size = notice.size() / geo.scale;
+                let min = vec2((size.x - notice_size.x) * 0.5, size.y * 0.5 + EMPTY_ICON * 0.3);
+                web::paint_galley(painter, geo, notice, min);
+            }
         }
     }
 }
 
-/// A red pin on a white disc. Red marks the place, as on every map (content colour, not chrome).
+/// A white pin on a red disc (`Card/Map`). Red marks the place, as on every map (content colour, not chrome).
 fn paint_pin(painter: &egui::Painter, geo: &Geo, center: Vec2) {
     let disc = Vec2::splat(PIN_DISC);
-    geo.fill(painter, center - disc * 0.5, disc, radius(PIN_DISC * 0.5 * geo.scale), Color32::WHITE);
-    geo.icon(painter, Icon::MapPin, center, PIN_ICON, theme::danger());
+    geo.fill(painter, center - disc * 0.5, disc, radius(PIN_DISC * 0.5 * geo.scale), theme::LIGHT.danger);
+    geo.icon(painter, Icon::MapPin, center, PIN_ICON, theme::LIGHT.text_on_accent);
 }
 
 /// "© OpenStreetMap" on a white pill in the picture's bottom-right corner (the tile licence asks for it).
@@ -164,11 +175,13 @@ fn paint_credit(paint: &CardPaint<'_>, geo: &Geo, picture: Vec2) {
     }
     let painter = paint.painter;
     let font = paint.fonts.regular(CREDIT_FONT);
-    let galley = web::wrapped(painter, geo, fc_net::tiles::ATTRIBUTION, font, MUTED, picture.x, 1);
+    // The pill sits on the map picture, so it keeps the light theme's colours in both themes.
+    let ink = theme::LIGHT.text_secondary;
+    let galley = web::wrapped(painter, geo, fc_net::tiles::ATTRIBUTION, font, ink, picture.x, 1);
     let text = galley.size() / geo.scale;
     let pill = text + Vec2::splat(CREDIT_PAD * 2.0) * vec2(1.0, 0.5);
     let min = picture - pill - Vec2::splat(CREDIT_INSET);
-    let background = Color32::from_white_alpha(220);
+    let background = theme::LIGHT.bg_panel.gamma_multiply(CREDIT_PILL_OPACITY);
     geo.fill(painter, min, pill, radius(pill.y * 0.5 * geo.scale), background);
     web::paint_galley(painter, geo, galley, min + vec2(CREDIT_PAD, CREDIT_PAD * 0.5));
 }
@@ -185,7 +198,7 @@ fn paint_text(paint: &CardPaint<'_>, geo: &Geo, place: &Place, top: f32) -> f32 
     y += name_height;
     let font = paint.fonts.regular(ADDRESS_FONT);
     if !place.address.is_empty() {
-        let address = web::wrapped(painter, geo, &place.address, font, MUTED, width, ADDRESS_ROWS);
+        let address = web::wrapped(painter, geo, &place.address, font, theme::text_secondary(), width, ADDRESS_ROWS);
         y += TEXT_GAP;
         let address_height = web::height_of(&address, geo);
         web::paint_galley(painter, geo, address, vec2(PAD, y));
@@ -193,7 +206,7 @@ fn paint_text(paint: &CardPaint<'_>, geo: &Geo, place: &Place, top: f32) -> f32 
     }
     if let Some(location) = place.location {
         let font = paint.fonts.regular(COORDINATES_FONT);
-        let coordinates = web::wrapped(painter, geo, &location.shown(), font, MUTED, width, 1);
+        let coordinates = web::wrapped(painter, geo, &location.shown(), font, theme::text_secondary(), width, 1);
         y += TEXT_GAP;
         let coordinates_height = web::height_of(&coordinates, geo);
         web::paint_galley(painter, geo, coordinates, vec2(PAD, y));

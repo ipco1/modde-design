@@ -8,10 +8,11 @@
 use super::media::{Picture, PictureBox, Playback, paint_picture};
 use super::{Card, CardPaint, CardView, DoubleClick};
 use crate::canvas::menu::AddEntry;
-use crate::canvas::paint::{Anchor, CARD_RADIUS, Geo, Line, card, card_shadow, radius};
+use crate::canvas::paint::{Anchor, CARD_RADIUS, Geo, Line, card, card_shadow, card_surface, on_scrim, radius, scrim};
+use crate::theme;
 use crate::icons::Icon;
 use crate::image_viewer::{self, Target, ViewerRequest};
-use eframe::egui::{self, Color32, Vec2, vec2};
+use eframe::egui::{self, Vec2, vec2};
 use fc_core::kinds::image::shown_aspect;
 use fc_core::kinds::{ImageStackSplit, StackImage};
 use fc_core::{BoardId, Command, Item, ItemKind, V2, v2};
@@ -49,7 +50,7 @@ impl Card for ImageStackCard {
         for sheet in (1..=SHEETS).rev() {
             let offset = SHEET_OFFSET * sheet as f32;
             let sheet_geo = sub_geo(geo, vec2(offset, fan - offset), geo.size - Vec2::splat(fan));
-            card(paint.painter, &sheet_geo, Color32::WHITE);
+            card(paint.painter, &sheet_geo, card_surface());
         }
         let top_geo = sub_geo(geo, vec2(0.0, fan), geo.size - Vec2::splat(fan));
         card_shadow(paint.painter, &top_geo, CARD_RADIUS);
@@ -93,19 +94,19 @@ fn sub_geo(geo: &Geo, min: Vec2, size: Vec2) -> Geo {
     Geo { center: geo.at(min + size * 0.5), size, ..*geo }
 }
 
-/// A dark pill with the stack icon and the number of images.
+/// A dark tag with the stack icon and the number of images (`Card/ImageStack`).
 fn count_badge(paint: &CardPaint<'_>, geo: &Geo, count: usize) {
     let painter = paint.painter;
     let text = count.to_string();
     let font = paint.fonts.strong(BADGE_FONT);
-    let galley = geo.galley(painter, &text, font.clone(), Color32::WHITE, geo.size.x);
+    let galley = geo.galley(painter, &text, font.clone(), on_scrim(), geo.size.x);
     let width = BADGE_PAD * 2.0 + BADGE_ICON + BADGE_GAP + galley.size().x / geo.scale;
     let min = vec2(geo.size.x - BADGE_INSET - width, geo.size.y - BADGE_INSET - BADGE_HEIGHT);
-    let background = Color32::from_black_alpha(160);
-    geo.fill(painter, min, vec2(width, BADGE_HEIGHT), radius(BADGE_HEIGHT * 0.5 * geo.scale), background);
+    let corners = radius(f32::from(theme::RADIUS_SM) * geo.scale);
+    geo.fill(painter, min, vec2(width, BADGE_HEIGHT), corners, scrim());
     let middle = min.y + BADGE_HEIGHT * 0.5;
-    geo.icon(painter, Icon::Stack, vec2(min.x + BADGE_PAD + BADGE_ICON * 0.5, middle), BADGE_ICON, Color32::WHITE);
-    let line = Line { text: &text, font, color: Color32::WHITE };
+    geo.icon(painter, Icon::Stack, vec2(min.x + BADGE_PAD + BADGE_ICON * 0.5, middle), BADGE_ICON, on_scrim());
+    let line = Line { text: &text, font, color: on_scrim() };
     let at = vec2(min.x + BADGE_PAD + BADGE_ICON + BADGE_GAP, middle);
     geo.line_mid(painter, line, at, width, Anchor::Start);
 }

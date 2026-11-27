@@ -9,11 +9,11 @@
 use super::{Card, CardPaint, CardView, DoubleClick};
 use crate::app::FrankApp;
 use crate::canvas::menu::AddEntry;
-use crate::canvas::paint::{Anchor, CARD_RADIUS, Geo, Line, MUTED, card, radius};
+use crate::canvas::paint::{card_surface, Anchor, CARD_RADIUS, Geo, Line, card, radius, skeleton};
 use crate::icons::Icon;
 use crate::swatch_font::fonts::{self, Face, UploadTarget};
 use crate::theme;
-use eframe::egui::{self, Color32, FontFamily, FontId, epaint, vec2};
+use eframe::egui::{self, FontFamily, FontId, epaint, vec2};
 use fc_core::command::Command;
 use fc_core::ids::FontId as ProjectFontId;
 use fc_core::kinds::FontCommand;
@@ -55,7 +55,7 @@ impl Card for FontCard {
         let geo = view.geo;
         let font = paint.ws.font(sample.font);
         let weights = shown_weights(sample, font);
-        card(paint.painter, geo, Color32::WHITE);
+        card(paint.painter, geo, card_surface());
         if geo.shows_text(META_FONT) {
             paint_header(paint, geo, font);
             match font {
@@ -143,7 +143,7 @@ fn paint_header(paint: &CardPaint<'_>, geo: &Geo, font: Option<&ProjectFont>) {
     let middle = PAD + HEADER_ROW * 0.5;
     let family = font.map_or("Missing font", |font| font.family.as_str());
     let source = font.map_or("", |font| source_label(&font.source));
-    let meta = Line { text: source, font: paint.fonts.regular(META_FONT), color: MUTED };
+    let meta = Line { text: source, font: paint.fonts.regular(META_FONT), color: theme::text_secondary() };
     let meta_width = geo.line_mid(painter, meta, vec2(geo.size.x - PAD, middle), width * 0.5, Anchor::End);
     let name = Line { text: family, font: paint.fonts.strong(NAME_FONT), color: theme::text_primary() };
     geo.line_mid(painter, name, vec2(PAD, middle), width - meta_width - PAD, Anchor::Start);
@@ -151,7 +151,7 @@ fn paint_header(paint: &CardPaint<'_>, geo: &Geo, font: Option<&ProjectFont>) {
 
 fn paint_missing_font(paint: &CardPaint<'_>, geo: &Geo) {
     let text = "This font was removed from the project.";
-    let line = Line { text, font: paint.fonts.regular(META_FONT), color: MUTED };
+    let line = Line { text, font: paint.fonts.regular(META_FONT), color: theme::text_secondary() };
     let middle = PAD + HEADER_ROW + LABEL_ROW * 0.5;
     geo.line_mid(paint.painter, line, vec2(PAD, middle), geo.size.x - PAD * 2.0, Anchor::Start);
 }
@@ -183,7 +183,7 @@ fn paint_weights(paint: &mut CardPaint<'_>, geo: &Geo, font: &ProjectFont, text:
         // Small on screen: the label only, and no face is loaded for it.
         let face = if shows_sample { shown_face(paint, font, *weight) } else { ShownFace::Loading };
         let label = weight_label(*weight, &face);
-        let label_line = Line { text: &label, font: paint.fonts.regular(META_FONT), color: MUTED };
+        let label_line = Line { text: &label, font: paint.fonts.regular(META_FONT), color: theme::text_secondary() };
         geo.line_mid(paint.painter, label_line, vec2(PAD, top + LABEL_ROW * 0.5), width, Anchor::Start);
         if !shows_sample {
             continue;
@@ -196,7 +196,7 @@ fn paint_weights(paint: &mut CardPaint<'_>, geo: &Geo, font: &ProjectFont, text:
             ShownFace::Loading => {
                 let bar_height = SAMPLE_ROW * SKELETON_SHARE;
                 let min = vec2(PAD, sample_middle - bar_height * 0.5);
-                geo.fill(paint.painter, min, vec2(width, bar_height), radius(4.0 * geo.scale), paint.skeleton);
+                geo.fill(paint.painter, min, vec2(width, bar_height), radius(4.0 * geo.scale), skeleton());
                 paint.is_loading = true;
             }
             ShownFace::Missing(_) => {

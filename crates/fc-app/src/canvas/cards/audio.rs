@@ -2,17 +2,18 @@
 //! double-click plays or pauses it; the controls under the selected card seek and set the loop region
 //! (`canvas/media_controls.rs`). The sound is the card's file in `assets/` or its streaming link, played by
 //! `media::audio`.
-// ponytail: v3 has no audio card; this look (cover tile with a play disc, a thin progress bar) is invented.
+// The look follows `Card/Audio` in `04 · Componentes Draft` (cover, title, an accent play button and the progress).
+// ponytail: the pen draws a waveform; the card has no waveform data yet, so it shows a progress bar in its place.
 
 use super::web::{self, Picture, PictureState};
 use super::{Card, CardPaint, CardView, DoubleClick};
 use crate::app::FrankApp;
 use crate::canvas::menu::AddEntry;
-use crate::canvas::paint::{Anchor, CARD_RADIUS, Geo, Line, MUTED, SKELETON, card, radius};
+use crate::canvas::paint::{card_surface, Anchor, CARD_RADIUS, Geo, Line, card, radius, skeleton};
 use crate::icons::Icon;
 use crate::media::audio::AudioSource;
 use crate::theme;
-use eframe::egui::{self, Color32, Vec2, vec2};
+use eframe::egui::{self, Vec2, vec2};
 use fc_core::kinds::audio::{Audio, AudioUpdate, LoopRegion};
 use fc_core::kinds::AudioCommand;
 use fc_core::{BoardId, Command, Id, Item, ItemKind, V2};
@@ -27,11 +28,13 @@ pub const ADD: &[AddEntry] = &[AddEntry {
 
 const PAD: f32 = 12.0;
 /// The cover's side and corner radius (world units).
-const COVER_RADIUS: f32 = 8.0;
+const COVER_RADIUS: f32 = theme::RADIUS_MD as f32;
 const COVER_ICON: f32 = 28.0;
 /// Play disc on the cover (world units).
-const PLAY_DISC: f32 = 32.0;
-const PLAY_ICON: f32 = 16.0;
+const PLAY_DISC: f32 = 24.0;
+const PLAY_ICON: f32 = 12.0;
+/// Space between the play button and the progress bar (world units).
+const PLAY_GAP: f32 = 8.0;
 /// Space between the cover and the text (world units).
 const TEXT_GAP: f32 = 12.0;
 const TITLE_FONT: f32 = 13.0;
@@ -48,7 +51,7 @@ impl Card for AudioCard {
     fn paint(&self, paint: &mut CardPaint<'_>, view: &CardView<'_>) -> Option<V2> {
         let ItemKind::Audio(audio) = &view.item.kind else { return None };
         let geo = view.geo;
-        card(paint.painter, geo, Color32::WHITE);
+        card(paint.painter, geo, card_surface());
         let key = (paint.board, view.item.id);
         let source = source_of(&paint.media.assets_dir, audio);
         let duration_ms = source.as_ref().and_then(|source| paint.media.audio.duration_ms(source));
@@ -61,12 +64,12 @@ impl Card for AudioCard {
         let is_hovered = paint.hovered == Some(view.item.id);
         let cover_side = (geo.size.y - PAD * 2.0).max(1.0);
         paint_cover(paint, geo, audio, cover_side, is_hovered);
-        paint_play_disc(paint, geo, cover_side, &state);
         let column = Column { left: PAD + cover_side + TEXT_GAP, top: PAD, height: cover_side };
         if geo.shows_text(TIME_FONT) {
             paint_text(paint, geo, view.item, audio, &state, &column);
         }
-        paint_progress(paint, geo, audio.loop_region, &state, &column);
+        let bar_left = paint_play_button(paint, geo, &state, &column);
+        paint_progress(paint, geo, audio.loop_region, &state, &Column { left: bar_left, ..column });
         None
     }
 
@@ -183,27 +186,26 @@ fn paint_cover(paint: &mut CardPaint<'_>, geo: &Geo, audio: &Audio, side: f32, i
     if matches!(state, PictureState::Shown) {
         return;
     }
-    let fill = if matches!(state, PictureState::Loading) { paint.skeleton } else { SKELETON };
-    geo.fill(paint.painter, min, size, corners, fill);
+    geo.fill(paint.painter, min, size, corners, skeleton());
     if !matches!(state, PictureState::Loading) {
-        geo.icon(paint.painter, Icon::MusicNotes, min + size * 0.5, COVER_ICON, MUTED);
+        geo.icon(paint.painter, Icon::MusicNotes, min + size * 0.5, COVER_ICON, theme::text_secondary());
     }
 }
 
 /// A dark disc with play or pause in the middle of the cover, while there is something to play.
-fn paint_play_disc(paint: &CardPaint<'_>, geo: &Geo, cover_side: f32, state: &PlayState) {
+/// The accent play / pause button at the start of the progress row. Returns where the progress bar starts.
+fn paint_play_button(paint: &CardPaint<'_>, geo: &Geo, state: &PlayState, column: &Column) -> f32 {
     if !state.has_sound {
-        return;
+        return column.left;
     }
-    let center = Vec2::splat(PAD + cover_side * 0.5);
+    let center = vec2(column.left + PLAY_DISC * 0.5, column.top + column.height - PLAY_DISC * 0.5);
     let disc = Vec2::splat(PLAY_DISC);
-    let disc_color = Color32::from_black_alpha(150);
-    geo.fill(paint.painter, center - disc * 0.5, disc, radius(PLAY_DISC * 0.5 * geo.scale), disc_color);
+    geo.fill(paint.painter, center - disc * 0.5, disc, radius(PLAY_DISC * 0.5 * geo.scale), theme::accent());
     let icon = if state.is_playing { Icon::Pause } else { Icon::Play };
-    geo.icon(paint.painter, icon, center, PLAY_ICON, Color32::WHITE);
+    geo.icon(paint.painter, icon, center, PLAY_ICON, theme::icon_on_accent());
+    column.left + PLAY_DISC + PLAY_GAP
 }
 
-/// The title, and "0:12 / 3:40 · Loop 0:02–0:05" under it.
 fn paint_text(paint: &CardPaint<'_>, geo: &Geo, item: &Item, audio: &Audio, state: &PlayState, column: &Column) {
     let painter = paint.painter;
     let width = geo.size.x - column.left - PAD;
@@ -211,7 +213,7 @@ fn paint_text(paint: &CardPaint<'_>, geo: &Geo, item: &Item, audio: &Audio, stat
     let title_line = Line { text: title, font: paint.fonts.strong(TITLE_FONT), color: theme::text_primary() };
     geo.line_mid(painter, title_line, vec2(column.left, column.top + TITLE_Y), width, Anchor::Start);
     let time = time_line(audio, state);
-    let time_line = Line { text: &time, font: paint.fonts.regular(TIME_FONT), color: MUTED };
+    let time_line = Line { text: &time, font: paint.fonts.regular(TIME_FONT), color: theme::text_secondary() };
     geo.line_mid(painter, time_line, vec2(column.left, column.top + TIME_Y), width, Anchor::Start);
 }
 
@@ -244,9 +246,10 @@ fn time_line(audio: &Audio, state: &PlayState) -> String {
 fn paint_progress(paint: &CardPaint<'_>, geo: &Geo, region: Option<LoopRegion>, state: &PlayState, column: &Column) {
     let painter = paint.painter;
     let width = (geo.size.x - column.left - PAD).max(1.0);
-    let top = column.top + column.height - BAR_HEIGHT;
+    // The bar sits on the play button's middle line.
+    let top = column.top + column.height - (PLAY_DISC + BAR_HEIGHT) * 0.5;
     let corners = radius(BAR_HEIGHT * 0.5 * geo.scale);
-    geo.fill(painter, vec2(column.left, top), vec2(width, BAR_HEIGHT), corners, SKELETON);
+    geo.fill(painter, vec2(column.left, top), vec2(width, BAR_HEIGHT), corners, skeleton());
     let Some(duration_ms) = state.duration_ms.filter(|duration_ms| *duration_ms > 0) else { return };
     let fraction = |ms: u64| (ms as f32 / duration_ms as f32).clamp(0.0, 1.0);
     if let Some(region) = region {

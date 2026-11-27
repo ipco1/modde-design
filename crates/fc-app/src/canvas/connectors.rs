@@ -11,9 +11,10 @@
 use super::links;
 use super::{Drag, emit};
 use crate::app::FrankApp;
+use super::paint::knob_fill;
 use crate::theme::{self, vec};
 use crate::tool::Tool;
-use eframe::egui::{self, Color32, Painter, PointerButton, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
+use eframe::egui::{self, Painter, PointerButton, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
 use fc_core::link::route;
 use fc_core::link::{Anchor, Endpoint, LinkCommand, LinkEnd, LinkReconnect};
 use fc_core::{Command, Id, ItemKind, Transform, V2, command};
@@ -327,7 +328,7 @@ fn paint_side_handles(app: &FrankApp, painter: &Painter, rect: Rect, hover: Pos2
     let Some((item, transform)) = edge_item(app, hover, rect) else { return };
     for (_, handle) in side_handles(app, item, &transform, rect) {
         let is_hovered = handle.distance(hover) <= GRAB_DISTANCE;
-        let fill = if is_hovered { theme::accent() } else { Color32::WHITE };
+        let fill = if is_hovered { theme::accent() } else { knob_fill() };
         painter.circle(handle, HANDLE_RADIUS, fill, Stroke::new(1.5, theme::accent()));
     }
 }
@@ -359,13 +360,13 @@ fn paint_line_handles(app: &FrankApp, painter: &Painter, rect: Rect) {
     let cam = app.canvas.cam;
     let outline = Stroke::new(1.5, theme::accent());
     for at in &handles.add_bends {
-        painter.circle(cam.to_screen(rect, *at), ADD_BEND_RADIUS, Color32::WHITE, Stroke::new(1.0, theme::accent()));
+        painter.circle(cam.to_screen(rect, *at), ADD_BEND_RADIUS, knob_fill(), Stroke::new(1.0, theme::accent()));
     }
     for bend in &handles.bends {
         let square = Rect::from_center_size(*bend, Vec2::splat(BEND_HALF_SIDE * 2.0));
-        painter.rect(square, 1.0, Color32::WHITE, outline, StrokeKind::Middle);
+        painter.rect(square, 1.0, knob_fill(), outline, StrokeKind::Middle);
     }
     for end in [handles.start, handles.end] {
-        painter.circle(end, HANDLE_RADIUS, theme::bg_panel(), outline);
+        painter.circle(end, HANDLE_RADIUS, knob_fill(), outline);
     }
 }

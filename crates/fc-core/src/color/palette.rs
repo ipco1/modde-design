@@ -20,9 +20,10 @@ pub const MIN_TEXT_CONTRAST: f32 = 4.5;
 /// Light theme note background and text. Same values as the app's `theme::ISLAND` and `theme::TEXT`.
 pub const LIGHT_BACKGROUND: Rgba = Rgba::rgb(0xFF, 0xFF, 0xFF);
 pub const LIGHT_TEXT: Rgba = Rgba::rgb(0x18, 0x18, 0x1B);
-/// Dark theme note background and text. ponytail: zinc-900 / zinc-100, my call until the dark theme (DR13.5).
-pub const DARK_BACKGROUND: Rgba = Rgba::rgb(0x18, 0x18, 0x1B);
-pub const DARK_TEXT: Rgba = Rgba::rgb(0xF4, 0xF4, 0xF5);
+/// Dark theme background and text: the pen's dark `bg/canvas` and `text/primary` (`01 · Fundamentos`), so tints
+/// and readable text are worked out against the board the app paints.
+pub const DARK_BACKGROUND: Rgba = Rgba::rgb(0x1E, 0x1E, 0x1E);
+pub const DARK_TEXT: Rgba = Rgba::rgb(0xF5, 0xF5, 0xF5);
 const WHITE: Rgba = Rgba::rgb(0xFF, 0xFF, 0xFF);
 const BLACK: Rgba = Rgba::rgb(0x00, 0x00, 0x00);
 
@@ -110,7 +111,9 @@ use PaletteColor as P;
 use PaletteGroup::{Soft, Solid};
 
 /// The palette, in picker order. Solid light fills are Milanote's element colours (docs/research/milanote.md).
-/// ponytail: the dark fills and the seven soft tones are my call, until a design pass on the dark theme.
+/// The dark fills of the three neutrals are the pen's dark greys (white = `bg/panel`, paper = `card/pastel-1`,
+/// mist = `bg/elevated`), so a white note in dark mode is a card like every other one.
+/// ponytail: the other dark fills and the seven soft tones are my call, until a design pass on the dark theme.
 pub const PALETTE: [PaletteEntry; 19] = [
     entry(P::Blue, "blue", Solid, 0x4EBAFD, 0x1A6CA3),
     entry(P::Cobalt, "cobalt", Solid, 0x5882F8, 0x3355C4),
@@ -124,9 +127,9 @@ pub const PALETTE: [PaletteEntry; 19] = [
     entry(P::Brown, "brown", Solid, 0xCA896F, 0x7D4F3D),
     entry(P::Charcoal, "charcoal", Solid, 0x5F6672, 0x4A505A),
     entry(P::Grey, "grey", Solid, 0xBBBEC3, 0x6B6F77),
-    entry(P::White, "white", Soft, 0xFFFFFF, 0x27272A),
-    entry(P::Paper, "paper", Soft, 0xF7F7F8, 0x2E2E33),
-    entry(P::Mist, "mist", Soft, 0xE4E6E8, 0x3F3F46),
+    entry(P::White, "white", Soft, 0xFFFFFF, 0x2C2C2C),
+    entry(P::Paper, "paper", Soft, 0xF7F7F8, 0x333333),
+    entry(P::Mist, "mist", Soft, 0xE4E6E8, 0x383838),
     entry(P::Butter, "butter", Soft, 0xFFF4C2, 0x4A4220),
     entry(P::Mint, "mint", Soft, 0xDDF5E3, 0x1F3D2A),
     entry(P::Sky, "sky", Soft, 0xDCEEFF, 0x1E3550),

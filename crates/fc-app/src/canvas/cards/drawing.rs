@@ -5,7 +5,7 @@
 use super::{Card, CardPaint, CardView};
 use crate::canvas::ink::{self, InkPoint};
 use crate::canvas::menu::AddEntry;
-use crate::canvas::paint::{self, MUTED};
+use crate::canvas::paint::self;
 use crate::canvas::draw_mode;
 use crate::icons::Icon;
 use crate::theme;
@@ -99,12 +99,12 @@ impl Card for DrawingCard {
 /// A sketch's white card, its frame, and a hint while it is empty.
 fn paint_frame(painter: &Painter, view: &CardView<'_>, is_empty: bool) {
     let geo = view.geo;
-    paint::card(painter, geo, egui::Color32::WHITE);
+    paint::card(painter, geo, paint::card_surface());
     let radius = paint::radius(paint::CARD_RADIUS * geo.scale);
     let frame = epaint::RectShape::stroke(geo.full(), radius, Stroke::new(1.0, theme::border()), StrokeKind::Inside);
     painter.add(frame.with_angle(geo.rotation));
     if is_empty && geo.shows_text(SKETCH_HINT_FONT) {
         let font = FontId::proportional(SKETCH_HINT_FONT * geo.scale);
-        painter.text(geo.center, Align2::CENTER_CENTER, "Double-click to draw", font, MUTED);
+        painter.text(geo.center, Align2::CENTER_CENTER, "Double-click to draw", font, theme::text_secondary());
     }
 }

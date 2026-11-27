@@ -7,7 +7,7 @@ use super::cache::TableView;
 use super::display::{CellShow, Chip};
 use super::layout::{ADD_COLUMN_WIDTH, PADDING, ROW_HEIGHT, TableLayout};
 use crate::canvas::cards::{CardPaint, CardView};
-use crate::canvas::paint::{Anchor, Geo, Line, MUTED, card, radius};
+use crate::canvas::paint::{Anchor, Geo, Line, card, radius, card_surface, content_theme, flatten};
 use crate::canvas::rich_card::{self, RichContext, TextStyle};
 use crate::icons::Icon;
 use crate::richtext::cache as rich_cache;
@@ -17,7 +17,7 @@ use crate::theme;
 use eframe::egui::{Color32, Rect, Stroke, StrokeKind, Vec2, epaint, pos2, vec2};
 use fc_core::Rgba;
 use fc_core::color::ColorRef;
-use fc_core::color::palette::{self, Theme};
+use fc_core::color::palette;
 use fc_core::formula::column_letters;
 use fc_core::kinds::table::cell::MAX_RATING;
 use fc_core::kinds::{CellAlign, Table};
@@ -45,7 +45,6 @@ const CHIP_TINT: f32 = 0.6;
 const MIN_ROW_LINE_GAP_PX: f32 = 4.0;
 const HAIRLINE: f32 = 1.0;
 
-const WHITE: Rgba = Rgba::rgb(0xFF, 0xFF, 0xFF);
 
 /// How a card paints this frame.
 pub struct PaintState {
@@ -140,7 +139,7 @@ fn paint_title(paint: &CardPaint<'_>, geo: &Geo, table: &Table, layout: &TableLa
         return;
     }
     let line = match table.title.trim() {
-        "" => Line { text: "Untitled table", font: paint.fonts.strong(TITLE_FONT), color: MUTED },
+        "" => Line { text: "Untitled table", font: paint.fonts.strong(TITLE_FONT), color: theme::text_secondary() },
         title => Line { text: title, font: paint.fonts.strong(TITLE_FONT), color: theme::text_primary() },
     };
     let title = layout.title;
@@ -188,7 +187,7 @@ fn paint_headers(
         let Some(data) = table.columns.get(column) else { continue };
         let cell = layout.header_cell(column);
         let letters = column_letters(column);
-        let letter = Line { text: &letters, font: paint.fonts.regular(SMALL_FONT), color: MUTED };
+        let letter = Line { text: &letters, font: paint.fonts.regular(SMALL_FONT), color: theme::text_secondary() };
         let letter_at = vec2(cell.min.x + CELL_PAD, y);
         let letter_width = geo.line_mid(paint.painter, letter, letter_at, cell.width(), Anchor::Start);
         let name_x = cell.min.x + CELL_PAD + letter_width + CHIP_GAP;
@@ -203,18 +202,18 @@ fn paint_headers(
 fn paint_row_number(paint: &CardPaint<'_>, geo: &Geo, layout: &TableLayout, position: usize, row: usize) {
     let number_box = layout.row_number(position);
     let number = (row + 1).to_string();
-    let line = Line { text: &number, font: paint.fonts.regular(SMALL_FONT), color: MUTED };
+    let line = Line { text: &number, font: paint.fonts.regular(SMALL_FONT), color: theme::text_secondary() };
     let at = vec2(number_box.max.x - CELL_PAD, number_box.center().y);
     geo.line_mid(paint.painter, line, at, number_box.width(), Anchor::End);
 }
 
 fn paint_add_buttons(paint: &CardPaint<'_>, geo: &Geo, layout: &TableLayout) {
     let add_row = layout.add_row;
-    let line = Line { text: "+ Row", font: paint.fonts.regular(SMALL_FONT), color: MUTED };
+    let line = Line { text: "+ Row", font: paint.fonts.regular(SMALL_FONT), color: theme::text_secondary() };
     let at = vec2(add_row.min.x + CELL_PAD, add_row.center().y);
     geo.line_mid(paint.painter, line, at, add_row.width(), Anchor::Start);
     let add_column = layout.add_column;
-    geo.icon(paint.painter, Icon::Plus, add_column.center().to_vec2(), ICON_SIZE, MUTED);
+    geo.icon(paint.painter, Icon::Plus, add_column.center().to_vec2(), ICON_SIZE, theme::text_secondary());
 }
 
 impl CellPainter<'_> {
@@ -227,7 +226,7 @@ impl CellPainter<'_> {
             let (min, size) = (rect.min.to_vec2() + inset, rect.size() - inset);
             self.geo.fill(self.paint.painter, min, size, radius(0.0), theme::color(fill, 1.0));
         }
-        let background = fill.unwrap_or(WHITE);
+        let background = fill.unwrap_or_else(|| rgba(card_surface()));
         let show = table_view.cell(row, column);
         let align = cell_align(table, row, column, show);
         let text_color = theme::color(palette::readable(rgba(theme::text_primary()), background), 1.0);
@@ -256,7 +255,7 @@ impl CellPainter<'_> {
     }
 
     fn fill_of(&self, color: ColorRef) -> Rgba {
-        color.fill(Theme::Light, self.project_colors)
+        color.fill(content_theme(), self.project_colors)
     }
 
     /// One line in the cell, cut with "…".
@@ -324,7 +323,7 @@ impl CellPainter<'_> {
             let tick = [vec2(0.25, 0.52), vec2(0.43, 0.70), vec2(0.76, 0.32)]
                 .map(|fraction| geo.at(local.min.to_vec2() + fraction * CHECK_SIZE))
                 .to_vec();
-            let stroke = Stroke::new((1.5 * geo.scale).max(1.0), Color32::WHITE.gamma_multiply(geo.opacity));
+            let stroke = Stroke::new((1.5 * geo.scale).max(1.0), theme::icon_on_accent().gamma_multiply(geo.opacity));
             self.paint.painter.add(epaint::PathShape::line(tick, stroke));
             return;
         }
@@ -355,8 +354,8 @@ impl CellPainter<'_> {
                 return;
             }
             let fill = match chip.color {
-                Some(color) => palette::mix(self.fill_of(color), WHITE, CHIP_TINT),
-                None => rgba(theme::bg_hover()),
+                Some(color) => palette::mix(self.fill_of(color), rgba(card_surface()), CHIP_TINT),
+                None => rgba(flatten(theme::bg_hover(), card_surface())),
             };
             let text_color = theme::color(palette::readable(rgba(theme::text_primary()), fill), 1.0);
             let font = self.paint.fonts.regular(SMALL_FONT);

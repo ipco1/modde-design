@@ -5,14 +5,14 @@
 //! the dots skip cells (every 2nd, 4th, ...) so they never get closer than [`MIN_DOT_SPACING`] on screen.
 
 use super::camera::Camera;
-use super::paint::{cover_uv, lerp_color};
+use super::paint::{content_theme, cover_uv, flatten, lerp_color};
 use crate::app::FrankApp;
 use crate::media::MediaFrame;
 use crate::theme;
 use eframe::egui::{Color32, Mesh, Painter, Rect, Shape, Vec2, pos2};
 use fc_core::MediaKind;
 use fc_core::board_settings::{Background, Grid};
-use fc_core::color::palette::{Theme, text_on};
+use fc_core::color::palette::text_on;
 use std::sync::Arc;
 
 /// Closest two dots get on screen (points). Zoomed out, the grid shows every 2nd, 4th, ... cell instead.
@@ -50,7 +50,7 @@ pub fn paint(app: &mut FrankApp, painter: &Painter, rect: Rect) {
     let project_colors = &app.ws.project_info(app.current).colors;
     let base = match &settings.background {
         Background::Default | Background::Image { .. } => theme::bg_canvas(),
-        Background::Color { color } => theme::color(color.fill(Theme::Light, project_colors), 1.0),
+        Background::Color { color } => theme::color(color.fill(content_theme(), project_colors), 1.0),
     };
     painter.rect_filled(rect, 0.0, base);
     if let Background::Image { asset } = &settings.background {
@@ -58,7 +58,11 @@ pub fn paint(app: &mut FrankApp, painter: &Painter, rect: Rect) {
     }
     if settings.grid.is_shown {
         let cam = app.canvas.cam;
-        let color = dot_color(base);
+        let color = match &settings.background {
+            // The pen's `bg/canvas-dot` on the theme's own board.
+            Background::Default | Background::Image { .. } => flatten(theme::bg_canvas_dot(), base),
+            Background::Color { .. } => dot_color(base),
+        };
         let mesh = dots(&mut app.canvas.view.dots, &cam, rect, &settings.grid, color);
         painter.add(Shape::Mesh(mesh));
     }

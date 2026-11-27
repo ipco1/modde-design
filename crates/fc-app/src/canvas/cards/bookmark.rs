@@ -1,19 +1,20 @@
-//! The link card (DR5.4) and the web video card (DR5.8.1), as in v3's mood board: the preview picture on top,
-//! then the title, the description and the site with its icon. The height follows what it shows; the user sets
-//! the width. A double-click opens the link in the browser.
+//! The link card (DR5.4) and the web video card (DR5.8.1), as `Card/Link` in `04 · Componentes Draft`: the preview
+//! picture on top, then the site with its icon, the title and the description. The height follows what it shows;
+//! the user sets the width. A double-click opens the link in the browser.
 //!
-//! While the preview is being fetched (`CardPaint::fetching`) the picture area is a skeleton. A web video shows
-//! its thumbnail with a play disc.
+//! While the preview is being fetched (`CardPaint::fetching`) the card is a skeleton (E-02). A link whose preview
+//! came back empty shows the failed state (E-03): a warning line and the bare URL. A web video shows its thumbnail
+//! with a play disc.
 // ponytail: web videos can't play inside egui; the card shows the thumbnail and opens the browser.
 
 use super::web::{self, Picture, PictureState};
 use super::{Card, CardPaint, CardView, DoubleClick};
 use crate::canvas::menu::AddEntry;
-use crate::canvas::paint::{CARD_RADIUS, Fonts, Geo, MUTED, SKELETON, card, radius, radius_top};
+use crate::canvas::paint::{card_surface, CARD_RADIUS, Fonts, Geo, card, radius, radius_top, skeleton};
 use crate::icons::Icon;
 use crate::theme;
 use crate::web::{Purpose, WebRequest};
-use eframe::egui::{self, Color32, Vec2, vec2};
+use eframe::egui::{self, Vec2, vec2};
 use fc_core::kinds::{Bookmark, BookmarkCommand, bookmark::BookmarkUpdate};
 use fc_core::{BoardId, Command, Item, ItemKind, V2, v2};
 
@@ -26,14 +27,20 @@ pub const ADD: &[AddEntry] = &[AddEntry {
 
 /// Inner padding of the text area (world units).
 const PAD: f32 = 12.0;
-const TITLE_FONT: f32 = 13.0;
-const DESCRIPTION_FONT: f32 = 12.0;
-const SITE_FONT: f32 = 11.0;
+const TITLE_FONT: f32 = 14.0;
+const DESCRIPTION_FONT: f32 = 13.0;
+const SITE_FONT: f32 = 12.0;
 const TITLE_ROWS: usize = 2;
 const DESCRIPTION_ROWS: usize = 2;
-/// Space between the title and the description, and above the site row (world units).
+/// Space between the title and the description, and under the site row (world units).
 const TEXT_GAP: f32 = 4.0;
-const SITE_GAP: f32 = 8.0;
+const SITE_GAP: f32 = 6.0;
+/// Rows the bare URL of a failed preview takes.
+const URL_ROWS: usize = 3;
+/// Skeleton bars of a loading link: height, gap and widths as shares of the text width.
+const SKELETON_BAR: f32 = 10.0;
+const SKELETON_GAP: f32 = 8.0;
+const SKELETON_WIDTHS: [f32; 3] = [0.4, 1.0, 0.8];
 /// The site icon and the gap after it (world units).
 const SITE_ICON: f32 = 14.0;
 const SITE_ICON_GAP: f32 = 6.0;
@@ -57,7 +64,7 @@ impl Card for BookmarkCard {
         let size = view.transform.size;
         let is_fetching = paint.fetching.contains(&(paint.board, view.item.id));
         let is_hovered = paint.hovered == Some(view.item.id);
-        card(paint.painter, geo, Color32::WHITE);
+        card(paint.painter, geo, card_surface());
 
         let picture_height = picture_height(paint, bookmark, is_fetching, size.x);
         let shows_text = bookmark.shows_text || picture_height <= 0.0;
@@ -73,7 +80,11 @@ impl Card for BookmarkCard {
         if !geo.shows_text(SITE_FONT) {
             return None;
         }
-        let text_height = paint_text(paint, geo, bookmark, picture_height, is_hovered);
+        let text_height = match TextState::of(bookmark, is_fetching) {
+            TextState::Loading => paint_text_skeleton(paint, geo, picture_height),
+            TextState::Failed => paint_failed_text(paint, geo, bookmark, picture_height),
+            TextState::Preview => paint_text(paint, geo, bookmark, picture_height, is_hovered),
+        };
         resized(size, picture_height + text_height)
     }
 
@@ -187,31 +198,53 @@ fn paint_picture_area(
     match state {
         PictureState::Shown => {}
         PictureState::Loading => {
-            geo.fill(painter, Vec2::ZERO, area.size, area.corners, paint.skeleton);
+            geo.fill(painter, Vec2::ZERO, area.size, area.corners, skeleton());
             paint.is_loading = true;
         }
         PictureState::Failed => {
-            geo.fill(painter, Vec2::ZERO, area.size, area.corners, SKELETON);
+            geo.fill(painter, Vec2::ZERO, area.size, area.corners, skeleton());
             if bookmark.embed.is_none() {
-                geo.icon(painter, Icon::Link, area.size * 0.5, BROKEN_ICON, MUTED);
+                geo.icon(painter, Icon::Link, area.size * 0.5, BROKEN_ICON, theme::text_secondary());
             }
         }
     }
     if bookmark.embed.is_some() {
         let center = area.size * 0.5;
         let disc = Vec2::splat(PLAY_DISC);
-        let disc_color = Color32::from_black_alpha(150);
+        let disc_color = crate::canvas::paint::scrim();
         geo.fill(painter, center - disc * 0.5, disc, radius(PLAY_DISC * 0.5 * geo.scale), disc_color);
-        geo.icon(painter, Icon::Play, center, PLAY_ICON, Color32::WHITE);
+        geo.icon(painter, Icon::Play, center, PLAY_ICON, crate::canvas::paint::on_scrim());
     }
 }
 
-/// Paints the title, description and site row under the picture. Returns the text area's height (world units).
+/// What the text area shows.
+enum TextState {
+    /// The preview is on its way and nothing is known yet: skeleton bars (E-02).
+    Loading,
+    /// The page gave nothing to show: a warning and the bare URL (E-03).
+    Failed,
+    Preview,
+}
+
+impl TextState {
+    fn of(bookmark: &Bookmark, is_fetching: bool) -> Self {
+        let has_preview = !bookmark.title.is_empty() || !bookmark.description.is_empty() || bookmark.image.is_some();
+        if has_preview || bookmark.embed.is_some() {
+            return TextState::Preview;
+        }
+        if is_fetching { TextState::Loading } else { TextState::Failed }
+    }
+}
+
+/// Paints the site row, the title and the description under the picture. Returns the text area's height (world
+/// units).
 fn paint_text(paint: &mut CardPaint<'_>, geo: &Geo, bookmark: &Bookmark, top: f32, is_hovered: bool) -> f32 {
-    let painter = paint.painter;
-    let fonts: &Fonts = paint.fonts;
     let width = geo.size.x - PAD * 2.0;
     let mut y = top + PAD;
+    paint_site_row(paint, geo, bookmark, y, is_hovered);
+    y += SITE_ICON + SITE_GAP;
+    let painter = paint.painter;
+    let fonts: &Fonts = paint.fonts;
     let title_font = fonts.strong(TITLE_FONT);
     let title = web::wrapped(painter, geo, bookmark.shown_title(), title_font, theme::text_primary(), width, TITLE_ROWS);
     let title_height = web::height_of(&title, geo);
@@ -219,15 +252,48 @@ fn paint_text(paint: &mut CardPaint<'_>, geo: &Geo, bookmark: &Bookmark, top: f3
     y += title_height;
     if !bookmark.description.is_empty() {
         let font = fonts.regular(DESCRIPTION_FONT);
-        let description = web::wrapped(painter, geo, &bookmark.description, font, MUTED, width, DESCRIPTION_ROWS);
+        let secondary = theme::text_secondary();
+        let description = web::wrapped(painter, geo, &bookmark.description, font, secondary, width, DESCRIPTION_ROWS);
         y += TEXT_GAP;
         let description_height = web::height_of(&description, geo);
         web::paint_galley(painter, geo, description, vec2(PAD, y));
         y += description_height;
     }
-    y += SITE_GAP;
-    paint_site_row(paint, geo, bookmark, y, is_hovered);
-    y + SITE_ICON + PAD - top
+    y + PAD - top
+}
+
+/// Three grey bars where the site, title and description will be. Returns the text area's height.
+fn paint_text_skeleton(paint: &mut CardPaint<'_>, geo: &Geo, top: f32) -> f32 {
+    paint.is_loading = true;
+    let width = geo.size.x - PAD * 2.0;
+    let corners = radius(f32::from(crate::theme::RADIUS_SM) * geo.scale);
+    let mut y = top + PAD;
+    for share in SKELETON_WIDTHS {
+        geo.fill(paint.painter, vec2(PAD, y), vec2(width * share, SKELETON_BAR), corners, skeleton());
+        y += SKELETON_BAR + SKELETON_GAP;
+    }
+    y - SKELETON_GAP + PAD - top
+}
+
+/// "Couldn't load the preview" with a warning icon, and the URL in the link colour. Returns the text area's height.
+fn paint_failed_text(paint: &mut CardPaint<'_>, geo: &Geo, bookmark: &Bookmark, top: f32) -> f32 {
+    let painter = paint.painter;
+    let width = geo.size.x - PAD * 2.0;
+    let mut y = top + PAD;
+    geo.icon(painter, Icon::Warning, vec2(PAD + SITE_ICON * 0.5, y + SITE_ICON * 0.5), SITE_ICON, theme::warning());
+    let text_left = PAD + SITE_ICON + SITE_ICON_GAP;
+    let font = paint.fonts.regular(SITE_FONT);
+    let notice = "Couldn't load the preview";
+    let galley = web::wrapped(painter, geo, notice, font, theme::text_secondary(), geo.size.x - text_left - PAD, 1);
+    let notice_top = y + (SITE_ICON - web::height_of(&galley, geo)) * 0.5;
+    web::paint_galley(painter, geo, galley, vec2(text_left, notice_top));
+    y += SITE_ICON + SITE_GAP;
+    let font = paint.fonts.regular(DESCRIPTION_FONT);
+    let url = web::wrapped(painter, geo, &bookmark.url, font, theme::accent_text(), width, URL_ROWS);
+    let url_height = web::height_of(&url, geo);
+    web::paint_galley(painter, geo, url, vec2(PAD, y));
+    y += url_height;
+    y + PAD - top
 }
 
 /// The site's icon (or a globe) and its name: the domain, or the video provider.
@@ -241,7 +307,7 @@ fn paint_site_row(paint: &mut CardPaint<'_>, geo: &Geo, bookmark: &Bookmark, top
     });
     let painter = paint.painter;
     if !matches!(favicon_state, Some(PictureState::Shown)) {
-        geo.icon(painter, Icon::Globe, icon_min + icon_size * 0.5, SITE_ICON, MUTED);
+        geo.icon(painter, Icon::Globe, icon_min + icon_size * 0.5, SITE_ICON, theme::text_secondary());
     }
     let site = match &bookmark.embed {
         Some(embed) => embed.provider_name(),
@@ -249,7 +315,7 @@ fn paint_site_row(paint: &mut CardPaint<'_>, geo: &Geo, bookmark: &Bookmark, top
     };
     let text_left = PAD + SITE_ICON + SITE_ICON_GAP;
     let font = paint.fonts.regular(SITE_FONT);
-    let galley = web::wrapped(painter, geo, site, font, MUTED, geo.size.x - text_left - PAD, 1);
+    let galley = web::wrapped(painter, geo, site, font, theme::text_secondary(), geo.size.x - text_left - PAD, 1);
     let text_top = top + (SITE_ICON - web::height_of(&galley, geo)) * 0.5;
     web::paint_galley(painter, geo, galley, vec2(text_left, text_top));
 }

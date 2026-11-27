@@ -20,7 +20,7 @@ use super::{Card, CardPaint, CardView, DoubleClick, PartEdit};
 use crate::app::FrankApp;
 use crate::canvas::create::create_item;
 use crate::canvas::menu::AddEntry;
-use crate::canvas::paint::{Anchor, CARD_RADIUS, Geo, Line, MUTED, card};
+use crate::canvas::paint::{Anchor, CARD_RADIUS, Geo, Line, card};
 use crate::canvas::{Field, Part};
 use crate::icons::Icon;
 use crate::theme;
@@ -112,7 +112,7 @@ impl Card for KanbanCard {
             && geo.shows_text(SMALL_FONT)
         {
             let hint = "No columns yet. Double-click, then + Column";
-            let line = Line { text: hint, font: paint.fonts.regular(SMALL_FONT), color: MUTED };
+            let line = Line { text: hint, font: paint.fonts.regular(SMALL_FONT), color: theme::text_secondary() };
             let at = vec2(empty.min.x, empty.center().y);
             geo.line_mid(paint.painter, line, at, empty.width(), Anchor::Start);
         }
@@ -159,14 +159,14 @@ fn paint_kanban_title(
         return;
     }
     let line = match kanban.title.as_str() {
-        "" => Line { text: "Untitled kanban", font: paint.fonts.strong(KANBAN_TITLE_FONT), color: MUTED },
+        "" => Line { text: "Untitled kanban", font: paint.fonts.strong(KANBAN_TITLE_FONT), color: theme::text_secondary() },
         title => Line { text: title, font: paint.fonts.strong(KANBAN_TITLE_FONT), color: theme::text_primary() },
     };
     let title = layout.title;
     geo.line_mid(paint.painter, line, vec2(title.min.x, title.center().y), title.width(), Anchor::Start);
     if is_active {
         let add = layout.add_column;
-        let line = Line { text: "+ Column", font: paint.fonts.regular(SMALL_FONT), color: MUTED };
+        let line = Line { text: "+ Column", font: paint.fonts.regular(SMALL_FONT), color: theme::text_secondary() };
         geo.line_mid(paint.painter, line, vec2(add.max.x, add.center().y), add.width(), Anchor::End);
     }
 }
@@ -189,7 +189,7 @@ fn paint_column(
         let header = column_box.header;
         let mut name_x = header.min.x + HEADER_INSET;
         if let Some(color) = column.color {
-            let dot = theme::color(color.fill(fc_core::color::palette::Theme::Light, &tickets.project.colors), 1.0);
+            let dot = theme::color(color.fill(crate::canvas::paint::content_theme(), &tickets.project.colors), 1.0);
             let center = geo.at(vec2(name_x + COLUMN_DOT_RADIUS, header.center().y));
             paint.painter.circle_filled(center, COLUMN_DOT_RADIUS * geo.scale, dot.gamma_multiply(geo.opacity));
             name_x += COLUMN_DOT_RADIUS * 2.0 + HEADER_INSET * 0.5;

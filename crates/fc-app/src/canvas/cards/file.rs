@@ -4,13 +4,16 @@
 //! one picked with a double-click.
 //!
 //! The height follows what the card shows; the user sets the width.
-// ponytail: v3 has no file card; this look (icon tile, name, "PDF · 2.4 MB", the dashed placeholder) is invented.
+// The look follows `Card/File` in `04 · Componentes Draft` (icon tile, name, "PDF · 2.4 MB"); the dashed placeholder
+// is not in the pen. ponytail: the pen's download icon on the row is left out until it does something on click.
 
 use super::web;
 use super::{Card, CardPaint, CardView, DoubleClick};
 use crate::app::FrankApp;
 use crate::canvas::menu::AddEntry;
-use crate::canvas::paint::{Anchor, CARD_RADIUS, Geo, Line, MUTED, SKELETON, card, radius, radius_top};
+use crate::canvas::paint::{
+    Anchor, CARD_RADIUS, Geo, Line, card, card_surface, on_scrim, radius, radius_top, scrim, skeleton,
+};
 use crate::icons::Icon;
 use crate::media::pdf::PdfPage;
 use crate::theme;
@@ -29,15 +32,17 @@ pub const ADD: &[AddEntry] = &[AddEntry {
 
 /// Height of the row with the icon, the name and the size (world units).
 const ROW_HEIGHT: f32 = FILE_ROW_HEIGHT;
-const PAD: f32 = 16.0;
+const PAD: f32 = 12.0;
 /// The tile behind the type icon, and the icon (world units).
-const ICON_TILE: f32 = 40.0;
-const ICON_SIZE: f32 = 24.0;
-const TILE_RADIUS: f32 = 8.0;
+const ICON_TILE: f32 = 32.0;
+const ICON_SIZE: f32 = 18.0;
+const TILE_RADIUS: f32 = theme::RADIUS_MD as f32;
+/// Opacity of the danger red behind a PDF's icon (the pen's pink PDF tile).
+const PDF_TILE_TINT: f32 = 0.14;
 /// Space between the icon tile and the text (world units).
 const TEXT_GAP: f32 = 12.0;
 const NAME_FONT: f32 = 13.0;
-const META_FONT: f32 = 11.0;
+const META_FONT: f32 = 12.0;
 /// Distance between the name's and the size's centre lines (world units).
 const LINE_SPACING: f32 = 18.0;
 /// Height / width of a page while its size is unknown (A4 portrait).
@@ -67,7 +72,7 @@ impl Card for FileCard {
             paint_placeholder(paint, geo);
             return resized(size, ROW_HEIGHT);
         };
-        card(paint.painter, geo, Color32::WHITE);
+        card(paint.painter, geo, card_surface());
         let preview_height = if attachment.file_type() == FileType::Pdf {
             paint_pdf_page(paint, geo, asset, attachment.preview_page)
         } else {
@@ -136,13 +141,14 @@ fn resized(size: V2, content_height: f32) -> Option<V2> {
 fn paint_placeholder(paint: &CardPaint<'_>, geo: &Geo) {
     let painter = paint.painter;
     geo.fill(painter, Vec2::ZERO, vec2(geo.size.x, ROW_HEIGHT), radius(CARD_RADIUS * geo.scale), theme::bg_wall());
+    // ponytail: square dashed corners; egui has no dashed rounded rect.
     let width = geo.size.x;
     let corners = [v2(0.0, 0.0), v2(width, 0.0), v2(width, ROW_HEIGHT), v2(0.0, ROW_HEIGHT), v2(0.0, 0.0)];
     let outline: Vec<egui::Pos2> = corners.iter().map(|corner| geo.at(theme::vec(*corner))).collect();
     let stroke = Stroke::new(DASH_WIDTH, theme::border_strong().gamma_multiply(geo.opacity));
     painter.extend(egui::Shape::dashed_line(&outline, stroke, DASH, DASH_GAP));
     let tile_center = vec2(PAD + ICON_TILE * 0.5, ROW_HEIGHT * 0.5);
-    geo.icon(painter, Icon::FileDashed, tile_center, ICON_SIZE, MUTED);
+    geo.icon(painter, Icon::FileDashed, tile_center, ICON_SIZE, theme::text_secondary());
     if !geo.shows_text(META_FONT) {
         return;
     }
@@ -151,7 +157,7 @@ fn paint_placeholder(paint: &CardPaint<'_>, geo: &Geo) {
     let middle = ROW_HEIGHT * 0.5;
     let title = Line { text: "Drop a file here", font: paint.fonts.strong(NAME_FONT), color: theme::text_primary() };
     geo.line_mid(painter, title, vec2(text_left, middle - LINE_SPACING * 0.5), text_width, Anchor::Start);
-    let hint = Line { text: "or double-click to choose one", font: paint.fonts.regular(META_FONT), color: MUTED };
+    let hint = Line { text: "or double-click to choose one", font: paint.fonts.regular(META_FONT), color: theme::text_secondary() };
     geo.line_mid(painter, hint, vec2(text_left, middle + LINE_SPACING * 0.5), text_width, Anchor::Start);
 }
 
@@ -167,7 +173,7 @@ fn paint_pdf_page(paint: &mut CardPaint<'_>, geo: &Geo, asset: &str, page: u32) 
         PdfPage::Ready { texture, size } => {
             let ratio = (size.y / size.x.max(1.0)).clamp(MIN_PAGE_RATIO, MAX_PAGE_RATIO);
             let area = vec2(width, width * ratio);
-            let tint = Color32::WHITE.gamma_multiply(geo.opacity);
+            let tint = Color32::WHITE.gamma_multiply(geo.opacity); // white tint = the page's own pixels
             let uv = crate::canvas::paint::cover_uv(size, area);
             let shape = epaint::RectShape::filled(geo.sub(Vec2::ZERO, area), corners, tint)
                 .with_texture(texture, uv)
@@ -180,7 +186,7 @@ fn paint_pdf_page(paint: &mut CardPaint<'_>, geo: &Geo, asset: &str, page: u32) 
         }
         PdfPage::Loading => {
             let area = vec2(width, width * DEFAULT_PAGE_RATIO);
-            geo.fill(painter, Vec2::ZERO, area, corners, paint.skeleton);
+            geo.fill(painter, Vec2::ZERO, area, corners, skeleton());
             paint.is_loading = true;
             area.y
         }
@@ -197,12 +203,12 @@ fn paint_page_badge(paint: &CardPaint<'_>, geo: &Geo, asset: &str, page: u32) {
     let painter = paint.painter;
     let text = format!("{} / {count}", page.min(count - 1) + 1);
     let font = paint.fonts.strong(BADGE_FONT);
-    let galley = geo.galley(painter, &text, font.clone(), Color32::WHITE, BADGE_MAX_WIDTH);
+    let galley = geo.galley(painter, &text, font.clone(), on_scrim(), BADGE_MAX_WIDTH);
     let badge_width = galley.size().x / geo.scale + BADGE_PAD * 2.0;
     let min = vec2(geo.size.x - BADGE_INSET - badge_width, BADGE_INSET);
-    let background = Color32::from_black_alpha(160);
-    geo.fill(painter, min, vec2(badge_width, BADGE_HEIGHT), radius(BADGE_HEIGHT * 0.5 * geo.scale), background);
-    let line = Line { text: &text, font, color: Color32::WHITE };
+    let corners = radius(f32::from(theme::RADIUS_SM) * geo.scale);
+    geo.fill(painter, min, vec2(badge_width, BADGE_HEIGHT), corners, scrim());
+    let line = Line { text: &text, font, color: on_scrim() };
     let at = vec2(min.x + BADGE_PAD, BADGE_INSET + BADGE_HEIGHT * 0.5);
     geo.line_mid(painter, line, at, BADGE_MAX_WIDTH, Anchor::Start);
 }
@@ -212,16 +218,20 @@ fn paint_row(paint: &CardPaint<'_>, geo: &Geo, attachment: &Attachment, top: f32
     let painter = paint.painter;
     let middle = top + ROW_HEIGHT * 0.5;
     let tile_min = vec2(PAD, middle - ICON_TILE * 0.5);
-    geo.fill(painter, tile_min, Vec2::splat(ICON_TILE), radius(TILE_RADIUS * geo.scale), SKELETON);
-    let icon = type_icon(attachment.file_type());
-    geo.icon(painter, icon, tile_min + Vec2::splat(ICON_TILE * 0.5), ICON_SIZE, theme::text_secondary());
+    let file_type = attachment.file_type();
+    let (tile, icon_color) = match file_type {
+        FileType::Pdf => (theme::danger().gamma_multiply(PDF_TILE_TINT), theme::danger()),
+        _ => (theme::bg_input(), theme::icon_secondary()),
+    };
+    geo.fill(painter, tile_min, Vec2::splat(ICON_TILE), radius(TILE_RADIUS * geo.scale), tile);
+    geo.icon(painter, type_icon(file_type), tile_min + Vec2::splat(ICON_TILE * 0.5), ICON_SIZE, icon_color);
     let text_left = PAD + ICON_TILE + TEXT_GAP;
     let text_width = geo.size.x - text_left - PAD;
     let name = shown_name(attachment);
     let name_line = Line { text: name, font: paint.fonts.strong(NAME_FONT), color: theme::text_primary() };
     geo.line_mid(painter, name_line, vec2(text_left, middle - LINE_SPACING * 0.5), text_width, Anchor::Start);
     let meta = meta_line(attachment);
-    let meta_line = Line { text: &meta, font: paint.fonts.regular(META_FONT), color: MUTED };
+    let meta_line = Line { text: &meta, font: paint.fonts.regular(META_FONT), color: theme::text_secondary() };
     geo.line_mid(painter, meta_line, vec2(text_left, middle + LINE_SPACING * 0.5), text_width, Anchor::Start);
 }
 

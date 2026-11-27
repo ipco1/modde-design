@@ -6,12 +6,13 @@
 //! colour (`project_color_update`) and every swatch that shows it changes. Format, style and which colour the card
 //! shows are the card's own (`swatch_update`).
 // ponytail: v3 draws swatches as a colour block with the name and HEX under it; Spec and Chip follow Storyflow's
-// names with a look of my own. A translucent colour draws over white, without a checkerboard.
+// names; the look follows `04 · Componentes Draft` (Card/Swatch). A translucent colour draws over the card, without a
+// checkerboard.
 
 use super::{Card, CardPaint, CardView, DoubleClick};
 use crate::app::FrankApp;
 use crate::canvas::menu::AddEntry;
-use crate::canvas::paint::{Anchor, CARD_RADIUS, Geo, Line, MUTED, SKELETON, card, card_shadow, radius, radius_top};
+use crate::canvas::paint::{Anchor, CARD_RADIUS, Geo, Line, card, card_surface, radius, radius_top, skeleton};
 use crate::icons::Icon;
 use crate::swatch_font::eyedropper;
 use crate::theme;
@@ -34,18 +35,17 @@ pub const ADD: &[AddEntry] = &[AddEntry { label: "Swatch", icon: Icon::Palette, 
 
 const NAME_FONT: f32 = 13.0;
 const VALUE_FONT: f32 = 11.0;
-/// Chip: the colour dot and the gap after it (world units).
+/// Chip: the colour square and the gap after it (world units).
 const CHIP_DOT: f32 = 24.0;
 const CHIP_INSET: f32 = 8.0;
 const CHIP_TEXT_GAP: f32 = 8.0;
 /// Spec: width of the format label column (world units).
 const SPEC_LABEL_COLUMN: f32 = 40.0;
-/// Chip: most of the text width the name keeps when a value shares the line.
-const CHIP_NAME_SHARE: f32 = 0.45;
+/// Chip: middles of the name and value lines (world units from the top), two lines in `CHIP_HEIGHT`.
+const CHIP_NAME_MID: f32 = 14.0;
+const CHIP_VALUE_MID: f32 = 28.0;
 /// Width of the HEX field in the inspector (points).
 const HEX_FIELD_WIDTH: f32 = 96.0;
-/// Fill of a swatch whose project colour was deleted.
-const MISSING_FILL: Color32 = SKELETON;
 
 pub struct SwatchCard;
 
@@ -127,7 +127,8 @@ impl<'a> Shown<'a> {
     }
 
     fn fill(&self) -> Color32 {
-        self.value.map_or(MISSING_FILL, |value| theme::color(Rgba::from(value), 1.0))
+        // A swatch whose project colour was deleted shows the skeleton grey.
+        self.value.map_or_else(skeleton, |value| theme::color(Rgba::from(value), 1.0))
     }
 
     fn value_text(&self, format: ColorFormat) -> Option<String> {
@@ -138,7 +139,7 @@ impl<'a> Shown<'a> {
 /// The colour block on top, the name, and the value in the card's format.
 fn paint_classic(paint: &CardPaint<'_>, geo: &Geo, shown: &Shown<'_>, format: ColorFormat) {
     let painter = paint.painter;
-    card(painter, geo, Color32::WHITE);
+    card(painter, geo, card_surface());
     let width = geo.size.x;
     let block_height = width * CLASSIC_BLOCK_RATIO;
     geo.fill(painter, Vec2::ZERO, vec2(width, block_height), radius_top(CARD_RADIUS * geo.scale), shown.fill());
@@ -151,7 +152,7 @@ fn paint_classic(paint: &CardPaint<'_>, geo: &Geo, shown: &Shown<'_>, format: Co
     geo.line_mid(painter, name, vec2(CARD_PADDING, name_middle), text_width, Anchor::Start);
     if let Some(value) = shown.value_text(format) {
         let value_middle = block_height + CARD_PADDING + NAME_ROW + VALUE_ROW * 0.5;
-        let line = Line { text: &value, font: theme::mono(VALUE_FONT), color: MUTED };
+        let line = Line { text: &value, font: theme::mono(VALUE_FONT), color: theme::text_secondary() };
         geo.line_mid(painter, line, vec2(CARD_PADDING, value_middle), text_width, Anchor::Start);
     }
 }
@@ -159,7 +160,7 @@ fn paint_classic(paint: &CardPaint<'_>, geo: &Geo, shown: &Shown<'_>, format: Co
 /// The colour block, the name, and one row per format: its label on the left, the value on the right.
 fn paint_spec(paint: &CardPaint<'_>, geo: &Geo, shown: &Shown<'_>) {
     let painter = paint.painter;
-    card(painter, geo, Color32::WHITE);
+    card(painter, geo, card_surface());
     let width = geo.size.x;
     let block_height = width * SPEC_BLOCK_RATIO;
     geo.fill(painter, Vec2::ZERO, vec2(width, block_height), radius_top(CARD_RADIUS * geo.scale), shown.fill());
@@ -173,7 +174,7 @@ fn paint_spec(paint: &CardPaint<'_>, geo: &Geo, shown: &Shown<'_>) {
     let rows_top = block_height + CARD_PADDING + NAME_ROW;
     for (row, format) in ColorFormat::SHOWN.into_iter().enumerate() {
         let middle = rows_top + VALUE_ROW * (row as f32 + 0.5);
-        let label = Line { text: format.label(), font: paint.fonts.regular(VALUE_FONT), color: MUTED };
+        let label = Line { text: format.label(), font: paint.fonts.regular(VALUE_FONT), color: theme::text_secondary() };
         geo.line_mid(painter, label, vec2(CARD_PADDING, middle), SPEC_LABEL_COLUMN, Anchor::Start);
         let Some(value) = shown.value_text(format) else { continue };
         let value_line = Line { text: &value, font: theme::mono(VALUE_FONT), color: theme::text_primary() };
@@ -182,33 +183,27 @@ fn paint_spec(paint: &CardPaint<'_>, geo: &Geo, shown: &Shown<'_>) {
     }
 }
 
-/// A pill: the colour as a dot, the name, and the value at the right end.
+/// A compact card (`Card/Swatch` chip): the colour as a small square, the name, and the value under it.
 fn paint_chip(paint: &CardPaint<'_>, geo: &Geo, shown: &Shown<'_>, format: ColorFormat) {
     let painter = paint.painter;
-    let pill = radius(CHIP_HEIGHT * 0.5 * geo.scale);
-    card_shadow(painter, geo, CHIP_HEIGHT * 0.5);
-    geo.fill(painter, Vec2::ZERO, geo.size, pill, Color32::WHITE);
+    card(painter, geo, card_surface());
     let dot_min = vec2(CHIP_INSET, (CHIP_HEIGHT - CHIP_DOT) * 0.5);
-    geo.fill(painter, dot_min, Vec2::splat(CHIP_DOT), radius(CHIP_DOT * 0.5 * geo.scale), shown.fill());
+    geo.fill(painter, dot_min, Vec2::splat(CHIP_DOT), radius(f32::from(theme::RADIUS_SM) * geo.scale), shown.fill());
     if !geo.shows_text(VALUE_FONT) {
         return;
     }
     let text_left = CHIP_INSET + CHIP_DOT + CHIP_TEXT_GAP;
-    let middle = CHIP_HEIGHT * 0.5;
-    let right = geo.size.x - CHIP_HEIGHT * 0.5;
-    let available = right - text_left;
+    let available = (geo.size.x - text_left - CHIP_INSET).max(0.0);
     let name_font = paint.fonts.strong(NAME_FONT);
-    let mut name_width = available;
-    if let Some(value) = shown.value_text(format) {
-        // The name keeps up to its share; the value takes the rest and is cut first.
-        let natural = geo.galley(painter, shown.name, name_font.clone(), theme::text_primary(), available).size().x / geo.scale;
-        let value_room = available - natural.min(available * CHIP_NAME_SHARE) - CHIP_TEXT_GAP;
-        let line = Line { text: &value, font: theme::mono(VALUE_FONT), color: MUTED };
-        let value_width = geo.line_mid(painter, line, vec2(right, middle), value_room.max(0.0), Anchor::End);
-        name_width -= value_width + CHIP_TEXT_GAP;
-    }
+    let Some(value) = shown.value_text(format) else {
+        let name = Line { text: shown.name, font: name_font, color: theme::text_primary() };
+        geo.line_mid(painter, name, vec2(text_left, CHIP_HEIGHT * 0.5), available, Anchor::Start);
+        return;
+    };
     let name = Line { text: shown.name, font: name_font, color: theme::text_primary() };
-    geo.line_mid(painter, name, vec2(text_left, middle), name_width.max(0.0), Anchor::Start);
+    geo.line_mid(painter, name, vec2(text_left, CHIP_NAME_MID), available, Anchor::Start);
+    let line = Line { text: &value, font: theme::mono(VALUE_FONT), color: theme::text_secondary() };
+    geo.line_mid(painter, line, vec2(text_left, CHIP_VALUE_MID), available, Anchor::Start);
 }
 
 // ------------------------------------------------------------------ inspector
@@ -360,7 +355,7 @@ mod tests {
     fn a_swatch_whose_colour_was_deleted_reads_as_missing() {
         let shown = Shown::of(None);
         assert_eq!(shown.name, "Missing colour");
-        assert_eq!(shown.fill(), MISSING_FILL);
+        assert_eq!(shown.fill(), skeleton());
         assert_eq!(shown.value_text(ColorFormat::Hex), None);
     }
 }

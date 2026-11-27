@@ -1,5 +1,6 @@
-//! Overlays painted over the items: selection outlines, handles, drag previews (marquee, connect arrow, wall drop
-//! line, smart guides), the pen path in progress, and the empty-board hint.
+//! Overlays painted over the items: the hover outline, selection outlines (`SelectionOverlay` in `04 · Componentes
+//! Draft`), handles, drag previews (marquee, connect arrow, wall drop line, smart guides), the pen path in progress,
+//! and the empty-board hint.
 //!
 //! To add an overlay: write a `paint_*` function here and call it from [`draw`] in the order it should stack.
 
@@ -8,23 +9,34 @@ use super::cards;
 use super::drag::Drag;
 use super::handles;
 use super::links::{ARROW_SIZE, arrow_head, box_exit};
-use super::paint::{Geo, MUTED, WALL_RADIUS, radius};
+use super::paint::{Geo, WALL_RADIUS, knob_fill, radius};
 use super::snap::{self, Axis};
 use crate::app::FrankApp;
 use crate::theme;
-use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2, epaint, vec2};
-use fc_core::{Document, Id, Item, Transform, V2, v2, wall};
+use crate::tool::Tool;
+use eframe::egui::{self, Align2, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2, epaint, vec2};
+use fc_core::{Document, Id, Item, ItemKind, Transform, V2, v2, wall};
 use std::collections::HashSet;
 
 /// A pen point this close to the first one closes the path (screen points).
 pub const PEN_CLOSE_DISTANCE: f32 = 10.0;
+/// Opacity of the marquee's fill (the selection blue).
+const MARQUEE_FILL: f32 = 0.08;
 /// Smart guides run this far past the boxes they join (screen points).
 const GUIDE_OVERHANG: f32 = 8.0;
 /// A selection outline this far off screen is skipped; it covers the outline and the animation diamond (points).
 const SELECTION_CULL_MARGIN: f32 = 16.0;
+/// Outline of one selected item, and of each item in a multi-selection (screen points).
+const SELECTION_WIDTH: f32 = 2.0;
+const MULTI_SELECTION_WIDTH: f32 = 1.0;
+/// Hover outline of a card (screen points), and the dash of a board card's hover outline.
+const HOVER_WIDTH: f32 = 1.0;
+const HOVER_DASH: f32 = 4.0;
+const HOVER_DASH_GAP: f32 = 3.0;
 
 pub fn draw(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
     let hover = ui.input(|i| i.pointer.hover_pos());
+    paint_hover(app, ui, painter, rect, hover);
     paint_selection(app, painter, rect);
     super::lock_badge::paint(app, ui, painter, rect);
     handles::paint(app, painter, rect);
@@ -57,14 +69,47 @@ fn paint_guides(app: &FrankApp, painter: &Painter, rect: Rect) {
     }
 }
 
+/// The hover outline (`Card/*` hover): a hairline around the card under the pointer, dashed on a board card. Only
+/// with the Select tool, nothing dragged and the pointer on the canvas itself (not over a panel or the toolbar).
+fn paint_hover(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, hover: Option<Pos2>) {
+    let Some(pointer) = hover.filter(|pointer| rect.contains(*pointer)) else { return };
+    let is_idle = app.tool == Tool::Select && matches!(app.canvas.drag, Drag::None) && app.canvas.editing.is_none();
+    if !is_idle || ui.ctx().layer_id_at(pointer) != Some(ui.layer_id()) {
+        return;
+    }
+    let cam = app.canvas.cam;
+    let Some(id) = super::hit::hit_at(app, cam.to_world(rect, pointer)) else { return };
+    if app.sel.items.contains(&id) {
+        return;
+    }
+    let Some(item) = app.doc.item(id) else { return };
+    let transform = app.doc.transform_at(item, app.time);
+    let geo = Geo::new(&cam, rect, &transform);
+    let corner = cards::card(&item.kind).outline_radius() * geo.scale;
+    let is_board = matches!(item.kind, ItemKind::BoardRef { .. } | ItemKind::BoardShortcut { .. });
+    if is_board && transform.rotation == 0.0 {
+        let outline = geo.full();
+        let points = [outline.left_top(), outline.right_top(), outline.right_bottom(), outline.left_bottom(), outline.left_top()];
+        let stroke = Stroke::new(HOVER_WIDTH, theme::border_strong());
+        painter.extend(Shape::dashed_line(&points, stroke, HOVER_DASH, HOVER_DASH_GAP));
+        return;
+    }
+    let stroke = Stroke::new(HOVER_WIDTH, theme::border_strong());
+    let outline = epaint::RectShape::stroke(geo.full(), radius(corner), stroke, StrokeKind::Inside);
+    painter.add(outline.with_angle(transform.rotation));
+}
+
 /// Outlines of the selected items on screen, and a small amber diamond on animated ones. One pass over the items
-/// with a set of the selection, so selecting everything on a big board stays linear.
+/// with a set of the selection, so selecting everything on a big board stays linear. One item gets the 2 pt
+/// selection outline; in a multi-selection each item gets a hairline and the box around them is `handles.rs`.
 fn paint_selection(app: &FrankApp, painter: &Painter, rect: Rect) {
     if app.sel.items.is_empty() {
         return;
     }
     let cam = app.canvas.cam;
     let selected: HashSet<Id> = app.sel.items.iter().copied().collect();
+    let width = if selected.len() > 1 { MULTI_SELECTION_WIDTH } else { SELECTION_WIDTH };
+    let stroke = Stroke::new(width, theme::selection_box());
     for item in app.doc.items.iter().filter(|item| selected.contains(&item.id)) {
         let id = &item.id;
         let transform = app.doc.transform_at(item, app.time);
@@ -73,7 +118,6 @@ fn paint_selection(app: &FrankApp, painter: &Painter, rect: Rect) {
         if !geo.full().expand(SELECTION_CULL_MARGIN).intersects(rect) {
             continue;
         }
-        let stroke = Stroke::new(1.5, theme::accent());
         let outline = epaint::RectShape::stroke(geo.full(), radius(corner * geo.scale), stroke, StrokeKind::Outside);
         painter.add(outline.with_angle(transform.rotation));
         if app.doc.timeline.is_animated(*id) {
@@ -96,7 +140,8 @@ fn paint_drag(app: &FrankApp, painter: &Painter, rect: Rect, hover: Pos2) {
     match &app.canvas.drag {
         Drag::Marquee { start, .. } => {
             let marquee = Rect::from_two_pos(cam.to_screen(rect, *start), hover);
-            painter.rect(marquee, 0.0, theme::accent().gamma_multiply(0.08), Stroke::new(1.0, theme::accent()), StrokeKind::Inside);
+            let fill = theme::selection_box().gamma_multiply(MARQUEE_FILL);
+            painter.rect(marquee, 0.0, fill, Stroke::new(1.0, theme::selection_box()), StrokeKind::Inside);
         }
         Drag::Connect { from } => {
             let Some(item) = app.doc.item(*from) else { return };
@@ -118,18 +163,24 @@ fn paint_drag(app: &FrankApp, painter: &Painter, rect: Rect, hover: Pos2) {
     }
 }
 
-/// Drop target while moving cards over a wall: outline the wall and show where the cards will land.
+/// Drop target while moving cards over a wall: outline the wall and show where the cards will land. An empty
+/// wall's dashed slot fills with the accent tint and says "Drop here" (`Container/Column` drop-target).
 fn paint_wall_drop(app: &FrankApp, painter: &Painter, rect: Rect, wall_id: Id, index: usize) {
     let cam = app.canvas.cam;
-    if let Some(wall_item) = app.doc.item(wall_id) {
-        let geo = Geo::new(&cam, rect, &wall_item.transform);
-        painter.rect_stroke(geo.full(), radius(WALL_RADIUS * geo.scale), Stroke::new(1.5, theme::accent()), StrokeKind::Inside);
+    let Some(wall_item) = app.doc.item(wall_id) else { return };
+    let geo = Geo::new(&cam, rect, &wall_item.transform);
+    let outline = Stroke::new(1.5, theme::accent());
+    painter.rect_stroke(geo.full(), radius(WALL_RADIUS * geo.scale), outline, StrokeKind::Inside);
+    if wall::children(&app.doc, wall_id).is_empty() {
+        cards::paint_wall_drop_slot(painter, &geo, "Drop here");
+        return;
     }
     if let Some((start, end)) = insertion_line(&app.doc, wall_id, index) {
         let (start, end) = (cam.to_screen(rect, start), cam.to_screen(rect, end));
-        painter.line_segment([start, end], Stroke::new(2.0, theme::accent()));
-        painter.circle(start, 3.5, Color32::WHITE, Stroke::new(2.0, theme::accent()));
-        painter.circle(end, 3.5, Color32::WHITE, Stroke::new(2.0, theme::accent()));
+        let line = Stroke::new(2.0, theme::accent());
+        painter.line_segment([start, end], line);
+        painter.circle(start, 3.5, knob_fill(), line);
+        painter.circle(end, 3.5, knob_fill(), line);
     }
 }
 
@@ -175,7 +226,7 @@ fn paint_pen(app: &FrankApp, painter: &Painter, rect: Rect, hover: Option<Pos2>)
         let is_closing = index == 0 && pen.len() >= 2 && is_near_pointer;
         let half = if is_closing { 7.0 } else { 4.0 };
         let marker = Rect::from_center_size(screen, Vec2::splat(half * 2.0));
-        painter.rect(marker, 1.0, Color32::WHITE, Stroke::new(1.5, theme::accent()), StrokeKind::Middle);
+        painter.rect(marker, 1.0, knob_fill(), Stroke::new(1.5, theme::accent()), StrokeKind::Middle);
     }
 }
 
@@ -193,8 +244,8 @@ pub fn empty_hint(app: &FrankApp, painter: &Painter, rect: Rect) {
             rect.center(),
             Align2::CENTER_CENTER,
             "Drop images, GIFs or videos here, or double-click for a note",
-            FontId::proportional(14.0),
-            MUTED,
+            theme::regular(theme::UI_LG),
+            theme::text_secondary(),
         );
     }
 }

@@ -1,12 +1,12 @@
 //! How tickets and columns look: their colours (readable on any fill, DR5.15.4) and the painting of one ticket,
 //! shared by the kanban card and the ticket card.
 
-use crate::canvas::paint::{Anchor, Geo, Line, MUTED, radius};
+use crate::canvas::paint::{Anchor, Geo, Line, radius, card_surface, content_theme};
 use crate::theme;
 use eframe::egui::{self, Color32, Painter, Rect, Stroke, StrokeKind, Vec2, epaint, vec2};
 use fc_core::Rgba;
 use fc_core::color::ColorRef;
-use fc_core::color::palette::{self, Theme};
+use fc_core::color::palette;
 use fc_core::kinds::Ticket;
 use fc_core::project_info::{Person, ProjectColor, ProjectInfo};
 
@@ -32,7 +32,6 @@ const TICKET_OUTLINE: f32 = 1.0;
 /// The column colour's dot in its header.
 pub const COLUMN_DOT_RADIUS: f32 = 4.0;
 
-const WHITE: Rgba = Rgba::rgb(0xFF, 0xFF, 0xFF);
 
 /// The colours one ticket is painted with.
 #[derive(Clone, Copy)]
@@ -52,16 +51,16 @@ pub fn ticket_colors(color: Option<ColorRef>, project_colors: &[ProjectColor]) -
         return TicketColors {
             fill: theme::bg_panel(),
             text: theme::text_primary(),
-            muted: MUTED,
+            muted: theme::text_secondary(),
             outline: Some(theme::border()),
             chip_fill: theme::bg_hover(),
         };
     };
-    let fill = color.fill(Theme::Light, project_colors);
+    let fill = color.fill(content_theme(), project_colors);
     let text = palette::text_on(fill);
     let chip_fill = palette::mix(fill, text, CHIP_TINT);
     // The due date sits on its chip, so it is checked against the chip.
-    let muted = palette::readable(rgba(MUTED), chip_fill);
+    let muted = palette::readable(rgba(theme::text_secondary()), chip_fill);
     TicketColors {
         fill: theme::color(fill, 1.0),
         text: theme::color(text, 1.0),
@@ -74,14 +73,14 @@ pub fn ticket_colors(color: Option<ColorRef>, project_colors: &[ProjectColor]) -
 /// A column's panel fill and its header text colour.
 pub fn column_colors(color: Option<ColorRef>, project: &ProjectInfo) -> (Color32, Color32) {
     let Some(color) = color else { return (theme::bg_hover(), theme::text_primary()) };
-    let panel = palette::mix(color.fill(Theme::Light, &project.colors), WHITE, COLUMN_TINT);
+    let panel = palette::mix(color.fill(content_theme(), &project.colors), rgba(card_surface()), COLUMN_TINT);
     let text = palette::readable(rgba(theme::text_primary()), panel);
     (theme::color(panel, 1.0), theme::color(text, 1.0))
 }
 
 /// A label chip's fill and text colour.
 pub fn label_colors(color: ColorRef, project: &ProjectInfo) -> (Color32, Color32) {
-    let fill = color.fill(Theme::Light, &project.colors);
+    let fill = color.fill(content_theme(), &project.colors);
     (theme::color(fill, 1.0), theme::color(palette::text_on(fill), 1.0))
 }
 

@@ -10,13 +10,13 @@
 
 use super::{Card, CardPaint, CardView, DoubleClick, PartEdit, update};
 use crate::canvas::paint::{
-    Anchor, CARD_RADIUS, Fonts, Geo, INK_2, Line, MUTED, SKELETON, card, cover_uv, radius, radius_top,
+    Anchor, CARD_RADIUS, Fonts, Geo, Line, card, card_surface, cover_uv, on_scrim, radius, radius_top, scrim, skeleton,
 };
 use crate::canvas::{Field, Part};
 use crate::icons::Icon;
 use crate::media::{MediaCache, MediaFrame, still};
-use crate::theme::color;
-use eframe::egui::{self, Color32, CornerRadius, Painter, Pos2, Rect, Vec2, epaint, pos2, vec2};
+use crate::theme;
+use eframe::egui::{self, Color32, CornerRadius, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2, epaint, pos2, vec2};
 use fc_core::kinds::image::{CAPTION_HEIGHT, card_height, shown_aspect};
 use fc_core::kinds::{Crop, ImageEdits};
 use fc_core::{AssetId, BoardId, Command, Item, ItemKind, MediaKind, V2, command, v2};
@@ -31,7 +31,7 @@ const MIN_OVERLAY_SCALE: f32 = 0.35;
 /// Play disc of an idle video (world units).
 const PLAY_DISC: f32 = 40.0;
 const PLAY_ICON: f32 = 20.0;
-/// Failure state: icon size, and the smallest image height that also shows a message (world units).
+/// Failure state (E-03): icon size, and the smallest image height that also shows a message (world units).
 const FAILED_ICON: f32 = 24.0;
 const FAILED_MESSAGE_MIN_HEIGHT: f32 = 64.0;
 /// Badge in the image's top-left corner (world units).
@@ -60,7 +60,7 @@ impl Card for MediaCard {
         let area = vec2(geo.size.x, (geo.size.y - caption_h).max(1.0));
         let corners = if caption_h > 0.0 { radius_top(CARD_RADIUS * geo.scale) } else { radius(CARD_RADIUS * geo.scale) };
 
-        card(paint.painter, geo, color(item.style.fill, 1.0));
+        card(paint.painter, geo, view.fill());
         let place = PictureBox { min: Vec2::ZERO, size: area, corners };
         let playback = Playback { wants_play, is_hovered };
         let is_drawn = paint_picture(paint, geo, &picture, place, playback).is_some();
@@ -69,7 +69,7 @@ impl Card for MediaCard {
             paint_kind_marker(paint.painter, geo, paint.fonts, *media, is_playing, area);
         }
         if caption_h > 0.0 && !is_editing_caption && geo.shows_text(CAPTION_FONT) {
-            let line = Line { text: &item.caption, font: paint.fonts.regular(CAPTION_FONT), color: INK_2 };
+            let line = Line { text: &item.caption, font: theme::medium(CAPTION_FONT), color: theme::text_primary() };
             let at = vec2(CAPTION_INSET, area.y + caption_h * 0.5);
             geo.line_mid(paint.painter, line, at, geo.size.x - CAPTION_INSET * 2.0, Anchor::Start);
         }
@@ -112,7 +112,7 @@ impl Card for MediaCard {
             .margin(egui::Margin::ZERO)
             .align(egui::Align2::LEFT_CENTER)
             .font(egui::FontId::proportional(CAPTION_FONT * edit.scale))
-            .text_color(INK_2)
+            .text_color(theme::text_primary())
             .hint_text("Add a caption")
             .desired_width(row.width());
         let response = ui.put(row, text_edit);
@@ -237,7 +237,7 @@ pub fn paint_picture(
             Some(size)
         }
         MediaFrame::Loading => {
-            geo.fill(painter, place.min, place.size, place.corners, paint.skeleton);
+            geo.fill(painter, place.min, place.size, place.corners, skeleton());
             None
         }
         MediaFrame::Failed(_) => {
@@ -273,21 +273,22 @@ fn paint_kind_marker(
             // Idle video: a play disc in the middle (it plays on hover or selection).
             let center = image * 0.5;
             let disc = Vec2::splat(PLAY_DISC);
-            let disc_color = Color32::from_black_alpha(150);
-            geo.fill(painter, center - disc * 0.5, disc, radius(PLAY_DISC * 0.5 * geo.scale), disc_color);
-            geo.icon(painter, Icon::Play, center, PLAY_ICON, Color32::WHITE);
+            geo.fill(painter, center - disc * 0.5, disc, radius(PLAY_DISC * 0.5 * geo.scale), scrim());
+            geo.icon(painter, Icon::Play, center, PLAY_ICON, on_scrim());
         }
         (MediaKind::Image, _) => {}
     }
 }
 
+/// E-03: a picture that can't be shown keeps its place on the board with a danger edge, a warning icon and why.
 fn paint_failed(painter: &Painter, geo: &Geo, fonts: &Fonts, kind: MediaKind, place: PictureBox) {
-    geo.fill(painter, place.min, place.size, place.corners, SKELETON);
-    let icon = if kind == MediaKind::Video { Icon::FilmStrip } else { Icon::Image };
+    let edge = Stroke::new(1.0, theme::danger().gamma_multiply(geo.opacity));
+    let area = epaint::RectShape::new(geo.sub(place.min, place.size), place.corners, card_surface(), edge, StrokeKind::Inside);
+    painter.add(area.with_angle(geo.rotation));
     let center = place.min + place.size * 0.5;
     let shows_message = place.size.y >= FAILED_MESSAGE_MIN_HEIGHT && geo.shows_text(CAPTION_FONT);
     let icon_lift = if shows_message { 10.0 } else { 0.0 };
-    geo.icon(painter, icon, center - vec2(0.0, icon_lift), FAILED_ICON, MUTED);
+    geo.icon(painter, Icon::WarningCircle, center - vec2(0.0, icon_lift), FAILED_ICON, theme::danger());
     if !shows_message {
         return;
     }
@@ -295,9 +296,10 @@ fn paint_failed(painter: &Painter, geo: &Geo, fonts: &Fonts, kind: MediaKind, pl
         MediaKind::Video => "Can't play this video",
         MediaKind::Image | MediaKind::Gif => "Can't load this image",
     };
-    let galley = geo.galley(painter, message, fonts.regular(CAPTION_FONT), MUTED, place.size.x - 16.0);
+    let color = theme::text_primary();
+    let galley = geo.galley(painter, message, fonts.strong(CAPTION_FONT), color, place.size.x - 16.0);
     let size = galley.size() / geo.scale;
-    let shape = epaint::TextShape::new(geo.at(vec2(center.x - size.x * 0.5, center.y + 8.0)), galley, MUTED);
+    let shape = epaint::TextShape::new(geo.at(vec2(center.x - size.x * 0.5, center.y + 8.0)), galley, color);
     painter.add(shape.with_angle(geo.rotation));
 }
 
@@ -310,16 +312,16 @@ enum Badge {
 }
 
 fn badge(painter: &Painter, geo: &Geo, fonts: &Fonts, badge: Badge) {
-    let background = Color32::from_black_alpha(160);
+    let background = scrim();
     let corners = radius(BADGE_HEIGHT * 0.5 * geo.scale);
     let min = Vec2::splat(BADGE_INSET);
     match badge {
         Badge::Gif => {
             let text = "GIF";
-            let galley = geo.galley(painter, text, fonts.strong(BADGE_FONT), Color32::WHITE, BADGE_MAX_WIDTH);
+            let galley = geo.galley(painter, text, fonts.strong(BADGE_FONT), on_scrim(), BADGE_MAX_WIDTH);
             let width = galley.size().x / geo.scale + BADGE_PAD * 2.0;
             geo.fill(painter, min, vec2(width, BADGE_HEIGHT), corners, background);
-            let line = Line { text, font: fonts.strong(BADGE_FONT), color: Color32::WHITE };
+            let line = Line { text, font: fonts.strong(BADGE_FONT), color: on_scrim() };
             let at = vec2(BADGE_INSET + BADGE_PAD, BADGE_INSET + BADGE_HEIGHT * 0.5);
             geo.line_mid(painter, line, at, BADGE_MAX_WIDTH, Anchor::Start);
         }
@@ -327,7 +329,7 @@ fn badge(painter: &Painter, geo: &Geo, fonts: &Fonts, badge: Badge) {
             let width = BADGE_HEIGHT + 4.0;
             geo.fill(painter, min, vec2(width, BADGE_HEIGHT), corners, background);
             let center = vec2(BADGE_INSET + width * 0.5, BADGE_INSET + BADGE_HEIGHT * 0.5);
-            geo.icon(painter, Icon::Play, center, BADGE_ICON, Color32::WHITE);
+            geo.icon(painter, Icon::Play, center, BADGE_ICON, on_scrim());
         }
     }
 }

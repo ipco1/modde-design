@@ -2,13 +2,14 @@
 //! (`fc_core::link::route`), how they look (line style, width, colour, arrowheads, label), which one is under the
 //! pointer, and the link inspector. Editing a link on the canvas (its handles) is `connectors.rs`.
 
-use super::paint::{INK_2, LINK};
+
+use super::paint;
 use crate::app::FrankApp;
 use crate::color_picker;
 use crate::theme::{self, to_v2};
 use eframe::egui::{self, Color32, FontId, Painter, Pos2, Rect, RichText, Shape, Stroke, StrokeKind, Vec2, vec2};
 use fc_core::color::ColorRef;
-use fc_core::color::palette::{PaletteColor, Theme};
+use fc_core::color::palette::PaletteColor;
 use fc_core::link::route::{self, Place};
 use fc_core::link::{Arrowhead, Endpoint, LineStyle, Link, Routing};
 use fc_core::{Aabb, Command, Document, Id, Item, Transform, V2, command};
@@ -26,6 +27,10 @@ const MIN_SCREEN_WIDTH: f32 = 1.0;
 /// Arrowhead length per screen point of line width, and its smallest length (screen points).
 const HEAD_PER_WIDTH: f32 = 4.0;
 const MIN_HEAD: f32 = 9.0;
+/// Half the chevron's opening, as a share of its length.
+const CHEVRON_SPREAD: f32 = 0.55;
+/// Line width of a drag preview's arrowhead (screen points).
+const PREVIEW_HEAD_WIDTH: f32 = 1.5;
 /// Extra width of a selected link (screen points).
 const SELECTED_EXTRA_WIDTH: f32 = 0.5;
 /// A click this close to a link's line (screen points, past half its width) selects it.
@@ -68,12 +73,13 @@ pub fn box_exit(transform: &Transform, toward: V2) -> V2 {
     route::box_exit(transform, toward)
 }
 
-/// A filled arrowhead with its tip at `tip`, pointing along `direction`.
+/// An arrowhead (open chevron, 1.5 pt) with its tip at `tip`, pointing along `direction`, for drag previews.
 pub fn arrow_head(painter: &Painter, tip: Pos2, direction: Vec2, size: f32, color: Color32) {
-    head(painter, Arrowhead::Arrow, tip, direction, size, color);
+    head(painter, Arrowhead::Arrow, tip, direction, size, Stroke::new(PREVIEW_HEAD_WIDTH, color));
 }
 
-fn head(painter: &Painter, kind: Arrowhead, tip: Pos2, direction: Vec2, size: f32, color: Color32) {
+fn head(painter: &Painter, kind: Arrowhead, tip: Pos2, direction: Vec2, size: f32, stroke: Stroke) {
+    let (width, color) = (stroke.width, stroke.color);
     if direction == Vec2::ZERO {
         return;
     }
@@ -81,10 +87,12 @@ fn head(painter: &Painter, kind: Arrowhead, tip: Pos2, direction: Vec2, size: f3
     let across = vec2(-along.y, along.x);
     match kind {
         Arrowhead::None => {}
+        // An open chevron (`Connector` in `04 · Componentes Draft`), drawn with the line's own width.
         Arrowhead::Arrow => {
             let base = tip - along * size;
-            let points = vec![tip, base + across * size * 0.5, base - across * size * 0.5];
-            painter.add(Shape::convex_polygon(points, color, Stroke::NONE));
+            let wing = size * CHEVRON_SPREAD;
+            let stroke = Stroke::new(width, color);
+            painter.add(Shape::line(vec![base + across * wing, tip, base - across * wing], stroke));
         }
         Arrowhead::Dot => {
             painter.circle_filled(tip - along * size * 0.3, size * 0.3, color);
@@ -100,8 +108,8 @@ fn head(painter: &Painter, kind: Arrowhead, tip: Pos2, direction: Vec2, size: f3
 /// The colour a link is drawn in when it isn't selected.
 pub fn base_color(app: &FrankApp, link: &Link) -> Color32 {
     match link.color {
-        Some(color) => theme::color(color.fill(Theme::Light, &app.ws.project_info(app.current).colors), 1.0),
-        None => LINK,
+        Some(color) => theme::color(color.fill(paint::content_theme(), &app.ws.project_info(app.current).colors), 1.0),
+        None => theme::icon_secondary(),
     }
 }
 
@@ -142,11 +150,12 @@ pub fn draw(app: &FrankApp, painter: &Painter, rect: Rect) {
         let width = (link.width * cam.zoom).max(MIN_SCREEN_WIDTH) + selected_extra;
         paint_line(painter, &screen, link.style, Stroke::new(width, color));
         let head_size = (width * HEAD_PER_WIDTH).max(MIN_HEAD);
+        let head_stroke = Stroke::new(width, color);
         if let [first, second, ..] = screen.as_slice() {
-            head(painter, link.start_head, *first, *first - *second, head_size, color);
+            head(painter, link.start_head, *first, *first - *second, head_size, head_stroke);
         }
         if let [.., before_last, last] = screen.as_slice() {
-            head(painter, link.end_head, *last, *last - *before_last, head_size, color);
+            head(painter, link.end_head, *last, *last - *before_last, head_size, head_stroke);
         }
         paint_label(painter, link, &path, cam.zoom, |point| cam.to_screen(rect, point), is_selected);
     }
@@ -188,12 +197,12 @@ fn paint_label(
         return;
     }
     let (middle, _) = route::halfway(path);
-    let galley = painter.layout_no_wrap(link.label.clone(), FontId::proportional(font), INK_2);
+    let galley = painter.layout_no_wrap(link.label.clone(), FontId::proportional(font), theme::text_secondary());
     let pill = Rect::from_center_size(to_screen(middle), galley.size() + vec2(font, font * 0.5));
-    painter.rect_filled(pill, pill.height() * 0.5, Color32::WHITE);
+    painter.rect_filled(pill, pill.height() * 0.5, theme::bg_panel());
     let border = if is_selected { theme::accent() } else { theme::border() };
     painter.rect_stroke(pill, pill.height() * 0.5, Stroke::new(1.0, border), StrokeKind::Inside);
-    painter.galley(pill.center() - galley.size() * 0.5, galley, INK_2);
+    painter.galley(pill.center() - galley.size() * 0.5, galley, theme::text_secondary());
 }
 
 /// The topmost link under the screen point `screen`, if any.

@@ -9,8 +9,7 @@ use crate::richtext::cache::LayoutCache;
 use crate::richtext::layout::{LayoutParams, RichLayout};
 use crate::richtext::look::{REFERENCE_BODY, RichLook};
 use crate::theme;
-use eframe::egui::{self, Color32, mutex::Mutex};
-use fc_core::color::palette::Theme;
+use eframe::egui::{self, mutex::Mutex};
 use fc_core::kinds::TodoList;
 use std::sync::Arc;
 
@@ -36,8 +35,8 @@ pub fn task_look(is_done: bool) -> RichLook {
     RichLook {
         font_size: TASK_FONT,
         text_color,
-        background: Color32::WHITE,
-        theme: Theme::Light,
+        background: crate::canvas::paint::card_surface(),
+        theme: crate::canvas::paint::content_theme(),
         ..RichLook::default()
     }
 }

@@ -8,7 +8,8 @@ use super::cards::is_wall_item;
 use crate::app::FrankApp;
 use crate::theme;
 use crate::tool::Tool;
-use eframe::egui::{Color32, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2, vec2};
+use super::paint::knob_fill;
+use eframe::egui::{Painter, Pos2, Rect, Stroke, StrokeKind, Vec2, vec2};
 use fc_core::{Aabb, Item, Transform, V2, v2};
 use std::collections::HashSet;
 
@@ -23,6 +24,14 @@ const PORT_OFFSET: f32 = 18.0;
 const PORT_PLUS: f32 = 3.5;
 /// Gap between a multi-selection and the box drawn around it (screen points).
 const SELECTION_BOX_MARGIN: f32 = 4.0;
+/// Side of a corner handle (screen points): the pen's 8 pt squares.
+const CORNER_SIDE: f32 = 8.0;
+/// Opacity of the selection blue inside a multi-selection's box.
+const SELECTION_BOX_FILL: f32 = 0.06;
+/// The "4 items" tag above a multi-selection: height, padding, text size and gap above the box (screen points).
+const COUNT_TAG_HEIGHT: f32 = 20.0;
+const COUNT_TAG_PAD: f32 = 6.0;
+const COUNT_TAG_GAP: f32 = 4.0;
 
 /// Screen positions of an item's handles.
 pub struct Handles {
@@ -101,9 +110,10 @@ pub fn paint(app: &FrankApp, painter: &Painter, rect: Rect) {
     let Some(item) = app.doc.item(id) else { return };
     let transform = app.doc.transform_at(item, app.time);
     let handles = handles(&transform, &app.canvas.cam, rect);
+    let blue = theme::selection_box();
     if is_rotatable(item) {
-        painter.line_segment([handles.rotate_base, handles.rotate], Stroke::new(1.0, theme::accent()));
-        painter.circle(handles.rotate, HANDLE_RADIUS, Color32::WHITE, Stroke::new(1.5, theme::accent()));
+        painter.line_segment([handles.rotate_base, handles.rotate], Stroke::new(1.0, blue));
+        painter.circle(handles.rotate, HANDLE_RADIUS * 0.8, knob_fill(), Stroke::new(1.0, blue));
     }
     if is_resizable(item) {
         for corner in handles.corners {
@@ -112,23 +122,41 @@ pub fn paint(app: &FrankApp, painter: &Painter, rect: Rect) {
     }
     // Connect port: blue disc with a white plus.
     let port = handles.port;
-    let white = Stroke::new(1.5, Color32::WHITE);
-    painter.circle(port, HANDLE_RADIUS + 1.0, theme::accent(), white);
+    let white = Stroke::new(1.5, knob_fill());
+    painter.circle(port, HANDLE_RADIUS + 1.0, blue, white);
     painter.line_segment([port - vec2(PORT_PLUS, 0.0), port + vec2(PORT_PLUS, 0.0)], white);
     painter.line_segment([port - vec2(0.0, PORT_PLUS), port + vec2(0.0, PORT_PLUS)], white);
 }
 
-/// The box around a multi-selection, with a corner handle at each corner that scales the selection.
+/// The box around a multi-selection (the pen's `SelectionOverlay` multiple): a light blue fill, a corner handle at
+/// each corner that scales the selection, and a tag above it with the number of items.
 fn paint_selection_box(app: &FrankApp, painter: &Painter, rect: Rect, bounds: Aabb) {
     let corners = selection_corners(app, bounds, rect);
     let outline = Rect::from_two_pos(corners[0], corners[2]);
-    painter.rect_stroke(outline, 0.0, Stroke::new(1.0, theme::accent()), StrokeKind::Middle);
+    let blue = theme::selection_box();
+    painter.rect(outline, 0.0, blue.gamma_multiply(SELECTION_BOX_FILL), Stroke::new(1.0, blue), StrokeKind::Middle);
+    paint_count_tag(painter, outline, app.sel.items.len());
     for corner in corners {
         paint_corner(painter, corner);
     }
 }
 
+/// "4 items" on an accent tag centred above the selection box.
+fn paint_count_tag(painter: &Painter, outline: Rect, count: usize) {
+    // ponytail: one short string per frame while two or more items are selected; cache it if that ever shows.
+    let text = format!("{count} items");
+    let galley = painter.layout_no_wrap(text, theme::semibold(theme::UI_XS), theme::text_on_accent());
+    let size = Vec2::new(galley.size().x + COUNT_TAG_PAD * 2.0, COUNT_TAG_HEIGHT);
+    let tag = Rect::from_center_size(
+        Pos2::new(outline.center().x, outline.top() - COUNT_TAG_GAP - size.y * 0.5),
+        size,
+    );
+    // The accent, not the selection blue: white text on #0D99FF is under 4.5:1.
+    painter.rect_filled(tag, theme::RADIUS_SM, theme::accent());
+    painter.galley(tag.center() - galley.size() * 0.5, galley, theme::text_on_accent());
+}
+
 fn paint_corner(painter: &Painter, corner: Pos2) {
-    let square = Rect::from_center_size(corner, Vec2::splat(HANDLE_RADIUS * 1.6));
-    painter.rect(square, 2.0, Color32::WHITE, Stroke::new(1.5, theme::accent()), StrokeKind::Middle);
+    let square = Rect::from_center_size(corner, Vec2::splat(CORNER_SIDE));
+    painter.rect(square, 1.0, knob_fill(), Stroke::new(1.0, theme::selection_box()), StrokeKind::Middle);
 }

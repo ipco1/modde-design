@@ -34,7 +34,7 @@ mod web;
 pub use audio::{clock, source_of as audio_source};
 pub use kanban::drop_ticket_cards;
 pub use table::drop_page_on_table_row;
-pub use wall::{MIN_WALL_WIDTH, is_wall_item};
+pub use wall::{MIN_WALL_WIDTH, is_wall_item, paint_drop_target as paint_wall_drop_slot};
 pub use comment::selection_section as comment_selection_section;
 pub use page::word_label;
 pub use todo::{OVERDUE_BG, OVERDUE_TEXT, due_label, initial, parse_due, parse_time, person_fill};
@@ -45,7 +45,7 @@ pub use super::menu::AddEntry;
 use super::{Field, Part};
 use super::camera::Camera;
 use super::editor::EditorSpec;
-use super::paint::{Fonts, Geo};
+use super::paint::{self, Fonts, Geo};
 use super::rich_card::{CardText, RichContext};
 use crate::app::FrankApp;
 use crate::media::MediaCache;
@@ -253,7 +253,9 @@ pub struct CardPaint<'a> {
     pub wall_counts: &'a HashMap<Id, usize>,
     pub selection: &'a [Id],
     pub hovered: Option<Id>,
-    /// Skeleton colour this frame (it pulses while media loads).
+    /// Light-theme skeleton pulse this frame. Cards paint the flat, theme-aware `paint::skeleton()` instead.
+    // ponytail: remove with its two writers (`items.rs`, `template_preview.rs`), which the cards area doesn't own.
+    #[expect(dead_code, reason = "still set by items.rs and template_preview.rs; cards use paint::skeleton()")]
     pub skeleton: Color32,
     /// Set by a card that is still loading, so the frame asks for another repaint.
     pub is_loading: bool,
@@ -274,18 +276,31 @@ pub struct CardView<'a> {
 }
 
 impl CardView<'_> {
+    /// The item's fill as painted in the active theme (`paint::surface`: a palette colour's dark variant in dark
+    /// mode), faded by the item's opacity.
     pub fn fill(&self) -> Color32 {
-        color(self.item.style.fill, self.geo.opacity)
+        color(paint::surface(self.item.style.fill), self.geo.opacity)
+    }
+
+    /// The item's fill as painted, without opacity: what its text sits on.
+    pub fn surface(&self) -> fc_core::Rgba {
+        paint::surface(self.item.style.fill)
     }
 
     /// The item's outline, scaled with the zoom.
     pub fn stroke(&self) -> Stroke {
         let style = &self.item.style;
-        Stroke::new(style.stroke_width * self.geo.scale, color(style.stroke, self.geo.opacity))
+        Stroke::new(style.stroke_width * self.geo.scale, color(paint::surface(style.stroke), self.geo.opacity))
     }
 
+    /// The item's text colour, readable on its fill in the active theme (`paint::ink`).
     pub fn text_color(&self) -> Color32 {
-        color(self.item.style.text_color, self.geo.opacity)
+        color(paint::ink(self.item.style.text_color, self.surface()), self.geo.opacity)
+    }
+
+    /// Secondary text (meta, counts) on the item's fill.
+    pub fn meta_color(&self) -> Color32 {
+        paint::ink_secondary(self.surface()).gamma_multiply(self.geo.opacity)
     }
 }
 

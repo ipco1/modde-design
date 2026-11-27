@@ -6,7 +6,7 @@
 
 use super::{AddEntry, Card, CardPaint, CardView, DoubleClick, PartEdit};
 use crate::app::FrankApp;
-use crate::canvas::paint::{Anchor, CARD_RADIUS, Geo, INK_2, Line, MUTED, SKELETON, card, cover_uv, radius_top};
+use crate::canvas::paint::{Anchor, CARD_RADIUS, Geo, Line, card, cover_uv, radius_top, skeleton};
 use crate::canvas::rich_card::{self, CardText, RichContext, TextStyle};
 use crate::canvas::{Field, Part};
 use crate::icons::Icon;
@@ -342,7 +342,7 @@ fn paint_front(paint: &mut CardPaint<'_>, view: &CardView<'_>, step: &GuideStep)
     }
     let width = size.x - PAD * 2.0 - ICON_SIZE - 8.0;
     let label = step_label(step);
-    let label_line = Line { text: &label, font: paint.fonts.strong(LABEL_FONT), color: MUTED };
+    let label_line = Line { text: &label, font: paint.fonts.strong(LABEL_FONT), color: theme::text_secondary() };
     geo.line_mid(paint.painter, label_line, vec2(PAD, layout.label_top + LABEL_HEIGHT * 0.5), width, Anchor::Start);
     if view.editing != Some(Field::Part(TITLE_PART)) {
         let (text, color) = placeholder(&step.front.title, "Untitled step", view.text_color());
@@ -351,7 +351,7 @@ fn paint_front(paint: &mut CardPaint<'_>, view: &CardView<'_>, step: &GuideStep)
         geo.line_mid(paint.painter, title, at, size.x - PAD * 2.0, Anchor::Start);
     }
     if !step.front.subtitle.is_empty() && view.editing != Some(Field::Part(SUBTITLE_PART)) {
-        let subtitle = Line { text: &step.front.subtitle, font: paint.fonts.regular(SUBTITLE_FONT), color: MUTED };
+        let subtitle = Line { text: &step.front.subtitle, font: paint.fonts.regular(SUBTITLE_FONT), color: theme::text_secondary() };
         let at = vec2(PAD, layout.subtitle_top + SUBTITLE_HEIGHT * 0.5);
         geo.line_mid(paint.painter, subtitle, at, size.x - PAD * 2.0, Anchor::Start);
     }
@@ -360,7 +360,7 @@ fn paint_front(paint: &mut CardPaint<'_>, view: &CardView<'_>, step: &GuideStep)
     let rich = GuideStepCard.rich_text(view.item, Field::Main, size, &context)?;
     let measured = rich_card::measure(ctx, &rich, rich.width);
     if step.front.content.is_empty() && view.editing.is_none() {
-        let hint = Line { text: rich.hint, font: paint.fonts.regular(CONTENT_FONT), color: MUTED };
+        let hint = Line { text: rich.hint, font: paint.fonts.regular(CONTENT_FONT), color: theme::text_secondary() };
         let at = vec2(PAD, layout.content_top + CONTENT_FONT * 0.75);
         geo.line_mid(paint.painter, hint, at, size.x - PAD * 2.0, Anchor::Start);
     } else {
@@ -381,7 +381,7 @@ fn step_label(step: &GuideStep) -> String {
 
 /// `text`, or a muted placeholder when it is empty.
 fn placeholder<'a>(text: &'a str, hint: &'a str, color: Color32) -> (&'a str, Color32) {
-    if text.is_empty() { (hint, MUTED) } else { (text, color) }
+    if text.is_empty() { (hint, theme::text_secondary()) } else { (text, color) }
 }
 
 /// The back: the step's title, then each section of the guide, cut to the card.
@@ -392,7 +392,7 @@ fn paint_back(paint: &CardPaint<'_>, geo: &Geo, step: &GuideStep) {
     let size = geo.size;
     let width = size.x - PAD * 2.0;
     let label = format!("HOW TO · STEP {}", step.number);
-    let label_line = Line { text: &label, font: paint.fonts.strong(LABEL_FONT), color: MUTED };
+    let label_line = Line { text: &label, font: paint.fonts.strong(LABEL_FONT), color: theme::text_secondary() };
     geo.line_mid(paint.painter, label_line, vec2(PAD, PAD + LABEL_HEIGHT * 0.5), width - ICON_SIZE, Anchor::Start);
     let (title, color) = placeholder(&step.front.title, "Untitled step", theme::text_primary());
     let title_line = Line { text: title, font: paint.fonts.strong(SUBTITLE_FONT + 2.0), color };
@@ -403,7 +403,7 @@ fn paint_back(paint: &CardPaint<'_>, geo: &Geo, step: &GuideStep) {
     let sections = step.back.sections();
     if sections.is_empty() {
         let text = "No guide yet: write it in the inspector.";
-        let hint = Line { text, font: paint.fonts.regular(BACK_FONT), color: MUTED };
+        let hint = Line { text, font: paint.fonts.regular(BACK_FONT), color: theme::text_secondary() };
         geo.line_mid(paint.painter, hint, vec2(PAD, top + BACK_FONT), width, Anchor::Start);
         return;
     }
@@ -412,7 +412,7 @@ fn paint_back(paint: &CardPaint<'_>, geo: &Geo, step: &GuideStep) {
         if top + SECTION_FONT + 6.0 + BACK_FONT * 1.3 > bottom {
             break;
         }
-        let heading_line = Line { text: heading, font: paint.fonts.strong(SECTION_FONT), color: MUTED };
+        let heading_line = Line { text: heading, font: paint.fonts.strong(SECTION_FONT), color: theme::text_secondary() };
         geo.line_mid(paint.painter, heading_line, vec2(PAD, top + SECTION_FONT * 0.6), width, Anchor::Start);
         top += SECTION_FONT + 6.0;
         let plain = fc_core::richtext::plain_text(text);
@@ -430,7 +430,7 @@ fn paint_clipped(paint: &CardPaint<'_>, geo: &Geo, text: &str, min: Vec2, width:
         return 0.0;
     }
     let font = FontId::proportional(BACK_FONT * geo.scale);
-    let color = INK_2.gamma_multiply(geo.opacity);
+    let color = theme::text_primary().gamma_multiply(geo.opacity);
     let mut job = LayoutJob::simple(text.to_owned(), font, color, width * geo.scale);
     job.wrap = TextWrapping {
         max_width: width * geo.scale,
@@ -465,7 +465,7 @@ fn paint_footer(paint: &CardPaint<'_>, geo: &Geo, step: &GuideStep, progress: Op
     geo.line_mid(paint.painter, flip, vec2(PAD + ICON_SIZE + 4.0, middle), geo.size.x * 0.5, Anchor::Start);
     if let Some(progress) = progress {
         let text = format!("{} of {} done", progress.done, progress.total);
-        let line = Line { text: &text, font: paint.fonts.regular(FOOTER_FONT), color: MUTED };
+        let line = Line { text: &text, font: paint.fonts.regular(FOOTER_FONT), color: theme::text_secondary() };
         geo.line_mid(paint.painter, line, vec2(geo.size.x - PAD, middle), geo.size.x * 0.5, Anchor::End);
     }
 }
@@ -495,9 +495,9 @@ fn paint_image(paint: &mut CardPaint<'_>, geo: &Geo, asset: &str, height: f32) {
         }
         MediaFrame::Loading => {
             paint.is_loading = true;
-            geo.fill(paint.painter, Vec2::ZERO, area, corners, paint.skeleton);
+            geo.fill(paint.painter, Vec2::ZERO, area, corners, skeleton());
         }
-        MediaFrame::Failed(_) => geo.fill(paint.painter, Vec2::ZERO, area, corners, SKELETON),
+        MediaFrame::Failed(_) => geo.fill(paint.painter, Vec2::ZERO, area, corners, skeleton()),
     }
 }
 

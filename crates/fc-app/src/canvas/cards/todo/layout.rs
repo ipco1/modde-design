@@ -8,7 +8,7 @@ use std::ops::Range;
 
 // ponytail: the card's sizes are my call on the 4 px grid (v3 has no to-do card); review with the design pass.
 /// Space between the card's edge and its content, left and right.
-pub const PAD_X: f32 = 16.0;
+pub const PAD_X: f32 = 12.0;
 /// Space between the card's edge and its content, top and bottom.
 pub const PAD_Y: f32 = 12.0;
 pub const TITLE_HEIGHT: f32 = 24.0;
@@ -230,7 +230,7 @@ mod tests {
 
     #[test]
     fn deep_indents_keep_a_minimum_text_width() {
-        assert_eq!(text_width(260.0, 0), 260.0 - 40.0 - PAD_X);
+        assert_eq!(text_width(260.0, 0), 260.0 - (PAD_X + CHECKBOX_SIZE + CHECKBOX_GAP) - PAD_X);
         assert_eq!(text_width(120.0, 4), MIN_TEXT_WIDTH);
     }
 

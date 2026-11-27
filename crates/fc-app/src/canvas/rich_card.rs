@@ -10,7 +10,7 @@
 //! would send a resize command every zoom step).
 
 use super::cards::{self, CardPaint, CardView};
-use super::paint::Geo;
+use super::paint::{self, Geo};
 use super::{Field, emit, hit};
 use crate::app::FrankApp;
 use crate::richtext::cache;
@@ -18,7 +18,6 @@ use crate::richtext::layout::{HitTarget, LayoutParams, RichLayout};
 use crate::richtext::look::{RichLook, Weight, color32};
 use crate::theme;
 use eframe::egui::{self, Event, Pos2, Stroke, Vec2, epaint, vec2};
-use fc_core::color::palette::{self, Theme};
 use fc_core::project_info::{ProjectColor, ProjectInfo};
 use fc_core::richtext::{LinkTarget, RichTextCheckToggle, RichTextCommand, RichTextFoldToggle};
 use fc_core::{BoardId, Command, Document, Id, Rgba, V2, Workspace};
@@ -80,25 +79,27 @@ pub struct TextStyle {
     pub background: Rgba,
 }
 
-/// The look for a card's text. The text colour is moved toward black or white when it would be unreadable on the
-/// background, so a dark note colour never hides its text.
+/// The look for a card's text in the active theme. The default ink becomes the theme's text colour for the
+/// background, and any other colour is moved toward black or white when it would be unreadable on it, so a dark
+/// note colour never hides its text (`paint::ink`).
 pub fn look(context: &RichContext, style: &TextStyle) -> RichLook {
-    let readable_text = palette::readable(opaque(style.text_color), opaque(style.background));
+    let readable_text = paint::ink(style.text_color, style.background);
     RichLook {
         font_size: style.font_size,
         body_weight: style.weight,
         text_color: color32(readable_text),
         background: color32(opaque(style.background)),
-        theme: Theme::Light,
+        theme: paint::content_theme(),
         shows_hashtags: context.shows_hashtags,
         project_colors: context.project_colors.clone(),
     }
 }
 
-/// What a transparent card's text sits on: the board. ponytail: the default board colour, not a board's own
-/// background colour or image (DR2.6); read the board settings here once cards get them.
+/// What a card's text sits on: its fill as painted in the active theme, or the board when the card is
+/// transparent. ponytail: the default board colour, not a board's own background colour or image (DR2.6); read the
+/// board settings here once cards get them.
 pub fn background_of(fill: Rgba) -> Rgba {
-    if fill.0[3] == 0 { Rgba(theme::bg_canvas().to_array()) } else { fill }
+    if fill.0[3] == 0 { Rgba(theme::bg_canvas().to_array()) } else { paint::surface(fill) }
 }
 
 fn opaque(color: Rgba) -> Rgba {

@@ -3,7 +3,8 @@
 
 use super::{Card, CardPaint, CardView, DoubleClick, update};
 use crate::canvas::Field;
-use crate::canvas::paint::{CARD_RADIUS, MUTED, card_shadow, radius};
+use crate::canvas::paint::{CARD_RADIUS, card_shadow, radius};
+use crate::theme;
 use crate::canvas::rich_card::{self, CardText, RichContext, TextStyle};
 use crate::color_picker;
 use crate::richtext::look::Weight;
@@ -119,7 +120,7 @@ fn paint_placeholder(paint: &CardPaint<'_>, view: &CardView<'_>) {
     }
     let wrap_width = view.transform.size.x - NOTE_PAD * 2.0;
     let pad = vec2(NOTE_PAD, NOTE_PAD);
-    let (shape, _) = geo.text_block(paint.painter, "Empty note", NOTE_FONT, wrap_width, pad, MUTED);
+    let (shape, _) = geo.text_block(paint.painter, "Empty note", NOTE_FONT, wrap_width, pad, theme::text_secondary());
     paint.painter.add(shape);
 }
 

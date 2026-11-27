@@ -32,6 +32,8 @@ pub const LIST_GUTTER: f32 = 20.0;
 /// Room left of a quote's text for its bar.
 pub const QUOTE_GUTTER: f32 = 16.0;
 pub const QUOTE_BAR_WIDTH: f32 = 3.0;
+/// The quote bar is the muted text colour at this opacity (`border/strong` on a white card).
+pub const QUOTE_BAR_STRENGTH: f32 = 0.5;
 /// Width of the coloured bar on a callout's left edge.
 pub const CALLOUT_BAR_WIDTH: f32 = 3.0;
 pub const CHECKBOX_SIZE: f32 = 12.0;
@@ -131,8 +133,8 @@ pub fn line_metrics(kind: LineKind, look: &RichLook) -> LineMetrics {
             LineMetrics { size, line_height, weight: Weight::Semibold, ..body }
         }
         LineKind::Paragraph(TextSize::Small) => LineMetrics { size: 12.0, line_height: 16.0, ..body },
-        LineKind::Quote => LineMetrics { color: theme::text_secondary(), ..body },
-        LineKind::Check { is_checked: true, .. } => LineMetrics { color: theme::text_secondary(), ..body },
+        LineKind::Quote => LineMetrics { color: muted(look), ..body },
+        LineKind::Check { is_checked: true, .. } => LineMetrics { color: muted(look), ..body },
         LineKind::ToggleStart { .. } if look.body_weight == Weight::Regular => {
             LineMetrics { weight: Weight::Medium, ..body }
         }
@@ -173,6 +175,21 @@ fn rgba(color: Color32) -> Rgba {
 pub fn readable(color: Color32, background: Color32) -> Color32 {
     color32(palette::readable(rgba(color), rgba(background)))
 }
+
+/// Muted text for this look (quotes, done tasks, list numbers, revealed markers): `text/secondary` when the text
+/// is the theme's own ink, otherwise the ink faded toward the background, kept at 4.5:1 on it. A white note's muted
+/// text is the theme's grey; a teal note's is a lighter white, never a grey that disappears on teal.
+pub fn muted(look: &RichLook) -> Color32 {
+    if look.text_color == theme::text_primary() {
+        return theme::text_secondary();
+    }
+    let background = rgba(look.background);
+    let faded = palette::mix(rgba(look.text_color), background, MUTED_FADE);
+    color32(palette::readable(faded, background))
+}
+
+/// How far muted text on a coloured card moves from the text colour toward the background.
+const MUTED_FADE: f32 = 0.3;
 
 /// A callout's fill and its bar colour.
 pub fn callout_colors(tone: CalloutTone, look: &RichLook) -> (Color32, Color32) {
@@ -218,7 +235,7 @@ impl FormatContext<'_> {
 
     /// A marker shown because the caret is in it: the line's font, muted.
     pub fn revealed_marker(&self) -> TextFormat {
-        TextFormat { color: theme::text_secondary(), ..self.base() }
+        TextFormat { color: muted(self.look), ..self.base() }
     }
 }
 
@@ -243,7 +260,7 @@ pub fn run_format(context: &FormatContext, run: &Run) -> TextFormat {
             format.background = theme::accent_subtle();
         }
         RunRole::Hashtag { .. } if look.shows_hashtags => {
-            format.color = theme::text_secondary();
+            format.color = muted(look);
             format.font_id = font(Weight::Medium, format.font_id.size);
         }
         RunRole::Hashtag { .. } | RunRole::Text | RunRole::Marker { .. } => {}

@@ -14,7 +14,7 @@
 
 use super::look::{
     self, BOX_CORNER, BOX_GAP, BOX_PADDING, BULLET_RADIUS, CALLOUT_BAR_WIDTH, CHECKBOX_SIZE, FormatContext,
-    HEADING_GAP, INDENT_STEP, LIST_GUTTER, QUOTE_BAR_WIDTH, QUOTE_GUTTER, RichLook, TABLE_CELL_PADDING,
+    HEADING_GAP, INDENT_STEP, LIST_GUTTER, QUOTE_BAR_STRENGTH, QUOTE_BAR_WIDTH, QUOTE_GUTTER, RichLook, TABLE_CELL_PADDING,
     TOGGLE_GUTTER, line_metrics,
 };
 use crate::theme;
@@ -75,11 +75,12 @@ struct Bar {
 enum Decoration {
     /// Code and callout backgrounds, with an optional bar on the left edge.
     Panel { rect: Rect, fill: Color32, bar: Option<Bar> },
-    QuoteBar { rect: Rect },
-    Bullet { center: Pos2, radius: f32, is_hollow: bool },
+    QuoteBar { rect: Rect, color: Color32 },
+    /// List marks take the look's text colours, so a dark or coloured card shows them in its own ink.
+    Bullet { center: Pos2, radius: f32, is_hollow: bool, color: Color32 },
     Number { galley: Arc<Galley>, pos: Pos2 },
-    CheckBox { rect: Rect, is_checked: bool },
-    FoldArrow { center: Pos2, size: f32, is_open: bool },
+    CheckBox { rect: Rect, is_checked: bool, edge: Color32 },
+    FoldArrow { center: Pos2, size: f32, is_open: bool, color: Color32 },
     Rule { from: Pos2, to: Pos2, color: Color32 },
 }
 
@@ -102,21 +103,22 @@ impl Decoration {
                 }
                 Shape::Vec(shapes)
             }
-            Decoration::QuoteBar { rect } => Shape::rect_filled(rect.translate(origin), 0.0, fade(theme::border_strong())),
-            Decoration::Bullet { center, radius, is_hollow: false } => {
-                Shape::circle_filled(*center + origin, *radius, fade(theme::text_primary()))
+            Decoration::QuoteBar { rect, color } => Shape::rect_filled(rect.translate(origin), 0.0, fade(*color)),
+            Decoration::Bullet { center, radius, is_hollow: false, color } => {
+                Shape::circle_filled(*center + origin, *radius, fade(*color))
             }
-            Decoration::Bullet { center, radius, is_hollow: true } => {
-                Shape::circle_stroke(*center + origin, *radius, Stroke::new(hairline, fade(theme::text_primary())))
+            Decoration::Bullet { center, radius, is_hollow: true, color } => {
+                Shape::circle_stroke(*center + origin, *radius, Stroke::new(hairline, fade(*color)))
             }
             Decoration::Number { galley, pos } => {
+                // The number's colour is in its galley; the fallback is never used.
                 Shape::Text(TextShape::new(*pos + origin, galley.clone(), theme::text_secondary()).with_opacity_factor(opacity))
             }
-            Decoration::CheckBox { rect, is_checked } => {
-                check_box_shape(rect.translate(origin), *is_checked, opacity, scale)
+            Decoration::CheckBox { rect, is_checked, edge } => {
+                check_box_shape(rect.translate(origin), *is_checked, *edge, opacity, scale)
             }
-            Decoration::FoldArrow { center, size, is_open } => {
-                fold_arrow_shape(*center + origin, *size, *is_open, opacity)
+            Decoration::FoldArrow { center, size, is_open, color } => {
+                fold_arrow_shape(*center + origin, *size, *is_open, *color, opacity)
             }
             Decoration::Rule { from, to, color } => {
                 Shape::line_segment([*from + origin, *to + origin], Stroke::new(hairline, fade(*color)))
@@ -125,11 +127,11 @@ impl Decoration {
     }
 }
 
-fn check_box_shape(rect: Rect, is_checked: bool, opacity: f32, scale: f32) -> Shape {
+fn check_box_shape(rect: Rect, is_checked: bool, edge: Color32, opacity: f32, scale: f32) -> Shape {
     let corner = CornerRadius::same((3.0 * scale).round().clamp(0.0, 255.0) as u8);
     let stroke_width = (1.5 * scale).max(1.0);
     if !is_checked {
-        let stroke = Stroke::new(stroke_width, theme::text_secondary().gamma_multiply(opacity));
+        let stroke = Stroke::new(stroke_width, edge.gamma_multiply(opacity));
         return Shape::rect_stroke(rect, corner, stroke, StrokeKind::Inside);
     }
     let fill = Shape::rect_filled(rect, corner, theme::accent().gamma_multiply(opacity));
@@ -139,18 +141,18 @@ fn check_box_shape(rect: Rect, is_checked: bool, opacity: f32, scale: f32) -> Sh
         rect.min + vec2(w * 0.43, h * 0.70),
         rect.min + vec2(w * 0.76, h * 0.32),
     ];
-    let tick = Shape::line(tick, Stroke::new(stroke_width, Color32::WHITE.gamma_multiply(opacity)));
+    let tick = Shape::line(tick, Stroke::new(stroke_width, theme::icon_on_accent().gamma_multiply(opacity)));
     Shape::Vec(vec![fill, tick])
 }
 
-fn fold_arrow_shape(center: Pos2, size: f32, is_open: bool, opacity: f32) -> Shape {
+fn fold_arrow_shape(center: Pos2, size: f32, is_open: bool, color: Color32, opacity: f32) -> Shape {
     let half = size * 0.5;
     let points = if is_open {
         vec![center + vec2(-half, -half * 0.5), center + vec2(half, -half * 0.5), center + vec2(0.0, half * 0.6)]
     } else {
         vec![center + vec2(-half * 0.5, -half), center + vec2(half * 0.6, 0.0), center + vec2(-half * 0.5, half)]
     };
-    Shape::convex_polygon(points, theme::text_secondary().gamma_multiply(opacity), Stroke::NONE)
+    Shape::convex_polygon(points, color.gamma_multiply(opacity), Stroke::NONE)
 }
 
 /// Laid-out rich text, ready to paint at any position.
@@ -646,6 +648,8 @@ fn decorate(
 ) -> Vec<Decoration> {
     let unit = points_per_reference(params);
     let right = params.width * params.scale;
+    let ink = params.look.text_color;
+    let muted = look::muted(&params.look);
     let mut decorations = Vec::new();
     let mut panel: Option<OpenPanel> = None;
     for (index, ((line, plan), line_box)) in infos.iter().zip(plans).zip(boxes).enumerate() {
@@ -660,12 +664,13 @@ fn decorate(
                 center: gutter_middle(LIST_GUTTER),
                 radius: BULLET_RADIUS * unit,
                 is_hollow: line.indent % 2 == 1,
+                color: ink,
             }),
             LineKind::Numbered(_) => {
                 let shown = numbers[index].unwrap_or(1);
                 let metrics = line_metrics(line.kind, &params.look);
                 let context = FormatContext { look: &params.look, metrics, scale: params.scale };
-                let format = TextFormat { color: theme::text_secondary(), ..context.base() };
+                let format = TextFormat { color: muted, ..context.base() };
                 let galley = fonts.layout_job(LayoutJob::single_section(format!("{shown}."), format));
                 let pos = pos2(plan.x - 4.0 * unit - galley.rect.width(), line_box.top);
                 decorations.push(Decoration::Number { galley, pos });
@@ -673,18 +678,19 @@ fn decorate(
             LineKind::Check { is_checked, .. } => {
                 let size = CHECKBOX_SIZE * unit;
                 let rect = Rect::from_center_size(gutter_middle(LIST_GUTTER), Vec2::splat(size));
-                decorations.push(Decoration::CheckBox { rect, is_checked });
+                decorations.push(Decoration::CheckBox { rect, is_checked, edge: muted });
             }
             LineKind::Quote => {
                 let left = plan.x - QUOTE_GUTTER * unit;
                 let bar_right = left + QUOTE_BAR_WIDTH * unit;
                 let rect = Rect::from_min_max(pos2(left, line_box.top), pos2(bar_right, line_box.bottom));
-                decorations.push(Decoration::QuoteBar { rect });
+                decorations.push(Decoration::QuoteBar { rect, color: muted.gamma_multiply(QUOTE_BAR_STRENGTH) });
             }
             LineKind::ToggleStart { is_open } => decorations.push(Decoration::FoldArrow {
                 center: gutter_middle(TOGGLE_GUTTER),
                 size: 8.0 * unit,
                 is_open: is_open || caret.is_some(),
+                color: muted,
             }),
             LineKind::Divider if caret.is_none_or(|caret| caret.line != index) => {
                 let y = line_box.first_row_middle;

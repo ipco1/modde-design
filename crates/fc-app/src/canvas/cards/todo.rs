@@ -22,7 +22,7 @@ use super::{Card, CardPaint, CardView, DoubleClick, PartEdit};
 use crate::app::FrankApp;
 use crate::canvas::Field;
 use crate::canvas::menu::AddEntry;
-use crate::canvas::paint::{Anchor, CARD_RADIUS, Geo, Line, card_shadow, radius};
+use crate::canvas::paint::{Anchor, CARD_RADIUS, Geo, Line, card, radius};
 use crate::icons::Icon;
 use crate::theme::{self, vec};
 use chips::ChipsPaint;
@@ -45,7 +45,7 @@ pub const ADD: &[AddEntry] = &[AddEntry { label: "New to-do list", icon: Icon::L
 
 // ponytail: the title size and the copy below are my call (v3 has no to-do card); review with the design pass.
 /// Title text size (world units).
-pub const TITLE_FONT: f32 = 15.0;
+pub const TITLE_FONT: f32 = theme::CANVAS_H2;
 /// Shown in an untitled list's title row, muted.
 pub const TITLE_PLACEHOLDER: &str = "To-do";
 /// Shown where the first task goes in an empty list.
@@ -156,11 +156,7 @@ fn snapped_height(height: f32) -> f32 {
 }
 
 fn paint_card(paint: &CardPaint<'_>, view: &CardView<'_>) {
-    let geo = view.geo;
-    card_shadow(paint.painter, geo, CARD_RADIUS);
-    let corners = radius(CARD_RADIUS * geo.scale);
-    let shape = epaint::RectShape::new(geo.full(), corners, view.fill(), view.stroke(), StrokeKind::Inside);
-    paint.painter.add(shape.with_angle(geo.rotation));
+    card(paint.painter, view.geo, view.fill());
 }
 
 /// The title, or (muted) the suggested title while the card is hovered or selected, or the placeholder. Then the
@@ -240,10 +236,10 @@ fn paint_checkbox(paint: &CardPaint<'_>, geo: &Geo, task: &Task, row: &TaskRow) 
     let corners = radius(CHECKBOX_RADIUS * geo.scale);
     if task.is_done {
         geo.fill(paint.painter, min, size, corners, theme::accent());
-        geo.icon(paint.painter, Icon::Check, min + size * 0.5, CHECK_ICON, egui::Color32::WHITE);
+        geo.icon(paint.painter, Icon::Check, min + size * 0.5, CHECK_ICON, theme::icon_on_accent());
         return;
     }
-    let stroke = egui::Stroke::new(CHECKBOX_STROKE * geo.scale, theme::text_secondary().gamma_multiply(geo.opacity));
+    let stroke = egui::Stroke::new(CHECKBOX_STROKE * geo.scale, theme::icon_secondary().gamma_multiply(geo.opacity));
     let rect = geo.sub(min, size);
     let shape = epaint::RectShape::new(rect, corners, egui::Color32::TRANSPARENT, stroke, StrokeKind::Inside);
     paint.painter.add(shape.with_angle(geo.rotation));

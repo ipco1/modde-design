@@ -3,29 +3,178 @@
 
 use super::camera::Camera;
 use crate::icons::{self, Icon};
-use crate::theme::vec;
+use crate::theme::{self, ThemeMode, vec};
 use eframe::egui::{
-    self, Color32, CornerRadius, FontFamily, FontId, Painter, Pos2, Rect, Vec2, epaint, pos2, text::LayoutJob, vec2,
+    self, Color32, CornerRadius, FontFamily, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2, epaint, pos2,
+    text::LayoutJob, vec2,
 };
-use fc_core::Transform;
+use fc_core::color::palette::{self, Theme};
+use fc_core::{Rgba, Transform};
 use std::sync::Arc;
 
-// Canvas palette (isaac-dsgn: grey chrome, one blue accent). Text colours meet 4.5:1 on white, walls and the board.
-// ponytail: theme.rs has no token for these yet; move them there with the theme owner.
-pub const INK_2: Color32 = Color32::from_rgb(0x3F, 0x3F, 0x46);
-/// Secondary text: 5.1:1 on the board, 5.6:1 on walls, 6:1 on white.
-pub const MUTED: Color32 = Color32::from_rgb(0x63, 0x63, 0x6B);
-pub const SKELETON: Color32 = Color32::from_rgb(0xE4, 0xE4, 0xE7);
-pub const SKELETON_HI: Color32 = Color32::from_rgb(0xEF, 0xEF, 0xF1);
-pub const LINK: Color32 = Color32::from_rgb(0xA1, 0xA1, 0xAA);
-pub const WALL_BAR: Color32 = Color32::from_rgb(0x71, 0x71, 0x7A);
-// ponytail: "Start" pill background is my choice (green = state, as in v3's `set` pills); its text is theme::success().
+// Canvas colours. Chrome on the canvas (card surfaces, hairlines, meta text, skeletons) reads the theme tokens, so
+// it follows light and dark. Colours people chose (a note's colour, a line's colour) are stored as their light-theme
+// value and painted through [`surface`] and [`ink`], which give a palette colour its dark variant in dark mode and
+// keep the text readable on it. Custom colours paint as they are.
+
+/// Light-theme skeleton pulse ends that `items.rs` and `template_preview.rs` still lerp for `CardPaint::skeleton`.
+/// Cards paint the flat, theme-aware [`skeleton`] instead.
+pub const SKELETON: Color32 = theme::LIGHT.bg_input;
+pub const SKELETON_HI: Color32 = theme::LIGHT.bg_panel;
+/// Light-theme fill of the story's "Start" pill (`items.rs`) and of complete counts; [`success_fill`] follows the
+/// theme.
+// ponytail: green = state, as in v3's `set` pills; not a pen variable.
 pub const START_BG: Color32 = Color32::from_rgb(0xDC, 0xFC, 0xE7);
 
-/// Corner radius of a card (world units).
-pub const CARD_RADIUS: f32 = 10.0;
-/// Corner radius of a wall (world units).
-pub const WALL_RADIUS: f32 = 14.0;
+/// Corner radius of a card (world units): the pen's `radius/lg`.
+pub const CARD_RADIUS: f32 = theme::RADIUS_LG as f32;
+/// Corner radius of a wall (world units): the pen's `radius/lg`, like the cards stacked in it.
+pub const WALL_RADIUS: f32 = theme::RADIUS_LG as f32;
+/// Hairline around every card (screen points). It keeps cards apart from the board in dark mode, where shadows
+/// barely show.
+const CARD_HAIRLINE: f32 = 1.0;
+/// How strong the dark theme's shadows are next to the light theme's (`shadow/sm` alpha 0x52 vs 0x14), so the
+/// two-layer card shadow keeps its shape in both.
+const LIGHT_SHADOW_ALPHA: f32 = 20.0;
+/// Stored text colours that mean "the default ink": the ones `ItemKind::default_style` and the palette give new
+/// items. On screen they become the theme's primary text, light or dark, whichever reads on the card.
+const DEFAULT_INKS: [Rgba; 3] = [Rgba::rgb(24, 20, 32), Rgba::rgb(24, 24, 27), palette::LIGHT_TEXT];
+
+/// The palette theme for content colours (notes, walls, lines, highlights), from the app's light or dark mode.
+pub fn content_theme() -> Theme {
+    match theme::mode() {
+        ThemeMode::Light => Theme::Light,
+        ThemeMode::Dark => Theme::Dark,
+    }
+}
+
+/// What a stored card colour paints as in the active theme: a palette colour's dark variant in dark mode (white
+/// notes become `bg/panel`), anything else as stored. Alpha is kept, so a transparent note stays transparent.
+pub fn surface(fill: Rgba) -> Rgba {
+    if content_theme() == Theme::Light || fill.0[3] == 0 {
+        return fill;
+    }
+    let [red, green, blue, alpha] = fill.0;
+    let opaque = Rgba::rgb(red, green, blue);
+    match palette::PALETTE.iter().find(|entry| entry.light == opaque) {
+        Some(entry) => Rgba([entry.dark.0[0], entry.dark.0[1], entry.dark.0[2], alpha]),
+        None => fill,
+    }
+}
+
+/// The text colour for stored `text` on the painted `background`: the default ink becomes the theme's primary text
+/// for that background; any other colour is moved until it reaches 4.5:1 on it.
+pub fn ink(text: Rgba, background: Rgba) -> Rgba {
+    let [red, green, blue, _] = text.0;
+    let opaque = Rgba::rgb(red, green, blue);
+    let [bg_red, bg_green, bg_blue, _] = background.0;
+    let background = Rgba::rgb(bg_red, bg_green, bg_blue);
+    if !DEFAULT_INKS.contains(&opaque) {
+        return palette::readable(opaque, background);
+    }
+    let light_ink = rgba(theme::LIGHT.text_primary);
+    let dark_ink = rgba(theme::DARK.text_primary);
+    if palette::contrast(light_ink, background) >= palette::contrast(dark_ink, background) { light_ink } else { dark_ink }
+}
+
+/// Secondary text (meta, counts, hints) on a card of `background`: the theme's `text/secondary` on the card
+/// surfaces it was made for, the primary ink faded toward the background on any other colour.
+pub fn ink_secondary(background: Rgba) -> Color32 {
+    let primary = ink(palette::LIGHT_TEXT, background);
+    if primary == rgba(theme::text_primary()) {
+        return theme::text_secondary();
+    }
+    let faded = palette::mix(primary, background, SECONDARY_FADE);
+    theme::color(palette::readable(faded, background), 1.0)
+}
+
+/// How far secondary text on a coloured card moves from its primary ink toward the card colour.
+const SECONDARY_FADE: f32 = 0.3;
+
+/// The surface of a card that has no colour of its own (file, link, map, font...): `bg/panel`.
+pub fn card_surface() -> Color32 {
+    theme::bg_panel()
+}
+
+/// A skeleton block (E-02): the shape of what is loading, flat grey, in the active theme. Flat like the kit's
+/// `widgets::paint_skeleton`, so nothing moves and reduced motion needs no special case. Failed and empty picture
+/// areas use the same grey.
+pub fn skeleton() -> Color32 {
+    // `bg/pressed`, the grey of `widgets::skeleton_color`, flattened onto the card surface.
+    flatten(theme::bg_pressed(), theme::bg_panel())
+}
+
+/// State chips (`Chip/Due` done and overdue in `04 · Componentes Draft`): the pen's `highlight/green` and
+/// `highlight/pink` behind `text-color/green` and `text-color/red`, light · dark.
+// ponytail: pen variables theme.rs doesn't have yet; move them there with the theme owner.
+const HIGHLIGHT_GREEN: [Color32; 2] = [Color32::from_rgb(0xC8, 0xF0, 0xC8), Color32::from_rgb(0x1F, 0x52, 0x30)];
+const HIGHLIGHT_PINK: [Color32; 2] = [Color32::from_rgb(0xFF, 0xD3, 0xE6), Color32::from_rgb(0x6B, 0x24, 0x45)];
+const TEXT_GREEN: [Color32; 2] = [Color32::from_rgb(0x18, 0x7A, 0x35), Color32::from_rgb(0x5C, 0xD6, 0x8A)];
+const TEXT_RED: [Color32; 2] = [Color32::from_rgb(0xC6, 0x28, 0x28), Color32::from_rgb(0xFF, 0x7A, 0x7A)];
+
+fn by_mode(pair: [Color32; 2]) -> Color32 {
+    match theme::mode() {
+        ThemeMode::Light => pair[0],
+        ThemeMode::Dark => pair[1],
+    }
+}
+
+/// The green behind a done date, a complete count or a "Start" pill.
+pub fn success_fill() -> Color32 {
+    by_mode(HIGHLIGHT_GREEN)
+}
+
+/// Text on [`success_fill`] (≥ 4.5:1 on it).
+pub fn success_text() -> Color32 {
+    by_mode(TEXT_GREEN)
+}
+
+/// The pink behind an overdue date.
+pub fn overdue_fill() -> Color32 {
+    by_mode(HIGHLIGHT_PINK)
+}
+
+/// Text on [`overdue_fill`] (≥ 4.5:1 on it).
+pub fn overdue_text() -> Color32 {
+    by_mode(TEXT_RED)
+}
+
+/// A neutral chip (a date that is neither done nor late, an assignee): `bg/hover` on the card.
+pub fn chip_fill() -> Color32 {
+    theme::bg_hover()
+}
+
+/// The dark disc or pill drawn over a picture (play button, GIF badge, stack count): the dark theme's scrim in both
+/// themes, because it sits on the picture, not on the board.
+pub fn scrim() -> Color32 {
+    theme::DARK.overlay_scrim
+}
+
+/// Text and icons on a [`scrim`].
+pub fn on_scrim() -> Color32 {
+    theme::DARK.text_primary
+}
+
+/// The white of selection handles and other knobs drawn on top of everything (white in both themes).
+pub fn knob_fill() -> Color32 {
+    theme::LIGHT.bg_panel
+}
+
+/// A translucent overlay (`bg/pressed`, `bg/hover`) flattened onto an opaque surface.
+pub fn flatten(overlay: Color32, surface: Color32) -> Color32 {
+    let alpha = f32::from(overlay.a()) / 255.0;
+    if alpha <= 0.0 {
+        return surface;
+    }
+    let unmultiplied = |channel: u8| (f32::from(channel) / alpha).min(255.0);
+    let mix = |over: u8, under: u8| (unmultiplied(over) * alpha + f32::from(under) * (1.0 - alpha)).round() as u8;
+    Color32::from_rgb(mix(overlay.r(), surface.r()), mix(overlay.g(), surface.g()), mix(overlay.b(), surface.b()))
+}
+
+fn rgba(color: Color32) -> Rgba {
+    Rgba::rgb(color.r(), color.g(), color.b())
+}
+
 /// Text smaller than this on screen (points) is not drawn.
 const MIN_TEXT_PX: f32 = 3.0;
 /// Icons smaller than this on screen (points) are not drawn.
@@ -194,13 +343,15 @@ impl Geo {
     }
 }
 
-/// Soft card shadow (v3: white cards, r10, shadow only, no border).
+/// Soft card shadow (`04 · Componentes Draft`, Card/Note default): two layers, stronger in dark mode so it still
+/// reads on the dark board.
 pub fn card_shadow(painter: &Painter, geo: &Geo, corner_radius: f32) {
     let base = geo.full();
-    // (offset down, blur, alpha) of the two shadow layers, in world units at 100 %.
-    for (offset_y, blur, alpha) in [(1.0, 2.0, 18.0), (4.0, 14.0, 20.0)] {
+    let strength = f32::from(theme::palette().shadow_sm.a()) / LIGHT_SHADOW_ALPHA;
+    // (offset down, blur, alpha) of the two shadow layers, in world units at 100 % and light-theme alpha.
+    for (offset_y, blur, alpha) in [(1.0, 2.0, 14.0), (2.0, 8.0, 12.0)] {
         let rect = base.translate(vec2(0.0, offset_y * geo.scale));
-        let color = Color32::from_black_alpha((alpha * geo.opacity) as u8);
+        let color = Color32::from_black_alpha((alpha * strength * geo.opacity).min(255.0) as u8);
         let shape = epaint::RectShape::filled(rect, radius(corner_radius * geo.scale), color)
             .with_blur_width(blur * geo.scale)
             .with_angle(geo.rotation);
@@ -208,10 +359,13 @@ pub fn card_shadow(painter: &Painter, geo: &Geo, corner_radius: f32) {
     }
 }
 
-/// A white-style card: shadow plus a rounded fill.
+/// A card: shadow, a rounded fill and the hairline around it.
 pub fn card(painter: &Painter, geo: &Geo, fill: Color32) {
     card_shadow(painter, geo, CARD_RADIUS);
-    geo.fill(painter, Vec2::ZERO, geo.size, radius(CARD_RADIUS * geo.scale), fill);
+    let corners = radius(CARD_RADIUS * geo.scale);
+    let stroke = Stroke::new(CARD_HAIRLINE, theme::border_subtle().gamma_multiply(geo.opacity));
+    let shape = epaint::RectShape::new(geo.full(), corners, fill.gamma_multiply(geo.opacity), stroke, StrokeKind::Inside);
+    painter.add(shape.with_angle(geo.rotation));
 }
 
 /// UV sub-rect that covers a `area`-shaped box with an image of `natural` size (CSS `object-fit: cover`).
