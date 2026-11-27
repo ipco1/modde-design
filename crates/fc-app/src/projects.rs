@@ -18,7 +18,7 @@ use crate::app::FrankApp;
 use crate::icons::{self, Icon};
 use crate::organise::tray::TrayPanelState;
 use crate::theme;
-use crate::widgets::{self, IconButtonSize};
+use crate::widgets::{self, IconButtonSize, TooltipExt};
 use eframe::egui::{self, Color32, FontId, Id, Key, Margin, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use fc_core::workspace::BOARD_CARD_SIZE;
 use fc_core::{Aabb, BoardId, BoardKind, Document, ItemKind, V2, Workspace, v2};
@@ -477,12 +477,30 @@ fn tree(app: &mut FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
         ROW_HEIGHT,
         rows.len(),
         |ui, range| {
+            if st.rename_focus {
+                scroll_to_renaming_row(ui, st.renaming, &rows, range.clone());
+            }
             for row in &rows[range] {
                 row::row_ui(ui, st, view, row, actions);
             }
         },
     );
     st.tree.rows = rows;
+}
+
+/// Scrolls the tree so the row about to be renamed is drawn: only drawn rows get the name field and its focus, so a
+/// rename started on a row outside the view ("+", F2, "New board inside") would otherwise do nothing. `range` is the
+/// rows `show_rows` draws this frame; the field takes the focus on the next one.
+fn scroll_to_renaming_row(ui: &mut Ui, renaming: Option<BoardId>, rows: &[Row], range: std::ops::Range<usize>) {
+    let Some(index) = renaming.and_then(|id| rows.iter().position(|row| row.id == id)) else { return };
+    if range.contains(&index) {
+        return;
+    }
+    // Rows are `ROW_HEIGHT` apart with no spacing, and the first one drawn is at the cursor.
+    let rows_away = index as f32 - range.start as f32;
+    let top = ui.cursor().top() + rows_away * ROW_HEIGHT;
+    let target = Rect::from_min_size(pos2(ui.cursor().left(), top), vec2(1.0, ROW_HEIGHT));
+    ui.scroll_to_rect(target, Some(egui::Align::Center));
 }
 
 /// Works the visible rows out again when something they show changed.
@@ -540,7 +558,7 @@ fn place_row(ui: &mut Ui, icon: Icon, label: &str, tooltip: &str) -> egui::Respo
     let label_pos = pos2(icon_rect.right() + PANEL_PADDING, rect.center().y);
     let font = theme::regular(theme::UI_MD);
     painter.text(label_pos, egui::Align2::LEFT_CENTER, label, font, theme::text_primary());
-    response.on_hover_text(tooltip)
+    response.tooltip(tooltip)
 }
 
 /// Single-line text truncated with "…" to `max_width`.
@@ -788,7 +806,7 @@ mod tests {
         let note = h.app.dispatch(Command::ItemCreate(create)).unwrap().items[0];
         let send = fc_core::tray::TraySend { board, items: vec![note] };
         h.app.dispatch(Command::Tray(fc_core::tray::TrayCommand::Send(send))).unwrap();
-        let waiting = crate::organise::tray::count(&h.app);
+        let waiting = crate::organise::tray::count(&mut h.app);
         assert!(waiting >= 1);
 
         h.app.projects_ui.tab = PanelTab::Unsorted;
@@ -798,7 +816,7 @@ mod tests {
         h.click(entry.center());
         h.step(vec![]);
 
-        assert_eq!(crate::organise::tray::count(&h.app), waiting - 1);
+        assert_eq!(crate::organise::tray::count(&mut h.app), waiting - 1);
         assert!(h.app.doc.item(note).is_some(), "the note is back on the canvas");
         assert_eq!(h.app.sel.items, vec![note]);
     }

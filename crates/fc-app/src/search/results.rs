@@ -72,7 +72,8 @@ impl Group {
 }
 
 /// The kinds each type filter of the box keeps (pen D-12: all, notes, images, colours, tasks).
-pub(super) const NOTE_KINDS: &[&str] = &["Note", "Text", "Page"];
+/// Notes keep scenes too, as the Notes group does ([`Group::of`]).
+pub(super) const NOTE_KINDS: &[&str] = &["Note", "Text", "Page", "Scene"];
 pub(super) const IMAGE_KINDS: &[&str] = &["Image", "GIF", "Image stack"];
 pub(super) const COLOUR_KINDS: &[&str] = &["Swatch"];
 pub(super) const TASK_KINDS: &[&str] = &["To-do", "Ticket", "Kanban"];
@@ -82,9 +83,34 @@ pub(super) const TASK_KINDS: &[&str] = &["To-do", "Ticket", "Kanban"];
 enum Leading {
     Icon(Icon),
     /// A project or a board: its own icon, as the breadcrumb shows it.
-    Board(BoardId),
+    Board(BoardTile),
     Color(Color32),
     Image(AssetId, MediaKind),
+}
+
+/// A board's tile, resolved once per search run: its icon and its colour in each theme.
+#[derive(Clone, Debug, PartialEq)]
+struct BoardTile {
+    icon: board_icon::ShownIcon,
+    accent_light: Option<Rgba>,
+    accent_dark: Option<Rgba>,
+}
+
+impl BoardTile {
+    fn of(ws: &Workspace, board: BoardId) -> Option<BoardTile> {
+        let found = ws.board(board)?;
+        let icon = board_icon::resolve(&found.settings.icon, &found.name, found.kind);
+        let project_colors = &ws.project_info(board).colors;
+        let accent_in = |color_theme| found.settings.color.map(|color| color.fill(color_theme, project_colors));
+        Some(BoardTile { icon, accent_light: accent_in(Theme::Light), accent_dark: accent_in(Theme::Dark) })
+    }
+
+    fn accent(&self) -> Option<Rgba> {
+        match theme::mode() {
+            theme::ThemeMode::Light => self.accent_light,
+            theme::ThemeMode::Dark => self.accent_dark,
+        }
+    }
 }
 
 /// The results in the order the box shows them, with their groups and tiles.
@@ -143,7 +169,12 @@ impl<'a> ItemLookup<'a> {
 }
 
 fn leading_of(hit: &SearchHit, ws: &Workspace, items: &mut ItemLookup<'_>) -> Leading {
-    let Some(item_id) = hit.item else { return Leading::Board(hit.board) };
+    let Some(item_id) = hit.item else {
+        return match BoardTile::of(ws, hit.board) {
+            Some(tile) => Leading::Board(tile),
+            None => Leading::Icon(kind_icon(&hit.kind)),
+        };
+    };
     let needs_item = matches!(hit.kind.as_str(), "Swatch" | "Image" | "GIF");
     if needs_item && let Some(item) = items.item(hit.board, item_id) {
         match &item.kind {
@@ -206,7 +237,6 @@ pub(super) struct ListPaint<'a> {
     /// Up or Down moved the pick this frame: scroll it into view.
     pub has_moved: bool,
     pub media: &'a mut MediaCache,
-    pub ws: &'a Workspace,
 }
 
 /// The grouped rows. Returns the position (in `order`) of the row clicked.
@@ -218,7 +248,7 @@ pub(super) fn show(ui: &mut Ui, paint: ListPaint<'_>) -> Option<usize> {
     let content_height = rows * ROW_HEIGHT + headers * GROUP_HEADER_HEIGHT;
     let height = content_height.min(LIST_MAX_HEIGHT);
     let scroll = egui::ScrollArea::vertical().max_height(height).min_scrolled_height(height);
-    let ListPaint { hits, selected, has_moved, media, ws, .. } = paint;
+    let ListPaint { hits, selected, has_moved, media, .. } = paint;
     scroll.auto_shrink([false, true]).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         for (group, range) in &arranged.groups {
@@ -226,7 +256,7 @@ pub(super) fn show(ui: &mut Ui, paint: ListPaint<'_>) -> Option<usize> {
             for position in range.clone() {
                 let index = arranged.order[position];
                 let leading = &arranged.leading[index];
-                let response = row(ui, &hits[index], leading, position == selected, media, ws);
+                let response = row(ui, &hits[index], leading, position == selected, media);
                 if response.clicked() {
                     clicked = Some(position);
                 }
@@ -252,7 +282,6 @@ fn row(
     leading: &Leading,
     is_selected: bool,
     media: &mut MediaCache,
-    ws: &Workspace,
 ) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
     if !ui.is_rect_visible(rect) {
@@ -267,7 +296,7 @@ fn row(
         pos2(rect.left() + ROW_PADDING_X, rect.center().y - TILE_SIDE / 2.0),
         Vec2::splat(TILE_SIDE),
     );
-    paint_leading(ui, tile, leading, media, ws);
+    paint_leading(ui, tile, leading, media);
     let text_left = tile.right() + TILE_GAP;
     let enter_width = if is_selected { paint_enter_key(ui, rect) } else { 0.0 };
     let text_width = (rect.right() - ROW_PADDING_X - enter_width - text_left).max(0.0);
@@ -290,7 +319,7 @@ fn paint_enter_key(ui: &mut Ui, rect: Rect) -> f32 {
     key.rect.width() + TILE_GAP
 }
 
-fn paint_leading(ui: &Ui, tile: Rect, leading: &Leading, media: &mut MediaCache, ws: &Workspace) {
+fn paint_leading(ui: &Ui, tile: Rect, leading: &Leading, media: &mut MediaCache) {
     let painter = ui.painter();
     match leading {
         Leading::Icon(icon) => {
@@ -304,32 +333,26 @@ fn paint_leading(ui: &Ui, tile: Rect, leading: &Leading, media: &mut MediaCache,
         }
         Leading::Image(asset, kind) => {
             let display_px = TILE_SIDE * ui.ctx().pixels_per_point();
-            match media.frame_sized(ui.ctx(), asset, *kind, false, false, display_px) {
+            // A still, so a GIF result doesn't keep the search box repainting.
+            match media.still_sized(ui.ctx(), asset, *kind, display_px) {
                 MediaFrame::Ready { texture, size } => paint_image_filling(ui, texture, size, tile),
                 MediaFrame::Loading | MediaFrame::Failed(_) => widgets::paint_skeleton(painter, tile, theme::RADIUS_MD),
             }
         }
-        Leading::Board(board) => paint_board(ui, tile, *board, media, ws),
+        Leading::Board(board) => paint_board(ui, tile, board, media),
     }
 }
 
 /// A board's own icon centred in the tile, on its colour when it has one, else on the grey tile.
-fn paint_board(ui: &Ui, tile: Rect, board: BoardId, media: &mut MediaCache, ws: &Workspace) {
-    let Some(found) = ws.board(board) else { return };
-    let shown = board_icon::resolve(&found.settings.icon, &found.name, found.kind);
-    let color_theme = match theme::mode() {
-        theme::ThemeMode::Light => Theme::Light,
-        theme::ThemeMode::Dark => Theme::Dark,
-    };
-    let project_colors = &ws.project_info(board).colors;
-    let accent = found.settings.color.map(|color| color.fill(color_theme, project_colors));
+fn paint_board(ui: &Ui, tile: Rect, board: &BoardTile, media: &mut MediaCache) {
+    let accent = board.accent();
     if accent.is_none() {
         ui.painter().rect_filled(tile, theme::RADIUS_MD, theme::bg_hover());
     }
     let style = IconStyle { accent, ink: theme::icon_default(), opacity: 1.0 };
     let icon_side = if accent.is_some() { TILE_SIDE } else { theme::ICON_SIZE };
     let icon_rect = Rect::from_center_size(tile.center(), Vec2::splat(icon_side));
-    boards::paint_icon(ui.painter(), media, icon_rect, &shown, &style);
+    boards::paint_icon(ui.painter(), media, icon_rect, &board.icon, &style);
 }
 
 /// Paints `texture` (natural `size`) over `rect`, cropped to fill it without stretching.
@@ -409,8 +432,25 @@ mod tests {
         let groups: Vec<Group> = arranged.groups.iter().map(|(group, _)| *group).collect();
         assert_eq!(groups, vec![Group::Projects, Group::Notes, Group::Images]);
         assert_eq!(arranged.leading[0], Leading::Icon(Icon::Note));
-        assert_eq!(arranged.leading[1], Leading::Board(1));
+        assert_eq!(arranged.leading[1], Leading::Icon(Icon::SquaresFour), "a board that isn't there shows its kind");
         assert_eq!(arranged.leading[2], Leading::Icon(Icon::Image), "an image that isn't on the board shows its kind");
+    }
+
+    #[test]
+    fn each_type_tab_keeps_exactly_the_kinds_its_group_shows() {
+        let tabs = [
+            (Group::Notes, NOTE_KINDS),
+            (Group::Images, IMAGE_KINDS),
+            (Group::Colours, COLOUR_KINDS),
+            (Group::Tasks, TASK_KINDS),
+        ];
+        let kinds = ["Note", "Text", "Page", "Scene", "Image", "GIF", "Image stack", "Swatch", "To-do", "Ticket"];
+        for (group, tab_kinds) in tabs {
+            for kind in kinds.iter().chain(["Kanban", "Link", "Wall"].iter()) {
+                let is_in_group = Group::of(kind) == group;
+                assert_eq!(tab_kinds.contains(kind), is_in_group, "{kind} in the {} tab", group.label());
+            }
+        }
     }
 
     #[test]

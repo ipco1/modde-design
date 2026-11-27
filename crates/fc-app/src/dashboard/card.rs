@@ -3,8 +3,9 @@
 //! D-01). Used by the grid, the kanban, the empty states and the new project modal.
 //!
 //! A thumbnail draws at most [`THUMB_MAX_CARDS`] cards and at most [`THUMB_MAX_IMAGES`] images per project, the
-//! largest ones, decoded near the size they cover (the media cache's own budgets and eviction apply). GIFs and
-//! videos show as blocks, so an open Home doesn't animate or repaint.
+//! largest ones, decoded near the size they cover (the media cache's own budgets and eviction apply), and all the
+//! thumbnails of one frame share [`HOME_MAX_IMAGES`]. Covers are stills (a GIF shows its first frame); GIFs and
+//! videos on the board show as blocks, so an open Home doesn't animate or repaint.
 
 use super::menu::{self, MenuTarget};
 use super::shelf::ShelfEntry;
@@ -26,6 +27,12 @@ const THUMB_MAX_CARDS: usize = 200;
 /// Images decoded for one thumbnail; the other cards are plain blocks.
 // ponytail: 6 images × 30 visible projects at ≤256 px is ~45 MB of textures; raise it if covers look sparse.
 const THUMB_MAX_IMAGES: usize = 6;
+/// Images decoded for all the thumbnails of one frame (covers included); past it, cards are plain blocks.
+// ponytail: 48 images at ≤256 px is ~12 MB of textures, about eight cards' worth; on a 4K Home of 60 cards the
+// cards further down show blocks until they scroll up. Raise it if Home looks sparse.
+const HOME_MAX_IMAGES: usize = 48;
+/// Where the images used this frame are counted (egui memory, view state).
+const HOME_IMAGES_MEMORY: &str = "fc-home-thumbnail-images";
 /// A thumbnail's height as a share of its width (pen: 266 × 160).
 pub(super) const THUMB_ASPECT: f32 = 0.6;
 const THUMB_RADIUS: u8 = theme::RADIUS_LG;
@@ -271,9 +278,12 @@ pub(super) fn paint_thumbnail(
     let painter = ui.painter();
     painter.rect_filled(rect, CornerRadius::same(THUMB_RADIUS), theme::bg_canvas());
     let display_px = rect.width().max(rect.height()) * ui.ctx().pixels_per_point();
-    if let Some(cover) = cover {
+    if let Some(cover) = cover
+        && take_image_budget(ui.ctx(), 1) == 1
+    {
         let kind = fc_core::assets::detect_kind(std::path::Path::new(cover), &[]).unwrap_or(MediaKind::Image);
-        match media.frame_sized(ui.ctx(), cover, kind, false, false, display_px) {
+        // A still: a GIF cover shows its first frame, so an idle Home doesn't repaint.
+        match media.still_sized(ui.ctx(), cover, kind, display_px) {
             MediaFrame::Ready { texture, size } => {
                 paint_image_filling(ui, texture, size, rect, THUMB_RADIUS);
                 return;
@@ -296,6 +306,18 @@ pub(super) fn paint_thumbnail(
             icons::paint(painter, icon, Icon::SquaresFour, theme::icon_secondary());
         }
     }
+}
+
+/// Takes up to `wanted` images from this frame's [`HOME_MAX_IMAGES`]; returns how many were granted. Counted per
+/// pass, so a second layout pass in the same frame gets the whole budget again.
+fn take_image_budget(ctx: &egui::Context, wanted: usize) -> usize {
+    let frame = ctx.cumulative_pass_nr();
+    let memory = egui::Id::unique(HOME_IMAGES_MEMORY);
+    let (counted_frame, used): (u64, usize) = ctx.data(|data| data.get_temp(memory)).unwrap_or_default();
+    let used = if counted_frame == frame { used } else { 0 };
+    let granted = wanted.min(HOME_MAX_IMAGES.saturating_sub(used));
+    ctx.data_mut(|data| data.insert_temp(memory, (frame, used + granted)));
+    granted
 }
 
 /// Paints `texture` (natural `size`) over `rect`, cropped to fill it without stretching.
@@ -345,6 +367,8 @@ fn paint_board_cards(ui: &Ui, media: &mut MediaCache, area: Rect, doc: &Document
     };
     largest_images.sort_by(|a, b| area_of(a).total_cmp(&area_of(b)));
     largest_images.truncate(THUMB_MAX_IMAGES);
+    let granted = take_image_budget(ui.ctx(), largest_images.len());
+    largest_images.truncate(granted);
     let pixels_per_point = ui.ctx().pixels_per_point();
     let block_stroke = Stroke::new(1.0, theme::border());
     for (index, (card_box, still)) in cards.iter().enumerate() {
@@ -352,7 +376,7 @@ fn paint_board_cards(ui: &Ui, media: &mut MediaCache, area: Rect, doc: &Document
         let image = still.filter(|_| largest_images.contains(&index));
         let frame = image.map(|asset| {
             let display_px = screen.width().max(screen.height()) * pixels_per_point;
-            media.frame_sized(ui.ctx(), asset, MediaKind::Image, false, false, display_px)
+            media.still_sized(ui.ctx(), asset, MediaKind::Image, display_px)
         });
         match frame {
             Some(MediaFrame::Ready { texture, size }) => paint_image_filling(ui, texture, size, screen, 2),
@@ -361,5 +385,25 @@ fn paint_board_cards(ui: &Ui, media: &mut MediaCache, area: Rect, doc: &Document
                 ui.painter().rect(screen, CornerRadius::same(2), theme::bg_panel(), block_stroke, StrokeKind::Inside);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_thumbnails_of_one_frame_share_one_image_budget_and_the_next_frame_gets_it_again() {
+        let ctx = egui::Context::default();
+        let mut granted_per_frame = Vec::new();
+        for _ in 0..2 {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                let cards = HOME_MAX_IMAGES / THUMB_MAX_IMAGES + 3;
+                let granted: usize = (0..cards).map(|_| take_image_budget(ui.ctx(), THUMB_MAX_IMAGES)).sum();
+                granted_per_frame.push(granted);
+            });
+            output.textures_delta.clear();
+        }
+        assert_eq!(granted_per_frame, vec![HOME_MAX_IMAGES, HOME_MAX_IMAGES]);
     }
 }

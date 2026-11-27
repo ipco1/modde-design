@@ -15,6 +15,13 @@ const CULL_MARGIN: f32 = 40.0;
 /// While a card is loading, the board checks back this often. Workers wake the UI when they finish; this only
 /// catches a loader that doesn't, and nothing moves meanwhile (skeletons are flat).
 pub(super) const LOADING_POLL: std::time::Duration = std::time::Duration::from_millis(250);
+/// The board stops checking back once cards have been loading this long without a break (seconds), so a loader
+/// that never ends (a `pdftoppm` that hangs, a fetch whose worker died) can't keep an idle board at 4 Hz. Finished
+/// work still wakes the UI, and any input starts the checks again.
+// ponytail: 10 s covers a slow page preview or a large GIF; a load longer than that shows when the next frame comes.
+const LOADING_POLL_LIMIT_SECS: f64 = 10.0;
+/// Where the time the cards started loading is kept (egui memory, view state).
+const LOADING_SINCE_MEMORY: &str = "fc-canvas-loading-since";
 /// The "Start" pill of a story is hidden below this zoom.
 const START_PILL_MIN_ZOOM: f32 = 0.3;
 
@@ -77,14 +84,37 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
         paint_story_marks(&paint, &view, &marks);
     }
 
-    if paint.is_loading {
-        painter.ctx().request_repaint_after(LOADING_POLL);
-    }
+    poll_while_loading(painter.ctx(), paint.is_loading);
     let control_commands = std::mem::take(&mut paint.commands);
     for cmd in control_commands {
         emit(app, cmd);
     }
     apply_content_sizes(app, resizes);
+}
+
+/// Asks for a frame in [`LOADING_POLL`] while some card is loading, for at most [`LOADING_POLL_LIMIT_SECS`] in a
+/// row.
+fn poll_while_loading(ctx: &egui::Context, is_loading: bool) {
+    let memory = egui::Id::unique(LOADING_SINCE_MEMORY);
+    if !is_loading {
+        ctx.data_mut(|data| data.remove::<f64>(memory));
+        return;
+    }
+    let now_secs = ctx.input(|input| input.time);
+    let had_input = ctx.input(|input| !input.events.is_empty() || input.pointer.is_moving());
+    let since_secs = match ctx.data(|data| data.get_temp::<f64>(memory)) {
+        Some(since_secs) if !had_input => since_secs,
+        _ => now_secs,
+    };
+    ctx.data_mut(|data| data.insert_temp(memory, since_secs));
+    if should_poll(now_secs - since_secs) {
+        ctx.request_repaint_after(LOADING_POLL);
+    }
+}
+
+/// Whether a board whose cards have been loading for `loading_secs` still checks back.
+fn should_poll(loading_secs: f64) -> bool {
+    loading_secs < LOADING_POLL_LIMIT_SECS
 }
 
 /// Which items (by index in `doc.items`) the board index finds near the view, so the paint loop skips the rest
@@ -169,5 +199,32 @@ fn apply_content_sizes(app: &mut FrankApp, resizes: Vec<(Id, V2)>) {
         let old_size = app.doc.item(item).map(|found| found.transform.size);
         emit(app, Command::ItemTransform(cmd));
         super::arrange_menu::after_content_resize(app, item, old_size);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Runs one idle frame at `time_secs` in which the cards are (or aren't) loading; returns whether it asked for
+    /// another frame.
+    fn idle_frame(ctx: &egui::Context, time_secs: f64, is_loading: bool) -> bool {
+        let input = egui::RawInput { time: Some(time_secs), ..Default::default() };
+        let mut output = ctx.run_ui(input, |ui| poll_while_loading(ui.ctx(), is_loading));
+        output.textures_delta.clear();
+        let delay = output.viewport_output.get(&egui::ViewportId::ROOT).map(|viewport| viewport.repaint_delay);
+        delay.is_some_and(|delay| delay <= LOADING_POLL)
+    }
+
+    #[test]
+    fn a_loading_board_checks_back_until_the_limit_and_then_stays_idle() {
+        let ctx = egui::Context::default();
+        // A first frame, so the polls below are the only repaint requests.
+        idle_frame(&ctx, 0.0, false);
+        assert!(idle_frame(&ctx, 1.0, true), "a card started loading: check back");
+        assert!(idle_frame(&ctx, 1.0 + LOADING_POLL_LIMIT_SECS - 1.0, true));
+        assert!(!idle_frame(&ctx, 1.0 + LOADING_POLL_LIMIT_SECS + 1.0, true), "a load that never ends stops polling");
+        idle_frame(&ctx, 20.0, false);
+        assert!(idle_frame(&ctx, 21.0, true), "a new load checks back again");
     }
 }

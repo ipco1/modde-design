@@ -24,7 +24,7 @@ use crate::app::FrankApp;
 use crate::icons::{self, Icon};
 use crate::theme;
 use crate::tool::Tool;
-use crate::widgets::{self, ButtonKind, ButtonSize, IconButtonSize};
+use crate::widgets::{self, ButtonKind, ButtonSize, IconButtonSize, TooltipExt};
 use eframe::egui::{
     self, Align2, CornerRadius, CursorIcon, Margin, Order, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2, pos2,
     vec2,
@@ -76,15 +76,19 @@ const PILL_HEIGHT: f32 = 32.0;
 const PILL_PADDING_X: f32 = 16.0;
 const PILL_ICON_GAP: f32 = 8.0;
 const PILL_TEXT: &str = "Draw mode · Esc to exit";
-/// Inks of the bar (content colours, not chrome): the kit's five (black, red, blue, green, orange), then yellow.
-// ponytail: yellow is not in the kit's bar; it stays as the highlighter's default ink.
-const INKS: [Rgba; 6] = [
+/// Inks of the bar (content colours, not chrome): the kit's five (black, red, blue, green, orange), then the
+/// yellow, purple and white the bar had before the kit.
+// ponytail: yellow, purple and white are not in the kit's bar; yellow is the highlighter's default ink, and purple
+// and white were offered before, so drawings made with them can still be continued in the same ink.
+const INKS: [Rgba; 8] = [
     Rgba::rgb(0x18, 0x18, 0x1B),
     Rgba::rgb(0xDC, 0x26, 0x26),
     Rgba::rgb(0x25, 0x63, 0xEB),
     Rgba::rgb(0x16, 0xA3, 0x4A),
     Rgba::rgb(0xEA, 0x58, 0x0C),
     Rgba::rgb(0xFA, 0xCC, 0x15),
+    Rgba::rgb(0x93, 0x33, 0xEA),
+    Rgba::rgb(0xFF, 0xFF, 0xFF),
 ];
 /// Default inks: black for the pencil, yellow for the highlighter.
 const PENCIL_INK: usize = 0;
@@ -103,19 +107,45 @@ pub enum DrawTool {
     Select,
 }
 
-/// One line of the bar's tool buttons.
+/// One line of the bar's tool buttons: what the tooltip says, and the hint under it (the Draw tool's hint line).
 struct DrawToolInfo {
     tool: DrawTool,
     icon: Icon,
     name: &'static str,
+    hint: &'static str,
 }
 
 const DRAW_TOOLS: [DrawToolInfo; 5] = [
-    DrawToolInfo { tool: DrawTool::Pencil, icon: Icon::PencilSimple, name: "Pencil" },
-    DrawToolInfo { tool: DrawTool::Highlighter, icon: Icon::HighlighterCircle, name: "Highlighter" },
-    DrawToolInfo { tool: DrawTool::StrokeEraser, icon: Icon::Eraser, name: "Eraser: whole strokes" },
-    DrawToolInfo { tool: DrawTool::PartEraser, icon: Icon::Scissors, name: "Eraser: only what it touches" },
-    DrawToolInfo { tool: DrawTool::Select, icon: Icon::Cursor, name: "Select" },
+    DrawToolInfo {
+        tool: DrawTool::Pencil,
+        icon: Icon::PencilSimple,
+        name: "Pencil",
+        hint: "Draw freehand; Shift draws a straight line.",
+    },
+    DrawToolInfo {
+        tool: DrawTool::Highlighter,
+        icon: Icon::HighlighterCircle,
+        name: "Highlighter",
+        hint: "See-through ink under the pencil's; Shift draws a straight line.",
+    },
+    DrawToolInfo {
+        tool: DrawTool::StrokeEraser,
+        icon: Icon::Eraser,
+        name: "Eraser: whole strokes",
+        hint: "Takes every stroke it touches.",
+    },
+    DrawToolInfo {
+        tool: DrawTool::PartEraser,
+        icon: Icon::Scissors,
+        name: "Eraser: only what it touches",
+        hint: "Cuts the touched part out of a stroke.",
+    },
+    DrawToolInfo {
+        tool: DrawTool::Select,
+        icon: Icon::Cursor,
+        name: "Select",
+        hint: "Select and move drawings and cards without leaving draw mode.",
+    },
 ];
 
 /// Colour and width of one pen.
@@ -517,6 +547,8 @@ pub fn paint(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
 fn paint_drawings_over_dim(app: &FrankApp, painter: &Painter, rect: Rect) {
     let Some(near_view) = super::items_near_view(app) else { return };
     let cam = app.canvas.cam;
+    // One buffer for every stroke's screen points, so the pass allocates once, not once per stroke.
+    let mut points: Vec<InkPoint> = Vec::new();
     for index in near_view {
         let Some(item) = app.doc.items.get(index) else { continue };
         let ItemKind::Drawing(drawing) = &item.kind else { continue };
@@ -535,14 +567,11 @@ fn paint_drawings_over_dim(app: &FrankApp, painter: &Painter, rect: Rect) {
         // Highlighter first, so pencil ink stays on top of it (as the drawing card paints them).
         for tool in [StrokeTool::Highlighter, StrokeTool::Pencil] {
             for stroke in drawing.strokes.iter().filter(|stroke| stroke.tool == tool) {
-                let points: Vec<InkPoint> = stroke
-                    .points
-                    .iter()
-                    .map(|point| InkPoint {
-                        pos: cam.to_screen(rect, transform.local_to_world(point.pos())),
-                        pressure: point.pressure,
-                    })
-                    .collect();
+                points.clear();
+                points.extend(stroke.points.iter().map(|point| InkPoint {
+                    pos: cam.to_screen(rect, transform.local_to_world(point.pos())),
+                    pressure: point.pressure,
+                }));
                 let color = theme::color(stroke.color, geo.opacity);
                 ink::paint_stroke(ink_painter, &points, stroke.width * geo.scale, color, tool);
             }
@@ -596,7 +625,8 @@ fn mode_pill(ctx: &egui::Context, canvas: Rect) {
 fn bar_contents(app: &mut FrankApp, ui: &mut egui::Ui) {
     for info in &DRAW_TOOLS {
         let is_current = app.canvas.draw.tool == info.tool;
-        if widgets::tool_button(ui, info.icon, is_current, false).on_hover_text(info.name).clicked() {
+        let button = widgets::tool_button(ui, info.icon, is_current, false);
+        if button.tooltip_with_hint(info.name, "", info.hint).clicked() {
             finish_stroke(app, false);
             app.canvas.draw.set_tool(info.tool);
         }
@@ -642,13 +672,13 @@ fn bar_contents(app: &mut FrankApp, ui: &mut egui::Ui) {
     widgets::vertical_separator(ui, DIVIDER_HEIGHT);
     let discard_tip = "Leave draw mode and drop everything drawn since you entered it";
     let discard_button = widgets::button(ui, ButtonKind::Secondary, ButtonSize::Medium, None, "Discard");
-    if discard_button.on_hover_text(discard_tip).clicked() {
+    if discard_button.tooltip(discard_tip).clicked() {
         discard(app);
         return;
     }
-    let save_tip = "Keep the drawing and leave draw mode (Esc)";
+    let save_tip = "Keep the drawing and leave draw mode";
     let save_button = widgets::button(ui, ButtonKind::Primary, ButtonSize::Medium, None, "Save");
-    if save_button.on_hover_text(save_tip).clicked() {
+    if save_button.tooltip_with_shortcut(save_tip, "Esc").clicked() {
         app.set_tool(Tool::Select);
     }
 }
@@ -698,7 +728,9 @@ fn pen_widths(app: &mut FrankApp, ui: &mut egui::Ui) {
         let dot_color = if ui.is_enabled() { theme::icon_default() } else { theme::icon_disabled() };
         let dot = WIDTH_DOT_MIN + WIDTH_DOT_STEP * index as f32;
         ui.painter().circle_filled(rect.center(), dot, dot_color);
-        if response.on_hover_text(format!("{width} wide")).clicked()
+        // The tooltip's text is built only while the dot is hovered.
+        let response = if response.hovered() { response.tooltip(&format!("{width} wide")) } else { response };
+        if response.clicked()
             && let Some(pen) = app.canvas.draw.pen_mut()
         {
             pen.width = width;

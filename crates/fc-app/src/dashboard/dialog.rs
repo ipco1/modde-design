@@ -321,7 +321,8 @@ fn cover_picker(
         let display_px = COVER_TILE * ui.ctx().pixels_per_point();
         for (asset, kind) in covers {
             let (rect, response) = ui.allocate_exact_size(vec2(COVER_TILE, COVER_TILE), Sense::click());
-            match media.frame_sized(ui.ctx(), asset, *kind, false, false, display_px) {
+            // Stills: a GIF cover doesn't animate the picker.
+            match media.still_sized(ui.ctx(), asset, *kind, display_px) {
                 MediaFrame::Ready { texture, size } => paint_image_filling(ui, texture, size, rect, theme::RADIUS_LG),
                 MediaFrame::Loading | MediaFrame::Failed(_) => {
                     widgets::paint_skeleton(ui.painter(), rect, theme::RADIUS_LG);

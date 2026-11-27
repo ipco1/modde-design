@@ -80,6 +80,23 @@ pub struct MediaCache {
     pub pdf: pdf::PdfPreviews,
 }
 
+/// Whether a GIF steps through its frames (a card on the canvas) or stays on its first one (a thumbnail).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Motion {
+    Animated,
+    Still,
+}
+
+/// What one card or thumbnail asks the cache for this frame.
+struct Request {
+    /// Videos only: wants playback (within the `MAX_PLAYING` budget unless `hovered`).
+    playing: bool,
+    hovered: bool,
+    /// Longest side covered on screen, in physical pixels.
+    display_px: f32,
+    motion: Motion,
+}
+
 /// What a texture slot holds.
 enum Slot<T> {
     Empty,
@@ -296,6 +313,22 @@ impl MediaCache {
         hovered: bool,
         display_px: f32,
     ) -> MediaFrame {
+        let request = Request { playing, hovered, display_px, motion: Motion::Animated };
+        self.frame_for(ctx, asset, kind, request)
+    }
+
+    /// A still picture of an asset, for thumbnails that never move (the tray, search results, Home covers, the
+    /// cover picker): an image as it is, a GIF's first frame, a video's poster (or the last frame it played).
+    /// It requests no repaint for motion, so an idle screen of thumbnails costs no frames. Ask with the item's real
+    /// kind: the entry is shared with the canvas card of the same asset (assets are content-addressed), and asking
+    /// for a GIF as an image would restart its entry every frame.
+    pub fn still_sized(&mut self, ctx: &egui::Context, asset: &str, kind: MediaKind, display_px: f32) -> MediaFrame {
+        let request = Request { playing: false, hovered: false, display_px, motion: Motion::Still };
+        self.frame_for(ctx, asset, kind, request)
+    }
+
+    fn frame_for(&mut self, ctx: &egui::Context, asset: &str, kind: MediaKind, request: Request) -> MediaFrame {
+        let Request { playing, hovered, display_px, motion } = request;
         let playing = kind == MediaKind::Video && playing && (hovered || self.playing_now < MAX_PLAYING);
         if playing {
             self.playing_now += 1;
@@ -347,10 +380,16 @@ impl MediaCache {
                         gif.is_redecoding = true;
                         want = Some(JobKind::Gif(wanted_side));
                     }
-                    let (i, next_s) = still::gif_frame_at(&gif.delays_ms, now);
-                    if next_s.is_finite() {
-                        ctx.request_repaint_after(Duration::from_secs_f64(next_s.max(0.001)));
-                    }
+                    let i = match motion {
+                        Motion::Still => 0,
+                        Motion::Animated => {
+                            let (i, next_s) = still::gif_frame_at(&gif.delays_ms, now);
+                            if next_s.is_finite() {
+                                ctx.request_repaint_after(Duration::from_secs_f64(next_s.max(0.001)));
+                            }
+                            i
+                        }
+                    };
                     let t = &gif.frames[i];
                     MediaFrame::Ready { texture: t.id(), size: size.unwrap_or_else(|| tex_size(t)) }
                 }
@@ -768,6 +807,52 @@ mod tests {
         cache.end_frame();
         assert!(!cache.entries.contains_key("first.gif"));
         assert!(ready_gif(&cache, "second.gif").is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Runs one frame at `time_secs` that draws with `draw`; returns what it drew and whether the frame asked
+    /// for another one.
+    fn draw_once(
+        ctx: &egui::Context,
+        time_secs: f64,
+        mut draw: impl FnMut(&egui::Context) -> MediaFrame,
+    ) -> (MediaFrame, bool) {
+        let input = egui::RawInput { time: Some(time_secs), ..Default::default() };
+        let mut drawn = None;
+        let mut output = ctx.run_ui(input, |ui| drawn = Some(draw(ui.ctx())));
+        output.textures_delta.clear();
+        let repaint_delay = output.viewport_output.get(&egui::ViewportId::ROOT).map(|viewport| viewport.repaint_delay);
+        (drawn.expect("drawn"), repaint_delay.is_some_and(|delay| delay < Duration::MAX))
+    }
+
+    #[test]
+    fn a_gif_still_is_its_first_frame_shares_the_cards_entry_and_never_asks_for_a_repaint() {
+        let dir = std::env::temp_dir().join(format!("fc-media-gif-still-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        write_gif(&dir.join("loop.gif"), 8, 8, 4);
+        let ctx = egui::Context::default();
+        let mut cache = MediaCache::new(dir.clone());
+        wait_ready_at(&mut cache, &ctx, "loop.gif", MediaKind::Gif, 100.0);
+        cache.end_frame();
+        let generation = cache.entries["loop.gif"].generation;
+        let first_frame = ready_gif(&cache, "loop.gif").unwrap().frames[0].id();
+
+        // 250 ms in, the card shows the third frame and asks for the next one; the thumbnail stays on the first.
+        let (card, card_repaints) =
+            draw_once(&ctx, 0.25, |ctx| cache.frame_sized(ctx, "loop.gif", MediaKind::Gif, false, false, 100.0));
+        assert!(matches!(card, MediaFrame::Ready { texture, .. } if texture != first_frame));
+        assert!(card_repaints, "an animated GIF asks for its next frame");
+        // The frame after the card's still shows its request, so the thumbnail is drawn alone for a few frames.
+        let mut drawn = None;
+        for frame in 0..3 {
+            let time_secs = 0.3 + f64::from(frame) * 0.1;
+            drawn = Some(draw_once(&ctx, time_secs, |ctx| cache.still_sized(ctx, "loop.gif", MediaKind::Gif, 40.0)));
+        }
+        let (still, still_repaints) = drawn.expect("three frames");
+        assert!(matches!(still, MediaFrame::Ready { texture, .. } if texture == first_frame));
+        assert!(!still_repaints, "a still never repaints");
+        cache.end_frame();
+        assert_eq!(cache.entries["loop.gif"].generation, generation, "the card and the thumbnail share one entry");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
