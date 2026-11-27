@@ -51,6 +51,23 @@ After the Design basic and Design layout runs (2026-11-26): about 17 % is there,
 basics; the parts that make Design a design tool (frames, auto layout, components, variables) are almost entirely
 missing.
 
+## Update 2026-11-27 (Design v2, MCP side)
+
+The rows below are from 2026-11-22 and not re-scored one by one. Since then, for agents and the core model:
+- **B2/B3 hierarchy:** containment is explicit (`Item::frame` + `Item::group`, file version 5), children are
+  ordered inside their frame, `design_move` re-parents and reorders (layers drag), `design_read` is the layer tree
+  with positions relative to the parent.
+- **F auto layout:** fill / hug / fixed sizes are set on create (`design_apply`), text wraps at a fill width and
+  frames hug the result; `design_check` reports overflow, clipping, nodes outside their parent and overlaps.
+- **H variables:** project variables (colour, number, string) with modes (light, dark by default), bound from
+  fills, strokes, text and icon colours, stroke widths, radii, font sizes, gaps and paddings, resolved on apply,
+  so the canvas and the SVG export show them; a frame or a board picks its mode. No collections or libraries yet.
+- **Icons:** an `Icon` item draws any of the 1,512 vendored Phosphor regular icons; `icon_search` finds them.
+- **K export:** `design_render` rasterizes the SVG export to PNG (resvg) for agents; frames export their corner
+  radius; text wraps in the SVG as it is measured.
+- Still missing on that side: components and instance overrides (G), text and effect styles, the app's UI for
+  all of the above (design-ux run).
+
 ## What Draft already gives Design
 
 - **Canvas:** infinite canvas, pan (Space, middle button, scroll), zoom and fit (all, selection, 100 %), minimap,

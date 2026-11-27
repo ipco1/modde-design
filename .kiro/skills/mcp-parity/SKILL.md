@@ -238,8 +238,20 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Vector edit: move points and handles, add, delete, corner/smooth (double-click a path) | `vector_edit` (the whole point list) | [x] |
 | Flatten (Ctrl+E), Outline stroke (Ctrl+Shift+O), Boolean union/subtract/intersect/exclude | `vector_flatten`, `vector_outline`, `vector_boolean` | [x] |
 
+### Design v2: the node tree (agent-first, 2026-11-27)
+| Action (UI) | Tool | Status |
+|:--|:--|:--|
+| Tools, properties panel, Delete, Ctrl+D, layers drag, Replace: many node edits as one undo step | `design_apply` (`insert` subtrees with keys, `update`, `move`, `delete`, `copy`, `replace`; `Command::Design`) | [x] (app emits it: design-ux) |
+| Layers panel drag into / out of a frame, between siblings; drop on a frame | `design_move` (`parent` + `index`, or `slot`) | [x] (app emits it: design-ux) |
+| Look at the layers panel and the properties panel | `design_read` (read) | [x] |
+| Warnings (overflow, clipped, outside, overlap, fonts, icons, contrast) | `design_check` (read) | [x] |
+| Export as PNG, look at the frame | `design_render` (read, MCP image block; `save_to`) | [x] |
+| Variables window (G-11): add, change, rename, remove, modes; a frame's or board's mode | `variables_set`, `variables_mode_set`, `variables_read` (read) | [x] (window: design-ux) |
+| Icon picker | `icon_search` (read) + an `icon` node / `item_create` `{"Icon": {"name": …}}` | [x] (picker: design-ux) |
+| — (agent help) | `design_guide` (read) | UI-only for agents: the workflow text |
+
 ### Status (2026-11-22, after the DR1–DR6 run)
-147 tools then, 208 after the Design layout run (2026-11-26) (`fc-mcp/tests/handler.rs` `ALL_TOOLS`, checked
+147 tools then, 208 after the Design layout run (2026-11-26), 218 after Design v2 (2026-11-27) (`fc-mcp/tests/handler.rs` `ALL_TOOLS`, checked
 against `tools/list`; `every_command_variant_has_a_tool` reads the `Command` schema). Every tool has an MCP test (`tests/core_tools.rs` covers the older board and item
 tools). Gaps: story preview tools, board export, pages outside a board (DR5.3.8), removing people (DR10).
 `image_origin_set` was removed: the credit is `item_update`'s `origin`.

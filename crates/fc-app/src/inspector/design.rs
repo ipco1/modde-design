@@ -114,7 +114,9 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
     let project_fonts = app.ws.project_info(board).fonts.clone();
     let mut commands = Vec::new();
     let palette = fc_core::variables::Palette::of(&app.ws, board);
-    let tokens = TokenContext { board, palette: &palette };
+    // The mode walks the frames around the item; skipped while the project has no variables.
+    let mode = if palette.is_empty() { String::new() } else { fc_core::variables::mode_of(&app.doc, &palette, id) };
+    let tokens = TokenContext { board, palette: &palette, mode };
     header(ui, item.kind.label(), item.name.trim(), |_| {});
     section(ui, "Position", |ui| position_rows(ui, &item, board, frame, &mut commands));
     section(ui, "Layout", |ui| {

@@ -129,3 +129,44 @@ fn initialize_names_the_build_and_points_at_the_design_workflow() {
     assert!(version.contains('+'), "{version}");
     assert!(reply["result"]["instructions"].as_str().unwrap().contains("design_apply"));
 }
+
+#[test]
+fn item_create_accepts_ellipse_as_a_string_an_object_or_a_double_encoded_string_and_shapes_have_no_stroke() {
+    let mut session = Session::new();
+    let board = session.project();
+    for kind in [json!("Ellipse"), json!({ "Ellipse": {} }), json!({ "Ellipse": null }), json!("\"Ellipse\"")] {
+        let item = session.create(board, kind.clone());
+        let item = session.item(board, item);
+        assert_eq!(item.kind, fc_core::ItemKind::Ellipse, "{kind}");
+        assert_eq!(item.style.stroke_width, 0.0);
+    }
+    let rect = session.create(board, json!("{\"Rect\": {\"radius\": 4}}"));
+    assert_eq!(session.item(board, rect).kind, fc_core::ItemKind::Rect { radius: 4.0 });
+}
+
+#[test]
+fn board_read_filters_and_comes_back_compact() {
+    let mut session = Session::new();
+    let board = session.project();
+    let note = session.create(board, json!({ "Note": { "text": "fog" } }));
+    session.create(board, json!({ "Rect": { "radius": 0 } }));
+    let compact = session.ok("board_read", json!({ "board": board, "compact": true, "kinds": ["note"] }));
+    assert_eq!(compact["is_compact"], true);
+    assert_eq!(compact["items"].as_array().unwrap().len(), 1);
+    assert_eq!(compact["items"][0]["id"], note);
+    assert_eq!(compact["items"][0]["kind"], "Note");
+    let full = session.ok("board_read", json!({ "board": board, "ids": [note] }));
+    assert!(full.get("is_compact").is_none());
+    assert_eq!(full["items"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn arrange_align_to_an_item_with_an_inset() {
+    let mut session = Session::new();
+    let board = session.project();
+    let card = session.ok("item_create", json!({ "board": board, "kind": { "Rect": { "radius": 12 } },
+        "pos": { "x": 0, "y": 0 }, "size": { "x": 400, "y": 200 } }))["items"][0].as_u64().unwrap();
+    let label = session.create(board, json!({ "Text": { "text": "Title", "font_size": 16 } }));
+    session.ok("arrange_align", json!({ "board": board, "items": [label], "edge": "left", "to": card, "inset": 18 }));
+    assert_eq!(session.item(board, label).transform.aabb().min.x, -182.0);
+}

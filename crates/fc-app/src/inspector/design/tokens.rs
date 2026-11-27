@@ -4,8 +4,8 @@
 //! as a plain one. An unbound row is the usual colour field with its picker.
 //!
 //! Binding and detaching are `design_apply` updates (`"$name"` or the plain colour), which store the binding in
-//! `Item::tokens` and resolve it in the item's mode. A plain colour picked on an unbound row is the caller's
-//! `item_style`, as before.
+//! `Item::tokens` and resolve it in the item's mode (the list's swatches show that mode). A plain colour picked on
+//! an unbound row is the caller's `item_style`, as before.
 
 use super::super::popover;
 use crate::icons::Icon;
@@ -15,7 +15,7 @@ use eframe::egui::{self, Sense, vec2};
 use fc_core::design_tree::apply::UpdateOp;
 use fc_core::design_tree::spec::ColorValue;
 use fc_core::design_tree::{DesignApply, DesignCommand, DesignOp, NodeProps, NodeRef};
-use fc_core::variables::{self, Palette, VariableKind};
+use fc_core::variables::{Palette, VariableKind};
 use fc_core::{BoardId, Command, Item, Rgba};
 
 /// Gap between the colour field and the variable button (screen points).
@@ -38,6 +38,8 @@ pub(in crate::inspector) enum ColorToken {
 pub(in crate::inspector) struct TokenContext<'a> {
     pub board: BoardId,
     pub palette: &'a Palette,
+    /// The mode the item resolves its variables in (`variables::mode_of`), for the swatches of the list.
+    pub mode: String,
 }
 
 /// A colour row of `item` that can follow a variable. Pushes a bind or detach command into `commands`; returns a
@@ -113,7 +115,6 @@ fn variable_list(
         .map(|variable| &variable.name)
         .collect();
     names.sort();
-    let mode = palette.board_mode.clone().or_else(|| palette.modes.first().cloned()).unwrap_or_default();
     let chosen = popover(button, |ui| {
         if names.is_empty() {
             let empty = "No colour variables yet. Add them in Local variables.";
@@ -121,8 +122,7 @@ fn variable_list(
         }
         let mut chosen: Option<Option<String>> = None;
         for name in &names {
-            let value = palette.variables.get(*name).and_then(|variable| variable.value_in(&mode, &palette.modes));
-            let swatch = value.and_then(variables::color_of).unwrap_or(Rgba([0, 0, 0, 0]));
+            let swatch = palette.color(name, &context.mode).unwrap_or(Rgba([0, 0, 0, 0]));
             if list_row(ui, name, swatch, bound == Some(name.as_str())).clicked() {
                 chosen = Some(Some((*name).clone()));
             }

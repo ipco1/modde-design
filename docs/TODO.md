@@ -1048,6 +1048,27 @@ binary can run in the cloud later.
       (ponytail in `canvas/items.rs`); exact clipping needs a render-to-texture or a stencil
     - [x] A frame's title isn't clickable: a click on the title selects the frame (`design::frames::title_at`)
     - [ ] Frame tool flyout and shape flyouts (G-13), Assets tab (G-02), the colour picker of G-07
+  - [x] Design v2, MCP side (`design-mcp` run, 2026-11-27, brief `docs/agents/design-v2-run.md` items 1–11):
+    explicit parent (`Item::frame`, file version 5), node tree with relative positions (`design_read`),
+    `design_apply` batch, `design_move`, `design_check`, `design_render` (PNG), text measured in fc-core,
+    variables with light/dark modes, `Icon` item + `icon_search`, `design_guide`, version with the git commit,
+    Ellipse as a string, no default stroke, compact `board_read`, `arrange_align` `to` + `inset`. Acceptance: the
+    Customers screen in 9 calls, `design_check` clean
+  - Found in the Design v2 MCP run (2026-11-27):
+    - [ ] App side (design-ux): emit `design_move` from the layers panel and drops, `design_apply` from the panels;
+      draw a frame's `radius` (stored and exported, not drawn on the canvas yet); the icon picker and the Variables
+      window over `kinds::icon::search` and `variables::Palette`
+    - [ ] `copy` overrides apply to the copy's root only; per-descendant overrides by key (Figma's instance
+      overrides) would let a table row be copied and refilled in one op
+    - [ ] Kerning and shaping are left out of fc-core's text measure (`text_metrics.rs`): fine for Latin UI text,
+      not for other scripts; text in a group inside auto layout flows as the group, whose box layout doesn't move
+      its members yet
+    - [ ] `design_apply` deletes skip the trash (undo still brings them back); route through `trash` if the owner
+      wants them restorable from the Trash window
+    - [ ] Geist isn't installed on the dev machine; bundle it next to Inter if designv2 screens should render in it
+    - [ ] F15 of the study (a board in `workspace_tree` that `board_read` didn't find): both answer from the same
+      workspace (`app.read_workspace` live, the store offline), so a delete between the two calls is the likely
+      cause; not reproduced
   - [x] Design shapes (`design-shapes` run, 2026-11-26): groups and mask groups (Ctrl+G, Ctrl+Shift+G,
     Ctrl+Alt+M), polygon (Y) and star (J) tools, vector edit mode (double-click a path), booleans, flatten
     (Ctrl+E), outline stroke (Ctrl+Shift+O), stacked fills, linear and radial gradients, image fills (fill, fit,

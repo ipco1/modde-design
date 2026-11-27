@@ -19,6 +19,7 @@ use crate::auto_layout::{AutoLayout, ChildLayout, Constraint, Direction, Distrib
 use crate::command::{CommandError, Outcome};
 use crate::kinds::frame::{self, Frame};
 use crate::kinds::{Icon, Polygon, icon};
+use crate::layers::LayerSlot;
 use crate::math::{V2, v2};
 use crate::model::{Document, Id, Item, ItemKind, Rgba, Style, Transform};
 use crate::typeface::{self, Typeface};
@@ -136,6 +137,10 @@ pub struct MoveOp {
     pub parent: Option<Option<NodeRef>>,
     #[serde(default)]
     pub index: Option<usize>,
+    /// Right in front of or behind a sibling, in that sibling's parent: `{"in_front_of": 12}`. Wins over
+    /// `parent` and `index`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot: Option<LayerSlot>,
 }
 
 /// Deletes a node and everything inside it.
@@ -167,8 +172,8 @@ pub struct ReplaceOp {
     pub with: NodeSpec,
 }
 
-/// Re-parents or reorders nodes (Design: drag in the layers panel, drop on a frame, drag out of one). Same as a
-/// `design_apply` `move` per item, in order.
+/// Re-parents or reorders nodes (Design: drag in the layers panel, drop on a frame, drag out of one). They keep
+/// their place on screen and their order among themselves. Same as a `design_apply` `move` per item.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct DesignMove {
     pub board: BoardId,
@@ -176,9 +181,12 @@ pub struct DesignMove {
     /// A frame or group; `null` for the board itself.
     #[serde(default)]
     pub parent: Option<Id>,
-    /// Place among the parent's children, 0 = first. Default: last.
+    /// Place among the parent's children, 0 = first (back). Default: last (front).
     #[serde(default)]
     pub index: Option<usize>,
+    /// Right in front of or behind a sibling, in that sibling's parent. Wins over `parent` and `index`.
+    #[serde(default)]
+    pub slot: Option<LayerSlot>,
 }
 
 pub(crate) fn apply(
@@ -190,14 +198,7 @@ pub(crate) fn apply(
     let ops: &[DesignOp] = match cmd {
         DesignCommand::Apply(apply) => &apply.ops,
         DesignCommand::Move(moved) => {
-            let parent = Some(moved.parent.map(NodeRef::Id));
-            let index = |offset: usize| moved.index.map(|index| index + offset);
-            moves = moved
-                .items
-                .iter()
-                .enumerate()
-                .map(|(offset, item)| DesignOp::Move(MoveOp { node: NodeRef::Id(*item), parent: parent.clone(), index: index(offset) }))
-                .collect();
+            moves = move_ops(moved);
             &moves
         }
     };
@@ -217,6 +218,23 @@ pub(crate) fn apply(
     Ok(Outcome { items: created, names, ..Default::default() })
 }
 
+/// The `move` operations of a `design_move`, so the items keep their order among themselves: each one after the
+/// first goes in front of the one before it, or at the next index.
+fn move_ops(moved: &DesignMove) -> Vec<DesignOp> {
+    let parent = Some(moved.parent.map(NodeRef::Id));
+    let mut ops = Vec::with_capacity(moved.items.len());
+    for (offset, item) in moved.items.iter().enumerate() {
+        let previous = offset.checked_sub(1).map(|before| moved.items[before]);
+        let slot = match (moved.slot, previous) {
+            (Some(LayerSlot::InFrontOf(_)), Some(previous)) => Some(LayerSlot::InFrontOf(previous)),
+            (slot, _) => slot,
+        };
+        let index = moved.index.map(|index| index + offset);
+        ops.push(DesignOp::Move(MoveOp { node: NodeRef::Id(*item), parent: parent.clone(), index, slot }));
+    }
+    ops
+}
+
 /// `insert "row"`, `update 12`, for error messages.
 fn describe(op: &DesignOp) -> String {
     let node = |node: &NodeRef| match node {
@@ -234,6 +252,15 @@ fn describe(op: &DesignOp) -> String {
         DesignOp::Copy(copy) => format!("copy {}", node(&copy.node)),
         DesignOp::Replace(replace) => format!("replace {}", node(&replace.node)),
     }
+}
+
+/// Where a moved node goes among its new siblings.
+#[derive(Clone, Copy, Debug)]
+enum Anchor {
+    /// At this index of the parent's children (`None`: last).
+    Index(Option<usize>),
+    /// Next to a sibling.
+    Next(LayerSlot),
 }
 
 /// Where a node sits: on the board, in a frame or in a group.
@@ -266,11 +293,22 @@ impl Run<'_> {
             }
             DesignOp::Move(moved) => {
                 let id = self.resolve(&moved.node)?;
+                if let Some(slot) = moved.slot {
+                    let (LayerSlot::InFrontOf(sibling) | LayerSlot::Behind(sibling)) = slot;
+                    let sibling = self.resolve(&NodeRef::Id(sibling))?;
+                    if sibling == id {
+                        return Err("a node can't move next to itself".into());
+                    }
+                    let holder = self.holder_of(sibling);
+                    return self.move_node(id, holder, Anchor::Next(slot)).map(|()| {
+                        crate::variables::resolve(self.doc, self.palette);
+                    });
+                }
                 let holder = match &moved.parent {
                     Some(parent) => self.holder_from(parent.as_ref())?,
                     None => self.holder_of(id),
                 };
-                self.move_node(id, holder, moved.index)?;
+                self.move_node(id, holder, Anchor::Index(moved.index))?;
             }
             DesignOp::Delete(delete) => {
                 let id = self.resolve(&delete.node)?;
@@ -470,7 +508,7 @@ impl Run<'_> {
         Ok(id)
     }
 
-    fn move_node(&mut self, id: Id, holder: Holder, index: Option<usize>) -> Result<()> {
+    fn move_node(&mut self, id: Id, holder: Holder, anchor: Anchor) -> Result<()> {
         if let Holder::Frame(target) | Holder::Group(target) = holder
             && self.is_under(target, id)
         {
@@ -497,11 +535,22 @@ impl Run<'_> {
                 item.frame = new_frame;
             }
         }
-        let slot = self.slot(holder, index);
+        let slot = match anchor {
+            Anchor::Index(index) => self.slot(holder, index),
+            Anchor::Next(LayerSlot::Behind(sibling)) => self.position(sibling),
+            Anchor::Next(LayerSlot::InFrontOf(sibling)) => {
+                let last = self.doc.items.iter().rposition(|item| self.is_under(item.id, sibling));
+                last.map_or(self.doc.items.len(), |last| last + 1)
+            }
+        };
         let tail = self.doc.items.split_off(slot);
         self.doc.items.extend(moved);
         self.doc.items.extend(tail);
         Ok(())
+    }
+
+    fn position(&self, id: Id) -> usize {
+        self.doc.items.iter().position(|item| item.id == id).unwrap_or(self.doc.items.len())
     }
 
     fn delete(&mut self, id: Id) {

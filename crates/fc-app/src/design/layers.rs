@@ -17,7 +17,7 @@ use eframe::egui::{self, Align2, CursorIcon, Key, Rect, Sense, Stroke, Ui, pos2,
 use fc_core::command::ItemUpdate;
 use fc_core::items::{ItemsCommand, ItemsLock};
 use fc_core::design_tree::{DesignCommand, DesignMove};
-use fc_core::layers::{LayerCommand, LayerHide};
+use fc_core::layers::{LayerCommand, LayerHide, LayerSlot};
 use fc_core::{BoardId, Command, Id};
 use std::collections::HashSet;
 
@@ -409,8 +409,8 @@ fn paint_drop(app: &FrankApp, ui: &Ui, target: Id, zone: DropZone, rect: Rect) {
     }
 }
 
-/// The `design_move` for layers dropped on `target`'s row: the parent they go into and their place among its
-/// children (counted without them, back to front), keeping their own stacking order.
+/// The `design_move` for layers dropped on `target`'s row: inside it (in front of its children), or right in front
+/// of or behind it in its parent. The layers keep their own stacking order.
 fn drop_move(app: &mut FrankApp, dragged: &[Id], target: Id, zone: DropZone) -> Option<DesignMove> {
     super::pick::tree(app);
     let tree = &app.design_ui.tree;
@@ -420,17 +420,12 @@ fn drop_move(app: &mut FrankApp, dragged: &[Id], target: Id, zone: DropZone) -> 
     if items.iter().any(|id| tree.chain(target).contains(id)) {
         return None;
     }
-    let (parent, index) = match zone {
+    let (parent, slot) = match zone {
         DropZone::Inside => (Some(target), None),
-        DropZone::InFront | DropZone::Behind => {
-            let parent = tree.parent(target);
-            let siblings: Vec<Id> = tree.siblings(target).iter().copied().filter(|id| !items.contains(id)).collect();
-            let position = siblings.iter().position(|id| *id == target)?;
-            let index = if zone == DropZone::InFront { position + 1 } else { position };
-            (parent, Some(index))
-        }
+        DropZone::InFront => (tree.parent(target), Some(LayerSlot::InFrontOf(target))),
+        DropZone::Behind => (tree.parent(target), Some(LayerSlot::Behind(target))),
     };
-    Some(DesignMove { board: app.current, items, parent, index })
+    Some(DesignMove { board: app.current, items, parent, index: None, slot })
 }
 
 fn apply(app: &mut FrankApp, action: Action) {
@@ -542,13 +537,13 @@ mod tests {
         assert_eq!(app.doc.item(dot).unwrap().transform.pos, v2(900.0, 0.0), "it stays where it is on the board");
         // Behind the rect: first among the frame's children.
         let behind = drop_move(app, &[dot], inside, DropZone::Behind).unwrap();
-        assert_eq!((behind.parent, behind.index), (Some(frame), Some(0)));
+        assert_eq!((behind.parent, behind.slot), (Some(frame), Some(LayerSlot::Behind(inside))));
         app.dispatch(Command::Design(DesignCommand::Move(behind))).unwrap();
         let order: Vec<Id> = app.doc.items.iter().map(|item| item.id).collect();
         assert_eq!(order, vec![frame, dot, inside]);
         // In front of the frame: back on the board, above it.
         let out = drop_move(app, &[dot], frame, DropZone::InFront).unwrap();
-        assert_eq!((out.parent, out.index), (None, Some(1)));
+        assert_eq!((out.parent, out.slot), (None, Some(LayerSlot::InFrontOf(frame))));
         app.dispatch(Command::Design(DesignCommand::Move(out))).unwrap();
         assert_eq!(app.doc.item(dot).unwrap().frame, None);
         assert!(drop_move(app, &[frame], inside, DropZone::Behind).is_none(), "not into itself");

@@ -158,6 +158,9 @@ From the official rules (2026-11-16 version). Target 2026-12-03 to keep a day of
 ## Changelog
 - 2026-11-27: design-ux run: B2.2, B4.1, B6.3 done (M10 to 60 %); H2.2, H4.1, H4.8 done, H4.1 from partly (M11 to
   15 %); "Design complete" moved by the same rows. Statuses from the code and headless tests, not from a look.
+- 2026-11-27: `design-mcp` run (MCP side of Design v2): explicit parents, `design_apply`/`read`/`check`/`render`,
+  variables with modes (H1, H3 partly), Phosphor icons; the study's acceptance screen in 9 calls. Rows of M10, M11
+  and M3 not recounted yet (counts unchanged); the lead recounts after the design-ux merge.
 - 2026-11-26: M6–M8 recounted after the moodboard run: DR13.5 ticked (stale), DR7.1, DR7.6, DR13.1, DR13.2,
   DR13.4, DR14.4, DR6.8, DR5.20 done; DR13.3 and DR14.1 partly.
 - 2026-11-26: M10 to 59 % (design-layout run): 33 rows of A, B12, E and F moved (31 to done, 2 to partly; the lead's

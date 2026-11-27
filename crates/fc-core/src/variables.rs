@@ -122,6 +122,13 @@ impl Palette {
         self.variables.is_empty()
     }
 
+    /// The colour of variable `name` in `mode` (the app's pickers and swatches). `None` for an unknown name or a
+    /// variable that isn't a colour.
+    pub fn color(&self, name: &str, mode: &str) -> Option<Rgba> {
+        let variable = self.variables.get(name.trim_start_matches('$'))?;
+        color_of(variable.value_in(mode, &self.modes)?)
+    }
+
     /// The variable named `name` (with or without the `$`), or an error that lists close names.
     pub fn get(&self, name: &str) -> Result<&Variable, CommandError> {
         let name = name.trim_start_matches('$');
@@ -160,6 +167,21 @@ pub fn number_of(value: &VariableValue) -> Option<f32> {
         VariableValue::Number(number) => Some(*number),
         VariableValue::Text(text) => text.trim().parse().ok(),
     }
+}
+
+/// The mode `item` uses: its own frame's, the nearest frame around it that sets one, the board's, or the first.
+pub fn mode_of(doc: &Document, palette: &Palette, item: Id) -> String {
+    let parents = frame::parents(doc);
+    let frame_mode = |id: Id| match doc.item(id).map(|item| &item.kind) {
+        Some(ItemKind::Frame(data)) => data.variable_mode.clone(),
+        _ => None,
+    };
+    std::iter::once(item)
+        .chain(frame::ancestors(&parents, item))
+        .find_map(frame_mode)
+        .or_else(|| palette.board_mode.clone())
+        .or_else(|| palette.modes.first().cloned())
+        .unwrap_or_default()
 }
 
 /// Writes every bound value into its item for the mode the item uses (see the module doc). One pass over the items
@@ -270,9 +292,19 @@ pub struct VariablesSet {
     /// Names of variables to remove. Items bound to them keep their last value.
     #[serde(default)]
     pub remove: Vec<String>,
+    /// Variables to rename; items bound to them follow the new name. Applied before `variables`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rename: Vec<VariableRename>,
     /// The project's modes, in order (the first is the default). Default: `["light", "dark"]`.
     #[serde(default)]
     pub modes: Option<Vec<String>>,
+}
+
+/// A variable's new name.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct VariableRename {
+    pub from: String,
+    pub to: String,
 }
 
 /// Picks the mode a design space or a frame (and what is inside it) uses: `"dark"`, or `null` to inherit
@@ -324,6 +356,19 @@ fn set_variables(ws: &mut Workspace, set: &VariablesSet) -> Result<(), CommandEr
     let stored_modes = modes.unwrap_or_else(|| info.variable_modes.clone());
     let modes = modes_of(&stored_modes);
     let mut variables = info.variables.clone();
+    let mut renames: Vec<(String, String)> = Vec::new();
+    for rename in &set.rename {
+        let from = rename.from.trim().trim_start_matches('$').to_owned();
+        let to = check_name(&rename.to, "variable")?;
+        if variables.iter().any(|variable| variable.name == to) {
+            return Err(CommandError(format!("a variable `{to}` exists already")));
+        }
+        let Some(variable) = variables.iter_mut().find(|variable| variable.name == from) else {
+            return Err(CommandError(format!("no variable `{from}` to rename")));
+        };
+        variable.name = to.clone();
+        renames.push((from, to));
+    }
     for name in &set.remove {
         let name = name.trim().trim_start_matches('$');
         variables.retain(|variable| variable.name != name);
@@ -343,7 +388,38 @@ fn set_variables(ws: &mut Workspace, set: &VariablesSet) -> Result<(), CommandEr
     }
     info.variables = variables;
     info.variable_modes = stored_modes;
+    if !renames.is_empty() {
+        rename_bindings(ws, set.board, &renames);
+    }
     Ok(())
+}
+
+/// Points every binding in the project at the variables' new names.
+fn rename_bindings(ws: &mut Workspace, board: BoardId, renames: &[(String, String)]) {
+    let project = ws.project_of(board);
+    let boards: Vec<BoardId> = ws.boards.keys().copied().filter(|id| ws.project_of(*id) == project).collect();
+    let renamed = |name: &mut Option<String>| {
+        if let Some((_, to)) = renames.iter().find(|(from, _)| name.as_deref() == Some(from.as_str())) {
+            *name = Some(to.clone());
+        }
+    };
+    for id in boards {
+        let Some(board) = ws.board_mut(id) else { continue };
+        for tokens in board.doc.items.iter_mut().filter_map(|item| item.tokens.as_mut()) {
+            for binding in [
+                &mut tokens.fill,
+                &mut tokens.stroke,
+                &mut tokens.color,
+                &mut tokens.stroke_width,
+                &mut tokens.radius,
+                &mut tokens.font_size,
+                &mut tokens.gap,
+                &mut tokens.padding,
+            ] {
+                renamed(binding);
+            }
+        }
+    }
 }
 
 fn variable_from(spec: &VariableSpec, modes: &[String]) -> Result<Variable, CommandError> {
@@ -443,7 +519,7 @@ mod tests {
     fn a_bound_fill_follows_the_frames_mode_and_the_variables_value() {
         let mut ws = Workspace::default();
         let board = ws.add_project("Design");
-        let set = VariablesSet { board, variables: vec![surface()], remove: vec![], modes: None };
+        let set = VariablesSet { board, variables: vec![surface()], remove: vec![], rename: vec![], modes: None };
         command::apply(&mut ws, &Command::Variables(VariablesCommand::Set(set)), &stamp()).unwrap();
         let kind = ItemKind::Frame(crate::kinds::Frame::default());
         let create = ItemCreate {
@@ -465,11 +541,14 @@ mod tests {
         let light = VariableModeSet { board, item: Some(frame), mode: None };
         command::apply(&mut ws, &Command::Variables(VariablesCommand::ModeSet(light)), &stamp()).unwrap();
         assert_eq!(fill(&ws), Rgba::rgb(255, 255, 255));
-        let mut grey = surface();
+        let mut grey = VariableSpec { name: "bg".into(), ..surface() };
         grey.values.insert("light".into(), VariableValue::Text("#EEEEEE".into()));
-        let set = VariablesSet { board, variables: vec![grey], remove: vec![], modes: None };
+        let rename = vec![VariableRename { from: "surface".into(), to: "bg".into() }];
+        let set = VariablesSet { board, variables: vec![grey], remove: vec![], rename, modes: None };
         command::apply(&mut ws, &Command::Variables(VariablesCommand::Set(set)), &stamp()).unwrap();
         assert_eq!(fill(&ws), Rgba::rgb(0xEE, 0xEE, 0xEE));
+        let bound = ws.board(board).unwrap().doc.item(frame).unwrap().tokens.clone().unwrap();
+        assert_eq!(bound.fill.as_deref(), Some("bg"));
     }
 
     #[test]
@@ -484,7 +563,7 @@ mod tests {
             kind: Some(VariableKind::Color),
         };
         for spec in [bad_name, bad_value] {
-            let set = VariablesSet { board, variables: vec![spec], remove: vec![], modes: None };
+            let set = VariablesSet { board, variables: vec![spec], remove: vec![], rename: vec![], modes: None };
             assert!(command::apply(&mut ws, &Command::Variables(VariablesCommand::Set(set)), &stamp()).is_err());
         }
         let mode = VariableModeSet { board, item: None, mode: Some("sepia".into()) };

@@ -39,7 +39,17 @@ pub(super) fn tools() -> Vec<Tool> {
         command_tool!("board_rename", BoardRename, cmd::BoardRename),
         command_tool!("board_delete", BoardDelete, cmd::BoardDelete),
         command_tool!("board_move", BoardMove, cmd::BoardMove),
-        command_tool!("item_create", ItemCreate, cmd::ItemCreate),
+        Tool {
+            name: "item_create",
+            desc: Desc::Schema("Applies `item_create`."),
+            schema: || schemars::schema_for!(cmd::ItemCreate),
+            run: |s, mut args| {
+                if let Some(kind) = args.get_mut("kind") {
+                    normalise_kind(kind);
+                }
+                s.apply(fc_core::Command::ItemCreate(parse::<cmd::ItemCreate>(args)?)).and_then(to_json)
+            },
+        },
         command_tool!("path_create", PathCreate, cmd::PathCreate),
         command_tool!("item_update", ItemUpdate, cmd::ItemUpdate),
         command_tool!("item_transform", ItemTransform, cmd::ItemTransform),
@@ -70,15 +80,18 @@ pub(super) fn tools() -> Vec<Tool> {
             desc: Desc::Hand(
                 "Reads everything on one board, like opening it: items in draw order (back to front, positions are \
                  centers), links, walls with their cards top to bottom, the breadcrumb path, the board's settings, its \
-                 project's fields (status, colours, fonts, labels) and the people who can be assigned.",
+                 project's fields (status, colours, fonts, labels) and the people who can be assigned. Filter with \
+                 `ids`, `kinds` and `within`; `compact: true` gives one short line per item, and a board too big for \
+                 one answer comes back compact by itself (`is_compact`). For design spaces, design_read is better.",
             ),
             schema: || schemars::schema_for!(BoardReadArgs),
             run: |s, args| {
                 let a = parse::<BoardReadArgs>(args)?;
-                s.query(&Request::Read { board: a.board }, |ws| {
+                let view = s.query(&Request::Read { board: a.board }, |ws| {
                     let view = query::board_read(ws, a.board).ok_or_else(|| format!("board {} does not exist", a.board));
                     view.and_then(to_json)
-                })
+                })?;
+                board_read_answer(view, &a)
             },
         },
         Tool {
@@ -174,4 +187,46 @@ pub(super) fn tools() -> Vec<Tool> {
             },
         },
     ]
+}
+
+/// `board_read`'s answer: the board filtered by `ids`, `kinds` and `within`, compact when asked or when the full
+/// answer would be longer than `query::AUTO_COMPACT_CHARS`.
+fn board_read_answer(view: serde_json::Value, args: &BoardReadArgs) -> Result<serde_json::Value, String> {
+    let mut view: query::BoardView =
+        serde_json::from_value(view).map_err(|error| format!("unexpected answer from the app: {error}"))?;
+    query::filter_view(&mut view, args);
+    if args.compact == Some(true) {
+        return to_json(query::compact_view(&view));
+    }
+    let full = to_json(&view)?;
+    let is_too_long = args.compact.is_none() && full.to_string().len() > query::AUTO_COMPACT_CHARS;
+    if is_too_long {
+        return to_json(query::compact_view(&view));
+    }
+    Ok(full)
+}
+
+/// Accepts the spellings of a kind JSON clients send besides `"Ellipse"` and `{"Rect": {...}}`: a kind encoded
+/// twice as a string (`"\"Ellipse\""`, `"{\"Rect\": {}}"`), and a kind without data as an object
+/// (`{"Ellipse": {}}` or `{"Ellipse": null}`).
+fn normalise_kind(kind: &mut serde_json::Value) {
+    use serde_json::Value;
+    if let Value::String(text) = kind {
+        let trimmed = text.trim();
+        if (trimmed.starts_with('"') || trimmed.starts_with('{'))
+            && let Ok(parsed) = serde_json::from_str::<Value>(trimmed)
+        {
+            *kind = parsed;
+        }
+    }
+    // Kinds without data, as serde spells them.
+    const UNIT_KINDS: [&str; 1] = ["Ellipse"];
+    if let Value::Object(object) = kind
+        && object.len() == 1
+        && let Some((name, data)) = object.iter().next()
+        && UNIT_KINDS.contains(&name.as_str())
+        && (data.is_null() || data.as_object().is_some_and(serde_json::Map::is_empty))
+    {
+        *kind = Value::String(name.clone());
+    }
 }
