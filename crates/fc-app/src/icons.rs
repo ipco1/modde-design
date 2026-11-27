@@ -126,6 +126,9 @@ pub enum Icon {
     WarningCircle,
     Warning,
     WifiSlash,
+    // leftpanel
+    DotsSixVertical,
+    Layout,
 }
 
 macro_rules! icon_table {
@@ -255,6 +258,9 @@ icon_table! {
     WarningCircle => "warning-circle",
     Warning => "warning",
     WifiSlash => "wifi-slash",
+    // leftpanel
+    DotsSixVertical => "dots-six-vertical",
+    Layout => "layout",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).
