@@ -8,13 +8,24 @@ use crate::workspace::BoardId;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Lines items up on one edge or centre of the box around them (context menu Arrange > Align). Cards stacked in a
-/// wall stay where their wall puts them; at least two other items are needed.
+/// Lines items up on one edge or centre of the box around them (context menu Arrange > Align), or of another item's
+/// box with `to` (align to a card, "18 from its left edge" with `inset`). Cards stacked in a wall stay where their
+/// wall puts them; at least two items are needed, or one with `to`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ItemsAlign {
     pub board: BoardId,
     pub items: Vec<Id>,
     pub edge: AlignEdge,
+    /// Line up on this item's box instead of the box around the items. It doesn't move.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<Id>,
+    /// Distance inside the box's edge (world units) for `left`, `right`, `top` and `bottom`; ignored for the centres.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub inset: f32,
+}
+
+fn is_zero(value: &f32) -> bool {
+    *value == 0.0
 }
 
 /// Where aligned items line up, on the box around all of them.
@@ -54,12 +65,31 @@ pub enum Axis {
 pub(super) fn align(doc: &mut Document, align: &ItemsAlign) -> Result<Outcome, CommandError> {
     let index = index_by_id(doc);
     check_exist(&index, &align.items)?;
-    let placed = free_items(doc, &index, &align.items);
-    if placed.len() < 2 {
-        return Err(CommandError("align needs two or more items that aren't stacked in a wall".into()));
+    if !align.inset.is_finite() {
+        return Err(CommandError("inset must be a number".into()));
     }
-    let Some(all) = union(placed.iter().map(|item| item.bounds)) else { return Ok(Outcome::default()) };
-    let target = edge_of(align.edge, &all);
+    let moving: Vec<Id> = align.items.iter().copied().filter(|id| Some(*id) != align.to).collect();
+    let placed = free_items(doc, &index, &moving);
+    let reference = match align.to {
+        Some(to) => {
+            check_exist(&index, &[to])?;
+            Some(doc.items[index[&to]].transform.aabb())
+        }
+        None => None,
+    };
+    let needed = if reference.is_some() { 1 } else { 2 };
+    if placed.len() < needed {
+        return Err(CommandError("align needs two or more items that aren't stacked in a wall, or one and `to`".into()));
+    }
+    let Some(all) = reference.or_else(|| union(placed.iter().map(|item| item.bounds))) else {
+        return Ok(Outcome::default());
+    };
+    let inset = match align.edge {
+        AlignEdge::Left | AlignEdge::Top => align.inset,
+        AlignEdge::Right | AlignEdge::Bottom => -align.inset,
+        AlignEdge::Center | AlignEdge::Middle => 0.0,
+    };
+    let target = edge_of(align.edge, &all) + inset;
     for item in &placed {
         let shift = target - edge_of(align.edge, &item.bounds);
         let min = match align.edge {
@@ -130,7 +160,18 @@ mod tests {
     use crate::model::ItemKind;
 
     fn align_cmd(board: BoardId, items: Vec<Id>, edge: AlignEdge) -> ArrangeCommand {
-        ArrangeCommand::Align(ItemsAlign { board, items, edge })
+        ArrangeCommand::Align(ItemsAlign { board, items, edge, to: None, inset: 0.0 })
+    }
+
+    #[test]
+    fn align_to_an_item_with_an_inset_lines_up_inside_its_edge() {
+        let (mut ws, board) = board();
+        let card = note(&mut ws, board, v2(0.0, 0.0), v2(400.0, 200.0));
+        let label = note(&mut ws, board, v2(300.0, 300.0), v2(100.0, 40.0));
+        let align = ItemsAlign { board, items: vec![label], edge: AlignEdge::Left, to: Some(card), inset: 18.0 };
+        arrange(&mut ws, ArrangeCommand::Align(align)).unwrap();
+        assert_eq!(item(&ws, board, label).transform.aabb().min.x, -200.0 + 18.0);
+        assert_eq!(item(&ws, board, card).transform.pos, v2(0.0, 0.0));
     }
 
     #[test]

@@ -14,9 +14,112 @@ use serde::{Deserialize, Serialize};
 pub struct TreeArgs {}
 
 /// Arguments of `board_read`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct BoardReadArgs {
     pub board: BoardId,
+    /// One short line per item (id, name, kind, wall, frame, group, centre, size) instead of every field. A board
+    /// whose full answer would pass `AUTO_COMPACT_CHARS` comes back compact anyway, and says so.
+    #[serde(default)]
+    pub compact: Option<bool>,
+    /// Only these items.
+    #[serde(default)]
+    pub ids: Option<Vec<Id>>,
+    /// Only items of these kinds, as the app names them: "Note", "Text", "Rectangle", "Frame", "Image"…
+    #[serde(default)]
+    pub kinds: Option<Vec<String>>,
+    /// Only items whose box meets this world-space box.
+    #[serde(default)]
+    pub within: Option<crate::design_tree::WorldBox>,
+}
+
+/// A full `board_read` answer longer than this (characters) comes back compact: an agent's tool result has a limit.
+pub const AUTO_COMPACT_CHARS: usize = 60_000;
+
+/// One item of a compact `board_read`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct CompactItem {
+    pub id: Id,
+    pub name: String,
+    /// The kind as the app names it ("Note", "Frame").
+    pub kind: String,
+    /// The wall the card is stacked in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wall: Option<Id>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame: Option<Id>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<Id>,
+    /// Centre, world units.
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+/// A compact `board_read`: the board, its path and one line per item.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct CompactBoardView {
+    pub id: BoardId,
+    pub name: String,
+    pub kind: BoardKind,
+    pub path: Vec<Crumb>,
+    pub is_compact: bool,
+    pub item_count: usize,
+    pub link_count: usize,
+    pub items: Vec<CompactItem>,
+}
+
+/// Keeps the items `args` asks for (`ids`, `kinds`, `within`), and the links between kept items.
+pub fn filter_view(view: &mut BoardView, args: &BoardReadArgs) {
+    let within = args.within.map(|area| crate::math::Aabb {
+        min: crate::math::v2(area.x, area.y),
+        max: crate::math::v2(area.x + area.width, area.y + area.height),
+    });
+    let is_filtered = args.ids.is_some() || args.kinds.is_some() || within.is_some();
+    if !is_filtered {
+        return;
+    }
+    view.items.retain(|item| {
+        let is_listed = args.ids.as_ref().is_none_or(|ids| ids.contains(&item.id));
+        let label = item.kind.label();
+        let is_kind = args.kinds.as_ref().is_none_or(|kinds| kinds.iter().any(|kind| kind.eq_ignore_ascii_case(label)));
+        let is_within = within.is_none_or(|area| area.intersects(&item.transform.aabb()));
+        is_listed && is_kind && is_within
+    });
+    let kept: std::collections::HashSet<Id> = view.items.iter().map(|item| item.id).collect();
+    let is_kept = |end: Option<Id>| end.is_none_or(|item| kept.contains(&item));
+    view.links.retain(|link| is_kept(link.from.item_id()) && is_kept(link.to.item_id()));
+    view.walls.retain(|wall| kept.contains(&wall.wall));
+}
+
+/// The compact form of a board view.
+pub fn compact_view(view: &BoardView) -> CompactBoardView {
+    let items = view
+        .items
+        .iter()
+        .map(|item| CompactItem {
+            id: item.id,
+            name: item.name.clone(),
+            kind: item.kind.label().to_owned(),
+            wall: item.parent,
+            frame: item.frame,
+            group: item.group,
+            x: item.transform.pos.x,
+            y: item.transform.pos.y,
+            width: item.transform.size.x,
+            height: item.transform.size.y,
+        })
+        .collect();
+    CompactBoardView {
+        id: view.id,
+        name: view.name.clone(),
+        kind: view.kind,
+        path: view.path.clone(),
+        is_compact: true,
+        item_count: view.items.len(),
+        link_count: view.links.len(),
+        items,
+    }
 }
 
 /// Arguments of `board_search`.

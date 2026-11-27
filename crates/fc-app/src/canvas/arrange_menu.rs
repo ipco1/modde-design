@@ -140,7 +140,7 @@ impl Targets {
     }
 
     pub fn align(&self, board: BoardId, edge: AlignEdge) -> ArrangeCommand {
-        ArrangeCommand::Align(ItemsAlign { board, items: self.free.clone(), edge })
+        ArrangeCommand::Align(ItemsAlign { board, items: self.free.clone(), edge, to: None, inset: 0.0 })
     }
 
     pub fn distribute(&self, board: BoardId, axis: Axis) -> ArrangeCommand {
