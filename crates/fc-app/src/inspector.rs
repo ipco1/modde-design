@@ -14,6 +14,8 @@
 //! Every panel is a header (title, subtitle, a "…" menu) and sections separated by hairlines, built with the
 //! helpers below so they all have the kit's 16 px inset and 32 px section headers.
 
+#[cfg(test)]
+mod bench;
 mod board;
 mod item;
 mod organise;
@@ -52,7 +54,12 @@ const RELATIVE_DAYS: u64 = 7;
 const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
+    // The panel is exactly `PANEL_RIGHT_WIDTH`: content wider than that would push the docked panel's edge in
+    // (egui keeps its right edge and clamps the width), so every row is laid out inside this width.
+    let width = theme::PANEL_RIGHT_WIDTH.min(ui.available_width());
+    ui.set_max_width(width);
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        ui.set_max_width(width);
         ui.spacing_mut().item_spacing = ITEM_SPACING;
         if let Some(link) = app.sel.link {
             link_panel(app, ui, link);

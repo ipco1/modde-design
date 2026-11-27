@@ -9,6 +9,8 @@ use super::menu::{divider, entry, entry_if, submenu, toggle_entry};
 use super::{Field, emit};
 use crate::app::FrankApp;
 use crate::icons::Icon;
+use crate::theme;
+use crate::widgets::TooltipExt;
 use eframe::egui;
 use fc_core::arrange::{
     AlignEdge, ArrangeCommand, Axis, ConnectPattern, ConvertTarget, DEFAULT_GAP, ItemsAlign, ItemsConnect,
@@ -25,6 +27,10 @@ const MIN_GROWTH: f32 = 0.5;
 const LAYOUT_MEMORY: &str = "fc-arrange-layout-settings";
 /// Largest spacing the layout field offers (world units).
 pub const MAX_SPACING: f32 = 400.0;
+/// The Layout submenu's number fields: inset like the menu rows' text, a label column, then the field.
+const MENU_FIELD_INSET: f32 = 8.0;
+const MENU_FIELD_LABEL_WIDTH: f32 = 64.0;
+const MENU_FIELD_WIDTH: f32 = 72.0;
 
 /// One arrange choice: what the menu row and the inspector's icon button say, and what it does.
 pub struct Choice<T> {
@@ -264,7 +270,7 @@ fn arrange_menu(app: &mut FrankApp, ui: &mut egui::Ui, targets: &Targets) {
         command_entry(app, ui, distribute.label, targets.can_distribute(), command);
     }
     submenu(ui, "Layout", can_line_up, |ui| {
-        let settings = column_choice(ui);
+        let settings = layout_fields(ui);
         for layout in &LAYOUT_CHOICES {
             command_entry(app, ui, layout.label, true, targets.layout(board, layout.value, settings));
         }
@@ -282,20 +288,49 @@ fn arrange_menu(app: &mut FrankApp, ui: &mut egui::Ui, targets: &Targets) {
     }
 }
 
-/// The Layout submenu's column field, for grid and masonry. Returns the settings with the count picked.
-// ponytail: a plain number field at the top of the submenu (my call); the spec only says "N columns".
-fn column_choice(ui: &mut egui::Ui) -> LayoutSettings {
+/// The Layout submenu's fields: the columns for grid and masonry, and the spacing, the same settings the right
+/// panel's Auto layout edits (so a spacing picked there is visible here). Returns the settings picked.
+// ponytail: plain number fields at the top of the submenu (my call); the spec only says "N columns".
+fn layout_fields(ui: &mut egui::Ui) -> LayoutSettings {
     let mut settings = layout_settings(ui.ctx());
     let mut count = settings.columns.unwrap_or(0);
-    ui.horizontal(|ui| {
-        ui.add_space(8.0);
-        ui.label("Columns");
-        let field = crate::widgets::drag_value(ui, columns_field(&mut count), 56.0);
-        field.on_hover_text("Columns for Grid and Masonry; 0 is Auto");
+    let mut spacing = shown_spacing(settings);
+    let columns = menu_field_row(ui, "Columns", |ui| {
+        crate::widgets::drag_value(ui, columns_field(&mut count), MENU_FIELD_WIDTH)
+            .tooltip("Columns for Grid and Masonry; 0 is Auto")
     });
-    settings.columns = if count == 0 { None } else { Some(count) };
-    set_layout_settings(ui.ctx(), settings);
+    if columns.changed() {
+        settings.columns = if count == 0 { None } else { Some(count) };
+    }
+    let spacing_field = menu_field_row(ui, "Spacing", |ui| {
+        let field = egui::DragValue::new(&mut spacing).range(0.0..=MAX_SPACING).speed(1.0).suffix(" px");
+        crate::widgets::drag_value(ui, field, MENU_FIELD_WIDTH).tooltip("Gap between the arranged items")
+    });
+    if spacing_field.changed() {
+        settings.spacing = Some(spacing);
+    }
+    if settings != layout_settings(ui.ctx()) {
+        set_layout_settings(ui.ctx(), settings);
+    }
     settings
+}
+
+/// A label and a number field on one menu row, inset like the menu's text.
+fn menu_field_row(
+    ui: &mut egui::Ui,
+    label: &str,
+    field: impl FnOnce(&mut egui::Ui) -> egui::Response,
+) -> egui::Response {
+    ui.horizontal(|ui| {
+        ui.add_space(MENU_FIELD_INSET);
+        let label_size = egui::vec2(MENU_FIELD_LABEL_WIDTH, theme::FIELD_HEIGHT);
+        let (rect, _) = ui.allocate_exact_size(label_size, egui::Sense::hover());
+        let text_pos = egui::pos2(rect.left(), rect.center().y);
+        let font = theme::regular(theme::UI_SM);
+        ui.painter().text(text_pos, egui::Align2::LEFT_CENTER, label, font, theme::text_secondary());
+        field(ui)
+    })
+    .inner
 }
 
 /// Wraps the cards in a new wall, selects it and starts editing its title.
