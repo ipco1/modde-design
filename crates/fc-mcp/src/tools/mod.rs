@@ -13,6 +13,7 @@ mod board;
 mod bookmark;
 mod comment;
 mod core;
+mod design;
 mod drawing;
 mod file;
 mod font;
@@ -120,6 +121,7 @@ pub fn tools() -> Vec<Tool> {
         task::tools(),
         template::tools(),
         guide::tools(),
+        design::tools(),
     ];
     families.into_iter().flatten().collect()
 }
@@ -185,6 +187,8 @@ pub fn tool_name(c: &Command) -> &'static str {
         Command::Task(c) => task::tool_name(c),
         Command::Template(c) => template::tool_name(c),
         Command::Guide(c) => guide::tool_name(c),
+        Command::Frame(c) => design::frame_tool_name(c),
+        Command::Layer(c) => design::layer_tool_name(c),
     }
 }
 

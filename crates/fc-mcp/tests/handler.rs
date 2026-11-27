@@ -80,6 +80,8 @@ const ALL_TOOLS: &[&str] = &[
     "template_save", "template_apply", "template_update", "template_delete", "template_suggestions_set",
     "template_list", "template_read", "guide_create", "guide_step_add", "guide_step_update", "guide_flip_all",
     "guide_read",
+    // Design: frames, layers, SVG export.
+    "frame_update", "layer_hide", "layer_move", "export_svg",
 ];
 
 struct T {
