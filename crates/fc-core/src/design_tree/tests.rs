@@ -142,7 +142,7 @@ fn colours_bound_to_variables_follow_the_frames_mode() {
             .collect(),
         kind: None,
     };
-    let set = VariablesSet { board, variables: vec![surface], remove: vec![], modes: None };
+    let set = VariablesSet { board, variables: vec![surface], remove: vec![], rename: vec![], modes: None };
     command::apply(&mut ws, &Command::Variables(VariablesCommand::Set(set)), &stamp()).unwrap();
     let ops = json!([
         { "op": "insert", "node": { "type": "frame", "key": "dark", "mode": "dark", "width": 100, "height": 100,
@@ -195,4 +195,24 @@ fn read_filters_by_ids_depth_and_fields() {
     assert!(shallow.nodes[0].style.is_some());
     let inner = DesignRead { board, ids: Some(vec![outcome.names["inner"]]), ..Default::default() };
     assert_eq!(read(doc, &inner).unwrap().nodes.len(), 2);
+}
+
+#[test]
+fn design_move_with_a_slot_puts_the_items_next_to_a_sibling_in_its_parent_in_order() {
+    let (mut ws, board) = design_board();
+    let ops = json!([
+        { "op": "insert", "node": { "type": "frame", "key": "frame", "width": 300, "height": 300, "children": [
+            { "type": "rect", "key": "back" }, { "type": "rect", "key": "front" }
+        ]}},
+        { "op": "insert", "node": { "type": "ellipse", "key": "one", "x": 500, "y": 0 } },
+        { "op": "insert", "node": { "type": "ellipse", "key": "two", "x": 600, "y": 0 } }
+    ]);
+    let names = apply_ops(&mut ws, board, ops).unwrap().names;
+    let slot = crate::layers::LayerSlot::InFrontOf(names["back"]);
+    let items = vec![names["one"], names["two"]];
+    let moved = DesignMove { board, items, parent: None, index: None, slot: Some(slot) };
+    command::apply(&mut ws, &Command::Design(DesignCommand::Move(moved)), &stamp()).unwrap();
+    let tree = tree(&ws, board);
+    let frame = node(&tree, names["frame"]);
+    assert_eq!(frame.children, vec![names["back"], names["one"], names["two"], names["front"]]);
 }
