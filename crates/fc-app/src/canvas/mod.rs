@@ -240,8 +240,7 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     items::draw(app, ui, &painter, rect, hovered);
     template_preview::paint(app, &painter, rect);
     overlays::draw(app, ui, &painter, rect);
-    crate::design::overlay::paint(app, ui, &painter, rect);
-    crate::design::rulers::show(app, ui, rect);
+    crate::design::canvas_layer(app, ui, &painter, rect);
     crate::organise::badges::show(app, ui, &painter, rect);
     minimap::show(app, ui, rect);
     scrollbars::show(app, ui, rect);

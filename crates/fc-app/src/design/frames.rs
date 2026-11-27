@@ -98,7 +98,8 @@ mod tests {
     fn items_inside_a_clipping_frame_are_clipped_and_a_hidden_frame_hides_them() {
         let mut doc = Document::default();
         let outer = doc.add_item(ItemKind::Frame(Frame::default()), v2(0.0, 0.0), v2(400.0, 400.0));
-        let inner = doc.add_item(ItemKind::Frame(Frame { clips_content: false }), v2(0.0, 0.0), v2(100.0, 100.0));
+        let open_frame = Frame { clips_content: false, ..Frame::default() };
+        let inner = doc.add_item(ItemKind::Frame(open_frame), v2(0.0, 0.0), v2(100.0, 100.0));
         let dot = doc.add_item(ItemKind::Ellipse, v2(0.0, 0.0), v2(10.0, 10.0));
         doc.item_mut(outer).unwrap().is_hidden = true;
         let mut cache = FrameCache::default();

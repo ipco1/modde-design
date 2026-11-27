@@ -10,6 +10,7 @@
 //!
 //! Everything here changes the model only through Commands (`app.dispatch`).
 
+pub mod assets;
 pub mod empty;
 pub mod export;
 pub mod flyouts;
@@ -89,6 +90,28 @@ pub struct DesignState {
     pub frames: frames::FrameCache,
     pub layers: layers::LayersState,
     pub rulers: rulers::RulerState,
+    pub assets: assets::AssetsState,
+    /// The left panel's tab: the layers or the assets.
+    pub left_tab: LeftTab,
+}
+
+/// The tabs of a design space's left panel (kit G-02).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LeftTab {
+    #[default]
+    Layers,
+    Assets,
+}
+
+/// What Design draws and takes over a design space's canvas each frame, after the cards: the auto layout,
+/// measurement and pixel grid overlays, the rulers and guides, and assets dropped from the Assets tab.
+pub fn canvas_layer(app: &mut FrankApp, ui: &mut eframe::egui::Ui, painter: &eframe::egui::Painter, rect: eframe::egui::Rect) {
+    if !is_design_board(app) {
+        return;
+    }
+    overlay::paint(app, ui, painter, rect);
+    rulers::show(app, ui, rect);
+    assets::accept_drop(app, ui, rect);
 }
 
 /// Whether resizing a text label sets its box (auto height, fixed) instead of scaling its font (auto width).

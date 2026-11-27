@@ -71,6 +71,10 @@ enum Action {
 
 pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     tab_bar(app, ui);
+    if app.design_ui.left_tab == super::LeftTab::Assets {
+        super::assets::show(app, ui);
+        return;
+    }
     refresh_rows(app);
     let mut actions = Vec::new();
     if app.design_ui.layers.rows.is_empty() {
@@ -107,10 +111,12 @@ fn tab_bar(app: &mut FrankApp, ui: &mut Ui) {
     let inner = rect.shrink2(vec2(PANEL_PADDING, 0.0));
     let layout = egui::Layout::left_to_right(egui::Align::Center);
     let mut bar = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(layout));
-    // ponytail: the kit's Assets tab (components, G-02) comes with components (M11); only Layers is shown.
-    let mut tab = 0;
-    let tabs = [widgets::Tab { value: 0, label: "Layers", count: None, tooltip: "" }];
-    widgets::tabs(&mut bar, &mut tab, &tabs);
+    // ponytail: the kit's Assets tab also lists components (G-02); they come with components (M11).
+    let tabs = [
+        widgets::Tab { value: super::LeftTab::Layers, label: "Layers", count: None, tooltip: "" },
+        widgets::Tab { value: super::LeftTab::Assets, label: "Assets", count: None, tooltip: "Colours, fonts, images" },
+    ];
+    widgets::tabs(&mut bar, &mut app.design_ui.left_tab, &tabs);
     bar.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         if widgets::icon_button(ui, Icon::SidebarSimple, IconButtonSize::Small, false, "Hide the left panel").clicked()
         {

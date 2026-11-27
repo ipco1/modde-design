@@ -55,6 +55,7 @@ fn layout_wrap_then_layout_set_and_layout_child_lay_out_the_frame() {
     let right = rect_at(&mut session, space, 200.0);
     let wrapped = session.ok("layout_wrap", json!({ "board": space, "items": [right, left] }));
     let frame = wrapped["items"][0].as_u64().unwrap();
+    assert_eq!(session.item_count(space), 3);
     let padding = json!({ "top": 10.0, "right": 10.0, "bottom": 10.0, "left": 10.0 });
     session.ok("layout_set", json!({ "board": space, "item": frame, "gap": 20.0, "padding": padding }));
     let size = session.item(space, frame).transform.size;
