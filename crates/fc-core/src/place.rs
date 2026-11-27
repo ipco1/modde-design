@@ -175,6 +175,8 @@ pub fn resize_rule(kind: &ItemKind) -> ResizeRule {
         | ItemKind::Comment(_)
         | ItemKind::GuideStep(_)
         | ItemKind::Frame(_)
+        | ItemKind::FreeWall(_)
+        | ItemKind::Zone(_)
         | ItemKind::Audio(_) => ResizeRule::Free,
     }
 }
@@ -298,6 +300,13 @@ fn blank_like(kind: &ItemKind) -> Result<ItemKind, CommandError> {
         ItemKind::Drawing(_) => ItemKind::Drawing(Default::default()),
         ItemKind::Comment(_) => ItemKind::Comment(Default::default()),
         ItemKind::Frame(frame) => ItemKind::Frame(frame.clone()),
+        // Walls in sequence (DR7.1.6): the next one keeps the header look, not the title or the collapse.
+        ItemKind::FreeWall(wall) => ItemKind::FreeWall(crate::kinds::FreeWall {
+            header: wall.header,
+            header_color: wall.header_color,
+            ..Default::default()
+        }),
+        ItemKind::Zone(_) => ItemKind::Zone(Default::default()),
         // The next step of the same guide (a step card's "Add a step" also renumbers the later steps).
         ItemKind::GuideStep(step) => ItemKind::GuideStep(crate::kinds::GuideStep {
             guide: step.guide,

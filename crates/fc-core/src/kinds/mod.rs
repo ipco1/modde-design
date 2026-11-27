@@ -16,6 +16,7 @@ pub mod drawing;
 pub mod file;
 pub mod font;
 pub mod frame;
+pub mod free_wall;
 pub mod guide;
 pub mod image;
 pub mod image_stack;
@@ -25,6 +26,7 @@ pub mod page;
 pub mod swatch;
 pub mod table;
 pub mod todo;
+pub mod zone;
 
 pub use audio::{Audio, AudioCommand, LoopRegion};
 pub use bookmark::{Bookmark, BookmarkCommand, EmbedProvider, WebEmbed};
@@ -33,6 +35,7 @@ pub use drawing::{Drawing, DrawingCommand, Stroke, StrokePoint, StrokeTool};
 pub use file::{Attachment, FileCommand};
 pub use font::{FontCommand, FontSample};
 pub use frame::{Frame, FrameCommand};
+pub use free_wall::{FreeWall, FreeWallCommand};
 pub use guide::{GuideCommand, GuideStep, StepBack, StepFront};
 pub use image::{Adjust, Crop, ImageCommand, ImageEdits, Ratio};
 pub use image_stack::{ImageStack, ImageStackCommand, ImageStackCreate, ImageStackSplit, StackImage};
@@ -45,6 +48,7 @@ pub use table::{
     TableCommand, TableFilter, TableRow,
 };
 pub use todo::{Task, TodoCommand, TodoList};
+pub use zone::{Zone, ZoneCommand};
 
 use crate::author::Stamp;
 use crate::command::CommandError;
@@ -99,6 +103,7 @@ pub(crate) fn prepare_new(kind: &mut ItemKind, stamp: &Stamp) -> Result<(), Comm
         }
         ItemKind::Audio(audio) => audio.check(),
         ItemKind::GuideStep(_) | ItemKind::Frame(_) => Ok(()),
+        ItemKind::FreeWall(_) | ItemKind::Zone(_) => Ok(()),
         ItemKind::Note { .. }
         | ItemKind::Scene { .. }
         | ItemKind::Text { .. }
@@ -141,7 +146,9 @@ pub(crate) fn asset_ids(kind: &ItemKind) -> Vec<&str> {
         | ItemKind::Ticket(_)
         | ItemKind::Drawing(_)
         | ItemKind::Comment(_)
-        | ItemKind::Frame(_) => Vec::new(),
+        | ItemKind::Frame(_)
+        | ItemKind::FreeWall(_)
+        | ItemKind::Zone(_) => Vec::new(),
     }
 }
 

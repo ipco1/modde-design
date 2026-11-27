@@ -84,6 +84,7 @@ const ALL_TOOLS: &[&str] = &[
     "guide_read",
     // Design: frames, layers, SVG export.
     "frame_update", "layer_hide", "layer_move", "export_svg",
+    "free_wall_create", "free_wall_collapse", "free_wall_update", "free_wall_theme", "zone_move",
 ];
 
 struct T {

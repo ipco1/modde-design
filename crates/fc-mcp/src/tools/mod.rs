@@ -17,6 +17,7 @@ mod design;
 mod drawing;
 mod file;
 mod font;
+mod free_wall;
 mod guide;
 mod image;
 mod image_bank;
@@ -124,6 +125,7 @@ pub fn tools() -> Vec<Tool> {
         guide::tools(),
         image_bank::tools(),
         design::tools(),
+        free_wall::tools(),
     ];
     families.into_iter().flatten().collect()
 }
@@ -191,6 +193,8 @@ pub fn tool_name(c: &Command) -> &'static str {
         Command::Guide(c) => guide::tool_name(c),
         Command::Frame(c) => design::frame_tool_name(c),
         Command::Layer(c) => design::layer_tool_name(c),
+        Command::FreeWall(c) => free_wall::free_wall_tool_name(c),
+        Command::Zone(c) => free_wall::zone_tool_name(c),
     }
 }
 

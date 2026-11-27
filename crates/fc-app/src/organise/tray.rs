@@ -332,6 +332,8 @@ pub(crate) fn kind_icon(kind: &ItemKind) -> Icon {
         ItemKind::Audio(_) => Icon::MusicNotes,
         ItemKind::GuideStep(_) => Icon::ListChecks,
         ItemKind::Frame(_) => Icon::Hash,
+        ItemKind::FreeWall(_) => Icon::SelectionAll,
+        ItemKind::Zone(_) => Icon::CornersOut,
     }
 }
 

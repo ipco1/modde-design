@@ -135,6 +135,8 @@ fn kind_fields<'a>(kind: &'a ItemKind, names: &Names<'a>, push: &mut impl FnMut(
             push(F::Text, body, Plain);
         }
         ItemKind::Wall { title } => push(F::Title, title, Plain),
+        ItemKind::FreeWall(wall) => push(F::Title, &wall.title, Plain),
+        ItemKind::Zone(zone) => push(F::Title, &zone.title, Plain),
         ItemKind::Page(page) => {
             push(F::Title, &page.title, Plain);
             push(F::Text, &page.content, Rich);

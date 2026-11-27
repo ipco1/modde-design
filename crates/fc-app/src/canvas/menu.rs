@@ -64,6 +64,7 @@ const SELECTION_SECTIONS: &[SelectionSection] = &[
     super::arrange_menu::section,
     crate::organise::menu_section,
     crate::design::export::menu_section,
+    cards::free_wall_menu_section,
     delete,
     authorship,
 ];

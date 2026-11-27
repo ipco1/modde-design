@@ -295,6 +295,7 @@ fn text_field(item: &Item) -> Option<Field> {
     match item.kind {
         ItemKind::Note { .. } | ItemKind::Text { .. } => Some(Field::Main),
         ItemKind::Scene { .. } | ItemKind::Wall { .. } | ItemKind::BoardRef { .. } => Some(Field::Title),
+        ItemKind::FreeWall(_) | ItemKind::Zone(_) => Some(Field::Title),
         ItemKind::GuideStep(_) => Some(Field::Part(crate::canvas::cards::GUIDE_TITLE_PART)),
         ItemKind::Rect { .. }
         | ItemKind::Ellipse

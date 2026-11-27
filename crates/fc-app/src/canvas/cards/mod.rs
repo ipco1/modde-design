@@ -14,6 +14,7 @@ mod drawing;
 mod file;
 mod font;
 mod frame;
+mod free_wall;
 mod guide;
 mod image_stack;
 mod kanban;
@@ -37,6 +38,7 @@ pub use kanban::drop_ticket_cards;
 pub use table::drop_page_on_table_row;
 pub use wall::{MIN_WALL_WIDTH, is_wall_item, paint_drop_target as paint_wall_drop_slot};
 pub use comment::selection_section as comment_selection_section;
+pub use free_wall::menu_section as free_wall_menu_section;
 pub use page::word_label;
 pub use todo::{due_label, initial, parse_due, parse_time, person_fill};
 pub use guide::TITLE_PART as GUIDE_TITLE_PART;
@@ -57,7 +59,7 @@ use std::collections::{HashMap, HashSet};
 
 /// Each card file's context menu entries (its `ADD`), shown together as one menu section. A kind adds its entries
 /// in its own file, so kinds built in parallel don't edit the same lines.
-pub const ADD_ENTRIES: [&[super::menu::AddEntry]; 16] = [
+pub const ADD_ENTRIES: [&[super::menu::AddEntry]; 17] = [
     page::ADD,
     bookmark::ADD,
     map::ADD,
@@ -74,6 +76,7 @@ pub const ADD_ENTRIES: [&[super::menu::AddEntry]; 16] = [
     guide::ADD,
     media::ADD,
     board::ADD,
+    free_wall::ADD,
 ];
 
 /// The card for an item kind.
@@ -105,6 +108,8 @@ pub fn card(kind: &ItemKind) -> &'static dyn Card {
         ItemKind::Audio(_) => &audio::AudioCard,
         ItemKind::GuideStep(_) => &guide::GuideStepCard,
         ItemKind::Frame(_) => &frame::FrameCard,
+        ItemKind::FreeWall(_) => &free_wall::FreeWallCard,
+        ItemKind::Zone(_) => &free_wall::ZoneCard,
     }
 }
 

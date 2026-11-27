@@ -115,6 +115,8 @@ pub enum Command {
     Guide(crate::kinds::GuideCommand),
     Frame(crate::kinds::FrameCommand),
     Layer(crate::layers::LayerCommand),
+    FreeWall(crate::kinds::FreeWallCommand),
+    Zone(crate::kinds::ZoneCommand),
 }
 
 // ------------------------------------------------------------------ boards
@@ -220,7 +222,7 @@ pub struct ItemUpdate {
     /// Note or text label text, as Markdown (rich text, see `richtext`).
     #[serde(default)]
     pub text: Option<String>,
-    /// Wall or scene title.
+    /// Wall, free wall, zone or scene title.
     #[serde(default)]
     pub title: Option<String>,
     /// Scene body.
@@ -579,6 +581,8 @@ impl Command {
             Guide(c) => c.board(),
             Frame(c) => c.board(),
             Layer(c) => c.board(),
+            FreeWall(c) => c.board(),
+            Zone(c) => c.board(),
         })
     }
 
@@ -620,6 +624,8 @@ impl Command {
             Guide(c) => c.edited_items(),
             Frame(c) => vec![c.item()],
             Layer(c) => c.items().to_vec(),
+            FreeWall(c) => c.edited_items(),
+            Zone(c) => vec![c.item()],
             ProjectCreate(_) | BoardCreate(_) | BoardRename(_) | BoardDelete(_) | BoardMove(_) | ItemCreate(_)
             | PathCreate(_) | ItemsDuplicate(_) | ItemsDelete(_) | ItemsReorder(_) | LinkCreate(_) | LinkUpdate(_)
             | LinkDelete(_) | Project(_) | Board(_) | LineCreate(_) | LinkStyle(_) | ImageStackCreate(_)
@@ -647,6 +653,7 @@ pub fn apply(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<Outcome
     check_references(ws, cmd)?;
     items::check_unlocked(ws, cmd)?;
     let outcome = apply_unstamped(ws, cmd, stamp)?;
+    kinds::free_wall::after_apply(ws, cmd, &outcome);
     crate::tasks::sync_after(ws, cmd, &outcome, stamp);
     items::propagate_synced(ws, cmd, stamp);
     stamp_changes(ws, cmd, &outcome, stamp);
@@ -698,7 +705,11 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
             ws.move_board(c.board, c.parent, at);
             Ok(Outcome::default())
         }
-        C::ItemsDelete(c) => crate::trash::delete_items(ws, c.board, &c.items, stamp),
+        C::ItemsDelete(c) => {
+            // A collapsed free wall shows its content again before it goes (DR7.1.3).
+            kinds::free_wall::expand_all(doc_mut(ws, c.board)?, &c.items);
+            crate::trash::delete_items(ws, c.board, &c.items, stamp)
+        }
         C::ItemUpdate(c) => {
             // A board card's name is the board's name.
             if let (Some(name), Some(ItemKind::BoardRef { board })) = (&c.name, doc(ws, c.board)?.item(c.item).map(|i| i.kind.clone())) {
@@ -715,7 +726,11 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
             // first, so drawings stuck to that content follow it too.
             let stuck = kinds::drawing::magnet::StuckDrawings::before(doc);
             let framed = kinds::frame::Contents::before(doc);
+            let walled = kinds::free_wall::Contents::before(doc);
             let outcome = apply_doc(doc, cmd, stamp)?;
+            if let Some(walled) = walled {
+                walled.follow(doc);
+            }
             if let Some(framed) = framed {
                 framed.follow(doc);
             }
@@ -942,6 +957,8 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
         C::ItemDescribe(describe) => crate::search::describe::apply(doc, describe),
         C::Frame(frame) => kinds::frame::apply(doc, frame),
         C::Layer(layer) => crate::layers::apply(doc, layer),
+        C::FreeWall(free_wall) => kinds::free_wall::apply(doc, free_wall),
+        C::Zone(zone) => kinds::zone::apply(doc, zone),
         C::Arrange(arrange) => arrange::apply(doc, arrange, stamp),
         C::LinkUpdate(c) => {
             let Some(l) = doc.links.iter_mut().find(|l| l.id == c.link) else { return err(format!("link {} does not exist", c.link)) };
@@ -1055,7 +1072,8 @@ fn item_update(doc: &mut Document, c: &ItemUpdate) -> Result<Outcome, CommandErr
         _ if c.text.is_some() => return Err(bad("text")),
         _ => {}
     }
-    if c.title.is_some() && !matches!(it.kind, ItemKind::Wall { .. } | ItemKind::Scene { .. }) {
+    let has_title = matches!(it.kind, ItemKind::Wall { .. } | ItemKind::Scene { .. } | ItemKind::FreeWall(_) | ItemKind::Zone(_));
+    if c.title.is_some() && !has_title {
         return Err(bad("title"));
     }
     if c.body.is_some() && !matches!(it.kind, ItemKind::Scene { .. }) {
@@ -1087,6 +1105,11 @@ fn item_update(doc: &mut Document, c: &ItemUpdate) -> Result<Outcome, CommandErr
     match &mut it.kind {
         ItemKind::Wall { title } | ItemKind::Scene { title, .. } if c.title.is_some() => *title = c.title.clone().expect("checked"),
         _ => {}
+    }
+    if let (ItemKind::FreeWall(kinds::FreeWall { title, .. }) | ItemKind::Zone(kinds::Zone { title, .. }), Some(new_title)) =
+        (&mut it.kind, &c.title)
+    {
+        *title = new_title.clone();
     }
     match &mut it.kind {
         ItemKind::Scene { body, .. } if c.body.is_some() => *body = c.body.clone().expect("checked"),
@@ -1128,6 +1151,8 @@ pub fn default_size(kind: &ItemKind) -> V2 {
         ItemKind::Audio(_) => v2(280.0, 96.0),
         ItemKind::GuideStep(_) => kinds::guide::STEP_SIZE,
         ItemKind::Frame(_) => kinds::frame::DEFAULT_SIZE,
+        ItemKind::FreeWall(_) => kinds::free_wall::DEFAULT_SIZE,
+        ItemKind::Zone(_) => v2(960.0, 540.0),
     }
 }
 

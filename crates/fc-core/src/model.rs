@@ -169,6 +169,11 @@ pub enum ItemKind {
     /// A Design artboard (B3): a titled box with a fill that holds the items drawn over it (`kinds/frame.rs`).
     /// Its title is the item's `name`.
     Frame(crate::kinds::Frame),
+    /// A titled area of a Draft board that groups what is inside it and moves it as one (DR7.1, `kinds/free_wall.rs`).
+    /// The spec calls it a Wall; our stacking `Wall` is the spec's Column.
+    FreeWall(crate::kinds::FreeWall),
+    /// A titled box that marks an area without grouping it: a slide, an export area (DR7.6, `kinds/zone.rs`).
+    Zone(crate::kinds::Zone),
 }
 
 /// The fill a new wall gets. The app paints a wall that still has it in the theme's column colours, so it reads in
@@ -209,6 +214,8 @@ impl ItemKind {
             ItemKind::Audio(_) => "Audio",
             ItemKind::GuideStep(_) => "Guide step",
             ItemKind::Frame(_) => "Frame",
+            ItemKind::FreeWall(_) => "Free wall",
+            ItemKind::Zone(_) => "Zone",
         }
     }
 
@@ -279,6 +286,19 @@ impl ItemKind {
                 fill: Rgba::rgb(255, 255, 255),
                 stroke: Rgba::TRANSPARENT,
                 stroke_width: 0.0,
+                text_color: Rgba::rgb(24, 24, 27),
+            },
+            ItemKind::FreeWall(_) => Style {
+                fill: crate::kinds::free_wall::DEFAULT_FILL,
+                stroke: WALL_DEFAULT_STROKE,
+                stroke_width: 1.0,
+                text_color: Rgba::rgb(24, 24, 27),
+            },
+            // ponytail: a zone's tint is the agent's pick (the accent at low alpha); the owner may change it.
+            ItemKind::Zone(_) => Style {
+                fill: Rgba([0, 112, 214, 18]),
+                stroke: Rgba([0, 112, 214, 160]),
+                stroke_width: 1.5,
                 text_color: Rgba::rgb(24, 24, 27),
             },
             ItemKind::Wall { .. } => Style {

@@ -204,6 +204,8 @@ fn changes_content(cmd: &Command) -> bool {
         | C::Task(_) => true,
         C::ProjectCreate(_)
         | C::Layer(_)
+        | C::FreeWall(_)
+        | C::Zone(_)
         | C::Template(_)
         | C::BoardCreate(_)
         | C::BoardRename(_)
