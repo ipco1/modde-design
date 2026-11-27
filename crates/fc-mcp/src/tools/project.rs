@@ -82,5 +82,6 @@ pub(super) fn tool_name(cmd: &ProjectCommand) -> &'static str {
         ProjectCommand::ColorUpdate(_) => "project_color_update",
         ProjectCommand::FontCreate(_) => "project_font_create",
         ProjectCommand::Duplicate(_) => "project_duplicate",
+        ProjectCommand::Import(_) => "project_import",
     }
 }

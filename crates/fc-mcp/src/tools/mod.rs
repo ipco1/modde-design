@@ -27,6 +27,7 @@ mod kanban;
 mod links;
 mod map;
 mod organisation;
+mod output;
 mod page;
 mod people;
 mod place;
@@ -126,6 +127,7 @@ pub fn tools() -> Vec<Tool> {
         image_bank::tools(),
         design::tools(),
         free_wall::tools(),
+        output::tools(),
     ];
     families.into_iter().flatten().collect()
 }

@@ -369,6 +369,21 @@ pub fn import_bytes(assets_dir: &Path, bytes: &[u8], ext_hint: &str, name: &str)
     Ok(ImportedAsset { id, kind, size, original_name: name.to_owned() })
 }
 
+/// Writes an asset that comes with its id (a project archive, DR14.4), if the id is a plain asset name and the
+/// bytes hash to it, so a file can't be stored under another file's name. Returns whether the asset is in the
+/// folder afterwards (already there counts).
+pub fn write_with_id(assets_dir: &Path, id: &str, bytes: &[u8]) -> Result<bool, AssetError> {
+    if !is_asset_id(id) {
+        return Ok(false);
+    }
+    let ext = id.split_once('.').map_or("", |(_, ext)| ext);
+    if make_id(&blake3::hash(bytes), ext) != id {
+        return Ok(false);
+    }
+    write_hashed(assets_dir, bytes, ext)?;
+    Ok(true)
+}
+
 /// Name a refused asset id resolves to: a hidden name no import writes and [`is_asset_id`] refuses, so it never
 /// exists.
 const NO_SUCH_ASSET: &str = ".not-an-asset";

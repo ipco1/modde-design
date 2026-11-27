@@ -224,9 +224,12 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     grid::paint(app, &painter, rect);
 
     camera::navigate(app, ui, &response, rect);
-    // Space+drag pans instead of using the tool (`camera::navigate`).
-    if !app.canvas.view.is_space_panning {
+    // Space+drag pans instead of using the tool (`camera::navigate`). A board locked for editing only pans (DR13.4).
+    let is_locked = crate::present::is_locked(app);
+    if !app.canvas.view.is_space_panning && !is_locked {
         pointer::handle(app, ui, &response, rect);
+    } else if is_locked && response.dragged_by(egui::PointerButton::Primary) {
+        app.canvas.cam.offset += response.drag_delta();
     }
     menu::show(app, &response);
     view::refresh_index(app);
@@ -249,6 +252,27 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     editor::show(app, ui, rect);
     overlays::empty_hint(app, &painter, rect);
     draw_mode::bar(app, ui);
+}
+
+/// The canvas during a presentation or a board export (DR13, DR14.1): the board's background without the dot grid,
+/// its links and cards, and nothing else (no handles, menus, minimap or scrollbars). The wheel zooms and pans; the
+/// caller handles clicks and keys.
+pub fn show_presentation(app: &mut FrankApp, ui: &mut egui::Ui) -> egui::Response {
+    let (response, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
+    let rect = response.rect;
+    app.canvas.rect = rect;
+    view::begin_frame(app, ui, false);
+    grid::paint(app, &painter, rect);
+    camera::navigate(app, ui, &response, rect);
+    view::refresh_index(app);
+    links::draw(app, &painter, rect);
+    items::draw(app, ui, &painter, rect, None);
+    response
+}
+
+/// Zooms and centres the camera on a world box (a slide, a card in a presentation).
+pub fn fit_world(app: &mut FrankApp, rect: Rect, bounds: fc_core::math::Aabb) {
+    camera::fit_to(&mut app.canvas.cam, rect, Some(bounds));
 }
 
 /// Indices in `app.doc.items` of the items near the view, from the board index. `None` while the index is stale

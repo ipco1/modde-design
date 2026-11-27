@@ -46,6 +46,7 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
     let near_view = if is_index_fresh { Some(near_view_mask(app, rect)) } else { None };
     let marks = StoryMarks { current: story_current, start: story_start };
     let has_literal_colors = crate::design::is_design_board(app);
+    let shown_only = crate::present::shown_only(&app.present_ui, &app.export_ui);
     let frames = app.design_ui.frames.refresh(&app.doc, app.current, app.doc_revision);
     let clip_painters = frame_clip_painters(&app.doc, frames, &cam, painter, rect, time);
     let mut paint = CardPaint {
@@ -72,7 +73,7 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
             continue;
         }
         let item = &app.doc.items[index];
-        if item.is_hidden || frames.is_hidden_by_frame(item.id) {
+        if item.is_hidden || frames.is_hidden_by_frame(item.id) || shown_only.is_some_and(|only| !only.contains(&item.id)) {
             continue;
         }
         let transform = app.doc.transform_at(item, time);

@@ -90,6 +90,11 @@ pub fn poll(app: &mut FrankApp, ctx: &egui::Context) {
         if Instant::now() >= p.deadline {
             continue;
         }
+        // A board export answers once its file is written, a few frames later (`board_export.rs`).
+        if let Request::View { view: ViewCommand::BoardExport(export) } = p.req {
+            crate::board_export::start(app, export, Some(p.reply));
+            continue;
+        }
         let resp = handle(app, ctx, p.req);
         let _ = p.reply.send(resp);
     }
@@ -227,6 +232,17 @@ fn handle(app: &mut FrankApp, ctx: &egui::Context, req: Request) -> Response {
                 Ok(removed) => Response::ok(removed),
                 Err(message) => Response::err(message),
             },
+            ViewCommand::Present(request) => match crate::present::apply(app, request) {
+                Ok(status) => Response::ok(status),
+                Err(message) => Response::err(message),
+            },
+            // `poll` hands board exports to `board_export::start` with their reply channel, so this arm only runs
+            // for a request that came some other way (tests).
+            ViewCommand::BoardExport(export) => {
+                let (reply, _) = std::sync::mpsc::channel();
+                crate::board_export::start(app, export, Some(reply));
+                Response::ok(())
+            }
         },
         Request::Status => Response::ok(status(app)),
         Request::Organisation { read } => match app.read_workspace(|ws| fc_core::organisation::read(ws, &read)) {
@@ -271,6 +287,9 @@ fn view_set(app: &mut FrankApp, ctx: &egui::Context, v: ViewSet) -> Result<(), S
     }
     if let Some(is_hidden) = v.interface_hidden {
         crate::topbar::set_interface_hidden(app, is_hidden);
+    }
+    if let Some(is_locked) = v.editing_locked {
+        crate::present::set_locked(app, is_locked);
     }
     crate::canvas::apply_view_set(app, &v);
     Ok(())

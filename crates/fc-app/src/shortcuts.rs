@@ -88,6 +88,7 @@ const AREAS: &[&[Binding]] = &[
     crate::versions::BINDINGS,
     crate::my_tasks::BINDINGS,
     crate::topbar::BINDINGS,
+    crate::present::BINDINGS,
 ];
 
 /// The shortcut `key` with the platform's command key (Ctrl, or ⌘ on a Mac).
@@ -133,6 +134,7 @@ fn is_canvas_covered(app: &FrankApp, ctx: &egui::Context) -> bool {
         || crate::search::covers_canvas(app)
         || crate::swatch_font::eyedropper::is_picking(ctx)
         || crate::topbar::covers_canvas(app)
+        || crate::present::is_locked(app)
 }
 
 /// Every area's bindings, in [`AREAS`] order.

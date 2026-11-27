@@ -60,7 +60,7 @@ pub(crate) fn duplicate_project(ws: &mut Workspace, project: BoardId, name: &str
 }
 
 /// `project` and every board below it, parents before children, each once (a corrupt file can't loop).
-fn subtree(ws: &Workspace, project: BoardId) -> Vec<BoardId> {
+pub(crate) fn subtree(ws: &Workspace, project: BoardId) -> Vec<BoardId> {
     let mut seen = HashSet::from([project]);
     let mut order = vec![project];
     let mut next = 0;
@@ -77,30 +77,67 @@ fn subtree(ws: &Workspace, project: BoardId) -> Vec<BoardId> {
 
 /// Fresh ids for the boards, the project's colours, fonts and labels, and every synced group used inside.
 fn allocate_ids(ws: &mut Workspace, project: BoardId, boards: &[BoardId]) -> IdMap {
-    let info = ws.project_info(project).clone();
+    let (info, sync_groups) = ids_to_rewrite(ws, project, boards);
+    allocate(ws, boards, &info, sync_groups)
+}
+
+/// What a copy of `project` (from `source`) gives new ids to, besides its boards: its info and its synced groups.
+fn ids_to_rewrite(source: &Workspace, project: BoardId, boards: &[BoardId]) -> (crate::project_info::ProjectInfo, HashSet<u64>) {
+    let info = source.project_info(project).clone();
     let sync_groups: HashSet<u64> = boards
         .iter()
-        .filter_map(|board| ws.board(*board))
+        .filter_map(|board| source.board(*board))
         .flat_map(|board| &board.doc.items)
         .filter_map(|item| item.synced.map(|group| group.0))
         .collect();
+    (info, sync_groups)
+}
+
+/// New ids from `target` for every board, colour, font, label and synced group of the copy.
+fn allocate(target: &mut Workspace, boards: &[BoardId], info: &crate::project_info::ProjectInfo, sync_groups: HashSet<u64>) -> IdMap {
     let mut ids = IdMap::default();
     for board in boards {
-        ids.boards.insert(*board, ws.alloc_id());
+        ids.boards.insert(*board, target.alloc_id());
     }
     for color in &info.colors {
-        ids.colors.insert(color.id.0, ws.alloc_id());
+        ids.colors.insert(color.id.0, target.alloc_id());
     }
     for font in &info.fonts {
-        ids.fonts.insert(font.id.0, ws.alloc_id());
+        ids.fonts.insert(font.id.0, target.alloc_id());
     }
     for label in &info.labels {
-        ids.labels.insert(label.id.0, ws.alloc_id());
+        ids.labels.insert(label.id.0, target.alloc_id());
     }
+    // Sorted, so every replica that applies the same import hands out the same ids (code-style 8.2).
+    let mut sync_groups: Vec<u64> = sync_groups.into_iter().collect();
+    sync_groups.sort_unstable();
     for group in sync_groups {
-        ids.sync_groups.insert(group, ws.alloc_id());
+        ids.sync_groups.insert(group, target.alloc_id());
     }
     ids
+}
+
+/// Copies `project` and its boards from another workspace (a project archive, DR14.4) into `ws` as a new last
+/// project, with fresh ids, as [`duplicate_project`] does. Returns the new project first, then its boards.
+pub(crate) fn import_project(ws: &mut Workspace, source: &Workspace, project: BoardId, name: Option<&str>) -> Result<Vec<BoardId>, String> {
+    let originals = subtree(source, project);
+    let (info, sync_groups) = ids_to_rewrite(source, project, &originals);
+    let ids = allocate(ws, &originals, &info, sync_groups);
+    let mut new_ids = Vec::with_capacity(originals.len());
+    for original in &originals {
+        let Some(board) = source.board(*original) else { continue };
+        let mut copy = copy_board(board, &ids)?;
+        if copy.parent.is_none()
+            && let Some(name) = name
+        {
+            copy.name = name.to_owned();
+        }
+        new_ids.push(copy.id);
+        ws.boards.insert(copy.id, copy);
+    }
+    let Some(&new_project) = new_ids.first() else { return Err("the archive has no boards".into()) };
+    ws.projects.push(new_project);
+    Ok(new_ids)
 }
 
 /// A copy of one board with its comment cards removed and every id rewritten.

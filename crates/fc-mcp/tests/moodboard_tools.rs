@@ -70,3 +70,42 @@ fn free_wall_tools_refuse_other_kinds() {
     let error = session.fail("free_wall_collapse", json!({ "board": board, "item": note, "is_collapsed": true }));
     assert!(error.contains("not a free wall"), "{error}");
 }
+
+#[test]
+fn project_export_then_project_import_adds_a_copy_of_the_project() {
+    let mut session = Session::new();
+    let project = session.project();
+    note_at(&mut session, project, 0.0);
+    let out = tempfile::tempdir().unwrap();
+    let file = out.path().join("manor.fcproject");
+    let path = file.display().to_string();
+    let summary = session.ok("project_export", json!({ "project": project, "path": path }));
+    assert_eq!(summary["boards"], 1);
+    assert!(file.is_file());
+    let imported = session.ok("project_import", json!({ "path": path, "name": "Manor again" }));
+    let new_project = imported["boards"][0].as_u64().unwrap();
+    let workspace = fc_core::project::load(session.root()).unwrap().unwrap();
+    assert_eq!(workspace.board(new_project).unwrap().name, "Manor again");
+    assert_eq!(session.item_count(new_project), 1);
+    assert_ne!(new_project, project);
+}
+
+#[test]
+fn project_import_refuses_a_relative_path_and_a_broken_file() {
+    let mut session = Session::new();
+    session.project();
+    assert!(session.fail("project_import", json!({ "path": "manor.fcproject" })).contains("absolute"));
+    let out = tempfile::tempdir().unwrap();
+    let file = out.path().join("broken.fcproject");
+    std::fs::write(&file, b"not a zip").unwrap();
+    session.fail("project_import", json!({ "path": file.display().to_string() }));
+}
+
+#[test]
+fn present_and_board_export_need_the_running_app() {
+    let mut session = Session::new();
+    let board = session.project();
+    session.fail("present", json!({ "mode": "board" }));
+    let path = std::env::temp_dir().join("fc-never-written.png").display().to_string();
+    session.fail("board_export", json!({ "board": board, "path": path }));
+}

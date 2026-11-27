@@ -144,6 +144,8 @@ pub enum ProjectCommand {
     ColorUpdate(ProjectColorUpdate),
     FontCreate(ProjectFontCreate),
     Duplicate(ProjectDuplicate),
+    /// A project from a project archive (DR14.4, `project_archive.rs`).
+    Import(crate::project_archive::ProjectImport),
 }
 
 impl ProjectCommand {
@@ -156,6 +158,7 @@ impl ProjectCommand {
             ProjectCommand::ColorUpdate(_) => None,
             ProjectCommand::FontCreate(create) => Some(create.project),
             ProjectCommand::Duplicate(_) => None,
+            ProjectCommand::Import(_) => None,
         }
     }
 }
@@ -249,6 +252,7 @@ pub(crate) fn apply(ws: &mut Workspace, command: &ProjectCommand) -> Result<Outc
         ProjectCommand::ColorUpdate(update) => color_update(ws, update),
         ProjectCommand::FontCreate(create) => font_create(ws, create),
         ProjectCommand::Duplicate(duplicate) => project_duplicate(ws, duplicate),
+        ProjectCommand::Import(import) => crate::project_archive::apply(ws, import),
     }
 }
 

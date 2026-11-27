@@ -65,6 +65,8 @@ const SELECTION_SECTIONS: &[SelectionSection] = &[
     crate::organise::menu_section,
     crate::design::export::menu_section,
     cards::free_wall_menu_section,
+    crate::present::selection_section,
+    crate::board_export::selection_section,
     delete,
     authorship,
 ];
@@ -116,6 +118,11 @@ const ADD_SECTIONS: &[&[AddEntry]] = &[
 pub fn show(app: &mut FrankApp, response: &egui::Response) {
     egui::Popup::context_menu(response).frame(widgets::menu_frame()).width(MENU_WIDTH).show(|ui| {
         setup(ui);
+        // A board locked for editing has a menu that changes nothing (DR13.4).
+        if crate::present::is_locked(app) {
+            crate::present::locked_menu(app, ui);
+            return;
+        }
         if !app.sel.items.is_empty() {
             for section in SELECTION_SECTIONS {
                 if section(app, ui).is_break() {

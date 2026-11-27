@@ -56,7 +56,8 @@ pub fn paint(app: &mut FrankApp, painter: &Painter, rect: Rect) {
     if let Background::Image { asset } = &settings.background {
         paint_image(app, painter, rect, asset);
     }
-    if settings.grid.is_shown {
+    // A presentation and a board export show the board without its grid (DR13.1).
+    if settings.grid.is_shown && !crate::present::show_instead_is_running(app) {
         let cam = app.canvas.cam;
         let color = match &settings.background {
             // The pen's `bg/canvas-dot` on the theme's own board.

@@ -51,6 +51,7 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     if toggle_row(ui, prefs.double_click_creates_note, "Double-click adds a note").clicked() {
         prefs.double_click_creates_note = !prefs.double_click_creates_note;
     }
+    crate::present::menu_section(app, ui);
 }
 
 /// A plain menu row (`MenuItem/default`).

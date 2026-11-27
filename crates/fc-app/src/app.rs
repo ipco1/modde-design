@@ -102,6 +102,10 @@ pub struct FrankApp {
     pub topbar_ui: topbar::TopBarState,
     /// Design mode: frame containment cache and the layers panel (`design/`).
     pub design_ui: crate::design::DesignState,
+    /// Presentation and editing locks (DR13, `present.rs`).
+    pub present_ui: crate::present::PresentState,
+    /// Board export in progress (DR14.1, `board_export.rs`).
+    pub export_ui: crate::board_export::ExportState,
     pub show_inspector: bool,
     pub show_projects: bool,
     /// Animation clock (kept for animated props; the Motion timeline UI is parked).
@@ -164,6 +168,8 @@ impl FrankApp {
             templates_ui: crate::templates::TemplatesState::default(),
             topbar_ui: topbar::TopBarState::default(),
             design_ui: crate::design::DesignState::default(),
+            present_ui: crate::present::PresentState::default(),
+            export_ui: crate::board_export::ExportState::default(),
             show_inspector: false,
             show_projects: true,
             time: 0.0,
@@ -413,6 +419,10 @@ impl FrankApp {
     /// toasts go.
     fn draft_shell(&mut self, ui: &mut egui::Ui) -> egui::Rect {
         // E-05: in a compact window the panels aren't docked; they open as sheets over the canvas.
+        // A presentation or a board export takes the whole window (DR13, DR14.1).
+        if let Some(rect) = crate::present::show_instead(self, ui) {
+            return rect;
+        }
         let is_compact = theme::is_compact(ui.ctx());
         topbar::follow_window_width(self, is_compact);
         // D-13: Ctrl+\ hides the top bar and both panels; a small pill in the corner brings them back.
@@ -448,7 +458,10 @@ impl FrankApp {
             canvas::show(self, ui);
             let rect = self.canvas.rect;
             canvas_rect = rect;
-            toolbar::show(self, ui, rect);
+            if !crate::present::is_locked(self) {
+                toolbar::show(self, ui, rect);
+            }
+            crate::present::show_lock_pill(self, ui, rect);
             crate::design::empty::show(self, ui, rect);
             crate::organise::tray::show(self, ui, rect);
             if is_compact {
@@ -525,6 +538,7 @@ impl eframe::App for FrankApp {
         import::poll(self, &ctx);
         remote::poll(self, &ctx);
         crate::swatch_font::poll(self, &ctx);
+        crate::board_export::poll(self);
 
         // Shell (pen `Barras y paneles`): a 44 px top bar across the window, docked 240 px side panels, the canvas
         // in the middle with the floating toolbar and zoom. Home (the dashboard) replaces the whole Draft shell.

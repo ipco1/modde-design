@@ -35,6 +35,7 @@ pub mod people;
 pub mod place;
 pub mod project;
 mod project_copy;
+pub mod project_archive;
 pub mod project_dashboard;
 pub mod project_info;
 pub mod query;

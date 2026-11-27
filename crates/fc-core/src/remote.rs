@@ -136,6 +136,88 @@ pub struct ViewSet {
     /// open before. Applied after `sidebar` and `inspector`.
     #[serde(default)]
     pub interface_hidden: Option<bool>,
+    /// Lock editing of the open board for the user at this window (DR13.4, canvas menu "Lock editing"): the board
+    /// can be panned, zoomed and presented, but clicks and keys don't move or change anything. Agents can still
+    /// edit it. Kept in this window's view state, not in the project.
+    #[serde(default)]
+    pub editing_locked: Option<bool>,
+}
+
+/// Starts, steers or stops a presentation (DR13.1–DR13.3; canvas menu "Present", Ctrl+Alt+P): full screen with no
+/// bars or grid, the arrow keys go through the slides and Esc ends it. Live mode only.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PresentSet {
+    /// What to present. `stop` ends the presentation. Absent: keep the current one (to change `slide`).
+    #[serde(default)]
+    pub mode: Option<PresentMode>,
+    /// The board to present, opened first. Default: the open board.
+    #[serde(default)]
+    pub board: Option<BoardId>,
+    /// The slide to show, 0 first. Out of range goes to the last one.
+    #[serde(default)]
+    pub slide: Option<usize>,
+}
+
+/// What a presentation shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PresentMode {
+    /// The whole board as one slide.
+    Board,
+    /// Only the selected items, as one slide (DR13.2).
+    Selection,
+    /// The board's zone frames as slides, in their slide order (DR13.3, `zone_move`).
+    Zones,
+    /// End the presentation.
+    Stop,
+}
+
+/// What the presentation shows now, the answer of `present`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PresentStatus {
+    pub is_presenting: bool,
+    pub slide: usize,
+    pub slides: usize,
+}
+
+/// Exports a board as a picture (DR14.1.1, DR14.1.2; top bar Export ▸ Board as PNG / PDF): what the canvas shows,
+/// without the interface, at the size and zoom that fits the board, the selection or one zone. The app draws it, so
+/// it needs the app running. Answers with the file written.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct BoardExport {
+    pub board: BoardId,
+    /// Absolute path of the file to write. Its folder must exist.
+    pub path: String,
+    #[serde(default)]
+    pub format: ExportFormat,
+    /// Export only these items' area. Empty: the whole board (or `zone`).
+    #[serde(default)]
+    pub items: Vec<Id>,
+    /// Export this zone frame's area.
+    #[serde(default)]
+    pub zone: Option<Id>,
+    /// High quality: twice the pixels (PDF: a less compressed picture).
+    #[serde(default)]
+    pub is_high_quality: bool,
+}
+
+/// The file type of a board export.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ExportFormat {
+    #[default]
+    Png,
+    Jpeg,
+    /// One page holding the picture.
+    Pdf,
+}
+
+/// What a board export wrote.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct BoardExported {
+    pub path: String,
+    pub width_px: u32,
+    pub height_px: u32,
 }
 
 /// Light or dark interface. A user preference of the app, not part of any project.
@@ -159,6 +241,10 @@ pub enum ViewCommand {
     SearchOpen(Box<crate::search::SearchOpen>),
     /// Takes a project off the user's recent list (Home's project menu); answers a `view_state::RecentRemoved`.
     RecentRemove(crate::view_state::RecentRemove),
+    /// Presentation mode (DR13); answers a [`PresentStatus`].
+    Present(PresentSet),
+    /// Board export drawn by the app (DR14.1); answers a [`BoardExported`] once the file is written.
+    BoardExport(BoardExport),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]

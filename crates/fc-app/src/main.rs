@@ -4,6 +4,7 @@
 mod app;
 mod autosave;
 mod banner;
+mod board_export;
 mod boards;
 mod breadcrumb;
 mod calendar;
@@ -24,6 +25,7 @@ mod net;
 mod organise;
 mod page_editor;
 mod prefs;
+mod present;
 mod projects;
 mod reminders;
 mod remote;

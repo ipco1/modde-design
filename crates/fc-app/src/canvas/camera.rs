@@ -100,7 +100,7 @@ fn bounds_of(app: &FrankApp, ids: impl Iterator<Item = Id>) -> Option<Aabb> {
     all_bounds.reduce(union)
 }
 
-fn fit_to(cam: &mut Camera, rect: Rect, bounds: Option<Aabb>) {
+pub(super) fn fit_to(cam: &mut Camera, rect: Rect, bounds: Option<Aabb>) {
     match bounds {
         Some(bounds) => {
             let size = (bounds.max - bounds.min).max(v2(1.0, 1.0));

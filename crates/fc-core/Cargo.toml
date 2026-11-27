@@ -12,6 +12,10 @@ schemars.workspace = true
 blake3.workspace = true
 imagesize.workspace = true
 roxmltree.workspace = true
+# One-file project export and import (DR14.4, `project_archive.rs`). Only Deflate, through flate2 (already built for png).
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+# zip needs a flate2 backend; the pure-Rust one (miniz_oxide) is already in the tree.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 
 [dev-dependencies]
 tempfile.workspace = true

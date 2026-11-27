@@ -1,0 +1,94 @@
+//! Showing and taking a board out of the app: `present` (DR13, live only), `board_export` (DR14.1, drawn by the
+//! app, so live only), `project_export` and `project_import` (DR14.4, one-file project archives, live or offline).
+//! Locking editing for the user is `view_set` `editing_locked`.
+
+use super::{Desc, Tool, parse, to_json};
+use crate::Server;
+use fc_core::remote::{BoardExport, PresentSet, Request, ViewCommand};
+use fc_core::{BoardId, project, project_archive};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::path::PathBuf;
+
+/// Exports a project (a top-level board) with every board inside it and the files they use as one
+/// `.fcproject` file (sidebar project menu or canvas menu "Export project…"). Reads the project as saved on disk;
+/// the app saves within a second of a change. Nothing on the board changes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectExportArgs {
+    pub project: BoardId,
+    /// Absolute path of the file to write, usually ending in `.fcproject`. Its folder must exist.
+    pub path: String,
+}
+
+/// Adds a project from a `.fcproject` file made by `project_export` (canvas menu "Import project…"), as a new last
+/// project with fresh ids. Its files go into this project folder's assets. Returns the new project first, then its
+/// boards.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectImportArgs {
+    /// Absolute path of the `.fcproject` file.
+    pub path: String,
+    /// A new name for the imported project. Default: its name in the file.
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+pub(super) fn tools() -> Vec<Tool> {
+    vec![
+        Tool {
+            name: "present",
+            desc: Desc::Schema("Live mode only: presents the board, the selection or its zones."),
+            schema: || schemars::schema_for!(PresentSet),
+            run: |server, args| {
+                let view = ViewCommand::Present(parse::<PresentSet>(args)?);
+                server.live_only(&Request::View { view })
+            },
+        },
+        Tool {
+            name: "board_export",
+            desc: Desc::Schema("Live mode only: exports a board as PNG, JPEG or PDF."),
+            schema: || schemars::schema_for!(BoardExport),
+            run: |server, args| {
+                let view = ViewCommand::BoardExport(parse::<BoardExport>(args)?);
+                server.live_only(&Request::View { view })
+            },
+        },
+        Tool {
+            name: "project_export",
+            desc: Desc::Schema("Exports a project as one .fcproject file."),
+            schema: || schemars::schema_for!(ProjectExportArgs),
+            run: project_export,
+        },
+        Tool {
+            name: "project_import",
+            desc: Desc::Schema("Adds a project from a .fcproject file."),
+            schema: || schemars::schema_for!(ProjectImportArgs),
+            run: project_import,
+        },
+    ]
+}
+
+fn absolute(path: &str) -> Result<PathBuf, String> {
+    let path = PathBuf::from(path);
+    if path.is_absolute() { Ok(path) } else { Err("path must be absolute".into()) }
+}
+
+fn project_export(server: &mut Server, args: Value) -> Result<Value, String> {
+    let args = parse::<ProjectExportArgs>(args)?;
+    let path = absolute(&args.path)?;
+    let assets_dir = project::assets_dir(server.root());
+    let workspace = project::load(server.root())?.ok_or("the project folder has no workspace yet")?;
+    let summary = project_archive::export(&workspace, args.project, &assets_dir, &path)?;
+    to_json(summary)
+}
+
+fn project_import(server: &mut Server, args: Value) -> Result<Value, String> {
+    let args = parse::<ProjectImportArgs>(args)?;
+    let path = absolute(&args.path)?;
+    let assets_dir = project::assets_dir(server.root());
+    let mut command = project_archive::read(&path, &assets_dir)?;
+    if let fc_core::Command::Project(fc_core::project_info::ProjectCommand::Import(import)) = &mut command {
+        import.name = args.name;
+    }
+    server.apply(command).and_then(to_json)
+}
