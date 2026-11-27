@@ -2,6 +2,18 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-26 · GitHub Actions: CI and release builds
+- `.github/workflows/ci.yml`: on push to `main` and PRs, clippy (`-D warnings`) + `cargo test --workspace` on Linux,
+  and release builds of `frankencanvas` + `fc-mcp` for Linux x86_64, Windows x86_64 and macOS arm64 (run artifacts).
+  A `v*` tag also publishes them as a GitHub Release.
+- `fc-app/src/main.rs`: `windows_subsystem = "windows"` in release so the Windows build opens no console.
+- `migrate::tests::the_version_1_sample_project_loads_with_every_item_and_link` read `app/workspace.json`, which the
+  app resaved as version 4 in `6da0fa7`. It now reads the last version 1 copy (`52e2d25`) from
+  `crates/fc-core/tests/fixtures/sample-v1-workspace.json`; `app/` untouched.
+- Versioning: SemVer tags `vMAJOR.MINOR.PATCH` matching `Cargo.toml`, first release `v0.1.0`.
+- Verified: YAML parses, clippy `-D warnings` clean, `cargo test --workspace` all green, local release build.
+  `cargo fmt --check` is not in CI (the tree isn't formatted).
+
 ## 2026-11-23 · Interface kit applied to the app (light and dark)
 - Source: `kiroween thing.pen` (Sebastian's kit). Brief `docs/agents/ui-kit-run.md`, status
   `docs/agents/ui-kit-status.md`, agent reports `docs/agents/history/ui-*.md`, reviews

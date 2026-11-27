@@ -338,11 +338,11 @@ mod tests {
         assert_eq!(doc.version, CURRENT);
     }
 
-    /// The sample project in the repo (`app/`) was saved as version 1: walls, notes, scenes, paths, shapes and 51
-    /// media cards. Every item and link survives the migration.
+    /// The sample project (`app/`) as last saved in version 1, kept as a fixture because `app/` itself is resaved by
+    /// the app: walls, notes, scenes, paths, shapes and 51 media cards. Every item and link survives the migration.
     #[test]
     fn the_version_1_sample_project_loads_with_every_item_and_link() {
-        let text = include_str!("../../../app/workspace.json");
+        let text = include_str!("../tests/fixtures/sample-v1-workspace.json");
         let old: Value = serde_json::from_str(text).unwrap();
         assert_eq!(old["version"], 1, "the sample must stay a version 1 file for this test to mean something");
         let ws = Workspace::from_json(text).unwrap();

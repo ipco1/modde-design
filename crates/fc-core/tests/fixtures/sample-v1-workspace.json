@@ -1,0 +1,3362 @@
+{
+  "version": 1,
+  "boards": {
+    "1": {
+      "id": 1,
+      "name": "The Manor",
+      "kind": "Board",
+      "parent": null,
+      "doc": {
+        "version": 1,
+        "items": [
+          {
+            "id": 2,
+            "name": "Note 1",
+            "kind": {
+              "Note": {
+                "text": "Drop images, GIFs or videos anywhere on the board."
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 3943.1885,
+                "y": -82.48897
+              },
+              "size": {
+                "x": 268.0,
+                "y": 56.0
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                20,
+                32,
+                255
+              ]
+            },
+            "parent": 1
+          },
+          {
+            "id": 45,
+            "name": "low-poly-1200x800-011.png",
+            "kind": {
+              "Media": {
+                "asset": "cd3ca032a6bdd868cad06f64d0407749.png",
+                "media": "Image",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 3943.1885,
+                "y": 42.844368
+              },
+              "size": {
+                "x": 268.0,
+                "y": 178.66667
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": 1
+          },
+          {
+            "id": 1,
+            "name": "Wall 1",
+            "kind": {
+              "Wall": {
+                "title": "Mood"
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 3943.1885,
+                "y": -4.1556244
+              },
+              "size": {
+                "x": 288.0,
+                "y": 292.6667
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                247,
+                247,
+                248,
+                255
+              ],
+              "stroke": [
+                228,
+                228,
+                231,
+                255
+              ],
+              "stroke_width": 1.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 105,
+            "name": "abstract-1200x800-001.mp4",
+            "kind": {
+              "Media": {
+                "asset": "b658d0c01540b92dccf638d43c7d9030.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 3233.4004,
+                "y": -693.85547
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 106,
+            "name": "abstract-1200x800-002.mp4",
+            "kind": {
+              "Media": {
+                "asset": "cf90a5c0845dfcddf16fe123c4195939.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 3529.4004,
+                "y": -693.85547
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 107,
+            "name": "abstract-1200x800-003.mp4",
+            "kind": {
+              "Media": {
+                "asset": "a31a78b498c270c322157856c89fa87a.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 3825.4001,
+                "y": -693.85547
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 108,
+            "name": "abstract-1200x800-004.mp4",
+            "kind": {
+              "Media": {
+                "asset": "064191576b05ade275344350a08d50f3.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 4121.4004,
+                "y": -693.85547
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 109,
+            "name": "abstract-1200x800-005.mp4",
+            "kind": {
+              "Media": {
+                "asset": "a61bb92e961bf8cd0a5b95f0bf268b29.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 4417.4004,
+                "y": -693.85547
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 110,
+            "name": "abstract-1200x800-006.mp4",
+            "kind": {
+              "Media": {
+                "asset": "a194f8dd9925ed966ae9f3dfc1678255.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 4713.4004,
+                "y": -693.85547
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 111,
+            "name": "abstract-1200x800-007.mp4",
+            "kind": {
+              "Media": {
+                "asset": "a8df4c14b89e2ff8a41093bcbbc19536.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 5009.4004,
+                "y": -693.85547
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 112,
+            "name": "abstract-1200x800-008.mp4",
+            "kind": {
+              "Media": {
+                "asset": "f2c94334918fe266e9e31d0e402e51f2.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 5305.4004,
+                "y": -693.85547
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 113,
+            "name": "abstract-1200x800-009.mp4",
+            "kind": {
+              "Media": {
+                "asset": "e598ceef6f783af05b4cfe95026fbeb3.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 3233.4004,
+                "y": -520.35547
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 114,
+            "name": "abstract-1200x800-010.mp4",
+            "kind": {
+              "Media": {
+                "asset": "1339bca0cf71e9021f2740aa2b6c9ee1.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 3529.4004,
+                "y": -520.35547
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 115,
+            "name": "abstract-1200x800-011.mp4",
+            "kind": {
+              "Media": {
+                "asset": "1d8975cf3af0d03d4f0e500f2f3837fc.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 3825.4001,
+                "y": -520.35547
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 116,
+            "name": "abstract-1200x800-012.mp4",
+            "kind": {
+              "Media": {
+                "asset": "82109d17766c2f65b05159bfbb9a2a7a.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 4121.4004,
+                "y": -520.35547
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 117,
+            "name": "abstract-1200x800-013.mp4",
+            "kind": {
+              "Media": {
+                "asset": "aa6b03163c576483257014857aed30ec.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 4417.4004,
+                "y": -520.35547
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 118,
+            "name": "abstract-1200x800-014.mp4",
+            "kind": {
+              "Media": {
+                "asset": "bcb3e8d87318d441e60ffbcf46a70709.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 4713.4004,
+                "y": -520.35547
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 119,
+            "name": "abstract-1200x800-015.mp4",
+            "kind": {
+              "Media": {
+                "asset": "3af90ca0a9548c15b0be7b6d83ad1c17.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 5009.4004,
+                "y": -520.35547
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 120,
+            "name": "abstract-1200x800-016.mp4",
+            "kind": {
+              "Media": {
+                "asset": "f3eb1853c0968999f21d2e69a9010c48.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 5305.4004,
+                "y": -520.35547
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 121,
+            "name": "abstract-1200x800-017.mp4",
+            "kind": {
+              "Media": {
+                "asset": "3e4f2804e4e40c6b1945024b3a2bca22.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 3233.4004,
+                "y": -346.85547
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 122,
+            "name": "abstract-1200x800-018.mp4",
+            "kind": {
+              "Media": {
+                "asset": "8f36c17f7414a765a00bb554dcf6ae09.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 3529.4004,
+                "y": -346.85547
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 123,
+            "name": "abstract-1200x800-019.mp4",
+            "kind": {
+              "Media": {
+                "asset": "ab108e17c6dcbcd62d75e34a6ffb1454.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 3825.4001,
+                "y": -346.85547
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 124,
+            "name": "abstract-1200x800-020.mp4",
+            "kind": {
+              "Media": {
+                "asset": "97fc91579f53d66c7749c7c733a4c9d2.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 4121.4004,
+                "y": -346.85547
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 125,
+            "name": "abstract-1200x800-021.mp4",
+            "kind": {
+              "Media": {
+                "asset": "8f76bd94defd837b8e9b0c3c3248ffa0.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 4417.4004,
+                "y": -346.85547
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 126,
+            "name": "abstract-1200x800-022.mp4",
+            "kind": {
+              "Media": {
+                "asset": "8a0f33e6daa1d973700f394757edddc7.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 4713.4004,
+                "y": -346.85547
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 127,
+            "name": "abstract-1200x800-023.mp4",
+            "kind": {
+              "Media": {
+                "asset": "77b69e1315b1ff3d981de58bc46a463d.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 5009.4004,
+                "y": -346.85547
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 128,
+            "name": "abstract-1200x800-024.mp4",
+            "kind": {
+              "Media": {
+                "asset": "064191576b05ade275344350a08d50f3.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 5305.4004,
+                "y": -346.85547
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 129,
+            "name": "abstract-1200x800-025.mp4",
+            "kind": {
+              "Media": {
+                "asset": "157b77793e7d1bfc9efaaa0f03998ec5.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 3233.4004,
+                "y": -173.3555
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 130,
+            "name": "abstract-1200x800-026.mp4",
+            "kind": {
+              "Media": {
+                "asset": "3af90ca0a9548c15b0be7b6d83ad1c17.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 3529.4004,
+                "y": -173.3555
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 131,
+            "name": "abstract-1200x800-027.mp4",
+            "kind": {
+              "Media": {
+                "asset": "06a10176b42b9a677190cd89e2607536.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 3825.4001,
+                "y": -173.3555
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 132,
+            "name": "abstract-1200x800-028.mp4",
+            "kind": {
+              "Media": {
+                "asset": "bcb3e8d87318d441e60ffbcf46a70709.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 4121.4004,
+                "y": -173.3555
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 133,
+            "name": "abstract-1200x800-029.mp4",
+            "kind": {
+              "Media": {
+                "asset": "810aafb90181f7bec8136e8f38717507.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 4417.4004,
+                "y": -173.3555
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 134,
+            "name": "abstract-1200x800-030.mp4",
+            "kind": {
+              "Media": {
+                "asset": "be3a3e58d3d4a5a92f519ce309d261a3.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 4713.4004,
+                "y": -173.3555
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 135,
+            "name": "abstract-1200x800-031.mp4",
+            "kind": {
+              "Media": {
+                "asset": "cf90a5c0845dfcddf16fe123c4195939.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 5009.4004,
+                "y": -173.3555
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 136,
+            "name": "abstract-1200x800-032.mp4",
+            "kind": {
+              "Media": {
+                "asset": "ccc611c6fc81de978c1efb96694a679e.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 5305.4004,
+                "y": -173.3555
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 137,
+            "name": "abstract-1200x800-033.mp4",
+            "kind": {
+              "Media": {
+                "asset": "8ccfd0cd29eec2e23c58fa973eb5b615.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 3233.4004,
+                "y": 0.14448547
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 138,
+            "name": "abstract-1200x800-034.mp4",
+            "kind": {
+              "Media": {
+                "asset": "810aafb90181f7bec8136e8f38717507.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 3529.4004,
+                "y": 0.14448547
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 139,
+            "name": "abstract-1200x800-035.mp4",
+            "kind": {
+              "Media": {
+                "asset": "b89fd9d1231960732a2b7462c218f9d3.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 3825.4001,
+                "y": 0.14448547
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 140,
+            "name": "abstract-1200x800-036.mp4",
+            "kind": {
+              "Media": {
+                "asset": "d59dac83631b56628d10db97e5905c70.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 4121.4004,
+                "y": 0.14448547
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 141,
+            "name": "abstract-1200x800-037.mp4",
+            "kind": {
+              "Media": {
+                "asset": "3af90ca0a9548c15b0be7b6d83ad1c17.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 4417.4004,
+                "y": 0.14448547
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 142,
+            "name": "abstract-1200x800-038.mp4",
+            "kind": {
+              "Media": {
+                "asset": "a550018a747ca353e9fd0a2109154e17.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 4713.4004,
+                "y": 0.14448547
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 143,
+            "name": "abstract-1200x800-039.mp4",
+            "kind": {
+              "Media": {
+                "asset": "a61bb92e961bf8cd0a5b95f0bf268b29.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 5009.4004,
+                "y": 0.14448547
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 144,
+            "name": "abstract-1200x800-040.mp4",
+            "kind": {
+              "Media": {
+                "asset": "a194f8dd9925ed966ae9f3dfc1678255.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 5305.4004,
+                "y": 0.14448547
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 145,
+            "name": "abstract-1200x800-041.mp4",
+            "kind": {
+              "Media": {
+                "asset": "1339bca0cf71e9021f2740aa2b6c9ee1.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 3233.4004,
+                "y": 173.64449
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 146,
+            "name": "abstract-1200x800-042.mp4",
+            "kind": {
+              "Media": {
+                "asset": "4998b1819c47686a6d5e6ae3202ccddb.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 3529.4004,
+                "y": 173.64449
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 147,
+            "name": "abstract-1200x800-043.mp4",
+            "kind": {
+              "Media": {
+                "asset": "a194f8dd9925ed966ae9f3dfc1678255.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 3825.4001,
+                "y": 173.64449
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 148,
+            "name": "abstract-1200x800-044.mp4",
+            "kind": {
+              "Media": {
+                "asset": "d147d2c94d89331d6d0e3272448b78cb.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 4121.4004,
+                "y": 173.64449
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 149,
+            "name": "abstract-1200x800-045.mp4",
+            "kind": {
+              "Media": {
+                "asset": "7d9099e955ee1595183fc17cf6d32aa0.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 4417.4004,
+                "y": 173.64449
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 150,
+            "name": "abstract-1200x800-046.mp4",
+            "kind": {
+              "Media": {
+                "asset": "a61bb92e961bf8cd0a5b95f0bf268b29.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 4713.4004,
+                "y": 173.64449
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 151,
+            "name": "abstract-1200x800-047.mp4",
+            "kind": {
+              "Media": {
+                "asset": "fdc566eab5fab7717970854954e1c9ab.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 5009.4004,
+                "y": 173.64449
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 152,
+            "name": "abstract-1200x800-048.mp4",
+            "kind": {
+              "Media": {
+                "asset": "ff5321609028d3b2e85e54f11ae3e73e.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 5305.4004,
+                "y": 173.64449
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 153,
+            "name": "abstract-1200x800-049.mp4",
+            "kind": {
+              "Media": {
+                "asset": "b67cc1d056b8c3565848a83243461d47.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 3233.4004,
+                "y": 347.14447
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 154,
+            "name": "abstract-1200x800-050.mp4",
+            "kind": {
+              "Media": {
+                "asset": "fdc566eab5fab7717970854954e1c9ab.mp4",
+                "media": "Video",
+                "caption": ""
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 3529.4004,
+                "y": 347.14447
+              },
+              "size": {
+                "x": 280.0,
+                "y": 186.48438
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                255,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          }
+        ],
+        "links": [],
+        "timeline": {
+          "duration": 4.0,
+          "fps": 30.0,
+          "looping": true,
+          "tracks": []
+        },
+        "next_id": 157
+      }
+    },
+    "4": {
+      "id": 4,
+      "name": "Haunted demo (v0.1)",
+      "kind": "Board",
+      "parent": null,
+      "doc": {
+        "version": 1,
+        "items": [
+          {
+            "id": 1,
+            "name": "Text 1",
+            "kind": {
+              "Text": {
+                "text": "Kiroween Frankencanvas",
+                "font_size": 44.0
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 80.0,
+                "y": -420.0
+              },
+              "size": {
+                "x": 520.0,
+                "y": 56.0
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                24,
+                27,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 2,
+            "name": "Note 1",
+            "kind": {
+              "Note": {
+                "text": "Idea\nA haunted-house text adventure, drawn and animated on one canvas."
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": -640.0,
+                "y": -160.0
+              },
+              "size": {
+                "x": 220.0,
+                "y": 150.0
+              },
+              "rotation": -0.04,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                250,
+                232,
+                140,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                20,
+                32,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 3,
+            "name": "Note 2",
+            "kind": {
+              "Note": {
+                "text": "Palette\nink #120F18\npumpkin #FF8C28\nslime #7CFC8A"
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": -640.0,
+                "y": 30.0
+              },
+              "size": {
+                "x": 220.0,
+                "y": 150.0
+              },
+              "rotation": 0.03,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                190,
+                150,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                20,
+                32,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 4,
+            "name": "Note 3",
+            "kind": {
+              "Note": {
+                "text": "TODO\n- images on the board\n- nested boards\n- export GIF / MP4"
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": -640.0,
+                "y": 220.0
+              },
+              "size": {
+                "x": 220.0,
+                "y": 150.0
+              },
+              "rotation": -0.02,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                190,
+                240,
+                200,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 0.0,
+              "text_color": [
+                24,
+                20,
+                32,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 5,
+            "name": "Scene 1",
+            "kind": {
+              "Scene": {
+                "title": "The Gate",
+                "body": "Rusty iron bars creak in the wind. A light flickers inside."
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": -280.0,
+                "y": -140.0
+              },
+              "size": {
+                "x": 240.0,
+                "y": 140.0
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                46,
+                36,
+                66,
+                255
+              ],
+              "stroke": [
+                160,
+                110,
+                255,
+                255
+              ],
+              "stroke_width": 2.0,
+              "text_color": [
+                236,
+                230,
+                255,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 6,
+            "name": "Scene 2",
+            "kind": {
+              "Scene": {
+                "title": "The Hall",
+                "body": "Portraits follow you with their eyes. Stairs go down."
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 200.0,
+                "y": -290.0
+              },
+              "size": {
+                "x": 240.0,
+                "y": 140.0
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                46,
+                36,
+                66,
+                255
+              ],
+              "stroke": [
+                160,
+                110,
+                255,
+                255
+              ],
+              "stroke_width": 2.0,
+              "text_color": [
+                236,
+                230,
+                255,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 7,
+            "name": "Scene 3",
+            "kind": {
+              "Scene": {
+                "title": "The Garden",
+                "body": "Pumpkins grin at you from the dead grass."
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 200.0,
+                "y": 10.0
+              },
+              "size": {
+                "x": 240.0,
+                "y": 140.0
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                46,
+                36,
+                66,
+                255
+              ],
+              "stroke": [
+                160,
+                110,
+                255,
+                255
+              ],
+              "stroke_width": 2.0,
+              "text_color": [
+                236,
+                230,
+                255,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 8,
+            "name": "Scene 4",
+            "kind": {
+              "Scene": {
+                "title": "The Lab",
+                "body": "Lightning! The creature on the table opens its eyes. THE END."
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 680.0,
+                "y": -140.0
+              },
+              "size": {
+                "x": 240.0,
+                "y": 140.0
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                46,
+                36,
+                66,
+                255
+              ],
+              "stroke": [
+                160,
+                110,
+                255,
+                255
+              ],
+              "stroke_width": 2.0,
+              "text_color": [
+                236,
+                230,
+                255,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 13,
+            "name": "Pumpkin",
+            "kind": "Ellipse",
+            "transform": {
+              "pos": {
+                "x": -180.0,
+                "y": 230.0
+              },
+              "size": {
+                "x": 190.0,
+                "y": 150.0
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                255,
+                128,
+                32,
+                255
+              ],
+              "stroke": [
+                24,
+                20,
+                32,
+                255
+              ],
+              "stroke_width": 2.0,
+              "text_color": [
+                24,
+                20,
+                32,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 14,
+            "name": "Stem",
+            "kind": {
+              "Path": {
+                "points": [
+                  {
+                    "p": {
+                      "x": -14.0,
+                      "y": 16.652588
+                    },
+                    "handle": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  {
+                    "p": {
+                      "x": -2.0,
+                      "y": -13.347412
+                    },
+                    "handle": {
+                      "x": 10.0,
+                      "y": -6.0
+                    }
+                  },
+                  {
+                    "p": {
+                      "x": 14.0,
+                      "y": -15.347412
+                    },
+                    "handle": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  }
+                ],
+                "closed": false
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": -174.0,
+                "y": 143.34741
+              },
+              "size": {
+                "x": 28.0,
+                "y": 33.305176
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke": [
+                120,
+                230,
+                120,
+                255
+              ],
+              "stroke_width": 7.0,
+              "text_color": [
+                24,
+                20,
+                32,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 15,
+            "name": "Left eye",
+            "kind": {
+              "Path": {
+                "points": [
+                  {
+                    "p": {
+                      "x": -18.0,
+                      "y": 7.199997
+                    },
+                    "handle": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  {
+                    "p": {
+                      "x": 18.0,
+                      "y": 7.199997
+                    },
+                    "handle": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  {
+                    "p": {
+                      "x": 0.0,
+                      "y": -7.199997
+                    },
+                    "handle": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  }
+                ],
+                "closed": true
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": -215.0,
+                "y": 207.8
+              },
+              "size": {
+                "x": 36.0,
+                "y": 14.399994
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                40,
+                16,
+                0,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 3.0,
+              "text_color": [
+                24,
+                20,
+                32,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 16,
+            "name": "Right eye",
+            "kind": {
+              "Path": {
+                "points": [
+                  {
+                    "p": {
+                      "x": -18.0,
+                      "y": 7.199997
+                    },
+                    "handle": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  {
+                    "p": {
+                      "x": 18.0,
+                      "y": 7.199997
+                    },
+                    "handle": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  {
+                    "p": {
+                      "x": 0.0,
+                      "y": -7.199997
+                    },
+                    "handle": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  }
+                ],
+                "closed": true
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": -145.0,
+                "y": 207.8
+              },
+              "size": {
+                "x": 36.0,
+                "y": 14.399994
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                40,
+                16,
+                0,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 3.0,
+              "text_color": [
+                24,
+                20,
+                32,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 17,
+            "name": "Mouth",
+            "kind": {
+              "Path": {
+                "points": [
+                  {
+                    "p": {
+                      "x": -42.0,
+                      "y": -16.799988
+                    },
+                    "handle": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  {
+                    "p": {
+                      "x": 42.0,
+                      "y": -16.799988
+                    },
+                    "handle": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  {
+                    "p": {
+                      "x": 0.0,
+                      "y": 16.800018
+                    },
+                    "handle": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  }
+                ],
+                "closed": true
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": -180.0,
+                "y": 271.8
+              },
+              "size": {
+                "x": 84.0,
+                "y": 33.600006
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                40,
+                16,
+                0,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 3.0,
+              "text_color": [
+                24,
+                20,
+                32,
+                255
+              ]
+            },
+            "parent": null
+          },
+          {
+            "id": 18,
+            "name": "Ghost",
+            "kind": {
+              "Rect": {
+                "radius": 60.0
+              }
+            },
+            "transform": {
+              "pos": {
+                "x": 200.0,
+                "y": 250.0
+              },
+              "size": {
+                "x": 120.0,
+                "y": 150.0
+              },
+              "rotation": 0.0,
+              "scale": 1.0,
+              "opacity": 1.0
+            },
+            "style": {
+              "fill": [
+                236,
+                236,
+                255,
+                255
+              ],
+              "stroke": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "stroke_width": 2.0,
+              "text_color": [
+                24,
+                20,
+                32,
+                255
+              ]
+            },
+            "parent": null
+          }
+        ],
+        "links": [
+          {
+            "id": 9,
+            "from": 5,
+            "to": 6,
+            "label": "Enter the house"
+          },
+          {
+            "id": 10,
+            "from": 5,
+            "to": 7,
+            "label": "Walk around"
+          },
+          {
+            "id": 11,
+            "from": 6,
+            "to": 8,
+            "label": "Go downstairs"
+          },
+          {
+            "id": 12,
+            "from": 7,
+            "to": 8,
+            "label": "Climb in the window"
+          }
+        ],
+        "timeline": {
+          "duration": 4.0,
+          "fps": 30.0,
+          "looping": true,
+          "tracks": [
+            {
+              "item": 13,
+              "prop": "Scale",
+              "keys": [
+                {
+                  "time": 0.0,
+                  "value": 1.0,
+                  "ease": "EaseOut"
+                },
+                {
+                  "time": 0.5,
+                  "value": 1.12,
+                  "ease": "EaseOut"
+                },
+                {
+                  "time": 1.0,
+                  "value": 1.0,
+                  "ease": "EaseOut"
+                },
+                {
+                  "time": 2.0,
+                  "value": 1.0,
+                  "ease": "EaseOut"
+                },
+                {
+                  "time": 2.5,
+                  "value": 1.12,
+                  "ease": "EaseOut"
+                },
+                {
+                  "time": 3.0,
+                  "value": 1.0,
+                  "ease": "EaseOut"
+                }
+              ]
+            },
+            {
+              "item": 18,
+              "prop": "Y",
+              "keys": [
+                {
+                  "time": 0.0,
+                  "value": 250.0,
+                  "ease": "EaseInOut"
+                },
+                {
+                  "time": 2.0,
+                  "value": 200.0,
+                  "ease": "EaseInOut"
+                },
+                {
+                  "time": 4.0,
+                  "value": 250.0,
+                  "ease": "EaseInOut"
+                }
+              ]
+            },
+            {
+              "item": 18,
+              "prop": "Opacity",
+              "keys": [
+                {
+                  "time": 0.0,
+                  "value": 0.25,
+                  "ease": "EaseInOut"
+                },
+                {
+                  "time": 2.0,
+                  "value": 0.95,
+                  "ease": "EaseInOut"
+                },
+                {
+                  "time": 4.0,
+                  "value": 0.25,
+                  "ease": "EaseInOut"
+                }
+              ]
+            },
+            {
+              "item": 18,
+              "prop": "Rotation",
+              "keys": [
+                {
+                  "time": 0.0,
+                  "value": -0.12,
+                  "ease": "EaseInOut"
+                },
+                {
+                  "time": 1.0,
+                  "value": 0.12,
+                  "ease": "EaseInOut"
+                },
+                {
+                  "time": 2.0,
+                  "value": -0.12,
+                  "ease": "EaseInOut"
+                },
+                {
+                  "time": 3.0,
+                  "value": 0.12,
+                  "ease": "EaseInOut"
+                },
+                {
+                  "time": 4.0,
+                  "value": -0.12,
+                  "ease": "EaseInOut"
+                }
+              ]
+            }
+          ]
+        },
+        "next_id": 19
+      }
+    }
+  },
+  "projects": [
+    1,
+    4
+  ],
+  "next_id": 6
+}

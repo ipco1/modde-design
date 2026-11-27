@@ -1,3 +1,4 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")] // Release builds on Windows open no console window.
 //! Frankencanvas: Milanote + Storyflow + Pen + basic Motion, stitched onto one canvas.
 
 mod app;
