@@ -172,6 +172,8 @@ It takes the same `mcpServers` block. Live mode needs Unix sockets, so on Window
 | `file_export` | "Save a copy…" of a file card's file, an audio card's sound or a media card's original (never overwrites) |
 | `video_frame_grab` | "Grab frame" under a selected video: the frame at a time as an image next to the video, linked from it, with the video's origin |
 | `url_add` | Paste a URL or use Add link…: a link card with its preview, a web video, a map or an image card |
+| `image_bank_search` | Search the image bank window ("Image bank…"): free Openverse images with author, source and licence (read-only) |
+| `image_bank_add` | Click a result in the image bank: the image lands on the board credited to its author, source and licence |
 | `bookmark_preview_fetch`, `map_preview_fetch` | Refresh preview / Refresh map: fetch a link card's or map's preview again |
 | `board_open` | Double-click a board card, breadcrumb, sidebar (live only) |
 | `selection_set` | Click, Shift+click, marquee (live only) |
