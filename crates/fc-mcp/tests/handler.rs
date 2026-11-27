@@ -56,6 +56,8 @@ const ALL_TOOLS: &[&str] = &[
     "audio_update",
     // Web: URLs, link and map previews.
     "url_add", "bookmark_preview_fetch", "map_preview_fetch",
+    // The image bank (DR15.4).
+    "image_bank_search", "image_bank_add",
     // Rich text by structure.
     "rich_text_check_toggle", "rich_text_fold_toggle", "rich_text_read",
     // Files, video frames.

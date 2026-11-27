@@ -122,7 +122,7 @@ impl WebEmbed {
 }
 
 /// `text` with everything but unreserved URL characters percent-encoded (for a URL inside a query).
-fn percent_encode(text: &str) -> String {
+pub fn percent_encode(text: &str) -> String {
     let mut encoded = String::with_capacity(text.len() * 3);
     for byte in text.bytes() {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {

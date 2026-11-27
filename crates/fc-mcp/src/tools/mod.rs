@@ -18,6 +18,7 @@ mod file;
 mod font;
 mod guide;
 mod image;
+mod image_bank;
 mod image_stack;
 mod items;
 mod kanban;
@@ -120,6 +121,7 @@ pub fn tools() -> Vec<Tool> {
         task::tools(),
         template::tools(),
         guide::tools(),
+        image_bank::tools(),
     ];
     families.into_iter().flatten().collect()
 }
