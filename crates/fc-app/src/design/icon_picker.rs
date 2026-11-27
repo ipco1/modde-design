@@ -110,7 +110,8 @@ fn grid(ui: &mut Ui, names: &[&'static str]) -> Option<&'static str> {
             for (column, name) in row.iter().enumerate() {
                 let cell_min = row_rect.min + vec2(column as f32 * CELL_SIDE, 0.0);
                 let cell = Rect::from_min_size(cell_min, egui::Vec2::splat(CELL_SIDE));
-                let response = ui.interact(cell, ui.scope_id().with(("icon", *name)), Sense::click()).on_hover_text(*name);
+                let cell_id = ui.scope_id().with(("icon", *name));
+                let response = ui.interact(cell, cell_id, Sense::click()).on_hover_text(*name);
                 if response.hovered() {
                     ui.painter().rect_filled(cell, theme::RADIUS_MD, theme::bg_hover());
                 }

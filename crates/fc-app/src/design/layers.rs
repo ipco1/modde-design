@@ -1,8 +1,8 @@
 //! The layers panel (kit G-02), the left panel of a design space: the board's items front to back, each frame's
 //! content indented under it (a wall's cards under the wall, a group's members under the group). A row selects its
-//! item (Shift or Ctrl adds), a double-click renames it, the lock and eye toggle `items_lock` and `layer_hide`, the caret folds a frame, and
-//! dragging a row puts the layer in front of or behind another, in that one's parent, or inside a frame or group
-//! dropped on the middle of its row (`design_move`: re-parent and reorder, as in Figma).
+//! item (Shift or Ctrl adds), a double-click renames it, the lock and eye toggle `items_lock` and `layer_hide`, the
+//! caret folds a frame, and dragging a row puts the layer in front of or behind another, in that one's parent, or
+//! inside a frame or group dropped on the middle of its row (`design_move`: re-parent and reorder, as in Figma).
 //!
 //! The rows are worked out once per board revision (and fold), and only the rows on screen are laid out, so a
 //! board of a thousand layers costs what a screenful does.

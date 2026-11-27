@@ -93,7 +93,8 @@ fn the_text_tool_types_where_clicked_and_an_empty_label_is_dropped() {
 #[test]
 fn resizing_an_auto_width_label_by_its_edge_fixes_its_width() {
     let mut harness = Harness::new("ux-text-resize");
-    let label = harness.create(ItemKind::Text { text: "Hello there".into(), font_size: 16.0 }, v2(0.0, 0.0), v2(80.0, 20.0));
+    let kind = ItemKind::Text { text: "Hello there".into(), font_size: 16.0 };
+    let label = harness.create(kind, v2(0.0, 0.0), v2(80.0, 20.0));
     harness.frame(vec![]);
     harness.app.sel.set(label);
     harness.frame(vec![]);

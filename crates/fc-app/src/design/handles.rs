@@ -87,7 +87,14 @@ fn shows_handles(app: &FrankApp) -> bool {
 /// What a press at `screen` grabs on a layer placed by `transform`. Measured in the layer's own axes, in screen
 /// points, so a rotated layer's edges are found along its sides. On a small layer the grab reaches less far inside
 /// it, so a press in its middle still moves it.
-fn grab(transform: &Transform, cam: &Camera, rect: Rect, screen: Pos2, can_resize: bool, can_rotate: bool) -> Option<Grab> {
+fn grab(
+    transform: &Transform,
+    cam: &Camera,
+    rect: Rect,
+    screen: Pos2,
+    can_resize: bool,
+    can_rotate: bool,
+) -> Option<Grab> {
     let scale = cam.zoom * transform.scale;
     let local = transform.world_to_local(cam.to_world(rect, screen)) * scale;
     let half = transform.size * 0.5 * scale;

@@ -243,7 +243,8 @@ fn handle_drag(app: &mut FrankApp, screen: Pos2, rect: Rect) -> Option<Drag> {
         let signs = [v2(-1.0, -1.0), v2(1.0, -1.0), v2(1.0, 1.0), v2(-1.0, 1.0)];
         for (corner, sign) in handles.corners.iter().zip(signs) {
             if is_near(*corner) {
-                return Some(Drag::Resize { id, corner: sign, original: transform, original_kind: Box::new(item.kind.clone()) });
+                let original_kind = Box::new(item.kind.clone());
+                return Some(Drag::Resize { id, corner: sign, original: transform, original_kind });
             }
         }
     }

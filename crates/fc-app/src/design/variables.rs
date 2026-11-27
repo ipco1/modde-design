@@ -26,6 +26,12 @@ const VALUE_COLUMN_WIDTH: f32 = 200.0;
 const ROW_HEIGHT: f32 = 36.0;
 const COLUMN_GAP: f32 = 12.0;
 const PICKER_WIDTH: f32 = 220.0;
+/// Where a name's icon centre and its text start in the name cell (screen points).
+const NAME_ICON_INSET: f32 = 12.0;
+const NAME_TEXT_INSET: f32 = 28.0;
+/// The collections of the left column: one per kind of variable.
+const COLLECTIONS: [(VariableKind, &str); 3] =
+    [(VariableKind::Color, "Colours"), (VariableKind::Number, "Numbers"), (VariableKind::String, "Strings")];
 /// The name a new variable starts with, numbered when taken ("color-2").
 const NEW_NAMES: [(VariableKind, &str); 3] =
     [(VariableKind::Color, "color"), (VariableKind::Number, "number"), (VariableKind::String, "text")];
@@ -103,7 +109,7 @@ fn collections(ui: &mut Ui, state: &mut VariablesState, all: &[Variable]) {
     ui.vertical(|ui| {
         ui.set_width(COLLECTIONS_WIDTH);
         caption(ui, "Collections");
-        for (kind, label) in [(VariableKind::Color, "Colours"), (VariableKind::Number, "Numbers"), (VariableKind::String, "Strings")] {
+        for (kind, label) in COLLECTIONS {
             let count = all.iter().filter(|variable| variable.kind == kind).count();
             let row = NavRow {
                 icon: Some(Icon::FolderSimple),
@@ -150,7 +156,8 @@ fn table(
         for variable in shown {
             row(ui, state, variable, modes, specs, removed);
         }
-        let create = widgets::button(ui, widgets::ButtonKind::Ghost, widgets::ButtonSize::Small, Some(Icon::Plus), "Create variable");
+        let (kind, size) = (widgets::ButtonKind::Ghost, widgets::ButtonSize::Small);
+        let create = widgets::button(ui, kind, size, Some(Icon::Plus), "Create variable");
         if create.clicked() {
             let name = new_name(all, state.collection);
             specs.push(new_variable(&name, state.collection));
@@ -178,16 +185,18 @@ fn row(
     if response.clicked() {
         state.selected = Some(variable.name.clone());
     }
-    let mut row_ui = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Center)));
+    let layout = egui::Layout::left_to_right(egui::Align::Center);
+    let mut row_ui = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(layout));
     cell(&mut row_ui, NAME_COLUMN_WIDTH, |ui| {
         let icon = match variable.kind {
             VariableKind::Color => Icon::Drop,
             VariableKind::Number => Icon::Hash,
             VariableKind::String => Icon::TextT,
         };
-        let icon_rect = egui::Rect::from_center_size(ui.cursor().min + vec2(10.0, ROW_HEIGHT / 2.0), egui::Vec2::splat(theme::ICON_SIZE));
+        let icon_center = ui.cursor().min + vec2(NAME_ICON_INSET, ROW_HEIGHT / 2.0);
+        let icon_rect = egui::Rect::from_center_size(icon_center, egui::Vec2::splat(theme::ICON_SIZE));
         crate::icons::paint(ui.painter(), icon_rect, icon, theme::icon_secondary());
-        ui.add_space(24.0);
+        ui.add_space(NAME_TEXT_INSET);
         ui.label(egui::RichText::new(&variable.name).font(theme::regular(theme::UI_SM)).color(theme::text_primary()));
     });
     for mode in modes {
@@ -195,7 +204,8 @@ fn row(
         cell(&mut row_ui, VALUE_COLUMN_WIDTH, |ui| {
             if let Some(changed) = value_cell(ui, state, variable, mode, value) {
                 let values = BTreeMap::from([(mode.clone(), changed)]);
-                specs.push(VariableSpec { name: variable.name.clone(), value: None, values, kind: Some(variable.kind) });
+                let name = variable.name.clone();
+                specs.push(VariableSpec { name, value: None, values, kind: Some(variable.kind) });
             }
         });
     }
@@ -205,7 +215,8 @@ fn row(
             egui::Vec2::splat(theme::ICON_BUTTON_SIZE),
         );
         let mut remove_ui = ui.new_child(egui::UiBuilder::new().max_rect(remove_rect));
-        if widgets::icon_button(&mut remove_ui, Icon::Minus, IconButtonSize::Small, false, "Remove variable").clicked() {
+        let remove = widgets::icon_button(&mut remove_ui, Icon::Minus, IconButtonSize::Small, false, "Remove variable");
+        if remove.clicked() {
             removed.push(variable.name.clone());
         }
     }
@@ -254,7 +265,13 @@ fn value_cell(
 }
 
 /// A colour value: the kit's colour field with its hex; a click opens a picker and a hex field.
-fn color_cell(ui: &mut Ui, state: &mut VariablesState, key: (&str, &str), color: Rgba, width: f32) -> Option<VariableValue> {
+fn color_cell(
+    ui: &mut Ui,
+    state: &mut VariablesState,
+    key: (&str, &str),
+    color: Rgba,
+    width: f32,
+) -> Option<VariableValue> {
     let [red, green, blue, alpha] = color.0;
     let chip = egui::Color32::from_rgba_unmultiplied(red, green, blue, alpha);
     let hex = hex_of(color);

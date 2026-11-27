@@ -351,7 +351,8 @@ fn gap_between(first: Aabb, second: Aabb, axis: Axis) -> Gap {
     };
     let shared_min = component(first.min, across).max(component(second.min, across));
     let shared_max = component(first.max, across).min(component(second.max, across));
-    Gap { axis, from: component(first.max, axis), to: component(second.min, axis), across: (shared_min + shared_max) * 0.5 }
+    let across = (shared_min + shared_max) * 0.5;
+    Gap { axis, from: component(first.max, axis), to: component(second.min, axis), across }
 }
 
 /// Whether two boxes share some span across `axis` (they sit in one row for a horizontal gap).
@@ -370,7 +371,11 @@ fn lines(bounds: Aabb, axis: Axis) -> [f32; 3] {
 }
 
 /// The smallest shift (within `threshold`) that puts one of `moved` on one of `targets`.
-fn nearest(moved: impl Iterator<Item = f32> + Clone, targets: impl Iterator<Item = f32>, threshold: f32) -> Option<f32> {
+fn nearest(
+    moved: impl Iterator<Item = f32> + Clone,
+    targets: impl Iterator<Item = f32>,
+    threshold: f32,
+) -> Option<f32> {
     let mut best: Option<f32> = None;
     for target in targets {
         for edge in moved.clone() {
