@@ -10,12 +10,16 @@
 //! `kinds::file::fill_command`. Cards are never added to the model directly (MCP parity; the MCP twin is
 //! `file_import`).
 //!
+//! A file that can't be copied (unreadable, too large) raises an error toast with Retry (E-03); Retry copies the
+//! files that failed again, to the same board, point or wall.
+//!
 //! Grabbing a frame (DR5.8.3) runs ffmpeg on a worker too, then places the image with `video::frame_create` and
 //! links it from the video, like MCP `video_frame_grab`.
 
 use crate::app::FrankApp;
 use crate::icons::{self, Icon};
 use crate::theme;
+use crate::toast::{self, Toast};
 use eframe::egui::{self, CornerRadius, Pos2, Rect, Stroke, vec2};
 use fc_core::assets::{self, AssetError, Imported, ImportedAsset};
 use fc_core::kinds::{self, file::imported_card};
@@ -34,6 +38,16 @@ pub const CARD_W: f32 = 280.0;
 pub const GRID_GAP: f32 = 16.0;
 /// How often the frame loop wakes up while files copy: to move the progress line and to place the finished cards.
 const PROGRESS_REPAINT: Duration = Duration::from_millis(100);
+/// Names the Retry action of the upload error toast (`toast::take_clicked`).
+const RETRY_KEY: &str = "import-retry";
+/// The drop overlay's pill: padding, icon, gap and height, on the 4 px grid.
+const PILL_PADDING: f32 = 16.0;
+const PILL_ICON_SIZE: f32 = 20.0;
+const PILL_GAP: f32 = 8.0;
+const PILL_HEIGHT: f32 = 40.0;
+/// Inset of the dashed drop outline from the canvas edge, and its corner radius.
+const DROP_OUTLINE_INSET: f32 = 12.0;
+const DROP_OUTLINE_RADIUS: f32 = 12.0;
 
 /// Extensions offered by the file picker (lower case; upper case is added for case-sensitive portals).
 const MEDIA_EXTS: [&str; 10] = ["png", "jpg", "jpeg", "webp", "gif", "mp4", "mov", "webm", "mkv", "m4v"];
@@ -52,6 +66,14 @@ pub struct ImportState {
     pending_frames: Vec<PendingFrame>,
     /// "Save a copy" copies still writing.
     pending_exports: Vec<JoinHandle<Result<PathBuf, String>>>,
+    /// The files the last import couldn't copy, for the error toast's Retry. A newer failure replaces them.
+    retry: Option<RetryImport>,
+}
+
+/// Files to copy again, and where their cards go.
+struct RetryImport {
+    target: Target,
+    sources: Vec<Source>,
 }
 
 /// A frame of `video` being grabbed on a worker (ffmpeg, then the copy into `assets/`).
@@ -62,9 +84,9 @@ struct PendingFrame {
     worker: JoinHandle<Result<ImportedAsset, String>>,
 }
 
-/// One drop, paste or pick whose files a worker thread is copying into the project.
-struct PendingImport {
-    /// Where the cards go, decided when the files were dropped.
+/// Where the cards of one import go, decided when the files were dropped.
+#[derive(Clone, Copy)]
+struct Target {
     board: BoardId,
     at: V2,
     wall: Option<Id>,
@@ -72,6 +94,11 @@ struct PendingImport {
     /// A card the one file goes into instead of a new card: an empty file card under the drop point, or the card
     /// "Choose file…" / "Choose cover…" was picked for.
     fill: Option<Id>,
+}
+
+/// One drop, paste or pick whose files a worker thread is copying into the project.
+struct PendingImport {
+    target: Target,
     /// Inputs the caller rejected before the copy; they count in the status line.
     pre_skipped: usize,
     total: usize,
@@ -86,8 +113,14 @@ struct CopyResult {
     imported: Vec<Imported>,
     /// Inputs that aren't files (folders).
     skipped: usize,
-    /// One "name: error" per file that couldn't be read or written.
-    failed: Vec<String>,
+    /// The files that couldn't be read or written, kept for Retry.
+    failed: Vec<FailedCopy>,
+}
+
+/// A file the worker couldn't copy, and why.
+struct FailedCopy {
+    source: Source,
+    reason: String,
 }
 
 /// One thing to import: a file on disk or in-memory bytes (clipboard, drops without a path).
@@ -212,6 +245,16 @@ fn placeholder_at(app: &FrankApp, at: V2) -> Option<Id> {
 }
 
 fn start_import(app: &mut FrankApp, sources: Vec<Source>, at: V2, pre_skipped: usize, fill: Option<Id>) {
+    // Read-only queries, made now on the board the files were dropped on: the user may open another board while
+    // the files copy. The cards themselves are created by `ItemCreate` in `place_cards`.
+    let wall = wall::wall_at(&app.doc, at, None);
+    let first_index = wall.map(|wall_id| insertion_index(&app.doc, wall_id, at));
+    let target = Target { board: app.current, at, wall, first_index, fill };
+    start_copy(app, sources, target, pre_skipped);
+}
+
+/// Starts the worker that copies `sources` into the project; [`poll`] places the cards at `target`.
+fn start_copy(app: &mut FrankApp, sources: Vec<Source>, target: Target, pre_skipped: usize) {
     let assets_dir = project::assets_dir(&app.root);
     let total = sources.len();
     let copied = Arc::new(AtomicUsize::new(0));
@@ -226,21 +269,13 @@ fn start_import(app: &mut FrankApp, sources: Vec<Source>, at: V2, pre_skipped: u
             return;
         }
     };
-    // Read-only queries, made now on the board the files were dropped on: the user may open another board while
-    // the files copy. The cards themselves are created by `ItemCreate` in `place_cards`.
-    let target_wall = wall::wall_at(&app.doc, at, None);
-    let first_index = target_wall.map(|wall_id| insertion_index(&app.doc, wall_id, at));
-    app.import_ui.pending.push(PendingImport {
-        board: app.current,
-        at,
-        wall: target_wall,
-        first_index,
-        fill,
-        pre_skipped,
-        total,
-        copied,
-        worker,
-    });
+    app.import_ui.pending.push(PendingImport { target, pre_skipped, total, copied, worker });
+}
+
+/// The error toast's Retry: copies the files that failed last time again, to the same place.
+fn retry_failed(app: &mut FrankApp) {
+    let Some(retry) = app.import_ui.retry.take() else { return };
+    start_copy(app, retry.sources, retry.target, 0);
 }
 
 /// Places the cards of every import whose copy finished. While other imports are still copying, it keeps the frame
@@ -248,6 +283,9 @@ fn start_import(app: &mut FrankApp, sources: Vec<Source>, at: V2, pre_skipped: u
 pub fn poll(app: &mut FrankApp, ctx: &egui::Context) {
     poll_frames(app, ctx);
     poll_exports(app, ctx);
+    if toast::take_clicked(ctx, RETRY_KEY) {
+        retry_failed(app);
+    }
     if app.import_ui.pending.is_empty() {
         return;
     }
@@ -256,7 +294,7 @@ pub fn poll(app: &mut FrankApp, ctx: &egui::Context) {
         pending.into_iter().partition(|import| import.worker.is_finished());
     app.import_ui.pending = copying;
     for import in finished {
-        place_cards(app, import);
+        place_cards(app, ctx, import);
     }
     if !app.import_ui.pending.is_empty() {
         ctx.request_repaint_after(PROGRESS_REPAINT);
@@ -287,7 +325,7 @@ fn copy_into_project(assets_dir: &Path, sources: Vec<Source>, copied: &AtomicUsi
             Ok(asset) => result.imported.push(asset),
             Err(AssetError::Unsupported(_)) => result.skipped += 1,
             Err(error @ (AssetError::Io(_) | AssetError::TooLarge { .. })) => {
-                result.failed.push(format!("{}: {error}", source_name(&source)));
+                result.failed.push(FailedCopy { source, reason: error.to_string() });
             }
         }
         copied.fetch_add(1, Ordering::Relaxed);
@@ -305,30 +343,35 @@ fn import_any_bytes(assets_dir: &Path, bytes: &[u8], ext: &str, name: &str) -> R
 }
 
 /// Creates one card per copied file, in a grid around the drop point or stacked into the wall, and selects the new
-/// cards if their board is still the one on screen. A single file dropped on an empty file card fills it.
-fn place_cards(app: &mut FrankApp, import: PendingImport) {
+/// cards if their board is still the one on screen. A single file dropped on an empty file card fills it. Files
+/// that couldn't be copied raise the error toast with Retry.
+fn place_cards(app: &mut FrankApp, ctx: &egui::Context, import: PendingImport) {
     let Ok(copy) = import.worker.join() else {
         app.status = "Import failed: the copy thread crashed".to_owned();
+        toast::push(ctx, Toast::error("Could not upload the files"));
         return;
     };
-    let mut failed = copy.failed;
-    if let (Some(card), [imported]) = (import.fill, copy.imported.as_slice()) {
-        fill_card(app, import.board, card, imported);
+    let target = import.target;
+    let mut failed: Vec<String> =
+        copy.failed.iter().map(|file| format!("{}: {}", source_name(&file.source), file.reason)).collect();
+    report_failed_copies(app, ctx, target, copy.failed);
+    if let (Some(card), [imported]) = (target.fill, copy.imported.as_slice()) {
+        fill_card(app, target.board, card, imported);
         return;
     }
     let cards: Vec<(ItemKind, String)> = copy.imported.iter().map(imported_card).collect();
     let sizes: Vec<V2> = copy.imported.iter().zip(&cards).map(|(imported, (kind, _))| card_size(app, imported, kind)).collect();
-    let centers = grid_centers(&sizes, import.at, CARD_W, GRID_GAP);
+    let centers = grid_centers(&sizes, target.at, CARD_W, GRID_GAP);
     let mut ids = Vec::with_capacity(cards.len());
     for (offset, (((kind, name), size), center)) in cards.into_iter().zip(sizes).zip(centers).enumerate() {
         let create = Command::ItemCreate(command::ItemCreate {
-            board: import.board,
+            board: target.board,
             kind,
             pos: Some(center),
             size: Some(size),
             name: Some(name.clone()),
-            wall: import.wall,
-            index: import.first_index.map(|first| first + offset),
+            wall: target.wall,
+            index: target.first_index.map(|first| first + offset),
         });
         match app.dispatch(create) {
             Ok(outcome) => ids.extend(outcome.items),
@@ -336,13 +379,26 @@ fn place_cards(app: &mut FrankApp, import: PendingImport) {
         }
     }
     let added = ids.len();
-    let is_board_on_screen = import.board == app.current;
+    let is_board_on_screen = target.board == app.current;
     if is_board_on_screen && added > 0 {
         app.sel.items = ids;
         app.sel.link = None;
     }
-    let wall_name = import.wall.filter(|_| is_board_on_screen).and_then(|wall_id| wall_title(app, wall_id));
+    let wall_name = target.wall.filter(|_| is_board_on_screen).and_then(|wall_id| wall_title(app, wall_id));
     app.status = status_line(added, copy.skipped + import.pre_skipped, &failed, wall_name);
+}
+
+/// Keeps the files that couldn't be copied for Retry and raises the error toast (E-03): "Could not upload
+/// photo.png", or the count when several failed. The status line keeps each file's reason.
+fn report_failed_copies(app: &mut FrankApp, ctx: &egui::Context, target: Target, failed: Vec<FailedCopy>) {
+    let message = match failed.as_slice() {
+        [] => return,
+        [only] => format!("Could not upload {}", source_name(&only.source)),
+        several => format!("Could not upload {} files", several.len()),
+    };
+    let sources = failed.into_iter().map(|file| file.source).collect();
+    app.import_ui.retry = Some(RetryImport { target, sources });
+    toast::push(ctx, Toast::error(message).with_action("Retry", RETRY_KEY));
 }
 
 /// Puts an imported file in `card` (a file card, or an audio card's sound or cover) and selects it.
@@ -538,8 +594,8 @@ pub fn paint_drop_overlay(app: &mut FrankApp, ui: &mut egui::Ui, canvas: egui::R
     let painter = ctx.layer_painter(layer).with_clip_rect(canvas);
 
     painter.rect_filled(canvas, 0.0, theme::accent_subtle().gamma_multiply(0.6));
-    let frame = canvas.shrink(12.0);
-    let outline = rounded_rect_outline(frame, 12.0);
+    let frame = canvas.shrink(DROP_OUTLINE_INSET);
+    let outline = rounded_rect_outline(frame, DROP_OUTLINE_RADIUS);
     painter.extend(egui::Shape::dashed_line(&outline, Stroke::new(2.0, theme::accent()), 8.0, 6.0));
 
     let pointer = ctx.input(|i| i.pointer.latest_pos());
@@ -553,15 +609,18 @@ pub fn paint_drop_overlay(app: &mut FrankApp, ui: &mut egui::Ui, canvas: egui::R
         text.push_str(&format!(" to {title}"));
     }
 
-    let galley = painter.layout_no_wrap(text, theme::medium(14.0), theme::text_primary());
-    let (pad, icon, gap, h) = (16.0, 20.0, 8.0, 40.0);
-    let pill = Rect::from_center_size(canvas.center(), vec2(pad + icon + gap + galley.size().x + pad, h));
-    let radius = CornerRadius::same((h / 2.0) as u8);
-    painter.add(theme::card_shadow().as_shape(pill, radius));
-    painter.rect(pill, radius, theme::bg_panel(), Stroke::new(1.0, theme::border()), egui::StrokeKind::Inside);
-    let icon_rect = Rect::from_min_size(Pos2::new(pill.min.x + pad, pill.center().y - icon / 2.0), vec2(icon, icon));
+    // A long wall title is cut so the pill stays inside the canvas.
+    let text_max_width = (frame.width() - PILL_PADDING * 2.0 - PILL_ICON_SIZE - PILL_GAP).max(0.0);
+    let galley = crate::projects::truncated(ui, &text, theme::medium(theme::UI_LG), theme::text_primary(), text_max_width);
+    let pill_width = PILL_PADDING + PILL_ICON_SIZE + PILL_GAP + galley.size().x + PILL_PADDING;
+    let pill = Rect::from_center_size(canvas.center(), vec2(pill_width, PILL_HEIGHT));
+    let radius = CornerRadius::same((PILL_HEIGHT / 2.0) as u8);
+    painter.add(theme::shadow_md().as_shape(pill, radius));
+    painter.rect(pill, radius, theme::bg_elevated(), Stroke::new(1.0, theme::border()), egui::StrokeKind::Inside);
+    let icon_top = pill.center().y - PILL_ICON_SIZE / 2.0;
+    let icon_rect = Rect::from_min_size(Pos2::new(pill.min.x + PILL_PADDING, icon_top), vec2(PILL_ICON_SIZE, PILL_ICON_SIZE));
     icons::paint(&painter, icon_rect, Icon::UploadSimple, theme::accent());
-    let text_pos = Pos2::new(icon_rect.max.x + gap, pill.center().y - galley.size().y / 2.0);
+    let text_pos = Pos2::new(icon_rect.max.x + PILL_GAP, pill.center().y - galley.size().y / 2.0);
     painter.galley(text_pos, galley, theme::text_primary());
 }
 
@@ -920,6 +979,27 @@ mod flow_tests {
         assert_eq!(wait_for_imports(&mut app).len(), 1);
         assert_eq!(app.doc.items.len(), 1);
         assert_eq!(progress(&app), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_file_that_fails_to_copy_raises_a_retry_toast_and_retry_lands_it_at_the_drop_point() {
+        let dir = temp_dir("retry");
+        let missing = dir.join("late.png");
+        let mut app = FrankApp::new(Some(dir.join("project")));
+        app.doc = fc_core::Document::default();
+        let drop_point = v2(640.0, 320.0);
+        import_paths(&mut app, std::slice::from_ref(&missing), drop_point);
+        assert!(wait_for_imports(&mut app).is_empty());
+        assert!(app.status.contains("1 failed"), "the status line says why: {}", app.status);
+        assert!(app.import_ui.retry.is_some(), "the failed file is kept for Retry");
+
+        png(&missing, 10, 10);
+        retry_failed(&mut app);
+        assert!(app.import_ui.retry.is_none(), "Retry takes the files");
+        let ids = wait_for_imports(&mut app);
+        assert_eq!(ids.len(), 1);
+        assert_eq!(app.doc.item(ids[0]).unwrap().transform.pos, drop_point);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

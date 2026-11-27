@@ -6,12 +6,18 @@
 //! `map_preview_fetch` and `bookmark_update` / `map_update` do the same over MCP). A preview lands as its own
 //! command when the fetch finishes, so it undoes as its own step after the card's creation.
 //!
+//! A preview that fails to load raises an error toast with Retry (E-03), which fetches it again; the card itself
+//! shows its failed state (`canvas/cards/bookmark.rs`).
+//!
 //! Entry points for other areas: [`add_url`] (paste a URL, DR4.5.4), [`looks_like_url`], [`open_link`] (double-
 //! click), [`ask_url`] (menus), [`request`] (inspector buttons, which have no `FrankApp`).
 
 use crate::app::FrankApp;
 use crate::net::{DoneResult, Job, NetWorkers};
-use eframe::egui::{self, Align2, Key, vec2};
+use crate::theme;
+use crate::toast::{self, Toast};
+use crate::widgets::{self, ButtonKind, ButtonSize, MenuRowKind};
+use eframe::egui::{self, Key};
 use fc_core::assets::ImportedAsset;
 use fc_core::command::{Command, ItemCreate, ItemUpdate};
 use fc_core::origin::Origin;
@@ -22,9 +28,12 @@ use std::ops::ControlFlow;
 
 /// Width of an image card made from a URL (world units), like a dropped file's.
 const IMAGE_CARD_WIDTH: f32 = crate::import::CARD_W;
-/// The "Add link" prompt: width and distance from the top of the window (points).
+/// Width of the "Add link" prompt's content (points).
 const PROMPT_WIDTH: f32 = 420.0;
-const PROMPT_TOP: f32 = 96.0;
+/// Gap between the prompt's field and the hint under it.
+const HINT_GAP: f32 = 8.0;
+/// Names the Retry action of the failed preview toast (`toast::take_clicked`).
+const RETRY_KEY: &str = "web-retry";
 /// Key of the inspector's pending requests in egui's temporary data.
 const REQUESTS_KEY: &str = "fc-web-requests";
 
@@ -39,6 +48,10 @@ pub struct WebState {
     pending_open: Option<String>,
     /// The egui context, kept from the first frame so jobs queued outside `show` can ask for a repaint.
     ctx: Option<egui::Context>,
+    /// Link cards waiting for a picked preview image: their failure has no Retry (it would ask for a file again).
+    picking_image: HashSet<(BoardId, Id)>,
+    /// The card whose preview failed last, for the error toast's Retry. A newer failure replaces it.
+    retry: Option<(BoardId, Id)>,
 }
 
 /// The "Add link" window: where the card goes and what has been typed.
@@ -71,7 +84,12 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     if app.web.ctx.is_none() {
         app.web.ctx = Some(ctx.clone());
     }
-    place_finished(app);
+    if toast::take_clicked(ctx, RETRY_KEY)
+        && let Some((board, item)) = app.web.retry.take()
+    {
+        fetch_preview(app, ctx, board, item);
+    }
+    place_finished(app, ctx);
     for request in take_requests(ctx) {
         match request {
             WebRequest::Refresh { board, item } => fetch_preview(app, ctx, board, item),
@@ -155,11 +173,12 @@ pub fn menu_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
         (Some(origin), false) => format!("Open source ({})", origin.site),
         (None, false) => return ControlFlow::Continue(()),
     };
-    if ui.button(label).clicked() {
+    if widgets::menu_row(ui, MenuRowKind::Default, Some(crate::icons::Icon::ArrowSquareOut), &label, "").clicked() {
         app.web.pending_open = Some(link);
         ui.close();
     }
-    if is_web_card && ui.button("Refresh preview").clicked() {
+    let refresh = Some(crate::icons::Icon::ArrowClockwise);
+    if is_web_card && widgets::menu_row(ui, MenuRowKind::Default, refresh, "Refresh preview", "").clicked() {
         let board = app.current;
         let ctx = ui.ctx().clone();
         fetch_preview(app, &ctx, board, id);
@@ -200,8 +219,9 @@ fn create_card(app: &mut FrankApp, board: BoardId, url: &str, at: V2) -> Option<
 }
 
 /// Applies what the worker finished since the last frame.
-fn place_finished(app: &mut FrankApp) {
+fn place_finished(app: &mut FrankApp, ctx: &egui::Context) {
     for done in app.web.workers.drain() {
+        let was_image_pick = done.card.is_some_and(|card| app.web.picking_image.remove(&card));
         if let Some(card) = done.card {
             app.web.fetching.remove(&card);
         }
@@ -209,17 +229,41 @@ fn place_finished(app: &mut FrankApp) {
             DoneResult::Apply(command) => apply_if_still_there(app, done.card, command),
             DoneResult::Media { board, at, asset, origin } => place_media(app, board, at, asset, origin),
             DoneResult::MediaFailed { board, at, url, reason } => {
-                // The download failed: keep the URL as a link card, like a page whose preview failed.
+                // The download failed: keep the URL as a link card, like a page whose preview failed. The link card
+                // fetches its own preview, so the toast needs no Retry.
                 app.status = format!("Couldn't download {url}: {reason}");
+                toast::push(ctx, Toast::error("Couldn't download the image; added it as a link"));
                 if let Some(item) = create_card(app, board, &url, at)
                     && board == app.current
                 {
                     app.sel.set(item);
                 }
             }
-            DoneResult::Failed(reason) => app.status = reason,
+            DoneResult::Failed(reason) => report_failure(app, ctx, done.card, was_image_pick, reason),
         }
     }
+}
+
+/// Puts a failed fetch on the status line and raises its error toast (E-03). A link or map card's preview gets
+/// Retry; a picked preview image doesn't (picking it again is the retry).
+fn report_failure(app: &mut FrankApp, ctx: &egui::Context, card: Option<(BoardId, Id)>, was_image_pick: bool, reason: String) {
+    // The worker words it "No preview for example.com: <error>"; the toast keeps the part before the error.
+    let headline = reason.split(": ").next().unwrap_or(&reason).to_owned();
+    app.status = reason;
+    let retry = card.filter(|&(board, item)| {
+        !was_image_pick && item_on(app, board, item).is_some_and(|found| has_preview(&found.kind))
+    });
+    let Some(card) = retry else {
+        toast::push(ctx, Toast::error(headline));
+        return;
+    };
+    app.web.retry = Some(card);
+    toast::push(ctx, Toast::error(headline).with_action("Retry", RETRY_KEY));
+}
+
+/// Whether a card's kind has a preview the web worker fetches (link and map cards).
+fn has_preview(kind: &ItemKind) -> bool {
+    matches!(kind, ItemKind::Bookmark(_) | ItemKind::Map(_))
 }
 
 /// Applies a fetched preview unless its card was deleted meanwhile (then there is nothing to say).
@@ -267,6 +311,7 @@ fn choose_image(app: &mut FrankApp, ctx: &egui::Context, board: BoardId, item: I
         .pick_file();
     let Some(path) = picked else { return };
     app.web.fetching.insert((board, item));
+    app.web.picking_image.insert((board, item));
     app.web.workers.submit(ctx, &project::assets_dir(&app.root), Job::PreviewImageFile { board, item, path });
 }
 
@@ -294,46 +339,50 @@ fn item_on(app: &FrankApp, board: BoardId, item: Id) -> Option<&Item> {
     app.ws.board(board)?.doc.item(item)
 }
 
-/// The "Add link" window. Enter adds, Escape or Cancel closes it.
+/// The "Add link" modal (kit `Modal`): a field, a hint under it, Add and Cancel. Enter adds, Escape, the close
+/// button, a click on the scrim or Cancel closes it.
+// ponytail: my layout for the prompt (a small kit modal); the pen has no design for it.
 fn show_prompt(app: &mut FrankApp, ctx: &egui::Context) {
     let Some(mut prompt) = app.web.prompt.take() else { return };
     let hint = match prompt.purpose {
-        Purpose::Link => "Paste a link: a web page, YouTube, Vimeo, Google Maps or an image",
-        Purpose::Map => "Paste a Google Maps link",
+        Purpose::Link => "A web page, YouTube, Vimeo, Google Maps or an image",
+        Purpose::Map => "A Google Maps link",
     };
     let title = match prompt.purpose {
         Purpose::Link => "Add link",
         Purpose::Map => "Add map",
     };
-    let mut is_open = true;
     let mut submitted = false;
     let mut is_cancelled = false;
-    // ponytail: my layout for the prompt (a small centred window); the v3 frame has no design for it.
-    egui::Window::new(title)
-        .collapsible(false)
-        .resizable(false)
-        .anchor(Align2::CENTER_TOP, vec2(0.0, PROMPT_TOP))
-        .fixed_size(vec2(PROMPT_WIDTH, 0.0))
-        .open(&mut is_open)
-        .show(ctx, |ui| {
-            let field = egui::TextEdit::singleline(&mut prompt.text).hint_text(hint).desired_width(f32::INFINITY);
-            let response = ui.add(field);
-            if prompt.is_new {
-                response.request_focus();
-                prompt.is_new = false;
+    let modal = egui::Modal::new(egui::Id::unique("fc-add-link"))
+        .frame(widgets::modal_frame())
+        .backdrop_color(theme::overlay_scrim());
+    let shown = modal.show(ctx, |ui| {
+        ui.set_width(PROMPT_WIDTH);
+        if widgets::modal_title_bar(ui, title).clicked() {
+            is_cancelled = true;
+        }
+        let field = widgets::Input::new(&mut prompt.text).hint("https://").width(PROMPT_WIDTH).id_salt("fc-add-link-url");
+        let response = field.show(ui);
+        if prompt.is_new {
+            response.request_focus();
+            prompt.is_new = false;
+        }
+        ui.add_space(HINT_GAP);
+        ui.label(egui::RichText::new(hint).font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
+        let pressed_enter = response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
+        let can_add = looks_like_url(&prompt.text);
+        widgets::modal_footer(ui, |ui| {
+            let add = ui.add_enabled_ui(can_add, |ui| widgets::button(ui, ButtonKind::Primary, ButtonSize::Medium, None, "Add")).inner;
+            submitted = (add.clicked() || pressed_enter) && can_add;
+            if widgets::button(ui, ButtonKind::Secondary, ButtonSize::Medium, None, "Cancel").clicked() {
+                is_cancelled = true;
             }
-            let pressed_enter = response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                let can_add = looks_like_url(&prompt.text);
-                submitted = (ui.add_enabled(can_add, egui::Button::new("Add")).clicked() || pressed_enter) && can_add;
-                is_cancelled = ui.button("Cancel").clicked();
-            });
         });
-    let pressed_escape = ctx.input(|input| input.key_pressed(Key::Escape));
+    });
     if submitted {
         add_url(app, &prompt.text, prompt.at);
-    } else if is_open && !is_cancelled && !pressed_escape {
+    } else if !is_cancelled && !shown.should_close() {
         app.web.prompt = Some(prompt);
     }
 }
@@ -376,6 +425,20 @@ mod tests {
         assert!(matches!(app.doc.item(item).unwrap().kind, ItemKind::Bookmark(_)));
         assert!(app.web.fetching.contains(&(app.current, item)), "its card shows a skeleton");
         assert_eq!(held_jobs(&app), 1, "its preview is queued for the worker");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_failed_link_preview_keeps_its_card_for_retry_but_a_failed_picked_image_does_not() {
+        let (mut app, dir) = app();
+        let ctx = egui::Context::default();
+        let item = add_url(&mut app, "https://example.com/post", V2::ZERO).unwrap();
+        let card = Some((app.current, item));
+        report_failure(&mut app, &ctx, card, true, "Couldn't use /tmp/a.txt: not an image".to_owned());
+        assert_eq!(app.web.retry, None, "picking the image again is the retry");
+        report_failure(&mut app, &ctx, card, false, "No preview for example.com: timed out".to_owned());
+        assert_eq!(app.web.retry, card);
+        assert_eq!(app.status, "No preview for example.com: timed out");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
