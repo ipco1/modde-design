@@ -73,7 +73,12 @@ pub fn show(app: &mut FrankApp, ui: &egui::Ui, canvas: Rect) {
     if !app.canvas.view.prefs.is_minimap_shown || !is_room || app.tool == Tool::Draw {
         return;
     }
-    let frame = map_rect(canvas, crate::theme::is_compact(ui.ctx()));
+    let is_compact = theme::is_compact(ui.ctx());
+    // In a compact window the properties sheet covers the map's corner (E-05); the map waits until it closes.
+    if is_compact && app.show_inspector {
+        return;
+    }
+    let frame = map_rect(canvas, is_compact);
     let response = ui.interact(frame, ui.scope_id().with("fc-minimap"), Sense::click_and_drag());
     let visible = visible_world(&app.canvas.cam, canvas);
     let extent = match app.canvas.view.minimap.drag_extent {
