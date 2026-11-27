@@ -4,6 +4,7 @@
 //! the MCP tool `swatch_palette_from_image` applies.
 
 use crate::app::FrankApp;
+use crate::icons::Icon;
 use fc_core::color::Color16;
 use fc_core::color::extract::dominant_colors;
 use fc_core::command::Command;
@@ -40,7 +41,10 @@ pub fn source_asset(item: &Item) -> Option<&AssetId> {
 pub fn menu_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
     let Some(item) = app.sel.single() else { return ControlFlow::Continue(()) };
     let is_image = app.doc.item(item).and_then(source_asset).is_some();
-    if is_image && ui.button("Extract palette").clicked() {
+    let extract = |ui: &mut egui::Ui| {
+        crate::widgets::menu_row(ui, crate::widgets::MenuRowKind::Default, Some(Icon::Palette), "Extract palette", "")
+    };
+    if is_image && extract(ui).clicked() {
         ui.close();
         start(app, item);
     }
