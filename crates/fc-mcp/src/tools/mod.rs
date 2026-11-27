@@ -23,6 +23,7 @@ mod image_bank;
 mod image_stack;
 mod items;
 mod kanban;
+mod layout;
 mod links;
 mod map;
 mod organisation;
@@ -124,6 +125,7 @@ pub fn tools() -> Vec<Tool> {
         guide::tools(),
         image_bank::tools(),
         design::tools(),
+        layout::tools(),
     ];
     families.into_iter().flatten().collect()
 }
@@ -191,6 +193,8 @@ pub fn tool_name(c: &Command) -> &'static str {
         Command::Guide(c) => guide::tool_name(c),
         Command::Frame(c) => design::frame_tool_name(c),
         Command::Layer(c) => design::layer_tool_name(c),
+        Command::TextTypography(_) => "text_typography",
+        Command::Layout(c) => layout::layout_tool_name(c),
     }
 }
 

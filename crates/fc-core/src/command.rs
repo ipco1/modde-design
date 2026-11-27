@@ -115,6 +115,8 @@ pub enum Command {
     Guide(crate::kinds::GuideCommand),
     Frame(crate::kinds::FrameCommand),
     Layer(crate::layers::LayerCommand),
+    TextTypography(crate::typography::TextTypography),
+    Layout(crate::auto_layout::LayoutCommand),
 }
 
 // ------------------------------------------------------------------ boards
@@ -579,6 +581,8 @@ impl Command {
             Guide(c) => c.board(),
             Frame(c) => c.board(),
             Layer(c) => c.board(),
+            TextTypography(c) => c.board,
+            Layout(c) => c.board(),
         })
     }
 
@@ -620,6 +624,8 @@ impl Command {
             Guide(c) => c.edited_items(),
             Frame(c) => vec![c.item()],
             Layer(c) => c.items().to_vec(),
+            TextTypography(c) => vec![c.item],
+            Layout(c) => c.items(),
             ProjectCreate(_) | BoardCreate(_) | BoardRename(_) | BoardDelete(_) | BoardMove(_) | ItemCreate(_)
             | PathCreate(_) | ItemsDuplicate(_) | ItemsDelete(_) | ItemsReorder(_) | LinkCreate(_) | LinkUpdate(_)
             | LinkDelete(_) | Project(_) | Board(_) | LineCreate(_) | LinkStyle(_) | ImageStackCreate(_)
@@ -715,9 +721,14 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
             // first, so drawings stuck to that content follow it too.
             let stuck = kinds::drawing::magnet::StuckDrawings::before(doc);
             let framed = kinds::frame::Contents::before(doc);
+            let laid_out = crate::auto_layout::Before::note(doc);
             let outcome = apply_doc(doc, cmd, stamp)?;
             if let Some(framed) = framed {
                 framed.follow(doc);
+            }
+            // Auto layout and constraints after the frames' content followed them (`auto_layout.rs`).
+            if let Some(laid_out) = laid_out {
+                laid_out.reflow(doc);
             }
             kinds::drawing::magnet::follow(doc, stuck);
             Ok(outcome)
@@ -941,6 +952,8 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
         C::RichText(rich_text) => richtext::command::apply(doc, rich_text),
         C::ItemDescribe(describe) => crate::search::describe::apply(doc, describe),
         C::Frame(frame) => kinds::frame::apply(doc, frame),
+        C::TextTypography(update) => crate::typography::apply(doc, update),
+        C::Layout(layout) => crate::auto_layout::apply(doc, layout),
         C::Layer(layer) => crate::layers::apply(doc, layer),
         C::Arrange(arrange) => arrange::apply(doc, arrange, stamp),
         C::LinkUpdate(c) => {

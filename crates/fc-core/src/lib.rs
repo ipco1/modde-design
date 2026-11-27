@@ -5,6 +5,7 @@
 
 pub mod arrange;
 pub mod assets;
+pub mod auto_layout;
 pub mod author;
 pub mod board;
 pub mod board_icon;
@@ -45,6 +46,7 @@ pub mod search;
 pub mod select;
 pub mod svg;
 pub mod typeface;
+pub mod typography;
 pub mod tray;
 pub mod trash;
 pub mod versions;

@@ -607,7 +607,7 @@ mod tests {
         let text = ItemKind::Text { text: "**Hello** & <you>\nSecond line".into(), font_size: 20.0 };
         let label = add(&mut doc, text, v2(0.0, 0.0), v2(200.0, 60.0));
         doc.item_mut(label).unwrap().typeface =
-            Some(crate::typeface::Typeface { family: Some("Geist Mono".into()), weight: 700 });
+            Some(crate::typeface::Typeface { family: Some("Geist Mono".into()), weight: 700, ..Default::default() });
         let export = export(&doc, &[label], &no_assets).unwrap();
         assert!(export.svg.contains(r#"font-family="Geist Mono" font-size="20" font-weight="700""#), "{}", export.svg);
         assert!(export.svg.contains("Hello &amp; &lt;you&gt;</tspan>"), "{}", export.svg);

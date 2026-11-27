@@ -201,9 +201,11 @@ fn changes_content(cmd: &Command) -> bool {
         | C::Image(_)
         | C::ImageStack(_)
         | C::RichText(_)
-        | C::Task(_) => true,
+        | C::Task(_)
+        | C::TextTypography(_) => true,
         C::ProjectCreate(_)
         | C::Layer(_)
+        | C::Layout(_)
         | C::Template(_)
         | C::BoardCreate(_)
         | C::BoardRename(_)

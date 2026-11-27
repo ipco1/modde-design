@@ -348,6 +348,8 @@ fn placed_items(cmd: &Command) -> Option<(BoardId, Vec<Id>)> {
         C::ImageStackCreate(create) => Some((create.board, create.items.clone())),
         C::ImageStackSplit(split) => Some((split.board, vec![split.item])),
         C::ProjectCreate(_)
+        | C::TextTypography(_)
+        | C::Layout(_)
         | C::BoardCreate(_)
         | C::BoardRename(_)
         | C::BoardDelete(_)
