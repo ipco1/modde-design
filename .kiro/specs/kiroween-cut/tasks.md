@@ -62,35 +62,35 @@ Ticked tasks were built before this spec was written (2026-11-23); see `docs/HIS
   - [ ] 5.4 `proptest`: exported SVG passes `svg::sanitize` and keeps its size on import
     - _Requirements: 5.8_
 
-- [ ] 6. Export to SVG (part K1 of `docs/design-funciones.md`)
-  - [ ] 6.1 `fc-core/src/export/svg.rs`: rectangles, ellipses and bezier paths with fill, stroke and opacity;
+- [x] 6. Export to SVG (part K1 of `docs/design-funciones.md`)
+  - [x] 6.1 `fc-core/src/export/svg.rs`: rectangles, ellipses and bezier paths with fill, stroke and opacity;
     `viewBox` fitted to the selection
     - _Requirements: 5.1, 5.2_
-  - [ ] 6.2 Text as `<text>` with font, size, weight and colour
+  - [x] 6.2 Text as `<text>` with font, size, weight and colour
     - _Requirements: 5.3_
-  - [ ] 6.3 Images and imported SVGs embedded as `data:` URIs
+  - [x] 6.3 Images and imported SVGs embedded as `data:` URIs
     - _Requirements: 5.4_
-  - [ ] 6.4 Skip unsupported cards and return them as warnings
+  - [x] 6.4 Skip unsupported cards and return them as warnings
     - _Requirements: 5.6_
-  - [ ] 6.5 App: "Export as SVG…" (save dialog) and "Copy as → SVG" in the selection menu, with the warning list
+  - [x] 6.5 App: "Export as SVG…" (save dialog) and "Copy as → SVG" in the selection menu, with the warning list
     - _Requirements: 5.1, 5.5, 5.6_
-  - [ ] 6.6 `fc-mcp` `export_svg` tool (read-only) and its MCP test
+  - [x] 6.6 `fc-mcp` `export_svg` tool (read-only) and its MCP test
     - _Requirements: 5.7_
-  - [ ] 6.7 Core tests: one per item kind, plus a round trip through `svg::sanitize` and `svg::size`
+  - [x] 6.7 Core tests: one per item kind, plus a round trip through `svg::sanitize` and `svg::size`
     - _Requirements: 5.8_
 
-- [ ] 7. Design mode, basic
-  - [ ] 7.1 `BoardKind::Design` and the design space card with its thumbnail and "Open in Design"; the toolbar's
+- [x] 7. Design mode, basic
+  - [x] 7.1 `BoardKind::Design` and the design space card with its thumbnail and "Open in Design"; the toolbar's
     design space button
     - _Requirements: 6.1_
-  - [ ] 7.2 Design mode: mode switcher, "Back to Draft", the Design toolbar (Frame and Line tools)
+  - [x] 7.2 Design mode: mode switcher, "Back to Draft", the Design toolbar (Frame and Line tools)
     - _Requirements: 6.2_
-  - [ ] 7.3 `ItemKind::Frame` (`kinds/frame.rs`): presets, title, fill, clip, containment by geometry, content follows
+  - [x] 7.3 `ItemKind::Frame` (`kinds/frame.rs`): presets, title, fill, clip, containment by geometry, content follows
     its frame; `frame_update`
     - _Requirements: 6.3_
-  - [ ] 7.4 Layers panel; `layer_hide` and `layer_move` (`layers.rs`)
+  - [x] 7.4 Layers panel; `layer_hide` and `layer_move` (`layers.rs`)
     - _Requirements: 6.4_
-  - [ ] 7.5 Design properties panel; font family and weight on `item_style`
+  - [x] 7.5 Design properties panel; font family and weight on `item_style`
     - _Requirements: 6.5_
-  - [ ] 7.6 MCP tools and tests for every new Command; mcp-parity inventory
+  - [x] 7.6 MCP tools and tests for every new Command; mcp-parity inventory
     - _Requirements: 6.6_

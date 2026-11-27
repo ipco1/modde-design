@@ -64,7 +64,8 @@ on one infinite canvas, written in Rust.
 | Canvas | `canvas/` (map and how-tos in `canvas/README.md`): view (`index.rs`, `camera.rs`, `grid.rs`, `minimap.rs`, `scrollbars.rs`, `snap.rs`), input (`pointer.rs`, `drag.rs`, `create.rs`, `select.rs`, `selection_keys.rs`), lines and ink (`links.rs`, `connectors.rs`, `draw_mode.rs`, `ink.rs`), menus (`menu.rs`, `selection_menu.rs`, `arrange_menu.rs`, `image_menu.rs`, `view_menu.rs`), text (`editor.rs`, `format_bar.rs`), item kinds in `canvas/cards/`, one file each |
 | Tools and shortcuts | `tool.rs` (the `TOOLS` table), `shortcuts.rs` (joins each area's `BINDINGS`; scopes `Always`, `App`, `Canvas`) |
 | Areas | `dashboard/` (DR1), `resume.rs` (reopen where you left off), `boards/` (DR2 settings, icons, back/forward), `clipboard/` (DR4.5), `page_editor.rs` (DR5.3), `image_viewer/` (DR5.5 viewer, crop, gallery), `swatch_font/` (DR5.11–5.12 palette, fonts, eyedropper), `my_tasks.rs` + `calendar.rs` (DR8.4–8.5 My tasks, calendar), `reminders.rs` (DR8.2 notices), `task_fields.rs` (assign someone new, shared task), `clock.rs` (local time), `color_picker.rs` (shared widget) |
-| Inspector | `inspector.rs` (per-kind Content comes from the kind's card) |
+| Inspector | `inspector.rs` (per-kind Content comes from the kind's card; `inspector/design.rs` in design spaces) |
+| Design mode | `design/` (`mod.rs` mode and navigation, `layers.rs` left panel, `frames.rs` containment cache, `empty.rs` G-01, `export.rs` SVG actions); core `kinds/frame.rs`, `layers.rs`, `typeface.rs`, `export/svg.rs`; tools `fc-mcp/src/tools/design.rs` |
 | Projects sidebar + breadcrumb | `projects.rs`, `breadcrumb.rs` |
 | Top bar | `topbar.rs` (+ `topbar/share.rs` Share modal, `topbar/panels.rs` hidden interface and compact window) |
 | Media decode/cache | `media/mod.rs`, `media/still.rs` (images, SVG), `media/video.rs`, `media/audio.rs` (ffplay), `media/pdf.rs` (pdftoppm) |

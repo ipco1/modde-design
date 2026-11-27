@@ -222,17 +222,17 @@ Summary: 58 functions · [x] 13 · [~] 20 · [ ] 25 · n/a 0. Draft already cove
 ### B2 Layers panel and hierarchy
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| B2.1 | Layers panel | Figma + Pencil | [ ] | Layers sidebar removed on the owner's request (2026-11-22); the sidebar lists projects and boards (`projects.rs`). Draw order lives in `BoardIndex` |
-| B2.2 | Parent, child, sibling; reparenting | Figma + Pencil | [~] | One level only: cards stack in walls (`parent`, `wall_insert`/`wall_detach`, drop on a wall, DR4.3.3); drawings stick to cards. No nested frames, no relative coordinates |
+| B2.1 | Layers panel | Figma + Pencil | [x] | In design spaces only (`design/layers.rs`, G-02): z-order front to back, frame content indented, select, rename, hide (`layer_hide`), lock, fold, drag to reorder (`layer_move`). Draft keeps the projects sidebar |
+| B2.2 | Parent, child, sibling; reparenting | Figma + Pencil | [~] | Cards stack in walls (`parent`); frames hold what is drawn over them by geometry and nest (`kinds/frame.rs`), so dropping an item on a frame reparents it. No relative coordinates in the model (the properties panel shows X/Y from the frame) |
 | B2.3 | Stacking order (Z) | Figma + Pencil | [x] | `items_reorder` forward/backward/front/back, menu Order, Ctrl+Shift+Up/Down (DR4.9). No drag in a panel; no `[`/`]` keys |
 | B2.4 | Find layers | Figma + Pencil | [ ] | Only board-name search (`board_search`) and `items_find` by kind or label. No Ctrl+F over item names or text, no replace |
 
 ### B3 Containers: frames, groups and sections
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| B3.1 | Create frames | Figma + Pencil | [ ] | No frame kind. Closest: "Wrap in a wall" around a selection (`arrange_wrap`, DR4.14) and the sketch card (DR5.17.8) |
-| B3.2 | Frame presets | Figma | [ ] | None; DR5.21.1 plans starting frame sizes (desktop, tablet, phone, social) |
-| B3.3 | Frame properties and Clip content | Figma + Pencil | [ ] | No frames. Only the sketch card cuts its strokes at its edge (DR5.17.8) |
+| B3.1 | Create frames | Figma + Pencil | [x] | `ItemKind::Frame` (`kinds/frame.rs`), Frame tool (F, drag or click), `item_create` with `{"Frame": {}}`. No "frame selection" (Ctrl+Alt+G) yet |
+| B3.2 | Frame presets | Figma | [x] | Desktop 1440×1024, Tablet 768×1024, Phone 390×844 (`FRAME_PRESETS`): empty space (G-01), properties panel, resize a frame to one. No social or custom list |
+| B3.3 | Frame properties and Clip content | Figma + Pencil | [x] | Title (name), fill, stroke, clip content (`frame_update`), content follows the frame. Rotated frames clip to their axis-aligned box |
 | B3.4 | Resize frames, fit to content | Figma + Pencil | [~] | Corner handles and W/H fields work on any item; walls hug their cards (`wall::layout`). No Resize to fit, no ungroup-frame |
 | B3.5 | Groups | Figma + Pencil | [ ] | No group/ungroup. Free wall that moves items as one is planned (DR7.1) |
 | B3.6 | Frame vs group vs section | Figma + Pencil | [ ] | None of the three. Draft has stacking walls; zone frames are planned (DR7.6) |
@@ -1029,10 +1029,10 @@ resvg), `wall::layout` (a column with gap and padding, the only flex-like layout
 ### K1 Export as SVG
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| K1.1 | Export to an SVG file | New | [ ] | Missing. The shapes and bezier paths it needs are in the model; one corner radius only (no per-corner, C), no gradients (D), text is rich text drawn by egui (no glyph outlines for K1.1.3) |
-| K1.2 | Copy as SVG | New | [ ] | Missing; `Ctrl + C` on an image card copies pixels only (`clipboard/os.rs`) |
-| K1.3 | Fidelity and limits | New | [ ] | Missing; there are no inside/outside strokes, shadows or glass yet, so nothing to warn about today |
-| K1.4 | Export a logo or icon | New | [ ] | Missing; needs frames (A4.2) to mark as assets |
+| K1.1 | Export to an SVG file | New | [x] | `fc-core/src/export/svg.rs`: rectangles, ellipses, bezier paths, text as `<text>`, frames with clip paths, images as `data:` URIs, SVGs nested. "Export as SVG…" in the context menu and the Design panel; `export_svg` |
+| K1.2 | Copy as SVG | New | [x] | Context menu Copy as ▸ SVG and the Design panel's Copy as SVG |
+| K1.3 | Fidelity and limits | New | [~] | What SVG can't draw (notes, video, links, board cards...) is left out and named in the toast and in `skipped`. Image crops aren't applied; text has no outlines |
+| K1.4 | Export a logo or icon | New | [~] | Select a frame, Export as SVG…: the frame's box is the `viewBox`. No "mark as export asset" list |
 
 ### K2 Code export model
 | Id | Function | Source | Status | What we have / what's missing |

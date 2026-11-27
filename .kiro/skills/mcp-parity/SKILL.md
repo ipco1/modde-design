@@ -186,6 +186,20 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Read a card's text by structure | `rich_text_read` (read) | [x] |
 | Typing, toolbar, slash commands, mentions, emoji | the field's update tool (`item_update`, `page_update`, `todo_task_update`...) with Markdown | [x] |
 
+### Design mode (spec Requirement 6) and SVG export (Requirement 5)
+| Action (UI) | Tool | Status |
+|:--|:--|:--|
+| New design space (toolbar's design space button, context menu) | `board_create` (`kind: "Design"`) | [x] |
+| Open a design space, Back to Draft, the mode switcher | `board_open` (live) | [x] |
+| Frame tool, frame sizes (G-01, properties panel) | `item_create` (kind `{"Frame": {}}`, `size`) | [x] |
+| Frame clip content | `frame_update` | [x] |
+| Line tool | `path_create` (two points) + `item_style` | [x] |
+| Layers panel: select, rename, lock | `selection_set` (live), `item_update` (`name`), `items_lock` | [x] |
+| Layers panel: hide/show, drag to reorder | `layer_hide`, `layer_move` | [x] |
+| Properties: X, Y, W, H, rotation, opacity; radius, font size; fill, stroke, text colour, font family and weight; align to frame | `item_transform`, `item_update`, `item_style` (`font_family`, `font_weight`), `arrange_align` | [x] |
+| Export as SVG…, Copy as ▸ SVG | `export_svg` (read-only; the file or clipboard is the caller's) | [x] |
+| Layers panel fold, scroll | — | UI-only: view state |
+
 ### Status (2026-11-22, after the DR1–DR6 run)
 147 tools (`fc-mcp/tests/handler.rs` `ALL_TOOLS`, checked against `tools/list`; `every_command_variant_has_a_tool`
 reads the `Command` schema). Every tool has an MCP test (`tests/core_tools.rs` covers the older board and item
