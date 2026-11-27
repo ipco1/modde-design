@@ -118,6 +118,8 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
         .resizable(false)
         .pivot(Align2::RIGHT_TOP)
         .default_pos(corner)
+        // Under the top bar, never over it.
+        .constrain_to(screen.with_min_y(screen.top() + theme::TOPBAR_HEIGHT))
         .show(ctx, |ui| {
             ui.set_width(CONTENT_WIDTH);
             if widgets::modal_title_bar(ui, "History").clicked() {

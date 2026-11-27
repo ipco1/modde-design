@@ -4,8 +4,9 @@
 
 use super::preview;
 use crate::app::FrankApp;
-use crate::icons::{self, Icon};
+use crate::icons::Icon;
 use crate::theme;
+use crate::widgets::{self, ButtonKind, ButtonSize, IconButtonSize, TooltipExt};
 use eframe::egui::{self, Align2, RichText, vec2};
 use fc_core::templates::{SystemTemplate, TemplateCommand, TemplateRef, TemplateSuggestionsSet};
 use fc_core::Command;
@@ -19,7 +20,8 @@ const SUGGESTED: [SystemTemplate; 4] = [
     SystemTemplate::ThreeActStory,
 ];
 /// The close button's icon (points).
-const CLOSE_ICON: f32 = 16.0;
+/// Gap between the suggestions' rows and between their buttons.
+const ROW_GAP: f32 = 8.0;
 /// Gap between the bar and the canvas's right edge, and between the bar and the bottom edge, which leaves room
 /// for the zoom controls under it (points).
 const RIGHT_GAP: f32 = 24.0;
@@ -44,25 +46,32 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     let id = egui::Id::unique("fc-template-suggestions");
     let area = egui::Area::new(id).pivot(Align2::RIGHT_BOTTOM).fixed_pos(anchor);
     area.show(ctx, |ui| {
-        theme::island_frame().show(ui, |ui| {
+        widgets::popover_frame().show(ui, |ui| {
+            ui.spacing_mut().item_spacing = vec2(ROW_GAP, ROW_GAP);
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Start from a template").font(theme::medium(13.0)).color(theme::text_primary()));
-                if icons::icon_button(ui, Icon::X, CLOSE_ICON, false).on_hover_text("Not for this board").clicked() {
-                    request = Request::Close;
-                }
+                let title = RichText::new("Start from a template").font(theme::semibold(theme::UI_SM));
+                ui.label(title.color(theme::text_primary()));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let close = widgets::icon_button(ui, Icon::X, IconButtonSize::Small, false, "Not for this board");
+                    if close.clicked() {
+                        request = Request::Close;
+                    }
+                });
             });
             ui.horizontal(|ui| {
                 for template in SUGGESTED {
-                    if ui.button(template.info().name).on_hover_text(template.info().description).clicked() {
+                    let info = template.info();
+                    let button = widgets::button(ui, ButtonKind::Secondary, ButtonSize::Small, None, info.name);
+                    if button.tooltip(info.description).clicked() {
                         request = Request::Preview(template);
                     }
                 }
             });
             ui.horizontal(|ui| {
-                if ui.link("More templates…").clicked() {
+                if widgets::button(ui, ButtonKind::Ghost, ButtonSize::Small, None, "More templates\u{2026}").clicked() {
                     request = Request::More;
                 }
-                if ui.link(RichText::new("Don't suggest").color(theme::text_secondary())).clicked() {
+                if widgets::button(ui, ButtonKind::Ghost, ButtonSize::Small, None, "Don't suggest").clicked() {
                     request = Request::TurnOff;
                 }
             });

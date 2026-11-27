@@ -29,7 +29,6 @@ use crate::app::FrankApp;
 use crate::resume::{self, ResumeState};
 use crate::shortcuts::{Binding, Keys, Scope, command_shift};
 use crate::theme;
-use crate::widgets::{self, ButtonKind, ButtonSize};
 use eframe::egui::{self, Color32, Key, Ui};
 use fc_core::command::ProjectCreate;
 use fc_core::favourites::{FavouriteAdd, FavouriteCommand, FavouriteRemove, FavouriteTarget};
@@ -307,11 +306,6 @@ fn create_project(app: &mut FrankApp, fields: dialog::Fields) -> Option<BoardId>
         let _ = app.dispatch(Command::Project(ProjectCommand::Update(update)));
     }
     Some(project)
-}
-
-/// The blue button for the main action of a screen (`Button/primary/md`).
-pub(crate) fn primary_button(ui: &mut Ui, text: &str) -> egui::Response {
-    widgets::button(ui, ButtonKind::Primary, ButtonSize::Medium, None, text)
 }
 
 /// The colour of a status's dot. Colour means state here: grey for not started, blue for moving, green for done.

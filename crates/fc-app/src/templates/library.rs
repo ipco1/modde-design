@@ -5,8 +5,10 @@
 use super::preview::{self, Action};
 use super::thumbnail;
 use crate::app::FrankApp;
+use crate::icons::Icon;
 use crate::theme;
-use eframe::egui::{self, RichText, Sense, Stroke, StrokeKind, Ui, vec2};
+use crate::widgets::{self, ButtonKind, ButtonSize, TooltipExt};
+use eframe::egui::{self, Align2, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use fc_core::ids::TemplateId;
 use fc_core::templates::query::{TemplateListArgs, TemplateSummary, list};
 use fc_core::templates::{
@@ -16,11 +18,22 @@ use fc_core::templates::{
 use fc_core::{BoardId, Command, Document};
 use std::collections::HashMap;
 
-const WINDOW_WIDTH: f32 = 560.0;
-const WINDOW_HEIGHT: f32 = 520.0;
+/// The window's content: its width and the height the grid scrolls in (points).
+const CONTENT_WIDTH: f32 = 560.0;
+const GRID_HEIGHT: f32 = 280.0;
 /// Gap between the window and the canvas's top-right corner (points).
 const WINDOW_GAP: f32 = 16.0;
-const SIDEBAR_WIDTH: f32 = 128.0;
+const SIDEBAR_WIDTH: f32 = 140.0;
+/// The sidebar's rows, as the left panel's.
+const SHELF_ROW_HEIGHT: f32 = theme::LAYER_ROW_HEIGHT;
+const SHELF_ROW_PADDING_X: f32 = 8.0;
+/// Gap between the sidebar and the grid, and between the window's parts.
+const SECTION_GAP: f32 = 16.0;
+const TILE_GAP: f32 = 12.0;
+/// Space between a tile's thumbnail and its name, and the name's line.
+const TILE_NAME_GAP: f32 = 8.0;
+const TILE_NAME_HEIGHT: f32 = 16.0;
+const DETAIL_GAP: f32 = 8.0;
 /// A tile's thumbnail (points), on the 4 px grid.
 const TILE_WIDTH: f32 = 180.0;
 const TILE_THUMB_HEIGHT: f32 = 100.0;
@@ -90,29 +103,40 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     let mut request = Request::None;
     let mut is_open = true;
     let anchor = app.canvas.rect.right_top() + vec2(-WINDOW_GAP, WINDOW_GAP);
+    // A window, not a modal: choosing a template previews it on the board behind (DR9.1.2).
     egui::Window::new("Templates")
         .id(egui::Id::unique("fc-template-library"))
-        .open(&mut is_open)
+        .title_bar(false)
+        .frame(widgets::modal_frame())
         .collapsible(false)
         .resizable(false)
-        .pivot(egui::Align2::RIGHT_TOP)
+        .pivot(Align2::RIGHT_TOP)
         .default_pos(anchor)
-        .fixed_size(vec2(WINDOW_WIDTH, WINDOW_HEIGHT))
+        // Over the canvas, never over the top bar or the side panels.
+        .constrain_to(app.canvas.rect)
         .show(ctx, |ui| {
+            ui.set_width(CONTENT_WIDTH);
+            if widgets::modal_title_bar(ui, "Templates").clicked() {
+                is_open = false;
+            }
             ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = SECTION_GAP;
                 ui.vertical(|ui| {
                     ui.set_width(SIDEBAR_WIDTH);
                     shelves(ui, &mut library);
                 });
-                ui.separator();
                 ui.vertical(|ui| {
-                    let search = egui::TextEdit::singleline(&mut library.search).hint_text("Search templates");
-                    ui.add(search.desired_width(f32::INFINITY));
-                    ui.add_space(8.0);
-                    egui::ScrollArea::vertical().max_height(WINDOW_HEIGHT * 0.5).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+                    let width = ui.available_width();
+                    let search = widgets::Input::search(&mut library.search).hint("Search templates").width(width);
+                    search.id_salt("fc-template-search").show(ui);
+                    ui.add_space(SECTION_GAP);
+                    egui::ScrollArea::vertical().max_height(GRID_HEIGHT).auto_shrink([false, true]).show(ui, |ui| {
                         request = grid(ui, &mut library);
                     });
-                    ui.separator();
+                    ui.add_space(SECTION_GAP);
+                    widgets::separator(ui);
+                    ui.add_space(SECTION_GAP);
                     let detail = details(ui, &mut library);
                     if !matches!(detail, Request::None) {
                         request = detail;
@@ -120,6 +144,9 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
                 });
             });
         });
+    if ctx.input(|input| input.key_pressed(egui::Key::Escape)) && !ctx.egui_wants_keyboard_input() {
+        is_open = false;
+    }
     if !is_open {
         request = Request::Close;
     }
@@ -197,28 +224,51 @@ fn refresh_list(app: &FrankApp, library: &mut Library) {
 }
 
 fn shelves(ui: &mut Ui, library: &mut Library) {
-    ui.selectable_value(&mut library.shelf, Shelf::All, "All");
+    ui.spacing_mut().item_spacing.y = 0.0;
+    shelf_row(ui, &mut library.shelf, Shelf::All, "All");
     for category in TemplateCategory::ALL {
-        ui.selectable_value(&mut library.shelf, Shelf::Category(category), category.label());
+        shelf_row(ui, &mut library.shelf, Shelf::Category(category), category.label());
     }
-    ui.separator();
-    ui.selectable_value(&mut library.shelf, Shelf::Mine, "My templates");
+    widgets::menu_separator(ui);
+    shelf_row(ui, &mut library.shelf, Shelf::Mine, "My templates");
+}
+
+/// One sidebar row: grey on hover, `accent_subtle` when it is the shelf on show (the left panel's tree rows).
+fn shelf_row(ui: &mut Ui, current: &mut Shelf, shelf: Shelf, label: &str) {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), SHELF_ROW_HEIGHT), Sense::click());
+    let is_current = *current == shelf;
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, ui.is_enabled(), is_current, label));
+    let fill = match (is_current, response.hovered()) {
+        (true, _) => Some(theme::accent_subtle()),
+        (false, true) => Some(theme::bg_hover()),
+        (false, false) => None,
+    };
+    if let Some(fill) = fill {
+        ui.painter().rect_filled(rect, theme::RADIUS_MD, fill);
+    }
+    widgets::focus_ring(ui, &response, rect, theme::RADIUS_MD);
+    let pos = pos2(rect.left() + SHELF_ROW_PADDING_X, rect.center().y);
+    ui.painter().text(pos, Align2::LEFT_CENTER, label, theme::regular(theme::UI_MD), theme::text_primary());
+    if response.clicked() {
+        *current = shelf;
+    }
 }
 
 fn grid(ui: &mut Ui, library: &mut Library) -> Request {
     let Some((_, found)) = &library.listed else { return Request::None };
     if found.is_empty() {
-        let hint = if library.shelf == Shelf::Mine {
-            "No templates yet. Save a board as a template from its settings."
+        ui.add_space(SECTION_GAP);
+        if library.shelf == Shelf::Mine {
+            let text = "Save a board as a template from its settings.";
+            widgets::empty_state(ui, Icon::Layout, "No templates of yours yet", text, "");
         } else {
-            "No template matches."
-        };
-        ui.label(RichText::new(hint).color(theme::text_secondary()));
+            widgets::empty_state(ui, Icon::MagnifyingGlass, "No template matches", "Try another word.", "");
+        }
         return Request::None;
     }
     let mut request = Request::None;
     ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(12.0, 12.0);
+        ui.spacing_mut().item_spacing = vec2(TILE_GAP, TILE_GAP);
         for summary in found {
             let is_chosen = library.chosen == Some(summary.template);
             let doc = library.thumbnails.get(&summary.template);
@@ -230,25 +280,39 @@ fn grid(ui: &mut Ui, library: &mut Library) -> Request {
     request
 }
 
+/// A template: its thumbnail (accent ring when chosen) and its name on one line under it.
 fn tile(ui: &mut Ui, summary: &TemplateSummary, doc: Option<&Document>, is_chosen: bool) -> egui::Response {
-    let height = TILE_THUMB_HEIGHT + 24.0;
+    let height = TILE_THUMB_HEIGHT + TILE_NAME_GAP + TILE_NAME_HEIGHT;
     let (rect, response) = ui.allocate_exact_size(vec2(TILE_WIDTH, height), Sense::click());
     let thumb = egui::Rect::from_min_size(rect.min, vec2(TILE_WIDTH, TILE_THUMB_HEIGHT));
-    if let Some(doc) = doc {
-        thumbnail::paint(ui.painter(), thumb, doc);
+    match doc {
+        Some(doc) => thumbnail::paint(ui.painter(), thumb, doc),
+        None => widgets::paint_skeleton(ui.painter(), thumb, theme::RADIUS_LG),
     }
-    let ring = if is_chosen { theme::accent() } else if response.hovered() { theme::border_strong() } else { theme::border() };
+    let ring = tile_ring(is_chosen, response.hovered());
     let width = if is_chosen { 2.0 } else { 1.0 };
-    ui.painter().rect_stroke(thumb, 8.0, Stroke::new(width, ring), StrokeKind::Inside);
-    let name_at = egui::pos2(rect.left(), thumb.bottom() + 6.0);
-    let name = ui.painter().layout(summary.name.clone(), theme::medium(13.0), theme::text_primary(), TILE_WIDTH);
+    ui.painter().rect_stroke(thumb, theme::RADIUS_LG, Stroke::new(width, ring), StrokeKind::Inside);
+    let name_at = pos2(rect.left(), thumb.bottom() + TILE_NAME_GAP);
+    let font = theme::medium(theme::UI_MD);
+    let name = crate::projects::truncated(ui, &summary.name, font, theme::text_primary(), TILE_WIDTH);
     ui.painter().galley(name_at, name, theme::text_primary());
-    response.on_hover_text(&summary.description)
+    response.tooltip(&summary.description)
+}
+
+fn tile_ring(is_chosen: bool, is_hovered: bool) -> egui::Color32 {
+    if is_chosen {
+        return theme::accent();
+    }
+    if is_hovered {
+        return theme::border_strong();
+    }
+    theme::border()
 }
 
 fn details(ui: &mut Ui, library: &mut Library) -> Request {
     let Some(template) = library.chosen else {
-        ui.label(RichText::new("Choose a template to see it here.").color(theme::text_secondary()));
+        let hint = RichText::new("Choose a template to see it here.").font(theme::regular(theme::UI_SM));
+        ui.label(hint.color(theme::text_secondary()));
         return Request::None;
     };
     let Some((_, found)) = &library.listed else { return Request::None };
@@ -257,19 +321,27 @@ fn details(ui: &mut Ui, library: &mut Library) -> Request {
     };
     let mut request = Request::None;
     ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = SECTION_GAP;
         let (thumb, _) = ui.allocate_exact_size(vec2(TILE_WIDTH, DETAIL_THUMB_HEIGHT), Sense::hover());
         if let Some(doc) = library.thumbnails.get(&template) {
             thumbnail::paint(ui.painter(), thumb, doc);
         }
+        ui.painter().rect_stroke(thumb, theme::RADIUS_LG, Stroke::new(1.0, theme::border()), StrokeKind::Inside);
         ui.vertical(|ui| {
-            ui.label(RichText::new(&summary.name).font(theme::semibold(15.0)).color(theme::text_primary()));
-            ui.label(RichText::new(&summary.description).color(theme::text_secondary()));
-            ui.label(RichText::new(counts(&summary)).color(theme::text_secondary()));
-            if summary.sample_cards > 0 {
-                ui.checkbox(&mut library.keeps_sample, "Keep sample content")
-                    .on_hover_text("Off: only the structure and the help texts");
+            ui.spacing_mut().item_spacing.y = DETAIL_GAP;
+            let name = RichText::new(&summary.name).font(theme::semibold(theme::UI_LG)).color(theme::text_primary());
+            ui.add(egui::Label::new(name).wrap());
+            let small = theme::regular(theme::UI_SM);
+            if !summary.description.is_empty() {
+                let description = RichText::new(&summary.description).font(small.clone()).color(theme::text_secondary());
+                ui.add(egui::Label::new(description).wrap());
             }
-            if crate::dashboard::primary_button(ui, "Use template").clicked() {
+            ui.label(RichText::new(counts(&summary)).font(small).color(theme::text_secondary()));
+            if summary.sample_cards > 0 {
+                widgets::checkbox(ui, &mut library.keeps_sample, "Keep sample content")
+                    .tooltip("Off: only the structure and the help texts");
+            }
+            if widgets::button(ui, ButtonKind::Primary, ButtonSize::Medium, None, "Use template").clicked() {
                 request = Request::Use;
             }
             if let TemplateRef::User(id) = template
@@ -306,8 +378,13 @@ fn user_actions(ui: &mut Ui, library: &mut Library, id: TemplateId, name: &str) 
     if let Some((renamed, text)) = &mut library.rename
         && *renamed == id
     {
-        let field = ui.text_edit_singleline(text);
-        let is_done = field.lost_focus() || ui.button("Save name").clicked();
+        let mut is_done = false;
+        ui.horizontal(|ui| {
+            let save = widgets::button(ui, ButtonKind::Secondary, ButtonSize::Small, None, "Save name");
+            let width = ui.available_width();
+            let field = widgets::Input::new(text).width(width).id_salt(("fc-template-rename", id)).show(ui);
+            is_done = field.lost_focus() || save.clicked();
+        });
         if is_done {
             return Some(Request::Rename(id, text.clone()));
         }
@@ -315,10 +392,10 @@ fn user_actions(ui: &mut Ui, library: &mut Library, id: TemplateId, name: &str) 
     }
     let mut request = None;
     ui.horizontal(|ui| {
-        if ui.button("Rename").clicked() {
+        if widgets::button(ui, ButtonKind::Secondary, ButtonSize::Small, None, "Rename").clicked() {
             library.rename = Some((id, name.to_owned()));
         }
-        if ui.button("Delete").clicked() {
+        if widgets::button(ui, ButtonKind::Danger, ButtonSize::Small, None, "Delete").clicked() {
             request = Some(Request::Delete(id));
         }
     });

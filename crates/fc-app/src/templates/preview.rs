@@ -3,6 +3,7 @@
 
 use crate::app::FrankApp;
 use crate::theme;
+use crate::widgets::{self, ButtonKind, ButtonSize};
 use eframe::egui::{self, Align2, RichText, vec2};
 use fc_core::templates::place::root_preview;
 use fc_core::templates::query::read;
@@ -11,6 +12,8 @@ use fc_core::{BoardId, Document, Workspace};
 
 /// Gap between the confirm bar and the bottom of the canvas (points), above the toolbar.
 const BAR_BOTTOM_GAP: f32 = 88.0;
+/// Gap between the bar's parts.
+const BAR_GAP: f32 = 8.0;
 
 pub struct Preview {
     pub board: BoardId,
@@ -86,17 +89,19 @@ pub fn confirm_bar(app: &mut FrankApp, ctx: &egui::Context) {
     let id = egui::Id::unique("fc-template-preview-bar");
     let area = egui::Area::new(id).pivot(Align2::CENTER_BOTTOM).fixed_pos(anchor);
     area.show(ctx, |ui| {
-        theme::island_frame().show(ui, |ui| {
+        widgets::popover_frame().show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(format!("Preview: {name}")).color(theme::text_primary()));
+                ui.spacing_mut().item_spacing.x = BAR_GAP;
+                let label = RichText::new(format!("Preview: {name}")).font(theme::medium(theme::UI_MD));
+                ui.label(label.color(theme::text_primary()));
                 if has_sample {
-                    ui.checkbox(&mut keeps_sample, "Keep sample content");
+                    widgets::checkbox(ui, &mut keeps_sample, "Keep sample content");
                 }
-                if ui.button("Use template").clicked() {
-                    action = Action::Use;
-                }
-                if ui.button("Cancel").clicked() {
+                if widgets::button(ui, ButtonKind::Secondary, ButtonSize::Small, None, "Cancel").clicked() {
                     action = Action::Cancel;
+                }
+                if widgets::button(ui, ButtonKind::Primary, ButtonSize::Small, None, "Use template").clicked() {
+                    action = Action::Use;
                 }
             });
         });
