@@ -38,6 +38,7 @@ mod task;
 mod template;
 mod todo;
 mod trash;
+mod vector;
 mod versions;
 mod video;
 
@@ -124,6 +125,7 @@ pub fn tools() -> Vec<Tool> {
         guide::tools(),
         image_bank::tools(),
         design::tools(),
+        vector::tools(),
     ];
     families.into_iter().flatten().collect()
 }
@@ -191,6 +193,10 @@ pub fn tool_name(c: &Command) -> &'static str {
         Command::Guide(c) => guide::tool_name(c),
         Command::Frame(c) => design::frame_tool_name(c),
         Command::Layer(c) => design::layer_tool_name(c),
+        Command::Group(c) => vector::group_tool_name(c),
+        Command::Polygon(c) => vector::polygon_tool_name(c),
+        Command::Paint(c) => vector::paint_tool_name(c),
+        Command::Vector(c) => vector::vector_tool_name(c),
     }
 }
 

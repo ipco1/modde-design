@@ -1,0 +1,364 @@
+//! SVG for Design paint (`crate::paint`): stacked fills as one element each (gradients and image patterns in
+//! `<defs>`), the stroke on its own element (inside: doubled and clipped to the shape; outside: doubled and masked
+//! off the shape), dashes, caps and joins, inner shadows as a filtered copy, and drop shadows and layer blur as one
+//! filter on the item's group, with `mix-blend-mode` for the blend.
+//!
+//! Background blur has no SVG form (it needs CSS `backdrop-filter`), so it is left out.
+//! ponytail: shadow spread is left out too (SVG has no spread; Figma's export grows the shape with a morphology
+//! filter); add `feMorphology` if exported shadows look too tight.
+
+use super::{color_attribute, escape, num, transform_attribute};
+use crate::math::{Aabb, V2};
+use crate::model::{Item, Rgba};
+use crate::paint::{EffectKind, Fill, FillKind, GradientStop, ImageFit, Paint, StrokeAlign, StrokeCap, StrokeJoin};
+use std::fmt::Write;
+
+/// The `<defs>` an item's paint needs, its fill elements, its inner shadows and its stroke, in the item's local
+/// space. `geometry` is the shape's element without paint and without its closing `/>` (`<rect x=".." ..`).
+pub(super) fn write_painted(
+    out: &mut String,
+    item: &Item,
+    paint: &Paint,
+    geometry: &str,
+    is_closed: bool,
+    read_asset: &dyn Fn(&str) -> Option<Vec<u8>>,
+) {
+    let id = item.id;
+    let mut defs = String::new();
+    let mut body = String::new();
+    if is_closed {
+        if item.style.fill.0[3] > 0 {
+            let _ = write!(body, r#"{geometry}{} stroke="none"/>"#, color_attribute("fill", item.style.fill));
+        }
+        for (index, fill) in paint.fills.iter().enumerate().filter(|(_, fill)| fill.is_visible) {
+            let name = format!("fc-fill-{id}-{index}");
+            let Some(fill_value) = fill_definition(&mut defs, &name, item, fill, read_asset) else { continue };
+            let opacity = if fill.opacity < 1.0 { format!(r#" fill-opacity="{}""#, num(fill.opacity)) } else { String::new() };
+            let _ = write!(body, r#"{geometry} fill="{fill_value}"{opacity} stroke="none"/>"#);
+        }
+        for (index, effect) in paint.visible_effects().enumerate() {
+            let EffectKind::InnerShadow(shadow) = effect else { continue };
+            let name = format!("fc-inner-{id}-{index}");
+            let [red, green, blue, alpha] = shadow.color.0;
+            let _ = write!(
+                defs,
+                concat!(
+                    r#"<filter id="{name}" x="-50%" y="-50%" width="200%" height="200%">"#,
+                    r#"<feOffset in="SourceAlpha" dx="{dx}" dy="{dy}" result="offset"/>"#,
+                    r#"<feGaussianBlur in="offset" stdDeviation="{blur}" result="blur"/>"#,
+                    r#"<feComposite in="SourceAlpha" in2="blur" operator="out" result="rim"/>"#,
+                    r##"<feFlood flood-color="#{red:02x}{green:02x}{blue:02x}" flood-opacity="{alpha}"/>"##,
+                    r#"<feComposite in2="rim" operator="in"/></filter>"#
+                ),
+                name = name,
+                dx = num(shadow.offset.x),
+                dy = num(shadow.offset.y),
+                blur = num(shadow.blur * 0.5),
+                red = red,
+                green = green,
+                blue = blue,
+                alpha = num(f32::from(alpha) / 255.0),
+            );
+            let _ = write!(body, r##"{geometry} fill="#000" filter="url(#{name})"/>"##);
+        }
+    }
+    write_stroke(&mut defs, &mut body, item, paint, geometry, is_closed);
+    if !defs.is_empty() {
+        let _ = write!(out, "<defs>{defs}</defs>");
+    }
+    out.push_str(&body);
+}
+
+/// The value of a fill's `fill` attribute, writing its gradient or pattern into `defs`. `None` when its image is
+/// missing or not a raster picture.
+fn fill_definition(
+    defs: &mut String,
+    name: &str,
+    item: &Item,
+    fill: &Fill,
+    read_asset: &dyn Fn(&str) -> Option<Vec<u8>>,
+) -> Option<String> {
+    let half = item.transform.size * 0.5;
+    match &fill.kind {
+        FillKind::Solid { color } => {
+            let [red, green, blue, _] = color.0;
+            Some(format!("#{red:02x}{green:02x}{blue:02x}"))
+        }
+        FillKind::Linear { angle_degrees, stops } => {
+            let angle = angle_degrees.to_radians();
+            let direction = V2 { x: angle.cos(), y: angle.sin() };
+            let reach = (half.x * direction.x).abs() + (half.y * direction.y).abs();
+            let start = direction * -reach;
+            let end = direction * reach;
+            let _ = write!(
+                defs,
+                r#"<linearGradient id="{name}" gradientUnits="userSpaceOnUse" x1="{}" y1="{}" x2="{}" y2="{}">{}</linearGradient>"#,
+                num(start.x),
+                num(start.y),
+                num(end.x),
+                num(end.y),
+                stop_elements(stops),
+            );
+            Some(format!("url(#{name})"))
+        }
+        FillKind::Radial { stops } => {
+            let _ = write!(
+                defs,
+                concat!(
+                    r#"<radialGradient id="{name}" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1""#,
+                    r#" gradientTransform="scale({sx} {sy})">{stops}</radialGradient>"#
+                ),
+                name = name,
+                sx = num(half.x.max(0.01)),
+                sy = num(half.y.max(0.01)),
+                stops = stop_elements(stops),
+            );
+            Some(format!("url(#{name})"))
+        }
+        FillKind::Image { asset, fit, scale } => {
+            let bytes = read_asset(asset)?;
+            let super::Body::Image { href } = super::image_body(asset, &|_| Some(bytes.clone())).ok()? else {
+                // ponytail: SVG files as image fills are left out; nest them like image cards if someone needs it.
+                return None;
+            };
+            let natural = imagesize::blob_size(&bytes).ok().map(|size| V2 { x: size.width as f32, y: size.height as f32 });
+            let natural = natural.unwrap_or(item.transform.size);
+            let (pattern, image) = image_boxes(*fit, *scale, half, natural);
+            let aspect = match fit {
+                ImageFit::Fill => "xMidYMid slice",
+                ImageFit::Fit => "xMidYMid meet",
+                ImageFit::Crop | ImageFit::Tile => "none",
+            };
+            let _ = write!(
+                defs,
+                concat!(
+                    r#"<pattern id="{name}" patternUnits="userSpaceOnUse" x="{px}" y="{py}" width="{pw}" height="{ph}">"#,
+                    r#"<image x="{ix}" y="{iy}" width="{iw}" height="{ih}" preserveAspectRatio="{aspect}" href="{href}"/>"#,
+                    r#"</pattern>"#
+                ),
+                name = name,
+                px = num(pattern.min.x),
+                py = num(pattern.min.y),
+                pw = num(pattern.max.x - pattern.min.x),
+                ph = num(pattern.max.y - pattern.min.y),
+                ix = num(image.min.x - pattern.min.x),
+                iy = num(image.min.y - pattern.min.y),
+                iw = num(image.max.x - image.min.x),
+                ih = num(image.max.y - image.min.y),
+                aspect = aspect,
+                href = href,
+            );
+            Some(format!("url(#{name})"))
+        }
+    }
+}
+
+/// The pattern tile and the image inside it, in the item's local space. Fill and fit fill the box (the image's
+/// aspect is kept by `preserveAspectRatio`); crop is one tile as big as the box with the image centred at its scaled
+/// size; tile repeats the scaled image from the box's top-left corner.
+fn image_boxes(fit: ImageFit, scale: f32, half: V2, natural: V2) -> (Aabb, Aabb) {
+    let whole = Aabb { min: half * -1.0, max: half };
+    match fit {
+        ImageFit::Fill | ImageFit::Fit => (whole, whole),
+        ImageFit::Crop => {
+            let size = natural * scale;
+            (whole, Aabb { min: size * -0.5, max: size * 0.5 })
+        }
+        ImageFit::Tile => {
+            let size = natural * scale;
+            let tile = Aabb { min: whole.min, max: whole.min + size };
+            (tile, tile)
+        }
+    }
+}
+
+fn stop_elements(stops: &[GradientStop]) -> String {
+    let mut sorted = stops.to_vec();
+    sorted.sort_by(|a, b| a.at.total_cmp(&b.at));
+    let mut elements = String::new();
+    for stop in sorted {
+        let [red, green, blue, alpha] = stop.color.0;
+        let _ = write!(elements, r##"<stop offset="{}" stop-color="#{red:02x}{green:02x}{blue:02x}""##, num(stop.at));
+        if alpha < 255 {
+            let _ = write!(elements, r#" stop-opacity="{}""#, num(f32::from(alpha) / 255.0));
+        }
+        elements.push_str("/>");
+    }
+    elements
+}
+
+fn write_stroke(defs: &mut String, body: &mut String, item: &Item, paint: &Paint, geometry: &str, is_closed: bool) {
+    let width = item.style.stroke_width;
+    if width <= 0.0 || item.style.stroke.0[3] == 0 {
+        return;
+    }
+    let style = &paint.stroke;
+    let align = style.align.unwrap_or(crate::vector::default_align(&item.kind));
+    let is_offset = is_closed && align != StrokeAlign::Center;
+    let drawn_width = if is_offset { width * 2.0 } else { width };
+    let mut attributes = color_attribute("stroke", item.style.stroke);
+    let _ = write!(attributes, r#" stroke-width="{}" fill="none""#, num(drawn_width));
+    if !style.dashes.is_empty() {
+        let dashes: Vec<String> = style.dashes.iter().map(|dash| num(*dash)).collect();
+        let _ = write!(attributes, r#" stroke-dasharray="{}""#, dashes.join(" "));
+    }
+    match style.cap {
+        StrokeCap::Butt => {}
+        StrokeCap::Round => attributes.push_str(r#" stroke-linecap="round""#),
+        StrokeCap::Square => attributes.push_str(r#" stroke-linecap="square""#),
+    }
+    match style.join {
+        StrokeJoin::Miter => {}
+        StrokeJoin::Round => attributes.push_str(r#" stroke-linejoin="round""#),
+        StrokeJoin::Bevel => attributes.push_str(r#" stroke-linejoin="bevel""#),
+    }
+    let id = item.id;
+    match (is_offset, align) {
+        (true, StrokeAlign::Inside) => {
+            let _ = write!(defs, r#"<clipPath id="fc-stroke-{id}">{geometry}/></clipPath>"#);
+            let _ = write!(body, r#"{geometry}{attributes} clip-path="url(#fc-stroke-{id})"/>"#);
+        }
+        (true, _) => {
+            let half = item.transform.size * 0.5 + V2 { x: width * 2.0, y: width * 2.0 };
+            let _ = write!(
+                defs,
+                r#"<mask id="fc-stroke-{id}" maskUnits="userSpaceOnUse"><rect x="{}" y="{}" width="{}" height="{}" fill="white"/>{geometry} fill="black"/></mask>"#,
+                num(-half.x),
+                num(-half.y),
+                num(half.x * 2.0),
+                num(half.y * 2.0),
+            );
+            let _ = write!(body, r#"{geometry}{attributes} mask="url(#fc-stroke-{id})"/>"#);
+        }
+        (false, _) => {
+            let _ = write!(body, r#"{geometry}{attributes}/>"#);
+        }
+    }
+}
+
+/// The `filter` (drop shadows, layer blur) and `mix-blend-mode` of an item's group, with the filter's definition.
+/// Empty when the item has neither.
+pub(super) fn group_effects(item: &Item) -> (String, String) {
+    let Some(paint) = &item.paint else { return (String::new(), String::new()) };
+    let mut attributes = String::new();
+    let mut defs = String::new();
+    let mut primitives = String::new();
+    let mut shadows = Vec::new();
+    let mut blur = 0.0;
+    for (index, effect) in paint.visible_effects().enumerate() {
+        match effect {
+            EffectKind::DropShadow(shadow) => {
+                let result = format!("shadow{index}");
+                let _ = write!(
+                    primitives,
+                    concat!(
+                        r#"<feGaussianBlur in="SourceAlpha" stdDeviation="{blur}" result="blur{index}"/>"#,
+                        r#"<feOffset in="blur{index}" dx="{dx}" dy="{dy}" result="offset{index}"/>"#,
+                        r#"<feFlood flood-color="{color}" flood-opacity="{alpha}" result="color{index}"/>"#,
+                        r#"<feComposite in="color{index}" in2="offset{index}" operator="in" result="{result}"/>"#
+                    ),
+                    blur = num(shadow.blur * 0.5),
+                    index = index,
+                    dx = num(shadow.offset.x),
+                    dy = num(shadow.offset.y),
+                    color = hex(shadow.color),
+                    alpha = num(f32::from(shadow.color.0[3]) / 255.0),
+                    result = result,
+                );
+                shadows.push(result);
+            }
+            EffectKind::LayerBlur { radius } => blur = *radius,
+            EffectKind::InnerShadow(_) | EffectKind::BackgroundBlur { .. } => {}
+        }
+    }
+    if !shadows.is_empty() || blur > 0.0 {
+        let id = item.id;
+        let mut filter = primitives;
+        if !shadows.is_empty() {
+            filter.push_str("<feMerge>");
+            for shadow in &shadows {
+                let _ = write!(filter, r#"<feMergeNode in="{shadow}"/>"#);
+            }
+            filter.push_str(r#"<feMergeNode in="SourceGraphic"/></feMerge>"#);
+        }
+        if blur > 0.0 {
+            let _ = write!(filter, r#"<feGaussianBlur stdDeviation="{}"/>"#, num(blur * 0.5));
+        }
+        let _ = write!(defs, r#"<filter id="fc-fx-{id}" x="-50%" y="-50%" width="200%" height="200%">{filter}</filter>"#);
+        let _ = write!(attributes, r#" filter="url(#fc-fx-{id})""#);
+    }
+    if !paint.blend.is_normal() {
+        let _ = write!(attributes, r#" style="mix-blend-mode:{}""#, escape(paint.blend.css_name()));
+    }
+    (attributes, defs)
+}
+
+fn hex(color: Rgba) -> String {
+    let [red, green, blue, _] = color.0;
+    format!("#{red:02x}{green:02x}{blue:02x}")
+}
+
+/// A mask group's clip path: the mask shape, placed with its own transform.
+pub(super) fn mask_clip(out: &mut String, group: u64, mask: &Item, geometry: &str) {
+    let _ = write!(out, r#"<clipPath id="fc-mask-{group}">{geometry}{}/></clipPath>"#, transform_attribute(&mask.transform));
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::kinds::{Group, Polygon};
+    use crate::math::v2;
+    use crate::model::{Document, ItemKind, Rgba};
+    use crate::paint::{Effect, EffectKind, Fill, FillKind, GradientStop, Paint, Shadow, StrokeAlign, StrokeStyle};
+
+    fn no_assets(_: &str) -> Option<Vec<u8>> {
+        None
+    }
+
+    #[test]
+    fn a_star_with_a_gradient_a_dashed_outside_stroke_and_a_shadow_exports_them_all() {
+        let mut doc = Document::default();
+        let star = doc.add_item(ItemKind::Polygon(Polygon::star()), v2(0.0, 0.0), v2(100.0, 100.0));
+        let stops = vec![
+            GradientStop { at: 0.0, color: Rgba::rgb(255, 0, 0) },
+            GradientStop { at: 1.0, color: Rgba::rgb(0, 0, 255) },
+        ];
+        let paint = Paint {
+            fills: vec![Fill { kind: FillKind::Radial { stops }, opacity: 0.5, is_visible: true }],
+            stroke: StrokeStyle { align: Some(StrokeAlign::Outside), dashes: vec![4.0, 2.0], ..Default::default() },
+            effects: vec![
+                Effect { kind: EffectKind::DropShadow(Shadow::new_drop()), is_visible: true },
+                Effect { kind: EffectKind::InnerShadow(Shadow::new_drop()), is_visible: true },
+            ],
+            blend: crate::paint::BlendMode::Multiply,
+        };
+        doc.item_mut(star).unwrap().paint = Some(paint);
+        let svg = crate::export::svg::export(&doc, &[star], &no_assets).unwrap().svg;
+        for expected in [
+            "<polygon points=",
+            "radialGradient",
+            r#"fill-opacity="0.5""#,
+            r#"stroke-dasharray="4 2""#,
+            "mask=\"url(#fc-stroke-",
+            "fc-inner-",
+            "<feMerge>",
+            "mix-blend-mode:multiply",
+        ] {
+            assert!(svg.contains(expected), "{expected} in {svg}");
+        }
+    }
+
+    #[test]
+    fn a_mask_group_clips_its_members_to_its_lowest_one() {
+        let mut doc = Document::default();
+        let group = doc.add_item(ItemKind::Group(Group { is_mask: true }), v2(0.0, 0.0), v2(100.0, 100.0));
+        let mask = doc.add_item(ItemKind::Ellipse, v2(0.0, 0.0), v2(100.0, 100.0));
+        let shown = doc.add_item(ItemKind::Rect { radius: 0.0 }, v2(0.0, 0.0), v2(100.0, 100.0));
+        for member in [mask, shown] {
+            doc.item_mut(member).unwrap().group = Some(group);
+        }
+        let svg = crate::export::svg::export(&doc, &[group], &no_assets).unwrap().svg;
+        assert!(svg.contains(&format!(r#"<clipPath id="fc-mask-{group}"><ellipse"#)), "{svg}");
+        assert!(svg.contains(&format!(r#"clip-path="url(#fc-mask-{group})""#)));
+        assert_eq!(svg.matches("<ellipse").count(), 1, "the mask itself isn't drawn");
+    }
+}
