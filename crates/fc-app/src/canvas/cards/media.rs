@@ -22,6 +22,10 @@ use fc_core::kinds::{Crop, ImageEdits};
 use fc_core::{AssetId, BoardId, Command, Item, ItemKind, MediaKind, V2, command, v2};
 use std::borrow::Cow;
 
+/// Context menu and toolbar More entry: the image bank window (DR15.4), adding at the clicked point.
+pub const ADD: &[super::AddEntry] =
+    &[super::AddEntry { label: "Image bank…", icon: Icon::Image, add: crate::web::image_bank::open }];
+
 /// Caption text size (v3: 12 px text in the caption row).
 const CAPTION_FONT: f32 = 12.0;
 /// Caption text inset from the card's left and right edges (world units).

@@ -10,7 +10,10 @@
 //! shows its failed state (`canvas/cards/bookmark.rs`).
 //!
 //! Entry points for other areas: [`add_url`] (paste a URL, DR4.5.4), [`looks_like_url`], [`open_link`] (double-
-//! click), [`ask_url`] (menus), [`request`] (inspector buttons, which have no `FrankApp`).
+//! click), [`ask_url`] (menus), [`request`] (inspector buttons, which have no `FrankApp`), [`image_bank::open`]
+//! (the image bank window, DR15.4).
+
+pub mod image_bank;
 
 use crate::app::FrankApp;
 use crate::net::{DoneResult, Job, NetWorkers};
@@ -52,6 +55,8 @@ pub struct WebState {
     picking_image: HashSet<(BoardId, Id)>,
     /// The card whose preview failed last, for the error toast's Retry. A newer failure replaces it.
     retry: Option<(BoardId, Id)>,
+    /// The image bank window (DR15.4).
+    pub bank: image_bank::ImageBankState,
 }
 
 /// The "Add link" window: where the card goes and what has been typed.
@@ -97,6 +102,7 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
         }
     }
     show_prompt(app, ctx);
+    image_bank::show(app, ctx);
     if let Some(url) = app.web.pending_open.take() {
         ctx.open_url(egui::OpenUrl::new_tab(url));
     }
@@ -240,6 +246,8 @@ fn place_finished(app: &mut FrankApp, ctx: &egui::Context) {
                 }
             }
             DoneResult::Failed(reason) => report_failure(app, ctx, done.card, was_image_pick, reason),
+            DoneResult::BankPage { query, page, result } => image_bank::receive_page(app, query, page, result),
+            DoneResult::BankThumbnail { id, thumbnail } => image_bank::receive_thumbnail(app, ctx, id, thumbnail),
         }
     }
 }
