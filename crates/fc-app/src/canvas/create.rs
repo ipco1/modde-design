@@ -4,8 +4,10 @@
 //! A card tool (note, wall, board, scene, text, and the click size of the shapes) puts its card down in three
 //! ways that end in [`place_with_tool`]: a click with the tool, the tool's key with the pointer over the canvas,
 //! and a drag of the tool's button from the toolbar onto the canvas. While the tool is active (or its button is
-//! dragged), [`paint_ghost`] shows where the card will land. A card put down over a wall stacks in it (notes and
-//! boards); elsewhere its top-left corner lands on the grid while the board snaps.
+//! dragged), [`paint_ghost`] shows where the card will land, with the hint pill "Click to place · Esc to cancel"
+//! (kit D-05); it does the same for an item kind armed from the toolbar (`toolbar::armed_entry`). A card put down
+//! over a wall stacks in it (notes and boards); elsewhere its top-left corner lands on the grid while the board
+//! snaps.
 
 use super::Field;
 use super::drag::Drag;
@@ -14,9 +16,10 @@ use super::overlays::PEN_CLOSE_DISTANCE;
 use super::paint::{CARD_RADIUS, WALL_RADIUS, radius};
 use super::snap;
 use crate::app::FrankApp;
+use crate::icons::{self, Icon};
 use crate::theme;
 use crate::tool::{DraggedTool, Tool};
-use eframe::egui::{self, Painter, Pos2, Rect, Stroke, StrokeKind};
+use eframe::egui::{self, CornerRadius, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2, pos2, vec2};
 use fc_core::place::{Direction, PlaceCommand, PlaceNext};
 use fc_core::workspace::BOARD_CARD_SIZE;
 use fc_core::{BoardKind, Command, Id, Item, ItemKind, PathPoint, V2, command, v2, wall};
@@ -28,10 +31,21 @@ const LABEL_SIZE: V2 = V2 { x: 60.0, y: 30.0 };
 const LABEL_FONT: f32 = 24.0;
 /// A shape put down with a click (or a shape drag shorter than a few units) gets this size (world units).
 pub const CLICKED_SHAPE_SIZE: f32 = 120.0;
-// ponytail: the ghost's look (accent tint at 6 %, accent outline at 60 %) is my choice; v3 has no ghost state.
+// ponytail: the ghost's look (accent tint at 6 %, accent outline at 60 %) is my choice; the kit's D-05 ghost is the
+// card itself at half opacity, which needs each card to paint a preview.
 /// Fill and outline strength of the ghost preview.
 const GHOST_FILL_ALPHA: f32 = 0.06;
 const GHOST_STROKE_ALPHA: f32 = 0.6;
+// ponytail: an armed item kind has no size until its command runs, so its ghost is a card of this size with the
+// kind's icon. Give `AddEntry` a size if a kind lands far from its ghost.
+/// The ghost of an item kind armed from the toolbar (world units), and its icon's size on screen.
+const ENTRY_GHOST_SIZE: V2 = V2 { x: 240.0, y: 160.0 };
+const ENTRY_GHOST_ICON: f32 = 24.0;
+/// The hint pill under the ghost: its text, height, padding left and right, and gap below the ghost (screen points).
+const PLACE_HINT: &str = "Click to place · Esc to cancel";
+const HINT_PILL_HEIGHT: f32 = 24.0;
+const HINT_PILL_PADDING_X: f32 = 8.0;
+const HINT_PILL_GAP: f32 = 8.0;
 
 /// The text items a click creates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,17 +106,28 @@ fn placed_center(app: &FrankApp, point: V2, size: V2) -> V2 {
     snap::snap_point(app, point - half) + half
 }
 
-/// The ghost of the card the pointer would put down (DR4.1.2): while a card tool is active and no drag runs, or
-/// while a tool button is dragged from the toolbar. `hover` is the pointer on screen.
+/// The ghost of the card the pointer would put down (DR4.1.2, kit D-05) and the hint pill under it: while a card
+/// tool is active and no drag runs, while a tool button is dragged from the toolbar, or while an item kind armed
+/// from the toolbar waits for its click. `hover` is the pointer on screen.
 pub fn paint_ghost(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, hover: Pos2) {
     if !rect.contains(hover) {
         return;
     }
     let dragged = egui::DragAndDrop::payload::<DraggedTool>(ui.ctx()).map(|dragged| dragged.0);
     let is_idle = matches!(app.canvas.drag, Drag::None) && app.canvas.editing.is_none();
+    let is_over_canvas = super::pointer::is_over_canvas(ui.ctx(), rect, hover);
+    if dragged.is_none()
+        && is_idle
+        && is_over_canvas
+        && let Some(entry) = crate::toolbar::armed_entry(ui.ctx())
+    {
+        let ghost = paint_entry_ghost(app, painter, rect, hover, entry.icon);
+        paint_place_hint(painter, rect, ghost);
+        return;
+    }
     let tool = match dragged {
         Some(tool) => tool,
-        None if is_idle && super::pointer::is_over_canvas(ui.ctx(), rect, hover) => app.tool,
+        None if is_idle && is_over_canvas => app.tool,
         None => return,
     };
     let Some(size) = placed_size(tool) else { return };
@@ -128,6 +153,37 @@ pub fn paint_ghost(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect,
             painter.rect(ghost, radius(CARD_RADIUS * cam.zoom), fill, stroke, StrokeKind::Inside);
         }
     }
+    // A button dragged from the toolbar drops on release; only a click needs the hint.
+    if dragged.is_none() {
+        paint_place_hint(painter, rect, ghost);
+    }
+}
+
+/// The ghost of an armed item kind: a card centred on the pointer with the kind's icon. Returns it on screen.
+fn paint_entry_ghost(app: &FrankApp, painter: &Painter, rect: Rect, hover: Pos2, icon: Icon) -> Rect {
+    let size = egui::vec2(ENTRY_GHOST_SIZE.x, ENTRY_GHOST_SIZE.y) * app.canvas.cam.zoom;
+    let ghost = Rect::from_center_size(hover, size);
+    let fill = theme::accent().gamma_multiply(GHOST_FILL_ALPHA);
+    let stroke = Stroke::new(1.0, theme::accent().gamma_multiply(GHOST_STROKE_ALPHA));
+    let corner = radius(CARD_RADIUS * app.canvas.cam.zoom);
+    painter.with_clip_rect(rect).rect(ghost, corner, fill, stroke, StrokeKind::Inside);
+    let icon_rect = Rect::from_center_size(ghost.center(), Vec2::splat(ENTRY_GHOST_ICON));
+    icons::paint(painter, icon_rect, icon, theme::accent().gamma_multiply(GHOST_STROKE_ALPHA));
+    ghost
+}
+
+/// The dark "Click to place · Esc to cancel" pill under the ghost's bottom-left corner, kept inside the canvas.
+fn paint_place_hint(painter: &Painter, canvas: Rect, ghost: Rect) {
+    // The tooltip fill is dark in both themes, so the text on it is the white of text on the accent.
+    let text_color = theme::palette().text_on_accent;
+    let galley = painter.layout_no_wrap(PLACE_HINT.to_owned(), theme::regular(theme::UI_SM), text_color);
+    let size = vec2(galley.size().x + 2.0 * HINT_PILL_PADDING_X, HINT_PILL_HEIGHT);
+    let below = pos2(ghost.left(), ghost.bottom() + HINT_PILL_GAP);
+    let max = canvas.max - size;
+    let min = pos2(below.x.clamp(canvas.left(), max.x.max(canvas.left())), below.y.min(max.y));
+    let pill = Rect::from_min_size(min, size).round();
+    painter.rect_filled(pill, CornerRadius::same((HINT_PILL_HEIGHT / 2.0) as u8), theme::bg_tooltip());
+    painter.galley(pill.center() - galley.size() / 2.0, galley, text_color);
 }
 
 /// Adds a text item centred at `point` and starts editing it. A note over a wall is stacked in it there.

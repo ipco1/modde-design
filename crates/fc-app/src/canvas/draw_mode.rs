@@ -1,16 +1,19 @@
-//! Draw mode (DR5.17): the Draw tool (D) turns the canvas into a drawing surface with its own bar at the top:
-//! pencil, highlighter (translucent, under the pencil), an eraser for whole strokes, one for the touched part,
-//! and select; ink colour and width, the ink effect (the pen thins as it speeds up), hide/show drawings, Discard
-//! and Done. Shift while drawing makes a straight line.
+//! Draw mode (DR5.17, kit screen D-08): the Draw tool (D) dims the board and turns it into a drawing surface.
+//! The draw bar (`Toolbar/DraftDrawing`) takes the floating toolbar's place at the bottom: pencil, highlighter
+//! (translucent, under the pencil), an eraser for whole strokes, one for the touched part, and select; ink colour
+//! and width, the ink effect (the pen thins as it speeds up), the magnet, hide/show drawings, undo, Discard and
+//! Save. A pill at the top says how to leave. Shift while drawing makes a straight line.
 //!
 //! - **Session.** Entering draw mode closes the open undo step, and nothing is committed until draw mode ends,
 //!   so everything drawn in one session is one undo step (`FrankApp::at_rest` waits while a session is open).
-//!   Done (or Esc, or another tool) keeps it; Discard undoes it.
+//!   Save (or Esc, or another tool) keeps it; Discard undoes it. The bar's undo takes back the session's strokes
+//!   one at a time, newest first, with `drawing_strokes_erase`; an eraser stroke can't be taken back that way.
 //! - **Where a stroke goes.** A stroke joins the drawing it lands near on the same card, or the sketch it
 //!   starts in (`fc_core::kinds::drawing::magnet::group_target`); otherwise it starts a new drawing, stuck to
-//!   the card under it (the magnet). Double-clicking a drawing or a sketch opens draw mode on it, and every
-//!   stroke of that session goes into it.
-//! - Every change is a command (`item_create`, `drawing_stroke_add`, `drawing_erase`, `drawing_update`).
+//!   the card under it while the magnet is on. Double-clicking a drawing or a sketch opens draw mode on it, and
+//!   every stroke of that session goes into it.
+//! - Every change is a command (`item_create`, `drawing_stroke_add`, `drawing_strokes_erase`, `drawing_erase`,
+//!   `drawing_update`).
 //!
 //! The canvas calls [`handle`] before its own pointer handling, [`paint`] after the overlays, and [`bar`] last.
 
@@ -21,9 +24,15 @@ use crate::app::FrankApp;
 use crate::icons::{self, Icon};
 use crate::theme;
 use crate::tool::Tool;
-use eframe::egui::{self, Align2, CursorIcon, Order, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2, pos2};
+use crate::widgets::{self, ButtonKind, ButtonSize, IconButtonSize};
+use eframe::egui::{
+    self, Align2, CornerRadius, CursorIcon, Margin, Order, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2, pos2,
+    vec2,
+};
 use fc_core::kinds::drawing::erase::{self, EraseMode};
-use fc_core::kinds::drawing::{DrawingErase, DrawingStrokeAdd, DrawingUpdate, MAX_POINTS_PER_DRAWING, magnet};
+use fc_core::kinds::drawing::{
+    DrawingErase, DrawingStrokeAdd, DrawingStrokesErase, DrawingUpdate, MAX_POINTS_PER_DRAWING, magnet,
+};
 use fc_core::kinds::{Drawing, DrawingCommand, Stroke as InkStroke, StrokePoint, StrokeTool};
 use fc_core::{Aabb, BoardId, Command, Id, ItemKind, Outcome, Rgba, V2, command, v2};
 use std::ops::ControlFlow;
@@ -45,27 +54,41 @@ const INK_FAST_SPEED: f32 = 2_500.0;
 const MIN_INK_PRESSURE: f32 = 0.25;
 /// Share of the new pressure each point takes (the rest is the previous point's), so the width changes smoothly.
 const INK_SMOOTHING: f32 = 0.35;
-/// The bar's distance from the top of the canvas, its icon size, and its swatch size (screen points).
-const BAR_TOP: f32 = 12.0;
-const BAR_ICON: f32 = 20.0;
-const SWATCH_SIDE: f32 = 20.0;
-/// Width dots of the bar: the dot for the thinnest choice and the step between choices (screen points).
-const WIDTH_DOT_MIN: f32 = 3.0;
-const WIDTH_DOT_STEP: f32 = 2.5;
-// ponytail: an invented ink set (content colours, not chrome); swap for the owner's pick when there is one.
-const INKS: [Rgba; 8] = [
+/// The draw bar's distance from the canvas bottom (the floating toolbar's), its padding and the gap between its
+/// buttons (screen points, kit `Toolbar/DraftDrawing`).
+const BAR_EDGE: f32 = 16.0;
+const BAR_PADDING: i8 = 8;
+const BAR_GAP: f32 = 4.0;
+/// Height of the bar's group dividers.
+const DIVIDER_HEIGHT: f32 = 20.0;
+/// An ink swatch: its slot width and the swatch's diameter; the selected one gets an accent ring around it.
+const SWATCH_SLOT: f32 = 22.0;
+const SWATCH_DIAMETER: f32 = 20.0;
+const SWATCH_RING_GAP: f32 = 2.0;
+/// Width dots of the bar: the dot's radius for the thinnest choice and the step between choices (screen points).
+const WIDTH_DOT_MIN: f32 = 2.0;
+const WIDTH_DOT_STEP: f32 = 1.25;
+/// How much of the canvas colour is laid over the board in draw mode, so the ink stands out (kit D-08).
+const BOARD_DIM: f32 = 0.6;
+/// The "Draw mode" pill at the top: distance from the canvas top, height, padding left and right.
+const PILL_TOP: f32 = 16.0;
+const PILL_HEIGHT: f32 = 32.0;
+const PILL_PADDING_X: f32 = 16.0;
+const PILL_ICON_GAP: f32 = 8.0;
+const PILL_TEXT: &str = "Draw mode · Esc to exit";
+/// Inks of the bar (content colours, not chrome): the kit's five (black, red, blue, green, orange), then yellow.
+// ponytail: yellow is not in the kit's bar; it stays as the highlighter's default ink.
+const INKS: [Rgba; 6] = [
     Rgba::rgb(0x18, 0x18, 0x1B),
     Rgba::rgb(0xDC, 0x26, 0x26),
+    Rgba::rgb(0x25, 0x63, 0xEB),
+    Rgba::rgb(0x16, 0xA3, 0x4A),
     Rgba::rgb(0xEA, 0x58, 0x0C),
     Rgba::rgb(0xFA, 0xCC, 0x15),
-    Rgba::rgb(0x16, 0xA3, 0x4A),
-    Rgba::rgb(0x25, 0x63, 0xEB),
-    Rgba::rgb(0x93, 0x33, 0xEA),
-    Rgba::rgb(0xFF, 0xFF, 0xFF),
 ];
 /// Default inks: black for the pencil, yellow for the highlighter.
 const PENCIL_INK: usize = 0;
-const HIGHLIGHTER_INK: usize = 3;
+const HIGHLIGHTER_INK: usize = 5;
 
 /// What the pointer does in draw mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,7 +112,7 @@ struct DrawToolInfo {
 
 const DRAW_TOOLS: [DrawToolInfo; 5] = [
     DrawToolInfo { tool: DrawTool::Pencil, icon: Icon::PencilSimple, name: "Pencil" },
-    DrawToolInfo { tool: DrawTool::Highlighter, icon: Icon::Highlighter, name: "Highlighter" },
+    DrawToolInfo { tool: DrawTool::Highlighter, icon: Icon::HighlighterCircle, name: "Highlighter" },
     DrawToolInfo { tool: DrawTool::StrokeEraser, icon: Icon::Eraser, name: "Eraser: whole strokes" },
     DrawToolInfo { tool: DrawTool::PartEraser, icon: Icon::Scissors, name: "Eraser: only what it touches" },
     DrawToolInfo { tool: DrawTool::Select, icon: Icon::Cursor, name: "Select" },
@@ -108,6 +131,8 @@ pub struct DrawState {
     pencil: PenSettings,
     highlighter: PenSettings,
     has_ink_effect: bool,
+    /// Whether a new drawing sticks to the card under it (the bar's magnet).
+    has_magnet: bool,
     session: Option<Session>,
     stroke: Option<StrokeInProgress>,
     /// Where the eraser was last frame (world units), while it is pressed.
@@ -121,6 +146,7 @@ impl Default for DrawState {
             pencil: PenSettings { color: INKS[PENCIL_INK], width: PENCIL_WIDTHS[1] },
             highlighter: PenSettings { color: INKS[HIGHLIGHTER_INK], width: HIGHLIGHTER_WIDTHS[1] },
             has_ink_effect: true,
+            has_magnet: true,
             session: None,
             stroke: None,
             eraser_last: None,
@@ -164,6 +190,9 @@ struct Session {
     target: Option<Id>,
     /// Whether a command of this session changed the board (Discard only undoes when it did).
     has_changes: bool,
+    /// The strokes this session added, oldest first, as (drawing, stroke index): what the bar's undo takes back.
+    /// Emptied by an eraser, which can move the indices.
+    added_strokes: Vec<(Id, usize)>,
 }
 
 /// The stroke being drawn, in world units.
@@ -233,7 +262,8 @@ fn sync_session(app: &mut FrankApp) {
 fn begin_session(app: &mut FrankApp, target: Option<Id>) {
     // Close what came before, so the session is an undo step of its own.
     app.commit_history();
-    app.canvas.draw.session = Some(Session { board: app.current, target, has_changes: false });
+    let session = Session { board: app.current, target, has_changes: false, added_strokes: Vec::new() };
+    app.canvas.draw.session = Some(session);
 }
 
 fn end_session(app: &mut FrankApp) {
@@ -283,7 +313,8 @@ fn add_point(app: &mut FrankApp, screen: Pos2, rect: Rect, time_secs: f64) {
     let has_ink_effect = draw.has_ink_effect && draw.tool == DrawTool::Pencil;
     let Some(stroke) = &mut draw.stroke else {
         let first = StrokePoint { x: world.x, y: world.y, pressure: 1.0 };
-        let stroke = StrokeInProgress { points: vec![first], last_screen: screen, last_time_secs: time_secs, pressure: 1.0 };
+        let stroke =
+            StrokeInProgress { points: vec![first], last_screen: screen, last_time_secs: time_secs, pressure: 1.0 };
         draw.stroke = Some(stroke);
         return;
     };
@@ -326,7 +357,23 @@ fn finish_stroke(app: &mut FrankApp, is_straight: bool) {
     let stroke = InkStroke { points, tool, color: pen.color, width: pen.width };
     let Some(item) = target_drawing(app, first, bounds, stroke.points.len()) else { return };
     let add = DrawingStrokeAdd { board: app.current, item, stroke };
-    dispatch(app, Command::Drawing(DrawingCommand::StrokeAdd(add)));
+    let Some(outcome) = dispatch(app, Command::Drawing(DrawingCommand::StrokeAdd(add))) else { return };
+    let added = outcome.parts.first().and_then(|index| usize::try_from(*index).ok());
+    if let (Some(index), Some(session)) = (added, &mut app.canvas.draw.session) {
+        session.added_strokes.push((item, index));
+    }
+}
+
+/// The bar's undo: takes back the newest stroke of the session. A drawing left without strokes goes with it.
+fn undo_stroke(app: &mut FrankApp) {
+    let Some(session) = &mut app.canvas.draw.session else { return };
+    let Some((item, index)) = session.added_strokes.pop() else { return };
+    let erase = DrawingStrokesErase { board: app.current, item, strokes: vec![index] };
+    dispatch(app, Command::Drawing(DrawingCommand::StrokesErase(erase)));
+}
+
+fn can_undo_stroke(app: &FrankApp) -> bool {
+    app.canvas.draw.session.as_ref().is_some_and(|session| !session.added_strokes.is_empty())
 }
 
 fn stroke_bounds(points: &[StrokePoint], width: f32) -> Aabb {
@@ -356,7 +403,7 @@ fn target_drawing(app: &mut FrankApp, start: V2, bounds: Aabb, points: usize) ->
         return Some(nearby);
     }
     let center = (bounds.min + bounds.max) * 0.5;
-    let card = magnet::card_under(&app.doc, center, None);
+    let card = if app.canvas.draw.has_magnet { magnet::card_under(&app.doc, center, None) } else { None };
     let create = command::ItemCreate {
         board: app.current,
         kind: ItemKind::Drawing(Drawing { attached_to: card, ..Default::default() }),
@@ -394,6 +441,11 @@ fn erase_at(app: &mut FrankApp, screen: Pos2, rect: Rect) {
         .map(|item| item.id)
         .collect();
     let board = app.current;
+    if !touched.is_empty()
+        && let Some(session) = &mut app.canvas.draw.session
+    {
+        session.added_strokes.clear();
+    }
     for item in touched {
         let erase = DrawingErase { board, item, path: path.clone(), radius, mode };
         dispatch(app, Command::Drawing(DrawingCommand::Erase(erase)));
@@ -425,11 +477,14 @@ fn are_drawings_hidden(app: &FrankApp) -> bool {
     drawings.peek().is_some() && drawings.all(|item| item.is_hidden)
 }
 
-/// Paints the stroke in progress, the eraser under the pointer, and an outline on the drawing being edited.
+/// Dims the board, paints the drawings near the view again on top of the dim, then the stroke in progress, the
+/// eraser under the pointer, and an outline on the drawing being edited.
 pub fn paint(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
     if app.tool != Tool::Draw {
         return;
     }
+    painter.rect_filled(rect, 0.0, theme::bg_canvas().gamma_multiply(BOARD_DIM));
+    paint_drawings_over_dim(app, painter, rect);
     let cam = app.canvas.cam;
     let draw = &app.canvas.draw;
     if let Some(target) = draw.session.as_ref().and_then(|session| session.target)
@@ -456,85 +511,197 @@ pub fn paint(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
     }
 }
 
-/// The draw bar at the top of the canvas, while the Draw tool is on.
+/// The ink of every shown drawing near the view, so it stays at full strength over the dimmed board. A sketch's
+/// ink is cut off at its frame, as its card does. Only the items near the view are visited (the board index);
+/// while the index is stale this frame, the ink stays dimmed.
+fn paint_drawings_over_dim(app: &FrankApp, painter: &Painter, rect: Rect) {
+    let Some(near_view) = super::items_near_view(app) else { return };
+    let cam = app.canvas.cam;
+    for index in near_view {
+        let Some(item) = app.doc.items.get(index) else { continue };
+        let ItemKind::Drawing(drawing) = &item.kind else { continue };
+        if item.is_hidden {
+            continue;
+        }
+        let transform = app.doc.transform_at(item, app.time);
+        let geo = super::paint::Geo::new(&cam, rect, &transform);
+        let clipped;
+        let ink_painter = if drawing.has_frame {
+            clipped = painter.with_clip_rect(geo.full().intersect(rect));
+            &clipped
+        } else {
+            painter
+        };
+        // Highlighter first, so pencil ink stays on top of it (as the drawing card paints them).
+        for tool in [StrokeTool::Highlighter, StrokeTool::Pencil] {
+            for stroke in drawing.strokes.iter().filter(|stroke| stroke.tool == tool) {
+                let points: Vec<InkPoint> = stroke
+                    .points
+                    .iter()
+                    .map(|point| InkPoint {
+                        pos: cam.to_screen(rect, transform.local_to_world(point.pos())),
+                        pressure: point.pressure,
+                    })
+                    .collect();
+                let color = theme::color(stroke.color, geo.opacity);
+                ink::paint_stroke(ink_painter, &points, stroke.width * geo.scale, color, tool);
+            }
+        }
+    }
+}
+
+/// While the Draw tool is on: the draw bar at the bottom of the canvas, where the floating toolbar sits (the
+/// toolbar steps aside, `toolbar::show`), and the "Draw mode" pill at the top.
 pub fn bar(app: &mut FrankApp, ui: &egui::Ui) {
     if app.tool != Tool::Draw {
         return;
     }
     let rect = app.canvas.rect;
+    mode_pill(ui.ctx(), rect);
+    let frame = theme::island_frame().inner_margin(Margin::same(BAR_PADDING)).outer_margin(Margin::ZERO);
     egui::Area::new(egui::Id::unique("fc-draw-bar"))
         .order(Order::Foreground)
-        .fixed_pos(pos2(rect.center().x, rect.top() + BAR_TOP))
-        .pivot(Align2::CENTER_TOP)
+        .fixed_pos(pos2(rect.center().x, rect.bottom() - BAR_EDGE).round())
+        .pivot(Align2::CENTER_BOTTOM)
+        .constrain(false)
         .show(ui.ctx(), |ui| {
-            theme::island_frame().show(ui, |ui| {
-                ui.horizontal(|ui| bar_contents(app, ui));
+            frame.show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = BAR_GAP;
+                    bar_contents(app, ui);
+                });
             });
         });
 }
 
+/// The dark pill at the top of the canvas: "Draw mode · Esc to exit". Not interactive.
+fn mode_pill(ctx: &egui::Context, canvas: Rect) {
+    let layer = egui::LayerId::new(Order::Foreground, egui::Id::unique("fc-draw-pill"));
+    let painter = ctx.layer_painter(layer).with_clip_rect(canvas);
+    // The tooltip fill in both themes, so the text on it is white.
+    let text_color = theme::palette().text_on_accent;
+    let galley = painter.layout_no_wrap(PILL_TEXT.to_owned(), theme::medium(theme::UI_MD), text_color);
+    let width = PILL_PADDING_X * 2.0 + theme::ICON_SIZE + PILL_ICON_GAP + galley.size().x;
+    let pill_center = pos2(canvas.center().x, canvas.top() + PILL_TOP + PILL_HEIGHT * 0.5);
+    let pill = Rect::from_center_size(pill_center, vec2(width, PILL_HEIGHT)).round();
+    painter.rect_filled(pill, CornerRadius::same((PILL_HEIGHT * 0.5) as u8), theme::bg_tooltip());
+    let icon_center = pos2(pill.left() + PILL_PADDING_X + theme::ICON_SIZE * 0.5, pill.center().y);
+    let icon_rect = Rect::from_center_size(icon_center, Vec2::splat(theme::ICON_SIZE));
+    icons::paint(&painter, icon_rect, Icon::Scribble, text_color);
+    let text_left = icon_center.x + theme::ICON_SIZE * 0.5 + PILL_ICON_GAP;
+    painter.galley(pos2(text_left, pill.center().y - galley.size().y * 0.5), galley, text_color);
+}
+
+/// The bar, left to right: draw tools | inks | widths, ink effect | magnet, hide drawings | undo | Discard, Save.
 fn bar_contents(app: &mut FrankApp, ui: &mut egui::Ui) {
     for info in &DRAW_TOOLS {
         let is_current = app.canvas.draw.tool == info.tool;
-        if icons::icon_button(ui, info.icon, BAR_ICON, is_current).on_hover_text(info.name).clicked() {
+        if widgets::tool_button(ui, info.icon, is_current, false).on_hover_text(info.name).clicked() {
             finish_stroke(app, false);
             app.canvas.draw.set_tool(info.tool);
         }
     }
-    if app.canvas.draw.pen().is_some() {
-        ui.separator();
-        pen_controls(app, ui);
+    widgets::vertical_separator(ui, DIVIDER_HEIGHT);
+    // The pen controls stay in place, greyed out, while an eraser or select is on, so the bar keeps its width.
+    let has_pen = app.canvas.draw.pen().is_some();
+    ui.add_enabled_ui(has_pen, |ui| ink_swatches(app, ui));
+    widgets::vertical_separator(ui, DIVIDER_HEIGHT);
+    ui.add_enabled_ui(has_pen, |ui| pen_widths(app, ui));
+    let is_pencil = app.canvas.draw.tool == DrawTool::Pencil;
+    ui.add_enabled_ui(is_pencil, |ui| {
+        let draw = &mut app.canvas.draw;
+        let tip = "Ink effect: the line thins as you draw faster";
+        if widgets::icon_button(ui, Icon::PenNib, IconButtonSize::Large, draw.has_ink_effect, tip).clicked() {
+            draw.has_ink_effect = !draw.has_ink_effect;
+        }
+    });
+    widgets::vertical_separator(ui, DIVIDER_HEIGHT);
+    let draw = &mut app.canvas.draw;
+    let magnet_tip = if draw.has_magnet {
+        "Magnet on: a new drawing sticks to the card under it"
+    } else {
+        "Magnet off: new drawings stay free"
+    };
+    if widgets::icon_button(ui, Icon::Magnet, IconButtonSize::Large, draw.has_magnet, magnet_tip).clicked() {
+        draw.has_magnet = !draw.has_magnet;
     }
-    ui.separator();
-    let hide_icon = if are_drawings_hidden(app) { Icon::Eye } else { Icon::EyeSlash };
-    let hide_name = if are_drawings_hidden(app) { "Show drawings" } else { "Hide drawings" };
-    if icons::icon_button(ui, hide_icon, BAR_ICON, false).on_hover_text(hide_name).clicked() {
+    let are_hidden = are_drawings_hidden(app);
+    let hide_icon = if are_hidden { Icon::Eye } else { Icon::EyeSlash };
+    let hide_name = if are_hidden { "Show drawings" } else { "Hide drawings" };
+    if widgets::icon_button(ui, hide_icon, IconButtonSize::Large, false, hide_name).clicked() {
         toggle_drawings_hidden(app);
     }
-    if icons::icon_button(ui, Icon::X, BAR_ICON, false).on_hover_text("Discard this session's drawing").clicked() {
+    widgets::vertical_separator(ui, DIVIDER_HEIGHT);
+    let can_undo = can_undo_stroke(app);
+    ui.add_enabled_ui(can_undo, |ui| {
+        let tip = "Undo the last stroke";
+        if widgets::icon_button(ui, Icon::ArrowUUpLeft, IconButtonSize::Large, false, tip).clicked() {
+            undo_stroke(app);
+        }
+    });
+    widgets::vertical_separator(ui, DIVIDER_HEIGHT);
+    let discard_tip = "Leave draw mode and drop everything drawn since you entered it";
+    let discard_button = widgets::button(ui, ButtonKind::Secondary, ButtonSize::Medium, None, "Discard");
+    if discard_button.on_hover_text(discard_tip).clicked() {
         discard(app);
         return;
     }
-    if icons::icon_button(ui, Icon::Check, BAR_ICON, false).on_hover_text("Done (Esc)").clicked() {
+    let save_tip = "Keep the drawing and leave draw mode (Esc)";
+    let save_button = widgets::button(ui, ButtonKind::Primary, ButtonSize::Medium, None, "Save");
+    if save_button.on_hover_text(save_tip).clicked() {
         app.set_tool(Tool::Select);
     }
 }
 
-/// Ink colours, widths and the ink effect of the current pen.
-fn pen_controls(app: &mut FrankApp, ui: &mut egui::Ui) {
-    let is_pencil = app.canvas.draw.tool == DrawTool::Pencil;
-    let widths = if is_pencil { PENCIL_WIDTHS } else { HIGHLIGHTER_WIDTHS };
-    let Some(pen) = app.canvas.draw.pen_mut() else { return };
-    for ink in INKS {
-        let (rect, response) = ui.allocate_exact_size(Vec2::splat(SWATCH_SIDE), Sense::click());
-        let swatch_radius = SWATCH_SIDE * 0.5 - 2.0;
-        ui.painter().circle(rect.center(), swatch_radius, theme::color(ink, 1.0), Stroke::new(1.0, theme::border_strong()));
-        if pen.color == ink {
-            ui.painter().circle_stroke(rect.center(), SWATCH_SIDE * 0.5, Stroke::new(2.0, theme::accent()));
+/// The current pen's ink colours. Greyed out when the `Ui` is disabled (no pen on).
+fn ink_swatches(app: &mut FrankApp, ui: &mut egui::Ui) {
+    let Some(pen) = app.canvas.draw.pen_mut() else {
+        // No pen: the same swatches, inert, so the bar keeps its width.
+        for ink in INKS {
+            paint_swatch(ui, ink, false);
         }
-        if response.clicked() {
+        return;
+    };
+    for ink in INKS {
+        if paint_swatch(ui, ink, pen.color == ink).clicked() {
             pen.color = ink;
         }
     }
-    ui.separator();
-    for (index, width) in widths.into_iter().enumerate() {
-        let (rect, response) = ui.allocate_exact_size(Vec2::splat(SWATCH_SIDE + 4.0), Sense::click());
-        let is_current = pen.width == width;
-        if is_current || response.hovered() {
-            let fill = if is_current { theme::bg_pressed() } else { theme::bg_hover() };
-            ui.painter().rect_filled(rect, 6.0, fill);
-        }
-        let dot = WIDTH_DOT_MIN + WIDTH_DOT_STEP * index as f32;
-        ui.painter().circle_filled(rect.center(), dot, theme::text_primary());
-        if response.on_hover_text(format!("{width} wide")).clicked() {
-            pen.width = width;
-        }
+}
+
+fn paint_swatch(ui: &mut egui::Ui, ink: Rgba, is_current: bool) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(SWATCH_SLOT, theme::TOOL_BUTTON_SIZE), Sense::click());
+    let opacity = if ui.is_enabled() { 1.0 } else { 0.4 };
+    let radius = SWATCH_DIAMETER * 0.5;
+    let border = Stroke::new(1.0, theme::border_strong().gamma_multiply(opacity));
+    ui.painter().circle(rect.center(), radius, theme::color(ink, opacity), border);
+    if is_current && ui.is_enabled() {
+        let ring = Stroke::new(2.0, theme::accent());
+        ui.painter().circle_stroke(rect.center(), radius + SWATCH_RING_GAP, ring);
     }
-    if is_pencil {
-        let draw = &mut app.canvas.draw;
-        let toggle = ui.selectable_label(draw.has_ink_effect, "Ink");
-        if toggle.on_hover_text("Ink effect: the line thins as you draw faster").clicked() {
-            draw.has_ink_effect = !draw.has_ink_effect;
+    response
+}
+
+/// The current pen's widths, as dots of growing size.
+fn pen_widths(app: &mut FrankApp, ui: &mut egui::Ui) {
+    let is_highlighter = app.canvas.draw.tool == DrawTool::Highlighter;
+    let widths = if is_highlighter { HIGHLIGHTER_WIDTHS } else { PENCIL_WIDTHS };
+    let current = app.canvas.draw.pen().map(|(_, pen)| pen.width);
+    for (index, width) in widths.into_iter().enumerate() {
+        let (rect, response) = ui.allocate_exact_size(Vec2::splat(theme::TOOL_BUTTON_SIZE), Sense::click());
+        let is_current = current == Some(width);
+        let is_hovered = response.hovered() && ui.is_enabled();
+        if is_current || is_hovered {
+            let fill = if is_current { theme::bg_pressed() } else { theme::bg_hover() };
+            ui.painter().rect_filled(rect, theme::RADIUS_MD, fill);
+        }
+        let dot_color = if ui.is_enabled() { theme::icon_default() } else { theme::icon_disabled() };
+        let dot = WIDTH_DOT_MIN + WIDTH_DOT_STEP * index as f32;
+        ui.painter().circle_filled(rect.center(), dot, dot_color);
+        if response.on_hover_text(format!("{width} wide")).clicked()
+            && let Some(pen) = app.canvas.draw.pen_mut()
+        {
+            pen.width = width;
         }
     }
 }

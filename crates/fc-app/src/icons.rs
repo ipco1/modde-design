@@ -157,6 +157,12 @@ pub enum Icon {
     Diamond,
     BracketsCurly,
     HighlighterCircle,
+    // toolbar
+    TextH,
+    LineSegment,
+    CornersOut,
+    Magnet,
+    ArrowUUpLeft,
 }
 
 macro_rules! icon_table {
@@ -317,6 +323,12 @@ icon_table! {
     Diamond => "diamond",
     BracketsCurly => "brackets-curly",
     HighlighterCircle => "highlighter-circle",
+    // toolbar
+    TextH => "text-h",
+    LineSegment => "line-segment",
+    CornersOut => "corners-out",
+    Magnet => "magnet",
+    ArrowUUpLeft => "arrow-u-up-left",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).
