@@ -85,6 +85,7 @@ const ALL_TOOLS: &[&str] = &[
     // Design: frames, layers, SVG export.
     "frame_update", "layer_hide", "layer_move", "export_svg",
     "text_typography", "layout_set", "layout_remove", "layout_child", "layout_wrap",
+    "ruler_guide_add", "ruler_guide_move", "ruler_guide_remove",
 ];
 
 struct T {

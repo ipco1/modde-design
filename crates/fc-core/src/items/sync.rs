@@ -206,6 +206,7 @@ fn changes_content(cmd: &Command) -> bool {
         C::ProjectCreate(_)
         | C::Layer(_)
         | C::Layout(_)
+        | C::RulerGuide(_)
         | C::Template(_)
         | C::BoardCreate(_)
         | C::BoardRename(_)

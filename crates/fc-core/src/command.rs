@@ -117,6 +117,7 @@ pub enum Command {
     Layer(crate::layers::LayerCommand),
     TextTypography(crate::typography::TextTypography),
     Layout(crate::auto_layout::LayoutCommand),
+    RulerGuide(crate::ruler_guides::RulerGuideCommand),
 }
 
 // ------------------------------------------------------------------ boards
@@ -583,6 +584,7 @@ impl Command {
             Layer(c) => c.board(),
             TextTypography(c) => c.board,
             Layout(c) => c.board(),
+            RulerGuide(c) => c.board(),
         })
     }
 
@@ -626,6 +628,7 @@ impl Command {
             Layer(c) => c.items().to_vec(),
             TextTypography(c) => vec![c.item],
             Layout(c) => c.items(),
+            RulerGuide(_) => Vec::new(),
             ProjectCreate(_) | BoardCreate(_) | BoardRename(_) | BoardDelete(_) | BoardMove(_) | ItemCreate(_)
             | PathCreate(_) | ItemsDuplicate(_) | ItemsDelete(_) | ItemsReorder(_) | LinkCreate(_) | LinkUpdate(_)
             | LinkDelete(_) | Project(_) | Board(_) | LineCreate(_) | LinkStyle(_) | ImageStackCreate(_)
@@ -680,6 +683,7 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
         C::Task(task) => crate::tasks::apply(ws, task, stamp),
         C::Template(template) => crate::templates::command::apply(ws, template, stamp),
         C::Guide(guide) => kinds::guide::apply(ws, guide),
+        C::RulerGuide(guide) => crate::ruler_guides::apply(ws, guide),
         C::BoardCreate(c) => board_create(ws, c),
         C::BoardRename(c) => {
             board(ws, c.board)?;
@@ -1007,7 +1011,8 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
         | C::Trash(_)
         | C::Task(_)
         | C::Template(_)
-        | C::Guide(_) => {
+        | C::Guide(_)
+        | C::RulerGuide(_) => {
             unreachable!("workspace-level command")
         }
     }

@@ -1,5 +1,5 @@
-//! Design's text settings and auto layout over MCP: `text_typography`, `layout_set`, `layout_child`,
-//! `layout_wrap` and `layout_remove`, checked in the saved workspace.
+//! Design's text settings, auto layout and ruler guides over MCP: `text_typography`, `layout_set`, `layout_child`,
+//! `layout_wrap`, `layout_remove` and `ruler_guide_*`, checked in the saved workspace.
 
 mod common;
 
@@ -67,4 +67,19 @@ fn layout_wrap_then_layout_set_and_layout_child_lay_out_the_frame() {
     session.ok("layout_remove", json!({ "board": space, "item": frame }));
     let error = session.fail("layout_set", json!({ "board": space, "item": left }));
     assert!(error.contains("frames"), "{error}");
+}
+
+#[test]
+fn ruler_guides_are_added_moved_and_removed_on_the_saved_board() {
+    let mut session = Session::new();
+    let space = design_space(&mut session);
+    let added = session.ok("ruler_guide_add", json!({ "board": space, "axis": "vertical", "at": 120.0 }));
+    let guide = added["parts"][0].as_u64().unwrap();
+    session.ok("ruler_guide_move", json!({ "board": space, "guide": guide, "at": 64.0 }));
+    let saved = fc_core::project::load(session.root()).unwrap().unwrap();
+    let guides = &saved.board(space).unwrap().settings.guides;
+    assert_eq!((guides.len(), guides[0].at), (1, 64.0));
+    session.ok("ruler_guide_remove", json!({ "board": space, "guide": guide }));
+    let error = session.fail("ruler_guide_remove", json!({ "board": space, "guide": guide }));
+    assert!(error.contains("does not exist"), "{error}");
 }

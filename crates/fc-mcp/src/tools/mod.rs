@@ -195,6 +195,7 @@ pub fn tool_name(c: &Command) -> &'static str {
         Command::Layer(c) => design::layer_tool_name(c),
         Command::TextTypography(_) => "text_typography",
         Command::Layout(c) => layout::layout_tool_name(c),
+        Command::RulerGuide(c) => layout::ruler_guide_tool_name(c),
     }
 }
 

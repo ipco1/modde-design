@@ -34,6 +34,9 @@ pub struct BoardSettings {
     /// Zoom the board opens with the first time (DR2.6.4). `None` = 100 %.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_zoom: Option<f32>,
+    /// Ruler guides of a design space (`ruler_guide_*`, `crate::ruler_guides`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub guides: Vec<crate::ruler_guides::RulerGuide>,
 }
 
 impl Default for BoardSettings {
@@ -44,6 +47,7 @@ impl Default for BoardSettings {
             background: Background::Default,
             grid: Grid::default(),
             start_zoom: None,
+            guides: Vec::new(),
         }
     }
 }

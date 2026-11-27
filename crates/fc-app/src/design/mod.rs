@@ -17,6 +17,7 @@ pub mod font_picker;
 pub mod frames;
 pub mod layers;
 pub mod overlay;
+pub mod rulers;
 pub mod typefaces;
 
 use crate::app::FrankApp;
@@ -87,6 +88,7 @@ pub fn add_auto_layout(app: &mut FrankApp) {
 pub struct DesignState {
     pub frames: frames::FrameCache,
     pub layers: layers::LayersState,
+    pub rulers: rulers::RulerState,
 }
 
 /// Whether resizing a text label sets its box (auto height, fixed) instead of scaling its font (auto width).

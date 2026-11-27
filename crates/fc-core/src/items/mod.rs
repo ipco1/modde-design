@@ -350,6 +350,7 @@ fn placed_items(cmd: &Command) -> Option<(BoardId, Vec<Id>)> {
         C::ProjectCreate(_)
         | C::TextTypography(_)
         | C::Layout(_)
+        | C::RulerGuide(_)
         | C::BoardCreate(_)
         | C::BoardRename(_)
         | C::BoardDelete(_)

@@ -40,6 +40,7 @@ pub mod project_dashboard;
 pub mod project_info;
 pub mod query;
 pub mod reactions;
+pub mod ruler_guides;
 pub mod remote;
 pub mod richtext;
 pub mod search;
