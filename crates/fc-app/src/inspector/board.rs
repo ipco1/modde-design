@@ -10,7 +10,7 @@ use crate::canvas::{self, menu};
 use crate::color_picker;
 use crate::icons::Icon;
 use crate::theme;
-use crate::widgets::{self, BadgeKind, IconButtonSize};
+use crate::widgets::{self, BadgeKind, IconButtonSize, TooltipExt};
 use eframe::egui;
 use fc_core::board::BoardCommand;
 use fc_core::board_settings::{Background, BoardUpdate, MAX_GRID_SIZE, MIN_GRID_SIZE};
@@ -20,8 +20,6 @@ use fc_core::{BoardId, BoardKind, Command};
 
 /// Step of the grid size field (world units), so cells stay on the 4 px grid.
 const GRID_STEP: f64 = 4.0;
-/// Width of a number field in a property row.
-const NUMBER_FIELD_WIDTH: f32 = 96.0;
 
 /// What the panel shows about the open board, read once per frame.
 struct Shown {
@@ -30,7 +28,9 @@ struct Shown {
     kind: BoardKind,
     background: Background,
     grid: fc_core::board_settings::Grid,
-    project: fc_core::project_info::ProjectInfo,
+    /// The background field's chip and text.
+    background_chip: egui::Color32,
+    background_text: String,
 }
 
 pub(super) fn panel(app: &mut FrankApp, ui: &mut egui::Ui) {
@@ -48,13 +48,16 @@ pub(super) fn panel(app: &mut FrankApp, ui: &mut egui::Ui) {
 
 fn read(app: &FrankApp) -> Option<Shown> {
     let board = app.ws.board(app.current)?;
+    let background = &board.settings.background;
+    let (background_chip, background_text) = background_look(background, app.ws.project_info(app.current));
     Some(Shown {
         board: app.current,
         name: board.name.clone(),
         kind: board.kind,
-        background: board.settings.background.clone(),
+        background: background.clone(),
         grid: board.settings.grid,
-        project: app.ws.project_info(app.current).clone(),
+        background_chip,
+        background_text,
     })
 }
 
@@ -89,12 +92,12 @@ fn board_menu(app: &mut FrankApp, ui: &mut egui::Ui, board: BoardId) {
 
 /// The background colour field; a click opens the palette, the "−" goes back to the default background.
 fn background_row(app: &mut FrankApp, ui: &mut egui::Ui, shown: &Shown, updates: &mut Vec<BoardUpdate>) {
-    let (chip, text) = background_look(&shown.background, &shown.project);
     let is_default = shown.background == Background::Default;
     ui.horizontal(|ui| {
         let reset_width = if is_default { 0.0 } else { theme::ICON_BUTTON_SIZE + ui.spacing().item_spacing.x };
-        let field = color_field(ui, chip, &text, None, ui.available_width() - reset_width);
-        let field = field.on_hover_text("Background colour");
+        let width = ui.available_width() - reset_width;
+        let field = color_field(ui, shown.background_chip, &shown.background_text, None, width);
+        let field = field.tooltip("Background colour");
         popover(&field, |ui| background_picker(app, ui, shown, updates));
         if is_default {
             return;
@@ -128,7 +131,9 @@ fn background_picker(app: &mut FrankApp, ui: &mut egui::Ui, shown: &Shown, updat
         Background::Color { color } => *color,
         Background::Default | Background::Image { .. } => ColorRef::Palette { name: PaletteColor::Grey },
     };
-    if color_picker::pick(ui, &mut color, &shown.project) {
+    // The picker needs the project's colours; copied only while the popover is open.
+    let project = app.ws.project_info(app.current).clone();
+    if color_picker::pick(ui, &mut color, &project) {
         updates.push(BoardUpdate { background: Some(Background::Color { color }), ..update(shown.board) });
     }
     if menu::entry(ui, "Use an image…", "") {
@@ -143,7 +148,7 @@ fn grid_rows(ui: &mut egui::Ui, shown: &Shown, updates: &mut Vec<BoardUpdate>) {
         updates.push(BoardUpdate { grid_shown: Some(grid.is_shown), ..update(shown.board) });
     }
     let snap = widgets::switch(ui, &mut grid.snaps, "Snap to grid");
-    if snap.on_hover_text("Hold Ctrl while dragging to switch it").changed() {
+    if snap.tooltip("Hold Ctrl while dragging to switch it").changed() {
         updates.push(BoardUpdate { snaps_to_grid: Some(grid.snaps), ..update(shown.board) });
     }
     widgets::property_row(ui, "Size", |ui| {
@@ -151,7 +156,8 @@ fn grid_rows(ui: &mut egui::Ui, shown: &Shown, updates: &mut Vec<BoardUpdate>) {
             .range(MIN_GRID_SIZE..=MAX_GRID_SIZE)
             .speed(GRID_STEP)
             .suffix(" px");
-        let width = NUMBER_FIELD_WIDTH.min(ui.available_width());
+        // The kit's field spans to the panel's padding.
+        let width = ui.available_width();
         if widgets::drag_value(ui, field, width).changed() {
             updates.push(BoardUpdate { grid_size: Some(grid.size), ..update(shown.board) });
         }
@@ -168,7 +174,7 @@ fn view_rows(app: &mut FrankApp, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
         let mut is_locked = false;
         ui.add_enabled_ui(false, |ui| widgets::switch(ui, &mut is_locked, "Lock editing"));
-        widgets::badge(ui, BadgeKind::Soon, "Soon").on_hover_text("Locking a whole board is coming soon");
+        widgets::badge(ui, BadgeKind::Soon, "Soon").tooltip("Locking a whole board is coming soon");
     });
 }
 

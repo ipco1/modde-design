@@ -17,7 +17,7 @@ use crate::canvas::arrange_menu::{
 use crate::canvas::{self, image_menu, menu};
 use crate::clipboard;
 use crate::icons::Icon;
-use crate::widgets::{self, IconButtonSize, MenuRowKind, TooltipExt};
+use crate::widgets::{self, IconButtonSize, TooltipExt};
 use eframe::egui;
 use fc_core::{BoardId, Command, Id, ItemKind, MediaKind};
 use std::collections::HashSet;
@@ -206,21 +206,10 @@ fn selection_menu(app: &mut FrankApp, ui: &mut egui::Ui, targets: &Targets) {
         ui.close();
     }
     menu::divider(ui);
-    if delete_entry(ui, !is_all_locked) {
+    if super::delete_entry(ui, !is_all_locked) {
         clipboard::delete_selection(app);
         ui.close();
     }
-}
-
-/// The red Delete row. Greyed out while every selected item is locked, with a tooltip that says so.
-// ponytail: `menu::danger_entry` has no disabled tooltip; move this there (a `why_disabled` argument) with the lead.
-fn delete_entry(ui: &mut egui::Ui, is_enabled: bool) -> bool {
-    let row = ui.add_enabled_ui(is_enabled, |ui| widgets::menu_row(ui, MenuRowKind::Danger, None, "Delete", "Del"));
-    let response = row.inner;
-    if !is_enabled {
-        return response.tooltip("Locked items can't be deleted: unlock them first").clicked();
-    }
-    response.clicked()
 }
 
 /// The layout shapes, then their spacing and columns (remembered for the session, also used by the menu).
@@ -269,15 +258,7 @@ fn icon_row(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
 /// An icon button for one arrange choice; true when clicked. Greyed out unless `is_enabled`, and then its tooltip
 /// also says `why_disabled`.
 fn choice_button<T>(ui: &mut egui::Ui, choice: &Choice<T>, is_enabled: bool, why_disabled: &str) -> bool {
-    let tooltip = if is_enabled { choice.label } else { "" };
-    let button = ui.add_enabled_ui(is_enabled, |ui| {
-        widgets::icon_button(ui, choice.icon, IconButtonSize::Small, false, tooltip)
-    });
-    if !is_enabled {
-        button.inner.tooltip_with_hint(choice.label, "", why_disabled);
-        return false;
-    }
-    button.inner.clicked()
+    super::icon_button_if(ui, choice.icon, choice.label, is_enabled, why_disabled).clicked()
 }
 
 #[cfg(test)]
