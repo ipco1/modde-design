@@ -186,6 +186,7 @@ pub enum Icon {
     CircleHalf,
     // sweep
     User,
+    ArrowBendUpRight,
 }
 
 macro_rules! icon_table {
@@ -375,6 +376,7 @@ icon_table! {
     CircleHalf => "circle-half",
     // sweep
     User => "user",
+    ArrowBendUpRight => "arrow-bend-up-right",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).
