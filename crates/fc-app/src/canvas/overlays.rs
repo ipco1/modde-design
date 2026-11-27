@@ -249,7 +249,9 @@ fn paint_pen_handle(painter: &Painter, cam: &Camera, rect: Rect, point: V2, hand
 }
 
 pub fn empty_hint(app: &FrankApp, painter: &Painter, rect: Rect) {
-    if app.doc.items.is_empty() && !super::template_preview::is_showing(app) {
+    let is_empty = app.doc.items.is_empty();
+    // D-01 draws its own "Start your idea" panel on an empty project root.
+    if is_empty && !super::template_preview::is_showing(app) && !crate::dashboard::is_empty_project_root(app) {
         painter.text(
             rect.center(),
             Align2::CENTER_CENTER,

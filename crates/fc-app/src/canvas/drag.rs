@@ -561,5 +561,6 @@ fn paint_board_drop(app: &FrankApp, painter: &Painter, rect: Rect, card: Id) {
     let transform = app.doc.transform_at(item, app.time);
     let geo = Geo::new(&app.canvas.cam, rect, &transform);
     let outline = radius(CARD_RADIUS * geo.scale);
+    painter.rect_filled(geo.full(), outline, theme::accent_subtle());
     painter.rect_stroke(geo.full(), outline, Stroke::new(2.0, theme::accent()), StrokeKind::Outside);
 }

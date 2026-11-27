@@ -107,7 +107,7 @@ pub const LIGHT: Palette = Palette {
     // ponytail: section and wall greys are not pen variables; one step off the canvas until the cards pass picks
     // them from `04 · Componentes Draft`.
     bg_section: rgb(0xEBEBEB),
-    bg_wall: rgb(0xFAFAFA),
+    bg_wall: rgb(0xF5F5F5),
     overlay_scrim: rgba(0x00000066),
     border_default: rgb(0xE6E6E6),
     border_subtle: rgb(0xF0F0F0),
