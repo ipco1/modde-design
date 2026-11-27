@@ -147,9 +147,11 @@ fn loop_region_fields(ui: &mut egui::Ui, region: Option<LoopRegion>) -> Option<O
     let mut end_s = region.end_ms as f64 / 1000.0;
     ui.horizontal(|ui| {
         ui.label("From");
-        let start = ui.add(egui::DragValue::new(&mut start_s).range(0.0..=f64::MAX).speed(0.1).suffix(" s"));
+        let start_field = egui::DragValue::new(&mut start_s).range(0.0..=f64::MAX).speed(0.1).suffix(" s");
+        let start = crate::widgets::drag_value(ui, start_field, 72.0);
         ui.label("to");
-        let end = ui.add(egui::DragValue::new(&mut end_s).range(0.0..=f64::MAX).speed(0.1).suffix(" s"));
+        let end_field = egui::DragValue::new(&mut end_s).range(0.0..=f64::MAX).speed(0.1).suffix(" s");
+        let end = crate::widgets::drag_value(ui, end_field, 72.0);
         let start_ms = (start_s * 1000.0).round() as u64;
         let end_ms = (end_s * 1000.0).round() as u64;
         // A region must end after it starts (the command refuses it otherwise).

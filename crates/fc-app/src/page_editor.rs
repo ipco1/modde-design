@@ -683,9 +683,9 @@ fn side_column(
 ) {
     ui.vertical(|ui| {
         let tabs = [
-            KitTab { value: SideTab::Outline, label: "Outline", count: None },
-            KitTab { value: SideTab::Notes, label: "Notes", count: None },
-            KitTab { value: SideTab::Analysis, label: "Analysis", count: None },
+            KitTab { value: SideTab::Outline, label: "Outline", count: None, tooltip: "" },
+            KitTab { value: SideTab::Notes, label: "Notes", count: None, tooltip: "" },
+            KitTab { value: SideTab::Analysis, label: "Analysis", count: None, tooltip: "" },
         ];
         widgets::tabs(ui, &mut state.tab, &tabs);
         ui.add_space(SIDE_TABS_GAP);

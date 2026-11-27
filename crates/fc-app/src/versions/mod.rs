@@ -148,8 +148,8 @@ enum Action {
 
 fn contents(app: &mut FrankApp, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
     let tabs = [
-        KitTab { value: Tab::Changes, label: "Changes", count: None },
-        KitTab { value: Tab::Versions, label: "Versions", count: None },
+        KitTab { value: Tab::Changes, label: "Changes", count: None, tooltip: "" },
+        KitTab { value: Tab::Versions, label: "Versions", count: None, tooltip: "" },
     ];
     widgets::tabs(ui, &mut app.versions_ui.tab, &tabs);
     ui.add_space(CONTROL_GAP);

@@ -24,11 +24,6 @@ const CHIP_GAP: f32 = 4.0;
 const AVATAR_SIZE: f32 = CHIP_HEIGHT;
 const AVATAR_FONT: f32 = 10.0;
 
-/// Light-theme overdue tones for `my_tasks.rs` and `calendar.rs`. The cards paint `paint::overdue_fill` and
-/// `paint::overdue_text`, which follow the theme.
-// ponytail: switch those two files to the paint functions, then remove these.
-pub const OVERDUE_BG: Color32 = Color32::from_rgb(0xFE, 0xE2, 0xE2);
-pub const OVERDUE_TEXT: Color32 = Color32::from_rgb(0xB9, 0x1C, 0x1C);
 /// The calendar icon at the start of a date chip, and the gap after it (world units).
 const DATE_ICON: f32 = 12.0;
 const DATE_ICON_GAP: f32 = 4.0;

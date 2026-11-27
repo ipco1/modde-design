@@ -123,7 +123,8 @@ impl Card for FileCard {
             let mut page = attachment.preview_page + 1;
             ui.horizontal(|ui| {
                 ui.label("Page shown");
-                if ui.add(egui::DragValue::new(&mut page).range(1..=u32::MAX)).changed() {
+                let page_field = egui::DragValue::new(&mut page).range(1..=u32::MAX);
+                if crate::widgets::drag_value(ui, page_field, 56.0).changed() {
                     push(FileUpdate { preview_page: Some(page.saturating_sub(1)), ..update() });
                 }
             });

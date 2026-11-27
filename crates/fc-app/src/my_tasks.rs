@@ -99,9 +99,9 @@ pub enum TasksView {
 
 /// The view switch, in the title row.
 const VIEW_SEGMENTS: [Segment<'static, TasksView>; 3] = [
-    Segment { value: TasksView::List, content: SegmentContent::Text("List") },
-    Segment { value: TasksView::Month, content: SegmentContent::Text("Month") },
-    Segment { value: TasksView::Week, content: SegmentContent::Text("Week") },
+    Segment::new(TasksView::List, SegmentContent::Text("List")),
+    Segment::new(TasksView::Month, SegmentContent::Text("Month")),
+    Segment::new(TasksView::Week, SegmentContent::Text("Week")),
 ];
 
 /// How the list groups its rows (DR8.4).
@@ -312,8 +312,8 @@ fn filter_row(ui: &mut Ui, state: &MyTasksState, actions: &mut Vec<Action>) {
         ui.spacing_mut().item_spacing.x = FILTER_GROUP_GAP;
         let mut is_everyone = state.is_everyone;
         let whose = [
-            Segment { value: false, content: SegmentContent::Text("Assigned to me") },
-            Segment { value: true, content: SegmentContent::Text("Everyone") },
+            Segment::new(false, SegmentContent::Text("Assigned to me")),
+            Segment::new(true, SegmentContent::Text("Everyone")),
         ];
         if widgets::segmented(ui, &mut is_everyone, &whose).changed() {
             actions.push(Action::SetEveryone(is_everyone));
@@ -321,8 +321,8 @@ fn filter_row(ui: &mut Ui, state: &MyTasksState, actions: &mut Vec<Action>) {
         if state.view == TasksView::List {
             let mut grouping = state.grouping;
             let groupings = [
-                Segment { value: Grouping::Date, content: SegmentContent::Text("By date") },
-                Segment { value: Grouping::Project, content: SegmentContent::Text("By project") },
+                Segment::new(Grouping::Date, SegmentContent::Text("By date")),
+                Segment::new(Grouping::Project, SegmentContent::Text("By project")),
             ];
             if widgets::segmented(ui, &mut grouping, &groupings).changed() {
                 actions.push(Action::SetGrouping(grouping));

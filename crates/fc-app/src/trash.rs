@@ -133,17 +133,17 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
 /// The tabs (who deleted it) and, under them, which projects.
 fn header(ui: &mut egui::Ui, state: &mut TrashState) {
     let tabs = [
-        KitTab { value: Tab::All, label: "All", count: None },
-        KitTab { value: Tab::Mine, label: "Deleted by me", count: None },
-        KitTab { value: Tab::Others, label: "Deleted by others", count: None },
+        KitTab { value: Tab::All, label: "All", count: None, tooltip: "" },
+        KitTab { value: Tab::Mine, label: "Deleted by me", count: None, tooltip: "" },
+        KitTab { value: Tab::Others, label: "Deleted by others", count: None, tooltip: "" },
     ];
     if widgets::tabs(ui, &mut state.tab, &tabs).changed() {
         state.is_confirming_empty = false;
     }
     ui.add_space(CONTROL_GAP);
     let scopes = [
-        Segment { value: Scope::ThisProject, content: SegmentContent::Text("This project") },
-        Segment { value: Scope::Everything, content: SegmentContent::Text("Every project") },
+        Segment::new(Scope::ThisProject, SegmentContent::Text("This project")),
+        Segment::new(Scope::Everything, SegmentContent::Text("Every project")),
     ];
     if widgets::segmented(ui, &mut state.scope, &scopes).changed() {
         state.is_confirming_empty = false;

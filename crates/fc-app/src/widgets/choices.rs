@@ -208,7 +208,7 @@ pub struct Segment<'a, T> {
 }
 
 impl<'a, T> Segment<'a, T> {
-    pub fn new(value: T, content: SegmentContent<'a>) -> Self {
+    pub const fn new(value: T, content: SegmentContent<'a>) -> Self {
         Self { value, content, unavailable: None }
     }
 

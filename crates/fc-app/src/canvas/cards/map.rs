@@ -119,9 +119,9 @@ fn coordinates_fields(ui: &mut egui::Ui, location: GeoPoint) -> Option<GeoPoint>
     let mut is_changed = false;
     ui.horizontal(|ui| {
         let latitude = egui::DragValue::new(&mut moved.latitude).range(-90.0..=90.0).speed(COORDINATE_STEP);
-        is_changed |= ui.add(latitude.prefix("Lat ").max_decimals(6)).changed();
+        is_changed |= crate::widgets::drag_value(ui, latitude.prefix("Lat ").max_decimals(6), 96.0).changed();
         let longitude = egui::DragValue::new(&mut moved.longitude).range(-180.0..=180.0).speed(COORDINATE_STEP);
-        is_changed |= ui.add(longitude.prefix("Lng ").max_decimals(6)).changed();
+        is_changed |= crate::widgets::drag_value(ui, longitude.prefix("Lng ").max_decimals(6), 96.0).changed();
     });
     if is_changed { Some(moved) } else { None }
 }
