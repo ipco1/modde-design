@@ -32,6 +32,8 @@ pub mod vector_edit;
 mod canvas_tests;
 #[cfg(test)]
 mod ux_tests;
+#[cfg(test)]
+mod bench;
 
 use crate::app::FrankApp;
 use crate::canvas;

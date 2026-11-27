@@ -221,7 +221,8 @@ fn snap_offset(moved: Aabb, targets: &Targets, threshold: f32) -> V2 {
 }
 
 /// The shift along `axis` that gives `moved` an equal gap: halfway between its two nearest neighbours, or the
-/// same gap to a neighbour as one between two siblings. `None` when nothing is within `threshold`.
+/// same gap to a neighbour as one between two siblings of its row. `None` when nothing is within `threshold`.
+/// Only the row (siblings sharing its span across `axis`) counts, which keeps the pair search small.
 fn spacing_offset(moved: Aabb, siblings: &[Aabb], axis: Axis, threshold: f32) -> Option<f32> {
     let row: Vec<Aabb> = siblings.iter().copied().filter(|other| overlaps_across(moved, *other, axis)).collect();
     let (before, after) = neighbours(moved, &row, axis);
@@ -232,7 +233,7 @@ fn spacing_offset(moved: Aabb, siblings: &[Aabb], axis: Axis, threshold: f32) ->
         let start = component(before.max, axis) + (room - length) * 0.5;
         candidates.push(start - component(moved.min, axis));
     }
-    for gap in sibling_gaps(siblings, axis) {
+    for gap in sibling_gaps(&row, axis) {
         if let Some(before) = before {
             candidates.push(component(before.max, axis) + gap - component(moved.min, axis));
         }
@@ -310,7 +311,7 @@ fn spacing_guides(moved: Aabb, siblings: &[Aabb], tolerance: f32) -> Vec<Gap> {
         .into_iter()
         .flatten()
         .collect();
-        let theirs = sibling_gap_guides(siblings, axis);
+        let theirs = sibling_gap_guides(&row, axis);
         for gap in &mine {
             let length = gap.to - gap.from;
             let matches = |other: &Gap| ((other.to - other.from) - length).abs() <= tolerance;
