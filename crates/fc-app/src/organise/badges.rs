@@ -7,7 +7,9 @@
 
 use crate::app::FrankApp;
 use crate::richtext::emoji;
+use crate::icons::Icon;
 use crate::theme;
+use crate::widgets::{self, MenuRowKind, TooltipExt};
 use eframe::egui::{self, Color32, Painter, Rect, RichText, Sense, Stroke, StrokeKind, pos2, vec2};
 use fc_core::color::ColorRef;
 use fc_core::color::palette::{self, Theme};
@@ -156,7 +158,7 @@ fn reaction_chips(
             .filter_map(|person| people.iter().find(|known| known.id == *person))
             .map(|known| known.name.as_str())
             .collect();
-        if response.on_hover_text(names.join(", ")).clicked() {
+        if response.tooltip(&names.join(", ")).clicked() {
             clicked = Some((item.id, reaction.emoji.clone(), is_mine));
         }
         right = chip.left() - PILL_GAP;
@@ -199,22 +201,25 @@ pub fn react_menu(app: &mut FrankApp, ui: &mut egui::Ui) {
     let Some(item) = app.doc.item(id) else { return };
     let mine = reactions::reaction_of(item, PersonId::LOCAL).map(str::to_owned);
     let mut picked: Option<String> = None;
-    ui.menu_button("React", |ui| {
+    crate::canvas::menu::submenu(ui, "React", true, |ui| {
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
             for emoji in QUICK_REACTIONS {
                 let is_mine = mine.as_deref() == Some(emoji);
-                if ui.selectable_label(is_mine, RichText::new(emoji).size(18.0)).clicked() {
+                if quick_reaction(ui, emoji, is_mine).clicked() {
                     picked = Some(emoji.to_owned());
                 }
             }
         });
-        let search = egui::TextEdit::singleline(&mut app.organise_ui.emoji_query).hint_text("Search emoji");
-        ui.add(search);
+        let width = ui.available_width();
+        let search = widgets::Input::search(&mut app.organise_ui.emoji_query).hint("Search emoji").width(width);
+        search.id_salt("fc-react-search").show(ui);
         let query = app.organise_ui.emoji_query.clone();
         if let Some(emoji) = emoji::picker(ui, &mut app.organise_ui.emoji_picker, &query) {
             picked = Some(emoji.to_owned());
         }
-        if mine.is_some() && ui.button("Remove my reaction").clicked() {
+        let remove = |ui: &mut egui::Ui| widgets::menu_row(ui, MenuRowKind::Danger, Some(Icon::X), "Remove my reaction", "");
+        if mine.is_some() && remove(ui).clicked() {
             picked = mine.clone();
         }
     });
@@ -223,4 +228,25 @@ pub fn react_menu(app: &mut FrankApp, ui: &mut egui::Ui) {
     app.organise_ui.emoji_query.clear();
     let is_mine = mine.as_deref() == Some(emoji.as_str());
     set_reaction(app, id, if is_mine { None } else { Some(emoji) });
+}
+
+/// Side of a quick reaction button in the React menu, and the emoji's size in it.
+const QUICK_REACTION_SIDE: f32 = 32.0;
+const QUICK_REACTION_EMOJI_SIZE: f32 = 18.0;
+
+/// One quick reaction: the emoji on a square, `accent_subtle` when it is yours, grey on hover.
+fn quick_reaction(ui: &mut egui::Ui, emoji: &str, is_mine: bool) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(QUICK_REACTION_SIDE), Sense::click());
+    let fill = match (is_mine, response.hovered()) {
+        (true, _) => Some(theme::accent_subtle()),
+        (false, true) => Some(theme::bg_hover()),
+        (false, false) => None,
+    };
+    if let Some(fill) = fill {
+        ui.painter().rect_filled(rect, theme::RADIUS_MD, fill);
+    }
+    let emoji_text = RichText::new(emoji).size(QUICK_REACTION_EMOJI_SIZE);
+    let galley = egui::WidgetText::from(emoji_text).into_galley(ui, None, f32::INFINITY, egui::TextStyle::Body);
+    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, theme::text_primary());
+    response
 }
