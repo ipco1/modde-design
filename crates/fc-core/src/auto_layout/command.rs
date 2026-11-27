@@ -322,6 +322,8 @@ fn layout_wrap(doc: &mut Document, wrap: &LayoutWrap) -> Result<Outcome, Command
         doc.items[*index] = item;
     }
     let ids: Vec<Id> = slots.iter().map(|index| doc.items[*index].id).collect();
+    // The new frame takes the place of the wrapped items in the frame they were in.
+    let outer_frame = doc.items[slots[0]].frame;
     let center = (bounds.min + bounds.max) * 0.5;
     let frame_id = doc.add_item(ItemKind::Frame(Frame::default()), center, bounds.max - bounds.min);
     let mut frame_item = doc.items.pop().expect("just added");
@@ -330,12 +332,16 @@ fn layout_wrap(doc: &mut Document, wrap: &LayoutWrap) -> Result<Outcome, Command
     let layout = AutoLayout { direction, gap, line_gap: gap, padding: Padding::default(), ..AutoLayout::default() };
     let children: BTreeMap<Id, ChildLayout> = ids.iter().map(|id| (*id, ChildLayout::default())).collect();
     frame_item.kind = ItemKind::Frame(Frame { clips_content: false, layout: Some(layout), children });
+    frame_item.frame = outer_frame;
     doc.items.insert(slots[0], frame_item);
+    for item in doc.items.iter_mut().filter(|item| ids.contains(&item.id)) {
+        item.frame = Some(frame_id);
+    }
     hand_over_membership(doc, &ids, frame_id);
     Ok(Outcome { items: vec![frame_id], ..Default::default() })
 }
 
-/// Wrapped items that belonged to a frame with auto layout leave it, and the new frame takes their place there.
+/// The wrapped items' settings in the frame they were in go, and the new frame gets default ones there.
 fn hand_over_membership(doc: &mut Document, wrapped: &[Id], new_frame: Id) {
     for item in doc.items.iter_mut() {
         let ItemKind::Frame(data) = &mut item.kind else { continue };

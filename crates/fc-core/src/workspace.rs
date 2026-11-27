@@ -129,6 +129,10 @@ impl Workspace {
     pub fn from_json(s: &str) -> Result<Self, serde_json::Error> {
         let mut ws: Workspace = crate::migrate::workspace_from_json(s)?;
         ws.version = WORKSPACE_VERSION;
+        // A file edited by hand may point items at frames that are gone or nest frames in a cycle.
+        for board in ws.boards.values_mut() {
+            crate::kinds::frame::settle(&mut board.doc, &Default::default(), crate::kinds::frame::Adoption::Explicit);
+        }
         for project in ws.projects.clone() {
             if let Some(board) = ws.board_mut(project) {
                 board.project.get_or_insert_with(ProjectInfo::default);

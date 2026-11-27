@@ -13,20 +13,21 @@ pub struct Before {
 }
 
 impl Before {
-    /// Notes the board before a command. `None` when it has no frame, so boards without frames pay one scan.
-    pub fn note(doc: &Document) -> Option<Before> {
-        if !doc.items.iter().any(|item| frame::is_frame(&item.kind)) {
-            return None;
-        }
+    /// Notes the board before a command: one entry per item, so the command's new items can be told apart.
+    pub fn note(doc: &Document) -> Before {
         let boxes = doc.items.iter().map(|item| (item.id, (item.transform.pos, item.transform.size))).collect();
-        Some(Before { boxes })
+        Before { boxes }
     }
 
-    /// Updates auto layout membership, lays out every frame with auto layout and applies constraints (see the
-    /// module doc).
-    pub fn reflow(self, doc: &mut Document) {
-        update_membership(doc, &self);
+    /// Keeps every item's frame true (`frame::settle`), lays out every frame with auto layout and applies
+    /// constraints (see the module doc). Nothing to do on a board without frames.
+    pub(crate) fn reflow(self, doc: &mut Document, adoption: frame::Adoption) {
+        let was: HashMap<Id, V2> = self.boxes.iter().map(|(id, (pos, _))| (*id, *pos)).collect();
+        frame::settle(doc, &was, adoption);
         let parents = frame::parents(doc);
+        if parents.is_empty() && !doc.items.iter().any(|item| frame::is_frame(&item.kind)) {
+            return;
+        }
         let frames = frames_by_depth(doc, &parents);
         for frame_id in frames.iter().rev() {
             hug_frame(doc, &parents, *frame_id);
@@ -48,87 +49,22 @@ pub(super) fn frame_data(doc: &Document, id: Id) -> Option<&Frame> {
     }
 }
 
-pub(super) fn frame_data_mut(doc: &mut Document, id: Id) -> Option<&mut Frame> {
-    match &mut doc.item_mut(id)?.kind {
-        ItemKind::Frame(data) => Some(data),
-        _ => None,
-    }
-}
-
-/// Members leave a frame with auto layout when they were moved out of it on their own (not with the frame), and
-/// items that landed inside it join. Removals run first so an item moved from one frame to another joins the new
-/// one at once.
-fn update_membership(doc: &mut Document, before: &Before) {
-    let auto_frames: Vec<(usize, Id)> = doc
-        .items
-        .iter()
-        .enumerate()
-        .filter(|(_, item)| matches!(&item.kind, ItemKind::Frame(data) if data.layout.is_some()))
-        .map(|(index, item)| (index, item.id))
-        .collect();
-    if auto_frames.is_empty() {
-        return;
-    }
-    let index_of: HashMap<Id, usize> = doc.items.iter().enumerate().map(|(index, item)| (item.id, index)).collect();
-    for (frame_index, frame_id) in &auto_frames {
-        let frame_item = &doc.items[*frame_index];
-        let frame_box = frame_item.transform.aabb();
-        let frame_delta = before.was(*frame_id).map_or(V2::ZERO, |(pos, _)| frame_item.transform.pos - pos);
-        let Some(data) = frame_data(doc, *frame_id) else { continue };
-        let leaving: Vec<Id> = data
-            .children
-            .keys()
-            .copied()
-            .filter(|member| {
-                let Some(index) = index_of.get(member) else { return true };
-                let item = &doc.items[*index];
-                if *index < *frame_index || item.parent.is_some() {
-                    return true;
-                }
-                let was_moved_alone =
-                    before.was(*member).is_none_or(|(pos, _)| item.transform.pos - pos != frame_delta);
-                let bounds = item.transform.aabb();
-                was_moved_alone && !frame_box.contains((bounds.min + bounds.max) * 0.5)
-            })
-            .collect();
-        if let Some(data) = frame_data_mut(doc, *frame_id) {
-            for member in leaving {
-                data.children.remove(&member);
-            }
-        }
-    }
-    let parents = frame::parents(doc);
-    for (_, frame_id) in auto_frames {
-        let joining: Vec<Id> =
-            parents.iter().filter(|(_, parent)| **parent == frame_id).map(|(item, _)| *item).collect();
-        if let Some(data) = frame_data_mut(doc, frame_id) {
-            for item in joining {
-                data.children.entry(item).or_default();
-            }
-        }
-    }
-}
-
 /// Every frame, outer frames first (by nesting depth, then layer order).
 fn frames_by_depth(doc: &Document, parents: &HashMap<Id, Id>) -> Vec<Id> {
-    let depth = |id: Id| {
-        let mut count = 0usize;
-        let mut current = id;
-        while let Some(parent) = parents.get(&current) {
-            count += 1;
-            current = *parent;
-        }
-        count
-    };
+    let depth = |id: Id| frame::ancestors(parents, id).count();
     let mut frames: Vec<(usize, Id)> =
         doc.items.iter().filter(|item| frame::is_frame(&item.kind)).map(|item| (depth(item.id), item.id)).collect();
     frames.sort_by_key(|(depth, _)| *depth);
     frames.into_iter().map(|(_, id)| id).collect()
 }
 
-/// The direct children of `frame` in layer order (its flow order).
+/// The direct children of `frame` in layer order (its flow order). A group's members flow as their group.
 fn children_of(doc: &Document, parents: &HashMap<Id, Id>, frame: Id) -> Vec<Id> {
-    doc.items.iter().filter(|item| parents.get(&item.id) == Some(&frame)).map(|item| item.id).collect()
+    doc.items
+        .iter()
+        .filter(|item| item.group.is_none() && parents.get(&item.id) == Some(&frame))
+        .map(|item| item.id)
+        .collect()
 }
 
 /// The frame's layout as it applies now: an axis its own parent fills is fixed, not hugged.

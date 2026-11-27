@@ -119,6 +119,8 @@ mod tests {
         let open_frame = Frame { clips_content: false, ..Frame::default() };
         let inner = doc.add_item(ItemKind::Frame(open_frame), v2(0.0, 0.0), v2(100.0, 100.0));
         let dot = doc.add_item(ItemKind::Ellipse, v2(0.0, 0.0), v2(10.0, 10.0));
+        doc.item_mut(inner).unwrap().frame = Some(outer);
+        doc.item_mut(dot).unwrap().frame = Some(inner);
         doc.item_mut(outer).unwrap().is_hidden = true;
         let mut cache = FrameCache::default();
         let cache = cache.refresh(&doc, 1, 1);
