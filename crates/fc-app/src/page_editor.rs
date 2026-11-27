@@ -22,6 +22,7 @@ use crate::richtext::popup;
 use crate::richtext::layout::{LayoutParams, Mode, layout};
 use crate::richtext::look::RichLook;
 use crate::theme;
+use crate::widgets::{self, IconButtonSize, MenuRowKind, Tab as KitTab};
 use eframe::egui::text::{CCursor, CCursorRange};
 use eframe::egui::text_edit::TextEditState;
 use eframe::egui::{self, Align, Layout, Rect, RichText, Vec2, vec2};
@@ -53,8 +54,8 @@ const TEXT_MAX_WIDTH: f32 = 720.0;
 const COVER_HEIGHT: f32 = 120.0;
 /// A jump leaves this much room above the heading (points).
 const JUMP_MARGIN: f32 = 24.0;
-const ICON_SIZE: f32 = 20.0;
-const SMALL_TEXT: f32 = 12.0;
+/// Gap between the side panel's tabs and its content.
+const SIDE_TABS_GAP: f32 = 12.0;
 /// Height of the text toolbar before it has been drawn once (one row of buttons and its padding, points).
 const FORMAT_BAR_FALLBACK_HEIGHT: f32 = 36.0;
 /// The cover menu scrolls past this height (points).
@@ -196,7 +197,7 @@ pub fn selection_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<(
     if !matches!(app.doc.item(id).map(|item| &item.kind), Some(ItemKind::Page(_))) {
         return ControlFlow::Continue(());
     }
-    if ui.button("Open page").clicked() {
+    if widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::FileText), "Open page", "").clicked() {
         open(app, app.current, id);
         ui.close();
     }
@@ -270,9 +271,9 @@ fn draw(
     sync_buffers(ctx, &mut state.buffers, shown.page, shown.open, &ids);
     let frame = egui::Frame::new()
         .fill(theme::bg_panel())
-        .corner_radius(12)
+        .corner_radius(theme::RADIUS_XL)
         .stroke(egui::Stroke::new(FRAME_STROKE, theme::border()))
-        .shadow(egui::Shadow { offset: [0, 4], blur: 16, spread: 0, color: egui::Color32::from_black_alpha(25) })
+        .shadow(theme::shadow_lg())
         .inner_margin(egui::Margin::same(PADDING as i8));
     // Egui sizes a new area in a first pass without a width limit and keeps that size, so the widgets inside take
     // their widths from `inner_size`, never from `ui.available_width()`. The frame's stroke is part of its size.
@@ -290,7 +291,7 @@ fn draw(
                 if let Some(cover) = &shown.page.cover {
                     paint_cover(ui, media, cover);
                 }
-                ui.add_space(12.0);
+                ui.add_space(SIDE_TABS_GAP);
                 body(ui, state, shown, &ids, inner_size.x, changes);
             });
         });
@@ -367,16 +368,16 @@ fn header(ui: &mut egui::Ui, state: &mut PageEditorState, shown: &Shown<'_>, ids
         changes.is_closed = true;
     }
     ui.horizontal(|ui| {
-        icons::icon(ui, Icon::FileText, ICON_SIZE, theme::text_secondary());
+        icons::icon(ui, Icon::FileText, theme::ICON_SIZE, theme::icon_secondary());
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if icons::icon_button(ui, Icon::X, ICON_SIZE, false).on_hover_text("Close").clicked() {
+            if widgets::icon_button(ui, Icon::X, IconButtonSize::Small, false, "Close (Esc)").clicked() {
                 changes.is_closed = true;
             }
             layout_button(ui, state);
             side_panel_button(ui, state);
             export_button(ui, state, shown.page, changes);
             options_button(ui, shown, changes);
-            let link = icons::icon_button(ui, Icon::Link, ICON_SIZE, false).on_hover_text("Copy the page's link");
+            let link = widgets::icon_button(ui, Icon::Link, IconButtonSize::Small, false, "Copy the page's link");
             if link.clicked() {
                 ui.ctx().copy_text(page::page_link(open.board, open.item));
                 changes.status = Some("Copied the page's link; paste it in any text to link here".to_owned());
@@ -405,7 +406,7 @@ fn layout_button(ui: &mut egui::Ui, state: &mut PageEditorState) {
         PageEditorLayout::Docked => (Icon::ArrowsOut, "Full screen", PageEditorLayout::FullScreen),
         PageEditorLayout::FullScreen => (Icon::ArrowsIn, "Dock beside the board", PageEditorLayout::Docked),
     };
-    if icons::icon_button(ui, icon, ICON_SIZE, false).on_hover_text(hint).clicked() {
+    if widgets::icon_button(ui, icon, IconButtonSize::Small, false, hint).clicked() {
         state.layout = next;
     }
 }
@@ -413,7 +414,7 @@ fn layout_button(ui: &mut egui::Ui, state: &mut PageEditorState) {
 /// Shows or hides the Outline, Notes and Analysis tabs beside the text.
 fn side_panel_button(ui: &mut egui::Ui, state: &mut PageEditorState) {
     let hint = if state.is_side_hidden { "Show outline, notes and analysis" } else { "Hide the side panel" };
-    let button = icons::icon_button(ui, Icon::SidebarSimple, ICON_SIZE, !state.is_side_hidden).on_hover_text(hint);
+    let button = widgets::icon_button(ui, Icon::SidebarSimple, IconButtonSize::Small, !state.is_side_hidden, hint);
     if button.clicked() {
         state.is_side_hidden = !state.is_side_hidden;
     }
@@ -421,21 +422,24 @@ fn side_panel_button(ui: &mut egui::Ui, state: &mut PageEditorState) {
 
 /// Export menu: save as a file (written off the UI thread) or copy, in Markdown or plain text.
 fn export_button(ui: &mut egui::Ui, state: &mut PageEditorState, page: &Page, changes: &mut Changes) {
-    let button = icons::icon_button(ui, Icon::Export, ICON_SIZE, false).on_hover_text("Export");
-    egui::Popup::menu(&button).show(|ui| {
+    let button = widgets::icon_button(ui, Icon::Export, IconButtonSize::Small, false, "Export");
+    egui::Popup::menu(&button).frame(widgets::menu_frame()).show(|ui| {
         for (format, name) in [(ExportFormat::Markdown, "Markdown"), (ExportFormat::PlainText, "plain text")] {
-            if ui.button(format!("Save as {name}…")).clicked() {
+            let save = format!("Save as {name}\u{2026}");
+            if widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::DownloadSimple), &save, "").clicked() {
                 start_export(state, page, format, changes);
                 ui.close();
             }
-            if ui.button(format!("Copy as {name}")).clicked() {
+            let copy = format!("Copy as {name}");
+            if widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::Copy), &copy, "").clicked() {
                 ui.ctx().copy_text(export::export(page, format));
                 changes.status = Some(format!("Copied the page as {name}"));
                 ui.close();
             }
         }
+        widgets::menu_separator(ui);
         // ponytail: PDF and Word come with the export system (DR14); shown disabled so the menu says where they go.
-        ui.add_enabled(false, egui::Button::new("PDF and Word (later)"));
+        ui.add_enabled_ui(false, |ui| widgets::menu_row(ui, MenuRowKind::Default, None, "PDF and Word", "Soon"));
     });
 }
 
@@ -460,18 +464,21 @@ fn start_export(state: &mut PageEditorState, page: &Page, format: ExportFormat, 
 /// Page options: the card's preview, and the cover from the images on the page's board.
 fn options_button(ui: &mut egui::Ui, shown: &Shown<'_>, changes: &mut Changes) {
     let (page, open) = (shown.page, shown.open);
-    let button = icons::icon_button(ui, Icon::DotsThree, ICON_SIZE, false).on_hover_text("Page options");
-    egui::Popup::menu(&button).show(|ui| {
-        let mut shows_preview = page.shows_preview;
-        if ui.checkbox(&mut shows_preview, "Show the start of the text on the card").changed() {
-            changes.commands.push(page_command(PageUpdate { shows_preview: Some(shows_preview), ..update(open) }));
+    let button = widgets::icon_button(ui, Icon::DotsThree, IconButtonSize::Small, false, "Page options");
+    egui::Popup::menu(&button).frame(widgets::menu_frame()).show(|ui| {
+        let shows_preview = page.shows_preview;
+        let kind = if shows_preview { MenuRowKind::Checked } else { MenuRowKind::Default };
+        if widgets::menu_row(ui, kind, None, "Show the start of the text on the card", "").clicked() {
+            let update = PageUpdate { shows_preview: Some(!shows_preview), ..update(open) };
+            changes.commands.push(page_command(update));
         }
-        ui.separator();
-        if page.cover.is_some() && ui.button("Remove cover").clicked() {
+        widgets::menu_separator(ui);
+        let has_cover = page.cover.is_some();
+        if has_cover && widgets::menu_row(ui, MenuRowKind::Danger, Some(Icon::X), "Remove cover", "").clicked() {
             changes.commands.push(page_command(PageUpdate { cover: Some(None), ..update(open) }));
             ui.close();
         }
-        hint(ui, "Cover from the board's images:");
+        widgets::menu_header(ui, "Cover from the board's images");
         cover_choices(ui, shown, changes);
     });
 }
@@ -486,7 +493,8 @@ fn cover_choices(ui: &mut egui::Ui, shown: &Shown<'_>, changes: &mut Changes) {
             count += 1;
             let label = cover_label(&item.caption, &item.name, count);
             let is_current = shown.page.cover.as_deref() == Some(asset.as_str());
-            if ui.selectable_label(is_current, label).clicked() {
+            let kind = if is_current { MenuRowKind::Checked } else { MenuRowKind::Default };
+            if widgets::menu_row(ui, kind, Some(Icon::Image), &label, "").clicked() {
                 let cover = Some(Some(asset.clone()));
                 changes.commands.push(page_command(PageUpdate { cover, ..update(shown.open) }));
                 ui.close();
@@ -518,15 +526,18 @@ fn paint_cover(ui: &mut egui::Ui, media: &mut MediaCache, asset: &str) {
     match frame {
         MediaFrame::Ready { texture, size } => {
             let uv = crate::canvas::cover_uv(size, rect.size());
-            let shape = egui::epaint::RectShape::filled(rect, 8, egui::Color32::WHITE).with_texture(texture, uv);
+            // White is the texture's tint (the picture as it is), not a chrome colour.
+            let shape =
+                egui::epaint::RectShape::filled(rect, theme::RADIUS_LG, egui::Color32::WHITE).with_texture(texture, uv);
             ui.painter().add(shape);
         }
         MediaFrame::Loading => {
-            ui.painter().rect_filled(rect, 8, theme::border());
+            // E-02: a still grey block until the picture decodes.
+            widgets::paint_skeleton(ui.painter(), rect, theme::RADIUS_LG);
             ui.ctx().request_repaint();
         }
         MediaFrame::Failed(_) => {
-            ui.painter().rect_filled(rect, 8, theme::border());
+            widgets::paint_skeleton(ui.painter(), rect, theme::RADIUS_LG);
         }
     }
 }
@@ -671,15 +682,13 @@ fn side_column(
     changes: &mut Changes,
 ) {
     ui.vertical(|ui| {
-        ui.horizontal(|ui| {
-            let tabs = [(SideTab::Outline, "Outline"), (SideTab::Notes, "Notes"), (SideTab::Analysis, "Analysis")];
-            for (tab, label) in tabs {
-                if ui.selectable_label(state.tab == tab, label).clicked() {
-                    state.tab = tab;
-                }
-            }
-        });
-        ui.separator();
+        let tabs = [
+            KitTab { value: SideTab::Outline, label: "Outline", count: None },
+            KitTab { value: SideTab::Notes, label: "Notes", count: None },
+            KitTab { value: SideTab::Analysis, label: "Analysis", count: None },
+        ];
+        widgets::tabs(ui, &mut state.tab, &tabs);
+        ui.add_space(SIDE_TABS_GAP);
         egui::ScrollArea::vertical().id_salt(ids.scroll.with("side")).auto_shrink([false, false]).show(ui, |ui| {
             match state.tab {
                 SideTab::Outline => outline_tab(ui, state),
@@ -708,7 +717,7 @@ fn outline_tab(ui: &mut egui::Ui, state: &mut PageEditorState) {
         };
         ui.horizontal(|ui| {
             ui.add_space(indent);
-            let text = RichText::new(&entry.text).color(theme::text_primary());
+            let text = RichText::new(&entry.text).font(theme::regular(theme::UI_MD)).color(theme::text_primary());
             let label = egui::Label::new(text).truncate().sense(egui::Sense::click());
             if ui.add(label).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 jump = Some(entry.start_byte);
@@ -762,8 +771,8 @@ fn analysis_tab(ui: &mut egui::Ui, state: &mut PageEditorState) {
             ("Words per sentence", format!("{:.1}", report.average_sentence_words)),
             ("Reading time", format!("{} min", report.reading_minutes)),
         ] {
-            ui.label(RichText::new(label).color(theme::text_secondary()));
-            ui.label(value);
+            ui.label(RichText::new(label).font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
+            ui.label(RichText::new(value).font(theme::regular(theme::UI_SM)).color(theme::text_primary()));
             ui.end_row();
         }
     });
@@ -772,7 +781,7 @@ fn analysis_tab(ui: &mut egui::Ui, state: &mut PageEditorState) {
         hint(ui, "No sentence is hard to read.");
         return;
     }
-    ui.label(RichText::new("Hard to read").strong());
+    ui.label(RichText::new("Hard to read").font(theme::semibold(theme::UI_SM)).color(theme::text_primary()));
     let mut jump = None;
     for warning in &report.warnings {
         let level = match warning.level {
@@ -780,7 +789,8 @@ fn analysis_tab(ui: &mut egui::Ui, state: &mut PageEditorState) {
             WarningLevel::VeryHard => "Very long",
         };
         let text = format!("{level} ({} words): {}", warning.words, warning.quote);
-        let label = egui::Label::new(RichText::new(text).size(SMALL_TEXT)).wrap().sense(egui::Sense::click());
+        let text = RichText::new(text).font(theme::regular(theme::UI_SM)).color(theme::text_primary());
+        let label = egui::Label::new(text).wrap().sense(egui::Sense::click());
         if ui.add(label).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             jump = Some(warning.start_byte);
         }
@@ -791,7 +801,8 @@ fn analysis_tab(ui: &mut egui::Ui, state: &mut PageEditorState) {
 }
 
 fn hint(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text).size(SMALL_TEXT).color(theme::text_secondary()));
+    let text = RichText::new(text).font(theme::regular(theme::UI_SM)).color(theme::text_secondary());
+    ui.add(egui::Label::new(text).wrap());
 }
 
 fn hash_of(text: &str) -> u64 {
