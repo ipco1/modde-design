@@ -1016,13 +1016,30 @@ binary can run in the cloud later.
   - [x] Design basic (spec Requirement 6, task 7): design spaces, Design toolbar (Frame F, Line L), frames with
     containment by geometry, layers panel, properties panel, font family and weight on text labels
   - Found in the Design basic run (2026-11-26):
-    - [ ] Dark text on a light frame looks grey in the dark theme (probably egui's text coverage tuned for light on
-      dark); check in the light theme and with the lead
-    - [ ] Items inside a hidden frame are hidden but still picked by clicks (`index.rs` hit skips only hidden items)
-    - [ ] Rotated frames clip their content to their axis-aligned box
-    - [ ] A frame's title isn't clickable (Figma selects the frame by its title; here clicking inside selects it,
-      so a marquee can't start inside a frame)
-    - [ ] Frame tool flyout and shape flyouts (G-13), Assets tab (G-02), the colour picker of G-07, effects (D7)
+    - [x] Dark text on a light frame looks grey in the dark theme: every text run was made readable on the dark
+      board under the label (`richtext::look::run_format`); with literal colours the backdrop is now the black or
+      white the stored colour reads on (`rich_card::look`)
+    - [x] Items inside a hidden frame are hidden but still picked by clicks (`hit.rs` skips them now)
+    - [~] Rotated frames clip their content to their axis-aligned box: egui clips to rectangles only; documented
+      (ponytail in `canvas/items.rs`); exact clipping needs a render-to-texture or a stencil
+    - [x] A frame's title isn't clickable: a click on the title selects the frame (`design::frames::title_at`)
+    - [ ] Frame tool flyout and shape flyouts (G-13), Assets tab (G-02), the colour picker of G-07
+  - [x] Design shapes (`design-shapes` run, 2026-11-26): groups and mask groups (Ctrl+G, Ctrl+Shift+G,
+    Ctrl+Alt+M), polygon (Y) and star (J) tools, vector edit mode (double-click a path), booleans, flatten
+    (Ctrl+E), outline stroke (Ctrl+Shift+O), stacked fills, linear and radial gradients, image fills (fill, fit,
+    crop, tile), stroke position, dashes, caps and joins, drop and inner shadows, layer blur, background blur and
+    blend modes (stored and exported; not drawn on the canvas yet), concave fills fixed
+  - Found in the Design shapes run (2026-11-26):
+    - [ ] Background blur and blend modes on the canvas: need render-to-texture (a wgpu callback) or a stencil
+    - [ ] Masks and rotated frames clip to boxes on the canvas (egui clips to rectangles); SVG is exact
+    - [ ] Booleans are destructive (a path, curves cut into lines); Figma keeps a live boolean group
+    - [ ] Paths have one contour: boolean holes are joined by a cut, which a stroke shows
+    - [ ] Gradient handles on the canvas (G-07), angular and diamond gradients, fill reorder by drag
+    - [ ] Vector edit: several points at once, unmirrored handles, delete and heal, bend tool
+    - [ ] Layer blur is an approximation (copies around a circle); shadows are layers of the outline (no real blur)
+    - [ ] Polygon and Star keys (Y, J) are ours; ask the owner (Figma has none)
+    - [ ] Design shapes paint every frame without a cache (triangulation, gradient meshes); cache per revision if a
+      heavy design space gets slow
     - [ ] Creating a frame over existing items doesn't take them in (they stay under it); Figma wraps them
     - [ ] Hidden/visible and lock for several rows at once; Shift-range select in the layers panel
     - [ ] Text labels in Design draw Inter or Geist Mono only; project and system fonts (DR5.12) come with E3

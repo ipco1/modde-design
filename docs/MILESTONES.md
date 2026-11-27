@@ -26,10 +26,10 @@ on **2026-11-26** after the m1 run (image bank, web video player, load check).
 | M7 | Draft P0, full spec | 80 % | 44 | 6 | 9 | 59 | needs a server |
 | M8 | Draft complete (DR1–DR16) | 74 % | 82 | 14 | 24 | 120 | later |
 | M9 | Collaboration (DR10) | 0 % | 0 | 0 | 8 | 8 | later |
-| M10 | Design mode, basic (design one screen) | 43 % | 34 | 71 | 55 | 160 | later |
+| M10 | Design mode, basic (design one screen) | 55 % | 51 | 74 | 35 | 160 | later |
 | M11 | Design system (components, styles, variables) | 12 % | 1 | 20 | 72 | 93 | later |
 | M12 | Code export (K2–K4) | 0 % | 0 | 0 | 11 | 11 | after M10 |
-| — | Design complete (parts A–I) | 25 % | 49 | 141 | 280 | 470 | — |
+| — | Design complete (parts A–I) | 29 % | 66 | 144 | 260 | 470 | — |
 | — | Story | not specified | | | | | waits for a decision |
 | — | Motion | not specified | | | | | last (timeline parked) |
 
@@ -147,13 +147,15 @@ From the official rules (2026-11-16 version). Target 2026-12-03 to keep a day of
 | M7 | Draft P0, full | M6 plus roles, invites, comments and real time (DR10.1, DR10.2, DR10.5, DR10.6), MCP authorisation and connections (DR16.2, DR16.3), the design space card (DR5.21) |
 | M8 | Draft complete | M7 plus presentation (DR13.1–DR13.4), export and import (DR14), web clipper and phone capture (DR15), free walls and zone frames (DR7.1, DR7.6) |
 | M9 | Collaboration | `fc-server`, share link with a token, assets by hash, presence with the agent as a collaborator, undo per person (spec task 4) |
-| M10 | Design mode, basic | Built (2026-11-26, spec task 7): the mode (switcher, Back to Draft, DR5.21 card), frames (B3: 3 of 6 done), the layers panel (B2.1), the properties panel, font family and weight. Missing: auto layout (F: 0 of 41 done), groups (B3.5), most of text properties (E3), effects (D7), tool flyouts (G-13) |
+| M10 | Design mode, basic | Built (2026-11-26, spec task 7): the mode (switcher, Back to Draft, DR5.21 card), frames (B3: 4 of 6 done), the layers panel (B2.1), the properties panel, font family and weight; then (`design-shapes` run) groups and mask groups (B3.5, B11), polygons and stars (C1.7–C1.8), vector edit (C5.1–C5.3), booleans, flatten and outline stroke (C3.1, C9.1–C9.2), stacked fills, gradients and image fills (D1, D10.3), stroke position, dashes, caps and joins (D5), effects (D7.1–D7.5) and blend modes (D9, canvas Soon). Missing: auto layout (F: 0 of 41 done), most of text properties (E3), tool flyouts (G-13), background blur and blend modes on the canvas |
 | M11 | Design system | Components (G: 1 of 63), styles and variables (H1–H4), modes and themes |
 | M12 | Code export | K2–K4 (HTML + CSS + JS, HTML + Tailwind, React + CSS) on one intermediate tree; needs M10, then M11 for variables and components |
 | — | Story | Waits for the owner's decision: inside Draft, its own mode, or later |
 | — | Motion | Last. The timeline is parked in `crates/fc-app/parked/timeline.rs` |
 
 ## Changelog
+- 2026-11-26: M10 to 55 % after the `design-shapes` run (B, C, D recounted: 17 rows to done, 3 to partly);
+  "Design complete" moved by the same rows.
 - 2026-11-26: M1 to 99 % (m1 run): DR15.4, DR5.8, DR2.3, DR4.7 done, load check done; M6–M8 recounted for DR2.3,
   DR4.7, DR8.3 (and DR5.8, DR15.4 in M8).
 - 2026-11-26: M4 (K1.1–K1.3 done, K1.4 partly) and M10 (B2.1, B3.1–B3.3 done) after the Design basic run; M10's

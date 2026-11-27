@@ -94,3 +94,11 @@ Ticked tasks were built before this spec was written (2026-11-23); see `docs/HIS
     - _Requirements: 6.5_
   - [x] 7.6 MCP tools and tests for every new Command; mcp-parity inventory
     - _Requirements: 6.6_
+
+- [x] 8. Design shapes and paint (`design-shapes` run; the lead may renumber when merging with the layout run)
+  - [x] 8.1 Bugs: text colour on light frames in the dark theme, hidden frames' content picked, frame titles,
+    concave fills (rotated frame clipping documented)
+  - [x] 8.2 Groups and mask groups (`kinds/group.rs`): Ctrl+G, Ctrl+Shift+G, Ctrl+Alt+M, picking, entering, layers
+  - [x] 8.3 Paint (`paint.rs`): fills, gradients, image fills, stroke position, dashes, caps, joins, effects, blend
+  - [x] 8.4 Polygons and stars, vector edit mode, booleans, flatten, outline stroke (`kinds/polygon.rs`, `vector/`)
+  - [x] 8.5 MCP tools and tests (`tools/vector.rs`, `tests/vector_tools.rs`), SVG export, mcp-parity inventory

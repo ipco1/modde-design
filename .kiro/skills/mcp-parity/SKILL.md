@@ -202,6 +202,12 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Properties: X, Y, W, H, rotation, opacity; radius, font size; fill, stroke, text colour, font family and weight; align to frame | `item_transform`, `item_update`, `item_style` (`font_family`, `font_weight`), `arrange_align` | [x] |
 | Export as SVG…, Copy as ▸ SVG | `export_svg` (read-only; the file or clipboard is the caller's) | [x] |
 | Layers panel fold, scroll | — | UI-only: view state |
+| Group, Use as mask, Ungroup (Ctrl+G, Ctrl+Alt+M, Ctrl+Shift+G, properties panel) | `group_create` (`is_mask`), `group_ungroup` | [x] |
+| Click picks a group, double-click enters it | — | UI-only: which item a click selects (`selection_set` selects members directly) |
+| Polygon and Star tools (Y, J); corners, star, ratio | `item_create` (kind `{"Polygon": {"corners": 5, "star_ratio": 0.38}}`), `polygon_update` | [x] |
+| Fills (solid, linear, radial, image), stroke position, dashes, caps, joins, effects (shadows, blurs), blend | `paint_update` | [x] |
+| Vector edit: move points and handles, add, delete, corner/smooth (double-click a path) | `vector_edit` (the whole point list) | [x] |
+| Flatten (Ctrl+E), Outline stroke (Ctrl+Shift+O), Boolean union/subtract/intersect/exclude | `vector_flatten`, `vector_outline`, `vector_boolean` | [x] |
 
 ### Status (2026-11-22, after the DR1–DR6 run)
 147 tools (`fc-mcp/tests/handler.rs` `ALL_TOOLS`, checked against `tools/list`; `every_command_variant_has_a_tool`

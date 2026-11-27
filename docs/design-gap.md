@@ -22,16 +22,16 @@ tracked in `docs/TODO.md`).
 | Part | Topic | Functions | [x] | [~] | [ ] | n/a |
 |:--|:--|--:|--:|--:|--:|--:|
 | A | File, interface and canvas | 57 | 11 | 27 | 18 | 1 |
-| B | Layers, selection and transformation | 58 | 13 | 20 | 25 | 0 |
-| C | Shapes, vectors, drawing and illustration | 47 | 3 | 17 | 27 | 0 |
-| D | Fill, stroke, effects and images | 56 | 5 | 18 | 32 | 1 |
+| B | Layers, selection and transformation | 58 | 19 | 22 | 17 | 0 |
+| C | Shapes, vectors, drawing and illustration | 47 | 11 | 15 | 21 | 0 |
+| D | Fill, stroke, effects and images | 56 | 12 | 21 | 22 | 1 |
 | E | Text and typography | 53 | 11 | 13 | 29 | 0 |
 | F | Auto layout and layout | 43 | 0 | 17 | 24 | 2 |
 | G | Components | 63 | 1 | 7 | 54 | 1 |
 | H | Styles, variables and libraries | 46 | 0 | 13 | 31 | 2 |
 | I | Collaboration, history and import | 54 | 5 | 9 | 40 | 0 |
 | K | Export to SVG and code (owner's, New) | 16 | 0 | 0 | 15 | 1 |
-| **Total** | | **493** | **49** | **141** | **295** | **8** |
+| **Total** | | **493** | **70** | **144** | **271** | **8** |
 
 Shortcuts (J): of 178 shortcuts in the table, 34 use the same key in our app, 16 exist under another key and 128
 have no binding.
@@ -81,8 +81,8 @@ missing.
 
 ## Problems found while checking (fix independently of Design)
 
-- Closed pen paths fill with `convex_polygon` (`crates/fc-app/src/canvas/cards/path.rs:18`), so concave shapes fill
-  wrongly.
+- Fixed 2026-11-26 (`design-shapes`): closed pen paths filled with `convex_polygon`, so concave shapes filled
+  wrongly; they now fill through ear clipping (`canvas/vector_paint.rs`, `fc_core::vector::triangulate`).
 - `Ctrl+=`, `Ctrl+-` and `Ctrl+0` probably scale the whole interface (egui's default keyboard zoom, never turned
   off); Figma and Pencil use them for canvas zoom. Not confirmed by running the app.
 - The inspector's board panel lists shortcuts that aren't bound (Space, Home, F, Ctrl+O; `inspector.rs:68`).
@@ -216,8 +216,8 @@ Summary: 58 functions · [x] 13 · [~] 20 · [ ] 25 · n/a 0. Draft already cove
 ### B1 Layer types and basic properties
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| B1.1 | Layer types | Figma + Pencil | [~] | `ItemKind` has Text, Rect, Ellipse, Path, Media and many cards (`model.rs`); no frame, group, polygon, star, component; images are cards, not fills |
-| B1.2 | Common layer properties | Figma + Pencil | [~] | `Transform` (centre pos, size, rotation, scale, opacity), `name`, `Style` fill/stroke/width; inspector sections per kind. No flip, effects or per-property enable |
+| B1.1 | Layer types | Figma + Pencil | [~] | `ItemKind` has Text, Rect, Ellipse, Path, Media, Frame, Group, Polygon/Star (`kinds/polygon.rs`) and many cards (`model.rs`); no component; images are cards or image fills (`paint.rs`) |
+| B1.2 | Common layer properties | Figma + Pencil | [~] | `Transform` (centre pos, size, rotation, scale, opacity), `name`, `Style` fill/stroke/width, design paint (`Item::paint`: fills, stroke style, effects, blend); properties sections per kind. No flip or per-property enable |
 
 ### B2 Layers panel and hierarchy
 | Id | Function | Source | Status | What we have / what's missing |
@@ -232,15 +232,15 @@ Summary: 58 functions · [x] 13 · [~] 20 · [ ] 25 · n/a 0. Draft already cove
 |:--|:--|:--|:--|:--|
 | B3.1 | Create frames | Figma + Pencil | [x] | `ItemKind::Frame` (`kinds/frame.rs`), Frame tool (F, drag or click), `item_create` with `{"Frame": {}}`. No "frame selection" (Ctrl+Alt+G) yet |
 | B3.2 | Frame presets | Figma | [x] | Desktop 1440×1024, Tablet 768×1024, Phone 390×844 (`FRAME_PRESETS`): empty space (G-01), properties panel, resize a frame to one. No social or custom list |
-| B3.3 | Frame properties and Clip content | Figma + Pencil | [x] | Title (name), fill, stroke, clip content (`frame_update`), content follows the frame. Rotated frames clip to their axis-aligned box |
+| B3.3 | Frame properties and Clip content | Figma + Pencil | [x] | Title (name), fill, stroke, clip content (`frame_update`), content follows the frame, the title selects the frame. A rotated frame clips to its axis-aligned box: egui clips to rectangles only (ponytail in `canvas/items.rs`) |
 | B3.4 | Resize frames, fit to content | Figma + Pencil | [~] | Corner handles and W/H fields work on any item; walls hug their cards (`wall::layout`). No Resize to fit, no ungroup-frame |
-| B3.5 | Groups | Figma + Pencil | [ ] | No group/ungroup. Free wall that moves items as one is planned (DR7.1) |
-| B3.6 | Frame vs group vs section | Figma + Pencil | [ ] | None of the three. Draft has stacking walls; zone frames are planned (DR7.6) |
+| B3.5 | Groups | Figma + Pencil | [x] | `ItemKind::Group` (`kinds/group.rs`); members point at it (`Item::group`). Ctrl+G / Ctrl+Shift+G (`group_create`, `group_ungroup`), a click picks the group, a double-click enters it, the layers panel nests it; moving, resizing and rotating it carries the members; delete, duplicate and copy take them along |
+| B3.6 | Frame vs group vs section | Figma + Pencil | [~] | Frames (clip, geometric content) and groups (explicit members) exist; no sections. Draft has stacking walls |
 
 ### B4 Selection
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| B4.1 | Basic and nested selection | Figma + Pencil | [~] | Click selects (DR4.2.1); a wall's cards via Ctrl+A on the wall or Select ▸ Cards in the wall. No Enter/Shift+Enter levels, Tab siblings, deep select or Select layer menu |
+| B4.1 | Basic and nested selection | Figma + Pencil | [~] | Click selects (DR4.2.1); a click on a group member picks the group, a double-click enters it (`design/groups.rs`). No Enter/Shift+Enter levels, Tab siblings or Select layer menu |
 | B4.2 | Multi-select and marquee | Figma + Pencil | [x] | Shift/Ctrl+click toggles, marquee and Alt lasso touch rule (`select.rs`, DR4.2.2-3), `selection_set`. No Selection colors |
 | B4.3 | Select all and deselect | Figma + Pencil | [x] | Ctrl+A, Esc, click on empty canvas (`selection_keys.rs`, DR4.2.4) |
 | B4.4 | Invert and select by property | Figma | [~] | Select ▸ Every <kind> / Label (`selection_menu.rs`, `items_find`, DR4.2.5). No invert, no same fill/stroke/font |
@@ -305,8 +305,8 @@ Summary: 58 functions · [x] 13 · [~] 20 · [ ] 25 · n/a 0. Draft already cove
 ### B11 Flatten and masks
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| B11.1 | Flatten | Figma | [ ] | Nothing |
-| B11.2 | Masks | Figma | [ ] | Nothing; image crop (`image_crop`) only cuts an image to a rectangle |
+| B11.1 | Flatten | Figma | [x] | `vector_flatten`, Ctrl+E, properties panel Vector ▸ Flatten: rectangles (rounded too), ellipses, polygons and stars become pen paths that look the same, keeping style and paint |
+| B11.2 | Masks | Figma | [~] | Mask groups (`group_create` with `is_mask`, Ctrl+Alt+M, "Use as mask"): the lowest member clips the others and isn't drawn. The canvas clips to the mask's box (egui clips to rectangles); SVG clips to its outline. No alpha or luminance masks |
 
 ### B12 Constraints and layout guides
 | Id | Function | Source | Status | What we have / what's missing |
@@ -330,14 +330,14 @@ Summary: 47 functions · [x] 3 · [~] 17 · [ ] 27 · n/a 0. Draft gives rectang
 ### C1 Shape tools
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| C1.1 | Shape menu and creation modifiers | Figma + Pencil | [~] | Rect (R) and Ellipse (O) in the toolbar's More menu; click or drag, Shift makes it square (`create.rs`, `drag.rs`). No Alt from centre, no line, arrow, polygon or star entries |
+| C1.1 | Shape menu and creation modifiers | Figma + Pencil | [~] | Rect (R), Ellipse (O), Polygon (Y) and Star (J) on the Design toolbar (Draft: More menu); click or drag, Shift makes it square (`create.rs`, `drag.rs`). No Alt from centre; keys Y/J are ours (Figma has none) |
 | C1.2 | Rectangle | Figma + Pencil | [x] | `ItemKind::Rect { radius }`, R key, `item_create`, fill/stroke via `item_style` |
 | C1.3 | Line | Figma | [~] | Connector lines with free ends (`line_create`, `link_style`: width, colour, dashed, DR5.16). They are links, not shape layers; no L key |
 | C1.4 | Arrow | Figma | [~] | Connector arrowheads none, arrow, dot, diamond per end (`link_style` `start_head`/`end_head`). No Shift+L arrow shape |
 | C1.5 | Ellipse | Figma + Pencil | [x] | `ItemKind::Ellipse`, O key, `item_create`. Can't be opened as a vector |
 | C1.6 | Arc, ring and sector | Figma + Pencil | [ ] | Ellipse has no sweep, start or inner radius |
-| C1.7 | Polygon | Figma + Pencil | [ ] | No polygon kind; a closed Pen path is the only way |
-| C1.8 | Star | Figma | [ ] | Nothing |
+| C1.7 | Polygon | Figma + Pencil | [x] | `ItemKind::Polygon` (`kinds/polygon.rs`), Polygon tool (Y), 3 to 60 corners in the properties panel (`polygon_update`), `item_create` `{"Polygon": {"corners": 6}}`; SVG `<polygon>` |
+| C1.8 | Star | Figma | [x] | A polygon with `star_ratio`: Star tool (J), points and ratio in the properties panel (`polygon_update` `is_star`, `star_ratio`), filled right though concave |
 
 ### C2 Corner radius and smoothing
 | Id | Function | Source | Status | What we have / what's missing |
@@ -350,26 +350,26 @@ Summary: 47 functions · [x] 3 · [~] 17 · [ ] 27 · n/a 0. Draft gives rectang
 ### C3 Boolean operations and shape builder
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| C3.1 | Boolean operations | Figma | [ ] | Nothing |
+| C3.1 | Boolean operations | Figma | [x] | `vector_boolean` union, subtract, intersect, exclude (`vector/`, pure-Rust `i_overlay`), properties panel Boolean row for 2+ closed shapes. The result is a pen path (curves cut into short lines, holes joined by a cut), several pieces come back as a group; not a live boolean group |
 | C3.2 | Shape builder | Figma | [ ] | Nothing |
 
 ### C4 Pen and vector model
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| C4.1 | Vector model: networks vs SVG path | Figma + Pencil | [~] | `Path { points: Vec<PathPoint>, closed }`, one mirrored handle per point. No branches or regions; closed fill uses `convex_polygon`, so concave fills draw wrong |
+| C4.1 | Vector model: networks vs SVG path | Figma + Pencil | [~] | `Path { points: Vec<PathPoint>, closed }`, one mirrored handle per point. Closed paths fill right when concave (ear clipping, `vector/triangulate.rs`). No branches, regions or several contours (boolean holes are keyholed) |
 | C4.2 | Pen tool | Figma + Pencil | [x] | P key, click corners, drag curves, click first point closes, Esc/Enter leaves open (`create.rs`, `path_create`). No Shift angle lock, no extending a path |
-| C4.3 | End caps of open paths | Figma + Pencil | [~] | Arrowheads on connector ends only (`Arrowhead`). Pen paths have no cap setting |
+| C4.3 | End caps of open paths | Figma + Pencil | [x] | Stroke caps none, round, square on open paths (`paint_update` `stroke.cap`), canvas and SVG; arrowheads stay on connectors |
 | C4.4 | Path fill rule | Pencil | [ ] | No `fillRule` |
 
 ### C5 Vector edit mode
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| C5.1 | Enter and exit the mode | Figma + Pencil | [ ] | No vector edit mode; a path's inspector shows only its point count and Closed (`cards/path.rs`) |
-| C5.2 | Select, move and add points | Figma + Pencil | [~] | Only connector bends: drag and add-bend handles (`connectors.rs`). Pen path points can't be edited after drawing |
-| C5.3 | Curves and bezier handles | Figma + Pencil | [~] | Handles set while drawing with Pen, always mirrored (`PathPoint.handle`); curved link routing. No later handle editing or mirroring modes |
+| C5.1 | Enter and exit the mode | Figma + Pencil | [x] | Double-click a path in a design space, or properties ▸ Vector ▸ Edit points (`design/vector_edit.rs`); Esc, Enter or a click away exits. Points are stored with `vector_edit` |
+| C5.2 | Select, move and add points | Figma + Pencil | [x] | Click selects a point, drag moves it, a click on a segment adds a point there (`vector_edit`, one undo step per gesture). No multi-point selection |
+| C5.3 | Curves and bezier handles | Figma + Pencil | [~] | Drag a selected point's handles (the other side mirrors), Alt+drag a corner pulls a curve out, double-click switches corner/smooth. Handles are always mirrored (one handle per point in the model) |
 | C5.4 | Straighten a segment | Pencil | [ ] | Nothing |
 | C5.5 | Close paths and join points | Figma + Pencil | [~] | Close on the first point while drawing; Closed checkbox (`item_update closed`). No join of points |
-| C5.6 | Delete points, segments, handles | Figma + Pencil | [~] | Double-click removes a connector bend. No point deletion on paths, no delete and heal |
+| C5.6 | Delete points, segments, handles | Figma + Pencil | [~] | Delete removes the selected point in vector edit (a path keeps two). No delete and heal, no segment deletion |
 | C5.7 | Cut | Figma + Pencil | [ ] | Nothing for paths |
 | C5.8 | Lasso | Figma | [~] | Alt+drag lasso selects items (DR4.2.3), not points |
 | C5.9 | Bounding box for several points | Figma | [ ] | Nothing |
@@ -399,8 +399,8 @@ Summary: 47 functions · [x] 3 · [~] 17 · [ ] 27 · n/a 0. Draft gives rectang
 ### C9 Geometry operations on vectors
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| C9.1 | Outline stroke | Figma | [ ] | Nothing |
-| C9.2 | Flatten | Figma | [ ] | Nothing |
+| C9.1 | Outline stroke | Figma | [x] | `vector_outline`, Ctrl+Shift+O, properties ▸ Vector ▸ Outline stroke: the stroke becomes a filled path keeping width, position, caps and joins (`i_overlay` stroke); an open path is replaced |
+| C9.2 | Flatten | Figma | [x] | `vector_flatten` (Ctrl+E), see B11.1 |
 | C9.3 | Simplify vector | Figma | [ ] | Only paint-time point decimation of ink (`ink.rs`); stored points are never simplified |
 | C9.4 | Offset vector | Figma | [ ] | Nothing |
 | C9.5 | Swap fill and stroke | Figma | [ ] | Nothing |
@@ -431,9 +431,9 @@ Summary: 56 functions · [x] 5 · [~] 18 · [ ] 32 · n/a 1. Reusable: one solid
 ### D1 Fills
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| D1.1 | Manage and stack fills | Figma + Pencil | [~] | One solid `Style.fill` (RGBA) per item, `item_style`; no list of fills, per-fill hide, reorder or remove |
+| D1.1 | Manage and stack fills | Figma + Pencil | [~] | `Style.fill` plus a list of fills over it (`Paint::fills`, `paint_update`): add, hide, opacity, remove in the properties panel's Fills section. No drag to reorder |
 | D1.2 | Solid colour | Figma + Pencil | [x] | `Style.fill` `Rgba` with alpha, inspector Style picker (`inspector.rs`), `item_style`; no colour variables yet |
-| D1.3 | Linear, radial and angular gradients | Figma + Pencil | [ ] | No gradient paint anywhere in `model.rs` or the painters |
+| D1.3 | Linear, radial and angular gradients | Figma + Pencil | [~] | Linear (angle) and radial gradients with 2 to 16 stops (`FillKind::Linear`, `Radial`): a mesh with a colour per vertex on the canvas, `<linearGradient>`/`<radialGradient>` in SVG. No angular gradient |
 | D1.4 | Diamond gradient | Figma | [ ] | No gradients |
 | D1.5 | Mesh gradient | Pencil | [ ] | No gradients |
 | D1.6 | Pattern fill | Figma | [ ] | Nothing repeats another object as a fill |
@@ -460,12 +460,12 @@ Summary: 56 functions · [x] 5 · [~] 18 · [ ] 32 · n/a 1. Reusable: one solid
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
 | D5.1 | Add strokes and stroke paints | Figma + Pencil | [~] | One solid `Style.stroke` + `stroke_width` per item (`item_style`); no multiple paints, hide toggle or non-solid paints |
-| D5.2 | Stroke position | Figma + Pencil | [~] | Fixed per kind: rectangles inside (`cards/shapes.rs`), ellipses and paths centred; not selectable |
+| D5.2 | Stroke position | Figma + Pencil | [x] | Inside, centre or outside (`StrokeStyle.align`, `paint_update`), canvas (outline pushed in or out) and SVG (doubled width clipped or masked); defaults as before (rectangles and frames inside) |
 | D5.3 | Weight and per-side weight | Figma + Pencil | [~] | `stroke_width` 0–200 (inspector, `item_style`); no per-side widths |
-| D5.4 | Stroke caps | Figma + Pencil | [ ] | Paths draw with egui's default ends; no cap setting |
+| D5.4 | Stroke caps | Figma + Pencil | [x] | None, round, square (`StrokeStyle.cap`), canvas and SVG `stroke-linecap` |
 | D5.5 | Arrowheads | Figma | [~] | Connectors and free lines: `Arrowhead` None/Arrow/Dot/Diamond per end (`link.rs`, `link_style`); not on paths, no reverse triangle |
-| D5.6 | Joins and miter angle | Figma + Pencil | [ ] | No join setting |
-| D5.7 | Dashed and dotted strokes | Figma + Pencil | [~] | Links have `LineStyle` Solid/Dashed/Dotted (`link_style`); item strokes are solid only, no custom dash list |
+| D5.6 | Joins and miter angle | Figma + Pencil | [~] | Miter, round, bevel stored and exported (`stroke-linejoin`); the canvas draws round joins, bevel as miter. No miter angle |
+| D5.7 | Dashed and dotted strokes | Figma + Pencil | [x] | Item strokes take a dash pattern (`StrokeStyle.dashes`, the panel edits dash and gap), canvas and SVG `stroke-dasharray`. Links keep Solid/Dashed/Dotted |
 | D5.8 | Width profile | Figma | [~] | Freehand pencil strokes vary width with pen pressure (`canvas/ink.rs`); no profiles for paths |
 | D5.9 | Brush stroke | Figma | [~] | Drawings have two stroke tools, Pencil and Highlighter (`StrokeTool`, `drawing_stroke_add`); no brush styles or direction |
 | D5.10 | Dynamic stroke | Figma | [ ] | Nothing like frequency or wiggle |
@@ -482,11 +482,11 @@ Summary: 56 functions · [x] 5 · [~] 18 · [ ] 32 · n/a 1. Reusable: one solid
 ### D7 Effects
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| D7.1 | Manage effects | Figma + Pencil | [ ] | No effect list on items |
-| D7.2 | Drop shadow | Figma + Pencil | [ ] | Only the fixed v3 card shadow (`paint::card_shadow`, blurred `RectShape`); not configurable, not on shapes |
-| D7.3 | Inner shadow | Figma + Pencil | [ ] | None |
-| D7.4 | Layer blur | Figma + Pencil | [ ] | None |
-| D7.5 | Background blur | Figma + Pencil | [ ] | None |
+| D7.1 | Manage effects | Figma + Pencil | [x] | An effect list per item (`Paint::effects`, `paint_update`): add, hide, remove in the properties panel's Effects section |
+| D7.2 | Drop shadow | Figma + Pencil | [x] | Offset, blur, spread, colour; the canvas draws layers of the outline across the blur, SVG a filter (spread left out). Shapes, paths and frames; text and images keep it in the file and SVG |
+| D7.3 | Inner shadow | Figma + Pencil | [x] | Offset, blur, spread, colour; canvas rim strokes clipped to the shape's box (ponytail), SVG an exact filter |
+| D7.4 | Layer blur | Figma + Pencil | [~] | Radius stored; the canvas spreads copies of the fills around a circle (an approximation), SVG `feGaussianBlur` |
+| D7.5 | Background blur | Figma + Pencil | [~] | Stored (`EffectKind::BackgroundBlur`); the panel says Soon: no render-to-texture on the canvas, no SVG form |
 | D7.6 | Glass | Figma | [ ] | None |
 | D7.7 | Noise | Figma | [ ] | None |
 | D7.8 | Texture | Figma | [ ] | None |
@@ -505,17 +505,17 @@ Summary: 56 functions · [x] 5 · [~] 18 · [ ] 32 · n/a 1. Reusable: one solid
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
 | D9.1 | Layer opacity | Figma + Pencil | [x] | `Transform.opacity`, inspector Opacity row, `item_transform`; separate from fill alpha |
-| D9.2 | Layer blend mode | Figma | [ ] | None |
+| D9.2 | Layer blend mode | Figma | [~] | 16 blend modes per layer (`Paint::blend`, `paint_update`), written to SVG as `mix-blend-mode`; the canvas doesn't blend yet (Soon in the panel) |
 | D9.3 | Fill and stroke blend mode | Figma + Pencil | [ ] | None |
 | D9.4 | Effect blend mode | Figma + Pencil | [ ] | None |
-| D9.5 | Blend mode catalogue | Figma + Pencil | [ ] | None |
+| D9.5 | Blend mode catalogue | Figma + Pencil | [~] | Normal, multiply, screen, overlay, darken, lighten, colour dodge and burn, hard and soft light, difference, exclusion, hue, saturation, colour, luminosity; canvas Soon |
 
 ### D10 Images and video
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
 | D10.1 | Add images | Figma + Pencil | [~] | Drop, paste, picker, URL (`media_import`, `url_add`), PNG/JPG/WebP/BMP/GIF/SVG (DR5.5.1); a Media card, not a shape fill; SVG stays one image |
 | D10.2 | Place images and videos in batch | Figma | [~] | Dropping or `media_import` of many files lays a grid; no place-by-click cursor with counter, no fill replacement |
-| D10.3 | Image fill modes | Figma + Pencil | [~] | Media cards keep aspect and draw cover inside the crop (`cover_uv`); no Fit, Tile or Stretch |
+| D10.3 | Image fill modes | Figma + Pencil | [x] | Image fills on shapes (`FillKind::Image`): fill, fit, crop and tile with a scale, any image on the board; canvas textured meshes cut to the outline, SVG patterns. Media cards keep cover |
 | D10.4 | Replace image or video | Figma | [x] | `image_replace`, inspector "Replace…": keeps place, width, caption, adjustments; clears the crop |
 | D10.5 | Rotate image fill 90° | Figma | [ ] | Only the whole item rotates |
 | D10.6 | Image adjustments | Figma | [~] | `image_adjust`: brightness, contrast, saturation −100..100 (DR5.5.5); no temperature, tint, highlights, shadows |
