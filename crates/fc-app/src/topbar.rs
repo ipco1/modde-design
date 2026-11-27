@@ -1,17 +1,20 @@
 //! The Draft top bar (pen `TopBar/draft/short` and `/truncated` in `06 · Barras y paneles`; screens D-02, D-07,
 //! E-01, E-05): the app menu, the left-panel toggle, the mode switcher, the breadcrumb with back and forward, the
 //! project's people, notifications, Share, present, the zoom menu and the right-panel toggle. 44 px tall, docked
-//! across the window. Under [`COMPACT_BAR_WIDTH`] (E-05) the modes show icons only and notifications, present and
-//! zoom move into a "⋮" menu.
+//! across the window. In a compact window ([`theme::is_compact`], E-05) the modes show icons only and
+//! notifications, present and zoom move into a "⋮" menu.
 //!
-//! It also owns the hidden interface (D-13, Ctrl+\\): both panels and the top bar go away, and a small pill in the
-//! window's top-left corner ([`show_restore_pill`]) brings them back.
+//! It also owns when the panels go away on their own (`panels.rs`): the hidden interface (D-13, Ctrl+\\), where a
+//! small pill in the window's top-left corner ([`show_restore_pill`]) brings them back, and the compact window.
 //!
 //! The bar changes the model only through the functions it calls (undo, redo, new project, import), which dispatch
-//! Commands. Panel visibility, zoom and the minimap are fields of the live `view_set`; the hidden interface, the
-//! open menus and the Share modal are UI-only view state.
+//! Commands. Panel visibility, the hidden interface, zoom and the minimap are fields of the live `view_set`; the
+//! open menus and the Share modal are UI-only view state, kept in [`TopBarState`] (`FrankApp::topbar_ui`).
 
+mod panels;
 mod share;
+
+pub use panels::{follow_window_width, is_interface_hidden, set_interface_hidden, toggle_interface};
 
 use crate::app::FrankApp;
 use crate::breadcrumb;
@@ -20,13 +23,12 @@ use crate::shortcuts::{Binding, Keys, Scope, command};
 use crate::theme::{self, ThemeMode};
 use crate::widgets::{
     self, AvatarPerson, ButtonKind, ButtonSize, IconButtonSize, MenuRowKind, Segment, SegmentContent, SegmentedKind,
+    TooltipExt,
 };
 use eframe::egui::{
     self, Align, Align2, Color32, Id, Key, Layout, Popup, Rect, Response, Sense, Stroke, Ui, UiBuilder, Vec2, pos2,
     vec2,
 };
-use fc_core::project_info::Person;
-use std::sync::Mutex;
 
 /// Ctrl+\ hides or shows the interface (D-13).
 pub const BINDINGS: &[Binding] =
@@ -36,10 +38,6 @@ pub const BINDINGS: &[Binding] =
 const BAR_PADDING_X: f32 = 12.0;
 /// Gap between groups of the bar (logo, panel toggle, modes, breadcrumb; people, bell, Share...).
 const GROUP_GAP: f32 = 8.0;
-/// Under this bar width the bar is compact (E-05): icon-only modes, a "⋮" menu for the rarer controls.
-// ponytail: 1100 px is my reading of the pen's compact frame (1024 wide); switch to the kit's `is_compact` helper
-// once it exists, so every area changes layout at the same width.
-const COMPACT_BAR_WIDTH: f32 = 1100.0;
 /// The app logo: a 20 px rounded square with the glyph inside.
 const LOGO_SIZE: f32 = 20.0;
 const CARET_SIZE: f32 = 12.0;
@@ -69,24 +67,20 @@ const SIDEBAR_RIGHT_SVG: &[u8] = concat!(
 )
 .as_bytes();
 
-/// The bar's view state that lives between frames.
+/// The bar's view state that lives between frames (`FrankApp::topbar_ui`).
 pub struct TopBarState {
     /// Set while the interface is hidden (D-13), with the panels that were open before.
-    hidden: Option<HiddenPanels>,
+    hidden: Option<panels::PutAway>,
+    /// Set while the window is compact (E-05), with the panels that were docked before it got narrow.
+    compact: Option<panels::PutAway>,
     share: share::ShareState,
 }
 
-/// The panels that were open when the interface was hidden, opened again when it comes back.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct HiddenPanels {
-    had_projects: bool,
-    had_inspector: bool,
+impl Default for TopBarState {
+    fn default() -> Self {
+        Self::new()
+    }
 }
-
-// ponytail: the bar's state is a process-wide static because shortcut bindings get only `&mut FrankApp` and the
-// lead owns its fields. Move it to a `FrankApp::topbar_ui: TopBarState` field (and `with_state` to that field)
-// when the lead adds it. One window per process, so one state is right for now.
-static STATE: Mutex<TopBarState> = Mutex::new(TopBarState { hidden: None, share: share::ShareState::CLOSED });
 
 /// The modes of the app (`ModeSwitcher`). Only Draft exists; Design and Motion are shown disabled with "Soon"
 /// (E-01), so the user sees where the app is going without a control that pretends to work.
@@ -139,10 +133,10 @@ enum Action {
     ShowInterface,
 }
 
-/// Draws the bar into the top panel's `ui`, and the Share modal when it is open.
+/// Draws the bar into the top panel's `ui`.
 pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     let bar = ui.max_rect();
-    let is_compact = bar.width() < COMPACT_BAR_WIDTH;
+    let is_compact = theme::is_compact(ui.ctx());
     let inner = bar.shrink2(vec2(BAR_PADDING_X, 0.0));
     let mut actions = Vec::new();
 
@@ -158,16 +152,25 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     breadcrumb::show(app, &mut left, breadcrumb_width);
 
     let ctx = ui.ctx().clone();
-    with_state(|state| share::show(app, &ctx, &mut state.share));
     for action in actions {
         apply(app, &ctx, action);
     }
 }
 
+/// Draws the Share modal while it is open. The shell calls it every frame, whether or not the bar is shown.
+pub fn show_share(app: &mut FrankApp, ctx: &egui::Context) {
+    if !app.topbar_ui.share.is_open() {
+        return;
+    }
+    let mut share = std::mem::take(&mut app.topbar_ui.share);
+    share::show(app, ctx, &mut share);
+    app.topbar_ui.share = share;
+}
+
 /// While the interface is hidden (D-13): a small pill in the top-left corner of `ui`'s rect (the window) with the
 /// app menu and the button that brings the interface back. Draws nothing while the interface is shown.
 pub fn show_restore_pill(app: &mut FrankApp, ui: &mut Ui) {
-    if !is_interface_hidden() {
+    if !is_interface_hidden(app) {
         return;
     }
     let ctx = ui.ctx().clone();
@@ -194,51 +197,9 @@ pub fn show_restore_pill(app: &mut FrankApp, ui: &mut Ui) {
     }
 }
 
-/// Whether the interface is hidden (D-13). The shell skips the top bar while it is.
-pub fn is_interface_hidden() -> bool {
-    with_state(|state| state.hidden.is_some())
-}
-
-/// Ctrl+\: hides the top bar and both panels, or brings them back.
-pub fn toggle_interface(app: &mut FrankApp) {
-    with_state(|state| {
-        let is_hidden = state.hidden.is_some();
-        set_hidden(state, app, !is_hidden);
-    });
-}
-
-/// Hides or shows the interface, for a caller that knows which it wants (a live `view_set` field).
-pub fn set_interface_hidden(app: &mut FrankApp, is_hidden: bool) {
-    with_state(|state| set_hidden(state, app, is_hidden));
-}
-
 /// Whether the Share modal is open, so canvas keys (Delete, arrows) don't act on the board under it.
-pub fn covers_canvas() -> bool {
-    with_state(|state| state.share.is_open())
-}
-
-fn with_state<R>(change: impl FnOnce(&mut TopBarState) -> R) -> R {
-    // A panic while the lock was held leaves only view state behind, which is still usable.
-    let mut state = STATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    change(&mut state)
-}
-
-/// Hiding remembers which panels were open; showing opens them again. A panel opened meanwhile (an agent's
-/// `view_set`, a font card opening the inspector) stays open.
-fn set_hidden(state: &mut TopBarState, app: &mut FrankApp, is_hidden: bool) {
-    match (is_hidden, state.hidden) {
-        (true, None) => {
-            state.hidden = Some(HiddenPanels { had_projects: app.show_projects, had_inspector: app.show_inspector });
-            app.show_projects = false;
-            app.show_inspector = false;
-        }
-        (false, Some(panels)) => {
-            state.hidden = None;
-            app.show_projects |= panels.had_projects;
-            app.show_inspector |= panels.had_inspector;
-        }
-        (true, Some(_)) | (false, None) => {}
-    }
+pub fn covers_canvas(app: &FrankApp) -> bool {
+    app.topbar_ui.share.is_open()
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -264,7 +225,7 @@ fn left_group(app: &mut FrankApp, ui: &mut Ui, is_compact: bool, actions: &mut V
 /// The logo with a caret; opens the app menu (Home, New project, Import, Undo, Redo, theme, shortcuts).
 fn logo_menu(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
     let (rect, response) = ui.allocate_exact_size(vec2(LOGO_BUTTON_WIDTH, CONTROL_HEIGHT), Sense::click());
-    let response = response.on_hover_text("Menu");
+    let response = response.tooltip("Menu");
     if ui.is_rect_visible(rect) {
         let palette = theme::palette();
         let painter = ui.painter();
@@ -304,7 +265,7 @@ fn logo_menu(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
         // ponytail: there is no shortcut sheet yet (the bindings have no names to list); the row says so.
         ui.add_enabled_ui(false, |ui| {
             widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::Keyboard), "Keyboard shortcuts", "Soon")
-                .on_disabled_hover_text("A list of every shortcut is coming soon");
+                .tooltip("A list of every shortcut is coming soon");
         });
     });
 }
@@ -382,14 +343,14 @@ fn sidebar_right_button(ui: &mut Ui, is_active: bool, tooltip: &str) -> Response
         let icon_rect = Rect::from_center_size(rect.center(), Vec2::splat(theme::ICON_SIZE));
         icons::paint_svg(painter, icon_rect, "topbar-sidebar-right", SIDEBAR_RIGHT_SVG, palette.icon_default);
     }
-    response.on_hover_text(tooltip)
+    response.tooltip(tooltip)
 }
 
 /// "100% ⌄": zoom in, out, to 100 %, to fit, to the selection, and the minimap (the same view changes as the
 /// zoom pill and the live `view_set`).
 fn zoom_menu(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
     let (rect, response) = ui.allocate_exact_size(vec2(ZOOM_BUTTON_WIDTH, CONTROL_HEIGHT), Sense::click());
-    let response = response.on_hover_text("Zoom");
+    let response = response.tooltip("Zoom");
     if ui.is_rect_visible(rect) {
         let palette = theme::palette();
         let painter = ui.painter();
@@ -435,17 +396,16 @@ fn zoom_label(zoom: f32) -> String {
 // ponytail: present mode (story playback full screen) isn't built; the button says so instead of hiding.
 fn present_button(ui: &mut Ui) {
     ui.add_enabled_ui(false, |ui| {
-        widgets::icon_button(ui, Icon::Play, IconButtonSize::Large, false, "Present")
-            .on_disabled_hover_text("Present: coming soon");
+        widgets::icon_button(ui, Icon::Play, IconButtonSize::Large, false, "Present: coming soon");
     });
 }
 
 /// Notifications, disabled: reminders show as notices in the corner, and there is no list of them to open yet.
 // ponytail: enable when `reminders.rs` keeps a list of past notices to open from here (DR8.2, DR10.7).
 fn notifications_button(ui: &mut Ui) {
+    let reason = "Notifications: coming soon. Reminders show in the bottom-right corner.";
     ui.add_enabled_ui(false, |ui| {
-        widgets::icon_button(ui, Icon::Bell, IconButtonSize::Large, false, "Notifications")
-            .on_disabled_hover_text("Notifications: coming soon. Reminders show in the bottom-right corner.");
+        widgets::icon_button(ui, Icon::Bell, IconButtonSize::Large, false, reason);
     });
 }
 
@@ -468,19 +428,14 @@ fn overflow_menu(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
 /// The people of the workspace as an avatar stack (`AvatarStack`), their names on hover.
 fn people(app: &FrankApp, ui: &mut Ui, max_shown: usize) {
     let people = &app.ws.people;
-    let avatars: Vec<AvatarPerson> = people.iter().map(|person| avatar_of(people, person)).collect();
+    let avatars: Vec<AvatarPerson> =
+        people.iter().map(|person| widgets::person_avatar(people, person.id, &person.name)).collect();
     let response = widgets::avatar_stack(ui, &avatars, AVATAR_DIAMETER, max_shown);
-    response.on_hover_ui(|ui| {
+    response.tooltip_ui(|ui| {
         for person in people {
             ui.label(&person.name);
         }
     });
-}
-
-/// A person's avatar: up to two initials on the colour of their place in the people list.
-fn avatar_of(people: &[Person], person: &Person) -> AvatarPerson {
-    let position = people.iter().position(|known| known.id == person.id).unwrap_or(0);
-    AvatarPerson { initials: widgets::initials(&person.name), color: widgets::person_color(position) }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -527,17 +482,17 @@ fn apply(app: &mut FrankApp, ctx: &egui::Context, action: Action) {
     match action {
         Action::Home => crate::dashboard::open(app),
         Action::NewProject => crate::dashboard::apply(app, crate::dashboard::Action::NewProject),
-        Action::Import => {
-            let rect = app.canvas.rect;
-            let at = app.canvas.cam.to_world(rect, rect.center());
-            crate::import::open_upload_dialog(app, at);
-        }
+        Action::Import => crate::import::open_file_dialog(app),
         Action::Undo => app.undo(),
         Action::Redo => app.redo(),
-        Action::ToggleTheme => crate::prefs::toggle_theme(app, ctx),
+        Action::ToggleTheme => crate::prefs::toggle_theme(ctx),
         Action::ToggleProjects => app.show_projects = !app.show_projects,
         Action::ToggleInspector => app.show_inspector = !app.show_inspector,
-        Action::OpenShare => with_state(|state| state.share.open(app)),
+        Action::OpenShare => {
+            let mut share = std::mem::take(&mut app.topbar_ui.share);
+            share.open(app);
+            app.topbar_ui.share = share;
+        }
         Action::ZoomIn => zoom_by(app, ZOOM_STEP),
         Action::ZoomOut => zoom_by(app, 1.0 / ZOOM_STEP),
         Action::ZoomReset => app.canvas.set_zoom_centered(1.0),
@@ -561,54 +516,6 @@ fn zoom_by(app: &mut FrankApp, factor: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn app(name: &str) -> FrankApp {
-        let dir = std::env::temp_dir().join(format!("fc-topbar-{name}-{}", std::process::id()));
-        FrankApp::new(Some(dir))
-    }
-
-    fn state() -> TopBarState {
-        TopBarState { hidden: None, share: share::ShareState::CLOSED }
-    }
-
-    #[test]
-    fn hiding_the_interface_closes_both_panels_and_showing_it_reopens_the_ones_that_were_open() {
-        let mut app = app("hide");
-        let mut state = state();
-        app.show_projects = true;
-        app.show_inspector = false;
-        set_hidden(&mut state, &mut app, true);
-        assert!(!app.show_projects && !app.show_inspector);
-        assert!(state.hidden.is_some());
-        set_hidden(&mut state, &mut app, false);
-        assert!(app.show_projects, "the projects panel was open");
-        assert!(!app.show_inspector, "the inspector was closed and stays closed");
-        assert!(state.hidden.is_none());
-    }
-
-    #[test]
-    fn hiding_twice_keeps_the_panels_of_the_first_time() {
-        let mut app = app("hide-twice");
-        let mut state = state();
-        app.show_projects = true;
-        set_hidden(&mut state, &mut app, true);
-        set_hidden(&mut state, &mut app, true);
-        set_hidden(&mut state, &mut app, false);
-        assert!(app.show_projects);
-    }
-
-    #[test]
-    fn a_panel_opened_while_hidden_stays_open_when_the_interface_comes_back() {
-        let mut app = app("hide-agent");
-        let mut state = state();
-        app.show_projects = false;
-        app.show_inspector = false;
-        set_hidden(&mut state, &mut app, true);
-        app.show_inspector = true; // an agent's view_set
-        set_hidden(&mut state, &mut app, false);
-        assert!(app.show_inspector);
-        assert!(!app.show_projects);
-    }
 
     #[test]
     fn zoom_reads_as_a_whole_percentage() {

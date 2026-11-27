@@ -1,17 +1,20 @@
 //! The floating chrome over the canvas (kit `Toolbar/Draft`, `CanvasZoom`; screens D-02, D-05, D-13):
 //!
 //! - **Toolbar**, bottom centre: `[Select Hand] | [Note Heading To-do Link Upload Wall Board Line Comment] |
-//!   [Design space] | [More ▾] [Draw]`, one line per button in [`BAR`] ([`BAR_COMPACT`] on a narrow canvas, kit
-//!   E-05). More opens a flyout of tiles: the tools, then the item kinds' add entries (`cards::ADD_ENTRIES`), that
-//!   have no button on the bar shown.
+//!   [Design space] | [More ▾] [Draw]`, one line per button in [`BAR`] ([`BAR_COMPACT`] in a compact window or on
+//!   a canvas too narrow for the whole bar, kit E-05). More opens a flyout of tiles: the tools, then the item
+//!   kinds' add entries (`cards::ADD_ENTRIES`), that have no button on the bar shown.
 //!   The active tool is the accent button. A card tool's button can also be dragged onto the board.
 //! - **Click to place** (D-05): a bar button or a flyout tile for an add entry arms it. The ghost follows the
 //!   pointer (`canvas/create.rs`, with the hint pill) and the next click on the board runs the entry there. Esc,
 //!   another tool or another board cancels it.
-//! - **Zoom pill**, bottom right: `[− 100% +] | [fit] [minimap]`. The minimap card sits above it; both ask
-//!   [`layout`] where they go, so they never overlap the toolbar. On a canvas too narrow for both side by side,
-//!   the toolbar first moves left, then the pill and the map stack above it on the right.
-//! - **Hint line**, bottom left: "<Tool> · <hint>" (or the import progress), while there is room left of the bar.
+//! - **Zoom pill**, bottom right: `[− 100% +] | [fit] [minimap]`, or `[100%] | [minimap]` in a compact window
+//!   (E-05; zoom in, out and fit are then in the top bar's "⋮" menu). The minimap card sits above it, right-aligned;
+//!   both ask [`layout`] where they go, so they never overlap the toolbar. On a canvas too narrow for both side by
+//!   side, the toolbar first moves left, then the pill and the map stack above it on the right.
+//!
+//! What each tool does is in its tooltip. The import progress shows at the foot of the toasts (`toast.rs`), and
+//! an armed card's hint in the pill beside its ghost (`canvas/create.rs`).
 //!
 //! While the Draw tool is on, the draw bar (`canvas/draw_mode.rs`) takes the toolbar's place and the zoom pill and
 //! minimap step aside (kit D-08). Nothing here changes the model: buttons pick tools, run the actions and add
@@ -40,16 +43,16 @@ const DIVIDER_SLOT: f32 = 9.0;
 const DIVIDER_HEIGHT: f32 = 20.0;
 const MORE_WIDTH: f32 = 48.0;
 /// The zoom pill: padding, the percentage button's width, the space around its divider. The pill is 200 wide
-/// (4 + 32 + 48 + 32 + 2 + 9 + 1 + 32 + 4 + 32 + 4), as the kit's `CanvasZoom`.
+/// (4 + 32 + 48 + 32 + 2 + 9 + 1 + 32 + 4 + 32 + 4), as the kit's `CanvasZoom`; the compact one (E-05) is 100 wide
+/// (4 + 48 + 2 + 9 + 1 + 32 + 4).
 const ZOOM_PADDING: f32 = 4.0;
 const ZOOM_LABEL_WIDTH: f32 = 48.0;
 const ZOOM_SIZE: Vec2 = vec2(200.0, 40.0);
-/// The minimap card above the zoom pill, as wide as the pill (kit `CanvasZoom`).
-const MINIMAP_HEIGHT: f32 = 132.0;
+const ZOOM_SIZE_COMPACT: Vec2 = vec2(100.0, 40.0);
+/// The minimap card above the zoom pill, as wide as the whole pill (kit `CanvasZoom`), right-aligned with it.
+const MINIMAP_SIZE: Vec2 = vec2(200.0, 132.0);
 /// Zoom step factor for − and +.
 const ZOOM_STEP: f32 = 1.25;
-/// The hint line shows only with at least this much room left of the toolbar (screen points).
-const HINT_MIN_WIDTH: f32 = 200.0;
 /// The More flyout: tiles of 4 per row, each an icon over a label of up to two lines.
 const TILE_SIZE: Vec2 = vec2(68.0, 64.0);
 const TILE_COLUMNS: usize = 4;
@@ -58,7 +61,7 @@ const TILE_LABEL_TOP: f32 = 36.0;
 const FLYOUT_PADDING: i8 = 8;
 /// The flyout's content width: one row of tiles.
 const FLYOUT_WIDTH: f32 = TILE_SIZE.x * TILE_COLUMNS as f32 + SLOT_GAP * (TILE_COLUMNS - 1) as f32;
-/// What the hint line and an armed button's tooltip say while an add entry waits for its click.
+/// What an armed button's tooltip says while an add entry waits for its click.
 const PLACING_HINT: &str = "Click on the board to place it. Esc cancels.";
 
 /// A toolbar button that runs an action instead of picking a tool.
@@ -134,6 +137,8 @@ pub const BAR_COMPACT: &[BarSlot] = &[
 pub struct ChromeLayout {
     /// The toolbar shows [`BAR_COMPACT`] instead of [`BAR`].
     pub is_compact: bool,
+    /// The zoom pill is the compact one (E-05): the percentage and the minimap toggle.
+    pub is_zoom_compact: bool,
     pub toolbar: Rect,
     pub zoom: Rect,
     pub minimap: Rect,
@@ -156,22 +161,23 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui, canvas: Rect) {
         // The draw bar takes the toolbar's place (kit D-08); `canvas::draw_mode::bar` draws it.
         return;
     }
-    let chrome = layout(canvas);
+    let chrome = layout(canvas, theme::is_compact(&ctx));
     let more_id = Id::unique("fc-toolbar-more");
     let slots = bar_slots(chrome.is_compact);
     island(&ctx, "fc-toolbar", chrome.toolbar.min, BAR_PADDING, |ui| toolbar_buttons(app, ui, more_id, slots));
-    island(&ctx, "fc-zoom", chrome.zoom.min, ZOOM_PADDING, |ui| zoom_buttons(app, ui));
-    hint_line(app, &ctx, canvas, chrome.toolbar);
+    let is_zoom_compact = chrome.is_zoom_compact;
+    island(&ctx, "fc-zoom", chrome.zoom.min, ZOOM_PADDING, |ui| zoom_buttons(app, ui, is_zoom_compact));
 }
 
-/// Where the toolbar, the zoom pill and the minimap go on `canvas`. The whole bar when it fits beside the pill,
-/// else the compact one.
-pub fn layout(canvas: Rect) -> ChromeLayout {
+/// Where the toolbar, the zoom pill and the minimap go on `canvas`. In a compact window (E-05) the compact bar and
+/// pill; otherwise the whole bar when it fits beside the pill, else the compact bar.
+pub fn layout(canvas: Rect, is_compact_window: bool) -> ChromeLayout {
     let bottom = canvas.bottom() - EDGE;
-    let mut zoom = Rect::from_min_size(pos2(canvas.right() - EDGE - ZOOM_SIZE.x, bottom - ZOOM_SIZE.y), ZOOM_SIZE);
+    let zoom_size = if is_compact_window { ZOOM_SIZE_COMPACT } else { ZOOM_SIZE };
+    let mut zoom = Rect::from_min_size(pos2(canvas.right() - EDGE - zoom_size.x, bottom - zoom_size.y), zoom_size);
     let lowest_left = canvas.left() + EDGE;
     let room_right = zoom.left() - EDGE;
-    let is_compact = lowest_left + bar_width(BAR) > room_right;
+    let is_compact = is_compact_window || lowest_left + bar_width(BAR) > room_right;
     let bar_size = vec2(bar_width(bar_slots(is_compact)), theme::TOOL_BUTTON_SIZE + 2.0 * BAR_PADDING);
     let centred_left = canvas.center().x - bar_size.x / 2.0;
     // Centred when it fits beside the pill, else moved left as far as it must, else centred with the pill above.
@@ -181,9 +187,15 @@ pub fn layout(canvas: Rect) -> ChromeLayout {
     if !fits_beside {
         zoom = zoom.translate(vec2(0.0, toolbar.top() - ISLAND_GAP - zoom.bottom()));
     }
-    let minimap_size = vec2(ZOOM_SIZE.x, MINIMAP_HEIGHT);
-    let minimap = Rect::from_min_size(pos2(zoom.left(), zoom.top() - ISLAND_GAP - minimap_size.y), minimap_size);
-    ChromeLayout { is_compact, toolbar: toolbar.round(), zoom: zoom.round(), minimap: minimap.round() }
+    let minimap_corner = pos2(zoom.right() - MINIMAP_SIZE.x, zoom.top() - ISLAND_GAP - MINIMAP_SIZE.y);
+    let minimap = Rect::from_min_size(minimap_corner, MINIMAP_SIZE);
+    ChromeLayout {
+        is_compact,
+        is_zoom_compact: is_compact_window,
+        toolbar: toolbar.round(),
+        zoom: zoom.round(),
+        minimap: minimap.round(),
+    }
 }
 
 fn slot_width(slot: BarSlot) -> f32 {
@@ -525,7 +537,8 @@ fn place_on_click(app: &mut FrankApp, ctx: &egui::Context) {
     }
     let Some(point) = canvas::pointer_world(app, ctx) else { return };
     ctx.set_cursor_icon(CursorIcon::Crosshair);
-    if ctx.input(|input| input.pointer.primary_clicked()) {
+    // Only a click on the board itself: a click on a card's controls, the minimap or a scrollbar is theirs.
+    if app.canvas.was_board_clicked {
         place_armed(app, ctx, point);
     }
 }
@@ -542,30 +555,34 @@ fn place_armed(app: &mut FrankApp, ctx: &egui::Context, point: V2) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Zoom pill and hint line
+// Zoom pill
 // ---------------------------------------------------------------------------------------------------------------
 
-fn zoom_buttons(app: &mut FrankApp, ui: &mut Ui) {
+/// The zoom pill's buttons; the compact pill (E-05) keeps the percentage and the minimap toggle.
+fn zoom_buttons(app: &mut FrankApp, ui: &mut Ui, is_compact: bool) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         let zoom = app.canvas.cam.zoom;
-        if widgets::icon_button(ui, Icon::MagnifyingGlassMinus, IconButtonSize::Large, false, "Zoom out").clicked() {
+        let large = IconButtonSize::Large;
+        if !is_compact && widgets::icon_button(ui, Icon::MagnifyingGlassMinus, large, false, "Zoom out").clicked() {
             app.canvas.set_zoom_centered(zoom / ZOOM_STEP);
         }
-        if zoom_label(ui, zoom).on_hover_text("Zoom to 100% (Shift+0)").clicked() {
+        if zoom_label(ui, zoom).tooltip_with_shortcut("Zoom to 100%", "Shift+0").clicked() {
             app.canvas.set_zoom_centered(1.0);
         }
-        if widgets::icon_button(ui, Icon::MagnifyingGlassPlus, IconButtonSize::Large, false, "Zoom in").clicked() {
+        if !is_compact && widgets::icon_button(ui, Icon::MagnifyingGlassPlus, large, false, "Zoom in").clicked() {
             app.canvas.set_zoom_centered(zoom * ZOOM_STEP);
         }
         ui.add_space(2.0);
         widgets::vertical_separator(ui, DIVIDER_HEIGHT);
         ui.add_space(1.0);
-        let fit_tip = "Fit the board (Shift+1)";
-        if widgets::icon_button(ui, Icon::CornersOut, IconButtonSize::Large, false, fit_tip).clicked() {
-            app.canvas.fit_requested = true;
+        if !is_compact {
+            let fit_tip = "Fit the board (Shift+1)";
+            if widgets::icon_button(ui, Icon::CornersOut, IconButtonSize::Large, false, fit_tip).clicked() {
+                app.canvas.fit_requested = true;
+            }
+            ui.add_space(SLOT_GAP);
         }
-        ui.add_space(SLOT_GAP);
         let prefs = &mut app.canvas.view.prefs;
         let map_tip = if prefs.is_minimap_shown { "Hide the minimap" } else { "Show the minimap" };
         if widgets::icon_button(ui, Icon::MapTrifold, IconButtonSize::Large, false, map_tip).clicked() {
@@ -591,37 +608,6 @@ fn zoom_label(ui: &mut Ui, zoom: f32) -> Response {
     let font = theme::medium(theme::UI_MD);
     ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, font, theme::text_primary());
     response
-}
-
-/// "<Tool> · <hint>" left of the toolbar, clipped so it never runs under it. Hidden when there is no room.
-fn hint_line(app: &FrankApp, ctx: &egui::Context, canvas: Rect, toolbar: Rect) {
-    let left = canvas.left() + EDGE;
-    let max_width = toolbar.left() - EDGE - left;
-    if max_width < HINT_MIN_WIDTH {
-        return;
-    }
-    // ponytail: while files copy, their progress takes over the hint line ("Importing · 3 of 30 files"). A
-    // placeholder card at the drop point would show it in place; build that if the line goes unnoticed.
-    let (title, detail) = match (crate::import::progress(app), armed_entry(ctx)) {
-        (Some(progress), _) => ("Importing".to_owned(), progress),
-        (None, Some(entry)) => (short_label(entry.label), PLACING_HINT.to_owned()),
-        (None, None) => {
-            let info = app.tool.info();
-            (info.name.to_owned(), info.hint.to_owned())
-        }
-    };
-    let color = theme::text_secondary();
-    let mut job = LayoutJob::default();
-    job.append(&title, 0.0, egui::TextFormat::simple(theme::medium(theme::UI_MD), color));
-    job.append(" · ", 0.0, egui::TextFormat::simple(theme::regular(theme::UI_MD), color));
-    job.append(&detail, 0.0, egui::TextFormat::simple(theme::regular(theme::UI_MD), color));
-    job.wrap.max_width = max_width;
-    job.wrap.max_rows = 1;
-    job.wrap.break_anywhere = true;
-    let painter = ctx.layer_painter(egui::LayerId::new(Order::Foreground, Id::unique("fc-toolbar-hint")));
-    let galley = painter.layout_job(job);
-    let pos = pos2(left, toolbar.center().y - galley.size().y / 2.0).round();
-    painter.with_clip_rect(canvas).galley(pos, galley, color);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -747,11 +733,23 @@ mod tests {
 
     #[test]
     fn a_narrow_canvas_gets_the_compact_bar_and_a_wide_one_the_whole_bar() {
-        let wide = layout(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 900.0)));
-        let narrow = layout(Rect::from_min_size(Pos2::ZERO, vec2(784.0, 676.0)));
+        let wide = layout(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 900.0)), false);
+        let narrow = layout(Rect::from_min_size(Pos2::ZERO, vec2(784.0, 676.0)), false);
         assert!(!wide.is_compact);
         assert!(narrow.is_compact);
+        assert!(!narrow.is_zoom_compact, "only a compact window gets the compact pill");
         assert!(!narrow.toolbar.intersects(narrow.zoom), "{narrow:?}");
+    }
+
+    #[test]
+    fn a_compact_window_gets_the_compact_bar_and_pill_with_the_map_right_aligned_above() {
+        let canvas = Rect::from_min_size(pos2(0.0, 44.0), vec2(1024.0, 676.0));
+        let chrome = layout(canvas, true);
+        assert!(chrome.is_compact && chrome.is_zoom_compact);
+        assert_eq!(chrome.zoom.size(), ZOOM_SIZE_COMPACT);
+        assert_eq!(chrome.minimap.right(), chrome.zoom.right());
+        assert!(chrome.minimap.bottom() < chrome.zoom.top());
+        assert!(!chrome.toolbar.intersects(chrome.zoom), "{chrome:?}");
     }
 
     #[test]
@@ -765,9 +763,9 @@ mod tests {
 
     #[test]
     fn the_toolbar_never_overlaps_the_zoom_pill_or_the_minimap() {
-        for width in (400..=2400).step_by(40) {
+        for (width, is_compact_window) in (400..=2400).step_by(40).flat_map(|width| [(width, false), (width, true)]) {
             let canvas = Rect::from_min_size(pos2(240.0, 44.0), vec2(width as f32, 800.0));
-            let chrome = layout(canvas);
+            let chrome = layout(canvas, is_compact_window);
             assert!(!chrome.toolbar.intersects(chrome.zoom), "width {width}: {chrome:?}");
             assert!(!chrome.toolbar.intersects(chrome.minimap), "width {width}: {chrome:?}");
             assert!(chrome.minimap.bottom() < chrome.zoom.top(), "the map sits above the pill");
@@ -778,7 +776,7 @@ mod tests {
     #[test]
     fn on_a_wide_canvas_the_toolbar_is_centred_beside_the_pill() {
         let canvas = Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 900.0));
-        let chrome = layout(canvas);
+        let chrome = layout(canvas, false);
         assert!((chrome.toolbar.center().x - canvas.center().x).abs() <= 1.0);
         assert_eq!(chrome.toolbar.bottom(), chrome.zoom.bottom());
     }

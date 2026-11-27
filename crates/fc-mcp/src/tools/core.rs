@@ -164,8 +164,8 @@ pub(super) fn tools() -> Vec<Tool> {
         Tool {
             name: "app_status",
             desc: Desc::Hand(
-                "Reports what the running app shows: the open board, the selected items, the zoom and the interface theme \
-                 (light or dark). Live mode only.",
+                "Reports what the running app shows: the open board, the selected items, the zoom, the interface \
+                 theme (light or dark) and whether the interface is hidden. Live mode only.",
             ),
             schema: || schemars::schema_for!(NoArgs),
             run: |s, args| {

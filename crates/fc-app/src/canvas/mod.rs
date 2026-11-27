@@ -132,6 +132,9 @@ pub struct CanvasState {
     /// Escape was pressed while editing: a board rename is dropped instead of committed.
     edit_cancel: bool,
     pub rect: Rect,
+    /// The board itself got a primary click this frame: not a control drawn over it (a card's media controls, the
+    /// minimap, a scrollbar). Click to place (`toolbar.rs`) places only on such a click.
+    pub was_board_clicked: bool,
     pub fit_requested: bool,
     /// Camera per board, so going back to a board restores its view.
     pub cameras: HashMap<BoardId, Camera>,
@@ -161,6 +164,7 @@ impl Default for CanvasState {
             edit_loaded: None,
             edit_cancel: false,
             rect: Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 800.0)),
+            was_board_clicked: false,
             fit_requested: false,
             startup_frames: STARTUP_FIT_FRAMES,
             cameras: Default::default(),
@@ -204,6 +208,7 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     let (response, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
     let rect = response.rect;
     app.canvas.rect = rect;
+    app.canvas.was_board_clicked = response.clicked();
     let is_tool_dragging = !matches!(app.canvas.drag, Drag::None);
     view::begin_frame(app, ui, is_tool_dragging);
     if app.canvas.fit_requested || app.canvas.startup_frames > 0 {

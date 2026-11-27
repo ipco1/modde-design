@@ -22,8 +22,8 @@ pub fn socket_path(root: &Path) -> PathBuf {
 #[serde(tag = "op", rename_all = "snake_case")]
 #[expect(clippy::large_enum_variant, reason = "one request at a time goes through the socket; boxing buys nothing")]
 pub enum Request {
-    /// Apply a command (the app saves it within a second). With `agent`, the command is the agent's and joins its turn's
-    /// transaction (one undo step per turn); without, it is the user's own step.
+    /// Apply a command (the app saves it within a second). With `agent`, the command is the agent's and joins its
+    /// turn's transaction (one undo step per turn); without, it is the user's own step.
     Apply {
         command: Command,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -131,6 +131,11 @@ pub struct ViewSet {
     /// next time. Board content keeps its own colours in both themes.
     #[serde(default)]
     pub theme: Option<ThemeMode>,
+    /// Hide the interface: the top bar and both panels go away and only the board, its toolbar and a small pill to
+    /// bring them back stay (Ctrl+\, or the app menu's "Hide interface"). `false` brings back the panels that were
+    /// open before. Applied after `sidebar` and `inspector`.
+    #[serde(default)]
+    pub interface_hidden: Option<bool>,
 }
 
 /// Light or dark interface. A user preference of the app, not part of any project.
@@ -164,6 +169,9 @@ pub struct Status {
     /// The interface theme the app shows now.
     #[serde(default)]
     pub theme: ThemeMode,
+    /// The interface is hidden (Ctrl+\): no top bar and no panels.
+    #[serde(default)]
+    pub interface_hidden: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -217,7 +225,8 @@ mod tests {
         assert!(j.contains("\"op\":\"apply\"") && j.contains("\"type\":\"board_delete\""), "{j}");
         assert_eq!(serde_json::from_str::<Request>(&j).unwrap(), r);
         let turn = AgentTurn { client: "kiro".into(), turn: 3 };
-        let from_agent = Request::Apply { command: Command::BoardDelete(crate::command::BoardDelete { board: 4 }), agent: Some(turn) };
+        let delete = Command::BoardDelete(crate::command::BoardDelete { board: 4 });
+        let from_agent = Request::Apply { command: delete, agent: Some(turn) };
         let j = serde_json::to_string(&from_agent).unwrap();
         assert!(j.contains("\"turn\":3"), "{j}");
         assert_eq!(serde_json::from_str::<Request>(&j).unwrap(), from_agent);
@@ -253,12 +262,26 @@ mod view_tests {
             panic!("not a view_set")
         };
         assert_eq!(view.theme, Some(ThemeMode::Dark));
-        assert!(serde_json::from_str::<Request>(r#"{"op":"view","view":{"type":"view_set","theme":"sepia"}}"#).is_err());
+        let sepia = r#"{"op":"view","view":{"type":"view_set","theme":"sepia"}}"#;
+        assert!(serde_json::from_str::<Request>(sepia).is_err());
     }
 
     #[test]
-    fn a_status_without_a_theme_reads_as_light() {
+    fn view_set_takes_interface_hidden_as_a_bool_and_leaves_it_alone_when_absent() {
+        let json = r#"{"op":"view","view":{"type":"view_set","interface_hidden":true}}"#;
+        let Request::View { view: ViewCommand::ViewSet(view) } = serde_json::from_str(json).unwrap() else {
+            panic!("not a view_set")
+        };
+        assert_eq!(view.interface_hidden, Some(true));
+        assert_eq!(ViewSet::default().interface_hidden, None);
+        let wrong = r#"{"op":"view","view":{"type":"view_set","interface_hidden":"yes"}}"#;
+        assert!(serde_json::from_str::<Request>(wrong).is_err());
+    }
+
+    #[test]
+    fn a_status_without_a_theme_reads_as_light_with_the_interface_shown() {
         let status: Status = serde_json::from_str(r#"{"current_board":1,"selection":[],"zoom":1.0}"#).unwrap();
         assert_eq!(status.theme, ThemeMode::Light);
+        assert!(!status.interface_hidden);
     }
 }

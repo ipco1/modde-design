@@ -1,5 +1,5 @@
-//! Choice controls from the kit: `Checkbox` (checked, unchecked, indeterminate), `Radio`, `SegmentedControl` (text
-//! or icon segments), panel `Tabs` and `Slider`.
+//! Choice controls from the kit: `Checkbox` (checked, unchecked), `Radio`, `SegmentedControl` (text or icon
+//! segments) and panel `Tabs`.
 //!
 //! They return the egui `Response`; `changed()` is set when the value changes. The caller turns a change into a
 //! Command when it edits the model.
@@ -35,12 +35,11 @@ const TAB_COUNT_GAP: f32 = 6.0;
 // Checkbox and radio
 // ---------------------------------------------------------------------------------------------------------------
 
-/// What a checkbox shows. `Mixed` is the indeterminate state: some of the selection is checked.
+/// What a checkbox shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckState {
     Unchecked,
     Checked,
-    Mixed,
 }
 
 /// Checkbox with an optional label (`Checkbox`): an accent box with a white check when checked. Clicking flips
@@ -94,7 +93,6 @@ pub fn paint_checkbox(ui: &Ui, box_rect: Rect, state: CheckState, response: &Res
     let mark_rect = box_rect.shrink(2.0);
     match state {
         CheckState::Checked => icons::paint(painter, mark_rect, Icon::Check, mark_color),
-        CheckState::Mixed => icons::paint(painter, mark_rect, Icon::Minus, mark_color),
         CheckState::Unchecked => {}
     }
     focus_ring(ui, response, box_rect, theme::RADIUS_SM);
@@ -129,16 +127,6 @@ pub fn radio(ui: &mut Ui, is_selected: bool, label: &str) -> Response {
     }
     focus_ring(ui, &response, circle_rect, theme::RADIUS_LG);
     paint_choice_label(ui, rect, label);
-    response
-}
-
-/// Radio for one value of `current`: selects `value` when clicked and marks the response changed.
-pub fn radio_value<T: PartialEq>(ui: &mut Ui, current: &mut T, value: T, label: &str) -> Response {
-    let mut response = radio(ui, *current == value, label);
-    if response.clicked() && *current != value {
-        *current = value;
-        response.mark_changed();
-    }
     response
 }
 
@@ -436,79 +424,6 @@ fn paint_tab<T>(ui: &mut Ui, tab: &Tab<'_, T>, is_active: bool) -> Response {
     }
     response
 }
-
-// ---------------------------------------------------------------------------------------------------------------
-// Slider
-// ---------------------------------------------------------------------------------------------------------------
-
-/// Slider (`Slider`): an accent fill up to a white knob on a grey rail. `unit` (such as `"%"`) shows the value in a
-/// field on the right (`withField`); empty hides it. Drag or click the rail, or use ←/→ while it has focus.
-/// `changed()` while the value moves.
-pub fn slider(ui: &mut Ui, value: &mut f32, range: std::ops::RangeInclusive<f32>, unit: &str) -> Response {
-    let (min, max) = (*range.start(), *range.end());
-    let width = ui.available_width().min(SLIDER_DEFAULT_WIDTH);
-    let rail_width = if unit.is_empty() { width } else { (width - SLIDER_FIELD_WIDTH - 8.0).max(SLIDER_MIN_WIDTH) };
-    let (rect, mut response) =
-        ui.allocate_exact_size(vec2(rail_width, theme::FIELD_HEIGHT), Sense::click_and_drag());
-    response.widget_info(|| egui::WidgetInfo::slider(ui.is_enabled(), f64::from(*value), ""));
-    let rail = rect.shrink2(vec2(SLIDER_KNOB_RADIUS, 0.0));
-    let before = *value;
-    if let Some(pointer) = response.interact_pointer_pos() {
-        let t = ((pointer.x - rail.left()) / rail.width()).clamp(0.0, 1.0);
-        *value = min + (max - min) * t;
-    }
-    if response.has_focus() {
-        let step = (max - min) / SLIDER_KEY_STEPS;
-        let is_left = ui.input(|input| input.key_pressed(egui::Key::ArrowLeft));
-        let is_right = ui.input(|input| input.key_pressed(egui::Key::ArrowRight));
-        if is_left {
-            *value = (*value - step).max(min);
-        }
-        if is_right {
-            *value = (*value + step).min(max);
-        }
-    }
-    if *value != before {
-        response.mark_changed();
-    }
-    if ui.is_rect_visible(rect) {
-        paint_slider(ui, &response, rail, (*value - min) / (max - min).max(f32::EPSILON));
-    }
-    if unit.is_empty() {
-        return response;
-    }
-    let field = super::NumberInput::new(value).unit(unit).range(min..=max).width(SLIDER_FIELD_WIDTH);
-    response | field.show(ui)
-}
-
-fn paint_slider(ui: &Ui, response: &Response, rail: Rect, fraction: f32) {
-    let palette = theme::palette();
-    let painter = ui.painter();
-    let center_y = rail.center().y;
-    let rail_rect = Rect::from_min_max(pos2(rail.left(), center_y - 2.0), pos2(rail.right(), center_y + 2.0));
-    painter.rect_filled(rail_rect, CornerRadius::same(2), palette.bg_pressed);
-    let knob_x = rail.left() + rail.width() * fraction.clamp(0.0, 1.0);
-    let fill_color = if ui.is_enabled() { palette.accent } else { palette.icon_disabled };
-    let fill_rect = Rect::from_min_max(rail_rect.min, pos2(knob_x, rail_rect.bottom()));
-    painter.rect_filled(fill_rect, CornerRadius::same(2), fill_color);
-    let knob = pos2(knob_x, center_y);
-    let border = if response.hovered() || response.dragged() { palette.icon_secondary } else { palette.border_strong };
-    painter.circle(knob, SLIDER_KNOB_RADIUS, palette.bg_elevated, Stroke::new(1.0, border));
-    if response.has_focus() {
-        let ring = Stroke::new(theme::FOCUS_RING_WIDTH, palette.accent);
-        painter.circle_stroke(knob, SLIDER_KNOB_RADIUS + theme::FOCUS_RING_OFFSET + 1.0, ring);
-    }
-}
-
-/// Width of a slider with no room limit, and the least its rail gets next to a value field.
-const SLIDER_DEFAULT_WIDTH: f32 = 208.0;
-const SLIDER_MIN_WIDTH: f32 = 64.0;
-/// Width of a slider's value field.
-const SLIDER_FIELD_WIDTH: f32 = 64.0;
-/// Knob radius (a 12 px knob).
-const SLIDER_KNOB_RADIUS: f32 = 6.0;
-/// Arrow keys move the value by 1/`SLIDER_KEY_STEPS` of the range.
-const SLIDER_KEY_STEPS: f32 = 100.0;
 
 #[cfg(test)]
 mod tests {

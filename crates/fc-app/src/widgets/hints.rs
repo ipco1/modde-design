@@ -10,7 +10,7 @@ use eframe::egui::{self, Align2, Response, Sense, Stroke, StrokeKind, Ui, pos2, 
 /// Height of a shortcut key (`ShortcutKey`).
 const KEY_HEIGHT: f32 = 18.0;
 /// Text inset left and right inside a key.
-const KEY_PADDING_X: f32 = 5.0;
+const KEY_PADDING_X: f32 = 4.0;
 /// Gap between keys of one shortcut.
 const KEY_GAP: f32 = 4.0;
 /// Tooltip padding: 8 left and right, 4 above and below (24 tall with 12 px text).
@@ -30,6 +30,9 @@ pub trait TooltipExt: Sized {
     /// Shows `text`, the `shortcut` after it (empty for none) and a grey `hint` under both, wrapped at 240 px (the
     /// toolbar's tools: "Note  N" over what the tool does).
     fn tooltip_with_hint(self, text: &str, shortcut: &str, hint: &str) -> Self;
+    /// Shows what `add_contents` draws in the kit's dark tooltip, for content that isn't one line (a list of
+    /// names). Labels take the tooltip's text colour.
+    fn tooltip_ui(self, add_contents: impl FnOnce(&mut Ui)) -> Self;
 }
 
 impl TooltipExt for Response {
@@ -47,6 +50,26 @@ impl TooltipExt for Response {
         show_tooltip(&self, text, shortcut, hint);
         self
     }
+
+    fn tooltip_ui(self, add_contents: impl FnOnce(&mut Ui)) -> Self {
+        kit_tooltip(&self).show(|ui| {
+            ui.visuals_mut().override_text_color = Some(theme::palette().text_on_tooltip);
+            ui.style_mut().override_font_id = Some(theme::regular(theme::UI_SM));
+            add_contents(ui);
+        });
+        self
+    }
+}
+
+/// egui's tooltip for `response`, enabled or not, in the kit's frame.
+fn kit_tooltip(response: &Response) -> egui::Tooltip<'_> {
+    let mut tooltip = if response.enabled() {
+        egui::Tooltip::for_enabled(response)
+    } else {
+        egui::Tooltip::for_disabled(response)
+    };
+    tooltip.popup = tooltip.popup.frame(tooltip_frame());
+    tooltip
 }
 
 /// The tooltip frame: `bg/tooltip` (dark in both themes), `radius/sm`, `shadow/sm`.
@@ -63,13 +86,7 @@ fn show_tooltip(response: &Response, text: &str, shortcut: &str, hint: &str) {
         return;
     }
     describe_for_accessibility(response, text);
-    let mut tooltip = if response.enabled() {
-        egui::Tooltip::for_enabled(response)
-    } else {
-        egui::Tooltip::for_disabled(response)
-    };
-    tooltip.popup = tooltip.popup.frame(tooltip_frame());
-    tooltip.show(|ui| {
+    kit_tooltip(response).show(|ui| {
         let palette = theme::palette();
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = TOOLTIP_SHORTCUT_GAP;

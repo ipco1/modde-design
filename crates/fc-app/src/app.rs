@@ -19,7 +19,7 @@ use crate::shortcuts::{Binding, Keys, Scope, command, command_shift};
 use crate::tool::Tool;
 use crate::{
     boards, canvas, clipboard, dashboard, demo, image_viewer, import, inspector, page_editor, projects,
-    remote, resume, search, shortcuts, story, theme, toolbar, topbar, web, widgets,
+    remote, resume, search, shortcuts, story, theme, toast, toolbar, topbar, web, widgets,
 };
 use eframe::egui::{self, Key};
 use fc_core::{
@@ -72,7 +72,13 @@ pub struct FrankApp {
     /// Bumped every time `doc` is (re)taken from the workspace, so after every command, undo, redo and board
     /// switch. Caches of the open board (the canvas's spatial index) rebuild when it changes.
     pub doc_revision: u64,
+    /// The last feedback for the user ("Copied 3 cards", a refused command). Every new message shows once as a
+    /// toast ([`Self::show_status`]).
     pub status: String,
+    /// The message the last status toast showed, so each message is raised once.
+    status_shown: String,
+    /// The status is a failure the user must see (a save that failed): it raises an error toast, which stays.
+    is_status_an_error: bool,
     pub sel: Selection,
     pub tool: Tool,
     pub canvas: CanvasState,
@@ -93,6 +99,7 @@ pub struct FrankApp {
     pub trash_ui: crate::trash::TrashState,
     pub versions_ui: crate::versions::VersionsState,
     pub templates_ui: crate::templates::TemplatesState,
+    pub topbar_ui: topbar::TopBarState,
     pub show_inspector: bool,
     pub show_projects: bool,
     /// Animation clock (kept for animated props; the Motion timeline UI is parked).
@@ -130,7 +137,10 @@ impl FrankApp {
             doc_revision: 0,
             ws,
             current,
+            // The start-up message ("Opened …") isn't news; only later messages raise a toast.
+            status_shown: status.clone(),
             status,
+            is_status_an_error: false,
             sel: Selection::default(),
             tool: Tool::Select,
             canvas: CanvasState::default(),
@@ -150,6 +160,7 @@ impl FrankApp {
             trash_ui: crate::trash::TrashState::default(),
             versions_ui: crate::versions::VersionsState::default(),
             templates_ui: crate::templates::TemplatesState::default(),
+            topbar_ui: topbar::TopBarState::default(),
             show_inspector: false,
             show_projects: true,
             time: 0.0,
@@ -207,7 +218,8 @@ impl FrankApp {
         self.has_uncommitted_changes = true;
         if self.ws.board(self.current).is_none() {
             let fallback = path_before.iter().rev().copied().find(|b| self.ws.board(*b).is_some());
-            let target = fallback.or_else(|| self.ws.projects.first().copied()).unwrap_or_else(|| self.ws.add_project("Untitled"));
+            let first_project = fallback.or_else(|| self.ws.projects.first().copied());
+            let target = first_project.unwrap_or_else(|| self.ws.add_project("Untitled"));
             self.current = target;
             self.take_doc();
             self.sel.clear();
@@ -298,22 +310,41 @@ impl FrankApp {
     pub fn save(&mut self) {
         let snapshot = self.snapshot();
         self.dirty_since_save = false;
-        self.status = match self.autosave.flush(snapshot) {
-            Ok(()) => format!("Saved to {}", self.root.display()),
-            Err(error) => {
-                self.dirty_since_save = true;
-                format!("Save failed: {error}")
-            }
-        };
+        match self.autosave.flush(snapshot) {
+            Ok(()) => self.status = format!("Saved to {}", self.root.display()),
+            Err(error) => self.report_save_failure(&error),
+        }
+    }
+
+    /// A save that failed: the changes stay unsaved (the next autosave retries) and an error toast says why.
+    fn report_save_failure(&mut self, error: &dyn std::fmt::Display) {
+        self.dirty_since_save = true;
+        self.status = format!("Save failed: {error}");
+        self.is_status_an_error = true;
+    }
+
+    /// Raises a new status message as a toast, once: an error toast (it stays until closed) for a failed save, an
+    /// info toast for anything else. A save that keeps failing raises its toast again, so it can't be closed away.
+    fn show_status(&mut self, ctx: &egui::Context) {
+        if self.is_status_an_error {
+            self.is_status_an_error = false;
+            self.status_shown = self.status.clone();
+            toast::push(ctx, toast::Toast::error(self.status.clone()));
+            return;
+        }
+        if self.status.is_empty() || self.status == self.status_shown {
+            return;
+        }
+        self.status_shown = self.status.clone();
+        toast::push(ctx, toast::Toast::info(self.status.clone()));
     }
 
     /// Hands a snapshot to the save thread when there are unsaved changes, at most every `SAVE_INTERVAL`, whether or
     /// not the user is at rest, so a long drag or a focused text field doesn't hold the save back. Successful saves
-    /// are silent; a failure goes to the status line and the next frame past the interval retries.
+    /// are silent; a failure raises an error toast and the next frame past the interval retries.
     fn autosave(&mut self, ctx: &egui::Context) {
         if let Some(error) = self.autosave.take_failure() {
-            self.dirty_since_save = true;
-            self.status = format!("Save failed: {error}");
+            self.report_save_failure(&error);
         }
         if !self.dirty_since_save {
             return;
@@ -375,10 +406,14 @@ impl FrankApp {
 }
 
 impl FrankApp {
-    /// The Draft screen: top bar, side panels, canvas and its floating bars.
-    fn draft_shell(&mut self, ui: &mut egui::Ui) {
+    /// The Draft screen: top bar, side panels, canvas and its floating bars. Returns the canvas rect, where the
+    /// toasts go.
+    fn draft_shell(&mut self, ui: &mut egui::Ui) -> egui::Rect {
+        // E-05: in a compact window the panels aren't docked; they open as sheets over the canvas.
+        let is_compact = theme::is_compact(ui.ctx());
+        topbar::follow_window_width(self, is_compact);
         // D-13: Ctrl+\ hides the top bar and both panels; a small pill in the corner brings them back.
-        if topbar::is_interface_hidden() {
+        if topbar::is_interface_hidden(self) {
             topbar::show_restore_pill(self, ui);
         } else {
             egui::Panel::top("topbar")
@@ -387,32 +422,82 @@ impl FrankApp {
                 .frame(widgets::docked_frame())
                 .show(ui, |ui| topbar::show(self, ui));
         }
-        if self.show_projects {
+        if self.show_projects && !is_compact {
             egui::Panel::left("projects")
                 .default_size(theme::PANEL_LEFT_WIDTH)
                 .min_size(200.0)
                 .frame(widgets::docked_frame())
                 .show(ui, |ui| projects::show(self, ui));
         }
-        if self.show_inspector {
+        if self.show_inspector && !is_compact {
             egui::Panel::right("inspector")
                 .resizable(false)
                 .exact_size(theme::PANEL_RIGHT_WIDTH)
                 .frame(widgets::docked_frame())
                 .show(ui, |ui| inspector::show(self, ui));
         }
+        let mut canvas_rect = ui.max_rect();
         egui::CentralPanel::no_frame().show(ui, |ui| {
+            canvas_rect = ui.max_rect();
             if dashboard::covers_canvas(self, ui) || crate::my_tasks::covers_canvas(self, ui) {
                 return;
             }
             canvas::show(self, ui);
             let rect = self.canvas.rect;
+            canvas_rect = rect;
             toolbar::show(self, ui, rect);
             crate::organise::tray::show(self, ui, rect);
+            if is_compact {
+                self.panel_sheets(ui.ctx(), rect);
+            }
             import::paint_drop_overlay(self, ui, rect);
-            crate::toast::show(ui.ctx(), rect);
         });
+        canvas_rect
     }
+
+    /// The side panels of a compact window (E-05): sheets floating over the top corners of the canvas, above the
+    /// toolbar's row, opened and closed by the top bar's panel toggles.
+    fn panel_sheets(&mut self, ctx: &egui::Context, canvas: egui::Rect) {
+        let height = (canvas.height() - 2.0 * SHEET_MARGIN - SHEET_BOTTOM_CLEARANCE).max(theme::TOPBAR_HEIGHT);
+        if self.show_projects {
+            let corner = canvas.left_top() + egui::Vec2::splat(SHEET_MARGIN);
+            let size = egui::vec2(theme::PANEL_LEFT_WIDTH, height);
+            sheet(ctx, "fc-sheet-projects", egui::Rect::from_min_size(corner, size), |ui| projects::show(self, ui));
+        }
+        if self.show_inspector {
+            let left = canvas.right() - SHEET_MARGIN - theme::PANEL_RIGHT_WIDTH;
+            let corner = egui::pos2(left, canvas.top() + SHEET_MARGIN);
+            let size = egui::vec2(theme::PANEL_RIGHT_WIDTH, height);
+            sheet(ctx, "fc-sheet-inspector", egui::Rect::from_min_size(corner, size), |ui| inspector::show(self, ui));
+        }
+    }
+}
+
+/// Gap between a panel sheet and the canvas edges (E-05).
+const SHEET_MARGIN: f32 = 8.0;
+/// Room a sheet leaves at the bottom of the canvas for the toolbar and the zoom pill: 48 tall, 16 from the edge.
+const SHEET_BOTTOM_CLEARANCE: f32 = 16.0 + 48.0;
+
+/// One panel sheet at `rect`: the panel fill, `radius/xl`, a hairline and `shadow/lg`, over the canvas.
+fn sheet(ctx: &egui::Context, id: &str, rect: egui::Rect, add: impl FnOnce(&mut egui::Ui)) {
+    let frame = egui::Frame::new()
+        .fill(theme::bg_panel())
+        .corner_radius(theme::RADIUS_XL)
+        .stroke(egui::Stroke::new(1.0, theme::border()))
+        .shadow(theme::shadow_lg());
+    egui::Area::new(egui::Id::unique(id))
+        .order(egui::Order::Foreground)
+        .fixed_pos(rect.min)
+        .constrain(false)
+        .show(ctx, |ui| {
+            frame.show(ui, |ui| {
+                ui.set_min_size(rect.size());
+                ui.set_max_size(rect.size());
+                // The panels paint edge to edge; the clip keeps them inside the rounded corners' box.
+                ui.set_clip_rect(rect);
+                add(ui);
+            });
+        });
 }
 
 impl eframe::App for FrankApp {
@@ -430,11 +515,13 @@ impl eframe::App for FrankApp {
 
         // Shell (pen `Barras y paneles`): a 44 px top bar across the window, docked 240 px side panels, the canvas
         // in the middle with the floating toolbar and zoom. Home (the dashboard) replaces the whole Draft shell.
-        if dashboard::covers_window(self) {
+        let toast_area = if dashboard::covers_window(self) {
             egui::CentralPanel::no_frame().show(ui, |ui| dashboard::show_home(self, ui));
+            ctx.content_rect()
         } else {
-            self.draft_shell(ui);
-        }
+            self.draft_shell(ui)
+        };
+        topbar::show_share(self, &ctx);
 
         story::window(self, &ctx);
         dashboard::show(self, &ctx);
@@ -450,6 +537,10 @@ impl eframe::App for FrankApp {
         crate::versions::show(self, &ctx);
         crate::versions::tick(self, &ctx);
         crate::templates::show(self, &ctx);
+        // Toasts last, over every window, on Home as on a board (E-03). The import progress sits at their foot.
+        self.show_status(&ctx);
+        let import_progress = import::progress(self);
+        toast::show(&ctx, toast_area, import_progress.as_deref());
         self.media.end_frame();
         self.at_rest(&ctx);
         self.autosave(&ctx);

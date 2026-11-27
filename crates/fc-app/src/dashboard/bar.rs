@@ -5,10 +5,9 @@ use super::Action;
 use crate::app::FrankApp;
 use crate::icons::{self, Icon};
 use crate::theme::{self, ThemeMode};
-use crate::widgets::{self, AvatarPerson, ButtonKind, ButtonSize, IconButtonSize, TooltipExt};
+use crate::widgets::{self, ButtonKind, ButtonSize, IconButtonSize, TooltipExt};
 use eframe::egui::{self, Align, Align2, Layout, Rect, Sense, Ui, UiBuilder, Vec2, pos2, vec2};
 use fc_core::ids::PersonId;
-use fc_core::project_info::Person;
 
 const BAR_PADDING_X: f32 = 16.0;
 /// The app mark (pen `Brand/mark`).
@@ -39,7 +38,7 @@ pub(super) fn show(app: &mut FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
     right.spacing_mut().item_spacing.x = BUTTON_GAP;
     user_avatar(app, &mut right);
     notifications(&mut right);
-    theme_toggle(app, &mut right);
+    theme_toggle(&mut right);
     let new_project = widgets::button(&mut right, ButtonKind::Primary, ButtonSize::Medium, Some(Icon::Plus), "New project");
     if new_project.clicked() {
         actions.push(Action::NewProject);
@@ -110,14 +109,14 @@ fn search(app: &mut FrankApp, ui: &mut Ui, bar: Rect, room: egui::Rangef, action
 }
 
 /// The moon (to dark) or the sun (to light). The choice is the user's preference, saved outside the project.
-fn theme_toggle(app: &mut FrankApp, ui: &mut Ui) {
+fn theme_toggle(ui: &mut Ui) {
     let (icon, tooltip) = match theme::mode() {
         ThemeMode::Light => (Icon::Moon, "Dark theme"),
         ThemeMode::Dark => (Icon::Sun, "Light theme"),
     };
     if widgets::icon_button(ui, icon, IconButtonSize::Large, false, tooltip).clicked() {
         let ctx = ui.ctx().clone();
-        crate::prefs::toggle_theme(app, &ctx);
+        crate::prefs::toggle_theme(&ctx);
     }
 }
 
@@ -132,14 +131,8 @@ fn notifications(ui: &mut Ui) {
 /// The local person's avatar. There are no accounts yet, so it only says who "you" are on this computer.
 fn user_avatar(app: &FrankApp, ui: &mut Ui) {
     let name = app.ws.people.iter().find(|person| person.id == PersonId::LOCAL).map_or("Me", |person| &person.name);
-    let person = person_avatar(&app.ws.people, PersonId::LOCAL, name);
+    let person = widgets::person_avatar(&app.ws.people, PersonId::LOCAL, name);
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(AVATAR_DIAMETER), Sense::hover());
     widgets::paint_avatar(ui.painter(), rect.center(), AVATAR_DIAMETER, &person);
     response.tooltip(&format!("{name}, on this computer. Accounts are coming soon"));
-}
-
-/// The avatar of `person` (shown as `name`): their initials on the colour the board's top bar gives them.
-pub(super) fn person_avatar(people: &[Person], person: PersonId, name: &str) -> AvatarPerson {
-    let position = people.iter().position(|known| known.id == person).unwrap_or(0);
-    AvatarPerson { initials: widgets::initials(name), color: widgets::person_color(position) }
 }

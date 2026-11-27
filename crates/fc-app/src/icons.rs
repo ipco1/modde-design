@@ -5,7 +5,6 @@
 //! tail (owner's call).
 
 // ponytail: temporary; toolbar/projects/breadcrumb don't call `paint`/`icon_button` yet. Remove once they do.
-#![allow(dead_code)]
 
 use crate::theme;
 use eframe::egui::{
@@ -390,7 +389,8 @@ fn cache(ctx: &Context) -> Arc<Mutex<Cache>> {
     ctx.data_mut(|d| d.get_temp_mut_or_default::<Arc<Mutex<Cache>>>(Id::unique("fc-icons-cache")).clone())
 }
 
-/// Parses the icon with every `currentColor` replaced by white.
+/// Parses the icon with every `currentColor` replaced by white (the tests check every icon parses).
+#[cfg(test)]
 fn tree(icon: Icon) -> Option<usvg::Tree> {
     svg_tree(icon.svg())
 }

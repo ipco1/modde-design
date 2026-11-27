@@ -12,7 +12,6 @@
 //! Contrast: `text_tertiary` (#A3A3A3 light) is below 4.5:1 on white and is for disabled text only. Meta text,
 //! counts and hints use `text_secondary` (#6B6B6B, 5.3:1 on white, 4.9:1 on `bg_canvas`).
 
-#![expect(dead_code, reason = "tokens and sizes for the interface pass that the UI modules are switching to")]
 
 use eframe::egui::{
     self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Margin, Pos2, Stroke, TextStyle,
@@ -88,7 +87,6 @@ pub struct Palette {
     pub warning: Color32,
     pub success: Color32,
     pub selection_box: Color32,
-    pub selection_component: Color32,
     pub shadow_sm: Color32,
     pub shadow_md: Color32,
     pub shadow_lg: Color32,
@@ -148,7 +146,6 @@ pub const LIGHT: Palette = Palette {
     warning: rgb(0xF2A60C),
     success: rgb(0x14AE5C),
     selection_box: rgb(0x0D99FF),
-    selection_component: rgb(0x9747FF),
     // ponytail: shadow colours guessed (the pen names sm/md/lg offsets and blurs; alpha read off the exports).
     shadow_sm: rgba(0x00000014),
     shadow_md: rgba(0x0000001F),
@@ -198,7 +195,6 @@ pub const DARK: Palette = Palette {
     warning: rgb(0xFFC233),
     success: rgb(0x3CCB7F),
     selection_box: rgb(0x0D99FF),
-    selection_component: rgb(0xA866FF),
     shadow_sm: rgba(0x00000052),
     shadow_md: rgba(0x00000066),
     shadow_lg: rgba(0x0000007A),
@@ -264,7 +260,6 @@ tokens!(
     bg_wall,
     /// Behind modals.
     overlay_scrim,
-    border_default,
     border_subtle,
     /// Strong borders: inputs, focus-less outlines, minimap box.
     border_strong,
@@ -279,20 +274,12 @@ tokens!(
     icon_secondary,
     icon_disabled,
     icon_on_accent,
-    text_on_tooltip,
-    text_on_tooltip_secondary,
-    bg_tooltip_action,
-    bg_banner_warning,
-    icon_banner_warning,
-    bg_button_secondary,
     highlight_green,
     highlight_pink,
     text_color_green,
     text_color_red,
     /// The one accent: selection, primary action, focus.
     accent,
-    accent_hover,
-    accent_pressed,
     /// Selected rows, text selection, accent tints.
     accent_subtle,
     /// Accent-coloured text and links (meets 4.5:1).
@@ -303,8 +290,6 @@ tokens!(
     success,
     /// Marquee and selection outlines on the canvas.
     selection_box,
-    /// Component selection (Design mode).
-    selection_component,
 );
 
 /// Default hairline (`border/default`).
@@ -343,11 +328,8 @@ pub const UI_XS: f32 = 11.0;
 pub const UI_SM: f32 = 12.0;
 pub const UI_MD: f32 = 13.0;
 pub const UI_LG: f32 = 14.0;
-/// Canvas type scale (pen `font/canvas-*`), world units.
-pub const CANVAS_BODY: f32 = 14.0;
+/// Canvas heading size (pen `font/canvas-h2`), world units.
 pub const CANVAS_H2: f32 = 18.0;
-pub const CANVAS_H1: f32 = 24.0;
-pub const CANVAS_DISPLAY: f32 = 32.0;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Fonts
@@ -572,11 +554,6 @@ pub fn shadow_md() -> Shadow {
 /// `shadow/lg`: modals. 0 12 32.
 pub fn shadow_lg() -> Shadow {
     Shadow { offset: [0, 12], blur: 32, spread: 0, color: palette().shadow_lg }
-}
-
-/// Card shadow (`shadow/sm`).
-pub fn card_shadow() -> Shadow {
-    shadow_sm()
 }
 
 /// Floating island (panels and bars): panel fill, `radius/xl`, hairline, `shadow/md`, 8 px outer margin.

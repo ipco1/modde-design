@@ -2,7 +2,7 @@
 //!
 //! They live outside any project folder, in `$XDG_CONFIG_HOME/frankencanvas/prefs.json` (or
 //! `~/.config/frankencanvas/prefs.json`), so opening someone else's project never changes them. The file is read
-//! once at startup ([`apply_at_startup`]) and written on a worker thread whenever a preference changes. A missing or
+//! once at startup ([`apply_at_startup`]) and written by one saver thread whenever a preference changes. A missing or
 //! broken file means the defaults.
 //!
 //! Environment overrides for one run, read at startup only:
@@ -12,12 +12,12 @@
 //!
 //! MCP parity: the theme is `view_set`'s `theme` field (live), which calls [`set_theme`] like the theme button.
 
-use crate::app::FrankApp;
 use crate::theme::{self, ThemeMode};
 use eframe::egui;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::OnceLock;
+use std::sync::mpsc::Sender;
 
 /// Forces the theme for one run: `light` or `dark`.
 pub const THEME_ENV: &str = "FRANKENCANVAS_THEME";
@@ -45,8 +45,7 @@ pub fn apply_at_startup(ctx: &egui::Context) {
 }
 
 /// Switches between light and dark (the moon/sun button, the app menu's theme entry) and saves the choice.
-/// `app` is the same argument every app action takes; the preference itself lives outside the project.
-pub fn toggle_theme(_app: &mut FrankApp, ctx: &egui::Context) {
+pub fn toggle_theme(ctx: &egui::Context) {
     let next = match theme::mode() {
         ThemeMode::Light => ThemeMode::Dark,
         ThemeMode::Dark => ThemeMode::Light,
@@ -54,13 +53,15 @@ pub fn toggle_theme(_app: &mut FrankApp, ctx: &egui::Context) {
     set_theme(ctx, next);
 }
 
-/// Shows `mode` from the next frame on and saves it as the user's preference.
+/// Shows `mode` from the next frame on and saves it as the user's preference. Asking for the mode already shown
+/// does nothing, so an agent repeating `view_set` with the same theme writes no file.
 pub fn set_theme(ctx: &egui::Context, mode: ThemeMode) {
-    if theme::mode() != mode {
-        theme::set_mode(ctx, mode);
-        ctx.request_repaint();
+    if theme::mode() == mode {
+        return;
     }
-    save_in_background();
+    theme::set_mode(ctx, mode);
+    ctx.request_repaint();
+    save_in_background(Prefs { theme: mode });
 }
 
 /// The theme to start in: the environment's when it names one, else the saved one.
@@ -112,20 +113,42 @@ fn save(path: &Path, prefs: &Prefs) -> std::io::Result<()> {
     std::fs::rename(&temporary, path)
 }
 
-/// Saves the current preferences on a worker thread (no file I/O on the UI thread). Each save reads the values when
-/// it runs, under one lock, so quick toggles always leave the last choice on disk.
-fn save_in_background() {
-    static SAVING: Mutex<()> = Mutex::new(());
+/// Hands `prefs` to the one saver thread (no file I/O on the UI thread), started on the first save. The thread
+/// writes only the newest preferences it has, so quick toggles leave the last choice on disk and never queue up
+/// more than one write.
+fn save_in_background(prefs: Prefs) {
+    static SAVER: OnceLock<Option<Sender<Prefs>>> = OnceLock::new();
     let Some(path) = prefs_path() else {
         return;
     };
-    std::thread::spawn(move || {
-        let _one_at_a_time = SAVING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let prefs = Prefs { theme: theme::mode() };
-        if let Err(error) = save(&path, &prefs) {
-            eprintln!("prefs: could not save {}: {error}", path.display());
+    let saver = SAVER.get_or_init(|| start_saver(path));
+    if let Some(sender) = saver {
+        // The saver only stops when the app does; a failed send then loses nothing that matters.
+        let _ = sender.send(prefs);
+    }
+}
+
+/// Starts the saver thread writing to `path`. `None` when the thread can't start (the preference then isn't saved
+/// this run, which the user sees as the old theme next time; nothing else breaks).
+fn start_saver(path: PathBuf) -> Option<Sender<Prefs>> {
+    let (sender, receiver) = std::sync::mpsc::channel::<Prefs>();
+    let spawned = std::thread::Builder::new().name("fc-prefs".to_owned()).spawn(move || {
+        while let Ok(mut prefs) = receiver.recv() {
+            while let Ok(newer) = receiver.try_recv() {
+                prefs = newer;
+            }
+            if let Err(error) = save(&path, &prefs) {
+                eprintln!("prefs: could not save {}: {error}", path.display());
+            }
         }
     });
+    match spawned {
+        Ok(_) => Some(sender),
+        Err(error) => {
+            eprintln!("prefs: could not start the saver: {error}");
+            None
+        }
+    }
 }
 
 #[cfg(test)]
@@ -173,14 +196,20 @@ mod tests {
     fn toggling_the_theme_flips_it_and_flips_it_back() {
         let _mode = theme::lock_mode_for_test();
         let ctx = egui::Context::default();
-        let dir = temp_dir("toggle");
-        let mut app = FrankApp::new(Some(dir.clone()));
         theme::set_mode(&ctx, ThemeMode::Light);
-        toggle_theme(&mut app, &ctx);
+        toggle_theme(&ctx);
         assert_eq!(theme::mode(), ThemeMode::Dark);
-        toggle_theme(&mut app, &ctx);
+        toggle_theme(&ctx);
         assert_eq!(theme::mode(), ThemeMode::Light);
-        drop(app);
-        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn setting_the_theme_already_shown_changes_nothing() {
+        let _mode = theme::lock_mode_for_test();
+        let ctx = egui::Context::default();
+        theme::set_mode(&ctx, ThemeMode::Dark);
+        set_theme(&ctx, ThemeMode::Dark);
+        assert_eq!(theme::mode(), ThemeMode::Dark);
+        theme::set_mode(&ctx, ThemeMode::Light);
     }
 }

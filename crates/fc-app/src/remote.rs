@@ -241,7 +241,8 @@ fn missing(board: fc_core::BoardId) -> Response {
 }
 
 /// Zoom first, then center (centering depends on the zoom). `fit` runs on the next canvas frame. The theme goes
-/// through `prefs::set_theme`, the same path as the theme button, so it is saved as the user's preference.
+/// through `prefs::set_theme`, the same path as the theme button, so it is saved as the user's preference. Hiding
+/// the interface comes after the panel fields, as Ctrl+\ after a click on a panel toggle.
 fn view_set(app: &mut FrankApp, ctx: &egui::Context, v: ViewSet) -> Result<(), String> {
     if v.zoom.is_some_and(|z| !z.is_finite()) {
         return Err("zoom must be a finite number".into());
@@ -268,6 +269,9 @@ fn view_set(app: &mut FrankApp, ctx: &egui::Context, v: ViewSet) -> Result<(), S
     if let Some(theme) = v.theme {
         crate::prefs::set_theme(ctx, theme);
     }
+    if let Some(is_hidden) = v.interface_hidden {
+        crate::topbar::set_interface_hidden(app, is_hidden);
+    }
     crate::canvas::apply_view_set(app, &v);
     Ok(())
 }
@@ -278,6 +282,7 @@ fn status(app: &FrankApp) -> Status {
         selection: app.sel.items.clone(),
         zoom: app.canvas.cam.zoom,
         theme: crate::theme::mode(),
+        interface_hidden: crate::topbar::is_interface_hidden(app),
     }
 }
 
@@ -343,7 +348,8 @@ mod unix {
             Err(e) => return Err(off(&e)),
         };
         let meta = std::fs::symlink_metadata(&path).map_err(|e| off(&e))?;
-        let bound = Bound { path: path.clone(), file: (meta.dev(), meta.ino()), stop: Arc::new(AtomicBool::new(false)) };
+        let stop = Arc::new(AtomicBool::new(false));
+        let bound = Bound { path: path.clone(), file: (meta.dev(), meta.ino()), stop };
         // From here on, dropping `bound` cleans up the file on every error path.
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).map_err(|e| off(&e))?;
         let (tx, rx) = mpsc::channel::<Pending>();
@@ -363,7 +369,10 @@ mod unix {
             match conn {
                 Ok(stream) => {
                     let (tx, ctx) = (tx.clone(), ctx.clone());
-                    let _ = std::thread::Builder::new().name("fc-remote-conn".into()).spawn(move || serve(stream, tx, ctx));
+                    // A connection that can't get a thread is dropped; the agent sees it close and retries.
+                    let _ = std::thread::Builder::new()
+                        .name("fc-remote-conn".into())
+                        .spawn(move || serve(stream, tx, ctx));
                 }
                 // E.g. out of file descriptors: back off instead of spinning.
                 Err(_) => std::thread::sleep(Duration::from_millis(50)),
@@ -394,7 +403,8 @@ mod unix {
                     Err(e) => Response::err(format!("invalid request: {e}")),
                 }
             };
-            let mut line = serde_json::to_string(&resp).unwrap_or_else(|_| r#"{"ok":false,"error":"could not encode the response"}"#.to_owned());
+            let unencodable = r#"{"ok":false,"error":"could not encode the response"}"#;
+            let mut line = serde_json::to_string(&resp).unwrap_or_else(|_| unencodable.to_owned());
             line.push('\n');
             if out.write_all(line.as_bytes()).is_err() || too_long {
                 return;
@@ -411,7 +421,9 @@ mod unix {
         ctx.request_repaint();
         match answer.recv_timeout(REPLY_TIMEOUT + GRACE) {
             Ok(r) => r,
-            Err(RecvTimeoutError::Timeout) => Response::err("the app did not answer within 10 s (is its window minimized?); nothing was applied"),
+            Err(RecvTimeoutError::Timeout) => Response::err(
+                "the app did not answer within 10 s (is its window minimized?); nothing was applied",
+            ),
             Err(RecvTimeoutError::Disconnected) => Response::err("the app is closing"),
         }
     }
@@ -470,7 +482,14 @@ mod tests {
         let home = app.current;
 
         // Apply: one board, one undo step, saved.
-        let create = Command::BoardCreate(BoardCreate { parent: home, name: "Crypt".into(), kind: BoardKind::Board, at: None, wall: None, index: None });
+        let create = Command::BoardCreate(BoardCreate {
+            parent: home,
+            name: "Crypt".into(),
+            kind: BoardKind::Board,
+            at: None,
+            wall: None,
+            index: None,
+        });
         let out = result!(Outcome, ask(&mut app, &ctx, Request::Apply { command: create, agent: None }));
         let (board, card) = (out.boards[0], out.items[0]);
         assert!(app.doc.item(card).is_some(), "card is on the open board");
@@ -512,10 +531,18 @@ mod tests {
         assert_eq!(r.error.as_deref(), Some("board 424242 does not exist"));
         let open = fc_core::remote::BoardOpen { board: 424_242 };
         assert!(!ask(&mut app, &ctx, Request::View { view: ViewCommand::BoardOpen(open) }).ok);
-        let bad = Command::BoardCreate(BoardCreate { parent: 424_242, name: "x".into(), kind: BoardKind::Board, at: None, wall: None, index: None });
+        let bad = Command::BoardCreate(BoardCreate {
+            parent: 424_242,
+            name: "x".into(),
+            kind: BoardKind::Board,
+            at: None,
+            wall: None,
+            index: None,
+        });
         assert!(!ask(&mut app, &ctx, Request::Apply { command: bad, agent: None }).ok);
 
-        let st = result!(Status, ask(&mut app, &ctx, Request::View { view: ViewCommand::BoardOpen(fc_core::remote::BoardOpen { board }) }));
+        let open = ViewCommand::BoardOpen(fc_core::remote::BoardOpen { board });
+        let st = result!(Status, ask(&mut app, &ctx, Request::View { view: open }));
         assert_eq!(st.current_board, board);
         assert_eq!(app.current, board);
 
@@ -542,6 +569,29 @@ mod tests {
         let light = ViewSet { theme: Some(ThemeMode::Light), ..Default::default() };
         let status = result!(Status, ask(&mut app, &ctx, Request::View { view: ViewCommand::ViewSet(light) }));
         assert_eq!(status.theme, ThemeMode::Light);
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn view_set_hides_the_interface_and_brings_back_the_panels_that_were_open() {
+        let dir = temp_project("hide");
+        let ctx = egui::Context::default();
+        let mut app = FrankApp::new(Some(dir.clone()));
+        app.remote = Some(RemoteServer::start(&dir, ctx.clone()));
+        app.show_projects = true;
+        app.show_inspector = false;
+
+        let hide = ViewSet { interface_hidden: Some(true), ..Default::default() };
+        let status = result!(Status, ask(&mut app, &ctx, Request::View { view: ViewCommand::ViewSet(hide) }));
+        assert!(status.interface_hidden);
+        assert!(!app.show_projects && !app.show_inspector, "the panels went with the interface");
+
+        let show = ViewSet { interface_hidden: Some(false), ..Default::default() };
+        let status = result!(Status, ask(&mut app, &ctx, Request::View { view: ViewCommand::ViewSet(show) }));
+        assert!(!status.interface_hidden);
+        assert!(app.show_projects, "the projects panel was open before");
+        assert!(!app.show_inspector);
         drop(app);
         let _ = std::fs::remove_dir_all(&dir);
     }

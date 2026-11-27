@@ -189,7 +189,7 @@ fn list_row(
     card::status_label(ui, pos2(x + LIST_CELL_PADDING, mid_y), project);
     x += columns[1].width;
     let owner = person_name(ws, project.owner);
-    let avatar = super::bar::person_avatar(&ws.people, project.owner, owner);
+    let avatar = widgets::person_avatar(&ws.people, project.owner, owner);
     let avatar_center = pos2(x + LIST_CELL_PADDING + LIST_AVATAR_DIAMETER / 2.0, mid_y);
     widgets::paint_avatar(ui.painter(), avatar_center, LIST_AVATAR_DIAMETER, &avatar);
     let owner_left = x + LIST_AVATAR_DIAMETER + 8.0;

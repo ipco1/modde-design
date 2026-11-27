@@ -37,14 +37,6 @@ pub fn popover_frame() -> egui::Frame {
         .inner_margin(egui::Margin::same(POPOVER_PADDING))
 }
 
-/// A popover's heading (`Popover`): semibold title, then a secondary line under it when `hint` isn't empty.
-pub fn popover_heading(ui: &mut Ui, title: &str, hint: &str) {
-    ui.label(egui::RichText::new(title).font(theme::semibold(theme::UI_SM)).color(theme::text_primary()));
-    if !hint.is_empty() {
-        ui.label(egui::RichText::new(hint).font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
-    }
-}
-
 /// An empty state (`EmptyState`), centred in the space it gets: a 24 px icon, a semibold title, a secondary line
 /// and, when `action` isn't empty, one primary button. Returns the button's response when there is one.
 pub fn empty_state(ui: &mut Ui, icon: Icon, title: &str, text: &str, action: &str) -> Option<Response> {

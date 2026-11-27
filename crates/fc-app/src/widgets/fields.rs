@@ -1,5 +1,6 @@
-//! Field controls from the kit: `Input` (text, prefix, unit, search; default, hover, focus, disabled, mixed),
-//! `NumberInput`, `Select` (a field that opens a menu of options), `ColorChip` and `ColorField`.
+//! Field controls from the kit: `Input` (text and search; default, hover, focus, disabled), `Select` (a field that
+//! opens a menu of options), the colour chip and `ColorField`. Number fields are egui `DragValue`s dressed by
+//! `widgets::drag_value`.
 //!
 //! Every field is 24 tall (32 in modals, [`FieldSize::Large`]) on `bg/input`, with `radius/md` and a 1 px accent
 //! outline while focused. They edit the value they are given and return the egui `Response` (`changed()` when the
@@ -12,16 +13,13 @@ use eframe::egui::{
     self, Align2, AsIdSalt, Color32, CornerRadius, IdSalt, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui, Vec2,
     pos2, vec2,
 };
-use std::ops::RangeInclusive;
 
 /// Text inset left and right inside a field.
 const FIELD_PADDING_X: f32 = 8.0;
-/// Gap between a prefix (or the search icon) and the text, and between the text and a unit.
+/// Gap between the search icon and the text.
 const FIELD_AFFIX_GAP: f32 = 6.0;
 /// Width a field takes when the caller doesn't set one and the row has more room.
 const FIELD_DEFAULT_WIDTH: f32 = 160.0;
-/// What a field shows when the selection holds different values (`Input/mixed`).
-pub const MIXED_TEXT: &str = "Mixed";
 /// Side of a colour chip (`ColorChip`).
 pub const COLOR_CHIP_SIDE: f32 = 16.0;
 /// Side of one checkerboard square behind a translucent colour.
@@ -40,12 +38,8 @@ const VARIABLE_PILL_HEIGHT: f32 = 16.0;
 
 /// What sits around a field's text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Affix<'a> {
+enum Affix {
     None,
-    /// A short secondary label before the text: `X`, `W`, an angle sign.
-    Prefix(&'a str),
-    /// A secondary unit after the text: `%`, `px`.
-    Unit(&'a str),
     /// The magnifying glass before the text (`Input/search`).
     Search,
 }
@@ -79,14 +73,12 @@ impl FieldSize {
 /// ```ignore
 /// widgets::Input::new(&mut name).hint("Board name").show(ui);
 /// widgets::Input::search(&mut query).hint("Search boards").width(ui.available_width()).show(ui);
-/// widgets::Input::new(&mut x).prefix("X").show(ui);
 /// ```
 pub struct Input<'a> {
     text: &'a mut String,
-    affix: Affix<'a>,
+    affix: Affix,
     hint: &'a str,
     width: Option<f32>,
-    is_mixed: bool,
     id_salt: Option<IdSalt>,
     size: FieldSize,
 }
@@ -94,7 +86,7 @@ pub struct Input<'a> {
 impl<'a> Input<'a> {
     pub fn new(text: &'a mut String) -> Self {
         let size = FieldSize::Medium;
-        Self { text, affix: Affix::None, hint: "", width: None, is_mixed: false, id_salt: None, size }
+        Self { text, affix: Affix::None, hint: "", width: None, id_salt: None, size }
     }
 
     /// The field's height: [`FieldSize::Large`] in modals.
@@ -108,18 +100,6 @@ impl<'a> Input<'a> {
         Self { affix: Affix::Search, ..Self::new(text) }
     }
 
-    /// A short label before the text (`X`, `W`).
-    pub fn prefix(mut self, prefix: &'a str) -> Self {
-        self.affix = Affix::Prefix(prefix);
-        self
-    }
-
-    /// A unit after the text (`%`, `px`).
-    pub fn unit(mut self, unit: &'a str) -> Self {
-        self.affix = Affix::Unit(unit);
-        self
-    }
-
     /// Grey text shown while the field is empty.
     pub fn hint(mut self, hint: &'a str) -> Self {
         self.hint = hint;
@@ -129,12 +109,6 @@ impl<'a> Input<'a> {
     /// The field's width; without one it fills the row up to 160.
     pub fn width(mut self, width: f32) -> Self {
         self.width = Some(width);
-        self
-    }
-
-    /// The selection holds different values: an empty field shows "Mixed" instead of its hint.
-    pub fn mixed(mut self, is_mixed: bool) -> Self {
-        self.is_mixed = is_mixed;
         self
     }
 
@@ -152,14 +126,13 @@ impl<'a> Input<'a> {
         // filled once the text edit has run.
         let frame_slot = ui.painter().add(Shape::Noop);
         let font = self.size.font();
-        let text_rect = paint_affix(ui, rect, self.affix, font.clone());
-        let hint = if self.is_mixed { MIXED_TEXT } else { self.hint };
+        let text_rect = paint_affix(ui, rect, self.affix);
         let mut edit = egui::TextEdit::singleline(self.text)
             .frame(egui::Frame::NONE)
             .margin(egui::Margin::ZERO)
             .font(font)
             .text_color(field_text_color(ui))
-            .hint_text(egui::RichText::new(hint).color(hint_color(ui)))
+            .hint_text(egui::RichText::new(self.hint).color(hint_color(ui)))
             .desired_width(text_rect.width())
             .align(Align2::LEFT_CENTER);
         if let Some(id_salt) = self.id_salt {
@@ -172,27 +145,13 @@ impl<'a> Input<'a> {
     }
 }
 
-/// Paints the prefix, unit or search icon inside `rect`; returns the rect left for the text.
-fn paint_affix(ui: &Ui, rect: Rect, affix: Affix<'_>, font: egui::FontId) -> Rect {
+/// Paints the search icon inside `rect`, if any; returns the rect left for the text.
+fn paint_affix(ui: &Ui, rect: Rect, affix: Affix) -> Rect {
     let palette = theme::palette();
-    let affix_color = if ui.is_enabled() { palette.text_secondary } else { palette.text_tertiary };
     let inner = rect.shrink2(vec2(FIELD_PADDING_X, 0.0));
     let painter = ui.painter();
     match affix {
         Affix::None => inner,
-        Affix::Prefix(prefix) => {
-            let galley = painter.layout_no_wrap(prefix.to_owned(), font, affix_color);
-            let width = galley.size().x;
-            painter.galley(pos2(inner.left(), inner.center().y - galley.size().y / 2.0), galley, affix_color);
-            inner.with_min_x(inner.left() + width + FIELD_AFFIX_GAP)
-        }
-        Affix::Unit(unit) => {
-            let galley = painter.layout_no_wrap(unit.to_owned(), font, affix_color);
-            let width = galley.size().x;
-            let unit_pos = pos2(inner.right() - width, inner.center().y - galley.size().y / 2.0);
-            painter.galley(unit_pos, galley, affix_color);
-            inner.with_max_x(inner.right() - width - FIELD_AFFIX_GAP)
-        }
         Affix::Search => {
             let icon_color = if ui.is_enabled() { palette.icon_secondary } else { palette.icon_disabled };
             let icon_rect = Rect::from_min_size(
@@ -209,7 +168,7 @@ fn field_text_color(ui: &Ui) -> Color32 {
     if ui.is_enabled() { theme::text_primary() } else { theme::text_tertiary() }
 }
 
-/// Hints and "Mixed" are readable text (`text/secondary`, 4.5:1 on `bg/input`); only a disabled field fades them.
+/// Hints are readable text (`text/secondary`, 4.5:1 on `bg/input`); only a disabled field fades them.
 fn hint_color(ui: &Ui) -> Color32 {
     if ui.is_enabled() { theme::text_secondary() } else { theme::text_tertiary() }
 }
@@ -265,154 +224,6 @@ pub(super) fn hovered_input(palette: &theme::Palette) -> Color32 {
     let unmultiplied = egui::Rgba::from(overlay).to_opaque();
     let base = egui::Rgba::from(palette.bg_input);
     Color32::from(base * (1.0 - alpha) + unmultiplied * alpha)
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// Number input
-// ---------------------------------------------------------------------------------------------------------------
-
-/// A number field (`Input/prefix`, `Input/unit` with a number). Typing a number changes the value as soon as it
-/// parses, clamped to the range; anything else is ignored and the field shows the value again when it loses focus.
-/// ↑/↓ step the value by 1 (Shift: 10).
-pub struct NumberInput<'a> {
-    value: &'a mut f32,
-    prefix: &'a str,
-    unit: &'a str,
-    range: RangeInclusive<f32>,
-    decimals: usize,
-    width: Option<f32>,
-    is_mixed: bool,
-    id_salt: Option<IdSalt>,
-}
-
-/// Steps of ↑/↓ in a number field, and with Shift held.
-const NUMBER_STEP: f32 = 1.0;
-const NUMBER_BIG_STEP: f32 = 10.0;
-
-impl<'a> NumberInput<'a> {
-    pub fn new(value: &'a mut f32) -> Self {
-        Self {
-            value,
-            prefix: "",
-            unit: "",
-            range: f32::MIN..=f32::MAX,
-            decimals: 0,
-            width: None,
-            is_mixed: false,
-            id_salt: None,
-        }
-    }
-
-    /// A short label before the number (`X`, `W`).
-    pub fn prefix(mut self, prefix: &'a str) -> Self {
-        self.prefix = prefix;
-        self
-    }
-
-    /// A unit after the number (`%`, `px`).
-    pub fn unit(mut self, unit: &'a str) -> Self {
-        self.unit = unit;
-        self
-    }
-
-    /// The values the field accepts; typed values outside are clamped.
-    pub fn range(mut self, range: RangeInclusive<f32>) -> Self {
-        self.range = range;
-        self
-    }
-
-    /// Digits shown after the decimal point (trailing zeros are dropped). 0 by default.
-    pub fn decimals(mut self, decimals: usize) -> Self {
-        self.decimals = decimals;
-        self
-    }
-
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
-        self
-    }
-
-    /// The selection holds different values: the field shows "Mixed" until the user types a number.
-    pub fn mixed(mut self, is_mixed: bool) -> Self {
-        self.is_mixed = is_mixed;
-        self
-    }
-
-    pub fn id_salt(mut self, id_salt: impl AsIdSalt) -> Self {
-        self.id_salt = Some(IdSalt::new(id_salt));
-        self
-    }
-
-    pub fn show(self, ui: &mut Ui) -> Response {
-        // The same salt names the text edit inside, so the buffer and the field share one id.
-        let salt = self.id_salt.unwrap_or_else(|| IdSalt::new(ui.next_auto_id()));
-        let buffer_id = ui.make_persistent_id(salt).with("fc-number-buffer");
-        // While the field has focus it edits a text buffer kept in egui's memory, so a half-typed "1." survives.
-        let stored: Option<String> = ui.data(|data| data.get_temp(buffer_id));
-        let shown = format_number(*self.value, self.decimals);
-        let mut text = match (&stored, self.is_mixed) {
-            (Some(buffer), _) => buffer.clone(),
-            (None, true) => String::new(),
-            (None, false) => shown.clone(),
-        };
-        let mut input = Input::new(&mut text).mixed(self.is_mixed).id_salt(salt);
-        input = if self.prefix.is_empty() { input } else { input.prefix(self.prefix) };
-        input = if self.unit.is_empty() { input } else { input.unit(self.unit) };
-        if let Some(width) = self.width {
-            input = input.width(width);
-        }
-        let mut response = input.show(ui);
-        let (min, max) = (*self.range.start(), *self.range.end());
-        let before = *self.value;
-        if response.changed()
-            && let Some(typed) = parse_number(&text)
-        {
-            *self.value = typed.clamp(min, max);
-        }
-        if response.has_focus() {
-            let step = arrow_step(ui);
-            if step != 0.0 {
-                *self.value = (*self.value + step).clamp(min, max);
-                text = format_number(*self.value, self.decimals);
-            }
-            ui.data_mut(|data| data.insert_temp(buffer_id, text));
-        } else if stored.is_some() {
-            ui.data_mut(|data| data.remove::<String>(buffer_id));
-        }
-        if *self.value != before {
-            response.mark_changed();
-        }
-        response
-    }
-}
-
-/// ↑/↓ pressed this frame as a step: ±1, or ±10 with Shift; 0 when neither.
-fn arrow_step(ui: &Ui) -> f32 {
-    ui.input(|input| {
-        let step = if input.modifiers.shift { NUMBER_BIG_STEP } else { NUMBER_STEP };
-        if input.key_pressed(egui::Key::ArrowUp) {
-            return step;
-        }
-        if input.key_pressed(egui::Key::ArrowDown) {
-            return -step;
-        }
-        0.0
-    })
-}
-
-/// `value` with at most `decimals` digits after the point and no trailing zeros: 12, 12.5, 0.25.
-fn format_number(value: f32, decimals: usize) -> String {
-    let text = format!("{value:.decimals$}");
-    if !text.contains('.') {
-        return text;
-    }
-    text.trim_end_matches('0').trim_end_matches('.').to_owned()
-}
-
-/// A typed number: spaces around it are fine, and a comma works as the decimal point.
-fn parse_number(text: &str) -> Option<f32> {
-    let value: f32 = text.trim().replace(',', ".").parse().ok()?;
-    value.is_finite().then_some(value)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -517,17 +328,6 @@ fn paint_select(ui: &Ui, rect: Rect, response: &Response, label: &str, is_open: 
 // Colour chip and colour field
 // ---------------------------------------------------------------------------------------------------------------
 
-/// A 16 px colour swatch (`ColorChip`): solid; with a hairline when the colour is close to the surface it sits
-/// on; on a checkerboard when translucent. Returns the response for clicks and tooltips.
-pub fn color_chip(ui: &mut Ui, color: Color32) -> Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(COLOR_CHIP_SIDE), Sense::click());
-    if ui.is_rect_visible(rect) {
-        paint_color_chip(ui.painter(), rect, color, theme::bg_panel());
-        focus_ring(ui, &response, rect, theme::RADIUS_SM);
-    }
-    response
-}
-
 /// Paints a colour chip into `rect`. `surface` is the fill behind it, which decides whether it needs an edge.
 pub fn paint_color_chip(painter: &egui::Painter, rect: Rect, color: Color32, surface: Color32) {
     let radius = CornerRadius::same(theme::RADIUS_SM);
@@ -630,62 +430,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn numbers_drop_trailing_zeros_and_keep_the_decimals_asked_for() {
-        assert_eq!(format_number(12.0, 0), "12");
-        assert_eq!(format_number(12.5, 2), "12.5");
-        assert_eq!(format_number(0.25, 2), "0.25");
-        assert_eq!(format_number(3.0, 2), "3");
-        assert_eq!(format_number(-4.0, 1), "-4");
-    }
-
-    #[test]
-    fn a_typed_number_accepts_spaces_and_a_decimal_comma() {
-        assert_eq!(parse_number(" 42 "), Some(42.0));
-        assert_eq!(parse_number("1,5"), Some(1.5));
-        assert_eq!(parse_number("abc"), None);
-        assert_eq!(parse_number(""), None);
-        assert_eq!(parse_number("inf"), None);
-    }
-
-    #[test]
     fn a_chip_close_to_its_surface_gets_an_edge() {
         let white = Color32::WHITE;
         assert!(needs_chip_edge(Color32::from_rgb(0xFA, 0xF5, 0xF0), white), "cream on white");
         assert!(!needs_chip_edge(Color32::from_rgb(0x0E, 0x7C, 0x7B), white), "teal on white");
         assert!(needs_chip_edge(Color32::from_rgba_unmultiplied(0x0E, 0x7C, 0x7B, 128), white), "translucent");
-    }
-
-    #[test]
-    fn typing_a_number_changes_the_value_clamped_to_its_range() {
-        let ctx = egui::Context::default();
-        let mut value = 50.0_f32;
-        let field_id = "opacity";
-        // Frame 1 focuses the field; frame 2 types "250" into it.
-        for frame in 0..3 {
-            let mut input = egui::RawInput::default();
-            if frame == 2 {
-                input.events.push(egui::Event::Text("250".into()));
-            }
-            let mut output = ctx.run_ui(input, |ui| {
-                let response = NumberInput::new(&mut value).unit("%").range(0.0..=100.0).id_salt(field_id).show(ui);
-                if frame == 0 {
-                    response.request_focus();
-                }
-                if frame == 1 {
-                    // Select all so the typed text replaces "50".
-                    if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), response.id) {
-                        let all = egui::text::CCursorRange::two(
-                            egui::text::CCursor::new(0),
-                            egui::text::CCursor::new(2),
-                        );
-                        state.cursor.set_char_range(Some(all));
-                        state.store(ui.ctx(), response.id);
-                    }
-                }
-            });
-            output.textures_delta.clear(); // no renderer in tests
-        }
-        assert_eq!(value, 100.0);
     }
 
     #[test]

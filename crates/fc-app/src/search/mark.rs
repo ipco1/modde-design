@@ -69,7 +69,7 @@ fn center(bounds: Aabb) -> V2 {
 /// overlays.
 pub fn paint(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
     let now = ui.input(|input| input.time);
-    let prefers_reduced_motion = ui.style().animation_time <= 0.0;
+    let prefers_reduced_motion = theme::prefers_reduced_motion(ui.ctx());
     if let Some(find) = &app.search_ui.find {
         let current = find.current_item();
         for &(item, at) in find.matches() {

@@ -3,8 +3,8 @@
 //! This file has buttons, icon and tool buttons, switch, badges, avatars, panel sections, property rows, menu rows,
 //! separators and the frames. The rest is split by topic and re-exported here, so every component is
 //! `widgets::<name>`:
-//! - `fields`: `Input` (text, prefix, unit, search), `NumberInput`, `select`, `color_chip`, `color_field`.
-//! - `choices`: `checkbox`, `radio`, `segmented`, `tabs`, `slider`.
+//! - `fields`: `Input` (text, search), `select`, `paint_color_chip`, `color_field`.
+//! - `choices`: `checkbox`, `radio`, `segmented`, `tabs`.
 //! - `hints`: kit tooltips (`TooltipExt::tooltip`, `tooltip_with_shortcut`) and `shortcut_keys`.
 //! - `surfaces`: `empty_state`, `popover_frame`, `modal_title_bar`, `modal_footer`, `collapsible_section`,
 //!   `skeleton_block`.
@@ -15,7 +15,6 @@
 //! Each function allocates its own space and returns the `Response`; the caller adds a tooltip with
 //! `.tooltip(..)` (dark, as the kit) unless the function takes one. Nothing here changes the model.
 
-#![expect(dead_code, reason = "the interface pass is switching the UI modules to these components")]
 
 mod choices;
 mod fields;
@@ -33,6 +32,8 @@ use eframe::egui::{
     self, Align2, Color32, CornerRadius, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
 use fc_core::color::palette::{PALETTE, PaletteGroup};
+use fc_core::ids::PersonId;
+use fc_core::project_info::Person;
 
 /// Height of a medium button (`Button/*/md`).
 pub const BUTTON_HEIGHT_MD: f32 = 32.0;
@@ -104,11 +105,6 @@ impl ButtonSize {
 
 /// Fill, hairline and label colour of a button in its current state (`Button/<kind>`, default · hover · pressed ·
 /// disabled). Only `Secondary` has a hairline.
-fn button_colors(kind: ButtonKind, response: &Response, is_enabled: bool) -> (Color32, Color32) {
-    let (fill, _, text) = button_look(kind, response, is_enabled);
-    (fill, text)
-}
-
 fn button_look(kind: ButtonKind, response: &Response, is_enabled: bool) -> (Color32, Option<Color32>, Color32) {
     let palette = theme::palette();
     let is_pressed = response.is_pointer_button_down_on();
@@ -280,18 +276,6 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, size: IconButtonSize, is_active: boo
     response.tooltip(tooltip)
 }
 
-/// Icon button that opens a menu (`IconButton/menu yes`): the small marker in the bottom-right corner says so.
-/// `is_open` keeps it pressed while its menu is open.
-pub fn icon_menu_button(ui: &mut Ui, icon: Icon, size: IconButtonSize, is_open: bool, tooltip: &str) -> Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size.side()), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ComboBox, ui.is_enabled(), is_open, tooltip));
-    if ui.is_rect_visible(rect) {
-        let color = paint_icon_button(ui, rect, &response, icon, is_open);
-        paint_flyout_marker(ui.painter(), rect, color);
-    }
-    response.tooltip(tooltip)
-}
-
 /// Paints an icon button's fill, focus ring and icon; returns the icon colour.
 fn paint_icon_button(ui: &Ui, rect: Rect, response: &Response, icon: Icon, is_active: bool) -> Color32 {
     let palette = theme::palette();
@@ -443,8 +427,6 @@ pub fn switch(ui: &mut Ui, is_on: &mut bool, label: &str) -> Response {
 pub enum BadgeKind {
     /// "Pronto": a feature that isn't available yet.
     Soon,
-    /// "Beta".
-    Beta,
     /// A count, accent filled.
     Count,
 }
@@ -469,7 +451,6 @@ pub fn paint_badge(painter: &egui::Painter, left_center: egui::Pos2, kind: Badge
     let palette = theme::palette();
     let (fill, color) = match kind {
         BadgeKind::Soon => (palette.bg_pressed, palette.text_secondary),
-        BadgeKind::Beta => (palette.accent_subtle, palette.accent_text),
         BadgeKind::Count => (palette.accent, palette.text_on_accent),
     };
     let size = vec2(badge_width(painter, text), BADGE_HEIGHT);
@@ -481,28 +462,6 @@ pub fn paint_badge(painter: &egui::Painter, left_center: egui::Pos2, kind: Badge
 
 /// Text inset left and right inside a badge.
 const BADGE_PADDING_X: f32 = 6.0;
-
-/// A status pill (`StatusBadge`): a dot in the status colour and its name, on a faint fill. Used for project status.
-/// `color` is the status colour (content, so it stays as given).
-pub fn status_badge(ui: &mut Ui, color: Color32, text: &str) -> Response {
-    let text_color = theme::text_secondary();
-    let galley = ui.painter().layout_no_wrap(text.to_owned(), theme::regular(theme::UI_XS), text_color);
-    let size = vec2(STATUS_DOT_X + STATUS_TEXT_GAP + galley.size().x + STATUS_PADDING_X, BADGE_HEIGHT + 2.0);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
-    let painter = ui.painter();
-    painter.rect_filled(rect, theme::RADIUS_SM, theme::bg_hover());
-    let dot = pos2(rect.left() + STATUS_DOT_X, rect.center().y);
-    painter.circle_filled(dot, STATUS_DOT_RADIUS, color);
-    let text_pos = pos2(dot.x + STATUS_TEXT_GAP, rect.center().y - galley.size().y / 2.0);
-    painter.galley(text_pos, galley, text_color);
-    response
-}
-
-/// Status pill layout: the dot's centre from the left edge, its radius, the gap to the name, the right padding.
-const STATUS_DOT_X: f32 = 8.0;
-const STATUS_DOT_RADIUS: f32 = 3.0;
-const STATUS_TEXT_GAP: f32 = 6.0;
-const STATUS_PADDING_X: f32 = 6.0;
 
 // ---------------------------------------------------------------------------------------------------------------
 // People
@@ -564,6 +523,13 @@ pub fn person_color(position: usize) -> Color32 {
         Some(entry) => theme::color(entry.dark, 1.0),
         None => theme::border_strong(),
     }
+}
+
+/// The avatar of `person` (shown as `name`): their initials on their [`person_color`]. The top bar, Share and Home
+/// all draw people through it, so a person looks the same everywhere.
+pub fn person_avatar(people: &[Person], person: PersonId, name: &str) -> AvatarPerson {
+    let position = people.iter().position(|known| known.id == person).unwrap_or(0);
+    AvatarPerson { initials: initials(name), color: person_color(position) }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -852,12 +818,12 @@ mod tests {
         let mut output = ctx.run_ui(Default::default(), |ui| {
             let response = ui.allocate_response(vec2(10.0, 10.0), Sense::click());
             colors = Some((
-                button_colors(ButtonKind::Primary, &response, true),
-                button_colors(ButtonKind::Primary, &response, false),
+                button_look(ButtonKind::Primary, &response, true),
+                button_look(ButtonKind::Primary, &response, false),
             ));
         });
         output.textures_delta.clear(); // no renderer in tests
-        let ((enabled_fill, enabled_text), (disabled_fill, _)) = colors.expect("the frame ran");
+        let ((enabled_fill, _, enabled_text), (disabled_fill, _, _)) = colors.expect("the frame ran");
         assert_eq!(enabled_fill, theme::accent());
         assert_eq!(enabled_text, theme::palette().text_on_accent);
         assert_ne!(disabled_fill, theme::accent());

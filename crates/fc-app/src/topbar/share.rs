@@ -5,12 +5,13 @@
 //! the MCP config that connects an agent to this project. Invites with roles, the public read-only link and the
 //! embed code need accounts and a server, so they are shown disabled with "Soon".
 //!
-//! Nothing here changes the model; copying goes to the clipboard and the status line.
+//! Nothing here changes the model; copying goes to the clipboard and says so in a toast.
 
 use crate::app::FrankApp;
 use crate::icons::{self, Icon};
 use crate::theme;
-use crate::widgets::{self, AvatarPerson, BadgeKind, ButtonKind, ButtonSize, IconButtonSize};
+use crate::toast::{self, Toast};
+use crate::widgets::{self, AvatarPerson, BadgeKind, ButtonKind, ButtonSize, IconButtonSize, TooltipExt};
 use eframe::egui::{self, Align, Id, Layout, RichText, Ui, Vec2, vec2};
 use std::path::Path;
 
@@ -58,6 +59,16 @@ impl ShareState {
     pub fn is_open(&self) -> bool {
         self.is_open
     }
+
+    pub fn close(&mut self) {
+        self.is_open = false;
+    }
+}
+
+impl Default for ShareState {
+    fn default() -> Self {
+        Self::CLOSED
+    }
 }
 
 /// What a click in the modal asks for.
@@ -68,7 +79,7 @@ enum Action {
 }
 
 /// Draws the modal while it is open.
-pub fn show(app: &mut FrankApp, ctx: &egui::Context, state: &mut ShareState) {
+pub fn show(app: &FrankApp, ctx: &egui::Context, state: &mut ShareState) {
     if !state.is_open {
         return;
     }
@@ -104,11 +115,11 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context, state: &mut ShareState) {
             Action::Close => state.is_open = false,
             Action::CopyLink => {
                 ctx.copy_text(state.board_link.clone());
-                app.status = format!("Copied {}", state.board_link);
+                toast::push(ctx, Toast::success(format!("Copied {}", state.board_link)));
             }
             Action::CopyConfig => {
                 ctx.copy_text(state.mcp_config.clone());
-                app.status = "Copied the MCP config".to_owned();
+                toast::push(ctx, Toast::success("Copied the MCP config"));
             }
         }
     }
@@ -142,7 +153,7 @@ fn you(app: &FrankApp) -> (AvatarPerson, String) {
     let Some(person) = people.first() else {
         return (AvatarPerson { initials: "?".to_owned(), color: theme::border_strong() }, "You".to_owned());
     };
-    (super::avatar_of(people, person), format!("{} (you)", person.name))
+    (widgets::person_avatar(people, person.id, &person.name), format!("{} (you)", person.name))
 }
 
 fn header(ui: &mut Ui, project_name: &str, actions: &mut Vec<Action>) {
@@ -165,11 +176,11 @@ fn invite_row(ui: &mut Ui) {
         ui.add_enabled_ui(false, |ui| {
             let mut email = String::new();
             let field = egui::TextEdit::singleline(&mut email).hint_text("Email address").desired_width(300.0);
-            ui.add(field).on_disabled_hover_text(reason);
+            ui.add(field).tooltip(reason);
             egui::ComboBox::from_id_salt("fc-share-role").selected_text("Can edit").width(112.0).show_ui(ui, |_| {});
-            widgets::button(ui, ButtonKind::Primary, ButtonSize::Medium, None, "Invite").on_disabled_hover_text(reason);
+            widgets::button(ui, ButtonKind::Primary, ButtonSize::Medium, None, "Invite").tooltip(reason);
         });
-        widgets::badge(ui, BadgeKind::Soon, "Soon").on_hover_text(reason);
+        widgets::badge(ui, BadgeKind::Soon, "Soon").tooltip(reason);
     });
 }
 
@@ -229,10 +240,10 @@ fn soon_sections(ui: &mut Ui) {
             let mut is_public = false;
             widgets::switch(ui, &mut is_public, "");
         });
-        widgets::badge(ui, BadgeKind::Soon, "Soon").on_hover_text("Public links need hosting: coming soon");
+        widgets::badge(ui, BadgeKind::Soon, "Soon").tooltip("Public links need hosting: coming soon");
     });
     row(ui, RowLead::Icon(Icon::Code), "Embed code", "Show this board on a web page.", |ui| {
-        widgets::badge(ui, BadgeKind::Soon, "Soon").on_hover_text("Embedding needs hosting: coming soon");
+        widgets::badge(ui, BadgeKind::Soon, "Soon").tooltip("Embedding needs hosting: coming soon");
     });
 }
 
@@ -283,7 +294,7 @@ fn read_only_field(ui: &mut Ui, text: &str, width: f32) {
             ui.set_width(width);
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 let shown = RichText::new(text).font(theme::regular(theme::UI_MD)).color(theme::text_secondary());
-                ui.add(egui::Label::new(shown).truncate()).on_hover_text(text);
+                ui.add(egui::Label::new(shown).truncate()).tooltip(text);
             });
         });
 }

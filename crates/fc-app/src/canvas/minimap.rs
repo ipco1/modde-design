@@ -57,7 +57,7 @@ pub fn show(app: &mut FrankApp, ui: &egui::Ui, canvas: Rect) {
     if !app.canvas.view.prefs.is_minimap_shown || !is_room || app.tool == Tool::Draw {
         return;
     }
-    let frame = map_rect(canvas);
+    let frame = map_rect(canvas, crate::theme::is_compact(ui.ctx()));
     let response = ui.interact(frame, ui.scope_id().with("fc-minimap"), Sense::click_and_drag());
     let visible = visible_world(&app.canvas.cam, canvas);
     let extent = match app.canvas.view.minimap.drag_extent {
@@ -79,9 +79,10 @@ pub fn show(app: &mut FrankApp, ui: &egui::Ui, canvas: Rect) {
     navigate(app, &response, &map, extent, canvas);
 }
 
-/// The map's frame on screen: above the zoom pill, as wide as it (it moves up with the pill on a narrow canvas).
-pub(super) fn map_rect(canvas: Rect) -> Rect {
-    crate::toolbar::layout(canvas).minimap
+/// The map's frame on screen: above the zoom pill, right-aligned with it (it moves up with the pill on a narrow
+/// canvas). `is_compact_window` as `theme::is_compact` says (E-05).
+pub(super) fn map_rect(canvas: Rect, is_compact_window: bool) -> Rect {
+    crate::toolbar::layout(canvas, is_compact_window).minimap
 }
 
 /// The world box the map shows: the content and the visible area, with a small margin.
