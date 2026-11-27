@@ -12,6 +12,7 @@ mod clock;
 mod color_picker;
 mod dashboard;
 mod demo;
+mod design;
 mod icons;
 mod image_viewer;
 mod import;

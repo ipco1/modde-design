@@ -4,7 +4,8 @@
 //! - one item: the item (`item.rs`, D-03): its card's content, labels, reactions, organise, style, position and
 //!   size, its common fields and who made it;
 //! - several items: the selection (`selection.rs`, D-04): align and distribute, layouts, connect, group;
-//! - a line: the line's own panel (`canvas::link_inspector`).
+//! - a line: the line's own panel (`canvas::link_inspector`);
+//! - in a design space, the design properties instead (`design.rs`, kit G-03).
 //!
 //! MCP parity: widgets never bind to model fields. Each widget edits a local copy of the current value (read fresh
 //! every frame) and, when it changes, the panel emits the matching `fc_core::Command` through `app.dispatch`.
@@ -17,6 +18,7 @@
 #[cfg(test)]
 mod bench;
 mod board;
+mod design;
 mod item;
 mod organise;
 mod selection;
@@ -61,7 +63,9 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         ui.set_max_width(width);
         ui.spacing_mut().item_spacing = ITEM_SPACING;
-        if let Some(link) = app.sel.link {
+        if crate::design::is_design_board(app) && app.sel.link.is_none() {
+            design::panel(app, ui);
+        } else if let Some(link) = app.sel.link {
             link_panel(app, ui, link);
         } else if let Some(id) = app.sel.single() {
             item::panel(app, ui, id);

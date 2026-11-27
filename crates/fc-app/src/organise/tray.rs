@@ -307,7 +307,7 @@ fn title(item: &Item) -> String {
 }
 
 /// The icon a kind shows in the tray when it has no picture.
-fn kind_icon(kind: &ItemKind) -> Icon {
+pub(crate) fn kind_icon(kind: &ItemKind) -> Icon {
     match kind {
         ItemKind::Note { .. } | ItemKind::Scene { .. } => Icon::Note,
         ItemKind::Text { .. } => Icon::TextT,

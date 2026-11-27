@@ -72,6 +72,8 @@ pub enum Drag {
     Scale { items: Vec<Id>, anchor: V2, grabbed: V2, applied: f32 },
     Rotate { id: Id, center: V2, start_angle: f32, original: f32 },
     Create { id: Id, start: V2 },
+    /// The Line tool: a straight line from `start` to the pointer, created as a pen path on release.
+    Line { start: V2, end: V2 },
     Connect { from: Id },
     PenHandle,
 }
@@ -82,7 +84,8 @@ pub fn begin(app: &mut FrankApp, start: V2, screen_start: Pos2, rect: Rect, held
         Tool::Hand => Drag::Pan,
         // Draw mode's own pens took the pointer before; what reaches here is its Select tool.
         Tool::Select | Tool::Draw => begin_select(app, start, screen_start, rect, held),
-        Tool::Rect | Tool::Ellipse => {
+        Tool::Line => Drag::Line { start, end: start },
+        Tool::Rect | Tool::Ellipse | Tool::Frame => {
             let kind = shape_kind(app.tool);
             match create_item(app, kind, start, v2(1.0, 1.0), None) {
                 Some(id) => {
@@ -110,9 +113,13 @@ pub fn begin(app: &mut FrankApp, start: V2, screen_start: Pos2, rect: Rect, held
     };
 }
 
-/// The item a Rect or Ellipse tool creates.
+/// The item a Rect, Ellipse or Frame tool creates.
 pub fn shape_kind(tool: Tool) -> ItemKind {
-    if tool == Tool::Rect { ItemKind::Rect { radius: 0.0 } } else { ItemKind::Ellipse }
+    match tool {
+        Tool::Rect => ItemKind::Rect { radius: 0.0 },
+        Tool::Frame => ItemKind::Frame(Default::default()),
+        _ => ItemKind::Ellipse,
+    }
 }
 
 /// Select tool: a handle of the selection, else the item under the pointer (moved with the selection), else a
@@ -191,8 +198,11 @@ fn start_move(app: &mut FrankApp, start: V2) -> Drag {
     if !detach.is_empty() {
         emit(app, Command::WallDetach(command::WallDetach { board, items: detach }));
     }
-    let reorder = command::ItemsReorder { board, items: moving.clone(), to: command::Order::Front };
-    emit(app, Command::ItemsReorder(reorder));
+    // In a design space layers keep their order (as in Figma), so a dragged frame stays under its content.
+    if !crate::design::is_design_board(app) {
+        let reorder = command::ItemsReorder { board, items: moving.clone(), to: command::Order::Front };
+        emit(app, Command::ItemsReorder(reorder));
+    }
     let origins = moving
         .iter()
         .filter_map(|id| app.doc.item(*id).map(|item| (*id, app.doc.transform_at(item, app.time).pos)))
@@ -283,6 +293,7 @@ pub fn update(app: &mut FrankApp, point: V2, is_shift: bool) {
             emit(app, Command::ItemTransform(cmd));
         }
         Drag::Create { id, start } => update_create(app, *id, *start, point, is_shift),
+        Drag::Line { start, end } => *end = line_end(*start, point, is_shift),
         Drag::PenHandle => {
             if let Some(last) = app.canvas.pen.last_mut() {
                 last.handle = point - last.p;
@@ -440,6 +451,17 @@ fn update_create(app: &mut FrankApp, id: Id, start: V2, point: V2, is_shift: boo
     emit(app, Command::ItemTransform(cmd));
 }
 
+/// Where a line drawn from `start` ends with the pointer at `point`: with Shift, on the nearest 45° direction.
+fn line_end(start: V2, point: V2, is_shift: bool) -> V2 {
+    let delta = point - start;
+    if !is_shift {
+        return point;
+    }
+    let step = std::f32::consts::FRAC_PI_4;
+    let angle = (angle(delta) / step).round() * step;
+    start + v2(angle.cos(), angle.sin()) * delta.length()
+}
+
 /// Finishes the drag with the pointer released at world point `point`.
 pub fn end(app: &mut FrankApp, point: V2) {
     match std::mem::replace(&mut app.canvas.drag, Drag::None) {
@@ -466,6 +488,7 @@ pub fn end(app: &mut FrankApp, point: V2) {
             app.tool = Tool::Select;
         }
         Drag::Connect { from } => end_connect(app, from, point),
+        Drag::Line { start, end } => crate::design::create_line(app, start, end),
         Drag::None
         | Drag::Pan
         | Drag::Resize { .. }
@@ -479,6 +502,7 @@ pub fn end(app: &mut FrankApp, point: V2) {
 /// their top-to-bottom order. Walls were already re-stacked by the move commands.
 fn end_move(app: &mut FrankApp, origins: &[(Id, V2)], point: V2, board_drop: Option<Id>) {
     let mut cards: Vec<Id> = origins.iter().map(|(id, _)| *id).collect();
+    crate::design::lift_into_frames(app, &cards);
     if let Some(card) = board_drop {
         move_into_board_card(app, cards, card);
         return;
@@ -550,6 +574,7 @@ pub fn paint(app: &FrankApp, painter: &Painter, rect: Rect) {
         | Drag::Scale { .. }
         | Drag::Rotate { .. }
         | Drag::Create { .. }
+        | Drag::Line { .. }
         | Drag::Connect { .. }
         | Drag::PenHandle => {}
     }

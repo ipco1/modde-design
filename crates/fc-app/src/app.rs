@@ -100,6 +100,8 @@ pub struct FrankApp {
     pub versions_ui: crate::versions::VersionsState,
     pub templates_ui: crate::templates::TemplatesState,
     pub topbar_ui: topbar::TopBarState,
+    /// Design mode: frame containment cache and the layers panel (`design/`).
+    pub design_ui: crate::design::DesignState,
     pub show_inspector: bool,
     pub show_projects: bool,
     /// Animation clock (kept for animated props; the Motion timeline UI is parked).
@@ -161,6 +163,7 @@ impl FrankApp {
             versions_ui: crate::versions::VersionsState::default(),
             templates_ui: crate::templates::TemplatesState::default(),
             topbar_ui: topbar::TopBarState::default(),
+            design_ui: crate::design::DesignState::default(),
             show_inspector: false,
             show_projects: true,
             time: 0.0,
@@ -427,7 +430,7 @@ impl FrankApp {
                 .default_size(theme::PANEL_LEFT_WIDTH)
                 .min_size(200.0)
                 .frame(widgets::docked_frame())
-                .show(ui, |ui| projects::show(self, ui));
+                .show(ui, |ui| left_panel(self, ui));
         }
         if self.show_inspector && !is_compact {
             egui::Panel::right("inspector")
@@ -446,6 +449,7 @@ impl FrankApp {
             let rect = self.canvas.rect;
             canvas_rect = rect;
             toolbar::show(self, ui, rect);
+            crate::design::empty::show(self, ui, rect);
             crate::organise::tray::show(self, ui, rect);
             if is_compact {
                 self.panel_sheets(ui.ctx(), rect);
@@ -462,7 +466,7 @@ impl FrankApp {
         if self.show_projects {
             let corner = canvas.left_top() + egui::Vec2::splat(SHEET_MARGIN);
             let size = egui::vec2(theme::PANEL_LEFT_WIDTH, height);
-            sheet(ctx, "fc-sheet-projects", egui::Rect::from_min_size(corner, size), |ui| projects::show(self, ui));
+            sheet(ctx, "fc-sheet-projects", egui::Rect::from_min_size(corner, size), |ui| left_panel(self, ui));
         }
         if self.show_inspector {
             let left = canvas.right() - SHEET_MARGIN - theme::PANEL_RIGHT_WIDTH;
@@ -470,6 +474,15 @@ impl FrankApp {
             let size = egui::vec2(theme::PANEL_RIGHT_WIDTH, height);
             sheet(ctx, "fc-sheet-inspector", egui::Rect::from_min_size(corner, size), |ui| inspector::show(self, ui));
         }
+    }
+}
+
+/// The left panel: the layers in a design space (kit G-02), the projects everywhere else.
+fn left_panel(app: &mut FrankApp, ui: &mut egui::Ui) {
+    if crate::design::is_design_board(app) {
+        crate::design::layers::show(app, ui);
+    } else {
+        projects::show(app, ui);
     }
 }
 
