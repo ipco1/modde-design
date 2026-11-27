@@ -12,6 +12,7 @@
 
 pub mod empty;
 pub mod export;
+pub mod flyouts;
 pub mod font_picker;
 pub mod frames;
 pub mod layers;
@@ -37,12 +38,26 @@ const LINE_WIDTH: f32 = 2.0;
 /// Gap between a frame made from a preset and the content beside it (world units).
 const PRESET_GAP: f32 = 80.0;
 
-/// Design's keys. Shift+A adds auto layout (Figma's and Pencil's key).
-pub const BINDINGS: &[Binding] = &[Binding {
-    keys: Keys::Consume(&[KeyboardShortcut::new(Modifiers::SHIFT, Key::A)]),
-    scope: Scope::Canvas,
-    run: add_auto_layout,
-}];
+/// Design's keys, Figma's and Pencil's: Shift+A adds auto layout, Ctrl+Shift+K places an image or video.
+pub const BINDINGS: &[Binding] = &[
+    Binding {
+        keys: Keys::Consume(&[KeyboardShortcut::new(Modifiers::SHIFT, Key::A)]),
+        scope: Scope::Canvas,
+        run: add_auto_layout,
+    },
+    Binding {
+        keys: Keys::Consume(&[crate::shortcuts::command_shift(Key::K)]),
+        scope: Scope::Canvas,
+        run: place_image,
+    },
+];
+
+/// Ctrl+Shift+K in a design space: the upload picker, as the Shapes group's "Image or video".
+fn place_image(app: &mut FrankApp) {
+    if is_design_board(app) {
+        crate::import::open_file_dialog(app);
+    }
+}
 
 /// Shift+A in a design space: one selected frame without auto layout gets it; any other selection is wrapped in a
 /// new frame with auto layout (`layout_wrap`), which is then selected.

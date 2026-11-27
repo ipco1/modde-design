@@ -72,6 +72,9 @@ const UPLOAD: ActionInfo = ActionInfo {
     run: crate::import::open_file_dialog,
 };
 
+/// The Design Shapes group's "Image or video" row (kit G-13): the same upload.
+pub const UPLOAD_IMAGE: ActionInfo = ActionInfo { name: "Image or video", ..UPLOAD };
+
 /// One place on the toolbar.
 #[derive(Clone, Copy)]
 pub enum BarSlot {
@@ -81,6 +84,8 @@ pub enum BarSlot {
     Add(&'static str),
     More,
     Divider,
+    /// A Design tool group (kit G-13): a wide button with a caret and a menu (`design/flyouts.rs`).
+    Group(&'static crate::design::flyouts::ToolGroup),
 }
 
 /// The toolbar, left to right, in the kit's groups. Add a line to add a button.
@@ -126,22 +131,15 @@ pub const BAR_COMPACT: &[BarSlot] = &[
 /// The design space's add entry (`cards/board.rs`): click to place a design space card (DR5.21).
 const DESIGN_SPACE_ENTRY: &str = "New design space";
 
-/// The toolbar of a design space (kit G-13): Move and Hand, then the drawing tools, then Image. Design has no
-/// More flyout and no Draw mode.
-// ponytail: the kit's tool flyouts (G-13: frame sizes under Frame, the shapes under Rectangle) are flattened into
-// one button per tool; the frame sizes live in the properties panel and on the empty space.
+/// The toolbar of a design space (kit G-13): the Move, Frame, Shapes, Pen and Text groups, each a button with a
+/// menu (`design/flyouts.rs`). Design has no More flyout and no Draw mode.
 pub const DESIGN_BAR: &[BarSlot] = &[
-    BarSlot::Tool(Tool::Select),
-    BarSlot::Tool(Tool::Hand),
+    BarSlot::Group(&crate::design::flyouts::MOVE),
     BarSlot::Divider,
-    BarSlot::Tool(Tool::Frame),
-    BarSlot::Tool(Tool::Rect),
-    BarSlot::Tool(Tool::Ellipse),
-    BarSlot::Tool(Tool::Line),
-    BarSlot::Tool(Tool::Pen),
-    BarSlot::Tool(Tool::Text),
-    BarSlot::Divider,
-    BarSlot::Action(&UPLOAD),
+    BarSlot::Group(&crate::design::flyouts::FRAME),
+    BarSlot::Group(&crate::design::flyouts::SHAPES),
+    BarSlot::Group(&crate::design::flyouts::PEN),
+    BarSlot::Group(&crate::design::flyouts::TEXT),
 ];
 
 /// Where the floating islands go on a canvas (screen points). The minimap (`canvas/minimap.rs`) reads it too.
@@ -219,7 +217,7 @@ pub fn layout(canvas: Rect, is_compact_window: bool, is_design: bool) -> ChromeL
 fn slot_width(slot: BarSlot) -> f32 {
     match slot {
         BarSlot::Divider => DIVIDER_SLOT,
-        BarSlot::More => MORE_WIDTH,
+        BarSlot::More | BarSlot::Group(_) => MORE_WIDTH,
         BarSlot::Tool(_) | BarSlot::Action(_) | BarSlot::Add(_) => theme::TOOL_BUTTON_SIZE,
     }
 }
@@ -289,6 +287,7 @@ fn toolbar_buttons(app: &mut FrankApp, ui: &mut Ui, more_id: Id, bar: &'static [
                 flyout::more_button(app, ui, button, armed);
             }
             BarSlot::Divider => divider(ui, rect),
+            BarSlot::Group(group) => crate::design::flyouts::group_button(app, ui, rect, id, group),
         }
     }
 }
@@ -343,7 +342,11 @@ fn is_on_bar(bar: &[BarSlot], entry: &AddEntry) -> bool {
 
 /// Whether the tool has its own button on `bar`.
 fn is_tool_on_bar(bar: &[BarSlot], tool: Tool) -> bool {
-    bar.iter().any(|slot| matches!(slot, BarSlot::Tool(on_bar) if *on_bar == tool))
+    bar.iter().any(|slot| match slot {
+        BarSlot::Tool(on_bar) => *on_bar == tool,
+        BarSlot::Group(group) => group.holds(tool),
+        BarSlot::Action(_) | BarSlot::Add(_) | BarSlot::More | BarSlot::Divider => false,
+    })
 }
 
 /// The flyout's tools: every Draft tool without a button on `bar`, in `tool::TOOLS` order.
