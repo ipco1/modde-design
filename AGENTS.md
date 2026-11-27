@@ -111,6 +111,15 @@ cargo clippy --workspace --all-targets
 
 ## 3. Owner feedback log (newest first)
 
+- **2026-11-26 (licence, releases, company)**
+  - Licence: **AGPL-3.0 from commit 0**, no version may stay under MIT. History is rewritten for it; never add
+    another licence. Third-party licences (Phosphor icons, MIT) stay as they are.
+  - Versions: SemVer tags `vMAJOR.MINOR.PATCH` matching `Cargo.toml`; first release `v0.1.0`. CI builds Linux,
+    Windows and macOS on every push and publishes a GitHub Release on `v*` tags (`.github/workflows/ci.yml`).
+  - Plan: rename the app and repo, move the repo under the owner's company and offer a paid service later. Kiroween
+    needs the repo public and open source until judging ends (2027-01-29).
+  - Never credit Claude in commits or PRs (no co-author, "generated with" or similar).
+
 - **2026-11-22 (app interface in Pencil, brief `interfaz-kit/instrucciones-interfaz.md`)**
   - Icon library: **Phosphor regular** for every icon. The select/cursor icon must have no tail (like Lucide's
     `mouse-pointer-2`); use Phosphor `navigation-arrow`.

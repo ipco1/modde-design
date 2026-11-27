@@ -1,6 +1,6 @@
 # ui-fix-chrome: fixes from the two interface-kit reviews (chrome side)
 
-Branch `ui/fix-chrome`, based on `main` `e342641`. Sources: `docs/agents/review-ui-code.md` (M*, m*) and
+Branch `ui/fix-chrome`, based on `main` `9b0c236`. Sources: `docs/agents/review-ui-code.md` (M*, m*) and
 `docs/agents/review-ui-design.md` (finding 1–7, minors). Files of `fix-panels` were not touched.
 
 ## What changed, per finding
@@ -138,7 +138,7 @@ Branch `ui/fix-chrome`, based on `main` `e342641`. Sources: `docs/agents/review-
    fix-panels changes the right panel's width in the same block. Keep both; the sheets use
    `theme::PANEL_RIGHT_WIDTH`.
 3. **Deleted kit items** (M7): if fix-panels started using `NumberInput`, `status_badge`, `slider`,
-   `Input::unit` or `CheckState::Mixed`, the merge won't compile; bring the item back from `e342641` with its user.
+   `Input::unit` or `CheckState::Mixed`, the merge won't compile; bring the item back from `9b0c236` with its user.
 4. `organise/tray.rs` passes `is_open` as the tray toggle's `is_active`, which is now the accent fill; per D-02 a
    panel toggle isn't drawn active.
 5. Finding 4 (danger fill) and the m8 decisions above go to the owner.

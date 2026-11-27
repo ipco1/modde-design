@@ -1,7 +1,7 @@
 # ui-home: Home screen and Ctrl+K search (branch `ui/home`)
 
-Commits: `5f8e59d` (remove from recents: core, live, MCP, tests; home icons), `0372aa8` (Home, search, D-01),
-`20fab52` (view toggle fix, suggestions bar), `e16c806` (ponytails, parity inventory), plus this report.
+Commits: `bdd2558` (remove from recents: core, live, MCP, tests; home icons), `1b55586` (Home, search, D-01),
+`6696840` (view toggle fix, suggestions bar), `ca537c4` (ponytails, parity inventory), plus this report.
 `app.rs` and `main.rs` are untouched: the two stubs the frame loop calls live in `dashboard/mod.rs`.
 
 ## What changed, per screen

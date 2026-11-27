@@ -2,6 +2,17 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-27 · Licence: AGPL-3.0 from the first commit
+- Owner's decision: no version of the project may stay under MIT. Every commit of `main` (349) and the tag `v0.1.0`
+  were rewritten so `LICENSE` holds the AGPL-3.0 text and the root `Cargo.toml` says `license = "AGPL-3.0-only"`.
+  Nothing else changed: code, authors, dates and messages are identical, checked commit by commit.
+- All commit hashes changed. Short hashes quoted in `docs/` were updated from the old-to-new map (64 references).
+- Phosphor icons keep their own MIT licence (`crates/fc-app/assets/icons/regular/LICENSE`); third-party code keeps
+  its licence.
+- Release `v0.1.0` rebuilt from the rewritten tag, so its archives carry the AGPL `LICENSE`.
+- Backup of the old history (all refs): `~/kiroween1-pre-agpl-2026-11-27.bundle`, local only.
+- Not rewritten: six local `t3/*` branches from 2026-11-23 that were never merged or pushed.
+
 ## 2026-11-26 · Mood board finishing run (agent moodboard, branch `feat/moodboard`)
 - **DR7.1 Free walls, DR7.6 zone frames.** Naming: the spec's Wall is `ItemKind::FreeWall` ("Free wall"); our
   stacking `Wall` (the spec's Column) keeps its name until the owner decides. `fc-core/src/kinds/free_wall.rs`:
@@ -131,7 +142,7 @@ Every agent adds an entry after each session: date, what changed and where, veri
   A `v*` tag also publishes them as a GitHub Release.
 - `fc-app/src/main.rs`: `windows_subsystem = "windows"` in release so the Windows build opens no console.
 - `migrate::tests::the_version_1_sample_project_loads_with_every_item_and_link` read `app/workspace.json`, which the
-  app resaved as version 4 in `6da0fa7`. It now reads the last version 1 copy (`52e2d25`) from
+  app resaved as version 4 in `3eb0cc4`. It now reads the last version 1 copy (`2c16ec9`) from
   `crates/fc-core/tests/fixtures/sample-v1-workspace.json`; `app/` untouched.
 - Versioning: SemVer tags `vMAJOR.MINOR.PATCH` matching `Cargo.toml`, first release `v0.1.0`.
 - Verified: YAML parses, clippy `-D warnings` clean, `cargo test --workspace` all green, local release build.
@@ -201,8 +212,8 @@ Every agent adds an entry after each session: date, what changed and where, veri
 ## 2026-11-23 · Interface kit applied to the app (light and dark)
 - Source: `kiroween thing.pen` (Sebastian's kit). Brief `docs/agents/ui-kit-run.md`, status
   `docs/agents/ui-kit-status.md`, agent reports `docs/agents/history/ui-*.md`, reviews
-  `docs/agents/review-ui-design.md` and `review-ui-code.md`. Lead groundwork `394a05c`, `9729383`; merges up to
-  `8591efc`, at most two agents at a time after the first run was cancelled.
+  `docs/agents/review-ui-design.md` and `review-ui-code.md`. Lead groundwork `7e06551`, `ff3012d`; merges up to
+  `22d343c`, at most two agents at a time after the first run was cancelled.
 - Theme: pen tokens as functions in `theme.rs`, light and dark, preference in `prefs.rs` (saved outside the project),
   `FRANKENCANVAS_THEME`, `view_set.theme` and `view_set.interface_hidden` over MCP. Phosphor regular icons (whole set
   vendored), tail-less select arrow. Kit components in `widgets.rs` + `widgets/`, toasts, banner.
@@ -216,7 +227,7 @@ Every agent adds an entry after each session: date, what changed and where, veri
 - Review fixes: multi-selection panel 1.31 ms → 104 µs (1,380 items, dev), GIF still frames for thumbnails (no idle
   repaint), rename on scrolled rows, import progress as a toast, contrast test for text on translucent fills.
 - Verified: build, clippy (no warnings), `cargo test --workspace` green except
-  `migrate::tests::the_version_1_sample_project_loads_with_every_item_and_link` (fails since `6da0fa7` committed
+  `migrate::tests::the_version_1_sample_project_loads_with_every_item_and_link` (fails since `3eb0cc4` committed
   `app/workspace.json` at a newer version; unrelated). App run in light and dark, window-only screenshots.
   Not verified: anything that needs real clicks or keys (agents could not drive the pointer), release-build timings.
 
@@ -264,7 +275,7 @@ Every agent adds an entry after each session: date, what changed and where, veri
   are two copies of one pattern; live read requests still clone the whole workspace. All three in `docs/TODO.md`.
 
 ## 2026-11-23 · Global code check and code-style skill
-- Checked `main` (`9729383`), not the unmerged `ui/*` branches: `cargo build --workspace --all-targets`,
+- Checked `main` (`ff3012d`), not the unmerged `ui/*` branches: `cargo build --workspace --all-targets`,
   `cargo clippy --workspace --all-targets` (1 old warning, `image_viewer/mod.rs:458`), `cargo test --workspace`
   (1 140 passed, 0 failed, 4 ignored), a pedantic clippy pass, `cargo fmt --check` (~5 500 diffs at width 100), and
   pattern scans (unwrap/expect/panic outside tests, `let _ =`, `unsafe`, byte slicing, blocking work).
@@ -320,7 +331,7 @@ Every agent adds an entry after each session: date, what changed and where, veri
 - Not verified: nothing to run, docs only.
 
 ## 2026-11-23 · Kiroween submission checks: LICENSE and `.kiro/`
-- `LICENSE` (MIT, matches `Cargo.toml`) so GitHub shows the licence in the About box.
+- `LICENSE` (AGPL-3.0, matches `Cargo.toml`) so GitHub shows the licence in the About box.
 - `.kiro/steering/`: `product.md` (always, pulls in AGENTS.md), `tech.md` (always, verification commands),
   `structure.md` (when touching `crates/**`).
 - `.kiro/specs/kiroween-cut/`: requirements (EARS), design and tasks from the TODO's Kiroween cut. Tasks built before

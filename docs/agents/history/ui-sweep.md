@@ -1,6 +1,6 @@
 # ui-sweep: every other screen and modal, in both themes
 
-Branch `ui/sweep` (from `606b275`). Commits `f2b2312` … `1b85a2c` (11), plus this report. No new user action, so no
+Branch `ui/sweep` (from `11dc3ae`). Commits `a8d2841` … `209ab63` (11), plus this report. No new user action, so no
 new Command or MCP tool: every control emits the Commands it emitted before. Open tabs, scopes, filters, the
 retry targets and window positions are UI-only view state.
 

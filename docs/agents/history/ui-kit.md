@@ -1,12 +1,12 @@
 # ui-kit: theme, widgets, theme toggle, states
 
-Branch `ui/kit`. Commits: `59db3e8` (theme preference, egui defaults as the kit), `12fcf8b` (WIP saved by the lead),
+Branch `ui/kit`. Commits: `f141987` (theme preference, egui defaults as the kit), `2660e07` (WIP saved by the lead),
 then the commits of this session (kit components, dark-mode field edge, this report).
 
 ## What changed
 
 ### Theme and preference (`theme.rs`, `prefs.rs`, `main.rs`, `remote.rs`, fc-core `remote.rs`, fc-mcp view tool)
-- Light/dark tokens as functions, egui's default widgets dressed as the kit (from `59db3e8`, unchanged).
+- Light/dark tokens as functions, egui's default widgets dressed as the kit (from `f141987`, unchanged).
 - Theme preference in `$XDG_CONFIG_HOME/frankencanvas/prefs.json`, applied before the first frame;
   `FRANKENCANVAS_THEME=light|dark` forces it, `FRANKENCANVAS_REDUCED_MOTION=1` turns decorative motion off.
 - `prefs::toggle_theme(app, ctx)` is the entry for the top bar's logo menu and Home's moon/sun button.
@@ -15,7 +15,7 @@ then the commits of this session (kit components, dark-mode field edge, this rep
 - The contrast test now also checks `text_secondary` on `bg_input` (hints and "Mixed" in fields).
 
 ### Components (`widgets.rs` + `widgets/{fields,choices,hints,surfaces}.rs`), all `widgets::<name>`
-Every public signature that existed at `9729383` still works.
+Every public signature that existed at `ff3012d` still works.
 - `fields`: `Input` (text, `.prefix("X")`, `.unit("%")`, `Input::search`, `.mixed(true)`, `.hint`, `.width`,
   `.id_salt`), `NumberInput` (typed values clamp to `.range`, ↑/↓ step 1, Shift 10, half-typed text survives while
   focused), `select` (options with a check on the current one) and `select_menu` (caller fills the menu),
@@ -69,7 +69,7 @@ Every public signature that existed at `9729383` still works.
   text says changes are saved on this computer and link previews and maps load when the network is back.
 - `toast.rs`: success and error icons use the dark palette's `success`/`danger` (the toast is dark in both
   themes); the action's hover doubles `bg_tooltip_action`. Both read off the kit, not pen variables.
-- `theme.rs` (from `59db3e8`): `bg_section`/`bg_wall`, tooltip greys and shadow alphas are not pen variables.
+- `theme.rs` (from `f141987`): `bg_section`/`bg_wall`, tooltip greys and shadow alphas are not pen variables.
 - `color_picker.rs` still shows swatches in their light variant (`Theme::Light`), as every card draws them today;
   switch both together when the cards follow the theme.
 

@@ -1,6 +1,6 @@
 # ui-cards: everything drawn on the canvas
 
-Branch `ui/cards` (from `c341a86`). Commits: `c9767a9` (theme-aware palette and the restyle), then two follow-ups
+Branch `ui/cards` (from `92f0ab4`). Commits: `1fc338d` (theme-aware palette and the restyle), then two follow-ups
 (hover, shadows, lasso, tickets, editor ink; colour tests, chip contrast, kanban wells, video length) and this
 report. Sources: `04 · Componentes Draft` (`componentes/kLotG.png`), D-02 (`re0wU.png`), E-02 (`G2q1lk.png`),
 E-03 (`u7Qcl.png`), `01-fundamentos-oscuro.png`.

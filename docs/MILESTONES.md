@@ -67,7 +67,7 @@ or a visible lag at the target load.
 
 The app looks like the kit in `kiroween thing.pen`, in both themes. Detail: `docs/agents/ui-kit-status.md`.
 
-Done: every branch merged into `main` (up to `a07b999`), both reviews run and their majors fixed. What is still
+Done: every branch merged into `main` (up to `6fd2078`), both reviews run and their majors fixed. What is still
 open is in `docs/TODO.md`, "Interface kit in the app" (owner decisions, small kit follow-ups, nothing tested by
 hand).
 
@@ -114,7 +114,7 @@ From the official rules (2026-11-16 version). Target 2026-12-03 to keep a day of
 
 **Repository**
 - [x] `/.kiro/` at the root and not in `.gitignore` (steering, specs, hooks in the custom agent, skills)
-- [x] `LICENSE` (MIT) at the root
+- [x] `LICENSE` (AGPL-3.0, every commit since the first) at the root
 - [ ] Repository public on GitHub, and the licence shows in the About box
 - [ ] Check `app/workspace.json` (tracked) for personal test data before going public
 - [ ] Credit third-party assets in the README (Phosphor icons, Inter and Geist Mono fonts)

@@ -1,8 +1,8 @@
 # ui-fix-panels: fixes from the code and design reviews (right panel, tree, tray, media stills, card footer)
 
-Branch `ui/fix-panels` (from `main` `e342641`). Commits: `06fdbb2` (right panel, card footer, Layout submenu),
-`9395976` (inspector tooltips, Delete, colour edits, board panel), `2d66e92` (GIF stills, Home budget, tray, tree
-rename, search, draw bar, loading poll), `09bb38f` (tests), and this report. Sources: `docs/agents/review-ui-code.md`
+Branch `ui/fix-panels` (from `main` `9b0c236`). Commits: `e60b43e` (right panel, card footer, Layout submenu),
+`78831fb` (inspector tooltips, Delete, colour edits, board panel), `6848301` (GIF stills, Home budget, tray, tree
+rename, search, draw bar, loading poll), `bac65fb` (tests), and this report. Sources: `docs/agents/review-ui-code.md`
 (M1, M3, M4, M5, m5, m6, m7, m9, m12, m15, m16, m17), `docs/agents/review-ui-design.md` (M1, M2, minors in these
 files), pen D-04 (`pantallas/draft/JeAiI.png`), `componentes/kLotG.png` (Card/Note footer, footer chips).
 
@@ -53,7 +53,7 @@ Commands are unchanged: every control emits the Commands it emitted before. No n
 `inspector::show` alone in a 240 px window, 120 frames, dev build (new ignored bench `inspector/bench.rs`, same
 1 380-item board as `canvas::bench`; run `cargo test -p fc-app inspector::bench -- --ignored --nocapture`):
 
-| Scenario | Before (`e342641`) | After |
+| Scenario | Before (`9b0c236`) | After |
 |:--|--:|--:|
 | Nothing selected (board panel) | 60 µs | 62 µs |
 | Two items selected | — | 102 µs |

@@ -1,6 +1,6 @@
 # ui-toolbar: canvas toolbar, flyouts, ghost placement, zoom, minimap, draw bar
 
-Branch `ui/toolbar`. Commits: `ae7572d` (WIP saved by the lead), then this session's commits (fixes and the rest of
+Branch `ui/toolbar`. Commits: `e810d1f` (WIP saved by the lead), then this session's commits (fixes and the rest of
 the area, this report).
 
 ## What changed, per screen

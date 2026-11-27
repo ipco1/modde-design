@@ -1,6 +1,6 @@
 # ui-topbar: top bar, breadcrumb, mode switcher, Share (branch `ui/topbar`)
 
-Commits: `70b597a` (WIP saved by the lead: the bar, breadcrumb, Share modal, view menu rows, D-13 state), `938897f`
+Commits: `dfe1390` (WIP saved by the lead: the bar, breadcrumb, Share modal, view menu rows, D-13 state), `1dc15af`
 and the next one (Share modal fitted to its width, MCP config order, avatar helper shared, long lines wrapped), plus
 this report.
 

@@ -1,8 +1,8 @@
-# Code review: interface-kit pass (`1365038..7ddc3eb`, branch `ui/integrate`, also on `main`)
+# Code review: interface-kit pass (`e6a0292..e0f0217`, branch `ui/integrate`, also on `main`)
 
-Reviewer scope: code style, MCP parity, performance, behaviour kept, correctness. Commit `6da0fa7` (autosave,
-skill and docs edits) is excluded except where the merge touched it. Line numbers are at `7ddc3eb` unless marked
-"old" (`1365038`).
+Reviewer scope: code style, MCP parity, performance, behaviour kept, correctness. Commit `3eb0cc4` (autosave,
+skill and docs edits) is excluded except where the merge touched it. Line numbers are at `e0f0217` unless marked
+"old" (`e6a0292`).
 
 **Verdict: no blockers, changes requested.** The pass builds, clippy is clean and every test passes except the
 known `migrate` failure. MCP parity holds: the two new actions have a Command or view command, a tool and tests, and
@@ -28,7 +28,7 @@ no UI code writes the model directly. The pass does need fixes before more work 
   - builds about 18 `ArrangeCommand`s up front (`selection.rs:40,45,56,64,73,135`), each cloning the selected-id
     `Vec`, although nothing was clicked.
 
-  At `1365038` the same work ran only while the context menu was open.
+  At `e6a0292` the same work ran only while the context menu was open.
 - **Why it matters:** Select all on a heavy board is the owner's own bug scenario (AGENTS.md, 2026-11-22). With
   videos playing or GIFs animating, egui repaints every frame, so this cost is paid continuously. Measured in a dev
   build on the bench board with all 1 380 items selected: `inspector::show` went from **18 µs to 1.34 ms**. With
@@ -55,7 +55,7 @@ no UI code writes the model directly. The pass does need fixes before more work 
   the visible rows), `projects/row.rs:125-150` (the field requests focus only when drawn).
 - **What:** "+", "New board inside", F2 and `add_child` all set `renaming` for the target row. If that row is
   outside the scroll viewport, the `TextEdit` is never created and never gets focus. Typed keys then go to canvas
-  shortcuts, and nothing commits. At `1365038` every row was drawn (old `projects.rs:349-353`).
+  shortcuts, and nothing commits. At `e6a0292` every row was drawn (old `projects.rs:349-353`).
 - **Why it matters:** On a project with many boards, creating a sub-board near the bottom looks broken. The new
   board keeps its default name, and the letters typed become tool switches.
 - **Fix:** In `start_rename`, scroll so that `index * ROW_HEIGHT` is in view (`ScrollArea::vertical_scroll_offset`
@@ -172,7 +172,7 @@ no UI code writes the model directly. The pass does need fixes before more work 
   under Notes on the All tab and disappears on the Notes tab.
 - **m13. Toasts are drawn only in the Draft shell** (`app.rs:413`, never on Home). Feedback that goes to `app.status`
   is drawn nowhere at all: save failures (`app.rs:316`), refused commands (`app.rs:199`) and the Share modal's
-  "Copied" (`topbar/share.rs:105-112`). That was already true at `1365038`, but toasts now exist to show it. Call
+  "Copied" (`topbar/share.rs:105-112`). That was already true at `e6a0292`, but toasts now exist to show it. Call
   `toast::show` on Home too, and raise an error toast for "Save failed".
 
 ### Performance (smaller)
@@ -223,7 +223,7 @@ no UI code writes the model directly. The pass does need fixes before more work 
 - **m22. `widgets::button_colors` (`widgets.rs:107`) is used only by a test**, so
   `a_primary_button_is_the_accent_until_disabled` tests a wrapper the real button doesn't call. Test `button_look`
   directly and delete the wrapper.
-- **m23. 43 new lines over 120 columns** (counted in characters; added lines only, excluding `6da0fa7`):
+- **m23. 43 new lines over 120 columns** (counted in characters; added lines only, excluding `3eb0cc4`):
   - `dashboard/views.rs:48,69,209,211,286,288`
   - `dashboard/card.rs:98,156`
   - `dashboard/start.rs:165`
@@ -273,9 +273,9 @@ no UI code writes the model directly. The pass does need fixes before more work 
 ## Measured
 
 All in a dev build (our crates unoptimized, dependencies at `opt-level = 2`), on this machine, back to back. The base
-build was a temporary worktree at `1365038` with dependencies hard-linked; it has since been removed.
+build was a temporary worktree at `e6a0292` with dependencies hard-linked; it has since been removed.
 
-| Scenario | `1365038` | `7ddc3eb` |
+| Scenario | `e6a0292` | `e0f0217` |
 |:--|--:|--:|
 | `canvas::bench`: 1 380 items, all on screen (zoom 0.09), avg of 4 runs | 3.14 ms | 3.43 ms (+9 %) |
 | `canvas::bench`: zoomed in at 100 % | 97 µs | 102 µs |

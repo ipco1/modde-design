@@ -1,7 +1,7 @@
 # ui-rightpanel: right panel, format bar, context menus (branch `ui/rightpanel`)
 
-Commits: `71e0dae` (context menu on the kit's menu rows, arrange choices in shared tables), `bb22407` (WIP saved by
-the lead, did not build), `91df586` (item panel finished, builds), `6e28b5f` (format bar, board settings modal,
+Commits: `5afddac` (context menu on the kit's menu rows, arrange choices in shared tables), `617549d` (WIP saved by
+the lead, did not build), `9a7990d` (item panel finished, builds), `4dff745` (format bar, board settings modal,
 outlined group buttons, minus icon dropped), plus this report.
 
 ## What changed, per screen
@@ -36,7 +36,7 @@ never ends editing. Code block inserts a fence on its own lines with the caret i
 headers, switches instead of checkboxes, property rows, kit buttons), centred, above the floating toolbar. Same
 `BoardUpdate`s.
 
-**D-04 context menu** (`canvas/menu.rs`, `selection_menu.rs`, `arrange_menu.rs`, `image_menu.rs`): done in `71e0dae`
+**D-04 context menu** (`canvas/menu.rs`, `selection_menu.rs`, `arrange_menu.rs`, `image_menu.rs`): done in `5afddac`
 (kit menu frame, 28 px rows with shortcuts, dividers, caret submenus). Not changed in this session.
 
 ## Nothing lost from the old inspector
@@ -58,7 +58,7 @@ spacing are view state.
   not mine), `cargo test --workspace` green (fc-app 376 passed, fc-core 598 passed, fc-mcp all passed).
 - New tests: `a_code_block_lands_on_its_own_lines_with_the_caret_inside`, `a_code_block_in_the_middle_of_a_line_splits_it`,
   `the_block_button_names_the_caret_lines_style` (format_bar).
-- `icons::tests::every_icon_rasterizes_white_with_solid_strokes` was failing on this branch since `71e0dae` because of
+- `icons::tests::every_icon_rasterizes_white_with_solid_strokes` was failing on this branch since `5afddac` because of
   `minus` (a 1 px line between two pixel rows, blurry at 16 px too). Removed the `Minus` icon; the board background
   reset uses `X`.
 - Ran the app on `/tmp/fc-rp` (demo project, labels and a reaction seeded with fc-mcp live), screenshots of my
@@ -89,7 +89,7 @@ spacing are view state.
 
 ## Requests for the lead
 
-1. `canvas/mod.rs` (not mine; changed in the WIP commit `bb22407`): `mod arrange_menu;`, `mod image_menu;`,
+1. `canvas/mod.rs` (not mine; changed in the WIP commit `617549d`): `mod arrange_menu;`, `mod image_menu;`,
    `mod menu;` became `pub(crate) mod ...` so the right panel can reuse the menu rows, the arrange tables and the
    image stack action. Keep that when merging.
 2. `color_picker.rs` (kit): `swatch_row` uses `ui.horizontal`, so the 12 solid swatches are 12 × 24 px wide and push

@@ -1,6 +1,6 @@
 # Design-fidelity review: `ui/integrate` against `kiroween thing.pen`
 
-Reviewer: design-fidelity reviewer, 2026-11-26. Build: `ui/integrate` at `7ddc3eb`
+Reviewer: design-fidelity reviewer, 2026-11-26. Build: `ui/integrate` at `e0f0217`
 (`/home/longrun/.t3/worktrees/kiroween1/ui-integrate`), `cargo build -p fc-app -p fc-mcp`, debug.
 
 **Verdict: close to the kit, not ready to sign off. No blockers; 7 major findings (one overflowing panel, label

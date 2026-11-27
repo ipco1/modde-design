@@ -1,6 +1,6 @@
 # ui-kit-polish: follow-ups the area reports asked of the kit and of shared code
 
-Branch `ui/kit-polish` (from `606b275`). Commits: `59ad4f0` (the polish), `147f06e` (dark selected segment), plus
+Branch `ui/kit-polish` (from `11dc3ae`). Commits: `3d9c083` (the polish), `59fc86e` (dark selected segment), plus
 this report. No Command, MCP tool or model change: everything here is look, layout and shared helpers.
 
 ## What changed
