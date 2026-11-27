@@ -37,7 +37,12 @@ impl Harness {
         });
         events.insert(0, egui::Event::ModifiersChanged(modifiers.unwrap_or_default()));
         self.time_secs += 1.0 / 60.0;
-        let input = egui::RawInput { screen_rect: Some(SCREEN), time: Some(self.time_secs), events, ..Default::default() };
+        let input = egui::RawInput {
+            screen_rect: Some(SCREEN),
+            time: Some(self.time_secs),
+            events,
+            ..Default::default()
+        };
         let app = &mut self.app;
         let mut output = self.ctx.run_ui(input, |ui| {
             crate::shortcuts::handle(app, ui.ctx());
@@ -55,7 +60,15 @@ impl Harness {
 
     fn note(&mut self, board: BoardId, text: &str, pos: V2) -> Id {
         let kind = ItemKind::Note { text: text.into() };
-        let create = command::ItemCreate { board, kind, pos: Some(pos), size: None, name: None, wall: None, index: None };
+        let create = command::ItemCreate {
+            board,
+            kind,
+            pos: Some(pos),
+            size: None,
+            name: None,
+            wall: None,
+            index: None,
+        };
         self.app.dispatch(Command::ItemCreate(create)).unwrap().items[0]
     }
 

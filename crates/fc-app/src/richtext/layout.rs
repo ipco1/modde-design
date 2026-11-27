@@ -14,8 +14,8 @@
 
 use super::look::{
     self, BOX_CORNER, BOX_GAP, BOX_PADDING, BULLET_RADIUS, CALLOUT_BAR_WIDTH, CHECKBOX_SIZE, FormatContext,
-    HEADING_GAP, INDENT_STEP, LIST_GUTTER, QUOTE_BAR_STRENGTH, QUOTE_BAR_WIDTH, QUOTE_GUTTER, RichLook, TABLE_CELL_PADDING,
-    TOGGLE_GUTTER, line_metrics,
+    HEADING_GAP, INDENT_STEP, LIST_GUTTER, QUOTE_BAR_STRENGTH, QUOTE_BAR_WIDTH, QUOTE_GUTTER, RichLook,
+    TABLE_CELL_PADDING, TOGGLE_GUTTER, line_metrics,
 };
 use crate::theme;
 use eframe::egui::epaint::{CornerRadius, TextShape};
@@ -112,7 +112,9 @@ impl Decoration {
             }
             Decoration::Number { galley, pos } => {
                 // The number's colour is in its galley; the fallback is never used.
-                Shape::Text(TextShape::new(*pos + origin, galley.clone(), theme::text_secondary()).with_opacity_factor(opacity))
+                Shape::Text(
+                    TextShape::new(*pos + origin, galley.clone(), theme::text_secondary()).with_opacity_factor(opacity),
+                )
             }
             Decoration::CheckBox { rect, is_checked, edge } => {
                 check_box_shape(rect.translate(origin), *is_checked, *edge, opacity, scale)
@@ -694,7 +696,11 @@ fn decorate(
             }),
             LineKind::Divider if caret.is_none_or(|caret| caret.line != index) => {
                 let y = line_box.first_row_middle;
-                let rule = Decoration::Rule { from: pos2(plan.indent_x, y), to: pos2(right, y), color: theme::border() };
+                let rule = Decoration::Rule {
+                    from: pos2(plan.indent_x, y),
+                    to: pos2(right, y),
+                    color: theme::border(),
+                };
                 decorations.push(rule);
             }
             LineKind::TableHeader | LineKind::TableRow => {

@@ -245,7 +245,13 @@ fn paint_empty_tile(paint: &mut CardPaint<'_>, geo: &Geo, look: &TileLook) {
     let min = tile_min + (tile - Vec2::splat(side)) * 0.5;
     if look.accent.is_none() {
         let corners = radius(TILE_RADIUS * geo.scale);
-        let square = epaint::RectShape::new(geo.sub(min, Vec2::splat(side)), corners, card_surface(), hairline(geo), StrokeKind::Inside);
+        let square = epaint::RectShape::new(
+            geo.sub(min, Vec2::splat(side)),
+            corners,
+            card_surface(),
+            hairline(geo),
+            StrokeKind::Inside,
+        );
         painter.add(square.with_angle(geo.rotation));
     }
     let rect = geo.sub(min, Vec2::splat(side));
@@ -300,9 +306,21 @@ fn paint_shortcut_badge(painter: &Painter, geo: &Geo, has_thumbnail: bool) {
         tile_min + Vec2::splat(CHIP_INSET)
     };
     let corners = radius(f32::from(theme::RADIUS_MD) * geo.scale);
-    let badge = epaint::RectShape::new(geo.sub(min, Vec2::splat(BADGE_SIZE)), corners, card_surface(), hairline(geo), StrokeKind::Inside);
+    let badge = epaint::RectShape::new(
+        geo.sub(min, Vec2::splat(BADGE_SIZE)),
+        corners,
+        card_surface(),
+        hairline(geo),
+        StrokeKind::Inside,
+    );
     painter.add(badge.with_angle(geo.rotation));
-    geo.icon(painter, crate::icons::Icon::Link, min + Vec2::splat(BADGE_SIZE * 0.5), BADGE_ICON, theme::icon_secondary());
+    geo.icon(
+        painter,
+        crate::icons::Icon::Link,
+        min + Vec2::splat(BADGE_SIZE * 0.5),
+        BADGE_ICON,
+        theme::icon_secondary(),
+    );
 }
 
 /// The name and the summary, centred under the tile.
@@ -320,7 +338,14 @@ fn paint_bottom(painter: &Painter, paint: &mut CardPaint<'_>, view: &CardView<'_
             Some(target) => (target.board.name.as_str(), theme::text_primary()),
             None => ("Missing board", theme::text_secondary()),
         };
-        paint_centered(painter, geo, Line { text: name, font: fonts.strong(NAME_FONT), color: name_color }, center_x, row_top + NAME_MID, max_width);
+        paint_centered(
+            painter,
+            geo,
+            Line { text: name, font: fonts.strong(NAME_FONT), color: name_color },
+            center_x,
+            row_top + NAME_MID,
+            max_width,
+        );
     }
     let summary = match target {
         Some(Target { doc: Some(doc), .. }) => BoardSummary::of_doc(doc).text(),

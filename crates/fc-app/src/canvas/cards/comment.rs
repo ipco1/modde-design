@@ -456,7 +456,13 @@ fn paint_header(painter: &Painter, geo: &Geo, thread: &CommentThread, look: &Thr
     }
     // The hairline under the header (`CommentThread`), across the whole card.
     let hairline = vec2(geo.size.x, 1.0 / geo.scale);
-    geo.fill(painter, vec2(0.0, HEADER_HEIGHT - hairline.y), hairline, egui::CornerRadius::ZERO, theme::border_subtle());
+    geo.fill(
+        painter,
+        vec2(0.0, HEADER_HEIGHT - hairline.y),
+        hairline,
+        egui::CornerRadius::ZERO,
+        theme::border_subtle(),
+    );
 }
 
 /// "Resolved" in green at the right of the header (green = state, as v3's state pills).
@@ -467,7 +473,13 @@ fn paint_resolved_chip(painter: &Painter, geo: &Geo, fonts: &Fonts, mid: f32) {
     let min = vec2(geo.size.x - PAD - width, mid - CHIP_HEIGHT * 0.5);
     let corners = crate::canvas::paint::radius(CHIP_HEIGHT * 0.5 * geo.scale);
     geo.fill(painter, min, vec2(width, CHIP_HEIGHT), corners, success_fill());
-    geo.icon(painter, Icon::CheckCircle, vec2(min.x + CHIP_PAD + CHIP_FONT * 0.5, mid), CHIP_FONT + 2.0, success_text());
+    geo.icon(
+        painter,
+        Icon::CheckCircle,
+        vec2(min.x + CHIP_PAD + CHIP_FONT * 0.5, mid),
+        CHIP_FONT + 2.0,
+        success_text(),
+    );
     let line = Line { text, font: fonts.strong(CHIP_FONT), color: success_text() };
     geo.line_mid(painter, line, vec2(min.x + CHIP_PAD + CHIP_FONT + 4.0, mid), width, Anchor::Start);
 }
@@ -521,7 +533,13 @@ fn paint_reply_row(painter: &Painter, geo: &Geo, top: f32, fonts: &Fonts) {
     geo.fill(painter, field_min, field, corners, theme::bg_input());
     let line = Line { text: "Reply…", font: fonts.regular(REPLY_FONT), color: theme::text_secondary() };
     let text_x = PAD + REPLY_TEXT_INSET;
-    geo.line_mid(painter, line, vec2(text_x, top + REPLY_ROW_HEIGHT * 0.5), field.x - REPLY_TEXT_INSET * 2.0, Anchor::Start);
+    geo.line_mid(
+        painter,
+        line,
+        vec2(text_x, top + REPLY_ROW_HEIGHT * 0.5),
+        field.x - REPLY_TEXT_INSET * 2.0,
+        Anchor::Start,
+    );
 }
 
 /// "You via kiro" style names, for the inspector (no people list there).

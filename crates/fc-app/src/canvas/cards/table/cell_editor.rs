@@ -265,7 +265,9 @@ pub fn choices(ctx: &egui::Context, frame: &Frame<'_>, state: &OpenState, comman
                     }
                 }
                 if choices.is_empty() {
-                    ui.label(egui::RichText::new("No choices yet: add them in the inspector").color(theme::text_secondary()));
+                    ui.label(
+                        egui::RichText::new("No choices yet: add them in the inspector").color(theme::text_secondary()),
+                    );
                 }
             });
         });

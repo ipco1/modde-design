@@ -50,7 +50,11 @@ pub fn ink(text: Rgba, background: Rgba) -> Rgba {
     }
     let light_ink = rgba(theme::LIGHT.text_primary);
     let dark_ink = rgba(theme::DARK.text_primary);
-    if palette::contrast(light_ink, background) >= palette::contrast(dark_ink, background) { light_ink } else { dark_ink }
+    if palette::contrast(light_ink, background) >= palette::contrast(dark_ink, background) {
+        light_ink
+    } else {
+        dark_ink
+    }
 }
 
 /// Secondary text (meta, counts, hints) on a card of `background`: the theme's `text/secondary` on the card
@@ -332,7 +336,13 @@ pub fn card(painter: &Painter, geo: &Geo, fill: Color32) {
     card_shadow(painter, geo, CARD_RADIUS);
     let corners = radius(CARD_RADIUS * geo.scale);
     let stroke = Stroke::new(CARD_HAIRLINE, theme::border_subtle().gamma_multiply(geo.opacity));
-    let shape = epaint::RectShape::new(geo.full(), corners, fill.gamma_multiply(geo.opacity), stroke, StrokeKind::Inside);
+    let shape = epaint::RectShape::new(
+        geo.full(),
+        corners,
+        fill.gamma_multiply(geo.opacity),
+        stroke,
+        StrokeKind::Inside,
+    );
     painter.add(shape.with_angle(geo.rotation));
 }
 

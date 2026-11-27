@@ -82,7 +82,10 @@ impl Card for DrawingCard {
         ui.label(format!("{kind} · {} strokes · {} points", drawing.strokes.len(), drawing.point_count()));
         let update = DrawingUpdate { board, item: item.id, attached_to: None, is_hidden: None };
         if drawing.attached_to.is_some() {
-            ui.label(egui::RichText::new("Stuck to the card under it: it moves with that card.").color(theme::text_secondary()));
+            ui.label(
+                egui::RichText::new("Stuck to the card under it: it moves with that card.")
+                    .color(theme::text_secondary()),
+            );
             if ui.button("Unstick").clicked() {
                 let unstick = DrawingUpdate { attached_to: Some(None), ..update.clone() };
                 edits.push(Command::Drawing(DrawingCommand::Update(unstick)));

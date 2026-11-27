@@ -233,7 +233,13 @@ fn emoji_cell(ui: &mut egui::Ui, emoji: &'static Emoji) -> egui::Response {
         ui.painter().rect_filled(rect, theme::RADIUS_SM, theme::bg_hover());
     }
     let font = FontId::proportional(EMOJI_SIZE);
-    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, base_glyph(emoji.as_str()), font, theme::text_primary());
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        base_glyph(emoji.as_str()),
+        font,
+        theme::text_primary(),
+    );
     // egui's tooltip: the rich-text module only uses `theme` (the `richtext` example builds it alone).
     response.on_hover_text(emoji.name())
 }

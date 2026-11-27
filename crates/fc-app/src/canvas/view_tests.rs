@@ -89,7 +89,12 @@ impl Harness {
 
     /// A primary-button drag from `start` to `end` (screen points), in 10 steps, with `modifiers` held.
     fn drag_screen(&mut self, start: Pos2, end: Pos2, modifiers: Modifiers) {
-        let button = |pos, pressed| egui::Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers };
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers,
+        };
         self.frame_with(vec![egui::Event::PointerMoved(start)], modifiers);
         self.frame_with(vec![button(start, true)], modifiers);
         for step in 1..=10 {

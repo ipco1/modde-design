@@ -152,7 +152,15 @@ fn paint_map(paint: &mut CardPaint<'_>, geo: &Geo, place: &Place, size: Vec2, is
             geo.icon(painter, Icon::MapTrifold, size * 0.5 - vec2(0.0, icon_lift), EMPTY_ICON, theme::icon_secondary());
             if shows_message {
                 let font = paint.fonts.regular(ADDRESS_FONT);
-                let notice = web::wrapped(painter, geo, "Map picture unavailable", font, theme::text_secondary(), size.x, 1);
+                let notice = web::wrapped(
+                    painter,
+                    geo,
+                    "Map picture unavailable",
+                    font,
+                    theme::text_secondary(),
+                    size.x,
+                    1,
+                );
                 let notice_size = notice.size() / geo.scale;
                 let min = vec2((size.x - notice_size.x) * 0.5, size.y * 0.5 + EMPTY_ICON * 0.3);
                 web::paint_galley(painter, geo, notice, min);

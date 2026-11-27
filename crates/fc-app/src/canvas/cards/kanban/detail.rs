@@ -285,7 +285,9 @@ fn labels_row(ui: &mut egui::Ui, target: &DetailTarget<'_>, commands: &mut Vec<C
     let labels = &target.project.labels;
     if labels.is_empty() {
         // Labels are made in the label manager (the tag button at the canvas's bottom-left) or with `label_create`.
-        ui.label(RichText::new("No labels yet: add them with the tag button, bottom-left").color(theme::text_secondary()));
+        ui.label(
+            RichText::new("No labels yet: add them with the tag button, bottom-left").color(theme::text_secondary()),
+        );
         return;
     }
     let chosen = &target.ticket.labels;

@@ -151,7 +151,10 @@ fn allocate_choice(ui: &mut Ui, label: &str) -> (Rect, Response, Rect) {
     };
     let size = vec2(CHOICE_SIDE + label_width, theme::FIELD_HEIGHT);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    let box_rect = Rect::from_min_size(pos2(rect.left(), rect.center().y - CHOICE_SIDE / 2.0), Vec2::splat(CHOICE_SIDE));
+    let box_rect = Rect::from_min_size(
+        pos2(rect.left(), rect.center().y - CHOICE_SIDE / 2.0),
+        Vec2::splat(CHOICE_SIDE),
+    );
     (rect, response, box_rect)
 }
 

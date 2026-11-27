@@ -76,7 +76,12 @@ pub(super) fn empty_section(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<Actio
 }
 
 /// The featured templates side by side, centred. Returns the one clicked.
-fn template_row(ui: &mut Ui, media: &mut crate::media::MediaCache, featured: &[&ShelfEntry], size: Vec2) -> Option<TemplateRef> {
+fn template_row(
+    ui: &mut Ui,
+    media: &mut crate::media::MediaCache,
+    featured: &[&ShelfEntry],
+    size: Vec2,
+) -> Option<TemplateRef> {
     let count = featured.len() as f32;
     let width = count * size.x + (count - 1.0).max(0.0) * TILE_GAP;
     let left = ui.max_rect().center().x - width / 2.0;
@@ -162,17 +167,30 @@ pub(super) fn show_on_canvas(app: &mut FrankApp, ctx: &egui::Context) {
 
 /// Paints the icon, "Start your idea" and the hint, centred on the canvas from `top`. Returns where the button goes.
 fn paint_start_text(ctx: &egui::Context, canvas: Rect, top: f32) -> f32 {
-    let painter = ctx.layer_painter(LayerId::new(Order::Middle, Id::unique("fc-start-your-idea"))).with_clip_rect(canvas);
+    let painter = ctx
+        .layer_painter(LayerId::new(Order::Middle, Id::unique("fc-start-your-idea")))
+        .with_clip_rect(canvas);
     let center_x = canvas.center().x;
     let icon = Rect::from_min_size(pos2(center_x - START_ICON_SIZE / 2.0, top), Vec2::splat(START_ICON_SIZE));
     icons::paint(&painter, icon, Icon::SquaresFour, theme::icon_secondary());
     let title_top = icon.bottom() + 16.0;
     let title_font = theme::semibold(START_TITLE_SIZE);
-    let title = painter.text(pos2(center_x, title_top), Align2::CENTER_TOP, "Start your idea", title_font, theme::text_primary());
+    let title = painter.text(
+        pos2(center_x, title_top),
+        Align2::CENTER_TOP,
+        "Start your idea",
+        title_font,
+        theme::text_primary(),
+    );
     let hint = "Double-click the canvas to write a note, drag in images from your computer or start from a template.";
     let job = egui::text::LayoutJob {
         halign: egui::Align::Center,
-        ..egui::text::LayoutJob::simple(hint.to_owned(), theme::regular(theme::UI_MD), theme::text_secondary(), START_TEXT_WIDTH)
+        ..egui::text::LayoutJob::simple(
+            hint.to_owned(),
+            theme::regular(theme::UI_MD),
+            theme::text_secondary(),
+            START_TEXT_WIDTH,
+        )
     };
     let galley = painter.layout_job(job);
     let hint_top = title.bottom() + 12.0;

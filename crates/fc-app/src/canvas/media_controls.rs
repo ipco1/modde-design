@@ -58,7 +58,9 @@ pub fn show(app: &mut FrankApp, ui: &egui::Ui, canvas: Rect) {
                 ui.horizontal(|ui| match &target {
                     Target::Video { item, asset } => video_bar(app, ui, *item, asset),
                     Target::Audio { item } => audio_bar(app, ui, *item),
-                    Target::File { item, asset, is_pdf, page } => file_bar(app, ui, *item, asset.as_ref(), *is_pdf, *page),
+                    Target::File { item, asset, is_pdf, page } => {
+                        file_bar(app, ui, *item, asset.as_ref(), *is_pdf, *page)
+                    }
                 });
             });
         });
@@ -122,7 +124,9 @@ pub fn menu_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
 fn target(app: &FrankApp) -> Option<Target> {
     let item = app.doc.item(app.sel.single()?)?;
     match &item.kind {
-        ItemKind::Media { asset, media: MediaKind::Video } => Some(Target::Video { item: item.id, asset: asset.clone() }),
+        ItemKind::Media { asset, media: MediaKind::Video } => {
+            Some(Target::Video { item: item.id, asset: asset.clone() })
+        }
         ItemKind::Audio(_) => Some(Target::Audio { item: item.id }),
         ItemKind::File(attachment) => Some(Target::File {
             item: item.id,

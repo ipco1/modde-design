@@ -56,7 +56,14 @@ fn project_menu(ui: &mut Ui, target: &MenuTarget, actions: &mut Vec<Action>) {
     let project = target.project;
     ui.set_min_width(MENU_WIDTH - 8.0);
     ui.spacing_mut().item_spacing = Vec2::ZERO;
-    push_on_click(ui, actions, MenuRowKind::Default, Some(Icon::NotePencil), "Open in Draft", Action::OpenProject(project));
+    push_on_click(
+        ui,
+        actions,
+        MenuRowKind::Default,
+        Some(Icon::NotePencil),
+        "Open in Draft",
+        Action::OpenProject(project),
+    );
     // ponytail: Design mode isn't built (pen G-01..G-13); the entry is disabled with "Soon".
     ui.add_enabled_ui(false, |ui| {
         widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::PenNib), "Open in Design", "Soon")
@@ -71,10 +78,24 @@ fn project_menu(ui: &mut Ui, target: &MenuTarget, actions: &mut Vec<Action>) {
             .tooltip("Sharing with people is coming soon");
     });
     let favourite_label = if target.is_favourite { "Remove from favourites" } else { "Add to favourites" };
-    push_on_click(ui, actions, MenuRowKind::Default, Some(Icon::Star), favourite_label, Action::ToggleFavourite(project));
+    push_on_click(
+        ui,
+        actions,
+        MenuRowKind::Default,
+        Some(Icon::Star),
+        favourite_label,
+        Action::ToggleFavourite(project),
+    );
     widgets::menu_separator(ui);
     ui.add_enabled_ui(target.is_recent, |ui| {
-        push_on_click(ui, actions, MenuRowKind::Default, None, "Remove from recents", Action::RemoveFromRecents(project));
+        push_on_click(
+            ui,
+            actions,
+            MenuRowKind::Default,
+            None,
+            "Remove from recents",
+            Action::RemoveFromRecents(project),
+        );
     });
     push_on_click(ui, actions, MenuRowKind::Danger, Some(Icon::Trash), "Move to trash…", Action::AskDelete(project));
     if actions.len() > picked_before {
@@ -144,7 +165,12 @@ pub(super) fn status_filter(ui: &mut Ui, app: &FrankApp, actions: &mut Vec<Actio
         ui.spacing_mut().item_spacing = Vec2::ZERO;
         widgets::menu_header(ui, "Status");
         for status in ProjectStatus::ALL {
-            let count = app.ws.projects.iter().filter(|project| app.ws.project_info(**project).status == status).count();
+            let count = app
+                .ws
+                .projects
+                .iter()
+                .filter(|project| app.ws.project_info(**project).status == status)
+                .count();
             let state = if statuses.contains(&status) { CheckState::Checked } else { CheckState::Unchecked };
             if filter_row(ui, state, status, count).clicked() {
                 actions.push(Action::ToggleStatus(status));

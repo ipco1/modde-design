@@ -146,7 +146,12 @@ pub fn show(ctx: &egui::Context, paint: &mut CardPaint<'_>, frame: &DetailsFrame
 }
 
 /// The popup's widgets. Returns the change the user made this frame, with only the changed fields set.
-fn contents(ui: &mut egui::Ui, open: &mut OpenDetails, task: &Task, frame: &DetailsFrame<'_>) -> Option<TodoTaskUpdate> {
+fn contents(
+    ui: &mut egui::Ui,
+    open: &mut OpenDetails,
+    task: &Task,
+    frame: &DetailsFrame<'_>,
+) -> Option<TodoTaskUpdate> {
     let mut change = due_date_rows(ui, open, task, frame.today);
     if let Some(due_date) = &task.due_date {
         ui.add_space(8.0);
@@ -202,7 +207,12 @@ fn set_due(open: &mut OpenDetails, task: &Task, due_date: Option<String>) -> Tod
     open.error = None;
     open.due_text = due_date.clone().unwrap_or_default();
     let Some(new_date) = due_date else {
-        return TodoTaskUpdate { due_date: Some(None), due_time: Some(None), reminder: Some(None), ..Default::default() };
+        return TodoTaskUpdate {
+            due_date: Some(None),
+            due_time: Some(None),
+            reminder: Some(None),
+            ..Default::default()
+        };
     };
     let preset = task.due_date.as_deref().zip(task.reminder.as_deref()).and_then(|(old, reminder)| {
         dates::reminder_preset(old, reminder)

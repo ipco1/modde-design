@@ -58,7 +58,11 @@ impl Card for MediaCard {
         let is_editing_caption = view.editing == Some(Field::Part(CAPTION_PART));
         let caption_h = caption_height(&item.caption, is_editing_caption, geo.size.y);
         let area = vec2(geo.size.x, (geo.size.y - caption_h).max(1.0));
-        let corners = if caption_h > 0.0 { radius_top(CARD_RADIUS * geo.scale) } else { radius(CARD_RADIUS * geo.scale) };
+        let corners = if caption_h > 0.0 {
+            radius_top(CARD_RADIUS * geo.scale)
+        } else {
+            radius(CARD_RADIUS * geo.scale)
+        };
 
         card(paint.painter, geo, view.fill());
         let place = PictureBox { min: Vec2::ZERO, size: area, corners };
@@ -136,7 +140,10 @@ impl Card for MediaCard {
 pub fn caption_commands(board: BoardId, item: &Item, caption: String) -> Vec<Command> {
     let had_caption = !item.caption.is_empty();
     let has_caption = !caption.is_empty();
-    let mut commands = vec![Command::ItemUpdate(command::ItemUpdate { caption: Some(caption), ..update(board, item.id) })];
+    let mut commands = vec![Command::ItemUpdate(command::ItemUpdate {
+        caption: Some(caption),
+        ..update(board, item.id)
+    })];
     if had_caption != has_caption {
         let size = item.transform.size;
         let change = if has_caption { CAPTION_HEIGHT } else { -CAPTION_HEIGHT };
@@ -192,7 +199,13 @@ impl Picture<'_> {
     }
 
     /// The current frame, decoded near `display_px` (the longest side it covers on screen, physical pixels).
-    pub fn frame(&self, media: &mut MediaCache, ctx: &egui::Context, playback: Playback, display_px: f32) -> MediaFrame {
+    pub fn frame(
+        &self,
+        media: &mut MediaCache,
+        ctx: &egui::Context,
+        playback: Playback,
+        display_px: f32,
+    ) -> MediaFrame {
         let key = self.cache_key();
         media.frame_sized(ctx, &key, self.media, playback.wants_play, playback.is_hovered, display_px)
     }
@@ -287,7 +300,13 @@ fn paint_kind_marker(
 /// E-03: a picture that can't be shown keeps its place on the board with a danger edge, a warning icon and why.
 fn paint_failed(painter: &Painter, geo: &Geo, fonts: &Fonts, kind: MediaKind, place: PictureBox) {
     let edge = Stroke::new(1.0, theme::danger().gamma_multiply(geo.opacity));
-    let area = epaint::RectShape::new(geo.sub(place.min, place.size), place.corners, card_surface(), edge, StrokeKind::Inside);
+    let area = epaint::RectShape::new(
+        geo.sub(place.min, place.size),
+        place.corners,
+        card_surface(),
+        edge,
+        StrokeKind::Inside,
+    );
     painter.add(area.with_angle(geo.rotation));
     let center = place.min + place.size * 0.5;
     let shows_message = place.size.y >= FAILED_MESSAGE_MIN_HEIGHT && geo.shows_text(CAPTION_FONT);

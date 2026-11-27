@@ -45,7 +45,13 @@ const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct ProjectDrag(BoardId);
 
-pub(super) fn show(ui: &mut Ui, app: &mut FrankApp, projects: &[ProjectSummary], now_ms: u64, actions: &mut Vec<Action>) {
+pub(super) fn show(
+    ui: &mut Ui,
+    app: &mut FrankApp,
+    projects: &[ProjectSummary],
+    now_ms: u64,
+    actions: &mut Vec<Action>,
+) {
     let recent = listing::recent_projects(app);
     let targets: Vec<MenuTarget> = projects.iter().map(|project| MenuTarget::of(app, project.id, &recent)).collect();
     let view = View { ws: &app.ws, current: app.current, doc: &app.doc };
@@ -66,7 +72,13 @@ fn grid_columns(width: f32, min_width: f32) -> (usize, f32) {
 }
 
 /// The "New project" tile, then one card per project, row by row.
-fn grid(ui: &mut Ui, paint: &mut CardPaint<'_>, projects: &[ProjectSummary], targets: &[MenuTarget], actions: &mut Vec<Action>) {
+fn grid(
+    ui: &mut Ui,
+    paint: &mut CardPaint<'_>,
+    projects: &[ProjectSummary],
+    targets: &[MenuTarget],
+    actions: &mut Vec<Action>,
+) {
     egui::ScrollArea::vertical().id_salt("fc-home-grid").auto_shrink([false, false]).show(ui, |ui| {
         let (columns, card_width) = grid_columns(ui.available_width(), GRID_MIN_CARD_WIDTH);
         let tiles = projects.len() + 1;
@@ -206,9 +218,18 @@ fn list_row(
     }
     menu::context_menu(&response, target, actions);
     if is_hovered {
-        let button_rect = Rect::from_center_size(pos2(x + LIST_MENU_WIDTH / 2.0, mid_y), Vec2::splat(theme::ICON_BUTTON_SIZE));
+        let button_rect = Rect::from_center_size(
+            pos2(x + LIST_MENU_WIDTH / 2.0, mid_y),
+            Vec2::splat(theme::ICON_BUTTON_SIZE),
+        );
         let mut child = ui.new_child(UiBuilder::new().max_rect(button_rect));
-        let dots = widgets::icon_button(&mut child, Icon::DotsThree, IconButtonSize::Small, is_menu_open, "Project menu");
+        let dots = widgets::icon_button(
+            &mut child,
+            Icon::DotsThree,
+            IconButtonSize::Small,
+            is_menu_open,
+            "Project menu",
+        );
         menu::dots_menu(&dots, popup_id, target, actions);
     }
 }
@@ -283,9 +304,21 @@ fn kanban_header(ui: &mut Ui, status: ProjectStatus, count: usize) {
     let painter = ui.painter();
     painter.circle_filled(pos2(rect.left() + 4.0, rect.center().y), 4.0, status_color(status));
     let name_pos = pos2(rect.left() + 16.0, rect.center().y);
-    let name = painter.text(name_pos, Align2::LEFT_CENTER, status.label(), theme::semibold(theme::UI_MD), theme::text_primary());
+    let name = painter.text(
+        name_pos,
+        Align2::LEFT_CENTER,
+        status.label(),
+        theme::semibold(theme::UI_MD),
+        theme::text_primary(),
+    );
     let count_pos = pos2(name.right() + 8.0, rect.center().y);
-    painter.text(count_pos, Align2::LEFT_CENTER, count.to_string(), theme::regular(theme::UI_SM), theme::text_secondary());
+    painter.text(
+        count_pos,
+        Align2::LEFT_CENTER,
+        count.to_string(),
+        theme::regular(theme::UI_SM),
+        theme::text_secondary(),
+    );
 }
 
 /// The Templates section: every template as a tile; a click starts a new project from it.

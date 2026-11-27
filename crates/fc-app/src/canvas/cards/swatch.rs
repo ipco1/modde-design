@@ -86,7 +86,9 @@ impl Card for SwatchCard {
         match colors.iter().find(|color| color.id == swatch.color) {
             Some(color) => color_fields(ui, item.id, color, edits),
             None => {
-                ui.label(egui::RichText::new("This colour was deleted from the project.").color(theme::text_secondary()));
+                ui.label(
+                    egui::RichText::new("This colour was deleted from the project.").color(theme::text_secondary()),
+                );
             }
         }
         ui.add_space(8.0);
@@ -174,7 +176,11 @@ fn paint_spec(paint: &CardPaint<'_>, geo: &Geo, shown: &Shown<'_>) {
     let rows_top = block_height + CARD_PADDING + NAME_ROW;
     for (row, format) in ColorFormat::SHOWN.into_iter().enumerate() {
         let middle = rows_top + VALUE_ROW * (row as f32 + 0.5);
-        let label = Line { text: format.label(), font: paint.fonts.regular(VALUE_FONT), color: theme::text_secondary() };
+        let label = Line {
+            text: format.label(),
+            font: paint.fonts.regular(VALUE_FONT),
+            color: theme::text_secondary(),
+        };
         geo.line_mid(painter, label, vec2(CARD_PADDING, middle), SPEC_LABEL_COLUMN, Anchor::Start);
         let Some(value) = shown.value_text(format) else { continue };
         let value_line = Line { text: &value, font: theme::mono(VALUE_FONT), color: theme::text_primary() };

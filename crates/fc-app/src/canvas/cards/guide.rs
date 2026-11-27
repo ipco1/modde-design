@@ -351,7 +351,11 @@ fn paint_front(paint: &mut CardPaint<'_>, view: &CardView<'_>, step: &GuideStep)
         geo.line_mid(paint.painter, title, at, size.x - PAD * 2.0, Anchor::Start);
     }
     if !step.front.subtitle.is_empty() && view.editing != Some(Field::Part(SUBTITLE_PART)) {
-        let subtitle = Line { text: &step.front.subtitle, font: paint.fonts.regular(SUBTITLE_FONT), color: theme::text_secondary() };
+        let subtitle = Line {
+            text: &step.front.subtitle,
+            font: paint.fonts.regular(SUBTITLE_FONT),
+            color: theme::text_secondary(),
+        };
         let at = vec2(PAD, layout.subtitle_top + SUBTITLE_HEIGHT * 0.5);
         geo.line_mid(paint.painter, subtitle, at, size.x - PAD * 2.0, Anchor::Start);
     }
@@ -412,7 +416,11 @@ fn paint_back(paint: &CardPaint<'_>, geo: &Geo, step: &GuideStep) {
         if top + SECTION_FONT + 6.0 + BACK_FONT * 1.3 > bottom {
             break;
         }
-        let heading_line = Line { text: heading, font: paint.fonts.strong(SECTION_FONT), color: theme::text_secondary() };
+        let heading_line = Line {
+            text: heading,
+            font: paint.fonts.strong(SECTION_FONT),
+            color: theme::text_secondary(),
+        };
         geo.line_mid(paint.painter, heading_line, vec2(PAD, top + SECTION_FONT * 0.6), width, Anchor::Start);
         top += SECTION_FONT + 6.0;
         let plain = fc_core::richtext::plain_text(text);
@@ -459,7 +467,13 @@ fn paint_footer(paint: &CardPaint<'_>, geo: &Geo, step: &GuideStep, progress: Op
         return;
     }
     let middle = geo.size.y - FOOTER_HEIGHT * 0.5;
-    geo.icon(paint.painter, Icon::ArrowsClockwise, vec2(PAD + ICON_SIZE * 0.5, middle), ICON_SIZE * 0.8, theme::text_secondary());
+    geo.icon(
+        paint.painter,
+        Icon::ArrowsClockwise,
+        vec2(PAD + ICON_SIZE * 0.5, middle),
+        ICON_SIZE * 0.8,
+        theme::text_secondary(),
+    );
     let label = if step.is_flipped { "My work" } else { "How to" };
     let flip = Line { text: label, font: paint.fonts.regular(FOOTER_FONT), color: theme::text_secondary() };
     geo.line_mid(paint.painter, flip, vec2(PAD + ICON_SIZE + 4.0, middle), geo.size.x * 0.5, Anchor::Start);

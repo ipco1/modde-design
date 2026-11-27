@@ -39,7 +39,13 @@ pub(super) fn show(app: &mut FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
     user_avatar(app, &mut right);
     notifications(&mut right);
     theme_toggle(&mut right);
-    let new_project = widgets::button(&mut right, ButtonKind::Primary, ButtonSize::Medium, Some(Icon::Plus), "New project");
+    let new_project = widgets::button(
+        &mut right,
+        ButtonKind::Primary,
+        ButtonSize::Medium,
+        Some(Icon::Plus),
+        "New project",
+    );
     if new_project.clicked() {
         actions.push(Action::NewProject);
     }

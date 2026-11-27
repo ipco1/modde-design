@@ -159,7 +159,11 @@ fn paint_kanban_title(
         return;
     }
     let line = match kanban.title.as_str() {
-        "" => Line { text: "Untitled kanban", font: paint.fonts.strong(KANBAN_TITLE_FONT), color: theme::text_secondary() },
+        "" => Line {
+            text: "Untitled kanban",
+            font: paint.fonts.strong(KANBAN_TITLE_FONT),
+            color: theme::text_secondary(),
+        },
         title => Line { text: title, font: paint.fonts.strong(KANBAN_TITLE_FONT), color: theme::text_primary() },
     };
     let title = layout.title;

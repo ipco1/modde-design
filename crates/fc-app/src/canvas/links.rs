@@ -236,7 +236,8 @@ pub fn inspector(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
     };
     let mut edits: Vec<Command> = Vec::new();
     ui.heading("Line");
-    ui.label(RichText::new(format!("{}  →  {}", end_name(link.from), end_name(link.to))).color(theme::text_secondary()));
+    let ends = format!("{}  →  {}", end_name(link.from), end_name(link.to));
+    ui.label(RichText::new(ends).color(theme::text_secondary()));
     ui.add_space(8.0);
     ui.label("Label");
     let mut label = link.label.clone();

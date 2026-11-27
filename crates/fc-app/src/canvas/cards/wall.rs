@@ -47,7 +47,13 @@ impl Card for WallCard {
         // Hairline stays 1 px on screen at any zoom.
         let stroke = Stroke::new(view.item.style.stroke_width.min(1.0), colors.edge.gamma_multiply(geo.opacity));
         let corners = radius(WALL_RADIUS * geo.scale);
-        let shape = epaint::RectShape::new(geo.full(), corners, colors.body.gamma_multiply(geo.opacity), stroke, StrokeKind::Inside);
+        let shape = epaint::RectShape::new(
+            geo.full(),
+            corners,
+            colors.body.gamma_multiply(geo.opacity),
+            stroke,
+            StrokeKind::Inside,
+        );
         painter.add(shape.with_angle(geo.rotation));
         if count == 0 {
             paint_drop_slot(painter, geo, None);
@@ -61,7 +67,11 @@ impl Card for WallCard {
         let count_at = vec2(geo.size.x - COUNT_INSET, mid);
         let count_width = geo.line_mid(painter, count_line, count_at, COUNT_MAX_WIDTH, Anchor::End);
         if view.editing != Some(Field::Title) {
-            let (text, text_color) = if title.is_empty() { ("Untitled", colors.meta) } else { (title.as_str(), colors.title) };
+            let (text, text_color) = if title.is_empty() {
+                ("Untitled", colors.meta)
+            } else {
+                (title.as_str(), colors.title)
+            };
             let max_width = geo.size.x - WALL_TITLE_X - COUNT_INSET - count_width - TITLE_GAP;
             let line = Line { text, font: paint.fonts.strong(TITLE_FONT), color: text_color };
             geo.line_mid(painter, line, vec2(WALL_TITLE_X, mid), max_width, Anchor::Start);
@@ -117,12 +127,20 @@ impl WallColors {
     fn of(item: &Item) -> Self {
         let style = &item.style;
         if style.fill == DEFAULT_FILL {
-            let edge = if style.stroke == DEFAULT_STROKE { theme::border() } else { theme::color(paint::surface(style.stroke), 1.0) };
+            let edge = if style.stroke == DEFAULT_STROKE {
+                theme::border()
+            } else {
+                theme::color(paint::surface(style.stroke), 1.0)
+            };
             let title = theme::color(paint::ink(style.text_color, rgba(theme::bg_wall())), 1.0);
             return WallColors { body: theme::bg_wall(), edge, title, meta: theme::text_secondary() };
         }
         let body = paint::surface(style.fill);
-        let edge = if style.stroke == DEFAULT_STROKE { theme::border() } else { theme::color(paint::surface(style.stroke), 1.0) };
+        let edge = if style.stroke == DEFAULT_STROKE {
+            theme::border()
+        } else {
+            theme::color(paint::surface(style.stroke), 1.0)
+        };
         WallColors {
             body: theme::color(body, 1.0),
             edge,

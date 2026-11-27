@@ -84,7 +84,15 @@ pub fn interact(ui: &egui::Ui, paint: &mut CardPaint<'_>, view: &CardView<'_>, l
     }
     let today = today();
     let ws = paint.ws;
-    let frame = DetailsFrame { board: paint.board, item, list, layout: &layout, geo, people: &ws.people, today: &today };
+    let frame = DetailsFrame {
+        board: paint.board,
+        item,
+        list,
+        layout: &layout,
+        geo,
+        people: &ws.people,
+        today: &today,
+    };
     details::show(ctx, paint, &frame);
 }
 
@@ -92,7 +100,9 @@ fn checkboxes(ui: &egui::Ui, paint: &mut CardPaint<'_>, geo: &Geo, item: Id, lis
     for (task, row) in list.tasks.iter().zip(&layout.rows) {
         let rect = geo.sub(vec(row.checkbox_min()), Vec2::splat(CHECKBOX_SIZE)).expand(CHECKBOX_SLOP * geo.scale);
         let id = egui::Id::unique(("fc-todo-check", item, task.id.0));
-        let response = ui.interact(rect.intersect(paint.rect), id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        let response = ui
+            .interact(rect.intersect(paint.rect), id, Sense::click())
+            .on_hover_cursor(CursorIcon::PointingHand);
         if response.clicked() {
             let update = TodoTaskUpdate {
                 board: paint.board,
@@ -202,7 +212,13 @@ fn slot_for(from: Id, list: &TodoList, index: usize, target: &DropTarget<'_>) ->
 }
 
 /// The move or transfer a drop makes, or `None` when the task stays where it was.
-fn drop_command(board: fc_core::BoardId, from: Id, list: &TodoList, index: usize, target: &DropTarget<'_>) -> Option<Command> {
+fn drop_command(
+    board: fc_core::BoardId,
+    from: Id,
+    list: &TodoList,
+    index: usize,
+    target: &DropTarget<'_>,
+) -> Option<Command> {
     let slot = slot_for(from, list, index, target);
     let task = &list.tasks[index];
     if target.item.id != from {

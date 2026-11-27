@@ -158,7 +158,11 @@ fn paint_placeholder(paint: &CardPaint<'_>, geo: &Geo) {
     let middle = ROW_HEIGHT * 0.5;
     let title = Line { text: "Drop a file here", font: paint.fonts.strong(NAME_FONT), color: theme::text_primary() };
     geo.line_mid(painter, title, vec2(text_left, middle - LINE_SPACING * 0.5), text_width, Anchor::Start);
-    let hint = Line { text: "or double-click to choose one", font: paint.fonts.regular(META_FONT), color: theme::text_secondary() };
+    let hint = Line {
+        text: "or double-click to choose one",
+        font: paint.fonts.regular(META_FONT),
+        color: theme::text_secondary(),
+    };
     geo.line_mid(painter, hint, vec2(text_left, middle + LINE_SPACING * 0.5), text_width, Anchor::Start);
 }
 
@@ -181,7 +185,13 @@ fn paint_pdf_page(paint: &mut CardPaint<'_>, geo: &Geo, asset: &str, page: u32) 
                 .with_angle(geo.rotation);
             painter.add(shape);
             // A hairline under the page, so a white page doesn't melt into the white card.
-            geo.fill(painter, vec2(0.0, area.y - 1.0 / geo.scale), vec2(width, 1.0 / geo.scale), radius(0.0), theme::border());
+            geo.fill(
+                painter,
+                vec2(0.0, area.y - 1.0 / geo.scale),
+                vec2(width, 1.0 / geo.scale),
+                radius(0.0),
+                theme::border(),
+            );
             paint_page_badge(paint, geo, asset, page);
             area.y
         }
@@ -290,7 +300,11 @@ mod tests {
 
     #[test]
     fn the_meta_line_names_the_type_and_the_size() {
-        let named = |file_name: &str| Attachment { file_name: file_name.into(), size_bytes: 2048, ..Default::default() };
+        let named = |file_name: &str| Attachment {
+            file_name: file_name.into(),
+            size_bytes: 2048,
+            ..Default::default()
+        };
         assert_eq!(meta_line(&named("pitch.pdf")), "PDF · 2.0 KB");
         assert_eq!(meta_line(&named("README")), "File · 2.0 KB");
     }

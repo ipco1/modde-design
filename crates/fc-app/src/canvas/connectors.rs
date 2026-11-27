@@ -345,7 +345,12 @@ fn paint_new_line(app: &FrankApp, painter: &Painter, rect: Rect, from: Id, ancho
     {
         let target_transform = app.doc.transform_at(target_item, app.time);
         let geo = super::paint::Geo::new(&cam, rect, &target_transform);
-        let outline = egui::epaint::RectShape::stroke(geo.full(), 4.0, Stroke::new(1.5, theme::accent()), StrokeKind::Outside);
+        let outline = egui::epaint::RectShape::stroke(
+            geo.full(),
+            4.0,
+            Stroke::new(1.5, theme::accent()),
+            StrokeKind::Outside,
+        );
         painter.add(outline.with_angle(target_transform.rotation));
         let start_world = cam.to_world(rect, start);
         tip = cam.to_screen(rect, route::anchor_point(&target_transform, target_anchor, start_world));
