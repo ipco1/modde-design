@@ -110,6 +110,38 @@ fn a_deleted_wall_takes_its_cards_and_restores_them_stacked_in_order() {
 }
 
 #[test]
+fn a_drawing_stuck_to_a_card_is_deleted_with_it_and_comes_back_with_undo_and_with_restore() {
+    let (mut ws, board) = setup();
+    let card = note(&mut ws, board, "Ghost", None);
+    let stuck = crate::kinds::Drawing { attached_to: Some(card), ..Default::default() };
+    let create = ItemCreate {
+        board,
+        kind: ItemKind::Drawing(stuck),
+        pos: Some(v2(0.0, 0.0)),
+        size: Some(v2(40.0, 40.0)),
+        name: None,
+        wall: None,
+        index: None,
+    };
+    let drawing = run(&mut ws, Command::ItemCreate(create)).items[0];
+    let mut journal = Journal::new(&ws);
+    journal.apply(&mut ws, &delete(board, vec![card]), &user(), TransactionKey::Gesture).unwrap();
+    journal.settle(&ws);
+    assert!(ids(&ws, board).is_empty(), "the drawing went with its card");
+    assert_eq!(ws.trash.len(), 1, "one trash entry holds both");
+
+    journal.undo(&mut ws);
+    assert_eq!(ids(&ws, board), vec![card, drawing]);
+
+    run(&mut ws, delete(board, vec![card]));
+    let entry = ws.trash[0].id;
+    run(&mut ws, restore(vec![entry]));
+    assert_eq!(ids(&ws, board), vec![card, drawing]);
+    let ItemKind::Drawing(back) = &doc(&ws, board).item(drawing).unwrap().kind else { panic!("not a drawing") };
+    assert_eq!(back.attached_to, Some(card), "still stuck to the card");
+}
+
+#[test]
 fn a_card_restored_into_a_wall_that_was_deleted_since_lands_loose() {
     let (mut ws, board) = setup();
     let column = wall(&mut ws, board);
