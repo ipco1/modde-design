@@ -22,11 +22,9 @@ mod fields;
 mod hints;
 mod surfaces;
 
-#[expect(unused_imports, reason = "the UI modules switch to these as the interface pass lands; drop this then")]
 pub use choices::*;
 pub use fields::*;
 pub use hints::*;
-#[expect(unused_imports, reason = "the UI modules switch to these as the interface pass lands; drop this then")]
 pub use surfaces::*;
 
 use crate::icons::{self, Icon};

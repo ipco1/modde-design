@@ -35,7 +35,8 @@ enum Request {
 }
 
 pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
-    if !is_shown(app) {
+    // An empty project's root board shows Home's "Start your idea" with the same templates instead (D-01).
+    if !is_shown(app) || crate::dashboard::shows_start(app, ctx) {
         return;
     }
     let mut request = Request::None;
