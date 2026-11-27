@@ -5,36 +5,95 @@
   "mcpServers": {
     "frankencanvas": {
       "command": "cargo",
-      "args": ["run", "-q", "-p", "fc-mcp", "--", "--project", "/tmp/fc-kiro"]
+      "args": [
+        "run",
+        "-q",
+        "-p",
+        "fc-mcp",
+        "--",
+        "--project",
+        "/tmp/fc-kiro"
+      ]
     }
   },
-  "tools": ["*"],
-  "allowedTools": ["read", "grep", "glob", "@frankencanvas"],
+  "tools": [
+    "*"
+  ],
+  "allowedTools": [
+    "read",
+    "grep",
+    "glob",
+    "@frankencanvas"
+  ],
   "resources": [
     "file://AGENTS.md",
     "file://README.md",
     "file://.kiro/steering/**/*.md",
     "skill://.kiro/skills/*/SKILL.md"
   ],
-  "hooks": {
-    "agentSpawn": [
-      { "command": "git status --short && git log --oneline -5" },
-      { "command": "grep -nE '^\\s*- \\[( |~)\\]' .kiro/specs/kiroween-cut/tasks.md" }
-    ],
-    "postToolUse": [
+  "hooks": [
+    {
+      "name": "agentSpawn-0",
+      "trigger": "agentSpawn",
+      "action": {
+        "type": "command",
+        "command": "git status --short && git log --oneline -5"
+      },
+      "timeout": 10
+    },
+    {
+      "name": "agentSpawn-1",
+      "trigger": "agentSpawn",
+      "action": {
+        "type": "command",
+        "command": "grep -nE '^\\s*- \\[( |~)\\]' .kiro/specs/kiroween-cut/tasks.md"
+      },
+      "timeout": 10
+    },
+    {
+      "name": "postToolUse-0",
+      "trigger": "postToolUse",
+      "matcher": "write",
+      "action": {
+        "type": "command",
+        "command": "cargo check -q --workspace --message-format short 2>&1 | grep -E '^(error|warning)' | head -20"
+      },
+      "timeout": 180
+    },
+    {
+      "name": "stop-0",
+      "trigger": "stop",
+      "action": {
+        "type": "command",
+        "command": "cargo clippy -q --workspace --all-targets --message-format short 2>&1 | grep -E '^(error|warning)' | head -30; git diff --name-only | grep -q '^crates/' && ! git diff --name-only | grep -q '^docs/HISTORY.md' && echo 'Reminder: crates changed but docs/HISTORY.md was not updated (AGENTS.md section 2).'; true"
+      },
+      "timeout": 300
+    }
+  ],
+  "includeMcpJson": true,
+  "model": null,
+  "permissions": {
+    "rules": [
       {
-        "matcher": "write",
-        "command": "cargo check -q --workspace --message-format short 2>&1 | grep -E '^(error|warning)' | head -20",
-        "timeout_ms": 180000
-      }
-    ],
-    "stop": [
+        "capability": "fs_read",
+        "effect": "allow"
+      },
       {
-        "command": "cargo clippy -q --workspace --all-targets --message-format short 2>&1 | grep -E '^(error|warning)' | head -30; git diff --name-only | grep -q '^crates/' && ! git diff --name-only | grep -q '^docs/HISTORY.md' && echo 'Reminder: crates changed but docs/HISTORY.md was not updated (AGENTS.md section 2).'; true",
-        "timeout_ms": 300000
+        "capability": "mcp",
+        "match": [
+          "frankencanvas/*"
+        ],
+        "effect": "allow"
+      },
+      {
+        "capability": "skill",
+        "effect": "allow"
       }
     ]
   },
-  "includeMcpJson": true,
-  "model": null
+  "kiroUpgrade": {
+    "revision": 3,
+    "fingerprint": "sha256:6495504f5f2ee405f5ec41761e2b2711ffda6dd74d35dcfa3208bf3509a1e304",
+    "source": "sha256:cfd45adaa784bda34eefec94979d8f0bffa6fdadc41b901abd4009be20196059"
+  }
 }
