@@ -230,9 +230,10 @@ pub(super) fn two_line_row(
     let detail = crate::projects::truncated(ui, detail, detail_font, theme::text_secondary(), text_width);
     ui.painter().galley(pos2(text_left, rect.top() + 5.0), title, theme::text_primary());
     ui.painter().galley(pos2(text_left, rect.top() + 24.0), detail, theme::text_secondary());
-    let actions_rect = Rect::from_min_max(pos2(rect.right() - actions_width - ROW_PADDING_X, rect.top()), rect.right_bottom());
+    let actions_left = rect.right() - actions_width - ROW_PADDING_X;
+    let actions_rect = Rect::from_min_max(pos2(actions_left, rect.top()), rect.right_bottom());
     let layout = egui::Layout::right_to_left(egui::Align::Center);
-    let actions = ui.new_child(egui::UiBuilder::new().max_rect(actions_rect.shrink2(vec2(0.0, 0.0))).layout(layout));
+    let actions = ui.new_child(egui::UiBuilder::new().max_rect(actions_rect).layout(layout));
     (response, actions)
 }
 

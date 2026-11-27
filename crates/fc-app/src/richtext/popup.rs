@@ -11,7 +11,6 @@
 
 use super::emoji::{self, PickerState};
 use crate::theme;
-use crate::widgets;
 use eframe::egui::{self, Event, Key, LayerId, Order, Rect, Sense, vec2};
 use fc_core::richtext::complete::{self, Snippet, Trigger, TriggerKind, slash_matches};
 use fc_core::richtext::complete::{SlashAction, date_text};
@@ -24,8 +23,9 @@ const MAX_CHOICES: usize = 8;
 const POPUP_WIDTH: f32 = 264.0;
 /// Gap between the caret and the popup.
 const POPUP_GAP: f32 = 4.0;
-/// One choice of the list (`MenuItem`): its height and the label's inset.
-const CHOICE_HEIGHT: f32 = widgets::MENU_ROW_HEIGHT;
+/// One choice of the list (`MenuItem`, 28 tall like `widgets::menu_row`): its height and the label's inset. The
+/// rich-text module only uses `theme` (the `richtext` example builds it alone), so the kit's menu look is drawn here.
+const CHOICE_HEIGHT: f32 = 28.0;
 const CHOICE_PADDING_X: f32 = 8.0;
 /// Gap between a choice's label and its detail.
 const CHOICE_DETAIL_GAP: f32 = 12.0;
@@ -411,17 +411,34 @@ fn choice_row(ui: &mut egui::Ui, label: &str, detail: &str, is_highlighted: bool
     let small = theme::regular(theme::UI_SM);
     let detail_width = if detail.is_empty() { 0.0 } else { (inner.width() * 0.4).max(0.0) };
     if !detail.is_empty() {
-        let detail = crate::projects::truncated(ui, detail, small, theme::text_secondary(), detail_width);
+        let detail = one_line(ui, detail, small, theme::text_secondary(), detail_width);
         let pos = egui::pos2(inner.right() - detail.size().x, inner.center().y - detail.size().y / 2.0);
         ui.painter().galley(pos, detail, theme::text_secondary());
     }
     let gap = if detail.is_empty() { 0.0 } else { CHOICE_DETAIL_GAP };
     let label_width = (inner.width() - detail_width - gap).max(0.0);
     let font = theme::regular(theme::UI_MD);
-    let label = crate::projects::truncated(ui, label, font, theme::text_primary(), label_width);
+    let label = one_line(ui, label, font, theme::text_primary(), label_width);
     let pos = egui::pos2(inner.left(), inner.center().y - label.size().y / 2.0);
     ui.painter().galley(pos, label, theme::text_primary());
     response
+}
+
+/// `text` on one line, cut with "…" to `max_width`.
+fn one_line(ui: &egui::Ui, text: &str, font: egui::FontId, color: egui::Color32, max_width: f32) -> Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::single_section(text.to_owned(), egui::TextFormat::simple(font, color));
+    job.wrap = egui::text::TextWrapping::truncate_at_width(max_width);
+    ui.painter().layout_job(job)
+}
+
+/// The kit's `Menu` frame (`widgets::menu_frame`: elevated fill, hairline, `radius/md`, `shadow/sm`, 4 px padding).
+fn menu_frame() -> egui::Frame {
+    egui::Frame::new()
+        .fill(theme::bg_elevated())
+        .stroke(egui::Stroke::new(1.0, theme::border()))
+        .corner_radius(theme::RADIUS_MD)
+        .shadow(theme::shadow_sm())
+        .inner_margin(egui::Margin::same(4))
 }
 
 /// The popup's frame under the caret, on the popup layer.
@@ -430,7 +447,7 @@ fn popup_area<R>(ctx: &egui::Context, frame: &PopupFrame<'_>, add: impl FnOnce(&
     let at = frame.caret_rect.left_bottom() + vec2(0.0, POPUP_GAP);
     let area = egui::Area::new(popup_layer.id).order(popup_layer.order).fixed_pos(at).constrain(true);
     let shown = area.show(ctx, |ui| {
-        widgets::menu_frame()
+        menu_frame()
             .show(ui, |ui| {
                 ui.set_width(POPUP_WIDTH);
                 add(ui)

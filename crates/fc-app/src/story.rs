@@ -86,16 +86,16 @@ pub fn window(app: &mut FrankApp, ctx: &egui::Context) {
                 ui.label(RichText::new("The end").font(theme::medium(theme::UI_SM)).color(theme::text_secondary()));
             }
             for (to, label) in &choices {
-                let choice = widgets::button(ui, ButtonKind::Secondary, ButtonSize::Medium, Some(Icon::ArrowRight), label);
+                let arrow = Some(Icon::ArrowRight);
+                let choice = widgets::button(ui, ButtonKind::Secondary, ButtonSize::Medium, arrow, label);
                 if choice.clicked() {
                     go = Some(*to);
                 }
                 ui.add_space(CHOICE_GAP);
             }
             window_footer(ui, |ui| {
-                if widgets::button(ui, ButtonKind::Ghost, ButtonSize::Small, Some(Icon::ArrowCounterClockwise), "Restart")
-                    .clicked()
-                {
+                let restart_icon = Some(Icon::ArrowCounterClockwise);
+                if widgets::button(ui, ButtonKind::Ghost, ButtonSize::Small, restart_icon, "Restart").clicked() {
                     restart = true;
                 }
                 let back_button = ui.add_enabled_ui(can_go_back, |ui| {

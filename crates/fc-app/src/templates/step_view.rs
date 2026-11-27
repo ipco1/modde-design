@@ -124,7 +124,8 @@ fn front(ui: &mut Ui, step: &GuideStep, update: &mut GuideStepUpdate) {
         update.title = Some(title);
     }
     let mut subtitle = step.front.subtitle.clone();
-    let subtitle_field = egui::TextEdit::singleline(&mut subtitle).font(theme::regular(theme::UI_MD)).hint_text("Subtitle");
+    let subtitle_field =
+        egui::TextEdit::singleline(&mut subtitle).font(theme::regular(theme::UI_MD)).hint_text("Subtitle");
     if ui.add(subtitle_field.desired_width(f32::INFINITY)).changed() {
         update.subtitle = Some(subtitle);
     }
@@ -144,7 +145,8 @@ fn front(ui: &mut Ui, step: &GuideStep, update: &mut GuideStepUpdate) {
 fn back(ui: &mut Ui, step: &GuideStep) {
     let sections = step.back.sections();
     if sections.is_empty() {
-        let hint = RichText::new("This step has no guide yet. Write it in the inspector.").font(theme::regular(theme::UI_SM));
+        let hint = "This step has no guide yet. Write it in the inspector.";
+        let hint = RichText::new(hint).font(theme::regular(theme::UI_SM));
         ui.add(egui::Label::new(hint.color(theme::text_secondary())).wrap());
         return;
     }

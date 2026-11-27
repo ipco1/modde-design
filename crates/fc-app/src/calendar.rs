@@ -126,7 +126,8 @@ fn header(ui: &mut Ui, title: &str, view: TasksView, day: &str, actions: &mut Ve
                 TasksView::Week | TasksView::List => dates::add_days(day, if forward { 7 } else { -7 }),
             };
             let unit = if view == TasksView::Month { "month" } else { "week" };
-            let next = widgets::icon_button(ui, Icon::CaretRight, IconButtonSize::Small, false, &format!("Next {unit}"));
+            let next_tip = format!("Next {unit}");
+            let next = widgets::icon_button(ui, Icon::CaretRight, IconButtonSize::Small, false, &next_tip);
             if next.clicked() {
                 actions.push(Action::ShowDay(step(true)));
             }

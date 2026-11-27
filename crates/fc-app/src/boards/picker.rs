@@ -100,7 +100,8 @@ fn contents(ui: &mut egui::Ui, choices: &IconChoices, search: &str, mut view: Ch
         if auto.tooltip("Follows the board's name").clicked() {
             *view.picked = Some(CardIcon::Auto);
         }
-        let upload = widgets::button(ui, ButtonKind::Secondary, ButtonSize::Small, Some(Icon::UploadSimple), "Upload image\u{2026}");
+        let upload_icon = Some(Icon::UploadSimple);
+        let upload = widgets::button(ui, ButtonKind::Secondary, ButtonSize::Small, upload_icon, "Upload image\u{2026}");
         if upload.clicked() {
             *wants_upload = true;
         }

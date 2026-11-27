@@ -260,7 +260,9 @@ pub fn menu_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
         widgets::menu_separator(ui);
         return ControlFlow::Continue(());
     }
-    let row = |ui: &mut egui::Ui, icon: Icon, label: &str| widgets::menu_row(ui, MenuRowKind::Default, Some(icon), label, "");
+    let row = |ui: &mut egui::Ui, icon: Icon, label: &str| {
+        widgets::menu_row(ui, MenuRowKind::Default, Some(icon), label, "")
+    };
     if is_shortcut && row(ui, Icon::ArrowSquareOut, "Open").clicked() {
         ui.close();
         app.open_board(board);

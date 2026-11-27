@@ -36,7 +36,8 @@ pub fn menu_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
     if !matches!(item.kind, ItemKind::Media { .. } | ItemKind::ImageStack(_)) {
         return ControlFlow::Continue(());
     }
-    let row = widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::MagnifyingGlass), "Describe for search\u{2026}", "");
+    let icon = Some(Icon::MagnifyingGlass);
+    let row = widgets::menu_row(ui, MenuRowKind::Default, icon, "Describe for search\u{2026}", "");
     if row.clicked() {
         let description = item.description.clone().unwrap_or_default();
         app.search_ui.describe = Some(Draft {

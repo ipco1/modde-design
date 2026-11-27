@@ -304,8 +304,8 @@ fn draw(ctx: &egui::Context, canvas: egui::Rect, state: &mut RemindersState, ope
                         let font = theme::regular(theme::UI_SM);
                         ui.label(RichText::new(more).font(font).color(theme::text_secondary()));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let dismiss_all = widgets::button(ui, ButtonKind::Ghost, ButtonSize::Small, None, "Dismiss all");
-                            if dismiss_all.clicked() {
+                            let dismiss_all = "Dismiss all";
+                            if widgets::button(ui, ButtonKind::Ghost, ButtonSize::Small, None, dismiss_all).clicked() {
                                 dismissed.extend(0..state.notices.len());
                             }
                         });

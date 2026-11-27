@@ -112,7 +112,8 @@ fn version_row(ui: &mut egui::Ui, version: &VersionInfo, is_selected: bool, now_
         version.item_count,
     );
     let (row, mut buttons) = two_line_row(ui, &title, &detail, is_selected, ROW_ACTIONS_WIDTH);
-    let delete = widgets::icon_button(&mut buttons, Icon::Trash, IconButtonSize::Small, false, "Delete this version for good");
+    let delete_tip = "Delete this version for good";
+    let delete = widgets::icon_button(&mut buttons, Icon::Trash, IconButtonSize::Small, false, delete_tip);
     if delete.clicked() {
         actions.push(Action::DeleteVersion(version.id));
     } else if row.clicked() && !is_selected {

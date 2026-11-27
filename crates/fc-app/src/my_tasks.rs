@@ -439,7 +439,8 @@ fn task_row(ui: &mut Ui, people: &[Person], task: &ListedTask, today: &str, widt
     painter.galley(place_pos, place, theme::text_secondary());
     if entry.is_done {
         let y = title_pos.y + 8.0;
-        painter.line_segment([pos2(text_left, y), pos2(text_left + title_width, y)], Stroke::new(1.0, theme::text_secondary()));
+        let strike = [pos2(text_left, y), pos2(text_left + title_width, y)];
+        painter.line_segment(strike, Stroke::new(1.0, theme::text_secondary()));
     }
 
     if check.clicked() {
@@ -487,7 +488,11 @@ fn paint_chips(ui: &Ui, people: &[Person], task: &ListedTask, today: &str, rect:
     }
     if let Some(due) = &entry.due_date {
         let is_late = task.group == DateGroup::Overdue;
-        let (fill, text) = if is_late { (overdue_fill(), overdue_text()) } else { (theme::bg_hover(), theme::text_secondary()) };
+        let (fill, text) = if is_late {
+            (overdue_fill(), overdue_text())
+        } else {
+            (theme::bg_hover(), theme::text_secondary())
+        };
         let label = due_label(due, entry.due_time.as_deref(), today);
         right = chip_right_aligned(ui, &label, right, center_y, fill, text) - CHIP_GAP;
     }
@@ -530,7 +535,8 @@ pub(crate) fn due_menu(ui: &mut Ui, task: &ListedTask, today: &str, actions: &mu
             ui.close();
         }
     }
-    if entry.due_date.is_some() && widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::X), "No due date", "").clicked() {
+    let no_date = |ui: &mut Ui| widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::X), "No due date", "");
+    if entry.due_date.is_some() && no_date(ui).clicked() {
         actions.push(Action::Update(due_change(task, None)));
         ui.close();
     }

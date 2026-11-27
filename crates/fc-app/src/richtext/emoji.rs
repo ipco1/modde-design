@@ -7,7 +7,6 @@
 //! apps show it in colour.
 
 use crate::theme;
-use crate::widgets::TooltipExt;
 use eframe::egui::{self, FontId, Sense, Vec2, vec2};
 use emojis::{Emoji, Group, SkinTone};
 use std::sync::{Arc, OnceLock};
@@ -235,7 +234,8 @@ fn emoji_cell(ui: &mut egui::Ui, emoji: &'static Emoji) -> egui::Response {
     }
     let font = FontId::proportional(EMOJI_SIZE);
     ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, base_glyph(emoji.as_str()), font, theme::text_primary());
-    response.tooltip(emoji.name())
+    // egui's tooltip: the rich-text module only uses `theme` (the `richtext` example builds it alone).
+    response.on_hover_text(emoji.name())
 }
 
 #[cfg(test)]

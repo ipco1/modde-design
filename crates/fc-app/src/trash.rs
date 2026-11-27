@@ -7,7 +7,9 @@
 use crate::app::FrankApp;
 use crate::icons::{self, Icon};
 use crate::theme;
-use crate::widgets::{self, ButtonKind, ButtonSize, IconButtonSize, Segment, SegmentContent, SelectOption, Tab as KitTab};
+use crate::widgets::{
+    self, ButtonKind, ButtonSize, IconButtonSize, Segment, SegmentContent, SelectOption, Tab as KitTab,
+};
 use eframe::egui::{self, Align2, Rect, RichText, Sense, pos2, vec2};
 use fc_core::author::unix_ms_now;
 use fc_core::ids::TrashId;
@@ -220,7 +222,8 @@ fn row_ui(ui: &mut egui::Ui, row: &TrashRow, now_ms: u64, actions: &mut Vec<Acti
     icons::paint(ui.painter(), icon_rect, kind_icon(row.kind), theme::icon_secondary());
     let text_left = icon_rect.right() + ROW_ICON_GAP;
     let text_width = (rect.right() - ROW_ACTIONS_WIDTH - text_left).max(0.0);
-    let name = crate::projects::truncated(ui, &row.label, theme::medium(theme::UI_MD), theme::text_primary(), text_width);
+    let name_font = theme::medium(theme::UI_MD);
+    let name = crate::projects::truncated(ui, &row.label, name_font, theme::text_primary(), text_width);
     let detail_text = detail(row, now_ms);
     let font = theme::regular(theme::UI_SM);
     let detail = crate::projects::truncated(ui, &detail_text, font, theme::text_secondary(), text_width);
@@ -229,7 +232,8 @@ fn row_ui(ui: &mut egui::Ui, row: &TrashRow, now_ms: u64, actions: &mut Vec<Acti
 
     let actions_rect = Rect::from_min_max(pos2(rect.right() - ROW_ACTIONS_WIDTH, rect.top()), rect.right_bottom());
     let layout = egui::Layout::right_to_left(egui::Align::Center);
-    let mut buttons = ui.new_child(egui::UiBuilder::new().max_rect(actions_rect.shrink2(vec2(4.0, 0.0))).layout(layout));
+    let buttons_rect = actions_rect.shrink2(vec2(4.0, 0.0));
+    let mut buttons = ui.new_child(egui::UiBuilder::new().max_rect(buttons_rect).layout(layout));
     buttons.spacing_mut().item_spacing.x = 0.0;
     let delete = widgets::icon_button(&mut buttons, Icon::Trash, IconButtonSize::Small, false, "Delete forever");
     if delete.clicked() {

@@ -603,7 +603,8 @@ fn apply_crop(app: &mut FrankApp, viewer: &mut Viewer) {
 /// Name, position in a stack, zoom, actions and Close. Returns `false` when Close was clicked, and where the bar
 /// is.
 fn top_bar(app: &mut FrankApp, ui: &mut egui::Ui, screen: Rect, viewer: &mut Viewer, shown: &Shown) -> (bool, Rect) {
-    let bar = Rect::from_min_size(screen.min + vec2(MARGIN, MARGIN * 0.5), vec2(screen.width() - MARGIN * 2.0, BAR_HEIGHT));
+    let bar_size = vec2(screen.width() - MARGIN * 2.0, BAR_HEIGHT);
+    let bar = Rect::from_min_size(screen.min + vec2(MARGIN, MARGIN * 0.5), bar_size);
     let mut is_open = true;
     let placed = ui.scope_builder(egui::UiBuilder::new().max_rect(bar), |ui| {
         widgets::popover_frame().show(ui, |ui| {
@@ -765,9 +766,11 @@ fn crop_controls(app: &mut FrankApp, ui: &mut egui::Ui, viewer: &mut Viewer) {
             Segment { value: None, content: SegmentContent::Text("Free") },
             Segment { value: Some(original), content: SegmentContent::Text("Original") },
         ];
-        segments.extend(
-            PRESET_RATIOS.iter().map(|(label, ratio)| Segment { value: Some(*ratio), content: SegmentContent::Text(label) }),
-        );
+        let presets = PRESET_RATIOS.iter().map(|(label, ratio)| Segment {
+            value: Some(*ratio),
+            content: SegmentContent::Text(label),
+        });
+        segments.extend(presets);
         let mut ratio = draft.ratio;
         if widgets::segmented(ui, &mut ratio, &segments).changed() {
             draft.ratio = ratio;

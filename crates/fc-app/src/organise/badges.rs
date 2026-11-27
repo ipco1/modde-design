@@ -218,7 +218,9 @@ pub fn react_menu(app: &mut FrankApp, ui: &mut egui::Ui) {
         if let Some(emoji) = emoji::picker(ui, &mut app.organise_ui.emoji_picker, &query) {
             picked = Some(emoji.to_owned());
         }
-        let remove = |ui: &mut egui::Ui| widgets::menu_row(ui, MenuRowKind::Danger, Some(Icon::X), "Remove my reaction", "");
+        let remove = |ui: &mut egui::Ui| {
+            widgets::menu_row(ui, MenuRowKind::Danger, Some(Icon::X), "Remove my reaction", "")
+        };
         if mine.is_some() && remove(ui).clicked() {
             picked = mine.clone();
         }

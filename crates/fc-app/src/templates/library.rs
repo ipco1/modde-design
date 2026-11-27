@@ -333,7 +333,8 @@ fn details(ui: &mut Ui, library: &mut Library) -> Request {
             ui.add(egui::Label::new(name).wrap());
             let small = theme::regular(theme::UI_SM);
             if !summary.description.is_empty() {
-                let description = RichText::new(&summary.description).font(small.clone()).color(theme::text_secondary());
+                let description = RichText::new(&summary.description).font(small.clone());
+                let description = description.color(theme::text_secondary());
                 ui.add(egui::Label::new(description).wrap());
             }
             ui.label(RichText::new(counts(&summary)).font(small).color(theme::text_secondary()));

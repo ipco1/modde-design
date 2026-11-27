@@ -246,7 +246,13 @@ fn place_finished(app: &mut FrankApp, ctx: &egui::Context) {
 
 /// Puts a failed fetch on the status line and raises its error toast (E-03). A link or map card's preview gets
 /// Retry; a picked preview image doesn't (picking it again is the retry).
-fn report_failure(app: &mut FrankApp, ctx: &egui::Context, card: Option<(BoardId, Id)>, was_image_pick: bool, reason: String) {
+fn report_failure(
+    app: &mut FrankApp,
+    ctx: &egui::Context,
+    card: Option<(BoardId, Id)>,
+    was_image_pick: bool,
+    reason: String,
+) {
     // The worker words it "No preview for example.com: <error>"; the toast keeps the part before the error.
     let headline = reason.split(": ").next().unwrap_or(&reason).to_owned();
     app.status = reason;
@@ -362,7 +368,8 @@ fn show_prompt(app: &mut FrankApp, ctx: &egui::Context) {
         if widgets::modal_title_bar(ui, title).clicked() {
             is_cancelled = true;
         }
-        let field = widgets::Input::new(&mut prompt.text).hint("https://").width(PROMPT_WIDTH).id_salt("fc-add-link-url");
+        let field = widgets::Input::new(&mut prompt.text).hint("https://").width(PROMPT_WIDTH);
+        let field = field.id_salt("fc-add-link-url");
         let response = field.show(ui);
         if prompt.is_new {
             response.request_focus();
@@ -373,7 +380,10 @@ fn show_prompt(app: &mut FrankApp, ctx: &egui::Context) {
         let pressed_enter = response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
         let can_add = looks_like_url(&prompt.text);
         widgets::modal_footer(ui, |ui| {
-            let add = ui.add_enabled_ui(can_add, |ui| widgets::button(ui, ButtonKind::Primary, ButtonSize::Medium, None, "Add")).inner;
+            let add = ui.add_enabled_ui(can_add, |ui| {
+                widgets::button(ui, ButtonKind::Primary, ButtonSize::Medium, None, "Add")
+            });
+            let add = add.inner;
             submitted = (add.clicked() || pressed_enter) && can_add;
             if widgets::button(ui, ButtonKind::Secondary, ButtonSize::Medium, None, "Cancel").clicked() {
                 is_cancelled = true;

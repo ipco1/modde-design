@@ -360,7 +360,8 @@ fn place_cards(app: &mut FrankApp, ctx: &egui::Context, import: PendingImport) {
         return;
     }
     let cards: Vec<(ItemKind, String)> = copy.imported.iter().map(imported_card).collect();
-    let sizes: Vec<V2> = copy.imported.iter().zip(&cards).map(|(imported, (kind, _))| card_size(app, imported, kind)).collect();
+    let sizes: Vec<V2> =
+        copy.imported.iter().zip(&cards).map(|(imported, (kind, _))| card_size(app, imported, kind)).collect();
     let centers = grid_centers(&sizes, target.at, CARD_W, GRID_GAP);
     let mut ids = Vec::with_capacity(cards.len());
     for (offset, (((kind, name), size), center)) in cards.into_iter().zip(sizes).zip(centers).enumerate() {
@@ -611,14 +612,16 @@ pub fn paint_drop_overlay(app: &mut FrankApp, ui: &mut egui::Ui, canvas: egui::R
 
     // A long wall title is cut so the pill stays inside the canvas.
     let text_max_width = (frame.width() - PILL_PADDING * 2.0 - PILL_ICON_SIZE - PILL_GAP).max(0.0);
-    let galley = crate::projects::truncated(ui, &text, theme::medium(theme::UI_LG), theme::text_primary(), text_max_width);
+    let font = theme::medium(theme::UI_LG);
+    let galley = crate::projects::truncated(ui, &text, font, theme::text_primary(), text_max_width);
     let pill_width = PILL_PADDING + PILL_ICON_SIZE + PILL_GAP + galley.size().x + PILL_PADDING;
     let pill = Rect::from_center_size(canvas.center(), vec2(pill_width, PILL_HEIGHT));
     let radius = CornerRadius::same((PILL_HEIGHT / 2.0) as u8);
     painter.add(theme::shadow_md().as_shape(pill, radius));
     painter.rect(pill, radius, theme::bg_elevated(), Stroke::new(1.0, theme::border()), egui::StrokeKind::Inside);
     let icon_top = pill.center().y - PILL_ICON_SIZE / 2.0;
-    let icon_rect = Rect::from_min_size(Pos2::new(pill.min.x + PILL_PADDING, icon_top), vec2(PILL_ICON_SIZE, PILL_ICON_SIZE));
+    let icon_size = vec2(PILL_ICON_SIZE, PILL_ICON_SIZE);
+    let icon_rect = Rect::from_min_size(Pos2::new(pill.min.x + PILL_PADDING, icon_top), icon_size);
     icons::paint(&painter, icon_rect, Icon::UploadSimple, theme::accent());
     let text_pos = Pos2::new(icon_rect.max.x + PILL_GAP, pill.center().y - galley.size().y / 2.0);
     painter.galley(text_pos, galley, theme::text_primary());
