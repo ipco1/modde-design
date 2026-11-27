@@ -81,8 +81,8 @@ fn clicking_your_reaction_chip_takes_it_off() {
     harness.frame(vec![], None);
     harness.frame(vec![], None);
     let item = harness.app.doc.item(note).unwrap().transform;
-    let bottom_right = harness.screen(item.pos + item.size * 0.5);
-    let on_chip = bottom_right - vec2(12.0, 0.0);
+    // The chip sits in the card's footer: 12 world units in from the right and the bottom, 20 tall.
+    let on_chip = harness.screen(item.pos + item.size * 0.5 - v2(20.0, 22.0));
     harness.frame(vec![egui::Event::PointerMoved(on_chip)], None);
     harness.button(on_chip, true, None);
     harness.button(on_chip, false, None);

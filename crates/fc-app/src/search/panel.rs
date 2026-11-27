@@ -314,7 +314,6 @@ fn contents(ui: &mut egui::Ui, panel: &mut Panel, context: &Context<'_>, media: 
         selected: panel.selected,
         has_moved,
         media,
-        ws: context.ws,
     };
     if panel.results.hits.is_empty() {
         empty_line(ui, panel);

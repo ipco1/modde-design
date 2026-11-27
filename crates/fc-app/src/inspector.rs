@@ -14,6 +14,8 @@
 //! Every panel is a header (title, subtitle, a "…" menu) and sections separated by hairlines, built with the
 //! helpers below so they all have the kit's 16 px inset and 32 px section headers.
 
+#[cfg(test)]
+mod bench;
 mod board;
 mod item;
 mod organise;
@@ -23,7 +25,7 @@ use crate::app::FrankApp;
 use crate::canvas;
 use crate::icons::Icon;
 use crate::theme;
-use crate::widgets::{self, IconButtonSize};
+use crate::widgets::{self, IconButtonSize, TooltipExt};
 use eframe::egui::{self, Align, Layout, Margin, RectAlign, RichText, Vec2, vec2};
 use fc_core::author::{Author, unix_ms_now};
 use fc_core::ids::PersonId;
@@ -52,7 +54,12 @@ const RELATIVE_DAYS: u64 = 7;
 const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
+    // The panel is exactly `PANEL_RIGHT_WIDTH`: content wider than that would push the docked panel's edge in
+    // (egui keeps its right edge and clamps the width), so every row is laid out inside this width.
+    let width = theme::PANEL_RIGHT_WIDTH.min(ui.available_width());
+    ui.set_max_width(width);
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        ui.set_max_width(width);
         ui.spacing_mut().item_spacing = ITEM_SPACING;
         if let Some(link) = app.sel.link {
             link_panel(app, ui, link);
@@ -207,6 +214,37 @@ fn wide_button(ui: &mut egui::Ui, label: &str, is_enabled: bool) -> bool {
     button.inner.clicked()
 }
 
+/// The red Delete row of a header's "…" menu. Greyed out while every item it acts on is locked, with a tooltip
+/// that says so.
+// ponytail: `menu::danger_entry` has no disabled tooltip; this moves there (a `why_disabled` argument) with the lead.
+fn delete_entry(ui: &mut egui::Ui, is_enabled: bool) -> bool {
+    let row = ui.add_enabled_ui(is_enabled, |ui| {
+        widgets::menu_row(ui, widgets::MenuRowKind::Danger, None, "Delete", "Del")
+    });
+    why_disabled(row.inner, "Locked items can't be deleted. Unlock them first (Ctrl+Shift+L).").clicked()
+}
+
+/// A small icon button with the kit's tooltip `label`; greyed out unless `is_enabled`, and then its tooltip also
+/// says `why_disabled` under the label.
+fn icon_button_if(ui: &mut egui::Ui, icon: Icon, label: &str, is_enabled: bool, why_disabled: &str) -> egui::Response {
+    let tooltip = if is_enabled { label } else { "" };
+    let button = ui.add_enabled_ui(is_enabled, |ui| {
+        widgets::icon_button(ui, icon, IconButtonSize::Small, false, tooltip)
+    });
+    if is_enabled {
+        return button.inner;
+    }
+    button.inner.tooltip_with_hint(label, "", why_disabled)
+}
+
+/// The kit's tooltip with `why`, only while the widget is greyed out.
+fn why_disabled(response: egui::Response, why: &str) -> egui::Response {
+    if response.enabled() {
+        return response;
+    }
+    response.tooltip(why)
+}
+
 /// "F5F5F5" for a colour, as the kit's colour fields show it.
 fn hex(color: Rgba) -> String {
     let [red, green, blue, _] = color.0;
@@ -288,6 +326,76 @@ fn utc_date(at_ms: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fc_core::{Command, ItemKind, MediaKind, command, v2};
+
+    /// Window width of the layout test (the default window).
+    const WINDOW_WIDTH: f32 = 1440.0;
+
+    fn app_with_items() -> (FrankApp, Vec<fc_core::Id>) {
+        let dir = std::env::temp_dir().join(format!("fc-inspector-layout-{}", std::process::id()));
+        let mut app = FrankApp::new(Some(dir));
+        let outcome = app.dispatch(Command::ProjectCreate(command::ProjectCreate { name: "Test".into() })).unwrap();
+        app.open_board(outcome.boards[0]);
+        let kinds = [
+            ItemKind::Note { text: "## Cover ideas for the brand labels and the warm palette".into() },
+            ItemKind::Note { text: "Second".into() },
+            ItemKind::Media { media: MediaKind::Image, asset: "0123abcd.png".into() },
+            ItemKind::Rect { radius: 4.0 },
+        ];
+        let mut ids = Vec::new();
+        for (index, kind) in kinds.into_iter().enumerate() {
+            let create = command::ItemCreate {
+                board: app.current,
+                kind,
+                pos: Some(v2(index as f32 * 300.0, 0.0)),
+                size: Some(v2(240.0, 120.0)),
+                name: None,
+                wall: None,
+                index: None,
+            };
+            ids.push(app.dispatch(Command::ItemCreate(create)).unwrap().items[0]);
+        }
+        (app, ids)
+    }
+
+    /// The docked panel's rect and the content's rect after a few frames, drawn as the shell docks it.
+    fn panel_rects(app: &mut FrankApp) -> (egui::Rect, egui::Rect) {
+        let ctx = egui::Context::default();
+        let mut rects = (egui::Rect::NOTHING, egui::Rect::NOTHING);
+        for _ in 0..3 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(WINDOW_WIDTH, 900.0))),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                let panel = egui::Panel::right("inspector")
+                    .resizable(false)
+                    .exact_size(theme::PANEL_RIGHT_WIDTH)
+                    .frame(widgets::docked_frame())
+                    .show(ui, |ui| {
+                        show(app, ui);
+                        ui.min_rect()
+                    });
+                rects = (panel.response.rect, panel.inner);
+            });
+            output.textures_delta.clear();
+        }
+        rects
+    }
+
+    #[test]
+    fn the_panel_stays_240_wide_for_every_selection_shape() {
+        let (mut app, ids) = app_with_items();
+        let shapes: Vec<Vec<fc_core::Id>> = vec![Vec::new(), vec![ids[0]], ids[..2].to_vec(), ids.clone()];
+        for selection in shapes {
+            app.sel.items = selection.clone();
+            let (panel, content) = panel_rects(&mut app);
+            let shape = selection.len();
+            assert_eq!(panel.width(), theme::PANEL_RIGHT_WIDTH, "{shape} selected: panel {panel:?}");
+            assert_eq!(panel.left(), WINDOW_WIDTH - theme::PANEL_RIGHT_WIDTH, "{shape} selected");
+            assert!(content.right() <= WINDOW_WIDTH + 0.5, "{shape} selected: content {content:?}");
+        }
+    }
 
     #[test]
     fn recent_changes_read_relative_and_old_ones_as_a_utc_date() {

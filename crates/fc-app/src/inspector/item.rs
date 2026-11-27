@@ -14,7 +14,7 @@ use crate::canvas::{self, cards, menu};
 use crate::clipboard;
 use crate::icons::Icon;
 use crate::theme;
-use crate::widgets::{self, IconButtonSize};
+use crate::widgets::{self, IconButtonSize, TooltipExt};
 use eframe::egui::{self, RichText};
 use fc_core::command::{self, Order};
 use fc_core::items::{ItemsCommand, ItemsLock, ItemsUnsync};
@@ -63,13 +63,19 @@ fn header_section(app: &mut FrankApp, ui: &mut egui::Ui, item: &Item) {
     let subtitle = item.name.trim();
     let actions = |ui: &mut egui::Ui| {
         // ponytail: comments anchored to an item come with DR10.5; until then a Comment card does it.
-        ui.add_enabled_ui(false, |ui| {
-            widgets::icon_button(ui, Icon::ChatCircle, IconButtonSize::Small, false, "Comment")
-        })
-        .inner
-        .on_disabled_hover_text("Comments on an item are coming soon. Add a Comment card from the toolbar.");
+        let why = "Comments on an item are coming soon. Add a Comment card from the toolbar.";
+        super::icon_button_if(ui, Icon::ChatCircle, "Comment", false, why);
     };
+    let subtitle = header_subtitle(item, subtitle);
     super::header_with_actions(ui, item.kind.label(), subtitle, actions, |ui| item_menu(app, ui, item));
+}
+
+/// Under the kind: a note's title (its first line, without the heading marks), else the item's name.
+fn header_subtitle<'a>(item: &'a Item, name: &'a str) -> &'a str {
+    let ItemKind::Note { text } = &item.kind else { return name };
+    let first_line = text.lines().map(str::trim).find(|line| !line.is_empty());
+    let title = first_line.map(|line| line.trim_start_matches('#').trim());
+    title.filter(|title| !title.is_empty()).unwrap_or(name)
 }
 
 /// The header's "…" menu: the item's actions with their shortcuts.
@@ -89,7 +95,7 @@ fn item_menu(app: &mut FrankApp, ui: &mut egui::Ui, item: &Item) {
         ui.close();
     }
     menu::divider(ui);
-    if menu::danger_entry(ui, !item.is_locked, "Delete", "Del") {
+    if super::delete_entry(ui, !item.is_locked) {
         clipboard::delete_selection(app);
         ui.close();
     }
@@ -116,7 +122,7 @@ fn organise_section(app: &FrankApp, ui: &mut egui::Ui, item: &Item, commands: &m
     section(ui, "Organise", |ui| {
         let mut is_locked = item.is_locked;
         let lock_hint = "A locked item can't be moved, resized or deleted. Its content stays editable.";
-        if widgets::switch(ui, &mut is_locked, "Lock position").on_hover_text(lock_hint).changed() {
+        if widgets::switch(ui, &mut is_locked, "Lock position").tooltip(lock_hint).changed() {
             let lock = ItemsLock { board: app.current, items: vec![item.id], is_locked };
             commands.push(Command::Items(ItemsCommand::Lock(lock)));
         }
@@ -135,15 +141,13 @@ fn organise_section(app: &FrankApp, ui: &mut egui::Ui, item: &Item, commands: &m
             }
             wants.duplicate = widgets::icon_button(ui, Icon::Copy, small, false, "Duplicate (Ctrl+D)").clicked();
             let can_sync = fc_core::items::sync::can_sync(&item.kind);
-            let synced = ui.add_enabled_ui(can_sync, |ui| {
-                widgets::icon_button(ui, Icon::Repeat, small, false, "Synced copy: edits show in both")
-            });
-            let synced = synced.inner.on_disabled_hover_text("This kind of item can't have synced copies");
+            let synced_label = "Synced copy: edits show in both";
+            let why = "This kind of item can't have synced copies";
+            let synced = super::icon_button_if(ui, Icon::Repeat, synced_label, can_sync, why);
             wants.synced_copy = synced.clicked();
-            let move_button = ui.add_enabled_ui(!item.is_locked, |ui| {
-                widgets::icon_button(ui, Icon::ArrowElbowDownRight, small, false, "Move to another board")
-            });
-            let move_button = move_button.inner.on_disabled_hover_text("Unlock it to move it");
+            let move_label = "Move to another board";
+            let why = "Unlock it to move it";
+            let move_button = super::icon_button_if(ui, Icon::ArrowElbowDownRight, move_label, !item.is_locked, why);
             wants.move_to = popover(&move_button, |ui| menu::board_picker(app, ui)).flatten();
         });
     });
@@ -200,10 +204,12 @@ fn color_row(ui: &mut egui::Ui, label: &str, color: Rgba) -> Option<Rgba> {
         let chip = egui::Color32::from_rgba_unmultiplied(red, green, blue, alpha);
         let percent = u8::try_from(u32::from(alpha) * 100 / 255).unwrap_or(100);
         let field = color_field(ui, chip, &hex(color), Some(percent), ui.available_width());
+        // Edited as unmultiplied HSVA, so a colour with low opacity keeps its RGB from edit to edit (a premultiplied
+        // 8-bit `Color32` would round it a little every time).
         let picked = popover(&field, |ui| {
-            let mut edited = chip;
+            let mut edited = egui::ecolor::Hsva::from_srgba_unmultiplied(color.0);
             let alpha = egui::color_picker::Alpha::OnlyBlend;
-            egui::color_picker::color_picker_color32(ui, &mut edited, alpha).then_some(edited)
+            egui::color_picker::color_picker_hsva_2d(ui, &mut edited, alpha).then_some(edited)
         });
         picked.flatten().map(|edited| Rgba(edited.to_srgba_unmultiplied()))
     })
@@ -345,7 +351,7 @@ fn detail_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut Ve
     });
     widgets::property_row(ui, "Caption", |ui| {
         let mut caption = item.caption.clone();
-        let field = egui::TextEdit::singleline(&mut caption).hint_text("Text under the card");
+        let field = egui::TextEdit::singleline(&mut caption).hint_text("Under the card");
         if ui.add(field.desired_width(f32::INFINITY)).changed() {
             let update = command::ItemUpdate { caption: Some(caption), ..cards::update(board, item.id) };
             commands.push(Command::ItemUpdate(update));

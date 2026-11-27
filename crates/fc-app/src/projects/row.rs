@@ -7,7 +7,7 @@ use crate::app::FrankApp;
 use crate::icons;
 use crate::icons::Icon;
 use crate::theme;
-use crate::widgets::{self, ButtonKind, ButtonSize, IconButtonSize, MenuRowKind};
+use crate::widgets::{self, ButtonKind, ButtonSize, IconButtonSize, MenuRowKind, TooltipExt};
 use eframe::egui::{self, Id, Key, Popup, PopupCloseBehavior, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use fc_core::BoardKind;
 
@@ -99,12 +99,10 @@ pub(super) fn row_ui(ui: &mut Ui, st: &mut ProjectsState, view: View<'_>, row: &
     if st.confirm_delete == Some(row.id) && !response.context_menu_opened() && !is_menu_open {
         st.confirm_delete = None;
     }
-    let cards = match row.count {
-        1 => "1 card".to_owned(),
-        count => format!("{count} cards"),
-    };
-    if !is_dragging {
-        response.on_hover_text(format!("{} · {cards}", row.name));
+    // The tooltip's text is built only while the row is hovered.
+    if !is_dragging && response.hovered() {
+        let cards = if row.count == 1 { "1 card".to_owned() } else { format!("{} cards", row.count) };
+        response.tooltip(&format!("{} · {cards}", row.name));
     }
 }
 

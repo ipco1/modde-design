@@ -12,7 +12,7 @@ use crate::app::FrankApp;
 use crate::icons::{self, Icon};
 use crate::media::{MediaCache, MediaFrame};
 use crate::theme;
-use crate::widgets::{self, BadgeKind, IconButtonSize};
+use crate::widgets::{self, BadgeKind, IconButtonSize, TooltipExt};
 use eframe::egui::{self, Align2, Color32, Margin, Order, Painter, Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 use fc_core::author::unix_ms_now;
 use fc_core::command::Command;
@@ -68,6 +68,17 @@ pub struct TrayPanelState {
     /// What is typed in the tab's search field.
     pub filter: String,
     cache: EntryCache,
+    /// The entry count and the board revision it was counted at, so the tab badge and the island don't count the
+    /// tray (a pass that builds a set of its items) several times a frame.
+    count: Option<(CountKey, usize)>,
+    /// The pass the drag ghost was last painted in: the tab and the island both offer to paint it.
+    ghost_pass: Option<u64>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct CountKey {
+    revision: u64,
+    board: BoardId,
 }
 
 #[derive(Default)]
@@ -141,9 +152,18 @@ pub fn panel_tab(app: &mut FrankApp, ui: &mut egui::Ui) {
     paint_drag_ghost(app, ui.ctx());
 }
 
-/// The tray's entry count, for the left panel's tab badge.
-pub fn count(app: &FrankApp) -> usize {
-    app.doc.tray.count()
+/// The tray's entry count, for the left panel's tab badge and the island. Counted once per board change.
+pub fn count(app: &mut FrankApp) -> usize {
+    let key = CountKey { revision: app.doc_revision, board: app.current };
+    let cached = &mut app.projects_ui.tray.count;
+    if let Some((counted_at, count)) = *cached
+        && counted_at == key
+    {
+        return count;
+    }
+    let count = app.doc.tray.count();
+    *cached = Some((key, count));
+    count
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -343,7 +363,7 @@ fn entry_row(ui: &mut egui::Ui, media: &mut MediaCache, entry: &Entry, list: &st
     let shows_handle = response.hovered() || is_dragged;
     paint_entry(ui.painter(), media, rect, entry, shows_handle);
     let tooltip = "Drag onto the canvas, or click to place it in the middle of the view";
-    response.on_hover_cursor(egui::CursorIcon::Grab).on_hover_text(tooltip)
+    response.on_hover_cursor(egui::CursorIcon::Grab).tooltip(tooltip)
 }
 
 /// The id of an entry's row in `list`.
@@ -387,10 +407,10 @@ fn paint_thumb(painter: &Painter, media: &mut MediaCache, rect: Rect, thumb: &Th
     let corner = theme::RADIUS_SM;
     match thumb {
         Thumb::Media { asset, kind } => {
-            // A GIF shows its first frame, so an open tray never animates (no repaints while idle).
-            let still_kind = if *kind == MediaKind::Gif { MediaKind::Image } else { *kind };
+            // A still: a GIF shows its first frame, so an open tray never animates (no repaints while idle). Asked
+            // with the item's own kind, so a GIF that is also on the canvas keeps one cache entry.
             let display_px = rect.width() * painter.pixels_per_point();
-            match media.frame_sized(painter.ctx(), asset, still_kind, false, false, display_px) {
+            match media.still_sized(painter.ctx(), asset, *kind, display_px) {
                 MediaFrame::Ready { texture, size } => {
                     let shape = egui::epaint::RectShape::filled(rect, corner, Color32::WHITE)
                         .with_texture(texture, square_uv(size));
@@ -431,10 +451,15 @@ fn truncated(
     painter.layout_job(job)
 }
 
-/// The dragged entry, drawn as its row under the pointer.
+/// The dragged entry, drawn as its row under the pointer, once per pass.
 fn paint_drag_ghost(app: &mut FrankApp, ctx: &egui::Context) {
     let Some(drag) = egui::DragAndDrop::payload::<TrayDrag>(ctx) else { return };
     let Some(pointer) = ctx.pointer_interact_pos() else { return };
+    let pass = ctx.cumulative_pass_nr();
+    if app.projects_ui.tray.ghost_pass == Some(pass) {
+        return;
+    }
+    app.projects_ui.tray.ghost_pass = Some(pass);
     let FrankApp { projects_ui, media, .. } = app;
     let Some(entry) = projects_ui.tray.cache.entries.iter().find(|entry| entry.id == drag.0) else { return };
     ctx.set_cursor_icon(egui::CursorIcon::Grabbing);

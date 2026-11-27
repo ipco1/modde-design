@@ -18,7 +18,7 @@ use crate::app::FrankApp;
 use crate::icons::{self, Icon};
 use crate::organise::tray::TrayPanelState;
 use crate::theme;
-use crate::widgets::{self, IconButtonSize};
+use crate::widgets::{self, IconButtonSize, TooltipExt};
 use eframe::egui::{self, Color32, FontId, Id, Key, Margin, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use fc_core::workspace::BOARD_CARD_SIZE;
 use fc_core::{Aabb, BoardId, BoardKind, Document, ItemKind, V2, Workspace, v2};
@@ -477,12 +477,31 @@ fn tree(app: &mut FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
         ROW_HEIGHT,
         rows.len(),
         |ui, range| {
+            if st.rename_focus {
+                scroll_to_renaming_row(ui, st.renaming, &rows, range.clone());
+            }
             for row in &rows[range] {
                 row::row_ui(ui, st, view, row, actions);
             }
         },
     );
     st.tree.rows = rows;
+}
+
+/// Scrolls the tree so the row about to be renamed is drawn: only drawn rows get the name field and its focus, so a
+/// rename started on a row outside the view ("+", F2, "New board inside") would otherwise do nothing. `range` is the
+/// rows `show_rows` draws this frame; the field takes the focus on the next one.
+fn scroll_to_renaming_row(ui: &mut Ui, renaming: Option<BoardId>, rows: &[Row], range: std::ops::Range<usize>) {
+    let Some(index) = renaming.and_then(|id| rows.iter().position(|row| row.id == id)) else { return };
+    if range.contains(&index) {
+        return;
+    }
+    // Rows are `ROW_HEIGHT` apart with no spacing, and the first one drawn is at the cursor.
+    let rows_away = index as f32 - range.start as f32;
+    let top = ui.cursor().top() + rows_away * ROW_HEIGHT;
+    let target = Rect::from_min_size(pos2(ui.cursor().left(), top), vec2(1.0, ROW_HEIGHT));
+    // A jump, not the scroll animation: the name field must have the keyboard before the user types.
+    ui.scroll_to_rect_animation(target, Some(egui::Align::Center), egui::style::ScrollAnimation::none());
 }
 
 /// Works the visible rows out again when something they show changed.
@@ -540,7 +559,7 @@ fn place_row(ui: &mut Ui, icon: Icon, label: &str, tooltip: &str) -> egui::Respo
     let label_pos = pos2(icon_rect.right() + PANEL_PADDING, rect.center().y);
     let font = theme::regular(theme::UI_MD);
     painter.text(label_pos, egui::Align2::LEFT_CENTER, label, font, theme::text_primary());
-    response.on_hover_text(tooltip)
+    response.tooltip(tooltip)
 }
 
 /// Single-line text truncated with "…" to `max_width`.
@@ -788,7 +807,7 @@ mod tests {
         let note = h.app.dispatch(Command::ItemCreate(create)).unwrap().items[0];
         let send = fc_core::tray::TraySend { board, items: vec![note] };
         h.app.dispatch(Command::Tray(fc_core::tray::TrayCommand::Send(send))).unwrap();
-        let waiting = crate::organise::tray::count(&h.app);
+        let waiting = crate::organise::tray::count(&mut h.app);
         assert!(waiting >= 1);
 
         h.app.projects_ui.tab = PanelTab::Unsorted;
@@ -798,7 +817,7 @@ mod tests {
         h.click(entry.center());
         h.step(vec![]);
 
-        assert_eq!(crate::organise::tray::count(&h.app), waiting - 1);
+        assert_eq!(crate::organise::tray::count(&mut h.app), waiting - 1);
         assert!(h.app.doc.item(note).is_some(), "the note is back on the canvas");
         assert_eq!(h.app.sel.items, vec![note]);
     }
@@ -811,6 +830,29 @@ mod tests {
         h.key(Key::F2);
         assert_eq!(h.app.projects_ui.tab, PanelTab::Boards);
         assert_eq!(h.app.projects_ui.renaming, Some(h.app.current));
+    }
+
+    #[test]
+    fn a_new_board_at_the_bottom_of_a_long_tree_scrolls_into_view_and_takes_the_name_field_focus() {
+        let mut h = Harness::new();
+        let project = h.app.current;
+        // More rows than the 800 px panel shows (28 px each).
+        for index in 0..60 {
+            let name = format!("Board {index}");
+            let kind = BoardKind::Board;
+            let create = command::BoardCreate { parent: project, name, kind, at: None, wall: None, index: None };
+            h.app.dispatch(Command::BoardCreate(create)).unwrap();
+        }
+        h.app.projects_ui.expanded.insert(project);
+        h.step(vec![]);
+        add_child(&mut h.app, project, BoardKind::Board);
+        let renaming = h.app.projects_ui.renaming.expect("the new board is being renamed");
+        // Within three frames: the scroll jumps to the row, the row is drawn and its field takes the focus.
+        for _ in 0..3 {
+            h.step(vec![]);
+        }
+        let field = Id::unique(("fc-board-rename", renaming));
+        assert!(h.ctx.memory(|memory| memory.has_focus(field)), "the name field has the keyboard");
     }
 
     #[test]

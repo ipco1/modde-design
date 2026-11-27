@@ -48,7 +48,9 @@ impl Card for NoteCard {
         } else {
             rich_card::paint(paint, view, &rich, &measured);
         }
-        let height = note_height(measured.height());
+        // The footer row of label and reaction chips (`organise::badges`) sits under the text, never over it.
+        let footer = crate::organise::badges::footer_height(view.item);
+        let height = note_height(measured.height() + footer);
         if (height - size.y).abs() > 0.5 { Some(v2(size.x, height)) } else { None }
     }
 
