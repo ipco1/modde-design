@@ -1,7 +1,8 @@
 //! SVG export (K1, spec Requirement 5): a selection or a frame as one SVG file whose `viewBox` fits it.
 //!
 //! What is drawn: rectangles (with their corner radius), ellipses, pen paths (bezier curves kept), text labels as
-//! `<text>` (font family, size, weight and colour; Markdown reduced to its words, one `<tspan>` per line), frames
+//! `<text>` (font family, size, weight, colour, italic, line height, letter and paragraph spacing, alignment, case
+//! and max lines; Markdown reduced to its words, one `<tspan>` per line), frames
 //! (their fill, and a clip path around their content when they clip it), and images: PNG, JPEG, GIF and WebP as
 //! `data:` URIs, SVG files inlined as a nested `<svg>` (the stored file was sanitised on import, and `svg::sanitize`
 //! refuses embedded SVG data URIs). Every item keeps its position, rotation, scale and opacity, its fill and its
@@ -21,6 +22,7 @@ use crate::kinds::frame;
 use crate::math::{Aabb, V2, v2};
 use crate::model::{Document, Id, Item, ItemKind, PathPoint, Rgba, Transform};
 use crate::assets::MediaKind;
+use crate::typography::{TextAlign, TextResize, VerticalAlign};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -360,21 +362,73 @@ fn path_data(points: &[PathPoint], closed: bool) -> String {
 
 fn write_text(out: &mut String, item: &Item, lines: &[String], font_size: f32) {
     let typeface = item.typeface.clone().unwrap_or_default();
+    let typography = &typeface.typography;
     let family = typeface.family.map(|family| escape(&family)).unwrap_or_else(|| DEFAULT_FAMILY.to_owned());
-    let left = -item.transform.size.x * 0.5;
-    let top = -item.transform.size.y * 0.5;
+    let half = item.transform.size * 0.5;
+    let line_height = typography.line_height_percent.map_or(LINE_HEIGHT, |percent| percent / 100.0) * font_size;
+    // ponytail: SVG text doesn't wrap, so auto-height and fixed labels export their authored lines unwrapped.
+    let shown: Vec<String> = match typography.max_lines {
+        Some(max) => truncated_lines(lines, max as usize),
+        None => lines.to_vec(),
+    };
+    let text_height = line_height * shown.len() as f32
+        + typography.paragraph_spacing * shown.len().saturating_sub(1) as f32;
+    let top = -half.y + vertical_offset(typography, item.transform.size.y, text_height);
+    let (anchor, x) = match typography.align {
+        TextAlign::Left | TextAlign::Justify => ("start", -half.x),
+        TextAlign::Center => ("middle", 0.0),
+        TextAlign::Right => ("end", half.x),
+    };
+    let spacing = typography.letter_spacing_percent / 100.0 * font_size;
+    let mut extra = String::new();
+    if anchor != "start" {
+        let _ = write!(extra, r#" text-anchor="{anchor}""#);
+    }
+    if spacing != 0.0 {
+        let _ = write!(extra, r#" letter-spacing="{}""#, num(spacing));
+    }
+    if typography.is_italic {
+        extra.push_str(r#" font-style="italic""#);
+    }
     let _ = write!(
         out,
-        r#"<text font-family="{family}" font-size="{}" font-weight="{}"{}>"#,
+        r#"<text font-family="{family}" font-size="{}" font-weight="{}"{}{extra}>"#,
         num(font_size),
         typeface.weight,
         color_attribute("fill", item.style.text_color),
     );
-    for (index, line) in lines.iter().enumerate() {
-        let baseline = top + font_size * (FIRST_BASELINE + LINE_HEIGHT * index as f32);
-        let _ = write!(out, r#"<tspan x="{}" y="{}">{}</tspan>"#, num(left), num(baseline), escape(line));
+    let first_baseline = font_size * FIRST_BASELINE + (line_height - font_size * LINE_HEIGHT).max(0.0) * 0.5;
+    for (index, line) in shown.iter().enumerate() {
+        let step = (line_height + typography.paragraph_spacing) * index as f32;
+        let baseline = top + first_baseline + step;
+        let cased = crate::typography::apply_case(line, typography.case);
+        let _ = write!(out, r#"<tspan x="{}" y="{}">{}</tspan>"#, num(x), num(baseline), escape(&cased));
     }
     out.push_str("</text>");
+}
+
+/// At most `max` lines, the last ending in "…" when lines were cut.
+fn truncated_lines(lines: &[String], max: usize) -> Vec<String> {
+    let mut shown: Vec<String> = lines.iter().take(max).cloned().collect();
+    if lines.len() > max
+        && let Some(last) = shown.last_mut()
+    {
+        last.push('…');
+    }
+    shown
+}
+
+/// How far down a fixed label's box its text starts.
+fn vertical_offset(typography: &crate::typography::Typography, box_height: f32, text_height: f32) -> f32 {
+    if typography.resize != TextResize::Fixed {
+        return 0.0;
+    }
+    let room = (box_height - text_height).max(0.0);
+    match typography.vertical_align {
+        VerticalAlign::Top => 0.0,
+        VerticalAlign::Middle => room * 0.5,
+        VerticalAlign::Bottom => room,
+    }
 }
 
 /// The items in draw order, each frame with the exported items inside it.
@@ -693,5 +747,27 @@ mod tests {
         assert_eq!(base64(b"ab"), "YWI=");
         assert_eq!(base64(b"abc"), "YWJj");
         assert_eq!(base64(b""), "");
+    }
+
+    #[test]
+    fn a_labels_typography_reaches_the_svg_text() {
+        let mut doc = Document::default();
+        let text = ItemKind::Text { text: "one\ntwo\nthree".into(), font_size: 10.0 };
+        let label = add(&mut doc, text, v2(0.0, 0.0), v2(200.0, 100.0));
+        let typography = crate::typography::Typography {
+            line_height_percent: Some(200.0),
+            letter_spacing_percent: 10.0,
+            align: TextAlign::Right,
+            case: crate::typography::TextCase::Upper,
+            max_lines: Some(2),
+            is_italic: true,
+            ..Default::default()
+        };
+        doc.item_mut(label).unwrap().typeface = Some(crate::typeface::Typeface { typography, ..Default::default() });
+        let svg = export(&doc, &[label], &|_| None).unwrap().svg;
+        assert!(svg.contains(r#"text-anchor="end""#), "{svg}");
+        assert!(svg.contains(r#"letter-spacing="1""#), "{svg}");
+        assert!(svg.contains(r#"font-style="italic""#), "{svg}");
+        assert!(svg.contains(">ONE<") && svg.contains(">TWO…<") && !svg.contains("THREE"), "{svg}");
     }
 }

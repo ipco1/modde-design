@@ -12,11 +12,17 @@
 
 pub mod empty;
 pub mod export;
+pub mod font_picker;
 pub mod frames;
 pub mod layers;
+pub mod overlay;
+pub mod typefaces;
 
 use crate::app::FrankApp;
 use crate::canvas;
+use crate::shortcuts::{Binding, Keys, Scope};
+use eframe::egui::{Key, KeyboardShortcut, Modifiers};
+use fc_core::auto_layout::{LayoutCommand, LayoutSet, LayoutWrap};
 use crate::tool::Tool;
 use fc_core::command::{self, ItemStyle, PathCreate};
 use fc_core::kinds::frame::FramePreset;
@@ -31,11 +37,47 @@ const LINE_WIDTH: f32 = 2.0;
 /// Gap between a frame made from a preset and the content beside it (world units).
 const PRESET_GAP: f32 = 80.0;
 
+/// Design's keys. Shift+A adds auto layout (Figma's and Pencil's key).
+pub const BINDINGS: &[Binding] = &[Binding {
+    keys: Keys::Consume(&[KeyboardShortcut::new(Modifiers::SHIFT, Key::A)]),
+    scope: Scope::Canvas,
+    run: add_auto_layout,
+}];
+
+/// Shift+A in a design space: one selected frame without auto layout gets it; any other selection is wrapped in a
+/// new frame with auto layout (`layout_wrap`), which is then selected.
+pub fn add_auto_layout(app: &mut FrankApp) {
+    if !is_design_board(app) || app.sel.items.is_empty() {
+        return;
+    }
+    if let Some(id) = app.sel.single()
+        && let Some(ItemKind::Frame(frame)) = app.doc.item(id).map(|item| &item.kind)
+    {
+        if frame.layout.is_none() {
+            let set = LayoutSet { board: app.current, item: id, ..Default::default() };
+            canvas::emit(app, Command::Layout(LayoutCommand::Set(set)));
+        }
+        return;
+    }
+    let items = app.sel.items.clone();
+    let wrap = LayoutWrap { board: app.current, items, direction: None };
+    let Ok(outcome) = app.dispatch(Command::Layout(LayoutCommand::Wrap(wrap))) else { return };
+    if let Some(&frame) = outcome.items.first() {
+        app.sel.set(frame);
+    }
+}
+
 /// Design mode's UI state (`FrankApp::design_ui`).
 #[derive(Default)]
 pub struct DesignState {
     pub frames: frames::FrameCache,
     pub layers: layers::LayersState,
+}
+
+/// Whether resizing a text label sets its box (auto height, fixed) instead of scaling its font (auto width).
+pub fn text_resizes_its_box(item: &fc_core::Item) -> bool {
+    let resize = item.typeface.as_ref().map(|typeface| typeface.typography.resize).unwrap_or_default();
+    matches!(item.kind, ItemKind::Text { .. }) && resize != fc_core::typography::TextResize::AutoWidth
 }
 
 /// Whether the open board is a design space.

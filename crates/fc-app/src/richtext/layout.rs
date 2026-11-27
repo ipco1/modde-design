@@ -26,6 +26,7 @@ use fc_core::richtext::edit::{hidden_prefix, line_at};
 use fc_core::richtext::inline::{RunRole, runs};
 use fc_core::richtext::lines::{LineInfo, LineKind, column_align, lines, list_numbers, table_cells};
 use fc_core::richtext::{Align, ColumnAlign, LinkTarget};
+use fc_core::typography::{TextAlign, TextCase, apply_case};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -233,10 +234,21 @@ struct Plan {
     wrap: f32,
     space_above: f32,
     table_columns: Vec<ColumnAlign>,
+    /// Where the rows sit across the wrap width: the label's alignment, or the line's own centring.
+    align: TextAlign,
 }
 
 /// Lays out `source`. Called on a cache miss (see `cache.rs`) and by the editor every frame it changes.
 pub fn layout(ctx: &egui::Context, source: &str, params: &LayoutParams, mode: Mode) -> RichLayout {
+    // A label's letter case changes what is drawn, never the source; `apply_case` keeps every offset valid.
+    let case = params.look.typesetting.as_ref().map_or(TextCase::Original, |typesetting| typesetting.case);
+    let cased;
+    let source = if mode == Mode::Display && case != TextCase::Original {
+        cased = apply_case(source, case);
+        cased.as_str()
+    } else {
+        source
+    };
     let infos = lines(source);
     let caret = match mode {
         Mode::Display => None,
@@ -245,10 +257,10 @@ pub fn layout(ctx: &egui::Context, source: &str, params: &LayoutParams, mode: Mo
             Some(Caret { byte: caret, line, code_block: code_block_around(&infos, line) })
         }
     };
-    let plans = plan_lines(source, &infos, params, caret.as_ref());
+    let mut plans = plan_lines(source, &infos, params, caret.as_ref());
     let pixels_per_point = ctx.pixels_per_point();
     let (line_galleys, full_job, link_runs) =
-        ctx.fonts_mut(|fonts| lay_out_lines(fonts, source, &infos, &plans, params, caret.as_ref()));
+        ctx.fonts_mut(|fonts| lay_out_lines(fonts, source, &infos, &mut plans, params, caret.as_ref()));
     let row_counts: Vec<usize> = line_galleys.iter().map(|galley| galley.rows.len()).collect();
     let natural_width = natural_width(&line_galleys, &plans) / params.scale;
     let mut galley = Galley::concat(Arc::new(full_job), &line_galleys, pixels_per_point);
@@ -363,6 +375,9 @@ fn plan_lines(source: &str, infos: &[LineInfo], params: &LayoutParams, caret: Op
     let mut previous: Option<(&LineInfo, Group)> = None;
     let mut table_columns = Vec::new();
     let mut plans = Vec::with_capacity(infos.len());
+    let typesetting = params.look.typesetting.as_ref();
+    let paragraph_spacing = typesetting.map_or(0.0, |typesetting| typesetting.paragraph_spacing * params.scale);
+    let label_align = typesetting.map_or(TextAlign::Left, |typesetting| typesetting.align);
     for (index, line) in infos.iter().enumerate() {
         if line.kind == LineKind::ToggleEnd {
             toggle_depth = toggle_depth.saturating_sub(1);
@@ -388,9 +403,16 @@ fn plan_lines(source: &str, infos: &[LineInfo], params: &LayoutParams, caret: Op
         let x = indent_x + gutter * unit;
         let wrap = (width - x - right_padding * unit).max(1.0);
         let is_spacing_neutral = line.is_folded || line.kind == LineKind::ToggleEnd;
-        let space = if is_spacing_neutral { 0.0 } else { space_above(previous, line) * unit };
+        let mut space = if is_spacing_neutral { 0.0 } else { space_above(previous, line) * unit };
+        if previous.is_some() && !is_spacing_neutral {
+            space += paragraph_spacing;
+        }
         let columns = if group_of(line) == Group::Table { table_columns.clone() } else { Vec::new() };
-        plans.push(Plan { is_collapsed, x, indent_x, wrap, space_above: space, table_columns: columns });
+        let align = match (label_align, line.align) {
+            (TextAlign::Left, Align::Center) => TextAlign::Center,
+            (label_align, _) => label_align,
+        };
+        plans.push(Plan { is_collapsed, x, indent_x, wrap, space_above: space, table_columns: columns, align });
         if !is_spacing_neutral {
             previous = Some((line, group_of(line)));
         }
@@ -411,27 +433,41 @@ fn lay_out_lines(
     fonts: &mut FontsView<'_>,
     source: &str,
     infos: &[LineInfo],
-    plans: &[Plan],
+    plans: &mut [Plan],
     params: &LayoutParams,
     caret: Option<&Caret>,
 ) -> (Vec<Arc<Galley>>, LayoutJob, Vec<LinkRun>) {
+    // Rows a truncated label still shows (display only: the editor shows every line).
+    let mut rows_left = match caret {
+        None => params.look.typesetting.as_ref().and_then(|typesetting| typesetting.max_lines),
+        Some(_) => None,
+    }
+    .map(|count| count as usize);
     let mut galleys = Vec::with_capacity(infos.len());
     let mut links = Vec::new();
     // The joined galley's job: the whole source with every line's sections. egui treats a galley whose job has
     // no sections as empty and doesn't paint it.
     let mut full_job = LayoutJob::default();
-    for (index, (line, plan)) in infos.iter().zip(plans).enumerate() {
+    for (index, (line, plan)) in infos.iter().zip(plans.iter_mut()).enumerate() {
         let metrics = line_metrics(line.kind, &params.look);
         let context = FormatContext { look: &params.look, metrics, scale: params.scale };
         let mut job = LayoutJob {
             wrap: TextWrapping { max_width: plan.wrap, ..Default::default() },
             break_on_newline: false,
+            justify: plan.align == TextAlign::Justify,
             ..Default::default()
         };
+        if rows_left == Some(0) {
+            plan.is_collapsed = true;
+        }
+        if let Some(rows) = rows_left.filter(|_| !plan.is_collapsed) {
+            job.wrap.max_rows = rows;
+            job.wrap.overflow_character = Some('…');
+        }
         if plan.is_collapsed {
             job.append(&source[line.range.clone()], 0.0, look::hidden_format());
         } else {
-            job.first_row_min_height = context.points_for(metrics.line_height);
+            job.first_row_min_height = context.row_height();
             let is_caret_line = caret.is_some_and(|caret| caret.line == index);
             let pieces = LinePieces { source, line, context: &context, caret, is_caret_line };
             if matches!(line.kind, LineKind::TableHeader | LineKind::TableRow) {
@@ -443,7 +479,10 @@ fn lay_out_lines(
         }
         append_to_full_job(&mut full_job, &job, index + 1 < infos.len());
         let laid_out = fonts.layout_job(job);
-        galleys.push(Arc::new(place_rows(&laid_out, line, plan)));
+        if let Some(rows) = rows_left.as_mut().filter(|_| !plan.is_collapsed) {
+            *rows = rows.saturating_sub(laid_out.rows.len());
+        }
+        galleys.push(Arc::new(place_rows(&laid_out, plan)));
     }
     (galleys, full_job, links)
 }
@@ -467,15 +506,17 @@ impl FormatContext<'_> {
 
 /// Moves a line's rows to their place: right by the indent and gutter (and to the middle when centred), down by
 /// the space above.
-fn place_rows(laid_out: &Galley, line: &LineInfo, plan: &Plan) -> Galley {
+fn place_rows(laid_out: &Galley, plan: &Plan) -> Galley {
     let mut galley = laid_out.clone();
     for row in &mut galley.rows {
-        let centring = if line.align == Align::Center && !plan.is_collapsed {
-            ((plan.wrap - row.size.x) * 0.5).max(0.0)
-        } else {
-            0.0
+        let room = (plan.wrap - row.size.x).max(0.0);
+        let shift = match plan.align {
+            _ if plan.is_collapsed => 0.0,
+            TextAlign::Left | TextAlign::Justify => 0.0,
+            TextAlign::Center => room * 0.5,
+            TextAlign::Right => room,
         };
-        row.pos.x += plan.x + centring;
+        row.pos.x += plan.x + shift;
         row.pos.y += plan.space_above;
     }
     galley

@@ -1,0 +1,140 @@
+//! The faces a Design text label draws with (E3.1, E3.2, E7.1): the label's family at its weight, and the bold
+//! face for bold spans.
+//!
+//! - **Inter** (or no family) and **Geist Mono** are bundled (`theme.rs`): Regular, Medium and SemiBold Inter, one
+//!   Geist Mono. Bolder weights draw as SemiBold.
+//! - **Any other family** is loaded through the font cards' library (`swatch_font::fonts`), which reads one face per
+//!   (font, weight) on its worker thread, registers it with egui and keeps the budget (`FONT_BYTES_BUDGET`,
+//!   `MAX_FACES`). A project font of that family (installed or uploaded) is used as it is; a family that isn't a
+//!   project font yet is asked for as an installed one. Until a face is ready the label draws in the app font.
+//!
+//! [`resolve`] runs in the label's paint (it needs the egui context) and remembers the answer; [`cached`] gives it
+//! back without a context, for `Card::rich_text`, which the editor calls too.
+
+use crate::richtext::look::FontFaces;
+use crate::swatch_font::fonts::{self, Face};
+use eframe::egui::{self, FontFamily, mutex::Mutex};
+use fc_core::ids::FontId;
+use fc_core::project_info::{FontSource, ProjectFont};
+use fc_core::typeface::Typeface;
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+/// The weight bold spans of a label get: its own weight plus this, up to 900 (CSS's "bolder" is about this).
+const BOLDER_STEP: u16 = 300;
+/// Families answered at most; one entry is a family, a weight and two egui family names.
+// ponytail: 512 entries is far more than a board's labels use; the map is cleared when it fills rather than evicted.
+const MAX_CACHED: usize = 512;
+/// The high bit marks the id of an installed family that isn't a project font, so it never meets a real
+/// project font id (those count up from 1).
+const INSTALLED_FONT_ID_BIT: u64 = 1 << 63;
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct FaceRequest {
+    family: String,
+    weight: u16,
+}
+
+fn answers() -> &'static Mutex<HashMap<FaceRequest, FontFaces>> {
+    static ANSWERS: OnceLock<Mutex<HashMap<FaceRequest, FontFaces>>> = OnceLock::new();
+    ANSWERS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// The faces for a label's typeface, starting to load them if they aren't yet. `None`: draw the label's own look
+/// (no family chosen, or the faces aren't ready).
+pub fn resolve(ctx: &egui::Context, project_fonts: &[ProjectFont], typeface: Option<&Typeface>) -> Option<FontFaces> {
+    let typeface = typeface?;
+    let family = typeface.family.as_deref()?;
+    if let Some(bundled) = bundled(family, typeface.weight) {
+        return Some(bundled);
+    }
+    let request = FaceRequest { family: family.to_owned(), weight: typeface.weight };
+    let font = project_font(project_fonts, family);
+    let library = fonts::library(ctx);
+    let mut library = library.lock();
+    let regular = ready_family(library.face(ctx, &font, typeface.weight))?;
+    let bold_weight = (typeface.weight + BOLDER_STEP).min(fc_core::typeface::MAX_WEIGHT);
+    // The bold face loads after the regular one; until then bold spans use the regular face.
+    let bold = ready_family(library.face(ctx, &font, bold_weight)).unwrap_or_else(|| regular.clone());
+    let faces = FontFaces { regular, bold };
+    let mut answers = answers().lock();
+    if answers.len() >= MAX_CACHED {
+        answers.clear();
+    }
+    answers.insert(request, faces.clone());
+    Some(faces)
+}
+
+/// What [`resolve`] last answered for this typeface.
+pub fn cached(typeface: Option<&Typeface>) -> Option<FontFaces> {
+    let typeface = typeface?;
+    let family = typeface.family.as_deref()?;
+    if let Some(bundled) = bundled(family, typeface.weight) {
+        return Some(bundled);
+    }
+    let request = FaceRequest { family: family.to_owned(), weight: typeface.weight };
+    answers().lock().get(&request).cloned()
+}
+
+fn ready_family(face: Face<'_>) -> Option<FontFamily> {
+    match face {
+        Face::Ready { family, .. } => Some(family),
+        Face::Loading | Face::Missing(_) => None,
+    }
+}
+
+/// The bundled faces for Inter and Geist Mono.
+fn bundled(family: &str, weight: u16) -> Option<FontFaces> {
+    if family.eq_ignore_ascii_case("Geist Mono") {
+        let mono = FontFamily::Monospace;
+        return Some(FontFaces { regular: mono.clone(), bold: mono });
+    }
+    if !family.eq_ignore_ascii_case("Inter") {
+        return None;
+    }
+    let bold = (weight + BOLDER_STEP).min(fc_core::typeface::MAX_WEIGHT);
+    Some(FontFaces { regular: fonts::bundled_family(weight), bold: fonts::bundled_family(bold) })
+}
+
+/// The project font of `family`, or an installed family asked for under an id of its own.
+fn project_font(project_fonts: &[ProjectFont], family: &str) -> ProjectFont {
+    let found = project_fonts.iter().find(|font| font.family.eq_ignore_ascii_case(family));
+    if let Some(found) = found {
+        return found.clone();
+    }
+    ProjectFont {
+        id: FontId(installed_font_id(family)),
+        family: family.to_owned(),
+        source: FontSource::System,
+        weights: Vec::new(),
+    }
+}
+
+/// A stable id for an installed family (FNV-1a of its name, with the high bit set).
+fn installed_font_id(family: &str) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in family.to_lowercase().bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    hash | INSTALLED_FONT_ID_BIT
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inter_and_geist_mono_are_bundled_and_other_families_are_not() {
+        assert!(bundled("Inter", 400).is_some());
+        assert!(bundled("geist mono", 700).is_some());
+        assert!(bundled("Fraunces", 400).is_none());
+    }
+
+    #[test]
+    fn an_installed_familys_id_is_stable_and_never_a_project_font_id() {
+        let id = installed_font_id("Fraunces");
+        assert_eq!(id, installed_font_id("fraunces"));
+        assert_ne!(id & INSTALLED_FONT_ID_BIT, 0);
+    }
+}

@@ -365,11 +365,16 @@ fn update_resize(
     let anchor = v2(-corner.x * half.x, -corner.y * half.y);
     let local = original.world_to_local(point);
     let mut size = (local - anchor).abs();
-    let rule = place::resize_rule(original_kind);
+    let mut rule = place::resize_rule(original_kind);
+    // A Design text layer that wraps (auto height, fixed) resizes its box, never its font.
+    let resizes_text_box = app.doc.item(id).is_some_and(crate::design::text_resizes_its_box);
+    if resizes_text_box {
+        rule = ResizeRule::Free;
+    }
     let keeps_aspect = match rule {
         ResizeRule::KeepAspect => !is_shift,
         ResizeRule::ScalesContent => true,
-        ResizeRule::Free => is_shift || cards::card(original_kind).keeps_aspect(),
+        ResizeRule::Free => is_shift || (!resizes_text_box && cards::card(original_kind).keeps_aspect()),
         ResizeRule::WidthOnly => false,
     };
     if keeps_aspect {
@@ -387,7 +392,7 @@ fn update_resize(
     // Text labels re-fit their box to the text every frame, so their font size is set from the
     // drag start instead of scaling relative to the current (auto-fitted) size.
     let text_font = match original_kind {
-        ItemKind::Text { font_size, .. } => {
+        ItemKind::Text { font_size, .. } if !resizes_text_box => {
             Some((font_size * size.y / original.size.y.max(1e-3)).max(MIN_RESIZED_FONT))
         }
         _ => None,

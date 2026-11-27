@@ -11,7 +11,10 @@
 //! for position, size, rotation and opacity, `item_update` for the corner radius and font size, `item_style` for
 //! the paint and the font family and weight, `frame_update` for clipping, `arrange_align` to align a selection.
 
-use super::{header, hint, section, wide_button};
+mod layout;
+mod text;
+
+use super::{header, hint, section, section_with_action, wide_button};
 use crate::app::FrankApp;
 use crate::canvas::{self, arrange_menu::{ALIGN_CHOICES, Targets}};
 use crate::design;
@@ -23,7 +26,6 @@ use fc_core::arrange::AlignEdge;
 use fc_core::command::{ItemStyle, ItemTransform, ItemUpdate};
 use fc_core::kinds::FrameCommand;
 use fc_core::kinds::frame::{FRAME_PRESETS, FrameUpdate};
-use fc_core::typeface::{DEFAULT_WEIGHT, Typeface};
 use fc_core::{BoardId, Command, Id, Item, ItemKind, V2, v2};
 
 /// Width of a number field when two share a row (X and Y, W and H).
@@ -34,14 +36,6 @@ const MIN_SIZE: f32 = 1.0;
 const MAX_SIZE: f32 = 100_000.0;
 const MAX_STROKE_WIDTH: f32 = 200.0;
 const MAX_RADIUS: f32 = 10_000.0;
-/// Font sizes a text label accepts (as `item_update` clamps them).
-const FONT_SIZES: std::ops::RangeInclusive<f32> = 4.0..=1000.0;
-/// The families the canvas can draw: the two bundled with the app.
-// ponytail: Design offers the bundled fonts only; project and system fonts (font cards, DR5.12) come with E3.
-const FAMILIES: [&str; 2] = ["Inter", "Geist Mono"];
-/// Weights offered, as CSS names them. The canvas draws Inter in Regular, Medium and SemiBold; Bold shows as
-/// SemiBold on the canvas and exports as 700.
-const WEIGHTS: [(u16, &str); 4] = [(400, "Regular"), (500, "Medium"), (600, "Semibold"), (700, "Bold")];
 
 pub(super) fn panel(app: &mut FrankApp, ui: &mut egui::Ui) {
     if app.tool == Tool::Frame || app.sel.items.is_empty() {
@@ -102,11 +96,22 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
     let Some(item) = app.doc.item(id).cloned() else { return };
     let board = app.current;
     let frame = frame_box(app, id);
+    let parent = parent_frame(app, id);
+    let project_fonts = app.ws.project_info(board).fonts.clone();
     let mut commands = Vec::new();
     header(ui, item.kind.label(), item.name.trim(), |_| {});
     section(ui, "Position", |ui| position_rows(ui, &item, board, frame, &mut commands));
-    section(ui, "Layout", |ui| size_rows(ui, &item, board, &mut commands));
+    section(ui, "Layout", |ui| {
+        size_rows(ui, &item, board, &mut commands);
+        layout::frame_sizing_rows(ui, &item, board, &mut commands);
+        if let Some(parent) = &parent {
+            layout::child_rows(ui, &item, parent, board, &mut commands);
+        }
+    });
     if let ItemKind::Frame(data) = &item.kind {
+        section_with_action(ui, "Auto layout", layout::header_action(data), |ui, response| {
+            layout::auto_layout_rows(ui, &item, board, response.clicked(), &mut commands);
+        });
         section(ui, "Frame", |ui| frame_rows(ui, &item, data.clips_content, board, &mut commands));
     }
     section(ui, "Appearance", |ui| appearance_rows(ui, &item, board, &mut commands));
@@ -121,12 +126,22 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
         section(ui, "Stroke", |ui| stroke_rows(ui, &item, board, &mut commands));
     }
     if let ItemKind::Text { font_size, .. } = item.kind {
-        section(ui, "Text", |ui| text_rows(ui, &item, font_size, board, &mut commands));
+        section(ui, "Text", |ui| text::text_rows(ui, &item, font_size, board, &project_fonts, &mut commands));
     }
     for command in commands {
         canvas::emit(app, command);
     }
     export_section(app, ui);
+}
+
+/// The frame `id` is directly inside, with its settings (for the child's sizing or constraints).
+fn parent_frame(app: &mut FrankApp, id: Id) -> Option<fc_core::kinds::Frame> {
+    let frames = app.design_ui.frames.refresh(&app.doc, app.current, app.doc_revision);
+    let parent = frames.parent(id)?;
+    match &app.doc.item(parent)?.kind {
+        ItemKind::Frame(data) => Some(data.clone()),
+        _ => None,
+    }
 }
 
 /// The box an item's X and Y count from: the frame it is inside, if any (its top-left corner and size).
@@ -202,8 +217,8 @@ fn aligned_center(pos: V2, size: V2, frame: fc_core::Aabb, edge: AlignEdge) -> V
 }
 
 fn size_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut Vec<Command>) {
-    if matches!(item.kind, ItemKind::Text { .. }) {
-        hint(ui, "A text label's size follows its text and font size.");
+    if matches!(item.kind, ItemKind::Text { .. }) && !design::text_resizes_its_box(item) {
+        hint(ui, "Auto width: the box follows the text and its font size.");
         return;
     }
     let mut size = item.transform.size;
@@ -270,49 +285,6 @@ fn stroke_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut Ve
             commands.push(Command::ItemStyle(ItemStyle { stroke_width: Some(width), ..style(board, item.id) }));
         }
     });
-}
-
-/// Font family, size, weight and colour of a text label.
-fn text_rows(ui: &mut egui::Ui, item: &Item, font_size: f32, board: BoardId, commands: &mut Vec<Command>) {
-    let typeface = item.typeface.clone().unwrap_or_default();
-    let family = typeface.family.clone().unwrap_or_else(|| FAMILIES[0].to_owned());
-    widgets::property_row(ui, "Font", |ui| {
-        egui::ComboBox::from_id_salt(("fc-design-family", item.id)).selected_text(&family).show_ui(ui, |ui| {
-            for choice in FAMILIES {
-                if ui.selectable_label(family == choice, choice).clicked() && family != choice {
-                    let font_family = Some(choice.to_owned());
-                    commands.push(Command::ItemStyle(ItemStyle { font_family, ..style(board, item.id) }));
-                }
-            }
-        });
-    });
-    let mut size = font_size;
-    ui.horizontal(|ui| {
-        let field = egui::DragValue::new(&mut size).speed(0.5).range(FONT_SIZES).fixed_decimals(0);
-        if labelled(ui, "Size", field).changed() {
-            let update = ItemUpdate { board, item: item.id, font_size: Some(size), ..Default::default() };
-            commands.push(Command::ItemUpdate(update));
-        }
-    });
-    let weight_name = weight_label(&typeface);
-    widgets::property_row(ui, "Weight", |ui| {
-        egui::ComboBox::from_id_salt(("fc-design-weight", item.id)).selected_text(weight_name).show_ui(ui, |ui| {
-            for (weight, label) in WEIGHTS {
-                if ui.selectable_label(typeface.weight == weight, label).clicked() && typeface.weight != weight {
-                    let font_weight = Some(weight);
-                    commands.push(Command::ItemStyle(ItemStyle { font_weight, ..style(board, item.id) }));
-                }
-            }
-        });
-    });
-    if let Some(color) = super::item::color_row(ui, "Colour", item.style.text_color) {
-        commands.push(Command::ItemStyle(ItemStyle { text_color: Some(color), ..style(board, item.id) }));
-    }
-}
-
-fn weight_label(typeface: &Typeface) -> &'static str {
-    let weight = if typeface.weight == 0 { DEFAULT_WEIGHT } else { typeface.weight };
-    WEIGHTS.iter().find(|(value, _)| *value == weight).map_or("Custom", |(_, label)| label)
 }
 
 /// Kinds whose fill shows: everything but lines and text.

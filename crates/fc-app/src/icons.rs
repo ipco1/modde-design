@@ -190,6 +190,18 @@ pub enum Icon {
     ArrowUp,
     ChatCenteredText,
     ScribbleLoop,
+    // design-layout (typography, auto layout, tool flyouts, rulers)
+    TextAlignLeft,
+    TextAlignRight,
+    TextAlignJustify,
+    ArrowsHorizontal,
+    ArrowsVertical,
+    FrameCorners,
+    ArrowDown,
+    ArrowUDownLeft,
+    Ruler,
+    Polygon,
+    ArrowUpRight,
 }
 
 macro_rules! icon_table {
@@ -384,6 +396,17 @@ icon_table! {
     ArrowUp => "arrow-up",
     ChatCenteredText => "chat-centered-text",
     ScribbleLoop => "scribble-loop",
+    TextAlignLeft => "text-align-left",
+    TextAlignRight => "text-align-right",
+    TextAlignJustify => "text-align-justify",
+    ArrowsHorizontal => "arrows-horizontal",
+    ArrowsVertical => "arrows-vertical",
+    FrameCorners => "frame-corners",
+    ArrowDown => "arrow-down",
+    ArrowUDownLeft => "arrow-u-down-left",
+    Ruler => "ruler",
+    Polygon => "polygon",
+    ArrowUpRight => "arrow-up-right",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).
