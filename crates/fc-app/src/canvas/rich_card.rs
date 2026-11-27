@@ -100,6 +100,7 @@ pub fn look(context: &RichContext, style: &TextStyle) -> RichLook {
         theme: paint::content_theme(),
         shows_hashtags: context.shows_hashtags,
         project_colors: context.project_colors.clone(),
+        typesetting: None,
     }
 }
 

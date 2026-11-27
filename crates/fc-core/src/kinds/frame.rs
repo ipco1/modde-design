@@ -8,8 +8,12 @@
 //!
 //! Moving a frame moves its content: [`Contents::before`] notes where everything was before a board command, and
 //! [`Contents::follow`] then moves every item the command left in place by the delta of its nearest frame that
-//! moved. A frame that changed size (a resize, even one that moves its centre) doesn't drag its content, as in
-//! Figma. Items the command moved itself (a selection holding a frame and its content) move only once.
+//! moved. A frame that changed size (a resize, even one that moves its centre) doesn't drag its content: its
+//! children follow their constraints instead (`crate::auto_layout`, pinned to the left and top by default, as in
+//! Figma). Items the command moved itself (a selection holding a frame and its content) move only once.
+//!
+//! A frame with auto layout (`crate::auto_layout`) also names its children: they stay inside it wherever the
+//! layout puts them, ahead of the geometric rule.
 //!
 //! The frame's title is the item's `name`, its fill the item's `style.fill`. [`FrameCommand`] is wrapped by
 //! `Command::Frame` (`frame_update`); a frame is created with `item_create` and kind `{"Frame": {}}`.
@@ -21,19 +25,27 @@ use crate::model::{Document, Id, ItemKind};
 use crate::workspace::BoardId;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use crate::auto_layout::{AutoLayout, ChildLayout};
+use std::collections::{BTreeMap, HashMap};
 
 /// A frame's own data. Its title, fill and size are the item's.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Frame {
     /// Hide the parts of the items inside that fall outside the frame (Figma's "Clip content"). Default on.
     #[serde(default = "is_on")]
     pub clips_content: bool,
+    /// Auto layout (`layout_set`); `None` places children freely.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<AutoLayout>,
+    /// Each child's sizing in the auto layout and its constraints (`layout_child`), by item id. With auto layout
+    /// on, the keys are the frame's children.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub children: BTreeMap<Id, ChildLayout>,
 }
 
 impl Default for Frame {
     fn default() -> Self {
-        Frame { clips_content: true }
+        Frame { clips_content: true, layout: None, children: BTreeMap::new() }
     }
 }
 
@@ -103,14 +115,25 @@ pub fn parents(doc: &Document) -> HashMap<Id, Id> {
     if !doc.items.iter().any(|item| is_frame(&item.kind)) {
         return parents;
     }
+    // Children named by frames with auto layout, which win over geometry.
+    let members: HashMap<Id, Id> = doc
+        .items
+        .iter()
+        .filter_map(|item| match &item.kind {
+            ItemKind::Frame(Frame { layout: Some(_), children, .. }) => Some((item.id, children)),
+            _ => None,
+        })
+        .flat_map(|(frame, children)| children.keys().map(move |child| (*child, frame)))
+        .collect();
     // Frames seen so far, back to front, with their bounds.
     let mut frames_below: Vec<(Id, Aabb)> = Vec::new();
     for item in &doc.items {
         let bounds = item.transform.aabb();
         if item.parent.is_none() {
+            let named_by = members.get(&item.id).filter(|frame| frames_below.iter().any(|(id, _)| id == *frame));
             let center = (bounds.min + bounds.max) * 0.5;
             let holder = frames_below.iter().rev().find(|(_, frame_bounds)| frame_bounds.contains(center));
-            if let Some((frame, _)) = holder {
+            if let Some(frame) = named_by.or(holder.map(|(frame, _)| frame)) {
                 parents.insert(item.id, *frame);
             }
         }
@@ -275,7 +298,21 @@ mod tests {
     }
 
     #[test]
-    fn resizing_a_frame_leaves_its_content_in_place() {
+    fn resizing_a_frame_from_its_right_edge_leaves_content_pinned_left_in_place() {
+        let (mut workspace, board, frame, rect) = frame_with_a_rect();
+        let resize = ItemTransform {
+            board,
+            item: frame,
+            pos: Some(v2(50.0, 0.0)),
+            size: Some(v2(500.0, 300.0)),
+            ..Default::default()
+        };
+        command::apply(&mut workspace, &Command::ItemTransform(resize), &stamp()).unwrap();
+        assert_eq!(pos(&workspace, board, rect), v2(50.0, 50.0));
+    }
+
+    #[test]
+    fn resizing_a_frame_from_its_left_edge_moves_content_pinned_left_with_that_edge() {
         let (mut workspace, board, frame, rect) = frame_with_a_rect();
         let resize = ItemTransform {
             board,
@@ -285,7 +322,7 @@ mod tests {
             ..Default::default()
         };
         command::apply(&mut workspace, &Command::ItemTransform(resize), &stamp()).unwrap();
-        assert_eq!(pos(&workspace, board, rect), v2(50.0, 50.0));
+        assert_eq!(pos(&workspace, board, rect), v2(-50.0, 50.0));
     }
 
     #[test]
@@ -295,8 +332,9 @@ mod tests {
         let cmd = Command::Frame(FrameCommand::Update(update));
         command::apply(&mut workspace, &cmd, &stamp()).unwrap();
         let kind = &workspace.board(board).unwrap().doc.item(frame).unwrap().kind;
-        assert_eq!(kind, &ItemKind::Frame(Frame { clips_content: false }));
-        let wrong = Command::Frame(FrameCommand::Update(FrameUpdate { board, item: rect, clips_content: Some(true) }));
+        assert_eq!(kind, &ItemKind::Frame(Frame { clips_content: false, ..Frame::default() }));
+        let wrong = FrameUpdate { board, item: rect, clips_content: Some(true) };
+        let wrong = Command::Frame(FrameCommand::Update(wrong));
         assert!(command::apply(&mut workspace, &wrong, &stamp()).is_err());
     }
 

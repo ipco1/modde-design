@@ -10,13 +10,22 @@
 //!
 //! Everything here changes the model only through Commands (`app.dispatch`).
 
+pub mod assets;
 pub mod empty;
 pub mod export;
+pub mod flyouts;
+pub mod font_picker;
 pub mod frames;
 pub mod layers;
+pub mod overlay;
+pub mod rulers;
+pub mod typefaces;
 
 use crate::app::FrankApp;
 use crate::canvas;
+use crate::shortcuts::{Binding, Keys, Scope};
+use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
+use fc_core::auto_layout::{LayoutCommand, LayoutSet, LayoutWrap};
 use crate::tool::Tool;
 use fc_core::command::{self, ItemStyle, PathCreate};
 use fc_core::kinds::frame::FramePreset;
@@ -31,11 +40,84 @@ const LINE_WIDTH: f32 = 2.0;
 /// Gap between a frame made from a preset and the content beside it (world units).
 const PRESET_GAP: f32 = 80.0;
 
+/// Design's keys, Figma's and Pencil's: Shift+A adds auto layout, Ctrl+Shift+K places an image or video.
+pub const BINDINGS: &[Binding] = &[
+    Binding {
+        keys: Keys::Consume(&[KeyboardShortcut::new(Modifiers::SHIFT, Key::A)]),
+        scope: Scope::Canvas,
+        run: add_auto_layout,
+    },
+    Binding {
+        keys: Keys::Consume(&[crate::shortcuts::command_shift(Key::K)]),
+        scope: Scope::Canvas,
+        run: place_image,
+    },
+];
+
+/// Ctrl+Shift+K in a design space: the upload picker, as the Shapes group's "Image or video".
+fn place_image(app: &mut FrankApp) {
+    if is_design_board(app) {
+        crate::import::open_file_dialog(app);
+    }
+}
+
+/// Shift+A in a design space: one selected frame without auto layout gets it; any other selection is wrapped in a
+/// new frame with auto layout (`layout_wrap`), which is then selected.
+pub fn add_auto_layout(app: &mut FrankApp) {
+    if !is_design_board(app) || app.sel.items.is_empty() {
+        return;
+    }
+    if let Some(id) = app.sel.single()
+        && let Some(ItemKind::Frame(frame)) = app.doc.item(id).map(|item| &item.kind)
+    {
+        if frame.layout.is_none() {
+            let set = LayoutSet { board: app.current, item: id, ..Default::default() };
+            canvas::emit(app, Command::Layout(LayoutCommand::Set(set)));
+        }
+        return;
+    }
+    let items = app.sel.items.clone();
+    let wrap = LayoutWrap { board: app.current, items, direction: None };
+    let Ok(outcome) = app.dispatch(Command::Layout(LayoutCommand::Wrap(wrap))) else { return };
+    if let Some(&frame) = outcome.items.first() {
+        app.sel.set(frame);
+    }
+}
+
 /// Design mode's UI state (`FrankApp::design_ui`).
 #[derive(Default)]
 pub struct DesignState {
     pub frames: frames::FrameCache,
     pub layers: layers::LayersState,
+    pub rulers: rulers::RulerState,
+    pub assets: assets::AssetsState,
+    /// The left panel's tab: the layers or the assets.
+    pub left_tab: LeftTab,
+}
+
+/// The tabs of a design space's left panel (kit G-02).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LeftTab {
+    #[default]
+    Layers,
+    Assets,
+}
+
+/// What Design draws and takes over a design space's canvas each frame, after the cards: the auto layout,
+/// measurement and pixel grid overlays, the rulers and guides, and assets dropped from the Assets tab.
+pub fn canvas_layer(app: &mut FrankApp, ui: &mut egui::Ui, painter: &egui::Painter, rect: egui::Rect) {
+    if !is_design_board(app) {
+        return;
+    }
+    overlay::paint(app, ui, painter, rect);
+    rulers::show(app, ui, rect);
+    assets::accept_drop(app, ui, rect);
+}
+
+/// Whether resizing a text label sets its box (auto height, fixed) instead of scaling its font (auto width).
+pub fn text_resizes_its_box(item: &fc_core::Item) -> bool {
+    let resize = item.typeface.as_ref().map(|typeface| typeface.typography.resize).unwrap_or_default();
+    matches!(item.kind, ItemKind::Text { .. }) && resize != fc_core::typography::TextResize::AutoWidth
 }
 
 /// Whether the open board is a design space.

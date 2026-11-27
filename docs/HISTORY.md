@@ -41,6 +41,42 @@ Every agent adds an entry after each session: date, what changed and where, veri
   filled header, a zone and a design space card draw as expected (window-only screenshot). **Not verified by
   hand:** presenting, the export screenshots (PNG/PDF files), project import in the app, dropping on a space card,
   the last-card window, the preferences window.
+## 2026-11-26 · Design layout: typography, auto layout, constraints, tool groups, rulers and guides, Assets (agent `design-layout`, branch `feat/design-layout`)
+- **Typography (E).** `fc-core/src/typography.rs`: `Typography` on `Typeface` (line height %, letter spacing %,
+  paragraph spacing, left/centre/right/justify, top/middle/bottom, auto width / auto height / fixed, case, italic, max
+  lines), one command `Command::TextTypography` (MCP `text_typography`), field-level, checked ranges. App: the rich
+  text layout takes a `Typesetting` on the look (`richtext/look.rs`, `layout.rs`: faces, line height, letter spacing,
+  paragraph spacing, alignment and justify per line, max rows with "…", case drawn without touching the source);
+  `canvas/cards/text.rs` resizing modes and vertical alignment; resizing a wrapping label sets its box
+  (`canvas/drag.rs`). Fonts: `design/typefaces.rs` resolves a label's family through the font cards' library and
+  budget (installed families get an id of their own), `design/font_picker.rs` is G-05 (search, "In this file" in
+  their faces, "All fonts" virtualised). SVG export writes anchor, letter spacing, italic, line height, paragraph
+  spacing, case, max lines and vertical offset.
+- **Auto layout (F) and constraints (B12.1).** `fc-core/src/auto_layout.rs` + `auto_layout/` (`arrange.rs` pure
+  layout, `reflow.rs` run after every board command next to `Contents::follow`, `command.rs`): `Frame::layout` and
+  `Frame::children` (per-child sizing, min/max, absolute, constraints; with auto layout on, the keys are the members,
+  so an overflowing child stays a child). Commands `layout_set`, `layout_remove`, `layout_child`, `layout_wrap`
+  (Shift+A: wraps a selection, guesses direction and gap, reorders layers along the flow). Nested frames hug inside
+  out and fill outside in; hidden children take no room. Constraints left/right/both/centre/scale apply when a frame
+  without auto layout is resized, so resizing a frame from its left edge now moves left-pinned content with it
+  (Figma's rule; `kinds/frame.rs` test changed accordingly).
+- **Ruler guides.** `fc-core/src/ruler_guides.rs` in `BoardSettings::guides`, `ruler_guide_add/move/remove`.
+- **App.** Properties panel split (`inspector/design.rs` + `design/text.rs`, `design/layout.rs`): Text section, Auto
+  layout section (direction, 3 × 3 box, gap, distribution, padding, row gap), Hug/Fixed under W/H, a child's
+  Fixed/Hug/Fill, min/max, Ignore auto layout, or its constraints. `design/overlay.rs`: G-04 padding and gap bands with
+  values and "Hug × Fixed", Alt measurements (G-12), pixel grid from 600 %. `design/rulers.rs`: rulers with the
+  selection span, drag guides out, move, drag back to delete. `design/flyouts.rs`: G-13 groups on the Design bar
+  (Move, Frame, Shapes with Image or video, Pen, Text), Ctrl+Shift+K. `design/assets.rs`: Assets tab (colours, fonts,
+  images; click applies, drag places). One hook in `canvas/mod.rs` (`design::canvas_layer`), Design bindings in
+  `shortcuts.rs`, tabs in `design/layers.rs`.
+- MCP: 8 new tools (208), `fc-mcp/tests/layout_tools.rs`; inventory in the mcp-parity skill. `docs/design-gap.md`: 33
+  rows moved (A6.8, A6.9, A7.1, B12.1, E2–E7, F1–F12), summary table recounted from the rows; M10 59 %.
+- Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (no warnings), `cargo test --workspace
+  --no-fail-fast` all green. App run on `/tmp/fc-dl` seeded over MCP offline (Noto Serif bold title centred, an
+  upper-case label cut at two lines, a three-card auto layout row with a fill child, two guides): window-only
+  screenshots show the fonts, case and ellipsis, the G-04 bands and labels, rulers with guides and the selection span,
+  the tool groups and the Text and Layout sections. Not verified by hand: clicks and drags (font picker, flyout
+  menus, guide drags, Assets drag and drop, Shift+A from the keyboard), the light theme, release-build timings.
 
 ## 2026-11-26 · M1 finished: load check, image bank, web video player (agent m1, branch `feat/m1`)
 - **Load check (spec 1.8).** Throwaway project `/tmp/fcl` seeded with fc-mcp offline (`media_import`, `item_create`):

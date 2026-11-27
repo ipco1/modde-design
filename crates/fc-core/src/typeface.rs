@@ -1,7 +1,9 @@
 //! The font family and weight of a text label (Design properties panel, E3). Stored on the item as
-//! `Item::typeface`, set through `item_style` (`font_family`, `font_weight`).
+//! `Item::typeface`, set through `item_style` (`font_family`, `font_weight`). The rest of how the label sets its
+//! text (line height, spacing, alignment, resizing, case) is [`Typography`], set with `text_typography`.
 
 use crate::command::CommandError;
+pub use crate::typography::Typography;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -13,7 +15,7 @@ pub const DEFAULT_WEIGHT: u16 = 600;
 /// Longest family name accepted (characters). Real family names stay far below.
 pub const MAX_FAMILY_CHARS: usize = 128;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Typeface {
     /// Font family name, such as "Inter". `None`: the app font.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -21,11 +23,14 @@ pub struct Typeface {
     /// 100–900, as in CSS.
     #[serde(default = "default_weight")]
     pub weight: u16,
+    /// Line height, spacing, alignment, resizing, case, italics and truncation (`text_typography`).
+    #[serde(default, skip_serializing_if = "Typography::is_default")]
+    pub typography: Typography,
 }
 
 impl Default for Typeface {
     fn default() -> Self {
-        Typeface { family: None, weight: DEFAULT_WEIGHT }
+        Typeface { family: None, weight: DEFAULT_WEIGHT, typography: Typography::default() }
     }
 }
 

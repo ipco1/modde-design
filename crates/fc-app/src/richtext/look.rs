@@ -12,6 +12,7 @@ use fc_core::richtext::inline::{Run, RunRole};
 use fc_core::richtext::lines::LineKind;
 use fc_core::color::palette::{self, Theme};
 use fc_core::richtext::{CalloutTone, HeadingLevel, TextSize};
+use fc_core::typography::{TextAlign, TextCase};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
@@ -66,6 +67,47 @@ pub struct RichLook {
     /// The project's colours, which `project-<id>` text colours and highlights resolve against. Shared, so a look
     /// is cheap to clone for every card.
     pub project_colors: Arc<[ProjectColor]>,
+    /// A Design text label's settings (font, spacing, alignment, case, truncation). `None` everywhere else.
+    pub typesetting: Option<Typesetting>,
+}
+
+/// The egui families a label's text draws with: its family at its weight, and the bolder face for bold spans.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct FontFaces {
+    pub regular: FontFamily,
+    pub bold: FontFamily,
+}
+
+/// How a Design text label sets its text (`fc_core::typography`), in the terms the layout uses.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Typesetting {
+    /// The label's own faces; `None` draws the app font at the look's weight.
+    pub faces: Option<FontFaces>,
+    /// Line height as a multiple of the font size; `None` keeps the block style's.
+    pub line_height: Option<f32>,
+    /// Extra room between letters as a multiple of the font size.
+    pub letter_spacing: f32,
+    /// Extra room above every paragraph but the first (world units).
+    pub paragraph_spacing: f32,
+    pub align: TextAlign,
+    pub case: TextCase,
+    /// Slant the glyphs (egui's synthetic italic; the families above are upright faces).
+    pub is_italic: bool,
+    /// Keep at most this many rows on the card, the last ending in "…".
+    pub max_lines: Option<u32>,
+}
+
+impl Hash for Typesetting {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.faces.hash(state);
+        self.line_height.map(f32::to_bits).hash(state);
+        self.letter_spacing.to_bits().hash(state);
+        self.paragraph_spacing.to_bits().hash(state);
+        self.align.hash(state);
+        self.case.hash(state);
+        self.is_italic.hash(state);
+        self.max_lines.hash(state);
+    }
 }
 
 impl Default for RichLook {
@@ -79,6 +121,7 @@ impl Default for RichLook {
             theme: content_theme(),
             shows_hashtags: false,
             project_colors: Arc::from(Vec::new()),
+            typesetting: None,
         }
     }
 }
@@ -95,6 +138,7 @@ impl Hash for RichLook {
             color.id.0.hash(state);
             color.value.hash(state);
         }
+        self.typesetting.hash(state);
     }
 }
 
@@ -232,13 +276,34 @@ impl FormatContext<'_> {
         self.look.world(reference) * self.scale
     }
 
-    /// The line's plain format (also used for revealed markers, in a muted colour).
+    /// The line's plain format (also used for revealed markers, in a muted colour). A Design label's own font,
+    /// line height and letter spacing apply here, so every run of the line gets them.
     pub fn base(&self) -> TextFormat {
-        TextFormat {
-            font_id: font(self.metrics.weight, self.points(self.metrics.size)),
+        let size = self.points(self.metrics.size);
+        let mut format = TextFormat {
+            font_id: font(self.metrics.weight, size),
             color: self.metrics.color,
             line_height: Some(self.points(self.metrics.line_height)),
             ..Default::default()
+        };
+        let Some(typesetting) = &self.look.typesetting else { return format };
+        if let Some(faces) = typesetting.faces.as_ref().filter(|_| self.metrics.weight != Weight::Mono) {
+            format.font_id = FontId::new(size, faces.regular.clone());
+        }
+        if let Some(line_height) = typesetting.line_height {
+            format.line_height = Some(size * line_height);
+        }
+        format.extra_letter_spacing = size * typesetting.letter_spacing;
+        format.italics = typesetting.is_italic;
+        format
+    }
+
+    /// The line height a row starts with (layout points): the label's own when it sets one.
+    pub fn row_height(&self) -> f32 {
+        let size = self.points(self.metrics.size);
+        match self.look.typesetting.as_ref().and_then(|typesetting| typesetting.line_height) {
+            Some(line_height) => size * line_height,
+            None => self.points(self.metrics.line_height),
         }
     }
 
@@ -278,9 +343,13 @@ pub fn run_format(context: &FormatContext, run: &Run) -> TextFormat {
         format.color = theme::accent();
     }
     if style.is_bold && context.metrics.weight != Weight::Mono && run.role != RunRole::Code {
-        format.font_id = theme::semibold(format.font_id.size);
+        let faces = look.typesetting.as_ref().and_then(|typesetting| typesetting.faces.as_ref());
+        format.font_id = match faces {
+            Some(faces) => FontId::new(format.font_id.size, faces.bold.clone()),
+            None => theme::semibold(format.font_id.size),
+        };
     }
-    format.italics = style.is_italic;
+    format.italics |= style.is_italic;
     if let Some(fill) = highlight {
         format.background = fill;
     }

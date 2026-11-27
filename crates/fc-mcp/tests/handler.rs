@@ -87,6 +87,8 @@ const ALL_TOOLS: &[&str] = &[
     "free_wall_create", "free_wall_collapse", "free_wall_update", "free_wall_theme", "zone_move",
     "present", "board_export", "project_export", "project_import", "board_card_remove", "board_copy_items",
     "prefs_set",
+    "text_typography", "layout_set", "layout_remove", "layout_child", "layout_wrap",
+    "ruler_guide_add", "ruler_guide_move", "ruler_guide_remove",
 ];
 
 struct T {
