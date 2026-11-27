@@ -500,7 +500,8 @@ fn scroll_to_renaming_row(ui: &mut Ui, renaming: Option<BoardId>, rows: &[Row], 
     let rows_away = index as f32 - range.start as f32;
     let top = ui.cursor().top() + rows_away * ROW_HEIGHT;
     let target = Rect::from_min_size(pos2(ui.cursor().left(), top), vec2(1.0, ROW_HEIGHT));
-    ui.scroll_to_rect(target, Some(egui::Align::Center));
+    // A jump, not the scroll animation: the name field must have the keyboard before the user types.
+    ui.scroll_to_rect_animation(target, Some(egui::Align::Center), egui::style::ScrollAnimation::none());
 }
 
 /// Works the visible rows out again when something they show changed.
@@ -829,6 +830,29 @@ mod tests {
         h.key(Key::F2);
         assert_eq!(h.app.projects_ui.tab, PanelTab::Boards);
         assert_eq!(h.app.projects_ui.renaming, Some(h.app.current));
+    }
+
+    #[test]
+    fn a_new_board_at_the_bottom_of_a_long_tree_scrolls_into_view_and_takes_the_name_field_focus() {
+        let mut h = Harness::new();
+        let project = h.app.current;
+        // More rows than the 800 px panel shows (28 px each).
+        for index in 0..60 {
+            let name = format!("Board {index}");
+            let kind = BoardKind::Board;
+            let create = command::BoardCreate { parent: project, name, kind, at: None, wall: None, index: None };
+            h.app.dispatch(Command::BoardCreate(create)).unwrap();
+        }
+        h.app.projects_ui.expanded.insert(project);
+        h.step(vec![]);
+        add_child(&mut h.app, project, BoardKind::Board);
+        let renaming = h.app.projects_ui.renaming.expect("the new board is being renamed");
+        // Within three frames: the scroll jumps to the row, the row is drawn and its field takes the focus.
+        for _ in 0..3 {
+            h.step(vec![]);
+        }
+        let field = Id::unique(("fc-board-rename", renaming));
+        assert!(h.ctx.memory(|memory| memory.has_focus(field)), "the name field has the keyboard");
     }
 
     #[test]
