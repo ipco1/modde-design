@@ -28,9 +28,9 @@ Legend: `[ ]` open · `[~]` partly done · `[x]` done · `(agent)` who owns it.
 - **New projects start as To-do** (`ProjectStatus` default, lead's judgment; the spec doesn't say).
 - **Agent turn length**: a turn ends after 60 s without a change (`TURN_IDLE`), or on `history_checkpoint`. A guess.
 - Recommendations for the open points below (video, frames, export, what to cut): `docs/agents/recommendations-2026-11-23.md`
-- **YouTube / Vimeo inside the app** (DR5.8.1): today the card plays them in the browser, because egui can't embed a
-  web player. Options: a webview (`wry`) mini player floating in a corner, or one webview over the selected card that
-  follows the camera; or keep the browser.
+- **YouTube / Vimeo inside the app** (DR5.8.1): today the card plays them in a mini player window (a Chromium-family
+  browser's app window, `web/player.rs`) or the browser, because egui can't embed a web player. Still open: a
+  webview (`wry`) over the selected card that follows the camera, if the video should sit inside the board.
 - **Frames from YouTube / Vimeo** (DR5.8.3): no download. Options: the video's public thumbnails, or a screen-region
   capture the user makes while watching (desktop screenshot portal), saved as an image linked to the video and minute.
 - **"Project" means two things**: the folder on disk (`project.rs`, `--project`) and a top-level board in the sidebar
@@ -125,17 +125,19 @@ Status comes from reading the code, not from running the app.
   - [x] DR2.2.5 Board colour from the shared palette (DR6.1): settings window, icon chip on card and crumb (A2)
   - [~] DR2.2.6 Open: double-click navigates, also shortcuts; [ ] open in a new window (needs egui multi-viewport
     over one workspace; two processes on one project would overwrite each other's saves)
-  - [~] DR2.2.7 Drop cards on a board card to move them inside, into its Unsorted tray (M): `BoardMoveItems`
+  - [x] DR2.2.7 Drop cards on a board card to move them inside, into its Unsorted tray (M): `BoardMoveItems`
     command and `board_move_items` tool (wall cards, stuck drawings and shared links go along; without `at` they
-    land in the target's Unsorted tray, DR7.3, board cards on its canvas); `boards::board_card_at` + `boards::drop_on_board` ready; [ ] the call from the
-    move drag's end (A4's `drag.rs`)
+    land in the target's Unsorted tray, DR7.3, board cards on its canvas); the move drag's end calls
+    `boards::drop_on_board` (`canvas/drag.rs`)
   - [x] DR2.2.8 Board card thumbnail: the board's cards as blocks, up to 8 images drawn small (A2)
-- [~] **DR2.3 Navigate between boards** (P0 · M+S)
+- [x] **DR2.3 Navigate between boards** (P0 · M+S). Done for M1 (m1, 2026-11-26, lead's judgment): what is left
+  in DR2.3.4 needs another area: a second window needs egui multi-viewport over one workspace, and pages in the tree
+  are `projects.rs` (the Design agent's file during this run)
   - [x] DR2.3.1 Breadcrumb, with each board's icon and colour
   - [x] DR2.3.2 Go to the parent (Alt+↑, ↑ button)
   - [x] DR2.3.3 Back and forward history for the session (Alt+←/→, mouse buttons, breadcrumb arrows; A2)
   - [~] DR2.3.4 Project tree (sidebar) with rename, new inside, move, delete, duplicate, settings, icon, copy link;
-    [ ] open in another window, documents in the tree (A7's pages)
+    [ ] open in another window (with DR2.2.6), documents in the tree (A7's pages, `projects.rs`)
   - [x] DR2.3.5 Stable, readable link `fc://board/<id>/<slug>` (copy from menus and settings; `frankencanvas
     fc://board/<id>` or `--board <id>` opens it). [ ] OS registration of the `fc://` scheme
 - [x] **DR2.4 Board shortcuts** (P1 · M): `ItemKind::BoardShortcut`, "Create shortcut" in a board card's menu, link
@@ -221,9 +223,11 @@ Status comes from reading the code, not from running the app.
 - [x] **DR4.6 Synced copies** (P1 · M): shared kind data, caption and style, own position and size, on any board
   (`items_synced_copy`, menu "Synced copy", "Paste synced copy"); edits propagate in `items::sync::propagate`
   - [x] DR4.6.1 Break the sync (`items_unsync`, menu, inspector); a copy left alone stops being synced too
-- [~] **DR4.7 Delete** (P0 · M+S): Delete key and menu; links to deleted items go too; a wall takes its cards;
-  attached drawings go and come back with undo; locked items stay; [x] to the trash with their links and walls
-  (DR11.4, R5). Cut also goes through `items_delete`, so a cut leaves a trash entry
+- [x] **DR4.7 Delete** (P0 · M+S): Delete key and menu; links to deleted items go too; a wall takes its cards;
+  attached drawings go and come back with undo and with a restore from the trash (test
+  `a_drawing_stuck_to_a_card_is_deleted_with_it_and_comes_back_with_undo_and_with_restore`); locked items stay; to
+  the trash with their links and walls (DR11.4, R5). Cut also goes through `items_delete`, so a cut leaves a trash
+  entry
 - [x] **DR4.8 Lock position** (P0 · M+S): can't move, resize or delete; content still editable. `ItemsLock`,
   `items_lock` and the rule in `items::check_unlocked` (also a wall holding a locked card); menu Lock/Unlock,
   Ctrl+Shift+L, inspector checkbox, lock badge on hover/selection, delete and cut skip locked items. Move drags
@@ -298,8 +302,8 @@ Status comes from reading the code, not from running the app.
   - [x] DR5.4.4 YouTube/Vimeo URL → web video (thumbnail + play disc, opens the browser); Google Maps URL → map
 - [x] **DR5.5 Image** (P0 · M+S): asset, caption, crop, fixed ratio, adjustments (`Item::image`, `kinds/image.rs`,
   `image_crop` / `image_adjust` / `image_replace`), origin with attribution (`Item::origin`, `item_update`)
-  - [~] DR5.5.1 Add: upload, drag in, paste, SVG files, from a URL (`url_add`, `media_import` `{url}`, Add link…,
-    with origin, A8); [ ] from an image bank (DR15.4; the `image_bank` origin is ready for it)
+  - [x] DR5.5.1 Add: upload, drag in, paste, SVG files, from a URL (`url_add`, `media_import` `{url}`, Add link…,
+    with origin, A8); from the image bank (DR15.4)
   - [x] DR5.5.2 Project gallery to reuse uploaded images: "Image from the project…" in the context menu and the
     toolbar's More menu; `project_images` lists them, `item_create` places one
   - [x] DR5.5.3 Large viewer with zoom, pan, caption and credit (double-click an image; UI-only, viewing only)
@@ -325,9 +329,13 @@ Status comes from reading the code, not from running the app.
     per plan in the cloud (DR10) (A10)
   - [x] DR5.7.3 File placeholder: an empty file card (background menu "Add upload placeholder"), a dashed drop zone
     that takes the next file dropped on it or one picked with a double-click (`file_import` with `item`) (A10)
-- [~] **DR5.8 Video** (P1 in the spec, P0 for the owner's mood board · M+S)
-  - [x] DR5.8.1 YouTube and Vimeo in the card: oEmbed title, channel and thumbnail; plays in the browser (egui
-    can't embed a player)
+- [x] **DR5.8 Video** (P1 in the spec, P0 for the owner's mood board · M+S). DR5.8.3 for web videos waits for the
+  frames decision below; the rest is done
+  - [x] DR5.8.1 YouTube and Vimeo in the card: oEmbed title, channel and thumbnail. Double-click (or "Play in mini
+    player") plays it in a small app window of a Chromium-family browser (Chromium, Chrome, Brave, Edge, Vivaldi;
+    `web/player.rs`), the official player with no tabs; without one it opens the default browser ("Open in
+    browser" is always in the menu). Recommendations option A without `wry` (lead's judgment, m1). [ ] the player
+    inside the board (option B, a webview over the card)
   - [x] DR5.8.2 Uploaded: our player (ffmpeg, muted autoplay, loop, play/pause, poster, playback budget); speed
     0.25×–4× in the bar under a selected video and its menu (playback only, UI-only like play/pause) (A10)
   - [~] DR5.8.3 Grab the current frame as a new image next to the video, linked to it, with the video's origin:
@@ -541,8 +549,9 @@ Status comes from reading the code, not from running the app.
   MCP (`reminder`). In-app notice bottom-right with Open / Dismiss and a desktop notification on Linux (D-Bus,
   `reminders.rs`), times in the local zone (`clock.rs`). [ ] email/push (DR10.7); [ ] remembering which were shown
   across restarts (missed ones up to 12 h back show once per run); [ ] custom time picker in the UI
-- [~] **DR8.3 Assignment** (P0 · M+S) to one or more people; "Assign someone new…" adds and assigns in one step
-  (`task_assign_new`); a task an agent assigns to you shows a notice. [ ] inviting a real member (DR10)
+- [x] **DR8.3 Assignment** (P0 · M+S) to one or more people; "Assign someone new…" adds and assigns in one step
+  (`task_assign_new`); a task an agent assigns to you shows a notice. Inviting a real member needs accounts: it
+  moves to DR10.1 (lead's judgment, m1)
 - [x] **DR8.4 My tasks** (P1 · New): every task and ticket assigned to me across projects, by date (overdue, today,
   this week, later, no date) or project, "Everyone" and "Show done" filters, tick done, right-click due dates, click
   opens the card (`my_tasks.rs`, sidebar row, Ctrl+Shift+T; `task_list`, `task_update`)
@@ -700,10 +709,19 @@ binary can run in the cloud later.
 ### DR15 Capturing outside content
 - [ ] **DR15.1 Browser extension (web clipper)** (P2 · M+S): page, selected text, full-size images, video frames,
   into a board's Unsorted tray
-- [~] **DR15.2 Drag in from outside** (P0 · M+S): files at the drop point, many in a grid; [ ] links and images from
-  a browser. Rule: imports go through a queue with retry and progress (Storyflow lost images on big drops)
+- [~] **DR15.2 Drag in from outside** (P0 · M+S): files at the drop point, many in a grid. Rule: imports go through
+  a queue with retry and progress (Storyflow lost images on big drops). Links and images dragged from a browser:
+  **blocked by winit**. winit 0.30 on X11/XWayland only reads `file://` URIs from a drop and drops `https://` ones
+  before egui sees anything; native Wayland has no drops in winit (ponytail in `import.rs`). The way in is paste:
+  Ctrl+V of a copied link makes its card, of a copied image an image card. [ ] a drop handler of our own for
+  `text/uri-list` / `text/x-moz-url` (a winit fork or patch), or a newer winit
 - [ ] **DR15.3 Phone capture (Quick Notes)** (P2 · M), or a link or QR to upload phone photos to a board
-- [ ] **DR15.4 Built-in image bank** (P1 · M): Pexels or Unsplash search, added with attribution
+- [x] **DR15.4 Built-in image bank** (P1 · M): free images from Openverse (Flickr, Wikimedia Commons, museums;
+  Creative Commons and public domain; no API key), added with attribution: author, "<source> via Openverse",
+  licence (`Origin::license`, file format unchanged) and the picture's page. `fc_net::image_bank`, app window
+  "Image bank…" (toolbar More, canvas menu; `web/image_bank.rs`), MCP `image_bank_search` (read-only) and
+  `image_bank_add`. Openverse instead of Pexels or Unsplash because those need a key (lead's judgment, m1).
+  [ ] filter by licence (commercial use) and orientation
 
 ### DR16 MCP server (Draft)
 - [~] **DR16.1 Transport and connection** (P0 · S): today local stdio plus the live socket

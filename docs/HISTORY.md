@@ -2,6 +2,54 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-26 · M1 finished: load check, image bank, web video player (agent m1, branch `feat/m1`)
+- **Load check (spec 1.8).** Throwaway project `/tmp/fcl` seeded with fc-mcp offline (`media_import`, `item_create`):
+  110 JPEG images (1600×1000), 40 GIFs (320×240, 3 s), 25 H.264 videos (1280×720, 8 s), all ffmpeg `testsrc` with a
+  different `hue` each, plus 300 notes: 475 items on one board. New ignored bench
+  `canvas::bench::loaded_project_frame_time` (`FC_BENCH_PROJECT=/tmp/fcl cargo test -p fc-app canvas::bench::loaded
+  -- --ignored --nocapture`): opens the folder, lets the media workers settle 6 s per scenario, then times 120 paced
+  frames of `canvas::show` + `media.end_frame()` in a 1600×1000 window. Dev build (our crates unoptimised):
+
+  | Scenario | avg | p95 | worst |
+  |:--|--:|--:|--:|
+  | 475 items, everything on screen (zoom 0.10) | 2.2 ms | 3.0 ms | 9.4 ms |
+  | Everything selected, everything on screen | 3.6 ms | 4.8 ms | 7.7 ms |
+  | Everything selected, zoomed in on the videos (100 %) | 1.7 ms | 2.2 ms | 4.2 ms |
+  | Nothing selected, zoomed in on the images (100 %) | 0.41 ms | 0.53 ms | 0.80 ms |
+  | First frame after opening (fit, index, fonts) | 51 ms | | |
+
+  With every video selected, 6 play (`MAX_PLAYING`), the rest show posters: the owner's "select all videos" bug
+  stays fixed. Existing benches, same build: `heavy_board_frame_time` 1 380 items all on screen 3.4 ms avg / 5.0 ms
+  worst, zoomed in 0.1 ms; `rich_bench` 300 rich notes 0.18 ms at 100 %, 0.68 ms at 50 %. No hot spot over a few
+  ms, so nothing was changed. Not measured: GPU texture upload and VRAM (the bench has no renderer), RAM, release
+  build, panning by hand.
+- **DR15.4 image bank.** `fc-net/src/image_bank.rs`: Openverse search (no API key; 20 per page, pages 1–12, mature
+  off), one image by id, thumbnail, download with the credit. `Origin` gets `license` (serde default, so files stay
+  at version 4) and the credit line reads "Author · Flickr via Openverse · CC BY 2.0". MCP `image_bank_search`
+  (read-only) and `image_bank_add` (`tools/image_bank.rs`): re-reads the credit from Openverse by id, downloads, then
+  `item_create` + `item_update` origin, like `url_add`. App: "Image bank…" in the toolbar's More menu and the canvas
+  menu (`canvas/cards/media.rs` `ADD`), a floating window (`web/image_bank.rs`) with search, a 4-column grid of
+  thumbnails (decoded on the web worker at ≤256 px), pager, click to add a step apart. Openverse instead of Pexels or
+  Unsplash because those need a key (lead's judgment).
+- **DR5.8.1 web video player.** `web/player.rs`: double-click on a YouTube or Vimeo card (or "Play in mini player"
+  in its menu) opens a 640×400 app window (`--app=`) of the first Chromium-family browser on `PATH`, with YouTube's
+  watch page or Vimeo's player (`WebEmbed::player_url`); without one, the default browser as before. "Open in
+  browser" stays in the menu. No new dependency; yt-dlp was not used (downloads from YouTube aren't allowed, see the
+  recommendations doc).
+- **DR15.2.** Browser drops are impossible with winit 0.30: on X11/XWayland it reads only `file://` URIs from
+  `text/uri-list` and drops the event otherwise; on Wayland it has no drops. Documented with a ponytail in
+  `import.rs`; pasting a link or an image keeps working.
+- **DR4.7, DR2.3, DR8.3, DR2.2.7.** DR4.7: test that a drawing stuck to a deleted card goes with it and comes back
+  with undo and with a trash restore. DR2.2.7 was already wired in `drag.rs` (TODO was stale). DR2.3 and DR8.3
+  ticked for M1: what is left needs multi-viewport, `projects.rs` (Design agent's file) or accounts (DR10).
+- Docs: TODO, MILESTONES (M1 99 %, M6–M8 recounted), spec tasks 1.6 and 1.8, mcp-parity inventory.
+- Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (no warnings), `cargo test --workspace
+  --no-fail-fast` 1 246 passed, 1 failed (the known `migrate::tests::the_version_1_sample_project_loads_with_every_item_and_link`).
+  Ignored network tests run by hand and passed: real Openverse search, thumbnail and download (fc-net), real
+  `image_bank_search` + `image_bank_add` over MCP. The app starts on a fresh project.
+  Not verified: the image bank window and the mini player by eye or by hand (the app opened on another workspace,
+  and agents can't drive the pointer); the More flyout with one more tile.
+
 ## 2026-11-23 · Interface kit applied to the app (light and dark)
 - Source: `kiroween thing.pen` (Sebastian's kit). Brief `docs/agents/ui-kit-run.md`, status
   `docs/agents/ui-kit-status.md`, agent reports `docs/agents/history/ui-*.md`, reviews

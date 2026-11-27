@@ -13,11 +13,11 @@ Ticked tasks were built before this spec was written (2026-11-23); see `docs/HIS
     - _Requirements: 1.4_
   - [x] 1.5 Masonry layout
     - _Requirements: 1.5_
-  - [~] 1.6 Labels, file, to-do, captions, heading, lock, copy/paste (assignment DR8.3 still partial)
+  - [x] 1.6 Labels, file, to-do, captions, heading, lock, copy/paste, assignment (inviting a real member is DR10)
     - _Requirements: 1.6_
   - [x] 1.7 Board card summary and thumbnail
     - _Requirements: 1.7_
-  - [ ] 1.8 Load check at the target size; record frame times in `docs/HISTORY.md`
+  - [x] 1.8 Load check at the target size; record frame times in `docs/HISTORY.md`
     - _Requirements: 1.2_
 
 - [x] 2. Operation log
