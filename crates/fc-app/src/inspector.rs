@@ -1,25 +1,56 @@
-//! Right-hand inspector: content, style, transform (+ keyframe toggles), the item's common fields (lock, synced
-//! copy, caption), its actions and who made it.
+//! The right panel (`RightPanel/Draft` in the interface kit). What it shows follows the selection:
 //!
-//! MCP parity: widgets never bind to model fields. Each widget edits a local copy of the
-//! current value (read fresh every frame) and, when it changes, the panel emits the matching
-//! `fc_core::Command` through `app.dispatch`. `apply` is synchronous, so the next frame reads
-//! back what the user typed; undo steps are still only committed when the user is at rest.
+//! - nothing selected: the open board (`board.rs`, D-02): background, grid, view;
+//! - one item: the item (`item.rs`, D-03): its card's content, labels, reactions, organise, style, position and
+//!   size, its common fields and who made it;
+//! - several items: the selection (`selection.rs`, D-04): align and distribute, layouts, connect, group;
+//! - a line: the line's own panel (`canvas::link_inspector`).
 //!
-//! The item panel is a list of sections, one function each, that push their commands into one list applied at the
-//! end of the frame. The Content section, and whether Style shows a text colour and Transform shows W and H, come
-//! from the item's card (`canvas::cards`), so a new item kind brings its own inspector content in its card file.
+//! MCP parity: widgets never bind to model fields. Each widget edits a local copy of the current value (read fresh
+//! every frame) and, when it changes, the panel emits the matching `fc_core::Command` through `app.dispatch`.
+//! `apply` is synchronous, so the next frame reads back what the user typed; undo steps are still only committed
+//! when the user is at rest. Open popovers, collapsed sections and the layout spacing are view state (egui memory).
+//!
+//! Every panel is a header (title, subtitle, a "…" menu) and sections separated by hairlines, built with the
+//! helpers below so they all have the kit's 16 px inset and 32 px section headers.
+
+mod board;
+mod item;
+mod organise;
+mod selection;
 
 use crate::app::FrankApp;
-use crate::canvas::{self, cards};
-use crate::clipboard;
+use crate::canvas;
+use crate::icons::{self, Icon};
 use crate::theme;
-use eframe::egui::{self, RichText};
+use crate::widgets::{self, IconButtonSize};
+use eframe::egui::{self, Align, Layout, Margin, RectAlign, RichText, Sense, Vec2, pos2, vec2};
 use fc_core::author::{Author, unix_ms_now};
-use fc_core::command::{self, Order};
-use fc_core::items::{ItemsCommand, ItemsLock};
 use fc_core::ids::PersonId;
-use fc_core::{BoardId, Command, Id, Item, ItemKind, Prop, Rgba, v2};
+use fc_core::{Item, Rgba};
+
+/// Space between widgets in the panel (4 px grid).
+const ITEM_SPACING: Vec2 = vec2(8.0, 4.0);
+/// Padding of the panel header, top and bottom.
+const HEADER_PADDING_Y: i8 = 8;
+/// Space under a section's content, above its hairline.
+const SECTION_PADDING_BOTTOM: i8 = 12;
+/// Gap between a title and its subtitle in the header.
+const SUBTITLE_GAP: f32 = 2.0;
+/// Gap between the header's icon buttons.
+const HEADER_ACTION_GAP: f32 = 4.0;
+/// Room the header keeps on the right for its icon buttons: two small buttons and their gap.
+const HEADER_ACTIONS_WIDTH: f32 = 2.0 * theme::ICON_BUTTON_SIZE + HEADER_ACTION_GAP;
+/// Size of a colour chip in a colour field (`ColorChip`).
+const COLOR_CHIP_SIDE: f32 = 16.0;
+/// Inner padding of a colour field, left.
+const COLOR_FIELD_PADDING: f32 = 4.0;
+/// Gap between the chip and the text in a colour field.
+const COLOR_FIELD_GAP: f32 = 8.0;
+/// Width of the panel's popovers (label picker, reactions, colour picker).
+const POPOVER_WIDTH: f32 = 232.0;
+/// Size of the caret in front of a collapsible section's title.
+const CARET_SIDE: f32 = 12.0;
 
 const MS_PER_MINUTE: u64 = 60_000;
 const MS_PER_HOUR: u64 = 60 * MS_PER_MINUTE;
@@ -30,262 +61,224 @@ const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Au
 
 pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        ui.add_space(6.0);
+        ui.spacing_mut().item_spacing = ITEM_SPACING;
         if let Some(link) = app.sel.link {
-            canvas::link_inspector(app, ui, link);
+            link_panel(app, ui, link);
         } else if let Some(id) = app.sel.single() {
-            item_panel(app, ui, id);
+            item::panel(app, ui, id);
         } else if !app.sel.items.is_empty() {
-            selection_panel(app, ui);
+            selection::panel(app, ui);
         } else {
-            board_panel(app, ui);
+            board::panel(app, ui);
         }
     });
 }
 
-fn board_panel(app: &mut FrankApp, ui: &mut egui::Ui) {
-    ui.heading("Board");
-    ui.label(RichText::new(format!(
-        "{} items · {} links · {} animated tracks",
-        app.doc.items.len(),
-        app.doc.links.len(),
-        app.doc.timeline.tracks.len()
-    ))
-    .color(theme::text_secondary()));
-    ui.add_space(8.0);
-    ui.label(RichText::new("How the pieces fit").strong());
-    for (who, what) in [
-        ("Milanote", "Notes (N): double-click the canvas, type, drag around."),
-        ("Storyflow", "Scenes (S) + Connect (C). Drop a link on empty space to branch. ▶ Play story."),
-        ("Pen", "Rectangle (R), Ellipse (O), Pen (P), Text (T). Resize and rotate with handles."),
-        ("Motion", "Toggle ◆ next to a property, or turn on ⏺ Record and move things at different times."),
-    ] {
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(who).color(theme::warning()).strong());
-            ui.label(what);
-        });
-    }
-    ui.add_space(8.0);
-    ui.label(RichText::new("Shortcuts").strong());
-    ui.label(
-        "Space play/pause · Home rewind · F fit · Del delete\nCtrl+D duplicate · Ctrl+Z/Ctrl+Shift+Z undo/redo\nCtrl+S save · Ctrl+O open · Middle-drag pan · Ctrl+scroll zoom",
-    );
-    ui.label(
-        "Ctrl+C/X/V copy, cut, paste · Ctrl+Alt+V paste style\nCtrl+Shift+L lock · Ctrl+Shift+↑/↓ bring forward, send backward",
-    );
+/// A selected line: the links module draws its fields inside the panel's inset.
+fn link_panel(app: &mut FrankApp, ui: &mut egui::Ui, link: fc_core::Id) {
+    header(ui, "Line", "Connects two items", |_| {});
+    section(ui, "Line", |ui| canvas::link_inspector(app, ui, link));
 }
 
-/// Several items selected: the actions that apply to all of them.
-fn selection_panel(app: &mut FrankApp, ui: &mut egui::Ui) {
-    ui.heading(format!("{} items", app.sel.items.len()));
-    let is_all_locked = app.sel.items.iter().all(|id| clipboard::is_locked(app, *id));
-    ui.horizontal(|ui| {
-        if ui.button("Duplicate").clicked() {
-            clipboard::duplicate_selection(app);
-        }
-        if ui.button(if is_all_locked { "Unlock" } else { "Lock" }).clicked() {
-            clipboard::toggle_lock(app);
-        }
-        if ui.button(RichText::new("Delete").color(theme::danger())).clicked() {
-            clipboard::delete_selection(app);
-        }
-    });
+// ---------------------------------------------------------------------------------------------------------------
+// Layout helpers
+// ---------------------------------------------------------------------------------------------------------------
+
+/// The panel header: a semibold title, a secondary subtitle, and a "…" button whose menu `menu` fills. Long texts
+/// end in "…" instead of wrapping.
+fn header(ui: &mut egui::Ui, title: &str, subtitle: &str, menu: impl FnOnce(&mut egui::Ui)) {
+    header_with_actions(ui, title, subtitle, |_| {}, menu);
 }
 
-fn style(board: BoardId, item: Id) -> command::ItemStyle {
-    command::ItemStyle { board, item, ..Default::default() }
-}
-
-fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
-    // A copy of the item as it is now: widgets edit locals and emit commands, never the model.
-    let Some(item) = app.doc.item(id).cloned() else { return };
-    let board = app.current;
-    let mut cmds: Vec<Command> = Vec::new();
-
-    header_section(ui, &item, board, &mut cmds);
-    content_section(app, ui, &item, &mut cmds);
-    style_section(ui, &item, board, &mut cmds);
-    transform_section(app, ui, &item, board, &mut cmds);
-    if let ItemKind::Scene { .. } = item.kind {
-        choices_section(app, ui, &item, board, &mut cmds);
-    }
-    item_fields_section(ui, &item, board, &mut cmds);
-
-    // Apply this frame's edits before the actions so they act on the edited item.
-    for cmd in cmds {
-        canvas::emit(app, cmd);
-    }
-    actions_section(app, ui, &item);
-    authorship_section(app, ui, &item);
-}
-
-/// The kind and the layer name.
-fn header_section(ui: &mut egui::Ui, item: &Item, board: BoardId, cmds: &mut Vec<Command>) {
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(item.kind.label()).color(theme::warning()).strong());
-        let is_board = matches!(item.kind, ItemKind::BoardRef { .. });
-        if let Some(name) = name_field(ui, item.id, &item.name, is_board) {
-            cmds.push(Command::ItemUpdate(command::ItemUpdate { name: Some(name), ..cards::update(board, item.id) }));
-        }
-    });
-    ui.add_space(6.0);
-}
-
-/// What the item's card shows in its Content section.
-fn content_section(app: &mut FrankApp, ui: &mut egui::Ui, item: &Item, cmds: &mut Vec<Command>) {
-    let card = cards::card(&item.kind);
-    egui::CollapsingHeader::new("Content").default_open(true).show(ui, |ui| {
-        card.inspector_with_app(ui, item, app, cmds);
-    });
-}
-
-/// Fill, stroke and, for cards with text, the text colour.
-fn style_section(ui: &mut egui::Ui, item: &Item, board: BoardId, cmds: &mut Vec<Command>) {
-    let id = item.id;
-    let has_text_color = cards::card(&item.kind).has_text_color();
-    egui::CollapsingHeader::new("Style").default_open(true).show(ui, |ui| {
-        let (mut fill, mut stroke, mut width, mut text) =
-            (item.style.fill.0, item.style.stroke.0, item.style.stroke_width, item.style.text_color.0);
-        egui::Grid::new("style").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
-            ui.label("Fill");
-            if ui.color_edit_button_srgba_unmultiplied(&mut fill).changed() {
-                cmds.push(Command::ItemStyle(command::ItemStyle { fill: Some(Rgba(fill)), ..style(board, id) }));
-            }
-            ui.end_row();
-            ui.label("Stroke");
-            ui.horizontal(|ui| {
-                if ui.color_edit_button_srgba_unmultiplied(&mut stroke).changed() {
-                    cmds.push(Command::ItemStyle(command::ItemStyle { stroke: Some(Rgba(stroke)), ..style(board, id) }));
-                }
-                if ui.add(egui::DragValue::new(&mut width).speed(0.2).range(0.0..=40.0)).changed() {
-                    cmds.push(Command::ItemStyle(command::ItemStyle { stroke_width: Some(width), ..style(board, id) }));
+/// [`header`] with more icon buttons left of the "…" (`actions` adds them, right to left).
+fn header_with_actions(
+    ui: &mut egui::Ui,
+    title: &str,
+    subtitle: &str,
+    actions: impl FnOnce(&mut egui::Ui),
+    menu: impl FnOnce(&mut egui::Ui),
+) {
+    let margin = Margin::symmetric(widgets::PANEL_INSET as i8, HEADER_PADDING_Y);
+    egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = HEADER_ACTION_GAP;
+            let buttons_width = HEADER_ACTIONS_WIDTH;
+            let text_width = ui.available_width() - buttons_width - ITEM_SPACING.x;
+            ui.vertical(|ui| {
+                ui.set_width(text_width);
+                ui.spacing_mut().item_spacing.y = SUBTITLE_GAP;
+                let title = RichText::new(title).font(theme::semibold(theme::UI_MD)).color(theme::text_primary());
+                ui.add(egui::Label::new(title).truncate());
+                if !subtitle.is_empty() {
+                    let subtitle = RichText::new(subtitle).font(theme::regular(theme::UI_XS));
+                    ui.add(egui::Label::new(subtitle.color(theme::text_secondary())).truncate());
                 }
             });
-            ui.end_row();
-            if has_text_color {
-                ui.label("Text");
-                if ui.color_edit_button_srgba_unmultiplied(&mut text).changed() {
-                    cmds.push(Command::ItemStyle(command::ItemStyle { text_color: Some(Rgba(text)), ..style(board, id) }));
-                }
-                ui.end_row();
-            }
+            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                let more = widgets::icon_button(ui, Icon::DotsThree, IconButtonSize::Small, false, "More actions");
+                menu_popup(&more, menu);
+                actions(ui);
+            });
         });
     });
+    widgets::separator(ui);
 }
 
-/// Size (when the card allows it) and the animatable properties with their keyframe toggles.
-fn transform_section(app: &FrankApp, ui: &mut egui::Ui, item: &Item, board: BoardId, cmds: &mut Vec<Command>) {
-    let id = item.id;
-    let is_size_editable = cards::card(&item.kind).is_size_editable();
-    egui::CollapsingHeader::new("Transform").default_open(true).show(ui, |ui| {
-        if is_size_editable {
-            let mut size = item.transform.size;
-            ui.horizontal(|ui| {
-                ui.label("W");
-                let w = ui.add(egui::DragValue::new(&mut size.x).speed(1.0).range(4.0..=10_000.0)).changed();
-                ui.label("H");
-                let h = ui.add(egui::DragValue::new(&mut size.y).speed(1.0).range(4.0..=10_000.0)).changed();
-                if w || h {
-                    cmds.push(Command::ItemTransform(command::ItemTransform { board, item: id, size: Some(size), ..Default::default() }));
-                }
-            });
-        }
-        ui.label(RichText::new("◆ = keyframe at playhead").small().color(theme::text_secondary()));
-        egui::Grid::new("transform").num_columns(3).spacing([8.0, 4.0]).show(ui, |ui| {
-            for prop in Prop::ALL {
-                prop_row(app, ui, id, prop, cmds);
-                ui.end_row();
-            }
+/// The kit's menu under `button`, opened by clicking it.
+fn menu_popup(button: &egui::Response, content: impl FnOnce(&mut egui::Ui)) {
+    egui::Popup::menu(button)
+        .frame(widgets::menu_frame())
+        .width(canvas::menu::MENU_WIDTH)
+        .align(RectAlign::BOTTOM_END)
+        .show(|ui| {
+            canvas::menu::setup(ui);
+            content(ui);
         });
-    });
 }
 
-/// A scene's outgoing links as story choices.
-fn choices_section(app: &FrankApp, ui: &mut egui::Ui, item: &Item, board: BoardId, cmds: &mut Vec<Command>) {
-    egui::CollapsingHeader::new("Choices").default_open(true).show(ui, |ui| {
-        let choices: Vec<(Id, String, String)> = app
-            .doc
-            .outgoing(item.id)
-            .map(|l| (l.id, l.label.clone(), l.to.item_id().and_then(|to| app.doc.item(to)).map(|i| i.name.clone()).unwrap_or_default()))
-            .collect();
-        if choices.is_empty() {
-            ui.label(RichText::new("Use Connect (C) or the green + handle to add choices.").color(theme::text_secondary()));
-        }
-        for (link, mut label, target) in choices {
-            ui.horizontal(|ui| {
-                if ui.add(egui::TextEdit::singleline(&mut label).hint_text("choice text").desired_width(130.0)).changed() {
-                    cmds.push(Command::LinkUpdate(command::LinkUpdate { board, link, label }));
-                }
-                ui.label(format!("to {target}"));
-                if ui.small_button("Remove").clicked() {
-                    cmds.push(Command::LinkDelete(command::LinkDelete { board, link }));
-                }
-            });
-        }
-    });
+/// A popover under `button` that stays open while the user works inside it (a text field, a picker). Returns
+/// what `content` returned while it is open.
+fn popover<R>(button: &egui::Response, content: impl FnOnce(&mut egui::Ui) -> R) -> Option<R> {
+    let shown = egui::Popup::from_toggle_button_response(button)
+        .frame(widgets::menu_frame().inner_margin(Margin::same(8)))
+        .width(POPOVER_WIDTH)
+        .align(RectAlign::BOTTOM_END)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.set_width(POPOVER_WIDTH);
+            ui.spacing_mut().item_spacing = ITEM_SPACING;
+            content(ui)
+        });
+    shown.map(|inner| inner.inner)
 }
 
-/// The fields every item has: locked (DR4.8), synced copy (DR4.6) and caption.
-fn item_fields_section(ui: &mut egui::Ui, item: &Item, board: BoardId, cmds: &mut Vec<Command>) {
-    egui::CollapsingHeader::new("Item").default_open(true).show(ui, |ui| {
-        let mut is_locked = item.is_locked;
-        let lock_hint = "A locked item can't be moved, resized or deleted. Its content stays editable.";
-        if ui.checkbox(&mut is_locked, "Locked").on_hover_text(lock_hint).changed() {
-            let lock = ItemsLock { board, items: vec![item.id], is_locked };
-            cmds.push(Command::Items(ItemsCommand::Lock(lock)));
-        }
-        if item.synced.is_some() {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("Synced copy").color(theme::text_secondary()));
-                if ui.small_button("Break sync").clicked() {
-                    let unsync = fc_core::items::ItemsUnsync { board, items: vec![item.id] };
-                    cmds.push(Command::Items(ItemsCommand::Unsync(unsync)));
-                }
-            });
-        }
-        let mut caption = item.caption.clone();
-        ui.label("Caption");
-        if ui.add(egui::TextEdit::singleline(&mut caption).hint_text("Text under the card")).changed() {
-            cmds.push(Command::ItemUpdate(command::ItemUpdate { caption: Some(caption), ..cards::update(board, item.id) }));
-        }
-    });
+/// A panel section: a title, the content inset 16 px, then a full-width hairline.
+fn section<R>(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    inset(ui, |ui| {
+        widgets::section_header(ui, title, None);
+        add(ui)
+    })
 }
 
-/// Layer order, duplicate, synced copy and delete.
-fn actions_section(app: &mut FrankApp, ui: &mut egui::Ui, item: &Item) {
-    ui.add_space(8.0);
-    ui.horizontal(|ui| {
-        if ui.button("Bring forward").clicked() {
-            clipboard::reorder(app, Order::Forward);
-        }
-        if ui.button("Send backward").clicked() {
-            clipboard::reorder(app, Order::Backward);
-        }
-    });
-    ui.horizontal(|ui| {
-        if ui.button("Duplicate").clicked() {
-            clipboard::duplicate_selection(app);
-        }
-        if fc_core::items::sync::can_sync(&item.kind) && ui.button("Synced copy").clicked() {
-            clipboard::synced_copy_selection(app);
-        }
-        let delete = ui.add_enabled(!item.is_locked, egui::Button::new(RichText::new("Delete").color(theme::danger())));
-        if delete.on_disabled_hover_text("Unlock it to delete it").clicked() {
-            clipboard::delete_selection(app);
-        }
-    });
+/// A section whose title has an icon action on the right ("+" for labels). `add` gets the action's response.
+fn section_with_action<R>(
+    ui: &mut egui::Ui,
+    title: &str,
+    action: (Icon, &str),
+    add: impl FnOnce(&mut egui::Ui, &egui::Response) -> R,
+) -> R {
+    inset(ui, |ui| {
+        let response = widgets::section_header(ui, title, Some(action)).expect("a header with an action returns it");
+        add(ui, &response)
+    })
 }
 
-fn authorship_section(app: &FrankApp, ui: &mut egui::Ui, item: &Item) {
-    let lines = authorship_lines(app, item);
-    if lines.is_empty() {
-        return;
+/// A section that opens and closes from its title, with a caret in front. Closed unless `is_open_by_default`, and
+/// remembered per title for the session (view state).
+// ponytail: move to widgets.rs as the kit's collapsed `PanelSection` state.
+fn collapsible_section(ui: &mut egui::Ui, title: &str, is_open_by_default: bool, add: impl FnOnce(&mut egui::Ui)) {
+    let memory = egui::Id::unique(("fc-inspector-section", title));
+    let mut is_open = ui.data(|data| data.get_temp(memory)).unwrap_or(is_open_by_default);
+    inset(ui, |ui| {
+        let width = ui.available_width();
+        let (rect, response) = ui.allocate_exact_size(vec2(width, widgets::SECTION_HEADER_HEIGHT), Sense::click());
+        let caret = if is_open { Icon::CaretDown } else { Icon::CaretRight };
+        let caret_center = pos2(rect.left() + CARET_SIDE / 2.0, rect.center().y);
+        let caret_rect = egui::Rect::from_center_size(caret_center, Vec2::splat(CARET_SIDE));
+        icons::paint(ui.painter(), caret_rect, caret, theme::icon_secondary());
+        let text_pos = pos2(caret_rect.right() + 4.0, rect.center().y);
+        let font = theme::semibold(theme::UI_SM);
+        ui.painter().text(text_pos, egui::Align2::LEFT_CENTER, title, font, theme::text_primary());
+        if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            is_open = !is_open;
+        }
+        if is_open {
+            add(ui);
+        }
+    });
+    ui.data_mut(|data| data.insert_temp(memory, is_open));
+}
+
+/// The content inset of a section, then its hairline.
+fn inset<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let inset = widgets::PANEL_INSET as i8;
+    let margin = Margin { left: inset, right: inset, top: 0, bottom: SECTION_PADDING_BOTTOM };
+    let inner = egui::Frame::new().inner_margin(margin).show(ui, add).inner;
+    widgets::separator(ui);
+    inner
+}
+
+/// Secondary text for hints and empty states inside a section.
+fn hint(ui: &mut egui::Ui, text: &str) {
+    ui.label(RichText::new(text).font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
+}
+
+/// A colour field (`ColorField`): a chip and the colour's name or hex in an input-coloured box, full width.
+/// Returns its response; the caller opens a picker on click.
+// ponytail: move to widgets.rs once the kit's `ColorField` lands there.
+fn color_field(ui: &mut egui::Ui, chip: egui::Color32, text: &str, width: f32) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(width, theme::FIELD_HEIGHT), Sense::click());
+    let painter = ui.painter();
+    let fill = if response.hovered() { theme::bg_pressed() } else { theme::bg_input() };
+    painter.rect_filled(rect, theme::RADIUS_SM, fill);
+    let chip_min = pos2(rect.left() + COLOR_FIELD_PADDING, rect.center().y - COLOR_CHIP_SIDE / 2.0);
+    let chip_rect = egui::Rect::from_min_size(chip_min, Vec2::splat(COLOR_CHIP_SIDE));
+    painter.rect_filled(chip_rect, theme::RADIUS_SM, chip);
+    let chip_stroke = egui::Stroke::new(1.0, theme::border());
+    painter.rect_stroke(chip_rect, theme::RADIUS_SM, chip_stroke, egui::StrokeKind::Inside);
+    let text_pos = pos2(chip_rect.right() + COLOR_FIELD_GAP, rect.center().y);
+    let font = theme::regular(theme::UI_SM);
+    painter.text(text_pos, egui::Align2::LEFT_CENTER, text, font, theme::text_primary());
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A full-width outlined button (the kit's panel action, "Wrap in a wall"). Returns true when clicked.
+// ponytail: move to widgets.rs as an outlined `ButtonKind` once the kit has one.
+fn wide_button(ui: &mut egui::Ui, label: &str, is_enabled: bool) -> bool {
+    let size = vec2(ui.available_width(), widgets::BUTTON_HEIGHT_MD);
+    let sense = if is_enabled { Sense::click() } else { Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(size, sense);
+    let palette = theme::palette();
+    let fill = if !is_enabled {
+        egui::Color32::TRANSPARENT
+    } else if response.is_pointer_button_down_on() {
+        palette.bg_pressed
+    } else if response.hovered() {
+        palette.bg_hover
+    } else {
+        egui::Color32::TRANSPARENT
+    };
+    let text_color = if is_enabled { palette.text_primary } else { palette.text_tertiary };
+    let painter = ui.painter();
+    painter.rect_filled(rect, theme::RADIUS_MD, fill);
+    painter.rect_stroke(rect, theme::RADIUS_MD, egui::Stroke::new(1.0, theme::border()), egui::StrokeKind::Inside);
+    let font = theme::medium(theme::UI_MD);
+    painter.text(rect.center(), egui::Align2::CENTER_CENTER, label, font, text_color);
+    widgets::focus_ring(ui, &response, rect, theme::RADIUS_MD);
+    is_enabled && response.clicked()
+}
+
+/// "F5F5F5" for a colour, as the kit's colour fields show it.
+fn hex(color: Rgba) -> String {
+    let [red, green, blue, _] = color.0;
+    format!("{red:02X}{green:02X}{blue:02X}")
+}
+
+/// "1 note", "3 images", "2 GIFs": a count of one item kind, from its label (`ItemKind::label`).
+fn kind_count(label: &str, count: usize) -> String {
+    let is_acronym = !label.chars().any(char::is_lowercase);
+    let word = if is_acronym { label.to_owned() } else { label.to_lowercase() };
+    if count == 1 {
+        return format!("1 {word}");
     }
-    ui.add_space(8.0);
-    for line in lines {
-        ui.label(RichText::new(line).small().color(theme::text_secondary()));
-    }
+    let needs_es = ["ch", "sh", "s", "x"].iter().any(|ending| word.ends_with(ending));
+    let plural = if needs_es { "es" } else { "s" };
+    format!("{count} {word}{plural}")
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Who made it
+// ---------------------------------------------------------------------------------------------------------------
 
 /// "Created by Me · 5 min ago" and, when someone changed it since, "Edited by Me via kiro · 22 Nov 2026" (DR4.16).
 /// Empty for items from files written before authorship was stored.
@@ -343,78 +336,6 @@ fn utc_date(at_ms: u64) -> String {
     format!("{day} {month_name} {year}")
 }
 
-/// The layer name field. Returns the new name when it should be dispatched.
-///
-/// A board card's name is the board's name, and `apply` trims it (empty → "Untitled"). Echoing
-/// that back while the user types would eat trailing spaces, so for board cards the field keeps
-/// its own text while focused and only sends non-empty names.
-fn name_field(ui: &mut egui::Ui, item: Id, current: &str, is_board: bool) -> Option<String> {
-    if !is_board {
-        let mut name = current.to_owned();
-        return ui.text_edit_singleline(&mut name).changed().then_some(name);
-    }
-    let edit_id = ui.make_persistent_id(("inspector-board-name", item));
-    let buf_id = edit_id.with("buffer");
-    let focused = ui.memory(|m| m.has_focus(edit_id));
-    let mut name = focused.then(|| ui.data(|d| d.get_temp::<String>(buf_id))).flatten().unwrap_or_else(|| current.to_owned());
-    let r = ui.add(egui::TextEdit::singleline(&mut name).id(edit_id));
-    if r.has_focus() {
-        ui.data_mut(|d| d.insert_temp(buf_id, name.clone()));
-    } else {
-        ui.data_mut(|d| d.remove::<String>(buf_id));
-    }
-    (r.changed() && !name.trim().is_empty() && name.trim() != current).then_some(name)
-}
-
-fn prop_row(app: &FrankApp, ui: &mut egui::Ui, id: Id, prop: Prop, cmds: &mut Vec<Command>) {
-    let (board, time, record) = (app.current, app.time, app.record);
-    let Some(item) = app.doc.item(id) else { return };
-    let now = app.doc.transform_at(item, time);
-    let value = now.get(prop);
-    let track = app.doc.timeline.track(id, prop);
-    let animated = track.is_some();
-    let has_key = track.and_then(|t| t.key_at(time)).is_some();
-
-    ui.label(prop.label());
-    let mut shown = match prop {
-        Prop::Rotation => value.to_degrees(),
-        Prop::Opacity => value * 100.0,
-        _ => value,
-    };
-    let drag = match prop {
-        Prop::X | Prop::Y => egui::DragValue::new(&mut shown).speed(1.0).fixed_decimals(0),
-        Prop::Rotation => egui::DragValue::new(&mut shown).speed(1.0).suffix("°").fixed_decimals(1),
-        Prop::Scale => egui::DragValue::new(&mut shown).speed(0.01).range(0.01..=50.0).fixed_decimals(2),
-        Prop::Opacity => egui::DragValue::new(&mut shown).speed(1.0).range(0.0..=100.0).suffix("%").fixed_decimals(0),
-    };
-    if ui.add(drag).changed() {
-        let mut t = command::ItemTransform { board, item: id, time, record, ..Default::default() };
-        match prop {
-            // `pos` carries both coordinates; the other one keeps its current value.
-            Prop::X => t.pos = Some(v2(shown, now.pos.y)),
-            Prop::Y => t.pos = Some(v2(now.pos.x, shown)),
-            Prop::Rotation => t.rotation = Some(shown.to_radians()),
-            Prop::Scale => t.scale = Some(shown),
-            Prop::Opacity => t.opacity = Some(shown / 100.0),
-        }
-        cmds.push(Command::ItemTransform(t));
-    }
-
-    let (icon, col) = match (has_key, animated) {
-        (true, _) => ("◆", theme::warning()),
-        (false, true) => ("◇", theme::warning()),
-        (false, false) => ("◇", theme::text_secondary()),
-    };
-    let tip = if has_key { "Remove keyframe" } else { "Add keyframe at playhead" };
-    if ui.add(egui::Button::new(RichText::new(icon).color(col)).frame(false)).on_hover_text(tip).clicked() {
-        cmds.push(if has_key {
-            Command::KeyRemove(command::KeyRemove { board, item: id, prop, time })
-        } else {
-            Command::KeySet(command::KeySet { board, item: id, prop, time, value, ease: None })
-        });
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -430,5 +351,20 @@ mod tests {
         assert_eq!(utc_date(0), "1 Jan 1970");
         assert_eq!(utc_date(1_795_305_600_000), "22 Nov 2026");
         assert_eq!(utc_date(951_782_400_000), "29 Feb 2000");
+    }
+
+    #[test]
+    fn kind_counts_are_lowercase_plurals_except_acronyms() {
+        assert_eq!(kind_count("Note", 1), "1 note");
+        assert_eq!(kind_count("Note", 2), "2 notes");
+        assert_eq!(kind_count("GIF", 3), "3 GIFs");
+        assert_eq!(kind_count("Swatch", 2), "2 swatches");
+        assert_eq!(kind_count("Image stack", 2), "2 image stacks");
+    }
+
+    #[test]
+    fn a_colour_reads_as_six_hex_digits() {
+        assert_eq!(hex(Rgba([245, 245, 245, 255])), "F5F5F5");
+        assert_eq!(hex(Rgba([0, 112, 214, 128])), "0070D6");
     }
 }

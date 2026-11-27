@@ -2,6 +2,7 @@
 //! DR4.2.5, DR4.4.2). Each is a `menu::SelectionSection` listed in `menu::SELECTION_SECTIONS`.
 
 use super::create::{self, NextLink};
+use super::menu::{divider, entry, submenu};
 use super::select;
 use crate::app::FrankApp;
 use eframe::egui;
@@ -20,12 +21,12 @@ pub fn create_next(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
     if app.sel.single().is_none() {
         return ControlFlow::Continue(());
     }
-    ui.separator();
-    if ui.add(egui::Button::new("Add next").shortcut_text("Shift+Enter")).clicked() {
+    divider(ui);
+    if entry(ui, "Add next", "Shift+Enter") {
         ui.close();
         create::create_next(app, NextLink::None);
     }
-    if ui.add(egui::Button::new("Add next with arrow").shortcut_text("Ctrl+Enter")).clicked() {
+    if entry(ui, "Add next with arrow", "Ctrl+Enter") {
         ui.close();
         create::create_next(app, NextLink::Arrow);
     }
@@ -37,25 +38,27 @@ pub fn select(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
     let kinds = selected_kinds(app);
     let labels = selected_labels(app);
     let wall_cards = select::selected_wall_cards(app);
-    let mut picked: Option<Vec<Id>> = None;
-    ui.menu_button("Select", |ui| {
-        if !wall_cards.is_empty() && ui.add(egui::Button::new("Cards in the wall").shortcut_text("Ctrl+A")).clicked() {
+    let picked = submenu(ui, "Select", true, |ui| {
+        let mut picked: Option<Vec<Id>> = None;
+        if !wall_cards.is_empty() && entry(ui, "Cards in the wall", "Ctrl+A") {
             picked = Some(wall_cards.clone());
         }
         for kind in &kinds {
-            if ui.button(format!("Every {kind}")).clicked() {
+            if entry(ui, &format!("Every {kind}"), "") {
                 picked = Some(find_items(&app.doc, Some(kind), None));
             }
         }
         for (label, name) in &labels {
-            if ui.button(format!("Label: {name}")).clicked() {
+            if entry(ui, &format!("Label: {name}"), "") {
                 picked = Some(find_items(&app.doc, None, Some(*label)));
             }
         }
-        if ui.add(egui::Button::new("Everything").shortcut_text("Ctrl+A")).clicked() {
+        if entry(ui, "Everything", "Ctrl+A") {
             picked = Some(app.doc.items.iter().map(|item| item.id).collect());
         }
-    });
+        picked
+    })
+    .flatten();
     if let Some(items) = picked {
         ui.close();
         app.sel.items = items;
@@ -102,18 +105,15 @@ pub fn same_size(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
     if free.len() < 2 {
         return ControlFlow::Continue(());
     }
-    let mut picked = None;
-    ui.menu_button("Same size", |ui| {
-        if ui.button("Same width").clicked() {
-            picked = Some(Dimension::Width);
-        }
-        if ui.button("Same height").clicked() {
-            picked = Some(Dimension::Height);
-        }
-        if ui.button("Same width and height").clicked() {
-            picked = Some(Dimension::Both);
-        }
-    });
+    let entries = [
+        ("Same width", Dimension::Width),
+        ("Same height", Dimension::Height),
+        ("Same width and height", Dimension::Both),
+    ];
+    let picked = submenu(ui, "Same size", true, |ui| {
+        entries.into_iter().find_map(|(label, dimension)| entry(ui, label, "").then_some(dimension))
+    })
+    .flatten();
     if let Some(dimension) = picked {
         ui.close();
         let matching = PlaceMatchSize { board: app.current, items: free, dimension, to: SizeSource::Largest };

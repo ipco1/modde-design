@@ -10,7 +10,7 @@
 //!
 //! Where things live, and how to add a kind, a tool, a menu entry or an overlay: `README.md` next to this file.
 
-mod arrange_menu;
+pub(crate) mod arrange_menu;
 #[cfg(test)]
 mod bench;
 mod camera;
@@ -26,14 +26,14 @@ mod format_bar;
 mod grid;
 mod handles;
 mod hit;
-mod image_menu;
+pub(crate) mod image_menu;
 mod index;
 mod ink;
 mod items;
 mod links;
 mod lock_badge;
 mod media_controls;
-mod menu;
+pub(crate) mod menu;
 mod minimap;
 mod overlays;
 mod paint;
