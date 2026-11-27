@@ -104,6 +104,8 @@ fn dots_button(ui: &mut Ui, thumb: Rect, is_hovered: bool, target: &MenuTarget, 
     menu::dots_menu(&dots, popup_id, target, actions);
 }
 
+// ponytail: the pen's collaborator avatars on the name line need project members (DR10); the line shows the name
+// alone until then.
 fn paint_footer(ui: &Ui, project: &ProjectSummary, footer: Rect, now_ms: u64) {
     let name_font = theme::medium(theme::UI_LG);
     let name = truncated(ui, &project.name, name_font, theme::text_primary(), footer.width());

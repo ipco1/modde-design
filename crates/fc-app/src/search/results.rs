@@ -344,6 +344,7 @@ fn paint_image_filling(ui: &Ui, texture: egui::TextureId, size: Vec2, rect: Rect
 }
 
 /// The matching text on one line, its matches on the accent's soft fill.
+// ponytail: the pen marks matches in yellow; the accent's soft fill keeps the chrome to one accent (owner, 2026-11-22).
 fn title_job(hit: &SearchHit, width: f32) -> LayoutJob {
     let plain = TextFormat { font_id: theme::regular(TITLE_SIZE), color: theme::text_primary(), ..Default::default() };
     let marked = TextFormat {
