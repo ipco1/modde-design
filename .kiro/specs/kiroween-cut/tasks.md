@@ -78,3 +78,19 @@ Ticked tasks were built before this spec was written (2026-11-23); see `docs/HIS
     - _Requirements: 5.7_
   - [ ] 6.7 Core tests: one per item kind, plus a round trip through `svg::sanitize` and `svg::size`
     - _Requirements: 5.8_
+
+- [ ] 7. Design mode, basic
+  - [ ] 7.1 `BoardKind::Design` and the design space card with its thumbnail and "Open in Design"; the toolbar's
+    design space button
+    - _Requirements: 6.1_
+  - [ ] 7.2 Design mode: mode switcher, "Back to Draft", the Design toolbar (Frame and Line tools)
+    - _Requirements: 6.2_
+  - [ ] 7.3 `ItemKind::Frame` (`kinds/frame.rs`): presets, title, fill, clip, containment by geometry, content follows
+    its frame; `frame_update`
+    - _Requirements: 6.3_
+  - [ ] 7.4 Layers panel; `layer_hide` and `layer_move` (`layers.rs`)
+    - _Requirements: 6.4_
+  - [ ] 7.5 Design properties panel; font family and weight on `item_style`
+    - _Requirements: 6.5_
+  - [ ] 7.6 MCP tools and tests for every new Command; mcp-parity inventory
+    - _Requirements: 6.6_
