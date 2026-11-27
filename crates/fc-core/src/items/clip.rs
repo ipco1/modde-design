@@ -223,6 +223,7 @@ pub fn item_plain_text(item: &Item) -> Option<String> {
         | ItemKind::Rect { .. }
         | ItemKind::Ellipse
         | ItemKind::Polygon(_)
+        | ItemKind::Icon(_)
         | ItemKind::Path { .. }
         | ItemKind::BoardRef { .. }
         | ItemKind::BoardShortcut { .. }

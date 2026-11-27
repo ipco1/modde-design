@@ -15,6 +15,7 @@
 mod base64;
 pub mod files;
 pub mod media;
+pub mod render;
 pub mod store;
 pub mod tools;
 pub mod web;
@@ -50,6 +51,9 @@ pub const UNKNOWN_CLIENT: &str = "mcp-client";
 /// Longest client name kept (the rest is cut).
 const MAX_CLIENT_NAME: usize = 64;
 
+/// `serverInfo.version`: the crate version and the git commit it was built from.
+pub const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "+", env!("FC_GIT_COMMIT"));
+
 const INSTRUCTIONS: &str = "Frankencanvas is an infinite-canvas mood board. The workspace is a tree of boards: \
 top-level boards are projects, and a board can hold child boards and folders, which appear as cards on its canvas. \
 Each board has its own items (notes, walls, media, scenes, text, shapes, pen paths, board cards) and links between items. \
@@ -61,7 +65,11 @@ ImageStack, Swatch, Font, Todo, Table, Kanban, Drawing, Comment, Audio and the o
 project colours and fonts made with project_color_create and project_font_create. url_add pastes a web, video, maps or image \
 URL onto a board with its preview. Everything you change in one turn undoes \
 as one step: call history_checkpoint when you finish a request. When the app is running, changes appear live and \
-board_open, selection_set, view_set and app_status work; otherwise the project folder is edited directly.";
+board_open, selection_set, view_set and app_status work; otherwise the project folder is edited directly. \
+DESIGN (screens, UI): use a board of kind Design and the design_* tools, not item_create: read design_guide once, set \
+tokens with variables_set, build whole subtrees in one design_apply call (frames with auto layout, text, icons, \
+\"fill\"/\"hug\" sizes, \"$token\" colours, \"@key\" references; never compute coordinates), then design_check and \
+design_render (a PNG image) before you deliver.";
 
 /// Command-line options.
 #[derive(Clone, Debug, PartialEq)]
@@ -228,7 +236,7 @@ impl Server {
         json!({
             "protocolVersion": version,
             "capabilities": { "tools": { "listChanged": false } },
-            "serverInfo": { "name": "frankencanvas", "version": env!("CARGO_PKG_VERSION") },
+            "serverInfo": { "name": "frankencanvas", "version": VERSION },
             "instructions": INSTRUCTIONS,
         })
     }
@@ -402,10 +410,28 @@ fn error_response(id: Value, e: RpcError) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": { "code": e.0, "message": e.1 } })
 }
 
+/// A picture a tool returns, under the key `_mcp_image` of its output: [`tool_result`] turns it into an MCP image
+/// content block and leaves it out of the text.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct McpImage {
+    /// Base64.
+    pub data: String,
+    pub mime_type: String,
+}
+
 /// Wraps a tool's output as an MCP `CallToolResult`.
 pub fn tool_result(out: Result<impl serde::Serialize, String>) -> Value {
     match out.and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string())) {
-        Ok(v) => {
+        Ok(mut v) => {
+            let image = v.as_object_mut().and_then(|object| object.remove("_mcp_image"));
+            if let Some(image) = image.and_then(|image| serde_json::from_value::<McpImage>(image).ok()) {
+                let text = serde_json::to_string_pretty(&v).unwrap_or_default();
+                let content = json!([
+                    { "type": "image", "data": image.data, "mimeType": image.mime_type },
+                    { "type": "text", "text": text },
+                ]);
+                return json!({ "content": content, "structuredContent": v, "isError": false });
+            }
             let text = serde_json::to_string_pretty(&v).unwrap_or_default();
             let structured = if v.is_object() { v } else { json!({ "result": v }) };
             json!({ "content": [{ "type": "text", "text": text }], "structuredContent": structured, "isError": false })

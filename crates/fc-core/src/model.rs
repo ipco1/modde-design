@@ -179,6 +179,8 @@ pub enum ItemKind {
     Polygon(crate::kinds::Polygon),
     /// A Design group (B3.5, `kinds/group.rs`): its members point at it with `Item::group`; its box is theirs.
     Group(crate::kinds::Group),
+    /// A Design icon: one Phosphor regular icon drawn in its box in `style.fill` (`kinds/icon.rs`).
+    Icon(crate::kinds::Icon),
 }
 
 /// The fill a new wall gets. The app paints a wall that still has it in the theme's column colours, so it reads in
@@ -225,6 +227,7 @@ impl ItemKind {
             ItemKind::Polygon(_) => "Polygon",
             ItemKind::Group(group) if group.is_mask => "Mask",
             ItemKind::Group(_) => "Group",
+            ItemKind::Icon(_) => "Icon",
         }
     }
 
@@ -250,11 +253,18 @@ impl ItemKind {
                 stroke_width: 0.0,
                 text_color: Rgba::rgb(24, 24, 27),
             },
+            // No stroke until someone gives the shape one, as in Figma.
             ItemKind::Rect { .. } | ItemKind::Ellipse | ItemKind::Polygon(_) => Style {
                 fill: Rgba::rgb(255, 128, 32),
-                stroke: Rgba::rgb(24, 20, 32),
-                stroke_width: 2.0,
+                stroke: Rgba::TRANSPARENT,
+                stroke_width: 0.0,
                 text_color: dark,
+            },
+            ItemKind::Icon(_) => Style {
+                fill: Rgba::rgb(24, 24, 27),
+                stroke: Rgba::TRANSPARENT,
+                stroke_width: 0.0,
+                text_color: Rgba::rgb(24, 24, 27),
             },
             ItemKind::Path { .. } => Style {
                 fill: Rgba::TRANSPARENT,
@@ -375,6 +385,10 @@ pub struct Item {
     /// their group's frame. `None`: on the board itself. Cards stacked in a wall never have one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame: Option<Id>,
+    /// Variables (tokens) this item's style follows, such as `{"fill": "surface"}` (`variables.rs`). The resolved
+    /// values are written into the style after every command, so drawing and export read plain colours.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens: Option<crate::variables::TokenBindings>,
     /// Design paint beyond the style: stacked fills, gradients, image fills, stroke position and dashes, effects,
     /// blend mode (`paint.rs`). `None` for items nobody styled this way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -417,6 +431,7 @@ impl Item {
             typeface: None,
             group: None,
             frame: None,
+            tokens: None,
             paint: None,
         }
     }

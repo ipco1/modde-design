@@ -125,6 +125,8 @@ pub enum Command {
     Polygon(crate::kinds::PolygonCommand),
     Paint(crate::paint::PaintCommand),
     Vector(crate::vector::VectorCommand),
+    Variables(crate::variables::VariablesCommand),
+    Design(crate::design_tree::DesignCommand),
 }
 
 // ------------------------------------------------------------------ boards
@@ -506,6 +508,9 @@ pub struct Outcome {
     /// Templates saved (`template_save`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub templates: Vec<crate::ids::TemplateId>,
+    /// Nodes `design_apply` created, by the local name (`key`) the call gave them.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub names: std::collections::BTreeMap<String, Id>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -599,6 +604,8 @@ impl Command {
             Polygon(c) => c.board(),
             Paint(c) => c.board(),
             Vector(c) => c.board(),
+            Variables(c) => c.board(),
+            Design(c) => c.board(),
         })
     }
 
@@ -649,11 +656,13 @@ impl Command {
             Polygon(c) => vec![c.item()],
             Paint(c) => vec![c.item()],
             Vector(c) => c.items(),
+            Design(c) => c.items(),
             ProjectCreate(_) | BoardCreate(_) | BoardRename(_) | BoardDelete(_) | BoardMove(_) | ItemCreate(_)
             | PathCreate(_) | ItemsDuplicate(_) | ItemsDelete(_) | ItemsReorder(_) | LinkCreate(_) | LinkUpdate(_)
             | LinkDelete(_) | Project(_) | Board(_) | LineCreate(_) | FrameCreate(_) | LinkStyle(_) | ImageStackCreate(_)
             | ImageStackSplit(_) | Link(_) => Vec::new(),
             SwatchCreate(_) | People(_) | Reaction(_) | Favourite(_) | Trash(_) | Template(_) => Vec::new(),
+            Variables(_) => Vec::new(),
         }
     }
 
@@ -709,6 +718,7 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
         C::Template(template) => crate::templates::command::apply(ws, template, stamp),
         C::Guide(guide) => kinds::guide::apply(ws, guide),
         C::RulerGuide(guide) => crate::ruler_guides::apply(ws, guide),
+        C::Variables(variables) => crate::variables::apply(ws, variables),
         C::BoardCreate(c) => board_create(ws, c),
         C::BoardRename(c) => {
             board(ws, c.board)?;
@@ -749,6 +759,7 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
         }
         _ => {
             let board = cmd.board().expect("board-local command");
+            let palette = crate::variables::Palette::of(ws, board);
             let doc = doc_mut(ws, board)?;
             // Drawings stuck to an item follow it, whatever command moved it (DR5.17.5). So does a frame's content,
             // first, so drawings stuck to that content follow it too.
@@ -757,7 +768,12 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
             let walled = kinds::free_wall::Contents::before(doc);
             let laid_out = crate::auto_layout::Before::note(doc);
             let grouped = kinds::group::Members::before(doc);
-            let outcome = apply_doc(doc, cmd, stamp)?;
+            let outcome = match cmd {
+                C::Design(design) => crate::design_tree::apply::apply(doc, design, &palette)?,
+                _ => apply_doc(doc, cmd, stamp)?,
+            };
+            // Bound values first, so a gap or padding variable is in place for the layout.
+            crate::variables::resolve(doc, &palette);
             // A group's members follow it before a frame's content follows the frame, so a frame in a moved group
             // brings its content.
             if let Some(grouped) = grouped {
@@ -771,6 +787,8 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
             }
             // Auto layout and constraints after the frames' content followed them (`auto_layout.rs`).
             laid_out.reflow(doc, frame_adoption(cmd));
+            // A frame's mode reaches the items that joined it.
+            crate::variables::resolve(doc, &palette);
             kinds::drawing::magnet::follow(doc, stuck);
             Ok(outcome)
         }
@@ -779,7 +797,10 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
 
 /// How a board command's new and moved items find their frame: by where they land (gestures and the older tools),
 /// or only as the command says (explicit Design edits). See `kinds/frame.rs`.
-fn frame_adoption(_cmd: &Command) -> kinds::frame::Adoption {
+fn frame_adoption(cmd: &Command) -> kinds::frame::Adoption {
+    if matches!(cmd, Command::Design(_)) {
+        return kinds::frame::Adoption::Explicit;
+    }
     kinds::frame::Adoption::ByGeometry
 }
 
@@ -1062,8 +1083,12 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
         | C::Task(_)
         | C::Template(_)
         | C::Guide(_)
-        | C::RulerGuide(_) => {
+        | C::RulerGuide(_)
+        | C::Variables(_) => {
             unreachable!("workspace-level command")
+        }
+        C::Design(_) => {
+            unreachable!("applied with its palette by apply_unstamped")
         }
     }
 }
@@ -1205,6 +1230,7 @@ pub fn default_size(kind: &ItemKind) -> V2 {
         ItemKind::FreeWall(_) => kinds::free_wall::DEFAULT_SIZE,
         ItemKind::Zone(_) => v2(960.0, 540.0),
         ItemKind::Group(_) => v2(1.0, 1.0),
+        ItemKind::Icon(_) => v2(kinds::icon::DEFAULT_SIZE, kinds::icon::DEFAULT_SIZE),
     }
 }
 

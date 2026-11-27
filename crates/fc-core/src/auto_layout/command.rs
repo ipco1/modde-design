@@ -331,7 +331,7 @@ fn layout_wrap(doc: &mut Document, wrap: &LayoutWrap) -> Result<Outcome, Command
     frame_item.style.fill = crate::model::Rgba::TRANSPARENT;
     let layout = AutoLayout { direction, gap, line_gap: gap, padding: Padding::default(), ..AutoLayout::default() };
     let children: BTreeMap<Id, ChildLayout> = ids.iter().map(|id| (*id, ChildLayout::default())).collect();
-    frame_item.kind = ItemKind::Frame(Frame { clips_content: false, layout: Some(layout), children });
+    frame_item.kind = ItemKind::Frame(Frame { clips_content: false, layout: Some(layout), children, ..Frame::default() });
     frame_item.frame = outer_frame;
     doc.items.insert(slots[0], frame_item);
     for item in doc.items.iter_mut().filter(|item| ids.contains(&item.id)) {

@@ -161,6 +161,7 @@ pub fn resize_rule(kind: &ItemKind) -> ResizeRule {
         | ItemKind::Rect { .. }
         | ItemKind::Ellipse
         | ItemKind::Polygon(_)
+        | ItemKind::Icon(_)
         | ItemKind::Group(_)
         | ItemKind::Path { .. }
         | ItemKind::BoardRef { .. }
@@ -310,6 +311,7 @@ fn blank_like(kind: &ItemKind) -> Result<ItemKind, CommandError> {
         }),
         ItemKind::Zone(_) => ItemKind::Zone(Default::default()),
         ItemKind::Polygon(polygon) => ItemKind::Polygon(polygon.clone()),
+        ItemKind::Icon(icon) => ItemKind::Icon(icon.clone()),
         // The next step of the same guide (a step card's "Add a step" also renumbers the later steps).
         ItemKind::GuideStep(step) => ItemKind::GuideStep(crate::kinds::GuideStep {
             guide: step.guide,

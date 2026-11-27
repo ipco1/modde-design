@@ -19,7 +19,10 @@ fn rect(session: &mut Session, board: u64, x: f32, size: [f32; 2]) -> u64 {
         "pos": { "x": x, "y": 0.0 },
         "size": { "x": size[0], "y": size[1] }
     });
-    session.ok("item_create", args)["items"][0].as_u64().unwrap()
+    let item = session.ok("item_create", args)["items"][0].as_u64().unwrap();
+    // New shapes have no stroke; these tests outline and dash one.
+    session.ok("item_style", json!({ "board": board, "item": item, "stroke": [24, 20, 32, 255], "stroke_width": 2.0 }));
+    item
 }
 
 fn ids(value: &Value) -> Vec<u64> {

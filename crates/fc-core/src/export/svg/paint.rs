@@ -336,6 +336,9 @@ mod tests {
     fn a_star_with_a_gradient_a_dashed_outside_stroke_and_a_shadow_exports_them_all() {
         let mut doc = Document::default();
         let star = doc.add_item(ItemKind::Polygon(Polygon::star()), v2(0.0, 0.0), v2(100.0, 100.0));
+        let style = &mut doc.item_mut(star).unwrap().style;
+        style.stroke = Rgba::rgb(24, 20, 32);
+        style.stroke_width = 2.0;
         let stops = vec![
             GradientStop { at: 0.0, color: Rgba::rgb(255, 0, 0) },
             GradientStop { at: 1.0, color: Rgba::rgb(0, 0, 255) },

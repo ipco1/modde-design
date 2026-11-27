@@ -19,6 +19,7 @@ pub mod frame;
 pub mod free_wall;
 pub mod group;
 pub mod guide;
+pub mod icon;
 pub mod image;
 pub mod image_stack;
 pub mod kanban;
@@ -40,6 +41,7 @@ pub use frame::{Frame, FrameCommand};
 pub use free_wall::{FreeWall, FreeWallCommand};
 pub use group::{Group, GroupCommand};
 pub use guide::{GuideCommand, GuideStep, StepBack, StepFront};
+pub use icon::Icon;
 pub use image::{Adjust, Crop, ImageCommand, ImageEdits, Ratio};
 pub use image_stack::{ImageStack, ImageStackCommand, ImageStackCreate, ImageStackSplit, StackImage};
 pub use kanban::{Kanban, KanbanColumn, KanbanCommand, Ticket};
@@ -109,6 +111,7 @@ pub(crate) fn prepare_new(kind: &mut ItemKind, stamp: &Stamp) -> Result<(), Comm
         ItemKind::GuideStep(_) | ItemKind::Frame(_) => Ok(()),
         ItemKind::FreeWall(_) | ItemKind::Zone(_) => Ok(()),
         ItemKind::Polygon(polygon) => polygon.check(),
+        ItemKind::Icon(icon) => icon.check(),
         ItemKind::Group(_) => error("group items with group_create"),
         ItemKind::Note { .. }
         | ItemKind::Scene { .. }
@@ -156,6 +159,7 @@ pub(crate) fn asset_ids(kind: &ItemKind) -> Vec<&str> {
         | ItemKind::FreeWall(_)
         | ItemKind::Zone(_) => Vec::new(),
         | ItemKind::Polygon(_)
+        | ItemKind::Icon(_)
         | ItemKind::Group(_) => Vec::new(),
     }
 }

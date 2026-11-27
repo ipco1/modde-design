@@ -40,6 +40,12 @@ pub struct ProjectInfo {
     /// Days a deleted thing stays in the trash before it goes for good (DR11.4.6). `None` = 30.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trash_retention_days: Option<u32>,
+    /// Design variables (tokens) shared by the project's design spaces (`variables.rs`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variables: Vec<crate::variables::Variable>,
+    /// The variables' modes, in order; empty means `light`, `dark` (`variables::DEFAULT_MODES`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variable_modes: Vec<String>,
 }
 
 fn is_false(value: &bool) -> bool {

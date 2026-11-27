@@ -325,6 +325,7 @@ fn text_field(item: &Item) -> Option<Field> {
         | ItemKind::Audio(_)
         | ItemKind::Frame(_)
         | ItemKind::Polygon(_)
+        | ItemKind::Icon(_)
         | ItemKind::Group(_) => None,
     }
 }

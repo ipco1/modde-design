@@ -1,0 +1,198 @@
+use super::*;
+use crate::author::{Author, Stamp};
+use crate::command::{self, Command, Outcome};
+use crate::variables::{VariableSpec, VariableValue, VariablesCommand, VariablesSet};
+use crate::workspace::Workspace;
+use serde_json::json;
+
+fn stamp() -> Stamp {
+    Stamp { by: Author::User, at_ms: 0 }
+}
+
+fn design_board() -> (Workspace, BoardId) {
+    let mut ws = Workspace::default();
+    let board = ws.add_project("Design");
+    (ws, board)
+}
+
+fn apply_ops(ws: &mut Workspace, board: BoardId, ops: serde_json::Value) -> Result<Outcome, String> {
+    let apply: DesignApply = serde_json::from_value(json!({ "board": board, "ops": ops })).map_err(|e| e.to_string())?;
+    command::apply(ws, &Command::Design(DesignCommand::Apply(apply)), &stamp()).map_err(|error| error.0)
+}
+
+fn node(tree: &DesignTree, id: Id) -> &Node {
+    tree.nodes.iter().find(|node| node.id == id).unwrap()
+}
+
+fn tree(ws: &Workspace, board: BoardId) -> DesignTree {
+    read(&ws.board(board).unwrap().doc, &DesignRead { board, ..Default::default() }).unwrap()
+}
+
+#[test]
+fn insert_builds_a_laid_out_subtree_with_relative_positions_and_names() {
+    let (mut ws, board) = design_board();
+    let ops = json!([
+        { "op": "insert", "node": { "type": "frame", "key": "screen", "name": "Screen", "x": 100, "y": 50,
+          "width": 400, "height": 300, "layout": "vertical", "gap": 8, "padding": [16, 24], "children": [
+            { "type": "text", "key": "title", "text": "Customers", "font_size": 24, "font_weight": 600 },
+            { "type": "rect", "key": "bar", "width": "fill", "height": 4, "fill": "#0070D6" },
+            { "type": "frame", "key": "row", "layout": "horizontal", "gap": 4, "children": [
+                { "type": "icon", "icon": "users" },
+                { "type": "text", "text": "12 customers" }
+            ]}
+        ]}}
+    ]);
+    let outcome = apply_ops(&mut ws, board, ops).unwrap();
+    let names = &outcome.names;
+    assert_eq!(names.len(), 4);
+    let tree = tree(&ws, board);
+    let screen = node(&tree, names["screen"]);
+    assert_eq!((screen.x, screen.y, screen.width, screen.height), (100.0, 50.0, 400.0, 300.0));
+    assert_eq!(screen.children.len(), 3);
+    let title = node(&tree, names["title"]);
+    assert_eq!(title.parent, Some(names["screen"]));
+    assert_eq!((title.x, title.y), (24.0, 16.0));
+    assert!(title.width > 80.0 && title.height > 20.0, "measured {}×{}", title.width, title.height);
+    let bar = node(&tree, names["bar"]);
+    assert_eq!(bar.width, 352.0);
+    assert_eq!(bar.y, 16.0 + title.height + 8.0);
+    let row = node(&tree, names["row"]);
+    assert_eq!(row.sizing.as_ref().and_then(|sizing| sizing.width.clone()).as_deref(), Some("hug"));
+    assert!(row.width > 20.0 + 4.0);
+}
+
+#[test]
+fn a_failing_op_changes_nothing_and_names_itself() {
+    let (mut ws, board) = design_board();
+    let before = ws.clone();
+    let ops = json!([
+        { "op": "insert", "node": { "type": "frame", "key": "a", "width": 100, "height": 100 } },
+        { "op": "insert", "parent": "@a", "node": { "type": "icon", "icon": "clok" } }
+    ]);
+    let error = apply_ops(&mut ws, board, ops).unwrap_err();
+    assert!(error.starts_with("op 1 (insert icon"), "{error}");
+    assert!(error.contains("clock"), "{error}");
+    assert_eq!(ws, before);
+}
+
+#[test]
+fn fixed_width_text_wraps_and_fill_text_rewraps_at_the_width_the_layout_gives() {
+    let (mut ws, board) = design_board();
+    let words = "Sales went up this week thanks to the autumn campaign and repeat customers";
+    let ops = json!([
+        { "op": "insert", "node": { "type": "frame", "key": "card", "width": 200, "layout": "vertical",
+          "padding": 10, "children": [
+            { "type": "text", "key": "fixed", "text": words, "width": 180 },
+            { "type": "text", "key": "fill", "text": words, "width": "fill" }
+        ]}}
+    ]);
+    let outcome = apply_ops(&mut ws, board, ops).unwrap();
+    let tree = tree(&ws, board);
+    let fixed = node(&tree, outcome.names["fixed"]);
+    let fill = node(&tree, outcome.names["fill"]);
+    assert_eq!(fixed.width, 180.0);
+    assert!(fixed.height > 40.0, "wrapped to several lines: {}", fixed.height);
+    assert_eq!(fill.width, 180.0);
+    assert_eq!(fill.height, fixed.height);
+    let card = node(&tree, outcome.names["card"]);
+    assert_eq!(card.height, 10.0 + fixed.height + fill.height + 10.0);
+}
+
+#[test]
+fn move_copy_delete_and_replace_keep_the_tree_explicit() {
+    let (mut ws, board) = design_board();
+    let ops = json!([
+        { "op": "insert", "node": { "type": "frame", "key": "left", "x": 0, "y": 0, "width": 200, "height": 200 } },
+        { "op": "insert", "node": { "type": "frame", "key": "right", "x": 400, "y": 0, "width": 200, "height": 200 } },
+        { "op": "insert", "parent": "@left", "node": { "type": "rect", "key": "box", "x": 10, "y": 10, "width": 20, "height": 20 } },
+        { "op": "copy", "node": "@box", "key": "copy", "x": 50 },
+        { "op": "move", "node": "@box", "parent": "@right" }
+    ]);
+    let outcome = apply_ops(&mut ws, board, ops).unwrap();
+    let names = outcome.names.clone();
+    let doc = &ws.board(board).unwrap().doc;
+    let moved = doc.item(names["box"]).unwrap();
+    assert_eq!(moved.frame, Some(names["right"]));
+    // It kept its place on the board: 10 from the left frame is -390 from the right one.
+    assert_eq!(relative_box(doc, moved).0, v2(-390.0, 10.0));
+    let copy = doc.item(names["copy"]).unwrap();
+    assert_eq!(copy.frame, Some(names["left"]));
+    assert_eq!(relative_box(doc, copy).0, v2(50.0, 10.0));
+    let ops = json!([
+        { "op": "replace", "node": names["copy"], "with": { "type": "ellipse", "key": "dot", "width": 8, "height": 8 } },
+        { "op": "delete", "node": names["right"] }
+    ]);
+    let outcome = apply_ops(&mut ws, board, ops).unwrap();
+    let doc = &ws.board(board).unwrap().doc;
+    assert!(doc.item(names["right"]).is_none() && doc.item(names["box"]).is_none());
+    assert_eq!(doc.item(outcome.names["dot"]).unwrap().frame, Some(names["left"]));
+    let moving_into_itself = json!([{ "op": "move", "node": names["left"], "parent": outcome.names["dot"] }]);
+    assert!(apply_ops(&mut ws, board, moving_into_itself).is_err());
+}
+
+#[test]
+fn colours_bound_to_variables_follow_the_frames_mode() {
+    let (mut ws, board) = design_board();
+    let surface = VariableSpec {
+        name: "surface".into(),
+        value: None,
+        values: [("light", "#FFFFFF"), ("dark", "#18181B")]
+            .into_iter()
+            .map(|(mode, color)| (mode.to_owned(), VariableValue::Text(color.into())))
+            .collect(),
+        kind: None,
+    };
+    let set = VariablesSet { board, variables: vec![surface], remove: vec![], modes: None };
+    command::apply(&mut ws, &Command::Variables(VariablesCommand::Set(set)), &stamp()).unwrap();
+    let ops = json!([
+        { "op": "insert", "node": { "type": "frame", "key": "dark", "mode": "dark", "width": 100, "height": 100,
+          "fill": "$surface", "children": [{ "type": "rect", "key": "card", "fill": "$surface" }] } }
+    ]);
+    let outcome = apply_ops(&mut ws, board, ops).unwrap();
+    let doc = &ws.board(board).unwrap().doc;
+    assert_eq!(doc.item(outcome.names["card"]).unwrap().style.fill, Rgba::rgb(0x18, 0x18, 0x1B));
+    let unknown = json!([{ "op": "update", "node": outcome.names["card"], "fill": "$nope" }]);
+    assert!(apply_ops(&mut ws, board, unknown).unwrap_err().contains("no variable `$nope`"));
+}
+
+#[test]
+fn check_reports_overflow_clipping_overlap_and_low_contrast() {
+    let (mut ws, board) = design_board();
+    let ops = json!([
+        { "op": "insert", "node": { "type": "frame", "key": "frame", "width": 200, "height": 100, "fill": "#FFFFFF",
+          "children": [
+            { "type": "text", "key": "squeezed", "text": "Far too much text for this box", "width": 60, "height": 16 },
+            { "type": "rect", "key": "past", "x": 180, "y": 10, "width": 40, "height": 20 },
+            { "type": "rect", "key": "a", "x": 10, "y": 60, "width": 40, "height": 20 },
+            { "type": "rect", "key": "b", "x": 30, "y": 70, "width": 40, "height": 20 },
+            { "type": "text", "key": "pale", "x": 120, "y": 60, "text": "Pale", "color": "#D4D4D8" }
+        ]}}
+    ]);
+    let outcome = apply_ops(&mut ws, board, ops).unwrap();
+    let problems = check::problems(&ws.board(board).unwrap().doc, None);
+    let kinds_of = |key: &str| -> Vec<ProblemKind> {
+        problems.iter().filter(|problem| problem.node == outcome.names[key]).map(|problem| problem.kind).collect()
+    };
+    assert!(kinds_of("squeezed").contains(&ProblemKind::TextOverflow), "{problems:?}");
+    assert!(kinds_of("past").contains(&ProblemKind::Clipped));
+    assert!(kinds_of("b").contains(&ProblemKind::Overlap));
+    assert!(kinds_of("pale").contains(&ProblemKind::LowContrast));
+}
+
+#[test]
+fn read_filters_by_ids_depth_and_fields() {
+    let (mut ws, board) = design_board();
+    let ops = json!([
+        { "op": "insert", "node": { "type": "frame", "key": "root", "width": 100, "height": 100, "children": [
+            { "type": "frame", "key": "inner", "width": 50, "height": 50, "children": [{ "type": "ellipse" }] }
+        ]}}
+    ]);
+    let outcome = apply_ops(&mut ws, board, ops).unwrap();
+    let doc = &ws.board(board).unwrap().doc;
+    let shallow = DesignRead { board, depth: Some(1), fields: vec![ReadField::Style], ..Default::default() };
+    let shallow = read(doc, &shallow).unwrap();
+    assert_eq!(shallow.nodes.len(), 2);
+    assert!(shallow.nodes[0].style.is_some());
+    let inner = DesignRead { board, ids: Some(vec![outcome.names["inner"]]), ..Default::default() };
+    assert_eq!(read(doc, &inner).unwrap().nodes.len(), 2);
+}

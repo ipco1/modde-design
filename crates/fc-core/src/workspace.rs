@@ -29,6 +29,8 @@ static EMPTY_PROJECT_INFO: ProjectInfo = ProjectInfo {
     labels: Vec::new(),
     uses_hashtags: false,
     trash_retention_days: None,
+    variables: Vec::new(),
+    variable_modes: Vec::new(),
 };
 
 /// Size of the card that represents a child board on its parent's canvas.

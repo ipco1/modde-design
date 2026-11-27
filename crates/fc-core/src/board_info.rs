@@ -56,6 +56,7 @@ fn summary_bucket(item: &Item) -> Option<fn(&mut BoardSummary) -> &mut usize> {
         | ItemKind::Rect { .. }
         | ItemKind::Ellipse
         | ItemKind::Polygon(_)
+        | ItemKind::Icon(_)
         | ItemKind::Bookmark(_)
         | ItemKind::Map(_)
         | ItemKind::Swatch(_)
