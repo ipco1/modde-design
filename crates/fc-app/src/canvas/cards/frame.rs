@@ -5,7 +5,7 @@
 use super::{Card, CardPaint, CardView};
 use crate::theme;
 use eframe::egui::{self, Align2, StrokeKind, epaint, pos2};
-use fc_core::V2;
+use fc_core::{V2, v2};
 
 /// Gap between a frame's top edge and its title (screen points).
 const TITLE_GAP: f32 = 4.0;
@@ -16,12 +16,44 @@ pub struct FrameCard;
 
 impl Card for FrameCard {
     fn paint(&self, paint: &mut CardPaint<'_>, view: &CardView<'_>) -> Option<V2> {
-        let geo = view.geo;
-        let shape = epaint::RectShape::new(geo.full(), 0.0, view.fill(), view.stroke(), StrokeKind::Inside);
-        paint.painter.add(shape.with_angle(geo.rotation));
+        if view.item.paint.is_some() {
+            let half = view.transform.size * 0.5;
+            let corners = [v2(-half.x, -half.y), v2(half.x, -half.y), half, v2(-half.x, half.y)];
+            crate::canvas::vector_paint::paint_shape(paint, view, &corners, true);
+        } else {
+            let geo = view.geo;
+            let shape = epaint::RectShape::new(geo.full(), 0.0, view.fill(), view.stroke(), StrokeKind::Inside);
+            paint.painter.add(shape.with_angle(geo.rotation));
+        }
         paint_title(paint, view);
         None
     }
+}
+
+/// The share of the title's font size one character takes, on average, to size the title's click box without
+/// laying the text out (Inter's average advance is a little over half the size).
+const AVERAGE_CHARACTER_WIDTH: f32 = 0.6;
+
+/// Where a frame's title sits on screen, for a click on it (`design::frames::title_at`); `None` when the frame
+/// shows no title.
+pub fn title_rect(
+    cam: &crate::canvas::camera::Camera,
+    canvas: egui::Rect,
+    item: &fc_core::Item,
+    transform: &fc_core::Transform,
+) -> Option<egui::Rect> {
+    let bounds = transform.aabb();
+    let min = cam.to_screen(canvas, bounds.min);
+    let max = cam.to_screen(canvas, bounds.max);
+    let box_width = max.x - min.x;
+    let name = item.name.trim();
+    if box_width < MIN_TITLED_WIDTH || name.is_empty() {
+        return None;
+    }
+    let height = theme::UI_XS * 1.4;
+    let width = (name.chars().count() as f32 * theme::UI_XS * AVERAGE_CHARACTER_WIDTH).min(box_width);
+    let corner = pos2(min.x, min.y - TITLE_GAP);
+    Some(Align2::LEFT_BOTTOM.anchor_size(corner, egui::vec2(width, height)))
 }
 
 /// The title above the frame's top-left corner, accent while the frame is selected.

@@ -136,6 +136,42 @@ Every agent adds an entry after each session: date, what changed and where, veri
 - Versioning: SemVer tags `vMAJOR.MINOR.PATCH` matching `Cargo.toml`, first release `v0.1.0`.
 - Verified: YAML parses, clippy `-D warnings` clean, `cargo test --workspace` all green, local release build.
   `cargo fmt --check` is not in CI (the tree isn't formatted).
+## 2026-11-26 · Design shapes: groups, masks, polygons, vector edit, booleans, paint and effects (agent `design-shapes`, branch `feat/design-shapes`)
+- Bugs: dark text on a light frame looked grey in the dark theme (each text run was made readable on the dark board
+  under the label, `richtext::look::run_format`); with literal colours the backdrop is now the black or white the
+  stored colour reads on (`canvas/rich_card.rs`). Items inside a hidden frame are no longer clickable (`hit.rs`,
+  `kinds::frame::hidden_content`). A frame's title selects the frame (`design::frames::title_at`). Concave closed
+  paths and stars fill right (ear clipping, `fc_core::vector::triangulate`). Rotated frames still clip to their
+  axis-aligned box (egui clips to rectangles; documented). A double-click on empty space in Design no longer adds
+  a note.
+- Core: `kinds/group.rs` (`ItemKind::Group`, `Item::group`, mask groups; members follow a moved, resized or rotated
+  group; groups refit after every command; delete, duplicate and copy take members), `kinds/polygon.rs`
+  (`ItemKind::Polygon`, stars by `star_ratio`), `paint.rs` (`Item::paint`: fills over `style.fill`, linear and
+  radial gradients, image fills fill/fit/crop/tile, stroke position/dashes/caps/joins, drop and inner shadows,
+  layer and background blur, 16 blend modes), `vector/` (`vector_edit`, `vector_flatten`, `vector_boolean`,
+  `vector_outline` on `i_overlay` 9, a new pure-Rust dependency of fc-core). SVG export draws polygons, groups,
+  mask clip paths, gradients, image patterns, stroke styles, shadow and blur filters and `mix-blend-mode`
+  (`export/svg/paint.rs`).
+- MCP: `fc-mcp/src/tools/vector.rs`: `group_create`, `group_ungroup`, `polygon_update`, `paint_update`,
+  `vector_edit`, `vector_flatten`, `vector_boolean`, `vector_outline` (8 new tools); tests in
+  `tests/vector_tools.rs`; inventory in the mcp-parity skill.
+- App: `canvas/vector_paint.rs` paints shapes from their outline (concave fills, gradient meshes, textured image
+  fills, inside/outside strokes, dashes, round caps and joins, layered shadows, layer blur by copies; background
+  blur and blend modes are "Soon" on the canvas). Polygon and Star tools (Y, J) on the Design toolbar.
+  `design/groups.rs` (Ctrl+G, Ctrl+Alt+M, Ctrl+Shift+G, Ctrl+E, Ctrl+Shift+O, picking, entering a group, the mask
+  cache), `design/vector_edit.rs` (double-click a path: drag points and handles, Alt+drag pulls a curve, click a
+  segment adds a point, double-click toggles corner/smooth, Delete removes, Esc/Enter leaves). The layers panel
+  nests group members. Properties panel sections in `inspector/design_paint.rs`: Polygon/Star, Group, Fills, Stroke
+  style, Effects, Blend, Vector; Group, Use as mask and Boolean for several layers.
+- Docs: `docs/design-gap.md` (B 19/22/17, C 11/15/21, D 12/21/22), `docs/MILESTONES.md` M10 55 %, `docs/TODO.md`.
+- Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (no warnings), `cargo test
+  --workspace --no-fail-fast` green; headless canvas tests in `design/canvas_tests.rs` (painted shapes of every
+  kind of paint, group picking and entering, hidden frames, frame titles, vector edit drag). App started on a
+  project seeded over MCP and driven over live MCP (`board_open`, `view_set`).
+- Not verified: no screenshot. The app window opened on workspace 3 while the active one was 4, and I didn't move
+  windows onto the user's workspace. Nothing was looked at on screen: the look of gradients, shadows, image fills,
+  the vector edit overlay, the text colour fix, the light theme, and frame times on a heavy design space.
+
 ## 2026-11-26 · Design mode, basic, and SVG export (agent `design`, branch `feat/design`)
 - Spec: Requirement 6 and task 7 added to `.kiro/specs/kiroween-cut/`; tasks 6 (SVG export) and 7 ticked.
 - Core: `BoardKind::Design` (a design space); `ItemKind::Frame` in `kinds/frame.rs` (title = name, fill, clip

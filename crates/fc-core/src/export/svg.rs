@@ -15,7 +15,13 @@
 //! The function only reads: assets come through `read_asset`, so this file stays free of file access (the app and
 //! `fc-mcp` read `assets/` themselves).
 //!
+//! Design shapes: polygons and stars as `<polygon>`, groups as `<g>` (a mask group clips its other members to its
+//! lowest one with a `<clipPath>`), and an item's design paint (stacked fills, gradients, image fills, stroke
+//! position, dashes, caps and joins, shadows, layer blur, blend mode) through `svg/paint.rs`.
+//!
 //! Writing into a `String` can't fail, so the `fmt::Result` of each `write!` is dropped with `let _`.
+
+mod paint;
 
 use crate::command::CommandError;
 use crate::kinds::frame;
@@ -74,8 +80,10 @@ pub fn export(
     if let Some(missing) = items.iter().find(|id| !known.contains(id)) {
         return Err(CommandError(format!("item {missing} does not exist on this board")));
     }
-    let parents = frame::parents(doc);
+    let parents = with_groups(doc, frame::parents(doc));
     let chosen = with_frame_contents(doc, &parents, items);
+    let chosen: Vec<Id> = chosen.into_iter().collect();
+    let chosen: HashSet<Id> = crate::kinds::group::with_members(doc, &chosen).into_iter().collect();
     let mut skipped = Vec::new();
     let mut shapes: Vec<Shape<'_>> = Vec::new();
     for item in doc.items.iter().filter(|item| chosen.contains(&item.id)) {
@@ -117,6 +125,17 @@ pub fn export(
         return Err(CommandError(format!("the SVG would be over {} MB", MAX_SVG_BYTES / (1024 * 1024))));
     }
     Ok(SvgExport { svg, size, skipped })
+}
+
+/// The frame each item is inside, with a group member's group in place of its frame: a member is written inside
+/// its group's `<g>`, and the group inside the frame.
+fn with_groups(doc: &Document, mut parents: HashMap<Id, Id>) -> HashMap<Id, Id> {
+    for item in &doc.items {
+        if let Some(group) = item.group {
+            parents.insert(item.id, group);
+        }
+    }
+    parents
 }
 
 /// The refusal when nothing can be drawn, naming what was left out.
@@ -194,6 +213,8 @@ fn drawing_bounds(shapes: &[Shape<'_>], holders: &HashMap<Id, Id>) -> Aabb {
 struct Shape<'a> {
     item: &'a Item,
     body: Body,
+    /// The element drawn with the item's design paint (`svg/paint.rs`), when it has some.
+    painted: Option<String>,
 }
 
 enum Body {
@@ -202,6 +223,10 @@ enum Body {
     Path { d: String, closed: bool },
     Text { lines: Vec<String>, font_size: f32 },
     Frame { clips_content: bool },
+    /// A polygon or star: its corners as `points`.
+    Polygon { points: String },
+    /// A group; a mask group's lowest member clips the others.
+    Group { is_mask: bool },
     /// A raster image as a `data:` URI.
     Image { href: String },
     /// An SVG file: its `viewBox` and its content.
@@ -220,11 +245,50 @@ impl<'a> Shape<'a> {
                 Body::Text { lines: plain.lines().map(str::to_owned).collect(), font_size: *font_size }
             }
             ItemKind::Frame(frame) => Body::Frame { clips_content: frame.clips_content },
+            ItemKind::Polygon(polygon) => {
+                let corners: Vec<String> = polygon
+                    .outline(item.transform.size)
+                    .iter()
+                    .map(|corner| format!("{},{}", num(corner.x), num(corner.y)))
+                    .collect();
+                Body::Polygon { points: corners.join(" ") }
+            }
+            ItemKind::Group(group) => Body::Group { is_mask: group.is_mask },
             ItemKind::Media { asset, media: MediaKind::Image | MediaKind::Gif } => image_body(asset, read_asset)?,
             ItemKind::Media { media: MediaKind::Video, .. } => return Err("SVG has no video".into()),
             other => return Err(format!("a {} card has no SVG form", other.label().to_lowercase())),
         };
-        Ok(Shape { item, body })
+        let mut shape = Shape { item, body, painted: None };
+        if let (Some(design_paint), Some(geometry)) = (&item.paint, shape.geometry()) {
+            let mut painted = String::new();
+            paint::write_painted(&mut painted, item, design_paint, &geometry, shape.is_closed(), read_asset);
+            shape.painted = Some(painted);
+        }
+        Ok(shape)
+    }
+
+    /// A shape's element with its geometry and without paint or the closing `/>`; `None` for text and images.
+    fn geometry(&self) -> Option<String> {
+        let size = self.item.transform.size;
+        let half = size * 0.5;
+        let (origin, width, height) = (box_origin(half), num(size.x), num(size.y));
+        Some(match &self.body {
+            Body::Rect { radius } => {
+                let radius = radius.min(half.x).min(half.y).max(0.0);
+                let corner = if radius > 0.0 { format!(r#" rx="{}""#, num(radius)) } else { String::new() };
+                format!(r#"<rect{origin} width="{width}" height="{height}"{corner}"#)
+            }
+            Body::Frame { .. } => format!(r#"<rect{origin} width="{width}" height="{height}""#),
+            Body::Ellipse => format!(r#"<ellipse cx="0" cy="0" rx="{}" ry="{}""#, num(half.x), num(half.y)),
+            Body::Path { d, .. } => format!(r#"<path d="{d}""#),
+            Body::Polygon { points } => format!(r#"<polygon points="{points}""#),
+            Body::Text { .. } | Body::Image { .. } | Body::Svg { .. } | Body::Group { .. } => return None,
+        })
+    }
+
+    /// Whether the shape is a closed area (it has a fill).
+    fn is_closed(&self) -> bool {
+        !matches!(self.body, Body::Path { closed: false, .. })
     }
 
     fn clips(&self) -> bool {
@@ -243,6 +307,10 @@ impl<'a> Shape<'a> {
         let item = self.item;
         let size = item.transform.size;
         let half = size * 0.5;
+        if let Some(painted) = &self.painted {
+            out.push_str(painted);
+            return;
+        }
         let paint = paint_attributes(item);
         match &self.body {
             Body::Rect { radius } => {
@@ -255,6 +323,10 @@ impl<'a> Shape<'a> {
                 let (origin, width, height) = (box_origin(half), num(size.x), num(size.y));
                 let _ = write!(out, r#"<rect{origin} width="{width}" height="{height}"{paint}/>"#);
             }
+            Body::Polygon { points } => {
+                let _ = write!(out, r#"<polygon points="{points}"{paint}/>"#);
+            }
+            Body::Group { .. } => {}
             Body::Ellipse => {
                 let _ = write!(out, r#"<ellipse cx="0" cy="0" rx="{}" ry="{}"{paint}/>"#, num(half.x), num(half.y));
             }
@@ -457,13 +529,18 @@ impl<'s, 'a> Tree<'s, 'a> {
         let transform = transform_attribute(&shape.item.transform);
         let opacity = opacity_attribute(shape.item.transform.opacity);
         let children = self.children.get(&id);
+        let (effects, effect_defs) = paint::group_effects(shape.item);
+        if let Body::Group { is_mask } = shape.body {
+            self.write_group(out, id, is_mask, &format!("{opacity}{effects}"), &effect_defs);
+            return;
+        }
         let Body::Frame { clips_content } = shape.body else {
-            let _ = write!(out, "<g{transform}{opacity}>");
+            let _ = write!(out, "<g{transform}{opacity}{effects}>{effect_defs}");
             shape.write_element(out);
             out.push_str("</g>");
             return;
         };
-        let _ = write!(out, "<g{opacity}><g{transform}>");
+        let _ = write!(out, "<g{opacity}><g{transform}{effects}>{effect_defs}");
         shape.write_element(out);
         out.push_str("</g>");
         let Some(children) = children else {
@@ -489,6 +566,31 @@ impl<'s, 'a> Tree<'s, 'a> {
             out.push_str("<g>");
         }
         for child in children {
+            self.write(out, *child);
+        }
+        out.push_str("</g></g>");
+    }
+}
+
+impl Tree<'_, '_> {
+    /// A group's `<g>` and its members. Members are in board space, so the group has no transform of its own. A
+    /// mask group's lowest member becomes a clip path for the others and is not drawn.
+    fn write_group(&self, out: &mut String, id: Id, is_mask: bool, attributes: &str, defs: &str) {
+        let _ = write!(out, "<g{attributes}>{defs}");
+        let children = self.children.get(&id).map(Vec::as_slice).unwrap_or_default();
+        let mask = children.first().and_then(|first| self.shapes.get(first)).filter(|_| is_mask);
+        let mask_geometry = mask.and_then(|mask| mask.geometry().map(|geometry| (mask, geometry)));
+        let Some((mask, geometry)) = mask_geometry else {
+            for child in children {
+                self.write(out, *child);
+            }
+            out.push_str("</g>");
+            return;
+        };
+        out.push_str("<defs>");
+        paint::mask_clip(out, id, mask.item, &geometry);
+        let _ = write!(out, r#"</defs><g clip-path="url(#fc-mask-{id})">"#);
+        for child in &children[1..] {
             self.write(out, *child);
         }
         out.push_str("</g></g>");

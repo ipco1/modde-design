@@ -144,6 +144,26 @@ pub fn parents(doc: &Document) -> HashMap<Id, Id> {
     parents
 }
 
+/// Every item inside a hidden frame, at any depth. Empty (and only one scan) when no frame is hidden.
+pub fn hidden_content(doc: &Document) -> std::collections::HashSet<Id> {
+    let mut hidden = std::collections::HashSet::new();
+    if !doc.items.iter().any(|item| item.is_hidden && is_frame(&item.kind)) {
+        return hidden;
+    }
+    let parents = parents(doc);
+    for item in &doc.items {
+        let mut current = item.id;
+        while let Some(parent) = parents.get(&current) {
+            if doc.item(*parent).is_some_and(|frame| frame.is_hidden) {
+                hidden.insert(item.id);
+                break;
+            }
+            current = *parent;
+        }
+    }
+    hidden
+}
+
 /// Whether `item` is inside `frame`, directly or through frames nested in it.
 pub fn is_inside(parents: &HashMap<Id, Id>, item: Id, frame: Id) -> bool {
     let mut current = item;

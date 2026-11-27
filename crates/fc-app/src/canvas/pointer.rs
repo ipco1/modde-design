@@ -4,7 +4,7 @@
 use super::cards::{self, DoubleClick};
 use super::create::{TextItem, create_text_item, pen_add_point, place_with_tool};
 use super::drag::{self, Drag, Held};
-use super::hit::{hit, link_at};
+use super::hit::{hit, link_at, pick};
 use super::select;
 use super::rich_card;
 use crate::app::FrankApp;
@@ -13,8 +13,11 @@ use eframe::egui::{self, CursorIcon, Order, PointerButton, Pos2, Rect};
 use fc_core::V2;
 
 pub fn handle(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect: Rect) {
-    // Draw mode and the line handles take the pointer first when it is theirs.
-    if super::draw_mode::handle(app, ui, response, rect) || super::connectors::handle(app, ui, response, rect) {
+    // Draw mode, vector edit and the line handles take the pointer first when it is theirs.
+    if super::draw_mode::handle(app, ui, response, rect)
+        || crate::design::vector_edit::handle(app, ui, response, rect)
+        || super::connectors::handle(app, ui, response, rect)
+    {
         return;
     }
     let cam = app.canvas.cam;
@@ -49,7 +52,7 @@ pub fn handle(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect
     }
     if response.secondary_clicked() {
         app.canvas.menu_world = point;
-        if let Some(id) = hit(&app.doc, point, app.time)
+        if let Some(id) = pick(app, point, screen, rect)
             && !app.sel.items.contains(&id)
         {
             app.sel.set(id);
@@ -94,7 +97,9 @@ fn cursor(tool: Tool) -> Option<CursorIcon> {
         | Tool::Ellipse
         | Tool::Pen
         | Tool::Frame
-        | Tool::Line => Some(CursorIcon::Crosshair),
+        | Tool::Line
+        | Tool::Polygon
+        | Tool::Star => Some(CursorIcon::Crosshair),
         Tool::Hand => Some(CursorIcon::Grab),
         Tool::Select | Tool::Connect | Tool::Draw => None,
     }
@@ -110,7 +115,9 @@ fn click(app: &mut FrankApp, point: V2, screen: Pos2, rect: Rect, held: Held) {
         | Tool::Board
         | Tool::Rect
         | Tool::Ellipse
-        | Tool::Frame => {
+        | Tool::Frame
+        | Tool::Polygon
+        | Tool::Star => {
             place_with_tool(app, app.tool, point);
         }
         // A line needs a drag; a click draws nothing.
@@ -125,7 +132,7 @@ fn click(app: &mut FrankApp, point: V2, screen: Pos2, rect: Rect, held: Held) {
 /// Selects the item (Shift or Ctrl toggles it, DR4.2.2) or the link under the pointer, or clears the selection on
 /// empty space.
 fn click_select(app: &mut FrankApp, point: V2, screen: Pos2, rect: Rect, is_toggle: bool) {
-    if let Some(id) = hit(&app.doc, point, app.time) {
+    if let Some(id) = pick(app, point, screen, rect) {
         if is_toggle {
             select::toggle(app, id);
         } else {
@@ -146,11 +153,18 @@ fn double_click(app: &mut FrankApp, point: V2, screen: Pos2, rect: Rect) {
         return;
     }
     let Some(id) = hit(&app.doc, point, app.time) else {
+        if crate::design::is_design_board(app) {
+            return;
+        }
         if app.canvas.view.prefs.double_click_creates_note && link_at(app, screen, rect).is_none() {
             create_text_item(app, TextItem::Note, point);
         }
         return;
     };
+    // Design: a double-click goes into a group, then into a path's points.
+    if crate::design::groups::enter_group_at(app, id) || crate::design::vector_edit::enter(app, id) {
+        return;
+    }
     let Some(item) = app.doc.item(id) else { return };
     let transform = app.doc.transform_at(item, app.time);
     let local = transform.world_to_local(point) + transform.size * 0.5; // from the top-left corner

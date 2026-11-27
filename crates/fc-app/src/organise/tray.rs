@@ -334,6 +334,9 @@ pub(crate) fn kind_icon(kind: &ItemKind) -> Icon {
         ItemKind::Frame(_) => Icon::Hash,
         ItemKind::FreeWall(_) => Icon::SelectionAll,
         ItemKind::Zone(_) => Icon::CornersOut,
+        ItemKind::Polygon(polygon) if polygon.is_star() => Icon::Star,
+        ItemKind::Polygon(_) => Icon::Polygon,
+        ItemKind::Group(_) => Icon::BoundingBox,
     }
 }
 

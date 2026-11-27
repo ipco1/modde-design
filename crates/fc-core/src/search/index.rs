@@ -241,6 +241,8 @@ fn collect_people_and_labels(kind: &ItemKind, labels: &mut Vec<LabelId>, assigne
         | ItemKind::Frame(_)
         | ItemKind::FreeWall(_)
         | ItemKind::Zone(_)
+        | ItemKind::Polygon(_)
+        | ItemKind::Group(_)
         | ItemKind::Page(_)
         | ItemKind::Bookmark(_)
         | ItemKind::Map(_)

@@ -42,6 +42,8 @@ pub const SHAPES: ToolGroup = ToolGroup {
         GroupEntry::Tool(Tool::Rect),
         GroupEntry::Tool(Tool::Line),
         GroupEntry::Tool(Tool::Ellipse),
+        GroupEntry::Tool(Tool::Polygon),
+        GroupEntry::Tool(Tool::Star),
         GroupEntry::Action(&crate::toolbar::UPLOAD_IMAGE, "Ctrl+Shift+K"),
     ],
 };

@@ -102,6 +102,8 @@ fn move_layers(doc: &mut Document, items: &[Id], slot: LayerSlot) -> Result<(), 
         return Err(CommandError(format!("item {target} does not exist on this board")));
     }
     let parents = frame::parents(doc);
+    // A moved group takes its members (`kinds/group.rs`), as a frame its content.
+    let items = &crate::kinds::group::with_members(doc, items);
     let mut moving: HashSet<Id> = items.iter().copied().collect();
     for item in &doc.items {
         if items.iter().any(|frame| frame::is_inside(&parents, item.id, *frame)) {

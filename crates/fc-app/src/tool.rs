@@ -35,6 +35,10 @@ pub enum Tool {
     Frame,
     /// Design: drags out a straight line, a two-point pen path.
     Line,
+    /// Design: drags out a polygon (a triangle; more corners in the properties panel).
+    Polygon,
+    /// Design: drags out a five-pointed star.
+    Star,
 }
 
 /// One tool as the user sees it.
@@ -149,6 +153,21 @@ pub const TOOLS: &[ToolInfo] = &[
         key: Key::L,
         hint: "Drag to draw a straight line. Shift keeps it to 45° steps.",
     },
+    // ponytail: Figma gives polygons and stars no key; Y and J are free here. Ask the owner if others suit better.
+    ToolInfo {
+        tool: Tool::Polygon,
+        icon: Icon::Polygon,
+        name: "Polygon",
+        key: Key::Y,
+        hint: "Drag to draw a polygon. Change its corners in the properties panel.",
+    },
+    ToolInfo {
+        tool: Tool::Star,
+        icon: Icon::Star,
+        name: "Star",
+        key: Key::J,
+        hint: "Drag to draw a star. Change its points and ratio in the properties panel.",
+    },
 ];
 
 impl Tool {
@@ -170,13 +189,15 @@ impl Tool {
             | Tool::Pen
             | Tool::Draw
             | Tool::Frame
-            | Tool::Line => false,
+            | Tool::Line
+            | Tool::Polygon
+            | Tool::Star => false,
         }
     }
 
     /// Whether the tool belongs to Design mode only (it is on the Design toolbar and not in Draft's).
     pub fn is_design_only(self) -> bool {
-        matches!(self, Tool::Frame | Tool::Line)
+        matches!(self, Tool::Frame | Tool::Line | Tool::Polygon | Tool::Star)
     }
 }
 

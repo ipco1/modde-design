@@ -48,7 +48,15 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
     let has_literal_colors = crate::design::is_design_board(app);
     let shown_only = crate::present::shown_only(&app.present_ui, &app.export_ui);
     let frames = app.design_ui.frames.refresh(&app.doc, app.current, app.doc_revision);
+    let masks = app.design_ui.masks.refresh(&app.doc, app.current, app.doc_revision);
     let clip_painters = frame_clip_painters(&app.doc, frames, &cam, painter, rect, time);
+    let mask_painters: HashMap<Id, Painter> = masks
+        .masks()
+        .filter_map(|mask| {
+            let base = frames.clipping_frame(mask).and_then(|frame| clip_painters.get(&frame)).unwrap_or(painter);
+            Some((mask, mask_painter(&app.doc, mask, &cam, base, rect, time)?))
+        })
+        .collect();
     let mut paint = CardPaint {
         painter,
         fonts: &fonts,
@@ -74,7 +82,7 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
         }
         let item = &app.doc.items[index];
         let is_left_out = shown_only.is_some_and(|only| !only.contains(&item.id));
-        if item.is_hidden || frames.is_hidden_by_frame(item.id) || is_left_out {
+        if item.is_hidden || frames.is_hidden_by_frame(item.id) || masks.is_mask(item.id) || is_left_out {
             continue;
         }
         let transform = app.doc.transform_at(item, time);
@@ -83,6 +91,9 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
         }
         let clip = frames.clipping_frame(item.id).and_then(|frame| clip_painters.get(&frame));
         paint.painter = clip.unwrap_or(painter);
+        if let Some(masked) = masks.mask_of(item.id).and_then(|mask| mask_painters.get(&mask)) {
+            paint.painter = masked;
+        }
         let geo = Geo::new(&cam, rect, &transform);
         let field = editing.filter(|(id, _)| *id == item.id).map(|(_, field)| field);
         let view = CardView { item, transform: &transform, geo: &geo, editing: field, has_literal_colors };
@@ -124,6 +135,15 @@ fn frame_clip_painters(
         painters.insert(frame, painter.with_clip_rect(clip.intersect(painter.clip_rect())));
     }
     painters
+}
+
+/// A painter clipped to the screen box of `mask`, the mask of a mask group (`design::groups`), inside `painter`'s
+/// own clip.
+fn mask_painter(doc: &Document, mask: Id, cam: &Camera, painter: &Painter, canvas: Rect, time: f32) -> Option<Painter> {
+    let item = doc.item(mask)?;
+    let bounds = doc.transform_at(item, time).aabb();
+    let clip = Rect::from_min_max(cam.to_screen(canvas, bounds.min), cam.to_screen(canvas, bounds.max));
+    Some(painter.with_clip_rect(clip.intersect(painter.clip_rect())))
 }
 
 /// Asks for a frame in [`LOADING_POLL`] while some card is loading, for at most [`LOADING_POLL_LIMIT_SECS`] in a

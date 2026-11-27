@@ -42,6 +42,7 @@ fn summary_bucket(item: &Item) -> Option<fn(&mut BoardSummary) -> &mut usize> {
         | ItemKind::Drawing(_)
         | ItemKind::Path { .. }
         | ItemKind::Frame(_)
+        | ItemKind::Group(_)
         | ItemKind::FreeWall(_)
         | ItemKind::Zone(_) => return None,
         ItemKind::BoardRef { .. } | ItemKind::BoardShortcut { .. } => |summary| &mut summary.boards,
@@ -54,6 +55,7 @@ fn summary_bucket(item: &Item) -> Option<fn(&mut BoardSummary) -> &mut usize> {
         | ItemKind::Text { .. }
         | ItemKind::Rect { .. }
         | ItemKind::Ellipse
+        | ItemKind::Polygon(_)
         | ItemKind::Bookmark(_)
         | ItemKind::Map(_)
         | ItemKind::Swatch(_)

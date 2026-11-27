@@ -51,6 +51,7 @@ mod snap;
 #[cfg(test)]
 mod tests;
 mod template_preview;
+pub(crate) mod vector_paint;
 mod view;
 mod view_menu;
 #[cfg(test)]
@@ -249,6 +250,7 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     scrollbars::show(app, ui, rect);
     connectors::paint(app, ui, &painter, rect);
     draw_mode::paint(app, ui, &painter, rect);
+    crate::design::vector_edit::paint(app, &painter, rect);
     media_controls::show(app, ui, rect);
     editor::show(app, ui, rect);
     overlays::empty_hint(app, &painter, rect);

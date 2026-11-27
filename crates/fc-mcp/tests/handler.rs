@@ -89,6 +89,8 @@ const ALL_TOOLS: &[&str] = &[
     "prefs_set",
     "text_typography", "layout_set", "layout_remove", "layout_child", "layout_wrap",
     "ruler_guide_add", "ruler_guide_move", "ruler_guide_remove",
+    "group_create", "group_ungroup", "polygon_update", "paint_update", "vector_edit", "vector_flatten", "vector_boolean",
+    "vector_outline",
 ];
 
 struct T {

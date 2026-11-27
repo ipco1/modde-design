@@ -15,6 +15,7 @@ mod file;
 mod font;
 mod frame;
 mod free_wall;
+mod group;
 mod guide;
 mod image_stack;
 mod kanban;
@@ -42,6 +43,7 @@ pub use free_wall::menu_section as free_wall_menu_section;
 pub use page::word_label;
 pub use todo::{due_label, initial, parse_due, parse_time, person_fill};
 pub use guide::TITLE_PART as GUIDE_TITLE_PART;
+pub use frame::title_rect as frame_title_rect;
 /// An entry of a card's `ADD` slice.
 pub use super::menu::AddEntry;
 
@@ -110,6 +112,8 @@ pub fn card(kind: &ItemKind) -> &'static dyn Card {
         ItemKind::Frame(_) => &frame::FrameCard,
         ItemKind::FreeWall(_) => &free_wall::FreeWallCard,
         ItemKind::Zone(_) => &free_wall::ZoneCard,
+        ItemKind::Polygon(_) => &shapes::PolygonCard,
+        ItemKind::Group(_) => &group::GroupCard,
     }
 }
 

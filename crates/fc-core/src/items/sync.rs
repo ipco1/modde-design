@@ -196,6 +196,8 @@ fn changes_content(cmd: &Command) -> bool {
         | C::Audio(_)
         | C::Guide(_)
         | C::Frame(_)
+        | C::Polygon(_)
+        | C::Paint(_)
         // An image's asset is kind data and syncs; its crop and adjustments (`Item::image`) stay per copy, because a
         // crop also sizes the card. ponytail: sync adjustments too if the owner wants them shared.
         | C::Image(_)
@@ -209,6 +211,8 @@ fn changes_content(cmd: &Command) -> bool {
         | C::Zone(_)
         | C::Layout(_)
         | C::RulerGuide(_)
+        | C::Group(_)
+        | C::Vector(_)
         | C::Template(_)
         | C::BoardCreate(_)
         | C::BoardRename(_)

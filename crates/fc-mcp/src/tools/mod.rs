@@ -41,6 +41,7 @@ mod task;
 mod template;
 mod todo;
 mod trash;
+mod vector;
 mod versions;
 mod video;
 
@@ -130,6 +131,7 @@ pub fn tools() -> Vec<Tool> {
         free_wall::tools(),
         output::tools(),
         layout::tools(),
+        vector::tools(),
     ];
     families.into_iter().flatten().collect()
 }
@@ -202,6 +204,10 @@ pub fn tool_name(c: &Command) -> &'static str {
         Command::TextTypography(_) => "text_typography",
         Command::Layout(c) => layout::layout_tool_name(c),
         Command::RulerGuide(c) => layout::ruler_guide_tool_name(c),
+        Command::Group(c) => vector::group_tool_name(c),
+        Command::Polygon(c) => vector::polygon_tool_name(c),
+        Command::Paint(c) => vector::paint_tool_name(c),
+        Command::Vector(c) => vector::vector_tool_name(c),
     }
 }
 

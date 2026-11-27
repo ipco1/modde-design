@@ -1,7 +1,8 @@
 //! Hit testing: which item, link or wall slot is under a point.
 //!
 //! [`hit_at`] and [`link_at`] look only at what is near the point, through the board index (`index.rs`); use them
-//! for anything that runs every frame. [`hit`] scans the whole board and needs only a `Document`.
+//! for anything that runs every frame. [`hit`] scans the whole board and needs only a `Document`. Items inside a
+//! hidden frame are never hit. [`pick`] is what a click selects: the hit item's group, or a frame's title.
 
 use super::links;
 use crate::app::FrankApp;
@@ -10,7 +11,13 @@ use fc_core::{Document, Id, V2, wall};
 
 /// Topmost item under `point` at `time`. Cards in a wall are drawn above their wall, so they win over it.
 pub fn hit(doc: &Document, point: V2, time: f32) -> Option<Id> {
-    let id = doc.hit_test(point, time)?;
+    let hidden = fc_core::kinds::frame::hidden_content(doc);
+    let id = if hidden.is_empty() {
+        doc.hit_test(point, time)?
+    } else {
+        let is_shown = |item: &&fc_core::Item| !item.is_hidden && !hidden.contains(&item.id);
+        doc.items.iter().rev().filter(is_shown).find(|item| doc.item_contains(item, point, time))?.id
+    };
     if wall::is_wall(doc, id)
         && let Some(card) = doc
             .items
@@ -25,7 +32,7 @@ pub fn hit(doc: &Document, point: V2, time: f32) -> Option<Id> {
 
 /// [`hit`] on the open board, through its index (a full scan if a command changed the board earlier this frame).
 pub fn hit_at(app: &FrankApp, point: V2) -> Option<Id> {
-    if !is_index_fresh(app) {
+    if !is_index_fresh(app) || app.design_ui.frames.has_hidden_content() {
         return hit(&app.doc, point, app.time);
     }
     app.canvas.view.index.hit(&app.doc, point, app.time)
@@ -33,6 +40,16 @@ pub fn hit_at(app: &FrankApp, point: V2) -> Option<Id> {
 
 pub(super) fn is_index_fresh(app: &FrankApp) -> bool {
     app.canvas.view.index.is_fresh(&app.doc, app.current, app.doc_revision, app.time)
+}
+
+/// What a click at `point` (`screen` on screen) selects: a frame whose title is under the pointer, else the hit
+/// item's group, or the member of the entered group (`design::groups::pick`).
+pub fn pick(app: &mut FrankApp, point: V2, screen: Pos2, rect: Rect) -> Option<Id> {
+    if let Some(frame) = crate::design::frames::title_at(app, screen, rect) {
+        return Some(frame);
+    }
+    let id = hit(&app.doc, point, app.time)?;
+    Some(crate::design::groups::pick(app, id))
 }
 
 /// The link under the screen point `screen`, if any (its geometry is `links.rs`'s).

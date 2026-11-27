@@ -16,10 +16,14 @@ pub mod export;
 pub mod flyouts;
 pub mod font_picker;
 pub mod frames;
+pub mod groups;
 pub mod layers;
 pub mod overlay;
 pub mod rulers;
 pub mod typefaces;
+pub mod vector_edit;
+#[cfg(test)]
+mod canvas_tests;
 
 use crate::app::FrankApp;
 use crate::canvas;
@@ -93,6 +97,11 @@ pub struct DesignState {
     pub assets: assets::AssetsState,
     /// The left panel's tab: the layers or the assets.
     pub left_tab: LeftTab,
+    /// The group a double-click went into: clicks pick its members (`groups.rs`).
+    pub entered_group: Option<Id>,
+    pub masks: groups::MaskCache,
+    /// The path whose points are being edited (`vector_edit.rs`).
+    pub vector_edit: Option<vector_edit::VectorEditState>,
 }
 
 /// The tabs of a design space's left panel (kit G-02).
@@ -138,7 +147,16 @@ pub fn offers_tool(app: &FrankApp, tool: Tool) -> bool {
     }
     matches!(
         tool,
-        Tool::Select | Tool::Hand | Tool::Frame | Tool::Rect | Tool::Ellipse | Tool::Line | Tool::Pen | Tool::Text
+        Tool::Select
+            | Tool::Hand
+            | Tool::Frame
+            | Tool::Rect
+            | Tool::Ellipse
+            | Tool::Polygon
+            | Tool::Star
+            | Tool::Line
+            | Tool::Pen
+            | Tool::Text
     )
 }
 
@@ -237,6 +255,12 @@ pub fn lift_into_frames(app: &mut FrankApp, moved: &[Id]) {
     if !is_design_board(app) {
         return;
     }
+    // A moved group brings its members, so they stay over it.
+    let with_members: Vec<Id> = moved
+        .iter()
+        .flat_map(|id| std::iter::once(*id).chain(fc_core::kinds::group::descendants(&app.doc, *id)))
+        .collect();
+    let moved = with_members.as_slice();
     let parents_before = fc_core::kinds::frame::parents(&app.doc);
     let index_of = |id: Id| app.doc.items.iter().position(|item| item.id == id);
     let mut lifted = Vec::new();

@@ -74,7 +74,9 @@ pub fn placed_size(tool: Tool) -> Option<V2> {
         Tool::Text => Some(LABEL_SIZE),
         Tool::Wall => Some(v2(wall::DEFAULT_WIDTH, wall::EMPTY_HEIGHT)),
         Tool::Board => Some(BOARD_CARD_SIZE),
-        Tool::Rect | Tool::Ellipse | Tool::Frame => Some(v2(CLICKED_SHAPE_SIZE, CLICKED_SHAPE_SIZE)),
+        Tool::Rect | Tool::Ellipse | Tool::Frame | Tool::Polygon | Tool::Star => {
+            Some(v2(CLICKED_SHAPE_SIZE, CLICKED_SHAPE_SIZE))
+        }
         Tool::Select | Tool::Hand | Tool::Connect | Tool::Pen | Tool::Draw | Tool::Line => None,
     }
 }
@@ -93,6 +95,7 @@ pub fn place_with_tool(app: &mut FrankApp, tool: Tool, point: V2) {
         Tool::Rect => add_shape(app, ItemKind::Rect { radius: 0.0 }, center, CLICKED_SHAPE_SIZE),
         Tool::Ellipse => add_shape(app, ItemKind::Ellipse, center, CLICKED_SHAPE_SIZE),
         Tool::Frame => add_shape(app, ItemKind::Frame(Default::default()), center, CLICKED_SHAPE_SIZE),
+        Tool::Polygon | Tool::Star => add_shape(app, super::drag::shape_kind(tool), center, CLICKED_SHAPE_SIZE),
         Tool::Select | Tool::Hand | Tool::Connect | Tool::Pen | Tool::Draw | Tool::Line => {}
     }
 }
@@ -147,7 +150,7 @@ pub fn paint_ghost(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect,
         Tool::Wall => {
             painter.rect(ghost, radius(WALL_RADIUS * cam.zoom), fill, stroke, StrokeKind::Inside);
         }
-        Tool::Rect | Tool::Text | Tool::Frame => {
+        Tool::Rect | Tool::Text | Tool::Frame | Tool::Polygon | Tool::Star => {
             painter.rect(ghost, 0.0, fill, stroke, StrokeKind::Inside);
         }
         Tool::Note
@@ -320,7 +323,9 @@ fn text_field(item: &Item) -> Option<Field> {
         | ItemKind::Drawing(_)
         | ItemKind::Comment(_)
         | ItemKind::Audio(_)
-        | ItemKind::Frame(_) => None,
+        | ItemKind::Frame(_)
+        | ItemKind::Polygon(_)
+        | ItemKind::Group(_) => None,
     }
 }
 

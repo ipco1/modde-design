@@ -260,8 +260,10 @@ pub(crate) fn duplicate(doc: &mut Document, duplicate: &ItemsDuplicate) -> Resul
     Ok(Outcome { items, links, ..Default::default() })
 }
 
-/// `items` plus the cards of the walls among them: deleting a wall deletes its cards (DR4.7).
+/// `items` plus the cards of the walls among them and the members of the groups among them: deleting a wall
+/// deletes its cards (DR4.7), deleting a group its members (`kinds/group.rs`).
 pub(crate) fn with_wall_contents(doc: &Document, items: &[Id]) -> Vec<Id> {
+    let items = &crate::kinds::group::with_members(doc, items);
     let asked: HashSet<Id> = items.iter().copied().collect();
     let mut all = items.to_vec();
     let is_in_asked_wall = |parent: Option<Id>| parent.is_some_and(|wall| asked.contains(&wall));
@@ -348,12 +350,16 @@ fn placed_items(cmd: &Command) -> Option<(BoardId, Vec<Id>)> {
         C::Place(place) => Some((place.board(), place.items().to_vec())),
         C::ImageStackCreate(create) => Some((create.board, create.items.clone())),
         C::ImageStackSplit(split) => Some((split.board, vec![split.item])),
+        C::Group(group) => Some((group.board(), group.items().to_vec())),
+        C::Vector(vector) => Some((vector.board(), vector.items())),
         C::ProjectCreate(_)
         | C::FreeWall(_)
         | C::Zone(_)
         | C::TextTypography(_)
         | C::Layout(_)
         | C::RulerGuide(_)
+        | C::Polygon(_)
+        | C::Paint(_)
         | C::BoardCreate(_)
         | C::BoardRename(_)
         | C::BoardDelete(_)

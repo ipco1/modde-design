@@ -1040,6 +1040,30 @@ binary can run in the cloud later.
       so a marquee can't start inside a frame)
     - [x] Tool flyouts (G-13: Move, Frame, Shapes, Pen, Text) and the Assets tab (G-02: colours, fonts, images)
     - [ ] The colour picker of G-07, effects (D7)
+    - [x] Dark text on a light frame looks grey in the dark theme: every text run was made readable on the dark
+      board under the label (`richtext::look::run_format`); with literal colours the backdrop is now the black or
+      white the stored colour reads on (`rich_card::look`)
+    - [x] Items inside a hidden frame are hidden but still picked by clicks (`hit.rs` skips them now)
+    - [~] Rotated frames clip their content to their axis-aligned box: egui clips to rectangles only; documented
+      (ponytail in `canvas/items.rs`); exact clipping needs a render-to-texture or a stencil
+    - [x] A frame's title isn't clickable: a click on the title selects the frame (`design::frames::title_at`)
+    - [ ] Frame tool flyout and shape flyouts (G-13), Assets tab (G-02), the colour picker of G-07
+  - [x] Design shapes (`design-shapes` run, 2026-11-26): groups and mask groups (Ctrl+G, Ctrl+Shift+G,
+    Ctrl+Alt+M), polygon (Y) and star (J) tools, vector edit mode (double-click a path), booleans, flatten
+    (Ctrl+E), outline stroke (Ctrl+Shift+O), stacked fills, linear and radial gradients, image fills (fill, fit,
+    crop, tile), stroke position, dashes, caps and joins, drop and inner shadows, layer blur, background blur and
+    blend modes (stored and exported; not drawn on the canvas yet), concave fills fixed
+  - Found in the Design shapes run (2026-11-26):
+    - [ ] Background blur and blend modes on the canvas: need render-to-texture (a wgpu callback) or a stencil
+    - [ ] Masks and rotated frames clip to boxes on the canvas (egui clips to rectangles); SVG is exact
+    - [ ] Booleans are destructive (a path, curves cut into lines); Figma keeps a live boolean group
+    - [ ] Paths have one contour: boolean holes are joined by a cut, which a stroke shows
+    - [ ] Gradient handles on the canvas (G-07), angular and diamond gradients, fill reorder by drag
+    - [ ] Vector edit: several points at once, unmirrored handles, delete and heal, bend tool
+    - [ ] Layer blur is an approximation (copies around a circle); shadows are layers of the outline (no real blur)
+    - [ ] Polygon and Star keys (Y, J) are ours; ask the owner (Figma has none)
+    - [ ] Design shapes paint every frame without a cache (triangulation, gradient meshes); cache per revision if a
+      heavy design space gets slow
     - [ ] Creating a frame over existing items doesn't take them in (they stay under it); Figma wraps them
     - [ ] Hidden/visible and lock for several rows at once; Shift-range select in the layers panel
     - [x] Text labels in Design draw any installed or project font (E3.1, font picker G-05), with line height,

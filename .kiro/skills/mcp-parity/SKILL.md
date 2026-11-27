@@ -230,6 +230,12 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Tool groups (G-13), Ctrl+Shift+K image | the tools' own commands; the image is `media_import` | [x] |
 | Assets tab: click a colour or font (fills or sets the selection), drag a colour, font or image onto the canvas | `item_style`, `item_create` | [x] |
 | Rulers, Alt measurements, pixel grid, auto layout overlay | — | UI-only: viewing aids; nothing on the board changes |
+| Group, Use as mask, Ungroup (Ctrl+G, Ctrl+Alt+M, Ctrl+Shift+G, properties panel) | `group_create` (`is_mask`), `group_ungroup` | [x] |
+| Click picks a group, double-click enters it | — | UI-only: which item a click selects (`selection_set` selects members directly) |
+| Polygon and Star tools (Y, J); corners, star, ratio | `item_create` (kind `{"Polygon": {"corners": 5, "star_ratio": 0.38}}`), `polygon_update` | [x] |
+| Fills (solid, linear, radial, image), stroke position, dashes, caps, joins, effects (shadows, blurs), blend | `paint_update` | [x] |
+| Vector edit: move points and handles, add, delete, corner/smooth (double-click a path) | `vector_edit` (the whole point list) | [x] |
+| Flatten (Ctrl+E), Outline stroke (Ctrl+Shift+O), Boolean union/subtract/intersect/exclude | `vector_flatten`, `vector_outline`, `vector_boolean` | [x] |
 
 ### Status (2026-11-22, after the DR1–DR6 run)
 147 tools then, 208 after the Design layout run (2026-11-26) (`fc-mcp/tests/handler.rs` `ALL_TOOLS`, checked

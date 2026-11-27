@@ -120,6 +120,10 @@ pub enum Command {
     TextTypography(crate::typography::TextTypography),
     Layout(crate::auto_layout::LayoutCommand),
     RulerGuide(crate::ruler_guides::RulerGuideCommand),
+    Group(crate::kinds::GroupCommand),
+    Polygon(crate::kinds::PolygonCommand),
+    Paint(crate::paint::PaintCommand),
+    Vector(crate::vector::VectorCommand),
 }
 
 // ------------------------------------------------------------------ boards
@@ -589,6 +593,10 @@ impl Command {
             TextTypography(c) => c.board,
             Layout(c) => c.board(),
             RulerGuide(c) => c.board(),
+            Group(c) => c.board(),
+            Polygon(c) => c.board(),
+            Paint(c) => c.board(),
+            Vector(c) => c.board(),
         })
     }
 
@@ -635,6 +643,10 @@ impl Command {
             TextTypography(c) => vec![c.item],
             Layout(c) => c.items(),
             RulerGuide(_) => Vec::new(),
+            Group(c) => c.items().to_vec(),
+            Polygon(c) => vec![c.item()],
+            Paint(c) => vec![c.item()],
+            Vector(c) => c.items(),
             ProjectCreate(_) | BoardCreate(_) | BoardRename(_) | BoardDelete(_) | BoardMove(_) | ItemCreate(_)
             | PathCreate(_) | ItemsDuplicate(_) | ItemsDelete(_) | ItemsReorder(_) | LinkCreate(_) | LinkUpdate(_)
             | LinkDelete(_) | Project(_) | Board(_) | LineCreate(_) | LinkStyle(_) | ImageStackCreate(_)
@@ -663,6 +675,10 @@ pub fn apply(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<Outcome
     items::check_unlocked(ws, cmd)?;
     let outcome = apply_unstamped(ws, cmd, stamp)?;
     kinds::free_wall::after_apply(ws, cmd, &outcome);
+    // Deletes and other workspace-level commands change members too: every group fits its members again.
+    if let Some(doc) = cmd.board().and_then(|board| ws.board_mut(board)).map(|board| &mut board.doc) {
+        kinds::group::refit(doc);
+    }
     crate::tasks::sync_after(ws, cmd, &outcome, stamp);
     items::propagate_synced(ws, cmd, stamp);
     stamp_changes(ws, cmd, &outcome, stamp);
@@ -738,7 +754,13 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
             let framed = kinds::frame::Contents::before(doc);
             let walled = kinds::free_wall::Contents::before(doc);
             let laid_out = crate::auto_layout::Before::note(doc);
+            let grouped = kinds::group::Members::before(doc);
             let outcome = apply_doc(doc, cmd, stamp)?;
+            // A group's members follow it before a frame's content follows the frame, so a frame in a moved group
+            // brings its content.
+            if let Some(grouped) = grouped {
+                grouped.follow(doc);
+            }
             if let Some(walled) = walled {
                 walled.follow(doc);
             }
@@ -976,6 +998,10 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
         C::Layer(layer) => crate::layers::apply(doc, layer),
         C::FreeWall(free_wall) => kinds::free_wall::apply(doc, free_wall),
         C::Zone(zone) => kinds::zone::apply(doc, zone),
+        C::Group(group) => kinds::group::apply(doc, group),
+        C::Polygon(polygon) => kinds::polygon::apply(doc, polygon),
+        C::Paint(paint) => crate::paint::apply(doc, paint),
+        C::Vector(vector) => crate::vector::apply(doc, vector),
         C::Arrange(arrange) => arrange::apply(doc, arrange, stamp),
         C::LinkUpdate(c) => {
             let Some(l) = doc.links.iter_mut().find(|l| l.id == c.link) else { return err(format!("link {} does not exist", c.link)) };
@@ -1151,7 +1177,7 @@ pub fn default_size(kind: &ItemKind) -> V2 {
         ItemKind::Media { .. } => v2(280.0, 210.0),
         ItemKind::BoardRef { .. } => BOARD_CARD_SIZE,
         ItemKind::BoardShortcut { .. } => BOARD_CARD_SIZE,
-        ItemKind::Rect { .. } | ItemKind::Ellipse | ItemKind::Path { .. } => v2(120.0, 120.0),
+        ItemKind::Rect { .. } | ItemKind::Ellipse | ItemKind::Path { .. } | ItemKind::Polygon(_) => v2(120.0, 120.0),
         // ponytail: sizes of the new kinds are the lead's guesses on the 4 px grid; phase 2 tunes them.
         ItemKind::Page(_) => v2(240.0, 160.0),
         ItemKind::Bookmark(_) => v2(280.0, 240.0),
@@ -1171,6 +1197,7 @@ pub fn default_size(kind: &ItemKind) -> V2 {
         ItemKind::Frame(_) => kinds::frame::DEFAULT_SIZE,
         ItemKind::FreeWall(_) => kinds::free_wall::DEFAULT_SIZE,
         ItemKind::Zone(_) => v2(960.0, 540.0),
+        ItemKind::Group(_) => v2(1.0, 1.0),
     }
 }
 

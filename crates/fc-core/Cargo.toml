@@ -16,6 +16,8 @@ roxmltree.workspace = true
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 # zip needs a flate2 backend; the pure-Rust one (miniz_oxide) is already in the tree.
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+# Boolean operations and stroke outlines of Design shapes (`vector/`); pure Rust, no default features.
+i_overlay = { version = "9.1", default-features = false }
 
 [dev-dependencies]
 tempfile.workspace = true

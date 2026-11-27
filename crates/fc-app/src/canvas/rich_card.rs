@@ -92,11 +92,15 @@ pub struct TextStyle {
 pub fn look(context: &RichContext, style: &TextStyle) -> RichLook {
     let readable_text =
         if context.has_literal_colors { style.text_color } else { paint::ink(style.text_color, style.background) };
+    // With literal colours (Design) the text sits on whatever the designer put under it, often a white frame on a
+    // dark board. Every run is still made readable on `background` (`richtext::look::run_format`), so it is the
+    // black or white the stored colour reads on, which leaves the colour as it is.
+    let background = if context.has_literal_colors { literal_backdrop(style.text_color) } else { style.background };
     RichLook {
         font_size: style.font_size,
         body_weight: style.weight,
         text_color: color32(readable_text),
-        background: color32(opaque(style.background)),
+        background: color32(opaque(background)),
         theme: paint::content_theme(),
         shows_hashtags: context.shows_hashtags,
         project_colors: context.project_colors.clone(),
@@ -109,6 +113,15 @@ pub fn look(context: &RichContext, style: &TextStyle) -> RichLook {
 /// board settings here once cards get them.
 pub fn background_of(fill: Rgba) -> Rgba {
     if fill.0[3] == 0 { Rgba(theme::bg_canvas().to_array()) } else { paint::surface(fill) }
+}
+
+/// White for a dark text colour, black for a light one: the backdrop a literal colour reads on as it is.
+fn literal_backdrop(text: Rgba) -> Rgba {
+    let white = Rgba::rgb(255, 255, 255);
+    let black = Rgba::rgb(0, 0, 0);
+    let text = opaque(text);
+    let contrast = fc_core::color::palette::contrast;
+    if contrast(text, white) >= contrast(text, black) { white } else { black }
 }
 
 fn opaque(color: Rgba) -> Rgba {
@@ -325,3 +338,17 @@ fn shared_project_colors(ctx: &egui::Context, colors: &[ProjectColor]) -> Arc<[P
 
 #[derive(Clone, Default)]
 struct SharedColors(Arc<[ProjectColor]>);
+
+#[cfg(test)]
+mod literal_color_tests {
+    use super::*;
+
+    #[test]
+    fn a_literal_text_colour_is_read_on_the_side_it_contrasts_with() {
+        assert_eq!(literal_backdrop(Rgba::rgb(24, 24, 27)), Rgba::rgb(255, 255, 255));
+        assert_eq!(literal_backdrop(Rgba::rgb(240, 240, 240)), Rgba::rgb(0, 0, 0));
+        let dark_ink = Rgba::rgb(24, 24, 27);
+        let kept = fc_core::color::palette::readable(dark_ink, literal_backdrop(dark_ink));
+        assert_eq!(kept, dark_ink, "dark text on a white frame stays dark in the dark theme");
+    }
+}

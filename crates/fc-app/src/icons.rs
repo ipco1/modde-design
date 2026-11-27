@@ -202,6 +202,13 @@ pub enum Icon {
     Ruler,
     Polygon,
     ArrowUpRight,
+    // design-shapes
+    Unite,
+    Subtract,
+    Intersect,
+    Exclude,
+    BoundingBox,
+    DropHalf,
 }
 
 macro_rules! icon_table {
@@ -407,6 +414,13 @@ icon_table! {
     Ruler => "ruler",
     Polygon => "polygon",
     ArrowUpRight => "arrow-up-right",
+    // design-shapes
+    Unite => "unite",
+    Subtract => "subtract",
+    Intersect => "intersect",
+    Exclude => "exclude",
+    BoundingBox => "bounding-box",
+    DropHalf => "drop-half",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).

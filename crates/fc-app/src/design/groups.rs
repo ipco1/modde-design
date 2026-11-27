@@ -1,0 +1,184 @@
+//! Groups and masks in a design space (B3.5, B11.2; core rules in `fc_core::kinds::group`): Ctrl+G groups the
+//! selection, Ctrl+Alt+M makes a mask group, Ctrl+Shift+G ungroups. A click picks a member's outermost group; a
+//! double-click enters the group (`DesignState::entered_group`) and picks the member under the pointer, and clicks
+//! then stay inside that group until one lands outside it.
+//!
+//! The paint loop asks [`MaskCache`] which items are masks (not drawn) and which mask clips each member.
+//! ponytail: a mask clips to its box on screen (egui clips to rectangles), exact for an unrotated rectangle; the
+//! SVG export clips to the mask's real outline.
+//!
+//! The shape keys that act on the selection live here too: Ctrl+E flattens, Ctrl+Shift+O outlines the stroke.
+
+use super::is_design_board;
+use crate::app::FrankApp;
+use crate::canvas;
+use crate::shortcuts::{Binding, Keys, Scope, command, command_shift};
+use eframe::egui::{Key, KeyboardShortcut, Modifiers};
+use fc_core::kinds::GroupCommand;
+use fc_core::kinds::group::{self, GroupCreate, GroupUngroup};
+use fc_core::vector::{BooleanOp, VectorBoolean, VectorCommand, VectorFlatten, VectorOutline};
+use fc_core::{BoardId, Command, Document, Id, ItemKind};
+use std::collections::{HashMap, HashSet};
+
+/// Design's selection keys. Each does nothing outside a design space.
+pub const BINDINGS: &[Binding] = &[
+    Binding { keys: Keys::Consume(&[command(Key::G)]), scope: Scope::Canvas, run: |app| group_selection(app, false) },
+    Binding {
+        keys: Keys::Consume(&[KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::ALT), Key::M)]),
+        scope: Scope::Canvas,
+        run: |app| group_selection(app, true),
+    },
+    Binding { keys: Keys::Consume(&[command_shift(Key::G)]), scope: Scope::Canvas, run: ungroup_selection },
+    Binding { keys: Keys::Consume(&[command(Key::E)]), scope: Scope::Canvas, run: flatten_selection },
+    Binding { keys: Keys::Consume(&[command_shift(Key::O)]), scope: Scope::Canvas, run: outline_selection },
+];
+
+/// Groups the selection (or makes a mask group of it) and selects the group.
+pub fn group_selection(app: &mut FrankApp, is_mask: bool) {
+    if !is_design_board(app) || app.sel.items.is_empty() {
+        return;
+    }
+    let create = GroupCreate { board: app.current, items: app.sel.items.clone(), name: None, is_mask };
+    let Ok(outcome) = app.dispatch(Command::Group(GroupCommand::Create(create))) else { return };
+    if let Some(&group) = outcome.items.first() {
+        app.sel.set(group);
+    }
+}
+
+/// Ungroups the groups in the selection and selects their members.
+pub fn ungroup_selection(app: &mut FrankApp) {
+    if !is_design_board(app) {
+        return;
+    }
+    let groups: Vec<Id> = app.sel.items.iter().copied().filter(|id| is_group(&app.doc, *id)).collect();
+    if groups.is_empty() {
+        return;
+    }
+    let ungroup = GroupUngroup { board: app.current, groups };
+    let Ok(outcome) = app.dispatch(Command::Group(GroupCommand::Ungroup(ungroup))) else { return };
+    app.design_ui.entered_group = None;
+    app.sel.items = outcome.items;
+}
+
+/// Turns the selected shapes into paths (Ctrl+E).
+pub fn flatten_selection(app: &mut FrankApp) {
+    if !is_design_board(app) || app.sel.items.is_empty() {
+        return;
+    }
+    let flatten = VectorFlatten { board: app.current, items: app.sel.items.clone() };
+    canvas::emit(app, Command::Vector(VectorCommand::Flatten(flatten)));
+}
+
+/// Turns the selection's strokes into shapes (Ctrl+Shift+O) and selects them.
+pub fn outline_selection(app: &mut FrankApp) {
+    if !is_design_board(app) || app.sel.items.is_empty() {
+        return;
+    }
+    let outline = VectorOutline { board: app.current, items: app.sel.items.clone() };
+    if let Ok(outcome) = app.dispatch(Command::Vector(VectorCommand::Outline(outline)))
+        && !outcome.items.is_empty()
+    {
+        app.sel.items = outcome.items;
+    }
+}
+
+/// Combines the selected shapes and selects the result.
+pub fn combine_selection(app: &mut FrankApp, op: BooleanOp) {
+    let boolean = VectorBoolean { board: app.current, items: app.sel.items.clone(), op };
+    let Ok(outcome) = app.dispatch(Command::Vector(VectorCommand::Boolean(boolean))) else { return };
+    if let Some(&result) = outcome.items.first() {
+        app.sel.set(result);
+    }
+}
+
+fn is_group(doc: &Document, id: Id) -> bool {
+    doc.item(id).is_some_and(|item| group::is_group(&item.kind))
+}
+
+/// The item a click on `hit` selects: its outermost group, or inside the entered group the member holding it. A
+/// click outside the entered group leaves it.
+pub fn pick(app: &mut FrankApp, hit: Id) -> Id {
+    let entered = app.design_ui.entered_group;
+    if let Some(entered_group) = entered
+        && !group::descendants(&app.doc, entered_group).contains(&hit)
+    {
+        app.design_ui.entered_group = None;
+    }
+    group::pick(&app.doc, hit, app.design_ui.entered_group)
+}
+
+/// A double-click on `hit`, a member of a group the click picked as a whole: enters that group and selects the
+/// member under the pointer. Returns whether it did.
+pub fn enter_group_at(app: &mut FrankApp, hit: Id) -> bool {
+    let picked = group::pick(&app.doc, hit, app.design_ui.entered_group);
+    if picked == hit || !is_group(&app.doc, picked) {
+        return false;
+    }
+    app.design_ui.entered_group = Some(picked);
+    let member = group::pick(&app.doc, hit, Some(picked));
+    app.sel.set(member);
+    true
+}
+
+/// The marquee's or lasso's items as picks: members become their groups (unless inside the entered group), each
+/// once, in the order first met.
+pub fn picks(app: &FrankApp, items: &[Id]) -> Vec<Id> {
+    let mut seen = HashSet::new();
+    items
+        .iter()
+        .map(|id| group::pick(&app.doc, *id, app.design_ui.entered_group))
+        .filter(|id| seen.insert(*id))
+        .collect()
+}
+
+/// Masks of one board revision, for the paint loop.
+#[derive(Default)]
+pub struct MaskCache {
+    key: Option<(BoardId, u64)>,
+    /// Items used as a mask: not drawn.
+    masks: HashSet<Id>,
+    /// For each member of a mask group other than its mask, the mask.
+    clipped_by: HashMap<Id, Id>,
+}
+
+impl MaskCache {
+    /// Recomputes the cache when the board or its revision changed since the last call.
+    pub fn refresh(&mut self, doc: &Document, board: BoardId, revision: u64) -> &MaskCache {
+        if self.key == Some((board, revision)) {
+            return self;
+        }
+        self.key = Some((board, revision));
+        self.masks.clear();
+        self.clipped_by.clear();
+        let mask_groups: Vec<Id> = doc
+            .items
+            .iter()
+            .filter(|item| matches!(&item.kind, ItemKind::Group(data) if data.is_mask))
+            .map(|item| item.id)
+            .collect();
+        for mask_group in mask_groups {
+            let members = group::descendants(doc, mask_group);
+            let direct = group::members(doc, mask_group);
+            let Some(&mask) = direct.first() else { continue };
+            self.masks.insert(mask);
+            for member in members.into_iter().filter(|member| *member != mask) {
+                self.clipped_by.insert(member, mask);
+            }
+        }
+        self
+    }
+
+    /// Every item used as a mask.
+    pub fn masks(&self) -> impl Iterator<Item = Id> + '_ {
+        self.masks.iter().copied()
+    }
+
+    pub fn is_mask(&self, item: Id) -> bool {
+        self.masks.contains(&item)
+    }
+
+    /// The mask that clips `item`, if it is in a mask group.
+    pub fn mask_of(&self, item: Id) -> Option<Id> {
+        self.clipped_by.get(&item).copied()
+    }
+}

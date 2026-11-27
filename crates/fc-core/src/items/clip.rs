@@ -114,6 +114,8 @@ impl Clip {
                 (Some(wall), OutsideWall::Keep) if existing_walls.contains(&wall) => Some(wall),
                 _ => None,
             };
+            // A member pasted without its group lands outside any group.
+            item.group = source.group.and_then(|group| new_ids.get(&group).copied());
             item.transform.pos = item.transform.pos + offset;
             if let ItemKind::Drawing(drawing) = &mut item.kind {
                 drawing.attached_to = drawing.attached_to.and_then(|target| new_ids.get(&target).copied());
@@ -165,8 +167,11 @@ pub(crate) fn with_followers(doc: &Document, items: &[Id], board_cards: BoardCar
     let is_board_card = |item: &Item| board_cards == BoardCards::Skip && matches!(item.kind, ItemKind::BoardRef { .. });
     let mut copied: HashSet<Id> =
         doc.items.iter().filter(|item| asked.contains(&item.id) && !is_board_card(item)).map(|item| item.id).collect();
+    // Members come after their group in the stacking order, so one pass also finds the members of copied groups,
+    // at every depth.
     for item in &doc.items {
-        if item.parent.is_some_and(|wall| copied.contains(&wall)) && !is_board_card(item) {
+        let is_in_copied = |container: Option<Id>| container.is_some_and(|id| copied.contains(&id));
+        if (is_in_copied(item.parent) || is_in_copied(item.group)) && !is_board_card(item) {
             copied.insert(item.id);
         }
     }
@@ -196,7 +201,7 @@ pub fn item_plain_text(item: &Item) -> Option<String> {
         ItemKind::Note { text } | ItemKind::Text { text, .. } => rich(text),
         ItemKind::Scene { title, body } => join_lines([title.clone(), body.clone()]),
         ItemKind::Wall { title } => title.clone(),
-        ItemKind::Frame(_) => item.name.clone(),
+        ItemKind::Frame(_) | ItemKind::Group(_) => item.name.clone(),
         ItemKind::FreeWall(wall) => wall.title.clone(),
         ItemKind::Zone(zone) => zone.title.clone(),
         ItemKind::Page(page) => join_lines([page.title.clone(), rich(&page.content)]),
@@ -217,6 +222,7 @@ pub fn item_plain_text(item: &Item) -> Option<String> {
         ItemKind::Media { .. }
         | ItemKind::Rect { .. }
         | ItemKind::Ellipse
+        | ItemKind::Polygon(_)
         | ItemKind::Path { .. }
         | ItemKind::BoardRef { .. }
         | ItemKind::BoardShortcut { .. }
