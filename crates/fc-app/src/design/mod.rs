@@ -26,6 +26,7 @@ pub mod pick;
 pub mod rulers;
 pub mod text_tool;
 pub mod tree;
+pub mod variables;
 pub mod typefaces;
 pub mod vector_edit;
 #[cfg(test)]
@@ -108,6 +109,8 @@ pub struct DesignState {
     pub left_tab: LeftTab,
     /// The layer tree of the open board (`tree.rs`), for the selection rules, snapping and the layers panel.
     pub tree: tree::DesignTree,
+    /// The Variables window (kit G-11).
+    pub variables: variables::VariablesState,
     /// The label the Text tool made, until typing in it ends (`text_tool.rs` deletes it if it stays empty).
     pub new_text: Option<Id>,
     pub masks: groups::MaskCache,
@@ -133,6 +136,7 @@ pub fn canvas_layer(app: &mut FrankApp, ui: &mut egui::Ui, painter: &egui::Paint
     guides::paint(app, painter, rect);
     rulers::show(app, ui, rect);
     assets::accept_drop(app, ui, rect);
+    variables::show(app, ui.ctx());
 }
 
 /// Brings the design caches up to date at the start of the canvas's frame, before anything paints or picks.

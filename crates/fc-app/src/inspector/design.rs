@@ -63,6 +63,15 @@ fn frame_sizes_panel(app: &mut FrankApp, ui: &mut egui::Ui) {
         }
         hint(ui, "Or press F and drag on the canvas.");
     });
+    let count = app.ws.project_info(app.current).variables.len();
+    let mut wants_variables = false;
+    section(ui, "Local variables", |ui| {
+        let label = if count == 0 { "Open variables".to_owned() } else { format!("Open variables ({count})") };
+        wants_variables = wide_button(ui, &label, true);
+    });
+    if wants_variables {
+        design::variables::open(app);
+    }
     if let Some(preset) = picked {
         design::add_preset_frame(app, preset);
     }

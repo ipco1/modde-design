@@ -12,7 +12,7 @@ use crate::canvas;
 use crate::icons::Icon;
 use crate::theme;
 use crate::widgets::{self, IconButtonSize, NavRow, NavTrailing};
-use eframe::egui::{self, Align2, Margin, RectAlign, Sense, Ui, pos2, vec2};
+use eframe::egui::{self, Margin, RectAlign, Sense, Ui, pos2, vec2};
 use fc_core::variables::{self, Variable, VariableKind, VariableSpec, VariableValue, VariablesCommand, VariablesSet};
 use fc_core::{Command, Rgba};
 use std::collections::BTreeMap;
@@ -59,7 +59,7 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     let mut removed: Vec<String> = Vec::new();
     let mut is_closed = false;
     let state = &mut app.design_ui.variables;
-    let modal = egui::Modal::new(egui::Id::new("fc-design-variables"))
+    let modal = egui::Modal::new(egui::Id::unique("fc-design-variables"))
         .frame(widgets::modal_frame())
         .backdrop_color(theme::overlay_scrim())
         .show(ctx, |ui| {
@@ -106,7 +106,7 @@ fn collections(ui: &mut Ui, state: &mut VariablesState, all: &[Variable]) {
         for (kind, label) in [(VariableKind::Color, "Colours"), (VariableKind::Number, "Numbers"), (VariableKind::String, "Strings")] {
             let count = all.iter().filter(|variable| variable.kind == kind).count();
             let row = NavRow {
-                icon: Some(Icon::Folder),
+                icon: Some(Icon::FolderSimple),
                 label,
                 trailing: NavTrailing::Count(count),
                 is_selected: state.collection == kind,
@@ -264,7 +264,7 @@ fn color_cell(ui: &mut Ui, state: &mut VariablesState, key: (&str, &str), color:
         state.hex = hex.clone();
     }
     let shown = egui::Popup::from_toggle_button_response(&field)
-        .id(egui::Id::new(("fc-variable-colour", key.0, key.1)))
+        .id(egui::Id::unique(("fc-variable-colour", key.0, key.1)))
         .frame(widgets::menu_frame().inner_margin(Margin::same(8)))
         .width(PICKER_WIDTH)
         .align(RectAlign::BOTTOM_START)

@@ -1,7 +1,8 @@
 //! The layers panel (kit G-02), the left panel of a design space: the board's items front to back, each frame's
-//! content indented under it (a wall's cards under the wall, a group's members under the group). A row selects its item (Shift or Ctrl adds),
-//! a double-click renames it, the lock and eye toggle `items_lock` and `layer_hide`, the caret folds a frame, and
-//! dragging a row puts the layer in front of or behind another (`layer_move`).
+//! content indented under it (a wall's cards under the wall, a group's members under the group). A row selects its
+//! item (Shift or Ctrl adds), a double-click renames it, the lock and eye toggle `items_lock` and `layer_hide`, the caret folds a frame, and
+//! dragging a row puts the layer in front of or behind another, in that one's parent, or inside a frame or group
+//! dropped on the middle of its row (`design_move`: re-parent and reorder, as in Figma).
 //!
 //! The rows are worked out once per board revision (and fold), and only the rows on screen are laid out, so a
 //! board of a thousand layers costs what a screenful does.
@@ -15,7 +16,8 @@ use crate::widgets::{self, IconButtonSize};
 use eframe::egui::{self, Align2, CursorIcon, Key, Rect, Sense, Stroke, Ui, pos2, vec2};
 use fc_core::command::ItemUpdate;
 use fc_core::items::{ItemsCommand, ItemsLock};
-use fc_core::layers::{LayerCommand, LayerHide, LayerMove, LayerSlot};
+use fc_core::design_tree::{DesignCommand, DesignMove};
+use fc_core::layers::{LayerCommand, LayerHide};
 use fc_core::{BoardId, Command, Id};
 use std::collections::HashSet;
 
@@ -30,6 +32,8 @@ const GAP: f32 = 8.0;
 const TAB_BAR_HEIGHT: f32 = theme::TOPBAR_HEIGHT;
 /// The drop line drawn between rows while a layer is dragged (screen points).
 const DROP_LINE_WIDTH: f32 = 2.0;
+/// On a frame's or group's row, the top and bottom quarters drop beside it and the middle half inside it.
+const CONTAINER_EDGE: f32 = 0.25;
 
 /// The panel's view state (`DesignState::layers`).
 #[derive(Default)]
@@ -77,6 +81,15 @@ struct Row {
     has_children: bool,
 }
 
+/// Where a dragged row lands relative to the row under the pointer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DropZone {
+    InFront,
+    Behind,
+    /// Inside a frame or a group, in front of its children.
+    Inside,
+}
+
 /// What a row asks for, applied after the list is drawn.
 enum Action {
     Select { id: Id, is_additive: bool },
@@ -88,7 +101,8 @@ enum Action {
     ToggleFold(Id),
     SetHidden(Id, bool),
     SetLocked(Id, bool),
-    Move { dragged: Id, slot: LayerSlot },
+    /// A dragged row released on `target`'s row.
+    Drop { dragged: Id, target: Id, zone: DropZone },
     /// The pointer is over the row in this egui pass.
     Hover(Id, u64),
 }
@@ -331,8 +345,9 @@ fn name(
     painter.galley(pos2(rect.left(), rect.center().y - galley.size().y / 2.0), galley, color);
 }
 
-/// While a layer is dragged: the drop line between rows, and on release the move. Upper half of a row: in front
-/// of it; lower half: behind it.
+/// While a layer is dragged: where it would go, and on release the move. The upper part of a row puts it in front
+/// of that layer and the lower part behind it, in that layer's parent; the middle of a frame's or group's row puts
+/// it inside, in front of its children (a highlighted row).
 fn drag_and_drop(app: &mut FrankApp, ui: &mut Ui, row_rects: &[(Id, Rect)], actions: &mut Vec<Action>) {
     let Some(dragged) = app.design_ui.layers.dragging else { return };
     let pointer = ui.input(|input| input.pointer.interact_pos());
@@ -340,25 +355,82 @@ fn drag_and_drop(app: &mut FrankApp, ui: &mut Ui, row_rects: &[(Id, Rect)], acti
     ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
     let target = pointer.and_then(|pointer| {
         let (id, rect) = row_rects.iter().find(|(_, rect)| rect.y_range().contains(pointer.y))?;
-        let is_upper = pointer.y < rect.center().y;
-        let slot = if is_upper { LayerSlot::InFrontOf(*id) } else { LayerSlot::Behind(*id) };
-        let line_y = if is_upper { rect.top() } else { rect.bottom() };
-        Some((*id, slot, line_y, rect.x_range()))
+        let is_container = app.doc.item(*id).is_some_and(|item| is_container(&item.kind));
+        let zone = drop_zone((pointer.y - rect.top()) / rect.height(), is_container);
+        Some((*id, zone, *rect))
     });
-    if let Some((id, _, line_y, x_range)) = target
-        && id != dragged
-    {
-        ui.painter().hline(x_range, line_y, Stroke::new(DROP_LINE_WIDTH, theme::accent()));
+    let is_on_itself = target.is_some_and(|(id, _, _)| id == dragged);
+    if let Some((id, zone, rect)) = target.filter(|_| !is_on_itself) {
+        paint_drop(app, ui, id, zone, rect);
     }
     if is_down {
         return;
     }
     app.design_ui.layers.dragging = None;
-    if let Some((id, slot, _, _)) = target
-        && id != dragged
-    {
-        actions.push(Action::Move { dragged, slot });
+    if let Some((id, zone, _)) = target.filter(|_| !is_on_itself) {
+        actions.push(Action::Drop { dragged, target: id, zone });
     }
+}
+
+/// Where in a row the pointer is, from 0 (top) to 1 (bottom), means.
+fn drop_zone(fraction: f32, is_container: bool) -> DropZone {
+    let edge = if is_container { CONTAINER_EDGE } else { 0.5 };
+    if fraction < edge {
+        return DropZone::InFront;
+    }
+    if fraction > 1.0 - edge {
+        return DropZone::Behind;
+    }
+    DropZone::Inside
+}
+
+/// Frames and groups take layers dropped on their row.
+fn is_container(kind: &fc_core::ItemKind) -> bool {
+    matches!(kind, fc_core::ItemKind::Frame(_) | fc_core::ItemKind::Group(_))
+}
+
+/// The drop line between rows (indented to the depth it lands at), or the row outlined for a drop inside.
+fn paint_drop(app: &FrankApp, ui: &Ui, target: Id, zone: DropZone, rect: Rect) {
+    let stroke = Stroke::new(DROP_LINE_WIDTH, theme::accent());
+    let depth = app.design_ui.layers.rows.iter().find(|row| row.id == target).map_or(0, |row| row.depth);
+    let left = rect.left() + PANEL_PADDING + ROW_INSET + INDENT * depth as f32;
+    let x_range = left..=rect.right() - PANEL_PADDING;
+    match zone {
+        DropZone::InFront => {
+            ui.painter().hline(x_range, rect.top(), stroke);
+        }
+        DropZone::Behind => {
+            ui.painter().hline(x_range, rect.bottom(), stroke);
+        }
+        DropZone::Inside => {
+            let outline = rect.shrink2(vec2(PANEL_PADDING, 0.0));
+            ui.painter().rect_stroke(outline, theme::RADIUS_MD, stroke, egui::StrokeKind::Inside);
+        }
+    }
+}
+
+/// The `design_move` for layers dropped on `target`'s row: the parent they go into and their place among its
+/// children (counted without them, back to front), keeping their own stacking order.
+fn drop_move(app: &mut FrankApp, dragged: &[Id], target: Id, zone: DropZone) -> Option<DesignMove> {
+    super::pick::tree(app);
+    let tree = &app.design_ui.tree;
+    let mut items: Vec<Id> = dragged.to_vec();
+    items.sort_by_key(|id| tree.index_of(*id).unwrap_or(usize::MAX));
+    // A layer can't go into itself or a layer inside it.
+    if items.iter().any(|id| tree.chain(target).contains(id)) {
+        return None;
+    }
+    let (parent, index) = match zone {
+        DropZone::Inside => (Some(target), None),
+        DropZone::InFront | DropZone::Behind => {
+            let parent = tree.parent(target);
+            let siblings: Vec<Id> = tree.siblings(target).iter().copied().filter(|id| !items.contains(id)).collect();
+            let position = siblings.iter().position(|id| *id == target)?;
+            let index = if zone == DropZone::InFront { position + 1 } else { position };
+            (parent, Some(index))
+        }
+    };
+    Some(DesignMove { board: app.current, items, parent, index })
 }
 
 fn apply(app: &mut FrankApp, action: Action) {
@@ -405,10 +477,11 @@ fn apply(app: &mut FrankApp, action: Action) {
             let lock = ItemsLock { board, items: vec![id], is_locked };
             canvas::emit(app, Command::Items(ItemsCommand::Lock(lock)));
         }
-        Action::Move { dragged, slot } => {
+        Action::Drop { dragged, target, zone } => {
             let items = if app.sel.items.contains(&dragged) { app.sel.items.clone() } else { vec![dragged] };
-            let moved = LayerMove { board, items, slot };
-            canvas::emit(app, Command::Layer(LayerCommand::Move(moved)));
+            if let Some(moved) = drop_move(app, &items, target, zone) {
+                canvas::emit(app, Command::Design(DesignCommand::Move(moved)));
+            }
         }
     }
 }
@@ -453,5 +526,31 @@ mod tests {
             doc.item_mut(child).unwrap().frame = Some(frame);
         }
         assert_eq!(rows_of(&doc, &HashSet::new()), vec![(frame, 0), (group, 1), (member, 2)]);
+    }
+
+    #[test]
+    fn dropping_a_row_inside_a_frame_or_beside_a_nested_layer_reparents_it() {
+        use crate::design::canvas_tests::Harness;
+        let mut harness = Harness::new("layers-drop");
+        let frame = harness.create(ItemKind::Frame(Frame::default()), v2(0.0, 0.0), v2(300.0, 300.0));
+        let inside = harness.create(ItemKind::Rect { radius: 0.0 }, v2(0.0, 0.0), v2(20.0, 20.0));
+        let dot = harness.create(ItemKind::Ellipse, v2(900.0, 0.0), v2(20.0, 20.0));
+        let app = &mut harness.app;
+        let into = drop_move(app, &[dot], frame, DropZone::Inside).unwrap();
+        app.dispatch(Command::Design(DesignCommand::Move(into))).unwrap();
+        assert_eq!(app.doc.item(dot).unwrap().frame, Some(frame));
+        assert_eq!(app.doc.item(dot).unwrap().transform.pos, v2(900.0, 0.0), "it stays where it is on the board");
+        // Behind the rect: first among the frame's children.
+        let behind = drop_move(app, &[dot], inside, DropZone::Behind).unwrap();
+        assert_eq!((behind.parent, behind.index), (Some(frame), Some(0)));
+        app.dispatch(Command::Design(DesignCommand::Move(behind))).unwrap();
+        let order: Vec<Id> = app.doc.items.iter().map(|item| item.id).collect();
+        assert_eq!(order, vec![frame, dot, inside]);
+        // In front of the frame: back on the board, above it.
+        let out = drop_move(app, &[dot], frame, DropZone::InFront).unwrap();
+        assert_eq!((out.parent, out.index), (None, Some(1)));
+        app.dispatch(Command::Design(DesignCommand::Move(out))).unwrap();
+        assert_eq!(app.doc.item(dot).unwrap().frame, None);
+        assert!(drop_move(app, &[frame], inside, DropZone::Behind).is_none(), "not into itself");
     }
 }

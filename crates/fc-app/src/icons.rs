@@ -84,6 +84,7 @@ pub enum Icon {
     TextAlignCenter,
     Smiley,
     Hash,
+    Drop,
     Palette,
     // Files, audio and video (DR5.7, DR5.8, DR5.9).
     File,
@@ -300,6 +301,7 @@ icon_table! {
     TextAlignCenter => "text-align-center",
     Smiley => "smiley",
     Hash => "hash",
+    Drop => "drop",
     Palette => "palette",
     File => "file",
     FileDashed => "file-dashed",
