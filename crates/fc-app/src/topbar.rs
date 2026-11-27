@@ -68,7 +68,12 @@ const RESTORE_PILL_PADDING: i8 = 4;
 
 /// The right-panel toggle: Phosphor `sidebar-simple` mirrored, so the panel it shows is on the right like the one
 /// it toggles. Phosphor has no right-hand sidebar icon.
-const SIDEBAR_RIGHT_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><g transform="matrix(-1 0 0 1 256 0)"><path d="M216,40H40A16,16,0,0,0,24,56V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40ZM40,56H80V200H40ZM216,200H96V56H216V200Z"/></g></svg>"#;
+const SIDEBAR_RIGHT_SVG: &[u8] = concat!(
+    r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor">"#,
+    r#"<g transform="matrix(-1 0 0 1 256 0)"><path d="M216,40H40A16,16,0,0,0,24,56V200a16,16,0,0,0,16,16H216"#,
+    r#"a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40ZM40,56H80V200H40ZM216,200H96V56H216V200Z"/></g></svg>"#,
+)
+.as_bytes();
 
 /// The bar's view state that lives between frames.
 pub struct TopBarState {
@@ -216,7 +221,10 @@ pub fn set_interface_hidden(app: &mut FrankApp, is_hidden: bool) {
 }
 
 /// Whether the Share modal is open, so canvas keys (Delete, arrows) don't act on the board under it.
-#[expect(dead_code, reason = "`shortcuts::is_canvas_covered` calls it once the lead adds it; see docs/agents/history/ui-topbar.md")]
+#[expect(
+    dead_code,
+    reason = "`shortcuts::is_canvas_covered` calls it once the lead adds it; see docs/agents/history/ui-topbar.md"
+)]
 pub fn covers_canvas() -> bool {
     with_state(|state| state.share.is_open())
 }
@@ -253,7 +261,8 @@ fn left_group(app: &mut FrankApp, ui: &mut Ui, is_compact: bool, actions: &mut V
     logo_menu(app, ui, actions);
     ui.add_space(GROUP_GAP);
     let projects_tooltip = if app.show_projects { "Hide the projects panel" } else { "Show the projects panel" };
-    let toggle = widgets::icon_button(ui, Icon::SidebarSimple, IconButtonSize::Large, app.show_projects, projects_tooltip);
+    let is_open = app.show_projects;
+    let toggle = widgets::icon_button(ui, Icon::SidebarSimple, IconButtonSize::Large, is_open, projects_tooltip);
     if toggle.clicked() {
         actions.push(Action::ToggleProjects);
     }
@@ -275,9 +284,11 @@ fn logo_menu(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
         let fill = hover_fill(&response, is_open);
         painter.rect_filled(rect, theme::RADIUS_MD, fill);
         widgets::focus_ring(ui, &response, rect, theme::RADIUS_MD);
-        let logo = Rect::from_center_size(pos2(rect.left() + 4.0 + LOGO_SIZE / 2.0, rect.center().y), Vec2::splat(LOGO_SIZE));
+        let logo_center = pos2(rect.left() + 4.0 + LOGO_SIZE / 2.0, rect.center().y);
+        let logo = Rect::from_center_size(logo_center, Vec2::splat(LOGO_SIZE));
         paint_logo(painter, logo);
-        let caret = Rect::from_center_size(pos2(logo.right() + 4.0 + CARET_SIZE / 2.0, rect.center().y), Vec2::splat(CARET_SIZE));
+        let caret_center = pos2(logo.right() + 4.0 + CARET_SIZE / 2.0, rect.center().y);
+        let caret = Rect::from_center_size(caret_center, Vec2::splat(CARET_SIZE));
         icons::paint(painter, caret, Icon::CaretDown, palette.icon_secondary);
     }
     let can_undo = app.journal.can_undo_own(&fc_core::Author::User);
@@ -389,7 +400,8 @@ fn paint_segment(ui: &Ui, rect: Rect, response: &Response, info: &ModeInfo, is_a
         return;
     }
     let mut x = rect.left() + MODE_SEGMENT_PADDING_X;
-    let icon_rect = Rect::from_min_size(pos2(x, rect.center().y - theme::ICON_SIZE / 2.0), Vec2::splat(theme::ICON_SIZE));
+    let icon_min = pos2(x, rect.center().y - theme::ICON_SIZE / 2.0);
+    let icon_rect = Rect::from_min_size(icon_min, Vec2::splat(theme::ICON_SIZE));
     icons::paint(painter, icon_rect, info.icon, icon_color);
     x = icon_rect.right() + MODE_ICON_GAP;
     let label = painter.layout_no_wrap(info.label.to_owned(), theme::medium(theme::UI_MD), text_color);
@@ -485,7 +497,8 @@ fn zoom_menu(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
         painter.rect_filled(rect, theme::RADIUS_MD, hover_fill(&response, is_open));
         widgets::focus_ring(ui, &response, rect, theme::RADIUS_MD);
         let percent = zoom_label(app.canvas.cam.zoom);
-        let caret = Rect::from_center_size(pos2(rect.right() - 6.0 - CARET_SIZE / 2.0, rect.center().y), Vec2::splat(CARET_SIZE));
+        let caret_center = pos2(rect.right() - 6.0 - CARET_SIZE / 2.0, rect.center().y);
+        let caret = Rect::from_center_size(caret_center, Vec2::splat(CARET_SIZE));
         let text_right = pos2(caret.left() - 4.0, rect.center().y);
         painter.text(text_right, Align2::RIGHT_CENTER, percent, theme::medium(theme::UI_MD), palette.text_primary);
         icons::paint(painter, caret, Icon::CaretDown, palette.icon_secondary);
@@ -752,7 +765,8 @@ mod tests {
 
     #[test]
     fn only_draft_is_available() {
-        let available: Vec<Mode> = MODES.iter().filter(|info| info.unavailable.is_none()).map(|info| info.mode).collect();
+        let available_modes = MODES.iter().filter(|info| info.unavailable.is_none());
+        let available: Vec<Mode> = available_modes.map(|info| info.mode).collect();
         assert_eq!(available, vec![Mode::Draft]);
     }
 }

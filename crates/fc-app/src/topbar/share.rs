@@ -21,7 +21,10 @@ const ROW_ICON_SIZE: f32 = 32.0;
 const ROW_GAP: f32 = 12.0;
 /// Space between the modal's sections.
 const SECTION_GAP: f32 = 16.0;
-const LINK_FIELD_WIDTH: f32 = 400.0;
+/// Room on the right of a row for its trailing control (a role, a button, a badge).
+const TRAILING_WIDTH: f32 = 120.0;
+/// Inner padding of a read-only field (`Input/readonly`).
+const FIELD_PADDING: i8 = 8;
 
 /// Whether the modal is open, and what it shows, computed once when it opens.
 pub struct ShareState {
@@ -32,8 +35,12 @@ pub struct ShareState {
 }
 
 impl ShareState {
-    pub const CLOSED: ShareState =
-        ShareState { is_open: false, project_name: String::new(), board_link: String::new(), mcp_config: String::new() };
+    pub const CLOSED: ShareState = ShareState {
+        is_open: false,
+        project_name: String::new(),
+        board_link: String::new(),
+        mcp_config: String::new(),
+    };
 
     /// Opens the modal for the open board and its project.
     pub fn open(&mut self, app: &FrankApp) {
@@ -111,12 +118,12 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context, state: &mut ShareState) {
 fn mcp_config(root: &Path) -> String {
     // An absolute path, so the config works whatever folder the host starts in.
     let project = std::path::absolute(root).unwrap_or_else(|_| root.to_path_buf());
-    let config = serde_json::json!({
-        "mcpServers": {
-            "frankencanvas": { "command": "fc-mcp", "args": ["--project", project.display().to_string()] }
-        }
-    });
-    serde_json::to_string_pretty(&config).expect("a JSON value always serializes")
+    // Written by hand so "command" comes before "args", as in every host's docs; the path is escaped by serde.
+    let project_json = serde_json::to_string(&project.display().to_string()).expect("a string always serializes");
+    format!(
+        "{{\n  \"mcpServers\": {{\n    \"frankencanvas\": {{\n      \"command\": \"fc-mcp\",\n      \
+         \"args\": [\"--project\", {project_json}]\n    }}\n  }}\n}}"
+    )
 }
 
 /// How agents reach this window: live (they edit as you watch) or not, and why.
@@ -180,11 +187,14 @@ fn link_section(ui: &mut Ui, board_link: &str, actions: &mut Vec<Action>) {
     let detail = "Opens this board in Frankencanvas. Paste it in a note, a document or an agent's prompt.";
     row(ui, RowLead::Icon(Icon::Link), "Link to this board", detail, |_| {});
     ui.horizontal(|ui| {
-        ui.add_space(ROW_ICON_SIZE + ROW_GAP);
-        read_only_field(ui, board_link, LINK_FIELD_WIDTH);
-        if widgets::button(ui, ButtonKind::Secondary, ButtonSize::Medium, Some(Icon::Copy), "Copy link").clicked() {
-            actions.push(Action::CopyLink);
-        }
+        ui.add_space(ROW_ICON_SIZE + ROW_GAP - ui.spacing().item_spacing.x);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if widgets::button(ui, ButtonKind::Secondary, ButtonSize::Medium, Some(Icon::Copy), "Copy link").clicked() {
+                actions.push(Action::CopyLink);
+            }
+            let width = ui.available_width() - f32::from(FIELD_PADDING) * 2.0;
+            read_only_field(ui, board_link, width);
+        });
     });
 }
 
@@ -196,7 +206,7 @@ fn mcp_section(ui: &mut Ui, mcp_config: &str, actions: &mut Vec<Action>) {
         }
     });
     ui.horizontal(|ui| {
-        ui.add_space(ROW_ICON_SIZE + ROW_GAP);
+        ui.add_space(ROW_ICON_SIZE + ROW_GAP - ui.spacing().item_spacing.x);
         egui::Frame::new()
             .fill(theme::bg_input())
             .corner_radius(theme::RADIUS_SM)
@@ -248,12 +258,17 @@ fn row(ui: &mut Ui, lead: RowLead<'_>, title: &str, detail: &str, trailing: impl
             }
         }
         ui.add_space(ROW_GAP - ui.spacing().item_spacing.x);
-        ui.vertical(|ui| {
+        let text_width = ui.available_width() - TRAILING_WIDTH - ui.spacing().item_spacing.x;
+        ui.allocate_ui_with_layout(vec2(text_width, ROW_ICON_SIZE), Layout::top_down(Align::Min), |ui| {
+            ui.set_width(text_width);
             ui.spacing_mut().item_spacing.y = 0.0;
-            ui.label(RichText::new(title).font(theme::medium(theme::UI_MD)).color(theme::text_primary()));
-            ui.label(RichText::new(detail).font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
+            let title = RichText::new(title).font(theme::medium(theme::UI_MD)).color(theme::text_primary());
+            ui.add(egui::Label::new(title).truncate());
+            let detail = RichText::new(detail).font(theme::regular(theme::UI_SM)).color(theme::text_secondary());
+            ui.add(egui::Label::new(detail).wrap());
         });
-        ui.with_layout(Layout::right_to_left(Align::Center), trailing);
+        let trailing_size = vec2(ui.available_width(), ROW_ICON_SIZE);
+        ui.allocate_ui_with_layout(trailing_size, Layout::right_to_left(Align::Center), trailing);
     });
 }
 
@@ -262,11 +277,13 @@ fn read_only_field(ui: &mut Ui, text: &str, width: f32) {
     egui::Frame::new()
         .fill(theme::bg_input())
         .corner_radius(theme::RADIUS_SM)
-        .inner_margin(egui::Margin::symmetric(8, 8))
+        .inner_margin(egui::Margin::same(FIELD_PADDING))
         .show(ui, |ui| {
             ui.set_width(width);
-            let shown = RichText::new(text).font(theme::regular(theme::UI_MD)).color(theme::text_secondary());
-            ui.add(egui::Label::new(shown).truncate()).on_hover_text(text);
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                let shown = RichText::new(text).font(theme::regular(theme::UI_MD)).color(theme::text_secondary());
+                ui.add(egui::Label::new(shown).truncate()).on_hover_text(text);
+            });
         });
 }
 
