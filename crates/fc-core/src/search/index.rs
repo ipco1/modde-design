@@ -239,6 +239,8 @@ fn collect_people_and_labels(kind: &ItemKind, labels: &mut Vec<LabelId>, assigne
         | ItemKind::BoardShortcut { .. }
         | ItemKind::GuideStep(_)
         | ItemKind::Frame(_)
+        | ItemKind::Polygon(_)
+        | ItemKind::Group(_)
         | ItemKind::Page(_)
         | ItemKind::Bookmark(_)
         | ItemKind::Map(_)

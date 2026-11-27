@@ -16,12 +16,14 @@ pub mod drawing;
 pub mod file;
 pub mod font;
 pub mod frame;
+pub mod group;
 pub mod guide;
 pub mod image;
 pub mod image_stack;
 pub mod kanban;
 pub mod map;
 pub mod page;
+pub mod polygon;
 pub mod swatch;
 pub mod table;
 pub mod todo;
@@ -33,12 +35,14 @@ pub use drawing::{Drawing, DrawingCommand, Stroke, StrokePoint, StrokeTool};
 pub use file::{Attachment, FileCommand};
 pub use font::{FontCommand, FontSample};
 pub use frame::{Frame, FrameCommand};
+pub use group::{Group, GroupCommand};
 pub use guide::{GuideCommand, GuideStep, StepBack, StepFront};
 pub use image::{Adjust, Crop, ImageCommand, ImageEdits, Ratio};
 pub use image_stack::{ImageStack, ImageStackCommand, ImageStackCreate, ImageStackSplit, StackImage};
 pub use kanban::{Kanban, KanbanColumn, KanbanCommand, Ticket};
 pub use map::{GeoPoint, MapCommand, Place};
 pub use page::{Page, PageCommand};
+pub use polygon::{Polygon, PolygonCommand};
 pub use swatch::{ColorFormat, Swatch, SwatchCommand, SwatchStyle};
 pub use table::{
     CellAlign, CellMerge, CellStyle, ChoiceOption, ColumnKind, FilterRule, Region, SortOrder, Table, TableColumn,
@@ -99,6 +103,8 @@ pub(crate) fn prepare_new(kind: &mut ItemKind, stamp: &Stamp) -> Result<(), Comm
         }
         ItemKind::Audio(audio) => audio.check(),
         ItemKind::GuideStep(_) | ItemKind::Frame(_) => Ok(()),
+        ItemKind::Polygon(polygon) => polygon.check(),
+        ItemKind::Group(_) => error("group items with group_create"),
         ItemKind::Note { .. }
         | ItemKind::Scene { .. }
         | ItemKind::Text { .. }
@@ -141,7 +147,9 @@ pub(crate) fn asset_ids(kind: &ItemKind) -> Vec<&str> {
         | ItemKind::Ticket(_)
         | ItemKind::Drawing(_)
         | ItemKind::Comment(_)
-        | ItemKind::Frame(_) => Vec::new(),
+        | ItemKind::Frame(_)
+        | ItemKind::Polygon(_)
+        | ItemKind::Group(_) => Vec::new(),
     }
 }
 

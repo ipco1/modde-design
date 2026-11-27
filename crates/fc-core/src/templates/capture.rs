@@ -93,7 +93,9 @@ fn is_content(item: &Item) -> bool {
         | ItemKind::BoardRef { .. }
         | ItemKind::BoardShortcut { .. }
         | ItemKind::GuideStep(_)
-        | ItemKind::Frame(_) => false,
+        | ItemKind::Frame(_)
+        | ItemKind::Polygon(_)
+        | ItemKind::Group(_) => false,
         ItemKind::Note { .. }
         | ItemKind::Scene { .. }
         | ItemKind::Media { .. }

@@ -169,6 +169,10 @@ pub enum ItemKind {
     /// A Design artboard (B3): a titled box with a fill that holds the items drawn over it (`kinds/frame.rs`).
     /// Its title is the item's `name`.
     Frame(crate::kinds::Frame),
+    /// A Design polygon or star (C1.7, C1.8, `kinds/polygon.rs`).
+    Polygon(crate::kinds::Polygon),
+    /// A Design group (B3.5, `kinds/group.rs`): its members point at it with `Item::group`; its box is theirs.
+    Group(crate::kinds::Group),
 }
 
 /// The fill a new wall gets. The app paints a wall that still has it in the theme's column colours, so it reads in
@@ -209,6 +213,10 @@ impl ItemKind {
             ItemKind::Audio(_) => "Audio",
             ItemKind::GuideStep(_) => "Guide step",
             ItemKind::Frame(_) => "Frame",
+            ItemKind::Polygon(polygon) if polygon.is_star() => "Star",
+            ItemKind::Polygon(_) => "Polygon",
+            ItemKind::Group(group) if group.is_mask => "Mask",
+            ItemKind::Group(_) => "Group",
         }
     }
 
@@ -234,7 +242,7 @@ impl ItemKind {
                 stroke_width: 0.0,
                 text_color: Rgba::rgb(24, 24, 27),
             },
-            ItemKind::Rect { .. } | ItemKind::Ellipse => Style {
+            ItemKind::Rect { .. } | ItemKind::Ellipse | ItemKind::Polygon(_) => Style {
                 fill: Rgba::rgb(255, 128, 32),
                 stroke: Rgba::rgb(24, 20, 32),
                 stroke_width: 2.0,
@@ -246,7 +254,7 @@ impl ItemKind {
                 stroke_width: 3.0,
                 text_color: dark,
             },
-            ItemKind::Drawing(_) => Style {
+            ItemKind::Drawing(_) | ItemKind::Group(_) => Style {
                 fill: Rgba::TRANSPARENT,
                 stroke: Rgba::TRANSPARENT,
                 stroke_width: 0.0,
@@ -339,6 +347,13 @@ pub struct Item {
     /// label's own look (the app font, semibold).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub typeface: Option<crate::typeface::Typeface>,
+    /// The Design group this item is a member of (`kinds/group.rs`). `None`: in no group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<Id>,
+    /// Design paint beyond the style: stacked fills, gradients, image fills, stroke position and dashes, effects,
+    /// blend mode (`paint.rs`). `None` for items nobody styled this way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paint: Option<crate::paint::Paint>,
 }
 
 /// One emoji and the people who reacted with it.
@@ -375,6 +390,8 @@ impl Item {
             image: None,
             description: None,
             typeface: None,
+            group: None,
+            paint: None,
         }
     }
 
@@ -589,6 +606,9 @@ impl Document {
                 let near_edge = segments(&outline, *closed).any(|(a, b)| dist_to_segment(l, a, b) <= tol);
                 near_edge || (*closed && item.style.fill.0[3] > 0 && point_in_polygon(l, &outline))
             }
+            ItemKind::Polygon(polygon) => point_in_polygon(l, &polygon.outline(tr.size)),
+            // A group is picked through its members (`kinds/group.rs`), so the gaps between them stay clickable.
+            ItemKind::Group(_) => false,
             // A drawing is hit on its ink, so the card under it stays clickable.
             ItemKind::Drawing(drawing) => drawing.contains_local(l, h, DRAWING_HIT_TOLERANCE / tr.scale.max(1e-3)),
             _ => l.x.abs() <= h.x && l.y.abs() <= h.y,
