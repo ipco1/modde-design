@@ -33,7 +33,9 @@ pub fn toggle(app: &mut FrankApp, id: Id) {
 }
 
 /// Adds `ids` to the selection (each once), or replaces it unless `is_additive`.
+/// Members of a group come in as their group (`design::groups::picks`).
 pub fn select_area(app: &mut FrankApp, ids: Vec<Id>, is_additive: bool) {
+    let ids = crate::design::groups::picks(app, &ids);
     if !is_additive {
         app.sel.clear();
     }

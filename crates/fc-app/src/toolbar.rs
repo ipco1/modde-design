@@ -137,6 +137,8 @@ pub const DESIGN_BAR: &[BarSlot] = &[
     BarSlot::Tool(Tool::Frame),
     BarSlot::Tool(Tool::Rect),
     BarSlot::Tool(Tool::Ellipse),
+    BarSlot::Tool(Tool::Polygon),
+    BarSlot::Tool(Tool::Star),
     BarSlot::Tool(Tool::Line),
     BarSlot::Tool(Tool::Pen),
     BarSlot::Tool(Tool::Text),

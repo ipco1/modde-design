@@ -14,6 +14,7 @@ mod drawing;
 mod file;
 mod font;
 mod frame;
+mod group;
 mod guide;
 mod image_stack;
 mod kanban;
@@ -40,6 +41,7 @@ pub use comment::selection_section as comment_selection_section;
 pub use page::word_label;
 pub use todo::{due_label, initial, parse_due, parse_time, person_fill};
 pub use guide::TITLE_PART as GUIDE_TITLE_PART;
+pub use frame::title_rect as frame_title_rect;
 /// An entry of a card's `ADD` slice.
 pub use super::menu::AddEntry;
 
@@ -105,6 +107,8 @@ pub fn card(kind: &ItemKind) -> &'static dyn Card {
         ItemKind::Audio(_) => &audio::AudioCard,
         ItemKind::GuideStep(_) => &guide::GuideStepCard,
         ItemKind::Frame(_) => &frame::FrameCard,
+        ItemKind::Polygon(_) => &shapes::PolygonCard,
+        ItemKind::Group(_) => &group::GroupCard,
     }
 }
 

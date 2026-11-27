@@ -190,6 +190,14 @@ pub enum Icon {
     ArrowUp,
     ChatCenteredText,
     ScribbleLoop,
+    // design-shapes
+    Polygon,
+    Unite,
+    Subtract,
+    Intersect,
+    Exclude,
+    BoundingBox,
+    DropHalf,
 }
 
 macro_rules! icon_table {
@@ -384,6 +392,14 @@ icon_table! {
     ArrowUp => "arrow-up",
     ChatCenteredText => "chat-centered-text",
     ScribbleLoop => "scribble-loop",
+    // design-shapes
+    Polygon => "polygon",
+    Unite => "unite",
+    Subtract => "subtract",
+    Intersect => "intersect",
+    Exclude => "exclude",
+    BoundingBox => "bounding-box",
+    DropHalf => "drop-half",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).

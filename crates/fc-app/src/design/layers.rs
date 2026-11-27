@@ -1,5 +1,5 @@
 //! The layers panel (kit G-02), the left panel of a design space: the board's items front to back, each frame's
-//! content indented under it (and a wall's cards under the wall). A row selects its item (Shift or Ctrl adds),
+//! content indented under it (a wall's cards under the wall, a group's members under the group). A row selects its item (Shift or Ctrl adds),
 //! a double-click renames it, the lock and eye toggle `items_lock` and `layer_hide`, the caret folds a frame, and
 //! dragging a row puts the layer in front of or behind another (`layer_move`).
 //!
@@ -137,7 +137,8 @@ fn build_rows(doc: &Document, frames: &FrameCache, collapsed: &HashSet<Id>) -> V
     let mut children: HashMap<Id, Vec<usize>> = HashMap::new();
     let mut roots = Vec::new();
     for (index, item) in doc.items.iter().enumerate() {
-        match item.parent.or_else(|| frames.parent(item.id)) {
+        // A wall holds its cards, a group its members, a frame what is drawn over it.
+        match item.parent.or(item.group).or_else(|| frames.parent(item.id)) {
             Some(holder) => children.entry(holder).or_default().push(index),
             None => roots.push(index),
         }
@@ -369,5 +370,19 @@ mod tests {
         assert_eq!(listed, vec![(frame, 0), (second, 1), (first, 1), (back, 0)]);
         let folded = build_rows(&doc, frames, &HashSet::from([frame]));
         assert_eq!(folded.len(), 2);
+    }
+
+    #[test]
+    fn a_groups_members_are_listed_under_it_inside_its_frame() {
+        let mut doc = Document::default();
+        let frame = doc.add_item(ItemKind::Frame(Frame::default()), v2(0.0, 0.0), v2(400.0, 400.0));
+        let group = doc.add_item(ItemKind::Group(Default::default()), v2(0.0, 0.0), v2(20.0, 10.0));
+        let member = doc.add_item(ItemKind::Ellipse, v2(0.0, 0.0), v2(10.0, 10.0));
+        doc.item_mut(member).unwrap().group = Some(group);
+        let mut cache = FrameCache::default();
+        let frames = cache.refresh(&doc, 1, 1);
+        let rows = build_rows(&doc, frames, &HashSet::new());
+        let listed: Vec<(Id, usize)> = rows.iter().map(|row| (row.id, row.depth)).collect();
+        assert_eq!(listed, vec![(frame, 0), (group, 1), (member, 2)]);
     }
 }

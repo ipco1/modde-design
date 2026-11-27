@@ -332,6 +332,9 @@ pub(crate) fn kind_icon(kind: &ItemKind) -> Icon {
         ItemKind::Audio(_) => Icon::MusicNotes,
         ItemKind::GuideStep(_) => Icon::ListChecks,
         ItemKind::Frame(_) => Icon::Hash,
+        ItemKind::Polygon(polygon) if polygon.is_star() => Icon::Star,
+        ItemKind::Polygon(_) => Icon::Polygon,
+        ItemKind::Group(_) => Icon::BoundingBox,
     }
 }
 

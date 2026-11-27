@@ -17,6 +17,7 @@ use super::handles::{
     world_corners,
 };
 use super::hit::hit;
+use fc_core::kinds::Polygon;
 use super::paint::{CARD_RADIUS, Geo, radius};
 use super::select::{self, LASSO_STEP, MAX_LASSO_POINTS};
 use super::{Field, emit, snap};
@@ -85,7 +86,7 @@ pub fn begin(app: &mut FrankApp, start: V2, screen_start: Pos2, rect: Rect, held
         // Draw mode's own pens took the pointer before; what reaches here is its Select tool.
         Tool::Select | Tool::Draw => begin_select(app, start, screen_start, rect, held),
         Tool::Line => Drag::Line { start, end: start },
-        Tool::Rect | Tool::Ellipse | Tool::Frame => {
+        Tool::Rect | Tool::Ellipse | Tool::Frame | Tool::Polygon | Tool::Star => {
             let kind = shape_kind(app.tool);
             match create_item(app, kind, start, v2(1.0, 1.0), None) {
                 Some(id) => {
@@ -118,6 +119,8 @@ pub fn shape_kind(tool: Tool) -> ItemKind {
     match tool {
         Tool::Rect => ItemKind::Rect { radius: 0.0 },
         Tool::Frame => ItemKind::Frame(Default::default()),
+        Tool::Polygon => ItemKind::Polygon(Polygon::regular(fc_core::kinds::polygon::DEFAULT_POLYGON_CORNERS)),
+        Tool::Star => ItemKind::Polygon(Polygon::star()),
         _ => ItemKind::Ellipse,
     }
 }
@@ -129,7 +132,7 @@ fn begin_select(app: &mut FrankApp, start: V2, screen_start: Pos2, rect: Rect, h
         return drag;
     }
     let is_additive = held.is_shift || held.is_command;
-    let Some(id) = hit(&app.doc, start, app.time) else {
+    let Some(id) = super::hit::pick(app, start, screen_start, rect) else {
         if !is_additive {
             app.sel.clear();
         }
