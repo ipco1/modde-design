@@ -21,22 +21,22 @@ tracked in `docs/TODO.md`).
 
 | Part | Topic | Functions | [x] | [~] | [ ] | n/a |
 |:--|:--|--:|--:|--:|--:|--:|
-| A | File, interface and canvas | 57 | 11 | 27 | 18 | 1 |
-| B | Layers, selection and transformation | 58 | 13 | 20 | 25 | 0 |
+| A | File, interface and canvas | 57 | 13 | 28 | 15 | 1 |
+| B | Layers, selection and transformation | 58 | 18 | 20 | 20 | 0 |
 | C | Shapes, vectors, drawing and illustration | 47 | 3 | 17 | 27 | 0 |
 | D | Fill, stroke, effects and images | 56 | 5 | 18 | 32 | 1 |
-| E | Text and typography | 53 | 11 | 13 | 29 | 0 |
-| F | Auto layout and layout | 43 | 0 | 17 | 24 | 2 |
+| E | Text and typography | 53 | 22 | 9 | 22 | 0 |
+| F | Auto layout and layout | 43 | 17 | 7 | 17 | 2 |
 | G | Components | 63 | 1 | 7 | 54 | 1 |
 | H | Styles, variables and libraries | 46 | 0 | 13 | 31 | 2 |
 | I | Collaboration, history and import | 54 | 5 | 9 | 40 | 0 |
-| K | Export to SVG and code (owner's, New) | 16 | 0 | 0 | 15 | 1 |
-| **Total** | | **493** | **49** | **141** | **295** | **8** |
+| K | Export to SVG and code (owner's, New) | 16 | 2 | 2 | 11 | 1 |
+| **Total** | | **493** | **86** | **130** | **269** | **8** |
 
 Shortcuts (J): of 178 shortcuts in the table, 34 use the same key in our app, 16 exist under another key and 128
 have no binding.
 
-About 10 % is there, 29 % partly, 60 % missing. What Draft already gives Design is the canvas and the hands-on
+After the Design basic and Design layout runs (2026-11-26): about 17 % is there, 26 % partly, 55 % missing. What Draft already gives Design is the canvas and the hands-on
 basics; the parts that make Design a design tool (frames, auto layout, components, variables) are almost entirely
 missing.
 
@@ -98,7 +98,7 @@ missing.
 
 ## A. File, interface and canvas
 
-Summary: 57 functions · [x] 11 · [~] 27 · [ ] 18 · n/a 1. Draft already gives Design a usable base: an infinite canvas with pan, zoom and fit, a background colour per board, a readable JSON project folder with autosave, projects on a dashboard, and nested boards that can stand in for pages. The biggest gaps are the view aids (pixel grid, rulers, guides, outlines, measuring), a command palette, a shortcut reference, find and replace, themes, read-only access and a preferences window.
+Summary: 57 functions · [x] 13 · [~] 28 · [ ] 15 · n/a 1. Draft already gives Design a usable base: an infinite canvas with pan, zoom and fit, a background colour per board, a readable JSON project folder with autosave, projects on a dashboard, and nested boards that can stand in for pages. The biggest gaps are the view aids (pixel grid, rulers, guides, outlines, measuring), a command palette, a shortcut reference, find and replace, themes, read-only access and a preferences window.
 
 ### A1 Files
 | Id | Function | Source | Status | What we have / what's missing |
@@ -135,8 +135,8 @@ Summary: 57 functions · [x] 11 · [~] 27 · [ ] 18 · n/a 1. Draft already give
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
 | A4.1 | General layout | Figma + Pencil | [x] | Projects sidebar on the left, canvas, inspector on the right, toolbar at the bottom, breadcrumb, zoom pill and minimap (app.rs:329-350) |
-| A4.2 | Toolbar | Figma + Pencil | [~] | `tool::TOOLS`: Select, Hand, Note, Wall, Board, Connect, Draw, Text, then Scene, Rectangle, Ellipse and Pen under More; Upload. No Frame, Section, Line, Polygon, Star, Scale or Zoom tool |
-| A4.3 | Navigation bar and left sidebar | Figma + Pencil | [~] | The projects sidebar (tree, search, resizable, can be hidden) replaces the Layers panel, which the owner removed. No Assets, Variables or Libraries tabs |
+| A4.2 | Toolbar | Figma + Pencil | [~] | Draft: `tool::TOOLS` (Select, Hand, Note, Wall, Board, Connect, Draw, Text; Scene, Rectangle, Ellipse, Pen under More; Upload). Design: the G-13 groups Move, Frame, Shapes (Rectangle, Line, Ellipse, Image or video), Pen, Text, each with its menu and keys (`design/flyouts.rs`). No Section, Arrow, Polygon, Star, Pencil (Design), Scale or Zoom tool |
+| A4.3 | Navigation bar and left sidebar | Figma + Pencil | [~] | The projects sidebar replaces the Layers panel in Draft; in a design space the left panel has Layers and Assets tabs (project colours, fonts, images; `design/assets.rs`). No Variables or Libraries tabs |
 | A4.4 | Properties panel (right sidebar) | Figma + Pencil | [~] | `inspector.rs`: per-kind content, style, transform, lock, author, multi-selection and link panels. Only swatch and font cards or `view_set` open it, and its board panel text is stale |
 | A4.5 | Minimize panels | Figma + Pencil | [~] | The projects sidebar hides and shows from buttons; `view_set` toggles both panels. No shortcut, and the inspector has no button |
 | A4.6 | Hide the whole interface | Figma + Pencil | [ ] | Nothing hides the chrome; Present mode (DR13.1) is not built |
@@ -159,20 +159,20 @@ Summary: 57 functions · [x] 11 · [~] 27 · [ ] 18 · n/a 1. Draft already give
 ### A6 View options
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| A6.1 | Pixel grid | Figma + Pencil | [~] | Dot grid per board with show/hide and a cell size of at least 4 (DR2.6.2, `grid.rs`). No 1 px grid at high zoom, no Ctrl+' |
+| A6.1 | Pixel grid | Figma + Pencil | [~] | Dot grid per board (DR2.6.2, `grid.rs`); in a design space a 1 px pixel grid from 600 % zoom (`design/overlay.rs`). No Ctrl+' toggle |
 | A6.2 | Snap to pixel grid | Figma + Pencil | [~] | Grid snap per board for moves and sizes (DR2.6.3, `snap.rs`); Ctrl inverts it. The minimum cell is 4, so there is no 1 px rounding |
 | A6.3 | Snap to objects | Pencil | [~] | Smart guides snap to the edges and centres of items on screen when grid snap is off (DR3.5.3). No setting turns them off on their own; none while resizing |
 | A6.4 | Pixel preview | Figma | [ ] | Not built |
 | A6.5 | Show or hide layout guides | Figma | [ ] | No layout guides exist |
 | A6.6 | Multiplayer cursors | Figma | [ ] | No real-time presence (DR10.6.2) |
 | A6.7 | Outlines view | Figma | [ ] | Not built |
-| A6.8 | Rulers | Figma | [ ] | Not built |
-| A6.9 | Guides | Figma | [ ] | Not built; smart guides are temporary snap lines only |
+| A6.8 | Rulers | Figma | [x] | Design spaces: rulers along the canvas's top and left edges in world units, with the selection's span marked (`design/rulers.rs`). No toggle (Shift+R) |
+| A6.9 | Guides | Figma | [~] | Ruler guides: drag out of a ruler, drag to move, drag back to remove; saved in the board settings (`ruler_guide_add`, `ruler_guide_move`, `ruler_guide_remove`). Items don't snap to them yet |
 
 ### A7 Measuring
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| A7.1 | Measure distances between layers | Figma | [ ] | No Alt+hover measuring; smart guides draw lines without distances (`overlays.rs` `paint_guides`) |
+| A7.1 | Measure distances between layers | Figma | [x] | Alt with one item selected: red lines and distances to the item under the pointer, or to the edges of the frame holding it (`design/overlay.rs`, kit G-12). UI-only (viewing) |
 
 ### A8 Find and replace
 | Id | Function | Source | Status | What we have / what's missing |
@@ -211,7 +211,7 @@ Summary: 57 functions · [x] 11 · [~] 27 · [ ] 18 · n/a 1. Draft already give
 
 ## B. Layers, selection and transformation
 
-Summary: 58 functions · [x] 13 · [~] 20 · [ ] 25 · n/a 0. Draft already covers selection, move, nudge, rotate, align, distribute, z-order, lock, duplicate, copy/paste and paste style, all with Commands and MCP tools. The biggest gaps are containers (no frames, groups, clip or masks), the layers panel, flip, constraints, layout guides and 3D.
+Summary: 58 functions · [x] 18 · [~] 20 · [ ] 20 · n/a 0. Draft already covers selection, move, nudge, rotate, align, distribute, z-order, lock, duplicate, copy/paste and paste style, all with Commands and MCP tools. The biggest gaps are containers (no frames, groups, clip or masks), the layers panel, flip, constraints, layout guides and 3D.
 
 ### B1 Layer types and basic properties
 | Id | Function | Source | Status | What we have / what's missing |
@@ -311,7 +311,7 @@ Summary: 58 functions · [x] 13 · [~] 20 · [ ] 25 · n/a 0. Draft already cove
 ### B12 Constraints and layout guides
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| B12.1 | Constraints | Figma | [ ] | Nothing; needs frames first |
+| B12.1 | Constraints | Figma | [x] | Constraints per child of a frame without auto layout: left, right, left and right, centre, scale, and the same down (`layout_child`); applied when the frame is resized from the UI or MCP. No Ctrl to ignore them |
 | B12.2 | Layout guides: types and settings | Figma | [ ] | Only the board dot grid (`grid.rs`, DR3.5.1) |
 | B12.3 | Manage layout guides | Figma | [ ] | Nothing |
 | B12.4 | Combine guides and constraints | Figma | [ ] | Nothing |
@@ -526,7 +526,7 @@ Summary: 56 functions · [x] 5 · [~] 18 · [ ] 32 · n/a 1. Reusable: one solid
 
 ## E. Text and typography
 
-Summary: 53 functions · [x] 11 · [~] 13 · [ ] 29 · n/a 0. Reusable: the Text tool and heading item, the Markdown rich-text engine (bold, italic, underline, strike, colour, lists, indent, links, emoji), the scale box that scales font size, and project fonts (system and uploaded). Biggest gaps: text never uses a project font (always Inter), and there is no line height, letter spacing, alignment beyond left/centre, OpenType, RTL or CJK.
+Summary: 53 functions · [x] 22 · [~] 9 · [ ] 22 · n/a 0. Reusable: the Text tool and heading item, the Markdown rich-text engine (bold, italic, underline, strike, colour, lists, indent, links, emoji), the scale box that scales font size, and project fonts (system and uploaded). Design text labels now have any installed or project font, weights, line height, letter and paragraph spacing, four alignments, vertical alignment, three resizing modes, case and max lines (`fc_core::typography`, `text_typography`, 2026-11-26). Biggest gaps: real italic faces, per-span font and size, OpenType features, RTL, CJK fallback, saved text styles.
 
 ### E1 Text layer: create and edit
 | Id | Function | Source | Status | What we have / what's missing |
@@ -540,33 +540,33 @@ Summary: 53 functions · [x] 11 · [~] 13 · [ ] 29 · n/a 0. Reusable: the Text
 ### E2 Layer dimensions and resizing
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| E2.1 | Bounding box and dimensions | Figma + Pencil | [~] | Notes take W in the inspector, height follows text; headings hug text and resizing changes font size (`cards/text.rs`) |
-| E2.2 | Resizing modes (auto width, auto height, fixed) | Figma + Pencil | [~] | Fixed per kind: heading = auto width, note = auto height; no fixed size and no mode switch |
+| E2.1 | Bounding box and dimensions | Figma + Pencil | [x] | Notes take W in the inspector, height follows text; Design text labels show W and H when they wrap (auto height, fixed) and resizing sets the box; auto width hugs and resizing scales the font |
+| E2.2 | Resizing modes (auto width, auto height, fixed) | Figma + Pencil | [x] | Auto width, auto height and fixed per text label (`text_typography` `resize`, Text section buttons, `canvas/cards/text.rs`) |
 | E2.3 | Scale text with the Scale tool | Figma + Pencil | [x] | Multi-selection scale box (`place_scale`) multiplies heading `font_size`; resizing a heading does the same |
 | E2.4 | Vertical trim | Figma | [ ] | None |
 
 ### E3 Basic typographic properties
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| E3.1 | Font family | Figma + Pencil | [ ] | Rich text always draws in Inter (`theme.rs`); project fonts only show on font cards |
-| E3.2 | Font weight and style | Figma + Pencil | [~] | Bold and italic spans (Ctrl+B, Ctrl+I), headings semibold; no weight choice |
+| E3.1 | Font family | Figma + Pencil | [x] | Design text labels: bundled Inter and Geist Mono, the project's fonts and every installed family, through the font picker (G-05) and `item_style` `font_family`; faces load lazily in the font cards' library and budget (`design/typefaces.rs`). Notes in Draft still draw Inter |
+| E3.2 | Font weight and style | Figma + Pencil | [~] | Weights 100–900 drawn with the installed face nearest the weight; bold spans use the face 300 heavier. Italic (`text_typography` `is_italic`) is egui's slanted glyphs, not the italic face |
 | E3.3 | Font size | Figma + Pencil | [~] | Heading `font_size` (inspector 6–160, `item_update`); notes use fixed block sizes (headings 1–3, body, small); no per-span size |
-| E3.4 | Line height | Figma + Pencil | [ ] | None |
-| E3.5 | Letter spacing | Figma + Pencil | [ ] | None |
-| E3.6 | Horizontal alignment | Figma + Pencil | [~] | Left or centred per line (`{.center}`, Ctrl+\, DR6.4); no right or justify |
-| E3.7 | Vertical alignment | Figma + Pencil | [ ] | None |
+| E3.4 | Line height | Figma + Pencil | [x] | Line height in % of the font size, or the font's own (`text_typography` `line_height_percent`); drawn and exported to SVG |
+| E3.5 | Letter spacing | Figma + Pencil | [x] | Letter spacing in % of the font size (`letter_spacing_percent`); drawn and exported |
+| E3.6 | Horizontal alignment | Figma + Pencil | [x] | Left, centre, right and justify per text label (`text_typography` `align`); notes keep left or centred per line (`{.center}`) |
+| E3.7 | Vertical alignment | Figma + Pencil | [x] | Top, middle, bottom in a fixed-size text box (`vertical_align`) |
 | E3.8 | Wrap style | Figma | [ ] | None |
 | E3.9 | Type settings panel and preview | Figma | [ ] | None |
 
 ### E4 Paragraph, case, decoration and truncation
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| E4.1 | Paragraph spacing | Figma | [ ] | Fixed spacing in the layout; blank lines only |
+| E4.1 | Paragraph spacing | Figma | [x] | Paragraph spacing in world units (`paragraph_spacing`); drawn and exported |
 | E4.2 | Paragraph indent | Figma | [ ] | Tab indents list levels, not a first-line indent |
 | E4.3 | Hanging quotes | Figma | [ ] | None |
-| E4.4 | Letter case | Figma | [ ] | None |
+| E4.4 | Letter case | Figma | [x] | As typed, UPPER, lower, Title case, drawn without changing the text (`case`, `typography::apply_case`); exported cased |
 | E4.5 | Underline and strikethrough | Figma + Pencil | [x] | Spans `++u++` (Ctrl+U) and `~~s~~` (Ctrl+Shift+X), format bar (DR6.3); no underline style, thickness or offset |
-| E4.6 | Truncation and max lines | Figma | [ ] | Only internal: card titles cut with "…" (`Geo` line in `paint.rs`); no user setting |
+| E4.6 | Truncation and max lines | Figma | [x] | Max lines with "…" on the last one (`max_lines`); drawn and exported |
 
 ### E5 Lists
 | Id | Function | Source | Status | What we have / what's missing |
@@ -588,7 +588,7 @@ Summary: 53 functions · [x] 11 · [~] 13 · [ ] 29 · n/a 0. Reusable: the Text
 ### E7 Fonts
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| E7.1 | Font picker | Figma + Pencil | [~] | Font card inspector: project fonts plus "Use an installed font" with search (`cards/font.rs`, `font_system_list`); not available for text |
+| E7.1 | Font picker | Figma + Pencil | [x] | Design's font picker (G-05): search, "In this file" in their own faces, "All fonts" from the installed families (`design/font_picker.rs`); font cards keep theirs |
 | E7.2 | Bundled fonts | Figma + Pencil | [~] | Inter and Geist Mono bundled; "Library" fonts (Google Fonts) only resolve if installed, no download (DR5.12) |
 | E7.3 | Add your own fonts | Figma + Pencil | [x] | System fonts and TTF/OTF/TTC upload per project (`font_import`, `project_font_create`, `swatch_font/fonts.rs`) |
 | E7.4 | Source priority and version conflicts | Figma | [ ] | None |
@@ -626,73 +626,73 @@ Summary: 53 functions · [x] 11 · [~] 13 · [ ] 29 · n/a 0. Reusable: the Text
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
 | E12.1 | Mixed styles in one layer | Figma | [~] | Per-span bold, italic, underline, strike, code, colour, highlight, link (`richtext` spans); no per-span font, size or spacing |
-| E12.2 | Apply text styles | Figma | [~] | Fixed block styles (large heading, heading, heading 3, body, small); no user-defined text styles (TODO: font cards become them) |
+| E12.2 | Apply text styles | Figma | [~] | Fixed block styles in notes; the Assets tab lists the project's fonts as text styles that set a label's family on click or make a label when dragged. No saved style with size and spacing |
 | E12.3 | Variables in text properties | Figma + Pencil | [ ] | No variables |
 
 ---
 
 ## F. Auto layout and layout
 
-Summary: 43 functions · [x] 0 · [~] 17 · [ ] 24 · n/a 2. The wall (`wall::layout`) is a live vertical stack with fixed gap, padding, hug height and fill width, and `arrange_layout` / `arrange_distribute` / `arrange_align` give one-shot row, stack, grid and spacing. There is no layout property on a container: no editable gap or padding, no sizing modes, no wrap or grid flow, no absolute children, no nesting, no clip.
+Summary: 43 functions · [x] 17 · [~] 7 · [ ] 17 · n/a 2. The wall (`wall::layout`) is a live vertical stack with fixed gap, padding, hug height and fill width, and `arrange_layout` / `arrange_distribute` / `arrange_align` give one-shot row, stack, grid and spacing. Since 2026-11-26 frames have live auto layout (`fc_core::auto_layout`, `layout_*`): direction and wrap, gap, padding, the alignment box, space between, Hug / Fixed / Fill with min and max, absolute children and nesting, applied by the commands. Missing: grid flow and tracks, on-canvas handles to drag, stroke in layout, baseline alignment, components.
 
 ### F1 Turn auto layout on and off
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| F1.1 | Add auto layout | Figma + Pencil | [~] | `arrange_wrap` (DR4.14, `arrange/wrap.rs`) wraps a selection in a wall that stacks it; no Shift+A, no layout property on frames |
+| F1.1 | Add auto layout | Figma + Pencil | [x] | Shift+A wraps a selection in a frame with auto layout (`layout_wrap`, flow from how the items are spread, their average gap) or turns it on for a selected frame; the Auto layout section's "+" (`layout_set`) |
 | F1.2 | Suggest auto layout | Figma | [ ] | Nothing infers containers; `arrange_layout` only applies a shape the user picks |
-| F1.3 | Remove auto layout | Figma + Pencil | [~] | `wall_detach` takes cards out where they stand; no "make freeform" on a container, no recursive removal |
+| F1.3 | Remove auto layout | Figma + Pencil | [x] | The Auto layout section's "−" (`layout_remove`); children stay where they are. No recursive removal |
 | F1.4 | Auto layout engine version | Figma | n/a | Legacy-engine compatibility; a new engine implements only the new behaviour (the inventory's own note) |
 
 ### F2 Flows (direction)
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| F2.1 | Horizontal and vertical flow | Figma + Pencil | [~] | Wall is a live vertical flow only; Row and Stack in `arrange_layout` (DR4.11.1–2) are one-shot |
-| F2.2 | Wrap | Figma | [ ] | No live wrap; one-shot Grid and Masonry (`LayoutShape`, `arrange/layout.rs`) are the nearest |
+| F2.1 | Horizontal and vertical flow | Figma + Pencil | [x] | Horizontal and vertical flow on frames, live (`fc_core::auto_layout`, applied by every board command) |
+| F2.2 | Wrap | Figma | [x] | Wrap: rows break at the frame's width |
 | F2.3 | Grid flow | Figma | [~] | One-shot `LayoutShape::Grid` with N columns and a gap (DR4.11.3); no live grid container |
 | F2.4 | Manual grids and tables | Pencil | [ ] | Containers can't nest (walls refuse walls); the Table card (DR5.14) is content, not layout |
 
 ### F3 Spacing between children (gap)
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| F3.1 | Numeric gap | Figma + Pencil | [~] | Wall gap is the constant `wall::GAP` = 8; one-shot `gap` on `arrange_layout` (0–2000, default 16); no negative gap |
-| F3.2 | Auto gap and distribution | Figma + Pencil | [~] | `arrange_distribute` (DR4.10.2) gives equal gaps with outer items fixed (space-between), one-shot; no Evenly or Around |
-| F3.3 | Gap between wrapped lines | Figma | [ ] | No wrap; the one-shot grid uses one gap for rows and columns |
+| F3.1 | Numeric gap | Figma + Pencil | [x] | Gap in world units, negative allowed (-1000–10000) |
+| F3.2 | Auto gap and distribution | Figma + Pencil | [~] | Packed or space between (`distribution`); no evenly or around |
+| F3.3 | Gap between wrapped lines | Figma | [x] | Gap between wrapped rows (`line_gap`) |
 
 ### F4 Padding
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| F4.1 | Frame padding | Figma + Pencil | [~] | Walls have fixed padding `wall::PAD` = 10 plus a 40-unit header; not editable, no per-side values |
-| F4.2 | On-canvas padding and gap handles | Figma | [ ] | No padding or gap handles on the canvas |
+| F4.1 | Frame padding | Figma + Pencil | [x] | Padding per side, set together per axis or each side (`layout_set` `padding`) |
+| F4.2 | On-canvas padding and gap handles | Figma | [~] | The selected auto layout frame shows its padding and gaps as tinted bands with their values and its sizing ("Hug × Fixed", kit G-04); they can't be dragged yet |
 
 ### F5 Child alignment
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| F5.1 | Alignment box | Figma + Pencil | [~] | `arrange_align` (DR4.10.1) aligns a selection once (left, centre, right, top, middle, bottom); no parent-level alignment or 3×3 box |
+| F5.1 | Alignment box | Figma + Pencil | [x] | The 3 × 3 alignment box on frames (`align_x`, `align_y`) |
 | F5.2 | Text baseline alignment | Figma | [ ] | `AlignEdge` has no baseline |
 
 ### F6 Resizing behaviour
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| F6.1 | Fixed size | Figma + Pencil | [~] | Every item has a fixed `Transform.size` set by resize or `item_transform`; no per-axis sizing mode |
-| F6.2 | Hug contents | Figma + Pencil | [~] | Wall height hugs its stack; note height and text label box follow their text; not a selectable mode |
-| F6.3 | Fill container | Figma + Pencil | [~] | Cards in a wall take its inner width (`wall::layout`, media keep aspect); not per child, no main-axis fill |
-| F6.4 | Min and max width and height | Figma | [ ] | Only hard-coded minimums (`cards::MIN_WALL_WIDTH`, `MIN_RESIZE` in `canvas/drag.rs`) |
+| F6.1 | Fixed size | Figma + Pencil | [x] | Fixed per axis for frames with auto layout and their children (`width`, `height`) |
+| F6.2 | Hug contents | Figma + Pencil | [x] | Hug per axis: a frame wraps its children and padding, nested frames inside out |
+| F6.3 | Fill container | Figma + Pencil | [x] | Fill per child and axis (`layout_child`), shared among fill children along the flow |
+| F6.4 | Min and max width and height | Figma | [x] | Min and max width and height per child (`layout_child`; 0 removes a limit) |
 | F6.5 | Fallback size for dynamic sizes | Pencil | [ ] | No dynamic sizes to fall back from |
-| F6.6 | Text layers inside auto layout | Figma + Pencil | [~] | Notes and texts in a wall take its width and wrap, height follows content; no Fill/Hug choice for text |
+| F6.6 | Text layers inside auto layout | Figma + Pencil | [x] | Text labels in auto layout keep their size or fill; fill switches a hugging label to auto height |
 
 ### F7 Absolute position inside auto layout
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| F7.1 | Ignore auto layout | Figma + Pencil | [ ] | A card is either stacked in a wall (`item.parent`) or loose; nothing stays inside out of the flow |
+| F7.1 | Ignore auto layout | Figma + Pencil | [x] | "Ignore auto layout" (`is_absolute`): the child keeps its place. Hidden children take no room |
 | F7.2 | Constraints with auto layout | Figma | [ ] | No constraints in the app |
 
 ### F8 Children: order, insertion, visibility and stacking
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| F8.1 | Reorder children | Figma + Pencil | [~] | Drag a card within a wall (`wall::insertion_index`, `wall_insert` with `index`); no arrow-key reorder in walls, no layers panel |
-| F8.2 | Add children by dragging | Figma | [~] | Dropping cards on a wall stacks them at the slot under the pointer with a drop indicator (`canvas/drag.rs`); no nested target |
+| F8.1 | Reorder children | Figma + Pencil | [~] | Flow order is layer order, so `layer_move` and the layers panel reorder; no drag inside the flow on the canvas |
+| F8.2 | Add children by dragging | Figma | [~] | An item dropped inside a frame with auto layout joins it, at the end of the flow; no slot under the pointer |
 | F8.3 | Duplicate inside the flow | Figma | [~] | Ctrl+D on a card in a wall keeps the copy in that wall (`items::duplicate`), but at the end, not right after |
-| F8.4 | Remove or hide children | Figma | [~] | Drag out (`wall_detach`) or delete re-stacks the wall; `is_hidden` exists only for drawings and the wall ignores it |
+| F8.4 | Remove or hide children | Figma | [x] | Moving a child out of the frame takes it out of the flow; hidden children (`layer_hide`) take no room; deleting re-flows on the next command |
 | F8.5 | Canvas stacking | Figma | [ ] | No overlapping children in walls, no first/last-on-top option |
 
 ### F9 Grid auto layout
@@ -717,12 +717,12 @@ Summary: 43 functions · [x] 0 · [~] 17 · [ ] 24 · n/a 2. The wall (`wall::la
 ### F11 Content clipping
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| F11.1 | Clip content in an auto layout frame | Figma + Pencil | [ ] | No container clips its children; crop exists only per image (`image_crop`, DR5.5) |
+| F11.1 | Clip content in an auto layout frame | Figma + Pencil | [x] | Frames clip their content ("Clip content", `frame_update`), with or without auto layout |
 
 ### F12 Nesting
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| F12.1 | Nested auto layout | Figma + Pencil | [ ] | Walls can't go in walls (`ItemsWrap` refuses; DR7.1.2 open in `docs/TODO.md`) |
+| F12.1 | Nested auto layout | Figma + Pencil | [x] | Frames with auto layout nest: inner ones hug first, outer ones place and fill them |
 
 ### F13 Auto layout in components and instances
 | Id | Function | Source | Status | What we have / what's missing |

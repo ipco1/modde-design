@@ -21,6 +21,8 @@ use fc_core::{BoardId, Command, Item};
 
 /// Font sizes a text label accepts (as `item_update` clamps them).
 const FONT_SIZES: std::ops::RangeInclusive<f32> = 4.0..=1000.0;
+/// Width of the case field, so it fits after the resizing and italic buttons in the panel's 208 px.
+const CASE_FIELD_WIDTH: f32 = 64.0;
 /// The line height a field shows for "the font's own": the body text's 20 px lines at 14 px.
 const AUTO_LINE_HEIGHT_PERCENT: f32 = 143.0;
 
@@ -108,7 +110,7 @@ pub(super) fn text_rows(
             commands.push(Command::TextTypography(update));
         }
         let mut case = typography.case;
-        if widgets::select(ui, ("fc-design-case", item.id), &mut case, &CASES, HALF_FIELD_WIDTH).changed() {
+        if widgets::select(ui, ("fc-design-case", item.id), &mut case, &CASES, CASE_FIELD_WIDTH).changed() {
             let update = TextTypography { case: Some(case), ..typography_update(board, item) };
             commands.push(Command::TextTypography(update));
         }

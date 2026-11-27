@@ -191,7 +191,8 @@ fn paint_measurements(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect
     let target = hovered.or_else(|| frames.parent(selected));
     let Some(target) = target.and_then(|id| app.doc.item(id)) else { return };
     let to = target.transform.aabb();
-    let is_inside = to.min.x <= from.min.x && to.min.y <= from.min.y && to.max.x >= from.max.x && to.max.y >= from.max.y;
+    let is_inside =
+        to.min.x <= from.min.x && to.min.y <= from.min.y && to.max.x >= from.max.x && to.max.y >= from.max.y;
     let segments = if is_inside { inner_distances(from, to) } else { outer_distances(from, to) };
     let stroke = Stroke::new(MEASURE_WIDTH, theme::danger());
     painter.rect_stroke(to_screen(app, rect, to), 0.0, stroke, egui::StrokeKind::Middle);

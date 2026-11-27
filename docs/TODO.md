@@ -1022,10 +1022,25 @@ binary can run in the cloud later.
     - [ ] Rotated frames clip their content to their axis-aligned box
     - [ ] A frame's title isn't clickable (Figma selects the frame by its title; here clicking inside selects it,
       so a marquee can't start inside a frame)
-    - [ ] Frame tool flyout and shape flyouts (G-13), Assets tab (G-02), the colour picker of G-07, effects (D7)
+    - [x] Tool flyouts (G-13: Move, Frame, Shapes, Pen, Text) and the Assets tab (G-02: colours, fonts, images)
+    - [ ] The colour picker of G-07, effects (D7)
     - [ ] Creating a frame over existing items doesn't take them in (they stay under it); Figma wraps them
     - [ ] Hidden/visible and lock for several rows at once; Shift-range select in the layers panel
-    - [ ] Text labels in Design draw Inter or Geist Mono only; project and system fonts (DR5.12) come with E3
+    - [x] Text labels in Design draw any installed or project font (E3.1, font picker G-05), with line height,
+      spacing, alignment, resizing modes, case and max lines (`text_typography`)
+    - [x] Auto layout on frames (F: `layout_set`, `layout_remove`, `layout_child`, `layout_wrap`, Shift+A), constraints
+      (B12.1), rulers and guides (`ruler_guide_*`), Alt measurements, pixel grid (A6.1, A6.8, A6.9, A7.1)
+  - Found in the design-layout run (2026-11-26):
+    - [ ] Italic is egui's slanted glyphs; load the family's italic face (`swatch_font::fonts` has no style in its key)
+    - [ ] Items don't snap to ruler guides; no Shift+R to hide the rulers, no Ctrl+' for the pixel grid
+    - [ ] Auto layout's padding and gap bands can't be dragged on the canvas (F4.2); no grid flow (F9)
+    - [ ] Deleting a child of a frame with auto layout re-flows it on the next board command (deletes go through the
+      trash, outside the board-command path that runs `auto_layout::Before::reflow`)
+    - [ ] Absolute children of an auto layout frame don't follow constraints (F7.2); no Ctrl to resize a frame without
+      its constraints
+    - [ ] Shapes group rows for Arrow, Polygon and Star and a Design pencil (G-13) wait for those tools
+    - [ ] Letter case in display also cases link URLs inside the label (the layout cases the whole source)
+    - [ ] SVG export doesn't wrap auto-height and fixed labels (SVG text has no wrapping)
     - [ ] K2–K3 code export: waits for frames and auto layout (part F), then components (G) and variables (H)
 - [ ] Motion mode: timeline parked in `crates/fc-app/parked/timeline.rs`; last, if it makes the cut
 

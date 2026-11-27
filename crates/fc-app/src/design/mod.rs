@@ -24,7 +24,7 @@ pub mod typefaces;
 use crate::app::FrankApp;
 use crate::canvas;
 use crate::shortcuts::{Binding, Keys, Scope};
-use eframe::egui::{Key, KeyboardShortcut, Modifiers};
+use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 use fc_core::auto_layout::{LayoutCommand, LayoutSet, LayoutWrap};
 use crate::tool::Tool;
 use fc_core::command::{self, ItemStyle, PathCreate};
@@ -105,7 +105,7 @@ pub enum LeftTab {
 
 /// What Design draws and takes over a design space's canvas each frame, after the cards: the auto layout,
 /// measurement and pixel grid overlays, the rulers and guides, and assets dropped from the Assets tab.
-pub fn canvas_layer(app: &mut FrankApp, ui: &mut eframe::egui::Ui, painter: &eframe::egui::Painter, rect: eframe::egui::Rect) {
+pub fn canvas_layer(app: &mut FrankApp, ui: &mut egui::Ui, painter: &egui::Painter, rect: egui::Rect) {
     if !is_design_board(app) {
         return;
     }

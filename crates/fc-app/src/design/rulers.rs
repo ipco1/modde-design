@@ -123,7 +123,14 @@ fn label_step(zoom: f32) -> f32 {
 
 /// One ruler: its band, the selection's span, ticks and labels. `axis` is the guides it makes (the top ruler
 /// measures x and makes horizontal guides).
-fn paint_ruler(app: &FrankApp, painter: &Painter, rect: Rect, band: Rect, axis: GuideAxis, span: Option<(f32, f32)>) {
+fn paint_ruler(
+    app: &FrankApp,
+    painter: &Painter,
+    rect: Rect,
+    band: Rect,
+    axis: GuideAxis,
+    span: Option<(f32, f32)>,
+) {
     painter.rect_filled(band, 0.0, theme::bg_panel());
     let edge = Stroke::new(1.0, theme::border());
     let cam = app.canvas.cam;

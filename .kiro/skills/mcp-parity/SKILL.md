@@ -202,10 +202,19 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Properties: X, Y, W, H, rotation, opacity; radius, font size; fill, stroke, text colour, font family and weight; align to frame | `item_transform`, `item_update`, `item_style` (`font_family`, `font_weight`), `arrange_align` | [x] |
 | Export as SVG…, Copy as ▸ SVG | `export_svg` (read-only; the file or clipboard is the caller's) | [x] |
 | Layers panel fold, scroll | — | UI-only: view state |
+| Text section: line height, letter and paragraph spacing, alignment, vertical alignment, auto width / auto height / fixed, case, italic, max lines | `text_typography` | [x] |
+| Font picker (installed and project fonts), weight | `item_style` (`font_family`, `font_weight`) | [x] |
+| Auto layout: add (Section "+", Shift+A on a frame), direction, gap, padding, alignment box, distribution, Hug / Fixed; remove | `layout_set`, `layout_remove` | [x] |
+| Shift+A on a selection (wrap in a frame with auto layout) | `layout_wrap` | [x] |
+| A child's Fixed / Hug / Fill, min and max, Ignore auto layout; constraints in a frame without auto layout | `layout_child` | [x] |
+| Ruler guides: drag out of a ruler, move, drag back to remove | `ruler_guide_add`, `ruler_guide_move`, `ruler_guide_remove` | [x] |
+| Tool groups (G-13), Ctrl+Shift+K image | the tools' own commands; the image is `media_import` | [x] |
+| Assets tab: click a colour or font (fills or sets the selection), drag a colour, font or image onto the canvas | `item_style`, `item_create` | [x] |
+| Rulers, Alt measurements, pixel grid, auto layout overlay | — | UI-only: viewing aids; nothing on the board changes |
 
 ### Status (2026-11-22, after the DR1–DR6 run)
-147 tools (`fc-mcp/tests/handler.rs` `ALL_TOOLS`, checked against `tools/list`; `every_command_variant_has_a_tool`
-reads the `Command` schema). Every tool has an MCP test (`tests/core_tools.rs` covers the older board and item
+147 tools then, 208 after the Design layout run (2026-11-26) (`fc-mcp/tests/handler.rs` `ALL_TOOLS`, checked
+against `tools/list`; `every_command_variant_has_a_tool` reads the `Command` schema). Every tool has an MCP test (`tests/core_tools.rs` covers the older board and item
 tools). Gaps: story preview tools, board export, pages outside a board (DR5.3.8), removing people (DR10).
 `image_origin_set` was removed: the credit is `item_update`'s `origin`.
 

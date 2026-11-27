@@ -128,7 +128,8 @@ fn alignment_box(ui: &mut egui::Ui, layout: &AutoLayout, board: BoardId, frame: 
                 ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
                 for align_x in PLACES {
                     let is_chosen = layout.align_x == align_x && layout.align_y == align_y;
-                    let (rect, response) = ui.allocate_exact_size(egui::vec2(ALIGN_CELL, ALIGN_CELL), egui::Sense::click());
+                    let cell = egui::vec2(ALIGN_CELL, ALIGN_CELL);
+                    let (rect, response) = ui.allocate_exact_size(cell, egui::Sense::click());
                     let color = if is_chosen { crate::theme::accent() } else { crate::theme::text_secondary() };
                     if is_chosen {
                         let bar = egui::Rect::from_center_size(rect.center(), egui::vec2(8.0, 3.0));
@@ -156,7 +157,8 @@ fn padding_rows(ui: &mut egui::Ui, layout: &AutoLayout, board: BoardId, frame: &
         ("Pad Y", padding.top, false),
     ];
     if !is_even {
-        let sides = [("Left", padding.left), ("Right", padding.right), ("Top", padding.top), ("Bottom", padding.bottom)];
+        let sides =
+            [("Left", padding.left), ("Right", padding.right), ("Top", padding.top), ("Bottom", padding.bottom)];
         for row in sides.chunks(2) {
             ui.horizontal(|ui| {
                 for (label, value) in row {
@@ -200,11 +202,12 @@ pub(super) fn frame_sizing_rows(ui: &mut egui::Ui, frame: &Item, board: BoardId,
     let ItemKind::Frame(Frame { layout: Some(layout), .. }) = &frame.kind else { return };
     ui.horizontal(|ui| {
         let mut width = layout.width;
-        if widgets::select(ui, ("fc-frame-width", frame.id), &mut width, &FRAME_SIZINGS, HALF_FIELD_WIDTH + 20.0).changed() {
+        let field_width = HALF_FIELD_WIDTH + 20.0;
+        if widgets::select(ui, ("fc-frame-width", frame.id), &mut width, &FRAME_SIZINGS, field_width).changed() {
             push(commands, LayoutCommand::Set(LayoutSet { width: Some(width), ..set(board, frame) }));
         }
         let mut height = layout.height;
-        if widgets::select(ui, ("fc-frame-height", frame.id), &mut height, &FRAME_SIZINGS, HALF_FIELD_WIDTH + 20.0).changed() {
+        if widgets::select(ui, ("fc-frame-height", frame.id), &mut height, &FRAME_SIZINGS, field_width).changed() {
             push(commands, LayoutCommand::Set(LayoutSet { height: Some(height), ..set(board, frame) }));
         }
     });
@@ -236,8 +239,11 @@ pub(super) fn child_rows(ui: &mut egui::Ui, item: &Item, parent: &Frame, board: 
         if widgets::select(ui, ("fc-child-width", item.id), &mut width, &SIZINGS, HALF_FIELD_WIDTH + 20.0).changed() {
             push(commands, LayoutCommand::Child(LayoutChild { width: Some(width), ..update() }));
             // A text label that fills a width wraps at it, so it stops hugging its text.
-            if width == Sizing::Fill && !crate::design::text_resizes_its_box(item) && matches!(item.kind, ItemKind::Text { .. }) {
-                let wrap = TextTypography { board, item: item.id, resize: Some(TextResize::AutoHeight), ..Default::default() };
+            let is_hugging_label =
+                matches!(item.kind, ItemKind::Text { .. }) && !crate::design::text_resizes_its_box(item);
+            if width == Sizing::Fill && is_hugging_label {
+                let resize = Some(TextResize::AutoHeight);
+                let wrap = TextTypography { board, item: item.id, resize, ..Default::default() };
                 commands.push(Command::TextTypography(wrap));
             }
         }

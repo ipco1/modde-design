@@ -147,12 +147,16 @@ fn effective_layout(doc: &Document, parents: &HashMap<Id, Id>, frame_id: Id) -> 
     Some(layout)
 }
 
+/// The members as the layout sees them. A hidden member takes no room, as in Figma.
 fn flow_children(doc: &Document, frame_data: &Frame, members: &[Id]) -> Vec<FlowChild> {
     members
         .iter()
         .map(|member| {
-            let size = doc.item(*member).map_or(V2::ZERO, |item| item.transform.size);
-            FlowChild { size, layout: frame_data.children.get(member).copied().unwrap_or_default() }
+            let item = doc.item(*member);
+            let size = item.map_or(V2::ZERO, |item| item.transform.size);
+            let mut layout = frame_data.children.get(member).copied().unwrap_or_default();
+            layout.is_absolute |= item.is_some_and(|item| item.is_hidden);
+            FlowChild { size, layout }
         })
         .collect()
 }

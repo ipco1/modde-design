@@ -43,7 +43,8 @@ fn text_typography_sets_a_labels_text_settings_and_refuses_bad_values() {
     assert_eq!(typography.line_height_percent, Some(120.0));
     assert_eq!(typography.align, fc_core::typography::TextAlign::Justify);
     assert_eq!(typography.max_lines, Some(2));
-    let error = session.fail("text_typography", json!({ "board": space, "item": label, "line_height_percent": 9000.0 }));
+    let too_tall = json!({ "board": space, "item": label, "line_height_percent": 9000.0 });
+    let error = session.fail("text_typography", too_tall);
     assert!(error.contains("line height"), "{error}");
 }
 

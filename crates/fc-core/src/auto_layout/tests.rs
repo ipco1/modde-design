@@ -233,3 +233,12 @@ fn layout_remove_keeps_the_children_where_they_are() {
     let ItemKind::Frame(data) = &workspace.board(board).unwrap().doc.item(frame).unwrap().kind else { panic!() };
     assert!(data.layout.is_none());
 }
+
+#[test]
+fn a_hidden_child_takes_no_room_in_the_flow() {
+    let (mut workspace, board, frame, first, second) = frame_with_two_rects();
+    let hide = crate::layers::LayerHide { board, items: vec![first], is_hidden: true };
+    run(&mut workspace, Command::Layer(crate::layers::LayerCommand::Hide(hide)));
+    run(&mut workspace, Command::Layout(LayoutCommand::Set(layout_set(board, frame))));
+    assert_eq!(bounds(&workspace, board, second).min, v2(-184.0, -134.0));
+}
