@@ -2,6 +2,7 @@
 
 mod app;
 mod autosave;
+mod banner;
 mod boards;
 mod breadcrumb;
 mod calendar;
@@ -20,6 +21,7 @@ mod my_tasks;
 mod net;
 mod organise;
 mod page_editor;
+mod prefs;
 mod projects;
 mod reminders;
 mod remote;
@@ -32,6 +34,7 @@ mod swatch_font;
 mod task_fields;
 mod templates;
 mod theme;
+mod toast;
 mod tool;
 mod toolbar;
 mod topbar;
@@ -61,6 +64,8 @@ fn main() -> eframe::Result {
         options,
         Box::new(|cc| {
             theme::apply(&cc.egui_ctx);
+            // The user's theme (and reduced motion) before the first frame, so the window never flashes light.
+            prefs::apply_at_startup(&cc.egui_ctx);
             let mut app = app::FrankApp::new(path);
             if let Some(board) = board {
                 app.open_board(board);

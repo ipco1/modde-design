@@ -28,14 +28,9 @@ use std::sync::{
 // Mode and palette
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Light or dark chrome (the pen's `mode` theme axis).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ThemeMode {
-    #[default]
-    Light,
-    Dark,
-}
+/// Light or dark chrome (the pen's `mode` theme axis). The same type is the `theme` of the live `view_set`, so the
+/// app and an agent name the modes the same way.
+pub use fc_core::remote::ThemeMode;
 
 /// Every colour token of one theme. Field names follow the pen variables (`border/default` is `border_default`).
 #[derive(Clone, Copy, Debug)]
@@ -64,6 +59,18 @@ pub struct Palette {
     pub icon_default: Color32,
     pub icon_secondary: Color32,
     pub icon_disabled: Color32,
+    /// Icons on the accent fill (active tool, primary button).
+    pub icon_on_accent: Color32,
+    /// Text and icons on `bg_tooltip` (tooltips and toasts, dark in both themes). Not a pen variable.
+    pub text_on_tooltip: Color32,
+    /// Shortcut keys, close icons and meta on `bg_tooltip` (≥ 4.5:1 on it). Not a pen variable.
+    pub text_on_tooltip_secondary: Color32,
+    /// A toast's action button on `bg_tooltip`. Not a pen variable.
+    pub bg_tooltip_action: Color32,
+    /// The offline banner under the top bar (pen `highlight/yellow`).
+    pub bg_banner_warning: Color32,
+    /// The banner's warning icon (pen `text-color/orange`).
+    pub icon_banner_warning: Color32,
     pub accent: Color32,
     pub accent_hover: Color32,
     pub accent_pressed: Color32,
@@ -112,6 +119,13 @@ pub const LIGHT: Palette = Palette {
     icon_default: rgb(0x2C2C2C),
     icon_secondary: rgb(0x757575),
     icon_disabled: rgb(0xC7C7C7),
+    icon_on_accent: rgb(0xFFFFFF),
+    // ponytail: tooltip text greys read off `03 · Componentes base` (Tooltip, Toast); not pen variables yet.
+    text_on_tooltip: rgb(0xFFFFFF),
+    text_on_tooltip_secondary: rgb(0xA3A3A3),
+    bg_tooltip_action: rgba(0xFFFFFF1F),
+    bg_banner_warning: rgb(0xFFE98A),
+    icon_banner_warning: rgb(0xB35600),
     accent: rgb(0x0070D6),
     accent_hover: rgb(0x005FB8),
     accent_pressed: rgb(0x00519E),
@@ -150,6 +164,12 @@ pub const DARK: Palette = Palette {
     icon_default: rgb(0xE6E6E6),
     icon_secondary: rgb(0xA6A6A6),
     icon_disabled: rgb(0x5C5C5C),
+    icon_on_accent: rgb(0xFFFFFF),
+    text_on_tooltip: rgb(0xFFFFFF),
+    text_on_tooltip_secondary: rgb(0xC7C7C7),
+    bg_tooltip_action: rgba(0xFFFFFF1F),
+    bg_banner_warning: rgb(0x6B5A12),
+    icon_banner_warning: rgb(0xFFA552),
     accent: rgb(0x0070D6),
     accent_hover: rgb(0x0075D9),
     accent_pressed: rgb(0x0062B8),
@@ -184,6 +204,13 @@ pub fn palette() -> &'static Palette {
 pub fn set_mode(ctx: &egui::Context, mode: ThemeMode) {
     IS_DARK.store(mode == ThemeMode::Dark, Ordering::Relaxed);
     install_style(ctx);
+}
+
+/// Serializes the tests that switch the global mode, so a parallel test never reads the other palette.
+#[cfg(test)]
+pub fn lock_mode_for_test() -> std::sync::MutexGuard<'static, ()> {
+    static MODE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    MODE_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 macro_rules! tokens {
@@ -232,6 +259,12 @@ tokens!(
     icon_default,
     icon_secondary,
     icon_disabled,
+    icon_on_accent,
+    text_on_tooltip,
+    text_on_tooltip_secondary,
+    bg_tooltip_action,
+    bg_banner_warning,
+    icon_banner_warning,
     /// The one accent: selection, primary action, focus.
     accent,
     accent_hover,
@@ -354,6 +387,8 @@ fn fonts() -> FontDefinitions {
 // Style
 // ---------------------------------------------------------------------------------------------------------------
 
+/// One state of egui's default widgets. `fill` paints checkbox boxes, radio circles and slider rails; `weak` paints
+/// buttons, combo boxes and drag values; `border` outlines both.
 fn widget(fill: Color32, weak: Color32, border: Stroke, fg: Color32) -> egui::style::WidgetVisuals {
     egui::style::WidgetVisuals {
         bg_fill: fill,
@@ -365,6 +400,17 @@ fn widget(fill: Color32, weak: Color32, border: Stroke, fg: Color32) -> egui::st
     }
 }
 
+/// egui's default widgets dressed as the kit (`03 · Componentes base`), so a plain `ui.button`, `TextEdit`,
+/// `ComboBox`, `checkbox`, `Slider` or menu already looks like the pen:
+///
+/// - `ui.button` is `Button/secondary`: transparent with a `border/default` hairline, `bg/hover` on hover and
+///   `bg/pressed` while pressed. Inside menus egui drops the hairline, which makes it a `MenuItem`.
+/// - Text fields are `Input`: `bg/input`, no border, a 1 px accent outline while focused.
+/// - Selected `selectable_label`s are `accent/subtle` with `accent/text`, as a selected `TreeRow`.
+/// - Windows are `Modal` (`radius/xl`, `shadow/lg`); menus and popups `radius/md` with `shadow/sm`.
+///
+/// Checked checkboxes and radios can't take the accent fill through visuals (egui paints them with the state's
+/// colours, checked or not); `widgets::checkbox` and `widgets::radio` draw the kit's version.
 fn visuals(palette: &Palette, mode: ThemeMode) -> egui::Visuals {
     let mut visuals = match mode {
         ThemeMode::Light => egui::Visuals::light(),
@@ -375,14 +421,15 @@ fn visuals(palette: &Palette, mode: ThemeMode) -> egui::Visuals {
 
     // Labels and separators.
     visuals.widgets.noninteractive = widget(palette.bg_panel, palette.bg_panel, hairline, text);
-    // Idle buttons are flat (pen ghost/secondary); checkboxes and slider rails use the input fill.
-    visuals.widgets.inactive = widget(palette.bg_input, palette.bg_panel, Stroke::NONE, text);
-    visuals.widgets.hovered = widget(palette.bg_pressed, palette.bg_hover, Stroke::NONE, text);
-    visuals.widgets.active = widget(palette.bg_pressed, palette.bg_pressed, Stroke::NONE, text);
-    visuals.widgets.open = widget(palette.bg_hover, palette.bg_hover, Stroke::NONE, text);
+    visuals.widgets.inactive = widget(palette.bg_input, Color32::TRANSPARENT, hairline, text);
+    visuals.widgets.hovered = widget(palette.bg_pressed, palette.bg_hover, hairline, text);
+    visuals.widgets.active = widget(palette.bg_pressed, palette.bg_pressed, hairline, text);
+    // An open combo box (`Select/open`): the input fill with an accent outline.
+    visuals.widgets.open = widget(palette.bg_input, palette.bg_input, Stroke::new(1.0, palette.accent), text);
 
     visuals.selection.bg_fill = palette.accent_subtle;
-    visuals.selection.stroke = Stroke::new(1.0, palette.accent);
+    // `accent/text`, not `accent`: selected labels sit on `accent/subtle`, where only the text tone keeps 4.5:1.
+    visuals.selection.stroke = Stroke::new(1.0, palette.accent_text);
     visuals.hyperlink_color = palette.accent_text;
     visuals.weak_text_color = Some(palette.text_secondary);
 
@@ -395,19 +442,26 @@ fn visuals(palette: &Palette, mode: ThemeMode) -> egui::Visuals {
 
     visuals.window_fill = palette.bg_elevated;
     visuals.panel_fill = palette.bg_panel;
+    // In dark mode the pen adds a 1 px `border/default` edge to every shadow; light mode keeps it too, it is the
+    // hairline the kit draws around menus and modals.
     visuals.window_stroke = hairline;
     visuals.window_corner_radius = CornerRadius::same(RADIUS_XL);
-    visuals.menu_corner_radius = CornerRadius::same(RADIUS_LG);
+    visuals.menu_corner_radius = CornerRadius::same(RADIUS_MD);
     visuals.window_shadow = shadow_lg();
-    visuals.popup_shadow = shadow_md();
+    visuals.popup_shadow = shadow_sm();
     visuals.window_highlight_topmost = false;
 
     visuals.text_cursor.stroke = Stroke::new(2.0, palette.accent);
+    visuals.slider_trailing_fill = true;
+    visuals.collapsing_header_frame = false;
     visuals.striped = false;
     visuals
 }
 
-fn style(palette: &Palette, mode: ThemeMode) -> egui::Style {
+/// egui's animation time when motion is allowed (its own default).
+const ANIMATION_SECS: f32 = 1.0 / 12.0;
+
+fn style(palette: &Palette, mode: ThemeMode, prefers_reduced_motion: bool) -> egui::Style {
     let mut style = egui::Style { visuals: visuals(palette, mode), ..Default::default() };
     style.text_styles = [
         (TextStyle::Small, regular(UI_XS)),
@@ -417,20 +471,30 @@ fn style(palette: &Palette, mode: ThemeMode) -> egui::Style {
         (TextStyle::Monospace, mono(UI_SM)),
     ]
     .into();
+    // Zero animation time is the app's reduced-motion switch: egui stops animating, and our own animations check
+    // it through `prefers_reduced_motion`.
+    style.animation_time = if prefers_reduced_motion { 0.0 } else { ANIMATION_SECS };
 
     let spacing = &mut style.spacing;
     spacing.item_spacing = egui::vec2(8.0, 4.0);
     spacing.button_padding = egui::vec2(8.0, 4.0);
     spacing.interact_size.y = FIELD_HEIGHT; // targets ≥ 24×24 (isaac-dsgn §6.5)
-    spacing.window_margin = Margin::same(12);
+    // Checkbox and radio: a 16 px box (`Checkbox`), 8 px before the label.
+    spacing.icon_width = ICON_SIZE;
+    spacing.icon_width_inner = 8.0;
+    spacing.icon_spacing = 8.0;
+    spacing.window_margin = Margin::same(16);
     spacing.menu_margin = Margin::same(4);
     spacing.indent = 16.0;
     style
 }
 
+static PREFERS_REDUCED_MOTION: AtomicBool = AtomicBool::new(false);
+
 fn install_style(ctx: &egui::Context) {
     let mode = mode();
-    let style = Arc::new(style(palette(), mode));
+    let prefers_reduced_motion = PREFERS_REDUCED_MOTION.load(Ordering::Relaxed);
+    let style = Arc::new(style(palette(), mode, prefers_reduced_motion));
     // Same style for both egui themes so the OS theme can't swap in egui's own visuals; our mode decides.
     ctx.set_style_of(egui::Theme::Light, style.clone());
     ctx.set_style_of(egui::Theme::Dark, style);
@@ -444,6 +508,28 @@ fn install_style(ctx: &egui::Context) {
 pub fn apply(ctx: &egui::Context) {
     ctx.set_fonts(fonts());
     install_style(ctx);
+}
+
+/// Turns decorative motion off (or back on) for the whole app: egui's own animations, skeleton pulses, toast
+/// fades. Set at startup from the user's preference (`prefs.rs`).
+pub fn set_reduced_motion(ctx: &egui::Context, prefers_reduced_motion: bool) {
+    PREFERS_REDUCED_MOTION.store(prefers_reduced_motion, Ordering::Relaxed);
+    install_style(ctx);
+}
+
+/// Whether the user asked for reduced motion. Anything that animates for looks (a pulse, a fade, a slide) checks
+/// this and shows its end state instead.
+pub fn prefers_reduced_motion(ctx: &egui::Context) -> bool {
+    ctx.global_style().animation_time <= 0.0
+}
+
+/// Widest window that uses the compact layout (E-05, drawn at 1024 × 720): the mode switcher shows icons only, the
+/// breadcrumb keeps the last board, and the side panels open as sheets over the canvas.
+pub const COMPACT_MAX_WIDTH: f32 = 1024.0;
+
+/// Whether the window is narrow enough for the compact layout (E-05).
+pub fn is_compact(ctx: &egui::Context) -> bool {
+    ctx.content_rect().width() <= COMPACT_MAX_WIDTH
 }
 
 /// `shadow/sm`: cards at rest. 0 2 6.
@@ -515,7 +601,43 @@ mod tests {
     }
 
     #[test]
+    fn reduced_motion_zeroes_the_animation_time() {
+        let ctx = egui::Context::default();
+        set_reduced_motion(&ctx, true);
+        assert!(prefers_reduced_motion(&ctx));
+        set_reduced_motion(&ctx, false);
+        assert!(!prefers_reduced_motion(&ctx));
+    }
+
+    #[test]
+    fn text_tokens_keep_4_5_to_1_on_their_surfaces() {
+        for palette in [&LIGHT, &DARK] {
+            for surface in [palette.bg_panel, palette.bg_elevated, palette.bg_canvas, palette.bg_input] {
+                assert!(contrast(palette.text_primary, surface) >= 4.5);
+                assert!(contrast(palette.text_secondary, surface) >= 4.5);
+            }
+            assert!(contrast(palette.text_on_tooltip_secondary, palette.bg_tooltip) >= 4.5);
+            assert!(contrast(palette.text_primary, palette.bg_banner_warning) >= 4.5);
+            assert!(contrast(palette.text_on_accent, palette.accent) >= 4.5);
+        }
+    }
+
+    /// WCAG contrast ratio of two opaque colours.
+    fn contrast(a: Color32, b: Color32) -> f32 {
+        fn luminance(color: Color32) -> f32 {
+            let channel = |value: u8| {
+                let value = f32::from(value) / 255.0;
+                if value <= 0.03928 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) }
+            };
+            0.2126 * channel(color.r()) + 0.7152 * channel(color.g()) + 0.0722 * channel(color.b())
+        }
+        let (light, dark) = (luminance(a).max(luminance(b)), luminance(a).min(luminance(b)));
+        (light + 0.05) / (dark + 0.05)
+    }
+
+    #[test]
     fn set_mode_switches_the_tokens() {
+        let _mode = lock_mode_for_test();
         let ctx = egui::Context::default();
         set_mode(&ctx, ThemeMode::Dark);
         assert_eq!(bg_canvas(), DARK.bg_canvas);

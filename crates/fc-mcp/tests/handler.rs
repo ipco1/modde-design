@@ -421,7 +421,9 @@ fn live_mode_forwards_requests_to_the_app() {
             let req: Request = serde_json::from_str(&line).unwrap();
             let resp = match &req {
                 Request::Apply { .. } => Response::ok(json!({ "boards": [7], "items": [3] })),
-                Request::Status => Response::ok(Status { current_board: 1, selection: vec![3], zoom: 1.0 }),
+                Request::Status => {
+                    Response::ok(Status { current_board: 1, selection: vec![3], zoom: 1.0, theme: Default::default() })
+                }
                 Request::View { .. } => Response::ok(json!({})),
                 Request::UndoOwn { .. } => Response::err("nothing to undo"),
                 Request::RedoOwn { .. } => Response::ok(()),

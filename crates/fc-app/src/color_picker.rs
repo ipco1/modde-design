@@ -5,6 +5,7 @@
 //! The widget only edits the `ColorRef` it is given; the caller turns a change into its `Command`.
 
 use crate::theme;
+use crate::widgets::{self, TooltipExt};
 use eframe::egui::{self, Sense, Stroke, StrokeKind, Vec2};
 use fc_core::color::ColorRef;
 use fc_core::color::palette::{PALETTE, PaletteGroup, Theme};
@@ -77,7 +78,7 @@ fn swatch_row(
                 let ring_radius = SWATCH_RADIUS + CHOSEN_RING;
                 ui.painter().rect_stroke(rect.expand(CHOSEN_RING), ring_radius, ring, StrokeKind::Inside);
             }
-            let response = response.on_hover_text(choice.to_string());
+            let response = response.tooltip(&choice.to_string());
             if response.clicked() && choice != *color {
                 *color = choice;
                 is_changed = true;
@@ -92,8 +93,7 @@ fn hex_field(ui: &mut egui::Ui, color: &mut ColorRef, project: &ProjectInfo) -> 
     let id = ui.make_persistent_id("fc-color-picker-hex");
     let current = fc_core::color::Color16::from(color.fill(Theme::Light, &project.colors)).to_hex();
     let mut text = ui.data(|data| data.get_temp::<String>(id)).unwrap_or_else(|| current.clone());
-    let field = egui::TextEdit::singleline(&mut text).desired_width(HEX_FIELD_WIDTH).hint_text("#RRGGBB");
-    let response = ui.add(field);
+    let response = widgets::Input::new(&mut text).hint("#RRGGBB").width(HEX_FIELD_WIDTH).id_salt(id).show(ui);
     let mut is_changed = false;
     if response.changed()
         && let Some(value) = fc_core::color::Color16::from_hex(&text)

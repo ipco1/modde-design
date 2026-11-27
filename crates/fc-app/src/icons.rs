@@ -117,6 +117,15 @@ pub enum Icon {
     Tray,
     // History and trash (DR11).
     ClockCounterClockwise,
+    // kit
+    Minus,
+    CaretUp,
+    Moon,
+    Sun,
+    Info,
+    WarningCircle,
+    Warning,
+    WifiSlash,
 }
 
 macro_rules! icon_table {
@@ -237,6 +246,15 @@ icon_table! {
     Tag => "tag",
     Tray => "tray",
     ClockCounterClockwise => "clock-counter-clockwise",
+    // kit
+    Minus => "minus",
+    CaretUp => "caret-up",
+    Moon => "moon",
+    Sun => "sun",
+    Info => "info",
+    WarningCircle => "warning-circle",
+    Warning => "warning",
+    WifiSlash => "wifi-slash",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).
@@ -367,32 +385,50 @@ pub fn icon(ui: &mut Ui, icon: Icon, size: f32, color: Color32) -> Response {
     resp
 }
 
-/// Icon-only button: 36×36 hit area (grows with large icons), radius 8, HOVER on hover, ACTIVE when pressed or
-/// `selected`. Idle icons use TEXT_2; hovered/selected use TEXT (isaac-dsgn §6.4). Add `.on_hover_text(..)` at the
-/// call site for the tooltip.
+/// Side of the kit's icon buttons (`IconButton/24` in panels and bars, `IconButton/32` in the top bar and floating
+/// bars).
+const ICON_BUTTON_SMALL: f32 = theme::ICON_BUTTON_SIZE;
+const ICON_BUTTON_LARGE: f32 = theme::TOOL_BUTTON_SIZE;
+
+/// The square an icon of `size` sits in: 24 for icons up to 16 px, 32 for bigger ones (up to 24 px), and the icon
+/// plus 8 px beyond that.
+fn icon_button_side(size: f32) -> f32 {
+    if size <= theme::ICON_SIZE {
+        return ICON_BUTTON_SMALL;
+    }
+    ICON_BUTTON_LARGE.max(size + 8.0)
+}
+
+/// Icon-only button in the kit's look (`IconButton`): a 24 or 32 px square (from the icon size, see
+/// [`icon_button_side`]), `radius/sm`, `bg/hover` on hover, `bg/pressed` while pressed or `selected`, the icon in
+/// `icon/default` (`icon/disabled` when the `Ui` is disabled). Add `.tooltip(..)` (`widgets::TooltipExt`) at the
+/// call site; `widgets::icon_button` takes the tooltip itself.
 pub fn icon_button(ui: &mut Ui, icon: Icon, size: f32, selected: bool) -> Response {
-    let hit = Vec2::splat(36.0_f32.max(size + 8.0));
+    let hit = Vec2::splat(icon_button_side(size));
     let (rect, resp) = ui.allocate_exact_size(hit, Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), selected, icon.slug()));
 
     if ui.is_rect_visible(rect) {
+        let palette = theme::palette();
         let painter = ui.painter();
-        let pressed = resp.is_pointer_button_down_on();
-        let fill = if selected || pressed {
-            theme::bg_pressed()
+        let is_enabled = ui.is_enabled();
+        let is_pressed = resp.is_pointer_button_down_on();
+        let fill = if !is_enabled {
+            Color32::TRANSPARENT
+        } else if selected || is_pressed {
+            palette.bg_pressed
         } else if resp.hovered() {
-            theme::bg_hover()
+            palette.bg_hover
         } else {
             Color32::TRANSPARENT
         };
-        painter.rect_filled(rect, 8.0, fill);
+        painter.rect_filled(rect, f32::from(theme::RADIUS_SM), fill);
         if resp.has_focus() {
-            painter.rect_stroke(rect, 8.0, Stroke::new(2.0, theme::accent()), StrokeKind::Inside);
+            let ring = Stroke::new(theme::FOCUS_RING_WIDTH, palette.accent);
+            let ring_rect = rect.expand(theme::FOCUS_RING_OFFSET);
+            painter.rect_stroke(ring_rect, f32::from(theme::RADIUS_SM), ring, StrokeKind::Outside);
         }
-        let mut color = if selected || resp.hovered() { theme::text_primary() } else { theme::text_secondary() };
-        if !ui.is_enabled() {
-            color = color.gamma_multiply(0.5);
-        }
+        let color = if is_enabled { palette.icon_default } else { palette.icon_disabled };
         paint(painter, Rect::from_center_size(rect.center(), Vec2::splat(size)), icon, color);
     }
     resp
@@ -401,6 +437,15 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, size: f32, selected: bool) -> Respon
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn icon_buttons_take_the_kit_sizes() {
+        assert_eq!(icon_button_side(16.0), 24.0);
+        assert_eq!(icon_button_side(12.0), 24.0);
+        assert_eq!(icon_button_side(20.0), 32.0);
+        assert_eq!(icon_button_side(24.0), 32.0);
+        assert_eq!(icon_button_side(32.0), 40.0);
+    }
 
     #[test]
     fn every_icon_svg_parses() {
@@ -412,8 +457,10 @@ mod tests {
 
     #[test]
     fn every_icon_rasterizes_white_with_solid_strokes() {
+        // At 32 px a Phosphor stroke is exactly 2 px, so even a lone centred line (`minus`) covers whole pixels;
+        // at 20 px it straddles two rows at partial alpha.
         for &icon in Icon::ALL {
-            let img = rasterize(icon, 20).unwrap_or_else(|| panic!("{} failed to rasterize", icon.slug()));
+            let img = rasterize(icon, 32).unwrap_or_else(|| panic!("{} failed to rasterize", icon.slug()));
             let alphas: Vec<u8> = img.pixels.iter().map(|p| p.a()).collect();
             assert!(alphas.iter().any(|&a| a > 200), "{}: no solid stroke pixels", icon.slug());
             // White premultiplied: r == a everywhere (no stray colour left from currentColor).

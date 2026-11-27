@@ -126,6 +126,20 @@ pub struct ViewSet {
     /// walls opens the row (item menu, Arrange › "Avoid overlaps"). On by default.
     #[serde(default)]
     pub avoids_overlaps: Option<bool>,
+    /// Light or dark interface (the moon/sun button in the top bar and on Home, or the app menu's theme toggle).
+    /// It is the user's preference for every project: the app saves it outside the project folder and starts in it
+    /// next time. Board content keeps its own colours in both themes.
+    #[serde(default)]
+    pub theme: Option<ThemeMode>,
+}
+
+/// Light or dark interface. A user preference of the app, not part of any project.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemeMode {
+    #[default]
+    Light,
+    Dark,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -145,6 +159,9 @@ pub struct Status {
     pub current_board: BoardId,
     pub selection: Vec<Id>,
     pub zoom: f32,
+    /// The interface theme the app shows now.
+    #[serde(default)]
+    pub theme: ThemeMode,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -225,5 +242,21 @@ mod view_tests {
             ..Default::default()
         };
         assert_eq!(view, expected);
+    }
+
+    #[test]
+    fn view_set_takes_the_theme_as_a_snake_case_name() {
+        let json = r#"{"op":"view","view":{"type":"view_set","theme":"dark"}}"#;
+        let Request::View { view: ViewCommand::ViewSet(view) } = serde_json::from_str(json).unwrap() else {
+            panic!("not a view_set")
+        };
+        assert_eq!(view.theme, Some(ThemeMode::Dark));
+        assert!(serde_json::from_str::<Request>(r#"{"op":"view","view":{"type":"view_set","theme":"sepia"}}"#).is_err());
+    }
+
+    #[test]
+    fn a_status_without_a_theme_reads_as_light() {
+        let status: Status = serde_json::from_str(r#"{"current_board":1,"selection":[],"zoom":1.0}"#).unwrap();
+        assert_eq!(status.theme, ThemeMode::Light);
     }
 }

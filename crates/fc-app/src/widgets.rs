@@ -1,11 +1,33 @@
-//! Shared chrome components from the interface kit (`kiroween thing.pen`, frame `03 · Componentes base`): buttons,
-//! icon and tool buttons, switch, badges, avatars, panel sections, property rows, menu rows and separators.
+//! Shared chrome components from the interface kit (`kiroween thing.pen`, frame `03 · Componentes base`).
+//!
+//! This file has buttons, icon and tool buttons, switch, badges, avatars, panel sections, property rows, menu rows,
+//! separators and the frames. The rest is split by topic and re-exported here, so every component is
+//! `widgets::<name>`:
+//! - `fields`: `Input` (text, prefix, unit, search), `NumberInput`, `select`, `color_chip`, `color_field`.
+//! - `choices`: `checkbox`, `radio`, `segmented`, `tabs`, `slider`.
+//! - `hints`: kit tooltips (`TooltipExt::tooltip`, `tooltip_with_shortcut`) and `shortcut_keys`.
+//! - `surfaces`: `empty_state`, `popover_frame`, `modal_title_bar`, `modal_footer`, `collapsible_section`,
+//!   `skeleton_block`.
+//!
+//! Toasts live in `toast.rs` and the banner under the top bar in `banner.rs`.
 //!
 //! Every UI module builds its chrome from these, so equal things look equal. Colours and sizes come from `theme.rs`.
-//! Each function allocates its own space and returns the `Response`; the caller adds tooltips with
-//! `.on_hover_text(..)` unless the function takes one. Nothing here changes the model.
+//! Each function allocates its own space and returns the `Response`; the caller adds a tooltip with
+//! `.tooltip(..)` (dark, as the kit) unless the function takes one. Nothing here changes the model.
 
 #![expect(dead_code, reason = "the interface pass is switching the UI modules to these components")]
+
+mod choices;
+mod fields;
+mod hints;
+mod surfaces;
+
+#[expect(unused_imports, reason = "the UI modules switch to these as the interface pass lands; drop this then")]
+pub use choices::*;
+pub use fields::*;
+pub use hints::*;
+#[expect(unused_imports, reason = "the UI modules switch to these as the interface pass lands; drop this then")]
+pub use surfaces::*;
 
 use crate::icons::{self, Icon};
 use crate::theme;
@@ -17,8 +39,9 @@ use eframe::egui::{
 pub const BUTTON_HEIGHT_MD: f32 = 32.0;
 /// Height of a small button (`Button/*/sm`).
 pub const BUTTON_HEIGHT_SM: f32 = 24.0;
-/// Inner padding left and right of a button label.
-const BUTTON_PADDING_X: f32 = 12.0;
+/// Inner padding left and right of a button label, medium and small.
+const BUTTON_PADDING_X_MD: f32 = 12.0;
+const BUTTON_PADDING_X_SM: f32 = 8.0;
 /// Gap between a button's leading icon and its label.
 const BUTTON_ICON_GAP: f32 = 6.0;
 /// Switch track size (`switch/*`).
@@ -65,6 +88,13 @@ impl ButtonSize {
         }
     }
 
+    fn padding_x(self) -> f32 {
+        match self {
+            ButtonSize::Small => BUTTON_PADDING_X_SM,
+            ButtonSize::Medium => BUTTON_PADDING_X_MD,
+        }
+    }
+
     fn font_size(self) -> f32 {
         match self {
             ButtonSize::Small => theme::UI_SM,
@@ -73,35 +103,52 @@ impl ButtonSize {
     }
 }
 
-/// Fill and label colour of a button in its current state.
+/// Fill, hairline and label colour of a button in its current state (`Button/<kind>`, default · hover · pressed ·
+/// disabled). Only `Secondary` has a hairline.
 fn button_colors(kind: ButtonKind, response: &Response, is_enabled: bool) -> (Color32, Color32) {
+    let (fill, _, text) = button_look(kind, response, is_enabled);
+    (fill, text)
+}
+
+fn button_look(kind: ButtonKind, response: &Response, is_enabled: bool) -> (Color32, Option<Color32>, Color32) {
     let palette = theme::palette();
     let is_pressed = response.is_pointer_button_down_on();
     let is_hovered = response.hovered();
     if !is_enabled {
         return match kind {
-            ButtonKind::Ghost => (Color32::TRANSPARENT, palette.text_tertiary),
-            _ => (palette.bg_input, palette.text_tertiary),
+            ButtonKind::Primary | ButtonKind::Danger => (palette.bg_pressed, None, palette.text_tertiary),
+            ButtonKind::Secondary => (Color32::TRANSPARENT, Some(palette.border_default), palette.text_tertiary),
+            ButtonKind::Ghost => (Color32::TRANSPARENT, None, palette.text_tertiary),
         };
     }
     match kind {
         ButtonKind::Primary => {
             let fill = pick(is_pressed, is_hovered, palette.accent_pressed, palette.accent_hover, palette.accent);
-            (fill, palette.text_on_accent)
+            (fill, None, palette.text_on_accent)
         }
         ButtonKind::Danger => {
-            let fill = if is_pressed || is_hovered { palette.danger.gamma_multiply(0.9) } else { palette.danger };
-            (fill, palette.text_on_accent)
+            let pressed = darken(palette.danger, DANGER_PRESSED_DARKEN);
+            let hovered = darken(palette.danger, DANGER_HOVER_DARKEN);
+            (pick(is_pressed, is_hovered, pressed, hovered, palette.danger), None, palette.text_on_accent)
         }
         ButtonKind::Secondary => {
-            let fill = pick(is_pressed, is_hovered, palette.bg_pressed, palette.bg_hover, palette.bg_input);
-            (fill, palette.text_primary)
+            let fill = pick(is_pressed, is_hovered, palette.bg_pressed, palette.bg_hover, Color32::TRANSPARENT);
+            (fill, Some(palette.border_default), palette.text_primary)
         }
         ButtonKind::Ghost => {
             let fill = pick(is_pressed, is_hovered, palette.bg_pressed, palette.bg_hover, Color32::TRANSPARENT);
-            (fill, palette.text_primary)
+            (fill, None, palette.text_primary)
         }
     }
+}
+
+/// How much darker the danger fill gets on hover and while pressed (the pen has no `danger/hover` variable).
+const DANGER_HOVER_DARKEN: f32 = 0.1;
+const DANGER_PRESSED_DARKEN: f32 = 0.2;
+
+/// `color` moved `amount` (0..=1) of the way to black, for hover and pressed tones of a solid fill.
+fn darken(color: Color32, amount: f32) -> Color32 {
+    color.lerp_to_gamma(Color32::BLACK, amount)
 }
 
 fn pick(is_pressed: bool, is_hovered: bool, pressed: Color32, hovered: Color32, idle: Color32) -> Color32 {
@@ -119,19 +166,23 @@ pub fn button(ui: &mut Ui, kind: ButtonKind, size: ButtonSize, icon: Option<Icon
     let font = theme::medium(size.font_size());
     let galley = ui.painter().layout_no_wrap(label.to_owned(), font, Color32::PLACEHOLDER);
     let icon_width = if icon.is_some() { theme::ICON_SIZE + BUTTON_ICON_GAP } else { 0.0 };
-    let width = BUTTON_PADDING_X * 2.0 + icon_width + galley.size().x;
+    let width = size.padding_x() * 2.0 + icon_width + galley.size().x;
     let (rect, response) = ui.allocate_exact_size(vec2(width, size.height()), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
     if !ui.is_rect_visible(rect) {
         return response;
     }
-    let (fill, text_color) = button_colors(kind, &response, ui.is_enabled());
+    let (fill, hairline, text_color) = button_look(kind, &response, ui.is_enabled());
     let painter = ui.painter();
     painter.rect_filled(rect, theme::RADIUS_MD, fill);
+    if let Some(hairline) = hairline {
+        painter.rect_stroke(rect, theme::RADIUS_MD, Stroke::new(1.0, hairline), StrokeKind::Inside);
+    }
     focus_ring(ui, &response, rect, theme::RADIUS_MD);
-    let mut x = rect.left() + BUTTON_PADDING_X;
+    let mut x = rect.left() + size.padding_x();
     if let Some(icon) = icon {
-        let icon_rect = Rect::from_min_size(pos2(x, rect.center().y - theme::ICON_SIZE / 2.0), Vec2::splat(16.0));
+        let icon_top = rect.center().y - theme::ICON_SIZE / 2.0;
+        let icon_rect = Rect::from_min_size(pos2(x, icon_top), Vec2::splat(theme::ICON_SIZE));
         icons::paint(painter, icon_rect, icon, text_color);
         x += icon_width;
     }
@@ -155,29 +206,62 @@ impl IconButtonSize {
     }
 }
 
-/// Icon-only button (`IconButton`). `is_active` marks a toggled-on state (a panel that is open): pressed fill and
-/// default icon colour. Always pass a tooltip: icon-only controls need a name.
+/// Icon-only button (`IconButton`): a 16 px icon in a 24 or 32 px square, `radius/sm`. `is_active` marks a
+/// toggled-on state (a panel that is open): pressed fill, as the top bar's panel toggles in the pen. Always pass a
+/// tooltip: icon-only controls need a name. Disabled when the `Ui` is; the tooltip still shows then.
 pub fn icon_button(ui: &mut Ui, icon: Icon, size: IconButtonSize, is_active: bool, tooltip: &str) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size.side()), Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), is_active, tooltip));
     if ui.is_rect_visible(rect) {
-        let palette = theme::palette();
-        let is_pressed = response.is_pointer_button_down_on();
-        let fill = if is_active || is_pressed {
-            palette.bg_pressed
-        } else if response.hovered() {
-            palette.bg_hover
-        } else {
-            Color32::TRANSPARENT
-        };
-        let painter = ui.painter();
-        painter.rect_filled(rect, theme::RADIUS_MD, fill);
-        focus_ring(ui, &response, rect, theme::RADIUS_MD);
-        let color = if ui.is_enabled() { palette.icon_default } else { palette.icon_disabled };
-        icons::paint(painter, Rect::from_center_size(rect.center(), Vec2::splat(theme::ICON_SIZE)), icon, color);
+        paint_icon_button(ui, rect, &response, icon, is_active);
     }
-    response.on_hover_text(tooltip)
+    response.tooltip(tooltip)
 }
+
+/// Icon button that opens a menu (`IconButton/menu yes`): the small marker in the bottom-right corner says so.
+/// `is_open` keeps it pressed while its menu is open.
+pub fn icon_menu_button(ui: &mut Ui, icon: Icon, size: IconButtonSize, is_open: bool, tooltip: &str) -> Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size.side()), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ComboBox, ui.is_enabled(), is_open, tooltip));
+    if ui.is_rect_visible(rect) {
+        let color = paint_icon_button(ui, rect, &response, icon, is_open);
+        paint_flyout_marker(ui.painter(), rect, color);
+    }
+    response.tooltip(tooltip)
+}
+
+/// Paints an icon button's fill, focus ring and icon; returns the icon colour.
+fn paint_icon_button(ui: &Ui, rect: Rect, response: &Response, icon: Icon, is_active: bool) -> Color32 {
+    let palette = theme::palette();
+    let is_enabled = ui.is_enabled();
+    let is_pressed = response.is_pointer_button_down_on();
+    let fill = if !is_enabled {
+        Color32::TRANSPARENT
+    } else {
+        pick(is_active || is_pressed, response.hovered(), palette.bg_pressed, palette.bg_hover, Color32::TRANSPARENT)
+    };
+    let painter = ui.painter();
+    painter.rect_filled(rect, theme::RADIUS_SM, fill);
+    focus_ring(ui, response, rect, theme::RADIUS_SM);
+    let color = if is_enabled { palette.icon_default } else { palette.icon_disabled };
+    icons::paint(painter, Rect::from_center_size(rect.center(), Vec2::splat(theme::ICON_SIZE)), icon, color);
+    color
+}
+
+/// The 4 px triangle in the bottom-right corner of a button that opens a menu or a flyout.
+fn paint_flyout_marker(painter: &egui::Painter, rect: Rect, color: Color32) {
+    let corner = rect.right_bottom() + vec2(-FLYOUT_MARKER_INSET, -FLYOUT_MARKER_INSET);
+    let points = vec![
+        corner,
+        corner + vec2(-FLYOUT_MARKER_SIZE, 0.0),
+        corner + vec2(0.0, -FLYOUT_MARKER_SIZE),
+    ];
+    painter.add(egui::Shape::convex_polygon(points, color, Stroke::NONE));
+}
+
+/// Size of the flyout triangle and its distance from the button's corner.
+const FLYOUT_MARKER_SIZE: f32 = 4.0;
+const FLYOUT_MARKER_INSET: f32 = 4.0;
 
 /// Canvas tool button (`ToolButton`, 32×32). The active tool is an accent fill with a white icon.
 /// `has_flyout` draws the small caret of a tool group that opens a flyout.
@@ -194,7 +278,7 @@ pub fn paint_tool_button(ui: &Ui, rect: Rect, response: &Response, icon: Icon, i
     let palette = theme::palette();
     let is_pressed = response.is_pointer_button_down_on();
     let (fill, color) = if is_active {
-        (palette.accent, palette.text_on_accent)
+        (palette.accent, palette.icon_on_accent)
     } else if is_pressed {
         (palette.bg_pressed, palette.icon_default)
     } else if response.hovered() {
@@ -208,10 +292,7 @@ pub fn paint_tool_button(ui: &Ui, rect: Rect, response: &Response, icon: Icon, i
     let icon_rect = Rect::from_center_size(rect.center(), Vec2::splat(theme::ICON_SIZE_LG));
     icons::paint(painter, icon_rect, icon, color);
     if has_flyout {
-        // A 4 px triangle in the bottom-right corner, like the kit's flyout marker.
-        let corner = rect.right_bottom() + vec2(-4.0, -4.0);
-        let points = vec![corner, corner + vec2(-4.0, 0.0), corner + vec2(0.0, -4.0)];
-        painter.add(egui::Shape::convex_polygon(points, color, Stroke::NONE));
+        paint_flyout_marker(painter, rect, color);
     }
 }
 
@@ -246,15 +327,22 @@ pub fn switch(ui: &mut Ui, is_on: &mut bool, label: &str) -> Response {
         return response;
     }
     let palette = theme::palette();
+    let is_enabled = ui.is_enabled();
     let track = Rect::from_min_size(pos2(rect.left(), rect.center().y - SWITCH_SIZE.y / 2.0), SWITCH_SIZE);
-    let track_fill = if *is_on { palette.accent } else { palette.border_strong };
+    let track_fill = match (is_enabled, *is_on) {
+        (false, _) => palette.bg_pressed,
+        (true, true) => palette.accent,
+        (true, false) => palette.border_strong,
+    };
+    let text_color = if is_enabled { palette.text_primary } else { palette.text_tertiary };
     let painter = ui.painter();
     painter.rect_filled(track, CornerRadius::same(8), track_fill);
     let knob_x = if *is_on { track.right() - 8.0 } else { track.left() + 8.0 };
-    painter.circle_filled(pos2(knob_x, track.center().y), 6.0, Color32::WHITE);
+    // The knob is white in both themes, like the text on the accent.
+    painter.circle_filled(pos2(knob_x, track.center().y), 6.0, palette.text_on_accent);
     focus_ring(ui, &response, track, 8);
     let text_pos = pos2(track.right() + gap, rect.center().y - galley.size().y / 2.0);
-    painter.galley(text_pos, galley, palette.text_primary);
+    painter.galley(text_pos, galley, text_color);
     response
 }
 
@@ -278,7 +366,8 @@ pub fn badge(ui: &mut Ui, kind: BadgeKind, text: &str) -> Response {
         BadgeKind::Count => (palette.accent, palette.text_on_accent),
     };
     let galley = ui.painter().layout_no_wrap(text.to_owned(), theme::medium(theme::UI_XS), color);
-    let size = vec2(galley.size().x + 12.0, BADGE_HEIGHT);
+    // A one-digit count is a circle; longer text grows the pill.
+    let size = vec2((galley.size().x + 12.0).max(BADGE_HEIGHT), BADGE_HEIGHT);
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     let painter = ui.painter();
     painter.rect_filled(rect, CornerRadius::same(8), fill);
@@ -286,16 +375,27 @@ pub fn badge(ui: &mut Ui, kind: BadgeKind, text: &str) -> Response {
     response
 }
 
-/// A status dot and its name (`StatusBadge`), used for project status. `color` is the status colour.
+/// A status pill (`StatusBadge`): a dot in the status colour and its name, on a faint fill. Used for project status.
+/// `color` is the status colour (content, so it stays as given).
 pub fn status_badge(ui: &mut Ui, color: Color32, text: &str) -> Response {
-    let galley = ui.painter().layout_no_wrap(text.to_owned(), theme::regular(theme::UI_XS), theme::text_secondary());
-    let size = vec2(10.0 + galley.size().x, BADGE_HEIGHT);
+    let text_color = theme::text_secondary();
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), theme::regular(theme::UI_XS), text_color);
+    let size = vec2(STATUS_DOT_X + STATUS_TEXT_GAP + galley.size().x + STATUS_PADDING_X, BADGE_HEIGHT + 2.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     let painter = ui.painter();
-    painter.circle_filled(pos2(rect.left() + 3.0, rect.center().y), 3.0, color);
-    painter.galley(pos2(rect.left() + 10.0, rect.center().y - galley.size().y / 2.0), galley, theme::text_secondary());
+    painter.rect_filled(rect, theme::RADIUS_SM, theme::bg_hover());
+    let dot = pos2(rect.left() + STATUS_DOT_X, rect.center().y);
+    painter.circle_filled(dot, STATUS_DOT_RADIUS, color);
+    let text_pos = pos2(dot.x + STATUS_TEXT_GAP, rect.center().y - galley.size().y / 2.0);
+    painter.galley(text_pos, galley, text_color);
     response
 }
+
+/// Status pill layout: the dot's centre from the left edge, its radius, the gap to the name, the right padding.
+const STATUS_DOT_X: f32 = 8.0;
+const STATUS_DOT_RADIUS: f32 = 3.0;
+const STATUS_TEXT_GAP: f32 = 6.0;
+const STATUS_PADDING_X: f32 = 6.0;
 
 // ---------------------------------------------------------------------------------------------------------------
 // People
@@ -313,7 +413,9 @@ pub fn paint_avatar(painter: &egui::Painter, center: egui::Pos2, diameter: f32, 
     let radius = diameter / 2.0;
     painter.circle(center, radius, person.color, Stroke::new(1.5, theme::bg_panel()));
     let font_size = if diameter <= 20.0 { 9.0 } else { theme::UI_XS };
-    painter.text(center, Align2::CENTER_CENTER, &person.initials, theme::semibold(font_size), Color32::WHITE);
+    // Initials are white on the person's colour in both themes (the people palette is picked for it).
+    let font = theme::semibold(font_size);
+    painter.text(center, Align2::CENTER_CENTER, &person.initials, font, theme::text_on_accent());
 }
 
 /// Overlapping avatars (`AvatarStack`): up to `max_shown`, then a grey "+N".
@@ -413,7 +515,12 @@ pub fn menu_row(ui: &mut Ui, kind: MenuRowKind, icon: Option<Icon>, label: &str,
         (true, MenuRowKind::Danger) => palette.danger,
         (true, MenuRowKind::Default | MenuRowKind::Checked | MenuRowKind::Submenu) => palette.text_primary,
     };
-    let icon_color = if kind == MenuRowKind::Danger { palette.danger } else { palette.icon_default };
+    let icon_color = match (ui.is_enabled(), kind) {
+        (false, _) => palette.icon_disabled,
+        (true, MenuRowKind::Danger) => palette.danger,
+        (true, MenuRowKind::Default | MenuRowKind::Checked | MenuRowKind::Submenu) => palette.icon_default,
+    };
+    let shortcut_color = if ui.is_enabled() { palette.text_secondary } else { palette.text_tertiary };
     let icon_rect = Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), Vec2::splat(theme::ICON_SIZE));
     match (kind, icon) {
         (MenuRowKind::Checked, _) => icons::paint(painter, icon_rect, Icon::Check, icon_color),
@@ -427,7 +534,7 @@ pub fn menu_row(ui: &mut Ui, kind: MenuRowKind, icon: Option<Icon>, label: &str,
         let caret_rect = Rect::from_center_size(right - vec2(6.0, 0.0), Vec2::splat(12.0));
         icons::paint(painter, caret_rect, Icon::CaretRight, palette.icon_secondary);
     } else if !shortcut.is_empty() {
-        painter.text(right, Align2::RIGHT_CENTER, shortcut, theme::regular(theme::UI_SM), palette.text_secondary);
+        painter.text(right, Align2::RIGHT_CENTER, shortcut, theme::regular(theme::UI_SM), shortcut_color);
     }
     response
 }
@@ -440,13 +547,25 @@ pub fn menu_header(ui: &mut Ui, title: &str) {
     ui.painter().text(pos, Align2::LEFT_CENTER, title, theme::medium(theme::UI_XS), theme::text_secondary());
 }
 
-/// The frame for menus and popovers: elevated fill, hairline, `radius/lg`, `shadow/md`, 4 px padding.
+/// Hairline between groups of menu rows (`MenuSeparator`), with 4 px above and below.
+pub fn menu_separator(ui: &mut Ui) {
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(vec2(width, MENU_SEPARATOR_HEIGHT), Sense::hover());
+    let x_range = egui::Rangef::new(rect.left() - 4.0, rect.right() + 4.0);
+    ui.painter().hline(x_range, rect.center().y, Stroke::new(1.0, theme::border()));
+}
+
+/// Height of a menu separator: the hairline and 4 px on each side.
+const MENU_SEPARATOR_HEIGHT: f32 = 9.0;
+
+/// The frame for menus (`Menu`): elevated fill, hairline, `radius/md`, `shadow/sm`, 4 px padding. Popovers use
+/// [`popover_frame`].
 pub fn menu_frame() -> egui::Frame {
     egui::Frame::new()
         .fill(theme::bg_elevated())
         .stroke(Stroke::new(1.0, theme::border()))
-        .corner_radius(theme::RADIUS_LG)
-        .shadow(theme::shadow_md())
+        .corner_radius(theme::RADIUS_MD)
+        .shadow(theme::shadow_sm())
         .inner_margin(egui::Margin::same(4))
 }
 
