@@ -33,8 +33,7 @@ pub const WALL_RADIUS: f32 = theme::RADIUS_LG as f32;
 /// Hairline around every card (screen points). It keeps cards apart from the board in dark mode, where shadows
 /// barely show.
 const CARD_HAIRLINE: f32 = 1.0;
-/// How strong the dark theme's shadows are next to the light theme's (`shadow/sm` alpha 0x52 vs 0x14), so the
-/// two-layer card shadow keeps its shape in both.
+/// The light theme's `shadow/sm` alpha (0x14), the unit the card shadow's layers are written in.
 const LIGHT_SHADOW_ALPHA: f32 = 20.0;
 /// Stored text colours that mean "the default ink": the ones `ItemKind::default_style` and the palette give new
 /// items. On screen they become the theme's primary text, light or dark, whichever reads on the card.
@@ -347,11 +346,12 @@ impl Geo {
 /// reads on the dark board.
 pub fn card_shadow(painter: &Painter, geo: &Geo, corner_radius: f32) {
     let base = geo.full();
-    let strength = f32::from(theme::palette().shadow_sm.a()) / LIGHT_SHADOW_ALPHA;
-    // (offset down, blur, alpha) of the two shadow layers, in world units at 100 % and light-theme alpha.
+    let shadow = theme::palette().shadow_sm;
+    // (offset down, blur, alpha) of the two shadow layers, in world units at 100 % and light-theme alpha; each is
+    // the theme's `shadow/sm` scaled by its share of the light one, so dark mode's stronger shadow keeps the shape.
     for (offset_y, blur, alpha) in [(1.0, 2.0, 14.0), (2.0, 8.0, 12.0)] {
         let rect = base.translate(vec2(0.0, offset_y * geo.scale));
-        let color = Color32::from_black_alpha((alpha * strength * geo.opacity).min(255.0) as u8);
+        let color = shadow.gamma_multiply((alpha / LIGHT_SHADOW_ALPHA * geo.opacity).min(1.0));
         let shape = epaint::RectShape::filled(rect, radius(corner_radius * geo.scale), color)
             .with_blur_width(blur * geo.scale)
             .with_angle(geo.rotation);

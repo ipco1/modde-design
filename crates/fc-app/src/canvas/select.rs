@@ -157,7 +157,7 @@ pub fn paint_lasso(app: &FrankApp, painter: &Painter, rect: Rect, points: &[V2])
         return;
     }
     // A freehand path isn't convex and egui fills convex shapes only, so the lasso is its outline.
-    painter.add(Shape::closed_line(screen, Stroke::new(1.0, theme::accent())));
+    painter.add(Shape::closed_line(screen, Stroke::new(1.0, theme::selection_box())));
 }
 
 #[cfg(test)]

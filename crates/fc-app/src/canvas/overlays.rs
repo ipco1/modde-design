@@ -69,7 +69,18 @@ fn paint_guides(app: &FrankApp, painter: &Painter, rect: Rect) {
     }
 }
 
-/// The hover outline (`Card/*` hover): a hairline around the card under the pointer, dashed on a board card. Only
+/// Items drawn straight on the board, without a card behind (board cards, headings, transparent notes): their hover
+/// outline is dashed (`Card/Board`, `Card/Heading` hover).
+fn has_no_surface(item: &Item) -> bool {
+    match item.kind {
+        ItemKind::BoardRef { .. } | ItemKind::BoardShortcut { .. } | ItemKind::Text { .. } => true,
+        ItemKind::Note { .. } => item.style.fill.0[3] == 0,
+        _ => false,
+    }
+}
+
+/// The hover outline (`Card/*` hover): a hairline around the card under the pointer, dashed on items without a
+/// card behind them. Only
 /// with the Select tool, nothing dragged and the pointer on the canvas itself (not over a panel or the toolbar).
 fn paint_hover(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, hover: Option<Pos2>) {
     let Some(pointer) = hover.filter(|pointer| rect.contains(*pointer)) else { return };
@@ -86,8 +97,7 @@ fn paint_hover(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, hov
     let transform = app.doc.transform_at(item, app.time);
     let geo = Geo::new(&cam, rect, &transform);
     let corner = cards::card(&item.kind).outline_radius() * geo.scale;
-    let is_board = matches!(item.kind, ItemKind::BoardRef { .. } | ItemKind::BoardShortcut { .. });
-    if is_board && transform.rotation == 0.0 {
+    if has_no_surface(item) && transform.rotation == 0.0 {
         let outline = geo.full();
         let points = [outline.left_top(), outline.right_top(), outline.right_bottom(), outline.left_bottom(), outline.left_top()];
         let stroke = Stroke::new(HOVER_WIDTH, theme::border_strong());

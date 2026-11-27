@@ -48,8 +48,9 @@ pub struct TicketColors {
 /// A ticket's colours: its own fill, or white, with text that keeps 4.5:1 on it.
 pub fn ticket_colors(color: Option<ColorRef>, project_colors: &[ProjectColor]) -> TicketColors {
     let Some(color) = color else {
+        // `bg/elevated`: white in light, a step above the card in dark, so tickets stand off their column.
         return TicketColors {
-            fill: theme::bg_panel(),
+            fill: theme::bg_elevated(),
             text: theme::text_primary(),
             muted: theme::text_secondary(),
             outline: Some(theme::border()),

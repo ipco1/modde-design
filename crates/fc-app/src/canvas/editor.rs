@@ -82,7 +82,9 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui, rect: Rect) {
     let scale = cam.zoom * transform.scale;
     let top_left = cam.to_screen(rect, transform.pos) - vec(transform.size) * scale * 0.5;
     let area = Rect::from_min_size(top_left + spec.min * scale, spec.size * scale);
-    let text_color = color(item.style.text_color, 1.0);
+    // The card's text colour as it paints in the active theme, readable on what the editor sits on.
+    let background = super::rich_card::background_of(item.style.fill);
+    let text_color = color(super::paint::ink(item.style.text_color, background), 1.0);
     let fonts = Fonts::new(ui.painter());
     let current = spec.text;
     let target = spec.target;
