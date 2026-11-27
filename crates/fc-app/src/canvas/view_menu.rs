@@ -8,6 +8,8 @@ use super::emit;
 use super::hit::hit_at;
 use crate::app::FrankApp;
 use crate::color_picker;
+use crate::icons::Icon;
+use crate::widgets::{self, MenuRowKind};
 use eframe::egui;
 use fc_core::board::BoardCommand;
 use fc_core::board_settings::{Background, BoardUpdate};
@@ -22,29 +24,51 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     if hit_at(app, point).is_some() {
         return;
     }
-    ui.separator();
-    if ui.button("Select all").clicked() {
+    menu_separator(ui);
+    if row(ui, Some(Icon::SelectionAll), "Select all", "Ctrl+A").clicked() {
         select_all(app);
         ui.close();
     }
-    if ui.button("Add upload placeholder").clicked() {
+    if row(ui, Some(Icon::FileDashed), "Add upload placeholder", "").clicked() {
         add_upload_placeholder(app, point);
         ui.close();
     }
     ui.menu_button("Background", |ui| background_menu(app, ui));
-    if ui.button("Board settings…").clicked() {
+    if row(ui, Some(Icon::GearSix), "Board settings…", "").clicked() {
         ui.close();
         crate::boards::open_settings(app, app.current);
     }
-    if ui.button("Templates…").clicked() {
+    if row(ui, Some(Icon::SquaresFour), "Templates…", "").clicked() {
         ui.close();
         crate::templates::open_library(app);
     }
-    ui.separator();
+    menu_separator(ui);
     board_toggles(app, ui);
     let prefs = &mut app.canvas.view.prefs;
-    ui.checkbox(&mut prefs.is_minimap_shown, "Show minimap");
-    ui.checkbox(&mut prefs.double_click_creates_note, "Double-click adds a note");
+    if toggle_row(ui, prefs.is_minimap_shown, "Show minimap").clicked() {
+        prefs.is_minimap_shown = !prefs.is_minimap_shown;
+    }
+    if toggle_row(ui, prefs.double_click_creates_note, "Double-click adds a note").clicked() {
+        prefs.double_click_creates_note = !prefs.double_click_creates_note;
+    }
+}
+
+/// A plain menu row (`MenuItem/default`).
+fn row(ui: &mut egui::Ui, icon: Option<Icon>, label: &str, shortcut: &str) -> egui::Response {
+    widgets::menu_row(ui, MenuRowKind::Default, icon, label, shortcut)
+}
+
+/// A row that shows a check mark while `is_on` (`MenuItem/checked`). The menu stays open, so the mark is seen.
+fn toggle_row(ui: &mut egui::Ui, is_on: bool, label: &str) -> egui::Response {
+    let kind = if is_on { MenuRowKind::Checked } else { MenuRowKind::Default };
+    widgets::menu_row(ui, kind, None, label, "")
+}
+
+/// A hairline between groups of rows, 4 px above and below.
+fn menu_separator(ui: &mut egui::Ui) {
+    ui.add_space(4.0);
+    widgets::separator(ui);
+    ui.add_space(4.0);
 }
 
 /// Selects every item on the board (cards in walls too).
@@ -93,13 +117,13 @@ fn background_menu(app: &mut FrankApp, ui: &mut egui::Ui) {
 /// "Show grid" and "Snap to grid", the board's own settings (DR2.6.2, DR2.6.3).
 fn board_toggles(app: &mut FrankApp, ui: &mut egui::Ui) {
     let Some(board) = app.ws.board(app.current) else { return };
-    let mut grid = board.settings.grid;
-    if ui.checkbox(&mut grid.is_shown, "Show grid").changed() {
-        update_board(app, BoardUpdate { grid_shown: Some(grid.is_shown), ..board_update(app) });
+    let grid = board.settings.grid;
+    if toggle_row(ui, grid.is_shown, "Show grid").clicked() {
+        update_board(app, BoardUpdate { grid_shown: Some(!grid.is_shown), ..board_update(app) });
     }
-    if ui.checkbox(&mut grid.snaps, "Snap to grid").on_hover_text("Hold Ctrl while dragging to switch it").changed()
-    {
-        update_board(app, BoardUpdate { snaps_to_grid: Some(grid.snaps), ..board_update(app) });
+    let snap = toggle_row(ui, grid.snaps, "Snap to grid").on_hover_text("Hold Ctrl while dragging to switch it");
+    if snap.clicked() {
+        update_board(app, BoardUpdate { snaps_to_grid: Some(!grid.snaps), ..board_update(app) });
     }
 }
 

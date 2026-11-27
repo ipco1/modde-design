@@ -163,6 +163,17 @@ pub enum Icon {
     CornersOut,
     Magnet,
     ArrowUUpLeft,
+    // topbar
+    NotePencil,
+    Bell,
+    ArrowRight,
+    ArrowCounterClockwise,
+    ArrowClockwise,
+    FolderPlus,
+    Keyboard,
+    DotsThreeVertical,
+    PlugsConnected,
+    SelectionAll,
 }
 
 macro_rules! icon_table {
@@ -329,6 +340,17 @@ icon_table! {
     CornersOut => "corners-out",
     Magnet => "magnet",
     ArrowUUpLeft => "arrow-u-up-left",
+    // topbar
+    NotePencil => "note-pencil",
+    Bell => "bell",
+    ArrowRight => "arrow-right",
+    ArrowCounterClockwise => "arrow-counter-clockwise",
+    ArrowClockwise => "arrow-clockwise",
+    FolderPlus => "folder-plus",
+    Keyboard => "keyboard",
+    DotsThreeVertical => "dots-three-vertical",
+    PlugsConnected => "plugs-connected",
+    SelectionAll => "selection-all",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).
