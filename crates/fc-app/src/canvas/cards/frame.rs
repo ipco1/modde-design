@@ -1,5 +1,6 @@
 //! Frame (Design, B3): an artboard. Its fill fills the box; its title (the item's name) sits above its top-left
-//! corner at a fixed screen size, as in Figma, and is left out when the frame is too small on screen to carry it.
+//! corner at a fixed screen size, as in Figma, and is left out when the frame is too small on screen to carry it
+//! or sits inside another frame.
 //! What is inside a frame is clipped to it by the paint loop (`canvas/items.rs`, `design::frames`), not here.
 
 use super::{Card, CardPaint, CardView};
@@ -47,7 +48,7 @@ pub fn title_rect(
     let max = cam.to_screen(canvas, bounds.max);
     let box_width = max.x - min.x;
     let name = item.name.trim();
-    if box_width < MIN_TITLED_WIDTH || name.is_empty() {
+    if box_width < MIN_TITLED_WIDTH || name.is_empty() || item.frame.is_some() {
         return None;
     }
     let height = theme::UI_XS * 1.4;
@@ -60,7 +61,8 @@ pub fn title_rect(
 fn paint_title(paint: &CardPaint<'_>, view: &CardView<'_>) {
     let geo = view.geo;
     let box_on_screen = geo.full();
-    if box_on_screen.width() < MIN_TITLED_WIDTH || view.item.name.trim().is_empty() {
+    // Only top-level frames carry a title, as in Figma: a nested frame is a layer of its screen.
+    if box_on_screen.width() < MIN_TITLED_WIDTH || view.item.name.trim().is_empty() || view.item.frame.is_some() {
         return;
     }
     let is_selected = paint.selection.contains(&view.item.id);
