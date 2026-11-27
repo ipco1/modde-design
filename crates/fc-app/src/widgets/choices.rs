@@ -317,7 +317,7 @@ fn paint_segment<T>(
     let radius = CornerRadius::same(theme::RADIUS_SM);
     if is_selected {
         painter.add(theme::shadow_sm().as_shape(rect, radius));
-        painter.rect_filled(rect, radius, palette.bg_elevated);
+        painter.rect_filled(rect, radius, selected_segment_fill(palette));
     } else if response.hovered() && is_available {
         painter.rect_filled(rect, radius, palette.bg_hover);
     }
@@ -362,6 +362,15 @@ fn paint_segment<T>(
         (None, SegmentContent::Text(_) | SegmentContent::IconText(..)) => "",
     };
     response.clone().tooltip(tooltip);
+}
+
+/// The raised segment's fill: `bg/elevated`, lifted with `bg/pressed` where the track (`bg/input`) is the same grey
+/// (the dark theme), so the chosen option still shows.
+fn selected_segment_fill(palette: &theme::Palette) -> Color32 {
+    if palette.bg_elevated == palette.bg_input {
+        return super::over(palette.bg_pressed, palette.bg_elevated);
+    }
+    palette.bg_elevated
 }
 
 /// One panel tab; `count` adds the accent count badge (the left panel's "Unsorted 4").

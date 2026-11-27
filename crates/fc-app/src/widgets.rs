@@ -151,7 +151,7 @@ fn darken(color: Color32, amount: f32) -> Color32 {
 }
 
 /// `top` painted over `bottom`, as one colour (both may be translucent; `Color32` is premultiplied).
-fn over(top: Color32, bottom: Color32) -> Color32 {
+pub(super) fn over(top: Color32, bottom: Color32) -> Color32 {
     let keep = 1.0 - f32::from(top.a()) / 255.0;
     let channel = |upper: u8, lower: u8| (f32::from(upper) + f32::from(lower) * keep).round().min(255.0) as u8;
     Color32::from_rgba_premultiplied(
