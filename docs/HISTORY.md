@@ -2,6 +2,25 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-27 · Design UX: Design mode behaves like Figma (agent design-ux, branch `feat/design-ux`)
+- Selection after Figma (`design/pick.rs`, `design/tree.rs`): a click picks the top-level layer or a top-level
+  frame's child, clicks stay at the selected depth, double-click goes deeper, Ctrl/⌘+click picks the deepest,
+  Enter / Shift+Enter go to children / parents, a marquee from a frame's empty area selects its children. Hover
+  outline of what a click would pick (`design/hover.rs`), also from the layers panel.
+- Handles (`design/handles.rs`): 4 corners + 4 grabbable edges, rotation outside the corners, turned resize cursors,
+  "W × H" label; Shift keeps the ratio, Alt resizes from the centre (`canvas/drag.rs`).
+- Smart guides (`design/guides.rs`): siblings and parent edges and centres, equal spacing with gap values, resize
+  edges snap too; the frame a moved layer will drop into is outlined.
+- Text tool (`design/text_tool.rs`): click types where clicked (empty label dropped), drag draws a fixed-width box;
+  a handle drag or typing W on an auto-width label fixes its width; labels grow from their aligned side.
+- Layers panel: rows from the tree, drag re-parents and reorders (`design_move`), reveals the canvas selection;
+  double-click a frame's title renames it. Only top-level frames show their name.
+- Variables window G-11 (`design/variables.rs`), colour rows bound to variables with detach
+  (`inspector/design/tokens.rs`), frame variable mode, icon picker (`design/icon_picker.rs`).
+- Verified: build, clippy (no warnings), `cargo test --workspace --no-fail-fast` green; 500-layer bench in debug:
+  hover ~1 ms, drag ~6 ms per frame. Not verified: a look at the running app (its window was on another workspace;
+  see `docs/agents/history/design-ux.md`). Requests for design-mcp: `docs/agents/history/design-ux-requests.md`.
+
 ## 2026-11-27 · `frame_create` MCP tool
 - `Command::FrameCreate` (`fc-core/src/kinds/frame.rs`): a frame from a preset (Desktop, Tablet, Phone, any case) or
   a size, with a name (default: the preset's), a fill and clip content; without a position it goes right of the

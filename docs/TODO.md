@@ -1070,6 +1070,17 @@ binary can run in the cloud later.
       spacing, alignment, resizing modes, case and max lines (`text_typography`)
     - [x] Auto layout on frames (F: `layout_set`, `layout_remove`, `layout_child`, `layout_wrap`, Shift+A), constraints
       (B12.1), rulers and guides (`ruler_guide_*`), Alt measurements, pixel grid (A6.1, A6.8, A6.9, A7.1)
+  - [x] Design UX (`design-ux` run, 2026-11-27): Figma selection rules and keys, hover outline, edge and rotate
+    handles, Alt/Shift resize, smart guides with spacing, Text tool click/drag, layers panel re-parent
+    (`design_move`), Variables window (G-11), colour variables in the panel, frame mode, icon picker
+  - Found in the design-ux run (2026-11-27):
+    - [ ] Look at the Design UX in the running app (not done: the app's window wasn't on the active workspace)
+    - [ ] Number variables in the properties panel (radius, gap, padding, stroke width)
+    - [ ] Variables window: rename a variable, add and rename modes, groups inside a collection
+    - [ ] Tab / Shift+Tab to the next sibling (egui moves focus with Tab before the canvas sees it)
+    - [ ] Multi-selection resizes freely and rotates (today: the uniform scale box)
+    - [ ] `item_style` on a field bound to a variable is undone by the next resolve (request in
+      `docs/agents/history/design-ux-requests.md`)
   - Found in the design-layout run (2026-11-26):
     - [ ] Italic is egui's slanted glyphs; load the family's italic face (`swatch_font::fonts` has no style in its key)
     - [ ] Items don't snap to ruler guides; no Shift+R to hide the rulers, no Ctrl+' for the pixel grid

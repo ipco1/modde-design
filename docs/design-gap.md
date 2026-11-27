@@ -22,27 +22,27 @@ tracked in `docs/TODO.md`).
 | Part | Topic | Functions | [x] | [~] | [ ] | n/a |
 |:--|:--|--:|--:|--:|--:|--:|
 | A | File, interface and canvas | 57 | 13 | 28 | 15 | 1 |
-| B | Layers, selection and transformation | 58 | 18 | 20 | 20 | 0 |
+| B | Layers, selection and transformation | 58 | 21 | 17 | 20 | 0 |
 | C | Shapes, vectors, drawing and illustration | 47 | 3 | 17 | 27 | 0 |
 | D | Fill, stroke, effects and images | 56 | 5 | 18 | 32 | 1 |
 | E | Text and typography | 53 | 22 | 9 | 22 | 0 |
 | F | Auto layout and layout | 43 | 17 | 7 | 17 | 2 |
 | G | Components | 63 | 1 | 7 | 54 | 1 |
-| H | Styles, variables and libraries | 46 | 0 | 13 | 31 | 2 |
+| H | Styles, variables and libraries | 46 | 3 | 12 | 29 | 2 |
 | I | Collaboration, history and import | 54 | 5 | 9 | 40 | 0 |
 | K | Export to SVG and code (owner's, New) | 16 | 2 | 2 | 11 | 1 |
-| **Total** | | **493** | **86** | **130** | **269** | **8** |
+| **Total** | | **493** | **92** | **126** | **267** | **8** |
 | A | File, interface and canvas | 57 | 11 | 27 | 18 | 1 |
-| B | Layers, selection and transformation | 58 | 19 | 22 | 17 | 0 |
+| B | Layers, selection and transformation | 58 | 22 | 19 | 17 | 0 |
 | C | Shapes, vectors, drawing and illustration | 47 | 11 | 15 | 21 | 0 |
 | D | Fill, stroke, effects and images | 56 | 12 | 21 | 22 | 1 |
 | E | Text and typography | 53 | 11 | 13 | 29 | 0 |
 | F | Auto layout and layout | 43 | 0 | 17 | 24 | 2 |
 | G | Components | 63 | 1 | 7 | 54 | 1 |
-| H | Styles, variables and libraries | 46 | 0 | 13 | 31 | 2 |
+| H | Styles, variables and libraries | 46 | 3 | 12 | 29 | 2 |
 | I | Collaboration, history and import | 54 | 5 | 9 | 40 | 0 |
 | K | Export to SVG and code (owner's, New) | 16 | 0 | 0 | 15 | 1 |
-| **Total** | | **493** | **70** | **144** | **271** | **8** |
+| **Total** | | **493** | **76** | **140** | **269** | **8** |
 
 Shortcuts (J): of 178 shortcuts in the table, 34 use the same key in our app, 16 exist under another key and 128
 have no binding.
@@ -234,7 +234,7 @@ Summary: 58 functions · [x] 18 · [~] 20 · [ ] 20 · n/a 0. Draft already cove
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
 | B2.1 | Layers panel | Figma + Pencil | [x] | In design spaces only (`design/layers.rs`, G-02): z-order front to back, frame content indented, select, rename, hide (`layer_hide`), lock, fold, drag to reorder (`layer_move`). Draft keeps the projects sidebar |
-| B2.2 | Parent, child, sibling; reparenting | Figma + Pencil | [~] | Cards stack in walls (`parent`); frames hold what is drawn over them by geometry and nest (`kinds/frame.rs`), so dropping an item on a frame reparents it. No relative coordinates in the model (the properties panel shows X/Y from the frame) |
+| B2.2 | Parent, child, sibling; reparenting | Figma + Pencil | [x] | The parent is stored (`Item::frame`, `Item::group`); dropping a layer on a frame or dragging it out re-parents it, and the layers panel drags rows into a frame or group and between parents (`design_move`). X/Y in the panel and `design_read` are relative to the parent |
 | B2.3 | Stacking order (Z) | Figma + Pencil | [x] | `items_reorder` forward/backward/front/back, menu Order, Ctrl+Shift+Up/Down (DR4.9). No drag in a panel; no `[`/`]` keys |
 | B2.4 | Find layers | Figma + Pencil | [ ] | Only board-name search (`board_search`) and `items_find` by kind or label. No Ctrl+F over item names or text, no replace |
 
@@ -251,7 +251,7 @@ Summary: 58 functions · [x] 18 · [~] 20 · [ ] 20 · n/a 0. Draft already cove
 ### B4 Selection
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| B4.1 | Basic and nested selection | Figma + Pencil | [~] | Click selects (DR4.2.1); a click on a group member picks the group, a double-click enters it (`design/groups.rs`). No Enter/Shift+Enter levels, Tab siblings or Select layer menu |
+| B4.1 | Basic and nested selection | Figma + Pencil | [x] | Figma's rules (`design/pick.rs`): a click picks the top-level layer or a top-level frame's child, clicks stay at the selected depth, double-click goes deeper, Ctrl/⌘+click the deepest, Enter children, Shift+Enter parents, a marquee from a frame's empty area picks its children. No Tab siblings (egui takes Tab), no Select layer menu |
 | B4.2 | Multi-select and marquee | Figma + Pencil | [x] | Shift/Ctrl+click toggles, marquee and Alt lasso touch rule (`select.rs`, DR4.2.2-3), `selection_set`. No Selection colors |
 | B4.3 | Select all and deselect | Figma + Pencil | [x] | Ctrl+A, Esc, click on empty canvas (`selection_keys.rs`, DR4.2.4) |
 | B4.4 | Invert and select by property | Figma | [~] | Select ▸ Every <kind> / Label (`selection_menu.rs`, `items_find`, DR4.2.5). No invert, no same fill/stroke/font |
@@ -271,7 +271,7 @@ Summary: 58 functions · [x] 18 · [~] 20 · [ ] 20 · n/a 0. Draft already cove
 |:--|:--|:--|:--|:--|
 | B6.1 | X/Y position | Figma + Pencil | [x] | Inspector X/Y and drag (`item_transform`, `items_move`). X/Y are the item centre, not top-left; no parent-relative coordinates |
 | B6.2 | Keyboard nudge | Figma + Pencil | [x] | Arrows 4 units, Shift+arrows 40 (`selection_keys.rs`, DR4.3.2). Amounts not configurable |
-| B6.3 | Resize | Figma + Pencil | [~] | Four corner handles, W/H fields, Shift keeps ratio, per-kind rules (`place::resize_rule`, DR4.4). No edge handles, aspect-lock toggle, resize from centre or size label |
+| B6.3 | Resize | Figma + Pencil | [x] | Four corners and four edges (`design/handles.rs`), Shift keeps the ratio, Alt from the centre, W × H label, per-kind rules (`place::resize_rule`); an auto-width text switches to fixed width when resized. No aspect-lock toggle |
 | B6.4 | Scale tool | Figma + Pencil | [~] | Multi-selection box scales items and text (`place_scale` with `anchor`); inspector Scale field (`Transform.scale`). No K tool, no anchor grid or factor field |
 | B6.5 | Rotation | Figma + Pencil | [x] | Rotate knob, Shift snaps 15° (`drag.rs`), degrees field, `item_transform rotation`. Single item only; pivot fixed at centre |
 | B6.6 | Flip | Figma + Pencil | [ ] | No flip fields or Shift+H/V |
@@ -283,7 +283,7 @@ Summary: 58 functions · [x] 18 · [~] 20 · [ ] 20 · n/a 0. Draft already cove
 | B7.1 | Align | Figma + Pencil | [x] | Arrange ▸ Align six edges, `arrange_align` (DR4.10.1). No Alt+W/A/S/D keys, panel buttons or align to parent |
 | B7.2 | Distribute | Figma | [x] | Equal gaps, outer items fixed, `arrange_distribute` (DR4.10.2). No spacing field |
 | B7.3 | Tidy up | Figma | [~] | Arrange ▸ Layout row, stack, grid with gap (`arrange_layout`, DR4.11). Not automatic from current positions |
-| B7.4 | Snapping on move and resize | Figma + Pencil | [~] | Grid snap and smart guides to edges and centres, Ctrl inverts (`snap.rs`, DR3.5). No pixel grid, no geometry snap |
+| B7.4 | Snapping on move and resize | Figma + Pencil | [~] | Grid snap; in Design smart guides to siblings and the parent (edges, centres), equal spacing with gap values, resized edges snap too (`design/guides.rs`). No geometry snap, no snap to ruler guides |
 
 ### B8 Smart selection
 | Id | Function | Source | Status | What we have / what's missing |
@@ -542,7 +542,7 @@ Summary: 53 functions · [x] 22 · [~] 9 · [ ] 22 · n/a 0. Reusable: the Text 
 ### E1 Text layer: create and edit
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| E1.1 | Create a text layer | Figma + Pencil | [x] | Text tool `T` (`tool.rs`) makes `ItemKind::Text` that hugs its text (auto width); `item_create`. No drag for a fixed box |
+| E1.1 | Create a text layer | Figma + Pencil | [x] | Text tool `T`: in Design a click types an empty auto-width label where clicked (dropped if left empty) and a drag draws a fixed-width box (`design/text_tool.rs`); `item_create`, `design_apply` |
 | E1.2 | Edit the content | Figma + Pencil | [x] | Double-click edits; typing on a selected card starts editing (DR5.1.1); `item_update` text |
 | E1.3 | Multi-edit text | Figma | [ ] | Editing is one card at a time |
 | E1.4 | Text on a path | Figma | [ ] | None |
@@ -877,7 +877,7 @@ Summary: 46 functions · [x] 0 · [~] 13 · [ ] 31 · n/a 2. Project colours (`P
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
 | H2.1 | Variable types | Figma + Pencil | [~] | Colour only: `ProjectColor` (16-bit `Color16`, alpha in `#RRGGBBAA`); no number, string or boolean variables |
-| H2.2 | Variables view | Figma + Pencil | [ ] | No variables table; project colours are seen only as swatch cards |
+| H2.2 | Variables view | Figma + Pencil | [x] | The Variables window (G-11, `design/variables.rs`): collections by kind, a column per mode, edit colour (picker, hex), number and string values, create and remove (`variables_set`) |
 | H2.3 | Create, duplicate, copy, delete variables | Figma + Pencil | [~] | Create and rename colours (`project_color_create`/`_update`, `swatch_create` reuses same value); no duplicate, copy or delete |
 | H2.4 | Edit variables (panel, bulk) | Figma | [~] | Swatch inspector edits name, value (with eyedropper) and "Show in every colour picker"; no description, scope or bulk edit |
 | H2.5 | Variable scoping | Figma | [~] | `is_in_palette` hides a colour from every picker; no per-property scopes |
@@ -900,14 +900,14 @@ Summary: 46 functions · [x] 0 · [~] 13 · [ ] 31 · n/a 2. Project colours (`P
 ### H4 Applying variables to properties
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| H4.1 | Variable picker | Figma + Pencil | [~] | `color_picker::pick` shows project colours as a swatch row; no search, filter or descriptions; not offered in note or shape style |
+| H4.1 | Variable picker | Figma + Pencil | [x] | Colour rows of the Design panel list the colour variables with their swatch (`inspector/design/tokens.rs`); a bound row shows the variable in a pill. No search in the list |
 | H4.2 | Colour variables | Figma + Pencil | [~] | `ColorRef::Project` works for board colour, rich text, kanban, links, swatches; not item fill or stroke (`Style` is `Rgba`), no gradients or shadows |
 | H4.3 | Number variables | Figma + Pencil | [ ] | Missing; radius, stroke width, font size are plain numbers |
 | H4.4 | String variables | Figma + Pencil | [ ] | Missing; text can't reference a project font or a string value |
 | H4.5 | Boolean variables | Figma + Pencil | [ ] | Missing; `Item::is_hidden` exists (the UI uses it for drawings) but can't bind to a variable |
 | H4.6 | Variables inside styles | Figma | [ ] | Missing (no style entity) |
 | H4.7 | Variables in components and instances | Figma + Pencil | [ ] | No components; synced copies (`items_synced_copy`) share content and style but no variable bindings |
-| H4.8 | Detach a variable | Figma | [ ] | Missing |
+| H4.8 | Detach a variable | Figma | [x] | "Detach variable" on a bound colour row keeps the colour as a plain one (`design_apply` update) |
 
 ### H5 Styles versus variables
 | Id | Function | Source | Status | What we have / what's missing |

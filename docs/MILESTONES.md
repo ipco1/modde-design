@@ -26,11 +26,11 @@ on **2026-11-26** after the m1 run (image bank, web video player, load check).
 | M7 | Draft P0, full spec | 81 % | 45 | 6 | 8 | 59 | needs a server |
 | M8 | Draft complete (DR1–DR16) | 81 % | 91 | 13 | 16 | 120 | later |
 | M9 | Collaboration (DR10) | 0 % | 0 | 0 | 8 | 8 | later |
-| M10 | Design mode, basic (design one screen) | 59 % | 65 | 58 | 37 | 160 | later |
+| M10 | Design mode, basic (design one screen) | 60 % | 68 | 55 | 37 | 160 | later |
 | M10 | Design mode, basic (design one screen) | 55 % | 51 | 74 | 35 | 160 | later |
-| M11 | Design system (components, styles, variables) | 12 % | 1 | 20 | 72 | 93 | later |
+| M11 | Design system (components, styles, variables) | 15 % | 4 | 19 | 70 | 93 | later |
 | M12 | Code export (K2–K4) | 0 % | 0 | 0 | 11 | 11 | after M10 |
-| — | Design complete (parts A–I) | 29 % | 66 | 144 | 260 | 470 | — |
+| — | Design complete (parts A–I) | 30 % | 72 | 140 | 258 | 470 | — |
 | — | Story | not specified | | | | | waits for a decision |
 | — | Motion | not specified | | | | | last (timeline parked) |
 
@@ -156,6 +156,8 @@ From the official rules (2026-11-16 version). Target 2026-12-03 to keep a day of
 | — | Motion | Last. The timeline is parked in `crates/fc-app/parked/timeline.rs` |
 
 ## Changelog
+- 2026-11-27: design-ux run: B2.2, B4.1, B6.3 done (M10 to 60 %); H2.2, H4.1, H4.8 done, H4.1 from partly (M11 to
+  15 %); "Design complete" moved by the same rows. Statuses from the code and headless tests, not from a look.
 - 2026-11-26: M6–M8 recounted after the moodboard run: DR13.5 ticked (stale), DR7.1, DR7.6, DR13.1, DR13.2,
   DR13.4, DR14.4, DR6.8, DR5.20 done; DR13.3 and DR14.1 partly.
 - 2026-11-26: M10 to 59 % (design-layout run): 33 rows of A, B12, E and F moved (31 to done, 2 to partly; the lead's
