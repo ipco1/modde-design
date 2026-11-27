@@ -1,12 +1,10 @@
-# Interface kit run: status (2026-11-23)
+# Interface kit run: status (2026-11-23, updated after the run finished)
 
-The owner asked to apply the interface kit in `kiroween thing.pen` (Sebastian's design system, light and dark) to the
-app, with 6–8 parallel agents and then 2 reviewers. The shared brief is `docs/agents/ui-kit-run.md`. This file
-says what is done, what the agents left, and what is missing.
-
-**State in one line:** the lead's groundwork is committed on `main`. The 8 agents were **cancelled mid-run**. Three
-have one commit each, five have uncommitted work in their worktrees, and three never started. Nothing from the agents
-is merged yet, and the review agents have not run.
+**Done.** Every area of `docs/agents/ui-kit-run.md` is built and merged into `main` (up to `8591efc`): kit, top bar,
+toolbar, left panel, right panel, cards, Home and search, sweep of every other window, then two reviews
+(`review-ui-design.md`, `review-ui-code.md`) and two fix agents for their findings. After the first run was
+cancelled, the work continued with at most two agents at a time. What is still open is in `docs/TODO.md`, section
+"Interface kit in the app". The sections below are the state at the cancellation, kept for the record.
 
 ## 1. Done by the lead (committed on `main`)
 

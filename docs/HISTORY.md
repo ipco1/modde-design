@@ -2,6 +2,28 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-23 · Interface kit applied to the app (light and dark)
+- Source: `kiroween thing.pen` (Sebastian's kit). Brief `docs/agents/ui-kit-run.md`, status
+  `docs/agents/ui-kit-status.md`, agent reports `docs/agents/history/ui-*.md`, reviews
+  `docs/agents/review-ui-design.md` and `review-ui-code.md`. Lead groundwork `394a05c`, `9729383`; merges up to
+  `8591efc`, at most two agents at a time after the first run was cancelled.
+- Theme: pen tokens as functions in `theme.rs`, light and dark, preference in `prefs.rs` (saved outside the project),
+  `FRANKENCANVAS_THEME`, `view_set.theme` and `view_set.interface_hidden` over MCP. Phosphor regular icons (whole set
+  vendored), tail-less select arrow. Kit components in `widgets.rs` + `widgets/`, toasts, banner.
+- Shell: 44 px top bar (mode switcher with Design/Motion "Soon", breadcrumb with back/forward/up, avatars, Share modal,
+  zoom menu), docked 240 px panels, D-13 hide interface (Ctrl+\), E-05 compact window (≤1024 px: panels as sheets).
+- Left panel: Boards and Unsorted tabs, 28 px tree rows. Right panel: board settings, note, multiple selection,
+  format bar, context menus. Toolbar: kit tool buttons, More flyout, click to place, draw bar, compact bar.
+- Home (H-01..H-06) takes the whole window, Ctrl+K search with groups and filters, D-01 "Start your idea"; new tool
+  `recent_remove`. Every card restyled with dark variants (`paint::surface`/`ink`), flat skeletons, failed states,
+  label chips in the card footer. Every other window and modal on the kit; upload and link errors as toasts with Retry.
+- Review fixes: multi-selection panel 1.31 ms → 104 µs (1,380 items, dev), GIF still frames for thumbnails (no idle
+  repaint), rename on scrolled rows, import progress as a toast, contrast test for text on translucent fills.
+- Verified: build, clippy (no warnings), `cargo test --workspace` green except
+  `migrate::tests::the_version_1_sample_project_loads_with_every_item_and_link` (fails since `6da0fa7` committed
+  `app/workspace.json` at a newer version; unrelated). App run in light and dark, window-only screenshots.
+  Not verified: anything that needs real clicks or keys (agents could not drive the pointer), release-build timings.
+
 ## 2026-11-23 · Live MCP reads without copying the workspace
 - `FrankApp::read_workspace(|ws| ...)` (`app.rs`): moves the open doc into `ws` for the read and back, with no clone
   and no `doc_revision` bump. `remote.rs` uses it for `Tree`, `Read`, `Search`, `ProjectList`, `Templates` and

@@ -1026,7 +1026,28 @@ binary can run in the cloud later.
 - [x] `text/tertiary` limited to disabled states; other uses moved to `text/secondary`.
 - [x] Accent darkened to #0070D6 (4.9:1 with white).
 - [ ] Owner: review the 88 hand-drawn icons (sheet in `02 · Iconos`).
-- [ ] Reconcile AGENTS.md visual rules (accent #2563EB, Phosphor duotone) with the new interface brief.
+- [x] Reconcile AGENTS.md visual rules with the new interface brief (accent #0070D6, Phosphor regular, light/dark).
 - [ ] Re-export `docs/design/interfaz/flujo/*.png` if H-05, D-01, D-06, G-01, G-02 or D-02 change (transition row uses them).
 - [x] Extra states: Motion disabled, loading, errors/offline, read-only, compact window.
 - [ ] Re-export the HD folders (components, bars, screens) so they show the new accent.
+
+### Interface kit in the app (run `docs/agents/ui-kit-run.md`)
+- [x] Tokens light/dark, theme preference + MCP, Phosphor regular, kit widgets, toasts.
+- [x] Top bar, panels, toolbar, Home, Ctrl+K search, cards, every other window; D-13, E-01, E-02, E-03, E-05.
+- [x] Review fixes (both reviews' majors).
+- [ ] Owner: white text on `status/danger` is 3.67:1 light, 2.83:1 dark (pen colour). Darker button fill `#C9381A`?
+- [ ] Owner: Home drops the Recent boards row and the Boards column (pen has neither), keep that?
+- [ ] Context menu Delete says why it is disabled (`menu::danger_entry` gets `why_disabled`; then drop
+  `inspector::delete_entry`).
+- [ ] Home: `CardPaint` gets `doc_revision` so thumbnail boxes are cached; `recent_projects` built once per frame.
+- [ ] Kit `NumberInput` draggable (value left, unit right), then inspector Size/Spacing/Columns use it.
+- [ ] D-03 swatches 24 px in rows of 6 (`color_picker.rs`).
+- [ ] Remaining `on_hover_text` in `inspector/`, `draw_mode.rs`, `projects*`, `tray.rs`, `arrange_menu.rs` → kit tooltip.
+- [ ] Tray toggle drawn active (accent) while open; panel toggles aren't.
+- [ ] Offline signal from `net.rs` so the E-03 banner can show.
+- [ ] Edge resize handles (one-axis resize in `drag.rs`), then the 8 handles of the pen.
+- [ ] `widgets.rs` (~900 lines) and `theme.rs` (~715) over the 400-line ceiling: split by topic.
+- [ ] UI text renders 1–2 px larger than the pen at the same size (hinting?); compare side by side.
+- [ ] Draw bar (874 px) overflows a 1024 px window.
+- [ ] Fix `migrate` test: `app/workspace.json` is no longer a version 1 sample (or ignore `app/` in git).
+- [ ] Not verified by hand: menus, click to place, draw mode, Share, Ctrl+\, hover states, Home menus.
