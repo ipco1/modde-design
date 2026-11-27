@@ -57,7 +57,7 @@ use std::collections::{HashMap, HashSet};
 
 /// Each card file's context menu entries (its `ADD`), shown together as one menu section. A kind adds its entries
 /// in its own file, so kinds built in parallel don't edit the same lines.
-pub const ADD_ENTRIES: [&[super::menu::AddEntry]; 14] = [
+pub const ADD_ENTRIES: [&[super::menu::AddEntry]; 15] = [
     page::ADD,
     bookmark::ADD,
     map::ADD,
@@ -72,6 +72,7 @@ pub const ADD_ENTRIES: [&[super::menu::AddEntry]; 14] = [
     comment::ADD,
     audio::ADD,
     guide::ADD,
+    board::ADD,
 ];
 
 /// The card for an item kind.

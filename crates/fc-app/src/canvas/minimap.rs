@@ -104,7 +104,8 @@ pub fn show(app: &mut FrankApp, ui: &egui::Ui, canvas: Rect) {
 /// The map's frame on screen: above the zoom pill, right-aligned with it (it moves up with the pill on a narrow
 /// canvas). `is_compact_window` as `theme::is_compact` says (E-05).
 pub(super) fn map_rect(canvas: Rect, is_compact_window: bool) -> Rect {
-    crate::toolbar::layout(canvas, is_compact_window).minimap
+    // The Design bar is narrower than Draft's, so Draft's layout keeps the map clear of both.
+    crate::toolbar::layout(canvas, is_compact_window, false).minimap
 }
 
 /// The world box the map shows: the content and the visible area, with a small margin.

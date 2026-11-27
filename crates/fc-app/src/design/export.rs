@@ -8,11 +8,29 @@
 // move it to a worker if a selection of many large photos stalls the frame.
 
 use crate::app::FrankApp;
+use crate::canvas::menu;
+use eframe::egui;
 use fc_core::export::svg::{self, SvgExport};
 use fc_core::{Id, assets, project};
+use std::ops::ControlFlow;
 
 /// File name of an export with no frame to name it after.
 const DEFAULT_FILE_STEM: &str = "export";
+
+/// The context menu's "Copy as ▸ SVG" and "Export as SVG…", for any selection (K1.2).
+pub fn menu_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
+    menu::divider(ui);
+    let wants_copy = menu::submenu(ui, "Copy as", true, |ui| menu::entry(ui, "SVG", "")).unwrap_or(false);
+    if wants_copy {
+        ui.close();
+        copy_selection(app, ui.ctx());
+    }
+    if menu::entry(ui, "Export as SVG…", "") {
+        ui.close();
+        export_selection_to_file(app);
+    }
+    ControlFlow::Continue(())
+}
 
 /// Exports the selection as SVG and asks where to save it.
 pub fn export_selection_to_file(app: &mut FrankApp) {
