@@ -10,14 +10,14 @@ How to read it:
 - Target dates are proposals, not decisions.
 - **Keep it current:** when you tick a function in `docs/TODO.md` that a milestone lists, update its row here.
 
-Counted on **2026-11-23**. The UI-kit branches (`ui/*`) are not merged yet and are not in these numbers.
+Counted on **2026-11-23**; M1 and M2 updated **2026-11-26** after the interface kit was merged.
 
 ## Summary
 
 | # | Milestone | Progress | Done | Partly | Not started | Total | Target |
 |:--|:--|--:|--:|--:|--:|--:|:--|
-| M1 | Mood board, functional | **90 %** | 34 | 4 | 2 | 40 | 11-26 |
-| M2 | Interface kit applied (light and dark) | see below | — | — | — | 8 branches | 11-27 |
+| M1 | Mood board, functional | **91 %** | 35 | 4 | 1 | 40 | 11-26 |
+| M2 | Interface kit applied (light and dark) | **done** (open items in TODO) | — | — | — | 8 branches | 11-27 |
 | M3 | Agents for the demo (MCP + use cases) | **13 %** | 1 | 3 | 15 | 19 | 11-30 |
 | M4 | SVG export (K1) | **0 %** | 0 | 0 | 4 | 4 | 12-01 |
 | M5 | Kiroween submission | see checklist | — | — | — | — | **12-03** (a day of margin) |
@@ -36,7 +36,7 @@ M1–M5 are the Kiroween cut, in that order. Everything from M6 on is after the 
 
 ---
 
-## M1. Mood board, functional (90 %)
+## M1. Mood board, functional (91 %)
 
 The board someone uses to collect a project's references.
 
@@ -46,7 +46,7 @@ DR5.11 swatch, DR5.12 font, DR5.16 line; text DR6.1–DR6.5; organisation DR7.2 
 DR11.1 undo, DR11.4 trash, DR12.1 search, DR13.5 themes, DR15.2 drag in, DR15.4 image bank.
 
 **Left:**
-- [ ] DR13.5 Light and dark themes: in `ui/kit` (theme preference, `view_set` theme), not merged (M2)
+- [x] DR13.5 Light and dark themes (theme preference, `view_set` theme), merged with M2
 - [ ] DR15.4 Built-in image bank (Pexels or Unsplash, with attribution)
 - [~] DR15.2 Drag in from outside: files work; links and images dragged from a browser don't
 - [~] DR5.8 Video: YouTube/Vimeo play in the browser; options in `docs/agents/recommendations-2026-11-23.md`
@@ -62,16 +62,9 @@ or a visible lag at the target load.
 
 The app looks like the kit in `kiroween thing.pen`, in both themes. Detail: `docs/agents/ui-kit-status.md`.
 
-| Branch | Committed | Uncommitted | Merged |
-|:--|:--|:--|:--|
-| `ui/kit` | 1 | yes | no |
-| `ui/topbar` | 0 | yes (~1,000 lines) | no |
-| `ui/toolbar` | 0 | yes (~965 lines) | no |
-| `ui/leftpanel` | 1 | small | no |
-| `ui/rightpanel` | 1 | yes | no |
-| `ui/home` | 0 | no (not started) | no |
-| `ui/cards` | 0 | no (not started) | no |
-| `ui/sweep` | 0 | no (not started) | no |
+Done: every branch merged into `main` (up to `a07b999`), both reviews run and their majors fixed. What is still
+open is in `docs/TODO.md`, "Interface kit in the app" (owner decisions, small kit follow-ups, nothing tested by
+hand).
 
 **Done when:** the 8 branches are merged, build, clippy and tests pass, the app runs in light and dark, window-only
 screenshots match the kit PNGs (D-02…D-13, H-01…H-06, E-01…E-05), and the 2 review agents have run.
