@@ -4,6 +4,7 @@
 //! `TicketDelete` (or `ItemsDelete` for a card) for the buttons.
 
 use super::open::{column_label, detach_beside};
+use crate::widgets::TooltipExt;
 use crate::color_picker;
 use crate::richtext::editor::RichEditor;
 use crate::richtext::layout::LayoutParams;
@@ -255,7 +256,7 @@ fn sharing_row(ui: &mut egui::Ui, target: &DetailTarget<'_>, commands: &mut Vec<
         return;
     }
     row_label(ui, "Shared with a to-do task");
-    if ui.button("Stop sharing").on_hover_text("The to-do task stays in its list").clicked() {
+    if ui.button("Stop sharing").tooltip("The to-do task stays in its list").clicked() {
         commands.push(Command::Task(TaskCommand::Unlink(TaskUnlink { task: target.task() })));
     }
 }

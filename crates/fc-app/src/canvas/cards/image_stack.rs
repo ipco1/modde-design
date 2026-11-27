@@ -7,6 +7,7 @@
 
 use super::media::{Picture, PictureBox, Playback, paint_picture};
 use super::{Card, CardPaint, CardView, DoubleClick};
+use crate::widgets::TooltipExt;
 use crate::canvas::menu::AddEntry;
 use crate::canvas::paint::{Anchor, CARD_RADIUS, Geo, Line, card, card_shadow, card_surface, on_scrim, radius, scrim};
 use crate::theme;
@@ -82,7 +83,7 @@ impl Card for ImageStackCard {
             if ui.button("Open gallery").clicked() {
                 image_viewer::request(ui.ctx(), ViewerRequest::Open(Target { board, item: item.id, index: 0 }));
             }
-            if ui.button("Unstack").on_hover_text("Split into separate image cards").clicked() {
+            if ui.button("Unstack").tooltip("Split into separate image cards").clicked() {
                 edits.push(Command::ImageStackSplit(ImageStackSplit { board, item: item.id }));
             }
         });

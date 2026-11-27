@@ -11,7 +11,7 @@ use crate::color_picker;
 use crate::icons::Icon;
 use crate::media::MediaCache;
 use crate::theme;
-use crate::widgets::{self, ButtonKind, ButtonSize, IconButtonSize};
+use crate::widgets::{self, ButtonKind, ButtonSize, IconButtonSize, TooltipExt};
 use eframe::egui::{self, Align, Layout, RichText, Sense, Stroke, StrokeKind, Vec2};
 use fc_core::board_icon::{self, ShownIcon};
 use fc_core::board_info::{BoardSummary, board_link};
@@ -167,7 +167,7 @@ fn contents(ui: &mut egui::Ui, media: &mut MediaCache, shown: &Shown, actions: &
     widgets::separator(ui);
     ui.add_space(SECTION_GAP);
     let save = widgets::button(ui, ButtonKind::Secondary, ButtonSize::Medium, None, "Save as template…");
-    if save.on_hover_text("Reuse this board for new boards and projects").clicked() {
+    if save.tooltip("Reuse this board for new boards and projects").clicked() {
         actions.save_template = true;
     }
 }
@@ -210,7 +210,7 @@ fn icon_row(ui: &mut egui::Ui, media: &mut MediaCache, shown: &Shown, actions: &
             actions.open_picker = true;
         }
         let is_auto = shown.settings.icon == CardIcon::Auto;
-        if !is_auto && small_button(ui, "Automatic").on_hover_text("Pick an icon from the board's name").clicked() {
+        if !is_auto && small_button(ui, "Automatic").tooltip("Pick an icon from the board's name").clicked() {
             actions.updates.push(BoardUpdate { icon: Some(CardIcon::Auto), ..update(shown) });
         }
         if is_auto && matches!(icon, ShownIcon::Kind { .. }) {
@@ -270,7 +270,7 @@ fn image_choice(ui: &mut egui::Ui, media: &mut MediaCache, asset: &str, is_chose
     super::paint_icon(ui.painter(), media, rect, &ShownIcon::Image { asset: asset.to_owned() }, &style);
     let ring = if is_chosen { Stroke::new(2.0, theme::accent()) } else { Stroke::new(1.0, theme::border()) };
     ui.painter().rect_stroke(rect, CHOICE_RADIUS, ring, StrokeKind::Outside);
-    response.on_hover_text("Use as background")
+    response.tooltip("Use as background")
 }
 
 fn grid_rows(ui: &mut egui::Ui, shown: &Shown, actions: &mut Actions) {
@@ -279,7 +279,7 @@ fn grid_rows(ui: &mut egui::Ui, shown: &Shown, actions: &mut Actions) {
         actions.updates.push(BoardUpdate { grid_shown: Some(grid.is_shown), ..update(shown) });
     }
     let snap = widgets::switch(ui, &mut grid.snaps, "Snap to grid");
-    let snap = snap.on_hover_text("Hold Ctrl while dragging to switch it");
+    let snap = snap.tooltip("Hold Ctrl while dragging to switch it");
     if snap.changed() {
         actions.updates.push(BoardUpdate { snaps_to_grid: Some(grid.snaps), ..update(shown) });
     }
@@ -297,7 +297,7 @@ fn grid_rows(ui: &mut egui::Ui, shown: &Shown, actions: &mut Actions) {
 fn start_zoom_row(ui: &mut egui::Ui, shown: &Shown, actions: &mut Actions) {
     let mut has_start_zoom = shown.settings.start_zoom.is_some();
     let toggle = widgets::switch(ui, &mut has_start_zoom, "Open at a fixed zoom");
-    let toggle = toggle.on_hover_text("Otherwise it fits the board");
+    let toggle = toggle.tooltip("Otherwise it fits the board");
     if toggle.changed() {
         let start_zoom = if has_start_zoom { Some(DEFAULT_START_ZOOM) } else { None };
         actions.updates.push(BoardUpdate { start_zoom: Some(start_zoom), ..update(shown) });

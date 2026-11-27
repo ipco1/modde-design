@@ -33,6 +33,8 @@ pub trait TooltipExt: Sized {
     /// Shows what `add_contents` draws in the kit's dark tooltip, for content that isn't one line (a list of
     /// names). Labels take the tooltip's text colour.
     fn tooltip_ui(self, add_contents: impl FnOnce(&mut Ui)) -> Self;
+    /// Shows `text` in the kit's tooltip only while the widget is disabled: why it is off ("This board is open").
+    fn tooltip_when_disabled(self, text: &str) -> Self;
 }
 
 impl TooltipExt for Response {
@@ -48,6 +50,13 @@ impl TooltipExt for Response {
 
     fn tooltip_with_hint(self, text: &str, shortcut: &str, hint: &str) -> Self {
         show_tooltip(&self, text, shortcut, hint);
+        self
+    }
+
+    fn tooltip_when_disabled(self, text: &str) -> Self {
+        if !self.enabled() {
+            show_tooltip(&self, text, "", "");
+        }
         self
     }
 

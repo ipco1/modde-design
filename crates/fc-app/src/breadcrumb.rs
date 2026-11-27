@@ -2,7 +2,8 @@
 //! the path from the project to the open board, each crumb with its board's own icon and colour (DR2.3.1). A long
 //! path hides middle crumbs behind "…" (a menu of them), and if that is not enough the last crumb truncates.
 //!
-//! Back and forward walk this session's history (DR2.3.3, `boards::go_back`); Alt+↑ opens the parent board.
+//! Back and forward walk this session's history (DR2.3.3, `boards::go_back`); Up (and Alt+↑) opens the parent
+//! board.
 //! Dropping a board from the projects panel on a crumb moves it there (Milanote), through `BoardMove`.
 
 use crate::app::FrankApp;
@@ -12,7 +13,7 @@ use crate::media::MediaCache;
 use crate::projects::{BoardDrag, can_nest, nest_board};
 use crate::shortcuts::{Binding, Keys, Scope};
 use crate::theme;
-use crate::widgets::{self, IconButtonSize, MenuRowKind};
+use crate::widgets::{self, IconButtonSize, MenuRowKind, TooltipExt};
 use eframe::egui::{self, Align2, Color32, FontId, Key, KeyboardShortcut, Modifiers, Popup, Rect, Sense, Stroke};
 use eframe::egui::{StrokeKind, Ui, pos2, vec2};
 use fc_core::{BoardId, BoardKind};
@@ -38,7 +39,7 @@ const CRUMB_ICON_GAP: f32 = 6.0;
 const SEPARATOR_WIDTH: f32 = 16.0;
 /// The "…" that stands for hidden crumbs.
 const ELLIPSIS_WIDTH: f32 = 28.0;
-/// Gap after the back and forward buttons.
+/// Gap after the back, forward and up buttons.
 const NAV_GAP: f32 = 4.0;
 /// The last crumb never truncates below this width.
 const MIN_LAST_CRUMB_WIDTH: f32 = 64.0;
@@ -97,6 +98,7 @@ enum Action {
     Open(BoardId),
     Back,
     Forward,
+    Up,
     Nest(BoardId, BoardId),
 }
 
@@ -154,6 +156,7 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui, max_width: f32) {
             Action::Open(id) => app.open_board(id),
             Action::Back => boards::go_back(app),
             Action::Forward => boards::go_forward(app),
+            Action::Up => app.go_up(),
             Action::Nest(id, into) => nest_board(app, id, into),
         }
     }
@@ -170,6 +173,14 @@ fn nav_buttons(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
     ui.add_enabled_ui(can_go_forward, |ui| {
         if widgets::icon_button(ui, Icon::ArrowRight, IconButtonSize::Small, false, "Forward (Alt+→)").clicked() {
             actions.push(Action::Forward);
+        }
+    });
+    let has_parent = app.ws.board(app.current).is_some_and(|board| board.parent.is_some());
+    ui.add_enabled_ui(has_parent, |ui| {
+        if widgets::icon_button(ui, Icon::ArrowUp, IconButtonSize::Small, false, "Up to the parent board (Alt+↑)")
+            .clicked()
+        {
+            actions.push(Action::Up);
         }
     });
     ui.add_space(NAV_GAP);
@@ -221,7 +232,7 @@ fn ellipsis(ui: &mut Ui, hidden: &[Crumb], actions: &mut Vec<Action>) {
     }
     let font = theme::regular(theme::UI_MD);
     ui.painter().text(rect.center(), Align2::CENTER_CENTER, "…", font, theme::text_secondary());
-    let response = response.on_hover_text("Show the boards in between");
+    let response = response.tooltip("Show the boards in between");
     Popup::menu(&response).frame(widgets::menu_frame()).show(|ui| {
         ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
         for crumb in hidden {
@@ -256,7 +267,7 @@ fn crumb(ui: &mut Ui, media: &mut MediaCache, shown: &Crumb, is_current: bool, w
     let galley = truncated(ui, &shown.name, crumb_font(is_current), color, rect.right() - CRUMB_PADDING_X - text_x);
     let is_truncated = galley.elided;
     ui.painter().galley(pos2(text_x, rect.center().y - galley.size().y / 2.0), galley, color);
-    if is_truncated { response.on_hover_text(&shown.name) } else { response }
+    if is_truncated { response.tooltip(&shown.name) } else { response }
 }
 
 /// Single-line text cut with "…" at `max_width`.

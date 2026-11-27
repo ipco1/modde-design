@@ -2,6 +2,7 @@
 //! resizing changes the font size. Body text is semibold, so a plain line reads as a heading.
 
 use super::{Card, CardPaint, CardView, DoubleClick, update};
+use crate::widgets::TooltipExt;
 use crate::canvas::Field;
 use crate::canvas::cards::note::text_update;
 use crate::canvas::rich_card::{self, CardText, RichContext, TextStyle};
@@ -77,7 +78,7 @@ impl Card for TextCard {
         let mut text = text.clone();
         let mut font_size = *font_size;
         let field = egui::TextEdit::multiline(&mut text).desired_rows(2).desired_width(f32::INFINITY);
-        if ui.add(field).on_hover_text("The heading's text as Markdown").changed() {
+        if ui.add(field).tooltip("The heading's text as Markdown").changed() {
             edits.push(text_update(board, item.id, text));
         }
         if ui.add(egui::Slider::new(&mut font_size, INSPECTOR_FONT_SIZES).text("size")).changed() {

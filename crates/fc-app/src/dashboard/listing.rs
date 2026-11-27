@@ -5,7 +5,6 @@
 
 use super::{DashboardState, HomeSection};
 use crate::app::FrankApp;
-use crate::projects::View;
 use crate::resume;
 use fc_core::BoardId;
 use fc_core::favourites::FavouriteTarget;
@@ -71,7 +70,6 @@ fn build(app: &FrankApp) -> Vec<ProjectSummary> {
         sort: state.sort,
         is_descending: state.is_descending,
     };
-    let view = View::of(app);
     let mut list = project_list(&app.ws, &args);
     let opened = recent_projects(app);
     if state.section == HomeSection::Recent {
@@ -82,10 +80,8 @@ fn build(app: &FrankApp) -> Vec<ProjectSummary> {
         let rank = |project: BoardId| opened.iter().position(|(opened, _)| *opened == project).unwrap_or(usize::MAX);
         list.sort_by_key(|summary| rank(summary.id));
     }
-    for summary in &mut list {
-        summary.boards = view.descendants(summary.id);
-        summary.cards = view.count(summary.id);
-    }
+    // ponytail: the pen's list (H-03) has no Boards column, so Home doesn't count boards and cards any more. Count
+    // them here again (`View::descendants`, `View::count`) if the owner wants the column back.
     list
 }
 

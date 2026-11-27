@@ -6,6 +6,7 @@
 //! on the next frame.
 
 use super::media::caption_commands;
+use crate::widgets::TooltipExt;
 use crate::icons::{self, Icon};
 use crate::image_viewer::{self, ViewerRequest};
 use eframe::egui;
@@ -55,7 +56,7 @@ fn file_actions(ui: &mut egui::Ui, item: &Item, board: BoardId, media: MediaKind
             if is_crop_of_video {
                 continue;
             }
-            if icons::icon_button(ui, icon, ICON_SIZE, false).on_hover_text(label).clicked() {
+            if icons::icon_button(ui, icon, ICON_SIZE, false).tooltip(label).clicked() {
                 image_viewer::request(ui.ctx(), request);
             }
         }

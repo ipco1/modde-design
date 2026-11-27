@@ -187,8 +187,13 @@ pub fn layout(canvas: Rect, is_compact_window: bool) -> ChromeLayout {
     if !fits_beside {
         zoom = zoom.translate(vec2(0.0, toolbar.top() - ISLAND_GAP - zoom.bottom()));
     }
-    let minimap_corner = pos2(zoom.right() - MINIMAP_SIZE.x, zoom.top() - ISLAND_GAP - MINIMAP_SIZE.y);
-    let minimap = Rect::from_min_size(minimap_corner, MINIMAP_SIZE);
+    // The map is wider than the compact pill, so it can reach over the toolbar's end: then it sits above both.
+    let minimap_left = zoom.right() - MINIMAP_SIZE.x;
+    let mut minimap_bottom = zoom.top() - ISLAND_GAP;
+    if minimap_left < toolbar.right() {
+        minimap_bottom = minimap_bottom.min(toolbar.top() - ISLAND_GAP);
+    }
+    let minimap = Rect::from_min_size(pos2(minimap_left, minimap_bottom - MINIMAP_SIZE.y), MINIMAP_SIZE);
     ChromeLayout {
         is_compact,
         is_zoom_compact: is_compact_window,
@@ -412,8 +417,9 @@ fn tile(ui: &mut Ui, icon: Icon, label: &str, is_active: bool) -> Response {
     } else {
         Color32::TRANSPARENT
     };
-    let (icon_color, text_color) =
-        if is_active { (palette.accent, palette.accent_text) } else { (palette.icon_default, palette.text_primary) };
+    // The active tile's label stays primary: `accent/text` on `accent/subtle` over a dark menu is under 4.5:1.
+    let icon_color = if is_active { palette.accent } else { palette.icon_default };
+    let text_color = palette.text_primary;
     let painter = ui.painter();
     painter.rect_filled(rect, theme::RADIUS_MD, fill);
     widgets::focus_ring(ui, &response, rect, theme::RADIUS_MD);

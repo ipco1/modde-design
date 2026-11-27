@@ -2,6 +2,7 @@
 //! palette; a transparent note has no card behind its text.
 
 use super::{Card, CardPaint, CardView, DoubleClick, update};
+use crate::widgets::TooltipExt;
 use crate::canvas::Field;
 use crate::canvas::paint::{CARD_RADIUS, card_shadow, radius};
 use crate::theme;
@@ -92,7 +93,7 @@ impl Card for NoteCard {
         note_color_rows(ui, item, board, edits);
         let mut text = text.clone();
         let field = egui::TextEdit::multiline(&mut text).desired_rows(4).desired_width(f32::INFINITY);
-        if ui.add(field).on_hover_text("The note's text as Markdown").changed() {
+        if ui.add(field).tooltip("The note's text as Markdown").changed() {
             edits.push(text_update(board, item.id, text));
         }
     }

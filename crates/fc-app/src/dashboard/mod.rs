@@ -70,6 +70,8 @@ pub struct DashboardState {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum HomeSection {
     /// The projects opened lately, most recent first (H-02).
+    // ponytail: the pen's Recent shows projects only, so the row of recent boards and documents that Home had is
+    // gone; they are what an empty Ctrl+K search lists. Ask the owner whether Home should show them again.
     #[default]
     Recent,
     /// Every project (H-03).

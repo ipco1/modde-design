@@ -104,6 +104,9 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Save (Ctrl+S, autosave) | implicit: every tool call saves (live: the app saves) | [x] |
 | Zoom in/out/100 %/fit, pan | `view_set` (live mode) | [x] |
 | Toggle sidebar / inspector | `view_set` (live mode) | [x] |
+| Light / dark theme (top bar menu, Home's moon/sun) | `view_set` `theme` (live); `app_status` reports it | [x] |
+| Hide the interface (Ctrl+\, app menu "Hide interface", D-13) | `view_set` `interface_hidden` (live); `app_status` reports it | [x] |
+| Share modal: copy the board link, copy the MCP config | — | UI-only: copies to the clipboard; the link is `board_info`'s `link` |
 | Export board as image/PDF | `board_export` (when the feature exists) | [ ] |
 
 ### Story / motion (parked features, expose when they return)

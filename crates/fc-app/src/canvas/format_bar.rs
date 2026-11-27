@@ -15,7 +15,7 @@ use crate::icons::{self, Icon};
 use crate::richtext::editor::{caret_byte, edit_source, open_emoji_picker};
 use crate::richtext::look::color32;
 use crate::theme;
-use crate::widgets::{self, MenuRowKind};
+use crate::widgets::{self, MenuRowKind, TooltipExt};
 use eframe::egui::{self, Align2, LayerId, Order, Pos2, Rect, Sense, Stroke, Vec2, pos2, vec2};
 use fc_core::color::ColorRef;
 use fc_core::color::palette::{HIGHLIGHT_COLORS, PaletteColor, TEXT_COLORS, Theme};
@@ -248,7 +248,7 @@ fn button_row(
         paint_icon(ui, rect, Icon::ChatCircle, theme::icon_disabled());
         response
     });
-    comment.inner.on_disabled_hover_text("Comments on text are coming soon");
+    comment.inner.tooltip_when_disabled("Comments on text are coming soon");
     open_button_left
 }
 
@@ -453,7 +453,7 @@ fn swatch(ui: &mut egui::Ui, color: ColorRef, project: &ProjectInfo) -> egui::Re
         let ring = Stroke::new(2.0, theme::accent());
         ui.painter().rect_stroke(rect, theme::RADIUS_MD, ring, egui::StrokeKind::Inside);
     }
-    response.on_hover_text(color.to_string())
+    response.tooltip(&color.to_string())
 }
 
 /// DR5.1.3: a long note suggests becoming a page. Returns whether its button was clicked.
@@ -481,7 +481,7 @@ fn block_button(ui: &mut egui::Ui, label: &str, is_open: bool) -> egui::Response
     let caret_center = pos2(rect.right() - BLOCK_BUTTON_PADDING - CARET_SIDE / 2.0, rect.center().y);
     let caret = Rect::from_center_size(caret_center, Vec2::splat(CARET_SIDE));
     icons::paint(painter, caret, Icon::CaretDown, theme::icon_secondary());
-    response.on_hover_text("Block style")
+    response.tooltip("Block style")
 }
 
 /// A 32 px bar button; `is_on` is the pressed fill, `has_dropdown` the kit's small corner marker.
@@ -502,7 +502,7 @@ fn icon_button(ui: &mut egui::Ui, bar_button: &BarButton, is_on: bool, has_dropd
         let points = vec![corner, corner + vec2(-4.0, 0.0), corner + vec2(0.0, -4.0)];
         ui.painter().add(egui::Shape::convex_polygon(points, theme::icon_secondary(), Stroke::NONE));
     }
-    response.on_hover_text(bar_button.label)
+    response.tooltip(bar_button.label)
 }
 
 fn paint_icon(ui: &egui::Ui, rect: Rect, icon: Icon, color: egui::Color32) {

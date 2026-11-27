@@ -8,6 +8,7 @@ use super::chips::today;
 use super::details::{self, DetailsFrame};
 use super::layout::{CHECKBOX_SIZE, DropSlot, LINE_HEIGHT, ListLayout, PAD_X, TRASH_SIZE, drop_slot, trash_min};
 use super::measure::measure;
+use crate::widgets::TooltipExt;
 use crate::canvas::cards::{CardPaint, CardView};
 use crate::canvas::paint::Geo;
 use crate::theme::{self, vec};
@@ -113,7 +114,7 @@ fn trash(ui: &egui::Ui, paint: &mut CardPaint<'_>, geo: &Geo, item: Id, list: &T
     let response = ui
         .interact(rect.intersect(paint.rect), egui::Id::unique(("fc-todo-trash", item)), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand)
-        .on_hover_text("Delete completed tasks");
+        .tooltip("Delete completed tasks");
     if response.clicked() {
         let clear = TodoClearDone { board: paint.board, item };
         paint.commands.push(Command::Todo(TodoCommand::ClearDone(clear)));

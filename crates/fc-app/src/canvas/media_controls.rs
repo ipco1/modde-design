@@ -10,6 +10,7 @@
 //! the board (UI-only, like hover-to-play).
 // ponytail: the bar's look (an island under the card, Phosphor icon buttons) is invented; v3 shows no player.
 
+use crate::widgets::TooltipExt;
 use crate::app::FrankApp;
 use crate::canvas::cards;
 use crate::icons::{self, Icon};
@@ -172,10 +173,10 @@ fn video_bar(app: &mut FrankApp, ui: &mut egui::Ui, item: Id, asset: &AssetId) {
             }
         },
     );
-    if icons::icon_button(ui, Icon::Camera, ICON, false).on_hover_text("Grab frame").clicked() {
+    if icons::icon_button(ui, Icon::Camera, ICON, false).tooltip("Grab frame").clicked() {
         grab_frame(app, item, asset);
     }
-    if icons::icon_button(ui, Icon::DownloadSimple, ICON, false).on_hover_text("Save a copy…").clicked() {
+    if icons::icon_button(ui, Icon::DownloadSimple, ICON, false).tooltip("Save a copy…").clicked() {
         save_copy(app, item, asset);
     }
 }
@@ -207,7 +208,7 @@ fn audio_bar(app: &mut FrankApp, ui: &mut egui::Ui, item: Id) {
     let is_playing = app.media.audio.is_playing(key);
     let play_icon = if is_playing { Icon::Pause } else { Icon::Play };
     let play_hint = if is_playing { "Pause" } else { "Play" };
-    if icons::icon_button(ui, play_icon, ICON, false).on_hover_text(play_hint).clicked() {
+    if icons::icon_button(ui, play_icon, ICON, false).tooltip(play_hint).clicked() {
         cards::card_act(app, item);
     }
     let position_ms = app.media.audio.position_ms(key);
@@ -228,7 +229,7 @@ fn audio_bar(app: &mut FrankApp, ui: &mut egui::Ui, item: Id) {
     };
     ui.label(egui::RichText::new(time).font(theme::mono(12.0)).color(theme::text_secondary()));
     let loop_hint = if region.is_some() { "Stop looping" } else { "Loop from here" };
-    if icons::icon_button(ui, Icon::Repeat, ICON, region.is_some()).on_hover_text(loop_hint).clicked() {
+    if icons::icon_button(ui, Icon::Repeat, ICON, region.is_some()).tooltip(loop_hint).clicked() {
         let new_region = match region {
             Some(_) => None,
             None => Some(loop_from(position_ms, duration_ms)),
@@ -236,16 +237,16 @@ fn audio_bar(app: &mut FrankApp, ui: &mut egui::Ui, item: Id) {
         set_loop(app, item, new_region, &source);
     }
     if let Some(current) = region
-        && ui.button("End loop here").on_hover_text("The loop ends at the playhead").clicked()
+        && ui.button("End loop here").tooltip("The loop ends at the playhead").clicked()
         && position_ms > current.start_ms
     {
         set_loop(app, item, Some(LoopRegion { start_ms: current.start_ms, end_ms: position_ms }), &source);
     }
-    if icons::icon_button(ui, Icon::Image, ICON, false).on_hover_text("Choose cover…").clicked() {
+    if icons::icon_button(ui, Icon::Image, ICON, false).tooltip("Choose cover…").clicked() {
         import::choose_cover_for(app, item);
     }
     if let Some(asset) = audio_asset(app, item)
-        && icons::icon_button(ui, Icon::DownloadSimple, ICON, false).on_hover_text("Save a copy…").clicked()
+        && icons::icon_button(ui, Icon::DownloadSimple, ICON, false).tooltip("Save a copy…").clicked()
     {
         save_copy(app, item, &asset);
     }
@@ -299,19 +300,19 @@ fn file_bar(app: &mut FrankApp, ui: &mut egui::Ui, item: Id, asset: Option<&Asse
         let has_previous = shown > 0;
         let has_next = shown + 1 < count;
         let previous = ui.add_enabled_ui(has_previous, |ui| icons::icon_button(ui, Icon::CaretLeft, ICON, false));
-        if previous.inner.on_hover_text("Previous page").clicked() {
+        if previous.inner.tooltip("Previous page").clicked() {
             set_page(app, item, shown - 1);
         }
         ui.label(egui::RichText::new(format!("{} / {count}", shown + 1)).color(theme::text_secondary()));
         let next = ui.add_enabled_ui(has_next, |ui| icons::icon_button(ui, Icon::CaretRight, ICON, false));
-        if next.inner.on_hover_text("Next page").clicked() {
+        if next.inner.tooltip("Next page").clicked() {
             set_page(app, item, shown + 1);
         }
     }
-    if icons::icon_button(ui, Icon::Export, ICON, false).on_hover_text("Open").clicked() {
+    if icons::icon_button(ui, Icon::Export, ICON, false).tooltip("Open").clicked() {
         import::open_in_system(app, asset);
     }
-    if icons::icon_button(ui, Icon::DownloadSimple, ICON, false).on_hover_text("Save a copy…").clicked() {
+    if icons::icon_button(ui, Icon::DownloadSimple, ICON, false).tooltip("Save a copy…").clicked() {
         save_copy(app, item, asset);
     }
 }

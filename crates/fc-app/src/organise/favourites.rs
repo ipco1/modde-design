@@ -6,7 +6,7 @@ use super::OrganiseState;
 use crate::app::FrankApp;
 use crate::icons::{self, Icon};
 use crate::theme;
-use crate::widgets::{self, MenuRowKind};
+use crate::widgets::{self, MenuRowKind, TooltipExt};
 use eframe::egui::{self, Rect, Sense, pos2, vec2};
 use fc_core::command::Command;
 use fc_core::favourites::{self, Favourite, FavouriteAdd, FavouriteCommand, FavouriteRemove, FavouriteTarget};
@@ -102,7 +102,7 @@ fn row_ui(ui: &mut egui::Ui, row: &Favourite) -> egui::Response {
     job.wrap = egui::text::TextWrapping::truncate_at_width(rect.right() - ROW_PADDING - text_left);
     let text = painter.layout_job(job);
     painter.galley(pos2(text_left, rect.center().y - text.size().y * 0.5), text, theme::text_primary());
-    response.on_hover_text(&row.board_name)
+    response.tooltip(&row.board_name)
 }
 
 /// Opens a favourite: its board, and for an item, the item selected and in view.

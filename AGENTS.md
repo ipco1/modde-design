@@ -66,10 +66,11 @@ on one infinite canvas, written in Rust.
 | Areas | `dashboard/` (DR1), `resume.rs` (reopen where you left off), `boards/` (DR2 settings, icons, back/forward), `clipboard/` (DR4.5), `page_editor.rs` (DR5.3), `image_viewer/` (DR5.5 viewer, crop, gallery), `swatch_font/` (DR5.11–5.12 palette, fonts, eyedropper), `my_tasks.rs` + `calendar.rs` (DR8.4–8.5 My tasks, calendar), `reminders.rs` (DR8.2 notices), `task_fields.rs` (assign someone new, shared task), `clock.rs` (local time), `color_picker.rs` (shared widget) |
 | Inspector | `inspector.rs` (per-kind Content comes from the kind's card) |
 | Projects sidebar + breadcrumb | `projects.rs`, `breadcrumb.rs` |
+| Top bar | `topbar.rs` (+ `topbar/share.rs` Share modal, `topbar/panels.rs` hidden interface and compact window) |
 | Media decode/cache | `media/mod.rs`, `media/still.rs` (images, SVG), `media/video.rs`, `media/audio.rs` (ffplay), `media/pdf.rs` (pdftoppm) |
 | Import (drag & drop, paste, picker) | `import.rs` (one upload picker, `open_upload_dialog`) |
-| Toolbar | `toolbar.rs` (buttons from `tool::TOOLS` and `toolbar::ACTIONS`) |
-| Theme & icons | `theme.rs`, `icons.rs`, `crates/fc-app/assets/` (+ `assets/board-icons/`) |
+| Toolbar | `toolbar.rs` (the bar is `toolbar::BAR` / `BAR_COMPACT`, tools come from `tool::TOOLS`) |
+| Theme & icons | `theme.rs`, `icons.rs`, `crates/fc-app/assets/` (+ `assets/board-icons/`); kit components in `widgets.rs` + `widgets/`, `toast.rs`, `banner.rs`; user preferences `prefs.rs` |
 | Commands / queries / live protocol | `crates/fc-core/src/command.rs`, `query.rs`, `remote.rs` |
 | App live socket | `crates/fc-app/src/remote.rs` |
 | MCP server | `crates/fc-mcp/` (see its README) |

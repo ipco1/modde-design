@@ -469,6 +469,10 @@ fn visuals(palette: &Palette, mode: ThemeMode) -> egui::Visuals {
 
 /// egui's animation time when motion is allowed (its own default).
 const ANIMATION_SECS: f32 = 1.0 / 12.0;
+/// How long the pointer rests on a control before its tooltip shows. One delay for every tooltip, kit or egui's.
+// ponytail: 0.15 s is the toolbar's old delay, now for the whole app (egui's own is 0.5 s); raise it if tooltips
+// pop up in the way while the pointer crosses the panels.
+const TOOLTIP_DELAY_SECS: f32 = 0.15;
 
 fn style(palette: &Palette, mode: ThemeMode, prefers_reduced_motion: bool) -> egui::Style {
     let mut style = egui::Style { visuals: visuals(palette, mode), ..Default::default() };
@@ -483,6 +487,7 @@ fn style(palette: &Palette, mode: ThemeMode, prefers_reduced_motion: bool) -> eg
     // Zero animation time is the app's reduced-motion switch: egui stops animating, and our own animations check
     // it through `prefers_reduced_motion`.
     style.animation_time = if prefers_reduced_motion { 0.0 } else { ANIMATION_SECS };
+    style.interaction.tooltip_delay = TOOLTIP_DELAY_SECS;
 
     let spacing = &mut style.spacing;
     spacing.item_spacing = egui::vec2(8.0, 4.0);
@@ -642,6 +647,33 @@ mod tests {
             assert!(contrast(palette.text_on_tooltip_secondary, palette.bg_tooltip) >= 4.5);
             assert!(contrast(palette.text_primary, palette.bg_banner_warning) >= 4.5);
             assert!(contrast(palette.text_on_accent, palette.accent) >= 4.5);
+        }
+    }
+
+    /// `top` (translucent, premultiplied) painted over the opaque `bottom`, as the screen shows it.
+    fn composite(top: Color32, bottom: Color32) -> Color32 {
+        let keep = 1.0 - f32::from(top.a()) / 255.0;
+        let channel = |upper: u8, lower: u8| (f32::from(upper) + f32::from(lower) * keep).round() as u8;
+        Color32::from_rgb(channel(top.r(), bottom.r()), channel(top.g(), bottom.g()), channel(top.b(), bottom.b()))
+    }
+
+    #[test]
+    fn text_on_the_translucent_fills_keeps_4_5_to_1_on_every_surface_it_is_painted_over() {
+        for palette in [&LIGHT, &DARK] {
+            let all_surfaces = [palette.bg_panel, palette.bg_elevated, palette.bg_canvas, palette.bg_input];
+            for surface in all_surfaces {
+                // The "Soon" badge (`widgets::paint_badge`), in panels, menus, segments and on Home.
+                let soon = composite(palette.bg_pressed, surface);
+                assert!(contrast(palette.text_primary, soon) >= 4.5, "Soon on {surface:?}");
+                // A hovered row or button's label.
+                let hovered = composite(palette.bg_hover, surface);
+                assert!(contrast(palette.text_primary, hovered) >= 4.5, "hovered label on {surface:?}");
+            }
+            // A selected tree or navigation row (`accent/subtle`, `accent/text`) and a hovered row's count, on panels.
+            let selected = composite(palette.accent_subtle, palette.bg_panel);
+            assert!(contrast(palette.accent_text, selected) >= 4.5, "selected row");
+            let hovered = composite(palette.bg_hover, palette.bg_panel);
+            assert!(contrast(palette.text_secondary, hovered) >= 4.5, "hovered row's count");
         }
     }
 

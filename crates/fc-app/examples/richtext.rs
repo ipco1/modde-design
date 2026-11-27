@@ -7,6 +7,7 @@
 #[expect(dead_code, reason = "the demo uses the editor and the cache, not every part the app uses")]
 mod richtext;
 #[path = "../src/theme.rs"]
+#[expect(dead_code, reason = "the demo paints with a few of the app's tokens, not the whole theme")]
 mod theme;
 
 use eframe::egui;

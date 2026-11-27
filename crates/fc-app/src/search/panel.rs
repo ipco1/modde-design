@@ -27,7 +27,6 @@ const HOME_PANEL_MIN_WIDTH: f32 = 560.0;
 /// The frame's padding (`popover_frame`): the box sits that much outside Home's field so the fields line up.
 const FRAME_PADDING: f32 = 12.0;
 const FIELD_HEIGHT: f32 = 32.0;
-const FIELD_TEXT_SIZE: f32 = 15.0;
 const SCOPE_WIDTH: f32 = 200.0;
 const FILTER_WIDTH: f32 = 148.0;
 const ROW_GAP: f32 = 8.0;
@@ -339,10 +338,13 @@ fn field_row(ui: &mut egui::Ui, panel: &mut Panel) -> Option<Action> {
     {
         panel.shows_filters = !panel.shows_filters;
     }
-    if widgets::icon_button(&mut right, Icon::Link, IconButtonSize::Small, false, "Copy a link to this search").clicked() {
+    let link_tip = "Copy a link to this search";
+    if widgets::icon_button(&mut right, Icon::Link, IconButtonSize::Small, false, link_tip).clicked() {
         action = Some(Action::CopyLink);
     }
     right.add_space(4.0);
+    // ponytail: the pen shows the Esc key where the box had a Close button; a click outside the box closes it too.
+    // Bring the button back if mouse users look for it.
     widgets::shortcut_keys(&mut right, "Esc");
     let field_right = right.min_rect().left() - ROW_GAP;
     let icon_rect = Rect::from_min_size(
@@ -350,12 +352,13 @@ fn field_row(ui: &mut egui::Ui, panel: &mut Panel) -> Option<Action> {
         Vec2::splat(theme::ICON_SIZE_LG),
     );
     icons::paint(ui.painter(), icon_rect, Icon::MagnifyingGlass, theme::icon_secondary());
-    let field_rect = Rect::from_min_max(egui::pos2(icon_rect.right() + ROW_GAP, row.top()), egui::pos2(field_right, row.bottom()));
+    let field_left = icon_rect.right() + ROW_GAP;
+    let field_rect = Rect::from_min_max(egui::pos2(field_left, row.top()), egui::pos2(field_right, row.bottom()));
     let hint = RichText::new("Search every board, card and document, or paste a search link")
         .color(theme::text_secondary());
     let field = egui::TextEdit::singleline(&mut panel.args.query)
         .hint_text(hint)
-        .font(theme::regular(FIELD_TEXT_SIZE))
+        .font(theme::regular(theme::UI_LG))
         .frame(egui::Frame::NONE)
         .margin(egui::Margin::ZERO)
         .align(Align2::LEFT_CENTER)
@@ -490,7 +493,11 @@ fn kind_menu(ui: &mut egui::Ui, args: &mut SearchArgs, facets: &Facets) {
     }
     choices.extend(facets.kinds.iter().map(|kind| (Some((*kind).to_owned()), (*kind).to_owned())));
     // A kind from a link may differ in case from the facet's; show it as the facet.
-    let current = current.map(|kind| facets.kinds.iter().find(|known| known.eq_ignore_ascii_case(&kind)).map_or(kind, |known| (*known).to_owned()));
+    let as_facet = |kind: String| {
+        let known = facets.kinds.iter().find(|known| known.eq_ignore_ascii_case(&kind));
+        known.map_or(kind, |known| (*known).to_owned())
+    };
+    let current = current.map(as_facet);
     if let Some(picked) = choice_menu(ui, "fc-search-kind", &current, &choices) {
         args.kinds = picked.filter(|kind| !kind.is_empty()).into_iter().collect();
     }
@@ -502,15 +509,16 @@ fn label_menu(ui: &mut egui::Ui, args: &mut SearchArgs, ws: &Workspace) {
     if labels.is_empty() {
         return;
     }
-    let current = match args.labels.as_slice() {
-        [] => None,
-        [label] => Some(*label),
-        _ => None,
-    };
-    let mut choices = vec![(None, "Any label".to_owned())];
-    choices.extend(labels.iter().map(|label| (Some(label.id), label.name.clone())));
+    // Each choice is the label list it sets; a search with several labels (from a link or an agent) shows as
+    // "N labels" until one is picked.
+    let current = args.labels.clone();
+    let mut choices = vec![(Vec::new(), "Any label".to_owned())];
+    if current.len() > 1 {
+        choices.push((current.clone(), format!("{} labels", current.len())));
+    }
+    choices.extend(labels.iter().map(|label| (vec![label.id], label.name.clone())));
     if let Some(picked) = choice_menu(ui, "fc-search-label", &current, &choices) {
-        args.labels = picked.into_iter().collect();
+        args.labels = picked;
     }
 }
 

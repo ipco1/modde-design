@@ -11,7 +11,7 @@ Every model change still goes through `app.dispatch(Command)` (MCP parity skill)
 | `index.rs` | `BoardIndex`: the open board's spatial grid, draw order and content bounds, rebuilt on `doc_revision` |
 | `hit.rs` | Which item, link or wall slot is under a point (`hit_at` and `link_at` go through the index) |
 | `grid.rs` | Board background (colour or image) and the dot grid |
-| `minimap.rs` | The minimap, top-right; click or drag moves the camera |
+| `minimap.rs` | The minimap, above the zoom pill bottom-right; click or drag moves the camera |
 | `scrollbars.rs` | Scrollbars along the right and bottom edges |
 | `view_menu.rs` | The context menu's background section (select all, placeholder, background, view toggles) |
 | `pointer.rs` | Cursor per tool, clicks (Shift/Ctrl toggles), double-clicks, right-click, a tool dropped from the toolbar |
@@ -83,14 +83,16 @@ and do the work in `Card::act(app, item)`. `cards::card_act` runs the same actio
 
 ## Add a tool
 
-1. Add the variant to `Tool` and one `ToolInfo` line to `TOOLS` in `src/tool.rs` (icon, name, key, hint, group).
-   The toolbar, the "More" menu (`ToolGroup::More`), the hint line and the one-key shortcut all read this table.
+1. Add the variant to `Tool` and one `ToolInfo` line to `TOOLS` in `src/tool.rs` (icon, name, key, hint). The
+   toolbar, its tooltips, the More flyout and the one-key shortcut all read this table. If the tool gets a toolbar
+   button, add a line to `toolbar::BAR` (and `BAR_COMPACT`); otherwise it is a tile in More.
 2. Handle it in the exhaustive `match app.tool` in `pointer.rs` (`click`, `cursor`) and `drag.rs` (`begin`).
 3. A tool that puts a card down with one click gets its size in `create::placed_size` and its arm in
    `create::place_with_tool`: that gives it the ghost, the drop from the toolbar and (with `Tool::creates_on_key`)
    its key at the pointer.
 
-A toolbar button that runs an action instead of picking a tool is a line in `toolbar::ACTIONS`.
+A toolbar button that runs an action instead of picking a tool is a `BarSlot::Action` line in `toolbar::BAR`, and
+one that arms an item kind's add entry for click to place is a `BarSlot::Add` line.
 
 ## Add a keyboard shortcut
 

@@ -425,7 +425,9 @@ pub fn switch(ui: &mut Ui, is_on: &mut bool, label: &str) -> Response {
 /// Which badge of the kit (`Badge/*`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BadgeKind {
-    /// "Pronto": a feature that isn't available yet.
+    /// "Pronto": a feature that isn't available yet. Primary text on the pressed overlay: it is the only thing that
+    /// tells the user why the control does nothing, so it keeps 4.5:1 on every surface (the pen's grey on grey
+    /// doesn't).
     Soon,
     /// A count, accent filled.
     Count,
@@ -450,7 +452,7 @@ pub fn badge_width(painter: &egui::Painter, text: &str) -> f32 {
 pub fn paint_badge(painter: &egui::Painter, left_center: egui::Pos2, kind: BadgeKind, text: &str) -> Rect {
     let palette = theme::palette();
     let (fill, color) = match kind {
-        BadgeKind::Soon => (palette.bg_pressed, palette.text_secondary),
+        BadgeKind::Soon => (palette.bg_pressed, palette.text_primary),
         BadgeKind::Count => (palette.accent, palette.text_on_accent),
     };
     let size = vec2(badge_width(painter, text), BADGE_HEIGHT);
@@ -742,7 +744,12 @@ pub fn menu_row(ui: &mut Ui, kind: MenuRowKind, icon: Option<Icon>, label: &str,
         (true, MenuRowKind::Danger) => palette.danger,
         (true, MenuRowKind::Default | MenuRowKind::Checked | MenuRowKind::Submenu) => palette.icon_default,
     };
-    let shortcut_color = if ui.is_enabled() { palette.text_secondary } else { palette.text_tertiary };
+    // On the hover overlay of a dark menu the secondary grey drops under 4.5:1, so a hovered row's shortcut is primary.
+    let shortcut_color = match (ui.is_enabled(), response.hovered()) {
+        (false, _) => palette.text_tertiary,
+        (true, true) => palette.text_primary,
+        (true, false) => palette.text_secondary,
+    };
     let icon_rect = Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), Vec2::splat(theme::ICON_SIZE));
     match (kind, icon) {
         (MenuRowKind::Checked, _) => icons::paint(painter, icon_rect, Icon::Check, icon_color),

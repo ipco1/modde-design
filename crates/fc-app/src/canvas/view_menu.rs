@@ -9,7 +9,7 @@ use super::hit::hit_at;
 use crate::app::FrankApp;
 use crate::color_picker;
 use crate::icons::Icon;
-use crate::widgets::{self, MenuRowKind};
+use crate::widgets::{self, MenuRowKind, TooltipExt};
 use eframe::egui;
 use fc_core::board::BoardCommand;
 use fc_core::board_settings::{Background, BoardUpdate};
@@ -121,7 +121,7 @@ fn board_toggles(app: &mut FrankApp, ui: &mut egui::Ui) {
     if toggle_row(ui, grid.is_shown, "Show grid").clicked() {
         update_board(app, BoardUpdate { grid_shown: Some(!grid.is_shown), ..board_update(app) });
     }
-    let snap = toggle_row(ui, grid.snaps, "Snap to grid").on_hover_text("Hold Ctrl while dragging to switch it");
+    let snap = toggle_row(ui, grid.snaps, "Snap to grid").tooltip("Hold Ctrl while dragging to switch it");
     if snap.clicked() {
         update_board(app, BoardUpdate { snaps_to_grid: Some(!grid.snaps), ..board_update(app) });
     }

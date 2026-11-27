@@ -19,6 +19,7 @@ mod layout;
 mod measure;
 
 use super::{Card, CardPaint, CardView, DoubleClick, PartEdit};
+use crate::widgets::TooltipExt;
 use crate::app::FrankApp;
 use crate::canvas::Field;
 use crate::canvas::menu::AddEntry;
@@ -111,7 +112,7 @@ impl Card for TodoCard {
         let mut title = list.title.clone();
         let hint = list.suggested_title().unwrap_or_else(|| TITLE_PLACEHOLDER.to_owned());
         let field = egui::TextEdit::singleline(&mut title).hint_text(hint).desired_width(f32::INFINITY);
-        if ui.add(field).on_hover_text("The list's title (optional)").changed() {
+        if ui.add(field).tooltip("The list's title (optional)").changed() {
             let update = TodoUpdate { board, item: item.id, title };
             edits.push(Command::Todo(TodoCommand::Update(update)));
         }

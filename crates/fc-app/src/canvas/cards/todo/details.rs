@@ -7,6 +7,7 @@
 
 use super::chips::due_label;
 use super::layout::{GRIP_CENTER_X, LINE_HEIGHT, ListLayout, PAD_X, TaskRow};
+use crate::widgets::TooltipExt;
 use crate::canvas::cards::CardPaint;
 use crate::canvas::paint::Geo;
 use crate::icons::Icon;
@@ -62,7 +63,7 @@ pub fn button(ui: &egui::Ui, paint: &CardPaint<'_>, geo: &Geo, item: Id, task: &
     let response = ui
         .interact(rect.intersect(paint.rect), id, Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand)
-        .on_hover_text("Due date, reminder and assignees");
+        .tooltip("Due date, reminder and assignees");
     let color = if response.hovered() { theme::text_primary() } else { theme::text_secondary() };
     geo.icon(paint.painter, Icon::DotsThree, center, BUTTON_ICON, color);
     if !response.clicked() {

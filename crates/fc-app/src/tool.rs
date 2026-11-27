@@ -41,7 +41,7 @@ pub struct ToolInfo {
     pub name: &'static str,
     /// Picks the tool when pressed with no modifiers, outside a text field.
     pub key: Key,
-    /// One line under the toolbar while the tool is active, and in its tooltip.
+    /// What the tool does, under its name in its toolbar tooltip.
     pub hint: &'static str,
 }
 

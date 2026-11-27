@@ -18,7 +18,7 @@ use crate::app::FrankApp;
 use crate::clipboard;
 use crate::icons::Icon;
 use crate::theme;
-use crate::widgets::{self, MenuRowKind};
+use crate::widgets::{self, MenuRowKind, TooltipExt};
 use eframe::egui::{self, containers::menu::SubMenu};
 use fc_core::board::{BoardCommand, BoardMoveItems};
 use fc_core::command::Order;
@@ -162,7 +162,7 @@ pub fn entry(ui: &mut egui::Ui, label: &str, shortcut: &str) -> bool {
 pub fn entry_if(ui: &mut egui::Ui, is_enabled: bool, label: &str, shortcut: &str, why_disabled: &str) -> bool {
     ui.add_enabled_ui(is_enabled, |ui| {
         let response = widgets::menu_row(ui, MenuRowKind::Default, None, label, shortcut);
-        let response = if why_disabled.is_empty() { response } else { response.on_disabled_hover_text(why_disabled) };
+        let response = if why_disabled.is_empty() { response } else { response.tooltip_when_disabled(why_disabled) };
         response.clicked()
     })
     .inner
@@ -353,7 +353,7 @@ fn board_list(app: &FrankApp, ui: &mut egui::Ui, board: BoardId, depth: usize, t
         let row = ui.add_enabled_ui(!is_current, |ui| {
             widgets::menu_row(ui, MenuRowKind::Default, Some(icon), &found.name, "")
         });
-        if row.inner.on_disabled_hover_text("This board is open").clicked() {
+        if row.inner.tooltip_when_disabled("This board is open").clicked() {
             *target = Some(board);
         }
     });
