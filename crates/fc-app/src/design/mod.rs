@@ -20,6 +20,7 @@ pub mod groups;
 pub mod guides;
 pub mod handles;
 pub mod hover;
+pub mod icon_picker;
 pub mod layers;
 pub mod overlay;
 pub mod pick;
@@ -109,6 +110,8 @@ pub struct DesignState {
     pub left_tab: LeftTab,
     /// The layer tree of the open board (`tree.rs`), for the selection rules, snapping and the layers panel.
     pub tree: tree::DesignTree,
+    /// The icon picker.
+    pub icon_picker: icon_picker::IconPickerState,
     /// The Variables window (kit G-11).
     pub variables: variables::VariablesState,
     /// The label the Text tool made, until typing in it ends (`text_tool.rs` deletes it if it stays empty).
@@ -137,6 +140,7 @@ pub fn canvas_layer(app: &mut FrankApp, ui: &mut egui::Ui, painter: &egui::Paint
     rulers::show(app, ui, rect);
     assets::accept_drop(app, ui, rect);
     variables::show(app, ui.ctx());
+    icon_picker::show(app, ui.ctx());
 }
 
 /// Brings the design caches up to date at the start of the canvas's frame, before anything paints or picks.

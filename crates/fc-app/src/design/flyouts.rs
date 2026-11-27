@@ -45,6 +45,7 @@ pub const SHAPES: ToolGroup = ToolGroup {
         GroupEntry::Tool(Tool::Polygon),
         GroupEntry::Tool(Tool::Star),
         GroupEntry::Action(&crate::toolbar::UPLOAD_IMAGE, "Ctrl+Shift+K"),
+        GroupEntry::Action(&crate::toolbar::PICK_ICON, ""),
     ],
 };
 // ponytail: the kit's Pencil row waits for a Design pencil (Draft's Draw mode has its own bar).

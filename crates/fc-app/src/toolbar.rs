@@ -75,6 +75,14 @@ const UPLOAD: ActionInfo = ActionInfo {
 /// The Design Shapes group's "Image or video" row (kit G-13): the same upload.
 pub const UPLOAD_IMAGE: ActionInfo = ActionInfo { name: "Image or video", ..UPLOAD };
 
+/// Design's icon picker (Shapes group): a Phosphor icon into the frame being worked on.
+pub const PICK_ICON: ActionInfo = ActionInfo {
+    icon: Icon::Smiley,
+    name: "Icon",
+    hint: "Search the Phosphor icons and put one in the frame.",
+    run: crate::design::icon_picker::open,
+};
+
 /// One place on the toolbar.
 #[derive(Clone, Copy)]
 pub enum BarSlot {

@@ -136,6 +136,16 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
     if !matches!(item.kind, ItemKind::Text { .. } | ItemKind::Group(_)) {
         section(ui, "Stroke", |ui| stroke_rows(ui, &item, board, &mut commands));
     }
+    if let ItemKind::Icon(icon) = &item.kind {
+        let mut wants_picker = false;
+        section(ui, "Icon", |ui| {
+            hint(ui, &icon.name);
+            wants_picker = wide_button(ui, "Change icon…", true);
+        });
+        if wants_picker {
+            design::icon_picker::open(app);
+        }
+    }
     if let ItemKind::Text { font_size, .. } = item.kind {
         section(ui, "Text", |ui| text::text_rows(ui, &item, font_size, board, &project_fonts, &mut commands));
     }
