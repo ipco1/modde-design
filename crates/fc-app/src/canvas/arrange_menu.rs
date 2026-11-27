@@ -290,7 +290,8 @@ fn column_choice(ui: &mut egui::Ui) -> LayoutSettings {
     ui.horizontal(|ui| {
         ui.add_space(8.0);
         ui.label("Columns");
-        crate::widgets::drag_value(ui, columns_field(&mut count), 56.0).on_hover_text("Columns for Grid and Masonry; 0 is Auto");
+        let field = crate::widgets::drag_value(ui, columns_field(&mut count), 56.0);
+        field.on_hover_text("Columns for Grid and Masonry; 0 is Auto");
     });
     settings.columns = if count == 0 { None } else { Some(count) };
     set_layout_settings(ui.ctx(), settings);

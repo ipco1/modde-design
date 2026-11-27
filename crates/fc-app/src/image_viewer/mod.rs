@@ -766,7 +766,9 @@ fn crop_controls(app: &mut FrankApp, ui: &mut egui::Ui, viewer: &mut Viewer) {
             Segment::new(None, SegmentContent::Text("Free")),
             Segment::new(Some(original), SegmentContent::Text("Original")),
         ];
-        let presets = PRESET_RATIOS.iter().map(|(label, ratio)| Segment::new(Some(*ratio), SegmentContent::Text(label)));
+        let presets = PRESET_RATIOS
+            .iter()
+            .map(|(label, ratio)| Segment::new(Some(*ratio), SegmentContent::Text(label)));
         segments.extend(presets);
         let mut ratio = draft.ratio;
         if widgets::segmented(ui, &mut ratio, &segments).changed() {
