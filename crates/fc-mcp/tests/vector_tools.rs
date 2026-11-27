@@ -40,6 +40,7 @@ fn group_create_moves_with_its_members_and_group_ungroup_frees_them() {
     let freed = ids(&session.ok("group_ungroup", json!({ "board": board, "groups": [group] })));
     assert_eq!(freed, vec![first, second]);
     assert_eq!(session.item(board, first).group, None);
+    assert_eq!(session.item_count(board), 2, "the group is gone");
     session.fail("group_ungroup", json!({ "board": board, "groups": [first] }));
 }
 

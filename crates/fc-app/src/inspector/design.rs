@@ -91,6 +91,7 @@ fn selection_panel(app: &mut FrankApp, ui: &mut egui::Ui) {
             }
         });
     });
+    super::design_paint::selection_sections(app, ui);
     export_section(app, ui);
     if let Some(edge) = aligned {
         let command = targets.align(app.current, edge);
@@ -117,7 +118,7 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
             }
         });
     }
-    if !matches!(item.kind, ItemKind::Text { .. }) {
+    if !matches!(item.kind, ItemKind::Text { .. } | ItemKind::Group(_)) {
         section(ui, "Stroke", |ui| stroke_rows(ui, &item, board, &mut commands));
     }
     if let ItemKind::Text { font_size, .. } = item.kind {
@@ -126,6 +127,7 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
     for command in commands {
         canvas::emit(app, command);
     }
+    super::design_paint::item_sections(app, ui, &item);
     export_section(app, ui);
 }
 
@@ -317,7 +319,7 @@ fn weight_label(typeface: &Typeface) -> &'static str {
 
 /// Kinds whose fill shows: everything but lines and text.
 fn has_fill(kind: &ItemKind) -> bool {
-    !matches!(kind, ItemKind::Text { .. } | ItemKind::Path { closed: false, .. })
+    !matches!(kind, ItemKind::Text { .. } | ItemKind::Path { closed: false, .. } | ItemKind::Group(_))
 }
 
 /// "Export as SVG…" and "Copy as SVG" for the selection (a frame brings what is inside it).

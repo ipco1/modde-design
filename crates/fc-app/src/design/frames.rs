@@ -93,6 +93,19 @@ impl FrameCache {
     }
 }
 
+/// The frame whose title is under the screen point `screen`, topmost first (a click on a title selects its frame,
+/// as in Figma).
+pub fn title_at(app: &crate::app::FrankApp, screen: eframe::egui::Pos2, rect: eframe::egui::Rect) -> Option<Id> {
+    if !super::is_design_board(app) {
+        return None;
+    }
+    app.doc.items.iter().rev().filter(|item| frame::is_frame(&item.kind) && !item.is_hidden).find_map(|item| {
+        let transform = app.doc.transform_at(item, app.time);
+        let title = crate::canvas::cards::frame_title_rect(&app.canvas.cam, rect, item, &transform)?;
+        title.contains(screen).then_some(item.id)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -113,17 +126,4 @@ mod tests {
         assert!(cache.is_hidden_by_frame(dot));
         assert!(!cache.is_hidden_by_frame(outer));
     }
-}
-
-/// The frame whose title is under the screen point `screen`, topmost first (a click on a title selects its frame,
-/// as in Figma).
-pub fn title_at(app: &crate::app::FrankApp, screen: eframe::egui::Pos2, rect: eframe::egui::Rect) -> Option<Id> {
-    if !super::is_design_board(app) {
-        return None;
-    }
-    app.doc.items.iter().rev().filter(|item| frame::is_frame(&item.kind) && !item.is_hidden).find_map(|item| {
-        let transform = app.doc.transform_at(item, app.time);
-        let title = crate::canvas::cards::frame_title_rect(&app.canvas.cam, rect, item, &transform)?;
-        title.contains(screen).then_some(item.id)
-    })
 }

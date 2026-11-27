@@ -359,10 +359,14 @@ fn tile_grid(half: V2, tile: V2) -> Vec<(V2, V2)> {
     tiles
 }
 
+/// One side of a clip box: whether a point is inside it (point, box min, box max), and where a segment crosses it
+/// (from, to, box min, box max).
+type ClipEdge = (fn(V2, V2, V2) -> bool, fn(V2, V2, V2, V2) -> V2);
+
 /// The part of the polygon inside the box `min`..`max` (Sutherland–Hodgman; a concave polygon may come back with
 /// zero-width bridges, which fill as nothing).
 fn clip_to_box(polygon: &[V2], min: V2, max: V2) -> Vec<V2> {
-    let edges: [(fn(V2, V2, V2) -> bool, fn(V2, V2, V2, V2) -> V2); 4] = [
+    let edges: [ClipEdge; 4] = [
         (|p, min, _| p.x >= min.x, |a, b, min, _| cut_x(a, b, min.x)),
         (|p, _, max| p.x <= max.x, |a, b, _, max| cut_x(a, b, max.x)),
         (|p, min, _| p.y >= min.y, |a, b, min, _| cut_y(a, b, min.y)),

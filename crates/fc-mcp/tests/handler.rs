@@ -84,6 +84,8 @@ const ALL_TOOLS: &[&str] = &[
     "guide_read",
     // Design: frames, layers, SVG export.
     "frame_update", "layer_hide", "layer_move", "export_svg",
+    "group_create", "group_ungroup", "polygon_update", "paint_update", "vector_edit", "vector_flatten", "vector_boolean",
+    "vector_outline",
 ];
 
 struct T {
