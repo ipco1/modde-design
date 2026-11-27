@@ -37,6 +37,10 @@ pub struct BoardSettings {
     /// Ruler guides of a design space (`ruler_guide_*`, `crate::ruler_guides`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub guides: Vec<crate::ruler_guides::RulerGuide>,
+    /// The variable mode the board's items use unless a frame sets its own (`variables_mode_set`). `None`: the
+    /// project's first mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variable_mode: Option<String>,
 }
 
 impl Default for BoardSettings {
@@ -48,6 +52,7 @@ impl Default for BoardSettings {
             grid: Grid::default(),
             start_zoom: None,
             guides: Vec::new(),
+            variable_mode: None,
         }
     }
 }

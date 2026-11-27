@@ -1,0 +1,210 @@
+//! Text measurement in fc-core, so a text label created by a command (an agent's `design_apply`, offline or live)
+//! gets its real size at once, and layout, `design_check` and the SVG export all wrap lines the same way.
+//!
+//! **Fonts.** The faces the app bundles (Inter Regular, Medium and SemiBold, Geist Mono Regular) are compiled in,
+//! so every replica measures the same text the same way. A host can add more faces with [`register_face`] (fc-mcp
+//! registers the installed fonts of the families a board asks for). A family nobody registered is measured with
+//! Inter, and [`has_family`] says so, so `design_check` can report the missing font.
+//!
+//! **Why ttf-parser.** It is already in the tree (through resvg and egui's font stack), pure Rust and has no
+//! dependencies; advances come straight from the font file, which is what the app (egui) and the PNG render
+//! (resvg) draw with. Kerning pairs are not applied: shaped text (resvg) comes out a little narrower than
+//! measured, never wider, so a box sized here never clips its text.
+// ponytail: no kerning, no fallback faces for characters a font lacks (they measure as the font's .notdef). Good
+// for Latin UI text; add shaping (rustybuzz) when a board needs other scripts.
+
+use std::sync::{Mutex, OnceLock};
+
+/// The faces compiled in: family, weight, file bytes. The same files the app bundles.
+pub const BUNDLED_FACES: &[(&str, u16, &[u8])] = &[
+    ("Inter", 400, include_bytes!("../../fc-app/assets/fonts/Inter-Regular.ttf")),
+    ("Inter", 500, include_bytes!("../../fc-app/assets/fonts/Inter-Medium.ttf")),
+    ("Inter", 600, include_bytes!("../../fc-app/assets/fonts/Inter-SemiBold.ttf")),
+    ("Geist Mono", 400, include_bytes!("../../fc-app/assets/fonts/GeistMono-Regular.ttf")),
+];
+
+/// The family used for a label without one, and for families nobody registered.
+pub const DEFAULT_FAMILY: &str = "Inter";
+/// Line height of a label without one, as a multiple of the font size (the app's body text, 20 px at 14 px).
+pub const DEFAULT_LINE_HEIGHT: f32 = 1.43;
+/// Most faces a host can register, so a bad font folder can't grow the list without end.
+const MAX_REGISTERED_FACES: usize = 256;
+
+/// One face: its family, weight and parsed file.
+struct Face {
+    family: String,
+    weight: u16,
+    face: ttf_parser::Face<'static>,
+}
+
+fn faces() -> &'static Mutex<Vec<Face>> {
+    static FACES: OnceLock<Mutex<Vec<Face>>> = OnceLock::new();
+    FACES.get_or_init(|| {
+        let bundled = BUNDLED_FACES
+            .iter()
+            .filter_map(|(family, weight, bytes)| {
+                let face = ttf_parser::Face::parse(bytes, 0).ok()?;
+                Some(Face { family: (*family).to_owned(), weight: *weight, face })
+            })
+            .collect();
+        Mutex::new(bundled)
+    })
+}
+
+/// Adds a font file's faces under the family and weight it names itself. Returns the family, or `None` when the
+/// bytes aren't a font. The bytes live for the rest of the process.
+pub fn register_face(bytes: Vec<u8>) -> Option<String> {
+    let bytes: &'static [u8] = Box::leak(bytes.into_boxed_slice());
+    let face = ttf_parser::Face::parse(bytes, 0).ok()?;
+    let family = face
+        .names()
+        .into_iter()
+        .filter(|name| name.name_id == ttf_parser::name_id::TYPOGRAPHIC_FAMILY || name.name_id == ttf_parser::name_id::FAMILY)
+        .find_map(|name| name.to_string())?;
+    let weight = face.weight().to_number();
+    let mut faces = faces().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let is_known = faces.iter().any(|known| known.family.eq_ignore_ascii_case(&family) && known.weight == weight);
+    if !is_known && faces.len() < MAX_REGISTERED_FACES {
+        faces.push(Face { family: family.clone(), weight, face });
+    }
+    Some(family)
+}
+
+/// Whether a face of `family` is known (bundled or registered), ignoring case.
+pub fn has_family(family: &str) -> bool {
+    let faces = faces().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    faces.iter().any(|face| face.family.eq_ignore_ascii_case(family.trim()))
+}
+
+/// How a text is set, in world units.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextSetting<'a> {
+    /// `None`: the default family.
+    pub family: Option<&'a str>,
+    pub weight: u16,
+    pub font_size: f32,
+    /// Extra room after every letter (world units).
+    pub letter_spacing: f32,
+    /// Distance between baselines (world units).
+    pub line_height: f32,
+}
+
+/// A measured text: its lines after wrapping, and the box they fill.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Measured {
+    pub lines: Vec<String>,
+    /// The widest line.
+    pub width: f32,
+    /// Lines × line height.
+    pub height: f32,
+}
+
+/// Measures plain `text` (lines split at `\n`), wrapping at `wrap_width` when given: at spaces, or inside a word
+/// longer than the width.
+pub fn measure(text: &str, setting: &TextSetting<'_>, wrap_width: Option<f32>) -> Measured {
+    let faces = faces().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let Some(face) = pick_face(&faces, setting.family, setting.weight) else {
+        return Measured::default();
+    };
+    let scale = setting.font_size / f32::from(face.units_per_em().max(1));
+    let advance = |character: char| -> f32 {
+        let glyph = face.glyph_index(character).unwrap_or(ttf_parser::GlyphId(0));
+        f32::from(face.glyph_hor_advance(glyph).unwrap_or(0)) * scale + setting.letter_spacing
+    };
+    let width_of = |line: &str| -> f32 { line.chars().map(advance).sum() };
+    let mut lines = Vec::new();
+    for paragraph in text.split('\n') {
+        match wrap_width {
+            Some(width) if width > 0.0 => wrap(paragraph, width, &width_of, &mut lines),
+            _ => lines.push(paragraph.to_owned()),
+        }
+    }
+    let width = lines.iter().map(|line| width_of(line)).fold(0.0, f32::max);
+    let height = setting.line_height * lines.len().max(1) as f32;
+    Measured { lines, width, height }
+}
+
+/// The face of `family` nearest to `weight`, or the default family's.
+fn pick_face<'a>(faces: &'a [Face], family: Option<&str>, weight: u16) -> Option<&'a ttf_parser::Face<'static>> {
+    let wanted = family.map(str::trim).filter(|family| has_face_of(faces, family)).unwrap_or(DEFAULT_FAMILY);
+    faces
+        .iter()
+        .filter(|face| face.family.eq_ignore_ascii_case(wanted))
+        .min_by_key(|face| face.weight.abs_diff(weight))
+        .map(|face| &face.face)
+}
+
+fn has_face_of(faces: &[Face], family: &str) -> bool {
+    faces.iter().any(|face| face.family.eq_ignore_ascii_case(family))
+}
+
+/// Greedy word wrap of one paragraph into `lines`.
+fn wrap(paragraph: &str, width: f32, width_of: &dyn Fn(&str) -> f32, lines: &mut Vec<String>) {
+    let mut line = String::new();
+    for word in paragraph.split(' ') {
+        let candidate = if line.is_empty() { word.to_owned() } else { format!("{line} {word}") };
+        if width_of(&candidate) <= width || line.is_empty() && width_of(word) <= width {
+            line = candidate;
+            continue;
+        }
+        if !line.is_empty() {
+            lines.push(std::mem::take(&mut line));
+        }
+        if width_of(word) <= width {
+            line = word.to_owned();
+            continue;
+        }
+        // A word longer than the line breaks between letters.
+        for character in word.chars() {
+            let mut longer = line.clone();
+            longer.push(character);
+            if width_of(&longer) > width && !line.is_empty() {
+                lines.push(std::mem::take(&mut line));
+                line.push(character);
+            } else {
+                line = longer;
+            }
+        }
+    }
+    lines.push(line);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn inter(font_size: f32) -> TextSetting<'static> {
+        TextSetting { family: None, weight: 400, font_size, letter_spacing: 0.0, line_height: font_size * 1.5 }
+    }
+
+    #[test]
+    fn a_line_grows_with_its_text_and_its_font_size() {
+        let short = measure("Customers", &inter(16.0), None);
+        let long = measure("Customers and orders", &inter(16.0), None);
+        let big = measure("Customers", &inter(32.0), None);
+        assert!(short.width > 40.0 && short.width < 120.0, "{}", short.width);
+        assert!(long.width > short.width);
+        assert!((big.width - short.width * 2.0).abs() < 0.5);
+        assert_eq!(short.height, 24.0);
+    }
+
+    #[test]
+    fn wrapping_breaks_at_spaces_and_inside_words_too_long_for_the_line() {
+        let measured = measure("one two three four", &inter(16.0), Some(80.0));
+        assert!(measured.lines.len() >= 2, "{:?}", measured.lines);
+        assert!(measured.width <= 80.0);
+        let word = measure("Supercalifragilistic", &inter(16.0), Some(40.0));
+        assert!(word.lines.len() > 2);
+        assert_eq!(word.height, 24.0 * word.lines.len() as f32);
+    }
+
+    #[test]
+    fn semibold_is_wider_than_regular_and_an_unknown_family_measures_as_inter() {
+        let regular = measure("Revenue", &inter(16.0), None);
+        let semibold = measure("Revenue", &TextSetting { weight: 600, ..inter(16.0) }, None);
+        assert!(semibold.width > regular.width);
+        assert!(!has_family("No Such Family"));
+        let unknown = measure("Revenue", &TextSetting { family: Some("No Such Family"), ..inter(16.0) }, None);
+        assert_eq!(unknown.width, regular.width);
+    }
+}

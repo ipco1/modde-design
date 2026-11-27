@@ -47,6 +47,7 @@ impl Session {
         project
     }
 
+    #[allow(dead_code, reason = "used by some of the test files that include this module")]
     pub fn create(&mut self, board: u64, kind: Value) -> u64 {
         self.ok("item_create", json!({ "board": board, "kind": kind }))["items"][0].as_u64().unwrap()
     }

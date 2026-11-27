@@ -43,16 +43,27 @@ pub struct Frame {
     /// Auto layout (`layout_set`); `None` places children freely.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layout: Option<AutoLayout>,
-    /// Each child's sizing in the auto layout and its constraints (`layout_child`), by item id. With auto layout
-    /// on, the keys are the frame's children.
+    /// Each child's sizing in the auto layout and its constraints (`layout_child`), by item id. Who the children
+    /// are is `Item::frame`; an entry for an item that left keeps no meaning and is dropped on the next layout edit.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub children: BTreeMap<Id, ChildLayout>,
+    /// Corner radius (world units), drawn and used as the clip shape.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub radius: f32,
+    /// The variable mode this frame and what is inside it use, such as `dark` (`variables.rs`). `None`: its
+    /// parent's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variable_mode: Option<String>,
 }
 
 impl Default for Frame {
     fn default() -> Self {
-        Frame { clips_content: true, layout: None, children: BTreeMap::new() }
+        Frame { clips_content: true, layout: None, children: BTreeMap::new(), radius: 0.0, variable_mode: None }
     }
+}
+
+fn is_zero(value: &f32) -> bool {
+    *value == 0.0
 }
 
 fn is_on() -> bool {

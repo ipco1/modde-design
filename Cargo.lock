@@ -1147,6 +1147,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "ttf-parser",
  "zip",
 ]
 
@@ -1159,6 +1160,7 @@ dependencies = [
  "fontdb",
  "image",
  "libc",
+ "resvg",
  "schemars",
  "serde",
  "serde_json",

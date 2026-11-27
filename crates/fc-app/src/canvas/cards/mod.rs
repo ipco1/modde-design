@@ -17,6 +17,7 @@ mod frame;
 mod free_wall;
 mod group;
 mod guide;
+mod icon;
 mod image_stack;
 mod kanban;
 mod map;
@@ -114,6 +115,7 @@ pub fn card(kind: &ItemKind) -> &'static dyn Card {
         ItemKind::Zone(_) => &free_wall::ZoneCard,
         ItemKind::Polygon(_) => &shapes::PolygonCard,
         ItemKind::Group(_) => &group::GroupCard,
+        ItemKind::Icon(_) => &icon::IconCard,
     }
 }
 

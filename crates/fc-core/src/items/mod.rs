@@ -352,12 +352,14 @@ fn placed_items(cmd: &Command) -> Option<(BoardId, Vec<Id>)> {
         C::ImageStackSplit(split) => Some((split.board, vec![split.item])),
         C::Group(group) => Some((group.board(), group.items().to_vec())),
         C::Vector(vector) => Some((vector.board(), vector.items())),
+        C::Design(design) => Some((design.board(), design.items())),
         C::ProjectCreate(_)
         | C::FreeWall(_)
         | C::Zone(_)
         | C::TextTypography(_)
         | C::Layout(_)
         | C::RulerGuide(_)
+        | C::Variables(_)
         | C::Polygon(_)
         | C::Paint(_)
         | C::BoardCreate(_)

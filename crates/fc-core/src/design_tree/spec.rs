@@ -1,0 +1,286 @@
+//! What an agent (or the UI) writes to build and change Design nodes in `design_apply`: node types, sizes that
+//! can be a number, `"fill"` or `"hug"`, colours as hex, `[r, g, b, a]` or a variable (`"$surface"`), numbers or
+//! variables, padding shorthands, and references to nodes by id or by a local name (`"@sidebar"`).
+
+use crate::auto_layout::Padding;
+use crate::color::Color16;
+use crate::model::{Id, Rgba};
+use crate::typography::{TextAlign, VerticalAlign};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// What a node is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NodeType {
+    /// A box that holds other nodes, clips them and can lay them out (auto layout).
+    Frame,
+    Text,
+    Rect,
+    Ellipse,
+    /// A regular polygon (`sides`).
+    Polygon,
+    /// A pen path (read only here; draw one with `path_create`).
+    Path,
+    /// An image card of an imported asset (`asset`).
+    Image,
+    /// A Phosphor regular icon (`icon`).
+    Icon,
+    /// Several nodes that move as one; its box is theirs.
+    Group,
+    /// Any other card on the board (notes, links…), read only here.
+    Other,
+}
+
+/// A node by id, or by the local name (`key`) a node got earlier in the same `design_apply`: `"@sidebar"`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum NodeRef {
+    Id(Id),
+    Key(String),
+}
+
+/// A size: a number (world units, CSS pixels), `"fill"` (take the room the parent has) or `"hug"` (wrap the
+/// content: a text's words, a frame's children).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum Dimension {
+    Fixed(f32),
+    Mode(SizeMode),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SizeMode {
+    Fill,
+    Hug,
+}
+
+/// A colour: `"#RRGGBB"`, `"#RRGGBBAA"`, `"none"`, a variable `"$surface"`, or `[r, g, b, a]`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum ColorValue {
+    Text(String),
+    Rgba([u8; 4]),
+}
+
+/// What a colour value means once read.
+pub(crate) enum ColorChoice<'a> {
+    Plain(Rgba),
+    Variable(&'a str),
+}
+
+impl ColorValue {
+    pub(crate) fn choice(&self) -> Result<ColorChoice<'_>, String> {
+        match self {
+            ColorValue::Rgba(rgba) => Ok(ColorChoice::Plain(Rgba(*rgba))),
+            ColorValue::Text(text) => {
+                let text = text.trim();
+                if let Some(name) = text.strip_prefix('$') {
+                    return Ok(ColorChoice::Variable(name));
+                }
+                if text.eq_ignore_ascii_case("none") || text.eq_ignore_ascii_case("transparent") {
+                    return Ok(ColorChoice::Plain(Rgba::TRANSPARENT));
+                }
+                match Color16::from_hex(text) {
+                    Some(color) => Ok(ColorChoice::Plain(Rgba::from(color))),
+                    None => Err(format!("`{text}` is not a colour; use #RRGGBB, #RRGGBBAA, none or $variable")),
+                }
+            }
+        }
+    }
+}
+
+/// A number, or a variable that holds one: `16` or `"$gap-md"`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum NumberValue {
+    Number(f32),
+    Variable(String),
+}
+
+/// Padding: one number or variable for every side, `[vertical, horizontal]` or `[top, right, bottom, left]`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum PaddingValue {
+    All(NumberValue),
+    Sides(Vec<f32>),
+}
+
+impl PaddingValue {
+    /// The sides, or the variable every side follows.
+    pub(crate) fn sides(&self) -> Result<(Option<Padding>, Option<&str>), String> {
+        let padding = match self {
+            PaddingValue::All(NumberValue::Number(all)) => Padding::uniform(*all),
+            PaddingValue::All(NumberValue::Variable(name)) => return Ok((None, Some(name.trim_start_matches('$')))),
+            PaddingValue::Sides(sides) => match sides.as_slice() {
+                [all] => Padding::uniform(*all),
+                [vertical, horizontal] => {
+                    Padding { top: *vertical, right: *horizontal, bottom: *vertical, left: *horizontal }
+                }
+                [top, right, bottom, left] => Padding { top: *top, right: *right, bottom: *bottom, left: *left },
+                _ => return Err("padding takes 1, 2 or 4 numbers".into()),
+            },
+        };
+        Ok((Some(padding), None))
+    }
+}
+
+/// A frame's auto layout direction, or `none` to place children freely.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LayoutMode {
+    None,
+    Horizontal,
+    Vertical,
+    /// Left to right in rows that wrap at the frame's width.
+    Wrap,
+}
+
+/// Where children sit across the flow (cross axis).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Align {
+    Start,
+    Center,
+    End,
+}
+
+/// How children are spread along the flow (main axis).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Justify {
+    Start,
+    Center,
+    End,
+    SpaceBetween,
+}
+
+/// How a text box follows its text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TextGrowth {
+    /// The box hugs the text on one line per paragraph (the default without a width).
+    Auto,
+    /// The width is set (a number or `"fill"`) and lines wrap; the height follows the text (the default with a
+    /// width).
+    FixedWidth,
+    /// Width and height are set; the text wraps and may overflow (`design_check` reports it).
+    FixedSize,
+}
+
+/// Properties of a node, all optional. On `insert` they set up the new node; on `update` only the ones given change.
+/// Positions are relative to the parent frame's top-left corner (to the board's origin for top-level nodes), and
+/// ignored by a parent with auto layout unless `absolute` is on.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct NodeProps {
+    /// Layer name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y: Option<f32>,
+    /// A number, `"fill"` or `"hug"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<Dimension>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<Dimension>,
+    /// Smallest and largest size a fill or hug size takes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_width: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_width: Option<f32>,
+    /// Left out of the parent's auto layout, placed by `x`/`y` (Figma's "Ignore auto layout").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub absolute: Option<bool>,
+    /// 0..1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opacity: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visible: Option<bool>,
+    /// Background of a frame, colour of a shape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill: Option<ColorValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke: Option<ColorValue>,
+    /// Default 1 when a stroke is given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_width: Option<NumberValue>,
+    /// Corner radius of a frame or rectangle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub radius: Option<NumberValue>,
+    /// A frame hides what falls outside it. Default on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip: Option<bool>,
+    /// A frame's auto layout: `horizontal`, `vertical`, `wrap` or `none`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<LayoutMode>,
+    /// Space between children along the flow.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gap: Option<NumberValue>,
+    /// `16`, `[12, 16]` (vertical, horizontal), `[t, r, b, l]` or `"$pad"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub padding: Option<PaddingValue>,
+    /// Children across the flow: `start`, `center`, `end`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub align: Option<Align>,
+    /// Children along the flow: `start`, `center`, `end`, `space_between`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub justify: Option<Justify>,
+    /// The variable mode of a frame and what is inside it: `light`, `dark`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    /// A text's words, as plain text (`\n` breaks a line).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_size: Option<NumberValue>,
+    /// "Inter", "Geist"… An installed or project font; missing ones are drawn in Inter and reported.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_family: Option<String>,
+    /// 100–900 (400 regular, 500 medium, 600 semibold).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_weight: Option<u16>,
+    /// Line height as a multiple of the font size: `1.4`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_height: Option<f32>,
+    /// Extra room between letters, in world units (negative tightens): `-0.5`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub letter_spacing: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_align: Option<TextAlign>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vertical_align: Option<VerticalAlign>,
+    /// `auto`, `fixed_width` or `fixed_size`. Default: `auto` without a width, `fixed_width` with one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_growth: Option<TextGrowth>,
+    /// Colour of a text or an icon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<ColorValue>,
+    /// An icon's Phosphor slug: `house`, `magnifying-glass` (`icon_search` finds them).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// Corners of a polygon (3–60).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sides: Option<u32>,
+    /// The asset id of an image node (from `media_import`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset: Option<String>,
+}
+
+/// A node to insert, with its children.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct NodeSpec {
+    #[serde(rename = "type")]
+    pub node_type: NodeType,
+    /// A local name, so later operations of the same call can point at this node as `"@key"`; the returned
+    /// `names` map gives its id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    #[serde(flatten)]
+    pub props: NodeProps,
+    /// Child nodes, back to front (in auto layout: first to last). Frames and groups only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<NodeSpec>,
+}

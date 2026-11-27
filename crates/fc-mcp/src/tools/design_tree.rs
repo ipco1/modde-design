@@ -1,0 +1,347 @@
+//! The agent-first Design tools: build with `design_apply` (many node edits, one undo step), look without a
+//! picture with `design_read` and `design_check`, look with one with `design_render` (a PNG as an MCP image),
+//! and find icons and tokens with `icon_search` and `variables_*`. `design_guide` explains the workflow.
+//!
+//! Nodes, relative positions and problems come from `fc_core::design_tree`; reads work live (the app's board) and
+//! offline (the project on disk) alike.
+
+use super::{Desc, Tool, kind_tool, parse, to_json};
+use crate::Server;
+use fc_core::command::{Command, Outcome};
+use fc_core::design_tree::{self, DesignApply, DesignCommand, DesignMove, DesignRead, Node, Problem};
+use fc_core::query::BoardView;
+use fc_core::remote::Request;
+use fc_core::variables::{Variable, VariableModeSet, VariablesCommand, VariablesSet};
+use fc_core::{BoardId, Id};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+/// Scale of a render without one: one pixel per world unit (CSS pixel).
+const DEFAULT_RENDER_SCALE: f32 = 1.0;
+/// Icons `icon_search` returns without a limit.
+const DEFAULT_ICON_RESULTS: usize = 20;
+
+pub(super) fn tools() -> Vec<Tool> {
+    vec![
+        Tool {
+            name: "design_apply",
+            desc: Desc::Schema("Builds and changes a design in one call."),
+            schema: || schemars::schema_for!(DesignApply),
+            run: design_apply,
+        },
+        kind_tool!("design_move", Design, DesignCommand::Move, DesignMove),
+        Tool {
+            name: "design_read",
+            desc: Desc::Schema("Reads a design space as a tree of nodes."),
+            schema: || schemars::schema_for!(DesignRead),
+            run: design_read,
+        },
+        Tool {
+            name: "design_check",
+            desc: Desc::Schema("Lists what looks wrong in a design."),
+            schema: || schemars::schema_for!(DesignCheck),
+            run: design_check,
+        },
+        Tool {
+            name: "design_render",
+            desc: Desc::Schema("Renders nodes to a PNG image."),
+            schema: || schemars::schema_for!(DesignRender),
+            run: design_render,
+        },
+        Tool {
+            name: "design_guide",
+            desc: Desc::Hand(
+                "Explains how to build a screen with the Design tools: design_apply with nested nodes and auto \
+                 layout, variables for colours, icons, then design_check and design_render. Read it once first.",
+            ),
+            schema: || schemars::schema_for!(super::NoArgs),
+            run: |_, _| Ok(json!({ "guide": GUIDE })),
+        },
+        Tool {
+            name: "icon_search",
+            desc: Desc::Schema("Finds Phosphor icons by name."),
+            schema: || schemars::schema_for!(IconSearch),
+            run: icon_search,
+        },
+        kind_tool!("variables_set", Variables, VariablesCommand::Set, VariablesSet),
+        kind_tool!("variables_mode_set", Variables, VariablesCommand::ModeSet, VariableModeSet),
+        Tool {
+            name: "variables_read",
+            desc: Desc::Schema("Reads the project's variables and modes."),
+            schema: || schemars::schema_for!(VariablesRead),
+            run: variables_read,
+        },
+    ]
+}
+
+/// MCP tool name of a design command.
+pub(super) fn design_tool_name(cmd: &DesignCommand) -> &'static str {
+    match cmd {
+        DesignCommand::Apply(_) => "design_apply",
+        DesignCommand::Move(_) => "design_move",
+    }
+}
+
+/// MCP tool name of a variables command.
+pub(super) fn variables_tool_name(cmd: &VariablesCommand) -> &'static str {
+    match cmd {
+        VariablesCommand::Set(_) => "variables_set",
+        VariablesCommand::ModeSet(_) => "variables_mode_set",
+    }
+}
+
+// ------------------------------------------------------------------ design_apply
+
+/// What `design_apply` answers: the outcome, the named nodes as `design_read` shows them (measured text sizes
+/// included) and the problems in the trees the call touched.
+#[derive(Serialize)]
+struct Applied {
+    #[serde(flatten)]
+    outcome: Outcome,
+    nodes: Vec<Node>,
+    problems: Vec<Problem>,
+}
+
+fn design_apply(server: &mut Server, args: Value) -> Result<Value, String> {
+    let apply = parse::<DesignApply>(args)?;
+    let board = apply.board;
+    let outcome = server.apply(Command::Design(DesignCommand::Apply(apply)))?;
+    let (doc, _) = server.board_doc(board)?;
+    crate::render::register_families(&doc);
+    let named: Vec<Id> = outcome.names.values().copied().collect();
+    let read = DesignRead { board, ids: Some(named.clone()), depth: Some(0), problems: Some(false), ..Default::default() };
+    let nodes = design_tree::read(&doc, &read)?.nodes;
+    let roots = roots_of(&doc, &outcome.items);
+    let problems = design_tree::check::problems(&doc, Some(&roots));
+    to_json(Applied { outcome, nodes, problems })
+}
+
+/// The created items that aren't inside another created item.
+fn roots_of(doc: &fc_core::Document, created: &[Id]) -> Vec<Id> {
+    created
+        .iter()
+        .copied()
+        .filter(|id| {
+            let parent = doc.item(*id).and_then(design_tree::tree_parent);
+            parent.is_none_or(|parent| !created.contains(&parent))
+        })
+        .collect()
+}
+
+// ------------------------------------------------------------------ reads
+
+fn design_read(server: &mut Server, args: Value) -> Result<Value, String> {
+    let read = parse::<DesignRead>(args)?;
+    let (doc, _) = server.board_doc(read.board)?;
+    crate::render::register_families(&doc);
+    to_json(design_tree::read(&doc, &read)?)
+}
+
+/// Finds problems in a design without a picture (Design: the warnings in the layers panel): text that overflows
+/// its box, nodes clipped by their frame or outside their parent, siblings placed by hand that partly overlap,
+/// missing fonts and icons, and text below WCAG AA contrast. Run it after `design_apply`; fix, then
+/// `design_render` to look.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct DesignCheck {
+    pub board: BoardId,
+    /// Check these nodes and what is inside them. Default: the whole board.
+    #[serde(default)]
+    pub ids: Option<Vec<Id>>,
+}
+
+#[derive(Serialize)]
+struct Checked {
+    problem_count: usize,
+    problems: Vec<Problem>,
+}
+
+fn design_check(server: &mut Server, args: Value) -> Result<Value, String> {
+    let check = parse::<DesignCheck>(args)?;
+    let (doc, _) = server.board_doc(check.board)?;
+    crate::render::register_families(&doc);
+    if let Some(missing) = check.ids.iter().flatten().find(|id| doc.item(**id).is_none()) {
+        return Err(format!("node {missing} does not exist on this board"));
+    }
+    let problems = design_tree::check::problems(&doc, check.ids.as_deref());
+    to_json(Checked { problem_count: problems.len(), problems })
+}
+
+// ------------------------------------------------------------------ design_render
+
+/// Renders nodes as a PNG image you can look at (Design: export as PNG): a frame with what is inside it, several
+/// nodes, or every top-level node. Text uses the installed fonts and the bundled Inter. Returns the image as an MCP
+/// image block, plus its size; `save_to` also writes the file. Nothing on the board changes.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct DesignRender {
+    pub board: BoardId,
+    /// The nodes to render, such as one frame. Default: every top-level node of the board.
+    #[serde(default)]
+    pub items: Option<Vec<Id>>,
+    /// Pixels per world unit, 0.05–4. Default 1. Large renders are scaled down to at most 4096 × 4096 pixels.
+    #[serde(default)]
+    pub scale: Option<f32>,
+    /// Also write the PNG to this absolute path (ending in `.png`).
+    #[serde(default)]
+    pub save_to: Option<String>,
+}
+
+#[derive(Serialize)]
+struct Rendered {
+    width: u32,
+    height: u32,
+    scale: f32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    saved_to: Option<String>,
+    skipped: Vec<fc_core::export::svg::SkippedItem>,
+    /// Turned into an MCP image block by `tool_result`.
+    #[serde(rename = "_mcp_image")]
+    image: crate::McpImage,
+}
+
+fn design_render(server: &mut Server, args: Value) -> Result<Value, String> {
+    let render = parse::<DesignRender>(args)?;
+    let save_to = render.save_to.as_deref().map(check_png_path).transpose()?;
+    let (doc, _) = server.board_doc(render.board)?;
+    crate::render::register_families(&doc);
+    let items = match render.items {
+        Some(items) => items,
+        None => doc
+            .items
+            .iter()
+            .filter(|item| item.parent.is_none() && design_tree::tree_parent(item).is_none())
+            .map(|item| item.id)
+            .collect(),
+    };
+    let assets_dir = fc_core::project::assets_dir(server.root());
+    let read_asset = |id: &str| std::fs::read(fc_core::assets::asset_path(&assets_dir, id)).ok();
+    let export = fc_core::export::svg::export(&doc, &items, &read_asset).map_err(|error| error.to_string())?;
+    let png = crate::render::png(&export.svg, export.size, render.scale.unwrap_or(DEFAULT_RENDER_SCALE))?;
+    if let Some(path) = &save_to {
+        if let Some(folder) = path.parent() {
+            std::fs::create_dir_all(folder).map_err(|error| format!("can't create {}: {error}", folder.display()))?;
+        }
+        std::fs::write(path, &png.bytes).map_err(|error| format!("can't write {}: {error}", path.display()))?;
+    }
+    to_json(Rendered {
+        width: png.width,
+        height: png.height,
+        scale: png.scale,
+        saved_to: save_to.map(|path| path.display().to_string()),
+        skipped: export.skipped,
+        image: crate::McpImage { data: crate::base64::encode(&png.bytes), mime_type: "image/png".into() },
+    })
+}
+
+fn check_png_path(path: &str) -> Result<std::path::PathBuf, String> {
+    let path = crate::media::expand_tilde(path);
+    if !path.is_absolute() {
+        return Err("save_to must be an absolute path".into());
+    }
+    let is_png = path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("png"));
+    if !is_png {
+        return Err("save_to must end in .png".into());
+    }
+    Ok(path)
+}
+
+// ------------------------------------------------------------------ icons and variables
+
+/// Finds Phosphor regular icons (the only icon set; owner rule) by slug, common UI words (`search`, `settings`)
+/// and near misses. Use a result as an icon node's `icon`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct IconSearch {
+    /// Words of the icon: `user`, `caret down`, `chart`.
+    pub query: String,
+    /// At most this many (1–100). Default 20.
+    #[serde(default)]
+    pub limit: Option<usize>,
+}
+
+fn icon_search(_server: &mut Server, args: Value) -> Result<Value, String> {
+    let search = parse::<IconSearch>(args)?;
+    let icons = fc_core::kinds::icon::search(&search.query, search.limit.unwrap_or(DEFAULT_ICON_RESULTS));
+    Ok(json!({ "library": "phosphor", "icons": icons }))
+}
+
+/// Reads the project's variables (tokens) and modes, and the mode the board uses.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct VariablesRead {
+    /// Any board of the project.
+    pub board: BoardId,
+}
+
+#[derive(Serialize)]
+struct VariablesView {
+    modes: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    board_mode: Option<String>,
+    variables: BTreeMap<String, Variable>,
+}
+
+fn variables_read(server: &mut Server, args: Value) -> Result<Value, String> {
+    let read = parse::<VariablesRead>(args)?;
+    let board = read.board;
+    let view = server.query(&Request::Read { board }, |ws| {
+        let view = fc_core::query::board_read(ws, board).ok_or_else(|| format!("board {board} does not exist"))?;
+        to_json(view)
+    })?;
+    let view: BoardView = serde_json::from_value(view).map_err(|error| format!("unexpected board view: {error}"))?;
+    let variables = view.project.variables.into_iter().map(|variable| (variable.name.clone(), variable)).collect();
+    to_json(VariablesView {
+        modes: fc_core::variables::modes_of(&view.project.variable_modes),
+        board_mode: view.settings.variable_mode,
+        variables,
+    })
+}
+
+// ------------------------------------------------------------------ the guide
+
+/// The workflow `design_guide` explains (also summed up in the server's `instructions`).
+pub const GUIDE: &str = r##"# Designing with Frankencanvas
+
+A design space is a board created with `board_create` and `kind: "Design"`. Everything in it is a tree of
+nodes: frames hold children, children are drawn in order (first = bottom layer, first in auto layout).
+
+## 1. Tokens first (optional, 1 call)
+`variables_set` with every colour and number of your system, one value per mode:
+`{"board": B, "variables": [{"name": "surface", "values": {"light": "#FFFFFF", "dark": "#18181B"}},
+{"name": "gap", "value": 16}]}`. Reference them anywhere as `"$surface"`. A frame's `mode` ("dark") switches what
+is inside it.
+
+## 2. Build with design_apply (a few calls)
+One call holds many operations; it is one undo step and all or nothing. Insert whole subtrees:
+```json
+{"board": B, "ops": [
+ {"op": "insert", "node": {"type": "frame", "key": "screen", "name": "Customers", "width": 1440, "height": 1024,
+   "layout": "horizontal", "fill": "$bg", "children": [
+     {"type": "frame", "key": "sidebar", "width": 240, "height": "fill", "layout": "vertical", "padding": 16, "gap": 4,
+      "fill": "$surface", "children": [
+        {"type": "frame", "layout": "horizontal", "gap": 8, "align": "center", "width": "fill", "padding": [8, 12],
+         "children": [{"type": "icon", "icon": "users", "color": "$fg"},
+                      {"type": "text", "text": "Customers", "font_size": 14, "font_weight": 500, "color": "$fg"}]}]},
+     {"type": "frame", "key": "main", "width": "fill", "height": "fill", "layout": "vertical", "padding": 32}]}},
+ {"op": "insert", "parent": "@main", "node": {"type": "text", "text": "Customers", "font_size": 24, "font_weight": 600}}
+]}
+```
+- Never compute coordinates: use auto layout (`layout`, `gap`, `padding`, `align` across, `justify` along).
+- Sizes: a number, `"fill"` (take the parent's room) or `"hug"` (wrap the content). Frames with a layout hug by
+  default. `x`/`y` are relative to the parent frame and only matter without auto layout (or with `absolute`).
+- Text: plain `text`; `font_size`, `font_family` (default Inter), `font_weight` 400/500/600, `line_height` (×size),
+  `letter_spacing` (px), `text_align`. Without a width it grows with its words; `width: "fill"` or a number wraps.
+  The answer gives measured sizes.
+- Icons: `{"type": "icon", "icon": "magnifying-glass", "width": 16, "height": 16, "color": "$fg-2"}` (Phosphor;
+  `icon_search` finds names).
+- `key` names a node; later ops (and later inserts' `parent`) use `"@key"`. The answer maps keys to ids.
+- `update` changes props, `move` re-parents (`parent`, `index`), `copy` duplicates a subtree with overrides
+  (repeat a table row), `delete`, `replace`.
+- New shapes have no stroke; give `stroke` (and `stroke_width`) when you want one.
+
+## 3. Check, then look (2 calls)
+`design_check` lists text that overflows, nodes clipped or outside their parent, partial overlaps, missing fonts
+or icons and low contrast. Fix with `update`. Then `design_render` (a frame id, `scale` 1) returns a PNG to look
+at; `save_to` writes it. `design_read` gives the tree (compact; `fields: ["style", "layout", "text"]` for more).
+
+Call `history_checkpoint` when the request is done: everything since the last one undoes as one step.
+"##;

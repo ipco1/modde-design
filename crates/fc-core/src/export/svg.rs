@@ -2,8 +2,9 @@
 //!
 //! What is drawn: rectangles (with their corner radius), ellipses, pen paths (bezier curves kept), text labels as
 //! `<text>` (font family, size, weight, colour, italic, line height, letter and paragraph spacing, alignment, case
-//! and max lines; Markdown reduced to its words, one `<tspan>` per line), frames
-//! (their fill, and a clip path around their content when they clip it), and images: PNG, JPEG, GIF and WebP as
+//! and max lines; Markdown reduced to its words, one `<tspan>` per line, wrapped at the box width with the same
+//! metrics layout uses, `text_metrics.rs`), frames (their fill and corner radius, and a clip path around their
+//! content when they clip it), Phosphor icons (their paths in the icon's colour), and images: PNG, JPEG, GIF and WebP as
 //! `data:` URIs, SVG files inlined as a nested `<svg>` (the stored file was sanitised on import, and `svg::sanitize`
 //! refuses embedded SVG data URIs). Every item keeps its position, rotation, scale and opacity, its fill and its
 //! stroke. Exporting a frame exports what is inside it (`kinds/frame.rs`).
@@ -222,7 +223,9 @@ enum Body {
     Ellipse,
     Path { d: String, closed: bool },
     Text { lines: Vec<String>, font_size: f32 },
-    Frame { clips_content: bool },
+    Frame { clips_content: bool, radius: f32 },
+    /// A Phosphor icon: the paths inside its 256 × 256 `viewBox`.
+    Icon { content: &'static str },
     /// A polygon or star: its corners as `points`.
     Polygon { points: String },
     /// A group; a mask group's lowest member clips the others.
@@ -240,11 +243,14 @@ impl<'a> Shape<'a> {
             ItemKind::Rect { radius } => Body::Rect { radius: *radius },
             ItemKind::Ellipse => Body::Ellipse,
             ItemKind::Path { points, closed } => Body::Path { d: path_data(points, *closed), closed: *closed },
-            ItemKind::Text { text, font_size } => {
-                let plain = crate::richtext::plain_text(text);
-                Body::Text { lines: plain.lines().map(str::to_owned).collect(), font_size: *font_size }
+            ItemKind::Text { font_size, .. } => {
+                Body::Text { lines: crate::design_tree::text::lines(item), font_size: *font_size }
             }
-            ItemKind::Frame(frame) => Body::Frame { clips_content: frame.clips_content },
+            ItemKind::Frame(frame) => Body::Frame { clips_content: frame.clips_content, radius: frame.radius },
+            ItemKind::Icon(icon) => match crate::kinds::icon::svg_content(&icon.name) {
+                Some(content) => Body::Icon { content },
+                None => return Err(format!("no Phosphor icon `{}`", icon.name)),
+            },
             ItemKind::Polygon(polygon) => {
                 let corners: Vec<String> = polygon
                     .outline(item.transform.size)
@@ -278,11 +284,15 @@ impl<'a> Shape<'a> {
                 let corner = if radius > 0.0 { format!(r#" rx="{}""#, num(radius)) } else { String::new() };
                 format!(r#"<rect{origin} width="{width}" height="{height}"{corner}"#)
             }
-            Body::Frame { .. } => format!(r#"<rect{origin} width="{width}" height="{height}""#),
+            Body::Frame { radius, .. } => {
+                format!(r#"<rect{origin} width="{width}" height="{height}"{}"#, corner_attribute(*radius, half))
+            }
             Body::Ellipse => format!(r#"<ellipse cx="0" cy="0" rx="{}" ry="{}""#, num(half.x), num(half.y)),
             Body::Path { d, .. } => format!(r#"<path d="{d}""#),
             Body::Polygon { points } => format!(r#"<polygon points="{points}""#),
-            Body::Text { .. } | Body::Image { .. } | Body::Svg { .. } | Body::Group { .. } => return None,
+            Body::Text { .. } | Body::Image { .. } | Body::Svg { .. } | Body::Group { .. } | Body::Icon { .. } => {
+                return None;
+            }
         })
     }
 
@@ -292,7 +302,7 @@ impl<'a> Shape<'a> {
     }
 
     fn clips(&self) -> bool {
-        matches!(self.body, Body::Frame { clips_content: true })
+        matches!(self.body, Body::Frame { clips_content: true, .. })
     }
 
     /// World bounds, with half the stroke outside the box.
@@ -319,9 +329,21 @@ impl<'a> Shape<'a> {
                 let (origin, width, height) = (box_origin(half), num(size.x), num(size.y));
                 let _ = write!(out, r#"<rect{origin} width="{width}" height="{height}"{corner}{paint}/>"#);
             }
-            Body::Frame { .. } => {
+            Body::Frame { radius, .. } => {
                 let (origin, width, height) = (box_origin(half), num(size.x), num(size.y));
-                let _ = write!(out, r#"<rect{origin} width="{width}" height="{height}"{paint}/>"#);
+                let corner = corner_attribute(*radius, half);
+                let _ = write!(out, r#"<rect{origin} width="{width}" height="{height}"{corner}{paint}/>"#);
+            }
+            Body::Icon { content } => {
+                let side = crate::kinds::icon::VIEW_BOX_SIDE;
+                let fill = color_attribute("fill", item.style.fill);
+                let _ = write!(
+                    out,
+                    r#"<svg{} width="{}" height="{}" viewBox="0 0 {side} {side}"{fill}>{content}</svg>"#,
+                    box_origin(half),
+                    num(size.x),
+                    num(size.y),
+                );
             }
             Body::Polygon { points } => {
                 let _ = write!(out, r#"<polygon points="{points}"{paint}/>"#);
@@ -357,6 +379,12 @@ impl<'a> Shape<'a> {
             }
         }
     }
+}
+
+/// ` rx="…"` for a corner radius (at most half the shorter side), nothing for square corners.
+fn corner_attribute(radius: f32, half: V2) -> String {
+    let radius = radius.min(half.x).min(half.y).max(0.0);
+    if radius > 0.0 { format!(r#" rx="{}""#, num(radius)) } else { String::new() }
 }
 
 /// `x` and `y` of a box centred on 0, 0.
@@ -438,7 +466,6 @@ fn write_text(out: &mut String, item: &Item, lines: &[String], font_size: f32) {
     let family = typeface.family.map(|family| escape(&family)).unwrap_or_else(|| DEFAULT_FAMILY.to_owned());
     let half = item.transform.size * 0.5;
     let line_height = typography.line_height_percent.map_or(LINE_HEIGHT, |percent| percent / 100.0) * font_size;
-    // ponytail: SVG text doesn't wrap, so auto-height and fixed labels export their authored lines unwrapped.
     let shown: Vec<String> = match typography.max_lines {
         Some(max) => truncated_lines(lines, max as usize),
         None => lines.to_vec(),
@@ -534,7 +561,7 @@ impl<'s, 'a> Tree<'s, 'a> {
             self.write_group(out, id, is_mask, &format!("{opacity}{effects}"), &effect_defs);
             return;
         }
-        let Body::Frame { clips_content } = shape.body else {
+        let Body::Frame { clips_content, radius } = shape.body else {
             let _ = write!(out, "<g{transform}{opacity}{effects}>{effect_defs}");
             shape.write_element(out);
             out.push_str("</g>");
@@ -553,12 +580,13 @@ impl<'s, 'a> Tree<'s, 'a> {
             let _ = write!(
                 out,
                 concat!(
-                    r#"<clipPath id="fc-clip-{id}"><rect{transform}{} width="{}" height="{}"/></clipPath>"#,
+                    r#"<clipPath id="fc-clip-{id}"><rect{transform}{} width="{}" height="{}"{}/></clipPath>"#,
                     r#"<g clip-path="url(#fc-clip-{id})">"#
                 ),
                 box_origin(half),
                 num(size.x),
                 num(size.y),
+                corner_attribute(radius, half),
                 id = id,
                 transform = transform,
             );
@@ -736,6 +764,7 @@ mod tests {
         let mut doc = board();
         let ellipse = add(&mut doc, ItemKind::Ellipse, v2(0.0, 0.0), v2(100.0, 50.0));
         doc.item_mut(ellipse).unwrap().style.stroke_width = 4.0;
+        doc.item_mut(ellipse).unwrap().style.stroke = Rgba::rgb(24, 20, 32);
         let export = export(&doc, &[ellipse], &no_assets).unwrap();
         assert!(export.svg.contains(r#"<ellipse cx="0" cy="0" rx="50" ry="25""#), "{}", export.svg);
         assert!(export.svg.contains(r#"stroke-width="4""#));

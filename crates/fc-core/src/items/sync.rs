@@ -211,6 +211,8 @@ fn changes_content(cmd: &Command) -> bool {
         | C::Zone(_)
         | C::Layout(_)
         | C::RulerGuide(_)
+        | C::Variables(_)
+        | C::Design(_)
         | C::Group(_)
         | C::Vector(_)
         | C::Template(_)

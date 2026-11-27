@@ -5,18 +5,27 @@ use super::{AutoLayout, ChildLayout, FlowChild, FrameSizing, MIN_ITEM_SIZE, Sizi
 use crate::kinds::frame::{self, Frame};
 use crate::math::{Aabb, V2, v2};
 use crate::model::{Document, Id, ItemKind};
+use crate::typography::TextResize;
 use std::collections::HashMap;
 
-/// Where every item was before a board command, so [`Before::reflow`] can tell what the command moved or resized.
+/// Where every item was before a board command, so [`Before::reflow`] can tell what the command moved or resized,
+/// and how every text label in a frame looked, so it can tell which ones to measure again.
 pub struct Before {
     boxes: HashMap<Id, (V2, V2)>,
+    texts: HashMap<Id, u64>,
 }
 
 impl Before {
     /// Notes the board before a command: one entry per item, so the command's new items can be told apart.
     pub fn note(doc: &Document) -> Before {
         let boxes = doc.items.iter().map(|item| (item.id, (item.transform.pos, item.transform.size))).collect();
-        Before { boxes }
+        let has_frames = doc.items.iter().any(|item| frame::is_frame(&item.kind));
+        let texts = if has_frames {
+            doc.items.iter().filter_map(|item| Some((item.id, text_key(item)?))).collect()
+        } else {
+            HashMap::new()
+        };
+        Before { boxes, texts }
     }
 
     /// Keeps every item's frame true (`frame::settle`), lays out every frame with auto layout and applies
@@ -29,17 +38,78 @@ impl Before {
             return;
         }
         let frames = frames_by_depth(doc, &parents);
+        self.fit_texts(doc, TextPass::Changed);
         for frame_id in frames.iter().rev() {
             hug_frame(doc, &parents, *frame_id);
         }
         for frame_id in &frames {
             lay_out_frame(doc, &parents, &self, *frame_id);
         }
+        // A text the layout gave a new width (fill) wraps again, and its frames hug its new height.
+        if self.fit_texts(doc, TextPass::Rewrapped) {
+            for frame_id in frames.iter().rev() {
+                hug_frame(doc, &parents, *frame_id);
+            }
+            for frame_id in &frames {
+                lay_out_frame(doc, &parents, &self, *frame_id);
+            }
+        }
+    }
+
+    /// Sizes text labels in frames to their text (`design_tree::text::fit`): the ones the command created or whose
+    /// text or type it changed, and fixed-width ones whose width changed. Labels nobody touched keep the size the
+    /// app measured. Returns whether a size changed.
+    fn fit_texts(&self, doc: &mut Document, pass: TextPass) -> bool {
+        let mut is_changed = false;
+        for item in doc.items.iter_mut() {
+            if item.frame.is_none() {
+                continue;
+            }
+            let Some(key) = text_key(item) else { continue };
+            let is_rewrapping = crate::design_tree::text::resize(item) == TextResize::AutoHeight
+                && self.was(item.id).is_none_or(|(_, size)| size.x != item.transform.size.x);
+            let wants_fit = match pass {
+                TextPass::Changed => self.texts.get(&item.id) != Some(&key) || is_rewrapping,
+                TextPass::Rewrapped => is_rewrapping,
+            };
+            if wants_fit {
+                is_changed |= crate::design_tree::text::fit(item);
+            }
+        }
+        is_changed
     }
 
     fn was(&self, item: Id) -> Option<(V2, V2)> {
         self.boxes.get(&item).copied()
     }
+}
+
+/// Which text labels [`Before::fit_texts`] measures.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TextPass {
+    /// Created or changed by the command, or rewrapped.
+    Changed,
+    /// Given a new width by the layout.
+    Rewrapped,
+}
+
+/// A hash of what a text label's size depends on: its text, font size and typeface. `None` for other kinds.
+fn text_key(item: &crate::model::Item) -> Option<u64> {
+    use std::hash::{Hash, Hasher};
+    let ItemKind::Text { text, font_size } = &item.kind else { return None };
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut hasher);
+    font_size.to_bits().hash(&mut hasher);
+    if let Some(typeface) = &item.typeface {
+        typeface.family.hash(&mut hasher);
+        typeface.weight.hash(&mut hasher);
+        let typography = &typeface.typography;
+        typography.line_height_percent.map(f32::to_bits).hash(&mut hasher);
+        typography.letter_spacing_percent.to_bits().hash(&mut hasher);
+        typography.resize.hash(&mut hasher);
+        typography.case.hash(&mut hasher);
+    }
+    Some(hasher.finish())
 }
 
 pub(super) fn frame_data(doc: &Document, id: Id) -> Option<&Frame> {

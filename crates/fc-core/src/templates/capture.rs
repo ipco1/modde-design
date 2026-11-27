@@ -97,6 +97,7 @@ fn is_content(item: &Item) -> bool {
         | ItemKind::FreeWall(_)
         | ItemKind::Zone(_) => false,
         | ItemKind::Polygon(_)
+        | ItemKind::Icon(_)
         | ItemKind::Group(_) => false,
         ItemKind::Note { .. }
         | ItemKind::Scene { .. }

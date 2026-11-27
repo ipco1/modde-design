@@ -1,0 +1,131 @@
+//! The agent-first Design tools over MCP: `design_apply` (one call builds a laid-out subtree, all or nothing),
+//! `design_read`, `design_check`, `design_render` (an MCP image block), `icon_search` and `variables_*`. Their rules
+//! are tested in fc-core (`design_tree/tests.rs`, `variables.rs`, `kinds/icon.rs`).
+
+mod common;
+
+use common::Session;
+use serde_json::{Value, json};
+
+fn design_space(session: &mut Session) -> u64 {
+    let project = session.project();
+    let space = session.ok("board_create", json!({ "parent": project, "name": "App", "kind": "Design" }));
+    space["boards"][0].as_u64().unwrap()
+}
+
+fn card_ops() -> Value {
+    json!([
+        { "op": "insert", "node": { "type": "frame", "key": "card", "name": "Card", "width": 320, "layout": "vertical",
+          "padding": 16, "gap": 8, "fill": "$surface", "radius": 12, "children": [
+            { "type": "frame", "key": "header", "layout": "horizontal", "gap": 8, "align": "center", "children": [
+                { "type": "icon", "icon": "users", "color": "$fg" },
+                { "type": "text", "key": "title", "text": "Customers", "font_size": 18, "font_weight": 600, "color": "$fg" }
+            ]},
+            { "type": "text", "key": "body", "width": "fill", "color": "$fg",
+              "text": "Everyone who bought from the shop this season, with their orders and total spend." }
+        ]}}
+    ])
+}
+
+fn tokens(session: &mut Session, board: u64) {
+    let variables = json!([
+        { "name": "surface", "values": { "light": "#FFFFFF", "dark": "#18181B" } },
+        { "name": "fg", "values": { "light": "#18181B", "dark": "#FAFAFA" } }
+    ]);
+    session.ok("variables_set", json!({ "board": board, "variables": variables }));
+}
+
+#[test]
+fn design_apply_builds_a_card_in_one_call_and_answers_names_sizes_and_problems() {
+    let mut session = Session::new();
+    let space = design_space(&mut session);
+    tokens(&mut session, space);
+    let applied = session.ok("design_apply", json!({ "board": space, "ops": card_ops() }));
+    let card = applied["names"]["card"].as_u64().unwrap();
+    let body = applied["names"]["body"].as_u64().unwrap();
+    assert_eq!(applied["items"].as_array().unwrap().len(), 5);
+    let body_node = applied["nodes"].as_array().unwrap().iter().find(|node| node["id"] == body).unwrap();
+    assert_eq!(body_node["width"], 288.0);
+    assert!(body_node["height"].as_f64().unwrap() > 30.0, "wrapped: {body_node}");
+    assert_eq!(applied["problems"], json!([]));
+    assert_eq!(session.item(space, body).frame, Some(card));
+
+    let tree = session.ok("design_read", json!({ "board": space, "fields": ["layout"] }));
+    let nodes = tree["nodes"].as_array().unwrap();
+    assert_eq!(nodes.len(), 5);
+    assert_eq!(nodes[0]["layout"]["layout"], "vertical");
+    assert_eq!(nodes[1]["x"], 16.0);
+
+    session.ok("variables_mode_set", json!({ "board": space, "item": card, "mode": "dark" }));
+    let card_item = session.item(space, card);
+    assert_eq!(card_item.style.fill, fc_core::Rgba::rgb(0x18, 0x18, 0x1B));
+    let variables = session.ok("variables_read", json!({ "board": space }));
+    assert_eq!(variables["modes"], json!(["light", "dark"]));
+    assert_eq!(variables["variables"]["fg"]["kind"], "color");
+}
+
+#[test]
+fn design_apply_refuses_the_whole_call_when_one_op_fails() {
+    let mut session = Session::new();
+    let space = design_space(&mut session);
+    let before = session.item_count(space);
+    let message = session.fail("design_apply", json!({ "board": space, "ops": card_ops() }));
+    assert!(message.contains("op 0") && message.contains("$surface"), "{message}");
+    assert_eq!(session.item_count(space), before);
+}
+
+#[test]
+fn design_check_finds_clipping_and_design_render_returns_a_png_image_block() {
+    let mut session = Session::new();
+    let space = design_space(&mut session);
+    let ops = json!([
+        { "op": "insert", "node": { "type": "frame", "key": "frame", "width": 200, "height": 120, "children": [
+            { "type": "rect", "key": "past", "x": 150, "y": 20, "width": 100, "height": 40, "fill": "#0070D6" },
+            { "type": "text", "text": "Hello", "x": 16, "y": 16, "font_size": 20 }
+        ]}}
+    ]);
+    let applied = session.ok("design_apply", json!({ "board": space, "ops": ops }));
+    let frame = applied["names"]["frame"].clone();
+    let checked = session.ok("design_check", json!({ "board": space }));
+    assert_eq!(checked["problem_count"], 1);
+    assert_eq!(checked["problems"][0]["kind"], "clipped");
+
+    let path = session.root().join("render.png");
+    let args = json!({ "board": space, "items": [frame], "scale": 2, "save_to": path.display().to_string() });
+    let reply = session.rpc("tools/call", json!({ "name": "design_render", "arguments": args }));
+    let result = &reply["result"];
+    assert_eq!(result["isError"], false, "{reply}");
+    assert_eq!(result["content"][0]["type"], "image");
+    assert_eq!(result["content"][0]["mimeType"], "image/png");
+    assert_eq!(result["structuredContent"]["width"], 400);
+    assert!(result["structuredContent"].get("_mcp_image").is_none());
+    let bytes = std::fs::read(&path).unwrap();
+    assert_eq!(&bytes[1..4], b"PNG");
+}
+
+#[test]
+fn design_move_reparents_and_icon_search_finds_names() {
+    let mut session = Session::new();
+    let space = design_space(&mut session);
+    let ops = json!([
+        { "op": "insert", "node": { "type": "frame", "key": "a", "x": 0, "y": 0, "width": 100, "height": 100 } },
+        { "op": "insert", "node": { "type": "icon", "key": "star", "icon": "star", "x": 400, "y": 0 } }
+    ]);
+    let applied = session.ok("design_apply", json!({ "board": space, "ops": ops }));
+    let (frame, star) = (applied["names"]["a"].as_u64().unwrap(), applied["names"]["star"].as_u64().unwrap());
+    session.ok("design_move", json!({ "board": space, "items": [star], "parent": frame }));
+    assert_eq!(session.item(space, star).frame, Some(frame));
+    let found = session.ok("icon_search", json!({ "query": "search", "limit": 3 }));
+    assert_eq!(found["icons"][0], "magnifying-glass");
+    let guide = session.ok("design_guide", json!({}));
+    assert!(guide["guide"].as_str().unwrap().contains("design_apply"));
+}
+
+#[test]
+fn initialize_names_the_build_and_points_at_the_design_workflow() {
+    let mut session = Session::new();
+    let reply = session.rpc("initialize", json!({ "protocolVersion": "2025-06-18" }));
+    let version = reply["result"]["serverInfo"]["version"].as_str().unwrap();
+    assert!(version.contains('+'), "{version}");
+    assert!(reply["result"]["instructions"].as_str().unwrap().contains("design_apply"));
+}

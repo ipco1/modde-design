@@ -18,6 +18,8 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 # Boolean operations and stroke outlines of Design shapes (`vector/`); pure Rust, no default features.
 i_overlay = { version = "9.1", default-features = false }
+# Measures Design text with the bundled fonts (`text_metrics.rs`); already in the tree through resvg and egui.
+ttf-parser = "0.25"
 
 [dev-dependencies]
 tempfile.workspace = true

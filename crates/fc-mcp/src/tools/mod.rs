@@ -14,6 +14,7 @@ mod bookmark;
 mod comment;
 mod core;
 mod design;
+mod design_tree;
 mod drawing;
 mod file;
 mod font;
@@ -128,6 +129,7 @@ pub fn tools() -> Vec<Tool> {
         guide::tools(),
         image_bank::tools(),
         design::tools(),
+        design_tree::tools(),
         free_wall::tools(),
         output::tools(),
         layout::tools(),
@@ -209,6 +211,8 @@ pub fn tool_name(c: &Command) -> &'static str {
         Command::Polygon(c) => vector::polygon_tool_name(c),
         Command::Paint(c) => vector::paint_tool_name(c),
         Command::Vector(c) => vector::vector_tool_name(c),
+        Command::Variables(c) => design_tree::variables_tool_name(c),
+        Command::Design(c) => design_tree::design_tool_name(c),
     }
 }
 

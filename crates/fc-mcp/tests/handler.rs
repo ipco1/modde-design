@@ -91,6 +91,9 @@ const ALL_TOOLS: &[&str] = &[
     "ruler_guide_add", "ruler_guide_move", "ruler_guide_remove",
     "group_create", "group_ungroup", "polygon_update", "paint_update", "vector_edit", "vector_flatten", "vector_boolean",
     "vector_outline",
+    // Design v2: the node tree, checks, renders, icons and variables.
+    "design_apply", "design_move", "design_read", "design_check", "design_render", "design_guide", "icon_search",
+    "variables_set", "variables_mode_set", "variables_read",
 ];
 
 struct T {
@@ -166,7 +169,8 @@ fn initialize_negotiates_the_version() {
     assert_eq!(res["protocolVersion"], "2025-03-26");
     assert_eq!(res["capabilities"], json!({ "tools": { "listChanged": false } }));
     assert_eq!(res["serverInfo"]["name"], "frankencanvas");
-    assert_eq!(res["serverInfo"]["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(res["serverInfo"]["version"], fc_mcp::VERSION);
+    assert!(fc_mcp::VERSION.starts_with(env!("CARGO_PKG_VERSION")));
     assert!(res["instructions"].as_str().unwrap().contains("centers"));
     assert_eq!(t.rpc("initialize", json!({ "protocolVersion": "1999-01-01" }))["result"]["protocolVersion"], "2025-06-18");
     assert_eq!(t.rpc("ping", json!({}))["result"], json!({}));
