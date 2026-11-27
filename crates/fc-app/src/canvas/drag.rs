@@ -131,8 +131,8 @@ fn begin_select(app: &mut FrankApp, start: V2, screen_start: Pos2, rect: Rect, h
     if let Some(drag) = handle_drag(app, screen_start, rect) {
         return drag;
     }
-    let is_additive = held.is_shift || held.is_command;
-    let Some(id) = super::hit::pick(app, start, screen_start, rect) else {
+    let (is_additive, depth) = super::pointer::click_rule(app, held);
+    let Some(id) = super::hit::pick(app, start, screen_start, rect, depth) else {
         if !is_additive {
             app.sel.clear();
         }
@@ -214,10 +214,13 @@ fn start_move(app: &mut FrankApp, start: V2) -> Drag {
 }
 
 /// Resize / rotate / connect handles of the single selected item, or a corner of the multi-selection's box.
-fn handle_drag(app: &FrankApp, screen: Pos2, rect: Rect) -> Option<Drag> {
+fn handle_drag(app: &mut FrankApp, screen: Pos2, rect: Rect) -> Option<Drag> {
     let is_near = |handle: Pos2| handle.distance(screen) <= HANDLE_RADIUS + HANDLE_GRAB_SLOP;
     if let Some(bounds) = selection_box(app) {
         return scale_drag(app, bounds, rect, screen);
+    }
+    if crate::design::is_design_board(app) {
+        return design_handle_drag(app, screen, rect);
     }
     let id = app.sel.single()?;
     let item = app.doc.item(id)?;
@@ -244,6 +247,25 @@ fn handle_drag(app: &FrankApp, screen: Pos2, rect: Rect) -> Option<Drag> {
     None
 }
 
+/// A design space's handles (`design::handles`): a corner or an edge resizes, just outside a corner rotates.
+fn design_handle_drag(app: &mut FrankApp, screen: Pos2, rect: Rect) -> Option<Drag> {
+    let (id, grab) = crate::design::handles::grab_at(app, screen, rect)?;
+    let item = app.doc.item(id)?;
+    let transform = app.doc.transform_at(item, app.time);
+    match grab {
+        crate::design::handles::Grab::Rotate => {
+            let world = app.canvas.cam.to_world(rect, screen);
+            let start_angle = angle(world - transform.pos);
+            Some(Drag::Rotate { id, center: transform.pos, start_angle, original: transform.rotation })
+        }
+        crate::design::handles::Grab::Resize(corner) => {
+            crate::design::text_box_for_resize(app, id, corner);
+            let item = app.doc.item(id)?;
+            Some(Drag::Resize { id, corner, original: transform, original_kind: Box::new(item.kind.clone()) })
+        }
+    }
+}
+
 /// A grabbed corner of the multi-selection's box scales its free, unlocked items from the opposite corner. The
 /// scale is measured from the pressed point, so grabbing the handle (a few points outside the items) doesn't jump.
 fn scale_drag(app: &FrankApp, bounds: Aabb, rect: Rect, screen: Pos2) -> Option<Drag> {
@@ -266,8 +288,9 @@ fn scale_drag(app: &FrankApp, bounds: Aabb, rect: Rect, screen: Pos2) -> Option<
     Some(Drag::Scale { items, anchor, grabbed, applied: 1.0 })
 }
 
-/// Applies the drag with the pointer at world point `point`.
-pub fn update(app: &mut FrankApp, point: V2, is_shift: bool) {
+/// Applies the drag with the pointer at world point `point` and the keys `held` now.
+pub fn update(app: &mut FrankApp, point: V2, held: Held) {
+    let is_shift = held.is_shift;
     let mut drag = std::mem::replace(&mut app.canvas.drag, Drag::None);
     match &mut drag {
         Drag::Move { start, origins, drop, board_drop } => {
@@ -276,7 +299,8 @@ pub fn update(app: &mut FrankApp, point: V2, is_shift: bool) {
         }
         Drag::Lasso { points, .. } => extend_lasso(app, points, point),
         Drag::Resize { id, corner, original, original_kind } => {
-            update_resize(app, *id, *corner, original, original_kind, point, is_shift);
+            let resize = Resize { id: *id, corner: *corner, original, original_kind };
+            update_resize(app, &resize, point, held);
         }
         Drag::Scale { items, anchor, grabbed, applied } => update_scale(app, items, *anchor, *grabbed, applied, point),
         Drag::Rotate { id, center, start_angle, original } => {
@@ -351,23 +375,33 @@ fn extend_lasso(app: &FrankApp, points: &mut Vec<V2>, point: V2) {
     }
 }
 
-/// Resizes from the grabbed `corner` (signs: -1 = left/top, 1 = right/bottom) to `point`, keeping the opposite
-/// corner in place. The kind's resize rule decides the aspect: images keep it unless Shift frees it, text labels
-/// always keep it (their font scales), notes and walls only change width (the height follows the content), and the
-/// rest resize freely, keeping the aspect with Shift.
-fn update_resize(
-    app: &mut FrankApp,
+/// A resize in progress: the item, the grabbed handle and the item as it was when the drag began.
+struct Resize<'a> {
     id: Id,
+    /// Per axis: -1 the left or top side, 1 the right or bottom, 0 an axis that stays (an edge handle).
     corner: V2,
-    original: &Transform,
-    original_kind: &ItemKind,
-    point: V2,
-    is_shift: bool,
-) {
+    original: &'a Transform,
+    original_kind: &'a ItemKind,
+}
+
+/// Resizes from the grabbed handle to `point`, keeping the opposite side in place (or, with Alt, the centre). The
+/// kind's resize rule decides the aspect: images keep it unless Shift frees it, text labels always keep it (their
+/// font scales), notes and walls only change width (the height follows the content), and the rest resize freely,
+/// keeping the aspect with Shift. An edge handle changes one side; keeping the aspect then scales the other side
+/// around its middle.
+fn update_resize(app: &mut FrankApp, resize: &Resize, point: V2, held: Held) {
+    let Resize { id, corner, original, original_kind } = *resize;
     let half = original.size * 0.5;
-    let anchor = v2(-corner.x * half.x, -corner.y * half.y);
+    let is_from_center = held.is_alt;
+    let anchor = if is_from_center { V2::ZERO } else { v2(-corner.x * half.x, -corner.y * half.y) };
     let local = original.world_to_local(point);
-    let mut size = (local - anchor).abs();
+    let pulled = (local - anchor).abs();
+    let side = |sign: f32, pulled: f32, original: f32| match (sign == 0.0, is_from_center) {
+        (true, _) => original,
+        (false, true) => pulled * 2.0,
+        (false, false) => pulled,
+    };
+    let mut size = v2(side(corner.x, pulled.x, original.size.x), side(corner.y, pulled.y, original.size.y));
     let mut rule = place::resize_rule(original_kind);
     // A Design text layer that wraps (auto height, fixed) resizes its box, never its font.
     let resizes_text_box = app.doc.item(id).is_some_and(crate::design::text_resizes_its_box);
@@ -375,14 +409,13 @@ fn update_resize(
         rule = ResizeRule::Free;
     }
     let keeps_aspect = match rule {
-        ResizeRule::KeepAspect => !is_shift,
+        ResizeRule::KeepAspect => !held.is_shift,
         ResizeRule::ScalesContent => true,
-        ResizeRule::Free => is_shift || (!resizes_text_box && cards::card(original_kind).keeps_aspect()),
+        ResizeRule::Free => held.is_shift || (!resizes_text_box && cards::card(original_kind).keeps_aspect()),
         ResizeRule::WidthOnly => false,
     };
     if keeps_aspect {
-        let ratio = original.size.x / original.size.y.max(1e-3);
-        size = if size.x / size.y.max(1e-3) > ratio { v2(size.y * ratio, size.y) } else { v2(size.x, size.x / ratio) };
+        size = keep_aspect(original.size, size, corner);
     }
     size = snap::snap_size(app, size).max(v2(MIN_RESIZE, MIN_RESIZE));
     if rule == ResizeRule::WidthOnly {
@@ -391,7 +424,13 @@ fn update_resize(
     if matches!(original_kind, ItemKind::Wall { .. }) {
         size.x = size.x.max(cards::MIN_WALL_WIDTH);
     }
-    let center = original.local_to_world(anchor + v2(corner.x * size.x, corner.y * size.y) * 0.5);
+    // The centre moves by half the growth toward the grabbed side. An edge's other axis has no sign and stays put,
+    // and so does everything with Alt.
+    let center_local = if is_from_center { V2::ZERO } else { anchor + v2(corner.x * size.x, corner.y * size.y) * 0.5 };
+    let mut center = original.local_to_world(center_local);
+    if !keeps_aspect && !is_from_center && !snap::is_grid_snapping(app) {
+        (center, size) = crate::design::guides::snap_resized(app, id, original, center, size, corner);
+    }
     // Text labels re-fit their box to the text every frame, so their font size is set from the
     // drag start instead of scaling relative to the current (auto-fitted) size.
     let text_font = match original_kind {
@@ -419,6 +458,19 @@ fn update_resize(
         let update = command::ItemUpdate { board, item: id, font_size: Some(font_size), ..Default::default() };
         emit(app, Command::ItemUpdate(update));
     }
+}
+
+/// `size` with the ratio of `original`. From a corner the side pulled further leads; from an edge the pulled side
+/// leads and the other follows.
+fn keep_aspect(original: V2, size: V2, corner: V2) -> V2 {
+    let ratio = original.x / original.y.max(1e-3);
+    if corner.y == 0.0 {
+        return v2(size.x, size.x / ratio);
+    }
+    if corner.x == 0.0 {
+        return v2(size.y * ratio, size.y);
+    }
+    if size.x / size.y.max(1e-3) > ratio { v2(size.y * ratio, size.y) } else { v2(size.x, size.x / ratio) }
 }
 
 /// Scales the selection so the grabbed corner follows the pointer along the box's diagonal (uniformly, from
@@ -476,11 +528,12 @@ pub fn end(app: &mut FrankApp, point: V2) {
         Drag::Move { origins, board_drop, .. } => end_move(app, &origins, point, board_drop),
         Drag::Marquee { start, additive } => {
             let ids = app.doc.items_in(Aabb::from_points(start, point), app.time);
-            select::select_area(app, ids, additive);
+            select::select_area(app, ids, start, additive);
         }
         Drag::Lasso { points, is_additive } => {
             let ids = select::lasso_hits(app, &points);
-            select::select_area(app, ids, is_additive);
+            let start = points.first().copied().unwrap_or(point);
+            select::select_area(app, ids, start, is_additive);
         }
         Drag::Create { id, .. } => {
             let was_click = app

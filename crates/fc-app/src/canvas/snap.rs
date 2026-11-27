@@ -3,7 +3,8 @@
 //! - **Grid:** when the board snaps to its grid (`BoardSettings::grid.snaps`), a moved item's top-left corner and a
 //!   resized item's size land on whole cells. Holding the snap modifier (Ctrl, ⌘ on a Mac) while dragging inverts
 //!   the board setting for that drag, so snapping can be turned on (or off) for one move.
-//! - **Smart guides:** when the grid doesn't snap, a moved item's edges and centre snap to the edges and centres of
+//! - **Smart guides:** when the grid doesn't snap (in a design space: `design::guides`, to siblings and parent), a
+//!   moved item's edges and centre snap to the edges and centres of
 //!   the items on screen within [`GUIDE_SNAP_DISTANCE`], and `overlays.rs` draws a line along each match.
 //!
 //! The move drag snaps the first dragged item with [`snap_item`] and moves the rest of the selection by the same
@@ -62,6 +63,9 @@ pub fn snap_item(app: &FrankApp, item: Id, center: V2) -> V2 {
     if is_grid_snapping(app) {
         return snap_point(app, center - half) + half;
     }
+    if crate::design::is_design_board(app) {
+        return crate::design::guides::snap_move(app, item, center);
+    }
     let others = alignment_targets(app);
     let threshold = GUIDE_SNAP_DISTANCE / app.canvas.cam.zoom;
     let moved = Aabb { min: center - half, max: center + half };
@@ -81,9 +85,10 @@ pub fn snap_size(app: &FrankApp, size: V2) -> V2 {
 }
 
 /// The guide lines for the moved item `item` with its centre at `center`: every edge or centre that lines up with
-/// one of an item on screen. Empty while the grid snaps.
+/// one of an item on screen. Empty while the grid snaps, and in a design space, which draws its own
+/// (`design::guides`).
 pub fn guides(app: &FrankApp, item: Id, center: V2) -> Vec<Guide> {
-    if is_grid_snapping(app) {
+    if is_grid_snapping(app) || crate::design::is_design_board(app) {
         return Vec::new();
     }
     let Some(half) = half_extent(app, item) else { return Vec::new() };

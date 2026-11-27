@@ -43,6 +43,16 @@ pub struct LayersState {
     renaming: Option<(Id, String)>,
     /// The layer being dragged.
     dragging: Option<Id>,
+    /// The row under the pointer and the egui pass it was seen in, for the canvas's hover outline
+    /// (`hover.rs`). A pass number keeps a hidden panel's last row from sticking.
+    hovered_row: Option<(Id, u64)>,
+}
+
+impl LayersState {
+    /// The layer whose row the pointer is over in this egui pass.
+    pub fn hovered_row(&self, pass: u64) -> Option<Id> {
+        self.hovered_row.filter(|(_, seen)| *seen == pass).map(|(id, _)| id)
+    }
 }
 
 /// One row: an item and how deep it is nested.
@@ -67,6 +77,8 @@ enum Action {
     SetHidden(Id, bool),
     SetLocked(Id, bool),
     Move { dragged: Id, slot: LayerSlot },
+    /// The pointer is over the row in this egui pass.
+    Hover(Id, u64),
 }
 
 pub fn show(app: &mut FrankApp, ui: &mut Ui) {
@@ -170,6 +182,9 @@ fn row_ui(app: &FrankApp, ui: &mut Ui, row: Row, actions: &mut Vec<Action>) -> O
     let inner = rect.shrink2(vec2(PANEL_PADDING, 0.0));
     let is_selected = app.sel.items.contains(&row.id);
     let is_hovered = response.hovered();
+    if is_hovered {
+        actions.push(Action::Hover(row.id, ui.ctx().cumulative_pass_nr()));
+    }
     let fill = row_fill(is_selected, is_hovered);
     ui.painter().rect_filled(inner, theme::RADIUS_MD, fill);
     let text_color = if item.is_hidden { theme::text_tertiary() } else { theme::text_primary() };
@@ -323,6 +338,7 @@ fn apply(app: &mut FrankApp, action: Action) {
         }
         Action::StartRenameWith(id, text) => app.design_ui.layers.renaming = Some((id, text)),
         Action::StartDrag(id) => app.design_ui.layers.dragging = Some(id),
+        Action::Hover(id, pass) => app.design_ui.layers.hovered_row = Some((id, pass)),
         Action::Rename(id, text) => {
             app.design_ui.layers.renaming = None;
             let is_changed = app.doc.item(id).is_some_and(|item| item.name != text);

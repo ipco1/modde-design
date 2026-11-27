@@ -19,13 +19,13 @@ mod connectors;
 #[cfg(test)]
 mod create_select_tests;
 mod create;
-mod drag;
+pub(crate) mod drag;
 mod draw_mode;
 mod editor;
 mod format_bar;
 mod grid;
-mod handles;
-mod hit;
+pub(crate) mod handles;
+pub(crate) mod hit;
 pub(crate) mod image_menu;
 mod index;
 mod ink;
@@ -36,7 +36,7 @@ mod media_controls;
 pub(crate) mod menu;
 mod minimap;
 mod overlays;
-mod paint;
+pub(crate) mod paint;
 mod pointer;
 #[cfg(test)]
 mod rich_bench;
@@ -47,7 +47,7 @@ mod scrollbars;
 mod select;
 mod selection_keys;
 mod selection_menu;
-mod snap;
+pub(crate) mod snap;
 #[cfg(test)]
 mod tests;
 mod template_preview;
@@ -179,6 +179,11 @@ impl Default for CanvasState {
 }
 
 impl CanvasState {
+    /// The pointer drag in progress (`drag.rs`), for overlays outside the canvas module.
+    pub(crate) fn drag(&self) -> &Drag {
+        &self.drag
+    }
+
     pub fn remember_camera(&mut self, board: BoardId) {
         self.cameras.insert(board, self.cam);
     }
@@ -234,6 +239,7 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     }
     menu::show(app, &response);
     view::refresh_index(app);
+    crate::design::begin_frame(app);
 
     let hovered = response
         .hover_pos()
@@ -303,10 +309,13 @@ fn escape(app: &mut FrankApp) {
     }
 }
 
-/// Enter: ends the pen path in progress.
+/// Enter: ends the pen path in progress; in a design space it otherwise goes into the selection
+/// (`design::pick::enter`).
 fn enter(app: &mut FrankApp) {
     if is_drawing_a_path(app) {
         finish_pen(app, PathEnd::Open);
+    } else {
+        crate::design::pick::enter(app);
     }
 }
 

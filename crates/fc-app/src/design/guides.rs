@@ -1,0 +1,430 @@
+//! Smart guides in a design space, after Figma: a moved layer snaps its edges and centre to its siblings' and to
+//! its parent frame's, and snaps to equal spacing (the gap to a neighbour matches a gap between two siblings, or
+//! the layer sits halfway between two). A resized layer's moving edges snap to the same lines. The guides are
+//! drawn in the measurement red with the matched gaps' values (kit G-12).
+//!
+//! The targets are the layer's siblings on screen (`tree.rs`), never the whole board, so a design space of
+//! hundreds of layers costs what its visible siblings do. Snapping only changes where the pointer puts things:
+//! the commands carry exact positions (UI-only, like `canvas/snap.rs`).
+
+use super::tree::DesignTree;
+use crate::app::FrankApp;
+use crate::canvas::drag::Drag;
+use crate::canvas::snap::{Axis, Guide};
+use crate::theme;
+use eframe::egui::{Align2, Painter, Rect, Stroke, pos2, vec2};
+use fc_core::{Aabb, Document, Id, V2, v2};
+use std::collections::HashSet;
+
+/// An edge, centre or gap this close to a target (screen points) snaps to it.
+const SNAP_DISTANCE: f32 = 6.0;
+/// Lines and gaps this close (screen points) count as matched and get a guide.
+const MATCH_DISTANCE: f32 = 0.5;
+/// Guides run this far past the boxes they join (screen points).
+const OVERHANG: f32 = 6.0;
+/// Size of the end ticks of a spacing guide (screen points).
+const TICK: f32 = 4.0;
+/// The gap value's label: height, text inset (screen points).
+const LABEL_HEIGHT: f32 = 16.0;
+const LABEL_PADDING_X: f32 = 4.0;
+
+/// What a moved or resized layer lines up with: its siblings' boxes and its parent's box.
+#[derive(Default)]
+pub struct Targets {
+    pub siblings: Vec<Aabb>,
+    pub parent: Option<Aabb>,
+}
+
+impl Targets {
+    /// Every box whose edges and centre are alignment lines.
+    fn boxes(&self) -> impl Iterator<Item = &Aabb> {
+        self.siblings.iter().chain(self.parent.iter())
+    }
+}
+
+/// An equal-spacing guide: along `axis`, the gap from `from` to `to`, drawn at `across` on the other axis.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Gap {
+    pub axis: Axis,
+    pub from: f32,
+    pub to: f32,
+    pub across: f32,
+}
+
+/// Where the moved layer `item` lands when the pointer puts its centre at `center`: snapped to its siblings and
+/// parent, by alignment or by equal spacing, whichever is closer on each axis.
+pub fn snap_move(app: &FrankApp, item: Id, center: V2) -> V2 {
+    let Some(half) = half_extent(app, item) else { return center };
+    let targets = targets(app, item);
+    let moved = Aabb { min: center - half, max: center + half };
+    center + snap_offset(moved, &targets, SNAP_DISTANCE / app.canvas.cam.zoom)
+}
+
+/// The resized box of `item` with its moving edges snapped to its siblings and parent. `moving` says which edges
+/// move per axis (-1 the left or top, 1 the right or bottom, 0 none). Unrotated layers only.
+fn snap_resize(app: &FrankApp, item: Id, bounds: Aabb, moving: V2) -> Aabb {
+    let targets = targets(app, item);
+    let threshold = SNAP_DISTANCE / app.canvas.cam.zoom;
+    let mut snapped = bounds;
+    for axis in [Axis::X, Axis::Y] {
+        let sign = component(moving, axis);
+        if sign == 0.0 {
+            continue;
+        }
+        let edge = if sign < 0.0 { component(bounds.min, axis) } else { component(bounds.max, axis) };
+        let lines = targets.boxes().flat_map(|target| lines(*target, axis));
+        let Some(offset) = nearest([edge].into_iter(), lines, threshold) else { continue };
+        if sign < 0.0 {
+            set_component(&mut snapped.min, axis, edge + offset);
+        } else {
+            set_component(&mut snapped.max, axis, edge + offset);
+        }
+    }
+    snapped
+}
+
+/// A resize's new box (`center`, `size` in world units) with its moving edges snapped, when the open board is a
+/// design space and the layer is upright and unscaled. `moving` is the grabbed handle's signs per axis.
+pub fn snap_resized(
+    app: &FrankApp,
+    item: Id,
+    transform: &fc_core::Transform,
+    center: V2,
+    size: V2,
+    moving: V2,
+) -> (V2, V2) {
+    let is_upright = transform.rotation == 0.0 && transform.scale == 1.0;
+    if !super::is_design_board(app) || !is_upright {
+        return (center, size);
+    }
+    let half = size * 0.5;
+    let snapped = snap_resize(app, item, Aabb { min: center - half, max: center + half }, moving);
+    ((snapped.min + snapped.max) * 0.5, snapped.max - snapped.min)
+}
+
+/// The design space's smart guides while a layer moves or resizes: the matched alignment lines and gaps.
+pub fn paint(app: &FrankApp, painter: &Painter, rect: Rect) {
+    let item = match app.canvas.drag() {
+        Drag::Move { origins, .. } => origins.first().map(|(id, _)| *id),
+        Drag::Resize { id, .. } => Some(*id),
+        _ => None,
+    };
+    let Some(item) = item else { return };
+    let Some(found) = app.doc.item(item) else { return };
+    let moved = app.doc.transform_at(found, app.time).aabb();
+    let targets = targets(app, item);
+    let tolerance = MATCH_DISTANCE / app.canvas.cam.zoom;
+    let cam = app.canvas.cam;
+    let stroke = Stroke::new(1.0, theme::danger());
+    let overhang = OVERHANG / cam.zoom;
+    for guide in alignment_guides(moved, &targets, tolerance) {
+        let (start, end) = match guide.axis {
+            Axis::X => (v2(guide.at, guide.from - overhang), v2(guide.at, guide.to + overhang)),
+            Axis::Y => (v2(guide.from - overhang, guide.at), v2(guide.to + overhang, guide.at)),
+        };
+        painter.line_segment([cam.to_screen(rect, start), cam.to_screen(rect, end)], stroke);
+    }
+    if matches!(app.canvas.drag(), Drag::Move { .. }) {
+        for gap in spacing_guides(moved, &targets.siblings, tolerance) {
+            paint_gap(app, painter, rect, gap, stroke);
+        }
+    }
+}
+
+/// One spacing guide: a line with end ticks across the gap, and its length on a red label.
+fn paint_gap(app: &FrankApp, painter: &Painter, rect: Rect, gap: Gap, stroke: Stroke) {
+    let cam = app.canvas.cam;
+    let (start, end) = match gap.axis {
+        Axis::X => (v2(gap.from, gap.across), v2(gap.to, gap.across)),
+        Axis::Y => (v2(gap.across, gap.from), v2(gap.across, gap.to)),
+    };
+    let (screen_start, screen_end) = (cam.to_screen(rect, start), cam.to_screen(rect, end));
+    painter.line_segment([screen_start, screen_end], stroke);
+    let tick = match gap.axis {
+        Axis::X => vec2(0.0, TICK),
+        Axis::Y => vec2(TICK, 0.0),
+    };
+    for point in [screen_start, screen_end] {
+        painter.line_segment([point - tick, point + tick], stroke);
+    }
+    // ponytail: one short string per guide per frame while dragging; there are a handful at most.
+    let text = super::handles::number(gap.to - gap.from);
+    let galley = painter.layout_no_wrap(text, theme::medium(theme::UI_XS), theme::text_on_accent());
+    let size = vec2(galley.size().x + LABEL_PADDING_X * 2.0, LABEL_HEIGHT);
+    let middle = screen_start + (screen_end - screen_start) * 0.5;
+    let label = Align2::CENTER_CENTER.anchor_size(middle, size);
+    painter.rect_filled(label, theme::RADIUS_SM, theme::danger());
+    let text_pos = pos2(label.min.x + LABEL_PADDING_X, label.center().y - galley.size().y * 0.5);
+    painter.galley(text_pos, galley, theme::text_on_accent());
+}
+
+/// The boxes `item` lines up with: its siblings on screen that don't move with the selection, and its parent.
+pub fn targets(app: &FrankApp, item: Id) -> Targets {
+    let tree = &app.design_ui.tree;
+    let cam = app.canvas.cam;
+    let view = app.canvas.rect;
+    let visible = Aabb::from_points(cam.to_world(view, view.min), cam.to_world(view, view.max));
+    let selected: HashSet<Id> = app.sel.items.iter().copied().collect();
+    let siblings = tree
+        .siblings(item)
+        .iter()
+        .filter(|id| !selected.contains(id) && **id != item)
+        .filter_map(|id| bounds_of(&app.doc, tree, *id))
+        .filter(|bounds| bounds.intersects(&visible))
+        .collect();
+    let parent = tree.parent(item).and_then(|parent| bounds_of(&app.doc, tree, parent));
+    Targets { siblings, parent }
+}
+
+/// An item's box, found through the tree's index (a scan only if a command moved items since it was built).
+fn bounds_of(doc: &Document, tree: &DesignTree, id: Id) -> Option<Aabb> {
+    let indexed = tree.index_of(id).and_then(|index| doc.items.get(index)).filter(|item| item.id == id);
+    let item = indexed.or_else(|| doc.item(id))?;
+    Some(item.transform.aabb())
+}
+
+/// Half the size of the item's box on screen (rotation included).
+fn half_extent(app: &FrankApp, item: Id) -> Option<V2> {
+    let item = app.doc.item(item)?;
+    let bounds = app.doc.transform_at(item, app.time).aabb();
+    Some((bounds.max - bounds.min) * 0.5)
+}
+
+/// The shift that snaps `moved` on each axis, by alignment or equal spacing (whichever is closer), within
+/// `threshold`.
+fn snap_offset(moved: Aabb, targets: &Targets, threshold: f32) -> V2 {
+    let mut offset = V2::ZERO;
+    for axis in [Axis::X, Axis::Y] {
+        let edges = lines(moved, axis);
+        let align = nearest(edges.into_iter(), targets.boxes().flat_map(|target| lines(*target, axis)), threshold);
+        let spacing = spacing_offset(moved, &targets.siblings, axis, threshold);
+        let best = match (align, spacing) {
+            (Some(align), Some(spacing)) => Some(if spacing.abs() < align.abs() { spacing } else { align }),
+            (align, spacing) => align.or(spacing),
+        };
+        set_component(&mut offset, axis, best.unwrap_or(0.0));
+    }
+    offset
+}
+
+/// The shift along `axis` that gives `moved` an equal gap: halfway between its two nearest neighbours, or the
+/// same gap to a neighbour as one between two siblings. `None` when nothing is within `threshold`.
+fn spacing_offset(moved: Aabb, siblings: &[Aabb], axis: Axis, threshold: f32) -> Option<f32> {
+    let row: Vec<Aabb> = siblings.iter().copied().filter(|other| overlaps_across(moved, *other, axis)).collect();
+    let (before, after) = neighbours(moved, &row, axis);
+    let mut candidates = Vec::new();
+    if let (Some(before), Some(after)) = (before, after) {
+        let room = component(after.min, axis) - component(before.max, axis);
+        let length = component(moved.max, axis) - component(moved.min, axis);
+        let start = component(before.max, axis) + (room - length) * 0.5;
+        candidates.push(start - component(moved.min, axis));
+    }
+    for gap in sibling_gaps(siblings, axis) {
+        if let Some(before) = before {
+            candidates.push(component(before.max, axis) + gap - component(moved.min, axis));
+        }
+        if let Some(after) = after {
+            candidates.push(component(after.min, axis) - gap - component(moved.max, axis));
+        }
+    }
+    candidates.into_iter().filter(|offset| offset.abs() <= threshold).min_by(|a, b| a.abs().total_cmp(&b.abs()))
+}
+
+/// The nearest box wholly before `moved` and the nearest wholly after it along `axis`.
+fn neighbours(moved: Aabb, row: &[Aabb], axis: Axis) -> (Option<Aabb>, Option<Aabb>) {
+    let moved_center = (component(moved.min, axis) + component(moved.max, axis)) * 0.5;
+    let before = row
+        .iter()
+        .filter(|other| component(other.max, axis) <= moved_center)
+        .max_by(|a, b| component(a.max, axis).total_cmp(&component(b.max, axis)))
+        .copied();
+    let after = row
+        .iter()
+        .filter(|other| component(other.min, axis) >= moved_center)
+        .min_by(|a, b| component(a.min, axis).total_cmp(&component(b.min, axis)))
+        .copied();
+    (before, after)
+}
+
+/// The gaps between siblings that sit next to each other along `axis` (overlapping across it).
+fn sibling_gaps(siblings: &[Aabb], axis: Axis) -> Vec<f32> {
+    sibling_gap_guides(siblings, axis).iter().map(|gap| gap.to - gap.from).collect()
+}
+
+/// The alignment lines `moved` matches, each spanning the boxes it joins.
+fn alignment_guides(moved: Aabb, targets: &Targets, tolerance: f32) -> Vec<Guide> {
+    let mut found: Vec<Guide> = Vec::new();
+    for other in targets.boxes() {
+        for axis in [Axis::X, Axis::Y] {
+            for edge in lines(moved, axis) {
+                if lines(*other, axis).iter().any(|target| (target - edge).abs() <= tolerance) {
+                    add_guide(&mut found, axis, edge, moved, *other);
+                }
+            }
+        }
+    }
+    found
+}
+
+/// Adds the guide at `at` spanning both boxes, or stretches the one already there.
+fn add_guide(found: &mut Vec<Guide>, axis: Axis, at: f32, moved: Aabb, other: Aabb) {
+    let across = match axis {
+        Axis::X => Axis::Y,
+        Axis::Y => Axis::X,
+    };
+    let from = component(moved.min, across).min(component(other.min, across));
+    let to = component(moved.max, across).max(component(other.max, across));
+    match found.iter_mut().find(|guide| guide.axis == axis && (guide.at - at).abs() < f32::EPSILON) {
+        Some(guide) => {
+            guide.from = guide.from.min(from);
+            guide.to = guide.to.max(to);
+        }
+        None => found.push(Guide { axis, at, from, to }),
+    }
+}
+
+/// The equal gaps `moved` takes part in: its gaps to its neighbours that match a gap between siblings (or each
+/// other), and those siblings' gaps, so the eye sees which spaces are equal.
+fn spacing_guides(moved: Aabb, siblings: &[Aabb], tolerance: f32) -> Vec<Gap> {
+    let mut found = Vec::new();
+    for axis in [Axis::X, Axis::Y] {
+        let row: Vec<Aabb> = siblings.iter().copied().filter(|other| overlaps_across(moved, *other, axis)).collect();
+        let (before, after) = neighbours(moved, &row, axis);
+        let mine: Vec<Gap> = [
+            before.map(|before| gap_between(before, moved, axis)),
+            after.map(|after| gap_between(moved, after, axis)),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let theirs = sibling_gap_guides(siblings, axis);
+        for gap in &mine {
+            let length = gap.to - gap.from;
+            let matches = |other: &Gap| ((other.to - other.from) - length).abs() <= tolerance;
+            let matched_theirs: Vec<Gap> = theirs.iter().copied().filter(matches).collect();
+            let matched_mine = mine.iter().filter(|other| *other != gap && matches(other)).count();
+            if !matched_theirs.is_empty() || matched_mine > 0 {
+                found.push(*gap);
+                found.extend(matched_theirs);
+            }
+        }
+    }
+    found.dedup();
+    found
+}
+
+/// The gaps between siblings that sit next to each other along `axis` (overlapping across it), as guides.
+fn sibling_gap_guides(siblings: &[Aabb], axis: Axis) -> Vec<Gap> {
+    let mut sorted: Vec<Aabb> = siblings.to_vec();
+    sorted.sort_by(|a, b| component(a.min, axis).total_cmp(&component(b.min, axis)));
+    let mut gaps = Vec::new();
+    for (index, first) in sorted.iter().enumerate() {
+        let next = sorted[index + 1..].iter().find(|other| {
+            overlaps_across(*first, **other, axis) && component(other.min, axis) >= component(first.max, axis)
+        });
+        if let Some(next) = next {
+            gaps.push(gap_between(*first, *next, axis));
+        }
+    }
+    gaps
+}
+
+/// The gap from `first` to `second` along `axis`, drawn across the middle of their shared span.
+fn gap_between(first: Aabb, second: Aabb, axis: Axis) -> Gap {
+    let across = match axis {
+        Axis::X => Axis::Y,
+        Axis::Y => Axis::X,
+    };
+    let shared_min = component(first.min, across).max(component(second.min, across));
+    let shared_max = component(first.max, across).min(component(second.max, across));
+    Gap { axis, from: component(first.max, axis), to: component(second.min, axis), across: (shared_min + shared_max) * 0.5 }
+}
+
+/// Whether two boxes share some span across `axis` (they sit in one row for a horizontal gap).
+fn overlaps_across(first: Aabb, second: Aabb, axis: Axis) -> bool {
+    match axis {
+        Axis::X => first.min.y < second.max.y && second.min.y < first.max.y,
+        Axis::Y => first.min.x < second.max.x && second.min.x < first.max.x,
+    }
+}
+
+/// The three lines of a box along `axis`: its start edge, centre and end edge.
+fn lines(bounds: Aabb, axis: Axis) -> [f32; 3] {
+    let start = component(bounds.min, axis);
+    let end = component(bounds.max, axis);
+    [start, (start + end) * 0.5, end]
+}
+
+/// The smallest shift (within `threshold`) that puts one of `moved` on one of `targets`.
+fn nearest(moved: impl Iterator<Item = f32> + Clone, targets: impl Iterator<Item = f32>, threshold: f32) -> Option<f32> {
+    let mut best: Option<f32> = None;
+    for target in targets {
+        for edge in moved.clone() {
+            let offset = target - edge;
+            let is_closer = best.is_none_or(|best| offset.abs() < best.abs());
+            if offset.abs() <= threshold && is_closer {
+                best = Some(offset);
+            }
+        }
+    }
+    best
+}
+
+fn component(point: V2, axis: Axis) -> f32 {
+    match axis {
+        Axis::X => point.x,
+        Axis::Y => point.y,
+    }
+}
+
+fn set_component(point: &mut V2, axis: Axis, value: f32) {
+    match axis {
+        Axis::X => point.x = value,
+        Axis::Y => point.y = value,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bounds(min: (f32, f32), max: (f32, f32)) -> Aabb {
+        Aabb { min: v2(min.0, min.1), max: v2(max.0, max.1) }
+    }
+
+    #[test]
+    fn a_moved_layer_snaps_to_its_parents_centre() {
+        let targets = Targets { siblings: vec![], parent: Some(bounds((0.0, 0.0), (400.0, 400.0))) };
+        let moved = bounds((153.0, 20.0), (253.0, 60.0));
+        assert_eq!(snap_offset(moved, &targets, 6.0), v2(-3.0, 0.0), "its centre 203 snaps to 200");
+    }
+
+    #[test]
+    fn a_moved_layer_snaps_halfway_between_two_siblings() {
+        let siblings = vec![bounds((0.0, 0.0), (100.0, 50.0)), bounds((300.0, 0.0), (400.0, 50.0))];
+        // 100 wide in a 200 room: halfway is 150..250. At 154 it snaps 4 back.
+        let moved = bounds((154.0, 10.0), (254.0, 40.0));
+        assert_eq!(spacing_offset(moved, &siblings, Axis::X, 6.0), Some(-4.0));
+    }
+
+    #[test]
+    fn a_moved_layer_snaps_to_the_gap_between_two_siblings_and_shows_both_gaps() {
+        let siblings = vec![bounds((0.0, 0.0), (100.0, 50.0)), bounds((120.0, 0.0), (220.0, 50.0))];
+        // Right of the second with a 23 gap: snaps to the 20 gap the siblings have.
+        let moved = bounds((243.0, 0.0), (343.0, 50.0));
+        assert_eq!(spacing_offset(moved, &siblings, Axis::X, 6.0), Some(-3.0));
+        let snapped = bounds((240.0, 0.0), (340.0, 50.0));
+        let gaps = spacing_guides(snapped, &siblings, 0.5);
+        assert_eq!(gaps.len(), 2, "{gaps:?}");
+        assert!(gaps.iter().all(|gap| gap.to - gap.from == 20.0));
+    }
+
+    #[test]
+    fn a_resized_edge_snaps_to_a_siblings_edge_and_the_other_edges_stay() {
+        let targets = Targets { siblings: vec![bounds((0.0, 200.0), (300.0, 260.0))], parent: None };
+        let threshold = 6.0;
+        let resized = bounds((0.0, 0.0), (296.0, 50.0));
+        let lines = targets.boxes().flat_map(|target| lines(*target, Axis::X));
+        assert_eq!(nearest([resized.max.x].into_iter(), lines, threshold), Some(4.0));
+    }
+}

@@ -33,7 +33,14 @@ pub const BINDINGS: &[Binding] = &[
     Binding {
         keys: Keys::Exact(&[shift(Key::Enter)]),
         scope: Scope::Canvas,
-        run: |app| create::create_next(app, NextLink::None),
+        // In a design space Shift+Enter selects the parent layers instead, as in Figma.
+        run: |app| {
+            if crate::design::is_design_board(app) {
+                crate::design::pick::select_parents(app);
+            } else {
+                create::create_next(app, NextLink::None);
+            }
+        },
     },
     Binding {
         keys: Keys::Exact(&[command(Key::Enter)]),

@@ -4,7 +4,7 @@
 use super::cards::{self, DoubleClick};
 use super::create::{TextItem, create_text_item, pen_add_point, place_with_tool};
 use super::drag::{self, Drag, Held};
-use super::hit::{hit, link_at, pick};
+use super::hit::{Depth, hit, link_at, pick};
 use super::select;
 use super::rich_card;
 use crate::app::FrankApp;
@@ -30,13 +30,18 @@ pub fn handle(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect
     if let Some(icon) = cursor(app.tool) {
         ui.ctx().set_cursor_icon(icon);
     }
+    if matches!(app.canvas.drag, Drag::None)
+        && let Some((id, grab)) = crate::design::handles::grab_at(app, screen, rect)
+    {
+        ui.ctx().set_cursor_icon(crate::design::handles::cursor(app, id, grab));
+    }
 
     if response.drag_started_by(PointerButton::Primary) {
         let origin = ui.input(|i| i.pointer.press_origin()).unwrap_or(screen);
         drag::begin(app, cam.to_world(rect, origin), origin, rect, held);
     }
     if response.dragged_by(PointerButton::Primary) {
-        drag::update(app, point, held.is_shift);
+        drag::update(app, point, held);
     }
     if response.drag_stopped() && !matches!(app.canvas.drag, Drag::None) {
         drag::end(app, point);
@@ -52,7 +57,7 @@ pub fn handle(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect
     }
     if response.secondary_clicked() {
         app.canvas.menu_world = point;
-        if let Some(id) = pick(app, point, screen, rect)
+        if let Some(id) = pick(app, point, screen, rect, Depth::Context)
             && !app.sel.items.contains(&id)
         {
             app.sel.set(id);
@@ -107,7 +112,7 @@ fn cursor(tool: Tool) -> Option<CursorIcon> {
 
 fn click(app: &mut FrankApp, point: V2, screen: Pos2, rect: Rect, held: Held) {
     match app.tool {
-        Tool::Select | Tool::Connect | Tool::Draw => click_select(app, point, screen, rect, held.is_shift || held.is_command),
+        Tool::Select | Tool::Connect | Tool::Draw => click_select(app, point, screen, rect, held),
         Tool::Note
         | Tool::Scene
         | Tool::Text
@@ -130,9 +135,10 @@ fn click(app: &mut FrankApp, point: V2, screen: Pos2, rect: Rect, held: Held) {
 }
 
 /// Selects the item (Shift or Ctrl toggles it, DR4.2.2) or the link under the pointer, or clears the selection on
-/// empty space.
-fn click_select(app: &mut FrankApp, point: V2, screen: Pos2, rect: Rect, is_toggle: bool) {
-    if let Some(id) = pick(app, point, screen, rect) {
+/// empty space. In a design space Shift toggles and Ctrl/⌘ selects the deepest layer (`design::pick`).
+fn click_select(app: &mut FrankApp, point: V2, screen: Pos2, rect: Rect, held: Held) {
+    let (is_toggle, depth) = click_rule(app, held);
+    if let Some(id) = pick(app, point, screen, rect, depth) {
         if is_toggle {
             select::toggle(app, id);
         } else {
@@ -144,6 +150,15 @@ fn click_select(app: &mut FrankApp, point: V2, screen: Pos2, rect: Rect, is_togg
     } else if !is_toggle {
         app.sel.clear();
     }
+}
+
+/// Whether a click or drag with `held` adds to the selection, and how deep it picks.
+pub(super) fn click_rule(app: &FrankApp, held: Held) -> (bool, Depth) {
+    if !crate::design::is_design_board(app) {
+        return (held.is_shift || held.is_command, Depth::Context);
+    }
+    let depth = if held.is_command { Depth::Deepest } else { Depth::Context };
+    (held.is_shift, depth)
 }
 
 /// Select tool: double-click on empty space adds a note; on a card, the card decides (`Card::double_click`). A
@@ -161,9 +176,15 @@ fn double_click(app: &mut FrankApp, point: V2, screen: Pos2, rect: Rect) {
         }
         return;
     };
-    // Design: a double-click goes into a group, then into a path's points.
-    if crate::design::groups::enter_group_at(app, id) || crate::design::vector_edit::enter(app, id) {
-        return;
+    // Design: a double-click goes one layer deeper, then into a path's points.
+    if crate::design::is_design_board(app) {
+        if let Some(deeper) = crate::design::pick::deeper_target(app, id) {
+            app.sel.set(deeper);
+            return;
+        }
+        if crate::design::vector_edit::enter(app, id) {
+            return;
+        }
     }
     let Some(item) = app.doc.item(id) else { return };
     let transform = app.doc.transform_at(item, app.time);

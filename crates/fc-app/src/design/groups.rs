@@ -1,7 +1,6 @@
 //! Groups and masks in a design space (B3.5, B11.2; core rules in `fc_core::kinds::group`): Ctrl+G groups the
-//! selection, Ctrl+Alt+M makes a mask group, Ctrl+Shift+G ungroups. A click picks a member's outermost group; a
-//! double-click enters the group (`DesignState::entered_group`) and picks the member under the pointer, and clicks
-//! then stay inside that group until one lands outside it.
+//! selection, Ctrl+Alt+M makes a mask group, Ctrl+Shift+G ungroups. Which member a click picks is `pick.rs`: a
+//! group is a layer like a frame, so a click picks the group and a double-click goes into it.
 //!
 //! The paint loop asks [`MaskCache`] which items are masks (not drawn) and which mask clips each member.
 //! ponytail: a mask clips to its box on screen (egui clips to rectangles), exact for an unrotated rectangle; the
@@ -56,7 +55,6 @@ pub fn ungroup_selection(app: &mut FrankApp) {
     }
     let ungroup = GroupUngroup { board: app.current, groups };
     let Ok(outcome) = app.dispatch(Command::Group(GroupCommand::Ungroup(ungroup))) else { return };
-    app.design_ui.entered_group = None;
     app.sel.items = outcome.items;
 }
 
@@ -93,42 +91,6 @@ pub fn combine_selection(app: &mut FrankApp, op: BooleanOp) {
 
 fn is_group(doc: &Document, id: Id) -> bool {
     doc.item(id).is_some_and(|item| group::is_group(&item.kind))
-}
-
-/// The item a click on `hit` selects: its outermost group, or inside the entered group the member holding it. A
-/// click outside the entered group leaves it.
-pub fn pick(app: &mut FrankApp, hit: Id) -> Id {
-    let entered = app.design_ui.entered_group;
-    if let Some(entered_group) = entered
-        && !group::descendants(&app.doc, entered_group).contains(&hit)
-    {
-        app.design_ui.entered_group = None;
-    }
-    group::pick(&app.doc, hit, app.design_ui.entered_group)
-}
-
-/// A double-click on `hit`, a member of a group the click picked as a whole: enters that group and selects the
-/// member under the pointer. Returns whether it did.
-pub fn enter_group_at(app: &mut FrankApp, hit: Id) -> bool {
-    let picked = group::pick(&app.doc, hit, app.design_ui.entered_group);
-    if picked == hit || !is_group(&app.doc, picked) {
-        return false;
-    }
-    app.design_ui.entered_group = Some(picked);
-    let member = group::pick(&app.doc, hit, Some(picked));
-    app.sel.set(member);
-    true
-}
-
-/// The marquee's or lasso's items as picks: members become their groups (unless inside the entered group), each
-/// once, in the order first met.
-pub fn picks(app: &FrankApp, items: &[Id]) -> Vec<Id> {
-    let mut seen = HashSet::new();
-    items
-        .iter()
-        .map(|id| group::pick(&app.doc, *id, app.design_ui.entered_group))
-        .filter(|id| seen.insert(*id))
-        .collect()
 }
 
 /// Masks of one board revision, for the paint loop.

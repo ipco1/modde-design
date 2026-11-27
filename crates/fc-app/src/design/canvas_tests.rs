@@ -157,11 +157,12 @@ fn shapes_with_every_kind_of_paint_draw_and_a_group_member_click_picks_the_group
     assert_eq!(harness.app.sel.items, vec![group], "a click on a member picks its group");
     harness.double_click(v2(200.0, 0.0));
     assert_eq!(harness.app.sel.items, vec![second], "a double-click enters the group");
-    assert_eq!(harness.app.design_ui.entered_group, Some(group));
     harness.time_secs += CLICK_PAUSE_SECS;
     harness.click(v2(-200.0, 0.0));
     assert_eq!(harness.app.sel.items, vec![star]);
-    assert_eq!(harness.app.design_ui.entered_group, None, "a click outside leaves the group");
+    harness.time_secs += CLICK_PAUSE_SECS;
+    harness.click(v2(100.0, 0.0));
+    assert_eq!(harness.app.sel.items, vec![group], "a click outside the group's members picks the group again");
 }
 
 #[test]

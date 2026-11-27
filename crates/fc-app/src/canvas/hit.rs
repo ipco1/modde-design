@@ -2,11 +2,13 @@
 //!
 //! [`hit_at`] and [`link_at`] look only at what is near the point, through the board index (`index.rs`); use them
 //! for anything that runs every frame. [`hit`] scans the whole board and needs only a `Document`. Items inside a
-//! hidden frame are never hit. [`pick`] is what a click selects: the hit item's group, or a frame's title.
+//! hidden frame are never hit. [`pick`] is what a click selects: the hit item, a frame's title, or in a design space
+//! the layer Figma's rules pick.
 
 use super::links;
 use crate::app::FrankApp;
 use eframe::egui::{Pos2, Rect};
+pub use crate::design::pick::Depth;
 use fc_core::{Document, Id, V2, wall};
 
 /// Topmost item under `point` at `time`. Cards in a wall are drawn above their wall, so they win over it.
@@ -43,13 +45,17 @@ pub(super) fn is_index_fresh(app: &FrankApp) -> bool {
 }
 
 /// What a click at `point` (`screen` on screen) selects: a frame whose title is under the pointer, else the hit
-/// item's group, or the member of the entered group (`design::groups::pick`).
-pub fn pick(app: &mut FrankApp, point: V2, screen: Pos2, rect: Rect) -> Option<Id> {
+/// item, or in a design space the layer Figma's rules pick at `depth` (`design::pick`; `None` there starts a
+/// marquee on a frame's empty area).
+pub fn pick(app: &mut FrankApp, point: V2, screen: Pos2, rect: Rect, depth: Depth) -> Option<Id> {
     if let Some(frame) = crate::design::frames::title_at(app, screen, rect) {
         return Some(frame);
     }
     let id = hit(&app.doc, point, app.time)?;
-    Some(crate::design::groups::pick(app, id))
+    if !crate::design::is_design_board(app) {
+        return Some(id);
+    }
+    crate::design::pick::click_target(app, id, depth)
 }
 
 /// The link under the screen point `screen`, if any (its geometry is `links.rs`'s).

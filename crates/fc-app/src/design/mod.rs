@@ -17,9 +17,14 @@ pub mod flyouts;
 pub mod font_picker;
 pub mod frames;
 pub mod groups;
+pub mod guides;
+pub mod handles;
+pub mod hover;
 pub mod layers;
 pub mod overlay;
+pub mod pick;
 pub mod rulers;
+pub mod tree;
 pub mod typefaces;
 pub mod vector_edit;
 #[cfg(test)]
@@ -33,6 +38,7 @@ use fc_core::auto_layout::{LayoutCommand, LayoutSet, LayoutWrap};
 use crate::tool::Tool;
 use fc_core::command::{self, ItemStyle, PathCreate};
 use fc_core::kinds::frame::FramePreset;
+use fc_core::typography::{TextResize, TextTypography};
 use fc_core::{BoardId, BoardKind, Command, Id, ItemKind, PathPoint, Rgba, V2, Workspace};
 
 /// A line shorter than this is a slip of the mouse, not a line (world units).
@@ -95,8 +101,8 @@ pub struct DesignState {
     pub assets: assets::AssetsState,
     /// The left panel's tab: the layers or the assets.
     pub left_tab: LeftTab,
-    /// The group a double-click went into: clicks pick its members (`groups.rs`).
-    pub entered_group: Option<Id>,
+    /// The layer tree of the open board (`tree.rs`), for the selection rules, snapping and the layers panel.
+    pub tree: tree::DesignTree,
     pub masks: groups::MaskCache,
     /// The path whose points are being edited (`vector_edit.rs`).
     pub vector_edit: Option<vector_edit::VectorEditState>,
@@ -117,14 +123,34 @@ pub fn canvas_layer(app: &mut FrankApp, ui: &mut egui::Ui, painter: &egui::Paint
         return;
     }
     overlay::paint(app, ui, painter, rect);
+    guides::paint(app, painter, rect);
     rulers::show(app, ui, rect);
     assets::accept_drop(app, ui, rect);
+}
+
+/// Brings the design caches up to date at the start of the canvas's frame, before anything paints or picks.
+pub fn begin_frame(app: &mut FrankApp) {
+    if is_design_board(app) {
+        pick::tree(app);
+    }
 }
 
 /// Whether resizing a text label sets its box (auto height, fixed) instead of scaling its font (auto width).
 pub fn text_resizes_its_box(item: &fc_core::Item) -> bool {
     let resize = item.typeface.as_ref().map(|typeface| typeface.typography.resize).unwrap_or_default();
     matches!(item.kind, ItemKind::Text { .. }) && resize != fc_core::typography::TextResize::AutoWidth
+}
+
+/// Before a handle resizes an auto-width text label, as in Figma: the left or right edge fixes its width (the
+/// height follows the text), any other handle fixes both sides. Its font then stays as it is.
+pub fn text_box_for_resize(app: &mut FrankApp, id: Id, corner: V2) {
+    let Some(item) = app.doc.item(id) else { return };
+    if !matches!(item.kind, ItemKind::Text { .. }) || text_resizes_its_box(item) {
+        return;
+    }
+    let resize = if corner.y == 0.0 { TextResize::AutoHeight } else { TextResize::Fixed };
+    let update = TextTypography { board: app.current, item: id, resize: Some(resize), ..Default::default() };
+    canvas::emit(app, Command::TextTypography(update));
 }
 
 /// Whether the open board is a design space.

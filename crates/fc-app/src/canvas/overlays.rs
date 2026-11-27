@@ -83,6 +83,9 @@ fn has_no_surface(item: &Item) -> bool {
 /// card behind them. Only
 /// with the Select tool, nothing dragged and the pointer on the canvas itself (not over a panel or the toolbar).
 fn paint_hover(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, hover: Option<Pos2>) {
+    if crate::design::hover::paint(app, ui, painter, rect, hover) {
+        return;
+    }
     let Some(pointer) = hover.filter(|pointer| rect.contains(*pointer)) else { return };
     let is_idle = app.tool == Tool::Select && matches!(app.canvas.drag, Drag::None) && app.canvas.editing.is_none();
     if !is_idle || ui.ctx().layer_id_at(pointer) != Some(ui.layer_id()) {

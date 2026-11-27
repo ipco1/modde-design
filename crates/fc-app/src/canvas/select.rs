@@ -32,10 +32,15 @@ pub fn toggle(app: &mut FrankApp, id: Id) {
     app.sel.link = None;
 }
 
-/// Adds `ids` to the selection (each once), or replaces it unless `is_additive`.
-/// Members of a group come in as their group (`design::groups::picks`).
-pub fn select_area(app: &mut FrankApp, ids: Vec<Id>, is_additive: bool) {
-    let ids = crate::design::groups::picks(app, &ids);
+/// Adds `ids` to the selection (each once), or replaces it unless `is_additive`. In a design space they come in as
+/// the layers at the depth of the area's `start` (`design::pick::area_targets`).
+pub fn select_area(app: &mut FrankApp, ids: Vec<Id>, start: V2, is_additive: bool) {
+    let ids = if crate::design::is_design_board(app) {
+        let start_hit = super::hit::hit(&app.doc, start, app.time);
+        crate::design::pick::area_targets(app, start_hit, &ids)
+    } else {
+        ids
+    };
     if !is_additive {
         app.sel.clear();
     }

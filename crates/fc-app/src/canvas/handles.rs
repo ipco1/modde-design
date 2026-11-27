@@ -106,6 +106,9 @@ pub fn paint(app: &FrankApp, painter: &Painter, rect: Rect) {
         paint_selection_box(app, painter, rect, bounds);
         return;
     }
+    if crate::design::handles::paint(app, painter, rect) {
+        return;
+    }
     let (Some(id), Tool::Select, None) = (app.sel.single(), app.tool, app.canvas.editing) else { return };
     let Some(item) = app.doc.item(id) else { return };
     let transform = app.doc.transform_at(item, app.time);
@@ -156,7 +159,8 @@ fn paint_count_tag(painter: &Painter, outline: Rect, count: usize) {
     painter.galley(tag.center() - galley.size() * 0.5, galley, theme::text_on_accent());
 }
 
-fn paint_corner(painter: &Painter, corner: Pos2) {
+/// One corner handle: the pen's 8 pt white square with a selection-blue outline.
+pub(crate) fn paint_corner(painter: &Painter, corner: Pos2) {
     let square = Rect::from_center_size(corner, Vec2::splat(CORNER_SIDE));
     painter.rect(square, 1.0, knob_fill(), Stroke::new(1.0, theme::selection_box()), StrokeKind::Middle);
 }
