@@ -112,6 +112,8 @@ pub struct DesignState {
     pub tree: tree::DesignTree,
     /// The icon picker.
     pub icon_picker: icon_picker::IconPickerState,
+    /// The open board's variables, per revision (`variables::palette`).
+    pub palette: variables::PaletteCache,
     /// The Variables window (kit G-11).
     pub variables: variables::VariablesState,
     /// The label the Text tool made, until typing in it ends (`text_tool.rs` deletes it if it stays empty).

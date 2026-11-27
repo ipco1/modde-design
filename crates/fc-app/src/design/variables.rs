@@ -16,7 +16,9 @@ use eframe::egui::{self, Margin, RectAlign, Sense, Ui, pos2, vec2};
 use fc_core::variables::{
     self, Variable, VariableKind, VariableRename, VariableSpec, VariableValue, VariablesCommand, VariablesSet,
 };
-use fc_core::{Command, Rgba};
+use fc_core::variables::Palette;
+use fc_core::{BoardId, Command, Id, Rgba};
+use std::sync::Arc;
 use std::collections::BTreeMap;
 
 /// The window's size, the collections column and a value column (kit G-11, 880 wide).
@@ -59,6 +61,44 @@ pub struct VariablesState {
     renaming: Option<(String, String)>,
 }
 
+/// The open board's palette and the mode of one item, worked out once per board revision: `Palette::of` clones
+/// every variable and `mode_of` walks the frames, too much for every frame of the properties panel.
+#[derive(Default)]
+pub struct PaletteCache {
+    key: Option<(BoardId, u64)>,
+    palette: Arc<Palette>,
+    /// The last item whose mode was asked for, and that mode.
+    mode: Option<(Id, String)>,
+}
+
+/// The open board's palette (`DesignState::palette`), cheap to call every frame.
+pub fn palette(app: &mut FrankApp) -> Arc<Palette> {
+    let key = (app.current, app.doc_revision);
+    let cache = &mut app.design_ui.palette;
+    if cache.key != Some(key) {
+        cache.key = Some(key);
+        cache.palette = Arc::new(Palette::of(&app.ws, app.current));
+        cache.mode = None;
+    }
+    cache.palette.clone()
+}
+
+/// The mode `item` resolves its variables in (`variables::mode_of`), cached with the palette.
+pub fn mode_of(app: &mut FrankApp, item: Id) -> String {
+    let palette = palette(app);
+    if palette.is_empty() {
+        return String::new();
+    }
+    if let Some((cached, mode)) = &app.design_ui.palette.mode
+        && *cached == item
+    {
+        return mode.clone();
+    }
+    let mode = variables::mode_of(&app.doc, &palette, item);
+    app.design_ui.palette.mode = Some((item, mode.clone()));
+    mode
+}
+
 /// Opens the window.
 pub fn open(app: &mut FrankApp) {
     app.design_ui.variables.is_open = true;
@@ -69,9 +109,9 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     if !app.design_ui.variables.is_open || !super::is_design_board(app) {
         return;
     }
-    let info = app.ws.project_info(app.current);
-    let modes = variables::modes_of(&info.variable_modes);
-    let all: Vec<Variable> = info.variables.clone();
+    let palette = palette(app);
+    let modes = palette.modes.clone();
+    let all: Vec<Variable> = palette.variables.values().cloned().collect();
     let mut specs: Vec<VariableSpec> = Vec::new();
     let mut removed: Vec<String> = Vec::new();
     let mut renamed: Option<VariableRename> = None;

@@ -113,9 +113,8 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
     let parent = parent_frame(app, id);
     let project_fonts = app.ws.project_info(board).fonts.clone();
     let mut commands = Vec::new();
-    let palette = fc_core::variables::Palette::of(&app.ws, board);
-    // The mode walks the frames around the item; skipped while the project has no variables.
-    let mode = if palette.is_empty() { String::new() } else { fc_core::variables::mode_of(&app.doc, &palette, id) };
+    let palette = design::variables::palette(app);
+    let mode = design::variables::mode_of(app, id);
     let tokens = TokenContext { board, palette: &palette, mode };
     header(ui, item.kind.label(), item.name.trim(), |_| {});
     section(ui, "Position", |ui| position_rows(ui, &item, board, frame, &mut commands));
@@ -339,6 +338,10 @@ fn appearance_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mu
             commands.push(Command::ItemTransform(ItemTransform { opacity, ..transform(board, item.id) }));
         }
     });
+    if let ItemKind::Frame(frame) = &item.kind {
+        frame_radius_row(ui, item, frame.radius, board, commands);
+        return;
+    }
     let ItemKind::Rect { radius } = item.kind else { return };
     let mut radius = radius;
     ui.horizontal(|ui| {
@@ -346,6 +349,22 @@ fn appearance_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mu
         if labelled(ui, "Radius", field).changed() {
             let update = ItemUpdate { board, item: item.id, radius: Some(radius), ..Default::default() };
             commands.push(Command::ItemUpdate(update));
+        }
+    });
+}
+
+/// A frame's corner radius, a `design_apply` update (no other command sets it).
+fn frame_radius_row(ui: &mut egui::Ui, item: &Item, radius: f32, board: BoardId, commands: &mut Vec<Command>) {
+    use fc_core::design_tree::apply::UpdateOp;
+    use fc_core::design_tree::spec::NumberValue;
+    use fc_core::design_tree::{DesignApply, DesignCommand, DesignOp, NodeProps, NodeRef};
+    let mut radius = radius;
+    ui.horizontal(|ui| {
+        let field = egui::DragValue::new(&mut radius).speed(0.5).range(0.0..=MAX_RADIUS).fixed_decimals(0);
+        if labelled(ui, "Radius", field).changed() {
+            let props = NodeProps { radius: Some(NumberValue::Number(radius)), ..Default::default() };
+            let ops = vec![DesignOp::Update(UpdateOp { node: NodeRef::Id(item.id), props })];
+            commands.push(Command::Design(DesignCommand::Apply(DesignApply { board, ops })));
         }
     });
 }

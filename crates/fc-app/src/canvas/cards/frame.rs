@@ -23,7 +23,13 @@ impl Card for FrameCard {
             crate::canvas::vector_paint::paint_shape(paint, view, &corners, true);
         } else {
             let geo = view.geo;
-            let shape = epaint::RectShape::new(geo.full(), 0.0, view.fill(), view.stroke(), StrokeKind::Inside);
+            // Corner radius (world units) at the zoom; the content is still clipped to the square box.
+            let radius = match &view.item.kind {
+                fc_core::ItemKind::Frame(frame) => frame.radius * geo.scale,
+                _ => 0.0,
+            };
+            let corner = crate::canvas::paint::radius(radius);
+            let shape = epaint::RectShape::new(geo.full(), corner, view.fill(), view.stroke(), StrokeKind::Inside);
             paint.painter.add(shape.with_angle(geo.rotation));
         }
         paint_title(paint, view);

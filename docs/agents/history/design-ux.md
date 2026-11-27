@@ -51,7 +51,10 @@ Branch `feat/design-ux`, from `main` `89929b7`, with `feat/design-mcp` merged tw
 - `design/icon_picker.rs`: Phosphor search over `fc_core::kinds::icon::search` (cached per query), 8-column grid; a
   click inserts the icon centred in the selected frame / the selection's frame / the frame at the middle of the view
   (`design_apply` insert), or changes the selected icon. Shapes group "Icon", and "Change icon…" on a selected icon.
-- Only top-level frames show their name above them.
+- Only top-level frames show their name above them, and a frame's corner radius is drawn and editable (Appearance,
+  a `design_apply` update).
+- The palette and the selected item's mode are cached per board revision (`variables::palette`, `mode_of`), as
+  design-mcp's notes ask; the Variables window renames a variable on double-click (`variables_set` `rename`).
 
 ### Small edits outside the owned files (said here so the lead can review them)
 - `canvas/mod.rs`: `camera` stays private; `drag`, `hit`, `paint`, `snap`, `handles` are `pub(crate)`;
@@ -59,7 +62,7 @@ Branch `feat/design-ux`, from `main` `89929b7`, with `feat/design-mcp` merged tw
   `design::pick::enter` when no pen path is open.
 - `canvas/selection_keys.rs`: Shift+Enter selects the parents in a design space instead of "create next".
 - `canvas/overlays.rs`: the hover outline hands over to `design::hover`; the Text box drag preview.
-- `canvas/cards/frame.rs`: nested frames show no title.
+- `canvas/cards/frame.rs`: nested frames show no title; the frame's radius is drawn.
 - `canvas/items.rs`: a design label's content resize keeps its aligned side (`text_tool::grown_position`).
 - `shortcuts.rs`: none left (a Tab sibling binding was tried and removed: egui moves focus with Tab first).
 
@@ -85,7 +88,7 @@ Branch `feat/design-ux`, from `main` `89929b7`, with `feat/design-mcp` merged tw
 ## Not done
 - Number tokens in the panel (radius, gap, padding, stroke width): the core binds them, the panel shows plain
   numbers only.
-- Variables window: no rename, no add or rename of modes, no groups inside collections, no search over values.
+- Variables window: no add or rename of modes, no groups inside collections, no search over values.
 - Figma's Tab / Shift+Tab sibling walk (egui takes Tab for focus before the canvas sees it).
 - Multi-selection resize is still the uniform scale box (Figma resizes a selection freely), and no rotate for
   several layers.
