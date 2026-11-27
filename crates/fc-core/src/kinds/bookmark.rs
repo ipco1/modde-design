@@ -3,7 +3,7 @@
 //! Named bookmark because "link" is the arrow between items. The preview (title, description,
 //! image, favicon) is fetched outside fc-core; this file only stores it. A video URL gets an
 //! [`WebEmbed`] when the item is created or its URL changes.
-// ponytail: web videos can't play inside egui; the card shows the thumbnail and opens the browser.
+// ponytail: web videos can't play inside egui; the app plays them in a mini player window or the browser.
 
 use super::map::Place;
 use super::{error, is_web_url, kind_command, kind_mut, wrong_kind};
@@ -109,6 +109,15 @@ impl WebEmbed {
         match self.provider {
             EmbedProvider::Youtube => Some(format!("https://i.ytimg.com/vi/{}/hqdefault.jpg", self.video_id)),
             EmbedProvider::Vimeo => None,
+        }
+    }
+
+    /// The page that plays the video in a small window (DR5.8.1): YouTube's watch page (its embed player refuses
+    /// to play outside a web page that hosts it) and Vimeo's own player, which plays alone.
+    pub fn player_url(&self) -> String {
+        match self.provider {
+            EmbedProvider::Youtube => format!("https://www.youtube.com/watch?v={}", self.video_id),
+            EmbedProvider::Vimeo => format!("https://player.vimeo.com/video/{}?autoplay=1", self.video_id),
         }
     }
 
@@ -356,6 +365,14 @@ mod tests {
         let vimeo = WebEmbed { provider: EmbedProvider::Vimeo, video_id: "76979871".into() };
         assert_eq!(vimeo.oembed_url(), "https://vimeo.com/api/oembed.json?url=https%3A%2F%2Fvimeo.com%2F76979871");
         assert_eq!(vimeo.thumbnail_url(), None);
+    }
+
+    #[test]
+    fn a_web_video_plays_from_youtube_s_watch_page_or_vimeo_s_own_player() {
+        let youtube = WebEmbed { provider: EmbedProvider::Youtube, video_id: "dQw4w9WgXcQ".into() };
+        assert_eq!(youtube.player_url(), "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+        let vimeo = WebEmbed { provider: EmbedProvider::Vimeo, video_id: "42".into() };
+        assert_eq!(vimeo.player_url(), "https://player.vimeo.com/video/42?autoplay=1");
     }
 
     #[test]

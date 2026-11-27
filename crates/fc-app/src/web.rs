@@ -14,6 +14,7 @@
 //! (the image bank window, DR15.4).
 
 pub mod image_bank;
+mod player;
 
 use crate::app::FrankApp;
 use crate::net::{DoneResult, Job, NetWorkers};
@@ -152,6 +153,13 @@ pub fn ask_url(app: &mut FrankApp, at: V2, purpose: Purpose) {
 /// Opens the item's link in the browser: a link card's URL, or a map's place.
 pub fn open_link(app: &mut FrankApp, item: Id) {
     let Some(found) = app.doc.item(item) else { return };
+    // A web video plays in the mini player when this machine has one (DR5.8.1), else in the browser.
+    if let ItemKind::Bookmark(bookmark) = &found.kind
+        && let Some(embed) = &bookmark.embed
+        && player::play(&embed.player_url())
+    {
+        return;
+    }
     app.web.pending_open = link_of(found);
 }
 
@@ -174,7 +182,20 @@ pub fn menu_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
     let Some(found) = app.doc.item(id) else { return ControlFlow::Continue(()) };
     let is_web_card = matches!(found.kind, ItemKind::Bookmark(_) | ItemKind::Map(_));
     let Some(link) = link_of(found) else { return ControlFlow::Continue(()) };
+    let embed = match &found.kind {
+        ItemKind::Bookmark(bookmark) => bookmark.embed.clone(),
+        _ => None,
+    };
+    if let Some(embed) = &embed
+        && player::is_available()
+        && widgets::menu_row(ui, MenuRowKind::Default, Some(crate::icons::Icon::Play), "Play in mini player", "")
+            .clicked()
+    {
+        player::play(&embed.player_url());
+        ui.close();
+    }
     let label = match (&found.origin, is_web_card) {
+        (_, true) if embed.is_some() => "Open in browser".to_owned(),
         (_, true) => "Open link".to_owned(),
         (Some(origin), false) => format!("Open source ({})", origin.site),
         (None, false) => return ControlFlow::Continue(()),
