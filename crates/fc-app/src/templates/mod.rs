@@ -18,7 +18,6 @@ pub use preview::Preview;
 
 use crate::app::FrankApp;
 use eframe::egui;
-use fc_core::templates::query::{TemplateListArgs, TemplateSummary, list};
 use fc_core::templates::{TemplateApply, TemplateCommand, TemplateRef};
 use fc_core::{BoardId, Command, Id};
 use std::collections::HashSet;
@@ -74,22 +73,4 @@ pub fn apply(app: &mut FrankApp, template: TemplateRef, board: BoardId, keeps_sa
         app.canvas.fit_requested = true;
     }
     is_applied
-}
-
-/// Every template, for pickers (the new project dialog): name and reference, in library order.
-pub fn choices(app: &FrankApp) -> Vec<TemplateSummary> {
-    list(&app.ws, &TemplateListArgs::default())
-}
-
-/// A template picker for the new project dialog (DR1.1.1): "Blank" or one of the library's templates.
-pub fn picker(ui: &mut egui::Ui, choices: &[TemplateSummary], template: &mut Option<TemplateRef>) {
-    let selected = template
-        .and_then(|chosen| choices.iter().find(|choice| choice.template == chosen))
-        .map_or("Blank", |choice| choice.name.as_str());
-    egui::ComboBox::from_id_salt("fc-template-picker").selected_text(selected).show_ui(ui, |ui| {
-        ui.selectable_value(template, None, "Blank");
-        for choice in choices {
-            ui.selectable_value(template, Some(choice.template), &choice.name);
-        }
-    });
 }

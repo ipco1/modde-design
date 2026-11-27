@@ -1,4 +1,5 @@
-//! Search (DR12) in the app: the search box over every project (Ctrl+K, `panel.rs`), find in the open board
+//! Search (DR12) in the app: the search box over every project (Ctrl+K, `panel.rs`; pen D-12 over a board, H-06
+//! under Home's search field), find in the open board
 //! (Ctrl+F, `find.rs`), the mark on the canvas where a result is (`mark.rs`) and "Describe for search…" for images
 //! (`describe.rs`).
 //!
@@ -14,6 +15,7 @@ mod describe;
 mod find;
 mod mark;
 mod panel;
+mod results;
 
 use crate::app::FrankApp;
 use crate::shortcuts::{Binding, Keys, Scope, command};
@@ -44,6 +46,15 @@ pub struct SearchState {
     find: Option<find::Find>,
     mark: Option<mark::Mark>,
     describe: Option<describe::Draft>,
+    /// Where Home's search field is this frame (H-06): the box opens over it while Home is open.
+    home_field: Option<egui::Rect>,
+}
+
+impl SearchState {
+    /// Home's top bar says where its search field is (or that it has none) every frame it draws.
+    pub fn set_home_field(&mut self, rect: Option<egui::Rect>) {
+        self.home_field = rect;
+    }
 }
 
 /// What the filter menus offer: the kinds found in the workspace and the agents that changed something.

@@ -170,6 +170,15 @@ impl PersonView {
         self.recent.truncate(MAX_RECENT);
     }
 
+    /// Takes `project` off the recent list: every recent board and document inside it (Home's "Remove from
+    /// recents"). Where the person left the project stays, so opening it again still resumes there. Returns how many
+    /// entries went.
+    pub fn forget_recent_project(&mut self, ws: &Workspace, project: BoardId) -> usize {
+        let before = self.recent.len();
+        self.recent.retain(|recent| ws.project_of(recent.target.board()) != project);
+        before - self.recent.len()
+    }
+
     /// Stores the camera of a board, dropping the least recently used one past [`MAX_CAMERAS`].
     pub fn set_camera(&mut self, camera: BoardCamera) {
         self.cameras.retain(|known| known.board != camera.board);
@@ -202,6 +211,22 @@ impl PersonView {
             RecentTarget::Document { board, item } => ws.board(board).is_some_and(|b| b.doc.item(item).is_some()),
         });
     }
+}
+
+/// Takes a project off the user's recent list, like "Remove from recents" in the project menu on Home: its boards
+/// and documents leave Home's Recent section and the search box's recents. Nothing in the project changes, and
+/// opening it again puts it back. Answers how many recent entries were removed (0 if it wasn't recent).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct RecentRemove {
+    /// The project (its root board id).
+    pub project: BoardId,
+}
+
+/// What `recent_remove` answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct RecentRemoved {
+    /// Recent boards and documents taken off the list.
+    pub removed: usize,
 }
 
 /// Arguments of `view_state_read` (none).
@@ -273,5 +298,21 @@ mod tests {
         assert_eq!(ViewState::load(dir.path()), state);
         std::fs::write(view_state_path(dir.path()), "{ broken").unwrap();
         assert_eq!(ViewState::load(dir.path()), ViewState::default());
+    }
+
+    #[test]
+    fn removing_a_project_from_recents_drops_its_boards_and_documents_but_keeps_where_it_was_left() {
+        let (mut ws, project, cellar) = manor();
+        let other = ws.add_project("Lighthouse");
+        let mut view = PersonView::default();
+        view.record_open(project, project, 1);
+        view.record_open(other, other, 2);
+        view.record_open(project, cellar, 3);
+        view.record_document(cellar, 99, 4);
+        assert_eq!(view.forget_recent_project(&ws, project), 3);
+        assert_eq!(view.recent.len(), 1);
+        assert_eq!(view.recent[0].target, RecentTarget::Board { board: other });
+        assert_eq!(view.resume_board(&ws, project), cellar, "opening it again still resumes in the cellar");
+        assert_eq!(view.forget_recent_project(&ws, project), 0, "a second removal finds nothing");
     }
 }

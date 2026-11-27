@@ -7,8 +7,11 @@ use fc_core::project_dashboard::{self, ProjectListArgs};
 use fc_core::project_info::{
     ProjectColorCreate, ProjectColorUpdate, ProjectCommand, ProjectDuplicate, ProjectFontCreate, ProjectUpdate,
 };
-use fc_core::remote::Request;
-use fc_core::view_state::{PersonView, ViewState, ViewStateReadArgs};
+use fc_core::remote::{Request, ViewCommand};
+use fc_core::view_state::{PersonView, RecentRemove, RecentRemoved, ViewState, ViewStateReadArgs};
+use fc_core::workspace::Workspace;
+use serde_json::Value;
+use std::path::Path;
 
 pub(super) fn tools() -> Vec<Tool> {
     vec![
@@ -44,7 +47,31 @@ pub(super) fn tools() -> Vec<Tool> {
                 to_json(local.unwrap_or(PersonView { person: PersonId::LOCAL, ..Default::default() }))
             },
         },
+        Tool {
+            name: "recent_remove",
+            desc: Desc::Schema("Takes a project off the user's recent list, like Remove from recents on Home."),
+            schema: || schemars::schema_for!(RecentRemove),
+            run: |s, args| {
+                let remove = parse::<RecentRemove>(args)?;
+                let root = s.root().to_owned();
+                let request = Request::View { view: ViewCommand::RecentRemove(remove.clone()) };
+                s.query(&request, |ws| remove_recent_offline(&root, ws, &remove))
+            },
+        },
     ]
+}
+
+/// `recent_remove` without a running app: edits `<root>/view-state.json`, which the app reads when it opens.
+fn remove_recent_offline(root: &Path, ws: &Workspace, remove: &RecentRemove) -> Result<Value, String> {
+    if !ws.projects.contains(&remove.project) {
+        return Err(format!("project {} does not exist", remove.project));
+    }
+    let mut state = ViewState::load(root);
+    let removed = state.person_mut(PersonId::LOCAL).forget_recent_project(ws, remove.project);
+    if removed > 0 {
+        fc_core::view_state::write(root, &state.to_json()).map_err(|error| format!("could not save: {error}"))?;
+    }
+    to_json(RecentRemoved { removed })
 }
 
 /// MCP tool name of a project command.

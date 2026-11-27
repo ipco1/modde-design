@@ -24,7 +24,7 @@ const ALL_TOOLS: &[&str] = &[
     "project_update", "project_color_create", "project_color_update", "project_font_create", "board_update",
     "line_create", "link_style", "link_reconnect",
     // Projects dashboard: duplicate, list, where the user left each project.
-    "project_duplicate", "project_list", "view_state_read",
+    "project_duplicate", "project_list", "view_state_read", "recent_remove",
     // Moving items between boards, locking, arranging.
     "board_move_items", "items_lock", "arrange_align",
     // Copy and paste, synced copies.

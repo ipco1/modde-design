@@ -121,7 +121,9 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Reopen where you left off, Recent row | `view_state_read` (read) | [x] |
 | Project colours and fonts | `project_color_create`, `project_color_update`, `project_font_create` | [x] |
 | Hashtags setting (DR6.10) | `project_update` (`uses_hashtags`) | [x] |
-| Open the dashboard, filter chips, sort | — | UI-only: view state |
+| Remove a project from recents (Home's project menu) | `recent_remove` (view state; live or offline) | [x] |
+| Add a project to favourites (Home's project menu) | `favourite_add`, `favourite_remove` | [x] |
+| Open Home, its section, status filter, order and view | — | UI-only: view state |
 
 ### Boards (DR2)
 | Action (UI) | Tool | Status |

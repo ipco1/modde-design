@@ -52,6 +52,28 @@ fn project_list_filters_by_status_and_sorts_like_the_dashboard() {
     assert_eq!(ids, vec![manor]);
 }
 
+#[test]
+fn recent_remove_takes_a_project_off_the_recent_list_and_keeps_the_others() {
+    let mut session = Session::new();
+    let manor = session.project();
+    let attic = session.ok("project_create", json!({ "name": "Attic" }))["boards"][0].as_u64().unwrap();
+    let mut state = ViewState::default();
+    let local = state.person_mut(PersonId::LOCAL);
+    local.record_open(manor, manor, 1);
+    local.record_open(attic, attic, 2);
+    fc_core::view_state::write(session.root(), &state.to_json()).unwrap();
+
+    let removed = session.ok("recent_remove", json!({ "project": manor }));
+
+    assert_eq!(removed["removed"], json!(1));
+    let read = session.ok("view_state_read", json!({}));
+    assert_eq!(read["recent"].as_array().unwrap().len(), 1);
+    assert_eq!(read["recent"][0]["target"], json!({ "type": "board", "board": attic }));
+    assert_eq!(read["last_project"], json!(attic));
+    let error = session.fail("recent_remove", json!({ "project": 9_999 }));
+    assert!(error.contains("does not exist"), "{error}");
+}
+
 /// Calls a tool that must succeed on an offline server and returns its `structuredContent`.
 fn call_ok(server: &mut Server, name: &str, args: Value) -> Value {
     let params = json!({ "name": name, "arguments": args });

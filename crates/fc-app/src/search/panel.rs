@@ -1,36 +1,37 @@
-//! The search box (DR12.1, Ctrl+K): one field over every project, filter menus (kind, label, person, date,
-//! project), the order, and the results with their board path, kind and a snippet with the matches marked. Empty,
-//! it lists what the user opened lately (DR12.1.6). Pasting a search link (`fc://search?…`) runs that search, and
-//! the link button copies the current one (DR12.1.5). Up and Down pick a result, Enter or a click opens it, Escape
-//! or a click outside closes the box.
-//!
-//! ponytail: my layout (the v3 frame has no search screen): a command-palette box at the top of the window, in the
-//! island style, the matches marked with the accent's soft fill.
+//! The search box (DR12.1, Ctrl+K; pen D-12 over a board, H-06 under Home's search field): one field over every
+//! project, the type filter (all, notes, images, colours, tasks), the scope (every project, this project, this
+//! board), more filters behind the funnel (kind, label, person, date, order), and the results grouped with their
+//! board path and the matches marked (`results.rs`). Empty, it lists what the user opened lately (DR12.1.6).
+//! Pasting a search link (`fc://search?…`) runs that search, and the link button copies the current one
+//! (DR12.1.5). Up and Down pick a result, Enter or a click opens it, Escape or a click outside closes the box.
 
 use super::Facets;
+use super::results::{self, Arranged, COLOUR_KINDS, IMAGE_KINDS, ListPaint, NOTE_KINDS, TASK_KINDS};
 use crate::app::FrankApp;
 use crate::icons::{self, Icon};
-use crate::projects::icon_button;
+use crate::media::MediaCache;
 use crate::theme;
-use eframe::egui::text::{LayoutJob, TextFormat, TextWrapping};
-use eframe::egui::{self, Align2, Key, Modifiers, Rect, RichText, Sense, vec2};
+use crate::widgets::{self, IconButtonSize, MenuRowKind, Segment, SegmentContent};
+use eframe::egui::{self, Align, Align2, Key, Layout, Modifiers, Rect, RichText, Sense, UiBuilder, Vec2, vec2};
 use fc_core::author::{Author, unix_ms_now};
 use fc_core::search::link::from_link;
-use fc_core::search::{LastSeen, PersonFilter, SearchArgs, SearchHit, SearchResults, SearchSort};
+use fc_core::search::{LastSeen, PersonFilter, SearchArgs, SearchResults, SearchSort};
 use fc_core::workspace::Workspace;
+use fc_core::BoardId;
 
-/// Distance from the top of the window (points).
-const PANEL_TOP: f32 = 64.0;
+/// Distance from the window's top on the board screen (pen D-12: 96 with the 44 px top bar above).
+const PANEL_TOP: f32 = 52.0;
+/// Width on the board screen (pen D-12: 640), and at least this under Home's field.
 const PANEL_WIDTH: f32 = 640.0;
-const LIST_MAX_HEIGHT: f32 = 432.0;
-const ROW_HEIGHT: f32 = 48.0;
-const ROW_PADDING: f32 = 8.0;
-const ROW_RADIUS: f32 = 6.0;
+const HOME_PANEL_MIN_WIDTH: f32 = 560.0;
+/// The frame's padding (`popover_frame`): the box sits that much outside Home's field so the fields line up.
+const FRAME_PADDING: f32 = 12.0;
+const FIELD_HEIGHT: f32 = 32.0;
 const FIELD_TEXT_SIZE: f32 = 15.0;
-const SNIPPET_TEXT_SIZE: f32 = 13.0;
-const META_TEXT_SIZE: f32 = 12.0;
-const ICON_SIZE: f32 = 16.0;
-/// Results the box lists; the list scrolls and only the visible rows are drawn.
+const SCOPE_WIDTH: f32 = 200.0;
+const FILTER_WIDTH: f32 = 148.0;
+const ROW_GAP: f32 = 8.0;
+/// Results the box lists; the list scrolls and only the visible rows are painted.
 const LIST_LIMIT: usize = 200;
 const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 
@@ -40,11 +41,15 @@ pub struct Panel {
     /// Focus the field on the next frame.
     wants_focus: bool,
     results: SearchResults,
+    /// The results grouped and with their tiles, worked out with each run.
+    arranged: Arranged,
     /// What the results were found for; a change runs the search again.
     ran_for: Option<RunKey>,
-    /// The row Up, Down and Enter act on.
+    /// The row Up, Down and Enter act on, as a position in `arranged.order`.
     selected: usize,
     date: DateChoice,
+    /// The funnel's row of filters is open.
+    shows_filters: bool,
 }
 
 /// The inputs of one search run.
@@ -93,6 +98,77 @@ impl DateChoice {
     }
 }
 
+/// The type filter's tabs. `Mixed` stands for a kind list no tab has (picked in the kind menu or from a link).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TypeTab {
+    All,
+    Notes,
+    Images,
+    Colours,
+    Tasks,
+    Mixed,
+}
+
+impl TypeTab {
+    fn kinds(self) -> &'static [&'static str] {
+        match self {
+            TypeTab::All | TypeTab::Mixed => &[],
+            TypeTab::Notes => NOTE_KINDS,
+            TypeTab::Images => IMAGE_KINDS,
+            TypeTab::Colours => COLOUR_KINDS,
+            TypeTab::Tasks => TASK_KINDS,
+        }
+    }
+
+    /// The tab whose kinds are exactly `kinds` (case doesn't matter, nor the order).
+    fn of(kinds: &[String]) -> TypeTab {
+        if kinds.is_empty() {
+            return TypeTab::All;
+        }
+        let tabs = [TypeTab::Notes, TypeTab::Images, TypeTab::Colours, TypeTab::Tasks];
+        let is_same = |tab: TypeTab| {
+            tab.kinds().len() == kinds.len()
+                && kinds.iter().all(|kind| tab.kinds().iter().any(|known| known.eq_ignore_ascii_case(kind)))
+        };
+        tabs.into_iter().find(|tab| is_same(*tab)).unwrap_or(TypeTab::Mixed)
+    }
+}
+
+/// Where the box searches (pen D-12's scope menu).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Scope {
+    Everywhere,
+    Project(BoardId),
+    Board(BoardId),
+}
+
+impl Scope {
+    fn of(args: &SearchArgs) -> Scope {
+        match (args.board, args.project) {
+            (Some(board), _) => Scope::Board(board),
+            (None, Some(project)) => Scope::Project(project),
+            (None, None) => Scope::Everywhere,
+        }
+    }
+
+    fn set(self, args: &mut SearchArgs) {
+        match self {
+            Scope::Everywhere => {
+                args.board = None;
+                args.project = None;
+            }
+            Scope::Project(project) => {
+                args.board = None;
+                args.project = Some(project);
+            }
+            Scope::Board(board) => {
+                args.board = Some(board);
+                args.project = None;
+            }
+        }
+    }
+}
+
 /// What the user did in the box this frame.
 enum Action {
     Open(usize),
@@ -104,7 +180,16 @@ impl Panel {
     pub fn new(args: SearchArgs) -> Panel {
         let date = DateChoice::of(&args);
         let args = SearchArgs { limit: Some(LIST_LIMIT), ..args };
-        Panel { args, wants_focus: true, results: SearchResults::default(), ran_for: None, selected: 0, date }
+        Panel {
+            args,
+            wants_focus: true,
+            results: SearchResults::default(),
+            arranged: Arranged::default(),
+            ran_for: None,
+            selected: 0,
+            date,
+            shows_filters: false,
+        }
     }
 
     pub fn focus(&mut self) {
@@ -112,30 +197,54 @@ impl Panel {
     }
 }
 
+/// Where the box goes: under the window's top on the board screen, or over Home's search field.
+struct Placement {
+    area: egui::Area,
+    width: f32,
+    is_over_home: bool,
+}
+
+fn placement(app: &FrankApp) -> Placement {
+    let id = egui::Id::unique("fc-search-panel");
+    let area = egui::Modal::default_area(id);
+    if app.dashboard_ui.is_open
+        && let Some(field) = app.search_ui.home_field
+    {
+        let width = field.width().max(HOME_PANEL_MIN_WIDTH);
+        let left = field.center().x - width / 2.0 - FRAME_PADDING;
+        let top = field.top() - FRAME_PADDING;
+        let area = area.anchor(Align2::LEFT_TOP, vec2(left, top));
+        return Placement { area, width, is_over_home: true };
+    }
+    let area = area.anchor(Align2::CENTER_TOP, vec2(0.0, theme::TOPBAR_HEIGHT + PANEL_TOP));
+    Placement { area, width: PANEL_WIDTH, is_over_home: false }
+}
+
 /// The box, while it is open.
 pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     let Some(mut panel) = app.search_ui.panel.take() else { return };
     read_pasted_link(&mut panel);
     run_if_changed(app, &mut panel);
-    let mut action = None;
-    let window = egui::Window::new("Search")
-        .id(egui::Id::unique("fc-search-panel"))
-        .title_bar(false)
-        .collapsible(false)
-        .resizable(false)
-        .anchor(Align2::CENTER_TOP, vec2(0.0, PANEL_TOP))
-        .fixed_size(vec2(PANEL_WIDTH, 0.0))
-        .frame(theme::island_frame());
-    let shown = window.show(ctx, |ui| {
-        let facets = &app.search_ui.facets;
-        action = contents(ui, &mut panel, facets, &app.ws, app.current);
+    let placement = placement(app);
+    // Over a board the box dims it (D-12); over Home it drops from the field like a menu (H-06).
+    let backdrop = if placement.is_over_home { egui::Color32::TRANSPARENT } else { theme::overlay_scrim() };
+    let modal = egui::Modal::new(egui::Id::unique("fc-search-panel"))
+        .area(placement.area)
+        .frame(widgets::popover_frame())
+        .backdrop_color(backdrop);
+    let context = Context { facets: &app.search_ui.facets, ws: &app.ws, current: app.current };
+    let media = &mut app.media;
+    let shown = modal.show(ctx, |ui| {
+        ui.set_width(placement.width);
+        contents(ui, &mut panel, &context, media)
     });
-    let was_clicked_outside = shown.is_some_and(|shown| shown.response.clicked_elsewhere());
-    if was_clicked_outside {
+    let should_close = shown.should_close();
+    let mut action = shown.inner;
+    if should_close {
         action = Some(Action::Close);
     }
     match action {
-        Some(Action::Open(index)) => open(app, &panel, index),
+        Some(Action::Open(position)) => open(app, &panel, position),
         Some(Action::Close) => {}
         Some(Action::CopyLink) => {
             ctx.copy_text(panel.results.link.clone());
@@ -144,6 +253,13 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
         }
         None => app.search_ui.panel = Some(panel),
     }
+}
+
+/// What the box reads besides its own state.
+struct Context<'a> {
+    facets: &'a Facets,
+    ws: &'a Workspace,
+    current: BoardId,
 }
 
 /// A search link typed or pasted in the field becomes that search.
@@ -168,64 +284,100 @@ fn run_if_changed(app: &mut FrankApp, panel: &mut Panel) {
     let seen = LastSeen::from_recent(recent);
     super::refresh_index(app);
     panel.results = fc_core::search::run(&app.search_ui.index, &panel.args, &seen);
+    panel.arranged = results::arrange(&panel.results, &app.ws, (app.current, &app.doc));
     panel.ran_for = Some(key);
     if is_new_query {
         panel.selected = 0;
     }
-    panel.selected = panel.selected.min(panel.results.hits.len().saturating_sub(1));
+    panel.selected = panel.selected.min(panel.arranged.order.len().saturating_sub(1));
 }
 
-fn contents(
-    ui: &mut egui::Ui,
-    panel: &mut Panel,
-    facets: &Facets,
-    ws: &Workspace,
-    current: fc_core::BoardId,
-) -> Option<Action> {
+fn contents(ui: &mut egui::Ui, panel: &mut Panel, context: &Context<'_>, media: &mut MediaCache) -> Option<Action> {
     let mut action = None;
-    let moved = arrow_keys(ui, panel);
-    ui.horizontal(|ui| {
-        let (icon_rect, _) = ui.allocate_exact_size(vec2(ICON_SIZE, ICON_SIZE), Sense::hover());
-        icons::paint(ui.painter(), icon_rect, Icon::MagnifyingGlass, theme::text_secondary());
-        let field_width = ui.available_width() - 2.0 * 32.0;
-        let field = egui::TextEdit::singleline(&mut panel.args.query)
-            .hint_text(RichText::new("Search every board, card and document, or paste a search link").color(theme::text_secondary()))
-            .font(theme::regular(FIELD_TEXT_SIZE))
-            .frame(egui::Frame::NONE)
-            .desired_width(field_width);
-        let response = ui.add(field);
-        if panel.wants_focus {
-            response.request_focus();
-            panel.wants_focus = false;
-        }
-        if response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter)) && !panel.results.hits.is_empty() {
-            action = Some(Action::Open(panel.selected));
-        }
-        if ui.input(|input| input.key_pressed(Key::Escape)) {
-            action = Some(Action::Close);
-        }
-        if icon_button(ui, Icon::Link, "Copy a link to this search", true).clicked() {
-            action = Some(Action::CopyLink);
-        }
-        if icon_button(ui, Icon::X, "Close (Esc)", true).clicked() {
-            action = Some(Action::Close);
-        }
-    });
-    ui.add_space(8.0);
-    ui.horizontal_wrapped(|ui| filters(ui, panel, facets, ws, current));
-    ui.add_space(8.0);
-    ui.separator();
-    ui.label(RichText::new(summary(panel)).font(theme::medium(META_TEXT_SIZE)).color(theme::text_secondary()));
+    ui.spacing_mut().item_spacing = vec2(ROW_GAP, 0.0);
+    let has_moved = arrow_keys(ui, panel);
+    if let Some(field_action) = field_row(ui, panel) {
+        action = Some(field_action);
+    }
+    ui.add_space(ROW_GAP);
+    type_and_scope_row(ui, panel, context);
+    if panel.shows_filters {
+        ui.add_space(ROW_GAP);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(ROW_GAP, ROW_GAP);
+            filters(ui, panel, context);
+        });
+    }
     ui.add_space(4.0);
-    if let Some(index) = result_list(ui, panel, moved) {
-        action = Some(Action::Open(index));
+    let paint = ListPaint {
+        hits: &panel.results.hits,
+        arranged: &panel.arranged,
+        selected: panel.selected,
+        has_moved,
+        media,
+        ws: context.ws,
+    };
+    if panel.results.hits.is_empty() {
+        empty_line(ui, panel);
+    } else if let Some(position) = results::show(ui, paint) {
+        panel.selected = position;
+        action = Some(Action::Open(position));
+    }
+    footer(ui, panel);
+    action
+}
+
+/// The magnifying glass, the field, then "Esc", the link button and the filters toggle.
+fn field_row(ui: &mut egui::Ui, panel: &mut Panel) -> Option<Action> {
+    let mut action = None;
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), FIELD_HEIGHT), Sense::hover());
+    let mut right = ui.new_child(UiBuilder::new().max_rect(row).layout(Layout::right_to_left(Align::Center)));
+    right.spacing_mut().item_spacing.x = 4.0;
+    let filters_tip = if panel.shows_filters { "Hide filters" } else { "More filters" };
+    if widgets::icon_button(&mut right, Icon::FunnelSimple, IconButtonSize::Small, panel.shows_filters, filters_tip)
+        .clicked()
+    {
+        panel.shows_filters = !panel.shows_filters;
+    }
+    if widgets::icon_button(&mut right, Icon::Link, IconButtonSize::Small, false, "Copy a link to this search").clicked() {
+        action = Some(Action::CopyLink);
+    }
+    right.add_space(4.0);
+    widgets::shortcut_keys(&mut right, "Esc");
+    let field_right = right.min_rect().left() - ROW_GAP;
+    let icon_rect = Rect::from_min_size(
+        egui::pos2(row.left() + 4.0, row.center().y - theme::ICON_SIZE_LG / 2.0),
+        Vec2::splat(theme::ICON_SIZE_LG),
+    );
+    icons::paint(ui.painter(), icon_rect, Icon::MagnifyingGlass, theme::icon_secondary());
+    let field_rect = Rect::from_min_max(egui::pos2(icon_rect.right() + ROW_GAP, row.top()), egui::pos2(field_right, row.bottom()));
+    let hint = RichText::new("Search every board, card and document, or paste a search link")
+        .color(theme::text_secondary());
+    let field = egui::TextEdit::singleline(&mut panel.args.query)
+        .hint_text(hint)
+        .font(theme::regular(FIELD_TEXT_SIZE))
+        .frame(egui::Frame::NONE)
+        .margin(egui::Margin::ZERO)
+        .align(Align2::LEFT_CENTER)
+        .desired_width(field_rect.width());
+    let response = ui.place(field_rect, field);
+    if panel.wants_focus {
+        response.request_focus();
+        panel.wants_focus = false;
+    }
+    let has_results = !panel.arranged.order.is_empty();
+    if response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter)) && has_results {
+        action = Some(Action::Open(panel.selected));
+    }
+    if ui.input(|input| input.key_pressed(Key::Escape)) {
+        action = Some(Action::Close);
     }
     action
 }
 
 /// Up and Down move the picked row (taken before the field sees them). Returns true when they did.
 fn arrow_keys(ui: &mut egui::Ui, panel: &mut Panel) -> bool {
-    let count = panel.results.hits.len();
+    let count = panel.arranged.order.len();
     let (down, up) = ui.input_mut(|input| {
         (input.consume_key(Modifiers::NONE, Key::ArrowDown), input.consume_key(Modifiers::NONE, Key::ArrowUp))
     });
@@ -241,48 +393,107 @@ fn arrow_keys(ui: &mut egui::Ui, panel: &mut Panel) -> bool {
     down || up
 }
 
-fn summary(panel: &Panel) -> String {
-    let results = &panel.results;
-    if results.is_recent {
-        return if results.hits.is_empty() { "Type to search every project".into() } else { "Recent".into() };
-    }
-    match (results.hits.len(), results.total) {
-        (0, _) => "No results".into(),
-        (shown, total) if shown < total => format!("{shown} of {total} results"),
-        (_, 1) => "1 result".into(),
-        (_, total) => format!("{total} results"),
-    }
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// Filters
-
-fn filters(ui: &mut egui::Ui, panel: &mut Panel, facets: &Facets, ws: &Workspace, current: fc_core::BoardId) {
-    kind_menu(ui, &mut panel.args, facets);
-    label_menu(ui, &mut panel.args, ws);
-    person_menu(ui, &mut panel.args, facets, ws);
-    date_menu(ui, panel);
-    project_menu(ui, &mut panel.args, ws, current);
-    sort_menu(ui, &mut panel.args);
-}
-
-fn kind_menu(ui: &mut egui::Ui, args: &mut SearchArgs, facets: &Facets) {
-    let shown = match args.kinds.as_slice() {
-        [] => "Any kind".to_owned(),
-        [kind] => kind.clone(),
-        several => format!("{} kinds", several.len()),
-    };
-    egui::ComboBox::from_id_salt("fc-search-kind").selected_text(shown).show_ui(ui, |ui| {
-        if ui.selectable_label(args.kinds.is_empty(), "Any kind").clicked() {
-            args.kinds.clear();
+/// The type tabs on the left (pen D-12: Todo · Notas · Imágenes · Colores, plus tasks), the scope on the right.
+fn type_and_scope_row(ui: &mut egui::Ui, panel: &mut Panel, context: &Context<'_>) {
+    ui.horizontal(|ui| {
+        let mut tab = TypeTab::of(&panel.args.kinds);
+        let segments = [
+            Segment { value: TypeTab::All, content: SegmentContent::Text("All") },
+            Segment { value: TypeTab::Notes, content: SegmentContent::Text("Notes") },
+            Segment { value: TypeTab::Images, content: SegmentContent::Text("Images") },
+            Segment { value: TypeTab::Colours, content: SegmentContent::Text("Colours") },
+            Segment { value: TypeTab::Tasks, content: SegmentContent::Text("Tasks") },
+        ];
+        if widgets::segmented(ui, &mut tab, &segments).changed() {
+            panel.args.kinds = tab.kinds().iter().map(|kind| (*kind).to_owned()).collect();
         }
-        for kind in &facets.kinds {
-            let is_on = args.kinds.len() == 1 && args.kinds[0].eq_ignore_ascii_case(kind);
-            if ui.selectable_label(is_on, *kind).clicked() {
-                args.kinds = vec![(*kind).to_owned()];
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| scope_menu(ui, &mut panel.args, context));
+    });
+}
+
+fn scope_menu(ui: &mut egui::Ui, args: &mut SearchArgs, context: &Context<'_>) {
+    let ws = context.ws;
+    let name_of = |board: BoardId| ws.board(board).map_or_else(|| format!("Board {board}"), |found| found.name.clone());
+    let this_project = ws.project_of(context.current);
+    let scope = Scope::of(args);
+    let label = match scope {
+        Scope::Everywhere => "Every project".to_owned(),
+        Scope::Project(project) if project == this_project => "This project".to_owned(),
+        Scope::Project(project) => name_of(project),
+        Scope::Board(board) if board == context.current => "This board".to_owned(),
+        Scope::Board(board) => name_of(board),
+    };
+    let mut picked = None;
+    widgets::select_menu(ui, "fc-search-scope", &label, SCOPE_WIDTH, |ui| {
+        ui.spacing_mut().item_spacing = Vec2::ZERO;
+        let mut choice = |ui: &mut egui::Ui, value: Scope, label: &str| {
+            let kind = if scope == value { MenuRowKind::Checked } else { MenuRowKind::Default };
+            if widgets::menu_row(ui, kind, None, label, "").clicked() {
+                picked = Some(value);
+                ui.close();
+            }
+        };
+        choice(ui, Scope::Everywhere, "Every project");
+        choice(ui, Scope::Project(this_project), &format!("This project ({})", name_of(this_project)));
+        if context.current != this_project {
+            choice(ui, Scope::Board(context.current), &format!("This board ({})", name_of(context.current)));
+        }
+        let others: Vec<BoardId> = ws.projects.iter().copied().filter(|project| *project != this_project).collect();
+        if !others.is_empty() {
+            widgets::menu_separator(ui);
+            widgets::menu_header(ui, "Other projects");
+            for project in others {
+                choice(ui, Scope::Project(project), &name_of(project));
             }
         }
     });
+    if let Some(scope) = picked {
+        scope.set(args);
+    }
+}
+
+/// The funnel's filters: kind, label, person, date and order.
+fn filters(ui: &mut egui::Ui, panel: &mut Panel, context: &Context<'_>) {
+    kind_menu(ui, &mut panel.args, context.facets);
+    label_menu(ui, &mut panel.args, context.ws);
+    person_menu(ui, &mut panel.args, context.facets, context.ws);
+    date_menu(ui, panel);
+    sort_menu(ui, &mut panel.args);
+}
+
+/// A select field whose menu lists `choices`; returns the one picked.
+fn choice_menu<T: Clone + PartialEq>(ui: &mut egui::Ui, id: &str, current: &T, choices: &[(T, String)]) -> Option<T> {
+    let label = choices.iter().find(|(value, _)| value == current).map_or("", |(_, label)| label.as_str());
+    let mut picked = None;
+    widgets::select_menu(ui, id, label, FILTER_WIDTH, |ui| {
+        ui.spacing_mut().item_spacing = Vec2::ZERO;
+        for (value, label) in choices {
+            let kind = if value == current { MenuRowKind::Checked } else { MenuRowKind::Default };
+            if widgets::menu_row(ui, kind, None, label, "").clicked() {
+                picked = Some(value.clone());
+                ui.close();
+            }
+        }
+    });
+    picked
+}
+
+fn kind_menu(ui: &mut egui::Ui, args: &mut SearchArgs, facets: &Facets) {
+    let current: Option<String> = match args.kinds.as_slice() {
+        [] => None,
+        [kind] => Some(kind.clone()),
+        _ => Some(String::new()),
+    };
+    let mut choices: Vec<(Option<String>, String)> = vec![(None, "Any kind".to_owned())];
+    if current.as_deref() == Some("") {
+        choices.push((Some(String::new()), format!("{} kinds", args.kinds.len())));
+    }
+    choices.extend(facets.kinds.iter().map(|kind| (Some((*kind).to_owned()), (*kind).to_owned())));
+    // A kind from a link may differ in case from the facet's; show it as the facet.
+    let current = current.map(|kind| facets.kinds.iter().find(|known| known.eq_ignore_ascii_case(&kind)).map_or(kind, |known| (*known).to_owned()));
+    if let Some(picked) = choice_menu(ui, "fc-search-kind", &current, &choices) {
+        args.kinds = picked.filter(|kind| !kind.is_empty()).into_iter().collect();
+    }
 }
 
 fn label_menu(ui: &mut egui::Ui, args: &mut SearchArgs, ws: &Workspace) {
@@ -291,21 +502,16 @@ fn label_menu(ui: &mut egui::Ui, args: &mut SearchArgs, ws: &Workspace) {
     if labels.is_empty() {
         return;
     }
-    let shown = match args.labels.as_slice() {
-        [] => "Any label".to_owned(),
-        [label] => labels.iter().find(|known| known.id == *label).map_or("Label".to_owned(), |known| known.name.clone()),
-        several => format!("{} labels", several.len()),
+    let current = match args.labels.as_slice() {
+        [] => None,
+        [label] => Some(*label),
+        _ => None,
     };
-    egui::ComboBox::from_id_salt("fc-search-label").selected_text(shown).show_ui(ui, |ui| {
-        if ui.selectable_label(args.labels.is_empty(), "Any label").clicked() {
-            args.labels.clear();
-        }
-        for label in labels {
-            if ui.selectable_label(args.labels == [label.id], &label.name).clicked() {
-                args.labels = vec![label.id];
-            }
-        }
-    });
+    let mut choices = vec![(None, "Any label".to_owned())];
+    choices.extend(labels.iter().map(|label| (Some(label.id), label.name.clone())));
+    if let Some(picked) = choice_menu(ui, "fc-search-label", &current, &choices) {
+        args.labels = picked.into_iter().collect();
+    }
 }
 
 fn person_menu(ui: &mut egui::Ui, args: &mut SearchArgs, facets: &Facets, ws: &Workspace) {
@@ -319,152 +525,98 @@ fn person_menu(ui: &mut egui::Ui, args: &mut SearchArgs, facets: &Facets, ws: &W
         let filter = PersonFilter::AssignedTo { person: person.id };
         choices.push((Some(filter), format!("Assigned to {}", person.name)));
     }
-    let shown = choices.iter().find(|(filter, _)| *filter == args.person).map_or("Person", |(_, name)| name.as_str());
-    egui::ComboBox::from_id_salt("fc-search-person").selected_text(shown.to_owned()).show_ui(ui, |ui| {
-        for (filter, name) in &choices {
-            if ui.selectable_label(*filter == args.person, name).clicked() {
-                args.person = filter.clone();
-            }
-        }
-    });
+    if let Some(picked) = choice_menu(ui, "fc-search-person", &args.person, &choices) {
+        args.person = picked;
+    }
 }
 
 fn date_menu(ui: &mut egui::Ui, panel: &mut Panel) {
-    egui::ComboBox::from_id_salt("fc-search-date").selected_text(panel.date.label()).show_ui(ui, |ui| {
-        for choice in DateChoice::MENU {
-            if ui.selectable_label(panel.date == choice, choice.label()).clicked() {
-                panel.date = choice;
-                // The range is fixed when picked, so the search doesn't change under the user every frame.
-                let now_ms = unix_ms_now();
-                panel.args.changed_after_ms = choice.days().map(|days| now_ms.saturating_sub(days * DAY_MS));
-                panel.args.changed_before_ms = None;
-            }
-        }
-    });
-}
-
-fn project_menu(ui: &mut egui::Ui, args: &mut SearchArgs, ws: &Workspace, current: fc_core::BoardId) {
-    let project_name = |id: fc_core::BoardId| ws.board(id).map_or_else(|| format!("Project {id}"), |board| board.name.clone());
-    let shown = match args.project {
-        None => "All projects".to_owned(),
-        Some(project) => project_name(project),
-    };
-    let this_project = ws.project_of(current);
-    egui::ComboBox::from_id_salt("fc-search-project").selected_text(shown).show_ui(ui, |ui| {
-        if ui.selectable_label(args.project.is_none(), "All projects").clicked() {
-            args.project = None;
-        }
-        let this_label = format!("This project ({})", project_name(this_project));
-        if ui.selectable_label(args.project == Some(this_project), this_label).clicked() {
-            args.project = Some(this_project);
-        }
-        ui.separator();
-        for project in ws.projects.iter().copied().filter(|project| *project != this_project) {
-            if ui.selectable_label(args.project == Some(project), project_name(project)).clicked() {
-                args.project = Some(project);
-            }
-        }
-    });
+    let mut choices: Vec<(DateChoice, String)> =
+        DateChoice::MENU.iter().map(|choice| (*choice, choice.label().to_owned())).collect();
+    if panel.date == DateChoice::Custom {
+        choices.push((DateChoice::Custom, DateChoice::Custom.label().to_owned()));
+    }
+    if let Some(choice) = choice_menu(ui, "fc-search-date", &panel.date, &choices)
+        && choice != DateChoice::Custom
+    {
+        panel.date = choice;
+        // The range is fixed when picked, so the search doesn't change under the user every frame.
+        let now_ms = unix_ms_now();
+        panel.args.changed_after_ms = choice.days().map(|days| now_ms.saturating_sub(days * DAY_MS));
+        panel.args.changed_before_ms = None;
+    }
 }
 
 fn sort_menu(ui: &mut egui::Ui, args: &mut SearchArgs) {
-    let shown = format!("Sort: {}", args.sort.label());
-    egui::ComboBox::from_id_salt("fc-search-sort").selected_text(shown).show_ui(ui, |ui| {
-        for sort in SearchSort::ALL {
-            ui.selectable_value(&mut args.sort, sort, sort.label());
-        }
-    });
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// Results
-
-/// The rows, only the visible ones drawn. Returns the row clicked.
-fn result_list(ui: &mut egui::Ui, panel: &mut Panel, has_moved: bool) -> Option<usize> {
-    let mut clicked = None;
-    let hits = &panel.results.hits;
-    let selected = panel.selected;
-    // The window has no height of its own, so the list asks for the height of its rows (up to the maximum).
-    let list_height = (hits.len() as f32 * ROW_HEIGHT).min(LIST_MAX_HEIGHT);
-    let scroll = egui::ScrollArea::vertical().max_height(list_height).min_scrolled_height(list_height);
-    scroll.auto_shrink([false, true]).show_rows(
-        ui,
-        ROW_HEIGHT,
-        hits.len(),
-        |ui, rows| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            for index in rows {
-                let response = result_row(ui, &hits[index], index == selected);
-                if response.clicked() {
-                    clicked = Some(index);
-                }
-                if has_moved && index == selected {
-                    response.scroll_to_me(None);
-                }
-            }
-        },
-    );
-    if let Some(index) = clicked {
-        panel.selected = index;
+    let choices: Vec<(SearchSort, String)> =
+        SearchSort::ALL.iter().map(|sort| (*sort, format!("Sort: {}", sort.label()))).collect();
+    if let Some(sort) = choice_menu(ui, "fc-search-sort", &args.sort, &choices) {
+        args.sort = sort;
     }
-    clicked
 }
 
-fn result_row(ui: &mut egui::Ui, hit: &SearchHit, is_selected: bool) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
-    if is_selected {
-        ui.painter().rect_filled(rect, ROW_RADIUS, theme::bg_pressed());
-    } else if response.hovered() {
-        ui.painter().rect_filled(rect, ROW_RADIUS, theme::bg_hover());
+/// What an empty list says.
+fn empty_line(ui: &mut egui::Ui, panel: &Panel) {
+    let text = if panel.results.is_recent { "Type to search every project" } else { "No results" };
+    ui.add_space(12.0);
+    ui.label(RichText::new(text).font(theme::regular(theme::UI_MD)).color(theme::text_secondary()));
+    ui.add_space(12.0);
+}
+
+/// The keys on the left (pen: "↑ ↓ to move · Enter to open · Esc to close"), the count on the right.
+fn footer(ui: &mut egui::Ui, panel: &Panel) {
+    ui.add_space(4.0);
+    widgets::separator(ui);
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
+    let font = theme::regular(theme::UI_SM);
+    let left = egui::pos2(row.left() + 4.0, row.center().y);
+    let keys = "\u{2191} \u{2193} to move \u{b7} Enter to open \u{b7} Esc to close";
+    ui.painter().text(left, Align2::LEFT_CENTER, keys, font.clone(), theme::text_secondary());
+    let right = egui::pos2(row.right() - 4.0, row.center().y);
+    ui.painter().text(right, Align2::RIGHT_CENTER, summary(panel), font, theme::text_secondary());
+}
+
+fn summary(panel: &Panel) -> String {
+    let results = &panel.results;
+    if results.is_recent {
+        return if results.hits.is_empty() { String::new() } else { "Recent".into() };
     }
-    let inner = rect.shrink(ROW_PADDING);
-    let snippet = snippet_job(hit, inner.width());
-    let snippet = ui.painter().layout_job(snippet);
-    ui.painter().galley(inner.left_top(), snippet, theme::text_primary());
-    let meta = meta_job(hit, inner.width());
-    let meta = ui.painter().layout_job(meta);
-    let meta_top = Rect::from_min_max(inner.left_bottom() - vec2(0.0, meta.size().y), inner.right_bottom());
-    ui.painter().galley(meta_top.left_top(), meta, theme::text_secondary());
-    response
+    match (results.hits.len(), results.total) {
+        (0, _) => String::new(),
+        (shown, total) if shown < total => format!("{shown} of {total} results"),
+        (_, 1) => "1 result".into(),
+        (_, total) => format!("{total} results"),
+    }
 }
 
-/// The snippet on one line, its matches on the accent's soft fill.
-fn snippet_job(hit: &SearchHit, width: f32) -> LayoutJob {
-    let plain = TextFormat { font_id: theme::regular(SNIPPET_TEXT_SIZE), color: theme::text_primary(), ..Default::default() };
-    let marked = TextFormat {
-        font_id: theme::medium(SNIPPET_TEXT_SIZE),
-        background: theme::accent_subtle(),
-        ..plain.clone()
+fn open(app: &mut FrankApp, panel: &Panel, position: usize) {
+    let Some(hit) = panel.arranged.order.get(position).and_then(|index| panel.results.hits.get(*index)) else {
+        return;
     };
-    let mut job = LayoutJob::default();
-    let text = hit.snippet.as_str();
-    let mut at = 0;
-    for highlight in &hit.highlights {
-        let (start, end) = (highlight.start.min(text.len()), highlight.end.min(text.len()));
-        if start < at || !text.is_char_boundary(start) || !text.is_char_boundary(end) {
-            continue;
-        }
-        job.append(&text[at..start], 0.0, plain.clone());
-        job.append(&text[start..end], 0.0, marked.clone());
-        at = end;
-    }
-    job.append(&text[at..], 0.0, plain);
-    job.wrap = TextWrapping::truncate_at_width(width);
-    job
-}
-
-/// "Note · Manor › Cellar".
-fn meta_job(hit: &SearchHit, width: f32) -> LayoutJob {
-    let path: Vec<&str> = hit.path.iter().map(|crumb| crumb.name.as_str()).collect();
-    let text = format!("{} · {}", hit.kind, path.join(" › "));
-    // TEXT_2, not TEXT_3: the picked row's grey fill would take TEXT_3 under 4.5:1.
-    let mut job = LayoutJob::simple_singleline(text, theme::regular(META_TEXT_SIZE), theme::text_secondary());
-    job.wrap = TextWrapping::truncate_at_width(width);
-    job
-}
-
-fn open(app: &mut FrankApp, panel: &Panel, index: usize) {
-    let Some(hit) = panel.results.hits.get(index) else { return };
     let opens_page_editor = panel.results.is_recent && hit.item.is_some();
     super::open_result(app, hit.board, hit.item, opens_page_editor);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_type_tab_is_found_from_its_kinds_in_any_order_or_case() {
+        assert_eq!(TypeTab::of(&[]), TypeTab::All);
+        let images = ["image stack".to_owned(), "GIF".to_owned(), "Image".to_owned()];
+        assert_eq!(TypeTab::of(&images), TypeTab::Images);
+        assert_eq!(TypeTab::of(&["Note".to_owned()]), TypeTab::Mixed, "one kind of a tab is not the tab");
+        assert_eq!(TypeTab::of(&["Swatch".to_owned()]), TypeTab::Colours);
+    }
+
+    #[test]
+    fn the_scope_sets_either_the_board_or_the_project() {
+        let mut args = SearchArgs { project: Some(3), ..Default::default() };
+        Scope::Board(7).set(&mut args);
+        assert_eq!((args.board, args.project), (Some(7), None));
+        assert_eq!(Scope::of(&args), Scope::Board(7));
+        Scope::Everywhere.set(&mut args);
+        assert_eq!((args.board, args.project), (None, None));
+    }
 }
