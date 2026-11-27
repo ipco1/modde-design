@@ -135,13 +135,14 @@ fn live_mode_note(app: &FrankApp) -> String {
     }
 }
 
-/// The local user's avatar and name (the first person of the workspace is always the local user).
+/// The local user's avatar (the same as in the top bar's avatar stack) and name. The first person of the workspace
+/// is always the local user.
 fn you(app: &FrankApp) -> (AvatarPerson, String) {
-    let name = app.ws.people.first().map_or("Me", |person| person.name.as_str());
-    let initials = name.chars().next().map_or("?".to_owned(), |first| first.to_uppercase().collect());
-    // ponytail: the people colour of the top bar's avatar stack; one helper once people have their own colour.
-    let color = theme::color(fc_core::color::palette::PALETTE[0].dark, 1.0);
-    (AvatarPerson { initials, color }, format!("{name} (you)"))
+    let people = &app.ws.people;
+    let Some(person) = people.first() else {
+        return (AvatarPerson { initials: "?".to_owned(), color: theme::border_strong() }, "You".to_owned());
+    };
+    (super::avatar_of(people, person), format!("{} (you)", person.name))
 }
 
 fn header(ui: &mut Ui, project_name: &str, actions: &mut Vec<Action>) {
