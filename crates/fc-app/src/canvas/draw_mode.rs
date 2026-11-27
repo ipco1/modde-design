@@ -313,7 +313,8 @@ fn add_point(app: &mut FrankApp, screen: Pos2, rect: Rect, time_secs: f64) {
     let has_ink_effect = draw.has_ink_effect && draw.tool == DrawTool::Pencil;
     let Some(stroke) = &mut draw.stroke else {
         let first = StrokePoint { x: world.x, y: world.y, pressure: 1.0 };
-        let stroke = StrokeInProgress { points: vec![first], last_screen: screen, last_time_secs: time_secs, pressure: 1.0 };
+        let stroke =
+            StrokeInProgress { points: vec![first], last_screen: screen, last_time_secs: time_secs, pressure: 1.0 };
         draw.stroke = Some(stroke);
         return;
     };
@@ -581,10 +582,12 @@ fn mode_pill(ctx: &egui::Context, canvas: Rect) {
     let text_color = theme::palette().text_on_accent;
     let galley = painter.layout_no_wrap(PILL_TEXT.to_owned(), theme::medium(theme::UI_MD), text_color);
     let width = PILL_PADDING_X * 2.0 + theme::ICON_SIZE + PILL_ICON_GAP + galley.size().x;
-    let pill = Rect::from_center_size(pos2(canvas.center().x, canvas.top() + PILL_TOP + PILL_HEIGHT * 0.5), vec2(width, PILL_HEIGHT)).round();
+    let pill_center = pos2(canvas.center().x, canvas.top() + PILL_TOP + PILL_HEIGHT * 0.5);
+    let pill = Rect::from_center_size(pill_center, vec2(width, PILL_HEIGHT)).round();
     painter.rect_filled(pill, CornerRadius::same((PILL_HEIGHT * 0.5) as u8), theme::bg_tooltip());
     let icon_center = pos2(pill.left() + PILL_PADDING_X + theme::ICON_SIZE * 0.5, pill.center().y);
-    icons::paint(&painter, Rect::from_center_size(icon_center, Vec2::splat(theme::ICON_SIZE)), Icon::Scribble, text_color);
+    let icon_rect = Rect::from_center_size(icon_center, Vec2::splat(theme::ICON_SIZE));
+    icons::paint(&painter, icon_rect, Icon::Scribble, text_color);
     let text_left = icon_center.x + theme::ICON_SIZE * 0.5 + PILL_ICON_GAP;
     painter.galley(pos2(text_left, pill.center().y - galley.size().y * 0.5), galley, text_color);
 }
@@ -638,12 +641,14 @@ fn bar_contents(app: &mut FrankApp, ui: &mut egui::Ui) {
     });
     widgets::vertical_separator(ui, DIVIDER_HEIGHT);
     let discard_tip = "Leave draw mode and drop everything drawn since you entered it";
-    if widgets::button(ui, ButtonKind::Secondary, ButtonSize::Medium, None, "Discard").on_hover_text(discard_tip).clicked() {
+    let discard_button = widgets::button(ui, ButtonKind::Secondary, ButtonSize::Medium, None, "Discard");
+    if discard_button.on_hover_text(discard_tip).clicked() {
         discard(app);
         return;
     }
     let save_tip = "Keep the drawing and leave draw mode (Esc)";
-    if widgets::button(ui, ButtonKind::Primary, ButtonSize::Medium, None, "Save").on_hover_text(save_tip).clicked() {
+    let save_button = widgets::button(ui, ButtonKind::Primary, ButtonSize::Medium, None, "Save");
+    if save_button.on_hover_text(save_tip).clicked() {
         app.set_tool(Tool::Select);
     }
 }

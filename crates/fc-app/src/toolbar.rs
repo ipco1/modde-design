@@ -1,8 +1,9 @@
 //! The floating chrome over the canvas (kit `Toolbar/Draft`, `CanvasZoom`; screens D-02, D-05, D-13):
 //!
 //! - **Toolbar**, bottom centre: `[Select Hand] | [Note Heading To-do Link Upload Wall Board Line Comment] |
-//!   [Design space] | [More ▾] [Draw]`, one line per button in [`BAR`]. More opens a flyout of tiles: the tools of
-//!   `ToolGroup::More`, then the item kinds' add entries (`cards::ADD_ENTRIES`) that have no button on the bar.
+//!   [Design space] | [More ▾] [Draw]`, one line per button in [`BAR`] ([`BAR_COMPACT`] on a narrow canvas, kit
+//!   E-05). More opens a flyout of tiles: the tools, then the item kinds' add entries (`cards::ADD_ENTRIES`), that
+//!   have no button on the bar shown.
 //!   The active tool is the accent button. A card tool's button can also be dragged onto the board.
 //! - **Click to place** (D-05): a bar button or a flyout tile for an add entry arms it. The ghost follows the
 //!   pointer (`canvas/create.rs`, with the hint pill) and the next click on the board runs the entry there. Esc,
@@ -20,7 +21,7 @@ use crate::app::FrankApp;
 use crate::canvas::{self, cards::AddEntry};
 use crate::icons::{self, Icon};
 use crate::theme;
-use crate::tool::{self, DraggedTool, Tool, ToolGroup, ToolInfo};
+use crate::tool::{self, DraggedTool, Tool, ToolInfo};
 use crate::widgets::{self, IconButtonSize};
 use eframe::egui::{
     self, Align, Align2, Color32, CursorIcon, Id, Margin, Order, PopupCloseBehavior, Pos2, Rect, RectAlign, Response,
@@ -55,6 +56,8 @@ const TILE_COLUMNS: usize = 4;
 const TILE_ICON_TOP: f32 = 10.0;
 const TILE_LABEL_TOP: f32 = 36.0;
 const FLYOUT_PADDING: i8 = 8;
+/// The flyout's content width: one row of tiles.
+const FLYOUT_WIDTH: f32 = TILE_SIZE.x * TILE_COLUMNS as f32 + SLOT_GAP * (TILE_COLUMNS - 1) as f32;
 /// Hover time before a tooltip appears (egui's global default is 0.5 s).
 const TIP_DELAY: f64 = 0.15;
 /// After a tooltip closes, the next one within this time shows at once.
@@ -113,9 +116,28 @@ pub const BAR: &[BarSlot] = &[
     BarSlot::Tool(Tool::Draw),
 ];
 
+/// The toolbar on a narrow canvas (kit E-05), where the whole [`BAR`] doesn't fit beside the zoom pill: the
+/// navigation tools, the four cards used most, the design space, More and Draw. Every other tool and card moves into
+/// the More flyout.
+pub const BAR_COMPACT: &[BarSlot] = &[
+    BarSlot::Tool(Tool::Select),
+    BarSlot::Tool(Tool::Hand),
+    BarSlot::Divider,
+    BarSlot::Tool(Tool::Note),
+    BarSlot::Action(&UPLOAD),
+    BarSlot::Add("New to-do list"),
+    BarSlot::Add("Add link…"),
+    BarSlot::DesignSpace,
+    BarSlot::Divider,
+    BarSlot::More,
+    BarSlot::Tool(Tool::Draw),
+];
+
 /// Where the floating islands go on a canvas (screen points). The minimap (`canvas/minimap.rs`) reads it too.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ChromeLayout {
+    /// The toolbar shows [`BAR_COMPACT`] instead of [`BAR`].
+    pub is_compact: bool,
     pub toolbar: Rect,
     pub zoom: Rect,
     pub minimap: Rect,
@@ -140,18 +162,21 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui, canvas: Rect) {
     }
     let chrome = layout(canvas);
     let more_id = Id::unique("fc-toolbar-more");
-    island(&ctx, "fc-toolbar", chrome.toolbar.min, BAR_PADDING, |ui| toolbar_buttons(app, ui, more_id));
+    let slots = bar_slots(chrome.is_compact);
+    island(&ctx, "fc-toolbar", chrome.toolbar.min, BAR_PADDING, |ui| toolbar_buttons(app, ui, more_id, slots));
     island(&ctx, "fc-zoom", chrome.zoom.min, ZOOM_PADDING, |ui| zoom_buttons(app, ui));
     hint_line(app, &ctx, canvas, chrome.toolbar);
 }
 
-/// Where the toolbar, the zoom pill and the minimap go on `canvas`.
+/// Where the toolbar, the zoom pill and the minimap go on `canvas`. The whole bar when it fits beside the pill,
+/// else the compact one.
 pub fn layout(canvas: Rect) -> ChromeLayout {
-    let bar_size = vec2(bar_width(), theme::TOOL_BUTTON_SIZE + 2.0 * BAR_PADDING);
     let bottom = canvas.bottom() - EDGE;
     let mut zoom = Rect::from_min_size(pos2(canvas.right() - EDGE - ZOOM_SIZE.x, bottom - ZOOM_SIZE.y), ZOOM_SIZE);
     let lowest_left = canvas.left() + EDGE;
     let room_right = zoom.left() - EDGE;
+    let is_compact = lowest_left + bar_width(BAR) > room_right;
+    let bar_size = vec2(bar_width(bar_slots(is_compact)), theme::TOOL_BUTTON_SIZE + 2.0 * BAR_PADDING);
     let centred_left = canvas.center().x - bar_size.x / 2.0;
     // Centred when it fits beside the pill, else moved left as far as it must, else centred with the pill above.
     let fits_beside = lowest_left + bar_size.x <= room_right;
@@ -162,7 +187,7 @@ pub fn layout(canvas: Rect) -> ChromeLayout {
     }
     let minimap_size = vec2(ZOOM_SIZE.x, MINIMAP_HEIGHT);
     let minimap = Rect::from_min_size(pos2(zoom.left(), zoom.top() - ISLAND_GAP - minimap_size.y), minimap_size);
-    ChromeLayout { toolbar: toolbar.round(), zoom: zoom.round(), minimap: minimap.round() }
+    ChromeLayout { is_compact, toolbar: toolbar.round(), zoom: zoom.round(), minimap: minimap.round() }
 }
 
 fn slot_width(slot: BarSlot) -> f32 {
@@ -173,10 +198,15 @@ fn slot_width(slot: BarSlot) -> f32 {
     }
 }
 
-/// The toolbar's outer width: its slots, a gap between each two, and the padding.
-fn bar_width() -> f32 {
-    let slots: f32 = BAR.iter().map(|slot| slot_width(*slot)).sum();
-    let gaps = SLOT_GAP * BAR.len().saturating_sub(1) as f32;
+/// The buttons of the whole or the compact bar.
+fn bar_slots(is_compact: bool) -> &'static [BarSlot] {
+    if is_compact { BAR_COMPACT } else { BAR }
+}
+
+/// A bar's outer width: its slots, a gap between each two, and the padding.
+fn bar_width(bar: &[BarSlot]) -> f32 {
+    let slots: f32 = bar.iter().map(|slot| slot_width(*slot)).sum();
+    let gaps = SLOT_GAP * bar.len().saturating_sub(1) as f32;
     slots + gaps + 2.0 * BAR_PADDING
 }
 
@@ -192,12 +222,12 @@ fn island(ctx: &egui::Context, id: &str, pos: Pos2, padding: f32, add: impl FnOn
 // Toolbar
 // ---------------------------------------------------------------------------------------------------------------
 
-fn toolbar_buttons(app: &mut FrankApp, ui: &mut Ui, more_id: Id) {
-    let row_size = vec2(bar_width() - 2.0 * BAR_PADDING, theme::TOOL_BUTTON_SIZE);
+fn toolbar_buttons(app: &mut FrankApp, ui: &mut Ui, more_id: Id, bar: &'static [BarSlot]) {
+    let row_size = vec2(bar_width(bar) - 2.0 * BAR_PADDING, theme::TOOL_BUTTON_SIZE);
     let (row, _) = ui.allocate_exact_size(row_size, Sense::hover());
     let armed = placing(ui.ctx()).map(|placing| placing.entry);
     let mut x = row.left();
-    for (index, slot) in BAR.iter().enumerate() {
+    for (index, slot) in bar.iter().enumerate() {
         let rect = Rect::from_min_size(pos2(x, row.top()), vec2(slot_width(*slot), row.height()));
         x = rect.right() + SLOT_GAP;
         let id = ui.scope_id().with(("slot", index));
@@ -225,7 +255,7 @@ fn toolbar_buttons(app: &mut FrankApp, ui: &mut Ui, more_id: Id) {
                 }
             }
             BarSlot::DesignSpace => design_space_slot(ui, rect, id, more_id),
-            BarSlot::More => more_button(app, ui, rect, id, more_id, armed),
+            BarSlot::More => more_button(app, ui, MoreButton { rect, id, popup_id: more_id, bar }, armed),
             BarSlot::Divider => divider(ui, rect),
         }
     }
@@ -274,10 +304,11 @@ fn divider(ui: &Ui, slot: Rect) {
 /// "More ▾" (kit `ToolButton`, flyout: yes): an icon and a caret. It shows the active tool's or the armed
 /// entry's icon, in the accent, when that tool or entry lives in the flyout.
 // ponytail: move to widgets.rs as the kit's wide flyout ToolButton (widgets::tool_button draws a corner marker).
-fn more_button(app: &mut FrankApp, ui: &Ui, rect: Rect, id: Id, popup_id: Id, armed: Option<&'static AddEntry>) {
+fn more_button(app: &mut FrankApp, ui: &Ui, button: MoreButton, armed: Option<&'static AddEntry>) {
+    let MoreButton { rect, id, popup_id, bar } = button;
     let active_tool = app.tool.info();
-    let armed_in_flyout = armed.filter(|entry| !is_on_bar(entry));
-    let is_tool_in_flyout = armed.is_none() && active_tool.group == ToolGroup::More;
+    let armed_in_flyout = armed.filter(|entry| !is_on_bar(bar, entry));
+    let is_tool_in_flyout = armed.is_none() && !is_tool_on_bar(bar, app.tool);
     let is_active = is_tool_in_flyout || armed_in_flyout.is_some();
     let is_open = egui::Popup::is_id_open(ui.ctx(), popup_id);
     let response = ui.interact(rect, id, Sense::click());
@@ -322,14 +353,25 @@ fn more_button(app: &mut FrankApp, ui: &Ui, rect: Rect, id: Id, popup_id: Id, ar
         .gap(BAR_PADDING + ISLAND_GAP)
         .close_behavior(PopupCloseBehavior::CloseOnClick)
         .frame(widgets::menu_frame().inner_margin(Margin::same(FLYOUT_PADDING)))
-        .show(|ui| flyout(app, ui, armed));
+        .width(FLYOUT_WIDTH)
+        .show(|ui| flyout(app, ui, armed, bar));
 }
 
-/// The More flyout (kit D-05): tool tiles, then the add entries that have no button on the bar.
-fn flyout(app: &mut FrankApp, ui: &mut Ui, armed: Option<&'static AddEntry>) {
+/// Where the More button sits and which bar it belongs to.
+struct MoreButton {
+    rect: Rect,
+    id: Id,
+    popup_id: Id,
+    bar: &'static [BarSlot],
+}
+
+/// The More flyout (kit D-05): the tools and the add entries that have no button on `bar`, as tiles.
+fn flyout(app: &mut FrankApp, ui: &mut Ui, armed: Option<&'static AddEntry>, bar: &'static [BarSlot]) {
+    // The headers take the width they are given, so the flyout is held to one row of tiles.
+    ui.set_width(FLYOUT_WIDTH);
     ui.spacing_mut().item_spacing = vec2(SLOT_GAP, SLOT_GAP);
     widgets::menu_header(ui, "More tools");
-    let tools: Vec<&'static ToolInfo> = tool::in_group(ToolGroup::More).collect();
+    let tools: Vec<&'static ToolInfo> = flyout_tools(bar).collect();
     for row in tools.chunks(TILE_COLUMNS) {
         ui.horizontal(|ui| {
             for info in row {
@@ -344,7 +386,7 @@ fn flyout(app: &mut FrankApp, ui: &mut Ui, armed: Option<&'static AddEntry>) {
             }
         });
     }
-    let entries: Vec<&'static AddEntry> = flyout_entries().collect();
+    let entries: Vec<&'static AddEntry> = flyout_entries(bar).collect();
     if entries.is_empty() {
         return;
     }
@@ -410,18 +452,39 @@ fn add_entry(label: &str) -> Option<&'static AddEntry> {
 }
 
 /// Whether the entry has its own button on the bar.
-fn is_on_bar(entry: &AddEntry) -> bool {
-    BAR.iter().any(|slot| matches!(slot, BarSlot::Add(label) if *label == entry.label))
+fn is_on_bar(bar: &[BarSlot], entry: &AddEntry) -> bool {
+    bar.iter().any(|slot| matches!(slot, BarSlot::Add(label) if *label == entry.label))
+}
+
+/// Whether the tool has its own button on `bar`.
+fn is_tool_on_bar(bar: &[BarSlot], tool: Tool) -> bool {
+    bar.iter().any(|slot| matches!(slot, BarSlot::Tool(on_bar) if *on_bar == tool))
+}
+
+/// The flyout's tools: every tool without a button on `bar`, in `tool::TOOLS` order.
+fn flyout_tools(bar: &'static [BarSlot]) -> impl Iterator<Item = &'static ToolInfo> {
+    tool::TOOLS.iter().filter(move |info| !is_tool_on_bar(bar, info.tool))
 }
 
 /// The flyout's entries: every add entry without a button on the bar.
-fn flyout_entries() -> impl Iterator<Item = &'static AddEntry> {
-    all_entries().filter(|entry| !is_on_bar(entry))
+fn flyout_entries(bar: &'static [BarSlot]) -> impl Iterator<Item = &'static AddEntry> {
+    all_entries().filter(move |entry| !is_on_bar(bar, entry))
 }
+
+/// Short names for the add entries whose context-menu label doesn't shorten well: the file entry is the kit's
+/// "File" tile (the bar's Upload button is another action), and two labels are too long for a tile.
+const SHORT_NAMES: &[(&str, &str)] = &[
+    ("Upload…", "File"),
+    ("Image from the project…", "From project"),
+    ("Upload a font…", "Upload font"),
+];
 
 /// A tile or tooltip name from a context-menu label: "New table" → "Table", "Add sound…" → "Sound".
 // ponytail: derived from the context menu's wording; give `AddEntry` its own short name if a label reads badly.
 fn short_label(label: &str) -> String {
+    if let Some((_, short)) = SHORT_NAMES.iter().find(|(long, _)| *long == label) {
+        return (*short).to_owned();
+    }
     let bare = label.strip_prefix("New ").or_else(|| label.strip_prefix("Add ")).unwrap_or(label);
     let bare = bare.trim_end_matches('…');
     let mut chars = bare.chars();
@@ -466,6 +529,12 @@ fn toggle_armed(app: &mut FrankApp, ctx: &egui::Context, entry: &'static AddEntr
 
 fn disarm(ctx: &egui::Context) {
     ctx.data_mut(|data| data.remove::<Placing>(placing_id()));
+}
+
+/// Cancels the card armed for click to place, if any. A tool key calls it (`tool::press_key`): the armed card
+/// borrows the Hand tool, so pressing H would otherwise leave it armed.
+pub fn cancel_placing(ctx: &egui::Context) {
+    disarm(ctx);
 }
 
 /// Runs the armed entry at the clicked board point, or cancels it once the user picked another tool (Esc picks
@@ -706,20 +775,34 @@ mod tests {
     fn picking_another_tool_cancels_an_armed_entry() {
         let mut app = test_app("cancel");
         let ctx = egui::Context::default();
+        // A new project starts with a welcome board, so count what is there instead of expecting nothing.
+        let items_before = app.doc.items.len();
         arm(&mut app, &ctx, &NOTE_ENTRY);
         app.set_tool(Tool::Note);
         place_on_click(&mut app, &ctx);
         assert!(armed_entry(&ctx).is_none());
-        assert!(app.doc.items.is_empty());
+        assert_eq!(app.doc.items.len(), items_before, "cancelling adds nothing");
+        assert_eq!(app.tool, Tool::Note, "the picked tool stays");
     }
 
     #[test]
-    fn every_bar_tool_has_one_button_and_more_tools_have_none() {
-        for info in tool::TOOLS {
-            let count = BAR.iter().filter(|slot| matches!(slot, BarSlot::Tool(tool) if *tool == info.tool)).count();
-            let expected = usize::from(info.group == ToolGroup::Bar);
-            assert_eq!(count, expected, "{} is on the bar {count} times", info.name);
+    fn no_tool_has_two_buttons_on_a_bar() {
+        for bar in [BAR, BAR_COMPACT] {
+            for info in tool::TOOLS {
+                let count = bar.iter().filter(|slot| matches!(slot, BarSlot::Tool(tool) if *tool == info.tool)).count();
+                assert!(count <= 1, "{} is on a bar {count} times", info.name);
+            }
         }
+    }
+
+    #[test]
+    fn a_tool_key_cancels_an_armed_entry_even_the_hand_key() {
+        let mut app = test_app("hand-key");
+        let ctx = egui::Context::default();
+        arm(&mut app, &ctx, &NOTE_ENTRY);
+        tool::press_key(&mut app, &ctx, Tool::Hand);
+        assert!(armed_entry(&ctx).is_none());
+        assert_eq!(app.tool, Tool::Hand);
     }
 
     #[test]
@@ -729,7 +812,35 @@ mod tests {
                 assert!(add_entry(label).is_some(), "no add entry is labelled {label:?}");
             }
         }
-        assert!(flyout_entries().all(|entry| !is_on_bar(entry)));
+        assert!(flyout_entries(BAR).all(|entry| !is_on_bar(BAR, entry)));
+    }
+
+    #[test]
+    fn the_compact_bar_keeps_every_action_and_the_flyout_takes_every_other_tool() {
+        for slot in BAR {
+            if let BarSlot::Action(action) = slot {
+                let is_kept =
+                    BAR_COMPACT.iter().any(|kept| matches!(kept, BarSlot::Action(kept) if kept.name == action.name));
+                assert!(is_kept, "{} has no button on the compact bar", action.name);
+            }
+        }
+        for info in tool::TOOLS {
+            let is_in_flyout = flyout_tools(BAR_COMPACT).any(|flyout| flyout.tool == info.tool);
+            let is_reachable = is_tool_on_bar(BAR_COMPACT, info.tool) || is_in_flyout;
+            assert!(is_reachable, "{} can't be picked on a narrow canvas", info.name);
+        }
+        assert!(flyout_tools(BAR_COMPACT).any(|info| info.tool == Tool::Wall));
+        let in_whole_flyout: Vec<Tool> = flyout_tools(BAR).map(|info| info.tool).collect();
+        assert_eq!(in_whole_flyout, vec![Tool::Scene, Tool::Rect, Tool::Ellipse, Tool::Pen]);
+    }
+
+    #[test]
+    fn a_narrow_canvas_gets_the_compact_bar_and_a_wide_one_the_whole_bar() {
+        let wide = layout(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 900.0)));
+        let narrow = layout(Rect::from_min_size(Pos2::ZERO, vec2(784.0, 676.0)));
+        assert!(!wide.is_compact);
+        assert!(narrow.is_compact);
+        assert!(!narrow.toolbar.intersects(narrow.zoom), "{narrow:?}");
     }
 
     #[test]
@@ -738,6 +849,7 @@ mod tests {
         assert_eq!(short_label("Add sound…"), "Sound");
         assert_eq!(short_label("New to-do list"), "To-do list");
         assert_eq!(short_label("Swatch"), "Swatch");
+        assert_eq!(short_label("Upload…"), "File", "not a second Upload beside the bar's");
     }
 
     #[test]

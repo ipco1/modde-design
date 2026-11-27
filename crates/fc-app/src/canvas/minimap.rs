@@ -1,4 +1,6 @@
-//! The minimap (DR3.4): the whole board in the canvas's top-right corner, as item boxes only, with the visible area outlined. Clicking or dragging on it moves the camera there.
+//! The minimap (DR3.4, kit `CanvasZoom`): the whole board as item boxes only, with the visible area outlined, in a
+//! card above the zoom pill in the canvas's bottom-right corner (`toolbar::layout` places both). Clicking or
+//! dragging on it moves the camera there. It steps aside in draw mode (kit D-08), with the zoom pill.
 //!
 //! The boxes come from the board index, so drawing the map costs one rectangle per item and no item content. The
 //! map covers the board's content plus the visible area; while a drag on the map runs, that extent stays frozen
@@ -8,18 +10,18 @@ use super::camera::visible_world;
 use super::index::{expand, union};
 use crate::app::FrankApp;
 use crate::theme;
-use eframe::egui::{self, Color32, Mesh, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2, pos2, vec2};
+use crate::tool::Tool;
+use eframe::egui::{self, Color32, Mesh, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2, vec2};
 use fc_core::{Aabb, Id, V2, v2};
 use std::collections::HashSet;
 use std::sync::Arc;
 
-/// Size of the map (screen points), on the 4 px grid.
-const MAP_SIZE: Vec2 = vec2(192.0, 128.0);
-/// Gap from the canvas's top and right edges, as the breadcrumb's on the left.
-const EDGE: f32 = 12.0;
 /// Inner padding between the map's frame and the board drawn in it.
 const PADDING: f32 = 8.0;
-const CORNER_RADIUS: f32 = 8.0;
+/// Strength of the accent tint inside the visible-area outline.
+const VIEW_FILL_ALPHA: f32 = 0.08;
+/// The card's corners, as the floating islands' (`radius/xl`).
+const CORNER_RADIUS: u8 = theme::RADIUS_XL;
 /// The map hides on a canvas smaller than this, where it would cover the work.
 const MIN_CANVAS: Vec2 = vec2(640.0, 480.0);
 /// Item boxes never shrink below this on the map (points), so a lone note stays visible.
@@ -52,7 +54,7 @@ struct BoxesKey {
 pub fn show(app: &mut FrankApp, ui: &egui::Ui, canvas: Rect) {
     let Some(content) = app.canvas.view.index.content_bounds() else { return };
     let is_room = canvas.width() >= MIN_CANVAS.x && canvas.height() >= MIN_CANVAS.y;
-    if !app.canvas.view.prefs.is_minimap_shown || !is_room {
+    if !app.canvas.view.prefs.is_minimap_shown || !is_room || app.tool == Tool::Draw {
         return;
     }
     let frame = map_rect(canvas);
@@ -77,12 +79,9 @@ pub fn show(app: &mut FrankApp, ui: &egui::Ui, canvas: Rect) {
     navigate(app, &response, &map, extent, canvas);
 }
 
-/// The map's frame on screen: the top-right corner. The bottom-right belongs to the zoom pill, which moves up
-/// on a narrow canvas.
-// ponytail: top-right is my call (Miro puts it bottom-right, next to its zoom controls).
+/// The map's frame on screen: above the zoom pill, as wide as it (it moves up with the pill on a narrow canvas).
 pub(super) fn map_rect(canvas: Rect) -> Rect {
-    let min = pos2(canvas.right() - EDGE - MAP_SIZE.x, canvas.top() + EDGE);
-    Rect::from_min_size(min, MAP_SIZE)
+    crate::toolbar::layout(canvas).minimap
 }
 
 /// The world box the map shows: the content and the visible area, with a small margin.
@@ -124,12 +123,14 @@ impl MapTransform {
 }
 
 fn paint(app: &FrankApp, painter: &egui::Painter, frame: Rect, map: &MapTransform, visible: Aabb) {
+    painter.add(theme::shadow_md().as_shape(frame, CORNER_RADIUS));
     let painter = painter.with_clip_rect(frame);
     painter.rect(frame, CORNER_RADIUS, theme::bg_panel(), Stroke::new(1.0, theme::border()), StrokeKind::Inside);
     painter.add(Shape::Mesh(app.canvas.view.minimap.boxes.clone()));
     paint_selection(app, &painter, map);
     let view = Rect::from_min_max(map.to_map(visible.min), map.to_map(visible.max)).intersect(frame);
-    painter.rect(view, 2.0, theme::accent().gamma_multiply(0.08), Stroke::new(1.5, theme::accent()), StrokeKind::Inside);
+    let view_fill = theme::accent().gamma_multiply(VIEW_FILL_ALPHA);
+    painter.rect(view, theme::RADIUS_XS, view_fill, Stroke::new(1.5, theme::accent()), StrokeKind::Inside);
 }
 
 /// One grey box per item, back to front.
@@ -189,7 +190,7 @@ mod tests {
         let map = MapTransform::new(inner, extent);
         // 2000 × 1000 world fits 176 wide: 0.088 points per unit, 88 tall, centred vertically.
         assert!((map.scale - 0.088).abs() < 1e-6);
-        assert_eq!(map.to_map(v2(-1000.0, -500.0)), pos2(0.0, 12.0));
+        assert_eq!(map.to_map(v2(-1000.0, -500.0)), egui::pos2(0.0, 12.0));
         let world = map.to_world(map.to_map(v2(250.0, -125.0)));
         assert!((world - v2(250.0, -125.0)).length() < 1e-3, "{world:?}");
     }

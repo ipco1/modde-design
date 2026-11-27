@@ -1,12 +1,13 @@
-//! Canvas tools: the one table of every tool with its icon, name, shortcut key, hint and toolbar place.
+//! Canvas tools: the one table of every tool with its icon, name, shortcut key and hint.
 //!
 //! To add a tool: add a variant to [`Tool`] and one [`ToolInfo`] line to [`TOOLS`]. The hint line, the one-key
-//! shortcuts and the "More" flyout ([`ToolGroup::More`]) read this table; a [`ToolGroup::Bar`] tool also gets one
-//! line in `toolbar::BAR`, which puts the bar's buttons in the order of the interface kit (a test checks that every
-//! bar tool is there). What a click or drag does with the tool lives in `canvas/pointer.rs` and `canvas/drag.rs`,
-//! whose `match` on `Tool` won't compile until the new tool is handled. A tool that puts a card down with one
-//! click also gets its size in `canvas/create.rs` (`placed_size`), which gives it the ghost preview, the drop from
-//! the toolbar and, with [`Tool::creates_on_key`], the key at the pointer.
+//! shortcuts and the "More" flyout read this table. A tool with its own toolbar button also gets one line in
+//! `toolbar::BAR` (and in `toolbar::BAR_COMPACT` for a narrow canvas), which put the buttons in the order of the
+//! interface kit; every tool without a button on the bar shown is a tile in the More flyout. What a click or drag
+//! does with the tool lives in `canvas/pointer.rs` and `canvas/drag.rs`, whose `match` on `Tool` won't compile
+//! until the new tool is handled. A tool that puts a card down with one click also gets its size in
+//! `canvas/create.rs` (`placed_size`), which gives it the ghost preview, the drop from the toolbar and, with
+//! [`Tool::creates_on_key`], the key at the pointer.
 
 use crate::app::FrankApp;
 use crate::canvas;
@@ -32,15 +33,6 @@ pub enum Tool {
     Draw,
 }
 
-/// Where a tool's button sits.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ToolGroup {
-    /// A button on the floating bar, at its place in `toolbar::BAR`.
-    Bar,
-    /// A tile in the "More" flyout at the end of the bar, for tools used less often.
-    More,
-}
-
 /// One tool as the user sees it.
 #[derive(Clone, Copy, Debug)]
 pub struct ToolInfo {
@@ -51,7 +43,6 @@ pub struct ToolInfo {
     pub key: Key,
     /// One line under the toolbar while the tool is active, and in its tooltip.
     pub hint: &'static str,
-    pub group: ToolGroup,
 }
 
 /// Every tool; the More flyout lists its tools in this order. A slice, so adding a line doesn't touch a count.
@@ -62,7 +53,6 @@ pub const TOOLS: &[ToolInfo] = &[
         name: "Select",
         key: Key::V,
         hint: "Click to select, Shift or Ctrl adds. Drag to move, Alt+drag duplicates. Alt on empty space lassos.",
-        group: ToolGroup::Bar,
     },
     ToolInfo {
         tool: Tool::Hand,
@@ -70,7 +60,6 @@ pub const TOOLS: &[ToolInfo] = &[
         name: "Hand",
         key: Key::H,
         hint: "Drag to pan. Scroll pans, Ctrl+scroll zooms.",
-        group: ToolGroup::Bar,
     },
     ToolInfo {
         tool: Tool::Note,
@@ -78,7 +67,6 @@ pub const TOOLS: &[ToolInfo] = &[
         name: "Note",
         key: Key::N,
         hint: "Click to drop a note. Or press N where the pointer is, or drag this button onto the board.",
-        group: ToolGroup::Bar,
     },
     ToolInfo {
         tool: Tool::Wall,
@@ -86,7 +74,6 @@ pub const TOOLS: &[ToolInfo] = &[
         name: "Wall",
         key: Key::W,
         hint: "Click to add a wall, or press W at the pointer. Drop cards on it to stack them.",
-        group: ToolGroup::Bar,
     },
     ToolInfo {
         tool: Tool::Board,
@@ -94,7 +81,6 @@ pub const TOOLS: &[ToolInfo] = &[
         name: "Board",
         key: Key::B,
         hint: "Click to add a board inside this one, or press B at the pointer.",
-        group: ToolGroup::Bar,
     },
     ToolInfo {
         tool: Tool::Connect,
@@ -102,7 +88,6 @@ pub const TOOLS: &[ToolInfo] = &[
         name: "Line",
         key: Key::C,
         hint: "Drag from one card to another to connect them.",
-        group: ToolGroup::Bar,
     },
     ToolInfo {
         tool: Tool::Draw,
@@ -110,7 +95,6 @@ pub const TOOLS: &[ToolInfo] = &[
         name: "Draw",
         key: Key::D,
         hint: "Draw freehand; Shift draws a straight line. Save or Esc keeps the drawing, Discard drops it.",
-        group: ToolGroup::Bar,
     },
     ToolInfo {
         tool: Tool::Text,
@@ -118,7 +102,6 @@ pub const TOOLS: &[ToolInfo] = &[
         name: "Heading",
         key: Key::T,
         hint: "Click to add a heading, or press T at the pointer.",
-        group: ToolGroup::Bar,
     },
     ToolInfo {
         tool: Tool::Scene,
@@ -126,7 +109,6 @@ pub const TOOLS: &[ToolInfo] = &[
         name: "Scene",
         key: Key::S,
         hint: "Click to add a story scene, or press S at the pointer.",
-        group: ToolGroup::More,
     },
     ToolInfo {
         tool: Tool::Rect,
@@ -134,7 +116,6 @@ pub const TOOLS: &[ToolInfo] = &[
         name: "Rectangle",
         key: Key::R,
         hint: "Drag to draw a rectangle.",
-        group: ToolGroup::More,
     },
     ToolInfo {
         tool: Tool::Ellipse,
@@ -142,7 +123,6 @@ pub const TOOLS: &[ToolInfo] = &[
         name: "Ellipse",
         key: Key::O,
         hint: "Drag to draw an ellipse.",
-        group: ToolGroup::More,
     },
     ToolInfo {
         tool: Tool::Pen,
@@ -150,7 +130,6 @@ pub const TOOLS: &[ToolInfo] = &[
         name: "Pen",
         key: Key::P,
         hint: "Click for corners, drag for curves.",
-        group: ToolGroup::More,
     },
 ];
 
@@ -175,8 +154,10 @@ impl Tool {
 pub struct DraggedTool(pub Tool);
 
 /// A tool's key was pressed: a card tool puts its card down at the pointer when the pointer is over the canvas
-/// (N adds a note where the pointer is, and opens it for typing). Otherwise the key picks the tool.
+/// (N adds a note where the pointer is, and opens it for typing). Otherwise the key picks the tool. Either way it
+/// cancels a card armed from the toolbar for click to place, even H, whose tool the armed card borrows.
 pub fn press_key(app: &mut FrankApp, ctx: &egui::Context, tool: Tool) {
+    crate::toolbar::cancel_placing(ctx);
     if tool.creates_on_key()
         && let Some(point) = canvas::pointer_world(app, ctx)
     {
@@ -185,11 +166,6 @@ pub fn press_key(app: &mut FrankApp, ctx: &egui::Context, tool: Tool) {
         return;
     }
     app.set_tool(tool);
-}
-
-/// The tools of one group, in table order.
-pub fn in_group(group: ToolGroup) -> impl Iterator<Item = &'static ToolInfo> {
-    TOOLS.iter().filter(move |info| info.group == group)
 }
 
 #[cfg(test)]
