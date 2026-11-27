@@ -159,7 +159,7 @@ fn back(ui: &mut Ui, step: &GuideStep) {
 
 fn footer(ui: &mut Ui, step: &GuideStep, steps: &[Id], position: usize, update: &mut GuideStepUpdate) -> Request {
     let mut request = Request::None;
-    widgets::modal_footer(ui, |ui| {
+    crate::story::window_footer(ui, |ui| {
         let next = steps.get(position + 1);
         let next_button = ui.add_enabled_ui(next.is_some(), |ui| {
             widgets::button(ui, ButtonKind::Primary, ButtonSize::Medium, Some(Icon::CaretRight), "Next")
