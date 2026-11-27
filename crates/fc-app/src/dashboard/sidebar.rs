@@ -122,7 +122,7 @@ fn favourites(app: &mut FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
     ui.painter().text(label_pos, Align2::LEFT_CENTER, "Favourites", font, theme::text_secondary());
     let projects = listing::favourite_projects(app);
     if projects.is_empty() {
-        let hint = "Star a project from its menu to keep it here.";
+        let hint = "Star a project to keep it here.";
         let text = egui::RichText::new(hint).font(theme::regular(theme::UI_SM)).color(theme::text_secondary());
         ui.horizontal(|ui| {
             ui.add_space(ROW_PADDING_X);

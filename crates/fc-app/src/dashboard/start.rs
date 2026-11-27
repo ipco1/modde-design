@@ -93,12 +93,17 @@ fn template_row(ui: &mut Ui, media: &mut crate::media::MediaCache, featured: &[&
     picked
 }
 
-/// Whether the board on screen is an empty project root board with nothing else over the canvas (D-01).
-pub(crate) fn shows_start(app: &FrankApp, ctx: &egui::Context) -> bool {
+/// Whether the board on screen is an empty project root board: it gets "Start your idea" (D-01) instead of the
+/// template suggestions bar.
+pub(crate) fn is_empty_project_root(app: &FrankApp) -> bool {
+    app.ws.projects.contains(&app.current) && app.doc.items.is_empty()
+}
+
+/// Whether "Start your idea" shows this frame: an empty project root with nothing else over the canvas (D-01).
+fn shows_start(app: &FrankApp, ctx: &egui::Context) -> bool {
     let templates = &app.templates_ui;
     let is_dragging_files = ctx.input(|input| !input.raw.hovered_files.is_empty());
-    app.ws.projects.contains(&app.current)
-        && app.doc.items.is_empty()
+    is_empty_project_root(app)
         && !app.dashboard_ui.is_open
         && templates.preview.is_none()
         && templates.library.is_none()

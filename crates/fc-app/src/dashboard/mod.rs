@@ -39,7 +39,7 @@ use fc_core::templates::TemplateRef;
 use fc_core::{BoardId, Command};
 
 pub(crate) use menu::project_entries;
-pub(crate) use start::shows_start;
+pub(crate) use start::is_empty_project_root;
 
 /// Ctrl+Shift+H opens or closes Home.
 pub const BINDINGS: &[Binding] =

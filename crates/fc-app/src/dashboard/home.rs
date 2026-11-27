@@ -106,7 +106,13 @@ fn header(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
         Segment { value: DashboardView::Table, content: SegmentContent::Icon(Icon::List, "List") },
         Segment { value: DashboardView::Kanban, content: SegmentContent::Icon(Icon::Kanban, "Kanban by status") },
     ];
-    if widgets::segmented(&mut controls, &mut view, &segments).changed() {
+    // In its own child: `segmented` allocates each segment after the track, which in a right-to-left row moves
+    // the cursor back over its own left segments. The row then steps over the whole track.
+    let row = controls.available_rect_before_wrap();
+    let mut segment_ui = controls.new_child(UiBuilder::new().max_rect(row).layout(Layout::right_to_left(Align::Center)));
+    let segmented = widgets::segmented(&mut segment_ui, &mut view, &segments);
+    controls.advance_cursor_after_rect(segmented.rect);
+    if segmented.changed() {
         actions.push(Action::SetView(view));
     }
     menu::order_menu(&mut controls, &app.dashboard_ui, actions);
