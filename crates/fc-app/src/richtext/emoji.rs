@@ -7,6 +7,7 @@
 //! apps show it in colour.
 
 use crate::theme;
+use crate::widgets::TooltipExt;
 use eframe::egui::{self, FontId, Sense, Vec2, vec2};
 use emojis::{Emoji, Group, SkinTone};
 use std::sync::{Arc, OnceLock};
@@ -38,6 +39,7 @@ pub const GROUPS: [(Group, &str); 9] = [
 ];
 
 /// The skin tones offered, with the swatch each shows (Unicode's Fitzpatrick modifiers; Default is the yellow).
+/// The swatches are content (the skin colours they stand for), so they stay the same in both themes.
 pub const SKIN_TONES: [(SkinTone, egui::Color32); 6] = [
     (SkinTone::Default, egui::Color32::from_rgb(0xFF, 0xCC, 0x22)),
     (SkinTone::Light, egui::Color32::from_rgb(0xF7, 0xD7, 0xC4)),
@@ -147,7 +149,8 @@ pub fn picker(ui: &mut egui::Ui, state: &mut PickerState, query: &str) -> Option
         catalog(&ctx).entries.iter().map(|entry| entry.emoji).filter(|emoji| emoji.group() == group).collect()
     };
     if shown.is_empty() {
-        ui.label(egui::RichText::new("No emoji match").color(theme::text_secondary()));
+        let hint = egui::RichText::new("No emoji match").font(theme::regular(theme::UI_SM));
+        ui.label(hint.color(theme::text_secondary()));
         return None;
     }
     let tone = SKIN_TONES[state.tone.min(SKIN_TONES.len() - 1)].0;
@@ -158,16 +161,36 @@ fn group_tabs(ui: &mut egui::Ui, state: &mut PickerState) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
         for (index, (_, label)) in GROUPS.iter().enumerate() {
-            if ui.selectable_label(state.group == index, *label).clicked() {
+            if group_tab(ui, label, state.group == index).clicked() {
                 state.group = index;
             }
         }
     });
 }
 
+/// Height and inset of a category tab.
+const TAB_HEIGHT: f32 = 24.0;
+const TAB_PADDING_X: f32 = 8.0;
+
+/// A category tab, as the kit's `Tabs` (grey pill and semibold when active), small enough to wrap in the popup.
+fn group_tab(ui: &mut egui::Ui, label: &str, is_active: bool) -> egui::Response {
+    let font = if is_active { theme::semibold(theme::UI_SM) } else { theme::regular(theme::UI_SM) };
+    let color = if is_active { theme::text_primary() } else { theme::text_secondary() };
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), font, color);
+    let size = vec2(galley.size().x + TAB_PADDING_X * 2.0, TAB_HEIGHT);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, is_active, label));
+    if is_active || response.hovered() {
+        ui.painter().rect_filled(rect, theme::RADIUS_MD, theme::bg_hover());
+    }
+    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, color);
+    response
+}
+
 fn tone_row(ui: &mut egui::Ui, state: &mut PickerState) {
     ui.horizontal(|ui| {
-        ui.label(egui::RichText::new("Skin tone").color(theme::text_secondary()));
+        let title = egui::RichText::new("Skin tone").font(theme::regular(theme::UI_SM));
+        ui.label(title.color(theme::text_secondary()));
         for (index, (_, swatch)) in SKIN_TONES.iter().enumerate() {
             let (rect, response) = ui.allocate_exact_size(Vec2::splat(TONE_SIDE), Sense::click());
             ui.painter().circle_filled(rect.center(), TONE_SIDE * 0.5, *swatch);
@@ -208,11 +231,11 @@ fn grid(ui: &mut egui::Ui, shown: &[&'static Emoji], tone: SkinTone) -> Option<&
 fn emoji_cell(ui: &mut egui::Ui, emoji: &'static Emoji) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(CELL_SIDE), Sense::click());
     if response.hovered() {
-        ui.painter().rect_filled(rect, 4.0, theme::bg_hover());
+        ui.painter().rect_filled(rect, theme::RADIUS_SM, theme::bg_hover());
     }
     let font = FontId::proportional(EMOJI_SIZE);
     ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, base_glyph(emoji.as_str()), font, theme::text_primary());
-    response.on_hover_text(emoji.name())
+    response.tooltip(emoji.name())
 }
 
 #[cfg(test)]

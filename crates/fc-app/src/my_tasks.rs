@@ -447,7 +447,7 @@ fn task_row(ui: &mut Ui, people: &[Person], task: &ListedTask, today: &str, widt
     } else if response.clicked() {
         actions.push(Action::Open(entry.task));
     }
-    let response = response.on_hover_text("Open on its board. Right-click for its due date.");
+    let response = response.tooltip("Open on its board. Right-click for its due date.");
     response.context_menu(|ui| due_menu(ui, task, today, actions));
 }
 

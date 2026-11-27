@@ -5,7 +5,9 @@
 //! Each widget returns the command its change needs; the caller pushes it with the card's other commands.
 
 use crate::canvas::cards::parse_time;
+use crate::icons::Icon;
 use crate::theme;
+use crate::widgets::{self, ButtonKind, ButtonSize, TooltipExt};
 use eframe::egui::{self, RichText};
 use fc_core::kinds::todo::dates::{self, ReminderPreset};
 use fc_core::kinds::{Kanban, Task};
@@ -14,14 +16,24 @@ use fc_core::tasks::{TaskAssignNew, TaskCommand, TaskLink, TaskRef, TaskUnlink, 
 use fc_core::workspace::{BoardId, Workspace};
 use fc_core::Command;
 
+/// Width of the time field (`HH:MM`).
+const TIME_FIELD_WIDTH: f32 = 80.0;
+/// A kanban's name in "Share with …" is cut after this many characters, so the button fits the panel.
+const SHARE_NAME_MAX_CHARS: usize = 24;
+
+fn small(text: impl Into<String>) -> RichText {
+    RichText::new(text).font(theme::regular(theme::UI_SM))
+}
+
 /// The "Assign someone new…" field under a task's or ticket's assignees: a name and Enter add that person to the
 /// people list and assign them to `task` in one command (`task_assign_new`).
 // ponytail: a plain name field; inviting a real member by email is DR10 (accounts).
 pub fn assign_new_field(ui: &mut egui::Ui, task: TaskRef) -> Option<Command> {
     let id = ui.make_persistent_id(("fc-assign-new", task));
     let mut draft = ui.data(|data| data.get_temp::<String>(id)).unwrap_or_default();
-    let field = egui::TextEdit::singleline(&mut draft).hint_text("Assign someone new…").desired_width(f32::INFINITY);
-    let response = ui.add(field);
+    let width = ui.available_width();
+    let field = widgets::Input::new(&mut draft).hint("Assign someone new\u{2026}").width(width);
+    let response = field.id_salt(("fc-assign-new-field", task)).show(ui);
     let is_submitted = response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
     if is_submitted && !draft.trim().is_empty() {
         ui.data_mut(|data| data.remove::<String>(id));
@@ -39,14 +51,19 @@ pub fn time_field(ui: &mut egui::Ui, task: TaskRef, current: Option<&str>) -> Op
     if !ui.memory(|memory| memory.has_focus(id)) {
         draft = current.unwrap_or("").to_owned();
     }
-    let response = ui.add(egui::TextEdit::singleline(&mut draft).id(id).hint_text("HH:MM").desired_width(80.0));
+    let field = egui::TextEdit::singleline(&mut draft)
+        .id(id)
+        .hint_text("HH:MM")
+        .font(theme::regular(theme::UI_MD))
+        .desired_width(TIME_FIELD_WIDTH);
+    let response = ui.add(field);
     let mut change = None;
     if response.lost_focus() && draft.trim() != current.unwrap_or("") {
         match parse_time(&draft) {
             Ok(time) => change = Some(time),
             Err(message) => {
                 // BLOOD on white is 4.8:1.
-                ui.label(RichText::new(message).color(theme::danger()));
+                ui.label(small(message).color(theme::danger()));
             }
         }
     }
@@ -68,12 +85,12 @@ pub fn reminder_choice(ui: &mut egui::Ui, due_date: &str, reminder: Option<&str>
             None => preset.is_none(),
             Some(stored) => stored.is_some() && stored == preset,
         };
-        if ui.radio(is_current, label).clicked() && !is_current {
+        if widgets::radio(ui, is_current, label).clicked() && !is_current {
             change = Some(preset.and_then(|preset| dates::reminder_at(due_date, preset)));
         }
     }
     if let (Some(custom), Some(None)) = (reminder, current) {
-        ui.label(RichText::new(format!("Custom: {}", custom.replace('T', " "))).color(theme::text_secondary()));
+        ui.label(small(format!("Custom: {}", custom.replace('T', " "))).color(theme::text_secondary()));
     }
     change
 }
@@ -116,7 +133,7 @@ impl<'a> Boards<'a> {
 /// The kanban section of a to-do task (DR8.6). A shared task picks its state among its kanban's columns or stops
 /// sharing; another task offers the kanbans on its board to share with.
 pub fn sharing_rows(ui: &mut egui::Ui, boards: Boards<'_>, at: TodoTaskAt, task: &Task) -> Option<Command> {
-    ui.label(RichText::new("Kanban").strong().color(theme::text_primary()));
+    ui.label(RichText::new("Kanban").font(theme::semibold(theme::UI_SM)).color(theme::text_primary()));
     let shared = task.ticket.and_then(|ticket| boards.shared_kanban(at, ticket).map(|kanban| (ticket, kanban)));
     let Some((ticket_at, kanban)) = shared else {
         return share_buttons(ui, boards, at);
@@ -126,13 +143,16 @@ pub fn sharing_rows(ui: &mut egui::Ui, boards: Boards<'_>, at: TodoTaskAt, task:
     ui.horizontal_wrapped(|ui| {
         for column in &kanban.columns {
             let is_current = Some(column.id) == current;
-            if ui.selectable_label(is_current, column.name.as_str()).clicked() && !is_current {
+            let check = if is_current { Some(Icon::Check) } else { None };
+            let state = widgets::button(ui, ButtonKind::Secondary, ButtonSize::Small, check, column.name.as_str());
+            if state.clicked() && !is_current {
                 let update = TaskUpdate { state: Some(column.id), ..TaskUpdate::new(TaskRef::Todo(at)) };
                 command = Some(Command::Task(TaskCommand::Update(update)));
             }
         }
     });
-    if ui.button("Stop sharing").on_hover_text("The ticket stays in the kanban").clicked() {
+    let stop = widgets::button(ui, ButtonKind::Ghost, ButtonSize::Small, None, "Stop sharing");
+    if stop.tooltip("The ticket stays in the kanban").clicked() {
         command = Some(Command::Task(TaskCommand::Unlink(TaskUnlink { task: TaskRef::Todo(at) })));
     }
     command
@@ -151,17 +171,40 @@ fn share_buttons(ui: &mut egui::Ui, boards: Boards<'_>, at: TodoTaskAt) -> Optio
         })
         .unwrap_or_default();
     if kanbans.is_empty() {
-        ui.label(RichText::new("Add a kanban to this board to share the task with it").color(theme::text_secondary()));
+        let hint = small("Add a kanban to this board to share the task with it").color(theme::text_secondary());
+        ui.add(egui::Label::new(hint).wrap());
         return None;
     }
     let mut command = None;
     for (kanban, title) in kanbans {
         let name = if title.trim().is_empty() { "the kanban" } else { title };
-        let button = ui.button(format!("Share with {name}"));
-        if button.on_hover_text("Adds a ticket that follows this task").clicked() {
+        let label = format!("Share with {}", cut_chars(name, SHARE_NAME_MAX_CHARS));
+        let button = widgets::button(ui, ButtonKind::Secondary, ButtonSize::Small, Some(Icon::Kanban), &label);
+        if button.tooltip("Adds a ticket that follows this task").clicked() {
             let link = TaskLink { task: at, kanban_board: None, kanban, column: None };
             command = Some(Command::Task(TaskCommand::Link(link)));
         }
     }
     command
+}
+
+/// `text` cut to `max_chars` characters, with "…" when it was longer (by characters, never inside one).
+fn cut_chars(text: &str, max_chars: usize) -> String {
+    match text.char_indices().nth(max_chars) {
+        Some((end, _)) => format!("{}\u{2026}", &text[..end]),
+        None => text.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_kanban_name_is_cut_by_characters_with_an_ellipsis() {
+        assert_eq!(cut_chars("Sesión", 24), "Sesión");
+        assert_eq!(cut_chars("Sesión de fotos", 6), "Sesión\u{2026}");
+        assert_eq!(cut_chars("ééé", 2), "éé\u{2026}");
+        assert_eq!(cut_chars("", 2), "");
+    }
 }

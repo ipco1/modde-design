@@ -6,7 +6,7 @@ use super::{Action, CONTROL_GAP, ago, author_name, list_area, size_label, two_li
 use crate::app::FrankApp;
 use crate::icons::Icon;
 use crate::theme;
-use crate::widgets::{self, ButtonKind, ButtonSize, IconButtonSize};
+use crate::widgets::{self, ButtonKind, ButtonSize, IconButtonSize, TooltipExt};
 use eframe::egui::{self, RichText};
 use fc_core::BoardId;
 use fc_core::author::unix_ms_now;
@@ -139,7 +139,7 @@ fn selected_details(
         };
         ui.add(egui::Label::new(small(summary(diff, project_name)).color(theme::text_primary())).wrap());
         let restore = widgets::button(ui, ButtonKind::Secondary, ButtonSize::Small, None, "Restore the project")
-            .on_hover_text(format!("Put \u{201c}{project_name}\u{201d} back as it was in this version"));
+            .tooltip(&format!("Put \u{201c}{project_name}\u{201d} back as it was in this version"));
         if restore.clicked() {
             actions.push(Action::RestoreProject(version, project));
         }
