@@ -13,11 +13,13 @@
 
 mod layout;
 mod text;
+mod tokens;
 
 use super::{header, hint, section, section_with_action, wide_button};
 use crate::app::FrankApp;
 use crate::canvas::{self, arrange_menu::{ALIGN_CHOICES, Targets}};
 use crate::design;
+use tokens::{ColorToken, TokenContext};
 use crate::theme;
 use crate::tool::Tool;
 use crate::widgets::{self, IconButtonSize};
@@ -27,6 +29,7 @@ use fc_core::command::{ItemStyle, ItemTransform, ItemUpdate};
 use fc_core::kinds::FrameCommand;
 use fc_core::kinds::frame::{FRAME_PRESETS, FrameUpdate};
 use fc_core::typography::{TextResize, TextTypography};
+use fc_core::variables::{VariableModeSet, VariablesCommand};
 use fc_core::{BoardId, Command, Id, Item, ItemKind, V2, v2};
 
 /// Width of a number field when two share a row (X and Y, W and H).
@@ -110,6 +113,8 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
     let parent = parent_frame(app, id);
     let project_fonts = app.ws.project_info(board).fonts.clone();
     let mut commands = Vec::new();
+    let palette = fc_core::variables::Palette::of(&app.ws, board);
+    let tokens = TokenContext { board, palette: &palette };
     header(ui, item.kind.label(), item.name.trim(), |_| {});
     section(ui, "Position", |ui| position_rows(ui, &item, board, frame, &mut commands));
     section(ui, "Layout", |ui| {
@@ -123,18 +128,24 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
         section_with_action(ui, "Auto layout", layout::header_action(data), |ui, response| {
             layout::auto_layout_rows(ui, &item, board, response.clicked(), &mut commands);
         });
-        section(ui, "Frame", |ui| frame_rows(ui, &item, data.clips_content, board, &mut commands));
+        section(ui, "Frame", |ui| {
+            frame_rows(ui, &item, data.clips_content, board, &mut commands);
+            mode_row(ui, &item, data.variable_mode.as_deref(), &tokens, &mut commands);
+        });
     }
     section(ui, "Appearance", |ui| appearance_rows(ui, &item, board, &mut commands));
     if has_fill(&item.kind) {
         section(ui, "Fill", |ui| {
-            if let Some(fill) = super::item::color_row(ui, "Fill", item.style.fill) {
+            // An icon's colour is its fill, bound as `color` (`fc_core::variables::TokenBindings`).
+            let token = if matches!(item.kind, ItemKind::Icon(_)) { ColorToken::Text } else { ColorToken::Fill };
+            let fill = tokens::color_row(ui, "Fill", &item, token, item.style.fill, &tokens, &mut commands);
+            if let Some(fill) = fill {
                 commands.push(Command::ItemStyle(ItemStyle { fill: Some(fill), ..style(board, id) }));
             }
         });
     }
-    if !matches!(item.kind, ItemKind::Text { .. } | ItemKind::Group(_)) {
-        section(ui, "Stroke", |ui| stroke_rows(ui, &item, board, &mut commands));
+    if !matches!(item.kind, ItemKind::Text { .. } | ItemKind::Group(_) | ItemKind::Icon(_)) {
+        section(ui, "Stroke", |ui| stroke_rows(ui, &item, &tokens, &mut commands));
     }
     if let ItemKind::Icon(icon) = &item.kind {
         let mut wants_picker = false;
@@ -147,7 +158,7 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
         }
     }
     if let ItemKind::Text { font_size, .. } = item.kind {
-        section(ui, "Text", |ui| text::text_rows(ui, &item, font_size, board, &project_fonts, &mut commands));
+        section(ui, "Text", |ui| text::text_rows(ui, &item, font_size, &tokens, &project_fonts, &mut commands));
     }
     for command in commands {
         canvas::emit(app, command);
@@ -284,6 +295,38 @@ fn frame_rows(ui: &mut egui::Ui, item: &Item, clips_content: bool, board: BoardI
     });
 }
 
+/// The variable mode the frame and what it holds use (light, dark), or its parent's. Shown once the project has
+/// variables (`variables_mode_set`).
+fn mode_row(
+    ui: &mut egui::Ui,
+    item: &Item,
+    current: Option<&str>,
+    tokens: &TokenContext<'_>,
+    commands: &mut Vec<Command>,
+) {
+    let palette = tokens.palette;
+    if palette.is_empty() {
+        return;
+    }
+    let labels: Vec<String> = palette.modes.iter().map(|mode| design::variables::mode_label(mode)).collect();
+    // 0 is "inherit", then one option per mode.
+    let mut options = vec![widgets::SelectOption { value: 0_usize, label: "Inherit mode" }];
+    options.extend(labels.iter().enumerate().map(|(index, label)| widgets::SelectOption { value: index + 1, label }));
+    let position = current.and_then(|mode| palette.modes.iter().position(|known| known == mode));
+    let mut picked = position.map_or(0, |index| index + 1);
+    let mut is_changed = false;
+    widgets::property_row(ui, "Mode", |ui| {
+        let width = ui.available_width();
+        is_changed = widgets::select(ui, ("fc-frame-mode", item.id), &mut picked, &options, width).changed();
+    });
+    if !is_changed {
+        return;
+    }
+    let mode = picked.checked_sub(1).and_then(|index| palette.modes.get(index)).cloned();
+    let set = VariableModeSet { board: tokens.board, item: Some(item.id), mode };
+    commands.push(Command::Variables(VariablesCommand::ModeSet(set)));
+}
+
 /// Opacity, and the corner radius of a rectangle.
 fn appearance_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut Vec<Command>) {
     let mut percent = item.transform.opacity * 100.0;
@@ -305,8 +348,10 @@ fn appearance_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mu
     });
 }
 
-fn stroke_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut Vec<Command>) {
-    if let Some(stroke) = super::item::color_row(ui, "Colour", item.style.stroke) {
+fn stroke_rows(ui: &mut egui::Ui, item: &Item, tokens: &TokenContext<'_>, commands: &mut Vec<Command>) {
+    let board = tokens.board;
+    let picked = tokens::color_row(ui, "Colour", item, ColorToken::Stroke, item.style.stroke, tokens, commands);
+    if let Some(stroke) = picked {
         commands.push(Command::ItemStyle(ItemStyle { stroke: Some(stroke), ..style(board, item.id) }));
     }
     let mut width = item.style.stroke_width;

@@ -5,6 +5,7 @@
 //! Family and weight go through `item_style`, the size through `item_update`, everything else through
 //! `text_typography` (`fc_core::typography`). Switching to auto height or fixed keeps the box the label has now.
 
+use super::tokens::{self, ColorToken, TokenContext};
 use super::{HALF_FIELD_WIDTH, labelled, style};
 use crate::design::font_picker;
 use crate::widgets::{self, IconButtonSize, SelectOption};
@@ -58,10 +59,11 @@ pub(super) fn text_rows(
     ui: &mut egui::Ui,
     item: &Item,
     font_size: f32,
-    board: BoardId,
+    tokens: &TokenContext<'_>,
     project_fonts: &[ProjectFont],
     commands: &mut Vec<Command>,
 ) {
+    let board = tokens.board;
     let typeface = item.typeface.clone().unwrap_or_default();
     let typography = &typeface.typography;
     let family = typeface.family.clone().unwrap_or_else(|| font_picker::BUNDLED_FAMILIES[0].to_owned());
@@ -115,7 +117,8 @@ pub(super) fn text_rows(
             commands.push(Command::TextTypography(update));
         }
     });
-    if let Some(color) = crate::inspector::item::color_row(ui, "Colour", item.style.text_color) {
+    let picked = tokens::color_row(ui, "Colour", item, ColorToken::Text, item.style.text_color, tokens, commands);
+    if let Some(color) = picked {
         commands.push(Command::ItemStyle(ItemStyle { text_color: Some(color), ..style(board, item.id) }));
     }
 }

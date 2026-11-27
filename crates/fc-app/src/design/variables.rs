@@ -288,7 +288,7 @@ fn color_cell(ui: &mut Ui, state: &mut VariablesState, key: (&str, &str), color:
 }
 
 /// `RRGGBB`, or `RRGGBBAA` when the colour isn't opaque.
-fn hex_of(color: Rgba) -> String {
+pub(crate) fn hex_of(color: Rgba) -> String {
     let [red, green, blue, alpha] = color.0;
     if alpha == u8::MAX {
         return format!("{red:02X}{green:02X}{blue:02X}");
@@ -297,7 +297,7 @@ fn hex_of(color: Rgba) -> String {
 }
 
 /// A mode's name as a column header: `light` → "Light".
-fn mode_label(mode: &str) -> String {
+pub(crate) fn mode_label(mode: &str) -> String {
     let mut chars = mode.chars();
     match chars.next() {
         Some(first) => first.to_uppercase().chain(chars).collect(),

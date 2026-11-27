@@ -118,3 +118,38 @@ fn a_layer_dragged_onto_a_frame_joins_it_and_dragged_off_leaves_it() {
     assert_eq!(harness.app.doc.item(dot).unwrap().frame, None);
 }
 
+
+#[test]
+fn a_fill_bound_to_a_variable_follows_it_and_detaching_keeps_the_colour() {
+    use fc_core::design_tree::apply::UpdateOp;
+    use fc_core::design_tree::spec::ColorValue;
+    use fc_core::design_tree::{DesignApply, DesignCommand, DesignOp, NodeProps, NodeRef};
+    use fc_core::variables::{VariableSpec, VariableValue, VariablesCommand, VariablesSet};
+    use fc_core::{Command, Rgba};
+    let mut harness = Harness::new("ux-tokens");
+    let shape = harness.create(ItemKind::Rect { radius: 0.0 }, v2(0.0, 0.0), v2(40.0, 40.0));
+    let board = harness.app.current;
+    let spec = VariableSpec {
+        name: "surface".into(),
+        value: Some(VariableValue::Text("#0070D6".into())),
+        values: Default::default(),
+        kind: None,
+    };
+    let set = VariablesSet { board, variables: vec![spec], remove: vec![], modes: None };
+    harness.app.dispatch(Command::Variables(VariablesCommand::Set(set))).unwrap();
+    // What the Fill row's variable list sends.
+    let bind = |value| {
+        let props = NodeProps { fill: Some(value), ..Default::default() };
+        let ops = vec![DesignOp::Update(UpdateOp { node: NodeRef::Id(shape), props })];
+        Command::Design(DesignCommand::Apply(DesignApply { board, ops }))
+    };
+    harness.app.dispatch(bind(ColorValue::Text("$surface".into()))).unwrap();
+    let item = harness.app.doc.item(shape).unwrap();
+    assert_eq!(item.style.fill, Rgba::rgb(0, 112, 214));
+    assert_eq!(item.tokens.as_ref().and_then(|tokens| tokens.fill.clone()), Some("surface".into()));
+    harness.app.dispatch(bind(ColorValue::Rgba([0, 112, 214, 255]))).unwrap();
+    let item = harness.app.doc.item(shape).unwrap();
+    assert!(item.tokens.as_ref().is_none_or(|tokens| tokens.fill.is_none()), "detached");
+    assert_eq!(item.style.fill, Rgba::rgb(0, 112, 214));
+    harness.frame(vec![]);
+}
