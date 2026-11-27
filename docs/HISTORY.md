@@ -2,6 +2,46 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-26 · Mood board finishing run (agent moodboard, branch `feat/moodboard`)
+- **DR7.1 Free walls, DR7.6 zone frames.** Naming: the spec's Wall is `ItemKind::FreeWall` ("Free wall"); our
+  stacking `Wall` (the spec's Column) keeps its name until the owner decides. `fc-core/src/kinds/free_wall.rs`:
+  containment by geometry (smallest expanded free wall holding the item's centre; walls nest by size), content
+  follows a moved wall (`Contents::before/follow`, next to the frame one in `command.rs`), free walls and zones always
+  sit at the back of the board, biggest first (`settle_order`, run after every command by `after_apply`). Collapse
+  hides the content and lists it, so it still moves; deleting a collapsed wall shows it again. Six themes (invented,
+  ponytail), header styles bar/underline/filled/plain, walls in sequence via `place_next`. `kinds/zone.rs`: zones
+  group nothing and are slides, ordered by a fractional key (`zone_move`). Tools `free_wall_create`,
+  `free_wall_collapse`, `free_wall_update`, `free_wall_theme`, `zone_move`. App: `canvas/cards/free_wall.rs`
+  (cards, chevron, canvas menu entries, item menu "Group in a free wall" and Free wall ▸).
+- **DR13 Present and lock.** `fc-app/src/present.rs`: full screen, no bars or grid; board, selection (only it is
+  drawn) or zones as slides; arrows, Space, Home/End, Esc; click a card to zoom on it; the camera comes back.
+  Ctrl+Alt+P, canvas and item menu, MCP `present` (live). Lock editing = a view setting per board for this window
+  (DR13.4 says "for the current user"; a board setting would lock it for everyone): the canvas only pans, keys and
+  the toolbar are off, a pill says so. `view_set editing_locked`.
+- **DR14 Export and import.** Board as PNG, JPEG or PDF (`board_export.rs`): the canvas is drawn without interface
+  and read back with egui's screenshot, tile by tile (2×2 for high quality); the PDF is one page around the JPEG
+  (`board_export/pdf.rs`, no PDF crate). MCP `board_export` is live only and answers when the file is written
+  (`remote.rs` hands it its reply channel). One project as one `.fcproject` zip (`fc-core/src/project_archive.rs`,
+  new deps `zip` 9 with Deflate and `flate2` rust backend): its boards as a small workspace (so `migrate.rs` reads
+  old ones) and its assets; import checks entry counts and sizes and writes an asset only if its bytes hash to its
+  name (`assets::write_with_id`), then `project_import` copies it in with fresh ids (`project_copy::import_project`).
+- **DR5.21 design space cards (Draft side).** `fc-core/src/space_card.rs`: `board_card_remove` (cards go, boards
+  stay), `board_copy_items` (copies into another board's tray), `card_count`. App `boards/space_card.rs`: Delete on
+  a space card keeps the space, the last card asks (keep is the default); Ctrl+D adds another card of the space;
+  dropping images, stacks, swatches or fonts on a space card copies them in and puts them back; canvas menu "Link a
+  design space ▸". Resizing was already free with an undistorted thumbnail (test added).
+- **DR18 preferences** (`prefs.rs`, `prefs_window.rs`): undo/redo buttons (top-left of the canvas), the shortcuts
+  window (`?`) with a switch per shortcut, 12/24 h clock (due chips), grid and start zoom for new boards; canvas menu
+  "Preferences…"; MCP `prefs_set` (live). **DR8.2** custom reminder time field in both reminder pickers.
+- **Ticks fixed:** DR13.5 (merged), DR11.4.4 (the tray restore already existed), DR6.8 (cards; the page editor
+  still doesn't strike broken links). DR2.2.6 new window not done (needs a second canvas state; ponytail in TODO).
+- **Verified:** `cargo build --workspace`, `cargo clippy --workspace --all-targets` (no warnings),
+  `cargo test --workspace --no-fail-fast` (all green). Core and MCP tests for every new command and tool
+  (`fc-mcp/tests/moodboard_tools.rs`). One app run on a project seeded through fc-mcp: free walls with themes and a
+  filled header, a zone and a design space card draw as expected (window-only screenshot). **Not verified by
+  hand:** presenting, the export screenshots (PNG/PDF files), project import in the app, dropping on a space card,
+  the last-card window, the preferences window.
+
 ## 2026-11-26 · M1 finished: load check, image bank, web video player (agent m1, branch `feat/m1`)
 - **Load check (spec 1.8).** Throwaway project `/tmp/fcl` seeded with fc-mcp offline (`media_import`, `item_create`):
   110 JPEG images (1600×1000), 40 GIFs (320×240, 3 s), 25 H.264 videos (1280×720, 8 s), all ffmpeg `testsrc` with a

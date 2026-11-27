@@ -16,7 +16,8 @@ Legend: `[ ]` open · `[~]` partly done · `[x]` done · `(agent)` who owns it.
 - **Collaboration**: before or after Story? A public room on a VPS for the judges, or self-hosted only?
 - **Sebastian**: the draft says he owns the UI. Add him to AGENTS.md?
 - **Naming**: our `Wall` stacks cards in a column, which is the draft's **Column** (DR7.2). The draft's **Wall**
-  (DR7.1) places cards freely. Rename ours, or keep "Wall" for the stacked one?
+  (DR7.1) places cards freely. Rename ours, or keep "Wall" for the stacked one? Meanwhile (moodboard run,
+  2026-11-26) the free one is `ItemKind::FreeWall` ("Free wall" in the UI) and the stacked one stays `Wall`.
 - **Rich text** (DR6): a full editor, or Markdown-lite notes for Kiroween?
 - **One-key tools** clash with the spec (appendix A). Spec: T to-do, R table, H heading, D document, L line.
   Ours: T Text, R Rectangle, H Hand.
@@ -125,7 +126,8 @@ Status comes from reading the code, not from running the app.
   - [x] DR2.2.4 Icon picker: suggested, per word, initials, uploaded image, free search (`board_icon_suggest`, A2)
   - [x] DR2.2.5 Board colour from the shared palette (DR6.1): settings window, icon chip on card and crumb (A2)
   - [~] DR2.2.6 Open: double-click navigates, also shortcuts; [ ] open in a new window (needs egui multi-viewport
-    over one workspace; two processes on one project would overwrite each other's saves)
+    over one workspace; two processes on one project would overwrite each other's saves). ponytail (moodboard
+    run): not cheap, the second viewport needs its own `CanvasState`, open board and media cache over one `ws`
   - [x] DR2.2.7 Drop cards on a board card to move them inside, into its Unsorted tray (M): `BoardMoveItems`
     command and `board_move_items` tool (wall cards, stuck drawings and shared links go along; without `at` they
     land in the target's Unsorted tray, DR7.3, board cards on its canvas); the move drag's end calls
@@ -434,8 +436,8 @@ Status comes from reading the code, not from running the app.
   signed by the command's author, only the author edits (F1); card with messages, authors from the people list,
   reply, edit and delete your own, resolve and reopen (menu, inspector), a resolved thread folds and dims (A7)
 - [x] **DR5.19 Board card** (DR2.2)
-- [~] **DR5.20 Containers**: our stacking wall (see the naming decision); [ ] free wall (DR7.1), kanban (DR5.15),
-  frame (DR7.6)
+- [x] **DR5.20 Containers**: our stacking wall (see the naming decision), the free wall (DR7.1), kanban (DR5.15),
+  zone frame (DR7.6)
 - [~] **DR5.21 Design space card** (P0 · New, v1.01; basic built 2026-11-26: the space is a `BoardKind::Design`
   board and its card a board card, not a separate `DesignSpace` entity): a board card that points at a Design-mode workspace
   (`DesignSpace` entity: name, content version, preview asset and version, empty flag, dates). The card only points
@@ -445,7 +447,7 @@ Status comes from reading the code, not from running the app.
   - [x] DR5.21.1 Create a new space (toolbar's design space button, context menu, `board_create` `kind: Design`):
     card + empty space in one command; the frame sizes are offered inside the empty space (G-01). Was: card + empty `DesignSpace` in one transaction, named "New design space";
     optional starting frame size (desktop, tablet, phone, social, custom) (P1)
-  - [ ] DR5.21.2 Link an existing space, so one space has cards on several boards (P1)
+  - [x] DR5.21.2 (canvas menu "Link a design space ▸", `item_create` `BoardShortcut`) Link an existing space, so one space has cards on several boards (P1)
   - [~] DR5.21.3 Empty state (the board card's empty tile; G-01 inside): a blank preview with the name and an empty marker, no image generated
   - [~] DR5.21.4 Live preview (the board card's thumbnail, live; no Design renderer, no cover frame): the whole content framed (or a cover frame, P1); regenerated 2–5 s after the last
     change when the preview version is older than the content version; keeps the old one marked "updating";
@@ -458,14 +460,16 @@ Status comes from reading the code, not from running the app.
   - [x] DR5.21.6 Back to Draft (top bar button and the switcher's Draft; the breadcrumb crosses modes): a command returns to the board and the card; back/forward (DR2.3.3) and the
     breadcrumb (DR2.3.1) cross modes (`Project / Draft / Board "Idea" / Space "Mobile app"`)
   - [x] DR5.21.7 Name synced (the card's name is the board's) both ways between the card(s) and the space
-  - [ ] DR5.21.8 Card resizes freely; the preview fits without distortion; nothing changes in Design
-  - [ ] DR5.21.9 Delete: removing a card keeps the space; the last card asks whether to trash the space too
-    (default no); a space deleted in Design leaves its cards as "space deleted" with restore (needs DR11.4)
+  - [x] DR5.21.8 (already true: free resize, uniform thumbnail scale; core test) Card resizes freely; the preview fits without distortion; nothing changes in Design
+  - [~] DR5.21.9 Delete: removing a card keeps the space; the last card asks whether to trash the space too
+    (default no); a space deleted in Design leaves its cards as "space deleted" with restore (needs DR11.4). Done:
+    `board_card_remove` (keeps the board), Delete on a space card uses it, the last card's question window
+    (`boards/space_card.rs`); a deleted space's shortcuts read "deleted" as before. [ ] a restore button on them
   - [x] DR5.21.10 Common card functions (it is a board card): labels, comments, reactions, links to and from other cards, lock, order
     (mostly free once it is an `ItemKind`)
   - [ ] DR5.21.11 Presence: avatar of whoever works inside (P2, needs DR10)
-  - [ ] DR5.21.12 Drop images, colours or fonts on the card to add them to the space's resources by reference (P2)
-  - [ ] DR5.21.13 Duplicate the card = another card of the same space; "Duplicate space" copies the design
+  - [x] DR5.21.12 (`board_copy_items` into the space's tray; the dragged cards go back) Drop images, colours or fonts on the card to add them to the space's resources by reference (P2)
+  - [x] DR5.21.13 (Ctrl+D and "Another card of this space" add a shortcut; "Duplicate space" = `board_duplicate`) Duplicate the card = another card of the same space; "Duplicate space" copies the design
   - [ ] DR5.21.14 Permissions: view the preview with project access, edit with the space's permission (DR10.1)
   - [~] DR5.21.15 Without a card (the switcher opens the board's first design space; no list yet): the mode switch opens the last space or a list of spaces, marking those with no
     card in Draft
@@ -499,10 +503,10 @@ Status comes from reading the code, not from running the app.
 - [~] **DR6.7 Mentions** (P0 · M+S): suggests project people, marks those without access and offers to invite them;
   sends a notification. Done: the token, and the `@` popup over the workspace's people list. Left: access and
   invites are cloud / DR10; notifications DR10.7
-- [~] **DR6.8 Internal links** (P1 · M) to a board, document or item; navigate and centre; marked broken if deleted.
+- [x] **DR6.8 Internal links** (P1 · M) to a board, document or item; navigate and centre; marked broken if deleted.
   Done: `fc://board/<id>` and `fc://item/<board>/<item>` links, `/` lists of boards and items, a click opens the
   board or centres and selects the item, http(s)/mailto open in the browser, a deleted target is struck through in
-  red and says so on click
+  red and says so on click. [ ] the large page editor doesn't strike broken links yet
 - [x] **DR6.9 Emoji picker** (P1 · M): categories, search, skin tone (`richtext/emoji.rs`, the `emojis` crate),
   from `:name`, `/emoji` and the toolbar. Only emoji egui's monochrome fallback font draws as one glyph are offered;
   the inserted text keeps the full Unicode (skin tone included)
@@ -512,13 +516,17 @@ Status comes from reading the code, not from running the app.
   labels for tags that have none. Left: tags aren't drawn in their label's colour
 
 ### DR7 Organisation
-- [ ] **DR7.1 Free wall** (P1 · S): a titled area that groups items and moves them as one; free placement inside
-  - [ ] DR7.1.1 Create empty, or around a selection (DR4.14)
-  - [ ] DR7.1.2 Walls inside walls
-  - [ ] DR7.1.3 Collapse to the title
-  - [ ] DR7.1.4 Themes: background, header and note colours at once; recolour notes only; several walls; reset (S)
-  - [ ] DR7.1.5 Header highlight style (P2, S)
-  - [ ] DR7.1.6 Walls in sequence (DR4.1.5)
+- [x] **DR7.1 Free wall** (P1 · S): a titled area that groups items and moves them as one; free placement inside.
+  `ItemKind::FreeWall` (`fc-core/src/kinds/free_wall.rs`, containment by geometry like Design frames, always at the
+  back of the board), `free_wall_*` tools, card `canvas/cards/free_wall.rs`, item menu Free wall ▸
+  - [x] DR7.1.1 Create empty, or around a selection (DR4.14): canvas menu "Free wall", item menu "Group in a free
+    wall", `free_wall_create`
+  - [x] DR7.1.2 Walls inside walls (the smallest bigger wall holds a wall)
+  - [x] DR7.1.3 Collapse to the title (header chevron, `free_wall_collapse`; content hidden and still follows)
+  - [x] DR7.1.4 Themes: background, header and note colours at once; recolour notes only; several walls; reset (S).
+    Six invented themes (ponytail), `free_wall_theme`
+  - [x] DR7.1.5 Header highlight style (P2, S): bar, underline, filled, plain (`free_wall_update`)
+  - [x] DR7.1.6 Walls in sequence (DR4.1.5): `place_next` on a free wall
   - [ ] DR7.1.7 Present a wall step by step (P2, S)
 - [x] **DR7.2 Column** (P0 · M): our `Wall` stacks cards at its width, grows with them, reorders by drag, shows a count
 - [x] **DR7.3 Unsorted tray per board** (P0 · M): items with no position yet, from board-card drops, move to board,
@@ -540,7 +548,7 @@ Status comes from reading the code, not from running the app.
     rest and outlines matches; the manager lists them per board and opens a board with them selected
 - [x] **DR7.5 Reactions** (P1 · M+S): one emoji per user and item, counted. `reaction_set`, chips on cards (click
   your own to take it off), item menu React ▸ with the A16 emoji picker. Left: other people react with DR10
-- [ ] **DR7.6 Zone frames** (P2 · S): marks an area of a Draft board without grouping; for presenting, exporting
+- [x] **DR7.6 Zone frames** (P2 · S; `ItemKind::Zone`, `kinds/zone.rs`, slide order `zone_move`): marks an area of a Draft board without grouping; for presenting, exporting
   and sharing a zone. v1.01: not a Design frame (those live inside a design space, DR5.21)
 - [x] **DR7.7 Favourites** (P2 · S/New): boards and items in a quick list. `Workspace::favourites`,
   `favourite_add`, `favourite_remove`, `favourite_list`; sidebar Favourites section, item menu and project tree
@@ -553,7 +561,7 @@ Status comes from reading the code, not from running the app.
 - [~] **DR8.2 Reminder** (P1 · M): none, 9:00 on the day, 9:00 the day before (to-dos and tickets); custom time over
   MCP (`reminder`). In-app notice bottom-right with Open / Dismiss and a desktop notification on Linux (D-Bus,
   `reminders.rs`), times in the local zone (`clock.rs`). [ ] email/push (DR10.7); [ ] remembering which were shown
-  across restarts (missed ones up to 12 h back show once per run); [ ] custom time picker in the UI
+  across restarts (missed ones up to 12 h back show once per run); [x] custom time in the UI ("Custom" field under the presets, `task_fields::custom_reminder`)
 - [x] **DR8.3 Assignment** (P0 · M+S) to one or more people; "Assign someone new…" adds and assigns in one step
   (`task_assign_new`); a task an agent assigns to you shows a notice. Inviting a real member needs accounts: it
   moves to DR10.1 (lead's judgment, m1)
@@ -658,8 +666,8 @@ binary can run in the cloud later.
     draw order and wall, links, the boards inside a deleted board card
   - [~] DR11.4.2 Tabs: all, deleted by me, deleted by others (agents); [ ] other people (DR10)
   - [x] DR11.4.3 Grouped by day (today, yesterday, earlier this week, earlier; UTC days)
-  - [~] DR11.4.4 Restore to the old place with the same ids; if the board is gone, to the project's root board;
-    [ ] into the root board's Unsorted tray (R2's tray: switch `trash::restore_elsewhere`)
+  - [x] DR11.4.4 Restore to the old place with the same ids; if the board is gone, to the project's root board's
+    Unsorted tray (`trash::restore_elsewhere` already used the tray; the tick was stale)
   - [~] DR11.4.5 Empty (per project, per tab, with a confirmation) and delete forever; [ ] only the owner empties
     other people's (DR10)
   - [x] DR11.4.6 Retention: 30 days by default, a project setting (`project_update` `trash_retention_days`,
@@ -687,16 +695,21 @@ binary can run in the cloud later.
   local model: hook in `search/describe.rs`)
 
 ### DR13 View and presentation
-- [ ] **DR13.1 Present** (P1 · M+S): full screen without chrome or grid; the board, the selection or frames
-- [ ] **DR13.2 Present the selection** (P1 · M)
-- [ ] **DR13.3 Frames as slides** (P2 · S), reorder, transitions; record to video (P2)
-- [ ] **DR13.4 Lock editing** for the current user (P1 · M)
-- [ ] **DR13.5 Light and dark themes** (P0 · M+S), item colours stay readable in both. Only v3 light exists
+- [x] **DR13.1 Present** (P1 · M+S): full screen without chrome or grid; the board, the selection or frames
+  (`present.rs`, canvas menu, Ctrl+Alt+P, MCP `present`; arrows, Space, Home/End, Esc; click a card to zoom to it)
+- [x] **DR13.2 Present the selection** (P1 · M): only the selected items are drawn
+- [~] **DR13.3 Frames as slides** (P2 · S), reorder, transitions; record to video (P2). Done: zone frames are the
+  slides, reordered with `zone_move` (no UI to drag slides yet). [ ] transitions, [ ] record
+- [x] **DR13.4 Lock editing** for the current user (P1 · M): a view setting of this window per board (not a board
+  setting, which everyone would share), canvas menu "Lock editing", `view_set editing_locked`. ponytail: not
+  remembered across restarts
+- [x] **DR13.5 Light and dark themes** (P0 · M+S), item colours stay readable in both (merged with M2)
 
 ### DR14 Import and export
-- [ ] **DR14.1 Export a board** (P1 · M+S)
-  - [ ] DR14.1.1 PNG or JPEG of the board, a selection or a frame
-  - [ ] DR14.1.2 PDF, standard or high quality (M)
+- [~] **DR14.1 Export a board** (P1 · M+S): `board_export.rs` draws the board without interface and reads it back
+  (2×2 tiles for high quality), MCP `board_export` (live only: the app draws it)
+  - [x] DR14.1.1 PNG or JPEG of the board, a selection or a zone frame
+  - [x] DR14.1.2 PDF, standard or high quality (M): one page with the picture (`board_export/pdf.rs`)
   - [ ] DR14.1.3 Linear document (Word, Markdown, text) ordered by position and containers, optionally with
     sub-boards (M)
   - [ ] DR14.1.4 Every file in a zip (M+S)
@@ -708,8 +721,10 @@ binary can run in the cloud later.
   - [ ] DR14.3.4 Exports from other tools: Notion (Markdown, CSV) is viable; Milanote gives back only text and files
     (no API, no board layout); Miro needs its API with OAuth. Rebuild from a screenshot is DR17
   - [ ] DR14.3.5 Upload material and let an agent organise it (S)
-- [~] **DR14.4 Own project format** (P1 · New): the project folder (`workspace.json` + `assets/`); [ ] one-file
-  export and import of the whole project with all modes
+- [x] **DR14.4 Own project format** (P1 · New): the project folder (`workspace.json` + `assets/`), and one project
+  as one `.fcproject` zip with its boards (all modes) and assets (`fc-core/src/project_archive.rs`, canvas menu
+  "Export project…" / "Import project…", `project_export`, `project_import`). ponytail: people and labels of
+  other projects aren't carried
 
 ### DR15 Capturing outside content
 - [ ] **DR15.1 Browser extension (web clipper)** (P2 · M+S): page, selected text, full-size images, video frames,
@@ -799,14 +814,15 @@ binary can run in the cloud later.
 - [x] Double-click creates a note (P0); [ ] a setting to turn it off
 - [~] Avoid overlaps when items grow (DR4.13): the switch exists (Arrange menu, `view_set`); [ ] saved with the
   preferences
-- [ ] Show the grid by default; start zoom for new boards
+- [x] Show the grid by default; start zoom for new boards (Preferences window, `prefs_set`)
 - [ ] Suggest templates when creating a board
 - [ ] Helpers: offer synced copy on duplicate, suggest a document, suggest a to-do title, offer to delete done tasks
 - [ ] Ink effect and drawing magnet by default
-- [ ] Show undo and redo buttons
+- [x] Show undo and redo buttons (canvas top-left; Preferences)
 - [ ] Theme: light, dark or system (P0); interface size small, medium or large
-- [ ] Turn each keyboard shortcut on or off (S)
-- [ ] Language ES and EN (P0); number and date formats, default currency, 12 or 24 h clock (M)
+- [x] Turn each keyboard shortcut on or off (S): the shortcuts window (`?`), `prefs_set disabled_shortcuts`
+- [~] Language ES and EN (P0); number and date formats, default currency, 12 or 24 h clock (M). Done: the
+  12/24 h clock (due chips). [ ] the rest
 - [ ] Notifications per event and channel (DR10.7)
 - [ ] Privacy: whether owners of a public board can see you visited (M)
 
@@ -847,11 +863,11 @@ binary can run in the cloud later.
 - [x] Search: Ctrl+K (every project; inside a text field Ctrl+K stays the link shortcut), Ctrl+F (find in the board) (R6)
 - [~] Fit all / 100 % / zoom in / zoom out: Shift+1, Shift+0, Shift+2 fit selection (A3); [ ] Z, Ctrl+0, Ctrl++, Ctrl+-
 - [~] Parent / back / forward: Alt+↑, Alt+← / Alt+→ and mouse buttons (A2); [ ] Ctrl+U, Ctrl+[, Ctrl+]
-- [ ] Present: Ctrl+Alt+P
+- [x] Present: Ctrl+Alt+P
 - [ ] Dark theme: Ctrl+Shift+D
 - [x] Text formatting: Ctrl+B / I / U, Ctrl+Shift+X strikethrough, Ctrl+K link (F2, A16)
 - [x] Block styles: Ctrl+Shift+1 / 2 / 0 / 9 (F2)
-- [ ] Show shortcuts: ? or /
+- [x] Show shortcuts: ? (the shortcuts window)
 - [ ] Settle the clashes: Ctrl+K (search or link), Ctrl+Shift+D next to Shift+D, F (folder or frame in Storyflow)
 
 ### Appendix B The spec's own P0 cut (for comparison with ours above)

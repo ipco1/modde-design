@@ -22,9 +22,9 @@ on **2026-11-26** after the m1 run (image bank, web video player, load check).
 | M3 | Agents for the demo (MCP + use cases) | **13 %** | 1 | 3 | 15 | 19 | 11-30 |
 | M4 | SVG export (K1) | **87 %** | 3 | 1 | 0 | 4 | 12-01 |
 | M5 | Kiroween submission | see checklist | — | — | — | — | **12-03** (a day of margin) |
-| M6 | Draft P0, local (no server, no Design) | 90 % | 44 | 6 | 2 | 52 | after Kiroween |
-| M7 | Draft P0, full spec | 80 % | 44 | 6 | 9 | 59 | needs a server |
-| M8 | Draft complete (DR1–DR16) | 74 % | 82 | 14 | 24 | 120 | later |
+| M6 | Draft P0, local (no server, no Design) | 92 % | 45 | 6 | 1 | 52 | after Kiroween |
+| M7 | Draft P0, full spec | 81 % | 45 | 6 | 8 | 59 | needs a server |
+| M8 | Draft complete (DR1–DR16) | 81 % | 91 | 13 | 16 | 120 | later |
 | M9 | Collaboration (DR10) | 0 % | 0 | 0 | 8 | 8 | later |
 | M10 | Design mode, basic (design one screen) | 43 % | 34 | 71 | 55 | 160 | later |
 | M11 | Design system (components, styles, variables) | 12 % | 1 | 20 | 72 | 93 | later |
@@ -143,9 +143,9 @@ From the official rules (2026-11-16 version). Target 2026-12-03 to keep a day of
 
 | # | Milestone | What is missing, biggest first |
 |:--|:--|:--|
-| M6 | Draft P0, local | Not started: DR13.5 themes, DR16.6 MCP safety rules. Partly done: DR1.6, DR6.7, DR15.2, DR16.1, DR16.4, DR16.5. Leaves out what needs a server and DR5.21 (needs Design) |
+| M6 | Draft P0, local | Not started: DR16.6 MCP safety rules. Partly done: DR1.6, DR6.7, DR15.2, DR16.1, DR16.4, DR16.5. Leaves out what needs a server and DR5.21 (needs Design) |
 | M7 | Draft P0, full | M6 plus roles, invites, comments and real time (DR10.1, DR10.2, DR10.5, DR10.6), MCP authorisation and connections (DR16.2, DR16.3), the design space card (DR5.21) |
-| M8 | Draft complete | M7 plus presentation (DR13.1–DR13.4), export and import (DR14), web clipper and phone capture (DR15), free walls and zone frames (DR7.1, DR7.6) |
+| M8 | Draft complete | M7 plus the rest of export and import (DR14.1.3, DR14.1.4, DR14.2, DR14.3), slide transitions (DR13.3), web clipper and phone capture (DR15). Done in the moodboard run: presentation (DR13.1, 13.2, 13.4), free walls and zone frames (DR7.1, DR7.6), board PNG/PDF (DR14.1.1–2), one-file projects (DR14.4) |
 | M9 | Collaboration | `fc-server`, share link with a token, assets by hash, presence with the agent as a collaborator, undo per person (spec task 4) |
 | M10 | Design mode, basic | Built (2026-11-26, spec task 7): the mode (switcher, Back to Draft, DR5.21 card), frames (B3: 3 of 6 done), the layers panel (B2.1), the properties panel, font family and weight. Missing: auto layout (F: 0 of 41 done), groups (B3.5), most of text properties (E3), effects (D7), tool flyouts (G-13) |
 | M11 | Design system | Components (G: 1 of 63), styles and variables (H1–H4), modes and themes |
@@ -154,6 +154,8 @@ From the official rules (2026-11-16 version). Target 2026-12-03 to keep a day of
 | — | Motion | Last. The timeline is parked in `crates/fc-app/parked/timeline.rs` |
 
 ## Changelog
+- 2026-11-26: M6–M8 recounted after the moodboard run: DR13.5 ticked (stale), DR7.1, DR7.6, DR13.1, DR13.2,
+  DR13.4, DR14.4, DR6.8, DR5.20 done; DR13.3 and DR14.1 partly.
 - 2026-11-26: M1 to 99 % (m1 run): DR15.4, DR5.8, DR2.3, DR4.7 done, load check done; M6–M8 recounted for DR2.3,
   DR4.7, DR8.3 (and DR5.8, DR15.4 in M8).
 - 2026-11-26: M4 (K1.1–K1.3 done, K1.4 partly) and M10 (B2.1, B3.1–B3.3 done) after the Design basic run; M10's

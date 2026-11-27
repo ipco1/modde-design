@@ -110,7 +110,12 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Light / dark theme (top bar menu, Home's moon/sun) | `view_set` `theme` (live); `app_status` reports it | [x] |
 | Hide the interface (Ctrl+\, app menu "Hide interface", D-13) | `view_set` `interface_hidden` (live); `app_status` reports it | [x] |
 | Share modal: copy the board link, copy the MCP config | — | UI-only: copies to the clipboard; the link is `board_info`'s `link` |
-| Export board as image/PDF | `board_export` (when the feature exists) | [ ] |
+| Export board as image/PDF (canvas menu Export board ▸, item menu Export selection ▸) | `board_export` (live only: the app draws it) | [x] |
+| Present the board, the selection or the zones; next/previous slide (Ctrl+Alt+P, arrows, Esc) | `present` (live) | [x] |
+| Lock editing for me (canvas menu "Lock editing") | `view_set` `editing_locked` (live) | [x] |
+| Preferences: undo/redo buttons, 12/24 h clock, shortcuts on/off, new board grid and zoom | `prefs_set` (live) | [x] |
+| Shortcuts window (`?`) | — | UI-only: a reference; switching a shortcut off is `prefs_set` | 
+| Export / import a project as one file (canvas menu) | `project_export`, `project_import` | [x] |
 
 ### Story / motion (parked features, expose when they return)
 | Action (UI) | Planned tool | Status |
@@ -188,6 +193,20 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Tick a checklist box, open/close a toggle | `rich_text_check_toggle`, `rich_text_fold_toggle` | [x] |
 | Read a card's text by structure | `rich_text_read` (read) | [x] |
 | Typing, toolbar, slash commands, mentions, emoji | the field's update tool (`item_update`, `page_update`, `todo_task_update`...) with Markdown | [x] |
+
+### Organisation (DR7)
+| Action (UI) | Tool | Status |
+|:--|:--|:--|
+| Free wall: create empty or around the selection, collapse, header, themes | `free_wall_create`, `free_wall_collapse`, `free_wall_update`, `free_wall_theme` | [x] |
+| Free wall title, walls in sequence (Shift+Enter) | `item_update` `title`, `place_next` | [x] |
+| Zone frame: create, rename, slide order | `item_create` `{"Zone": {}}`, `item_update` `title`, `zone_move` | [x] |
+
+### Design space cards on Draft (DR5.21)
+| Action (UI) | Tool | Status |
+|:--|:--|:--|
+| Delete a space's card and keep the space (Delete; last card asks) | `board_card_remove` (or `items_delete` to trash the space too) | [x] |
+| Drop images, colours, fonts on a space's card | `board_copy_items` | [x] |
+| Another card of this space (Ctrl+D, card menu), link a space on another board | `item_create` `BoardShortcut` | [x] |
 
 ### Design mode (spec Requirement 6) and SVG export (Requirement 5)
 | Action (UI) | Tool | Status |
