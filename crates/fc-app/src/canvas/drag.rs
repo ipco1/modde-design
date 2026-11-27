@@ -75,6 +75,8 @@ pub enum Drag {
     Create { id: Id, start: V2 },
     /// The Line tool: a straight line from `start` to the pointer, created as a pen path on release.
     Line { start: V2, end: V2 },
+    /// The Text tool in a design space: a fixed-width text box from `start` to the pointer, made on release.
+    TextBox { start: V2, end: V2 },
     Connect { from: Id },
     PenHandle,
 }
@@ -107,6 +109,7 @@ pub fn begin(app: &mut FrankApp, start: V2, screen_start: Pos2, rect: Rect, held
                 Drag::PenHandle
             }
         }
+        Tool::Text if crate::design::is_design_board(app) => Drag::TextBox { start, end: start },
         Tool::Note | Tool::Scene | Tool::Text | Tool::Wall | Tool::Board => {
             place_with_tool(app, app.tool, start);
             Drag::None
@@ -321,6 +324,7 @@ pub fn update(app: &mut FrankApp, point: V2, held: Held) {
         }
         Drag::Create { id, start } => update_create(app, *id, *start, point, is_shift),
         Drag::Line { start, end } => *end = line_end(*start, point, is_shift),
+        Drag::TextBox { end, .. } => *end = point,
         Drag::PenHandle => {
             if let Some(last) = app.canvas.pen.last_mut() {
                 last.handle = point - last.p;
@@ -550,6 +554,7 @@ pub fn end(app: &mut FrankApp, point: V2) {
         }
         Drag::Connect { from } => end_connect(app, from, point),
         Drag::Line { start, end } => crate::design::create_line(app, start, end),
+        Drag::TextBox { start, end } => crate::design::text_tool::place_box(app, start, end),
         Drag::None
         | Drag::Pan
         | Drag::Resize { .. }
@@ -638,6 +643,7 @@ pub fn paint(app: &FrankApp, painter: &Painter, rect: Rect) {
         | Drag::Rotate { .. }
         | Drag::Create { .. }
         | Drag::Line { .. }
+        | Drag::TextBox { .. }
         | Drag::Connect { .. }
         | Drag::PenHandle => {}
     }

@@ -24,11 +24,14 @@ pub mod layers;
 pub mod overlay;
 pub mod pick;
 pub mod rulers;
+pub mod text_tool;
 pub mod tree;
 pub mod typefaces;
 pub mod vector_edit;
 #[cfg(test)]
 mod canvas_tests;
+#[cfg(test)]
+mod ux_tests;
 
 use crate::app::FrankApp;
 use crate::canvas;
@@ -103,6 +106,8 @@ pub struct DesignState {
     pub left_tab: LeftTab,
     /// The layer tree of the open board (`tree.rs`), for the selection rules, snapping and the layers panel.
     pub tree: tree::DesignTree,
+    /// The label the Text tool made, until typing in it ends (`text_tool.rs` deletes it if it stays empty).
+    pub new_text: Option<Id>,
     pub masks: groups::MaskCache,
     /// The path whose points are being edited (`vector_edit.rs`).
     pub vector_edit: Option<vector_edit::VectorEditState>,
@@ -133,6 +138,7 @@ pub fn begin_frame(app: &mut FrankApp) {
     if is_design_board(app) {
         pick::tree(app);
     }
+    text_tool::drop_if_left_empty(app);
 }
 
 /// Whether resizing a text label sets its box (auto height, fixed) instead of scaling its font (auto width).

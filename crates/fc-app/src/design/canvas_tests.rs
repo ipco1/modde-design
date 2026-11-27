@@ -11,17 +11,17 @@ use fc_core::paint::{
 use fc_core::{BoardKind, Command, Id, ItemKind, PathPoint, Rgba, V2, command, v2};
 
 /// Seconds between two clicks that egui must not read as a double-click.
-const CLICK_PAUSE_SECS: f64 = 1.0;
+pub(super) const CLICK_PAUSE_SECS: f64 = 1.0;
 
-struct Harness {
-    ctx: egui::Context,
-    app: FrankApp,
-    time_secs: f64,
+pub(super) struct Harness {
+    pub ctx: egui::Context,
+    pub app: FrankApp,
+    pub time_secs: f64,
 }
 
 impl Harness {
     /// An app on a fresh design space.
-    fn new(name: &str) -> Self {
+    pub fn new(name: &str) -> Self {
         let dir = std::env::temp_dir().join(format!("fc-design-test-{}-{name}", std::process::id()));
         let mut app = FrankApp::new(Some(dir));
         let project = app.dispatch(Command::ProjectCreate(command::ProjectCreate { name: "Test".into() })).unwrap();
@@ -45,7 +45,7 @@ impl Harness {
         harness
     }
 
-    fn frame(&mut self, events: Vec<egui::Event>) {
+    pub fn frame(&mut self, events: Vec<egui::Event>) {
         self.time_secs += 1.0 / 60.0;
         let input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 800.0))),
@@ -54,50 +54,67 @@ impl Harness {
             ..Default::default()
         };
         let app = &mut self.app;
-        let mut output = self.ctx.run_ui(input, |ui| show(app, ui));
+        let mut output = self.ctx.run_ui(input, |ui| {
+            crate::shortcuts::handle(app, ui.ctx());
+            show(app, ui);
+        });
         output.textures_delta.clear();
     }
 
-    fn screen(&self, world: V2) -> Pos2 {
+    pub fn screen(&self, world: V2) -> Pos2 {
         self.app.canvas.cam.to_screen(self.app.canvas.rect, world)
     }
 
-    fn button(&mut self, pos: Pos2, pressed: bool) {
-        let event =
-            egui::Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
-        self.frame(vec![egui::Event::PointerMoved(pos), event]);
+    fn button(&mut self, pos: Pos2, pressed: bool, modifiers: Modifiers) {
+        let event = egui::Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers };
+        self.frame(vec![egui::Event::ModifiersChanged(modifiers), egui::Event::PointerMoved(pos), event]);
     }
 
     fn click_screen(&mut self, pos: Pos2) {
-        self.frame(vec![egui::Event::PointerMoved(pos)]);
-        self.button(pos, true);
-        self.button(pos, false);
-        self.frame(vec![]);
+        self.click_screen_with(pos, Modifiers::NONE);
     }
 
-    fn click(&mut self, world: V2) {
+    pub fn click_screen_with(&mut self, pos: Pos2, modifiers: Modifiers) {
+        self.frame(vec![egui::Event::PointerMoved(pos)]);
+        self.button(pos, true, modifiers);
+        self.button(pos, false, modifiers);
+        self.frame(vec![egui::Event::ModifiersChanged(Modifiers::NONE)]);
+    }
+
+    pub fn click(&mut self, world: V2) {
         let pos = self.screen(world);
         self.click_screen(pos);
     }
 
-    fn double_click(&mut self, world: V2) {
+    pub fn double_click(&mut self, world: V2) {
         self.time_secs += CLICK_PAUSE_SECS;
         self.click(world);
         self.click(world);
     }
 
-    fn drag(&mut self, from: V2, to: V2) {
-        let (start, end) = (self.screen(from), self.screen(to));
-        self.frame(vec![egui::Event::PointerMoved(start)]);
-        self.button(start, true);
-        for step in 1..=10 {
-            self.frame(vec![egui::Event::PointerMoved(start + (end - start) * (step as f32 / 10.0))]);
-        }
-        self.button(end, false);
-        self.frame(vec![]);
+    pub fn drag(&mut self, from: V2, to: V2) {
+        self.drag_with(from, to, Modifiers::NONE);
     }
 
-    fn create(&mut self, kind: ItemKind, pos: V2, size: V2) -> Id {
+    pub fn drag_with(&mut self, from: V2, to: V2, modifiers: Modifiers) {
+        let (start, end) = (self.screen(from), self.screen(to));
+        self.frame(vec![egui::Event::PointerMoved(start)]);
+        self.button(start, true, modifiers);
+        for step in 1..=10 {
+            let pos = start + (end - start) * (step as f32 / 10.0);
+            self.frame(vec![egui::Event::ModifiersChanged(modifiers), egui::Event::PointerMoved(pos)]);
+        }
+        self.button(end, false, modifiers);
+        self.frame(vec![egui::Event::ModifiersChanged(Modifiers::NONE)]);
+    }
+
+    pub fn key(&mut self, key: egui::Key, modifiers: Modifiers) {
+        let event = |pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers };
+        self.frame(vec![egui::Event::ModifiersChanged(modifiers), event(true)]);
+        self.frame(vec![event(false), egui::Event::ModifiersChanged(Modifiers::NONE)]);
+    }
+
+    pub fn create(&mut self, kind: ItemKind, pos: V2, size: V2) -> Id {
         let board = self.app.current;
         let cmd =
             command::ItemCreate { board, kind, pos: Some(pos), size: Some(size), name: None, wall: None, index: None };

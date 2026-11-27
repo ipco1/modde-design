@@ -151,6 +151,10 @@ fn paint_selection(app: &FrankApp, painter: &Painter, rect: Rect) {
 fn paint_drag(app: &FrankApp, painter: &Painter, rect: Rect, hover: Pos2) {
     let cam = app.canvas.cam;
     match &app.canvas.drag {
+        Drag::TextBox { start, end } => {
+            let text_box = Rect::from_two_pos(cam.to_screen(rect, *start), cam.to_screen(rect, *end));
+            painter.rect_stroke(text_box, 0.0, Stroke::new(1.0, theme::selection_box()), StrokeKind::Inside);
+        }
         Drag::Marquee { start, .. } => {
             let marquee = Rect::from_two_pos(cam.to_screen(rect, *start), hover);
             let fill = theme::selection_box().gamma_multiply(MARQUEE_FILL);

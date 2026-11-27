@@ -84,6 +84,11 @@ pub fn placed_size(tool: Tool) -> Option<V2> {
 /// Puts the card of `tool` down at world point `point` (a click, a key at the pointer, a drop from the toolbar).
 /// Text cards open for editing. Tools without a card do nothing.
 pub fn place_with_tool(app: &mut FrankApp, tool: Tool, point: V2) {
+    // Design's text starts where the pointer is, empty, as in Figma.
+    if tool == Tool::Text && crate::design::is_design_board(app) {
+        crate::design::text_tool::place(app, point);
+        return;
+    }
     let Some(size) = placed_size(tool) else { return };
     let center = placed_center(app, point, size);
     match tool {
