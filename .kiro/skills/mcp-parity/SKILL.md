@@ -213,7 +213,8 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 |:--|:--|:--|
 | New design space (toolbar's design space button, context menu) | `board_create` (`kind: "Design"`) | [x] |
 | Open a design space, Back to Draft, the mode switcher | `board_open` (live) | [x] |
-| Frame tool, frame sizes (G-01, properties panel) | `item_create` (kind `{"Frame": {}}`, `size`) | [x] |
+| Frame sizes (G-01 presets, Frame tool menu): preset or size, name, fill, clip | `frame_create` | [x] |
+| Frame tool drag | `item_create` (kind `{"Frame": {}}`, `size`) | [x] |
 | Frame clip content | `frame_update` | [x] |
 | Line tool | `path_create` (two points) + `item_style` | [x] |
 | Layers panel: select, rename, lock | `selection_set` (live), `item_update` (`name`), `items_lock` | [x] |

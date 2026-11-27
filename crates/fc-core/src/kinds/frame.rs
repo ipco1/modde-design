@@ -16,12 +16,13 @@
 //! layout puts them, ahead of the geometric rule.
 //!
 //! The frame's title is the item's `name`, its fill the item's `style.fill`. [`FrameCommand`] is wrapped by
-//! `Command::Frame` (`frame_update`); a frame is created with `item_create` and kind `{"Frame": {}}`.
+//! `Command::Frame` (`frame_update`). A frame is created with [`FrameCreate`] (`frame_create`: a preset or a size, a
+//! name, a fill), or with `item_create` and kind `{"Frame": {}}`.
 
 use super::{kind_command, kind_mut, wrong_kind};
 use crate::command::{CommandError, Outcome};
 use crate::math::{Aabb, V2, v2};
-use crate::model::{Document, Id, ItemKind};
+use crate::model::{Document, Id, ItemKind, Rgba};
 use crate::workspace::BoardId;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -70,6 +71,80 @@ pub const FRAME_PRESETS: &[FramePreset] = &[
 
 /// The size of a frame created without one: the first preset (Desktop).
 pub const DEFAULT_SIZE: V2 = FRAME_PRESETS[0].size;
+
+/// Space between the board's content and a frame placed without a position (world units).
+pub const FREE_POSITION_GAP: f32 = 80.0;
+
+/// Adds a frame (Design: the Frame tool, or a size preset in the empty space and the Frame tool's menu).
+/// Without `pos` it goes `FREE_POSITION_GAP` right of the board's content, top-aligned with it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct FrameCreate {
+    pub board: BoardId,
+    /// A size preset: "Desktop" (1440×1024), "Tablet" (768×1024) or "Phone" (390×844), any case. Ignored when
+    /// `size` is given. Default: Desktop.
+    #[serde(default)]
+    pub preset: Option<String>,
+    /// Width and height in pixels (world units). Overrides `preset`.
+    #[serde(default)]
+    pub size: Option<V2>,
+    /// Centre of the frame. Default: right of the board's content.
+    #[serde(default)]
+    pub pos: Option<V2>,
+    /// The frame's title. Default: the preset's name, or "Frame N" for a custom size.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Fill colour as `[r, g, b, a]`. Default: white.
+    #[serde(default)]
+    pub fill: Option<Rgba>,
+    /// Hide what falls outside the frame. Default: on.
+    #[serde(default)]
+    pub clips_content: Option<bool>,
+}
+
+/// The preset named `name`, ignoring case.
+pub fn preset_named(name: &str) -> Option<&'static FramePreset> {
+    FRAME_PRESETS.iter().find(|preset| preset.name.eq_ignore_ascii_case(name.trim()))
+}
+
+/// Where a frame of `size` goes when no position is given: its top edge level with the content's,
+/// `FREE_POSITION_GAP` right of it; the origin on an empty board. Returns the frame's centre.
+pub fn free_position(doc: &Document, size: V2) -> V2 {
+    let bounds = doc.items.iter().map(|item| item.transform.aabb()).reduce(|all, bounds| Aabb {
+        min: all.min.min(bounds.min),
+        max: all.max.max(bounds.max),
+    });
+    match bounds {
+        Some(bounds) => v2(bounds.max.x + FREE_POSITION_GAP + size.x * 0.5, bounds.min.y + size.y * 0.5),
+        None => V2::ZERO,
+    }
+}
+
+pub(crate) fn create(doc: &mut Document, create: &FrameCreate) -> Result<Outcome, CommandError> {
+    let preset = match create.preset.as_deref() {
+        Some(name) => match preset_named(name) {
+            Some(preset) => Some(preset),
+            None => return super::error(format!("no frame preset `{name}`; use Desktop, Tablet or Phone")),
+        },
+        None => None,
+    };
+    let size = create.size.or(preset.map(|preset| preset.size)).unwrap_or(DEFAULT_SIZE);
+    if size.x <= 0.0 || size.y <= 0.0 || !size.x.is_finite() || !size.y.is_finite() {
+        return super::error("size must be positive");
+    }
+    let pos = create.pos.unwrap_or_else(|| free_position(doc, size));
+    let frame = Frame { clips_content: create.clips_content.unwrap_or(true), ..Frame::default() };
+    let id = doc.add_item(ItemKind::Frame(frame), pos, size);
+    let given_name = create.name.as_deref().map(str::trim).filter(|name| !name.is_empty());
+    let preset_name = if create.size.is_none() { preset.map(|preset| preset.name) } else { None };
+    let item = doc.item_mut(id).expect("the frame was just added");
+    if let Some(name) = given_name.or(preset_name) {
+        item.name = name.to_owned();
+    }
+    if let Some(fill) = create.fill {
+        item.style.fill = fill;
+    }
+    Ok(Outcome { items: vec![id], ..Default::default() })
+}
 
 kind_command!(
     /// Edits a frame.
@@ -242,6 +317,62 @@ fn nearest_moved_frame(parents: &HashMap<Id, Id>, moved_frames: &HashMap<Id, V2>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn frame_create(board: BoardId) -> FrameCreate {
+        FrameCreate { board, ..Default::default() }
+    }
+
+    #[test]
+    fn frame_create_takes_a_preset_by_name_and_names_the_frame_after_it() {
+        let mut doc = Document::default();
+        let create = FrameCreate { preset: Some("phone".into()), ..frame_create(1) };
+        let outcome = create_frame_in(&mut doc, &create).unwrap();
+        let item = doc.item(outcome.items[0]).unwrap();
+        assert!(is_frame(&item.kind));
+        assert_eq!(item.transform.size, v2(390.0, 844.0));
+        assert_eq!(item.name, "Phone");
+    }
+
+    #[test]
+    fn frame_create_with_a_size_overrides_the_preset_and_keeps_the_fill() {
+        let mut doc = Document::default();
+        let fill = Rgba([10, 20, 30, 255]);
+        let create = FrameCreate {
+            preset: Some("Desktop".into()),
+            size: Some(v2(300.0, 200.0)),
+            fill: Some(fill),
+            name: Some("Card".into()),
+            ..frame_create(1)
+        };
+        let outcome = create_frame_in(&mut doc, &create).unwrap();
+        let item = doc.item(outcome.items[0]).unwrap();
+        assert_eq!(item.transform.size, v2(300.0, 200.0));
+        assert_eq!(item.style.fill, fill);
+        assert_eq!(item.name, "Card");
+    }
+
+    #[test]
+    fn frame_create_without_a_position_goes_right_of_the_content() {
+        let mut doc = Document::default();
+        let first = create_frame_in(&mut doc, &FrameCreate { size: Some(v2(100.0, 100.0)), ..frame_create(1) });
+        let second = create_frame_in(&mut doc, &FrameCreate { size: Some(v2(100.0, 100.0)), ..frame_create(1) });
+        let first = doc.item(first.unwrap().items[0]).unwrap().transform.aabb();
+        let second = doc.item(second.unwrap().items[0]).unwrap().transform.aabb();
+        assert_eq!(second.min.x, first.max.x + FREE_POSITION_GAP);
+        assert_eq!(second.min.y, first.min.y);
+    }
+
+    #[test]
+    fn frame_create_refuses_an_unknown_preset_and_a_zero_size() {
+        let mut doc = Document::default();
+        assert!(create_frame_in(&mut doc, &FrameCreate { preset: Some("Watch".into()), ..frame_create(1) }).is_err());
+        assert!(create_frame_in(&mut doc, &FrameCreate { size: Some(v2(0.0, 10.0)), ..frame_create(1) }).is_err());
+        assert!(doc.items.is_empty());
+    }
+
+    fn create_frame_in(doc: &mut Document, args: &FrameCreate) -> Result<Outcome, CommandError> {
+        super::create(doc, args)
+    }
     use crate::author::{Author, Stamp};
     use crate::command::{self, Command, ItemCreate, ItemTransform, ItemsMove, ItemPos};
     use crate::workspace::Workspace;

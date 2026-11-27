@@ -97,3 +97,40 @@ fn export_svg_returns_the_frame_as_svg_and_changes_nothing() {
     assert_eq!(session.item_count(space), item_count);
     session.fail("export_svg", json!({ "board": space, "items": [] }));
 }
+
+#[test]
+fn frame_create_adds_a_preset_frame_with_its_name_and_a_custom_one_with_its_fill() {
+    let mut session = Session::new();
+    let project = session.project();
+    let created = session.ok("board_create", json!({ "parent": project, "name": "Screens", "kind": "Design" }));
+    let space = created["boards"][0].as_u64().unwrap();
+    let phone = session.ok("frame_create", json!({ "board": space, "preset": "Phone" }))["items"][0].as_u64().unwrap();
+    let custom_args = json!({
+        "board": space,
+        "size": { "x": 320.0, "y": 200.0 },
+        "name": "Card",
+        "fill": [250, 240, 230, 255],
+        "clips_content": false
+    });
+    let card = session.ok("frame_create", custom_args)["items"][0].as_u64().unwrap();
+
+    let ws = workspace(&session);
+    let doc = &ws.board(space).unwrap().doc;
+    let phone = doc.item(phone).unwrap();
+    assert_eq!(phone.name, "Phone");
+    assert_eq!(phone.transform.size, fc_core::v2(390.0, 844.0));
+    let card = doc.item(card).unwrap();
+    assert_eq!(card.name, "Card");
+    assert_eq!(card.style.fill, fc_core::Rgba([250, 240, 230, 255]));
+    assert!(matches!(&card.kind, fc_core::ItemKind::Frame(frame) if !frame.clips_content));
+}
+
+#[test]
+fn frame_create_with_an_unknown_preset_is_a_tool_error() {
+    let mut session = Session::new();
+    let project = session.project();
+    let created = session.ok("board_create", json!({ "parent": project, "name": "Screens", "kind": "Design" }));
+    let space = created["boards"][0].as_u64().unwrap();
+    let message = session.fail("frame_create", json!({ "board": space, "preset": "Watch" }));
+    assert!(message.contains("no frame preset"), "{message}");
+}

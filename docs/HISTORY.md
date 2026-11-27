@@ -2,6 +2,13 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-27 · `frame_create` MCP tool
+- `Command::FrameCreate` (`fc-core/src/kinds/frame.rs`): a frame from a preset (Desktop, Tablet, Phone, any case) or
+  a size, with a name (default: the preset's), a fill and clip content; without a position it goes right of the
+  content, top-aligned (`frame::free_position`, moved from the app). The G-01 preset buttons dispatch it. Tool
+  `frame_create` in `fc-mcp/src/tools/design.rs`; parity inventory updated.
+- Verified: build, clippy, 4 core tests, 2 MCP tests (`design_tools.rs`), fc-app tests. Not run in the app.
+
 ## 2026-11-27 · Licence: AGPL-3.0 from the first commit
 - Owner's decision: no version of the project may stay under MIT. Every commit of `main` (349) and the tag `v0.1.0`
   were rewritten so `LICENSE` holds the AGPL-3.0 text and the root `Cargo.toml` says `license = "AGPL-3.0-only"`.

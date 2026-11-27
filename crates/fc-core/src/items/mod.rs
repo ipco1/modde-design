@@ -381,6 +381,7 @@ fn placed_items(cmd: &Command) -> Option<(BoardId, Vec<Id>)> {
         | C::Board(BoardCommand::CopyItems(_))
         | C::Items(_)
         | C::LineCreate(_)
+        | C::FrameCreate(_)
         | C::LinkStyle(_)
         | C::Page(_)
         | C::Bookmark(_)

@@ -82,6 +82,7 @@ pub enum Command {
     Items(ItemsCommand),
     Arrange(ArrangeCommand),
     LineCreate(LineCreate),
+    FrameCreate(crate::kinds::frame::FrameCreate),
     LinkStyle(LinkStyle),
     ImageStackCreate(ImageStackCreate),
     ImageStackSplit(ImageStackSplit),
@@ -555,6 +556,7 @@ impl Command {
             Items(c) => c.board(),
             Arrange(c) => c.board(),
             LineCreate(c) => c.board,
+            FrameCreate(c) => c.board,
             LinkStyle(c) => c.board,
             ImageStackCreate(c) => c.board,
             ImageStackSplit(c) => c.board,
@@ -649,7 +651,7 @@ impl Command {
             Vector(c) => c.items(),
             ProjectCreate(_) | BoardCreate(_) | BoardRename(_) | BoardDelete(_) | BoardMove(_) | ItemCreate(_)
             | PathCreate(_) | ItemsDuplicate(_) | ItemsDelete(_) | ItemsReorder(_) | LinkCreate(_) | LinkUpdate(_)
-            | LinkDelete(_) | Project(_) | Board(_) | LineCreate(_) | LinkStyle(_) | ImageStackCreate(_)
+            | LinkDelete(_) | Project(_) | Board(_) | LineCreate(_) | FrameCreate(_) | LinkStyle(_) | ImageStackCreate(_)
             | ImageStackSplit(_) | Link(_) => Vec::new(),
             SwatchCreate(_) | People(_) | Reaction(_) | Favourite(_) | Trash(_) | Template(_) => Vec::new(),
         }
@@ -963,6 +965,7 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
             Ok(Outcome { links: vec![id], ..Default::default() })
         }
         C::LineCreate(create) => line_create(doc, create),
+        C::FrameCreate(create) => kinds::frame::create(doc, create),
         C::LinkStyle(style) => link_style(doc, style),
         C::ImageStackCreate(create) => kinds::image_stack::create(doc, create),
         C::ImageStackSplit(split) => kinds::image_stack::split(doc, split),

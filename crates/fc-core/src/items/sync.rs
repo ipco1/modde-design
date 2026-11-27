@@ -238,6 +238,7 @@ fn changes_content(cmd: &Command) -> bool {
         | C::Arrange(_)
         | C::Place(_)
         | C::LineCreate(_)
+        | C::FrameCreate(_)
         | C::LinkStyle(_)
         | C::Link(_)
         | C::ImageStackCreate(_)

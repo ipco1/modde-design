@@ -41,8 +41,6 @@ const MIN_LINE_LENGTH: f32 = 2.0;
 // ponytail: the kit has no default line style for Design; dark grey 2 px is the lead's choice.
 const LINE_COLOR: Rgba = Rgba::rgb(24, 24, 27);
 const LINE_WIDTH: f32 = 2.0;
-/// Gap between a frame made from a preset and the content beside it (world units).
-const PRESET_GAP: f32 = 80.0;
 
 /// Design's keys, Figma's and Pencil's: Shift+A adds auto layout, Ctrl+Shift+K places an image or video.
 pub const BINDINGS: &[Binding] = &[
@@ -220,34 +218,18 @@ pub fn create_line(app: &mut FrankApp, start: V2, end: V2) {
 /// Adds a frame of a preset's size right of the board's content (or at the centre of an empty board), selects it
 /// and brings it into view.
 pub fn add_preset_frame(app: &mut FrankApp, preset: &FramePreset) {
-    let pos = preset_position(app, preset.size);
-    let create = command::ItemCreate {
+    let create = fc_core::kinds::frame::FrameCreate {
         board: app.current,
-        kind: ItemKind::Frame(Default::default()),
-        pos: Some(pos),
-        size: Some(preset.size),
-        name: Some(preset.name.to_owned()),
-        wall: None,
-        index: None,
+        preset: Some(preset.name.to_owned()),
+        ..Default::default()
     };
-    let Ok(outcome) = app.dispatch(Command::ItemCreate(create)) else { return };
+    let Ok(outcome) = app.dispatch(Command::FrameCreate(create)) else { return };
     let Some(&frame) = outcome.items.first() else { return };
     app.set_tool(Tool::Select);
     app.sel.set(frame);
     app.canvas.view.fit_selection_requested = true;
 }
 
-/// Where a new preset frame goes: its top edge level with the content's, `PRESET_GAP` right of it.
-fn preset_position(app: &FrankApp, size: V2) -> V2 {
-    let bounds = app.doc.items.iter().map(|item| item.transform.aabb()).reduce(|all, bounds| fc_core::Aabb {
-        min: all.min.min(bounds.min),
-        max: all.max.max(bounds.max),
-    });
-    match bounds {
-        Some(bounds) => fc_core::v2(bounds.max.x + PRESET_GAP + size.x * 0.5, bounds.min.y + size.y * 0.5),
-        None => V2::ZERO,
-    }
-}
 
 /// After a move in a design space: items dropped inside a frame that is drawn over them come to the front, so
 /// they show over the frame and belong to it (`kinds/frame.rs`). Elsewhere, moved items keep their layer.

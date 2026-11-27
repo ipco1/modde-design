@@ -166,6 +166,7 @@ pub fn tool_name(c: &Command) -> &'static str {
         Command::Items(c) => items::tool_name(c),
         Command::Arrange(c) => arrange::tool_name(c),
         Command::LineCreate(_) => "line_create",
+        Command::FrameCreate(_) => "frame_create",
         Command::LinkStyle(_) => "link_style",
         Command::ImageStackCreate(_) => "image_stack_create",
         Command::ImageStackSplit(_) => "image_stack_split",

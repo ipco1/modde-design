@@ -83,7 +83,7 @@ const ALL_TOOLS: &[&str] = &[
     "template_list", "template_read", "guide_create", "guide_step_add", "guide_step_update", "guide_flip_all",
     "guide_read",
     // Design: frames, layers, SVG export.
-    "frame_update", "layer_hide", "layer_move", "export_svg",
+    "frame_create", "frame_update", "layer_hide", "layer_move", "export_svg",
     "free_wall_create", "free_wall_collapse", "free_wall_update", "free_wall_theme", "zone_move",
     "present", "board_export", "project_export", "project_import", "board_card_remove", "board_copy_items",
     "prefs_set",

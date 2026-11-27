@@ -1,12 +1,12 @@
 //! Tools for Design mode: frame settings (`Command::Frame`), the layers panel (`Command::Layer`: hide, reorder) and
 //! `export_svg`, the read-only SVG export of a selection or a frame. A design space is `board_create` with
-//! `kind: "Design"`; a frame is `item_create` with kind `{"Frame": {}}` (size from a preset: Desktop 1440×1024,
-//! Tablet 768×1024, Phone 390×844).
+//! `kind: "Design"`; a frame is `frame_create` (a preset: Desktop 1440×1024, Tablet 768×1024, Phone 390×844, or a
+//! size; a name; a fill).
 
-use super::{Desc, Tool, kind_tool, parse, to_json};
+use super::{Desc, Tool, command_tool, kind_tool, parse, to_json};
 use crate::Server;
 use fc_core::kinds::FrameCommand;
-use fc_core::kinds::frame::FrameUpdate;
+use fc_core::kinds::frame::{FrameCreate, FrameUpdate};
 use fc_core::layers::{LayerCommand, LayerHide, LayerMove};
 use fc_core::export::svg::{self, SkippedItem};
 use fc_core::{BoardId, Id};
@@ -34,6 +34,7 @@ struct SvgExported {
 
 pub(super) fn tools() -> Vec<Tool> {
     vec![
+        command_tool!("frame_create", FrameCreate, FrameCreate),
         kind_tool!("frame_update", Frame, FrameCommand::Update, FrameUpdate),
         kind_tool!("layer_hide", Layer, LayerCommand::Hide, LayerHide),
         kind_tool!("layer_move", Layer, LayerCommand::Move, LayerMove),
