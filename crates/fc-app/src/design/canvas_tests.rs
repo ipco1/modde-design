@@ -1,0 +1,190 @@
+//! Headless canvas in a design space: painted shapes draw without trouble, clicks pick groups, a double-click
+//! enters a group and a path's points, a hidden frame's content can't be clicked, and a frame's title selects it.
+
+use crate::app::FrankApp;
+use crate::canvas::show;
+use eframe::egui::{self, Modifiers, PointerButton, Pos2, Rect, vec2};
+use fc_core::kinds::{Frame, Polygon};
+use fc_core::paint::{Effect, EffectKind, Fill, FillKind, GradientStop, Paint, Shadow, StrokeAlign, StrokeCap, StrokeStyle};
+use fc_core::{BoardKind, Command, Id, ItemKind, PathPoint, Rgba, V2, command, v2};
+
+/// Seconds between two clicks that egui must not read as a double-click.
+const CLICK_PAUSE_SECS: f64 = 1.0;
+
+struct Harness {
+    ctx: egui::Context,
+    app: FrankApp,
+    time_secs: f64,
+}
+
+impl Harness {
+    /// An app on a fresh design space.
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("fc-design-test-{}-{name}", std::process::id()));
+        let mut app = FrankApp::new(Some(dir));
+        let project = app.dispatch(Command::ProjectCreate(command::ProjectCreate { name: "Test".into() })).unwrap();
+        let space = command::BoardCreate {
+            parent: project.boards[0],
+            name: "Space".into(),
+            kind: BoardKind::Design,
+            at: None,
+            wall: None,
+            index: None,
+        };
+        let space = app.dispatch(Command::BoardCreate(space)).unwrap().boards[0];
+        app.open_board(space);
+        let mut harness = Harness { ctx: egui::Context::default(), app, time_secs: 0.0 };
+        for _ in 0..12 {
+            harness.frame(vec![]);
+        }
+        harness.app.canvas.cam.zoom = 1.0;
+        harness.app.canvas.cam.offset = vec2(600.0, 400.0);
+        harness.frame(vec![]);
+        harness
+    }
+
+    fn frame(&mut self, events: Vec<egui::Event>) {
+        self.time_secs += 1.0 / 60.0;
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 800.0))),
+            time: Some(self.time_secs),
+            events,
+            ..Default::default()
+        };
+        let app = &mut self.app;
+        let mut output = self.ctx.run_ui(input, |ui| show(app, ui));
+        output.textures_delta.clear();
+    }
+
+    fn screen(&self, world: V2) -> Pos2 {
+        self.app.canvas.cam.to_screen(self.app.canvas.rect, world)
+    }
+
+    fn button(&mut self, pos: Pos2, pressed: bool) {
+        let event = egui::Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        self.frame(vec![egui::Event::PointerMoved(pos), event]);
+    }
+
+    fn click_screen(&mut self, pos: Pos2) {
+        self.frame(vec![egui::Event::PointerMoved(pos)]);
+        self.button(pos, true);
+        self.button(pos, false);
+        self.frame(vec![]);
+    }
+
+    fn click(&mut self, world: V2) {
+        let pos = self.screen(world);
+        self.click_screen(pos);
+    }
+
+    fn double_click(&mut self, world: V2) {
+        self.time_secs += CLICK_PAUSE_SECS;
+        self.click(world);
+        self.click(world);
+    }
+
+    fn drag(&mut self, from: V2, to: V2) {
+        let (start, end) = (self.screen(from), self.screen(to));
+        self.frame(vec![egui::Event::PointerMoved(start)]);
+        self.button(start, true);
+        for step in 1..=10 {
+            self.frame(vec![egui::Event::PointerMoved(start + (end - start) * (step as f32 / 10.0))]);
+        }
+        self.button(end, false);
+        self.frame(vec![]);
+    }
+
+    fn create(&mut self, kind: ItemKind, pos: V2, size: V2) -> Id {
+        let board = self.app.current;
+        let cmd = command::ItemCreate { board, kind, pos: Some(pos), size: Some(size), name: None, wall: None, index: None };
+        self.app.dispatch(Command::ItemCreate(cmd)).unwrap().items[0]
+    }
+}
+
+#[test]
+fn shapes_with_every_kind_of_paint_draw_and_a_group_member_click_picks_the_group() {
+    let mut harness = Harness::new("paint");
+    let star = harness.create(ItemKind::Polygon(Polygon::star()), v2(-200.0, 0.0), v2(150.0, 150.0));
+    let stops = vec![
+        GradientStop { at: 0.0, color: Rgba::rgb(255, 0, 0) },
+        GradientStop { at: 1.0, color: Rgba::rgb(0, 0, 255) },
+    ];
+    let paint = Paint {
+        fills: vec![
+            Fill { kind: FillKind::Linear { angle_degrees: 45.0, stops: stops.clone() }, opacity: 1.0, is_visible: true },
+            Fill { kind: FillKind::Radial { stops }, opacity: 0.5, is_visible: true },
+        ],
+        stroke: StrokeStyle { align: Some(StrokeAlign::Outside), dashes: vec![6.0, 3.0], cap: StrokeCap::Round, ..Default::default() },
+        effects: vec![
+            Effect { kind: EffectKind::DropShadow(Shadow::new_drop()), is_visible: true },
+            Effect { kind: EffectKind::InnerShadow(Shadow::new_drop()), is_visible: true },
+            Effect { kind: EffectKind::LayerBlur { radius: 2.0 }, is_visible: true },
+        ],
+        blend: Default::default(),
+    };
+    let fills = Some(paint.fills.clone());
+    let update = fc_core::paint::PaintUpdate {
+        board: harness.app.current,
+        item: star,
+        fills,
+        stroke: Some(paint.stroke.clone()),
+        effects: Some(paint.effects.clone()),
+        blend: None,
+    };
+    harness.app.dispatch(Command::Paint(fc_core::paint::PaintCommand::Update(update))).unwrap();
+    let first = harness.create(ItemKind::Rect { radius: 4.0 }, v2(100.0, 0.0), v2(60.0, 60.0));
+    let second = harness.create(ItemKind::Ellipse, v2(200.0, 0.0), v2(60.0, 60.0));
+    harness.app.sel.items = vec![first, second];
+    super::groups::group_selection(&mut harness.app, false);
+    let group = harness.app.sel.single().expect("the group is selected");
+    harness.frame(vec![]);
+
+    harness.app.sel.clear();
+    harness.click(v2(100.0, 0.0));
+    assert_eq!(harness.app.sel.items, vec![group], "a click on a member picks its group");
+    harness.double_click(v2(200.0, 0.0));
+    assert_eq!(harness.app.sel.items, vec![second], "a double-click enters the group");
+    assert_eq!(harness.app.design_ui.entered_group, Some(group));
+    harness.time_secs += CLICK_PAUSE_SECS;
+    harness.click(v2(-200.0, 0.0));
+    assert_eq!(harness.app.sel.items, vec![star]);
+    assert_eq!(harness.app.design_ui.entered_group, None, "a click outside leaves the group");
+}
+
+#[test]
+fn a_hidden_frames_content_cant_be_clicked_and_a_frames_title_selects_it() {
+    let mut harness = Harness::new("frames");
+    let frame = harness.create(ItemKind::Frame(Frame::default()), v2(0.0, 0.0), v2(400.0, 300.0));
+    let rect = harness.create(ItemKind::Rect { radius: 0.0 }, v2(0.0, 0.0), v2(50.0, 50.0));
+    harness.click(v2(0.0, 0.0));
+    assert_eq!(harness.app.sel.items, vec![rect]);
+    let title = harness.screen(v2(-200.0, -150.0)) + vec2(6.0, -8.0);
+    harness.time_secs += CLICK_PAUSE_SECS;
+    harness.click_screen(title);
+    assert_eq!(harness.app.sel.items, vec![frame], "the title picks the frame");
+    let hide = fc_core::layers::LayerHide { board: harness.app.current, items: vec![frame], is_hidden: true };
+    harness.app.dispatch(Command::Layer(fc_core::layers::LayerCommand::Hide(hide))).unwrap();
+    harness.frame(vec![]);
+    harness.app.sel.clear();
+    harness.time_secs += CLICK_PAUSE_SECS;
+    harness.click(v2(0.0, 0.0));
+    assert!(harness.app.sel.items.is_empty(), "{:?}", harness.app.sel.items);
+}
+
+#[test]
+fn a_double_click_on_a_path_edits_its_points_and_a_drag_moves_one() {
+    let mut harness = Harness::new("vector");
+    let corner = |x: f32, y: f32| PathPoint { p: v2(x, y), handle: V2::ZERO };
+    // An L: concave, so its fill also checks the triangulated paint.
+    let points = vec![corner(0.0, 0.0), corner(120.0, 0.0), corner(120.0, 40.0), corner(40.0, 40.0), corner(40.0, 120.0), corner(0.0, 120.0)];
+    let create = command::PathCreate { board: harness.app.current, points, closed: true, name: None };
+    let path = harness.app.dispatch(Command::PathCreate(create)).unwrap().items[0];
+    harness.frame(vec![]);
+    harness.double_click(v2(20.0, 20.0));
+    assert!(harness.app.design_ui.vector_edit.is_some(), "the double-click enters vector edit");
+    harness.drag(v2(120.0, 0.0), v2(160.0, -20.0));
+    let ItemKind::Path { points, .. } = &harness.app.doc.item(path).unwrap().kind else { panic!("a path") };
+    let transform = harness.app.doc.item(path).unwrap().transform;
+    let moved = transform.local_to_world(points[1].p);
+    assert!((moved - v2(160.0, -20.0)).length() < 1.0, "{moved:?}");
+}

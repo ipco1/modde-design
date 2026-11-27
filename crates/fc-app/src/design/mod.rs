@@ -16,6 +16,8 @@ pub mod frames;
 pub mod groups;
 pub mod layers;
 pub mod vector_edit;
+#[cfg(test)]
+mod canvas_tests;
 
 use crate::app::FrankApp;
 use crate::canvas;
