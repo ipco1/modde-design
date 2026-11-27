@@ -22,6 +22,8 @@ const SNAP_DISTANCE: f32 = 6.0;
 const MATCH_DISTANCE: f32 = 0.5;
 /// Guides run this far past the boxes they join (screen points).
 const OVERHANG: f32 = 6.0;
+/// The outline of the frame a moved layer will be dropped in (screen points).
+const DROP_FRAME_WIDTH: f32 = 1.5;
 /// Size of the end ticks of a spacing guide (screen points).
 const TICK: f32 = 4.0;
 /// The gap value's label: height, text inset (screen points).
@@ -128,7 +130,18 @@ pub fn paint(app: &FrankApp, painter: &Painter, rect: Rect) {
         for gap in spacing_guides(moved, &targets.siblings, tolerance) {
             paint_gap(app, painter, rect, gap, stroke);
         }
+        paint_drop_frame(app, painter, rect, found.frame);
     }
+}
+
+/// The frame a moved layer is in now (it joins the frame under its centre as it moves, `kinds/frame.rs`): a
+/// selection-blue outline, so the user sees where it will be dropped.
+fn paint_drop_frame(app: &FrankApp, painter: &Painter, rect: Rect, frame: Option<Id>) {
+    let Some(frame) = frame.and_then(|frame| bounds_of(&app.doc, &app.design_ui.tree, frame)) else { return };
+    let cam = app.canvas.cam;
+    let outline = Rect::from_two_pos(cam.to_screen(rect, frame.min), cam.to_screen(rect, frame.max));
+    let stroke = Stroke::new(DROP_FRAME_WIDTH, theme::selection_box());
+    painter.rect_stroke(outline, 0.0, stroke, eframe::egui::StrokeKind::Outside);
 }
 
 /// One spacing guide: a line with end ticks across the gap, and its length on a red label.

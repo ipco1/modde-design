@@ -176,6 +176,8 @@ mod tests {
         let card = doc.add_item(ItemKind::Frame(Frame::default()), v2(0.0, 0.0), v2(200.0, 100.0));
         let label = doc.add_item(ItemKind::Text { text: "Hi".into(), font_size: 16.0 }, v2(0.0, 0.0), v2(40.0, 20.0));
         let dot = doc.add_item(ItemKind::Ellipse, v2(900.0, 0.0), v2(10.0, 10.0));
+        doc.item_mut(card).unwrap().frame = Some(screen);
+        doc.item_mut(label).unwrap().frame = Some(card);
         let mut board = Board { doc, tree: DesignTree::default() };
         board.refresh();
         (board, [screen, card, label, dot])
@@ -203,6 +205,7 @@ mod tests {
     fn with_a_nested_layer_selected_clicks_stay_at_its_depth() {
         let (mut board, [_, card, label, _]) = screen();
         let other = board.doc.add_item(ItemKind::Ellipse, v2(60.0, 0.0), v2(10.0, 10.0));
+        board.doc.item_mut(other).unwrap().frame = Some(card);
         board.refresh();
         assert_eq!(board.tree.parent(other), Some(card));
         let selection = [label];

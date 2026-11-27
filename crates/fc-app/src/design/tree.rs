@@ -3,8 +3,7 @@
 //! (`pick.rs`), the snapping (`guides.rs`), the layers panel and the hover outline read it instead of walking the
 //! board every frame.
 //!
-//! Frame containment comes from `FrameCache` (the rule is `fc_core::kinds::frame::parents`), group membership from
-//! `Item::group`.
+//! Frame containment is the stored `Item::frame` (through `FrameCache`), group membership `Item::group`.
 
 use super::frames::FrameCache;
 use fc_core::{BoardId, Document, Id};
@@ -109,6 +108,8 @@ mod tests {
         let member = doc.add_item(ItemKind::Ellipse, v2(0.0, 0.0), v2(10.0, 10.0));
         let outside = doc.add_item(ItemKind::Ellipse, v2(900.0, 0.0), v2(10.0, 10.0));
         doc.item_mut(member).unwrap().group = Some(group);
+        doc.item_mut(group).unwrap().frame = Some(frame);
+        doc.item_mut(member).unwrap().frame = Some(frame);
         let mut frames = FrameCache::default();
         frames.refresh(&doc, 1, 1);
         let mut tree = DesignTree::default();

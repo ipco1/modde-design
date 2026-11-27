@@ -563,7 +563,6 @@ pub fn end(app: &mut FrankApp, point: V2) {
 /// their top-to-bottom order. Walls were already re-stacked by the move commands.
 fn end_move(app: &mut FrankApp, origins: &[(Id, V2)], point: V2, board_drop: Option<Id>) {
     let mut cards: Vec<Id> = origins.iter().map(|(id, _)| *id).collect();
-    crate::design::lift_into_frames(app, &cards);
     if let Some(card) = board_drop {
         if crate::boards::space_card::copy_into_space_card(app, &cards, card, origins) {
             return;

@@ -36,7 +36,7 @@ use crate::shortcuts::{Binding, Keys, Scope};
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 use fc_core::auto_layout::{LayoutCommand, LayoutSet, LayoutWrap};
 use crate::tool::Tool;
-use fc_core::command::{self, ItemStyle, PathCreate};
+use fc_core::command::{ItemStyle, PathCreate};
 use fc_core::kinds::frame::FramePreset;
 use fc_core::typography::{TextResize, TextTypography};
 use fc_core::{BoardId, BoardKind, Command, Id, ItemKind, PathPoint, Rgba, V2, Workspace};
@@ -254,43 +254,4 @@ pub fn add_preset_frame(app: &mut FrankApp, preset: &FramePreset) {
     app.set_tool(Tool::Select);
     app.sel.set(frame);
     app.canvas.view.fit_selection_requested = true;
-}
-
-
-/// After a move in a design space: items dropped inside a frame that is drawn over them come to the front, so
-/// they show over the frame and belong to it (`kinds/frame.rs`). Elsewhere, moved items keep their layer.
-pub fn lift_into_frames(app: &mut FrankApp, moved: &[Id]) {
-    if !is_design_board(app) {
-        return;
-    }
-    // A moved group brings its members, so they stay over it.
-    let with_members: Vec<Id> = moved
-        .iter()
-        .flat_map(|id| std::iter::once(*id).chain(fc_core::kinds::group::descendants(&app.doc, *id)))
-        .collect();
-    let moved = with_members.as_slice();
-    let parents_before = fc_core::kinds::frame::parents(&app.doc);
-    let index_of = |id: Id| app.doc.items.iter().position(|item| item.id == id);
-    let mut lifted = Vec::new();
-    for id in moved {
-        let Some(item) = app.doc.item(*id) else { continue };
-        let bounds = item.transform.aabb();
-        let center = (bounds.min + bounds.max) * 0.5;
-        let item_index = index_of(*id);
-        let covering_frame = app.doc.items.iter().enumerate().any(|(index, frame)| {
-            fc_core::kinds::frame::is_frame(&frame.kind)
-                && frame.id != *id
-                && item_index.is_some_and(|item_index| index > item_index)
-                && frame.transform.aabb().contains(center)
-                && !fc_core::kinds::frame::is_inside(&parents_before, frame.id, *id)
-        });
-        if covering_frame {
-            lifted.push(*id);
-        }
-    }
-    if lifted.is_empty() {
-        return;
-    }
-    let reorder = command::ItemsReorder { board: app.current, items: lifted, to: command::Order::Front };
-    canvas::emit(app, Command::ItemsReorder(reorder));
 }
