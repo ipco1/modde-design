@@ -21,8 +21,9 @@ pub use crate::link::Link;
 pub type Id = u64;
 
 /// Version 2 moved media captions to every item and made link ends objects; version 3 made note and text label
-/// text Markdown; version 4 moved an image's credit to the item's `origin` (see `migrate.rs`).
-pub const FILE_VERSION: u32 = 4;
+/// text Markdown; version 4 moved an image's credit to the item's `origin`; version 5 stores each item's frame
+/// (`Item::frame`) instead of working it out from geometry (see `migrate.rs`).
+pub const FILE_VERSION: u32 = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Rgba(pub [u8; 4]);
@@ -370,6 +371,10 @@ pub struct Item {
     /// The Design group this item is a member of (`kinds/group.rs`). `None`: in no group.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<Id>,
+    /// The frame this item is directly inside: Design's explicit parent (`kinds/frame.rs`). Group members carry
+    /// their group's frame. `None`: on the board itself. Cards stacked in a wall never have one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame: Option<Id>,
     /// Design paint beyond the style: stacked fills, gradients, image fills, stroke position and dashes, effects,
     /// blend mode (`paint.rs`). `None` for items nobody styled this way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -411,6 +416,7 @@ impl Item {
             description: None,
             typeface: None,
             group: None,
+            frame: None,
             paint: None,
         }
     }

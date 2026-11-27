@@ -7,14 +7,13 @@
 //! - **Constraints** ([`Constraints`]) say how a child of a frame *without* auto layout follows the frame when the
 //!   frame is resized: pinned to the left, the right, both, the centre, or scaled (and the same vertically).
 //!
-//! Each child's settings live on its frame (`Frame::children`, by item id), so no other item kind changes. In a
-//! frame with auto layout the keys of that map are also its **members**: a member stays inside the frame even when
-//! the layout pushes it past the frame's edge (a fixed-size frame that overflows), which geometric containment
-//! (`kinds/frame.rs`) alone would lose. An item joins when it lands inside the frame and leaves when it is moved out
-//! of it on its own.
+//! Each child's settings live on its frame (`Frame::children`, by item id), so no other item kind changes. Who the
+//! children are is the explicit parent, `Item::frame` (`kinds/frame.rs`): a child stays inside its frame even when
+//! the layout pushes it past the frame's edge (a fixed-size frame that overflows). A group's members flow as their
+//! group.
 //!
 //! **Applied by the commands.** [`Before::note`] notes the board before a board command, and [`Before::reflow`]
-//! then updates membership, lays out every frame with auto layout (innermost first for hug sizes, then outermost
+//! then settles every item's frame, lays out every frame with auto layout (innermost first for hug sizes, then outermost
 //! first for positions and fill sizes) and applies constraints to frames that changed size. So the result is the
 //! same from the UI, MCP and undo, and [`arrange`] is a pure function with its own tests, as `wall::layout` is.
 //!

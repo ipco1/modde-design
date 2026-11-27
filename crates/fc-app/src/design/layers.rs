@@ -369,6 +369,9 @@ mod tests {
         let frame = doc.add_item(ItemKind::Frame(Frame::default()), v2(0.0, 0.0), v2(400.0, 400.0));
         let first = doc.add_item(ItemKind::Ellipse, v2(0.0, 0.0), v2(10.0, 10.0));
         let second = doc.add_item(ItemKind::Ellipse, v2(10.0, 0.0), v2(10.0, 10.0));
+        for child in [first, second] {
+            doc.item_mut(child).unwrap().frame = Some(frame);
+        }
         let mut cache = FrameCache::default();
         let frames = cache.refresh(&doc, 1, 1);
         let rows = build_rows(&doc, frames, &HashSet::new());
@@ -385,6 +388,9 @@ mod tests {
         let group = doc.add_item(ItemKind::Group(Default::default()), v2(0.0, 0.0), v2(20.0, 10.0));
         let member = doc.add_item(ItemKind::Ellipse, v2(0.0, 0.0), v2(10.0, 10.0));
         doc.item_mut(member).unwrap().group = Some(group);
+        for child in [group, member] {
+            doc.item_mut(child).unwrap().frame = Some(frame);
+        }
         let mut cache = FrameCache::default();
         let frames = cache.refresh(&doc, 1, 1);
         let rows = build_rows(&doc, frames, &HashSet::new());

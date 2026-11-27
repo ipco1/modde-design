@@ -16,6 +16,11 @@
 //!   images inside an image stack. A `video_frame` credit is dropped: the frame keeps its link to the video, and no
 //!   version wrote one except through a tool call.
 //!
+//! Version 4 → 5:
+//! - Containment in frames becomes explicit: each item's frame, worked out once with the old geometric rule
+//!   (`kinds::frame::geometric_parents`), is written into `Item::frame`. This step runs on typed data, after the
+//!   JSON pass.
+//!
 //! Files that already have the current version skip the JSON pass. Each step runs on files older than it.
 
 use crate::model::Document;
@@ -52,7 +57,11 @@ pub(crate) fn workspace_from_json(text: &str) -> Result<Workspace, serde_json::E
             }
         }
     }
-    serde_json::from_value(value)
+    let mut ws: Workspace = serde_json::from_value(value)?;
+    for board in ws.boards.values_mut() {
+        migrate_typed_document(&mut board.doc, header.version);
+    }
+    Ok(ws)
 }
 
 pub(crate) fn document_from_json(text: &str) -> Result<Document, serde_json::Error> {
@@ -62,7 +71,16 @@ pub(crate) fn document_from_json(text: &str) -> Result<Document, serde_json::Err
     }
     let mut value: Value = serde_json::from_str(text)?;
     migrate_document(&mut value, header.version);
-    serde_json::from_value(value)
+    let mut doc: Document = serde_json::from_value(value)?;
+    migrate_typed_document(&mut doc, header.version);
+    Ok(doc)
+}
+
+/// The steps that work on typed data, after the JSON pass.
+fn migrate_typed_document(doc: &mut Document, version: u32) {
+    if version < 5 {
+        crate::kinds::frame::write_geometric_parents(doc);
+    }
 }
 
 /// Runs every step a board's document from `version` needs. The workspace's version decides for the documents in
@@ -358,5 +376,26 @@ mod tests {
             }
         }
         assert_eq!(Workspace::from_json(&ws.to_json()).unwrap(), ws);
+    }
+
+    #[test]
+    fn a_version_4_design_board_gets_its_geometric_frames_written_once() {
+        let mut ws = Workspace::default();
+        let board = ws.add_project("Design");
+        let doc = &mut ws.board_mut(board).unwrap().doc;
+        let frame = doc.add_item(ItemKind::Frame(crate::kinds::Frame::default()), crate::math::v2(0.0, 0.0), crate::math::v2(400.0, 300.0));
+        let inside = doc.add_item(ItemKind::Ellipse, crate::math::v2(50.0, 50.0), crate::math::v2(10.0, 10.0));
+        let outside = doc.add_item(ItemKind::Ellipse, crate::math::v2(900.0, 0.0), crate::math::v2(10.0, 10.0));
+        let mut value: Value = serde_json::from_str(&ws.to_json()).unwrap();
+        value["version"] = 4.into();
+        let ws = Workspace::from_json(&value.to_string()).unwrap();
+        let doc = &ws.board(board).unwrap().doc;
+        assert_eq!(doc.item(inside).unwrap().frame, Some(frame));
+        assert_eq!(doc.item(outside).unwrap().frame, None);
+        // Read again as a current file: the stored parent stays, wherever the item is.
+        let mut value: Value = serde_json::from_str(&ws.to_json()).unwrap();
+        value["boards"][board.to_string()]["doc"]["items"][1]["transform"]["pos"]["x"] = 5_000.into();
+        let ws = Workspace::from_json(&value.to_string()).unwrap();
+        assert_eq!(ws.board(board).unwrap().doc.item(inside).unwrap().frame, Some(frame));
     }
 }

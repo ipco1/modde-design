@@ -770,13 +770,17 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
                 framed.follow(doc);
             }
             // Auto layout and constraints after the frames' content followed them (`auto_layout.rs`).
-            if let Some(laid_out) = laid_out {
-                laid_out.reflow(doc);
-            }
+            laid_out.reflow(doc, frame_adoption(cmd));
             kinds::drawing::magnet::follow(doc, stuck);
             Ok(outcome)
         }
     }
+}
+
+/// How a board command's new and moved items find their frame: by where they land (gestures and the older tools),
+/// or only as the command says (explicit Design edits). See `kinds/frame.rs`.
+fn frame_adoption(_cmd: &Command) -> kinds::frame::Adoption {
+    kinds::frame::Adoption::ByGeometry
 }
 
 /// Board-local commands that only touch one canvas.

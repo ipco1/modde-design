@@ -815,7 +815,9 @@ mod tests {
         let inside = add(&mut doc, ItemKind::Ellipse, v2(40.0, 0.0), v2(80.0, 80.0));
         let hidden = add(&mut doc, ItemKind::Ellipse, v2(0.0, 0.0), v2(10.0, 10.0));
         doc.item_mut(inside).unwrap().style.stroke_width = 0.0;
+        doc.item_mut(inside).unwrap().frame = Some(frame);
         doc.item_mut(hidden).unwrap().is_hidden = true;
+        doc.item_mut(hidden).unwrap().frame = Some(frame);
         let export = export(&doc, &[frame], &no_assets).unwrap();
         assert_eq!(export.size, v2(100.0, 100.0));
         assert!(export.svg.contains(&format!(r#"clip-path="url(#fc-clip-{frame})""#)), "{}", export.svg);
@@ -826,8 +828,11 @@ mod tests {
     fn an_export_passes_sanitize_and_keeps_its_size_on_import() {
         let mut doc = board();
         let frame = add(&mut doc, ItemKind::Frame(Frame::default()), v2(0.0, 0.0), v2(390.0, 844.0));
-        add(&mut doc, ItemKind::Rect { radius: 12.0 }, v2(0.0, -300.0), v2(300.0, 100.0));
-        add(&mut doc, ItemKind::Text { text: "Title".into(), font_size: 32.0 }, v2(0.0, 0.0), v2(200.0, 40.0));
+        let rect = add(&mut doc, ItemKind::Rect { radius: 12.0 }, v2(0.0, -300.0), v2(300.0, 100.0));
+        let title = add(&mut doc, ItemKind::Text { text: "Title".into(), font_size: 32.0 }, v2(0.0, 0.0), v2(200.0, 40.0));
+        for child in [rect, title] {
+            doc.item_mut(child).unwrap().frame = Some(frame);
+        }
         let export = export(&doc, &[frame], &no_assets).unwrap();
         let clean = crate::svg::sanitize(export.svg.as_bytes()).unwrap();
         assert_eq!(crate::svg::size(&clean), Some([390.0, 844.0]));

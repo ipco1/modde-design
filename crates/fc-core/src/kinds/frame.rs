@@ -1,10 +1,18 @@
 //! Frames (Design mode, B3): titled artboards with a fill. A frame clips what is inside it when it is drawn, and
 //! what is inside it moves with it.
 //!
-//! **Containment is geometric**, so no other command has to keep a parent field up to date: an item is inside the
-//! frame that is drawn below it (earlier in `Document::items`) and whose box (axis-aligned bounds) holds the
-//! item's centre. When several frames qualify, the topmost wins, which is also the innermost one when frames nest.
-//! Cards stacked in a wall belong to their wall, never to a frame. [`parents`] computes the whole map.
+//! **The parent is stored** on the child as `Item::frame` (Design's explicit parent): [`parents`] reads that field,
+//! so nothing is guessed from geometry. Group members carry their group's frame. Inside a frame, the order of its
+//! children in `Document::items` is their stacking order, and [`settle`] keeps every child drawn after its frame
+//! (a frame's subtree is contiguous in the item list), drops pointers at items that are not frames and breaks
+//! cycles.
+//!
+//! **Geometry is only the default for gestures.** After a board command that isn't an explicit Design edit,
+//! [`settle`] puts an item the command created, or moved on its own, into the topmost frame that holds its centre
+//! (and takes it out when it lands outside every frame), as dropping a layer onto a frame does in Figma. Explicit
+//! edits (`design_apply`, `design_move`) set the field themselves and are never second-guessed. A new frame never
+//! takes in the items that were already under it. [`geometric_parents`] is the rule files from before version 5
+//! were read with; the migration writes its answer once (`migrate.rs`).
 //!
 //! Moving a frame moves its content: [`Contents::before`] notes where everything was before a board command, and
 //! [`Contents::follow`] then moves every item the command left in place by the delta of its nearest frame that
@@ -12,12 +20,9 @@
 //! children follow their constraints instead (`crate::auto_layout`, pinned to the left and top by default, as in
 //! Figma). Items the command moved itself (a selection holding a frame and its content) move only once.
 //!
-//! A frame with auto layout (`crate::auto_layout`) also names its children: they stay inside it wherever the
-//! layout puts them, ahead of the geometric rule.
-//!
 //! The frame's title is the item's `name`, its fill the item's `style.fill`. [`FrameCommand`] is wrapped by
 //! `Command::Frame` (`frame_update`). A frame is created with [`FrameCreate`] (`frame_create`: a preset or a size, a
-//! name, a fill), or with `item_create` and kind `{"Frame": {}}`.
+//! name, a fill), with `item_create` and kind `{"Frame": {}}`, or as a node of `design_apply`.
 
 use super::{kind_command, kind_mut, wrong_kind};
 use crate::command::{CommandError, Outcome};
@@ -27,7 +32,7 @@ use crate::workspace::BoardId;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use crate::auto_layout::{AutoLayout, ChildLayout};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// A frame's own data. Its title, fill and size are the item's.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -183,9 +188,27 @@ pub fn is_frame(kind: &ItemKind) -> bool {
     matches!(kind, ItemKind::Frame(_))
 }
 
-/// The frame each item is directly inside (see the module doc), for every item inside one. Empty when the board
-/// has no frame. Costs one pass over the items per frame below them.
+/// The frame each item is directly inside (`Item::frame`), for every item inside one. Empty when the board has no
+/// frame. Pointers at items that aren't frames are ignored ([`settle`] clears them).
 pub fn parents(doc: &Document) -> HashMap<Id, Id> {
+    let frames: HashSet<Id> = doc.items.iter().filter(|item| is_frame(&item.kind)).map(|item| item.id).collect();
+    if frames.is_empty() {
+        return HashMap::new();
+    }
+    doc.items
+        .iter()
+        .filter(|item| item.parent.is_none())
+        .filter_map(|item| {
+            let frame = item.frame?;
+            if frame != item.id && frames.contains(&frame) { Some((item.id, frame)) } else { None }
+        })
+        .collect()
+}
+
+/// The containment files before version 5 were read with: an item is inside the frame drawn below it whose box
+/// holds its centre (the topmost such frame), and a frame with auto layout keeps the members it names. Only the
+/// migration and tests use it now.
+pub fn geometric_parents(doc: &Document) -> HashMap<Id, Id> {
     let mut parents = HashMap::new();
     if !doc.items.iter().any(|item| is_frame(&item.kind)) {
         return parents;
@@ -219,6 +242,166 @@ pub fn parents(doc: &Document) -> HashMap<Id, Id> {
     parents
 }
 
+/// Writes [`geometric_parents`] into `Item::frame` (the version 5 migration), then [`settle`]s the board.
+pub(crate) fn write_geometric_parents(doc: &mut Document) {
+    let parents = geometric_parents(doc);
+    for item in doc.items.iter_mut() {
+        item.frame = parents.get(&item.id).copied();
+    }
+    settle(doc, &HashMap::new(), Adoption::Explicit);
+}
+
+/// Most nesting levels a walk up the tree follows, so a cycle in a hand-edited file can't hang a walk.
+pub const MAX_DEPTH: usize = 512;
+
+/// The frames around `item`, innermost first.
+pub fn ancestors(parents: &HashMap<Id, Id>, item: Id) -> impl Iterator<Item = Id> + '_ {
+    let mut current = item;
+    std::iter::from_fn(move || {
+        let parent = *parents.get(&current)?;
+        current = parent;
+        Some(parent)
+    })
+    .take(MAX_DEPTH)
+}
+
+/// The topmost visible frame whose box holds `point`, leaving out `excluded` (an item and what is inside it).
+pub fn frame_at(doc: &Document, point: V2, excluded: &HashSet<Id>) -> Option<Id> {
+    doc.items
+        .iter()
+        .rev()
+        .filter(|item| is_frame(&item.kind) && !item.is_hidden && item.parent.is_none())
+        .filter(|item| !excluded.contains(&item.id))
+        .find(|item| item.transform.aabb().contains(point))
+        .map(|item| item.id)
+}
+
+/// Whether [`settle`] may put items into frames by where they are (gestures) or only checks the stored parents
+/// (explicit Design edits, migration).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Adoption {
+    ByGeometry,
+    Explicit,
+}
+
+/// Keeps `Item::frame` true after a board command (see the module doc). `was` holds every item's centre before the
+/// command; items missing from it are new. With [`Adoption::ByGeometry`], new items and items moved on their own go
+/// into the frame that holds their centre. Then group members take their group's frame, pointers at non-frames and
+/// cycles are dropped, and every frame's children are put right after it in the stacking order.
+pub(crate) fn settle(doc: &mut Document, was: &HashMap<Id, V2>, adoption: Adoption) {
+    let frames: HashSet<Id> = doc.items.iter().filter(|item| is_frame(&item.kind)).map(|item| item.id).collect();
+    for item in doc.items.iter_mut() {
+        let is_valid = item.parent.is_none() && item.frame.is_some_and(|frame| frame != item.id && frames.contains(&frame));
+        if !is_valid {
+            item.frame = None;
+        }
+    }
+    if frames.is_empty() {
+        return;
+    }
+    if adoption == Adoption::ByGeometry {
+        adopt_by_geometry(doc, was);
+    }
+    give_members_their_groups_frame(doc);
+    order_by_tree(doc);
+}
+
+/// New items and items moved on their own go into the frame under their centre (see [`settle`]).
+fn adopt_by_geometry(doc: &mut Document, was: &HashMap<Id, V2>) {
+    let parents = parents(doc);
+    let delta_of = |doc: &Document, id: Id| -> V2 {
+        match (doc.item(id), was.get(&id)) {
+            (Some(item), Some(before)) => item.transform.pos - *before,
+            _ => V2::ZERO,
+        }
+    };
+    let mut changes: Vec<(Id, Option<Id>)> = Vec::new();
+    for item in &doc.items {
+        if item.parent.is_some() || item.group.is_some() {
+            continue;
+        }
+        let is_new = !was.contains_key(&item.id);
+        let delta = delta_of(doc, item.id);
+        let frame_delta = item.frame.map_or(V2::ZERO, |frame| delta_of(doc, frame));
+        let was_moved_alone = !is_new && delta != V2::ZERO && delta != frame_delta;
+        if !(is_new && item.frame.is_none()) && !was_moved_alone {
+            continue;
+        }
+        // A frame can't go into itself or a frame inside it.
+        let mut excluded: HashSet<Id> = HashSet::from([item.id]);
+        if is_frame(&item.kind) {
+            excluded.extend(descendants(doc, &parents, item.id));
+        }
+        let bounds = item.transform.aabb();
+        let holder = frame_at(doc, (bounds.min + bounds.max) * 0.5, &excluded);
+        if holder != item.frame {
+            changes.push((item.id, holder));
+        }
+    }
+    for (id, frame) in changes {
+        if let Some(item) = doc.item_mut(id) {
+            item.frame = frame;
+        }
+    }
+}
+
+/// A group member's frame is its outermost group's frame, so a group and its members move between frames as one.
+fn give_members_their_groups_frame(doc: &mut Document) {
+    if !doc.items.iter().any(|item| item.group.is_some()) {
+        return;
+    }
+    let groups: HashMap<Id, (Option<Id>, Option<Id>)> =
+        doc.items.iter().map(|item| (item.id, (item.group, item.frame))).collect();
+    for item in doc.items.iter_mut() {
+        let Some(mut group) = item.group else { continue };
+        for _ in 0..MAX_DEPTH {
+            match groups.get(&group) {
+                Some((Some(outer), _)) => group = *outer,
+                _ => break,
+            }
+        }
+        item.frame = groups.get(&group).and_then(|(_, frame)| *frame);
+    }
+}
+
+/// Puts every frame's children right after it, keeping their order, so a frame's subtree is contiguous and drawn
+/// over it. Items in a cycle of frames come out on the board. Leaves the list alone when it is in order already.
+fn order_by_tree(doc: &mut Document) {
+    let mut children: HashMap<Id, Vec<usize>> = HashMap::new();
+    let mut roots = Vec::new();
+    for (index, item) in doc.items.iter().enumerate() {
+        match item.frame {
+            Some(frame) => children.entry(frame).or_default().push(index),
+            None => roots.push(index),
+        }
+    }
+    let mut order = Vec::with_capacity(doc.items.len());
+    let mut is_placed = vec![false; doc.items.len()];
+    let mut stack: Vec<usize> = roots.into_iter().rev().collect();
+    while let Some(index) = stack.pop() {
+        if is_placed[index] {
+            continue;
+        }
+        is_placed[index] = true;
+        order.push(index);
+        if let Some(inside) = children.get(&doc.items[index].id) {
+            stack.extend(inside.iter().rev());
+        }
+    }
+    // Whatever wasn't reached hangs off a cycle: it goes back on the board, in its old order.
+    for index in 0..doc.items.len() {
+        if !is_placed[index] {
+            doc.items[index].frame = None;
+            order.push(index);
+        }
+    }
+    if order.iter().enumerate().all(|(slot, index)| slot == *index) {
+        return;
+    }
+    let mut taken: Vec<Option<crate::model::Item>> = doc.items.drain(..).map(Some).collect();
+    doc.items = order.into_iter().filter_map(|index| taken[index].take()).collect();
+}
+
 /// Every item inside a hidden frame, at any depth. Empty (and only one scan) when no frame is hidden.
 pub fn hidden_content(doc: &Document) -> std::collections::HashSet<Id> {
     let mut hidden = std::collections::HashSet::new();
@@ -227,13 +410,8 @@ pub fn hidden_content(doc: &Document) -> std::collections::HashSet<Id> {
     }
     let parents = parents(doc);
     for item in &doc.items {
-        let mut current = item.id;
-        while let Some(parent) = parents.get(&current) {
-            if doc.item(*parent).is_some_and(|frame| frame.is_hidden) {
-                hidden.insert(item.id);
-                break;
-            }
-            current = *parent;
+        if ancestors(&parents, item.id).any(|parent| doc.item(parent).is_some_and(|frame| frame.is_hidden)) {
+            hidden.insert(item.id);
         }
     }
     hidden
@@ -241,14 +419,7 @@ pub fn hidden_content(doc: &Document) -> std::collections::HashSet<Id> {
 
 /// Whether `item` is inside `frame`, directly or through frames nested in it.
 pub fn is_inside(parents: &HashMap<Id, Id>, item: Id, frame: Id) -> bool {
-    let mut current = item;
-    while let Some(parent) = parents.get(&current) {
-        if *parent == frame {
-            return true;
-        }
-        current = *parent;
-    }
-    false
+    ancestors(parents, item).any(|parent| parent == frame)
 }
 
 /// Everything inside `frame`, nested frames' content included, in draw order (back to front).
@@ -304,14 +475,7 @@ impl Contents {
 
 /// The delta of the nearest frame around `item` that moved, walking out from its own frame.
 fn nearest_moved_frame(parents: &HashMap<Id, Id>, moved_frames: &HashMap<Id, V2>, item: Id) -> Option<V2> {
-    let mut current = item;
-    while let Some(parent) = parents.get(&current) {
-        if let Some(delta) = moved_frames.get(parent) {
-            return Some(*delta);
-        }
-        current = *parent;
-    }
-    None
+    ancestors(parents, item).find_map(|parent| moved_frames.get(&parent).copied())
 }
 
 #[cfg(test)]
@@ -498,5 +662,49 @@ mod tests {
         let frame = command::apply(&mut workspace, &Command::ItemCreate(create), &stamp()).unwrap().items[0];
         let size = workspace.board(board).unwrap().doc.item(frame).unwrap().transform.size;
         assert_eq!(size, DEFAULT_SIZE);
+    }
+
+    fn frame_of(workspace: &Workspace, board: BoardId, item: Id) -> Option<Id> {
+        workspace.board(board).unwrap().doc.item(item).unwrap().frame
+    }
+
+    #[test]
+    fn an_item_moved_out_of_its_frame_leaves_it_and_one_dropped_in_joins() {
+        let (mut workspace, board, frame, rect) = frame_with_a_rect();
+        assert_eq!(frame_of(&workspace, board, rect), Some(frame));
+        let moves = vec![ItemPos { item: rect, pos: v2(900.0, 0.0) }];
+        command::apply(&mut workspace, &Command::ItemsMove(ItemsMove { board, moves, time: 0.0, record: false }), &stamp())
+            .unwrap();
+        assert_eq!(frame_of(&workspace, board, rect), None);
+        let moves = vec![ItemPos { item: rect, pos: v2(10.0, 10.0) }];
+        command::apply(&mut workspace, &Command::ItemsMove(ItemsMove { board, moves, time: 0.0, record: false }), &stamp())
+            .unwrap();
+        assert_eq!(frame_of(&workspace, board, rect), Some(frame));
+    }
+
+    #[test]
+    fn a_stored_parent_is_kept_wherever_the_child_is_drawn() {
+        let (mut workspace, board, frame, rect) = frame_with_a_rect();
+        let doc = &mut workspace.board_mut(board).unwrap().doc;
+        // Moved past the edge by something that isn't a gesture (a layout, a constraint): still the frame's child.
+        doc.item_mut(rect).unwrap().transform.pos = v2(5_000.0, 0.0);
+        assert_eq!(parents(doc).get(&rect), Some(&frame));
+    }
+
+    #[test]
+    fn settle_puts_children_after_their_frame_and_breaks_cycles() {
+        let mut doc = Document::default();
+        let child = doc.add_item(ItemKind::Ellipse, v2(0.0, 0.0), v2(10.0, 10.0));
+        let outer = doc.add_item(ItemKind::Frame(Frame::default()), v2(0.0, 0.0), v2(100.0, 100.0));
+        let looped_a = doc.add_item(ItemKind::Frame(Frame::default()), v2(0.0, 0.0), v2(10.0, 10.0));
+        let looped_b = doc.add_item(ItemKind::Frame(Frame::default()), v2(0.0, 0.0), v2(10.0, 10.0));
+        doc.item_mut(child).unwrap().frame = Some(outer);
+        doc.item_mut(looped_a).unwrap().frame = Some(looped_b);
+        doc.item_mut(looped_b).unwrap().frame = Some(looped_a);
+        settle(&mut doc, &HashMap::new(), Adoption::Explicit);
+        let order: Vec<Id> = doc.items.iter().map(|item| item.id).collect();
+        assert_eq!(order[..2], [outer, child]);
+        assert_eq!(doc.item(looped_a).unwrap().frame, None);
+        assert_eq!(doc.item(looped_b).unwrap().frame, None);
     }
 }
