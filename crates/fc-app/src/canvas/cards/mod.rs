@@ -13,6 +13,7 @@ mod comment;
 mod drawing;
 mod file;
 mod font;
+mod frame;
 mod guide;
 mod image_stack;
 mod kanban;
@@ -101,6 +102,7 @@ pub fn card(kind: &ItemKind) -> &'static dyn Card {
         ItemKind::Comment(_) => &comment::CommentCard,
         ItemKind::Audio(_) => &audio::AudioCard,
         ItemKind::GuideStep(_) => &guide::GuideStepCard,
+        ItemKind::Frame(_) => &frame::FrameCard,
     }
 }
 

@@ -331,6 +331,7 @@ fn kind_icon(kind: &ItemKind) -> Icon {
         ItemKind::Comment(_) => Icon::ChatCircle,
         ItemKind::Audio(_) => Icon::MusicNotes,
         ItemKind::GuideStep(_) => Icon::ListChecks,
+        ItemKind::Frame(_) => Icon::Hash,
     }
 }
 

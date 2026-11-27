@@ -305,7 +305,8 @@ fn text_field(item: &Item) -> Option<Field> {
         | ItemKind::Ticket(_)
         | ItemKind::Drawing(_)
         | ItemKind::Comment(_)
-        | ItemKind::Audio(_) => None,
+        | ItemKind::Audio(_)
+        | ItemKind::Frame(_) => None,
     }
 }
 

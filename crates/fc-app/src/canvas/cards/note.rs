@@ -146,7 +146,7 @@ fn note_color_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, edits: &mut V
 }
 
 fn style(board: BoardId, item: Id) -> command::ItemStyle {
-    command::ItemStyle { board, item, fill: None, stroke: None, stroke_width: None, text_color: None }
+    command::ItemStyle { board, item, ..Default::default() }
 }
 
 /// The palette colour whose light fill is `fill`, else `fill` as a custom colour.
