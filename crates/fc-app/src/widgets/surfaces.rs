@@ -57,9 +57,7 @@ pub fn empty_state(ui: &mut Ui, icon: Icon, title: &str, text: &str, action: &st
         ui.label(egui::RichText::new(title).font(theme::semibold(theme::UI_LG)).color(theme::text_primary()));
         if !text.is_empty() {
             ui.add_space(EMPTY_TEXT_GAP);
-            ui.set_max_width(EMPTY_TEXT_WIDTH);
-            let body = egui::RichText::new(text).font(theme::regular(theme::UI_SM)).color(theme::text_secondary());
-            ui.add(egui::Label::new(body).halign(egui::Align::Center).wrap());
+            paint_centered_text(ui, text, EMPTY_TEXT_WIDTH.min(ui.available_width()));
         }
         if !action.is_empty() {
             ui.add_space(EMPTY_ACTION_GAP);
@@ -67,6 +65,19 @@ pub fn empty_state(ui: &mut Ui, icon: Icon, title: &str, text: &str, action: &st
         }
     });
     clicked
+}
+
+/// Lays `text` out as secondary lines at most `wrap_width` wide, each centred, and allocates them at the centre of
+/// the row. A `Label` in `vertical_centered` wraps to the whole row, not to the empty state's width.
+fn paint_centered_text(ui: &mut Ui, text: &str, wrap_width: f32) -> Rect {
+    let color = theme::text_secondary();
+    let mut job = egui::text::LayoutJob::simple(text.to_owned(), theme::regular(theme::UI_SM), color, wrap_width);
+    job.halign = egui::Align::Center;
+    let galley = ui.painter().layout_job(job);
+    let (rect, _) = ui.allocate_exact_size(galley.size(), Sense::hover());
+    // A centred job is laid out around x = 0, so it is placed at the rect's centre.
+    ui.painter().galley(pos2(rect.center().x, rect.top()), galley, color);
+    rect
 }
 
 /// A modal's title row (`Modal`): semibold title on the left, the close button on the right, a hairline under
@@ -154,4 +165,27 @@ pub fn skeleton_block(ui: &mut Ui, size: Vec2) -> Response {
         paint_skeleton(ui.painter(), rect, theme::RADIUS_SM);
     }
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_states_text_wraps_at_its_own_width_in_a_wide_row() {
+        let ctx = egui::Context::default();
+        let mut text_rect = Rect::NOTHING;
+        let mut row = Rect::NOTHING;
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            ui.set_width(1_000.0);
+            let text = "Start from scratch or from a template. A board holds images, notes and links.";
+            ui.vertical_centered(|ui| {
+                row = ui.max_rect();
+                text_rect = paint_centered_text(ui, text, EMPTY_TEXT_WIDTH);
+            });
+        });
+        output.textures_delta.clear(); // no renderer in tests
+        assert!(text_rect.width() <= EMPTY_TEXT_WIDTH + 0.5, "the text took {}", text_rect.width());
+        assert!((text_rect.center().x - row.center().x).abs() < 1.0, "the text is centred");
+    }
 }

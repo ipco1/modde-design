@@ -8,15 +8,14 @@ use crate::app::FrankApp;
 use crate::boards::{self, IconStyle};
 use crate::icons::{self, Icon};
 use crate::theme;
-use crate::widgets::{self, BadgeKind, TooltipExt};
+use crate::widgets::{self, NavRow, NavTrailing, TooltipExt};
 use eframe::egui::{self, Align2, Rect, Sense, Ui, UiBuilder, Vec2, pos2, vec2};
 use fc_core::board_icon;
 use fc_core::color::palette::Theme;
 use fc_core::{BoardId, Workspace};
 
-/// Inset of the rows from the sidebar's edges, and of the content inside a row.
+/// Inset of the rows from the sidebar's edges, of the Favourites header inside its row, and the header's gaps.
 const SIDEBAR_INSET: f32 = 8.0;
-const ROW_HEIGHT: f32 = 32.0;
 const ROW_GAP: f32 = 2.0;
 const ROW_PADDING_X: f32 = 8.0;
 const ROW_ICON_GAP: f32 = 8.0;
@@ -26,26 +25,19 @@ const HEADER_HEIGHT: f32 = 24.0;
 /// The small star before "Favourites".
 const HEADER_ICON_SIZE: f32 = 12.0;
 
-/// What sits at the right end of a row.
-enum Trailing {
-    None,
-    Count(usize),
-    Soon,
-}
-
-/// What a row looks like and whether it can be clicked.
-struct Row<'a> {
-    icon: RowIcon,
-    label: &'a str,
-    trailing: Trailing,
-    is_selected: bool,
-    is_enabled: bool,
-}
-
 /// A row's leading icon: a Phosphor icon, or a project's own board icon.
 enum RowIcon {
     Plain(Icon),
     Board(BoardId),
+}
+
+/// One sidebar row: the kit's navigation row, with the icon it shows.
+struct Row<'a> {
+    icon: RowIcon,
+    label: &'a str,
+    trailing: NavTrailing,
+    is_selected: bool,
+    is_enabled: bool,
 }
 
 pub(super) fn show(app: &mut FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
@@ -57,7 +49,7 @@ pub(super) fn show(app: &mut FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
     sections(app, &mut top, actions);
     top.add_space(SECTION_GAP);
     favourites(app, &mut top, actions);
-    let bottom_height = 2.0 * ROW_HEIGHT + ROW_GAP;
+    let bottom_height = 2.0 * widgets::NAV_ROW_HEIGHT + ROW_GAP;
     let bottom_rect = Rect::from_min_max(pos2(inner.left(), inner.bottom() - bottom_height), inner.max);
     // On a short window the favourites run under Settings and Help; those two stay on top.
     if bottom_rect.top() > top.min_rect().bottom() {
@@ -72,7 +64,7 @@ fn sections(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
     let section_row = |icon, label, count, is_selected| Row {
         icon: RowIcon::Plain(icon),
         label,
-        trailing: Trailing::Count(count),
+        trailing: NavTrailing::Count(count),
         is_selected,
         is_enabled: true,
     };
@@ -90,7 +82,7 @@ fn sections(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
     let shared = Row {
         icon: RowIcon::Plain(Icon::Users),
         label: "Shared with me",
-        trailing: Trailing::Soon,
+        trailing: NavTrailing::Soon,
         is_selected: false,
         is_enabled: false,
     };
@@ -135,7 +127,7 @@ fn favourites(app: &mut FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
         let favourite = Row {
             icon: RowIcon::Board(project),
             label: &board.name,
-            trailing: Trailing::None,
+            trailing: NavTrailing::None,
             is_selected: false,
             is_enabled: true,
         };
@@ -152,7 +144,7 @@ fn footer(ui: &mut Ui) {
     let settings = Row {
         icon: RowIcon::Plain(Icon::GearSix),
         label: "Settings",
-        trailing: Trailing::Soon,
+        trailing: NavTrailing::Soon,
         is_selected: false,
         is_enabled: false,
     };
@@ -160,7 +152,7 @@ fn footer(ui: &mut Ui) {
     let help = Row {
         icon: RowIcon::Plain(Icon::Question),
         label: "Help and shortcuts",
-        trailing: Trailing::Soon,
+        trailing: NavTrailing::Soon,
         is_selected: false,
         is_enabled: false,
     };
@@ -173,64 +165,27 @@ struct BoardIcons<'a> {
     ws: &'a Workspace,
 }
 
-/// One sidebar row (pen `HomeSidebar/item`): icon, label, count or badge; hover and selected fills.
-// ponytail: move to widgets.rs as the kit's navigation row if another screen needs it.
+/// One sidebar row (pen `HomeSidebar/item`), through `widgets::nav_row`; a project's board icon is painted into
+/// the row's icon slot.
 fn row(ui: &mut Ui, row: &Row<'_>, board_icons: Option<BoardIcons<'_>>) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
-    let response = if row.is_enabled { response } else { response.on_hover_cursor(egui::CursorIcon::NotAllowed) };
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, row.is_enabled, row.is_selected, row.label));
-    let is_hovered = row.is_enabled && response.hovered();
-    let painter = ui.painter();
-    if row.is_selected {
-        painter.rect_filled(rect, theme::RADIUS_MD, theme::accent_subtle());
-    } else if is_hovered {
-        painter.rect_filled(rect, theme::RADIUS_MD, theme::bg_hover());
-    }
-    widgets::focus_ring(ui, &response, rect, theme::RADIUS_MD);
-    let (text_color, icon_color) = match (row.is_enabled, row.is_selected) {
-        (false, _) => (theme::text_tertiary(), theme::icon_disabled()),
-        (true, true) => (theme::accent_text(), theme::accent_text()),
-        (true, false) => (theme::text_primary(), theme::icon_default()),
+    let icon = match row.icon {
+        RowIcon::Plain(icon) => Some(icon),
+        RowIcon::Board(_) if board_icons.is_none() => Some(Icon::SquaresFour),
+        RowIcon::Board(_) => None,
     };
-    let icon_rect = Rect::from_min_size(
-        pos2(rect.left() + ROW_PADDING_X, rect.center().y - theme::ICON_SIZE / 2.0),
-        Vec2::splat(theme::ICON_SIZE),
-    );
-    match &row.icon {
-        RowIcon::Plain(icon) => icons::paint(painter, icon_rect, *icon, icon_color),
-        RowIcon::Board(project) => match board_icons {
-            Some(BoardIcons { media, ws }) => paint_board_icon(ui, media, icon_rect, ws, *project),
-            None => icons::paint(painter, icon_rect, Icon::SquaresFour, icon_color),
-        },
+    let nav = NavRow {
+        icon,
+        label: row.label,
+        trailing: row.trailing,
+        is_selected: row.is_selected,
+        is_enabled: row.is_enabled,
+    };
+    let response = widgets::nav_row(ui, &nav);
+    if let (RowIcon::Board(project), Some(BoardIcons { media, ws })) = (&row.icon, board_icons) {
+        let icon_rect = widgets::nav_row_icon_rect(response.rect);
+        paint_board_icon(ui, media, icon_rect, ws, *project);
     }
-    let trailing_width = paint_trailing(ui, rect, &row.trailing, row.is_selected);
-    let label_left = icon_rect.right() + ROW_ICON_GAP;
-    let label_width = (rect.right() - ROW_PADDING_X - trailing_width - label_left).max(0.0);
-    let font = if row.is_selected { theme::medium(theme::UI_MD) } else { theme::regular(theme::UI_MD) };
-    let label = crate::projects::truncated(ui, row.label, font, text_color, label_width);
-    ui.painter().galley(pos2(label_left, rect.center().y - label.size().y / 2.0), label, text_color);
     response
-}
-
-/// Paints the count or the "Soon" badge at the row's right end. Returns the width it took, gap included.
-fn paint_trailing(ui: &mut Ui, rect: Rect, trailing: &Trailing, is_selected: bool) -> f32 {
-    match trailing {
-        Trailing::None => 0.0,
-        Trailing::Count(count) => {
-            let color = if is_selected { theme::accent_text() } else { theme::text_secondary() };
-            let pos = pos2(rect.right() - ROW_PADDING_X, rect.center().y);
-            let font = theme::regular(theme::UI_SM);
-            let drawn = ui.painter().text(pos, Align2::RIGHT_CENTER, count.to_string(), font, color);
-            drawn.width() + ROW_ICON_GAP
-        }
-        Trailing::Soon => {
-            let badge_rect = Rect::from_min_max(pos2(rect.center().x, rect.top()), pos2(rect.right() - 4.0, rect.bottom()));
-            let layout = egui::Layout::right_to_left(egui::Align::Center);
-            let mut child = ui.new_child(UiBuilder::new().max_rect(badge_rect).layout(layout));
-            let badge = widgets::badge(&mut child, BadgeKind::Soon, "Soon");
-            badge.rect.width() + ROW_ICON_GAP + 4.0
-        }
-    }
 }
 
 /// A project's icon as the breadcrumb shows it: its library icon, initials or image, on its colour when it has one.

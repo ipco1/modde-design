@@ -23,6 +23,10 @@ const SEGMENT_INSET: f32 = 2.0;
 const SEGMENT_PADDING_X: f32 = 8.0;
 /// Width of an icon-only segment.
 const ICON_SEGMENT_WIDTH: f32 = 28.0;
+/// Height of the top bar's mode switcher track (`ModeSwitcher`).
+const MODE_SWITCHER_HEIGHT: f32 = 28.0;
+/// Gap between a segment's icon, its word and its "Soon" badge.
+const SEGMENT_ICON_GAP: f32 = 6.0;
 /// Gap between tabs, and between a tab's label and its count.
 const TAB_GAP: f32 = 4.0;
 const TAB_COUNT_GAP: f32 = 6.0;
@@ -60,6 +64,14 @@ pub fn checkbox_state(ui: &mut Ui, state: CheckState, label: &str) -> Response {
     if !ui.is_rect_visible(rect) {
         return response;
     }
+    paint_checkbox(ui, box_rect, state, &response);
+    paint_choice_label(ui, rect, label);
+    response
+}
+
+/// Paints the kit's checkbox box in `box_rect` (16 px) showing `state`, for a row that takes the click itself (a
+/// filter row in a menu). `response` is that row's: its hover and press tint the box.
+pub fn paint_checkbox(ui: &Ui, box_rect: Rect, state: CheckState, response: &Response) {
     let palette = theme::palette();
     let is_enabled = ui.is_enabled();
     let is_on = state != CheckState::Unchecked;
@@ -67,7 +79,7 @@ pub fn checkbox_state(ui: &mut Ui, state: CheckState, label: &str) -> Response {
     let radius = CornerRadius::same(theme::RADIUS_SM);
     match (is_enabled, is_on) {
         (true, true) => {
-            painter.rect_filled(box_rect, radius, pick_accent(&response));
+            painter.rect_filled(box_rect, radius, pick_accent(response));
         }
         (false, _) => {
             painter.rect_filled(box_rect, radius, palette.bg_input);
@@ -85,10 +97,11 @@ pub fn checkbox_state(ui: &mut Ui, state: CheckState, label: &str) -> Response {
         CheckState::Mixed => icons::paint(painter, mark_rect, Icon::Minus, mark_color),
         CheckState::Unchecked => {}
     }
-    focus_ring(ui, &response, box_rect, theme::RADIUS_SM);
-    paint_choice_label(ui, rect, label);
-    response
+    focus_ring(ui, response, box_rect, theme::RADIUS_SM);
 }
+
+/// Side of a checkbox box, for rows that paint one with [`paint_checkbox`].
+pub const CHECKBOX_SIDE: f32 = CHOICE_SIDE;
 
 /// Radio button with a label (`Radio`). Returns the response; the caller selects on `clicked()`.
 pub fn radio(ui: &mut Ui, is_selected: bool, label: &str) -> Response {
@@ -167,11 +180,21 @@ fn paint_choice_label(ui: &Ui, rect: Rect, label: &str) {
 // Segmented control and tabs
 // ---------------------------------------------------------------------------------------------------------------
 
-/// What one segment shows: a word, or an icon with its name (used as tooltip and accessible label).
+/// What one segment shows: a word, an icon with its name (used as tooltip and accessible label), or both.
 #[derive(Clone, Copy, Debug)]
 pub enum SegmentContent<'a> {
     Text(&'a str),
     Icon(Icon, &'a str),
+    /// An icon before the word (the mode switcher's "Draft").
+    IconText(Icon, &'a str),
+}
+
+impl<'a> SegmentContent<'a> {
+    fn name(self) -> &'a str {
+        match self {
+            SegmentContent::Text(text) | SegmentContent::Icon(_, text) | SegmentContent::IconText(_, text) => text,
+        }
+    }
 }
 
 /// One option of a segmented control.
@@ -179,33 +202,84 @@ pub enum SegmentContent<'a> {
 pub struct Segment<'a, T> {
     pub value: T,
     pub content: SegmentContent<'a>,
+    /// Why the option can't be picked yet: the segment is disabled, shows a "Soon" badge after its word, and the
+    /// reason is its tooltip. `None` for an option that works.
+    pub unavailable: Option<&'a str>,
+}
+
+impl<'a, T> Segment<'a, T> {
+    pub fn new(value: T, content: SegmentContent<'a>) -> Self {
+        Self { value, content, unavailable: None }
+    }
+
+    /// Disables the option with a "Soon" badge; `reason` is its tooltip ("Design mode is coming soon").
+    pub fn unavailable(mut self, reason: &'a str) -> Self {
+        self.unavailable = Some(reason);
+        self
+    }
+}
+
+/// Which kit component a segmented row is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SegmentedKind {
+    /// `SegmentedControl`: 24 tall, 12 px text (Home's view toggle, search tabs).
+    Control,
+    /// `ModeSwitcher` in the top bar: 28 tall, 13 px text, the chosen mode's icon in the accent.
+    ModeSwitcher,
+}
+
+impl SegmentedKind {
+    fn track_height(self) -> f32 {
+        match self {
+            SegmentedKind::Control => SEGMENT_HEIGHT,
+            SegmentedKind::ModeSwitcher => MODE_SWITCHER_HEIGHT,
+        }
+    }
+
+    fn font(self) -> egui::FontId {
+        match self {
+            SegmentedKind::Control => theme::medium(theme::UI_SM),
+            SegmentedKind::ModeSwitcher => theme::medium(theme::UI_MD),
+        }
+    }
+
+    fn icon_segment_width(self) -> f32 {
+        match self {
+            SegmentedKind::Control => ICON_SEGMENT_WIDTH,
+            SegmentedKind::ModeSwitcher => self.track_height() - SEGMENT_INSET * 2.0,
+        }
+    }
 }
 
 /// Segmented control (`SegmentedControl`, 2 to 4 options): a grey track, the selected segment raised on it.
 /// Clicking a segment sets `current`; the returned response is the whole control, `changed()` when it changed.
 pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, current: &mut T, segments: &[Segment<'_, T>]) -> Response {
-    let palette = theme::palette();
-    let font = theme::medium(theme::UI_SM);
-    let widths: Vec<f32> = segments
-        .iter()
-        .map(|segment| match segment.content {
-            SegmentContent::Text(text) => {
-                let galley = ui.painter().layout_no_wrap(text.to_owned(), font.clone(), Color32::PLACEHOLDER);
-                galley.size().x + SEGMENT_PADDING_X * 2.0
-            }
-            SegmentContent::Icon(..) => ICON_SEGMENT_WIDTH,
-        })
-        .collect();
+    segmented_as(ui, SegmentedKind::Control, current, segments)
+}
+
+/// [`segmented`] drawn as the kit component `kind`.
+pub fn segmented_as<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    kind: SegmentedKind,
+    current: &mut T,
+    segments: &[Segment<'_, T>],
+) -> Response {
+    let widths: Vec<f32> = segments.iter().map(|segment| segment_width(ui, kind, segment)).collect();
     let width = widths.iter().sum::<f32>() + SEGMENT_INSET * 2.0;
-    let (track, mut control) = ui.allocate_exact_size(vec2(width, SEGMENT_HEIGHT), Sense::hover());
-    super::fields::paint_field_fill(ui, track, palette.bg_input);
+    // The whole control is allocated once and each segment only senses its part of it, so in a right-to-left row
+    // the next widget starts after the control instead of over its left segments.
+    let (track, mut control) = ui.allocate_exact_size(vec2(width, kind.track_height()), Sense::hover());
+    super::fields::paint_field_fill(ui, track, theme::bg_input());
+    let segment_height = kind.track_height() - SEGMENT_INSET * 2.0;
     let mut x = track.left() + SEGMENT_INSET;
-    for (segment, segment_width) in segments.iter().zip(widths) {
-        let rect = Rect::from_min_size(pos2(x, track.top() + SEGMENT_INSET), vec2(segment_width, SEGMENT_HEIGHT - 4.0));
+    for (index, (segment, segment_width)) in segments.iter().zip(widths).enumerate() {
+        let rect = Rect::from_min_size(pos2(x, track.top() + SEGMENT_INSET), vec2(segment_width, segment_height));
         x += segment_width;
         let is_selected = *current == segment.value;
-        let response = paint_segment(ui, rect, segment.content, is_selected);
-        if response.clicked() && !is_selected {
+        let sense = if segment.unavailable.is_none() { Sense::click() } else { Sense::hover() };
+        let response = ui.interact(rect, control.id.with(index), sense);
+        paint_segment(ui, kind, rect, &response, segment, is_selected);
+        if response.clicked() && !is_selected && segment.unavailable.is_none() {
             *current = segment.value;
             control.mark_changed();
         }
@@ -213,37 +287,81 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, current: &mut T, segments: &[
     control
 }
 
-fn paint_segment(ui: &mut Ui, rect: Rect, content: SegmentContent<'_>, is_selected: bool) -> Response {
-    let palette = theme::palette();
-    let response = ui.allocate_rect(rect, Sense::click());
-    let name = match content {
-        SegmentContent::Text(text) | SegmentContent::Icon(_, text) => text,
+fn segment_width<T>(ui: &Ui, kind: SegmentedKind, segment: &Segment<'_, T>) -> f32 {
+    let measure = |text: &str| ui.painter().layout_no_wrap(text.to_owned(), kind.font(), Color32::PLACEHOLDER).size().x;
+    let content = match segment.content {
+        SegmentContent::Icon(..) => return kind.icon_segment_width(),
+        SegmentContent::Text(text) => measure(text),
+        SegmentContent::IconText(_, text) => theme::ICON_SIZE + SEGMENT_ICON_GAP + measure(text),
     };
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, ui.is_enabled(), is_selected, name));
+    let badge = match segment.unavailable {
+        Some(_) => SEGMENT_ICON_GAP + super::badge_width(ui.painter(), super::SOON),
+        None => 0.0,
+    };
+    content + badge + SEGMENT_PADDING_X * 2.0
+}
+
+fn paint_segment<T>(
+    ui: &Ui,
+    kind: SegmentedKind,
+    rect: Rect,
+    response: &Response,
+    segment: &Segment<'_, T>,
+    is_selected: bool,
+) {
+    let palette = theme::palette();
+    let is_available = ui.is_enabled() && segment.unavailable.is_none();
+    let name = segment.content.name();
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, is_available, is_selected, name));
     let painter = ui.painter();
     let radius = CornerRadius::same(theme::RADIUS_SM);
     if is_selected {
         painter.add(theme::shadow_sm().as_shape(rect, radius));
         painter.rect_filled(rect, radius, palette.bg_elevated);
-    } else if response.hovered() && ui.is_enabled() {
+    } else if response.hovered() && is_available {
         painter.rect_filled(rect, radius, palette.bg_hover);
     }
-    focus_ring(ui, &response, rect, theme::RADIUS_SM);
-    let color = match (ui.is_enabled(), is_selected) {
-        (false, _) => palette.text_tertiary,
-        (true, true) => palette.text_primary,
+    focus_ring(ui, response, rect, theme::RADIUS_SM);
+    let color = match (is_available, is_selected) {
+        // A disabled option may use the tertiary colour; its "Soon" badge carries the readable text.
+        (false, false) => palette.text_tertiary,
+        (_, true) => palette.text_primary,
         (true, false) => palette.text_secondary,
     };
-    match content {
-        SegmentContent::Text(text) => {
-            painter.text(rect.center(), Align2::CENTER_CENTER, text, theme::medium(theme::UI_SM), color);
-            response
+    let icon_color = match (is_available, is_selected, kind) {
+        (false, false, _) => palette.icon_disabled,
+        (_, true, SegmentedKind::ModeSwitcher) => palette.accent,
+        (_, true, SegmentedKind::Control) => palette.text_primary,
+        (true, false, SegmentedKind::ModeSwitcher) => palette.icon_default,
+        (true, false, SegmentedKind::Control) => palette.text_secondary,
+    };
+    let text_left = match segment.content {
+        SegmentContent::Icon(icon, _) => {
+            let icon_rect = Rect::from_center_size(rect.center(), Vec2::splat(theme::ICON_SIZE));
+            icons::paint(painter, icon_rect, icon, icon_color);
+            None
         }
-        SegmentContent::Icon(icon, tooltip) => {
-            icons::paint(painter, Rect::from_center_size(rect.center(), Vec2::splat(theme::ICON_SIZE)), icon, color);
-            response.tooltip(tooltip)
+        SegmentContent::Text(text) => Some((rect.left() + SEGMENT_PADDING_X, text)),
+        SegmentContent::IconText(icon, text) => {
+            let icon_min = pos2(rect.left() + SEGMENT_PADDING_X, rect.center().y - theme::ICON_SIZE / 2.0);
+            let icon_rect = Rect::from_min_size(icon_min, Vec2::splat(theme::ICON_SIZE));
+            icons::paint(painter, icon_rect, icon, icon_color);
+            Some((icon_rect.right() + SEGMENT_ICON_GAP, text))
+        }
+    };
+    if let Some((left, text)) = text_left {
+        let label = painter.text(pos2(left, rect.center().y), Align2::LEFT_CENTER, text, kind.font(), color);
+        if segment.unavailable.is_some() {
+            let badge_left = pos2(label.right() + SEGMENT_ICON_GAP, rect.center().y);
+            super::paint_badge(painter, badge_left, BadgeKind::Soon, super::SOON);
         }
     }
+    let tooltip = match (segment.unavailable, segment.content) {
+        (Some(reason), _) => reason,
+        (None, SegmentContent::Icon(_, name)) => name,
+        (None, SegmentContent::Text(_) | SegmentContent::IconText(..)) => "",
+    };
+    response.clone().tooltip(tooltip);
 }
 
 /// One panel tab; `count` adds the accent count badge (the left panel's "Unsorted 4").
@@ -252,6 +370,8 @@ pub struct Tab<'a, T> {
     pub value: T,
     pub label: &'a str,
     pub count: Option<usize>,
+    /// Shown on hover when not empty ("What waits on this board without a place on its canvas").
+    pub tooltip: &'a str,
 }
 
 /// Panel tabs (`Tabs`): the active tab is a grey pill with semibold text, the others secondary text. Clicking a tab
@@ -263,7 +383,7 @@ pub fn tabs<T: PartialEq + Copy>(ui: &mut Ui, current: &mut T, tabs: &[Tab<'_, T
             ui.spacing_mut().item_spacing.x = TAB_GAP;
             for tab in tabs {
                 let is_active = *current == tab.value;
-                if paint_tab(ui, tab, is_active).clicked() && !is_active {
+                if paint_tab(ui, tab, is_active).tooltip(tab.tooltip).clicked() && !is_active {
                     *current = tab.value;
                     changed = true;
                 }
@@ -380,3 +500,50 @@ const SLIDER_FIELD_WIDTH: f32 = 64.0;
 const SLIDER_KNOB_RADIUS: f32 = 6.0;
 /// Arrow keys move the value by 1/`SLIDER_KEY_STEPS` of the range.
 const SLIDER_KEY_STEPS: f32 = 100.0;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum View {
+        Grid,
+        List,
+    }
+
+    #[test]
+    fn in_a_right_to_left_row_the_next_widget_starts_after_the_whole_control() {
+        let ctx = egui::Context::default();
+        let mut rects = None;
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let mut view = View::Grid;
+                let segments = [
+                    Segment::new(View::Grid, SegmentContent::Icon(Icon::SquaresFour, "Grid")),
+                    Segment::new(View::List, SegmentContent::Icon(Icon::List, "List")),
+                ];
+                let control = segmented(ui, &mut view, &segments);
+                let (next, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
+                rects = Some((control.rect, next));
+            });
+        });
+        output.textures_delta.clear(); // no renderer in tests
+        let (control, next) = rects.expect("the frame ran");
+        assert!(next.right() <= control.left(), "next {next:?} overlaps the control {control:?}");
+    }
+
+    #[test]
+    fn an_unavailable_segment_is_wider_by_its_soon_badge() {
+        let ctx = egui::Context::default();
+        let mut widths = None;
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            let plain = Segment::new(View::Grid, SegmentContent::Text("Design"));
+            let soon = plain.unavailable("Coming soon");
+            let kind = SegmentedKind::Control;
+            widths = Some((segment_width(ui, kind, &plain), segment_width(ui, kind, &soon)));
+        });
+        output.textures_delta.clear(); // no renderer in tests
+        let (plain, soon) = widths.expect("the frame ran");
+        assert!(soon > plain + 16.0, "plain {plain}, with badge {soon}");
+    }
+}

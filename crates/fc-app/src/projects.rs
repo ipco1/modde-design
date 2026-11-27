@@ -18,7 +18,7 @@ use crate::app::FrankApp;
 use crate::icons::{self, Icon};
 use crate::organise::tray::TrayPanelState;
 use crate::theme;
-use crate::widgets::{self, BadgeKind, IconButtonSize};
+use crate::widgets::{self, IconButtonSize};
 use eframe::egui::{self, Color32, FontId, Id, Key, Margin, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use fc_core::workspace::BOARD_CARD_SIZE;
 use fc_core::{Aabb, BoardId, BoardKind, Document, ItemKind, V2, Workspace, v2};
@@ -37,14 +37,6 @@ const ROW_INSET: f32 = 8.0;
 const PANEL_PADDING: f32 = 8.0;
 /// The tab row's height, the top bar's, so the hairline under the tabs lines up with nothing above it.
 const TAB_BAR_HEIGHT: f32 = theme::TOPBAR_HEIGHT;
-/// Height of one tab (`Tabs`).
-const TAB_HEIGHT: f32 = 24.0;
-/// Space left and right of a tab's label.
-const TAB_PADDING_X: f32 = 8.0;
-/// Space between a tab's label and its count badge.
-const TAB_BADGE_GAP: f32 = 8.0;
-/// Width of a count badge's text padding (`Badge/count`: 6 each side).
-const BADGE_PADDING_X: f32 = 12.0;
 /// The places at the bottom of the Boards tab: My tasks, Templates, History, Trash.
 const PLACE_COUNT: f32 = 4.0;
 /// Horizontal gap between existing items and a new child card on the parent canvas.
@@ -378,53 +370,23 @@ fn tab_bar(app: &mut FrankApp, ui: &mut Ui) {
     let mut bar = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(layout));
     bar.spacing_mut().item_spacing.x = 4.0;
     let tray_count = crate::organise::tray::count(app);
-    let current_tab = app.projects_ui.tab;
-    if tab(&mut bar, "Boards", None, current_tab == PanelTab::Boards).clicked() {
-        app.projects_ui.tab = PanelTab::Boards;
-    }
-    let count_text = tray_count.to_string();
-    let badge = if tray_count > 0 { Some(count_text.as_str()) } else { None };
-    let unsorted = tab(&mut bar, "Unsorted", badge, current_tab == PanelTab::Unsorted);
-    if unsorted.on_hover_text("What waits on this board without a place on its canvas").clicked() {
-        app.projects_ui.tab = PanelTab::Unsorted;
-    }
+    let unsorted_count = if tray_count > 0 { Some(tray_count) } else { None };
+    let tabs = [
+        widgets::Tab { value: PanelTab::Boards, label: "Boards", count: None, tooltip: "" },
+        widgets::Tab {
+            value: PanelTab::Unsorted,
+            label: "Unsorted",
+            count: unsorted_count,
+            tooltip: "What waits on this board without a place on its canvas",
+        },
+    ];
+    widgets::tabs(&mut bar, &mut app.projects_ui.tab, &tabs);
     bar.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         if widgets::icon_button(ui, Icon::SidebarSimple, IconButtonSize::Small, false, "Hide the left panel").clicked()
         {
             app.show_projects = false;
         }
     });
-}
-
-/// One panel tab (`Tabs`): the active one sits on a grey fill. `badge` is a count drawn after the label.
-// ponytail: move to widgets.rs as the kit's `Tabs` once it lands there.
-fn tab(ui: &mut Ui, label: &str, badge: Option<&str>, is_active: bool) -> egui::Response {
-    let font = if is_active { theme::medium(theme::UI_MD) } else { theme::regular(theme::UI_MD) };
-    let text_color = if is_active { theme::text_primary() } else { theme::text_secondary() };
-    let galley = ui.painter().layout_no_wrap(label.to_owned(), font, text_color);
-    let badge_galley =
-        badge.map(|text| ui.painter().layout_no_wrap(text.to_owned(), theme::medium(theme::UI_XS), Color32::PLACEHOLDER));
-    let badge_width = badge_galley.as_ref().map_or(0.0, |g| TAB_BADGE_GAP + g.size().x + BADGE_PADDING_X);
-    let width = TAB_PADDING_X * 2.0 + galley.size().x + badge_width;
-    let (rect, response) = ui.allocate_exact_size(vec2(width, TAB_HEIGHT), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, ui.is_enabled(), is_active, label));
-    let painter = ui.painter();
-    if is_active {
-        painter.rect_filled(rect, theme::RADIUS_MD, theme::bg_hover());
-    }
-    widgets::focus_ring(ui, &response, rect, theme::RADIUS_MD);
-    let hover_color = if response.hovered() { theme::text_primary() } else { text_color };
-    let label_pos = pos2(rect.left() + TAB_PADDING_X, rect.center().y - galley.size().y * 0.5);
-    painter.galley(label_pos, galley.clone(), hover_color);
-    if let Some(text) = badge {
-        let badge_min = pos2(label_pos.x + galley.size().x + TAB_BADGE_GAP, rect.top());
-        let badge_rect = Rect::from_min_max(badge_min, pos2(rect.right() - TAB_PADDING_X, rect.bottom()));
-        let mut badge_ui = ui.new_child(
-            egui::UiBuilder::new().max_rect(badge_rect).layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
-        widgets::badge(&mut badge_ui, BadgeKind::Count, text);
-    }
-    response
 }
 
 /// The Boards tab: search, favourites, the tree, and the places pinned at the bottom.

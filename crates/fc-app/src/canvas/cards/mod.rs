@@ -253,11 +253,7 @@ pub struct CardPaint<'a> {
     pub wall_counts: &'a HashMap<Id, usize>,
     pub selection: &'a [Id],
     pub hovered: Option<Id>,
-    /// Light-theme skeleton pulse this frame. Cards paint the flat, theme-aware `paint::skeleton()` instead.
-    // ponytail: remove with its two writers (`items.rs`, `template_preview.rs`), which the cards area doesn't own.
-    #[expect(dead_code, reason = "still set by items.rs and template_preview.rs; cards use paint::skeleton()")]
-    pub skeleton: Color32,
-    /// Set by a card that is still loading, so the frame asks for another repaint.
+    /// Set by a card that is still loading (it paints the flat `paint::skeleton()`), so the frame checks back.
     pub is_loading: bool,
     /// Link and map cards whose preview is being fetched (board, item); they show a skeleton.
     pub fetching: &'a HashSet<(BoardId, Id)>,

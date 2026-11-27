@@ -5,23 +5,18 @@
 
 use super::{Action, DashboardState, HomeOrder, current_order, status_color};
 use crate::app::FrankApp;
-use crate::icons::{self, Icon};
+use crate::icons::Icon;
 use crate::theme;
 use crate::widgets::{self, CheckState, MenuRowKind, TooltipExt};
-use eframe::egui::{self, Align2, Popup, PopupCloseBehavior, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2};
+use eframe::egui::{self, Align2, Popup, PopupCloseBehavior, Rect, Response, Ui, Vec2};
 use eframe::egui::containers::menu::SubMenu;
-use eframe::egui::{pos2, vec2};
+use eframe::egui::pos2;
 use fc_core::BoardId;
 use fc_core::project_info::ProjectStatus;
 
 /// Width of the project menu and the header menus (pen: 240).
 const MENU_WIDTH: f32 = 240.0;
 const FILTER_MENU_WIDTH: f32 = 220.0;
-/// The header's menu buttons (pen: `Estado: todos ▾`, `Último uso ▾`).
-const MENU_BUTTON_HEIGHT: f32 = 32.0;
-const MENU_BUTTON_PADDING_X: f32 = 10.0;
-const MENU_BUTTON_GAP: f32 = 6.0;
-const CARET_SIZE: f32 = 12.0;
 
 /// What a project menu knows about its project.
 pub(super) struct MenuTarget {
@@ -142,7 +137,7 @@ pub(super) fn status_filter(ui: &mut Ui, app: &FrankApp, actions: &mut Vec<Actio
         [status] => format!("Status: {}", status.label()),
         several => format!("Status: {}", several.len()),
     };
-    let button = menu_button(ui, Icon::FunnelSimple, &label);
+    let button = widgets::menu_button(ui, Some(Icon::FunnelSimple), &label);
     let menu = Popup::menu(&button).frame(widgets::menu_frame()).width(FILTER_MENU_WIDTH);
     menu.close_behavior(PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
         ui.set_min_width(FILTER_MENU_WIDTH - 8.0);
@@ -169,8 +164,9 @@ pub(super) fn status_filter(ui: &mut Ui, app: &FrankApp, actions: &mut Vec<Actio
 fn filter_row(ui: &mut Ui, state: CheckState, status: ProjectStatus, count: usize) -> Response {
     let response = widgets::menu_row(ui, MenuRowKind::Default, None, "", &count.to_string());
     let rect = response.rect;
-    let box_rect = Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), Vec2::splat(14.0));
-    paint_checkbox(ui, box_rect, state == CheckState::Checked);
+    let box_center = pos2(rect.left() + 16.0, rect.center().y);
+    let box_rect = Rect::from_center_size(box_center, Vec2::splat(widgets::CHECKBOX_SIDE));
+    widgets::paint_checkbox(ui, box_rect, state, &response);
     let dot = pos2(rect.left() + 36.0, rect.center().y);
     let painter = ui.painter();
     painter.circle_filled(dot, 3.0, status_color(status));
@@ -179,25 +175,11 @@ fn filter_row(ui: &mut Ui, state: CheckState, status: ProjectStatus, count: usiz
     response
 }
 
-/// The kit's checkbox look (`Checkbox`) inside a menu row, which takes the click itself.
-// ponytail: `widgets::checkbox` allocates its own row; a paint-only variant there would replace this.
-fn paint_checkbox(ui: &Ui, rect: Rect, is_checked: bool) {
-    let painter = ui.painter();
-    if is_checked {
-        painter.rect_filled(rect, theme::RADIUS_SM, theme::accent());
-        let check = rect.shrink(1.0);
-        icons::paint(painter, check, Icon::Check, theme::icon_on_accent());
-    } else {
-        painter.rect_filled(rect, theme::RADIUS_SM, theme::bg_panel());
-        painter.rect_stroke(rect, theme::RADIUS_SM, Stroke::new(1.0, theme::border_strong()), StrokeKind::Inside);
-    }
-}
-
 /// "Last opened ▾" and its menu of orders.
 pub(super) fn order_menu(ui: &mut Ui, state: &DashboardState, actions: &mut Vec<Action>) {
     let current = current_order(state);
     let label = current.map_or("Custom order", HomeOrder::label);
-    let button = menu_button(ui, Icon::SortAscending, label);
+    let button = widgets::menu_button(ui, Some(Icon::SortAscending), label);
     let menu = Popup::menu(&button).frame(widgets::menu_frame()).width(FILTER_MENU_WIDTH);
     menu.close_behavior(PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
         ui.set_min_width(FILTER_MENU_WIDTH - 8.0);
@@ -211,48 +193,4 @@ pub(super) fn order_menu(ui: &mut Ui, state: &DashboardState, actions: &mut Vec<
             }
         }
     });
-}
-
-/// A secondary button with a leading icon and a trailing caret that opens a menu (pen: the header's
-/// `Estado: todos ▾`).
-// ponytail: move to widgets.rs as the kit's menu button (a `Button/secondary` with a caret) once a second screen
-// needs it.
-fn menu_button(ui: &mut Ui, icon: Icon, label: &str) -> Response {
-    let font = theme::medium(theme::UI_MD);
-    let galley = ui.painter().layout_no_wrap(label.to_owned(), font, theme::text_primary());
-    let width = MENU_BUTTON_PADDING_X * 2.0
-        + theme::ICON_SIZE
-        + MENU_BUTTON_GAP
-        + galley.size().x
-        + MENU_BUTTON_GAP
-        + CARET_SIZE;
-    let (rect, response) = ui.allocate_exact_size(vec2(width, MENU_BUTTON_HEIGHT), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, label));
-    let is_open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(&response));
-    let painter = ui.painter();
-    let fill = if is_open || response.is_pointer_button_down_on() {
-        theme::bg_pressed()
-    } else if response.hovered() {
-        theme::bg_hover()
-    } else {
-        theme::bg_panel()
-    };
-    painter.rect_filled(rect, theme::RADIUS_MD, fill);
-    painter.rect_stroke(rect, theme::RADIUS_MD, Stroke::new(1.0, theme::border()), StrokeKind::Inside);
-    widgets::focus_ring(ui, &response, rect, theme::RADIUS_MD);
-    let icon_rect = Rect::from_min_size(
-        pos2(rect.left() + MENU_BUTTON_PADDING_X, rect.center().y - theme::ICON_SIZE / 2.0),
-        Vec2::splat(theme::ICON_SIZE),
-    );
-    icons::paint(painter, icon_rect, icon, theme::icon_default());
-    let text_pos = pos2(icon_rect.right() + MENU_BUTTON_GAP, rect.center().y - galley.size().y / 2.0);
-    let text_width = galley.size().x;
-    painter.galley(text_pos, galley, theme::text_primary());
-    let caret = if is_open { Icon::CaretUp } else { Icon::CaretDown };
-    let caret_rect = Rect::from_min_size(
-        pos2(text_pos.x + text_width + MENU_BUTTON_GAP, rect.center().y - CARET_SIZE / 2.0),
-        Vec2::splat(CARET_SIZE),
-    );
-    icons::paint(painter, caret_rect, caret, theme::icon_secondary());
-    response
 }

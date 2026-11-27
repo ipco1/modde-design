@@ -93,7 +93,7 @@ fn background_row(app: &mut FrankApp, ui: &mut egui::Ui, shown: &Shown, updates:
     let is_default = shown.background == Background::Default;
     ui.horizontal(|ui| {
         let reset_width = if is_default { 0.0 } else { theme::ICON_BUTTON_SIZE + ui.spacing().item_spacing.x };
-        let field = color_field(ui, chip, &text, ui.available_width() - reset_width);
+        let field = color_field(ui, chip, &text, None, ui.available_width() - reset_width);
         let field = field.on_hover_text("Background colour");
         popover(&field, |ui| background_picker(app, ui, shown, updates));
         if is_default {
@@ -152,7 +152,7 @@ fn grid_rows(ui: &mut egui::Ui, shown: &Shown, updates: &mut Vec<BoardUpdate>) {
             .speed(GRID_STEP)
             .suffix(" px");
         let width = NUMBER_FIELD_WIDTH.min(ui.available_width());
-        if ui.add_sized([width, theme::FIELD_HEIGHT], field).changed() {
+        if widgets::drag_value(ui, field, width).changed() {
             updates.push(BoardUpdate { grid_size: Some(grid.size), ..update(shown.board) });
         }
     });

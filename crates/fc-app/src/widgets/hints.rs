@@ -16,6 +16,8 @@ const KEY_GAP: f32 = 4.0;
 /// Tooltip padding: 8 left and right, 4 above and below (24 tall with 12 px text).
 const TOOLTIP_PADDING_X: i8 = 8;
 const TOOLTIP_PADDING_Y: i8 = 4;
+/// Widest line of a tooltip's hint before it wraps.
+const TOOLTIP_HINT_WIDTH: f32 = 240.0;
 /// Gap between a tooltip's label and its shortcut.
 const TOOLTIP_SHORTCUT_GAP: f32 = 8.0;
 
@@ -25,16 +27,24 @@ pub trait TooltipExt: Sized {
     fn tooltip(self, text: &str) -> Self;
     /// Shows `text` and, after it in grey, the `shortcut` (`"Ctrl+K"`, `"V"`): `Select  V`.
     fn tooltip_with_shortcut(self, text: &str, shortcut: &str) -> Self;
+    /// Shows `text`, the `shortcut` after it (empty for none) and a grey `hint` under both, wrapped at 240 px (the
+    /// toolbar's tools: "Note  N" over what the tool does).
+    fn tooltip_with_hint(self, text: &str, shortcut: &str, hint: &str) -> Self;
 }
 
 impl TooltipExt for Response {
     fn tooltip(self, text: &str) -> Self {
-        show_tooltip(&self, text, "");
+        show_tooltip(&self, text, "", "");
         self
     }
 
     fn tooltip_with_shortcut(self, text: &str, shortcut: &str) -> Self {
-        show_tooltip(&self, text, shortcut);
+        show_tooltip(&self, text, shortcut, "");
+        self
+    }
+
+    fn tooltip_with_hint(self, text: &str, shortcut: &str, hint: &str) -> Self {
+        show_tooltip(&self, text, shortcut, hint);
         self
     }
 }
@@ -48,7 +58,7 @@ pub fn tooltip_frame() -> egui::Frame {
         .inner_margin(egui::Margin::symmetric(TOOLTIP_PADDING_X, TOOLTIP_PADDING_Y))
 }
 
-fn show_tooltip(response: &Response, text: &str, shortcut: &str) {
+fn show_tooltip(response: &Response, text: &str, shortcut: &str, hint: &str) {
     if text.is_empty() {
         return;
     }
@@ -72,6 +82,12 @@ fn show_tooltip(response: &Response, text: &str, shortcut: &str) {
                 ui.add(egui::Label::new(keys).wrap_mode(egui::TextWrapMode::Extend));
             }
         });
+        if !hint.is_empty() {
+            ui.set_max_width(TOOLTIP_HINT_WIDTH);
+            let font = theme::regular(theme::UI_SM);
+            let hint = egui::RichText::new(hint).font(font).color(palette.text_on_tooltip_secondary);
+            ui.add(egui::Label::new(hint).wrap());
+        }
     });
 }
 

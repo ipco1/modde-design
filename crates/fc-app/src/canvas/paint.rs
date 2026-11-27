@@ -3,12 +3,12 @@
 
 use super::camera::Camera;
 use crate::icons::{self, Icon};
-use crate::theme::{self, ThemeMode, vec};
+use crate::theme::{self, vec};
 use eframe::egui::{
     self, Color32, CornerRadius, FontFamily, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2, epaint, pos2,
     text::LayoutJob, vec2,
 };
-use fc_core::color::palette::{self, Theme};
+use fc_core::color::palette;
 use fc_core::{Rgba, Transform};
 use std::sync::Arc;
 
@@ -16,15 +16,6 @@ use std::sync::Arc;
 // it follows light and dark. Colours people chose (a note's colour, a line's colour) are stored as their light-theme
 // value and painted through [`surface`] and [`ink`], which give a palette colour its dark variant in dark mode and
 // keep the text readable on it. Custom colours paint as they are.
-
-/// Light-theme skeleton pulse ends that `items.rs` and `template_preview.rs` still lerp for `CardPaint::skeleton`.
-/// Cards paint the flat, theme-aware [`skeleton`] instead.
-pub const SKELETON: Color32 = theme::LIGHT.bg_input;
-pub const SKELETON_HI: Color32 = theme::LIGHT.bg_panel;
-/// Light-theme fill of the story's "Start" pill (`items.rs`) and of complete counts; [`success_fill`] follows the
-/// theme.
-// ponytail: green = state, as in v3's `set` pills; not a pen variable.
-pub const START_BG: Color32 = Color32::from_rgb(0xDC, 0xFC, 0xE7);
 
 /// Corner radius of a card (world units): the pen's `radius/lg`.
 pub const CARD_RADIUS: f32 = theme::RADIUS_LG as f32;
@@ -44,18 +35,8 @@ const DEFAULT_INKS: [Rgba; 3] = [Rgba::rgb(24, 20, 32), Rgba::rgb(24, 24, 27), p
 pub use crate::richtext::look::content_theme;
 
 /// What a stored card colour paints as in the active theme: a palette colour's dark variant in dark mode (white
-/// notes become `bg/panel`), anything else as stored. Alpha is kept, so a transparent note stays transparent.
-pub fn surface(fill: Rgba) -> Rgba {
-    if content_theme() == Theme::Light || fill.0[3] == 0 {
-        return fill;
-    }
-    let [red, green, blue, alpha] = fill.0;
-    let opaque = Rgba::rgb(red, green, blue);
-    match palette::PALETTE.iter().find(|entry| entry.light == opaque) {
-        Some(entry) => Rgba([entry.dark.0[0], entry.dark.0[1], entry.dark.0[2], alpha]),
-        None => fill,
-    }
-}
+/// notes become `bg/panel`), anything else as stored (`theme::content_surface`, which the colour picker shares).
+pub use crate::theme::content_surface as surface;
 
 /// The text colour for stored `text` on the painted `background`: the default ink becomes the theme's primary text
 /// for that background; any other colour is moved until it reaches 4.5:1 on it.
@@ -99,40 +80,26 @@ pub fn skeleton() -> Color32 {
     flatten(theme::bg_pressed(), theme::bg_panel())
 }
 
-/// State chips (`Chip/Due` done and overdue in `04 · Componentes Draft`): the pen's `highlight/green` and
-/// `highlight/pink` behind `text-color/green` and `text-color/red`, light · dark.
-// ponytail: pen variables theme.rs doesn't have yet; move them there with the theme owner.
-const HIGHLIGHT_GREEN: [Color32; 2] = [Color32::from_rgb(0xC8, 0xF0, 0xC8), Color32::from_rgb(0x1F, 0x52, 0x30)];
-const HIGHLIGHT_PINK: [Color32; 2] = [Color32::from_rgb(0xFF, 0xD3, 0xE6), Color32::from_rgb(0x6B, 0x24, 0x45)];
-const TEXT_GREEN: [Color32; 2] = [Color32::from_rgb(0x18, 0x7A, 0x35), Color32::from_rgb(0x5C, 0xD6, 0x8A)];
-const TEXT_RED: [Color32; 2] = [Color32::from_rgb(0xC6, 0x28, 0x28), Color32::from_rgb(0xFF, 0x7A, 0x7A)];
-
-fn by_mode(pair: [Color32; 2]) -> Color32 {
-    match theme::mode() {
-        ThemeMode::Light => pair[0],
-        ThemeMode::Dark => pair[1],
-    }
-}
-
-/// The green behind a done date, a complete count or a "Start" pill.
+/// The green behind a done date, a complete count or a "Start" pill (pen `highlight/green`, behind
+/// `text-color/green`).
 pub fn success_fill() -> Color32 {
-    by_mode(HIGHLIGHT_GREEN)
+    theme::highlight_green()
 }
 
 /// Text on [`success_fill`]: the pen's green, darkened or lightened until it reaches 4.5:1 on the chip (the pen pair
 /// is 4.3:1 in light).
 pub fn success_text() -> Color32 {
-    readable_on(by_mode(TEXT_GREEN), success_fill())
+    readable_on(theme::text_color_green(), success_fill())
 }
 
-/// The pink behind an overdue date.
+/// The pink behind an overdue date (pen `highlight/pink`, behind `text-color/red`).
 pub fn overdue_fill() -> Color32 {
-    by_mode(HIGHLIGHT_PINK)
+    theme::highlight_pink()
 }
 
 /// Text on [`overdue_fill`], moved to 4.5:1 on the chip like [`success_text`].
 pub fn overdue_text() -> Color32 {
-    readable_on(by_mode(TEXT_RED), overdue_fill())
+    readable_on(theme::text_color_red(), overdue_fill())
 }
 
 fn readable_on(text: Color32, background: Color32) -> Color32 {
@@ -387,6 +354,7 @@ pub fn cover_uv(natural: Vec2, area: Vec2) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theme::ThemeMode;
 
     /// Runs `check` with the app in `mode`, then puts light mode back.
     fn in_mode(mode: ThemeMode, check: impl FnOnce()) {

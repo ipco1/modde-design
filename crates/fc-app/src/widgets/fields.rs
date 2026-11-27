@@ -1,9 +1,9 @@
 //! Field controls from the kit: `Input` (text, prefix, unit, search; default, hover, focus, disabled, mixed),
 //! `NumberInput`, `Select` (a field that opens a menu of options), `ColorChip` and `ColorField`.
 //!
-//! Every field is 24 tall on `bg/input`, with `radius/md` and a 1 px accent outline while focused. They edit the
-//! value they are given and return the egui `Response` (`changed()` when the value changed); the caller turns a
-//! change into a Command when it edits the model.
+//! Every field is 24 tall (32 in modals, [`FieldSize::Large`]) on `bg/input`, with `radius/md` and a 1 px accent
+//! outline while focused. They edit the value they are given and return the egui `Response` (`changed()` when the
+//! value changed); the caller turns a change into a Command when it edits the model.
 
 use super::{MenuRowKind, focus_ring, menu_frame, menu_row};
 use crate::icons::{self, Icon};
@@ -50,6 +50,30 @@ enum Affix<'a> {
     Search,
 }
 
+/// How tall a field is: 24 in panels and bars, 32 in modals (`Input/lg`, H-05), where its text is 13 px.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum FieldSize {
+    #[default]
+    Medium,
+    Large,
+}
+
+impl FieldSize {
+    fn height(self) -> f32 {
+        match self {
+            FieldSize::Medium => theme::FIELD_HEIGHT,
+            FieldSize::Large => theme::FIELD_HEIGHT_LG,
+        }
+    }
+
+    fn font(self) -> egui::FontId {
+        match self {
+            FieldSize::Medium => theme::regular(theme::UI_SM),
+            FieldSize::Large => theme::regular(theme::UI_MD),
+        }
+    }
+}
+
 /// A one-line text field (`Input`). Build it, then `show` it:
 ///
 /// ```ignore
@@ -64,11 +88,19 @@ pub struct Input<'a> {
     width: Option<f32>,
     is_mixed: bool,
     id_salt: Option<IdSalt>,
+    size: FieldSize,
 }
 
 impl<'a> Input<'a> {
     pub fn new(text: &'a mut String) -> Self {
-        Self { text, affix: Affix::None, hint: "", width: None, is_mixed: false, id_salt: None }
+        let size = FieldSize::Medium;
+        Self { text, affix: Affix::None, hint: "", width: None, is_mixed: false, id_salt: None, size }
+    }
+
+    /// The field's height: [`FieldSize::Large`] in modals.
+    pub fn size(mut self, size: FieldSize) -> Self {
+        self.size = size;
+        self
     }
 
     /// A search field: the magnifying glass, then the text.
@@ -115,16 +147,17 @@ impl<'a> Input<'a> {
     /// Draws the field. `changed()` is set when the text changed; `lost_focus()` when editing ended.
     pub fn show(self, ui: &mut Ui) -> Response {
         let width = self.width.unwrap_or_else(|| ui.available_width().min(FIELD_DEFAULT_WIDTH));
-        let (rect, _) = ui.allocate_exact_size(vec2(width, theme::FIELD_HEIGHT), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(vec2(width, self.size.height()), Sense::hover());
         // The frame goes under the text but depends on the text edit's focus, so its slot is taken now and
         // filled once the text edit has run.
         let frame_slot = ui.painter().add(Shape::Noop);
-        let text_rect = paint_affix(ui, rect, self.affix);
+        let font = self.size.font();
+        let text_rect = paint_affix(ui, rect, self.affix, font.clone());
         let hint = if self.is_mixed { MIXED_TEXT } else { self.hint };
         let mut edit = egui::TextEdit::singleline(self.text)
             .frame(egui::Frame::NONE)
             .margin(egui::Margin::ZERO)
-            .font(theme::regular(theme::UI_SM))
+            .font(font)
             .text_color(field_text_color(ui))
             .hint_text(egui::RichText::new(hint).color(hint_color(ui)))
             .desired_width(text_rect.width())
@@ -140,12 +173,11 @@ impl<'a> Input<'a> {
 }
 
 /// Paints the prefix, unit or search icon inside `rect`; returns the rect left for the text.
-fn paint_affix(ui: &Ui, rect: Rect, affix: Affix<'_>) -> Rect {
+fn paint_affix(ui: &Ui, rect: Rect, affix: Affix<'_>, font: egui::FontId) -> Rect {
     let palette = theme::palette();
     let affix_color = if ui.is_enabled() { palette.text_secondary } else { palette.text_tertiary };
     let inner = rect.shrink2(vec2(FIELD_PADDING_X, 0.0));
     let painter = ui.painter();
-    let font = theme::regular(theme::UI_SM);
     match affix {
         Affix::None => inner,
         Affix::Prefix(prefix) => {
@@ -227,7 +259,7 @@ pub(super) fn paint_field_fill(ui: &Ui, rect: Rect, fill: Color32) {
 }
 
 /// `bg/input` with the hover overlay on top, as one opaque colour.
-fn hovered_input(palette: &theme::Palette) -> Color32 {
+pub(super) fn hovered_input(palette: &theme::Palette) -> Color32 {
     let overlay = palette.bg_hover;
     let alpha = f32::from(overlay.a()) / 255.0;
     let unmultiplied = egui::Rgba::from(overlay).to_opaque();
@@ -654,5 +686,20 @@ mod tests {
             output.textures_delta.clear(); // no renderer in tests
         }
         assert_eq!(value, 100.0);
+    }
+
+    #[test]
+    fn a_large_field_is_32_tall_for_modals() {
+        let ctx = egui::Context::default();
+        let mut heights = (0.0, 0.0);
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            let mut text = String::new();
+            let medium = Input::new(&mut text).id_salt("medium").show(ui);
+            let large = Input::new(&mut text).size(FieldSize::Large).id_salt("large").show(ui);
+            heights = (medium.rect.height(), large.rect.height());
+        });
+        output.textures_delta.clear(); // no renderer in tests
+        assert_eq!(heights.0, theme::FIELD_HEIGHT);
+        assert!(heights.1 <= theme::FIELD_HEIGHT_LG && heights.1 > theme::FIELD_HEIGHT, "{heights:?}");
     }
 }

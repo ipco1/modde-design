@@ -2,7 +2,9 @@
 //! HEX field for a custom value and an eyedropper. Every area that picks a colour (board colour, text colour,
 //! kanban labels, ...) calls [`pick`] instead of drawing its own swatches.
 //!
-//! The widget only edits the `ColorRef` it is given; the caller turns a change into its `Command`.
+//! The widget only edits the `ColorRef` it is given; the caller turns a change into its `Command`. Swatches paint as
+//! the cards do (`theme::content_surface`): a palette colour shows its dark variant in dark mode. The HEX field shows
+//! the stored (light) value.
 
 use crate::theme;
 use crate::widgets::{self, TooltipExt};
@@ -70,7 +72,8 @@ fn swatch_row(
         ui.spacing_mut().item_spacing.x = SWATCH_GAP;
         for choice in choices {
             let (rect, response) = ui.allocate_exact_size(Vec2::splat(SWATCH_SIDE), Sense::click());
-            let fill = theme::color(choice.fill(Theme::Light, &project.colors), 1.0);
+            // Stored colours are light values; the swatch paints what a card of that colour shows in this theme.
+            let fill = theme::color(theme::content_surface(choice.fill(Theme::Light, &project.colors)), 1.0);
             ui.painter().rect_filled(rect, SWATCH_RADIUS, fill);
             ui.painter().rect_stroke(rect, SWATCH_RADIUS, Stroke::new(1.0, theme::border()), StrokeKind::Inside);
             if choice == *color {

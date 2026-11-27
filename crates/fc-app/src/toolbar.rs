@@ -22,10 +22,10 @@ use crate::canvas::{self, cards::AddEntry};
 use crate::icons::{self, Icon};
 use crate::theme;
 use crate::tool::{self, DraggedTool, Tool, ToolInfo};
-use crate::widgets::{self, IconButtonSize};
+use crate::widgets::{self, IconButtonSize, TooltipExt};
 use eframe::egui::{
     self, Align, Align2, Color32, CursorIcon, Id, Margin, Order, PopupCloseBehavior, Pos2, Rect, RectAlign, Response,
-    RichText, Sense, Stroke, Ui, Vec2, pos2, text::LayoutJob, vec2,
+    Sense, Stroke, Ui, Vec2, pos2, text::LayoutJob, vec2,
 };
 use fc_core::{BoardId, V2};
 
@@ -58,10 +58,6 @@ const TILE_LABEL_TOP: f32 = 36.0;
 const FLYOUT_PADDING: i8 = 8;
 /// The flyout's content width: one row of tiles.
 const FLYOUT_WIDTH: f32 = TILE_SIZE.x * TILE_COLUMNS as f32 + SLOT_GAP * (TILE_COLUMNS - 1) as f32;
-/// Hover time before a tooltip appears (egui's global default is 0.5 s).
-const TIP_DELAY: f64 = 0.15;
-/// After a tooltip closes, the next one within this time shows at once.
-const TIP_GRACE: f64 = 0.3;
 /// What the hint line and an armed button's tooltip say while an add entry waits for its click.
 const PLACING_HINT: &str = "Click on the board to place it. Esc cancels.";
 
@@ -303,7 +299,6 @@ fn divider(ui: &Ui, slot: Rect) {
 
 /// "More ▾" (kit `ToolButton`, flyout: yes): an icon and a caret. It shows the active tool's or the armed
 /// entry's icon, in the accent, when that tool or entry lives in the flyout.
-// ponytail: move to widgets.rs as the kit's wide flyout ToolButton (widgets::tool_button draws a corner marker).
 fn more_button(app: &mut FrankApp, ui: &Ui, button: MoreButton, armed: Option<&'static AddEntry>) {
     let MoreButton { rect, id, popup_id, bar } = button;
     let active_tool = app.tool.info();
@@ -313,29 +308,12 @@ fn more_button(app: &mut FrankApp, ui: &Ui, button: MoreButton, armed: Option<&'
     let is_open = egui::Popup::is_id_open(ui.ctx(), popup_id);
     let response = ui.interact(rect, id, Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, is_active, "More"));
-    let palette = theme::palette();
-    let (fill, color) = if is_active {
-        (palette.accent, palette.text_on_accent)
-    } else if is_open || response.is_pointer_button_down_on() {
-        (palette.bg_pressed, palette.icon_default)
-    } else if response.hovered() {
-        (palette.bg_hover, palette.icon_default)
-    } else {
-        (Color32::TRANSPARENT, palette.icon_default)
-    };
-    ui.painter().rect_filled(rect, theme::RADIUS_MD, fill);
-    widgets::focus_ring(ui, &response, rect, theme::RADIUS_MD);
     let icon = match (armed_in_flyout, is_tool_in_flyout) {
         (Some(entry), _) => entry.icon,
         (None, true) => active_tool.icon,
         (None, false) => Icon::DotsThree,
     };
-    let icon_center = pos2(rect.left() + theme::TOOL_BUTTON_SIZE / 2.0, rect.center().y);
-    icons::paint(ui.painter(), Rect::from_center_size(icon_center, Vec2::splat(theme::ICON_SIZE_LG)), icon, color);
-    // The kit's caret: a filled 6 × 3 triangle pointing down.
-    let caret = pos2(rect.right() - 10.0, rect.center().y);
-    let points = vec![caret + vec2(-3.0, -1.5), caret + vec2(3.0, -1.5), caret + vec2(0.0, 1.5)];
-    ui.painter().add(egui::Shape::convex_polygon(points, color, Stroke::NONE));
+    widgets::paint_flyout_tool_button(ui, rect, &response, icon, is_active, is_open);
 
     match (armed_in_flyout, is_tool_in_flyout) {
         (Some(entry), _) => tooltip(&response, popup_id, &short_label(entry.label), None, Some(PLACING_HINT)),
@@ -650,80 +628,13 @@ fn hint_line(app: &FrankApp, ctx: &egui::Context, canvas: Rect, toolbar: Rect) {
 // Tooltips
 // ---------------------------------------------------------------------------------------------------------------
 
-#[derive(Clone, Copy)]
-struct TipState {
-    widget: Id,
-    since: f64,
-    /// Last time this widget was seen hovered (detects leaving and coming back to the same button).
-    seen_at: f64,
-    shown_at: f64,
-}
-
-/// Quick tooltip above `response` (kit `Tooltip`, `bg/tooltip` in both themes): title, optional shortcut, optional
-/// hint. Shows after `TIP_DELAY`, or at once when another toolbar tooltip was just open. Hidden while the popup
-/// `more_id` is open or a button is held.
+/// The kit tooltip above a toolbar button: title, optional shortcut, optional hint. Hidden while the popup
+/// `more_id` (the More flyout) is open, so it doesn't cover the flyout.
 fn tooltip(response: &Response, more_id: Id, title: &str, key: Option<&str>, hint: Option<&str>) {
-    let ctx = &response.ctx;
-    let (now, is_down) = ctx.input(|i| (i.time, i.pointer.any_down()));
-    if !response.hovered() || is_down || egui::Popup::is_id_open(ctx, more_id) {
+    if egui::Popup::is_id_open(&response.ctx, more_id) {
         return;
     }
-    let state_id = Id::unique("fc-toolbar-tip");
-    let mut state = ctx.data(|d| d.get_temp::<TipState>(state_id)).unwrap_or(TipState {
-        widget: Id::NULL,
-        since: now,
-        seen_at: f64::NEG_INFINITY,
-        shown_at: f64::NEG_INFINITY,
-    });
-    if state.widget != response.id || now - state.seen_at > 0.1 {
-        let was_recent = now - state.shown_at < TIP_GRACE;
-        state.widget = response.id;
-        state.since = if was_recent { now - TIP_DELAY } else { now };
-    }
-    state.seen_at = now;
-    let waited = now - state.since;
-    if waited < TIP_DELAY {
-        ctx.request_repaint_after_secs((TIP_DELAY - waited) as f32);
-    } else {
-        state.shown_at = now;
-        show_tip(response, title, key, hint);
-    }
-    ctx.data_mut(|d| d.insert_temp(state_id, state));
-}
-
-fn show_tip(response: &Response, title: &str, key: Option<&str>, hint: Option<&str>) {
-    // The tooltip fill is dark in both themes, so its text is the white of text on the accent.
-    let text = theme::palette().text_on_accent;
-    let quiet = text.gamma_multiply(0.7);
-    let frame = egui::Frame::new()
-        .fill(theme::bg_tooltip())
-        .corner_radius(theme::RADIUS_MD)
-        .inner_margin(Margin::symmetric(8, 4))
-        .shadow(theme::shadow_sm());
-    egui::Popup::from_response(response)
-        .id(response.id.with("tip"))
-        .kind(egui::PopupKind::Tooltip)
-        .align(RectAlign::TOP)
-        .align_alternatives(&[RectAlign::TOP_START, RectAlign::TOP_END])
-        .gap(BAR_PADDING + ISLAND_GAP)
-        .sense(Sense::hover())
-        .frame(frame)
-        .show(|ui| {
-            ui.set_max_width(240.0);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                let title = RichText::new(title).font(theme::medium(theme::UI_SM)).color(text);
-                ui.add(egui::Label::new(title).selectable(false));
-                if let Some(key) = key {
-                    let key = RichText::new(key).font(theme::regular(theme::UI_SM)).color(quiet);
-                    ui.add(egui::Label::new(key).selectable(false));
-                }
-            });
-            if let Some(hint) = hint {
-                let hint = RichText::new(hint).font(theme::regular(theme::UI_SM)).color(quiet);
-                ui.add(egui::Label::new(hint).selectable(false).wrap());
-            }
-        });
+    response.clone().tooltip_with_hint(title, key.unwrap_or(""), hint.unwrap_or(""));
 }
 
 #[cfg(test)]

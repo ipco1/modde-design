@@ -187,7 +187,7 @@ fn small_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
 /// A number field sized for a property row.
 fn number_field(ui: &mut egui::Ui, field: egui::DragValue<'_>) -> egui::Response {
     let width = NUMBER_FIELD_WIDTH.min(ui.available_width());
-    ui.add_sized([width, theme::FIELD_HEIGHT], field)
+    widgets::drag_value(ui, field, width)
 }
 
 /// Secondary text for hints inside a section.

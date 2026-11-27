@@ -13,7 +13,6 @@ use crate::canvas::arrange_menu::{
 use crate::canvas::{self, image_menu, menu};
 use crate::clipboard;
 use crate::icons::Icon;
-use crate::theme;
 use crate::widgets::{self, IconButtonSize};
 use eframe::egui;
 use fc_core::arrange::ArrangeCommand;
@@ -143,13 +142,13 @@ fn layout_rows(ui: &mut egui::Ui, targets: &Targets, board: fc_core::BoardId, co
     widgets::property_row(ui, "Spacing", |ui| {
         let field = egui::DragValue::new(&mut spacing).range(0.0..=MAX_SPACING).speed(1.0).suffix(" px");
         let width = NUMBER_FIELD_WIDTH.min(ui.available_width());
-        if ui.add_sized([width, theme::FIELD_HEIGHT], field).changed() {
+        if widgets::drag_value(ui, field, width).changed() {
             settings.spacing = Some(spacing);
         }
     });
     widgets::property_row(ui, "Columns", |ui| {
         let width = NUMBER_FIELD_WIDTH.min(ui.available_width());
-        let field = ui.add_sized([width, theme::FIELD_HEIGHT], arrange_menu::columns_field(&mut columns));
+        let field = widgets::drag_value(ui, arrange_menu::columns_field(&mut columns), width);
         if field.on_hover_text("Columns for Grid and Masonry; 0 is Auto").changed() {
             settings.columns = if columns == 0 { None } else { Some(columns) };
         }

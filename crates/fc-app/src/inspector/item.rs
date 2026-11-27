@@ -198,9 +198,8 @@ fn color_row(ui: &mut egui::Ui, label: &str, color: Rgba) -> Option<Rgba> {
     widgets::property_row(ui, label, |ui| {
         let [red, green, blue, alpha] = color.0;
         let chip = egui::Color32::from_rgba_unmultiplied(red, green, blue, alpha);
-        let percent = u32::from(alpha) * 100 / 255;
-        let text = format!("{}  {percent}%", hex(color));
-        let field = color_field(ui, chip, &text, ui.available_width());
+        let percent = u8::try_from(u32::from(alpha) * 100 / 255).unwrap_or(100);
+        let field = color_field(ui, chip, &hex(color), Some(percent), ui.available_width());
         let picked = popover(&field, |ui| {
             let mut edited = chip;
             let alpha = egui::color_picker::Alpha::OnlyBlend;
@@ -213,7 +212,7 @@ fn color_row(ui: &mut egui::Ui, label: &str, color: Rgba) -> Option<Rgba> {
 /// A number field sized for a property row.
 fn number_field(ui: &mut egui::Ui, field: egui::DragValue<'_>) -> egui::Response {
     let width = NUMBER_FIELD_WIDTH.min(ui.available_width());
-    ui.add_sized([width, theme::FIELD_HEIGHT], field)
+    widgets::drag_value(ui, field, width)
 }
 
 /// Width and height (when the card allows it), then each animatable property with its keyframe toggle.

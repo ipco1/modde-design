@@ -7,13 +7,12 @@ use crate::icons::{self, Icon};
 use crate::theme::{self, ThemeMode};
 use crate::widgets::{self, AvatarPerson, ButtonKind, ButtonSize, IconButtonSize, TooltipExt};
 use eframe::egui::{self, Align, Align2, Layout, Rect, Sense, Ui, UiBuilder, Vec2, pos2, vec2};
-use fc_core::color::palette::{PALETTE, PaletteGroup};
 use fc_core::ids::PersonId;
+use fc_core::project_info::Person;
 
 const BAR_PADDING_X: f32 = 16.0;
-/// The app mark (pen `Brand/mark`) and the diamond inside it.
+/// The app mark (pen `Brand/mark`).
 const LOGO_SIZE: f32 = 24.0;
-const LOGO_GLYPH_SIZE: f32 = 14.0;
 const LOGO_NAME_GAP: f32 = 8.0;
 // ponytail: the pen says "Nombre de la app"; the name is the project's working title.
 const APP_NAME: &str = "Frankencanvas";
@@ -59,7 +58,7 @@ fn brand(ui: &mut Ui, inner: Rect, actions: &mut Vec<Action>) -> f32 {
     let rect = Rect::from_min_size(pos2(inner.left(), inner.center().y - LOGO_SIZE / 2.0), vec2(width, LOGO_SIZE));
     let response = ui.allocate_rect(rect, Sense::click()).tooltip("Back to the board (Esc)");
     let logo = Rect::from_min_size(rect.min, Vec2::splat(LOGO_SIZE));
-    paint_logo(ui.painter(), logo);
+    widgets::paint_logo(ui.painter(), logo);
     let name_pos = pos2(logo.right() + LOGO_NAME_GAP, rect.center().y - name.size().y / 2.0);
     ui.painter().galley(name_pos, name, theme::text_primary());
     widgets::focus_ring(ui, &response, rect, theme::RADIUS_SM);
@@ -67,14 +66,6 @@ fn brand(ui: &mut Ui, inner: Rect, actions: &mut Vec<Action>) -> f32 {
         actions.push(Action::Close);
     }
     rect.right()
-}
-
-/// The app mark (pen `Brand/mark`): a dark rounded square with a diamond, inverted in dark mode.
-// ponytail: the same mark the board screen's top bar draws; share one painter once the brand pass lands.
-fn paint_logo(painter: &egui::Painter, rect: Rect) {
-    painter.rect_filled(rect, theme::RADIUS_SM, theme::text_primary());
-    let glyph = Rect::from_center_size(rect.center(), Vec2::splat(LOGO_GLYPH_SIZE));
-    icons::paint(painter, glyph, Icon::Diamond, theme::bg_panel());
 }
 
 /// "Search projects (Ctrl+K)": looks like a search field and opens the search box over it. The box reads the
@@ -141,25 +132,14 @@ fn notifications(ui: &mut Ui) {
 /// The local person's avatar. There are no accounts yet, so it only says who "you" are on this computer.
 fn user_avatar(app: &FrankApp, ui: &mut Ui) {
     let name = app.ws.people.iter().find(|person| person.id == PersonId::LOCAL).map_or("Me", |person| &person.name);
-    let person = AvatarPerson { initials: initials(name), color: local_person_color() };
+    let person = person_avatar(&app.ws.people, PersonId::LOCAL, name);
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(AVATAR_DIAMETER), Sense::hover());
     widgets::paint_avatar(ui.painter(), rect.center(), AVATAR_DIAMETER, &person);
     response.tooltip(&format!("{name}, on this computer. Accounts are coming soon"));
 }
 
-/// "Sebastian Castro" → "SC", "Me" → "M", "" → "?".
-pub(super) fn initials(name: &str) -> String {
-    let letters: String = name.split_whitespace().take(2).filter_map(|word| word.chars().next()).collect();
-    if letters.is_empty() { "?".to_owned() } else { letters.to_uppercase() }
-}
-
-/// The local person's colour: the first solid of the palette, in its dark variant so white initials read on it
-/// (the board screen's avatar stack gives the first person the same one).
-// ponytail: a copy of the top bar's `person_color` for the first person; share one helper once people get a colour
-// of their own (DR10).
-pub(super) fn local_person_color() -> egui::Color32 {
-    match PALETTE.iter().find(|entry| entry.group == PaletteGroup::Solid) {
-        Some(entry) => theme::color(entry.dark, 1.0),
-        None => theme::border_strong(),
-    }
+/// The avatar of `person` (shown as `name`): their initials on the colour the board's top bar gives them.
+pub(super) fn person_avatar(people: &[Person], person: PersonId, name: &str) -> AvatarPerson {
+    let position = people.iter().position(|known| known.id == person).unwrap_or(0);
+    AvatarPerson { initials: widgets::initials(name), color: widgets::person_color(position) }
 }

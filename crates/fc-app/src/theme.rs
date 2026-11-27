@@ -71,6 +71,14 @@ pub struct Palette {
     pub bg_banner_warning: Color32,
     /// The banner's warning icon (pen `text-color/orange`).
     pub icon_banner_warning: Color32,
+    /// Idle fill of a secondary button (`Button/secondary`): white in light; in dark a faint lift, so the button
+    /// keeps its shape on `bg/elevated` (a modal) as well as on `bg/panel`. Not a pen variable.
+    pub bg_button_secondary: Color32,
+    /// Content tints and their text (pen `highlight/*`, `text-color/*`): state chips on cards (done, overdue).
+    pub highlight_green: Color32,
+    pub highlight_pink: Color32,
+    pub text_color_green: Color32,
+    pub text_color_red: Color32,
     pub accent: Color32,
     pub accent_hover: Color32,
     pub accent_pressed: Color32,
@@ -126,6 +134,11 @@ pub const LIGHT: Palette = Palette {
     bg_tooltip_action: rgba(0xFFFFFF1F),
     bg_banner_warning: rgb(0xFFE98A),
     icon_banner_warning: rgb(0xB35600),
+    bg_button_secondary: rgb(0xFFFFFF),
+    highlight_green: rgb(0xC8F0C8),
+    highlight_pink: rgb(0xFFD3E6),
+    text_color_green: rgb(0x187A35),
+    text_color_red: rgb(0xC62828),
     accent: rgb(0x0070D6),
     accent_hover: rgb(0x005FB8),
     accent_pressed: rgb(0x00519E),
@@ -170,6 +183,12 @@ pub const DARK: Palette = Palette {
     bg_tooltip_action: rgba(0xFFFFFF1F),
     bg_banner_warning: rgb(0x6B5A12),
     icon_banner_warning: rgb(0xFFA552),
+    // ponytail: the pen has no dark secondary fill; a 4 % white lift reads on both dark surfaces.
+    bg_button_secondary: rgba(0xFFFFFF0A),
+    highlight_green: rgb(0x1F5230),
+    highlight_pink: rgb(0x6B2445),
+    text_color_green: rgb(0x5CD68A),
+    text_color_red: rgb(0xFF7A7A),
     accent: rgb(0x0070D6),
     accent_hover: rgb(0x0075D9),
     accent_pressed: rgb(0x0062B8),
@@ -265,6 +284,11 @@ tokens!(
     bg_tooltip_action,
     bg_banner_warning,
     icon_banner_warning,
+    bg_button_secondary,
+    highlight_green,
+    highlight_pink,
+    text_color_green,
+    text_color_red,
     /// The one accent: selection, primary action, focus.
     accent,
     accent_hover,
@@ -297,6 +321,8 @@ pub const ICON_SIZE_LG: f32 = 20.0;
 pub const ICON_BUTTON_SIZE: f32 = 24.0;
 pub const TOOL_BUTTON_SIZE: f32 = 32.0;
 pub const FIELD_HEIGHT: f32 = 24.0;
+/// Fields in modals (`Input/lg`, H-05).
+pub const FIELD_HEIGHT_LG: f32 = 32.0;
 pub const LAYER_ROW_HEIGHT: f32 = 28.0;
 pub const TOPBAR_HEIGHT: f32 = 44.0;
 pub const PANEL_LEFT_WIDTH: f32 = 240.0;
@@ -403,8 +429,9 @@ fn widget(fill: Color32, weak: Color32, border: Stroke, fg: Color32) -> egui::st
 /// egui's default widgets dressed as the kit (`03 · Componentes base`), so a plain `ui.button`, `TextEdit`,
 /// `ComboBox`, `checkbox`, `Slider` or menu already looks like the pen:
 ///
-/// - `ui.button` is `Button/secondary`: transparent with a `border/default` hairline, `bg/hover` on hover and
-///   `bg/pressed` while pressed. Inside menus egui drops the hairline, which makes it a `MenuItem`.
+/// - `ui.button` is `Button/secondary`: `bg_button_secondary` with a `border/default` hairline, `bg/hover` on hover
+///   and `bg/pressed` while pressed. `DragValue`s are buttons too; `widgets::drag_value` gives them the input fill.
+///   Inside menus egui drops the hairline, which makes it a `MenuItem`.
 /// - Text fields are `Input`: `bg/input`, no border, a 1 px accent outline while focused.
 /// - Selected `selectable_label`s are `accent/subtle` with `accent/text`, as a selected `TreeRow`.
 /// - Windows are `Modal` (`radius/xl`, `shadow/lg`); menus and popups `radius/md` with `shadow/sm`.
@@ -421,7 +448,7 @@ fn visuals(palette: &Palette, mode: ThemeMode) -> egui::Visuals {
 
     // Labels and separators.
     visuals.widgets.noninteractive = widget(palette.bg_panel, palette.bg_panel, hairline, text);
-    visuals.widgets.inactive = widget(palette.bg_input, Color32::TRANSPARENT, hairline, text);
+    visuals.widgets.inactive = widget(palette.bg_input, palette.bg_button_secondary, hairline, text);
     visuals.widgets.hovered = widget(palette.bg_pressed, palette.bg_hover, hairline, text);
     visuals.widgets.active = widget(palette.bg_pressed, palette.bg_pressed, hairline, text);
     // An open combo box (`Select/open`): the input fill with an accent outline.
@@ -561,6 +588,25 @@ pub fn island_frame() -> egui::Frame {
         .shadow(shadow_md())
         .inner_margin(Margin::same(8))
         .outer_margin(Margin::same(8))
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Content colours
+// ---------------------------------------------------------------------------------------------------------------
+
+/// What a stored content colour (a note's, a wall's, a swatch's; stored as its light value) paints as in the active
+/// mode: a palette colour's dark variant in dark mode (white notes become `bg/panel`), anything else as stored.
+/// Alpha is kept, so a transparent note stays transparent. Cards and the colour picker both paint through it.
+pub fn content_surface(fill: Rgba) -> Rgba {
+    if mode() == ThemeMode::Light || fill.0[3] == 0 {
+        return fill;
+    }
+    let [red, green, blue, alpha] = fill.0;
+    let opaque = Rgba::rgb(red, green, blue);
+    match fc_core::color::palette::PALETTE.iter().find(|entry| entry.light == opaque) {
+        Some(entry) => Rgba([entry.dark.0[0], entry.dark.0[1], entry.dark.0[2], alpha]),
+        None => fill,
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------

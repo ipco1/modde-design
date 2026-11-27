@@ -398,11 +398,11 @@ fn type_and_scope_row(ui: &mut egui::Ui, panel: &mut Panel, context: &Context<'_
     ui.horizontal(|ui| {
         let mut tab = TypeTab::of(&panel.args.kinds);
         let segments = [
-            Segment { value: TypeTab::All, content: SegmentContent::Text("All") },
-            Segment { value: TypeTab::Notes, content: SegmentContent::Text("Notes") },
-            Segment { value: TypeTab::Images, content: SegmentContent::Text("Images") },
-            Segment { value: TypeTab::Colours, content: SegmentContent::Text("Colours") },
-            Segment { value: TypeTab::Tasks, content: SegmentContent::Text("Tasks") },
+            Segment::new(TypeTab::All, SegmentContent::Text("All")),
+            Segment::new(TypeTab::Notes, SegmentContent::Text("Notes")),
+            Segment::new(TypeTab::Images, SegmentContent::Text("Images")),
+            Segment::new(TypeTab::Colours, SegmentContent::Text("Colours")),
+            Segment::new(TypeTab::Tasks, SegmentContent::Text("Tasks")),
         ];
         if widgets::segmented(ui, &mut tab, &segments).changed() {
             panel.args.kinds = tab.kinds().iter().map(|kind| (*kind).to_owned()).collect();

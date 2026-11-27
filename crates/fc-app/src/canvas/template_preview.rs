@@ -3,7 +3,7 @@
 //! confirms, so the model, undo and autosave never see it.
 
 use super::cards::{self, CardPaint, CardView};
-use super::paint::{Fonts, Geo, SKELETON};
+use super::paint::{Fonts, Geo};
 use crate::app::FrankApp;
 use eframe::egui::{Painter, Rect};
 use fc_core::{Aabb, Id};
@@ -45,7 +45,6 @@ pub fn paint(app: &mut FrankApp, painter: &Painter, rect: Rect) {
         wall_counts: &wall_counts,
         selection: &no_selection,
         hovered: None,
-        skeleton: SKELETON,
         is_loading: false,
         fetching: &fetching,
         commands: Vec::new(),
@@ -63,7 +62,7 @@ pub fn paint(app: &mut FrankApp, painter: &Painter, rect: Rect) {
         let _ = cards::card(&item.kind).paint(&mut paint, &view);
     }
     if paint.is_loading {
-        painter.ctx().request_repaint();
+        painter.ctx().request_repaint_after(super::items::LOADING_POLL);
     }
 }
 

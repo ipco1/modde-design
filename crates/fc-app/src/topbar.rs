@@ -18,12 +18,13 @@ use crate::breadcrumb;
 use crate::icons::{self, Icon};
 use crate::shortcuts::{Binding, Keys, Scope, command};
 use crate::theme::{self, ThemeMode};
-use crate::widgets::{self, AvatarPerson, ButtonKind, ButtonSize, IconButtonSize, MenuRowKind};
+use crate::widgets::{
+    self, AvatarPerson, ButtonKind, ButtonSize, IconButtonSize, MenuRowKind, Segment, SegmentContent, SegmentedKind,
+};
 use eframe::egui::{
     self, Align, Align2, Color32, Id, Key, Layout, Popup, Rect, Response, Sense, Stroke, Ui, UiBuilder, Vec2, pos2,
     vec2,
 };
-use fc_core::color::palette::{PALETTE, PaletteGroup};
 use fc_core::project_info::Person;
 use std::sync::Mutex;
 
@@ -41,18 +42,11 @@ const GROUP_GAP: f32 = 8.0;
 const COMPACT_BAR_WIDTH: f32 = 1100.0;
 /// The app logo: a 20 px rounded square with the glyph inside.
 const LOGO_SIZE: f32 = 20.0;
-const LOGO_GLYPH_SIZE: f32 = 12.0;
 const CARET_SIZE: f32 = 12.0;
 /// The logo menu button: 4 px, logo, 4 px, caret, 4 px.
 const LOGO_BUTTON_WIDTH: f32 = 44.0;
 /// Height of the bar's controls that aren't icon buttons (logo menu, mode switcher, zoom menu).
 const CONTROL_HEIGHT: f32 = 32.0;
-/// Mode switcher (`ModeSwitcher`): a 28 px track with 24 px segments.
-const MODE_TRACK_HEIGHT: f32 = 28.0;
-const MODE_TRACK_PADDING: f32 = 2.0;
-const MODE_SEGMENT_PADDING_X: f32 = 8.0;
-const MODE_ICON_GAP: f32 = 6.0;
-const MODE_BADGE_GAP: f32 = 6.0;
 const AVATAR_DIAMETER: f32 = 24.0;
 /// Avatars before the "+N" (one in a compact bar, as in E-05).
 const AVATARS_SHOWN: usize = 3;
@@ -280,7 +274,7 @@ fn logo_menu(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
         widgets::focus_ring(ui, &response, rect, theme::RADIUS_MD);
         let logo_center = pos2(rect.left() + 4.0 + LOGO_SIZE / 2.0, rect.center().y);
         let logo = Rect::from_center_size(logo_center, Vec2::splat(LOGO_SIZE));
-        paint_logo(painter, logo);
+        widgets::paint_logo(painter, logo);
         let caret_center = pos2(logo.right() + 4.0 + CARET_SIZE / 2.0, rect.center().y);
         let caret = Rect::from_center_size(caret_center, Vec2::splat(CARET_SIZE));
         icons::paint(painter, caret, Icon::CaretDown, palette.icon_secondary);
@@ -315,114 +309,26 @@ fn logo_menu(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
     });
 }
 
-/// The app logo (pen `Brand/mark`): a dark rounded square with a diamond, inverted in dark mode.
-// ponytail: the pen's mark (a diamond in a square), drawn from tokens; a real logo comes with the brand pass.
-fn paint_logo(painter: &egui::Painter, rect: Rect) {
-    painter.rect_filled(rect, theme::RADIUS_SM, theme::text_primary());
-    let glyph = Rect::from_center_size(rect.center(), Vec2::splat(LOGO_GLYPH_SIZE));
-    icons::paint(painter, glyph, Icon::Diamond, theme::bg_panel());
-}
-
-/// The mode switcher (`ModeSwitcher`). Only `active` is clickable today, so the widget returns nothing.
-// ponytail: move to widgets.rs as the kit's `SegmentedControl` once it lands there.
+/// The mode switcher (`ModeSwitcher`). Only Draft works today, so the widget returns nothing; Design and Motion
+/// show a "Soon" badge and say why in their tooltip. Compact (E-05), the modes are icons named by their tooltip.
 fn mode_switcher(ui: &mut Ui, active: Mode, is_compact: bool) {
-    let segments: Vec<(Rect, &ModeInfo)> = {
-        let mut x = MODE_TRACK_PADDING;
-        MODES
-            .iter()
-            .map(|info| {
-                let width = segment_width(ui, info, is_compact);
-                let segment = Rect::from_min_size(pos2(x, MODE_TRACK_PADDING), vec2(width, theme::FIELD_HEIGHT));
-                x += width;
-                (segment, info)
-            })
-            .collect()
-    };
-    let track_width = segments.last().map_or(0.0, |(segment, _)| segment.right()) + MODE_TRACK_PADDING;
-    let (track, _) = ui.allocate_exact_size(vec2(track_width, MODE_TRACK_HEIGHT), Sense::hover());
-    let palette = theme::palette();
-    ui.painter().rect_filled(track, theme::RADIUS_MD, palette.bg_input);
-    for (segment, info) in segments {
-        let rect = segment.translate(track.min.to_vec2());
-        let is_active = info.mode == active;
-        let sense = if info.unavailable.is_none() { Sense::click() } else { Sense::hover() };
-        let response = ui.interact(rect, ui.scope_id().with(("fc-mode", info.label)), sense);
-        paint_segment(ui, rect, &response, info, is_active, is_compact);
-        match info.unavailable {
-            Some(reason) => {
-                response.on_hover_text(reason);
+    let segments: Vec<Segment<'_, Mode>> = MODES
+        .iter()
+        .map(|info| {
+            let content = if is_compact {
+                SegmentContent::Icon(info.icon, info.label)
+            } else {
+                SegmentContent::IconText(info.icon, info.label)
+            };
+            let segment = Segment::new(info.mode, content);
+            match info.unavailable {
+                Some(reason) => segment.unavailable(reason),
+                None => segment,
             }
-            None if is_compact => {
-                response.on_hover_text(info.label);
-            }
-            None => {}
-        }
-    }
-}
-
-fn segment_width(ui: &Ui, info: &ModeInfo, is_compact: bool) -> f32 {
-    if is_compact {
-        return theme::FIELD_HEIGHT;
-    }
-    let label = ui.painter().layout_no_wrap(info.label.to_owned(), theme::medium(theme::UI_MD), Color32::PLACEHOLDER);
-    let mut width = MODE_SEGMENT_PADDING_X * 2.0 + theme::ICON_SIZE + MODE_ICON_GAP + label.size().x;
-    if info.unavailable.is_some() {
-        width += MODE_BADGE_GAP + soon_badge_width(ui);
-    }
-    width
-}
-
-fn paint_segment(ui: &Ui, rect: Rect, response: &Response, info: &ModeInfo, is_active: bool, is_compact: bool) {
-    let palette = theme::palette();
-    let painter = ui.painter();
-    let is_available = info.unavailable.is_none();
-    if is_active {
-        painter.add(theme::shadow_sm().as_shape(rect, theme::RADIUS_SM));
-        painter.rect_filled(rect, theme::RADIUS_SM, palette.bg_elevated);
-    } else if is_available && response.hovered() {
-        painter.rect_filled(rect, theme::RADIUS_SM, palette.bg_hover);
-    }
-    let (icon_color, text_color) = match (is_active, is_available) {
-        (true, _) => (palette.accent, palette.text_primary),
-        (false, true) => (palette.icon_default, palette.text_secondary),
-        // Disabled controls may use the tertiary colours; the "Soon" badge carries the readable text.
-        (false, false) => (palette.icon_disabled, palette.text_tertiary),
-    };
-    if is_compact {
-        let icon_rect = Rect::from_center_size(rect.center(), Vec2::splat(theme::ICON_SIZE));
-        icons::paint(painter, icon_rect, info.icon, icon_color);
-        return;
-    }
-    let mut x = rect.left() + MODE_SEGMENT_PADDING_X;
-    let icon_min = pos2(x, rect.center().y - theme::ICON_SIZE / 2.0);
-    let icon_rect = Rect::from_min_size(icon_min, Vec2::splat(theme::ICON_SIZE));
-    icons::paint(painter, icon_rect, info.icon, icon_color);
-    x = icon_rect.right() + MODE_ICON_GAP;
-    let label = painter.layout_no_wrap(info.label.to_owned(), theme::medium(theme::UI_MD), text_color);
-    let label_width = label.size().x;
-    painter.galley(pos2(x, rect.center().y - label.size().y / 2.0), label, text_color);
-    if !is_available {
-        let badge_left = x + label_width + MODE_BADGE_GAP;
-        paint_soon_badge(ui, pos2(badge_left, rect.center().y));
-    }
-}
-
-/// Width of the kit's "Soon" badge (`Badge/soon`), measured the way `widgets::badge` lays it out.
-fn soon_badge_width(ui: &Ui) -> f32 {
-    let galley = ui.painter().layout_no_wrap("Soon".to_owned(), theme::medium(theme::UI_XS), Color32::PLACEHOLDER);
-    galley.size().x + 12.0
-}
-
-/// Paints the "Soon" badge with its left edge at `left_center`, inside a segment that owns the hover.
-// ponytail: a painted copy of `widgets::badge(BadgeKind::Soon)`, which allocates its own space; ask the kit for a
-// `paint_badge(painter, rect, kind, text)` and use it here.
-fn paint_soon_badge(ui: &Ui, left_center: egui::Pos2) {
-    let palette = theme::palette();
-    let width = soon_badge_width(ui);
-    let rect = Rect::from_min_size(pos2(left_center.x, left_center.y - 8.0), vec2(width, 16.0));
-    ui.painter().rect_filled(rect, 8.0, palette.bg_pressed);
-    let font = theme::medium(theme::UI_XS);
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, "Soon", font, palette.text_secondary);
+        })
+        .collect();
+    let mut current = active;
+    widgets::segmented_as(ui, SegmentedKind::ModeSwitcher, &mut current, &segments);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -571,29 +477,10 @@ fn people(app: &FrankApp, ui: &mut Ui, max_shown: usize) {
     });
 }
 
-/// A person's avatar: up to two initials on a colour picked by their place in the people list.
+/// A person's avatar: up to two initials on the colour of their place in the people list.
 fn avatar_of(people: &[Person], person: &Person) -> AvatarPerson {
-    AvatarPerson { initials: initials(&person.name), color: person_color(people, person) }
-}
-
-/// "Sebastian Castro" → "SC", "ana" → "A", "" → "?".
-fn initials(name: &str) -> String {
-    let letters: String = name.split_whitespace().take(2).filter_map(|word| word.chars().next()).collect();
-    if letters.is_empty() { "?".to_owned() } else { letters.to_uppercase() }
-}
-
-/// A person's colour, the solid palette colour at their place in the list (as the to-do chips pick it), in its
-/// dark variant so the white initials keep their contrast.
-// ponytail: the to-do chips' `person_fill` picks the light variant; share one helper once people get a colour of
-// their own (DR10).
-fn person_color(people: &[Person], person: &Person) -> Color32 {
     let position = people.iter().position(|known| known.id == person.id).unwrap_or(0);
-    let mut solids = PALETTE.iter().filter(|entry| entry.group == PaletteGroup::Solid);
-    let count = solids.clone().count().max(1);
-    match solids.nth(position % count) {
-        Some(entry) => theme::color(entry.dark, 1.0),
-        None => theme::border_strong(),
-    }
+    AvatarPerson { initials: widgets::initials(&person.name), color: widgets::person_color(position) }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -674,7 +561,6 @@ fn zoom_by(app: &mut FrankApp, factor: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fc_core::ids::PersonId;
 
     fn app(name: &str) -> FrankApp {
         let dir = std::env::temp_dir().join(format!("fc-topbar-{name}-{}", std::process::id()));
@@ -722,23 +608,6 @@ mod tests {
         set_hidden(&mut state, &mut app, false);
         assert!(app.show_inspector);
         assert!(!app.show_projects);
-    }
-
-    #[test]
-    fn initials_are_the_first_letters_of_two_words() {
-        assert_eq!(initials("Sebastian Castro Vega"), "SC");
-        assert_eq!(initials("ana"), "A");
-        assert_eq!(initials("  "), "?");
-    }
-
-    #[test]
-    fn a_person_keeps_one_colour_and_neighbours_differ() {
-        let people = vec![
-            Person { id: PersonId::LOCAL, name: "Me".into() },
-            Person { id: PersonId(7), name: "Ana".into() },
-        ];
-        assert_eq!(person_color(&people, &people[0]), person_color(&people, &people[0]));
-        assert_ne!(person_color(&people, &people[0]), person_color(&people, &people[1]));
     }
 
     #[test]

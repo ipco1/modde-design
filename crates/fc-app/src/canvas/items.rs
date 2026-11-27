@@ -2,7 +2,7 @@
 //! sizes the cards asked for (notes that grow, labels that hug their text, media that take the file's aspect).
 
 use super::cards::{self, CardPaint, CardView, is_wall_item};
-use super::paint::{Fonts, Geo, SKELETON, SKELETON_HI, START_BG, lerp_color};
+use super::paint::{self, Fonts, Geo};
 use super::{camera::Camera, emit};
 use crate::app::FrankApp;
 use crate::theme;
@@ -12,8 +12,9 @@ use std::collections::{HashMap, HashSet};
 
 /// Items whose screen box is this close to the canvas are still painted, so shadows and outlines don't pop in.
 const CULL_MARGIN: f32 = 40.0;
-/// One skeleton pulse takes this long.
-const SKELETON_PULSE_SECS: f64 = 1.6;
+/// While a card is loading, the board checks back this often. Workers wake the UI when they finish; this only
+/// catches a loader that doesn't, and nothing moves meanwhile (skeletons are flat).
+pub(super) const LOADING_POLL: std::time::Duration = std::time::Duration::from_millis(250);
 /// The "Start" pill of a story is hidden below this zoom.
 const START_PILL_MIN_ZOOM: f32 = 0.3;
 
@@ -24,9 +25,6 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
     let story_start = if app.doc.links.is_empty() { None } else { app.doc.story_start() };
     let editing = app.canvas.editing;
     let fonts = Fonts::new(painter);
-    // ponytail: egui has no OS "reduce motion" query; animation_time == 0 is the closest switch we have.
-    let prefers_reduced_motion = ui.style().animation_time <= 0.0;
-    let phase = skeleton_phase(painter.ctx().input(|i| i.time), prefers_reduced_motion);
     // The board index has the draw order and the items near the view; it is stale only if a command changed the
     // board since `view::refresh_index` this frame, and then everything is worked out here instead.
     let index = &app.canvas.view.index;
@@ -53,7 +51,6 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
         wall_counts,
         selection: &app.sel.items,
         hovered,
-        skeleton: lerp_color(SKELETON, SKELETON_HI, phase),
         is_loading: false,
         fetching: &app.web.fetching,
         commands: Vec::new(),
@@ -80,8 +77,8 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
         paint_story_marks(&paint, &view, &marks);
     }
 
-    if paint.is_loading && !prefers_reduced_motion {
-        painter.ctx().request_repaint();
+    if paint.is_loading {
+        painter.ctx().request_repaint_after(LOADING_POLL);
     }
     let control_commands = std::mem::take(&mut paint.commands);
     for cmd in control_commands {
@@ -108,15 +105,6 @@ fn is_on_screen(cam: &Camera, rect: Rect, transform: &Transform) -> bool {
     let bounds = transform.aabb();
     let screen_bounds = Rect::from_min_max(cam.to_screen(rect, bounds.min), cam.to_screen(rect, bounds.max));
     screen_bounds.expand(CULL_MARGIN).intersects(rect)
-}
-
-/// Skeleton shimmer in 0..=1, one pulse every `SKELETON_PULSE_SECS`. Flat under reduced motion.
-fn skeleton_phase(time_secs: f64, prefers_reduced_motion: bool) -> f32 {
-    if prefers_reduced_motion {
-        return 0.0;
-    }
-    let wave = (time_secs * std::f64::consts::TAU / SKELETON_PULSE_SECS).sin() as f32;
-    (wave + 1.0) * 0.5
 }
 
 /// Item draw order: back to front, each wall immediately followed by its cards.
@@ -164,11 +152,11 @@ fn paint_story_marks(paint: &CardPaint<'_>, view: &CardView<'_>, marks: &StoryMa
     }
     if marks.start == Some(id) && paint.cam.zoom > START_PILL_MIN_ZOOM {
         let corner = paint.cam.to_screen(paint.rect, view.transform.corners()[0]) - vec2(0.0, 6.0);
-        let galley = painter.layout_no_wrap("Start".into(), paint.fonts.strong(11.0), theme::success());
+        let galley = painter.layout_no_wrap("Start".into(), paint.fonts.strong(11.0), paint::success_text());
         let pill_min = corner - vec2(0.0, galley.size().y + 4.0);
         let pill = Rect::from_min_size(pill_min, galley.size() + vec2(12.0, 4.0));
-        painter.rect_filled(pill, pill.height() * 0.5, START_BG);
-        painter.galley(pill.min + vec2(6.0, 2.0), galley, theme::success());
+        painter.rect_filled(pill, pill.height() * 0.5, paint::success_fill());
+        painter.galley(pill.min + vec2(6.0, 2.0), galley, paint::success_text());
     }
 }
 

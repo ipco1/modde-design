@@ -16,7 +16,7 @@ use crate::app::FrankApp;
 use crate::media::MediaFrame;
 use crate::projects::View;
 use crate::theme;
-use crate::widgets::{self, ButtonKind, ButtonSize, MenuRowKind, SelectOption};
+use crate::widgets::{self, ButtonKind, ButtonSize, FieldSize, MenuRowKind, SelectOption};
 use eframe::egui::{self, CornerRadius, Id, RichText, Sense, Stroke, StrokeKind, Ui, vec2};
 use fc_core::command::{BoardDelete, BoardRename};
 use fc_core::project_info::{ProjectCommand, ProjectStatus, ProjectUpdate};
@@ -169,7 +169,11 @@ pub(super) fn show(app: &mut FrankApp, ctx: &egui::Context) {
 fn name_field(ui: &mut Ui, dialog: &mut ProjectDialog) -> egui::Response {
     field_label(ui, "Name");
     let width = ui.available_width();
-    let name = widgets::Input::new(&mut dialog.fields.name).hint("Untitled project").width(width).id_salt("fc-project-name");
+    let name = widgets::Input::new(&mut dialog.fields.name)
+        .size(FieldSize::Large)
+        .hint("Untitled project")
+        .width(width)
+        .id_salt("fc-project-name");
     let response = name.show(ui);
     if dialog.is_name_focus_pending {
         dialog.is_name_focus_pending = false;
@@ -396,7 +400,11 @@ pub(super) fn show_rename(app: &mut FrankApp, ctx: &egui::Context) {
             decision = Decision::Cancel;
         }
         let width = ui.available_width();
-        let field = widgets::Input::new(&mut rename.name).hint("Project name").width(width).id_salt("fc-rename-project");
+        let field = widgets::Input::new(&mut rename.name)
+            .size(FieldSize::Large)
+            .hint("Project name")
+            .width(width)
+            .id_salt("fc-rename-project");
         let response = field.show(ui);
         if rename.is_focus_pending {
             rename.is_focus_pending = false;

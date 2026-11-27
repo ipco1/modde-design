@@ -32,6 +32,7 @@ use crate::theme;
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
+use fc_core::color::palette::{PALETTE, PaletteGroup};
 
 /// Height of a medium button (`Button/*/md`).
 pub const BUTTON_HEIGHT_MD: f32 = 32.0;
@@ -130,8 +131,8 @@ fn button_look(kind: ButtonKind, response: &Response, is_enabled: bool) -> (Colo
             (pick(is_pressed, is_hovered, pressed, hovered, palette.danger), None, palette.text_on_accent)
         }
         ButtonKind::Secondary => {
-            let fill = pick(is_pressed, is_hovered, palette.bg_pressed, palette.bg_hover, Color32::TRANSPARENT);
-            (fill, Some(palette.border_default), palette.text_primary)
+            let overlay = pick(is_pressed, is_hovered, palette.bg_pressed, palette.bg_hover, Color32::TRANSPARENT);
+            (over(overlay, palette.bg_button_secondary), Some(palette.border_default), palette.text_primary)
         }
         ButtonKind::Ghost => {
             let fill = pick(is_pressed, is_hovered, palette.bg_pressed, palette.bg_hover, Color32::TRANSPARENT);
@@ -149,6 +150,18 @@ fn darken(color: Color32, amount: f32) -> Color32 {
     color.lerp_to_gamma(Color32::BLACK, amount)
 }
 
+/// `top` painted over `bottom`, as one colour (both may be translucent; `Color32` is premultiplied).
+fn over(top: Color32, bottom: Color32) -> Color32 {
+    let keep = 1.0 - f32::from(top.a()) / 255.0;
+    let channel = |upper: u8, lower: u8| (f32::from(upper) + f32::from(lower) * keep).round().min(255.0) as u8;
+    Color32::from_rgba_premultiplied(
+        channel(top.r(), bottom.r()),
+        channel(top.g(), bottom.g()),
+        channel(top.b(), bottom.b()),
+        channel(top.a(), bottom.a()),
+    )
+}
+
 fn pick(is_pressed: bool, is_hovered: bool, pressed: Color32, hovered: Color32, idle: Color32) -> Color32 {
     if is_pressed {
         return pressed;
@@ -161,30 +174,81 @@ fn pick(is_pressed: bool, is_hovered: bool, pressed: Color32, hovered: Color32, 
 
 /// A text button with an optional leading icon (`Button/<kind>/<size>`). Disabled when the `Ui` is disabled.
 pub fn button(ui: &mut Ui, kind: ButtonKind, size: ButtonSize, icon: Option<Icon>, label: &str) -> Response {
+    show_button(ui, &ButtonSpec { kind, size, icon, label, has_caret: false, width: None })
+}
+
+/// A medium button as wide as the row, its label centred (the right panel's group actions: "Wrap in a wall").
+pub fn wide_button(ui: &mut Ui, kind: ButtonKind, label: &str) -> Response {
+    let width = ui.available_width();
+    let spec = ButtonSpec { kind, size: ButtonSize::Medium, icon: None, label, has_caret: false, width: Some(width) };
+    show_button(ui, &spec)
+}
+
+/// A secondary button with an optional leading icon and a caret that opens a menu (Home's `Status: all ▾`). It
+/// stays pressed while the menu it opens (`Popup::menu(&response)`) is open; the caller shows the menu.
+pub fn menu_button(ui: &mut Ui, icon: Option<Icon>, label: &str) -> Response {
+    let kind = ButtonKind::Secondary;
+    let spec = ButtonSpec { kind, size: ButtonSize::Medium, icon, label, has_caret: true, width: None };
+    show_button(ui, &spec)
+}
+
+/// Everything a text button shows.
+struct ButtonSpec<'a> {
+    kind: ButtonKind,
+    size: ButtonSize,
+    icon: Option<Icon>,
+    label: &'a str,
+    /// A caret after the label: the button opens a menu.
+    has_caret: bool,
+    /// A fixed width (the content is centred in it); `None` hugs the content.
+    width: Option<f32>,
+}
+
+/// Size of the caret of a menu button.
+const BUTTON_CARET_SIZE: f32 = 12.0;
+
+fn show_button(ui: &mut Ui, spec: &ButtonSpec<'_>) -> Response {
+    let size = spec.size;
     let font = theme::medium(size.font_size());
-    let galley = ui.painter().layout_no_wrap(label.to_owned(), font, Color32::PLACEHOLDER);
-    let icon_width = if icon.is_some() { theme::ICON_SIZE + BUTTON_ICON_GAP } else { 0.0 };
-    let width = size.padding_x() * 2.0 + icon_width + galley.size().x;
+    let galley = ui.painter().layout_no_wrap(spec.label.to_owned(), font, Color32::PLACEHOLDER);
+    let icon_width = if spec.icon.is_some() { theme::ICON_SIZE + BUTTON_ICON_GAP } else { 0.0 };
+    let caret_width = if spec.has_caret { BUTTON_ICON_GAP + BUTTON_CARET_SIZE } else { 0.0 };
+    let content_width = icon_width + galley.size().x + caret_width;
+    let width = spec.width.unwrap_or(size.padding_x() * 2.0 + content_width);
+    let role = if spec.has_caret { egui::Role::ComboBox } else { egui::Role::Button };
     let (rect, response) = ui.allocate_exact_size(vec2(width, size.height()), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
+    response.widget_info(|| egui::WidgetInfo::labeled(role, ui.is_enabled(), spec.label));
     if !ui.is_rect_visible(rect) {
         return response;
     }
-    let (fill, hairline, text_color) = button_look(kind, &response, ui.is_enabled());
+    let is_open = spec.has_caret && egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
+    let (fill, hairline, text_color) = button_look(spec.kind, &response, ui.is_enabled());
+    let fill = if is_open { over(theme::bg_pressed(), theme::palette().bg_button_secondary) } else { fill };
     let painter = ui.painter();
     painter.rect_filled(rect, theme::RADIUS_MD, fill);
     if let Some(hairline) = hairline {
         painter.rect_stroke(rect, theme::RADIUS_MD, Stroke::new(1.0, hairline), StrokeKind::Inside);
     }
     focus_ring(ui, &response, rect, theme::RADIUS_MD);
-    let mut x = rect.left() + size.padding_x();
-    if let Some(icon) = icon {
+    let mut x = rect.center().x - content_width / 2.0;
+    if let Some(icon) = spec.icon {
         let icon_top = rect.center().y - theme::ICON_SIZE / 2.0;
         let icon_rect = Rect::from_min_size(pos2(x, icon_top), Vec2::splat(theme::ICON_SIZE));
         icons::paint(painter, icon_rect, icon, text_color);
         x += icon_width;
     }
+    let label_width = galley.size().x;
     painter.galley(pos2(x, rect.center().y - galley.size().y / 2.0), galley, text_color);
+    if spec.has_caret {
+        let caret_left = x + label_width + BUTTON_ICON_GAP;
+        let caret_rect = Rect::from_min_size(
+            pos2(caret_left, rect.center().y - BUTTON_CARET_SIZE / 2.0),
+            Vec2::splat(BUTTON_CARET_SIZE),
+        );
+        let caret = if is_open { Icon::CaretUp } else { Icon::CaretDown };
+        let caret_color = if ui.is_enabled() { theme::icon_secondary() } else { theme::icon_disabled() };
+        icons::paint(painter, caret_rect, caret, caret_color);
+    }
     response
 }
 
@@ -294,6 +358,36 @@ pub fn paint_tool_button(ui: &Ui, rect: Rect, response: &Response, icon: Icon, i
     }
 }
 
+/// Paints a wide tool button that opens a flyout (`ToolButton`, flyout: yes; the toolbar's "More ▾") into `rect`:
+/// the icon centred in the left 32 px and a small down caret on the right. Accent fill when `is_active` (the tool in
+/// use lives in the flyout); pressed while `is_open`.
+pub fn paint_flyout_tool_button(ui: &Ui, rect: Rect, response: &Response, icon: Icon, is_active: bool, is_open: bool) {
+    let palette = theme::palette();
+    let (fill, color) = if is_active {
+        (palette.accent, palette.icon_on_accent)
+    } else if is_open || response.is_pointer_button_down_on() {
+        (palette.bg_pressed, palette.icon_default)
+    } else if response.hovered() {
+        (palette.bg_hover, palette.icon_default)
+    } else {
+        (Color32::TRANSPARENT, palette.icon_default)
+    };
+    let painter = ui.painter();
+    painter.rect_filled(rect, theme::RADIUS_MD, fill);
+    focus_ring(ui, response, rect, theme::RADIUS_MD);
+    let icon_center = pos2(rect.left() + theme::TOOL_BUTTON_SIZE / 2.0, rect.center().y);
+    icons::paint(painter, Rect::from_center_size(icon_center, Vec2::splat(theme::ICON_SIZE_LG)), icon, color);
+    // The kit's caret: a filled 6 × 3 triangle pointing down.
+    let caret = pos2(rect.right() - FLYOUT_CARET_INSET, rect.center().y);
+    let half = FLYOUT_CARET_SIZE / 2.0;
+    let points = vec![caret + vec2(-half.x, -half.y), caret + vec2(half.x, -half.y), caret + vec2(0.0, half.y)];
+    painter.add(egui::Shape::convex_polygon(points, color, Stroke::NONE));
+}
+
+/// The caret of a wide flyout tool button, and its centre's distance from the button's right edge.
+const FLYOUT_CARET_SIZE: Vec2 = vec2(6.0, 3.0);
+const FLYOUT_CARET_INSET: f32 = 10.0;
+
 /// Draws the 2 px accent focus ring outside `rect` while the widget has keyboard focus.
 pub fn focus_ring(ui: &Ui, response: &Response, rect: Rect, radius: u8) {
     if !response.has_focus() {
@@ -357,21 +451,36 @@ pub enum BadgeKind {
 
 /// A small pill label. Returns its response for tooltips.
 pub fn badge(ui: &mut Ui, kind: BadgeKind, text: &str) -> Response {
+    let size = vec2(badge_width(ui.painter(), text), BADGE_HEIGHT);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    paint_badge(ui.painter(), rect.left_center(), kind, text);
+    response
+}
+
+/// Width of a badge showing `text`: a one-digit count is a circle, longer text grows the pill.
+pub fn badge_width(painter: &egui::Painter, text: &str) -> f32 {
+    let galley = painter.layout_no_wrap(text.to_owned(), theme::medium(theme::UI_XS), Color32::PLACEHOLDER);
+    (galley.size().x + BADGE_PADDING_X * 2.0).max(BADGE_HEIGHT)
+}
+
+/// Paints a badge with its left edge at `left_center`, for a control that owns the space and the hover (a segment
+/// with a "Soon" badge). Returns the badge's rect.
+pub fn paint_badge(painter: &egui::Painter, left_center: egui::Pos2, kind: BadgeKind, text: &str) -> Rect {
     let palette = theme::palette();
     let (fill, color) = match kind {
         BadgeKind::Soon => (palette.bg_pressed, palette.text_secondary),
         BadgeKind::Beta => (palette.accent_subtle, palette.accent_text),
         BadgeKind::Count => (palette.accent, palette.text_on_accent),
     };
-    let galley = ui.painter().layout_no_wrap(text.to_owned(), theme::medium(theme::UI_XS), color);
-    // A one-digit count is a circle; longer text grows the pill.
-    let size = vec2((galley.size().x + 12.0).max(BADGE_HEIGHT), BADGE_HEIGHT);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
-    let painter = ui.painter();
+    let size = vec2(badge_width(painter, text), BADGE_HEIGHT);
+    let rect = Rect::from_min_size(pos2(left_center.x, left_center.y - BADGE_HEIGHT / 2.0), size);
     painter.rect_filled(rect, CornerRadius::same(8), fill);
-    painter.galley(rect.center() - galley.size() / 2.0, galley, color);
-    response
+    painter.text(rect.center(), Align2::CENTER_CENTER, text, theme::medium(theme::UI_XS), color);
+    rect
 }
+
+/// Text inset left and right inside a badge.
+const BADGE_PADDING_X: f32 = 6.0;
 
 /// A status pill (`StatusBadge`): a dot in the status colour and its name, on a faint fill. Used for project status.
 /// `color` is the status colour (content, so it stays as given).
@@ -437,6 +546,42 @@ pub fn avatar_stack(ui: &mut Ui, people: &[AvatarPerson], diameter: f32, max_sho
     response
 }
 
+/// "Sebastian Castro" → "SC", "ana" → "A", "" → "?": the initials an avatar shows.
+pub fn initials(name: &str) -> String {
+    let letters: String = name.split_whitespace().take(2).filter_map(|word| word.chars().next()).collect();
+    if letters.is_empty() { "?".to_owned() } else { letters.to_uppercase() }
+}
+
+/// The colour of the person at `position` in the workspace's people list: the palette's solid colours in turn, in
+/// their dark variant so white initials keep their contrast. The board's top bar and Home both use it, so a person
+/// has one colour everywhere.
+// ponytail: by list position until people get a colour of their own (DR10); the to-do chips' `person_fill` still
+// picks the light variant.
+pub fn person_color(position: usize) -> Color32 {
+    let mut solids = PALETTE.iter().filter(|entry| entry.group == PaletteGroup::Solid);
+    let count = solids.clone().count().max(1);
+    match solids.nth(position % count) {
+        Some(entry) => theme::color(entry.dark, 1.0),
+        None => theme::border_strong(),
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Brand
+// ---------------------------------------------------------------------------------------------------------------
+
+/// The diamond's share of the mark's side (12 in a 20 px mark, 14 in a 24 px one).
+const LOGO_GLYPH_SHARE: f32 = 0.6;
+
+/// The app mark (pen `Brand/mark`) in `rect`: a dark rounded square with a diamond, inverted in dark mode.
+// ponytail: the pen's mark (a diamond in a square), drawn from tokens; a real logo comes with the brand pass.
+pub fn paint_logo(painter: &egui::Painter, rect: Rect) {
+    painter.rect_filled(rect, theme::RADIUS_SM, theme::text_primary());
+    let glyph_side = (rect.width() * LOGO_GLYPH_SHARE).round();
+    let glyph = Rect::from_center_size(rect.center(), Vec2::splat(glyph_side));
+    icons::paint(painter, glyph, Icon::Diamond, theme::bg_panel());
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Panels and menus
 // ---------------------------------------------------------------------------------------------------------------
@@ -466,6 +611,119 @@ pub fn property_row<R>(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui) -> R)
         let text_pos = pos2(rect.left(), rect.center().y);
         ui.painter().text(text_pos, Align2::LEFT_CENTER, label, font, theme::text_secondary());
         add(ui)
+    })
+    .inner
+}
+
+/// What sits at the right end of a navigation row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NavTrailing {
+    None,
+    /// A count in secondary text ("12").
+    Count(usize),
+    /// The "Soon" badge of a place that doesn't exist yet.
+    Soon,
+}
+
+/// One navigation row (pen `HomeSidebar/item`).
+#[derive(Clone, Copy, Debug)]
+pub struct NavRow<'a> {
+    /// The leading icon; `None` leaves the slot empty for the caller to paint (a board's own icon) into
+    /// [`nav_row_icon_rect`].
+    pub icon: Option<Icon>,
+    pub label: &'a str,
+    pub trailing: NavTrailing,
+    pub is_selected: bool,
+    pub is_enabled: bool,
+}
+
+/// Height of a navigation row.
+pub const NAV_ROW_HEIGHT: f32 = 32.0;
+/// Inset of a navigation row's content, and the gap between its icon, label and trailing part.
+const NAV_ROW_PADDING_X: f32 = 8.0;
+const NAV_ROW_GAP: f32 = 8.0;
+
+/// A full-width navigation row: icon, label (cut with "…"), count or "Soon"; hover fill, and `accent/subtle` with
+/// accent text when selected. A disabled row shows the not-allowed cursor.
+pub fn nav_row(ui: &mut Ui, row: &NavRow<'_>) -> Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), NAV_ROW_HEIGHT), Sense::click());
+    let response = if row.is_enabled { response } else { response.on_hover_cursor(egui::CursorIcon::NotAllowed) };
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, row.is_enabled, row.is_selected, row.label));
+    if !ui.is_rect_visible(rect) {
+        return response;
+    }
+    let palette = theme::palette();
+    let painter = ui.painter();
+    if row.is_selected {
+        painter.rect_filled(rect, theme::RADIUS_MD, palette.accent_subtle);
+    } else if row.is_enabled && response.hovered() {
+        painter.rect_filled(rect, theme::RADIUS_MD, palette.bg_hover);
+    }
+    focus_ring(ui, &response, rect, theme::RADIUS_MD);
+    let (text_color, icon_color) = match (row.is_enabled, row.is_selected) {
+        (false, _) => (palette.text_tertiary, palette.icon_disabled),
+        (true, true) => (palette.accent_text, palette.accent_text),
+        (true, false) => (palette.text_primary, palette.icon_default),
+    };
+    let icon_rect = nav_row_icon_rect(rect);
+    if let Some(icon) = row.icon {
+        icons::paint(painter, icon_rect, icon, icon_color);
+    }
+    let trailing_width = paint_nav_trailing(painter, rect, row.trailing, row.is_selected);
+    let label_left = icon_rect.right() + NAV_ROW_GAP;
+    let label_width = (rect.right() - NAV_ROW_PADDING_X - trailing_width - label_left).max(0.0);
+    let font = if row.is_selected { theme::medium(theme::UI_MD) } else { theme::regular(theme::UI_MD) };
+    let label = crate::projects::truncated(ui, row.label, font, text_color, label_width);
+    painter.galley(pos2(label_left, rect.center().y - label.size().y / 2.0), label, text_color);
+    response
+}
+
+/// Where a navigation row in `row_rect` paints its 16 px icon.
+pub fn nav_row_icon_rect(row_rect: Rect) -> Rect {
+    Rect::from_min_size(
+        pos2(row_rect.left() + NAV_ROW_PADDING_X, row_rect.center().y - theme::ICON_SIZE / 2.0),
+        Vec2::splat(theme::ICON_SIZE),
+    )
+}
+
+/// Paints a row's count or "Soon" badge at its right end. Returns the width it took, gap included.
+fn paint_nav_trailing(painter: &egui::Painter, rect: Rect, trailing: NavTrailing, is_selected: bool) -> f32 {
+    let right = rect.right() - NAV_ROW_PADDING_X;
+    match trailing {
+        NavTrailing::None => 0.0,
+        NavTrailing::Count(count) => {
+            let color = if is_selected { theme::accent_text() } else { theme::text_secondary() };
+            let font = theme::regular(theme::UI_SM);
+            let pos = pos2(right, rect.center().y);
+            let drawn = painter.text(pos, Align2::RIGHT_CENTER, count.to_string(), font, color);
+            drawn.width() + NAV_ROW_GAP
+        }
+        NavTrailing::Soon => {
+            let width = badge_width(painter, SOON);
+            paint_badge(painter, pos2(right - width, rect.center().y), BadgeKind::Soon, SOON);
+            width + NAV_ROW_GAP
+        }
+    }
+}
+
+/// The label of the "Soon" badge.
+pub const SOON: &str = "Soon";
+
+/// An egui `DragValue` dressed as the kit's number field (`Input`): `bg/input`, no hairline (except where a field
+/// needs one to show, see `fields::field_outline`), darker on hover, `width` wide and 24 tall. Drag and typing work
+/// as egui's.
+pub fn drag_value(ui: &mut Ui, drag: egui::DragValue<'_>, width: f32) -> Response {
+    ui.scope(|ui| {
+        let palette = theme::palette();
+        let outline = fields::field_outline(ui).unwrap_or(Stroke::NONE);
+        let widgets = &mut ui.visuals_mut().widgets;
+        widgets.inactive.weak_bg_fill = palette.bg_input;
+        widgets.inactive.bg_stroke = outline;
+        widgets.hovered.weak_bg_fill = fields::hovered_input(palette);
+        widgets.hovered.bg_stroke = outline;
+        widgets.active.weak_bg_fill = palette.bg_input;
+        widgets.active.bg_stroke = Stroke::new(1.0, palette.accent);
+        ui.add_sized([width, theme::FIELD_HEIGHT], drag)
     })
     .inner
 }
@@ -617,5 +875,42 @@ mod tests {
         output.textures_delta.clear(); // no renderer in tests
         // Three avatars and the "+2" pill, each 70% of the previous one's width further right.
         assert!((width - (24.0 + 24.0 * 0.7 * 3.0)).abs() < 0.5, "width was {width}");
+    }
+
+    #[test]
+    fn initials_are_the_first_letters_of_two_words() {
+        assert_eq!(initials("Sebastian Castro Vega"), "SC");
+        assert_eq!(initials("ana"), "A");
+        assert_eq!(initials("  "), "?");
+    }
+
+    #[test]
+    fn a_person_keeps_one_colour_and_neighbours_differ() {
+        assert_eq!(person_color(0), person_color(0));
+        assert_ne!(person_color(0), person_color(1));
+    }
+
+    #[test]
+    fn over_keeps_the_bottom_under_a_clear_top_and_the_top_when_it_is_opaque() {
+        let bottom = Color32::from_rgba_premultiplied(10, 10, 10, 10);
+        assert_eq!(over(Color32::TRANSPARENT, bottom), bottom);
+        assert_eq!(over(Color32::RED, bottom), Color32::RED);
+    }
+
+    #[test]
+    fn a_dark_secondary_button_shows_on_a_modal() {
+        let _mode = theme::lock_mode_for_test();
+        let ctx = egui::Context::default();
+        theme::set_mode(&ctx, theme::ThemeMode::Dark);
+        let mut fill = None;
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            let response = ui.allocate_response(vec2(10.0, 10.0), Sense::click());
+            fill = Some(button_look(ButtonKind::Secondary, &response, true).0);
+        });
+        output.textures_delta.clear(); // no renderer in tests
+        theme::set_mode(&ctx, theme::ThemeMode::Light);
+        let fill = fill.expect("the frame ran");
+        let modal = theme::DARK.bg_elevated;
+        assert_ne!(over(fill, modal), modal, "the button's fill must differ from the modal behind it");
     }
 }

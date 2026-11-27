@@ -21,10 +21,10 @@ mod selection;
 
 use crate::app::FrankApp;
 use crate::canvas;
-use crate::icons::{self, Icon};
+use crate::icons::Icon;
 use crate::theme;
 use crate::widgets::{self, IconButtonSize};
-use eframe::egui::{self, Align, Layout, Margin, RectAlign, RichText, Sense, Vec2, pos2, vec2};
+use eframe::egui::{self, Align, Layout, Margin, RectAlign, RichText, Vec2, vec2};
 use fc_core::author::{Author, unix_ms_now};
 use fc_core::ids::PersonId;
 use fc_core::{Item, Rgba};
@@ -41,16 +41,8 @@ const SUBTITLE_GAP: f32 = 2.0;
 const HEADER_ACTION_GAP: f32 = 4.0;
 /// Room the header keeps on the right for its icon buttons: two small buttons and their gap.
 const HEADER_ACTIONS_WIDTH: f32 = 2.0 * theme::ICON_BUTTON_SIZE + HEADER_ACTION_GAP;
-/// Size of a colour chip in a colour field (`ColorChip`).
-const COLOR_CHIP_SIDE: f32 = 16.0;
-/// Inner padding of a colour field, left.
-const COLOR_FIELD_PADDING: f32 = 4.0;
-/// Gap between the chip and the text in a colour field.
-const COLOR_FIELD_GAP: f32 = 8.0;
 /// Width of the panel's popovers (label picker, reactions, colour picker).
 const POPOVER_WIDTH: f32 = 232.0;
-/// Size of the caret in front of a collapsible section's title.
-const CARET_SIDE: f32 = 12.0;
 
 const MS_PER_MINUTE: u64 = 60_000;
 const MS_PER_HOUR: u64 = 60 * MS_PER_MINUTE;
@@ -173,30 +165,12 @@ fn section_with_action<R>(
     })
 }
 
-/// A section that opens and closes from its title, with a caret in front. Closed unless `is_open_by_default`, and
-/// remembered per title for the session (view state).
-// ponytail: move to widgets.rs as the kit's collapsed `PanelSection` state.
+/// A section that opens and closes from its title (the kit's `PanelSection`, `widgets::collapsible_section`), in
+/// the panel's inset. Closed unless `is_open_by_default`, and remembered per title for the session (view state).
 fn collapsible_section(ui: &mut egui::Ui, title: &str, is_open_by_default: bool, add: impl FnOnce(&mut egui::Ui)) {
-    let memory = egui::Id::unique(("fc-inspector-section", title));
-    let mut is_open = ui.data(|data| data.get_temp(memory)).unwrap_or(is_open_by_default);
     inset(ui, |ui| {
-        let width = ui.available_width();
-        let (rect, response) = ui.allocate_exact_size(vec2(width, widgets::SECTION_HEADER_HEIGHT), Sense::click());
-        let caret = if is_open { Icon::CaretDown } else { Icon::CaretRight };
-        let caret_center = pos2(rect.left() + CARET_SIDE / 2.0, rect.center().y);
-        let caret_rect = egui::Rect::from_center_size(caret_center, Vec2::splat(CARET_SIDE));
-        icons::paint(ui.painter(), caret_rect, caret, theme::icon_secondary());
-        let text_pos = pos2(caret_rect.right() + 4.0, rect.center().y);
-        let font = theme::semibold(theme::UI_SM);
-        ui.painter().text(text_pos, egui::Align2::LEFT_CENTER, title, font, theme::text_primary());
-        if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-            is_open = !is_open;
-        }
-        if is_open {
-            add(ui);
-        }
+        widgets::collapsible_section(ui, ("fc-inspector-section", title), title, is_open_by_default, add);
     });
-    ui.data_mut(|data| data.insert_temp(memory, is_open));
 }
 
 /// The content inset of a section, then its hairline.
@@ -213,49 +187,24 @@ fn hint(ui: &mut egui::Ui, text: &str) {
     ui.label(RichText::new(text).font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
 }
 
-/// A colour field (`ColorField`): a chip and the colour's name or hex in an input-coloured box, full width.
+/// A colour field (`widgets::color_field`): the chip, then `label` (a name or a hex), and the opacity when given.
 /// Returns its response; the caller opens a picker on click.
-// ponytail: move to widgets.rs once the kit's `ColorField` lands there.
-fn color_field(ui: &mut egui::Ui, chip: egui::Color32, text: &str, width: f32) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(width, theme::FIELD_HEIGHT), Sense::click());
-    let painter = ui.painter();
-    let fill = if response.hovered() { theme::bg_pressed() } else { theme::bg_input() };
-    painter.rect_filled(rect, theme::RADIUS_SM, fill);
-    let chip_min = pos2(rect.left() + COLOR_FIELD_PADDING, rect.center().y - COLOR_CHIP_SIDE / 2.0);
-    let chip_rect = egui::Rect::from_min_size(chip_min, Vec2::splat(COLOR_CHIP_SIDE));
-    painter.rect_filled(chip_rect, theme::RADIUS_SM, chip);
-    let chip_stroke = egui::Stroke::new(1.0, theme::border());
-    painter.rect_stroke(chip_rect, theme::RADIUS_SM, chip_stroke, egui::StrokeKind::Inside);
-    let text_pos = pos2(chip_rect.right() + COLOR_FIELD_GAP, rect.center().y);
-    let font = theme::regular(theme::UI_SM);
-    painter.text(text_pos, egui::Align2::LEFT_CENTER, text, font, theme::text_primary());
-    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+fn color_field(
+    ui: &mut egui::Ui,
+    chip: egui::Color32,
+    label: &str,
+    opacity_percent: Option<u8>,
+    width: f32,
+) -> egui::Response {
+    let value = widgets::ColorFieldValue { color: chip, label, is_variable: false, opacity_percent };
+    widgets::color_field(ui, &value, width).on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// A full-width outlined button (the kit's panel action, "Wrap in a wall"). Returns true when clicked.
-// ponytail: move to widgets.rs as an outlined `ButtonKind` once the kit has one.
+/// A full-width secondary button (the panel's group actions, "Wrap in a wall"), disabled unless `is_enabled`.
+/// Returns true when clicked.
 fn wide_button(ui: &mut egui::Ui, label: &str, is_enabled: bool) -> bool {
-    let size = vec2(ui.available_width(), widgets::BUTTON_HEIGHT_MD);
-    let sense = if is_enabled { Sense::click() } else { Sense::hover() };
-    let (rect, response) = ui.allocate_exact_size(size, sense);
-    let palette = theme::palette();
-    let fill = if !is_enabled {
-        egui::Color32::TRANSPARENT
-    } else if response.is_pointer_button_down_on() {
-        palette.bg_pressed
-    } else if response.hovered() {
-        palette.bg_hover
-    } else {
-        egui::Color32::TRANSPARENT
-    };
-    let text_color = if is_enabled { palette.text_primary } else { palette.text_tertiary };
-    let painter = ui.painter();
-    painter.rect_filled(rect, theme::RADIUS_MD, fill);
-    painter.rect_stroke(rect, theme::RADIUS_MD, egui::Stroke::new(1.0, theme::border()), egui::StrokeKind::Inside);
-    let font = theme::medium(theme::UI_MD);
-    painter.text(rect.center(), egui::Align2::CENTER_CENTER, label, font, text_color);
-    widgets::focus_ring(ui, &response, rect, theme::RADIUS_MD);
-    is_enabled && response.clicked()
+    let button = ui.add_enabled_ui(is_enabled, |ui| widgets::wide_button(ui, widgets::ButtonKind::Secondary, label));
+    button.inner.clicked()
 }
 
 /// "F5F5F5" for a colour, as the kit's colour fields show it.
