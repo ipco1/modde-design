@@ -109,3 +109,21 @@ fn present_and_board_export_need_the_running_app() {
     let path = std::env::temp_dir().join("fc-never-written.png").display().to_string();
     session.fail("board_export", json!({ "board": board, "path": path }));
 }
+
+#[test]
+fn board_card_remove_keeps_the_design_space_and_board_copy_items_fills_its_tray() {
+    let mut session = Session::new();
+    let project = session.project();
+    let created = session.ok("board_create", json!({ "parent": project, "name": "Poster", "kind": "Design" }));
+    let space = created["boards"][0].as_u64().unwrap();
+    let card = created["items"][0].as_u64().unwrap();
+    let note = note_at(&mut session, project, 900.0);
+    let copied = session.ok("board_copy_items", json!({ "from": project, "items": [note], "to": space }));
+    assert_eq!(copied["items"].as_array().unwrap().len(), 1);
+    session.ok("board_card_remove", json!({ "board": project, "items": [card] }));
+    let workspace = fc_core::project::load(session.root()).unwrap().unwrap();
+    assert!(workspace.board(space).is_some(), "the space stays");
+    assert_eq!(workspace.board(space).unwrap().doc.tray.count(), 1);
+    assert_eq!(fc_core::space_card::card_count(&workspace, space), 0);
+    assert!(workspace.board(project).unwrap().doc.item(note).is_some(), "the copied note stays");
+}

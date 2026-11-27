@@ -275,9 +275,12 @@ fn duplicate(app: &mut FrankApp, offset: Option<V2>) -> bool {
     if items.is_empty() {
         return false;
     }
+    // A design space's card duplicates as another card of the same space (DR5.21.13), not in place.
+    let space_cards = if offset.is_none() { crate::boards::space_card::duplicate_space_cards(app, &items) } else { Vec::new() };
     let duplicate = command::ItemsDuplicate { board: app.current, items, offset };
     match app.dispatch(Command::ItemsDuplicate(duplicate)) {
-        Ok(outcome) if !outcome.items.is_empty() => {
+        Ok(mut outcome) if !outcome.items.is_empty() || !space_cards.is_empty() => {
+            outcome.items.extend(space_cards);
             select_new(app, &outcome);
             true
         }
@@ -312,6 +315,8 @@ fn delete_unlocked(app: &mut FrankApp) -> Option<usize> {
     if let Some(link) = link {
         is_ok &= app.dispatch(Command::LinkDelete(command::LinkDelete { board, link })).is_ok();
     }
+    // A design space's card goes and its space stays (DR5.21.9).
+    let unlocked = crate::boards::space_card::delete_space_cards(app, unlocked);
     if !unlocked.is_empty() {
         is_ok &= app.dispatch(Command::ItemsDelete(command::ItemsDelete { board, items: unlocked })).is_ok();
     }

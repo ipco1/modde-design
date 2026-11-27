@@ -343,6 +343,7 @@ fn placed_items(cmd: &Command) -> Option<(BoardId, Vec<Id>)> {
         C::WallInsert(insert) => Some((insert.board, insert.items.clone())),
         C::WallDetach(detach) => Some((detach.board, detach.items.clone())),
         C::Board(BoardCommand::MoveItems(move_items)) => Some((move_items.from, move_items.items.clone())),
+        C::Board(BoardCommand::CardRemove(remove)) => Some((remove.board, remove.items.clone())),
         C::Arrange(arrange) => Some((arrange.board(), arrange.items().to_vec())),
         C::Place(place) => Some((place.board(), place.items().to_vec())),
         C::ImageStackCreate(create) => Some((create.board, create.items.clone())),
@@ -368,6 +369,7 @@ fn placed_items(cmd: &Command) -> Option<(BoardId, Vec<Id>)> {
         | C::Project(_)
         | C::Board(BoardCommand::Update(_))
         | C::Board(BoardCommand::Duplicate(_))
+        | C::Board(BoardCommand::CopyItems(_))
         | C::Items(_)
         | C::LineCreate(_)
         | C::LinkStyle(_)

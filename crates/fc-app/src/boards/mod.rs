@@ -11,6 +11,7 @@ pub mod icon;
 mod library;
 mod picker;
 mod settings;
+pub mod space_card;
 
 pub use icon::{IconStyle, paint as paint_icon, paint_library};
 
@@ -43,7 +44,7 @@ pub const BINDINGS: &[Binding] = &[
 ];
 
 /// Gap between a board card and a shortcut made from it (world units), on the 4 px grid.
-const SHORTCUT_GAP: f32 = 24.0;
+pub(crate) const SHORTCUT_GAP: f32 = 24.0;
 const REQUESTS_KEY: &str = "fc-board-requests";
 
 /// What the board screens remember between frames.
@@ -58,6 +59,8 @@ pub struct BoardsState {
     visited: HashSet<BoardId>,
     /// An image being copied into the project for a board's icon or background (one at a time).
     import: Option<PendingImport>,
+    /// A design space's last card was deleted: the question whether to trash the space too (DR5.21.9).
+    last_card: Option<space_card::LastCardQuestion>,
 }
 
 /// Something a part of the UI without `&mut FrankApp` asks the boards area to do this frame.
@@ -106,6 +109,7 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     poll_import(app);
     settings::show(app, ctx);
     picker::show(app, ctx);
+    space_card::show_last_card_question(app, ctx);
 }
 
 fn take_requests(ctx: &egui::Context) -> Vec<BoardRequest> {
@@ -276,12 +280,15 @@ pub fn menu_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
         ui.close();
         open_icon_picker(app, board);
     }
-    let shortcut = row(ui, Icon::ArrowBendUpRight, "Create shortcut");
+    let is_space = app.ws.board(board).is_some_and(|found| found.kind == fc_core::BoardKind::Design);
+    let (shortcut_label, duplicate_label) =
+        if is_space { ("Another card of this space", "Duplicate space") } else { ("Create shortcut", "Duplicate board") };
+    let shortcut = row(ui, Icon::ArrowBendUpRight, shortcut_label);
     if shortcut.tooltip("A card that opens this board; move it anywhere").clicked() {
         ui.close();
         create_shortcut(app, board, card_pos + v2(card_width + SHORTCUT_GAP, 0.0));
     }
-    if !is_shortcut && row(ui, Icon::Copy, "Duplicate board").clicked() {
+    if !is_shortcut && row(ui, Icon::Copy, duplicate_label).clicked() {
         ui.close();
         duplicate_board(app, board);
     }

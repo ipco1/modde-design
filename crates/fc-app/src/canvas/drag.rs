@@ -504,6 +504,9 @@ fn end_move(app: &mut FrankApp, origins: &[(Id, V2)], point: V2, board_drop: Opt
     let mut cards: Vec<Id> = origins.iter().map(|(id, _)| *id).collect();
     crate::design::lift_into_frames(app, &cards);
     if let Some(card) = board_drop {
+        if crate::boards::space_card::copy_into_space_card(app, &cards, card, origins) {
+            return;
+        }
         move_into_board_card(app, cards, card);
         return;
     }

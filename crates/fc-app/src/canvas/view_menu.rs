@@ -33,6 +33,7 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
         add_upload_placeholder(app, point);
         ui.close();
     }
+    crate::boards::space_card::link_menu(app, ui, point);
     ui.menu_button("Background", |ui| background_menu(app, ui));
     if row(ui, Some(Icon::GearSix), "Board settings…", "").clicked() {
         ui.close();

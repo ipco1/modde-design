@@ -216,13 +216,40 @@ pub(crate) fn delete_items(
     items: &[Id],
     stamp: &Stamp,
 ) -> Result<Outcome, CommandError> {
+    delete_items_and(ws, board, items, stamp, CardBoards::Trash)
+}
+
+/// Deletes board cards and keeps the boards they open (`board_card_remove`, DR5.21.9).
+pub(crate) fn delete_cards_keeping_boards(
+    ws: &mut Workspace,
+    board: BoardId,
+    items: &[Id],
+    stamp: &Stamp,
+) -> Result<Outcome, CommandError> {
+    delete_items_and(ws, board, items, stamp, CardBoards::Keep)
+}
+
+/// What deleting a board card does to the board it opens.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CardBoards {
+    Trash,
+    Keep,
+}
+
+fn delete_items_and(
+    ws: &mut Workspace,
+    board: BoardId,
+    items: &[Id],
+    stamp: &Stamp,
+    card_boards_rule: CardBoards,
+) -> Result<Outcome, CommandError> {
     let doc = crate::items::doc(ws, board)?;
     let deleted = crate::command::with_attached_drawings(doc, &crate::items::with_wall_contents(doc, items));
     let is_deleted: HashSet<Id> = deleted.iter().copied().collect();
     let card_boards: Vec<BoardId> = doc
         .items
         .iter()
-        .filter(|item| is_deleted.contains(&item.id))
+        .filter(|item| card_boards_rule == CardBoards::Trash && is_deleted.contains(&item.id))
         .filter_map(|item| match item.kind {
             ItemKind::BoardRef { board } => Some(board),
             _ => None,

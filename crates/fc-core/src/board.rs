@@ -26,6 +26,10 @@ pub enum BoardCommand {
     Update(BoardUpdate),
     MoveItems(BoardMoveItems),
     Duplicate(BoardDuplicate),
+    /// Board cards off a board, their boards kept (DR5.21.9, `space_card.rs`).
+    CardRemove(crate::space_card::BoardCardRemove),
+    /// Copies of items into another board's tray (DR5.21.12, `space_card.rs`).
+    CopyItems(crate::space_card::BoardCopyItems),
 }
 
 impl BoardCommand {
@@ -35,6 +39,8 @@ impl BoardCommand {
             BoardCommand::Update(update) => update.board,
             BoardCommand::MoveItems(move_items) => move_items.to,
             BoardCommand::Duplicate(duplicate) => duplicate.board,
+            BoardCommand::CardRemove(remove) => remove.board,
+            BoardCommand::CopyItems(copy) => copy.to,
         }
     }
 }
@@ -84,6 +90,8 @@ pub(crate) fn apply(ws: &mut Workspace, command: &BoardCommand, stamp: &Stamp) -
         BoardCommand::Update(update) => board_settings::board_update(ws, update),
         BoardCommand::MoveItems(move_items) => self::move_items(ws, move_items, stamp),
         BoardCommand::Duplicate(duplicate) => self::duplicate(ws, duplicate, stamp),
+        BoardCommand::CardRemove(remove) => crate::space_card::card_remove(ws, remove, stamp),
+        BoardCommand::CopyItems(copy) => crate::space_card::copy_items(ws, copy),
     }
 }
 

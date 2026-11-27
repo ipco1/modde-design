@@ -21,6 +21,8 @@ pub(super) fn tools() -> Vec<Tool> {
     vec![
         kind_tool!("board_update", Board, BoardCommand::Update, BoardUpdate),
         kind_tool!("board_move_items", Board, BoardCommand::MoveItems, BoardMoveItems),
+        kind_tool!("board_card_remove", Board, BoardCommand::CardRemove, fc_core::space_card::BoardCardRemove),
+        kind_tool!("board_copy_items", Board, BoardCommand::CopyItems, fc_core::space_card::BoardCopyItems),
         kind_tool!("board_duplicate", Board, BoardCommand::Duplicate, BoardDuplicate),
         Tool {
             name: "board_info",
@@ -53,6 +55,8 @@ pub(super) fn tool_name(cmd: &BoardCommand) -> &'static str {
         BoardCommand::Update(_) => "board_update",
         BoardCommand::MoveItems(_) => "board_move_items",
         BoardCommand::Duplicate(_) => "board_duplicate",
+        BoardCommand::CardRemove(_) => "board_card_remove",
+        BoardCommand::CopyItems(_) => "board_copy_items",
     }
 }
 
