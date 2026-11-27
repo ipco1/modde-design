@@ -1,5 +1,5 @@
-//! `url_add`, `bookmark_preview_fetch`, `map_preview_fetch`, `media_import` from a URL and `item_update`'s
-//! origin, over MCP. These tests never reach the internet: previews are skipped or aimed at this computer, which
+//! `url_add`, `bookmark_preview_fetch`, `map_preview_fetch`, `media_import` from a URL, `item_update`'s origin and
+//! the image bank (`image_bank_search`, `image_bank_add`), over MCP. These tests never reach the internet: previews are skipped or aimed at this computer, which
 //! fc-net refuses. The real fetches are checked by fc-net's ignored test.
 
 mod common;
@@ -91,4 +91,34 @@ fn item_update_sets_where_an_item_came_from() {
     assert_eq!(found.attribution(), "From example.com");
     session.ok("item_update", json!({ "board": board, "item": image, "origin": null }));
     assert_eq!(session.item(board, image).origin, None);
+}
+
+#[test]
+fn the_image_bank_refuses_bad_searches_and_ids_before_reaching_the_web() {
+    let mut session = Session::new();
+    let board = session.project();
+    let error = session.fail("image_bank_search", json!({ "query": "   " }));
+    assert!(error.contains("type what to search for"), "{error}");
+    let error = session.fail("image_bank_search", json!({ "query": "fog", "page": 99 }));
+    assert!(error.contains("page must be between"), "{error}");
+    let error = session.fail("image_bank_add", json!({ "board": board, "image": "../etc/passwd" }));
+    assert!(error.contains("not an image bank id"), "{error}");
+    let error = session.fail("image_bank_add", json!({ "board": 999, "image": "64258c79" }));
+    assert!(error.contains("board 999 does not exist"), "{error}");
+    assert_eq!(session.item_count(board), 0);
+}
+
+/// Real search and add, for a manual check: `cargo test -p fc-mcp --test web_tools -- --ignored`.
+#[test]
+#[ignore = "needs the internet"]
+fn an_image_from_the_bank_lands_on_the_board_with_its_credit() {
+    let mut session = Session::new();
+    let board = session.project();
+    let found = session.ok("image_bank_search", json!({ "query": "haunted house" }));
+    let id = found["images"][0]["id"].as_str().unwrap().to_owned();
+    let added = session.ok("image_bank_add", json!({ "board": board, "image": id }));
+    assert!(added["attribution"].as_str().unwrap().contains("via Openverse"), "{added}");
+    let item = session.item(board, added["items"][0].as_u64().unwrap());
+    assert!(matches!(item.kind, ItemKind::Media { .. }));
+    assert!(item.origin.unwrap().site.ends_with("via Openverse"));
 }

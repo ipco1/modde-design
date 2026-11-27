@@ -131,6 +131,12 @@ pub enum Source {
 
 /// Imports files dropped on the window this frame and places them where they were dropped
 /// (into a wall if dropped on one). Also handles Ctrl/Cmd+V of images and of copied files.
+// ponytail: links and images dragged from a browser (DR15.2) never reach egui. winit 0.30 on X11 (the app runs on
+// XWayland) asks a drop only for `text/uri-list` and refuses every URI that isn't `file://`
+// (`platform_impl/linux/x11/dnd.rs`, `parse_data`), and a browser offers an image or a link as its `https://`
+// address, so winit drops the event before `dropped_files` or `hovered_files` see it. Native Wayland has no drops
+// at all in winit. The way in for web content is the clipboard: Ctrl+V of a copied link makes its card
+// (`web::add_url`) and of a copied image an image card (`handle_paste`). Revisit when winit delivers text drops.
 pub fn handle_os_drops(app: &mut FrankApp, ctx: &egui::Context) {
     let (hovering, dropped, pointer) =
         ctx.input(|i| (i.raw.hovered_files.len(), i.raw.dropped_files.clone(), i.pointer.latest_pos()));

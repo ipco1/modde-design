@@ -5,7 +5,8 @@
 //! Budget: [`NET_WORKERS`] threads, started on the first job. Each job holds at most one page (2 MB) and one
 //! picture (20 MB) at a time, or one media download (200 MB, `fc_net::cards::MEDIA_MAX_BYTES`), so two workers
 //! peak near 400 MB only while two large videos download at once; previews stay under 50 MB. Jobs wait in an
-//! unbounded queue, which only grows with what the user pastes or refreshes.
+//! unbounded queue, which only grows with what the user pastes or refreshes. Image bank searches and thumbnails
+//! (DR15.4) share the threads: one search queues at most 20 thumbnails.
 
 use eframe::egui;
 use fc_core::assets::{self, ImportedAsset};
@@ -15,12 +16,15 @@ use fc_core::kinds::{Bookmark, BookmarkCommand, MapCommand, Place};
 use fc_core::origin::Origin;
 use fc_core::{BoardId, Id, MediaKind, V2};
 use fc_net::cards;
+use fc_net::image_bank::{self, BankImage, BankPage};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 
 /// Fetch threads. Two keep a slow site from holding up the next preview without hammering anyone.
 const NET_WORKERS: usize = 2;
+/// Longest side of a decoded image bank thumbnail (pixels). 20 results at 256 px take about 5 MB of textures.
+const BANK_THUMBNAIL_SIDE: u32 = 256;
 
 /// Work for the web worker.
 pub enum Job {
@@ -32,6 +36,12 @@ pub enum Job {
     Media { board: BoardId, url: String, at: V2 },
     /// Copy a picture file the user picked into the assets, as a link card's preview image.
     PreviewImageFile { board: BoardId, item: Id, path: PathBuf },
+    /// Search the image bank (DR15.4) for one page of results.
+    BankSearch { query: String, page: u32 },
+    /// Fetch and decode a bank result's thumbnail for the image bank window.
+    BankThumbnail { image: BankImage },
+    /// Download a bank image for a new card at `at`, credited to its author, source and licence.
+    BankImage { board: BoardId, image: BankImage, at: V2 },
 }
 
 /// A finished job.
@@ -50,6 +60,10 @@ pub enum DoneResult {
     MediaFailed { board: BoardId, at: V2, url: String, reason: String },
     /// Nothing changes; the reason goes to the status line.
     Failed(String),
+    /// A page of image bank results (or why there is none), for the search `query` and `page`.
+    BankPage { query: String, page: u32, result: Result<BankPage, String> },
+    /// A bank thumbnail, decoded; `None` when it couldn't be fetched or read.
+    BankThumbnail { id: String, thumbnail: Option<egui::ColorImage> },
 }
 
 /// The worker threads and their channels. Threads start on the first [`NetWorkers::submit`].
@@ -149,7 +163,30 @@ fn run(assets_dir: &Path, job: Job) -> Done {
             };
             Done { card: Some((board, item)), result }
         }
+        Job::BankSearch { query, page } => {
+            let result = image_bank::search(&query, page).map_err(|error| error.to_string());
+            Done { card: None, result: DoneResult::BankPage { query, page, result } }
+        }
+        Job::BankThumbnail { image } => {
+            let thumbnail = image_bank::thumbnail(&image).ok().and_then(|bytes| decode_thumbnail(&bytes));
+            Done { card: None, result: DoneResult::BankThumbnail { id: image.id, thumbnail } }
+        }
+        Job::BankImage { board, image, at } => {
+            let result = match image_bank::download(assets_dir, &image) {
+                Ok((asset, origin)) => DoneResult::Media { board, at, asset, origin },
+                Err(error) => DoneResult::Failed(format!("Couldn't add “{}” from the image bank: {error}", image.title)),
+            };
+            Done { card: None, result }
+        }
     }
+}
+
+/// A thumbnail's pixels, at most [`BANK_THUMBNAIL_SIDE`] on its longest side.
+fn decode_thumbnail(bytes: &[u8]) -> Option<egui::ColorImage> {
+    let decoded = image::load_from_memory(bytes).ok()?;
+    let small = decoded.thumbnail(BANK_THUMBNAIL_SIDE, BANK_THUMBNAIL_SIDE).to_rgba8();
+    let size = [small.width() as usize, small.height() as usize];
+    Some(egui::ColorImage::from_rgba_unmultiplied(size, small.as_raw()))
 }
 
 fn shown_host(url: &str) -> String {

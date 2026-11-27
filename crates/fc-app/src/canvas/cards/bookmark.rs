@@ -1,11 +1,12 @@
 //! The link card (DR5.4) and the web video card (DR5.8.1), as `Card/Link` in `04 · Componentes Draft`: the preview
 //! picture on top, then the site with its icon, the title and the description. The height follows what it shows;
-//! the user sets the width. A double-click opens the link in the browser.
+//! the user sets the width. A double-click opens the link in the browser; a web video plays in the mini player
+//! (`web/player.rs`) when this machine has one.
 //!
 //! While the preview is being fetched (`CardPaint::fetching`) the card is a skeleton (E-02). A link whose preview
 //! came back empty shows the failed state (E-03): a warning line and the bare URL. A web video shows its thumbnail
 //! with a play disc.
-// ponytail: web videos can't play inside egui; the card shows the thumbnail and opens the browser.
+// ponytail: web videos can't play inside egui; the card shows the thumbnail and plays in a mini player window.
 
 use super::web::{self, Picture, PictureState};
 use super::{Card, CardPaint, CardView, DoubleClick};

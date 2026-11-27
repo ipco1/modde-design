@@ -12,9 +12,11 @@
 //! `fetch` blocks until the response is read. Call it from a worker thread, never from the UI thread.
 //!
 //! On top of it: [`page`] reads what a web page says about itself, [`tiles`] makes a picture of a map, and
-//! [`cards`] fills in link, map and image cards with them (shared by the app and the MCP server).
+//! [`cards`] fills in link, map and image cards with them (shared by the app and the MCP server). [`image_bank`]
+//! searches free images on Openverse (DR15.4).
 
 pub mod cards;
+pub mod image_bank;
 pub mod page;
 pub mod tiles;
 

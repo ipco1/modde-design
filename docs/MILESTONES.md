@@ -10,20 +10,21 @@ How to read it:
 - Target dates are proposals, not decisions.
 - **Keep it current:** when you tick a function in `docs/TODO.md` that a milestone lists, update its row here.
 
-Counted on **2026-11-23**; M1 and M2 updated **2026-11-26** after the interface kit was merged.
+Counted on **2026-11-23**; M1 and M2 updated **2026-11-26** after the interface kit was merged, and M1, M6–M8 again
+on **2026-11-26** after the m1 run (image bank, web video player, load check).
 
 ## Summary
 
 | # | Milestone | Progress | Done | Partly | Not started | Total | Target |
 |:--|:--|--:|--:|--:|--:|--:|:--|
-| M1 | Mood board, functional | **91 %** | 35 | 4 | 1 | 40 | 11-26 |
+| M1 | Mood board, functional | **99 %** | 39 | 1 | 0 | 40 | 11-26 |
 | M2 | Interface kit applied (light and dark) | **done** (open items in TODO) | — | — | — | 8 branches | 11-27 |
 | M3 | Agents for the demo (MCP + use cases) | **13 %** | 1 | 3 | 15 | 19 | 11-30 |
 | M4 | SVG export (K1) | **0 %** | 0 | 0 | 4 | 4 | 12-01 |
 | M5 | Kiroween submission | see checklist | — | — | — | — | **12-03** (a day of margin) |
-| M6 | Draft P0, local (no server, no Design) | 88 % | 41 | 9 | 2 | 52 | after Kiroween |
-| M7 | Draft P0, full spec | 77 % | 41 | 9 | 9 | 59 | needs a server |
-| M8 | Draft complete (DR1–DR16) | 72 % | 77 | 18 | 25 | 120 | later |
+| M6 | Draft P0, local (no server, no Design) | 90 % | 44 | 6 | 2 | 52 | after Kiroween |
+| M7 | Draft P0, full spec | 80 % | 44 | 6 | 9 | 59 | needs a server |
+| M8 | Draft complete (DR1–DR16) | 74 % | 82 | 14 | 24 | 120 | later |
 | M9 | Collaboration (DR10) | 0 % | 0 | 0 | 8 | 8 | later |
 | M10 | Design mode, basic (design one screen) | 41 % | 30 | 71 | 59 | 160 | later |
 | M11 | Design system (components, styles, variables) | 12 % | 1 | 20 | 72 | 93 | later |
@@ -36,7 +37,7 @@ M1–M5 are the Kiroween cut, in that order. Everything from M6 on is after the 
 
 ---
 
-## M1. Mood board, functional (91 %)
+## M1. Mood board, functional (99 %)
 
 The board someone uses to collect a project's references.
 
@@ -47,12 +48,15 @@ DR11.1 undo, DR11.4 trash, DR12.1 search, DR13.5 themes, DR15.2 drag in, DR15.4 
 
 **Left:**
 - [x] DR13.5 Light and dark themes (theme preference, `view_set` theme), merged with M2
-- [ ] DR15.4 Built-in image bank (Pexels or Unsplash, with attribution)
-- [~] DR15.2 Drag in from outside: files work; links and images dragged from a browser don't
-- [~] DR5.8 Video: YouTube/Vimeo play in the browser; options in `docs/agents/recommendations-2026-11-23.md`
-- [~] DR2.3 Navigate between boards
-- [~] DR4.7 Delete
-- [ ] Load check at the target size (100+ images, 20–30+ videos, 40+ GIFs), frame times in `docs/HISTORY.md`
+- [x] DR15.4 Built-in image bank: Openverse (no API key), with author, source and licence; `image_bank_search`,
+  `image_bank_add`
+- [~] DR15.2 Drag in from outside: files work; links and images dragged from a browser are blocked by winit (it
+  drops non-`file://` URIs on X11), so they come in by paste. Needs a winit patch or a newer winit
+- [x] DR5.8 Video: YouTube/Vimeo play in a mini player window (a Chromium-family browser's app window), else the
+  browser
+- [x] DR2.3 Navigate between boards (a second window and pages in the tree moved out: multi-viewport, `projects.rs`)
+- [x] DR4.7 Delete (stuck drawings test added)
+- [x] Load check at the target size (110 images, 25 videos, 40 GIFs, 300 notes), frame times in `docs/HISTORY.md`
   (spec task 1.8)
 
 **Done when:** all of the above, and a fresh project can be turned into a v3-style mood board by hand without a crash
@@ -137,7 +141,7 @@ From the official rules (2026-11-16 version). Target 2026-12-03 to keep a day of
 
 | # | Milestone | What is missing, biggest first |
 |:--|:--|:--|
-| M6 | Draft P0, local | Not started: DR13.5 themes, DR16.6 MCP safety rules. Partly done: DR1.6, DR2.3, DR4.7, DR6.7, DR8.3, DR15.2, DR16.1, DR16.4, DR16.5. Leaves out what needs a server and DR5.21 (needs Design) |
+| M6 | Draft P0, local | Not started: DR13.5 themes, DR16.6 MCP safety rules. Partly done: DR1.6, DR6.7, DR15.2, DR16.1, DR16.4, DR16.5. Leaves out what needs a server and DR5.21 (needs Design) |
 | M7 | Draft P0, full | M6 plus roles, invites, comments and real time (DR10.1, DR10.2, DR10.5, DR10.6), MCP authorisation and connections (DR16.2, DR16.3), the design space card (DR5.21) |
 | M8 | Draft complete | M7 plus presentation (DR13.1–DR13.4), export and import (DR14), web clipper and phone capture (DR15), free walls and zone frames (DR7.1, DR7.6) |
 | M9 | Collaboration | `fc-server`, share link with a token, assets by hash, presence with the agent as a collaborator, undo per person (spec task 4) |
@@ -148,4 +152,6 @@ From the official rules (2026-11-16 version). Target 2026-12-03 to keep a day of
 | — | Motion | Last. The timeline is parked in `crates/fc-app/parked/timeline.rs` |
 
 ## Changelog
+- 2026-11-26: M1 to 99 % (m1 run): DR15.4, DR5.8, DR2.3, DR4.7 done, load check done; M6–M8 recounted for DR2.3,
+  DR4.7, DR8.3 (and DR5.8, DR15.4 in M8).
 - 2026-11-23: first version.

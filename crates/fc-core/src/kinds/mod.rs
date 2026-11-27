@@ -167,7 +167,7 @@ pub(crate) fn move_to<T>(list: &mut Vec<T>, from: usize, to: usize) {
 }
 
 /// Whether `url` is an absolute `http` or `https` URL, the only kinds the app opens.
-pub(crate) fn is_web_url(url: &str) -> bool {
+pub fn is_web_url(url: &str) -> bool {
     let lower = url.trim().to_ascii_lowercase();
     let rest = lower.strip_prefix("https://").or_else(|| lower.strip_prefix("http://"));
     rest.is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/'))

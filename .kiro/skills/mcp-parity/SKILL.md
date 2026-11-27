@@ -96,6 +96,9 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 |:--|:--|:--|
 | Drop / paste / pick images, GIFs, videos (into a wall or at a point) | `media_import` (paths or base64, board, position or wall) | [x] |
 | Play / pause a video | — | UI-only: hover/selection playback is viewport feedback; the file is unchanged |
+| Image bank: search free images, add one with its credit (toolbar More / canvas menu "Image bank…", DR15.4) | `image_bank_search` (read), `image_bank_add` | [x] |
+| Play a YouTube / Vimeo card in the mini player (double-click, "Play in mini player") | — | UI-only: playback in a browser window; the card is unchanged |
+| Drag a link or an image in from a browser | `url_add`, `media_import` `{url}` | blocked in the app (winit drops non-file URIs); paste works |
 
 ### View and app
 | Action (UI) | Planned tool | Status |

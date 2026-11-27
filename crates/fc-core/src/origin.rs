@@ -31,6 +31,10 @@ pub struct Origin {
     /// The author's page (`http` or `https`), linked when there is no `url`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub author_url: Option<String>,
+    /// The licence it is shared under, as people write it (`CC BY 2.0`, `CC0 1.0`), added to the credit line.
+    /// Empty when unknown or not needed.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub license: String,
 }
 
 impl Origin {
@@ -58,17 +62,20 @@ impl Origin {
             author: self.author.trim().chars().take(MAX_NAME_CHARS).collect(),
             site: self.site.trim().chars().take(MAX_NAME_CHARS).collect(),
             author_url: author_url.map(str::to_owned),
+            license: self.license.trim().chars().take(MAX_NAME_CHARS).collect(),
         })
     }
 
-    /// "From example.com" or "Ana Ruiz · Pexels": the attribution line a card shows.
+    /// "From example.com", "Ana Ruiz · Pexels" or "Ana Ruiz · Flickr · CC BY 2.0": the attribution line a card
+    /// shows.
     pub fn attribution(&self) -> String {
-        match (self.author.is_empty(), self.site.is_empty()) {
+        let credit = match (self.author.is_empty(), self.site.is_empty()) {
             (false, false) => format!("{} · {}", self.author, self.site),
             (false, true) => self.author.clone(),
             (true, false) => format!("From {}", self.site),
             (true, true) => format!("From {}", self.url),
-        }
+        };
+        if self.license.is_empty() { credit } else { format!("{credit} · {}", self.license) }
     }
 
     /// The web page the credit opens: the source itself, else the author's page.
