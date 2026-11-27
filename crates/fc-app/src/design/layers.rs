@@ -46,6 +46,12 @@ pub struct LayersState {
     /// The row under the pointer and the egui pass it was seen in, for the canvas's hover outline
     /// (`hover.rs`). A pass number keeps a hidden panel's last row from sticking.
     hovered_row: Option<(Id, u64)>,
+    /// The selection the panel last revealed: a new one unfolds its ancestors and scrolls to its row.
+    revealed: Vec<Id>,
+    /// The row to scroll to once the rows are rebuilt.
+    scroll_to: Option<Id>,
+    /// Whether the last selection change came from a click on a row (no scrolling then).
+    was_picked_here: bool,
 }
 
 impl LayersState {
@@ -87,6 +93,7 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
         super::assets::show(app, ui);
         return;
     }
+    reveal_selection(app);
     refresh_rows(app);
     let mut actions = Vec::new();
     if app.design_ui.layers.rows.is_empty() {
@@ -101,7 +108,15 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     ui.painter().text(caption_pos, Align2::LEFT_CENTER, "Layers", caption_font, theme::text_secondary());
     let mut row_rects: Vec<(Id, Rect)> = Vec::new();
     let row_count = app.design_ui.layers.rows.len();
-    egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, ROW_HEIGHT, row_count, |ui, range| {
+    let mut scroll = egui::ScrollArea::vertical().auto_shrink([false, false]);
+    if let Some(target) = app.design_ui.layers.scroll_to.take()
+        && let Some(position) = app.design_ui.layers.rows.iter().position(|row| row.id == target)
+    {
+        let spacing = ui.spacing().item_spacing.y;
+        let offset = (position as f32 * (ROW_HEIGHT + spacing) - ROW_HEIGHT * 3.0).max(0.0);
+        scroll = scroll.vertical_scroll_offset(offset);
+    }
+    scroll.show_rows(ui, ROW_HEIGHT, row_count, |ui, range| {
         ui.spacing_mut().item_spacing.y = 0.0;
         for position in range {
             let row = app.design_ui.layers.rows[position];
@@ -135,6 +150,34 @@ fn tab_bar(app: &mut FrankApp, ui: &mut Ui) {
             app.show_projects = false;
         }
     });
+}
+
+/// When the selection changed (a click on the canvas, a key), unfolds the frames and groups around the selected
+/// layers and asks the list to scroll to the first one, so the panel always shows what is selected.
+fn reveal_selection(app: &mut FrankApp) {
+    if app.design_ui.layers.revealed == app.sel.items {
+        return;
+    }
+    app.design_ui.layers.revealed = app.sel.items.clone();
+    let Some(&first) = app.sel.items.first() else { return };
+    super::pick::tree(app);
+    let tree = &app.design_ui.tree;
+    let layers = &mut app.design_ui.layers;
+    let mut unfolded = false;
+    for selected in &app.sel.items {
+        for ancestor in tree.chain(*selected).into_iter().skip(1) {
+            unfolded |= layers.collapsed.remove(&ancestor);
+        }
+    }
+    if unfolded {
+        layers.rows_key = None;
+    }
+    let is_listed = layers.rows.iter().any(|row| row.id == first);
+    // A row picked in the panel is on screen already; only a selection made elsewhere scrolls.
+    if unfolded || !is_listed || !layers.was_picked_here {
+        layers.scroll_to = Some(first);
+    }
+    layers.was_picked_here = false;
 }
 
 /// Rebuilds the rows when the board, its revision or the folds changed.
@@ -316,6 +359,7 @@ fn apply(app: &mut FrankApp, action: Action) {
     let board = app.current;
     match action {
         Action::Select { id, is_additive } => {
+            app.design_ui.layers.was_picked_here = true;
             if !is_additive {
                 app.sel.set(id);
             } else if let Some(position) = app.sel.items.iter().position(|selected| *selected == id) {

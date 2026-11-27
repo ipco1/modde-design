@@ -117,3 +117,4 @@ fn a_layer_dragged_onto_a_frame_joins_it_and_dragged_off_leaves_it() {
     harness.drag(v2(0.0, 0.0), v2(600.0, 0.0));
     assert_eq!(harness.app.doc.item(dot).unwrap().frame, None);
 }
+

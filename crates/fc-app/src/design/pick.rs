@@ -9,7 +9,8 @@
 //!   what the card does (edit a text, edit a path's points).
 //! - **Ctrl/⌘+click** selects the deepest layer under the pointer.
 //! - **Enter** selects the children of the selected layers (or edits the selected text), **Shift+Enter** their
-//!   parents.
+//!   parents. (Figma's Tab for the next sibling is left out: egui moves keyboard focus with Tab before the canvas
+//!   sees the key.)
 //! - A **marquee** that starts on a frame's empty area selects that frame's children it touches; one that starts on
 //!   the board selects top-level layers.
 //!
