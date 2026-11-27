@@ -2,6 +2,47 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-27 · Design v2, MCP side (`design-mcp`, branch `feat/design-mcp`)
+- **Explicit parent** (`fc-core/src/kinds/frame.rs`): `Item::frame` stores the frame an item is in; `parents()`
+  reads it. `frame::settle` (after every board command) adopts items a gesture created or moved by where they land
+  (old geometry, kept as the default for drops), keeps every frame's children after it in the item list, drops
+  dangling pointers and breaks cycles. `design_apply` / `design_move` are explicit and never second-guessed. File
+  version 5 writes the old geometric parents once (`migrate.rs`); every load settles the boards.
+- **Node tree** (`fc-core/src/design_tree/`): `Node` with type, parent, x/y relative to the parent frame, sizes,
+  fill/hug sizing, optional style/layout/text/tokens, problems; `design_read` filters by ids, depth, fields, within.
+- **`design_apply`** (`design_tree/apply.rs`, `Command::Design`): insert subtrees with keys (`"@key"`), update,
+  move, delete, copy (with overrides), replace; one Command so one undo step; runs on a copy, so all or nothing,
+  and the error names the op. `design_move` (layers drag: parent + index, or a slot next to a sibling).
+- **Text measured in fc-core** (`text_metrics.rs`, ttf-parser over the bundled Inter 400/500/600 and Geist Mono,
+  plus installed faces fc-mcp registers per family): why ttf-parser: already in the tree, pure Rust, same files the
+  app and resvg draw; no kerning, so boxes never clip. `design_tree/text.rs` fits labels by growth (auto, fixed
+  width, fixed size); reflow refits texts the command touched and the ones a layout gave a new width, then lays
+  out again. The app's own measure still wins for labels it measures.
+- **Variables** (`fc-core/src/variables.rs`): project variables with modes, `Item::tokens` bindings, resolved
+  into the style after every command; `variables_set` (add, change, rename, remove, modes), `variables_mode_set`
+  (board or frame), `variables_read`. `Frame::radius` and `Frame::variable_mode` added.
+- **Icons** (`fc-core/src/kinds/icon.rs`, `build.rs`): `ItemKind::Icon`, the vendored Phosphor set compiled in,
+  `icon::search` (slugs, UI synonyms, near misses) and `icon_search`; unknown names are refused with suggestions.
+  The app draws it (`canvas/cards/icon.rs`, tinted SVG); SVG export writes its paths.
+- **`design_render`** (`fc-mcp/src/render.rs`): the SVG export rasterized with resvg (system + bundled fonts) into
+  a PNG returned as an MCP image content block (`_mcp_image` in `tool_result`), with a pixel budget and `save_to`.
+  `design_check` (`design_tree/check.rs`): overflow, clipped, outside parent, overlaps, missing font/icon, WCAG AA.
+- **Small fixes:** `item_create` takes `"Ellipse"`, `{"Ellipse": {}}` and double-encoded kinds; new rects, ellipses
+  and polygons have no stroke; `board_read` filters (`ids`, `kinds`, `within`) and comes back compact when asked
+  or past 60 000 characters; `arrange_align` `to` + `inset`; F15 checked (both reads come from one workspace).
+- **Discoverability:** `initialize` instructions point design work at `design_guide` → `design_apply` →
+  `design_check` → `design_render`; `serverInfo.version` is `<version>+<git commit>` (`fc-mcp/build.rs`); README
+  section on keeping `target/debug/fc-mcp` fresh.
+- **Acceptance (study §7)**, offline against `/tmp/fc-crm`, script `/tmp/design-mcp/acceptance.py`: the Customers
+  screen (1440×1024, v5 tokens light/dark, Inter 400/500/600 since Geist isn't installed, Phosphor icons) in
+  **9 tool calls** (project, design space, guide, variables, 2 × `design_apply`, check, render, checkpoint),
+  0 coordinates computed, 228 nodes all inside the root frame, `design_check` 0 problems, render
+  `/tmp/design-mcp/customers.png`.
+- Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (clean), `cargo test --workspace
+  --no-fail-fast` (green; new core tests in `design_tree/tests.rs`, `variables.rs`, `kinds/icon.rs`,
+  `text_metrics.rs`, `frame.rs`, `migrate.rs`, `arrange/align.rs`; MCP tests in `tests/design_tree_tools.rs`).
+  Not run in the app (owner asked for no screenshot rounds); the app compiles and its tests pass.
+
 ## 2026-11-27 · `frame_create` MCP tool
 - `Command::FrameCreate` (`fc-core/src/kinds/frame.rs`): a frame from a preset (Desktop, Tablet, Phone, any case) or
   a size, with a name (default: the preset's), a fill and clip content; without a position it goes right of the

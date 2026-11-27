@@ -32,6 +32,14 @@ printf '%s\n' \
   | target/release/fc-mcp --project /tmp/fc-test --offline
 ```
 
+### Keep the binary fresh
+
+A harness starts whatever `fc-mcp` binary its config names, so an old `target/debug/fc-mcp` keeps answering with
+old tools (the 2026-11-27 study's `unknown variant Frame` was exactly that). `initialize` answers
+`serverInfo.version` as `<crate version>+<git commit>` (`-dirty` with uncommitted changes); compare it with
+`git rev-parse --short=10 HEAD`. Rebuild with `cargo build -p fc-mcp` after pulling, and restart the server in the
+harness (Kiro: MCP Servers view, reconnect).
+
 ## Harness configuration
 
 Use the absolute path of the binary if it isn't on `$PATH`.
@@ -105,7 +113,7 @@ It takes the same `mcpServers` block. Live mode needs Unix sockets, so on Window
 | `board_rename` | Rename a board |
 | `board_delete` | Delete a board and everything inside it |
 | `board_move` | Drag a board into another board or to the top level |
-| `item_create` | Add a note, text, wall, scene, rectangle, ellipse, or a media card for an imported asset |
+| `item_create` | Add a note, text, wall, scene, rectangle, ellipse, icon, or a media card for an imported asset (`"Ellipse"`, `{"Ellipse": {}}` and a kind sent as a JSON string all work; new shapes have no stroke) |
 | `path_create` | Draw with the Pen tool |
 | `item_update` | Edit note text, wall/scene title, scene body, caption, name, font size, radius, closed |
 | `item_transform` | Move, resize, rotate, scale or fade one item |
@@ -135,7 +143,7 @@ It takes the same `mcpServers` block. Live mode needs Unix sockets, so on Window
 | `board_info` | Look at a board card or crumb: icon shown, colour, summary by sort, stable link `fc://board/<id>/<slug>` |
 | `board_icon_suggest`, `board_icon_upload` | The icon picker's lists (by name, per word, initials, search); "Upload image" as the icon |
 | `items_lock` | Lock / unlock items (a locked item can't be moved, resized, rotated or deleted) |
-| `arrange_align` | Align the selection's left, center, right, top, middle or bottom |
+| `arrange_align` | Align the selection's left, center, right, top, middle or bottom; or to another item (`to`) with an `inset` |
 | `page_update`, `bookmark_update`, `map_update`, `file_update`, `swatch_update`, `font_update`, `audio_update` | Edit a page, link card, map, file card, swatch, font card or audio card |
 | `swatch_create` | Canvas menu "Swatch": swatches for one or more colours, in a row |
 | `swatch_palette_from_image` | Select an image, "Extract palette": 5–8 swatches of its main colours under it |
@@ -157,7 +165,7 @@ It takes the same `mcpServers` block. Live mode needs Unix sockets, so on Window
 | `guide_create`, `guide_step_add`, `guide_step_update`, `guide_flip_all` | "New guide", a step's "Add a step", editing a step's front (your work) and back (the guide), the done check and the flip button, "Show every back" / "Show every front" |
 | `guide_read` | The guides on a board with every step's front and back, progress and the first step not done: the context to help with the user's current step |
 | `workspace_tree` | Look at the sidebar |
-| `board_read` | Open a board and look at it: items, links, walls, breadcrumb |
+| `board_read` | Open a board and look at it: items, links, walls, breadcrumb; filter with `ids`, `kinds`, `within`; `compact: true` (automatic past 60 000 characters) |
 | `board_search` | Sidebar search |
 | `search` | The search box (Ctrl+K): board names and every item's words (notes, pages, tasks, cells, tickets, captions, comments, labels, image descriptions), with kind, label, person, date, project and board filters, sort by relevance, last seen or last changed; each hit has the board path, a snippet with byte ranges of the matches and its `fc://item/…` link, and the results the search's `fc://search?…` link. Empty: the recents. With `board`: find in the board (Ctrl+F). Live mode answers from the app's index |
 | `item_describe` | Item menu "Describe for search…": what an image shows, in words and tags, so search finds it by content (DR12.3; look at the image with `image_info`'s path first). `search` with `is_described: false` lists the images still to describe |
@@ -179,7 +187,39 @@ It takes the same `mcpServers` block. Live mode needs Unix sockets, so on Window
 | `selection_set` | Click, Shift+click, marquee (live only) |
 | `view_set` | Zoom, fit, center, toggle sidebar/inspector (live only) |
 | `app_status` | See which board is open, what is selected, the zoom (live only) |
+| `design_guide` | How to design with these tools; read it once (also summed up in `initialize`'s `instructions`) |
+| `design_apply` | Build and edit a design in one call: insert subtrees, update, move, delete, copy, replace (one undo step, all or nothing) |
+| `design_move` | Layers panel drag: into a frame or group, out of one, next to a sibling (`slot`) |
+| `design_read` | The layers and properties panels: the node tree, compact, with problems |
+| `design_check` | What looks wrong, without a picture |
+| `design_render` | Export as PNG: an MCP image block you can look at (`save_to` writes the file) |
+| `icon_search` | The icon picker: Phosphor regular names |
+| `variables_set`, `variables_mode_set`, `variables_read` | The Variables window: tokens with light and dark values, the mode of a frame or board |
 
+## Design: building screens
+
+Design spaces are boards of kind `Design`. Their items are a **tree of nodes**: every item stores its frame
+(`Item::frame`) and its group (`Item::group`), children are drawn in order, and auto layout places them. The
+workflow (`design_guide` has the full text):
+
+1. `variables_set`: the system's colours and numbers, one value per mode (`{"light": "#FFFFFF", "dark": "#141414"}`).
+2. `design_apply`: whole subtrees per call. A node is `{"type": "frame" | "text" | "rect" | "ellipse" | "polygon" |
+   "icon" | "image" | "group", "key": "sidebar", …props, "children": […]}`. Positions `x`/`y` are relative to the
+   parent frame's top-left corner and only matter without auto layout. Sizes are a number, `"fill"` or `"hug"`.
+   Colours are `#hex`, `none` or `"$variable"`. Later operations point at earlier nodes as `"@key"`; the answer maps
+   keys to ids, gives the named nodes with their measured sizes and lists the problems in what changed.
+3. `design_check`, then `design_render` to look at the PNG before you deliver.
+
+Text is measured in fc-core (`text_metrics.rs`, ttf-parser over the bundled Inter faces and any installed family
+the board uses), so a text without a width hugs its words and one with a width (or `"fill"`) wraps, on create.
+Renders use resvg with the installed fonts plus the bundled ones; a family that isn't installed renders and
+measures as Inter, and `design_check` says so (`missing_font`).
+
+The older one-op tools (`item_create`, `item_style`, `layout_set`, `frame_create`…) still work on design boards;
+an item they create or move lands in the frame under its centre, as a drop does in the app. `design_apply` and
+`design_move` never guess: their parents are what you say.
+
+## Harness configuration
 Every result has the form `{"content": [{"type": "text", "text": <pretty JSON>}], "structuredContent": {...}, "isError": false}`.
 Array results are wrapped as `{"result": [...]}`. A failure, such as "board 12 does not exist", comes back as a
 result with `isError: true` and a plain text message. Protocol errors use JSON-RPC codes: -32601 for an unknown
