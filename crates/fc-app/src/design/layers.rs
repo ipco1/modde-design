@@ -55,6 +55,12 @@ pub struct LayersState {
 }
 
 impl LayersState {
+    /// Starts renaming `id` in the panel (a double-click on a frame's title on the canvas), and shows its row.
+    pub fn start_rename(&mut self, id: Id, name: &str) {
+        self.renaming = Some((id, name.to_owned()));
+        self.scroll_to = Some(id);
+    }
+
     /// The layer whose row the pointer is over in this egui pass.
     pub fn hovered_row(&self, pass: u64) -> Option<Id> {
         self.hovered_row.filter(|(_, seen)| *seen == pass).map(|(id, _)| id)

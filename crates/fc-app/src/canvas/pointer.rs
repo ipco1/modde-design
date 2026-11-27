@@ -167,6 +167,14 @@ fn double_click(app: &mut FrankApp, point: V2, screen: Pos2, rect: Rect) {
     if app.tool != Tool::Select {
         return;
     }
+    // Design: a double-click on a frame's title renames it, in the layers panel.
+    if let Some(frame) = crate::design::frames::title_at(app, screen, rect) {
+        let name = app.doc.item(frame).map(|item| item.name.clone()).unwrap_or_default();
+        app.design_ui.layers.start_rename(frame, &name);
+        app.design_ui.left_tab = crate::design::LeftTab::Layers;
+        app.show_projects = true;
+        return;
+    }
     let Some(id) = hit(&app.doc, point, app.time) else {
         if crate::design::is_design_board(app) {
             return;
