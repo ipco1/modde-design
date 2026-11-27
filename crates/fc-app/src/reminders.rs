@@ -17,6 +17,7 @@
 use crate::app::FrankApp;
 use crate::icons::{self, Icon};
 use crate::theme;
+use crate::widgets::{self, ButtonKind, ButtonSize};
 use eframe::egui::{self, Align2, Id, Order, RichText, Ui, vec2};
 use fc_core::ids::{PersonId, TicketId};
 use fc_core::model::{Document, ItemKind};
@@ -41,6 +42,11 @@ const MAX_NOTICES: usize = 50;
 const NOTICE_WIDTH: f32 = 320.0;
 const NOTICE_MARGIN: f32 = 16.0;
 const NOTICE_GAP: f32 = 8.0;
+/// Gap between a notice's lines and above its buttons.
+const NOTICE_LINE_GAP: f32 = 4.0;
+const NOTICE_BUTTONS_GAP: f32 = 8.0;
+/// A long task title wraps to this many lines, then ends in "…".
+const NOTICE_TITLE_ROWS: usize = 2;
 
 /// What the reminders remember between frames.
 #[derive(Default)]
@@ -109,7 +115,7 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
         ctx.request_repaint_after(wait.min(MAX_WAKE));
     }
     let mut opened = None;
-    draw(ctx, &mut app.reminders_ui, &mut opened);
+    draw(ctx, app.canvas.rect, &mut app.reminders_ui, &mut opened);
     if let Some(task) = opened {
         crate::my_tasks::open_task(app, task);
     }
@@ -273,35 +279,41 @@ impl<'a> TaskFields<'a> {
     }
 }
 
-/// The newest notices, stacked up from the bottom-right corner. Shown in place, without sliding in.
-fn draw(ctx: &egui::Context, state: &mut RemindersState, opened: &mut Option<TaskRef>) {
+/// The newest notices, stacked down from the canvas's top-right corner (clear of the zoom pill, the minimap and the
+/// toasts at the bottom). Shown in place, without sliding in.
+fn draw(ctx: &egui::Context, canvas: egui::Rect, state: &mut RemindersState, opened: &mut Option<TaskRef>) {
     if state.notices.is_empty() {
         return;
     }
-    let screen = ctx.content_rect();
-    let anchor = screen.right_bottom() - vec2(NOTICE_MARGIN, NOTICE_MARGIN);
+    // Before the first canvas frame the rect is empty: fall back to the window.
+    let area = if canvas.is_positive() { canvas } else { ctx.content_rect() };
+    let anchor = area.right_top() + vec2(-NOTICE_MARGIN, NOTICE_MARGIN);
     let mut dismissed = Vec::new();
     let hidden = state.notices.len().saturating_sub(MAX_NOTICES_SHOWN);
     egui::Area::new(Id::unique("fc-reminder-notices"))
         .order(Order::Foreground)
-        .pivot(Align2::RIGHT_BOTTOM)
+        .pivot(Align2::RIGHT_TOP)
         .fixed_pos(anchor)
         .show(ctx, |ui| {
             ui.spacing_mut().item_spacing.y = NOTICE_GAP;
             if hidden > 0 {
                 let more = format!("{hidden} more");
-                theme::island_frame().show(ui, |ui| {
+                widgets::popover_frame().show(ui, |ui| {
                     ui.set_width(NOTICE_WIDTH);
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(more).font(theme::regular(12.0)).color(theme::text_secondary()));
-                        if ui.button("Dismiss all").clicked() {
-                            dismissed.extend(0..state.notices.len());
-                        }
+                        let font = theme::regular(theme::UI_SM);
+                        ui.label(RichText::new(more).font(font).color(theme::text_secondary()));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let dismiss_all = "Dismiss all";
+                            if widgets::button(ui, ButtonKind::Ghost, ButtonSize::Small, None, dismiss_all).clicked() {
+                                dismissed.extend(0..state.notices.len());
+                            }
+                        });
                     });
                 });
             }
             for (index, notice) in state.notices.iter().enumerate().skip(hidden) {
-                theme::island_frame().show(ui, |ui| {
+                widgets::popover_frame().show(ui, |ui| {
                     ui.set_width(NOTICE_WIDTH);
                     match notice_card(ui, notice) {
                         Some(NoticeChoice::Open) => {
@@ -333,24 +345,43 @@ fn notice_card(ui: &mut Ui, notice: &Notice) -> Option<NoticeChoice> {
         NoticeKind::Reminder { due } => ("Reminder", due.as_ref().map(|due| format!("Due {due}"))),
         NoticeKind::Assigned { by } => ("Assigned to you", Some(format!("By {by}"))),
     };
+    let icon = match notice.kind {
+        NoticeKind::Reminder { .. } => Icon::Clock,
+        NoticeKind::Assigned { .. } => Icon::User,
+    };
     let mut choice = None;
+    ui.spacing_mut().item_spacing.y = NOTICE_LINE_GAP;
     ui.horizontal(|ui| {
-        icons::icon(ui, Icon::Clock, 16.0, theme::text_secondary());
-        ui.label(RichText::new(kind_label).font(theme::medium(12.0)).color(theme::text_secondary()));
+        icons::icon(ui, icon, theme::ICON_SIZE, theme::icon_secondary());
+        ui.label(RichText::new(kind_label).font(theme::medium(theme::UI_SM)).color(theme::text_secondary()));
     });
-    ui.label(RichText::new(&notice.title).font(theme::semibold(13.0)).color(theme::text_primary()));
+    ui.label(title_galley(ui, &notice.title));
     if let Some(detail) = detail {
-        ui.label(RichText::new(detail).font(theme::regular(12.0)).color(theme::text_secondary()));
+        ui.label(RichText::new(detail).font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
     }
+    ui.add_space(NOTICE_BUTTONS_GAP - NOTICE_LINE_GAP);
     ui.horizontal(|ui| {
-        if crate::dashboard::primary_button(ui, "Open").clicked() {
+        if widgets::button(ui, ButtonKind::Primary, ButtonSize::Small, None, "Open").clicked() {
             choice = Some(NoticeChoice::Open);
         }
-        if ui.button("Dismiss").clicked() {
+        if widgets::button(ui, ButtonKind::Secondary, ButtonSize::Small, None, "Dismiss").clicked() {
             choice = Some(NoticeChoice::Dismiss);
         }
     });
     choice
+}
+
+/// The task's title, wrapped to the notice's width and cut after [`NOTICE_TITLE_ROWS`] lines.
+fn title_galley(ui: &Ui, title: &str) -> std::sync::Arc<egui::Galley> {
+    let format = egui::TextFormat::simple(theme::semibold(theme::UI_MD), theme::text_primary());
+    let mut job = egui::text::LayoutJob::single_section(title.to_owned(), format);
+    job.wrap = egui::text::TextWrapping {
+        max_width: ui.available_width(),
+        max_rows: NOTICE_TITLE_ROWS,
+        break_anywhere: false,
+        overflow_character: Some('\u{2026}'),
+    };
+    ui.painter().layout_job(job)
 }
 
 /// Desktop notifications over the session D-Bus (`org.freedesktop.Notifications`), sent by one worker thread so

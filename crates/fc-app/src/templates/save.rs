@@ -3,11 +3,16 @@
 
 use crate::app::FrankApp;
 use crate::theme;
+use crate::widgets::{self, ButtonKind, ButtonSize, SelectOption, TooltipExt};
 use eframe::egui::{self, RichText, Ui};
 use fc_core::templates::{TemplateCategory, TemplateCommand, TemplateSave};
 use fc_core::{BoardId, Command};
 
 const DIALOG_WIDTH: f32 = 360.0;
+/// Gap between a field's label and the field, and between fields.
+const LABEL_GAP: f32 = 4.0;
+const FIELD_GAP: f32 = 12.0;
+const DESCRIPTION_ROWS: usize = 2;
 
 pub struct SaveDialog {
     board: BoardId,
@@ -41,22 +46,25 @@ enum Choice {
 pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     let Some(mut dialog) = app.templates_ui.save.take() else { return };
     let mut choice = Choice::Open;
-    let modal = egui::Modal::new(egui::Id::unique("fc-template-save")).show(ctx, |ui| {
+    let modal = egui::Modal::new(egui::Id::unique("fc-template-save"))
+        .frame(widgets::modal_frame())
+        .backdrop_color(theme::overlay_scrim());
+    let shown = modal.show(ctx, |ui| {
         ui.set_width(DIALOG_WIDTH);
-        ui.label(RichText::new("Save as template").font(theme::semibold(16.0)).color(theme::text_primary()));
-        ui.add_space(12.0);
+        if widgets::modal_title_bar(ui, "Save as template").clicked() {
+            choice = Choice::Cancel;
+        }
         fields(ui, &mut dialog);
-        ui.add_space(16.0);
-        ui.horizontal(|ui| {
-            if crate::dashboard::primary_button(ui, "Save template").clicked() {
+        widgets::modal_footer(ui, |ui| {
+            if widgets::button(ui, ButtonKind::Primary, ButtonSize::Medium, None, "Save template").clicked() {
                 choice = Choice::Save;
             }
-            if ui.button("Cancel").clicked() {
+            if widgets::button(ui, ButtonKind::Secondary, ButtonSize::Medium, None, "Cancel").clicked() {
                 choice = Choice::Cancel;
             }
         });
     });
-    if modal.should_close() && matches!(choice, Choice::Open) {
+    if shown.should_close() && matches!(choice, Choice::Open) {
         choice = Choice::Cancel;
     }
     match choice {
@@ -67,28 +75,36 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
 }
 
 fn fields(ui: &mut Ui, dialog: &mut SaveDialog) {
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let width = ui.available_width();
     label(ui, "Name");
-    ui.add(egui::TextEdit::singleline(&mut dialog.name).desired_width(f32::INFINITY));
-    ui.add_space(8.0);
+    widgets::Input::new(&mut dialog.name).hint("Template name").width(width).id_salt("fc-template-name").show(ui);
+    ui.add_space(FIELD_GAP);
     label(ui, "Description");
-    let description = egui::TextEdit::multiline(&mut dialog.description).desired_rows(2).desired_width(f32::INFINITY);
-    ui.add(description.hint_text("What it is for"));
-    ui.add_space(8.0);
+    let description = egui::TextEdit::multiline(&mut dialog.description)
+        .desired_rows(DESCRIPTION_ROWS)
+        .desired_width(f32::INFINITY)
+        .font(theme::regular(theme::UI_MD))
+        .hint_text(RichText::new("What it is for").color(theme::text_secondary()));
+    ui.add(description);
+    ui.add_space(FIELD_GAP);
     label(ui, "Category");
-    egui::ComboBox::from_id_salt("fc-template-category").selected_text(dialog.category.label()).show_ui(ui, |ui| {
-        for category in TemplateCategory::ALL {
-            ui.selectable_value(&mut dialog.category, category, category.label());
-        }
-    });
-    ui.add_space(8.0);
-    ui.checkbox(&mut dialog.includes_sub_boards, "Include the boards inside it");
-    ui.checkbox(&mut dialog.marks_sample, "Mark the cards as sample content")
-        .on_hover_text("Whoever uses the template can leave them out and keep walls, headings and board cards");
+    let options: Vec<SelectOption<'_, TemplateCategory>> = TemplateCategory::ALL
+        .iter()
+        .map(|category| SelectOption { value: *category, label: category.label() })
+        .collect();
+    widgets::select(ui, "fc-template-category", &mut dialog.category, &options, width);
+    ui.add_space(FIELD_GAP);
+    widgets::checkbox(ui, &mut dialog.includes_sub_boards, "Include the boards inside it");
+    ui.add_space(LABEL_GAP);
+    widgets::checkbox(ui, &mut dialog.marks_sample, "Mark the cards as sample content")
+        .tooltip("Whoever uses the template can leave them out and keep walls, headings and board cards");
     // ponytail: templates are private to this project folder; sharing with a team waits for accounts (DR10).
 }
 
 fn label(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).font(theme::medium(12.0)).color(theme::text_secondary()));
+    ui.label(RichText::new(text).font(theme::medium(theme::UI_SM)).color(theme::text_secondary()));
+    ui.add_space(LABEL_GAP);
 }
 
 pub(super) fn save(app: &mut FrankApp, dialog: SaveDialog) {

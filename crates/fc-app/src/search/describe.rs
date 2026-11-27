@@ -2,17 +2,21 @@
 //! few tags, so search finds it by its content. It dispatches `ItemDescribe` (MCP `item_describe`), the same
 //! command an agent uses after looking at the image.
 //!
-//! ponytail: my layout (no design for it): a centred window like the "Add link" prompt.
+//! ponytail: my layout (no design for it): a kit modal like the "Add link" prompt.
 
 use crate::app::FrankApp;
+use crate::icons::Icon;
 use crate::theme;
-use eframe::egui::{self, Align2, RichText, vec2};
+use crate::widgets::{self, ButtonKind, ButtonSize, MenuRowKind};
+use eframe::egui::{self, RichText};
 use fc_core::search::ItemDescribe;
 use fc_core::{BoardId, Command, Id, ItemKind};
 use std::ops::ControlFlow;
 
-const DIALOG_TOP: f32 = 120.0;
 const DIALOG_WIDTH: f32 = 420.0;
+/// Gap between a label and its field, and between the two fields.
+const LABEL_GAP: f32 = 4.0;
+const FIELD_GAP: f32 = 12.0;
 const TEXT_ROWS: usize = 4;
 
 /// The dialog's fields while it is open.
@@ -32,7 +36,9 @@ pub fn menu_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
     if !matches!(item.kind, ItemKind::Media { .. } | ItemKind::ImageStack(_)) {
         return ControlFlow::Continue(());
     }
-    if ui.button("Describe for search…").clicked() {
+    let icon = Some(Icon::MagnifyingGlass);
+    let row = widgets::menu_row(ui, MenuRowKind::Default, icon, "Describe for search\u{2026}", "");
+    if row.clicked() {
         let description = item.description.clone().unwrap_or_default();
         app.search_ui.describe = Some(Draft {
             board: app.current,
@@ -46,44 +52,50 @@ pub fn menu_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
     ControlFlow::Continue(())
 }
 
-/// The dialog, while it is open.
+/// The dialog (kit `Modal`), while it is open. Escape, the close button or a click on the scrim closes it.
 pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     let Some(mut draft) = app.search_ui.describe.take() else { return };
-    let mut is_open = true;
     let mut is_saved = false;
     let mut is_cancelled = false;
-    egui::Window::new("Describe for search")
-        .collapsible(false)
-        .resizable(false)
-        .anchor(Align2::CENTER_TOP, vec2(0.0, DIALOG_TOP))
-        .fixed_size(vec2(DIALOG_WIDTH, 0.0))
-        .open(&mut is_open)
-        .show(ctx, |ui| {
-            let hint = "What it shows, such as \"two children on a beach at sunset\"";
-            ui.label(RichText::new("Search finds it by these words").color(theme::text_secondary()));
-            ui.add_space(4.0);
-            let text = egui::TextEdit::multiline(&mut draft.text).hint_text(hint).desired_rows(TEXT_ROWS);
-            let response = ui.add(text.desired_width(f32::INFINITY));
-            if draft.wants_focus {
-                response.request_focus();
-                draft.wants_focus = false;
-            }
-            ui.add_space(8.0);
-            ui.label(RichText::new("Tags, separated by commas").color(theme::text_secondary()));
-            let tags = egui::TextEdit::singleline(&mut draft.tags).hint_text("beach, sunset, film grain");
-            ui.add(tags.desired_width(f32::INFINITY));
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                is_saved = ui.button("Save").clicked();
-                is_cancelled = ui.button("Cancel").clicked();
-            });
+    let modal = egui::Modal::new(egui::Id::unique("fc-describe-for-search"))
+        .frame(widgets::modal_frame())
+        .backdrop_color(theme::overlay_scrim());
+    let shown = modal.show(ctx, |ui| {
+        ui.set_width(DIALOG_WIDTH);
+        if widgets::modal_title_bar(ui, "Describe for search").clicked() {
+            is_cancelled = true;
+        }
+        let hint = "What it shows, such as \"two children on a beach at sunset\"";
+        field_label(ui, "Search finds it by these words");
+        let text = egui::TextEdit::multiline(&mut draft.text)
+            .hint_text(RichText::new(hint).color(theme::text_secondary()))
+            .font(theme::regular(theme::UI_MD))
+            .desired_rows(TEXT_ROWS);
+        let response = ui.add(text.desired_width(f32::INFINITY));
+        if draft.wants_focus {
+            response.request_focus();
+            draft.wants_focus = false;
+        }
+        ui.add_space(FIELD_GAP);
+        field_label(ui, "Tags, separated by commas");
+        let tags = widgets::Input::new(&mut draft.tags).hint("beach, sunset, film grain").width(DIALOG_WIDTH);
+        tags.id_salt("fc-describe-tags").show(ui);
+        widgets::modal_footer(ui, |ui| {
+            is_saved = widgets::button(ui, ButtonKind::Primary, ButtonSize::Medium, None, "Save").clicked();
+            is_cancelled |= widgets::button(ui, ButtonKind::Secondary, ButtonSize::Medium, None, "Cancel").clicked();
         });
-    let pressed_escape = ctx.input(|input| input.key_pressed(egui::Key::Escape));
+    });
     if is_saved {
         save(app, &draft);
-    } else if is_open && !is_cancelled && !pressed_escape {
+    } else if !is_cancelled && !shown.should_close() {
         app.search_ui.describe = Some(draft);
     }
+}
+
+/// A field's label, with the gap under it.
+fn field_label(ui: &mut egui::Ui, text: &str) {
+    ui.label(RichText::new(text).font(theme::medium(theme::UI_SM)).color(theme::text_secondary()));
+    ui.add_space(LABEL_GAP);
 }
 
 fn save(app: &mut FrankApp, draft: &Draft) {

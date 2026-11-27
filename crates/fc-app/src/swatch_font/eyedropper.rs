@@ -8,8 +8,9 @@
 // ponytail: only the app's own window, sampled from the screen (a zoomed-out image gives the blended pixel you
 // see). Picking outside the window needs a platform screen-capture API (a portal on Wayland), which egui lacks.
 
-use crate::icons::{self, Icon};
+use crate::icons::Icon;
 use crate::theme;
+use crate::widgets::{self, IconButtonSize};
 use eframe::egui::mutex::Mutex;
 use eframe::egui::{self, Color32, ColorImage, CursorIcon, Id, Key, Order, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 use fc_core::Rgba;
@@ -25,8 +26,6 @@ const LOUPE_RADIUS: f32 = 8.0;
 /// Gap between the magnifier and its HEX label (points).
 const LABEL_GAP: f32 = 6.0;
 const LABEL_FONT: f32 = 12.0;
-/// Size of the button's icon (points).
-const ICON_SIZE: f32 = 16.0;
 
 #[derive(Default)]
 enum Phase {
@@ -52,8 +51,8 @@ pub fn button(ui: &mut egui::Ui, owner: Id) -> Option<Rgba> {
     let phase = shared(&ctx);
     let picked = take_picked(&phase, owner);
     let is_active = is_active_for(&phase.lock(), owner);
-    let response = icons::icon_button(ui, Icon::Eyedropper, ICON_SIZE, is_active);
-    let response = response.on_hover_text("Pick a colour from the window (Esc cancels)");
+    let tooltip = "Pick a colour from the window (Esc cancels)";
+    let response = widgets::icon_button(ui, Icon::Eyedropper, IconButtonSize::Small, is_active, tooltip);
     if response.clicked() && !is_active {
         start(&ctx, &phase, owner);
     }
@@ -155,20 +154,23 @@ fn paint_loupe(ui: &egui::Ui, image: &ColorImage, pointer: Pos2, pixels_per_poin
     let side = LOUPE_CELLS as f32 * LOUPE_CELL_SIDE;
     let origin = pointer + Vec2::splat(LOUPE_OFFSET);
     let loupe = Rect::from_min_size(origin, Vec2::splat(side));
-    painter.rect_filled(loupe.expand(2.0), LOUPE_RADIUS, theme::bg_panel());
+    painter.add(theme::shadow_md().as_shape(loupe.expand(2.0), egui::CornerRadius::same(LOUPE_RADIUS as u8)));
+    painter.rect_filled(loupe.expand(2.0), LOUPE_RADIUS, theme::bg_elevated());
     let center_x = (pointer.x * pixels_per_point) as i32;
     let center_y = (pointer.y * pixels_per_point) as i32;
     let half = LOUPE_CELLS / 2;
     for row in 0..LOUPE_CELLS {
         for column in 0..LOUPE_CELLS {
-            let fill = pixel(image, center_x + column - half, center_y + row - half).unwrap_or(Color32::BLACK);
+            // Off the window there is no pixel: the loupe's own fill shows there.
+            let fill = pixel(image, center_x + column - half, center_y + row - half).unwrap_or(Color32::TRANSPARENT);
             let min = origin + Vec2::new(column as f32, row as f32) * LOUPE_CELL_SIDE;
             painter.rect_filled(Rect::from_min_size(min, Vec2::splat(LOUPE_CELL_SIDE)), 0.0, fill);
         }
     }
     let middle_min = origin + Vec2::splat(half as f32 * LOUPE_CELL_SIDE);
     let middle = Rect::from_min_size(middle_min, Vec2::splat(LOUPE_CELL_SIDE));
-    painter.rect_stroke(middle, 0.0, Stroke::new(2.0, Color32::WHITE), StrokeKind::Outside);
+    // The picked pixel's ring is white in both themes, like the canvas's selection knobs.
+    painter.rect_stroke(middle, 0.0, Stroke::new(2.0, theme::LIGHT.bg_panel), StrokeKind::Outside);
     painter.rect_stroke(loupe.expand(2.0), LOUPE_RADIUS, Stroke::new(1.0, theme::border_strong()), StrokeKind::Inside);
     let hex = fc_core::color::Color16::from(Rgba(color.to_srgba_unmultiplied())).to_hex();
     let label = Pos2::new(loupe.center().x, loupe.max.y + LABEL_GAP);

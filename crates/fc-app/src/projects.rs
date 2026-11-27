@@ -543,19 +543,6 @@ fn place_row(ui: &mut Ui, icon: Icon, label: &str, tooltip: &str) -> egui::Respo
     response.on_hover_text(tooltip)
 }
 
-/// Small square icon button for the search panels (`search/find.rs`, `search/panel.rs`) and the breadcrumb.
-pub(crate) fn icon_button(ui: &mut Ui, icon: Icon, tip: &str, is_enabled: bool) -> egui::Response {
-    let sense = if is_enabled { Sense::click() } else { Sense::hover() };
-    let (rect, response) = ui.allocate_exact_size(vec2(ROW_HEIGHT, ROW_HEIGHT), sense);
-    if is_enabled && response.hovered() {
-        ui.painter().rect_filled(rect, theme::RADIUS_MD, theme::bg_hover());
-    }
-    let color = if is_enabled { theme::icon_default() } else { theme::icon_disabled() };
-    let icon_rect = Rect::from_center_size(rect.center(), vec2(theme::ICON_SIZE, theme::ICON_SIZE));
-    icons::paint(ui.painter(), icon_rect, icon, color);
-    response.on_hover_text(tip)
-}
-
 /// Single-line text truncated with "…" to `max_width`.
 pub(crate) fn truncated(
     ui: &Ui,

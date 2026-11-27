@@ -5,7 +5,9 @@
 
 use super::{ImageUse, paint_library, start_import, update_board};
 use crate::app::FrankApp;
+use crate::icons::Icon;
 use crate::theme;
+use crate::widgets::{self, ButtonKind, ButtonSize, TooltipExt};
 use eframe::egui::{self, Align2, RichText, Sense, Stroke, StrokeKind, Vec2};
 use fc_core::board_icon::IconChoices;
 use fc_core::board_settings::{BoardUpdate, CardIcon};
@@ -15,8 +17,11 @@ const WINDOW_WIDTH: f32 = 320.0;
 /// One icon choice (points), on the 4 px grid.
 const CHOICE_SIDE: f32 = 36.0;
 const CHOICE_ICON_SIDE: f32 = 20.0;
-const CHOICE_RADIUS: f32 = 6.0;
+const CHOICE_RADIUS: u8 = theme::RADIUS_MD;
 const SEARCH_RESULTS_MAX_HEIGHT: f32 = 240.0;
+/// Space above a group's heading and between the heading and its icons.
+const GROUP_GAP: f32 = 12.0;
+const HEADING_GAP: f32 = 4.0;
 
 #[derive(Debug)]
 pub struct PickerState {
@@ -42,17 +47,17 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     let mut picked: Option<CardIcon> = None;
     let mut wants_upload = false;
     let mut is_open = true;
-    egui::Window::new(format!("Icon for {name}"))
-        .id(egui::Id::unique("fc-board-icon-picker"))
-        .open(&mut is_open)
-        .collapsible(false)
-        .resizable(false)
-        .default_width(WINDOW_WIDTH)
-        .show(ctx, |ui| {
+    let modal = egui::Modal::new(egui::Id::unique("fc-board-icon-picker"))
+        .frame(widgets::modal_frame())
+        .backdrop_color(theme::overlay_scrim());
+    let shown = modal.show(ctx, |ui| {
             ui.set_width(WINDOW_WIDTH);
-            let search = ui.add(
-                egui::TextEdit::singleline(&mut picker.search).hint_text("Search icons").desired_width(f32::INFINITY),
-            );
+            // A long board name is cut by the title bar's width.
+            if widgets::modal_title_bar(ui, &format!("Icon for {name}")).clicked() {
+                is_open = false;
+            }
+            let search = widgets::Input::search(&mut picker.search).hint("Search icons").width(WINDOW_WIDTH);
+            let search = search.id_salt("fc-board-icon-search").show(ui);
             if search.changed() {
                 ui.scroll_to_cursor(None);
             }
@@ -60,7 +65,7 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
             let view = ChoiceView { current: &current, picked: &mut picked };
             contents(ui, &choices, &picker.search, view, &mut wants_upload);
         });
-    if !is_open {
+    if !is_open || shown.should_close() {
         app.boards_ui.picker = None;
     }
     if wants_upload {
@@ -81,18 +86,23 @@ fn contents(ui: &mut egui::Ui, choices: &IconChoices, search: &str, mut view: Ch
     if !search.trim().is_empty() {
         heading(ui, "Results");
         if choices.search_results.is_empty() {
-            ui.label(RichText::new("No icons match").color(theme::text_secondary()));
+            ui.label(RichText::new("No icons match").font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
         }
         egui::ScrollArea::vertical().max_height(SEARCH_RESULTS_MAX_HEIGHT).show(ui, |ui| {
             library_row(ui, &choices.search_results, &mut view);
         });
     }
+    ui.add_space(GROUP_GAP);
     ui.horizontal(|ui| {
         let is_auto = *view.current == CardIcon::Auto;
-        if ui.selectable_label(is_auto, "Automatic").on_hover_text("Follows the board's name").clicked() {
+        let check = if is_auto { Some(Icon::Check) } else { None };
+        let auto = widgets::button(ui, ButtonKind::Secondary, ButtonSize::Small, check, "Automatic");
+        if auto.tooltip("Follows the board's name").clicked() {
             *view.picked = Some(CardIcon::Auto);
         }
-        if ui.button("Upload image…").clicked() {
+        let upload_icon = Some(Icon::UploadSimple);
+        let upload = widgets::button(ui, ButtonKind::Secondary, ButtonSize::Small, upload_icon, "Upload image\u{2026}");
+        if upload.clicked() {
             *wants_upload = true;
         }
     });
@@ -118,8 +128,9 @@ fn contents(ui: &mut egui::Ui, choices: &IconChoices, search: &str, mut view: Ch
 }
 
 fn heading(ui: &mut egui::Ui, title: &str) {
-    ui.add_space(8.0);
-    ui.label(RichText::new(title).font(theme::medium(12.0)).color(theme::text_secondary()));
+    ui.add_space(GROUP_GAP);
+    ui.label(RichText::new(title).font(theme::semibold(theme::UI_SM)).color(theme::text_secondary()));
+    ui.add_space(HEADING_GAP);
 }
 
 fn library_row(ui: &mut egui::Ui, names: &[String], view: &mut ChoiceView<'_>) {
@@ -129,8 +140,8 @@ fn library_row(ui: &mut egui::Ui, names: &[String], view: &mut ChoiceView<'_>) {
             let is_chosen = *view.current == icon;
             let (rect, response) = choice_frame(ui, is_chosen);
             let glyph = egui::Rect::from_center_size(rect.center(), Vec2::splat(CHOICE_ICON_SIDE));
-            paint_library(ui.painter(), glyph, name, theme::text_secondary());
-            if response.on_hover_text(name).clicked() {
+            paint_library(ui.painter(), glyph, name, theme::icon_default());
+            if response.tooltip(name).clicked() {
                 *view.picked = Some(icon);
             }
         }
@@ -139,7 +150,7 @@ fn library_row(ui: &mut egui::Ui, names: &[String], view: &mut ChoiceView<'_>) {
 
 fn initials_choice(ui: &mut egui::Ui, text: &str, is_chosen: bool) -> egui::Response {
     let (rect, response) = choice_frame(ui, is_chosen);
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, theme::semibold(14.0), theme::text_primary());
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, theme::semibold(theme::UI_LG), theme::text_primary());
     response
 }
 

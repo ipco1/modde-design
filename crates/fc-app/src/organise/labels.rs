@@ -11,6 +11,7 @@ use crate::app::FrankApp;
 use crate::color_picker;
 use crate::icons::{self, Icon};
 use crate::theme;
+use crate::widgets::{self, ButtonKind, ButtonSize, IconButtonSize, MenuRowKind, TooltipExt};
 use eframe::egui::{self, RichText, Sense, Stroke, vec2};
 use fc_core::color::ColorRef;
 use fc_core::color::palette::PaletteColor;
@@ -37,6 +38,12 @@ const ROW_ICON: f32 = 16.0;
 const MANAGER_WIDTH: f32 = 360.0;
 /// Most label rows the manager shows before it scrolls (rows of `ROW_HEIGHT`).
 const MANAGER_LIST_HEIGHT: f32 = ROW_HEIGHT * 10.0;
+/// Room on a manager row for the count and the two icon buttons.
+const ROW_ACTIONS_WIDTH: f32 = 84.0;
+/// Gap between the manager's parts.
+const SECTION_GAP: f32 = 12.0;
+/// Inset of a picker row's dot and the gap after it.
+const ROW_PADDING_X: f32 = 8.0;
 /// Colours given to new labels in turn, so labels made on the fly differ.
 // ponytail: the order is mine; the spec doesn't give label colours.
 const NEW_LABEL_COLORS: [PaletteColor; 9] = [
@@ -84,7 +91,7 @@ enum Coverage {
 
 /// "Labels ▸" for the selection.
 pub fn menu(app: &mut FrankApp, ui: &mut egui::Ui) {
-    ui.menu_button("Labels", |ui| picker(app, ui));
+    crate::canvas::menu::submenu(ui, "Labels", true, |ui| picker(app, ui));
 }
 
 fn picker(app: &mut FrankApp, ui: &mut egui::Ui) {
@@ -92,8 +99,8 @@ fn picker(app: &mut FrankApp, ui: &mut egui::Ui) {
     let board = app.current;
     let items = app.sel.items.clone();
     let project_labels = app.ws.project_info(board).labels.clone();
-    let field = egui::TextEdit::singleline(&mut app.organise_ui.label_query).hint_text("Find or create a label");
-    let field = ui.add(field.desired_width(PICKER_WIDTH));
+    let field = widgets::Input::search(&mut app.organise_ui.label_query).hint("Find or create a label");
+    let field = field.width(PICKER_WIDTH).id_salt("fc-label-picker-query").show(ui);
     if !field.has_focus() && app.organise_ui.label_query.is_empty() {
         field.request_focus();
     }
@@ -117,15 +124,17 @@ fn picker(app: &mut FrankApp, ui: &mut egui::Ui) {
     }
     let is_new = !query.is_empty() && labels::find_by_name(&project_labels, &query).is_none();
     let wants_create = is_new && field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-    if is_new && (ui.button(format!("Create \"{query}\"")).clicked() || wants_create) {
+    let create_label = format!("Create \u{201c}{query}\u{201d}");
+    let create = |ui: &mut egui::Ui| widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::Plus), &create_label, "");
+    if is_new && (create(ui).clicked() || wants_create) {
         create_and_assign(app, &query, &items);
         app.organise_ui.label_query.clear();
     }
     if project_labels.is_empty() && query.is_empty() {
-        ui.label(RichText::new("Type a name to create the first label").color(theme::text_secondary()));
+        widgets::menu_header(ui, "Type a name to create the first label");
     }
-    ui.separator();
-    if ui.button("Manage labels…").clicked() {
+    widgets::menu_separator(ui);
+    if widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::Tag), "Manage labels\u{2026}", "").clicked() {
         app.organise_ui.is_manager_open = true;
         ui.close();
     }
@@ -148,14 +157,18 @@ fn label_row(ui: &mut egui::Ui, app: &FrankApp, label: &Label, coverage: Coverag
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
     let painter = ui.painter();
     if response.hovered() {
-        painter.rect_filled(rect, 6.0, theme::bg_hover());
+        painter.rect_filled(rect, theme::RADIUS_SM, theme::bg_hover());
     }
     let (fill, _) = label_colors(label.color, app.ws.project_info(app.current));
-    let dot = egui::pos2(rect.left() + 8.0 + DOT_SIZE * 0.5, rect.center().y);
+    let dot = egui::pos2(rect.left() + ROW_PADDING_X + DOT_SIZE * 0.5, rect.center().y);
     painter.circle(dot, DOT_SIZE * 0.5, fill, Stroke::new(1.0, theme::border_strong()));
-    let text = painter.layout_no_wrap(label.name.clone(), theme::regular(13.0), theme::text_primary());
-    painter.galley(egui::pos2(dot.x + DOT_SIZE, rect.center().y - text.size().y * 0.5), text, theme::text_primary());
     let mark_center = egui::pos2(rect.right() - 16.0, rect.center().y);
+    let text_left = dot.x + DOT_SIZE;
+    let text_width = (mark_center.x - ROW_ICON - text_left).max(0.0);
+    let font = theme::regular(theme::UI_MD);
+    let text = crate::projects::truncated(ui, &label.name, font, theme::text_primary(), text_width);
+    let painter = ui.painter();
+    painter.galley(egui::pos2(text_left, rect.center().y - text.size().y * 0.5), text, theme::text_primary());
     let mark_rect = egui::Rect::from_center_size(mark_center, vec2(ROW_ICON, ROW_ICON));
     match coverage {
         Coverage::All => icons::paint(painter, mark_rect, Icon::Check, theme::accent()),
@@ -230,17 +243,25 @@ pub fn manager_window(app: &mut FrankApp, ctx: &egui::Context) {
     let mut is_open = true;
     let mut commands: Vec<Command> = Vec::new();
     let mut go_to: Option<(BoardId, Vec<Id>)> = None;
+    // A window, not a modal: the label filter highlights the board behind it.
     egui::Window::new(format!("Labels in {project_name}"))
         .id(egui::Id::unique("fc-label-manager"))
-        .open(&mut is_open)
+        .title_bar(false)
+        .frame(widgets::modal_frame())
         .collapsible(false)
         .resizable(false)
-        .default_width(MANAGER_WIDTH)
+        .pivot(egui::Align2::RIGHT_TOP)
+        .default_pos(app.canvas.rect.right_top() + vec2(-SECTION_GAP, SECTION_GAP))
+        .constrain_to(app.canvas.rect)
         .show(ctx, |ui| {
             ui.set_width(MANAGER_WIDTH);
+            if widgets::modal_title_bar(ui, &format!("Labels in {project_name}")).clicked() {
+                is_open = false;
+            }
             label_list(app, ui, &mut commands);
-            ui.add_space(8.0);
+            ui.add_space(SECTION_GAP);
             new_label_row(app, ui, &mut commands);
+            ui.add_space(SECTION_GAP);
             packs_row(app, ui, &mut commands);
             hashtag_row(app, ui, &mut commands);
             filter_list(app, ui, &mut go_to);
@@ -272,7 +293,8 @@ fn refresh_usage(app: &mut FrankApp) {
 fn label_list(app: &mut FrankApp, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
     let rows = app.organise_ui.cache.usage.clone();
     if rows.is_empty() {
-        ui.label(RichText::new("No labels yet. Add one below, or a ready-made pack.").color(theme::text_secondary()));
+        let text = "Add one below, or a ready-made pack.";
+        widgets::empty_state(ui, Icon::Tag, "No labels yet", text, "");
         return;
     }
     let project = app.ws.project_info(app.current).clone();
@@ -281,19 +303,22 @@ fn label_list(app: &mut FrankApp, ui: &mut egui::Ui, commands: &mut Vec<Command>
             ui.horizontal(|ui| {
                 ui.set_height(ROW_HEIGHT);
                 color_button(ui, &row.label, &project, commands);
-                name_field(app, ui, &row.label, commands);
+                let name_width = (ui.available_width() - ROW_ACTIONS_WIDTH).max(0.0);
+                name_field(app, ui, &row.label, name_width, commands);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let delete = icons::icon_button(ui, Icon::Trash, ROW_ICON, false).on_hover_text("Delete label");
+                    let delete = widgets::icon_button(ui, Icon::Trash, IconButtonSize::Small, false, "Delete label");
                     if delete.clicked() {
                         commands.push(Command::Label(LabelCommand::Delete(LabelDelete { label: row.label.id })));
                     }
                     let is_filtered = app.organise_ui.filter == Some(row.label.id);
-                    let filter = icons::icon_button(ui, Icon::Eye, ROW_ICON, is_filtered);
-                    if filter.on_hover_text("Highlight the items with this label").clicked() {
+                    let tip = "Highlight the items with this label";
+                    let filter = widgets::icon_button(ui, Icon::Eye, IconButtonSize::Small, is_filtered, tip);
+                    if filter.clicked() {
                         toggle_filter(app, row.label.id);
                     }
-                    let count = ui.label(RichText::new(row.count.to_string()).color(theme::text_secondary()));
-                    count.on_hover_text(usage_tooltip(row));
+                    let count = RichText::new(row.count.to_string()).font(theme::regular(theme::UI_SM));
+                    let count = ui.label(count.color(theme::text_secondary()));
+                    count.tooltip(&usage_tooltip(row));
                 });
             });
         }
@@ -317,11 +342,11 @@ fn color_button(
     let (fill, _) = label_colors(label.color, project);
     let (rect, response) = ui.allocate_exact_size(vec2(ROW_HEIGHT, ROW_HEIGHT), Sense::click());
     if response.hovered() {
-        ui.painter().rect_filled(rect, 6.0, theme::bg_hover());
+        ui.painter().rect_filled(rect, theme::RADIUS_MD, theme::bg_hover());
     }
     ui.painter().circle(rect.center(), DOT_SIZE * 0.5, fill, Stroke::new(1.0, theme::border_strong()));
-    let response = response.on_hover_text("Change colour");
-    egui::Popup::menu(&response).show(|ui| {
+    let response = response.tooltip("Change colour");
+    egui::Popup::menu(&response).frame(widgets::popover_frame()).show(|ui| {
         let mut color = label.color;
         if color_picker::pick(ui, &mut color, project) {
             let update = LabelUpdate { label: label.id, name: None, color: Some(color) };
@@ -331,14 +356,13 @@ fn color_button(
 }
 
 /// The label's name, editable in place; the rename is sent when the field loses focus.
-fn name_field(app: &mut FrankApp, ui: &mut egui::Ui, label: &Label, commands: &mut Vec<Command>) {
+fn name_field(app: &mut FrankApp, ui: &mut egui::Ui, label: &Label, width: f32, commands: &mut Vec<Command>) {
     let manager = &mut app.organise_ui.manager;
     let mut text = match &manager.renaming {
         Some((id, text)) if *id == label.id => text.clone(),
         _ => label.name.clone(),
     };
-    let field = egui::TextEdit::singleline(&mut text).desired_width(MANAGER_WIDTH * 0.5);
-    let response = ui.add(field);
+    let response = widgets::Input::new(&mut text).width(width).id_salt(("fc-label-name", label.id)).show(ui);
     if response.gained_focus() || response.changed() {
         manager.renaming = Some((label.id, text.clone()));
     }
@@ -353,11 +377,20 @@ fn name_field(app: &mut FrankApp, ui: &mut egui::Ui, label: &Label, commands: &m
 
 fn new_label_row(app: &mut FrankApp, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
     ui.horizontal(|ui| {
-        let field = egui::TextEdit::singleline(&mut app.organise_ui.manager.new_name).hint_text("New label");
-        let response = ui.add(field.desired_width(MANAGER_WIDTH * 0.6));
-        let is_entered = response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
         let name = app.organise_ui.manager.new_name.trim().to_owned();
-        if (ui.add_enabled(!name.is_empty(), egui::Button::new("Add")).clicked() || is_entered) && !name.is_empty() {
+        // The button is laid out first, right to left, so the field takes the rest of the row.
+        let (add, response) = ui
+            .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let add = ui.add_enabled_ui(!name.is_empty(), |ui| {
+                    widgets::button(ui, ButtonKind::Secondary, ButtonSize::Small, Some(Icon::Plus), "Add")
+                });
+                let width = ui.available_width();
+                let field = widgets::Input::new(&mut app.organise_ui.manager.new_name).hint("New label").width(width);
+                (add.inner, field.id_salt("fc-label-new").show(ui))
+            })
+            .inner;
+        let is_entered = response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+        if (add.clicked() || is_entered) && !name.is_empty() {
             let count = app.ws.project_info(app.current).labels.len();
             let color = ColorRef::Palette { name: NEW_LABEL_COLORS[count % NEW_LABEL_COLORS.len()] };
             let create = LabelCreate { project: app.current, name, color: Some(color) };
@@ -369,10 +402,11 @@ fn new_label_row(app: &mut FrankApp, ui: &mut egui::Ui, commands: &mut Vec<Comma
 
 fn packs_row(app: &FrankApp, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
     ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new("Add a pack:").color(theme::text_secondary()));
+        ui.label(RichText::new("Add a pack:").font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
         for pack in LabelPack::ALL {
             let names: Vec<&str> = pack.labels().iter().map(|(name, _)| *name).collect();
-            if ui.button(pack.title()).on_hover_text(names.join(", ")).clicked() {
+            let button = widgets::button(ui, ButtonKind::Secondary, ButtonSize::Small, None, pack.title());
+            if button.tooltip(&names.join(", ")).clicked() {
                 commands.push(Command::Label(LabelCommand::PackAdd(LabelPackAdd { project: app.current, pack })));
             }
         }
@@ -385,11 +419,13 @@ fn hashtag_row(app: &FrankApp, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
     if tags.is_empty() {
         return;
     }
-    ui.add_space(4.0);
+    ui.add_space(SECTION_GAP);
     ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new("Tags without a label:").color(theme::text_secondary()));
+        let title = RichText::new("Tags without a label:").font(theme::regular(theme::UI_SM));
+        ui.label(title.color(theme::text_secondary()));
         for tag in tags {
-            if ui.button(format!("#{tag}")).on_hover_text("Create this label").clicked() {
+            let button = widgets::button(ui, ButtonKind::Ghost, ButtonSize::Small, None, &format!("#{tag}"));
+            if button.tooltip("Create this label").clicked() {
                 let create = LabelCreate { project: app.current, name: tag.clone(), color: None };
                 commands.push(Command::Label(LabelCommand::Create(create)));
             }
@@ -405,23 +441,30 @@ fn filter_list(app: &mut FrankApp, ui: &mut egui::Ui, go_to: &mut Option<(BoardI
         app.organise_ui.cache.groups = labels::items_with(&app.ws, app.current, label, Some((app.current, &app.doc)));
         app.organise_ui.cache.groups_key = Some(key);
     }
-    ui.separator();
+    ui.add_space(SECTION_GAP);
+    widgets::separator(ui);
+    ui.add_space(SECTION_GAP);
     let labels = &app.ws.project_info(app.current).labels;
     let name = labels.iter().find(|known| known.id == label).map(|known| known.name.clone());
     ui.horizontal(|ui| {
-        ui.label(RichText::new(format!("Items with {}", name.unwrap_or_default())).strong());
-        if ui.small_button("Clear filter").clicked() {
-            app.organise_ui.filter = None;
-        }
+        let title = format!("Items with {}", name.unwrap_or_default());
+        let title = RichText::new(title).font(theme::semibold(theme::UI_SM)).color(theme::text_primary());
+        ui.add(egui::Label::new(title).truncate());
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if widgets::button(ui, ButtonKind::Ghost, ButtonSize::Small, None, "Clear filter").clicked() {
+                app.organise_ui.filter = None;
+            }
+        });
     });
     let groups = &app.organise_ui.cache.groups;
     if groups.is_empty() {
-        ui.label(RichText::new("No items have this label").color(theme::text_secondary()));
+        let hint = RichText::new("No items have this label").font(theme::regular(theme::UI_SM));
+        ui.label(hint.color(theme::text_secondary()));
     }
     for group in groups {
-        let text = format!("{} · {}", group.name, group.items.len());
-        let response = ui.add(egui::Button::new(text).frame(false));
-        if response.on_hover_text("Open the board with these items selected").clicked() {
+        let text = format!("{} \u{b7} {}", group.name, group.items.len());
+        let response = widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::SquaresFour), &text, "");
+        if response.tooltip("Open the board with these items selected").clicked() {
             *go_to = Some((group.board, group.items.clone()));
         }
     }

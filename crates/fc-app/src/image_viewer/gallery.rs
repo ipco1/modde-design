@@ -7,8 +7,10 @@
 use crate::app::FrankApp;
 use crate::canvas::cards::media::{Picture, Playback, crop_uv};
 use crate::media::MediaFrame;
+use crate::icons::Icon;
 use crate::theme;
-use eframe::egui::{self, Color32, Sense, Stroke, StrokeKind, vec2};
+use crate::widgets::{self, TooltipExt};
+use eframe::egui::{self, Color32, RichText, Sense, Stroke, StrokeKind};
 use fc_core::command::ItemCreate;
 use fc_core::gallery::{self, GalleryImage};
 use fc_core::kinds::Crop;
@@ -25,6 +27,10 @@ const CARD_WIDTH: f32 = 280.0;
 const PLACE_STEP: f32 = 24.0;
 /// Card height ÷ width while the file's size is unknown (4:3, as the import does).
 const UNKNOWN_ASPECT: f32 = 0.75;
+/// Rows the grid shows before it scrolls.
+const ROWS_SHOWN: f32 = 4.0;
+/// Gap between the hint line and the grid.
+const HINT_GAP: f32 = 12.0;
 
 pub struct GalleryPanel {
     /// Where the first card goes (world units on the current board).
@@ -60,24 +66,36 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     }
     let mut is_open = true;
     let mut picked: Option<GalleryImage> = None;
+    let row_height = THUMB_SIDE + THUMB_GAP;
+    let width = COLUMNS as f32 * row_height;
     egui::Window::new("Project images")
-        .open(&mut is_open)
+        .id(egui::Id::unique("fc-project-gallery"))
+        .title_bar(false)
+        .frame(widgets::modal_frame())
         .collapsible(false)
         .resizable(false)
-        .default_pos(app.canvas.rect.center() - vec2(160.0, 200.0))
+        .pivot(egui::Align2::CENTER_CENTER)
+        .default_pos(app.canvas.rect.center())
+        .constrain_to(app.canvas.rect)
         .show(ctx, |ui| {
+            ui.set_width(width);
+            if widgets::modal_title_bar(ui, "Project images").clicked() {
+                is_open = false;
+            }
             if panel.images.is_empty() {
-                ui.label("No images in this project yet. Drop some on a board.");
+                let text = "Drop images or GIFs on a board; each file shows here once.";
+                widgets::empty_state(ui, Icon::Images, "No images in this project yet", text, "");
                 return;
             }
-            ui.label(format!("{} images. Click one to place it again.", panel.images.len()));
+            let hint = format!("{} images. Click one to place it again.", panel.images.len());
+            ui.label(RichText::new(hint).font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
+            ui.add_space(HINT_GAP);
             let rows = panel.images.len().div_ceil(COLUMNS);
-            let row_height = THUMB_SIDE + THUMB_GAP;
-            let width = COLUMNS as f32 * row_height;
-            ui.set_width(width);
-            egui::ScrollArea::vertical().max_height(row_height * 4.0).show_rows(ui, row_height, rows, |ui, range| {
+            let scroll = egui::ScrollArea::vertical().max_height(row_height * ROWS_SHOWN);
+            scroll.show_rows(ui, row_height, rows, |ui, range| {
                 for row in range {
                     ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = THUMB_GAP;
                         let start = row * COLUMNS;
                         let end = (start + COLUMNS).min(panel.images.len());
                         for image in &panel.images[start..end] {
@@ -108,21 +126,22 @@ fn thumbnail(app: &mut FrankApp, ui: &mut egui::Ui, image: &GalleryImage) -> egu
     let display_px = THUMB_SIDE * ui.ctx().pixels_per_point();
     match picture.frame(&mut app.media, ui.ctx(), Playback::default(), display_px) {
         MediaFrame::Ready { texture, size } => {
+            // White is the texture's tint (the picture as it is), not a chrome colour.
             painter.image(texture, rect, crop_uv(size, Crop::FULL, rect.size()), Color32::WHITE);
         }
         MediaFrame::Loading => {
-            painter.rect_filled(rect, 4.0, theme::border());
+            widgets::paint_skeleton(painter, rect, theme::RADIUS_SM);
             ui.ctx().request_repaint();
         }
         MediaFrame::Failed(_) => {
-            painter.rect_filled(rect, 4.0, theme::border());
+            widgets::paint_skeleton(painter, rect, theme::RADIUS_SM);
         }
     }
     if response.hovered() {
-        painter.rect_stroke(rect, 4.0, Stroke::new(2.0, theme::accent()), StrokeKind::Inside);
+        painter.rect_stroke(rect, theme::RADIUS_SM, Stroke::new(2.0, theme::accent()), StrokeKind::Inside);
     }
     let uses = if image.uses == 1 { "Used once".to_owned() } else { format!("Used {} times", image.uses) };
-    response.on_hover_text(uses)
+    response.tooltip(&uses)
 }
 
 /// Places a new card showing `image`'s file, at the panel's point and then a step further for each next one.

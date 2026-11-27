@@ -10,8 +10,8 @@
 use super::mark;
 use crate::app::FrankApp;
 use crate::icons::Icon;
-use crate::projects::icon_button;
 use crate::theme;
+use crate::widgets::{self, IconButtonSize};
 use eframe::egui::{self, Align2, Key, RichText, vec2};
 use fc_core::search::args::MAX_LIMIT;
 use fc_core::search::{LastSeen, SearchArgs, SearchSort};
@@ -19,9 +19,12 @@ use fc_core::{BoardId, Id};
 use std::collections::HashMap;
 
 /// Where the bar sits: below the breadcrumb row, at the right edge (points).
-const BAR_OFFSET: egui::Vec2 = vec2(-16.0, 64.0);
+/// From the canvas's top-right corner to the bar's (points).
+const BAR_OFFSET: egui::Vec2 = vec2(-16.0, 16.0);
 const FIELD_WIDTH: f32 = 200.0;
-const TEXT_SIZE: f32 = 13.0;
+const TEXT_SIZE: f32 = theme::UI_MD;
+/// The bar's row, as tall as its buttons.
+const BAR_ROW_HEIGHT: f32 = theme::ICON_BUTTON_SIZE;
 
 /// The find bar's state.
 pub struct Find {
@@ -69,9 +72,13 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     }
     let mut step = Step::Stay;
     let mut is_closed = false;
-    egui::Area::new(egui::Id::unique("fc-find-bar")).anchor(Align2::RIGHT_TOP, BAR_OFFSET).show(ctx, |ui| {
-        theme::island_frame().show(ui, |ui| {
+    // Over the canvas's top-right corner, clear of the top bar and the right panel.
+    let corner = app.canvas.rect.right_top() + BAR_OFFSET;
+    let area = egui::Area::new(egui::Id::unique("fc-find-bar")).pivot(Align2::RIGHT_TOP).fixed_pos(corner);
+    area.show(ctx, |ui| {
+        widgets::popover_frame().show(ui, |ui| {
             ui.horizontal(|ui| {
+                ui.set_height(BAR_ROW_HEIGHT);
                 bar_contents(ui, &mut find, &mut step, &mut is_closed);
             });
         });
@@ -90,16 +97,14 @@ pub(super) enum Step {
     Previous,
 }
 
+/// A bar button, disabled when `is_enabled` is false.
+fn icon_button(ui: &mut egui::Ui, icon: Icon, tooltip: &str, is_enabled: bool) -> egui::Response {
+    ui.add_enabled_ui(is_enabled, |ui| widgets::icon_button(ui, icon, IconButtonSize::Small, false, tooltip)).inner
+}
+
 fn bar_contents(ui: &mut egui::Ui, find: &mut Find, step: &mut Step, is_closed: &mut bool) {
-    let icon_size = vec2(16.0, 16.0);
-    let (icon_rect, _) = ui.allocate_exact_size(icon_size, egui::Sense::hover());
-    crate::icons::paint(ui.painter(), icon_rect, Icon::MagnifyingGlass, theme::text_secondary());
-    let field = egui::TextEdit::singleline(&mut find.query)
-        .hint_text(RichText::new("Find in this board").color(theme::text_secondary()))
-        .font(theme::regular(TEXT_SIZE))
-        .desired_width(FIELD_WIDTH)
-        .frame(egui::Frame::NONE);
-    let response = ui.add(field);
+    let field = widgets::Input::search(&mut find.query).hint("Find in this board").width(FIELD_WIDTH);
+    let response = field.id_salt("fc-find-query").show(ui);
     if find.wants_focus {
         response.request_focus();
         find.wants_focus = false;

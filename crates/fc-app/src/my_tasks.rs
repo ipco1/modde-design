@@ -9,10 +9,13 @@
 
 use crate::app::FrankApp;
 use crate::calendar;
-use crate::canvas::cards::{OVERDUE_BG, OVERDUE_TEXT, due_label, initial, person_fill};
+use crate::canvas::cards::{due_label, initial, person_fill};
+use crate::canvas::{overdue_fill, overdue_text};
 use crate::icons::{self, Icon};
 use crate::shortcuts::{Binding, Keys, Scope, command_shift};
 use crate::theme;
+use crate::widgets::{self, BadgeKind, IconButtonSize, MenuRowKind, Segment, SegmentContent};
+use crate::widgets::TooltipExt;
 use eframe::egui::{
     self, Color32, CornerRadius, Id, Key, Order, Rect, RichText, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2,
 };
@@ -30,20 +33,25 @@ pub const BINDINGS: &[Binding] =
 
 /// Space between the canvas edge and the screen's content.
 const PAGE_MARGIN: f32 = 32.0;
+/// The screen's title, one step above the panel type scale (as Home's section titles).
 const TITLE_SIZE: f32 = 20.0;
-pub(crate) const TEXT_SIZE: f32 = 13.0;
-pub(crate) const SMALL_SIZE: f32 = 12.0;
+pub(crate) const TEXT_SIZE: f32 = theme::UI_MD;
+pub(crate) const SMALL_SIZE: f32 = theme::UI_SM;
+/// Height of the title row.
+const TITLE_ROW_HEIGHT: f32 = 32.0;
+/// Gap between groups of controls in the filter row.
+const FILTER_GROUP_GAP: f32 = 16.0;
 /// Below the title row and the filter row.
 const ROW_GAP: f32 = 16.0;
 /// One task row: its title line and the line with its project and board under it.
 const TASK_ROW_HEIGHT: f32 = 48.0;
-const TASK_ROW_RADIUS: u8 = 8;
+const TASK_ROW_RADIUS: u8 = theme::RADIUS_LG;
 const TASK_PAD_X: f32 = 12.0;
 const CHECK_SIZE: f32 = 16.0;
 const CHECK_GAP: f32 = 12.0;
 pub(crate) const CHIP_HEIGHT: f32 = 20.0;
 const CHIP_PAD_X: f32 = 8.0;
-const CHIP_GAP: f32 = 6.0;
+const CHIP_GAP: f32 = 4.0;
 const AVATAR_SIZE: f32 = 20.0;
 /// Below a group of rows.
 const GROUP_GAP: f32 = 16.0;
@@ -54,9 +62,9 @@ const LIST_MAX_WIDTH: f32 = 880.0;
 const CHIPS_MAX_WIDTH: f32 = 320.0;
 /// The quick due dates of a row's menu: a label and days from today.
 const QUICK_DATES: [(&str, i64); 3] = [("Today", 0), ("Tomorrow", 1), ("Next week", 7)];
-const SEGMENT_WIDTH: f32 = 72.0;
-/// The sidebar row, as tall as a board row of the tree.
-const SIDEBAR_ROW_HEIGHT: f32 = 28.0;
+/// The sidebar row, as tall as a board row of the tree, with its icon and label at the tree's insets.
+const SIDEBAR_ROW_HEIGHT: f32 = theme::LAYER_ROW_HEIGHT;
+const SIDEBAR_ROW_INSET: f32 = 8.0;
 
 /// What My tasks remembers between frames.
 #[derive(Default)]
@@ -89,17 +97,12 @@ pub enum TasksView {
     Week,
 }
 
-impl TasksView {
-    const ALL: [TasksView; 3] = [TasksView::List, TasksView::Month, TasksView::Week];
-
-    fn label(self) -> &'static str {
-        match self {
-            TasksView::List => "List",
-            TasksView::Month => "Month",
-            TasksView::Week => "Week",
-        }
-    }
-}
+/// The view switch, in the title row.
+const VIEW_SEGMENTS: [Segment<'static, TasksView>; 3] = [
+    Segment { value: TasksView::List, content: SegmentContent::Text("List") },
+    Segment { value: TasksView::Month, content: SegmentContent::Text("Month") },
+    Segment { value: TasksView::Week, content: SegmentContent::Text("Week") },
+];
 
 /// How the list groups its rows (DR8.4).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -172,22 +175,27 @@ pub fn toggle(app: &mut FrankApp) {
     }
 }
 
-/// The sidebar's "My tasks" row, under the search field: opens or closes the screen, highlighted while it is open.
+/// The left panel's "My tasks" row, with the places at the bottom of the Boards tab: opens or closes the screen,
+/// `accent_subtle` while it is open (the tree row's look for the open board).
 pub fn sidebar_row(app: &mut FrankApp, ui: &mut Ui) {
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), SIDEBAR_ROW_HEIGHT), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), "My tasks"));
     let is_open = app.my_tasks_ui.is_open;
-    let (fill, color) = match (is_open, response.hovered()) {
-        (true, _) => (theme::accent_subtle(), theme::accent()),
-        (false, true) => (theme::bg_hover(), theme::text_primary()),
-        (false, false) => (Color32::TRANSPARENT, theme::text_primary()),
+    let fill = match (is_open, response.hovered()) {
+        (true, _) => theme::accent_subtle(),
+        (false, true) => theme::bg_hover(),
+        (false, false) => Color32::TRANSPARENT,
     };
     let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::same(6), fill);
-    let icon_rect = Rect::from_center_size(pos2(rect.left() + 8.0 + 8.0, rect.center().y), vec2(16.0, 16.0));
-    icons::paint(painter, icon_rect, Icon::ListChecks, if is_open { theme::accent() } else { theme::text_secondary() });
-    let label = painter.layout_no_wrap("My tasks".to_owned(), theme::regular(TEXT_SIZE), color);
-    painter.galley(pos2(icon_rect.right() + 8.0, rect.center().y - label.size().y * 0.5), label, color);
-    if response.on_hover_text("Tasks and tickets assigned to you (Ctrl+Shift+T)").clicked() {
+    painter.rect_filled(rect, theme::RADIUS_MD, fill);
+    widgets::focus_ring(ui, &response, rect, theme::RADIUS_MD);
+    let icon_center = pos2(rect.left() + SIDEBAR_ROW_INSET + theme::ICON_SIZE * 0.5, rect.center().y);
+    let icon_rect = Rect::from_center_size(icon_center, vec2(theme::ICON_SIZE, theme::ICON_SIZE));
+    icons::paint(painter, icon_rect, Icon::ListChecks, theme::icon_default());
+    let label_pos = pos2(icon_rect.right() + SIDEBAR_ROW_INSET, rect.center().y);
+    let font = theme::regular(TEXT_SIZE);
+    painter.text(label_pos, egui::Align2::LEFT_CENTER, "My tasks", font, theme::text_primary());
+    if response.tooltip_with_shortcut("Tasks and tickets assigned to you", "Ctrl+Shift+T").clicked() {
         toggle(app);
     }
 }
@@ -280,59 +288,49 @@ fn overlay(app: &FrankApp, ctx: &egui::Context, today: &str, actions: &mut Vec<A
 
 fn title_row(ui: &mut Ui, state: &MyTasksState, count: usize, actions: &mut Vec<Action>) {
     ui.horizontal(|ui| {
-        ui.set_height(36.0);
-        if icons::icon_button(ui, Icon::ArrowLeft, 16.0, false).on_hover_text("Back to the board (Esc)").clicked() {
+        ui.set_height(TITLE_ROW_HEIGHT);
+        let back = widgets::icon_button(ui, Icon::ArrowLeft, IconButtonSize::Large, false, "Back to the board (Esc)");
+        if back.clicked() {
             actions.push(Action::Close);
         }
-        ui.add_space(4.0);
         let title = if state.is_everyone { "All tasks" } else { "My tasks" };
         ui.label(RichText::new(title).font(theme::semibold(TITLE_SIZE)).color(theme::text_primary()));
-        ui.label(RichText::new(count.to_string()).font(theme::regular(TEXT_SIZE)).color(theme::text_secondary()));
+        widgets::badge(ui, BadgeKind::Count, &count.to_string());
+        // The switch is the only widget in this right-to-left part, so nothing is added after it.
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            segmented(ui, state.view, actions);
-        });
-    });
-}
-
-/// List | Month | Week. Drawn right to left, so the entries are added in reverse.
-fn segmented(ui: &mut Ui, current: TasksView, actions: &mut Vec<Action>) {
-    egui::Frame::new().fill(theme::bg_section()).corner_radius(8).inner_margin(2).show(ui, |ui| {
-        ui.spacing_mut().item_spacing.x = 2.0;
-        for view in TasksView::ALL.iter().rev() {
-            let is_current = *view == current;
-            let color = if is_current { theme::text_primary() } else { theme::text_secondary() };
-            let label = RichText::new(view.label()).font(theme::medium(TEXT_SIZE)).color(color);
-            let fill = if is_current { theme::bg_panel() } else { Color32::TRANSPARENT };
-            let button = egui::Button::new(label).fill(fill).corner_radius(6).min_size(vec2(SEGMENT_WIDTH, 28.0));
-            if ui.add(button).clicked() {
-                actions.push(Action::SetView(*view));
+            let mut view = state.view;
+            if widgets::segmented(ui, &mut view, &VIEW_SEGMENTS).changed() {
+                actions.push(Action::SetView(view));
             }
-        }
+        });
     });
 }
 
 /// Assigned to me | Everyone, Show done, and in the list By date | By project.
 fn filter_row(ui: &mut Ui, state: &MyTasksState, actions: &mut Vec<Action>) {
     ui.horizontal(|ui| {
-        if crate::dashboard::chip(ui, "Assigned to me", None, !state.is_everyone).clicked() {
-            actions.push(Action::SetEveryone(false));
+        ui.spacing_mut().item_spacing.x = FILTER_GROUP_GAP;
+        let mut is_everyone = state.is_everyone;
+        let whose = [
+            Segment { value: false, content: SegmentContent::Text("Assigned to me") },
+            Segment { value: true, content: SegmentContent::Text("Everyone") },
+        ];
+        if widgets::segmented(ui, &mut is_everyone, &whose).changed() {
+            actions.push(Action::SetEveryone(is_everyone));
         }
-        if crate::dashboard::chip(ui, "Everyone", None, state.is_everyone).clicked() {
-            actions.push(Action::SetEveryone(true));
+        if state.view == TasksView::List {
+            let mut grouping = state.grouping;
+            let groupings = [
+                Segment { value: Grouping::Date, content: SegmentContent::Text("By date") },
+                Segment { value: Grouping::Project, content: SegmentContent::Text("By project") },
+            ];
+            if widgets::segmented(ui, &mut grouping, &groupings).changed() {
+                actions.push(Action::SetGrouping(grouping));
+            }
         }
-        ui.add_space(12.0);
-        if crate::dashboard::chip(ui, "Show done", None, state.shows_done).clicked() {
-            actions.push(Action::SetShowsDone(!state.shows_done));
-        }
-        if state.view != TasksView::List {
-            return;
-        }
-        ui.add_space(12.0);
-        if crate::dashboard::chip(ui, "By date", None, state.grouping == Grouping::Date).clicked() {
-            actions.push(Action::SetGrouping(Grouping::Date));
-        }
-        if crate::dashboard::chip(ui, "By project", None, state.grouping == Grouping::Project).clicked() {
-            actions.push(Action::SetGrouping(Grouping::Project));
+        let mut shows_done = state.shows_done;
+        if widgets::switch(ui, &mut shows_done, "Show done").changed() {
+            actions.push(Action::SetShowsDone(shows_done));
         }
     });
 }
@@ -441,7 +439,8 @@ fn task_row(ui: &mut Ui, people: &[Person], task: &ListedTask, today: &str, widt
     painter.galley(place_pos, place, theme::text_secondary());
     if entry.is_done {
         let y = title_pos.y + 8.0;
-        painter.line_segment([pos2(text_left, y), pos2(text_left + title_width, y)], Stroke::new(1.0, theme::text_secondary()));
+        let strike = [pos2(text_left, y), pos2(text_left + title_width, y)];
+        painter.line_segment(strike, Stroke::new(1.0, theme::text_secondary()));
     }
 
     if check.clicked() {
@@ -449,7 +448,7 @@ fn task_row(ui: &mut Ui, people: &[Person], task: &ListedTask, today: &str, widt
     } else if response.clicked() {
         actions.push(Action::Open(entry.task));
     }
-    let response = response.on_hover_text("Open on its board. Right-click for its due date.");
+    let response = response.tooltip("Open on its board. Right-click for its due date.");
     response.context_menu(|ui| due_menu(ui, task, today, actions));
 }
 
@@ -457,7 +456,7 @@ fn paint_checkbox(painter: &egui::Painter, rect: Rect, is_done: bool, is_hovered
     let radius = CornerRadius::same(4);
     if is_done {
         painter.rect_filled(rect, radius, theme::accent());
-        icons::paint(painter, rect.shrink(2.0), Icon::Check, Color32::WHITE);
+        icons::paint(painter, rect.shrink(2.0), Icon::Check, theme::palette().text_on_accent);
         return;
     }
     let stroke = if is_hovered { theme::text_secondary() } else { theme::border_strong() };
@@ -489,12 +488,16 @@ fn paint_chips(ui: &Ui, people: &[Person], task: &ListedTask, today: &str, rect:
     }
     if let Some(due) = &entry.due_date {
         let is_late = task.group == DateGroup::Overdue;
-        let (fill, text) = if is_late { (OVERDUE_BG, OVERDUE_TEXT) } else { (theme::bg_section(), theme::text_secondary()) };
+        let (fill, text) = if is_late {
+            (overdue_fill(), overdue_text())
+        } else {
+            (theme::bg_hover(), theme::text_secondary())
+        };
         let label = due_label(due, entry.due_time.as_deref(), today);
         right = chip_right_aligned(ui, &label, right, center_y, fill, text) - CHIP_GAP;
     }
     if let Some(state) = &entry.state {
-        right = chip_right_aligned(ui, state, right, center_y, theme::bg_panel(), theme::text_secondary()) - CHIP_GAP;
+        right = chip_right_aligned(ui, state, right, center_y, theme::bg_hover(), theme::text_secondary()) - CHIP_GAP;
     }
     right
 }
@@ -506,8 +509,7 @@ pub(crate) fn chip_right_aligned(ui: &Ui, label: &str, right: f32, center_y: f32
     let width = galley.size().x + CHIP_PAD_X * 2.0;
     let top_left = pos2(right - width, center_y - CHIP_HEIGHT * 0.5);
     let chip = Rect::from_min_max(top_left, pos2(right, center_y + CHIP_HEIGHT * 0.5));
-    let radius = CornerRadius::same(10);
-    painter.rect(chip, radius, fill, Stroke::new(1.0, theme::border()), StrokeKind::Inside);
+    painter.rect_filled(chip, theme::RADIUS_SM, fill);
     painter.galley(pos2(chip.left() + CHIP_PAD_X, center_y - galley.size().y * 0.5), galley, text);
     chip.left()
 }
@@ -515,24 +517,26 @@ pub(crate) fn chip_right_aligned(ui: &Ui, label: &str, right: f32, center_y: f32
 /// The right-click menu of a task: open it, mark it done, move its due date (no past dates, DR8.1).
 pub(crate) fn due_menu(ui: &mut Ui, task: &ListedTask, today: &str, actions: &mut Vec<Action>) {
     let entry = &task.entry;
-    if ui.button("Open on its board").clicked() {
+    if widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::ArrowSquareOut), "Open on its board", "").clicked() {
         actions.push(Action::Open(entry.task));
         ui.close();
     }
     let done_label = if entry.is_done { "Mark not done" } else { "Mark done" };
-    if ui.button(done_label).clicked() {
+    if widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::Check), done_label, "").clicked() {
         actions.push(Action::Update(TaskUpdate { is_done: Some(!entry.is_done), ..TaskUpdate::new(entry.task) }));
         ui.close();
     }
-    ui.separator();
+    widgets::menu_separator(ui);
+    widgets::menu_header(ui, "Due date");
     for (label, days) in QUICK_DATES {
-        if ui.button(format!("Due {}", label.to_lowercase())).clicked() {
+        if widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::Calendar), label, "").clicked() {
             let new_date = dates::add_days(today, days);
             actions.push(Action::Update(due_change(task, new_date)));
             ui.close();
         }
     }
-    if entry.due_date.is_some() && ui.button("No due date").clicked() {
+    let no_date = |ui: &mut Ui| widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::X), "No due date", "");
+    if entry.due_date.is_some() && no_date(ui).clicked() {
         actions.push(Action::Update(due_change(task, None)));
         ui.close();
     }
@@ -543,24 +547,21 @@ fn due_change(task: &ListedTask, new_date: Option<String>) -> TaskUpdate {
     TaskUpdate::due_change(entry.task, entry.due_date.as_deref(), entry.reminder.as_deref(), new_date)
 }
 
+/// Space above the empty state, so it sits in the upper part of the screen.
+const EMPTY_TOP_GAP: f32 = 64.0;
+
 fn empty_state(ui: &mut Ui, state: &MyTasksState, actions: &mut Vec<Action>) {
-    ui.add_space(48.0);
-    ui.vertical_centered(|ui| {
-        icons::icon(ui, Icon::ListChecks, 32.0, theme::text_secondary());
-        ui.add_space(8.0);
-        let message = if state.is_everyone {
-            "No open tasks. Add a to-do list or a kanban to a board."
-        } else {
-            "Nothing assigned to you. Assign yourself in a task's \u{2026} menu or a ticket's details."
-        };
-        ui.label(RichText::new(message).font(theme::regular(TEXT_SIZE)).color(theme::text_secondary()));
-        if !state.is_everyone {
-            ui.add_space(8.0);
-            if crate::dashboard::chip(ui, "Show everyone's tasks", None, false).clicked() {
-                actions.push(Action::SetEveryone(true));
-            }
-        }
-    });
+    ui.add_space(EMPTY_TOP_GAP);
+    if state.is_everyone {
+        let text = "Add a to-do list or a kanban to a board.";
+        widgets::empty_state(ui, Icon::ListChecks, "No open tasks", text, "");
+        return;
+    }
+    let text = "Assign yourself in a task's \u{2026} menu or in a ticket's details.";
+    let action = widgets::empty_state(ui, Icon::ListChecks, "Nothing assigned to you", text, "Show everyone's tasks");
+    if action.is_some_and(|button| button.clicked()) {
+        actions.push(Action::SetEveryone(true));
+    }
 }
 
 

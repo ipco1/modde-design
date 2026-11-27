@@ -15,7 +15,9 @@ mod settings;
 pub use icon::{IconStyle, paint as paint_icon, paint_library};
 
 use crate::app::FrankApp;
+use crate::icons::Icon;
 use crate::shortcuts::{Binding, Keys, Scope};
+use crate::widgets::{self, MenuRowKind, TooltipExt};
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, PointerButton};
 use fc_core::board::{BoardCommand, BoardDuplicate, BoardMoveItems};
 use fc_core::board_info::{board_link, parse_board_link};
@@ -254,37 +256,41 @@ pub fn menu_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
     let card_pos = item.transform.pos;
     let card_width = item.transform.size.x;
     if app.ws.board(board).is_none() {
-        ui.label(egui::RichText::new("This shortcut's board was deleted").color(crate::theme::text_secondary()));
-        ui.separator();
+        widgets::menu_header(ui, "This shortcut's board was deleted");
+        widgets::menu_separator(ui);
         return ControlFlow::Continue(());
     }
-    if is_shortcut && ui.button("Open").clicked() {
+    let row = |ui: &mut egui::Ui, icon: Icon, label: &str| {
+        widgets::menu_row(ui, MenuRowKind::Default, Some(icon), label, "")
+    };
+    if is_shortcut && row(ui, Icon::ArrowSquareOut, "Open").clicked() {
         ui.close();
         app.open_board(board);
         return ControlFlow::Break(());
     }
-    if ui.button("Board settings…").clicked() {
+    if row(ui, Icon::GearSix, "Board settings\u{2026}").clicked() {
         ui.close();
         app.boards_ui.settings = Some(board);
     }
-    if ui.button("Change icon…").clicked() {
+    if row(ui, Icon::Smiley, "Change icon\u{2026}").clicked() {
         ui.close();
         open_icon_picker(app, board);
     }
-    if ui.button("Create shortcut").on_hover_text("A card that opens this board; move it anywhere").clicked() {
+    let shortcut = row(ui, Icon::ArrowBendUpRight, "Create shortcut");
+    if shortcut.tooltip("A card that opens this board; move it anywhere").clicked() {
         ui.close();
         create_shortcut(app, board, card_pos + v2(card_width + SHORTCUT_GAP, 0.0));
     }
-    if !is_shortcut && ui.button("Duplicate board").clicked() {
+    if !is_shortcut && row(ui, Icon::Copy, "Duplicate board").clicked() {
         ui.close();
         duplicate_board(app, board);
     }
-    if ui.button("Copy link").clicked() {
+    if row(ui, Icon::Link, "Copy link").clicked() {
         ui.close();
         let ctx = ui.ctx().clone();
         copy_link(app, &ctx, board);
     }
-    ui.separator();
+    widgets::menu_separator(ui);
     ControlFlow::Continue(())
 }
 
@@ -292,18 +298,19 @@ pub fn menu_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
 /// They run through [`request`] because the tree draws without `&mut FrankApp`.
 pub fn tree_menu(ui: &mut egui::Ui, board: BoardId, is_project: bool) {
     let entries = [
-        ("Board settings…", BoardRequest::OpenSettings(board)),
-        ("Change icon…", BoardRequest::OpenIconPicker(board)),
-        ("Copy link", BoardRequest::CopyLink(board)),
+        (Icon::GearSix, "Board settings\u{2026}", BoardRequest::OpenSettings(board)),
+        (Icon::Smiley, "Change icon\u{2026}", BoardRequest::OpenIconPicker(board)),
+        (Icon::Link, "Copy link", BoardRequest::CopyLink(board)),
     ];
-    for (label, board_request) in entries {
-        if ui.button(label).clicked() {
+    for (icon, label, board_request) in entries {
+        if widgets::menu_row(ui, MenuRowKind::Default, Some(icon), label, "").clicked() {
             request(ui.ctx(), board_request);
             ui.close();
         }
     }
     // Projects are duplicated with the project commands (DR1.5).
-    if !is_project && ui.button("Duplicate").clicked() {
+    let duplicate = |ui: &mut egui::Ui| widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::Copy), "Duplicate", "");
+    if !is_project && duplicate(ui).clicked() {
         request(ui.ctx(), BoardRequest::Duplicate(board));
         ui.close();
     }
