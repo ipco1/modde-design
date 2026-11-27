@@ -174,6 +174,7 @@ pub fn resize_rule(kind: &ItemKind) -> ResizeRule {
         | ItemKind::Drawing(_)
         | ItemKind::Comment(_)
         | ItemKind::GuideStep(_)
+        | ItemKind::Frame(_)
         | ItemKind::Audio(_) => ResizeRule::Free,
     }
 }
@@ -231,6 +232,7 @@ fn next_board(ws: &mut Workspace, parent: BoardId, source_board: BoardId, center
     let name = match kind {
         BoardKind::Board => "New board",
         BoardKind::Folder => "New folder",
+        BoardKind::Design => "New design space",
     };
     let Some(board) = ws.add_child(parent, name, kind, center) else {
         return Err(CommandError(format!("board {parent} does not exist")));
@@ -295,6 +297,7 @@ fn blank_like(kind: &ItemKind) -> Result<ItemKind, CommandError> {
         ItemKind::Ticket(_) => ItemKind::Ticket(Default::default()),
         ItemKind::Drawing(_) => ItemKind::Drawing(Default::default()),
         ItemKind::Comment(_) => ItemKind::Comment(Default::default()),
+        ItemKind::Frame(frame) => ItemKind::Frame(frame.clone()),
         // The next step of the same guide (a step card's "Add a step" also renumbers the later steps).
         ItemKind::GuideStep(step) => ItemKind::GuideStep(crate::kinds::GuideStep {
             guide: step.guide,

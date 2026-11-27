@@ -74,8 +74,8 @@ pub fn placed_size(tool: Tool) -> Option<V2> {
         Tool::Text => Some(LABEL_SIZE),
         Tool::Wall => Some(v2(wall::DEFAULT_WIDTH, wall::EMPTY_HEIGHT)),
         Tool::Board => Some(BOARD_CARD_SIZE),
-        Tool::Rect | Tool::Ellipse => Some(v2(CLICKED_SHAPE_SIZE, CLICKED_SHAPE_SIZE)),
-        Tool::Select | Tool::Hand | Tool::Connect | Tool::Pen | Tool::Draw => None,
+        Tool::Rect | Tool::Ellipse | Tool::Frame => Some(v2(CLICKED_SHAPE_SIZE, CLICKED_SHAPE_SIZE)),
+        Tool::Select | Tool::Hand | Tool::Connect | Tool::Pen | Tool::Draw | Tool::Line => None,
     }
 }
 
@@ -92,7 +92,8 @@ pub fn place_with_tool(app: &mut FrankApp, tool: Tool, point: V2) {
         Tool::Board => add_board(app, center, BoardKind::Board),
         Tool::Rect => add_shape(app, ItemKind::Rect { radius: 0.0 }, center, CLICKED_SHAPE_SIZE),
         Tool::Ellipse => add_shape(app, ItemKind::Ellipse, center, CLICKED_SHAPE_SIZE),
-        Tool::Select | Tool::Hand | Tool::Connect | Tool::Pen | Tool::Draw => {}
+        Tool::Frame => add_shape(app, ItemKind::Frame(Default::default()), center, CLICKED_SHAPE_SIZE),
+        Tool::Select | Tool::Hand | Tool::Connect | Tool::Pen | Tool::Draw | Tool::Line => {}
     }
 }
 
@@ -146,10 +147,18 @@ pub fn paint_ghost(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect,
         Tool::Wall => {
             painter.rect(ghost, radius(WALL_RADIUS * cam.zoom), fill, stroke, StrokeKind::Inside);
         }
-        Tool::Rect | Tool::Text => {
+        Tool::Rect | Tool::Text | Tool::Frame => {
             painter.rect(ghost, 0.0, fill, stroke, StrokeKind::Inside);
         }
-        Tool::Note | Tool::Scene | Tool::Board | Tool::Select | Tool::Hand | Tool::Connect | Tool::Pen | Tool::Draw => {
+        Tool::Note
+        | Tool::Scene
+        | Tool::Board
+        | Tool::Select
+        | Tool::Hand
+        | Tool::Connect
+        | Tool::Pen
+        | Tool::Draw
+        | Tool::Line => {
             painter.rect(ghost, radius(CARD_RADIUS * cam.zoom), fill, stroke, StrokeKind::Inside);
         }
     }
@@ -243,6 +252,7 @@ pub fn add_board(app: &mut FrankApp, point: V2, kind: BoardKind) {
     let name = match kind {
         BoardKind::Board => "New board",
         BoardKind::Folder => "New folder",
+        BoardKind::Design => "New design space",
     };
     app.tool = Tool::Select;
     let slot = wall_slot_at(app, point);
@@ -304,7 +314,8 @@ fn text_field(item: &Item) -> Option<Field> {
         | ItemKind::Ticket(_)
         | ItemKind::Drawing(_)
         | ItemKind::Comment(_)
-        | ItemKind::Audio(_) => None,
+        | ItemKind::Audio(_)
+        | ItemKind::Frame(_) => None,
     }
 }
 

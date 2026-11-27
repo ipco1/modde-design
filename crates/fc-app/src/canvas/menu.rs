@@ -63,6 +63,7 @@ const SELECTION_SECTIONS: &[SelectionSection] = &[
     super::media_controls::menu_section,
     super::arrange_menu::section,
     crate::organise::menu_section,
+    crate::design::export::menu_section,
     delete,
     authorship,
 ];
@@ -346,6 +347,7 @@ fn board_list(app: &FrankApp, ui: &mut egui::Ui, board: BoardId, depth: usize, t
     let icon = match found.kind {
         BoardKind::Board => Icon::SquaresFour,
         BoardKind::Folder => Icon::FolderSimple,
+        BoardKind::Design => Icon::PenNib,
     };
     let is_current = board == app.current;
     ui.horizontal(|ui| {

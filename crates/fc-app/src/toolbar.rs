@@ -24,7 +24,7 @@ mod flyout;
 
 use crate::app::FrankApp;
 use crate::canvas::{self, cards::AddEntry};
-use crate::icons::{self, Icon};
+use crate::icons::Icon;
 use crate::theme;
 use crate::tool::{self, DraggedTool, Tool, ToolInfo};
 use crate::widgets::{self, IconButtonSize, TooltipExt};
@@ -79,8 +79,6 @@ pub enum BarSlot {
     Action(&'static ActionInfo),
     /// An item kind's add entry, found in `cards::ADD_ENTRIES` by its label. A click arms it (click to place).
     Add(&'static str),
-    /// The kit's design space: Design mode isn't built, so the button is disabled with "Soon".
-    DesignSpace,
     More,
     Divider,
 }
@@ -102,7 +100,7 @@ pub const BAR: &[BarSlot] = &[
     BarSlot::Tool(Tool::Connect),
     BarSlot::Add("New comment"),
     BarSlot::Divider,
-    BarSlot::DesignSpace,
+    BarSlot::Add(DESIGN_SPACE_ENTRY),
     BarSlot::Divider,
     BarSlot::More,
     BarSlot::Tool(Tool::Draw),
@@ -119,10 +117,31 @@ pub const BAR_COMPACT: &[BarSlot] = &[
     BarSlot::Action(&UPLOAD),
     BarSlot::Add("New to-do list"),
     BarSlot::Add("Add link…"),
-    BarSlot::DesignSpace,
+    BarSlot::Add(DESIGN_SPACE_ENTRY),
     BarSlot::Divider,
     BarSlot::More,
     BarSlot::Tool(Tool::Draw),
+];
+
+/// The design space's add entry (`cards/board.rs`): click to place a design space card (DR5.21).
+const DESIGN_SPACE_ENTRY: &str = "New design space";
+
+/// The toolbar of a design space (kit G-13): Move and Hand, then the drawing tools, then Image. Design has no
+/// More flyout and no Draw mode.
+// ponytail: the kit's tool flyouts (G-13: frame sizes under Frame, the shapes under Rectangle) are flattened into
+// one button per tool; the frame sizes live in the properties panel and on the empty space.
+pub const DESIGN_BAR: &[BarSlot] = &[
+    BarSlot::Tool(Tool::Select),
+    BarSlot::Tool(Tool::Hand),
+    BarSlot::Divider,
+    BarSlot::Tool(Tool::Frame),
+    BarSlot::Tool(Tool::Rect),
+    BarSlot::Tool(Tool::Ellipse),
+    BarSlot::Tool(Tool::Line),
+    BarSlot::Tool(Tool::Pen),
+    BarSlot::Tool(Tool::Text),
+    BarSlot::Divider,
+    BarSlot::Action(&UPLOAD),
 ];
 
 /// Where the floating islands go on a canvas (screen points). The minimap (`canvas/minimap.rs`) reads it too.
@@ -154,9 +173,10 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui, canvas: Rect) {
         // The draw bar takes the toolbar's place (kit D-08); `canvas::draw_mode::bar` draws it.
         return;
     }
-    let chrome = layout(canvas, theme::is_compact(&ctx));
+    let is_design = crate::design::is_design_board(app);
+    let chrome = layout(canvas, theme::is_compact(&ctx), is_design);
     let more_id = Id::unique("fc-toolbar-more");
-    let slots = bar_slots(chrome.is_compact);
+    let slots = bar_slots(chrome.is_compact, is_design);
     island(&ctx, "fc-toolbar", chrome.toolbar.min, BAR_PADDING, |ui| toolbar_buttons(app, ui, more_id, slots));
     let is_zoom_compact = chrome.is_zoom_compact;
     island(&ctx, "fc-zoom", chrome.zoom.min, ZOOM_PADDING, |ui| zoom_buttons(app, ui, is_zoom_compact));
@@ -164,14 +184,14 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui, canvas: Rect) {
 
 /// Where the toolbar, the zoom pill and the minimap go on `canvas`. In a compact window (E-05) the compact bar and
 /// pill; otherwise the whole bar when it fits beside the pill, else the compact bar.
-pub fn layout(canvas: Rect, is_compact_window: bool) -> ChromeLayout {
+pub fn layout(canvas: Rect, is_compact_window: bool, is_design: bool) -> ChromeLayout {
     let bottom = canvas.bottom() - EDGE;
     let zoom_size = if is_compact_window { ZOOM_SIZE_COMPACT } else { ZOOM_SIZE };
     let mut zoom = Rect::from_min_size(pos2(canvas.right() - EDGE - zoom_size.x, bottom - zoom_size.y), zoom_size);
     let lowest_left = canvas.left() + EDGE;
     let room_right = zoom.left() - EDGE;
     let is_compact = is_compact_window || lowest_left + bar_width(BAR) > room_right;
-    let bar_size = vec2(bar_width(bar_slots(is_compact)), theme::TOOL_BUTTON_SIZE + 2.0 * BAR_PADDING);
+    let bar_size = vec2(bar_width(bar_slots(is_compact, is_design)), theme::TOOL_BUTTON_SIZE + 2.0 * BAR_PADDING);
     let centred_left = canvas.center().x - bar_size.x / 2.0;
     // Centred when it fits beside the pill, else moved left as far as it must, else centred with the pill above.
     let fits_beside = lowest_left + bar_size.x <= room_right;
@@ -200,13 +220,17 @@ fn slot_width(slot: BarSlot) -> f32 {
     match slot {
         BarSlot::Divider => DIVIDER_SLOT,
         BarSlot::More => MORE_WIDTH,
-        BarSlot::Tool(_) | BarSlot::Action(_) | BarSlot::Add(_) | BarSlot::DesignSpace => theme::TOOL_BUTTON_SIZE,
+        BarSlot::Tool(_) | BarSlot::Action(_) | BarSlot::Add(_) => theme::TOOL_BUTTON_SIZE,
     }
 }
 
-/// The buttons of the whole or the compact bar.
-fn bar_slots(is_compact: bool) -> &'static [BarSlot] {
-    if is_compact { BAR_COMPACT } else { BAR }
+/// The buttons of the Design bar, or of Draft's whole or compact bar.
+fn bar_slots(is_compact: bool, is_design: bool) -> &'static [BarSlot] {
+    match (is_design, is_compact) {
+        (true, _) => DESIGN_BAR,
+        (false, true) => BAR_COMPACT,
+        (false, false) => BAR,
+    }
 }
 
 /// A bar's outer width: its slots, a gap between each two, and the padding.
@@ -260,7 +284,6 @@ fn toolbar_buttons(app: &mut FrankApp, ui: &mut Ui, more_id: Id, bar: &'static [
                     toggle_armed(app, ui.ctx(), entry);
                 }
             }
-            BarSlot::DesignSpace => design_space_slot(ui, rect, id, more_id),
             BarSlot::More => {
                 let button = flyout::MoreButton { rect, id, popup_id: more_id, bar };
                 flyout::more_button(app, ui, button, armed);
@@ -290,17 +313,6 @@ fn tool_slot(app: &mut FrankApp, ui: &Ui, rect: Rect, id: Id, info: &ToolInfo, c
         disarm(ui.ctx());
         app.set_tool(info.tool);
     }
-}
-
-/// The kit's design space button, disabled until Design mode exists.
-// ponytail: Design mode is out of scope this run; the button only says so. Wire it when design spaces exist.
-fn design_space_slot(ui: &Ui, rect: Rect, id: Id, more_id: Id) {
-    let response = ui.interact(rect, id, Sense::hover());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, false, "Design space (soon)"));
-    let icon_rect = Rect::from_center_size(rect.center(), Vec2::splat(theme::ICON_SIZE_LG));
-    icons::paint(ui.painter(), icon_rect, Icon::PenNib, theme::icon_disabled());
-    let hint = "A space for screens you design. It comes with Design mode, which isn't built yet.";
-    tooltip(&response, more_id, "Design space", Some("Soon"), Some(hint));
 }
 
 fn divider(ui: &Ui, slot: Rect) {
@@ -334,9 +346,9 @@ fn is_tool_on_bar(bar: &[BarSlot], tool: Tool) -> bool {
     bar.iter().any(|slot| matches!(slot, BarSlot::Tool(on_bar) if *on_bar == tool))
 }
 
-/// The flyout's tools: every tool without a button on `bar`, in `tool::TOOLS` order.
+/// The flyout's tools: every Draft tool without a button on `bar`, in `tool::TOOLS` order.
 fn flyout_tools(bar: &'static [BarSlot]) -> impl Iterator<Item = &'static ToolInfo> {
-    tool::TOOLS.iter().filter(move |info| !is_tool_on_bar(bar, info.tool))
+    tool::TOOLS.iter().filter(move |info| !info.tool.is_design_only() && !is_tool_on_bar(bar, info.tool))
 }
 
 /// The flyout's entries: every add entry without a button on the bar.
@@ -604,7 +616,7 @@ mod tests {
                 assert!(is_kept, "{} has no button on the compact bar", action.name);
             }
         }
-        for info in tool::TOOLS {
+        for info in tool::TOOLS.iter().filter(|info| !info.tool.is_design_only()) {
             let is_in_flyout = flyout_tools(BAR_COMPACT).any(|flyout| flyout.tool == info.tool);
             let is_reachable = is_tool_on_bar(BAR_COMPACT, info.tool) || is_in_flyout;
             assert!(is_reachable, "{} can't be picked on a narrow canvas", info.name);
@@ -615,9 +627,18 @@ mod tests {
     }
 
     #[test]
+    fn the_design_bar_has_every_design_tool_and_draft_bars_have_none() {
+        for info in tool::TOOLS.iter().filter(|info| info.tool.is_design_only()) {
+            assert!(is_tool_on_bar(DESIGN_BAR, info.tool), "{} is missing from the Design bar", info.name);
+            assert!(!is_tool_on_bar(BAR, info.tool) && !is_tool_on_bar(BAR_COMPACT, info.tool));
+        }
+        assert!(add_entry(DESIGN_SPACE_ENTRY).is_some(), "the design space button needs its add entry");
+    }
+
+    #[test]
     fn a_narrow_canvas_gets_the_compact_bar_and_a_wide_one_the_whole_bar() {
-        let wide = layout(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 900.0)), false);
-        let narrow = layout(Rect::from_min_size(Pos2::ZERO, vec2(784.0, 676.0)), false);
+        let wide = layout(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 900.0)), false, false);
+        let narrow = layout(Rect::from_min_size(Pos2::ZERO, vec2(784.0, 676.0)), false, false);
         assert!(!wide.is_compact);
         assert!(narrow.is_compact);
         assert!(!narrow.is_zoom_compact, "only a compact window gets the compact pill");
@@ -627,7 +648,7 @@ mod tests {
     #[test]
     fn a_compact_window_gets_the_compact_bar_and_pill_with_the_map_right_aligned_above() {
         let canvas = Rect::from_min_size(pos2(0.0, 44.0), vec2(1024.0, 676.0));
-        let chrome = layout(canvas, true);
+        let chrome = layout(canvas, true, false);
         assert!(chrome.is_compact && chrome.is_zoom_compact);
         assert_eq!(chrome.zoom.size(), ZOOM_SIZE_COMPACT);
         assert_eq!(chrome.minimap.right(), chrome.zoom.right());
@@ -648,7 +669,7 @@ mod tests {
     fn the_toolbar_never_overlaps_the_zoom_pill_or_the_minimap() {
         for (width, is_compact_window) in (400..=2400).step_by(40).flat_map(|width| [(width, false), (width, true)]) {
             let canvas = Rect::from_min_size(pos2(240.0, 44.0), vec2(width as f32, 800.0));
-            let chrome = layout(canvas, is_compact_window);
+            let chrome = layout(canvas, is_compact_window, false);
             assert!(!chrome.toolbar.intersects(chrome.zoom), "width {width}: {chrome:?}");
             assert!(!chrome.toolbar.intersects(chrome.minimap), "width {width}: {chrome:?}");
             assert!(chrome.minimap.bottom() < chrome.zoom.top(), "the map sits above the pill");
@@ -659,7 +680,7 @@ mod tests {
     #[test]
     fn on_a_wide_canvas_the_toolbar_is_centred_beside_the_pill() {
         let canvas = Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 900.0));
-        let chrome = layout(canvas, false);
+        let chrome = layout(canvas, false, false);
         assert!((chrome.toolbar.center().x - canvas.center().x).abs() <= 1.0);
         assert_eq!(chrome.toolbar.bottom(), chrome.zoom.bottom());
     }

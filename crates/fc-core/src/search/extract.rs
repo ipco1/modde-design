@@ -195,6 +195,7 @@ fn kind_fields<'a>(kind: &'a ItemKind, names: &Names<'a>, push: &mut impl FnMut(
             }
         }
         ItemKind::Audio(audio) => push(F::Title, &audio.title, Plain),
+        ItemKind::Frame(_) => {}
         ItemKind::GuideStep(step) => {
             push(F::Title, &step.guide_name, Plain);
             push(F::Title, &step.front.title, Plain);

@@ -170,8 +170,16 @@ fn paint_drag(app: &FrankApp, painter: &Painter, rect: Rect, hover: Pos2) {
         | Drag::Rotate { .. }
         | Drag::Create { .. }
         | Drag::PenHandle => {}
+        Drag::Line { start, end } => {
+            let cam = app.canvas.cam;
+            let ends = [cam.to_screen(rect, *start), cam.to_screen(rect, *end)];
+            painter.line_segment(ends, Stroke::new(LINE_PREVIEW_WIDTH, theme::accent()));
+        }
     }
 }
+
+/// The line the Line tool shows while it is dragged (screen points).
+const LINE_PREVIEW_WIDTH: f32 = 1.5;
 
 /// Drop target while moving cards over a wall: outline the wall and show where the cards will land. An empty
 /// wall's dashed slot fills with the accent tint and says "Drop here" (`Container/Column` drop-target).

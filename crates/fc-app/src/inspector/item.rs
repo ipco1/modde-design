@@ -198,7 +198,7 @@ fn style_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut Vec
 }
 
 /// A property row with a colour field; a click opens a colour picker. Returns the new colour when it changed.
-fn color_row(ui: &mut egui::Ui, label: &str, color: Rgba) -> Option<Rgba> {
+pub(super) fn color_row(ui: &mut egui::Ui, label: &str, color: Rgba) -> Option<Rgba> {
     widgets::property_row(ui, label, |ui| {
         let [red, green, blue, alpha] = color.0;
         let chip = egui::Color32::from_rgba_unmultiplied(red, green, blue, alpha);

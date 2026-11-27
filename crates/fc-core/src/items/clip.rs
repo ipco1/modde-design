@@ -196,6 +196,7 @@ pub fn item_plain_text(item: &Item) -> Option<String> {
         ItemKind::Note { text } | ItemKind::Text { text, .. } => rich(text),
         ItemKind::Scene { title, body } => join_lines([title.clone(), body.clone()]),
         ItemKind::Wall { title } => title.clone(),
+        ItemKind::Frame(_) => item.name.clone(),
         ItemKind::Page(page) => join_lines([page.title.clone(), rich(&page.content)]),
         ItemKind::Ticket(ticket) => join_lines([ticket.title.clone(), rich(&ticket.description)]),
         ItemKind::Bookmark(bookmark) => join_lines([bookmark.title.clone(), bookmark.url.clone()]),

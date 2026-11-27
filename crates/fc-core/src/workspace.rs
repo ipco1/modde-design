@@ -41,6 +41,8 @@ pub enum BoardKind {
     Board,
     /// Same as a board, shown with a folder icon (Storyflow folder).
     Folder,
+    /// A design space (DR5.21): a board that opens in Design mode, with frames, layers and design properties.
+    Design,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

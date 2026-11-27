@@ -20,13 +20,13 @@ on **2026-11-26** after the m1 run (image bank, web video player, load check).
 | M1 | Mood board, functional | **99 %** | 39 | 1 | 0 | 40 | 11-26 |
 | M2 | Interface kit applied (light and dark) | **done** (open items in TODO) | — | — | — | 8 branches | 11-27 |
 | M3 | Agents for the demo (MCP + use cases) | **13 %** | 1 | 3 | 15 | 19 | 11-30 |
-| M4 | SVG export (K1) | **0 %** | 0 | 0 | 4 | 4 | 12-01 |
+| M4 | SVG export (K1) | **87 %** | 3 | 1 | 0 | 4 | 12-01 |
 | M5 | Kiroween submission | see checklist | — | — | — | — | **12-03** (a day of margin) |
 | M6 | Draft P0, local (no server, no Design) | 90 % | 44 | 6 | 2 | 52 | after Kiroween |
 | M7 | Draft P0, full spec | 80 % | 44 | 6 | 9 | 59 | needs a server |
 | M8 | Draft complete (DR1–DR16) | 74 % | 82 | 14 | 24 | 120 | later |
 | M9 | Collaboration (DR10) | 0 % | 0 | 0 | 8 | 8 | later |
-| M10 | Design mode, basic (design one screen) | 41 % | 30 | 71 | 59 | 160 | later |
+| M10 | Design mode, basic (design one screen) | 43 % | 34 | 71 | 55 | 160 | later |
 | M11 | Design system (components, styles, variables) | 12 % | 1 | 20 | 72 | 93 | later |
 | M12 | Code export (K2–K4) | 0 % | 0 | 0 | 11 | 11 | after M10 |
 | — | Design complete (parts A–I) | 25 % | 49 | 141 | 280 | 470 | — |
@@ -92,16 +92,18 @@ This is the differentiator and most of the "Technological Implementation" score.
 **Done when:** the four DR17 cases above run from Kiro (with `--agent frankencanvas`) on a fresh project, and each
 one undoes as one agent turn.
 
-## M4. SVG export (0 %)
+## M4. SVG export (87 %)
 
 Logos, icons and drawings export as SVG. Spec `.kiro/specs/kiroween-cut/` Requirement 5, task 6; part K1 of
 `docs/design-funciones.md`.
 
-- [ ] K1.1 Export to an SVG file (`fc-core/src/export/svg.rs`): rectangles, ellipses, bezier paths, text, images
-- [ ] K1.2 Copy as SVG
-- [ ] K1.3 Warnings for what can't be exported
-- [ ] K1.4 Export a logo or icon in one click (needs frames: may slip to M10)
-- [ ] `fc-mcp` `export_svg` tool, and PBT 5.4 (round trip through `svg::sanitize`)
+- [x] K1.1 Export to an SVG file (`fc-core/src/export/svg.rs`): rectangles, ellipses, bezier paths, text, images,
+  frames
+- [x] K1.2 Copy as SVG
+- [x] K1.3 Warnings for what can't be exported (toast and `skipped`)
+- [~] K1.4 Export a logo or icon in one click: select its frame, Export as SVG…; no list of export assets yet
+- [~] `fc-mcp` `export_svg` tool [x]; PBT 5.4 [ ] (a unit round trip through `svg::sanitize` and `svg::size`
+  exists, not the proptest)
 
 **Done when:** K1.1–K1.3 and the MCP tool work, and an exported SVG reimports at the same size.
 
@@ -145,7 +147,7 @@ From the official rules (2026-11-16 version). Target 2026-12-03 to keep a day of
 | M7 | Draft P0, full | M6 plus roles, invites, comments and real time (DR10.1, DR10.2, DR10.5, DR10.6), MCP authorisation and connections (DR16.2, DR16.3), the design space card (DR5.21) |
 | M8 | Draft complete | M7 plus presentation (DR13.1–DR13.4), export and import (DR14), web clipper and phone capture (DR15), free walls and zone frames (DR7.1, DR7.6) |
 | M9 | Collaboration | `fc-server`, share link with a token, assets by hash, presence with the agent as a collaborator, undo per person (spec task 4) |
-| M10 | Design mode, basic | The mode itself (switcher, DR5.21), frames (B3: 0 of 6 done), auto layout (F: 0 of 41 done), text properties (E3), effects (D7). Draft already gives the canvas, shapes, pen, fills and selection |
+| M10 | Design mode, basic | Built (2026-11-26, spec task 7): the mode (switcher, Back to Draft, DR5.21 card), frames (B3: 3 of 6 done), the layers panel (B2.1), the properties panel, font family and weight. Missing: auto layout (F: 0 of 41 done), groups (B3.5), most of text properties (E3), effects (D7), tool flyouts (G-13) |
 | M11 | Design system | Components (G: 1 of 63), styles and variables (H1–H4), modes and themes |
 | M12 | Code export | K2–K4 (HTML + CSS + JS, HTML + Tailwind, React + CSS) on one intermediate tree; needs M10, then M11 for variables and components |
 | — | Story | Waits for the owner's decision: inside Draft, its own mode, or later |
@@ -154,4 +156,6 @@ From the official rules (2026-11-16 version). Target 2026-12-03 to keep a day of
 ## Changelog
 - 2026-11-26: M1 to 99 % (m1 run): DR15.4, DR5.8, DR2.3, DR4.7 done, load check done; M6–M8 recounted for DR2.3,
   DR4.7, DR8.3 (and DR5.8, DR15.4 in M8).
+- 2026-11-26: M4 (K1.1–K1.3 done, K1.4 partly) and M10 (B2.1, B3.1–B3.3 done) after the Design basic run; M10's
+  other counts are as they were.
 - 2026-11-23: first version.

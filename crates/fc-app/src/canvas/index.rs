@@ -180,7 +180,9 @@ impl BoardIndex {
     /// near the point. Cards in a wall are drawn above their wall, so they win over it.
     pub fn hit(&self, doc: &Document, point: V2, time: f32) -> Option<Id> {
         let near = self.candidates(Aabb { min: point, max: point });
-        let contains = |index: &&usize| doc.items.get(**index).is_some_and(|item| doc.item_contains(item, point, time));
+        let contains = |index: &&usize| {
+            doc.items.get(**index).is_some_and(|item| !item.is_hidden && doc.item_contains(item, point, time))
+        };
         let topmost = &doc.items[*near.iter().rev().find(contains)?];
         if !matches!(topmost.kind, ItemKind::Wall { .. }) {
             return Some(topmost.id);

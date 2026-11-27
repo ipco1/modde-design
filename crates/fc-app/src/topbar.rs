@@ -54,6 +54,8 @@ const MENU_WIDTH: f32 = 240.0;
 const ZOOM_STEP: f32 = 1.25;
 /// The zoom menu button: "100%" and a caret.
 const ZOOM_BUTTON_WIDTH: f32 = 64.0;
+/// Room kept after the breadcrumb for "← Back to Draft" in a design space (kit G-01).
+const BACK_TO_DRAFT_WIDTH: f32 = 112.0;
 /// Where the restore pill sits from the window's top-left corner (D-13).
 const RESTORE_PILL_MARGIN: f32 = 16.0;
 const RESTORE_PILL_PADDING: i8 = 4;
@@ -82,8 +84,9 @@ impl Default for TopBarState {
     }
 }
 
-/// The modes of the app (`ModeSwitcher`). Only Draft exists; Design and Motion are shown disabled with "Soon"
-/// (E-01), so the user sees where the app is going without a control that pretends to work.
+/// The modes of the app (`ModeSwitcher`). Draft is every board; Design is a design space (`design/`), so the
+/// switcher shows Design while one is open and opens the board's design space from Draft. Motion is shown disabled
+/// with "Soon" (E-01), so the user sees where the app is going without a control that pretends to work.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mode {
     Draft,
@@ -101,13 +104,8 @@ struct ModeInfo {
 
 const MODES: [ModeInfo; 3] = [
     ModeInfo { mode: Mode::Draft, icon: Icon::NotePencil, label: "Draft", unavailable: None },
-    // ponytail: Design (pen `G-01..G-13`) and Motion aren't built; they stay disabled until they are.
-    ModeInfo {
-        mode: Mode::Design,
-        icon: Icon::PenNib,
-        label: "Design",
-        unavailable: Some("Design mode is coming soon"),
-    },
+    // Design is available where there is a design space to open; `mode_switcher` says so per board.
+    ModeInfo { mode: Mode::Design, icon: Icon::PenNib, label: "Design", unavailable: None },
     ModeInfo { mode: Mode::Motion, icon: Icon::FilmStrip, label: "Motion", unavailable: Some("Motion is coming soon") },
 ];
 
@@ -131,6 +129,9 @@ enum Action {
     ToggleMinimap,
     HideInterface,
     ShowInterface,
+    /// The mode switcher's Draft (back to the board a design space lives on) or Design (its design space).
+    SwitchMode(Mode),
+    BackToDraft,
 }
 
 /// Draws the bar into the top panel's `ui`.
@@ -148,8 +149,17 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     let mut left = ui.new_child(UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)));
     left.spacing_mut().item_spacing = Vec2::ZERO;
     left_group(app, &mut left, is_compact, &mut actions);
-    let breadcrumb_width = left.available_width() - right_width - GROUP_GAP;
+    let back_width = if crate::design::is_design_board(app) { BACK_TO_DRAFT_WIDTH + GROUP_GAP } else { 0.0 };
+    let breadcrumb_width = left.available_width() - right_width - GROUP_GAP - back_width;
     breadcrumb::show(app, &mut left, breadcrumb_width);
+    if back_width > 0.0 {
+        left.add_space(GROUP_GAP);
+        let back_icon = Some(Icon::ArrowLeft);
+        let back = widgets::button(&mut left, ButtonKind::Ghost, ButtonSize::Small, back_icon, "Back to Draft");
+        if back.tooltip("Open the board this design space lives on").clicked() {
+            actions.push(Action::BackToDraft);
+        }
+    }
 
     let ctx = ui.ctx().clone();
     for action in actions {
@@ -216,7 +226,9 @@ fn left_group(app: &mut FrankApp, ui: &mut Ui, is_compact: bool, actions: &mut V
         actions.push(Action::ToggleProjects);
     }
     ui.add_space(GROUP_GAP);
-    mode_switcher(ui, Mode::Draft, is_compact);
+    if let Some(mode) = mode_switcher(app, ui, is_compact) {
+        actions.push(Action::SwitchMode(mode));
+    }
     ui.add_space(GROUP_GAP);
     widgets::vertical_separator(ui, 20.0);
     ui.add_space(GROUP_GAP);
@@ -270,9 +282,13 @@ fn logo_menu(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
     });
 }
 
-/// The mode switcher (`ModeSwitcher`). Only Draft works today, so the widget returns nothing; Design and Motion
-/// show a "Soon" badge and say why in their tooltip. Compact (E-05), the modes are icons named by their tooltip.
-fn mode_switcher(ui: &mut Ui, active: Mode, is_compact: bool) {
+/// The mode switcher (`ModeSwitcher`). Returns the mode picked this frame. Design is on while a design space is
+/// open; from Draft it opens the board's design space, and says how to add one when there is none. Motion shows a
+/// "Soon" badge and says why in its tooltip. Compact (E-05), the modes are icons named by their tooltip.
+fn mode_switcher(app: &FrankApp, ui: &mut Ui, is_compact: bool) -> Option<Mode> {
+    let is_design = crate::design::is_design_board(app);
+    let active = if is_design { Mode::Design } else { Mode::Draft };
+    let can_open_design = is_design || crate::design::design_space_here(app).is_some();
     let segments: Vec<Segment<'_, Mode>> = MODES
         .iter()
         .map(|info| {
@@ -282,14 +298,20 @@ fn mode_switcher(ui: &mut Ui, active: Mode, is_compact: bool) {
                 SegmentContent::IconText(info.icon, info.label)
             };
             let segment = Segment::new(info.mode, content);
-            match info.unavailable {
+            let no_design_space = "Add a design space from the toolbar to design";
+            let unavailable = match info.mode {
+                Mode::Design if !can_open_design => Some(no_design_space),
+                Mode::Draft | Mode::Design | Mode::Motion => info.unavailable,
+            };
+            match unavailable {
                 Some(reason) => segment.unavailable(reason),
                 None => segment,
             }
         })
         .collect();
     let mut current = active;
-    widgets::segmented_as(ui, SegmentedKind::ModeSwitcher, &mut current, &segments);
+    let response = widgets::segmented_as(ui, SegmentedKind::ModeSwitcher, &mut current, &segments);
+    if response.changed() { Some(current) } else { None }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -504,6 +526,13 @@ fn apply(app: &mut FrankApp, ctx: &egui::Context, action: Action) {
         }
         Action::HideInterface => set_interface_hidden(app, true),
         Action::ShowInterface => set_interface_hidden(app, false),
+        Action::SwitchMode(Mode::Draft) | Action::BackToDraft => crate::design::back_to_draft(app),
+        Action::SwitchMode(Mode::Design) => {
+            if let Some(space) = crate::design::design_space_here(app) {
+                crate::design::open_design_space(app, space);
+            }
+        }
+        Action::SwitchMode(Mode::Motion) => {}
     }
 }
 
@@ -524,9 +553,9 @@ mod tests {
     }
 
     #[test]
-    fn only_draft_is_available() {
+    fn draft_and_design_are_modes_and_motion_is_still_soon() {
         let available_modes = MODES.iter().filter(|info| info.unavailable.is_none());
         let available: Vec<Mode> = available_modes.map(|info| info.mode).collect();
-        assert_eq!(available, vec![Mode::Draft]);
+        assert_eq!(available, vec![Mode::Draft, Mode::Design]);
     }
 }

@@ -60,7 +60,8 @@ impl Card for TicketCard {
             let measured = rich_card::measure(ctx, &description, description.width);
             // The detail panel (a part edit) shows beside the card, so the card keeps showing the description.
             let editing = if is_editing_description { view.editing } else { None };
-            let shown = CardView { item: view.item, transform: view.transform, geo, editing };
+            let has_literal_colors = view.has_literal_colors;
+            let shown = CardView { item: view.item, transform: view.transform, geo, editing, has_literal_colors };
             rich_card::paint(paint, &shown, &description, &measured);
             bottom = description.min.y + measured.height();
         }
@@ -193,7 +194,8 @@ mod tests {
     #[test]
     fn the_description_sits_under_the_title_row_and_stores_through_ticket_update() {
         let ticket = Ticket { description: "- [ ] fog".into(), ..Default::default() };
-        let context = RichContext { project_colors: Default::default(), shows_hashtags: false };
+        let context =
+            RichContext { project_colors: Default::default(), shows_hashtags: false, has_literal_colors: false };
         let text = description_text(&ticket, v2(240.0, 96.0), &context);
         assert_eq!(text.min, egui::Vec2::new(PAD, PAD + TITLE_HEIGHT + GAP));
         assert_eq!(text.width, 240.0 - PAD * 2.0);

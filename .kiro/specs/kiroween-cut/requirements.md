@@ -5,7 +5,7 @@
 What Frankencanvas ships for Kiroween 2026 (deadline 2026-12-04). This spec formalises the "Kiroween cut" in
 `docs/TODO.md` (written 2026-11-23); the `DRx.y` ids point at the owner's Draft spec backlog there. Story, design tools
 and motion are out of this cut, except SVG export (Requirement 5, added 2026-11-23), whose `Kx.y` ids point at part K
-of `docs/design-funciones.md`.
+of `docs/design-funciones.md`, and a basic Design mode (Requirement 6, added 2026-11-26).
 
 ## Requirements
 
@@ -92,3 +92,26 @@ in a website, an app or another design tool without losing quality.
 7. WHEN an agent calls the `export_svg` tool with item ids THEN `fc-mcp` SHALL return the same SVG as text, without
    changing the workspace (K4.5).
 8. WHEN an exported SVG is imported back THEN it SHALL pass `svg::sanitize` and draw at the same size.
+
+### Requirement 6: Design mode, basic
+
+**User Story:** As someone who collected references on a Draft board, I want to open a design space next to them
+and lay out a screen with frames, shapes and text, so that I can turn the mood board into a first design and
+export it.
+
+#### Acceptance Criteria
+
+1. WHEN the user adds a design space on a Draft board (toolbar, DR5.21) THEN the system SHALL create a child board of
+   the Design kind with a card that shows a thumbnail of its content and "Open in Design".
+2. WHEN the user opens a design space THEN the top bar's mode switcher SHALL show Design (Motion stays "Soon"), the
+   toolbar SHALL be the Design toolbar (Move, Hand, Frame, Rectangle, Ellipse, Line, Pen, Text, Image), and "Back
+   to Draft" SHALL return to the board the design space lives on.
+3. WHEN the user draws a frame or picks a preset (Desktop 1440×1024, Tablet 768×1024, Phone 390×844) THEN the
+   system SHALL add a titled artboard with a fill that clips what is inside it. An item is inside the frame drawn
+   below it whose bounds hold the item's centre; moving a frame moves what is inside it.
+4. WHEN a design space is open THEN the left panel SHALL list its layers front to back, with each frame's content
+   indented under it; a row selects, renames, hides, locks and drags to reorder its layer.
+5. WHEN items are selected in Design THEN the right panel SHALL show and edit position, size, rotation, corner
+   radius, opacity, fill, stroke colour and width, text font, size, weight and colour, and alignment.
+6. Every action of this requirement SHALL be a Command with an MCP tool (`board_create` with `kind: Design`,
+   `item_create` with a `Frame`, `frame_update`, `layer_hide`, `layer_move`, `item_style`, `export_svg`).

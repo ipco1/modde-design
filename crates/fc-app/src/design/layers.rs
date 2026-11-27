@@ -1,0 +1,373 @@
+//! The layers panel (kit G-02), the left panel of a design space: the board's items front to back, each frame's
+//! content indented under it (and a wall's cards under the wall). A row selects its item (Shift or Ctrl adds),
+//! a double-click renames it, the lock and eye toggle `items_lock` and `layer_hide`, the caret folds a frame, and
+//! dragging a row puts the layer in front of or behind another (`layer_move`).
+//!
+//! The rows are worked out once per board revision (and fold), and only the rows on screen are laid out, so a
+//! board of a thousand layers costs what a screenful does.
+
+use super::frames::FrameCache;
+use crate::app::FrankApp;
+use crate::canvas;
+use crate::icons::{self, Icon};
+use crate::theme;
+use crate::widgets::{self, IconButtonSize};
+use eframe::egui::{self, Align2, CursorIcon, Key, Rect, Sense, Stroke, Ui, pos2, vec2};
+use fc_core::command::ItemUpdate;
+use fc_core::items::{ItemsCommand, ItemsLock};
+use fc_core::layers::{LayerCommand, LayerHide, LayerMove, LayerSlot};
+use fc_core::{BoardId, Command, Document, Id};
+use std::collections::{HashMap, HashSet};
+
+const ROW_HEIGHT: f32 = theme::LAYER_ROW_HEIGHT;
+/// Indent per nesting level, the caret's slot, and the inset of a row's content (4 px grid).
+const INDENT: f32 = 16.0;
+const CARET_WIDTH: f32 = 16.0;
+const ROW_INSET: f32 = 8.0;
+const PANEL_PADDING: f32 = 8.0;
+/// Gap between the icon, the name and the trailing toggles.
+const GAP: f32 = 8.0;
+const TAB_BAR_HEIGHT: f32 = theme::TOPBAR_HEIGHT;
+/// The drop line drawn between rows while a layer is dragged (screen points).
+const DROP_LINE_WIDTH: f32 = 2.0;
+
+/// The panel's view state (`DesignState::layers`).
+#[derive(Default)]
+pub struct LayersState {
+    /// Folded frames and walls.
+    collapsed: HashSet<Id>,
+    /// What the rows were built from: board, revision and how many frames are folded.
+    rows_key: Option<(BoardId, u64, usize)>,
+    rows: Vec<Row>,
+    /// The item being renamed and the text typed so far.
+    renaming: Option<(Id, String)>,
+    /// The layer being dragged.
+    dragging: Option<Id>,
+}
+
+/// One row: an item and how deep it is nested.
+#[derive(Clone, Copy)]
+struct Row {
+    id: Id,
+    /// Index in `doc.items` at the revision the rows were built from.
+    index: usize,
+    depth: usize,
+    has_children: bool,
+}
+
+/// What a row asks for, applied after the list is drawn.
+enum Action {
+    Select { id: Id, is_additive: bool },
+    StartRename(Id),
+    /// Keeps what was typed in the rename field this frame.
+    StartRenameWith(Id, String),
+    Rename(Id, String),
+    StartDrag(Id),
+    ToggleFold(Id),
+    SetHidden(Id, bool),
+    SetLocked(Id, bool),
+    Move { dragged: Id, slot: LayerSlot },
+}
+
+pub fn show(app: &mut FrankApp, ui: &mut Ui) {
+    tab_bar(app, ui);
+    refresh_rows(app);
+    let mut actions = Vec::new();
+    if app.design_ui.layers.rows.is_empty() {
+        ui.add_space(theme::TOPBAR_HEIGHT);
+        let text = "Make a frame with F, or pick a size on the canvas.";
+        widgets::empty_state(ui, Icon::Hash, "This space is empty", text, "");
+        return;
+    }
+    let caption_rect = ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::hover()).0;
+    let caption_pos = pos2(caption_rect.left() + PANEL_PADDING + ROW_INSET, caption_rect.center().y);
+    let caption_font = theme::regular(theme::UI_SM);
+    ui.painter().text(caption_pos, Align2::LEFT_CENTER, "Layers", caption_font, theme::text_secondary());
+    let mut row_rects: Vec<(Id, Rect)> = Vec::new();
+    let row_count = app.design_ui.layers.rows.len();
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, ROW_HEIGHT, row_count, |ui, range| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        for position in range {
+            let row = app.design_ui.layers.rows[position];
+            if let Some(rect) = row_ui(app, ui, row, &mut actions) {
+                row_rects.push((row.id, rect));
+            }
+        }
+    });
+    drag_and_drop(app, ui, &row_rects, &mut actions);
+    for action in actions {
+        apply(app, action);
+    }
+}
+
+/// "Layers", the only tab for now, and the button that hides the panel, over a hairline.
+fn tab_bar(app: &mut FrankApp, ui: &mut Ui) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), TAB_BAR_HEIGHT), Sense::hover());
+    ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, theme::border_subtle()));
+    let inner = rect.shrink2(vec2(PANEL_PADDING, 0.0));
+    let layout = egui::Layout::left_to_right(egui::Align::Center);
+    let mut bar = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(layout));
+    // ponytail: the kit's Assets tab (components, G-02) comes with components (M11); only Layers is shown.
+    let mut tab = 0;
+    let tabs = [widgets::Tab { value: 0, label: "Layers", count: None, tooltip: "" }];
+    widgets::tabs(&mut bar, &mut tab, &tabs);
+    bar.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        if widgets::icon_button(ui, Icon::SidebarSimple, IconButtonSize::Small, false, "Hide the left panel").clicked()
+        {
+            app.show_projects = false;
+        }
+    });
+}
+
+/// Rebuilds the rows when the board, its revision or the folds changed.
+fn refresh_rows(app: &mut FrankApp) {
+    let key = (app.current, app.doc_revision, app.design_ui.layers.collapsed.len());
+    if app.design_ui.layers.rows_key == Some(key) {
+        return;
+    }
+    let frames = app.design_ui.frames.refresh(&app.doc, app.current, app.doc_revision);
+    let rows = build_rows(&app.doc, frames, &app.design_ui.layers.collapsed);
+    let state = &mut app.design_ui.layers;
+    state.rows = rows;
+    state.rows_key = Some(key);
+}
+
+/// The rows front to back: every item without a frame or wall, each followed by what it holds unless it is folded.
+fn build_rows(doc: &Document, frames: &FrameCache, collapsed: &HashSet<Id>) -> Vec<Row> {
+    let mut children: HashMap<Id, Vec<usize>> = HashMap::new();
+    let mut roots = Vec::new();
+    for (index, item) in doc.items.iter().enumerate() {
+        match item.parent.or_else(|| frames.parent(item.id)) {
+            Some(holder) => children.entry(holder).or_default().push(index),
+            None => roots.push(index),
+        }
+    }
+    let mut rows = Vec::with_capacity(doc.items.len());
+    // Depth-first, front to back: a stack of (index, depth), pushed back to front so the front pops first.
+    let mut stack: Vec<(usize, usize)> = roots.iter().map(|index| (*index, 0)).collect();
+    while let Some((index, depth)) = stack.pop() {
+        let id = doc.items[index].id;
+        let held = children.get(&id);
+        rows.push(Row { id, index, depth, has_children: held.is_some() });
+        if let Some(held) = held.filter(|_| !collapsed.contains(&id)) {
+            stack.extend(held.iter().map(|child| (*child, depth + 1)));
+        }
+    }
+    rows
+}
+
+/// One row. Returns its rect, for dropping a dragged layer.
+fn row_ui(app: &FrankApp, ui: &mut Ui, row: Row, actions: &mut Vec<Action>) -> Option<Rect> {
+    let item = app.doc.items.get(row.index).filter(|item| item.id == row.id)?;
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click_and_drag());
+    let inner = rect.shrink2(vec2(PANEL_PADDING, 0.0));
+    let is_selected = app.sel.items.contains(&row.id);
+    let is_hovered = response.hovered();
+    let fill = row_fill(is_selected, is_hovered);
+    ui.painter().rect_filled(inner, theme::RADIUS_MD, fill);
+    let text_color = if item.is_hidden { theme::text_tertiary() } else { theme::text_primary() };
+    let mut x = inner.left() + ROW_INSET + INDENT * row.depth as f32;
+    if row.has_children {
+        let caret_rect = Rect::from_min_size(pos2(x, inner.top()), vec2(CARET_WIDTH, ROW_HEIGHT));
+        let is_folded = app.design_ui.layers.collapsed.contains(&row.id);
+        let caret = if is_folded { Icon::CaretRight } else { Icon::CaretDown };
+        let caret_response = ui.interact(caret_rect, ui.scope_id().with(("layer-caret", row.id)), Sense::click());
+        let icon_rect = Rect::from_center_size(caret_rect.center(), egui::Vec2::splat(theme::ICON_SIZE * 0.75));
+        icons::paint(ui.painter(), icon_rect, caret, theme::icon_secondary());
+        if caret_response.clicked() {
+            actions.push(Action::ToggleFold(row.id));
+        }
+    }
+    x += CARET_WIDTH;
+    let icon_center = pos2(x + theme::ICON_SIZE / 2.0, inner.center().y);
+    let icon_rect = Rect::from_center_size(icon_center, egui::Vec2::splat(theme::ICON_SIZE));
+    icons::paint(ui.painter(), icon_rect, crate::organise::tray::kind_icon(&item.kind), theme::icon_secondary());
+    x = icon_rect.right() + GAP;
+    let toggles_left = toggles(ui, inner, item, is_hovered, actions);
+    let name_rect = Rect::from_min_max(pos2(x, inner.top()), pos2(toggles_left - GAP, inner.bottom()));
+    name(app, ui, name_rect, row.id, &item.name, text_color, actions);
+    if response.clicked() {
+        let is_additive = ui.input(|input| input.modifiers.shift || input.modifiers.command);
+        actions.push(Action::Select { id: row.id, is_additive });
+    }
+    if response.double_clicked() {
+        actions.push(Action::StartRename(row.id));
+    }
+    if response.drag_started() {
+        if !is_selected {
+            actions.push(Action::Select { id: row.id, is_additive: false });
+        }
+        actions.push(Action::StartDrag(row.id));
+    }
+    Some(rect)
+}
+
+/// `accent/subtle` for a selected layer, `bg/hover` under the pointer.
+fn row_fill(is_selected: bool, is_hovered: bool) -> egui::Color32 {
+    if is_selected {
+        return theme::accent_subtle();
+    }
+    if is_hovered { theme::bg_hover() } else { egui::Color32::TRANSPARENT }
+}
+
+/// The eye and the lock at the row's right end, shown on hover or while they are on. Returns where they start.
+fn toggles(ui: &mut Ui, inner: Rect, item: &fc_core::Item, is_hovered: bool, actions: &mut Vec<Action>) -> f32 {
+    let size = theme::ICON_BUTTON_SIZE;
+    let eye_rect = Rect::from_center_size(pos2(inner.right() - size / 2.0, inner.center().y), egui::Vec2::splat(size));
+    let lock_rect = eye_rect.translate(vec2(-size, 0.0));
+    if is_hovered || item.is_hidden {
+        let (icon, tooltip) = if item.is_hidden { (Icon::EyeSlash, "Show") } else { (Icon::Eye, "Hide") };
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(eye_rect));
+        if widgets::icon_button(&mut child, icon, IconButtonSize::Small, false, tooltip).clicked() {
+            actions.push(Action::SetHidden(item.id, !item.is_hidden));
+        }
+    }
+    if is_hovered || item.is_locked {
+        let tooltip = if item.is_locked { "Unlock" } else { "Lock" };
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(lock_rect));
+        if widgets::icon_button(&mut child, Icon::Lock, IconButtonSize::Small, item.is_locked, tooltip).clicked() {
+            actions.push(Action::SetLocked(item.id, !item.is_locked));
+        }
+    }
+    lock_rect.left()
+}
+
+/// The layer's name, or the rename field while it is being renamed (Enter or a click away keeps it, Esc drops it).
+fn name(
+    app: &FrankApp,
+    ui: &mut Ui,
+    rect: Rect,
+    id: Id,
+    current: &str,
+    color: egui::Color32,
+    actions: &mut Vec<Action>,
+) {
+    if let Some((renaming, text)) = &app.design_ui.layers.renaming
+        && *renaming == id
+    {
+        let mut text = text.clone();
+        let edit_id = ui.scope_id().with(("layer-rename", id));
+        let field = egui::TextEdit::singleline(&mut text).id(edit_id).desired_width(rect.width());
+        let response = ui.put(rect, field);
+        if !response.has_focus() && !response.lost_focus() {
+            response.request_focus();
+        }
+        let is_cancelled = ui.input(|input| input.key_pressed(Key::Escape));
+        if response.lost_focus() && !is_cancelled {
+            actions.push(Action::Rename(id, text));
+        } else if is_cancelled {
+            actions.push(Action::Rename(id, current.to_owned()));
+        } else {
+            actions.push(Action::StartRenameWith(id, text));
+        }
+        return;
+    }
+    let font = theme::regular(theme::UI_SM);
+    let galley = ui.painter().layout(current.to_owned(), font, color, f32::INFINITY);
+    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    painter.galley(pos2(rect.left(), rect.center().y - galley.size().y / 2.0), galley, color);
+}
+
+/// While a layer is dragged: the drop line between rows, and on release the move. Upper half of a row: in front
+/// of it; lower half: behind it.
+fn drag_and_drop(app: &mut FrankApp, ui: &mut Ui, row_rects: &[(Id, Rect)], actions: &mut Vec<Action>) {
+    let Some(dragged) = app.design_ui.layers.dragging else { return };
+    let pointer = ui.input(|input| input.pointer.interact_pos());
+    let is_down = ui.input(|input| input.pointer.primary_down());
+    ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+    let target = pointer.and_then(|pointer| {
+        let (id, rect) = row_rects.iter().find(|(_, rect)| rect.y_range().contains(pointer.y))?;
+        let is_upper = pointer.y < rect.center().y;
+        let slot = if is_upper { LayerSlot::InFrontOf(*id) } else { LayerSlot::Behind(*id) };
+        let line_y = if is_upper { rect.top() } else { rect.bottom() };
+        Some((*id, slot, line_y, rect.x_range()))
+    });
+    if let Some((id, _, line_y, x_range)) = target
+        && id != dragged
+    {
+        ui.painter().hline(x_range, line_y, Stroke::new(DROP_LINE_WIDTH, theme::accent()));
+    }
+    if is_down {
+        return;
+    }
+    app.design_ui.layers.dragging = None;
+    if let Some((id, slot, _, _)) = target
+        && id != dragged
+    {
+        actions.push(Action::Move { dragged, slot });
+    }
+}
+
+fn apply(app: &mut FrankApp, action: Action) {
+    let board = app.current;
+    match action {
+        Action::Select { id, is_additive } => {
+            if !is_additive {
+                app.sel.set(id);
+            } else if let Some(position) = app.sel.items.iter().position(|selected| *selected == id) {
+                app.sel.items.remove(position);
+            } else {
+                app.sel.items.push(id);
+            }
+        }
+        Action::StartRename(id) => {
+            let name = app.doc.item(id).map(|item| item.name.clone()).unwrap_or_default();
+            app.design_ui.layers.renaming = Some((id, name));
+        }
+        Action::StartRenameWith(id, text) => app.design_ui.layers.renaming = Some((id, text)),
+        Action::StartDrag(id) => app.design_ui.layers.dragging = Some(id),
+        Action::Rename(id, text) => {
+            app.design_ui.layers.renaming = None;
+            let is_changed = app.doc.item(id).is_some_and(|item| item.name != text);
+            if is_changed {
+                let update = ItemUpdate { board, item: id, name: Some(text), ..Default::default() };
+                canvas::emit(app, Command::ItemUpdate(update));
+            }
+        }
+        Action::ToggleFold(id) => {
+            let collapsed = &mut app.design_ui.layers.collapsed;
+            if !collapsed.remove(&id) {
+                collapsed.insert(id);
+            }
+            // The fold count may not change (one folded, another unfolded), so the rows rebuild on any fold.
+            app.design_ui.layers.rows_key = None;
+        }
+        Action::SetHidden(id, is_hidden) => {
+            let hide = LayerHide { board, items: vec![id], is_hidden };
+            canvas::emit(app, Command::Layer(LayerCommand::Hide(hide)));
+        }
+        Action::SetLocked(id, is_locked) => {
+            let lock = ItemsLock { board, items: vec![id], is_locked };
+            canvas::emit(app, Command::Items(ItemsCommand::Lock(lock)));
+        }
+        Action::Move { dragged, slot } => {
+            let items = if app.sel.items.contains(&dragged) { app.sel.items.clone() } else { vec![dragged] };
+            let moved = LayerMove { board, items, slot };
+            canvas::emit(app, Command::Layer(LayerCommand::Move(moved)));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fc_core::ItemKind;
+    use fc_core::kinds::Frame;
+    use fc_core::v2;
+
+    #[test]
+    fn rows_list_layers_front_to_back_with_frame_content_indented() {
+        let mut doc = Document::default();
+        let back = doc.add_item(ItemKind::Ellipse, v2(900.0, 0.0), v2(10.0, 10.0));
+        let frame = doc.add_item(ItemKind::Frame(Frame::default()), v2(0.0, 0.0), v2(400.0, 400.0));
+        let first = doc.add_item(ItemKind::Ellipse, v2(0.0, 0.0), v2(10.0, 10.0));
+        let second = doc.add_item(ItemKind::Ellipse, v2(10.0, 0.0), v2(10.0, 10.0));
+        let mut cache = FrameCache::default();
+        let frames = cache.refresh(&doc, 1, 1);
+        let rows = build_rows(&doc, frames, &HashSet::new());
+        let listed: Vec<(Id, usize)> = rows.iter().map(|row| (row.id, row.depth)).collect();
+        assert_eq!(listed, vec![(frame, 0), (second, 1), (first, 1), (back, 0)]);
+        let folded = build_rows(&doc, frames, &HashSet::from([frame]));
+        assert_eq!(folded.len(), 2);
+    }
+}

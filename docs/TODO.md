@@ -51,7 +51,8 @@ In order. Each step points to the backlog below. Nothing here is decided until t
 4. **MCP for the demo** (DR16, DR17): see images, batch create, images from a URL, palette and layout tools, so
    "build me a mood board" works end to end from Kiro or T3.
 5. **SVG export** (part K1 of `docs/design-funciones.md`, owner 2026-11-23): selection to an SVG file, Copy as SVG
-   and an `export_svg` MCP tool. Spec: `.kiro/specs/kiroween-cut/` Requirement 5, task 6.
+   and an `export_svg` MCP tool. Spec: `.kiro/specs/kiroween-cut/` Requirement 5, task 6. Done 2026-11-26 except
+   PBT 5.4.
 6. **Story**: waits for the decision above.
 
 Left out of the cut: documents, tables, kanban, the template library, notifications, export, accounts and OAuth,
@@ -435,37 +436,41 @@ Status comes from reading the code, not from running the app.
 - [x] **DR5.19 Board card** (DR2.2)
 - [~] **DR5.20 Containers**: our stacking wall (see the naming decision); [ ] free wall (DR7.1), kanban (DR5.15),
   frame (DR7.6)
-- [ ] **DR5.21 Design space card** (P0 · New, v1.01): a board card that points at a Design-mode workspace
+- [~] **DR5.21 Design space card** (P0 · New, v1.01; basic built 2026-11-26: the space is a `BoardKind::Design`
+  board and its card a board card, not a separate `DesignSpace` entity): a board card that points at a Design-mode workspace
   (`DesignSpace` entity: name, content version, preview asset and version, empty flag, dates). The card only points
   at the space (`space_id`), so the space outlives the card and can have several cards. Card fields: `space_id`,
   preview (`all` or `cover`), cover frame, size. Needs Design mode for the inside; the card, the entity, the empty
   state and the mode switch can be built first
-  - [ ] DR5.21.1 Create a new space: card + empty `DesignSpace` in one transaction, named "New design space";
+  - [x] DR5.21.1 Create a new space (toolbar's design space button, context menu, `board_create` `kind: Design`):
+    card + empty space in one command; the frame sizes are offered inside the empty space (G-01). Was: card + empty `DesignSpace` in one transaction, named "New design space";
     optional starting frame size (desktop, tablet, phone, social, custom) (P1)
   - [ ] DR5.21.2 Link an existing space, so one space has cards on several boards (P1)
-  - [ ] DR5.21.3 Empty state: a blank preview with the name and an empty marker, no image generated
-  - [ ] DR5.21.4 Live preview: the whole content framed (or a cover frame, P1); regenerated 2–5 s after the last
+  - [~] DR5.21.3 Empty state (the board card's empty tile; G-01 inside): a blank preview with the name and an empty marker, no image generated
+  - [~] DR5.21.4 Live preview (the board card's thumbnail, live; no Design renderer, no cover frame): the whole content framed (or a cover frame, P1); regenerated 2–5 s after the last
     change when the preview version is older than the content version; keeps the old one marked "updating";
     rendered by Design's renderer and stored as a versioned asset; small and large sizes; read-only. Waits for the
     Design renderer
-  - [ ] DR5.21.5 Enter the space (double-click, "Open in Design"): switch to Design without reloading the project
+  - [~] DR5.21.5 Enter the space (done: double-click, "Open in Design" on the card, the mode switcher; missing: frame
+    everything the first time) (double-click, "Open in Design"): switch to Design without reloading the project
     (`view_state::Mode` already has the slot), frame everything the first time, then the user's last camera there;
     straight to the cover frame (P1)
-  - [ ] DR5.21.6 Back to Draft: a command returns to the board and the card; back/forward (DR2.3.3) and the
+  - [x] DR5.21.6 Back to Draft (top bar button and the switcher's Draft; the breadcrumb crosses modes): a command returns to the board and the card; back/forward (DR2.3.3) and the
     breadcrumb (DR2.3.1) cross modes (`Project / Draft / Board "Idea" / Space "Mobile app"`)
-  - [ ] DR5.21.7 Name synced both ways between the card(s) and the space
+  - [x] DR5.21.7 Name synced (the card's name is the board's) both ways between the card(s) and the space
   - [ ] DR5.21.8 Card resizes freely; the preview fits without distortion; nothing changes in Design
   - [ ] DR5.21.9 Delete: removing a card keeps the space; the last card asks whether to trash the space too
     (default no); a space deleted in Design leaves its cards as "space deleted" with restore (needs DR11.4)
-  - [ ] DR5.21.10 Common card functions: labels, comments, reactions, links to and from other cards, lock, order
+  - [x] DR5.21.10 Common card functions (it is a board card): labels, comments, reactions, links to and from other cards, lock, order
     (mostly free once it is an `ItemKind`)
   - [ ] DR5.21.11 Presence: avatar of whoever works inside (P2, needs DR10)
   - [ ] DR5.21.12 Drop images, colours or fonts on the card to add them to the space's resources by reference (P2)
   - [ ] DR5.21.13 Duplicate the card = another card of the same space; "Duplicate space" copies the design
   - [ ] DR5.21.14 Permissions: view the preview with project access, edit with the space's permission (DR10.1)
-  - [ ] DR5.21.15 Without a card: the mode switch opens the last space or a list of spaces, marking those with no
+  - [~] DR5.21.15 Without a card (the switcher opens the board's first design space; no list yet): the mode switch opens the last space or a list of spaces, marking those with no
     card in Draft
-  - [ ] DR5.21.16 Agents: MCP tools to create and list spaces, read the preview, link one on a board; tools for
+  - [~] DR5.21.16 Agents (`board_create` `kind: Design`, `workspace_tree`, `frame_update`, `layer_hide`,
+    `layer_move`, `export_svg`; no preview read): MCP tools to create and list spaces, read the preview, link one on a board; tools for
     inside the space come with the Design spec
   - Spec note: Motion should get the same pattern later (an "animation space" card)
 - Not in the spec: the `Scene` kind (story), `Rect` and `Ellipse` shapes, Motion keyframes
@@ -1007,7 +1012,20 @@ binary can run in the cloud later.
   part K); what Draft already gives it and what is missing: `docs/design-gap.md`. Entry point from Draft: DR5.21
   - [ ] Export (part K, owner 2026-11-23): SVG for logos, icons and vectors (K1), then code as HTML + CSS + JS,
     HTML + Tailwind and React + CSS from one intermediate tree (K2, K3), in an Export panel, "Copy as" and MCP (K4)
-    - [ ] K1 SVG export: in the Kiroween cut (step 5 above), on the Draft shapes and paths that exist today
+    - [x] K1 SVG export: in the Kiroween cut (step 5 above), on the Draft shapes and paths that exist today
+  - [x] Design basic (spec Requirement 6, task 7): design spaces, Design toolbar (Frame F, Line L), frames with
+    containment by geometry, layers panel, properties panel, font family and weight on text labels
+  - Found in the Design basic run (2026-11-26):
+    - [ ] Dark text on a light frame looks grey in the dark theme (probably egui's text coverage tuned for light on
+      dark); check in the light theme and with the lead
+    - [ ] Items inside a hidden frame are hidden but still picked by clicks (`index.rs` hit skips only hidden items)
+    - [ ] Rotated frames clip their content to their axis-aligned box
+    - [ ] A frame's title isn't clickable (Figma selects the frame by its title; here clicking inside selects it,
+      so a marquee can't start inside a frame)
+    - [ ] Frame tool flyout and shape flyouts (G-13), Assets tab (G-02), the colour picker of G-07, effects (D7)
+    - [ ] Creating a frame over existing items doesn't take them in (they stay under it); Figma wraps them
+    - [ ] Hidden/visible and lock for several rows at once; Shift-range select in the layers panel
+    - [ ] Text labels in Design draw Inter or Geist Mono only; project and system fonts (DR5.12) come with E3
     - [ ] K2–K3 code export: waits for frames and auto layout (part F), then components (G) and variables (H)
 - [ ] Motion mode: timeline parked in `crates/fc-app/parked/timeline.rs`; last, if it makes the cut
 

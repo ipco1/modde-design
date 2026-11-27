@@ -60,6 +60,31 @@ Every agent adds an entry after each session: date, what changed and where, veri
 - Versioning: SemVer tags `vMAJOR.MINOR.PATCH` matching `Cargo.toml`, first release `v0.1.0`.
 - Verified: YAML parses, clippy `-D warnings` clean, `cargo test --workspace` all green, local release build.
   `cargo fmt --check` is not in CI (the tree isn't formatted).
+## 2026-11-26 · Design mode, basic, and SVG export (agent `design`, branch `feat/design`)
+- Spec: Requirement 6 and task 7 added to `.kiro/specs/kiroween-cut/`; tasks 6 (SVG export) and 7 ticked.
+- Core: `BoardKind::Design` (a design space); `ItemKind::Frame` in `kinds/frame.rs` (title = name, fill, clip
+  content, presets Desktop 1440×1024 / Tablet 768×1024 / Phone 390×844). Containment is geometric: an item is inside
+  the topmost frame drawn below it whose box holds its centre; `Contents::before/follow` moves a frame's content with
+  it from any board command (not on resize). `layers.rs`: `layer_hide`, `layer_move` (in front of / behind an item, a
+  frame takes its content). `typeface.rs`: font family and weight on text labels through `item_style`.
+  `export/svg.rs`: rects, ellipses, bezier paths, text, frames with clip paths, images as `data:` URIs, SVGs nested;
+  unsupported cards come back in `skipped`.
+- MCP: `fc-mcp/src/tools/design.rs` (`frame_update`, `layer_hide`, `layer_move`, `export_svg`), tests in
+  `tests/design_tools.rs`; inventory in the mcp-parity skill. 198 tools (194 before).
+- App: `design/` module. Design mode is "the open board is a design space": mode switcher shows Design (Motion stays
+  Soon), "Back to Draft", layers panel on the left (G-02), design properties on the right (`inspector/design.rs`,
+  G-03), Design toolbar (`toolbar::DESIGN_BAR`: Move, Hand, Frame F, Rectangle, Ellipse, Line L, Pen, Text, Image),
+  empty space with frame presets (G-01). Frames clip their content in the paint loop; hidden layers aren't drawn.
+  In design spaces layers keep their order on drag, items dropped on a frame come to the front, and colours paint as
+  stored (a white frame stays white in the dark theme). Draft: the toolbar's design space button is real, the card
+  says "Open in Design"; context menu Copy as ▸ SVG and Export as SVG… for any selection.
+- Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (no warnings), `cargo test
+  --workspace --no-fail-fast` green except the known `migrate::tests::the_version_1_sample_project_loads_with_every_item_and_link`.
+  App run on `/tmp/fc-design` seeded over MCP: window-only screenshots of the design space (layers, clipping,
+  properties) and of the Draft board (card, toolbar). Driven over live MCP (`board_open`, `selection_set`).
+- Not verified: real clicks and drags (layer drag, rename, Frame/Line tools, presets, export dialog), the light
+  theme, release-build timings on a heavy design space. Dark text on a light frame looks grey in the dark theme
+  (TODO).
 
 ## 2026-11-23 · Interface kit applied to the app (light and dark)
 - Source: `kiroween thing.pen` (Sebastian's kit). Brief `docs/agents/ui-kit-run.md`, status

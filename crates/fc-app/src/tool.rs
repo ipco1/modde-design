@@ -31,6 +31,10 @@ pub enum Tool {
     Pen,
     /// Draw mode: pencil, highlighter, erasers (`canvas/draw_mode.rs`).
     Draw,
+    /// Design: drags out a frame (an artboard, `kinds/frame.rs`).
+    Frame,
+    /// Design: drags out a straight line, a two-point pen path.
+    Line,
 }
 
 /// One tool as the user sees it.
@@ -131,6 +135,20 @@ pub const TOOLS: &[ToolInfo] = &[
         key: Key::P,
         hint: "Click for corners, drag for curves.",
     },
+    ToolInfo {
+        tool: Tool::Frame,
+        icon: Icon::Hash,
+        name: "Frame",
+        key: Key::F,
+        hint: "Drag to draw a frame, or pick a size (Desktop, Tablet, Phone) in the properties panel.",
+    },
+    ToolInfo {
+        tool: Tool::Line,
+        icon: Icon::LineSegment,
+        name: "Line",
+        key: Key::L,
+        hint: "Drag to draw a straight line. Shift keeps it to 45° steps.",
+    },
 ];
 
 impl Tool {
@@ -144,8 +162,21 @@ impl Tool {
     pub fn creates_on_key(self) -> bool {
         match self {
             Tool::Note | Tool::Wall | Tool::Board | Tool::Text | Tool::Scene => true,
-            Tool::Select | Tool::Hand | Tool::Connect | Tool::Rect | Tool::Ellipse | Tool::Pen | Tool::Draw => false,
+            Tool::Select
+            | Tool::Hand
+            | Tool::Connect
+            | Tool::Rect
+            | Tool::Ellipse
+            | Tool::Pen
+            | Tool::Draw
+            | Tool::Frame
+            | Tool::Line => false,
         }
+    }
+
+    /// Whether the tool belongs to Design mode only (it is on the Design toolbar and not in Draft's).
+    pub fn is_design_only(self) -> bool {
+        matches!(self, Tool::Frame | Tool::Line)
     }
 }
 
@@ -157,6 +188,9 @@ pub struct DraggedTool(pub Tool);
 /// (N adds a note where the pointer is, and opens it for typing). Otherwise the key picks the tool. Either way it
 /// cancels a card armed from the toolbar for click to place, even H, whose tool the armed card borrows.
 pub fn press_key(app: &mut FrankApp, ctx: &egui::Context, tool: Tool) {
+    if !crate::design::offers_tool(app, tool) {
+        return;
+    }
     crate::toolbar::cancel_placing(ctx);
     if tool.creates_on_key()
         && let Some(point) = canvas::pointer_world(app, ctx)

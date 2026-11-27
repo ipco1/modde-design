@@ -13,6 +13,7 @@ mod comment;
 mod drawing;
 mod file;
 mod font;
+mod frame;
 mod guide;
 mod image_stack;
 mod kanban;
@@ -56,7 +57,7 @@ use std::collections::{HashMap, HashSet};
 
 /// Each card file's context menu entries (its `ADD`), shown together as one menu section. A kind adds its entries
 /// in its own file, so kinds built in parallel don't edit the same lines.
-pub const ADD_ENTRIES: [&[super::menu::AddEntry]; 15] = [
+pub const ADD_ENTRIES: [&[super::menu::AddEntry]; 16] = [
     page::ADD,
     bookmark::ADD,
     map::ADD,
@@ -72,6 +73,7 @@ pub const ADD_ENTRIES: [&[super::menu::AddEntry]; 15] = [
     audio::ADD,
     guide::ADD,
     media::ADD,
+    board::ADD,
 ];
 
 /// The card for an item kind.
@@ -102,6 +104,7 @@ pub fn card(kind: &ItemKind) -> &'static dyn Card {
         ItemKind::Comment(_) => &comment::CommentCard,
         ItemKind::Audio(_) => &audio::AudioCard,
         ItemKind::GuideStep(_) => &guide::GuideStepCard,
+        ItemKind::Frame(_) => &frame::FrameCard,
     }
 }
 
@@ -270,29 +273,40 @@ pub struct CardView<'a> {
     pub geo: &'a Geo,
     /// The field being edited inline; the card leaves it out so the editor shows instead.
     pub editing: Option<Field>,
+    /// Paint the item's colours as stored, in either theme (a design space: a white frame stays white, as in the
+    /// file it exports to). Otherwise they follow the theme (`paint::surface`, `paint::ink`).
+    pub has_literal_colors: bool,
 }
 
 impl CardView<'_> {
     /// The item's fill as painted in the active theme (`paint::surface`: a palette colour's dark variant in dark
     /// mode), faded by the item's opacity.
     pub fn fill(&self) -> Color32 {
-        color(paint::surface(self.item.style.fill), self.geo.opacity)
+        color(self.themed(self.item.style.fill), self.geo.opacity)
     }
 
     /// The item's fill as painted, without opacity: what its text sits on.
     pub fn surface(&self) -> fc_core::Rgba {
-        paint::surface(self.item.style.fill)
+        self.themed(self.item.style.fill)
     }
 
     /// The item's outline, scaled with the zoom.
     pub fn stroke(&self) -> Stroke {
         let style = &self.item.style;
-        Stroke::new(style.stroke_width * self.geo.scale, color(paint::surface(style.stroke), self.geo.opacity))
+        Stroke::new(style.stroke_width * self.geo.scale, color(self.themed(style.stroke), self.geo.opacity))
     }
 
     /// The item's text colour, readable on its fill in the active theme (`paint::ink`).
     pub fn text_color(&self) -> Color32 {
+        if self.has_literal_colors {
+            return color(self.item.style.text_color, self.geo.opacity);
+        }
         color(paint::ink(self.item.style.text_color, self.surface()), self.geo.opacity)
+    }
+
+    /// A stored colour as painted: as it is with literal colours, else in the active theme.
+    fn themed(&self, stored: fc_core::Rgba) -> fc_core::Rgba {
+        if self.has_literal_colors { stored } else { paint::surface(stored) }
     }
 
     /// Secondary text (meta, counts) on the item's fill.

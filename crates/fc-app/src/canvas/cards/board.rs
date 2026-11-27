@@ -9,7 +9,7 @@
 //! thumbnail draws at most `THUMB_MAX_CARDS` cards and decodes at most `THUMB_MAX_IMAGES` images at the size they
 //! cover on screen.
 
-use super::{Card, CardPaint, CardView, DoubleClick};
+use super::{AddEntry, Card, CardPaint, CardView, DoubleClick};
 use crate::boards::{self, BoardRequest, IconStyle};
 use crate::canvas::Field;
 use crate::canvas::editor::{EditTarget, EditorSpec};
@@ -17,6 +17,7 @@ use crate::canvas::paint::{self, CARD_RADIUS, Fonts, Geo, Line, card_surface, ra
 use crate::media::{MediaCache, MediaFrame};
 use crate::theme::{self, vec};
 use eframe::egui::{self, Color32, Painter, Rect, Stroke, StrokeKind, Vec2, epaint, vec2};
+use crate::icons::Icon;
 use fc_core::board_icon::{self, ShownIcon};
 use fc_core::board_info::BoardSummary;
 use fc_core::board_settings::Background;
@@ -56,6 +57,13 @@ const BADGE_SIZE: f32 = 20.0;
 const BADGE_ICON: f32 = 12.0;
 
 pub struct BoardCard;
+
+/// The design space entry (DR5.21): a board that opens in Design mode. The toolbar's design space button arms it.
+pub const ADD: &[AddEntry] = &[AddEntry {
+    label: "New design space",
+    icon: Icon::PenNib,
+    add: |app, point| super::super::create::add_board(app, point, fc_core::BoardKind::Design),
+}];
 
 /// What the card shows about the board it opens.
 struct Target<'a> {
@@ -346,6 +354,13 @@ fn paint_bottom(painter: &Painter, paint: &mut CardPaint<'_>, view: &CardView<'_
             row_top + NAME_MID,
             max_width,
         );
+    }
+    let is_design_space = target.is_some_and(|target| target.board.kind == fc_core::BoardKind::Design);
+    if is_design_space {
+        // A design space says what a double-click does instead of counting its layers.
+        let line = Line { text: "Open in Design", font: fonts.strong(SUMMARY_FONT), color: theme::accent_text() };
+        paint_centered(painter, geo, line, center_x, row_top + SUMMARY_MID, max_width);
+        return;
     }
     let summary = match target {
         Some(Target { doc: Some(doc), .. }) => BoardSummary::of_doc(doc).text(),

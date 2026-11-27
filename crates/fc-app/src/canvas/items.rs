@@ -45,6 +45,9 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
     };
     let near_view = if is_index_fresh { Some(near_view_mask(app, rect)) } else { None };
     let marks = StoryMarks { current: story_current, start: story_start };
+    let has_literal_colors = crate::design::is_design_board(app);
+    let frames = app.design_ui.frames.refresh(&app.doc, app.current, app.doc_revision);
+    let clip_painters = frame_clip_painters(&app.doc, frames, &cam, painter, rect, time);
     let mut paint = CardPaint {
         painter,
         fonts: &fonts,
@@ -69,13 +72,18 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
             continue;
         }
         let item = &app.doc.items[index];
+        if item.is_hidden || frames.is_hidden_by_frame(item.id) {
+            continue;
+        }
         let transform = app.doc.transform_at(item, time);
         if !is_on_screen(&cam, rect, &transform) {
             continue;
         }
+        let clip = frames.clipping_frame(item.id).and_then(|frame| clip_painters.get(&frame));
+        paint.painter = clip.unwrap_or(painter);
         let geo = Geo::new(&cam, rect, &transform);
         let field = editing.filter(|(id, _)| *id == item.id).map(|(_, field)| field);
-        let view = CardView { item, transform: &transform, geo: &geo, editing: field };
+        let view = CardView { item, transform: &transform, geo: &geo, editing: field, has_literal_colors };
         let card = cards::card(&item.kind);
         if let Some(size) = card.paint(&mut paint, &view) {
             resizes.push((item.id, size));
@@ -90,6 +98,30 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
         emit(app, cmd);
     }
     apply_content_sizes(app, resizes);
+}
+
+/// One painter per frame that clips its content (Design, `kinds/frame.rs`), clipped to the frame's box on screen
+/// and to the frames that clip it in turn. A rotated frame clips to its axis-aligned box.
+// ponytail: axis-aligned clipping; a rotated frame lets its content's corners show past its edges.
+fn frame_clip_painters(
+    doc: &Document,
+    frames: &crate::design::frames::FrameCache,
+    cam: &Camera,
+    painter: &Painter,
+    canvas: Rect,
+    time: f32,
+) -> HashMap<Id, Painter> {
+    let mut painters: HashMap<Id, Painter> = HashMap::new();
+    for &(frame, index) in frames.clippers() {
+        let Some(item) = doc.items.get(index) else { continue };
+        let bounds = doc.transform_at(item, time).aabb();
+        let mut clip = Rect::from_min_max(cam.to_screen(canvas, bounds.min), cam.to_screen(canvas, bounds.max));
+        if let Some(outer) = frames.clipping_frame(frame).and_then(|outer| painters.get(&outer)) {
+            clip = clip.intersect(outer.clip_rect());
+        }
+        painters.insert(frame, painter.with_clip_rect(clip.intersect(painter.clip_rect())));
+    }
+    painters
 }
 
 /// Asks for a frame in [`LOADING_POLL`] while some card is loading, for at most [`LOADING_POLL_LIMIT_SECS`] in a

@@ -21,6 +21,20 @@ const WRAP_SLACK: f32 = 1.0;
 /// Font sizes the inspector slider offers (world units).
 const INSPECTOR_FONT_SIZES: std::ops::RangeInclusive<f32> = 6.0..=160.0;
 
+/// How the canvas draws a label's typeface (Design's Font and Weight, `fc_core::typeface`): Geist Mono in its
+/// one weight, Inter in Regular, Medium or SemiBold. Bolder weights draw as SemiBold, the heaviest the app bundles.
+fn weight_of(typeface: Option<&fc_core::typeface::Typeface>) -> Weight {
+    let Some(typeface) = typeface else { return Weight::Semibold };
+    if typeface.family.as_deref() == Some("Geist Mono") {
+        return Weight::Mono;
+    }
+    match typeface.weight {
+        0..=450 => Weight::Regular,
+        451..=550 => Weight::Medium,
+        _ => Weight::Semibold,
+    }
+}
+
 pub struct TextCard;
 
 impl Card for TextCard {
@@ -45,7 +59,7 @@ impl Card for TextCard {
         let (ItemKind::Text { text, font_size }, Field::Main) = (&item.kind, field) else { return None };
         let style = TextStyle {
             font_size: *font_size,
-            weight: Weight::Semibold,
+            weight: weight_of(item.typeface.as_ref()),
             text_color: item.style.text_color,
             background: rich_card::background_of(item.style.fill),
         };

@@ -65,6 +65,7 @@ fn kind_name(kind: BoardKind) -> &'static str {
     match kind {
         BoardKind::Board => "Board",
         BoardKind::Folder => "Folder",
+        BoardKind::Design => "Design space",
     }
 }
 
