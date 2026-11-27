@@ -428,7 +428,6 @@ mod tests {
 
     #[test]
     fn label_chip_text_reads_on_its_tint_for_every_palette_colour_in_both_themes() {
-        let _lock = theme::lock_mode_for_test();
         let ctx = egui::Context::default();
         let project = ProjectInfo::default();
         let rgba = |color: Color32| fc_core::Rgba::rgb(color.r(), color.g(), color.b());
