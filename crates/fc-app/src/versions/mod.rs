@@ -14,7 +14,9 @@ mod versions_tab;
 
 use crate::app::FrankApp;
 use crate::shortcuts::{Binding, Keys, Scope};
-use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
+use crate::theme;
+use crate::widgets::{self, Tab as KitTab};
+use eframe::egui::{self, Align2, Key, KeyboardShortcut, Modifiers, Rect, Sense, pos2, vec2};
 use fc_core::author::unix_ms_now;
 use fc_core::ids::{TransactionId, VersionId};
 use fc_core::journal::UndoReport;
@@ -31,8 +33,16 @@ pub const BINDINGS: &[Binding] = &[Binding {
     run: undo_last_agent_turn,
 }];
 
-const WINDOW_WIDTH: f32 = 420.0;
-const WINDOW_HEIGHT: f32 = 520.0;
+/// Width of the window's content, and the height its lists scroll in (points).
+const CONTENT_WIDTH: f32 = 400.0;
+const LIST_HEIGHT: f32 = 420.0;
+/// Where the window first opens: over the canvas's top-right corner, clear of the top bar and the right panel.
+const WINDOW_INSET: f32 = 16.0;
+/// A two-line list row (title, detail) and its insets.
+pub(super) const ROW_HEIGHT: f32 = 44.0;
+const ROW_PADDING_X: f32 = 8.0;
+/// Gap between the window's controls.
+pub(super) const CONTROL_GAP: f32 = 12.0;
 /// How often a frame comes while a worker runs, to pick up its result.
 const WORKER_POLL: Duration = Duration::from_millis(200);
 const MS_PER_MINUTE: u64 = 60 * 1_000;
@@ -96,13 +106,28 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     }
     let mut is_open = true;
     let mut actions = Vec::new();
+    let screen = ctx.content_rect();
+    let right_inset = if app.show_inspector { theme::PANEL_RIGHT_WIDTH } else { 0.0 };
+    let corner = pos2(screen.right() - right_inset - WINDOW_INSET, screen.top() + theme::TOPBAR_HEIGHT + WINDOW_INSET);
+    // A window, not a modal: the board stays usable while you undo an agent's turn and look at the result.
     egui::Window::new("History")
         .id(egui::Id::unique("fc-history-window"))
-        .open(&mut is_open)
+        .title_bar(false)
+        .frame(widgets::modal_frame())
         .collapsible(false)
-        .default_width(WINDOW_WIDTH)
-        .default_height(WINDOW_HEIGHT)
-        .show(ctx, |ui| contents(app, ui, &mut actions));
+        .resizable(false)
+        .pivot(Align2::RIGHT_TOP)
+        .default_pos(corner)
+        .show(ctx, |ui| {
+            ui.set_width(CONTENT_WIDTH);
+            if widgets::modal_title_bar(ui, "History").clicked() {
+                is_open = false;
+            }
+            contents(app, ui, &mut actions);
+        });
+    if ctx.input(|input| input.key_pressed(Key::Escape)) && !ctx.egui_wants_keyboard_input() {
+        is_open = false;
+    }
     app.versions_ui.is_open = is_open;
     for action in actions {
         run(app, action);
@@ -120,14 +145,12 @@ enum Action {
 }
 
 fn contents(app: &mut FrankApp, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
-    ui.horizontal(|ui| {
-        for (tab, label) in [(Tab::Changes, "Changes"), (Tab::Versions, "Versions")] {
-            if ui.selectable_label(app.versions_ui.tab == tab, label).clicked() {
-                app.versions_ui.tab = tab;
-            }
-        }
-    });
-    ui.separator();
+    let tabs = [
+        KitTab { value: Tab::Changes, label: "Changes", count: None },
+        KitTab { value: Tab::Versions, label: "Versions", count: None },
+    ];
+    widgets::tabs(ui, &mut app.versions_ui.tab, &tabs);
+    ui.add_space(CONTROL_GAP);
     match app.versions_ui.tab {
         Tab::Changes => changes::show(app, ui, actions),
         Tab::Versions => versions_tab::show(app, ui, actions),
@@ -165,6 +188,50 @@ fn run(app: &mut FrankApp, action: Action) {
             }
         }
     }
+}
+
+/// A scrolling list of [`LIST_HEIGHT`] for the tabs.
+pub(super) fn list_area(ui: &mut egui::Ui, id_salt: &str, add: impl FnOnce(&mut egui::Ui)) {
+    egui::ScrollArea::vertical()
+        .id_salt(id_salt)
+        .auto_shrink([false, true])
+        .max_height(LIST_HEIGHT)
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            add(ui);
+        });
+}
+
+/// One list row: `title` over `detail`, each cut with "…" before the `actions_width` the caller fills on the right
+/// (with the returned child `Ui`). Grey on hover, `accent_subtle` when selected.
+pub(super) fn two_line_row(
+    ui: &mut egui::Ui,
+    title: &str,
+    detail: &str,
+    is_selected: bool,
+    actions_width: f32,
+) -> (egui::Response, egui::Ui) {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
+    let fill = match (is_selected, response.hovered()) {
+        (true, _) => Some(theme::accent_subtle()),
+        (false, true) => Some(theme::bg_hover()),
+        (false, false) => None,
+    };
+    if let Some(fill) = fill {
+        ui.painter().rect_filled(rect, theme::RADIUS_MD, fill);
+    }
+    let text_left = rect.left() + ROW_PADDING_X;
+    let text_width = (rect.right() - actions_width - ROW_PADDING_X - text_left).max(0.0);
+    let title_font = theme::medium(theme::UI_MD);
+    let title = crate::projects::truncated(ui, title, title_font, theme::text_primary(), text_width);
+    let detail_font = theme::regular(theme::UI_SM);
+    let detail = crate::projects::truncated(ui, detail, detail_font, theme::text_secondary(), text_width);
+    ui.painter().galley(pos2(text_left, rect.top() + 5.0), title, theme::text_primary());
+    ui.painter().galley(pos2(text_left, rect.top() + 24.0), detail, theme::text_secondary());
+    let actions_rect = Rect::from_min_max(pos2(rect.right() - actions_width - ROW_PADDING_X, rect.top()), rect.right_bottom());
+    let layout = egui::Layout::right_to_left(egui::Align::Center);
+    let actions = ui.new_child(egui::UiBuilder::new().max_rect(actions_rect.shrink2(vec2(0.0, 0.0))).layout(layout));
+    (response, actions)
 }
 
 // ------------------------------------------------------------------ undo

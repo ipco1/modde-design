@@ -115,7 +115,7 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
         ctx.request_repaint_after(wait.min(MAX_WAKE));
     }
     let mut opened = None;
-    draw(ctx, &mut app.reminders_ui, &mut opened);
+    draw(ctx, app.canvas.rect, &mut app.reminders_ui, &mut opened);
     if let Some(task) = opened {
         crate::my_tasks::open_task(app, task);
     }
@@ -279,18 +279,20 @@ impl<'a> TaskFields<'a> {
     }
 }
 
-/// The newest notices, stacked up from the bottom-right corner. Shown in place, without sliding in.
-fn draw(ctx: &egui::Context, state: &mut RemindersState, opened: &mut Option<TaskRef>) {
+/// The newest notices, stacked down from the canvas's top-right corner (clear of the zoom pill, the minimap and the
+/// toasts at the bottom). Shown in place, without sliding in.
+fn draw(ctx: &egui::Context, canvas: egui::Rect, state: &mut RemindersState, opened: &mut Option<TaskRef>) {
     if state.notices.is_empty() {
         return;
     }
-    let screen = ctx.content_rect();
-    let anchor = screen.right_bottom() - vec2(NOTICE_MARGIN, NOTICE_MARGIN);
+    // Before the first canvas frame the rect is empty: fall back to the window.
+    let area = if canvas.is_positive() { canvas } else { ctx.content_rect() };
+    let anchor = area.right_top() + vec2(-NOTICE_MARGIN, NOTICE_MARGIN);
     let mut dismissed = Vec::new();
     let hidden = state.notices.len().saturating_sub(MAX_NOTICES_SHOWN);
     egui::Area::new(Id::unique("fc-reminder-notices"))
         .order(Order::Foreground)
-        .pivot(Align2::RIGHT_BOTTOM)
+        .pivot(Align2::RIGHT_TOP)
         .fixed_pos(anchor)
         .show(ctx, |ui| {
             ui.spacing_mut().item_spacing.y = NOTICE_GAP;
