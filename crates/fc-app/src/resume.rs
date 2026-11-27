@@ -13,7 +13,7 @@ use crate::canvas::{CanvasState, Camera};
 use eframe::egui;
 use fc_core::author::unix_ms_now;
 use fc_core::ids::PersonId;
-use fc_core::view_state::{self, BoardCamera, Recent, ViewState};
+use fc_core::view_state::{self, BoardCamera, Recent, RecentRemoved, ViewState};
 use fc_core::{BoardId, Id};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Sender};
@@ -90,6 +90,20 @@ pub fn note_document_opened(app: &mut FrankApp, board: BoardId, item: Id) {
     let resume = &mut app.dashboard_ui.resume;
     resume.state.person_mut(PersonId::LOCAL).record_document(board, item, unix_ms_now());
     resume.save_at.get_or_insert_with(|| Instant::now() + SAVE_DELAY);
+}
+
+/// Takes `project` off the local person's recent list (Home's "Remove from recents", MCP `recent_remove`). The
+/// file is written with the next save. Refuses a project that doesn't exist.
+pub fn forget_recent_project(app: &mut FrankApp, project: BoardId) -> Result<RecentRemoved, String> {
+    if !app.ws.projects.contains(&project) {
+        return Err(format!("project {project} does not exist"));
+    }
+    let resume = &mut app.dashboard_ui.resume;
+    let removed = resume.state.person_mut(PersonId::LOCAL).forget_recent_project(&app.ws, project);
+    if removed > 0 {
+        resume.save_at.get_or_insert_with(|| Instant::now() + SAVE_DELAY);
+    }
+    Ok(RecentRemoved { removed })
 }
 
 /// The local person's recent boards and documents, newest first.
@@ -295,6 +309,28 @@ mod tests {
         let recent: Vec<BoardId> = recent(&app).iter().map(|entry| entry.target.board()).collect();
         assert_eq!(recent, vec![lighthouse, cellar]);
         assert_eq!(person(&app).and_then(|person| person.last_project), Some(lighthouse));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn removing_a_project_from_recents_keeps_the_other_projects_and_refuses_an_unknown_one() {
+        let root = temp_root("forget");
+        let (manor, cellar) = manor(&root);
+        let mut app = FrankApp::new(Some(root.clone()));
+        let ctx = egui::Context::default();
+        let lighthouse = app.dispatch(Command::ProjectCreate(command::ProjectCreate { name: "Lighthouse".into() }));
+        let lighthouse = lighthouse.unwrap().boards[0];
+        app.open_board(cellar);
+        track(&mut app, &ctx);
+        app.open_board(lighthouse);
+        track(&mut app, &ctx);
+
+        let removed = forget_recent_project(&mut app, manor).unwrap();
+
+        assert_eq!(removed.removed, 1);
+        let recent: Vec<BoardId> = recent(&app).iter().map(|entry| entry.target.board()).collect();
+        assert_eq!(recent, vec![lighthouse]);
+        assert!(forget_recent_project(&mut app, 9_999).is_err());
         let _ = std::fs::remove_dir_all(&root);
     }
 }

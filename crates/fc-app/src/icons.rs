@@ -174,6 +174,16 @@ pub enum Icon {
     DotsThreeVertical,
     PlugsConnected,
     SelectionAll,
+    // home
+    Users,
+    Question,
+    List,
+    Kanban,
+    FilePlus,
+    FunnelSimple,
+    SortAscending,
+    ShareNetwork,
+    CircleHalf,
 }
 
 macro_rules! icon_table {
@@ -351,6 +361,16 @@ icon_table! {
     DotsThreeVertical => "dots-three-vertical",
     PlugsConnected => "plugs-connected",
     SelectionAll => "selection-all",
+    // home
+    Users => "users",
+    Question => "question",
+    List => "list",
+    Kanban => "kanban",
+    FilePlus => "file-plus",
+    FunnelSimple => "funnel-simple",
+    SortAscending => "sort-ascending",
+    ShareNetwork => "share-network",
+    CircleHalf => "circle-half",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).

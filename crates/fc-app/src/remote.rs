@@ -223,6 +223,10 @@ fn handle(app: &mut FrankApp, ctx: &egui::Context, req: Request) -> Response {
                 crate::search::open_with(app, open.search);
                 Response::ok(status(app))
             }
+            ViewCommand::RecentRemove(remove) => match crate::resume::forget_recent_project(app, remove.project) {
+                Ok(removed) => Response::ok(removed),
+                Err(message) => Response::err(message),
+            },
         },
         Request::Status => Response::ok(status(app)),
         Request::Organisation { read } => match app.read_workspace(|ws| fc_core::organisation::read(ws, &read)) {

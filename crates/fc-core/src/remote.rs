@@ -152,6 +152,8 @@ pub enum ViewCommand {
     PageOpen(crate::kinds::page::PageOpen),
     /// The search box with a search in it (DR12).
     SearchOpen(Box<crate::search::SearchOpen>),
+    /// Takes a project off the user's recent list (Home's project menu); answers a `view_state::RecentRemoved`.
+    RecentRemove(crate::view_state::RecentRemove),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
