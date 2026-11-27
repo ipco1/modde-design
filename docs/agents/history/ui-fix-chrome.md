@@ -110,8 +110,18 @@ Branch `ui/fix-chrome`, based on `main` `e342641`. Sources: `docs/agents/review-
   `migrate::tests::the_version_1_sample_project_loads_with_every_item_and_link`.
 - The app on `/tmp/fc-fixc` (seeded with fc-mcp offline: a project, a board with 8 images, 2 videos and notes,
   two sub-boards, a second project), driven through live MCP (`view_set` theme, `interface_hidden`, panels,
-  `board_open`, a refused command for the toast). Screenshots of only the app window are listed under
-  "Screenshots" below.
+  `board_open`, a refused command for the toast). Only the app window was captured (`hyprctl clients -j` by pid,
+  its workspace active and the window focused, geometry stable, `grim -g`); the window was floated and resized
+  only while it was the active one, and tiled again after. Shots (local, `/tmp/fixc-agent/shots/`):
+  - `01-wide-light`, `03-wide-dark` (1440×900): docked panels, Up button, readable "Soon" badges, the toolbar's
+    pen icons, the minimap in card colours, no hint line.
+  - `02-wide-toast-light`: a refused agent command as an info toast above the toolbar.
+  - `04-wide-hidden-dark`: `view_set interface_hidden` hides the bar and panels; restore pill top-left.
+  - `05-wide-subboard-dark`: a sub-board, breadcrumb with three crumbs.
+  - `06-compact-light`, `07-compact-sheet-light`, `08-compact-sheets-dark`, `09-compact-dark` (1024×720): E-05
+    with icon-only modes, one avatar, "⋮", compact toolbar and `[35%] | [map]` pill, panels as sheets.
+  - An earlier run at the tiled 949 px width showed the minimap's edge peeking under the properties sheet; fixed
+    (the map waits while the sheet covers it) and checked again in `08`.
 
 ## Not verified
 - Anything that needs pointer or keyboard input: the Share modal, tooltips, menus, click to place on a scrollbar,
