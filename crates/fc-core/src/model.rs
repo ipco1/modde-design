@@ -166,6 +166,9 @@ pub enum ItemKind {
     Audio(Audio),
     /// One step of a step-by-step guide, with a front and a back (DR9.4).
     GuideStep(crate::kinds::GuideStep),
+    /// A Design artboard (B3): a titled box with a fill that holds the items drawn over it (`kinds/frame.rs`).
+    /// Its title is the item's `name`.
+    Frame(crate::kinds::Frame),
 }
 
 /// The fill a new wall gets. The app paints a wall that still has it in the theme's column colours, so it reads in
@@ -205,6 +208,7 @@ impl ItemKind {
             ItemKind::Comment(_) => "Comment",
             ItemKind::Audio(_) => "Audio",
             ItemKind::GuideStep(_) => "Guide step",
+            ItemKind::Frame(_) => "Frame",
         }
     }
 
@@ -271,6 +275,12 @@ impl ItemKind {
                 stroke_width: 0.0,
                 text_color: Rgba::rgb(24, 24, 27),
             },
+            ItemKind::Frame(_) => Style {
+                fill: Rgba::rgb(255, 255, 255),
+                stroke: Rgba::TRANSPARENT,
+                stroke_width: 0.0,
+                text_color: Rgba::rgb(24, 24, 27),
+            },
             ItemKind::Wall { .. } => Style {
                 fill: WALL_DEFAULT_FILL,
                 stroke: WALL_DEFAULT_STROKE,
@@ -325,6 +335,10 @@ pub struct Item {
     /// What the item shows, in words and tags, for search (DR12.3). Set with `item_describe`; not drawn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<crate::search::Description>,
+    /// Font family and weight of a text label, chosen in Design's properties panel (`item_style`). `None`: the
+    /// label's own look (the app font, semibold).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub typeface: Option<crate::typeface::Typeface>,
 }
 
 /// One emoji and the people who reacted with it.
@@ -360,6 +374,7 @@ impl Item {
             origin: None,
             image: None,
             description: None,
+            typeface: None,
         }
     }
 

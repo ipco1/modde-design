@@ -38,7 +38,7 @@ pub struct BoardSummary {
 /// Which count of [`BoardSummary`] an item goes to, or `None` when it isn't counted.
 fn summary_bucket(item: &Item) -> Option<fn(&mut BoardSummary) -> &mut usize> {
     let bucket: fn(&mut BoardSummary) -> &mut usize = match &item.kind {
-        ItemKind::Wall { .. } | ItemKind::Drawing(_) | ItemKind::Path { .. } => return None,
+        ItemKind::Wall { .. } | ItemKind::Drawing(_) | ItemKind::Path { .. } | ItemKind::Frame(_) => return None,
         ItemKind::BoardRef { .. } | ItemKind::BoardShortcut { .. } => |summary| &mut summary.boards,
         ItemKind::Page(_) => |summary| &mut summary.docs,
         ItemKind::Media { media: MediaKind::Video, .. } => |summary| &mut summary.videos,

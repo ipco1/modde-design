@@ -1,0 +1,679 @@
+//! SVG export (K1, spec Requirement 5): a selection or a frame as one SVG file whose `viewBox` fits it.
+//!
+//! What is drawn: rectangles (with their corner radius), ellipses, pen paths (bezier curves kept), text labels as
+//! `<text>` (font family, size, weight and colour; Markdown reduced to its words, one `<tspan>` per line), frames
+//! (their fill, and a clip path around their content when they clip it), and images: PNG, JPEG, GIF and WebP as
+//! `data:` URIs, SVG files inlined as a nested `<svg>` (the stored file was sanitised on import, and `svg::sanitize`
+//! refuses embedded SVG data URIs). Every item keeps its position, rotation, scale and opacity, its fill and its
+//! stroke. Exporting a frame exports what is inside it (`kinds/frame.rs`).
+//!
+//! What is left out is reported in [`SvgExport::skipped`]: cards with no SVG form (notes, video, links, board
+//! cards, to-dos and the rest) and images whose file is missing. Hidden items, and what is inside a hidden frame,
+//! are left out without a word, as they are on the board.
+//!
+//! The function only reads: assets come through `read_asset`, so this file stays free of file access (the app and
+//! `fc-mcp` read `assets/` themselves).
+
+use crate::command::CommandError;
+use crate::kinds::frame;
+use crate::math::{Aabb, V2, v2};
+use crate::model::{Document, Id, Item, ItemKind, PathPoint, Rgba, Transform};
+use crate::assets::MediaKind;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+use std::fmt::Write;
+
+/// Most items one export takes, so a bad call can't stall the board.
+pub const MAX_ITEMS: usize = 10_000;
+/// The biggest SVG an export writes. Embedded photos are what makes a file big; 64 MB holds dozens of them.
+pub const MAX_SVG_BYTES: usize = 64 * 1024 * 1024;
+/// Text line height, as a multiple of the font size: the app's body text (20 px lines at 14 px).
+const LINE_HEIGHT: f32 = 1.43;
+/// Where the first baseline sits under the top of a text box, as a multiple of the font size (Inter's ascent).
+const FIRST_BASELINE: f32 = 0.97;
+/// The family written when a label has none: the app font, then any sans-serif.
+const DEFAULT_FAMILY: &str = "Inter, sans-serif";
+
+/// The SVG of an export and what it left out.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SvgExport {
+    pub svg: String,
+    /// The drawing's size in user units (world units): the `width` and `height` of the root.
+    pub size: V2,
+    pub skipped: Vec<SkippedItem>,
+}
+
+/// An item the export left out, and why.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SkippedItem {
+    pub item: Id,
+    /// The item's kind, as the app names it ("Note", "Video").
+    pub kind: String,
+    pub reason: String,
+}
+
+/// The SVG of `items` on `doc` (frames bring their content along), reading image files through `read_asset`
+/// (asset id → bytes). Refuses an empty list, an unknown id, and a selection with nothing that SVG can draw.
+pub fn export(
+    doc: &Document,
+    items: &[Id],
+    read_asset: &dyn Fn(&str) -> Option<Vec<u8>>,
+) -> Result<SvgExport, CommandError> {
+    if items.is_empty() {
+        return Err(CommandError("pick at least one item to export".into()));
+    }
+    if items.len() > MAX_ITEMS {
+        return Err(CommandError(format!("an export takes at most {MAX_ITEMS} items")));
+    }
+    let known: HashSet<Id> = doc.items.iter().map(|item| item.id).collect();
+    if let Some(missing) = items.iter().find(|id| !known.contains(id)) {
+        return Err(CommandError(format!("item {missing} does not exist on this board")));
+    }
+    let parents = frame::parents(doc);
+    let chosen = with_frame_contents(doc, &parents, items);
+    let mut skipped = Vec::new();
+    let mut shapes: Vec<Shape<'_>> = Vec::new();
+    for item in doc.items.iter().filter(|item| chosen.contains(&item.id)) {
+        if is_hidden(doc, &parents, item) {
+            continue;
+        }
+        match Shape::of(item, read_asset) {
+            Ok(shape) => shapes.push(shape),
+            Err(reason) => skipped.push(SkippedItem { item: item.id, kind: item.kind.label().to_owned(), reason }),
+        }
+    }
+    if shapes.is_empty() {
+        return Err(CommandError(nothing_drawable(&skipped)));
+    }
+    let exported: HashSet<Id> = shapes.iter().map(|shape| shape.item.id).collect();
+    let holders = exported_holders(&parents, &exported);
+    let bounds = drawing_bounds(&shapes, &holders);
+    let size = bounds.max - bounds.min;
+    let mut svg = String::new();
+    let _ = write!(
+        svg,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="{}" height="{}" viewBox="{} {} {} {}">"#,
+        num(size.x),
+        num(size.y),
+        num(bounds.min.x),
+        num(bounds.min.y),
+        num(size.x),
+        num(size.y),
+    );
+    let tree = Tree::new(&shapes, &holders);
+    for root in &tree.roots {
+        tree.write(&mut svg, *root);
+    }
+    svg.push_str("</svg>");
+    if svg.len() > MAX_SVG_BYTES {
+        return Err(CommandError(format!("the SVG would be over {} MB", MAX_SVG_BYTES / (1024 * 1024))));
+    }
+    Ok(SvgExport { svg, size, skipped })
+}
+
+/// The refusal when nothing can be drawn, naming what was left out.
+fn nothing_drawable(skipped: &[SkippedItem]) -> String {
+    if skipped.is_empty() {
+        return "every picked item is hidden".into();
+    }
+    let kinds: Vec<&str> = skipped.iter().map(|item| item.kind.as_str()).collect();
+    format!("nothing to export: SVG can't draw {}", kinds.join(", "))
+}
+
+/// The picked items plus everything inside the picked frames.
+fn with_frame_contents(doc: &Document, parents: &HashMap<Id, Id>, items: &[Id]) -> HashSet<Id> {
+    let mut chosen: HashSet<Id> = items.iter().copied().collect();
+    let frames: Vec<Id> = doc.items.iter().filter(|item| chosen.contains(&item.id) && frame::is_frame(&item.kind)).map(|item| item.id).collect();
+    for item in &doc.items {
+        if frames.iter().any(|frame| frame::is_inside(parents, item.id, *frame)) {
+            chosen.insert(item.id);
+        }
+    }
+    chosen
+}
+
+/// Whether the item, or a frame around it, is hidden.
+fn is_hidden(doc: &Document, parents: &HashMap<Id, Id>, item: &Item) -> bool {
+    if item.is_hidden {
+        return true;
+    }
+    let mut current = item.id;
+    while let Some(parent) = parents.get(&current) {
+        if doc.item(*parent).is_some_and(|frame| frame.is_hidden) {
+            return true;
+        }
+        current = *parent;
+    }
+    false
+}
+
+/// For every exported item inside an exported frame, the nearest such frame.
+fn exported_holders(parents: &HashMap<Id, Id>, exported: &HashSet<Id>) -> HashMap<Id, Id> {
+    let mut holders = HashMap::new();
+    for id in exported {
+        let mut current = *id;
+        while let Some(parent) = parents.get(&current) {
+            if exported.contains(parent) {
+                holders.insert(*id, *parent);
+                break;
+            }
+            current = *parent;
+        }
+    }
+    holders
+}
+
+/// The box around everything drawn, strokes included. Content clipped by an exported frame doesn't count.
+fn drawing_bounds(shapes: &[Shape<'_>], holders: &HashMap<Id, Id>) -> Aabb {
+    let clipping: HashSet<Id> = shapes.iter().filter(|shape| shape.clips()).map(|shape| shape.item.id).collect();
+    let mut bounds: Option<Aabb> = None;
+    for shape in shapes {
+        let is_clipped = holders.get(&shape.item.id).is_some_and(|holder| clipping.contains(holder));
+        if is_clipped {
+            continue;
+        }
+        let item_bounds = shape.bounds();
+        bounds = Some(match bounds {
+            Some(all) => Aabb { min: all.min.min(item_bounds.min), max: all.max.max(item_bounds.max) },
+            None => item_bounds,
+        });
+    }
+    bounds.expect("there is at least one shape")
+}
+
+/// An item SVG can draw, with what it needs.
+struct Shape<'a> {
+    item: &'a Item,
+    body: Body,
+}
+
+enum Body {
+    Rect { radius: f32 },
+    Ellipse,
+    Path { d: String, closed: bool },
+    Text { lines: Vec<String>, font_size: f32 },
+    Frame { clips_content: bool },
+    /// A raster image as a `data:` URI.
+    Image { href: String },
+    /// An SVG file: its `viewBox` and its content.
+    Svg { view_box: Option<String>, content: String },
+}
+
+impl<'a> Shape<'a> {
+    /// The shape of an item, or why SVG can't draw it.
+    fn of(item: &'a Item, read_asset: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Shape<'a>, String> {
+        let body = match &item.kind {
+            ItemKind::Rect { radius } => Body::Rect { radius: *radius },
+            ItemKind::Ellipse => Body::Ellipse,
+            ItemKind::Path { points, closed } => Body::Path { d: path_data(points, *closed), closed: *closed },
+            ItemKind::Text { text, font_size } => {
+                let plain = crate::richtext::plain_text(text);
+                Body::Text { lines: plain.lines().map(str::to_owned).collect(), font_size: *font_size }
+            }
+            ItemKind::Frame(frame) => Body::Frame { clips_content: frame.clips_content },
+            ItemKind::Media { asset, media: MediaKind::Image | MediaKind::Gif } => image_body(asset, read_asset)?,
+            ItemKind::Media { media: MediaKind::Video, .. } => return Err("SVG has no video".into()),
+            other => return Err(format!("a {} card has no SVG form", other.label().to_lowercase())),
+        };
+        Ok(Shape { item, body })
+    }
+
+    fn clips(&self) -> bool {
+        matches!(self.body, Body::Frame { clips_content: true })
+    }
+
+    /// World bounds, with half the stroke outside the box.
+    fn bounds(&self) -> Aabb {
+        let bounds = self.item.transform.aabb();
+        let stroke = if has_stroke(self.item) { self.item.style.stroke_width * 0.5 } else { 0.0 };
+        Aabb { min: bounds.min - v2(stroke, stroke), max: bounds.max + v2(stroke, stroke) }
+    }
+
+    /// The element in the item's local space (centred on 0, 0).
+    fn write_element(&self, out: &mut String) {
+        let item = self.item;
+        let size = item.transform.size;
+        let half = size * 0.5;
+        let paint = paint_attributes(item);
+        match &self.body {
+            Body::Rect { radius } => {
+                let radius = radius.min(half.x).min(half.y).max(0.0);
+                let corner = if radius > 0.0 { format!(r#" rx="{}""#, num(radius)) } else { String::new() };
+                let _ = write!(out, r#"<rect{} width="{}" height="{}"{corner}{paint}/>"#, box_origin(half), num(size.x), num(size.y));
+            }
+            Body::Frame { .. } => {
+                let _ = write!(out, r#"<rect{} width="{}" height="{}"{paint}/>"#, box_origin(half), num(size.x), num(size.y));
+            }
+            Body::Ellipse => {
+                let _ = write!(out, r#"<ellipse cx="0" cy="0" rx="{}" ry="{}"{paint}/>"#, num(half.x), num(half.y));
+            }
+            Body::Path { d, closed } => {
+                let paint = if *closed { paint } else { stroke_only_attributes(item) };
+                let _ = write!(out, r#"<path d="{d}"{paint}/>"#);
+            }
+            Body::Text { lines, font_size } => write_text(out, item, lines, *font_size),
+            Body::Image { href } => {
+                let _ = write!(
+                    out,
+                    r#"<image{} width="{}" height="{}" preserveAspectRatio="none" href="{href}"/>"#,
+                    box_origin(half),
+                    num(size.x),
+                    num(size.y),
+                );
+            }
+            Body::Svg { view_box, content } => {
+                let view_box = view_box.as_ref().map(|view_box| format!(r#" viewBox="{}""#, escape(view_box))).unwrap_or_default();
+                let _ = write!(
+                    out,
+                    r#"<svg{} width="{}" height="{}"{view_box} preserveAspectRatio="none">{content}</svg>"#,
+                    box_origin(half),
+                    num(size.x),
+                    num(size.y),
+                );
+            }
+        }
+    }
+}
+
+/// `x` and `y` of a box centred on 0, 0.
+fn box_origin(half: V2) -> String {
+    format!(r#" x="{}" y="{}""#, num(-half.x), num(-half.y))
+}
+
+/// The body of an image card: a `data:` URI, or the SVG file inlined.
+fn image_body(asset: &str, read_asset: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Body, String> {
+    let Some(bytes) = read_asset(asset) else { return Err("its file is missing from the project".into()) };
+    let extension = asset.rsplit('.').next().unwrap_or_default().to_ascii_lowercase();
+    let mime = match extension.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "svg" => return svg_body(&bytes),
+        _ => return Err(format!("SVG viewers can't show .{extension} images")),
+    };
+    Ok(Body::Image { href: format!("data:{mime};base64,{}", base64(&bytes)) })
+}
+
+/// An SVG file's `viewBox` and the markup inside its root, to nest in the export.
+fn svg_body(bytes: &[u8]) -> Result<Body, String> {
+    // Stored SVGs were sanitised on import; sanitising again costs little and keeps a file edited by hand out.
+    let clean = crate::svg::sanitize(bytes).map_err(|error| error.to_string())?;
+    let options = roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() };
+    let parsed = roxmltree::Document::parse_with_options(&clean, options).map_err(|error| error.to_string())?;
+    let root = parsed.root_element();
+    let view_box = match (root.attribute("viewBox"), crate::svg::size(&clean)) {
+        (Some(view_box), _) => Some(view_box.to_owned()),
+        (None, Some([width, height])) => Some(format!("0 0 {} {}", num(width), num(height))),
+        (None, None) => None,
+    };
+    let content = match (root.first_child(), root.last_child()) {
+        (Some(first), Some(last)) => clean.get(first.range().start..last.range().end).unwrap_or_default().to_owned(),
+        _ => String::new(),
+    };
+    Ok(Body::Svg { view_box, content })
+}
+
+/// The path's `d`: the same segments `Item::path_outline` flattens (a straight line between two corner points,
+/// else a cubic curve whose handles mirror at each point).
+fn path_data(points: &[PathPoint], closed: bool) -> String {
+    let mut d = String::new();
+    let Some(first) = points.first() else { return d };
+    let _ = write!(d, "M{} {}", num(first.p.x), num(first.p.y));
+    let count = points.len();
+    let segments = if closed { count } else { count.saturating_sub(1) };
+    for index in 0..segments {
+        let from = points[index];
+        let to = points[(index + 1) % count];
+        if from.handle == V2::ZERO && to.handle == V2::ZERO {
+            let _ = write!(d, " L{} {}", num(to.p.x), num(to.p.y));
+            continue;
+        }
+        let control_out = from.p + from.handle;
+        let control_in = to.p - to.handle;
+        let _ = write!(
+            d,
+            " C{} {} {} {} {} {}",
+            num(control_out.x),
+            num(control_out.y),
+            num(control_in.x),
+            num(control_in.y),
+            num(to.p.x),
+            num(to.p.y)
+        );
+    }
+    if closed {
+        d.push_str(" Z");
+    }
+    d
+}
+
+fn write_text(out: &mut String, item: &Item, lines: &[String], font_size: f32) {
+    let typeface = item.typeface.clone().unwrap_or_default();
+    let family = typeface.family.map(|family| escape(&family)).unwrap_or_else(|| DEFAULT_FAMILY.to_owned());
+    let left = -item.transform.size.x * 0.5;
+    let top = -item.transform.size.y * 0.5;
+    let _ = write!(
+        out,
+        r#"<text font-family="{family}" font-size="{}" font-weight="{}"{}>"#,
+        num(font_size),
+        typeface.weight,
+        color_attribute("fill", item.style.text_color),
+    );
+    for (index, line) in lines.iter().enumerate() {
+        let baseline = top + font_size * (FIRST_BASELINE + LINE_HEIGHT * index as f32);
+        let _ = write!(out, r#"<tspan x="{}" y="{}">{}</tspan>"#, num(left), num(baseline), escape(line));
+    }
+    out.push_str("</text>");
+}
+
+/// The items in draw order, each frame with the exported items inside it.
+struct Tree<'s, 'a> {
+    shapes: HashMap<Id, &'s Shape<'a>>,
+    children: HashMap<Id, Vec<Id>>,
+    roots: Vec<Id>,
+}
+
+impl<'s, 'a> Tree<'s, 'a> {
+    fn new(shapes: &'s [Shape<'a>], holders: &HashMap<Id, Id>) -> Self {
+        let mut children: HashMap<Id, Vec<Id>> = HashMap::new();
+        let mut roots = Vec::new();
+        for shape in shapes {
+            match holders.get(&shape.item.id) {
+                Some(holder) => children.entry(*holder).or_default().push(shape.item.id),
+                None => roots.push(shape.item.id),
+            }
+        }
+        let shapes = shapes.iter().map(|shape| (shape.item.id, shape)).collect();
+        Tree { shapes, children, roots }
+    }
+
+    fn write(&self, out: &mut String, id: Id) {
+        let Some(shape) = self.shapes.get(&id) else { return };
+        let transform = transform_attribute(&shape.item.transform);
+        let opacity = opacity_attribute(shape.item.transform.opacity);
+        let children = self.children.get(&id);
+        let Body::Frame { clips_content } = shape.body else {
+            let _ = write!(out, "<g{transform}{opacity}>");
+            shape.write_element(out);
+            out.push_str("</g>");
+            return;
+        };
+        let _ = write!(out, "<g{opacity}><g{transform}>");
+        shape.write_element(out);
+        out.push_str("</g>");
+        let Some(children) = children else {
+            out.push_str("</g>");
+            return;
+        };
+        if clips_content {
+            let half = shape.item.transform.size * 0.5;
+            let size = shape.item.transform.size;
+            let _ = write!(
+                out,
+                r#"<clipPath id="fc-clip-{id}"><rect{transform}{} width="{}" height="{}"/></clipPath><g clip-path="url(#fc-clip-{id})">"#,
+                box_origin(half),
+                num(size.x),
+                num(size.y),
+            );
+        } else {
+            out.push_str("<g>");
+        }
+        for child in children {
+            self.write(out, *child);
+        }
+        out.push_str("</g></g>");
+    }
+}
+
+/// `transform="translate(…) rotate(…) scale(…)"` for an item's centre, rotation and scale; parts that change nothing
+/// are left out.
+fn transform_attribute(transform: &Transform) -> String {
+    let mut parts = format!("translate({} {})", num(transform.pos.x), num(transform.pos.y));
+    if transform.rotation != 0.0 {
+        let _ = write!(parts, " rotate({})", num(transform.rotation.to_degrees()));
+    }
+    if transform.scale != 1.0 {
+        let _ = write!(parts, " scale({})", num(transform.scale));
+    }
+    format!(r#" transform="{parts}""#)
+}
+
+fn opacity_attribute(opacity: f32) -> String {
+    if opacity >= 1.0 { String::new() } else { format!(r#" opacity="{}""#, num(opacity.max(0.0))) }
+}
+
+fn has_stroke(item: &Item) -> bool {
+    item.style.stroke_width > 0.0 && item.style.stroke.0[3] > 0
+}
+
+/// Fill and stroke of a shape.
+fn paint_attributes(item: &Item) -> String {
+    let mut attributes = color_attribute("fill", item.style.fill);
+    attributes.push_str(&stroke_attributes(item));
+    attributes
+}
+
+/// An open path has no fill.
+fn stroke_only_attributes(item: &Item) -> String {
+    let mut attributes = String::from(r#" fill="none""#);
+    attributes.push_str(&stroke_attributes(item));
+    attributes
+}
+
+fn stroke_attributes(item: &Item) -> String {
+    if !has_stroke(item) {
+        return String::new();
+    }
+    let mut attributes = color_attribute("stroke", item.style.stroke);
+    let _ = write!(attributes, r#" stroke-width="{}""#, num(item.style.stroke_width));
+    attributes
+}
+
+/// `fill="#rrggbb"` (or `stroke`), with `fill-opacity` for a see-through colour and `none` for a transparent one.
+fn color_attribute(name: &str, color: Rgba) -> String {
+    let [red, green, blue, alpha] = color.0;
+    if alpha == 0 {
+        return format!(r#" {name}="none""#);
+    }
+    let mut attribute = format!(r##" {name}="#{red:02x}{green:02x}{blue:02x}""##);
+    if alpha < 255 {
+        let _ = write!(attribute, r#" {name}-opacity="{}""#, num(f32::from(alpha) / 255.0));
+    }
+    attribute
+}
+
+/// A number as SVG wants it: at most two decimals, no trailing zeros, never `-0`.
+fn num(value: f32) -> String {
+    let rounded = (value * 100.0).round() / 100.0;
+    if rounded == 0.0 || !rounded.is_finite() {
+        return "0".into();
+    }
+    let text = format!("{rounded:.2}");
+    text.trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
+/// Text safe inside an element or a double-quoted attribute.
+fn escape(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for character in text.chars() {
+        match character {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            '"' => escaped.push_str("&quot;"),
+            '\'' => escaped.push_str("&apos;"),
+            other if other.is_control() && other != '\t' => {}
+            other => escaped.push(other),
+        }
+    }
+    escaped
+}
+
+/// Standard base64 with padding, for `data:` URIs.
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let first = u32::from(chunk[0]);
+        let second = chunk.get(1).copied().map_or(0, u32::from);
+        let third = chunk.get(2).copied().map_or(0, u32::from);
+        let triple = (first << 16) | (second << 8) | third;
+        let sextet = |shift: u32| char::from(ALPHABET[((triple >> shift) & 0x3f) as usize]);
+        out.push(sextet(18));
+        out.push(sextet(12));
+        out.push(if chunk.len() > 1 { sextet(6) } else { '=' });
+        out.push(if chunk.len() > 2 { sextet(0) } else { '=' });
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::kinds::Frame;
+    use crate::model::Rgba;
+
+    fn no_assets(_: &str) -> Option<Vec<u8>> {
+        None
+    }
+
+    fn board() -> Document {
+        Document::default()
+    }
+
+    fn add(doc: &mut Document, kind: ItemKind, pos: V2, size: V2) -> Id {
+        doc.add_item(kind, pos, size)
+    }
+
+    #[test]
+    fn a_rectangle_exports_with_its_fill_stroke_radius_and_a_fitted_view_box() {
+        let mut doc = board();
+        let rect = add(&mut doc, ItemKind::Rect { radius: 8.0 }, v2(100.0, 50.0), v2(200.0, 100.0));
+        let item = doc.item_mut(rect).unwrap();
+        item.style.stroke_width = 0.0;
+        item.style.fill = Rgba([255, 0, 0, 128]);
+        let export = export(&doc, &[rect], &no_assets).unwrap();
+        assert_eq!(export.size, v2(200.0, 100.0));
+        assert!(export.svg.contains(r#"viewBox="0 0 200 100""#), "{}", export.svg);
+        assert!(export.svg.contains(r##"fill="#ff0000" fill-opacity="0.5""##), "{}", export.svg);
+        assert!(export.svg.contains(r#"rx="8""#));
+    }
+
+    #[test]
+    fn an_ellipse_keeps_its_stroke_inside_the_view_box() {
+        let mut doc = board();
+        let ellipse = add(&mut doc, ItemKind::Ellipse, v2(0.0, 0.0), v2(100.0, 50.0));
+        doc.item_mut(ellipse).unwrap().style.stroke_width = 4.0;
+        let export = export(&doc, &[ellipse], &no_assets).unwrap();
+        assert!(export.svg.contains(r#"<ellipse cx="0" cy="0" rx="50" ry="25""#), "{}", export.svg);
+        assert!(export.svg.contains(r#"stroke-width="4""#));
+        assert_eq!(export.size, v2(104.0, 54.0));
+    }
+
+    #[test]
+    fn a_path_keeps_its_bezier_curves() {
+        let mut doc = board();
+        let points = vec![
+            PathPoint { p: v2(0.0, 0.0), handle: v2(10.0, 0.0) },
+            PathPoint { p: v2(100.0, 0.0), handle: V2::ZERO },
+            PathPoint { p: v2(100.0, 100.0), handle: V2::ZERO },
+        ];
+        let path = doc.add_path(points, true).unwrap();
+        let export = export(&doc, &[path], &no_assets).unwrap();
+        assert!(export.svg.contains(" C"), "{}", export.svg);
+        assert!(export.svg.contains(" L"));
+        assert!(export.svg.contains(" Z\""));
+    }
+
+    #[test]
+    fn text_exports_its_words_with_font_size_weight_and_colour() {
+        let mut doc = board();
+        let text = ItemKind::Text { text: "**Hello** & <you>\nSecond line".into(), font_size: 20.0 };
+        let label = add(&mut doc, text, v2(0.0, 0.0), v2(200.0, 60.0));
+        doc.item_mut(label).unwrap().typeface =
+            Some(crate::typeface::Typeface { family: Some("Geist Mono".into()), weight: 700 });
+        let export = export(&doc, &[label], &no_assets).unwrap();
+        assert!(export.svg.contains(r#"font-family="Geist Mono" font-size="20" font-weight="700""#), "{}", export.svg);
+        assert!(export.svg.contains("Hello &amp; &lt;you&gt;</tspan>"), "{}", export.svg);
+        assert!(export.svg.contains("Second line</tspan>"));
+    }
+
+    #[test]
+    fn an_image_is_embedded_as_a_data_uri() {
+        let mut doc = board();
+        let kind = ItemKind::Media { asset: "abc.png".into(), media: MediaKind::Image };
+        let image = add(&mut doc, kind, v2(0.0, 0.0), v2(40.0, 30.0));
+        let read = |id: &str| if id == "abc.png" { Some(b"PNGDATA".to_vec()) } else { None };
+        let export = export(&doc, &[image], &read).unwrap();
+        assert!(export.svg.contains(r#"href="data:image/png;base64,UE5HREFUQQ==""#), "{}", export.svg);
+    }
+
+    #[test]
+    fn an_svg_image_is_nested_with_its_view_box() {
+        let mut doc = board();
+        let kind = ItemKind::Media { asset: "logo.svg".into(), media: MediaKind::Image };
+        let image = add(&mut doc, kind, v2(0.0, 0.0), v2(40.0, 40.0));
+        let file = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="5"/></svg>"#;
+        let read = |_: &str| Some(file.to_vec());
+        let export = export(&doc, &[image], &read).unwrap();
+        assert!(export.svg.contains(r#"viewBox="0 0 10 10" preserveAspectRatio="none"><circle"#), "{}", export.svg);
+    }
+
+    #[test]
+    fn cards_with_no_svg_form_and_missing_files_are_listed_and_left_out() {
+        let mut doc = board();
+        let rect = add(&mut doc, ItemKind::Rect { radius: 0.0 }, v2(0.0, 0.0), v2(10.0, 10.0));
+        let note = add(&mut doc, ItemKind::Note { text: "hi".into() }, v2(0.0, 0.0), v2(10.0, 10.0));
+        let missing = ItemKind::Media { asset: "gone.png".into(), media: MediaKind::Image };
+        let image = add(&mut doc, missing, v2(0.0, 0.0), v2(10.0, 10.0));
+        let export = export(&doc, &[rect, note, image], &no_assets).unwrap();
+        let skipped: Vec<Id> = export.skipped.iter().map(|item| item.item).collect();
+        assert_eq!(skipped, vec![note, image]);
+        assert!(super::export(&doc, &[note], &no_assets).is_err());
+    }
+
+    #[test]
+    fn a_frame_exports_with_its_content_clipped_to_it_and_hidden_items_left_out() {
+        let mut doc = board();
+        let frame = add(&mut doc, ItemKind::Frame(Frame::default()), v2(0.0, 0.0), v2(100.0, 100.0));
+        let inside = add(&mut doc, ItemKind::Ellipse, v2(40.0, 0.0), v2(80.0, 80.0));
+        let hidden = add(&mut doc, ItemKind::Ellipse, v2(0.0, 0.0), v2(10.0, 10.0));
+        doc.item_mut(inside).unwrap().style.stroke_width = 0.0;
+        doc.item_mut(hidden).unwrap().is_hidden = true;
+        let export = export(&doc, &[frame], &no_assets).unwrap();
+        assert_eq!(export.size, v2(100.0, 100.0));
+        assert!(export.svg.contains(&format!(r#"clip-path="url(#fc-clip-{frame})""#)), "{}", export.svg);
+        assert_eq!(export.svg.matches("<ellipse").count(), 1);
+    }
+
+    #[test]
+    fn an_export_passes_sanitize_and_keeps_its_size_on_import() {
+        let mut doc = board();
+        let frame = add(&mut doc, ItemKind::Frame(Frame::default()), v2(0.0, 0.0), v2(390.0, 844.0));
+        add(&mut doc, ItemKind::Rect { radius: 12.0 }, v2(0.0, -300.0), v2(300.0, 100.0));
+        add(&mut doc, ItemKind::Text { text: "Title".into(), font_size: 32.0 }, v2(0.0, 0.0), v2(200.0, 40.0));
+        let export = export(&doc, &[frame], &no_assets).unwrap();
+        let clean = crate::svg::sanitize(export.svg.as_bytes()).unwrap();
+        assert_eq!(crate::svg::size(&clean), Some([390.0, 844.0]));
+        assert!(clean.contains("clipPath"), "{clean}");
+        assert!(clean.contains("<tspan"));
+    }
+
+    #[test]
+    fn numbers_have_two_decimals_at_most_and_no_negative_zero() {
+        assert_eq!(num(1.0), "1");
+        assert_eq!(num(-0.001), "0");
+        assert_eq!(num(2.345_67), "2.35");
+        assert_eq!(num(f32::NAN), "0");
+    }
+
+    #[test]
+    fn base64_pads_the_last_group() {
+        assert_eq!(base64(b"a"), "YQ==");
+        assert_eq!(base64(b"ab"), "YWI=");
+        assert_eq!(base64(b"abc"), "YWJj");
+        assert_eq!(base64(b""), "");
+    }
+}

@@ -15,6 +15,7 @@ pub mod comment;
 pub mod drawing;
 pub mod file;
 pub mod font;
+pub mod frame;
 pub mod guide;
 pub mod image;
 pub mod image_stack;
@@ -31,6 +32,7 @@ pub use comment::{Comment, CommentCommand, CommentThread};
 pub use drawing::{Drawing, DrawingCommand, Stroke, StrokePoint, StrokeTool};
 pub use file::{Attachment, FileCommand};
 pub use font::{FontCommand, FontSample};
+pub use frame::{Frame, FrameCommand};
 pub use guide::{GuideCommand, GuideStep, StepBack, StepFront};
 pub use image::{Adjust, Crop, ImageCommand, ImageEdits, Ratio};
 pub use image_stack::{ImageStack, ImageStackCommand, ImageStackCreate, ImageStackSplit, StackImage};
@@ -96,7 +98,7 @@ pub(crate) fn prepare_new(kind: &mut ItemKind, stamp: &Stamp) -> Result<(), Comm
             Ok(())
         }
         ItemKind::Audio(audio) => audio.check(),
-        ItemKind::GuideStep(_) => Ok(()),
+        ItemKind::GuideStep(_) | ItemKind::Frame(_) => Ok(()),
         ItemKind::Note { .. }
         | ItemKind::Scene { .. }
         | ItemKind::Text { .. }
@@ -138,7 +140,8 @@ pub(crate) fn asset_ids(kind: &ItemKind) -> Vec<&str> {
         | ItemKind::Kanban(_)
         | ItemKind::Ticket(_)
         | ItemKind::Drawing(_)
-        | ItemKind::Comment(_) => Vec::new(),
+        | ItemKind::Comment(_)
+        | ItemKind::Frame(_) => Vec::new(),
     }
 }
 

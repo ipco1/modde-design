@@ -137,6 +137,7 @@ pub fn board_kind_label(is_project: bool, kind: BoardKind) -> &'static str {
         (true, _) => "Project",
         (false, BoardKind::Board) => "Board",
         (false, BoardKind::Folder) => "Folder",
+        (false, BoardKind::Design) => "Design space",
     }
 }
 
@@ -237,6 +238,7 @@ fn collect_people_and_labels(kind: &ItemKind, labels: &mut Vec<LabelId>, assigne
         | ItemKind::BoardRef { .. }
         | ItemKind::BoardShortcut { .. }
         | ItemKind::GuideStep(_)
+        | ItemKind::Frame(_)
         | ItemKind::Page(_)
         | ItemKind::Bookmark(_)
         | ItemKind::Map(_)

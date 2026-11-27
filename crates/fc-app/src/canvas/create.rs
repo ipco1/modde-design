@@ -243,6 +243,7 @@ pub fn add_board(app: &mut FrankApp, point: V2, kind: BoardKind) {
     let name = match kind {
         BoardKind::Board => "New board",
         BoardKind::Folder => "New folder",
+        BoardKind::Design => "New design space",
     };
     app.tool = Tool::Select;
     let slot = wall_slot_at(app, point);

@@ -243,6 +243,7 @@ fn add_child(app: &mut FrankApp, parent: BoardId, kind: BoardKind) {
     let name = match kind {
         BoardKind::Board => "Untitled board",
         BoardKind::Folder => "Untitled folder",
+        BoardKind::Design => "Untitled design space",
     };
     let create = command::BoardCreate { parent, name: name.into(), kind, at: Some(at), wall: None, index: None };
     if let Some(id) = app.dispatch(Command::BoardCreate(create)).ok().and_then(|o| o.boards.first().copied()) {

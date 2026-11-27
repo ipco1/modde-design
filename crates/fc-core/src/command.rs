@@ -113,6 +113,8 @@ pub enum Command {
     Task(TaskCommand),
     Template(crate::templates::TemplateCommand),
     Guide(crate::kinds::GuideCommand),
+    Frame(crate::kinds::FrameCommand),
+    Layer(crate::layers::LayerCommand),
 }
 
 // ------------------------------------------------------------------ boards
@@ -302,6 +304,12 @@ pub struct ItemStyle {
     pub stroke_width: Option<f32>,
     #[serde(default)]
     pub text_color: Option<Rgba>,
+    /// Text label font family ("Inter"). An empty string goes back to the app font. Text labels only.
+    #[serde(default)]
+    pub font_family: Option<String>,
+    /// Text label font weight, 100–900 in steps of 100 (400 regular, 600 semibold, 700 bold). Text labels only.
+    #[serde(default)]
+    pub font_weight: Option<u16>,
 }
 
 /// Duplicates items (Ctrl+D). Board cards are skipped (a board has exactly one card).
@@ -569,6 +577,8 @@ impl Command {
             Task(c) => c.board(),
             Template(c) => return c.board(),
             Guide(c) => c.board(),
+            Frame(c) => c.board(),
+            Layer(c) => c.board(),
         })
     }
 
@@ -608,6 +618,8 @@ impl Command {
             Tray(c) => c.items().to_vec(),
             Task(c) => vec![c.item()],
             Guide(c) => c.edited_items(),
+            Frame(c) => vec![c.item()],
+            Layer(c) => c.items().to_vec(),
             ProjectCreate(_) | BoardCreate(_) | BoardRename(_) | BoardDelete(_) | BoardMove(_) | ItemCreate(_)
             | PathCreate(_) | ItemsDuplicate(_) | ItemsDelete(_) | ItemsReorder(_) | LinkCreate(_) | LinkUpdate(_)
             | LinkDelete(_) | Project(_) | Board(_) | LineCreate(_) | LinkStyle(_) | ImageStackCreate(_)
@@ -699,9 +711,14 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
         _ => {
             let board = cmd.board().expect("board-local command");
             let doc = doc_mut(ws, board)?;
-            // Drawings stuck to an item follow it, whatever command moved it (DR5.17.5).
+            // Drawings stuck to an item follow it, whatever command moved it (DR5.17.5). So does a frame's content,
+            // first, so drawings stuck to that content follow it too.
             let stuck = kinds::drawing::magnet::StuckDrawings::before(doc);
+            let framed = kinds::frame::Contents::before(doc);
             let outcome = apply_doc(doc, cmd, stamp)?;
+            if let Some(framed) = framed {
+                framed.follow(doc);
+            }
             kinds::drawing::magnet::follow(doc, stuck);
             Ok(outcome)
         }
@@ -816,6 +833,7 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
         }
         C::ItemStyle(c) => {
             item(doc, c.item)?;
+            set_typeface(doc, c)?;
             let st = &mut doc.item_mut(c.item).expect("checked").style;
             if let Some(v) = c.fill {
                 st.fill = v;
@@ -922,6 +940,8 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
         C::ImageStack(stack) => kinds::image_stack::apply(doc, stack),
         C::RichText(rich_text) => richtext::command::apply(doc, rich_text),
         C::ItemDescribe(describe) => crate::search::describe::apply(doc, describe),
+        C::Frame(frame) => kinds::frame::apply(doc, frame),
+        C::Layer(layer) => crate::layers::apply(doc, layer),
         C::Arrange(arrange) => arrange::apply(doc, arrange, stamp),
         C::LinkUpdate(c) => {
             let Some(l) = doc.links.iter_mut().find(|l| l.id == c.link) else { return err(format!("link {} does not exist", c.link)) };
@@ -980,13 +1000,40 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
     }
 }
 
+/// Applies `item_style`'s font family and weight to a text label. Checked before anything changes.
+fn set_typeface(doc: &mut Document, style: &ItemStyle) -> Result<(), CommandError> {
+    if style.font_family.is_none() && style.font_weight.is_none() {
+        return Ok(());
+    }
+    let family = style.font_family.as_deref().map(crate::typeface::check_family).transpose()?;
+    let weight = style.font_weight.map(crate::typeface::check_weight).transpose()?;
+    let target = item(doc, style.item)?;
+    if !matches!(target.kind, ItemKind::Text { .. }) {
+        return err(format!("item {} is a {}; font family and weight are for text labels", style.item, target.kind.label()));
+    }
+    let target = doc.item_mut(style.item).expect("checked");
+    let typeface = target.typeface.get_or_insert_with(Default::default);
+    if let Some(family) = family {
+        typeface.family = family;
+    }
+    if let Some(weight) = weight {
+        typeface.weight = weight;
+    }
+    Ok(())
+}
+
 fn board_create(ws: &mut Workspace, c: &BoardCreate) -> Result<Outcome, CommandError> {
     let parent = doc(ws, c.parent)?;
     if let Some(w) = c.wall {
         wall_id(parent, w)?;
     }
     let at = c.at.unwrap_or_else(|| free_spot(parent) + BOARD_CARD_SIZE * 0.5);
-    let name = non_empty(&c.name, if c.kind == BoardKind::Folder { "Untitled folder" } else { "Untitled board" });
+    let default_name = match c.kind {
+        BoardKind::Board => "Untitled board",
+        BoardKind::Folder => "Untitled folder",
+        BoardKind::Design => "Untitled design space",
+    };
+    let name = non_empty(&c.name, default_name);
     let Some(id) = ws.add_child(c.parent, name, c.kind, at) else { return err(format!("board {} does not exist", c.parent)) };
     let doc = doc_mut(ws, c.parent)?;
     let card = doc.items.iter().find(|i| i.kind == (ItemKind::BoardRef { board: id })).map(|i| i.id);
@@ -1080,6 +1127,7 @@ pub fn default_size(kind: &ItemKind) -> V2 {
         ItemKind::Comment(_) => v2(280.0, 160.0),
         ItemKind::Audio(_) => v2(280.0, 96.0),
         ItemKind::GuideStep(_) => kinds::guide::STEP_SIZE,
+        ItemKind::Frame(_) => kinds::frame::DEFAULT_SIZE,
     }
 }
 

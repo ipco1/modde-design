@@ -214,6 +214,7 @@ fn kind_icon(kind: BoardKind) -> Icon {
     match kind {
         BoardKind::Board => Icon::SquaresFour,
         BoardKind::Folder => Icon::FolderSimple,
+        BoardKind::Design => Icon::PenNib,
     }
 }
 
