@@ -184,6 +184,8 @@ pub enum Icon {
     SortAscending,
     ShareNetwork,
     CircleHalf,
+    // sweep
+    User,
 }
 
 macro_rules! icon_table {
@@ -371,6 +373,8 @@ icon_table! {
     SortAscending => "sort-ascending",
     ShareNetwork => "share-network",
     CircleHalf => "circle-half",
+    // sweep
+    User => "user",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).

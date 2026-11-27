@@ -2,11 +2,12 @@
 //! opens its card on the board; its right-click menu moves its due date. The arrows and "Today" move through
 //! months or weeks. Weeks start on Monday, like the date groups of `fc_core::tasks`.
 
-use crate::canvas::cards::{OVERDUE_BG, OVERDUE_TEXT};
-use crate::my_tasks::{Action, SMALL_SIZE, TEXT_SIZE, TasksView, due_menu};
-use crate::icons::{self, Icon};
+use crate::canvas::{overdue_fill, overdue_text};
+use crate::icons::Icon;
+use crate::my_tasks::{Action, SMALL_SIZE, TasksView, due_menu};
 use crate::theme;
-use eframe::egui::{self, Color32, CornerRadius, Id, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use crate::widgets::{self, ButtonKind, ButtonSize, IconButtonSize, TooltipExt};
+use eframe::egui::{self, CornerRadius, Id, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use fc_core::kinds::todo::dates;
 use fc_core::tasks::{DateGroup, ListedTask, TaskList, weekday};
 use std::collections::HashMap;
@@ -19,18 +20,19 @@ const MONTH_NAMES: [&str; 12] = [
     "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November",
     "December",
 ];
-const HEADER_HEIGHT: f32 = 36.0;
+const HEADER_HEIGHT: f32 = 32.0;
+/// The month or week name in the header.
+const HEADER_TITLE_SIZE: f32 = 16.0;
 const WEEKDAY_ROW_HEIGHT: f32 = 24.0;
 const CELL_GAP: f32 = 4.0;
 const CELL_PAD: f32 = 6.0;
-const CELL_RADIUS: u8 = 8;
+const CELL_RADIUS: u8 = theme::RADIUS_LG;
 const DAY_NUMBER_HEIGHT: f32 = 20.0;
 const PILL_HEIGHT: f32 = 20.0;
 const PILL_GAP: f32 = 2.0;
 const PILL_PAD_X: f32 = 6.0;
-const PILL_RADIUS: u8 = 4;
+const PILL_RADIUS: u8 = theme::RADIUS_SM;
 const MIN_CELL_HEIGHT: f32 = 72.0;
-const NAV_BUTTON: f32 = 16.0;
 
 /// The days a month grid shows for the month of `day`: from the Monday on or before the 1st, six weeks.
 pub fn month_range(day: &str) -> Option<(String, String)> {
@@ -117,19 +119,23 @@ fn tasks_by_day(list: &TaskList) -> HashMap<&str, Vec<&ListedTask>> {
 fn header(ui: &mut Ui, title: &str, view: TasksView, day: &str, actions: &mut Vec<Action>) {
     ui.horizontal(|ui| {
         ui.set_height(HEADER_HEIGHT);
-        ui.label(RichText::new(title).font(theme::semibold(16.0)).color(theme::text_primary()));
+        ui.label(RichText::new(title).font(theme::semibold(HEADER_TITLE_SIZE)).color(theme::text_primary()));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let step = |forward: bool| match view {
                 TasksView::Month => shift_month(day, if forward { 1 } else { -1 }),
                 TasksView::Week | TasksView::List => dates::add_days(day, if forward { 7 } else { -7 }),
             };
-            if icons::icon_button(ui, Icon::CaretRight, NAV_BUTTON, false).on_hover_text("Next").clicked() {
+            let unit = if view == TasksView::Month { "month" } else { "week" };
+            let next = widgets::icon_button(ui, Icon::CaretRight, IconButtonSize::Small, false, &format!("Next {unit}"));
+            if next.clicked() {
                 actions.push(Action::ShowDay(step(true)));
             }
-            if icons::icon_button(ui, Icon::CaretLeft, NAV_BUTTON, false).on_hover_text("Previous").clicked() {
+            let previous_tip = format!("Previous {unit}");
+            let previous = widgets::icon_button(ui, Icon::CaretLeft, IconButtonSize::Small, false, &previous_tip);
+            if previous.clicked() {
                 actions.push(Action::ShowDay(step(false)));
             }
-            if crate::dashboard::chip(ui, "Today", None, false).clicked() {
+            if widgets::button(ui, ButtonKind::Secondary, ButtonSize::Small, None, "Today").clicked() {
                 actions.push(Action::ShowDay(None));
             }
         });
@@ -169,9 +175,9 @@ fn day_cell(
     let number_center = pos2(cell.left() + CELL_PAD + DAY_NUMBER_HEIGHT * 0.5, cell.top() + CELL_PAD + 10.0);
     let is_today = date == today;
     let number_color = match (is_today, is_other_month) {
-        (true, _) => Color32::WHITE,
+        (true, _) => theme::palette().text_on_accent,
         (false, true) => theme::text_secondary(),
-        (false, false) => theme::text_secondary(),
+        (false, false) => theme::text_primary(),
     };
     if is_today {
         painter.circle_filled(number_center, DAY_NUMBER_HEIGHT * 0.5, theme::accent());
@@ -180,7 +186,7 @@ fn day_cell(
     painter.galley(number_center - galley.size() * 0.5, galley, number_color);
     let number_rect = Rect::from_center_size(number_center, vec2(DAY_NUMBER_HEIGHT, DAY_NUMBER_HEIGHT));
     let number_response = ui.interact(number_rect, Id::unique(("fc-calendar-day", date)), Sense::click());
-    if number_response.on_hover_text("Show this week").clicked() {
+    if number_response.tooltip("Show this week").clicked() {
         actions.push(Action::SetView(TasksView::Week));
         actions.push(Action::ShowDay(Some(date.to_owned())));
     }
@@ -216,7 +222,7 @@ fn task_pill(ui: &mut Ui, task: &ListedTask, pill: Rect, today: &str, actions: &
     let response = ui.interact(pill, Id::unique(("fc-calendar-pill", entry.task)), Sense::click());
     let is_late = task.group == DateGroup::Overdue;
     let (fill, text) = match (is_late, entry.is_done) {
-        (true, _) => (OVERDUE_BG, OVERDUE_TEXT),
+        (true, _) => (overdue_fill(), overdue_text()),
         (false, true) => (theme::bg_hover(), theme::text_secondary()),
         (false, false) => (theme::accent_subtle(), theme::text_primary()),
     };
@@ -237,8 +243,8 @@ fn task_pill(ui: &mut Ui, task: &ListedTask, pill: Rect, today: &str, actions: &
         let strike = [pos2(text_pos.x, y), pos2(text_pos.x + text_width, y)];
         ui.painter().line_segment(strike, Stroke::new(1.0, theme::text_secondary()));
     }
-    let tip = format!("{}\n{} / {}", entry.title, entry.project_name, entry.board_name);
-    let response = response.on_hover_text(RichText::new(tip).font(theme::regular(TEXT_SIZE)));
+    let tip = format!("{} \u{b7} {} / {}", entry.title, entry.project_name, entry.board_name);
+    let response = response.tooltip(&tip);
     if response.clicked() {
         actions.push(Action::Open(entry.task));
     }

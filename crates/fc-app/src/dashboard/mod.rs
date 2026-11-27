@@ -30,7 +30,7 @@ use crate::resume::{self, ResumeState};
 use crate::shortcuts::{Binding, Keys, Scope, command_shift};
 use crate::theme;
 use crate::widgets::{self, ButtonKind, ButtonSize};
-use eframe::egui::{self, Color32, CornerRadius, Key, Sense, Stroke, StrokeKind, Ui, vec2};
+use eframe::egui::{self, Color32, Key, Ui};
 use fc_core::command::ProjectCreate;
 use fc_core::favourites::{FavouriteAdd, FavouriteCommand, FavouriteRemove, FavouriteTarget};
 use fc_core::project_dashboard::ProjectSort;
@@ -44,10 +44,6 @@ pub(crate) use start::is_empty_project_root;
 /// Ctrl+Shift+H opens or closes Home.
 pub const BINDINGS: &[Binding] =
     &[Binding { keys: Keys::Consume(&[command_shift(Key::H)]), scope: Scope::App, run: toggle }];
-
-const SMALL_SIZE: f32 = theme::UI_SM;
-const CHIP_HEIGHT: f32 = 28.0;
-const CHIP_RADIUS: u8 = 14;
 
 /// What Home remembers between frames.
 #[derive(Default)]
@@ -316,31 +312,6 @@ fn create_project(app: &mut FrankApp, fields: dialog::Fields) -> Option<BoardId>
 /// The blue button for the main action of a screen (`Button/primary/md`).
 pub(crate) fn primary_button(ui: &mut Ui, text: &str) -> egui::Response {
     widgets::button(ui, ButtonKind::Primary, ButtonSize::Medium, None, text)
-}
-
-/// A rounded toggle chip, with an optional status dot (My tasks' and the calendar's filters).
-pub(crate) fn chip(ui: &mut Ui, text: &str, dot: Option<Color32>, is_on: bool) -> egui::Response {
-    let font = theme::medium(SMALL_SIZE);
-    let text_color = if is_on { theme::accent_text() } else { theme::text_secondary() };
-    let galley = ui.painter().layout_no_wrap(text.to_owned(), font, text_color);
-    let dot_space = if dot.is_some() { 14.0 } else { 0.0 };
-    let size = vec2(galley.size().x + dot_space + 24.0, CHIP_HEIGHT);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    let fill = match (is_on, response.hovered()) {
-        (true, _) => theme::accent_subtle(),
-        (false, true) => theme::bg_hover(),
-        (false, false) => theme::bg_panel(),
-    };
-    let stroke = if is_on { theme::accent() } else { theme::border() };
-    let painter = ui.painter();
-    painter.rect(rect, CornerRadius::same(CHIP_RADIUS), fill, Stroke::new(1.0, stroke), StrokeKind::Inside);
-    let mut x = rect.left() + 12.0;
-    if let Some(color) = dot {
-        painter.circle_filled(egui::pos2(x + 4.0, rect.center().y), 4.0, color);
-        x += dot_space;
-    }
-    painter.galley(egui::pos2(x, rect.center().y - galley.size().y * 0.5), galley, text_color);
-    response
 }
 
 /// The colour of a status's dot. Colour means state here: grey for not started, blue for moving, green for done.

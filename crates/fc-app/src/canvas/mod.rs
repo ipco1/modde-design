@@ -65,7 +65,7 @@ pub use pointer::pointer_world;
 pub use rich_card::{center_on_item, start_typing_on_selection};
 pub use selection_keys::BINDINGS as SELECTION_BINDINGS;
 pub use view::apply_view_set;
-pub use paint::cover_uv;
+pub use paint::{cover_uv, overdue_fill, overdue_text};
 pub use editor::ProjectChoices;
 pub use format_bar::{BAR_GAP as FORMAT_BAR_GAP, BarFrame, layer as format_bar_layer, show as show_format_bar};
 
