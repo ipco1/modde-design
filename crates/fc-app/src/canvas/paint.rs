@@ -39,13 +39,9 @@ const LIGHT_SHADOW_ALPHA: f32 = 20.0;
 /// items. On screen they become the theme's primary text, light or dark, whichever reads on the card.
 const DEFAULT_INKS: [Rgba; 3] = [Rgba::rgb(24, 20, 32), Rgba::rgb(24, 24, 27), palette::LIGHT_TEXT];
 
-/// The palette theme for content colours (notes, walls, lines, highlights), from the app's light or dark mode.
-pub fn content_theme() -> Theme {
-    match theme::mode() {
-        ThemeMode::Light => Theme::Light,
-        ThemeMode::Dark => Theme::Dark,
-    }
-}
+/// The palette theme for content colours (notes, walls, lines, highlights): lives with the rich text look, which
+/// the page editor shares.
+pub use crate::richtext::look::content_theme;
 
 /// What a stored card colour paints as in the active theme: a palette colour's dark variant in dark mode (white
 /// notes become `bg/panel`), anything else as stored. Alpha is kept, so a transparent note stays transparent.
@@ -123,9 +119,10 @@ pub fn success_fill() -> Color32 {
     by_mode(HIGHLIGHT_GREEN)
 }
 
-/// Text on [`success_fill`] (≥ 4.5:1 on it).
+/// Text on [`success_fill`]: the pen's green, darkened or lightened until it reaches 4.5:1 on the chip (the pen pair
+/// is 4.3:1 in light).
 pub fn success_text() -> Color32 {
-    by_mode(TEXT_GREEN)
+    readable_on(by_mode(TEXT_GREEN), success_fill())
 }
 
 /// The pink behind an overdue date.
@@ -133,9 +130,13 @@ pub fn overdue_fill() -> Color32 {
     by_mode(HIGHLIGHT_PINK)
 }
 
-/// Text on [`overdue_fill`] (≥ 4.5:1 on it).
+/// Text on [`overdue_fill`], moved to 4.5:1 on the chip like [`success_text`].
 pub fn overdue_text() -> Color32 {
-    by_mode(TEXT_RED)
+    readable_on(by_mode(TEXT_RED), overdue_fill())
+}
+
+fn readable_on(text: Color32, background: Color32) -> Color32 {
+    theme::color(palette::readable(rgba(text), rgba(background)), 1.0)
 }
 
 /// A neutral chip (a date that is neither done nor late, an assignee): `bg/hover` on the card.
@@ -380,5 +381,59 @@ pub fn cover_uv(natural: Vec2, area: Vec2) -> Rect {
     } else {
         let height = image_ratio / area_ratio;
         Rect::from_min_max(pos2(0.0, 0.5 - height * 0.5), pos2(1.0, 0.5 + height * 0.5))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Runs `check` with the app in `mode`, then puts light mode back.
+    fn in_mode(mode: ThemeMode, check: impl FnOnce()) {
+        let _lock = theme::lock_mode_for_test();
+        let ctx = egui::Context::default();
+        theme::set_mode(&ctx, mode);
+        check();
+        theme::set_mode(&ctx, ThemeMode::Light);
+    }
+
+    #[test]
+    fn a_white_note_paints_as_the_panel_in_dark_mode_and_custom_colours_stay() {
+        let white = Rgba::rgb(0xFF, 0xFF, 0xFF);
+        let custom = Rgba::rgb(1, 2, 3);
+        in_mode(ThemeMode::Light, || assert_eq!(surface(white), white));
+        in_mode(ThemeMode::Dark, || {
+            assert_eq!(surface(white), rgba(theme::DARK.bg_panel));
+            assert_eq!(surface(custom), custom);
+            let transparent = Rgba([255, 255, 255, 0]);
+            assert_eq!(surface(transparent), transparent, "a transparent note stays transparent");
+        });
+    }
+
+    #[test]
+    fn the_default_ink_becomes_the_theme_text_that_reads_on_the_card() {
+        let default_ink = Rgba::rgb(24, 20, 32);
+        assert_eq!(ink(default_ink, Rgba::rgb(0xFF, 0xFF, 0xFF)), rgba(theme::LIGHT.text_primary));
+        assert_eq!(ink(default_ink, rgba(theme::DARK.bg_panel)), rgba(theme::DARK.text_primary));
+    }
+
+    #[test]
+    fn a_chosen_text_colour_is_kept_or_made_readable_on_its_card() {
+        let red = Rgba::rgb(0xC6, 0x28, 0x28);
+        let white = Rgba::rgb(0xFF, 0xFF, 0xFF);
+        assert_eq!(ink(red, white), red, "already 4.5:1 on white");
+        let dark_card = rgba(theme::DARK.bg_panel);
+        assert!(palette::contrast(ink(red, dark_card), dark_card) >= palette::MIN_TEXT_CONTRAST);
+    }
+
+    #[test]
+    fn state_chip_text_reads_on_its_chip_in_both_themes() {
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            in_mode(mode, || {
+                for (text, fill) in [(success_text(), success_fill()), (overdue_text(), overdue_fill())] {
+                    assert!(palette::contrast(rgba(text), rgba(fill)) >= palette::MIN_TEXT_CONTRAST, "{mode:?}");
+                }
+            });
+        }
     }
 }

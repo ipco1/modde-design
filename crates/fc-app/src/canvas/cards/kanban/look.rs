@@ -73,7 +73,8 @@ pub fn ticket_colors(color: Option<ColorRef>, project_colors: &[ProjectColor]) -
 
 /// A column's panel fill and its header text colour.
 pub fn column_colors(color: Option<ColorRef>, project: &ProjectInfo) -> (Color32, Color32) {
-    let Some(color) = color else { return (theme::bg_hover(), theme::text_primary()) };
+    // `bg/canvas`: a quiet well inside the card in both themes, under `bg/elevated` tickets.
+    let Some(color) = color else { return (theme::bg_canvas(), theme::text_primary()) };
     let panel = palette::mix(color.fill(content_theme(), &project.colors), rgba(card_surface()), COLUMN_TINT);
     let text = palette::readable(rgba(theme::text_primary()), panel);
     (theme::color(panel, 1.0), theme::color(text, 1.0))

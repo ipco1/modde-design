@@ -67,6 +67,10 @@ impl Card for MediaCard {
         if is_drawn && geo.scale >= MIN_OVERLAY_SCALE {
             let is_playing = wants_play && paint.media.is_playing(asset);
             paint_kind_marker(paint.painter, geo, paint.fonts, *media, is_playing, area);
+            // The length shows once the player has read it, which only happens for the few videos that play.
+            if let Some(duration_ms) = paint.media.video_duration_ms(asset).filter(|_| *media == MediaKind::Video) {
+                paint_duration(paint.painter, geo, paint.fonts, &super::clock(duration_ms), area);
+            }
         }
         if caption_h > 0.0 && !is_editing_caption && geo.shows_text(CAPTION_FONT) {
             let line = Line { text: &item.caption, font: theme::medium(CAPTION_FONT), color: theme::text_primary() };
@@ -301,6 +305,20 @@ fn paint_failed(painter: &Painter, geo: &Geo, fonts: &Fonts, kind: MediaKind, pl
     let size = galley.size() / geo.scale;
     let shape = epaint::TextShape::new(geo.at(vec2(center.x - size.x * 0.5, center.y + 8.0)), galley, color);
     painter.add(shape.with_angle(geo.rotation));
+}
+
+/// "2:45" on a dark tag in the picture's bottom-right corner (`Card/Video`).
+fn paint_duration(painter: &Painter, geo: &Geo, fonts: &Fonts, text: &str, image: Vec2) {
+    if !geo.shows_text(BADGE_FONT) {
+        return;
+    }
+    let font = fonts.strong(BADGE_FONT);
+    let galley = geo.galley(painter, text, font.clone(), on_scrim(), BADGE_MAX_WIDTH);
+    let width = galley.size().x / geo.scale + BADGE_PAD * 2.0;
+    let min = image - vec2(BADGE_INSET + width, BADGE_INSET + BADGE_HEIGHT);
+    geo.fill(painter, min, vec2(width, BADGE_HEIGHT), radius(f32::from(theme::RADIUS_SM) * geo.scale), scrim());
+    let line = Line { text, font, color: on_scrim() };
+    geo.line_mid(painter, line, vec2(min.x + BADGE_PAD, min.y + BADGE_HEIGHT * 0.5), BADGE_MAX_WIDTH, Anchor::Start);
 }
 
 /// The small dark pill in the image's top-left corner.

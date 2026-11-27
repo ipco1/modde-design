@@ -75,7 +75,8 @@ impl Default for RichLook {
             body_weight: Weight::Regular,
             text_color: theme::text_primary(),
             background: theme::bg_panel(),
-            theme: Theme::Light,
+            // Palette colours (text colours, highlights) resolve for the app's light or dark mode.
+            theme: content_theme(),
             shows_hashtags: false,
             project_colors: Arc::from(Vec::new()),
         }
@@ -174,6 +175,14 @@ fn rgba(color: Color32) -> Rgba {
 /// `color` moved toward black or white until it reads at ≥ 4.5:1 on `background`.
 pub fn readable(color: Color32, background: Color32) -> Color32 {
     color32(palette::readable(rgba(color), rgba(background)))
+}
+
+/// The palette theme for content colours (notes, walls, lines, highlights), from the app's light or dark mode.
+pub fn content_theme() -> Theme {
+    match theme::mode() {
+        theme::ThemeMode::Light => Theme::Light,
+        theme::ThemeMode::Dark => Theme::Dark,
+    }
 }
 
 /// Muted text for this look (quotes, done tasks, list numbers, revealed markers): `text/secondary` when the text
