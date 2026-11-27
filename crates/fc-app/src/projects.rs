@@ -25,26 +25,6 @@ use fc_core::{Aabb, BoardId, BoardKind, Document, ItemKind, V2, Workspace, v2};
 use fc_core::{Command, command};
 use std::collections::HashSet;
 
-/// Chrome colours the breadcrumb still reads (`breadcrumb.rs`). This panel paints with `theme` tokens only.
-// ponytail: fixed light colours, wrong in dark mode; delete once the breadcrumb switches to `theme` tokens.
-pub(crate) mod tone {
-    use eframe::egui::Color32;
-    /// #18181B, primary text.
-    pub const TEXT: Color32 = Color32::from_rgb(0x18, 0x18, 0x1B);
-    /// #52525B, secondary text and icons (7.7:1 on white).
-    pub const TEXT_MUTED: Color32 = Color32::from_rgb(0x52, 0x52, 0x5B);
-    /// #A1A1AA, disabled icons only (never text).
-    pub const DISABLED: Color32 = Color32::from_rgb(0xA1, 0xA1, 0xAA);
-    /// #E4E4E7, hairlines.
-    pub const LINE: Color32 = Color32::from_rgb(0xE4, 0xE4, 0xE7);
-    /// #F4F4F5, hover and field background.
-    pub const HOVER: Color32 = Color32::from_rgb(0xF4, 0xF4, 0xF5);
-    /// #2563EB, the one accent.
-    pub const ACCENT: Color32 = Color32::from_rgb(0x25, 0x63, 0xEB);
-    /// #EFF4FF, selected row.
-    pub const ACCENT_SOFT: Color32 = Color32::from_rgb(0xEF, 0xF4, 0xFF);
-}
-
 /// Height of a tree row (`TreeRow`, 28).
 const ROW_HEIGHT: f32 = theme::LAYER_ROW_HEIGHT;
 /// Indent per tree level (`TreeRow`: 16 per level).
@@ -612,12 +592,6 @@ pub(crate) fn icon_button(ui: &mut Ui, icon: Icon, tip: &str, is_enabled: bool) 
     let icon_rect = Rect::from_center_size(rect.center(), vec2(theme::ICON_SIZE, theme::ICON_SIZE));
     icons::paint(ui.painter(), icon_rect, icon, color);
     response.on_hover_text(tip)
-}
-
-/// Inter SemiBold at `size` (for the breadcrumb). The context is not needed any more: `theme::apply` registers the
-/// face at startup.
-pub(crate) fn semibold(_ctx: &egui::Context, size: f32) -> FontId {
-    theme::semibold(size)
 }
 
 /// Single-line text truncated with "…" to `max_width`.

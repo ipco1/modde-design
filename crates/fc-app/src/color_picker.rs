@@ -66,7 +66,7 @@ fn swatch_row(
     choices: impl Iterator<Item = ColorRef>,
 ) -> bool {
     let mut is_changed = false;
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = SWATCH_GAP;
         for choice in choices {
             let (rect, response) = ui.allocate_exact_size(Vec2::splat(SWATCH_SIDE), Sense::click());

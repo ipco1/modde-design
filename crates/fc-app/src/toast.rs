@@ -10,7 +10,7 @@
 //! [`TIMED_TOAST_SECS`]; errors stay until closed or acted on, so no failure goes unseen. While a timed toast is
 //! up the frame loop is asked for one repaint when it expires, not one per frame.
 
-#![expect(dead_code, reason = "app.rs calls `show` and the import and web modules raise toasts once the lead wires them")]
+#![expect(dead_code, reason = "import and web raise toasts with actions once they switch to them")]
 
 use crate::icons::{self, Icon};
 use crate::theme;

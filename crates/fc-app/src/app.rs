@@ -377,11 +377,16 @@ impl FrankApp {
 impl FrankApp {
     /// The Draft screen: top bar, side panels, canvas and its floating bars.
     fn draft_shell(&mut self, ui: &mut egui::Ui) {
-        egui::Panel::top("topbar")
-            .exact_size(theme::TOPBAR_HEIGHT)
-            .resizable(false)
-            .frame(widgets::docked_frame())
-            .show(ui, |ui| topbar::show(self, ui));
+        // D-13: Ctrl+\ hides the top bar and both panels; a small pill in the corner brings them back.
+        if topbar::is_interface_hidden() {
+            topbar::show_restore_pill(self, ui);
+        } else {
+            egui::Panel::top("topbar")
+                .exact_size(theme::TOPBAR_HEIGHT)
+                .resizable(false)
+                .frame(widgets::docked_frame())
+                .show(ui, |ui| topbar::show(self, ui));
+        }
         if self.show_projects {
             egui::Panel::left("projects")
                 .default_size(theme::PANEL_LEFT_WIDTH)
@@ -391,8 +396,8 @@ impl FrankApp {
         }
         if self.show_inspector {
             egui::Panel::right("inspector")
-                .default_size(theme::PANEL_RIGHT_WIDTH)
-                .min_size(theme::PANEL_RIGHT_WIDTH)
+                .resizable(false)
+                .exact_size(theme::PANEL_RIGHT_WIDTH)
                 .frame(widgets::docked_frame())
                 .show(ui, |ui| inspector::show(self, ui));
         }
@@ -405,6 +410,7 @@ impl FrankApp {
             toolbar::show(self, ui, rect);
             crate::organise::tray::show(self, ui, rect);
             import::paint_drop_overlay(self, ui, rect);
+            crate::toast::show(ui.ctx(), rect);
         });
     }
 }

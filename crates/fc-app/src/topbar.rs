@@ -172,7 +172,6 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
 
 /// While the interface is hidden (D-13): a small pill in the top-left corner of `ui`'s rect (the window) with the
 /// app menu and the button that brings the interface back. Draws nothing while the interface is shown.
-#[expect(dead_code, reason = "the shell calls it once the lead wires D-13; see docs/agents/history/ui-topbar.md")]
 pub fn show_restore_pill(app: &mut FrankApp, ui: &mut Ui) {
     if !is_interface_hidden() {
         return;
@@ -202,7 +201,6 @@ pub fn show_restore_pill(app: &mut FrankApp, ui: &mut Ui) {
 }
 
 /// Whether the interface is hidden (D-13). The shell skips the top bar while it is.
-#[expect(dead_code, reason = "the shell calls it once the lead wires D-13; see docs/agents/history/ui-topbar.md")]
 pub fn is_interface_hidden() -> bool {
     with_state(|state| state.hidden.is_some())
 }
@@ -221,10 +219,6 @@ pub fn set_interface_hidden(app: &mut FrankApp, is_hidden: bool) {
 }
 
 /// Whether the Share modal is open, so canvas keys (Delete, arrows) don't act on the board under it.
-#[expect(
-    dead_code,
-    reason = "`shortcuts::is_canvas_covered` calls it once the lead adds it; see docs/agents/history/ui-topbar.md"
-)]
 pub fn covers_canvas() -> bool {
     with_state(|state| state.share.is_open())
 }
@@ -653,7 +647,7 @@ fn apply(app: &mut FrankApp, ctx: &egui::Context, action: Action) {
         }
         Action::Undo => app.undo(),
         Action::Redo => app.redo(),
-        Action::ToggleTheme => toggle_theme(ctx),
+        Action::ToggleTheme => crate::prefs::toggle_theme(app, ctx),
         Action::ToggleProjects => app.show_projects = !app.show_projects,
         Action::ToggleInspector => app.show_inspector = !app.show_inspector,
         Action::OpenShare => with_state(|state| state.share.open(app)),
@@ -675,16 +669,6 @@ fn apply(app: &mut FrankApp, ctx: &egui::Context, action: Action) {
 fn zoom_by(app: &mut FrankApp, factor: f32) {
     let zoom = app.canvas.cam.zoom * factor;
     app.canvas.set_zoom_centered(zoom);
-}
-
-/// Switches light and dark for this session.
-// ponytail: stub until the kit's `toggle_theme(app, ctx)` lands (it also saves the preference); call it here then.
-fn toggle_theme(ctx: &egui::Context) {
-    let next = match theme::mode() {
-        ThemeMode::Light => ThemeMode::Dark,
-        ThemeMode::Dark => ThemeMode::Light,
-    };
-    theme::set_mode(ctx, next);
 }
 
 #[cfg(test)]

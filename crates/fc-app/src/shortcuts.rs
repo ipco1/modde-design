@@ -132,6 +132,7 @@ fn is_canvas_covered(app: &FrankApp, ctx: &egui::Context) -> bool {
         || crate::web::has_prompt(app)
         || crate::search::covers_canvas(app)
         || crate::swatch_font::eyedropper::is_picking(ctx)
+        || crate::topbar::covers_canvas()
 }
 
 /// Every area's bindings, in [`AREAS`] order.
