@@ -26,6 +26,7 @@ use fc_core::arrange::AlignEdge;
 use fc_core::command::{ItemStyle, ItemTransform, ItemUpdate};
 use fc_core::kinds::FrameCommand;
 use fc_core::kinds::frame::{FRAME_PRESETS, FrameUpdate};
+use fc_core::typography::{TextResize, TextTypography};
 use fc_core::{BoardId, Command, Id, Item, ItemKind, V2, v2};
 
 /// Width of a number field when two share a row (X and Y, W and H).
@@ -218,24 +219,33 @@ fn aligned_center(pos: V2, size: V2, frame: fc_core::Aabb, edge: AlignEdge) -> V
     }
 }
 
+/// W and H. On an auto-width text label, typing a width fixes it (auto height) and typing a height fixes both,
+/// as a handle drag does (`design::text_box_for_resize`).
 fn size_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut Vec<Command>) {
-    if matches!(item.kind, ItemKind::Text { .. }) && !design::text_resizes_its_box(item) {
-        hint(ui, "Auto width: the box follows the text and its font size.");
-        return;
-    }
     let mut size = item.transform.size;
-    let mut is_resized = false;
+    let mut changed = V2::ZERO;
     ui.horizontal(|ui| {
         let range = Some(MIN_SIZE..=MAX_SIZE);
-        is_resized |= number(ui, "W", &mut size.x, 1.0, range.clone()).changed();
-        is_resized |= number(ui, "H", &mut size.y, 1.0, range).changed();
+        if number(ui, "W", &mut size.x, 1.0, range.clone()).changed() {
+            changed.x = 1.0;
+        }
+        if number(ui, "H", &mut size.y, 1.0, range).changed() {
+            changed.y = 1.0;
+        }
     });
-    if is_resized {
-        // Paths scale their points with the box, as when a handle is dragged.
-        let scale_content = matches!(item.kind, ItemKind::Path { .. });
-        let resize = ItemTransform { size: Some(size), scale_content, ..transform(board, item.id) };
-        commands.push(Command::ItemTransform(resize));
+    if changed == V2::ZERO {
+        return;
     }
+    let is_auto_width_text = matches!(item.kind, ItemKind::Text { .. }) && !design::text_resizes_its_box(item);
+    if is_auto_width_text {
+        let resize = if changed.y == 0.0 { TextResize::AutoHeight } else { TextResize::Fixed };
+        let typography = TextTypography { board, item: item.id, resize: Some(resize), ..Default::default() };
+        commands.push(Command::TextTypography(typography));
+    }
+    // Paths scale their points with the box, as when a handle is dragged.
+    let scale_content = matches!(item.kind, ItemKind::Path { .. });
+    let resize = ItemTransform { size: Some(size), scale_content, ..transform(board, item.id) };
+    commands.push(Command::ItemTransform(resize));
 }
 
 fn frame_rows(ui: &mut egui::Ui, item: &Item, clips_content: bool, board: BoardId, commands: &mut Vec<Command>) {

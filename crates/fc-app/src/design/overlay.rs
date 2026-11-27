@@ -9,6 +9,7 @@
 //!
 //! Everything is computed from the selection and the item under the pointer: a few items per frame, never the board.
 
+use super::pick::{self, Depth};
 use crate::app::FrankApp;
 use crate::theme;
 use eframe::egui::{self, Align2, Color32, Painter, Pos2, Rect, Stroke, pos2, vec2};
@@ -186,7 +187,11 @@ fn paint_measurements(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect
         return;
     };
     let point = app.canvas.cam.to_world(rect, pointer);
-    let hovered = app.doc.hit_test(point, app.time).filter(|id| *id != selected);
+    // The layer the hover outline shows (what a click would pick), as Figma measures to it.
+    let depth = if ui.input(|input| input.modifiers.command) { Depth::Deepest } else { Depth::Context };
+    let hit = crate::canvas::hit::hit_at(app, point);
+    let picked = hit.and_then(|hit| pick::target(&app.design_ui.tree, &app.doc, hit, &app.sel.items, depth));
+    let hovered = picked.filter(|id| *id != selected);
     let frames = app.design_ui.frames.refresh(&app.doc, app.current, app.doc_revision);
     let target = hovered.or_else(|| frames.parent(selected));
     let Some(target) = target.and_then(|id| app.doc.item(id)) else { return };

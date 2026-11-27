@@ -6,7 +6,7 @@
 //! The rows are worked out once per board revision (and fold), and only the rows on screen are laid out, so a
 //! board of a thousand layers costs what a screenful does.
 
-use super::frames::FrameCache;
+use super::tree::DesignTree;
 use crate::app::FrankApp;
 use crate::canvas;
 use crate::icons::{self, Icon};
@@ -16,8 +16,8 @@ use eframe::egui::{self, Align2, CursorIcon, Key, Rect, Sense, Stroke, Ui, pos2,
 use fc_core::command::ItemUpdate;
 use fc_core::items::{ItemsCommand, ItemsLock};
 use fc_core::layers::{LayerCommand, LayerHide, LayerMove, LayerSlot};
-use fc_core::{BoardId, Command, Document, Id};
-use std::collections::{HashMap, HashSet};
+use fc_core::{BoardId, Command, Id};
+use std::collections::HashSet;
 
 const ROW_HEIGHT: f32 = theme::LAYER_ROW_HEIGHT;
 /// Indent per nesting level, the caret's slot, and the inset of a row's content (4 px grid).
@@ -143,33 +143,25 @@ fn refresh_rows(app: &mut FrankApp) {
     if app.design_ui.layers.rows_key == Some(key) {
         return;
     }
-    let frames = app.design_ui.frames.refresh(&app.doc, app.current, app.doc_revision);
-    let rows = build_rows(&app.doc, frames, &app.design_ui.layers.collapsed);
+    super::pick::tree(app);
+    let rows = build_rows(&app.design_ui.tree, &app.design_ui.layers.collapsed);
     let state = &mut app.design_ui.layers;
     state.rows = rows;
     state.rows_key = Some(key);
 }
 
-/// The rows front to back: every item without a frame or wall, each followed by what it holds unless it is folded.
-fn build_rows(doc: &Document, frames: &FrameCache, collapsed: &HashSet<Id>) -> Vec<Row> {
-    let mut children: HashMap<Id, Vec<usize>> = HashMap::new();
-    let mut roots = Vec::new();
-    for (index, item) in doc.items.iter().enumerate() {
-        // A wall holds its cards, a group its members, a frame what is drawn over it.
-        match item.parent.or(item.group).or_else(|| frames.parent(item.id)) {
-            Some(holder) => children.entry(holder).or_default().push(index),
-            None => roots.push(index),
-        }
-    }
-    let mut rows = Vec::with_capacity(doc.items.len());
-    // Depth-first, front to back: a stack of (index, depth), pushed back to front so the front pops first.
-    let mut stack: Vec<(usize, usize)> = roots.iter().map(|index| (*index, 0)).collect();
-    while let Some((index, depth)) = stack.pop() {
-        let id = doc.items[index].id;
-        let held = children.get(&id);
-        rows.push(Row { id, index, depth, has_children: held.is_some() });
-        if let Some(held) = held.filter(|_| !collapsed.contains(&id)) {
-            stack.extend(held.iter().map(|child| (*child, depth + 1)));
+/// The rows front to back: every top-level layer, each followed by what it holds (a frame's children, a group's
+/// members, a wall's cards) unless it is folded.
+fn build_rows(tree: &DesignTree, collapsed: &HashSet<Id>) -> Vec<Row> {
+    let mut rows = Vec::new();
+    // Depth-first, front to back: a stack of (id, depth), pushed back to front so the front pops first.
+    let mut stack: Vec<(Id, usize)> = tree.roots().iter().map(|id| (*id, 0)).collect();
+    while let Some((id, depth)) = stack.pop() {
+        let Some(index) = tree.index_of(id) else { continue };
+        let children = tree.children(id);
+        rows.push(Row { id, index, depth, has_children: !children.is_empty() });
+        if !collapsed.contains(&id) {
+            stack.extend(children.iter().map(|child| (*child, depth + 1)));
         }
     }
     rows
@@ -374,9 +366,17 @@ fn apply(app: &mut FrankApp, action: Action) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fc_core::ItemKind;
+    use crate::design::frames::FrameCache;
     use fc_core::kinds::Frame;
-    use fc_core::v2;
+    use fc_core::{Document, ItemKind, v2};
+
+    fn rows_of(doc: &Document, collapsed: &HashSet<Id>) -> Vec<(Id, usize)> {
+        let mut frames = FrameCache::default();
+        frames.refresh(doc, 1, 1);
+        let mut tree = DesignTree::default();
+        tree.refresh(doc, &frames, 1, 1);
+        build_rows(&tree, collapsed).iter().map(|row| (row.id, row.depth)).collect()
+    }
 
     #[test]
     fn rows_list_layers_front_to_back_with_frame_content_indented() {
@@ -388,13 +388,8 @@ mod tests {
         for child in [first, second] {
             doc.item_mut(child).unwrap().frame = Some(frame);
         }
-        let mut cache = FrameCache::default();
-        let frames = cache.refresh(&doc, 1, 1);
-        let rows = build_rows(&doc, frames, &HashSet::new());
-        let listed: Vec<(Id, usize)> = rows.iter().map(|row| (row.id, row.depth)).collect();
-        assert_eq!(listed, vec![(frame, 0), (second, 1), (first, 1), (back, 0)]);
-        let folded = build_rows(&doc, frames, &HashSet::from([frame]));
-        assert_eq!(folded.len(), 2);
+        assert_eq!(rows_of(&doc, &HashSet::new()), vec![(frame, 0), (second, 1), (first, 1), (back, 0)]);
+        assert_eq!(rows_of(&doc, &HashSet::from([frame])).len(), 2);
     }
 
     #[test]
@@ -407,10 +402,6 @@ mod tests {
         for child in [group, member] {
             doc.item_mut(child).unwrap().frame = Some(frame);
         }
-        let mut cache = FrameCache::default();
-        let frames = cache.refresh(&doc, 1, 1);
-        let rows = build_rows(&doc, frames, &HashSet::new());
-        let listed: Vec<(Id, usize)> = rows.iter().map(|row| (row.id, row.depth)).collect();
-        assert_eq!(listed, vec![(frame, 0), (group, 1), (member, 2)]);
+        assert_eq!(rows_of(&doc, &HashSet::new()), vec![(frame, 0), (group, 1), (member, 2)]);
     }
 }

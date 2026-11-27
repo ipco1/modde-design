@@ -83,11 +83,6 @@ impl DesignTree {
         chain
     }
 
-    /// Whether `item` is `ancestor` or inside it at any depth.
-    pub fn is_within(&self, item: Id, ancestor: Id) -> bool {
-        self.chain(item).contains(&ancestor)
-    }
-
     /// Where the item is in `doc.items` at this revision.
     pub fn index_of(&self, item: Id) -> Option<usize> {
         self.index.get(&item).copied()
@@ -117,7 +112,5 @@ mod tests {
         assert_eq!(tree.chain(member), vec![member, group, frame]);
         assert_eq!(tree.roots(), &[frame, outside]);
         assert_eq!(tree.children(frame), &[group]);
-        assert!(tree.is_within(member, frame));
-        assert!(!tree.is_within(outside, frame));
     }
 }
