@@ -86,6 +86,7 @@ fn export_svg_returns_the_frame_as_svg_and_changes_nothing() {
     let (space, frame, _) = design_space_with_a_frame(&mut session);
     let note = session.create(space, json!({ "Note": { "text": "hi" } }));
     let before = workspace(&session);
+    let item_count = session.item_count(space);
     let exported = session.ok("export_svg", json!({ "board": space, "items": [frame, note] }));
     let svg = exported["svg"].as_str().unwrap();
     assert!(svg.starts_with("<svg"), "{svg}");
@@ -93,5 +94,6 @@ fn export_svg_returns_the_frame_as_svg_and_changes_nothing() {
     assert_eq!(exported["skipped"][0]["item"], Value::from(note));
     assert!(fc_core::svg::sanitize(svg.as_bytes()).is_ok());
     assert_eq!(workspace(&session).boards, before.boards);
+    assert_eq!(session.item_count(space), item_count);
     session.fail("export_svg", json!({ "board": space, "items": [] }));
 }

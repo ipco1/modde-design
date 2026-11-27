@@ -102,7 +102,8 @@ pub fn create_line(app: &mut FrankApp, start: V2, end: V2) {
         return;
     }
     let corner = |p: V2| PathPoint { p, handle: V2::ZERO };
-    let create = PathCreate { board: app.current, points: vec![corner(start), corner(end)], closed: false, name: Some("Line".into()) };
+    let points = vec![corner(start), corner(end)];
+    let create = PathCreate { board: app.current, points, closed: false, name: Some("Line".into()) };
     let Ok(outcome) = app.dispatch(Command::PathCreate(create)) else { return };
     let Some(&line) = outcome.items.first() else { return };
     let style = ItemStyle {

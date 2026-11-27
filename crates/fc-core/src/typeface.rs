@@ -35,7 +35,7 @@ fn default_weight() -> u16 {
 
 /// Checks a weight from outside: 100–900 in steps of 100, as CSS names them.
 pub fn check_weight(weight: u16) -> Result<u16, CommandError> {
-    if (MIN_WEIGHT..=MAX_WEIGHT).contains(&weight) && weight % 100 == 0 {
+    if (MIN_WEIGHT..=MAX_WEIGHT).contains(&weight) && weight.is_multiple_of(100) {
         return Ok(weight);
     }
     Err(CommandError(format!("font weight must be 100, 200, … 900, not {weight}")))

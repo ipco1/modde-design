@@ -55,17 +55,24 @@ pub struct CardText<'a> {
 pub struct RichContext {
     pub project_colors: Arc<[ProjectColor]>,
     pub shows_hashtags: bool,
+    /// Text colours as stored, in either theme (a design space, see `CardView::has_literal_colors`).
+    pub has_literal_colors: bool,
 }
 
 impl RichContext {
     /// The context for cards of `project`. The colour list is shared through egui's memory, so building this per
     /// card costs a comparison, not an allocation.
     pub fn new(ctx: &egui::Context, project: &ProjectInfo) -> Self {
-        RichContext { project_colors: shared_project_colors(ctx, &project.colors), shows_hashtags: project.uses_hashtags }
+        RichContext {
+            project_colors: shared_project_colors(ctx, &project.colors),
+            shows_hashtags: project.uses_hashtags,
+            has_literal_colors: false,
+        }
     }
 
     pub fn for_board(ctx: &egui::Context, ws: &Workspace, board: BoardId) -> Self {
-        RichContext::new(ctx, ws.project_info(board))
+        let has_literal_colors = crate::design::is_design_space(ws, board);
+        RichContext { has_literal_colors, ..RichContext::new(ctx, ws.project_info(board)) }
     }
 }
 
@@ -83,7 +90,8 @@ pub struct TextStyle {
 /// background, and any other colour is moved toward black or white when it would be unreadable on it, so a dark
 /// note colour never hides its text (`paint::ink`).
 pub fn look(context: &RichContext, style: &TextStyle) -> RichLook {
-    let readable_text = paint::ink(style.text_color, style.background);
+    let readable_text =
+        if context.has_literal_colors { style.text_color } else { paint::ink(style.text_color, style.background) };
     RichLook {
         font_size: style.font_size,
         body_weight: style.weight,

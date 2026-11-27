@@ -154,7 +154,8 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     breadcrumb::show(app, &mut left, breadcrumb_width);
     if back_width > 0.0 {
         left.add_space(GROUP_GAP);
-        let back = widgets::button(&mut left, ButtonKind::Ghost, ButtonSize::Small, Some(Icon::ArrowLeft), "Back to Draft");
+        let back_icon = Some(Icon::ArrowLeft);
+        let back = widgets::button(&mut left, ButtonKind::Ghost, ButtonSize::Small, back_icon, "Back to Draft");
         if back.tooltip("Open the board this design space lives on").clicked() {
             actions.push(Action::BackToDraft);
         }

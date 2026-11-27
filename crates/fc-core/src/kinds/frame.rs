@@ -241,7 +241,7 @@ mod tests {
         let board = workspace.add_project("Design");
         let rect = create(&mut workspace, board, ItemKind::Rect { radius: 0.0 }, v2(0.0, 0.0), v2(40.0, 40.0));
         create(&mut workspace, board, ItemKind::Frame(Frame::default()), v2(0.0, 0.0), v2(400.0, 300.0));
-        assert!(parents(&workspace.board(board).unwrap().doc).get(&rect).is_none());
+        assert!(!parents(&workspace.board(board).unwrap().doc).contains_key(&rect));
     }
 
     #[test]

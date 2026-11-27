@@ -15,6 +15,7 @@ use super::{header, hint, section, wide_button};
 use crate::app::FrankApp;
 use crate::canvas::{self, arrange_menu::{ALIGN_CHOICES, Targets}};
 use crate::design;
+use crate::theme;
 use crate::tool::Tool;
 use crate::widgets::{self, IconButtonSize};
 use eframe::egui;
@@ -116,7 +117,9 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
             }
         });
     }
-    section(ui, "Stroke", |ui| stroke_rows(ui, &item, board, &mut commands));
+    if !matches!(item.kind, ItemKind::Text { .. }) {
+        section(ui, "Stroke", |ui| stroke_rows(ui, &item, board, &mut commands));
+    }
     if let ItemKind::Text { font_size, .. } = item.kind {
         section(ui, "Text", |ui| text_rows(ui, &item, font_size, board, &mut commands));
     }
@@ -157,7 +160,8 @@ fn position_rows(
             for align in &ALIGN_CHOICES {
                 if widgets::icon_button(ui, align.icon, IconButtonSize::Small, false, align.label).clicked() {
                     let pos = aligned_center(item.transform.pos, size, frame, align.value);
-                    commands.push(Command::ItemTransform(ItemTransform { pos: Some(pos), ..transform(board, item.id) }));
+                    let aligned = ItemTransform { pos: Some(pos), ..transform(board, item.id) };
+                    commands.push(Command::ItemTransform(aligned));
                 }
             }
         });
@@ -348,7 +352,8 @@ fn number(
 }
 
 fn labelled(ui: &mut egui::Ui, label: &str, field: egui::DragValue<'_>) -> egui::Response {
-    ui.label(egui::RichText::new(label).font(crate::theme::regular(crate::theme::UI_SM)).color(crate::theme::text_secondary()));
+    let text = egui::RichText::new(label).font(theme::regular(theme::UI_SM));
+    ui.label(text.color(theme::text_secondary()));
     widgets::drag_value(ui, field, HALF_FIELD_WIDTH)
 }
 

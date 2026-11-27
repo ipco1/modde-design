@@ -163,7 +163,7 @@ fn row_ui(app: &FrankApp, ui: &mut Ui, row: Row, actions: &mut Vec<Action>) -> O
     let inner = rect.shrink2(vec2(PANEL_PADDING, 0.0));
     let is_selected = app.sel.items.contains(&row.id);
     let is_hovered = response.hovered();
-    let fill = if is_selected { theme::accent_subtle() } else if is_hovered { theme::bg_hover() } else { egui::Color32::TRANSPARENT };
+    let fill = row_fill(is_selected, is_hovered);
     ui.painter().rect_filled(inner, theme::RADIUS_MD, fill);
     let text_color = if item.is_hidden { theme::text_tertiary() } else { theme::text_primary() };
     let mut x = inner.left() + ROW_INSET + INDENT * row.depth as f32;
@@ -179,7 +179,8 @@ fn row_ui(app: &FrankApp, ui: &mut Ui, row: Row, actions: &mut Vec<Action>) -> O
         }
     }
     x += CARET_WIDTH;
-    let icon_rect = Rect::from_center_size(pos2(x + theme::ICON_SIZE / 2.0, inner.center().y), egui::Vec2::splat(theme::ICON_SIZE));
+    let icon_center = pos2(x + theme::ICON_SIZE / 2.0, inner.center().y);
+    let icon_rect = Rect::from_center_size(icon_center, egui::Vec2::splat(theme::ICON_SIZE));
     icons::paint(ui.painter(), icon_rect, crate::organise::tray::kind_icon(&item.kind), theme::icon_secondary());
     x = icon_rect.right() + GAP;
     let toggles_left = toggles(ui, inner, item, is_hovered, actions);
@@ -199,6 +200,14 @@ fn row_ui(app: &FrankApp, ui: &mut Ui, row: Row, actions: &mut Vec<Action>) -> O
         actions.push(Action::StartDrag(row.id));
     }
     Some(rect)
+}
+
+/// `accent/subtle` for a selected layer, `bg/hover` under the pointer.
+fn row_fill(is_selected: bool, is_hovered: bool) -> egui::Color32 {
+    if is_selected {
+        return theme::accent_subtle();
+    }
+    if is_hovered { theme::bg_hover() } else { egui::Color32::TRANSPARENT }
 }
 
 /// The eye and the lock at the row's right end, shown on hover or while they are on. Returns where they start.
@@ -224,7 +233,15 @@ fn toggles(ui: &mut Ui, inner: Rect, item: &fc_core::Item, is_hovered: bool, act
 }
 
 /// The layer's name, or the rename field while it is being renamed (Enter or a click away keeps it, Esc drops it).
-fn name(app: &FrankApp, ui: &mut Ui, rect: Rect, id: Id, current: &str, color: egui::Color32, actions: &mut Vec<Action>) {
+fn name(
+    app: &FrankApp,
+    ui: &mut Ui,
+    rect: Rect,
+    id: Id,
+    current: &str,
+    color: egui::Color32,
+    actions: &mut Vec<Action>,
+) {
     if let Some((renaming, text)) = &app.design_ui.layers.renaming
         && *renaming == id
     {

@@ -57,7 +57,8 @@ fn heading(ui: &mut Ui, width: f32) {
     icons::paint(ui.painter(), icon_rect, Icon::Hash, theme::icon_secondary());
     ui.add_space(TITLE_GAP);
     ui.vertical_centered(|ui| {
-        ui.label(egui::RichText::new("Start designing").font(theme::semibold(theme::UI_LG)).color(theme::text_primary()));
+        let title = egui::RichText::new("Start designing").font(theme::semibold(theme::UI_LG));
+        ui.label(title.color(theme::text_primary()));
         ui.add_space(TEXT_GAP);
         let text = "Pick a frame size, or press F and draw one on the canvas.";
         ui.label(egui::RichText::new(text).font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));

@@ -45,6 +45,7 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
     };
     let near_view = if is_index_fresh { Some(near_view_mask(app, rect)) } else { None };
     let marks = StoryMarks { current: story_current, start: story_start };
+    let has_literal_colors = crate::design::is_design_board(app);
     let frames = app.design_ui.frames.refresh(&app.doc, app.current, app.doc_revision);
     let clip_painters = frame_clip_painters(&app.doc, frames, &cam, painter, rect, time);
     let mut paint = CardPaint {
@@ -82,7 +83,7 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
         paint.painter = clip.unwrap_or(painter);
         let geo = Geo::new(&cam, rect, &transform);
         let field = editing.filter(|(id, _)| *id == item.id).map(|(_, field)| field);
-        let view = CardView { item, transform: &transform, geo: &geo, editing: field };
+        let view = CardView { item, transform: &transform, geo: &geo, editing: field, has_literal_colors };
         let card = cards::card(&item.kind);
         if let Some(size) = card.paint(&mut paint, &view) {
             resizes.push((item.id, size));

@@ -13,6 +13,8 @@
 //!
 //! The function only reads: assets come through `read_asset`, so this file stays free of file access (the app and
 //! `fc-mcp` read `assets/` themselves).
+//!
+//! Writing into a `String` can't fail, so the `fmt::Result` of each `write!` is dropped with `let _`.
 
 use crate::command::CommandError;
 use crate::kinds::frame;
@@ -93,7 +95,10 @@ pub fn export(
     let mut svg = String::new();
     let _ = write!(
         svg,
-        r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="{}" height="{}" viewBox="{} {} {} {}">"#,
+        concat!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink""#,
+            r#" width="{}" height="{}" viewBox="{} {} {} {}">"#
+        ),
         num(size.x),
         num(size.y),
         num(bounds.min.x),
@@ -124,7 +129,8 @@ fn nothing_drawable(skipped: &[SkippedItem]) -> String {
 /// The picked items plus everything inside the picked frames.
 fn with_frame_contents(doc: &Document, parents: &HashMap<Id, Id>, items: &[Id]) -> HashSet<Id> {
     let mut chosen: HashSet<Id> = items.iter().copied().collect();
-    let frames: Vec<Id> = doc.items.iter().filter(|item| chosen.contains(&item.id) && frame::is_frame(&item.kind)).map(|item| item.id).collect();
+    let is_chosen_frame = |item: &&Item| chosen.contains(&item.id) && frame::is_frame(&item.kind);
+    let frames: Vec<Id> = doc.items.iter().filter(is_chosen_frame).map(|item| item.id).collect();
     for item in &doc.items {
         if frames.iter().any(|frame| frame::is_inside(parents, item.id, *frame)) {
             chosen.insert(item.id);
@@ -240,10 +246,12 @@ impl<'a> Shape<'a> {
             Body::Rect { radius } => {
                 let radius = radius.min(half.x).min(half.y).max(0.0);
                 let corner = if radius > 0.0 { format!(r#" rx="{}""#, num(radius)) } else { String::new() };
-                let _ = write!(out, r#"<rect{} width="{}" height="{}"{corner}{paint}/>"#, box_origin(half), num(size.x), num(size.y));
+                let (origin, width, height) = (box_origin(half), num(size.x), num(size.y));
+                let _ = write!(out, r#"<rect{origin} width="{width}" height="{height}"{corner}{paint}/>"#);
             }
             Body::Frame { .. } => {
-                let _ = write!(out, r#"<rect{} width="{}" height="{}"{paint}/>"#, box_origin(half), num(size.x), num(size.y));
+                let (origin, width, height) = (box_origin(half), num(size.x), num(size.y));
+                let _ = write!(out, r#"<rect{origin} width="{width}" height="{height}"{paint}/>"#);
             }
             Body::Ellipse => {
                 let _ = write!(out, r#"<ellipse cx="0" cy="0" rx="{}" ry="{}"{paint}/>"#, num(half.x), num(half.y));
@@ -263,7 +271,8 @@ impl<'a> Shape<'a> {
                 );
             }
             Body::Svg { view_box, content } => {
-                let view_box = view_box.as_ref().map(|view_box| format!(r#" viewBox="{}""#, escape(view_box))).unwrap_or_default();
+                let view_box = view_box.as_ref().map(|view_box| format!(r#" viewBox="{}""#, escape(view_box)));
+                let view_box = view_box.unwrap_or_default();
                 let _ = write!(
                     out,
                     r#"<svg{} width="{}" height="{}"{view_box} preserveAspectRatio="none">{content}</svg>"#,
@@ -412,10 +421,15 @@ impl<'s, 'a> Tree<'s, 'a> {
             let size = shape.item.transform.size;
             let _ = write!(
                 out,
-                r#"<clipPath id="fc-clip-{id}"><rect{transform}{} width="{}" height="{}"/></clipPath><g clip-path="url(#fc-clip-{id})">"#,
+                concat!(
+                    r#"<clipPath id="fc-clip-{id}"><rect{transform}{} width="{}" height="{}"/></clipPath>"#,
+                    r#"<g clip-path="url(#fc-clip-{id})">"#
+                ),
                 box_origin(half),
                 num(size.x),
                 num(size.y),
+                id = id,
+                transform = transform,
             );
         } else {
             out.push_str("<g>");
@@ -615,7 +629,11 @@ mod tests {
         let mut doc = board();
         let kind = ItemKind::Media { asset: "logo.svg".into(), media: MediaKind::Image };
         let image = add(&mut doc, kind, v2(0.0, 0.0), v2(40.0, 40.0));
-        let file = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="5"/></svg>"#;
+        let file = concat!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">"#,
+            r#"<circle cx="5" cy="5" r="5"/></svg>"#
+        )
+        .as_bytes();
         let read = |_: &str| Some(file.to_vec());
         let export = export(&doc, &[image], &read).unwrap();
         assert!(export.svg.contains(r#"viewBox="0 0 10 10" preserveAspectRatio="none"><circle"#), "{}", export.svg);

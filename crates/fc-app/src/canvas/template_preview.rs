@@ -57,7 +57,7 @@ pub fn paint(app: &mut FrankApp, painter: &Painter, rect: Rect) {
         if !geo.full().intersects(rect) {
             continue;
         }
-        let view = CardView { item, transform: &transform, geo: &geo, editing: None };
+        let view = CardView { item, transform: &transform, geo: &geo, editing: None, has_literal_colors: false };
         // The size a card asks for is the applied card's business; the preview draws it as it is.
         let _ = cards::card(&item.kind).paint(&mut paint, &view);
     }
