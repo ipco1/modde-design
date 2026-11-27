@@ -91,7 +91,7 @@ pub const TOOLS: &[ToolInfo] = &[
     },
     ToolInfo {
         tool: Tool::Draw,
-        icon: Icon::Scribble,
+        icon: Icon::ScribbleLoop,
         name: "Draw",
         key: Key::D,
         hint: "Draw freehand; Shift draws a straight line. Save or Esc keeps the drawing, Discard drops it.",

@@ -554,7 +554,6 @@ mod tests {
     #[test]
     fn view_set_switches_the_theme_and_the_status_reports_it() {
         use fc_core::remote::ThemeMode;
-        let _mode = crate::theme::lock_mode_for_test();
         let dir = temp_project("theme");
         let ctx = egui::Context::default();
         let mut app = FrankApp::new(Some(dir.clone()));

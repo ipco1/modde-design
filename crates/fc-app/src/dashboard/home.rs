@@ -23,6 +23,7 @@ const CONTROL_GAP: f32 = 8.0;
 
 /// Draws Home into the window's `ui` and returns what the user asked for.
 pub(super) fn show(app: &mut FrankApp, ui: &mut Ui) -> Vec<Action> {
+    listing::refresh(app);
     let mut actions = Vec::new();
     let window = ui.max_rect();
     ui.painter().rect_filled(window, 0.0, theme::bg_canvas());

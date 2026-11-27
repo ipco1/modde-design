@@ -3,7 +3,7 @@
 //! for its thumbnail, and rebuilt only when the user's own templates change.
 
 use fc_core::{Document, Workspace};
-use fc_core::ids::TemplateId;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use fc_core::templates::query::{TemplateListArgs, TemplateSummary, list};
 use fc_core::templates::{SystemTemplate, TemplateRef, content_of, place::root_preview};
 
@@ -22,8 +22,9 @@ pub(super) struct ShelfEntry {
 #[derive(Default)]
 pub(super) struct TemplateShelf {
     entries: Vec<ShelfEntry>,
-    /// The user's templates (id and name) the entries were built for; `None` before the first build.
-    built_for: Option<Vec<(TemplateId, String)>>,
+    /// A fingerprint of the user's templates the entries were built for ([`user_templates_key`]); `None` before
+    /// the first build.
+    built_for: Option<u64>,
 }
 
 impl TemplateShelf {
@@ -46,9 +47,8 @@ impl TemplateShelf {
     }
 
     fn refresh(&mut self, ws: &Workspace) {
-        let user_templates: Vec<(TemplateId, String)> =
-            ws.templates.templates.iter().map(|found| (found.id, found.name.clone())).collect();
-        if self.built_for.as_ref() == Some(&user_templates) {
+        let user_templates = user_templates_key(ws);
+        if self.built_for == Some(user_templates) {
             return;
         }
         self.entries = list(ws, &TemplateListArgs::default())
@@ -61,4 +61,14 @@ impl TemplateShelf {
             .collect();
         self.built_for = Some(user_templates);
     }
+}
+
+/// A fingerprint of what the shelf shows of the user's templates: id, name, description and category. Hashing them
+/// each frame costs no allocation; their content (the boards) changes only with a new id.
+fn user_templates_key(ws: &Workspace) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    for template in &ws.templates.templates {
+        (template.id, &template.name, &template.description, template.category).hash(&mut hasher);
+    }
+    hasher.finish()
 }

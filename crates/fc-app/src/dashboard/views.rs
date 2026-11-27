@@ -52,8 +52,8 @@ pub(super) fn show(
     now_ms: u64,
     actions: &mut Vec<Action>,
 ) {
-    let recent = listing::recent_projects(app);
-    let targets: Vec<MenuTarget> = projects.iter().map(|project| MenuTarget::of(app, project.id, &recent)).collect();
+    let recent = listing::recent(app);
+    let targets: Vec<MenuTarget> = projects.iter().map(|project| MenuTarget::of(app, project.id, recent)).collect();
     let view = View { ws: &app.ws, current: app.current, doc: &app.doc };
     let mut paint = CardPaint { media: &mut app.media, view, now_ms };
     match app.dashboard_ui.view {
@@ -227,7 +227,7 @@ fn list_row(
             &mut child,
             Icon::DotsThree,
             IconButtonSize::Small,
-            is_menu_open,
+            false,
             "Project menu",
         );
         menu::dots_menu(&dots, popup_id, target, actions);

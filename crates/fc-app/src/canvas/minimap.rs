@@ -9,10 +9,10 @@
 use super::camera::visible_world;
 use super::index::{expand, union};
 use crate::app::FrankApp;
-use crate::theme;
+use crate::theme::{self, ThemeMode};
 use crate::tool::Tool;
 use eframe::egui::{self, Color32, Mesh, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2, vec2};
-use fc_core::{Aabb, Id, V2, v2};
+use fc_core::{Aabb, Id, Item, Rgba, V2, WALL_DEFAULT_FILL, v2};
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -28,10 +28,24 @@ const MIN_CANVAS: Vec2 = vec2(640.0, 480.0);
 const MIN_BOX_SIDE: f32 = 1.5;
 /// Share of the extent added around the board, so edge items don't touch the frame.
 const EXTENT_MARGIN: f32 = 0.05;
-/// Item boxes: a quiet grey (not text, so the contrast rule doesn't apply).
-fn box_color() -> Color32 {
-    theme::border_strong()
+/// A card's box on the map: its own colour when the user gave it one (a butter note, a green wall), as the pen's
+/// minimap; a quiet grey for white cards, pictures and the default wall (not text, so the contrast rule doesn't
+/// apply). The grey is a step darker than the map in light and only a step lighter in dark, so it doesn't outshine
+/// the coloured cards there.
+fn box_color(item: &Item) -> Color32 {
+    let fill = item.style.fill;
+    let is_plain = fill.0[3] == 0 || fill == PLAIN_CARD_FILL || fill == WALL_DEFAULT_FILL;
+    if !is_plain {
+        return theme::color(theme::content_surface(fill), 1.0);
+    }
+    match theme::mode() {
+        ThemeMode::Light => theme::border_strong(),
+        ThemeMode::Dark => theme::border(),
+    }
 }
+
+/// The fill of a card nobody coloured (`ItemKind::default_style`): white.
+const PLAIN_CARD_FILL: Rgba = Rgba::rgb(255, 255, 255);
 
 #[derive(Default)]
 pub struct MinimapState {
@@ -45,6 +59,8 @@ pub struct MinimapState {
 #[derive(Clone, Copy, PartialEq)]
 struct BoxesKey {
     index_generation: u64,
+    /// The boxes take the theme's colours.
+    mode: ThemeMode,
     frame: Rect,
     extent_min: V2,
     extent_max: V2,
@@ -67,6 +83,7 @@ pub fn show(app: &mut FrankApp, ui: &egui::Ui, canvas: Rect) {
     let map = MapTransform::new(frame.shrink(PADDING), extent);
     let key = BoxesKey {
         index_generation: app.canvas.view.index.generation(),
+        mode: theme::mode(),
         frame,
         extent_min: extent.min,
         extent_max: extent.max,
@@ -140,8 +157,8 @@ fn item_boxes(app: &FrankApp, map: &MapTransform) -> Mesh {
     let bounds = index.item_bounds();
     let mut boxes = Mesh::default();
     for item_index in index.draw_order() {
-        if let Some(item_bounds) = bounds.get(*item_index) {
-            boxes.add_colored_rect(map.box_rect(*item_bounds), box_color());
+        if let (Some(item_bounds), Some(item)) = (bounds.get(*item_index), app.doc.items.get(*item_index)) {
+            boxes.add_colored_rect(map.box_rect(*item_bounds), box_color(item));
         }
     }
     boxes

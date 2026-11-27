@@ -1,7 +1,7 @@
 //! What Home lists: the projects of the open section (Recent: the ones opened lately; All projects: every one),
 //! through the status filter, in the chosen order. The list is `project_dashboard::project_list` (the MCP tool
-//! `project_list` returns the same) plus the board and card counts read through [`View`], and it is cached until
-//! the model, the recents or the filter change, so an idle Home costs no work over the workspace.
+//! `project_list` returns the same), cached until the model, the recents or the filter change, so an idle Home
+//! costs no work over the workspace. The recently opened projects are cached the same way ([`refresh`]).
 
 use super::{DashboardState, HomeSection};
 use crate::app::FrankApp;
@@ -16,6 +16,9 @@ use fc_core::project_info::ProjectStatus;
 pub(super) struct ListingCache {
     key: Option<ListingKey>,
     projects: Vec<ProjectSummary>,
+    /// [`recent_projects`] and what it was built from (the model's revision and the recents).
+    recent_key: Option<(u64, (Option<u64>, usize))>,
+    recent: Vec<(BoardId, u64)>,
 }
 
 /// Everything the list depends on.
@@ -29,6 +32,29 @@ struct ListingKey {
     sorts_by_column: bool,
     /// The newest recent entry and how many there are: a project opened or removed from recents changes them.
     recent: (Option<u64>, usize),
+}
+
+/// Brings the cached recent projects up to date. Home calls it once per frame before drawing; [`recent`] reads them.
+pub(super) fn refresh(app: &mut FrankApp) {
+    let key = (app.doc_revision, recents_key(app));
+    if app.dashboard_ui.listing.recent_key == Some(key) {
+        return;
+    }
+    let recent = recent_projects(app);
+    let cache = &mut app.dashboard_ui.listing;
+    cache.recent = recent;
+    cache.recent_key = Some(key);
+}
+
+/// The projects the user opened lately, newest first, as of the last [`refresh`].
+pub(super) fn recent(app: &FrankApp) -> &[(BoardId, u64)] {
+    &app.dashboard_ui.listing.recent
+}
+
+/// The newest recent entry and how many there are: a project opened or removed from recents changes them.
+fn recents_key(app: &FrankApp) -> (Option<u64>, usize) {
+    let recent = resume::recent(app);
+    (recent.first().map(|entry| entry.at_ms), recent.len())
 }
 
 /// The projects Home shows in its open section, up to date, taken out of the cache so the caller can draw them
@@ -51,7 +77,6 @@ pub(super) fn put_back(app: &mut FrankApp, projects: Vec<ProjectSummary>) {
 
 fn key_of(app: &FrankApp) -> ListingKey {
     let state = &app.dashboard_ui;
-    let recent = resume::recent(app);
     ListingKey {
         revision: app.doc_revision,
         section: state.section,
@@ -59,7 +84,7 @@ fn key_of(app: &FrankApp) -> ListingKey {
         sort: state.sort,
         is_descending: state.is_descending,
         sorts_by_column: state.sorts_by_column,
-        recent: (recent.first().map(|entry| entry.at_ms), recent.len()),
+        recent: recents_key(app),
     }
 }
 

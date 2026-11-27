@@ -310,14 +310,13 @@ fn create_project(app: &mut FrankApp, fields: dialog::Fields) -> Option<BoardId>
     Some(project)
 }
 
-/// The colour of a status's dot. Colour means state here: grey for not started, blue for moving, green for done.
-// ponytail: the status colours are mine (grey, grey, accent blue, green); the pen's dots (grey, blue, orange,
-// green) would need a second accent.
+/// The colour of a status's dot, as the pen's (H-02): grey backlog, blue to do, orange in progress, green done.
+/// Colour means state here, so the state tokens are not a second accent.
 pub(crate) fn status_color(status: ProjectStatus) -> Color32 {
     match status {
         ProjectStatus::Backlog => theme::text_secondary(),
-        ProjectStatus::Todo => theme::text_secondary(),
-        ProjectStatus::InProgress => theme::accent(),
+        ProjectStatus::Todo => theme::accent(),
+        ProjectStatus::InProgress => theme::warning(),
         ProjectStatus::Completed => theme::success(),
     }
 }

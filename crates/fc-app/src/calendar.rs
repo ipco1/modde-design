@@ -22,7 +22,7 @@ const MONTH_NAMES: [&str; 12] = [
 ];
 const HEADER_HEIGHT: f32 = 32.0;
 /// The month or week name in the header.
-const HEADER_TITLE_SIZE: f32 = 16.0;
+const HEADER_TITLE_SIZE: f32 = theme::UI_LG;
 const WEEKDAY_ROW_HEIGHT: f32 = 24.0;
 const CELL_GAP: f32 = 4.0;
 const CELL_PAD: f32 = 6.0;

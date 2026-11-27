@@ -414,7 +414,8 @@ fn layout_button(ui: &mut egui::Ui, state: &mut PageEditorState) {
 /// Shows or hides the Outline, Notes and Analysis tabs beside the text.
 fn side_panel_button(ui: &mut egui::Ui, state: &mut PageEditorState) {
     let hint = if state.is_side_hidden { "Show outline, notes and analysis" } else { "Hide the side panel" };
-    let button = widgets::icon_button(ui, Icon::SidebarSimple, IconButtonSize::Small, !state.is_side_hidden, hint);
+    // A panel toggle isn't drawn active (pen D-02): the open panel says so.
+    let button = widgets::icon_button(ui, Icon::SidebarSimple, IconButtonSize::Small, false, hint);
     if button.clicked() {
         state.is_side_hidden = !state.is_side_hidden;
     }

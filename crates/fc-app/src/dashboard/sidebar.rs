@@ -68,7 +68,7 @@ fn sections(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
         is_selected,
         is_enabled: true,
     };
-    let recent_count = listing::recent_projects(app).len();
+    let recent_count = listing::recent(app).len();
     let recent = section_row(Icon::Clock, "Recent", recent_count, section == HomeSection::Recent);
     if row(ui, &recent, None).clicked() {
         actions.push(Action::ShowSection(HomeSection::Recent));

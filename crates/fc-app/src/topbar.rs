@@ -210,8 +210,8 @@ fn left_group(app: &mut FrankApp, ui: &mut Ui, is_compact: bool, actions: &mut V
     logo_menu(app, ui, actions);
     ui.add_space(GROUP_GAP);
     let projects_tooltip = if app.show_projects { "Hide the projects panel" } else { "Show the projects panel" };
-    let is_open = app.show_projects;
-    let toggle = widgets::icon_button(ui, Icon::SidebarSimple, IconButtonSize::Large, is_open, projects_tooltip);
+    // Not drawn active while the panel is open (pen D-02): the open panel says so.
+    let toggle = widgets::icon_button(ui, Icon::SidebarSimple, IconButtonSize::Large, false, projects_tooltip);
     if toggle.clicked() {
         actions.push(Action::ToggleProjects);
     }
@@ -298,7 +298,7 @@ fn mode_switcher(ui: &mut Ui, active: Mode, is_compact: bool) {
 
 fn right_group(app: &mut FrankApp, ui: &mut Ui, is_compact: bool, actions: &mut Vec<Action>) {
     let inspector_tooltip = if app.show_inspector { "Hide the properties panel" } else { "Show the properties panel" };
-    if sidebar_right_button(ui, app.show_inspector, inspector_tooltip).clicked() {
+    if sidebar_right_button(ui, inspector_tooltip).clicked() {
         actions.push(Action::ToggleInspector);
     }
     ui.add_space(GROUP_GAP);
@@ -325,12 +325,12 @@ fn right_group(app: &mut FrankApp, ui: &mut Ui, is_compact: bool, actions: &mut 
 /// The right-panel toggle, the kit's `IconButton/32` with the mirrored sidebar icon.
 // ponytail: copies `widgets::icon_button`'s look because that takes an `Icon`; ask the kit for an icon button that
 // takes an SVG (or a mirrored flag) and use it here.
-fn sidebar_right_button(ui: &mut Ui, is_active: bool, tooltip: &str) -> Response {
+fn sidebar_right_button(ui: &mut Ui, tooltip: &str) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(theme::TOOL_BUTTON_SIZE), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), is_active, tooltip));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), tooltip));
     if ui.is_rect_visible(rect) {
         let palette = theme::palette();
-        let fill = if is_active || response.is_pointer_button_down_on() {
+        let fill = if response.is_pointer_button_down_on() {
             palette.bg_pressed
         } else if response.hovered() {
             palette.bg_hover

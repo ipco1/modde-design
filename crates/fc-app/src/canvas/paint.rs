@@ -368,7 +368,6 @@ mod tests {
 
     /// Runs `check` with the app in `mode`, then puts light mode back.
     fn in_mode(mode: ThemeMode, check: impl FnOnce()) {
-        let _lock = theme::lock_mode_for_test();
         let ctx = egui::Context::default();
         theme::set_mode(&ctx, mode);
         check();

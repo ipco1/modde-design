@@ -194,7 +194,6 @@ mod tests {
 
     #[test]
     fn toggling_the_theme_flips_it_and_flips_it_back() {
-        let _mode = theme::lock_mode_for_test();
         let ctx = egui::Context::default();
         theme::set_mode(&ctx, ThemeMode::Light);
         toggle_theme(&ctx);
@@ -205,7 +204,6 @@ mod tests {
 
     #[test]
     fn setting_the_theme_already_shown_changes_nothing() {
-        let _mode = theme::lock_mode_for_test();
         let ctx = egui::Context::default();
         theme::set_mode(&ctx, ThemeMode::Dark);
         set_theme(&ctx, ThemeMode::Dark);

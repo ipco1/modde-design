@@ -188,6 +188,8 @@ pub enum Icon {
     ArrowBendUpRight,
     // fix-chrome
     ArrowUp,
+    ChatCenteredText,
+    ScribbleLoop,
 }
 
 macro_rules! icon_table {
@@ -380,6 +382,8 @@ icon_table! {
     ArrowBendUpRight => "arrow-bend-up-right",
     // fix-chrome
     ArrowUp => "arrow-up",
+    ChatCenteredText => "chat-centered-text",
+    ScribbleLoop => "scribble-loop",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).
@@ -526,8 +530,9 @@ fn icon_button_side(size: f32) -> f32 {
 }
 
 /// Icon-only button in the kit's look (`IconButton`): a 24 or 32 px square (from the icon size, see
-/// [`icon_button_side`]), `radius/sm`, `bg/hover` on hover, `bg/pressed` while pressed or `selected`, the icon in
-/// `icon/default` (`icon/disabled` when the `Ui` is disabled). Add `.tooltip(..)` (`widgets::TooltipExt`) at the
+/// [`icon_button_side`]), `radius/sm`, `bg/hover` on hover, `bg/pressed` while pressed, the accent with a white icon
+/// while `selected` (`IconButton/active`), else the icon in `icon/default` (`icon/disabled` when the `Ui` is
+/// disabled). Add `.tooltip(..)` (`widgets::TooltipExt`) at the
 /// call site; `widgets::icon_button` takes the tooltip itself.
 pub fn icon_button(ui: &mut Ui, icon: Icon, size: f32, selected: bool) -> Response {
     let hit = Vec2::splat(icon_button_side(size));
@@ -541,7 +546,9 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, size: f32, selected: bool) -> Respon
         let is_pressed = resp.is_pointer_button_down_on();
         let fill = if !is_enabled {
             Color32::TRANSPARENT
-        } else if selected || is_pressed {
+        } else if selected {
+            palette.accent
+        } else if is_pressed {
             palette.bg_pressed
         } else if resp.hovered() {
             palette.bg_hover
@@ -554,7 +561,11 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, size: f32, selected: bool) -> Respon
             let ring_rect = rect.expand(theme::FOCUS_RING_OFFSET);
             painter.rect_stroke(ring_rect, f32::from(theme::RADIUS_SM), ring, StrokeKind::Outside);
         }
-        let color = if is_enabled { palette.icon_default } else { palette.icon_disabled };
+        let color = match (is_enabled, selected) {
+            (false, _) => palette.icon_disabled,
+            (true, true) => palette.icon_on_accent,
+            (true, false) => palette.icon_default,
+        };
         paint(painter, Rect::from_center_size(rect.center(), Vec2::splat(size)), icon, color);
     }
     resp

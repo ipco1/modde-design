@@ -35,7 +35,7 @@ use std::ops::ControlFlow;
 use std::sync::Arc;
 
 /// Context menu entries that add this kind at the clicked point.
-pub const ADD: &[AddEntry] = &[AddEntry { label: "New comment", icon: Icon::ChatCircle, add: add_comment }];
+pub const ADD: &[AddEntry] = &[AddEntry { label: "New comment", icon: Icon::ChatCenteredText, add: add_comment }];
 
 /// Size of a new comment card (world units); the height then follows the messages.
 const COMMENT_SIZE: V2 = V2 { x: 280.0, y: 120.0 };

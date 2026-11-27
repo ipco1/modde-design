@@ -42,7 +42,7 @@ pub use chips::{due_label, initial, person_fill};
 pub use details::{parse_due, parse_time};
 
 /// Context menu entries that add this kind at the clicked point.
-pub const ADD: &[AddEntry] = &[AddEntry { label: "New to-do list", icon: Icon::ListChecks, add: add_list }];
+pub const ADD: &[AddEntry] = &[AddEntry { label: "New to-do list", icon: Icon::CheckSquare, add: add_list }];
 
 // ponytail: the title size and the copy below are my call (v3 has no to-do card); review with the design pass.
 /// Title text size (world units).
@@ -175,8 +175,18 @@ fn paint_title(paint: &CardPaint<'_>, view: &CardView<'_>, list: &TodoList, is_a
         return;
     }
     let trash_room = if has_done { TRASH_SIZE + CHECKBOX_GAP } else { 0.0 };
-    let max_width = width - PAD_X * 2.0 - trash_room;
-    let at = vec2(PAD_X, PAD_Y + TITLE_HEIGHT * 0.5);
+    let title_mid = PAD_Y + TITLE_HEIGHT * 0.5;
+    // "1/4" at the top right, left of the bin (pen `Card/Todo`).
+    let progress_room = if list.tasks.is_empty() {
+        0.0
+    } else {
+        let progress = format!("{}/{}", list.done_count(), list.tasks.len());
+        let line = Line { text: &progress, font: paint.fonts.regular(TASK_FONT), color: theme::text_secondary() };
+        let right = vec2(width - PAD_X - trash_room, title_mid);
+        geo.line_mid(paint.painter, line, right, width / 2.0, Anchor::End) + CHECKBOX_GAP
+    };
+    let max_width = width - PAD_X * 2.0 - trash_room - progress_room;
+    let at = vec2(PAD_X, title_mid);
     // The suggestion scans every task's words, so it is only worked out for the card under the pointer.
     let suggestion = if is_active { list.suggested_title() } else { None };
     let (text, color) = match (list.title.trim().is_empty(), suggestion) {

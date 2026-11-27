@@ -8,7 +8,7 @@ use crate::canvas::editor::{EditTarget, EditorSpec};
 use crate::canvas::paint::{self, Anchor, Geo, Line, WALL_RADIUS, radius};
 use crate::theme;
 use eframe::egui::{self, Color32, Painter, Rect, Shape, Stroke, StrokeKind, Vec2, epaint, vec2};
-use fc_core::{BoardId, Command, Item, ItemKind, Rgba, V2, command, wall};
+use fc_core::{BoardId, Command, Item, ItemKind, Rgba, V2, WALL_DEFAULT_FILL, WALL_DEFAULT_STROKE, command, wall};
 
 /// Where the title starts (world units from the wall's left edge).
 pub const WALL_TITLE_X: f32 = 12.0;
@@ -27,9 +27,6 @@ pub const DROP_SLOT_HEIGHT: f32 = 32.0;
 /// Dash and gap of the drop slot's outline (screen points).
 const DASH: f32 = 4.0;
 const DASH_GAP: f32 = 3.0;
-/// The fill and edge a new wall gets (`ItemKind::default_style`): they mean "the theme's column colours".
-const DEFAULT_FILL: Rgba = Rgba::rgb(247, 247, 248);
-const DEFAULT_STROKE: Rgba = Rgba::rgb(228, 228, 231);
 
 pub fn is_wall_item(item: &Item) -> bool {
     matches!(item.kind, ItemKind::Wall { .. })
@@ -126,8 +123,8 @@ struct WallColors {
 impl WallColors {
     fn of(item: &Item) -> Self {
         let style = &item.style;
-        if style.fill == DEFAULT_FILL {
-            let edge = if style.stroke == DEFAULT_STROKE {
+        if style.fill == WALL_DEFAULT_FILL {
+            let edge = if style.stroke == WALL_DEFAULT_STROKE {
                 theme::border()
             } else {
                 theme::color(paint::surface(style.stroke), 1.0)
@@ -136,7 +133,7 @@ impl WallColors {
             return WallColors { body: theme::bg_wall(), edge, title, meta: theme::text_secondary() };
         }
         let body = paint::surface(style.fill);
-        let edge = if style.stroke == DEFAULT_STROKE {
+        let edge = if style.stroke == WALL_DEFAULT_STROKE {
             theme::border()
         } else {
             theme::color(paint::surface(style.stroke), 1.0)

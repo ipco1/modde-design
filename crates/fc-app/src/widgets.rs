@@ -265,7 +265,8 @@ impl IconButtonSize {
 }
 
 /// Icon-only button (`IconButton`): a 16 px icon in a 24 or 32 px square, `radius/sm`. `is_active` marks a
-/// toggled-on state (a panel that is open): pressed fill, as the top bar's panel toggles in the pen. Always pass a
+/// toggled-on state (filters shown, the grid view picked): the accent with a white icon (`IconButton/active`), as
+/// `icons::icon_button`'s `selected`. A panel toggle isn't active (D-02): the open panel says it. Always pass a
 /// tooltip: icon-only controls need a name. Disabled when the `Ui` is; the tooltip still shows then.
 pub fn icon_button(ui: &mut Ui, icon: Icon, size: IconButtonSize, is_active: bool, tooltip: &str) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size.side()), Sense::click());
@@ -281,15 +282,22 @@ fn paint_icon_button(ui: &Ui, rect: Rect, response: &Response, icon: Icon, is_ac
     let palette = theme::palette();
     let is_enabled = ui.is_enabled();
     let is_pressed = response.is_pointer_button_down_on();
-    let fill = if !is_enabled {
-        Color32::TRANSPARENT
-    } else {
-        pick(is_active || is_pressed, response.hovered(), palette.bg_pressed, palette.bg_hover, Color32::TRANSPARENT)
+    let fill = match (is_enabled, is_active) {
+        (false, _) => Color32::TRANSPARENT,
+        (true, true) => palette.accent,
+        (true, false) => {
+            let is_hovered = response.hovered();
+            pick(is_pressed, is_hovered, palette.bg_pressed, palette.bg_hover, Color32::TRANSPARENT)
+        }
     };
     let painter = ui.painter();
     painter.rect_filled(rect, theme::RADIUS_SM, fill);
     focus_ring(ui, response, rect, theme::RADIUS_SM);
-    let color = if is_enabled { palette.icon_default } else { palette.icon_disabled };
+    let color = match (is_enabled, is_active) {
+        (false, _) => palette.icon_disabled,
+        (true, true) => palette.icon_on_accent,
+        (true, false) => palette.icon_default,
+    };
     icons::paint(painter, Rect::from_center_size(rect.center(), Vec2::splat(theme::ICON_SIZE)), icon, color);
     color
 }
@@ -872,7 +880,6 @@ mod tests {
 
     #[test]
     fn a_dark_secondary_button_shows_on_a_modal() {
-        let _mode = theme::lock_mode_for_test();
         let ctx = egui::Context::default();
         theme::set_mode(&ctx, theme::ThemeMode::Dark);
         let mut fill = None;

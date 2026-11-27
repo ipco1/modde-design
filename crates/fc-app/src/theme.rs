@@ -200,11 +200,32 @@ pub const DARK: Palette = Palette {
     shadow_lg: rgba(0x0000007A),
 };
 
+/// Whether the dark palette is active. One flag for the app's one window; the tests keep one per thread, so a test
+/// that switches the mode never changes the palette another test is reading.
+#[cfg(not(test))]
 static IS_DARK: AtomicBool = AtomicBool::new(false);
+#[cfg(test)]
+thread_local! {
+    static IS_DARK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn is_dark() -> bool {
+    #[cfg(not(test))]
+    return IS_DARK.load(Ordering::Relaxed);
+    #[cfg(test)]
+    return IS_DARK.with(std::cell::Cell::get);
+}
+
+fn store_is_dark(is_dark: bool) {
+    #[cfg(not(test))]
+    IS_DARK.store(is_dark, Ordering::Relaxed);
+    #[cfg(test)]
+    IS_DARK.with(|flag| flag.set(is_dark));
+}
 
 /// The active mode.
 pub fn mode() -> ThemeMode {
-    if IS_DARK.load(Ordering::Relaxed) { ThemeMode::Dark } else { ThemeMode::Light }
+    if is_dark() { ThemeMode::Dark } else { ThemeMode::Light }
 }
 
 /// The palette of the active mode.
@@ -217,15 +238,8 @@ pub fn palette() -> &'static Palette {
 
 /// Switches every token and egui's style to `mode`. Cheap; the next frame paints in the new colours.
 pub fn set_mode(ctx: &egui::Context, mode: ThemeMode) {
-    IS_DARK.store(mode == ThemeMode::Dark, Ordering::Relaxed);
+    store_is_dark(mode == ThemeMode::Dark);
     install_style(ctx);
-}
-
-/// Serializes the tests that switch the global mode, so a parallel test never reads the other palette.
-#[cfg(test)]
-pub fn lock_mode_for_test() -> std::sync::MutexGuard<'static, ()> {
-    static MODE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    MODE_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 macro_rules! tokens {
@@ -692,7 +706,6 @@ mod tests {
 
     #[test]
     fn set_mode_switches_the_tokens() {
-        let _mode = lock_mode_for_test();
         let ctx = egui::Context::default();
         set_mode(&ctx, ThemeMode::Dark);
         assert_eq!(bg_canvas(), DARK.bg_canvas);

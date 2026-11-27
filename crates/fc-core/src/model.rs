@@ -168,6 +168,12 @@ pub enum ItemKind {
     GuideStep(crate::kinds::GuideStep),
 }
 
+/// The fill a new wall gets. The app paints a wall that still has it in the theme's column colours, so it reads in
+/// light and dark; a fill the user picked is painted as it is.
+pub const WALL_DEFAULT_FILL: Rgba = Rgba::rgb(247, 247, 248);
+/// The edge a new wall gets; like [`WALL_DEFAULT_FILL`], it means "the theme's column edge".
+pub const WALL_DEFAULT_STROKE: Rgba = Rgba::rgb(228, 228, 231);
+
 impl ItemKind {
     pub fn label(&self) -> &'static str {
         match self {
@@ -266,8 +272,8 @@ impl ItemKind {
                 text_color: Rgba::rgb(24, 24, 27),
             },
             ItemKind::Wall { .. } => Style {
-                fill: Rgba::rgb(247, 247, 248),
-                stroke: Rgba::rgb(228, 228, 231),
+                fill: WALL_DEFAULT_FILL,
+                stroke: WALL_DEFAULT_STROKE,
                 stroke_width: 1.0,
                 text_color: Rgba::rgb(24, 24, 27),
             },
