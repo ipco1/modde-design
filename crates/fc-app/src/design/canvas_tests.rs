@@ -5,7 +5,9 @@ use crate::app::FrankApp;
 use crate::canvas::show;
 use eframe::egui::{self, Modifiers, PointerButton, Pos2, Rect, vec2};
 use fc_core::kinds::{Frame, Polygon};
-use fc_core::paint::{Effect, EffectKind, Fill, FillKind, GradientStop, Paint, Shadow, StrokeAlign, StrokeCap, StrokeStyle};
+use fc_core::paint::{
+    Effect, EffectKind, Fill, FillKind, GradientStop, Paint, Shadow, StrokeAlign, StrokeCap, StrokeStyle,
+};
 use fc_core::{BoardKind, Command, Id, ItemKind, PathPoint, Rgba, V2, command, v2};
 
 /// Seconds between two clicks that egui must not read as a double-click.
@@ -61,7 +63,8 @@ impl Harness {
     }
 
     fn button(&mut self, pos: Pos2, pressed: bool) {
-        let event = egui::Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        let event =
+            egui::Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
         self.frame(vec![egui::Event::PointerMoved(pos), event]);
     }
 
@@ -96,7 +99,8 @@ impl Harness {
 
     fn create(&mut self, kind: ItemKind, pos: V2, size: V2) -> Id {
         let board = self.app.current;
-        let cmd = command::ItemCreate { board, kind, pos: Some(pos), size: Some(size), name: None, wall: None, index: None };
+        let cmd =
+            command::ItemCreate { board, kind, pos: Some(pos), size: Some(size), name: None, wall: None, index: None };
         self.app.dispatch(Command::ItemCreate(cmd)).unwrap().items[0]
     }
 }
@@ -111,10 +115,19 @@ fn shapes_with_every_kind_of_paint_draw_and_a_group_member_click_picks_the_group
     ];
     let paint = Paint {
         fills: vec![
-            Fill { kind: FillKind::Linear { angle_degrees: 45.0, stops: stops.clone() }, opacity: 1.0, is_visible: true },
+            Fill {
+                kind: FillKind::Linear { angle_degrees: 45.0, stops: stops.clone() },
+                opacity: 1.0,
+                is_visible: true,
+            },
             Fill { kind: FillKind::Radial { stops }, opacity: 0.5, is_visible: true },
         ],
-        stroke: StrokeStyle { align: Some(StrokeAlign::Outside), dashes: vec![6.0, 3.0], cap: StrokeCap::Round, ..Default::default() },
+        stroke: StrokeStyle {
+            align: Some(StrokeAlign::Outside),
+            dashes: vec![6.0, 3.0],
+            cap: StrokeCap::Round,
+            ..Default::default()
+        },
         effects: vec![
             Effect { kind: EffectKind::DropShadow(Shadow::new_drop()), is_visible: true },
             Effect { kind: EffectKind::InnerShadow(Shadow::new_drop()), is_visible: true },
@@ -176,7 +189,14 @@ fn a_double_click_on_a_path_edits_its_points_and_a_drag_moves_one() {
     let mut harness = Harness::new("vector");
     let corner = |x: f32, y: f32| PathPoint { p: v2(x, y), handle: V2::ZERO };
     // An L: concave, so its fill also checks the triangulated paint.
-    let points = vec![corner(0.0, 0.0), corner(120.0, 0.0), corner(120.0, 40.0), corner(40.0, 40.0), corner(40.0, 120.0), corner(0.0, 120.0)];
+    let points = vec![
+        corner(0.0, 0.0),
+        corner(120.0, 0.0),
+        corner(120.0, 40.0),
+        corner(40.0, 40.0),
+        corner(40.0, 120.0),
+        corner(0.0, 120.0),
+    ];
     let create = command::PathCreate { board: harness.app.current, points, closed: true, name: None };
     let path = harness.app.dispatch(Command::PathCreate(create)).unwrap().items[0];
     harness.frame(vec![]);

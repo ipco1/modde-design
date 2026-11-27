@@ -91,14 +91,26 @@ fn yes() -> bool {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum FillKind {
-    Solid { color: Rgba },
+    Solid {
+        color: Rgba,
+    },
     /// Colour changes along a line through the centre at `angle_degrees` (0 is left to right, 90 top to bottom),
     /// across the whole box.
-    Linear { angle_degrees: f32, stops: Vec<GradientStop> },
+    Linear {
+        angle_degrees: f32,
+        stops: Vec<GradientStop>,
+    },
     /// Colour changes from the centre (stop 0) out to the box's edge (stop 1), stretched with the box.
-    Radial { stops: Vec<GradientStop> },
+    Radial {
+        stops: Vec<GradientStop>,
+    },
     /// A picture from the project's assets.
-    Image { asset: AssetId, fit: ImageFit, #[serde(default = "one")] scale: f32 },
+    Image {
+        asset: AssetId,
+        fit: ImageFit,
+        #[serde(default = "one")]
+        scale: f32,
+    },
 }
 
 /// A colour at a place along a gradient, 0 to 1.
@@ -521,7 +533,8 @@ mod tests {
     #[test]
     fn paint_update_sets_fills_effects_and_blend_and_clearing_them_leaves_no_paint() {
         let (mut workspace, board, item) = rect_board();
-        let gradient = Fill { kind: FillKind::Linear { angle_degrees: 90.0, stops: stops() }, opacity: 1.0, is_visible: true };
+        let gradient =
+            Fill { kind: FillKind::Linear { angle_degrees: 90.0, stops: stops() }, opacity: 1.0, is_visible: true };
         let shadow = Effect { kind: EffectKind::DropShadow(Shadow::new_drop()), is_visible: true };
         let update = PaintUpdate {
             board,

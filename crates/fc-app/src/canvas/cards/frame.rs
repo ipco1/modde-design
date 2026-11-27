@@ -5,7 +5,7 @@
 use super::{Card, CardPaint, CardView};
 use crate::theme;
 use eframe::egui::{self, Align2, StrokeKind, epaint, pos2};
-use fc_core::V2;
+use fc_core::{V2, v2};
 
 /// Gap between a frame's top edge and its title (screen points).
 const TITLE_GAP: f32 = 4.0;
@@ -18,7 +18,7 @@ impl Card for FrameCard {
     fn paint(&self, paint: &mut CardPaint<'_>, view: &CardView<'_>) -> Option<V2> {
         if view.item.paint.is_some() {
             let half = view.transform.size * 0.5;
-            let corners = [V2 { x: -half.x, y: -half.y }, V2 { x: half.x, y: -half.y }, half, V2 { x: -half.x, y: half.y }];
+            let corners = [v2(-half.x, -half.y), v2(half.x, -half.y), half, v2(-half.x, half.y)];
             crate::canvas::vector_paint::paint_shape(paint, view, &corners, true);
         } else {
             let geo = view.geo;
@@ -36,7 +36,12 @@ const AVERAGE_CHARACTER_WIDTH: f32 = 0.6;
 
 /// Where a frame's title sits on screen, for a click on it (`design::frames::title_at`); `None` when the frame
 /// shows no title.
-pub fn title_rect(cam: &crate::canvas::camera::Camera, canvas: egui::Rect, item: &fc_core::Item, transform: &fc_core::Transform) -> Option<egui::Rect> {
+pub fn title_rect(
+    cam: &crate::canvas::camera::Camera,
+    canvas: egui::Rect,
+    item: &fc_core::Item,
+    transform: &fc_core::Transform,
+) -> Option<egui::Rect> {
     let bounds = transform.aabb();
     let min = cam.to_screen(canvas, bounds.min);
     let max = cam.to_screen(canvas, bounds.max);

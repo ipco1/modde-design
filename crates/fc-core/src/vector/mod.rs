@@ -157,7 +157,8 @@ fn edit_points(doc: &mut Document, edit: &VectorEdit) -> Result<Outcome, Command
     if edit.points.len() < 2 || edit.points.len() > MAX_POINTS {
         return Err(CommandError(format!("a path has 2 to {MAX_POINTS} points")));
     }
-    let is_finite = |point: &PathPoint| [point.p.x, point.p.y, point.handle.x, point.handle.y].iter().all(|v| v.is_finite());
+    let is_finite =
+        |point: &PathPoint| [point.p.x, point.p.y, point.handle.x, point.handle.y].iter().all(|v| v.is_finite());
     if !edit.points.iter().all(is_finite) {
         return Err(CommandError("points must be numbers".into()));
     }
@@ -170,7 +171,10 @@ fn edit_points(doc: &mut Document, edit: &VectorEdit) -> Result<Outcome, Command
     *points = edit
         .points
         .iter()
-        .map(|point| PathPoint { p: transform.world_to_local(point.p), handle: point.handle.rotate(-transform.rotation) / scale })
+        .map(|point| PathPoint {
+            p: transform.world_to_local(point.p),
+            handle: point.handle.rotate(-transform.rotation) / scale,
+        })
         .collect();
     if let Some(is_closed) = edit.closed {
         *closed = is_closed;
@@ -223,7 +227,9 @@ pub fn shape_points(item: &Item) -> Option<(Vec<PathPoint>, bool)> {
             ];
             Some((points, true))
         }
-        ItemKind::Polygon(polygon) => Some((polygon.outline(item.transform.size).into_iter().map(corner).collect(), true)),
+        ItemKind::Polygon(polygon) => {
+            Some((polygon.outline(item.transform.size).into_iter().map(corner).collect(), true))
+        }
         _ => None,
     }
 }
@@ -336,7 +342,8 @@ fn combine(doc: &mut Document, boolean: &VectorBoolean) -> Result<Outcome, Comma
         return Ok(Outcome { items: vec![first], ..Default::default() });
     }
     // `create_group` works on this board's document and never reads `board`.
-    let create = group::GroupCreate { board: 0, items: paths, name: Some(boolean.op.label().to_owned()), is_mask: false };
+    let create =
+        group::GroupCreate { board: 0, items: paths, name: Some(boolean.op.label().to_owned()), is_mask: false };
     group::create_group(doc, &create)
 }
 
@@ -489,7 +496,8 @@ mod tests {
     fn vector_edit_moves_a_point_and_recentres_the_path() {
         let (mut workspace, board) = board();
         let corner = |x: f32, y: f32| PathPoint { p: v2(x, y), handle: V2::ZERO };
-        let create = PathCreate { board, points: vec![corner(0.0, 0.0), corner(100.0, 0.0)], closed: false, name: None };
+        let create =
+            PathCreate { board, points: vec![corner(0.0, 0.0), corner(100.0, 0.0)], closed: false, name: None };
         let path = command::apply(&mut workspace, &Command::PathCreate(create), &stamp()).unwrap().items[0];
         let points = vec![corner(0.0, 0.0), corner(100.0, 0.0), corner(100.0, 50.0)];
         run(&mut workspace, VectorCommand::Edit(VectorEdit { board, item: path, points, closed: Some(true) })).unwrap();
@@ -505,7 +513,13 @@ mod tests {
     fn flattening_keeps_the_shape_and_refuses_a_note() {
         let (mut workspace, board) = board();
         let rect = add(&mut workspace, board, ItemKind::Rect { radius: 10.0 }, v2(0.0, 0.0), v2(100.0, 60.0));
-        let star = add(&mut workspace, board, ItemKind::Polygon(crate::kinds::polygon::Polygon::star()), v2(300.0, 0.0), v2(100.0, 100.0));
+        let star = add(
+            &mut workspace,
+            board,
+            ItemKind::Polygon(crate::kinds::polygon::Polygon::star()),
+            v2(300.0, 0.0),
+            v2(100.0, 100.0),
+        );
         run(&mut workspace, VectorCommand::Flatten(VectorFlatten { board, items: vec![rect, star] })).unwrap();
         let doc = &workspace.board(board).unwrap().doc;
         let flat_rect = doc.item(rect).unwrap();

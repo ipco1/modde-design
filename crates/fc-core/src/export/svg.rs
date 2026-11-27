@@ -80,7 +80,8 @@ pub fn export(
     }
     let parents = with_groups(doc, frame::parents(doc));
     let chosen = with_frame_contents(doc, &parents, items);
-    let chosen: HashSet<Id> = crate::kinds::group::with_members(doc, &chosen.into_iter().collect::<Vec<_>>()).into_iter().collect();
+    let chosen: Vec<Id> = chosen.into_iter().collect();
+    let chosen: HashSet<Id> = crate::kinds::group::with_members(doc, &chosen).into_iter().collect();
     let mut skipped = Vec::new();
     let mut shapes: Vec<Shape<'_>> = Vec::new();
     for item in doc.items.iter().filter(|item| chosen.contains(&item.id)) {

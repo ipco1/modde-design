@@ -83,7 +83,8 @@ struct ScreenShape {
 
 impl ScreenShape {
     fn new(paint: &CardPaint<'_>, transform: &Transform, local: &[V2], is_closed: bool) -> Self {
-        let screen = local.iter().map(|point| paint.cam.to_screen(paint.rect, transform.local_to_world(*point))).collect();
+        let screen =
+            local.iter().map(|point| paint.cam.to_screen(paint.rect, transform.local_to_world(*point))).collect();
         let triangles = if is_closed { triangulate(local) } else { Vec::new() };
         ScreenShape { local: local.to_vec(), screen, triangles, is_closed, transform: *transform }
     }
@@ -129,7 +130,8 @@ impl ScreenShape {
         for layer in 0..SHADOW_LAYERS {
             let depth = shadow.spread * zoom + step * (layer as f32 + 0.5);
             let fade = 1.0 - layer as f32 / SHADOW_LAYERS as f32;
-            let shrunk: Vec<Pos2> = offset_outline(&self.screen, -depth).into_iter().map(|point| point + offset).collect();
+            let shrunk: Vec<Pos2> =
+                offset_outline(&self.screen, -depth).into_iter().map(|point| point + offset).collect();
             painter.add(Shape::closed_line(shrunk, Stroke::new(step.max(1.0), shadow_color.gamma_multiply(fade))));
         }
     }
@@ -184,7 +186,13 @@ impl ScreenShape {
 
     /// A gradient fill: the triangles cut evenly (so neighbours share their cut points and leave no cracks), a
     /// colour per vertex from the gradient at that point.
-    fn gradient_mesh(&self, paint: &CardPaint<'_>, fill: &Fill, stops: &[fc_core::paint::GradientStop], opacity: f32) -> Mesh {
+    fn gradient_mesh(
+        &self,
+        paint: &CardPaint<'_>,
+        fill: &Fill,
+        stops: &[fc_core::paint::GradientStop],
+        opacity: f32,
+    ) -> Mesh {
         let longest_side = self
             .triangles
             .iter()
@@ -212,7 +220,14 @@ impl ScreenShape {
     }
 
     /// An image fill: the image laid in the box by `fit`, cut to the outline. Nothing while the image loads.
-    fn image_meshes(&self, paint: &mut CardPaint<'_>, asset: &str, fit: ImageFit, scale: f32, opacity: f32) -> Vec<Mesh> {
+    fn image_meshes(
+        &self,
+        paint: &mut CardPaint<'_>,
+        asset: &str,
+        fit: ImageFit,
+        scale: f32,
+        opacity: f32,
+    ) -> Vec<Mesh> {
         let ctx = paint.painter.ctx().clone();
         let box_size = self.transform.size;
         let display_px = self.screen_bounds().size().max_elem() * ctx.pixels_per_point();
@@ -264,7 +279,8 @@ impl ScreenShape {
             closed_line.push(line[0]);
         }
         let dashes: Vec<f32> = style.dashes.iter().map(|dash| dash * view.geo.scale).collect();
-        let pieces = if dashes.iter().any(|dash| *dash > 0.0) { dash_line(&closed_line, &dashes) } else { vec![closed_line] };
+        let pieces =
+            if dashes.iter().any(|dash| *dash > 0.0) { dash_line(&closed_line, &dashes) } else { vec![closed_line] };
         for piece in pieces {
             stroke_piece(paint, &piece, stroke, &style, self.is_closed && style.dashes.is_empty());
         }
@@ -294,10 +310,12 @@ fn offset_outline(points: &[Pos2], distance: f32) -> Vec<Pos2> {
     if count < 3 || distance == 0.0 {
         return points.to_vec();
     }
-    let area: f32 = (0..count).map(|index| {
-        let (a, b) = (points[index], points[(index + 1) % count]);
-        a.x * b.y - b.x * a.y
-    }).sum();
+    let area: f32 = (0..count)
+        .map(|index| {
+            let (a, b) = (points[index], points[(index + 1) % count]);
+            a.x * b.y - b.x * a.y
+        })
+        .sum();
     let outward = if area >= 0.0 { 1.0 } else { -1.0 };
     let normal = |a: Pos2, b: Pos2| {
         let direction = (b - a).normalized();
@@ -315,14 +333,21 @@ fn offset_outline(points: &[Pos2], distance: f32) -> Vec<Pos2> {
                 corner = after;
             }
             let corner = corner.normalized();
-            let reach = (distance / corner.dot(after).max(1.0 / MAX_MITER)).clamp(-distance.abs() * MAX_MITER, distance.abs() * MAX_MITER);
+            let reach = (distance / corner.dot(after).max(1.0 / MAX_MITER))
+                .clamp(-distance.abs() * MAX_MITER, distance.abs() * MAX_MITER);
             current + corner * reach
         })
         .collect()
 }
 
 /// Adds `triangle` to `mesh`, cut in four `level` times, each vertex shaded by `shade` at its local point.
-fn subdivide(mesh: &mut Mesh, triangle: [V2; 3], level: u32, shade: &dyn Fn(V2) -> Color32, to_screen: &dyn Fn(V2) -> Pos2) {
+fn subdivide(
+    mesh: &mut Mesh,
+    triangle: [V2; 3],
+    level: u32,
+    shade: &dyn Fn(V2) -> Color32,
+    to_screen: &dyn Fn(V2) -> Pos2,
+) {
     if level == 0 {
         let first = mesh.vertices.len() as u32;
         for corner in triangle {
@@ -404,7 +429,14 @@ fn cut_y(a: V2, b: V2, y: f32) -> V2 {
 }
 
 /// A mesh of the polygon showing `texture` laid over the box `min`..`max`, or `None` when nothing is left.
-fn textured_mesh(region: &[V2], min: V2, max: V2, texture: TextureId, tint: Color32, to_screen: &dyn Fn(V2) -> Pos2) -> Option<Mesh> {
+fn textured_mesh(
+    region: &[V2],
+    min: V2,
+    max: V2,
+    texture: TextureId,
+    tint: Color32,
+    to_screen: &dyn Fn(V2) -> Pos2,
+) -> Option<Mesh> {
     if region.len() < 3 {
         return None;
     }
@@ -464,7 +496,13 @@ fn dash_line(line: &[Pos2], pattern: &[f32]) -> Vec<Vec<Pos2>> {
 }
 
 /// One run of the stroke with its caps and round joins.
-fn stroke_piece(paint: &CardPaint<'_>, piece: &[Pos2], stroke: Stroke, style: &fc_core::paint::StrokeStyle, is_loop: bool) {
+fn stroke_piece(
+    paint: &CardPaint<'_>,
+    piece: &[Pos2],
+    stroke: Stroke,
+    style: &fc_core::paint::StrokeStyle,
+    is_loop: bool,
+) {
     if piece.len() < 2 {
         return;
     }

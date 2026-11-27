@@ -18,9 +18,9 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::widgets::{self, IconButtonSize};
 use eframe::egui;
+use fc_core::kinds::group::GroupUngroup;
 use fc_core::kinds::polygon::{MAX_CORNERS, MAX_STAR_RATIO, MIN_CORNERS, MIN_STAR_RATIO, PolygonUpdate};
 use fc_core::kinds::{GroupCommand, PolygonCommand};
-use fc_core::kinds::group::GroupUngroup;
 use fc_core::paint::{
     BlendMode, Effect, EffectKind, Fill, FillKind, GradientStop, ImageFit, Paint, PaintCommand, PaintUpdate, Shadow,
     StrokeAlign, StrokeCap, StrokeJoin, StrokeStyle, takes_effects, takes_fills,
@@ -46,7 +46,9 @@ pub(super) fn item_sections(app: &mut FrankApp, ui: &mut egui::Ui, item: &Item) 
     let board = app.current;
     let mut commands = Vec::new();
     if let ItemKind::Polygon(polygon) = &item.kind {
-        section(ui, if polygon.is_star() { "Star" } else { "Polygon" }, |ui| polygon_rows(ui, item, board, &mut commands));
+        section(ui, if polygon.is_star() { "Star" } else { "Polygon" }, |ui| {
+            polygon_rows(ui, item, board, &mut commands)
+        });
     }
     let mut wants_ungroup = false;
     if let ItemKind::Group(group) = &item.kind {
@@ -124,8 +126,9 @@ pub(super) fn selection_sections(app: &mut FrankApp, ui: &mut egui::Ui) {
                 (BooleanOp::Exclude, Icon::Exclude, "Exclude"),
             ];
             for (op, icon, label) in choices {
-                let button =
-                    ui.add_enabled_ui(can_combine, |ui| widgets::icon_button(ui, icon, IconButtonSize::Small, false, label));
+                let button = ui.add_enabled_ui(can_combine, |ui| {
+                    widgets::icon_button(ui, icon, IconButtonSize::Small, false, label)
+                });
                 if button.inner.clicked() {
                     wants_boolean = Some(op);
                 }
@@ -144,7 +147,10 @@ pub(super) fn selection_sections(app: &mut FrankApp, ui: &mut egui::Ui) {
 }
 
 fn is_closed_shape(kind: &ItemKind) -> bool {
-    matches!(kind, ItemKind::Rect { .. } | ItemKind::Ellipse | ItemKind::Polygon(_) | ItemKind::Path { closed: true, .. })
+    matches!(
+        kind,
+        ItemKind::Rect { .. } | ItemKind::Ellipse | ItemKind::Polygon(_) | ItemKind::Path { closed: true, .. }
+    )
 }
 
 fn is_vector_shape(kind: &ItemKind) -> bool {
@@ -199,7 +205,8 @@ fn fills_section(app: &FrankApp, ui: &mut egui::Ui, item: &Item, paint: &Paint, 
         let mut is_changed = false;
         menu_popup(add, |ui| {
             let base = item.style.fill;
-            let stops = vec![GradientStop { at: 0.0, color: opaque(base) }, GradientStop { at: 1.0, color: GRADIENT_END }];
+            let stops =
+                vec![GradientStop { at: 0.0, color: opaque(base) }, GradientStop { at: 1.0, color: GRADIENT_END }];
             if ui.button("Solid").clicked() {
                 fills.push(Fill::solid(NEW_SOLID));
                 is_changed = true;
@@ -292,7 +299,12 @@ fn fill_rows(ui: &mut egui::Ui, fill: &mut Fill, removed: &mut Option<usize>, in
         FillKind::Radial { stops } => is_changed |= stop_rows(ui, stops),
         FillKind::Image { fit, scale, .. } => {
             widgets::property_row(ui, "Fit", |ui| {
-                let names = [(ImageFit::Fill, "Fill"), (ImageFit::Fit, "Fit"), (ImageFit::Crop, "Crop"), (ImageFit::Tile, "Tile")];
+                let names = [
+                    (ImageFit::Fill, "Fill"),
+                    (ImageFit::Fit, "Fit"),
+                    (ImageFit::Crop, "Crop"),
+                    (ImageFit::Tile, "Tile"),
+                ];
                 let current = names.iter().find(|(value, _)| value == fit).map_or("Fill", |(_, name)| name);
                 egui::ComboBox::from_id_salt("fc-design-image-fit").selected_text(current).show_ui(ui, |ui| {
                     for (value, name) in names {
@@ -306,7 +318,11 @@ fn fill_rows(ui: &mut egui::Ui, fill: &mut Fill, removed: &mut Option<usize>, in
             if matches!(fit, ImageFit::Crop | ImageFit::Tile) {
                 let mut percent = *scale * 100.0;
                 widgets::property_row(ui, "Scale", |ui| {
-                    let field = egui::DragValue::new(&mut percent).speed(1.0).range(1.0..=10_000.0).suffix("%").fixed_decimals(0);
+                    let field = egui::DragValue::new(&mut percent)
+                        .speed(1.0)
+                        .range(1.0..=10_000.0)
+                        .suffix("%")
+                        .fixed_decimals(0);
                     if widgets::drag_value(ui, field, FIELD_WIDTH).changed() {
                         *scale = percent / 100.0;
                         is_changed = true;
@@ -329,7 +345,8 @@ fn stop_rows(ui: &mut egui::Ui, stops: &mut [GradientStop]) -> bool {
             }
             let mut percent = stop.at * 100.0;
             widgets::property_row(ui, "At", |ui| {
-                let field = egui::DragValue::new(&mut percent).speed(1.0).range(0.0..=100.0).suffix("%").fixed_decimals(0);
+                let field =
+                    egui::DragValue::new(&mut percent).speed(1.0).range(0.0..=100.0).suffix("%").fixed_decimals(0);
                 if widgets::drag_value(ui, field, FIELD_WIDTH).changed() {
                     stop.at = percent / 100.0;
                     is_changed = true;
@@ -347,7 +364,8 @@ fn stroke_style_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, paint: &Pai
     let align = style.align.unwrap_or(fc_core::vector::default_align(&item.kind));
     let is_closed = !matches!(item.kind, ItemKind::Path { closed: false, .. });
     if is_closed {
-        let choices = [(StrokeAlign::Inside, "Inside"), (StrokeAlign::Center, "Center"), (StrokeAlign::Outside, "Outside")];
+        let choices =
+            [(StrokeAlign::Inside, "Inside"), (StrokeAlign::Center, "Center"), (StrokeAlign::Outside, "Outside")];
         is_changed |= choice_row(ui, "Position", ("fc-design-stroke-align", item.id), align, &choices, |value| {
             style.align = Some(value);
         });
@@ -355,9 +373,12 @@ fn stroke_style_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, paint: &Pai
     let mut dash = style.dashes.first().copied().unwrap_or(0.0);
     let mut gap = style.dashes.get(1).copied().unwrap_or(dash);
     widgets::property_row(ui, "Dash", |ui| {
-        let dash_field = egui::DragValue::new(&mut dash).speed(0.5).range(0.0..=fc_core::paint::MAX_DASH).fixed_decimals(0);
-        let gap_field = egui::DragValue::new(&mut gap).speed(0.5).range(0.0..=fc_core::paint::MAX_DASH).fixed_decimals(0);
-        let dash_changed = widgets::drag_value(ui, dash_field, FIELD_WIDTH).on_hover_text("Dash length; 0 is a solid line").changed();
+        let dash_field =
+            egui::DragValue::new(&mut dash).speed(0.5).range(0.0..=fc_core::paint::MAX_DASH).fixed_decimals(0);
+        let gap_field =
+            egui::DragValue::new(&mut gap).speed(0.5).range(0.0..=fc_core::paint::MAX_DASH).fixed_decimals(0);
+        let dash_changed =
+            widgets::drag_value(ui, dash_field, FIELD_WIDTH).on_hover_text("Dash length; 0 is a solid line").changed();
         let gap_changed = widgets::drag_value(ui, gap_field, FIELD_WIDTH).on_hover_text("Gap").changed();
         if dash_changed || gap_changed {
             style.dashes = if dash > 0.0 { vec![dash, gap] } else { Vec::new() };
@@ -492,14 +513,17 @@ fn small_number(ui: &mut egui::Ui, label: &str, value: &mut f32, range: std::ops
 fn blend_row(ui: &mut egui::Ui, item: &Item, board: BoardId, paint: &Paint, commands: &mut Vec<Command>) {
     let current = paint.blend;
     widgets::property_row(ui, "Mode", |ui| {
-        egui::ComboBox::from_id_salt(("fc-design-blend", item.id)).selected_text(blend_name(current)).show_ui(ui, |ui| {
-            for mode in BlendMode::ALL {
-                if ui.selectable_label(mode == current, blend_name(mode)).clicked() && mode != current {
-                    let update = PaintUpdate { blend: Some(mode), ..paint_update(board, item) };
-                    commands.push(Command::Paint(PaintCommand::Update(update)));
+        egui::ComboBox::from_id_salt(("fc-design-blend", item.id)).selected_text(blend_name(current)).show_ui(
+            ui,
+            |ui| {
+                for mode in BlendMode::ALL {
+                    if ui.selectable_label(mode == current, blend_name(mode)).clicked() && mode != current {
+                        let update = PaintUpdate { blend: Some(mode), ..paint_update(board, item) };
+                        commands.push(Command::Paint(PaintCommand::Update(update)));
+                    }
                 }
-            }
-        });
+            },
+        );
     });
     if !current.is_normal() {
         hint(ui, "Soon on the canvas; SVG export keeps it.");

@@ -68,7 +68,9 @@ fn paint_update_sets_a_gradient_a_dashed_stroke_a_shadow_and_a_blend_mode() {
             { "at": 1.0, "color": [0, 0, 255, 255] }
         ] } }],
         "stroke": { "align": "outside", "dashes": [6.0, 3.0], "cap": "round", "join": "bevel" },
-        "effects": [{ "kind": { "type": "drop_shadow", "offset": { "x": 0.0, "y": 4.0 }, "blur": 8.0, "color": [0, 0, 0, 64] } }],
+        "effects": [{ "kind": {
+            "type": "drop_shadow", "offset": { "x": 0.0, "y": 4.0 }, "blur": 8.0, "color": [0, 0, 0, 64]
+        } }],
         "blend": "multiply"
     });
     session.ok("paint_update", args);
@@ -78,8 +80,12 @@ fn paint_update_sets_a_gradient_a_dashed_stroke_a_shadow_and_a_blend_mode() {
     assert_eq!(paint.blend, fc_core::paint::BlendMode::Multiply);
     let svg = session.ok("export_svg", json!({ "board": board, "items": [shape] }));
     let text = svg["svg"].as_str().unwrap();
-    assert!(text.contains("linearGradient") && text.contains("stroke-dasharray") && text.contains("<feMerge>"), "{text}");
-    let bad = json!({ "board": board, "item": shape, "effects": [{ "kind": { "type": "layer_blur", "radius": -1.0 } }] });
+    assert!(
+        text.contains("linearGradient") && text.contains("stroke-dasharray") && text.contains("<feMerge>"),
+        "{text}"
+    );
+    let bad =
+        json!({ "board": board, "item": shape, "effects": [{ "kind": { "type": "layer_blur", "radius": -1.0 } }] });
     session.fail("paint_update", bad);
 }
 

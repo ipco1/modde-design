@@ -119,7 +119,8 @@ fn literal_backdrop(text: Rgba) -> Rgba {
     let white = Rgba::rgb(255, 255, 255);
     let black = Rgba::rgb(0, 0, 0);
     let text = opaque(text);
-    if fc_core::color::palette::contrast(text, white) >= fc_core::color::palette::contrast(text, black) { white } else { black }
+    let contrast = fc_core::color::palette::contrast;
+    if contrast(text, white) >= contrast(text, black) { white } else { black }
 }
 
 fn opaque(color: Rgba) -> Rgba {

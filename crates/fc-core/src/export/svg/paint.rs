@@ -33,7 +33,8 @@ pub(super) fn write_painted(
         for (index, fill) in paint.fills.iter().enumerate().filter(|(_, fill)| fill.is_visible) {
             let name = format!("fc-fill-{id}-{index}");
             let Some(fill_value) = fill_definition(&mut defs, &name, item, fill, read_asset) else { continue };
-            let opacity = if fill.opacity < 1.0 { format!(r#" fill-opacity="{}""#, num(fill.opacity)) } else { String::new() };
+            let opacity =
+                if fill.opacity < 1.0 { format!(r#" fill-opacity="{}""#, num(fill.opacity)) } else { String::new() };
             let _ = write!(body, r#"{geometry} fill="{fill_value}"{opacity} stroke="none"/>"#);
         }
         for (index, effect) in paint.visible_effects().enumerate() {
@@ -92,12 +93,16 @@ fn fill_definition(
             let end = direction * reach;
             let _ = write!(
                 defs,
-                r#"<linearGradient id="{name}" gradientUnits="userSpaceOnUse" x1="{}" y1="{}" x2="{}" y2="{}">{}</linearGradient>"#,
+                concat!(
+                    r#"<linearGradient id="{name}" gradientUnits="userSpaceOnUse""#,
+                    r#" x1="{}" y1="{}" x2="{}" y2="{}">{}</linearGradient>"#
+                ),
                 num(start.x),
                 num(start.y),
                 num(end.x),
                 num(end.y),
                 stop_elements(stops),
+                name = name,
             );
             Some(format!("url(#{name})"))
         }
@@ -121,7 +126,8 @@ fn fill_definition(
                 // ponytail: SVG files as image fills are left out; nest them like image cards if someone needs it.
                 return None;
             };
-            let natural = imagesize::blob_size(&bytes).ok().map(|size| V2 { x: size.width as f32, y: size.height as f32 });
+            let natural =
+                imagesize::blob_size(&bytes).ok().map(|size| V2 { x: size.width as f32, y: size.height as f32 });
             let natural = natural.unwrap_or(item.transform.size);
             let (pattern, image) = image_boxes(*fit, *scale, half, natural);
             let aspect = match fit {
@@ -132,8 +138,10 @@ fn fill_definition(
             let _ = write!(
                 defs,
                 concat!(
-                    r#"<pattern id="{name}" patternUnits="userSpaceOnUse" x="{px}" y="{py}" width="{pw}" height="{ph}">"#,
-                    r#"<image x="{ix}" y="{iy}" width="{iw}" height="{ih}" preserveAspectRatio="{aspect}" href="{href}"/>"#,
+                    r#"<pattern id="{name}" patternUnits="userSpaceOnUse""#,
+                    r#" x="{px}" y="{py}" width="{pw}" height="{ph}">"#,
+                    r#"<image x="{ix}" y="{iy}" width="{iw}" height="{ih}""#,
+                    r#" preserveAspectRatio="{aspect}" href="{href}"/>"#,
                     r#"</pattern>"#
                 ),
                 name = name,
@@ -222,11 +230,16 @@ fn write_stroke(defs: &mut String, body: &mut String, item: &Item, paint: &Paint
             let half = item.transform.size * 0.5 + V2 { x: width * 2.0, y: width * 2.0 };
             let _ = write!(
                 defs,
-                r#"<mask id="fc-stroke-{id}" maskUnits="userSpaceOnUse"><rect x="{}" y="{}" width="{}" height="{}" fill="white"/>{geometry} fill="black"/></mask>"#,
+                concat!(
+                    r#"<mask id="fc-stroke-{id}" maskUnits="userSpaceOnUse">"#,
+                    r#"<rect x="{}" y="{}" width="{}" height="{}" fill="white"/>{geometry} fill="black"/></mask>"#
+                ),
                 num(-half.x),
                 num(-half.y),
                 num(half.x * 2.0),
                 num(half.y * 2.0),
+                id = id,
+                geometry = geometry,
             );
             let _ = write!(body, r#"{geometry}{attributes} mask="url(#fc-stroke-{id})"/>"#);
         }
@@ -284,7 +297,8 @@ pub(super) fn group_effects(item: &Item) -> (String, String) {
         if blur > 0.0 {
             let _ = write!(filter, r#"<feGaussianBlur stdDeviation="{}"/>"#, num(blur * 0.5));
         }
-        let _ = write!(defs, r#"<filter id="fc-fx-{id}" x="-50%" y="-50%" width="200%" height="200%">{filter}</filter>"#);
+        let _ =
+            write!(defs, r#"<filter id="fc-fx-{id}" x="-50%" y="-50%" width="200%" height="200%">{filter}</filter>"#);
         let _ = write!(attributes, r#" filter="url(#fc-fx-{id})""#);
     }
     if !paint.blend.is_normal() {
@@ -300,7 +314,11 @@ fn hex(color: Rgba) -> String {
 
 /// A mask group's clip path: the mask shape, placed with its own transform.
 pub(super) fn mask_clip(out: &mut String, group: u64, mask: &Item, geometry: &str) {
-    let _ = write!(out, r#"<clipPath id="fc-mask-{group}">{geometry}{}/></clipPath>"#, transform_attribute(&mask.transform));
+    let _ = write!(
+        out,
+        r#"<clipPath id="fc-mask-{group}">{geometry}{}/></clipPath>"#,
+        transform_attribute(&mask.transform)
+    );
 }
 
 #[cfg(test)]

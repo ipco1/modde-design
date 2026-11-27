@@ -42,7 +42,10 @@ pub struct VectorEditState {
 enum Grab {
     Point(usize),
     /// The outgoing handle of a point; `is_incoming` grabs the mirrored one.
-    Handle { index: usize, is_incoming: bool },
+    Handle {
+        index: usize,
+        is_incoming: bool,
+    },
 }
 
 /// Starts editing `item`'s points when it is a path in a design space. Returns whether it did.
@@ -145,7 +148,8 @@ fn select(app: &mut FrankApp, index: usize) {
 /// space ends the mode and leaves the drag to the canvas.
 fn begin_drag(app: &mut FrankApp, origin: Pos2, rect: Rect, is_alt: bool) -> bool {
     let grab = handle_at(app, origin, rect).or_else(|| {
-        point_at(app, origin, rect).map(|index| if is_alt { Grab::Handle { index, is_incoming: false } } else { Grab::Point(index) })
+        point_at(app, origin, rect)
+            .map(|index| if is_alt { Grab::Handle { index, is_incoming: false } } else { Grab::Point(index) })
     });
     let grab = grab.or_else(|| {
         let (segment, at) = segment_at(app, origin, rect)?;
@@ -184,7 +188,8 @@ fn drag_to(app: &mut FrankApp, world: V2) {
 /// Stores the working copy with one `vector_edit`.
 fn store(app: &mut FrankApp) {
     let Some(state) = app.design_ui.vector_edit.as_ref() else { return };
-    let edit = VectorEdit { board: app.current, item: state.item, points: state.points.clone(), closed: Some(state.closed) };
+    let edit =
+        VectorEdit { board: app.current, item: state.item, points: state.points.clone(), closed: Some(state.closed) };
     canvas::emit(app, Command::Vector(VectorCommand::Edit(edit)));
 }
 
@@ -284,10 +289,8 @@ pub fn paint(app: &FrankApp, painter: &Painter, rect: Rect) {
     let Some(state) = app.design_ui.vector_edit.as_ref() else { return };
     let accent = theme::accent();
     let line = Stroke::new(1.5, accent);
-    let outline: Vec<Pos2> = Item::path_outline(&state.points, state.closed)
-        .into_iter()
-        .map(|world| screen_of(app, rect, world))
-        .collect();
+    let outline: Vec<Pos2> =
+        Item::path_outline(&state.points, state.closed).into_iter().map(|world| screen_of(app, rect, world)).collect();
     if state.closed {
         painter.add(Shape::closed_line(outline, line));
     } else {

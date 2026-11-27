@@ -199,7 +199,9 @@ pub fn descendants(doc: &Document, group: Id) -> Vec<Id> {
 pub fn pick(doc: &Document, item: Id, entered: Option<Id>) -> Id {
     let parent_of = |id: Id| doc.item(id).and_then(|found| found.group);
     let mut current = item;
-    while let Some(parent) = parent_of(current) {
+    // The step limit stops at a cycle of group pointers a hand-edited file could hold.
+    for _ in 0..doc.items.len() {
+        let Some(parent) = parent_of(current) else { break };
         if Some(parent) == entered || is_inside(doc, entered, parent) {
             return current;
         }
@@ -211,7 +213,8 @@ pub fn pick(doc: &Document, item: Id, entered: Option<Id>) -> Id {
 /// Whether `group` is `ancestor` or inside it.
 fn is_inside(doc: &Document, group: Option<Id>, ancestor: Id) -> bool {
     let mut current = group;
-    while let Some(id) = current {
+    for _ in 0..doc.items.len() {
+        let Some(id) = current else { break };
         if id == ancestor {
             return true;
         }
@@ -249,10 +252,8 @@ impl Members {
     /// Moves, scales or rotates the members of every group the command changed, unless it changed one of
     /// them itself, then fits every group to its members again.
     pub(crate) fn follow(self, doc: &mut Document) {
-        // Outer groups come first in the stacking order, so a moved outer group moves its inner groups before
-        // they are looked at.
-        let groups: Vec<Id> = doc.items.iter().filter(|item| is_group(&item.kind)).map(|item| item.id).collect();
-        for group in groups {
+        // Outer groups first, so a moved outer group moves its inner groups before they are looked at.
+        for group in groups_by_depth(doc) {
             let Some(old) = self.before.get(&group).copied() else { continue };
             let Some(new) = doc.item(group).map(|found| found.transform) else { continue };
             if same_place(&old, &new) {
@@ -273,6 +274,28 @@ impl Members {
         }
         refit(doc);
     }
+}
+
+/// Every group, outer groups before the groups inside them (whatever their stacking order).
+fn groups_by_depth(doc: &Document) -> Vec<Id> {
+    let mut groups: Vec<(usize, Id)> =
+        doc.items.iter().filter(|item| is_group(&item.kind)).map(|item| (depth(doc, item.group), item.id)).collect();
+    groups.sort_by_key(|(depth, _)| *depth);
+    groups.into_iter().map(|(_, id)| id).collect()
+}
+
+/// How many groups hold an item whose group is `parent`. Stops at a cycle a hand-edited file could hold.
+fn depth(doc: &Document, parent: Option<Id>) -> usize {
+    let mut depth = 0;
+    let mut current = parent;
+    while let Some(id) = current {
+        depth += 1;
+        if depth > doc.items.len() {
+            break;
+        }
+        current = doc.item(id).and_then(|found| found.group);
+    }
+    depth
 }
 
 fn same_place(a: &Transform, b: &Transform) -> bool {
@@ -310,9 +333,8 @@ pub(crate) fn refit(doc: &mut Document) {
     if !doc.items.iter().any(|item| is_group(&item.kind)) {
         return;
     }
-    let groups: Vec<Id> = doc.items.iter().rev().filter(|item| is_group(&item.kind)).map(|item| item.id).collect();
     let mut empty = HashSet::new();
-    for group in groups {
+    for group in groups_by_depth(doc).into_iter().rev() {
         let Some(rotation) = doc.item(group).map(|found| found.transform.rotation) else { continue };
         let corners: Vec<V2> = doc
             .items
@@ -419,7 +441,8 @@ mod tests {
     fn ungrouping_frees_the_members_and_deleting_a_group_deletes_them() {
         let (mut workspace, board, group, first, second) = group_of_two();
         let ungroup = GroupUngroup { board, groups: vec![group] };
-        let outcome = command::apply(&mut workspace, &Command::Group(GroupCommand::Ungroup(ungroup)), &stamp()).unwrap();
+        let outcome =
+            command::apply(&mut workspace, &Command::Group(GroupCommand::Ungroup(ungroup)), &stamp()).unwrap();
         assert_eq!(outcome.items, vec![first, second]);
         let doc = &workspace.board(board).unwrap().doc;
         assert!(doc.item(group).is_none());
@@ -442,6 +465,18 @@ mod tests {
         let delete = Command::ItemsDelete(ItemsDelete { board, items: vec![first, second] });
         command::apply(&mut workspace, &delete, &stamp()).unwrap();
         assert!(workspace.board(board).unwrap().doc.item(group).is_none());
+    }
+
+    #[test]
+    fn moving_a_group_in_the_layers_takes_its_members() {
+        let (mut workspace, board, group, first, second) = group_of_two();
+        let below = create(&mut workspace, board, v2(500.0, 0.0));
+        let slot = crate::layers::LayerSlot::Behind(below);
+        let layer_move = crate::layers::LayerMove { board, items: vec![group], slot };
+        command::apply(&mut workspace, &Command::Layer(crate::layers::LayerCommand::Move(layer_move)), &stamp())
+            .unwrap();
+        let order: Vec<Id> = workspace.board(board).unwrap().doc.items.iter().map(|item| item.id).collect();
+        assert_eq!(order, vec![group, first, second, below]);
     }
 
     #[test]
