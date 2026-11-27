@@ -133,8 +133,9 @@ fn try_start(app: &mut FrankApp, request: BoardExport, reply: Option<Sender<Resp
         (None, true) => (doc.items.iter().map(|item| item.id).collect(), None),
         (None, false) => {
             let mut only: HashSet<Id> = request.items.iter().copied().collect();
-            let stacked: Vec<Id> =
-                doc.items.iter().filter(|item| item.parent.is_some_and(|wall| only.contains(&wall))).map(|item| item.id).collect();
+            // A selected column brings its cards.
+            let is_stacked = |item: &&fc_core::Item| item.parent.is_some_and(|wall| only.contains(&wall));
+            let stacked: Vec<Id> = doc.items.iter().filter(is_stacked).map(|item| item.id).collect();
             only.extend(stacked);
             (request.items.clone(), Some(only))
         }
@@ -178,7 +179,8 @@ pub fn drive(app: &mut FrankApp, ctx: &egui::Context, rect: egui::Rect) {
         return;
     }
     let tile_area = tile_area(&job);
-    let zoom = (rect.width() / (tile_area.max.x - tile_area.min.x)).min(rect.height() / (tile_area.max.y - tile_area.min.y));
+    let tile_size = tile_area.max - tile_area.min;
+    let zoom = (rect.width() / tile_size.x).min(rect.height() / tile_size.y);
     app.canvas.cam.zoom = zoom.clamp(0.01, 64.0);
     app.canvas.cam.center_on(rect, (tile_area.min + tile_area.max) * 0.5);
     let now = ctx.input(|input| input.time);
@@ -295,7 +297,12 @@ fn write_in_background(app: &mut FrankApp, mut job: Job, picture: image::RgbaIma
     });
 }
 
-fn write_picture(path: &std::path::Path, format: ExportFormat, quality: u8, picture: image::RgbaImage) -> Result<(), String> {
+fn write_picture(
+    path: &std::path::Path,
+    format: ExportFormat,
+    quality: u8,
+    picture: image::RgbaImage,
+) -> Result<(), String> {
     let rgb = image::DynamicImage::ImageRgba8(picture).into_rgb8();
     match format {
         ExportFormat::Png => rgb.save_with_format(path, image::ImageFormat::Png).map_err(|error| error.to_string()),
@@ -407,7 +414,9 @@ fn export_with_dialog(app: &mut FrankApp, format: ExportFormat, is_high_quality:
     let Some(path) = dialog.save_file() else { return };
     // A single selected zone exports its area with what lies in it, not the zone alone.
     let single_zone = match items.as_slice() {
-        [only] if app.doc.item(*only).is_some_and(|item| matches!(item.kind, fc_core::ItemKind::Zone(_))) => Some(*only),
+        [only] if app.doc.item(*only).is_some_and(|item| matches!(item.kind, fc_core::ItemKind::Zone(_))) => {
+            Some(*only)
+        }
         _ => None,
     };
     let items = if single_zone.is_some() { Vec::new() } else { items };

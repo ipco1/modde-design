@@ -54,6 +54,15 @@ pub(super) fn tools() -> Vec<Tool> {
             },
         },
         Tool {
+            name: "prefs_set",
+            desc: Desc::Schema("Live mode only: changes the user's preferences."),
+            schema: || schemars::schema_for!(fc_core::remote::PrefsSet),
+            run: |server, args| {
+                let view = ViewCommand::PrefsSet(parse::<fc_core::remote::PrefsSet>(args)?);
+                server.live_only(&Request::View { view })
+            },
+        },
+        Tool {
             name: "project_export",
             desc: Desc::Schema("Exports a project as one .fcproject file."),
             schema: || schemars::schema_for!(ProjectExportArgs),

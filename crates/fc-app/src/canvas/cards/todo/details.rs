@@ -291,8 +291,9 @@ fn reminder_rows(ui: &mut egui::Ui, task: &Task, due_date: &str) -> Option<TodoT
             change = Some(TodoTaskUpdate { reminder: Some(reminder), ..Default::default() });
         }
     }
-    if let (Some(custom), Some(None)) = (&task.reminder, current) {
-        ui.label(RichText::new(format!("Custom: {}", custom.replace('T', " "))).color(theme::text_secondary()));
+    let field = ui.scope_id().with(("fc-todo-custom-reminder", task.id.0));
+    if let Some(reminder) = crate::task_fields::custom_reminder(ui, field, task.reminder.as_deref()) {
+        change = Some(TodoTaskUpdate { reminder: Some(reminder), ..Default::default() });
     }
     change
 }

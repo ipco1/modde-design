@@ -92,7 +92,8 @@ pub fn menu_section(app: &mut crate::app::FrankApp, ui: &mut egui::Ui) -> std::o
     let mut commands: Vec<Command> = Vec::new();
     submenu(ui, "Free wall", true, |ui| {
         let is_any_expanded = walls.iter().any(|id| {
-            app.doc.item(*id).is_some_and(|item| matches!(&item.kind, ItemKind::FreeWall(wall) if wall.collapsed.is_none()))
+            let item = app.doc.item(*id);
+            item.is_some_and(|item| matches!(&item.kind, ItemKind::FreeWall(wall) if wall.collapsed.is_none()))
         });
         let label = if is_any_expanded { "Collapse to the title" } else { "Expand" };
         if entry(ui, label, "") {
@@ -173,16 +174,19 @@ impl Card for FreeWallCard {
         let geo = view.geo;
         let painter = paint.painter;
         let body = wall_body(view);
-        let header_color = wall.header_color.map_or_else(theme::accent, |color| theme::color(paint::surface(color), 1.0));
+        let themed = |color: fc_core::Rgba| theme::color(paint::surface(color), 1.0);
+        let header_color = wall.header_color.map_or_else(theme::accent, themed);
         let corners = radius(WALL_RADIUS * geo.scale);
         let edge = Stroke::new(1.0, theme::border().gamma_multiply(geo.opacity));
-        let shape = epaint::RectShape::new(geo.full(), corners, body.gamma_multiply(geo.opacity), edge, StrokeKind::Inside);
+        let fill = body.gamma_multiply(geo.opacity);
+        let shape = epaint::RectShape::new(geo.full(), corners, fill, edge, StrokeKind::Inside);
         painter.add(shape.with_angle(geo.rotation));
         let header_height = free_wall::HEADER.min(geo.size.y);
         match wall.header {
             HeaderStyle::Bar => {
                 let top = (header_height - BAR_HEIGHT) * 0.5;
-                geo.fill(painter, vec2(BAR_X, top), vec2(BAR_WIDTH, BAR_HEIGHT), radius(BAR_WIDTH * geo.scale * 0.5), header_color);
+                let bar_corners = radius(BAR_WIDTH * geo.scale * 0.5);
+                geo.fill(painter, vec2(BAR_X, top), vec2(BAR_WIDTH, BAR_HEIGHT), bar_corners, header_color);
             }
             HeaderStyle::Underline => {
                 geo.fill(painter, vec2(0.0, header_height - 2.0), vec2(geo.size.x, 2.0), radius(0.0), header_color);
@@ -246,14 +250,16 @@ impl Card for FreeWallCard {
         let header_height = free_wall::HEADER.min(geo.size.y);
         let center = vec2(geo.size.x - CHEVRON_INSET, header_height * 0.5);
         let target = Rect::from_center_size(geo.at(center), egui::Vec2::splat(CHEVRON_SIZE * 1.5 * geo.scale));
-        let is_over = ui.ctx().pointer_hover_pos().is_some_and(|pointer| target.contains(pointer) && paint.rect.contains(pointer));
+        let is_on_target = |pointer: egui::Pos2| target.contains(pointer) && paint.rect.contains(pointer);
+        let is_over = ui.ctx().pointer_hover_pos().is_some_and(is_on_target);
         if !is_over {
             return;
         }
         let response = ui.interact(target, egui::Id::unique(("fc-free-wall-collapse", view.item.id)), Sense::click());
         let hint = if wall.collapsed.is_some() { "Expand" } else { "Collapse to the title" };
         if response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(hint).clicked() {
-            let collapse = FreeWallCollapse { board: paint.board, item: view.item.id, is_collapsed: wall.collapsed.is_none() };
+            let is_collapsed = wall.collapsed.is_none();
+            let collapse = FreeWallCollapse { board: paint.board, item: view.item.id, is_collapsed };
             paint.commands.push(Command::FreeWall(FreeWallCommand::Collapse(collapse)));
         }
     }
@@ -297,18 +303,21 @@ impl Card for ZoneCard {
         let geo = view.geo;
         let painter = paint.painter;
         let fill = theme::color(view.item.style.fill, geo.opacity);
-        let edge = Stroke::new(view.item.style.stroke_width.min(2.0), theme::color(view.item.style.stroke, geo.opacity));
+        let edge_color = theme::color(view.item.style.stroke, geo.opacity);
+        let edge = Stroke::new(view.item.style.stroke_width.min(2.0), edge_color);
         let shape = epaint::RectShape::new(geo.full(), radius(4.0 * geo.scale), fill, edge, StrokeKind::Inside);
         painter.add(shape.with_angle(geo.rotation));
         if !geo.shows_text(ZONE_TITLE_FONT) || view.editing == Some(Field::Title) {
             return None;
         }
-        let slide = fc_core::kinds::zone::slides(paint.doc).iter().position(|id| *id == view.item.id).map_or(0, |index| index + 1);
+        let slides = fc_core::kinds::zone::slides(paint.doc);
+        let slide = slides.iter().position(|id| *id == view.item.id).map_or(0, |index| index + 1);
         let title = if zone.title.is_empty() { "Zone" } else { zone.title.as_str() };
         let text = format!("{slide} · {title}");
         let color = theme::text_secondary();
         let line = Line { text: &text, font: paint.fonts.strong(ZONE_TITLE_FONT), color };
-        geo.line_mid(painter, line, vec2(ZONE_TITLE_X, ZONE_TITLE_ROW * 0.5), geo.size.x - 2.0 * ZONE_TITLE_X, Anchor::Start);
+        let at = vec2(ZONE_TITLE_X, ZONE_TITLE_ROW * 0.5);
+        geo.line_mid(painter, line, at, geo.size.x - 2.0 * ZONE_TITLE_X, Anchor::Start);
         None
     }
 

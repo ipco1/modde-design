@@ -328,7 +328,8 @@ fn set_collapsed(doc: &mut Document, wall_id: Id, is_collapsed: bool) -> Result<
 /// Expands the collapsed free walls among `items`, so deleting or moving them doesn't leave their content hidden.
 pub(crate) fn expand_all(doc: &mut Document, items: &[Id]) {
     for id in items {
-        let is_collapsed = doc.item(*id).is_some_and(|item| matches!(&item.kind, ItemKind::FreeWall(wall) if wall.collapsed.is_some()));
+        let is_collapsed_wall = |item: &Item| matches!(&item.kind, ItemKind::FreeWall(wall) if wall.collapsed.is_some());
+        let is_collapsed = doc.item(*id).is_some_and(is_collapsed_wall);
         if is_collapsed {
             // The wall exists and is a free wall, so this can't fail.
             let _ = set_collapsed(doc, *id, false);
@@ -655,7 +656,8 @@ mod tests {
         let board = workspace.add_project("Board");
         let inside = note(&mut workspace, board, v2(0.0, 0.0));
         let wall = wall_around(&mut workspace, board, vec![inside]);
-        let apply = FreeWallThemeApply { board, walls: vec![wall], theme: Some(WallTheme::Moss), recolors_only_notes: false };
+        let theme = Some(WallTheme::Moss);
+        let apply = FreeWallThemeApply { board, walls: vec![wall], theme, recolors_only_notes: false };
         run(&mut workspace, Command::FreeWall(FreeWallCommand::Theme(apply.clone())));
         let colors = WallTheme::Moss.colors();
         let wall_item = doc(&workspace, board).item(wall).unwrap();
@@ -674,7 +676,8 @@ mod tests {
         let board = workspace.add_project("Board");
         let inside = note(&mut workspace, board, v2(0.0, 0.0));
         let wall = wall_around(&mut workspace, board, vec![inside]);
-        let apply = FreeWallThemeApply { board, walls: vec![wall], theme: Some(WallTheme::Blood), recolors_only_notes: true };
+        let theme = Some(WallTheme::Blood);
+        let apply = FreeWallThemeApply { board, walls: vec![wall], theme, recolors_only_notes: true };
         run(&mut workspace, Command::FreeWall(FreeWallCommand::Theme(apply)));
         assert_eq!(doc(&workspace, board).item(wall).unwrap().style.fill, DEFAULT_FILL);
         assert_eq!(doc(&workspace, board).item(inside).unwrap().style.fill, WallTheme::Blood.colors().note);

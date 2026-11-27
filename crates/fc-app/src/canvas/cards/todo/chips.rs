@@ -47,7 +47,7 @@ pub fn due_label(due_date: &str, due_time: Option<&str>, today: &str) -> String 
         _ => short_date(due_date, today),
     };
     match due_time {
-        Some(time) => format!("{day} {time}"),
+        Some(time) => format!("{day} {}", crate::prefs::time_label(time)),
         None => day,
     }
 }

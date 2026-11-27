@@ -161,8 +161,8 @@ fn start(app: &mut FrankApp, mode: PresentMode) -> Result<(), String> {
             let bounds = bounds_of(&mut app.sel.items.iter().copied()).ok_or("nothing is selected")?;
             let mut only: HashSet<Id> = app.sel.items.iter().copied().collect();
             // A selected column brings its cards.
-            let stacked: Vec<Id> =
-                doc.items.iter().filter(|item| item.parent.is_some_and(|wall| only.contains(&wall))).map(|item| item.id).collect();
+            let is_stacked = |item: &&fc_core::Item| item.parent.is_some_and(|wall| only.contains(&wall));
+            let stacked: Vec<Id> = doc.items.iter().filter(is_stacked).map(|item| item.id).collect();
             only.extend(stacked);
             (vec![bounds], Some(only))
         }
@@ -180,7 +180,8 @@ fn start(app: &mut FrankApp, mode: PresentMode) -> Result<(), String> {
         Some(session) => session.camera_before,
         None => app.canvas.cam,
     };
-    app.present_ui.session = Some(Session { board: app.current, slides, only, index: 0, needs_fit: true, camera_before });
+    let session = Session { board: app.current, slides, only, index: 0, needs_fit: true, camera_before };
+    app.present_ui.session = Some(session);
     app.sel.clear();
     app.canvas.editing = None;
     Ok(())
@@ -251,7 +252,8 @@ fn handle_input(app: &mut FrankApp, ctx: &egui::Context, response: &egui::Respon
             || input.key_pressed(Key::ArrowDown)
             || input.key_pressed(Key::PageDown)
             || input.key_pressed(Key::Space);
-        let previous = input.key_pressed(Key::ArrowLeft) || input.key_pressed(Key::ArrowUp) || input.key_pressed(Key::PageUp);
+        let previous =
+            input.key_pressed(Key::ArrowLeft) || input.key_pressed(Key::ArrowUp) || input.key_pressed(Key::PageUp);
         (next, previous, input.key_pressed(Key::Home), input.key_pressed(Key::End), input.key_pressed(Key::Escape))
     });
     if escape {
@@ -439,7 +441,8 @@ mod tests {
     fn presenting_zones_makes_a_slide_of_each_and_stop_gives_the_camera_back() {
         let (mut app, dir) = app_with_zones();
         let camera = app.canvas.cam;
-        let shown = apply(&mut app, PresentSet { mode: Some(PresentMode::Zones), board: None, slide: Some(5) }).unwrap();
+        let zones = PresentSet { mode: Some(PresentMode::Zones), board: None, slide: Some(5) };
+        let shown = apply(&mut app, zones).unwrap();
         assert_eq!(shown, PresentStatus { is_presenting: true, slide: 1, slides: 2 });
         assert!(is_locked(&app), "nothing is edited while presenting");
         app.canvas.cam.zoom = 3.0;

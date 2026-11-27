@@ -82,7 +82,11 @@ fn allocate_ids(ws: &mut Workspace, project: BoardId, boards: &[BoardId]) -> IdM
 }
 
 /// What a copy of `project` (from `source`) gives new ids to, besides its boards: its info and its synced groups.
-fn ids_to_rewrite(source: &Workspace, project: BoardId, boards: &[BoardId]) -> (crate::project_info::ProjectInfo, HashSet<u64>) {
+fn ids_to_rewrite(
+    source: &Workspace,
+    project: BoardId,
+    boards: &[BoardId],
+) -> (crate::project_info::ProjectInfo, HashSet<u64>) {
     let info = source.project_info(project).clone();
     let sync_groups: HashSet<u64> = boards
         .iter()
@@ -94,7 +98,12 @@ fn ids_to_rewrite(source: &Workspace, project: BoardId, boards: &[BoardId]) -> (
 }
 
 /// New ids from `target` for every board, colour, font, label and synced group of the copy.
-fn allocate(target: &mut Workspace, boards: &[BoardId], info: &crate::project_info::ProjectInfo, sync_groups: HashSet<u64>) -> IdMap {
+fn allocate(
+    target: &mut Workspace,
+    boards: &[BoardId],
+    info: &crate::project_info::ProjectInfo,
+    sync_groups: HashSet<u64>,
+) -> IdMap {
     let mut ids = IdMap::default();
     for board in boards {
         ids.boards.insert(*board, target.alloc_id());
@@ -119,7 +128,12 @@ fn allocate(target: &mut Workspace, boards: &[BoardId], info: &crate::project_in
 
 /// Copies `project` and its boards from another workspace (a project archive, DR14.4) into `ws` as a new last
 /// project, with fresh ids, as [`duplicate_project`] does. Returns the new project first, then its boards.
-pub(crate) fn import_project(ws: &mut Workspace, source: &Workspace, project: BoardId, name: Option<&str>) -> Result<Vec<BoardId>, String> {
+pub(crate) fn import_project(
+    ws: &mut Workspace,
+    source: &Workspace,
+    project: BoardId,
+    name: Option<&str>,
+) -> Result<Vec<BoardId>, String> {
     let originals = subtree(source, project);
     let (info, sync_groups) = ids_to_rewrite(source, project, &originals);
     let ids = allocate(ws, &originals, &info, sync_groups);

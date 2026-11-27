@@ -282,7 +282,11 @@ pub fn menu_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
     }
     let is_space = app.ws.board(board).is_some_and(|found| found.kind == fc_core::BoardKind::Design);
     let (shortcut_label, duplicate_label) =
-        if is_space { ("Another card of this space", "Duplicate space") } else { ("Create shortcut", "Duplicate board") };
+        if is_space {
+            ("Another card of this space", "Duplicate space")
+        } else {
+            ("Create shortcut", "Duplicate board")
+        };
     let shortcut = row(ui, Icon::ArrowBendUpRight, shortcut_label);
     if shortcut.tooltip("A card that opens this board; move it anywhere").clicked() {
         ui.close();

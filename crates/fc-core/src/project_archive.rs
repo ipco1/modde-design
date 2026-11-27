@@ -154,7 +154,8 @@ fn write_zip(path: &Path, json: &str, asset_ids: &BTreeSet<String>, assets_dir: 
 /// Reads a project archive: copies its assets into `assets_dir` and returns the command that adds the project.
 pub fn read(path: &Path, assets_dir: &Path) -> Result<crate::command::Command, String> {
     let file = std::fs::File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let mut zip = zip::ZipArchive::new(std::io::BufReader::new(file)).map_err(|error| format!("not a project archive: {error}"))?;
+    let reader = std::io::BufReader::new(file);
+    let mut zip = zip::ZipArchive::new(reader).map_err(|error| format!("not a project archive: {error}"))?;
     if zip.len() > MAX_ENTRIES {
         return Err(format!("the archive has more than {MAX_ENTRIES} files"));
     }

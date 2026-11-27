@@ -43,6 +43,10 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
         ui.close();
         crate::templates::open_library(app);
     }
+    if row(ui, Some(Icon::GearSix), "Preferences…", "").clicked() {
+        ui.close();
+        crate::prefs_window::open_prefs(app);
+    }
     menu_separator(ui);
     board_toggles(app, ui);
     let prefs = &mut app.canvas.view.prefs;

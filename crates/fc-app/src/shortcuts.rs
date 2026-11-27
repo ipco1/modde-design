@@ -89,6 +89,7 @@ const AREAS: &[&[Binding]] = &[
     crate::my_tasks::BINDINGS,
     crate::topbar::BINDINGS,
     crate::present::BINDINGS,
+    crate::prefs_window::BINDINGS,
 ];
 
 /// The shortcut `key` with the platform's command key (Ctrl, or ⌘ on a Mac).
@@ -113,6 +114,8 @@ pub fn handle(app: &mut FrankApp, ctx: &egui::Context) {
             // Several tool keys in one frame: the last tool in the table wins.
             TOOLS.iter().rev().find(|info| input.modifiers.is_none() && input.key_pressed(info.key))
         });
+        // A tool key the user turned off (DR18) picks nothing.
+        let picked = picked.filter(|info| crate::prefs::is_shortcut_on(&crate::prefs_window::tool_key_label(info.key)));
         if let Some(info) = picked {
             crate::tool::press_key(app, ctx, info.tool);
         }
@@ -172,7 +175,9 @@ fn fired_bindings(ctx: &egui::Context, bindings: &[Binding], keyboard: Keyboard)
             };
         }
     });
-    bindings.iter().zip(has_fired).filter(|(_, fired)| *fired).map(|(binding, _)| *binding).collect()
+    let fired = bindings.iter().zip(has_fired).filter(|(_, fired)| *fired).map(|(binding, _)| *binding);
+    // A shortcut the user turned off (DR18) doesn't run. ponytail: its keys were still consumed above.
+    fired.filter(|binding| crate::prefs::is_shortcut_on(&crate::prefs_window::keys_label(binding.keys))).collect()
 }
 
 /// Consumes the presses of `shortcut` whose modifiers match it exactly. egui's `consume_shortcut` ignores extra

@@ -67,7 +67,8 @@ pub fn show_last_card_question(app: &mut FrankApp, ctx: &egui::Context) {
         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .open(&mut is_open)
         .show(ctx, |ui| {
-            ui.label(format!("This is the last card of \u{201c}{name}\u{201d}. Move the design space to the trash too?"));
+            let question = format!("This is the last card of \u{201c}{name}\u{201d}. Move the design space to the trash too?");
+            ui.label(question);
             ui.label("If you keep it, it stays in the project tree and you can add a card for it again.");
             ui.horizontal(|ui| {
                 if ui.button("Keep the space").clicked() {
@@ -113,7 +114,10 @@ pub fn duplicate_space_cards(app: &mut FrankApp, items: &[Id]) -> Vec<Id> {
 fn are_space_resources(app: &FrankApp, items: &[Id]) -> bool {
     let is_resource = |id: &Id| {
         app.doc.item(*id).is_some_and(|item| {
-            matches!(item.kind, ItemKind::Media { .. } | ItemKind::ImageStack(_) | ItemKind::Swatch(_) | ItemKind::Font(_))
+            matches!(
+                item.kind,
+                ItemKind::Media { .. } | ItemKind::ImageStack(_) | ItemKind::Swatch(_) | ItemKind::Font(_)
+            )
         })
     };
     !items.is_empty() && items.iter().all(is_resource)

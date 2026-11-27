@@ -40,7 +40,11 @@ pub struct BoardCopyItems {
     pub to: BoardId,
 }
 
-pub(crate) fn card_remove(ws: &mut Workspace, remove: &BoardCardRemove, stamp: &Stamp) -> Result<Outcome, CommandError> {
+pub(crate) fn card_remove(
+    ws: &mut Workspace,
+    remove: &BoardCardRemove,
+    stamp: &Stamp,
+) -> Result<Outcome, CommandError> {
     let doc = crate::items::doc(ws, remove.board)?;
     for id in &remove.items {
         match doc.item(*id).map(|item| &item.kind) {
@@ -75,7 +79,9 @@ pub(crate) fn copy_items(ws: &mut Workspace, copy: &BoardCopyItems) -> Result<Ou
 /// How many cards show `space` on any board: its own board card and every shortcut to it.
 pub fn card_count(ws: &Workspace, space: BoardId) -> usize {
     let shows_space =
-        |kind: &ItemKind| matches!(kind, ItemKind::BoardRef { board } | ItemKind::BoardShortcut { board } if *board == space);
+        |kind: &ItemKind| {
+            matches!(kind, ItemKind::BoardRef { board } | ItemKind::BoardShortcut { board } if *board == space)
+        };
     ws.boards.values().flat_map(|board| &board.doc.items).filter(|item| shows_space(&item.kind)).count()
 }
 
@@ -101,7 +107,14 @@ mod tests {
         let mut workspace = Workspace::default();
         let project = workspace.add_project("Brand");
         let create =
-            BoardCreate { parent: project, name: "Logo".into(), kind: BoardKind::Design, at: None, wall: None, index: None };
+            BoardCreate {
+                parent: project,
+                name: "Logo".into(),
+                kind: BoardKind::Design,
+                at: None,
+                wall: None,
+                index: None,
+            };
         let outcome = run(&mut workspace, Command::BoardCreate(create)).unwrap();
         (workspace, project, outcome.boards[0], outcome.items[0])
     }

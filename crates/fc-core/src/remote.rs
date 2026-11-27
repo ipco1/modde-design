@@ -172,6 +172,28 @@ pub enum PresentMode {
     Stop,
 }
 
+/// Changes the user's preferences (DR18; canvas menu "Preferences…"). They are the user's for every project and
+/// are saved outside the project folder. Absent fields stay as they are. Answers every preference. Live mode only.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PrefsSet {
+    /// Undo and redo buttons in the canvas's top-left corner. On by default.
+    #[serde(default)]
+    pub shows_undo_redo: Option<bool>,
+    /// Times read 21:30 (true, the default) or 9:30 PM (false).
+    #[serde(default)]
+    pub uses_24_hour_clock: Option<bool>,
+    /// The shortcuts turned off, as the shortcuts window (`?`) writes their keys ("Ctrl+D", "N"). Replaces the list;
+    /// `[]` turns every shortcut back on.
+    #[serde(default)]
+    pub disabled_shortcuts: Option<Vec<String>>,
+    /// New boards show the dot grid.
+    #[serde(default)]
+    pub new_board_shows_grid: Option<bool>,
+    /// The zoom new boards open with (0.05–8, 1 = 100 %). `null`: 100 %.
+    #[serde(default, deserialize_with = "crate::patch::clearable", skip_serializing_if = "Option::is_none")]
+    pub new_board_start_zoom: Option<Option<f32>>,
+}
+
 /// What the presentation shows now, the answer of `present`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PresentStatus {
@@ -245,6 +267,8 @@ pub enum ViewCommand {
     Present(PresentSet),
     /// Board export drawn by the app (DR14.1); answers a [`BoardExported`] once the file is written.
     BoardExport(BoardExport),
+    /// The user's preferences (DR18); answers them all.
+    PrefsSet(PrefsSet),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]

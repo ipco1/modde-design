@@ -232,6 +232,10 @@ fn handle(app: &mut FrankApp, ctx: &egui::Context, req: Request) -> Response {
                 Ok(removed) => Response::ok(removed),
                 Err(message) => Response::err(message),
             },
+            ViewCommand::PrefsSet(set) => match crate::prefs::apply_set(&set) {
+                Ok(prefs) => Response::ok(prefs),
+                Err(message) => Response::err(message),
+            },
             ViewCommand::Present(request) => match crate::present::apply(app, request) {
                 Ok(status) => Response::ok(status),
                 Err(message) => Response::err(message),

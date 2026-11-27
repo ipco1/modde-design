@@ -1,4 +1,5 @@
-//! The user's own preferences, the same in every project: today the interface theme (light or dark).
+//! The user's own preferences, the same in every project (DR18): the interface theme (light or dark), the undo and
+//! redo buttons, shortcuts turned off, the 12 or 24 hour clock, and how new boards start (grid, zoom).
 //!
 //! They live outside any project folder, in `$XDG_CONFIG_HOME/frankencanvas/prefs.json` (or
 //! `~/.config/frankencanvas/prefs.json`), so opening someone else's project never changes them. The file is read
@@ -10,14 +11,16 @@
 //!   saved as usual.
 //! - `FRANKENCANVAS_REDUCED_MOTION=1` turns decorative motion off (egui has no OS "reduce motion" query).
 //!
-//! MCP parity: the theme is `view_set`'s `theme` field (live), which calls [`set_theme`] like the theme button.
+//! MCP parity: the theme is `view_set`'s `theme` field (live), which calls [`set_theme`] like the theme button; the
+//! rest is `prefs_set` (live), which calls [`apply_set`] like the Preferences window (`prefs_window.rs`).
 
 use crate::theme::{self, ThemeMode};
 use eframe::egui;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::sync::mpsc::Sender;
+use std::sync::{Mutex, OnceLock};
 
 /// Forces the theme for one run: `light` or `dark`.
 pub const THEME_ENV: &str = "FRANKENCANVAS_THEME";
@@ -27,17 +30,139 @@ const FILE_NAME: &str = "prefs.json";
 
 /// What `prefs.json` holds. Unknown keys are ignored and missing ones take their default, so older and newer
 /// versions of the app can share the file.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Prefs {
     #[serde(default)]
     pub theme: ThemeMode,
+    /// Undo and redo buttons in the canvas's top-left corner.
+    #[serde(default = "is_on")]
+    pub shows_undo_redo: bool,
+    /// Times read 21:30 (on) or 9:30 PM (off).
+    #[serde(default = "is_on")]
+    pub uses_24_hour_clock: bool,
+    /// Keyboard shortcuts turned off, by the keys that fire them as the shortcuts window shows them ("Ctrl+D").
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub disabled_shortcuts: BTreeSet<String>,
+    /// New boards show the dot grid.
+    #[serde(default)]
+    pub new_board_shows_grid: bool,
+    /// The zoom new boards open with the first time (1 = 100 %). `None`: 100 %.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_board_start_zoom: Option<f32>,
 }
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Prefs {
+            theme: ThemeMode::default(),
+            shows_undo_redo: true,
+            uses_24_hour_clock: true,
+            disabled_shortcuts: BTreeSet::new(),
+            new_board_shows_grid: false,
+            new_board_start_zoom: None,
+        }
+    }
+}
+
+fn is_on() -> bool {
+    true
+}
+
+/// The preferences in use this run (the theme also lives in `theme`, which paints with it).
+fn current() -> &'static Mutex<Prefs> {
+    static CURRENT: OnceLock<Mutex<Prefs>> = OnceLock::new();
+    CURRENT.get_or_init(|| Mutex::new(Prefs::default()))
+}
+
+/// A copy of the preferences in use.
+pub fn get() -> Prefs {
+    current().lock().map(|prefs| prefs.clone()).unwrap_or_default()
+}
+
+/// Changes the preferences in use and saves them.
+pub fn update(change: impl FnOnce(&mut Prefs)) {
+    let saved = {
+        let Ok(mut prefs) = current().lock() else { return };
+        change(&mut prefs);
+        prefs.theme = theme::mode();
+        prefs.clone()
+    };
+    save_in_background(saved);
+}
+
+/// Whether the shortcut fired by `keys` (as the shortcuts window writes them) is on.
+pub fn is_shortcut_on(keys: &str) -> bool {
+    current().lock().map_or(true, |prefs| !prefs.disabled_shortcuts.contains(keys))
+}
+
+/// A time of day (`HH:MM`) as the user reads times: as it is on the 24 hour clock, else `9:30 AM`.
+pub fn time_label(time: &str) -> String {
+    let uses_24 = current().lock().map_or(true, |prefs| prefs.uses_24_hour_clock);
+    format_time(time, uses_24)
+}
+
+fn format_time(time: &str, uses_24_hour_clock: bool) -> String {
+    if uses_24_hour_clock {
+        return time.to_owned();
+    }
+    let Some((hours, minutes)) = time.split_once(':') else { return time.to_owned() };
+    let Ok(hours) = hours.parse::<u32>() else { return time.to_owned() };
+    let half = if hours < 12 { "AM" } else { "PM" };
+    let twelve = match hours % 12 {
+        0 => 12,
+        other => other,
+    };
+    format!("{twelve}:{minutes} {half}")
+}
+
+/// The board settings a new board gets from the preferences, as a `board_update` for it, or `None` when they are
+/// the defaults.
+pub fn new_board_update(board: fc_core::BoardId) -> Option<fc_core::board_settings::BoardUpdate> {
+    let prefs = get();
+    if !prefs.new_board_shows_grid && prefs.new_board_start_zoom.is_none() {
+        return None;
+    }
+    Some(fc_core::board_settings::BoardUpdate {
+        board,
+        grid_shown: prefs.new_board_shows_grid.then_some(true),
+        start_zoom: prefs.new_board_start_zoom.map(Some),
+        ..Default::default()
+    })
+}
+
+/// Applies a `prefs_set` (the Preferences window and MCP live mode) and answers the preferences now in use.
+pub fn apply_set(set: &fc_core::remote::PrefsSet) -> Result<Prefs, String> {
+    if let Some(Some(zoom)) = set.new_board_start_zoom
+        && !(MIN_START_ZOOM..=MAX_START_ZOOM).contains(&zoom)
+    {
+        return Err(format!("new_board_start_zoom must be {MIN_START_ZOOM}–{MAX_START_ZOOM}"));
+    }
+    update(|prefs| {
+        fc_core::patch::set(&mut prefs.shows_undo_redo, &set.shows_undo_redo);
+        fc_core::patch::set(&mut prefs.uses_24_hour_clock, &set.uses_24_hour_clock);
+        fc_core::patch::set(&mut prefs.new_board_shows_grid, &set.new_board_shows_grid);
+        if let Some(zoom) = set.new_board_start_zoom {
+            prefs.new_board_start_zoom = zoom;
+        }
+        if let Some(disabled) = &set.disabled_shortcuts {
+            prefs.disabled_shortcuts = disabled.iter().cloned().collect();
+        }
+    });
+    Ok(get())
+}
+
+/// The start zooms a board accepts (`board_update`'s range).
+const MIN_START_ZOOM: f32 = 0.05;
+const MAX_START_ZOOM: f32 = 8.0;
 
 /// Reads the saved preferences and the environment, and applies them to `ctx`. Call once, after `theme::apply`.
 pub fn apply_at_startup(ctx: &egui::Context) {
     let saved = prefs_path().map(|path| load(&path)).unwrap_or_default();
     let forced = std::env::var(THEME_ENV).ok();
     theme::set_mode(ctx, startup_theme(forced.as_deref(), &saved));
+    if let Ok(mut prefs) = current().lock() {
+        *prefs = saved;
+    }
     let reduced = std::env::var(REDUCED_MOTION_ENV).ok();
     if is_reduced_motion_requested(reduced.as_deref()) {
         theme::set_reduced_motion(ctx, true);
@@ -61,7 +186,7 @@ pub fn set_theme(ctx: &egui::Context, mode: ThemeMode) {
     }
     theme::set_mode(ctx, mode);
     ctx.request_repaint();
-    save_in_background(Prefs { theme: mode });
+    update(|prefs| prefs.theme = mode);
 }
 
 /// The theme to start in: the environment's when it names one, else the saved one.
@@ -165,7 +290,7 @@ mod tests {
         let dir = temp_dir("roundtrip");
         let path = dir.join("frankencanvas").join(FILE_NAME);
         assert_eq!(load(&path), Prefs::default(), "no file yet");
-        save(&path, &Prefs { theme: ThemeMode::Dark }).unwrap();
+        save(&path, &Prefs { theme: ThemeMode::Dark, ..Prefs::default() }).unwrap();
         assert_eq!(load(&path).theme, ThemeMode::Dark);
         std::fs::write(&path, "{ not json").unwrap();
         assert_eq!(load(&path), Prefs::default());
@@ -176,7 +301,7 @@ mod tests {
 
     #[test]
     fn the_environment_forces_the_theme_only_when_it_names_one() {
-        let saved = Prefs { theme: ThemeMode::Dark };
+        let saved = Prefs { theme: ThemeMode::Dark, ..Prefs::default() };
         assert_eq!(startup_theme(None, &saved), ThemeMode::Dark);
         assert_eq!(startup_theme(Some(" Light "), &saved), ThemeMode::Light);
         assert_eq!(startup_theme(Some("sepia"), &saved), ThemeMode::Dark);
@@ -200,6 +325,23 @@ mod tests {
         assert_eq!(theme::mode(), ThemeMode::Dark);
         toggle_theme(&ctx);
         assert_eq!(theme::mode(), ThemeMode::Light);
+    }
+
+    #[test]
+    fn the_12_hour_clock_reads_noon_and_midnight_as_twelve() {
+        assert_eq!(format_time("21:30", true), "21:30");
+        assert_eq!(format_time("21:30", false), "9:30 PM");
+        assert_eq!(format_time("00:05", false), "12:05 AM");
+        assert_eq!(format_time("12:00", false), "12:00 PM");
+        assert_eq!(format_time("not a time", false), "not a time");
+    }
+
+    #[test]
+    fn a_file_from_before_the_new_preferences_keeps_their_defaults() {
+        let prefs: Prefs = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
+        assert!(prefs.shows_undo_redo);
+        assert!(prefs.uses_24_hour_clock);
+        assert!(prefs.disabled_shortcuts.is_empty());
     }
 
     #[test]

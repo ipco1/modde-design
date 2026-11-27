@@ -128,7 +128,15 @@ mod tests {
 
     fn create(workspace: &mut Workspace, board: BoardId, kind: ItemKind, x: f32) -> Id {
         let create =
-            ItemCreate { board, kind, pos: Some(v2(x, 0.0)), size: Some(v2(200.0, 100.0)), name: None, wall: None, index: None };
+            ItemCreate {
+                board,
+                kind,
+                pos: Some(v2(x, 0.0)),
+                size: Some(v2(200.0, 100.0)),
+            name: None,
+                wall: None,
+                index: None,
+            };
         command::apply(workspace, &Command::ItemCreate(create), &stamp()).unwrap().items[0]
     }
 
@@ -160,7 +168,8 @@ mod tests {
         let area = zone(&mut workspace, board, 0.0);
         let note = create(&mut workspace, board, ItemKind::Note { text: String::new() }, 0.0);
         let moves = vec![ItemPos { item: area, pos: v2(500.0, 0.0) }];
-        command::apply(&mut workspace, &Command::ItemsMove(ItemsMove { board, moves, time: 0.0, record: false }), &stamp())
+        let move_zone = Command::ItemsMove(ItemsMove { board, moves, time: 0.0, record: false });
+        command::apply(&mut workspace, &move_zone, &stamp())
             .unwrap();
         let doc = &workspace.board(board).unwrap().doc;
         assert_eq!(doc.item(note).unwrap().transform.pos, v2(0.0, 0.0));

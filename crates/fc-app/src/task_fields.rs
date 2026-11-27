@@ -89,8 +89,9 @@ pub fn reminder_choice(ui: &mut egui::Ui, due_date: &str, reminder: Option<&str>
             change = Some(preset.and_then(|preset| dates::reminder_at(due_date, preset)));
         }
     }
-    if let (Some(custom), Some(None)) = (reminder, current) {
-        ui.label(small(format!("Custom: {}", custom.replace('T', " "))).color(theme::text_secondary()));
+    let field = ui.scope_id().with("fc-custom-reminder");
+    if let Some(custom) = custom_reminder(ui, field, reminder) {
+        change = Some(custom);
     }
     change
 }
@@ -206,5 +207,64 @@ mod tests {
         assert_eq!(cut_chars("Sesión de fotos", 6), "Sesión\u{2026}");
         assert_eq!(cut_chars("ééé", 2), "éé\u{2026}");
         assert_eq!(cut_chars("", 2), "");
+    }
+}
+
+/// Width of the custom reminder field (`YYYY-MM-DD HH:MM`).
+const CUSTOM_REMINDER_WIDTH: f32 = 140.0;
+
+/// A reminder at any date and time (DR8.2): a `YYYY-MM-DD HH:MM` field under the presets, applied on Enter or when
+/// it loses focus. `field` keeps the draft between frames. Returns the new reminder, as the presets do.
+pub fn custom_reminder(ui: &mut egui::Ui, field: egui::Id, reminder: Option<&str>) -> Option<Option<String>> {
+    let stored = reminder.map(|reminder| reminder.replace('T', " ")).unwrap_or_default();
+    // While the field isn't focused it shows the stored reminder, so a preset picked above shows here at once.
+    let is_focused = ui.memory(|memory| memory.has_focus(field));
+    let saved_draft = if is_focused { ui.data_mut(|data| data.get_temp::<String>(field)) } else { None };
+    let mut draft = saved_draft.unwrap_or_else(|| stored.clone());
+    let mut change = None;
+    ui.horizontal(|ui| {
+        ui.label(small("Custom").color(theme::text_secondary()));
+        let edit = egui::TextEdit::singleline(&mut draft).id(field).hint_text("YYYY-MM-DD HH:MM");
+        let response = ui.add(edit.desired_width(CUSTOM_REMINDER_WIDTH));
+        if response.lost_focus() && draft.trim() != stored {
+            match parse_custom_reminder(&draft) {
+                Ok(reminder) => change = Some(reminder),
+                Err(message) => {
+                    ui.label(small(message).color(theme::danger()));
+                }
+            }
+        }
+    });
+    ui.data_mut(|data| data.insert_temp(field, draft));
+    change
+}
+
+/// `YYYY-MM-DD HH:MM` (or with a `T`) as a stored reminder, `None` when empty.
+fn parse_custom_reminder(text: &str) -> Result<Option<String>, &'static str> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(None);
+    }
+    let (date, time) = text.split_once([' ', 'T']).ok_or("Write the reminder as YYYY-MM-DD HH:MM")?;
+    let time = time.trim();
+    if dates::days_from_date(date.trim()).is_none() || !dates::is_time_of_day(time) {
+        return Err("Write the reminder as YYYY-MM-DD HH:MM");
+    }
+    Ok(Some(format!("{}T{time}", date.trim())))
+}
+
+#[cfg(test)]
+mod custom_reminder_tests {
+    use super::parse_custom_reminder;
+
+    #[test]
+    fn a_custom_reminder_needs_a_date_and_a_time_and_empty_removes_it() {
+        assert_eq!(parse_custom_reminder(" 2026-12-04 21:30 "), Ok(Some("2026-12-04T21:30".to_owned())));
+        assert_eq!(parse_custom_reminder("2026-12-04T08:05"), Ok(Some("2026-12-04T08:05".to_owned())));
+        assert_eq!(parse_custom_reminder(""), Ok(None));
+        assert!(parse_custom_reminder("2026-12-04").is_err());
+        assert!(parse_custom_reminder("tomorrow 9:00").is_err());
+        assert!(parse_custom_reminder("2026-12-04 25:00").is_err());
+        assert!(parse_custom_reminder("2026-12-04 ñ").is_err());
     }
 }

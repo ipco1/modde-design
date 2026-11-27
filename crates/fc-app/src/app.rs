@@ -106,6 +106,8 @@ pub struct FrankApp {
     pub present_ui: crate::present::PresentState,
     /// Board export in progress (DR14.1, `board_export.rs`).
     pub export_ui: crate::board_export::ExportState,
+    /// The Preferences and shortcuts windows (DR18, `prefs_window.rs`).
+    pub prefs_ui: crate::prefs_window::PrefsWindowState,
     pub show_inspector: bool,
     pub show_projects: bool,
     /// Animation clock (kept for animated props; the Motion timeline UI is parked).
@@ -170,6 +172,7 @@ impl FrankApp {
             design_ui: crate::design::DesignState::default(),
             present_ui: crate::present::PresentState::default(),
             export_ui: crate::board_export::ExportState::default(),
+            prefs_ui: crate::prefs_window::PrefsWindowState::default(),
             show_inspector: false,
             show_projects: true,
             time: 0.0,
@@ -462,6 +465,7 @@ impl FrankApp {
                 toolbar::show(self, ui, rect);
             }
             crate::present::show_lock_pill(self, ui, rect);
+            crate::prefs_window::show_undo_redo(self, ui, rect);
             crate::design::empty::show(self, ui, rect);
             crate::organise::tray::show(self, ui, rect);
             if is_compact {
@@ -564,6 +568,7 @@ impl eframe::App for FrankApp {
         crate::versions::show(self, &ctx);
         crate::versions::tick(self, &ctx);
         crate::templates::show(self, &ctx);
+        crate::prefs_window::show(self, &ctx);
         // Toasts last, over every window, on Home as on a board (E-03). The import progress sits at their foot.
         self.show_status(&ctx);
         let import_progress = import::progress(self);

@@ -276,7 +276,10 @@ fn duplicate(app: &mut FrankApp, offset: Option<V2>) -> bool {
         return false;
     }
     // A design space's card duplicates as another card of the same space (DR5.21.13), not in place.
-    let space_cards = if offset.is_none() { crate::boards::space_card::duplicate_space_cards(app, &items) } else { Vec::new() };
+    let space_cards = match offset {
+        None => crate::boards::space_card::duplicate_space_cards(app, &items),
+        Some(_) => Vec::new(),
+    };
     let duplicate = command::ItemsDuplicate { board: app.current, items, offset };
     match app.dispatch(Command::ItemsDuplicate(duplicate)) {
         Ok(mut outcome) if !outcome.items.is_empty() || !space_cards.is_empty() => {

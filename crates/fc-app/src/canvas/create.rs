@@ -265,6 +265,10 @@ pub fn add_board(app: &mut FrankApp, point: V2, kind: BoardKind) {
         index: slot.map(|(_, index)| index),
     };
     let Ok(outcome) = app.dispatch(Command::BoardCreate(create)) else { return };
+    // The user's preferences for new boards (DR18), in the same undo step.
+    if let Some(update) = outcome.boards.first().and_then(|board| crate::prefs::new_board_update(*board)) {
+        let _ = app.dispatch(Command::Board(fc_core::board::BoardCommand::Update(update)));
+    }
     let Some(&card) = outcome.items.first() else { return };
     app.sel.set(card);
     // ponytail: Milanote focuses the new board's name; I do the same (double-click the name row to rename later).

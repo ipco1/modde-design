@@ -247,6 +247,9 @@ fn add_child(app: &mut FrankApp, parent: BoardId, kind: BoardKind) {
     };
     let create = command::BoardCreate { parent, name: name.into(), kind, at: Some(at), wall: None, index: None };
     if let Some(id) = app.dispatch(Command::BoardCreate(create)).ok().and_then(|o| o.boards.first().copied()) {
+        if let Some(update) = crate::prefs::new_board_update(id) {
+            let _ = app.dispatch(Command::Board(fc_core::board::BoardCommand::Update(update)));
+        }
         app.projects_ui.expanded.insert(parent);
         app.projects_ui.filter.clear();
         start_rename(app, id);

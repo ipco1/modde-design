@@ -73,7 +73,8 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
             continue;
         }
         let item = &app.doc.items[index];
-        if item.is_hidden || frames.is_hidden_by_frame(item.id) || shown_only.is_some_and(|only| !only.contains(&item.id)) {
+        let is_left_out = shown_only.is_some_and(|only| !only.contains(&item.id));
+        if item.is_hidden || frames.is_hidden_by_frame(item.id) || is_left_out {
             continue;
         }
         let transform = app.doc.transform_at(item, time);
