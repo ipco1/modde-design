@@ -3,15 +3,10 @@
 Where Frankencanvas stands against each goal, and what is left. Kiroween deadline: **2026-12-04, 14:00 Pacific**
 (22:00 UTC). No extensions.
 
-How to read it:
-- Progress counts each function as done = 1, partly done = 0.5, not started = 0, from `docs/TODO.md` (Draft, `DRx.y`)
-  and `docs/design-gap.md` (Design, `Xn.m`). Those statuses come from reading the code, not from running the app.
-- Which functions belong to each milestone is a judgment call (lead, 2026-11-23). The owner can move them.
-- Target dates are proposals, not decisions.
-- **Keep it current:** when you tick a function in `docs/TODO.md` that a milestone lists, update its row here.
-
-Counted on **2026-11-23**; M1 and M2 updated **2026-11-26** after the interface kit was merged, and M1, M6–M8 again
-on **2026-11-26** after the m1 run (image bank, web video player, load check).
+> **Retired on 2026-11-27.** These percentages counted functions ticked by reading the code; Design reached "about
+> 70 %" this way and the first real session with it failed (`docs/agents/frankencanvas-mcp-estudio.md`). Progress is
+> now the scenarios in `docs/ROADMAP.md`. This file is kept for history and for the submission checklist (M5), which
+> still applies; don't update the percentages.
 
 ## Summary
 

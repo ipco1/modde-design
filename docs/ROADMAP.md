@@ -1,0 +1,112 @@
+# Roadmap: scenarios, not function lists
+
+This file is **the plan**. It replaces the function-by-function roadmap (`docs/MILESTONES.md` percentages, the
+`DRx.y` and `Xn.m` checklists). Those lists stay as a reference of what a feature could include; they no longer say
+what to build next or how far along we are.
+
+## Why it changed (2026-11-27)
+
+The old plan counted functions from the owner's inventories (Draft spec, Figma + Pencil inventory) and ticked them
+by reading the code. Design reached "about 70 %" that way, and the first real session with it was a failure: the same
+*Customers* screen took ~340 MCP calls in Frankencanvas and ~19 in Pencil, nothing ended up inside its frame, the
+agent computed every coordinate by hand and could never see the result (`docs/agents/frankencanvas-mcp-estudio.md`).
+The owner's verdict: "the product is bad, the experience is bad". It took an extra rework to fix.
+
+What fixed it, in one pass, was a different way of working:
+
+1. A **real session** (an agent doing a real job in a real harness) written up as a study: calls, errors, friction,
+   what the better tool did.
+2. An **acceptance test with numbers**, written before any code: ≤ 20 calls, 0 hand-computed coordinates, everything
+   inside the frame, `design_check` clean, a render looked at before delivery.
+3. **One API shape designed up front** after the tools that do it well (Pencil's batch design and screenshots,
+   Figma's node tree, auto layout and variables), instead of one small tool per function.
+4. **Build only what the test needs**, then **run the test end to end** with a fresh binary. Result: 9 calls.
+
+Two more lessons from that night: the session used a **stale `fc-mcp` binary**, which hid half of what existed; and
+the acceptance script lived in `/tmp` and was lost on a reboot. Scenarios now live in the repo and check the binary.
+
+## The rules
+
+- **Progress is scenarios passed, not functions ticked.** A function counts only when a scenario uses it and passes.
+  Never report a percentage of an inventory as progress.
+- **Every scenario has a job, a brief, numbers and a script** (agent scenarios) or a checklist (people scenarios), in
+  `docs/scenarios/` and `scripts/scenarios/`. Its status says when it last passed, on which commit, with the
+  measured numbers.
+- **Nothing is done until it is used.** Agents: the scenario script runs against a freshly built `fc-mcp`
+  (`scripts/scenarios/mcp_session.py` refuses a binary whose `serverInfo.version` is not the current commit) and
+  the result is looked at (`design_render`, or a screenshot of the app window). People: the owner or Sebastian uses
+  it in the app and their friction log is in the scenario file. Code reading, unit tests and clippy are necessary,
+  not sufficient.
+- **Start from the job.** For a new area, first run the job for real and write the study (what the agent or the person
+  tried, the calls, the errors, where it got stuck, what Pencil / Figma / Milanote / Storyflow do). Then the targets.
+  Then the API and UI shape. Then code.
+- **Few strong tools over many small ones.** Prefer a batch tool with a tree (`design_apply`), a compact read with
+  filters, a check and a render over one tool per property. Each still maps onto `Command`s (MCP parity is
+  unchanged: the UI emits the same Commands).
+- **People scenarios go first when the UI changed.** Agents can't click in the app; a person must, before we call a UI
+  done. If nobody can test it this week, the scenario stays open.
+- **Cut by scenario.** For the Kiroween deadline, a scenario that doesn't make the demo or the judges' first ten
+  minutes waits, whatever its inventory priority says.
+
+## Status
+
+Kiroween deadline: **2026-12-04, 14:00 Pacific**. Statuses: `passed` (date, commit, numbers) · `failing` · `not run`.
+
+### Design · agents (MCP)
+
+| Id | Job | Targets | Status | Needs |
+|:--|:--|:--|:--|:--|
+| DA1 | Screen from a brief: the *Customers* CRM page, 1440×1024, after `designv2.md` v5 | ≤ 20 calls · 0 hand coordinates · all inside the root frame · 3 weights · icons · tokens light/dark · `design_check` 0 · render looked at | **passed** 2026-11-27 (`92d729c`): 9 calls, 228 nodes, 0 problems. Script lost with `/tmp`: **re-create it** in `scripts/scenarios/design_customers.py` | Geist bundled (OFL) to match the brief |
+| DA2 | Restyle: the same screen in dark mode, then a new brand accent | ≤ 3 calls · `design_check` 0 (contrast) · render looked at | failing: dark mode found 4 contrast problems (`fg3` dark token) | token fix; a run |
+| DA3 | Edit a screen someone else made: rename, move a column, add a filter, by node names | ≤ 6 calls · layout unbroken · `design_check` 0 | not run | `design_read` by name and path |
+| DA4 | Repeated rows as a component: table rows from one component; change the main, every row follows | DA1's budget + ≤ 3 calls for the change | not run | components and instances (G1–G3); `copy` overrides by key |
+| DA5 | The phone version of DA1 | ≤ 10 calls · fill/hug only · `design_check` 0 | not run | — |
+| DA6 | Hand-off: export DA1 to SVG and to HTML + CSS that look like the render | SVG = render (pixel diff below a threshold) · HTML opens and matches | not run | code export (K2, K3) |
+| DA7 | Design from the mood board: colours, images and fonts of a Draft board become variables and assets of a screen | ≤ 6 calls · every image by asset reference | not run | cross-board reads; assets by reference |
+
+### Design · people (app)
+
+| Id | Job | Targets | Status |
+|:--|:--|:--|:--|
+| DP1 | **First 15 minutes**: open a design space and build a card (frame with auto layout, text, icon, a token colour) with no help | no blocker · at most 3 "how do I…?" · friction log written | **not run: top priority** |
+| DP2 | Rebuild DA1 by hand from its PNG (a Figma user) | ≤ 45 min · friction log | not run |
+| DP3 | A heavy space: 500 nodes, pan, zoom, drag, select all | ≤ 16 ms a frame in a release build, no hitch | partly: 1 ms hover, 6 ms drag with 500 nodes (debug bench); never by hand |
+
+### Mood board · agents (MCP)
+
+| Id | Job | Targets | Status | Needs |
+|:--|:--|:--|:--|:--|
+| MA1 | "Build me a mood board about *X*" from Kiro (`--agent frankencanvas`) on a fresh project | ≤ 15 calls · images credited · palette · masonry · one undo step · render looked at | **not run: run it for real first and write the study**, as for DA1 | a render of Draft boards for agents (today `design_render` skips most cards); batch create on Draft boards |
+| MA2 | Tidy a messy board: group by theme into walls, align, move duplicates to the trash | ≤ 8 calls · nothing lost · one undo step | not run | — |
+| MA3 | Board from an idea: walls, notes and tasks from a paragraph | ≤ 6 calls | not run | — |
+| MA4 | Palette from the board's images into project colours (and Design variables) | ≤ 3 calls | not run | — |
+
+### Mood board · people (app)
+
+| Id | Job | Targets | Status |
+|:--|:--|:--|:--|
+| MP1 | Collect references: drop 30 files, paste 5 links and 3 YouTube videos, sort them into walls, label them | no lag · nothing lost · friction log | partly: load bench (110 images, 25 videos, 40 GIFs, 300 notes: 2.2 ms a frame, debug); never by hand |
+| MP2 | Find it later: search by text, label and kind; open the result | ≤ 3 actions | not run |
+| MP3 | Present the board to a client | full screen, arrows, Esc | not run |
+
+### Platform and submission
+
+| Id | Job | Targets | Status |
+|:--|:--|:--|:--|
+| PL1 | A stale `fc-mcp` can't fool a scenario | the runner refuses a binary whose version isn't `HEAD` | passed 2026-11-27 (`mcp_session.py` + `serverInfo.version`) |
+| PL2 | A judge installs from the README and a release binary on a clean machine | ≤ 10 min, no step missing | not run |
+| SU1 | The video: MA1, DA1 and a minute of DP1, under 3 minutes | recorded, public, no copyrighted music | not run |
+
+## Order until the deadline (lead's proposal)
+
+1. **DP1 and MP1 by hand** (owner or Sebastian, 15 minutes each): their friction logs decide the next fixes.
+2. **MA1 for real** from Kiro, written up as a study; then fix until it passes. It is the demo.
+3. **DA1 script back in the repo** and DA2 passing (both small).
+4. DA3, then DA4 (components) if there is time; DA6 only for the SVG half.
+5. PL2 and SU1 from 2026-12-02.
+
+## How to add a scenario
+
+Copy `docs/scenarios/TEMPLATE.md`: job, who, brief, targets with numbers, how to run it (script or checklist),
+status history, friction log, the inventory rows it touches (for reference only). Agent scenarios get a script under
+`scripts/scenarios/` built on `mcp_session.py`.

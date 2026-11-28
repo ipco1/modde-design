@@ -1,5 +1,8 @@
 # Tasks: the Kiroween cut
 
+> Reference backlog since 2026-11-27. What to build next and when something counts as done come from the scenarios
+> in `docs/ROADMAP.md`; a task is ticked only when a passing scenario uses it.
+
 Ticked tasks were built before this spec was written (2026-11-23); see `docs/HISTORY.md` for when and where.
 
 - [x] 1. Mood board v3

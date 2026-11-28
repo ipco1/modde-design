@@ -1,5 +1,10 @@
 # TODO
 
+> **This is a reference backlog, not the plan.** The plan is `docs/ROADMAP.md`: scenarios with numbers, run for real
+> (agents with a fresh `fc-mcp`, people in the app). A line here is ticked only when a passing scenario uses it, and
+> the line names that scenario (`(DA1)`, `(MP1)`). Lines ticked before 2026-11-27 were ticked by reading the code;
+> treat them as "exists", not "works". Never report a share of this list as progress.
+
 Built from `docs/draft-funciones-v1.01.md`, the owner's Draft mode spec (local only, gitignored; v1.01 replaces
 `draft-funciones.md` and adds DR5.21, the design space card). The Design mode inventory is
 `docs/design-funciones.md`; what we have of it is in `docs/design-gap.md`. The spec is a draft, so
@@ -37,29 +42,12 @@ Legend: `[ ]` open · `[~]` partly done · `[x]` done · `(agent)` who owns it.
 - **"Project" means two things**: the folder on disk (`project.rs`, `--project`) and a top-level board in the sidebar
   (`ProjectCreate`). Rename one of them? (code-style skill §0)
 
-## Kiroween cut (proposal, lead's judgment, 15 days)
+## Kiroween cut
 
-In order. Each step points to the backlog below. Nothing here is decided until the owner confirms.
+Replaced on 2026-11-27 by the scenario order in `docs/ROADMAP.md` ("Order until the deadline"). The old function
+cut (mood board v3, operation log, collaboration, MCP for the demo, SVG export, story) is in git history.
 
-1. **Mood board, v3 complete:** labels as tag pills (DR7.4), link card with preview (DR5.4), file card (DR5.7),
-   swatch with hex and palette from an image (DR5.11, DR5.11.3), to-do with due and assignee chips (DR5.13, DR8.1,
-   DR8.3), board card summary and thumbnail (DR2.2.2, DR2.2.8), captions (DR5.5), masonry layout (DR4.11.4),
-   copy/cut/paste and pasting text or URLs (DR4.5), lock (DR4.8), heading (DR5.2).
-2. **Operation log** (§0.4): author and transaction on every Command, one undo step per gesture and per agent turn
-   (DR11.2), trash instead of deleting for good (DR11.4, DR16.6).
-3. **Collaboration, self-hosted** (DR10): `fc-server`, share link over cloudflared, presence with the agent as a
-   collaborator (DR10.6.3), one undo stack per person (DR11.1).
-4. **MCP for the demo** (DR16, DR17): see images, batch create, images from a URL, palette and layout tools, so
-   "build me a mood board" works end to end from Kiro or T3.
-5. **SVG export** (part K1 of `docs/design-funciones.md`, owner 2026-11-23): selection to an SVG file, Copy as SVG
-   and an `export_svg` MCP tool. Spec: `.kiro/specs/kiroween-cut/` Requirement 5, task 6. Done 2026-11-26 except
-   PBT 5.4.
-6. **Story**: waits for the decision above.
-
-Left out of the cut: documents, tables, kanban, the template library, notifications, export, accounts and OAuth,
-quotas, cloud hosting.
-
-## Draft spec backlog
+## Draft spec backlog (reference)
 
 Every function (`DRx.y`) and subfunction (`DRx.y.z`) of the spec has a line here, in the spec's order. A subfunction
 has its parent's priority unless the line says otherwise. Origin: M = Milanote, S = Storyflow, New = neither.

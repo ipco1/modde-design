@@ -1,0 +1,111 @@
+"""A small MCP client for scenario scripts: starts `fc-mcp` over stdio, refuses a stale binary, counts tool calls
+and saves the images tools return.
+
+Usage from a scenario script:
+
+    from mcp_session import Session
+    with Session(project="/tmp/fc-da1") as session:
+        board = session.call("board_create", {"parent": project, "name": "Screens", "kind": "Design"})
+        ...
+        session.save_images("target/scenarios/DA1")
+        print(session.report())
+
+A binary is stale when its `serverInfo.version` (`0.1.0+<commit>`) is not the commit of the checkout's HEAD. Build
+first: `cargo build -p fc-mcp`. Pass `allow_stale=True` only to reproduce an old run.
+"""
+
+import base64
+import json
+import os
+import subprocess
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+SERVER = REPO / "target" / "debug" / "fc-mcp"
+
+
+class ToolError(Exception):
+    """A tool call that came back with `isError: true`."""
+
+
+class Session:
+    def __init__(self, project, allow_stale=False, server=SERVER):
+        self.project = str(project)
+        self.allow_stale = allow_stale
+        self.server = str(server)
+        self.calls = []
+        self.images = []
+        self.next_id = 0
+        self.process = None
+
+    def __enter__(self):
+        os.makedirs(self.project, exist_ok=True)
+        self.process = subprocess.Popen(
+            [self.server, "--project", self.project],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        info = self._rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "scenario"}})
+        self.version = info["serverInfo"]["version"]
+        self._check_fresh()
+        self._notify("notifications/initialized")
+        return self
+
+    def __exit__(self, *exc):
+        self.process.stdin.close()
+        self.process.wait(timeout=10)
+
+    def call(self, name, arguments):
+        """Calls a tool and returns its structured content. Raises `ToolError` on a tool error. Counts the call."""
+        result = self._rpc("tools/call", {"name": name, "arguments": arguments})
+        self.calls.append(name)
+        for block in result.get("content", []):
+            if block.get("type") == "image":
+                self.images.append((name, block["data"], block.get("mimeType", "image/png")))
+        if result.get("isError"):
+            text = " ".join(block.get("text", "") for block in result.get("content", []))
+            raise ToolError(f"{name}: {text}")
+        return result.get("structuredContent", {})
+
+    def save_images(self, folder):
+        """Writes every image a tool returned as `<n>-<tool>.png` under `folder`; returns the paths."""
+        os.makedirs(folder, exist_ok=True)
+        paths = []
+        for index, (tool, data, _mime) in enumerate(self.images, start=1):
+            path = Path(folder) / f"{index}-{tool}.png"
+            path.write_bytes(base64.b64decode(data))
+            paths.append(str(path))
+        return paths
+
+    def report(self):
+        """One line for the scenario's status history."""
+        return f"{len(self.calls)} calls on {self.version}: {', '.join(self.calls)}"
+
+    def _check_fresh(self):
+        head = subprocess.run(
+            ["git", "-C", str(REPO), "rev-parse", "--short=10", "HEAD"], capture_output=True, text=True
+        ).stdout.strip()
+        built_from = self.version.split("+", 1)[-1].removesuffix("-dirty")
+        if built_from != head and not self.allow_stale:
+            raise SystemExit(f"fc-mcp is stale: built from {built_from}, HEAD is {head}. Run `cargo build -p fc-mcp`.")
+
+    def _send(self, message):
+        self.process.stdin.write(json.dumps(message) + "\n")
+        self.process.stdin.flush()
+
+    def _notify(self, method):
+        self._send({"jsonrpc": "2.0", "method": method})
+
+    def _rpc(self, method, params):
+        self.next_id += 1
+        self._send({"jsonrpc": "2.0", "id": self.next_id, "method": method, "params": params})
+        while True:
+            line = self.process.stdout.readline()
+            if not line:
+                raise RuntimeError(f"fc-mcp closed during {method}")
+            reply = json.loads(line)
+            if reply.get("id") == self.next_id:
+                if "error" in reply:
+                    raise RuntimeError(f"{method}: {reply['error']}")
+                return reply["result"]

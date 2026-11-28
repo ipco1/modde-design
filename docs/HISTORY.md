@@ -3,6 +3,18 @@
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
 <<<<<<< HEAD
+## 2026-11-27 · The plan becomes scenarios
+- `docs/ROADMAP.md` is the plan now: scenarios for Design (DA1–DA7 agents, DP1–DP3 people), the mood board
+  (MA1–MA4, MP1–MP3), platform and submission, each with targets in numbers and a status that says when it last
+  passed. It replaces the function-count roadmap, which reached "Design ~70 %" and then failed its first real use.
+- `docs/scenarios/` (template, DA1, DP1, MA1) and `scripts/scenarios/mcp_session.py` (stdio MCP client that refuses a
+  stale `fc-mcp`, counts calls, saves returned images; smoke-tested with 4 calls and a render).
+- `docs/TODO.md`, `docs/design-gap.md`, `.kiro/specs/kiroween-cut/tasks.md` marked as reference backlogs;
+  `docs/MILESTONES.md` percentages retired (the submission checklist stays). `design-gap.md`'s duplicated summary
+  table merged. AGENTS.md §2 rule and §3 feedback, steering `product.md` and `tech.md`, and the Kiro agent's prompt
+  and spawn hook point at the roadmap.
+- DA1's 2026-11-27 script (9 calls) was in `/tmp` and was lost on a reboot: re-creating it is in the roadmap.
+
 ## 2026-11-27 · Design UX: Design mode behaves like Figma (agent design-ux, branch `feat/design-ux`)
 - Selection after Figma (`design/pick.rs`, `design/tree.rs`): a click picks the top-level layer or a top-level
   frame's child, clicks stay at the selected depth, double-click goes deeper, Ctrl/⌘+click picks the deepest,

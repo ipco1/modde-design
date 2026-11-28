@@ -21,6 +21,12 @@ on one infinite canvas, written in Rust.
 ## 2. How we work
 
 - **Chat with the owner in Spanish**, short and direct. **Write files in English.**
+- **Plan by scenarios (`docs/ROADMAP.md`).** Work is chosen and judged by scenarios: a real job, numbers decided
+  before building, run end to end (agents through `scripts/scenarios/mcp_session.py`, which refuses a stale
+  `fc-mcp`; people in the app). For a new area, first run the job for real and write a study, then the targets,
+  then one API/UI shape after the tools that do it well (Pencil, Figma, Milanote), then code. Function lists
+  (`docs/TODO.md`, `docs/design-gap.md`) are reference only: never report a share of them as progress, and tick a
+  line only when a passing scenario uses it. "Done" for a UI change needs a person to have used it.
 - Every decision has a source: the owner's words → owner's references → research docs → code → your judgment.
   When it is your judgment, say so and offer options.
 - Flag anything invented (sample data, new UI, colours) in your report and with a `// ponytail:` comment in code.
@@ -110,6 +116,14 @@ cargo clippy --workspace --all-targets
 ```
 
 ## 3. Owner feedback log (newest first)
+
+- **2026-11-27 (roadmap)**
+  - "The route/roadmap we had was very, very bad. It gave a bad result and we had to rework for 1h+." The
+    function-by-function plan is replaced by scenarios (`docs/ROADMAP.md`), following what fixed Design: a real
+    session written up as a study, an acceptance test with numbers, the API designed once after Pencil and Figma, and
+    the test run end to end with a fresh binary.
+  - After a real Design session: "the product is bad, the experience is bad" (`docs/agents/frankencanvas-mcp-estudio.md`).
+    Improve the whole Design experience, and make the MCP structure like Pencil's or Figma's.
 
 - **2026-11-26 (licence, releases, company)**
   - Licence: **AGPL-3.0 from commit 0**, no version may stay under MIT. History is rewritten for it; never add

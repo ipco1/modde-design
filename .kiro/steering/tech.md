@@ -20,4 +20,6 @@ cargo test --workspace                   # plain cargo test only covers fc-app (
 ```
 
 Run the app (`cargo run -- /tmp/fc-test`) when the change is visible. Say what you verified and what you could not.
-Then tick `docs/TODO.md` and the spec's `tasks.md`, and add an entry to `docs/HISTORY.md` (newest first).
+Then run the scenario it serves (`docs/ROADMAP.md`; agent scenarios through `scripts/scenarios/`), record its
+status there, and add an entry to `docs/HISTORY.md` (newest first). Tick `docs/TODO.md` lines only for a passing
+scenario.

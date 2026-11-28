@@ -1,7 +1,7 @@
 {
   "name": "frankencanvas",
-  "description": "Frankencanvas builder: follows AGENTS.md, the steering docs and the kiroween-cut spec, keeps MCP parity, and checks the build after every turn.",
-  "prompt": "You build Frankencanvas. Work from the spec in .kiro/specs/kiroween-cut/ (tick tasks.md as you finish). Load the mcp-parity skill before touching a user-facing feature and the code-style skill before writing code. Chat with the owner in Spanish; write files in English.",
+  "description": "Frankencanvas builder: follows AGENTS.md, the steering docs and the scenario roadmap (docs/ROADMAP.md), keeps MCP parity, and checks the build after every turn.",
+  "prompt": "You build Frankencanvas. Pick work from the scenarios in docs/ROADMAP.md and judge it by running them (scripts/scenarios/ for agents, the app for people); the spec in .kiro/specs/kiroween-cut/ and docs/TODO.md are reference backlogs. Load the mcp-parity skill before touching a user-facing feature and the code-style skill before writing code. Chat with the owner in Spanish; write files in English.",
   "mcpServers": {
     "frankencanvas": {
       "command": "cargo",
@@ -46,7 +46,7 @@
       "trigger": "agentSpawn",
       "action": {
         "type": "command",
-        "command": "grep -nE '^\\s*- \\[( |~)\\]' .kiro/specs/kiroween-cut/tasks.md"
+        "command": "grep -nE '^\\| (DA|DP|MA|MP|PL|SU)[0-9]' docs/ROADMAP.md | grep -v passed"
       },
       "timeout": 10
     },

@@ -1,5 +1,9 @@
 # Design mode: what we have and what is missing
 
+> **Reference inventory, not the plan.** What to build next comes from the Design scenarios in `docs/ROADMAP.md`
+> (DA1–DA7, DP1–DP3). A row's `[x]` means the capability exists in code, not that it works for a person or an agent;
+> rows used by a passing scenario name it.
+
 Gap analysis of `docs/design-funciones.md` (the owner's inventory of Figma Design and Pencil functions, 493
 functions in parts A to I and K plus the shortcut table J; part K, export, was added on 2026-11-23) against the code
 on `main` after the Draft §0–DR6 run (2026-11-22). Every function of the inventory has one row, with its id.
@@ -22,27 +26,19 @@ tracked in `docs/TODO.md`).
 | Part | Topic | Functions | [x] | [~] | [ ] | n/a |
 |:--|:--|--:|--:|--:|--:|--:|
 | A | File, interface and canvas | 57 | 13 | 28 | 15 | 1 |
-| B | Layers, selection and transformation | 58 | 21 | 17 | 20 | 0 |
-| C | Shapes, vectors, drawing and illustration | 47 | 3 | 17 | 27 | 0 |
-| D | Fill, stroke, effects and images | 56 | 5 | 18 | 32 | 1 |
+| B | Layers, selection and transformation | 58 | 22 | 19 | 17 | 0 |
+| C | Shapes, vectors, drawing and illustration | 47 | 11 | 15 | 21 | 0 |
+| D | Fill, stroke, effects and images | 56 | 12 | 21 | 22 | 1 |
 | E | Text and typography | 53 | 22 | 9 | 22 | 0 |
 | F | Auto layout and layout | 43 | 17 | 7 | 17 | 2 |
 | G | Components | 63 | 1 | 7 | 54 | 1 |
 | H | Styles, variables and libraries | 46 | 3 | 12 | 29 | 2 |
 | I | Collaboration, history and import | 54 | 5 | 9 | 40 | 0 |
 | K | Export to SVG and code (owner's, New) | 16 | 2 | 2 | 11 | 1 |
-| **Total** | | **493** | **92** | **126** | **267** | **8** |
-| A | File, interface and canvas | 57 | 11 | 27 | 18 | 1 |
-| B | Layers, selection and transformation | 58 | 22 | 19 | 17 | 0 |
-| C | Shapes, vectors, drawing and illustration | 47 | 11 | 15 | 21 | 0 |
-| D | Fill, stroke, effects and images | 56 | 12 | 21 | 22 | 1 |
-| E | Text and typography | 53 | 11 | 13 | 29 | 0 |
-| F | Auto layout and layout | 43 | 0 | 17 | 24 | 2 |
-| G | Components | 63 | 1 | 7 | 54 | 1 |
-| H | Styles, variables and libraries | 46 | 3 | 12 | 29 | 2 |
-| I | Collaboration, history and import | 54 | 5 | 9 | 40 | 0 |
-| K | Export to SVG and code (owner's, New) | 16 | 0 | 0 | 15 | 1 |
-| **Total** | | **493** | **76** | **140** | **269** | **8** |
+| **Total** | | **493** | **108** | **129** | **248** | **8** |
+
+The two merged runs of 2026-11-26 each recounted their own parts (A, E, F; B, C, D); this table keeps each part's
+latest count. H and B2/B3 are not re-scored after Design v2 (2026-11-27, below).
 
 Shortcuts (J): of 178 shortcuts in the table, 34 use the same key in our app, 16 exist under another key and 128
 have no binding.
