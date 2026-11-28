@@ -2,7 +2,7 @@
   "people": [
     {
       "person": 0,
-      "last_project": 1,
+      "last_project": 4,
       "projects": [
         {
           "project": 4,
@@ -17,36 +17,36 @@
       ],
       "cameras": [
         {
-          "board": 4,
-          "center": {
-            "x": 2221.74,
-            "y": -224.3157
-          },
-          "zoom": 0.2652721
-        },
-        {
           "board": 1,
           "center": {
-            "x": 889.99756,
-            "y": 233.73267
+            "x": 234.0,
+            "y": 92.0
           },
-          "zoom": 0.5876762
+          "zoom": 1.0
+        },
+        {
+          "board": 4,
+          "center": {
+            "x": 2376.2983,
+            "y": 54.64314
+          },
+          "zoom": 0.2652721
         }
       ],
       "recent": [
         {
           "target": {
             "type": "board",
-            "board": 1
+            "board": 4
           },
-          "at_ms": 1795480908709
+          "at_ms": 1795755574032
         },
         {
           "target": {
             "type": "board",
-            "board": 4
+            "board": 1
           },
-          "at_ms": 1795480907042
+          "at_ms": 1795755571459
         }
       ]
     }
