@@ -11,6 +11,7 @@
 //! Everything here changes the model only through Commands (`app.dispatch`).
 
 pub mod assets;
+pub mod code_export;
 pub mod empty;
 pub mod export;
 pub mod flyouts;
@@ -130,6 +131,8 @@ pub struct DesignState {
     pub vector_edit: Option<vector_edit::VectorEditState>,
     /// Layout guides over frames: shown or hidden, and which frames have them.
     pub layout_guides: layout_guides::LayoutGuidesState,
+    /// The Export → Code… preview.
+    pub code_export: code_export::CodeExportState,
 }
 
 /// The tabs of a design space's left panel (kit G-02).
@@ -153,6 +156,7 @@ pub fn canvas_layer(app: &mut FrankApp, ui: &mut egui::Ui, painter: &egui::Paint
     assets::accept_drop(app, ui, rect);
     variables::show(app, ui.ctx());
     icon_picker::show(app, ui.ctx());
+    code_export::show(app, ui.ctx());
 }
 
 /// Brings the design caches up to date at the start of the canvas's frame, before anything paints or picks.

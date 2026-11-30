@@ -393,14 +393,20 @@ fn has_fill(kind: &ItemKind) -> bool {
     !matches!(kind, ItemKind::Text { .. } | ItemKind::Path { closed: false, .. } | ItemKind::Group(_))
 }
 
-/// "Export as SVG…" and "Copy as SVG" for the selection (a frame brings what is inside it).
+/// "Export as SVG…", "Copy as SVG" and "Code…" (HTML, CSS, Tailwind) for the selection (a frame brings what is
+/// inside it).
 fn export_section(app: &mut FrankApp, ui: &mut egui::Ui) {
     let mut wants_file = false;
     let mut wants_copy = false;
+    let mut wants_code = false;
     section(ui, "Export", |ui| {
         wants_file = wide_button(ui, "Export as SVG…", true);
         wants_copy = wide_button(ui, "Copy as SVG", true);
+        wants_code = wide_button(ui, "Code…", app.sel.single().is_some());
     });
+    if wants_code {
+        design::code_export::open(app);
+    }
     if wants_file {
         design::export::export_selection_to_file(app);
     }
