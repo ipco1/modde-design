@@ -11,6 +11,7 @@
 //! for position, size, rotation and opacity, `item_update` for the corner radius and font size, `item_style` for
 //! the paint and the font family and weight, `frame_update` for clipping, `arrange_align` to align a selection.
 
+mod component;
 mod layout;
 mod text;
 mod tokens;
@@ -117,6 +118,7 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
     let mode = design::variables::mode_of(app, id);
     let tokens = TokenContext { board, palette: &palette, mode };
     header(ui, item.kind.label(), item.name.trim(), |_| {});
+    component::section_for(app, ui, &item);
     section(ui, "Position", |ui| position_rows(ui, &item, board, frame, &mut commands));
     section(ui, "Layout", |ui| {
         size_rows(ui, &item, board, &mut commands);

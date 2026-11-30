@@ -11,6 +11,7 @@
 //! Everything here changes the model only through Commands (`app.dispatch`).
 
 pub mod assets;
+pub mod components;
 pub mod empty;
 pub mod export;
 pub mod flyouts;
@@ -141,6 +142,7 @@ pub fn canvas_layer(app: &mut FrankApp, ui: &mut egui::Ui, painter: &egui::Paint
     guides::paint(app, painter, rect);
     rulers::show(app, ui, rect);
     assets::accept_drop(app, ui, rect);
+    components::accept_drop(app, ui, rect);
     variables::show(app, ui.ctx());
     icon_picker::show(app, ui.ctx());
 }

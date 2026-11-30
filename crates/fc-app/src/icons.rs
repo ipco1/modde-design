@@ -210,6 +210,8 @@ pub enum Icon {
     Exclude,
     BoundingBox,
     DropHalf,
+    // design-system (components)
+    DiamondsFour,
 }
 
 macro_rules! icon_table {
@@ -423,6 +425,7 @@ icon_table! {
     Exclude => "exclude",
     BoundingBox => "bounding-box",
     DropHalf => "drop-half",
+    DiamondsFour => "diamonds-four",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).

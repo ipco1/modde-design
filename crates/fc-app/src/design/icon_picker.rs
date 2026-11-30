@@ -158,7 +158,8 @@ fn insert_icon(app: &mut FrankApp, name: &str) {
         color: Some(fc_core::design_tree::spec::ColorValue::Text(NEW_ICON_COLOR.to_owned())),
         ..Default::default()
     };
-    let node = NodeSpec { node_type: NodeType::Icon, key: None, props, children: Vec::new() };
+    let node =
+        NodeSpec { node_type: NodeType::Icon, key: None, props, children: Vec::new(), component: Default::default() };
     let insert = DesignOp::Insert(InsertOp { parent: parent.map(NodeRef::Id), index: None, node });
     let apply = DesignApply { board: app.current, ops: vec![insert] };
     let Ok(outcome) = app.dispatch(Command::Design(DesignCommand::Apply(apply))) else { return };

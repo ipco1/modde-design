@@ -87,6 +87,10 @@ pub struct Palette {
     pub warning: Color32,
     pub success: Color32,
     pub selection_box: Color32,
+    /// Selection outlines, handles and frame labels of main components and instances (Figma's purple).
+    pub selection_component: Color32,
+    /// Names of components and instances in the layers panel and the properties panel (≥ 4.5:1 on the panels).
+    pub text_component: Color32,
     pub shadow_sm: Color32,
     pub shadow_md: Color32,
     pub shadow_lg: Color32,
@@ -146,6 +150,10 @@ pub const LIGHT: Palette = Palette {
     warning: rgb(0xF2A60C),
     success: rgb(0x14AE5C),
     selection_box: rgb(0x0D99FF),
+    // ponytail: Figma's component purple, read off the kit's `Canvas/Selection` component state; not a pen variable.
+    selection_component: rgb(0x9747FF),
+    // ponytail: a darker violet so component names pass 4.5:1 as text; not a pen variable.
+    text_component: rgb(0x7C3AED),
     // ponytail: shadow colours guessed (the pen names sm/md/lg offsets and blurs; alpha read off the exports).
     shadow_sm: rgba(0x00000014),
     shadow_md: rgba(0x0000001F),
@@ -195,6 +203,8 @@ pub const DARK: Palette = Palette {
     warning: rgb(0xFFC233),
     success: rgb(0x3CCB7F),
     selection_box: rgb(0x0D99FF),
+    selection_component: rgb(0x9747FF),
+    text_component: rgb(0xB794FF),
     shadow_sm: rgba(0x00000052),
     shadow_md: rgba(0x00000066),
     shadow_lg: rgba(0x0000007A),
@@ -304,6 +314,10 @@ tokens!(
     success,
     /// Marquee and selection outlines on the canvas.
     selection_box,
+    /// Selection outlines of components and instances.
+    selection_component,
+    /// Component and instance names.
+    text_component,
 );
 
 /// Default hairline (`border/default`).
