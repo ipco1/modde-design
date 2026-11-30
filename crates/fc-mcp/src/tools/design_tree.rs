@@ -107,13 +107,17 @@ struct Applied {
 fn design_apply(server: &mut Server, args: Value) -> Result<Value, String> {
     let apply = parse::<DesignApply>(args)?;
     let board = apply.board;
-    let outcome = server.apply(Command::Design(DesignCommand::Apply(apply)))?;
+    let command = DesignCommand::Apply(apply);
+    let changed = command.items();
+    let outcome = server.apply(Command::Design(command))?;
     let (doc, _) = server.board_doc(board)?;
     crate::render::register_families(&doc);
     let named: Vec<Id> = outcome.names.values().copied().collect();
     let read = DesignRead { board, ids: Some(named.clone()), depth: Some(0), problems: Some(false), ..Default::default() };
     let nodes = design_tree::read(&doc, &read)?.nodes;
-    let roots = roots_of(&doc, &outcome.items);
+    // The trees the call made, and the nodes it changed (a mode switch on a screen checks the whole screen).
+    let mut roots = roots_of(&doc, &outcome.items);
+    roots.extend(changed.into_iter().filter(|id| doc.item(*id).is_some()));
     let problems = design_tree::check::problems(&doc, Some(&roots));
     to_json(Applied { outcome, nodes, problems })
 }
@@ -172,7 +176,8 @@ fn design_check(server: &mut Server, args: Value) -> Result<Value, String> {
 
 /// Renders nodes as a PNG image you can look at (Design: export as PNG): a frame with what is inside it, several
 /// nodes, or every top-level node. Text uses the installed fonts and the bundled Inter. Returns the image as an MCP
-/// image block, plus its size; `save_to` also writes the file. Nothing on the board changes.
+/// image block, plus its size and the problems `design_check` finds in those nodes; `save_to` also writes the file.
+/// Nothing on the board changes.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct DesignRender {
     pub board: BoardId,
@@ -195,6 +200,9 @@ struct Rendered {
     #[serde(skip_serializing_if = "Option::is_none")]
     saved_to: Option<String>,
     skipped: Vec<fc_core::export::svg::SkippedItem>,
+    /// What `design_check` finds in the rendered nodes, so one call looks and checks.
+    problem_count: usize,
+    problems: Vec<Problem>,
     /// Turned into an MCP image block by `tool_result`.
     #[serde(rename = "_mcp_image")]
     image: crate::McpImage,
@@ -224,7 +232,10 @@ fn design_render(server: &mut Server, args: Value) -> Result<Value, String> {
         }
         std::fs::write(path, &png.bytes).map_err(|error| format!("can't write {}: {error}", path.display()))?;
     }
+    let problems = design_tree::check::problems(&doc, Some(&items));
     to_json(Rendered {
+        problem_count: problems.len(),
+        problems,
         width: png.width,
         height: png.height,
         scale: png.scale,

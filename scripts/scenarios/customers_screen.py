@@ -21,6 +21,9 @@ TOKENS = {
     "fg3": {"light": "#736D68", "dark": "#8A847E"},
     "ink": {"light": "#0C0A09", "dark": "#FAFAF9"},
     "on-ink": {"light": "#FAFAF9", "dark": "#0C0A09"},
+    # The brand colour of the primary action and the logo: the guide's ink until a restyle (DA2) gives it a hue.
+    "brand": {"light": "#0C0A09", "dark": "#FAFAF9"},
+    "on-brand": {"light": "#FAFAF9", "dark": "#0C0A09"},
     "accent": {"light": "#16A34A", "dark": "#22C55E"},
     "accent-soft": {"light": "#DCFCE7", "dark": "#052E16"},
     "blue": {"light": "#2563EB", "dark": "#60A5FA"},
@@ -98,9 +101,9 @@ def sidebar():
             "layout": "vertical", "gap": 4, "padding": [20, 16], "fill": "$bg", "stroke": "$border", "children": [
                 {"type": "frame", "name": "Workspace", "layout": "horizontal", "gap": 10, "align": "center",
                  "width": "fill", "padding": [0, 6, 16, 6], "children": [
-                    {"type": "frame", "name": "Logo", "width": 28, "height": 28, "radius": 7, "fill": "$ink",
+                    {"type": "frame", "name": "Logo", "width": 28, "height": 28, "radius": 7, "fill": "$brand",
                      "layout": "horizontal", "align": "center", "justify": "center",
-                     "children": [icon("storefront", "$on-ink", 16)]},
+                     "children": [icon("storefront", "$on-brand", 16)]},
                     {"type": "frame", "layout": "vertical", "gap": 1, "children": [
                         text("Northwind Goods", 13.5, 600), text("Store admin", 12, 400, "$fg2")]}]},
                 {"type": "frame", "name": "Search", "layout": "horizontal", "gap": 8, "align": "center",
@@ -133,8 +136,8 @@ def top_bar():
                     {"type": "frame", "name": "Alerts", "layout": "horizontal", "padding": 8,
                      "radius": "$radius-control", "children": [icon("bell", "$fg2", 18)]},
                     {"type": "frame", "key": "primary", "name": "New customer", "layout": "horizontal", "gap": 6,
-                     "align": "center", "padding": [8, 14], "radius": "$radius-control", "fill": "$ink",
-                     "children": [icon("plus", "$on-ink", 14), text("New customer", 13, 600, "$on-ink")]}]}]})
+                     "align": "center", "padding": [8, 14], "radius": "$radius-control", "fill": "$brand",
+                     "children": [icon("plus", "$on-brand", 14), text("New customer", 13, 600, "$on-brand")]}]}]})
 
 
 def summary_card(label, value, detail):
@@ -245,7 +248,7 @@ def build(session, board, rows="instances", fg3=None):
         {"op": "insert", "node": {"type": "frame", "key": "screen", "name": "Customers", "width": 1440,
                                   "height": 1024, "layout": "horizontal", "fill": "$bg",
                                   "children": [sidebar(), {"type": "frame", "key": "main", "name": "Main",
-                                                           "width": "fill", "height": "fill", "layout": "vertical",
+                                                           "fill": "$bg", "width": "fill", "height": "fill", "layout": "vertical",
                                                            "children": [top_bar(), page()]}]}}]})
     names = dict(shell["names"])
     if rows == "instances":
