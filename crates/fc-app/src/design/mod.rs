@@ -256,6 +256,39 @@ pub fn design_space_here(app: &FrankApp) -> Option<BoardId> {
     })
 }
 
+/// The mode switcher's Design from a Draft board: opens the board's design space, or, when it has none, makes one
+/// (its card goes at the centre of the view) with a Desktop frame inside and opens it. Board and frame are created
+/// with `board_create` and `frame_create`, so an agent can do the same.
+pub fn open_or_create_design_space(app: &mut FrankApp) {
+    if is_design_board(app) {
+        return;
+    }
+    if let Some(space) = design_space_here(app) {
+        open_design_space(app, space);
+        return;
+    }
+    let rect = app.canvas.rect;
+    let at = app.canvas.cam.to_world(rect, rect.center());
+    let create = fc_core::command::BoardCreate {
+        parent: app.current,
+        name: "Design".into(),
+        kind: BoardKind::Design,
+        at: Some(fc_core::v2(at.x, at.y)),
+        wall: None,
+        index: None,
+    };
+    let Ok(outcome) = app.dispatch(Command::BoardCreate(create)) else { return };
+    let Some(&space) = outcome.boards.first() else { return };
+    let frame = fc_core::kinds::frame::FrameCreate { board: space, preset: Some("Desktop".into()), ..Default::default() };
+    // Without the frame the space still opens on its empty state, which offers the presets.
+    let frame = app.dispatch(Command::FrameCreate(frame)).ok().and_then(|outcome| outcome.items.first().copied());
+    open_design_space(app, space);
+    if let Some(frame) = frame {
+        app.sel.set(frame);
+        app.canvas.view.fit_selection_requested = true;
+    }
+}
+
 /// Opens a design space, starting on the Move tool.
 pub fn open_design_space(app: &mut FrankApp, board: BoardId) {
     app.set_tool(Tool::Select);

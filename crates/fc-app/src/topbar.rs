@@ -283,12 +283,11 @@ fn logo_menu(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
 }
 
 /// The mode switcher (`ModeSwitcher`). Returns the mode picked this frame. Design is on while a design space is
-/// open; from Draft it opens the board's design space, and says how to add one when there is none. Motion shows a
+/// open; from Draft it opens the board's design space, or makes one with a Desktop frame when there is none. Motion shows a
 /// "Soon" badge and says why in its tooltip. Compact (E-05), the modes are icons named by their tooltip.
 fn mode_switcher(app: &FrankApp, ui: &mut Ui, is_compact: bool) -> Option<Mode> {
     let is_design = crate::design::is_design_board(app);
     let active = if is_design { Mode::Design } else { Mode::Draft };
-    let can_open_design = is_design || crate::design::design_space_here(app).is_some();
     let segments: Vec<Segment<'_, Mode>> = MODES
         .iter()
         .map(|info| {
@@ -298,12 +297,7 @@ fn mode_switcher(app: &FrankApp, ui: &mut Ui, is_compact: bool) -> Option<Mode> 
                 SegmentContent::IconText(info.icon, info.label)
             };
             let segment = Segment::new(info.mode, content);
-            let no_design_space = "Add a design space from the toolbar to design";
-            let unavailable = match info.mode {
-                Mode::Design if !can_open_design => Some(no_design_space),
-                Mode::Draft | Mode::Design | Mode::Motion => info.unavailable,
-            };
-            match unavailable {
+            match info.unavailable {
                 Some(reason) => segment.unavailable(reason),
                 None => segment,
             }
@@ -527,11 +521,7 @@ fn apply(app: &mut FrankApp, ctx: &egui::Context, action: Action) {
         Action::HideInterface => set_interface_hidden(app, true),
         Action::ShowInterface => set_interface_hidden(app, false),
         Action::SwitchMode(Mode::Draft) | Action::BackToDraft => crate::design::back_to_draft(app),
-        Action::SwitchMode(Mode::Design) => {
-            if let Some(space) = crate::design::design_space_here(app) {
-                crate::design::open_design_space(app, space);
-            }
-        }
+        Action::SwitchMode(Mode::Design) => crate::design::open_or_create_design_space(app),
         Action::SwitchMode(Mode::Motion) => {}
     }
 }
@@ -557,5 +547,23 @@ mod tests {
         let available_modes = MODES.iter().filter(|info| info.unavailable.is_none());
         let available: Vec<Mode> = available_modes.map(|info| info.mode).collect();
         assert_eq!(available, vec![Mode::Draft, Mode::Design]);
+    }
+
+    #[test]
+    fn design_on_a_board_without_a_design_space_makes_one_with_a_desktop_frame_and_opens_it() {
+        let dir = std::env::temp_dir().join(format!("fc-topbar-design-{}", std::process::id()));
+        let mut app = FrankApp::new(Some(dir));
+        let draft_board = app.current;
+        apply(&mut app, &egui::Context::default(), Action::SwitchMode(Mode::Design));
+        assert!(crate::design::is_design_board(&app), "the new design space is open");
+        let space = app.current;
+        assert_eq!(app.ws.board(space).unwrap().parent, Some(draft_board));
+        let frame = app.doc.items.iter().find(|item| matches!(item.kind, fc_core::ItemKind::Frame(_))).unwrap();
+        assert_eq!(frame.transform.size, fc_core::v2(1440.0, 1024.0));
+
+        // Back on the board, Design opens the same space instead of making another.
+        crate::design::back_to_draft(&mut app);
+        apply(&mut app, &egui::Context::default(), Action::SwitchMode(Mode::Design));
+        assert_eq!(app.current, space);
     }
 }
