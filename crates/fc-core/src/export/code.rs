@@ -1,0 +1,701 @@
+//! Code export (K2, K3): a design node (a screen's frame, usually) as HTML and CSS, and as HTML with Tailwind
+//! classes, from **one intermediate tree** of elements with their CSS declarations ([`Element`]). Both outputs are
+//! written from that tree by `code/emit.rs`, so they can't disagree.
+//!
+//! How the design maps to CSS:
+//! - Auto layout is flexbox (horizontal, vertical, wrap) or CSS grid (grid: tracks as `px`, `minmax(0, Nfr)` and
+//!   `auto`; spans and cells as `grid-column` / `grid-row`). Fill along the flow is `flex: 1 1 0`, fill across is
+//!   `align-self: stretch`, hug is the element's own size, fixed is a `px` size that doesn't shrink.
+//! - A frame without auto layout, and a child left out of the flow (`absolute`), place children with
+//!   `position: absolute` and `left` / `top`, relative to the frame's top-left corner (as `design_read` does).
+//! - Variables (tokens) are CSS custom properties: the first mode on `:root`, each other mode on
+//!   `[data-mode="…"]`; a frame with a mode carries `data-mode`. A bound fill, colour, radius, gap, padding or font
+//!   size is written as `var(--name)`, so switching a frame to dark in the page is one attribute.
+//! - Text keeps its family, weight, size, line height, letter spacing, alignment and case; a text that hugs its
+//!   words doesn't wrap (`white-space: pre`). The bundled faces it uses (Inter, Geist, Geist Mono) are listed in
+//!   [`CodeExport::fonts`] and declared with `@font-face` from `fonts/`.
+//! - Icons are the Phosphor SVG inline, in `currentColor`; images are `<img>` from `assets/<asset id>`; polygons,
+//!   paths and other vector shapes are their SVG export inline.
+//!
+//! What can't be expressed is listed in [`CodeExport::notes`] (design paint beyond one solid colour, effects,
+//! cards with no code form). The function only reads; [`CodeExport::files`] lists what a hand-off folder holds,
+//! and the app and `fc-mcp` write it.
+
+mod emit;
+
+use crate::auto_layout::grid::Track;
+use crate::auto_layout::{AutoLayout, ChildLayout, Direction, Distribution, FrameSizing, Place, Sizing};
+use crate::command::CommandError;
+use crate::design_tree::{self, text as design_text};
+use crate::kinds::frame::Frame;
+use crate::math::V2;
+use crate::model::{Document, Id, Item, ItemKind, Rgba};
+use crate::typography::{TextAlign, TextCase, TextResize, VerticalAlign};
+use crate::variables::Palette;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeSet, HashMap};
+
+/// Most nodes one export writes, so a bad call can't stall the board.
+pub const MAX_NODES: usize = 10_000;
+/// The family written when a text has none.
+const DEFAULT_FAMILY: &str = "Inter";
+
+/// What a code export gives: the pages and the stylesheet, and the files they point at.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CodeExport {
+    /// A page that links `styles.css`.
+    pub html: String,
+    pub css: String,
+    /// The same page with Tailwind classes (Tailwind's browser build, the tokens and fonts in a `<style>`).
+    pub tailwind: String,
+    /// Asset ids the pages show, as `assets/<id>`.
+    pub assets: Vec<String>,
+    /// Bundled faces the text uses, as `fonts/<file_name>`.
+    pub fonts: Vec<FontFile>,
+    pub notes: Vec<CodeNote>,
+    /// The root's size (CSS pixels).
+    pub size: V2,
+}
+
+/// A bundled font face a page uses.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FontFile {
+    pub family: String,
+    pub weight: u16,
+    pub file_name: String,
+    pub bytes: &'static [u8],
+}
+
+/// Something the code doesn't carry over exactly.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CodeNote {
+    pub node: Id,
+    pub message: String,
+}
+
+/// One file of a hand-off folder: its path inside the folder and where its bytes come from.
+pub struct CodeFile<'a> {
+    pub path: String,
+    pub body: CodeFileBody<'a>,
+}
+
+pub enum CodeFileBody<'a> {
+    Text(&'a str),
+    /// The asset with this id, from the project's `assets/`.
+    Asset(&'a str),
+    Font(&'static [u8]),
+}
+
+impl CodeExport {
+    /// `index.html`, `styles.css`, `tailwind.html`, `assets/…` and `fonts/…`.
+    pub fn files(&self) -> Vec<CodeFile<'_>> {
+        let mut files = vec![
+            CodeFile { path: "index.html".into(), body: CodeFileBody::Text(&self.html) },
+            CodeFile { path: "styles.css".into(), body: CodeFileBody::Text(&self.css) },
+            CodeFile { path: "tailwind.html".into(), body: CodeFileBody::Text(&self.tailwind) },
+        ];
+        for asset in &self.assets {
+            files.push(CodeFile { path: format!("assets/{asset}"), body: CodeFileBody::Asset(asset) });
+        }
+        for font in &self.fonts {
+            files.push(CodeFile { path: format!("fonts/{}", font.file_name), body: CodeFileBody::Font(font.bytes) });
+        }
+        files
+    }
+}
+
+/// An element of the intermediate tree.
+#[derive(Clone, Debug, PartialEq)]
+struct Element {
+    class: String,
+    tag: Tag,
+    /// CSS declarations in the order they are written.
+    styles: Vec<(&'static str, String)>,
+    attributes: Vec<(&'static str, String)>,
+    body: Body,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Tag {
+    Div,
+    P,
+    Img,
+    /// Inline SVG markup (`Body::Markup` is the whole `<svg>`).
+    Svg,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Body {
+    Children(Vec<Element>),
+    Text(String),
+    Markup(String),
+    Empty,
+}
+
+/// How a node's parent places it.
+#[derive(Clone, Copy)]
+enum Placement<'a> {
+    /// The exported root.
+    Root,
+    /// By `left` / `top` from `origin` (the parent frame's or group's top-left corner, world units).
+    Free { origin: V2 },
+    /// In the parent's flexbox or grid, with the child's settings there.
+    Flow { layout: &'a AutoLayout, settings: ChildLayout },
+}
+
+/// A node's size on one axis, as CSS sees it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Extent {
+    Fixed(f32),
+    Hug,
+    Fill,
+}
+
+/// The HTML and CSS of `root` and what is inside it. `palette` gives the project's variables and modes.
+pub fn export(doc: &Document, palette: &Palette, root: Id) -> Result<CodeExport, CommandError> {
+    let item = doc.item(root).ok_or_else(|| CommandError(format!("node {root} does not exist on this board")))?;
+    if item.parent.is_some() {
+        return Err(CommandError(format!("item {root} is stacked in a wall, not a design node")));
+    }
+    let mut children: HashMap<Id, Vec<&Item>> = HashMap::new();
+    for child in doc.items.iter().filter(|child| child.parent.is_none() && !child.is_hidden) {
+        if let Some(parent) = design_tree::tree_parent(child) {
+            children.entry(parent).or_default().push(child);
+        }
+    }
+    let mut builder = Builder::default_for(doc, palette);
+    builder.children = children;
+    let mut element = builder.element(item, Placement::Root)?;
+    let first_mode = palette.modes.first().map(String::as_str);
+    if let Some(mode) = palette.board_mode.as_deref().filter(|mode| first_mode != Some(*mode))
+        && !element.attributes.iter().any(|(name, _)| *name == "data-mode")
+    {
+        element.attributes.push(("data-mode", mode.to_owned()));
+    }
+    let fonts: Vec<FontFile> =
+        builder.fonts.iter().filter_map(|(family, weight)| bundled_face(family, *weight)).collect();
+    let page = emit::Page { title: &item.name, root: &element, palette, fonts: &fonts };
+    Ok(CodeExport {
+        html: emit::html_page(&page),
+        css: emit::stylesheet(&page),
+        tailwind: emit::tailwind_page(&page),
+        assets: builder.assets.into_iter().collect(),
+        fonts,
+        notes: builder.notes,
+        size: item.transform.size,
+    })
+}
+
+/// The bundled face of `family` nearest `weight`, as a font file.
+fn bundled_face(family: &str, weight: u16) -> Option<FontFile> {
+    let (family, weight, bytes) = crate::text_metrics::BUNDLED_FACES
+        .iter()
+        .filter(|(name, _, _)| name.eq_ignore_ascii_case(family))
+        .min_by_key(|(_, face_weight, _)| face_weight.abs_diff(weight))?;
+    let file_name = format!("{}-{weight}.ttf", family.replace(' ', ""));
+    Some(FontFile { family: (*family).to_owned(), weight: *weight, file_name, bytes })
+}
+
+struct Builder<'a> {
+    doc: &'a Document,
+    palette: &'a Palette,
+    children: HashMap<Id, Vec<&'a Item>>,
+    classes: HashMap<String, usize>,
+    notes: Vec<CodeNote>,
+    assets: BTreeSet<String>,
+    fonts: BTreeSet<(String, u16)>,
+    count: usize,
+}
+
+impl<'a> Builder<'a> {
+    fn default_for(doc: &'a Document, palette: &'a Palette) -> Builder<'a> {
+        Builder {
+            doc,
+            palette,
+            children: HashMap::new(),
+            classes: HashMap::new(),
+            notes: Vec::new(),
+            assets: BTreeSet::new(),
+            fonts: BTreeSet::new(),
+            count: 0,
+        }
+    }
+
+    fn note(&mut self, node: Id, message: impl Into<String>) {
+        self.notes.push(CodeNote { node, message: message.into() });
+    }
+
+    /// A unique class from the layer name: `sidebar`, `nav-customers`, then `sidebar-2`…
+    fn class(&mut self, item: &Item) -> String {
+        let mut slug = slug(&item.name);
+        if slug.is_empty() || slug.starts_with(|first: char| first.is_ascii_digit()) {
+            slug = format!("{}-{slug}", item.kind.label().to_lowercase()).trim_end_matches('-').to_owned();
+        }
+        let count = self.classes.entry(slug.clone()).or_insert(0);
+        *count += 1;
+        if *count == 1 { slug } else { format!("{slug}-{count}") }
+    }
+
+    fn element(&mut self, item: &'a Item, placement: Placement<'_>) -> Result<Element, CommandError> {
+        self.count += 1;
+        if self.count > MAX_NODES {
+            return Err(CommandError(format!("a code export takes at most {MAX_NODES} nodes")));
+        }
+        let mut element = Element {
+            class: self.class(item),
+            tag: Tag::Div,
+            styles: Vec::new(),
+            attributes: Vec::new(),
+            body: Body::Empty,
+        };
+        self.place(&mut element, item, placement);
+        if item.paint.is_some() && !matches!(item.kind, ItemKind::Polygon(_) | ItemKind::Path { .. }) {
+            let message = "design paint (several fills, gradients, image fills, effects) uses its first solid colour";
+            self.note(item.id, message);
+        }
+        match &item.kind {
+            ItemKind::Frame(frame) => self.frame(&mut element, item, frame)?,
+            ItemKind::Group(_) => self.group(&mut element, item)?,
+            ItemKind::Text { .. } => self.text(&mut element, item),
+            ItemKind::Rect { radius } => {
+                self.box_paint(&mut element, item);
+                self.radius(&mut element, item, *radius);
+            }
+            ItemKind::Ellipse => {
+                self.box_paint(&mut element, item);
+                element.styles.push(("border-radius", "50%".into()));
+            }
+            ItemKind::Icon(icon) => self.icon(&mut element, item, &icon.name),
+            ItemKind::Media { asset, media: crate::assets::MediaKind::Image | crate::assets::MediaKind::Gif } => {
+                element.tag = Tag::Img;
+                element.attributes.push(("src", format!("assets/{asset}")));
+                element.attributes.push(("alt", item.name.clone()));
+                element.styles.push(("object-fit", "cover".into()));
+                element.styles.push(("display", "block".into()));
+                self.assets.insert(asset.clone());
+            }
+            _ => self.vector(&mut element, item),
+        }
+        if item.transform.opacity < 1.0 {
+            element.styles.push(("opacity", number(item.transform.opacity)));
+        }
+        Ok(element)
+    }
+
+    // ------------------------------------------------------------- placement
+
+    /// Where the parent puts the node, and its size on each axis.
+    fn place(&mut self, element: &mut Element, item: &Item, placement: Placement<'_>) {
+        let size = item.transform.size;
+        match placement {
+            Placement::Root => {
+                element.styles.push(("position", "relative".into()));
+                self.own_size(element, item, None);
+            }
+            Placement::Free { origin } => {
+                let corner = item.transform.pos - size * 0.5 - origin;
+                element.styles.push(("position", "absolute".into()));
+                element.styles.push(("left", px(corner.x)));
+                element.styles.push(("top", px(corner.y)));
+                self.own_size(element, item, None);
+                if item.transform.rotation != 0.0 {
+                    element.styles.push(("transform", format!("rotate({}rad)", number(item.transform.rotation))));
+                }
+            }
+            Placement::Flow { layout, settings } if layout.direction == Direction::Grid => {
+                grid_cell(element, item, layout, &settings);
+            }
+            Placement::Flow { layout, settings } => {
+                let is_horizontal = layout.direction != Direction::Vertical;
+                let (main, cross) = if is_horizontal { (0, 1) } else { (1, 0) };
+                let extents = [extent(item, &settings, 0), extent(item, &settings, 1)];
+                let main_property = if is_horizontal { "width" } else { "height" };
+                let cross_property = if is_horizontal { "height" } else { "width" };
+                match extents[main] {
+                    Extent::Fill => {
+                        element.styles.push(("flex", "1 1 0px".into()));
+                        element.styles.push((if is_horizontal { "min-width" } else { "min-height" }, "0".into()));
+                    }
+                    Extent::Fixed(length) => {
+                        element.styles.push((main_property, px(length)));
+                        element.styles.push(("flex-shrink", "0".into()));
+                    }
+                    Extent::Hug => element.styles.push(("flex-shrink", "0".into())),
+                }
+                match extents[cross] {
+                    Extent::Fill => element.styles.push(("align-self", "stretch".into())),
+                    Extent::Fixed(length) => element.styles.push((cross_property, px(length))),
+                    Extent::Hug => {}
+                }
+                limits(element, &settings);
+            }
+        }
+    }
+
+    /// Width and height for a node its parent doesn't size: fixed axes in `px`, hugging ones left to the content.
+    fn own_size(&self, element: &mut Element, item: &Item, settings: Option<&ChildLayout>) {
+        let settings = settings.copied().unwrap_or_default();
+        for (axis, property) in [(0, "width"), (1, "height")] {
+            if let Extent::Fixed(_) | Extent::Fill = extent(item, &settings, axis) {
+                let length = if axis == 0 { item.transform.size.x } else { item.transform.size.y };
+                element.styles.push((property, px(length)));
+            }
+        }
+    }
+
+    // ------------------------------------------------------------- kinds
+
+    fn frame(&mut self, element: &mut Element, item: &'a Item, frame: &Frame) -> Result<(), CommandError> {
+        if !element.styles.iter().any(|(name, _)| *name == "position") {
+            element.styles.push(("position", "relative".into()));
+        }
+        if let Some(layout) = &frame.layout {
+            self.layout(element, item, layout);
+        }
+        self.box_paint(element, item);
+        self.radius(element, item, frame.radius);
+        if frame.clips_content {
+            element.styles.push(("overflow", "hidden".into()));
+        }
+        if let Some(mode) = &frame.variable_mode {
+            element.attributes.push(("data-mode", mode.clone()));
+        }
+        let origin = item.transform.pos - item.transform.size * 0.5;
+        let mut children = Vec::new();
+        for child in self.children.get(&item.id).cloned().unwrap_or_default() {
+            let settings = frame.children.get(&child.id).copied().unwrap_or_default();
+            let placement = match &frame.layout {
+                Some(layout) if !settings.is_absolute => Placement::Flow { layout, settings },
+                _ => Placement::Free { origin },
+            };
+            children.push(self.element(child, placement)?);
+        }
+        element.body = Body::Children(children);
+        Ok(())
+    }
+
+    fn group(&mut self, element: &mut Element, item: &'a Item) -> Result<(), CommandError> {
+        if !element.styles.iter().any(|(name, _)| *name == "position") {
+            element.styles.push(("position", "relative".into()));
+        }
+        // Members are placed from the group's corner; a group has no paint of its own.
+        let origin = item.transform.pos - item.transform.size * 0.5;
+        let mut children = Vec::new();
+        for child in self.children.get(&item.id).cloned().unwrap_or_default() {
+            children.push(self.element(child, Placement::Free { origin })?);
+        }
+        element.body = Body::Children(children);
+        Ok(())
+    }
+
+    fn layout(&mut self, element: &mut Element, item: &Item, layout: &AutoLayout) {
+        let tokens = item.tokens.clone().unwrap_or_default();
+        let gap = self.length(layout.gap, tokens.gap.as_deref());
+        let styles = &mut element.styles;
+        if layout.direction == Direction::Grid {
+            styles.push(("display", "grid".into()));
+            styles.push(("grid-template-columns", tracks(&layout.columns, Track::Fraction(1.0))));
+            if !layout.rows.is_empty() {
+                styles.push(("grid-template-rows", tracks(&layout.rows, Track::Hug)));
+            }
+            styles.push(("column-gap", gap));
+            styles.push(("row-gap", px(layout.line_gap)));
+            styles.push(("justify-items", "start".into()));
+            styles.push(("align-items", "start".into()));
+        } else {
+            let is_horizontal = layout.direction != Direction::Vertical;
+            styles.push(("display", "flex".into()));
+            styles.push(("flex-direction", if is_horizontal { "row" } else { "column" }.into()));
+            if layout.direction == Direction::Wrap {
+                styles.push(("flex-wrap", "wrap".into()));
+                styles.push(("row-gap", px(layout.line_gap)));
+                styles.push(("column-gap", gap));
+            } else {
+                styles.push(("gap", gap));
+            }
+            let (along, across) =
+                if is_horizontal { (layout.align_x, layout.align_y) } else { (layout.align_y, layout.align_x) };
+            let justify = match layout.distribution {
+                Distribution::SpaceBetween => "space-between",
+                Distribution::Packed => flex_place(along),
+            };
+            styles.push(("justify-content", justify.into()));
+            styles.push(("align-items", flex_place(across).into()));
+        }
+        let padding = layout.padding;
+        let value = match tokens.padding.as_deref() {
+            Some(name) => self.variable(name),
+            None => [padding.top, padding.right, padding.bottom, padding.left].map(px).join(" "),
+        };
+        if value != "0px 0px 0px 0px" {
+            element.styles.push(("padding", value));
+        }
+    }
+
+    fn box_paint(&mut self, element: &mut Element, item: &Item) {
+        let tokens = item.tokens.clone().unwrap_or_default();
+        if item.style.fill.0[3] > 0 {
+            let fill = self.color(item.style.fill, tokens.fill.as_deref());
+            element.styles.push(("background", fill));
+        }
+        if item.style.stroke_width > 0.0 && item.style.stroke.0[3] > 0 {
+            let stroke = self.color(item.style.stroke, tokens.stroke.as_deref());
+            // An inset shadow draws the stroke inside the box without taking room from the layout, as Design does.
+            element.styles.push(("box-shadow", format!("inset 0 0 0 {} {stroke}", px(item.style.stroke_width))));
+        }
+    }
+
+    fn radius(&mut self, element: &mut Element, item: &Item, radius: f32) {
+        let binding = item.tokens.as_ref().and_then(|tokens| tokens.radius.clone());
+        if radius > 0.0 || binding.is_some() {
+            let value = self.length(radius, binding.as_deref());
+            element.styles.push(("border-radius", value));
+        }
+    }
+
+    fn text(&mut self, element: &mut Element, item: &Item) {
+        let ItemKind::Text { text, font_size } = &item.kind else { return };
+        element.tag = Tag::P;
+        let tokens = item.tokens.clone().unwrap_or_default();
+        let typeface = item.typeface.clone().unwrap_or_default();
+        let typography = &typeface.typography;
+        let family = typeface.family.clone().unwrap_or_else(|| DEFAULT_FAMILY.to_owned());
+        self.fonts.insert((family.clone(), typeface.weight));
+        let setting = design_text::setting(item);
+        let line_height = setting.as_ref().map_or(*font_size * 1.43, |setting| setting.line_height);
+        let letter_spacing = setting.as_ref().map_or(0.0, |setting| setting.letter_spacing);
+        let styles = vec![
+            ("margin", "0".to_owned()),
+            ("font-family", format!("\"{}\", sans-serif", family.replace(['"', '\\', '<', '>'], ""))),
+            ("font-size", self.length(*font_size, tokens.font_size.as_deref())),
+            ("font-weight", typeface.weight.to_string()),
+            ("line-height", px(line_height)),
+            ("color", self.color(item.style.text_color, tokens.color.as_deref())),
+        ];
+        element.styles.extend(styles);
+        if letter_spacing != 0.0 {
+            element.styles.push(("letter-spacing", px(letter_spacing)));
+        }
+        let align = match typography.align {
+            TextAlign::Left => None,
+            TextAlign::Center => Some("center"),
+            TextAlign::Right => Some("right"),
+            TextAlign::Justify => Some("justify"),
+        };
+        if let Some(align) = align {
+            element.styles.push(("text-align", align.into()));
+        }
+        let case = match typography.case {
+            TextCase::Original => None,
+            TextCase::Upper => Some("uppercase"),
+            TextCase::Lower => Some("lowercase"),
+            TextCase::Title => Some("capitalize"),
+        };
+        if let Some(case) = case {
+            element.styles.push(("text-transform", case.into()));
+        }
+        if typography.is_italic {
+            element.styles.push(("font-style", "italic".into()));
+        }
+        let wraps = design_text::resize(item) != TextResize::AutoWidth;
+        element.styles.push(("white-space", if wraps { "pre-wrap" } else { "pre" }.into()));
+        if let Some(lines) = typography.max_lines {
+            element.styles.push(("display", "-webkit-box".into()));
+            element.styles.push(("-webkit-line-clamp", lines.to_string()));
+            element.styles.push(("-webkit-box-orient", "vertical".into()));
+            element.styles.push(("overflow", "hidden".into()));
+        } else if design_text::resize(item) == TextResize::Fixed && typography.vertical_align != VerticalAlign::Top {
+            let place = if typography.vertical_align == VerticalAlign::Middle { "center" } else { "flex-end" };
+            element.styles.push(("display", "flex".into()));
+            element.styles.push(("flex-direction", "column".into()));
+            element.styles.push(("justify-content", place.into()));
+        }
+        element.body = Body::Text(crate::richtext::plain_text(text));
+    }
+
+    fn icon(&mut self, element: &mut Element, item: &Item, name: &str) {
+        let Some(content) = crate::kinds::icon::svg_content(name) else {
+            self.note(item.id, format!("no Phosphor icon `{name}`"));
+            return;
+        };
+        let side = crate::kinds::icon::VIEW_BOX_SIDE;
+        let binding = item.tokens.as_ref().and_then(|tokens| tokens.color.clone());
+        let color = self.color(item.style.fill, binding.as_deref());
+        element.tag = Tag::Svg;
+        element.styles.push(("color", color));
+        element.styles.push(("display", "block".into()));
+        element.body = Body::Markup(format!(
+            r#"<svg class="{}" viewBox="0 0 {side} {side}" fill="currentColor" aria-hidden="true">{content}</svg>"#,
+            element.class
+        ));
+    }
+
+    /// Polygons, paths and anything else with an SVG form: its SVG export, inline.
+    fn vector(&mut self, element: &mut Element, item: &Item) {
+        let read_nothing = |_: &str| None;
+        match super::svg::export(self.doc, &[item.id], &read_nothing) {
+            Ok(export) => {
+                let svg = export.svg.replacen("<svg ", &format!(r#"<svg class="{}" "#, element.class), 1);
+                element.tag = Tag::Svg;
+                element.styles.push(("display", "block".into()));
+                element.body = Body::Markup(svg);
+            }
+            Err(error) => self.note(item.id, format!("left out: {}", error.0)),
+        }
+    }
+
+    // ------------------------------------------------------------- values
+
+    fn variable(&self, name: &str) -> String {
+        format!("var(--{})", emit::variable_name(name))
+    }
+
+    fn color(&self, color: Rgba, binding: Option<&str>) -> String {
+        match binding.filter(|name| self.palette.variables.contains_key(*name)) {
+            Some(name) => self.variable(name),
+            None => css_color(color),
+        }
+    }
+
+    fn length(&self, value: f32, binding: Option<&str>) -> String {
+        match binding.filter(|name| self.palette.variables.contains_key(*name)) {
+            Some(name) => self.variable(name),
+            None => px(value),
+        }
+    }
+}
+
+/// A child's cell in a CSS grid: its column and row (with spans), and its size and alignment in the cell.
+fn grid_cell(element: &mut Element, item: &Item, layout: &AutoLayout, settings: &ChildLayout) {
+    let cell = settings.grid.unwrap_or_default();
+    let span = |start: Option<u16>, count: u16| match start {
+        Some(start) => format!("{} / span {}", u32::from(start) + 1, count.max(1)),
+        None => format!("span {}", count.max(1)),
+    };
+    element.styles.push(("grid-column", span(cell.column, cell.column_span)));
+    if cell.row.is_some() || cell.row_span > 1 {
+        element.styles.push(("grid-row", span(cell.row, cell.row_span)));
+    }
+    let axes = [
+        ("width", "justify-self", cell.align_x.unwrap_or(layout.align_x)),
+        ("height", "align-self", cell.align_y.unwrap_or(layout.align_y)),
+    ];
+    for (axis, (size_property, self_property, place)) in axes.into_iter().enumerate() {
+        match extent(item, settings, axis) {
+            Extent::Fill => element.styles.push((self_property, "stretch".into())),
+            Extent::Fixed(length) => {
+                element.styles.push((size_property, px(length)));
+                element.styles.push((self_property, grid_place(place).into()));
+            }
+            Extent::Hug => element.styles.push((self_property, grid_place(place).into())),
+        }
+    }
+    element.styles.push(("min-width", "0".into()));
+    limits(element, settings);
+}
+
+/// The node's size on `axis` (0 = width) as CSS should write it.
+fn extent(item: &Item, settings: &ChildLayout, axis: usize) -> Extent {
+    let sizing = if axis == 0 { settings.width } else { settings.height };
+    let length = if axis == 0 { item.transform.size.x } else { item.transform.size.y };
+    match sizing {
+        Sizing::Fill => return Extent::Fill,
+        Sizing::Hug => return Extent::Hug,
+        Sizing::Fixed => {}
+    }
+    if matches!(item.kind, ItemKind::Text { .. }) {
+        let resize = design_text::resize(item);
+        let hugs = match axis {
+            0 => resize == TextResize::AutoWidth,
+            _ => resize != TextResize::Fixed,
+        };
+        return if hugs { Extent::Hug } else { Extent::Fixed(length) };
+    }
+    if let ItemKind::Frame(Frame { layout: Some(layout), .. }) = &item.kind {
+        let own = if axis == 0 { layout.width } else { layout.height };
+        if own == FrameSizing::Hug {
+            return Extent::Hug;
+        }
+    }
+    Extent::Fixed(length)
+}
+
+fn limits(element: &mut Element, settings: &ChildLayout) {
+    let limits = [
+        ("min-width", settings.min_width),
+        ("max-width", settings.max_width),
+        ("min-height", settings.min_height),
+        ("max-height", settings.max_height),
+    ];
+    for (property, value) in limits {
+        if let Some(value) = value.filter(|value| *value > 0.0) {
+            element.styles.push((property, px(value)));
+        }
+    }
+}
+
+fn tracks(tracks: &[Track], default: Track) -> String {
+    let listed = if tracks.is_empty() { vec![default] } else { tracks.to_vec() };
+    listed
+        .iter()
+        .map(|track| match track {
+            Track::Fixed(size) => px(*size),
+            Track::Fraction(share) => format!("minmax(0, {}fr)", number(*share)),
+            Track::Hug => "auto".into(),
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn flex_place(place: Place) -> &'static str {
+    match place {
+        Place::Start => "flex-start",
+        Place::Center => "center",
+        Place::End => "flex-end",
+    }
+}
+
+fn grid_place(place: Place) -> &'static str {
+    match place {
+        Place::Start => "start",
+        Place::Center => "center",
+        Place::End => "end",
+    }
+}
+
+/// `#RRGGBB`, `#RRGGBBAA` or `transparent`.
+fn css_color(color: Rgba) -> String {
+    match design_tree::hex(color).as_str() {
+        "none" => "transparent".into(),
+        hex => hex.to_owned(),
+    }
+}
+
+/// A number without float noise: two decimals at most, no trailing zeros.
+fn number(value: f32) -> String {
+    let rounded = (value * 100.0).round() / 100.0;
+    let text = format!("{rounded:.2}");
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    if text == "-0" { "0".into() } else { text.to_owned() }
+}
+
+fn px(value: f32) -> String {
+    format!("{}px", number(value))
+}
+
+/// Lowercase ASCII letters, digits and single dashes: `Nav/Customers` → `nav-customers`.
+fn slug(name: &str) -> String {
+    let mut slug = String::new();
+    for character in name.chars() {
+        if character.is_ascii_alphanumeric() {
+            slug.push(character.to_ascii_lowercase());
+        } else if !slug.ends_with('-') && !slug.is_empty() {
+            slug.push('-');
+        }
+    }
+    slug.trim_end_matches('-').to_owned()
+}
+
+#[cfg(test)]
+mod tests;

@@ -15,6 +15,7 @@ mod comment;
 mod core;
 mod design;
 mod design_tree;
+mod design_output;
 mod drawing;
 mod file;
 mod font;
@@ -130,6 +131,7 @@ pub fn tools() -> Vec<Tool> {
         image_bank::tools(),
         design::tools(),
         design_tree::tools(),
+        design_output::tools(),
         free_wall::tools(),
         output::tools(),
         layout::tools(),

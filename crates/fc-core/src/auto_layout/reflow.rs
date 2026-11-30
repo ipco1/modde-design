@@ -13,6 +13,9 @@ use std::collections::HashMap;
 pub struct Before {
     boxes: HashMap<Id, (V2, V2)>,
     texts: HashMap<Id, u64>,
+    /// Where the items the command created were when it finished, before any layout: what their children were
+    /// placed from (`design_apply` positions children from their new parent's corner).
+    created: HashMap<Id, (V2, V2)>,
 }
 
 impl Before {
@@ -25,13 +28,16 @@ impl Before {
         } else {
             HashMap::new()
         };
-        Before { boxes, texts }
+        Before { boxes, texts, created: HashMap::new() }
     }
 
     /// Keeps every item's frame true (`frame::settle`), lays out every frame with auto layout and applies
     /// constraints (see the module doc). Nothing to do on a board without frames.
-    pub(crate) fn reflow(self, doc: &mut Document, adoption: frame::Adoption) {
+    pub(crate) fn reflow(mut self, doc: &mut Document, adoption: frame::Adoption) {
         let was: HashMap<Id, V2> = self.boxes.iter().map(|(id, (pos, _))| (*id, *pos)).collect();
+        for item in doc.items.iter().filter(|item| !self.boxes.contains_key(&item.id)) {
+            self.created.insert(item.id, (item.transform.pos, item.transform.size));
+        }
         frame::settle(doc, &was, adoption);
         let parents = frame::parents(doc);
         if parents.is_empty() && !doc.items.iter().any(|item| frame::is_frame(&item.kind)) {
@@ -235,7 +241,9 @@ fn lay_out_frame(doc: &mut Document, parents: &HashMap<Id, Id>, before: &Before,
 /// Moves and resizes `members` of a frame that moved or changed size (from `before` to `frame_box`), each by its
 /// constraints. Members the command itself moved or resized are left where it put them.
 fn follow_constraints(doc: &mut Document, before: &Before, frame_id: Id, members: &[Id], frame_box: Aabb) {
-    let Some((old_pos, old_size)) = before.was(frame_id) else { return };
+    let Some((old_pos, old_size)) = before.was(frame_id).or_else(|| before.created.get(&frame_id).copied()) else {
+        return;
+    };
     let old_box = Aabb { min: old_pos - old_size * 0.5, max: old_pos + old_size * 0.5 };
     if old_box == frame_box || members.is_empty() {
         return;
@@ -246,7 +254,7 @@ fn follow_constraints(doc: &mut Document, before: &Before, frame_id: Id, members
         members.iter().map(|member| (*member, data.children.get(member).copied().unwrap_or_default())).collect();
     for (member, child) in settings {
         let Some(child_item) = doc.item(member) else { continue };
-        let Some((pos, size)) = before.was(member) else { continue };
+        let Some((pos, size)) = before.was(member).or_else(|| before.created.get(&member).copied()) else { continue };
         let is_untouched = child_item.transform.pos == pos && (!is_resized || child_item.transform.size == size);
         if !is_untouched {
             continue;
