@@ -35,6 +35,7 @@ with `XDG_CACHE_HOME` pointed at an empty folder: `design_render`.
 
 | Date | Commit | Result | Numbers | Notes |
 |:--|:--|:--|:--|:--|
+| 2026-11-30 | `4f40c0d` (branch `feat/fonts`) | passed | same numbers on the final branch: 5 calls, 1.2 s, renders identical, 0 problems | re-run after the app work |
 | 2026-11-30 | `300f1a2` (branch `feat/fonts`) | passed | 5 calls; `design_apply` 1.2 s with the Playfair download (400 and 700, empty cache); Playfair Display 2 faces and DejaVu Serif 1 face carried; renders byte-identical; 0 problems | offline mode only (no app run); renders looked at |
 
 ## Friction log

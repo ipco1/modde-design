@@ -2,6 +2,39 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-30 · Fonts: every installed family and every Google Fonts family, carried by the project
+- Owner: "the app must come with fonts: every normal font the user has installed on Windows/Linux/macOS, plus Google
+  Fonts." New crate `crates/fc-fonts` (shared by the app and `fc-mcp`):
+  - `installed.rs`: one fontdb scan per process plus the folders it can miss (`%LOCALAPPDATA%\Microsoft\Windows\Fonts`;
+    on Linux `$XDG_DATA_HOME/fonts`, `~/.fonts`, `/usr/share/fonts`, `/usr/local/share/fonts`, deduplicated by path);
+    families with real weights and italics; `fsType` licence bits decide whether a project may copy a face.
+  - `catalogue.rs`: 1 961 Google families compiled in (`data/google-fonts.tsv`, `scripts/fonts/google_fonts_snapshot.py`),
+    refreshed from `fonts.google.com/metadata/fonts` at most once a day into the cache.
+  - `google.rs`: CSS API with an old Safari User-Agent (TrueType files), files only from `fonts.gstatic.com`, through
+    `fc_net::fetch_as` (new: `fetch` with another User-Agent); cache `~/.cache/frankencanvas/fonts/google`
+    (`%LOCALAPPDATA%\frankencanvas`, `~/Library/Caches/frankencanvas`); 2–10 KB name-only previews for the picker.
+  - `obtain.rs`, `usage.rs`, `search.rs`: get a family's files (installed first, then Google), copy them into
+    `assets/` as `project_font_embed`; which families a board uses and whether the project carries them; one search.
+- fc-core: `ProjectFont::faces` (`FontFace` per style, by asset hash) and `ProjectCommand::FontEmbed`
+  (`project_font_embed`, idempotent, at most 24 styles); text measurement keeps italic faces apart; `design_check`'s
+  missing-font message says the project doesn't carry it; the code export ships the project's copied faces in `fonts/`.
+- fc-mcp: `font_search`, `project_font_embed`; `design_apply`, `item_style` and `variables_set` download and carry the
+  families they name (before the command, so text measures right; after, for the whole board) and answer `fonts`
+  (`carried` / `named` / `missing`); renders and measurement use the project's copies (`fonts.rs`, `render.rs`).
+- App: the font library loads the project's copies, uploads, installed faces or Google downloads, italics too
+  (`swatch_font/fonts.rs`); `swatch_font/carry.rs` copies the fonts a board uses into its project when the board
+  changes; Design's font picker has Recent / In this project / Installed / Google Fonts, category filters and
+  previews in each family's face for rows on screen only, within 48 previews (`design/font_picker.rs`,
+  `swatch_font/previews.rs`, `prefs.rs` `recent_fonts`); font cards add "Use a Google font".
+- README credits each Google family's licence (1 921 OFL, 35 Apache, 5 UFL).
+- Scenario DA10 (`docs/scenarios/DA10-fonts.md`, `scripts/scenarios/design_fonts.py`): **passed** on `4f40c0d`, 5 calls,
+  Playfair Display downloaded in 1.2 s with an empty cache, the copied project renders byte-identical offline with
+  an empty font cache, 0 problems; render `target/scenarios/DA10/2-copy.png` looked at.
+- Verified: `cargo clippy --workspace --all-targets` clean, `cargo test --workspace --no-fail-fast` green (44 suites),
+  the `#[ignore]` network tests run once by hand (Playfair 3 styles in 1.7 s, the live list, a 2 KB Lora preview).
+- Not verified: the app UI (picker, previews, carrying) by a person or in a run (no app runs this session); live mode
+  of the MCP font work; Windows and macOS folders (code paths only).
+
 ## 2026-11-30 · Design 1.0: DA1–DA9 pass on main
 - Merged `feat/design-system` (components, variants, component properties, text styles, collections, aliases,
   `moodboard_read`) and `feat/design-output` (code export HTML + CSS / Tailwind, edit by name and path, grid auto
