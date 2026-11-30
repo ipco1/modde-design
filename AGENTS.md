@@ -90,6 +90,7 @@ on one infinite canvas, written in Rust.
 | Design mode | `crates/fc-app/src/design/` (mode, frames, layers, assets, font picker, typefaces, flyouts, rulers, overlay, groups, vector edit, export), `inspector/design.rs` + `inspector/design/` + `inspector/design_paint.rs`, `canvas/vector_paint.rs`; core `kinds/{frame,group,polygon}.rs`, `paint.rs`, `vector/`, `typography.rs`, `auto_layout.rs` + `auto_layout/`, `ruler_guides.rs`, `export/svg.rs` + `export/svg/`; tools `fc-mcp/src/tools/{design,layout,vector}.rs`; the agent node tree core `design_tree/` (read, apply, check, text), `variables.rs`, `text_metrics.rs`, `kinds/icon.rs`, tools `fc-mcp/src/tools/design_tree.rs`, render `fc-mcp/src/render.rs` |
 | Free walls, zones, present, export | core `kinds/{free_wall,zone}.rs`, `project_archive.rs`, `space_card.rs`; app `canvas/cards/free_wall.rs`, `present.rs`, `board_export.rs`, `prefs_window.rs`, `boards/space_card.rs`; tools `fc-mcp/src/tools/{free_wall,output}.rs` |
 | Image bank, web player | `fc-net/src/image_bank.rs`, app `web/image_bank.rs`, `web/player.rs`, tool `fc-mcp/src/tools/image_bank.rs` |
+| Fonts (installed, Google Fonts, embedding) | `crates/fc-fonts/` (`installed.rs`, `catalogue.rs` + `data/google-fonts.tsv`, `google.rs`, `obtain.rs`, `usage.rs`, `search.rs`); app `swatch_font/{fonts,carry,previews}.rs`, `design/font_picker.rs`; tools `fc-mcp/src/tools/font.rs` |
 | Parked (not compiled) | `crates/fc-app/parked/` (Motion timeline) |
 
 Rules for parallel agents:
