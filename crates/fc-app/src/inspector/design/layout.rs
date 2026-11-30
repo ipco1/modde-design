@@ -1,7 +1,8 @@
 //! Auto layout in the Design properties panel (kit G-04): the Auto layout section of a frame (add or remove it,
 //! direction, the 3 × 3 alignment box, gap, distribution, padding, wrapped rows' gap), the frame's Hug or Fixed
 //! width and height, and the child rows of an item inside a frame: Fixed / Hug / Fill, min and max and "Ignore
-//! auto layout" when the frame has auto layout, its constraints when it doesn't.
+//! auto layout" when the frame has auto layout (and its constraints when it is out of the flow), its constraints
+//! when it doesn't. Grid columns, rows and spans are in `grid.rs`.
 //!
 //! Every change is a `layout_*` command (`fc_core::auto_layout`); the layout itself is applied by the command.
 
@@ -17,10 +18,11 @@ use fc_core::kinds::Frame;
 use fc_core::typography::{TextResize, TextTypography};
 use fc_core::{BoardId, Command, Item, ItemKind};
 
-const DIRECTIONS: [(Direction, Icon, &str); 3] = [
+const DIRECTIONS: [(Direction, Icon, &str); 4] = [
     (Direction::Horizontal, Icon::ArrowRight, "Horizontal"),
     (Direction::Vertical, Icon::ArrowDown, "Vertical"),
     (Direction::Wrap, Icon::ArrowUDownLeft, "Wrap"),
+    (Direction::Grid, Icon::GridFour, "Grid"),
 ];
 const PLACES: [Place; 3] = [Place::Start, Place::Center, Place::End];
 /// Side of one cell of the alignment box (screen points).
@@ -88,9 +90,16 @@ pub(super) fn auto_layout_rows(
     ui.horizontal(|ui| {
         for (direction, icon, tooltip) in DIRECTIONS {
             let is_active = layout.direction == direction;
-            if widgets::icon_button(ui, icon, IconButtonSize::Small, is_active, tooltip).clicked() {
-                push(commands, LayoutCommand::Set(LayoutSet { direction: Some(direction), ..set(board, frame) }));
+            if !widgets::icon_button(ui, icon, IconButtonSize::Small, is_active, tooltip).clicked() {
+                continue;
             }
+            if direction == Direction::Grid && layout.columns.is_empty() {
+                let columns = Some(fc_core::design_tree::spec::TracksValue::Count(super::grid::NEW_GRID_COLUMNS));
+                let props = fc_core::design_tree::spec::NodeProps { columns, ..Default::default() };
+                commands.push(super::grid::update(board, frame, props));
+                continue;
+            }
+            push(commands, LayoutCommand::Set(LayoutSet { direction: Some(direction), ..set(board, frame) }));
         }
     });
     ui.horizontal(|ui| {
@@ -110,6 +119,9 @@ pub(super) fn auto_layout_rows(
         });
     });
     padding_rows(ui, layout, board, frame, commands);
+    if layout.direction == Direction::Grid {
+        super::grid::grid_rows(ui, frame, layout, board, commands);
+    }
     if layout.direction == Direction::Wrap {
         let mut line_gap = layout.line_gap;
         let field = egui::DragValue::new(&mut line_gap).speed(1.0).range(GAP_RANGE).fixed_decimals(0);
@@ -219,19 +231,7 @@ pub(super) fn child_rows(ui: &mut egui::Ui, item: &Item, parent: &Frame, board: 
     let child = parent.children.get(&item.id).copied().unwrap_or_default();
     let update = || LayoutChild { board, item: item.id, ..Default::default() };
     if parent.layout.is_none() {
-        ui.horizontal(|ui| {
-            let mut horizontal = child.constraints.horizontal;
-            let id = ("fc-constraint-x", item.id);
-            if widgets::select(ui, id, &mut horizontal, &HORIZONTAL_CONSTRAINTS, HALF_FIELD_WIDTH + 20.0).changed() {
-                push(commands, LayoutCommand::Child(LayoutChild { horizontal: Some(horizontal), ..update() }));
-            }
-            let mut vertical = child.constraints.vertical;
-            let id = ("fc-constraint-y", item.id);
-            if widgets::select(ui, id, &mut vertical, &VERTICAL_CONSTRAINTS, HALF_FIELD_WIDTH + 20.0).changed() {
-                push(commands, LayoutCommand::Child(LayoutChild { vertical: Some(vertical), ..update() }));
-            }
-        });
-        crate::inspector::hint(ui, "Constraints: how it follows the frame when the frame is resized.");
+        constraint_rows(ui, item, &child, board, commands);
         return;
     }
     ui.horizontal(|ui| {
@@ -253,10 +253,35 @@ pub(super) fn child_rows(ui: &mut egui::Ui, item: &Item, parent: &Frame, board: 
         }
     });
     limit_rows(ui, item, &child, board, commands);
+    if parent.layout.as_ref().is_some_and(|layout| layout.direction == Direction::Grid) {
+        super::grid::cell_rows(ui, item, parent, board, commands);
+    }
     let mut is_absolute = child.is_absolute;
     if widgets::switch(ui, &mut is_absolute, "Ignore auto layout").changed() {
         push(commands, LayoutCommand::Child(LayoutChild { is_absolute: Some(is_absolute), ..update() }));
     }
+    // A child out of the flow is placed by hand, so it follows the frame by its constraints (Figma's rule).
+    if child.is_absolute {
+        constraint_rows(ui, item, &child, board, commands);
+    }
+}
+
+/// Left / right / both / centre / scale and top / bottom / … for a child placed by hand.
+fn constraint_rows(ui: &mut egui::Ui, item: &Item, child: &ChildLayout, board: BoardId, commands: &mut Vec<Command>) {
+    let update = || LayoutChild { board, item: item.id, ..Default::default() };
+    ui.horizontal(|ui| {
+        let mut horizontal = child.constraints.horizontal;
+        let id = ("fc-constraint-x", item.id);
+        if widgets::select(ui, id, &mut horizontal, &HORIZONTAL_CONSTRAINTS, HALF_FIELD_WIDTH + 20.0).changed() {
+            push(commands, LayoutCommand::Child(LayoutChild { horizontal: Some(horizontal), ..update() }));
+        }
+        let mut vertical = child.constraints.vertical;
+        let id = ("fc-constraint-y", item.id);
+        if widgets::select(ui, id, &mut vertical, &VERTICAL_CONSTRAINTS, HALF_FIELD_WIDTH + 20.0).changed() {
+            push(commands, LayoutCommand::Child(LayoutChild { vertical: Some(vertical), ..update() }));
+        }
+    });
+    crate::inspector::hint(ui, "Constraints: how it follows the frame when the frame is resized.");
 }
 
 /// Min and max width and height; `0` is no limit.

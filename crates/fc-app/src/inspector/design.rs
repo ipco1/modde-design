@@ -11,6 +11,7 @@
 //! for position, size, rotation and opacity, `item_update` for the corner radius and font size, `item_style` for
 //! the paint and the font family and weight, `frame_update` for clipping, `arrange_align` to align a selection.
 
+mod grid;
 mod layout;
 mod text;
 mod tokens;
@@ -132,6 +133,9 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
         section(ui, "Frame", |ui| {
             frame_rows(ui, &item, data.clips_content, board, &mut commands);
             mode_row(ui, &item, data.variable_mode.as_deref(), &tokens, &mut commands);
+        });
+        section_with_action(ui, "Layout guide", grid::guides_action(), |ui, response| {
+            grid::guide_rows(ui, &item, data, board, response.clicked(), &mut commands);
         });
     }
     section(ui, "Appearance", |ui| appearance_rows(ui, &item, board, &mut commands));
