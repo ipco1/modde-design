@@ -1,5 +1,8 @@
 # Design mode: what we have and what is missing
 
+> Rows updated by the `feat/design-output` run (2026-11-30) say which scenario uses them; the summary counts below
+> were not recomputed.
+>
 > **Reference inventory, not the plan.** What to build next comes from the Design scenarios in `docs/ROADMAP.md`
 > (DA1–DA7, DP1–DP3). A row's `[x]` means the capability exists in code, not that it works for a person or an agent;
 > rows used by a passing scenario name it.
@@ -165,9 +168,9 @@ Summary: 57 functions · [x] 13 · [~] 28 · [ ] 15 · n/a 1. Draft already give
 | A4.5 | Minimize panels | Figma + Pencil | [~] | The projects sidebar hides and shows from buttons; `view_set` toggles both panels. No shortcut, and the inspector has no button |
 | A4.6 | Hide the whole interface | Figma + Pencil | [ ] | Nothing hides the chrome; Present mode (DR13.1) is not built |
 | A4.7 | Interface theme | Figma + Pencil | [ ] | Only the v3 light theme exists (`theme.rs`); dark, system and high contrast are open (DR13.5, DR18) |
-| A4.8 | Actions menu and command palette | Figma + Pencil | [ ] | No palette. Actions live in the context menus (`canvas/menu.rs`) and the More menu |
+| A4.8 | Actions menu and command palette | Figma + Pencil | [x] | Ctrl+/ actions menu in design spaces (`design/actions.rs`): searches the Design tools and actions (auto layout, groups, booleans, flip, rename, align, export, variables, guides, zoom) by every word, Enter runs the first. Not used by a scenario yet |
 | A4.9 | In-app shortcut reference | Figma + Pencil | [~] | Tooltips and the hint line show keys (`toolbar.rs` `tooltip`). No shortcut panel ("? or /" is open in TODO appendix A); the inspector's list (inspector.rs:68-75) is stale |
-| A4.10 | Interface scale | Figma | [~] | egui's default Ctrl+= / Ctrl+- / Ctrl+0 scales the whole interface (`zoom_with_keyboard` is not turned off). No menu or setting (DR18). Not verified by running the app |
+| A4.10 | Interface scale | Figma | [~] | Ctrl+= / Ctrl+- zoom the canvas (egui's `zoom_with_keyboard` is off, `theme::apply`); no interface scale setting |
 | A4.11 | Interface language | Pencil | [ ] | English only; ES and EN are planned (DR18) |
 | A4.12 | Read-only access | Figma + Pencil | [ ] | No viewers, public link or edit lock (DR10.1, DR10.4, DR13.4) |
 | A4.13 | Keyboard use | Figma | [~] | Tool keys place a card at the pointer (DR4.1.3), arrows nudge, Shift/Ctrl+Enter creates the next item. No toolbar focus, keyboard marquee or screen-reader mode |
@@ -187,7 +190,7 @@ Summary: 57 functions · [x] 13 · [~] 28 · [ ] 15 · n/a 1. Draft already give
 | A6.2 | Snap to pixel grid | Figma + Pencil | [~] | Grid snap per board for moves and sizes (DR2.6.3, `snap.rs`); Ctrl inverts it. The minimum cell is 4, so there is no 1 px rounding |
 | A6.3 | Snap to objects | Pencil | [~] | Smart guides snap to the edges and centres of items on screen when grid snap is off (DR3.5.3). No setting turns them off on their own; none while resizing |
 | A6.4 | Pixel preview | Figma | [ ] | Not built |
-| A6.5 | Show or hide layout guides | Figma | [ ] | No layout guides exist |
+| A6.5 | Show or hide layout guides | Figma | [x] | Ctrl+Shift+4 shows or hides every layout guide (view state, `design/layout_guides.rs`); each guide has its own eye. DA9 |
 | A6.6 | Multiplayer cursors | Figma | [ ] | No real-time presence (DR10.6.2) |
 | A6.7 | Outlines view | Figma | [ ] | Not built |
 | A6.8 | Rulers | Figma | [x] | Design spaces: rulers along the canvas's top and left edges in world units, with the selection's span marked (`design/rulers.rs`). No toggle (Shift+R) |
@@ -249,7 +252,7 @@ Summary: 58 functions · [x] 18 · [~] 20 · [ ] 20 · n/a 0. Draft already cove
 | B2.1 | Layers panel | Figma + Pencil | [x] | In design spaces only (`design/layers.rs`, G-02): z-order front to back, frame content indented, select, rename, hide (`layer_hide`), lock, fold, drag to reorder (`layer_move`). Draft keeps the projects sidebar |
 | B2.2 | Parent, child, sibling; reparenting | Figma + Pencil | [x] | The parent is stored (`Item::frame`, `Item::group`); dropping a layer on a frame or dragging it out re-parents it, and the layers panel drags rows into a frame or group and between parents (`design_move`). X/Y in the panel and `design_read` are relative to the parent |
 | B2.3 | Stacking order (Z) | Figma + Pencil | [x] | `items_reorder` forward/backward/front/back, menu Order, Ctrl+Shift+Up/Down (DR4.9). No drag in a panel; no `[`/`]` keys |
-| B2.4 | Find layers | Figma + Pencil | [ ] | Only board-name search (`board_search`) and `items_find` by kind or label. No Ctrl+F over item names or text, no replace |
+| B2.4 | Find layers | Figma + Pencil | [~] | Agents: `design_read` `path` / `name` with `*` and `**`, and paths as node references in `design_apply` (DA3). No Ctrl+F over layer names in the app, no replace |
 
 ### B3 Containers: frames, groups and sections
 | Id | Function | Source | Status | What we have / what's missing |
@@ -264,7 +267,7 @@ Summary: 58 functions · [x] 18 · [~] 20 · [ ] 20 · n/a 0. Draft already cove
 ### B4 Selection
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| B4.1 | Basic and nested selection | Figma + Pencil | [x] | Figma's rules (`design/pick.rs`): a click picks the top-level layer or a top-level frame's child, clicks stay at the selected depth, double-click goes deeper, Ctrl/⌘+click the deepest, Enter children, Shift+Enter parents, a marquee from a frame's empty area picks its children. No Tab siblings (egui takes Tab), no Select layer menu |
+| B4.1 | Basic and nested selection | Figma + Pencil | [x] | Figma's rules (`design/pick.rs`): a click picks the top-level layer or a top-level frame's child, clicks stay at the selected depth, double-click goes deeper, Ctrl/⌘+click the deepest, Enter children, Shift+Enter parents, a marquee from a frame's empty area picks its children. Tab / Shift+Tab select the next and previous sibling (`design/keys.rs`); no Select layer menu |
 | B4.2 | Multi-select and marquee | Figma + Pencil | [x] | Shift/Ctrl+click toggles, marquee and Alt lasso touch rule (`select.rs`, DR4.2.2-3), `selection_set`. No Selection colors |
 | B4.3 | Select all and deselect | Figma + Pencil | [x] | Ctrl+A, Esc, click on empty canvas (`selection_keys.rs`, DR4.2.4) |
 | B4.4 | Invert and select by property | Figma | [~] | Select ▸ Every <kind> / Label (`selection_menu.rs`, `items_find`, DR4.2.5). No invert, no same fill/stroke/font |
@@ -285,9 +288,9 @@ Summary: 58 functions · [x] 18 · [~] 20 · [ ] 20 · n/a 0. Draft already cove
 | B6.1 | X/Y position | Figma + Pencil | [x] | Inspector X/Y and drag (`item_transform`, `items_move`). X/Y are the item centre, not top-left; no parent-relative coordinates |
 | B6.2 | Keyboard nudge | Figma + Pencil | [x] | Arrows 4 units, Shift+arrows 40 (`selection_keys.rs`, DR4.3.2). Amounts not configurable |
 | B6.3 | Resize | Figma + Pencil | [x] | Four corners and four edges (`design/handles.rs`), Shift keeps the ratio, Alt from the centre, W × H label, per-kind rules (`place::resize_rule`); an auto-width text switches to fixed width when resized. No aspect-lock toggle |
-| B6.4 | Scale tool | Figma + Pencil | [~] | Multi-selection box scales items and text (`place_scale` with `anchor`); inspector Scale field (`Transform.scale`). No K tool, no anchor grid or factor field |
-| B6.5 | Rotation | Figma + Pencil | [x] | Rotate knob, Shift snaps 15° (`drag.rs`), degrees field, `item_transform rotation`. Single item only; pivot fixed at centre |
-| B6.6 | Flip | Figma + Pencil | [ ] | No flip fields or Shift+H/V |
+| B6.4 | Scale tool | Figma + Pencil | [~] | Multi-selection box scales items and text (`place_scale` with `anchor`); in Design its corners and edges resize it freely per axis (`design_apply` `resize`; texts get a fixed width, hugging frames stop hugging). Inspector Scale field. No K tool, no anchor grid or factor field |
+| B6.5 | Rotation | Figma + Pencil | [x] | Rotate knob, Shift snaps 15° (`drag.rs`), degrees field, `item_transform rotation`. In Design a multi-selection rotates around its box's centre from just outside a corner (`design_apply` `rotate`); pivot fixed at the centre |
+| B6.6 | Flip | Figma + Pencil | [~] | Shift+H / Shift+V and the actions menu: `design_apply` `flip` mirrors positions, rotations and path points across the selection's centre. Text, icons and images move but aren't drawn mirrored (no flip flag) |
 | B6.7 | Equations and scrub in number fields | Figma | [~] | egui `DragValue` scrubs by dragging. No expressions, `Mixed+100` or `%` |
 
 ### B7 Align, distribute and snapping
@@ -296,7 +299,7 @@ Summary: 58 functions · [x] 18 · [~] 20 · [ ] 20 · n/a 0. Draft already cove
 | B7.1 | Align | Figma + Pencil | [x] | Arrange ▸ Align six edges, `arrange_align` (DR4.10.1). No Alt+W/A/S/D keys, panel buttons or align to parent |
 | B7.2 | Distribute | Figma | [x] | Equal gaps, outer items fixed, `arrange_distribute` (DR4.10.2). No spacing field |
 | B7.3 | Tidy up | Figma | [~] | Arrange ▸ Layout row, stack, grid with gap (`arrange_layout`, DR4.11). Not automatic from current positions |
-| B7.4 | Snapping on move and resize | Figma + Pencil | [~] | Grid snap; in Design smart guides to siblings and the parent (edges, centres), equal spacing with gap values, resized edges snap too (`design/guides.rs`). No geometry snap, no snap to ruler guides |
+| B7.4 | Snapping on move and resize | Figma + Pencil | [~] | Grid snap; in Design smart guides to siblings, the parent and ruler guides (edges, centres), equal spacing with gap values, resized edges snap too (`design/guides.rs`). No geometry snap |
 
 ### B8 Smart selection
 | Id | Function | Source | Status | What we have / what's missing |
@@ -324,7 +327,7 @@ Summary: 58 functions · [x] 18 · [~] 20 · [ ] 20 · n/a 0. Draft already cove
 | B10.1 | Lock layers | Figma | [x] | `items_lock`, Ctrl+Shift+L, menu, inspector, badge (DR4.8). Locked items stay selectable on canvas; no parent-child lock |
 | B10.2 | Hide and show | Figma + Pencil | [~] | `Item.is_hidden` exists but only drawings toggle it (`drawing_update`, DR5.17.7). No general command, shortcut or eye |
 | B10.3 | Rename a layer | Figma + Pencil | [x] | Inspector layer-name field, `item_update name` (`inspector.rs`). No rename on canvas for shapes |
-| B10.4 | Batch rename | Figma | [ ] | Nothing |
+| B10.4 | Batch rename | Figma | [x] | Ctrl+R renames the selected layers with `$&` (current name), `$n` (counting up), `$N` (down), one `design_apply` (`design/keys.rs`). Not used by a scenario yet |
 
 ### B11 Flatten and masks
 | Id | Function | Source | Status | What we have / what's missing |
@@ -336,9 +339,9 @@ Summary: 58 functions · [x] 18 · [~] 20 · [ ] 20 · n/a 0. Draft already cove
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
 | B12.1 | Constraints | Figma | [x] | Constraints per child of a frame without auto layout: left, right, left and right, centre, scale, and the same down (`layout_child`); applied when the frame is resized from the UI or MCP. No Ctrl to ignore them |
-| B12.2 | Layout guides: types and settings | Figma | [ ] | Only the board dot grid (`grid.rs`, DR3.5.1) |
-| B12.3 | Manage layout guides | Figma | [ ] | Nothing |
-| B12.4 | Combine guides and constraints | Figma | [ ] | Nothing |
+| B12.2 | Layout guides: types and settings | Figma | [x] | Columns, rows or a square grid per frame, with count, gutter, margin, alignment (stretch, start, centre, end), size, colour (`fc_core::layout_guides`, `design_apply` `guides`). DA9 |
+| B12.3 | Manage layout guides | Figma | [x] | Layout guide section in the frame's properties (add, kind, count, gutter, margin, eye, remove); Ctrl+Shift+4 hides all; `design_read` lists them. DA9 |
+| B12.4 | Combine guides and constraints | Figma | [~] | A grid auto layout with the guide's columns and gutter puts cards on the guides (DA9 checks every card at 1440 and 1024); constraints don't snap to guide columns |
 
 ### B13 3D transform and perspective
 | Id | Function | Source | Status | What we have / what's missing |
@@ -672,7 +675,7 @@ Summary: 43 functions · [x] 17 · [~] 7 · [ ] 17 · n/a 2. The wall (`wall::la
 |:--|:--|:--|:--|:--|
 | F2.1 | Horizontal and vertical flow | Figma + Pencil | [x] | Horizontal and vertical flow on frames, live (`fc_core::auto_layout`, applied by every board command) |
 | F2.2 | Wrap | Figma | [x] | Wrap: rows break at the frame's width |
-| F2.3 | Grid flow | Figma | [~] | One-shot `LayoutShape::Grid` with N columns and a gap (DR4.11.3); no live grid container |
+| F2.3 | Grid flow | Figma | [x] | Live grid flow (`Direction::Grid`, `auto_layout/grid.rs`): `columns`, `rows`, spans, cells. DA9 |
 | F2.4 | Manual grids and tables | Pencil | [ ] | Containers can't nest (walls refuse walls); the Table card (DR5.14) is content, not layout |
 
 ### F3 Spacing between children (gap)
@@ -708,7 +711,7 @@ Summary: 43 functions · [x] 17 · [~] 7 · [ ] 17 · n/a 2. The wall (`wall::la
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
 | F7.1 | Ignore auto layout | Figma + Pencil | [x] | "Ignore auto layout" (`is_absolute`): the child keeps its place. Hidden children take no room |
-| F7.2 | Constraints with auto layout | Figma | [ ] | No constraints in the app |
+| F7.2 | Constraints with auto layout | Figma | [x] | An absolute child of an auto layout frame keeps constraints and follows them when the frame is resized (`auto_layout/reflow.rs`, `design_apply` `constraints`, the panel shows them under Ignore auto layout) |
 
 ### F8 Children: order, insertion, visibility and stacking
 | Id | Function | Source | Status | What we have / what's missing |
@@ -722,16 +725,16 @@ Summary: 43 functions · [x] 17 · [~] 7 · [ ] 17 · n/a 2. The wall (`wall::la
 ### F9 Grid auto layout
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| F9.1 | Number of columns and rows | Figma | [~] | One-shot grid `columns` (1–200, Auto ≈ √count), rows follow the count; no live grid or row count |
-| F9.2 | Track sizes | Figma | [ ] | One-shot grid sizes tracks to the largest item; no Fixed, `fr` or Hug tracks |
+| F9.1 | Number of columns and rows | Figma | [x] | `columns` / `rows` as a count or tracks; the panel's Cols and Rows. DA9 |
+| F9.2 | Track sizes | Figma | [x] | Fixed (`240`), `fr` (`"2fr"`) and Hug tracks; rows past the given ones hug. DA9 |
 | F9.3 | Reorder tracks | Figma | [ ] | No tracks |
 | F9.4 | Delete tracks | Figma | [ ] | No tracks |
-| F9.5 | Grid gap and padding | Figma | [ ] | One-shot grid has a single gap, no padding, no row/column gaps |
-| F9.6 | Automatic placement | Figma | [ ] | One-shot grid places in reading order; no live re-flow or manual anchors |
-| F9.7 | Span across cells | Figma | [ ] | No spans |
-| F9.8 | Align objects in their cell | Figma | [ ] | No cells; alignment is selection-wide (`arrange_align`) |
+| F9.5 | Grid gap and padding | Figma | [x] | Column gap (`gap`), row gap (`row_gap`), padding. DA9 |
+| F9.6 | Automatic placement | Figma | [x] | Reading-order placement, explicit `grid_column` / `grid_row` placed first (CSS rule). DA9 |
+| F9.7 | Span across cells | Figma | [x] | `column_span`, `row_span`; the panel's Col span and Row span. DA9 |
+| F9.8 | Align objects in their cell | Figma | [x] | `cell_align_x` / `cell_align_y` per child, the frame's alignment by default |
 | F9.9 | Add, move and swap grid objects | Figma | [ ] | No grid; `arrange_swap` swaps two items' places, which could back the swap gesture |
-| F9.10 | Cell object sizing | Figma | [ ] | No cells or sizing modes |
+| F9.10 | Cell object sizing | Figma | [x] | Fill takes the cell area, fixed and hug keep their size; a row hugs its tallest card and stretches the ones that fill it. DA9 |
 
 ### F10 Strokes and layout
 | Id | Function | Source | Status | What we have / what's missing |
@@ -1055,31 +1058,31 @@ resvg), `wall::layout` (a column with gap and padding, the only flex-like layout
 |:--|:--|:--|:--|:--|
 | K1.1 | Export to an SVG file | New | [x] | `fc-core/src/export/svg.rs`: rectangles, ellipses, bezier paths, text as `<text>`, frames with clip paths, images as `data:` URIs, SVGs nested. "Export as SVG…" in the context menu and the Design panel; `export_svg` |
 | K1.2 | Copy as SVG | New | [x] | Context menu Copy as ▸ SVG and the Design panel's Copy as SVG |
-| K1.3 | Fidelity and limits | New | [~] | What SVG can't draw (notes, video, links, board cards...) is left out and named in the toast and in `skipped`. Image crops aren't applied; text has no outlines |
+| K1.3 | Fidelity and limits | New | [~] | What SVG can't draw is left out and named. Chromium draws the SVG within 0.64 % of the render's pixels (DA6). Image crops aren't applied; text has no outlines |
 | K1.4 | Export a logo or icon | New | [~] | Select a frame, Export as SVG…: the frame's box is the `viewBox`. No "mark as export asset" list |
 
 ### K2 Code export model
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| K2.1 | Intermediate tree | New | [ ] | Missing; would live in `fc-core` (no UI deps) so the app and fc-mcp share it |
-| K2.2 | Design to code mapping | New | [ ] | Missing. Blocked by frames and auto layout (F: 0 done); `wall::layout` maps only to a flex column with gap and padding. Variables (H) and components (G) don't exist |
-| K2.3 | Code quality | New | [ ] | Missing |
+| K2.1 | Intermediate tree | New | [x] | `fc-core/src/export/code.rs`: one tree of elements with CSS declarations feeds HTML + CSS and Tailwind. DA6 |
+| K2.2 | Design to code mapping | New | [x] | Auto layout → flexbox, grid → CSS grid, free frames → absolute positions, variables → custom properties with `data-mode`, text with its type, icons inline, images from `assets/`. DA6 |
+| K2.3 | Code quality | New | [~] | Readable classes from layer names, tokens kept as `var()`, no absolute positions inside auto layout. Effects and multi-fill paint are listed in `notes`, not exported |
 
 ### K3 Code formats
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| K3.1 | HTML + CSS + JS | New | [ ] | Missing |
-| K3.2 | HTML + Tailwind | New | [ ] | Missing; K3.2.2 needs variables (H) |
+| K3.1 | HTML + CSS + JS | New | [~] | HTML + CSS (`index.html`, `styles.css`, `@font-face` for the bundled fonts), no JS. DA6: the page in Chromium is within 1.14 % of the render's pixels |
+| K3.2 | HTML + Tailwind | New | [x] | `tailwind.html`: the same elements with utilities and arbitrary values, tokens as CSS variables. DA6 writes it; not compared by pixels |
 | K3.3 | React + CSS | New | [ ] | Missing; K3.3.1 variants and slots need components (G) |
 
 ### K4 Where you export
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| K4.1 | Export panel | New | [ ] | Missing; the inspector (`inspector.rs`) is where the section would go |
-| K4.2 | Code preview | New | [ ] | Missing |
+| K4.1 | Export panel | New | [x] | Properties panel Export ▸ Code… |
+| K4.2 | Code preview | New | [x] | Code window with HTML, CSS and Tailwind tabs, Copy, Save folder…, Refresh (`design/code_export.rs`) |
 | K4.3 | Menu and shortcut | New | [ ] | Missing; `Ctrl + Alt + V` pastes style here, `Ctrl + Alt + C` is free in the app but means different things in Figma and Pencil |
-| K4.4 | Destination | New | [ ] | Missing; no zip writer in the dependencies |
-| K4.5 | From the agent (MCP) | New | [ ] | Missing; mcp-parity rule: each export becomes a read-only tool in `fc-mcp` (`export_svg`, `export_code`); it needs no `Command` because exporting doesn't change the model |
+| K4.4 | Destination | New | [~] | A folder (pages, stylesheet, `assets/`, `fonts/`, `assets::write_hand_off`); no zip |
+| K4.5 | From the agent (MCP) | New | [x] | `design_export_code` (read only; `save_to` writes the folder). DA6 |
 
 ### K5 Order and dependencies
 | Id | Function | Source | Status | What we have / what's missing |
@@ -1168,8 +1171,8 @@ Same 3 · other 3 · none 12.
 | Resize ignoring constraints | `Ctrl + drag` | — | None (no constraints); `Ctrl` inverts grid snap | none |
 | Rotate in 15° steps | `Shift + drag` | — (not listed) | `Shift` on the rotate handle (`ROTATE_SNAP_DEGREES`) | same |
 | Show and move the rotation origin | `Alt + R` | — | None | none |
-| Flip horizontal | `Shift + H` | `Shift + H` | No flip | none |
-| Flip vertical | `Shift + V` | `Shift + V` | No flip | none |
+| Flip horizontal | `Shift + H` | `Shift + H` | `Shift + H` | same |
+| Flip vertical | `Shift + V` | `Shift + V` | `Shift + V` | same |
 | Align top / left / bottom / right | `Alt + W/A/S/D` | `Alt + W/A/S/D` | Menu Arrange ▸ Align (`arrange_align`) | none |
 | Centre horizontal / vertical | `Alt + H` / `Alt + V` | `Alt + H` / `Alt + V` | Menu Arrange ▸ Align | none |
 | Distribute horizontal / vertical | `Alt + Shift + H/V` [nd] | — | Menu Arrange ▸ Distribute (`arrange_distribute`) | none |

@@ -15,8 +15,12 @@
 
 pub mod apply;
 pub mod check;
+pub mod find;
+pub mod flip;
+mod layout_props;
 pub mod spec;
 pub mod text;
+pub mod transform;
 #[cfg(test)]
 mod tests;
 
@@ -58,6 +62,15 @@ pub struct DesignRead {
     /// Include each node's problems (as `design_check`). Default: on.
     #[serde(default)]
     pub problems: Option<bool>,
+    /// Start from the nodes at this path of layer names (inside `ids` when given): `"Sidebar/Nav/Customers"`. It
+    /// may start at any level, `*` matches inside one name (`"Row/*"`), `**` across names
+    /// (`"Rows/**/Location"`), case is ignored. Each match comes back with its full `path`, which `design_apply`
+    /// takes wherever it takes an id.
+    #[serde(default)]
+    pub path: Option<String>,
+    /// Start from the nodes with this layer name (inside `ids` when given); `*` matches inside it: `"Row/*"`.
+    #[serde(default)]
+    pub name: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -89,6 +102,9 @@ pub struct Node {
     /// The frame or group it is in; absent on the board's top level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<Id>,
+    /// The layer names from the top down (`Customers/Sidebar/Nav`), on the nodes a `path` or `name` search found.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
     /// Top-left corner relative to the parent frame's top-left corner.
     pub x: f32,
     pub y: f32,
@@ -105,6 +121,12 @@ pub struct Node {
     pub style: Option<NodeStyle>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layout: Option<NodeLayout>,
+    /// Its cell in a grid parent (with `fields: ["layout"]`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cell: Option<crate::auto_layout::grid::GridCell>,
+    /// How it follows its frame when resized, when not the default (with `fields: ["layout"]`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub constraints: Option<crate::auto_layout::Constraints>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<NodeText>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -162,6 +184,16 @@ pub struct NodeLayout {
     pub clip: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
+    /// A grid's columns and rows: `"1fr"`, `"hug"` or a size.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub columns: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rows: Vec<String>,
+    /// Space between grid rows or wrapped lines, when it differs from `gap`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row_gap: Option<f32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub guides: Vec<crate::layout_guides::LayoutGuide>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -234,16 +266,26 @@ pub fn read(doc: &Document, read: &DesignRead) -> Result<DesignTree, String> {
     for item in doc.items.iter().filter(|item| item.parent.is_none()) {
         children.entry(tree_parent(item)).or_default().push(item);
     }
-    let roots: Vec<&Item> = match &read.ids {
-        Some(ids) => {
+    let found = match (&read.path, &read.name) {
+        (Some(path), _) => Some(find::by_path(doc, path, read.ids.as_deref())),
+        (None, Some(name)) => Some(find::by_name(doc, name, read.ids.as_deref())),
+        (None, None) => None,
+    };
+    if let Some(missing) = read.ids.iter().flatten().find(|id| doc.item(**id).is_none()) {
+        return Err(format!("node {missing} does not exist on this board"));
+    }
+    let roots: Vec<&Item> = match (&found, &read.ids) {
+        (Some(found), _) => found.iter().filter_map(|id| doc.item(*id)).collect(),
+        (None, Some(ids)) => {
             let mut roots = Vec::new();
             for id in ids {
                 roots.push(doc.item(*id).ok_or_else(|| format!("node {id} does not exist on this board"))?);
             }
             roots
         }
-        None => children.get(&None).cloned().unwrap_or_default(),
+        (None, None) => children.get(&None).cloned().unwrap_or_default(),
     };
+    let found_roots: HashSet<Id> = found.iter().flatten().copied().collect();
     let wants = |field: ReadField| read.fields.contains(&field) || read.fields.contains(&ReadField::All);
     let problems = if read.problems.unwrap_or(true) { check::problems(doc, None) } else { Vec::new() };
     let mut problems_by_node: HashMap<Id, Vec<Problem>> = HashMap::new();
@@ -273,11 +315,18 @@ pub fn read(doc: &Document, read: &DesignRead) -> Result<DesignTree, String> {
             break;
         }
         let mut node = node_of(doc, item, inside.iter().map(|child| child.id).collect());
+        if found_roots.contains(&item.id) {
+            node.path = find::path_of(doc, item.id);
+        }
         if wants(ReadField::Style) {
             node.style = Some(style_of(item));
         }
         if wants(ReadField::Layout) {
             node.layout = layout_of(item);
+            let settings = child_settings(doc, item);
+            node.cell = settings.and_then(|settings| settings.grid);
+            let constraints = settings.map(|settings| settings.constraints);
+            node.constraints = constraints.filter(|constraints| *constraints != Default::default());
         }
         if wants(ReadField::Text) {
             node.text = text_of(item);
@@ -299,6 +348,7 @@ fn node_of(doc: &Document, item: &Item, children: Vec<Id>) -> Node {
         name: item.name.clone(),
         node_type: crate::components::node_type_of(item).unwrap_or_else(|| node_type(&item.kind)),
         parent: tree_parent(item),
+        path: None,
         x: round(corner.x),
         y: round(corner.y),
         width: round(size.x),
@@ -308,6 +358,8 @@ fn node_of(doc: &Document, item: &Item, children: Vec<Id>) -> Node {
         hidden: item.is_hidden,
         style: None,
         layout: None,
+        cell: None,
+        constraints: None,
         text: None,
         tokens: None,
         problems: Vec::new(),
@@ -412,6 +464,7 @@ fn layout_of(item: &Item) -> Option<NodeLayout> {
         (Some(_), Direction::Horizontal) => "horizontal",
         (Some(_), Direction::Vertical) => "vertical",
         (Some(_), Direction::Wrap) => "wrap",
+        (Some(_), Direction::Grid) => "grid",
     };
     let padding = layout.padding;
     Some(NodeLayout {
@@ -422,7 +475,27 @@ fn layout_of(item: &Item) -> Option<NodeLayout> {
         justify: justify.into(),
         clip: data.clips_content,
         mode: data.variable_mode.clone(),
+        columns: layout.columns.iter().map(track_name).collect(),
+        rows: layout.rows.iter().map(track_name).collect(),
+        row_gap: (layout.line_gap != layout.gap).then_some(layout.line_gap),
+        guides: data.guides.clone(),
     })
+}
+
+/// The item's settings in its parent frame, if it has any.
+fn child_settings(doc: &Document, item: &Item) -> Option<crate::auto_layout::ChildLayout> {
+    match &doc.item(item.frame?)?.kind {
+        ItemKind::Frame(data) => data.children.get(&item.id).copied(),
+        _ => None,
+    }
+}
+
+fn track_name(track: &crate::auto_layout::grid::Track) -> String {
+    match track {
+        crate::auto_layout::grid::Track::Fixed(size) => format!("{size}"),
+        crate::auto_layout::grid::Track::Fraction(share) => format!("{share}fr"),
+        crate::auto_layout::grid::Track::Hug => "hug".into(),
+    }
 }
 
 fn text_of(item: &Item) -> Option<NodeText> {

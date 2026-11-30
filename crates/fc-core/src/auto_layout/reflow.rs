@@ -13,6 +13,9 @@ use std::collections::HashMap;
 pub struct Before {
     boxes: HashMap<Id, (V2, V2)>,
     texts: HashMap<Id, u64>,
+    /// Where the items the command created were when it finished, before any layout: what their children were
+    /// placed from (`design_apply` positions children from their new parent's corner).
+    created: HashMap<Id, (V2, V2)>,
 }
 
 impl Before {
@@ -25,13 +28,16 @@ impl Before {
         } else {
             HashMap::new()
         };
-        Before { boxes, texts }
+        Before { boxes, texts, created: HashMap::new() }
     }
 
     /// Keeps every item's frame true (`frame::settle`), lays out every frame with auto layout and applies
     /// constraints (see the module doc). Nothing to do on a board without frames.
-    pub(crate) fn reflow(self, doc: &mut Document, adoption: frame::Adoption) {
+    pub(crate) fn reflow(mut self, doc: &mut Document, adoption: frame::Adoption) {
         let was: HashMap<Id, V2> = self.boxes.iter().map(|(id, (pos, _))| (*id, *pos)).collect();
+        for item in doc.items.iter().filter(|item| !self.boxes.contains_key(&item.id)) {
+            self.created.insert(item.id, (item.transform.pos, item.transform.size));
+        }
         frame::settle(doc, &was, adoption);
         let parents = frame::parents(doc);
         if parents.is_empty() && !doc.items.iter().any(|item| frame::is_frame(&item.kind)) {
@@ -153,17 +159,30 @@ fn children_of(doc: &Document, parents: &HashMap<Id, Id>, frame: Id) -> Vec<Id> 
         .collect()
 }
 
-/// The frame's layout as it applies now: an axis its own parent fills is fixed, not hugged.
-fn effective_layout(doc: &Document, parents: &HashMap<Id, Id>, frame_id: Id) -> Option<AutoLayout> {
+/// Which pass of [`Before::reflow`] asks for a frame's layout.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pass {
+    /// Inside out: frames take the size of their content.
+    Hug,
+    /// Outside in: frames place their children in the size they were given.
+    Place,
+}
+
+/// The frame's layout as it applies now: an axis its own parent fills is fixed, not hugged. In the hug pass a
+/// frame that fills the height of a grid cell still hugs its content first, so its row can hug the tallest card
+/// before every card in the row is stretched to it (CSS grid's auto rows).
+fn effective_layout(doc: &Document, parents: &HashMap<Id, Id>, frame_id: Id, pass: Pass) -> Option<AutoLayout> {
     let mut layout = frame_data(doc, frame_id)?.layout.clone()?;
     let outer = parents.get(&frame_id).and_then(|parent| frame_data(doc, *parent));
     if let Some(outer) = outer.filter(|outer| outer.layout.is_some()) {
         let child = outer.children.get(&frame_id).copied().unwrap_or_default();
+        let is_grid = outer.layout.as_ref().is_some_and(|outer| outer.direction == super::Direction::Grid);
         if child.width == Sizing::Fill {
             layout.width = FrameSizing::Fixed;
         }
         if child.height == Sizing::Fill {
-            layout.height = FrameSizing::Fixed;
+            let hugs_into_its_row = is_grid && pass == Pass::Hug;
+            layout.height = if hugs_into_its_row { FrameSizing::Hug } else { FrameSizing::Fixed };
         }
     }
     Some(layout)
@@ -185,7 +204,7 @@ fn flow_children(doc: &Document, frame_data: &Frame, members: &[Id]) -> Vec<Flow
 
 /// Sets a frame that hugs to the size of its content, keeping its top-left corner.
 fn hug_frame(doc: &mut Document, parents: &HashMap<Id, Id>, frame_id: Id) {
-    let Some(layout) = effective_layout(doc, parents, frame_id) else { return };
+    let Some(layout) = effective_layout(doc, parents, frame_id, Pass::Hug) else { return };
     if layout.width == FrameSizing::Fixed && layout.height == FrameSizing::Fixed {
         return;
     }
@@ -213,30 +232,36 @@ fn lay_out_frame(doc: &mut Document, parents: &HashMap<Id, Id>, before: &Before,
     let members = children_of(doc, parents, frame_id);
     let Some(item) = doc.item(frame_id) else { return };
     let frame_box = item.transform.aabb();
-    if let Some(layout) = effective_layout(doc, parents, frame_id) {
+    if let Some(layout) = effective_layout(doc, parents, frame_id, Pass::Place) {
         let Some(data) = frame_data(doc, frame_id) else { return };
         let children = flow_children(doc, data, &members);
         let arranged = arrange(item.transform.size, &layout, &children);
         set_box_keeping_corner(doc, frame_id, arranged.frame_size);
         let corner = frame_box.min;
+        let mut absolute = Vec::new();
         for (member, placed) in members.iter().zip(arranged.boxes) {
-            let Some(placed) = placed else { continue };
-            let was_at = doc.item(*member).map(|item| item.transform.pos - item.transform.size * 0.5);
+            let Some(placed) = placed else {
+                absolute.push(*member);
+                continue;
+            };
             place_item(doc, *member, Aabb { min: corner + placed.min, max: corner + placed.max });
-            // A frame the command just made has no earlier place for its content to follow from below, so its
-            // content moves with it here.
-            if let Some(was_at) = was_at
-                && before.was(*member).is_none()
-                && frame_data(doc, *member).is_some()
-            {
-                shift_content(doc, parents, *member, corner + placed.min - was_at);
-            }
         }
+        // Children left out of the flow follow their constraints, as in a frame without auto layout.
+        let laid_out_box = doc.item(frame_id).map_or(frame_box, |item| item.transform.aabb());
+        follow_constraints(doc, before, frame_id, &absolute, laid_out_box);
         return;
     }
-    let Some((old_pos, old_size)) = before.was(frame_id) else { return };
+    follow_constraints(doc, before, frame_id, &members, frame_box);
+}
+
+/// Moves and resizes `members` of a frame that moved or changed size (from `before` to `frame_box`), each by its
+/// constraints. Members the command itself moved or resized are left where it put them.
+fn follow_constraints(doc: &mut Document, before: &Before, frame_id: Id, members: &[Id], frame_box: Aabb) {
+    let Some((old_pos, old_size)) = before.was(frame_id).or_else(|| before.created.get(&frame_id).copied()) else {
+        return;
+    };
     let old_box = Aabb { min: old_pos - old_size * 0.5, max: old_pos + old_size * 0.5 };
-    if old_box == frame_box {
+    if old_box == frame_box || members.is_empty() {
         return;
     }
     let is_resized = old_size != frame_box.max - frame_box.min;
@@ -245,7 +270,7 @@ fn lay_out_frame(doc: &mut Document, parents: &HashMap<Id, Id>, before: &Before,
         members.iter().map(|member| (*member, data.children.get(member).copied().unwrap_or_default())).collect();
     for (member, child) in settings {
         let Some(child_item) = doc.item(member) else { continue };
-        let Some((pos, size)) = before.was(member) else { continue };
+        let Some((pos, size)) = before.was(member).or_else(|| before.created.get(&member).copied()) else { continue };
         let is_untouched = child_item.transform.pos == pos && (!is_resized || child_item.transform.size == size);
         if !is_untouched {
             continue;
@@ -276,17 +301,6 @@ fn lay_out_frame(doc: &mut Document, parents: &HashMap<Id, Id>, before: &Before,
     }
 }
 
-/// Moves everything inside `frame` by `delta`.
-fn shift_content(doc: &mut Document, parents: &HashMap<Id, Id>, frame: Id, delta: V2) {
-    if delta == V2::ZERO {
-        return;
-    }
-    for inside in frame::descendants(doc, parents, frame) {
-        if let Some(item) = doc.item_mut(inside) {
-            item.transform.pos = item.transform.pos + delta;
-        }
-    }
-}
 
 /// Puts an item in a box. Pen paths keep their size (their points would need scaling) and are only moved.
 fn place_item(doc: &mut Document, id: Id, placed: Aabb) {

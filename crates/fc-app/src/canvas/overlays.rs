@@ -176,6 +176,8 @@ fn paint_drag(app: &FrankApp, painter: &Painter, rect: Rect, hover: Pos2) {
         | Drag::Resize { .. }
         | Drag::Scale { .. }
         | Drag::Rotate { .. }
+        | Drag::GroupResize { .. }
+        | Drag::GroupRotate { .. }
         | Drag::Create { .. }
         | Drag::PenHandle => {}
         Drag::Line { start, end } => {

@@ -14,7 +14,7 @@ use fc_core::project_info::ProjectFont;
 use fc_core::typeface::Typeface;
 
 /// The families the app always has.
-pub const BUNDLED_FAMILIES: [&str; 2] = ["Inter", "Geist Mono"];
+pub const BUNDLED_FAMILIES: [&str; 3] = ["Inter", "Geist", "Geist Mono"];
 /// Height of the scrolling list of installed families (screen points).
 const LIST_HEIGHT: f32 = 280.0;
 /// Rows of installed families shown at most for one search, so a machine with thousands of fonts stays quick.
@@ -125,8 +125,8 @@ pub fn weights_of(ctx: &egui::Context, family: &str, project_fonts: &[ProjectFon
     if family.eq_ignore_ascii_case("Inter") {
         return vec![400, 500, 600, 700];
     }
-    if family.eq_ignore_ascii_case("Geist Mono") {
-        return vec![400];
+    if family.eq_ignore_ascii_case("Geist") || family.eq_ignore_ascii_case("Geist Mono") {
+        return vec![400, 500, 600];
     }
     let installed = fonts::system_families(ctx)
         .and_then(|families| families.iter().find(|found| found.family.eq_ignore_ascii_case(family)))

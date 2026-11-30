@@ -257,6 +257,18 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Properties panel Variables section: bind radius, gap, padding, font size, visibility, text style | `design_apply` `update` with `"$name"` / `text_style` | [x] |
 | Assets tab: text styles (click applies to the selected texts) | `design_apply` `update` `text_style`; styles made with `variables_set` `text_styles` | [x] |
 | Read a mood board's colours, images and fonts from a design space | `moodboard_read` (read) | [x] (the app shows the board itself; the Assets tab lists the project's images) |
+| Find layers by name or path (agents), edit them by path | `design_read` (`path`, `name`), `design_apply` (a path as `node` / `parent`) | [x] (DA3) |
+| Grid auto layout: columns, rows, row gap (Auto layout section, Grid); a child's column and row span (Layout section) | `design_apply` (`columns`, `rows`, `row_gap`, `column_span`, `row_span`, `grid_column`, `grid_row`, `cell_align_x/y`) | [x] (DA9) |
+| Layout guides: add, kind, count, gutter, margin, eye, remove (Layout guide section) | `design_apply` (`guides`) | [x] (DA9) |
+| Show or hide all layout guides (Ctrl+Shift+4) | — | UI-only: view state |
+| Constraints of a child out of the auto layout flow | `design_apply` (`constraints`), `layout_child` | [x] |
+| Flip horizontal / vertical (Shift+H, Shift+V, actions menu) | `design_apply` (`flip`) | [x] |
+| Resize and rotate a multi-selection (its box's handles) | `design_apply` (`resize`, `rotate`) | [x] |
+| Batch rename (Ctrl+R) | `design_apply` (`update` `name` per layer) | [x] |
+| Tab / Shift+Tab to the next / previous sibling | `selection_set` (live) | [x] |
+| Actions menu (Ctrl+/) | the tools of each action it runs | UI-only: a menu over existing actions |
+| Ctrl+= / Ctrl+- zoom the canvas | `view_set` (live) | [x] |
+| Export ▸ Code… (HTML, CSS, Tailwind; Copy, Save folder…) | `design_export_code` (read; `save_to` writes the folder) | [x] (DA6) |
 
 ### Status (2026-11-22, after the DR1–DR6 run)
 147 tools then, 208 after the Design layout run (2026-11-26), 218 after Design v2 (2026-11-27) (`fc-mcp/tests/handler.rs` `ALL_TOOLS`, checked

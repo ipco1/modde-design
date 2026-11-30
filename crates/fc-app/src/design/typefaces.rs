@@ -1,8 +1,8 @@
 //! The faces a Design text label draws with (E3.1, E3.2, E7.1): the label's family at its weight, and the bold
 //! face for bold spans.
 //!
-//! - **Inter** (or no family) and **Geist Mono** are bundled (`theme.rs`): Regular, Medium and SemiBold Inter, one
-//!   Geist Mono. Bolder weights draw as SemiBold.
+//! - **Inter** (or no family), **Geist** and **Geist Mono** are bundled (`theme.rs`), each in Regular, Medium and
+//!   SemiBold. Bolder weights draw as SemiBold.
 //! - **Any other family** is loaded through the font cards' library (`swatch_font::fonts`), which reads one face per
 //!   (font, weight) on its worker thread, registers it with egui and keeps the budget (`FONT_BYTES_BUDGET`,
 //!   `MAX_FACES`). A project font of that family (installed or uploaded) is used as it is; a family that isn't a
@@ -83,17 +83,34 @@ fn ready_family(face: Face<'_>) -> Option<FontFamily> {
     }
 }
 
-/// The bundled faces for Inter and Geist Mono.
+/// The bundled faces for Inter, Geist and Geist Mono.
 fn bundled(family: &str, weight: u16) -> Option<FontFaces> {
-    if family.eq_ignore_ascii_case("Geist Mono") {
-        let mono = FontFamily::Monospace;
-        return Some(FontFaces { regular: mono.clone(), bold: mono });
+    let geist = if family.eq_ignore_ascii_case("Geist") {
+        Some(crate::theme::GEIST_FAMILIES)
+    } else if family.eq_ignore_ascii_case("Geist Mono") {
+        Some(crate::theme::GEIST_MONO_FAMILIES)
+    } else {
+        None
+    };
+    if let Some(names) = geist {
+        let bold = (weight + BOLDER_STEP).min(fc_core::typeface::MAX_WEIGHT);
+        return Some(FontFaces { regular: geist_family(names, weight), bold: geist_family(names, bold) });
     }
     if !family.eq_ignore_ascii_case("Inter") {
         return None;
     }
     let bold = (weight + BOLDER_STEP).min(fc_core::typeface::MAX_WEIGHT);
     Some(FontFaces { regular: fonts::bundled_family(weight), bold: fonts::bundled_family(bold) })
+}
+
+/// The bundled Geist (or Geist Mono) face nearest `weight`: Regular, Medium or SemiBold.
+fn geist_family(names: [&str; 3], weight: u16) -> FontFamily {
+    let name = match weight {
+        0..=449 => names[0],
+        450..=549 => names[1],
+        _ => names[2],
+    };
+    FontFamily::Name(name.into())
 }
 
 /// The project font of `family`, or an installed family asked for under an id of its own.
@@ -125,9 +142,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn inter_and_geist_mono_are_bundled_and_other_families_are_not() {
+    fn inter_geist_and_geist_mono_are_bundled_and_other_families_are_not() {
         assert!(bundled("Inter", 400).is_some());
         assert!(bundled("geist mono", 700).is_some());
+        let geist = bundled("Geist", 500).expect("bundled");
+        assert_eq!(geist.regular, FontFamily::Name("Geist-Medium".into()));
+        assert_eq!(geist.bold, FontFamily::Name("Geist-SemiBold".into()));
         assert!(bundled("Fraunces", 400).is_none());
     }
 

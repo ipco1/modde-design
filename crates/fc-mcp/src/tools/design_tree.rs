@@ -379,6 +379,14 @@ One call holds many operations; it is one undo step and all or nothing. Insert w
 or icons and low contrast. Fix with `update`. Then `design_render` (a frame id, `scale` 1) returns a PNG to look
 at; `save_to` writes it. `design_read` gives the tree (compact; `fields: ["style", "layout", "text"]` for more).
 
+## Edit by name, grids, hand-off
+- `design_read` with `path` (`"Sidebar/Nav/Customers"`; `*` inside a name, `**` across) or `name` finds nodes;
+  use the returned `path` (or the id) as `node` / `parent` in `design_apply`.
+- Grid: a frame with `columns: 12` (or `[240, "1fr", "hug"]`), `gap`, `row_gap`; children `column_span`,
+  `row_span`, `width: "fill"`. Layout guides: `guides: [{"kind": "columns", "count": 12, "gutter": 20,
+  "margin": 32}]`. Resize a screen with `update` `width`: grid columns and fills follow.
+- `design_export_code` gives HTML + CSS and Tailwind (`save_to` writes a folder); `export_svg` gives SVG.
+
 Call `history_checkpoint` when the request is done: everything since the last one undoes as one step.
 
 ## Components: build a thing once, use it many times

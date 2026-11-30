@@ -10,8 +10,10 @@
 //!
 //! Everything here changes the model only through Commands (`app.dispatch`).
 
+pub mod actions;
 pub mod assets;
 pub mod components;
+pub mod code_export;
 pub mod empty;
 pub mod export;
 pub mod flyouts;
@@ -22,7 +24,9 @@ pub mod guides;
 pub mod handles;
 pub mod hover;
 pub mod icon_picker;
+pub mod keys;
 pub mod layers;
+pub mod layout_guides;
 pub mod overlay;
 pub mod pick;
 pub mod rulers;
@@ -57,7 +61,8 @@ const MIN_LINE_LENGTH: f32 = 2.0;
 const LINE_COLOR: Rgba = Rgba::rgb(24, 24, 27);
 const LINE_WIDTH: f32 = 2.0;
 
-/// Design's keys, Figma's and Pencil's: Shift+A adds auto layout, Ctrl+Shift+K places an image or video.
+/// Design's keys, Figma's and Pencil's: Shift+A adds auto layout, Ctrl+Shift+K places an image or video,
+/// Ctrl+Shift+4 shows or hides layout guides.
 pub const BINDINGS: &[Binding] = &[
     Binding {
         keys: Keys::Consume(&[KeyboardShortcut::new(Modifiers::SHIFT, Key::A)]),
@@ -68,6 +73,11 @@ pub const BINDINGS: &[Binding] = &[
         keys: Keys::Consume(&[crate::shortcuts::command_shift(Key::K)]),
         scope: Scope::Canvas,
         run: place_image,
+    },
+    Binding {
+        keys: Keys::Consume(&[crate::shortcuts::command_shift(Key::Num4)]),
+        scope: Scope::Canvas,
+        run: layout_guides::toggle,
     },
 ];
 
@@ -123,6 +133,14 @@ pub struct DesignState {
     pub masks: groups::MaskCache,
     /// The path whose points are being edited (`vector_edit.rs`).
     pub vector_edit: Option<vector_edit::VectorEditState>,
+    /// Layout guides over frames: shown or hidden, and which frames have them.
+    pub layout_guides: layout_guides::LayoutGuidesState,
+    /// The Export → Code… preview.
+    pub code_export: code_export::CodeExportState,
+    /// The rename window (Ctrl+R).
+    pub rename: keys::RenameState,
+    /// The actions menu (Ctrl+/).
+    pub actions: actions::ActionsState,
 }
 
 /// The tabs of a design space's left panel (kit G-02).
@@ -139,6 +157,7 @@ pub fn canvas_layer(app: &mut FrankApp, ui: &mut egui::Ui, painter: &egui::Paint
     if !is_design_board(app) {
         return;
     }
+    layout_guides::paint(app, &painter.with_clip_rect(rect), rect);
     overlay::paint(app, ui, painter, rect);
     guides::paint(app, painter, rect);
     rulers::show(app, ui, rect);
@@ -146,6 +165,9 @@ pub fn canvas_layer(app: &mut FrankApp, ui: &mut egui::Ui, painter: &egui::Paint
     components::accept_drop(app, ui, rect);
     variables::show(app, ui.ctx());
     icon_picker::show(app, ui.ctx());
+    code_export::show(app, ui.ctx());
+    keys::show_rename(app, ui.ctx());
+    actions::show(app, ui.ctx());
 }
 
 /// Brings the design caches up to date at the start of the canvas's frame, before anything paints or picks.

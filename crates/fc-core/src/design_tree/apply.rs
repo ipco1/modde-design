@@ -39,6 +39,8 @@ pub use components::{
 /// Most operations one call takes, and most nodes one call creates, so a bad call can't stall the board.
 pub const MAX_OPS: usize = 1_000;
 pub const MAX_NEW_NODES: usize = 5_000;
+/// Longest name a text layer gets from its words (characters).
+const MAX_TEXT_NAME_CHARS: usize = 60;
 /// Sizes and positions accepted (world units).
 const MAX_COORDINATE: f32 = 1_000_000.0;
 /// Size of a new shape or frame without one (world units).
@@ -89,7 +91,13 @@ impl DesignCommand {
                 DesignOp::Detach(detach) => named(&detach.node),
                 DesignOp::ResetOverrides(reset) => named(&reset.node),
                 DesignOp::ComponentCreate(create) => named(&create.node),
-                DesignOp::Insert(_) | DesignOp::Delete(_) | DesignOp::Copy(_) | DesignOp::ComponentCombine(_) => None,
+                DesignOp::Insert(_)
+                | DesignOp::Delete(_)
+                | DesignOp::Copy(_)
+                | DesignOp::ComponentCombine(_)
+                | DesignOp::Flip(_)
+                | DesignOp::Resize(_)
+                | DesignOp::Rotate(_) => None,
             })
             .collect()
     }
@@ -126,6 +134,12 @@ pub enum DesignOp {
     Detach(DetachOp),
     /// Drops an instance's overrides.
     ResetOverrides(ResetOverridesOp),
+    /// Mirrors nodes across the centre of their joint box (Shift+H, Shift+V).
+    Flip(super::flip::FlipOp),
+    /// Maps nodes from one world box to another (a multi-selection's resize handles).
+    Resize(super::transform::ResizeOp),
+    /// Turns nodes around a point (a multi-selection's rotate handle).
+    Rotate(super::transform::RotateOp),
 }
 
 /// Adds a node and its children inside `parent` (a frame or group; leave out for the board itself).
@@ -280,6 +294,9 @@ fn describe(op: &DesignOp) -> String {
         DesignOp::InstanceSet(set) => format!("instance_set {}", node(&set.node)),
         DesignOp::Detach(detach) => format!("detach {}", node(&detach.node)),
         DesignOp::ResetOverrides(reset) => format!("reset_overrides {}", node(&reset.node)),
+        DesignOp::Flip(flip) => format!("flip {} nodes", flip.nodes.len()),
+        DesignOp::Resize(resize) => format!("resize {} nodes", resize.nodes.len()),
+        DesignOp::Rotate(rotate) => format!("rotate {} nodes", rotate.nodes.len()),
     }
 }
 
@@ -376,6 +393,18 @@ impl Run<'_> {
             DesignOp::InstanceSet(set) => self.instance_set(set)?,
             DesignOp::Detach(detach) => self.detach(detach)?,
             DesignOp::ResetOverrides(reset) => self.reset_overrides(reset)?,
+            DesignOp::Flip(flip) => {
+                let ids = flip.nodes.iter().map(|node| self.resolve(node)).collect::<Result<Vec<Id>>>()?;
+                super::flip::flip(self.doc, &ids, flip.axis);
+            }
+            DesignOp::Resize(resize) => {
+                let ids = resize.nodes.iter().map(|node| self.resolve(node)).collect::<Result<Vec<Id>>>()?;
+                super::transform::resize(self.doc, &ids, resize.from, resize.to)?;
+            }
+            DesignOp::Rotate(rotate) => {
+                let ids = rotate.nodes.iter().map(|node| self.resolve(node)).collect::<Result<Vec<Id>>>()?;
+                super::transform::rotate(self.doc, &ids, rotate.center, rotate.angle)?;
+            }
         }
         crate::variables::resolve(self.doc, self.palette);
         Ok(())
@@ -387,9 +416,8 @@ impl Run<'_> {
         let id = match node {
             NodeRef::Id(id) => *id,
             NodeRef::Key(key) => {
-                let Some(name) = key.strip_prefix('@') else {
-                    return Err(format!("`{key}` is not a node; use an id or `@key` of a node made in this call"));
-                };
+                // Not a key of this call: a path of layer names (`Sidebar/Nav/Customers`, `design_tree::find`).
+                let Some(name) = key.strip_prefix('@') else { return super::find::resolve_path(self.doc, key) };
                 match self.keys.get(name) {
                     Some(id) => *id,
                     None => return Err(format!("no node `@{name}` made earlier in this call")),
@@ -527,7 +555,11 @@ impl Run<'_> {
         }
         let id = self.doc.alloc_id();
         let size = default_size(spec);
-        let mut item = Item::new(id, default_name(self.doc, &kind), kind, Transform::new(size * 0.5, size));
+        let name = match (spec.node_type, &spec.props.text) {
+            (NodeType::Text, Some(words)) if !words.trim().is_empty() => text_layer_name(words),
+            _ => default_name(self.doc, &kind),
+        };
+        let mut item = Item::new(id, name, kind, Transform::new(size * 0.5, size));
         item.style = design_style(spec.node_type, &item.style);
         item.key = spec.key.as_ref().map(|key| key.trim().trim_start_matches('@').to_owned());
         if spec.node_type == NodeType::Text {
@@ -771,6 +803,8 @@ impl Run<'_> {
         set_typography(item, props, palette)?;
         set_style(item, props, palette)?;
         set_layout(item, props, palette)?;
+        super::layout_props::set_grid(item, props, palette)?;
+        super::layout_props::set_guides(item, props)?;
         let child_layout = set_size(item, props, is_new, parent_has_layout, parent_box, origin)?;
         let before = item.transform.pos;
         set_position(item, props, origin)?;
@@ -780,6 +814,12 @@ impl Run<'_> {
             && let Some(update) = child_layout
         {
             self.set_child_layout(frame, id, update);
+        }
+        if super::layout_props::has_child_props(props) {
+            let Some(frame) = parent_frame else { return Err("grid cells and constraints need a parent frame".into()) };
+            if let Some(ItemKind::Frame(data)) = self.doc.item_mut(frame).map(|item| &mut item.kind) {
+                super::layout_props::set_child(data.children.entry(id).or_default(), props);
+            }
         }
         if delta != V2::ZERO {
             // Everything inside the node moves with it.
@@ -816,6 +856,12 @@ fn has_layout(doc: &Document, frame: Id) -> bool {
 fn default_name(doc: &Document, kind: &ItemKind) -> String {
     let count = doc.items.iter().filter(|item| item.kind.label() == kind.label()).count() + 1;
     format!("{} {count}", kind.label())
+}
+
+/// A text layer is named after its words, as in Figma: the first line, cut to [`MAX_TEXT_NAME_CHARS`].
+fn text_layer_name(words: &str) -> String {
+    let first_line = words.trim().lines().next().unwrap_or_default();
+    first_line.chars().take(MAX_TEXT_NAME_CHARS).collect()
 }
 
 fn kind_for(spec: &NodeSpec) -> Result<ItemKind> {
@@ -931,7 +977,12 @@ fn set_content(item: &mut Item, props: &NodeProps, palette: &Palette) -> Result<
     }
     if let Some(new_text) = &props.text {
         let ItemKind::Text { text, .. } = &mut item.kind else { return Err("only text nodes have `text`".into()) };
+        // A layer still named after its words follows them, as in Figma; a renamed one keeps its name.
+        let is_named_by_words = item.name == text_layer_name(&crate::richtext::plain_text(text));
         *text = crate::richtext::escape_plain(new_text);
+        if is_named_by_words && props.name.is_none() && !new_text.trim().is_empty() {
+            item.name = text_layer_name(new_text);
+        }
     }
     if let Some(name) = &props.icon {
         let ItemKind::Icon(icon) = &mut item.kind else { return Err("only icon nodes have `icon`".into()) };
@@ -1162,6 +1213,7 @@ fn set_layout(item: &mut Item, props: &NodeProps, palette: &Palette) -> Result<(
             LayoutMode::Horizontal | LayoutMode::None => Direction::Horizontal,
             LayoutMode::Vertical => Direction::Vertical,
             LayoutMode::Wrap => Direction::Wrap,
+            LayoutMode::Grid => Direction::Grid,
         };
     }
     if let Some(gap) = &props.gap {

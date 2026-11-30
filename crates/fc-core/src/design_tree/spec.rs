@@ -39,7 +39,8 @@ pub enum NodeType {
     Instance,
 }
 
-/// A node by id, or by the local name (`key`) a node got earlier in the same `design_apply`: `"@sidebar"`.
+/// A node by id, by the local name (`key`) a node got earlier in the same `design_apply` (`"@sidebar"`), or by a
+/// path of layer names that names exactly one node (`"Sidebar/Nav/Customers"`; `design_read` gives paths).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub enum NodeRef {
@@ -150,6 +151,37 @@ pub enum LayoutMode {
     Vertical,
     /// Left to right in rows that wrap at the frame's width.
     Wrap,
+    /// In columns and rows (`columns`, `rows`); children take the next free cells, or the one they name.
+    Grid,
+}
+
+/// Grid tracks: a count of equal columns (`12`, twelve `1fr`) or each track: a number (fixed, world units),
+/// `"2fr"` (a share of the room left) or `"hug"` (its content).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum TracksValue {
+    Count(u16),
+    Tracks(Vec<TrackValue>),
+}
+
+/// One grid track: `240`, `"1fr"`, `"hug"`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum TrackValue {
+    Size(f32),
+    Text(String),
+}
+
+/// How a node follows its frame when the frame is resized, per axis; leave one out to keep it. Applies to
+/// children of frames without auto layout and to `absolute` children of frames with it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ConstraintsValue {
+    /// `start` (left), `end` (right), `both` (stretch), `center` or `scale`.
+    #[serde(default)]
+    pub horizontal: Option<crate::auto_layout::Constraint>,
+    /// `start` (top), `end` (bottom), `both`, `center` or `scale`.
+    #[serde(default)]
+    pub vertical: Option<crate::auto_layout::Constraint>,
 }
 
 /// Where children sit across the flow (cross axis).
@@ -288,6 +320,38 @@ pub struct NodeProps {
     /// The asset id of an image node (from `media_import`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asset: Option<String>,
+    /// A frame's grid columns: `12` (equal) or `[240, "1fr", "2fr", "hug"]`. Makes its layout a grid; `gap` is
+    /// then the space between columns.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub columns: Option<TracksValue>,
+    /// A grid's rows, as `columns`. Rows past these (all, when left out) hug their content.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rows: Option<TracksValue>,
+    /// Space between grid rows (or wrapped lines). Default: `gap`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row_gap: Option<NumberValue>,
+    /// A grid child's first column and row, from 0. Left out: the next free cell in reading order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid_column: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid_row: Option<u16>,
+    /// How many grid columns and rows the child covers. Default 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub column_span: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row_span: Option<u16>,
+    /// Where a grid child that doesn't fill its cell area sits in it. Default: the frame's `justify` / `align`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cell_align_x: Option<Align>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cell_align_y: Option<Align>,
+    /// How the node follows its frame when the frame is resized: `{"horizontal": "both", "vertical": "start"}`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub constraints: Option<ConstraintsValue>,
+    /// A frame's layout guides (replaces the list; `[]` removes them): `[{"kind": "columns", "count": 12,
+    /// "gutter": 20, "margin": 32}]`, `{"kind": "rows", …}`, `{"kind": "grid", "size": 8}`. Shown in the app only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guides: Option<Vec<crate::layout_guides::LayoutGuide>>,
 }
 
 /// A node to insert, with its children.

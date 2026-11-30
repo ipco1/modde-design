@@ -195,6 +195,7 @@ It takes the same `mcpServers` block. Live mode needs Unix sockets, so on Window
 | `design_render` | Export as PNG: an MCP image block you can look at (`save_to` writes the file) |
 | `icon_search` | The icon picker: Phosphor regular names |
 | `variables_set`, `variables_mode_set`, `variables_read` | The Variables window: tokens with light and dark values, the mode of a frame or board |
+| `design_export_code` | Export ▸ Code…: the node as HTML + CSS and as HTML with Tailwind classes (tokens as CSS variables, auto layout as flexbox and grid); `save_to` writes the hand-off folder (`index.html`, `styles.css`, `tailwind.html`, `assets/`, `fonts/`) |
 
 ## Design: building screens
 
@@ -238,6 +239,27 @@ measures as Inter, and `design_check` says so (`missing_font`).
   ids and card sizes) and fonts, for `variables_set` and image nodes by asset reference.
 - `design_apply` checks what it created and what it changed; `design_render` answers with the rendered nodes'
   problems, so one call looks and checks.
+**Edit by name.** `design_read` takes `path` (`"Sidebar/Nav/Customers"`, starting at any level; `*` inside one
+name, `**` across names) or `name` (`"Row/*"`), and each match comes back with its full `path`. `design_apply`
+takes such a path wherever it takes an id (`"node": "Table/THead/Col/Location"`, `"parent": "Table/Head"`); a path
+that names no node or several is an error that says which. Text layers are named after their words.
+
+**Grid, guides, constraints.** A frame with `columns` (`12`, or `[240, "1fr", "hug"]`) and optional `rows` is a
+grid auto layout: `gap` between columns, `row_gap` between rows; children take `column_span`, `row_span`,
+`grid_column` / `grid_row` (from 0) and `cell_align_x` / `cell_align_y`, and `"fill"` takes the cell. A frame's
+`guides` (`[{"kind": "columns", "count": 12, "gutter": 20, "margin": 32}]`, also `rows` and `grid`) are layout
+guides shown in the app. `constraints` (`{"horizontal": "end"}`) apply to children of frames without auto layout
+and to `absolute` children of frames with it.
+
+**Transforms.** `flip` (`{"nodes": […], "axis": "horizontal"}`), `resize` (`{"nodes", "from", "to"}`, world boxes)
+and `rotate` (`{"nodes", "center", "angle"}` in radians) are the multi-selection gestures (Shift+H/V, the
+selection's handles).
+
+**Hand-off.** `design_export_code` writes a node as code from one intermediate tree (`fc-core/src/export/code.rs`);
+`export_svg` writes SVG. DA6 compares both, drawn by headless Chromium, with `design_render`.
+
+Scenario scripts that use all of this: `scripts/scenarios/design_customers.py` (DA1), `design_edit_by_name.py`
+(DA3), `design_phone.py` (DA5), `design_hand_off.py` (DA6), `design_grid_dashboard.py` (DA9).
 
 The older one-op tools (`item_create`, `item_style`, `layout_set`, `frame_create`…) still work on design boards;
 an item they create or move lands in the frame under its centre, as a drop does in the app. `design_apply` and
