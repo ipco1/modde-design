@@ -22,7 +22,7 @@ const FIELD_WIDTH: f32 = 136.0;
 
 /// What the section asks for once the panel is drawn.
 enum Action {
-    Op(DesignOp),
+    Op(Box<DesignOp>),
     Select(Id),
 }
 
@@ -35,7 +35,8 @@ pub(super) fn section_for(app: &mut FrankApp, ui: &mut egui::Ui, item: &Item) {
         ComponentRole::Main(main) => main_section(&app.doc, ui, item, main, &mut actions),
         ComponentRole::Set(set) => {
             section(ui, "Component set", |ui| {
-                hint(ui, &format!("{} variants", app.doc.items.iter().filter(|other| other.frame == Some(item.id)).count()));
+                let count = app.doc.items.iter().filter(|other| other.frame == Some(item.id)).count();
+                hint(ui, &format!("{count} variants"));
                 properties_list(ui, &set.properties);
             });
         }
@@ -51,12 +52,17 @@ pub(super) fn section_for(app: &mut FrankApp, ui: &mut egui::Ui, item: &Item) {
     for action in actions {
         match action {
             Action::Op(op) => {
-                let apply = DesignApply { board: app.current, ops: vec![op] };
+                let apply = DesignApply { board: app.current, ops: vec![*op] };
                 canvas::emit(app, Command::Design(DesignCommand::Apply(apply)));
             }
             Action::Select(id) => app.sel.set(id),
         }
     }
+}
+
+/// An operation to send.
+fn op(op: DesignOp) -> Action {
+    Action::Op(Box::new(op))
 }
 
 fn title(ui: &mut egui::Ui, name: &str) {
@@ -82,7 +88,7 @@ fn instance_section(
             let value = instance.properties.get(&definition.name).unwrap_or(&definition.default);
             if let Some(value) = property_row(doc, ui, item.id, definition, value) {
                 let properties = BTreeMap::from([(definition.name.clone(), value)]);
-                actions.push(Action::Op(DesignOp::InstanceSet(InstanceSetOp {
+                actions.push(op(DesignOp::InstanceSet(InstanceSetOp {
                     node: node.clone(),
                     component: None,
                     variant: BTreeMap::new(),
@@ -96,10 +102,10 @@ fn instance_section(
         }
         let has_changes = !instance.overrides.is_empty() || !instance.properties.is_empty();
         if wide_button(ui, "Reset all changes", has_changes) {
-            actions.push(Action::Op(DesignOp::ResetOverrides(ResetOverridesOp { node: node.clone(), keys: None })));
+            actions.push(op(DesignOp::ResetOverrides(ResetOverridesOp { node: node.clone(), keys: None })));
         }
         if instance.source.is_none() && wide_button(ui, "Detach instance (Ctrl+Alt+B)", true) {
-            actions.push(Action::Op(DesignOp::Detach(DetachOp { node: node.clone() })));
+            actions.push(op(DesignOp::Detach(DetachOp { node: node.clone() })));
         }
     });
 }
@@ -181,7 +187,7 @@ fn variant_rows(doc: &Document, ui: &mut egui::Ui, instance: Id, main: Id, actio
         });
         if changed {
             let variant = BTreeMap::from([(name.clone(), options[picked].clone())]);
-            actions.push(Action::Op(DesignOp::InstanceSet(InstanceSetOp {
+            actions.push(op(DesignOp::InstanceSet(InstanceSetOp {
                 node: NodeRef::Id(instance),
                 component: None,
                 variant,
@@ -211,8 +217,12 @@ fn property_row(
             ui.add(field).changed().then_some(PropertyValue::Text(text))
         }
         (PropertyKind::InstanceSwap, PropertyValue::Component(current)) => {
-            let mains: Vec<(Id, String)> =
-                doc.items.iter().filter(|item| components::is_main(item)).map(|item| (item.id, item.name.clone())).collect();
+            let mains: Vec<(Id, String)> = doc
+                .items
+                .iter()
+                .filter(|item| components::is_main(item))
+                .map(|item| (item.id, item.name.clone()))
+                .collect();
             let mut picked = *current;
             let choices: Vec<SelectOption<'_, Id>> =
                 mains.iter().map(|(id, name)| SelectOption { value: *id, label: name.as_str() }).collect();

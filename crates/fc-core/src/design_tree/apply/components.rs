@@ -159,7 +159,8 @@ impl Run<'_> {
             return Err(format!("component {first} is in a set already"));
         }
         let (corner, _) = crate::design_tree::relative_box(self.doc, self.doc.item(first).expect("resolved"));
-        let name = op.name.clone().unwrap_or_else(|| self.doc.item(first).map(|item| item.name.clone()).unwrap_or_default());
+        let first_name = self.doc.item(first).map(|item| item.name.clone()).unwrap_or_default();
+        let name = op.name.clone().unwrap_or(first_name);
         let props = NodeProps { name: Some(name), x: Some(corner.x), y: Some(corner.y), ..NodeProps::default() };
         let spec = NodeSpec {
             node_type: crate::design_tree::NodeType::Frame,
@@ -247,7 +248,7 @@ impl Run<'_> {
         if spec.props.name.is_none() {
             item.name = name;
         }
-        item.component = Some(ComponentRole::Instance(instance));
+        item.component = Some(ComponentRole::Instance(Box::new(instance)));
         self.sync_instance(id, 0);
         Ok(())
     }
@@ -281,7 +282,8 @@ impl Run<'_> {
                 edit = nested.clone();
                 self.add_override(&mut outer_instance, &format!("{path}/{inner}"), &edit)?;
             }
-            self.doc.item_mut(outer).expect("outer").component = Some(ComponentRole::Instance(outer_instance));
+            let role = ComponentRole::Instance(Box::new(outer_instance));
+            self.doc.item_mut(outer).expect("outer").component = Some(role);
             self.sync_instance(outer, 0);
             return Ok(());
         }
@@ -291,7 +293,7 @@ impl Run<'_> {
         for (path, edit) in &op.overrides {
             self.add_override(&mut changed, path, edit)?;
         }
-        self.doc.item_mut(id).expect("resolved").component = Some(ComponentRole::Instance(changed));
+        self.doc.item_mut(id).expect("resolved").component = Some(ComponentRole::Instance(Box::new(changed)));
         self.sync_instance(id, 0);
         Ok(())
     }
@@ -352,7 +354,7 @@ impl Run<'_> {
                 }
             }
         }
-        self.doc.item_mut(outer).expect("outer").component = Some(ComponentRole::Instance(instance));
+        self.doc.item_mut(outer).expect("outer").component = Some(ComponentRole::Instance(Box::new(instance)));
         self.sync_instance(outer, 0);
         Ok(())
     }
@@ -379,7 +381,8 @@ impl Run<'_> {
             return Ok(id);
         }
         if self.is_set(id)
-            && let Some(first) = tree.children_of(id).iter().find(|child| self.doc.item(**child).is_some_and(components::is_main))
+            && let Some(first) =
+                tree.children_of(id).iter().find(|child| self.doc.item(**child).is_some_and(components::is_main))
         {
             return Ok(*first);
         }
@@ -558,7 +561,7 @@ impl Run<'_> {
             item.component = Some(match &source.component {
                 Some(ComponentRole::Instance(inner)) => {
                     nested.push(mirror_id);
-                    ComponentRole::Instance(Instance { source: Some(*source_id), ..inner.clone() })
+                    ComponentRole::Instance(Box::new(Instance { source: Some(*source_id), ..(**inner).clone() }))
                 }
                 _ => ComponentRole::Part(Part { source: *source_id }),
             });
@@ -599,7 +602,7 @@ impl Run<'_> {
             root.typeface = main.typeface.clone();
             root.transform.size = size;
             root.transform.pos = root_corner + size * 0.5;
-            root.component = Some(ComponentRole::Instance(instance.clone()));
+            root.component = Some(ComponentRole::Instance(Box::new(instance.clone())));
         }
         self.apply_changes(id, &instance, &nested, depth);
     }
@@ -661,7 +664,7 @@ impl Run<'_> {
         }
         inner.properties.extend(edit.properties.iter().map(|(name, value)| (name.clone(), value.clone())));
         if let Some(item) = self.doc.item_mut(nested) {
-            item.component = Some(ComponentRole::Instance(inner));
+            item.component = Some(ComponentRole::Instance(Box::new(inner)));
         }
     }
 }
@@ -722,7 +725,12 @@ pub(crate) fn definitions(doc: &Document, tree: &Tree, main: Id) -> Vec<Componen
 
 /// Checks property definitions against every main they belong to: unique names, a target of the right kind,
 /// a default that fits.
-pub(super) fn check_definitions(doc: &Document, tree: &Tree, mains: &[Id], definitions: &[ComponentProperty]) -> Result<()> {
+pub(super) fn check_definitions(
+    doc: &Document,
+    tree: &Tree,
+    mains: &[Id],
+    definitions: &[ComponentProperty],
+) -> Result<()> {
     if definitions.len() > components::MAX_PROPERTIES {
         return Err(format!("a component defines at most {} properties", components::MAX_PROPERTIES));
     }
@@ -732,11 +740,13 @@ pub(super) fn check_definitions(doc: &Document, tree: &Tree, mains: &[Id], defin
             return Err(format!("property names must be unique and not empty (`{}`)", definition.name));
         }
         if !definition.accepts(&definition.default) {
-            return Err(format!("property `{}`: the default doesn't fit a {:?} property", definition.name, definition.kind));
+            let (name, kind) = (&definition.name, definition.kind);
+            return Err(format!("property `{name}`: the default doesn't fit a {kind:?} property"));
         }
         for main in mains {
             let Some(target) = tree.find(doc, *main, &definition.target) else {
-                return Err(format!("property `{}`: no node `{}` in component {main}", definition.name, definition.target));
+                let (name, target) = (&definition.name, &definition.target);
+                return Err(format!("property `{name}`: no node `{target}` in component {main}"));
             };
             let target = doc.item(target).expect("found");
             let fits = match definition.kind {
@@ -829,6 +839,60 @@ pub(crate) fn clear_stray_parts(doc: &mut Document) {
             instance.source = None;
         }
     }
+}
+
+/// Puts every part that its parent doesn't lay out where its source sits in the main, measured from its parent's
+/// corner, and moves what is inside a moved part with it. Run after auto layout, which places the laid-out parts
+/// but leaves the content of a frame it moved for the first time where it was.
+pub(crate) fn place_parts(doc: &mut Document) {
+    if !doc.items.iter().any(|item| components::instance(item).is_some()) {
+        return;
+    }
+    let tree = Tree::of(doc);
+    let roots: Vec<Id> = doc
+        .items
+        .iter()
+        .filter(|item| components::instance(item).is_some())
+        .filter(|item| tree.parent.get(&item.id).is_none_or(|parent| tree.outer_instance(doc, *parent).is_none()))
+        .map(|item| item.id)
+        .collect();
+    for root in roots {
+        let mut deltas: HashMap<Id, crate::math::V2> = HashMap::new();
+        for id in tree.descendants(root) {
+            let Some(parent) = tree.parent.get(&id).copied() else { continue };
+            let inherited = deltas.get(&parent).copied().unwrap_or(crate::math::V2::ZERO);
+            let source = match doc.item(id).and_then(components::role) {
+                Some(ComponentRole::Part(part)) => Some(part.source),
+                Some(ComponentRole::Instance(nested)) => nested.source,
+                _ => None,
+            };
+            let desired = source.and_then(|source| {
+                let source_item = doc.item(source)?;
+                if is_laid_out(doc, &tree, source_item) {
+                    return None;
+                }
+                let source_parent = doc.item(*tree.parent.get(&source)?)?;
+                let parent_item = doc.item(parent)?;
+                let offset = corner(source_item) - corner(source_parent);
+                Some(corner(parent_item) + offset)
+            });
+            let Some(item) = doc.item_mut(id) else { continue };
+            item.transform.pos = item.transform.pos + inherited;
+            let mut total = inherited;
+            if let Some(desired) = desired {
+                let shift = desired - (item.transform.pos - item.transform.size * 0.5);
+                item.transform.pos = item.transform.pos + shift;
+                total = total + shift;
+            }
+            if total != crate::math::V2::ZERO {
+                deltas.insert(id, total);
+            }
+        }
+    }
+}
+
+fn corner(item: &Item) -> crate::math::V2 {
+    item.transform.pos - item.transform.size * 0.5
 }
 
 /// Rebuilds every instance of the board from its main (see `crate::components`), after keeping the edits the

@@ -64,7 +64,8 @@ impl TextStyle {
             .line_height
             .map(|ratio| (ratio * 100.0).clamp(*LINE_HEIGHT_PERCENT.start(), *LINE_HEIGHT_PERCENT.end()));
         let spacing = self.letter_spacing.unwrap_or_default() / self.font_size.max(1.0) * 100.0;
-        typography.letter_spacing_percent = spacing.clamp(*LETTER_SPACING_PERCENT.start(), *LETTER_SPACING_PERCENT.end());
+        typography.letter_spacing_percent =
+            spacing.clamp(*LETTER_SPACING_PERCENT.start(), *LETTER_SPACING_PERCENT.end());
     }
 }
 

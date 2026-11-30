@@ -76,7 +76,10 @@ pub fn create_component(app: &mut FrankApp) {
     let board = app.current;
     let selected = app.sel.items.clone();
     let single_frame = match selected.as_slice() {
-        [only] => app.doc.item(*only).filter(|item| matches!(item.kind, ItemKind::Frame(_)) && item.component.is_none()),
+        [only] => {
+            let is_plain_frame = |item: &&Item| matches!(item.kind, ItemKind::Frame(_)) && item.component.is_none();
+            app.doc.item(*only).filter(is_plain_frame)
+        }
         _ => None,
     };
     let ops = match single_frame {
@@ -163,7 +166,13 @@ pub fn detach_selection(app: &mut FrankApp) {
 pub fn place_instance(app: &mut FrankApp, main: Id, corner: V2) {
     let props = NodeProps { x: Some(corner.x), y: Some(corner.y), ..NodeProps::default() };
     let extra = ComponentSpec { component: Some(NodeRef::Id(main)), ..ComponentSpec::default() };
-    let node = NodeSpec { node_type: NodeType::Instance, key: Some("placed".into()), props, children: Vec::new(), component: extra };
+    let node = NodeSpec {
+        node_type: NodeType::Instance,
+        key: Some("placed".into()),
+        props,
+        children: Vec::new(),
+        component: extra,
+    };
     let ops = vec![DesignOp::Insert(InsertOp { parent: None, index: None, node })];
     let apply = DesignApply { board: app.current, ops };
     let Ok(outcome) = app.dispatch(Command::Design(DesignCommand::Apply(apply))) else { return };
@@ -185,8 +194,8 @@ fn mains(doc: &Document) -> Vec<(Id, String)> {
 /// dropped.
 pub fn assets_section(app: &mut FrankApp, ui: &mut Ui, query: &str) {
     widgets::section_header(ui, "Components", None);
-    let mains: Vec<(Id, String)> =
-        mains(&app.doc).into_iter().filter(|(_, name)| query.is_empty() || name.to_lowercase().contains(query)).collect();
+    let is_match = |name: &String| query.is_empty() || name.to_lowercase().contains(query);
+    let mains: Vec<(Id, String)> = mains(&app.doc).into_iter().filter(|(_, name)| is_match(name)).collect();
     if mains.is_empty() {
         let text = "No components yet. Select a frame and press Ctrl+Alt+K.";
         ui.label(RichText::new(text).font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
@@ -194,7 +203,8 @@ pub fn assets_section(app: &mut FrankApp, ui: &mut Ui, query: &str) {
     }
     let mut picked = None;
     for (id, name) in &mains {
-        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ASSET_ROW_HEIGHT), Sense::click_and_drag());
+        let row_size = vec2(ui.available_width(), ASSET_ROW_HEIGHT);
+        let (rect, response) = ui.allocate_exact_size(row_size, Sense::click_and_drag());
         if response.hovered() {
             ui.painter().rect_filled(rect, theme::RADIUS_MD, theme::palette().bg_hover);
         }

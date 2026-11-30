@@ -27,7 +27,10 @@ fn system() -> (Workspace, BoardId) {
     let mut ws = Workspace::default();
     let board = ws.add_project("Design");
     set(&mut ws, board, json!({
-        "collections": [{ "name": "primitives", "modes": ["value"] }, { "name": "semantic", "modes": ["light", "dark"] }],
+        "collections": [
+            { "name": "primitives", "modes": ["value"] },
+            { "name": "semantic", "modes": ["light", "dark"] }
+        ],
         "variables": [
             { "name": "blue/600", "collection": "primitives", "value": "#2563EB" },
             { "name": "blue/400", "collection": "primitives", "value": "#60A5FA" },
@@ -71,7 +74,10 @@ fn bad_aliases_and_unknown_collections_or_modes_are_refused() {
     for bad in [
         json!({ "variables": [{ "name": "x", "value": "$missing" }] }),
         json!({ "variables": [{ "name": "x", "kind": "number", "value": "$accent" }] }),
-        json!({ "variables": [{ "name": "a", "value": "$b", "kind": "color" }, { "name": "b", "value": "$a", "kind": "color" }] }),
+        json!({ "variables": [
+            { "name": "a", "value": "$b", "kind": "color" },
+            { "name": "b", "value": "$a", "kind": "color" }
+        ] }),
         json!({ "variables": [{ "name": "x", "collection": "nope", "value": 1 }] }),
         json!({ "variables": [{ "name": "x", "collection": "primitives", "values": { "dark": 1 } }] }),
     ] {
@@ -128,7 +134,8 @@ fn renaming_a_mode_moves_its_values_and_the_frames_that_use_it() {
     ]))
     .unwrap()
     .names;
-    set(&mut ws, board, json!({ "mode_renames": [{ "collection": "semantic", "from": "dark", "to": "night" }] })).unwrap();
+    let rename = json!({ "mode_renames": [{ "collection": "semantic", "from": "dark", "to": "night" }] });
+    set(&mut ws, board, rename).unwrap();
     let info = ws.project_info(board);
     let accent = info.variables.iter().find(|variable| variable.name == "accent").unwrap();
     assert!(accent.values.contains_key("night"));

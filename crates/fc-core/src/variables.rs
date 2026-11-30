@@ -167,8 +167,11 @@ impl Palette {
     pub fn of(ws: &Workspace, board: BoardId) -> Palette {
         let info = ws.project_info(board);
         let variables = info.variables.iter().map(|variable| (variable.name.clone(), variable.clone())).collect();
-        let collections =
-            info.variable_collections.iter().map(|collection| (collection.name.clone(), collection.modes.clone())).collect();
+        let collections = info
+            .variable_collections
+            .iter()
+            .map(|collection| (collection.name.clone(), collection.modes.clone()))
+            .collect();
         let text_styles = info.text_styles.iter().map(|style| (style.name.clone(), style.clone())).collect();
         let board_mode = ws.board(board).and_then(|board| board.settings.variable_mode.clone());
         Palette { variables, modes: modes_of(&info.variable_modes), collections, text_styles, board_mode }
@@ -584,7 +587,8 @@ fn set_variables(ws: &mut Workspace, set: &VariablesSet) -> Result<(), CommandEr
     }
     for spec in &set.variables {
         let name = spec.name.trim().trim_start_matches('$');
-        let existing = variables.iter().find(|variable| variable.name == name).and_then(|variable| variable.collection.clone());
+        let existing = variables.iter().find(|variable| variable.name == name);
+        let existing = existing.and_then(|variable| variable.collection.clone());
         let collection = spec.collection.clone().or(existing);
         let collection_modes = match &collection {
             None => default_modes.clone(),
@@ -639,14 +643,16 @@ fn check_modes(modes: &[String]) -> Result<Vec<String>, CommandError> {
 
 /// Refuses aliases to missing variables, of another kind, or in a loop.
 fn check_aliases(variables: &[Variable]) -> Result<(), CommandError> {
-    let by_name: HashMap<&str, &Variable> = variables.iter().map(|variable| (variable.name.as_str(), variable)).collect();
+    let by_name: HashMap<&str, &Variable> =
+        variables.iter().map(|variable| (variable.name.as_str(), variable)).collect();
     for variable in variables {
         for value in variable.values.values() {
             let Some(mut target) = alias_of(value) else { continue };
             let mut seen: HashSet<&str> = HashSet::from([variable.name.as_str()]);
             for _ in 0..=MAX_ALIAS_DEPTH {
                 let Some(found) = by_name.get(target) else {
-                    return Err(CommandError(format!("`{}` is an alias of `${target}`, which doesn't exist", variable.name)));
+                    let name = &variable.name;
+                    return Err(CommandError(format!("`{name}` is an alias of `${target}`, which doesn't exist")));
                 };
                 if found.kind != variable.kind {
                     return Err(CommandError(format!(
@@ -729,7 +735,8 @@ fn variable_from(spec: &VariableSpec, modes: &[String], known: &[Variable]) -> R
     for (mode, value) in &spec.values {
         let mode = check_name(mode, "mode")?;
         if !modes.contains(&mode) {
-            return Err(CommandError(format!("variable `{name}`: no mode `{mode}`; its modes are {}", modes.join(", "))));
+            let known = modes.join(", ");
+            return Err(CommandError(format!("variable `{name}`: no mode `{mode}`; its modes are {known}")));
         }
         values.insert(mode, value.clone());
     }

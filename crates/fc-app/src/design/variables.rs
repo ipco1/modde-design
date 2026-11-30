@@ -287,8 +287,8 @@ fn table(ui: &mut Ui, state: &mut VariablesState, all: &[Variable], modes: &[Str
         let create = widgets::button(ui, kind, size, Some(Icon::Plus), "Create variable");
         egui::Popup::menu(&create).frame(widgets::menu_frame()).show(|ui| {
             for (variable_kind, _, label) in NEW_NAMES {
-                if widgets::menu_row(ui, widgets::MenuRowKind::Default, Some(kind_icon(variable_kind)), label, "").clicked()
-                {
+                let row_kind = widgets::MenuRowKind::Default;
+                if widgets::menu_row(ui, row_kind, Some(kind_icon(variable_kind)), label, "").clicked() {
                     let name = new_name(all, variable_kind);
                     let mut spec = new_variable(&name, variable_kind);
                     spec.collection = state.collection.clone();
@@ -314,7 +314,8 @@ fn mode_header(ui: &mut Ui, state: &mut VariablesState, mode: &str, edits: &mut 
         return;
     }
     let Some((from, buffer)) = state.renaming_mode.as_mut() else { return };
-    let response = widgets::Input::new(buffer).width(VALUE_COLUMN_WIDTH - COLUMN_GAP).id_salt(("mode-rename", mode)).show(ui);
+    let field = widgets::Input::new(buffer).width(VALUE_COLUMN_WIDTH - COLUMN_GAP);
+    let response = field.id_salt(("mode-rename", mode)).show(ui);
     if !response.has_focus() && !response.lost_focus() {
         response.request_focus();
     }
@@ -377,7 +378,8 @@ fn row(
                 let values = BTreeMap::from([(mode.clone(), changed)]);
                 let name = variable.name.clone();
                 let collection = variable.collection.clone();
-                edits.specs.push(VariableSpec { name, values, kind: Some(variable.kind), collection, ..VariableSpec::default() });
+                let kind = Some(variable.kind);
+                edits.specs.push(VariableSpec { name, values, kind, collection, ..VariableSpec::default() });
             }
         });
     }

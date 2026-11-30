@@ -132,7 +132,7 @@ fn text_style_row(ui: &mut egui::Ui, item: &Item, tokens: &TokenBindings, palett
 /// "None" then each name, valued by position (0 = none).
 fn options<'a>(names: &[&'a str]) -> Vec<SelectOption<'a, usize>> {
     let mut options = vec![SelectOption { value: 0, label: NONE_LABEL }];
-    options.extend(names.iter().enumerate().map(|(index, name)| SelectOption { value: index + 1, label: *name }));
+    options.extend(names.iter().enumerate().map(|(index, name)| SelectOption { value: index + 1, label: name }));
     options
 }
 

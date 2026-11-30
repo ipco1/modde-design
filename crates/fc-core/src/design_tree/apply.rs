@@ -31,7 +31,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 mod components;
-pub(crate) use components::sync as sync_components;
+pub(crate) use components::{place_parts as place_component_parts, sync as sync_components};
 pub use components::{
     ComponentCombineOp, ComponentCreateOp, ComponentSpec, DetachOp, InstanceSetOp, ResetOverridesOp, variant_name,
 };
@@ -617,8 +617,10 @@ impl Run<'_> {
         use crate::components::{ComponentRole, Tree};
         let tree = Tree::of(self.doc);
         let inside: Vec<Id> = tree.descendants(copied);
-        let was_a_part = matches!(self.doc.item(copied).and_then(|item| item.component.as_ref()), Some(ComponentRole::Part(_)));
-        let was_nested = self.doc.item(copied).and_then(crate::components::instance).is_some_and(|nested| nested.source.is_some());
+        let copied_item = self.doc.item(copied);
+        let was_a_part = matches!(copied_item.and_then(|item| item.component.as_ref()), Some(ComponentRole::Part(_)));
+        let was_nested =
+            copied_item.and_then(crate::components::instance).is_some_and(|nested| nested.source.is_some());
         if was_a_part || was_nested {
             for item in self.doc.items.iter_mut().filter(|item| item.id == copied || inside.contains(&item.id)) {
                 match &mut item.component {

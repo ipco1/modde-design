@@ -89,7 +89,8 @@ fn a_change_to_the_main_reaches_every_instance_and_keeps_their_overrides() {
         { "op": "update", "node": main_name, "font_weight": 600 },
         { "op": "update", "node": "@dot", "visible": false }
     ]);
-    let ops = serde_json::to_string(&ops).unwrap().replace("\"@dot\"", &node(&row_tree, names["pill"]).children[0].to_string());
+    let dot = node(&row_tree, names["pill"]).children[0].to_string();
+    let ops = serde_json::to_string(&ops).unwrap().replace("\"@dot\"", &dot);
     apply_ops(&mut ws, board, serde_json::from_str(&ops).unwrap()).unwrap();
     let tree = tree(&ws, board);
     for (row, name) in [(names["ada"], "Ada Byron"), (names["alan"], "Alan Turing")] {
@@ -203,7 +204,8 @@ fn variants_and_component_properties() {
     assert_eq!(save_node.style.as_ref().unwrap().fill, "#FFFFFF");
     assert!(node(&tree, save_node.children[0]).hidden);
     assert_eq!(texts_in(&tree, save), ["Save"]);
-    apply_ops(&mut ws, board, json!([{ "op": "instance_set", "node": save, "variant": { "type": "primary" } }])).unwrap();
+    let primary = json!([{ "op": "instance_set", "node": save, "variant": { "type": "primary" } }]);
+    apply_ops(&mut ws, board, primary).unwrap();
     let tree = self::tree(&ws, board);
     assert_eq!(node(&tree, save).style.as_ref().unwrap().fill, "#0C0A09");
     assert_eq!(texts_in(&tree, save), ["Save"], "property values survive a variant switch");

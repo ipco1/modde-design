@@ -41,8 +41,8 @@ pub enum ComponentRole {
     Main(MainComponent),
     /// A component set: a frame whose child mains are the variants of one component.
     Set(ComponentSet),
-    /// An instance of a main, with its overrides.
-    Instance(Instance),
+    /// An instance of a main, with its overrides (boxed: it is the big one).
+    Instance(Box<Instance>),
     /// A node inside an instance, mirroring one node of the main.
     Part(Part),
 }
@@ -265,7 +265,8 @@ impl Tree {
     pub fn find(&self, doc: &Document, root: Id, path: &str) -> Option<Id> {
         let mut current = root;
         for step in path.split('/').map(str::trim).filter(|step| !step.is_empty()) {
-            current = self.descendants(current).into_iter().find(|id| doc.item(*id).is_some_and(|item| key_of(item) == step))?;
+            let matches = |id: &Id| doc.item(*id).is_some_and(|item| key_of(item) == step);
+            current = self.descendants(current).into_iter().find(matches)?;
         }
         (current != root).then_some(current)
     }

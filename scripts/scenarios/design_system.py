@@ -112,15 +112,18 @@ INPUT_PROPERTIES = [
 
 
 def system_ops():
-    ops = [{"op": "insert", "node": icon_component(name)} for name in ICONS]
-    ops.append({"op": "insert", "node": {
-        "type": "component_set", "key": "button", "name": "Button", "property_definitions": BUTTON_PROPERTIES,
-        "children": [button(kind, state) for kind in ("primary", "secondary")
-                     for state in ("default", "hover", "disabled")]}})
-    ops.append({"op": "insert", "node": {
-        "type": "component_set", "key": "input", "name": "Input", "property_definitions": INPUT_PROPERTIES,
-        "children": [input_field(state) for state in ("default", "focus")]}})
-    return ops
+    """One page frame holds the system: the icons, then the Button and Input sets, laid out top to bottom."""
+    sets = [
+        {"type": "frame", "key": "icons", "name": "Icons", "fill": "none", "layout": "horizontal", "gap": 16,
+         "children": [icon_component(name) for name in ICONS]},
+        {"type": "component_set", "key": "button", "name": "Button", "property_definitions": BUTTON_PROPERTIES,
+         "children": [button(kind, state) for kind in ("primary", "secondary")
+                      for state in ("default", "hover", "disabled")]},
+        {"type": "component_set", "key": "input", "name": "Input", "property_definitions": INPUT_PROPERTIES,
+         "children": [input_field(state) for state in ("default", "focus")]},
+    ]
+    return [{"op": "insert", "node": {"type": "frame", "key": "system", "name": "Design system", "fill": "$bg",
+                                      "layout": "vertical", "gap": 32, "padding": 40, "children": sets}}]
 
 
 def bar_ops(variant_ids):
@@ -139,7 +142,7 @@ def bar_ops(variant_ids):
                  {"type": "instance", "key": "search", "component": variant_ids["input"],
                   "properties": {"placeholder": "Search customers"}},
                  {"type": "instance", "key": "ask", "component": variant_ids["button"],
-                  "variant": {"type": "secondary"}, "properties": {"label": "Ask", "icon": "@icon-sparkle"}},
+                  "variant": {"type": "secondary"}, "properties": {"label": "Ask", "icon": variant_ids["icon-sparkle"]}},
                  {"type": "instance", "key": "new", "component": variant_ids["button"],
                   "properties": {"label": "New customer"}}]}]}}]
 
@@ -166,7 +169,7 @@ def main():
         system = session.call("design_apply", {"board": board, "ops": system_ops()})
         names = system["names"]
         check = session.call("design_check", {"board": board})
-        session.call("design_render", {"board": board, "items": [names["button"], names["input"]],
+        session.call("design_render", {"board": board, "items": [names["system"]],
                                        "save_to": str(OUT / "1-system.png")})
         system_calls = len(session.calls)
         print(f"system: {system_calls} calls, {len(system['items'])} nodes, {check['problem_count']} problems")

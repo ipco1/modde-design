@@ -205,7 +205,16 @@ fn lay_out_frame(doc: &mut Document, parents: &HashMap<Id, Id>, before: &Before,
         let corner = frame_box.min;
         for (member, placed) in members.iter().zip(arranged.boxes) {
             let Some(placed) = placed else { continue };
+            let was_at = doc.item(*member).map(|item| item.transform.pos - item.transform.size * 0.5);
             place_item(doc, *member, Aabb { min: corner + placed.min, max: corner + placed.max });
+            // A frame the command just made has no earlier place for its content to follow from below, so its
+            // content moves with it here.
+            if let Some(was_at) = was_at
+                && before.was(*member).is_none()
+                && frame_data(doc, *member).is_some()
+            {
+                shift_content(doc, parents, *member, corner + placed.min - was_at);
+            }
         }
         return;
     }
@@ -248,6 +257,18 @@ fn lay_out_frame(doc: &mut Document, parents: &HashMap<Id, Id>, before: &Before,
             bounds.max.y,
         );
         place_item(doc, member, Aabb { min: v2(left, top), max: v2(right, bottom) });
+    }
+}
+
+/// Moves everything inside `frame` by `delta`.
+fn shift_content(doc: &mut Document, parents: &HashMap<Id, Id>, frame: Id, delta: V2) {
+    if delta == V2::ZERO {
+        return;
+    }
+    for inside in frame::descendants(doc, parents, frame) {
+        if let Some(item) = doc.item_mut(inside) {
+            item.transform.pos = item.transform.pos + delta;
+        }
     }
 }
 
