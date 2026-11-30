@@ -96,6 +96,21 @@ The visual reference for the mood board is the v3 frame `T0uGix` in `kiroween th
   [Inter](https://github.com/rsms/inter) (`Inter-OFL.txt`) and [Geist and Geist Mono](https://github.com/vercel/geist-font)
   (`Geist-OFL.txt`, `GeistMono-OFL.txt`), each in Regular, Medium and SemiBold. They are compiled into the app and
   `fc-mcp`, so Design text measures and renders the same everywhere.
+- [Google Fonts](https://fonts.google.com): the app and `fc-mcp` list every Google Fonts family (1 961 in the
+  snapshot of 2026-11-30, `crates/fc-fonts/data/google-fonts.tsv`, whose last column is each family's licence) and
+  download a family's files from Google on first use; nothing of them is in this repository. A project that uses
+  one carries a copy of its files in `assets/`, which their licences allow. The families keep their own licences
+  and their designers' copyright:
+  - [SIL Open Font License 1.1](https://openfontlicense.org): every family not named below (1 921).
+  - [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) (35): Aclonica, Calligraffitti, Cherry Cream
+    Soda, Chewy, Coming Soon, Crafty Girls, Crushed, Fontdiner Swanky, Homemade Apple, Irish Grover, Just Another
+    Hand, Kosugi, Kosugi Maru, Kranky, Luckiest Guy, Maiden Orange, Montez, Mountains of Christmas, Permanent
+    Marker, Rancho, Redressed, Roboto Slab, Rochester, Rock Salt, Satisfy, Schoolbell, Slackey, Smokum, Special
+    Elite, Sunshiney, Syncopate, Ultra, Unkempt, Walter Turncoat, Yellowtail.
+  - [Ubuntu Font Licence 1.0](https://ubuntu.com/legal/font-licence) (5): Ubuntu, Ubuntu Condensed, Ubuntu Mono,
+    Ubuntu Sans, Ubuntu Sans Mono.
+- Fonts installed on the user's computer are read where they are. A project copies one only when the font's own
+  licence bits (OpenType `fsType`) allow installing or editing it; otherwise the project only names it.
 - Icons: [Phosphor](https://phosphoricons.com) regular SVGs (MIT).
 
 ## Known issues

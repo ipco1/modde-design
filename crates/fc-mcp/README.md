@@ -94,6 +94,12 @@ It takes the same `mcpServers` block. Live mode needs Unix sockets, so on Window
   `project_color_create` / `project_font_create`, which return `colors` / `fonts` ids. `swatch_create` does both
   steps for swatches (new colours get a readable name, an existing colour of the same value is reused), and
   `font_import` for a font file.
+- **Fonts by name.** `design_apply`, `item_style` and `variables_set` accept any family `font_search` finds. When
+  one names a family that isn't bundled (Inter, Geist, Geist Mono), the server gets its files (installed, or
+  downloaded from Google Fonts on first use into `~/.cache/frankencanvas/fonts/google`, `%LOCALAPPDATA%\frankencanvas`
+  or `~/Library/Caches/frankencanvas`), measures and renders text with them, and copies them into the project
+  (`project_font_embed`). The answer's `fonts` field lists what was `carried`, only `named` (an installed font whose
+  licence forbids copying) or `missing`. Write the family as `font_search` gives it: renders match names exactly.
 - Link ends are `{"item": 5}` (optionally with `"anchor"`) or `{"point": {"x": 0, "y": 0}}`.
 - Tools that create things return the new ids (`{"boards": [...], "items": [...], "links": [...], "colors": [...],
   "fonts": [...], "parts": [...], "people": [...]}`), so calls chain. `parts` are ids inside an item (a task, a row,
@@ -149,6 +155,8 @@ It takes the same `mcpServers` block. Live mode needs Unix sockets, so on Window
 | `swatch_palette_from_image` | Select an image, "Extract palette": 5–8 swatches of its main colours under it |
 | `font_import` | Canvas menu "Upload a font…": a TTF/OTF/TTC file becomes a project font and a font card |
 | `font_system_list` | Font card inspector "Use an installed font": installed families and their weights |
+| `font_search` | Design's font picker search: the project's fonts, every installed family and every Google Fonts family (offline catalogue, refreshed once a day), with category, styles and licence; filter by `category` or `section` |
+| `project_font_embed` | Picking a font in the font picker: copies a family's files into the project's `assets/` (Google Fonts downloaded once into the user's cache; installed fonts only when their licence bits allow), so the project shows the same on any computer |
 | `image_stack_create`, `image_stack_split` | Stack image cards into one, split a stack back |
 | `image_stack_reorder`, `image_stack_pull` | Move an image inside a stack (0 = top), take one out as a card |
 | `image_crop`, `image_adjust`, `image_replace` | Crop (with a fixed ratio), brightness/contrast/saturation, put another file in a media card (a file from a URL becomes its credit). Crop and replace read the file's pixel size when you leave `source_size` out. The credit itself is `item_update`'s `origin` (`url`, `site`, `author`, `author_url`) |

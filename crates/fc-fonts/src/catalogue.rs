@@ -10,7 +10,7 @@
 //!
 //! ```text
 //! family <TAB> category <TAB> normal weights / italic weights <TAB> popularity rank <TAB> licence
-//! Playfair Display	serif	400,500,600,700,800,900/400,500,600,700,800,900	93	ofl
+//! Playfair Display→serif→400,500,600,700,800,900/400,500,600,700,800,900→22→ofl    (→ is a tab)
 //! ```
 
 use crate::Style;

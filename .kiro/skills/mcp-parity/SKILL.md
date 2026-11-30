@@ -177,7 +177,10 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Video frame grab; speed | `video_frame_grab`; speed is UI-only (playback) | [x] |
 | Audio: loop region, sound, cover; play/pause/seek | `audio_update`, `file_import` (`item`); playback UI-only | [x] |
 | Swatch: new, edit, palette from an image | `swatch_create`, `swatch_update`, `swatch_palette_from_image` | [x] |
-| Font card: edit, upload, installed fonts | `font_update`, `font_import`, `font_system_list` (read) | [x] |
+| Font card: edit, upload, installed fonts, Google fonts | `font_update`, `font_import`, `font_system_list` (read), `project_font_create` (`source: library google_fonts`) | [x] |
+| Font picker search (installed, Google Fonts, project; categories) | `font_search` (read) | [x] |
+| A font used in a project is copied into it (picker pick, font card, text style; the app does it on its own) | `project_font_embed`; `design_apply`, `item_style`, `variables_set` do it too | [x] |
+| Font picker's Recent section | — | UI-only: this computer's list in `prefs.json` |
 | Eyedropper | — | UI-only: reads screen pixels, the picked colour goes through the swatch/colour commands |
 | To-do: tasks, subtasks, move, transfer, clear done, title suggestion | `todo_update`, `todo_task_add`, `todo_task_update`, `todo_task_delete`, `todo_task_move`, `todo_task_transfer`, `todo_clear_done`, `todo_suggest_title` (read) | [x] |
 | People for assignees and mentions ("Add a person…") | `people_add`, `people_rename` | [x] |
@@ -223,7 +226,7 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Export as SVG…, Copy as ▸ SVG | `export_svg` (read-only; the file or clipboard is the caller's) | [x] |
 | Layers panel fold, scroll | — | UI-only: view state |
 | Text section: line height, letter and paragraph spacing, alignment, vertical alignment, auto width / auto height / fixed, case, italic, max lines | `text_typography` | [x] |
-| Font picker (installed and project fonts), weight | `item_style` (`font_family`, `font_weight`) | [x] |
+| Font picker (recent, project, installed and Google fonts), weight | `item_style` (`font_family`, `font_weight`) | [x] |
 | Auto layout: add (Section "+", Shift+A on a frame), direction, gap, padding, alignment box, distribution, Hug / Fixed; remove | `layout_set`, `layout_remove` | [x] |
 | Shift+A on a selection (wrap in a frame with auto layout) | `layout_wrap` | [x] |
 | A child's Fixed / Hug / Fill, min and max, Ignore auto layout; constraints in a frame without auto layout | `layout_child` | [x] |
