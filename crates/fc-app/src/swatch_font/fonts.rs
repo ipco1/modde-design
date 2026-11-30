@@ -1,12 +1,15 @@
-//! Fonts for the font cards (DR5.12): finding installed fonts, loading a project font's faces into egui, and
-//! uploading font files.
+//! Fonts for the font cards (DR5.12) and Design's text labels: finding installed fonts, loading a font's faces
+//! into egui, and uploading font files.
 //!
-//! - **Installed fonts** come from `fontdb` (the one resvg already links). Scanning the system takes up to a second,
-//!   so it runs once, on a worker, the first time something needs it.
-//! - **The library** ([`FontLibrary`], one per egui context) loads each (project font, weight) face on one worker
-//!   thread and registers it with egui as its own family, `fc-font-<font id>-<weight>`. A card asks for a face
-//!   every frame it paints ([`FontLibrary::face`]) and draws a skeleton until it is ready. Font files count against
-//!   [`FONT_BYTES_BUDGET`] and [`MAX_FACES`]: egui can't unload a font, and every new one rebuilds its glyph atlas.
+//! - **Installed fonts** come from `fc_fonts::installed` (fontdb's scan plus the user font folders it misses).
+//!   Scanning takes up to a second, so it runs once, on a worker, the first time something needs it.
+//! - **The library** ([`FontLibrary`], one per egui context) loads each (project font, style) face on one worker
+//!   thread and registers it with egui as its own family, `fc-font-<font id>-<weight>[i]`. A face comes from the
+//!   project's own copy of the font (`ProjectFont::faces`, see `carry.rs`) when it has one, else from the uploaded
+//!   file, the installed fonts, or Google Fonts (downloaded once into the user's cache). A card asks for a face
+//!   every frame it paints ([`FontLibrary::face`]) and draws a skeleton until it is ready; the worker asks for a
+//!   repaint when it is. Font files count against [`FONT_BYTES_BUDGET`] and [`MAX_FACES`]: egui can't unload a
+//!   font, and every new one rebuilds its glyph atlas.
 //! - **Uploads** ([`upload_dialog`]) copy a TTF/OTF/TTC into the project's assets on a worker; [`poll_uploads`]
 //!   then dispatches `project_font_create` and `item_create`, the same steps as the MCP tool `font_import`.
 
@@ -16,14 +19,16 @@ use fc_core::command::{Command, ItemCreate};
 use fc_core::ids::FontId;
 use fc_core::kinds::FontCommand;
 use fc_core::kinds::font::{self, FontSample, FontSampleUpdate, MAX_FONT_FILE_BYTES};
-use fc_core::project_info::{FontSource, ProjectCommand, ProjectFont, ProjectFontCreate};
+use fc_core::project_info::{FontFace, FontSource, ProjectCommand, ProjectFont, ProjectFontCreate};
+use fc_fonts::Style;
+use fc_fonts::installed::{self, InstalledFamily};
 use fc_core::{AssetId, BoardId, Id, ItemKind, V2, project};
 use resvg::usvg::fontdb;
 use std::collections::hash_map::Entry;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::thread::JoinHandle;
 
 /// Bytes of font files the library keeps registered with egui.
@@ -37,35 +42,18 @@ const BUNDLED_FAMILY: &str = "Inter";
 
 // ------------------------------------------------------------------ installed fonts
 
-/// An installed font family and its weights.
-#[derive(Clone, Debug, PartialEq)]
-pub struct SystemFamily {
-    pub family: String,
-    pub weights: Vec<u16>,
-}
-
-static SYSTEM_FONTS: OnceLock<fontdb::Database> = OnceLock::new();
-static SYSTEM_FAMILIES: OnceLock<Vec<SystemFamily>> = OnceLock::new();
 static SYSTEM_SCAN_STARTED: std::sync::Once = std::sync::Once::new();
 
-/// The installed fonts. Blocks while the system is scanned: call it on a worker thread only.
-fn system_database() -> &'static fontdb::Database {
-    SYSTEM_FONTS.get_or_init(|| {
-        let mut database = fontdb::Database::new();
-        database.load_system_fonts();
-        database
-    })
-}
-
-/// The installed families, alphabetical, once the scan is done. The first call starts the scan and returns `None`.
-pub fn system_families(ctx: &egui::Context) -> Option<&'static [SystemFamily]> {
-    if let Some(families) = SYSTEM_FAMILIES.get() {
-        return Some(families);
+/// The installed families, alphabetical, once the scan is done. The first call starts the scan on a worker and
+/// returns `None`; the worker asks for a repaint when it is done.
+pub fn system_families(ctx: &egui::Context) -> Option<&'static [InstalledFamily]> {
+    if installed::is_scanned() {
+        return Some(installed::families());
     }
     SYSTEM_SCAN_STARTED.call_once(|| {
         let ctx = ctx.clone();
         let spawned = std::thread::Builder::new().name("fc-font-scan".to_owned()).spawn(move || {
-            SYSTEM_FAMILIES.get_or_init(|| families_of(system_database()));
+            installed::families();
             ctx.request_repaint();
         });
         if let Err(e) = spawned {
@@ -75,21 +63,12 @@ pub fn system_families(ctx: &egui::Context) -> Option<&'static [SystemFamily]> {
     None
 }
 
-fn families_of(database: &fontdb::Database) -> Vec<SystemFamily> {
-    let mut families: BTreeMap<String, Vec<u16>> = BTreeMap::new();
-    for face in database.faces() {
-        if let Some((family, _)) = face.families.first() {
-            families.entry(family.clone()).or_default().push(face.weight.0);
-        }
-    }
-    families
-        .into_iter()
-        .map(|(family, mut weights)| {
-            weights.sort_unstable();
-            weights.dedup();
-            SystemFamily { family, weights }
-        })
-        .collect()
+/// The distinct weights of `styles`, lightest first.
+pub fn weights(styles: &[Style]) -> Vec<u16> {
+    let mut weights: Vec<u16> = styles.iter().map(|style| style.weight).collect();
+    weights.sort_unstable();
+    weights.dedup();
+    weights
 }
 
 /// The family name and weight of the first face in a font file.
@@ -118,7 +97,7 @@ pub enum Face<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct FaceKey {
     font: FontId,
-    weight: u16,
+    style: Style,
 }
 
 enum FaceState {
@@ -131,6 +110,8 @@ struct FaceJob {
     key: FaceKey,
     family: String,
     source: FontSource,
+    /// The project's own copies of the font, used first.
+    faces: Vec<FontFace>,
     assets_dir: PathBuf,
     ctx: egui::Context,
 }
@@ -179,9 +160,14 @@ impl FontLibrary {
         }
     }
 
-    /// The face of `font` at `weight`, starting to load it the first time it is asked for.
+    /// The upright face of `font` at `weight`, starting to load it the first time it is asked for.
     pub fn face(&mut self, ctx: &egui::Context, font: &ProjectFont, weight: u16) -> Face<'_> {
-        let key = FaceKey { font: font.id, weight };
+        self.face_in_style(ctx, font, Style::upright(weight))
+    }
+
+    /// The face of `font` in `style`, starting to load it the first time it is asked for.
+    pub fn face_in_style(&mut self, ctx: &egui::Context, font: &ProjectFont, style: Style) -> Face<'_> {
+        let key = FaceKey { font: font.id, style };
         if let Entry::Vacant(entry) = self.faces.entry(key) {
             entry.insert(FaceState::Loading);
             self.queue(ctx, key, font);
@@ -202,6 +188,7 @@ impl FontLibrary {
             key,
             family: font.family.clone(),
             source: font.source.clone(),
+            faces: font.faces.clone(),
             assets_dir: self.assets_dir.clone(),
             ctx: ctx.clone(),
         };
@@ -219,7 +206,9 @@ impl FontLibrary {
         while let Ok((key, result)) = self.results.try_recv() {
             let state = match result {
                 Ok(Loaded::File(loaded)) => self.register(ctx, key, loaded),
-                Ok(Loaded::Bundled) => FaceState::Ready { family: bundled_family(key.weight), weight: key.weight },
+                Ok(Loaded::Bundled) => {
+                    FaceState::Ready { family: bundled_family(key.style.weight), weight: key.style.weight }
+                }
                 Err(reason) => FaceState::Missing(reason),
             };
             self.faces.insert(key, state);
@@ -233,7 +222,8 @@ impl FontLibrary {
             return FaceState::Missing("over the font budget".to_owned());
         }
         self.loaded_bytes += loaded.bytes.len();
-        let name = format!("fc-font-{}-{}", key.font.0, key.weight);
+        let slant = if key.style.is_italic { "i" } else { "" };
+        let name = format!("fc-font-{}-{}{slant}", key.font.0, key.style.weight);
         let family = FontFamily::Name(name.as_str().into());
         let mut data = FontData::from_owned(loaded.bytes);
         data.index = loaded.index;
@@ -265,40 +255,57 @@ fn start_worker(results: Sender<FaceResult>) -> Sender<FaceJob> {
     jobs
 }
 
-/// Reads the bytes of one face (worker thread).
+/// Reads the bytes of one face (worker thread): the project's copy, else the uploaded file, else the installed
+/// face, else Google Fonts.
 fn load_face(job: &FaceJob) -> Result<LoadedFace, String> {
+    let style = job.key.style;
+    let carried = job
+        .faces
+        .iter()
+        .min_by_key(|face| (face.is_italic != style.is_italic, face.weight.abs_diff(style.weight)));
+    if let Some(face) = carried {
+        return file_face(&job.assets_dir, &face.asset, style);
+    }
     match &job.source {
-        // ponytail: library fonts (Google Fonts) are looked up among the installed fonts until downloads exist.
-        FontSource::System | FontSource::Library { .. } => installed_face(&job.family, job.key.weight),
-        FontSource::Uploaded { asset } => uploaded_face(&job.assets_dir, asset, job.key.weight),
+        FontSource::Uploaded { asset } => file_face(&job.assets_dir, asset, style),
+        FontSource::System | FontSource::Library { .. } => match installed_face(&job.family, style) {
+            Some(face) => face,
+            None => google_face(&job.family, style),
+        },
     }
 }
 
-fn installed_face(family: &str, weight: u16) -> Result<LoadedFace, String> {
-    let database = system_database();
-    let families = [fontdb::Family::Name(family)];
-    let query = fontdb::Query { families: &families, weight: fontdb::Weight(weight), ..Default::default() };
-    let id = database.query(&query).ok_or_else(|| "not installed on this computer".to_owned())?;
-    let found = database.face(id).map_or(weight, |face| face.weight.0);
-    let (bytes, index) = database
-        .with_face_data(id, |data, index| (data.to_vec(), index))
-        .ok_or_else(|| "the font file can't be read".to_owned())?;
-    if bytes.len() > MAX_FONT_FILE_BYTES {
-        return Err("the font file is too large".to_owned());
+/// The installed face nearest `style`; `None` when the family isn't installed.
+fn installed_face(family: &str, style: Style) -> Option<Result<LoadedFace, String>> {
+    let face = installed::face_file(family, style)?;
+    if face.bytes.len() > MAX_FONT_FILE_BYTES {
+        return Some(Err("the font file is too large".to_owned()));
     }
-    Ok(LoadedFace { bytes, index, weight: found })
+    Some(Ok(LoadedFace { bytes: face.bytes, index: face.index, weight: face.style.weight }))
 }
 
-fn uploaded_face(assets_dir: &Path, asset: &str, weight: u16) -> Result<LoadedFace, String> {
+/// The Google Fonts file nearest `style`, from the cache or downloaded into it.
+fn google_face(family: &str, style: Style) -> Result<LoadedFace, String> {
+    let catalogue = fc_fonts::catalogue::catalogue();
+    let google = catalogue.find(family).ok_or_else(|| "not installed and not on Google Fonts".to_owned())?;
+    let downloaded = fc_fonts::google::download(google, &[style]).map_err(|e| e.to_string())?;
+    let file = downloaded.into_iter().next().ok_or_else(|| "Google Fonts sent no file".to_owned())?;
+    Ok(LoadedFace { bytes: file.bytes, index: 0, weight: file.style.weight })
+}
+
+/// A font file in the project's assets: the face nearest `style` (a collection holds several).
+fn file_face(assets_dir: &Path, asset: &str, style: Style) -> Result<LoadedFace, String> {
     let path = fc_core::assets::asset_path(assets_dir, asset);
     let bytes = std::fs::read(path).map_err(|e| format!("the font file is missing ({e})"))?;
     if bytes.len() > MAX_FONT_FILE_BYTES {
         return Err("the font file is too large".to_owned());
     }
-    // A collection (TTC) holds several faces: take the one nearest the weight asked for.
     let mut database = fontdb::Database::new();
     database.load_font_data(bytes.clone());
-    let nearest = database.faces().min_by_key(|face| face.weight.0.abs_diff(weight));
+    let nearest = database.faces().min_by_key(|face| {
+        let is_italic = face.style != fontdb::Style::Normal;
+        (is_italic != style.is_italic, face.weight.0.abs_diff(style.weight))
+    });
     let Some(face) = nearest else { return Err("not a font the app can read".to_owned()) };
     Ok(LoadedFace { index: face.index, weight: face.weight.0, bytes })
 }

@@ -4,9 +4,10 @@
 //! - **Inter** (or no family), **Geist** and **Geist Mono** are bundled (`theme.rs`), each in Regular, Medium and
 //!   SemiBold. Bolder weights draw as SemiBold.
 //! - **Any other family** is loaded through the font cards' library (`swatch_font::fonts`), which reads one face per
-//!   (font, weight) on its worker thread, registers it with egui and keeps the budget (`FONT_BYTES_BUDGET`,
-//!   `MAX_FACES`). A project font of that family (installed or uploaded) is used as it is; a family that isn't a
-//!   project font yet is asked for as an installed one. Until a face is ready the label draws in the app font.
+//!   (font, style) on its worker thread, registers it with egui and keeps the budget (`FONT_BYTES_BUDGET`,
+//!   `MAX_FACES`). A project font of that family is used as it is (its copied faces first); a family that isn't a
+//!   project font yet is looked for among the installed fonts, then on Google Fonts (downloaded once into the
+//!   cache). An italic label asks for the italic faces. Until a face is ready the label draws in the app font.
 //!
 //! [`resolve`] runs in the label's paint (it needs the egui context) and remembers the answer; [`cached`] gives it
 //! back without a context, for `Card::rich_text`, which the editor calls too.
@@ -17,6 +18,7 @@ use eframe::egui::{self, FontFamily, mutex::Mutex};
 use fc_core::ids::FontId;
 use fc_core::project_info::{FontSource, ProjectFont};
 use fc_core::typeface::Typeface;
+use fc_fonts::Style;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -33,6 +35,7 @@ const INSTALLED_FONT_ID_BIT: u64 = 1 << 63;
 struct FaceRequest {
     family: String,
     weight: u16,
+    is_italic: bool,
 }
 
 fn answers() -> &'static Mutex<HashMap<FaceRequest, FontFaces>> {
@@ -48,14 +51,16 @@ pub fn resolve(ctx: &egui::Context, project_fonts: &[ProjectFont], typeface: Opt
     if let Some(bundled) = bundled(family, typeface.weight) {
         return Some(bundled);
     }
-    let request = FaceRequest { family: family.to_owned(), weight: typeface.weight };
+    let is_italic = typeface.typography.is_italic;
+    let request = FaceRequest { family: family.to_owned(), weight: typeface.weight, is_italic };
     let font = project_font(project_fonts, family);
     let library = fonts::library(ctx);
     let mut library = library.lock();
-    let regular = ready_family(library.face(ctx, &font, typeface.weight))?;
+    let regular = ready_family(library.face_in_style(ctx, &font, Style::new(typeface.weight, is_italic)))?;
     let bold_weight = (typeface.weight + BOLDER_STEP).min(fc_core::typeface::MAX_WEIGHT);
     // The bold face loads after the regular one; until then bold spans use the regular face.
-    let bold = ready_family(library.face(ctx, &font, bold_weight)).unwrap_or_else(|| regular.clone());
+    let bold_face = library.face_in_style(ctx, &font, Style::new(bold_weight, is_italic));
+    let bold = ready_family(bold_face).unwrap_or_else(|| regular.clone());
     let faces = FontFaces { regular, bold };
     let mut answers = answers().lock();
     if answers.len() >= MAX_CACHED {
@@ -72,7 +77,8 @@ pub fn cached(typeface: Option<&Typeface>) -> Option<FontFaces> {
     if let Some(bundled) = bundled(family, typeface.weight) {
         return Some(bundled);
     }
-    let request = FaceRequest { family: family.to_owned(), weight: typeface.weight };
+    let is_italic = typeface.typography.is_italic;
+    let request = FaceRequest { family: family.to_owned(), weight: typeface.weight, is_italic };
     answers().lock().get(&request).cloned()
 }
 
@@ -113,7 +119,8 @@ fn geist_family(names: [&str; 3], weight: u16) -> FontFamily {
     FontFamily::Name(name.into())
 }
 
-/// The project font of `family`, or an installed family asked for under an id of its own.
+/// The project font of `family`, or a family that isn't one yet (installed or on Google Fonts) asked for under an
+/// id of its own.
 fn project_font(project_fonts: &[ProjectFont], family: &str) -> ProjectFont {
     let found = project_fonts.iter().find(|font| font.family.eq_ignore_ascii_case(family));
     if let Some(found) = found {
@@ -124,6 +131,7 @@ fn project_font(project_fonts: &[ProjectFont], family: &str) -> ProjectFont {
         family: family.to_owned(),
         source: FontSource::System,
         weights: Vec::new(),
+        faces: Vec::new(),
     }
 }
 

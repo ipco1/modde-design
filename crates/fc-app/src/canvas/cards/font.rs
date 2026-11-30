@@ -250,7 +250,7 @@ fn weight_choice(ui: &mut egui::Ui, sample: &FontSample, font: &ProjectFont) -> 
         && let Some(families) = fonts::system_families(ui.ctx())
         && let Some(installed) = families.iter().find(|family| family.family == font.family)
     {
-        available.extend(&installed.weights);
+        available.extend(fonts::weights(&installed.styles));
     }
     available.sort_unstable();
     available.dedup();
@@ -274,36 +274,43 @@ fn weight_choice(ui: &mut egui::Ui, sample: &FontSample, font: &ProjectFont) -> 
     picked
 }
 
-/// "Use an installed font" (a filtered list) and "Upload a font file…", both pointing this card at the new font.
+/// "Use an installed font", "Use a Google font" (filtered lists) and "Upload a font file…", each pointing this
+/// card at the new font. A Google font downloads on first use and `swatch_font::carry` copies it into the project.
 fn add_font_fields(ui: &mut egui::Ui, app: &mut FrankApp, item: Id) {
     ui.collapsing("Use an installed font", |ui| {
         let Some(families) = fonts::system_families(ui.ctx()) else {
             ui.label(egui::RichText::new("Looking for installed fonts…").color(theme::text_secondary()));
             return;
         };
-        let filter_id = ui.make_persistent_id("font-card-filter");
-        let mut filter = ui.data(|data| data.get_temp::<String>(filter_id)).unwrap_or_default();
-        let field = egui::TextEdit::singleline(&mut filter).hint_text("Search fonts").desired_width(f32::INFINITY);
-        if ui.add(field).changed() {
-            ui.data_mut(|data| data.insert_temp(filter_id, filter.clone()));
-        }
-        let needle = filter.to_lowercase();
-        let mut picked = None;
-        egui::ScrollArea::vertical().max_height(FAMILY_LIST_HEIGHT).show(ui, |ui| {
-            let matching = families.iter().filter(|family| family.family.to_lowercase().contains(&needle));
-            for family in matching {
-                if ui.selectable_label(false, &family.family).clicked() {
-                    picked = Some(family);
-                }
-            }
-        });
-        if let Some(family) = picked {
-            let weights = family.weights.iter().copied().filter(|weight| DEFAULT_WEIGHTS.contains(weight));
-            let mut weights: Vec<u16> = weights.collect();
+        let needle = filter_field(ui, "font-card-filter");
+        let matching: Vec<_> = families.iter().filter(|family| family.family.to_lowercase().contains(&needle)).collect();
+        let names: Vec<&str> = matching.iter().map(|family| family.family.as_str()).collect();
+        if let Some(index) = family_list(ui, &names) {
+            let family = matching[index];
+            let installed = fonts::weights(&family.styles);
+            let mut weights: Vec<u16> =
+                installed.iter().copied().filter(|weight| DEFAULT_WEIGHTS.contains(weight)).collect();
             if weights.is_empty() {
-                weights = family.weights.iter().copied().take(1).collect();
+                weights = installed.into_iter().take(1).collect();
             }
             let source = FontSource::System;
+            let create = ProjectFontCreate { project: app.current, family: family.family.clone(), source, weights };
+            fonts::show_new_font(app, create, item);
+        }
+    });
+    ui.collapsing("Use a Google font", |ui| {
+        let needle = filter_field(ui, "font-card-google-filter");
+        let catalogue = fc_fonts::catalogue::catalogue();
+        let mut matching: Vec<_> =
+            catalogue.families().iter().filter(|family| family.family.to_lowercase().contains(&needle)).collect();
+        matching.sort_by_key(|family| family.popularity);
+        let names: Vec<&str> = matching.iter().map(|family| family.family.as_str()).collect();
+        if let Some(index) = family_list(ui, &names) {
+            let family = matching[index];
+            let mut weights: Vec<u16> =
+                DEFAULT_WEIGHTS.iter().map(|weight| family.nearest(fc_fonts::Style::upright(*weight)).weight).collect();
+            weights.dedup();
+            let source = FontSource::google_fonts();
             let create = ProjectFontCreate { project: app.current, family: family.family.clone(), source, weights };
             fonts::show_new_font(app, create, item);
         }
@@ -311,6 +318,31 @@ fn add_font_fields(ui: &mut egui::Ui, app: &mut FrankApp, item: Id) {
     if ui.button("Upload a font file…").clicked() {
         fonts::upload_dialog(app, UploadTarget::Card { item });
     }
+}
+
+/// A search field whose text lives in egui's memory under `id`. Returns it in lower case.
+fn filter_field(ui: &mut egui::Ui, id: &str) -> String {
+    let filter_id = ui.make_persistent_id(id);
+    let mut filter = ui.data(|data| data.get_temp::<String>(filter_id)).unwrap_or_default();
+    let field = egui::TextEdit::singleline(&mut filter).hint_text("Search fonts").desired_width(f32::INFINITY);
+    if ui.add(field).changed() {
+        ui.data_mut(|data| data.insert_temp(filter_id, filter.clone()));
+    }
+    filter.to_lowercase()
+}
+
+/// A scrolling list of family names; only the rows on screen are laid out. Returns the index clicked.
+fn family_list(ui: &mut egui::Ui, names: &[&str]) -> Option<usize> {
+    let mut picked = None;
+    let row_height = ui.spacing().interact_size.y;
+    egui::ScrollArea::vertical().max_height(FAMILY_LIST_HEIGHT).show_rows(ui, row_height, names.len(), |ui, rows| {
+        for index in rows {
+            if ui.selectable_label(false, names[index]).clicked() {
+                picked = Some(index);
+            }
+        }
+    });
+    picked
 }
 
 // ------------------------------------------------------------------ create
@@ -341,7 +373,8 @@ mod tests {
     use super::*;
 
     fn project_font(weights: Vec<u16>) -> ProjectFont {
-        ProjectFont { id: ProjectFontId(1), family: "Inter".into(), source: FontSource::System, weights }
+        let source = FontSource::System;
+        ProjectFont { id: ProjectFontId(1), family: "Inter".into(), source, weights, faces: Vec::new() }
     }
 
     #[test]

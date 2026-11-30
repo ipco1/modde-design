@@ -1,5 +1,6 @@
 //! The user's own preferences, the same in every project (DR18): the interface theme (light or dark), the undo and
-//! redo buttons, shortcuts turned off, the 12 or 24 hour clock, and how new boards start (grid, zoom).
+//! redo buttons, shortcuts turned off, the 12 or 24 hour clock, how new boards start (grid, zoom), and the font
+//! families picked last (the font picker lists them first).
 //!
 //! They live outside any project folder, in `$XDG_CONFIG_HOME/frankencanvas/prefs.json` (or
 //! `~/.config/frankencanvas/prefs.json`), so opening someone else's project never changes them. The file is read
@@ -27,6 +28,8 @@ pub const THEME_ENV: &str = "FRANKENCANVAS_THEME";
 /// Any value but empty or `0` turns decorative motion off for one run.
 pub const REDUCED_MOTION_ENV: &str = "FRANKENCANVAS_REDUCED_MOTION";
 const FILE_NAME: &str = "prefs.json";
+/// Families the font picker remembers as recently used.
+pub const MAX_RECENT_FONTS: usize = 8;
 
 /// What `prefs.json` holds. Unknown keys are ignored and missing ones take their default, so older and newer
 /// versions of the app can share the file.
@@ -49,6 +52,9 @@ pub struct Prefs {
     /// The zoom new boards open with the first time (1 = 100 %). `None`: 100 %.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub new_board_start_zoom: Option<f32>,
+    /// Font families picked last, newest first, at most [`MAX_RECENT_FONTS`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recent_fonts: Vec<String>,
 }
 
 impl Default for Prefs {
@@ -60,6 +66,7 @@ impl Default for Prefs {
             disabled_shortcuts: BTreeSet::new(),
             new_board_shows_grid: false,
             new_board_start_zoom: None,
+            recent_fonts: Vec::new(),
         }
     }
 }
@@ -88,6 +95,20 @@ pub fn update(change: impl FnOnce(&mut Prefs)) {
         prefs.clone()
     };
     save_in_background(saved);
+}
+
+/// Puts `family` first in the recently used fonts (the font picker). Like every preference, it stays on this
+/// computer.
+pub fn note_recent_font(family: &str) {
+    let family = family.trim();
+    if family.is_empty() {
+        return;
+    }
+    update(|prefs| {
+        prefs.recent_fonts.retain(|known| !known.eq_ignore_ascii_case(family));
+        prefs.recent_fonts.insert(0, family.to_owned());
+        prefs.recent_fonts.truncate(MAX_RECENT_FONTS);
+    });
 }
 
 /// Whether the shortcut fired by `keys` (as the shortcuts window writes them) is on.

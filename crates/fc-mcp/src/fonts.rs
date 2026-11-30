@@ -177,9 +177,9 @@ fn is_known_family(family: &str) -> bool {
     fc_fonts::usage::is_bundled(family) || catalogue::catalogue().find(family).is_some() || installed::find(family).is_some()
 }
 
-/// Every family the board's text labels and the project's text styles use, with their styles.
+/// Every family the board's text labels, the project's text styles and its fonts use, with their styles.
 pub fn families_used(view: &BoardView) -> Wanted {
-    fc_fonts::usage::families_used(&view.items, &view.project.text_styles)
+    fc_fonts::usage::families_used(&view.items, &view.project.text_styles, &view.project.fonts)
 }
 
 /// Families this process won't act on again (by lower-case name): their files couldn't be had (no network, an

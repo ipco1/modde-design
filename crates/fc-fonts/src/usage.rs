@@ -25,9 +25,18 @@ pub fn is_bundled(family: &str) -> bool {
     fc_core::text_metrics::BUNDLED_FACES.iter().any(|(bundled, _, _)| bundled.eq_ignore_ascii_case(family.trim()))
 }
 
-/// Every family the text labels in `items` and the project's `text_styles` use, with their styles.
-pub fn families_used(items: &[Item], text_styles: &[TextStyle]) -> Wanted {
+/// Every family the text labels in `items`, the project's `text_styles` and its fonts (font cards) use, with their
+/// styles. Uploaded fonts are left out: they are files in the project already.
+pub fn families_used(items: &[Item], text_styles: &[TextStyle], fonts: &[ProjectFont]) -> Wanted {
     let mut wanted = Wanted::new();
+    for font in fonts {
+        if matches!(font.source, FontSource::Uploaded { .. }) {
+            continue;
+        }
+        for weight in &font.weights {
+            want(&mut wanted, &font.family, Style::upright(*weight));
+        }
+    }
     for item in items {
         let ItemKind::Text { .. } = &item.kind else { continue };
         let Some(typeface) = &item.typeface else { continue };
