@@ -344,4 +344,20 @@ or icons and low contrast. Fix with `update`. Then `design_render` (a frame id, 
 at; `save_to` writes it. `design_read` gives the tree (compact; `fields: ["style", "layout", "text"]` for more).
 
 Call `history_checkpoint` when the request is done: everything since the last one undoes as one step.
+
+## Components: build a thing once, use it many times
+- A `{"type": "component", "key": "row", …}` node is a main component (or `component_create` on a frame).
+  `{"type": "instance", "component": "@row", "width": "fill", "overrides": {"name": {"text": "Ada"}}}` shows it;
+  overrides address the main's descendants by `key` (else layer name), `"pill/label"` reaches into a nested
+  instance. Keys inside a component come back named through it: `names["row/name"]`.
+- Change the main (`update` its nodes) and every instance follows, keeping its overrides. An `update` on a node
+  inside an instance becomes an override. `reset_overrides` and `detach` undo or cut the link; `design_read` gives an
+  instance's `component.main` (go to main).
+- Variants: a `component_set` node whose children are `component`s with `variant` values (`{"state": "hover"}`),
+  or `component_combine` on existing mains. An instance picks one with `variant`, also later with `instance_set`.
+- Component properties: `property_definitions` on a component or set, `[{"name": "label", "kind": "text",
+  "target": "label", "default": "Button"}, {"name": "has_icon", "kind": "boolean", "target": "icon", "default":
+  true}, {"name": "icon", "kind": "instance_swap", "target": "icon", "default": <main id>}]`; an instance sets
+  `properties: {"label": "Save", "has_icon": false}`.
+- `copy` takes `overrides` too, for its descendants.
 "##;

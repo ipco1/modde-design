@@ -67,6 +67,15 @@ def variables(fg3=None):
     return colours + numbers
 
 
+def clear(node):
+    """A wrapper frame: new frames are white, so wrappers say `fill: none`."""
+    node.setdefault("fill", "none")
+    for child in node.get("children", []):
+        if child.get("type") == "frame":
+            clear(child)
+    return node
+
+
 def text(value, size=13, weight=400, color="$fg", **extra):
     return {"type": "text", "text": value, "font_size": size, "font_weight": weight, "color": color, **extra}
 
@@ -85,7 +94,7 @@ def nav_item(icon_name, label):
 
 
 def sidebar():
-    return {"type": "frame", "key": "sidebar", "name": "Sidebar", "width": 240, "height": "fill",
+    return clear({"type": "frame", "key": "sidebar", "name": "Sidebar", "width": 240, "height": "fill",
             "layout": "vertical", "gap": 4, "padding": [20, 16], "fill": "$bg", "stroke": "$border", "children": [
                 {"type": "frame", "name": "Workspace", "layout": "horizontal", "gap": 10, "align": "center",
                  "width": "fill", "padding": [0, 6, 16, 6], "children": [
@@ -108,11 +117,11 @@ def sidebar():
                      "children": [text("MR", 11, 600, "$fg2")]},
                     {"type": "frame", "layout": "vertical", "gap": 1, "width": "fill", "children": [
                         text("Maya Ruiz", 13, 600), text("Owner", 12, 400, "$fg2")]},
-                    icon("gear", "$fg2", 16)]}]}
+                    icon("gear", "$fg2", 16)]}]})
 
 
 def top_bar():
-    return {"type": "frame", "key": "topbar", "name": "Top bar", "width": "fill", "height": 56,
+    return clear({"type": "frame", "key": "topbar", "name": "Top bar", "width": "fill", "height": 56,
             "layout": "horizontal", "align": "center", "justify": "space_between", "padding": [0, 32],
             "fill": "$surface", "stroke": "$border", "children": [
                 {"type": "frame", "name": "Crumbs", "layout": "horizontal", "gap": 8, "align": "center", "children": [
@@ -125,7 +134,7 @@ def top_bar():
                      "radius": "$radius-control", "children": [icon("bell", "$fg2", 18)]},
                     {"type": "frame", "key": "primary", "name": "New customer", "layout": "horizontal", "gap": 6,
                      "align": "center", "padding": [8, 14], "radius": "$radius-control", "fill": "$ink",
-                     "children": [icon("plus", "$on-ink", 14), text("New customer", 13, 600, "$on-ink")]}]}]}
+                     "children": [icon("plus", "$on-ink", 14), text("New customer", 13, 600, "$on-ink")]}]}]})
 
 
 def summary_card(label, value, detail):
@@ -138,7 +147,7 @@ def summary_card(label, value, detail):
 def page():
     """The content column: page head, summary strip and the table card without rows (`@rows`)."""
     head_cells = [cell_frame(text(label, 11.5, 600, "$fg2"), width, label) for label, width in COLUMNS]
-    return {"type": "frame", "key": "content", "name": "Content", "width": "fill", "height": "fill",
+    return clear({"type": "frame", "key": "content", "name": "Content", "width": "fill", "height": "fill",
             "layout": "vertical", "gap": "$gap-page", "padding": "$pad-page", "children": [
                 {"type": "frame", "name": "Page head", "layout": "vertical", "gap": 4, "width": "fill", "children": [
                     text("Customers", 24, 600, letter_spacing=-0.5),
@@ -156,13 +165,13 @@ def page():
                     {"type": "frame", "name": "Foot", "layout": "horizontal", "align": "center",
                      "justify": "space_between", "width": "fill", "padding": [12, 18], "stroke": "$border",
                      "children": [text("Showing 9 of 2,384", 12.5, 400, "$fg3"),
-                                  text("View all customers", 13, 600)]}]}]}
+                                  text("View all customers", 13, 600)]}]}]})
 
 
 def cell_frame(child, width, name):
     is_number = name in ("Orders", "Spent")
-    return {"type": "frame", "name": name, "layout": "horizontal", "width": width, "align": "center",
-            "justify": "end" if is_number else "start", "children": [child]}
+    return clear({"type": "frame", "name": name, "layout": "horizontal", "width": width, "align": "center",
+                  "justify": "end" if is_number else "start", "children": [child]})
 
 
 def pill_component():
@@ -175,7 +184,7 @@ def pill_component():
 def row_component():
     """One table row: a hairline above, then the cells. Each cell's node has a key the instances override."""
     cells = [
-        cell_frame({"type": "frame", "layout": "horizontal", "gap": 10, "align": "center", "children": [
+        cell_frame({"type": "frame", "fill": "none", "layout": "horizontal", "gap": 10, "align": "center", "children": [
             {"type": "frame", "name": "Avatar", "width": 28, "height": 28, "radius": 14, "fill": "$muted",
              "layout": "horizontal", "align": "center", "justify": "center",
              "children": [text("AB", 11, 600, "$fg2", key="initials")]},
@@ -189,7 +198,7 @@ def row_component():
     return {"type": "component", "key": "row", "name": "Customer row", "layout": "vertical", "width": 1136,
             "fill": "$surface", "children": [
                 {"type": "rect", "key": "rule", "name": "Rule", "width": "fill", "height": 1, "fill": "$border"},
-                {"type": "frame", "key": "cells", "name": "Cells", "layout": "horizontal", "gap": 16,
+                {"type": "frame", "key": "cells", "name": "Cells", "fill": "none", "layout": "horizontal", "gap": 16,
                  "align": "center", "width": "fill", "padding": [11, 18], "children": cells}]}
 
 
