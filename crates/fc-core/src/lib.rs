@@ -3,6 +3,7 @@
 //! The UI crate only renders and edits this model, so the UI toolkit
 //! (egui today, maybe GPUI later) can be swapped without touching the data.
 
+pub mod bundled;
 pub mod arrange;
 pub mod assets;
 pub mod auto_layout;

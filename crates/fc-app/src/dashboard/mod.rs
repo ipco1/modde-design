@@ -64,6 +64,8 @@ pub struct DashboardState {
     shelf: shelf::TemplateShelf,
     /// Where the user left each project (`resume.rs`).
     pub resume: ResumeState,
+    /// Empty projects whose "Start your idea" popup was closed this session (D-01), so it doesn't come back.
+    dismissed_starts: std::collections::HashSet<BoardId>,
 }
 
 /// The sections of Home's sidebar that show something in the content area.
@@ -203,7 +205,7 @@ pub(crate) fn apply(app: &mut FrankApp, action: Action) {
             }
         }
         Action::AskDelete(project) => app.dashboard_ui.confirm_delete = Some(project),
-        Action::NewProject => dialog::open_new(app, None),
+        Action::NewProject => new_empty_project(app),
         Action::NewProjectFrom(template) => dialog::open_new(app, Some(template)),
         Action::Close => app.dashboard_ui.is_open = false,
         Action::ShowSection(section) => app.dashboard_ui.section = section,
@@ -289,6 +291,16 @@ fn toggle_favourite(app: &mut FrankApp, project: BoardId) {
 
 /// Creates a project from the new project modal: one gesture, so one undo step. A chosen template fills the new
 /// root board (DR1.1.1), with its sample content.
+/// New project (Home's card and button, the top bar's menu): an empty "Untitled project", opened at once. Details
+/// and templates are optional afterwards (project menu, Templates), not a step before the board.
+fn new_empty_project(app: &mut FrankApp) {
+    let create = ProjectCreate { name: "Untitled project".to_owned() };
+    let Ok(outcome) = app.dispatch(Command::ProjectCreate(create)) else { return };
+    let Some(&project) = outcome.boards.first() else { return };
+    app.dashboard_ui.is_open = false;
+    app.open_board(project);
+}
+
 fn create_project(app: &mut FrankApp, fields: dialog::Fields) -> Option<BoardId> {
     let create = ProjectCreate { name: fields.name };
     let project = *app.dispatch(Command::ProjectCreate(create)).ok()?.boards.first()?;

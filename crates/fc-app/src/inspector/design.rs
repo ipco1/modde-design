@@ -22,6 +22,7 @@ use super::{header, hint, section, section_with_action, wide_button};
 use crate::app::FrankApp;
 use crate::canvas::{self, arrange_menu::{ALIGN_CHOICES, Targets}};
 use crate::design;
+use crate::icons::Icon;
 use tokens::{ColorToken, TokenContext};
 use crate::theme;
 use crate::tool::Tool;
@@ -43,6 +44,8 @@ const MIN_SIZE: f32 = 1.0;
 const MAX_SIZE: f32 = 100_000.0;
 const MAX_STROKE_WIDTH: f32 = 200.0;
 const MAX_RADIUS: f32 = 10_000.0;
+/// A new stroke's colour: near-black, Figma's default for an added stroke.
+const NEW_STROKE_COLOR: fc_core::Rgba = fc_core::Rgba::rgb(0, 0, 0);
 
 pub(super) fn panel(app: &mut FrankApp, ui: &mut egui::Ui) {
     if app.tool == Tool::Frame || app.sel.items.is_empty() {
@@ -121,6 +124,13 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
     let tokens = TokenContext { board, palette: &palette, mode };
     header(ui, item.kind.label(), item.name.trim(), |_| {});
     component::section_for(app, ui, &item);
+    // Order as Figma's UI3 (and the kit's G-03): Frame, Position, Layout, Appearance, Fill, Stroke, Effects.
+    if let ItemKind::Frame(data) = &item.kind {
+        section(ui, "Frame", |ui| {
+            frame_rows(ui, &item, data.clips_content, board, &mut commands);
+            mode_row(ui, &item, data.variable_mode.as_deref(), &tokens, &mut commands);
+        });
+    }
     section(ui, "Position", |ui| position_rows(ui, &item, board, frame, &mut commands));
     section(ui, "Layout", |ui| {
         size_rows(ui, &item, board, &mut commands);
@@ -133,27 +143,27 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
         section_with_action(ui, "Auto layout", layout::header_action(data), |ui, response| {
             layout::auto_layout_rows(ui, &item, board, response.clicked(), &mut commands);
         });
-        section(ui, "Frame", |ui| {
-            frame_rows(ui, &item, data.clips_content, board, &mut commands);
-            mode_row(ui, &item, data.variable_mode.as_deref(), &tokens, &mut commands);
-        });
-        section_with_action(ui, "Layout guide", grid::guides_action(), |ui, response| {
-            grid::guide_rows(ui, &item, data, board, response.clicked(), &mut commands);
-        });
     }
-    section(ui, "Appearance", |ui| appearance_rows(ui, &item, board, &mut commands));
+    section(ui, "Appearance", |ui| {
+        appearance_rows(ui, &item, board, &mut commands);
+        super::design_paint::blend(ui, &item, board, &mut commands);
+    });
     if has_fill(&item.kind) {
-        section(ui, "Fill", |ui| {
+        let add_fill = (Icon::Plus, "Add a fill: solid, gradient or image");
+        section_with_action(ui, "Fill", add_fill, |ui, add| {
             // An icon's colour is its fill, bound as `color` (`fc_core::variables::TokenBindings`).
             let token = if matches!(item.kind, ItemKind::Icon(_)) { ColorToken::Text } else { ColorToken::Fill };
             let fill = tokens::color_row(ui, "Fill", &item, token, item.style.fill, &tokens, &mut commands);
             if let Some(fill) = fill {
                 commands.push(Command::ItemStyle(ItemStyle { fill: Some(fill), ..style(board, id) }));
             }
+            if fc_core::paint::takes_fills(&item.kind) {
+                super::design_paint::extra_fills(app, ui, &item, add, &mut commands);
+            }
         });
     }
     if !matches!(item.kind, ItemKind::Text { .. } | ItemKind::Group(_) | ItemKind::Icon(_)) {
-        section(ui, "Stroke", |ui| stroke_rows(ui, &item, &tokens, &mut commands));
+        stroke_section(ui, &item, &tokens, &mut commands);
     }
     if let ItemKind::Icon(icon) = &item.kind {
         let mut wants_picker = false;
@@ -168,11 +178,21 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
     if let ItemKind::Text { font_size, .. } = item.kind {
         section(ui, "Text", |ui| text::text_rows(ui, &item, font_size, &tokens, &project_fonts, &mut commands));
     }
+
     for command in commands {
         canvas::emit(app, command);
     }
     bindings::section_for(app, ui, &item, &palette);
     super::design_paint::item_sections(app, ui, &item);
+    if let ItemKind::Frame(data) = &item.kind {
+        let mut guide_commands = Vec::new();
+        section_with_action(ui, "Layout guide", grid::guides_action(), |ui, response| {
+            grid::guide_rows(ui, &item, data, board, response.clicked(), &mut guide_commands);
+        });
+        for command in guide_commands {
+            canvas::emit(app, command);
+        }
+    }
     export_section(app, ui);
 }
 
@@ -374,6 +394,31 @@ fn frame_radius_row(ui: &mut egui::Ui, item: &Item, radius: f32, board: BoardId,
             let ops = vec![DesignOp::Update(UpdateOp { node: NodeRef::Id(item.id), props })];
             commands.push(Command::Design(DesignCommand::Apply(DesignApply { board, ops })));
         }
+    });
+}
+
+/// The Stroke section. Without a stroke it is only its title and a "+" (as Figma's), which adds a 1 px stroke in
+/// the text colour; with one, its colour, width, position, dashes, caps and joins, and a "−" that removes it.
+fn stroke_section(ui: &mut egui::Ui, item: &Item, tokens: &TokenContext<'_>, commands: &mut Vec<Command>) {
+    let board = tokens.board;
+    let has_stroke = item.style.stroke_width > 0.0 && item.style.stroke.0[3] > 0;
+    if !has_stroke {
+        section_with_action(ui, "Stroke", (Icon::Plus, "Add a stroke"), |_, add| {
+            if add.clicked() {
+                let stroke = Some(NEW_STROKE_COLOR);
+                let update = ItemStyle { stroke, stroke_width: Some(1.0), ..style(board, item.id) };
+                commands.push(Command::ItemStyle(update));
+            }
+        });
+        return;
+    }
+    section_with_action(ui, "Stroke", (Icon::Minus, "Remove the stroke"), |ui, remove| {
+        if remove.clicked() {
+            commands.push(Command::ItemStyle(ItemStyle { stroke_width: Some(0.0), ..style(board, item.id) }));
+            return;
+        }
+        stroke_rows(ui, item, tokens, commands);
+        super::design_paint::stroke_style(ui, item, board, commands);
     });
 }
 

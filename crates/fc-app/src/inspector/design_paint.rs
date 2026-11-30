@@ -1,8 +1,9 @@
 //! The design properties panel's shape sections (kit G-03, G-04 to G-09), shown under `inspector/design.rs`'s own:
 //!
-//! - one item: Polygon (corners, star, ratio), Group (ungroup), Fills (extra fills: solid, linear and radial
-//!   gradients, image fills), Stroke style (position, dashes, caps, joins), Effects (drop and inner shadows, layer
-//!   and background blur), Blend, and Vector (edit points, flatten, outline stroke);
+//! - one item: Polygon (corners, star, ratio), Group (ungroup), Effects (drop and inner shadows, layer and
+//!   background blur) and Vector (edit points, flatten, outline stroke); plus pieces `inspector/design.rs` puts in
+//!   its own sections: the extra fills (solid, gradients, images) under Fill, the stroke style under Stroke, the
+//!   blend mode under Appearance;
 //! - several items: Group, Use as mask, the booleans, flatten.
 //!
 //! Widgets edit copies and push one command per change: `paint_update` (each list replaced whole),
@@ -60,15 +61,8 @@ pub(super) fn item_sections(app: &mut FrankApp, ui: &mut egui::Ui, item: &Item) 
         });
     }
     let paint = item.paint.clone().unwrap_or_default();
-    if takes_fills(&item.kind) {
-        fills_section(app, ui, item, &paint, &mut commands);
-        if !matches!(item.kind, ItemKind::Frame(_)) || item.style.stroke_width > 0.0 {
-            section(ui, "Stroke style", |ui| stroke_style_rows(ui, item, board, &paint, &mut commands));
-        }
-    }
     if takes_effects(&item.kind) {
         effects_section(ui, item, board, &paint, &mut commands);
-        section(ui, "Blend", |ui| blend_row(ui, item, board, &paint, &mut commands));
     }
     let mut wants_edit_points = false;
     if is_vector_shape(&item.kind) {
@@ -189,7 +183,15 @@ fn polygon_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut V
 }
 
 /// The extra fills, top of the list first as in Figma, each with its kind, eye and remove button.
-fn fills_section(app: &FrankApp, ui: &mut egui::Ui, item: &Item, paint: &Paint, commands: &mut Vec<Command>) {
+pub(super) fn extra_fills(
+    app: &FrankApp,
+    ui: &mut egui::Ui,
+    item: &Item,
+    add: &egui::Response,
+    commands: &mut Vec<Command>,
+) {
+    let paint = item.paint.clone().unwrap_or_default();
+    let paint = &paint;
     let board = app.current;
     let images: Vec<(String, String)> = app
         .doc
@@ -200,7 +202,7 @@ fn fills_section(app: &FrankApp, ui: &mut egui::Ui, item: &Item, paint: &Paint, 
             _ => None,
         })
         .collect();
-    section_with_action(ui, "Fills", (Icon::Plus, "Add a fill"), |ui, add| {
+    {
         let mut fills = paint.fills.clone();
         let mut is_changed = false;
         menu_popup(add, |ui| {
@@ -231,9 +233,6 @@ fn fills_section(app: &FrankApp, ui: &mut egui::Ui, item: &Item, paint: &Paint, 
                 hint(ui, "Image fills use an image on this board: drop one in first.");
             }
         });
-        if fills.is_empty() {
-            hint(ui, "Fills over the Fill colour, for gradients and images.");
-        }
         let mut removed = None;
         for index in (0..fills.len()).rev() {
             ui.push_id(("fc-design-fill", index), |ui| {
@@ -248,7 +247,7 @@ fn fills_section(app: &FrankApp, ui: &mut egui::Ui, item: &Item, paint: &Paint, 
             let update = PaintUpdate { fills: Some(fills), ..paint_update(board, item) };
             commands.push(Command::Paint(PaintCommand::Update(update)));
         }
-    });
+    }
 }
 
 fn opaque(color: Rgba) -> Rgba {
@@ -358,6 +357,24 @@ fn stop_rows(ui: &mut egui::Ui, stops: &mut [GradientStop]) -> bool {
 }
 
 /// Position, dashes, caps and joins of the item's stroke (its colour and width are the Stroke section's).
+/// Position, dashes, caps and joins of a shape that has a stroke, under the Stroke section's colour and width.
+pub(super) fn stroke_style(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut Vec<Command>) {
+    if !takes_fills(&item.kind) {
+        return;
+    }
+    let paint = item.paint.clone().unwrap_or_default();
+    stroke_style_rows(ui, item, board, &paint, commands);
+}
+
+/// The layer's blend mode, a row of the Appearance section.
+pub(super) fn blend(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut Vec<Command>) {
+    if !takes_effects(&item.kind) {
+        return;
+    }
+    let paint = item.paint.clone().unwrap_or_default();
+    blend_row(ui, item, board, &paint, commands);
+}
+
 fn stroke_style_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, paint: &Paint, commands: &mut Vec<Command>) {
     let mut style: StrokeStyle = paint.stroke.clone();
     let mut is_changed = false;

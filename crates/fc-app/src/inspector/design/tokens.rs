@@ -58,9 +58,14 @@ pub(in crate::inspector) fn color_row(
         let field_width = (ui.available_width() - theme::ICON_BUTTON_SIZE - BUTTON_GAP).max(0.0);
         let [red, green, blue, alpha] = color.0;
         let chip = egui::Color32::from_rgba_unmultiplied(red, green, blue, alpha);
-        let hex = crate::design::variables::hex_of(color);
+        // `RRGGBB` and the alpha as a percentage, as Figma shows them (not an 8-digit hex).
+        let hex = format!("{red:02X}{green:02X}{blue:02X}");
         let label = bound.as_deref().unwrap_or(&hex);
-        let value = ColorFieldValue { color: chip, label, is_variable: bound.is_some(), opacity_percent: None };
+        // Only a see-through colour shows its opacity, so the hex keeps the room it needs in a 240 px panel.
+        let is_opaque = alpha == u8::MAX;
+        let opacity_percent =
+            if bound.is_some() || is_opaque { None } else { Some((f32::from(alpha) / 2.55).round() as u8) };
+        let value = ColorFieldValue { color: chip, label, is_variable: bound.is_some(), opacity_percent };
         let field = widgets::color_field(ui, &value, field_width);
         ui.add_space(BUTTON_GAP);
         let button = widgets::icon_button(ui, Icon::Drop, IconButtonSize::Small, bound.is_some(), "Apply a variable");

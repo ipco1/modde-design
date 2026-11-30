@@ -70,7 +70,9 @@ struct BoxesKey {
 pub fn show(app: &mut FrankApp, ui: &egui::Ui, canvas: Rect) {
     let Some(content) = app.canvas.view.index.content_bounds() else { return };
     let is_room = canvas.width() >= MIN_CANVAS.x && canvas.height() >= MIN_CANVAS.y;
-    if !app.canvas.view.prefs.is_minimap_shown || !is_room || app.tool == Tool::Draw {
+    // A design space has rulers and the layers panel instead, as Figma.
+    let is_design = crate::design::is_design_board(app);
+    if !app.canvas.view.prefs.is_minimap_shown || !is_room || app.tool == Tool::Draw || is_design {
         return;
     }
     let is_compact = theme::is_compact(ui.ctx());

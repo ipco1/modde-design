@@ -152,3 +152,17 @@ fn home_takes_the_whole_window_while_it_is_open() {
     assert!(!covers_window(&app));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn new_project_opens_an_empty_board_at_once_with_the_start_popup_until_it_is_closed() {
+    let mut app = FrankApp::new(Some(temp_root("new-empty")));
+    let projects_before = app.ws.projects.len();
+    apply(&mut app, Action::NewProject);
+    assert_eq!(app.ws.projects.len(), projects_before + 1);
+    assert!(app.ws.projects.contains(&app.current), "the new project's board is open");
+    assert!(app.doc.items.is_empty(), "no template was applied");
+    let ctx = egui::Context::default();
+    assert!(start::wants_start_popup(&app, &ctx));
+    app.dashboard_ui.dismissed_starts.insert(app.current);
+    assert!(!start::wants_start_popup(&app, &ctx));
+}

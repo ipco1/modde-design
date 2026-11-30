@@ -133,7 +133,8 @@ pub fn preset_named(name: &str) -> Option<&'static FramePreset> {
 }
 
 /// Where a frame of `size` goes when no position is given: its top edge level with the content's,
-/// `FREE_POSITION_GAP` right of it; the origin on an empty board. Returns the frame's centre.
+/// `FREE_POSITION_GAP` right of it; on an empty board its top-left corner at the origin, as Figma's first frame.
+/// Returns the frame's centre.
 pub fn free_position(doc: &Document, size: V2) -> V2 {
     let bounds = doc.items.iter().map(|item| item.transform.aabb()).reduce(|all, bounds| Aabb {
         min: all.min.min(bounds.min),
@@ -141,7 +142,7 @@ pub fn free_position(doc: &Document, size: V2) -> V2 {
     });
     match bounds {
         Some(bounds) => v2(bounds.max.x + FREE_POSITION_GAP + size.x * 0.5, bounds.min.y + size.y * 0.5),
-        None => V2::ZERO,
+        None => size * 0.5,
     }
 }
 

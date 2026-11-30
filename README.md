@@ -31,7 +31,8 @@ cargo test --workspace
 cargo clippy --workspace --all-targets
 ```
 
-Video playback needs `ffmpeg` and `ffprobe` on `PATH`. Without them, video cards show a poster placeholder.
+Release downloads include `ffmpeg`, `ffprobe` and `ffplay` next to the app (see `docs/FFMPEG-NOTICE.md`). When you
+build from source, video and audio need them on `PATH`; without them, video cards show a poster placeholder.
 
 A project folder looks like this:
 

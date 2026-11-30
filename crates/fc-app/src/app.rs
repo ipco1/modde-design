@@ -465,9 +465,14 @@ impl FrankApp {
                 toolbar::show(self, ui, rect);
             }
             crate::present::show_lock_pill(self, ui, rect);
-            crate::prefs_window::show_undo_redo(self, ui, rect);
+            // A design space has rulers on the top and left edges, and no Unsorted tray (a Draft board's).
+            let is_design = crate::design::is_design_board(self);
+            let chrome_rect = if is_design { crate::design::rulers::inside_rulers(rect) } else { rect };
+            crate::prefs_window::show_undo_redo(self, ui, chrome_rect);
             crate::design::empty::show(self, ui, rect);
-            crate::organise::tray::show(self, ui, rect);
+            if !is_design {
+                crate::organise::tray::show(self, ui, rect);
+            }
             if is_compact {
                 self.panel_sheets(ui.ctx(), rect);
             }

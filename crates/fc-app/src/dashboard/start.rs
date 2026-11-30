@@ -2,19 +2,19 @@
 //!
 //! - H-01 "Create your first project": no project at all; New project and the featured templates.
 //! - An empty section: nothing opened lately, or no project with the filtered statuses.
-//! - D-01 "Start your idea": an empty root board, right after a project was created. Drawn over the canvas: the
-//!   text is only painted, and the button and the template tiles are small areas of their own, so a double-click
-//!   anywhere else still reaches the canvas (it adds a note there). Adding a note is the Note tool's own path, a
-//!   template tile applies the template to the board (`template_apply`), "See all templates" opens the library.
+//! - D-01 "Start your idea": a popup window over an empty project's root board, offered once per project. It
+//!   offers the featured templates and "See all templates"; "Start empty" or Esc closes it and leaves a clean
+//!   board. A template tile applies the template to the board (`template_apply`). Which projects already closed it
+//!   is view state (`DashboardState::dismissed_starts`).
 
 use super::card::{self, TileLook};
 use super::shelf::ShelfEntry;
 use super::{Action, HomeSection};
 use crate::app::FrankApp;
-use crate::icons::{self, Icon};
+use crate::icons::Icon;
 use crate::theme;
 use crate::widgets::{self, ButtonKind, ButtonSize};
-use eframe::egui::{self, Align2, Id, LayerId, Order, Rect, Ui, UiBuilder, Vec2, pos2, vec2};
+use eframe::egui::{self, Id, Rect, Ui, UiBuilder, Vec2, pos2, vec2};
 use fc_core::templates::TemplateRef;
 
 /// Template tiles under an empty state (pen H-01: 218 × 166; D-01: 198 × 152).
@@ -25,11 +25,6 @@ const TILE_GAP: f32 = 16.0;
 const TILES_TOP_GAP: f32 = 56.0;
 /// Height the H-01 block takes before the tiles (icon, title, text, button), to centre the whole block.
 const EMPTY_STATE_HEIGHT: f32 = 140.0;
-const START_ICON_SIZE: f32 = 20.0;
-const START_TITLE_SIZE: f32 = 18.0;
-/// The widest line of D-01's text before it wraps.
-const START_TEXT_WIDTH: f32 = 360.0;
-const START_ADD_NOTE_TEXT: &str = "Add note";
 
 /// H-01: no project yet.
 pub(super) fn first_project(app: &mut FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
@@ -38,7 +33,7 @@ pub(super) fn first_project(app: &mut FrankApp, ui: &mut Ui, actions: &mut Vec<A
     let top = (area.center().y - block_height / 2.0).max(area.top());
     let block = Rect::from_min_max(pos2(area.left(), top), area.max);
     ui.scope_builder(UiBuilder::new().max_rect(block), |ui| {
-        let text = "A project holds your mood board and the boards inside it. Start empty or from a template.";
+        let text = "A project holds your mood board and the boards inside it.";
         if let Some(button) = widgets::empty_state(ui, Icon::FilePlus, "Create your first project", text, "New project")
             && button.clicked()
         {
@@ -118,125 +113,74 @@ fn shows_start(app: &FrankApp, ctx: &egui::Context) -> bool {
         && !is_dragging_files
 }
 
+/// Whether the D-01 popup shows this frame: an empty project root, templates suggested, not closed yet.
+pub(super) fn wants_start_popup(app: &FrankApp, ctx: &egui::Context) -> bool {
+    shows_start(app, ctx)
+        && app.ws.templates.suggests_templates
+        && !app.dashboard_ui.dismissed_starts.contains(&app.current)
+}
+
 /// What the user picked on the empty project this frame.
 enum StartPick {
-    AddNote,
     Template(TemplateRef),
     Library,
+    StartEmpty,
 }
 
-/// D-01 over the canvas, while [`shows_start`].
+/// Width of the D-01 popup's content (three tiles and their gaps).
+const START_POPUP_WIDTH: f32 = CANVAS_TILE_SIZE.x * 3.0 + TILE_GAP * 2.0;
+
+/// D-01 as a popup window, while [`shows_start`] and the project hasn't closed it yet.
 pub(super) fn show_on_canvas(app: &mut FrankApp, ctx: &egui::Context) {
-    if !shows_start(app, ctx) {
+    if !wants_start_popup(app, ctx) {
         return;
     }
-    let canvas = app.canvas.rect;
-    let show_templates = app.ws.templates.suggests_templates;
-    let tiles_height = if show_templates { TILES_TOP_GAP + CANVAS_TILE_SIZE.y + 48.0 } else { 0.0 };
-    let block_height = EMPTY_STATE_HEIGHT + tiles_height;
-    let top = (canvas.center().y - block_height / 2.0).max(canvas.top() + 24.0);
-    let button_top = paint_start_text(ctx, canvas, top);
     let mut pick = None;
-    if start_button(ctx, pos2(canvas.center().x, button_top)) {
-        pick = Some(StartPick::AddNote);
-    }
-    if show_templates {
-        let tiles_top = button_top + widgets::BUTTON_HEIGHT_MD + TILES_TOP_GAP;
+    let modal = egui::Modal::new(Id::unique("fc-start-your-idea"))
+        .frame(widgets::modal_frame())
+        .backdrop_color(theme::overlay_scrim());
+    let shown = modal.show(ctx, |ui| {
+        ui.set_width(START_POPUP_WIDTH);
+        if widgets::modal_title_bar(ui, "Start your idea").clicked() {
+            pick = Some(StartPick::StartEmpty);
+        }
+        let hint = "Pick a template, or start with an empty board.";
+        ui.label(egui::RichText::new(hint).font(theme::regular(theme::UI_MD)).color(theme::text_secondary()));
+        ui.add_space(16.0);
         let featured = app.dashboard_ui.shelf.featured(&app.ws);
-        if let Some(template) = canvas_tiles(ctx, &mut app.media, &featured, canvas.center().x, tiles_top) {
-            pick = Some(StartPick::Template(template));
-        }
-        let library_top = tiles_top + CANVAS_TILE_SIZE.y + 16.0;
-        if library_button(ctx, pos2(canvas.center().x, library_top)) {
-            pick = Some(StartPick::Library);
-        }
-    }
-    match pick {
-        None => {}
-        Some(StartPick::AddNote) => {
-            let center = app.canvas.cam.to_world(canvas, canvas.center());
-            crate::canvas::place_with_tool(app, crate::tool::Tool::Note, center);
-        }
-        Some(StartPick::Template(template)) => {
-            let board = app.current;
-            crate::templates::apply(app, template, board, true);
-        }
-        Some(StartPick::Library) => crate::templates::open_library(app),
-    }
-}
-
-/// Paints the icon, "Start your idea" and the hint, centred on the canvas from `top`. Returns where the button goes.
-fn paint_start_text(ctx: &egui::Context, canvas: Rect, top: f32) -> f32 {
-    let painter = ctx
-        .layer_painter(LayerId::new(Order::Middle, Id::unique("fc-start-your-idea")))
-        .with_clip_rect(canvas);
-    let center_x = canvas.center().x;
-    let icon = Rect::from_min_size(pos2(center_x - START_ICON_SIZE / 2.0, top), Vec2::splat(START_ICON_SIZE));
-    icons::paint(&painter, icon, Icon::SquaresFour, theme::icon_secondary());
-    let title_top = icon.bottom() + 16.0;
-    let title_font = theme::semibold(START_TITLE_SIZE);
-    let title = painter.text(
-        pos2(center_x, title_top),
-        Align2::CENTER_TOP,
-        "Start your idea",
-        title_font,
-        theme::text_primary(),
-    );
-    let hint = "Double-click the canvas to write a note, drag in images from your computer or start from a template.";
-    let job = egui::text::LayoutJob {
-        halign: egui::Align::Center,
-        ..egui::text::LayoutJob::simple(
-            hint.to_owned(),
-            theme::regular(theme::UI_MD),
-            theme::text_secondary(),
-            START_TEXT_WIDTH,
-        )
-    };
-    let galley = painter.layout_job(job);
-    let hint_top = title.bottom() + 12.0;
-    let hint_height = galley.size().y;
-    painter.galley(pos2(center_x, hint_top), galley, theme::text_secondary());
-    hint_top + hint_height + 16.0
-}
-
-/// "Add note", centred on `top_center`. Returns whether it was clicked.
-fn start_button(ctx: &egui::Context, top_center: egui::Pos2) -> bool {
-    let area = egui::Area::new(Id::unique("fc-start-add-note")).order(Order::Middle).pivot(Align2::CENTER_TOP);
-    let shown = area.fixed_pos(top_center).show(ctx, |ui| {
-        widgets::button(ui, ButtonKind::Primary, ButtonSize::Medium, None, START_ADD_NOTE_TEXT).clicked()
-    });
-    shown.inner
-}
-
-/// The featured templates in a row, centred on `center_x`. Returns the one clicked.
-fn canvas_tiles(
-    ctx: &egui::Context,
-    media: &mut crate::media::MediaCache,
-    featured: &[&ShelfEntry],
-    center_x: f32,
-    top: f32,
-) -> Option<TemplateRef> {
-    let area = egui::Area::new(Id::unique("fc-start-templates")).order(Order::Middle).pivot(Align2::CENTER_TOP);
-    let shown = area.fixed_pos(pos2(center_x, top)).show(ctx, |ui| {
-        let mut picked = None;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = TILE_GAP;
-            for entry in featured {
-                if card::template_tile(ui, media, Some(entry), CANVAS_TILE_SIZE, TileLook::Card).clicked() {
-                    picked = Some(entry.summary.template);
+            for entry in &featured {
+                if card::template_tile(ui, &mut app.media, Some(entry), CANVAS_TILE_SIZE, TileLook::Card).clicked() {
+                    pick = Some(StartPick::Template(entry.summary.template));
                 }
             }
         });
-        picked
+        widgets::modal_footer(ui, |ui| {
+            if widgets::button(ui, ButtonKind::Primary, ButtonSize::Medium, None, "Start empty").clicked() {
+                pick = Some(StartPick::StartEmpty);
+            }
+            if widgets::button(ui, ButtonKind::Ghost, ButtonSize::Medium, None, "See all templates").clicked() {
+                pick = Some(StartPick::Library);
+            }
+        });
     });
-    shown.inner
+    if shown.should_close() && pick.is_none() {
+        pick = Some(StartPick::StartEmpty);
+    }
+    let Some(pick) = pick else { return };
+    let board = app.current;
+    app.dashboard_ui.dismissed_starts.insert(board);
+    match pick {
+        StartPick::StartEmpty => {}
+        StartPick::Template(template) => {
+            // A template that fails says why on the status line; the board stays empty.
+            let _ = crate::templates::apply(app, template, board, true);
+        }
+        StartPick::Library => crate::templates::open_library(app),
+    }
 }
 
-/// "See all templates", centred on `top_center`. Returns whether it was clicked.
-fn library_button(ctx: &egui::Context, top_center: egui::Pos2) -> bool {
-    let area = egui::Area::new(Id::unique("fc-start-library")).order(Order::Middle).pivot(Align2::CENTER_TOP);
-    let shown = area.fixed_pos(top_center).show(ctx, |ui| {
-        widgets::button(ui, ButtonKind::Ghost, ButtonSize::Medium, None, "See all templates").clicked()
-    });
-    shown.inner
-}
+
+
+

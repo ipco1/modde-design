@@ -43,6 +43,12 @@ pub struct RulerState {
     drag: Option<GuideDrag>,
 }
 
+/// The canvas without the rulers' strips: where floating chrome (the undo pill) goes in a design space so it
+/// doesn't cover a ruler.
+pub fn inside_rulers(rect: Rect) -> Rect {
+    Rect::from_min_max(rect.min + vec2(RULER_SIZE, RULER_SIZE), rect.max)
+}
+
 /// Paints the rulers and guides of a design space and handles their drags.
 pub fn show(app: &mut FrankApp, ui: &mut egui::Ui, rect: Rect) {
     if !super::is_design_board(app) || crate::topbar::is_interface_hidden(app) {

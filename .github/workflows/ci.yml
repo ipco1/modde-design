@@ -34,6 +34,29 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
       - run: cargo build --release --workspace --locked
+      # ffmpeg, ffprobe and ffplay ship next to the app (found first by `fc_core::bundled::program`), so users
+      # don't install them. GPL builds, shipped as separate programs with their licence and source link.
+      - name: Fetch ffmpeg
+        shell: bash
+        run: |
+          mkdir -p ffmpeg-bin
+          case "$RUNNER_OS" in
+            Linux)
+              curl -fsSL -o ff.tar.xz https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz
+              tar xf ff.tar.xz
+              cp ffmpeg-master-latest-linux64-gpl/bin/ff* ffmpeg-bin/ ;;
+            Windows)
+              curl -fsSL -o ff.zip https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip
+              7z x -y ff.zip > /dev/null
+              cp ffmpeg-master-latest-win64-gpl/bin/ff*.exe ffmpeg-bin/ ;;
+            macOS)
+              for tool in ffmpeg ffprobe ffplay; do
+                curl -fsSL -o "$tool.zip" "https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/$tool.zip"
+                unzip -o -q "$tool.zip" -d ffmpeg-bin
+              done
+              chmod +x ffmpeg-bin/* ;;
+          esac
+          ls -l ffmpeg-bin
       - name: Package
         shell: bash
         run: |
@@ -41,6 +64,8 @@ jobs:
           mkdir "$dir"
           ext=""; [ "$RUNNER_OS" = Windows ] && ext=.exe
           cp target/release/frankencanvas$ext target/release/fc-mcp$ext README.md LICENSE "$dir/"
+          cp ffmpeg-bin/* "$dir/"
+          cp docs/FFMPEG-NOTICE.md "$dir/"
           if [ "$RUNNER_OS" = Windows ]; then 7z a "$dir.zip" "$dir"; else tar czf "$dir.tar.gz" "$dir"; fi
       - uses: actions/upload-artifact@v7
         with:
