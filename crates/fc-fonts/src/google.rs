@@ -29,6 +29,10 @@ const MAX_CSS_BYTES: u64 = 256 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 /// The folder inside the cache folder.
 const CACHE_FOLDER: &str = "fonts/google";
+/// Where preview files go: one tiny font per family, holding only the letters of its name.
+const PREVIEW_FOLDER: &str = "fonts/google-previews";
+/// Largest preview file read. A family name's letters take 2–10 KB; a script with big glyphs a bit more.
+const MAX_PREVIEW_BYTES: u64 = 256 * 1024;
 
 /// One downloaded (or cached) file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -106,6 +110,45 @@ pub fn download_into(cache: &Path, family: &GoogleFamily, styles: &[Style]) -> R
     Ok(found)
 }
 
+/// A small font with only the letters of the family's own name, in its regular style (or the nearest), for the
+/// font picker to write each name in its own face. Google's CSS API makes it (`&text=`): a few KB instead of the
+/// whole family. Cached like the full files.
+pub fn download_preview(family: &GoogleFamily) -> Result<Vec<u8>, DownloadError> {
+    let cache = crate::cache::cache_dir().ok_or(DownloadError::NoCache)?;
+    let path = cache.join(PREVIEW_FOLDER).join(format!("{}.ttf", folder_name(&family.family)));
+    if let Ok(bytes) = std::fs::read(&path)
+        && is_font(&bytes)
+    {
+        return Ok(bytes);
+    }
+    let style = family.nearest(Style::upright(crate::REGULAR));
+    let url = format!("{}&text={}", css_url(&family.family, &[style]), encode_text(&family.family));
+    let limits = fc_net::Limits { timeout: REQUEST_TIMEOUT, max_bytes: MAX_CSS_BYTES, max_redirects: 3 };
+    let fetched =
+        fc_net::fetch_as(&url, limits, TRUETYPE_USER_AGENT).map_err(|error| DownloadError::Network(error.to_string()))?;
+    let css = String::from_utf8(fetched.body)
+        .map_err(|_| DownloadError::Unexpected("the CSS isn't UTF-8 text".to_owned()))?;
+    let face = parse_css(&css).into_iter().next().ok_or_else(|| {
+        DownloadError::Unexpected(format!("no TrueType preview for {}", family.family))
+    })?;
+    let bytes = fetch_file_within(&face.url, MAX_PREVIEW_BYTES)?;
+    crate::cache::write_atomically(&path, &bytes).map_err(|error| DownloadError::Disk(error.to_string()))?;
+    Ok(bytes)
+}
+
+/// Text for the CSS API's `text=`: every character percent-encoded as UTF-8, except letters and digits.
+fn encode_text(text: &str) -> String {
+    let mut encoded = String::new();
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() {
+            encoded.push(char::from(byte));
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    encoded
+}
+
 /// Whether every style in `styles` (snapped to the family's) is in the cache already, so using it needs no network.
 pub fn is_cached(family: &GoogleFamily, styles: &[Style]) -> bool {
     let Some(cache) = crate::cache::cache_dir() else { return false };
@@ -174,10 +217,14 @@ fn fetch_css(family: &str, styles: &[Style]) -> Result<String, DownloadError> {
 }
 
 fn fetch_file(url: &str) -> Result<Vec<u8>, DownloadError> {
+    fetch_file_within(url, u64::try_from(MAX_FONT_FILE_BYTES).unwrap_or(u64::MAX))
+}
+
+/// A font file from [`FILE_HOST`], at most `max_bytes`.
+fn fetch_file_within(url: &str, max_bytes: u64) -> Result<Vec<u8>, DownloadError> {
     if !url.starts_with(FILE_HOST) {
         return Err(DownloadError::Unexpected(format!("a font file outside {FILE_HOST}: {url}")));
     }
-    let max_bytes = u64::try_from(MAX_FONT_FILE_BYTES).unwrap_or(u64::MAX);
     let limits = fc_net::Limits { timeout: REQUEST_TIMEOUT, max_bytes, max_redirects: 3 };
     let fetched = fc_net::fetch_as(url, limits, TRUETYPE_USER_AGENT)
         .map_err(|error| DownloadError::Network(error.to_string()))?;
@@ -268,6 +315,7 @@ mod tests {
         );
         assert_eq!(encode_family("M PLUS 1p"), "M+PLUS+1p");
         assert_eq!(encode_family("A&B=C"), "A%26B%3DC");
+        assert_eq!(encode_text("Noto Sans É"), "Noto%20Sans%20%C3%89");
     }
 
     #[test]
@@ -306,6 +354,16 @@ mod tests {
         assert_eq!(found[0].style, Style::upright(400));
         crate::cache::write_atomically(&file_path(&folder, Style::upright(700)), b"half a font").unwrap();
         assert!(read_cached(&folder, Style::upright(700)).is_none());
+    }
+
+    #[test]
+    #[ignore = "network: downloads a preview of Lora from Google Fonts"]
+    fn a_preview_holds_the_letters_of_the_family_name_in_a_few_kilobytes() {
+        let catalogue = catalogue();
+        let bytes = download_preview(catalogue.find("Lora").unwrap()).unwrap();
+        assert!(bytes.len() < 20_000, "{} bytes", bytes.len());
+        let face = ttf_parser::Face::parse(&bytes, 0).unwrap();
+        assert!(face.glyph_index('L').is_some());
     }
 
     #[test]

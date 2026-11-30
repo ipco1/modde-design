@@ -11,6 +11,7 @@
 //!   project's `assets/` as the `project_font_embed` command (`fc_core::project_info::ProjectFontEmbed`).
 //! - [`search`]: one search over the project's fonts, the installed ones and Google Fonts (the font picker and
 //!   the `font_search` tool).
+//! - [`usage`]: the families a board's text uses, and whether the project already carries them.
 //!
 //! Everything here that touches the disk or the network blocks: call it from a worker thread, never from the UI
 //! thread. The first call to [`installed::database`] scans the system's fonts (up to a second on a big machine).
@@ -21,6 +22,7 @@ pub mod google;
 pub mod installed;
 pub mod obtain;
 pub mod search;
+pub mod usage;
 
 use serde::{Deserialize, Serialize};
 

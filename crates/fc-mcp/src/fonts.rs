@@ -14,15 +14,15 @@
 
 use crate::Server;
 use fc_core::command::Command;
-use fc_core::model::ItemKind;
 use fc_core::project_info::{FontSource, ProjectCommand, ProjectFont};
 use fc_core::query::BoardView;
 use fc_core::remote::Request;
 use fc_fonts::obtain::{self, Carried};
+use fc_fonts::usage::{Wanted, want};
 use fc_fonts::{Style, catalogue, installed};
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::HashSet;
 use std::sync::{Mutex, OnceLock};
 
 /// Tools whose arguments can name a font family.
@@ -102,22 +102,6 @@ pub fn board_view(server: &mut Server, board: u64) -> Result<BoardView, String> 
     serde_json::from_value(view).map_err(|error| format!("unexpected board view: {error}"))
 }
 
-/// Families and the styles wanted of each, by lower-case name.
-type Wanted = BTreeMap<String, (String, BTreeSet<Style>)>;
-
-fn want(wanted: &mut Wanted, family: &str, style: Style) {
-    let family = family.trim();
-    if family.is_empty() || family.starts_with('$') || is_bundled(family) {
-        return;
-    }
-    let entry = wanted.entry(family.to_lowercase()).or_insert_with(|| (family.to_owned(), BTreeSet::new()));
-    entry.1.insert(style);
-}
-
-fn is_bundled(family: &str) -> bool {
-    fc_core::text_metrics::BUNDLED_FACES.iter().any(|(bundled, _, _)| bundled.eq_ignore_ascii_case(family))
-}
-
 /// The families a tool's arguments name. Read as raw JSON on purpose: the three tools nest text nodes, text styles
 /// and variables in different shapes, and only the `font_family` strings (with the `font_weight` beside them)
 /// matter here. A `"$name"` family is looked up in the project's string variables; in `variables_set`, a string
@@ -190,24 +174,12 @@ fn resolve_family(family: &str, view: &BoardView) -> Vec<String> {
 
 /// Whether `family` is bundled, a Google Fonts family or installed here.
 fn is_known_family(family: &str) -> bool {
-    is_bundled(family) || catalogue::catalogue().find(family).is_some() || installed::find(family).is_some()
+    fc_fonts::usage::is_bundled(family) || catalogue::catalogue().find(family).is_some() || installed::find(family).is_some()
 }
 
 /// Every family the board's text labels and the project's text styles use, with their styles.
 pub fn families_used(view: &BoardView) -> Wanted {
-    let mut wanted = Wanted::new();
-    for item in &view.items {
-        let ItemKind::Text { .. } = &item.kind else { continue };
-        let Some(typeface) = &item.typeface else { continue };
-        let Some(family) = &typeface.family else { continue };
-        want(&mut wanted, family, Style::new(typeface.weight, typeface.typography.is_italic));
-    }
-    for style in &view.project.text_styles {
-        if let Some(family) = &style.font_family {
-            want(&mut wanted, family, Style::upright(style.font_weight));
-        }
-    }
-    wanted
+    fc_fonts::usage::families_used(&view.items, &view.project.text_styles)
 }
 
 /// Families this process won't act on again (by lower-case name): their files couldn't be had (no network, an
@@ -223,7 +195,7 @@ fn ensure_all(server: &mut Server, board: u64, view: &BoardView, wanted: Wanted,
         let styles: Vec<Style> = styles.into_iter().collect();
         let project_font = view.project.fonts.iter().find(|font| font.family.eq_ignore_ascii_case(&family));
         if let Some(font) = project_font
-            && covers(font, &styles)
+            && fc_fonts::usage::carries(font, &styles)
         {
             register_project_faces(server, font);
             continue;
@@ -279,25 +251,6 @@ fn ensure(
     }
 }
 
-/// Whether the project font carries a face for every style in `styles`: the nearest style its source has (Google
-/// Fonts or the installed family), or, when neither is known here, any face of the same slant.
-fn covers(font: &ProjectFont, styles: &[Style]) -> bool {
-    let available: Option<Vec<Style>> = match &font.source {
-        FontSource::Library { .. } => catalogue::catalogue().find(&font.family).map(|family| family.styles.clone()),
-        FontSource::System => installed::find(&font.family).map(|family| family.styles.clone()),
-        FontSource::Uploaded { .. } => return true,
-    };
-    styles.iter().all(|wanted| {
-        let snapped = available.as_deref().and_then(|available| fc_fonts::nearest_style(available, *wanted));
-        match snapped {
-            Some(snapped) => {
-                font.faces.iter().any(|face| face.weight == snapped.weight && face.is_italic == snapped.is_italic)
-            }
-            None => font.faces.iter().any(|face| face.is_italic == wanted.is_italic),
-        }
-    })
-}
-
 /// Hands the project's copies of `font` to text measurement and the render, once per asset.
 fn register_project_faces(server: &Server, font: &ProjectFont) {
     static REGISTERED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
@@ -346,8 +299,6 @@ pub fn register_board(server: &mut Server, board: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fc_core::ids::FontId;
-    use fc_core::project_info::FontFace;
     use serde_json::json;
 
     fn view() -> BoardView {
@@ -397,22 +348,5 @@ mod tests {
         let _ = families_in_args(&deep, &view());
         let odd = json!({"font_family": 5, "font_weight": "bold", "variables": "none"});
         assert!(families_in_args(&odd, &view()).is_empty());
-    }
-
-    #[test]
-    fn a_google_font_is_covered_by_the_nearest_styles_it_carries() {
-        let font = ProjectFont {
-            id: FontId(1),
-            family: "Playfair Display".into(),
-            source: FontSource::google_fonts(),
-            weights: vec![400, 700],
-            faces: vec![
-                FontFace { weight: 400, is_italic: false, asset: "a.ttf".into() },
-                FontFace { weight: 700, is_italic: false, asset: "b.ttf".into() },
-            ],
-        };
-        assert!(covers(&font, &[Style::upright(400), Style::upright(700)]));
-        assert!(!covers(&font, &[Style::upright(600)]), "Playfair has a 600 of its own");
-        assert!(!covers(&font, &[Style::new(400, true)]));
     }
 }
