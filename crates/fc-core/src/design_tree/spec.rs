@@ -30,6 +30,13 @@ pub enum NodeType {
     Group,
     /// Any other card on the board (notes, links…), read only here.
     Other,
+    /// A main component: a frame whose instances follow it (`variant`, `property_definitions`).
+    Component,
+    /// A frame holding the variants of one component: `component` children with `variant` values.
+    ComponentSet,
+    /// A copy of a main component that follows it (`component`, `variant`, `properties`, `overrides`). No children:
+    /// they come from the main.
+    Instance,
 }
 
 /// A node by id, or by the local name (`key`) a node got earlier in the same `design_apply`: `"@sidebar"`.
@@ -283,4 +290,7 @@ pub struct NodeSpec {
     /// Child nodes, back to front (in auto layout: first to last). Frames and groups only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<NodeSpec>,
+    /// What a `component`, `component_set` or `instance` node adds.
+    #[serde(flatten)]
+    pub component: super::apply::ComponentSpec,
 }

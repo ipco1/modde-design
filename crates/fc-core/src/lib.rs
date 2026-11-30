@@ -15,6 +15,7 @@ pub mod color;
 pub mod favourites;
 pub mod formula;
 pub mod command;
+pub mod components;
 pub mod design_tree;
 pub mod export;
 pub mod gallery;

@@ -768,6 +768,11 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
             let walled = kinds::free_wall::Contents::before(doc);
             let laid_out = crate::auto_layout::Before::note(doc);
             let grouped = kinds::group::Members::before(doc);
+            // `design_apply` keeps its edits inside instances itself, and its own instance rebuilds aren't edits.
+            let component_edits = match cmd {
+                C::Design(_) => None,
+                _ => crate::components::Before::note(doc),
+            };
             let outcome = match cmd {
                 C::Design(design) => crate::design_tree::apply::apply(doc, design, &palette)?,
                 _ => apply_doc(doc, cmd, stamp)?,
@@ -785,6 +790,8 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
             if let Some(framed) = framed {
                 framed.follow(doc);
             }
+            // Instances follow their mains, keeping what the command changed in them (`components.rs`).
+            crate::design_tree::apply::sync_components(doc, &palette, component_edits);
             // Auto layout and constraints after the frames' content followed them (`auto_layout.rs`).
             laid_out.reflow(doc, frame_adoption(cmd));
             // A frame's mode reaches the items that joined it.
