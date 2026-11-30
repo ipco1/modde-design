@@ -33,6 +33,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 /// Most operations one call takes, and most nodes one call creates, so a bad call can't stall the board.
 pub const MAX_OPS: usize = 1_000;
 pub const MAX_NEW_NODES: usize = 5_000;
+/// Longest name a text layer gets from its words (characters).
+const MAX_TEXT_NAME_CHARS: usize = 60;
 /// Sizes and positions accepted (world units).
 const MAX_COORDINATE: f32 = 1_000_000.0;
 /// Size of a new shape or frame without one (world units).
@@ -344,9 +346,8 @@ impl Run<'_> {
         let id = match node {
             NodeRef::Id(id) => *id,
             NodeRef::Key(key) => {
-                let Some(name) = key.strip_prefix('@') else {
-                    return Err(format!("`{key}` is not a node; use an id or `@key` of a node made in this call"));
-                };
+                // Not a key of this call: a path of layer names (`Sidebar/Nav/Customers`, `design_tree::find`).
+                let Some(name) = key.strip_prefix('@') else { return super::find::resolve_path(self.doc, key) };
                 match self.keys.get(name) {
                     Some(id) => *id,
                     None => return Err(format!("no node `@{name}` made earlier in this call")),
@@ -470,7 +471,11 @@ impl Run<'_> {
         }
         let id = self.doc.alloc_id();
         let size = default_size(spec);
-        let mut item = Item::new(id, default_name(self.doc, &kind), kind, Transform::new(size * 0.5, size));
+        let name = match (spec.node_type, &spec.props.text) {
+            (NodeType::Text, Some(words)) if !words.trim().is_empty() => text_layer_name(words),
+            _ => default_name(self.doc, &kind),
+        };
+        let mut item = Item::new(id, name, kind, Transform::new(size * 0.5, size));
         item.style = design_style(spec.node_type, &item.style);
         if spec.node_type == NodeType::Text {
             item.typeface = Some(Typeface { weight: DEFAULT_TEXT_WEIGHT, ..Typeface::default() });
@@ -671,6 +676,12 @@ fn default_name(doc: &Document, kind: &ItemKind) -> String {
     format!("{} {count}", kind.label())
 }
 
+/// A text layer is named after its words, as in Figma: the first line, cut to [`MAX_TEXT_NAME_CHARS`].
+fn text_layer_name(words: &str) -> String {
+    let first_line = words.trim().lines().next().unwrap_or_default();
+    first_line.chars().take(MAX_TEXT_NAME_CHARS).collect()
+}
+
 fn kind_for(spec: &NodeSpec) -> Result<ItemKind> {
     let props = &spec.props;
     Ok(match spec.node_type {
@@ -775,7 +786,12 @@ fn set_content(item: &mut Item, props: &NodeProps) -> Result<()> {
     }
     if let Some(new_text) = &props.text {
         let ItemKind::Text { text, .. } = &mut item.kind else { return Err("only text nodes have `text`".into()) };
+        // A layer still named after its words follows them, as in Figma; a renamed one keeps its name.
+        let is_named_by_words = item.name == text_layer_name(&crate::richtext::plain_text(text));
         *text = crate::richtext::escape_plain(new_text);
+        if is_named_by_words && props.name.is_none() && !new_text.trim().is_empty() {
+            item.name = text_layer_name(new_text);
+        }
     }
     if let Some(name) = &props.icon {
         let ItemKind::Icon(icon) = &mut item.kind else { return Err("only icon nodes have `icon`".into()) };

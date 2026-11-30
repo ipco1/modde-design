@@ -32,7 +32,8 @@ pub enum NodeType {
     Other,
 }
 
-/// A node by id, or by the local name (`key`) a node got earlier in the same `design_apply`: `"@sidebar"`.
+/// A node by id, by the local name (`key`) a node got earlier in the same `design_apply` (`"@sidebar"`), or by a
+/// path of layer names that names exactly one node (`"Sidebar/Nav/Customers"`; `design_read` gives paths).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub enum NodeRef {

@@ -111,7 +111,7 @@ def nav_item(icon_name, label, is_active=False):
     weight = 600 if is_active else 500
     color = "$fg" if is_active else "$fg2"
     return row([icon(icon_name, color=color), text(label, 13, weight, color)],
-               name=f"Nav/{label}", key=f"nav-{label.lower().replace(' ', '-')}", width="fill",
+               name=label, key=f"nav-{label.lower().replace(' ', '-')}", width="fill",
                gap=10, padding=[7, 10], radius="$radius-control", fill="$muted" if is_active else "none")
 
 

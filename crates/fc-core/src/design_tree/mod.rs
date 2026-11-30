@@ -15,6 +15,7 @@
 
 pub mod apply;
 pub mod check;
+pub mod find;
 pub mod spec;
 pub mod text;
 #[cfg(test)]
@@ -58,6 +59,15 @@ pub struct DesignRead {
     /// Include each node's problems (as `design_check`). Default: on.
     #[serde(default)]
     pub problems: Option<bool>,
+    /// Start from the nodes at this path of layer names (inside `ids` when given): `"Sidebar/Nav/Customers"`. It
+    /// may start at any level, `*` matches inside one name (`"Row/*"`), `**` across names
+    /// (`"Rows/**/Location"`), case is ignored. Each match comes back with its full `path`, which `design_apply`
+    /// takes wherever it takes an id.
+    #[serde(default)]
+    pub path: Option<String>,
+    /// Start from the nodes with this layer name (inside `ids` when given); `*` matches inside it: `"Row/*"`.
+    #[serde(default)]
+    pub name: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -89,6 +99,9 @@ pub struct Node {
     /// The frame or group it is in; absent on the board's top level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<Id>,
+    /// The layer names from the top down (`Customers/Sidebar/Nav`), on the nodes a `path` or `name` search found.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
     /// Top-left corner relative to the parent frame's top-left corner.
     pub x: f32,
     pub y: f32,
@@ -225,16 +238,26 @@ pub fn read(doc: &Document, read: &DesignRead) -> Result<DesignTree, String> {
     for item in doc.items.iter().filter(|item| item.parent.is_none()) {
         children.entry(tree_parent(item)).or_default().push(item);
     }
-    let roots: Vec<&Item> = match &read.ids {
-        Some(ids) => {
+    let found = match (&read.path, &read.name) {
+        (Some(path), _) => Some(find::by_path(doc, path, read.ids.as_deref())),
+        (None, Some(name)) => Some(find::by_name(doc, name, read.ids.as_deref())),
+        (None, None) => None,
+    };
+    if let Some(missing) = read.ids.iter().flatten().find(|id| doc.item(**id).is_none()) {
+        return Err(format!("node {missing} does not exist on this board"));
+    }
+    let roots: Vec<&Item> = match (&found, &read.ids) {
+        (Some(found), _) => found.iter().filter_map(|id| doc.item(*id)).collect(),
+        (None, Some(ids)) => {
             let mut roots = Vec::new();
             for id in ids {
                 roots.push(doc.item(*id).ok_or_else(|| format!("node {id} does not exist on this board"))?);
             }
             roots
         }
-        None => children.get(&None).cloned().unwrap_or_default(),
+        (None, None) => children.get(&None).cloned().unwrap_or_default(),
     };
+    let found_roots: HashSet<Id> = found.iter().flatten().copied().collect();
     let wants = |field: ReadField| read.fields.contains(&field) || read.fields.contains(&ReadField::All);
     let problems = if read.problems.unwrap_or(true) { check::problems(doc, None) } else { Vec::new() };
     let mut problems_by_node: HashMap<Id, Vec<Problem>> = HashMap::new();
@@ -264,6 +287,9 @@ pub fn read(doc: &Document, read: &DesignRead) -> Result<DesignTree, String> {
             break;
         }
         let mut node = node_of(doc, item, inside.iter().map(|child| child.id).collect());
+        if found_roots.contains(&item.id) {
+            node.path = find::path_of(doc, item.id);
+        }
         if wants(ReadField::Style) {
             node.style = Some(style_of(item));
         }
@@ -290,6 +316,7 @@ fn node_of(doc: &Document, item: &Item, children: Vec<Id>) -> Node {
         name: item.name.clone(),
         node_type: node_type(&item.kind),
         parent: tree_parent(item),
+        path: None,
         x: round(corner.x),
         y: round(corner.y),
         width: round(size.x),

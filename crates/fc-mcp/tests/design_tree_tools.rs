@@ -170,3 +170,20 @@ fn arrange_align_to_an_item_with_an_inset() {
     session.ok("arrange_align", json!({ "board": board, "items": [label], "edge": "left", "to": card, "inset": 18 }));
     assert_eq!(session.item(board, label).transform.aabb().min.x, -182.0);
 }
+
+#[test]
+fn design_read_finds_nodes_by_path_and_design_apply_edits_them_by_that_path() {
+    let mut session = Session::new();
+    let space = design_space(&mut session);
+    tokens(&mut session, space);
+    session.ok("design_apply", json!({ "board": space, "ops": card_ops() }));
+    let found = session.ok("design_read", json!({ "board": space, "path": "Card/Frame 2/Customers", "depth": 0 }));
+    assert_eq!(found["nodes"].as_array().unwrap().len(), 1, "{found}");
+    let path = found["nodes"][0]["path"].as_str().unwrap().to_owned();
+    assert_eq!(path, "Card/Frame 2/Customers");
+    session.ok("design_apply", json!({ "board": space, "ops": [{ "op": "update", "node": path, "text": "Clients" }] }));
+    let by_name = session.ok("design_read", json!({ "board": space, "name": "client*", "fields": ["text"] }));
+    assert_eq!(by_name["nodes"][0]["text"]["text"], "Clients");
+    let message = session.fail("design_apply", json!({ "board": space, "ops": [{ "op": "delete", "node": "Nope" }] }));
+    assert!(message.contains("no node matches `Nope`"), "{message}");
+}
