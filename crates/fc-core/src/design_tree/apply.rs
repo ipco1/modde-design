@@ -81,7 +81,12 @@ impl DesignCommand {
                 DesignOp::Update(update) => named(&update.node),
                 DesignOp::Move(moved) => named(&moved.node),
                 DesignOp::Replace(replace) => named(&replace.node),
-                DesignOp::Insert(_) | DesignOp::Delete(_) | DesignOp::Copy(_) | DesignOp::Flip(_) => None,
+                DesignOp::Insert(_)
+                | DesignOp::Delete(_)
+                | DesignOp::Copy(_)
+                | DesignOp::Flip(_)
+                | DesignOp::Resize(_)
+                | DesignOp::Rotate(_) => None,
             })
             .collect()
     }
@@ -110,6 +115,10 @@ pub enum DesignOp {
     Replace(ReplaceOp),
     /// Mirrors nodes across the centre of their joint box (Shift+H, Shift+V).
     Flip(super::flip::FlipOp),
+    /// Maps nodes from one world box to another (a multi-selection's resize handles).
+    Resize(super::transform::ResizeOp),
+    /// Turns nodes around a point (a multi-selection's rotate handle).
+    Rotate(super::transform::RotateOp),
 }
 
 /// Adds a node and its children inside `parent` (a frame or group; leave out for the board itself).
@@ -256,6 +265,8 @@ fn describe(op: &DesignOp) -> String {
         DesignOp::Copy(copy) => format!("copy {}", node(&copy.node)),
         DesignOp::Replace(replace) => format!("replace {}", node(&replace.node)),
         DesignOp::Flip(flip) => format!("flip {} nodes", flip.nodes.len()),
+        DesignOp::Resize(resize) => format!("resize {} nodes", resize.nodes.len()),
+        DesignOp::Rotate(rotate) => format!("rotate {} nodes", rotate.nodes.len()),
     }
 }
 
@@ -341,6 +352,14 @@ impl Run<'_> {
             DesignOp::Flip(flip) => {
                 let ids = flip.nodes.iter().map(|node| self.resolve(node)).collect::<Result<Vec<Id>>>()?;
                 super::flip::flip(self.doc, &ids, flip.axis);
+            }
+            DesignOp::Resize(resize) => {
+                let ids = resize.nodes.iter().map(|node| self.resolve(node)).collect::<Result<Vec<Id>>>()?;
+                super::transform::resize(self.doc, &ids, resize.from, resize.to)?;
+            }
+            DesignOp::Rotate(rotate) => {
+                let ids = rotate.nodes.iter().map(|node| self.resolve(node)).collect::<Result<Vec<Id>>>()?;
+                super::transform::rotate(self.doc, &ids, rotate.center, rotate.angle)?;
             }
         }
         crate::variables::resolve(self.doc, self.palette);

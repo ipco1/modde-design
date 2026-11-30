@@ -72,6 +72,11 @@ pub enum Drag {
     /// pressed and `applied` the scale sent so far, relative to the size when the drag began.
     Scale { items: Vec<Id>, anchor: V2, grabbed: V2, applied: f32 },
     Rotate { id: Id, center: V2, start_angle: f32, original: f32 },
+    /// Design: a multi-selection's box resized by a handle. `sign` says which edges move per axis (-1 the left or
+    /// top, 1 the right or bottom, 0 none), `start` is the box when the drag began, `applied` the box sent so far.
+    GroupResize { items: Vec<Id>, sign: V2, grabbed: V2, start: Aabb, applied: Aabb },
+    /// Design: a multi-selection turned around its box's centre; `applied` is the angle sent so far.
+    GroupRotate { items: Vec<Id>, center: V2, start_angle: f32, applied: f32 },
     Create { id: Id, start: V2 },
     /// The Line tool: a straight line from `start` to the pointer, created as a pen path on release.
     Line { start: V2, end: V2 },
@@ -220,6 +225,9 @@ fn start_move(app: &mut FrankApp, start: V2) -> Drag {
 fn handle_drag(app: &mut FrankApp, screen: Pos2, rect: Rect) -> Option<Drag> {
     let is_near = |handle: Pos2| handle.distance(screen) <= HANDLE_RADIUS + HANDLE_GRAB_SLOP;
     if let Some(bounds) = selection_box(app) {
+        if crate::design::is_design_board(app) {
+            return group_drag(app, bounds, rect, screen);
+        }
         return scale_drag(app, bounds, rect, screen);
     }
     if crate::design::is_design_board(app) {
@@ -270,6 +278,31 @@ fn design_handle_drag(app: &mut FrankApp, screen: Pos2, rect: Rect) -> Option<Dr
     }
 }
 
+/// A design space's multi-selection handles (`design::handles::group_grab_at`): resize the box freely or rotate it.
+fn group_drag(app: &FrankApp, bounds: Aabb, rect: Rect, screen: Pos2) -> Option<Drag> {
+    let grab = crate::design::handles::group_grab_at(app, bounds, screen, rect)?;
+    let items: Vec<Id> = app
+        .sel
+        .items
+        .iter()
+        .copied()
+        .filter(|id| app.doc.item(*id).is_some_and(|item| item.parent.is_none() && !item.is_locked))
+        .collect();
+    if items.is_empty() {
+        return None;
+    }
+    let grabbed = app.canvas.cam.to_world(rect, screen);
+    let center = (bounds.min + bounds.max) * 0.5;
+    match grab {
+        crate::design::handles::Grab::Resize(sign) => {
+            Some(Drag::GroupResize { items, sign, grabbed, start: bounds, applied: bounds })
+        }
+        crate::design::handles::Grab::Rotate => {
+            Some(Drag::GroupRotate { items, center, start_angle: angle(grabbed - center), applied: 0.0 })
+        }
+    }
+}
+
 /// A grabbed corner of the multi-selection's box scales its free, unlocked items from the opposite corner. The
 /// scale is measured from the pressed point, so grabbing the handle (a few points outside the items) doesn't jump.
 fn scale_drag(app: &FrankApp, bounds: Aabb, rect: Rect, screen: Pos2) -> Option<Drag> {
@@ -307,6 +340,24 @@ pub fn update(app: &mut FrankApp, point: V2, held: Held) {
             update_resize(app, &resize, point, held);
         }
         Drag::Scale { items, anchor, grabbed, applied } => update_scale(app, items, *anchor, *grabbed, applied, point),
+        Drag::GroupResize { items, sign, grabbed, start, applied } => {
+            let box_now = resized_box(*start, *sign, point - *grabbed);
+            if box_now != *applied {
+                crate::design::keys::resize_nodes(app, items, *applied, box_now);
+                *applied = box_now;
+            }
+        }
+        Drag::GroupRotate { items, center, start_angle, applied } => {
+            let mut total = angle(point - *center) - *start_angle;
+            if is_shift {
+                let step = ROTATE_SNAP_DEGREES.to_radians();
+                total = (total / step).round() * step;
+            }
+            if total != *applied {
+                crate::design::keys::rotate_nodes(app, items, *center, total - *applied);
+                *applied = total;
+            }
+        }
         Drag::Rotate { id, center, start_angle, original } => {
             let mut rotation = *original + angle(point - *center) - *start_angle;
             if is_shift {
@@ -498,6 +549,22 @@ fn update_scale(app: &mut FrankApp, items: &[Id], anchor: V2, grabbed: V2, appli
     }
 }
 
+/// The multi-selection's box `start` with the edges `sign` names moved by `delta`, at least one unit on a side.
+fn resized_box(start: Aabb, sign: V2, delta: V2) -> Aabb {
+    let mut resized = start;
+    if sign.x < 0.0 {
+        resized.min.x = (start.min.x + delta.x).min(start.max.x - 1.0);
+    } else if sign.x > 0.0 {
+        resized.max.x = (start.max.x + delta.x).max(start.min.x + 1.0);
+    }
+    if sign.y < 0.0 {
+        resized.min.y = (start.min.y + delta.y).min(start.max.y - 1.0);
+    } else if sign.y > 0.0 {
+        resized.max.y = (start.max.y + delta.y).max(start.min.y + 1.0);
+    }
+    resized
+}
+
 /// Sizes the shape being drawn from `start` to `point`. Shift makes it square.
 fn update_create(app: &mut FrankApp, id: Id, start: V2, point: V2, is_shift: bool) {
     let mut delta = point - start;
@@ -560,6 +627,8 @@ pub fn end(app: &mut FrankApp, point: V2) {
         | Drag::Pan
         | Drag::Resize { .. }
         | Drag::Scale { .. }
+        | Drag::GroupResize { .. }
+        | Drag::GroupRotate { .. }
         | Drag::Rotate { .. }
         | Drag::PenHandle => {}
     }
@@ -641,6 +710,8 @@ pub fn paint(app: &FrankApp, painter: &Painter, rect: Rect) {
         | Drag::Marquee { .. }
         | Drag::Resize { .. }
         | Drag::Scale { .. }
+        | Drag::GroupResize { .. }
+        | Drag::GroupRotate { .. }
         | Drag::Rotate { .. }
         | Drag::Create { .. }
         | Drag::Line { .. }

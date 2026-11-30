@@ -1,5 +1,6 @@
 //! Design's layer keys, Figma's: Tab and Shift+Tab select the next and previous sibling, Shift+H and Shift+V flip
-//! the selection, Ctrl+R renames the selected layers (one, or many with a pattern).
+//! the selection, Ctrl+R renames the selected layers (one, or many with a pattern). The multi-selection's resize
+//! and rotate handles (`canvas/drag.rs`) send their `design_apply` through here too.
 //!
 //! Selecting is view state (`selection_set` over MCP); a flip and a rename are one `design_apply` each
 //! (`Command::Design`), the command agents use.
@@ -13,6 +14,7 @@ use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 use fc_core::design_tree::apply::UpdateOp;
 use fc_core::design_tree::flip::{FlipAxis, FlipOp};
 use fc_core::design_tree::spec::NodeProps;
+use fc_core::design_tree::transform::{ResizeOp, RotateOp};
 use fc_core::design_tree::{DesignApply, DesignCommand, DesignOp, NodeRef};
 use fc_core::{Command, Id};
 
@@ -88,6 +90,28 @@ pub fn flip_selection(app: &mut FrankApp, axis: FlipAxis) {
     }
     let nodes = app.sel.items.iter().map(|id| NodeRef::Id(*id)).collect();
     let op = DesignOp::Flip(FlipOp { nodes, axis });
+    let apply = DesignApply { board: app.current, ops: vec![op] };
+    canvas::emit(app, Command::Design(DesignCommand::Apply(apply)));
+}
+
+/// Maps `items` from the world box `from` to `to` (the multi-selection's resize handles), as one `design_apply`.
+pub fn resize_nodes(app: &mut FrankApp, items: &[Id], from: fc_core::Aabb, to: fc_core::Aabb) {
+    let world_box = |bounds: fc_core::Aabb| fc_core::design_tree::WorldBox {
+        x: bounds.min.x,
+        y: bounds.min.y,
+        width: bounds.max.x - bounds.min.x,
+        height: bounds.max.y - bounds.min.y,
+    };
+    let nodes = items.iter().map(|id| NodeRef::Id(*id)).collect();
+    let op = DesignOp::Resize(ResizeOp { nodes, from: world_box(from), to: world_box(to) });
+    let apply = DesignApply { board: app.current, ops: vec![op] };
+    canvas::emit(app, Command::Design(DesignCommand::Apply(apply)));
+}
+
+/// Turns `items` around `center` by `angle` radians (the multi-selection's rotate handle), as one `design_apply`.
+pub fn rotate_nodes(app: &mut FrankApp, items: &[Id], center: fc_core::V2, angle: f32) {
+    let nodes = items.iter().map(|id| NodeRef::Id(*id)).collect();
+    let op = DesignOp::Rotate(RotateOp { nodes, center, angle });
     let apply = DesignApply { board: app.current, ops: vec![op] };
     canvas::emit(app, Command::Design(DesignCommand::Apply(apply)));
 }

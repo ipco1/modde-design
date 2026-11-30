@@ -20,6 +20,7 @@ pub mod flip;
 mod layout_props;
 pub mod spec;
 pub mod text;
+pub mod transform;
 #[cfg(test)]
 mod tests;
 

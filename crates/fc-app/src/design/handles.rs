@@ -182,3 +182,14 @@ mod tests {
         assert_eq!(number(12.25), "12.3");
     }
 }
+
+/// The handle of the multi-selection's box (`bounds`) under `screen` in a design space: its corners and edges
+/// resize it freely, just outside a corner rotates it, as for one layer.
+pub fn group_grab_at(app: &FrankApp, bounds: fc_core::Aabb, screen: Pos2, rect: Rect) -> Option<Grab> {
+    if !is_design_board(app) || app.tool != Tool::Select || app.canvas.editing.is_some() {
+        return None;
+    }
+    let size = bounds.max - bounds.min;
+    let transform = Transform::new((bounds.min + bounds.max) * 0.5, size);
+    grab(&transform, &app.canvas.cam, rect, screen, true, true)
+}
