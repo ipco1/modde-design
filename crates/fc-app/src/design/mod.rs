@@ -26,6 +26,7 @@ pub mod layers;
 pub mod overlay;
 pub mod pick;
 pub mod rulers;
+pub mod styles;
 pub mod text_tool;
 pub mod tree;
 pub mod variables;

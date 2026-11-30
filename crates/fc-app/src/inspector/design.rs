@@ -11,6 +11,7 @@
 //! for position, size, rotation and opacity, `item_update` for the corner radius and font size, `item_style` for
 //! the paint and the font family and weight, `frame_update` for clipping, `arrange_align` to align a selection.
 
+mod bindings;
 mod component;
 mod layout;
 mod text;
@@ -166,6 +167,7 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
     for command in commands {
         canvas::emit(app, command);
     }
+    bindings::section_for(app, ui, &item, &palette);
     super::design_paint::item_sections(app, ui, &item);
     export_section(app, ui);
 }

@@ -179,8 +179,10 @@ fn variants_and_component_properties() {
           "component": "@button", "variant": { "type": "secondary" },
           "properties": { "label": "Save", "has_icon": false } }}
     ]);
-    let error = apply_ops(&mut ws.clone(), board, ops.clone()).unwrap_err();
-    assert!(error.contains("not a main component"), "a set is not a main: {error}");
+    let mut from_the_set = ws.clone();
+    let outcome = apply_ops(&mut from_the_set, board, ops.clone()).unwrap();
+    let main = tree(&from_the_set, board).nodes.iter().find(|node| node.id == outcome.names["save"]).unwrap().clone();
+    assert!(main.component.unwrap().main.is_some(), "an instance of a set shows one of its variants");
     let tree_before = {
         let first = json!([ops[0].clone()]);
         apply_ops(&mut ws, board, first).unwrap();

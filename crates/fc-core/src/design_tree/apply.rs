@@ -592,9 +592,8 @@ impl Run<'_> {
                 if variants.iter().any(|variant| !self.doc.item(*variant).is_some_and(crate::components::is_main)) {
                     return Err("a component_set holds only `component` children".into());
                 }
-                self.make_set(id, &spec.component.property_definitions)?;
-                let definitions = &spec.component.property_definitions;
-                components::check_definitions(self.doc, &tree, &variants, definitions)?;
+                let definitions = self.make_set(id, &spec.component.property_definitions)?;
+                components::check_definitions(self.doc, &tree, &variants, &definitions)?;
             }
             _ => {}
         }
