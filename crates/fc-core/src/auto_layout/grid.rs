@@ -202,9 +202,10 @@ fn mark(taken: &mut Vec<Vec<bool>>, area: Area, column_count: usize) {
     while taken.len() < needed {
         taken.push(vec![false; column_count]);
     }
-    for row in area.row..needed {
-        for column in area.column..(area.column + area.columns).min(column_count) {
-            taken[row][column] = true;
+    let columns = area.column..(area.column + area.columns).min(column_count);
+    for cells in taken.iter_mut().take(needed).skip(area.row) {
+        for cell in cells.iter_mut().take(columns.end).skip(columns.start) {
+            *cell = true;
         }
     }
 }

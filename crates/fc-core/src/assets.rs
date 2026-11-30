@@ -401,6 +401,29 @@ pub fn is_asset_id(id: &str) -> bool {
     !id.is_empty() && !id.starts_with('.') && id.chars().all(is_file_name_char)
 }
 
+/// Writes a code export's hand-off folder (`export::code::CodeExport::files`): its pages, stylesheet and fonts, and
+/// copies of the assets it shows from `assets_dir`. Creates `folder` and overwrites the files it names.
+pub fn write_hand_off(
+    folder: &Path,
+    files: &[crate::export::code::CodeFile<'_>],
+    assets_dir: &Path,
+) -> Result<(), String> {
+    use crate::export::code::CodeFileBody;
+    for file in files {
+        let path = folder.join(&file.path);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|error| format!("can't create {}: {error}", parent.display()))?;
+        }
+        let written = match &file.body {
+            CodeFileBody::Text(text) => std::fs::write(&path, text),
+            CodeFileBody::Font(bytes) => std::fs::write(&path, bytes),
+            CodeFileBody::Asset(asset) => std::fs::copy(asset_path(assets_dir, asset), &path).map(|_| ()),
+        };
+        written.map_err(|error| format!("can't write {}: {error}", path.display()))?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -632,27 +655,4 @@ mod tests {
         assert_eq!(human_size(20 * 1024 * 1024), "20 MB");
         assert_eq!(human_size(MAX_FILE_BYTES), "5 GB");
     }
-}
-
-/// Writes a code export's hand-off folder (`export::code::CodeExport::files`): its pages, stylesheet and fonts, and
-/// copies of the assets it shows from `assets_dir`. Creates `folder` and overwrites the files it names.
-pub fn write_hand_off(
-    folder: &Path,
-    files: &[crate::export::code::CodeFile<'_>],
-    assets_dir: &Path,
-) -> Result<(), String> {
-    use crate::export::code::CodeFileBody;
-    for file in files {
-        let path = folder.join(&file.path);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|error| format!("can't create {}: {error}", parent.display()))?;
-        }
-        let written = match &file.body {
-            CodeFileBody::Text(text) => std::fs::write(&path, text),
-            CodeFileBody::Font(bytes) => std::fs::write(&path, bytes),
-            CodeFileBody::Asset(asset) => std::fs::copy(asset_path(assets_dir, asset), &path).map(|_| ()),
-        };
-        written.map_err(|error| format!("can't write {}: {error}", path.display()))?;
-    }
-    Ok(())
 }
