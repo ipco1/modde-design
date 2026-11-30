@@ -1123,6 +1123,7 @@ dependencies = [
  "eframe",
  "emojis",
  "fc-core",
+ "fc-fonts",
  "fc-net",
  "image",
  "libc",
@@ -1170,6 +1171,7 @@ name = "fc-mcp"
 version = "0.1.2"
 dependencies = [
  "fc-core",
+ "fc-fonts",
  "fc-net",
  "fontdb",
  "image",
