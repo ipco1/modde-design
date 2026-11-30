@@ -629,6 +629,8 @@ impl Run<'_> {
         set_typography(item, props, palette)?;
         set_style(item, props, palette)?;
         set_layout(item, props, palette)?;
+        super::layout_props::set_grid(item, props, palette)?;
+        super::layout_props::set_guides(item, props)?;
         let child_layout = set_size(item, props, is_new, parent_has_layout, parent_box, origin)?;
         let before = item.transform.pos;
         set_position(item, props, origin)?;
@@ -638,6 +640,12 @@ impl Run<'_> {
             && let Some(update) = child_layout
         {
             self.set_child_layout(frame, id, update);
+        }
+        if super::layout_props::has_child_props(props) {
+            let Some(frame) = parent_frame else { return Err("grid cells and constraints need a parent frame".into()) };
+            if let Some(ItemKind::Frame(data)) = self.doc.item_mut(frame).map(|item| &mut item.kind) {
+                super::layout_props::set_child(data.children.entry(id).or_default(), props);
+            }
         }
         if delta != V2::ZERO {
             // Everything inside the node moves with it.
@@ -964,6 +972,7 @@ fn set_layout(item: &mut Item, props: &NodeProps, palette: &Palette) -> Result<(
             LayoutMode::Horizontal | LayoutMode::None => Direction::Horizontal,
             LayoutMode::Vertical => Direction::Vertical,
             LayoutMode::Wrap => Direction::Wrap,
+            LayoutMode::Grid => Direction::Grid,
         };
     }
     if let Some(gap) = &props.gap {

@@ -54,11 +54,21 @@ pub struct Frame {
     /// parent's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub variable_mode: Option<String>,
+    /// Layout guides drawn over the frame (columns, rows, grid; `layout_guides.rs`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub guides: Vec<crate::layout_guides::LayoutGuide>,
 }
 
 impl Default for Frame {
     fn default() -> Self {
-        Frame { clips_content: true, layout: None, children: BTreeMap::new(), radius: 0.0, variable_mode: None }
+        Frame {
+            clips_content: true,
+            layout: None,
+            children: BTreeMap::new(),
+            radius: 0.0,
+            variable_mode: None,
+            guides: Vec::new(),
+        }
     }
 }
 

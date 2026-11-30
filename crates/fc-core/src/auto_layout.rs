@@ -4,6 +4,7 @@
 //!   rows, with a gap, padding, a 3 × 3 alignment and packed or space-between distribution. The frame can hug its
 //!   children or keep its size; each child can be fixed, hug or fill the frame, with a minimum and maximum, or be
 //!   left out of the flow (absolute). Children flow in layer order: the bottom layer comes first, as in Figma.
+//! - **Grid** (`Direction::Grid`, [`grid`]) places them in columns and rows with spans, as Figma's grid auto layout.
 //! - **Constraints** ([`Constraints`]) say how a child of a frame *without* auto layout follows the frame when the
 //!   frame is resized: pinned to the left, the right, both, the centre, or scaled (and the same vertically).
 //!
@@ -21,6 +22,7 @@
 
 mod arrange;
 mod command;
+pub mod grid;
 mod reflow;
 #[cfg(test)]
 mod tests;
@@ -56,6 +58,8 @@ pub enum Direction {
     Vertical,
     /// Left to right in rows that wrap at the frame's width.
     Wrap,
+    /// In columns and rows (`AutoLayout::columns`, `rows`); `gap` between columns, `line_gap` between rows.
+    Grid,
 }
 
 /// Where children sit on one axis of the alignment box.
@@ -148,6 +152,12 @@ pub struct AutoLayout {
     pub width: FrameSizing,
     #[serde(default)]
     pub height: FrameSizing,
+    /// The columns of a grid (`Direction::Grid`); none is one `1fr` column.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub columns: Vec<grid::Track>,
+    /// The rows of a grid; rows past these (and all of them when none are given) hug their content.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rows: Vec<grid::Track>,
 }
 
 impl Default for AutoLayout {
@@ -162,6 +172,8 @@ impl Default for AutoLayout {
             distribution: Distribution::Packed,
             width: FrameSizing::Hug,
             height: FrameSizing::Hug,
+            columns: Vec::new(),
+            rows: Vec::new(),
         }
     }
 }
@@ -211,6 +223,9 @@ pub struct ChildLayout {
     pub is_absolute: bool,
     #[serde(default, skip_serializing_if = "is_default")]
     pub constraints: Constraints,
+    /// Its cell in a grid frame: column, row, spans and alignment in the cell. `None`: the next free cell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid: Option<grid::GridCell>,
 }
 
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {

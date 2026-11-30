@@ -16,6 +16,7 @@
 pub mod apply;
 pub mod check;
 pub mod find;
+mod layout_props;
 pub mod spec;
 pub mod text;
 #[cfg(test)]
@@ -118,6 +119,12 @@ pub struct Node {
     pub style: Option<NodeStyle>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layout: Option<NodeLayout>,
+    /// Its cell in a grid parent (with `fields: ["layout"]`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cell: Option<crate::auto_layout::grid::GridCell>,
+    /// How it follows its frame when resized, when not the default (with `fields: ["layout"]`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub constraints: Option<crate::auto_layout::Constraints>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<NodeText>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -166,6 +173,16 @@ pub struct NodeLayout {
     pub clip: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
+    /// A grid's columns and rows: `"1fr"`, `"hug"` or a size.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub columns: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rows: Vec<String>,
+    /// Space between grid rows or wrapped lines, when it differs from `gap`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row_gap: Option<f32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub guides: Vec<crate::layout_guides::LayoutGuide>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -295,6 +312,10 @@ pub fn read(doc: &Document, read: &DesignRead) -> Result<DesignTree, String> {
         }
         if wants(ReadField::Layout) {
             node.layout = layout_of(item);
+            let settings = child_settings(doc, item);
+            node.cell = settings.and_then(|settings| settings.grid);
+            let constraints = settings.map(|settings| settings.constraints);
+            node.constraints = constraints.filter(|constraints| *constraints != Default::default());
         }
         if wants(ReadField::Text) {
             node.text = text_of(item);
@@ -326,6 +347,8 @@ fn node_of(doc: &Document, item: &Item, children: Vec<Id>) -> Node {
         hidden: item.is_hidden,
         style: None,
         layout: None,
+        cell: None,
+        constraints: None,
         text: None,
         tokens: None,
         problems: Vec::new(),
@@ -424,6 +447,7 @@ fn layout_of(item: &Item) -> Option<NodeLayout> {
         (Some(_), Direction::Horizontal) => "horizontal",
         (Some(_), Direction::Vertical) => "vertical",
         (Some(_), Direction::Wrap) => "wrap",
+        (Some(_), Direction::Grid) => "grid",
     };
     let padding = layout.padding;
     Some(NodeLayout {
@@ -434,7 +458,27 @@ fn layout_of(item: &Item) -> Option<NodeLayout> {
         justify: justify.into(),
         clip: data.clips_content,
         mode: data.variable_mode.clone(),
+        columns: layout.columns.iter().map(track_name).collect(),
+        rows: layout.rows.iter().map(track_name).collect(),
+        row_gap: (layout.line_gap != layout.gap).then_some(layout.line_gap),
+        guides: data.guides.clone(),
     })
+}
+
+/// The item's settings in its parent frame, if it has any.
+fn child_settings(doc: &Document, item: &Item) -> Option<crate::auto_layout::ChildLayout> {
+    match &doc.item(item.frame?)?.kind {
+        ItemKind::Frame(data) => data.children.get(&item.id).copied(),
+        _ => None,
+    }
+}
+
+fn track_name(track: &crate::auto_layout::grid::Track) -> String {
+    match track {
+        crate::auto_layout::grid::Track::Fixed(size) => format!("{size}"),
+        crate::auto_layout::grid::Track::Fraction(share) => format!("{share}fr"),
+        crate::auto_layout::grid::Track::Hug => "hug".into(),
+    }
 }
 
 fn text_of(item: &Item) -> Option<NodeText> {

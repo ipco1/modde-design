@@ -25,6 +25,7 @@ pub mod journal;
 pub mod kinds;
 pub mod labels;
 pub mod layers;
+pub mod layout_guides;
 pub mod link;
 pub mod math;
 mod migrate;

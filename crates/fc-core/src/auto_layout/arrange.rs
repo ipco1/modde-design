@@ -23,6 +23,9 @@ pub struct Arranged {
 /// Lays out `children` (in flow order) in a frame of `frame_size` with `layout`. Pure: the same input gives the
 /// same output on every machine.
 pub fn arrange(frame_size: V2, layout: &AutoLayout, children: &[FlowChild]) -> Arranged {
+    if layout.direction == Direction::Grid {
+        return super::grid::arrange(frame_size, layout, children);
+    }
     let is_horizontal = layout.direction != Direction::Vertical;
     let flow: Vec<usize> = (0..children.len()).filter(|index| !children[*index].layout.is_absolute).collect();
     let frame_size = hug_size(frame_size, layout, children, &flow);
