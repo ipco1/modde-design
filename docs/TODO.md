@@ -1110,6 +1110,17 @@ binary can run in the cloud later.
   - [x] Motion interface in Pencil: icons (02 L-O), `07 · Componentes Motion`, `07b · Barras y paneles Motion`,
     screens `40/41 · Motion` (M-01 to M-09), send to Draft (D-14 to D-16, G-14, M-07); HD in `Pantallas HD/Motion`
   - [x] Re-export every HD folder with the current accent and the Motion changes (local only, 278 + 18 PNG)
+- [ ] Short context menus and floating bars (owner 2026-11-30; design done in Pencil `07c`, rules in
+  `docs/design/menus-and-bars.md`)
+  - [ ] Draft canvas menu: regroup `canvas/menu.rs` `ADD_SECTIONS` + `cards::ADD_ENTRIES` into one "Add ›"
+    submenu; move the `view_menu.rs` toggles into View ›, Board background ›, Present ›; drop Preferences
+  - [ ] Draft card menu: fold order, arrange, connect, convert, select into submenus; each kind's `menu_section`
+    becomes a submenu named after the kind (Image ›, Video ›, Link ›, Board ›)
+  - [ ] Floating bar on selection (note, text, image, shape, line, video, board, several) reusing
+    `canvas/format_bar.rs` parts; button states on/mixed; hide while dragging; flip below when no room
+  - [ ] Design layer and canvas menus (Figma order), Design text and frame bars
+  - [ ] Motion layer, keyframe and composition menus (with Motion)
+  - [ ] Bar dark in both themes or theme-following: owner decision (`menus-and-bars.md`)
 
 ## Done before the draft
 
