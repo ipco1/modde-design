@@ -15,6 +15,14 @@
 //! the SVG export and `design_check` read plain values and need no lookup, and switching a frame to dark is one
 //! command. A binding to a variable that was removed keeps the last value it had.
 //!
+//! - **Collections** group variables with their own modes (Figma's collections): `Primitives` with one mode,
+//!   `Semantic` with `light` and `dark`. Variables without a collection are in the project's default one, whose modes
+//!   are the project's. A frame's or board's mode applies to every collection that has a mode of that name; a
+//!   collection without it uses its first mode (its default), so modes inherit per collection.
+//! - An **alias** is a value `"$other"`: the variable takes the other's value, in the other's collection's mode.
+//! - **Text styles** (`text_styles.rs`) are named font settings a text binds as `text_style`; editing the style
+//!   reaches every text that uses it.
+//!
 //! [`VariablesCommand`] is wrapped by `Command::Variables`: `variables_set` (add, change, remove variables and the
 //! mode list) and `variables_mode_set` (the mode of a board or a frame). `variables_read` (fc-mcp) reads them.
 
@@ -25,7 +33,12 @@ use crate::model::{Document, Id, ItemKind, Rgba};
 use crate::workspace::{BoardId, Workspace};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+mod text_styles;
+#[cfg(test)]
+mod system_tests;
+pub use text_styles::{TextStyle, TextStyleSpec};
 
 /// The modes a project has before anyone sets them.
 pub const DEFAULT_MODES: [&str; 2] = ["light", "dark"];
@@ -36,13 +49,27 @@ pub const MAX_MODES: usize = 16;
 pub const MAX_NAME_CHARS: usize = 64;
 /// Most characters of a string variable's value.
 pub const MAX_STRING_CHARS: usize = 1_000;
+/// Most collections a project holds.
+pub const MAX_COLLECTIONS: usize = 64;
+/// Longest chain of aliases followed; a longer one (or a loop) is refused when set.
+pub const MAX_ALIAS_DEPTH: usize = 16;
 
-/// One value of a variable: a number, or text (a colour is text in `#RRGGBB` or `#RRGGBBAA`).
+/// One value of a variable: a number, a yes/no, or text (a colour is text in `#RRGGBB` or `#RRGGBBAA`; `"$other"`
+/// is an alias of another variable).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub enum VariableValue {
     Number(f32),
     Text(String),
+    Bool(bool),
+}
+
+/// The variable an alias value points at (`"$brand"` → `brand`).
+pub fn alias_of(value: &VariableValue) -> Option<&str> {
+    match value {
+        VariableValue::Text(text) => text.trim().strip_prefix('$').filter(|name| !name.is_empty()),
+        VariableValue::Number(_) | VariableValue::Bool(_) => None,
+    }
 }
 
 /// What a variable holds.
@@ -53,6 +80,8 @@ pub enum VariableKind {
     Color,
     Number,
     String,
+    /// Yes or no; binds a node's visibility.
+    Boolean,
 }
 
 /// A project variable: a name and one value per mode.
@@ -62,6 +91,16 @@ pub struct Variable {
     pub kind: VariableKind,
     /// The value in each mode, by mode name. A mode without a value uses the first mode's.
     pub values: BTreeMap<String, VariableValue>,
+    /// The collection it is in; `None`: the project's default collection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collection: Option<String>,
+}
+
+/// A collection of variables with its own modes (the first is its default).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct VariableCollection {
+    pub name: String,
+    pub modes: Vec<String>,
 }
 
 impl Variable {
@@ -93,6 +132,15 @@ pub struct TokenBindings {
     /// A frame's auto layout padding, every side.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub padding: Option<String>,
+    /// Shown or hidden, from a boolean variable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visible: Option<String>,
+    /// A text's font family, from a string variable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_family: Option<String>,
+    /// A text's text style (`text_styles.rs`), by name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_style: Option<String>,
 }
 
 impl TokenBindings {
@@ -101,11 +149,16 @@ impl TokenBindings {
     }
 }
 
-/// The variables a board's items resolve against: its project's variables and modes, and the board's mode.
+/// The variables a board's items resolve against: its project's variables, collections, modes and text styles,
+/// and the board's mode.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Palette {
     pub variables: HashMap<String, Variable>,
+    /// The default collection's modes.
     pub modes: Vec<String>,
+    /// The other collections' modes, by collection name.
+    pub collections: HashMap<String, Vec<String>>,
+    pub text_styles: HashMap<String, TextStyle>,
     pub board_mode: Option<String>,
 }
 
@@ -114,19 +167,59 @@ impl Palette {
     pub fn of(ws: &Workspace, board: BoardId) -> Palette {
         let info = ws.project_info(board);
         let variables = info.variables.iter().map(|variable| (variable.name.clone(), variable.clone())).collect();
+        let collections =
+            info.variable_collections.iter().map(|collection| (collection.name.clone(), collection.modes.clone())).collect();
+        let text_styles = info.text_styles.iter().map(|style| (style.name.clone(), style.clone())).collect();
         let board_mode = ws.board(board).and_then(|board| board.settings.variable_mode.clone());
-        Palette { variables, modes: modes_of(&info.variable_modes), board_mode }
+        Palette { variables, modes: modes_of(&info.variable_modes), collections, text_styles, board_mode }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.variables.is_empty()
+        self.variables.is_empty() && self.text_styles.is_empty()
+    }
+
+    /// Every mode of every collection, the default collection's first, each once.
+    pub fn all_modes(&self) -> Vec<String> {
+        let mut modes = self.modes.clone();
+        let mut others: Vec<&String> = self.collections.values().flatten().collect();
+        others.sort();
+        for mode in others {
+            if !modes.contains(mode) {
+                modes.push(mode.clone());
+            }
+        }
+        modes
+    }
+
+    /// The modes of the collection `variable` is in.
+    pub fn modes_of(&self, variable: &Variable) -> &[String] {
+        match &variable.collection {
+            Some(collection) => self.collections.get(collection).map_or(&self.modes, |modes| modes),
+            None => &self.modes,
+        }
+    }
+
+    /// The value of variable `name` for something whose modes, nearest first, are `chain`: in its collection's first
+    /// mode found in `chain` (else the collection's default), following aliases.
+    pub fn value(&self, name: &str, chain: &[&str]) -> Option<&VariableValue> {
+        let mut current = self.variables.get(name.trim().trim_start_matches('$'))?;
+        for _ in 0..MAX_ALIAS_DEPTH {
+            let modes = self.modes_of(current);
+            let mode = chain.iter().find(|mode| modes.iter().any(|known| known == *mode)).copied();
+            let mode = mode.or_else(|| modes.first().map(String::as_str)).unwrap_or_default();
+            let value = current.value_in(mode, modes)?;
+            match alias_of(value) {
+                Some(target) => current = self.variables.get(target)?,
+                None => return Some(value),
+            }
+        }
+        None
     }
 
     /// The colour of variable `name` in `mode` (the app's pickers and swatches). `None` for an unknown name or a
     /// variable that isn't a colour.
     pub fn color(&self, name: &str, mode: &str) -> Option<Rgba> {
-        let variable = self.variables.get(name.trim_start_matches('$'))?;
-        color_of(variable.value_in(mode, &self.modes)?)
+        color_of(self.value(name, &[mode])?)
     }
 
     /// The variable named `name` (with or without the `$`), or an error that lists close names.
@@ -157,7 +250,7 @@ pub fn modes_of(stored: &[String]) -> Vec<String> {
 pub fn color_of(value: &VariableValue) -> Option<Rgba> {
     match value {
         VariableValue::Text(text) => Color16::from_hex(text).map(Rgba::from),
-        VariableValue::Number(_) => None,
+        VariableValue::Number(_) | VariableValue::Bool(_) => None,
     }
 }
 
@@ -166,7 +259,30 @@ pub fn number_of(value: &VariableValue) -> Option<f32> {
     match value {
         VariableValue::Number(number) => Some(*number),
         VariableValue::Text(text) => text.trim().parse().ok(),
+        VariableValue::Bool(_) => None,
     }
+}
+
+/// A yes/no value.
+pub fn bool_of(value: &VariableValue) -> Option<bool> {
+    match value {
+        VariableValue::Bool(is_on) => Some(*is_on),
+        VariableValue::Text(_) | VariableValue::Number(_) => None,
+    }
+}
+
+/// The modes something inside `item` (itself included) sees, nearest first: the frames' around it, then the board's.
+pub fn mode_chain(doc: &Document, palette: &Palette, item: Id) -> Vec<String> {
+    let parents = frame::parents(doc);
+    let frame_mode = |id: Id| match doc.item(id).map(|item| &item.kind) {
+        Some(ItemKind::Frame(data)) => data.variable_mode.clone(),
+        _ => None,
+    };
+    std::iter::once(item)
+        .chain(frame::ancestors(&parents, item))
+        .filter_map(frame_mode)
+        .chain(palette.board_mode.clone())
+        .collect()
 }
 
 /// The mode `item` uses: its own frame's, the nearest frame around it that sets one, the board's, or the first.
@@ -184,8 +300,8 @@ pub fn mode_of(doc: &Document, palette: &Palette, item: Id) -> String {
         .unwrap_or_default()
 }
 
-/// Writes every bound value into its item for the mode the item uses (see the module doc). One pass over the items
-/// with bindings; nothing when the project has no variables.
+/// Writes every bound value into its item for the modes the item sees (see the module doc). One pass over the items
+/// with bindings; nothing when the project has no variables or text styles.
 pub fn resolve(doc: &mut Document, palette: &Palette) {
     if palette.is_empty() || !doc.items.iter().any(|item| item.tokens.is_some()) {
         return;
@@ -199,17 +315,16 @@ pub fn resolve(doc: &mut Document, palette: &Palette) {
             _ => None,
         })
         .collect();
-    let first_mode = palette.modes.first().cloned().unwrap_or_default();
-    let default_mode = palette.board_mode.clone().unwrap_or(first_mode);
     for item in doc.items.iter_mut() {
         let Some(tokens) = item.tokens.clone() else { continue };
-        let own = frame_modes.get(&item.id);
-        let inherited = frame::ancestors(&parents, item.id).find_map(|frame| frame_modes.get(&frame));
-        let mode = own.or(inherited).unwrap_or(&default_mode);
-        let value = |name: &Option<String>| -> Option<&VariableValue> {
-            let variable = palette.variables.get(name.as_deref()?)?;
-            variable.value_in(mode, &palette.modes)
-        };
+        let mut chain: Vec<&str> = std::iter::once(item.id)
+            .chain(frame::ancestors(&parents, item.id))
+            .filter_map(|frame| frame_modes.get(&frame).map(String::as_str))
+            .collect();
+        if let Some(mode) = &palette.board_mode {
+            chain.push(mode);
+        }
+        let value = |name: &Option<String>| -> Option<&VariableValue> { palette.value(name.as_deref()?, &chain) };
         if let Some(color) = value(&tokens.fill).and_then(color_of) {
             item.style.fill = color;
         }
@@ -224,6 +339,18 @@ pub fn resolve(doc: &mut Document, palette: &Palette) {
         }
         if let Some(width) = value(&tokens.stroke_width).and_then(number_of) {
             item.style.stroke_width = width.max(0.0);
+        }
+        if let Some(is_visible) = value(&tokens.visible).and_then(bool_of) {
+            item.is_hidden = !is_visible;
+        }
+        let style = tokens.text_style.as_ref().and_then(|name| palette.text_styles.get(name));
+        if let Some(style) = style {
+            style.apply_to(item);
+        }
+        if let (Some(VariableValue::Text(family)), Some(typeface)) =
+            (value(&tokens.font_family), item.typeface.as_mut().filter(|_| matches!(item.kind, ItemKind::Text { .. })))
+        {
+            typeface.family = Some(family.clone());
         }
         let radius = value(&tokens.radius).and_then(number_of).map(|radius| radius.max(0.0));
         let font_size = value(&tokens.font_size).and_then(number_of);
@@ -266,7 +393,7 @@ impl VariablesCommand {
 }
 
 /// One variable to add or change.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct VariableSpec {
     /// Letters, digits, `-`, `_`, `.` and `/`, without the `$`: `surface`, `fg-2`, `space/md`.
     pub name: String,
@@ -276,14 +403,38 @@ pub struct VariableSpec {
     /// One value per mode: `{"light": "#FFFFFF", "dark": "#18181B"}`. Wins over `value` for the modes it names.
     #[serde(default)]
     pub values: BTreeMap<String, VariableValue>,
-    /// Default: `color` when every value is a hex colour, `number` when every value is a number, else `string`.
+    /// Default: `color` when every value is a hex colour, `number` when every value is a number, `boolean` when
+    /// every value is `true`/`false`, the target's kind for aliases (`"$other"`), else `string`.
     #[serde(default)]
     pub kind: Option<VariableKind>,
+    /// The collection it goes in (made in `collections`, or already in the project). Default: the project's default
+    /// collection. Its `values` are keyed by that collection's modes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collection: Option<String>,
 }
 
-/// Adds, changes or removes project variables (Design: Variables window, kit G-11). Pass any board of the project.
-/// Items bound to a variable (`"$name"` in `design_apply`) take the new value at once.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+/// A collection to add, or whose modes or name change.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct CollectionSpec {
+    pub name: String,
+    /// Its modes, in order; the first is its default. Default for a new collection: `["value"]`.
+    #[serde(default)]
+    pub modes: Option<Vec<String>>,
+}
+
+/// A mode's new name, in a collection (`None`: the default collection). Values, frames and boards follow it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ModeRename {
+    #[serde(default)]
+    pub collection: Option<String>,
+    pub from: String,
+    pub to: String,
+}
+
+/// Adds, changes or removes project variables, collections, modes and text styles (Design: Variables window, kit
+/// G-11; text styles in the Assets tab). Pass any board of the project. Items bound to a variable (`"$name"` in
+/// `design_apply`) or a text style take the new value at once.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct VariablesSet {
     pub board: BoardId,
     /// Variables to add, or to change (by name).
@@ -298,10 +449,22 @@ pub struct VariablesSet {
     /// The project's modes, in order (the first is the default). Default: `["light", "dark"]`.
     #[serde(default)]
     pub modes: Option<Vec<String>>,
+    /// Collections to add or change, applied first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub collections: Vec<CollectionSpec>,
+    /// Modes to rename, applied after `collections` and before `variables`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mode_renames: Vec<ModeRename>,
+    /// Text styles to add, or to change (by name; only the fields given).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub text_styles: Vec<TextStyleSpec>,
+    /// Names of text styles to remove. Texts using one keep their look.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub remove_text_styles: Vec<String>,
 }
 
 /// A variable's new name.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct VariableRename {
     pub from: String,
     pub to: String,
@@ -346,16 +509,55 @@ fn set_variables(ws: &mut Workspace, set: &VariablesSet) -> Result<(), CommandEr
         return Err(CommandError(format!("board {} does not exist", set.board)));
     }
     let modes = match &set.modes {
-        Some(modes) if modes.is_empty() || modes.len() > MAX_MODES => {
-            return Err(CommandError(format!("a project has 1–{MAX_MODES} modes")));
-        }
-        Some(modes) => Some(modes.iter().map(|mode| check_name(mode, "mode")).collect::<Result<Vec<_>, _>>()?),
+        Some(modes) => Some(check_modes(modes)?),
         None => None,
     };
     let info = ws.project_info_mut(set.board).expect("the board exists");
-    let stored_modes = modes.unwrap_or_else(|| info.variable_modes.clone());
-    let modes = modes_of(&stored_modes);
+    let mut stored_modes = modes.unwrap_or_else(|| info.variable_modes.clone());
+    let mut collections = info.variable_collections.clone();
+    for spec in &set.collections {
+        let name = check_name(&spec.name, "collection")?;
+        let modes = spec.modes.as_ref().map(|modes| check_modes(modes)).transpose()?;
+        match collections.iter_mut().find(|known| known.name == name) {
+            Some(known) => known.modes = modes.unwrap_or_else(|| known.modes.clone()),
+            None => collections.push(VariableCollection { name, modes: modes.unwrap_or_else(|| vec!["value".into()]) }),
+        }
+    }
+    if collections.len() > MAX_COLLECTIONS {
+        return Err(CommandError(format!("a project holds at most {MAX_COLLECTIONS} collections")));
+    }
     let mut variables = info.variables.clone();
+    let mut mode_renames: Vec<(String, String)> = Vec::new();
+    for rename in &set.mode_renames {
+        let from = rename.from.trim().to_owned();
+        let to = check_name(&rename.to, "mode")?;
+        let modes = match &rename.collection {
+            None => {
+                if stored_modes.is_empty() {
+                    stored_modes = modes_of(&stored_modes);
+                }
+                &mut stored_modes
+            }
+            Some(collection) => match collections.iter_mut().find(|known| known.name == *collection) {
+                Some(known) => &mut known.modes,
+                None => return Err(CommandError(format!("no collection `{collection}`"))),
+            },
+        };
+        if modes.contains(&to) {
+            return Err(CommandError(format!("a mode `{to}` exists already")));
+        }
+        let Some(slot) = modes.iter_mut().find(|mode| **mode == from) else {
+            return Err(CommandError(format!("no mode `{from}` to rename; the modes are {}", modes.join(", "))));
+        };
+        *slot = to.clone();
+        for variable in variables.iter_mut().filter(|variable| variable.collection == rename.collection) {
+            if let Some(value) = variable.values.remove(&from) {
+                variable.values.insert(to.clone(), value);
+            }
+        }
+        mode_renames.push((from, to));
+    }
+    let default_modes = modes_of(&stored_modes);
     let mut renames: Vec<(String, String)> = Vec::new();
     for rename in &set.rename {
         let from = rename.from.trim().trim_start_matches('$').to_owned();
@@ -369,15 +571,37 @@ fn set_variables(ws: &mut Workspace, set: &VariablesSet) -> Result<(), CommandEr
         variable.name = to.clone();
         renames.push((from, to));
     }
+    for variable in variables.iter_mut() {
+        for value in variable.values.values_mut() {
+            if let Some((_, to)) = alias_of(value).and_then(|target| renames.iter().find(|(from, _)| from == target)) {
+                *value = VariableValue::Text(format!("${to}"));
+            }
+        }
+    }
     for name in &set.remove {
         let name = name.trim().trim_start_matches('$');
         variables.retain(|variable| variable.name != name);
     }
     for spec in &set.variables {
-        let variable = variable_from(spec, &modes)?;
+        let name = spec.name.trim().trim_start_matches('$');
+        let existing = variables.iter().find(|variable| variable.name == name).and_then(|variable| variable.collection.clone());
+        let collection = spec.collection.clone().or(existing);
+        let collection_modes = match &collection {
+            None => default_modes.clone(),
+            Some(collection) => match collections.iter().find(|known| known.name == *collection) {
+                Some(known) => known.modes.clone(),
+                None => {
+                    return Err(CommandError(format!(
+                        "no collection `{collection}`; add it in `collections` (with its modes) first"
+                    )));
+                }
+            },
+        };
+        let variable = variable_from(spec, &collection_modes, &variables)?;
         match variables.iter_mut().find(|known| known.name == variable.name) {
             Some(known) => {
                 known.kind = variable.kind;
+                known.collection = variable.collection;
                 known.values.extend(variable.values);
             }
             None => variables.push(variable),
@@ -386,12 +610,82 @@ fn set_variables(ws: &mut Workspace, set: &VariablesSet) -> Result<(), CommandEr
     if variables.len() > MAX_VARIABLES {
         return Err(CommandError(format!("a project holds at most {MAX_VARIABLES} variables")));
     }
+    check_aliases(&variables)?;
+    let text_styles = text_styles::apply(&info.text_styles, &set.text_styles, &set.remove_text_styles)?;
     info.variables = variables;
     info.variable_modes = stored_modes;
+    info.variable_collections = collections;
+    info.text_styles = text_styles;
     if !renames.is_empty() {
         rename_bindings(ws, set.board, &renames);
     }
+    if !mode_renames.is_empty() {
+        rename_modes(ws, set.board, &mode_renames);
+    }
     Ok(())
+}
+
+fn check_modes(modes: &[String]) -> Result<Vec<String>, CommandError> {
+    if modes.is_empty() || modes.len() > MAX_MODES {
+        return Err(CommandError(format!("a collection has 1–{MAX_MODES} modes")));
+    }
+    let checked = modes.iter().map(|mode| check_name(mode, "mode")).collect::<Result<Vec<_>, _>>()?;
+    let unique: HashSet<&String> = checked.iter().collect();
+    if unique.len() != checked.len() {
+        return Err(CommandError("mode names must be unique".into()));
+    }
+    Ok(checked)
+}
+
+/// Refuses aliases to missing variables, of another kind, or in a loop.
+fn check_aliases(variables: &[Variable]) -> Result<(), CommandError> {
+    let by_name: HashMap<&str, &Variable> = variables.iter().map(|variable| (variable.name.as_str(), variable)).collect();
+    for variable in variables {
+        for value in variable.values.values() {
+            let Some(mut target) = alias_of(value) else { continue };
+            let mut seen: HashSet<&str> = HashSet::from([variable.name.as_str()]);
+            for _ in 0..=MAX_ALIAS_DEPTH {
+                let Some(found) = by_name.get(target) else {
+                    return Err(CommandError(format!("`{}` is an alias of `${target}`, which doesn't exist", variable.name)));
+                };
+                if found.kind != variable.kind {
+                    return Err(CommandError(format!(
+                        "`{}` ({:?}) can't alias `{target}` ({:?})",
+                        variable.name, variable.kind, found.kind
+                    )));
+                }
+                if !seen.insert(found.name.as_str()) {
+                    return Err(CommandError(format!("the aliases of `{}` loop", variable.name)));
+                }
+                let next = found.values.values().find_map(alias_of);
+                match next {
+                    Some(next) => target = next,
+                    None => break,
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Points frames and boards of the project that used a renamed mode at its new name.
+fn rename_modes(ws: &mut Workspace, board: BoardId, renames: &[(String, String)]) {
+    let project = ws.project_of(board);
+    let boards: Vec<BoardId> = ws.boards.keys().copied().filter(|id| ws.project_of(*id) == project).collect();
+    let renamed = |mode: &mut Option<String>| {
+        if let Some((_, to)) = renames.iter().find(|(from, _)| mode.as_deref() == Some(from.as_str())) {
+            *mode = Some(to.clone());
+        }
+    };
+    for id in boards {
+        let Some(board) = ws.board_mut(id) else { continue };
+        renamed(&mut board.settings.variable_mode);
+        for item in board.doc.items.iter_mut() {
+            if let ItemKind::Frame(data) = &mut item.kind {
+                renamed(&mut data.variable_mode);
+            }
+        }
+    }
 }
 
 /// Points every binding in the project at the variables' new names.
@@ -415,6 +709,8 @@ fn rename_bindings(ws: &mut Workspace, board: BoardId, renames: &[(String, Strin
                 &mut tokens.font_size,
                 &mut tokens.gap,
                 &mut tokens.padding,
+                &mut tokens.visible,
+                &mut tokens.font_family,
             ] {
                 renamed(binding);
             }
@@ -422,7 +718,7 @@ fn rename_bindings(ws: &mut Workspace, board: BoardId, renames: &[(String, Strin
     }
 }
 
-fn variable_from(spec: &VariableSpec, modes: &[String]) -> Result<Variable, CommandError> {
+fn variable_from(spec: &VariableSpec, modes: &[String], known: &[Variable]) -> Result<Variable, CommandError> {
     let name = check_name(&spec.name, "variable")?;
     let mut values: BTreeMap<String, VariableValue> = BTreeMap::new();
     if let Some(value) = &spec.value {
@@ -431,29 +727,51 @@ fn variable_from(spec: &VariableSpec, modes: &[String]) -> Result<Variable, Comm
         }
     }
     for (mode, value) in &spec.values {
-        values.insert(check_name(mode, "mode")?, value.clone());
+        let mode = check_name(mode, "mode")?;
+        if !modes.contains(&mode) {
+            return Err(CommandError(format!("variable `{name}`: no mode `{mode}`; its modes are {}", modes.join(", "))));
+        }
+        values.insert(mode, value.clone());
     }
     if values.is_empty() {
         return Err(CommandError(format!("variable `{name}` needs a `value` or `values`")));
     }
-    let kind = spec.kind.unwrap_or_else(|| guess_kind(values.values()));
+    let existing = known.iter().find(|variable| variable.name == name);
+    let kind = spec
+        .kind
+        .or_else(|| existing.map(|variable| variable.kind))
+        .unwrap_or_else(|| guess_kind(values.values(), known));
     for (mode, value) in &values {
+        if alias_of(value).is_some() {
+            continue;
+        }
         let is_valid = match (kind, value) {
             (VariableKind::Color, value) => color_of(value).is_some(),
             (VariableKind::Number, value) => number_of(value).is_some_and(f32::is_finite),
+            (VariableKind::Boolean, value) => bool_of(value).is_some(),
             (VariableKind::String, VariableValue::Text(text)) => text.chars().count() <= MAX_STRING_CHARS,
             (VariableKind::String, VariableValue::Number(number)) => number.is_finite(),
+            (VariableKind::String, VariableValue::Bool(_)) => false,
         };
         if !is_valid {
             return Err(CommandError(format!("variable `{name}` has a bad {kind:?} value in mode `{mode}`")));
         }
     }
-    Ok(Variable { name, kind, values })
+    let collection = spec.collection.clone().or_else(|| existing.and_then(|variable| variable.collection.clone()));
+    Ok(Variable { name, kind, values, collection })
 }
 
-fn guess_kind<'a>(values: impl Iterator<Item = &'a VariableValue> + Clone) -> VariableKind {
+fn guess_kind<'a>(values: impl Iterator<Item = &'a VariableValue> + Clone, known: &[Variable]) -> VariableKind {
+    if let Some(target) = values.clone().find_map(alias_of)
+        && let Some(found) = known.iter().find(|variable| variable.name == target)
+    {
+        return found.kind;
+    }
     if values.clone().all(|value| matches!(value, VariableValue::Number(_))) {
         return VariableKind::Number;
+    }
+    if values.clone().all(|value| matches!(value, VariableValue::Bool(_))) {
+        return VariableKind::Boolean;
     }
     if values.clone().all(|value| color_of(value).is_some()) {
         return VariableKind::Color;
@@ -464,7 +782,9 @@ fn guess_kind<'a>(values: impl Iterator<Item = &'a VariableValue> + Clone) -> Va
 fn set_mode(ws: &mut Workspace, set: &VariableModeSet) -> Result<(), CommandError> {
     let mode = set.mode.as_deref().map(|mode| check_name(mode, "mode")).transpose()?;
     if let Some(mode) = &mode {
-        let modes = modes_of(&ws.project_info(set.board).variable_modes);
+        let info = ws.project_info(set.board);
+        let mut modes = modes_of(&info.variable_modes);
+        modes.extend(info.variable_collections.iter().flat_map(|collection| collection.modes.iter().cloned()));
         if !modes.contains(mode) {
             return Err(CommandError(format!("no mode `{mode}`; the project's modes are {}", modes.join(", "))));
         }
@@ -491,6 +811,10 @@ fn resolve_project(ws: &mut Workspace, board: BoardId) {
     for id in boards {
         let palette = Palette::of(ws, id);
         if let Some(board) = ws.board_mut(id) {
+            // A size or a text style that changed re-measures texts and lays the frames out again.
+            let laid_out = crate::auto_layout::Before::note(&board.doc);
+            resolve(&mut board.doc, &palette);
+            laid_out.reflow(&mut board.doc, frame::Adoption::Explicit);
             resolve(&mut board.doc, &palette);
         }
     }
@@ -512,14 +836,14 @@ mod tests {
             ("light".to_owned(), VariableValue::Text("#FFFFFF".into())),
             ("dark".to_owned(), VariableValue::Text("#18181B".into())),
         ]);
-        VariableSpec { name: "surface".into(), value: None, values, kind: None }
+        VariableSpec { name: "surface".into(), values, ..VariableSpec::default() }
     }
 
     #[test]
     fn a_bound_fill_follows_the_frames_mode_and_the_variables_value() {
         let mut ws = Workspace::default();
         let board = ws.add_project("Design");
-        let set = VariablesSet { board, variables: vec![surface()], remove: vec![], rename: vec![], modes: None };
+        let set = VariablesSet { board, variables: vec![surface()], ..VariablesSet::default() };
         command::apply(&mut ws, &Command::Variables(VariablesCommand::Set(set)), &stamp()).unwrap();
         let kind = ItemKind::Frame(crate::kinds::Frame::default());
         let create = ItemCreate {
@@ -544,7 +868,7 @@ mod tests {
         let mut grey = VariableSpec { name: "bg".into(), ..surface() };
         grey.values.insert("light".into(), VariableValue::Text("#EEEEEE".into()));
         let rename = vec![VariableRename { from: "surface".into(), to: "bg".into() }];
-        let set = VariablesSet { board, variables: vec![grey], remove: vec![], rename, modes: None };
+        let set = VariablesSet { board, variables: vec![grey], rename, ..VariablesSet::default() };
         command::apply(&mut ws, &Command::Variables(VariablesCommand::Set(set)), &stamp()).unwrap();
         assert_eq!(fill(&ws), Rgba::rgb(0xEE, 0xEE, 0xEE));
         let bound = ws.board(board).unwrap().doc.item(frame).unwrap().tokens.clone().unwrap();
@@ -559,11 +883,11 @@ mod tests {
         let bad_value = VariableSpec {
             name: "x".into(),
             value: Some(VariableValue::Text("#GGGGGG".into())),
-            values: BTreeMap::new(),
             kind: Some(VariableKind::Color),
+            ..VariableSpec::default()
         };
         for spec in [bad_name, bad_value] {
-            let set = VariablesSet { board, variables: vec![spec], remove: vec![], rename: vec![], modes: None };
+            let set = VariablesSet { board, variables: vec![spec], ..VariablesSet::default() };
             assert!(command::apply(&mut ws, &Command::Variables(VariablesCommand::Set(set)), &stamp()).is_err());
         }
         let mode = VariableModeSet { board, item: None, mode: Some("sepia".into()) };

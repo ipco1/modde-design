@@ -18,7 +18,7 @@
 //! and kept as overrides, so a sync never undoes them. "Reset" drops overrides; "Detach" turns the instance into
 //! plain frames.
 
-use crate::design_tree::spec::{ColorValue, NodeProps, NodeRef, NumberValue};
+use crate::design_tree::spec::{BoolValue, ColorValue, NodeProps, NodeRef, NumberValue};
 use crate::math::V2;
 use crate::model::{Document, Id, Item, ItemKind, Rgba};
 use schemars::JsonSchema;
@@ -155,7 +155,9 @@ impl ComponentProperty {
     pub fn as_override(&self, value: &PropertyValue) -> Option<Override> {
         let mut result = Override::default();
         match (self.kind, value) {
-            (PropertyKind::Boolean, PropertyValue::Bool(is_visible)) => result.props.visible = Some(*is_visible),
+            (PropertyKind::Boolean, PropertyValue::Bool(is_visible)) => {
+                result.props.visible = Some(BoolValue::Bool(*is_visible));
+            }
             (PropertyKind::Text, PropertyValue::Text(text)) => result.props.text = Some(text.clone()),
             (PropertyKind::InstanceSwap, PropertyValue::Component(main)) => result.component = Some(NodeRef::Id(*main)),
             _ => return None,
@@ -438,7 +440,7 @@ fn edit_between(before: &Authored, now: &Authored) -> Override {
         props.color = Some(now.color.clone());
     }
     if now.is_visible != before.is_visible {
-        props.visible = Some(now.is_visible);
+        props.visible = Some(BoolValue::Bool(now.is_visible));
     }
     if now.font_size != before.font_size {
         props.font_size = now.font_size.clone();

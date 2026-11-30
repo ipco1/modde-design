@@ -12,7 +12,7 @@
 
 use super::spec::{
     Align, ColorChoice, ColorValue, Dimension, Justify, LayoutMode, NodeProps, NodeRef, NodeSpec, NodeType,
-    NumberValue, SizeMode, TextGrowth,
+    BoolValue, NumberValue, SizeMode, TextGrowth,
 };
 use super::text;
 use crate::auto_layout::{AutoLayout, ChildLayout, Constraint, Direction, Distribution, FrameSizing, Place, Sizing};
@@ -766,7 +766,7 @@ impl Run<'_> {
         let origin = self.origin(holder);
         let palette = self.palette;
         let item = self.doc.item_mut(id).expect("resolved");
-        set_content(item, props)?;
+        set_content(item, props, palette)?;
         set_typography(item, props, palette)?;
         set_style(item, props, palette)?;
         set_layout(item, props, palette)?;
@@ -890,8 +890,8 @@ fn number(value: &NumberValue, palette: &Palette, what: &str) -> Result<(f32, Op
             if variable.kind != VariableKind::Number {
                 return Err(format!("variable `${name}` is a {:?}, not a number", variable.kind).to_lowercase());
             }
-            let value = variable.value_in(palette.board_mode.as_deref().unwrap_or_default(), &palette.modes);
-            let value = value.and_then(crate::variables::number_of).unwrap_or_default();
+            let value = palette.value(name, &board_chain(palette)).and_then(crate::variables::number_of);
+            let value = value.unwrap_or_default();
             Ok((value, Some(name.to_owned())))
         }
     }
@@ -906,17 +906,22 @@ fn color(value: &ColorValue, palette: &Palette) -> Result<(Rgba, Option<String>)
             if variable.kind != VariableKind::Color {
                 return Err(format!("variable `${name}` is a {:?}, not a colour", variable.kind).to_lowercase());
             }
-            let value = variable.value_in(palette.board_mode.as_deref().unwrap_or_default(), &palette.modes);
-            Ok((value.and_then(crate::variables::color_of).unwrap_or(Rgba::TRANSPARENT), Some(name.to_owned())))
+            let value = palette.value(name, &board_chain(palette)).and_then(crate::variables::color_of);
+            Ok((value.unwrap_or(Rgba::TRANSPARENT), Some(name.to_owned())))
         }
     }
+}
+
+/// The modes a node sees while the call runs: the board's. The final resolve after the call uses each node's own.
+fn board_chain(palette: &Palette) -> Vec<&str> {
+    palette.board_mode.as_deref().into_iter().collect()
 }
 
 fn tokens(item: &mut Item) -> &mut TokenBindings {
     item.tokens.get_or_insert_with(TokenBindings::default)
 }
 
-fn set_content(item: &mut Item, props: &NodeProps) -> Result<()> {
+fn set_content(item: &mut Item, props: &NodeProps, palette: &Palette) -> Result<()> {
     if let Some(name) = &props.name {
         let name = name.trim();
         if !name.is_empty() {
@@ -941,8 +946,22 @@ fn set_content(item: &mut Item, props: &NodeProps) -> Result<()> {
         check_asset(asset)?;
         *own = asset.clone();
     }
-    if let Some(is_visible) = props.visible {
-        item.is_hidden = !is_visible;
+    match &props.visible {
+        Some(BoolValue::Bool(is_visible)) => {
+            item.is_hidden = !is_visible;
+            tokens(item).visible = None;
+        }
+        Some(BoolValue::Variable(name)) => {
+            let name = name.trim().trim_start_matches('$');
+            let variable = palette.get(name).map_err(|error| error.0)?;
+            if variable.kind != VariableKind::Boolean {
+                return Err(format!("variable `${name}` is a {:?}, not a boolean", variable.kind).to_lowercase());
+            }
+            let value = palette.value(name, &board_chain(palette)).and_then(crate::variables::bool_of);
+            item.is_hidden = !value.unwrap_or(true);
+            tokens(item).visible = Some(name.to_owned());
+        }
+        None => {}
     }
     if let Some(opacity) = props.opacity {
         item.transform.opacity = finite(opacity, "opacity")?.clamp(0.0, 1.0);
@@ -952,6 +971,7 @@ fn set_content(item: &mut Item, props: &NodeProps) -> Result<()> {
 
 fn set_typography(item: &mut Item, props: &NodeProps, palette: &Palette) -> Result<()> {
     let has_text_props = props.font_size.is_some()
+        || props.text_style.is_some()
         || props.font_family.is_some()
         || props.font_weight.is_some()
         || props.line_height.is_some()
@@ -962,9 +982,32 @@ fn set_typography(item: &mut Item, props: &NodeProps, palette: &Palette) -> Resu
     if !has_text_props {
         return Ok(());
     }
-    let ItemKind::Text { font_size, .. } = &mut item.kind else {
+    if !matches!(item.kind, ItemKind::Text { .. }) {
         return Err("only text nodes have font and text settings".into());
-    };
+    }
+    let is_set_by_hand = props.font_size.is_some()
+        || props.font_family.is_some()
+        || props.font_weight.is_some()
+        || props.line_height.is_some()
+        || props.letter_spacing.is_some();
+    if let Some(name) = &props.text_style {
+        let name = name.trim();
+        if name.is_empty() {
+            tokens(item).text_style = None;
+        } else {
+            let Some(style) = palette.text_styles.get(name) else {
+                let mut known: Vec<&str> = palette.text_styles.keys().map(String::as_str).collect();
+                known.sort_unstable();
+                return Err(format!("no text style `{name}`; the project has: {}", known.join(", ")));
+            };
+            style.apply_to(item);
+            tokens(item).text_style = Some(name.to_owned());
+        }
+    } else if is_set_by_hand {
+        // A font setting given by hand detaches the text style, as in Figma.
+        tokens(item).text_style = None;
+    }
+    let ItemKind::Text { font_size, .. } = &mut item.kind else { unreachable!("checked above") };
     if let Some(size) = &props.font_size {
         let (size, variable) = number(size, palette, "font_size")?;
         *font_size = size.clamp(1.0, 1_000.0);
@@ -973,8 +1016,25 @@ fn set_typography(item: &mut Item, props: &NodeProps, palette: &Palette) -> Resu
     let ItemKind::Text { font_size, .. } = &item.kind else { unreachable!("checked above") };
     let font_size = *font_size;
     let typeface = item.typeface.get_or_insert_with(Typeface::default);
+    let mut family_variable = None;
     if let Some(family) = &props.font_family {
-        typeface.family = typeface::check_family(family).map_err(|error| error.0)?;
+        match family.trim().strip_prefix('$') {
+            Some(name) => {
+                let variable = palette.get(name).map_err(|error| error.0)?;
+                if variable.kind != VariableKind::String {
+                    return Err(format!("variable `${name}` is a {:?}, not a string", variable.kind).to_lowercase());
+                }
+                let value = palette.value(name, &board_chain(palette));
+                if let Some(crate::variables::VariableValue::Text(value)) = value {
+                    typeface.family = typeface::check_family(value).map_err(|error| error.0)?;
+                }
+                family_variable = Some(Some(name.to_owned()));
+            }
+            None => {
+                typeface.family = typeface::check_family(family).map_err(|error| error.0)?;
+                family_variable = Some(None);
+            }
+        }
     }
     if let Some(weight) = props.font_weight {
         typeface.weight = typeface::check_weight(weight).map_err(|error| error.0)?;
@@ -1006,6 +1066,9 @@ fn set_typography(item: &mut Item, props: &NodeProps, palette: &Palette) -> Resu
             TextGrowth::FixedWidth => TextResize::AutoHeight,
             TextGrowth::FixedSize => TextResize::Fixed,
         };
+    }
+    if let Some(binding) = family_variable {
+        tokens(item).font_family = binding;
     }
     Ok(())
 }
@@ -1059,10 +1122,10 @@ fn set_style(item: &mut Item, props: &NodeProps, palette: &Palette) -> Result<()
         let mode = mode.trim();
         if mode.is_empty() {
             data.variable_mode = None;
-        } else if palette.modes.iter().any(|known| known == mode) {
+        } else if palette.all_modes().iter().any(|known| known == mode) {
             data.variable_mode = Some(mode.to_owned());
         } else {
-            return Err(format!("no mode `{mode}`; the project's modes are {}", palette.modes.join(", ")));
+            return Err(format!("no mode `{mode}`; the project's modes are {}", palette.all_modes().join(", ")));
         }
     }
     if item.tokens.as_ref().is_some_and(TokenBindings::is_empty) {

@@ -106,6 +106,14 @@ pub enum NumberValue {
     Variable(String),
 }
 
+/// A yes/no, or a boolean variable that holds one: `false` or `"$has-icon"`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum BoolValue {
+    Bool(bool),
+    Variable(String),
+}
+
 /// Padding: one number or variable for every side, `[vertical, horizontal]` or `[top, right, bottom, left]`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
@@ -204,8 +212,9 @@ pub struct NodeProps {
     /// 0..1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opacity: Option<f32>,
+    /// `true`, `false`, or a boolean variable `"$show-icon"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub visible: Option<bool>,
+    pub visible: Option<BoolValue>,
     /// Background of a frame, colour of a shape.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fill: Option<ColorValue>,
@@ -243,7 +252,12 @@ pub struct NodeProps {
     pub text: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font_size: Option<NumberValue>,
-    /// "Inter", "Geist"… An installed or project font; missing ones are drawn in Inter and reported.
+    /// A project text style by name (`"body"`, `"heading/lg"`): its family, weight, size, line height and letter
+    /// spacing, kept in step when the style changes. Font props given by hand detach it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_style: Option<String>,
+    /// "Inter", "Geist"… An installed or project font, or a string variable `"$font-sans"`; missing ones are drawn
+    /// in Inter and reported.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font_family: Option<String>,
     /// 100–900 (400 regular, 500 medium, 600 semibold).

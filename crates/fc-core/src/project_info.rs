@@ -46,6 +46,12 @@ pub struct ProjectInfo {
     /// The variables' modes, in order; empty means `light`, `dark` (`variables::DEFAULT_MODES`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub variable_modes: Vec<String>,
+    /// Variable collections besides the default one, each with its own modes (`variables.rs`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variable_collections: Vec<crate::variables::VariableCollection>,
+    /// Text styles (`variables/text_styles.rs`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub text_styles: Vec<crate::variables::TextStyle>,
 }
 
 fn is_false(value: &bool) -> bool {

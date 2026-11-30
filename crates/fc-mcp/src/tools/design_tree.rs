@@ -265,7 +265,7 @@ fn icon_search(_server: &mut Server, args: Value) -> Result<Value, String> {
     Ok(json!({ "library": "phosphor", "icons": icons }))
 }
 
-/// Reads the project's variables (tokens) and modes, and the mode the board uses.
+/// Reads the project's variables (tokens), collections, modes and text styles, and the mode the board uses.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct VariablesRead {
     /// Any board of the project.
@@ -278,6 +278,11 @@ struct VariablesView {
     #[serde(skip_serializing_if = "Option::is_none")]
     board_mode: Option<String>,
     variables: BTreeMap<String, Variable>,
+    /// Collections besides the default one, with their modes (the first is each one's default).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    collections: Vec<fc_core::variables::VariableCollection>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    text_styles: Vec<fc_core::variables::TextStyle>,
 }
 
 fn variables_read(server: &mut Server, args: Value) -> Result<Value, String> {
@@ -293,6 +298,8 @@ fn variables_read(server: &mut Server, args: Value) -> Result<Value, String> {
         modes: fc_core::variables::modes_of(&view.project.variable_modes),
         board_mode: view.settings.variable_mode,
         variables,
+        collections: view.project.variable_collections,
+        text_styles: view.project.text_styles,
     })
 }
 

@@ -140,9 +140,9 @@ fn colours_bound_to_variables_follow_the_frames_mode() {
             .into_iter()
             .map(|(mode, color)| (mode.to_owned(), VariableValue::Text(color.into())))
             .collect(),
-        kind: None,
+        ..VariableSpec::default()
     };
-    let set = VariablesSet { board, variables: vec![surface], remove: vec![], rename: vec![], modes: None };
+    let set = VariablesSet { board, variables: vec![surface], ..VariablesSet::default() };
     command::apply(&mut ws, &Command::Variables(VariablesCommand::Set(set)), &stamp()).unwrap();
     let ops = json!([
         { "op": "insert", "node": { "type": "frame", "key": "dark", "mode": "dark", "width": 100, "height": 100,
