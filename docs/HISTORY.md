@@ -164,7 +164,6 @@ Every agent adds an entry after each session: date, what changed and where, veri
   Design hierarchy nested in the timeline plus an optional transform parent, render on a document snapshot.
 - Not verified: After Effects shortcuts are from known behaviour, not checked against Adobe's list. No code changed.
 
-<<<<<<< HEAD
 ## 2026-11-27 · The plan becomes scenarios
 - `docs/ROADMAP.md` is the plan now: scenarios for Design (DA1–DA7 agents, DP1–DP3 people), the mood board
   (MA1–MA4, MP1–MP3), platform and submission, each with targets in numbers and a status that says when it last
@@ -195,7 +194,7 @@ Every agent adds an entry after each session: date, what changed and where, veri
 - Verified: build, clippy (no warnings), `cargo test --workspace --no-fail-fast` green; 500-layer bench in debug:
   hover ~1 ms, drag ~6 ms per frame. Not verified: a look at the running app (its window was on another workspace;
   see `docs/agents/history/design-ux.md`). Requests for design-mcp: `docs/agents/history/design-ux-requests.md`.
-=======
+
 ## 2026-11-27 · Design v2, MCP side (`design-mcp`, branch `feat/design-mcp`)
 - **Explicit parent** (`fc-core/src/kinds/frame.rs`): `Item::frame` stores the frame an item is in; `parents()`
   reads it. `frame::settle` (after every board command) adopts items a gesture created or moved by where they land
@@ -236,7 +235,6 @@ Every agent adds an entry after each session: date, what changed and where, veri
   --no-fail-fast` (green; new core tests in `design_tree/tests.rs`, `variables.rs`, `kinds/icon.rs`,
   `text_metrics.rs`, `frame.rs`, `migrate.rs`, `arrange/align.rs`; MCP tests in `tests/design_tree_tools.rs`).
   Not run in the app (owner asked for no screenshot rounds); the app compiles and its tests pass.
->>>>>>> feat/design-mcp
 
 ## 2026-11-27 · `frame_create` MCP tool
 - `Command::FrameCreate` (`fc-core/src/kinds/frame.rs`): a frame from a preset (Desktop, Tablet, Phone, any case) or
