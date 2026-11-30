@@ -1,0 +1,18 @@
+[package]
+name = "fc-fonts"
+description = "Frankencanvas fonts: the installed families, the Google Fonts catalogue and downloads, and copying a font into a project"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fc-core.workspace = true
+fc-net.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+schemars.workspace = true
+fontdb = { version = "0.24", default-features = false, features = ["fs", "fontconfig", "memmap"] }
+ttf-parser = "0.25"
+
+[dev-dependencies]
+tempfile.workspace = true

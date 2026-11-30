@@ -295,7 +295,13 @@ mod tests {
         let info = ws.project_info_mut(project).unwrap();
         let blood = Color16::from_hex("#8a0303").unwrap();
         info.colors.push(ProjectColor { id: color, name: "Blood".into(), value: blood, is_in_palette: true });
-        let inter = ProjectFont { id: font, family: "Inter".into(), source: FontSource::System, weights: vec![400] };
+        let inter = ProjectFont {
+            id: font,
+            family: "Inter".into(),
+            source: FontSource::System,
+            weights: vec![400],
+            faces: Vec::new(),
+        };
         info.fonts.push(inter);
         info.labels.push(Label { id: label, name: "Act I".into(), color: ColorRef::Project { color } });
         let doc = &mut ws.board_mut(cellar).unwrap().doc;

@@ -17,6 +17,9 @@ use serde::{Deserialize, Serialize};
 
 /// Font weights a font has when none are given (regular).
 pub const DEFAULT_FONT_WEIGHTS: [u16; 1] = [400];
+/// Styles one project font can carry as files (`ProjectFont::faces`): nine weights, upright and italic, plus room
+/// for the odd 1 and 1000 of variable families.
+pub const MAX_FONT_FACES: usize = 24;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ProjectInfo {
@@ -107,6 +110,33 @@ pub struct ProjectFont {
     pub source: FontSource,
     /// Weights the project uses, such as [400, 600].
     pub weights: Vec<u16>,
+    /// Font files copied into the project's assets, one per style, so the project draws, renders and exports the
+    /// same on any computer (`project_font_embed`). Empty: the font comes from its source on each computer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub faces: Vec<FontFace>,
+}
+
+impl ProjectFont {
+    /// Whether the project carries this font's files, so it shows on a computer that doesn't have it installed.
+    pub fn travels_with_project(&self) -> bool {
+        !self.faces.is_empty() || matches!(self.source, FontSource::Uploaded { .. })
+    }
+
+    /// The copied face nearest `weight`, preferring the same slant.
+    pub fn nearest_face(&self, weight: u16, is_italic: bool) -> Option<&FontFace> {
+        self.faces.iter().min_by_key(|face| (face.is_italic != is_italic, face.weight.abs_diff(weight)))
+    }
+}
+
+/// One style of a project font, copied into the project's assets.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FontFace {
+    /// 1–1000, such as 400 for regular.
+    pub weight: u16,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub is_italic: bool,
+    /// The TTF or OTF file in `assets/` (`<hash>.ttf`).
+    pub asset: AssetId,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -114,10 +144,20 @@ pub struct ProjectFont {
 pub enum FontSource {
     /// Installed on this computer.
     System,
-    /// From a font library, such as "google_fonts".
+    /// From a font library, such as "google_fonts" ([`GOOGLE_FONTS`]).
     Library { provider: String },
     /// A font file the user added (an asset in `assets/`).
     Uploaded { asset: AssetId },
+}
+
+/// The provider name of Google Fonts in [`FontSource::Library`].
+pub const GOOGLE_FONTS: &str = "google_fonts";
+
+impl FontSource {
+    /// A Google Fonts family.
+    pub fn google_fonts() -> FontSource {
+        FontSource::Library { provider: GOOGLE_FONTS.to_owned() }
+    }
 }
 
 /// A coloured label for items (DR7.4). Data only for now: nothing creates or assigns labels yet.
@@ -155,6 +195,7 @@ pub enum ProjectCommand {
     ColorCreate(ProjectColorCreate),
     ColorUpdate(ProjectColorUpdate),
     FontCreate(ProjectFontCreate),
+    FontEmbed(ProjectFontEmbed),
     Duplicate(ProjectDuplicate),
     /// A project from a project archive (DR14.4, `project_archive.rs`).
     Import(crate::project_archive::ProjectImport),
@@ -169,6 +210,7 @@ impl ProjectCommand {
             ProjectCommand::ColorCreate(create) => Some(create.project),
             ProjectCommand::ColorUpdate(_) => None,
             ProjectCommand::FontCreate(create) => Some(create.project),
+            ProjectCommand::FontEmbed(embed) => Some(embed.project),
             ProjectCommand::Duplicate(_) => None,
             ProjectCommand::Import(_) => None,
         }
@@ -241,6 +283,24 @@ fn system_source() -> FontSource {
     FontSource::System
 }
 
+/// Copies styles of a font into the project, so its text draws, renders and exports the same on any computer
+/// (picking a Google font or an installed one in Design's font picker does this on its own). The files must
+/// already be in the project's `assets/`: the tool `project_font_embed` downloads a Google font or reads an
+/// installed one and imports the files first. The project font of `family` gets the faces and their weights, and
+/// a new one is made when the project has none; styles it already carries are kept, so sending the same faces
+/// twice changes nothing. Returns the font in `fonts`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectFontEmbed {
+    /// The project, or any board inside it.
+    pub project: BoardId,
+    pub family: String,
+    /// Where the files came from. Used only when the project has no font of this family yet. Default: system.
+    #[serde(default = "system_source")]
+    pub source: FontSource,
+    /// One file per style, at most `MAX_FONT_FACES`.
+    pub faces: Vec<FontFace>,
+}
+
 /// Copies a whole project with its boards, items, colours, fonts and labels (dashboard or sidebar "Duplicate").
 /// The copy goes right after the original and references the same asset files. It doesn't copy comment cards or
 /// the undo history, and its synced copies stay in sync among themselves, not with the original. Returns the new
@@ -263,6 +323,7 @@ pub(crate) fn apply(ws: &mut Workspace, command: &ProjectCommand) -> Result<Outc
         ProjectCommand::ColorCreate(create) => color_create(ws, create),
         ProjectCommand::ColorUpdate(update) => color_update(ws, update),
         ProjectCommand::FontCreate(create) => font_create(ws, create),
+        ProjectCommand::FontEmbed(embed) => font_embed(ws, embed),
         ProjectCommand::Duplicate(duplicate) => project_duplicate(ws, duplicate),
         ProjectCommand::Import(import) => crate::project_archive::apply(ws, import),
     }
@@ -334,9 +395,82 @@ fn font_create(ws: &mut Workspace, create: &ProjectFontCreate) -> Result<Outcome
     }
     let id = FontId(ws.alloc_id());
     let weights = if create.weights.is_empty() { DEFAULT_FONT_WEIGHTS.to_vec() } else { create.weights.clone() };
-    let font = ProjectFont { id, family: family.to_owned(), source: create.source.clone(), weights };
+    let font = ProjectFont { id, family: family.to_owned(), source: create.source.clone(), weights, faces: Vec::new() };
     ws.project_info_mut(project).expect("project checked above").fonts.push(font);
     Ok(Outcome { fonts: vec![id], ..Default::default() })
+}
+
+fn font_embed(ws: &mut Workspace, embed: &ProjectFontEmbed) -> Result<Outcome, CommandError> {
+    let family = crate::typeface::check_family(&embed.family)?
+        .ok_or_else(|| CommandError("a font needs a family name".into()))?;
+    check_faces(&embed.faces)?;
+    let project = ws.project_of(embed.project);
+    if ws.board(project).is_none() {
+        return Err(CommandError(format!("board {} does not exist", embed.project)));
+    }
+    let existing = ws.project_info(project).fonts.iter().position(|font| font.family.eq_ignore_ascii_case(&family));
+    // Count the styles the font would end with first, so a refusal changes nothing.
+    let mut styles: Vec<(u16, bool)> = match existing {
+        Some(index) => ws.project_info(project).fonts[index].faces.iter().map(|face| (face.weight, face.is_italic)).collect(),
+        None => Vec::new(),
+    };
+    for face in &embed.faces {
+        if !styles.contains(&(face.weight, face.is_italic)) {
+            styles.push((face.weight, face.is_italic));
+        }
+    }
+    if styles.len() > MAX_FONT_FACES {
+        return Err(CommandError(format!("a font carries at most {MAX_FONT_FACES} styles")));
+    }
+    let index = match existing {
+        Some(index) => index,
+        None => {
+            let id = FontId(ws.alloc_id());
+            let font = ProjectFont {
+                id,
+                family,
+                source: embed.source.clone(),
+                weights: Vec::new(),
+                faces: Vec::new(),
+            };
+            let fonts = &mut ws.project_info_mut(project).expect("project checked above").fonts;
+            fonts.push(font);
+            fonts.len() - 1
+        }
+    };
+    let font = &mut ws.project_info_mut(project).expect("project checked above").fonts[index];
+    for face in &embed.faces {
+        let has_style = font.faces.iter().any(|known| known.weight == face.weight && known.is_italic == face.is_italic);
+        if !has_style {
+            font.faces.push(face.clone());
+        }
+        if !font.weights.contains(&face.weight) {
+            font.weights.push(face.weight);
+        }
+    }
+    font.faces.sort_by_key(|face| (face.is_italic, face.weight));
+    font.weights.sort_unstable();
+    Ok(Outcome { fonts: vec![font.id], ..Default::default() })
+}
+
+/// The faces of a `project_font_embed`: at least one, at most [`MAX_FONT_FACES`], each with a weight in range and
+/// an asset id that names a file in `assets/`.
+fn check_faces(faces: &[FontFace]) -> Result<(), CommandError> {
+    if faces.is_empty() {
+        return Err(CommandError("give at least one face to copy into the project".into()));
+    }
+    if faces.len() > MAX_FONT_FACES {
+        return Err(CommandError(format!("a font carries at most {MAX_FONT_FACES} styles")));
+    }
+    for face in faces {
+        if !crate::kinds::font::WEIGHT_RANGE.contains(&face.weight) {
+            return Err(CommandError(format!("weight {} is outside 1–1000", face.weight)));
+        }
+        if !crate::assets::is_asset_id(&face.asset) {
+            return Err(CommandError(format!("`{}` is not an asset id", face.asset)));
+        }
+    }
+    Ok(())
 }
 
 fn parse_hex(hex: &str) -> Result<Color16, CommandError> {
@@ -372,6 +506,64 @@ mod tests {
         project_update(&mut ws, &ProjectUpdate { project, cover: Some(None), ..Default::default() }).unwrap();
         assert_eq!(ws.project_info(project).cover, None);
         assert!(project_update(&mut ws, &ProjectUpdate { project: child, ..Default::default() }).is_err());
+    }
+
+    fn face(weight: u16, is_italic: bool, asset: &str) -> FontFace {
+        FontFace { weight, is_italic, asset: asset.into() }
+    }
+
+    fn embed(project: BoardId, faces: Vec<FontFace>) -> ProjectFontEmbed {
+        ProjectFontEmbed { project, family: "Playfair Display".into(), source: FontSource::google_fonts(), faces }
+    }
+
+    #[test]
+    fn embedding_a_font_makes_one_project_font_and_merges_new_styles_into_it() {
+        let mut ws = Workspace::default();
+        let project = ws.add_project("Manor");
+        let first = font_embed(&mut ws, &embed(project, vec![face(400, false, "a.ttf")])).unwrap().fonts[0];
+        let again = embed(project, vec![face(400, false, "a.ttf"), face(700, false, "b.ttf"), face(400, true, "c.ttf")]);
+        let second = font_embed(&mut ws, &again).unwrap().fonts[0];
+        assert_eq!(first, second, "the same family is one project font");
+        let font = &ws.project_info(project).fonts[0];
+        assert_eq!(font.source, FontSource::google_fonts());
+        assert_eq!(font.weights, [400, 700]);
+        let styles: Vec<(u16, bool)> = font.faces.iter().map(|face| (face.weight, face.is_italic)).collect();
+        assert_eq!(styles, [(400, false), (700, false), (400, true)]);
+        assert!(font.travels_with_project());
+        assert_eq!(font.nearest_face(600, false).unwrap().asset, "b.ttf");
+        assert_eq!(font.nearest_face(700, true).unwrap().asset, "c.ttf");
+    }
+
+    #[test]
+    fn embedding_the_same_faces_twice_changes_nothing() {
+        let mut ws = Workspace::default();
+        let project = ws.add_project("Manor");
+        let faces = vec![face(400, false, "a.ttf")];
+        font_embed(&mut ws, &embed(project, faces.clone())).unwrap();
+        let before = ws.project_info(project).clone();
+        font_embed(&mut ws, &embed(project, faces)).unwrap();
+        assert_eq!(ws.project_info(project), &before);
+    }
+
+    #[test]
+    fn a_bad_embed_is_refused_and_changes_nothing() {
+        let mut ws = Workspace::default();
+        let project = ws.add_project("Manor");
+        assert!(font_embed(&mut ws, &embed(project, Vec::new())).is_err(), "no faces");
+        assert!(font_embed(&mut ws, &embed(project, vec![face(400, false, "../workspace.json")])).is_err());
+        assert!(font_embed(&mut ws, &embed(project, vec![face(0, false, "a.ttf")])).is_err());
+        assert!(font_embed(&mut ws, &ProjectFontEmbed { family: " ".into(), ..embed(project, vec![face(400, false, "a.ttf")]) }).is_err());
+        let too_many: Vec<FontFace> = (1..=MAX_FONT_FACES as u16 + 1).map(|step| face(step * 10, false, "a.ttf")).collect();
+        assert!(font_embed(&mut ws, &embed(project, too_many)).is_err());
+        assert!(ws.project_info(project).fonts.is_empty());
+    }
+
+    #[test]
+    fn a_project_font_saved_without_faces_still_loads() {
+        let json = r#"{"id": 3, "family": "Fraunces", "source": {"type": "system"}, "weights": [400]}"#;
+        let font: ProjectFont = serde_json::from_str(json).unwrap();
+        assert!(font.faces.is_empty() && !font.travels_with_project());
+        assert!(!serde_json::to_string(&font).unwrap().contains("faces"), "no empty list is written");
     }
 
     #[test]

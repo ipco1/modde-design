@@ -98,7 +98,13 @@ impl std::error::Error for FetchError {}
 /// GETs `url` within `limits`, refusing non-public addresses at every hop (see the module docs). A body larger
 /// than `limits.max_bytes` is an error.
 pub fn fetch(url: &str, limits: Limits) -> Result<Fetched, FetchError> {
-    let (mut response, head) = get(url, limits)?;
+    fetch_as(url, limits, USER_AGENT)
+}
+
+/// [`fetch`], sent with `user_agent` instead of [`USER_AGENT`]. For servers that choose what to answer by the
+/// browser asking, such as Google Fonts, which sends TrueType files only to browsers too old for WOFF.
+pub fn fetch_as(url: &str, limits: Limits, user_agent: &str) -> Result<Fetched, FetchError> {
+    let (mut response, head) = get(url, limits, user_agent)?;
     let body = response.body_mut().with_config().limit(limits.max_bytes).read_to_vec().map_err(fetch_error)?;
     Ok(head.with_body(body))
 }
@@ -107,7 +113,7 @@ pub fn fetch(url: &str, limits: Limits) -> Result<Fetched, FetchError> {
 /// For web pages, whose `<head>` (title, preview image) comes first however long the page is.
 pub fn fetch_start(url: &str, limits: Limits) -> Result<Fetched, FetchError> {
     use std::io::Read;
-    let (mut response, head) = get(url, limits)?;
+    let (mut response, head) = get(url, limits, USER_AGENT)?;
     let mut body = Vec::new();
     let reader = response.body_mut().as_reader();
     reader.take(limits.max_bytes).read_to_end(&mut body).map_err(|error| FetchError::Network(error.to_string()))?;
@@ -117,7 +123,7 @@ pub fn fetch_start(url: &str, limits: Limits) -> Result<Fetched, FetchError> {
 /// The URL `url` ends at after its redirects, without reading the body: how a short link (`maps.app.goo.gl/…`)
 /// is expanded.
 pub fn resolve(url: &str, limits: Limits) -> Result<String, FetchError> {
-    let (_response, head) = get(url, limits)?;
+    let (_response, head) = get(url, limits, USER_AGENT)?;
     Ok(head.url)
 }
 
@@ -134,7 +140,7 @@ impl Head {
     }
 }
 
-fn get(url: &str, limits: Limits) -> Result<(ureq::http::Response<ureq::Body>, Head), FetchError> {
+fn get(url: &str, limits: Limits, user_agent: &str) -> Result<(ureq::http::Response<ureq::Body>, Head), FetchError> {
     if !is_web_url(url) {
         return Err(FetchError::BadUrl(url.to_owned()));
     }
@@ -144,7 +150,7 @@ fn get(url: &str, limits: Limits) -> Result<(ureq::http::Response<ureq::Body>, H
         .proxy(None)
         .build();
     let agent = ureq::Agent::with_parts(config, DefaultConnector::default(), PublicOnly);
-    let request = agent.get(url.trim()).header("User-Agent", USER_AGENT).header("Accept-Language", "en,*;q=0.5");
+    let request = agent.get(url.trim()).header("User-Agent", user_agent).header("Accept-Language", "en,*;q=0.5");
     let response = request.call().map_err(fetch_error)?;
     let content_type = response.headers().get("content-type").and_then(|value| value.to_str().ok());
     let head = Head {
