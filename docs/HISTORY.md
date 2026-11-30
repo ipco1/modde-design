@@ -2,6 +2,38 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-30 · Design output: DA1, DA3, DA5, DA6, DA9 pass; grid, guides, code export, Design keys
+Branch `feat/design-output` (agent `design-output`). Every scenario has its doc in `docs/scenarios/` and its script
+in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `target/scenarios/<Id>/`, looked at.
+- **DA1** (`design_customers.py`): the *Customers* screen back in the repo, 12 calls, 467 nodes, 0 problems light
+  and dark, Geist 400/500/600, 0 coordinates. Geist and Geist Mono (OFL, `Geist-OFL.txt`) bundled in three weights
+  in the app (`theme.rs`, `design/typefaces.rs`, font picker), measurement (`text_metrics.rs`), renders and SVG.
+- **DA3** (`design_edit_by_name.py`): `design_read` `path` / `name` (`design_tree/find.rs`), paths as node
+  references in `design_apply`, text layers named after their words. 5 calls, 0 ids sent, 0 problems.
+- **DA5** (`design_phone.py`): phone version, 8 calls, fill/hug only, 0 problems both modes. Fix: a child that fills
+  across a hugging row no longer holds it open (`auto_layout/arrange.rs`).
+- **DA9** (`design_grid_dashboard.py`): grid auto layout (`auto_layout/grid.rs`: fixed / fr / hug tracks, spans,
+  cells, alignment), layout guides on frames (`layout_guides.rs`), constraints for absolute children in auto layout,
+  rows that hug their tallest card (`auto_layout/reflow.rs`). 6 calls, 0 problems at 1440 and 1024, every card on
+  the guides.
+- **DA6** (`design_hand_off.py`): code export from one intermediate tree (`export/code.rs`, `code/emit.rs`): HTML +
+  CSS and Tailwind, tokens as CSS variables with `data-mode`, flexbox and CSS grid, bundled fonts; MCP
+  `design_export_code` (`tools/design_output.rs`), app Export ▸ Code… (`design/code_export.rs`). Headless Chromium
+  vs `design_render`: SVG 0.64 %, HTML 1.14 % of pixels differ. Fix: children of a frame created in the same
+  command follow it when layout moves it.
+- **Design UI** (app): grid rows and spans and a Layout guide section in the properties panel
+  (`inspector/design/grid.rs`), guides drawn on the canvas with Ctrl+Shift+4 (`design/layout_guides.rs`), Tab /
+  Shift+Tab siblings, Shift+H/V flip, Ctrl+R batch rename (`design/keys.rs`), Ctrl+/ actions menu
+  (`design/actions.rs`), free resize and rotate of a multi-selection (`design_apply` `resize` / `rotate`,
+  `design_tree/transform.rs`), snapping to ruler guides (`design/guides.rs`), Ctrl+= / Ctrl+- zoom the canvas.
+- Docs: ROADMAP rows, `crates/fc-mcp/README.md` (Design section, tool row), the mcp-parity inventory,
+  `docs/design-gap.md` rows the scenarios use, `design_guide` text, README third-party credits.
+- Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (no warnings), `cargo test` per
+  crate (fc-core 746, fc-app 514, fc-net, fc-mcp 30 test files in batches: disk too full for one run), the five
+  scripts, one look at the app (DA9's dashboard with its guides, window only). Not verified: a person using the new
+  panel rows, keys, actions menu, rename window and multi-selection handles (DP1 still open); per-corner radius not
+  built; number-variable binding is design-system's.
+
 ## 2026-11-30 · Motion is a launch mode in the repo docs
 - Owner: "Motion enters the program from the start." `AGENTS.md` §1 (three launch modes, Motion frame ids in the
   Pencil kit) and a new feedback-log entry (2026-11-30: Motion, After Effects timeline and shortcuts, layout, send to
