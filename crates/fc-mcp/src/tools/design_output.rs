@@ -5,6 +5,7 @@
 use super::{Desc, Tool, parse, to_json};
 use crate::Server;
 use fc_core::export::code::{self, CodeNote};
+use fc_core::project_info::ProjectFont;
 use fc_core::query::BoardView;
 use fc_core::remote::Request;
 use fc_core::variables::Palette;
@@ -54,8 +55,8 @@ fn design_export_code(server: &mut Server, args: Value) -> Result<Value, String>
     let request = parse::<DesignExportCode>(args)?;
     let folder = request.save_to.as_deref().map(check_folder).transpose()?;
     let (doc, _) = server.board_doc(request.board)?;
-    let palette = palette(server, request.board)?;
-    let export = code::export(&doc, &palette, request.item).map_err(|error| error.0)?;
+    let (palette, project_fonts) = palette(server, request.board)?;
+    let export = code::export(&doc, &palette, &project_fonts, request.item).map_err(|error| error.0)?;
     if let Some(folder) = &folder {
         let assets_dir = fc_core::project::assets_dir(server.root());
         fc_core::assets::write_hand_off(folder, &export.files(), &assets_dir)?;
@@ -73,25 +74,28 @@ fn design_export_code(server: &mut Server, args: Value) -> Result<Value, String>
     })
 }
 
-/// The project's variables and the board's mode, as the app's live board or the file on disk has them.
-fn palette(server: &mut Server, board: BoardId) -> Result<Palette, String> {
+/// The project's variables and the board's mode, and the project's fonts, as the app's live board or the file on
+/// disk has them.
+fn palette(server: &mut Server, board: BoardId) -> Result<(Palette, Vec<ProjectFont>), String> {
     let view = server.query(&Request::Read { board }, |ws| {
         let view = fc_core::query::board_read(ws, board).ok_or_else(|| format!("board {board} does not exist"))?;
         to_json(view)
     })?;
     let view: BoardView = serde_json::from_value(view).map_err(|error| format!("unexpected board view: {error}"))?;
     let project = view.project;
+    let fonts = project.fonts;
     let variables = project.variables.into_iter().map(|variable| (variable.name.clone(), variable)).collect();
     let collections =
         project.variable_collections.into_iter().map(|collection| (collection.name, collection.modes)).collect();
     let text_styles = project.text_styles.into_iter().map(|style| (style.name.clone(), style)).collect();
-    Ok(Palette {
+    let palette = Palette {
         variables,
         modes: fc_core::variables::modes_of(&project.variable_modes),
         collections,
         text_styles,
         board_mode: view.settings.variable_mode,
-    })
+    };
+    Ok((palette, fonts))
 }
 
 fn check_folder(path: &str) -> Result<std::path::PathBuf, String> {

@@ -12,8 +12,9 @@
 //!   `[data-mode="…"]`; a frame with a mode carries `data-mode`. A bound fill, colour, radius, gap, padding or font
 //!   size is written as `var(--name)`, so switching a frame to dark in the page is one attribute.
 //! - Text keeps its family, weight, size, line height, letter spacing, alignment and case; a text that hugs its
-//!   words doesn't wrap (`white-space: pre`). The bundled faces it uses (Inter, Geist, Geist Mono) are listed in
-//!   [`CodeExport::fonts`] and declared with `@font-face` from `fonts/`.
+//!   words doesn't wrap (`white-space: pre`). The faces it uses are listed in [`CodeExport::fonts`] and declared
+//!   with `@font-face` from `fonts/`: the bundled ones (Inter, Geist, Geist Mono) and the project's copies of any
+//!   other family (`project_font_embed`, upright, nearest weight).
 //! - Icons are the Phosphor SVG inline, in `currentColor`; images are `<img>` from `assets/<asset id>`; polygons,
 //!   paths and other vector shapes are their SVG export inline.
 //!
@@ -30,6 +31,7 @@ use crate::design_tree::{self, text as design_text};
 use crate::kinds::frame::Frame;
 use crate::math::V2;
 use crate::model::{Document, Id, Item, ItemKind, Rgba};
+use crate::project_info::ProjectFont;
 use crate::typography::{TextAlign, TextCase, TextResize, VerticalAlign};
 use crate::variables::Palette;
 use schemars::JsonSchema;
@@ -51,20 +53,28 @@ pub struct CodeExport {
     pub tailwind: String,
     /// Asset ids the pages show, as `assets/<id>`.
     pub assets: Vec<String>,
-    /// Bundled faces the text uses, as `fonts/<file_name>`.
+    /// Font faces the text uses (bundled, or the project's copies), as `fonts/<file_name>`.
     pub fonts: Vec<FontFile>,
     pub notes: Vec<CodeNote>,
     /// The root's size (CSS pixels).
     pub size: V2,
 }
 
-/// A bundled font face a page uses.
+/// A font face a page uses: a bundled one, or the project's copy of a font (`project_font_embed`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct FontFile {
     pub family: String,
     pub weight: u16,
     pub file_name: String,
-    pub bytes: &'static [u8],
+    pub body: FontBody,
+}
+
+/// Where a font file's bytes come from.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FontBody {
+    Bundled(&'static [u8]),
+    /// This asset in the project's `assets/`.
+    Asset(String),
 }
 
 /// Something the code doesn't carry over exactly.
@@ -99,7 +109,11 @@ impl CodeExport {
             files.push(CodeFile { path: format!("assets/{asset}"), body: CodeFileBody::Asset(asset) });
         }
         for font in &self.fonts {
-            files.push(CodeFile { path: format!("fonts/{}", font.file_name), body: CodeFileBody::Font(font.bytes) });
+            let body = match &font.body {
+                FontBody::Bundled(bytes) => CodeFileBody::Font(bytes),
+                FontBody::Asset(asset) => CodeFileBody::Asset(asset),
+            };
+            files.push(CodeFile { path: format!("fonts/{}", font.file_name), body });
         }
         files
     }
@@ -152,8 +166,14 @@ enum Extent {
     Fill,
 }
 
-/// The HTML and CSS of `root` and what is inside it. `palette` gives the project's variables and modes.
-pub fn export(doc: &Document, palette: &Palette, root: Id) -> Result<CodeExport, CommandError> {
+/// The HTML and CSS of `root` and what is inside it. `palette` gives the project's variables and modes;
+/// `project_fonts` the project's fonts, whose copied faces ship in `fonts/` next to the bundled ones.
+pub fn export(
+    doc: &Document,
+    palette: &Palette,
+    project_fonts: &[ProjectFont],
+    root: Id,
+) -> Result<CodeExport, CommandError> {
     let item = doc.item(root).ok_or_else(|| CommandError(format!("node {root} does not exist on this board")))?;
     if item.parent.is_some() {
         return Err(CommandError(format!("item {root} is stacked in a wall, not a design node")));
@@ -173,8 +193,14 @@ pub fn export(doc: &Document, palette: &Palette, root: Id) -> Result<CodeExport,
     {
         element.attributes.push(("data-mode", mode.to_owned()));
     }
-    let fonts: Vec<FontFile> =
-        builder.fonts.iter().filter_map(|(family, weight)| bundled_face(family, *weight)).collect();
+    let mut fonts: Vec<FontFile> = Vec::new();
+    for (family, weight) in &builder.fonts {
+        let face = bundled_face(family, *weight).or_else(|| project_face(project_fonts, family, *weight));
+        // Two weights can share the nearest face; the page declares each file once.
+        if let Some(face) = face.filter(|face| !fonts.iter().any(|known| known.file_name == face.file_name)) {
+            fonts.push(face);
+        }
+    }
     let page = emit::Page { title: &item.name, root: &element, palette, fonts: &fonts };
     Ok(CodeExport {
         html: emit::html_page(&page),
@@ -194,7 +220,19 @@ fn bundled_face(family: &str, weight: u16) -> Option<FontFile> {
         .filter(|(name, _, _)| name.eq_ignore_ascii_case(family))
         .min_by_key(|(_, face_weight, _)| face_weight.abs_diff(weight))?;
     let file_name = format!("{}-{weight}.ttf", family.replace(' ', ""));
-    Some(FontFile { family: (*family).to_owned(), weight: *weight, file_name, bytes })
+    Some(FontFile { family: (*family).to_owned(), weight: *weight, file_name, body: FontBody::Bundled(bytes) })
+}
+
+/// The project's copied upright face of `family` nearest `weight`, as a font file named after its asset.
+fn project_face(project_fonts: &[ProjectFont], family: &str, weight: u16) -> Option<FontFile> {
+    let font = project_fonts.iter().find(|font| font.family.eq_ignore_ascii_case(family))?;
+    let face = font.nearest_face(weight, false)?;
+    Some(FontFile {
+        family: font.family.clone(),
+        weight: face.weight,
+        file_name: face.asset.clone(),
+        body: FontBody::Asset(face.asset.clone()),
+    })
 }
 
 struct Builder<'a> {

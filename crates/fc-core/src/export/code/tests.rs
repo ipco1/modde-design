@@ -29,7 +29,7 @@ fn screen(node: serde_json::Value) -> (Workspace, BoardId, Id) {
 fn exported(node: serde_json::Value) -> CodeExport {
     let (workspace, board, root) = screen(node);
     let palette = Palette::of(&workspace, board);
-    export(&workspace.board(board).unwrap().doc, &palette, root).unwrap()
+    export(&workspace.board(board).unwrap().doc, &palette, &workspace.project_info(board).fonts, root).unwrap()
 }
 
 #[test]
@@ -51,6 +51,32 @@ fn auto_layout_becomes_flexbox_with_fill_as_flex_and_tokens_as_custom_properties
     assert_eq!(code.fonts.iter().map(|font| font.file_name.as_str()).collect::<Vec<_>>(), ["Geist-600.ttf"]);
     assert!(code.tailwind.contains("class=\"relative w-[400px]"), "{}", code.tailwind);
     assert!(code.tailwind.contains("flex flex-row gap-[var(--gap)]"));
+}
+
+#[test]
+fn a_font_the_project_carries_ships_its_copied_face_once() {
+    use crate::project_info::{FontFace, FontSource, ProjectFont};
+    let (workspace, board, root) = screen(json!({ "type": "frame", "key": "root", "name": "Card", "layout": "vertical",
+        "children": [
+            { "type": "text", "name": "Title", "text": "Night", "font_family": "Playfair Display", "font_weight": 700 },
+            { "type": "text", "name": "Kicker", "text": "Tours", "font_family": "Playfair Display", "font_weight": 600 },
+            { "type": "text", "name": "Body", "text": "Walks", "font_family": "Nobody Has This" }
+        ]}));
+    let asset = "0123456789abcdef0123456789abcdef.ttf".to_owned();
+    let playfair = ProjectFont {
+        id: crate::ids::FontId(1),
+        family: "Playfair Display".into(),
+        source: FontSource::google_fonts(),
+        weights: vec![700],
+        faces: vec![FontFace { weight: 700, is_italic: false, asset: asset.clone() }],
+    };
+    let palette = Palette::of(&workspace, board);
+    let code = export(&workspace.board(board).unwrap().doc, &palette, &[playfair], root).unwrap();
+    assert_eq!(code.fonts.len(), 1, "700 and 600 share the one copied face; the unknown family has none");
+    assert_eq!(code.fonts[0].body, FontBody::Asset(asset.clone()));
+    assert!(code.css.contains(&format!("font-family: \"Playfair Display\"; font-weight: 700; src: url(\"fonts/{asset}\")")));
+    let paths: Vec<String> = code.files().into_iter().map(|file| file.path).collect();
+    assert!(paths.contains(&format!("fonts/{asset}")), "{paths:?}");
 }
 
 #[test]

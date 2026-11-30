@@ -45,7 +45,8 @@ pub fn open(app: &mut FrankApp) {
         return;
     };
     let palette = Palette::of(&app.ws, app.current);
-    match code::export(&app.doc, &palette, id) {
+    let project_fonts = &app.ws.project_info(app.current).fonts;
+    match code::export(&app.doc, &palette, project_fonts, id) {
         Ok(export) => app.design_ui.code_export.shown = Some((id, export)),
         Err(error) => app.status = error.to_string(),
     }
