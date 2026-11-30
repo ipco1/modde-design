@@ -1,12 +1,12 @@
-# Every push and PR: lint + tests on Linux, release builds for Linux, Windows and macOS (downloadable as run
-# artifacts). Pushing a `v*` tag also publishes those builds as a GitHub Release.
-name: CI
+# Releases only (to keep Actions minutes down): pushing a `v*` tag builds Linux, Windows and macOS and publishes
+# them as a GitHub Release. The release is created only if all three builds compile. Lint and tests run locally
+# (`cargo clippy --workspace --all-targets`, `cargo test --workspace`). `workflow_dispatch` runs the builds by hand
+# (artifacts only, no release).
+name: Release
 
 on:
   push:
-    branches: [main]
     tags: ["v*"]
-  pull_request:
   workflow_dispatch:
 
 concurrency:
@@ -17,22 +17,9 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  check:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-      - uses: Swatinem/rust-cache@v2
-      - name: System libraries for egui/winit
-        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace --no-fail-fast
-
   build:
     strategy:
-      fail-fast: false
+      fail-fast: true
       matrix:
         include:
           - { os: ubuntu-latest, name: linux-x86_64 }
@@ -59,10 +46,11 @@ jobs:
         with:
           name: frankencanvas-${{ matrix.name }}
           path: frankencanvas-${{ matrix.name }}.*
+          retention-days: 7
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [check, build]
+    needs: [build]
     runs-on: ubuntu-latest
     permissions:
       contents: write

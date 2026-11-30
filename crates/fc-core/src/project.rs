@@ -16,9 +16,11 @@ use std::path::{Path, PathBuf};
 pub const WORKSPACE_FILE: &str = "workspace.json";
 pub const ASSETS_DIR: &str = "assets";
 
-/// Default root: `$FRANKENCANVAS_HOME`, else `$HOME/Documents/Frankencanvas`, else `./Frankencanvas`.
+/// Default root: `$FRANKENCANVAS_HOME`, else `<home>/Documents/Frankencanvas`, else `./Frankencanvas`. The home
+/// folder is `$HOME`, or `%USERPROFILE%` on Windows, where `HOME` is usually not set.
 pub fn default_root() -> PathBuf {
-    root_from(std::env::var_os("FRANKENCANVAS_HOME"), std::env::var_os("HOME"))
+    let home = std::env::var_os("HOME").filter(|home| !home.is_empty()).or_else(|| std::env::var_os("USERPROFILE"));
+    root_from(std::env::var_os("FRANKENCANVAS_HOME"), home)
 }
 
 fn root_from(fc_home: Option<OsString>, home: Option<OsString>) -> PathBuf {

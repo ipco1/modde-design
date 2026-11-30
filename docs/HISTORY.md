@@ -2,6 +2,25 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-30 · v0.1.1: crash log, Windows stack and home folder
+- Report: drawing on the mood board crashes the app on Windows. Not reproduced: a headless run of the canvas
+  (`canvas::show` with real pointer events: five pencil strokes, both erasers, Discard) on a 1 MB stack thread, in
+  debug and release, passes on Linux. Draw mode code is unchanged since v0.1.0. So the cause is still unknown.
+- `crates/fc-app/src/crash.rs` (new): a panic hook appends version, OS, thread, place, message and backtrace to
+  `<project>/crash.log`; a panic on the UI thread also shows a message box with the log's path (release builds on
+  Windows have no console). Verified on Linux with a forced panic (log written); the Windows message box is not.
+- `crates/fc-app/build.rs` (new): the Windows binary links with an 8 MB main stack (Windows' default is 1 MB, Linux
+  and macOS 8 MB), since a stack overflow is a silent Windows-only crash. Not verified on Windows.
+- `fc-core/src/project.rs`: `default_root` falls back to `%USERPROFILE%` when `HOME` is unset (Windows), so the
+  default project is `Documents\Frankencanvas` instead of `.\Frankencanvas` next to wherever the app was started.
+- Version 0.1.1. Build, clippy (no warnings) and `cargo test --workspace` pass on Linux.
+
+## 2026-11-30 · GitHub Actions only for releases
+- Owner asked to stop spending Actions minutes. `.github/workflows/ci.yml` (now "Release") runs only on `v*` tags
+  and `workflow_dispatch`: the clippy/test job is gone, the three platform builds stay (`fail-fast`), and the GitHub
+  Release is created only when all of them compile. Artifacts kept 7 days. `AGENTS.md` feedback log updated.
+- Not verified on GitHub (no tag pushed); YAML edited by hand.
+
 ## 2026-11-30 · Motion is a launch mode in the repo docs
 - Owner: "Motion enters the program from the start." `AGENTS.md` §1 (three launch modes, Motion frame ids in the
   Pencil kit) and a new feedback-log entry (2026-11-30: Motion, After Effects timeline and shortcuts, layout, send to

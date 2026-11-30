@@ -72,7 +72,7 @@ on one infinite canvas, written in Rust.
 | Operations, undo, authorship | `crates/fc-core/src/journal.rs`, `author.rs`, `history.rs` |
 | Colours and palette (DR6.1) | `crates/fc-core/src/color/` (`ColorRef`, `Color16`, `palette.rs`, `convert.rs`, `names.rs`, `extract.rs`) |
 | Rich text (DR6) | `crates/fc-core/src/richtext/` (Markdown dialect, edits, completions), `crates/fc-app/src/richtext/` (layout, cache, editor, popup, emoji); cards use it through `canvas/rich_card.rs` |
-| App shell & state (lead only) | `crates/fc-app/src/app.rs`, `main.rs`, both `Cargo.toml`s |
+| App shell & state (lead only) | `crates/fc-app/src/app.rs`, `main.rs`, `crash.rs` (crash log), `build.rs` (Windows stack), both `Cargo.toml`s |
 | Canvas | `canvas/` (map and how-tos in `canvas/README.md`): view (`index.rs`, `camera.rs`, `grid.rs`, `minimap.rs`, `scrollbars.rs`, `snap.rs`), input (`pointer.rs`, `drag.rs`, `create.rs`, `select.rs`, `selection_keys.rs`), lines and ink (`links.rs`, `connectors.rs`, `draw_mode.rs`, `ink.rs`), menus (`menu.rs`, `selection_menu.rs`, `arrange_menu.rs`, `image_menu.rs`, `view_menu.rs`), text (`editor.rs`, `format_bar.rs`), item kinds in `canvas/cards/`, one file each |
 | Tools and shortcuts | `tool.rs` (the `TOOLS` table), `shortcuts.rs` (joins each area's `BINDINGS`; scopes `Always`, `App`, `Canvas`) |
 | Areas | `dashboard/` (DR1), `resume.rs` (reopen where you left off), `boards/` (DR2 settings, icons, back/forward), `clipboard/` (DR4.5), `page_editor.rs` (DR5.3), `image_viewer/` (DR5.5 viewer, crop, gallery), `swatch_font/` (DR5.11–5.12 palette, fonts, eyedropper), `my_tasks.rs` + `calendar.rs` (DR8.4–8.5 My tasks, calendar), `reminders.rs` (DR8.2 notices), `task_fields.rs` (assign someone new, shared task), `clock.rs` (local time), `color_picker.rs` (shared widget) |
@@ -123,6 +123,10 @@ cargo clippy --workspace --all-targets
 
 ## 3. Owner feedback log (newest first)
 
+- **2026-11-30 (CI cost)**
+  - "Quitemos los gh, que solo se ejecuten para un release que compile": GitHub Actions run only on `v*` tags (and
+    by hand). No CI on pushes or PRs; lint and tests are local. This replaces "CI builds on every push" (2026-11-26).
+
 - **2026-11-30 (Motion)**
   - "Motion enters the program from the start." It is a launch mode next to Draft and Design. This replaces "Remove
     the Motion timeline for now. It is built last, if it makes the cut" (2026-11-22) and the disabled "Pronto" button.
@@ -150,7 +154,7 @@ cargo clippy --workspace --all-targets
   - Licence: **AGPL-3.0 from commit 0**, no version may stay under MIT. History is rewritten for it; never add
     another licence. Third-party licences (Phosphor icons, MIT) stay as they are.
   - Versions: SemVer tags `vMAJOR.MINOR.PATCH` matching `Cargo.toml`; first release `v0.1.0`. CI builds Linux,
-    Windows and macOS on every push and publishes a GitHub Release on `v*` tags (`.github/workflows/ci.yml`).
+    Windows and macOS (only on `v*` tags since 2026-11-30) and publishes a GitHub Release on `v*` tags (`.github/workflows/ci.yml`).
   - Plan: rename the app and repo, move the repo under the owner's company and offer a paid service later. Kiroween
     needs the repo public and open source until judging ends (2027-01-29).
   - Never credit Claude in commits or PRs (no co-author, "generated with" or similar).

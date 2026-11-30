@@ -11,6 +11,7 @@ mod calendar;
 mod canvas;
 mod clipboard;
 mod clock;
+mod crash;
 mod color_picker;
 mod dashboard;
 mod demo;
@@ -56,6 +57,7 @@ fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let board = boards::board_from_args(&args);
     let path = boards::args_without_link(&args).into_iter().next().map(std::path::PathBuf::from);
+    crash::install(&crash::project_root(path.as_ref()));
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Frankencanvas")
