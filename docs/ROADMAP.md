@@ -58,9 +58,9 @@ Kiroween deadline: **2026-12-04, 14:00 Pacific**. Statuses: `passed` (date, comm
 |:--|:--|:--|:--|:--|
 | DA1 | Screen from a brief: the *Customers* CRM page, 1440×1024, after `designv2.md` v5 | ≤ 20 calls · 0 hand coordinates · all inside the root frame · 3 weights · icons · tokens light/dark · `design_check` 0 · render looked at | **passed** 2026-11-30 (`feat/design-output`): 12 calls, 467 nodes, 0 problems light and dark, Geist 400/500/600; `scripts/scenarios/design_customers.py` | — |
 | DA2 | Restyle: the same screen in dark mode, then a new brand accent | ≤ 3 calls · `design_check` 0 (contrast) · render looked at | failing: dark mode found 4 contrast problems (`fg3` dark token) | token fix; a run |
-| DA3 | Edit a screen someone else made: rename, move a column, add a filter, by node names | ≤ 6 calls · layout unbroken · `design_check` 0 | not run | `design_read` by name and path |
+| DA3 | Edit a screen someone else made: rename, move a column, add a filter, by node names | ≤ 6 calls · layout unbroken · `design_check` 0 | **passed** 2026-11-30 (`feat/design-output`): 5 calls, 0 ids sent, 0 problems; `scripts/scenarios/design_edit_by_name.py` | — |
 | DA4 | Repeated rows as a component: table rows from one component; change the main, every row follows | DA1's budget + ≤ 3 calls for the change | not run | components and instances (G1–G3); `copy` overrides by key |
-| DA5 | The phone version of DA1 | ≤ 10 calls · fill/hug only · `design_check` 0 | not run | — |
+| DA5 | The phone version of DA1 | ≤ 10 calls · fill/hug only · `design_check` 0 | **passed** 2026-11-30 (`feat/design-output`): 8 calls, 135 nodes, 0 fixed widths, 0 problems light and dark; `scripts/scenarios/design_phone.py` | — |
 | DA6 | Hand-off: export DA1 to SVG and to HTML + CSS that look like the render | SVG = render (pixel diff below a threshold) · HTML opens and matches | not run | code export (K2, K3) |
 | DA7 | Design from the mood board: colours, images and fonts of a Draft board become variables and assets of a screen | ≤ 6 calls · every image by asset reference | not run | cross-board reads; assets by reference |
 

@@ -75,6 +75,20 @@ fn own_size(child: &FlowChild) -> V2 {
     child.layout.clamp(child.size)
 }
 
+/// How much room a child asks for across the flow: a child that fills across asks for none beyond its minimum,
+/// so a hairline that fills a hugging row's height doesn't hold the row open at its own height (Figma's rule).
+fn cross_need(child: &FlowChild, is_horizontal: bool) -> f32 {
+    let (sizing, min) = if is_horizontal {
+        (child.layout.height, child.layout.min_height)
+    } else {
+        (child.layout.width, child.layout.min_width)
+    };
+    if sizing == Sizing::Fill {
+        return min.unwrap_or(0.0);
+    }
+    cross(own_size(child), is_horizontal)
+}
+
 /// The frame's size after hugging its children on the axes set to hug. A wrapping frame that hugs its width keeps
 /// one row.
 fn hug_size(frame_size: V2, layout: &AutoLayout, children: &[FlowChild], flow: &[usize]) -> V2 {
@@ -94,9 +108,9 @@ fn hug_size(frame_size: V2, layout: &AutoLayout, children: &[FlowChild], flow: &
     let mut content_cross: f32 = 0.0;
     for (index, line) in lines.iter().enumerate() {
         let sizes = line.iter().map(|child| own_size(&children[*child]));
-        let line_main = sizes.clone().map(|size| main(size, is_horizontal)).sum::<f32>()
+        let line_main = sizes.map(|size| main(size, is_horizontal)).sum::<f32>()
             + layout.gap * line.len().saturating_sub(1) as f32;
-        let line_cross = sizes.map(|size| cross(size, is_horizontal)).fold(0.0, f32::max);
+        let line_cross = line.iter().map(|child| cross_need(&children[*child], is_horizontal)).fold(0.0, f32::max);
         content_main = content_main.max(line_main);
         content_cross += line_cross + if index > 0 { layout.line_gap } else { 0.0 };
     }
@@ -130,7 +144,7 @@ fn break_lines(layout: &AutoLayout, children: &[FlowChild], flow: &[usize], inne
 /// The main length and cross height a row takes (fill children counted at their own size).
 fn line_extent(layout: &AutoLayout, children: &[FlowChild], line: &[usize], inner: V2) -> V2 {
     let is_horizontal = layout.direction != Direction::Vertical;
-    let cross_size = line.iter().map(|child| cross(own_size(&children[*child]), is_horizontal)).fold(0.0, f32::max);
+    let cross_size = line.iter().map(|child| cross_need(&children[*child], is_horizontal)).fold(0.0, f32::max);
     from_parts(main(inner, is_horizontal), cross_size, is_horizontal)
 }
 

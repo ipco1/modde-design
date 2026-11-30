@@ -31,6 +31,16 @@ fn a_hugging_row_wraps_its_children_with_gap_and_padding() {
 }
 
 #[test]
+fn a_child_that_fills_across_a_hugging_row_takes_the_rows_height_and_doesnt_set_it() {
+    let mut hairline = child(1.0, 100.0);
+    hairline.layout.height = Sizing::Fill;
+    let arranged = arrange(v2(10.0, 10.0), &row(0.0, 0.0), &[child(80.0, 40.0), hairline]);
+    assert_eq!(arranged.frame_size, v2(81.0, 40.0));
+    let line = arranged.boxes[1].unwrap();
+    assert_eq!(line.max.y - line.min.y, 40.0);
+}
+
+#[test]
 fn a_fixed_column_aligns_its_children_in_the_alignment_box() {
     let layout = AutoLayout {
         direction: Direction::Vertical,
