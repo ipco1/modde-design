@@ -93,7 +93,7 @@ const ALL_TOOLS: &[&str] = &[
     "vector_outline",
     // Design v2: the node tree, checks, renders, icons and variables.
     "design_apply", "design_move", "design_read", "design_check", "design_render", "design_guide", "icon_search",
-    "variables_set", "variables_mode_set", "variables_read",
+    "variables_set", "variables_mode_set", "variables_read", "moodboard_read",
 ];
 
 struct T {

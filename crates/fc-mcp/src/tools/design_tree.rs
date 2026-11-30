@@ -68,6 +68,12 @@ pub(super) fn tools() -> Vec<Tool> {
         kind_tool!("variables_set", Variables, VariablesCommand::Set, VariablesSet),
         kind_tool!("variables_mode_set", Variables, VariablesCommand::ModeSet, VariableModeSet),
         Tool {
+            name: "moodboard_read",
+            desc: Desc::Schema("Reads a board's colours, images and fonts."),
+            schema: || schemars::schema_for!(fc_core::moodboard::MoodboardRead),
+            run: moodboard_read,
+        },
+        Tool {
             name: "variables_read",
             desc: Desc::Schema("Reads the project's variables and modes."),
             schema: || schemars::schema_for!(VariablesRead),
@@ -107,13 +113,17 @@ struct Applied {
 fn design_apply(server: &mut Server, args: Value) -> Result<Value, String> {
     let apply = parse::<DesignApply>(args)?;
     let board = apply.board;
-    let outcome = server.apply(Command::Design(DesignCommand::Apply(apply)))?;
+    let command = DesignCommand::Apply(apply);
+    let changed = command.items();
+    let outcome = server.apply(Command::Design(command))?;
     let (doc, _) = server.board_doc(board)?;
     crate::render::register_families(&doc);
     let named: Vec<Id> = outcome.names.values().copied().collect();
     let read = DesignRead { board, ids: Some(named.clone()), depth: Some(0), problems: Some(false), ..Default::default() };
     let nodes = design_tree::read(&doc, &read)?.nodes;
-    let roots = roots_of(&doc, &outcome.items);
+    // The trees the call made, and the nodes it changed (a mode switch on a screen checks the whole screen).
+    let mut roots = roots_of(&doc, &outcome.items);
+    roots.extend(changed.into_iter().filter(|id| doc.item(*id).is_some()));
     let problems = design_tree::check::problems(&doc, Some(&roots));
     to_json(Applied { outcome, nodes, problems })
 }
@@ -172,7 +182,8 @@ fn design_check(server: &mut Server, args: Value) -> Result<Value, String> {
 
 /// Renders nodes as a PNG image you can look at (Design: export as PNG): a frame with what is inside it, several
 /// nodes, or every top-level node. Text uses the installed fonts and the bundled Inter. Returns the image as an MCP
-/// image block, plus its size; `save_to` also writes the file. Nothing on the board changes.
+/// image block, plus its size and the problems `design_check` finds in those nodes; `save_to` also writes the file.
+/// Nothing on the board changes.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct DesignRender {
     pub board: BoardId,
@@ -195,6 +206,9 @@ struct Rendered {
     #[serde(skip_serializing_if = "Option::is_none")]
     saved_to: Option<String>,
     skipped: Vec<fc_core::export::svg::SkippedItem>,
+    /// What `design_check` finds in the rendered nodes, so one call looks and checks.
+    problem_count: usize,
+    problems: Vec<Problem>,
     /// Turned into an MCP image block by `tool_result`.
     #[serde(rename = "_mcp_image")]
     image: crate::McpImage,
@@ -224,7 +238,10 @@ fn design_render(server: &mut Server, args: Value) -> Result<Value, String> {
         }
         std::fs::write(path, &png.bytes).map_err(|error| format!("can't write {}: {error}", path.display()))?;
     }
+    let problems = design_tree::check::problems(&doc, Some(&items));
     to_json(Rendered {
+        problem_count: problems.len(),
+        problems,
         width: png.width,
         height: png.height,
         scale: png.scale,
@@ -265,7 +282,7 @@ fn icon_search(_server: &mut Server, args: Value) -> Result<Value, String> {
     Ok(json!({ "library": "phosphor", "icons": icons }))
 }
 
-/// Reads the project's variables (tokens) and modes, and the mode the board uses.
+/// Reads the project's variables (tokens), collections, modes and text styles, and the mode the board uses.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct VariablesRead {
     /// Any board of the project.
@@ -278,6 +295,11 @@ struct VariablesView {
     #[serde(skip_serializing_if = "Option::is_none")]
     board_mode: Option<String>,
     variables: BTreeMap<String, Variable>,
+    /// Collections besides the default one, with their modes (the first is each one's default).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    collections: Vec<fc_core::variables::VariableCollection>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    text_styles: Vec<fc_core::variables::TextStyle>,
 }
 
 fn variables_read(server: &mut Server, args: Value) -> Result<Value, String> {
@@ -293,7 +315,21 @@ fn variables_read(server: &mut Server, args: Value) -> Result<Value, String> {
         modes: fc_core::variables::modes_of(&view.project.variable_modes),
         board_mode: view.settings.variable_mode,
         variables,
+        collections: view.project.variable_collections,
+        text_styles: view.project.text_styles,
     })
+}
+
+/// A mood board's colours, images and fonts (`fc_core::moodboard`), from any board, live or offline.
+fn moodboard_read(server: &mut Server, args: Value) -> Result<Value, String> {
+    let read = parse::<fc_core::moodboard::MoodboardRead>(args)?;
+    let board = read.board;
+    let view = server.query(&Request::Read { board }, |ws| {
+        let view = fc_core::query::board_read(ws, board).ok_or_else(|| format!("board {board} does not exist"))?;
+        to_json(view)
+    })?;
+    let view: BoardView = serde_json::from_value(view).map_err(|error| format!("unexpected board view: {error}"))?;
+    to_json(fc_core::moodboard::read(&view))
 }
 
 // ------------------------------------------------------------------ the guide
@@ -344,4 +380,20 @@ or icons and low contrast. Fix with `update`. Then `design_render` (a frame id, 
 at; `save_to` writes it. `design_read` gives the tree (compact; `fields: ["style", "layout", "text"]` for more).
 
 Call `history_checkpoint` when the request is done: everything since the last one undoes as one step.
+
+## Components: build a thing once, use it many times
+- A `{"type": "component", "key": "row", …}` node is a main component (or `component_create` on a frame).
+  `{"type": "instance", "component": "@row", "width": "fill", "overrides": {"name": {"text": "Ada"}}}` shows it;
+  overrides address the main's descendants by `key` (else layer name), `"pill/label"` reaches into a nested
+  instance. Keys inside a component come back named through it: `names["row/name"]`.
+- Change the main (`update` its nodes) and every instance follows, keeping its overrides. An `update` on a node
+  inside an instance becomes an override. `reset_overrides` and `detach` undo or cut the link; `design_read` gives an
+  instance's `component.main` (go to main).
+- Variants: a `component_set` node whose children are `component`s with `variant` values (`{"state": "hover"}`),
+  or `component_combine` on existing mains. An instance picks one with `variant`, also later with `instance_set`.
+- Component properties: `property_definitions` on a component or set, `[{"name": "label", "kind": "text",
+  "target": "label", "default": "Button"}, {"name": "has_icon", "kind": "boolean", "target": "icon", "default":
+  true}, {"name": "icon", "kind": "instance_swap", "target": "icon", "default": <main id>}]`; an instance sets
+  `properties: {"label": "Save", "has_icon": false}`.
+- `copy` takes `overrides` too, for its descendants.
 "##;

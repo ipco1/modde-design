@@ -215,6 +215,30 @@ the board uses), so a text without a width hugs its words and one with a width (
 Renders use resvg with the installed fonts plus the bundled ones; a family that isn't installed renders and
 measures as Inter, and `design_check` says so (`missing_font`).
 
+### Components and the design system
+
+- **Components:** a `{"type": "component", …}` node (or `component_create` on a frame) is a main;
+  `{"type": "instance", "component": "@row", "overrides": {"name": {"text": "Ada"}, "status/label": {…}}}` shows
+  it. Overrides address the main's descendants by key path (`key`, else layer name; `/` reaches into nested
+  instances). Every board command rebuilds instances from their mains (`fc_core::components`), keeping overrides;
+  an edit of a node inside an instance, by any tool or the app, is kept as an override. `instance_set` (swap,
+  `variant`, `properties`, more overrides), `reset_overrides`, `detach`; `copy` takes `overrides` too. Keys inside a
+  component come back as `row/name` in `names`.
+- **Variants and properties:** a `component_set` node holds `component` children with `variant` values
+  (`component_combine` groups existing mains); `property_definitions` (`boolean` → visibility, `text` → a text's
+  words, `instance_swap` → a nested instance's main) on the set or main, `properties` on the instance. An instance of
+  a set shows its first variant.
+- **Variables:** `variables_set` takes `collections` (each with its own modes), `mode_renames`, aliases as
+  `"$other"` (resolved in the target collection's mode), and `boolean` / `string` variables (bound as `visible:
+  "$flag"` and `font_family: "$font"`). A frame's or board's mode applies to every collection that has a mode of
+  that name; the others use their first mode.
+- **Text styles:** `variables_set` `text_styles` (family, weight, size, line height, letter spacing); a text binds one
+  with `text_style`; editing the style re-measures every text that uses it; a font setting given by hand detaches.
+- **From the mood board:** `moodboard_read` gives any board's swatch colours (with a variable name), images (asset
+  ids and card sizes) and fonts, for `variables_set` and image nodes by asset reference.
+- `design_apply` checks what it created and what it changed; `design_render` answers with the rendered nodes'
+  problems, so one call looks and checks.
+
 The older one-op tools (`item_create`, `item_style`, `layout_set`, `frame_create`…) still work on design boards;
 an item they create or move lands in the frame under its centre, as a drop does in the app. `design_apply` and
 `design_move` never guess: their parents are what you say.

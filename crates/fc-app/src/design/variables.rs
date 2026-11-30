@@ -1,8 +1,11 @@
 //! The Variables window (kit G-11, "Local variables"): the project's design variables (tokens, `fc_core::variables`)
-//! with one value per mode (light, dark). The left column picks a collection (colours, numbers, strings: a
-//! variable's kind), the table lists its variables with a column per mode, and "Create variable" adds one. A
-//! colour opens a picker with its hex; a number drags or types; a string types. A double-click on a name renames
-//! the variable (bound items follow it), and a row's minus removes it (items bound to it keep their last value).
+//! by collection, with a column per mode of the collection. The left column lists the collections (the default one
+//! and the project's own, with "New collection"); the table lists the collection's variables grouped by their
+//! `group/` prefix, with "Create variable" (colour, number, string or boolean). A colour opens a picker with its
+//! hex and the colour variables to alias; a number drags or types; a string types; a boolean switches. An alias
+//! shows the variable it follows. A double-click on a name renames the variable (bound items follow it), on a mode's
+//! header renames the mode; the header's plus adds a mode; a row's minus removes the variable (items bound to it
+//! keep their last value).
 //!
 //! Every change is one `variables_set` Command (`Command::Variables`), which also re-resolves the items bound to
 //! the variable on every board of the project. The window itself is view state (`DesignState::variables`).
@@ -14,7 +17,8 @@ use crate::theme;
 use crate::widgets::{self, IconButtonSize, NavRow, NavTrailing};
 use eframe::egui::{self, Margin, RectAlign, Sense, Ui, pos2, vec2};
 use fc_core::variables::{
-    self, Variable, VariableKind, VariableRename, VariableSpec, VariableValue, VariablesCommand, VariablesSet,
+    self, CollectionSpec, ModeRename, Variable, VariableKind, VariableRename, VariableSpec, VariableValue,
+    VariablesCommand, VariablesSet,
 };
 use fc_core::variables::Palette;
 use fc_core::{BoardId, Command, Id, Rgba};
@@ -30,28 +34,52 @@ const VALUE_COLUMN_WIDTH: f32 = 200.0;
 const ROW_HEIGHT: f32 = 36.0;
 const COLUMN_GAP: f32 = 12.0;
 const PICKER_WIDTH: f32 = 220.0;
+/// Height of the colour picker's list of variables to alias (screen points).
+const ALIAS_LIST_HEIGHT: f32 = 160.0;
 /// Where a name's icon centre and its text start in the name cell (screen points).
 const NAME_ICON_INSET: f32 = 12.0;
 const NAME_TEXT_INSET: f32 = 28.0;
-/// The collections of the left column: one per kind of variable.
-const COLLECTIONS: [(VariableKind, &str); 3] =
-    [(VariableKind::Color, "Colours"), (VariableKind::Number, "Numbers"), (VariableKind::String, "Strings")];
-/// The name a new variable starts with, numbered when taken ("color-2").
-const NEW_NAMES: [(VariableKind, &str); 3] =
-    [(VariableKind::Color, "color"), (VariableKind::Number, "number"), (VariableKind::String, "text")];
+/// The kinds "Create variable" offers, and the name a new one starts with, numbered when taken ("color-2").
+const NEW_NAMES: [(VariableKind, &str, &str); 4] = [
+    (VariableKind::Color, "color", "Colour"),
+    (VariableKind::Number, "number", "Number"),
+    (VariableKind::String, "text", "String"),
+    (VariableKind::Boolean, "flag", "Boolean"),
+];
+/// The left column's name for the project's default collection.
+const DEFAULT_COLLECTION_LABEL: &str = "Default";
 
 /// What the user changed in the window this frame, sent as one `variables_set`.
-struct Edits<'a> {
-    specs: &'a mut Vec<VariableSpec>,
-    removed: &'a mut Vec<String>,
-    renamed: &'a mut Option<VariableRename>,
+#[derive(Default)]
+struct Edits {
+    specs: Vec<VariableSpec>,
+    removed: Vec<String>,
+    renamed: Option<VariableRename>,
+    collections: Vec<CollectionSpec>,
+    mode_renames: Vec<ModeRename>,
+    /// The default collection's new mode list.
+    default_modes: Option<Vec<String>>,
+}
+
+impl Edits {
+    fn is_empty(&self) -> bool {
+        self.specs.is_empty()
+            && self.removed.is_empty()
+            && self.renamed.is_none()
+            && self.collections.is_empty()
+            && self.mode_renames.is_empty()
+            && self.default_modes.is_none()
+    }
 }
 
 /// The window's view state.
 #[derive(Default)]
 pub struct VariablesState {
     pub is_open: bool,
-    collection: VariableKind,
+    /// The collection shown: `None` is the default one.
+    collection: Option<String>,
+    /// The mode being renamed (a double-click on its header) and the name typed so far.
+    renaming_mode: Option<(String, String)>,
     search: String,
     /// The row picked last (accent row, kit G-11's `accent/default`).
     selected: Option<String>,
@@ -110,13 +138,21 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
         return;
     }
     let palette = palette(app);
-    let modes = palette.modes.clone();
-    let all: Vec<Variable> = palette.variables.values().cloned().collect();
-    let mut specs: Vec<VariableSpec> = Vec::new();
-    let mut removed: Vec<String> = Vec::new();
-    let mut renamed: Option<VariableRename> = None;
+    let mut all: Vec<Variable> = palette.variables.values().cloned().collect();
+    all.sort_by(|a, b| a.name.cmp(&b.name));
+    let mut collections: Vec<(String, Vec<String>)> =
+        palette.collections.iter().map(|(name, modes)| (name.clone(), modes.clone())).collect();
+    collections.sort();
+    let mut edits = Edits::default();
     let mut is_closed = false;
     let state = &mut app.design_ui.variables;
+    if state.collection.as_ref().is_some_and(|name| !palette.collections.contains_key(name)) {
+        state.collection = None;
+    }
+    let modes = match &state.collection {
+        Some(name) => palette.collections.get(name).cloned().unwrap_or_default(),
+        None => palette.modes.clone(),
+    };
     let modal = egui::Modal::new(egui::Id::unique("fc-design-variables"))
         .frame(widgets::modal_frame())
         .backdrop_color(theme::overlay_scrim())
@@ -124,20 +160,27 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
             ui.set_width(WINDOW_WIDTH);
             is_closed = title_bar(ui, state);
             ui.horizontal_top(|ui| {
-                collections(ui, state, &all);
+                collections_column(ui, state, &all, &collections, &mut edits);
                 ui.add_space(COLUMN_GAP);
-                let mut edits = Edits { specs: &mut specs, removed: &mut removed, renamed: &mut renamed };
                 ui.vertical(|ui| table(ui, state, &all, &modes, &mut edits));
             });
         });
     if is_closed || modal.should_close() {
         app.design_ui.variables.is_open = false;
     }
-    if specs.is_empty() && removed.is_empty() && renamed.is_none() {
+    if edits.is_empty() {
         return;
     }
-    let rename = renamed.into_iter().collect();
-    let set = VariablesSet { board: app.current, variables: specs, remove: removed, rename, modes: None };
+    let set = VariablesSet {
+        board: app.current,
+        variables: edits.specs,
+        remove: edits.removed,
+        rename: edits.renamed.into_iter().collect(),
+        modes: edits.default_modes,
+        collections: edits.collections,
+        mode_renames: edits.mode_renames,
+        ..VariablesSet::default()
+    };
     canvas::emit(app, Command::Variables(VariablesCommand::Set(set)));
 }
 
@@ -158,23 +201,40 @@ fn title_bar(ui: &mut Ui, state: &mut VariablesState) -> bool {
     is_closed
 }
 
-/// The collections column: one row per kind of variable, with its count.
-fn collections(ui: &mut Ui, state: &mut VariablesState, all: &[Variable]) {
+/// The collections column: the default collection and the project's own, each with its count, then "New
+/// collection".
+fn collections_column(
+    ui: &mut Ui,
+    state: &mut VariablesState,
+    all: &[Variable],
+    collections: &[(String, Vec<String>)],
+    edits: &mut Edits,
+) {
     ui.vertical(|ui| {
         ui.set_width(COLLECTIONS_WIDTH);
         caption(ui, "Collections");
-        for (kind, label) in COLLECTIONS {
-            let count = all.iter().filter(|variable| variable.kind == kind).count();
+        let names = std::iter::once(None).chain(collections.iter().map(|(name, _)| Some(name.clone())));
+        for name in names {
+            let count = all.iter().filter(|variable| variable.collection == name).count();
             let row = NavRow {
                 icon: Some(Icon::FolderSimple),
-                label,
+                label: name.as_deref().unwrap_or(DEFAULT_COLLECTION_LABEL),
                 trailing: NavTrailing::Count(count),
-                is_selected: state.collection == kind,
+                is_selected: state.collection == name,
                 is_enabled: true,
             };
             if widgets::nav_row(ui, &row).clicked() {
-                state.collection = kind;
+                state.collection = name;
             }
+        }
+        let (kind, size) = (widgets::ButtonKind::Ghost, widgets::ButtonSize::Small);
+        if widgets::button(ui, kind, size, Some(Icon::Plus), "New collection").clicked() {
+            let is_taken = |name: &str| collections.iter().any(|(known, _)| known == name);
+            let name = (1..).map(|number| format!("collection-{number}")).find(|name| !is_taken(name));
+            let name = name.expect("an unbounded series");
+            // ponytail: a new collection starts with one mode, "value", as Figma's "Mode 1".
+            edits.collections.push(CollectionSpec { name: name.clone(), modes: Some(vec!["value".into()]) });
+            state.collection = Some(name);
         }
     });
 }
@@ -183,38 +243,111 @@ fn caption(ui: &mut Ui, text: &str) {
     ui.label(egui::RichText::new(text).font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
 }
 
-/// The variables of the picked collection: a header with the modes, a row per variable, "Create variable".
-fn table(ui: &mut Ui, state: &mut VariablesState, all: &[Variable], modes: &[String], edits: &mut Edits<'_>) {
+/// The variables of the picked collection: a header with the modes (and a plus that adds one), a row per variable
+/// under its group's caption, "Create variable".
+fn table(ui: &mut Ui, state: &mut VariablesState, all: &[Variable], modes: &[String], edits: &mut Edits) {
     ui.horizontal(|ui| {
         cell(ui, NAME_COLUMN_WIDTH, |ui| caption(ui, "Name"));
         for mode in modes {
-            cell(ui, VALUE_COLUMN_WIDTH, |ui| caption(ui, &mode_label(mode)));
+            cell(ui, VALUE_COLUMN_WIDTH, |ui| mode_header(ui, state, mode, edits));
+        }
+        if modes.len() < variables::MAX_MODES
+            && widgets::icon_button(ui, Icon::Plus, IconButtonSize::Small, false, "Add a mode").clicked()
+        {
+            let name = (2..).map(|number| format!("mode-{number}")).find(|name| !modes.contains(name));
+            let mut new_modes = modes.to_vec();
+            new_modes.extend(name);
+            match &state.collection {
+                Some(collection) => {
+                    edits.collections.push(CollectionSpec { name: collection.clone(), modes: Some(new_modes) });
+                }
+                None => edits.default_modes = Some(new_modes),
+            }
         }
     });
     widgets::separator(ui);
     let query = state.search.trim().to_lowercase();
-    let mut shown: Vec<&Variable> = all
+    let shown: Vec<&Variable> = all
         .iter()
-        .filter(|variable| variable.kind == state.collection)
+        .filter(|variable| variable.collection == state.collection)
         .filter(|variable| query.is_empty() || variable.name.to_lowercase().contains(&query))
         .collect();
-    shown.sort_by(|a, b| a.name.cmp(&b.name));
     egui::ScrollArea::vertical().max_height(TABLE_HEIGHT).auto_shrink([false, true]).show(ui, |ui| {
+        let mut group: Option<&str> = None;
         for variable in shown {
-            row(ui, state, variable, modes, edits);
+            let own_group = variable.name.rsplit_once('/').map(|(prefix, _)| prefix);
+            if own_group.is_some() && own_group != group {
+                ui.add_space(4.0);
+                caption(ui, own_group.unwrap_or_default());
+            }
+            group = own_group;
+            row(ui, state, variable, all, modes, edits);
         }
         let (kind, size) = (widgets::ButtonKind::Ghost, widgets::ButtonSize::Small);
         let create = widgets::button(ui, kind, size, Some(Icon::Plus), "Create variable");
-        if create.clicked() {
-            let name = new_name(all, state.collection);
-            edits.specs.push(new_variable(&name, state.collection));
-            state.selected = Some(name);
-        }
+        egui::Popup::menu(&create).frame(widgets::menu_frame()).show(|ui| {
+            for (variable_kind, _, label) in NEW_NAMES {
+                let row_kind = widgets::MenuRowKind::Default;
+                if widgets::menu_row(ui, row_kind, Some(kind_icon(variable_kind)), label, "").clicked() {
+                    let name = new_name(all, variable_kind);
+                    let mut spec = new_variable(&name, variable_kind);
+                    spec.collection = state.collection.clone();
+                    edits.specs.push(spec);
+                    state.selected = Some(name);
+                    ui.close();
+                }
+            }
+        });
     });
 }
 
+/// A mode's column header, or its rename field after a double-click (Enter or a click away keeps it, Esc drops it).
+fn mode_header(ui: &mut Ui, state: &mut VariablesState, mode: &str, edits: &mut Edits) {
+    let is_renaming = state.renaming_mode.as_ref().is_some_and(|(from, _)| from == mode);
+    if !is_renaming {
+        let label = egui::RichText::new(mode_label(mode)).font(theme::regular(theme::UI_SM));
+        let response = ui.add(egui::Label::new(label.color(theme::text_secondary())).sense(Sense::click()));
+        let response = response.on_hover_text("Double-click to rename the mode");
+        if response.double_clicked() {
+            state.renaming_mode = Some((mode.to_owned(), mode.to_owned()));
+        }
+        return;
+    }
+    let Some((from, buffer)) = state.renaming_mode.as_mut() else { return };
+    let field = widgets::Input::new(buffer).width(VALUE_COLUMN_WIDTH - COLUMN_GAP);
+    let response = field.id_salt(("mode-rename", mode)).show(ui);
+    if !response.has_focus() && !response.lost_focus() {
+        response.request_focus();
+    }
+    let is_cancelled = ui.input(|input| input.key_pressed(egui::Key::Escape));
+    if !response.lost_focus() && !is_cancelled {
+        return;
+    }
+    let to = buffer.trim().to_owned();
+    if !is_cancelled && !to.is_empty() && to != *from {
+        edits.mode_renames.push(ModeRename { collection: state.collection.clone(), from: from.clone(), to });
+    }
+    state.renaming_mode = None;
+}
+
+fn kind_icon(kind: VariableKind) -> Icon {
+    match kind {
+        VariableKind::Color => Icon::Drop,
+        VariableKind::Number => Icon::Hash,
+        VariableKind::String => Icon::TextT,
+        VariableKind::Boolean => Icon::ToggleLeft,
+    }
+}
+
 /// One variable: its icon and name, a value per mode, and the remove button on hover.
-fn row(ui: &mut Ui, state: &mut VariablesState, variable: &Variable, modes: &[String], edits: &mut Edits<'_>) {
+fn row(
+    ui: &mut Ui,
+    state: &mut VariablesState,
+    variable: &Variable,
+    all: &[Variable],
+    modes: &[String],
+    edits: &mut Edits,
+) {
     let is_selected = state.selected.as_deref() == Some(variable.name.as_str());
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
     if is_selected {
@@ -231,11 +364,7 @@ fn row(ui: &mut Ui, state: &mut VariablesState, variable: &Variable, modes: &[St
     let layout = egui::Layout::left_to_right(egui::Align::Center);
     let mut row_ui = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(layout));
     cell(&mut row_ui, NAME_COLUMN_WIDTH, |ui| {
-        let icon = match variable.kind {
-            VariableKind::Color => Icon::Drop,
-            VariableKind::Number => Icon::Hash,
-            VariableKind::String => Icon::TextT,
-        };
+        let icon = kind_icon(variable.kind);
         let icon_center = ui.cursor().min + vec2(NAME_ICON_INSET, ROW_HEIGHT / 2.0);
         let icon_rect = egui::Rect::from_center_size(icon_center, egui::Vec2::splat(theme::ICON_SIZE));
         crate::icons::paint(ui.painter(), icon_rect, icon, theme::icon_secondary());
@@ -245,10 +374,12 @@ fn row(ui: &mut Ui, state: &mut VariablesState, variable: &Variable, modes: &[St
     for mode in modes {
         let value = variable.value_in(mode, modes).cloned();
         cell(&mut row_ui, VALUE_COLUMN_WIDTH, |ui| {
-            if let Some(changed) = value_cell(ui, state, variable, mode, value) {
+            if let Some(changed) = value_cell(ui, state, variable, all, mode, value) {
                 let values = BTreeMap::from([(mode.clone(), changed)]);
                 let name = variable.name.clone();
-                edits.specs.push(VariableSpec { name, value: None, values, kind: Some(variable.kind) });
+                let collection = variable.collection.clone();
+                let kind = Some(variable.kind);
+                edits.specs.push(VariableSpec { name, values, kind, collection, ..VariableSpec::default() });
             }
         });
     }
@@ -266,10 +397,12 @@ fn row(ui: &mut Ui, state: &mut VariablesState, variable: &Variable, modes: &[St
 }
 
 /// A variable's name, or the rename field after a double-click (Enter or a click away keeps it, Esc drops it).
-fn name_cell(ui: &mut Ui, state: &mut VariablesState, variable: &Variable, edits: &mut Edits<'_>) {
+fn name_cell(ui: &mut Ui, state: &mut VariablesState, variable: &Variable, edits: &mut Edits) {
     let is_renaming = state.renaming.as_ref().is_some_and(|(from, _)| *from == variable.name);
     if !is_renaming {
-        let text = egui::RichText::new(&variable.name).font(theme::regular(theme::UI_SM));
+        // In a group, the name without its group (the caption above shows it).
+        let short = variable.name.rsplit_once('/').map_or(variable.name.as_str(), |(_, last)| last);
+        let text = egui::RichText::new(short).font(theme::regular(theme::UI_SM));
         ui.label(text.color(theme::text_primary()));
         return;
     }
@@ -285,7 +418,7 @@ fn name_cell(ui: &mut Ui, state: &mut VariablesState, variable: &Variable, edits
     }
     let to = buffer.trim().to_owned();
     if !is_cancelled && !to.is_empty() && to != *from {
-        *edits.renamed = Some(VariableRename { from: from.clone(), to: to.clone() });
+        edits.renamed = Some(VariableRename { from: from.clone(), to: to.clone() });
         state.selected = Some(to);
     }
     state.renaming = None;
@@ -300,19 +433,31 @@ fn cell(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui)) {
     });
 }
 
-/// The value of `variable` in `mode`, as a field for its kind. Returns the new value when the user changed it.
+/// The value of `variable` in `mode`, as a field for its kind, or the variable an alias follows. Returns the new
+/// value when the user changed it.
 fn value_cell(
     ui: &mut Ui,
     state: &mut VariablesState,
     variable: &Variable,
+    all: &[Variable],
     mode: &str,
     value: Option<VariableValue>,
 ) -> Option<VariableValue> {
     let field_width = VALUE_COLUMN_WIDTH - COLUMN_GAP;
+    if let Some(target) = value.as_ref().and_then(variables::alias_of) {
+        let text = egui::RichText::new(format!("→ {target}")).font(theme::regular(theme::UI_SM));
+        ui.label(text.color(theme::accent_text())).on_hover_text("An alias: it takes this variable's value");
+        return None;
+    }
     match variable.kind {
         VariableKind::Color => {
             let color = value.as_ref().and_then(variables::color_of).unwrap_or(Rgba::rgb(0, 0, 0));
-            color_cell(ui, state, (&variable.name, mode), color, field_width)
+            let aliases: Vec<&str> = all
+                .iter()
+                .filter(|other| other.kind == VariableKind::Color && other.name != variable.name)
+                .map(|other| other.name.as_str())
+                .collect();
+            color_cell(ui, state, (&variable.name, mode), color, &aliases, field_width)
         }
         VariableKind::Number => {
             let mut number = value.as_ref().and_then(variables::number_of).unwrap_or(0.0);
@@ -320,10 +465,16 @@ fn value_cell(
             let changed = widgets::drag_value(ui, field, field_width).changed();
             if changed { Some(VariableValue::Number(number)) } else { None }
         }
+        VariableKind::Boolean => {
+            let mut is_on = value.as_ref().and_then(variables::bool_of).unwrap_or(false);
+            let changed = widgets::switch(ui, &mut is_on, "").changed();
+            if changed { Some(VariableValue::Bool(is_on)) } else { None }
+        }
         VariableKind::String => {
             let mut text = match value {
                 Some(VariableValue::Text(text)) => text,
                 Some(VariableValue::Number(number)) => number.to_string(),
+                Some(VariableValue::Bool(is_on)) => is_on.to_string(),
                 None => String::new(),
             };
             let id = ("variable", &variable.name, mode);
@@ -339,6 +490,7 @@ fn color_cell(
     state: &mut VariablesState,
     key: (&str, &str),
     color: Rgba,
+    aliases: &[&str],
     width: f32,
 ) -> Option<VariableValue> {
     let [red, green, blue, alpha] = color.0;
@@ -367,10 +519,21 @@ fn color_cell(
             {
                 picked = Some(Rgba::from(parsed));
             }
-            picked
+            let mut value = picked.map(|picked| VariableValue::Text(format!("#{}", hex_of(picked))));
+            if !aliases.is_empty() {
+                widgets::menu_header(ui, "Alias of");
+                egui::ScrollArea::vertical().max_height(ALIAS_LIST_HEIGHT).show(ui, |ui| {
+                    for name in aliases {
+                        if widgets::menu_row(ui, widgets::MenuRowKind::Default, None, name, "").clicked() {
+                            value = Some(VariableValue::Text(format!("${name}")));
+                            ui.close();
+                        }
+                    }
+                });
+            }
+            value
         });
-    let picked = shown.and_then(|inner| inner.inner)?;
-    Some(VariableValue::Text(format!("#{}", hex_of(picked))))
+    shown.and_then(|inner| inner.inner)
 }
 
 /// `RRGGBB`, or `RRGGBBAA` when the colour isn't opaque.
@@ -393,7 +556,7 @@ pub(crate) fn mode_label(mode: &str) -> String {
 
 /// The first free name of the "color", "color-2"… series for a new variable of `kind`.
 fn new_name(all: &[Variable], kind: VariableKind) -> String {
-    let base = NEW_NAMES.iter().find(|(named, _)| *named == kind).map_or("variable", |(_, base)| *base);
+    let base = NEW_NAMES.iter().find(|(named, _, _)| *named == kind).map_or("variable", |(_, base, _)| *base);
     let is_taken = |name: &str| all.iter().any(|variable| variable.name == name);
     if !is_taken(base) {
         return base.to_owned();
@@ -408,8 +571,9 @@ fn new_variable(name: &str, kind: VariableKind) -> VariableSpec {
         VariableKind::Color => VariableValue::Text("#000000".to_owned()),
         VariableKind::Number => VariableValue::Number(0.0),
         VariableKind::String => VariableValue::Text(String::new()),
+        VariableKind::Boolean => VariableValue::Bool(true),
     };
-    VariableSpec { name: name.to_owned(), value: Some(value), values: BTreeMap::new(), kind: Some(kind) }
+    VariableSpec { name: name.to_owned(), value: Some(value), kind: Some(kind), ..VariableSpec::default() }
 }
 
 #[cfg(test)]
@@ -417,7 +581,7 @@ mod tests {
     use super::*;
 
     fn variable(name: &str) -> Variable {
-        Variable { name: name.to_owned(), kind: VariableKind::Color, values: BTreeMap::new() }
+        Variable { name: name.to_owned(), kind: VariableKind::Color, values: BTreeMap::new(), collection: None }
     }
 
     #[test]

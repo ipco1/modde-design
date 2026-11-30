@@ -249,6 +249,14 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Variables window (G-11): add, change, rename, remove, modes; a frame's or board's mode | `variables_set`, `variables_mode_set`, `variables_read` (read) | [x] (window: design-ux) |
 | Icon picker | `icon_search` (read) + an `icon` node / `item_create` `{"Icon": {"name": …}}` | [x] (picker: design-ux) |
 | — (agent help) | `design_guide` (read) | UI-only for agents: the workflow text |
+| Create component (Ctrl+Alt+K; a selection that isn't one frame is wrapped first), component sets, variants | `design_apply` `component_create`, `component_combine`, nodes `component` / `component_set` | [x] |
+| Place an instance (Assets tab: click or drag a component) | `design_apply` insert `{"type": "instance", "component": …, "overrides": …}` | [x] |
+| Instance section: variant selects, component properties, Go to main component, Reset all changes, Detach (Ctrl+Alt+B) | `design_apply` `instance_set`, `reset_overrides`, `detach`; go to main = `design_read`'s `component.main` + `selection_set` | [x] |
+| Edit a node inside an instance (any panel or tool) | the edit's own command; kept as an override (`components::Before`) | [x] |
+| Variables window: collections, add and rename modes, boolean variables, aliases (colour picker's "Alias of") | `variables_set` (`collections`, `modes`, `mode_renames`, `"$alias"` values) | [x] |
+| Properties panel Variables section: bind radius, gap, padding, font size, visibility, text style | `design_apply` `update` with `"$name"` / `text_style` | [x] |
+| Assets tab: text styles (click applies to the selected texts) | `design_apply` `update` `text_style`; styles made with `variables_set` `text_styles` | [x] |
+| Read a mood board's colours, images and fonts from a design space | `moodboard_read` (read) | [x] (the app shows the board itself; the Assets tab lists the project's images) |
 
 ### Status (2026-11-22, after the DR1–DR6 run)
 147 tools then, 208 after the Design layout run (2026-11-26), 218 after Design v2 (2026-11-27) (`fc-mcp/tests/handler.rs` `ALL_TOOLS`, checked

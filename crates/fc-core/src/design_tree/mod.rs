@@ -111,6 +111,12 @@ pub struct Node {
     pub tokens: Option<TokenBindings>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub problems: Vec<Problem>,
+    /// Its stable local name (`key` on insert), which component overrides use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// Its part in a component: main, set, instance or a part of one (`components.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub component: Option<crate::components::NodeComponent>,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -139,6 +145,9 @@ pub struct NodeStyle {
     pub opacity: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// An image node's asset id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -288,7 +297,7 @@ fn node_of(doc: &Document, item: &Item, children: Vec<Id>) -> Node {
     Node {
         id: item.id,
         name: item.name.clone(),
-        node_type: node_type(&item.kind),
+        node_type: crate::components::node_type_of(item).unwrap_or_else(|| node_type(&item.kind)),
         parent: tree_parent(item),
         x: round(corner.x),
         y: round(corner.y),
@@ -302,6 +311,8 @@ fn node_of(doc: &Document, item: &Item, children: Vec<Id>) -> Node {
         text: None,
         tokens: None,
         problems: Vec::new(),
+        key: item.key.clone(),
+        component: crate::components::summary(doc, item),
     }
 }
 
@@ -366,6 +377,10 @@ fn style_of(item: &Item) -> NodeStyle {
         opacity: (item.transform.opacity < 1.0).then_some(item.transform.opacity),
         icon: match &item.kind {
             ItemKind::Icon(icon) => Some(icon.name.clone()),
+            _ => None,
+        },
+        asset: match &item.kind {
+            ItemKind::Media { asset, .. } => Some(asset.clone()),
             _ => None,
         },
     }

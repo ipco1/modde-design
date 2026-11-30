@@ -131,6 +131,7 @@ fn paint_selection(app: &FrankApp, painter: &Painter, rect: Rect) {
         if !geo.full().expand(SELECTION_CULL_MARGIN).intersects(rect) {
             continue;
         }
+        let stroke = Stroke::new(stroke.width, crate::design::components::selection_color(item));
         let outline = epaint::RectShape::stroke(geo.full(), radius(corner * geo.scale), stroke, StrokeKind::Outside);
         painter.add(outline.with_angle(transform.rotation));
         if app.doc.timeline.is_animated(*id) {

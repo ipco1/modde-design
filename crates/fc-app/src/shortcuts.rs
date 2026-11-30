@@ -92,6 +92,7 @@ const AREAS: &[&[Binding]] = &[
     crate::prefs_window::BINDINGS,
     crate::design::BINDINGS,
     crate::design::groups::BINDINGS,
+    crate::design::components::BINDINGS,
 ];
 
 /// The shortcut `key` with the platform's command key (Ctrl, or ⌘ on a Mac).

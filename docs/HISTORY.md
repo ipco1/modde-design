@@ -20,6 +20,35 @@ Every agent adds an entry after each session: date, what changed and where, veri
   and `workflow_dispatch`: the clippy/test job is gone, the three platform builds stay (`fail-fast`), and the GitHub
   Release is created only when all of them compile. Artifacts kept 7 days. `AGENTS.md` feedback log updated.
 - Not verified on GitHub (no tag pushed); YAML edited by hand.
+## 2026-11-30 · Design system: components, variants, collections, text styles, mood board read (DA2, DA4, DA7, DA8)
+- Agent `design-system`, branch `feat/design-system`. Scenarios DA2, DA4, DA7, DA8 **passed** on `8e91eee` with
+  their scripts in `scripts/scenarios/` (`design_restyle.py`, `design_rows_component.py`,
+  `design_from_moodboard.py`, `design_system.py`; the shared Customers builder is `customers_screen.py`). Numbers
+  and renders in each `docs/scenarios/DA*.md` and the ROADMAP table.
+- Components (`fc-core/src/components.rs`, `design_tree/apply/components.rs`): `Item::component` (main, set,
+  instance, part) and `Item::key`; instances are real items rebuilt from their main after every board command
+  (ids kept), overrides by key path reaching nested instances, edits inside an instance kept as overrides whatever
+  command made them, `component_create`, `component_combine`, `instance_set` (swap, variant, properties),
+  `detach`, `reset_overrides`, `copy` with `overrides`; `component` / `component_set` / `instance` node types; boolean,
+  text and instance-swap component properties. SVG export and `design_render` draw instances as they draw any node.
+- Variables (`variables.rs`, `variables/text_styles.rs`): collections with their own modes, per-collection mode
+  inheritance and default mode, aliases (`"$other"`), boolean and string variables (`visible`, `font_family`
+  bindings), mode renames, text styles (bound as `text_style`, re-measured on edit). `moodboard_read` (new MCP tool,
+  `fc-core/src/moodboard.rs`) reads a board's swatches, images and fonts.
+- Reflow fixes found by the scenarios (`auto_layout/reflow.rs`): a new frame without auto layout placed by its
+  parent's layout now brings its content; a wrap frame given a new width by `fill` is laid out again so its parents
+  hug the wrapped rows.
+- MCP: `design_apply` checks the nodes it changed too; `design_render` answers with problems; `variables_read`
+  gives collections and text styles; the design guide has a Components section.
+- App: Ctrl+Alt+K (create component, wrapping a selection), Ctrl+Alt+B (detach), purple selection outlines
+  (`theme::selection_component`, `text_component`), component and instance marks in the layers panel, Assets tab
+  components (click or drag to place an instance) and text styles, an instance section in the properties panel
+  (variants, properties, go to main, reset, detach), a Variables section binding radius, gap, padding, font size,
+  visibility and text style; the Variables window now shows real collections, adds and renames modes, boolean
+  variables, groups by `/`, and aliases from the colour picker.
+- Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (clean), `cargo test --workspace
+  --no-fail-fast` (green), the four scenario scripts against a fresh `fc-mcp`, every render looked at. One headless
+  app test for Ctrl+Alt+K / instance / Ctrl+Alt+B. Not verified: nobody has used the new app UI by hand (DP).
 
 ## 2026-11-30 · Motion is a launch mode in the repo docs
 - Owner: "Motion enters the program from the start." `AGENTS.md` §1 (three launch modes, Motion frame ids in the

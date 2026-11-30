@@ -30,6 +30,13 @@ pub enum NodeType {
     Group,
     /// Any other card on the board (notes, links…), read only here.
     Other,
+    /// A main component: a frame whose instances follow it (`variant`, `property_definitions`).
+    Component,
+    /// A frame holding the variants of one component: `component` children with `variant` values.
+    ComponentSet,
+    /// A copy of a main component that follows it (`component`, `variant`, `properties`, `overrides`). No children:
+    /// they come from the main.
+    Instance,
 }
 
 /// A node by id, or by the local name (`key`) a node got earlier in the same `design_apply`: `"@sidebar"`.
@@ -96,6 +103,14 @@ impl ColorValue {
 #[serde(untagged)]
 pub enum NumberValue {
     Number(f32),
+    Variable(String),
+}
+
+/// A yes/no, or a boolean variable that holds one: `false` or `"$has-icon"`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum BoolValue {
+    Bool(bool),
     Variable(String),
 }
 
@@ -197,8 +212,9 @@ pub struct NodeProps {
     /// 0..1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opacity: Option<f32>,
+    /// `true`, `false`, or a boolean variable `"$show-icon"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub visible: Option<bool>,
+    pub visible: Option<BoolValue>,
     /// Background of a frame, colour of a shape.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fill: Option<ColorValue>,
@@ -236,7 +252,12 @@ pub struct NodeProps {
     pub text: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font_size: Option<NumberValue>,
-    /// "Inter", "Geist"… An installed or project font; missing ones are drawn in Inter and reported.
+    /// A project text style by name (`"body"`, `"heading/lg"`): its family, weight, size, line height and letter
+    /// spacing, kept in step when the style changes. Font props given by hand detach it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_style: Option<String>,
+    /// "Inter", "Geist"… An installed or project font, or a string variable `"$font-sans"`; missing ones are drawn
+    /// in Inter and reported.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font_family: Option<String>,
     /// 100–900 (400 regular, 500 medium, 600 semibold).
@@ -283,4 +304,7 @@ pub struct NodeSpec {
     /// Child nodes, back to front (in auto layout: first to last). Frames and groups only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<NodeSpec>,
+    /// What a `component`, `component_set` or `instance` node adds.
+    #[serde(flatten)]
+    pub component: super::apply::ComponentSpec,
 }

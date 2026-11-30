@@ -42,11 +42,14 @@ impl Before {
         for frame_id in frames.iter().rev() {
             hug_frame(doc, &parents, *frame_id);
         }
+        let wrap_widths = wrap_widths(doc);
         for frame_id in &frames {
             lay_out_frame(doc, &parents, &self, *frame_id);
         }
-        // A text the layout gave a new width (fill) wraps again, and its frames hug its new height.
-        if self.fit_texts(doc, TextPass::Rewrapped) {
+        // A text the layout gave a new width (fill) wraps again, and so does a wrap frame's flow; their frames hug
+        // their new height.
+        let has_rewrapped_text = self.fit_texts(doc, TextPass::Rewrapped);
+        if has_rewrapped_text || wrap_widths != self::wrap_widths(doc) {
             for frame_id in frames.iter().rev() {
                 hug_frame(doc, &parents, *frame_id);
             }
@@ -82,6 +85,19 @@ impl Before {
     fn was(&self, item: Id) -> Option<(V2, V2)> {
         self.boxes.get(&item).copied()
     }
+}
+
+/// The width of every frame whose auto layout wraps, in layer order.
+fn wrap_widths(doc: &Document) -> Vec<(Id, f32)> {
+    doc.items
+        .iter()
+        .filter_map(|item| match &item.kind {
+            ItemKind::Frame(Frame { layout: Some(layout), .. }) if layout.direction == super::Direction::Wrap => {
+                Some((item.id, item.transform.size.x))
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 /// Which text labels [`Before::fit_texts`] measures.
@@ -205,7 +221,16 @@ fn lay_out_frame(doc: &mut Document, parents: &HashMap<Id, Id>, before: &Before,
         let corner = frame_box.min;
         for (member, placed) in members.iter().zip(arranged.boxes) {
             let Some(placed) = placed else { continue };
+            let was_at = doc.item(*member).map(|item| item.transform.pos - item.transform.size * 0.5);
             place_item(doc, *member, Aabb { min: corner + placed.min, max: corner + placed.max });
+            // A frame the command just made has no earlier place for its content to follow from below, so its
+            // content moves with it here.
+            if let Some(was_at) = was_at
+                && before.was(*member).is_none()
+                && frame_data(doc, *member).is_some()
+            {
+                shift_content(doc, parents, *member, corner + placed.min - was_at);
+            }
         }
         return;
     }
@@ -248,6 +273,18 @@ fn lay_out_frame(doc: &mut Document, parents: &HashMap<Id, Id>, before: &Before,
             bounds.max.y,
         );
         place_item(doc, member, Aabb { min: v2(left, top), max: v2(right, bottom) });
+    }
+}
+
+/// Moves everything inside `frame` by `delta`.
+fn shift_content(doc: &mut Document, parents: &HashMap<Id, Id>, frame: Id, delta: V2) {
+    if delta == V2::ZERO {
+        return;
+    }
+    for inside in frame::descendants(doc, parents, frame) {
+        if let Some(item) = doc.item_mut(inside) {
+            item.transform.pos = item.transform.pos + delta;
+        }
     }
 }
 

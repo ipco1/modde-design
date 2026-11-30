@@ -243,6 +243,7 @@ fn row_ui(app: &FrankApp, ui: &mut Ui, row: Row, actions: &mut Vec<Action>) -> O
     let fill = row_fill(is_selected, is_hovered);
     ui.painter().rect_filled(inner, theme::RADIUS_MD, fill);
     let text_color = if item.is_hidden { theme::text_tertiary() } else { theme::text_primary() };
+    let text_color = super::components::layer_text_color(item, text_color);
     let mut x = inner.left() + ROW_INSET + INDENT * row.depth as f32;
     if row.has_children {
         let caret_rect = Rect::from_min_size(pos2(x, inner.top()), vec2(CARET_WIDTH, ROW_HEIGHT));
@@ -258,7 +259,8 @@ fn row_ui(app: &FrankApp, ui: &mut Ui, row: Row, actions: &mut Vec<Action>) -> O
     x += CARET_WIDTH;
     let icon_center = pos2(x + theme::ICON_SIZE / 2.0, inner.center().y);
     let icon_rect = Rect::from_center_size(icon_center, egui::Vec2::splat(theme::ICON_SIZE));
-    icons::paint(ui.painter(), icon_rect, crate::organise::tray::kind_icon(&item.kind), theme::icon_secondary());
+    let icon = super::components::layer_icon(item).unwrap_or_else(|| crate::organise::tray::kind_icon(&item.kind));
+    icons::paint(ui.painter(), icon_rect, icon, super::components::layer_icon_color(item));
     x = icon_rect.right() + GAP;
     let toggles_left = toggles(ui, inner, item, is_hovered, actions);
     let name_rect = Rect::from_min_max(pos2(x, inner.top()), pos2(toggles_left - GAP, inner.bottom()));

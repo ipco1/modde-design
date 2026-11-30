@@ -393,6 +393,13 @@ pub struct Item {
     /// blend mode (`paint.rs`). `None` for items nobody styled this way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paint: Option<crate::paint::Paint>,
+    /// A Design node's stable local name, given as `key` in `design_apply`. Component overrides find a node by it
+    /// (else by its layer name). `None`: none given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// Its part in a component: a main, a set of variants, an instance or a node inside one (`components.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub component: Option<crate::components::ComponentRole>,
 }
 
 /// One emoji and the people who reacted with it.
@@ -433,6 +440,8 @@ impl Item {
             frame: None,
             tokens: None,
             paint: None,
+            key: None,
+            component: None,
         }
     }
 

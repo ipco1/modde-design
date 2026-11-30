@@ -133,10 +133,9 @@ fn a_fill_bound_to_a_variable_follows_it_and_detaching_keeps_the_colour() {
     let spec = VariableSpec {
         name: "surface".into(),
         value: Some(VariableValue::Text("#0070D6".into())),
-        values: Default::default(),
-        kind: None,
+        ..VariableSpec::default()
     };
-    let set = VariablesSet { board, variables: vec![spec], remove: vec![], rename: vec![], modes: None };
+    let set = VariablesSet { board, variables: vec![spec], ..VariablesSet::default() };
     harness.app.dispatch(Command::Variables(VariablesCommand::Set(set))).unwrap();
     // What the Fill row's variable list sends.
     let bind = |value| {

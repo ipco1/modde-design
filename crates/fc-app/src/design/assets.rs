@@ -63,6 +63,8 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
         ui.add(search);
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             let query = app.design_ui.assets.search.trim().to_lowercase();
+            super::components::assets_section(app, ui, &query);
+            super::styles::assets_section(app, ui, &query);
             colors(app, ui, &query);
             fonts(app, ui, &query);
             images(app, ui, &query);

@@ -765,39 +765,39 @@ Summary: 63 functions · [x] 1 · [~] 7 · [ ] 54 · n/a 1. The only reuse mecha
 ### G1 Create and manage main components
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| G1.1 | Create a component | Figma + Pencil | [ ] | No reusable or main item; nearest is "Synced copy" (`items_synced_copy`), which has no main |
+| G1.1 | Create a component | Figma + Pencil | [x] | `component_create` / `component` nodes (`fc_core::components`), Ctrl+Alt+K in the app. Used by DA4, DA8 |
 | G1.2 | Create several components at once | Figma | [ ] | Nothing |
 | G1.3 | Turn a component back into a layer | Figma + Pencil | [ ] | No components; Break sync (G5.1) is the nearest |
 | G1.4 | Delete and restore a main component | Figma | [ ] | No main; deleting a synced copy leaves the others, nothing to restore |
-| G1.5 | Visual marks for components and instances | Figma + Pencil | [~] | Inspector shows a "Synced copy" row (`inspector.rs` `item_fields_section`); no canvas badge or selection colour |
+| G1.5 | Visual marks for components and instances | Figma + Pencil | [x] | Purple selection outlines (`theme::selection_component`), diamond marks and violet names in the layers panel, instance section in the properties panel. Used by DA4 (agent side; app not used by a person yet) |
 | G1.6 | Component derived from an instance | Pencil | [ ] | Nothing |
 
 ### G2 Instances: model, insertion and navigation
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| G2.1 | Main component and instance relation | Figma + Pencil | [~] | `Item.synced` group: copies share kind data, caption and style (`sync::propagate`); peers, no main, no override layer |
-| G2.2 | Insert an instance from a components panel | Figma + Pencil | [ ] | No components panel; the only asset browser is the image gallery (`project_images`) |
+| G2.1 | Main component and instance relation | Figma + Pencil | [x] | Instances are real items rebuilt from their main after every board command, ids kept (`design_tree/apply/components.rs`). Used by DA4, DA8 |
+| G2.2 | Insert an instance from a components panel | Figma + Pencil | [x] | Assets tab "Components": click places an instance in the view, drag drops one (`design/components.rs`); `design_apply` insert `{"type": "instance"}`. Used by DA4, DA8 (MCP side) |
 | G2.3 | Component details modal and playground | Figma | [ ] | Nothing |
 | G2.4 | Quick insert from the keyboard | Figma | [ ] | No insert palette |
-| G2.5 | Create instances by copying or duplicating | Figma + Pencil | [~] | "Synced copy" and "Paste synced copy" (`items_synced_copy`, any board); Ctrl+D and plain paste make unlinked copies |
-| G2.6 | Go to main component | Figma + Pencil | [ ] | No way to jump from a synced copy to the others |
-| G2.7 | Nested instances | Figma + Pencil | [ ] | Items have no children except wall cards; no nested links |
+| G2.5 | Create instances by copying or duplicating | Figma + Pencil | [~] | `copy` of an instance makes another instance; `copy` takes `overrides`; built and tested, no passing scenario uses it yet |
+| G2.6 | Go to main component | Figma + Pencil | [x] | "Go to main component" in the instance section; `design_read`'s `component.main`. Used by DA4 |
+| G2.7 | Nested instances | Figma + Pencil | [x] | An instance inside a main becomes an instance in every instance of it; overrides reach it by key path (`status/label`). Used by DA4, DA8 |
 
 ### G3 Overrides
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| G3.1 | What an instance can override | Figma + Pencil | [~] | Each synced copy keeps its position, size, layer, wall, lock, labels and image crop; all other content is shared |
-| G3.2 | Precedence when the main changes | Figma + Pencil | [ ] | No per-property overrides; an edit on any copy overwrites the whole shared content everywhere |
-| G3.3 | Address inner and nested layers | Figma + Pencil | [ ] | No layer tree inside items |
+| G3.1 | What an instance can override | Figma + Pencil | [x] | Any node property (text, fills, colours, visibility, fonts, icon, size) by key path; the instance's own look (`own`). Used by DA4 |
+| G3.2 | Precedence when the main changes | Figma + Pencil | [x] | Overrides win over the main; everything else follows it. Used by DA4 (change of the main keeps each row's text) |
+| G3.3 | Address inner and nested layers | Figma + Pencil | [x] | Key paths: `key`, else layer name; `/` steps into nested instances. Used by DA4, DA8 |
 | G3.4 | Replace nodes inside an instance | Pencil | [ ] | Nothing |
-| G3.5 | Keep overrides on variant change or swap | Figma | [ ] | No variants or swap |
-| G3.6 | Reset overrides | Figma | [ ] | No overrides to reset |
+| G3.5 | Keep overrides on variant change or swap | Figma | [~] | Overrides are by key, so they survive a variant switch or a swap; built and tested, no passing scenario uses it yet |
+| G3.6 | Reset overrides | Figma | [~] | `reset_overrides` (all, or by key), "Reset all changes". Used by DA4 (core and MCP tests); built and tested, no passing scenario uses it yet |
 | G3.7 | Push overrides to the main | Figma | [~] | Every edit on a synced copy already reaches all copies (`sync::propagate`); no main, no selective push |
 
 ### G4 Swap instances
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| G4.1 | Instance menu | Figma | [ ] | Nothing |
+| G4.1 | Instance menu | Figma | [~] | Instance section: variant selects and instance-swap properties; no context menu yet |
 | G4.2 | Replace by dragging from Assets | Figma | [ ] | No Assets panel |
 | G4.3 | Replace with quick insert | Figma | [ ] | No quick insert |
 | G4.4 | Swap from the context menu | Figma | [ ] | Nothing |
@@ -806,23 +806,23 @@ Summary: 63 functions · [x] 1 · [~] 7 · [ ] 54 · n/a 1. The only reuse mecha
 ### G5 Detach instances
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| G5.1 | Detach an instance | Figma + Pencil | [x] | "Break sync" in menu and inspector (`items_unsync`, DR4.6.1) leaves an independent item with its current content |
+| G5.1 | Detach an instance | Figma + Pencil | [~] | `detach` / Ctrl+Alt+B / "Detach instance": plain frames, nested instances stay instances. Synced copies still have "Break sync". Used by DA4 (tests); built and tested, no passing scenario uses it yet |
 
 ### G6 Edit the main component
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| G6.1 | Edit the main and propagate | Figma + Pencil | [~] | Edits reach every synced copy on every board at once, stamped (`sync::propagate`); no main, overrides not kept |
+| G6.1 | Edit the main and propagate | Figma + Pencil | [x] | Edit the main (any tool): every instance follows on the next command. Used by DA4 |
 
 ### G7 Variants and component sets
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| G7.1 | Component set | Figma + Pencil | [ ] | Nothing |
-| G7.2 | Variant properties and values | Figma + Pencil | [ ] | Nothing |
-| G7.3 | Variant name syntax | Figma | [ ] | Nothing |
+| G7.1 | Component set | Figma + Pencil | [x] | `component_set` node / `component_combine`; the set frame wraps its variants. Used by DA8 |
+| G7.2 | Variant properties and values | Figma + Pencil | [x] | `variant` values per main; `design_read` lists a set's `variants`. Used by DA8 |
+| G7.3 | Variant name syntax | Figma | [x] | Variants are named `prop=value, prop=value`. Used by DA8 |
 | G7.4 | Create variants | Figma | [ ] | Nothing |
-| G7.5 | Combine as variants | Figma | [ ] | Nothing |
-| G7.6 | Pick a variant on an instance | Figma + Pencil | [ ] | Nothing |
-| G7.7 | Default variant | Figma + Pencil | [ ] | Nothing |
+| G7.5 | Combine as variants | Figma | [~] | `component_combine`. Core test; built and tested, no passing scenario uses it yet |
+| G7.6 | Pick a variant on an instance | Figma + Pencil | [x] | `variant` on insert and `instance_set`; variant selects in the instance section. Used by DA8 |
+| G7.7 | Default variant | Figma + Pencil | [x] | An instance of a set shows its first variant. Used by DA8 |
 | G7.8 | Component set layout and style | Figma + Pencil | [ ] | Nothing |
 | G7.9 | Manage variant properties and values | Figma | [ ] | Nothing |
 | G7.10 | Multi-edit variants | Figma | [ ] | Nothing |
@@ -830,10 +830,10 @@ Summary: 63 functions · [x] 1 · [~] 7 · [ ] 54 · n/a 1. The only reuse mecha
 ### G8 Component properties
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| G8.1 | Instance properties panel | Figma | [ ] | Nothing |
-| G8.2 | Boolean property | Figma | [ ] | Nothing; `is_hidden` exists only for drawings (DR5.17.7) |
-| G8.3 | Text property | Figma | [ ] | Nothing |
-| G8.4 | Instance swap property | Figma | [ ] | Nothing |
+| G8.1 | Instance properties panel | Figma | [x] | Instance section: a switch, text field or select per property. Used by DA8 (MCP side) |
+| G8.2 | Boolean property | Figma | [x] | `boolean` property → the target's visibility. Used by DA8 |
+| G8.3 | Text property | Figma | [x] | `text` property → the target text's words. Used by DA8 |
+| G8.4 | Instance swap property | Figma | [x] | `instance_swap` property → a nested instance's main. Used by DA8 (Ask button's sparkle icon) |
 | G8.5 | Preferred instances | Figma | [ ] | Nothing |
 | G8.6 | Change a layer's linked property | Figma | [ ] | Nothing |
 | G8.7 | Change a property's default | Figma | [ ] | Nothing |
@@ -878,25 +878,25 @@ Summary: 46 functions · [x] 0 · [~] 13 · [ ] 31 · n/a 2. Project colours (`P
 ### H1 Styles
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| H1.1 | Style types and model | Figma | [~] | Project colours (DR5.11.4) and project fonts (DR5.12) are reusable assets; no style entity for fill stacks, text, effects or grids |
-| H1.2 | Create styles | Figma | [~] | `project_color_create`, `swatch_create`, "Extract palette", `project_font_create`, `font_import`; no "new style from the selected object's properties" |
-| H1.3 | Apply styles | Figma | [~] | `color_picker::pick` offers in-palette project colours (board, rich text, kanban, links); inspector fill and stroke are raw RGBA; paste style copies values only |
-| H1.4 | Detach a style | Figma | [ ] | No detach command; picking another colour just replaces the `ColorRef` |
-| H1.5 | Edit a style | Figma | [~] | Swatch inspector and `project_color_update` (name, value) update every user of the colour; no description or per-property show/hide |
+| H1.1 | Style types and model | Figma | [x] | Text styles (`variables/text_styles.rs`): family, weight, size, line height, letter spacing. Used by DA8 |
+| H1.2 | Create styles | Figma | [x] | `variables_set` `text_styles`. Used by DA8 |
+| H1.3 | Apply styles | Figma | [x] | `text_style` on a text (`design_apply`), the Variables section's Text style select, Assets tab text styles. Used by DA8 |
+| H1.4 | Detach a style | Figma | [~] | A font setting given by hand detaches the style; "None" in the select. Core test; built and tested, no passing scenario uses it yet |
+| H1.5 | Edit a style | Figma | [~] | Editing a style re-measures and re-lays out every text that uses it. Core test (DA8 uses the styles); built and tested, no passing scenario uses it yet |
 | H1.6 | Organize styles | Figma | [ ] | No list of project colours or fonts; swatch and font cards on the board are the only view |
 | H1.7 | Copy, duplicate, delete, move styles | Figma | [~] | `project_duplicate` copies colours and fonts with fresh ids and rewrites refs; no delete, duplicate or move of one colour |
 
 ### H2 Variables: model and management
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| H2.1 | Variable types | Figma + Pencil | [~] | Colour only: `ProjectColor` (16-bit `Color16`, alpha in `#RRGGBBAA`); no number, string or boolean variables |
+| H2.1 | Variable types | Figma + Pencil | [x] | Colour, number, string and boolean variables (`variables.rs`). Used by DA2, DA7, DA8 |
 | H2.2 | Variables view | Figma + Pencil | [x] | The Variables window (G-11, `design/variables.rs`): collections by kind, a column per mode, edit colour (picker, hex), number and string values, create and remove (`variables_set`) |
 | H2.3 | Create, duplicate, copy, delete variables | Figma + Pencil | [~] | Create and rename colours (`project_color_create`/`_update`, `swatch_create` reuses same value); no duplicate, copy or delete |
 | H2.4 | Edit variables (panel, bulk) | Figma | [~] | Swatch inspector edits name, value (with eyedropper) and "Show in every colour picker"; no description, scope or bulk edit |
 | H2.5 | Variable scoping | Figma | [~] | `is_in_palette` hides a colour from every picker; no per-property scopes |
-| H2.6 | Variable collections | Figma | [ ] | One colour list per project (`ProjectInfo::colors`), no collections |
-| H2.7 | Variable groups | Figma | [ ] | No groups or slash-name grouping |
-| H2.8 | Variable aliases | Figma + Pencil | [ ] | A project colour holds a value only; no reference to another colour |
+| H2.6 | Variable collections | Figma | [x] | `collections` with their own modes; the Variables window lists them and makes new ones. Used by DA8 |
+| H2.7 | Variable groups | Figma | [x] | `group/name` names; the window groups rows under their prefix. Used by DA8 |
+| H2.8 | Variable aliases | Figma + Pencil | [x] | `"$other"` values, resolved in the target collection's mode; loops and kind mismatches refused. Used by DA8 |
 | H2.9 | Import and export tokens (DTCG JSON) | Figma | [ ] | Missing; `workspace.json` is JSON but there is no token import or export |
 | H2.10 | Variables when copying between files | Figma + Pencil | [~] | `project_duplicate` rewrites colour refs (`project_copy.rs`); pasting a clip into another project doesn't carry colours, no conflict dialog |
 | H2.11 | Extended collections (multi-brand) | Figma | [ ] | Missing |
@@ -904,9 +904,9 @@ Summary: 46 functions · [x] 0 · [~] 13 · [ ] 31 · n/a 2. Project colours (`P
 ### H3 Modes and themes
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| H3.1 | Create and manage modes | Figma + Pencil | [~] | Shared palette has fixed light and dark variants (`palette::Theme`); the app always renders Light (DR13.5); users can't add modes |
-| H3.2 | Default mode | Figma + Pencil | [ ] | `Theme::Light` is hard-coded as the default; no setting |
-| H3.3 | Assign a mode to a layer or page, inheritance | Figma + Pencil | [ ] | No theme per board or item, no inheritance |
+| H3.1 | Create and manage modes | Figma + Pencil | [x] | Modes per collection; the window adds a mode (+) and renames one (double-click), `mode_renames`. Used by DA2, DA8 |
+| H3.2 | Default mode | Figma + Pencil | [~] | A collection's first mode is its default; a mode without values takes the default's. Core test; built and tested, no passing scenario uses it yet |
+| H3.3 | Assign a mode to a layer or page, inheritance | Figma + Pencil | [x] | A frame's or board's mode, inherited per collection by name. Used by DA2 |
 | H3.4 | Mode conflicts | Figma | [ ] | Missing (needs libraries and modes) |
 | H3.5 | Variables in variant properties | Figma | [ ] | Missing (no variants, see Part G) |
 
@@ -915,11 +915,11 @@ Summary: 46 functions · [x] 0 · [~] 13 · [ ] 31 · n/a 2. Project colours (`P
 |:--|:--|:--|:--|:--|
 | H4.1 | Variable picker | Figma + Pencil | [x] | Colour rows of the Design panel list the colour variables with their swatch (`inspector/design/tokens.rs`); a bound row shows the variable in a pill. No search in the list |
 | H4.2 | Colour variables | Figma + Pencil | [~] | `ColorRef::Project` works for board colour, rich text, kanban, links, swatches; not item fill or stroke (`Style` is `Rgba`), no gradients or shadows |
-| H4.3 | Number variables | Figma + Pencil | [ ] | Missing; radius, stroke width, font size are plain numbers |
-| H4.4 | String variables | Figma + Pencil | [ ] | Missing; text can't reference a project font or a string value |
-| H4.5 | Boolean variables | Figma + Pencil | [ ] | Missing; `Item::is_hidden` exists (the UI uses it for drawings) but can't bind to a variable |
+| H4.3 | Number variables | Figma + Pencil | [x] | Radius, gap, padding, font size, stroke width bound to number variables (Variables section, `"$name"`). Used by DA8 |
+| H4.4 | String variables | Figma + Pencil | [x] | String variables bind a text's font family (`font_family: "$font"`). Used by DA7 |
+| H4.5 | Boolean variables | Figma + Pencil | [~] | Boolean variables bind visibility (`visible: "$flag"`). Core test; built and tested, no passing scenario uses it yet |
 | H4.6 | Variables inside styles | Figma | [ ] | Missing (no style entity) |
-| H4.7 | Variables in components and instances | Figma + Pencil | [ ] | No components; synced copies (`items_synced_copy`) share content and style but no variable bindings |
+| H4.7 | Variables in components and instances | Figma + Pencil | [x] | Instances copy their main's bindings and resolve them in their own mode (dark rows in DA2). Used by DA2, DA4 |
 | H4.8 | Detach a variable | Figma | [x] | "Detach variable" on a bound colour row keeps the colour as a plain one (`design_apply` update) |
 
 ### H5 Styles versus variables
