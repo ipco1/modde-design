@@ -44,6 +44,7 @@ Needs `chromium` (or Chrome) on `PATH`; without it the script says the compariso
 | Date | Commit | Result | Numbers | Notes |
 |:--|:--|:--|:--|:--|
 | 2026-11-30 | `40b6c79` | passed | 3 calls; SVG 0.64 % of pixels differ, HTML 1.14 %; 0 notes | Chromium screenshot and difference picture looked at |
+| 2026-11-30 | `ba1fff3` | passed | 3 calls; SVG 0.64 % of pixels differ, HTML 1.14 %; 0 notes | clean build of the branch's last commit |
 
 ## Friction log
 

@@ -50,6 +50,7 @@ every card against the guide's columns itself (two `design_read`s, not counted).
 | Date | Commit | Result | Numbers | Notes |
 |:--|:--|:--|:--|:--|
 | 2026-11-30 | `53f97ac` | passed | 6 calls, 0 coordinates, 0 problems at both widths, 0 cards off the guides | renders looked at |
+| 2026-11-30 | `ba1fff3` | passed | 6 calls, 0 coordinates, 0 problems at both widths, 0 cards off the guides | clean build of the branch's last commit; the app drew the guides (one look) |
 
 ## Friction log
 

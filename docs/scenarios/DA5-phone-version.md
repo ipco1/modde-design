@@ -35,6 +35,7 @@ Rebuild over copy: copying the desktop root and overriding props keeps the deskt
 | Date | Commit | Result | Numbers | Notes |
 |:--|:--|:--|:--|:--|
 | 2026-11-30 | `5f0b2af`+fix (`-dirty`) | passed | 8 calls, 135 nodes, 390 × 1020, 0 fixed widths, 0 problems light and dark | renders looked at |
+| 2026-11-30 | `ba1fff3` | passed | 8 calls, 135 nodes, 0 fixed widths, 0 problems light and dark | clean build of the branch's last commit |
 
 ## Friction log
 

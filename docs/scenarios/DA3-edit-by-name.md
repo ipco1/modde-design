@@ -45,6 +45,7 @@ reads the table by path, applies every edit in one `design_apply` by paths, chec
 | Date | Commit | Result | Numbers | Notes |
 |:--|:--|:--|:--|:--|
 | 2026-11-30 | `11f76c8`+find (`-dirty`) | passed | 5 calls, 0 ids sent, 0 problems, columns line up | 22 edit ops in one `design_apply`; render looked at |
+| 2026-11-30 | `ba1fff3` | passed | 5 calls, 0 ids sent, 0 problems, columns line up | clean build of the branch's last commit |
 
 ## Friction log
 

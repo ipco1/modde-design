@@ -46,6 +46,7 @@ Token deviations from designv2 v5 (the guide's own WCAG rule, §9.1): `fg3` is `
 | 2026-11-27 | stale binary | failing | ~340 calls, ~190 loose items, nothing in the frame, no render | the owner's session; the server was built before Design merged |
 | 2026-11-27 | `92d729c` | passed | 9 calls, 228 nodes in the root frame, 0 problems | Inter instead of Geist (not installed); script lost |
 | 2026-11-30 | `9ed93fe`+fonts (`-dirty`) | passed | 12 calls, 467 nodes, 0 problems light and dark, Geist 400/500/600, 20 icons, 0 coordinates | script back in the repo; Geist bundled; renders looked at |
+| 2026-11-30 | `ba1fff3` | passed | 12 calls, 467 nodes, 0 problems light and dark, Geist 400/500/600, 20 icons, 0 coordinates | clean build of the branch's last commit; renders looked at |
 
 ## Friction log
 
