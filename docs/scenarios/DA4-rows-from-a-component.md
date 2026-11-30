@@ -36,8 +36,15 @@ renders as `target/scenarios/DA4/1-before.png` and `2-after.png`.
 
 | Date | Commit | Result | Numbers | Notes |
 |:--|:--|:--|:--|:--|
+| 2026-11-30 | `8e91eee` | passed | build 8 calls, change 3 calls; 9 `Row` instances, 9 nested `Pill` instances, 0 detached; `design_check` 0 before and after | renders `target/scenarios/DA4/1-before.png`, `2-after.png` looked at: rows taller, names semibold, pills without dots, every row kept its text and status colours. Tokens: `fg3` darkened (DA2's finding); Inter for Geist |
 
 ## Friction log
+
+- The first run left the column-header cells white on the grey header: new frames are white, so wrapper frames must
+  say `fill: none` (the builder's `clear()`). Same trap as Figma's default frame fill; worth a `design_check` hint
+  later.
+- Keys inside a component come back named through it (`row/name`), so the change needs no read. Without that the
+  agent would need a `design_read` to find the main's nodes.
 
 ## Study
 
