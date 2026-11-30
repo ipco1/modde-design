@@ -64,6 +64,13 @@ Kiroween deadline: **2026-12-04, 14:00 Pacific**. Statuses: `passed` (date, comm
 | DA6 | Hand-off: export DA1 to SVG and to HTML + CSS that look like the render | SVG = render (pixel diff below a threshold) · HTML opens and matches | not run | code export (K2, K3) |
 | DA7 | Design from the mood board: colours, images and fonts of a Draft board become variables and assets of a screen | ≤ 6 calls · every image by asset reference | not run | cross-board reads; assets by reference |
 
+| DA8 | A small design system: Button (primary/secondary × default/hover/disabled) and Input as components with variants and properties (label text, icon on/off), a text style scale and colour/number tokens in collections with aliases; then build DA1's top bar from them | ≤ 8 calls for the system, ≤ 3 for the bar · instances only, no detached copies · `design_check` 0 | not run | variants, component properties, text styles, collections, aliases |
+| DA9 | A dashboard on a grid: 12-column layout guides, cards in an auto-layout grid (spans), resized from 1440 to 1024 without breaking | ≤ 6 calls · 0 hand coordinates · `design_check` 0 at both widths | not run | grid flow (F9), layout guides (B12), constraints in auto layout |
+
+**Design 1.0 (the module is complete enough to refine) = DA1–DA9 pass with their scripts in the repo, and DP1 passes
+by hand.** Not in 1.0: collaboration (I), libraries across projects (H6), shaders and 3D (D8, B13), importing .fig or
+Sketch, right-to-left text.
+
 ### Design · people (app)
 
 | Id | Job | Targets | Status |
