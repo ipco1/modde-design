@@ -2,6 +2,17 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-30 · Design 1.0: DA1–DA9 pass on main
+- Merged `feat/design-system` (components, variants, component properties, text styles, collections, aliases,
+  `moodboard_read`) and `feat/design-output` (code export HTML + CSS / Tailwind, edit by name and path, grid auto
+  layout, layout guides, Geist bundled, Design keys and actions menu). Conflict in `auto_layout/reflow.rs`: both
+  fixed "content of a frame made in the same command follows it"; kept design-output's (it also handles constraints
+  of absolute children) and dropped design-system's `shift_content`.
+- Verified on `ea0eda7`: build, clippy clean, `cargo test --workspace --no-fail-fast` green, and all nine scenario
+  scripts re-run against the fresh `fc-mcp`, every one passing (DA1 13 calls, DA3 6, DA5 9, DA9 9, DA6 3, DA2 3,
+  DA4, DA7, DA8 within their budgets). Renders in `target/scenarios/DA*/`.
+- Not verified: the new app UI by hand (DP1).
+
 ## 2026-11-30 · v0.1.1: crash log, Windows stack and home folder
 - Report: drawing on the mood board crashes the app on Windows. Not reproduced: a headless run of the canvas
   (`canvas::show` with real pointer events: five pencil strokes, both erasers, Discard) on a 1 MB stack thread, in
