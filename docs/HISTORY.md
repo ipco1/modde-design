@@ -2,6 +2,158 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-22 · Motion extra states and HD export (Pencil)
+- `40/41 · Motion`: M-08 navigator in list view (with tooltip) and M-09 render errors (failed item with reason,
+  item without output path, error toast with "Ver registro").
+- Fixes found in the HD review: ruler marker no longer sits under the playhead; render-queue "Renderizar"
+  column widened (it ran into "#"); composition background chip now white to match "FFFFFF"; second queue item
+  numbered 2; Motion toasts moved above the transport bar.
+- HD export (2×, 2882 × 1802) of the 18 Motion screens to `Pantallas HD/Motion/Claro` and `/Oscuro`
+  (local only, like the other HD folders). Saved.
+
+## 2026-11-22 · Send frames to Draft and the expanded preview (spec + Pencil)
+- Owner request (with his "User flow 3" image): right-click "Enviar a Draft" on frames in Design and compositions
+  in Motion; a lightweight linked preview card in Draft that shows whether it is static (Design) or animated
+  (Motion); double-click opens a centred window over a darkened board (Motion plays, Design is static); bottom
+  action bar with "Editar en Design/Motion" and fullscreen.
+- Spec: new `MO28` in `docs/motion-funciones.md` (MO28.1-MO28.4), MCP rows `frame_send_to_draft` and
+  `frame_preview_open`, touch point 9, P0 cut updated.
+- Pencil:
+  - `02 · Iconos` section O: `icon/action/send-to-draft`, `icon/view/fullscreen`, `icon/view/exit-fullscreen`,
+    `icon/nav/previous`, `icon/nav/next`.
+  - `04 · Componentes Draft`, column 2, section "Enviar a Draft y vista ampliada (MO28)": `ContextMenu/Frame`,
+    `Card/FramePreview` (motion/design × default/hover/selected), `Draft/FrameLightbox` (motion/design).
+  - Screens (light + dark): D-14 board with sent frames, D-15 Motion lightbox, D-16 Design lightbox (10/11);
+    G-14 send from Design (20/21); M-07 send from Motion (40/41).
+- Judgement calls: lightbox scrim is a fixed near-black so white header text stays legible in both themes;
+  prev/next arrows, "1 de 6" counter and "copy link" come from the reference image, not the written brief.
+  Saved; checked with screenshots. Stale 50 px bounds from `Get` again (screenshots fine).
+
+## 2026-11-22 · Overflow fixes after the owner's report (Pencil)
+- `Timeline/Footer`: the zoom slider was resized to 160 while the base `Slider` rail is a fixed 208, so the rail
+  ran past the zoom-in icon and out of the panel. The instance now uses the slider's own 208 width.
+- Scripted overflow pass (child box outside its parent, visible nodes only) over 03-07b and every screen; fixed:
+  - M-01 (40 and 41): the note text had landed in the right panel and the note still had M-02's text.
+  - Queue view of `BottomPanel/Motion`: the third item was cut by the panel; it now shows two items.
+  - Graph view: the value graph was 4 px taller than its slot (toolbar row 28 now).
+  - `10/11 · Draft`, D-05 ghost table: the "Receta" column was squeezed to 28 px (text over the next column);
+    the table is now 540 wide.
+- Left as intended: labels that sit outside their box on purpose (zone-frame label, selection count, ruler tick
+  labels, smart-guide ticks), cards cut by the canvas edge in the E-02 skeleton (infinite canvas), and the
+  offline banner pushing the board down in E-03. Saved; checked with screenshots.
+
+## 2026-11-22 · Motion interface, phase 4: screens (Pencil)
+- New root frames `40 · Motion · Claro` (`smUKp`, x 37656 / y 14820) and `41 · Motion · Oscuro` (`lABwq`, a copy
+  with the dark theme), 1440 × 900 screens built from 07 / 07b in the owner's layout:
+  - M-01 Entrar en Motion (no composition open: empty viewer with "Animar", empty bottom panel).
+  - M-02 Composición abierta (reference layout; card layer selected and expanded, motion path and anchor point).
+  - M-03 Keyframe seleccionado (right panel in keyframe mode, position keyframe selected).
+  - M-04 Editor de gráficos (bottom panel in graph view).
+  - M-05 Grabando keyframes (auto-key on, red recording frame and tag in the viewer).
+  - M-06 Cola de render (queue tab, nothing selected, full output section).
+- New sample component `Sample/MotionCard` (recipe card frame at 30 %; content colours invented for the sample).
+  Cover legend row "40 / 41 · Motion". Saved; checked with screenshots in both themes. pen.dev keeps warning
+  about `fill_container` rows in the instances of `Props/Output` (no visible effect).
+
+## 2026-11-22 · Motion interface, phase 3: bars and panels (Pencil)
+- `TopBar` (06) gets `mode: motion` (short, truncated): ModeSwitcher with Motion active, breadcrumb ends in the
+  open composition.
+- New root frame `07b · Barras y paneles Motion` (`MbAyr`, x 35238 / y 7000, right of 07), light = components,
+  dark = instances:
+  - "Estructura de la ventana Motion": 1:2 diagram (top bar 44, navigator 304, viewer with toolbar on top and
+    transport below, properties 240, full-width bottom panel 320).
+  - `Toolbar/Motion` (autokey off/on; recording uses `status/danger` as a state): select, hand, zoom, rotate,
+    anchor · shapes, pen, text · add keyframe, auto-key, motion path · presets, easing.
+  - `LeftPanel/Motion` (thumbnails, list): DaVinci-style pages column + frames column.
+  - `RightPanel/Motion` (composition, layer, keyframe): Output always on top (full with nothing selected, compact
+    with a selection). New component `Props/Keyframe` in 07 (time, value, interpolation, easing curve, presets,
+    copy as CSS).
+  - `BottomPanel/Motion` (layers, graph, queue), 1440 × 320: composition tabs + queue tab, After Effects layer
+    list and time area with flat label-colour bars and playhead; graph view replaces the tracks with the value
+    graph; queue view with controls, header and items.
+- Cover legend: row for 07b. Judgement calls: navigator 304 wide (240 was too narrow for two columns), page
+  "Onboarding" renamed "Registro" in the sample to fit. Saved; checked with screenshots in both themes.
+
+## 2026-11-22 · Motion components: After Effects style layer bars (Pencil)
+- Owner: layers in the timeline should work like After Effects, not Figma Motion or Lottielab.
+- `Timeline/Track` layer variants: flat bar from in to out, full row height (24 in a 28 row), no rounded corners,
+  border or visible trim handles, filled with the layer's label colour (`highlight/*`; selected = `card/sky`,
+  lighter); empty row outside the bar; 1 px separator under every layer row (also on `Timeline/LayerRow` and the
+  property track). Section note rewritten.
+- New sample "Ejemplo · capas en el tiempo" (light and dark) in `07`: column header + ruler, four staggered layers
+  with different label colours, the selected one expanded with two property rows and keyframes. Saved; checked
+  with screenshots.
+
+## 2026-11-22 · Motion interface, phase 2: components (Pencil)
+- New root frame `07 · Componentes Motion` (`kXscc`, x 28624 / y 7000, right of 06). Light column holds the
+  components, dark column holds instances. Sections and components:
+  - Keyframes: `Keyframe` (bezier, linear, hold × default, selected), `KeyButton` (empty, outline, filled),
+    `Marker` (composition, layer), `Timeline/Playhead`.
+  - Layer view (640 wide, After Effects columns): `Timeline/ColumnHeader`, `Timeline/LayerRow` (default, hover,
+    selected × expanded), `Timeline/PropertyRow` (animated yes/no × default, selected).
+  - Time area: `Timeline/Ruler` (2 s, work area, marker), `Timeline/Track` (layer bar or property keyframes ×
+    default, selected), `Timeline/CompTab` (composition or queue × active, inactive, preview), `Timeline/Footer`.
+  - Graph editor: `Graph/Area` (value, speed), `Graph/Toolbar` (graph type, fit, easing presets).
+  - Render queue: `RenderQueue/Header`, `RenderQueue/Item` (queued, needs-output, rendering, done, failed).
+  - Viewer and navigator: `Viewport/Transport` (playing no/yes), `Navigator/Bin`, `Navigator/FrameThumb`
+    (composition or frame × default, hover, selected).
+  - Properties panel: `Props/Output` (add to queue + export at the top), `Props/Composition`, `Props/Transform`
+    (key diamonds).
+- Judgement calls: sample content reuses `img/recipe-*`; scrubbable values and
+  render-queue settings use `accent/text` like After Effects' blue values; the layer label chip uses
+  `text-color/blue`. Cover legend gets a "07 · Componentes Motion" row.
+- Verified with screenshots (light and dark). `Get` reports clipping on everything in 07 with bounds shifted 50 px;
+  screenshots show nothing clipped (same stale-bounds issue as phase 1). Saved.
+
+## 2026-11-22 · Motion is a launch mode: mode switcher enabled (Pencil)
+- Owner: Motion ships at launch, so it must not appear disabled or "Pronto" anywhere.
+- `ModeSwitcher` (`03 · Componentes base`): the Motion segment is a normal inactive segment in all 16 variants
+  (no `Badge/soon`, icon `icon/secondary`, label `text/secondary`). `motion-hover` now shows a normal hover with
+  the tooltip "Motion · Ctrl+3". New axis value `active: motion` with 8 variants (Motion segment active; hovering
+  the active segment changes nothing). Rows added to the light and dark showcases; section note rewritten.
+- Every screen that uses the switcher (08-31) picks this up. `30/31 · Estados extra`: E-01 is now
+  "Cambiar a Motion" (hover over Motion, the click enters Motion, MO1.1); subtitles and the cover legend updated.
+  Cover version text: "Inicio, Draft, Design y Motion". `icon/mode/motion` context no longer says "próximamente".
+- Kept: `Badge/soon` as a generic badge component (no longer used by the switcher). Saved; checked with screenshots
+  and a layout-problems pass on `03`.
+
+## 2026-11-22 · Motion interface, phase 1: icons (Pencil)
+- `02 · Iconos`: three new sections at the end of the light and dark columns (light holds the components, dark
+  holds instances). 46 new icon components:
+  - L "Motion: herramientas, keyframes y easing": `icon/motion/*` (keyframe, auto-key, anchor-point, motion-path,
+    onion-skin, presets, stagger, sequence, time-stretch, graph-editor, speed-graph, ease-custom) plus five
+    hand-drawn easings (`ease-linear`, `ease-in`, `ease-out`, `ease-in-out`, `ease-hold`, marked `*`).
+  - M "Motion: capas y línea de tiempo": `icon/timeline/*` (solo, shy, motion-blur, pick-whip, track-matte,
+    switches, marker, work-area, composition, precompose, split, bin).
+  - N "Motion: transporte, visor, salida y cola de render": `icon/transport/*`, `icon/view/safe-zones`,
+    `icon/view/transparency`, `icon/render/*`.
+- Phosphor regular; `caret-line-*` and `checkerboard` do not exist in pen.dev's Phosphor set, so frame step uses
+  `arrow-line-left/right` and transparency uses `square-half`. Saved.
+- Verified with screenshots of every new cell. `Get` reports the new rows as "partially clipped" (titles reported
+  50 px low); screenshots show nothing clipped, so this looks like stale bounds.
+
+## 2026-11-22 · Motion spec: After Effects shortcuts, customizable
+- Owner: shortcuts must be After Effects' and the user must be able to customize them.
+- `docs/motion-funciones.md`: Appendix A rewritten as the default "After Effects" set (Windows), grouped by scope
+  (App, viewer, timeline, queue), from Adobe's keyboard shortcut reference. Inline shortcuts across MO1-MO13 moved to
+  AE keys (frame step is PgUp/PgDn, J/K jump between keyframes, `,`/`.` zoom the viewer, Ctrl+Alt+A selects keys...).
+  New MO27.1 customizable shortcuts: editor (Ctrl+Alt+'), scopes app > mode > panel, conflicts, saved sets,
+  visual keyboard (P1), reserved keys, physical-key vs character for non-US layouts (owner decision), macOS mapping.
+  MCP tools `shortcut_*` added to MO26; P0 cut updated.
+- Not verified: B/N, markers and Ctrl+M come from a third-party list (Logickeyboard). Ctrl+N, Ctrl+K, Alt+PgUp/PgDn
+  and Alt+wheel are not in the part of Adobe's page that I could read. No code changed.
+
+## 2026-11-22 · Motion mode function spec
+- New `docs/motion-funciones.md` (Spanish, like the Draft and Design specs; local only, added to `.gitignore` next to
+  them). 27 systems `MO1`-`MO27` plus touch points, shortcuts, P0 cut, glossary and sources. Covers Figma Motion and
+  Rive functions with an After Effects style free timeline, graph editor and render queue, following the owner's
+  layout (toolbar on top, DaVinci-style page/frame browser on the left, viewport with transport, Design properties
+  plus an output section with export / add to queue at the top, full-width timeline at the bottom).
+- Sources: Figma Learn Motion articles, Rive timeline docs, Adobe After Effects help (links in the spec).
+- Judgment calls flagged in the spec with options: time stored in ms, editing animated properties from Design,
+  Design hierarchy nested in the timeline plus an optional transform parent, render on a document snapshot.
+- Not verified: After Effects shortcuts are from known behaviour, not checked against Adobe's list. No code changed.
+
 <<<<<<< HEAD
 ## 2026-11-27 · The plan becomes scenarios
 - `docs/ROADMAP.md` is the plan now: scenarios for Design (DA1–DA7 agents, DP1–DP3 people), the mood board

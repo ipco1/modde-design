@@ -1104,6 +1104,12 @@ binary can run in the cloud later.
     - [ ] SVG export doesn't wrap auto-height and fixed labels (SVG text has no wrapping)
     - [ ] K2–K3 code export: waits for frames and auto layout (part F), then components (G) and variables (H)
 - [ ] Motion mode: timeline parked in `crates/fc-app/parked/timeline.rs`; last, if it makes the cut
+  - [x] Function spec: `docs/motion-funciones.md` (local only, like the other specs; MO1-MO27, P0 cut in Appendix B)
+  - [ ] Owner decisions in the spec: time unit (ms vs frames, §1.2), editing an animated property in Design (§1.3),
+    linked vs loose animation styles (MO15.3), shortcut storage by physical key or by character (MO27.1.10)
+  - [x] Motion interface in Pencil: icons (02 L-O), `07 · Componentes Motion`, `07b · Barras y paneles Motion`,
+    screens `40/41 · Motion` (M-01 to M-09), send to Draft (D-14 to D-16, G-14, M-07); HD in `Pantallas HD/Motion`
+  - [x] Re-export every HD folder with the current accent and the Motion changes (local only, 278 + 18 PNG)
 
 ## Done before the draft
 
