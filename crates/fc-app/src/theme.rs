@@ -548,10 +548,12 @@ fn install_style(ctx: &egui::Context) {
     });
 }
 
-/// Installs fonts and the style of the active mode. Call once at startup.
+/// Installs fonts and the style of the active mode. Call once at startup. Ctrl+= and Ctrl+- zoom the canvas
+/// (`canvas::BINDINGS`), as in Figma, so egui's own zoom of the whole interface on those keys is off.
 pub fn apply(ctx: &egui::Context) {
     ctx.set_fonts(fonts());
     install_style(ctx);
+    ctx.options_mut(|options| options.zoom_with_keyboard = false);
 }
 
 /// Turns decorative motion off (or back on) for the whole app: egui's own animations, skeleton pulses, toast

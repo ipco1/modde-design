@@ -99,7 +99,25 @@ pub const BINDINGS: &[Binding] = &[
         run: |app| app.canvas.view.fit_selection_requested = true,
     },
     Binding { keys: Keys::Shift(Key::Num0), scope: Scope::Canvas, run: |app| app.canvas.set_zoom_centered(1.0) },
+    Binding {
+        keys: Keys::Consume(&[
+            crate::shortcuts::command(Key::Equals),
+            crate::shortcuts::command(Key::Plus),
+            crate::shortcuts::command_shift(Key::Equals),
+            crate::shortcuts::command_shift(Key::Plus),
+        ]),
+        scope: Scope::Canvas,
+        run: |app| app.canvas.zoom_by_step(ZOOM_KEY_STEP),
+    },
+    Binding {
+        keys: Keys::Consume(&[crate::shortcuts::command(Key::Minus)]),
+        scope: Scope::Canvas,
+        run: |app| app.canvas.zoom_by_step(1.0 / ZOOM_KEY_STEP),
+    },
 ];
+
+/// How much Ctrl+= zooms the canvas in (and Ctrl+- out), around the centre of the view: Figma's doubling.
+const ZOOM_KEY_STEP: f32 = 2.0;
 
 /// Which text field of an item is being edited inline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -201,6 +219,12 @@ impl CanvasState {
         self.cam.zoom_at(rect, rect.center(), zoom / self.cam.zoom);
     }
 
+    /// Zooms by `factor` around the view's centre (Ctrl+= and Ctrl+-); the camera keeps its zoom limits.
+    pub fn zoom_by_step(&mut self, factor: f32) {
+        let rect = self.rect;
+        self.cam.zoom_at(rect, rect.center(), factor);
+    }
+
     pub fn start_editing(&mut self, id: Id, field: Field) {
         self.editing = Some((id, field));
         self.focus_edit = true;
@@ -295,7 +319,7 @@ pub fn items_near_view(app: &FrankApp) -> Option<Vec<usize>> {
 }
 
 /// Shift+1: fit the whole board in the view.
-fn request_fit(app: &mut FrankApp) {
+pub fn request_fit(app: &mut FrankApp) {
     app.canvas.fit_requested = true;
 }
 

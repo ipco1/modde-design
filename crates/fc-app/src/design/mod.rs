@@ -10,6 +10,7 @@
 //!
 //! Everything here changes the model only through Commands (`app.dispatch`).
 
+pub mod actions;
 pub mod assets;
 pub mod code_export;
 pub mod empty;
@@ -22,6 +23,7 @@ pub mod guides;
 pub mod handles;
 pub mod hover;
 pub mod icon_picker;
+pub mod keys;
 pub mod layers;
 pub mod layout_guides;
 pub mod overlay;
@@ -133,6 +135,10 @@ pub struct DesignState {
     pub layout_guides: layout_guides::LayoutGuidesState,
     /// The Export → Code… preview.
     pub code_export: code_export::CodeExportState,
+    /// The rename window (Ctrl+R).
+    pub rename: keys::RenameState,
+    /// The actions menu (Ctrl+/).
+    pub actions: actions::ActionsState,
 }
 
 /// The tabs of a design space's left panel (kit G-02).
@@ -157,6 +163,8 @@ pub fn canvas_layer(app: &mut FrankApp, ui: &mut egui::Ui, painter: &egui::Paint
     variables::show(app, ui.ctx());
     icon_picker::show(app, ui.ctx());
     code_export::show(app, ui.ctx());
+    keys::show_rename(app, ui.ctx());
+    actions::show(app, ui.ctx());
 }
 
 /// Brings the design caches up to date at the start of the canvas's frame, before anything paints or picks.

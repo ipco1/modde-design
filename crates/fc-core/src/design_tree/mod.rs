@@ -16,6 +16,7 @@
 pub mod apply;
 pub mod check;
 pub mod find;
+pub mod flip;
 mod layout_props;
 pub mod spec;
 pub mod text;

@@ -81,7 +81,7 @@ impl DesignCommand {
                 DesignOp::Update(update) => named(&update.node),
                 DesignOp::Move(moved) => named(&moved.node),
                 DesignOp::Replace(replace) => named(&replace.node),
-                DesignOp::Insert(_) | DesignOp::Delete(_) | DesignOp::Copy(_) => None,
+                DesignOp::Insert(_) | DesignOp::Delete(_) | DesignOp::Copy(_) | DesignOp::Flip(_) => None,
             })
             .collect()
     }
@@ -108,6 +108,8 @@ pub enum DesignOp {
     Delete(DeleteOp),
     Copy(CopyOp),
     Replace(ReplaceOp),
+    /// Mirrors nodes across the centre of their joint box (Shift+H, Shift+V).
+    Flip(super::flip::FlipOp),
 }
 
 /// Adds a node and its children inside `parent` (a frame or group; leave out for the board itself).
@@ -253,6 +255,7 @@ fn describe(op: &DesignOp) -> String {
         DesignOp::Delete(delete) => format!("delete {}", node(&delete.node)),
         DesignOp::Copy(copy) => format!("copy {}", node(&copy.node)),
         DesignOp::Replace(replace) => format!("replace {}", node(&replace.node)),
+        DesignOp::Flip(flip) => format!("flip {} nodes", flip.nodes.len()),
     }
 }
 
@@ -334,6 +337,10 @@ impl Run<'_> {
                 let index = self.index_in_holder(id);
                 self.delete(id);
                 self.insert(holder, index, &replace.with)?;
+            }
+            DesignOp::Flip(flip) => {
+                let ids = flip.nodes.iter().map(|node| self.resolve(node)).collect::<Result<Vec<Id>>>()?;
+                super::flip::flip(self.doc, &ids, flip.axis);
             }
         }
         crate::variables::resolve(self.doc, self.palette);

@@ -349,7 +349,7 @@ fn is_on_bar(bar: &[BarSlot], entry: &AddEntry) -> bool {
 }
 
 /// Whether the tool has its own button on `bar`.
-fn is_tool_on_bar(bar: &[BarSlot], tool: Tool) -> bool {
+pub fn is_tool_on_bar(bar: &[BarSlot], tool: Tool) -> bool {
     bar.iter().any(|slot| match slot {
         BarSlot::Tool(on_bar) => *on_bar == tool,
         BarSlot::Group(group) => group.holds(tool),
