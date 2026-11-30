@@ -4,7 +4,7 @@ and saves the images tools return.
 Usage from a scenario script:
 
     from mcp_session import Session
-    with Session(project="/tmp/fc-da1") as session:
+    with Session(project="/tmp/fc-da1", fresh=True) as session:   # fresh: start from an empty /tmp project
         board = session.call("board_create", {"parent": project, "name": "Screens", "kind": "Design"})
         ...
         session.save_images("target/scenarios/DA1")
@@ -17,6 +17,7 @@ first: `cargo build -p fc-mcp`. Pass `allow_stale=True` only to reproduce an old
 import base64
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -29,16 +30,22 @@ class ToolError(Exception):
 
 
 class Session:
-    def __init__(self, project, allow_stale=False, server=SERVER):
+    def __init__(self, project, allow_stale=False, server=SERVER, fresh=False):
         self.project = str(project)
         self.allow_stale = allow_stale
         self.server = str(server)
+        self.fresh = fresh
         self.calls = []
+        self.arguments = []
         self.images = []
         self.next_id = 0
         self.process = None
 
     def __enter__(self):
+        if self.fresh:
+            if not self.project.startswith("/tmp/"):
+                raise SystemExit(f"fresh=True only empties projects under /tmp, not {self.project}")
+            shutil.rmtree(self.project, ignore_errors=True)
         os.makedirs(self.project, exist_ok=True)
         self.process = subprocess.Popen(
             [self.server, "--project", self.project],
@@ -60,6 +67,7 @@ class Session:
         """Calls a tool and returns its structured content. Raises `ToolError` on a tool error. Counts the call."""
         result = self._rpc("tools/call", {"name": name, "arguments": arguments})
         self.calls.append(name)
+        self.arguments.append(arguments)
         for block in result.get("content", []):
             if block.get("type") == "image":
                 self.images.append((name, block["data"], block.get("mimeType", "image/png")))
@@ -77,6 +85,18 @@ class Session:
             path.write_bytes(base64.b64decode(data))
             paths.append(str(path))
         return paths
+
+    def uses_coordinates(self):
+        """Whether any call so far placed a node by hand: an `x` or `y` key anywhere in its arguments."""
+
+        def walk(value):
+            if isinstance(value, dict):
+                return any(key in ("x", "y") or walk(inner) for key, inner in value.items())
+            if isinstance(value, list):
+                return any(walk(inner) for inner in value)
+            return False
+
+        return any(walk(arguments) for arguments in self.arguments)
 
     def report(self):
         """One line for the scenario's status history."""

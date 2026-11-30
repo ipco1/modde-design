@@ -1,7 +1,7 @@
 //! Text measurement in fc-core, so a text label created by a command (an agent's `design_apply`, offline or live)
 //! gets its real size at once, and layout, `design_check` and the SVG export all wrap lines the same way.
 //!
-//! **Fonts.** The faces the app bundles (Inter Regular, Medium and SemiBold, Geist Mono Regular) are compiled in,
+//! **Fonts.** The faces the app bundles (Inter, Geist and Geist Mono, each Regular, Medium and SemiBold) are compiled in,
 //! so every replica measures the same text the same way. A host can add more faces with [`register_face`] (fc-mcp
 //! registers the installed fonts of the families a board asks for). A family nobody registered is measured with
 //! Inter, and [`has_family`] says so, so `design_check` can report the missing font.
@@ -21,6 +21,11 @@ pub const BUNDLED_FACES: &[(&str, u16, &[u8])] = &[
     ("Inter", 500, include_bytes!("../../fc-app/assets/fonts/Inter-Medium.ttf")),
     ("Inter", 600, include_bytes!("../../fc-app/assets/fonts/Inter-SemiBold.ttf")),
     ("Geist Mono", 400, include_bytes!("../../fc-app/assets/fonts/GeistMono-Regular.ttf")),
+    ("Geist Mono", 500, include_bytes!("../../fc-app/assets/fonts/GeistMono-Medium.ttf")),
+    ("Geist Mono", 600, include_bytes!("../../fc-app/assets/fonts/GeistMono-SemiBold.ttf")),
+    ("Geist", 400, include_bytes!("../../fc-app/assets/fonts/Geist-Regular.ttf")),
+    ("Geist", 500, include_bytes!("../../fc-app/assets/fonts/Geist-Medium.ttf")),
+    ("Geist", 600, include_bytes!("../../fc-app/assets/fonts/Geist-SemiBold.ttf")),
 ];
 
 /// The family used for a label without one, and for families nobody registered.
@@ -206,5 +211,15 @@ mod tests {
         assert!(!has_family("No Such Family"));
         let unknown = measure("Revenue", &TextSetting { family: Some("No Such Family"), ..inter(16.0) }, None);
         assert_eq!(unknown.width, regular.width);
+    }
+
+    #[test]
+    fn geist_and_geist_mono_are_bundled_in_three_weights_that_measure_apart() {
+        assert!(has_family("Geist") && has_family("geist mono"));
+        let geist = |weight| TextSetting { family: Some("Geist"), weight, ..inter(16.0) };
+        let widths: Vec<f32> = [400, 500, 600].map(|weight| measure("Revenue", &geist(weight), None).width).into();
+        assert!(widths[0] < widths[1] && widths[1] < widths[2], "{widths:?}");
+        let inter_width = measure("Revenue", &inter(16.0), None).width;
+        assert_ne!(widths[0], inter_width);
     }
 }

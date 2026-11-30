@@ -56,7 +56,7 @@ Kiroween deadline: **2026-12-04, 14:00 Pacific**. Statuses: `passed` (date, comm
 
 | Id | Job | Targets | Status | Needs |
 |:--|:--|:--|:--|:--|
-| DA1 | Screen from a brief: the *Customers* CRM page, 1440×1024, after `designv2.md` v5 | ≤ 20 calls · 0 hand coordinates · all inside the root frame · 3 weights · icons · tokens light/dark · `design_check` 0 · render looked at | **passed** 2026-11-27 (`92d729c`): 9 calls, 228 nodes, 0 problems. Script lost with `/tmp`: **re-create it** in `scripts/scenarios/design_customers.py` | Geist bundled (OFL) to match the brief |
+| DA1 | Screen from a brief: the *Customers* CRM page, 1440×1024, after `designv2.md` v5 | ≤ 20 calls · 0 hand coordinates · all inside the root frame · 3 weights · icons · tokens light/dark · `design_check` 0 · render looked at | **passed** 2026-11-30 (`feat/design-output`): 12 calls, 467 nodes, 0 problems light and dark, Geist 400/500/600; `scripts/scenarios/design_customers.py` | — |
 | DA2 | Restyle: the same screen in dark mode, then a new brand accent | ≤ 3 calls · `design_check` 0 (contrast) · render looked at | failing: dark mode found 4 contrast problems (`fg3` dark token) | token fix; a run |
 | DA3 | Edit a screen someone else made: rename, move a column, add a filter, by node names | ≤ 6 calls · layout unbroken · `design_check` 0 | not run | `design_read` by name and path |
 | DA4 | Repeated rows as a component: table rows from one component; change the main, every row follows | DA1's budget + ≤ 3 calls for the change | not run | components and instances (G1–G3); `copy` overrides by key |

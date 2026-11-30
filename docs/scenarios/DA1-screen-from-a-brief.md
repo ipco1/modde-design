@@ -23,8 +23,21 @@
 
 ## How to run it
 
-`python3 scripts/scenarios/design_customers.py` (to re-create: the 2026-11-27 script was in `/tmp` and was lost).
-It must use `mcp_session.py`, save the render to `target/scenarios/DA1/customers.png` and print the call count.
+```bash
+cargo build -p fc-mcp
+python3 scripts/scenarios/design_customers.py
+```
+
+The script (on `mcp_session.py`) starts from an empty `/tmp/fc-da1`, builds the screen like an agent would (tokens,
+then the shell, the content and the table in three `design_apply` calls), checks and renders it in light and dark,
+and checks every target itself: calls, no `x`/`y` sent, `design_check` 0 in both modes, every node under the root,
+one family in 400/500/600, icons, every fill and text colour bound to a variable. Renders:
+`target/scenarios/DA1/customers.png`, `customers-dark.png`; numbers in `result.json`. DA3, DA5 and DA6 reuse its
+`build_customers`.
+
+Token deviations from designv2 v5 (the guide's own WCAG rule, §9.1): `fg3` is `#78716C` light / `#8A8580` dark
+(v5's `#A8A29E` / `#57534E` are below 4.5:1 for words), and pill labels use the 700 shade of their colour
+(`accent-text`, `amber-text`).
 
 ## Status history
 
@@ -32,6 +45,7 @@ It must use `mcp_session.py`, save the render to `target/scenarios/DA1/customers
 |:--|:--|:--|:--|:--|
 | 2026-11-27 | stale binary | failing | ~340 calls, ~190 loose items, nothing in the frame, no render | the owner's session; the server was built before Design merged |
 | 2026-11-27 | `92d729c` | passed | 9 calls, 228 nodes in the root frame, 0 problems | Inter instead of Geist (not installed); script lost |
+| 2026-11-30 | `9ed93fe`+fonts (`-dirty`) | passed | 12 calls, 467 nodes, 0 problems light and dark, Geist 400/500/600, 20 icons, 0 coordinates | script back in the repo; Geist bundled; renders looked at |
 
 ## Friction log
 

@@ -89,6 +89,14 @@ kiroween thing.pen   Pencil design file (v1 bi8Au, v2 qRWlK / gdhY3 / Nufg1, v3 
 The visual reference for the mood board is the v3 frame `T0uGix` in `kiroween thing.pen`
 (export: `docs/design/frankencanvas-v3.png`).
 
+## Third-party assets
+
+- Fonts (SIL Open Font License 1.1, licence files next to them in `crates/fc-app/assets/fonts/`):
+  [Inter](https://github.com/rsms/inter) (`Inter-OFL.txt`) and [Geist and Geist Mono](https://github.com/vercel/geist-font)
+  (`Geist-OFL.txt`, `GeistMono-OFL.txt`), each in Regular, Medium and SemiBold. They are compiled into the app and
+  `fc-mcp`, so Design text measures and renders the same everywhere.
+- Icons: [Phosphor](https://phosphoricons.com) regular SVGs (MIT).
+
 ## Known issues
 
 - `cargo build` prints about 29 dead-code warnings because the new media and icon modules are not wired into the UI yet.

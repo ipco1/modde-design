@@ -353,11 +353,20 @@ pub const INTER_REGULAR: &[u8] = include_bytes!("../assets/fonts/Inter-Regular.t
 const INTER_MEDIUM: &[u8] = include_bytes!("../assets/fonts/Inter-Medium.ttf");
 const INTER_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/Inter-SemiBold.ttf");
 const GEIST_MONO: &[u8] = include_bytes!("../assets/fonts/GeistMono-Regular.ttf");
+const GEIST_MONO_MEDIUM: &[u8] = include_bytes!("../assets/fonts/GeistMono-Medium.ttf");
+const GEIST_MONO_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/GeistMono-SemiBold.ttf");
+const GEIST_REGULAR: &[u8] = include_bytes!("../assets/fonts/Geist-Regular.ttf");
+const GEIST_MEDIUM: &[u8] = include_bytes!("../assets/fonts/Geist-Medium.ttf");
+const GEIST_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/Geist-SemiBold.ttf");
 
 /// Named font family for Inter Medium (500).
 pub const FAMILY_MEDIUM: &str = "Inter-Medium";
 /// Named font family for Inter SemiBold (600).
 pub const FAMILY_SEMIBOLD: &str = "Inter-SemiBold";
+
+/// Named egui families of the bundled Geist and Geist Mono faces (Design text labels), by weight: 400, 500, 600.
+pub const GEIST_FAMILIES: [&str; 3] = ["Geist-Regular", "Geist-Medium", "Geist-SemiBold"];
+pub const GEIST_MONO_FAMILIES: [&str; 3] = ["GeistMono-Regular", "GeistMono-Medium", "GeistMono-SemiBold"];
 
 /// Inter Regular (400) at `size`.
 pub fn regular(size: f32) -> FontId {
@@ -380,6 +389,7 @@ pub fn mono(size: f32) -> FontId {
 }
 
 /// Inter as Proportional, Geist Mono as Monospace, egui's default fonts kept after them as fallback for symbols.
+/// Every Inter, Geist and Geist Mono weight is also a named family, with Inter after it for missing characters.
 fn fonts() -> FontDefinitions {
     let mut defs = FontDefinitions::default();
     for (name, bytes) in [
@@ -387,6 +397,11 @@ fn fonts() -> FontDefinitions {
         (FAMILY_MEDIUM, INTER_MEDIUM),
         (FAMILY_SEMIBOLD, INTER_SEMIBOLD),
         ("GeistMono-Regular", GEIST_MONO),
+        ("GeistMono-Medium", GEIST_MONO_MEDIUM),
+        ("GeistMono-SemiBold", GEIST_MONO_SEMIBOLD),
+        ("Geist-Regular", GEIST_REGULAR),
+        ("Geist-Medium", GEIST_MEDIUM),
+        ("Geist-SemiBold", GEIST_SEMIBOLD),
     ] {
         defs.font_data.insert(name.to_owned(), Arc::new(FontData::from_static(bytes)));
     }
@@ -397,7 +412,8 @@ fn fonts() -> FontDefinitions {
 
     defs.families.entry(FontFamily::Monospace).or_default().insert(0, "GeistMono-Regular".to_owned());
 
-    for name in [FAMILY_MEDIUM, FAMILY_SEMIBOLD] {
+    let named = [FAMILY_MEDIUM, FAMILY_SEMIBOLD].into_iter().chain(GEIST_FAMILIES).chain(GEIST_MONO_FAMILIES);
+    for name in named {
         let mut list = vec![name.to_owned()];
         list.extend(fallback.iter().cloned());
         defs.families.insert(FontFamily::Name(name.into()), list);
