@@ -68,6 +68,12 @@ pub(super) fn tools() -> Vec<Tool> {
         kind_tool!("variables_set", Variables, VariablesCommand::Set, VariablesSet),
         kind_tool!("variables_mode_set", Variables, VariablesCommand::ModeSet, VariableModeSet),
         Tool {
+            name: "moodboard_read",
+            desc: Desc::Schema("Reads a board's colours, images and fonts."),
+            schema: || schemars::schema_for!(fc_core::moodboard::MoodboardRead),
+            run: moodboard_read,
+        },
+        Tool {
             name: "variables_read",
             desc: Desc::Schema("Reads the project's variables and modes."),
             schema: || schemars::schema_for!(VariablesRead),
@@ -312,6 +318,18 @@ fn variables_read(server: &mut Server, args: Value) -> Result<Value, String> {
         collections: view.project.variable_collections,
         text_styles: view.project.text_styles,
     })
+}
+
+/// A mood board's colours, images and fonts (`fc_core::moodboard`), from any board, live or offline.
+fn moodboard_read(server: &mut Server, args: Value) -> Result<Value, String> {
+    let read = parse::<fc_core::moodboard::MoodboardRead>(args)?;
+    let board = read.board;
+    let view = server.query(&Request::Read { board }, |ws| {
+        let view = fc_core::query::board_read(ws, board).ok_or_else(|| format!("board {board} does not exist"))?;
+        to_json(view)
+    })?;
+    let view: BoardView = serde_json::from_value(view).map_err(|error| format!("unexpected board view: {error}"))?;
+    to_json(fc_core::moodboard::read(&view))
 }
 
 // ------------------------------------------------------------------ the guide

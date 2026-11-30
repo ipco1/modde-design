@@ -145,6 +145,9 @@ pub struct NodeStyle {
     pub opacity: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// An image node's asset id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -374,6 +377,10 @@ fn style_of(item: &Item) -> NodeStyle {
         opacity: (item.transform.opacity < 1.0).then_some(item.transform.opacity),
         icon: match &item.kind {
             ItemKind::Icon(icon) => Some(icon.name.clone()),
+            _ => None,
+        },
+        asset: match &item.kind {
+            ItemKind::Media { asset, .. } => Some(asset.clone()),
             _ => None,
         },
     }

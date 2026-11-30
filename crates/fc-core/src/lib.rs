@@ -30,6 +30,7 @@ pub mod link;
 pub mod math;
 mod migrate;
 pub mod model;
+pub mod moodboard;
 pub mod motion;
 pub mod organisation;
 pub mod origin;
