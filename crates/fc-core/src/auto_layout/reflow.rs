@@ -42,11 +42,14 @@ impl Before {
         for frame_id in frames.iter().rev() {
             hug_frame(doc, &parents, *frame_id);
         }
+        let wrap_widths = wrap_widths(doc);
         for frame_id in &frames {
             lay_out_frame(doc, &parents, &self, *frame_id);
         }
-        // A text the layout gave a new width (fill) wraps again, and its frames hug its new height.
-        if self.fit_texts(doc, TextPass::Rewrapped) {
+        // A text the layout gave a new width (fill) wraps again, and so does a wrap frame's flow; their frames hug
+        // their new height.
+        let has_rewrapped_text = self.fit_texts(doc, TextPass::Rewrapped);
+        if has_rewrapped_text || wrap_widths != self::wrap_widths(doc) {
             for frame_id in frames.iter().rev() {
                 hug_frame(doc, &parents, *frame_id);
             }
@@ -82,6 +85,19 @@ impl Before {
     fn was(&self, item: Id) -> Option<(V2, V2)> {
         self.boxes.get(&item).copied()
     }
+}
+
+/// The width of every frame whose auto layout wraps, in layer order.
+fn wrap_widths(doc: &Document) -> Vec<(Id, f32)> {
+    doc.items
+        .iter()
+        .filter_map(|item| match &item.kind {
+            ItemKind::Frame(Frame { layout: Some(layout), .. }) if layout.direction == super::Direction::Wrap => {
+                Some((item.id, item.transform.size.x))
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 /// Which text labels [`Before::fit_texts`] measures.

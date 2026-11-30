@@ -70,8 +70,9 @@ def landing(board, images):
                       width=640),
                  {"type": "frame", "name": "Book", "layout": "horizontal", "padding": [12, 22], "radius": 999,
                   "fill": "$accent", "children": [text("Book a night", 15, 600, "$page")]}]},
-            {"type": "frame", "key": "gallery", "name": "Gallery", "fill": "none", "layout": "horizontal",
-             "gap": 16, "children": gallery}]}}]}
+            # Rows that wrap at the page's width, so any number of pictures fits.
+            {"type": "frame", "key": "gallery", "name": "Gallery", "fill": "none", "layout": "wrap",
+             "width": "fill", "gap": 16, "children": gallery}]}}]}
 
 
 def main():
