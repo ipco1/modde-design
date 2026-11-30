@@ -2,6 +2,16 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-30 · Motion is a launch mode in the repo docs
+- Owner: "Motion enters the program from the start." `AGENTS.md` §1 (three launch modes, Motion frame ids in the
+  Pencil kit) and a new feedback-log entry (2026-11-30: Motion, After Effects timeline and shortcuts, layout, send to
+  Draft); `.kiro/steering/product.md`, `README.md`, `docs/MILESTONES.md` (Motion rows), `docs/TODO.md` (Motion
+  line) and the mcp-parity skill heading no longer call Motion "last / if it makes the cut".
+- `docs/design/interfaz/`: new `pantallas/motion/` (M-01 to M-09 cards), D-14 to D-16 in `draft/`, G-14 in
+  `design/`, Motion component and bar sheets in `componentes/` (`U85jN`, `wuTNS`); every existing screen PNG and the
+  cover re-exported (Motion enabled in the switcher, overflow fixes). 1× like the existing files.
+- No code changed, so no cargo run. Not verified: nothing beyond the PNGs I opened (M-02).
+
 ## 2026-11-22 · Motion extra states and HD export (Pencil)
 - `40/41 · Motion`: M-08 navigator in list view (with tooltip) and M-09 render errors (failed item with reason,
   item without output path, error toast with "Ver registro").

@@ -1103,7 +1103,7 @@ binary can run in the cloud later.
     - [ ] Letter case in display also cases link URLs inside the label (the layout cases the whole source)
     - [ ] SVG export doesn't wrap auto-height and fixed labels (SVG text has no wrapping)
     - [ ] K2–K3 code export: waits for frames and auto layout (part F), then components (G) and variables (H)
-- [ ] Motion mode: timeline parked in `crates/fc-app/parked/timeline.rs`; last, if it makes the cut
+- [ ] Motion mode (a launch mode, owner 2026-11-30): old timeline parked in `crates/fc-app/parked/timeline.rs`; build from `docs/motion-funciones.md` (P0 cut in its Appendix B) and the Pencil screens `40/41`
   - [x] Function spec: `docs/motion-funciones.md` (local only, like the other specs; MO1-MO27, P0 cut in Appendix B)
   - [ ] Owner decisions in the spec: time unit (ms vs frames, §1.2), editing an animated property in Design (§1.3),
     linked vs loose animation styles (MO15.3), shortcut storage by physical key or by character (MO27.1.10)

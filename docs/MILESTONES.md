@@ -27,7 +27,7 @@ Where Frankencanvas stands against each goal, and what is left. Kiroween deadlin
 | M12 | Code export (K2–K4) | 0 % | 0 | 0 | 11 | 11 | after M10 |
 | — | Design complete (parts A–I) | 30 % | 72 | 140 | 258 | 470 | — |
 | — | Story | not specified | | | | | waits for a decision |
-| — | Motion | not specified | | | | | last (timeline parked) |
+| — | Motion | specified (`docs/motion-funciones.md`, MO1-MO28) | | | | | launch mode (owner, 2026-11-30); not built yet |
 
 M1–M5 are the Kiroween cut, in that order. Everything from M6 on is after the deadline unless the owner pulls it in.
 
@@ -148,7 +148,7 @@ From the official rules (2026-11-16 version). Target 2026-12-03 to keep a day of
 | M11 | Design system | Components (G: 1 of 63), styles and variables (H1–H4), modes and themes |
 | M12 | Code export | K2–K4 (HTML + CSS + JS, HTML + Tailwind, React + CSS) on one intermediate tree; needs M10, then M11 for variables and components |
 | — | Story | Waits for the owner's decision: inside Draft, its own mode, or later |
-| — | Motion | Last. The timeline is parked in `crates/fc-app/parked/timeline.rs` |
+| — | Motion | A launch mode (owner, 2026-11-30). Spec `docs/motion-funciones.md` (local); interface in Pencil (`kXscc`, `MbAyr`, `smUKp`/`lABwq`). Old timeline parked in `crates/fc-app/parked/timeline.rs`; keyframe code in `fc-core/src/motion.rs` |
 
 ## Changelog
 - 2026-11-27: design-ux run: B2.2, B4.1, B6.3 done (M10 to 60 %); H2.2, H4.1, H4.8 done, H4.1 from partly (M11 to

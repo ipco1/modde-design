@@ -8,7 +8,8 @@ Kiroween 2026, category **Frankenstein**: Milanote + Storyflow + Pen + Figma, wi
 one infinite canvas, written in Rust. Every action in the app is also an MCP tool, so the user's agent (Kiro over
 ACP, or any MCP host) builds boards next to them, live.
 
-- Built around a **mood board**. Priority: (1) mood board, (2) story, (3) design tools, (4) motion, last.
+- Built around a **mood board**. Priority: (1) mood board, (2) story, (3) design tools, (4) motion. Draft, Design and
+  Motion are all launch modes (owner, 2026-11-30): Motion is never shown disabled or "coming soon".
 - Target user: someone collecting references for a creative project. Target load per board: 100+ images,
   20–30+ videos, 40+ GIFs, hundreds of text cards. Those numbers are the floor.
 - Halloween lives in the content, never in the chrome. Chrome is grey, one blue accent, Phosphor icons, no emoji.

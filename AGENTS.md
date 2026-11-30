@@ -8,14 +8,20 @@ New feedback from the owner gets added **here, the moment it is given** (section
 Frankencanvas is a Kiroween hackathon app: **Milanote + Storyflow + Pen + Figma, with a pinch of Motion**,
 on one infinite canvas, written in Rust.
 
-- **The program is built around a mood board.** Everything else (story, design, motion) plugs into it later.
-- Current priority, in order: (1) mood board, (2) story, (3) design tools, (4) motion (last, only if it makes the cut).
+- **The program is built around a mood board.** Story, design and motion plug into it.
+- **Three modes from the first release: Draft, Design and Motion** (owner, 2026-11-30). Motion is a launch mode, not
+  a "later, if it makes the cut" feature: it is never shown disabled or "coming soon". Spec: `docs/motion-funciones.md`
+  (local only, like the other specs; MO1-MO28, P0 cut in its Appendix B).
+- Current priority, in order: (1) mood board, (2) story, (3) design tools, (4) motion. The order says what gets
+  attention first; all three modes ship.
 - Research (read before designing a feature; local only, gitignored): `docs/research/milanote.md`, `storyflow.md` (StoryFlow Editor),
   `storyflow-so/storyflow-so.md` (storyflow.so, includes video frames), `pen.md`.
 - Visual direction: Pencil file `kiroween thing.pen` (the interface kit, light and dark). Foundations `kyKL4`, icons
   `VxxJu`, base components `EtTVv`, Draft components `hqWmw`, Design components `KELfE`, bars and panels `WEDZ9`,
   screens Inicio `brMHZ`/`ftQbq`, Draft `zZiQ3`/`XDzPi`, Design `b3W41`/`VWmoM`, extra states `B0kVK`/`F0fk3`
-  (light/dark). PNG exports: `docs/design/interfaz/` (`pantallas/<area>/<frame id>.png`, `componentes/`). The old v3
+  (light/dark). Motion: components `kXscc`, bars and panels `MbAyr`, screens `smUKp`/`lABwq` (M-01 to M-09); its
+  layout is the owner's (After Effects timeline, DaVinci-style page/frame browser, output section at the top of the
+  properties panel). PNG exports: `docs/design/interfaz/` (`pantallas/<area>/<frame id>.png`, `componentes/`). The old v3
   frame survives in `docs/design/backup/` and `docs/design/frankencanvas-v3.png`.
 
 ## 2. How we work
@@ -116,6 +122,21 @@ cargo clippy --workspace --all-targets
 ```
 
 ## 3. Owner feedback log (newest first)
+
+- **2026-11-30 (Motion)**
+  - "Motion enters the program from the start." It is a launch mode next to Draft and Design. This replaces "Remove
+    the Motion timeline for now. It is built last, if it makes the cut" (2026-11-22) and the disabled "Pronto" button.
+  - Motion is motion design, not video editing, with Figma Motion and Rive functions. The timeline must work like
+    After Effects (free timing; layer bars flat, full row height, in the layer's label colour), because Figma's and
+    Lottielab's way of handling layers in time is more awkward.
+  - Shortcuts are After Effects' by default, and every shortcut can be customized.
+  - Layout: Motion toolbar on top; left, a page/frame browser like DaVinci Resolve's Media Pool; centre, the viewer
+    with transport controls right below; right, Design's properties plus an output section (duration, FPS, format,
+    colour) with export / add to render queue at the **top**; bottom, a full-width After Effects style panel (open
+    composition tabs, layer view, graph editor that replaces the layer area, render queue).
+  - Send to Draft: right-click a frame (Design) or composition (Motion) → "Send to Draft" creates a linked preview
+    card in Draft that shows whether it is static or animated. Double-click opens a centred window over a darkened
+    board (Motion plays, Design is static), with a bottom bar: "Edit in Design/Motion" and fullscreen. Spec MO28.
 
 - **2026-11-27 (roadmap)**
   - "The route/roadmap we had was very, very bad. It gave a bad result and we had to rework for 1h+." The

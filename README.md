@@ -5,7 +5,8 @@
 A Kiroween hackathon app: **Milanote + Storyflow + Pen + Figma, with a pinch of Motion**, stitched onto one
 infinite canvas, written in Rust (egui/eframe).
 
-The app is built around a **mood board**. Story, design tools and motion plug into it later.
+The app is built around a **mood board**, with three modes from the start: Draft (the mood board), Design and
+Motion. Story plugs into them later.
 
 > **Status: work in progress.** Milestone 1 (mood board) is half built. The core model and the media back end are
 > done and tested. The UI that uses them (canvas cards, projects sidebar, import, toolbar) is not wired up yet.

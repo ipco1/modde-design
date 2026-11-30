@@ -117,7 +117,7 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Shortcuts window (`?`) | — | UI-only: a reference; switching a shortcut off is `prefs_set` | 
 | Export / import a project as one file (canvas menu) | `project_export`, `project_import` | [x] |
 
-### Story / motion (parked features, expose when they return)
+### Story (parked) and Motion (a launch mode; its tool list is MO26 in `docs/motion-funciones.md`)
 | Action (UI) | Planned tool | Status |
 |:--|:--|:--|
 | Play story preview, choose a choice | `story_start`, `story_choose` | [ ] |
