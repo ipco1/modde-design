@@ -3,6 +3,8 @@
 //! the layer sits halfway between two). A resized layer's moving edges snap to the same lines. The guides are
 //! drawn in the measurement red with the matched gaps' values (kit G-12).
 //!
+//! Ruler guides (`fc_core::ruler_guides`) are snap lines too, for moves and resizes.
+//!
 //! The targets are the layer's siblings on screen (`tree.rs`), never the whole board, so a design space of
 //! hundreds of layers costs what its visible siblings do. Snapping only changes where the pointer puts things:
 //! the commands carry exact positions (UI-only, like `canvas/snap.rs`).
@@ -13,6 +15,7 @@ use crate::canvas::drag::Drag;
 use crate::canvas::snap::{Axis, Guide};
 use crate::theme;
 use eframe::egui::{Align2, Painter, Rect, Stroke, pos2, vec2};
+use fc_core::ruler_guides::GuideAxis;
 use fc_core::{Aabb, Document, Id, V2, v2};
 use std::collections::HashSet;
 
@@ -30,17 +33,30 @@ const TICK: f32 = 4.0;
 const LABEL_HEIGHT: f32 = 16.0;
 const LABEL_PADDING_X: f32 = 4.0;
 
-/// What a moved or resized layer lines up with: its siblings' boxes and its parent's box.
+/// What a moved or resized layer lines up with: its siblings' boxes, its parent's box and the board's ruler
+/// guides.
 #[derive(Default)]
 pub struct Targets {
     pub siblings: Vec<Aabb>,
     pub parent: Option<Aabb>,
+    /// Ruler guides: world x of the vertical ones, world y of the horizontal ones.
+    pub ruler_x: Vec<f32>,
+    pub ruler_y: Vec<f32>,
 }
 
 impl Targets {
     /// Every box whose edges and centre are alignment lines.
     fn boxes(&self) -> impl Iterator<Item = &Aabb> {
         self.siblings.iter().chain(self.parent.iter())
+    }
+
+    /// Every alignment line on `axis`: the boxes' edges and centres, then the ruler guides across it.
+    fn lines(&self, axis: Axis) -> impl Iterator<Item = f32> + '_ {
+        let rulers = match axis {
+            Axis::X => &self.ruler_x,
+            Axis::Y => &self.ruler_y,
+        };
+        self.boxes().flat_map(move |target| lines(*target, axis)).chain(rulers.iter().copied())
     }
 }
 
@@ -74,8 +90,7 @@ fn snap_resize(app: &FrankApp, item: Id, bounds: Aabb, moving: V2) -> Aabb {
             continue;
         }
         let edge = if sign < 0.0 { component(bounds.min, axis) } else { component(bounds.max, axis) };
-        let lines = targets.boxes().flat_map(|target| lines(*target, axis));
-        let Some(offset) = nearest([edge].into_iter(), lines, threshold) else { continue };
+        let Some(offset) = nearest([edge].into_iter(), targets.lines(axis), threshold) else { continue };
         if sign < 0.0 {
             set_component(&mut snapped.min, axis, edge + offset);
         } else {
@@ -186,7 +201,11 @@ pub fn targets(app: &FrankApp, item: Id) -> Targets {
         .filter(|bounds| bounds.intersects(&visible))
         .collect();
     let parent = tree.parent(item).and_then(|parent| bounds_of(&app.doc, tree, parent));
-    Targets { siblings, parent }
+    let guides = app.ws.board(app.current).map(|board| board.settings.guides.as_slice()).unwrap_or_default();
+    let ruler_at = |axis: GuideAxis| guides.iter().filter(move |guide| guide.axis == axis).map(|guide| guide.at);
+    let ruler_x = ruler_at(GuideAxis::Vertical).collect();
+    let ruler_y = ruler_at(GuideAxis::Horizontal).collect();
+    Targets { siblings, parent, ruler_x, ruler_y }
 }
 
 /// An item's box, found through the tree's index (a scan only if a command moved items since it was built).
@@ -209,7 +228,7 @@ fn snap_offset(moved: Aabb, targets: &Targets, threshold: f32) -> V2 {
     let mut offset = V2::ZERO;
     for axis in [Axis::X, Axis::Y] {
         let edges = lines(moved, axis);
-        let align = nearest(edges.into_iter(), targets.boxes().flat_map(|target| lines(*target, axis)), threshold);
+        let align = nearest(edges.into_iter(), targets.lines(axis), threshold);
         let spacing = spacing_offset(moved, &targets.siblings, axis, threshold);
         let best = match (align, spacing) {
             (Some(align), Some(spacing)) => Some(if spacing.abs() < align.abs() { spacing } else { align }),
@@ -413,7 +432,7 @@ mod tests {
 
     #[test]
     fn a_moved_layer_snaps_to_its_parents_centre() {
-        let targets = Targets { siblings: vec![], parent: Some(bounds((0.0, 0.0), (400.0, 400.0))) };
+        let targets = Targets { parent: Some(bounds((0.0, 0.0), (400.0, 400.0))), ..Targets::default() };
         let moved = bounds((153.0, 20.0), (253.0, 60.0));
         assert_eq!(snap_offset(moved, &targets, 6.0), v2(-3.0, 0.0), "its centre 203 snaps to 200");
     }
@@ -439,8 +458,15 @@ mod tests {
     }
 
     #[test]
+    fn a_moved_layer_snaps_its_edge_to_a_ruler_guide() {
+        let targets = Targets { ruler_x: vec![500.0], ruler_y: vec![80.0], ..Targets::default() };
+        let moved = bounds((396.0, 83.0), (496.0, 123.0));
+        assert_eq!(snap_offset(moved, &targets, 6.0), v2(4.0, -3.0), "its right edge to x 500, its top to y 80");
+    }
+
+    #[test]
     fn a_resized_edge_snaps_to_a_siblings_edge_and_the_other_edges_stay() {
-        let targets = Targets { siblings: vec![bounds((0.0, 200.0), (300.0, 260.0))], parent: None };
+        let targets = Targets { siblings: vec![bounds((0.0, 200.0), (300.0, 260.0))], ..Targets::default() };
         let threshold = 6.0;
         let resized = bounds((0.0, 0.0), (296.0, 50.0));
         let lines = targets.boxes().flat_map(|target| lines(*target, Axis::X));
