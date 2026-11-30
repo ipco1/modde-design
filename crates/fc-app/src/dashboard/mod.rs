@@ -299,6 +299,8 @@ fn new_empty_project(app: &mut FrankApp) {
     let Some(&project) = outcome.boards.first() else { return };
     app.dashboard_ui.is_open = false;
     app.open_board(project);
+    // An empty board has nothing to inspect; the start panel takes the right side instead (D-01).
+    app.show_inspector = false;
 }
 
 fn create_project(app: &mut FrankApp, fields: dialog::Fields) -> Option<BoardId> {

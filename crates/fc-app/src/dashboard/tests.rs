@@ -161,6 +161,7 @@ fn new_project_opens_an_empty_board_at_once_with_the_start_popup_until_it_is_clo
     assert_eq!(app.ws.projects.len(), projects_before + 1);
     assert!(app.ws.projects.contains(&app.current), "the new project's board is open");
     assert!(app.doc.items.is_empty(), "no template was applied");
+    assert!(!app.show_inspector, "the properties panel starts closed on a new project");
     let ctx = egui::Context::default();
     assert!(start::wants_start_popup(&app, &ctx));
     app.dashboard_ui.dismissed_starts.insert(app.current);

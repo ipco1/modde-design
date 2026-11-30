@@ -2,9 +2,8 @@
 //!
 //! - H-01 "Create your first project": no project at all; New project and the featured templates.
 //! - An empty section: nothing opened lately, or no project with the filtered statuses.
-//! - D-01 "Start your idea": a popup window over an empty project's root board, offered once per project. It
-//!   offers the featured templates and "See all templates"; "Start empty" or Esc closes it and leaves a clean
-//!   board. A template tile applies the template to the board (`template_apply`). Which projects already closed it
+//! - D-01 "Start your idea": a floating panel on the right of an empty project's root board, offered once per
+//!   project. It offers the featured templates and "See all templates"; its X closes it and leaves a clean board. A template tile applies the template to the board (`template_apply`). Which projects already closed it
 //!   is view state (`DashboardState::dismissed_starts`).
 
 use super::card::{self, TileLook};
@@ -17,9 +16,8 @@ use crate::widgets::{self, ButtonKind, ButtonSize};
 use eframe::egui::{self, Id, Rect, Ui, UiBuilder, Vec2, pos2, vec2};
 use fc_core::templates::TemplateRef;
 
-/// Template tiles under an empty state (pen H-01: 218 × 166; D-01: 198 × 152).
+/// Template tiles under H-01's empty state (pen: 218 × 166).
 const HOME_TILE_SIZE: Vec2 = vec2(220.0, 168.0);
-const CANVAS_TILE_SIZE: Vec2 = vec2(200.0, 152.0);
 const TILE_GAP: f32 = 16.0;
 /// Between the empty state's button and the tiles.
 const TILES_TOP_GAP: f32 = 56.0;
@@ -127,47 +125,56 @@ enum StartPick {
     StartEmpty,
 }
 
-/// Width of the D-01 popup's content (three tiles and their gaps).
-const START_POPUP_WIDTH: f32 = CANVAS_TILE_SIZE.x * 3.0 + TILE_GAP * 2.0;
+/// The D-01 panel floats at the canvas's right edge, where the properties panel would be, this wide.
+const START_PANEL_WIDTH: f32 = 272.0;
+/// Its template tiles fill the panel's width (inside a 12 px padding).
+const START_TILE_SIZE: Vec2 = vec2(START_PANEL_WIDTH - 24.0, 152.0);
+/// Space between the panel and the canvas edges.
+const START_PANEL_MARGIN: f32 = 12.0;
 
-/// D-01 as a popup window, while [`shows_start`] and the project hasn't closed it yet.
+/// D-01 as a floating panel on the right of the canvas, while [`wants_start_popup`]. It doesn't block the board:
+/// the user can draw, drop or type, and the panel goes as soon as the board has something on it. The X closes it.
 pub(super) fn show_on_canvas(app: &mut FrankApp, ctx: &egui::Context) {
     if !wants_start_popup(app, ctx) {
         return;
     }
+    let canvas = app.canvas.rect;
+    let corner = pos2(canvas.right() - START_PANEL_MARGIN, canvas.top() + START_PANEL_MARGIN);
+    let max_height = (canvas.height() - START_PANEL_MARGIN * 2.0).max(120.0);
     let mut pick = None;
-    let modal = egui::Modal::new(Id::unique("fc-start-your-idea"))
-        .frame(widgets::modal_frame())
-        .backdrop_color(theme::overlay_scrim());
-    let shown = modal.show(ctx, |ui| {
-        ui.set_width(START_POPUP_WIDTH);
-        if widgets::modal_title_bar(ui, "Start your idea").clicked() {
-            pick = Some(StartPick::StartEmpty);
-        }
-        let hint = "Pick a template, or start with an empty board.";
-        ui.label(egui::RichText::new(hint).font(theme::regular(theme::UI_MD)).color(theme::text_secondary()));
-        ui.add_space(16.0);
-        let featured = app.dashboard_ui.shelf.featured(&app.ws);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = TILE_GAP;
-            for entry in &featured {
-                if card::template_tile(ui, &mut app.media, Some(entry), CANVAS_TILE_SIZE, TileLook::Card).clicked() {
-                    pick = Some(StartPick::Template(entry.summary.template));
+    egui::Area::new(Id::unique("fc-start-your-idea"))
+        .order(egui::Order::Foreground)
+        .pivot(egui::Align2::RIGHT_TOP)
+        .fixed_pos(corner)
+        .show(ctx, |ui| {
+            widgets::popover_frame().inner_margin(egui::Margin::same(12)).show(ui, |ui| {
+                ui.set_width(START_TILE_SIZE.x);
+                if widgets::modal_title_bar(ui, "Start your idea").clicked() {
+                    pick = Some(StartPick::StartEmpty);
                 }
-            }
+                let hint = "Start from a template, or close this and use the empty board.";
+                let text = egui::RichText::new(hint).font(theme::regular(theme::UI_SM)).color(theme::text_secondary());
+                ui.add(egui::Label::new(text).wrap());
+                ui.add_space(12.0);
+                let featured = app.dashboard_ui.shelf.featured(&app.ws);
+                egui::ScrollArea::vertical().max_height(max_height - 140.0).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = TILE_GAP / 2.0;
+                    for entry in &featured {
+                        let tile = card::template_tile(ui, &mut app.media, Some(entry), START_TILE_SIZE, TileLook::Card);
+                        if tile.clicked() {
+                            pick = Some(StartPick::Template(entry.summary.template));
+                        }
+                    }
+                });
+                ui.add_space(8.0);
+                let all = ui.allocate_ui(vec2(START_TILE_SIZE.x, widgets::BUTTON_HEIGHT_MD), |ui| {
+                    widgets::button(ui, ButtonKind::Ghost, ButtonSize::Medium, None, "See all templates")
+                });
+                if all.inner.clicked() {
+                    pick = Some(StartPick::Library);
+                }
+            });
         });
-        widgets::modal_footer(ui, |ui| {
-            if widgets::button(ui, ButtonKind::Primary, ButtonSize::Medium, None, "Start empty").clicked() {
-                pick = Some(StartPick::StartEmpty);
-            }
-            if widgets::button(ui, ButtonKind::Ghost, ButtonSize::Medium, None, "See all templates").clicked() {
-                pick = Some(StartPick::Library);
-            }
-        });
-    });
-    if shown.should_close() && pick.is_none() {
-        pick = Some(StartPick::StartEmpty);
-    }
     let Some(pick) = pick else { return };
     let board = app.current;
     app.dashboard_ui.dismissed_starts.insert(board);
