@@ -1,15 +1,13 @@
 //! Pictures of a design for the agent (`design_render`): the SVG export (`fc_core::export::svg`) rasterized with
 //! resvg, the library the app draws SVG files with, into a PNG.
 //!
-//! **Fonts.** resvg draws text with the fonts installed on the machine plus the faces fc-core bundles (Inter,
-//! Geist Mono), so text renders even where Inter isn't installed. [`register_families`] also hands installed faces
-//! of the families a board uses to fc-core's text measurement, so sizes and the picture agree.
+//! **Fonts.** resvg draws text with the fonts installed on the machine, the faces fc-core bundles (Inter, Geist,
+//! Geist Mono), so text renders even where Inter isn't installed, and the faces `crate::fonts` adds: the project's
+//! own copies (`project_font_embed`) and Google Fonts downloads. `crate::fonts` hands the same files to fc-core's
+//! text measurement, so sizes and the picture agree.
 
-use fc_core::Document;
-use fc_core::model::ItemKind;
 use resvg::{tiny_skia, usvg};
-use std::collections::HashSet;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, OnceLock, RwLock};
 
 /// Most pixels one render has (4096 × 4096); a bigger request is scaled down to fit.
 pub const MAX_PIXELS: f32 = 16_777_216.0;
@@ -19,51 +17,30 @@ pub const MAX_SCALE: f32 = 4.0;
 /// The family generic names (`sans-serif`) fall back to.
 const FALLBACK_FAMILY: &str = "Inter";
 
-/// The installed fonts and the bundled faces, loaded once (scanning the system takes ~100 ms).
-fn fonts() -> Arc<usvg::fontdb::Database> {
-    static FONTS: OnceLock<Arc<usvg::fontdb::Database>> = OnceLock::new();
-    let fonts = FONTS.get_or_init(|| {
-        let mut database = usvg::fontdb::Database::new();
-        database.load_system_fonts();
+/// The fonts text renders with: the installed ones (`fc_fonts::installed`, one scan per process), the bundled
+/// faces, and the project's copies and downloads added by `crate::fonts` ([`add_face`]).
+fn database() -> &'static RwLock<Arc<usvg::fontdb::Database>> {
+    static FONTS: OnceLock<RwLock<Arc<usvg::fontdb::Database>>> = OnceLock::new();
+    FONTS.get_or_init(|| {
+        let mut database = fc_fonts::installed::database().clone();
         for (_, _, bytes) in fc_core::text_metrics::BUNDLED_FACES {
             database.load_font_data(bytes.to_vec());
         }
         database.set_sans_serif_family(FALLBACK_FAMILY);
         database.set_serif_family(FALLBACK_FAMILY);
-        Arc::new(database)
-    });
-    Arc::clone(fonts)
+        RwLock::new(Arc::new(database))
+    })
 }
 
-/// Gives fc-core's text measurement the installed faces of every family the board's text uses that it doesn't
-/// know yet. Each family is looked up once per process.
-pub fn register_families(doc: &Document) {
-    static ASKED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-    let asked = ASKED.get_or_init(|| Mutex::new(HashSet::new()));
-    let families: HashSet<String> = doc
-        .items
-        .iter()
-        .filter(|item| matches!(item.kind, ItemKind::Text { .. }))
-        .filter_map(|item| item.typeface.as_ref()?.family.clone())
-        .filter(|family| !fc_core::text_metrics::has_family(family))
-        .collect();
-    let mut asked = asked.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let database = fonts();
-    for family in families {
-        if !asked.insert(family.to_lowercase()) {
-            continue;
-        }
-        let faces: Vec<_> = database
-            .faces()
-            .filter(|face| face.families.iter().any(|(name, _)| name.eq_ignore_ascii_case(&family)))
-            .map(|face| face.id)
-            .collect();
-        for face in faces {
-            if let Some(bytes) = database.with_face_data(face, |data, _| data.to_vec()) {
-                fc_core::text_metrics::register_face(bytes);
-            }
-        }
-    }
+fn fonts() -> Arc<usvg::fontdb::Database> {
+    Arc::clone(&database().read().unwrap_or_else(|poisoned| poisoned.into_inner()))
+}
+
+/// Adds a font file (a project's copy or a download) to the faces renders use. A render already running keeps the
+/// faces it started with.
+pub fn add_face(bytes: Vec<u8>) {
+    let mut database = database().write().unwrap_or_else(|poisoned| poisoned.into_inner());
+    Arc::make_mut(&mut database).load_font_data(bytes);
 }
 
 /// A rendered picture.

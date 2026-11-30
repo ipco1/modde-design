@@ -14,6 +14,7 @@
 
 mod base64;
 pub mod files;
+pub mod fonts;
 pub mod media;
 pub mod render;
 pub mod store;
@@ -251,7 +252,8 @@ impl Server {
         let run = self.tools.iter().find(|t| t.name == name).map(|t| t.run).ok_or_else(|| RpcError(-32602, format!("unknown tool: {name}")))?;
         // A bug in a tool must not take the server down. Offline edits work on a copy and the
         // lock guard drops while unwinding, so the project stays consistent.
-        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(self, args)))
+        let run_once = || fonts::run_with_fonts(self, name, args, run);
+        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run_once))
             .unwrap_or_else(|_| Err(format!("internal error in {name}; see the server log")));
         Ok(tool_result(out))
     }

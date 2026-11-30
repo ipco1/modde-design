@@ -41,7 +41,7 @@ const ALL_TOOLS: &[&str] = &[
     "image_stack_reorder", "image_stack_pull",
     "image_crop", "image_adjust", "image_replace", "image_info", "project_images",
     "swatch_update", "font_update",
-    "swatch_create", "swatch_palette_from_image", "font_import", "font_system_list",
+    "swatch_create", "swatch_palette_from_image", "font_import", "font_system_list", "font_search", "project_font_embed",
     "todo_update", "todo_task_add", "todo_task_update", "todo_task_delete", "todo_task_move", "todo_clear_done",
     "todo_task_transfer", "todo_suggest_title",
     "table_update", "table_column_add", "table_column_update", "table_column_delete", "table_column_move",

@@ -35,7 +35,7 @@ pub enum ProblemKind {
     OutsideParent,
     /// Two siblings placed by hand cover part of each other.
     Overlap,
-    /// The text's font isn't installed or bundled; it is drawn in Inter.
+    /// The text's font isn't bundled, installed on this computer or carried by the project; it is drawn in Inter.
     MissingFont,
     /// The icon's name isn't a Phosphor icon.
     MissingIcon,
@@ -89,7 +89,9 @@ fn text_problem(item: &Item) -> Option<(ProblemKind, String)> {
     if let Some(family) = item.typeface.as_ref().and_then(|typeface| typeface.family.as_deref())
         && !crate::text_metrics::has_family(family)
     {
-        return Some((ProblemKind::MissingFont, format!("font `{family}` isn't installed; it is drawn in Inter")));
+        let message =
+            format!("font `{family}` isn't installed here and the project doesn't carry it; it is drawn in Inter");
+        return Some((ProblemKind::MissingFont, message));
     }
     let measured = text::measure(item)?;
     let size = item.transform.size;

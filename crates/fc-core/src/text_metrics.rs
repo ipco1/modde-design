@@ -35,10 +35,11 @@ pub const DEFAULT_LINE_HEIGHT: f32 = 1.43;
 /// Most faces a host can register, so a bad font folder can't grow the list without end.
 const MAX_REGISTERED_FACES: usize = 256;
 
-/// One face: its family, weight and parsed file.
+/// One face: its family, weight, slant and parsed file.
 struct Face {
     family: String,
     weight: u16,
+    is_italic: bool,
     face: ttf_parser::Face<'static>,
 }
 
@@ -49,30 +50,39 @@ fn faces() -> &'static Mutex<Vec<Face>> {
             .iter()
             .filter_map(|(family, weight, bytes)| {
                 let face = ttf_parser::Face::parse(bytes, 0).ok()?;
-                Some(Face { family: (*family).to_owned(), weight: *weight, face })
+                Some(Face { family: (*family).to_owned(), weight: *weight, is_italic: false, face })
             })
             .collect();
         Mutex::new(bundled)
     })
 }
 
-/// Adds a font file's faces under the family and weight it names itself. Returns the family, or `None` when the
-/// bytes aren't a font. The bytes live for the rest of the process.
+/// Adds a font file's first face under the family, weight and slant it names itself. Returns the family, or `None`
+/// when the bytes aren't a font. A face already known (same family, weight and slant) is not added again, and its
+/// bytes are dropped; the bytes of a new face live for the rest of the process.
 pub fn register_face(bytes: Vec<u8>) -> Option<String> {
+    let parsed = ttf_parser::Face::parse(&bytes, 0).ok()?;
+    let family = family_name(&parsed)?;
+    let weight = parsed.weight().to_number();
+    let is_italic = parsed.is_italic();
+    let mut faces = faces().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let is_known = faces.iter().any(|known| {
+        known.family.eq_ignore_ascii_case(&family) && known.weight == weight && known.is_italic == is_italic
+    });
+    if is_known || faces.len() >= MAX_REGISTERED_FACES {
+        return Some(family);
+    }
     let bytes: &'static [u8] = Box::leak(bytes.into_boxed_slice());
     let face = ttf_parser::Face::parse(bytes, 0).ok()?;
-    let family = face
-        .names()
-        .into_iter()
-        .filter(|name| name.name_id == ttf_parser::name_id::TYPOGRAPHIC_FAMILY || name.name_id == ttf_parser::name_id::FAMILY)
-        .find_map(|name| name.to_string())?;
-    let weight = face.weight().to_number();
-    let mut faces = faces().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let is_known = faces.iter().any(|known| known.family.eq_ignore_ascii_case(&family) && known.weight == weight);
-    if !is_known && faces.len() < MAX_REGISTERED_FACES {
-        faces.push(Face { family: family.clone(), weight, face });
-    }
+    faces.push(Face { family: family.clone(), weight, is_italic, face });
     Some(family)
+}
+
+/// The family a face names itself: its typographic family, else its family.
+fn family_name(face: &ttf_parser::Face<'_>) -> Option<String> {
+    let names = face.names();
+    let named = |id: u16| names.into_iter().filter(|name| name.name_id == id).find_map(|name| name.to_string());
+    named(ttf_parser::name_id::TYPOGRAPHIC_FAMILY).or_else(|| named(ttf_parser::name_id::FAMILY))
 }
 
 /// Whether a face of `family` is known (bundled or registered), ignoring case.
@@ -129,13 +139,14 @@ pub fn measure(text: &str, setting: &TextSetting<'_>, wrap_width: Option<f32>) -
     Measured { lines, width, height }
 }
 
-/// The face of `family` nearest to `weight`, or the default family's.
+/// The upright face of `family` nearest to `weight`, or the default family's. Italic faces measure only when the
+/// family has nothing upright.
 fn pick_face<'a>(faces: &'a [Face], family: Option<&str>, weight: u16) -> Option<&'a ttf_parser::Face<'static>> {
     let wanted = family.map(str::trim).filter(|family| has_face_of(faces, family)).unwrap_or(DEFAULT_FAMILY);
     faces
         .iter()
         .filter(|face| face.family.eq_ignore_ascii_case(wanted))
-        .min_by_key(|face| face.weight.abs_diff(weight))
+        .min_by_key(|face| (face.is_italic, face.weight.abs_diff(weight)))
         .map(|face| &face.face)
 }
 

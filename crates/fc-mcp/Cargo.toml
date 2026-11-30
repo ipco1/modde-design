@@ -14,6 +14,7 @@ fc-core.workspace = true
 # Renders a design (its SVG export) to PNG for `design_render`; the same version the app builds.
 resvg.workspace = true
 fc-net.workspace = true
+fc-fonts.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 schemars.workspace = true

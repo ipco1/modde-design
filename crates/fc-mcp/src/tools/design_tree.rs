@@ -116,8 +116,8 @@ fn design_apply(server: &mut Server, args: Value) -> Result<Value, String> {
     let command = DesignCommand::Apply(apply);
     let changed = command.items();
     let outcome = server.apply(Command::Design(command))?;
+    crate::fonts::register_board(server, board);
     let (doc, _) = server.board_doc(board)?;
-    crate::render::register_families(&doc);
     let named: Vec<Id> = outcome.names.values().copied().collect();
     let read = DesignRead { board, ids: Some(named.clone()), depth: Some(0), problems: Some(false), ..Default::default() };
     let nodes = design_tree::read(&doc, &read)?.nodes;
@@ -144,8 +144,8 @@ fn roots_of(doc: &fc_core::Document, created: &[Id]) -> Vec<Id> {
 
 fn design_read(server: &mut Server, args: Value) -> Result<Value, String> {
     let read = parse::<DesignRead>(args)?;
+    crate::fonts::register_board(server, read.board);
     let (doc, _) = server.board_doc(read.board)?;
-    crate::render::register_families(&doc);
     to_json(design_tree::read(&doc, &read)?)
 }
 
@@ -169,8 +169,8 @@ struct Checked {
 
 fn design_check(server: &mut Server, args: Value) -> Result<Value, String> {
     let check = parse::<DesignCheck>(args)?;
+    crate::fonts::register_board(server, check.board);
     let (doc, _) = server.board_doc(check.board)?;
-    crate::render::register_families(&doc);
     if let Some(missing) = check.ids.iter().flatten().find(|id| doc.item(**id).is_none()) {
         return Err(format!("node {missing} does not exist on this board"));
     }
@@ -217,8 +217,8 @@ struct Rendered {
 fn design_render(server: &mut Server, args: Value) -> Result<Value, String> {
     let render = parse::<DesignRender>(args)?;
     let save_to = render.save_to.as_deref().map(check_png_path).transpose()?;
+    crate::fonts::register_board(server, render.board);
     let (doc, _) = server.board_doc(render.board)?;
-    crate::render::register_families(&doc);
     let items = match render.items {
         Some(items) => items,
         None => doc

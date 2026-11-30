@@ -52,6 +52,7 @@ impl Session {
         self.ok("item_create", json!({ "board": board, "kind": kind }))["items"][0].as_u64().unwrap()
     }
 
+    #[allow(dead_code, reason = "used by some of the test files that include this module")]
     pub fn item(&self, board: u64, item: u64) -> fc_core::Item {
         let ws = project::load(self.server.root()).unwrap().unwrap();
         ws.board(board).unwrap().doc.item(item).unwrap().clone()
@@ -63,6 +64,7 @@ impl Session {
         self.server.root()
     }
 
+    #[allow(dead_code, reason = "used by some of the test files that include this module")]
     pub fn item_count(&self, board: u64) -> usize {
         project::load(self.server.root()).unwrap().unwrap().board(board).unwrap().doc.items.len()
     }
