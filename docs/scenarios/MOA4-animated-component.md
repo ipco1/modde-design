@@ -78,6 +78,7 @@ No `history_checkpoint` in the turn: the budget is four calls, and each `motion_
 
 | Date | Commit | Result | Numbers | Notes |
 |:--|:--|:--|:--|:--|
+| 2026-12-01 | `84f536c` (branch `feat/motion-34`) | passed | same numbers as below; instances in another mode play its colours (core tests); the app edits an instance's start and length (headless test) | re-run after the fixes from the friction log |
 | 2026-12-01 | `78647a5` (branch `feat/motion-34`) | passed | turn 4 calls (`motion_apply`, `composition_frame_render`, `motion_apply`, `composition_frame_render`); setup 5 calls; top bar composition 0 keys; 2 instances listed playing *Hover* (New customer 0–150 ms, Ask 300–450 ms); sampled at 2×: 0 ms New #0C0A09 / Ask #FFFFFF, 75 ms New #2F2C28, 150 ms New #3F3B37 and 1 px left of its box already #3F3B37 (the 3 % grow) / Ask #FFFFFF, 450 ms Ask #F4F4F2; after 150 → 250 ms: 150 ms New #34302D (halfway), 250 ms #3F3B37, 450 ms Ask #F6F6F5, 550 ms Ask #F4F4F2; both mains 250 ms, 1 instance each | renders `target/scenarios/MOA4/bar-150ms-main-{0,75,150,450}ms.png` and `bar-250ms-main-{150,250,450,550}ms.png` (2400 × 112) looked at: at 0 ms both buttons as designed; at 450 ms New customer is the lighter ink and a little wider, Ask is grey and a little wider |
 
 ## Friction log
@@ -90,12 +91,16 @@ No `history_checkpoint` in the turn: the budget is four calls, and each `motion_
   variant's tokens in one operation; not built.
 - Naming a variant by path reads `"Button/state=default, type=primary"`, the layer name Design gives a variant.
   It works, but a `{"component": "Button", "variant": {...}}` reference would read better for agents.
-- A fill key resolves its variable in the main's mode. An instance inside a dark-mode frame plays the light colours
-  (ponytail in `motion/variables.rs`).
+- A fill key resolved its variable in the main's mode, so an instance inside a dark-mode frame played the light
+  colours. Fixed after the first pass: a main's composition keeps the colours its instances in other modes play
+  (`Composition::instance_colors`, written by `motion/variables.rs` with the keys' own colours), and an inherited
+  key takes them (`motion/instances.rs`). Core tests `an_instance_in_another_mode_plays_its_variables_in_that_mode`
+  and `an_instance_moved_into_another_mode_follows_on_the_next_command`.
 - App side (headless test only, no person yet): the browser lists the board's mains under *Components* (open one
   to edit its animation), an instance's row in another composition shows a component mark and a hollow strip with
   the main's keys, the properties panel says what it plays, and dragging the instance's bar delays its animation.
-  There is no field for an instance's own length (`component_duration_ms`) in the app yet.
+  Added after the first pass: the properties panel's *Component animation* section edits the instance's own start
+  (Starts at, on the frame grid) and length (Length, `component_duration_ms`), and "Use the main's … ms" clears it.
 
 ## Inventory rows it touches (reference only)
 

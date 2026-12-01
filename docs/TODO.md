@@ -1121,9 +1121,11 @@ binary can run in the cloud later.
     each layer or a time), `composition_update` `extend_ms`
   - [x] Animated components for agents (MOA4 passed 2026-12-01): a main's composition plays in every instance (no
     copied keys), an instance's own delay and length, fill keys from colour variables
-  - [ ] Found in MOA3/MOA4: app gesture for `keys_scale` (Alt+drag the outer key), a field for an instance's own
-    length (`component_duration_ms`), variant transitions (MO16.2), fill variables resolved in the instance's mode
-    (today the main's)
+  - [x] Found in MOA3/MOA4: app gesture for `keys_scale` (Alt+drag the first or last selected key), the instance's
+    own start and length in the properties panel, fill variables resolved in each instance's mode (2026-12-01;
+    the app parts need a person, MOP1)
+  - [ ] Variant transitions (MO16.2, P1): "go to the hover variant" computes the keys from the variant's values;
+    a `{"component": …, "variant": {…}}` reference for agents instead of the variant's layer name
   - [ ] Motion's missing P0 bits found while building MOP1: anchor point tool and property, pen in Motion, work
     area, layer rename/delete from the rows, label colours, Mode menu, keyframe section (MO6.4), graph editor value
     and handle drags, shortcut editor (MO27.1.2), a render's range and its own settings, background field

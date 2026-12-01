@@ -2,6 +2,28 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-01 · Motion: MOA3 and MOA4 finished (branch `feat/motion-34`, `84f536c`)
+- **App, MOA3.** Alt+drag the first or last selected key in the timeline stretches the selection around the other
+  end, as in After Effects (`motion/timeline/rows.rs` `TimeDrag::ScaleKeys`, `scale_anchor`; `motion/edit.rs`
+  `scale_keys`, `scale_factor`): the keys follow on screen while dragging, the grabbed key lands on the frame grid,
+  one `keys_scale` per key in one `motion_apply` (one undo step). Headless test
+  `alt_dragging_the_last_selected_key_stretches_the_selection_around_the_first`.
+- **App, MOA4.** The properties panel's *Component animation* section for a selected instance edits its own start
+  (Starts at, one frame per point dragged, on the frame grid) and length (Length, `component_duration_ms`), and
+  "Use the main's … ms" clears the length (`motion/component.rs` `instance_section`). Headless test extended.
+- **Core, MOA4.** A fill key bound to a colour variable plays the variable's colour in each instance's own modes:
+  a main's composition keeps `instance_colors` (only those that differ from its keys'), written by
+  `motion::variables::resolve_keys` after every board command, variables change and now every Motion command;
+  `motion/instances.rs` uses them for inherited keys. `variables::mode_chain_in` builds the frame tree once for many
+  items. Tests: `an_instance_in_another_mode_plays_its_variables_in_that_mode`,
+  `an_instance_moved_into_another_mode_follows_on_the_next_command`. File format: one additive field.
+- **Docs:** mcp-parity inventory (Alt+drag and the instance's timing ticked), `motion_guide`, fc-mcp README, MOA3
+  and MOA4 friction logs, TODO, ROADMAP, last-feats.
+- **Verified:** `cargo build --workspace`, `cargo clippy --workspace --all-targets` (no warnings), `cargo test
+  --workspace` (1616 passed, 0 failed); MOA3, MOA4 and MOA1 scripts pass against `fc-mcp` built from this commit.
+  **Not verified:** a person using the Alt+drag and the new fields in the app; MO16.2 (variant transitions) is not
+  built: it is P1 and not in MOA4's targets.
+
 ## 2026-12-01 · Motion: MOA3 (edit an animation by name) and MOA4 (animated components) pass (branch `feat/motion-34`)
 - **Core, MOA3.** `keys_scale` (`motion/apply.rs`, `apply/keys.rs`): stretches the picked keys in time by `factor`
   or to a new span `duration_ms`, around the first picked key (default), each layer's own first key
