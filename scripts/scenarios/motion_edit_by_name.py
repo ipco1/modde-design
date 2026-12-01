@@ -69,7 +69,7 @@ def main():
         turn_arguments = session.arguments[arguments_before:]
 
         # Checks after the turn (not part of it).
-        sidebar_before = session.call("timeline_read", {"board": board, "nodes": ["@sidebar"]})
+        sidebar_edited = session.call("timeline_read", {"board": board, "nodes": ["@sidebar"]})
         session.call("history_undo", {})
         undone = session.call("timeline_read", {"board": board, "include_keys": False})
         sidebar_undone = session.call("timeline_read", {"board": board, "nodes": ["@sidebar"]})
@@ -126,7 +126,8 @@ def main():
             "every card 750 ms (1.5 × 500)": len(cards_after) == 4 and durations == [750.0] * 4,
             "the strip stretched as one (starts 150 ms apart)": starts == [300.0, 450.0, 600.0, 750.0],
             "every card segment ease_in_out": result["card_easings_after"] == ["ease_in_out"],
-            "the sidebar untouched": sidebar_before == sidebar_undone
+            "the sidebar untouched": sidebar_edited["compositions"][0]["layers"]
+            == sidebar_undone["compositions"][0]["layers"]
             and (sidebar_after["start_ms"], sidebar_after["end_ms"]) == (0.0, 500.0),
             "composition 2000 → 2500 ms": result["duration_ms"] == [2000.0, 2500.0],
             "the 2500 ms frame is the static design": diff_end == 0 and looked["frames"][-1]["is_static_design"],

@@ -231,3 +231,54 @@ fn keys_scale_and_extend_ms_slow_a_strip_down_and_hold_the_end_by_name() {
     let error = session.fail("keys_scale", json!({ "board": board, "nodes": ["@sidebar"] }));
     assert!(error.contains("factor"), "{error}");
 }
+
+#[test]
+fn a_main_components_animation_plays_in_every_instance_and_follows_the_main() {
+    let mut session = Session::new();
+    let project = session.project();
+    let space = session.ok("board_create", json!({ "parent": project, "name": "System", "kind": "Design" }));
+    let board = space["boards"][0].as_u64().unwrap();
+    session.ok("variables_set", json!({ "board": board, "variables": [
+        { "name": "ink", "value": "#0C0A09" }, { "name": "ink-hover", "value": "#3F3B37" }] }));
+    let ops = json!([
+        { "op": "insert", "node": { "type": "component", "key": "button", "name": "Button", "layout": "horizontal",
+          "padding": [8, 12], "fill": "$ink", "children": [{ "type": "text", "text": "Button" }] } },
+        { "op": "insert", "node": { "type": "frame", "key": "bar", "name": "Bar", "y": 200, "width": 400,
+          "height": 60, "layout": "horizontal", "gap": 16, "padding": 12, "fill": "#FFFFFF", "children": [
+            { "type": "instance", "key": "save", "component": "@button" },
+            { "type": "instance", "key": "send", "component": "@button" }] } }
+    ]);
+    session.ok("design_apply", json!({ "board": board, "ops": ops }));
+    let hover = json!({ "board": board, "ops": [
+        { "op": "composition_create", "frame": "Button", "name": "Hover", "duration_ms": 150 },
+        { "op": "keys_set", "nodes": ["Button"], "property": "fill", "keys": [
+            { "time_ms": 0, "value": "$ink", "easing": "ease_out" }, { "time_ms": 150, "value": "$ink-hover" }] },
+        { "op": "keys_set", "nodes": ["Button"], "property": "scale", "keys": [
+            { "time_ms": 0, "value": 1, "easing": "ease_out" }, { "time_ms": 150, "value": 1.03 }] },
+        { "op": "composition_create", "frame": "Bar", "duration_ms": 600 },
+        { "op": "layer_timing_update", "nodes": ["@send"], "shift_ms": 300 }
+    ]});
+    let applied = session.ok("motion_apply", hover);
+    let bar = &applied["compositions"][1];
+    assert_eq!(bar["key_count"], 0, "no key is copied onto the instances");
+    let plays: Vec<(f64, f64)> = bar["instances"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|play| (play["start_ms"].as_f64().unwrap(), play["end_ms"].as_f64().unwrap()))
+        .collect();
+    assert_eq!(plays, [(0.0, 150.0), (300.0, 450.0)]);
+    assert_eq!(applied["compositions"][0]["instance_count"], 2);
+
+    let longer = json!({ "board": board, "ops": [
+        { "op": "keys_scale", "composition": "Button", "nodes": ["Button"], "duration_ms": 250 },
+        { "op": "composition_update", "duration_ms": 250 }]});
+    let applied = session.ok("motion_apply", longer);
+    let instances = applied["compositions"][1]["instances"].as_array().unwrap();
+    let ends: Vec<f64> = instances.iter().map(|play| play["end_ms"].as_f64().unwrap()).collect();
+    assert_eq!(ends, [250.0, 550.0], "both instances follow the main");
+    let render = session.ok("composition_frame_render", json!({ "board": board, "composition": "Bar",
+        "time_ms": [0, 250] }));
+    let frames = render["frames"].as_array().unwrap();
+    assert!(!frames[1]["is_static_design"].as_bool().unwrap(), "the hover shows at 250 ms");
+}

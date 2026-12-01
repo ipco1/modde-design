@@ -102,14 +102,23 @@ fn apply_node(doc: &mut Document, planned: &PlannedLayer, node: &NodePose) {
     }
 }
 
+/// The base revision and composition a [`PosedBoard`] was made from.
+#[derive(Clone, Debug)]
+struct PlanSource {
+    revision: u64,
+    composition: Composition,
+    /// That composition with the animations its instances play (`instances.rs`), which the plan follows.
+    expanded: Composition,
+}
+
 /// A posed copy of a board, kept between frames: [`Self::pose_at`] restores only what the last pose changed.
 #[derive(Clone, Debug, Default)]
 pub struct PosedBoard {
     /// The board as the composition shows it at the last `pose_at`.
     pub doc: Document,
     plan: PosePlan,
-    /// The base revision and composition the copy and the plan were made from.
-    key: Option<(u64, Composition)>,
+    /// What the copy and the plan were made from.
+    source: Option<PlanSource>,
     /// Items the last pose changed, to restore from the base.
     dirty: Vec<usize>,
     last_pose: Pose,
@@ -119,13 +128,15 @@ impl PosedBoard {
     /// Poses the copy at `time_ms`. `revision` names the version of `base`: a new one (or a changed composition)
     /// copies the board and plans again; otherwise only the animated items are restored and posed.
     pub fn pose_at(&mut self, base: &Document, revision: u64, composition: &Composition, time_ms: f32) -> &Pose {
-        let is_current = self.key.as_ref().is_some_and(|(seen, seen_composition)| {
-            *seen == revision && seen_composition == composition && self.doc.items.len() == base.items.len()
+        let is_current = self.source.as_ref().is_some_and(|source| {
+            let is_same_board = source.revision == revision && self.doc.items.len() == base.items.len();
+            is_same_board && source.composition == *composition
         });
         if !is_current {
             self.doc.clone_from(base);
-            self.plan = PosePlan::new(base, composition);
-            self.key = Some((revision, composition.clone()));
+            let expanded = super::instances::with_instances(base, composition).into_owned();
+            self.plan = PosePlan::new(base, &expanded);
+            self.source = Some(PlanSource { revision, composition: composition.clone(), expanded });
             self.dirty.clear();
         }
         for &index in &self.dirty {
@@ -133,7 +144,8 @@ impl PosedBoard {
                 posed.clone_from(original);
             }
         }
-        let pose = self.plan.pose(composition, time_ms);
+        let expanded = &self.source.as_ref().expect("the plan was just made").expanded;
+        let pose = self.plan.pose(expanded, time_ms);
         self.plan.apply(&mut self.doc, &pose);
         self.dirty.clear();
         self.dirty.extend_from_slice(self.plan.touched());

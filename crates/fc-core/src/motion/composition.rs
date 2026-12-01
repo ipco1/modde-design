@@ -78,6 +78,10 @@ pub struct TimeLayer {
     /// When it disappears, in composition time; `None`: at the end.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub out_ms: Option<f32>,
+    /// For an instance of an animated component: how long its main's animation lasts here; `None`: as long as
+    /// the main's (`instances.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub component_duration_ms: Option<f32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tracks: Vec<PropertyTrack>,
 }
@@ -194,7 +198,7 @@ pub struct PropertyTrack {
 }
 
 /// A value at an instant (spec MO10), with how the value leaves it and arrives at it (MO11.1).
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Key {
     /// Layer time.
     pub time_ms: f32,
@@ -205,6 +209,10 @@ pub struct Key {
     /// How the value leaves here towards the key after.
     #[serde(default, skip_serializing_if = "Interpolation::is_linear")]
     pub ease_out: Interpolation,
+    /// For a fill key: the colour variable it shows (`ink-hover`, without the `$`). `value` holds its colour in the
+    /// composition frame's mode, written again whenever variables or modes change (`motion::variables`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variable: Option<String>,
 }
 
 /// A key's value: a number, or a colour for `fill`.
@@ -270,7 +278,7 @@ fn mix(from: KeyValue, to: KeyValue, progress: f32) -> KeyValue {
 
 impl TimeLayer {
     pub fn new(node: Id) -> Self {
-        TimeLayer { node, offset_ms: 0.0, in_ms: None, out_ms: None, tracks: Vec::new() }
+        TimeLayer { node, offset_ms: 0.0, in_ms: None, out_ms: None, component_duration_ms: None, tracks: Vec::new() }
     }
 
     pub fn track(&self, property: Property) -> Option<&PropertyTrack> {

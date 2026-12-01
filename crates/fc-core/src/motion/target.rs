@@ -1,7 +1,9 @@
 //! Which composition and which nodes a Motion operation means.
 //!
 //! A composition is named by its frame: an id, a layer path (`"Customers"`; when a path matches several nodes, the
-//! one top-level frame among them) or the key the frame got in `design_apply` (`"@screen"`).
+//! one top-level frame or main component among them) or the key the frame got in `design_apply` (`"@screen"`).
+//! A frame that can hold a composition is a top-level frame, or a main component anywhere (its animation plays in
+//! every instance, `components.rs`).
 //!
 //! Nodes are named the same way, inside the composition's frame, and one name may stand for several nodes: a path
 //! with `*` (`"Summary/*"` is every card of the summary strip), or a key several nodes share. They come in layer
@@ -14,7 +16,7 @@ use std::collections::HashSet;
 /// Most nodes one operation names, so a `"**"` on a huge board can't stall the call.
 pub const MAX_NODES: usize = 5_000;
 
-/// The top-level Design frame `reference` names.
+/// The composition frame (a top-level Design frame or a main component) `reference` names.
 pub fn frame(doc: &Document, reference: &NodeRef) -> Result<Id, String> {
     let candidates = match reference {
         NodeRef::Id(id) => vec![*id],
@@ -23,7 +25,7 @@ pub fn frame(doc: &Document, reference: &NodeRef) -> Result<Id, String> {
             None => find::by_path(doc, text, None),
         },
     };
-    let frames: Vec<Id> = candidates.iter().copied().filter(|id| is_top_level_frame(doc, *id)).collect();
+    let frames: Vec<Id> = candidates.iter().copied().filter(|id| is_composition_frame(doc, *id)).collect();
     match (frames.as_slice(), candidates.as_slice()) {
         ([frame], _) => Ok(*frame),
         ([], []) => Err(match reference {
@@ -31,11 +33,13 @@ pub fn frame(doc: &Document, reference: &NodeRef) -> Result<Id, String> {
             NodeRef::Key(text) => format!("no node matches `{text}`; design_read lists the frames"),
         }),
         ([], [one]) => Err(format!(
-            "node {one} is not a top-level frame; only a frame on the board itself can be a composition (its \
-             nested frames animate inside it)"
+            "node {one} is not a top-level frame or a main component; only those can be a composition (nested \
+             frames animate inside theirs)"
         )),
-        ([], _) => Err(format!("`{}` names no top-level frame", describe(reference))),
-        (many, _) => Err(format!("`{}` names {} top-level frames; use an id", describe(reference), many.len())),
+        ([], _) => Err(format!("`{}` names no top-level frame or main component", describe(reference))),
+        (many, _) => {
+            Err(format!("`{}` names {} frames that can be compositions; use an id", describe(reference), many.len()))
+        }
     }
 }
 
@@ -44,6 +48,11 @@ fn describe(reference: &NodeRef) -> String {
         NodeRef::Id(id) => id.to_string(),
         NodeRef::Key(text) => text.clone(),
     }
+}
+
+/// Whether `id` can hold a composition: a frame on the board itself, or a main component.
+pub fn is_composition_frame(doc: &Document, id: Id) -> bool {
+    is_top_level_frame(doc, id) || doc.item(id).is_some_and(crate::components::is_main)
 }
 
 /// Whether `id` is a frame on the board itself (not inside another frame or group, not in a wall).

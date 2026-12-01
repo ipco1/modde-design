@@ -16,11 +16,13 @@ pub mod apply;
 pub mod composition;
 pub mod easing;
 pub mod evaluate;
+pub mod instances;
 pub mod output;
 pub mod pose_cache;
 pub mod read;
 pub mod styles;
 pub mod target;
+pub mod variables;
 #[cfg(test)]
 mod tests;
 

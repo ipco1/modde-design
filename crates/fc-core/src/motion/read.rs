@@ -83,10 +83,39 @@ pub struct CompositionView {
     pub layers: Vec<LayerView>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub is_cut: bool,
+    /// For a main component's composition (a component's animation): how many instances on the board play it.
+    #[serde(default, skip_serializing_if = "is_no_count")]
+    pub instance_count: usize,
+    /// The instances inside this composition's frame that play their main's animation, read-only here: the keys
+    /// live on the main (left out of `composition_list`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub instances: Vec<InstancePlayView>,
 }
 
 fn is_false(value: &bool) -> bool {
     !*value
+}
+
+fn is_no_count(count: &usize) -> bool {
+    *count == 0
+}
+
+/// An instance that plays its main component's animation in a composition.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct InstancePlayView {
+    pub node: Id,
+    pub name: String,
+    pub path: String,
+    /// The main component whose composition it plays.
+    pub main: Id,
+    /// That composition's name (the animation's name, such as "Hover").
+    pub animation: String,
+    /// When it plays here, in composition time: the instance layer's offset, then the main's length or the
+    /// instance's own (`has_own_duration`).
+    pub start_ms: f32,
+    pub end_ms: f32,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub has_own_duration: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -137,7 +166,8 @@ pub fn timeline(doc: &Document, read: &TimelineRead) -> Result<TimelineView, Str
             Some(references) => Some(target::nodes(doc, composition.frame, references)?.into_iter().collect()),
             None => None,
         };
-        let mut view = summary(composition);
+        let mut view = summary(doc, composition);
+        view.instances = instance_views(doc, composition);
         for layer in &composition.layers {
             let is_wanted = wanted.as_ref().is_none_or(|wanted| wanted.contains(&layer.node));
             if !is_wanted || doc.item(layer.node).is_none() {
@@ -156,7 +186,9 @@ pub fn timeline(doc: &Document, read: &TimelineRead) -> Result<TimelineView, Str
 
 /// Every composition on the board, without layers.
 pub fn list(doc: &Document) -> TimelineView {
-    TimelineView { compositions: doc.timeline.compositions.iter().map(summary).collect() }
+    TimelineView {
+        compositions: doc.timeline.compositions.iter().map(|composition| summary(doc, composition)).collect(),
+    }
 }
 
 fn chosen<'a>(doc: &'a Document, reference: &Option<NodeRef>) -> Result<Vec<&'a Composition>, String> {
@@ -168,7 +200,26 @@ fn chosen<'a>(doc: &'a Document, reference: &Option<NodeRef>) -> Result<Vec<&'a 
     }
 }
 
-fn summary(composition: &Composition) -> CompositionView {
+/// The instances of animated components inside `composition`, as `timeline_read` lists them.
+fn instance_views(doc: &Document, composition: &Composition) -> Vec<InstancePlayView> {
+    super::instances::plays(doc, composition)
+        .into_iter()
+        .take(MAX_READ_LAYERS)
+        .map(|play| InstancePlayView {
+            node: play.instance,
+            name: doc.item(play.instance).map(|item| item.name.clone()).unwrap_or_default(),
+            path: find::path_of(doc, play.instance).unwrap_or_default(),
+            main: play.main,
+            animation: doc.timeline.composition(play.main).map(|main| main.name.clone()).unwrap_or_default(),
+            start_ms: round(play.start_ms),
+            end_ms: round(play.start_ms + play.duration_ms),
+            has_own_duration: play.has_own_duration,
+        })
+        .collect()
+}
+
+fn summary(doc: &Document, composition: &Composition) -> CompositionView {
+    let is_main = doc.item(composition.frame).is_some_and(crate::components::is_main);
     CompositionView {
         frame: composition.frame,
         name: composition.name.clone(),
@@ -181,6 +232,8 @@ fn summary(composition: &Composition) -> CompositionView {
         key_count: composition.layers.iter().map(TimeLayer::key_count).sum(),
         layers: Vec::new(),
         is_cut: false,
+        instance_count: if is_main { super::instances::instance_count(doc, composition.frame) } else { 0 },
+        instances: Vec::new(),
     }
 }
 
@@ -215,14 +268,18 @@ fn key_views(keys: &[Key], offset_ms: f32) -> Vec<KeyInput> {
         .enumerate()
         .map(|(index, key)| KeyInput {
             time_ms: round(key.time_ms + offset_ms),
-            value: value_view(key.value),
+            value: value_view(key),
             easing: keys.get(index + 1).map(|next| Easing::of_sides(key.ease_out, next.ease_in)),
         })
         .collect()
 }
 
-fn value_view(value: KeyValue) -> ValueInput {
-    match value {
+/// A key's value as agents write it: a number, a `#hex` colour, or the `$variable` a fill key names.
+fn value_view(key: &Key) -> ValueInput {
+    if let Some(variable) = &key.variable {
+        return ValueInput::Color(ColorValue::Text(format!("${variable}")));
+    }
+    match key.value {
         KeyValue::Number(number) => ValueInput::Number((number * 10_000.0).round() / 10_000.0),
         KeyValue::Color(color) => ValueInput::Color(ColorValue::Text(design_tree::hex(color))),
     }
@@ -256,7 +313,7 @@ pub fn copy(doc: &Document, copy: &KeysCopy) -> Result<CopiedKeys, String> {
     for track in &layer.tracks {
         let is_wanted = copy.properties.as_ref().is_none_or(|wanted| wanted.contains(&track.property));
         let keys: Vec<Key> =
-            track.keys.iter().copied().filter(|key| is_in_range(key.time_ms + layer.offset_ms)).collect();
+            track.keys.iter().cloned().filter(|key| is_in_range(key.time_ms + layer.offset_ms)).collect();
         if is_wanted && !keys.is_empty() {
             tracks.push(CopiedTrack { property: track.property, keys: key_views(&keys, layer.offset_ms) });
         }

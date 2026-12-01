@@ -23,6 +23,7 @@ use crate::command::{CommandError, Outcome};
 use crate::design_tree::NodeRef;
 use crate::design_tree::spec::ColorValue;
 use crate::model::Document;
+use crate::variables::Palette;
 use crate::workspace::BoardId;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -248,7 +249,8 @@ pub struct KeysSet {
 pub struct KeyInput {
     /// Composition time (in `keys_paste`: time after `at_ms`).
     pub time_ms: f32,
-    /// A number relative to the design, or a colour for `fill`.
+    /// A number relative to the design, or a colour for `fill` (`#hex`, or a colour variable such as
+    /// `"$ink-hover"`, which follows the variable and the frame's mode).
     pub value: ValueInput,
     /// The easing from this key to the next. Default: keep what is there (linear for a new key).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -387,6 +389,8 @@ pub struct KeysQuantize {
 
 /// Changes when nodes show and shift them in time (Motion: drag a layer's bar or its ends, `[` and `]`).
 /// `shift_ms` moves the bar with its keys; `in_ms` and `out_ms` trim it (`null`: the composition's start or end).
+/// On an instance of an animated component, `shift_ms` also starts the animation it inherits that much later, and
+/// `component_duration_ms` gives that animation its own length here (`null`: the main's again).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct LayerTimingUpdate {
     #[serde(default)]
@@ -398,6 +402,9 @@ pub struct LayerTimingUpdate {
     pub in_ms: Option<Option<f32>>,
     #[serde(default, deserialize_with = "crate::patch::clearable", skip_serializing_if = "Option::is_none")]
     pub out_ms: Option<Option<f32>>,
+    /// Only on instances of an animated component: how long its main's animation lasts in this composition.
+    #[serde(default, deserialize_with = "crate::patch::clearable", skip_serializing_if = "Option::is_none")]
+    pub component_duration_ms: Option<Option<f32>>,
 }
 
 /// Offsets nodes in time, each `interval_ms` after the one before, keeping their durations (MO8.5.2): the
@@ -455,8 +462,13 @@ pub struct RenderQueueRemove {
 
 type Result<T> = std::result::Result<T, String>;
 
-/// Applies a Motion command to a board. On error nothing changes.
-pub fn apply(doc: &mut Document, command: &MotionCommand) -> std::result::Result<Outcome, CommandError> {
+/// Applies a Motion command to a board, whose project's variables are `palette` (fill keys may name a colour
+/// variable). On error nothing changes.
+pub fn apply(
+    doc: &mut Document,
+    command: &MotionCommand,
+    palette: &Palette,
+) -> std::result::Result<Outcome, CommandError> {
     let MotionCommand::Apply(apply) = command;
     if apply.ops.is_empty() {
         return Err(CommandError("give at least one operation in `ops`".into()));
@@ -467,6 +479,7 @@ pub fn apply(doc: &mut Document, command: &MotionCommand) -> std::result::Result
     let view: &Document = doc;
     let mut run = Run {
         doc: view,
+        palette,
         compositions: view.timeline.compositions.clone(),
         render_queue: view.timeline.render_queue.clone(),
         current: None,
@@ -484,6 +497,7 @@ pub fn apply(doc: &mut Document, command: &MotionCommand) -> std::result::Result
 /// The operations of one call, on a copy of the board's compositions.
 struct Run<'a> {
     doc: &'a Document,
+    palette: &'a Palette,
     compositions: Vec<Composition>,
     render_queue: Vec<RenderItem>,
     /// The composition the last operation used.

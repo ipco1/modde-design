@@ -653,6 +653,7 @@ fn shift_bars(app: &mut FrankApp, composition: &Composition, nodes: &[Id], delta
                 shift_ms: Some(delta),
                 in_ms: if has_in { None } else { Some(Some(start + delta)) },
                 out_ms: if has_out { None } else { Some(Some(end + delta)) },
+                component_duration_ms: None,
             })
         })
         .collect();

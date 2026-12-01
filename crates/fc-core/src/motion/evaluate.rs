@@ -89,9 +89,10 @@ impl Pose {
     }
 }
 
-/// The pose of `composition` at composition time `time_ms` (clamped to the composition). Layers of nodes that are
-/// gone are left out.
+/// The pose of `composition` at composition time `time_ms` (clamped to the composition), with the animations its
+/// instances play (`instances.rs`). Layers of nodes that are gone are left out.
 pub fn pose_at(doc: &Document, composition: &Composition, time_ms: f32) -> Pose {
+    let composition = super::instances::with_instances(doc, composition);
     let time_ms = time_ms.clamp(0.0, composition.duration_ms);
     let depth_of = depths(doc);
     let mut nodes: Vec<(usize, NodePose)> = composition

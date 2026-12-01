@@ -722,7 +722,10 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
         C::RulerGuide(guide) => crate::ruler_guides::apply(ws, guide),
         C::Variables(variables) => crate::variables::apply(ws, variables),
         // Motion changes the board's compositions only, so none of the item follow-ups below apply.
-        C::Motion(motion) => crate::motion::apply::apply(doc_mut(ws, motion.board())?, motion),
+        C::Motion(motion) => {
+            let palette = crate::variables::Palette::of(ws, motion.board());
+            crate::motion::apply::apply(doc_mut(ws, motion.board())?, motion, &palette)
+        }
         C::BoardCreate(c) => board_create(ws, c),
         C::BoardRename(c) => {
             board(ws, c.board)?;

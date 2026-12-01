@@ -6,7 +6,8 @@ use super::{
     MAX_NAME_CHARS, Result, Run, check_time,
 };
 use crate::design_tree::spec::{ColorChoice, ColorValue};
-use crate::motion::composition::{Composition, MAX_DURATION_MS, MAX_FPS, MIN_FPS};
+use crate::model::Item;
+use crate::motion::composition::{Composition, MAX_DURATION_MS, MAX_FPS, MIN_FPS, Repeat};
 use crate::motion::target;
 use crate::model::Rgba;
 
@@ -22,6 +23,10 @@ impl Run<'_> {
             None => frame_name,
         };
         let mut composition = Composition::new(frame, name);
+        // A component's animation (a hover) plays once in its instances; looping it in its own tab would flicker.
+        if self.doc.item(frame).is_some_and(crate::components::is_main) {
+            composition.repeat = Repeat::Once;
+        }
         if let Some(duration_ms) = create.duration_ms {
             composition.duration_ms = check_duration(duration_ms)?;
         }
@@ -84,9 +89,23 @@ impl Run<'_> {
         let shift_ms = update.shift_ms.map(|shift| check_time(shift, "shift_ms")).transpose()?;
         let in_ms = update.in_ms.map(|point| point.map(|time| check_time(time, "in_ms")).transpose()).transpose()?;
         let out_ms = update.out_ms.map(|point| point.map(|time| check_time(time, "out_ms")).transpose()).transpose()?;
+        let component_duration_ms = update
+            .component_duration_ms
+            .map(|duration| duration.map(check_duration).transpose())
+            .transpose()?;
+        if component_duration_ms.is_some()
+            && let Some(node) = nodes.iter().find(|node| !self.doc.item(**node).is_some_and(is_animated_instance(self)))
+        {
+            return Err(format!(
+                "node {node} is not an instance of an animated component; component_duration_ms is for those"
+            ));
+        }
         let composition = &mut self.compositions[index];
         for node in nodes {
             let layer = composition.layer_mut(node);
+            if let Some(component_duration_ms) = component_duration_ms {
+                layer.component_duration_ms = component_duration_ms;
+            }
             if let Some(shift_ms) = shift_ms {
                 layer.shift(shift_ms);
             }
@@ -139,6 +158,14 @@ impl Run<'_> {
             cursor = layer.end_ms(duration_ms) - overlap_ms;
         }
         Ok(())
+    }
+}
+
+/// Whether an item is an instance whose main has a composition in this call.
+fn is_animated_instance<'a>(run: &'a Run<'_>) -> impl Fn(&Item) -> bool + 'a {
+    move |item| {
+        crate::components::instance(item)
+            .is_some_and(|instance| run.compositions.iter().any(|composition| composition.frame == instance.main))
     }
 }
 

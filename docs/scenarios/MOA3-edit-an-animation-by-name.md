@@ -53,8 +53,21 @@ After the turn the script undoes, checks and redoes; those calls are not part of
 
 | Date | Commit | Result | Numbers | Notes |
 |:--|:--|:--|:--|:--|
+| 2026-12-01 | `66effe1` (branch `feat/motion-34`) | passed | turn 5 calls (`timeline_read`, `motion_apply`, `composition_frame_render`, `timeline_read`, `history_checkpoint`); setup 9 calls; 0 ids and 0 times sent (`factor: 1.5`, `extend_ms: 500`); cards 300–800 … 600–1100 → 300–1050, 450–1200, 600–1350, 750–1500 (750 ms each); every card segment `ease_in_out`; sidebar keys identical; 2000 → 2500 ms; the 2500 ms frame 0 pixels off `design_render` (1440 × 1024); undo gives 500 ms cards and 2000 ms, redo 2500 ms | renders `customers-0ms.png`, `-750ms`, `-1500ms`, `-2500ms`, `customers-static.png` looked at: at 750 ms the sidebar is in, the first card is done, the second is fading and rising, the third barely shows, the fourth is still hidden |
 
 ## Friction log
+
+- The core had no way to stretch keys in time (MO10.5.1) and no relative duration change: `keys_scale` (`factor` or
+  a new span `duration_ms`; anchor `first_key` by default, `each_layer`, or a time) and `composition_update`'s
+  `extend_ms` were added for this scenario. Without them the agent had to read every key and send a
+  `keys_move` per key with times it computed.
+- "1.5× slower" has two readings: the whole strip stretched as one (the stagger widens to 150 ms, After Effects'
+  Alt+drag of a key selection) or each card stretched from its own start (the stagger stays 100 ms). The default is
+  the first; `anchor: "each_layer"` is the second.
+- "A 0.5 s hold at the end" is read as 0.5 s more composition. The cards end at 1500 ms, so the composition already
+  held 500 ms before the edit; `extend_ms` adds to the length, not to the gap after the last key.
+- The app has no gesture for `keys_scale` yet (Alt+drag of a selection's end key, MO10.5.1): an agent-only tool
+  until then.
 
 ## Inventory rows it touches (reference only)
 

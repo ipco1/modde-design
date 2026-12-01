@@ -1,6 +1,5 @@
 //! `motion_apply`'s key operations: styles, set, move, remove, paste, easing and snapping to frames.
 
-use super::layers::color;
 use super::{
     AnchorName, AnimationStyleApply, CopiedTrack, KeyInput, KeyPick, KeysInterpolationSet, KeysMove, KeysPaste,
     KeysQuantize, KeysRemove, KeysScale, KeysSet, Result, Run, ScaleAnchor, ValueInput, check_time,
@@ -10,6 +9,7 @@ use crate::motion::composition::{Key, KeyValue, MAX_KEYS_PER_TRACK, Property, Pr
 use crate::motion::easing::{Easing, EasingPreset, Interpolation};
 use crate::motion::styles::{self, AnimationStyle, Reach};
 use crate::motion::target;
+use crate::variables::Palette;
 
 impl Run<'_> {
     pub(super) fn animation_style_apply(&mut self, apply: &AnimationStyleApply) -> Result<()> {
@@ -80,6 +80,7 @@ impl Run<'_> {
         stagger_ms: f32,
         tracks: &[CopiedTrack],
     ) -> Result<()> {
+        let chain = crate::variables::mode_chain(self.doc, self.palette, self.compositions[index].frame);
         let mut parsed = Vec::new();
         for track in tracks {
             if track.keys.is_empty() {
@@ -90,7 +91,7 @@ impl Run<'_> {
             }
             let mut keys = Vec::new();
             for input in &track.keys {
-                keys.push(parse_key(track.property, input)?);
+                keys.push(parse_key(track.property, input, self.palette, &chain)?);
             }
             parsed.push((track.property, keys));
         }
@@ -105,8 +106,11 @@ impl Run<'_> {
                     let time_ms = check_time(key.time_ms + shift, "a key's time")?;
                     // A key on an existing one's instant takes its value and keeps its easing (spec MO10.1).
                     match track.key_at(time_ms) {
-                        Some(existing) => track.keys[existing].value = key.value,
-                        None => track.insert(Key { time_ms, ..*key }),
+                        Some(existing) => {
+                            track.keys[existing].value = key.value;
+                            track.keys[existing].variable.clone_from(&key.variable);
+                        }
+                        None => track.insert(Key { time_ms, ..key.clone() }),
                     }
                     if let Some(easing) = easing {
                         easings.push((time_ms, *easing));
@@ -337,18 +341,27 @@ fn check_factor(factor: f32) -> Result<f32> {
     Ok(factor)
 }
 
-/// A key as stored (layer time still to add) and the easing it starts, from what an agent wrote.
-fn parse_key(property: Property, input: &KeyInput) -> Result<(Key, Option<Easing>)> {
+/// A key as stored (layer time still to add) and the easing it starts, from what an agent wrote. A colour
+/// variable resolves in the modes `chain`.
+fn parse_key(
+    property: Property,
+    input: &KeyInput,
+    palette: &Palette,
+    chain: &[String],
+) -> Result<(Key, Option<Easing>)> {
     let time_ms = check_time(input.time_ms, "a key's time_ms")?;
-    let value = match &input.value {
-        ValueInput::Number(number) => KeyValue::Number(*number),
-        ValueInput::Color(value) => KeyValue::Color(color(value)?),
+    let (value, variable) = match &input.value {
+        ValueInput::Number(number) => (KeyValue::Number(*number), None),
+        ValueInput::Color(value) => {
+            let (color, variable) = crate::motion::variables::key_color(palette, chain, value)?;
+            (KeyValue::Color(color), variable)
+        }
     };
     property.check(&value)?;
     if let Some(easing) = input.easing {
         easing.sides()?;
     }
-    let key = Key { time_ms, value, ease_in: Interpolation::Linear, ease_out: Interpolation::Linear };
+    let key = Key { time_ms, value, ease_in: Interpolation::Linear, ease_out: Interpolation::Linear, variable };
     Ok((key, input.easing))
 }
 
@@ -375,7 +388,11 @@ fn take(track: &mut PropertyTrack, picked: Vec<usize>) -> Vec<Key> {
 
 /// A layer with nothing of its own: no keys and the default timing.
 fn is_plain(layer: &TimeLayer) -> bool {
-    layer.tracks.is_empty() && layer.offset_ms == 0.0 && layer.in_ms.is_none() && layer.out_ms.is_none()
+    layer.tracks.is_empty()
+        && layer.offset_ms == 0.0
+        && layer.in_ms.is_none()
+        && layer.out_ms.is_none()
+        && layer.component_duration_ms.is_none()
 }
 
 fn no_keys(pick: &KeyPick) -> String {

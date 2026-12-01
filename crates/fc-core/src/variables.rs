@@ -306,6 +306,7 @@ pub fn mode_of(doc: &Document, palette: &Palette, item: Id) -> String {
 /// Writes every bound value into its item for the modes the item sees (see the module doc). One pass over the items
 /// with bindings; nothing when the project has no variables or text styles.
 pub fn resolve(doc: &mut Document, palette: &Palette) {
+    crate::motion::variables::resolve_keys(doc, palette);
     if palette.is_empty() || !doc.items.iter().any(|item| item.tokens.is_some()) {
         return;
     }
