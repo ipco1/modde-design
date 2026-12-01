@@ -22,7 +22,9 @@ import subprocess
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-SERVER = REPO / "target" / "debug" / "fc-mcp"
+# Worktrees build into one shared folder (AGENTS.md), so follow `CARGO_TARGET_DIR` when it is set.
+TARGET = Path(os.environ.get("CARGO_TARGET_DIR", REPO / "target"))
+SERVER = TARGET / "debug" / "fc-mcp"
 
 
 class ToolError(Exception):

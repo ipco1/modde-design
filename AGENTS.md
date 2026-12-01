@@ -98,6 +98,13 @@ on one infinite canvas, written in Rust.
 
 Rules for parallel agents:
 - At most **two** sub-agents run at the same time (owner, 2026-12-01).
+- **One shared build folder, low priority** (owner, 2026-12-01). Every worktree builds into the main checkout's
+  `target/` and leaves half the cores free:
+  `CARGO_TARGET_DIR=/home/longrun/.t3/projects/kiroween1/target nice -n 10 cargo build -j 8 …` (the same for
+  `test`, `clippy` and `run`). A worktree never gets its own `target/`: that recompiles every dependency (~12 GB,
+  all cores). Two builds wait for each other on the lock; that is expected.
+- **Few worktrees.** Make one only when two agents work at the same time, remove it (`git worktree remove`) as soon
+  as its branch is merged, and delete merged branches. The disk filled up once with 45 of them.
 - Edit **only** the files you were assigned.
 - If you need a change elsewhere (a new field on `FrankApp`, a new dependency, a core API), don't make it. Put it under
   "Requests for the lead" in your final report.
@@ -131,6 +138,9 @@ cargo clippy --workspace --all-targets
 - **2026-12-01 (sub-agents)**
   - "¿Por qué 3 agentes? Que sean 2 máx siempre." Never run more than two sub-agents at the same time. Work that
     needs more is split into two tracks, or done in sequence.
+  - The CPU sat at 100 % and the disk filled up: each new worktree compiled every dependency into its own
+    `target/`, and old worktrees piled up. Builds now share one `target/` with `nice` and `-j 8`, and worktrees are
+    removed once merged (section 2, rules for parallel agents).
 
 - **2026-11-30 (menus and bars must look like Figma)**
   - "The one you made is wrong, it must look like Figma." Every button, every state and every working screen,
