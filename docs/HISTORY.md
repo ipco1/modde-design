@@ -2,6 +2,31 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-01 · Motion: MOA5, MOA6 and MOA7 pass (merged into `main`, `43f9c54`)
+- **MOA5** (branch `feat/motion-moa5-6`, `2d2e4df`): spring easing, time-based like Figma Motion (`bounce` 0–0.9;
+  `spring`, `spring_bouncy`, `{"spring": {"bounce": b}}`), on the out side of a segment's first key; motion path
+  handles `path_in`/`path_out` on x and y keys and `motion_path_set`, so the path's shape is apart from its timing
+  (MO14.2); clearer easing errors, unknown key fields refused. App: Spring rows in the key easing menu, the selected
+  layer's path in the viewer with draggable handles (`motion/path.rs`). Script `motion_spring_path.py`: 3 calls.
+- **MOA6** (same branch): `composition_nest` (`motion/apply/nest.rs`) puts a composition inside another as an
+  instance of its frame (made a main); the nested bar starts, trims and stretches with the layer's own fields
+  (no file format change), hides its scene outside the bar; `layers_sequence` chains nested bars by length;
+  `composition_update` `fit_to_content`; instances inside a nested scene play at the scene's time; no cycles.
+  App: browser "Nest in …" and dragging a thumbnail onto the timeline; double-click a nested row opens it.
+  Script `motion_scenes.py`: 5 calls, one MP4 with the three scenes in order.
+- **MOA7** (branch `feat/motion-moa7`, `f4a499b`): `webm` (VP9, `yuva420p`) and `lottie` in `composition_export`,
+  the render queue and the Output section. The Lottie file is baked from the evaluator (`export/lottie/`), so the
+  spring and nested scenes export without exporter changes (checked on a trial merge): shapes as vectors, clips as
+  masks, fades as precompositions, texts, icons and images as 2× PNGs. Compatibility notes (MO22.4.1) come back
+  with each file, in `composition_list`, in the Output section and on finished queue rows. Script
+  `motion_web_export.py` (Chromium through puppeteer-core in `target/node`, `chromium_page.cjs`): 3 calls.
+- **Runner:** `mcp_session.py` follows `CARGO_TARGET_DIR` and `FC_MCP` (a copy of the binary, so another worktree's
+  build in the shared folder can't replace it mid-run).
+- **Verified on merged `main` (`43f9c54`):** `cargo build --workspace`, `cargo clippy --workspace --all-targets`
+  (no warnings), `cargo test --workspace` (1663 passed, 0 failed); MOA1–MOA7 scripts all pass against `fc-mcp`
+  from this commit. **Not verified:** a person using the new app parts; renders looked at by the two building
+  agents, not again after the merge (pixel checks in the scripts pass).
+
 ## 2026-12-01 · Motion: MOA3 and MOA4 finished (branch `feat/motion-34`, `84f536c`)
 - **App, MOA3.** Alt+drag the first or last selected key in the timeline stretches the selection around the other
   end, as in After Effects (`motion/timeline/rows.rs` `TimeDrag::ScaleKeys`, `scale_anchor`; `motion/edit.rs`

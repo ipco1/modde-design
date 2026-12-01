@@ -102,7 +102,9 @@ Rules for parallel agents:
   `target/` and leaves half the cores free:
   `CARGO_TARGET_DIR=/home/longrun/.t3/projects/kiroween1/target nice -n 10 cargo build -j 8 …` (the same for
   `test`, `clippy` and `run`). A worktree never gets its own `target/`: that recompiles every dependency (~12 GB,
-  all cores). Two builds wait for each other on the lock; that is expected.
+  all cores). Two builds wait for each other on the lock; that is expected. Because `target/debug/fc-mcp` is
+  shared, a scenario run copies it right after building and passes the copy: `FC_MCP=/tmp/fc-mcp-<branch>`
+  (`mcp_session.py` reads it), so the other worktree's build can't swap it mid-run.
 - **Few worktrees.** Make one only when two agents work at the same time, remove it (`git worktree remove`) as soon
   as its branch is merged, and delete merged branches. The disk filled up once with 45 of them.
 - Edit **only** the files you were assigned.

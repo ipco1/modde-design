@@ -138,11 +138,16 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Key easing menu (right-click), F9, Shift+F9, Ctrl+Shift+F9, Ctrl+Alt+H, Custom… (Ctrl+Alt+K) | `keys_interpolation_set` | [x] |
 | Drag a layer bar or its ends, `[` `]`, Alt+`[` `]`, Alt+Page Up/Down | `layer_timing_update` | [x] |
 | Sequence layers | `layers_sequence` | [~] no app entry yet |
+| Spring easing in the key easing menu (Spring, Bouncy spring) | `keys_interpolation_set` (`spring`, `spring_bouncy`, `{"spring": {"bounce": b}}`) (MOA5) | [x] |
+| Drag a motion path's handles in the viewer, double-click a point to straighten it (MO14.2) | `motion_path_set` (MOA5) | [x] |
+| Nest a composition: browser "Nest in …", drag a thumbnail onto the timeline (MO3.6, MO8.12.1) | `composition_nest` (MOA6) | [x] |
+| Open a nested composition (double-click its row, "Open composition") | — | UI-only: opens a tab |
+| Fit the composition to its content (MO1.4.3) | `composition_update` `fit_to_content` (MOA6) | [~] no app button yet |
 | Eye and lock of a layer row | `layer_hide`, `items_lock` | [x] |
 | Ctrl+D duplicates a layer with its keys | `items_duplicate` + `keys_copy` / `keys_paste` | [x] |
 | Rectangle, Ellipse, Text tools in the viewer | `item_create` (+ `layer_timing_update` for the in point) | [x] |
 | Add to queue (Ctrl+M), remove a queue row | `render_queue_add`, `render_queue_remove` | [x] |
-| Export (Output section), Render (queue tab) | `composition_export`, `render_queue_render` (files only; the app's progress is UI-only) | [x] |
+| Export (Output section), Render (queue tab): MP4, GIF, PNG sequence, WebM, Lottie; compatibility notes (MO22.4.1) | `composition_export`, `render_queue_render` (files only, each with `has_alpha` and `notes`; `composition_list` shows the notes; the app's progress is UI-only) (MOA7) | [x] |
 | Send to Draft (browser, Design's frame menu) | `frame_send_to_draft` (`item_create` `FramePreview`) | [x] |
 | The timeline, the browser; Ctrl+C on keys | `timeline_read`, `composition_list`, `keys_copy` (reads) | [x] |
 | The viewer at the playhead | `composition_frame_render` (read, MCP images) | [x] |
@@ -300,7 +305,7 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Export ▸ Code… (HTML, CSS, Tailwind; Copy, Save folder…) | `design_export_code` (read; `save_to` writes the folder) | [x] (DA6) |
 
 ### Status (2026-11-22, after the DR1–DR6 run)
-147 tools then, 208 after the Design layout run (2026-11-26), 218 after Design v2 (2026-11-27), 262 after Motion core (2026-12-01), 267 after Motion output (2026-12-01), 268 after MOA3/MOA4 (`keys_scale`, 2026-12-01) (`fc-mcp/tests/handler.rs` `ALL_TOOLS`, checked
+147 tools then, 208 after the Design layout run (2026-11-26), 218 after Design v2 (2026-11-27), 262 after Motion core (2026-12-01), 267 after Motion output (2026-12-01), 268 after MOA3/MOA4 (`keys_scale`, 2026-12-01), 270 after MOA5–MOA7 (`motion_path_set`, `composition_nest`, 2026-12-01) (`fc-mcp/tests/handler.rs` `ALL_TOOLS`, checked
 against `tools/list`; `every_command_variant_has_a_tool` reads the `Command` schema). Every tool has an MCP test (`tests/core_tools.rs` covers the older board and item
 tools). Gaps: story preview tools, board export, pages outside a board (DR5.3.8), removing people (DR10).
 `image_origin_set` was removed: the credit is `item_update`'s `origin`.

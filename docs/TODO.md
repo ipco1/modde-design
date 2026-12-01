@@ -1117,6 +1117,17 @@ binary can run in the cloud later.
     `feat/motion-app`); tick when a person passes MOP1
   - [x] Output and render queue (MOA2 passed 2026-12-01): MP4 / GIF / PNG sequence through ffmpeg (`fc-render`),
     `composition_export`, `render_queue_*`, send to Draft (`frame_send_to_draft`, `FramePreview` card)
+  - [x] Spring and curved paths (MOA5 passed 2026-12-01): time-based spring easing (`bounce`; `spring`,
+    `spring_bouncy`), motion path handles on x/y keys (`motion_path_set`), path drawn and edited in the viewer
+  - [x] Nested scenes (MOA6 passed 2026-12-01): `composition_nest` (a scene is an instance of its frame; start,
+    trim, stretch with the layer's own fields; no cycles), `composition_update` `fit_to_content`, browser nesting
+  - [x] Web export (MOA7 passed 2026-12-01): WebM VP9 with alpha, Lottie baked from the evaluator, compatibility
+    notes (MO22.4.1) in exports, `composition_list`, the Output section and queue rows
+  - [ ] Found in MOA5–MOA7: orient along the path (MO14.3), even speed along a path, mirrored path handles,
+    physics springs and a spring editor, slip gesture for nested bars (MO8.4.4), a Fit to content button, a bare
+    name prefers the shallowest match (a text named like its scene), keys a scene puts inside its own instances
+    don't reach the film, precompose (MO8.12.2), vector text in Lottie, one precomposition per clip instead of
+    nested masks in Lottie
   - [x] Edit an animation by name (MOA3 passed 2026-12-01): `keys_scale` (factor or span; around the first key,
     each layer or a time), `composition_update` `extend_ms`
   - [x] Animated components for agents (MOA4 passed 2026-12-01): a main's composition plays in every instance (no
