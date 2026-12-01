@@ -80,13 +80,13 @@ What the better tools do (read before deciding):
 | A curve | mid-flight (200–400 ms) the card's centre is ≥ 40 px off the straight line from start to place |
 | A spring | the card passes its place, swings back before 900 ms, and is exactly the design at 900 and 1200 ms (`is_static_design`, centre measured in the render) |
 | Read back | `timeline_read` gives `spring_bouncy` and the handles |
-| Looked at | `composition_frame_render` PNGs of ten instants under `target/scenarios/MOA5/` |
+| Looked at | `composition_frame_render` PNGs of twelve instants under `target/scenarios/MOA5/` |
 
 ## How to run it
 
 ```bash
-nice -n 19 cargo build -p fc-mcp -j 4
-python3 scripts/scenarios/motion_spring_path.py
+CARGO_TARGET_DIR=/home/longrun/.t3/projects/kiroween1/target nice -n 10 cargo build -j 8 -p fc-mcp
+CARGO_TARGET_DIR=/home/longrun/.t3/projects/kiroween1/target python3 scripts/scenarios/motion_spring_path.py
 ```
 
 The turn the script plays:
@@ -102,7 +102,7 @@ The turn the script plays:
     {"time_ms": 0, "value": 0, "easing": "ease_out"}, {"time_ms": 250, "value": 1}]},
   {"op": "motion_path_set", "nodes": ["@ticket"], "points": [
     {"time_ms": 0, "path_out": [0, -260]}, {"time_ms": 900, "path_in": [-200, 0]}]}]}}
-{"name": "composition_frame_render", "arguments": {"board": B, "time_ms": [0, 100, 200, 300, 400, 500, 600, 700, 900, 1200], "scale": 0.5, "save_to": ".../ticket.png"}}
+{"name": "composition_frame_render", "arguments": {"board": B, "time_ms": [0, 50, 100, 150, 200, 300, 400, 500, 600, 700, 900, 1200], "scale": 0.5, "save_to": ".../ticket.png"}}
 {"name": "history_checkpoint", "arguments": {}}
 ```
 
@@ -110,7 +110,7 @@ The turn the script plays:
 
 | Date | Commit | Result | Numbers | Notes |
 |:--|:--|:--|:--|:--|
-| 2026-12-01 | see the final report of branch `feat/motion-moa5-6` | passed | turn 3 calls (`motion_apply`, `composition_frame_render`, `history_checkpoint`); setup 4; 0 `x`/`y` fields; 10 frames; card centre (design px, design at 399, 249): 100 ms (131, 290), 200 ms (327, 247), 300 ms (482, 249), 400 ms (491, 249), 500 ms (441, 249), 600 ms (399, 249), 700 ms (386, 249), 900 and 1200 ms (399, 249) = the design; off the straight line 118 / 42 / 47 / 52 px at 100–400 ms; past its place at 300–500 ms, back under it at 700 ms | renders `target/scenarios/MOA5/ticket-{0..1200}ms.png` (400 × 250) and `ticket-trail.png` looked at: at 100 ms the card is half faded in at the lower left, still partly outside the stage; by 200 ms it has risen to its row and is coming in from the left; at 300–400 ms it is past its place to the right, at 500 ms on its way back, at 700 ms a little left, at 900 ms exactly in the middle |
+| 2026-12-01 | `e7f0548` (branch `feat/motion-moa5-6`) | passed | turn 3 calls (`motion_apply`, `composition_frame_render`, `history_checkpoint`); setup 4; 0 `x`/`y` fields; 12 frames; card centre (design px, design at 399, 249): 50 ms (111, 394), 100 ms (131, 290), 150 ms (213, 249), 200 ms (327, 247), 300 ms (482, 249), 400 ms (491, 249), 500 ms (441, 249), 600 ms (399, 249), 700 ms (386, 249), 900 and 1200 ms (399, 249) = the design; off the straight line 44 / 118 / 105 / 42 / 47 / 52 px at 50–400 ms; past its place at 300–500 ms, back left of it at 700 ms | renders `target/scenarios/MOA5/ticket-{0..1200}ms.png` (400 × 250) and `ticket-trail.png` looked at: the card rises out of the lower left (50–100 ms, fading in), turns right along the arc at its row (150–200 ms), passes its place to the right (300–400 ms), swings back (500–700 ms) and sits exactly in the middle at 900 ms. The first run of the WIP sampled 100 ms apart and the trail showed only one frame of the rise, so the arc was hard to see; the script now samples 50 ms apart at the start |
 
 ## Friction log
 
@@ -125,7 +125,12 @@ The turn the script plays:
 - App side (headless tests only, no person yet): Spring rows in the key easing menu; the viewer's path points,
   handles, handle drags and double-click to straighten (`motion/path.rs`, `motion/path_tests.rs`). A dragged handle
   doesn't move its twin to keep the point smooth (the pen tool's mirrored handles); flagged `ponytail:` in code.
-- Not built: orient along the path (MO14.3), follow a vector path (MO14.4), physics springs, a spring editor in the
+- Scenario runs with two worktrees on one shared `target/`: the build script's `FC_GIT_COMMIT` and the uplifted
+  `target/debug/fc-mcp` are shared between the worktrees, so a build in one worktree can leave the other's binary
+  (or its commit stamp) in place, and the runner rightly calls it stale. Touching `crates/fc-mcp/build.rs` before
+  the build and copying the binary out at once worked around it.
+- Not built: orient along the path (MO14.3: the brief's card doesn't turn, and it needs the x and y tracks evaluated
+  together, as even speed along the arc does), follow a vector path (MO14.4), physics springs, a spring editor in the
   keyframe panel (the custom curve window is still bezier only).
 
 ## Inventory rows it touches (reference only)
