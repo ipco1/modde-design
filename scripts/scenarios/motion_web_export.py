@@ -55,6 +55,12 @@ CHANNEL_TOLERANCE = 48
 MAX_LOTTIE_DIFF = 0.02
 # Pixels whose alpha may differ between the decoded WebM and the reference (VP9 is lossy at the edges).
 MAX_ALPHA_DIFF = 0.01
+# How long each player plays in Chromium, and how fast the Lottie file must play there: a frame of the 30 fps
+# file drawn within its 33 ms, and at least half the file's rate shown (headless Chromium draws on the CPU, and
+# this machine builds Rust meanwhile).
+PLAY_MS = 3000
+MAX_LOTTIE_FRAME_MS = 33
+MIN_LOTTIE_FPS = 15
 # The share of the frame that must be see-through for the check to mean anything.
 MIN_TRANSPARENT = 0.10
 LOTTIE_WEB = TARGET / "node" / "node_modules" / "lottie-web" / "build" / "player" / "lottie_svg.min.js"
@@ -209,44 +215,63 @@ let stopped = 0;
 
 
 def playback_page(data_js, webm, transparent_points, opaque_points):
-    """A page that plays the Lottie file and the WebM for three seconds, then shows the WebM's frame VIDEO_FRAME
-    and sets `window.RESULT` to what it saw, with that frame as a PNG data URL."""
+    """A page that plays the Lottie file alone for PLAY_MS (at its full size), then the WebM for PLAY_MS, then
+    shows the WebM's frame VIDEO_FRAME and sets `window.RESULT` to what it saw, with that frame as a PNG data URL."""
     page = OUT / "playback.html"
     page.write_text(f"""<!doctype html><html><head><meta charset="utf-8"><style>
 html, body {{ margin: 0; background: rgb{MAGENTA}; }}
-#lottie {{ width: {WIDTH // 4}px; height: {HEIGHT // 4}px; }}
+#lottie {{ width: {WIDTH}px; height: {HEIGHT}px; }}
 </style><script src="{lottie_web().as_uri()}"></script><script src="{data_js.name}"></script></head><body>
-<div id="lottie"></div><video id="video" src="{webm.name}" muted autoplay loop playsinline></video>
+<div id="lottie"></div><video id="video" src="{webm.name}" muted loop playsinline preload="auto"></video>
 <script>
-const seen = new Set();
-const animation = lottie.loadAnimation({{ container: document.getElementById('lottie'), renderer: 'svg', loop: true,
-  autoplay: true, animationData: window.ANIMATION }});
-animation.addEventListener('enterFrame', () => seen.add(Math.floor(animation.currentFrame)));
+const played = {{}};
 const video = document.getElementById('video');
-const times = new Set();
-video.addEventListener('timeupdate', () => times.add(video.currentTime.toFixed(2)));
-function frameCanvas() {{
-  const canvas = document.createElement('canvas');
-  canvas.width = {WIDTH};
-  canvas.height = {HEIGHT};
-  canvas.getContext('2d').drawImage(video, 0, 0);
-  return canvas;
+const animation = lottie.loadAnimation({{ container: document.getElementById('lottie'), renderer: 'svg', loop: true,
+  autoplay: false, animationData: window.ANIMATION }});
+// Lottie first, alone: how long one frame takes to draw, then {PLAY_MS} ms of play.
+animation.addEventListener('DOMLoaded', () => {{
+  const start = performance.now();
+  for (let frame = 0; frame < animation.totalFrames; frame += 1) {{
+    animation.goToAndStop(frame, true);
+  }}
+  played.lottie_frame_ms = (performance.now() - start) / animation.totalFrames;
+  const seen = new Set();
+  let drawn = 0;
+  animation.addEventListener('enterFrame', () => {{
+    seen.add(Math.floor(animation.currentFrame));
+    drawn += 1;
+  }});
+  animation.goToAndPlay(0, true);
+  setTimeout(() => {{
+    animation.destroy();
+    Object.assign(played, {{ lottie_total_frames: animation.totalFrames, lottie_frames_seen: seen.size,
+      lottie_frames_drawn: drawn, lottie_loops: animation.playCount }});
+    playVideo();
+  }}, {PLAY_MS});
+}});
+function playVideo() {{
+  const times = new Set();
+  video.addEventListener('timeupdate', () => times.add(video.currentTime.toFixed(2)));
+  video.play();
+  setTimeout(() => {{
+    Object.assign(played, {{ video_ready_state: video.readyState, video_paused: video.paused,
+      video_times_seen: times.size, video_current_time: video.currentTime, video_error: video.error && video.error.code,
+      video_size: [video.videoWidth, video.videoHeight] }});
+    showFrame();
+  }}, {PLAY_MS});
 }}
 function alphaAt(pixels, points) {{
   return points.map(([x, y]) => pixels[(y * {WIDTH} + x) * 4 + 3]);
 }}
-// After three seconds of play: pause on frame {VIDEO_FRAME} (half a frame in, so rounding can't pick its neighbour),
-// wait until the browser shows it, and read it back with its alpha through a canvas.
-setTimeout(() => {{
-  const played = {{
-    lottie_frames_seen: seen.size, lottie_loaded: animation.isLoaded, lottie_total_frames: animation.totalFrames,
-    video_ready_state: video.readyState, video_paused: video.paused, video_times_seen: times.size,
-    video_current_time: video.currentTime, video_error: video.error && video.error.code,
-    video_size: [video.videoWidth, video.videoHeight],
-  }};
+// Pause on frame {VIDEO_FRAME} (half a frame in, so rounding can't pick its neighbour), wait until the browser
+// shows it, and read it back with its alpha through a canvas.
+function showFrame() {{
   video.pause();
   video.addEventListener('seeked', () => {{
-    const canvas = frameCanvas();
+    const canvas = document.createElement('canvas');
+    canvas.width = {WIDTH};
+    canvas.height = {HEIGHT};
+    canvas.getContext('2d').drawImage(video, 0, 0);
     const pixels = canvas.getContext('2d').getImageData(0, 0, {WIDTH}, {HEIGHT}).data;
     played.seeked_to = video.currentTime;
     played.transparent_alpha = alphaAt(pixels, {json.dumps(transparent_points)});
@@ -255,7 +280,7 @@ setTimeout(() => {{
     window.RESULT = played;
   }}, {{ once: true }});
   video.currentTime = {(VIDEO_FRAME + 0.5) / FPS};
-}}, 3000);
+}}
 </script></body></html>""")
     return page
 
@@ -392,7 +417,10 @@ def main():
             all(share >= 0.99 for share in lottie_transparent_kept),
         "Chromium pages ran without errors (lottie-web read the whole file)":
             not stills_errors and not playback_errors,
-        "Lottie plays in Chromium (≥ 30 distinct frames in 3 s)": played.get("lottie_frames_seen", 0) >= 30,
+        f"Lottie plays in Chromium: ≥ {MIN_LOTTIE_FPS} fps over {PLAY_MS / 1000:.0f} s, past the loop's end, "
+        f"a frame drawn in ≤ {MAX_LOTTIE_FRAME_MS} ms":
+            played.get("lottie_frames_drawn", 0) >= MIN_LOTTIE_FPS * PLAY_MS / 1000
+            and played.get("lottie_loops", 0) >= 1 and played.get("lottie_frame_ms", 1e9) <= MAX_LOTTIE_FRAME_MS,
         "WebM plays in a <video> in Chromium (time moves, no error)": played.get("video_error") is None
             and played.get("video_times_seen", 0) >= 3 and played.get("video_size") == [WIDTH, HEIGHT],
         f"WebM in Chromium at frame {VIDEO_FRAME} keeps transparency (clear points read alpha 0, opaque ones 255)":
