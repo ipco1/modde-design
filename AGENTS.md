@@ -97,6 +97,7 @@ on one infinite canvas, written in Rust.
 | Parked (not compiled) | `crates/fc-app/parked/` (Draft's old item-key timeline) |
 
 Rules for parallel agents:
+- At most **two** sub-agents run at the same time (owner, 2026-12-01).
 - Edit **only** the files you were assigned.
 - If you need a change elsewhere (a new field on `FrankApp`, a new dependency, a core API), don't make it. Put it under
   "Requests for the lead" in your final report.
@@ -126,6 +127,10 @@ cargo clippy --workspace --all-targets
 ```
 
 ## 3. Owner feedback log (newest first)
+
+- **2026-12-01 (sub-agents)**
+  - "¿Por qué 3 agentes? Que sean 2 máx siempre." Never run more than two sub-agents at the same time. Work that
+    needs more is split into two tracks, or done in sequence.
 
 - **2026-11-30 (menus and bars must look like Figma)**
   - "The one you made is wrong, it must look like Figma." Every button, every state and every working screen,
