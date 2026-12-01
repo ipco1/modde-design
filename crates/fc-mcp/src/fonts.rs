@@ -269,7 +269,7 @@ fn register_project_faces(server: &Server, font: &ProjectFont) {
 }
 
 fn register_bytes(bytes: Vec<u8>) {
-    crate::render::add_face(bytes.clone());
+    fc_render::add_face(bytes.clone());
     fc_core::text_metrics::register_face(bytes);
 }
 

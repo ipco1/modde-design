@@ -166,6 +166,7 @@ pub fn resize_rule(kind: &ItemKind) -> ResizeRule {
         | ItemKind::Path { .. }
         | ItemKind::BoardRef { .. }
         | ItemKind::BoardShortcut { .. }
+        | ItemKind::FramePreview(_)
         | ItemKind::Page(_)
         | ItemKind::Bookmark(_)
         | ItemKind::Map(_)
@@ -321,6 +322,7 @@ fn blank_like(kind: &ItemKind) -> Result<ItemKind, CommandError> {
         }),
         ItemKind::BoardRef { .. }
         | ItemKind::BoardShortcut { .. }
+        | ItemKind::FramePreview(_)
         | ItemKind::Group(_)
         | ItemKind::Path { .. }
         | ItemKind::Media { .. }

@@ -16,6 +16,7 @@ pub mod drawing;
 pub mod file;
 pub mod font;
 pub mod frame;
+pub mod frame_preview;
 pub mod free_wall;
 pub mod group;
 pub mod guide;
@@ -38,6 +39,7 @@ pub use drawing::{Drawing, DrawingCommand, Stroke, StrokePoint, StrokeTool};
 pub use file::{Attachment, FileCommand};
 pub use font::{FontCommand, FontSample};
 pub use frame::{Frame, FrameCommand};
+pub use frame_preview::FramePreview;
 pub use free_wall::{FreeWall, FreeWallCommand};
 pub use group::{Group, GroupCommand};
 pub use guide::{GuideCommand, GuideStep, StepBack, StepFront};
@@ -122,7 +124,8 @@ pub(crate) fn prepare_new(kind: &mut ItemKind, stamp: &Stamp) -> Result<(), Comm
         | ItemKind::Media { .. }
         | ItemKind::Wall { .. }
         | ItemKind::BoardRef { .. }
-        | ItemKind::BoardShortcut { .. } => Ok(()),
+        | ItemKind::BoardShortcut { .. }
+        | ItemKind::FramePreview(_) => Ok(()),
     }
 }
 
@@ -147,6 +150,7 @@ pub(crate) fn asset_ids(kind: &ItemKind) -> Vec<&str> {
         | ItemKind::Wall { .. }
         | ItemKind::BoardRef { .. }
         | ItemKind::BoardShortcut { .. }
+        | ItemKind::FramePreview(_)
         | ItemKind::Swatch(_)
         | ItemKind::Font(_)
         | ItemKind::Todo(_)

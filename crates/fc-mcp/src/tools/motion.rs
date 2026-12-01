@@ -12,7 +12,8 @@ use fc_core::command::Command;
 use fc_core::design_tree::NodeRef;
 use fc_core::motion::apply::{
     AnimationStyleApply, CompositionCreate, CompositionDelete, CompositionUpdate, KeysInterpolationSet, KeysMove,
-    KeysPaste, KeysQuantize, KeysRemove, KeysSet, LayerTimingUpdate, LayersSequence, LayersStagger,
+    KeysPaste, KeysQuantize, KeysRemove, KeysSet, LayerTimingUpdate, LayersSequence, LayersStagger, RenderQueueAdd,
+    RenderQueueRemove,
 };
 use fc_core::motion::read::{self, CompositionList, KeysCopy, TimelineRead, TimelineView};
 use fc_core::motion::{MotionApply, MotionCommand, MotionOp, evaluate, target};
@@ -62,6 +63,8 @@ pub(super) fn tools() -> Vec<Tool> {
         op_tool!("layer_timing_update", LayerTimingUpdate),
         op_tool!("layers_stagger", LayersStagger),
         op_tool!("layers_sequence", LayersSequence),
+        op_tool!("render_queue_add", RenderQueueAdd),
+        op_tool!("render_queue_remove", RenderQueueRemove),
         Tool {
             name: "timeline_read",
             desc: Desc::Schema("Reads a board's compositions, layers and keys."),
@@ -274,7 +277,7 @@ fn composition_frame_render(server: &mut Server, args: Value) -> Result<Value, S
         let posed = evaluate::frame_at(&doc, composition.frame, time_ms).map_err(|error| error.to_string())?;
         let export = fc_core::export::svg::export_framed(&posed, &[composition.frame], &read_asset, framing)
             .map_err(|error| error.to_string())?;
-        let png = crate::render::png(&export.svg, export.size, scale)?;
+        let png = fc_render::png(&export.svg, export.size, scale)?;
         let saved_to = match &save_to {
             Some(path) => Some(write_png(path, time_ms, render_count(&render), &png.bytes)?),
             None => None,

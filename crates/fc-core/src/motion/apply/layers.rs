@@ -57,6 +57,12 @@ impl Run<'_> {
         if let Some(repeat) = update.repeat {
             composition.repeat = repeat;
         }
+        if let Some(format) = update.format {
+            composition.output.format = format;
+        }
+        if let Some(scale) = update.scale {
+            composition.output.scale = crate::motion::output::check_scale(scale)?;
+        }
         Ok(())
     }
 

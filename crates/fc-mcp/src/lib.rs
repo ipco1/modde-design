@@ -16,7 +16,7 @@ mod base64;
 pub mod files;
 pub mod fonts;
 pub mod media;
-pub mod render;
+
 pub mod store;
 pub mod tools;
 pub mod web;
@@ -398,6 +398,7 @@ impl Server {
             let view: BoardView = serde_json::from_value(r?).map_err(|e| format!("unexpected answer from the app: {e}"))?;
             let mut doc = Document { items: view.items, links: view.links, ..Document::default() };
             doc.timeline.compositions = view.compositions;
+            doc.timeline.render_queue = view.render_queue;
             return Ok((doc, true));
         }
         let doc = self.store.read(|ws| ws.board(board).map(|b| b.doc.clone()).ok_or_else(|| format!("board {board} does not exist")))?;

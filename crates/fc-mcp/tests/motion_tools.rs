@@ -145,3 +145,64 @@ fn bad_motion_calls_are_tool_errors_that_change_nothing() {
     let guide = session.ok("motion_guide", json!({}));
     assert!(guide["guide"].as_str().unwrap().contains("composition_frame_render"));
 }
+
+#[test]
+fn composition_export_writes_an_mp4_a_gif_and_a_png_sequence_from_one_call() {
+    let mut session = Session::new();
+    let (board, _) = screen(&mut session);
+    let mut entrance = entrance(board);
+    entrance["ops"][0]["duration_ms"] = json!(500);
+    entrance["ops"][0]["fps"] = json!(10);
+    session.ok("motion_apply", entrance);
+    let exported = session.ok("composition_export", json!({ "board": board, "formats": ["mp4", "gif", "png_sequence"],
+        "scale": 0.5 }));
+    let files = exported["files"].as_array().unwrap();
+    assert_eq!(files.len(), 3, "{exported}");
+    for file in files {
+        assert_eq!(file["frames"], 5, "{file}");
+        assert!(file["bytes"].as_u64().unwrap() > 0, "{file}");
+        assert!(std::path::Path::new(file["path"].as_str().unwrap()).exists());
+    }
+    assert_eq!((files[0]["width"].as_u64(), files[0]["height"].as_u64()), (Some(200), Some(150)));
+    assert!(files[0]["path"].as_str().unwrap().ends_with("renders/Screen.mp4"));
+    assert!(session.root().join("renders/Screen-png/frame-00005.png").exists());
+}
+
+#[test]
+fn render_queue_items_render_with_their_own_format_and_a_missing_composition_is_reported() {
+    let mut session = Session::new();
+    let (board, _) = screen(&mut session);
+    let mut entrance = entrance(board);
+    entrance["ops"][0]["duration_ms"] = json!(200);
+    entrance["ops"][0]["fps"] = json!(10);
+    session.ok("motion_apply", entrance);
+    let added = session.ok("render_queue_add", json!({ "board": board, "format": "gif", "scale": 0.25 }));
+    assert_eq!(added["compositions"][0]["frame"].as_u64().is_some(), true, "{added}");
+    let rendered = session.ok("render_queue_render", json!({ "board": board }));
+    let items = rendered["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["file"]["format"], "gif", "{rendered}");
+    assert!(session.root().join("renders/Screen.gif").exists());
+    session.ok("composition_delete", json!({ "board": board, "composition": "@screen" }));
+    let rendered = session.ok("render_queue_render", json!({ "board": board }));
+    assert!(rendered["items"][0]["error"].as_str().unwrap().contains("missing"), "{rendered}");
+    session.ok("render_queue_remove", json!({ "board": board, "ids": [1] }));
+    assert!(session.fail("render_queue_render", json!({ "board": board })).contains("nothing to render"));
+}
+
+#[test]
+fn frame_send_to_draft_puts_a_linked_preview_card_on_the_project_board() {
+    let mut session = Session::new();
+    let (board, names) = screen(&mut session);
+    session.ok("motion_apply", entrance(board));
+    let sent = session.ok("frame_send_to_draft", json!({ "board": board, "frame": "@screen" }));
+    let project = sent["board"].as_u64().unwrap();
+    assert_ne!(project, board, "the card goes on the Draft board, not in the design space");
+    assert_eq!(sent["is_animated"], true);
+    let card = session.item(project, sent["item"].as_u64().unwrap());
+    let fc_core::ItemKind::FramePreview(preview) = card.kind else { panic!("not a preview: {:?}", card.kind) };
+    assert_eq!((preview.board, preview.frame), (board, names["screen"].as_u64().unwrap()));
+    assert_eq!(card.name, "Screen");
+    let nested = session.fail("frame_send_to_draft", json!({ "board": board, "frame": "@sidebar" }));
+    assert!(nested.contains("top-level"), "{nested}");
+}

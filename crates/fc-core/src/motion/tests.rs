@@ -1,4 +1,5 @@
 use super::composition::{KeyValue, Repeat};
+use super::output;
 use super::easing::{self, Easing, EasingPreset, Interpolation};
 use super::evaluate::{frame_at, pose_at};
 use super::read::{self, KeysCopy, TimelineRead};
@@ -355,4 +356,63 @@ fn a_framed_export_keeps_the_frame_box_when_content_slides_out() {
     let export = crate::export::svg::export_framed(&posed, &[names["screen"]], &|_| None, framing).unwrap();
     assert_eq!((export.size.x, export.size.y), (400.0, 300.0));
     assert!(export.svg.contains(r##"fill="#000000""##));
+}
+
+#[test]
+fn render_queue_add_copies_the_output_settings_and_returns_the_new_item() {
+    let (mut ws, board, names) = screen();
+    motion(&mut ws, board, json!([{ "op": "composition_create", "frame": "@screen" },
+        { "op": "composition_update", "format": "gif", "scale": 0.5 }])).unwrap();
+    let outcome = motion(&mut ws, board, json!([{ "op": "render_queue_add" },
+        { "op": "render_queue_add", "format": "mp4", "scale": 2 }])).unwrap();
+    assert_eq!(outcome.items, vec![1, 2]);
+    let queue = &doc(&ws, board).timeline.render_queue;
+    assert_eq!(queue.len(), 2, "the same composition twice: a GIF and an MP4");
+    assert_eq!((queue[0].format, queue[0].scale), (output::ExportFormat::Gif, 0.5));
+    assert_eq!((queue[1].format, queue[1].scale, queue[1].composition), (output::ExportFormat::Mp4, 2.0, names["screen"]));
+    motion(&mut ws, board, json!([{ "op": "render_queue_remove", "ids": [1] }])).unwrap();
+    assert_eq!(doc(&ws, board).timeline.render_queue.len(), 1);
+    let missing = motion(&mut ws, board, json!([{ "op": "render_queue_remove", "ids": [7] }]));
+    assert!(missing.unwrap_err().contains("does not exist"));
+}
+
+#[test]
+fn a_render_queue_id_the_caller_picks_is_refused_when_taken_and_bad_scales_are_refused() {
+    let (mut ws, board, _) = screen();
+    motion(&mut ws, board, json!([{ "op": "composition_create", "frame": "@screen" },
+        { "op": "render_queue_add", "id": 5 }])).unwrap();
+    let again = motion(&mut ws, board, json!([{ "op": "render_queue_add", "id": 5 }]));
+    assert!(again.unwrap_err().contains("already exists"));
+    let huge = motion(&mut ws, board, json!([{ "op": "composition_update", "scale": 40 }]));
+    assert!(huge.unwrap_err().contains("scale"));
+}
+
+#[test]
+fn send_to_draft_places_the_card_on_the_draft_board_above_the_design_space() {
+    let mut ws = Workspace::default();
+    let project = ws.add_project("Cards");
+    let create = command::BoardCreate {
+        parent: project,
+        name: "Design".into(),
+        kind: crate::workspace::BoardKind::Design,
+        at: Some(crate::math::v2(0.0, 0.0)),
+        wall: None,
+        index: None,
+    };
+    let space = command::apply(&mut ws, &Command::BoardCreate(create), &stamp()).unwrap().boards[0];
+    let frame = crate::kinds::frame::FrameCreate { board: space, preset: Some("Desktop".into()), ..Default::default() };
+    let frame = command::apply(&mut ws, &Command::FrameCreate(frame), &stamp()).unwrap().items[0];
+    let target = crate::kinds::frame_preview::draft_board_above(&ws, space).unwrap();
+    assert_eq!(target, project);
+    let design = &ws.board(space).unwrap().doc;
+    let draft = &ws.board(project).unwrap().doc;
+    let placement = crate::kinds::frame_preview::placement(design, space, frame, draft).unwrap();
+    assert!(!placement.is_animated);
+    assert!((placement.size.x - crate::kinds::frame_preview::CARD_WIDTH).abs() < 0.01);
+    let space_card = ws.board(project).unwrap().doc.items.iter().find(|item| matches!(item.kind,
+        crate::model::ItemKind::BoardRef { board } if board == space)).unwrap().transform.aabb();
+    assert!(placement.pos.y - placement.size.y * 0.5 > space_card.max.y, "below the space's card");
+    let missing = crate::kinds::frame_preview::placement(design, space, 9_999, draft);
+    assert!(missing.unwrap_err().0.contains("not on board"));
+    assert!(crate::kinds::frame_preview::draft_board_above(&ws, project).is_err(), "a project has nothing above");
 }

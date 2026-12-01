@@ -1,10 +1,11 @@
-//! Pictures of a design for the agent (`design_render`): the SVG export (`fc_core::export::svg`) rasterized with
-//! resvg, the library the app draws SVG files with, into a PNG.
+//! Pictures of a design: the SVG export (`fc_core::export::svg`) rasterized with resvg, the library the app draws
+//! SVG files with, into a PNG ([`png`], the agent's `design_render`) or into pixels of an exact size ([`pixels`],
+//! the frames of a composition export).
 //!
 //! **Fonts.** resvg draws text with the fonts installed on the machine, the faces fc-core bundles (Inter, Geist,
-//! Geist Mono), so text renders even where Inter isn't installed, and the faces `crate::fonts` adds: the project's
-//! own copies (`project_font_embed`) and Google Fonts downloads. `crate::fonts` hands the same files to fc-core's
-//! text measurement, so sizes and the picture agree.
+//! Geist Mono), so text renders even where Inter isn't installed, and the faces callers add with [`add_face`]: the
+//! project's own copies (`project_font_embed`) and Google Fonts downloads. fc-mcp's `fonts.rs` hands the same files
+//! to fc-core's text measurement, so sizes and the picture agree.
 
 use resvg::{tiny_skia, usvg};
 use std::sync::{Arc, OnceLock, RwLock};
@@ -60,6 +61,31 @@ pub fn png(svg: &str, size: fc_core::V2, scale: f32) -> Result<Png, String> {
     if pixels > MAX_PIXELS {
         scale *= (MAX_PIXELS / pixels).sqrt();
     }
+    let tree = parse(svg)?;
+    let width = (size.x * scale).round().max(1.0) as u32;
+    let height = (size.y * scale).round().max(1.0) as u32;
+    let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or("the picture has no size")?;
+    resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
+    let bytes = pixmap.encode_png().map_err(|error| format!("PNG encoding failed: {error}"))?;
+    Ok(Png { bytes, width, height, scale })
+}
+
+/// Rasterizes `svg` (sized `size` world units) stretched to exactly `width` × `height` pixels, within
+/// [`MAX_PIXELS`]. The pixels are premultiplied RGBA, as tiny-skia keeps them.
+pub fn pixels(svg: &str, size: fc_core::V2, width: u32, height: u32) -> Result<tiny_skia::Pixmap, String> {
+    if width as f32 * height as f32 > MAX_PIXELS {
+        return Err(format!("a picture of {width} × {height} is over the {MAX_PIXELS} pixel budget"));
+    }
+    let tree = parse(svg)?;
+    let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or("the picture has no size")?;
+    let scale_x = width as f32 / size.x.max(1.0);
+    let scale_y = height as f32 / size.y.max(1.0);
+    resvg::render(&tree, tiny_skia::Transform::from_scale(scale_x, scale_y), &mut pixmap.as_mut());
+    Ok(pixmap)
+}
+
+/// Parses an SVG with the shared fonts; only `data:` images inside it load.
+fn parse(svg: &str) -> Result<usvg::Tree, String> {
     let options = usvg::Options {
         resources_dir: None,
         font_family: FALLBACK_FAMILY.to_owned(),
@@ -70,11 +96,5 @@ pub fn png(svg: &str, size: fc_core::V2, scale: f32) -> Result<Png, String> {
         },
         ..Default::default()
     };
-    let tree = usvg::Tree::from_str(svg, &options).map_err(|error| format!("the SVG didn't parse: {error}"))?;
-    let width = (size.x * scale).round().max(1.0) as u32;
-    let height = (size.y * scale).round().max(1.0) as u32;
-    let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or("the picture has no size")?;
-    resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
-    let bytes = pixmap.encode_png().map_err(|error| format!("PNG encoding failed: {error}"))?;
-    Ok(Png { bytes, width, height, scale })
+    usvg::Tree::from_str(svg, &options).map_err(|error| format!("the SVG didn't parse: {error}"))
 }

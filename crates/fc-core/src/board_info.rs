@@ -46,6 +46,7 @@ fn summary_bucket(item: &Item) -> Option<fn(&mut BoardSummary) -> &mut usize> {
         | ItemKind::FreeWall(_)
         | ItemKind::Zone(_) => return None,
         ItemKind::BoardRef { .. } | ItemKind::BoardShortcut { .. } => |summary| &mut summary.boards,
+        ItemKind::FramePreview(_) => |summary| &mut summary.images,
         ItemKind::Page(_) => |summary| &mut summary.docs,
         ItemKind::Media { media: MediaKind::Video, .. } => |summary| &mut summary.videos,
         ItemKind::Media { .. } | ItemKind::ImageStack(_) => |summary| &mut summary.images,

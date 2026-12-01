@@ -16,6 +16,8 @@ pub mod apply;
 pub mod composition;
 pub mod easing;
 pub mod evaluate;
+pub mod output;
+pub mod pose_cache;
 pub mod read;
 pub mod styles;
 pub mod target;
@@ -142,11 +144,21 @@ pub struct Timeline {
     /// One per animated Design frame (spec P0: one per frame), in creation order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub compositions: Vec<Composition>,
+    /// Compositions waiting to be rendered (Motion's render queue tab), in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub render_queue: Vec<output::RenderItem>,
 }
 
 impl Default for Timeline {
     fn default() -> Self {
-        Timeline { duration: 4.0, fps: 30.0, looping: true, tracks: Vec::new(), compositions: Vec::new() }
+        Timeline {
+            duration: 4.0,
+            fps: 30.0,
+            looping: true,
+            tracks: Vec::new(),
+            compositions: Vec::new(),
+            render_queue: Vec::new(),
+        }
     }
 }
 

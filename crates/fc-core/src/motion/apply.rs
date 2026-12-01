@@ -16,6 +16,7 @@ mod layers;
 
 use super::composition::{Composition, Property, Repeat};
 use super::easing::{Easing, Interpolation};
+use super::output::{self, ExportFormat, RenderItem};
 use super::styles::{AnimationStyle, Side};
 use super::target;
 use crate::command::{CommandError, Outcome};
@@ -79,6 +80,8 @@ pub enum MotionOp {
     LayerTimingUpdate(LayerTimingUpdate),
     LayersStagger(LayersStagger),
     LayersSequence(LayersSequence),
+    RenderQueueAdd(RenderQueueAdd),
+    RenderQueueRemove(RenderQueueRemove),
 }
 
 impl MotionOp {
@@ -98,6 +101,8 @@ impl MotionOp {
             MotionOp::LayerTimingUpdate(_) => "layer_timing_update",
             MotionOp::LayersStagger(_) => "layers_stagger",
             MotionOp::LayersSequence(_) => "layers_sequence",
+            MotionOp::RenderQueueAdd(_) => "render_queue_add",
+            MotionOp::RenderQueueRemove(_) => "render_queue_remove",
         }
     }
 }
@@ -145,6 +150,12 @@ pub struct CompositionUpdate {
     pub background: Option<Option<ColorValue>>,
     #[serde(default)]
     pub repeat: Option<Repeat>,
+    /// The format it renders to by default: `mp4` (H.264), `gif` or `png_sequence`.
+    #[serde(default)]
+    pub format: Option<ExportFormat>,
+    /// The resolution it renders at by default, × the frame's size (0.25–4).
+    #[serde(default)]
+    pub scale: Option<f32>,
 }
 
 /// Deletes a composition with its layers and keys; the frame stays as designed.
@@ -369,6 +380,33 @@ pub struct LayersSequence {
     pub start_ms: Option<f32>,
 }
 
+// ------------------------------------------------------------------ render queue
+
+/// Puts a composition in the render queue (Motion: Add to queue in the output section, Ctrl+M) with its output
+/// settings, or the format and scale given here. The same composition may be queued several times (an MP4 and a
+/// GIF). Returns the item's id in `items`. Rendering is `render_queue_render` (or `composition_export` without the
+/// queue).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct RenderQueueAdd {
+    #[serde(default)]
+    pub composition: Option<NodeRef>,
+    /// Default: the composition's format.
+    #[serde(default)]
+    pub format: Option<ExportFormat>,
+    /// Default: the composition's scale.
+    #[serde(default)]
+    pub scale: Option<f32>,
+    /// The new item's id, if the caller picks it (unique in the queue). Default: the next free one.
+    #[serde(default)]
+    pub id: Option<u64>,
+}
+
+/// Takes items out of the render queue (Motion: Delete on a render queue row).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct RenderQueueRemove {
+    pub ids: Vec<u64>,
+}
+
 // ------------------------------------------------------------------ running
 
 type Result<T> = std::result::Result<T, String>;
@@ -383,21 +421,31 @@ pub fn apply(doc: &mut Document, command: &MotionCommand) -> std::result::Result
         return Err(CommandError(format!("one call takes at most {MAX_OPS} operations")));
     }
     let view: &Document = doc;
-    let mut run = Run { doc: view, compositions: view.timeline.compositions.clone(), current: None };
+    let mut run = Run {
+        doc: view,
+        compositions: view.timeline.compositions.clone(),
+        render_queue: view.timeline.render_queue.clone(),
+        current: None,
+        queued: Vec::new(),
+    };
     for (index, op) in apply.ops.iter().enumerate() {
         run.op(op).map_err(|error| CommandError(format!("op {} ({}): {error}", index + 1, op.name())))?;
     }
-    let compositions = run.compositions;
+    let Run { compositions, render_queue, queued, .. } = run;
     doc.timeline.compositions = compositions;
-    Ok(Outcome::default())
+    doc.timeline.render_queue = render_queue;
+    Ok(Outcome { items: queued, ..Default::default() })
 }
 
 /// The operations of one call, on a copy of the board's compositions.
 struct Run<'a> {
     doc: &'a Document,
     compositions: Vec<Composition>,
+    render_queue: Vec<RenderItem>,
     /// The composition the last operation used.
     current: Option<usize>,
+    /// Render queue items this call added.
+    queued: Vec<u64>,
 }
 
 impl Run<'_> {
@@ -416,6 +464,8 @@ impl Run<'_> {
             MotionOp::LayerTimingUpdate(update) => self.layer_timing_update(update),
             MotionOp::LayersStagger(stagger) => self.layers_stagger(stagger),
             MotionOp::LayersSequence(sequence) => self.layers_sequence(sequence),
+            MotionOp::RenderQueueAdd(add) => self.render_queue_add(add),
+            MotionOp::RenderQueueRemove(remove) => self.render_queue_remove(remove),
         }
     }
 
@@ -438,6 +488,34 @@ impl Run<'_> {
         };
         self.current = Some(index);
         Ok(index)
+    }
+
+    fn render_queue_add(&mut self, add: &RenderQueueAdd) -> Result<()> {
+        let index = self.composition(&add.composition)?;
+        let composition = &self.compositions[index];
+        if self.render_queue.len() >= output::MAX_QUEUE_ITEMS {
+            return Err(format!("the render queue holds at most {} items", output::MAX_QUEUE_ITEMS));
+        }
+        let scale = output::check_scale(add.scale.unwrap_or(composition.output.scale))?;
+        let next_free = self.render_queue.iter().map(|item| item.id).max().map_or(1, |id| id.saturating_add(1));
+        let id = add.id.unwrap_or(next_free);
+        if self.render_queue.iter().any(|item| item.id == id) {
+            return Err(format!("render queue item {id} already exists"));
+        }
+        let format = add.format.unwrap_or(composition.output.format);
+        self.render_queue.push(RenderItem { id, composition: composition.frame, format, scale });
+        self.queued.push(id);
+        Ok(())
+    }
+
+    fn render_queue_remove(&mut self, remove: &RenderQueueRemove) -> Result<()> {
+        for id in &remove.ids {
+            if !self.render_queue.iter().any(|item| item.id == *id) {
+                return Err(format!("render queue item {id} does not exist"));
+            }
+        }
+        self.render_queue.retain(|item| !remove.ids.contains(&item.id));
+        Ok(())
     }
 
     /// The composition's index and the nodes `references` name in it.

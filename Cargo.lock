@@ -1125,6 +1125,7 @@ dependencies = [
  "fc-core",
  "fc-fonts",
  "fc-net",
+ "fc-render",
  "image",
  "libc",
  "resvg",
@@ -1173,10 +1174,10 @@ dependencies = [
  "fc-core",
  "fc-fonts",
  "fc-net",
+ "fc-render",
  "fontdb",
  "image",
  "libc",
- "resvg",
  "schemars",
  "serde",
  "serde_json",
@@ -1192,6 +1193,17 @@ dependencies = [
  "serde",
  "serde_json",
  "ureq",
+]
+
+[[package]]
+name = "fc-render"
+version = "0.1.2"
+dependencies = [
+ "fc-core",
+ "fc-fonts",
+ "resvg",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

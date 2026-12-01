@@ -231,7 +231,7 @@ fn design_render(server: &mut Server, args: Value) -> Result<Value, String> {
     let assets_dir = fc_core::project::assets_dir(server.root());
     let read_asset = |id: &str| std::fs::read(fc_core::assets::asset_path(&assets_dir, id)).ok();
     let export = fc_core::export::svg::export(&doc, &items, &read_asset).map_err(|error| error.to_string())?;
-    let png = crate::render::png(&export.svg, export.size, render.scale.unwrap_or(DEFAULT_RENDER_SCALE))?;
+    let png = fc_render::png(&export.svg, export.size, render.scale.unwrap_or(DEFAULT_RENDER_SCALE))?;
     if let Some(path) = &save_to {
         if let Some(folder) = path.parent() {
             std::fs::create_dir_all(folder).map_err(|error| format!("can't create {}: {error}", folder.display()))?;

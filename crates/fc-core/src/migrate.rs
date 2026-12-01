@@ -21,6 +21,12 @@
 //!   (`kinds::frame::geometric_parents`), is written into `Item::frame`. This step runs on typed data, after the
 //!   JSON pass.
 //!
+//! Version 5 → 6:
+//! - Nothing to rewrite: Motion's fields (`timeline.compositions`, `timeline.render_queue`, the `FramePreview`
+//!   card) are new and default to empty. The bump is what protects them: builds from version 6 on refuse a file
+//!   whose version is newer than theirs ([`check_not_newer`]), so an older app can't open a project and silently
+//!   drop the fields it doesn't know when it saves.
+//!
 //! Files that already have the current version skip the JSON pass. Each step runs on files older than it.
 
 use crate::model::Document;
@@ -44,8 +50,21 @@ fn oldest() -> u32 {
     1
 }
 
+/// Refuses a file written by a newer build: opening it would lose, on the next save, every field this build
+/// doesn't know (serde skips unknown fields).
+fn check_not_newer(version: u32) -> Result<(), serde_json::Error> {
+    if version <= CURRENT {
+        return Ok(());
+    }
+    Err(<serde_json::Error as serde::de::Error>::custom(format!(
+        "this project was saved by a newer Frankencanvas (file version {version}; this build reads up to {CURRENT}). \
+         Update the app to open it; nothing was changed"
+    )))
+}
+
 pub(crate) fn workspace_from_json(text: &str) -> Result<Workspace, serde_json::Error> {
     let header: Header = serde_json::from_str(text)?;
+    check_not_newer(header.version)?;
     if header.version >= CURRENT {
         return serde_json::from_str(text);
     }
@@ -66,6 +85,7 @@ pub(crate) fn workspace_from_json(text: &str) -> Result<Workspace, serde_json::E
 
 pub(crate) fn document_from_json(text: &str) -> Result<Document, serde_json::Error> {
     let header: Header = serde_json::from_str(text)?;
+    check_not_newer(header.version)?;
     if header.version >= CURRENT {
         return serde_json::from_str(text);
     }
@@ -218,6 +238,21 @@ mod tests {
       "projects": [1],
       "next_id": 2
     }"#;
+
+    #[test]
+    fn a_file_from_a_newer_build_is_refused_instead_of_opened_lossily() {
+        let newer = VERSION_1.replacen("\"version\": 1,", &format!("\"version\": {},", CURRENT + 1), 1);
+        let error = Workspace::from_json(&newer).unwrap_err().to_string();
+        assert!(error.contains("newer Frankencanvas"), "{error}");
+        let document = format!("{{\"version\": {}, \"items\": [], \"links\": [], \"next_id\": 1}}", CURRENT + 1);
+        assert!(Document::from_json(&document).is_err(), "a single-board file too");
+    }
+
+    #[test]
+    fn a_file_of_the_current_version_still_opens() {
+        let current = Workspace::from_json(&Workspace::default().to_json());
+        assert!(current.is_ok());
+    }
 
     #[test]
     fn a_version_1_workspace_loads_with_captions_and_link_ends_moved() {

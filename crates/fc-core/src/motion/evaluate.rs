@@ -104,7 +104,7 @@ pub fn pose_at(doc: &Document, composition: &Composition, time_ms: f32) -> Pose 
     Pose { nodes: nodes.into_iter().map(|(_, pose)| pose).collect() }
 }
 
-fn layer_pose(layer: &TimeLayer, time_ms: f32) -> NodePose {
+pub(super) fn layer_pose(layer: &TimeLayer, time_ms: f32) -> NodePose {
     let mut pose = NodePose::at_rest(layer.node);
     if !layer.is_shown_at(time_ms) {
         pose.is_hidden = true;
@@ -120,7 +120,7 @@ fn layer_pose(layer: &TimeLayer, time_ms: f32) -> NodePose {
 }
 
 /// How deep each design node sits (0 = top level), through the frame and group it is in.
-fn depths(doc: &Document) -> HashMap<Id, usize> {
+pub(super) fn depths(doc: &Document) -> HashMap<Id, usize> {
     let parent_of: HashMap<Id, Id> =
         doc.items.iter().filter_map(|item| Some((item.id, design_tree::tree_parent(item)?))).collect();
     let mut depths = HashMap::new();
@@ -165,7 +165,7 @@ pub fn apply_pose(doc: &mut Document, pose: &Pose) {
 }
 
 /// The node's own changes: opacity (the export fades its content with it), size, radius and fill.
-fn restyle(item: &mut crate::model::Item, node: &NodePose) {
+pub(super) fn restyle(item: &mut crate::model::Item, node: &NodePose) {
     item.transform.opacity = (item.transform.opacity * node.opacity).clamp(0.0, 1.0);
     let size = item.transform.size + node.size_change;
     item.transform.size = size.max(V2::ZERO);
@@ -181,7 +181,7 @@ fn restyle(item: &mut crate::model::Item, node: &NodePose) {
     }
 }
 
-fn children_of(doc: &Document) -> HashMap<Id, Vec<Id>> {
+pub(super) fn children_of(doc: &Document) -> HashMap<Id, Vec<Id>> {
     let mut children: HashMap<Id, Vec<Id>> = HashMap::new();
     for item in &doc.items {
         if let Some(parent) = design_tree::tree_parent(item) {
@@ -192,7 +192,7 @@ fn children_of(doc: &Document) -> HashMap<Id, Vec<Id>> {
 }
 
 /// Everything inside `node`, at any depth.
-fn descendants(children: &HashMap<Id, Vec<Id>>, node: Id) -> Vec<Id> {
+pub(super) fn descendants(children: &HashMap<Id, Vec<Id>>, node: Id) -> Vec<Id> {
     let mut found = Vec::new();
     let mut is_seen = std::collections::HashSet::from([node]);
     let mut stack: Vec<Id> = children.get(&node).cloned().unwrap_or_default();

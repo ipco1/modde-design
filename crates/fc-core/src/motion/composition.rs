@@ -44,6 +44,9 @@ pub struct Composition {
     pub background: Option<Rgba>,
     #[serde(default)]
     pub repeat: Repeat,
+    /// How it renders by default (format and resolution, the output section).
+    #[serde(default, skip_serializing_if = "super::output::Output::is_default")]
+    pub output: super::output::Output,
     /// The animated nodes, in the order they were first animated.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub layers: Vec<TimeLayer>,
@@ -345,6 +348,7 @@ impl Composition {
             fps: DEFAULT_FPS,
             background: None,
             repeat: Repeat::default(),
+            output: super::output::Output::default(),
             layers: Vec::new(),
         }
     }

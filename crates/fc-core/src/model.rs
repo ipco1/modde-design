@@ -22,8 +22,10 @@ pub type Id = u64;
 
 /// Version 2 moved media captions to every item and made link ends objects; version 3 made note and text label
 /// text Markdown; version 4 moved an image's credit to the item's `origin`; version 5 stores each item's frame
-/// (`Item::frame`) instead of working it out from geometry (see `migrate.rs`).
-pub const FILE_VERSION: u32 = 5;
+/// (`Item::frame`) instead of working it out from geometry (see `migrate.rs`); version 6 adds Motion (compositions,
+/// their output settings and render queue, frame preview cards). A build refuses a file newer than its own version
+/// instead of opening it and dropping what it doesn't know on the next save.
+pub const FILE_VERSION: u32 = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Rgba(pub [u8; 4]);
@@ -181,6 +183,9 @@ pub enum ItemKind {
     Group(crate::kinds::Group),
     /// A Design icon: one Phosphor regular icon drawn in its box in `style.fill` (`kinds/icon.rs`).
     Icon(crate::kinds::Icon),
+    /// A Design frame's preview on a Draft board, playing its composition when it has one (MO28,
+    /// `kinds/frame_preview.rs`).
+    FramePreview(crate::kinds::FramePreview),
 }
 
 /// The fill a new wall gets. The app paints a wall that still has it in the theme's column colours, so it reads in
@@ -228,6 +233,7 @@ impl ItemKind {
             ItemKind::Group(group) if group.is_mask => "Mask",
             ItemKind::Group(_) => "Group",
             ItemKind::Icon(_) => "Icon",
+            ItemKind::FramePreview(_) => "Frame preview",
         }
     }
 
@@ -282,6 +288,7 @@ impl ItemKind {
             ItemKind::Media { .. }
             | ItemKind::BoardRef { .. }
             | ItemKind::BoardShortcut { .. }
+            | ItemKind::FramePreview(_)
             | ItemKind::Page(_)
             | ItemKind::Bookmark(_)
             | ItemKind::Map(_)

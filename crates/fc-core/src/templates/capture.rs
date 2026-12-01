@@ -92,6 +92,7 @@ fn is_content(item: &Item) -> bool {
         | ItemKind::Path { .. }
         | ItemKind::BoardRef { .. }
         | ItemKind::BoardShortcut { .. }
+        | ItemKind::FramePreview(_)
         | ItemKind::GuideStep(_)
         | ItemKind::Frame(_)
         | ItemKind::FreeWall(_)

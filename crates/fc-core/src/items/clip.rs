@@ -227,6 +227,7 @@ pub fn item_plain_text(item: &Item) -> Option<String> {
         | ItemKind::Path { .. }
         | ItemKind::BoardRef { .. }
         | ItemKind::BoardShortcut { .. }
+        | ItemKind::FramePreview(_)
         | ItemKind::File(_)
         | ItemKind::ImageStack(_)
         | ItemKind::Swatch(_)

@@ -1,0 +1,202 @@
+//! Drawing a composition every frame without copying the board every frame (spec 0.4.7).
+//!
+//! [`PosePlan`] works out once per board revision what [`evaluate::pose_at`] and [`evaluate::apply_pose`] work out
+//! on every call: the layers in depth order and, for each, the index of its node and of everything inside it. With
+//! it, [`PosedBoard`] keeps one posed copy of the board and, per frame, puts back only the items the last pose
+//! touched and poses them again: a frame costs the animated nodes and their content, not the whole board. The
+//! result is the same as [`evaluate::frame_at`] (a test says so).
+
+use super::composition::Composition;
+use super::evaluate::{self, NodePose, Pose};
+use crate::model::{Document, Id};
+use std::collections::HashMap;
+
+/// One layer of the plan: where its node and the nodes inside it are in `doc.items`.
+#[derive(Clone, Debug)]
+struct PlannedLayer {
+    /// Index in `composition.layers`.
+    layer: usize,
+    node: Id,
+    node_index: usize,
+    inside: Vec<usize>,
+}
+
+/// The layers of a composition over one revision of its board, outer nodes first.
+#[derive(Clone, Debug, Default)]
+pub struct PosePlan {
+    layers: Vec<PlannedLayer>,
+    /// Every item a pose may change, without repeats.
+    touched: Vec<usize>,
+}
+
+impl PosePlan {
+    pub fn new(doc: &Document, composition: &Composition) -> Self {
+        let depth_of = evaluate::depths(doc);
+        let index_of: HashMap<Id, usize> = doc.items.iter().enumerate().map(|(index, item)| (item.id, index)).collect();
+        let children = evaluate::children_of(doc);
+        let mut layers: Vec<(usize, PlannedLayer)> = Vec::new();
+        for (layer_index, layer) in composition.layers.iter().enumerate() {
+            let (Some(&depth), Some(&node_index)) = (depth_of.get(&layer.node), index_of.get(&layer.node)) else {
+                continue;
+            };
+            let inside = evaluate::descendants(&children, layer.node)
+                .into_iter()
+                .filter_map(|id| index_of.get(&id).copied())
+                .collect();
+            layers.push((depth, PlannedLayer { layer: layer_index, node: layer.node, node_index, inside }));
+        }
+        // Stable, so siblings keep the layers' order (as `pose_at`).
+        layers.sort_by_key(|(depth, _)| *depth);
+        let layers: Vec<PlannedLayer> = layers.into_iter().map(|(_, layer)| layer).collect();
+        let mut touched: Vec<usize> =
+            layers.iter().flat_map(|layer| std::iter::once(layer.node_index).chain(layer.inside.iter().copied())).collect();
+        touched.sort_unstable();
+        touched.dedup();
+        PosePlan { layers, touched }
+    }
+
+    /// The pose at composition time `time_ms`, as [`evaluate::pose_at`] gives it.
+    pub fn pose(&self, composition: &Composition, time_ms: f32) -> Pose {
+        let time_ms = time_ms.clamp(0.0, composition.duration_ms);
+        let nodes = self
+            .layers
+            .iter()
+            .filter_map(|planned| composition.layers.get(planned.layer))
+            .map(|layer| evaluate::layer_pose(layer, time_ms))
+            .collect();
+        Pose { nodes }
+    }
+
+    /// The items a pose of this plan can change (indexes in `doc.items`).
+    pub fn touched(&self) -> &[usize] {
+        &self.touched
+    }
+
+    /// Writes `pose` (made by [`Self::pose`]) onto `doc`, which must be the board the plan was made from.
+    pub fn apply(&self, doc: &mut Document, pose: &Pose) {
+        for (planned, node) in self.layers.iter().zip(&pose.nodes) {
+            if planned.node != node.node {
+                continue;
+            }
+            apply_node(doc, planned, node);
+        }
+    }
+}
+
+fn apply_node(doc: &mut Document, planned: &PlannedLayer, node: &NodePose) {
+    let Some(item) = doc.items.get_mut(planned.node_index) else { return };
+    if node.is_hidden {
+        item.is_hidden = true;
+        return;
+    }
+    let center = item.transform.pos;
+    evaluate::restyle(item, node);
+    let angle = node.rotation_degrees.to_radians();
+    for &index in std::iter::once(&planned.node_index).chain(&planned.inside) {
+        let Some(item) = doc.items.get_mut(index) else { continue };
+        let transform = &mut item.transform;
+        let from_center = (transform.pos - center) * node.scale;
+        transform.pos = center + from_center.rotate(angle) + node.offset;
+        transform.scale *= node.scale;
+        transform.rotation += angle;
+    }
+}
+
+/// A posed copy of a board, kept between frames: [`Self::pose_at`] restores only what the last pose changed.
+#[derive(Clone, Debug, Default)]
+pub struct PosedBoard {
+    /// The board as the composition shows it at the last `pose_at`.
+    pub doc: Document,
+    plan: PosePlan,
+    /// The base revision and composition the copy and the plan were made from.
+    key: Option<(u64, Composition)>,
+    /// Items the last pose changed, to restore from the base.
+    dirty: Vec<usize>,
+    last_pose: Pose,
+}
+
+impl PosedBoard {
+    /// Poses the copy at `time_ms`. `revision` names the version of `base`: a new one (or a changed composition)
+    /// copies the board and plans again; otherwise only the animated items are restored and posed.
+    pub fn pose_at(&mut self, base: &Document, revision: u64, composition: &Composition, time_ms: f32) -> &Pose {
+        let is_current = self.key.as_ref().is_some_and(|(seen, seen_composition)| {
+            *seen == revision && seen_composition == composition && self.doc.items.len() == base.items.len()
+        });
+        if !is_current {
+            self.doc.clone_from(base);
+            self.plan = PosePlan::new(base, composition);
+            self.key = Some((revision, composition.clone()));
+            self.dirty.clear();
+        }
+        for &index in &self.dirty {
+            if let (Some(posed), Some(original)) = (self.doc.items.get_mut(index), base.items.get(index)) {
+                posed.clone_from(original);
+            }
+        }
+        let pose = self.plan.pose(composition, time_ms);
+        self.plan.apply(&mut self.doc, &pose);
+        self.dirty.clear();
+        self.dirty.extend_from_slice(self.plan.touched());
+        self.last_pose = pose;
+        &self.last_pose
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::author::{Author, Stamp};
+    use crate::command::{self, Command};
+    use crate::design_tree::{DesignApply, DesignCommand};
+    use crate::motion::{MotionApply, MotionCommand};
+    use crate::workspace::Workspace;
+    use serde_json::json;
+
+    fn animated_board() -> (Document, Id) {
+        let stamp = Stamp { by: Author::User, at_ms: 0 };
+        let mut ws = Workspace::default();
+        let board = ws.add_project("Pose");
+        let design = json!({ "board": board, "ops": [{ "op": "insert", "node": { "type": "frame", "key": "screen",
+            "width": 300, "height": 200, "children": [
+                { "type": "frame", "key": "card", "x": 20, "y": 20, "width": 100, "height": 60, "children": [
+                    { "type": "rect", "key": "dot", "x": 10, "y": 10, "width": 10, "height": 10 }] },
+                { "type": "rect", "key": "still", "x": 200, "y": 20, "width": 40, "height": 40 }] } }] });
+        let apply: DesignApply = serde_json::from_value(design).unwrap();
+        let outcome = command::apply(&mut ws, &Command::Design(DesignCommand::Apply(apply)), &stamp).unwrap();
+        let motion = json!({ "board": board, "ops": [
+            { "op": "composition_create", "frame": "@screen" },
+            { "op": "keys_set", "nodes": ["@card"], "property": "x", "keys": [
+                { "time_ms": 0, "value": -40 }, { "time_ms": 1000, "value": 0 }] },
+            { "op": "keys_set", "nodes": ["@card"], "property": "rotation", "keys": [
+                { "time_ms": 0, "value": 30 }, { "time_ms": 1000, "value": 0 }] },
+            { "op": "keys_set", "nodes": ["@dot"], "property": "opacity", "keys": [
+                { "time_ms": 0, "value": 0 }, { "time_ms": 500, "value": 1 }] }] });
+        let apply: MotionApply = serde_json::from_value(motion).unwrap();
+        command::apply(&mut ws, &Command::Motion(MotionCommand::Apply(apply)), &stamp).unwrap();
+        (ws.board(board).unwrap().doc.clone(), outcome.names["screen"])
+    }
+
+    #[test]
+    fn a_posed_board_reused_across_frames_equals_frame_at_at_every_instant() {
+        let (doc, frame) = animated_board();
+        let composition = doc.timeline.composition(frame).unwrap().clone();
+        let mut posed = PosedBoard::default();
+        for time_ms in [0.0, 250.0, 800.0, 100.0, 2_000.0, 0.0] {
+            posed.pose_at(&doc, 1, &composition, time_ms);
+            let expected = evaluate::frame_at(&doc, frame, time_ms).unwrap();
+            assert_eq!(posed.doc.items, expected.items, "at {time_ms} ms");
+        }
+    }
+
+    #[test]
+    fn a_plan_touches_only_the_animated_nodes_and_what_is_inside_them() {
+        let (doc, frame) = animated_board();
+        let composition = doc.timeline.composition(frame).unwrap();
+        let plan = PosePlan::new(&doc, composition);
+        let still = doc.items.iter().position(|item| item.name == "Rectangle" || item.name.starts_with("still"));
+        assert_eq!(plan.touched().len(), 2, "the card and its dot, not the screen or the still rectangle");
+        if let Some(still) = still {
+            assert!(!plan.touched().contains(&still));
+        }
+    }
+}

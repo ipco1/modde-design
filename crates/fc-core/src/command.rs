@@ -1244,6 +1244,7 @@ pub fn default_size(kind: &ItemKind) -> V2 {
         ItemKind::Zone(_) => v2(960.0, 540.0),
         ItemKind::Group(_) => v2(1.0, 1.0),
         ItemKind::Icon(_) => v2(kinds::icon::DEFAULT_SIZE, kinds::icon::DEFAULT_SIZE),
+        ItemKind::FramePreview(_) => v2(kinds::frame_preview::CARD_WIDTH, kinds::frame_preview::CARD_WIDTH * 0.75),
     }
 }
 
