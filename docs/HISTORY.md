@@ -2,6 +2,16 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-30 · Pencil page organized in rows
+- Owner: the frames are all out of order; organize them before the settings, account and collaboration work.
+- `kiroween thing.pen`, page "Página 1": the 22 root frames now sit in 7 labelled rows (text nodes "Row label"),
+  400 px apart, left to right in number order: kit (00, 01, 02, 02a) · components (03, 04, 05, 06) · components
+  (07, 07b, 07c) · screens Home + Draft (08-11) · screens Design + extra states (20, 21, 30, 31) · screens Motion
+  (40, 41) · archive (`07c-old`). No frame content changed; no overlaps.
+- AGENTS: feedback logged (settings, account, collaboration, repeated icons, T for text, work in parts) and the
+  row layout described.
+- Verified: page screenshot. Not changed yet: icons and the new screens (next parts, waiting for approval).
+
 ## 2026-11-30 · Check of the new 07c (layout, sizes, fit)
 - Checked by script over all of `eGS4e`: every overlay (menu, submenu, bar, popover, selection with its handles)
   inside its stage or screen canvas; 605 menu labels and shortcuts against their row width (none cut); 37 bar

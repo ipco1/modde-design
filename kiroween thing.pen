@@ -9,8 +9,8 @@
         {
           "type": "frame",
           "id": "kyKL4",
-          "x": 1600,
-          "y": 0,
+          "x": 1840,
+          "y": 240,
           "name": "01 · Foundations",
           "fill": "$bg/panel",
           "layout": "vertical",
@@ -5675,7 +5675,7 @@
           "type": "frame",
           "id": "S6fIOP",
           "x": 0,
-          "y": 0,
+          "y": 240,
           "name": "00 · Cover",
           "clip": true,
           "width": 1440,
@@ -6085,8 +6085,8 @@
         {
           "type": "frame",
           "id": "WJdfW",
-          "x": 4368,
-          "y": 0,
+          "x": 8640,
+          "y": 240,
           "name": "02a · Icon library comparison (approved: Phosphor regular)",
           "fill": "$bg/panel",
           "layout": "vertical",
@@ -10182,8 +10182,8 @@
         {
           "type": "frame",
           "id": "VxxJu",
-          "x": 6080,
-          "y": 0,
+          "x": 4848,
+          "y": 240,
           "name": "02 · Icons",
           "fill": "$bg/panel",
           "layout": "vertical",
@@ -53287,8 +53287,8 @@
         {
           "type": "frame",
           "id": "EtTVv",
-          "x": 20,
-          "y": 8927,
+          "x": 0,
+          "y": 9056,
           "name": "03 · Base components",
           "fill": "$bg/panel",
           "layout": "vertical",
@@ -80978,8 +80978,8 @@
         {
           "type": "frame",
           "id": "hqWmw",
-          "x": 3828,
-          "y": 8927,
+          "x": 4048,
+          "y": 9056,
           "name": "04 · Draft components",
           "fill": "$bg/panel",
           "layout": "vertical",
@@ -116151,8 +116151,8 @@
         {
           "type": "frame",
           "id": "KELfE",
-          "x": 16453,
-          "y": 8927,
+          "x": 16896,
+          "y": 9056,
           "name": "05 · Design components",
           "fill": "$bg/panel",
           "layout": "vertical",
@@ -126760,8 +126760,8 @@
         {
           "type": "frame",
           "id": "WEDZ9",
-          "x": 18948,
-          "y": 8927,
+          "x": 19664,
+          "y": 9056,
           "name": "06 · Bars and panels",
           "fill": "$bg/panel",
           "layout": "vertical",
@@ -144220,8 +144220,8 @@
         {
           "type": "frame",
           "id": "brMHZ",
-          "x": 20,
-          "y": 16747,
+          "x": 0,
+          "y": 29138,
           "name": "08 · Home · Light",
           "theme": {
             "mode": "light"
@@ -146151,8 +146151,8 @@
         {
           "type": "frame",
           "id": "ftQbq",
-          "x": 4732,
-          "y": 16747,
+          "x": 4912,
+          "y": 29138,
           "name": "09 · Home · Dark",
           "theme": {
             "mode": "dark"
@@ -148082,8 +148082,8 @@
         {
           "type": "frame",
           "id": "zZiQ3",
-          "x": 9444,
-          "y": 16747,
+          "x": 9824,
+          "y": 29138,
           "name": "10 · Draft · Light",
           "theme": {
             "mode": "light"
@@ -155169,8 +155169,8 @@
         {
           "type": "frame",
           "id": "XDzPi",
-          "x": 14156,
-          "y": 16747,
+          "x": 14736,
+          "y": 29138,
           "name": "11 · Draft · Dark",
           "theme": {
             "mode": "dark"
@@ -161888,8 +161888,8 @@
         {
           "type": "frame",
           "id": "b3W41",
-          "x": 18868,
-          "y": 16747,
+          "x": 0,
+          "y": 37417,
           "name": "20 · Design · Light",
           "theme": {
             "mode": "light"
@@ -168606,8 +168606,8 @@
         {
           "type": "frame",
           "id": "VWmoM",
-          "x": 23580,
-          "y": 16747,
+          "x": 4912,
+          "y": 37417,
           "name": "21 · Design · Dark",
           "theme": {
             "mode": "dark"
@@ -174300,8 +174300,8 @@
         {
           "type": "frame",
           "id": "B0kVK",
-          "x": 28292,
-          "y": 16747,
+          "x": 9824,
+          "y": 37417,
           "name": "30 · Extra states · Light",
           "theme": {
             "mode": "light"
@@ -176549,8 +176549,8 @@
         {
           "type": "frame",
           "id": "F0fk3",
-          "x": 33004,
-          "y": 16747,
+          "x": 14736,
+          "y": 37417,
           "name": "31 · Extra states · Dark",
           "theme": {
             "mode": "dark"
@@ -178798,8 +178798,8 @@
         {
           "type": "frame",
           "id": "kXscc",
-          "x": 28624,
-          "y": 7000,
+          "x": 0,
+          "y": 17764,
           "name": "07 · Motion components",
           "fill": "$bg/panel",
           "layout": "vertical",
@@ -190538,8 +190538,8 @@
         {
           "type": "frame",
           "id": "MbAyr",
-          "x": 35238,
-          "y": 7000,
+          "x": 6792,
+          "y": 17764,
           "name": "07b · Motion bars and panels",
           "fill": "$bg/panel",
           "layout": "vertical",
@@ -194833,8 +194833,8 @@
         {
           "type": "frame",
           "id": "smUKp",
-          "x": 37656,
-          "y": 14820,
+          "x": 0,
+          "y": 44708,
           "name": "40 · Motion · Light",
           "theme": {
             "mode": "light"
@@ -198167,8 +198167,8 @@
         {
           "type": "frame",
           "id": "lABwq",
-          "x": 42368,
-          "y": 14820,
+          "x": 4912,
+          "y": 44708,
           "name": "41 · Motion · Dark",
           "theme": {
             "mode": "dark"
@@ -201392,8 +201392,8 @@
         {
           "type": "frame",
           "id": "i3UXht",
-          "x": 104,
-          "y": 25487,
+          "x": 0,
+          "y": 50512,
           "name": "07c-old · Rejected look (2026-11-30), kept until the owner confirms",
           "fill": "$bg/panel",
           "layout": "vertical",
@@ -216399,8 +216399,8 @@
         {
           "type": "frame",
           "id": "eGS4e",
-          "x": 39742,
-          "y": 3896,
+          "x": 10408,
+          "y": 17764,
           "name": "07c · Context menus and floating bars",
           "width": 13648,
           "fill": "$bg/panel",
@@ -242990,6 +242990,90 @@
               ]
             }
           ]
+        },
+        {
+          "type": "text",
+          "id": "iwV95",
+          "x": 0,
+          "y": 0,
+          "name": "Row label",
+          "fill": "$text/secondary",
+          "content": "Kit · cover, foundations, icons",
+          "fontFamily": "$font/ui",
+          "fontSize": 96,
+          "fontWeight": "$weight/semibold"
+        },
+        {
+          "type": "text",
+          "id": "bCdIz",
+          "x": 0,
+          "y": 8816,
+          "name": "Row label",
+          "fill": "$text/secondary",
+          "content": "Components · base, Draft, Design, bars and panels",
+          "fontFamily": "$font/ui",
+          "fontSize": 96,
+          "fontWeight": "$weight/semibold"
+        },
+        {
+          "type": "text",
+          "id": "uplYj",
+          "x": 0,
+          "y": 17524,
+          "name": "Row label",
+          "fill": "$text/secondary",
+          "content": "Components · Motion, context menus and floating bars",
+          "fontFamily": "$font/ui",
+          "fontSize": 96,
+          "fontWeight": "$weight/semibold"
+        },
+        {
+          "type": "text",
+          "id": "gB93V",
+          "x": 0,
+          "y": 28898,
+          "name": "Row label",
+          "fill": "$text/secondary",
+          "content": "Screens · Home and Draft (light, dark)",
+          "fontFamily": "$font/ui",
+          "fontSize": 96,
+          "fontWeight": "$weight/semibold"
+        },
+        {
+          "type": "text",
+          "id": "QlTmC",
+          "x": 0,
+          "y": 37177,
+          "name": "Row label",
+          "fill": "$text/secondary",
+          "content": "Screens · Design and extra states (light, dark)",
+          "fontFamily": "$font/ui",
+          "fontSize": 96,
+          "fontWeight": "$weight/semibold"
+        },
+        {
+          "type": "text",
+          "id": "n6WXkm",
+          "x": 0,
+          "y": 44468,
+          "name": "Row label",
+          "fill": "$text/secondary",
+          "content": "Screens · Motion (light, dark)",
+          "fontFamily": "$font/ui",
+          "fontSize": 96,
+          "fontWeight": "$weight/semibold"
+        },
+        {
+          "type": "text",
+          "id": "jcn22",
+          "x": 0,
+          "y": 50272,
+          "name": "Row label",
+          "fill": "$text/secondary",
+          "content": "Archive · not part of the kit",
+          "fontFamily": "$font/ui",
+          "fontSize": 96,
+          "fontWeight": "$weight/semibold"
         }
       ]
     }

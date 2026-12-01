@@ -19,7 +19,9 @@ on one infinite canvas, written in Rust.
 - Visual direction: Pencil file `kiroween thing.pen` (the interface kit, light and dark). Foundations `kyKL4`, icons
   `VxxJu`, base components `EtTVv`, Draft components `hqWmw`, Design components `KELfE`, bars and panels `WEDZ9`,
   screens Inicio `brMHZ`/`ftQbq`, Draft `zZiQ3`/`XDzPi`, Design `b3W41`/`VWmoM`, extra states `B0kVK`/`F0fk3`
-  (light/dark). Motion: components `kXscc`, bars and panels `MbAyr`, screens `smUKp`/`lABwq` (M-01 to M-09); its
+  (light/dark). The page is laid out in labelled rows, top to bottom: kit (cover, foundations, icons), components
+  (base, Draft, Design, bars), components (Motion, menus and bars), screens Home + Draft, screens Design + extra
+  states, screens Motion, archive. New frames go in the row of their kind. Motion: components `kXscc`, bars and panels `MbAyr`, screens `smUKp`/`lABwq` (M-01 to M-09); its
   layout is the owner's (After Effects timeline, DaVinci-style page/frame browser, output section at the top of the
   properties panel). Context menus and floating bars: `eGS4e` (rules in `docs/design/menus-and-bars.md`; screens
   X-01 to X-09; built after Figma/FigJam, always dark). Every string in the kit is English. PNG exports: `docs/design/interfaz/` (`pantallas/<area>/<frame id>.png`, `componentes/`). The old v3
@@ -126,6 +128,13 @@ cargo clippy --workspace --all-targets
 ```
 
 ## 3. Owner feedback log (newest first)
+
+- **2026-11-30 (settings, account, collaboration; icons; order)**
+  - Still missing: the settings menu, the account and the collaboration panel. Design every icon, component and
+    screen for all their options, after Figma or Pencil.
+  - Some icons repeat across the kit: the pen shows up twice in Draft, and "add text / heading" is an H; it must be
+    the classic T.
+  - Work in parts; the owner approves each part before the next. First, organize the frames on the Pencil page.
 
 - **2026-11-30 (menus and bars must look like Figma)**
   - "The one you made is wrong, it must look like Figma." Every button, every state and every working screen,
