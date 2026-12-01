@@ -252,8 +252,8 @@ def main():
 
         # The agent's turn: a see-through screen (no fill behind the content), then both web formats.
         session.call("design_apply", {"board": board, "ops": [
-            {"op": "update", "node": "Customers", "fill": "none"},
-            {"op": "update", "node": "Customers/Main", "fill": "none"}]})
+            {"op": "update", "node": "@screen", "fill": "none"},
+            {"op": "update", "node": "@main", "fill": "none"}]})
         exported = session.call("composition_export", {"board": board, "formats": ["webm", "lottie"],
                                                        "save_to": str(OUT)})
         session.call("history_checkpoint", {})
