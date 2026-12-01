@@ -177,7 +177,8 @@ pub enum NoteTopic {
 impl CompatibilityNote {
     /// A note about `items` (the first [`MAX_NOTE_ITEMS`] are listed).
     pub fn about(topic: NoteTopic, note: String, items: &[Id]) -> Self {
-        CompatibilityNote { topic, note, count: items.len(), items: items.iter().take(MAX_NOTE_ITEMS).copied().collect() }
+        let listed = items.iter().take(MAX_NOTE_ITEMS).copied().collect();
+        CompatibilityNote { topic, note, count: items.len(), items: listed }
     }
 
     /// A note about the whole file.
@@ -188,7 +189,11 @@ impl CompatibilityNote {
 
 /// What a render of `composition` in `format` won't carry, in the order the output section lists it. Empty when
 /// the file shows what Motion shows.
-pub fn compatibility(doc: &crate::model::Document, composition: &Composition, format: ExportFormat) -> Vec<CompatibilityNote> {
+pub fn compatibility(
+    doc: &crate::model::Document,
+    composition: &Composition,
+    format: ExportFormat,
+) -> Vec<CompatibilityNote> {
     let mut notes = Vec::new();
     if !format.has_alpha() && composition.background.is_none() && has_transparency(doc, composition) {
         let note = format!(

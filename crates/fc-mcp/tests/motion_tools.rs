@@ -187,7 +187,8 @@ fn composition_export_writes_a_transparent_webm_and_a_lottie_file_with_their_not
     assert!(webm.ends_with("renders/Screen.webm") && webm.metadata().unwrap().len() > 0);
     assert_eq!(files[0]["notes"][0]["topic"], "safari_transparency", "{exported}");
     let lottie: Value = serde_json::from_slice(&std::fs::read(files[1]["path"].as_str().unwrap()).unwrap()).unwrap();
-    assert_eq!((lottie["fr"].as_f64(), lottie["op"].as_f64(), lottie["w"].as_u64()), (Some(10.0), Some(5.0), Some(400)));
+    let basics = (lottie["fr"].as_f64(), lottie["op"].as_f64(), lottie["w"].as_u64());
+    assert_eq!(basics, (Some(10.0), Some(5.0), Some(400)));
     assert!(lottie["layers"].as_array().unwrap().len() >= 4, "{lottie}");
     assert_eq!(files[1]["frames"], 5);
     let mp4 = session.ok("composition_export", json!({ "board": board, "formats": ["mp4"] }));

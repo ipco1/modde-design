@@ -112,7 +112,9 @@ fn compatibility_notes(app: &mut FrankApp, ui: &mut Ui, composition: &Compositio
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             crate::icons::icon(ui, Icon::Info, NOTE_ICON_SIZE, theme::text_secondary());
-            let text = egui::RichText::new(&note.note).font(theme::regular(theme::UI_XS)).color(theme::text_secondary());
+            let text = egui::RichText::new(&note.note)
+                .font(theme::regular(theme::UI_XS))
+                .color(theme::text_secondary());
             ui.add(egui::Label::new(text).wrap());
         });
     }

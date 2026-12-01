@@ -1,8 +1,8 @@
-//! Motion's output tools: render a composition to MP4, GIF, WebM, Lottie or a PNG sequence (`composition_export`, Export in the
-//! output section), render what is in a board's render queue (`render_queue_render`, the queue tab's Render), and
-//! put a frame's playing preview on its Draft board (`frame_send_to_draft`, right-click a frame or a composition →
-//! Send to Draft). Adding to and removing from the queue are `motion_apply` operations (`render_queue_add`,
-//! `render_queue_remove`, in `motion.rs`).
+//! Motion's output tools: render a composition to MP4, GIF, WebM, Lottie or a PNG sequence (`composition_export`,
+//! Export in the output section), render what is in a board's render queue (`render_queue_render`, the queue tab's
+//! Render), and put a frame's playing preview on its Draft board (`frame_send_to_draft`, right-click a frame or a
+//! composition → Send to Draft). Adding to and removing from the queue are `motion_apply` operations
+//! (`render_queue_add`, `render_queue_remove`, in `motion.rs`).
 //!
 //! Renders run in this process with `fc_render::video` (the same code the app's render queue runs), live or offline,
 //! on the board as it is when the call starts; they write files and change nothing on the board.

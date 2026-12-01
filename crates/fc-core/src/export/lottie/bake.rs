@@ -104,7 +104,8 @@ impl Samples {
         (start + 1..end).all(|index| {
             let progress = (index - start) as f64 / span;
             let value = &self.values[index];
-            let is_on_line = |(number, (a, b)): (&f64, (&f64, &f64))| (number - (a + (b - a) * progress)).abs() <= tolerance;
+            let is_on_line =
+                |(number, (a, b)): (&f64, (&f64, &f64))| (number - (a + (b - a) * progress)).abs() <= tolerance;
             value.len() == from.len() && value.iter().zip(from.iter().zip(to)).all(is_on_line)
         })
     }
@@ -229,10 +230,10 @@ mod tests {
         };
         for pair in k.windows(2) {
             let (start, end) = (pair[0].t as usize, pair[1].t as usize);
-            for frame in start..=end {
+            for (frame, value) in values.iter().enumerate().take(end + 1).skip(start) {
                 let progress = (frame - start) as f64 / (end - start) as f64;
                 let on_line = number(&pair[0]) + (number(&pair[1]) - number(&pair[0])) * progress;
-                assert!((values[frame] - on_line).abs() <= tolerance, "frame {frame} drifts");
+                assert!((value - on_line).abs() <= tolerance, "frame {frame} drifts");
             }
         }
         assert!(k.len() < 60, "still fewer keys than frames: {}", k.len());

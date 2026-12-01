@@ -18,7 +18,13 @@ pub const PICTURE_DENSITY: f32 = 2.0;
 
 /// Builds the Lottie file of the composition on `frame` and writes it to `path`. `assets` is the project's
 /// `assets/` folder (images the frame shows); `scale` multiplies the pictures' density.
-pub fn write(doc: &Document, frame: fc_core::Id, scale: f32, assets: &Path, path: &Path) -> Result<LottieExport, String> {
+pub fn write(
+    doc: &Document,
+    frame: fc_core::Id,
+    scale: f32,
+    assets: &Path,
+    path: &Path,
+) -> Result<LottieExport, String> {
     let asset_cache: RefCell<HashMap<String, Option<Vec<u8>>>> = RefCell::new(HashMap::new());
     let read_asset = |id: &str| -> Option<Vec<u8>> {
         let mut cache = asset_cache.borrow_mut();
@@ -54,7 +60,10 @@ mod tests {
 
     #[test]
     fn a_picture_is_drawn_at_twice_its_size_and_a_huge_one_fits_the_pixel_budget() {
-        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="4" viewBox="-5 -2 10 4"><rect x="-5" y="-2" width="10" height="4"/></svg>"#;
+        let svg = concat!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="4" viewBox="-5 -2 10 4">"#,
+            r#"<rect x="-5" y="-2" width="10" height="4"/></svg>"#
+        );
         let png = draw_picture(&ItemPicture { svg: svg.into(), size: v2(10.0, 4.0) }, 2.0).unwrap();
         // The PNG header's width and height.
         assert_eq!((&png[16..20], &png[20..24]), (&[0, 0, 0, 20][..], &[0, 0, 0, 8][..]));

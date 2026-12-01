@@ -101,7 +101,8 @@ fn the_file_has_the_lottie_basics_and_no_background_layer_when_the_composition_i
     let file = json_of(&export);
     assert_eq!((file["v"].as_str(), file["fr"].as_f64(), file["ip"].as_f64()), (Some("5.7.0"), Some(10.0), Some(0.0)));
     assert_eq!((file["op"].as_f64(), file["w"].as_u64(), file["h"].as_u64()), (Some(10.0), Some(400), Some(300)));
-    let names: Vec<&str> = file["layers"].as_array().unwrap().iter().map(|layer| layer["nm"].as_str().unwrap()).collect();
+    let names: Vec<&str> =
+        file["layers"].as_array().unwrap().iter().map(|layer| layer["nm"].as_str().unwrap()).collect();
     assert!(!names.contains(&"Background"), "{names:?}");
     assert_eq!(names.last(), Some(&"Screen"), "the frame is the bottom layer: {names:?}");
 }
@@ -145,7 +146,8 @@ fn moves_on_a_straight_line_and_holds_keep_only_their_ends() {
             { "time_ms": 200, "value": -40, "easing": "linear" }, { "time_ms": 700, "value": 0 }] }]));
     let (export, _) = export_with_counter(&ws.board(board).unwrap().doc, names["screen"]);
     let layers = layers_by_name(&json_of(&export));
-    let times: Vec<f64> = layers["Bar"]["ks"]["p"]["k"].as_array().unwrap().iter().map(|key| key["t"].as_f64().unwrap()).collect();
+    let keys = layers["Bar"]["ks"]["p"]["k"].as_array().unwrap();
+    let times: Vec<f64> = keys.iter().map(|key| key["t"].as_f64().unwrap()).collect();
     assert_eq!(times, vec![0.0, 2.0, 7.0, 10.0]);
     assert_eq!(layers["Dot"]["ks"]["p"]["a"], 0, "a node that doesn't move is still");
 }
@@ -159,9 +161,14 @@ fn a_fading_frame_is_a_precomposition_so_its_content_fades_as_one() {
     let card = file["layers"].as_array().unwrap().iter().find(|layer| layer["nm"] == "Card").unwrap();
     assert_eq!(card["ty"], 0, "the card's layer in the file is a precomposition");
     assert_eq!(card["ks"]["o"]["a"], 1, "and it carries the fade");
-    let inside = &file["assets"].as_array().unwrap().iter().find(|asset| asset["id"] == card["refId"]).unwrap()["layers"];
-    let inside: BTreeMap<String, Value> =
-        inside.as_array().unwrap().iter().map(|layer| (layer["nm"].as_str().unwrap().to_owned(), layer.clone())).collect();
+    let assets = file["assets"].as_array().unwrap();
+    let inside = &assets.iter().find(|asset| asset["id"] == card["refId"]).unwrap()["layers"];
+    let inside: BTreeMap<String, Value> = inside
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|layer| (layer["nm"].as_str().unwrap().to_owned(), layer.clone()))
+        .collect();
     assert_eq!(inside["Dot"]["ks"]["o"]["k"], 100.0, "what is inside doesn't fade on its own");
     assert_eq!(inside["Card"]["ty"], 4, "the card's own box is drawn inside");
 }
@@ -191,7 +198,8 @@ fn a_text_is_a_picture_drawn_once_and_shapes_stay_vectors() {
     let layers = layers_by_name(&file);
     assert_eq!((drawn, export.picture_count), (1, 1));
     assert_eq!(layers["Label"]["ty"], 2);
-    let image = file["assets"].as_array().unwrap().iter().find(|asset| asset["id"] == layers["Label"]["refId"]).unwrap();
+    let assets = file["assets"].as_array().unwrap();
+    let image = assets.iter().find(|asset| asset["id"] == layers["Label"]["refId"]).unwrap();
     assert!(image["p"].as_str().unwrap().starts_with("data:image/png;base64,"));
     assert_eq!(layers["Bar"]["shapes"][0]["it"][0]["ty"], "rc");
     assert_eq!(layers["Dot"]["shapes"][0]["it"][0]["ty"], "el");

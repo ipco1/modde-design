@@ -107,7 +107,8 @@ pub fn render(job: &Job, mut on_frame: impl FnMut(u32, u32) -> Flow) -> Result<V
     std::fs::create_dir_all(&job.folder).map_err(|error| format!("can't create {}: {error}", job.folder.display()))?;
     let area = frame.transform.aabb();
     let size = area.max - area.min;
-    let lottie = if job.formats.contains(&ExportFormat::Lottie) { Some(write_lottie(job, &composition, size)?) } else { None };
+    let wants_lottie = job.formats.contains(&ExportFormat::Lottie);
+    let lottie = if wants_lottie { Some(write_lottie(job, &composition, size)?) } else { None };
     let drawn_formats: Vec<ExportFormat> =
         job.formats.iter().copied().filter(|format| *format != ExportFormat::Lottie).collect();
     if drawn_formats.is_empty() {
@@ -245,7 +246,9 @@ impl Output {
                 Sink::Pngs
             }
             ExportFormat::Mp4 | ExportFormat::Gif | ExportFormat::WebM => start_ffmpeg(format, composition, &written)?,
-            ExportFormat::Lottie => return Err("a Lottie file is written by fc_render::lottie, not frame by frame".into()),
+            ExportFormat::Lottie => {
+                return Err("a Lottie file is written by fc_render::lottie, not frame by frame".into());
+            }
         };
         Ok(Output { written, sink, backdrop })
     }
@@ -259,7 +262,8 @@ impl Output {
             }
             Sink::Ffmpeg { stdin, .. } => {
                 let Some(stdin) = stdin.as_mut() else { return Err("ffmpeg stopped".into()) };
-                let frame = if self.written.format.has_alpha() { straight(pixmap) } else { flatten(pixmap, self.backdrop) };
+                let has_alpha = self.written.format.has_alpha();
+                let frame = if has_alpha { straight(pixmap) } else { flatten(pixmap, self.backdrop) };
                 stdin.write_all(&frame).map_err(|error| format!("ffmpeg stopped taking frames: {error}"))
             }
         }

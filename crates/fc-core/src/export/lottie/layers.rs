@@ -59,8 +59,9 @@ enum Entry {
 impl Context<'_, '_> {
     /// The file's layers (top first) and the precomposition assets they use.
     pub fn layers(&self) -> (Vec<Layer>, Vec<Asset>) {
-        let fades: Vec<bool> =
-            (0..self.tree.nodes.len()).map(|node| self.tree.nodes[node].has_children && self.poses.fades(node)).collect();
+        let fades: Vec<bool> = (0..self.tree.nodes.len())
+            .map(|node| self.tree.nodes[node].has_children && self.poses.fades(node))
+            .collect();
         let container = |node: Option<usize>| -> Option<usize> {
             let mut current = node;
             while let Some(index) = current {
@@ -119,7 +120,8 @@ impl Context<'_, '_> {
     /// The layer of a fading node's content: a precomposition at the file's own size and place.
     fn precomposition(&self, node: usize, index: u32, stop: Option<usize>) -> Layer {
         let item = self.tree.nodes[node].item;
-        let mut layer = self.layer(format::PRECOMPOSITION_LAYER, index, &item.name, still_transform(self.opacity(node, stop)));
+        let transform = still_transform(self.opacity(node, stop));
+        let mut layer = self.layer(format::PRECOMPOSITION_LAYER, index, &item.name, transform);
         layer.ref_id = Some(precomposition_id(item.id));
         layer.w = Some(self.width);
         layer.h = Some(self.height);
@@ -286,9 +288,11 @@ impl Context<'_, '_> {
                     r: radius.property(Shape::Number, PLACE_TOLERANCE),
                 }
             }
-            Outline::Ellipse => {
-                ShapeItem::Ellipse { nm: "Ellipse".into(), p: center, s: size().property(Shape::Numbers, PLACE_TOLERANCE) }
-            }
+            Outline::Ellipse => ShapeItem::Ellipse {
+                nm: "Ellipse".into(),
+                p: center,
+                s: size().property(Shape::Numbers, PLACE_TOLERANCE),
+            },
             Outline::Polygon | Outline::Path { .. } => {
                 let path = |pose: &Pose| node_outline(item, outline, pose);
                 let first = path(&self.poses.frames[0][node]);
