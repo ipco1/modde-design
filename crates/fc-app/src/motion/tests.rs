@@ -518,6 +518,18 @@ fn the_output_section_lists_what_lottie_cant_carry_and_export_writes_lottie_and_
     let lottie: serde_json::Value =
         serde_json::from_slice(&std::fs::read(harness.app.root.join("renders/Card.json")).unwrap()).unwrap();
     assert_eq!((lottie["w"].as_u64(), lottie["op"].as_f64()), (Some(400), Some(5.0)));
+    let done_notes: Vec<NoteTopic> = harness
+        .app
+        .motion_ui
+        .queue
+        .statuses
+        .values()
+        .flat_map(|status| match status {
+            super::render::ItemStatus::Done { notes, .. } => notes.iter().map(|note| note.topic).collect(),
+            _ => Vec::new(),
+        })
+        .collect();
+    assert_eq!(done_notes, vec![NoteTopic::TextAsPicture], "the queue row keeps what the export said");
 
     edit::update_composition(&mut harness.app, fc_core::motion::apply::CompositionUpdate {
         format: Some(ExportFormat::WebM),
