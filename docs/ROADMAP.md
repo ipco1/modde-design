@@ -82,6 +82,22 @@ Sketch, right-to-left text.
 | DP2 | Rebuild DA1 by hand from its PNG (a Figma user) | ≤ 45 min · friction log | not run |
 | DP3 | A heavy space: 500 nodes, pan, zoom, drag, select all | ≤ 16 ms a frame in a release build, no hitch | partly: 1 ms hover, 6 ms drag with 500 nodes (debug bench); never by hand |
 
+### Motion · agents (MCP)
+
+Spec: `docs/motion-funciones.md` (MO1–MO28, local only; P0 cut in its Appendix B). Missing features: `docs/last-feats.md`.
+
+| Id | Job | Targets | Status | Needs |
+|:--|:--|:--|:--|:--|
+| MOA1 | Animate DA1's sidebar and cards in: a composition on the frame, staggered fade and slide in, ease out, 2 s at 30 fps; look at three instants | ≤ 8 calls · `composition_frame_render` at 0, 1 and 2 s looked at · one undo step | not run | compositions, layer timing, keys, easing presets, frame render |
+| MOA2 | Export it: MP4 and GIF of the composition, and send it to Draft as a playing card | ≤ 3 calls · files play · the Draft card loops | not run | output settings, render queue (ffmpeg), send to Draft |
+| MOA3 | Edit someone else's animation by name: slow the cards down, change the easing, add a hold at the end | ≤ 5 calls · `timeline_read` before and after | not run | `timeline_read`, `keys_move`, `keys_interpolation_set` |
+
+### Motion · people (app)
+
+| Id | Job | Targets | Status |
+|:--|:--|:--|:--|
+| MOP1 | **First 15 minutes in Motion**: open a Design frame in Motion, add keyframes with the diamond and auto-key, drag bars in time, change an easing, play, export a GIF, send it to Draft | no blocker · ≤ 3 "how do I…?" · After Effects keys work · friction log | not run |
+
 ### Mood board · agents (MCP)
 
 | Id | Job | Targets | Status | Needs |
@@ -108,6 +124,9 @@ Sketch, right-to-left text.
 | SU1 | The video: MA1, DA1 and a minute of DP1, under 3 minutes | recorded, public, no copyrighted music | not run |
 
 ## Order until the deadline (lead's proposal)
+
+Updated 2026-12-01: Motion is a launch mode (owner, 2026-11-30). MOA1, MOA2 and MOP1 join the order after MA1.
+
 
 1. **DP1 and MP1 by hand** (owner or Sebastian, 15 minutes each): their friction logs decide the next fixes.
 2. **MA1 for real** from Kiro, written up as a study; then fix until it passes. It is the demo.
