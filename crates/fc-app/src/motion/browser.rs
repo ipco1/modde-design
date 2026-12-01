@@ -89,11 +89,17 @@ fn pages(app: &mut FrankApp, ui: &mut Ui) {
     }
 }
 
+/// A composition's thumbnail being dragged from the browser, to nest it where it is dropped on the timeline.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NestDrag(pub Id);
+
 /// What a click in the frames column asks for.
 enum FrameAction {
     Open(Id),
     SendToDraft(Id),
     OpenInDesign(Id),
+    /// Nest the frame's composition into the open one, at the playhead.
+    Nest(Id),
     DeleteAnimation(Id),
 }
 
@@ -125,6 +131,10 @@ fn frames(app: &mut FrankApp, ui: &mut Ui) {
             app.sel.set(frame);
             app.canvas.view.fit_selection_requested = true;
         }
+        Some(FrameAction::Nest(frame)) => {
+            let start_ms = app.motion_ui.playhead_ms;
+            super::edit::nest_composition(app, frame, start_ms);
+        }
         Some(FrameAction::DeleteAnimation(frame)) => {
             let delete = CompositionDelete { composition: fc_core::design_tree::NodeRef::Id(frame) };
             super::edit::run(app, vec![MotionOp::CompositionDelete(delete)]);
@@ -139,10 +149,18 @@ fn frame_tile(app: &mut FrankApp, ui: &mut Ui, frame: Id) -> Option<FrameAction>
     let name = item.name.clone();
     let aspect = if size.x > 0.0 { size.y / size.x } else { 0.75 };
     let thumb_height = (THUMB_WIDTH * aspect).clamp(40.0, 2.0 * THUMB_WIDTH);
-    let (rect, response) = ui.allocate_exact_size(vec2(THUMB_WIDTH, thumb_height + CAPTION_HEIGHT), Sense::click());
+    let tile_size = vec2(THUMB_WIDTH, thumb_height + CAPTION_HEIGHT);
+    let (rect, response) = ui.allocate_exact_size(tile_size, Sense::click_and_drag());
     let thumb = Rect::from_min_size(rect.min, vec2(THUMB_WIDTH, thumb_height));
     let composition = app.doc.timeline.composition(frame).cloned();
     let is_open = app.motion_ui.active == Some(frame);
+    // Another composition can go into the open one (MO3.6): by dragging it onto the timeline or from the menu.
+    let open_composition = app.motion_ui.active.and_then(|active| app.doc.timeline.composition(active));
+    let open_name = open_composition.map(|open| open.name.clone());
+    let can_nest = composition.is_some() && !is_open && open_name.is_some();
+    if can_nest {
+        response.dnd_set_drag_payload(NestDrag(frame));
+    }
     let ctx = ui.ctx().clone();
     let request = PreviewRequest {
         key: PreviewKey { board: app.current, frame },
@@ -197,6 +215,13 @@ fn frame_tile(app: &mut FrankApp, ui: &mut Ui, frame: Id) -> Option<FrameAction>
         if widgets::menu_row(ui, MenuRowKind::Default, None, "Open in Design", "").clicked() {
             action = Some(FrameAction::OpenInDesign(frame));
             ui.close();
+        }
+        if let Some(open_name) = open_name.as_deref().filter(|_| can_nest) {
+            let label = format!("Nest in {open_name}");
+            if widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::FilmSlate), &label, "").clicked() {
+                action = Some(FrameAction::Nest(frame));
+                ui.close();
+            }
         }
         widgets::menu_separator(ui);
         if composition.is_some() {

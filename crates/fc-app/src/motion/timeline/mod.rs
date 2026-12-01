@@ -16,7 +16,7 @@ use crate::theme;
 use crate::widgets::{self, IconButtonSize};
 use eframe::egui::{self, Align2, Rect, Sense, Ui, Vec2, pos2, vec2};
 use fc_core::Id;
-use fc_core::motion::composition::Property;
+use fc_core::motion::composition::{Composition, Property};
 use std::collections::{HashMap, HashSet};
 
 const TABS_HEIGHT: f32 = 32.0;
@@ -192,8 +192,31 @@ fn timeline_body(app: &mut FrankApp, ui: &mut Ui) {
     } else {
         rows::rows(app, ui, middle, &composition, rows::Part::Both);
     }
+    accept_nest_drop(app, ui, middle, &composition);
     rows::playhead(app, ui, &composition, Rect::from_min_max(pos2(area_left, header.top()), pos2(rect.right(), footer.top())));
     footer_bar(app, ui, footer, composition.duration_ms);
+}
+
+/// A composition dragged from the browser and released over the layers nests into this one, its bar starting at
+/// the frame under the pointer (MO3.6; over the layer list, at the playhead).
+pub fn accept_nest_drop(app: &mut FrankApp, ui: &Ui, rows_rect: Rect, composition: &Composition) {
+    let ctx = ui.ctx();
+    let Some(pointer) = ctx.pointer_hover_pos().filter(|pointer| rows_rect.contains(*pointer)) else { return };
+    let is_dragging = egui::DragAndDrop::has_payload_of_type::<super::browser::NestDrag>(ctx);
+    if is_dragging {
+        ui.painter().rect_stroke(rows_rect, 0.0, egui::Stroke::new(2.0, theme::accent()), egui::StrokeKind::Inside);
+    }
+    if !ctx.input(|input| input.pointer.any_released()) {
+        return;
+    }
+    let Some(dragged) = egui::DragAndDrop::take_payload::<super::browser::NestDrag>(ctx) else { return };
+    let timeline = &app.motion_ui.timeline;
+    let start_ms = if pointer.x >= timeline.area.0.left() {
+        composition.snap(timeline.time_at(pointer.x))
+    } else {
+        app.motion_ui.playhead_ms
+    };
+    super::edit::nest_composition(app, dragged.0, start_ms);
 }
 
 /// Shift+;: the whole composition fits the time area.

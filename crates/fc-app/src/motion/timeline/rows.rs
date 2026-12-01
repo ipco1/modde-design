@@ -293,6 +293,8 @@ enum RowEvent {
     BeginKeyDrag { grab: KeyRef, wants_scale: bool },
     BeginBarDrag { node: Id, part: BarPart },
     RemoveAnimation(Id),
+    /// Open the composition a nested layer plays (its main's), in a tab.
+    OpenComposition(Id),
     Stagger,
     /// A right-click on a key: the easing menu at `at` for `keys` (pen X-07).
     EasingMenu { keys: Vec<KeyRef>, at: egui::Pos2 },
@@ -391,11 +393,25 @@ fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, node: Id, depth: usize, n
         let is_adding = ui.input(|input| input.modifiers.shift || input.modifiers.command);
         events.push(RowEvent::SelectLayer { node, is_adding });
     }
+    // A nested composition (an instance that plays its main's) opens with a double-click, as a precomp in After
+    // Effects; other layers open their rows.
+    let nested = super::super::composition(app)
+        .and_then(|composition| super::super::component::inherited(&app.doc, composition, node))
+        .map(|inherited| inherited.main);
     if name_response.double_clicked() {
-        events.push(RowEvent::ToggleOpen(node));
+        events.push(nested.map_or(RowEvent::ToggleOpen(node), RowEvent::OpenComposition));
     }
     name_response.context_menu(|ui| {
         ui.spacing_mut().item_spacing = Vec2::ZERO;
+        let open_row = |ui: &mut Ui| {
+            crate::widgets::menu_row(ui, crate::widgets::MenuRowKind::Default, None, "Open composition", "")
+        };
+        if let Some(main) = nested
+            && open_row(ui).clicked()
+        {
+            events.push(RowEvent::OpenComposition(main));
+            ui.close();
+        }
         if crate::widgets::menu_row(ui, crate::widgets::MenuRowKind::Default, None, "Stagger selected layers", "").clicked() {
             events.push(RowEvent::Stagger);
             ui.close();
@@ -784,6 +800,7 @@ fn apply(app: &mut FrankApp, ui: &Ui, composition: &Composition, event: RowEvent
             let nodes = if nodes.is_empty() { vec![node] } else { nodes };
             app.motion_ui.timeline.drag = Some(TimeDrag::Bar { nodes, part, delta_ms: 0.0 });
         }
+        RowEvent::OpenComposition(main) => super::super::open_composition(app, main),
         RowEvent::RemoveAnimation(node) => {
             use fc_core::motion::apply::{KeyPick, KeysRemove};
             let pick = KeyPick {

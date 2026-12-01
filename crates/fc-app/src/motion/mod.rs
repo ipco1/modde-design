@@ -34,6 +34,8 @@ mod tests;
 mod component_tests;
 #[cfg(test)]
 mod path_tests;
+#[cfg(test)]
+mod nest_tests;
 
 use crate::app::FrankApp;
 use crate::{theme, topbar, widgets};

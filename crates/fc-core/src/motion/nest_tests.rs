@@ -113,18 +113,16 @@ fn timeline_read_shows_each_nested_scene_with_its_bar() {
     let (mut ws, board) = scenes();
     motion(&mut ws, board, film()).unwrap();
     let doc = doc(&ws, board);
-    let read = TimelineRead { board, composition: Some(crate::design_tree::NodeRef::Key("Film".into())), ..Default::default() };
+    let film = Some(crate::design_tree::NodeRef::Key("Film".into()));
+    let read = TimelineRead { board, composition: film, ..Default::default() };
     let view = read::timeline(doc, &read).unwrap();
-    let spans: Vec<(String, f32, f32, Option<f32>, Option<f32>)> = view.compositions[0]
-        .instances
-        .iter()
-        .map(|play| (play.name.clone(), play.start_ms, play.end_ms, play.in_ms, play.out_ms))
-        .collect();
-    assert_eq!(spans, vec![
-        ("Intro".to_owned(), 0.0, 1000.0, Some(0.0), Some(1000.0)),
-        ("Screen".to_owned(), 1000.0, 3000.0, Some(1000.0), Some(3000.0)),
-        ("Outro".to_owned(), 3000.0, 4000.0, Some(3000.0), Some(4000.0)),
-    ]);
+    let instances = &view.compositions[0].instances;
+    let names: Vec<&str> = instances.iter().map(|play| play.name.as_str()).collect();
+    assert_eq!(names, ["Intro", "Screen", "Outro"]);
+    let plays: Vec<[f32; 2]> = instances.iter().map(|play| [play.start_ms, play.end_ms]).collect();
+    assert_eq!(plays, [[0.0, 1000.0], [1000.0, 3000.0], [3000.0, 4000.0]]);
+    let bars: Vec<[Option<f32>; 2]> = instances.iter().map(|play| [play.in_ms, play.out_ms]).collect();
+    assert_eq!(bars, [[Some(0.0), Some(1000.0)], [Some(1000.0), Some(3000.0)], [Some(3000.0), Some(4000.0)]]);
 }
 
 #[test]

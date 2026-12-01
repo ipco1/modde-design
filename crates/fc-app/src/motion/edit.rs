@@ -15,7 +15,7 @@ use fc_core::design_tree::spec::ColorValue;
 use fc_core::motion::apply::{
     AnimationStyleApply, CompositionCreate, CompositionUpdate, KeyInput, KeyPick, KeysInterpolationSet, KeysMove,
     KeysPaste, KeysRemove, KeysScale, KeysSet, LayerTimingUpdate, LayersStagger, MAX_SCALE_FACTOR, RenderQueueAdd,
-    MotionPathSet, PathPointInput, ScaleAnchor, StyleList, ValueInput,
+    MotionPathSet, PathPointInput, ScaleAnchor, StyleList, ValueInput, CompositionNest,
 };
 use fc_core::motion::composition::{Composition, KeyValue, Property, SAME_INSTANT_MS};
 use fc_core::motion::easing::{Easing, EasingPreset, Interpolation};
@@ -595,6 +595,27 @@ pub fn queue_add(app: &mut FrankApp) -> Option<u64> {
     }));
     let outcome = app.dispatch(command).ok()?;
     outcome.items.first().copied()
+}
+
+/// `composition_nest`: puts the composition on `frame` into the open one, its bar starting at `start_ms` (the
+/// browser's "Nest in …" menu at the playhead, or a drag from the browser dropped on the timeline, MO3.6). The new
+/// nested bar is selected. `false` if it was refused (a cycle, no open composition); the reason goes to the toast.
+pub fn nest_composition(app: &mut FrankApp, frame: Id, start_ms: f32) -> bool {
+    let Some(host) = app.motion_ui.active else { return false };
+    let nest = CompositionNest {
+        composition: Some(node(host)),
+        nested: vec![node(frame)],
+        start_ms: Some(start_ms.max(0.0)),
+    };
+    let command = Command::Motion(MotionCommand::Apply(MotionApply {
+        board: app.current,
+        ops: vec![MotionOp::CompositionNest(nest)],
+    }));
+    let Ok(outcome) = app.dispatch(command) else { return false };
+    if let Some(instance) = outcome.names.values().next() {
+        app.sel.set(*instance);
+    }
+    true
 }
 
 /// Send to Draft (MO28): a linked preview card of `frame` on the Draft board above the design space, created with
