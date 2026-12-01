@@ -39,49 +39,83 @@ impl Samples {
         self.values.iter().all(|value| is_close(value, first, tolerance))
     }
 
-    /// The property: still when no frame differs from the first by more than `tolerance`, else the frames that
-    /// don't sit on a straight line between their neighbours (and both sides of every jump).
+    /// The property: still when no frame differs from the first by more than `tolerance`, else the fewest keys
+    /// whose straight lines pass within `tolerance` of every frame (and both sides of every jump).
     pub fn property(&self, shape: Shape, tolerance: f64) -> Property {
         let Some(first) = self.values.first() else { return Property::number(0.0) };
         if self.is_still(tolerance) {
             return Property::still(value_of(first, shape));
         }
         let last = self.values.len() - 1;
-        let mut keys = Vec::new();
-        for index in 0..=last {
-            let is_kept = index == 0
-                || index == last
-                || self.jumps_after[index]
-                || self.jumps_after[index - 1]
-                || !is_between(&self.values[index - 1], &self.values[index], &self.values[index + 1], tolerance);
-            if !is_kept {
-                continue;
-            }
-            let is_last = index == last;
-            let holds = self.jumps_after[index] && !is_last;
-            let moves_on = !is_last && !holds;
-            keys.push(Keyframe {
-                t: index as f32,
-                s: key_value_of(&self.values[index], shape),
-                o: if moves_on { Some(format::LEAVE_LINEAR) } else { None },
-                i: if moves_on { Some(format::ARRIVE_LINEAR) } else { None },
-                h: if holds { Some(1) } else { None },
-            });
-        }
+        let keys = self
+            .kept_frames(tolerance)
+            .into_iter()
+            .map(|index| {
+                let is_last = index == last;
+                let holds = self.jumps_after[index] && !is_last;
+                let moves_on = !is_last && !holds;
+                Keyframe {
+                    t: index as f32,
+                    s: key_value_of(&self.values[index], shape),
+                    o: if moves_on { Some(format::LEAVE_LINEAR) } else { None },
+                    i: if moves_on { Some(format::ARRIVE_LINEAR) } else { None },
+                    h: if holds { Some(1) } else { None },
+                }
+            })
+            .collect();
         Property::Animated { a: 1, k: keys }
     }
+
+    /// The frames that become keys: from each kept frame, the line runs to the farthest frame such that every
+    /// frame in between is within `tolerance` of it, at most [`MAX_SEGMENT_FRAMES`] on. Every frame is checked
+    /// against the line, not only its neighbours, so a slow curve can't drift away from the keys bit by bit.
+    fn kept_frames(&self, tolerance: f64) -> Vec<usize> {
+        let last = self.values.len() - 1;
+        let mut kept = vec![0];
+        let mut start = 0;
+        while start < last {
+            if self.jumps_after[start] {
+                start += 1;
+                kept.push(start);
+                continue;
+            }
+            let mut end = start + 1;
+            while end < last
+                && end - start < MAX_SEGMENT_FRAMES
+                && !self.jumps_after[end]
+                && self.is_line(start, end + 1, tolerance)
+            {
+                end += 1;
+            }
+            kept.push(end);
+            start = end;
+        }
+        kept
+    }
+
+    /// Whether every frame strictly between `start` and `end` sits within `tolerance` of the straight line
+    /// between them.
+    fn is_line(&self, start: usize, end: usize, tolerance: f64) -> bool {
+        let (from, to) = (&self.values[start], &self.values[end]);
+        if from.len() != to.len() {
+            return false;
+        }
+        let span = (end - start) as f64;
+        (start + 1..end).all(|index| {
+            let progress = (index - start) as f64 / span;
+            let value = &self.values[index];
+            let is_on_line = |(number, (a, b)): (&f64, (&f64, &f64))| (number - (a + (b - a) * progress)).abs() <= tolerance;
+            value.len() == from.len() && value.iter().zip(from.iter().zip(to)).all(is_on_line)
+        })
+    }
 }
+
+/// Longest straight stretch between two keys (frames): it bounds the line check, which looks at every frame of
+/// the stretch, to a few hundred steps per frame of the file.
+const MAX_SEGMENT_FRAMES: usize = 240;
 
 fn is_close(a: &[f64], b: &[f64], tolerance: f64) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x - y).abs() <= tolerance)
-}
-
-/// Whether `middle` is on the straight line from `before` to `after` (frames are evenly spaced).
-fn is_between(before: &[f64], middle: &[f64], after: &[f64], tolerance: f64) -> bool {
-    if before.len() != middle.len() || after.len() != middle.len() {
-        return false;
-    }
-    before.iter().zip(middle).zip(after).all(|((a, m), b)| (m - (a + b) * 0.5).abs() <= tolerance)
 }
 
 fn value_of(numbers: &[f64], shape: Shape) -> Value {
@@ -180,6 +214,28 @@ mod tests {
         let Property::Animated { k, .. } = samples.property(Shape::Number, 0.001) else { panic!("animated") };
         let held: Vec<(f32, Option<u8>)> = k.iter().map(|key| (key.t, key.h)).collect();
         assert_eq!(held, vec![(0.0, None), (1.0, Some(1)), (2.0, None), (3.0, None)]);
+    }
+
+    #[test]
+    fn a_slow_curve_keeps_enough_keys_that_no_frame_drifts_off_the_lines() {
+        // Each frame sits within the tolerance of its neighbours' midpoint, but the curve as a whole doesn't.
+        let values: Vec<f64> = (0..100).map(|frame| 0.000_4 * f64::from(frame * frame)).collect();
+        let tolerance = 0.001;
+        let property = samples(&values).property(Shape::Number, tolerance);
+        let Property::Animated { k, .. } = &property else { panic!("animated") };
+        let number = |key: &Keyframe| match &key.s {
+            Value::Numbers(numbers) => numbers[0],
+            other => panic!("{other:?}"),
+        };
+        for pair in k.windows(2) {
+            let (start, end) = (pair[0].t as usize, pair[1].t as usize);
+            for frame in start..=end {
+                let progress = (frame - start) as f64 / (end - start) as f64;
+                let on_line = number(&pair[0]) + (number(&pair[1]) - number(&pair[0])) * progress;
+                assert!((values[frame] - on_line).abs() <= tolerance, "frame {frame} drifts");
+            }
+        }
+        assert!(k.len() < 60, "still fewer keys than frames: {}", k.len());
     }
 
     #[test]
