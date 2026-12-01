@@ -110,6 +110,7 @@ The turn the script plays:
 
 | Date | Commit | Result | Numbers | Notes |
 |:--|:--|:--|:--|:--|
+| 2026-12-01 | `2d2e4df` (branch `feat/motion-moa5-6`) | passed | the same numbers as `e7f0548`, re-run with MOA6's nesting in | — |
 | 2026-12-01 | `e7f0548` (branch `feat/motion-moa5-6`) | passed | turn 3 calls (`motion_apply`, `composition_frame_render`, `history_checkpoint`); setup 4; 0 `x`/`y` fields; 12 frames; card centre (design px, design at 399, 249): 50 ms (111, 394), 100 ms (131, 290), 150 ms (213, 249), 200 ms (327, 247), 300 ms (482, 249), 400 ms (491, 249), 500 ms (441, 249), 600 ms (399, 249), 700 ms (386, 249), 900 and 1200 ms (399, 249) = the design; off the straight line 44 / 118 / 105 / 42 / 47 / 52 px at 50–400 ms; past its place at 300–500 ms, back left of it at 700 ms | renders `target/scenarios/MOA5/ticket-{0..1200}ms.png` (400 × 250) and `ticket-trail.png` looked at: the card rises out of the lower left (50–100 ms, fading in), turns right along the arc at its row (150–200 ms), passes its place to the right (300–400 ms), swings back (500–700 ms) and sits exactly in the middle at 900 ms. The first run of the WIP sampled 100 ms apart and the trail showed only one frame of the rise, so the arc was hard to see; the script now samples 50 ms apart at the start |
 
 ## Friction log
