@@ -45,8 +45,14 @@ impl Run<'_> {
         if let Some(name) = &update.name {
             composition.name = check_name(name)?;
         }
-        if let Some(duration_ms) = update.duration_ms {
-            composition.duration_ms = check_duration(duration_ms)?;
+        match (update.duration_ms, update.extend_ms) {
+            (Some(_), Some(_)) => return Err("give duration_ms or extend_ms, not both".into()),
+            (Some(duration_ms), None) => composition.duration_ms = check_duration(duration_ms)?,
+            (None, Some(extend_ms)) => {
+                let extend_ms = check_time(extend_ms, "extend_ms")?;
+                composition.duration_ms = check_duration(composition.duration_ms + extend_ms)?;
+            }
+            (None, None) => {}
         }
         if let Some(fps) = update.fps {
             composition.fps = check_fps(fps)?;

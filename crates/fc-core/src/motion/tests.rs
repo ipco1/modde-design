@@ -180,6 +180,62 @@ fn keys_move_shifts_keys_and_keys_remove_takes_the_animation_away() {
     assert!(nothing.unwrap_err().contains("no keys"));
 }
 
+/// Each layer's (start, end) in composition time.
+fn spans(ws: &Workspace, board: BoardId, frame: Id) -> Vec<(f32, f32)> {
+    let composition = doc(ws, board).timeline.composition(frame).unwrap();
+    composition.layers.iter().map(|layer| (layer.start_ms(), layer.end_ms(composition.duration_ms))).collect()
+}
+
+#[test]
+fn keys_scale_stretches_a_selection_around_its_first_key_by_default() {
+    let (mut ws, board, names) = screen();
+    motion(&mut ws, board, entrance()).unwrap();
+    motion(&mut ws, board, json!([{ "op": "keys_scale", "nodes": ["Summary/*"], "factor": 1.5 }])).unwrap();
+    let spans = spans(&ws, board, names["screen"]);
+    assert_eq!(spans, [(0.0, 500.0), (300.0, 1050.0), (450.0, 1200.0), (600.0, 1350.0)], "the sidebar stays");
+}
+
+#[test]
+fn keys_scale_each_layer_keeps_every_start_and_duration_ms_sets_the_span() {
+    let (mut ws, board, names) = screen();
+    motion(&mut ws, board, entrance()).unwrap();
+    let each = json!([{ "op": "keys_scale", "nodes": ["Summary/*"], "factor": 2, "anchor": "each_layer" }]);
+    motion(&mut ws, board, each).unwrap();
+    assert_eq!(spans(&ws, board, names["screen"])[1..], [(300.0, 1300.0), (400.0, 1400.0), (500.0, 1500.0)]);
+    let span = json!([{ "op": "keys_scale", "nodes": ["@sidebar"], "duration_ms": 250, "anchor": 100 }]);
+    motion(&mut ws, board, span).unwrap();
+    assert_eq!(spans(&ws, board, names["screen"])[0], (50.0, 300.0), "0 and 500 ms halved around 100 ms");
+}
+
+#[test]
+fn keys_scale_refuses_bad_factors_and_keys_at_one_instant() {
+    let (mut ws, board, _) = screen();
+    motion(&mut ws, board, entrance()).unwrap();
+    for factor in [json!(0), json!(-1), json!(1000)] {
+        let error = motion(&mut ws, board, json!([{ "op": "keys_scale", "nodes": ["@sidebar"], "factor": factor }]));
+        assert!(error.unwrap_err().contains("stretch"));
+    }
+    let both = json!([{ "op": "keys_scale", "nodes": ["@sidebar"], "factor": 2, "duration_ms": 100 }]);
+    assert!(motion(&mut ws, board, both).unwrap_err().contains("not both"));
+    let one_instant = json!([{ "op": "keys_scale", "nodes": ["@sidebar"], "start_ms": 0, "end_ms": 0,
+        "duration_ms": 100 }]);
+    assert!(motion(&mut ws, board, one_instant).unwrap_err().contains("one instant"));
+}
+
+#[test]
+fn composition_update_extend_ms_adds_a_hold_without_moving_keys() {
+    let (mut ws, board, names) = screen();
+    motion(&mut ws, board, entrance()).unwrap();
+    motion(&mut ws, board, json!([{ "op": "composition_update", "extend_ms": 500 }])).unwrap();
+    let composition = doc(&ws, board).timeline.composition(names["screen"]).unwrap();
+    assert_eq!(composition.duration_ms, 2_500.0);
+    assert_eq!(spans(&ws, board, names["screen"])[0], (0.0, 500.0));
+    let both = json!([{ "op": "composition_update", "extend_ms": 500, "duration_ms": 100 }]);
+    assert!(motion(&mut ws, board, both).unwrap_err().contains("not both"));
+    let too_short = json!([{ "op": "composition_update", "extend_ms": -2500 }]);
+    assert!(motion(&mut ws, board, too_short).is_err());
+}
+
 #[test]
 fn layers_stagger_and_sequence_shift_whole_layers() {
     let (mut ws, board, names) = screen();

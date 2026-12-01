@@ -2,8 +2,8 @@
 
 use super::layers::color;
 use super::{
-    AnimationStyleApply, CopiedTrack, KeyInput, KeyPick, KeysInterpolationSet, KeysMove, KeysPaste, KeysQuantize,
-    KeysRemove, KeysSet, Result, Run, ValueInput, check_time,
+    AnchorName, AnimationStyleApply, CopiedTrack, KeyInput, KeyPick, KeysInterpolationSet, KeysMove, KeysPaste,
+    KeysQuantize, KeysRemove, KeysScale, KeysSet, Result, Run, ScaleAnchor, ValueInput, check_time,
 };
 use crate::model::Id;
 use crate::motion::composition::{Key, KeyValue, MAX_KEYS_PER_TRACK, Property, PropertyTrack, TimeLayer};
@@ -126,7 +126,7 @@ impl Run<'_> {
 
     pub(super) fn keys_move(&mut self, moved: &KeysMove) -> Result<()> {
         let by_ms = check_time(moved.by_ms, "by_ms")?;
-        let count = self.each_track(&moved.pick, |track, picked| {
+        let count = self.each_track(&moved.pick, |_, track, picked| {
             let taken: Vec<Key> = take(track, picked);
             for key in taken {
                 let time_ms = check_time(key.time_ms + by_ms, "a moved key's time")?;
@@ -141,7 +141,7 @@ impl Run<'_> {
     }
 
     pub(super) fn keys_remove(&mut self, remove: &KeysRemove) -> Result<()> {
-        let count = self.each_track(&remove.pick, |track, picked| {
+        let count = self.each_track(&remove.pick, |_, track, picked| {
             take(track, picked);
             Ok(())
         })?;
@@ -162,7 +162,7 @@ impl Run<'_> {
             return Err("give `easing`, `ease_in` or `ease_out`".into());
         }
         let sides = set.easing.map(Easing::sides).transpose()?;
-        let count = self.each_track(&set.pick, |track, picked| {
+        let count = self.each_track(&set.pick, |_, track, picked| {
             for index in picked {
                 if let Some((out, into)) = sides {
                     track.keys[index].ease_out = out;
@@ -208,12 +208,70 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// Runs `edit` on every track `pick` names, with the indexes of its picked keys (ascending); returns how many
-    /// keys were picked.
+    pub(super) fn keys_scale(&mut self, scale: &KeysScale) -> Result<()> {
+        let stretch = match (scale.factor, scale.duration_ms) {
+            (Some(factor), None) => Stretch::Factor(check_factor(factor)?),
+            (None, Some(duration_ms)) => Stretch::Span(check_time(duration_ms, "duration_ms")?),
+            (Some(_), Some(_)) => return Err("give factor or duration_ms, not both".into()),
+            (None, None) => return Err("give factor (1.5 is 1.5× slower) or duration_ms".into()),
+        };
+        // First pass: where each node's picked keys start and end, in composition time.
+        let mut spans: Vec<(Id, f32, f32)> = Vec::new();
+        let count = self.each_track(&scale.pick, |layer, track, picked| {
+            for index in picked {
+                let time_ms = track.keys[index].time_ms + layer.offset_ms;
+                match spans.iter_mut().find(|(node, _, _)| *node == layer.node) {
+                    Some((_, first, last)) => {
+                        *first = first.min(time_ms);
+                        *last = last.max(time_ms);
+                    }
+                    None => spans.push((layer.node, time_ms, time_ms)),
+                }
+            }
+            Ok(())
+        })?;
+        if count == 0 {
+            return Err(no_keys(&scale.pick));
+        }
+        let overall_first = spans.iter().map(|(_, first, _)| *first).fold(f32::INFINITY, f32::min);
+        let overall_last = spans.iter().map(|(_, _, last)| *last).fold(f32::NEG_INFINITY, f32::max);
+        let anchors: Vec<(Id, f32, f32)> = match scale.anchor {
+            Some(ScaleAnchor::Named(AnchorName::EachLayer)) => spans
+                .iter()
+                .map(|(node, first, last)| Ok((*node, *first, stretch.factor(last - first)?)))
+                .collect::<Result<_>>()?,
+            Some(ScaleAnchor::At(anchor_ms)) => {
+                let anchor_ms = check_time(anchor_ms, "anchor")?;
+                let factor = stretch.factor(overall_last - overall_first)?;
+                spans.iter().map(|(node, _, _)| (*node, anchor_ms, factor)).collect()
+            }
+            Some(ScaleAnchor::Named(AnchorName::FirstKey)) | None => {
+                let factor = stretch.factor(overall_last - overall_first)?;
+                spans.iter().map(|(node, _, _)| (*node, overall_first, factor)).collect()
+            }
+        };
+        // Second pass: move every picked key away from its anchor.
+        self.each_track(&scale.pick, |layer, track, picked| {
+            let Some(&(_, anchor_ms, factor)) = anchors.iter().find(|(node, _, _)| *node == layer.node) else {
+                return Ok(());
+            };
+            for key in take(track, picked) {
+                let time_ms = key.time_ms + layer.offset_ms;
+                let scaled_ms = anchor_ms + (time_ms - anchor_ms) * factor;
+                let layer_time_ms = check_time(scaled_ms - layer.offset_ms, "a scaled key's time")?;
+                track.insert(Key { time_ms: layer_time_ms, ..key });
+            }
+            Ok(())
+        })?;
+        Ok(())
+    }
+
+    /// Runs `edit` on every track `pick` names, with its layer's node and offset and the indexes of its picked keys
+    /// (ascending); returns how many keys were picked.
     fn each_track(
         &mut self,
         pick: &KeyPick,
-        mut edit: impl FnMut(&mut PropertyTrack, Vec<usize>) -> Result<()>,
+        mut edit: impl FnMut(PickedLayer, &mut PropertyTrack, Vec<usize>) -> Result<()>,
     ) -> Result<usize> {
         let (index, nodes) = self.nodes(&pick.composition, &pick.nodes)?;
         let start_ms = pick.start_ms.map(|time| check_time(time, "start_ms")).transpose()?;
@@ -222,6 +280,7 @@ impl Run<'_> {
         let composition = &mut self.compositions[index];
         for layer in composition.layers.iter_mut().filter(|layer| nodes.contains(&layer.node)) {
             let offset_ms = layer.offset_ms;
+            let picked_layer = PickedLayer { node: layer.node, offset_ms };
             let is_in_range = |key: &Key| {
                 let time_ms = key.time_ms + offset_ms;
                 start_ms.is_none_or(|start| time_ms >= start) && end_ms.is_none_or(|end| time_ms <= end)
@@ -234,11 +293,48 @@ impl Run<'_> {
                     continue;
                 }
                 count += picked.len();
-                edit(track, picked)?;
+                edit(picked_layer, track, picked)?;
             }
         }
         Ok(count)
     }
+}
+
+/// The layer a picked track belongs to.
+#[derive(Clone, Copy)]
+struct PickedLayer {
+    node: Id,
+    offset_ms: f32,
+}
+
+/// Most `keys_scale` stretches keys either way (a hundred times longer or shorter).
+const MAX_SCALE_FACTOR: f32 = 100.0;
+
+/// How `keys_scale` was asked to stretch: by a factor, or to a new span.
+#[derive(Clone, Copy)]
+enum Stretch {
+    Factor(f32),
+    Span(f32),
+}
+
+impl Stretch {
+    /// The factor that stretches keys spanning `span_ms`.
+    fn factor(self, span_ms: f32) -> Result<f32> {
+        match self {
+            Stretch::Factor(factor) => Ok(factor),
+            Stretch::Span(_) if span_ms <= 0.0 => {
+                Err("the picked keys sit at one instant, so they have no span to stretch; give factor".into())
+            }
+            Stretch::Span(duration_ms) => check_factor(duration_ms / span_ms),
+        }
+    }
+}
+
+fn check_factor(factor: f32) -> Result<f32> {
+    if !factor.is_finite() || factor <= 0.0 || factor > MAX_SCALE_FACTOR || factor < 1.0 / MAX_SCALE_FACTOR {
+        return Err(format!("keys stretch from 1/{MAX_SCALE_FACTOR} to {MAX_SCALE_FACTOR} times, not {factor}"));
+    }
+    Ok(factor)
 }
 
 /// A key as stored (layer time still to add) and the easing it starts, from what an agent wrote.

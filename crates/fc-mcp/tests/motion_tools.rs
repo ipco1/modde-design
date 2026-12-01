@@ -206,3 +206,28 @@ fn frame_send_to_draft_puts_a_linked_preview_card_on_the_project_board() {
     let nested = session.fail("frame_send_to_draft", json!({ "board": board, "frame": "@sidebar" }));
     assert!(nested.contains("top-level"), "{nested}");
 }
+
+#[test]
+fn keys_scale_and_extend_ms_slow_a_strip_down_and_hold_the_end_by_name() {
+    let mut session = Session::new();
+    let (board, _) = screen(&mut session);
+    session.ok("motion_apply", entrance(board));
+    let edit = json!({ "board": board, "ops": [
+        { "op": "keys_scale", "composition": "Screen", "nodes": ["Summary/*"], "factor": 1.5 },
+        { "op": "composition_update", "extend_ms": 500 }
+    ]});
+    let applied = session.ok("motion_apply", edit);
+    let composition = &applied["compositions"][0];
+    assert_eq!(composition["duration_ms"], 2_500.0);
+    let spans: Vec<(f64, f64)> = composition["layers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|layer| (layer["start_ms"].as_f64().unwrap(), layer["end_ms"].as_f64().unwrap()))
+        .collect();
+    assert_eq!(spans, [(0.0, 500.0), (300.0, 1050.0), (450.0, 1200.0), (600.0, 1350.0)]);
+    let one = session.ok("keys_scale", json!({ "board": board, "nodes": ["@sidebar"], "duration_ms": 1000 }));
+    assert_eq!(one["compositions"][0]["layers"][0]["end_ms"], 1_000.0);
+    let error = session.fail("keys_scale", json!({ "board": board, "nodes": ["@sidebar"] }));
+    assert!(error.contains("factor"), "{error}");
+}

@@ -73,6 +73,7 @@ pub enum MotionOp {
     AnimationStyleApply(AnimationStyleApply),
     KeysSet(KeysSet),
     KeysMove(KeysMove),
+    KeysScale(KeysScale),
     KeysRemove(KeysRemove),
     KeysPaste(KeysPaste),
     KeysInterpolationSet(KeysInterpolationSet),
@@ -94,6 +95,7 @@ impl MotionOp {
             MotionOp::AnimationStyleApply(_) => "animation_style_apply",
             MotionOp::KeysSet(_) => "keys_set",
             MotionOp::KeysMove(_) => "keys_move",
+            MotionOp::KeysScale(_) => "keys_scale",
             MotionOp::KeysRemove(_) => "keys_remove",
             MotionOp::KeysPaste(_) => "keys_paste",
             MotionOp::KeysInterpolationSet(_) => "keys_interpolation_set",
@@ -141,8 +143,13 @@ pub struct CompositionUpdate {
     pub composition: Option<NodeRef>,
     #[serde(default)]
     pub name: Option<String>,
+    /// The new length. Keys don't move: past the end they are kept, not shown.
     #[serde(default)]
     pub duration_ms: Option<f32>,
+    /// Makes the composition this much longer (negative: shorter) instead of giving `duration_ms`: 500 adds a
+    /// half-second hold on the last frame.
+    #[serde(default)]
+    pub extend_ms: Option<f32>,
     #[serde(default)]
     pub fps: Option<f32>,
     /// `null` clears it.
@@ -281,6 +288,43 @@ pub struct KeysMove {
     pub pick: KeyPick,
     /// How much later (negative: earlier).
     pub by_ms: f32,
+}
+
+/// Stretches or squeezes keys in time (Motion: Alt+drag the first or last of the selected keys, MO10.5.1): every
+/// picked key moves away from the anchor by `factor` times its distance, so `factor: 1.5` makes the motion 1.5×
+/// slower and its stagger 1.5× wider. Give `duration_ms` instead to set the picked keys' new span (first to last
+/// key). A key that lands on another one's instant replaces it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct KeysScale {
+    #[serde(flatten)]
+    pub pick: KeyPick,
+    /// Times longer (0.5 is twice as fast), more than 0 and at most 100.
+    #[serde(default)]
+    pub factor: Option<f32>,
+    /// The picked keys' new span in milliseconds, instead of `factor`.
+    #[serde(default)]
+    pub duration_ms: Option<f32>,
+    /// What stays put: `first_key` (default: the earliest picked key, so the whole selection stretches as one),
+    /// `each_layer` (each node's own first picked key: every node keeps its start), or a composition time.
+    #[serde(default)]
+    pub anchor: Option<ScaleAnchor>,
+}
+
+/// What `keys_scale` keeps in place: a named anchor or a composition time.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum ScaleAnchor {
+    At(f32),
+    Named(AnchorName),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AnchorName {
+    /// The earliest picked key of all.
+    FirstKey,
+    /// Each node's own earliest picked key.
+    EachLayer,
 }
 
 /// Deletes keys (Motion: Delete on selected keys; every key of a property removes its animation, MO9.5).
@@ -457,6 +501,7 @@ impl Run<'_> {
             MotionOp::AnimationStyleApply(style) => self.animation_style_apply(style),
             MotionOp::KeysSet(set) => self.keys_set(set),
             MotionOp::KeysMove(moved) => self.keys_move(moved),
+            MotionOp::KeysScale(scale) => self.keys_scale(scale),
             MotionOp::KeysRemove(remove) => self.keys_remove(remove),
             MotionOp::KeysPaste(paste) => self.keys_paste(paste),
             MotionOp::KeysInterpolationSet(set) => self.keys_interpolation_set(set),

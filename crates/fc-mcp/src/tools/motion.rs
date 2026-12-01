@@ -12,8 +12,8 @@ use fc_core::command::Command;
 use fc_core::design_tree::NodeRef;
 use fc_core::motion::apply::{
     AnimationStyleApply, CompositionCreate, CompositionDelete, CompositionUpdate, KeysInterpolationSet, KeysMove,
-    KeysPaste, KeysQuantize, KeysRemove, KeysSet, LayerTimingUpdate, LayersSequence, LayersStagger, RenderQueueAdd,
-    RenderQueueRemove,
+    KeysPaste, KeysQuantize, KeysRemove, KeysScale, KeysSet, LayerTimingUpdate, LayersSequence, LayersStagger,
+    RenderQueueAdd, RenderQueueRemove,
 };
 use fc_core::motion::read::{self, CompositionList, KeysCopy, TimelineRead, TimelineView};
 use fc_core::motion::{MotionApply, MotionCommand, MotionOp, evaluate, target};
@@ -56,6 +56,7 @@ pub(super) fn tools() -> Vec<Tool> {
         op_tool!("animation_style_apply", AnimationStyleApply),
         op_tool!("keys_set", KeysSet),
         op_tool!("keys_move", KeysMove),
+        op_tool!("keys_scale", KeysScale),
         op_tool!("keys_remove", KeysRemove),
         op_tool!("keys_paste", KeysPaste),
         op_tool!("keys_interpolation_set", KeysInterpolationSet),
@@ -361,9 +362,11 @@ node whose design key is `sidebar`. `timeline_read` and `design_read` give paths
 - Easing: `linear`, `ease`, `ease_in`, `ease_out`, `ease_in_out`, `ease_out_back` (overshoot), `hold`, or a CSS
   curve `[x1, y1, x2, y2]`. `keys_interpolation_set` changes it later (`easing`, or one side with `ease_in` /
   `ease_out`: `linear`, `hold`, `{"bezier": [x, y]}`).
-- Timing: `keys_move` (`by_ms`), `keys_remove`, `keys_quantize` (snap to frames), `layer_timing_update`
+- Timing: `keys_move` (`by_ms`), `keys_scale` (`factor: 1.5` is 1.5× slower, around the first picked key;
+  `anchor: "each_layer"` keeps every node's start; `duration_ms` sets the span), `keys_remove`, `keys_quantize` (snap to frames), `layer_timing_update`
   (`shift_ms`, `in_ms`, `out_ms`: the node shows only in between), `layers_stagger` (`interval_ms`),
   `layers_sequence` (one after another, `overlap_ms`). Keys picks take `property`, `start_ms`, `end_ms`.
+- `composition_update` changes `duration_ms`, or `extend_ms` (500 adds a half-second hold at the end).
 - `keys_copy` (read) + `keys_paste` (`at_ms`) reuse a motion on other nodes.
 Each operation is also a tool of the same name with `board`.
 
