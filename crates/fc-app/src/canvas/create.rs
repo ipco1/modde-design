@@ -314,6 +314,7 @@ fn text_field(item: &Item) -> Option<Field> {
         | ItemKind::Path { .. }
         | ItemKind::Media { .. }
         | ItemKind::BoardShortcut { .. }
+        | ItemKind::FramePreview(_)
         | ItemKind::Page(_)
         | ItemKind::Bookmark(_)
         | ItemKind::Map(_)

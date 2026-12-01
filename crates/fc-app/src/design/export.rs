@@ -20,6 +20,21 @@ const DEFAULT_FILE_STEM: &str = "export";
 /// The context menu's "Copy as ▸ SVG" and "Export as SVG…", for any selection (K1.2).
 pub fn menu_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
     menu::divider(ui);
+    // A top-level frame of a design space: Send to Draft (MO28) and Animate in Motion (MO1.2).
+    let frame = app.sel.single().filter(|id| {
+        super::is_design_board(app) && crate::motion::top_frames(&app.doc).contains(id)
+    });
+    if let Some(frame) = frame {
+        if menu::entry(ui, "Send to Draft", "") {
+            ui.close();
+            let ctx = ui.ctx().clone();
+            crate::motion::edit::send_to_draft(app, &ctx, frame);
+        }
+        if menu::entry(ui, "Animate in Motion", "") {
+            ui.close();
+            crate::motion::enter(app);
+        }
+    }
     let wants_copy = menu::submenu(ui, "Copy as", true, |ui| menu::entry(ui, "SVG", "")).unwrap_or(false);
     if wants_copy {
         ui.close();

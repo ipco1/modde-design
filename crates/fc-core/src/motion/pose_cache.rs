@@ -140,6 +140,17 @@ impl PosedBoard {
         self.last_pose = pose;
         &self.last_pose
     }
+
+    /// Moves items of the posed copy by `delta` (a drag the viewer previews before it is a command); the next
+    /// [`Self::pose_at`] puts them back.
+    pub fn nudge(&mut self, indexes: &[usize], delta: crate::math::V2) {
+        for &index in indexes {
+            if let Some(item) = self.doc.items.get_mut(index) {
+                item.transform.pos = item.transform.pos + delta;
+                self.dirty.push(index);
+            }
+        }
+    }
 }
 
 #[cfg(test)]

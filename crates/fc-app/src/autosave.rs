@@ -11,6 +11,8 @@
 //!   would share `workspace.json.tmp`.
 //! - A failed write is reported by [`Autosave::take_failure`]; the app marks itself unsaved again, so the next
 //!   frame past the interval retries.
+//! - A project the app couldn't open (a newer build's file, a broken one) is never written over:
+//!   [`Autosave::refuse_writes`] turns automatic saves into nothing and Ctrl+S into an error that says why.
 
 use fc_core::{Workspace, project};
 use std::path::{Path, PathBuf};
@@ -44,6 +46,8 @@ pub struct Autosave {
     last_sent_at: Option<Instant>,
     /// The newest failure not yet shown.
     failure: Option<String>,
+    /// Why this folder must not be written (the app couldn't read its project), if so.
+    refusal: Option<String>,
 }
 
 impl Autosave {
@@ -56,7 +60,7 @@ impl Autosave {
             .spawn(move || save_loop(&thread_root, &inbox, &report))
             .ok();
         let jobs = worker.as_ref().map(|_| jobs);
-        Autosave { root, jobs, written, worker, sent: 0, last_sent_at: None, failure: None }
+        Autosave { root, jobs, written, worker, sent: 0, last_sent_at: None, failure: None, refusal: None }
     }
 
     /// How long to wait before the next automatic save may go out, or `None` if it may go now.
@@ -65,10 +69,19 @@ impl Autosave {
         SAVE_INTERVAL.checked_sub(now.saturating_duration_since(last)).filter(|wait| !wait.is_zero())
     }
 
+    /// Never writes the folder again: what is in it couldn't be read, so saving would replace it with what the
+    /// window shows instead. Automatic saves become nothing; [`Autosave::flush`] returns `reason`.
+    pub fn refuse_writes(&mut self, reason: String) {
+        self.refusal = Some(reason);
+    }
+
     /// Queues `ws` to be written. Returns its generation, for [`Autosave::flush`].
     pub fn send(&mut self, ws: Workspace, now: Instant) -> u64 {
         self.sent += 1;
         self.last_sent_at = Some(now);
+        if self.refusal.is_some() {
+            return self.sent;
+        }
         let job = Job { generation: self.sent, ws };
         let Some(jobs) = &self.jobs else {
             self.record(Written { generation: job.generation, result: project::save(&self.root, &job.ws) });
@@ -84,6 +97,9 @@ impl Autosave {
 
     /// Writes `ws` and waits until it is on disk.
     pub fn flush(&mut self, ws: Workspace) -> Result<(), String> {
+        if let Some(reason) = &self.refusal {
+            return Err(format!("not saved, the project on disk couldn't be opened: {reason}"));
+        }
         let generation = self.send(ws, Instant::now());
         if self.jobs.is_none() {
             return self.failure.take().map_or(Ok(()), Err);
@@ -193,6 +209,22 @@ mod tests {
         assert_eq!(saved.boards.len(), workspace_with_boards(25).boards.len());
         assert_eq!(autosave.take_failure(), None);
         drop(autosave);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_folder_whose_project_could_not_be_read_is_never_written() {
+        let root = temp_root("refused");
+        std::fs::create_dir_all(&root).expect("temp folder");
+        let unreadable = "{\"version\": 999}";
+        std::fs::write(project::workspace_path(&root), unreadable).expect("temp file");
+        let mut autosave = Autosave::start(root.clone());
+        autosave.refuse_writes("a newer file".into());
+        autosave.send(workspace_with_boards(1), Instant::now());
+        assert!(autosave.flush(workspace_with_boards(2)).is_err(), "Ctrl+S says why");
+        autosave.finish();
+        let on_disk = std::fs::read_to_string(project::workspace_path(&root)).expect("still there");
+        assert_eq!(on_disk, unreadable, "the file is untouched");
         let _ = std::fs::remove_dir_all(&root);
     }
 

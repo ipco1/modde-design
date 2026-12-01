@@ -21,6 +21,7 @@ mod image_viewer;
 mod import;
 mod inspector;
 mod media;
+mod motion;
 mod my_tasks;
 mod net;
 mod organise;

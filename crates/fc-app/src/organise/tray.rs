@@ -319,6 +319,7 @@ pub(crate) fn kind_icon(kind: &ItemKind) -> Icon {
         ItemKind::Media { media: MediaKind::Video, .. } => Icon::FilmStrip,
         ItemKind::Wall { .. } => Icon::Columns,
         ItemKind::BoardRef { .. } | ItemKind::BoardShortcut { .. } => Icon::SquaresFour,
+        ItemKind::FramePreview(_) => Icon::FrameCorners,
         ItemKind::Page(_) => Icon::FileText,
         ItemKind::Bookmark(_) => Icon::Link,
         ItemKind::Map(_) => Icon::MapPin,

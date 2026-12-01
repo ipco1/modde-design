@@ -1,0 +1,306 @@
+//! Motion mode (spec `docs/motion-funciones.md`, MO1–MO28): a mode over the frames of a design space. The design
+//! space stays the open board; Motion is on while `MotionState::board` is that board, so leaving the board (or
+//! picking Design or Draft in the mode switcher) leaves Motion, and there is nothing to keep in step with
+//! navigation.
+//!
+//! The screen follows the owner's layout (AGENTS.md, 2026-11-30; pen M-01 to M-09): the Motion toolbar over the
+//! viewer, a DaVinci-style browser of pages and frames on the left (`browser.rs`), the viewer with the transport
+//! right below it (`viewer.rs`, `bars.rs`), Design's properties with the Output section at the top on the right
+//! (`properties.rs`), and a full-width After Effects panel at the bottom (`timeline/`): composition tabs, the layer
+//! list and time area, the graph editor that replaces the layer area, and the render queue tab (`render.rs`).
+//!
+//! **MCP parity.** Every edit is a `Command::Motion` built in `edit.rs` and sent with `app.dispatch`; the same
+//! operations are the `motion_apply` tools. The playhead, playback, time zoom, open tabs, solo and the recording
+//! switch are view state (spec 0.4.6) and live here, not in the board.
+//!
+//! **Cost per frame.** The viewer draws the board posed at the playhead from one posed copy that only re-poses the
+//! animated nodes (`fc_core::motion::pose_cache::PosedBoard`); the timeline rows are rebuilt only when the board
+//! revision, the composition or the expanded rows change, and drawn through a virtualised scroll area.
+
+pub mod bars;
+pub mod browser;
+pub mod edit;
+pub mod keys;
+pub mod lightbox;
+pub mod properties;
+pub mod render;
+pub mod timeline;
+pub mod viewer;
+#[cfg(test)]
+mod tests;
+
+use crate::app::FrankApp;
+use crate::{theme, topbar, widgets};
+use eframe::egui;
+use fc_core::motion::composition::{Composition, Repeat};
+use fc_core::motion::pose_cache::PosedBoard;
+use fc_core::{BoardId, Id, ItemKind};
+use std::time::Instant;
+
+/// Height of the bottom panel when Motion opens (points); the user drags its edge.
+const TIMELINE_HEIGHT: f32 = 300.0;
+const TIMELINE_MIN_HEIGHT: f32 = 160.0;
+/// Width of the frames browser and of the properties panel (points), as in the pen.
+const BROWSER_WIDTH: f32 = 300.0;
+const PROPERTIES_WIDTH: f32 = 240.0;
+
+/// The tools of the Motion toolbar (MO2), After Effects' keys.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MotionTool {
+    /// V: select and move in the viewer; with recording on (or an animated position) a move writes keys.
+    #[default]
+    Select,
+    /// H: pan the viewer.
+    Hand,
+    /// Z: click zooms in, Alt+click out.
+    Zoom,
+    /// W: drag turns the selection around its centre.
+    Rotate,
+}
+
+/// The bottom panel's tab: a composition's timeline or the render queue (MO7.1.3).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BottomTab {
+    #[default]
+    Timeline,
+    RenderQueue,
+}
+
+/// A screen rect remembered from the last frame (zero before the first one).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LastRect(pub egui::Rect);
+
+impl Default for LastRect {
+    fn default() -> Self {
+        LastRect(egui::Rect::ZERO)
+    }
+}
+
+/// Playback in progress: the playhead follows the clock from where it started.
+#[derive(Clone, Copy, Debug)]
+pub struct Playback {
+    started_at: Instant,
+    from_ms: f32,
+}
+
+/// Motion's UI state (`FrankApp::motion_ui`). All of it is view state.
+#[derive(Default)]
+pub struct MotionState {
+    /// The design space Motion is open on; `None`: Motion is off.
+    pub board: Option<BoardId>,
+    /// Open composition tabs (their frames), in order, and the one shown.
+    pub tabs: Vec<Id>,
+    pub active: Option<Id>,
+    pub bottom_tab: BottomTab,
+    /// Composition time shown, in milliseconds.
+    pub playhead_ms: f32,
+    pub playback: Option<Playback>,
+    /// Auto-key (MO2.3.1): any change in the viewer or the panel writes a key at the playhead.
+    pub is_recording: bool,
+    pub tool: MotionTool,
+    pub viewer: viewer::ViewerState,
+    pub timeline: timeline::TimelineState,
+    /// The board posed at the playhead, reused between frames.
+    pub posed: PosedBoard,
+    /// Keys copied with Ctrl+C, ready for Ctrl+V at the playhead.
+    pub key_clipboard: Option<fc_core::motion::read::CopiedKeys>,
+    pub queue: render::QueueState,
+    /// How long the last viewer frame took to pose and draw (the timeline footer, MO7.5.1).
+    pub frame_render_ms: f32,
+    pub lightbox: lightbox::LightboxState,
+    pub custom_easing: Option<edit::CustomEasing>,
+}
+
+/// Whether Motion is on: the open board is the design space Motion was opened on.
+pub fn is_active(app: &FrankApp) -> bool {
+    app.motion_ui.board == Some(app.current) && crate::design::is_design_board(app)
+}
+
+/// The composition shown in the viewer and the timeline.
+pub fn composition(app: &FrankApp) -> Option<&Composition> {
+    let frame = app.motion_ui.active?;
+    app.doc.timeline.composition(frame)
+}
+
+/// The mode switcher's Motion (MO1.1). From Draft it opens the board's design space first (making one with a
+/// Desktop frame when there is none, as Design does). Then it opens the selected frame's composition, else the
+/// last one shown, else the first composition, else the first frame, making its composition with
+/// `composition_create`.
+pub fn enter(app: &mut FrankApp) {
+    if !crate::design::is_design_board(app) {
+        crate::design::open_or_create_design_space(app);
+        if !crate::design::is_design_board(app) {
+            return;
+        }
+    }
+    app.motion_ui.board = Some(app.current);
+    app.motion_ui.playback = None;
+    let frame = frame_to_open(app);
+    match frame {
+        Some(frame) => open_composition(app, frame),
+        None => app.motion_ui.active = None,
+    }
+}
+
+/// Leaves Motion for Design on the same board (the mode switcher's Design).
+pub fn leave(app: &mut FrankApp) {
+    app.motion_ui.board = None;
+    app.motion_ui.playback = None;
+}
+
+/// The frame [`enter`] opens.
+fn frame_to_open(app: &FrankApp) -> Option<Id> {
+    let selected = app.sel.items.iter().find_map(|id| top_frame_of(app, *id));
+    let remembered = app.motion_ui.active.filter(|frame| app.doc.item(*frame).is_some());
+    let first_composition = app.doc.timeline.compositions.iter().map(|composition| composition.frame).next();
+    selected.or(remembered).or(first_composition).or_else(|| top_frames(&app.doc).first().copied())
+}
+
+/// The top-level frame `id` is (or is inside).
+pub fn top_frame_of(app: &FrankApp, id: Id) -> Option<Id> {
+    let mut current = app.doc.item(id)?;
+    for _ in 0..=fc_core::kinds::frame::MAX_DEPTH {
+        match fc_core::design_tree::tree_parent(current).and_then(|parent| app.doc.item(parent)) {
+            Some(parent) => current = parent,
+            None => break,
+        }
+    }
+    matches!(current.kind, ItemKind::Frame(_)).then_some(current.id)
+}
+
+/// The top-level frames of a board, in layer order: what can be a composition (MO1.2.1).
+pub fn top_frames(doc: &fc_core::Document) -> Vec<Id> {
+    doc.items
+        .iter()
+        .filter(|item| matches!(item.kind, ItemKind::Frame(_)) && fc_core::design_tree::tree_parent(item).is_none())
+        .map(|item| item.id)
+        .collect()
+}
+
+/// Opens `frame`'s composition in a tab and shows it, making it with `composition_create` when the frame has none
+/// ("Animate" in the browser, MO3.4).
+pub fn open_composition(app: &mut FrankApp, frame: Id) {
+    if app.doc.timeline.composition(frame).is_none() && !edit::create_composition(app, frame) {
+        return;
+    }
+    let motion = &mut app.motion_ui;
+    if !motion.tabs.contains(&frame) {
+        motion.tabs.push(frame);
+    }
+    if motion.active != Some(frame) {
+        motion.active = Some(frame);
+        motion.playhead_ms = 0.0;
+        motion.playback = None;
+        motion.timeline.selected_keys.clear();
+        motion.viewer.fit_requested = true;
+    }
+}
+
+/// Closes a composition tab (Ctrl+W); the composition stays.
+pub fn close_tab(app: &mut FrankApp, frame: Id) {
+    let motion = &mut app.motion_ui;
+    motion.tabs.retain(|tab| *tab != frame);
+    if motion.active == Some(frame) {
+        motion.active = motion.tabs.last().copied();
+        motion.playback = None;
+        motion.viewer.fit_requested = true;
+    }
+}
+
+/// Space: plays from the playhead, or pauses where it is (MO5.1).
+pub fn toggle_playback(app: &mut FrankApp) {
+    let motion = &mut app.motion_ui;
+    if motion.playback.take().is_some() {
+        return;
+    }
+    let Some(duration_ms) = composition(app).map(|composition| composition.duration_ms) else { return };
+    let motion = &mut app.motion_ui;
+    // At the end of a composition that plays once, play starts again from the beginning.
+    let from_ms = if motion.playhead_ms >= duration_ms { 0.0 } else { motion.playhead_ms };
+    motion.playback = Some(Playback { started_at: Instant::now(), from_ms });
+}
+
+/// Moves the playhead to `time_ms` (clamped to the composition) and stops playback.
+pub fn seek(app: &mut FrankApp, time_ms: f32) {
+    let duration_ms = composition(app).map_or(0.0, |composition| composition.duration_ms);
+    app.motion_ui.playback = None;
+    app.motion_ui.playhead_ms = time_ms.clamp(0.0, duration_ms.max(0.0));
+}
+
+/// Steps the playhead by whole frames (Page Up / Page Down, MO5.2), landing on the frame grid.
+pub fn step_frames(app: &mut FrankApp, frames: f32) {
+    let Some(composition) = composition(app) else { return };
+    let frame_ms = composition.frame_ms();
+    let current = (app.motion_ui.playhead_ms / frame_ms).round();
+    seek(app, (current + frames) * frame_ms);
+}
+
+/// Moves the playhead while playing, after the repeat mode; a composition that plays once stops at its end.
+fn advance_playback(app: &mut FrankApp, ctx: &egui::Context) {
+    let Some(playback) = app.motion_ui.playback else { return };
+    let Some(composition) = composition(app) else {
+        app.motion_ui.playback = None;
+        return;
+    };
+    let elapsed_ms = playback.started_at.elapsed().as_secs_f32() * 1_000.0;
+    let time_ms = composition.time_at(playback.from_ms + elapsed_ms);
+    let has_ended = composition.repeat == Repeat::Once && playback.from_ms + elapsed_ms >= composition.duration_ms;
+    app.motion_ui.playhead_ms = time_ms;
+    if has_ended {
+        app.motion_ui.playback = None;
+        return;
+    }
+    // Playback is what the user asked for, so it runs under reduced motion too; it stops with Space.
+    ctx.request_repaint();
+}
+
+/// Poses the board at the playhead (`MotionState::posed`), timing it for the footer.
+pub fn pose(app: &mut FrankApp) {
+    let Some(frame) = app.motion_ui.active else { return };
+    let Some(composition) = app.doc.timeline.composition(frame) else { return };
+    let started = Instant::now();
+    let playhead_ms = app.motion_ui.playhead_ms;
+    app.motion_ui.posed.pose_at(&app.doc, app.doc_revision, composition, playhead_ms);
+    app.motion_ui.frame_render_ms = started.elapsed().as_secs_f32() * 1_000.0;
+}
+
+/// The Motion screen: top bar, timeline across the bottom, browser and properties at the sides, viewer in the
+/// middle. Returns the viewer's rect, where the toasts go.
+pub fn shell(app: &mut FrankApp, ui: &mut egui::Ui) -> egui::Rect {
+    let ctx = ui.ctx().clone();
+    if app.motion_ui.active.is_some_and(|frame| app.doc.timeline.composition(frame).is_none()) {
+        // The composition was deleted (undo, an agent): close its tab.
+        if let Some(frame) = app.motion_ui.active {
+            close_tab(app, frame);
+        }
+    }
+    advance_playback(app, &ctx);
+    render::poll(app, &ctx);
+    egui::Panel::top("topbar")
+        .exact_size(theme::TOPBAR_HEIGHT)
+        .resizable(false)
+        .frame(widgets::docked_frame())
+        .show(ui, |ui| topbar::show(app, ui));
+    egui::Panel::bottom("motion-timeline")
+        .default_size(TIMELINE_HEIGHT)
+        .min_size(TIMELINE_MIN_HEIGHT)
+        .resizable(true)
+        .frame(widgets::docked_frame())
+        .show(ui, |ui| timeline::show(app, ui));
+    egui::Panel::left("motion-browser")
+        .exact_size(BROWSER_WIDTH)
+        .resizable(false)
+        .frame(widgets::docked_frame())
+        .show(ui, |ui| browser::show(app, ui));
+    egui::Panel::right("motion-properties")
+        .exact_size(PROPERTIES_WIDTH)
+        .resizable(false)
+        .frame(widgets::docked_frame())
+        .show(ui, |ui| properties::show(app, ui));
+    let mut viewer_rect = ui.max_rect();
+    egui::CentralPanel::no_frame().show(ui, |ui| {
+        viewer_rect = viewer::show(app, ui);
+    });
+    edit::show_custom_easing(app, &ctx);
+    viewer_rect
+}

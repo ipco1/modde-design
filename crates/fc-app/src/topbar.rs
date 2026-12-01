@@ -85,8 +85,8 @@ impl Default for TopBarState {
 }
 
 /// The modes of the app (`ModeSwitcher`). Draft is every board; Design is a design space (`design/`), so the
-/// switcher shows Design while one is open and opens the board's design space from Draft. Motion is shown disabled
-/// with "Soon" (E-01), so the user sees where the app is going without a control that pretends to work.
+/// switcher shows Design while one is open and opens the board's design space from Draft; Motion animates the
+/// frames of a design space (`motion/`), opened from either.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mode {
     Draft,
@@ -106,7 +106,7 @@ const MODES: [ModeInfo; 3] = [
     ModeInfo { mode: Mode::Draft, icon: Icon::NotePencil, label: "Draft", unavailable: None },
     // Design is available where there is a design space to open; `mode_switcher` says so per board.
     ModeInfo { mode: Mode::Design, icon: Icon::PenNib, label: "Design", unavailable: None },
-    ModeInfo { mode: Mode::Motion, icon: Icon::FilmStrip, label: "Motion", unavailable: Some("Motion is coming soon") },
+    ModeInfo { mode: Mode::Motion, icon: Icon::FilmStrip, label: "Motion", unavailable: None },
 ];
 
 /// What a click in the bar asks for, applied after the bar is drawn.
@@ -287,7 +287,13 @@ fn logo_menu(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
 /// "Soon" badge and says why in its tooltip. Compact (E-05), the modes are icons named by their tooltip.
 fn mode_switcher(app: &FrankApp, ui: &mut Ui, is_compact: bool) -> Option<Mode> {
     let is_design = crate::design::is_design_board(app);
-    let active = if is_design { Mode::Design } else { Mode::Draft };
+    let active = if crate::motion::is_active(app) {
+        Mode::Motion
+    } else if is_design {
+        Mode::Design
+    } else {
+        Mode::Draft
+    };
     let segments: Vec<Segment<'_, Mode>> = MODES
         .iter()
         .map(|info| {
@@ -520,9 +526,13 @@ fn apply(app: &mut FrankApp, ctx: &egui::Context, action: Action) {
         }
         Action::HideInterface => set_interface_hidden(app, true),
         Action::ShowInterface => set_interface_hidden(app, false),
-        Action::SwitchMode(Mode::Draft) | Action::BackToDraft => crate::design::back_to_draft(app),
+        Action::SwitchMode(Mode::Draft) | Action::BackToDraft => {
+            crate::motion::leave(app);
+            crate::design::back_to_draft(app);
+        }
+        Action::SwitchMode(Mode::Design) if crate::motion::is_active(app) => crate::motion::leave(app),
         Action::SwitchMode(Mode::Design) => crate::design::open_or_create_design_space(app),
-        Action::SwitchMode(Mode::Motion) => {}
+        Action::SwitchMode(Mode::Motion) => crate::motion::enter(app),
     }
 }
 
@@ -543,10 +553,22 @@ mod tests {
     }
 
     #[test]
-    fn draft_and_design_are_modes_and_motion_is_still_soon() {
+    fn draft_design_and_motion_are_all_modes_and_none_says_soon() {
         let available_modes = MODES.iter().filter(|info| info.unavailable.is_none());
         let available: Vec<Mode> = available_modes.map(|info| info.mode).collect();
-        assert_eq!(available, vec![Mode::Draft, Mode::Design]);
+        assert_eq!(available, vec![Mode::Draft, Mode::Design, Mode::Motion]);
+    }
+
+    #[test]
+    fn motion_from_a_draft_board_opens_a_design_space_and_animates_its_frame() {
+        let dir = std::env::temp_dir().join(format!("fc-topbar-motion-{}", std::process::id()));
+        let mut app = FrankApp::new(Some(dir));
+        apply(&mut app, &egui::Context::default(), Action::SwitchMode(Mode::Motion));
+        assert!(crate::motion::is_active(&app), "Motion is on");
+        let frame = app.motion_ui.active.expect("a composition is open");
+        assert!(app.doc.timeline.composition(frame).is_some(), "made with composition_create");
+        apply(&mut app, &egui::Context::default(), Action::SwitchMode(Mode::Design));
+        assert!(!crate::motion::is_active(&app) && crate::design::is_design_board(&app), "Design on the same board");
     }
 
     #[test]

@@ -102,6 +102,8 @@ pub struct FrankApp {
     pub topbar_ui: topbar::TopBarState,
     /// Design mode: frame containment cache and the layers panel (`design/`).
     pub design_ui: crate::design::DesignState,
+    /// Motion mode: the open compositions, playhead, timeline and render queue (`motion/`).
+    pub motion_ui: crate::motion::MotionState,
     /// Presentation and editing locks (DR13, `present.rs`).
     pub present_ui: crate::present::PresentState,
     /// Board export in progress (DR14.1, `board_export.rs`).
@@ -129,14 +131,23 @@ pub struct FrankApp {
 impl FrankApp {
     pub fn new(root: Option<PathBuf>) -> Self {
         let root = root.unwrap_or_else(project::default_root);
-        let (ws, status) = match project::load(&root) {
+        let loaded = project::load(&root);
+        let unreadable = loaded.as_ref().err().cloned();
+        let (ws, status) = match loaded {
             Ok(Some(ws)) if !ws.projects.is_empty() => (ws, format!("Opened {}", root.display())),
             Ok(_) => (demo::workspace(), "New workspace".to_owned()),
-            Err(e) => (demo::workspace(), format!("Could not open {}: {e}", root.display())),
+            Err(e) => (
+                demo::workspace(),
+                format!("Could not open {}: {e}. This window shows a sample and saves nothing there.", root.display()),
+            ),
         };
         let current = ws.projects[0];
         let assets = project::assets_dir(&root);
-        let autosave = Autosave::start(root.clone());
+        let mut autosave = Autosave::start(root.clone());
+        // A project the app can't read (a newer build's, a broken file) must not be replaced by the sample.
+        if let Some(reason) = &unreadable {
+            autosave.refuse_writes(reason.clone());
+        }
         let mut app = FrankApp {
             media: MediaCache::new(assets),
             root,
@@ -148,7 +159,8 @@ impl FrankApp {
             // The start-up message ("Opened …") isn't news; only later messages raise a toast.
             status_shown: status.clone(),
             status,
-            is_status_an_error: false,
+            // Except a project that couldn't be opened: that stays on screen as an error.
+            is_status_an_error: unreadable.is_some(),
             sel: Selection::default(),
             tool: Tool::Select,
             canvas: CanvasState::default(),
@@ -170,6 +182,7 @@ impl FrankApp {
             templates_ui: crate::templates::TemplatesState::default(),
             topbar_ui: topbar::TopBarState::default(),
             design_ui: crate::design::DesignState::default(),
+            motion_ui: crate::motion::MotionState::default(),
             present_ui: crate::present::PresentState::default(),
             export_ui: crate::board_export::ExportState::default(),
             prefs_ui: crate::prefs_window::PrefsWindowState::default(),
@@ -551,12 +564,16 @@ impl eframe::App for FrankApp {
 
         // Shell (pen `Barras y paneles`): a 44 px top bar across the window, docked 240 px side panels, the canvas
         // in the middle with the floating toolbar and zoom. Home (the dashboard) replaces the whole Draft shell.
+        self.media.frame_previews.begin_frame(self.doc_revision);
         let toast_area = if dashboard::covers_window(self) {
             egui::CentralPanel::no_frame().show(ui, |ui| dashboard::show_home(self, ui));
             ctx.content_rect()
+        } else if crate::motion::is_active(self) {
+            crate::motion::shell(self, ui)
         } else {
             self.draft_shell(ui)
         };
+        crate::motion::lightbox::show(self, &ctx);
         topbar::show_share(self, &ctx);
 
         story::window(self, &ctx);

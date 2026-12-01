@@ -14,6 +14,7 @@ mod drawing;
 mod file;
 mod font;
 mod frame;
+mod frame_preview;
 mod free_wall;
 mod group;
 mod guide;
@@ -116,6 +117,7 @@ pub fn card(kind: &ItemKind) -> &'static dyn Card {
         ItemKind::Polygon(_) => &shapes::PolygonCard,
         ItemKind::Group(_) => &group::GroupCard,
         ItemKind::Icon(_) => &icon::IconCard,
+        ItemKind::FramePreview(_) => &frame_preview::FramePreviewCard,
     }
 }
 

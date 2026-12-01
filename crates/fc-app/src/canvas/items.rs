@@ -116,7 +116,7 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
 /// One painter per frame that clips its content (Design, `kinds/frame.rs`), clipped to the frame's box on screen
 /// and to the frames that clip it in turn. A rotated frame clips to its axis-aligned box.
 // ponytail: axis-aligned clipping; a rotated frame lets its content's corners show past its edges.
-fn frame_clip_painters(
+pub(crate) fn frame_clip_painters(
     doc: &Document,
     frames: &crate::design::frames::FrameCache,
     cam: &Camera,

@@ -9,6 +9,7 @@
 //! card grows past that. The GIFs on screen share `GIF_TEXTURE_BUDGET` for their frames.
 
 pub mod audio;
+pub mod frame_preview;
 pub mod pdf;
 pub mod still;
 pub mod video;
@@ -78,6 +79,8 @@ pub struct MediaCache {
     pub audio: audio::AudioPlayer,
     /// PDF page previews of file cards (DR5.7.1).
     pub pdf: pdf::PdfPreviews,
+    /// Design frames sent to Draft, still or playing (MO28).
+    pub frame_previews: frame_preview::FramePreviews,
 }
 
 /// Whether a GIF steps through its frames (a card on the canvas) or stays on its first one (a thumbnail).
@@ -275,7 +278,6 @@ impl MediaCache {
     pub fn new(assets_dir: PathBuf) -> Self {
         let (results_tx, results) = mpsc::channel();
         MediaCache {
-            assets_dir,
             entries: HashMap::new(),
             jobs: spawn_workers(WORKERS),
             results_tx,
@@ -288,6 +290,8 @@ impl MediaCache {
             video_rates: HashMap::new(),
             audio: audio::AudioPlayer::default(),
             pdf: pdf::PdfPreviews::default(),
+            frame_previews: frame_preview::FramePreviews::new(assets_dir.clone()),
+            assets_dir,
         }
     }
 

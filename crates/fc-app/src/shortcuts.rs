@@ -114,6 +114,18 @@ pub fn handle(app: &mut FrankApp, ctx: &egui::Context) {
     let is_typing = ctx.egui_wants_keyboard_input()
         || (!is_canvas_covered && canvas::start_typing_on_selection(app, ctx));
     let keyboard = Keyboard { is_typing, is_canvas_covered };
+    // Motion has its own map (After Effects' keys); only save, undo, redo and the top bar's stay.
+    if crate::motion::is_active(app) {
+        let keyboard = Keyboard { is_typing: ctx.egui_wants_keyboard_input(), is_canvas_covered: false };
+        let motion: Vec<Binding> = [app::BINDINGS, crate::topbar::BINDINGS, crate::motion::keys::BINDINGS]
+            .iter()
+            .flat_map(|area| area.iter().copied())
+            .collect();
+        for binding in fired_bindings(ctx, &motion, keyboard) {
+            (binding.run)(app);
+        }
+        return;
+    }
     if Scope::Canvas.may_fire(keyboard) {
         let picked = ctx.input(|input| {
             // Several tool keys in one frame: the last tool in the table wins.
@@ -143,6 +155,7 @@ fn is_canvas_covered(app: &FrankApp, ctx: &egui::Context) -> bool {
         || crate::swatch_font::eyedropper::is_picking(ctx)
         || crate::topbar::covers_canvas(app)
         || crate::present::is_locked(app)
+        || crate::motion::lightbox::is_open(app)
 }
 
 /// Every area's bindings, in [`AREAS`] order.

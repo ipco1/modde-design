@@ -13,7 +13,7 @@
 pub(crate) mod arrange_menu;
 #[cfg(test)]
 mod bench;
-mod camera;
+pub(crate) mod camera;
 pub mod cards;
 mod connectors;
 #[cfg(test)]
@@ -29,7 +29,7 @@ pub(crate) mod hit;
 pub(crate) mod image_menu;
 mod index;
 mod ink;
-mod items;
+pub(crate) mod items;
 mod links;
 mod lock_badge;
 mod media_controls;
@@ -162,7 +162,7 @@ pub struct CanvasState {
     /// World point of the last right-click, where the context menu creates things.
     menu_world: V2,
     /// Media cards whose height was already matched to the file's aspect ratio (board, item).
-    sized: HashSet<(BoardId, Id)>,
+    pub(crate) sized: HashSet<(BoardId, Id)>,
     /// The board index, view preferences and view keys (DR3).
     pub view: view::ViewState,
     /// Draw mode: pens, the open session, the stroke in progress (DR5.17).
