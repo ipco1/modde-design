@@ -8,7 +8,7 @@ use super::{
 use crate::model::Id;
 use crate::motion::composition::{Key, KeyValue, MAX_KEYS_PER_TRACK, Property, PropertyTrack, TimeLayer};
 use crate::motion::easing::{Easing, EasingPreset, Interpolation};
-use crate::motion::styles::{self, Reach};
+use crate::motion::styles::{self, AnimationStyle, Reach};
 use crate::motion::target;
 
 impl Run<'_> {
@@ -42,7 +42,8 @@ impl Run<'_> {
         let mut tracks: Vec<CopiedTrack> = Vec::new();
         for style in styles {
             let change = style.change(reach);
-            if let Some(other) = styles.iter().find(|other| *other != style && other.change(reach).property == change.property) {
+            let is_same_property = |other: &&AnimationStyle| other.change(reach).property == change.property;
+            if let Some(other) = styles.iter().filter(|other| *other != style).find(is_same_property) {
                 return Err(format!("{} and {} both animate {}", style.name(), other.name(), change.property.name()));
             }
             let key = |time_ms: f32, value: f32, easing: Option<Easing>| KeyInput {
@@ -71,7 +72,14 @@ impl Run<'_> {
     }
 
     /// Writes `tracks` (key times after `start_ms`) on each node, the next node `stagger_ms` later.
-    fn write_keys(&mut self, index: usize, nodes: &[Id], start_ms: f32, stagger_ms: f32, tracks: &[CopiedTrack]) -> Result<()> {
+    fn write_keys(
+        &mut self,
+        index: usize,
+        nodes: &[Id],
+        start_ms: f32,
+        stagger_ms: f32,
+        tracks: &[CopiedTrack],
+    ) -> Result<()> {
         let mut parsed = Vec::new();
         for track in tracks {
             if track.keys.is_empty() {
@@ -188,7 +196,8 @@ impl Run<'_> {
         let mut layers = std::mem::take(&mut composition.layers);
         for layer in layers.iter_mut().filter(|layer| nodes.contains(&layer.node)) {
             let offset_ms = layer.offset_ms;
-            for track in layer.tracks.iter_mut().filter(|track| quantize.property.is_none_or(|wanted| track.property == wanted)) {
+            let is_picked = |track: &&mut PropertyTrack| quantize.property.is_none_or(|wanted| track.property == wanted);
+            for track in layer.tracks.iter_mut().filter(is_picked) {
                 let keys = std::mem::take(&mut track.keys);
                 for key in keys {
                     track.insert(Key { time_ms: snap(key.time_ms + offset_ms) - offset_ms, ..key });
@@ -201,7 +210,11 @@ impl Run<'_> {
 
     /// Runs `edit` on every track `pick` names, with the indexes of its picked keys (ascending); returns how many
     /// keys were picked.
-    fn each_track(&mut self, pick: &KeyPick, mut edit: impl FnMut(&mut PropertyTrack, Vec<usize>) -> Result<()>) -> Result<usize> {
+    fn each_track(
+        &mut self,
+        pick: &KeyPick,
+        mut edit: impl FnMut(&mut PropertyTrack, Vec<usize>) -> Result<()>,
+    ) -> Result<usize> {
         let (index, nodes) = self.nodes(&pick.composition, &pick.nodes)?;
         let start_ms = pick.start_ms.map(|time| check_time(time, "start_ms")).transpose()?;
         let end_ms = pick.end_ms.map(|time| check_time(time, "end_ms")).transpose()?;
@@ -213,8 +226,10 @@ impl Run<'_> {
                 let time_ms = key.time_ms + offset_ms;
                 start_ms.is_none_or(|start| time_ms >= start) && end_ms.is_none_or(|end| time_ms <= end)
             };
-            for track in layer.tracks.iter_mut().filter(|track| pick.property.is_none_or(|wanted| track.property == wanted)) {
-                let picked: Vec<usize> = (0..track.keys.len()).filter(|index| is_in_range(&track.keys[*index])).collect();
+            let is_picked = |track: &&mut PropertyTrack| pick.property.is_none_or(|wanted| track.property == wanted);
+            for track in layer.tracks.iter_mut().filter(is_picked) {
+                let picked: Vec<usize> =
+                    (0..track.keys.len()).filter(|index| is_in_range(&track.keys[*index])).collect();
                 if picked.is_empty() {
                     continue;
                 }

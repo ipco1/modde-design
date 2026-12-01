@@ -1,0 +1,147 @@
+//! The Motion tools over MCP: `motion_apply` (a composition and staggered styles in one call, one undo step), the
+//! tools of single operations, `timeline_read`, `composition_list`, `keys_copy` and `composition_frame_render`
+//! (one MCP image per instant). Their rules are tested in fc-core (`motion/tests.rs`).
+
+mod common;
+
+use common::Session;
+use serde_json::{Value, json};
+
+/// A design space with a 400 × 300 screen: a sidebar and a strip of three cards.
+fn screen(session: &mut Session) -> (u64, Value) {
+    let project = session.project();
+    let space = session.ok("board_create", json!({ "parent": project, "name": "App", "kind": "Design" }));
+    let board = space["boards"][0].as_u64().unwrap();
+    let card = |name: &str| json!({ "type": "frame", "name": name, "width": "fill", "height": 60, "fill": "#FFFFFF" });
+    let ops = json!([{ "op": "insert", "node": { "type": "frame", "key": "screen", "name": "Screen", "width": 400,
+        "height": 300, "layout": "horizontal", "fill": "#FAFAF9", "children": [
+            { "type": "frame", "key": "sidebar", "name": "Sidebar", "width": 100, "height": "fill", "fill": "#E7E5E4" },
+            { "type": "frame", "name": "Summary", "width": "fill", "layout": "horizontal", "gap": 8, "padding": 8,
+              "fill": "none", "children": [card("One"), card("Two"), card("Three")] }
+        ]}}]);
+    let applied = session.ok("design_apply", json!({ "board": board, "ops": ops }));
+    session.ok("history_checkpoint", json!({}));
+    (board, applied["names"].clone())
+}
+
+fn entrance(board: u64) -> Value {
+    json!({ "board": board, "ops": [
+        { "op": "composition_create", "frame": "@screen", "duration_ms": 2000, "fps": 30 },
+        { "op": "animate", "nodes": ["@sidebar"], "style": ["fade_in", "slide_in"], "side": "left", "distance": 24,
+          "duration_ms": 500 },
+        { "op": "animate", "nodes": ["Summary/*"], "style": ["fade_in", "slide_in"], "distance": 12,
+          "start_ms": 300, "duration_ms": 500, "stagger_ms": 100 }
+    ]})
+}
+
+#[test]
+fn motion_apply_animates_a_screen_in_one_call_and_answers_the_timing() {
+    let mut session = Session::new();
+    let (board, names) = screen(&mut session);
+    let applied = session.ok("motion_apply", entrance(board));
+    let composition = &applied["compositions"][0];
+    assert_eq!(composition["frame"], names["screen"]);
+    assert_eq!((composition["frame_count"].clone(), composition["layer_count"].clone()), (json!(60), json!(4)));
+    let layers = composition["layers"].as_array().unwrap();
+    let starts: Vec<f64> = layers.iter().map(|layer| layer["start_ms"].as_f64().unwrap()).collect();
+    assert_eq!(starts, [0.0, 300.0, 400.0, 500.0]);
+    assert_eq!(composition["layers"][1]["path"], "Screen/Summary/One");
+
+    let timeline = session.ok("timeline_read", json!({ "board": board, "nodes": ["@sidebar"], "properties": ["x"] }));
+    let keys = &timeline["compositions"][0]["layers"][0]["tracks"][0]["keys"];
+    let expected = json!([{ "time_ms": 0.0, "value": -24.0, "easing": "ease_out" }, { "time_ms": 500.0, "value": 0.0 }]);
+    assert_eq!(keys, &expected);
+    let list = session.ok("composition_list", json!({ "board": board }));
+    assert_eq!(list["compositions"][0]["key_count"], 16);
+}
+
+#[test]
+fn one_motion_apply_undoes_as_one_step() {
+    let mut session = Session::new();
+    let (board, _) = screen(&mut session);
+    session.ok("motion_apply", entrance(board));
+    session.ok("history_checkpoint", json!({}));
+    session.ok("history_undo", json!({}));
+    let list = session.ok("composition_list", json!({ "board": board }));
+    assert_eq!(list["compositions"], json!([]));
+    let design = session.ok("design_read", json!({ "board": board, "depth": 0 }));
+    assert_eq!(design["nodes"].as_array().unwrap().len(), 1, "the design itself stays");
+}
+
+#[test]
+fn single_operation_tools_take_the_board_and_the_operations_fields() {
+    let mut session = Session::new();
+    let (board, names) = screen(&mut session);
+    session.ok("composition_create", json!({ "board": board, "frame": names["screen"], "fps": 24 }));
+    session.ok("animation_style_apply", json!({ "board": board, "nodes": ["Summary/*"], "style": "fade_in" }));
+    session.ok("layers_stagger", json!({ "board": board, "nodes": ["Summary/*"], "interval_ms": 120 }));
+    session.ok("keys_move", json!({ "board": board, "nodes": ["Summary/One"], "by_ms": 40 }));
+    let curve = json!([0.2, 0.8, 0.2, 1]);
+    session.ok("keys_interpolation_set", json!({ "board": board, "nodes": ["Summary/*"], "easing": curve }));
+    session.ok("keys_quantize", json!({ "board": board }));
+    session.ok("layer_timing_update", json!({ "board": board, "nodes": ["@sidebar"], "in_ms": 100 }));
+    session.ok("layers_sequence", json!({ "board": board, "nodes": ["Summary/Two", "Summary/Three"] }));
+    session.ok("composition_update", json!({ "board": board, "duration_ms": 3000, "repeat": "ping_pong" }));
+    let copied = session.ok("keys_copy", json!({ "board": board, "node": "Summary/One" }));
+    let paste = json!({ "board": board, "nodes": ["@sidebar"], "at_ms": 1000, "tracks": copied["tracks"] });
+    session.ok("keys_paste", paste);
+    session.ok("keys_set", json!({ "board": board, "nodes": ["@sidebar"], "property": "fill",
+        "keys": [{ "time_ms": 0, "value": "#000000" }, { "time_ms": 400, "value": "#E7E5E4" }] }));
+    session.ok("keys_remove", json!({ "board": board, "nodes": ["@sidebar"], "property": "fill" }));
+    let timeline = session.ok("timeline_read", json!({ "board": board, "include_keys": false }));
+    let composition = &timeline["compositions"][0];
+    assert_eq!(composition["duration_ms"], 3000.0);
+    assert_eq!(composition["repeat"], "ping_pong");
+    let layers = composition["layers"].as_array().unwrap();
+    let sidebar = layers.iter().find(|layer| layer["node"] == names["sidebar"]).unwrap();
+    assert_eq!(sidebar["properties"], json!(["opacity"]));
+    assert_eq!(sidebar["in_ms"], 100.0);
+    session.ok("composition_delete", json!({ "board": board, "composition": "Screen" }));
+    assert_eq!(session.ok("composition_list", json!({ "board": board }))["compositions"], json!([]));
+}
+
+#[test]
+fn composition_frame_render_returns_one_image_per_instant_and_knows_the_static_design() {
+    let mut session = Session::new();
+    let (board, _) = screen(&mut session);
+    session.ok("motion_apply", entrance(board));
+    let folder = session.root().join("renders");
+    let save_to = folder.join("shot.png");
+    let reply = session.rpc("tools/call", json!({ "name": "composition_frame_render", "arguments": {
+        "board": board, "time_ms": [0, 1000, 2000], "save_to": save_to.to_str().unwrap() } }));
+    let result = &reply["result"];
+    assert_eq!(result["isError"], false, "{reply}");
+    let content = result["content"].as_array().unwrap();
+    let images: Vec<&Value> = content.iter().filter(|block| block["type"] == "image").collect();
+    assert_eq!(images.len(), 3);
+    let frames = result["structuredContent"]["frames"].as_array().unwrap();
+    let summary: Vec<(u64, u64, u64, bool)> = frames
+        .iter()
+        .map(|frame| {
+            let number = |key: &str| frame[key].as_u64().unwrap();
+            (number("frame"), number("width"), number("height"), frame["is_static_design"].as_bool().unwrap())
+        })
+        .collect();
+    assert_eq!(summary, [(0, 400, 300, false), (30, 400, 300, true), (60, 400, 300, true)]);
+    assert!(folder.join("shot-1000ms.png").exists());
+    assert!(result["structuredContent"].get("_mcp_images").is_none(), "images go in content blocks only");
+}
+
+#[test]
+fn bad_motion_calls_are_tool_errors_that_change_nothing() {
+    let mut session = Session::new();
+    let (board, _) = screen(&mut session);
+    let fade = json!({ "board": board, "nodes": ["@sidebar"], "style": "fade_in" });
+    let no_composition = session.fail("animation_style_apply", fade);
+    assert!(no_composition.contains("no composition"), "{no_composition}");
+    let bad = json!({ "board": board, "ops": [
+        { "op": "composition_create", "frame": "@screen" },
+        { "op": "animate", "nodes": ["Nowhere/*"], "style": "fade_in" }] });
+    let error = session.fail("motion_apply", bad);
+    assert!(error.starts_with("op 2 (animation_style_apply)"), "{error}");
+    assert_eq!(session.ok("composition_list", json!({ "board": board }))["compositions"], json!([]));
+    let render = session.fail("composition_frame_render", json!({ "board": board }));
+    assert!(render.contains("no composition"), "{render}");
+    let guide = session.ok("motion_guide", json!({}));
+    assert!(guide["guide"].as_str().unwrap().contains("composition_frame_render"));
+}

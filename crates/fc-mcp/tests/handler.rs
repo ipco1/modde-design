@@ -96,6 +96,11 @@ const ALL_TOOLS: &[&str] = &[
     "variables_set", "variables_mode_set", "variables_read", "moodboard_read",
     // Design output: code hand-off.
     "design_export_code",
+    // Motion: compositions, styles, keys, layer timing, reads and frame renders.
+    "motion_apply", "composition_create", "composition_update", "composition_delete", "animation_style_apply",
+    "keys_set", "keys_move", "keys_remove", "keys_paste", "keys_interpolation_set", "keys_quantize",
+    "layer_timing_update", "layers_stagger", "layers_sequence", "timeline_read", "composition_list", "keys_copy",
+    "composition_frame_render", "motion_guide",
 ];
 
 struct T {

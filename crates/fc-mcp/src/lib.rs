@@ -70,7 +70,10 @@ board_open, selection_set, view_set and app_status work; otherwise the project f
 DESIGN (screens, UI): use a board of kind Design and the design_* tools, not item_create: read design_guide once, set \
 tokens with variables_set, build whole subtrees in one design_apply call (frames with auto layout, text, icons, \
 \"fill\"/\"hug\" sizes, \"$token\" colours, \"@key\" references; never compute coordinates), then design_check and \
-design_render (a PNG image) before you deliver.";
+design_render (a PNG image) before you deliver. \
+MOTION (animate a Design frame): read motion_guide once; motion_apply makes the frame a composition and animates \
+nodes with styles (fade_in, slide_in, scale_in, a stagger) or keys relative to the design (x -24 → 0, opacity 0 → 1; \
+never coordinates), then composition_frame_render shows instants as PNG images.";
 
 /// Command-line options.
 #[derive(Clone, Debug, PartialEq)]
@@ -414,8 +417,8 @@ fn error_response(id: Value, e: RpcError) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": { "code": e.0, "message": e.1 } })
 }
 
-/// A picture a tool returns, under the key `_mcp_image` of its output: [`tool_result`] turns it into an MCP image
-/// content block and leaves it out of the text.
+/// A picture a tool returns, under the key `_mcp_image` of its output (or a list under `_mcp_images`):
+/// [`tool_result`] turns each into an MCP image content block and leaves it out of the text.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct McpImage {
     /// Base64.
@@ -428,12 +431,17 @@ pub fn tool_result(out: Result<impl serde::Serialize, String>) -> Value {
     match out.and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string())) {
         Ok(mut v) => {
             let image = v.as_object_mut().and_then(|object| object.remove("_mcp_image"));
-            if let Some(image) = image.and_then(|image| serde_json::from_value::<McpImage>(image).ok()) {
+            let images = v.as_object_mut().and_then(|object| object.remove("_mcp_images"));
+            let mut pictures: Vec<McpImage> =
+                images.and_then(|images| serde_json::from_value(images).ok()).unwrap_or_default();
+            pictures.extend(image.and_then(|image| serde_json::from_value::<McpImage>(image).ok()));
+            if !pictures.is_empty() {
                 let text = serde_json::to_string_pretty(&v).unwrap_or_default();
-                let content = json!([
-                    { "type": "image", "data": image.data, "mimeType": image.mime_type },
-                    { "type": "text", "text": text },
-                ]);
+                let mut content: Vec<Value> = pictures
+                    .into_iter()
+                    .map(|image| json!({ "type": "image", "data": image.data, "mimeType": image.mime_type }))
+                    .collect();
+                content.push(json!({ "type": "text", "text": text }));
                 return json!({ "content": content, "structuredContent": v, "isError": false });
             }
             let text = serde_json::to_string_pretty(&v).unwrap_or_default();

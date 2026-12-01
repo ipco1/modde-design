@@ -289,7 +289,8 @@ impl TimeLayer {
     /// The first and last key, in composition time; `None` without keys.
     pub fn key_span(&self) -> Option<(f32, f32)> {
         let times = self.tracks.iter().flat_map(|track| track.keys.iter().map(|key| key.time_ms));
-        let (first, last) = times.fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), time| (lo.min(time), hi.max(time)));
+        let first = times.clone().fold(f32::INFINITY, f32::min);
+        let last = times.fold(f32::NEG_INFINITY, f32::max);
         if first > last {
             return None;
         }

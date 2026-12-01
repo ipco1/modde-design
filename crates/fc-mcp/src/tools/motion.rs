@@ -1,0 +1,373 @@
+//! The Motion tools: animate a Design frame with `motion_apply` (many operations, one undo step) or the tool of
+//! one operation (`composition_create`, `animation_style_apply`, `keys_set`, …, each the same command with one
+//! operation), read the timeline with `timeline_read`, `composition_list` and `keys_copy`, and look at instants
+//! with `composition_frame_render` (PNGs as MCP images). `motion_guide` explains the workflow.
+//!
+//! The model and the evaluation live in `fc_core::motion`; reads and renders work live (the app's board) and
+//! offline (the project on disk) alike.
+
+use super::{Desc, Tool, parse, to_json};
+use crate::Server;
+use fc_core::command::Command;
+use fc_core::design_tree::NodeRef;
+use fc_core::motion::apply::{
+    AnimationStyleApply, CompositionCreate, CompositionDelete, CompositionUpdate, KeysInterpolationSet, KeysMove,
+    KeysPaste, KeysQuantize, KeysRemove, KeysSet, LayerTimingUpdate, LayersSequence, LayersStagger,
+};
+use fc_core::motion::read::{self, CompositionList, KeysCopy, TimelineRead, TimelineView};
+use fc_core::motion::{MotionApply, MotionCommand, MotionOp, evaluate, target};
+use fc_core::{BoardId, Id};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+/// Scale of a frame render without one: one pixel per world unit.
+const DEFAULT_RENDER_SCALE: f32 = 1.0;
+/// Most instants one `composition_frame_render` draws (12 PNGs of a 1440 × 1024 screen are ~3 MB of base64).
+const MAX_RENDER_TIMES: usize = 12;
+
+/// One operation's tool: `{board, ...the operation's fields}` sent as a `motion_apply` with that operation.
+macro_rules! op_tool {
+    ($name:literal, $op:ident) => {
+        Tool {
+            name: $name,
+            desc: Desc::Schema(concat!("Applies `", $name, "`.")),
+            schema: on_board::<$op>,
+            run: |server, args| {
+                let call = parse::<OnBoard<$op>>(args)?;
+                run_ops(server, call.board, vec![MotionOp::$op(call.op)])
+            },
+        }
+    };
+}
+
+pub(super) fn tools() -> Vec<Tool> {
+    vec![
+        Tool {
+            name: "motion_apply",
+            desc: Desc::Schema("Animates a Design frame in one call."),
+            schema: || schemars::schema_for!(MotionApply),
+            run: motion_apply,
+        },
+        op_tool!("composition_create", CompositionCreate),
+        op_tool!("composition_update", CompositionUpdate),
+        op_tool!("composition_delete", CompositionDelete),
+        op_tool!("animation_style_apply", AnimationStyleApply),
+        op_tool!("keys_set", KeysSet),
+        op_tool!("keys_move", KeysMove),
+        op_tool!("keys_remove", KeysRemove),
+        op_tool!("keys_paste", KeysPaste),
+        op_tool!("keys_interpolation_set", KeysInterpolationSet),
+        op_tool!("keys_quantize", KeysQuantize),
+        op_tool!("layer_timing_update", LayerTimingUpdate),
+        op_tool!("layers_stagger", LayersStagger),
+        op_tool!("layers_sequence", LayersSequence),
+        Tool {
+            name: "timeline_read",
+            desc: Desc::Schema("Reads a board's compositions, layers and keys."),
+            schema: || schemars::schema_for!(TimelineRead),
+            run: timeline_read,
+        },
+        Tool {
+            name: "composition_list",
+            desc: Desc::Schema("Lists a board's compositions."),
+            schema: || schemars::schema_for!(CompositionList),
+            run: composition_list,
+        },
+        Tool {
+            name: "keys_copy",
+            desc: Desc::Schema("Copies a node's keys for keys_paste."),
+            schema: || schemars::schema_for!(KeysCopy),
+            run: keys_copy,
+        },
+        Tool {
+            name: "composition_frame_render",
+            desc: Desc::Schema("Renders instants of a composition to PNG images."),
+            schema: || schemars::schema_for!(FrameRender),
+            run: composition_frame_render,
+        },
+        Tool {
+            name: "motion_guide",
+            desc: Desc::Hand(
+                "Explains how to animate a Design frame with the Motion tools: a composition, styles with a \
+                 stagger or keys relative to the design, easing, then composition_frame_render to look. Read it \
+                 once first.",
+            ),
+            schema: || schemars::schema_for!(super::NoArgs),
+            run: |_, _| Ok(json!({ "guide": GUIDE })),
+        },
+    ]
+}
+
+/// MCP tool name of a Motion command: a call with one operation is that operation's tool.
+pub(super) fn tool_name(cmd: &MotionCommand) -> &'static str {
+    match cmd {
+        MotionCommand::Apply(apply) => match apply.ops.as_slice() {
+            [op] => op.name(),
+            _ => "motion_apply",
+        },
+    }
+}
+
+/// An operation's arguments with the board it works on.
+#[derive(Deserialize)]
+struct OnBoard<T> {
+    board: BoardId,
+    #[serde(flatten)]
+    op: T,
+}
+
+/// The schema of an operation's arguments plus `board`.
+fn on_board<T: JsonSchema>() -> schemars::Schema {
+    let mut schema = schemars::schema_for!(T);
+    if let Some(object) = schema.as_object_mut() {
+        let properties = object.entry("properties").or_insert_with(|| json!({}));
+        if let Some(properties) = properties.as_object_mut() {
+            properties.insert("board".into(), json!({ "type": "integer", "format": "uint64", "minimum": 0 }));
+        }
+        let required = object.entry("required").or_insert_with(|| json!([]));
+        if let Some(required) = required.as_array_mut() {
+            required.insert(0, json!("board"));
+        }
+    }
+    schema
+}
+
+// ------------------------------------------------------------------ motion_apply
+
+/// What a Motion edit answers: the board's compositions with each layer's start, end and properties, so the
+/// agent sees the timing it made without another read.
+#[derive(Serialize)]
+struct Applied {
+    #[serde(flatten)]
+    timeline: TimelineView,
+}
+
+fn motion_apply(server: &mut Server, args: Value) -> Result<Value, String> {
+    let apply = parse::<MotionApply>(args)?;
+    let board = apply.board;
+    run_ops(server, board, apply.ops)
+}
+
+fn run_ops(server: &mut Server, board: BoardId, ops: Vec<MotionOp>) -> Result<Value, String> {
+    let command = Command::Motion(MotionCommand::Apply(MotionApply { board, ops }));
+    server.apply(command)?;
+    let (doc, _) = server.board_doc(board)?;
+    let read = TimelineRead { board, include_keys: Some(false), ..Default::default() };
+    to_json(Applied { timeline: read::timeline(&doc, &read)? })
+}
+
+// ------------------------------------------------------------------ reads
+
+fn timeline_read(server: &mut Server, args: Value) -> Result<Value, String> {
+    let read = parse::<TimelineRead>(args)?;
+    let (doc, _) = server.board_doc(read.board)?;
+    to_json(read::timeline(&doc, &read)?)
+}
+
+fn composition_list(server: &mut Server, args: Value) -> Result<Value, String> {
+    let list = parse::<CompositionList>(args)?;
+    let (doc, _) = server.board_doc(list.board)?;
+    to_json(read::list(&doc))
+}
+
+fn keys_copy(server: &mut Server, args: Value) -> Result<Value, String> {
+    let copy = parse::<KeysCopy>(args)?;
+    let (doc, _) = server.board_doc(copy.board)?;
+    to_json(read::copy(&doc, &copy)?)
+}
+
+// ------------------------------------------------------------------ composition_frame_render
+
+/// Renders a composition at instants as PNG images you can look at (Motion: the viewer at the playhead). Each
+/// picture is the frame's box at that composition time; content that slides out of it is cut, as in the video.
+/// Returns one MCP image per instant, with its frame number and whether it shows the static design (every
+/// animated node as designed). `save_to` also writes the files. Nothing on the board changes.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct FrameRender {
+    pub board: BoardId,
+    /// The composition (its frame). Default: the board's only one.
+    #[serde(default)]
+    pub composition: Option<NodeRef>,
+    /// One instant or several, in composition milliseconds (at most 12). Default: the start, the middle and the
+    /// end.
+    #[serde(default)]
+    pub time_ms: Option<Times>,
+    /// Pixels per world unit, 0.05–4. Default 1.
+    #[serde(default)]
+    pub scale: Option<f32>,
+    /// Also write the PNGs: an absolute path ending in `.png`; with several instants each file gets `-<time>ms`
+    /// before the extension.
+    #[serde(default)]
+    pub save_to: Option<String>,
+}
+
+/// One time or a list.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum Times {
+    One(f32),
+    Many(Vec<f32>),
+}
+
+#[derive(Serialize)]
+struct Rendered {
+    composition: Id,
+    name: String,
+    frames: Vec<RenderedFrame>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    skipped: Vec<fc_core::export::svg::SkippedItem>,
+    /// Turned into MCP image blocks by `tool_result`, in the order of `frames`.
+    #[serde(rename = "_mcp_images")]
+    images: Vec<crate::McpImage>,
+}
+
+#[derive(Serialize)]
+struct RenderedFrame {
+    time_ms: f32,
+    /// The frame number at the composition's fps.
+    frame: u32,
+    width: u32,
+    height: u32,
+    /// Every animated node is as designed at this instant.
+    is_static_design: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    saved_to: Option<String>,
+}
+
+fn composition_frame_render(server: &mut Server, args: Value) -> Result<Value, String> {
+    let render = parse::<FrameRender>(args)?;
+    let save_to = render.save_to.as_deref().map(super::design_tree::check_png_path).transpose()?;
+    crate::fonts::register_board(server, render.board);
+    let (doc, _) = server.board_doc(render.board)?;
+    let composition = match &render.composition {
+        Some(reference) => {
+            let frame = target::frame(&doc, reference)?;
+            doc.timeline.composition(frame).ok_or(format!("frame {frame} has no composition"))?
+        }
+        None => match doc.timeline.compositions.as_slice() {
+            [only] => only,
+            [] => return Err("this board has no composition; start with composition_create".into()),
+            _ => return Err("this board has several compositions; say which in `composition`".into()),
+        },
+    };
+    let times = match &render.time_ms {
+        Some(Times::One(time)) => vec![*time],
+        Some(Times::Many(times)) => times.clone(),
+        None => vec![0.0, composition.duration_ms * 0.5, composition.duration_ms],
+    };
+    if times.is_empty() || times.len() > MAX_RENDER_TIMES {
+        return Err(format!("give 1 to {MAX_RENDER_TIMES} times"));
+    }
+    let frame = doc.item(composition.frame).ok_or("the composition's frame is gone")?;
+    let framing = fc_core::export::svg::Framing {
+        area: Some(frame.transform.aabb()),
+        background: composition.background,
+    };
+    let assets_dir = fc_core::project::assets_dir(server.root());
+    let read_asset = |id: &str| std::fs::read(fc_core::assets::asset_path(&assets_dir, id)).ok();
+    let scale = render.scale.unwrap_or(DEFAULT_RENDER_SCALE);
+    let mut frames = Vec::new();
+    let mut images = Vec::new();
+    let mut skipped = Vec::new();
+    for time_ms in times {
+        let posed = evaluate::frame_at(&doc, composition.frame, time_ms).map_err(|error| error.to_string())?;
+        let export = fc_core::export::svg::export_framed(&posed, &[composition.frame], &read_asset, framing)
+            .map_err(|error| error.to_string())?;
+        let png = crate::render::png(&export.svg, export.size, scale)?;
+        let saved_to = match &save_to {
+            Some(path) => Some(write_png(path, time_ms, render_count(&render), &png.bytes)?),
+            None => None,
+        };
+        let clamped = time_ms.clamp(0.0, composition.duration_ms);
+        frames.push(RenderedFrame {
+            time_ms: clamped,
+            frame: (clamped * composition.fps / 1_000.0).round() as u32,
+            width: png.width,
+            height: png.height,
+            is_static_design: evaluate::pose_at(&doc, composition, time_ms).is_at_rest(),
+            saved_to,
+        });
+        images.push(crate::McpImage { data: crate::base64::encode(&png.bytes), mime_type: "image/png".into() });
+        skipped = export.skipped;
+    }
+    to_json(Rendered { composition: composition.frame, name: composition.name.clone(), frames, skipped, images })
+}
+
+fn render_count(render: &FrameRender) -> usize {
+    match &render.time_ms {
+        Some(Times::Many(times)) => times.len(),
+        Some(Times::One(_)) => 1,
+        None => 3,
+    }
+}
+
+/// Writes one PNG; with several instants the time goes before the extension (`shot-1000ms.png`).
+fn write_png(path: &std::path::Path, time_ms: f32, count: usize, bytes: &[u8]) -> Result<String, String> {
+    let path = if count > 1 {
+        let stem = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or("frame");
+        path.with_file_name(format!("{stem}-{}ms.png", time_ms.round()))
+    } else {
+        path.to_path_buf()
+    };
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder).map_err(|error| format!("can't create {}: {error}", folder.display()))?;
+    }
+    std::fs::write(&path, bytes).map_err(|error| format!("can't write {}: {error}", path.display()))?;
+    Ok(path.display().to_string())
+}
+
+// ------------------------------------------------------------------ the guide
+
+/// The workflow `motion_guide` explains (also summed up in the server's `instructions`).
+pub const GUIDE: &str = r##"# Animating with Frankencanvas (Motion)
+
+Motion animates a Design frame: the frame becomes a **composition** (duration, fps, repeat), its nodes get
+**keys** on a timeline, and `composition_frame_render` shows any instant as a PNG. Build the screen first with
+the Design tools (`design_guide`).
+
+## Values are relative to the design: never compute a coordinate
+- `x`, `y`, `width`, `height`, `radius`: pixels added to the design value (0 = as designed).
+- `rotation`: degrees added. `scale`, `opacity`: times the design value (1 = as designed).
+- `fill`: a colour (`#2563EB`).
+So "slide in from 24 px left" is `x: -24 → 0` on any node, and an entrance's last key is the design itself.
+
+## Nodes
+Ids, layer paths or keys, inside the composition's frame. One path may name several nodes: `"Summary/*"` is every
+card of the strip, in layer order (first in auto layout first), the order a stagger follows. `"@sidebar"` is the
+node whose design key is `sidebar`. `timeline_read` and `design_read` give paths.
+
+## One call: motion_apply (one undo step, all or nothing)
+```json
+{"board": B, "ops": [
+ {"op": "composition_create", "frame": "@screen", "duration_ms": 2000, "fps": 30},
+ {"op": "animate", "nodes": ["@sidebar"], "style": ["fade_in", "slide_in"], "side": "left", "distance": 24,
+  "duration_ms": 500, "easing": "ease_out"},
+ {"op": "animate", "nodes": ["Summary/*"], "style": ["fade_in", "slide_in"], "side": "bottom", "distance": 12,
+  "start_ms": 300, "duration_ms": 500, "stagger_ms": 100}
+]}
+```
+- Operations without `composition` use the one the operation before used (or the board's only one).
+- Styles (`animate`, also `animation_style_apply`): `fade_in`, `slide_in`, `scale_in` and `fade_out`,
+  `slide_out`, `scale_out`; a list plays together. `side` (`left`, `right`, `top`, `bottom`), `distance` (px,
+  default 24), `scale` (default 0.9), `start_ms` (default 0; exits end with the composition), `duration_ms`
+  (default 400), `stagger_ms` (each next node that much later), `easing` (default `ease_out` in, `ease_in` out).
+- Keys by hand: `{"op": "keys_set", "nodes": [...], "property": "rotation", "keys": [{"time_ms": 0, "value": -8,
+  "easing": "ease_out"}, {"time_ms": 600, "value": 0}], "stagger_ms": 80}`. `easing` on a key shapes the segment
+  to the next key.
+- Easing: `linear`, `ease`, `ease_in`, `ease_out`, `ease_in_out`, `ease_out_back` (overshoot), `hold`, or a CSS
+  curve `[x1, y1, x2, y2]`. `keys_interpolation_set` changes it later (`easing`, or one side with `ease_in` /
+  `ease_out`: `linear`, `hold`, `{"bezier": [x, y]}`).
+- Timing: `keys_move` (`by_ms`), `keys_remove`, `keys_quantize` (snap to frames), `layer_timing_update`
+  (`shift_ms`, `in_ms`, `out_ms`: the node shows only in between), `layers_stagger` (`interval_ms`),
+  `layers_sequence` (one after another, `overlap_ms`). Keys picks take `property`, `start_ms`, `end_ms`.
+- `keys_copy` (read) + `keys_paste` (`at_ms`) reuse a motion on other nodes.
+Each operation is also a tool of the same name with `board`.
+
+## Look (1 call)
+`composition_frame_render` with `time_ms: [0, 1000, 2000]` returns one PNG per instant (default: start, middle,
+end) and says which frames show the static design (`is_static_design`). `timeline_read` lists layers with
+`start_ms`, `end_ms` and keys (filter with `nodes`, `properties`; `include_keys: false` for a summary).
+
+Call `history_checkpoint` when the request is done: everything since the last one undoes as one step.
+"##;

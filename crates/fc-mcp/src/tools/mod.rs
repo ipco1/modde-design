@@ -29,6 +29,7 @@ mod kanban;
 mod layout;
 mod links;
 mod map;
+mod motion;
 mod organisation;
 mod output;
 mod page;
@@ -136,6 +137,7 @@ pub fn tools() -> Vec<Tool> {
         output::tools(),
         layout::tools(),
         vector::tools(),
+        motion::tools(),
     ];
     families.into_iter().flatten().collect()
 }
@@ -215,6 +217,7 @@ pub fn tool_name(c: &Command) -> &'static str {
         Command::Vector(c) => vector::vector_tool_name(c),
         Command::Variables(c) => design_tree::variables_tool_name(c),
         Command::Design(c) => design_tree::design_tool_name(c),
+        Command::Motion(c) => motion::tool_name(c),
     }
 }
 

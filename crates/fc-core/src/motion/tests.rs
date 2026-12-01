@@ -213,7 +213,8 @@ fn easing_and_quantize_change_the_picked_keys() {
     let track = composition.layer(names["sidebar"]).unwrap().track(Property::Rotation).unwrap();
     let times: Vec<f32> = track.keys.iter().map(|key| key.time_ms).collect();
     assert_eq!(times, [0.0, 500.0]);
-    assert_eq!(Easing::of_sides(track.keys[0].ease_out, track.keys[1].ease_in), Easing::Preset(EasingPreset::EaseInOut));
+    let easing = Easing::of_sides(track.keys[0].ease_out, track.keys[1].ease_in);
+    assert_eq!(easing, Easing::Preset(EasingPreset::EaseInOut));
 }
 
 #[test]
@@ -247,7 +248,10 @@ fn layer_in_and_out_points_hide_the_node_outside_them() {
         { "op": "layer_timing_update", "nodes": ["@logo"], "in_ms": 500, "out_ms": 1500 }
     ]);
     motion(&mut ws, board, ops).unwrap();
-    let is_hidden = |time_ms: f32| frame_at(doc(&ws, board), names["screen"], time_ms).unwrap().item(names["logo"]).unwrap().is_hidden;
+    let is_hidden = |time_ms: f32| {
+        let posed = frame_at(doc(&ws, board), names["screen"], time_ms).unwrap();
+        posed.item(names["logo"]).unwrap().is_hidden
+    };
     assert_eq!([is_hidden(0.0), is_hidden(500.0), is_hidden(1_499.0), is_hidden(1_500.0)], [true, false, false, true]);
     let backwards = json!([{ "op": "layer_timing_update", "nodes": ["@logo"], "out_ms": 100 }]);
     assert!(motion(&mut ws, board, backwards).unwrap_err().contains("before it comes in"));
@@ -264,7 +268,8 @@ fn fill_keys_take_colours_and_mix_between_them() {
     motion(&mut ws, board, ops).unwrap();
     let halfway = frame_at(doc(&ws, board), names["screen"], 500.0).unwrap();
     assert_eq!(halfway.item(names["logo"]).unwrap().style.fill.0, [128, 0, 0, 255]);
-    let number = json!([{ "op": "keys_set", "nodes": ["@logo"], "property": "fill", "keys": [{ "time_ms": 0, "value": 1 }] }]);
+    let number = json!([{ "op": "keys_set", "nodes": ["@logo"], "property": "fill",
+                          "keys": [{ "time_ms": 0, "value": 1 }] }]);
     assert!(motion(&mut ws, board, number).unwrap_err().contains("fill keys take a colour"));
 }
 
@@ -272,7 +277,8 @@ fn fill_keys_take_colours_and_mix_between_them() {
 fn hostile_times_and_unknown_nodes_are_refused() {
     let (mut ws, board, _) = screen();
     motion(&mut ws, board, json!([{ "op": "composition_create", "frame": "@screen" }])).unwrap();
-    let far = json!([{ "op": "keys_set", "nodes": ["@logo"], "property": "x", "keys": [{ "time_ms": 1e12, "value": 0 }] }]);
+    let far = json!([{ "op": "keys_set", "nodes": ["@logo"], "property": "x",
+                       "keys": [{ "time_ms": 1e12, "value": 0 }] }]);
     assert!(motion(&mut ws, board, far).unwrap_err().contains("milliseconds"));
     let unknown = json!([{ "op": "animate", "nodes": ["Nope/*"], "style": "fade_in" }]);
     assert!(motion(&mut ws, board, unknown).unwrap_err().contains("no node inside frame"));

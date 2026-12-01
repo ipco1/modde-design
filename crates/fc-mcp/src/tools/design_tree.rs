@@ -251,7 +251,7 @@ fn design_render(server: &mut Server, args: Value) -> Result<Value, String> {
     })
 }
 
-fn check_png_path(path: &str) -> Result<std::path::PathBuf, String> {
+pub(super) fn check_png_path(path: &str) -> Result<std::path::PathBuf, String> {
     let path = crate::media::expand_tilde(path);
     if !path.is_absolute() {
         return Err("save_to must be an absolute path".into());
