@@ -48,6 +48,33 @@ with Preferences › Theme › open, and six sections in the dark theme.
 MCP parity: every row is a preference. The app needs a `prefs_set` tool for each new key when it is built
 (`fc_core::remote::PrefsSet` exists for today's keys).
 
-## Part 2 · Account (next)
+## Part 2 · Account (done, waiting for approval)
+
+Pencil: frame `13 · Account` (`tNvZS`), next to Settings. Exports: `docs/design/interfaz/pantallas/account/`.
+
+**Principle (*judgment*, the app is local first):** the app works without an account. Signing in only adds sync
+between computers and sharing. Every sign-in screen offers "Continue without an account".
+
+**Where it lives, like Figma:** the avatar at the right end of the top bar opens the account menu; Settings gets an
+**Account** group (Profile, Security, Plan and billing). Signed out, the group is one **Sign in** item.
+
+| Place | Content |
+|:--|:--|
+| Account menu, signed in | Name, email and plan · Account settings… · Settings… · Theme › · Switch account › (accounts, add another) · Upgrade to Cloud… · Help › · What's new · Sign out |
+| Account menu, signed out | Not signed in · Sign in… · Create an account… · Settings… · Theme › · Help › · What's new |
+| Sign in | Google, GitHub, email · Continue without an account · email and password (focus, wrong password, signing in) · code sent by email · two-factor code (wrong) · create an account · reset password |
+| Profile | Photo (upload, remove) · Name · Email (change, confirmed by password and a link) · Cursor colour · Sign-in methods (Google, GitHub: connect, disconnect) · Delete account (type DELETE) |
+| Security | Password · Two-factor (set up with a QR code and a typed key, then a code) · Recovery codes · Signed-in devices (this device, sign out others) · Access tokens for agents and scripts (new token shown once, revoke, expired) — Figma has REST API tokens; here they serve MCP clients that run elsewhere |
+| Plan and billing | Local (free, current) and Cloud plans · Payment method · Billing email · Invoices (paid, due, download) |
+
+Plan names and the price are placeholders (*judgment*; the owner plans a paid service later, AGENTS 2026-11-26).
+
+**Components:** `Account/AvatarButton` (default, hover, open, signed out), `Auth/Field` (default, focus, error,
+disabled), `Auth/ProviderButton` (Google, GitHub, email × default, hover), `Auth/CodeInput` (empty, typing,
+error), `Account/SessionRow` (this device, other), `Account/LinkedRow` (linked, unlinked), `Account/TokenRow`
+(active, expired), `Account/PlanCard` (local current, cloud offer, cloud current), `Account/InvoiceRow` (paid, due).
+
+MCP parity: none of this changes the board model. Sign-in and tokens are app and server state; an agent never
+signs in for the user.
 
 ## Part 3 · Collaboration (next)

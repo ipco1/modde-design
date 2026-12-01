@@ -2,6 +2,16 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-30 · Account (part 2 of settings, account, collaboration)
+- Pencil, new frame `13 · Account` (`tNvZS`) next to `12 · Settings`: 9 components with their states (avatar
+  button, field, provider button, code input, session, linked method, token, plan card, invoice), 8 sign-in
+  screens, the account menu signed in (Switch account open) and signed out, the Settings Account group (Profile,
+  Security, Plan and billing, signed-out panel, Cloud plan with invoices), 4 dialogs (two-factor setup, new token,
+  change email, delete account) and dark copies.
+- The Settings window in `12 · Settings` now has the Account group at the top of its list (24 windows updated).
+- Doc: `docs/design/settings-account-collab.md` part 2. Exports: `docs/design/interfaz/pantallas/account/`.
+- Verified: Pencil screenshots of every screen and component. Not verified: no app code changed.
+
 ## 2026-11-30 · Settings window and Preferences menu (part 1 of settings, account, collaboration)
 - Pencil, new frame `12 · Settings` (`x4w1M`) in its own page row: 10 components with their states (nav item,
   row, section header, theme card, shortcut row, status pill, agent client, storage meter, confirm), the Settings
