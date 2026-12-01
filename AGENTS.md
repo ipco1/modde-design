@@ -21,8 +21,8 @@ on one infinite canvas, written in Rust.
   screens Inicio `brMHZ`/`ftQbq`, Draft `zZiQ3`/`XDzPi`, Design `b3W41`/`VWmoM`, extra states `B0kVK`/`F0fk3`
   (light/dark). Motion: components `kXscc`, bars and panels `MbAyr`, screens `smUKp`/`lABwq` (M-01 to M-09); its
   layout is the owner's (After Effects timeline, DaVinci-style page/frame browser, output section at the top of the
-  properties panel). Context menus and floating bars: `i3UXht` (rules in `docs/design/menus-and-bars.md`; screens
-  X-01 to X-08). Every string in the kit is English. PNG exports: `docs/design/interfaz/` (`pantallas/<area>/<frame id>.png`, `componentes/`). The old v3
+  properties panel). Context menus and floating bars: `eGS4e` (rules in `docs/design/menus-and-bars.md`; screens
+  X-01 to X-09; built after Figma/FigJam, always dark). Every string in the kit is English. PNG exports: `docs/design/interfaz/` (`pantallas/<area>/<frame id>.png`, `componentes/`). The old v3
   frame survives in `docs/design/backup/` and `docs/design/frankencanvas-v3.png`.
 
 ## 2. How we work
@@ -124,6 +124,12 @@ cargo clippy --workspace --all-targets
 ```
 
 ## 3. Owner feedback log (newest first)
+
+- **2026-11-30 (menus and bars must look like Figma)**
+  - "The one you made is wrong, it must look like Figma." Every button, every state and every working screen,
+    built after Figma and FigJam (the owner left the Figma app open as the reference). Menus, floating bars,
+    popovers and tooltips are dark in both themes, like Figma. This replaces the theme-following bar of the first
+    `07c` version.
 
 - **2026-11-30 (language and autonomy)**
   - "The whole interface must be in English. Everything." Every visible string in the Pencil kit and the app is

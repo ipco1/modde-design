@@ -1120,7 +1120,12 @@ binary can run in the cloud later.
     `canvas/format_bar.rs` parts; button states on/mixed; hide while dragging; flip below when no room
   - [ ] Design layer and canvas menus (Figma order), Design text and frame bars
   - [ ] Motion layer, keyframe and composition menus (with Motion)
-  - [ ] Bar dark in both themes or theme-following: owner decision (`menus-and-bars.md`)
+  - [x] Look: rebuilt after Figma/FigJam (owner: "it must look like Figma"); menus, bars, popovers and tooltips are
+    always dark (`overlay/*` tokens, same values in both themes), Pencil `07c` frame `eGS4e`
+  - [ ] `theme.rs`: add the `overlay_*` token functions (pen variables `overlay/*`) and use them for every menu,
+    popover, tooltip and floating bar, in both themes
+  - [ ] Selection handles like FigJam: white corner squares, connector dots 18 px out, handles hidden while a
+    popover is open
 
 ## Done before the draft
 

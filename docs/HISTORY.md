@@ -2,6 +2,32 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-30 · Menus and floating bars rebuilt after Figma and FigJam
+- Owner: "the one you made is wrong, it must look like Figma", with every button, state and working screen. He left
+  the Figma desktop app open as the reference.
+- Reference captured from FigJam (board "Pruebas"; a throwaway text, shape and connector were created and deleted
+  again): the sticky note, text, shape and connector bars, every popover they open, tooltips, the canvas and object
+  menus and a submenu. Colours and sizes were measured from the pixels (bar `#1E1E1E`, 40 px, radius 12; menu rows
+  24 px, 11 px text; hover `#2C2C2C`; dividers `#383838`; selection `#0D99FF`).
+- Pencil, new frame `07c · Context menus and floating bars` (`eGS4e`); the rejected one is parked as `07c-old`
+  (`i3UXht`), not deleted:
+  - new variables `overlay/*` (same values in both themes; border and shadow differ in dark);
+  - base `MenuItem`, `ContextMenu`, `MenuSeparator`, `MenuHeader`, `TextFormatBar` and every other menu or
+    popover container in the kit (52) restyled dark; 121 row overrides recoloured;
+  - bar parts with every state: `BarButton` (rest, hover, pressed, on, mixed, disabled, open), `BarMenuButton`,
+    `BarColor` (incl. mixed and none), `BarTextMenu`, `BarSelect`, `BarField`, `BarDivider`; `Tooltip/Arrow`;
+  - 11 bars (note, text, shape, shape with text, image, line, video, board, several, Design text, Design frame)
+    and 18 popovers;
+  - every note state in place (selected, hover + tooltip, editing, each popover open, More, mixed, locked, flipped
+    below), 16 other scenes (text, shape, image, line, video, board, several, Design), 11 menu scenes with
+    submenus (Draft, Design, Motion, greyed Paste with its tooltip);
+  - screens X-01 to X-09, light and dark.
+- Docs: `docs/design/menus-and-bars.md` (Look section, bars table, screens), AGENTS (feedback, frame id), TODO.
+- Exports: `docs/design/interfaz/pantallas/menus/` (18 PNG, old 8 removed), `componentes/` sections 1-8 (old
+  `rYJyW.png` removed).
+- Verified: Pencil screenshots of every section and screen. Not verified: no app code changed (the app still has
+  the old menus; TODO lists the `theme.rs` and canvas work). The owner has not reviewed it yet.
+
 ## 2026-11-30 · Short context menus, floating bars, English kit, Windows build
 - Owner: the right-click menu is "gigantic"; collapse it like Figma and Pencil. Selecting a note or a text needs a
   FigJam-style floating property bar. Design every missing component, button, icon and state. The whole interface
