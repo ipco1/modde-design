@@ -1,6 +1,6 @@
 """MOA5 · Spring and a curved path: a ticket card bounces in along a curve. It starts 320 px left of and 220 px
 below its place on a dark 800 × 500 stage, rises and swings right along an arc, overshoots its place with a spring
-and settles there at 900 ms, fading in over the first 250 ms. The agent looks at ten instants.
+and settles there at 900 ms, fading in over the first 250 ms. The agent looks at twelve instants.
 
     nice -n 19 cargo build -p fc-mcp -j 4
     python3 scripts/scenarios/motion_spring_path.py
@@ -26,7 +26,8 @@ OUT = REPO / "target" / "scenarios" / "MOA5"
 PROJECT = "/tmp/fc-moa5"
 MAX_CALLS = 4
 SCALE = 0.5
-TIMES_MS = [0, 100, 200, 300, 400, 500, 600, 700, 900, 1200]
+# Dense at the start, where the bouncy spring covers most of the arc, so the trail shows the curve.
+TIMES_MS = [0, 50, 100, 150, 200, 300, 400, 500, 600, 700, 900, 1200]
 # Where the card starts, relative to its design (pixels), and where the path's handles point.
 START = (-320, 220)
 LEAVE = [0, -260]
@@ -138,7 +139,8 @@ def main():
         }
         if shutil.which("magick"):
             trail = OUT / "ticket-trail.png"
-            subprocess.run(["magick", *result["renders"][1:9], "-evaluate-sequence", "max", str(trail)], check=False)
+            in_flight = [path for time, path in zip(TIMES_MS, result["renders"]) if 0 < time < 900]
+            subprocess.run(["magick", *in_flight, "-evaluate-sequence", "max", str(trail)], check=False)
             result["trail"] = str(trail)
         (OUT / "result.json").write_text(json.dumps(result, indent=2))
         print(json.dumps(result, indent=2))
