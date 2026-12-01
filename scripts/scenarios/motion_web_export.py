@@ -58,6 +58,8 @@ MAX_ALPHA_DIFF = 0.01
 # The share of the frame that must be see-through for the check to mean anything.
 MIN_TRANSPARENT = 0.10
 LOTTIE_WEB = TARGET / "node" / "node_modules" / "lottie-web" / "build" / "player" / "lottie_svg.min.js"
+PUPPETEER = TARGET / "node" / "node_modules" / "puppeteer-core"
+CHROMIUM_PAGE = Path(__file__).resolve().parent / "chromium_page.cjs"
 
 
 def run(command, **options):
@@ -163,11 +165,21 @@ def chromium():
     raise SystemExit("no Chromium on PATH")
 
 
-def browser(arguments, page, timeout=600):
-    command = [chromium(), "--headless", "--disable-gpu", "--hide-scrollbars", "--allow-file-access-from-files",
-               "--autoplay-policy=no-user-gesture-required", "--force-device-scale-factor=1",
-               "--run-all-compositor-stages-before-draw", *arguments, page.as_uri()]
-    return run(command, text=True, timeout=timeout).stdout
+def puppeteer():
+    if not PUPPETEER.exists():
+        run(["npm", "install", "--no-audit", "--no-fund", "--prefix", str(TARGET / "node"), "puppeteer-core@23"])
+    return PUPPETEER
+
+
+def browser(page, width, height, screenshot=None, timeout=600):
+    """Opens `page` in headless Chromium in real time until it sets `window.RESULT`; returns that result and the
+    page's errors (`chromium_page.cjs`)."""
+    command = ["node", str(CHROMIUM_PAGE), str(puppeteer().parent), chromium(), page.as_uri(), str(width),
+               str(height)]
+    if screenshot:
+        command.append(str(screenshot))
+    answer = json.loads(run(command, text=True, timeout=timeout).stdout)
+    return answer["result"], answer["errors"]
 
 
 def stills_page(data_js):
@@ -179,24 +191,33 @@ html, body {{ margin: 0; background: rgb{MAGENTA}; }}
 .player {{ width: {WIDTH}px; height: {HEIGHT}px; overflow: hidden; }}
 </style><script src="{lottie_web().as_uri()}"></script><script src="{data_js.name}"></script></head>
 <body>{players}<script>
+let stopped = 0;
 {json.dumps(FRAMES)}.forEach((frame, index) => {{
   const animation = lottie.loadAnimation({{ container: document.getElementById('player' + index), renderer: 'svg',
     loop: false, autoplay: false, animationData: JSON.parse(JSON.stringify(window.ANIMATION)) }});
-  animation.addEventListener('DOMLoaded', () => animation.goToAndStop(frame, true));
+  animation.addEventListener('DOMLoaded', () => {{
+    animation.goToAndStop(frame, true);
+    stopped += 1;
+    // Two animation frames after the last player stopped, everything is painted.
+    if (stopped === {len(FRAMES)}) {{
+      requestAnimationFrame(() => requestAnimationFrame(() => {{ window.RESULT = {{ stopped }}; }}));
+    }}
+  }});
 }});
 </script></body></html>""")
     return page
 
 
 def playback_page(data_js, webm, transparent_points, opaque_points):
-    """A page that plays the Lottie file and the WebM for three seconds and writes what it saw into the DOM."""
+    """A page that plays the Lottie file and the WebM for three seconds, then shows the WebM's frame VIDEO_FRAME
+    and sets `window.RESULT` to what it saw, with that frame as a PNG data URL."""
     page = OUT / "playback.html"
     page.write_text(f"""<!doctype html><html><head><meta charset="utf-8"><style>
 html, body {{ margin: 0; background: rgb{MAGENTA}; }}
 #lottie {{ width: {WIDTH // 4}px; height: {HEIGHT // 4}px; }}
 </style><script src="{lottie_web().as_uri()}"></script><script src="{data_js.name}"></script></head><body>
 <div id="lottie"></div><video id="video" src="{webm.name}" muted autoplay loop playsinline></video>
-<pre id="result">waiting</pre><pre id="frame"></pre><script>
+<script>
 const seen = new Set();
 const animation = lottie.loadAnimation({{ container: document.getElementById('lottie'), renderer: 'svg', loop: true,
   autoplay: true, animationData: window.ANIMATION }});
@@ -230,8 +251,8 @@ setTimeout(() => {{
     played.seeked_to = video.currentTime;
     played.transparent_alpha = alphaAt(pixels, {json.dumps(transparent_points)});
     played.opaque_alpha = alphaAt(pixels, {json.dumps(opaque_points)});
-    document.getElementById('frame').textContent = canvas.toDataURL('image/png');
-    document.getElementById('result').textContent = 'RESULT ' + JSON.stringify(played);
+    played.frame_png = canvas.toDataURL('image/png');
+    window.RESULT = played;
   }}, {{ once: true }});
   video.currentTime = {(VIDEO_FRAME + 0.5) / FPS};
 }}, 3000);
@@ -302,8 +323,7 @@ def main():
     data_js = OUT / "animation.js"
     data_js.write_text("window.ANIMATION = " + lottie_path.read_text() + ";\n")
     stills_png = OUT / "lottie-chromium.png"
-    browser(["--virtual-time-budget=20000", f"--window-size={WIDTH},{HEIGHT * len(FRAMES)}",
-             f"--screenshot={stills_png}"], stills_page(data_js))
+    _, stills_errors = browser(stills_page(data_js), WIDTH, HEIGHT * len(FRAMES), screenshot=stills_png)
     stills = over(rgba(stills_png), MAGENTA)
     lottie_diffs = []
     lottie_transparent_kept = []
@@ -318,19 +338,12 @@ def main():
 
     transparent_points = sample_points(reference_alpha == 0)
     opaque_points = sample_points(reference_alpha == 255)
-    dom = browser(["--virtual-time-budget=10000", "--dump-dom"],
-                  playback_page(data_js, webm_path, transparent_points, opaque_points))
-    marker = dom.find("RESULT ")
-    played = json.loads(dom[marker + 7:dom.find("</pre>", marker)].replace("&quot;", '"')) if marker >= 0 else {}
+    played, playback_errors = browser(playback_page(data_js, webm_path, transparent_points, opaque_points),
+                                      WIDTH, HEIGHT)
     # The frame Chromium showed after the seek, read back through a canvas (with its alpha), over magenta.
     video_png = OUT / "webm-chromium.png"
-    frame_marker = dom.find('<pre id="frame">data:image/png;base64,')
-    if frame_marker >= 0:
-        start = frame_marker + len('<pre id="frame">data:image/png;base64,')
-        video_png.write_bytes(base64.b64decode(dom[start:dom.find("</pre>", start)]))
-        video_shot = over(rgba(video_png), MAGENTA)
-    else:
-        video_shot = numpy.zeros((HEIGHT, WIDTH, 3), dtype=numpy.uint8)
+    video_png.write_bytes(base64.b64decode(played.pop("frame_png").split(",", 1)[1]))
+    video_shot = over(rgba(video_png), MAGENTA)
     video_diff = differing(video_shot[:HEIGHT, :WIDTH], over(reference[middle], MAGENTA))
     write_difference(OUT / f"webm-diff-{VIDEO_FRAME}.png", video_shot[:HEIGHT, :WIDTH], over(reference[middle], MAGENTA))
 
@@ -350,6 +363,7 @@ def main():
         "lottie_chromium": {"frames": FRAMES, "diff_shares": lottie_diffs,
                             "transparent_kept_shares": lottie_transparent_kept},
         "playback": played,
+        "page_errors": stills_errors + playback_errors,
         "webm_chromium_diff_share": video_diff,
         "composition": {key: composition[key] for key in ("frame", "duration_ms", "fps", "repeat", "background")
                         if key in composition},
@@ -376,6 +390,8 @@ def main():
             all(share <= MAX_LOTTIE_DIFF for share in lottie_diffs),
         "Lottie in Chromium keeps transparency (≥ 99 % of the reference's clear pixels show the page)":
             all(share >= 0.99 for share in lottie_transparent_kept),
+        "Chromium pages ran without errors (lottie-web read the whole file)":
+            not stills_errors and not playback_errors,
         "Lottie plays in Chromium (≥ 30 distinct frames in 3 s)": played.get("lottie_frames_seen", 0) >= 30,
         "WebM plays in a <video> in Chromium (time moves, no error)": played.get("video_error") is None
             and played.get("video_times_seen", 0) >= 3 and played.get("video_size") == [WIDTH, HEIGHT],
