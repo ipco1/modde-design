@@ -27,7 +27,7 @@ Where Frankencanvas stands against each goal, and what is left. Kiroween deadlin
 | M12 | Code export (K2–K4) | 0 % | 0 | 0 | 11 | 11 | after M10 |
 | — | Design complete (parts A–I) | 30 % | 72 | 140 | 258 | 470 | — |
 | — | Story | not specified | | | | | waits for a decision |
-| — | Motion | specified (`docs/motion-funciones.md`, MO1-MO28) | | | | | launch mode (owner, 2026-11-30); MOA1 and MOA2 pass, the app screen is built and MOP1 waits for a person (2026-12-01) |
+| — | Motion | specified (`docs/motion-funciones.md`, MO1-MO28) | | | | | launch mode (owner, 2026-11-30); MOA1–MOA4 pass, the app screen is built and MOP1 waits for a person (2026-12-01) |
 
 M1–M5 are the Kiroween cut, in that order. Everything from M6 on is after the deadline unless the owner pulls it in.
 

@@ -313,7 +313,7 @@ pub fn copy(doc: &Document, copy: &KeysCopy) -> Result<CopiedKeys, String> {
     for track in &layer.tracks {
         let is_wanted = copy.properties.as_ref().is_none_or(|wanted| wanted.contains(&track.property));
         let keys: Vec<Key> =
-            track.keys.iter().cloned().filter(|key| is_in_range(key.time_ms + layer.offset_ms)).collect();
+            track.keys.iter().filter(|key| is_in_range(key.time_ms + layer.offset_ms)).cloned().collect();
         if is_wanted && !keys.is_empty() {
             tracks.push(CopiedTrack { property: track.property, keys: key_views(&keys, layer.offset_ms) });
         }

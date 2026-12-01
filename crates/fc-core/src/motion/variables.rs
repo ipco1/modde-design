@@ -14,7 +14,7 @@ pub fn key_color(palette: &Palette, chain: &[String], value: &ColorValue) -> Res
     match value.choice()? {
         ColorChoice::Plain(color) => Ok((color, None)),
         ColorChoice::Variable(name) => {
-            let variable = palette.get(&name).map_err(|error| error.0)?;
+            let variable = palette.get(name).map_err(|error| error.0)?;
             let modes: Vec<&str> = chain.iter().map(String::as_str).collect();
             let color = palette.value(&variable.name, &modes).and_then(variables::color_of);
             match color {

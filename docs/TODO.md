@@ -1117,6 +1117,13 @@ binary can run in the cloud later.
     `feat/motion-app`); tick when a person passes MOP1
   - [x] Output and render queue (MOA2 passed 2026-12-01): MP4 / GIF / PNG sequence through ffmpeg (`fc-render`),
     `composition_export`, `render_queue_*`, send to Draft (`frame_send_to_draft`, `FramePreview` card)
+  - [x] Edit an animation by name (MOA3 passed 2026-12-01): `keys_scale` (factor or span; around the first key,
+    each layer or a time), `composition_update` `extend_ms`
+  - [x] Animated components for agents (MOA4 passed 2026-12-01): a main's composition plays in every instance (no
+    copied keys), an instance's own delay and length, fill keys from colour variables
+  - [ ] Found in MOA3/MOA4: app gesture for `keys_scale` (Alt+drag the outer key), a field for an instance's own
+    length (`component_duration_ms`), variant transitions (MO16.2), fill variables resolved in the instance's mode
+    (today the main's)
   - [ ] Motion's missing P0 bits found while building MOP1: anchor point tool and property, pen in Motion, work
     area, layer rename/delete from the rows, label colours, Mode menu, keyframe section (MO6.4), graph editor value
     and handle drags, shortcut editor (MO27.1.2), a render's range and its own settings, background field

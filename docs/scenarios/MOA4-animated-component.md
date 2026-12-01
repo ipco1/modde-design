@@ -78,8 +78,24 @@ No `history_checkpoint` in the turn: the budget is four calls, and each `motion_
 
 | Date | Commit | Result | Numbers | Notes |
 |:--|:--|:--|:--|:--|
+| 2026-12-01 | `78647a5` (branch `feat/motion-34`) | passed | turn 4 calls (`motion_apply`, `composition_frame_render`, `motion_apply`, `composition_frame_render`); setup 5 calls; top bar composition 0 keys; 2 instances listed playing *Hover* (New customer 0–150 ms, Ask 300–450 ms); sampled at 2×: 0 ms New #0C0A09 / Ask #FFFFFF, 75 ms New #2F2C28, 150 ms New #3F3B37 and 1 px left of its box already #3F3B37 (the 3 % grow) / Ask #FFFFFF, 450 ms Ask #F4F4F2; after 150 → 250 ms: 150 ms New #34302D (halfway), 250 ms #3F3B37, 450 ms Ask #F6F6F5, 550 ms Ask #F4F4F2; both mains 250 ms, 1 instance each | renders `target/scenarios/MOA4/bar-150ms-main-{0,75,150,450}ms.png` and `bar-250ms-main-{150,250,450,550}ms.png` (2400 × 112) looked at: at 0 ms both buttons as designed; at 450 ms New customer is the lighter ink and a little wider, Ask is grey and a little wider |
 
 ## Friction log
+
+- Missing before this scenario: a composition could only sit on a top-level frame (a variant main sits inside its
+  set), instances knew nothing of their main's composition, and fill keys refused `$variables`. All three were
+  added (`motion/target.rs`, `motion/instances.rs`, `motion/variables.rs`); `keys_scale` came from MOA3.
+- The Button's hover had to be written once per variant (primary and secondary default): each variant main is its
+  own component. A "transition to the hover variant" operation (MO16.2) would compute the fill keys from the hover
+  variant's tokens in one operation; not built.
+- Naming a variant by path reads `"Button/state=default, type=primary"`, the layer name Design gives a variant.
+  It works, but a `{"component": "Button", "variant": {...}}` reference would read better for agents.
+- A fill key resolves its variable in the main's mode. An instance inside a dark-mode frame plays the light colours
+  (ponytail in `motion/variables.rs`).
+- App side (headless test only, no person yet): the browser lists the board's mains under *Components* (open one
+  to edit its animation), an instance's row in another composition shows a component mark and a hollow strip with
+  the main's keys, the properties panel says what it plays, and dragging the instance's bar delays its animation.
+  There is no field for an instance's own length (`component_duration_ms`) in the app yet.
 
 ## Inventory rows it touches (reference only)
 

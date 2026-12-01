@@ -2,6 +2,34 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-01 · Motion: MOA3 (edit an animation by name) and MOA4 (animated components) pass (branch `feat/motion-34`)
+- **Core, MOA3.** `keys_scale` (`motion/apply.rs`, `apply/keys.rs`): stretches the picked keys in time by `factor`
+  or to a new span `duration_ms`, around the first picked key (default), each layer's own first key
+  (`anchor: "each_layer"`) or a time; refuses factors outside 1/100–100 and a span of one instant.
+  `composition_update` `extend_ms` (relative length change). Tests in `motion/tests.rs`.
+- **Core, MOA4.** A composition may sit on a main component anywhere (`motion/target.rs`
+  `is_composition_frame`; plays once by default). `motion/instances.rs`: every instance inside an evaluated
+  composition plays its main's composition, mapped onto its mirrors by `source` (no key copied); the instance's
+  layer `offset_ms` delays it and the new `TimeLayer::component_duration_ms` stretches it; inherited layers go
+  before the host's own. `pose_at`, `frame_at` and `PosedBoard` evaluate it (so the viewer, frame previews, renders
+  and video export do). `motion/variables.rs`: fill keys take colour variables (`Key::variable`, so `Key` is no
+  longer `Copy`), resolved in the composition frame's mode and again inside `variables::resolve`. Motion's apply
+  gets the board's `Palette`. `timeline_read` lists `instances` that play and a main's `instance_count`. Tests in
+  `motion/instances/tests.rs` (6).
+- **MCP:** `keys_scale` tool (268 tools); `layer_timing_update` takes `component_duration_ms`; `motion_guide` and
+  the README explain both. Tests: `tests/motion_tools.rs` (scale + extend, animated component).
+- **App (`motion/component.rs`):** the browser's *Components* section lists the board's mains (opens or makes their
+  composition); instance rows in another composition get a component mark and a hollow read-only strip with the
+  main's keys; the properties panel says what a selected instance plays and, on a main's tab, that every instance
+  plays it; dragging an instance's bar delays its animation without trimming it. Headless test
+  `motion/component_tests.rs`. Not used by a person yet.
+- **Scenarios:** `docs/scenarios/MOA3-edit-an-animation-by-name.md` + `scripts/scenarios/motion_edit_by_name.py`
+  (passed: 5 calls), `docs/scenarios/MOA4-animated-component.md` + `scripts/scenarios/motion_component.py` (passed:
+  4 calls); MOA1 re-run passes. Renders looked at under `target/scenarios/MOA3/`, `MOA4/`.
+- **Verified:** workspace build, clippy, `cargo test --workspace`; the three scenario scripts against a fresh
+  `fc-mcp`. **Not verified:** the app by a person (no app runs on this machine for now); MOA2 not re-run (a full-size
+  export).
+
 ## 2026-12-01 · Motion in the app, export and Send to Draft: MOA2 passes, MOP1 ready (branch `feat/motion-app`)
 - **Data safety.** `FILE_VERSION` 6 (`model.rs`, `migrate.rs`): a build now refuses a `workspace.json` newer than
   its own version ("saved by a newer Frankencanvas … nothing was changed") instead of opening it and dropping the

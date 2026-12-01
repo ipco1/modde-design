@@ -53,7 +53,7 @@ After the turn the script undoes, checks and redoes; those calls are not part of
 
 | Date | Commit | Result | Numbers | Notes |
 |:--|:--|:--|:--|:--|
-| 2026-12-01 | `66effe1` (branch `feat/motion-34`) | passed | turn 5 calls (`timeline_read`, `motion_apply`, `composition_frame_render`, `timeline_read`, `history_checkpoint`); setup 9 calls; 0 ids and 0 times sent (`factor: 1.5`, `extend_ms: 500`); cards 300–800 … 600–1100 → 300–1050, 450–1200, 600–1350, 750–1500 (750 ms each); every card segment `ease_in_out`; sidebar keys identical; 2000 → 2500 ms; the 2500 ms frame 0 pixels off `design_render` (1440 × 1024); undo gives 500 ms cards and 2000 ms, redo 2500 ms | renders `customers-0ms.png`, `-750ms`, `-1500ms`, `-2500ms`, `customers-static.png` looked at: at 750 ms the sidebar is in, the first card is done, the second is fading and rising, the third barely shows, the fourth is still hidden |
+| 2026-12-01 | `78647a5` (branch `feat/motion-34`; first pass on `66effe1`) | passed | turn 5 calls (`timeline_read`, `motion_apply`, `composition_frame_render`, `timeline_read`, `history_checkpoint`); setup 9 calls; 0 ids and 0 times sent (`factor: 1.5`, `extend_ms: 500`); cards 300–800 … 600–1100 → 300–1050, 450–1200, 600–1350, 750–1500 (750 ms each); every card segment `ease_in_out`; sidebar keys identical; 2000 → 2500 ms; the 2500 ms frame 0 pixels off `design_render` (1440 × 1024); undo gives 500 ms cards and 2000 ms, redo 2500 ms | renders `customers-0ms.png`, `-750ms`, `-1500ms`, `-2500ms`, `customers-static.png` looked at: at 750 ms the sidebar is in, the first card is done, the second is fading and rising, the third barely shows, the fourth is still hidden |
 
 ## Friction log
 
