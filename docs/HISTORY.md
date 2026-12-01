@@ -2,6 +2,29 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-30 · Icons: T for text, repeated glyphs removed, section Q
+- Owner: the pen repeats in Draft and "add text / heading" is an H; it must be the classic T.
+- `02 · Icons` (component ids unchanged, so every instance in the kit follows):
+  - `icon/draft/heading` is now a drawn T (was an H); the Draft toolbar shows T.
+  - `icon/draft/design-space` is a card holding a frame with handles (was a card with the Design pen nib);
+    `icon/mode/design` is `bounding-box` (was `pen-nib`, the same as the Pen tool); `icon/draft/sketch` is
+    `notepad` (was `pencil-simple`, the same as Design's pencil). The pen nib is left only on the Pen tool.
+  - Other glyphs that meant two different things: text/small `arrows-in`, text/hashtag `tag-simple` (frame keeps
+    `#`), motion/stagger `equalizer` (timeline keeps its bars), effect/noise `confetti` (snap keeps the dots),
+    timeline/track-matte `intersect` (send to back keeps its glyph), lib/publish `cloud-arrow-up` (send to Draft
+    keeps the plane), home/status `circle-wavy-check`, var/mode `circle-half-tilt`, bar/mask `circle-half` (same
+    as layer/mask), bar/replace `arrow-square-in`, lib/update `arrow-circle-up`, arrange/focus-selection `scan`,
+    arrange/synced-copy `link-simple-horizontal`, arrange/move-to-board `sign-in`, bar/frame-selection `hash`
+    (same as frame), effect/glass `sparkle`, motion/add-opacity and add-rotation match prop/opacity and
+    prop/rotate, arrange/layout-row `dots-three-outline`, view/grid `hash-straight`, draft/agent-undo
+    `arrow-u-up-left`, collab/code-embed `brackets-angle`, view/zoom-fit `arrows-out` (fullscreen keeps the corners).
+  - New section Q (light and dark): 49 icons for settings, account and collaboration, only glyphs the kit did not
+    use yet.
+- Draft toolbar "More items": cells widened to 76 px so Typography and Image stack fit on one line.
+- Page rows re-laid out after the icon sheet grew.
+- Verified: Pencil screenshots of every changed glyph, section Q and the Draft toolbar. Not verified: the app
+  (`icons.rs` still maps the old glyphs; to do with the app work).
+
 ## 2026-11-30 · Pencil page organized in rows
 - Owner: the frames are all out of order; organize them before the settings, account and collaboration work.
 - `kiroween thing.pen`, page "Página 1": the 22 root frames now sit in 7 labelled rows (text nodes "Row label"),
