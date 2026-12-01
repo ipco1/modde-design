@@ -91,12 +91,19 @@ Spec: `docs/motion-funciones.md` (MO1–MO28, local only; P0 cut in its Appendix
 | MOA1 | Animate DA1's sidebar and cards in: a composition on the frame, staggered fade and slide in, ease out, 2 s at 30 fps; look at three instants | ≤ 8 calls · 0 hand coordinates · `composition_frame_render` at 0, 1 and 2 s looked at · 2 s frame = the design · one undo step | **passed** 2026-12-01 (`bc1cf15`, branch `feat/motion-core`): 4 calls, 0 `x`/`y` sent, cards 0.1 s apart, 2 s frame 0 pixels off `design_render`, undo one step; `scripts/scenarios/motion_customers.py` | app side is MOP1 |
 | MOA2 | Export it: MP4 and GIF of the composition, and send it to Draft as a playing card | ≤ 3 calls · files play · the Draft card loops | **passed** 2026-12-01 (`3028e04`, branch `feat/motion-app`): 3 calls; MP4 H.264 1440 × 1024, 60 frames, 2.0 s; GIF 60 frames, loops forever; card `FramePreview` on the project board, animated; render 31.7 s (dev build); `scripts/scenarios/motion_export.py` | — |
 | MOA3 | Edit someone else's animation by name: slow the cards down, change the easing, add a hold at the end | ≤ 5 calls · `timeline_read` before and after | not run | `timeline_read`, `keys_move`, `keys_interpolation_set` |
+| MOA4 | Animated component: DA8's Button gets an animated hover (fill and scale, 150 ms, ease out); every instance plays it, and changing the main's timing changes them all | ≤ 4 calls · instances only, no copied keys · `composition_frame_render` of two instances looked at | not run | animate a component (MO16.1) |
+| MOA5 | Spring and a curved path: a card that bounces in along a curve | ≤ 4 calls · frames looked at | not run | spring (MO11.4), editable motion paths (MO14.2) |
+| MOA6 | Several scenes: intro, screen and outro as nested compositions in one timeline | ≤ 6 calls · one export plays all three | not run | precompose and several compositions (MO8.12, MO1.3) |
+| MOA7 | Export for the web: Lottie and WebM with transparency | ≤ 3 calls · both play in a browser | not run | Lottie, WebM (MO22.4) |
 
 ### Motion · people (app)
 
 | Id | Job | Targets | Status |
 |:--|:--|:--|:--|
 | MOP1 | **First 15 minutes in Motion**: open a Design frame in Motion, add keyframes with the diamond and auto-key, drag bars in time, change an easing, play, export a GIF, send it to Draft | no blocker · ≤ 3 "how do I…?" · After Effects keys work · friction log | **ready for a person** 2026-12-01 (branch `feat/motion-app`): checklist in `docs/scenarios/MOP1-first-15-minutes-in-motion.md`, every step covered by a headless test (`motion/tests.rs`); nobody has run it |
+| MOP2 | An After Effects user rebuilds MOA1's animation by hand from its MP4 | ≤ 30 min · friction log | not run |
+| MOP3 | A heavy composition: 500 animated nodes, scrub and play | ≤ 16 ms a frame in a release build, no hitch | partly: 3.0 ms a frame headless (dev, 233 animated layers) |
+| MOP4 | Customise shortcuts: change three, save the set, go back to the After Effects set | no blocker | not run |
 
 ### Mood board · agents (MCP)
 
