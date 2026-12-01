@@ -16,7 +16,7 @@
 | Transparency | composition `background: null` and the frames that fill the screen without fill (`fill: "none"`): those pixels have alpha 0 in the files |
 | WebM | `ffprobe`: VP9, `alpha_mode` 1, 1440 × 1024, 60 frames, 2.0 s; frame 30 decoded with libvpx has the reference's alpha (≤ 1 % of pixels off) and ≥ 10 % clear pixels |
 | Lottie | the basic schema fields (`v fr ip op w h layers`, every layer's `ty ind ip op st ks`, `ks` with `a p s r o`, masks with `mode pt o x`, images embedded); 30 fps, frames 0–60, 1440 × 1024, no background layer |
-| Both play in a browser | headless Chromium: lottie-web draws frames 12, 30, 59 within 2 % of `composition_frame_render` over the same page colour and keeps ≥ 99 % of the clear pixels clear; plays ≥ 15 fps for 3 s past the loop's end, a frame drawn in ≤ 33 ms; the WebM plays in a `<video>`, and paused on frame 30 it reads alpha 0 where the reference is clear and 255 where it is opaque, within 2 % of the reference; no page errors |
+| Both play in a browser | headless Chromium: lottie-web draws frames 12, 30, 59 within 2 % of `composition_frame_render` over the same page colour and keeps ≥ 99 % of the clear pixels clear; plays for 3 s past the loop's end, a frame updated in ≤ 33 ms (the file's cost) and ≥ 5 new frames a second shown (the machine's: CPU painting); the WebM plays in a `<video>`, and paused on frame 30 it reads alpha 0 where the reference is clear and 255 where it is opaque, within 2 % of the reference; no page errors |
 | Compatibility notes | each file comes back with `has_alpha` and its `notes`; `composition_list` lists the same before any export |
 | Looked at | the Lottie stills, the WebM frame in Chromium and the difference pictures |
 
@@ -99,7 +99,7 @@ Nodes 1 and 42 are the screen and its main area, by the ids DA1's build answered
 
 | Date | Commit | Result | Numbers | Notes |
 |:--|:--|:--|:--|:--|
-| 2026-12-01 | `acac51b` (branch `feat/motion-moa7`) | passed | turn 3 calls; render 15.6 s for both (dev build); WebM VP9 `alpha_mode` 1, 1440 × 1024, 60 frames, 2.0 s, 160 KB, frame 30 24.4 % clear, alpha 0 % off, colour 0.001 % off over magenta; Lottie 1.15 MB, 5.7.0, 30 fps, 0–60, 226 top layers, 115 assets (pictures and precompositions), no schema problem; lottie-web at frames 12, 30, 59: 0.16 %, 0.13 %, 0.13 % of pixels off, 99.998 % of clear pixels clear; 11.6 ms per frame, 60 frames drawn in 3 s, one loop; WebM in `<video>`: plays, frame 30 at 1.0167 s, 0.001 % off, 40 clear points alpha 0 and 40 opaque points 255; no page errors | notes: WebM `safari_transparency`; Lottie `text_as_picture` (104), `icon_as_picture` (13). MOA1 and MOA2 scripts pass on the same commit. Files in `target/scenarios/MOA7/` |
+| 2026-12-01 | `acac51b` (branch `feat/motion-moa7`) | passed (old play target, ≥ 15 fps shown) | turn 3 calls; render 15.6 s for both (dev build); WebM VP9 `alpha_mode` 1, 1440 × 1024, 60 frames, 2.0 s, 160 KB, frame 30 24.4 % clear, alpha 0 % off, colour 0.001 % off over magenta; Lottie 1.15 MB, 5.7.0, 30 fps, 0–60, 226 top layers, 115 assets (pictures and precompositions), no schema problem; lottie-web at frames 12, 30, 59: 0.16 %, 0.13 %, 0.13 % of pixels off, 99.998 % of clear pixels clear; 11.6 ms per frame, 60 frames drawn in 3 s, one loop; WebM in `<video>`: plays, frame 30 at 1.0167 s, 0.001 % off, 40 clear points alpha 0 and 40 opaque points 255; no page errors | notes: WebM `safari_transparency`; Lottie `text_as_picture` (104), `icon_as_picture` (13). MOA1 and MOA2 scripts pass on the same commit. Files in `target/scenarios/MOA7/` |
 
 ## Friction log
 
@@ -116,8 +116,12 @@ Nodes 1 and 42 are the screen and its main area, by the ids DA1's build answered
   and its run once (the runner refused it as stale, as it should). `FC_MCP` now names a private copy.
 - The Lottie file is 1.15 MB, almost all of it the 104 text pictures at 2 ×. Vector text would make it a fraction
   of that (see API, a judgment call).
-- lottie-web plays the file at 60 frames in 3 s in headless Chromium on the CPU while Rust builds ran on the same
-  machine; 11.6 ms per frame for 226 layers. Not measured on a GPU or a phone.
+- lottie-web updates a frame of this file in 12–20 ms (226 layers), but headless Chromium paints on the CPU and
+  the frames it shows in 3 s went from 60 to 21 between runs as other builds loaded the machine. The first target
+  (≥ 15 fps shown) failed once for that reason; it is now ≥ 5 fps shown plus ≤ 33 ms per update, and the numbers
+  are recorded. Not measured with a GPU or on a phone. The likely cost is the masks: every layer inside the table
+  carries three nested clips (Main, Content, the table card). Putting a clipping frame's content in one
+  precomposition with one mask would cut that (not done; ponytail for a heavier file).
 - Frame instants are `index × 1000 / fps` in floats, as in the video renders, so a layer whose bar ends exactly on
   a frame (1000 ms at 30 fps) still shows on that frame in both the WebM and the Lottie file; they agree.
 
