@@ -2,6 +2,18 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-30 · Settings window and Preferences menu (part 1 of settings, account, collaboration)
+- Pencil, new frame `12 · Settings` (`x4w1M`) in its own page row: 10 components with their states (nav item,
+  row, section header, theme card, shortcut row, status pill, agent client, storage meter, confirm), the Settings
+  window in all 10 sections (General, Appearance, Canvas, Media, Keyboard shortcuts, Notifications, Language and
+  region, Agent and MCP, Storage, About), 9 states (shortcut recording, conflict, search, no match, agent server
+  stopped, two confirmations, disk full with a toast, app menu with Preferences › Theme ›) and 6 sections in dark.
+- Reference: Figma's account settings and Preferences menu (Figma Learn and the Figma forum; the Figma app was no
+  longer open), plus today's `prefs.rs` and `prefs_window.rs`.
+- New doc `docs/design/settings-account-collab.md` (every row and its source; judgment calls marked).
+- Exports: `docs/design/interfaz/pantallas/settings/` (4 PNG).
+- Verified: Pencil screenshots of every window and component. Not verified: no app code changed.
+
 ## 2026-11-30 · Icons: T for text, repeated glyphs removed, section Q
 - Owner: the pen repeats in Draft and "add text / heading" is an H; it must be the classic T.
 - `02 · Icons` (component ids unchanged, so every instance in the kit follows):
