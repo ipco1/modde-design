@@ -178,6 +178,7 @@ fn a_clipping_frame_masks_the_layers_inside_and_the_file_box_needs_no_mask() {
     assert_eq!(masks.len(), 1, "the card's clip, not the screen's: {masks:?}");
     assert_eq!(masks[0]["pt"]["a"], 0, "the dot moves with its card, so the clip is still in its space");
     assert_eq!(masks[0]["pt"]["k"]["v"].as_array().unwrap().len(), 8, "the card's rounded corners");
+    assert_eq!(masks[0]["x"]["k"], 0.0, "lottie-web builds no layer whose mask lacks its expansion");
     assert!(layers["Bar"].get("hasMask").is_none());
 }
 

@@ -2,7 +2,8 @@
 channel and a Lottie file in one call, over MCP only, and both play in a browser.
 
     CARGO_TARGET_DIR=... cargo build -p fc-mcp
-    python3 scripts/scenarios/motion_web_export.py
+    cp $CARGO_TARGET_DIR/debug/fc-mcp /tmp/fc-mcp-moa7    # a copy another worktree's build can't replace
+    FC_MCP=/tmp/fc-mcp-moa7 python3 scripts/scenarios/motion_web_export.py
 
 Targets (docs/scenarios/MOA7-web-export.md): ≤ 3 calls for the turn (DA1's build and MOA1's animation not counted).
 Transparency means the composition has no `background` and the frames draw no fill where the page should show:
@@ -14,12 +15,14 @@ drawn. The checks, after the turn:
 - Lottie: the basic schema fields (`v`, `fr`, `ip`, `op`, `w`, `h`, `layers`, each layer's `ty`, `ind`, `ks`);
   headless Chromium with lottie-web draws it at three instants over a magenta page, compared pixel by pixel with
   `composition_frame_render` over the same magenta, and plays it.
-- The WebM plays in a `<video>` in Chromium with its transparency (alpha read back through a canvas).
+- The WebM plays in a `<video>` in Chromium; paused on frame 30, the frame it shows (read back through a canvas,
+  with its alpha) is clear where the reference is and matches it over magenta.
 
 Files under `target/scenarios/MOA7/`. lottie-web is installed with npm into the shared build folder
 (`$CARGO_TARGET_DIR/node`), never into the repo.
 """
 
+import base64
 import json
 import shutil
 import subprocess
@@ -41,6 +44,8 @@ FPS = 30
 # Instants compared with `composition_frame_render`: the sidebar sliding in, the cards entering one after the
 # other, and the last frame of the loop (frame 59; frame 60 is the start again).
 FRAMES = [12, 30, 59]
+# The WebM frame checked in Chromium and decoded by libvpx: mid-animation, the fourth card still fading in.
+VIDEO_FRAME = 30
 # The page colour under the players: where the animation is transparent, the screenshot shows it.
 MAGENTA = (255, 0, 255)
 # A channel off by more than this is a differing pixel (as DA6: two renderers draw edges differently).
@@ -133,6 +138,11 @@ def lottie_schema_problems(file):
             for key in ("a", "p", "s", "r", "o"):
                 if key not in layer.get("ks", {}):
                     problems.append(f"{owner} layer {layer.get('nm')} has no `ks.{key}`")
+            # lottie-web builds no layer whose mask lacks one of these (`x`, the expansion, included).
+            for mask in layer.get("masksProperties", []):
+                for key in ("mode", "pt", "o", "x"):
+                    if key not in mask:
+                        problems.append(f"{owner} layer {layer.get('nm')} has a mask without `{key}`")
     for asset in file.get("assets", []):
         if "p" in asset and not asset["p"].startswith("data:image/png;base64,"):
             problems.append(f"image {asset['id']} is not embedded")
@@ -186,7 +196,7 @@ html, body {{ margin: 0; background: rgb{MAGENTA}; }}
 #lottie {{ width: {WIDTH // 4}px; height: {HEIGHT // 4}px; }}
 </style><script src="{lottie_web().as_uri()}"></script><script src="{data_js.name}"></script></head><body>
 <div id="lottie"></div><video id="video" src="{webm.name}" muted autoplay loop playsinline></video>
-<pre id="result">waiting</pre><script>
+<pre id="result">waiting</pre><pre id="frame"></pre><script>
 const seen = new Set();
 const animation = lottie.loadAnimation({{ container: document.getElementById('lottie'), renderer: 'svg', loop: true,
   autoplay: true, animationData: window.ANIMATION }});
@@ -194,37 +204,37 @@ animation.addEventListener('enterFrame', () => seen.add(Math.floor(animation.cur
 const video = document.getElementById('video');
 const times = new Set();
 video.addEventListener('timeupdate', () => times.add(video.currentTime.toFixed(2)));
-function alphaAt(points) {{
+function frameCanvas() {{
   const canvas = document.createElement('canvas');
   canvas.width = {WIDTH};
   canvas.height = {HEIGHT};
-  const context = canvas.getContext('2d');
-  context.drawImage(video, 0, 0);
-  const pixels = context.getImageData(0, 0, {WIDTH}, {HEIGHT}).data;
+  canvas.getContext('2d').drawImage(video, 0, 0);
+  return canvas;
+}}
+function alphaAt(pixels, points) {{
   return points.map(([x, y]) => pixels[(y * {WIDTH} + x) * 4 + 3]);
 }}
+// After three seconds of play: pause on frame {VIDEO_FRAME} (half a frame in, so rounding can't pick its neighbour),
+// wait until the browser shows it, and read it back with its alpha through a canvas.
 setTimeout(() => {{
-  const result = {{
+  const played = {{
     lottie_frames_seen: seen.size, lottie_loaded: animation.isLoaded, lottie_total_frames: animation.totalFrames,
     video_ready_state: video.readyState, video_paused: video.paused, video_times_seen: times.size,
     video_current_time: video.currentTime, video_error: video.error && video.error.code,
     video_size: [video.videoWidth, video.videoHeight],
-    transparent_alpha: alphaAt({json.dumps(transparent_points)}), opaque_alpha: alphaAt({json.dumps(opaque_points)}),
   }};
-  document.getElementById('result').textContent = 'RESULT ' + JSON.stringify(result);
+  video.pause();
+  video.addEventListener('seeked', () => {{
+    const canvas = frameCanvas();
+    const pixels = canvas.getContext('2d').getImageData(0, 0, {WIDTH}, {HEIGHT}).data;
+    played.seeked_to = video.currentTime;
+    played.transparent_alpha = alphaAt(pixels, {json.dumps(transparent_points)});
+    played.opaque_alpha = alphaAt(pixels, {json.dumps(opaque_points)});
+    document.getElementById('frame').textContent = canvas.toDataURL('image/png');
+    document.getElementById('result').textContent = 'RESULT ' + JSON.stringify(played);
+  }}, {{ once: true }});
+  video.currentTime = {(VIDEO_FRAME + 0.5) / FPS};
 }}, 3000);
-</script></body></html>""")
-    return page
-
-
-def video_still_page(webm):
-    """The WebM in a `<video>` over magenta, paused at 1 s."""
-    page = OUT / "webm-still.html"
-    page.write_text(f"""<!doctype html><html><head><meta charset="utf-8"><style>
-html, body {{ margin: 0; background: rgb{MAGENTA}; }} video {{ display: block; }}
-</style></head><body><video id="video" src="{webm.name}" muted preload="auto"></video><script>
-const video = document.getElementById('video');
-video.addEventListener('loadeddata', () => {{ video.currentTime = 1.0; }});
 </script></body></html>""")
     return page
 
@@ -276,10 +286,10 @@ def main():
 
     # WebM: the file, and a decoded frame's alpha against the reference's.
     webm = probe(webm_path)
-    middle = FRAMES.index(30)
-    decoded = webm_frame(webm_path, 30)
+    middle = FRAMES.index(VIDEO_FRAME)
+    decoded = webm_frame(webm_path, VIDEO_FRAME)
     run(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{WIDTH}x{HEIGHT}", "-i", "-",
-         str(OUT / "webm-frame-30.png")], input=numpy.ascontiguousarray(decoded).tobytes())
+         str(OUT / f"webm-frame-{VIDEO_FRAME}.png")], input=numpy.ascontiguousarray(decoded).tobytes())
     reference_alpha = reference[middle][:, :, 3].astype(numpy.int32)
     decoded_alpha = decoded[:, :, 3].astype(numpy.int32)
     webm_transparent = float((decoded_alpha == 0).mean())
@@ -312,12 +322,17 @@ def main():
                   playback_page(data_js, webm_path, transparent_points, opaque_points))
     marker = dom.find("RESULT ")
     played = json.loads(dom[marker + 7:dom.find("</pre>", marker)].replace("&quot;", '"')) if marker >= 0 else {}
+    # The frame Chromium showed after the seek, read back through a canvas (with its alpha), over magenta.
     video_png = OUT / "webm-chromium.png"
-    browser(["--virtual-time-budget=10000", f"--window-size={WIDTH},{HEIGHT}", f"--screenshot={video_png}"],
-            video_still_page(webm_path))
-    video_shot = over(rgba(video_png), MAGENTA)
+    frame_marker = dom.find('<pre id="frame">data:image/png;base64,')
+    if frame_marker >= 0:
+        start = frame_marker + len('<pre id="frame">data:image/png;base64,')
+        video_png.write_bytes(base64.b64decode(dom[start:dom.find("</pre>", start)]))
+        video_shot = over(rgba(video_png), MAGENTA)
+    else:
+        video_shot = numpy.zeros((HEIGHT, WIDTH, 3), dtype=numpy.uint8)
     video_diff = differing(video_shot[:HEIGHT, :WIDTH], over(reference[middle], MAGENTA))
-    write_difference(OUT / "webm-diff-30.png", video_shot[:HEIGHT, :WIDTH], over(reference[middle], MAGENTA))
+    write_difference(OUT / f"webm-diff-{VIDEO_FRAME}.png", video_shot[:HEIGHT, :WIDTH], over(reference[middle], MAGENTA))
 
     duration_s = composition["duration_ms"] / 1000.0
     result = {
@@ -326,7 +341,7 @@ def main():
         "render_ms": exported["render_ms"],
         "files": exported["files"],
         "webm": webm,
-        "webm_frame_30": {"transparent_share": webm_transparent, "alpha_diff_share": webm_alpha_diff,
+        "webm_frame": VIDEO_FRAME, "webm_decoded": {"transparent_share": webm_transparent, "alpha_diff_share": webm_alpha_diff,
                           "color_diff_share_over_magenta": webm_color_diff},
         "lottie": {"bytes": lottie_path.stat().st_size, "v": lottie_file.get("v"), "fr": lottie_file.get("fr"),
                    "ip": lottie_file.get("ip"), "op": lottie_file.get("op"), "w": lottie_file.get("w"),
@@ -364,8 +379,10 @@ def main():
         "Lottie plays in Chromium (≥ 30 distinct frames in 3 s)": played.get("lottie_frames_seen", 0) >= 30,
         "WebM plays in a <video> in Chromium (time moves, no error)": played.get("video_error") is None
             and played.get("video_times_seen", 0) >= 3 and played.get("video_size") == [WIDTH, HEIGHT],
-        "WebM in Chromium keeps transparency (clear points read alpha 0, opaque ones 255)":
+        f"WebM in Chromium at frame {VIDEO_FRAME} keeps transparency (clear points read alpha 0, opaque ones 255)":
             max(transparent_alpha) <= CHANNEL_TOLERANCE and min(opaque_alpha) >= 255 - CHANNEL_TOLERANCE,
+        f"WebM in Chromium at frame {VIDEO_FRAME}: ≤ {MAX_LOTTIE_DIFF:.0%} of pixels off the reference over the page":
+            video_diff <= MAX_LOTTIE_DIFF,
     }
     for name, is_met in checks.items():
         print(("PASS " if is_met else "FAIL ") + name)

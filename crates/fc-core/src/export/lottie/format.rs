@@ -140,6 +140,9 @@ pub struct Mask {
     pub inv: bool,
     pub pt: Property,
     pub o: Property,
+    /// Expansion (grows or shrinks the outline): always 0. lottie-web reads it on every mask and fails to build
+    /// the layer without it.
+    pub x: Property,
 }
 
 /// One entry of a shape layer's content (`ty` names it).

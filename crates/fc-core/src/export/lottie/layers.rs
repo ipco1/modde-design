@@ -321,6 +321,7 @@ impl Context<'_, '_> {
                 inv: false,
                 pt: samples.property(shape, PLACE_TOLERANCE),
                 o: Property::number(100.0),
+                x: Property::number(0.0),
             });
         }
         masks
