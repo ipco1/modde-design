@@ -312,7 +312,7 @@ struct PickedLayer {
 }
 
 /// Most `keys_scale` stretches keys either way (a hundred times longer or shorter).
-const MAX_SCALE_FACTOR: f32 = 100.0;
+pub const MAX_SCALE_FACTOR: f32 = 100.0;
 
 /// How `keys_scale` was asked to stretch: by a factor, or to a new span.
 #[derive(Clone, Copy)]

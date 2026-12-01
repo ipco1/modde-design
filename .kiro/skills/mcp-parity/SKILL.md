@@ -130,10 +130,10 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Animate a frame (browser "Animate", mode switcher, Ctrl+N); output and composition sections; delete its animation (browser menu) | `composition_create`, `composition_update` (`format`, `scale` too), `composition_delete` | [x] |
 | Quick animation menu (magic wand): fade / slide / scale in and out, stagger | `animation_style_apply`, `layers_stagger` | [x] |
 | ◆ in the panel and the rows, Add keys button, Alt+Shift+P/S/R/T, auto-key drags and edits at the playhead; drag keys, Alt+arrows; Delete; Ctrl+V | `keys_set`, `keys_move`, `keys_remove`, `keys_paste` | [x] |
-| Stretch keys in time (Alt+drag a selection's end key, MO10.5.1) | `keys_scale` (MOA3) | [~] no app gesture yet |
+| Stretch keys in time (Alt+drag a selection's first or last key, MO10.5.1) | `keys_scale` (MOA3; the app sends one per key, `anchor` at the other end) | [x] |
 | Composition length + a hold at the end (Output section's Duration) | `composition_update` (`duration_ms`, `extend_ms`) | [x] |
-| Animate a main component: open it from the browser's Components section, key it like any composition; instances in other compositions play it (mark, read-only strip, properties line) | `composition_create` on a main, `keys_set` (fill takes `$variables`), `timeline_read` `instances` (MOA4) | [x] |
-| An instance's own start and length for its main's animation | `layer_timing_update` (`shift_ms`; `component_duration_ms`) | [~] the bar drag shifts it; no app field for `component_duration_ms` yet |
+| Animate a main component: open it from the browser's Components section, key it like any composition; instances in other compositions play it (mark, read-only strip, properties section) | `composition_create` on a main, `keys_set` (fill takes `$variables`), `timeline_read` `instances` (MOA4) | [x] |
+| An instance's own start and length for its main's animation (its bar drag; properties *Component animation*: Starts at, Length, Use the main's length) | `layer_timing_update` (`shift_ms`; `component_duration_ms`, `null` for the main's) | [x] |
 | Snap to frames | `keys_quantize` (the app snaps each move to whole frames itself) | [x] |
 | Key easing menu (right-click), F9, Shift+F9, Ctrl+Shift+F9, Ctrl+Alt+H, Custom… (Ctrl+Alt+K) | `keys_interpolation_set` | [x] |
 | Drag a layer bar or its ends, `[` `]`, Alt+`[` `]`, Alt+Page Up/Down | `layer_timing_update` | [x] |

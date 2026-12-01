@@ -10,9 +10,12 @@
 //! stretches it to another length. The inherited layers come before the host's own, so keys the host puts on an
 //! instance's nodes are laid over them (a host fill wins; moves, scales and fades compose).
 //!
+//! A fill key bound to a colour variable plays the variable's colour in the instance's modes, so an instance in a
+//! dark frame plays the dark hover (`Composition::instance_colors`, kept by `motion::variables`).
+//!
 //! The inherited animation plays once from its start and holds its last values, whatever the main's repeat says.
 
-use super::composition::{Composition, Key, PropertyTrack, TimeLayer};
+use super::composition::{Composition, Key, KeyValue, PropertyTrack, TimeLayer};
 use crate::components::{self, ComponentRole, Tree};
 use crate::model::{Document, Id, Item};
 use std::borrow::Cow;
@@ -119,7 +122,8 @@ pub fn with_instances<'a>(doc: &Document, composition: &'a Composition) -> Cow<'
         for layer in &main_composition.layers {
             let target = if layer.node == play.main { Some(play.instance) } else { mirrors.get(&layer.node).copied() };
             if let Some(target) = target {
-                inherited.push(moved_layer(layer, target, play.start_ms, factor));
+                let moved = Moved { target, instance: play.instance, start_ms: play.start_ms, factor };
+                inherited.push(moved_layer(layer, &moved, main_composition));
             }
         }
     }
@@ -148,18 +152,32 @@ fn mirrors_of(board: &Board, instance: Id) -> HashMap<Id, Id> {
     mirrors
 }
 
-/// A main's layer on `target`, starting `start_ms` later and `factor` times as long.
-fn moved_layer(layer: &TimeLayer, target: Id, start_ms: f32, factor: f32) -> TimeLayer {
+/// Where a main's layer goes: onto `target` (a node of `instance`), starting `start_ms` later and `factor` times as
+/// long.
+struct Moved {
+    target: Id,
+    instance: Id,
+    start_ms: f32,
+    factor: f32,
+}
+
+/// A main's layer moved as `moved` says. A fill key bound to a variable takes the colour the variable has in the
+/// instance's modes (`main`'s `instance_colors`).
+fn moved_layer(layer: &TimeLayer, moved: &Moved, main: &Composition) -> TimeLayer {
+    let move_key = |key: &Key| {
+        let instance_color = key.variable.as_deref().and_then(|name| main.instance_color(moved.instance, name));
+        let value = instance_color.map_or(key.value, KeyValue::Color);
+        Key { time_ms: key.time_ms * moved.factor, value, ..key.clone() }
+    };
     let tracks = layer
         .tracks
         .iter()
-        .map(|track| PropertyTrack {
-            property: track.property,
-            keys: track.keys.iter().map(|key| Key { time_ms: key.time_ms * factor, ..key.clone() }).collect(),
-        })
+        .map(|track| PropertyTrack { property: track.property, keys: track.keys.iter().map(move_key).collect() })
         .collect();
+    let start_ms = moved.start_ms;
+    let factor = moved.factor;
     TimeLayer {
-        node: target,
+        node: moved.target,
         offset_ms: start_ms + layer.offset_ms * factor,
         in_ms: layer.in_ms.map(|time_ms| start_ms + time_ms * factor),
         out_ms: layer.out_ms.map(|time_ms| start_ms + time_ms * factor),

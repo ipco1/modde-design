@@ -276,13 +276,17 @@ pub fn bool_of(value: &VariableValue) -> Option<bool> {
 
 /// The modes something inside `item` (itself included) sees, nearest first: the frames' around it, then the board's.
 pub fn mode_chain(doc: &Document, palette: &Palette, item: Id) -> Vec<String> {
-    let parents = frame::parents(doc);
+    mode_chain_in(doc, &frame::parents(doc), palette, item)
+}
+
+/// [`mode_chain`] with the board's frame tree (`frame::parents`) built once by a caller that asks for many items.
+pub fn mode_chain_in(doc: &Document, parents: &HashMap<Id, Id>, palette: &Palette, item: Id) -> Vec<String> {
     let frame_mode = |id: Id| match doc.item(id).map(|item| &item.kind) {
         Some(ItemKind::Frame(data)) => data.variable_mode.clone(),
         _ => None,
     };
     std::iter::once(item)
-        .chain(frame::ancestors(&parents, item))
+        .chain(frame::ancestors(parents, item))
         .filter_map(frame_mode)
         .chain(palette.board_mode.clone())
         .collect()

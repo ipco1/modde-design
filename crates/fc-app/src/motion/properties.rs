@@ -189,9 +189,7 @@ fn layer_sections(app: &mut FrankApp, ui: &mut Ui, composition: &Composition, no
     };
     let name = item.name.clone();
     ui.label(egui::RichText::new(name).font(theme::semibold(theme::UI_MD)).color(theme::text_primary()));
-    if let Some(inherited) = super::component::inherited(&app.doc, composition, node) {
-        super::component::properties_line(ui, &app.doc, &inherited);
-    }
+    super::component::instance_section(app, ui, composition, node);
     widgets::section_header(ui, "Transform", None);
     for row in &ROWS[..5] {
         property_row(app, ui, composition, node, row, &base);

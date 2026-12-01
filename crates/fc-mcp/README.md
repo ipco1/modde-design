@@ -245,7 +245,7 @@ are composition milliseconds. The workflow (`motion_guide` has the full text):
 | `composition_create`, `composition_update`, `composition_delete` | "Animate" a frame, the output section and Ctrl+K, delete a composition |
 | `animation_style_apply` | The quick animation menu: fade, slide, scale in and out, with a stagger |
 | `keys_set`, `keys_move`, `keys_remove`, `keys_paste`, `keys_quantize` | The ◆ button and edits at the playhead, dragging keys, Delete, Ctrl+V, snap to frames |
-| `keys_scale` | Alt+drag a selection's end key (MO10.5.1): stretch keys in time by a `factor` or to a `duration_ms`, around the first key, each layer's own or a time (no app gesture yet) |
+| `keys_scale` | Alt+drag a selection's end key (MO10.5.1): stretch keys in time by a `factor` or to a `duration_ms`, around the first key, each layer's own or a time |
 | `keys_interpolation_set` | The easing menu, F9: a preset, a CSS curve, or one side (linear, hold, bezier) |
 | `layer_timing_update`, `layers_stagger`, `layers_sequence` | Dragging a layer's bar and ends, staggering and sequencing layers |
 | `timeline_read`, `composition_list`, `keys_copy` | The timeline and the frames browser; Ctrl+C on keys (read) |

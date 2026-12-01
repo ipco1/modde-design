@@ -14,9 +14,10 @@ use fc_core::design_tree::NodeRef;
 use fc_core::design_tree::spec::ColorValue;
 use fc_core::motion::apply::{
     AnimationStyleApply, CompositionCreate, CompositionUpdate, KeyInput, KeyPick, KeysInterpolationSet, KeysMove,
-    KeysPaste, KeysRemove, KeysSet, LayerTimingUpdate, LayersStagger, RenderQueueAdd, StyleList, ValueInput,
+    KeysPaste, KeysRemove, KeysScale, KeysSet, LayerTimingUpdate, LayersStagger, MAX_SCALE_FACTOR, RenderQueueAdd,
+    ScaleAnchor, StyleList, ValueInput,
 };
-use fc_core::motion::composition::{Composition, KeyValue, Property};
+use fc_core::motion::composition::{Composition, KeyValue, Property, SAME_INSTANT_MS};
 use fc_core::motion::easing::{Easing, Interpolation};
 use fc_core::motion::read::KeysCopy;
 use fc_core::motion::styles::{AnimationStyle, Side};
@@ -303,6 +304,48 @@ pub fn move_keys(app: &mut FrankApp, keys: &[KeyRef], by_ms: f32) -> Vec<KeyRef>
         return keys.to_vec();
     }
     keys.iter().map(|key| KeyRef { time_ms: key.time_ms + by_ms, ..*key }).collect()
+}
+
+/// Stretches keys in time around `anchor_ms` by `factor` (Alt+drag the first or last selected key, MO10.5.1):
+/// each key moves away from the anchor by `factor` times its distance. One operation per key, farthest first when
+/// stretching (nearest first when squeezing), so a key never lands on a selected one that hasn't moved yet.
+/// Returns the keys where they ended up.
+pub fn scale_keys(app: &mut FrankApp, keys: &[KeyRef], anchor_ms: f32, factor: f32) -> Vec<KeyRef> {
+    let Some(frame) = app.motion_ui.active.map(FrameRef) else { return keys.to_vec() };
+    if keys.is_empty() || (factor - 1.0).abs() < f32::EPSILON {
+        return keys.to_vec();
+    }
+    let mut ordered = keys.to_vec();
+    ordered.sort_by(|a, b| (a.time_ms - anchor_ms).abs().total_cmp(&(b.time_ms - anchor_ms).abs()));
+    if factor > 1.0 {
+        ordered.reverse();
+    }
+    let ops = ordered
+        .iter()
+        .map(|key| {
+            MotionOp::KeysScale(KeysScale {
+                pick: pick(&frame, key),
+                factor: Some(factor),
+                duration_ms: None,
+                anchor: Some(ScaleAnchor::At(anchor_ms)),
+            })
+        })
+        .collect();
+    if !run(app, ops) {
+        return keys.to_vec();
+    }
+    keys.iter().map(|key| KeyRef { time_ms: anchor_ms + (key.time_ms - anchor_ms) * factor, ..*key }).collect()
+}
+
+/// The factor that takes the key grabbed at `grab_ms` to `grab_ms + delta_ms` (on the frame grid) while
+/// `anchor_ms` stays put, within what `keys_scale` accepts; 1 when the grabbed key is the anchor.
+pub fn scale_factor(composition: &Composition, anchor_ms: f32, grab_ms: f32, delta_ms: f32) -> f32 {
+    let span_ms = grab_ms - anchor_ms;
+    if span_ms.abs() < SAME_INSTANT_MS {
+        return 1.0;
+    }
+    let new_span_ms = composition.snap(grab_ms + delta_ms) - anchor_ms;
+    (new_span_ms / span_ms).clamp(1.0 / MAX_SCALE_FACTOR, MAX_SCALE_FACTOR)
 }
 
 /// Deletes keys (Delete, MO10.7).

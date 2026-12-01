@@ -50,6 +50,20 @@ pub struct Composition {
     /// The animated nodes, in the order they were first animated.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub layers: Vec<TimeLayer>,
+    /// On a main component's composition: the colours its variable-bound fill keys take in instances that see
+    /// other modes than the main (an instance in a dark frame). Derived, written again with the keys' own colours
+    /// (`motion::variables::resolve_keys`); only the colours that differ from the keys' are kept.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub instance_colors: Vec<InstanceColor>,
+}
+
+/// A fill variable's colour in one instance of an animated main (see `Composition::instance_colors`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct InstanceColor {
+    pub instance: Id,
+    /// The variable's name, without the `$`.
+    pub variable: String,
+    pub color: Rgba,
 }
 
 /// What playback does at the end (MO5.4).
@@ -358,7 +372,16 @@ impl Composition {
             repeat: Repeat::default(),
             output: super::output::Output::default(),
             layers: Vec::new(),
+            instance_colors: Vec::new(),
         }
+    }
+
+    /// The colour fill variable `variable` takes in `instance`, when it differs from the one the keys hold.
+    pub fn instance_color(&self, instance: Id, variable: &str) -> Option<Rgba> {
+        self.instance_colors
+            .iter()
+            .find(|entry| entry.instance == instance && entry.variable == variable)
+            .map(|entry| entry.color)
     }
 
     pub fn layer(&self, node: Id) -> Option<&TimeLayer> {

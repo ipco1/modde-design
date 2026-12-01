@@ -374,7 +374,8 @@ set works: `"Button/state=default, type=primary"`). Its keys are its animation (
 instance inside any other composition plays it, nothing to copy: change the main's keys or length and every
 instance follows. An instance's own timing is its layer in that composition: `layer_timing_update` `shift_ms`
 starts it later, `component_duration_ms` gives it its own length. Fill keys take colour variables
-(`"$ink-hover"`), so a hover goes to its token. `timeline_read` lists the instances that play (`instances`).
+(`"$ink-hover"`), so a hover goes to its token, in each instance's own mode (an instance in a dark frame plays the
+dark hover). `timeline_read` lists the instances that play (`instances`).
 - `keys_copy` (read) + `keys_paste` (`at_ms`) reuse a motion on other nodes.
 Each operation is also a tool of the same name with `board`.
 

@@ -1,8 +1,8 @@
 //! Animated components in the Motion screen (spec MO16.1; the model is `fc_core::motion::instances`): a main
 //! component's composition is edited like any other once its tab is open (the browser lists the board's mains under
 //! *Components*), and an instance that plays its main's animation shows it read-only: a component mark by its name
-//! in the layer list, a hollow strip with the main's keys in its row's time area, and a line in the properties panel.
-//! Changing it means opening the main.
+//! in the layer list, a hollow strip with the main's keys in its row's time area, and a section in the properties
+//! panel where the instance gets its own start and length. Changing the keys means opening the main.
 //!
 //! Every check here reads one item and the board's compositions, never the whole board, so it is cheap per visible
 //! row and per frame.
@@ -10,11 +10,17 @@
 use crate::app::FrankApp;
 use crate::icons::{self, Icon};
 use crate::theme;
+use crate::widgets::{self, ButtonKind, ButtonSize};
 use eframe::egui::{self, Align2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
-use fc_core::motion::composition::Composition;
+use fc_core::design_tree::NodeRef;
+use fc_core::motion::MotionOp;
+use fc_core::motion::apply::LayerTimingUpdate;
+use fc_core::motion::composition::{Composition, MAX_DURATION_MS};
 use fc_core::{Document, Id};
 
 const ROW_HEIGHT: f32 = 28.0;
+/// Width of the start and length fields, as the properties panel's other fields.
+const FIELD_WIDTH: f32 = 120.0;
 const MARK_SIZE: f32 = 12.0;
 /// The inherited strip's height inside a layer bar, and its keys' half side (points).
 const STRIP_HEIGHT: f32 = 10.0;
@@ -83,15 +89,53 @@ pub fn paint_strip(app: &FrankApp, ui: &Ui, time: Rect, inherited: &Inherited) {
     }
 }
 
-/// The properties panel's read-only line for a selected instance that plays its main's animation.
-pub fn properties_line(ui: &mut Ui, doc: &Document, inherited: &Inherited) {
-    let main_name = doc.item(inherited.main).map(|item| item.name.clone()).unwrap_or_default();
-    crate::widgets::section_header(ui, "Component animation", None);
-    let text = format!(
-        "Plays \"{}\" of {main_name} · from {:.0} ms · {:.0} ms long. Edit it on the main component.",
-        inherited.animation.name, inherited.start_ms, inherited.duration_ms
-    );
+/// The properties panel's *Component animation* section for a selected instance that plays its main's animation:
+/// what it plays, then its own start and length here (MO16.1.1), each one `layer_timing_update` on change. The
+/// keys stay on the main.
+pub fn instance_section(app: &mut FrankApp, ui: &mut Ui, composition: &Composition, node: Id) {
+    let Some(inherited) = inherited(&app.doc, composition, node) else { return };
+    let main_name = app.doc.item(inherited.main).map(|item| item.name.clone()).unwrap_or_default();
+    let main_duration_ms = inherited.animation.duration_ms;
+    let has_own_length = composition.layer(node).is_some_and(|layer| layer.component_duration_ms.is_some());
+    let text = format!("Plays \"{}\" of {main_name}. Edit its keys on the main component.", inherited.animation.name);
+    let mut start_ms = inherited.start_ms;
+    let mut duration_ms = inherited.duration_ms;
+    widgets::section_header(ui, "Component animation", None);
     ui.label(egui::RichText::new(text).font(theme::regular(theme::UI_XS)).color(theme::text_secondary()));
+    let is_start_changed = widgets::property_row(ui, "Starts at", |ui| {
+        // One frame per point dragged, so the start lands on the frame grid like a dragged bar.
+        let frame_ms = 1_000.0 / f64::from(composition.fps);
+        let drag = egui::DragValue::new(&mut start_ms).speed(frame_ms).suffix(" ms").max_decimals(0);
+        widgets::drag_value(ui, drag, FIELD_WIDTH).changed()
+    });
+    let is_length_changed = widgets::property_row(ui, "Length", |ui| {
+        let drag = egui::DragValue::new(&mut duration_ms).range(1.0..=MAX_DURATION_MS).speed(10.0).suffix(" ms");
+        widgets::drag_value(ui, drag, FIELD_WIDTH).changed()
+    });
+    let reset_label = format!("Use the main's {main_duration_ms:.0} ms");
+    let wants_main_length = has_own_length
+        && widgets::button(ui, ButtonKind::Ghost, ButtonSize::Small, None, &reset_label)
+            .on_hover_text("Play the main component's animation at its own length again")
+            .clicked();
+    let mut update = LayerTimingUpdate {
+        composition: Some(NodeRef::Id(composition.frame)),
+        nodes: vec![NodeRef::Id(node)],
+        ..Default::default()
+    };
+    if is_start_changed {
+        let shift_ms = composition.snap(start_ms) - inherited.start_ms;
+        if shift_ms == 0.0 {
+            return;
+        }
+        update.shift_ms = Some(shift_ms);
+    } else if is_length_changed {
+        update.component_duration_ms = Some(Some(duration_ms));
+    } else if wants_main_length {
+        update.component_duration_ms = Some(None);
+    } else {
+        return;
+    }
+    super::edit::run(app, vec![MotionOp::LayerTimingUpdate(update)]);
 }
 
 /// The properties panel's line on a main component's own composition: every instance plays it.

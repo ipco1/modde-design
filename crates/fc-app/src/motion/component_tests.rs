@@ -1,6 +1,6 @@
 //! Headless test of animated components in the Motion screen (MOA4's app side): the browser lists the main, an
-//! instance in another composition plays its main's animation with a mark and a read-only line, and opening the
-//! main shows its own composition.
+//! instance in another composition plays its main's animation with a mark and its own start and length in the
+//! properties panel, and opening the main shows its own composition.
 
 use super::tests::Harness;
 use eframe::egui::{self, Pos2, Rect};
@@ -39,7 +39,7 @@ fn has_text(texts: &[String], wanted: &str) -> bool {
 }
 
 #[test]
-fn an_instance_plays_its_mains_animation_read_only_and_the_main_opens_from_the_browser() {
+fn an_instance_plays_its_mains_animation_with_its_own_timing_and_the_main_opens_from_the_browser() {
     let children = json!([
         { "type": "component", "key": "btn", "name": "Btn", "x": 20, "y": 20, "width": 80, "height": 30,
           "fill": "#111111" },
@@ -59,11 +59,25 @@ fn an_instance_plays_its_mains_animation_read_only_and_the_main_opens_from_the_b
     let texts = painted_texts(&mut harness);
     assert!(has_text(&texts, "COMPONENTS") && has_text(&texts, "150 ms"), "the browser lists the main");
     assert!(has_text(&texts, "Plays \"Hover\" of Btn"), "the properties panel says what the instance plays");
+    assert!(has_text(&texts, "Starts at") && has_text(&texts, "Length"), "with its own start and length");
+    assert!(!has_text(&texts, "Use the main's"), "it plays at the main's length");
     let posed = harness.app.motion_ui.posed.doc.item(copy).unwrap();
     assert!((posed.transform.scale - 1.03).abs() < 1e-4, "the viewer shows it at the playhead");
     let composition = harness.composition().clone();
     assert!(composition.layers.is_empty(), "the card holds no copied key");
     assert!(super::component::inherited(&harness.app.doc, &composition, copy).is_some(), "its row gets the mark");
+
+    let longer = fc_core::motion::apply::LayerTimingUpdate {
+        composition: Some(fc_core::design_tree::NodeRef::Id(card)),
+        nodes: vec![fc_core::design_tree::NodeRef::Id(copy)],
+        component_duration_ms: Some(Some(300.0)),
+        ..Default::default()
+    };
+    super::edit::run(&mut harness.app, vec![fc_core::motion::MotionOp::LayerTimingUpdate(longer)]);
+    let texts = painted_texts(&mut harness);
+    assert!(has_text(&texts, "Use the main's 150 ms"), "an own length offers the main's back");
+    let inherited = super::component::inherited(&harness.app.doc, harness.composition(), copy).unwrap();
+    assert_eq!(inherited.duration_ms, 300.0);
 
     super::open_composition(&mut harness.app, button);
     let texts = painted_texts(&mut harness);

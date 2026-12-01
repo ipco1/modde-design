@@ -4,8 +4,9 @@
 //! layer shows its animated properties (or what P, S, R, T, A, U revealed) as rows with their keys.
 //!
 //! Gestures, each one command on release (`edit.rs`): drag the ruler to scrub; click a key to select it (Shift adds),
-//! drag keys to move them on the frame grid; right-click a key for its easing (pen X-07); double-click a property
-//! row to add a key there; drag a bar to move the layer with its keys, its ends to trim it.
+//! drag keys to move them on the frame grid; Alt+drag the first or last selected key to stretch the selection in
+//! time around the other end (After Effects, MO10.5.1); right-click a key for its easing (pen X-07); double-click a
+//! property row to add a key there; drag a bar to move the layer with its keys, its ends to trim it.
 
 use super::super::edit::{self, KeyRef, LayerEnd};
 use super::TimelineState;
@@ -76,6 +77,9 @@ pub struct RowCache {
 pub enum TimeDrag {
     Scrub,
     Keys { delta_ms: f32 },
+    /// Alt+drag of the selection's first or last key: the key grabbed at `grab_ms` follows the pointer and the
+    /// other selected keys stretch with it, while the key at `anchor_ms` (the other end) stays put.
+    ScaleKeys { anchor_ms: f32, grab_ms: f32, delta_ms: f32 },
     Bar { nodes: Vec<Id>, part: BarPart, delta_ms: f32 },
 }
 
@@ -285,7 +289,8 @@ enum RowEvent {
     SelectKey { key: KeyRef, is_adding: bool },
     ClearKeys,
     AddKeyAt { node: Id, property: Property, time_ms: f32 },
-    BeginKeyDrag,
+    /// A drag starts on the key at `grab`; `wants_scale` when Alt was held (stretch instead of move).
+    BeginKeyDrag { grab: KeyRef, wants_scale: bool },
     BeginBarDrag { node: Id, part: BarPart },
     RemoveAnimation(Id),
     Stagger,
@@ -564,15 +569,19 @@ fn property_time(app: &FrankApp, ui: &mut Ui, time: Rect, composition: &Composit
     }
     let Some(layer) = composition.layer(node) else { return };
     let Some(track) = layer.track(property) else { return };
-    let drag_delta = match &timeline.drag {
-        Some(TimeDrag::Keys { delta_ms }) => snap_delta(composition, *delta_ms),
-        _ => 0.0,
+    let shown_at = |time_ms: f32| match &timeline.drag {
+        Some(TimeDrag::Keys { delta_ms }) => time_ms + snap_delta(composition, *delta_ms),
+        Some(TimeDrag::ScaleKeys { anchor_ms, grab_ms, delta_ms }) => {
+            let factor = edit::scale_factor(composition, *anchor_ms, *grab_ms, *delta_ms);
+            anchor_ms + (time_ms - anchor_ms) * factor
+        }
+        _ => time_ms,
     };
     let painter = ui.painter().with_clip_rect(time);
     for key in &track.keys {
         let key_ref = KeyRef { node, property, time_ms: key.time_ms + layer.offset_ms };
         let is_selected = timeline.selected_keys.iter().any(|selected| same_key(selected, &key_ref));
-        let shown_ms = key_ref.time_ms + if is_selected { drag_delta } else { 0.0 };
+        let shown_ms = if is_selected { shown_at(key_ref.time_ms) } else { key_ref.time_ms };
         let center = pos2(timeline.x_of(shown_ms), time.center().y);
         let color = if is_selected { theme::accent() } else { theme::text_primary() };
         paint_key_shape(&painter, center, KEY_HALF, key_shape(key), color);
@@ -584,7 +593,8 @@ fn property_time(app: &FrankApp, ui: &mut Ui, time: Rect, composition: &Composit
             events.push(RowEvent::SelectKey { key: key_ref, is_adding });
         }
         if response.drag_started() {
-            events.push(RowEvent::BeginKeyDrag);
+            let wants_scale = ui.input(|input| input.modifiers.alt);
+            events.push(RowEvent::BeginKeyDrag { grab: key_ref, wants_scale });
         }
         if response.secondary_clicked() {
             let keys = if is_selected { timeline.selected_keys.clone() } else { vec![key_ref] };
@@ -607,7 +617,9 @@ fn finish_drag(app: &mut FrankApp, ui: &Ui, composition: &Composition, _events: 
     let (delta_x, is_down) = ui.input(|input| (input.pointer.delta().x, input.pointer.primary_down()));
     let px_per_ms = app.motion_ui.timeline.px_per_ms.max(f32::EPSILON);
     match &mut app.motion_ui.timeline.drag {
-        Some(TimeDrag::Keys { delta_ms }) | Some(TimeDrag::Bar { delta_ms, .. }) if is_down => *delta_ms += delta_x / px_per_ms,
+        Some(
+            TimeDrag::Keys { delta_ms } | TimeDrag::ScaleKeys { delta_ms, .. } | TimeDrag::Bar { delta_ms, .. },
+        ) if is_down => *delta_ms += delta_x / px_per_ms,
         _ => {}
     }
     if is_down {
@@ -619,6 +631,12 @@ fn finish_drag(app: &mut FrankApp, ui: &Ui, composition: &Composition, _events: 
             let keys = app.motion_ui.timeline.selected_keys.clone();
             let moved = edit::move_keys(app, &keys, delta_ms);
             app.motion_ui.timeline.selected_keys = moved;
+        }
+        TimeDrag::ScaleKeys { anchor_ms, grab_ms, delta_ms } => {
+            let keys = app.motion_ui.timeline.selected_keys.clone();
+            let factor = edit::scale_factor(composition, anchor_ms, grab_ms, delta_ms);
+            let scaled = edit::scale_keys(app, &keys, anchor_ms, factor);
+            app.motion_ui.timeline.selected_keys = scaled;
         }
         TimeDrag::Bar { nodes, part, delta_ms } => {
             let delta = snap_delta(composition, delta_ms);
@@ -641,6 +659,23 @@ fn finish_drag(app: &mut FrankApp, ui: &Ui, composition: &Composition, _events: 
             }
         }
         TimeDrag::Scrub => {}
+    }
+}
+
+/// What an Alt+drag of `grab` stretches around: the other end of the selection when `grab` is its first or last
+/// key and the selection spans some time; `None` (a plain move) otherwise, as in After Effects.
+pub fn scale_anchor(selected: &[KeyRef], grab: &KeyRef) -> Option<f32> {
+    let first_ms = selected.iter().map(|key| key.time_ms).fold(f32::INFINITY, f32::min);
+    let last_ms = selected.iter().map(|key| key.time_ms).fold(f32::NEG_INFINITY, f32::max);
+    if selected.len() < 2 || last_ms - first_ms < fc_core::motion::composition::SAME_INSTANT_MS {
+        return None;
+    }
+    if (grab.time_ms - last_ms).abs() < 0.5 {
+        Some(first_ms)
+    } else if (grab.time_ms - first_ms).abs() < 0.5 {
+        Some(last_ms)
+    } else {
+        None
     }
 }
 
@@ -732,7 +767,14 @@ fn apply(app: &mut FrankApp, ui: &Ui, composition: &Composition, event: RowEvent
                 edit::toggle_key(app, node, property);
             }
         }
-        RowEvent::BeginKeyDrag => app.motion_ui.timeline.drag = Some(TimeDrag::Keys { delta_ms: 0.0 }),
+        RowEvent::BeginKeyDrag { grab, wants_scale } => {
+            let timeline = &mut app.motion_ui.timeline;
+            let anchor_ms = if wants_scale { scale_anchor(&timeline.selected_keys, &grab) } else { None };
+            timeline.drag = Some(match anchor_ms {
+                Some(anchor_ms) => TimeDrag::ScaleKeys { anchor_ms, grab_ms: grab.time_ms, delta_ms: 0.0 },
+                None => TimeDrag::Keys { delta_ms: 0.0 },
+            });
+        }
         RowEvent::BeginBarDrag { node, part } => {
             if !app.sel.items.contains(&node) {
                 app.sel.set(node);

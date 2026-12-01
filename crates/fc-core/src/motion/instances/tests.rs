@@ -5,6 +5,7 @@ use crate::author::{Author, Stamp};
 use crate::command::{self, Command, Outcome};
 use crate::design_tree::{DesignApply, DesignCommand};
 use crate::model::{Document, Id, Rgba};
+use crate::motion::composition::KeyValue;
 use crate::motion::evaluate::frame_at;
 use crate::motion::pose_cache::PosedBoard;
 use crate::motion::read::{self, TimelineRead};
@@ -162,5 +163,50 @@ fn a_posed_board_with_instances_equals_frame_at() {
     for time_ms in [0.0, 75.0, 150.0, 40.0] {
         posed.pose_at(&doc, 1, &composition, time_ms);
         assert_eq!(posed.doc.items, frame_at(&doc, names["bar"], time_ms).unwrap().items, "at {time_ms} ms");
+    }
+}
+
+const INK_HOVER_DARK: Rgba = Rgba([0xD6, 0xD3, 0xD1, 0xFF]);
+
+/// The `Button` main of [`bar`] with light and dark tokens, its hover, and a second bar in dark mode with one
+/// instance (`night`).
+fn light_and_dark_bars() -> (Workspace, BoardId, BTreeMap<String, Id>) {
+    let (mut ws, board, mut names) = bar();
+    let set: VariablesSet = serde_json::from_value(json!({ "board": board, "variables": [
+        { "name": "ink", "values": { "light": "#0C0A09", "dark": "#FAFAF9" } },
+        { "name": "ink-hover", "values": { "light": "#3F3B37", "dark": "#D6D3D1" } }] }))
+    .unwrap();
+    command::apply(&mut ws, &Command::Variables(VariablesCommand::Set(set)), &stamp()).unwrap();
+    let ops = json!([{ "op": "insert", "node": { "type": "frame", "key": "night_bar", "name": "Night bar", "y": 400,
+        "width": 400, "height": 60, "mode": "dark", "layout": "horizontal", "padding": 12, "fill": "#000000",
+        "children": [{ "type": "instance", "key": "night", "component": names["button"] }] } }]);
+    let apply: DesignApply = serde_json::from_value(json!({ "board": board, "ops": ops })).unwrap();
+    let outcome = command::apply(&mut ws, &Command::Design(DesignCommand::Apply(apply)), &stamp()).unwrap();
+    names.extend(outcome.names);
+    (ws, board, names)
+}
+
+#[test]
+fn an_instance_in_another_mode_plays_its_variables_in_that_mode() {
+    let (mut ws, board, names) = light_and_dark_bars();
+    motion(&mut ws, board, hover()).unwrap();
+    motion(&mut ws, board, json!([{ "op": "composition_create", "frame": "@night_bar", "duration_ms": 600 }])).unwrap();
+    assert_eq!(look(&ws, board, &names, "save", 150.0).0, INK_HOVER, "the light bar plays the light hover");
+    let night = frame_at(doc(&ws, board), names["night_bar"], 150.0).unwrap();
+    assert_eq!(night.item(names["night"]).unwrap().style.fill, INK_HOVER_DARK, "the dark bar plays the dark hover");
+    let main = doc(&ws, board).timeline.composition(names["button"]).unwrap();
+    let mut main_keys = main.layers[0].tracks.iter().flat_map(|track| &track.keys);
+    assert!(main_keys.all(|key| key.value != KeyValue::Color(INK_HOVER_DARK)), "the main's own keys keep its mode");
+}
+
+#[test]
+fn an_instance_moved_into_another_mode_follows_on_the_next_command() {
+    let (mut ws, board, names) = light_and_dark_bars();
+    motion(&mut ws, board, hover()).unwrap();
+    let darken = json!([{ "op": "update", "node": names["bar"], "mode": "dark" }]);
+    let apply: DesignApply = serde_json::from_value(json!({ "board": board, "ops": darken })).unwrap();
+    command::apply(&mut ws, &Command::Design(DesignCommand::Apply(apply)), &stamp()).unwrap();
+    for key in ["save", "send"] {
+        assert_eq!(look(&ws, board, &names, key, 150.0).0, INK_HOVER_DARK, "{key}");
     }
 }

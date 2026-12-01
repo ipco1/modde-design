@@ -14,6 +14,8 @@
 mod keys;
 mod layers;
 
+pub use keys::MAX_SCALE_FACTOR;
+
 use super::composition::{Composition, Property, Repeat};
 use super::easing::{Easing, Interpolation};
 use super::output::{self, ExportFormat, RenderItem};
@@ -491,6 +493,8 @@ pub fn apply(
     let Run { compositions, render_queue, queued, .. } = run;
     doc.timeline.compositions = compositions;
     doc.timeline.render_queue = render_queue;
+    // New bound keys need the colours a main's instances in other modes play.
+    crate::motion::variables::resolve_keys(doc, palette);
     Ok(Outcome { items: queued, ..Default::default() })
 }
 

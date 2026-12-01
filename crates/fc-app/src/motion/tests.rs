@@ -286,6 +286,32 @@ fn dragged_keys_land_on_the_frame_grid() {
 }
 
 #[test]
+fn alt_dragging_the_last_selected_key_stretches_the_selection_around_the_first() {
+    let mut harness = animated("key-scale");
+    let badge = harness.id("badge");
+    let title = harness.id("title");
+    let key = |node, time_ms| KeyRef { node, property: Property::Opacity, time_ms };
+    let selected = vec![key(badge, 0.0), key(badge, 400.0), key(title, 0.0), key(title, 400.0)];
+    assert_eq!(super::timeline::rows::scale_anchor(&selected, &key(title, 400.0)), Some(0.0), "the last key");
+    assert_eq!(super::timeline::rows::scale_anchor(&selected, &key(badge, 0.0)), Some(400.0), "the first key");
+    assert_eq!(super::timeline::rows::scale_anchor(&selected[..1], &key(badge, 0.0)), None, "one key only moves");
+    harness.app.motion_ui.timeline.selected_keys = selected;
+    // The last key dragged 200 ms later: 400 → 600 ms around 0, so 1.5× as long.
+    harness.app.motion_ui.timeline.drag = Some(TimeDrag::ScaleKeys { anchor_ms: 0.0, grab_ms: 400.0, delta_ms: 200.0 });
+    harness.frame(vec![]);
+    for node in [badge, title] {
+        let times = harness.key_times(node, Property::Opacity);
+        assert_eq!(times.len(), 2);
+        assert!(times[0].abs() < 0.01 && (times[1] - 600.0).abs() < 0.01, "{times:?}");
+    }
+    let selected_times: Vec<f32> = harness.app.motion_ui.timeline.selected_keys.iter().map(|key| key.time_ms).collect();
+    assert_eq!(selected_times, [0.0, 600.0, 0.0, 600.0], "the selection follows");
+    harness.app.commit_history();
+    harness.app.undo();
+    assert_eq!(harness.key_times(badge, Property::Opacity), vec![0.0, 400.0], "one undo step");
+}
+
+#[test]
 fn brackets_move_the_selected_layer_to_start_or_end_at_the_playhead() {
     let mut harness = animated("brackets");
     let badge = harness.id("badge");
