@@ -6,6 +6,22 @@ deadline (**2026-12-04, 14:00 Pacific**). How each one is judged done is a scena
 
 Status: **missing** · **partly** (exists but incomplete) · **untested** (built, never used by a person).
 
+## New in the Pencil file, not in the app yet (checked 2026-12-01)
+
+Sebastian's Pencil work of 2026-11-30 (`0c066ab`, `3877c0b`, `5560f4f`, `38bae01`), compared with the code on `main`.
+
+| What the pen has | Frames / exports | In the app today | Kiroween |
+|:--|:--|:--|:--|
+| The whole Motion mode: browser of pages and frames on the left, viewer with transport, After Effects timeline (tabs, layer list with Mode / Matte / Parent & Link, flat bars in the label colour, keyframe rows), graph editor, render queue, output section at the top of the properties panel, recording state (red border "Recording") | `40/41 · Motion` (M-01 to M-09), components `U85jN`, bars `wuTNS`, `pantallas/motion/` | nothing; the switcher still says "Soon" | **yes**, the P0 cut |
+| Motion errors and extra states: navigator list view, failed render with reason, missing output path, error toast "See log" | M-08, M-09 | nothing | with Motion |
+| Send to Draft: right-click a frame (Design) or a composition (Motion), a linked preview card on the board (static or animated), double-click opens a lightbox over a darkened board with "Edit in Design/Motion", fullscreen, prev/next, "1 of 6" | D-14, D-15, D-16, G-14, M-07; `Card/FramePreview`, `Draft/FrameLightbox`, `ContextMenu/Frame` | nothing (design space cards exist, but not per frame) | **yes** |
+| Context menus rebuilt after Figma: always dark (`overlay/*` tokens, same in both themes), rows 24 px with 11 px text, no icons, accent hover row, ≤ ~12 top-level rows with submenus per context (empty canvas, one item, several, Design layer, Motion layer, keyframe) | `07c · Context menus and floating bars` (`eGS4e`), X-01 to X-09, `pantallas/menus/`, spec `docs/design/menus-and-bars.md` | light kit menus (`widgets::menu_frame`), long flat lists | **yes**: the owner called the current one "gigantic" |
+| Floating property bars on selection (FigJam): 40 px dark bar above the selection for note, text, shape, shape with text, image, line, video, board, several, Design text, Design frame, with 18 popovers (colour dots, text style, width, arrowheads…) and dark tooltips with an arrow | `07c` (11 bars, 18 popovers), X-01 to X-09 | only the text format bar while editing a note | **yes** |
+| FigJam selection look: 1.5 px `#0D99FF` box, 10 px white corner squares, connector dots outside each edge | `07c` | blue box with smaller handles | with the bars |
+| New icons: send to Draft, fullscreen, exit fullscreen, previous, next | `02 · Icons` section O | not in `icons.rs` | with Send to Draft |
+| Kit translated to English | all frames | the app is already in English | done |
+| Motion enabled in the mode switcher on every screen | every re-exported screen | "Soon" | with Motion |
+
 ## Motion (spec `docs/motion-funciones.md`, MO1–MO28)
 
 Nothing of the new Motion mode is built. What exists: `fc-core/src/motion.rs` (five animatable properties per item,
