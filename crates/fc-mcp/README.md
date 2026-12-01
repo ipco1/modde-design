@@ -252,7 +252,7 @@ are composition milliseconds. The workflow (`motion_guide` has the full text):
 | `composition_frame_render` | The viewer at the playhead: PNGs of instants (read) |
 | `motion_guide` | (agents) the workflow text |
 | `render_queue_add`, `render_queue_remove` | Add to queue (Ctrl+M) in the Output section; Delete on a render queue row |
-| `composition_export` | Export in the Output section: MP4 (H.264), GIF, PNG sequence from one call, into `renders/` or `save_to` |
+| `composition_export` | Export in the Output section: MP4 (H.264), GIF, PNG sequence, WebM (VP9 with alpha) and Lottie (JSON) from one call, into `renders/` or `save_to`; each file says `has_alpha` and its compatibility `notes` |
 | `render_queue_render` | Render in the render queue tab: every queued item with its own format and scale |
 | `frame_send_to_draft` | Right-click a frame (Design) or a composition (Motion) → Send to Draft: a linked card that plays |
 
@@ -261,6 +261,19 @@ The output format and resolution are `composition_update` fields (`format`, `sca
 process with `fc_render::video` (the app's render queue runs the same code) and write files only; the Draft card is
 an `item_create` of `{"FramePreview": {"board": B, "frame": F}}` placed under the design space's card (MOA2,
 `scripts/scenarios/motion_export.py`).
+
+**For the web (MOA7, `scripts/scenarios/motion_web_export.py`).** `webm` is VP9 in WebM with an alpha channel
+(`yuva420p`, the `alpha_mode` tag); `lottie` is a Lottie JSON file (`fc_core::export::lottie`, written by
+`fc_render::lottie`). Both keep transparency where the composition has no `background` and the frame no fill
+(`design_apply` `fill: "none"`); MP4 and GIF show white there and say so in their notes. The Lottie file is baked
+from the evaluator: each layer's position, rotation, scale, opacity, size, corner radius and fill are sampled at
+every frame and kept as linear keys wherever they leave a straight line, so any easing, spring or nested animation
+plays the same in the file. Rectangles, frames, ellipses, polygons, stars and pen paths are Lottie shapes with
+solid fills and centred strokes; a clipping frame or mask group is a mask; a frame that fades is a
+precomposition; texts, icons, images and paint Lottie shapes can't draw (gradients, image fills, effects, inside or
+outside strokes) are PNG pictures inside the file, drawn at 2× the render's scale. Videos are left out. Each of
+these is a compatibility note (`topic`, `note`, `count`, `items`), in the export's answer and in
+`composition_list`'s `output.notes` before any export (MO22.4.1).
 
 `composition_update` also takes `extend_ms` (500 adds half a second at the end, keys stay). Editing someone else's
 animation by name is MOA3 (`scripts/scenarios/motion_edit_by_name.py`): `timeline_read`, one `motion_apply` with
