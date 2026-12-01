@@ -169,6 +169,33 @@ fn composition_export_writes_an_mp4_a_gif_and_a_png_sequence_from_one_call() {
 }
 
 #[test]
+fn composition_export_writes_a_transparent_webm_and_a_lottie_file_with_their_notes() {
+    let mut session = Session::new();
+    let (board, _) = screen(&mut session);
+    // A see-through screen: no fill on the frame and no background on the composition.
+    let clear = json!({ "board": board, "ops": [{ "op": "update", "node": "Screen", "fill": "none" }] });
+    session.ok("design_apply", clear);
+    let mut entrance = entrance(board);
+    entrance["ops"][0]["duration_ms"] = json!(500);
+    entrance["ops"][0]["fps"] = json!(10);
+    session.ok("motion_apply", entrance);
+    let exported = session.ok("composition_export", json!({ "board": board, "formats": ["webm", "lottie"] }));
+    let files = exported["files"].as_array().unwrap();
+    assert_eq!((files[0]["format"].as_str(), files[1]["format"].as_str()), (Some("webm"), Some("lottie")));
+    assert!(files.iter().all(|file| file["has_alpha"] == true), "{exported}");
+    let webm = std::path::Path::new(files[0]["path"].as_str().unwrap());
+    assert!(webm.ends_with("renders/Screen.webm") && webm.metadata().unwrap().len() > 0);
+    assert_eq!(files[0]["notes"][0]["topic"], "safari_transparency", "{exported}");
+    let lottie: Value = serde_json::from_slice(&std::fs::read(files[1]["path"].as_str().unwrap()).unwrap()).unwrap();
+    assert_eq!((lottie["fr"].as_f64(), lottie["op"].as_f64(), lottie["w"].as_u64()), (Some(10.0), Some(5.0), Some(400)));
+    assert!(lottie["layers"].as_array().unwrap().len() >= 4, "{lottie}");
+    assert_eq!(files[1]["frames"], 5);
+    let mp4 = session.ok("composition_export", json!({ "board": board, "formats": ["mp4"] }));
+    assert_eq!(mp4["files"][0]["notes"][0]["topic"], "no_transparency", "{mp4}");
+    assert_eq!(mp4["files"][0]["has_alpha"], false);
+}
+
+#[test]
 fn render_queue_items_render_with_their_own_format_and_a_missing_composition_is_reported() {
     let mut session = Session::new();
     let (board, _) = screen(&mut session);

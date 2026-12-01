@@ -158,6 +158,11 @@ pub fn export_framed(
     Ok(SvgExport { svg, size, skipped })
 }
 
+/// The frame or group each item is drawn inside, as the export nests them (Lottie's export follows the same tree).
+pub(crate) fn drawing_parents(doc: &Document) -> HashMap<Id, Id> {
+    with_groups(doc, frame::parents(doc))
+}
+
 /// The frame each item is inside, with a group member's group in place of its frame: a member is written inside
 /// its group's `<g>`, and the group inside the frame.
 fn with_groups(doc: &Document, mut parents: HashMap<Id, Id>) -> HashMap<Id, Id> {
@@ -204,6 +209,60 @@ fn is_hidden(doc: &Document, parents: &HashMap<Id, Id>, item: &Item) -> bool {
         current = *parent;
     }
     false
+}
+
+/// One item drawn on its own, as an SVG of its box.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ItemPicture {
+    pub svg: String,
+    /// The picture's size (world units, whole numbers): the item's box with room for its stroke and effects.
+    pub size: V2,
+}
+
+/// Room around a picture for anything a stroke or effect draws past the box edge (world units).
+const PICTURE_MARGIN: f32 = 2.0;
+
+/// The item alone, at rest and in its own space: its fill, stroke, text, picture and effects, without its
+/// position, rotation, scale, opacity or what is inside it (a frame's content). The item's centre is the picture's
+/// centre. For formats that can't draw the item themselves (Lottie draws texts, icons and images this way).
+pub fn item_picture(item: &Item, read_asset: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<ItemPicture, String> {
+    let shape = Shape::of(item, read_asset)?;
+    let reach = effect_reach(item) + item.style.stroke_width.max(0.0) + PICTURE_MARGIN;
+    let width = (item.transform.size.x.max(0.0) + 2.0 * reach).ceil().max(1.0);
+    let height = (item.transform.size.y.max(0.0) + 2.0 * reach).ceil().max(1.0);
+    let (effects, effect_defs) = paint::group_effects(item);
+    let mut svg = String::new();
+    let _ = write!(
+        svg,
+        concat!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink""#,
+            r#" width="{}" height="{}" viewBox="{} {} {} {}"><g{}>{}"#
+        ),
+        num(width),
+        num(height),
+        num(-width * 0.5),
+        num(-height * 0.5),
+        num(width),
+        num(height),
+        effects,
+        effect_defs,
+    );
+    shape.write_element(&mut svg);
+    svg.push_str("</g></svg>");
+    Ok(ItemPicture { svg, size: v2(width, height) })
+}
+
+/// How far past its box an item's shadows and blur reach (world units).
+fn effect_reach(item: &Item) -> f32 {
+    let Some(design_paint) = &item.paint else { return 0.0 };
+    let reach = |effect: &crate::paint::EffectKind| match effect {
+        crate::paint::EffectKind::DropShadow(shadow) => {
+            shadow.offset.x.abs().max(shadow.offset.y.abs()) + shadow.blur * 1.5 + shadow.spread.max(0.0)
+        }
+        crate::paint::EffectKind::LayerBlur { radius } => radius * 1.5,
+        crate::paint::EffectKind::InnerShadow(_) | crate::paint::EffectKind::BackgroundBlur { .. } => 0.0,
+    };
+    design_paint.visible_effects().map(reach).fold(0.0, f32::max)
 }
 
 /// For every exported item inside an exported frame, the nearest such frame.
@@ -740,7 +799,7 @@ fn escape(text: &str) -> String {
 }
 
 /// Standard base64 with padding, for `data:` URIs.
-fn base64(bytes: &[u8]) -> String {
+pub(crate) fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {

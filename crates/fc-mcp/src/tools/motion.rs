@@ -384,5 +384,13 @@ Each operation is also a tool of the same name with `board`.
 end) and says which frames show the static design (`is_static_design`). `timeline_read` lists layers with
 `start_ms`, `end_ms` and keys (filter with `nodes`, `properties`; `include_keys: false` for a summary).
 
+## Export (1 call)
+`composition_export` with `formats`: `mp4`, `gif`, `png_sequence`, and for the web `webm` (VP9 with an alpha
+channel) and `lottie` (JSON for lottie-web and other players). For a see-through animation give the frame no fill
+(`design_apply` `{"op": "update", "node": "<the frame's name or id>", "fill": "none"}`) and no composition
+`background`; MP4 and GIF show white there. Each file comes back with `has_alpha` and `notes`: what its format can't carry (in Lottie, texts,
+icons and images are pictures inside the file; fill keys on them don't play). `frame_send_to_draft` puts a playing
+card on the mood board.
+
 Call `history_checkpoint` when the request is done: everything since the last one undoes as one step.
 "##;

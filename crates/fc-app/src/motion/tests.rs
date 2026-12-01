@@ -493,6 +493,44 @@ fn export_renders_a_gif_of_the_composition_into_the_projects_renders_folder() {
     assert!(bytes.starts_with(b"GIF89a"), "a GIF");
 }
 
+#[test]
+fn the_output_section_lists_what_lottie_cant_carry_and_export_writes_lottie_and_a_transparent_webm() {
+    if !has_ffmpeg() {
+        eprintln!("skipped: no ffmpeg");
+        return;
+    }
+    use fc_core::motion::output::{ExportFormat, NoteTopic};
+    let mut harness = animated("export-web");
+    let short = fc_core::motion::apply::CompositionUpdate {
+        format: Some(ExportFormat::Lottie),
+        duration_ms: Some(500.0),
+        fps: Some(10.0),
+        scale: Some(0.5),
+        ..Default::default()
+    };
+    edit::update_composition(&mut harness.app, short);
+    harness.frame(vec![]);
+    let topics: Vec<NoteTopic> = harness.app.motion_ui.output_notes.notes.iter().map(|note| note.topic).collect();
+    assert_eq!(topics, vec![NoteTopic::TextAsPicture], "the title is a picture in Lottie");
+    super::render::export_now(&mut harness.app);
+    let ctx = harness.ctx.clone();
+    super::render::wait(&mut harness.app, &ctx);
+    let lottie: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(harness.app.root.join("renders/Card.json")).unwrap()).unwrap();
+    assert_eq!((lottie["w"].as_u64(), lottie["op"].as_f64()), (Some(400), Some(5.0)));
+
+    edit::update_composition(&mut harness.app, fc_core::motion::apply::CompositionUpdate {
+        format: Some(ExportFormat::WebM),
+        ..Default::default()
+    });
+    super::render::export_now(&mut harness.app);
+    super::render::wait(&mut harness.app, &ctx);
+    let webm = std::fs::read(harness.app.root.join("renders/Card.webm")).unwrap();
+    assert!(webm.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]), "a WebM (Matroska) file");
+    let statuses: Vec<_> = harness.app.motion_ui.queue.statuses.values().cloned().collect();
+    assert!(statuses.iter().all(|status| matches!(status, super::render::ItemStatus::Done { .. })), "{statuses:?}");
+}
+
 // ------------------------------------------------------------------ step 7: send it to Draft
 
 #[test]

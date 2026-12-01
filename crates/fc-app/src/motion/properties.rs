@@ -1,5 +1,6 @@
 //! Motion's properties panel on the right (MO6, pen M-02, M-06): the **Output** section at the top (Add to queue,
-//! Export, the summary line, format and resolution), the composition settings (duration, fps, repeat), and for a
+//! Export, the summary line, format and resolution, and what the format can't carry, MO22.4.1), the composition
+//! settings (duration, fps, repeat), and for a
 //! selected layer Design's properties at the playhead with a key diamond each (MO6.3): Transform (position, scale,
 //! rotation, opacity), Appearance (corner radius) and Fill.
 //!
@@ -15,7 +16,7 @@ use crate::widgets::{self, ButtonKind, ButtonSize, SelectOption};
 use eframe::egui::{self, Rect, Sense, Ui, Vec2, vec2};
 use fc_core::motion::apply::CompositionUpdate;
 use fc_core::motion::composition::{Composition, KeyValue, Property, Repeat};
-use fc_core::motion::output::ExportFormat;
+use fc_core::motion::output::{self, CompatibilityNote, ExportFormat};
 use fc_core::{Id, ItemKind};
 
 const FIELD_WIDTH: f32 = 120.0;
@@ -24,6 +25,16 @@ const DIAMOND_SIZE: f32 = 12.0;
 const FPS_CHOICES: [f32; 6] = [24.0, 25.0, 30.0, 50.0, 60.0, 120.0];
 /// The resolutions the output offers (MO22.3).
 const SCALES: [(f32, &str); 4] = [(0.5, "0.5×"), (1.0, "1×"), (2.0, "2×"), (3.0, "3×")];
+const NOTE_ICON_SIZE: f32 = 12.0;
+
+/// The output section's compatibility notes, worked out again only when the board, the composition or its format
+/// change (they walk every layer of the frame).
+#[derive(Default)]
+pub struct NotesCache {
+    /// The board revision, composition frame and format the notes are for.
+    key: Option<(u64, Id, ExportFormat)>,
+    pub(super) notes: Vec<CompatibilityNote>,
+}
 
 pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     ui.add_space(8.0);
@@ -68,7 +79,7 @@ fn output(app: &mut FrankApp, ui: &mut Ui, composition: &Composition) {
     let (width, height) = fc_core::motion::output::pixel_size(frame_size.x, frame_size.y, composition.output.scale, composition.output.format);
     let summary = format!(
         "{} · {width} × {height} · {} fps · {:.1} s",
-        short_format(composition.output.format),
+        composition.output.format.short_label(),
         composition.fps,
         composition.duration_ms / 1_000.0
     );
@@ -86,13 +97,24 @@ fn output(app: &mut FrankApp, ui: &mut Ui, composition: &Composition) {
     if changed {
         edit::update_composition(app, CompositionUpdate { scale: Some(scale), ..Default::default() });
     }
+    compatibility_notes(app, ui, composition);
 }
 
-fn short_format(format: ExportFormat) -> &'static str {
-    match format {
-        ExportFormat::Mp4 => "MP4",
-        ExportFormat::Gif => "GIF",
-        ExportFormat::PngSequence => "PNG",
+/// MO22.4.1: what the chosen format won't carry, under the format, before the user exports.
+fn compatibility_notes(app: &mut FrankApp, ui: &mut Ui, composition: &Composition) {
+    let key = (app.doc_revision, composition.frame, composition.output.format);
+    let cache = &mut app.motion_ui.output_notes;
+    if cache.key != Some(key) {
+        cache.notes = output::compatibility(&app.doc, composition, composition.output.format);
+        cache.key = Some(key);
+    }
+    for note in &app.motion_ui.output_notes.notes {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            crate::icons::icon(ui, Icon::Info, NOTE_ICON_SIZE, theme::text_secondary());
+            let text = egui::RichText::new(&note.note).font(theme::regular(theme::UI_XS)).color(theme::text_secondary());
+            ui.add(egui::Label::new(text).wrap());
+        });
     }
 }
 
