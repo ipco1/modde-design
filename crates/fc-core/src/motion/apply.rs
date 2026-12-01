@@ -13,6 +13,7 @@
 
 mod keys;
 mod layers;
+mod nest;
 
 pub use keys::MAX_SCALE_FACTOR;
 
@@ -26,6 +27,7 @@ use crate::design_tree::NodeRef;
 use crate::design_tree::spec::ColorValue;
 use crate::model::Document;
 use crate::variables::Palette;
+use std::borrow::Cow;
 use crate::workspace::BoardId;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -47,6 +49,13 @@ impl MotionCommand {
         match self {
             MotionCommand::Apply(apply) => apply.board,
         }
+    }
+
+    /// Whether the command changes Design nodes too (`composition_nest` places instances), so the board's
+    /// follow-ups (instance sync, auto layout) run after it like after a Design edit.
+    pub fn edits_design(&self) -> bool {
+        let MotionCommand::Apply(apply) = self;
+        apply.ops.iter().any(|op| matches!(op, MotionOp::CompositionNest(_)))
     }
 }
 
@@ -71,6 +80,7 @@ pub enum MotionOp {
     CompositionCreate(CompositionCreate),
     CompositionUpdate(CompositionUpdate),
     CompositionDelete(CompositionDelete),
+    CompositionNest(CompositionNest),
     /// Also accepted as `animate`.
     #[serde(alias = "animate")]
     AnimationStyleApply(AnimationStyleApply),
@@ -96,6 +106,7 @@ impl MotionOp {
             MotionOp::CompositionCreate(_) => "composition_create",
             MotionOp::CompositionUpdate(_) => "composition_update",
             MotionOp::CompositionDelete(_) => "composition_delete",
+            MotionOp::CompositionNest(_) => "composition_nest",
             MotionOp::AnimationStyleApply(_) => "animation_style_apply",
             MotionOp::KeysSet(_) => "keys_set",
             MotionOp::KeysMove(_) => "keys_move",
@@ -155,6 +166,10 @@ pub struct CompositionUpdate {
     /// half-second hold on the last frame.
     #[serde(default)]
     pub extend_ms: Option<f32>,
+    /// `true`: the length becomes where the content ends (the last key, layer out point or nested composition;
+    /// MO1.4.3, the output section's "Fit to content"), instead of `duration_ms` or `extend_ms`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fit_to_content: bool,
     #[serde(default)]
     pub fps: Option<f32>,
     /// `null` clears it.
@@ -168,6 +183,28 @@ pub struct CompositionUpdate {
     /// The resolution it renders at by default, × the frame's size (0.25–4).
     #[serde(default)]
     pub scale: Option<f32>,
+}
+
+/// Puts other compositions inside this one, as AE's precomps (Motion: drag a composition from the browser onto
+/// the timeline, or its menu's "Nest in the open composition"; MO3.6, MO8.12.1). Each one's frame becomes a main
+/// component if it isn't one, and an instance of it goes into this composition's frame: on top, centred, out of
+/// any auto layout, named like the frame (so `"Intro"` names it in this composition's later operations). Its
+/// layer here is the nested bar: it starts at `start_ms` and lasts the nested composition's length; move it with
+/// `layers_sequence` / `layer_timing_update` `shift_ms`, trim it with `in_ms` / `out_ms`, stretch it with
+/// `component_duration_ms` (the bar's end follows). The nested composition plays at its own time inside the bar,
+/// and its keys stay on it: editing them changes every place it is nested. Several are stacked at `start_ms`;
+/// `layers_sequence` plays them one after another. A composition can't go inside itself or inside one nested in
+/// it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct CompositionNest {
+    /// The composition they go into (its frame). Default: the one the previous operation used.
+    #[serde(default)]
+    pub composition: Option<NodeRef>,
+    /// The compositions to nest, by their frames (names such as `"Intro"`, ids or `"@key"`), in order.
+    pub nested: Vec<NodeRef>,
+    /// Composition time where each nested bar starts. Default 0 (the app: the playhead).
+    #[serde(default)]
+    pub start_ms: Option<f32>,
 }
 
 /// Deletes a composition with its layers and keys; the frame stays as designed.
@@ -518,27 +555,35 @@ pub fn apply(
     }
     let view: &Document = doc;
     let mut run = Run {
-        doc: view,
+        doc: Cow::Borrowed(view),
+        board: apply.board,
         palette,
         compositions: view.timeline.compositions.clone(),
         render_queue: view.timeline.render_queue.clone(),
         current: None,
         queued: Vec::new(),
+        names: std::collections::BTreeMap::new(),
     };
     for (index, op) in apply.ops.iter().enumerate() {
         run.op(op).map_err(|error| CommandError(format!("op {} ({}): {error}", index + 1, op.name())))?;
     }
-    let Run { compositions, render_queue, queued, .. } = run;
+    let Run { doc: edited, compositions, render_queue, queued, names, .. } = run;
+    // `composition_nest` placed instances on a copy of the board; it replaces the board, then the timeline.
+    if let Cow::Owned(edited) = edited {
+        *doc = edited;
+    }
     doc.timeline.compositions = compositions;
     doc.timeline.render_queue = render_queue;
     // New bound keys need the colours a main's instances in other modes play.
     crate::motion::variables::resolve_keys(doc, palette);
-    Ok(Outcome { items: queued, ..Default::default() })
+    Ok(Outcome { items: queued, names, ..Default::default() })
 }
 
 /// The operations of one call, on a copy of the board's compositions.
 struct Run<'a> {
-    doc: &'a Document,
+    /// The board; a copy once an operation changes Design nodes (`composition_nest`).
+    doc: Cow<'a, Document>,
+    board: BoardId,
     palette: &'a Palette,
     compositions: Vec<Composition>,
     render_queue: Vec<RenderItem>,
@@ -546,6 +591,8 @@ struct Run<'a> {
     current: Option<usize>,
     /// Render queue items this call added.
     queued: Vec<u64>,
+    /// Nodes this call made, by name (`composition_nest`'s instances, by their frames' names).
+    names: std::collections::BTreeMap<String, crate::Id>,
 }
 
 impl Run<'_> {
@@ -554,6 +601,7 @@ impl Run<'_> {
             MotionOp::CompositionCreate(create) => self.composition_create(create),
             MotionOp::CompositionUpdate(update) => self.composition_update(update),
             MotionOp::CompositionDelete(delete) => self.composition_delete(delete),
+            MotionOp::CompositionNest(nest) => self.composition_nest(nest),
             MotionOp::AnimationStyleApply(style) => self.animation_style_apply(style),
             MotionOp::KeysSet(set) => self.keys_set(set),
             MotionOp::KeysMove(moved) => self.keys_move(moved),
@@ -575,7 +623,7 @@ impl Run<'_> {
     fn composition(&mut self, reference: &Option<NodeRef>) -> Result<usize> {
         let index = match reference {
             Some(reference) => {
-                let frame = target::frame(self.doc, reference)?;
+                let frame = target::frame(&self.doc, reference)?;
                 let found = self.compositions.iter().position(|composition| composition.frame == frame);
                 found.ok_or_else(|| format!("frame {frame} has no composition; make one with composition_create"))?
             }
@@ -624,7 +672,7 @@ impl Run<'_> {
     fn nodes(&mut self, composition: &Option<NodeRef>, references: &[NodeRef]) -> Result<(usize, Vec<crate::Id>)> {
         let index = self.composition(composition)?;
         let frame = self.compositions[index].frame;
-        let nodes = target::nodes(self.doc, frame, references)?;
+        let nodes = target::nodes(&self.doc, frame, references)?;
         Ok((index, nodes))
     }
 }

@@ -146,13 +146,18 @@ pub fn apply_pose(doc: &mut Document, pose: &Pose) {
     let index_of: HashMap<Id, usize> = doc.items.iter().enumerate().map(|(index, item)| (item.id, index)).collect();
     for node in &pose.nodes {
         let Some(&index) = index_of.get(&node.node) else { continue };
+        let inside = descendants(&children, node.node);
+        // Outside its bar a node hides with what is inside it (a trimmed nested composition takes its scene).
         if node.is_hidden {
-            doc.items[index].is_hidden = true;
+            for id in std::iter::once(node.node).chain(inside) {
+                if let Some(&index) = index_of.get(&id) {
+                    doc.items[index].is_hidden = true;
+                }
+            }
             continue;
         }
         let center = doc.items[index].transform.pos;
         restyle(&mut doc.items[index], node);
-        let inside = descendants(&children, node.node);
         let angle = node.rotation_degrees.to_radians();
         for id in std::iter::once(node.node).chain(inside) {
             let Some(&index) = index_of.get(&id) else { continue };

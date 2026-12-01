@@ -84,11 +84,16 @@ impl PosePlan {
 }
 
 fn apply_node(doc: &mut Document, planned: &PlannedLayer, node: &NodePose) {
-    let Some(item) = doc.items.get_mut(planned.node_index) else { return };
+    // Outside its bar a node hides with what is inside it, as `evaluate::apply_pose`.
     if node.is_hidden {
-        item.is_hidden = true;
+        for &index in std::iter::once(&planned.node_index).chain(&planned.inside) {
+            if let Some(item) = doc.items.get_mut(index) {
+                item.is_hidden = true;
+            }
+        }
         return;
     }
+    let Some(item) = doc.items.get_mut(planned.node_index) else { return };
     let center = item.transform.pos;
     evaluate::restyle(item, node);
     let angle = node.rotation_degrees.to_radians();

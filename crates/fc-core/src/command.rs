@@ -721,8 +721,9 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
         C::Guide(guide) => kinds::guide::apply(ws, guide),
         C::RulerGuide(guide) => crate::ruler_guides::apply(ws, guide),
         C::Variables(variables) => crate::variables::apply(ws, variables),
-        // Motion changes the board's compositions only, so none of the item follow-ups below apply.
-        C::Motion(motion) => {
+        // Motion changes the board's compositions only, so none of the item follow-ups below apply; a nest also
+        // places instances, so it takes the Design path below.
+        C::Motion(motion) if !motion.edits_design() => {
             let palette = crate::variables::Palette::of(ws, motion.board());
             crate::motion::apply::apply(doc_mut(ws, motion.board())?, motion, &palette)
         }
@@ -777,11 +778,12 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
             let grouped = kinds::group::Members::before(doc);
             // `design_apply` keeps its edits inside instances itself, and its own instance rebuilds aren't edits.
             let component_edits = match cmd {
-                C::Design(_) => None,
+                C::Design(_) | C::Motion(_) => None,
                 _ => crate::components::Before::note(doc),
             };
             let outcome = match cmd {
                 C::Design(design) => crate::design_tree::apply::apply(doc, design, &palette)?,
+                C::Motion(motion) => crate::motion::apply::apply(doc, motion, &palette)?,
                 _ => apply_doc(doc, cmd, stamp)?,
             };
             // Bound values first, so a gap or padding variable is in place for the layout.
@@ -813,7 +815,7 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
 /// How a board command's new and moved items find their frame: by where they land (gestures and the older tools),
 /// or only as the command says (explicit Design edits). See `kinds/frame.rs`.
 fn frame_adoption(cmd: &Command) -> kinds::frame::Adoption {
-    if matches!(cmd, Command::Design(_)) {
+    if matches!(cmd, Command::Design(_) | Command::Motion(_)) {
         return kinds::frame::Adoption::Explicit;
     }
     kinds::frame::Adoption::ByGeometry

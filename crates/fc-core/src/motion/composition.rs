@@ -394,6 +394,15 @@ impl TimeLayer {
         }
     }
 
+    /// The layer's place in time as `layers_sequence` chains it: its bar when both its in and out points are set
+    /// (a nested composition, a trimmed layer), else its animation's start and end.
+    pub fn span(&self, duration_ms: f32) -> (f32, f32) {
+        match (self.in_ms, self.out_ms) {
+            (Some(in_ms), Some(out_ms)) => (in_ms, out_ms),
+            _ => (self.start_ms(), self.end_ms(duration_ms)),
+        }
+    }
+
     /// Moves the layer's bar: its keys, in point and out point (MO8.4.1).
     pub fn shift(&mut self, delta_ms: f32) {
         self.offset_ms += delta_ms;

@@ -82,7 +82,7 @@ impl Run<'_> {
         stagger_ms: f32,
         tracks: &[CopiedTrack],
     ) -> Result<()> {
-        let chain = crate::variables::mode_chain(self.doc, self.palette, self.compositions[index].frame);
+        let chain = crate::variables::mode_chain(&self.doc, self.palette, self.compositions[index].frame);
         let mut parsed = Vec::new();
         for track in tracks {
             if track.keys.is_empty() {
@@ -244,7 +244,7 @@ impl Run<'_> {
     pub(super) fn keys_quantize(&mut self, quantize: &KeysQuantize) -> Result<()> {
         let index = self.composition(&quantize.composition)?;
         let nodes = match &quantize.nodes {
-            Some(references) => target::nodes(self.doc, self.compositions[index].frame, references)?,
+            Some(references) => target::nodes(&self.doc, self.compositions[index].frame, references)?,
             None => self.compositions[index].layers.iter().map(|layer| layer.node).collect(),
         };
         let composition = &mut self.compositions[index];

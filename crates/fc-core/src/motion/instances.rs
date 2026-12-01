@@ -13,6 +13,9 @@
 //! A fill key bound to a colour variable plays the variable's colour in the instance's modes, so an instance in a
 //! dark frame plays the dark hover (`Composition::instance_colors`, kept by `motion::variables`).
 //!
+//! An instance inside another instance (a Button in a nested scene, `composition_nest`) plays at the outer one's
+//! time: its start is where the outer main's composition starts it, moved and stretched like the outer instance.
+//!
 //! The inherited animation plays once from its start and holds its last values, whatever the main's repeat says.
 
 use super::composition::{Composition, Key, KeyValue, PropertyTrack, TimeLayer};
@@ -79,26 +82,68 @@ impl<'a> Board<'a> {
     }
 }
 
+/// The time an instance's content runs at in the composition being evaluated: its content's 0 is at `start_ms`,
+/// and it runs `factor` times as long. Instances nested in it start from it.
+#[derive(Clone, Copy, Debug)]
+struct Clock {
+    main: Id,
+    start_ms: f32,
+    factor: f32,
+}
+
 fn plays_in(doc: &Document, board: &Board, animated: &HashSet<Id>, composition: &Composition) -> Vec<InstancePlay> {
     let inside = std::iter::once(composition.frame).chain(board.tree.descendants(composition.frame));
     let mut found = Vec::new();
+    // Tree order visits an instance before the instances inside it, so an outer clock is always there first.
+    let mut clocks: HashMap<Id, Clock> = HashMap::new();
     for id in inside {
         let Some(instance) = board.items.get(&id).and_then(|item| components::instance(item)) else { continue };
-        if !animated.contains(&instance.main) || instance.main == composition.frame {
-            continue;
-        }
-        let Some(main_composition) = doc.timeline.composition(instance.main) else { continue };
+        let outer = board.nearest_instance(id).and_then(|outer| clocks.get(&outer).copied());
+        let placed = placement(doc, outer, instance.source);
         let own = composition.layer(id);
+        let start_ms = placed.start_ms + own.map_or(0.0, |layer| layer.offset_ms);
         let own_duration = own.and_then(|layer| layer.component_duration_ms);
+        let main_composition =
+            doc.timeline.composition(instance.main).filter(|_| animated.contains(&instance.main));
+        let Some(main_composition) = main_composition.filter(|_| instance.main != composition.frame) else {
+            // Not animated itself, but what is inside it may be: it keeps the time of what holds it.
+            clocks.insert(id, Clock { main: instance.main, start_ms, factor: placed.factor });
+            continue;
+        };
+        let main_duration_ms = main_composition.duration_ms.max(f32::EPSILON);
+        let duration_ms = own_duration.or(placed.duration_ms).unwrap_or(main_duration_ms * placed.factor);
+        clocks.insert(id, Clock { main: instance.main, start_ms, factor: duration_ms / main_duration_ms });
         found.push(InstancePlay {
             instance: id,
             main: instance.main,
-            start_ms: own.map_or(0.0, |layer| layer.offset_ms),
-            duration_ms: own_duration.unwrap_or(main_composition.duration_ms),
+            start_ms,
+            duration_ms,
             has_own_duration: own_duration.is_some(),
         });
     }
     found
+}
+
+/// Where an instance plays, before its own layer in the composition: at 0 and at its main's pace on its own; inside
+/// an outer instance (a nested composition), where the outer main's composition puts the node it mirrors, at the
+/// outer instance's time.
+struct Placement {
+    start_ms: f32,
+    factor: f32,
+    /// The length the outer main's composition gives it, in this composition's time.
+    duration_ms: Option<f32>,
+}
+
+fn placement(doc: &Document, outer: Option<Clock>, source: Option<Id>) -> Placement {
+    let Some(outer) = outer else { return Placement { start_ms: 0.0, factor: 1.0, duration_ms: None } };
+    let source_layer = source
+        .and_then(|source| Some((doc.timeline.composition(outer.main)?, source)))
+        .and_then(|(outer_composition, source)| outer_composition.layer(source));
+    Placement {
+        start_ms: outer.start_ms + source_layer.map_or(0.0, |layer| layer.offset_ms) * outer.factor,
+        factor: outer.factor,
+        duration_ms: source_layer.and_then(|layer| layer.component_duration_ms).map(|length| length * outer.factor),
+    }
 }
 
 /// `composition` with the animations of the instances inside it, as layers on their nodes before its own; the

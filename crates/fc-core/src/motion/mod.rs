@@ -26,6 +26,8 @@ pub mod variables;
 #[cfg(test)]
 mod spring_path_tests;
 #[cfg(test)]
+mod nest_tests;
+#[cfg(test)]
 mod tests;
 
 pub use apply::{MotionApply, MotionCommand, MotionOp};

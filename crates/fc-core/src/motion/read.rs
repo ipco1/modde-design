@@ -87,7 +87,9 @@ pub struct CompositionView {
     #[serde(default, skip_serializing_if = "is_no_count")]
     pub instance_count: usize,
     /// The instances inside this composition's frame that play their main's animation, read-only here: the keys
-    /// live on the main (left out of `composition_list`).
+    /// live on the main (left out of `composition_list`). A nested composition (`composition_nest`) is one of
+    /// these, with its bar (`in_ms`, `out_ms`); the instances inside it follow, at its time, their paths under its
+    /// name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub instances: Vec<InstancePlayView>,
 }
@@ -116,6 +118,11 @@ pub struct InstancePlayView {
     pub end_ms: f32,
     #[serde(default, skip_serializing_if = "is_false")]
     pub has_own_duration: bool,
+    /// Its bar in this composition: shown from `in_ms` until `out_ms` (a nested composition's trims).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_ms: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub out_ms: Option<f32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -214,6 +221,8 @@ fn instance_views(doc: &Document, composition: &Composition) -> Vec<InstancePlay
             start_ms: round(play.start_ms),
             end_ms: round(play.start_ms + play.duration_ms),
             has_own_duration: play.has_own_duration,
+            in_ms: composition.layer(play.instance).and_then(|layer| layer.in_ms).map(round),
+            out_ms: composition.layer(play.instance).and_then(|layer| layer.out_ms).map(round),
         })
         .collect()
 }

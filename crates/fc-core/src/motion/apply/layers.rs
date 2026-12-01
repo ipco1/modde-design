@@ -7,13 +7,13 @@ use super::{
 };
 use crate::design_tree::spec::{ColorChoice, ColorValue};
 use crate::model::Item;
-use crate::motion::composition::{Composition, MAX_DURATION_MS, MAX_FPS, MIN_FPS, Repeat};
+use crate::motion::composition::{Composition, MAX_DURATION_MS, MAX_FPS, MIN_FPS, Repeat, SAME_INSTANT_MS};
 use crate::motion::target;
 use crate::model::Rgba;
 
 impl Run<'_> {
     pub(super) fn composition_create(&mut self, create: &CompositionCreate) -> Result<()> {
-        let frame = target::frame(self.doc, &create.frame)?;
+        let frame = target::frame(&self.doc, &create.frame)?;
         if self.compositions.iter().any(|composition| composition.frame == frame) {
             return Err(format!("frame {frame} already has a composition; composition_update changes it"));
         }
@@ -46,9 +46,17 @@ impl Run<'_> {
 
     pub(super) fn composition_update(&mut self, update: &CompositionUpdate) -> Result<()> {
         let index = self.composition(&update.composition)?;
+        let fitted_ms = if update.fit_to_content { Some(self.content_end_ms(index)?) } else { None };
         let composition = &mut self.compositions[index];
         if let Some(name) = &update.name {
             composition.name = check_name(name)?;
+        }
+        let has_length = update.duration_ms.is_some() || update.extend_ms.is_some();
+        if update.fit_to_content && has_length {
+            return Err("fit_to_content sets the length itself; leave out duration_ms and extend_ms".into());
+        }
+        if let Some(fitted_ms) = fitted_ms {
+            composition.duration_ms = check_duration(fitted_ms)?;
         }
         match (update.duration_ms, update.extend_ms) {
             (Some(_), Some(_)) => return Err("give duration_ms or extend_ms, not both".into()),
@@ -77,6 +85,27 @@ impl Run<'_> {
         Ok(())
     }
 
+    /// Where the content of composition `index` ends: its last key, layer out point, or the end of what an
+    /// instance of an animated component plays (a nested composition's bar is its out point).
+    fn content_end_ms(&self, index: usize) -> Result<f32> {
+        let composition = &self.compositions[index];
+        let main_duration_of = |node| {
+            let main = self.doc.item(node).and_then(crate::components::instance)?.main;
+            let main_composition = self.compositions.iter().find(|composition| composition.frame == main)?;
+            Some(main_composition.duration_ms)
+        };
+        let mut end_ms: Option<f32> = None;
+        for layer in &composition.layers {
+            let last_key = layer.key_span().map(|(_, last)| last);
+            let played = main_duration_of(layer.node)
+                .map(|main_ms| layer.offset_ms + layer.component_duration_ms.unwrap_or(main_ms));
+            for candidate in [last_key, layer.out_ms, played].into_iter().flatten() {
+                end_ms = Some(end_ms.map_or(candidate, |end| end.max(candidate)));
+            }
+        }
+        end_ms.ok_or_else(|| "nothing to fit: the composition has no keys, out points or nested compositions".into())
+    }
+
     pub(super) fn composition_delete(&mut self, delete: &CompositionDelete) -> Result<()> {
         let index = self.composition(&Some(delete.composition.clone()))?;
         self.compositions.remove(index);
@@ -100,11 +129,19 @@ impl Run<'_> {
                 "node {node} is not an instance of an animated component; component_duration_ms is for those"
             ));
         }
+        let main_durations: Vec<f32> = nodes.iter().map(|node| self.main_duration_ms(*node).unwrap_or(0.0)).collect();
         let composition = &mut self.compositions[index];
-        for node in nodes {
+        for (node, main_duration_ms) in nodes.into_iter().zip(main_durations) {
             let layer = composition.layer_mut(node);
             if let Some(component_duration_ms) = component_duration_ms {
+                // A bar that ended where its animation ended (a nested composition) keeps ending there: the
+                // stretch moves its out point too, as After Effects' time stretch does.
+                let old_end_ms = layer.offset_ms + layer.component_duration_ms.unwrap_or(main_duration_ms);
+                let was_at_end = layer.out_ms.is_some_and(|out_ms| (out_ms - old_end_ms).abs() < SAME_INSTANT_MS);
                 layer.component_duration_ms = component_duration_ms;
+                if was_at_end {
+                    layer.out_ms = Some(layer.offset_ms + component_duration_ms.unwrap_or(main_duration_ms));
+                }
             }
             if let Some(shift_ms) = shift_ms {
                 layer.shift(shift_ms);
@@ -149,15 +186,25 @@ impl Run<'_> {
         let duration_ms = composition.duration_ms;
         let mut cursor = match sequence.start_ms {
             Some(start_ms) => check_time(start_ms, "start_ms")?,
-            None => composition.layer(nodes[0]).map_or(0.0, |layer| layer.start_ms()),
+            None => composition.layer(nodes[0]).map_or(0.0, |layer| layer.span(duration_ms).0),
         };
         for node in nodes {
             let layer = composition.layer_mut(node);
-            let delta = cursor - layer.start_ms();
-            layer.shift(delta);
-            cursor = layer.end_ms(duration_ms) - overlap_ms;
+            let (start_ms, _) = layer.span(duration_ms);
+            layer.shift(cursor - start_ms);
+            let (_, end_ms) = layer.span(duration_ms);
+            cursor = end_ms - overlap_ms;
         }
         Ok(())
+    }
+}
+
+impl Run<'_> {
+    /// The length of the animation `node` plays as an instance of an animated component, if it is one.
+    fn main_duration_ms(&self, node: crate::Id) -> Option<f32> {
+        let main = self.doc.item(node).and_then(crate::components::instance)?.main;
+        let main_composition = self.compositions.iter().find(|composition| composition.frame == main)?;
+        Some(main_composition.duration_ms)
     }
 }
 
