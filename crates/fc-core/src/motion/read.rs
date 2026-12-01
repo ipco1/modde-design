@@ -1,0 +1,272 @@
+//! What the timeline shows, as agents read it (`timeline_read`, `composition_list`, `keys_copy`): compositions,
+//! their layers with names and paths, and keys in composition time with the easing of each segment.
+
+use super::apply::{CopiedTrack, KeyInput, ValueInput};
+use super::composition::{Composition, Key, KeyValue, Property, Repeat, TimeLayer};
+use super::easing::Easing;
+use super::target;
+use crate::design_tree::spec::ColorValue;
+use crate::design_tree::{self, NodeRef, find};
+use crate::model::{Document, Id};
+use crate::workspace::BoardId;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+
+/// Most layers one read returns; the answer says when it was cut.
+pub const MAX_READ_LAYERS: usize = 2_000;
+
+/// Reads a board's compositions with their layers, tracks and keys (Motion: the timeline panel). Key times are
+/// composition milliseconds; values are relative to the design (see `motion_apply`); `easing` is the segment
+/// from a key to the next.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TimelineRead {
+    pub board: BoardId,
+    /// Only this composition (its frame). Default: every one on the board.
+    #[serde(default)]
+    pub composition: Option<NodeRef>,
+    /// Only these nodes' layers (ids, paths such as `"Summary/*"`, or `"@key"`).
+    #[serde(default)]
+    pub nodes: Option<Vec<NodeRef>>,
+    /// Only these properties' tracks.
+    #[serde(default)]
+    pub properties: Option<Vec<Property>>,
+    /// Include every key. Default: on; off gives each layer's start, end and properties only.
+    #[serde(default)]
+    pub include_keys: Option<bool>,
+}
+
+/// Lists a board's compositions: frame, name, duration, fps, layer and key counts (Motion: the frames browser).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct CompositionList {
+    pub board: BoardId,
+}
+
+/// Copies one node's keys so `keys_paste` can put them on other nodes (Motion: Ctrl+C on keys). Nothing changes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct KeysCopy {
+    pub board: BoardId,
+    #[serde(default)]
+    pub composition: Option<NodeRef>,
+    /// The node to copy from (one).
+    pub node: NodeRef,
+    #[serde(default)]
+    pub properties: Option<Vec<Property>>,
+    /// Only keys at or after this composition time.
+    #[serde(default)]
+    pub start_ms: Option<f32>,
+    /// Only keys at or before this composition time.
+    #[serde(default)]
+    pub end_ms: Option<f32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TimelineView {
+    pub compositions: Vec<CompositionView>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct CompositionView {
+    pub frame: Id,
+    pub name: String,
+    pub duration_ms: f32,
+    pub fps: f32,
+    /// Frames from 0 to the end.
+    pub frame_count: u32,
+    pub repeat: Repeat,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<String>,
+    pub layer_count: usize,
+    pub key_count: usize,
+    /// Left out of `composition_list`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<LayerView>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub is_cut: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LayerView {
+    pub node: Id,
+    pub name: String,
+    /// The layer names from the top down, which every Motion tool takes as a node.
+    pub path: String,
+    /// The first key, in composition time (else the in point, else 0).
+    pub start_ms: f32,
+    /// The last key (else the out point, else the end).
+    pub end_ms: f32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub offset_ms: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_ms: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub out_ms: Option<f32>,
+    /// The animated properties (with `include_keys` off).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub properties: Vec<Property>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tracks: Vec<TrackView>,
+}
+
+fn is_zero(value: &f32) -> bool {
+    *value == 0.0
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TrackView {
+    pub property: Property,
+    pub keys: Vec<KeyInput>,
+}
+
+/// What `keys_copy` gives: tracks whose key times count from the first copied key.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct CopiedKeys {
+    pub tracks: Vec<CopiedTrack>,
+}
+
+/// The timeline `read` asks for.
+pub fn timeline(doc: &Document, read: &TimelineRead) -> Result<TimelineView, String> {
+    let compositions = chosen(doc, &read.composition)?;
+    let mut views = Vec::new();
+    for composition in compositions {
+        let wanted: Option<HashSet<Id>> = match &read.nodes {
+            Some(references) => Some(target::nodes(doc, composition.frame, references)?.into_iter().collect()),
+            None => None,
+        };
+        let mut view = summary(composition);
+        for layer in &composition.layers {
+            let is_wanted = wanted.as_ref().is_none_or(|wanted| wanted.contains(&layer.node));
+            if !is_wanted || doc.item(layer.node).is_none() {
+                continue;
+            }
+            if view.layers.len() >= MAX_READ_LAYERS {
+                view.is_cut = true;
+                break;
+            }
+            view.layers.push(layer_view(doc, composition, layer, read));
+        }
+        views.push(view);
+    }
+    Ok(TimelineView { compositions: views })
+}
+
+/// Every composition on the board, without layers.
+pub fn list(doc: &Document) -> TimelineView {
+    TimelineView { compositions: doc.timeline.compositions.iter().map(summary).collect() }
+}
+
+fn chosen<'a>(doc: &'a Document, reference: &Option<NodeRef>) -> Result<Vec<&'a Composition>, String> {
+    let Some(reference) = reference else { return Ok(doc.timeline.compositions.iter().collect()) };
+    let frame = target::frame(doc, reference)?;
+    match doc.timeline.composition(frame) {
+        Some(composition) => Ok(vec![composition]),
+        None => Err(format!("frame {frame} has no composition; make one with composition_create")),
+    }
+}
+
+fn summary(composition: &Composition) -> CompositionView {
+    CompositionView {
+        frame: composition.frame,
+        name: composition.name.clone(),
+        duration_ms: composition.duration_ms,
+        fps: composition.fps,
+        frame_count: composition.frame_count(),
+        repeat: composition.repeat,
+        background: composition.background.map(design_tree::hex),
+        layer_count: composition.layers.len(),
+        key_count: composition.layers.iter().map(TimeLayer::key_count).sum(),
+        layers: Vec::new(),
+        is_cut: false,
+    }
+}
+
+fn layer_view(doc: &Document, composition: &Composition, layer: &TimeLayer, read: &TimelineRead) -> LayerView {
+    let is_wanted = |property: Property| read.properties.as_ref().is_none_or(|wanted| wanted.contains(&property));
+    let tracks: Vec<_> = layer.tracks.iter().filter(|track| is_wanted(track.property)).collect();
+    let include_keys = read.include_keys.unwrap_or(true);
+    LayerView {
+        node: layer.node,
+        name: doc.item(layer.node).map(|item| item.name.clone()).unwrap_or_default(),
+        path: find::path_of(doc, layer.node).unwrap_or_default(),
+        start_ms: round(layer.start_ms()),
+        end_ms: round(layer.end_ms(composition.duration_ms)),
+        offset_ms: round(layer.offset_ms),
+        in_ms: layer.in_ms,
+        out_ms: layer.out_ms,
+        properties: if include_keys { Vec::new() } else { tracks.iter().map(|track| track.property).collect() },
+        tracks: if include_keys {
+            tracks
+                .iter()
+                .map(|track| TrackView { property: track.property, keys: key_views(&track.keys, layer.offset_ms) })
+                .collect()
+        } else {
+            Vec::new()
+        },
+    }
+}
+
+/// Keys as agents write them, `offset_ms` later; the last key has no easing.
+fn key_views(keys: &[Key], offset_ms: f32) -> Vec<KeyInput> {
+    keys.iter()
+        .enumerate()
+        .map(|(index, key)| KeyInput {
+            time_ms: round(key.time_ms + offset_ms),
+            value: value_view(key.value),
+            easing: keys.get(index + 1).map(|next| Easing::of_sides(key.ease_out, next.ease_in)),
+        })
+        .collect()
+}
+
+fn value_view(value: KeyValue) -> ValueInput {
+    match value {
+        KeyValue::Number(number) => ValueInput::Number((number * 10_000.0).round() / 10_000.0),
+        KeyValue::Color(color) => ValueInput::Color(ColorValue::Text(design_tree::hex(color))),
+    }
+}
+
+/// Two decimals of a millisecond, so float noise doesn't fill the answer.
+fn round(time_ms: f32) -> f32 {
+    (time_ms * 100.0).round() / 100.0
+}
+
+/// The keys `copy` asks for, timed from the first one.
+pub fn copy(doc: &Document, copy: &KeysCopy) -> Result<CopiedKeys, String> {
+    let compositions = match &copy.composition {
+        Some(_) => chosen(doc, &copy.composition)?,
+        None => doc.timeline.compositions.iter().collect(),
+    };
+    let mut found = None;
+    for composition in compositions {
+        let Ok(nodes) = target::nodes(doc, composition.frame, std::slice::from_ref(&copy.node)) else { continue };
+        if let [node] = nodes.as_slice() {
+            found = composition.layer(*node);
+            break;
+        }
+        return Err("`node` names several nodes; copy from one".into());
+    }
+    let Some(layer) = found else { return Err("that node has no keys in a composition".into()) };
+    let is_in_range = |time_ms: f32| {
+        copy.start_ms.is_none_or(|start| time_ms >= start) && copy.end_ms.is_none_or(|end| time_ms <= end)
+    };
+    let mut tracks: Vec<CopiedTrack> = Vec::new();
+    for track in &layer.tracks {
+        let is_wanted = copy.properties.as_ref().is_none_or(|wanted| wanted.contains(&track.property));
+        let keys: Vec<Key> =
+            track.keys.iter().copied().filter(|key| is_in_range(key.time_ms + layer.offset_ms)).collect();
+        if is_wanted && !keys.is_empty() {
+            tracks.push(CopiedTrack { property: track.property, keys: key_views(&keys, layer.offset_ms) });
+        }
+    }
+    let first = tracks.iter().flat_map(|track| track.keys.iter().map(|key| key.time_ms)).fold(f32::INFINITY, f32::min);
+    for key in tracks.iter_mut().flat_map(|track| track.keys.iter_mut()) {
+        key.time_ms = round(key.time_ms - first);
+    }
+    if tracks.is_empty() {
+        return Err("no keys to copy there".into());
+    }
+    Ok(CopiedKeys { tracks })
+}

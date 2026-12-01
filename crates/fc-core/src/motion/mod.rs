@@ -1,4 +1,29 @@
-//! Basic keyframe animation (the "Motion" organ).
+//! Animation, in two shapes that share a board's [`Timeline`]:
+//!
+//! - **Draft item keys** (this file): per-item tracks of five transform properties ([`Prop`]) with absolute world
+//!   values and one easing per segment ([`Ease`]), the inspector's ◆ toggle (`key_set`, `key_remove`).
+//! - **Compositions** (Motion mode, [`composition`]): a Design frame with time. Each animated node of the frame is a
+//!   [`composition::TimeLayer`] with its timing and its tracks; values are relative to what Design says, so a key
+//!   never repeats a coordinate and a node moved in Design keeps its animation. [`easing`] holds the per-side
+//!   interpolation (After Effects' model) and the presets, [`evaluate`] the pure "what does the frame look like at
+//!   this instant" ([`evaluate::frame_at`]), [`styles`] the animation presets, [`apply`] the commands
+//!   (`motion_apply` and the tools named after its operations) and [`read`] what agents and the timeline read.
+//!
+//! Time in compositions is milliseconds (`f32`, the spec's choice: changing the fps moves nothing). The fps only
+//! sets the frame grid keys can snap to and the render.
+
+pub mod apply;
+pub mod composition;
+pub mod easing;
+pub mod evaluate;
+pub mod read;
+pub mod styles;
+pub mod target;
+#[cfg(test)]
+mod tests;
+
+pub use apply::{MotionApply, MotionCommand, MotionOp};
+pub use composition::{Composition, Property};
 
 use crate::model::Id;
 use serde::{Deserialize, Serialize};
@@ -106,17 +131,22 @@ impl Track {
 
 pub const KEY_EPSILON: f32 = 1.0 / 120.0;
 
+/// A board's animation: Draft's item keys (`duration`, `fps`, `looping` and `tracks`, in seconds) and the Motion
+/// compositions of its Design frames.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Timeline {
     pub duration: f32,
     pub fps: f32,
     pub looping: bool,
     pub tracks: Vec<Track>,
+    /// One per animated Design frame (spec P0: one per frame), in creation order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub compositions: Vec<Composition>,
 }
 
 impl Default for Timeline {
     fn default() -> Self {
-        Timeline { duration: 4.0, fps: 30.0, looping: true, tracks: Vec::new() }
+        Timeline { duration: 4.0, fps: 30.0, looping: true, tracks: Vec::new(), compositions: Vec::new() }
     }
 }
 
@@ -172,5 +202,22 @@ impl Timeline {
 
     pub fn is_animated(&self, item: Id) -> bool {
         self.tracks.iter().any(|t| t.item == item)
+    }
+
+    /// The composition of a Design frame.
+    pub fn composition(&self, frame: Id) -> Option<&Composition> {
+        self.compositions.iter().find(|composition| composition.frame == frame)
+    }
+
+    /// Drops what animates removed items: their Draft tracks, their time layers, and the compositions of removed
+    /// frames.
+    // ponytail: the trash keeps Draft tracks only; restoring a node from the trash doesn't bring its time layer
+    // back (undo does). Keep layers in `trash::Trashed` when Motion gets a person scenario.
+    pub fn forget(&mut self, ids: &[Id]) {
+        self.tracks.retain(|track| !ids.contains(&track.item));
+        self.compositions.retain(|composition| !ids.contains(&composition.frame));
+        for composition in &mut self.compositions {
+            composition.layers.retain(|layer| !ids.contains(&layer.node));
+        }
     }
 }

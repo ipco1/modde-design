@@ -71,6 +71,25 @@ pub fn export(
     items: &[Id],
     read_asset: &dyn Fn(&str) -> Option<Vec<u8>>,
 ) -> Result<SvgExport, CommandError> {
+    export_framed(doc, items, read_asset, Framing::default())
+}
+
+/// The page an export is drawn on: by default the box around what is drawn, on nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Framing {
+    /// Draw exactly this world box (a composition's frame): what sticks out is cut, a gap stays empty.
+    pub area: Option<Aabb>,
+    /// Paint this colour under everything.
+    pub background: Option<Rgba>,
+}
+
+/// [`export`] on the page `framing` gives (Motion's frame renders: the frame's box, whatever slides out of it).
+pub fn export_framed(
+    doc: &Document,
+    items: &[Id],
+    read_asset: &dyn Fn(&str) -> Option<Vec<u8>>,
+    framing: Framing,
+) -> Result<SvgExport, CommandError> {
     if items.is_empty() {
         return Err(CommandError("pick at least one item to export".into()));
     }
@@ -101,7 +120,7 @@ pub fn export(
     }
     let exported: HashSet<Id> = shapes.iter().map(|shape| shape.item.id).collect();
     let holders = exported_holders(&parents, &exported);
-    let bounds = drawing_bounds(&shapes, &holders);
+    let bounds = framing.area.unwrap_or_else(|| drawing_bounds(&shapes, &holders));
     let size = bounds.max - bounds.min;
     let mut svg = String::new();
     let _ = write!(
@@ -117,6 +136,17 @@ pub fn export(
         num(size.x),
         num(size.y),
     );
+    if let Some(background) = framing.background {
+        let _ = write!(
+            svg,
+            r#"<rect x="{}" y="{}" width="{}" height="{}"{}/>"#,
+            num(bounds.min.x),
+            num(bounds.min.y),
+            num(size.x),
+            num(size.y),
+            color_attribute("fill", background),
+        );
+    }
     let tree = Tree::new(&shapes, &holders);
     for root in &tree.roots {
         tree.write(&mut svg, *root);

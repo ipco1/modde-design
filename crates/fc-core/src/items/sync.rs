@@ -234,6 +234,7 @@ fn changes_content(cmd: &Command) -> bool {
         | C::LinkDelete(_)
         | C::KeySet(_)
         | C::KeyRemove(_)
+        | C::Motion(_)
         | C::Project(_)
         | C::Board(_)
         | C::Items(_)

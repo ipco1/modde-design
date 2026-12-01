@@ -1,0 +1,458 @@
+//! Motion's edits as one command, `motion_apply`: many operations, one undo step, all or nothing (the shape of
+//! `design_apply`). Each operation is also a tool of its own (`composition_create`, `keys_set`, …) that sends a
+//! `motion_apply` with that one operation, so the timeline's gestures and the agents' tools are the same command
+//! (MCP parity): drawing a composition from the frames browser is `composition_create`, the ◆ button and edits at
+//! the playhead are `keys_set`, dragging keys is `keys_move`, Delete is `keys_remove`, Ctrl+V is `keys_paste`, the
+//! easing menu and F9 are `keys_interpolation_set`, dragging a layer's bar or its ends is `layer_timing_update`.
+//!
+//! Operations run in order on a copy of the board's compositions; the first that fails stops the call with an
+//! error naming it (`op 2 (keys_set): opacity keys go from 0 to 1, not 2`) and nothing changes. An operation
+//! without `composition` works on the composition the previous operation used, else the board's only one.
+//!
+//! Times are composition milliseconds; key values are relative to Design (`composition.rs`).
+
+mod keys;
+mod layers;
+
+use super::composition::{Composition, Property, Repeat};
+use super::easing::{Easing, Interpolation};
+use super::styles::{AnimationStyle, Side};
+use super::target;
+use crate::command::{CommandError, Outcome};
+use crate::design_tree::NodeRef;
+use crate::design_tree::spec::ColorValue;
+use crate::model::Document;
+use crate::workspace::BoardId;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// Most operations one call takes.
+pub const MAX_OPS: usize = 1_000;
+/// Longest composition name (characters).
+pub const MAX_NAME_CHARS: usize = 200;
+
+/// Motion edits (Motion mode: the frames browser, the timeline, the properties panel's keys and easing).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum MotionCommand {
+    Apply(MotionApply),
+}
+
+impl MotionCommand {
+    pub fn board(&self) -> BoardId {
+        match self {
+            MotionCommand::Apply(apply) => apply.board,
+        }
+    }
+}
+
+/// Animates a Design frame in one call: make the frame a composition, animate nodes with styles (fade, slide,
+/// scale) or keys, stagger and sequence them, move keys, change their easing. One undo step; if one operation
+/// fails nothing changes and the error names it. Times are milliseconds of composition time; key values are
+/// relative to the design (x/y/width/height/radius/rotation are added, 0 = as designed; scale and opacity
+/// multiply, 1 = as designed; fill is a colour), so you never compute a coordinate. Nodes are ids, layer paths
+/// (`"Summary/*"` names every card of the strip, in layer order) or `"@key"`. Then `composition_frame_render` to
+/// look.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MotionApply {
+    pub board: BoardId,
+    /// The operations, applied in order.
+    pub ops: Vec<MotionOp>,
+}
+
+/// One edit of `motion_apply`; each is also a tool of the same name.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum MotionOp {
+    CompositionCreate(CompositionCreate),
+    CompositionUpdate(CompositionUpdate),
+    CompositionDelete(CompositionDelete),
+    /// Also accepted as `animate`.
+    #[serde(alias = "animate")]
+    AnimationStyleApply(AnimationStyleApply),
+    KeysSet(KeysSet),
+    KeysMove(KeysMove),
+    KeysRemove(KeysRemove),
+    KeysPaste(KeysPaste),
+    KeysInterpolationSet(KeysInterpolationSet),
+    KeysQuantize(KeysQuantize),
+    LayerTimingUpdate(LayerTimingUpdate),
+    LayersStagger(LayersStagger),
+    LayersSequence(LayersSequence),
+}
+
+impl MotionOp {
+    /// The operation's name, which is also its tool's.
+    pub fn name(&self) -> &'static str {
+        match self {
+            MotionOp::CompositionCreate(_) => "composition_create",
+            MotionOp::CompositionUpdate(_) => "composition_update",
+            MotionOp::CompositionDelete(_) => "composition_delete",
+            MotionOp::AnimationStyleApply(_) => "animation_style_apply",
+            MotionOp::KeysSet(_) => "keys_set",
+            MotionOp::KeysMove(_) => "keys_move",
+            MotionOp::KeysRemove(_) => "keys_remove",
+            MotionOp::KeysPaste(_) => "keys_paste",
+            MotionOp::KeysInterpolationSet(_) => "keys_interpolation_set",
+            MotionOp::KeysQuantize(_) => "keys_quantize",
+            MotionOp::LayerTimingUpdate(_) => "layer_timing_update",
+            MotionOp::LayersStagger(_) => "layers_stagger",
+            MotionOp::LayersSequence(_) => "layers_sequence",
+        }
+    }
+}
+
+// ------------------------------------------------------------------ compositions
+
+/// Makes a top-level Design frame a composition (Motion: "Animate" on a frame in the frames browser, Ctrl+N).
+/// Its size is the frame's. One composition per frame.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct CompositionCreate {
+    /// The frame: an id, its layer name or path, or `"@key"`.
+    pub frame: NodeRef,
+    /// Default: the frame's name.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Default 2000.
+    #[serde(default)]
+    pub duration_ms: Option<f32>,
+    /// Frames per second, 1–240. Default 60.
+    #[serde(default)]
+    pub fps: Option<f32>,
+    /// Painted under the frame in renders (`#hex`). Default: none.
+    #[serde(default)]
+    pub background: Option<ColorValue>,
+    /// `once`, `loop` (default) or `ping_pong`.
+    #[serde(default)]
+    pub repeat: Option<Repeat>,
+}
+
+/// Changes a composition's settings (Motion: the output section, Ctrl+K). Changing the duration moves no key
+/// (keys past the end are kept, not shown).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct CompositionUpdate {
+    /// Its frame. Default: the composition the previous operation used, else the board's only one.
+    #[serde(default)]
+    pub composition: Option<NodeRef>,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub duration_ms: Option<f32>,
+    #[serde(default)]
+    pub fps: Option<f32>,
+    /// `null` clears it.
+    #[serde(default, deserialize_with = "crate::patch::clearable", skip_serializing_if = "Option::is_none")]
+    pub background: Option<Option<ColorValue>>,
+    #[serde(default)]
+    pub repeat: Option<Repeat>,
+}
+
+/// Deletes a composition with its layers and keys; the frame stays as designed.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct CompositionDelete {
+    pub composition: NodeRef,
+}
+
+// ------------------------------------------------------------------ styles and keys
+
+/// Animates nodes with styles (Motion: the quick animation menu): `fade_in`, `slide_in`, `scale_in` and their
+/// `_out` exits; several play together (`["fade_in", "slide_in"]`). With `stagger_ms` each next node starts that
+/// much later. Writes ordinary keys relative to each node's design, so the last frame of an entrance is the
+/// design itself.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct AnimationStyleApply {
+    #[serde(default)]
+    pub composition: Option<NodeRef>,
+    pub nodes: Vec<NodeRef>,
+    /// One style or several together.
+    pub style: StyleList,
+    /// Where a slide comes from or goes to: `left`, `right`, `top`, `bottom` (default: a rise from below).
+    #[serde(default)]
+    pub side: Option<Side>,
+    /// How far a slide travels, in pixels. Default 24.
+    #[serde(default)]
+    pub distance: Option<f32>,
+    /// Where `scale_in` starts and `scale_out` ends, × the design size. Default 0.9.
+    #[serde(default)]
+    pub scale: Option<f32>,
+    /// When the first node starts. Default: 0 for entrances; exits end with the composition.
+    #[serde(default)]
+    pub start_ms: Option<f32>,
+    /// How long each node's animation takes. Default 400.
+    #[serde(default)]
+    pub duration_ms: Option<f32>,
+    /// How much later each next node starts. Default 0.
+    #[serde(default)]
+    pub stagger_ms: Option<f32>,
+    /// Default `ease_out` for entrances, `ease_in` for exits.
+    #[serde(default)]
+    pub easing: Option<Easing>,
+}
+
+/// One style, or several that play together.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum StyleList {
+    One(AnimationStyle),
+    Many(Vec<AnimationStyle>),
+}
+
+impl Default for StyleList {
+    fn default() -> Self {
+        StyleList::One(AnimationStyle::FadeIn)
+    }
+}
+
+impl StyleList {
+    pub fn styles(&self) -> &[AnimationStyle] {
+        match self {
+            StyleList::One(style) => std::slice::from_ref(style),
+            StyleList::Many(styles) => styles,
+        }
+    }
+}
+
+/// Sets keys of one property on nodes (Motion: the ◆ button, or changing a value at the playhead). A key at the
+/// same instant as an existing one replaces it. With `stagger_ms` each next node gets the keys that much later.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct KeysSet {
+    #[serde(default)]
+    pub composition: Option<NodeRef>,
+    pub nodes: Vec<NodeRef>,
+    pub property: Property,
+    pub keys: Vec<KeyInput>,
+    #[serde(default)]
+    pub stagger_ms: Option<f32>,
+}
+
+/// A key as agents write it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct KeyInput {
+    /// Composition time (in `keys_paste`: time after `at_ms`).
+    pub time_ms: f32,
+    /// A number relative to the design, or a colour for `fill`.
+    pub value: ValueInput,
+    /// The easing from this key to the next. Default: keep what is there (linear for a new key).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub easing: Option<Easing>,
+}
+
+/// A number, or a colour (`#RRGGBB`, `#RRGGBBAA`, `[r, g, b, a]`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum ValueInput {
+    Number(f32),
+    Color(ColorValue),
+}
+
+/// Which keys an operation takes: the nodes', of one property or all, between two composition times.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct KeyPick {
+    #[serde(default)]
+    pub composition: Option<NodeRef>,
+    pub nodes: Vec<NodeRef>,
+    /// Only this property's keys. Default: every property.
+    #[serde(default)]
+    pub property: Option<Property>,
+    /// Only keys at or after this composition time.
+    #[serde(default)]
+    pub start_ms: Option<f32>,
+    /// Only keys at or before this composition time.
+    #[serde(default)]
+    pub end_ms: Option<f32>,
+}
+
+/// Moves keys in time (Motion: drag selected keys, Alt+arrows). A moved key lands on another one's instant and
+/// replaces it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct KeysMove {
+    #[serde(flatten)]
+    pub pick: KeyPick,
+    /// How much later (negative: earlier).
+    pub by_ms: f32,
+}
+
+/// Deletes keys (Motion: Delete on selected keys; every key of a property removes its animation, MO9.5).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct KeysRemove {
+    #[serde(flatten)]
+    pub pick: KeyPick,
+}
+
+/// Pastes keys copied with `keys_copy` (Motion: Ctrl+V at the playhead). Values are relative, so the motion fits
+/// any node.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct KeysPaste {
+    #[serde(default)]
+    pub composition: Option<NodeRef>,
+    pub nodes: Vec<NodeRef>,
+    /// Composition time of the first pasted key.
+    pub at_ms: f32,
+    /// What `keys_copy` gave.
+    pub tracks: Vec<CopiedTrack>,
+    #[serde(default)]
+    pub stagger_ms: Option<f32>,
+}
+
+/// One property's keys as `keys_copy` gives them: times from the first copied key.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct CopiedTrack {
+    pub property: Property,
+    pub keys: Vec<KeyInput>,
+}
+
+/// Changes how values travel from the picked keys (Motion: the easing menu, F9, the keyframe section).
+/// `easing` shapes each segment that starts at a picked key; `ease_in` and `ease_out` set one side of the picked
+/// keys (`linear`, `hold`, `{"bezier": [x, y]}`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct KeysInterpolationSet {
+    #[serde(flatten)]
+    pub pick: KeyPick,
+    #[serde(default)]
+    pub easing: Option<Easing>,
+    #[serde(default)]
+    pub ease_in: Option<Interpolation>,
+    #[serde(default)]
+    pub ease_out: Option<Interpolation>,
+}
+
+/// Puts keys on the nearest frame of the composition's fps (MO10.9). Default: every key of the composition.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct KeysQuantize {
+    #[serde(default)]
+    pub composition: Option<NodeRef>,
+    /// Default: every animated node.
+    #[serde(default)]
+    pub nodes: Option<Vec<NodeRef>>,
+    #[serde(default)]
+    pub property: Option<Property>,
+}
+
+// ------------------------------------------------------------------ layers
+
+/// Changes when nodes show and shift them in time (Motion: drag a layer's bar or its ends, `[` and `]`).
+/// `shift_ms` moves the bar with its keys; `in_ms` and `out_ms` trim it (`null`: the composition's start or end).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LayerTimingUpdate {
+    #[serde(default)]
+    pub composition: Option<NodeRef>,
+    pub nodes: Vec<NodeRef>,
+    #[serde(default)]
+    pub shift_ms: Option<f32>,
+    #[serde(default, deserialize_with = "crate::patch::clearable", skip_serializing_if = "Option::is_none")]
+    pub in_ms: Option<Option<f32>>,
+    #[serde(default, deserialize_with = "crate::patch::clearable", skip_serializing_if = "Option::is_none")]
+    pub out_ms: Option<Option<f32>>,
+}
+
+/// Offsets nodes in time, each `interval_ms` after the one before, keeping their durations (MO8.5.2): the
+/// nodes' animations start at `start_ms` (default: where the first one starts), then one interval apart.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LayersStagger {
+    #[serde(default)]
+    pub composition: Option<NodeRef>,
+    pub nodes: Vec<NodeRef>,
+    pub interval_ms: f32,
+    #[serde(default)]
+    pub start_ms: Option<f32>,
+}
+
+/// Plays nodes one after another (MO8.5.1): each starts when the one before ends, less `overlap_ms`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LayersSequence {
+    #[serde(default)]
+    pub composition: Option<NodeRef>,
+    pub nodes: Vec<NodeRef>,
+    #[serde(default)]
+    pub overlap_ms: Option<f32>,
+    #[serde(default)]
+    pub start_ms: Option<f32>,
+}
+
+// ------------------------------------------------------------------ running
+
+type Result<T> = std::result::Result<T, String>;
+
+/// Applies a Motion command to a board. On error nothing changes.
+pub fn apply(doc: &mut Document, command: &MotionCommand) -> std::result::Result<Outcome, CommandError> {
+    let MotionCommand::Apply(apply) = command;
+    if apply.ops.is_empty() {
+        return Err(CommandError("give at least one operation in `ops`".into()));
+    }
+    if apply.ops.len() > MAX_OPS {
+        return Err(CommandError(format!("one call takes at most {MAX_OPS} operations")));
+    }
+    let view: &Document = doc;
+    let mut run = Run { doc: view, compositions: view.timeline.compositions.clone(), current: None };
+    for (index, op) in apply.ops.iter().enumerate() {
+        run.op(op).map_err(|error| CommandError(format!("op {} ({}): {error}", index + 1, op.name())))?;
+    }
+    let compositions = run.compositions;
+    doc.timeline.compositions = compositions;
+    Ok(Outcome::default())
+}
+
+/// The operations of one call, on a copy of the board's compositions.
+struct Run<'a> {
+    doc: &'a Document,
+    compositions: Vec<Composition>,
+    /// The composition the last operation used.
+    current: Option<usize>,
+}
+
+impl Run<'_> {
+    fn op(&mut self, op: &MotionOp) -> Result<()> {
+        match op {
+            MotionOp::CompositionCreate(create) => self.composition_create(create),
+            MotionOp::CompositionUpdate(update) => self.composition_update(update),
+            MotionOp::CompositionDelete(delete) => self.composition_delete(delete),
+            MotionOp::AnimationStyleApply(style) => self.animation_style_apply(style),
+            MotionOp::KeysSet(set) => self.keys_set(set),
+            MotionOp::KeysMove(moved) => self.keys_move(moved),
+            MotionOp::KeysRemove(remove) => self.keys_remove(remove),
+            MotionOp::KeysPaste(paste) => self.keys_paste(paste),
+            MotionOp::KeysInterpolationSet(set) => self.keys_interpolation_set(set),
+            MotionOp::KeysQuantize(quantize) => self.keys_quantize(quantize),
+            MotionOp::LayerTimingUpdate(update) => self.layer_timing_update(update),
+            MotionOp::LayersStagger(stagger) => self.layers_stagger(stagger),
+            MotionOp::LayersSequence(sequence) => self.layers_sequence(sequence),
+        }
+    }
+
+    /// The index of the composition `reference` names, or of the one the call is on, else the board's only one.
+    fn composition(&mut self, reference: &Option<NodeRef>) -> Result<usize> {
+        let index = match reference {
+            Some(reference) => {
+                let frame = target::frame(self.doc, reference)?;
+                let found = self.compositions.iter().position(|composition| composition.frame == frame);
+                found.ok_or_else(|| format!("frame {frame} has no composition; make one with composition_create"))?
+            }
+            None => match (self.current, self.compositions.len()) {
+                (Some(current), _) => current,
+                (None, 1) => 0,
+                (None, 0) => return Err("this board has no composition; start with composition_create".into()),
+                (None, count) => {
+                    return Err(format!("this board has {count} compositions; say which in `composition`"));
+                }
+            },
+        };
+        self.current = Some(index);
+        Ok(index)
+    }
+
+    /// The composition's index and the nodes `references` name in it.
+    fn nodes(&mut self, composition: &Option<NodeRef>, references: &[NodeRef]) -> Result<(usize, Vec<crate::Id>)> {
+        let index = self.composition(composition)?;
+        let frame = self.compositions[index].frame;
+        let nodes = target::nodes(self.doc, frame, references)?;
+        Ok((index, nodes))
+    }
+}
+
+/// `time_ms` if it is a usable time.
+fn check_time(time_ms: f32, what: &str) -> Result<f32> {
+    if !time_ms.is_finite() || time_ms.abs() > super::composition::MAX_TIME_MS {
+        return Err(format!("{what} must be a number of milliseconds within ±{}", super::composition::MAX_TIME_MS));
+    }
+    Ok(time_ms)
+}

@@ -1,0 +1,352 @@
+use super::composition::{KeyValue, Repeat};
+use super::easing::{self, Easing, EasingPreset, Interpolation};
+use super::evaluate::{frame_at, pose_at};
+use super::read::{self, KeysCopy, TimelineRead};
+use super::*;
+use crate::author::{Author, Stamp};
+use crate::command::{self, Command, Outcome};
+use crate::design_tree::{DesignApply, DesignCommand};
+use crate::journal::{Journal, TransactionKey};
+use crate::model::Document;
+use crate::workspace::{BoardId, Workspace};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+fn stamp() -> Stamp {
+    Stamp { by: Author::User, at_ms: 0 }
+}
+
+/// A board with a 400 × 300 screen: a sidebar and a strip of three cards, laid out by auto layout.
+fn screen() -> (Workspace, BoardId, BTreeMap<String, Id>) {
+    let mut ws = Workspace::default();
+    let board = ws.add_project("Motion");
+    let card = |name: &str| json!({ "type": "frame", "name": name, "width": "fill", "height": 60, "fill": "#FFFFFF",
+        "children": [{ "type": "text", "text": name, "font_size": 12 }] });
+    let ops = json!([{ "op": "insert", "node": { "type": "frame", "key": "screen", "name": "Screen", "width": 400,
+        "height": 300, "layout": "horizontal", "fill": "#FAFAF9", "children": [
+            { "type": "frame", "key": "sidebar", "name": "Sidebar", "width": 100, "height": "fill", "fill": "#EEEEEE",
+              "layout": "vertical", "children": [{ "type": "rect", "key": "logo", "width": 20, "height": 20 }] },
+            { "type": "frame", "key": "summary", "name": "Summary", "width": "fill", "layout": "horizontal",
+              "gap": 8, "padding": 8, "fill": "none", "children": [card("One"), card("Two"), card("Three")] }
+        ]}}]);
+    let apply: DesignApply = serde_json::from_value(json!({ "board": board, "ops": ops })).unwrap();
+    let outcome = command::apply(&mut ws, &Command::Design(DesignCommand::Apply(apply)), &stamp()).unwrap();
+    (ws, board, outcome.names)
+}
+
+fn motion(ws: &mut Workspace, board: BoardId, ops: Value) -> Result<Outcome, String> {
+    let apply: MotionApply = serde_json::from_value(json!({ "board": board, "ops": ops })).map_err(|e| e.to_string())?;
+    command::apply(ws, &Command::Motion(MotionCommand::Apply(apply)), &stamp()).map_err(|error| error.0)
+}
+
+fn doc(ws: &Workspace, board: BoardId) -> &Document {
+    &ws.board(board).unwrap().doc
+}
+
+/// The opening of MOA1 on the small screen: sidebar slides in from the left, cards rise in one after another.
+fn entrance() -> Value {
+    json!([
+        { "op": "composition_create", "frame": "@screen", "duration_ms": 2000, "fps": 30 },
+        { "op": "animate", "nodes": ["@sidebar"], "style": ["fade_in", "slide_in"], "side": "left",
+          "distance": 24, "duration_ms": 500 },
+        { "op": "animate", "nodes": ["Summary/*"], "style": ["fade_in", "slide_in"], "distance": 12,
+          "start_ms": 300, "duration_ms": 500, "stagger_ms": 100 }
+    ])
+}
+
+#[test]
+fn composition_create_makes_a_top_level_frame_a_composition_with_the_frames_name() {
+    let (mut ws, board, names) = screen();
+    motion(&mut ws, board, json!([{ "op": "composition_create", "frame": names["screen"], "fps": 30 }])).unwrap();
+    let composition = doc(&ws, board).timeline.composition(names["screen"]).unwrap();
+    assert_eq!(composition.name, "Screen");
+    assert_eq!((composition.duration_ms, composition.fps), (2_000.0, 30.0));
+    assert_eq!(composition.frame_count(), 60);
+    assert_eq!(composition.repeat, Repeat::Loop);
+}
+
+#[test]
+fn only_top_level_frames_become_compositions_and_only_once() {
+    let (mut ws, board, names) = screen();
+    let nested = motion(&mut ws, board, json!([{ "op": "composition_create", "frame": names["sidebar"] }]));
+    assert!(nested.unwrap_err().contains("not a top-level frame"));
+    motion(&mut ws, board, json!([{ "op": "composition_create", "frame": "Screen" }])).unwrap();
+    let again = motion(&mut ws, board, json!([{ "op": "composition_create", "frame": "Screen" }]));
+    assert!(again.unwrap_err().contains("already has a composition"));
+}
+
+#[test]
+fn a_failing_operation_changes_nothing_and_its_error_names_it() {
+    let (mut ws, board, _) = screen();
+    let before = doc(&ws, board).timeline.clone();
+    let ops = json!([
+        { "op": "composition_create", "frame": "@screen" },
+        { "op": "keys_set", "nodes": ["@sidebar"], "property": "opacity", "keys": [{ "time_ms": 0, "value": 2 }] }
+    ]);
+    let error = motion(&mut ws, board, ops).unwrap_err();
+    assert!(error.starts_with("op 2 (keys_set): opacity keys go from 0 to 1"), "{error}");
+    assert_eq!(doc(&ws, board).timeline, before);
+}
+
+#[test]
+fn a_style_with_a_stagger_starts_each_next_node_later() {
+    let (mut ws, board, names) = screen();
+    motion(&mut ws, board, entrance()).unwrap();
+    let view = read::timeline(doc(&ws, board), &TimelineRead { board, ..Default::default() }).unwrap();
+    let layers = &view.compositions[0].layers;
+    let starts: Vec<(String, f32, f32)> =
+        layers.iter().map(|layer| (layer.name.clone(), layer.start_ms, layer.end_ms)).collect();
+    assert_eq!(starts, [
+        ("Sidebar".into(), 0.0, 500.0),
+        ("One".into(), 300.0, 800.0),
+        ("Two".into(), 400.0, 900.0),
+        ("Three".into(), 500.0, 1_000.0)
+    ]);
+    let sidebar = &layers[0];
+    assert_eq!(sidebar.node, names["sidebar"]);
+    let x = sidebar.tracks.iter().find(|track| track.property == Property::X).unwrap();
+    assert_eq!(x.keys[0].easing, Some(Easing::Preset(EasingPreset::EaseOut)));
+    assert_eq!(x.keys[0].value, apply::ValueInput::Number(-24.0));
+}
+
+#[test]
+fn at_the_end_of_an_entrance_the_frame_is_the_static_design() {
+    let (mut ws, board, names) = screen();
+    motion(&mut ws, board, entrance()).unwrap();
+    let board_doc = doc(&ws, board);
+    let composition = board_doc.timeline.composition(names["screen"]).unwrap();
+    assert!(pose_at(board_doc, composition, 2_000.0).is_at_rest());
+    let posed = frame_at(board_doc, names["screen"], 2_000.0).unwrap();
+    assert_eq!(posed.items, board_doc.items);
+    assert!(!pose_at(board_doc, composition, 0.0).is_at_rest());
+}
+
+#[test]
+fn a_node_offset_moves_what_is_inside_it_and_its_fade_stays_on_the_node() {
+    let (mut ws, board, names) = screen();
+    motion(&mut ws, board, entrance()).unwrap();
+    let board_doc = doc(&ws, board);
+    let at_start = frame_at(board_doc, names["screen"], 0.0).unwrap();
+    let position = |doc: &Document, id: Id| doc.item(id).unwrap().transform.pos;
+    let opacity = |doc: &Document, id: Id| doc.item(id).unwrap().transform.opacity;
+    assert_eq!(position(&at_start, names["sidebar"]).x, position(board_doc, names["sidebar"]).x - 24.0);
+    assert_eq!(position(&at_start, names["logo"]).x, position(board_doc, names["logo"]).x - 24.0);
+    assert_eq!(opacity(&at_start, names["sidebar"]), 0.0);
+    assert_eq!(opacity(&at_start, names["logo"]), 1.0, "the export fades children with their frame");
+    let halfway = frame_at(board_doc, names["screen"], 250.0).unwrap();
+    let moved = position(&halfway, names["sidebar"]).x - position(board_doc, names["sidebar"]).x;
+    assert!(moved > -12.0 && moved < 0.0, "ease_out is past halfway at half the time: {moved}");
+}
+
+#[test]
+fn easing_presets_shape_the_segment_and_come_back_by_name() {
+    let (out, into) = Easing::Preset(EasingPreset::EaseOut).sides().unwrap();
+    assert!(easing::progress(out, into, 0.5) > 0.6);
+    let (out, into) = Easing::Preset(EasingPreset::EaseIn).sides().unwrap();
+    assert!(easing::progress(out, into, 0.5) < 0.4);
+    assert_eq!(easing::progress(Interpolation::Linear, Interpolation::Linear, 0.25), 0.25);
+    assert_eq!(easing::progress(Interpolation::Hold, Interpolation::Linear, 0.99), 0.0);
+    for preset in [EasingPreset::Linear, EasingPreset::EaseInOut, EasingPreset::EaseOutBack, EasingPreset::Hold] {
+        let (out, into) = Easing::Preset(preset).sides().unwrap();
+        assert_eq!(Easing::of_sides(out, into), Easing::Preset(preset));
+    }
+    let curve = Easing::Curve([0.2, 0.7, 0.3, 1.0]);
+    let (out, into) = curve.sides().unwrap();
+    assert_eq!(Easing::of_sides(out, into), curve);
+    assert!(Easing::Curve([1.5, 0.0, 0.5, 1.0]).sides().is_err());
+}
+
+#[test]
+fn an_overshooting_easing_passes_the_value_and_settles() {
+    let (out, into) = Easing::Preset(EasingPreset::EaseOutBack).sides().unwrap();
+    let peak = (1..20).map(|step| easing::progress(out, into, step as f32 / 20.0)).fold(0.0, f32::max);
+    assert!(peak > 1.05, "{peak}");
+    assert_eq!(easing::progress(out, into, 1.0), 1.0);
+}
+
+#[test]
+fn keys_move_shifts_keys_and_keys_remove_takes_the_animation_away() {
+    let (mut ws, board, names) = screen();
+    motion(&mut ws, board, entrance()).unwrap();
+    motion(&mut ws, board, json!([{ "op": "keys_move", "nodes": ["Summary/*"], "by_ms": 200 }])).unwrap();
+    let composition = doc(&ws, board).timeline.composition(names["screen"]).unwrap().clone();
+    let starts: Vec<f32> = composition.layers.iter().map(|layer| layer.start_ms()).collect();
+    assert_eq!(starts, [0.0, 500.0, 600.0, 700.0]);
+    motion(&mut ws, board, json!([{ "op": "keys_remove", "nodes": ["@sidebar"] }])).unwrap();
+    let composition = doc(&ws, board).timeline.composition(names["screen"]).unwrap();
+    assert!(composition.layer(names["sidebar"]).is_none());
+    let nothing = motion(&mut ws, board, json!([{ "op": "keys_remove", "nodes": ["@sidebar"] }]));
+    assert!(nothing.unwrap_err().contains("no keys"));
+}
+
+#[test]
+fn layers_stagger_and_sequence_shift_whole_layers() {
+    let (mut ws, board, names) = screen();
+    let ops = json!([
+        { "op": "composition_create", "frame": "@screen" },
+        { "op": "animate", "nodes": ["Summary/*"], "style": "fade_in", "duration_ms": 300 },
+        { "op": "layers_stagger", "nodes": ["Summary/*"], "interval_ms": 150, "start_ms": 100 }
+    ]);
+    motion(&mut ws, board, ops).unwrap();
+    let starts = |ws: &Workspace| -> Vec<(f32, f32)> {
+        let composition = doc(ws, board).timeline.composition(names["screen"]).unwrap();
+        composition.layers.iter().map(|layer| (layer.start_ms(), layer.end_ms(composition.duration_ms))).collect()
+    };
+    assert_eq!(starts(&ws), [(100.0, 400.0), (250.0, 550.0), (400.0, 700.0)]);
+    motion(&mut ws, board, json!([{ "op": "layers_sequence", "nodes": ["Summary/*"], "overlap_ms": 50 }])).unwrap();
+    assert_eq!(starts(&ws), [(100.0, 400.0), (350.0, 650.0), (600.0, 900.0)]);
+}
+
+#[test]
+fn easing_and_quantize_change_the_picked_keys() {
+    let (mut ws, board, names) = screen();
+    let ops = json!([
+        { "op": "composition_create", "frame": "@screen", "fps": 10 },
+        { "op": "keys_set", "nodes": ["@sidebar"], "property": "rotation",
+          "keys": [{ "time_ms": 33, "value": -10 }, { "time_ms": 480, "value": 0 }] },
+        { "op": "keys_interpolation_set", "nodes": ["@sidebar"], "property": "rotation", "end_ms": 100,
+          "easing": "ease_in_out" },
+        { "op": "keys_quantize" }
+    ]);
+    motion(&mut ws, board, ops).unwrap();
+    let composition = doc(&ws, board).timeline.composition(names["screen"]).unwrap();
+    let track = composition.layer(names["sidebar"]).unwrap().track(Property::Rotation).unwrap();
+    let times: Vec<f32> = track.keys.iter().map(|key| key.time_ms).collect();
+    assert_eq!(times, [0.0, 500.0]);
+    assert_eq!(Easing::of_sides(track.keys[0].ease_out, track.keys[1].ease_in), Easing::Preset(EasingPreset::EaseInOut));
+}
+
+#[test]
+fn copied_keys_paste_onto_another_node_relative_to_its_design() {
+    let (mut ws, board, names) = screen();
+    motion(&mut ws, board, entrance()).unwrap();
+    let copy = KeysCopy {
+        board,
+        composition: None,
+        node: crate::design_tree::NodeRef::Key("@sidebar".into()),
+        properties: None,
+        start_ms: None,
+        end_ms: None,
+    };
+    let copied = read::copy(doc(&ws, board), &copy).unwrap();
+    assert_eq!(copied.tracks.len(), 2);
+    let paste = json!([{ "op": "keys_paste", "nodes": ["@logo"], "at_ms": 1000,
+                         "tracks": serde_json::to_value(&copied.tracks).unwrap() }]);
+    motion(&mut ws, board, paste).unwrap();
+    let composition = doc(&ws, board).timeline.composition(names["screen"]).unwrap();
+    let logo = composition.layer(names["logo"]).unwrap();
+    assert_eq!(logo.key_span(), Some((1_000.0, 1_500.0)));
+    assert_eq!(logo.track(Property::X).unwrap().keys[0].value, KeyValue::Number(-24.0));
+}
+
+#[test]
+fn layer_in_and_out_points_hide_the_node_outside_them() {
+    let (mut ws, board, names) = screen();
+    let ops = json!([
+        { "op": "composition_create", "frame": "@screen" },
+        { "op": "layer_timing_update", "nodes": ["@logo"], "in_ms": 500, "out_ms": 1500 }
+    ]);
+    motion(&mut ws, board, ops).unwrap();
+    let is_hidden = |time_ms: f32| frame_at(doc(&ws, board), names["screen"], time_ms).unwrap().item(names["logo"]).unwrap().is_hidden;
+    assert_eq!([is_hidden(0.0), is_hidden(500.0), is_hidden(1_499.0), is_hidden(1_500.0)], [true, false, false, true]);
+    let backwards = json!([{ "op": "layer_timing_update", "nodes": ["@logo"], "out_ms": 100 }]);
+    assert!(motion(&mut ws, board, backwards).unwrap_err().contains("before it comes in"));
+}
+
+#[test]
+fn fill_keys_take_colours_and_mix_between_them() {
+    let (mut ws, board, names) = screen();
+    let ops = json!([
+        { "op": "composition_create", "frame": "@screen" },
+        { "op": "keys_set", "nodes": ["@logo"], "property": "fill",
+          "keys": [{ "time_ms": 0, "value": "#000000" }, { "time_ms": 1000, "value": "#FF0000" }] }
+    ]);
+    motion(&mut ws, board, ops).unwrap();
+    let halfway = frame_at(doc(&ws, board), names["screen"], 500.0).unwrap();
+    assert_eq!(halfway.item(names["logo"]).unwrap().style.fill.0, [128, 0, 0, 255]);
+    let number = json!([{ "op": "keys_set", "nodes": ["@logo"], "property": "fill", "keys": [{ "time_ms": 0, "value": 1 }] }]);
+    assert!(motion(&mut ws, board, number).unwrap_err().contains("fill keys take a colour"));
+}
+
+#[test]
+fn hostile_times_and_unknown_nodes_are_refused() {
+    let (mut ws, board, _) = screen();
+    motion(&mut ws, board, json!([{ "op": "composition_create", "frame": "@screen" }])).unwrap();
+    let far = json!([{ "op": "keys_set", "nodes": ["@logo"], "property": "x", "keys": [{ "time_ms": 1e12, "value": 0 }] }]);
+    assert!(motion(&mut ws, board, far).unwrap_err().contains("milliseconds"));
+    let unknown = json!([{ "op": "animate", "nodes": ["Nope/*"], "style": "fade_in" }]);
+    assert!(motion(&mut ws, board, unknown).unwrap_err().contains("no node inside frame"));
+    let long = json!([{ "op": "composition_update", "duration_ms": -5 }]);
+    assert!(motion(&mut ws, board, long).unwrap_err().contains("duration_ms"));
+    let fps = json!([{ "op": "composition_update", "fps": 10_000 }]);
+    assert!(motion(&mut ws, board, fps).unwrap_err().contains("fps"));
+    assert!(motion(&mut ws, board, json!([])).unwrap_err().contains("at least one operation"));
+}
+
+#[test]
+fn one_call_is_one_undo_step() {
+    let (mut ws, board, names) = screen();
+    let mut journal = Journal::new(&ws);
+    let apply: MotionApply = serde_json::from_value(json!({ "board": board, "ops": entrance() })).unwrap();
+    let key = TransactionKey::AgentTurn { turn: 1 };
+    journal.apply(&mut ws, &Command::Motion(MotionCommand::Apply(apply)), &stamp(), key).unwrap();
+    assert!(doc(&ws, board).timeline.composition(names["screen"]).is_some());
+    journal.end_turn(&ws);
+    assert!(journal.undo(&mut ws));
+    assert!(doc(&ws, board).timeline.compositions.is_empty());
+}
+
+#[test]
+fn compositions_survive_save_and_load_and_old_files_load_without_them() {
+    let (mut ws, board, names) = screen();
+    motion(&mut ws, board, entrance()).unwrap();
+    let saved = doc(&ws, board).to_json();
+    let loaded = Document::from_json(&saved).unwrap();
+    assert_eq!(loaded.timeline, doc(&ws, board).timeline);
+    let mut old: Value = serde_json::from_str(&saved).unwrap();
+    old["timeline"].as_object_mut().unwrap().remove("compositions");
+    let old = Document::from_json(&old.to_string()).unwrap();
+    assert!(old.timeline.compositions.is_empty());
+    assert!(loaded.timeline.composition(names["screen"]).is_some());
+    assert!(!Document::default().to_json().contains("compositions"), "a board without Motion saves as before");
+}
+
+#[test]
+fn deleting_a_node_drops_its_layer_and_deleting_the_frame_its_composition() {
+    let (mut ws, board, names) = screen();
+    motion(&mut ws, board, entrance()).unwrap();
+    let delete = |ws: &mut Workspace, id: Id| {
+        let delete = crate::command::ItemsDelete { board, items: vec![id] };
+        command::apply(ws, &Command::ItemsDelete(delete), &stamp()).unwrap();
+    };
+    delete(&mut ws, names["sidebar"]);
+    let composition = doc(&ws, board).timeline.composition(names["screen"]).unwrap();
+    assert!(composition.layer(names["sidebar"]).is_none());
+    assert_eq!(composition.layers.len(), 3);
+    delete(&mut ws, names["screen"]);
+    assert!(doc(&ws, board).timeline.compositions.is_empty());
+}
+
+#[test]
+fn playback_time_follows_the_repeat_mode() {
+    let mut composition = Composition::new(1, "Loop".into());
+    composition.duration_ms = 1_000.0;
+    assert_eq!(composition.time_at(2_500.0), 500.0);
+    composition.repeat = Repeat::Once;
+    assert_eq!(composition.time_at(2_500.0), 1_000.0);
+    composition.repeat = Repeat::PingPong;
+    assert_eq!(composition.time_at(1_250.0), 750.0);
+    assert_eq!(composition.time_at(-3.0), 0.0);
+}
+
+#[test]
+fn a_framed_export_keeps_the_frame_box_when_content_slides_out() {
+    let (mut ws, board, names) = screen();
+    motion(&mut ws, board, entrance()).unwrap();
+    let posed = frame_at(doc(&ws, board), names["screen"], 0.0).unwrap();
+    let frame = posed.item(names["screen"]).unwrap().transform.aabb();
+    let framing = crate::export::svg::Framing { area: Some(frame), background: Some(crate::model::Rgba::rgb(0, 0, 0)) };
+    let export = crate::export::svg::export_framed(&posed, &[names["screen"]], &|_| None, framing).unwrap();
+    assert_eq!((export.size.x, export.size.y), (400.0, 300.0));
+    assert!(export.svg.contains(r##"fill="#000000""##));
+}

@@ -1,0 +1,397 @@
+//! A composition: a Design frame with time (spec MO1, §1.1). It holds the frame's animated nodes as time layers,
+//! each with its timing (MO8.4) and its property tracks (MO9), and each track its keys (MO10).
+//!
+//! **Values are relative to Design** (spec MO15.2, 0.4.5): a node's `x`, `y`, `width`, `height`, `rotation` and
+//! `radius` keys are added to its Design value (0 = as designed), `scale` and `opacity` keys multiply it (1 = as
+//! designed), and `fill` keys are colours. So "slide in from 24 px to the left" is the same keys on any node, no key
+//! repeats a coordinate, and the end of an entrance shows the design exactly.
+//!
+//! **Time.** Composition time runs from 0 to `duration_ms`. A layer's keys are stored in *layer time*: composition
+//! time minus the layer's `offset_ms`, so moving a layer's bar (MO8.4.1, `layers_stagger`) shifts every key at once.
+//! Keys and layers may sit before 0 or after the end (spec §1.3): they are kept, and only what is inside renders.
+
+use super::easing::{self, Interpolation};
+use crate::model::{Id, Rgba};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// Duration of a new composition without one (spec §1.2, Figma Motion's default).
+pub const DEFAULT_DURATION_MS: f32 = 2_000.0;
+/// Frames per second of a new composition without one (spec §1.2, Rive's default).
+pub const DEFAULT_FPS: f32 = 60.0;
+/// Longest composition (one hour): Motion is for short pieces, and a cap keeps a bad call from asking for a
+/// million frames.
+pub const MAX_DURATION_MS: f32 = 3_600_000.0;
+/// Frame rates a composition accepts.
+pub const MIN_FPS: f32 = 1.0;
+pub const MAX_FPS: f32 = 240.0;
+/// Farthest a key or a layer point may sit from the composition's start, either way (keys outside the range are
+/// kept, spec §1.3).
+pub const MAX_TIME_MS: f32 = 2.0 * MAX_DURATION_MS;
+/// Most keys one track holds (an hour at 120 fps is 432 000; nobody keys every frame of that by hand).
+pub const MAX_KEYS_PER_TRACK: usize = 10_000;
+
+/// A Design frame with time.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Composition {
+    /// The top-level Design frame it animates. Its size is the composition's size.
+    pub frame: Id,
+    pub name: String,
+    pub duration_ms: f32,
+    pub fps: f32,
+    /// Painted under the frame in renders; `None`: transparent where the frame has no fill.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<Rgba>,
+    #[serde(default)]
+    pub repeat: Repeat,
+    /// The animated nodes, in the order they were first animated.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<TimeLayer>,
+}
+
+/// What playback does at the end (MO5.4).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Repeat {
+    /// Stop on the last frame.
+    Once,
+    /// Start again.
+    #[default]
+    Loop,
+    /// Play backwards, then forwards again.
+    PingPong,
+}
+
+/// A Design node's timing and tracks in a composition (spec §1.1 "time layer").
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TimeLayer {
+    pub node: Id,
+    /// How much later than its stored key times the layer plays (moving its bar changes it).
+    #[serde(default)]
+    pub offset_ms: f32,
+    /// When the layer appears, in composition time; `None`: from the start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_ms: Option<f32>,
+    /// When it disappears, in composition time; `None`: at the end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub out_ms: Option<f32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tracks: Vec<PropertyTrack>,
+}
+
+/// A property a composition can animate on a Design node (spec MO9.1, P0), and how its keys read.
+///
+/// Draft's item keys use [`super::Prop`] instead, with absolute world values.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Property {
+    /// Pixels right of the Design position (0 = as designed); what is inside the node moves with it.
+    X,
+    /// Pixels below the Design position (0 = as designed).
+    Y,
+    /// Times the Design size, around the node's centre (1 = as designed).
+    Scale,
+    /// Degrees clockwise, around the node's centre (0 = as designed).
+    Rotation,
+    /// Times the Design opacity, 0–1 (1 = as designed); what is inside the node fades with it.
+    Opacity,
+    /// Pixels added to the Design width, around the centre (0 = as designed). What is inside isn't laid out again.
+    Width,
+    /// Pixels added to the Design height (0 = as designed).
+    Height,
+    /// Pixels added to the corner radius of a frame or rectangle (0 = as designed).
+    Radius,
+    /// The fill colour (`#RRGGBB` or `#RRGGBBAA`), in place of the Design fill.
+    Fill,
+}
+
+impl Property {
+    pub const ALL: [Property; 9] = [
+        Property::X,
+        Property::Y,
+        Property::Scale,
+        Property::Rotation,
+        Property::Opacity,
+        Property::Width,
+        Property::Height,
+        Property::Radius,
+        Property::Fill,
+    ];
+
+    /// The number that shows the node as designed; `None` for `fill`, whose keys are colours of their own.
+    pub fn identity(self) -> Option<f32> {
+        match self {
+            Property::Scale | Property::Opacity => Some(1.0),
+            Property::X | Property::Y | Property::Rotation | Property::Width | Property::Height | Property::Radius => {
+                Some(0.0)
+            }
+            Property::Fill => None,
+        }
+    }
+
+    pub fn takes_color(self) -> bool {
+        self == Property::Fill
+    }
+
+    /// The values a key of this property accepts, or why `value` is not one of them.
+    pub fn check(self, value: &KeyValue) -> Result<(), String> {
+        let number = match (self.takes_color(), value) {
+            (true, KeyValue::Color(_)) => return Ok(()),
+            (true, KeyValue::Number(_)) => return Err("fill keys take a colour such as \"#2563EB\"".into()),
+            (false, KeyValue::Color(_)) => return Err(format!("{} keys take a number", self.name())),
+            (false, KeyValue::Number(number)) => *number,
+        };
+        if !number.is_finite() {
+            return Err(format!("a {} key must be a number", self.name()));
+        }
+        let (min, max) = match self {
+            Property::Opacity => (0.0, 1.0),
+            Property::Scale => (0.0, MAX_SCALE),
+            Property::Rotation => (-MAX_ROTATION_DEGREES, MAX_ROTATION_DEGREES),
+            Property::X | Property::Y | Property::Width | Property::Height | Property::Radius => {
+                (-MAX_OFFSET, MAX_OFFSET)
+            }
+            Property::Fill => return Ok(()),
+        };
+        if number < min || number > max {
+            return Err(format!("{} keys go from {min} to {max}, not {number}", self.name()));
+        }
+        Ok(())
+    }
+
+    /// The name agents use (`x`, `opacity`).
+    pub fn name(self) -> &'static str {
+        match self {
+            Property::X => "x",
+            Property::Y => "y",
+            Property::Scale => "scale",
+            Property::Rotation => "rotation",
+            Property::Opacity => "opacity",
+            Property::Width => "width",
+            Property::Height => "height",
+            Property::Radius => "radius",
+            Property::Fill => "fill",
+        }
+    }
+}
+
+/// Largest scale factor a key holds.
+pub const MAX_SCALE: f32 = 100.0;
+/// Most turns a rotation key holds either way (100 turns).
+pub const MAX_ROTATION_DEGREES: f32 = 36_000.0;
+/// Farthest an offset key reaches, in pixels (the design tree's coordinate cap).
+pub const MAX_OFFSET: f32 = 1_000_000.0;
+
+/// One animated property of a node.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PropertyTrack {
+    pub property: Property,
+    /// Sorted by time, never two at the same instant.
+    pub keys: Vec<Key>,
+}
+
+/// A value at an instant (spec MO10), with how the value leaves it and arrives at it (MO11.1).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Key {
+    /// Layer time.
+    pub time_ms: f32,
+    pub value: KeyValue,
+    /// How the value arrives here from the key before.
+    #[serde(default, skip_serializing_if = "Interpolation::is_linear")]
+    pub ease_in: Interpolation,
+    /// How the value leaves here towards the key after.
+    #[serde(default, skip_serializing_if = "Interpolation::is_linear")]
+    pub ease_out: Interpolation,
+}
+
+/// A key's value: a number, or a colour for `fill`.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum KeyValue {
+    Number(f32),
+    Color(Rgba),
+}
+
+/// Two keys closer than this are at the same instant (a quarter of a frame at 240 fps).
+pub const SAME_INSTANT_MS: f32 = 1.0;
+
+impl PropertyTrack {
+    /// The value at layer time `time_ms`: the first key's before it, the last key's after it.
+    pub fn sample(&self, time_ms: f32) -> Option<KeyValue> {
+        let first = self.keys.first()?;
+        if time_ms <= first.time_ms {
+            return Some(first.value);
+        }
+        let after = self.keys.partition_point(|key| key.time_ms <= time_ms);
+        let (Some(from), Some(to)) = (self.keys.get(after.wrapping_sub(1)), self.keys.get(after)) else {
+            return self.keys.last().map(|key| key.value);
+        };
+        let span = to.time_ms - from.time_ms;
+        let fraction = if span > 0.0 { (time_ms - from.time_ms) / span } else { 1.0 };
+        let progress = easing::progress(from.ease_out, to.ease_in, fraction);
+        Some(mix(from.value, to.value, progress))
+    }
+
+    /// The index of the key at `time_ms` (within [`SAME_INSTANT_MS`]).
+    pub fn key_at(&self, time_ms: f32) -> Option<usize> {
+        self.keys.iter().position(|key| (key.time_ms - time_ms).abs() < SAME_INSTANT_MS)
+    }
+
+    /// Puts a key in time order; one already at that instant is replaced (spec MO10.1).
+    pub fn insert(&mut self, key: Key) {
+        if let Some(index) = self.key_at(key.time_ms) {
+            self.keys[index] = key;
+            return;
+        }
+        let index = self.keys.partition_point(|existing| existing.time_ms < key.time_ms);
+        self.keys.insert(index, key);
+    }
+}
+
+/// `from` moved `progress` of the way to `to` (beyond it when an easing overshoots).
+fn mix(from: KeyValue, to: KeyValue, progress: f32) -> KeyValue {
+    match (from, to) {
+        (KeyValue::Number(a), KeyValue::Number(b)) => KeyValue::Number(a + (b - a) * progress),
+        (KeyValue::Color(a), KeyValue::Color(b)) => {
+            let channel = |index: usize| {
+                let start = f32::from(a.0[index]);
+                let end = f32::from(b.0[index]);
+                (start + (end - start) * progress).round().clamp(0.0, 255.0) as u8
+            };
+            KeyValue::Color(Rgba([channel(0), channel(1), channel(2), channel(3)]))
+        }
+        // A track holds one kind of value (`Property::check`); a mixed pair from a hand-edited file holds.
+        _ => from,
+    }
+}
+
+impl TimeLayer {
+    pub fn new(node: Id) -> Self {
+        TimeLayer { node, offset_ms: 0.0, in_ms: None, out_ms: None, tracks: Vec::new() }
+    }
+
+    pub fn track(&self, property: Property) -> Option<&PropertyTrack> {
+        self.tracks.iter().find(|track| track.property == property)
+    }
+
+    /// The track of `property`, made empty if the layer has none.
+    pub fn track_mut(&mut self, property: Property) -> &mut PropertyTrack {
+        let index = match self.tracks.iter().position(|track| track.property == property) {
+            Some(index) => index,
+            None => {
+                self.tracks.push(PropertyTrack { property, keys: Vec::new() });
+                self.tracks.len() - 1
+            }
+        };
+        &mut self.tracks[index]
+    }
+
+    /// The first and last key, in composition time; `None` without keys.
+    pub fn key_span(&self) -> Option<(f32, f32)> {
+        let times = self.tracks.iter().flat_map(|track| track.keys.iter().map(|key| key.time_ms));
+        let (first, last) = times.fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), time| (lo.min(time), hi.max(time)));
+        if first > last {
+            return None;
+        }
+        Some((first + self.offset_ms, last + self.offset_ms))
+    }
+
+    /// Where the layer's animation starts in composition time: its first key, else its in point, else 0.
+    pub fn start_ms(&self) -> f32 {
+        match self.key_span() {
+            Some((first, _)) => first,
+            None => self.in_ms.unwrap_or(0.0),
+        }
+    }
+
+    /// Where it ends: its last key, else its out point, else `duration_ms`.
+    pub fn end_ms(&self, duration_ms: f32) -> f32 {
+        match self.key_span() {
+            Some((_, last)) => last,
+            None => self.out_ms.unwrap_or(duration_ms),
+        }
+    }
+
+    /// Moves the layer's bar: its keys, in point and out point (MO8.4.1).
+    pub fn shift(&mut self, delta_ms: f32) {
+        self.offset_ms += delta_ms;
+        if let Some(in_ms) = &mut self.in_ms {
+            *in_ms += delta_ms;
+        }
+        if let Some(out_ms) = &mut self.out_ms {
+            *out_ms += delta_ms;
+        }
+    }
+
+    /// Whether the layer is drawn at composition time `time_ms` (MO8.4).
+    pub fn is_shown_at(&self, time_ms: f32) -> bool {
+        let has_begun = self.in_ms.is_none_or(|in_ms| time_ms >= in_ms);
+        let has_ended = self.out_ms.is_some_and(|out_ms| time_ms >= out_ms);
+        has_begun && !has_ended
+    }
+
+    pub fn key_count(&self) -> usize {
+        self.tracks.iter().map(|track| track.keys.len()).sum()
+    }
+}
+
+impl Composition {
+    pub fn new(frame: Id, name: String) -> Self {
+        Composition {
+            frame,
+            name,
+            duration_ms: DEFAULT_DURATION_MS,
+            fps: DEFAULT_FPS,
+            background: None,
+            repeat: Repeat::default(),
+            layers: Vec::new(),
+        }
+    }
+
+    pub fn layer(&self, node: Id) -> Option<&TimeLayer> {
+        self.layers.iter().find(|layer| layer.node == node)
+    }
+
+    /// The layer of `node`, made (with no keys) if the composition has none.
+    pub fn layer_mut(&mut self, node: Id) -> &mut TimeLayer {
+        let index = match self.layers.iter().position(|layer| layer.node == node) {
+            Some(index) => index,
+            None => {
+                self.layers.push(TimeLayer::new(node));
+                self.layers.len() - 1
+            }
+        };
+        &mut self.layers[index]
+    }
+
+    /// Length of one frame.
+    pub fn frame_ms(&self) -> f32 {
+        1_000.0 / self.fps
+    }
+
+    /// Frames in the composition (the last instant, `duration_ms`, is frame `frame_count`).
+    pub fn frame_count(&self) -> u32 {
+        (self.duration_ms * self.fps / 1_000.0).round() as u32
+    }
+
+    /// `time_ms` on the nearest frame (MO10.9).
+    pub fn snap(&self, time_ms: f32) -> f32 {
+        (time_ms * self.fps / 1_000.0).round() * 1_000.0 / self.fps
+    }
+
+    /// The composition time shown `elapsed_ms` after playback started, after the repeat mode (MO5.4).
+    pub fn time_at(&self, elapsed_ms: f32) -> f32 {
+        let duration = self.duration_ms;
+        if duration <= 0.0 || elapsed_ms <= 0.0 {
+            return 0.0;
+        }
+        match self.repeat {
+            Repeat::Once => elapsed_ms.min(duration),
+            Repeat::Loop => elapsed_ms % duration,
+            Repeat::PingPong => {
+                let cycle = elapsed_ms % (2.0 * duration);
+                if cycle <= duration { cycle } else { 2.0 * duration - cycle }
+            }
+        }
+    }
+}

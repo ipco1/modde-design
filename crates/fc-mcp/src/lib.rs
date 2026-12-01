@@ -393,7 +393,9 @@ impl Server {
     pub(crate) fn board_doc(&mut self, board: BoardId) -> Result<(Document, bool), String> {
         if let Some(r) = self.live(&Request::Read { board }) {
             let view: BoardView = serde_json::from_value(r?).map_err(|e| format!("unexpected answer from the app: {e}"))?;
-            return Ok((Document { items: view.items, links: view.links, ..Document::default() }, true));
+            let mut doc = Document { items: view.items, links: view.links, ..Document::default() };
+            doc.timeline.compositions = view.compositions;
+            return Ok((doc, true));
         }
         let doc = self.store.read(|ws| ws.board(board).map(|b| b.doc.clone()).ok_or_else(|| format!("board {board} does not exist")))?;
         Ok((doc, false))

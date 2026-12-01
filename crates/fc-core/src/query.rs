@@ -181,6 +181,9 @@ pub struct BoardView {
     /// Back-to-front draw order. `parent` = the wall a card is stacked in.
     pub items: Vec<Item>,
     pub links: Vec<Link>,
+    /// The Motion compositions of the board's Design frames (`timeline_read` reads them).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub compositions: Vec<crate::motion::Composition>,
     pub walls: Vec<WallView>,
     /// Icon, colour, background, grid and start zoom.
     pub settings: BoardSettings,
@@ -214,6 +217,7 @@ pub fn board_read(ws: &Workspace, board: BoardId) -> Option<BoardView> {
         path,
         items: b.doc.items.clone(),
         links: b.doc.links.clone(),
+        compositions: b.doc.timeline.compositions.clone(),
         walls,
         settings: b.settings.clone(),
         project: ws.project_info(board).clone(),

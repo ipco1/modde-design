@@ -1,0 +1,273 @@
+//! `motion_apply`'s key operations: styles, set, move, remove, paste, easing and snapping to frames.
+
+use super::layers::color;
+use super::{
+    AnimationStyleApply, CopiedTrack, KeyInput, KeyPick, KeysInterpolationSet, KeysMove, KeysPaste, KeysQuantize,
+    KeysRemove, KeysSet, Result, Run, ValueInput, check_time,
+};
+use crate::model::Id;
+use crate::motion::composition::{Key, KeyValue, MAX_KEYS_PER_TRACK, Property, PropertyTrack, TimeLayer};
+use crate::motion::easing::{Easing, EasingPreset, Interpolation};
+use crate::motion::styles::{self, Reach};
+use crate::motion::target;
+
+impl Run<'_> {
+    pub(super) fn animation_style_apply(&mut self, apply: &AnimationStyleApply) -> Result<()> {
+        let (index, nodes) = self.nodes(&apply.composition, &apply.nodes)?;
+        let styles = apply.style.styles();
+        if styles.is_empty() {
+            return Err("give at least one style".into());
+        }
+        let reach = Reach {
+            side: apply.side.unwrap_or_default(),
+            distance: apply.distance.unwrap_or(styles::DEFAULT_DISTANCE),
+            scale: apply.scale.unwrap_or(styles::DEFAULT_SCALE),
+        };
+        let duration_ms = check_time(apply.duration_ms.unwrap_or(styles::DEFAULT_DURATION_MS), "duration_ms")?;
+        if duration_ms <= 0.0 {
+            return Err("duration_ms must be more than 0".into());
+        }
+        let stagger_ms = check_time(apply.stagger_ms.unwrap_or(0.0), "stagger_ms")?;
+        let is_exit = styles.iter().all(|style| style.is_exit());
+        let start_ms = match apply.start_ms {
+            Some(start_ms) => check_time(start_ms, "start_ms")?,
+            None if is_exit => {
+                let last_stagger = stagger_ms * nodes.len().saturating_sub(1) as f32;
+                self.compositions[index].duration_ms - duration_ms - last_stagger
+            }
+            None => 0.0,
+        };
+        let default_easing = if is_exit { EasingPreset::EaseIn } else { EasingPreset::EaseOut };
+        let easing = apply.easing.unwrap_or(Easing::Preset(default_easing));
+        let mut tracks: Vec<CopiedTrack> = Vec::new();
+        for style in styles {
+            let change = style.change(reach);
+            if let Some(other) = styles.iter().find(|other| *other != style && other.change(reach).property == change.property) {
+                return Err(format!("{} and {} both animate {}", style.name(), other.name(), change.property.name()));
+            }
+            let key = |time_ms: f32, value: f32, easing: Option<Easing>| KeyInput {
+                time_ms,
+                value: ValueInput::Number(value),
+                easing,
+            };
+            let keys = vec![key(0.0, change.from, Some(easing)), key(duration_ms, change.to, None)];
+            tracks.push(CopiedTrack { property: change.property, keys });
+        }
+        self.write_keys(index, &nodes, start_ms, stagger_ms, &tracks)
+    }
+
+    pub(super) fn keys_set(&mut self, set: &KeysSet) -> Result<()> {
+        let (index, nodes) = self.nodes(&set.composition, &set.nodes)?;
+        let stagger_ms = check_time(set.stagger_ms.unwrap_or(0.0), "stagger_ms")?;
+        let track = CopiedTrack { property: set.property, keys: set.keys.clone() };
+        self.write_keys(index, &nodes, 0.0, stagger_ms, std::slice::from_ref(&track))
+    }
+
+    pub(super) fn keys_paste(&mut self, paste: &KeysPaste) -> Result<()> {
+        let (index, nodes) = self.nodes(&paste.composition, &paste.nodes)?;
+        let at_ms = check_time(paste.at_ms, "at_ms")?;
+        let stagger_ms = check_time(paste.stagger_ms.unwrap_or(0.0), "stagger_ms")?;
+        self.write_keys(index, &nodes, at_ms, stagger_ms, &paste.tracks)
+    }
+
+    /// Writes `tracks` (key times after `start_ms`) on each node, the next node `stagger_ms` later.
+    fn write_keys(&mut self, index: usize, nodes: &[Id], start_ms: f32, stagger_ms: f32, tracks: &[CopiedTrack]) -> Result<()> {
+        let mut parsed = Vec::new();
+        for track in tracks {
+            if track.keys.is_empty() {
+                return Err(format!("give at least one {} key", track.property.name()));
+            }
+            if track.keys.len() > MAX_KEYS_PER_TRACK {
+                return Err(format!("a track holds at most {MAX_KEYS_PER_TRACK} keys"));
+            }
+            let mut keys = Vec::new();
+            for input in &track.keys {
+                keys.push(parse_key(track.property, input)?);
+            }
+            parsed.push((track.property, keys));
+        }
+        let composition = &mut self.compositions[index];
+        for (position, node) in nodes.iter().enumerate() {
+            let layer = composition.layer_mut(*node);
+            let shift = start_ms + stagger_ms * position as f32 - layer.offset_ms;
+            for (property, keys) in &parsed {
+                let track = layer.track_mut(*property);
+                let mut easings = Vec::new();
+                for (key, easing) in keys {
+                    let time_ms = check_time(key.time_ms + shift, "a key's time")?;
+                    // A key on an existing one's instant takes its value and keeps its easing (spec MO10.1).
+                    match track.key_at(time_ms) {
+                        Some(existing) => track.keys[existing].value = key.value,
+                        None => track.insert(Key { time_ms, ..*key }),
+                    }
+                    if let Some(easing) = easing {
+                        easings.push((time_ms, *easing));
+                    }
+                }
+                // After every key is in, so a segment's second key exists when its easing is set.
+                for (time_ms, easing) in easings {
+                    set_easing_from(track, time_ms, easing)?;
+                }
+                if track.keys.len() > MAX_KEYS_PER_TRACK {
+                    return Err(format!("a track holds at most {MAX_KEYS_PER_TRACK} keys"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn keys_move(&mut self, moved: &KeysMove) -> Result<()> {
+        let by_ms = check_time(moved.by_ms, "by_ms")?;
+        let count = self.each_track(&moved.pick, |track, picked| {
+            let taken: Vec<Key> = take(track, picked);
+            for key in taken {
+                let time_ms = check_time(key.time_ms + by_ms, "a moved key's time")?;
+                track.insert(Key { time_ms, ..key });
+            }
+            Ok(())
+        })?;
+        if count == 0 {
+            return Err(no_keys(&moved.pick));
+        }
+        Ok(())
+    }
+
+    pub(super) fn keys_remove(&mut self, remove: &KeysRemove) -> Result<()> {
+        let count = self.each_track(&remove.pick, |track, picked| {
+            take(track, picked);
+            Ok(())
+        })?;
+        if count == 0 {
+            return Err(no_keys(&remove.pick));
+        }
+        let index = self.composition(&remove.pick.composition)?;
+        let composition = &mut self.compositions[index];
+        for layer in &mut composition.layers {
+            layer.tracks.retain(|track| !track.keys.is_empty());
+        }
+        composition.layers.retain(|layer| !is_plain(layer));
+        Ok(())
+    }
+
+    pub(super) fn keys_interpolation_set(&mut self, set: &KeysInterpolationSet) -> Result<()> {
+        if set.easing.is_none() && set.ease_in.is_none() && set.ease_out.is_none() {
+            return Err("give `easing`, `ease_in` or `ease_out`".into());
+        }
+        let sides = set.easing.map(Easing::sides).transpose()?;
+        let count = self.each_track(&set.pick, |track, picked| {
+            for index in picked {
+                if let Some((out, into)) = sides {
+                    track.keys[index].ease_out = out;
+                    if let Some(next) = track.keys.get_mut(index + 1) {
+                        next.ease_in = into;
+                    }
+                }
+                if let Some(ease_in) = set.ease_in {
+                    track.keys[index].ease_in = ease_in;
+                }
+                if let Some(ease_out) = set.ease_out {
+                    track.keys[index].ease_out = ease_out;
+                }
+            }
+            Ok(())
+        })?;
+        if count == 0 {
+            return Err(no_keys(&set.pick));
+        }
+        Ok(())
+    }
+
+    pub(super) fn keys_quantize(&mut self, quantize: &KeysQuantize) -> Result<()> {
+        let index = self.composition(&quantize.composition)?;
+        let nodes = match &quantize.nodes {
+            Some(references) => target::nodes(self.doc, self.compositions[index].frame, references)?,
+            None => self.compositions[index].layers.iter().map(|layer| layer.node).collect(),
+        };
+        let composition = &mut self.compositions[index];
+        let snap = |time_ms: f32| (time_ms * composition.fps / 1_000.0).round() * 1_000.0 / composition.fps;
+        let mut layers = std::mem::take(&mut composition.layers);
+        for layer in layers.iter_mut().filter(|layer| nodes.contains(&layer.node)) {
+            let offset_ms = layer.offset_ms;
+            for track in layer.tracks.iter_mut().filter(|track| quantize.property.is_none_or(|wanted| track.property == wanted)) {
+                let keys = std::mem::take(&mut track.keys);
+                for key in keys {
+                    track.insert(Key { time_ms: snap(key.time_ms + offset_ms) - offset_ms, ..key });
+                }
+            }
+        }
+        composition.layers = layers;
+        Ok(())
+    }
+
+    /// Runs `edit` on every track `pick` names, with the indexes of its picked keys (ascending); returns how many
+    /// keys were picked.
+    fn each_track(&mut self, pick: &KeyPick, mut edit: impl FnMut(&mut PropertyTrack, Vec<usize>) -> Result<()>) -> Result<usize> {
+        let (index, nodes) = self.nodes(&pick.composition, &pick.nodes)?;
+        let start_ms = pick.start_ms.map(|time| check_time(time, "start_ms")).transpose()?;
+        let end_ms = pick.end_ms.map(|time| check_time(time, "end_ms")).transpose()?;
+        let mut count = 0;
+        let composition = &mut self.compositions[index];
+        for layer in composition.layers.iter_mut().filter(|layer| nodes.contains(&layer.node)) {
+            let offset_ms = layer.offset_ms;
+            let is_in_range = |key: &Key| {
+                let time_ms = key.time_ms + offset_ms;
+                start_ms.is_none_or(|start| time_ms >= start) && end_ms.is_none_or(|end| time_ms <= end)
+            };
+            for track in layer.tracks.iter_mut().filter(|track| pick.property.is_none_or(|wanted| track.property == wanted)) {
+                let picked: Vec<usize> = (0..track.keys.len()).filter(|index| is_in_range(&track.keys[*index])).collect();
+                if picked.is_empty() {
+                    continue;
+                }
+                count += picked.len();
+                edit(track, picked)?;
+            }
+        }
+        Ok(count)
+    }
+}
+
+/// A key as stored (layer time still to add) and the easing it starts, from what an agent wrote.
+fn parse_key(property: Property, input: &KeyInput) -> Result<(Key, Option<Easing>)> {
+    let time_ms = check_time(input.time_ms, "a key's time_ms")?;
+    let value = match &input.value {
+        ValueInput::Number(number) => KeyValue::Number(*number),
+        ValueInput::Color(value) => KeyValue::Color(color(value)?),
+    };
+    property.check(&value)?;
+    if let Some(easing) = input.easing {
+        easing.sides()?;
+    }
+    let key = Key { time_ms, value, ease_in: Interpolation::Linear, ease_out: Interpolation::Linear };
+    Ok((key, input.easing))
+}
+
+/// Shapes the segment from the key at `time_ms` to the next one.
+fn set_easing_from(track: &mut PropertyTrack, time_ms: f32, easing: Easing) -> Result<()> {
+    let (out, into) = easing.sides()?;
+    let Some(index) = track.key_at(time_ms) else { return Ok(()) };
+    track.keys[index].ease_out = out;
+    if let Some(next) = track.keys.get_mut(index + 1) {
+        next.ease_in = into;
+    }
+    Ok(())
+}
+
+/// Removes the keys at `picked` (ascending) from `track` and returns them.
+fn take(track: &mut PropertyTrack, picked: Vec<usize>) -> Vec<Key> {
+    let mut taken = Vec::new();
+    for index in picked.into_iter().rev() {
+        taken.push(track.keys.remove(index));
+    }
+    taken.reverse();
+    taken
+}
+
+/// A layer with nothing of its own: no keys and the default timing.
+fn is_plain(layer: &TimeLayer) -> bool {
+    layer.tracks.is_empty() && layer.offset_ms == 0.0 && layer.in_ms.is_none() && layer.out_ms.is_none()
+}
+
+fn no_keys(pick: &KeyPick) -> String {
+    let property = pick.property.map_or("any property", Property::name);
+    format!("no keys of {property} on those nodes in that time range; timeline_read shows them")
+}

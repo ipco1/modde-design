@@ -127,6 +127,7 @@ pub enum Command {
     Vector(crate::vector::VectorCommand),
     Variables(crate::variables::VariablesCommand),
     Design(crate::design_tree::DesignCommand),
+    Motion(crate::motion::MotionCommand),
 }
 
 // ------------------------------------------------------------------ boards
@@ -606,6 +607,7 @@ impl Command {
             Vector(c) => c.board(),
             Variables(c) => c.board(),
             Design(c) => c.board(),
+            Motion(c) => c.board(),
         })
     }
 
@@ -662,7 +664,7 @@ impl Command {
             | LinkDelete(_) | Project(_) | Board(_) | LineCreate(_) | FrameCreate(_) | LinkStyle(_) | ImageStackCreate(_)
             | ImageStackSplit(_) | Link(_) => Vec::new(),
             SwatchCreate(_) | People(_) | Reaction(_) | Favourite(_) | Trash(_) | Template(_) => Vec::new(),
-            Variables(_) => Vec::new(),
+            Variables(_) | Motion(_) => Vec::new(),
         }
     }
 
@@ -719,6 +721,8 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
         C::Guide(guide) => kinds::guide::apply(ws, guide),
         C::RulerGuide(guide) => crate::ruler_guides::apply(ws, guide),
         C::Variables(variables) => crate::variables::apply(ws, variables),
+        // Motion changes the board's compositions only, so none of the item follow-ups below apply.
+        C::Motion(motion) => crate::motion::apply::apply(doc_mut(ws, motion.board())?, motion),
         C::BoardCreate(c) => board_create(ws, c),
         C::BoardRename(c) => {
             board(ws, c.board)?;
@@ -1070,7 +1074,8 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
             doc.timeline.remove_key(c.item, c.prop, c.time);
             Ok(Outcome::default())
         }
-        C::ProjectCreate(_)
+        C::Motion(_)
+        | C::ProjectCreate(_)
         | C::BoardCreate(_)
         | C::BoardRename(_)
         | C::BoardDelete(_)

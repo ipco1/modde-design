@@ -571,7 +571,7 @@ impl Document {
     pub fn remove(&mut self, ids: &[Id]) {
         self.items.retain(|i| !ids.contains(&i.id));
         self.links.retain(|l| !ids.iter().any(|id| l.touches(*id)));
-        self.timeline.tracks.retain(|t| !ids.contains(&t.item));
+        self.timeline.forget(ids);
     }
 
     pub fn remove_link(&mut self, id: Id) {
