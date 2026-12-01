@@ -1110,6 +1110,12 @@ binary can run in the cloud later.
   - [x] Motion interface in Pencil: icons (02 L-O), `07 · Componentes Motion`, `07b · Barras y paneles Motion`,
     screens `40/41 · Motion` (M-01 to M-09), send to Draft (D-14 to D-16, G-14, M-07); HD in `Pantallas HD/Motion`
   - [x] Re-export every HD folder with the current accent and the Motion changes (local only, 278 + 18 PNG)
+  - [x] Core and MCP for MOA1 (2026-12-01): compositions, time layers, relative keys, per-side easing, styles,
+    `frame_at`, `motion_apply` + operation tools, `timeline_read`, `composition_frame_render` (MOA1 passed)
+  - [ ] The app's Motion screen on that core (MOP1): viewer from `motion::evaluate::pose_at`, transport, timeline,
+    properties with ◆, emitting `Command::Motion`; the mode switcher without "Soon"
+  - [ ] Output and render queue (MOA2): MP4 / GIF / PNG sequence through ffmpeg, send to Draft
+  - [ ] Motion keeps time layers through the trash (today only undo restores them) and when a node is duplicated
 - [ ] Short context menus and floating bars (owner 2026-11-30; design done in Pencil `07c`, rules in
   `docs/design/menus-and-bars.md`)
   - [ ] Draft canvas menu: regroup `canvas/menu.rs` `ADD_SECTIONS` + `cards::ADD_ENTRIES` into one "Add ›"

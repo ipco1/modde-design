@@ -123,6 +123,20 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Play story preview, choose a choice | `story_start`, `story_choose` | [ ] |
 | Keyframes: set/remove key, easing, record | `key_set`, `key_remove` (+ `time`/`record` on transforms) | [x] |
 
+### Motion mode (spec MO1–MO26; core and MCP 2026-12-01, MOA1; the app's Motion screen is MOP1)
+| Action (UI) | Tool | Status |
+|:--|:--|:--|
+| Many Motion edits as one undo step | `motion_apply` (`Command::Motion`) | [~] app UI not built |
+| Animate a frame (frames browser, Ctrl+N); composition settings (output section, Ctrl+K); delete it | `composition_create`, `composition_update`, `composition_delete` | [~] app UI not built |
+| Quick animation: fade / slide / scale in and out, stagger | `animation_style_apply` | [~] app UI not built |
+| ◆ and edits at the playhead; drag keys; Delete; Ctrl+V; snap to frames | `keys_set`, `keys_move`, `keys_remove`, `keys_paste`, `keys_quantize` | [~] app UI not built |
+| Easing menu, F9, keyframe section | `keys_interpolation_set` | [~] app UI not built |
+| Drag a layer's bar or ends, `[` `]`; stagger; sequence | `layer_timing_update`, `layers_stagger`, `layers_sequence` | [~] app UI not built |
+| The timeline, frames browser; Ctrl+C on keys | `timeline_read`, `composition_list`, `keys_copy` (reads) | [x] |
+| The viewer at the playhead | `composition_frame_render` (read, MCP images) | [x] |
+| Play, pause, scrub, playhead | — | UI-only: viewing (`playhead_set` live comes with the app screen) |
+| — (agent help) | `motion_guide` (read) | UI-only for agents: the workflow text |
+
 ### Projects (DR1)
 | Action (UI) | Tool | Status |
 |:--|:--|:--|
@@ -274,7 +288,7 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Export ▸ Code… (HTML, CSS, Tailwind; Copy, Save folder…) | `design_export_code` (read; `save_to` writes the folder) | [x] (DA6) |
 
 ### Status (2026-11-22, after the DR1–DR6 run)
-147 tools then, 208 after the Design layout run (2026-11-26), 218 after Design v2 (2026-11-27) (`fc-mcp/tests/handler.rs` `ALL_TOOLS`, checked
+147 tools then, 208 after the Design layout run (2026-11-26), 218 after Design v2 (2026-11-27), 262 after Motion core (2026-12-01) (`fc-mcp/tests/handler.rs` `ALL_TOOLS`, checked
 against `tools/list`; `every_command_variant_has_a_tool` reads the `Command` schema). Every tool has an MCP test (`tests/core_tools.rs` covers the older board and item
 tools). Gaps: story preview tools, board export, pages outside a board (DR5.3.8), removing people (DR10).
 `image_origin_set` was removed: the credit is `item_update`'s `origin`.

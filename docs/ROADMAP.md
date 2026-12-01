@@ -88,7 +88,7 @@ Spec: `docs/motion-funciones.md` (MO1–MO28, local only; P0 cut in its Appendix
 
 | Id | Job | Targets | Status | Needs |
 |:--|:--|:--|:--|:--|
-| MOA1 | Animate DA1's sidebar and cards in: a composition on the frame, staggered fade and slide in, ease out, 2 s at 30 fps; look at three instants | ≤ 8 calls · `composition_frame_render` at 0, 1 and 2 s looked at · one undo step | not run | compositions, layer timing, keys, easing presets, frame render |
+| MOA1 | Animate DA1's sidebar and cards in: a composition on the frame, staggered fade and slide in, ease out, 2 s at 30 fps; look at three instants | ≤ 8 calls · 0 hand coordinates · `composition_frame_render` at 0, 1 and 2 s looked at · 2 s frame = the design · one undo step | **passed** 2026-12-01 (`bc1cf15`, branch `feat/motion-core`): 4 calls, 0 `x`/`y` sent, cards 0.1 s apart, 2 s frame 0 pixels off `design_render`, undo one step; `scripts/scenarios/motion_customers.py` | app side is MOP1 |
 | MOA2 | Export it: MP4 and GIF of the composition, and send it to Draft as a playing card | ≤ 3 calls · files play · the Draft card loops | not run | output settings, render queue (ffmpeg), send to Draft |
 | MOA3 | Edit someone else's animation by name: slow the cards down, change the easing, add a hold at the end | ≤ 5 calls · `timeline_read` before and after | not run | `timeline_read`, `keys_move`, `keys_interpolation_set` |
 

@@ -224,6 +224,36 @@ the board uses), so a text without a width hugs its words and one with a width (
 Renders use resvg with the installed fonts plus the bundled ones; a family that isn't installed renders and
 measures as Inter, and `design_check` says so (`missing_font`).
 
+## Motion: animating a Design frame
+
+A Design frame becomes a **composition** (duration, fps, background, repeat); its animated nodes are time layers
+(offset, in and out points) with property tracks of keys. Key values are **relative to the design**: `x`, `y`,
+`width`, `height`, `radius` and `rotation` are added (0 = as designed), `scale` and `opacity` multiply (1 = as
+designed), `fill` is a colour; so the agent never sends a coordinate and the end of an entrance is the design. Times
+are composition milliseconds. The workflow (`motion_guide` has the full text):
+
+1. `motion_apply`: `composition_create` on the frame, then `animate` (`animation_style_apply`) nodes with
+   `fade_in`, `slide_in`, `scale_in` and their exits, `stagger_ms` for a cascade, or `keys_set` by hand. Nodes are
+   ids, layer paths (`"Summary/*"` names every card of a strip, in layer order) or `"@key"`. One call is one undo
+   step and all or nothing.
+2. `composition_frame_render` with `time_ms: [0, 1000, 2000]`: one PNG (MCP image block) per instant of the frame's
+   box, and `is_static_design` per frame. `timeline_read` gives layers, start and end, keys and easings.
+
+| Tool | What the user does in the app |
+|:--|:--|
+| `motion_apply` | Many Motion edits as one undo step (any of the operations below) |
+| `composition_create`, `composition_update`, `composition_delete` | "Animate" a frame, the output section and Ctrl+K, delete a composition |
+| `animation_style_apply` | The quick animation menu: fade, slide, scale in and out, with a stagger |
+| `keys_set`, `keys_move`, `keys_remove`, `keys_paste`, `keys_quantize` | The ◆ button and edits at the playhead, dragging keys, Delete, Ctrl+V, snap to frames |
+| `keys_interpolation_set` | The easing menu, F9: a preset, a CSS curve, or one side (linear, hold, bezier) |
+| `layer_timing_update`, `layers_stagger`, `layers_sequence` | Dragging a layer's bar and ends, staggering and sequencing layers |
+| `timeline_read`, `composition_list`, `keys_copy` | The timeline and the frames browser; Ctrl+C on keys (read) |
+| `composition_frame_render` | The viewer at the playhead: PNGs of instants (read) |
+| `motion_guide` | (agents) the workflow text |
+
+Each operation tool takes `board` plus the operation's fields and sends a `motion_apply` with that one operation.
+Output (MP4, GIF) and the render queue are not built yet (MOA2).
+
 ### Components and the design system
 
 - **Components:** a `{"type": "component", …}` node (or `component_create` on a frame) is a main;

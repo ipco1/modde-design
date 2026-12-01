@@ -2,6 +2,32 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-01 · Motion core and MCP: MOA1 passes (branch `feat/motion-core`)
+- Goal: scenario MOA1 (`docs/scenarios/MOA1-animate-a-screen.md`): an agent animates DA1's *Customers* screen over
+  MCP only. **Passed** on `bc1cf15`: 4 calls for the turn, 0 coordinates sent, the 2 s frame 0 pixels off
+  `design_render`, one undo step. Script `scripts/scenarios/motion_customers.py`; renders in `target/scenarios/MOA1/`.
+- fc-core: `motion.rs` became `motion/` (Draft's item keys stay in `mod.rs`, unchanged). New: `composition.rs`
+  (a composition per top-level Design frame: duration, fps, background, repeat; time layers with offset, in and
+  out; property tracks of x, y, scale, rotation, opacity, width, height, radius, fill; keys in layer time, values
+  relative to the design), `easing.rs` (After Effects' per-side model: linear, hold, bezier handle; CSS presets plus
+  `ease_out_back`; custom curves), `evaluate.rs` (`pose_at`, `apply_pose`, `frame_at`: pure, a node's move, turn,
+  scale and fade carry its content), `styles.rs` (fade, slide, scale in and out), `apply.rs` + `apply/` (the
+  `Command::Motion` batch, all or nothing, 13 operations), `target.rs` (compositions and nodes by id, path with `*`
+  or `@key`), `read.rs` (`timeline_read`, `composition_list`, `keys_copy`). `Timeline::compositions` is a new field
+  with `serde(default)`: old files load, boards without Motion save as before, so no file version bump. Deleting a
+  node drops its layer, deleting the frame its composition (undo restores both; the trash doesn't yet, ponytail).
+  `query::BoardView::compositions` (live reads). `export::svg::export_framed` draws a fixed box with a background.
+- fc-mcp: `tools/motion.rs`: `motion_apply`, one tool per operation (`composition_create`, `composition_update`,
+  `composition_delete`, `animation_style_apply`, `keys_set`, `keys_move`, `keys_remove`, `keys_paste`,
+  `keys_interpolation_set`, `keys_quantize`, `layer_timing_update`, `layers_stagger`, `layers_sequence`), reads
+  `timeline_read`, `composition_list`, `keys_copy`, `composition_frame_render` (several MCP images in one answer:
+  `tool_result` takes `_mcp_images`), `motion_guide`; Motion in the server instructions; README section. 262 tools.
+- Tests: 20 core tests (`motion/tests.rs`), 5 MCP tests (`tests/motion_tools.rs`), `ALL_TOOLS` updated.
+- Docs: ROADMAP MOA1 row, mcp-parity inventory (Motion rows `[~]`: no app UI yet), `docs/last-feats.md` Motion rows.
+- Verified: `cargo build`, `cargo clippy --workspace --all-targets` (no warnings) and `cargo test --workspace` (all pass), MOA1 end to end with a fresh `fc-mcp`,
+  the 0, 1, 2 s renders plus 250 and 550 ms looked at. Not verified: no app change beyond keeping it compiling; the
+  app has no Motion screen (MOP1), no person has used Motion.
+
 ## 2026-11-30 · Menus and floating bars rebuilt after Figma and FigJam
 - Owner: "the one you made is wrong, it must look like Figma", with every button, state and working screen. He left
   the Figma desktop app open as the reference.
