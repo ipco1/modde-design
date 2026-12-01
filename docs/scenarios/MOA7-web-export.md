@@ -99,6 +99,7 @@ Nodes 1 and 42 are the screen and its main area, by the ids DA1's build answered
 
 | Date | Commit | Result | Numbers | Notes |
 |:--|:--|:--|:--|:--|
+| 2026-12-01 | `f4a499b` (branch `feat/motion-moa7`) | passed | turn 3 calls; render 15.0 s; WebM and Lottie as on `acac51b` (same files, same sizes); lottie-web 0.16 %, 0.13 %, 0.13 % off at frames 12, 30, 59; 10.0 ms per update, 67 frames shown in 3 s, one loop; WebM frame 30 0.001 % off; no page errors | the play target as it is now; MOA1 (7/7) and MOA2 (5/5, render 30.5 s) pass on the same commit |
 | 2026-12-01 | `acac51b` (branch `feat/motion-moa7`) | passed (old play target, ≥ 15 fps shown) | turn 3 calls; render 15.6 s for both (dev build); WebM VP9 `alpha_mode` 1, 1440 × 1024, 60 frames, 2.0 s, 160 KB, frame 30 24.4 % clear, alpha 0 % off, colour 0.001 % off over magenta; Lottie 1.15 MB, 5.7.0, 30 fps, 0–60, 226 top layers, 115 assets (pictures and precompositions), no schema problem; lottie-web at frames 12, 30, 59: 0.16 %, 0.13 %, 0.13 % of pixels off, 99.998 % of clear pixels clear; 11.6 ms per frame, 60 frames drawn in 3 s, one loop; WebM in `<video>`: plays, frame 30 at 1.0167 s, 0.001 % off, 40 clear points alpha 0 and 40 opaque points 255; no page errors | notes: WebM `safari_transparency`; Lottie `text_as_picture` (104), `icon_as_picture` (13). MOA1 and MOA2 scripts pass on the same commit. Files in `target/scenarios/MOA7/` |
 
 ## Friction log
