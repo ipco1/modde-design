@@ -36,7 +36,8 @@ pub struct TimelineRead {
     pub include_keys: Option<bool>,
 }
 
-/// Lists a board's compositions: frame, name, duration, fps, layer and key counts (Motion: the frames browser).
+/// Lists a board's compositions: frame, name, duration, fps, layer and key counts, and the output section's
+/// format and resolution with what that format can't carry (Motion: the frames browser and the Output section).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CompositionList {
     pub board: BoardId,
@@ -92,6 +93,21 @@ pub struct CompositionView {
     /// name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub instances: Vec<InstancePlayView>,
+    /// The output section (only in `composition_list`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<OutputView>,
+}
+
+/// How the composition exports by default, and what that format won't carry (spec MO22.4.1), as the Output
+/// section lists it before an export.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct OutputView {
+    pub format: super::output::ExportFormat,
+    pub scale: f32,
+    /// Whether that format keeps transparency.
+    pub has_alpha: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<super::output::CompatibilityNote>,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -194,7 +210,21 @@ pub fn timeline(doc: &Document, read: &TimelineRead) -> Result<TimelineView, Str
 /// Every composition on the board, without layers.
 pub fn list(doc: &Document) -> TimelineView {
     TimelineView {
-        compositions: doc.timeline.compositions.iter().map(|composition| summary(doc, composition)).collect(),
+        compositions: doc
+            .timeline
+            .compositions
+            .iter()
+            .map(|composition| {
+                let format = composition.output.format;
+                let output = OutputView {
+                    format,
+                    scale: composition.output.scale,
+                    has_alpha: format.has_alpha(),
+                    notes: super::output::compatibility(doc, composition, format),
+                };
+                CompositionView { output: Some(output), ..summary(doc, composition) }
+            })
+            .collect(),
     }
 }
 
@@ -243,6 +273,7 @@ fn summary(doc: &Document, composition: &Composition) -> CompositionView {
         is_cut: false,
         instance_count: if is_main { super::instances::instance_count(doc, composition.frame) } else { 0 },
         instances: Vec::new(),
+        output: None,
     }
 }
 

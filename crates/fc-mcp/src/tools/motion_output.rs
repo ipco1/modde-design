@@ -1,8 +1,8 @@
-//! Motion's output tools: render a composition to MP4, GIF or a PNG sequence (`composition_export`, Export in the
-//! output section), render what is in a board's render queue (`render_queue_render`, the queue tab's Render), and
-//! put a frame's playing preview on its Draft board (`frame_send_to_draft`, right-click a frame or a composition →
-//! Send to Draft). Adding to and removing from the queue are `motion_apply` operations (`render_queue_add`,
-//! `render_queue_remove`, in `motion.rs`).
+//! Motion's output tools: render a composition to MP4, GIF, WebM, Lottie or a PNG sequence (`composition_export`,
+//! Export in the output section), render what is in a board's render queue (`render_queue_render`, the queue tab's
+//! Render), and put a frame's playing preview on its Draft board (`frame_send_to_draft`, right-click a frame or a
+//! composition → Send to Draft). Adding to and removing from the queue are `motion_apply` operations
+//! (`render_queue_add`, `render_queue_remove`, in `motion.rs`).
 //!
 //! Renders run in this process with `fc_render::video` (the same code the app's render queue runs), live or offline,
 //! on the board as it is when the call starts; they write files and change nothing on the board.
@@ -12,7 +12,7 @@ use crate::Server;
 use fc_core::command::{Command, ItemCreate};
 use fc_core::design_tree::NodeRef;
 use fc_core::kinds::{FramePreview, frame_preview};
-use fc_core::motion::output::{self, ExportFormat};
+use fc_core::motion::output::{self, CompatibilityNote, ExportFormat};
 use fc_core::motion::target;
 use fc_core::{BoardId, BoardKind, Document, Id, ItemKind};
 use fc_render::video::{self, Flow, Job, Written};
@@ -29,7 +29,7 @@ pub(super) fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "composition_export",
-            desc: Desc::Schema("Renders a composition to MP4, GIF or PNG files."),
+            desc: Desc::Schema("Renders a composition to MP4, GIF, WebM (transparent), Lottie or PNG files."),
             schema: || schemars::schema_for!(CompositionExport),
             run: composition_export,
         },
@@ -53,15 +53,19 @@ pub(super) fn tools() -> Vec<Tool> {
 /// Renders a composition to files you can play (Motion: Export in the output section at the top of the properties
 /// panel). Each format is one file (a PNG sequence is a folder of frames) named after the composition, in the
 /// project's `renders/` folder unless `save_to` names another. All formats are drawn from the same frames, at the
-/// composition's fps; a GIF plays at 30 fps at most. Returns each file with its size and frame count. Nothing on
-/// the board changes.
+/// composition's fps; a GIF plays at 30 fps at most. For the web: `webm` (VP9 with an alpha channel) and `lottie`
+/// (JSON for lottie-web and other players) keep transparency where the composition has no background and the
+/// frame no fill (set the frame's fill to `none` for a see-through animation); MP4 and GIF show white there.
+/// Returns each file with its size, frame count, whether it keeps transparency and its compatibility notes (what
+/// the format can't carry, such as texts drawn as pictures inside a Lottie file). Nothing on the board changes.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CompositionExport {
     pub board: BoardId,
     /// The composition (its frame). Default: the board's only one.
     #[serde(default)]
     pub composition: Option<NodeRef>,
-    /// `mp4`, `gif`, `png_sequence`, one or several. Default: the composition's format (MP4 unless changed).
+    /// `mp4`, `gif`, `png_sequence`, `webm`, `lottie`, one or several. Default: the composition's format (MP4
+    /// unless changed).
     #[serde(default)]
     pub formats: Option<Vec<ExportFormat>>,
     /// × the frame's size, 0.25–4. Default: the composition's (1).
@@ -90,6 +94,11 @@ struct ExportedFile {
     height: u32,
     /// Bytes on disk (for a PNG sequence, of its folder's frames).
     bytes: u64,
+    /// Whether the file keeps transparency (PNG, WebM, Lottie).
+    has_alpha: bool,
+    /// What the format couldn't carry as Motion shows it; empty when nothing.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    notes: Vec<CompatibilityNote>,
 }
 
 fn composition_export(server: &mut Server, args: Value) -> Result<Value, String> {
@@ -145,6 +154,8 @@ fn exported_file(written: &Written) -> ExportedFile {
         width: written.width,
         height: written.height,
         bytes: size_on_disk(&written.path),
+        has_alpha: written.format.has_alpha(),
+        notes: written.notes.clone(),
     }
 }
 

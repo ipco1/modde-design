@@ -19,7 +19,7 @@ pub const MAX_QUEUE_ITEMS: usize = 100;
 /// The folder renders go to, inside the project folder.
 pub const RENDERS_DIR: &str = "renders";
 
-/// A file format a composition renders to (spec MO22.4, P0).
+/// A file format a composition renders to (spec MO22.4: the P0 formats, and WebM and Lottie for the web).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ExportFormat {
@@ -30,10 +30,18 @@ pub enum ExportFormat {
     Gif,
     /// One PNG per frame in a folder, with transparency (for another tool).
     PngSequence,
+    /// VP9 video in WebM with an alpha channel: plays in Chrome, Edge and Firefox with what is under it showing
+    /// where the composition is transparent (web pages).
+    #[serde(rename = "webm")]
+    WebM,
+    /// A Lottie animation (JSON) for web and app players such as lottie-web: shapes stay vectors, texts, icons and
+    /// images become pictures inside the file, every frame's motion is baked as keys (`export::lottie`).
+    Lottie,
 }
 
 impl ExportFormat {
-    pub const ALL: [ExportFormat; 3] = [ExportFormat::Mp4, ExportFormat::Gif, ExportFormat::PngSequence];
+    pub const ALL: [ExportFormat; 5] =
+        [ExportFormat::Mp4, ExportFormat::Gif, ExportFormat::PngSequence, ExportFormat::WebM, ExportFormat::Lottie];
 
     /// How the output section and the render queue name it.
     pub fn label(self) -> &'static str {
@@ -41,6 +49,19 @@ impl ExportFormat {
             ExportFormat::Mp4 => "MP4 (H.264)",
             ExportFormat::Gif => "GIF",
             ExportFormat::PngSequence => "PNG sequence",
+            ExportFormat::WebM => "WebM (VP9, alpha)",
+            ExportFormat::Lottie => "Lottie (JSON)",
+        }
+    }
+
+    /// The short name of the summary line ("WebM · 1440 × 1024 · 30 fps").
+    pub fn short_label(self) -> &'static str {
+        match self {
+            ExportFormat::Mp4 => "MP4",
+            ExportFormat::Gif => "GIF",
+            ExportFormat::PngSequence => "PNG",
+            ExportFormat::WebM => "WebM",
+            ExportFormat::Lottie => "Lottie",
         }
     }
 
@@ -50,6 +71,17 @@ impl ExportFormat {
             ExportFormat::Mp4 => "mp4",
             ExportFormat::Gif => "gif",
             ExportFormat::PngSequence => "png",
+            ExportFormat::WebM => "webm",
+            ExportFormat::Lottie => "json",
+        }
+    }
+
+    /// Whether the file keeps transparency: where the composition has no background and nothing is drawn, what
+    /// is under the file shows (MO22.6). The others paint white there.
+    pub fn has_alpha(self) -> bool {
+        match self {
+            ExportFormat::PngSequence | ExportFormat::WebM | ExportFormat::Lottie => true,
+            ExportFormat::Mp4 | ExportFormat::Gif => false,
         }
     }
 }
@@ -100,6 +132,96 @@ pub fn check_scale(scale: f32) -> Result<f32, String> {
     Ok(scale)
 }
 
+/// Most layer ids a compatibility note lists (its `count` says how many there are).
+pub const MAX_NOTE_ITEMS: usize = 20;
+
+/// Something a format can't carry as Design and Motion show it, said before an export (the output section) and
+/// with its result (spec MO22.4.1).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CompatibilityNote {
+    pub topic: NoteTopic,
+    /// What happens, in a sentence for the user.
+    pub note: String,
+    /// How many layers it is about (0: the whole file).
+    #[serde(default)]
+    pub count: usize,
+    /// The first of those layers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<Id>,
+}
+
+/// What a [`CompatibilityNote`] is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NoteTopic {
+    /// The format has no transparency: where nothing is drawn shows white.
+    NoTransparency,
+    /// Safari doesn't play a WebM's transparency.
+    SafariTransparency,
+    /// Texts are pictures inside a Lottie file.
+    TextAsPicture,
+    /// Icons are pictures inside a Lottie file.
+    IconAsPicture,
+    /// Images are pictures; a GIF keeps its first frame.
+    ImageAsPicture,
+    /// Gradients, image fills, effects and inside or outside strokes are drawn as pictures.
+    PaintAsPicture,
+    /// Fill or corner keys on a layer drawn as a picture don't play.
+    KeysOnPicture,
+    /// Layers the format can't draw at all (video, cards with no picture).
+    LeftOut,
+    /// A composition that plays once: Lottie files don't say how many times to play.
+    PlaysOnce,
+}
+
+impl CompatibilityNote {
+    /// A note about `items` (the first [`MAX_NOTE_ITEMS`] are listed).
+    pub fn about(topic: NoteTopic, note: String, items: &[Id]) -> Self {
+        let listed = items.iter().take(MAX_NOTE_ITEMS).copied().collect();
+        CompatibilityNote { topic, note, count: items.len(), items: listed }
+    }
+
+    /// A note about the whole file.
+    pub fn whole(topic: NoteTopic, note: &str) -> Self {
+        CompatibilityNote { topic, note: note.to_owned(), count: 0, items: Vec::new() }
+    }
+}
+
+/// What a render of `composition` in `format` won't carry, in the order the output section lists it. Empty when
+/// the file shows what Motion shows.
+pub fn compatibility(
+    doc: &crate::model::Document,
+    composition: &Composition,
+    format: ExportFormat,
+) -> Vec<CompatibilityNote> {
+    let mut notes = Vec::new();
+    if !format.has_alpha() && composition.background.is_none() && has_transparency(doc, composition) {
+        let note = format!(
+            "{} has no transparency: where the composition is transparent the file shows white. WebM, Lottie and \
+             PNG keep it.",
+            format.short_label()
+        );
+        notes.push(CompatibilityNote::whole(NoteTopic::NoTransparency, &note));
+    }
+    match format {
+        ExportFormat::WebM if composition.background.is_none() && has_transparency(doc, composition) => {
+            notes.push(CompatibilityNote::whole(
+                NoteTopic::SafariTransparency,
+                "Safari doesn't show a WebM's transparency; Chrome, Edge and Firefox do. For Safari, use Lottie.",
+            ));
+        }
+        ExportFormat::Lottie => notes.extend(crate::export::lottie::check(doc, composition)),
+        ExportFormat::Mp4 | ExportFormat::Gif | ExportFormat::PngSequence | ExportFormat::WebM => {}
+    }
+    notes
+}
+
+/// Whether a render can have see-through parts: the frame's own fill isn't opaque. Content on top could still
+/// cover everything; this only says the background can show.
+fn has_transparency(doc: &crate::model::Document, composition: &Composition) -> bool {
+    doc.item(composition.frame).is_none_or(|frame| frame.style.fill.0[3] < 255)
+}
+
 /// The file a render of `composition` in `format` writes, inside [`RENDERS_DIR`]: the composition's name with
 /// anything that isn't a letter, a digit, a dash or an underscore turned into `-` (a PNG sequence is a folder of
 /// that name).
@@ -114,18 +236,22 @@ pub fn file_name(composition: &Composition, format: ExportFormat) -> String {
     let stem = if stem.is_empty() { "composition" } else { stem };
     match format {
         ExportFormat::PngSequence => format!("{stem}-png"),
-        ExportFormat::Mp4 | ExportFormat::Gif => format!("{stem}.{}", format.extension()),
+        ExportFormat::Mp4 | ExportFormat::Gif | ExportFormat::WebM | ExportFormat::Lottie => {
+            format!("{stem}.{}", format.extension())
+        }
     }
 }
 
-/// The size in pixels of a render of a `width` × `height` frame at `scale`: at least 1, and even for MP4 (H.264's
-/// 4:2:0 needs even sides).
+/// The size in pixels of a render of a `width` × `height` frame at `scale`: at least 1, and even for MP4 and
+/// WebM (their 4:2:0 colour needs even sides). A Lottie file is vector: its size is the frame's, whatever the
+/// scale (the scale only sets how sharp its pictures are).
 pub fn pixel_size(width: f32, height: f32, scale: f32, format: ExportFormat) -> (u32, u32) {
+    let scale = if format == ExportFormat::Lottie { 1.0 } else { scale };
     let side = |length: f32| {
         let pixels = (length * scale).round().max(1.0) as u32;
         match format {
-            ExportFormat::Mp4 => (pixels + 1) & !1,
-            ExportFormat::Gif | ExportFormat::PngSequence => pixels,
+            ExportFormat::Mp4 | ExportFormat::WebM => (pixels + 1) & !1,
+            ExportFormat::Gif | ExportFormat::PngSequence | ExportFormat::Lottie => pixels,
         }
     };
     (side(width), side(height))
@@ -144,6 +270,8 @@ mod tests {
         assert!(!name.contains('/') && !name.contains(".."), "{name}");
         composition.name = "///".into();
         assert_eq!(file_name(&composition, ExportFormat::PngSequence), "composition-png");
+        assert_eq!(file_name(&composition, ExportFormat::Lottie), "composition.json");
+        assert_eq!(file_name(&composition, ExportFormat::WebM), "composition.webm");
     }
 
     #[test]
@@ -151,6 +279,8 @@ mod tests {
         assert_eq!(pixel_size(1081.0, 1351.0, 1.0, ExportFormat::Mp4), (1082, 1352));
         assert_eq!(pixel_size(1081.0, 1351.0, 1.0, ExportFormat::Gif), (1081, 1351));
         assert_eq!(pixel_size(0.1, 0.1, 0.25, ExportFormat::PngSequence), (1, 1));
+        assert_eq!(pixel_size(1081.0, 1351.0, 1.0, ExportFormat::WebM), (1082, 1352));
+        assert_eq!(pixel_size(1081.0, 1351.0, 2.0, ExportFormat::Lottie), (1081, 1351), "vector: the frame's size");
     }
 
     #[test]

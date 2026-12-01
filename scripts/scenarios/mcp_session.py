@@ -24,7 +24,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 # Worktrees build into one shared folder (AGENTS.md), so follow `CARGO_TARGET_DIR` when it is set.
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", REPO / "target"))
-SERVER = TARGET / "debug" / "fc-mcp"
+# `FC_MCP` names a copy of the binary: another worktree building into the shared folder can replace
+# `debug/fc-mcp` between your build and your run.
+SERVER = Path(os.environ.get("FC_MCP", TARGET / "debug" / "fc-mcp"))
 
 
 class ToolError(Exception):

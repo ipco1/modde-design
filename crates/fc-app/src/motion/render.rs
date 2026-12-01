@@ -14,7 +14,7 @@ use crate::widgets::{self, ButtonKind, ButtonSize, MenuRowKind};
 use eframe::egui::{self, Align2, Rect, Sense, Ui, Vec2, pos2, vec2};
 use fc_core::motion::MotionOp;
 use fc_core::motion::apply::RenderQueueRemove;
-use fc_core::motion::output::{self, RenderItem};
+use fc_core::motion::output::{self, CompatibilityNote, RenderItem};
 use fc_render::video::{self, Flow, Job, Written};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -34,7 +34,8 @@ pub const SHOW_FILE: &str = "motion-show-render";
 pub enum ItemStatus {
     Queued,
     Rendering { done: u32, total: u32 },
-    Done { path: String, render_ms: u128 },
+    /// `notes`: what the file's format couldn't carry (MO22.4.1), shown on the row.
+    Done { path: String, render_ms: u128, notes: Vec<CompatibilityNote> },
     Failed(String),
     Stopped,
 }
@@ -194,7 +195,8 @@ pub fn poll(app: &mut FrankApp, ctx: &egui::Context) {
             let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
             app.motion_ui.queue.last_written = Some(path.clone());
             crate::toast::push(ctx, crate::toast::Toast::success(format!("Rendered {name}")).with_action("Show file", SHOW_FILE));
-            ItemStatus::Done { path: path.display().to_string(), render_ms }
+            let notes = written.iter().flat_map(|file| file.notes.iter().cloned()).collect();
+            ItemStatus::Done { path: path.display().to_string(), render_ms, notes }
         }
         Err(error) if error == "stopped" => ItemStatus::Stopped,
         Err(error) => {
@@ -297,6 +299,13 @@ fn queue_row(app: &FrankApp, ui: &mut Ui, index: usize, item: &RenderItem) -> bo
         let filled = Rect::from_min_size(bar.min, vec2(bar.width() * done as f32 / total as f32, bar.height()));
         painter.rect_filled(filled, 1.0, theme::accent());
     }
+    let response = match &status {
+        ItemStatus::Done { notes, .. } if !notes.is_empty() => {
+            let text: Vec<&str> = notes.iter().map(|note| note.note.as_str()).collect();
+            response.on_hover_text(text.join("\n"))
+        }
+        _ => response,
+    };
     let mut is_removed = false;
     response.context_menu(|ui| {
         ui.spacing_mut().item_spacing = Vec2::ZERO;
@@ -316,9 +325,19 @@ fn status_label(status: &ItemStatus) -> (String, egui::Color32) {
             (format!("Rendering · {} %", done * 100 / total), theme::accent_text())
         }
         ItemStatus::Rendering { .. } => ("Rendering".into(), theme::accent_text()),
-        ItemStatus::Done { render_ms, .. } => (format!("Done · {:.1} s", *render_ms as f32 / 1_000.0), theme::text_color_green()),
+        ItemStatus::Done { render_ms, notes, .. } => (done_label(*render_ms, notes.len()), theme::text_color_green()),
         ItemStatus::Failed(reason) => (format!("Failed: {reason}"), theme::danger()),
         ItemStatus::Stopped => ("Stopped".into(), theme::text_secondary()),
+    }
+}
+
+/// "Done · 1.2 s", with the count of compatibility notes when there are some (hover the row to read them).
+fn done_label(render_ms: u128, note_count: usize) -> String {
+    let seconds = render_ms as f32 / 1_000.0;
+    match note_count {
+        0 => format!("Done · {seconds:.1} s"),
+        1 => format!("Done · {seconds:.1} s · 1 note"),
+        count => format!("Done · {seconds:.1} s · {count} notes"),
     }
 }
 

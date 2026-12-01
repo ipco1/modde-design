@@ -117,6 +117,8 @@ pub struct MotionState {
     pub frame_render_ms: f32,
     pub lightbox: lightbox::LightboxState,
     pub custom_easing: Option<edit::CustomEasing>,
+    /// The output section's compatibility notes (MO22.4.1).
+    pub output_notes: properties::NotesCache,
 }
 
 /// Whether Motion is on: the open board is the design space Motion was opened on.

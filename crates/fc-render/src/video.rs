@@ -1,15 +1,20 @@
-//! A composition rendered to files (spec MO22, MO23.5): MP4 (H.264), GIF and PNG sequence, from the same frames the
-//! viewer draws (`fc_core::motion::pose_cache`) through the SVG export and [`crate::raster`].
+//! A composition rendered to files (spec MO22, MO23.5): MP4 (H.264), GIF, WebM (VP9 with an alpha channel) and
+//! PNG sequence, from the same frames the viewer draws (`fc_core::motion::pose_cache`) through the SVG export and
+//! [`crate::raster`]; and Lottie, which [`crate::lottie`] writes from the same poses.
 //!
 //! [`render`] draws every frame once and hands it to each output: one `ffmpeg` process per video format (the copy
 //! the release bundles, `fc_core::bundled::program`), fed raw RGBA on its stdin, and PNG files for a sequence. It
 //! works on a copy of the board taken when the render starts, so the user keeps editing meanwhile (MO23.5), and it
 //! blocks: callers run it on a worker thread. `on_frame` reports progress and may stop the render; a stopped or
 //! failed render deletes what it had written.
+//!
+//! **Transparency (MO22.6).** Where the composition has no background and nothing is drawn, PNG, WebM and Lottie
+//! stay transparent; MP4 and GIF show white there. Each written file carries the compatibility notes of its format
+//! (`fc_core::motion::output::compatibility`, MO22.4.1).
 
 use crate::raster;
 use fc_core::motion::composition::{Composition, Repeat};
-use fc_core::motion::output::{self, ExportFormat};
+use fc_core::motion::output::{self, CompatibilityNote, ExportFormat};
 use fc_core::motion::pose_cache::PosedBoard;
 use fc_core::{Document, Id, Rgba};
 use resvg::tiny_skia;
@@ -27,6 +32,9 @@ pub const MAX_FRAMES: u32 = 36_000;
 pub const GIF_MAX_FPS: f32 = 30.0;
 /// What shows under a video where the composition is transparent and has no background (MP4 and GIF have no alpha).
 const VIDEO_BACKDROP: Rgba = Rgba::rgb(255, 255, 255);
+/// WebM quality: VP9's constant quality (0 best, 63 worst). 30 keeps flat UI colours clean at a few hundred KB for
+/// a two-second screen.
+const WEBM_QUALITY: &str = "30";
 
 /// What to render.
 #[derive(Clone, Debug)]
@@ -53,6 +61,8 @@ pub struct Written {
     pub frames: u32,
     pub width: u32,
     pub height: u32,
+    /// What the format couldn't carry (MO22.4.1).
+    pub notes: Vec<CompatibilityNote>,
 }
 
 /// Whether the render goes on after a frame (`on_frame` decides).
@@ -97,8 +107,16 @@ pub fn render(job: &Job, mut on_frame: impl FnMut(u32, u32) -> Flow) -> Result<V
     std::fs::create_dir_all(&job.folder).map_err(|error| format!("can't create {}: {error}", job.folder.display()))?;
     let area = frame.transform.aabb();
     let size = area.max - area.min;
+    let wants_lottie = job.formats.contains(&ExportFormat::Lottie);
+    let lottie = if wants_lottie { Some(write_lottie(job, &composition, size)?) } else { None };
+    let drawn_formats: Vec<ExportFormat> =
+        job.formats.iter().copied().filter(|format| *format != ExportFormat::Lottie).collect();
+    if drawn_formats.is_empty() {
+        on_frame(1, 1);
+        return Ok(lottie.into_iter().collect());
+    }
     let mut outputs = Vec::new();
-    for format in &job.formats {
+    for format in &drawn_formats {
         match Output::start(*format, &composition, size, scale, &job.folder) {
             Ok(started) => outputs.push(started),
             Err(error) => {
@@ -108,7 +126,7 @@ pub fn render(job: &Job, mut on_frame: impl FnMut(u32, u32) -> Flow) -> Result<V
         }
     }
     let result = draw_frames(job, &composition, &times, &mut outputs, &mut on_frame);
-    match result {
+    let finished: Result<Vec<Written>, String> = match result {
         Ok(Flow::Continue) => outputs.into_iter().map(Output::finish).collect(),
         Ok(Flow::Stop) => {
             outputs.into_iter().for_each(Output::discard);
@@ -118,7 +136,39 @@ pub fn render(job: &Job, mut on_frame: impl FnMut(u32, u32) -> Flow) -> Result<V
             outputs.into_iter().for_each(Output::discard);
             Err(error)
         }
+    };
+    let mut written = match finished {
+        Ok(written) => written,
+        Err(error) => {
+            if let Some(lottie) = &lottie {
+                // A file this render wrote; a failed render leaves nothing behind.
+                let _ = std::fs::remove_file(&lottie.path);
+            }
+            return Err(error);
+        }
+    };
+    for file in &mut written {
+        file.notes = output::compatibility(&job.doc, &composition, file.format);
     }
+    // In the order the formats were asked for.
+    written.extend(lottie);
+    written.sort_by_key(|file| job.formats.iter().position(|format| *format == file.format));
+    Ok(written)
+}
+
+/// Writes the Lottie file of `job` (its pictures are drawn here, before any frame).
+fn write_lottie(job: &Job, composition: &Composition, size: fc_core::V2) -> Result<Written, String> {
+    let path = job.folder.join(output::file_name(composition, ExportFormat::Lottie));
+    let export = crate::lottie::write(&job.doc, job.composition, job.scale, &job.assets, &path)?;
+    let (width, height) = output::pixel_size(size.x, size.y, job.scale, ExportFormat::Lottie);
+    let mut notes = output::compatibility(&job.doc, composition, ExportFormat::Lottie);
+    // The export knows of pictures that couldn't be drawn; the check before it can't.
+    for note in export.notes {
+        if !notes.contains(&note) {
+            notes.push(note);
+        }
+    }
+    Ok(Written { format: ExportFormat::Lottie, path, frames: export.frame_count, width, height, notes })
 }
 
 fn draw_frames(
@@ -183,7 +233,7 @@ impl Output {
     ) -> Result<Output, String> {
         let (width, height) = output::pixel_size(size.x, size.y, scale, format);
         let path = folder.join(output::file_name(composition, format));
-        let written = Written { format, path, frames: 0, width, height };
+        let written = Written { format, path, frames: 0, width, height, notes: Vec::new() };
         let backdrop = composition.background.unwrap_or(VIDEO_BACKDROP);
         let sink = match format {
             ExportFormat::PngSequence => {
@@ -195,7 +245,10 @@ impl Output {
                     .map_err(|error| format!("can't create {}: {error}", written.path.display()))?;
                 Sink::Pngs
             }
-            ExportFormat::Mp4 | ExportFormat::Gif => start_ffmpeg(format, composition, &written)?,
+            ExportFormat::Mp4 | ExportFormat::Gif | ExportFormat::WebM => start_ffmpeg(format, composition, &written)?,
+            ExportFormat::Lottie => {
+                return Err("a Lottie file is written by fc_render::lottie, not frame by frame".into());
+            }
         };
         Ok(Output { written, sink, backdrop })
     }
@@ -209,7 +262,8 @@ impl Output {
             }
             Sink::Ffmpeg { stdin, .. } => {
                 let Some(stdin) = stdin.as_mut() else { return Err("ffmpeg stopped".into()) };
-                let frame = flatten(pixmap, self.backdrop);
+                let has_alpha = self.written.format.has_alpha();
+                let frame = if has_alpha { straight(pixmap) } else { flatten(pixmap, self.backdrop) };
                 stdin.write_all(&frame).map_err(|error| format!("ffmpeg stopped taking frames: {error}"))
             }
         }
@@ -269,7 +323,13 @@ fn start_ffmpeg(format: ExportFormat, composition: &Composition, written: &Writt
             let repeat = if composition.repeat == Repeat::Once { "-1" } else { "0" };
             command.args(["-vf", &filter, "-loop", repeat]);
         }
-        ExportFormat::PngSequence => return Err("a PNG sequence needs no ffmpeg".into()),
+        ExportFormat::WebM => {
+            // yuva420p keeps the alpha channel (the WebM's `alpha_mode` tag); row-mt and cpu-used 4 keep a dev
+            // build's render near the MP4's time.
+            command.args(["-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "0", "-crf", WEBM_QUALITY]);
+            command.args(["-deadline", "good", "-cpu-used", "4", "-row-mt", "1"]);
+        }
+        ExportFormat::PngSequence | ExportFormat::Lottie => return Err(format!("{} needs no ffmpeg", format.label())),
     }
     command.arg(&written.path);
     command.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped());
@@ -285,6 +345,16 @@ fn start_ffmpeg(format: ExportFormat, composition: &Composition, written: &Writt
         said
     });
     Ok(Sink::Ffmpeg { child, stdin, errors })
+}
+
+/// The frame as straight (not premultiplied) RGBA, as ffmpeg reads `rgba`: for formats that keep transparency.
+fn straight(pixmap: &tiny_skia::Pixmap) -> Vec<u8> {
+    let mut frame = Vec::with_capacity(pixmap.data().len());
+    for pixel in pixmap.pixels() {
+        let color = pixel.demultiply();
+        frame.extend_from_slice(&[color.red(), color.green(), color.blue(), color.alpha()]);
+    }
+    frame
 }
 
 /// The frame as straight RGBA over `backdrop`, opaque: MP4 and GIF have no transparency.
@@ -318,6 +388,16 @@ mod tests {
         composition.repeat = Repeat::PingPong;
         let ping_pong = frame_times(&composition, 30.0);
         assert_eq!(ping_pong.len(), 30 + 1 + 28, "there and back without repeating either end");
+    }
+
+    #[test]
+    fn a_transparent_format_gets_straight_alpha_from_premultiplied_pixels() {
+        let mut pixmap = tiny_skia::Pixmap::new(2, 1).unwrap();
+        pixmap.pixels_mut()[1] = tiny_skia::PremultipliedColorU8::from_rgba(100, 0, 0, 128).unwrap();
+        let frame = straight(&pixmap);
+        assert_eq!(&frame[..4], &[0, 0, 0, 0], "nothing drawn stays transparent");
+        assert_eq!(frame[7], 128);
+        assert!((frame[4] as i32 - 199).abs() <= 1, "red un-premultiplied: {}", frame[4]);
     }
 
     #[test]
