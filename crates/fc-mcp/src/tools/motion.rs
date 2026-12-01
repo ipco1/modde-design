@@ -13,7 +13,7 @@ use fc_core::design_tree::NodeRef;
 use fc_core::motion::apply::{
     AnimationStyleApply, CompositionCreate, CompositionDelete, CompositionUpdate, KeysInterpolationSet, KeysMove,
     KeysPaste, KeysQuantize, KeysRemove, KeysScale, KeysSet, LayerTimingUpdate, LayersSequence, LayersStagger,
-    RenderQueueAdd, RenderQueueRemove,
+    MotionPathSet, RenderQueueAdd, RenderQueueRemove,
 };
 use fc_core::motion::read::{self, CompositionList, KeysCopy, TimelineRead, TimelineView};
 use fc_core::motion::{MotionApply, MotionCommand, MotionOp, evaluate, target};
@@ -61,6 +61,7 @@ pub(super) fn tools() -> Vec<Tool> {
         op_tool!("keys_paste", KeysPaste),
         op_tool!("keys_interpolation_set", KeysInterpolationSet),
         op_tool!("keys_quantize", KeysQuantize),
+        op_tool!("motion_path_set", MotionPathSet),
         op_tool!("layer_timing_update", LayerTimingUpdate),
         op_tool!("layers_stagger", LayersStagger),
         op_tool!("layers_sequence", LayersSequence),
@@ -359,9 +360,22 @@ node whose design key is `sidebar`. `timeline_read` and `design_read` give paths
 - Keys by hand: `{"op": "keys_set", "nodes": [...], "property": "rotation", "keys": [{"time_ms": 0, "value": -8,
   "easing": "ease_out"}, {"time_ms": 600, "value": 0}], "stagger_ms": 80}`. `easing` on a key shapes the segment
   to the next key.
-- Easing: `linear`, `ease`, `ease_in`, `ease_out`, `ease_in_out`, `ease_out_back` (overshoot), `hold`, or a CSS
-  curve `[x1, y1, x2, y2]`. `keys_interpolation_set` changes it later (`easing`, or one side with `ease_in` /
-  `ease_out`: `linear`, `hold`, `{"bezier": [x, y]}`).
+- Easing: `linear`, `ease`, `ease_in`, `ease_out`, `ease_in_out`, `ease_out_back` (overshoot), `hold`, a CSS
+  curve `[x1, y1, x2, y2]`, or a spring. `keys_interpolation_set` changes it later (`easing`, or one side with
+  `ease_in` / `ease_out`: `linear`, `hold`, `{"bezier": [x, y]}`, `{"spring": {"bounce": 0.5}}`).
+- Springs: `"spring"` (one small overshoot), `"spring_bouncy"` (bounces about twice) or
+  `{"spring": {"bounce": 0.4}}` (0 = no overshoot … 0.9). Figma Motion's time-based spring: the time to the next
+  key is the spring's length, and it has settled exactly on the next key's value when that key comes. Put it on
+  every property that should bounce (`x` and `y` for a move).
+
+## Motion paths (a curved move)
+`x` and `y` keys at the same instants make a path; it is straight until you bend it:
+`{"op": "motion_path_set", "nodes": ["@card"], "points": [{"time_ms": 0, "path_out": [0, -240]},
+{"time_ms": 900, "path_in": [-160, 0]}]}`. `path_out` is the handle the path leaves a point along, `path_in` the
+one it arrives along, `[dx, dy]` pixels from the point (y goes down), like a pen tool's handles; `null` makes a
+side straight. Only the shape changes: the easing still says how fast the node runs along it, so a spring bounces
+along the curve, past the end in the direction the path arrives. A handle a third of the way to the next point is
+straight. `timeline_read` shows each axis's part as `path_in` / `path_out` on the `x` and `y` keys.
 - Timing: `keys_move` (`by_ms`), `keys_scale` (`factor: 1.5` is 1.5× slower, around the first picked key;
   `anchor: "each_layer"` keeps every node's start; `duration_ms` sets the span), `keys_remove`, `keys_quantize` (snap to frames), `layer_timing_update`
   (`shift_ms`, `in_ms`, `out_ms`: the node shows only in between), `layers_stagger` (`interval_ms`),

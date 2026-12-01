@@ -282,3 +282,31 @@ fn a_main_components_animation_plays_in_every_instance_and_follows_the_main() {
     let frames = render["frames"].as_array().unwrap();
     assert!(!frames[1]["is_static_design"].as_bool().unwrap(), "the hover shows at 250 ms");
 }
+
+#[test]
+fn a_spring_and_motion_path_set_bounce_a_node_in_along_a_curve() {
+    let mut session = Session::new();
+    let (board, _) = screen(&mut session);
+    let flight = json!({ "board": board, "ops": [
+        { "op": "composition_create", "frame": "@screen", "duration_ms": 1200 },
+        { "op": "keys_set", "nodes": ["@sidebar"], "property": "x", "keys": [
+            { "time_ms": 0, "value": -300, "easing": "spring_bouncy" }, { "time_ms": 900, "value": 0 }] },
+        { "op": "keys_set", "nodes": ["@sidebar"], "property": "y", "keys": [
+            { "time_ms": 0, "value": 200, "easing": { "spring": { "bounce": 0.5 } } }, { "time_ms": 900, "value": 0 }] },
+        { "op": "motion_path_set", "nodes": ["@sidebar"], "points": [
+            { "time_ms": 0, "path_out": [0, -240] }, { "time_ms": 900, "path_in": [-160, 0] }] }
+    ]});
+    session.ok("motion_apply", flight);
+    let timeline = session.ok("timeline_read", json!({ "board": board, "nodes": ["@sidebar"] }));
+    let tracks = &timeline["compositions"][0]["layers"][0]["tracks"];
+    assert_eq!(tracks[0]["keys"][0]["easing"], "spring_bouncy");
+    assert_eq!(tracks[1]["keys"][0]["easing"], "spring_bouncy", "a bounce of 0.5 reads back as its name");
+    assert_eq!(tracks[1]["keys"][0]["path_out"], -240.0);
+    let straight = json!({ "board": board, "nodes": ["@sidebar"], "points": [{ "time_ms": 0, "path_out": null }] });
+    session.ok("motion_path_set", straight);
+    let error = session.fail("motion_path_set", json!({ "board": board, "nodes": ["@sidebar"],
+        "points": [{ "time_ms": 450, "path_out": [10, 0] }] }));
+    assert!(error.contains("no x key at 450 ms"), "{error}");
+    let error = session.fail("keys_interpolation_set", json!({ "board": board, "nodes": ["@sidebar"], "easing": "boing" }));
+    assert!(error.contains("spring_bouncy"), "{error}");
+}

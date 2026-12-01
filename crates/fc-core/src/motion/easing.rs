@@ -9,6 +9,13 @@
 //! arrives) or a curve; [`Easing::sides`] turns it into the two sides and [`Easing::of_sides`] names them back.
 //! After Effects names sides the other way round ("Easy Ease In" is the in side of a key, which CSS calls
 //! `ease_out` on the segment); the panel can show both.
+//!
+//! A **spring** (MO11.4) shapes a whole segment, like a hold: it sits on the out side of the segment's first key
+//! (on either side it wins over a curve). It is Figma Motion's *time-based* spring: the segment's length (the time
+//! between the two keys) is the spring's, and `bounce` (0 = no overshoot, a soft landing; 0.5 = a clear bounce)
+//! is its shape, so the value overshoots, swings back and has settled exactly on the next key's value when that
+//! key comes. Physics springs (stiffness, damping, mass), whose length comes from the physics, don't fit keys that
+//! fix the length; their damping ratio is what `bounce` keeps (`1 − bounce`).
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -17,6 +24,14 @@ use serde::{Deserialize, Serialize};
 const MAX_OVERSHOOT: f32 = 10.0;
 /// Halvings when solving a curve for its time: 2⁻³⁰ is far below a pixel.
 const SOLVE_STEPS: usize = 30;
+/// Most bounce a spring takes: at 0.9 it swings about ten times inside its segment; 1 would never settle.
+pub const MAX_BOUNCE: f32 = 0.9;
+/// `ln(1 / 0.01)`: a spring is timed so its swing has shrunk to 1 % of the change when the segment ends. A smaller
+/// share makes the travel itself a snap at the start of the segment, the rest of it a long wobble.
+const SPRING_SETTLE_LN: f32 = 4.605_17;
+/// The presets' bounces: `spring` lands with one small overshoot, `spring_bouncy` swings about twice.
+pub const SPRING_BOUNCE: f32 = 0.3;
+pub const SPRING_BOUNCY_BOUNCE: f32 = 0.5;
 
 /// One side of a segment.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -28,6 +43,32 @@ pub enum Interpolation {
     Hold,
     /// A bezier handle `[x, y]` in the segment's unit square (time across, value up).
     Bezier([f32; 2]),
+    /// A spring over the whole segment (on the out side of its first key): `{"spring": {"bounce": 0.5}}`.
+    Spring(Spring),
+}
+
+/// A time-based spring: the segment's length is its length, `bounce` its shape.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Spring {
+    /// 0 (no overshoot, a soft landing) to 0.9 (swings about ten times). 0.3 lands with one small overshoot,
+    /// 0.5 bounces about twice.
+    #[serde(default = "default_bounce")]
+    pub bounce: f32,
+}
+
+fn default_bounce() -> f32 {
+    SPRING_BOUNCE
+}
+
+impl Spring {
+    /// The spring, or why its bounce is refused.
+    pub fn check(self) -> Result<Spring, String> {
+        if !self.bounce.is_finite() || !(0.0..=MAX_BOUNCE).contains(&self.bounce) {
+            return Err(format!("a spring's bounce goes from 0 to {MAX_BOUNCE}, not {}", self.bounce));
+        }
+        Ok(self)
+    }
 }
 
 impl Interpolation {
@@ -36,12 +77,45 @@ impl Interpolation {
     }
 }
 
-/// A segment's easing: a preset name or a CSS curve `[x1, y1, x2, y2]` (x in 0–1, y may overshoot).
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+/// A segment's easing: a preset name, a CSS curve `[x1, y1, x2, y2]` (x in 0–1, y may overshoot) or a spring
+/// `{"spring": {"bounce": 0.5}}` that settles on the next key.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
 #[serde(untagged)]
 pub enum Easing {
     Preset(EasingPreset),
     Curve([f32; 4]),
+    Spring(SpringEasing),
+}
+
+/// `{"spring": {"bounce": 0.5}}`.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SpringEasing {
+    pub spring: Spring,
+}
+
+/// What an easing may be, said when one doesn't parse (serde's own message for an untagged enum names no option).
+const EASING_FORMS: &str = "an easing is a name (linear, ease, ease_in, ease_out, ease_in_out, ease_out_back, \
+                            spring, spring_bouncy, hold), a CSS curve [x1, y1, x2, y2], or a spring \
+                            {\"spring\": {\"bounce\": 0.5}}";
+
+impl<'de> Deserialize<'de> for Easing {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Form {
+            Preset(EasingPreset),
+            Curve([f32; 4]),
+            Spring(SpringEasing),
+        }
+        let value = serde_json::Value::deserialize(deserializer)?;
+        match Form::deserialize(value) {
+            Ok(Form::Preset(preset)) => Ok(Easing::Preset(preset)),
+            Ok(Form::Curve(curve)) => Ok(Easing::Curve(curve)),
+            Ok(Form::Spring(spring)) => Ok(Easing::Spring(spring)),
+            Err(_) => Err(serde::de::Error::custom(EASING_FORMS)),
+        }
+    }
 }
 
 /// The presets (spec MO11.2): CSS's, plus a hold and one overshoot.
@@ -59,22 +133,28 @@ pub enum EasingPreset {
     EaseInOut,
     /// Arrives a little past the value and settles back.
     EaseOutBack,
+    /// A spring that lands with one small overshoot (bounce 0.3), settled on the next key.
+    Spring,
+    /// A spring that bounces about twice (bounce 0.5), settled on the next key.
+    SpringBouncy,
     /// Jumps to the next key's value when it comes.
     Hold,
 }
 
 impl EasingPreset {
-    const ALL: [EasingPreset; 7] = [
+    const ALL: [EasingPreset; 9] = [
         EasingPreset::Linear,
         EasingPreset::Ease,
         EasingPreset::EaseIn,
         EasingPreset::EaseOut,
         EasingPreset::EaseInOut,
         EasingPreset::EaseOutBack,
+        EasingPreset::Spring,
+        EasingPreset::SpringBouncy,
         EasingPreset::Hold,
     ];
 
-    /// The CSS curve; `None` for hold.
+    /// The CSS curve; `None` for hold and the springs.
     // ponytail: ease_out_back is easings.net's `easeOutBack`; the named system set of MO11.2.1 comes later.
     fn curve(self) -> Option<[f32; 4]> {
         Some(match self {
@@ -84,8 +164,23 @@ impl EasingPreset {
             EasingPreset::EaseOut => [0.0, 0.0, 0.58, 1.0],
             EasingPreset::EaseInOut => [0.42, 0.0, 0.58, 1.0],
             EasingPreset::EaseOutBack => [0.34, 1.56, 0.64, 1.0],
-            EasingPreset::Hold => return None,
+            EasingPreset::Spring | EasingPreset::SpringBouncy | EasingPreset::Hold => return None,
         })
+    }
+
+    /// The spring of a spring preset.
+    fn spring(self) -> Option<Spring> {
+        match self {
+            EasingPreset::Spring => Some(Spring { bounce: SPRING_BOUNCE }),
+            EasingPreset::SpringBouncy => Some(Spring { bounce: SPRING_BOUNCY_BOUNCE }),
+            EasingPreset::Linear
+            | EasingPreset::Ease
+            | EasingPreset::EaseIn
+            | EasingPreset::EaseOut
+            | EasingPreset::EaseInOut
+            | EasingPreset::EaseOutBack
+            | EasingPreset::Hold => None,
+        }
     }
 }
 
@@ -95,11 +190,15 @@ impl Easing {
     /// The out side of the segment's first key and the in side of its second, or why the curve is refused.
     pub fn sides(self) -> Result<(Interpolation, Interpolation), String> {
         let curve = match self {
-            Easing::Preset(preset) => match preset.curve() {
-                Some(curve) => curve,
-                None => return Ok((Interpolation::Hold, Interpolation::Linear)),
+            Easing::Preset(preset) => match (preset.curve(), preset.spring()) {
+                (Some(curve), _) => curve,
+                (None, Some(spring)) => return Ok((Interpolation::Spring(spring), Interpolation::Linear)),
+                (None, None) => return Ok((Interpolation::Hold, Interpolation::Linear)),
             },
             Easing::Curve(curve) => curve,
+            Easing::Spring(SpringEasing { spring }) => {
+                return Ok((Interpolation::Spring(spring.check()?), Interpolation::Linear));
+            }
         };
         let [x1, y1, x2, y2] = curve;
         if !curve.iter().all(|value| value.is_finite()) {
@@ -121,6 +220,13 @@ impl Easing {
         if out == Interpolation::Hold || into == Interpolation::Hold {
             return Easing::Preset(EasingPreset::Hold);
         }
+        if let Some(spring) = spring_of(out, into) {
+            let preset = EasingPreset::ALL.into_iter().find(|preset| preset.spring() == Some(spring));
+            return match preset {
+                Some(preset) => Easing::Preset(preset),
+                None => Easing::Spring(SpringEasing { spring }),
+            };
+        }
         let [x1, y1] = handle(out, [0.0, 0.0]);
         let [x2, y2] = handle(into, [1.0, 1.0]);
         let curve = [x1, y1, x2, y2];
@@ -135,7 +241,15 @@ impl Easing {
 fn handle(side: Interpolation, linear: [f32; 2]) -> [f32; 2] {
     match side {
         Interpolation::Bezier(point) => point,
-        Interpolation::Linear | Interpolation::Hold => linear,
+        Interpolation::Linear | Interpolation::Hold | Interpolation::Spring(_) => linear,
+    }
+}
+
+/// The spring that shapes a segment: its out side's, else its in side's.
+fn spring_of(out: Interpolation, into: Interpolation) -> Option<Spring> {
+    match (out, into) {
+        (Interpolation::Spring(spring), _) | (_, Interpolation::Spring(spring)) => Some(spring),
+        _ => None,
     }
 }
 
@@ -145,6 +259,9 @@ pub fn progress(out: Interpolation, into: Interpolation, fraction: f32) -> f32 {
     let fraction = fraction.clamp(0.0, 1.0);
     if out == Interpolation::Hold || into == Interpolation::Hold {
         return if fraction >= 1.0 { 1.0 } else { 0.0 };
+    }
+    if let Some(spring) = spring_of(out, into) {
+        return spring_progress(spring.bounce, fraction);
     }
     let [x1, y1] = handle(out, [0.0, 0.0]);
     let [x2, y2] = handle(into, [1.0, 1.0]);
@@ -174,4 +291,32 @@ fn solve_time(x1: f32, x2: f32, x: f32) -> f32 {
         }
     }
     (low + high) * 0.5
+}
+
+/// A damped spring released from 0 towards 1, timed so it settles at `fraction` 1 (where it is exactly 1).
+///
+/// The damping ratio is `1 − bounce`; the natural frequency is picked so the swing's envelope has shrunk to 1 % at
+/// the end, and the response is scaled by where it is then, so the segment lands exactly on the next key's value.
+fn spring_progress(bounce: f32, fraction: f32) -> f32 {
+    if fraction >= 1.0 {
+        return 1.0;
+    }
+    if fraction <= 0.0 {
+        return 0.0;
+    }
+    let damping_ratio = 1.0 - bounce.clamp(0.0, MAX_BOUNCE);
+    let frequency = SPRING_SETTLE_LN / damping_ratio;
+    let response = |time: f32| spring_response(damping_ratio, frequency, time);
+    response(fraction) / response(1.0)
+}
+
+/// Where a spring of `damping_ratio` and natural `frequency` (radians per segment) is at `time` (0–1).
+fn spring_response(damping_ratio: f32, frequency: f32, time: f32) -> f32 {
+    let decay = (-damping_ratio * frequency * time).exp();
+    if damping_ratio >= 1.0 {
+        return 1.0 - decay * (1.0 + frequency * time);
+    }
+    let swing = frequency * (1.0 - damping_ratio * damping_ratio).sqrt();
+    let phase = swing * time;
+    1.0 - decay * (phase.cos() + damping_ratio * frequency / swing * phase.sin())
 }

@@ -9,6 +9,15 @@
 //! **Time.** Composition time runs from 0 to `duration_ms`. A layer's keys are stored in *layer time*: composition
 //! time minus the layer's `offset_ms`, so moving a layer's bar (MO8.4.1, `layers_stagger`) shifts every key at once.
 //! Keys and layers may sit before 0 or after the end (spec §1.3): they are kept, and only what is inside renders.
+//!
+//! **Motion paths** (MO14.2). `x` and `y` are tracks of their own, and a position key may carry its share of a
+//! spatial handle: `path_out` (how the path leaves the key) and `path_in` (how it arrives), in pixels of its own
+//! axis from the key's value. Between two keys a track then follows the cubic bezier from its value through
+//! `value + path_out` and `next value + next path_in` to the next value; with the same instants on `x` and `y` the
+//! two tracks draw that bezier in 2D. A missing handle is a third of the way along the straight line, so keys
+//! without handles move in a straight line exactly as before. The easing still says how fast the node runs along
+//! the path, so the path's shape and its timing are edited apart (MO14.2's rule). An easing that overshoots (a
+//! spring) carries the node past the key along the path's arrival direction.
 
 use super::easing::{self, Interpolation};
 use crate::model::{Id, Rgba};
@@ -227,6 +236,28 @@ pub struct Key {
     /// composition frame's mode, written again whenever variables or modes change (`motion::variables`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub variable: Option<String>,
+    /// For an `x` or `y` key: this axis's part of the motion path's handle towards the previous key, in pixels
+    /// from the key's value; `None`: straight (a third of the way to the previous key).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path_in: Option<f32>,
+    /// The same towards the next key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path_out: Option<f32>,
+}
+
+impl Key {
+    /// A key with linear sides and a straight path.
+    pub fn new(time_ms: f32, value: KeyValue) -> Self {
+        Key {
+            time_ms,
+            value,
+            ease_in: Interpolation::Linear,
+            ease_out: Interpolation::Linear,
+            variable: None,
+            path_in: None,
+            path_out: None,
+        }
+    }
 }
 
 /// A key's value: a number, or a colour for `fill`.
@@ -254,6 +285,14 @@ impl PropertyTrack {
         let span = to.time_ms - from.time_ms;
         let fraction = if span > 0.0 { (time_ms - from.time_ms) / span } else { 1.0 };
         let progress = easing::progress(from.ease_out, to.ease_in, fraction);
+        if let (KeyValue::Number(start), KeyValue::Number(end)) = (from.value, to.value)
+            && (from.path_out.is_some() || to.path_in.is_some())
+        {
+            let third = (end - start) / 3.0;
+            let leave = start + from.path_out.unwrap_or(third);
+            let arrive = end + to.path_in.unwrap_or(-third);
+            return Some(KeyValue::Number(along_path(start, leave, arrive, end, progress)));
+        }
         Some(mix(from.value, to.value, progress))
     }
 
@@ -271,6 +310,23 @@ impl PropertyTrack {
         let index = self.keys.partition_point(|existing| existing.time_ms < key.time_ms);
         self.keys.insert(index, key);
     }
+}
+
+/// One axis of a motion path's bezier from `start` (handle `leave`) to `end` (handle `arrive`) at `progress`.
+/// Outside 0–1 (an overshooting easing) it goes on in a straight line along the end's tangent, so a spring swings
+/// past the key the way the path arrives instead of along the curve's wild continuation.
+pub fn along_path(start: f32, leave: f32, arrive: f32, end: f32, progress: f32) -> f32 {
+    if progress > 1.0 {
+        return end + (end - arrive) * 3.0 * (progress - 1.0);
+    }
+    if progress < 0.0 {
+        return start + (leave - start) * 3.0 * progress;
+    }
+    let rest = 1.0 - progress;
+    rest * rest * rest * start
+        + 3.0 * rest * rest * progress * leave
+        + 3.0 * rest * progress * progress * arrive
+        + progress * progress * progress * end
 }
 
 /// `from` moved `progress` of the way to `to` (beyond it when an easing overshoots).

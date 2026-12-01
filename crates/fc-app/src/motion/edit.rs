@@ -15,10 +15,10 @@ use fc_core::design_tree::spec::ColorValue;
 use fc_core::motion::apply::{
     AnimationStyleApply, CompositionCreate, CompositionUpdate, KeyInput, KeyPick, KeysInterpolationSet, KeysMove,
     KeysPaste, KeysRemove, KeysScale, KeysSet, LayerTimingUpdate, LayersStagger, MAX_SCALE_FACTOR, RenderQueueAdd,
-    ScaleAnchor, StyleList, ValueInput,
+    MotionPathSet, PathPointInput, ScaleAnchor, StyleList, ValueInput,
 };
 use fc_core::motion::composition::{Composition, KeyValue, Property, SAME_INSTANT_MS};
-use fc_core::motion::easing::{Easing, Interpolation};
+use fc_core::motion::easing::{Easing, EasingPreset, Interpolation};
 use fc_core::motion::read::KeysCopy;
 use fc_core::motion::styles::{AnimationStyle, Side};
 use fc_core::motion::{MotionApply, MotionCommand, MotionOp};
@@ -56,6 +56,8 @@ pub enum EasingChoice {
     Hold,
     /// A CSS curve `[x1, y1, x2, y2]` for the segments that start at the keys.
     Custom([f32; 4]),
+    /// A spring over the segments that start at the keys (MO11.4): its preset, `spring` or `spring_bouncy`.
+    Spring(EasingPreset),
 }
 
 /// The custom curve window (the easing menu's "Custom…").
@@ -142,7 +144,7 @@ fn keys_set(app: &FrankApp, nodes: Vec<Id>, property: Property, time_ms: f32, va
         composition: active(app),
         nodes: nodes.into_iter().map(node).collect(),
         property,
-        keys: vec![KeyInput { time_ms, value: value_input(value), easing: None }],
+        keys: vec![KeyInput { time_ms, value: value_input(value), easing: None, path_in: None, path_out: None }],
         stagger_ms: None,
     })
 }
@@ -375,11 +377,44 @@ pub fn set_easing(app: &mut FrankApp, keys: &[KeyRef], choice: EasingChoice) {
                 }
                 EasingChoice::Hold => set.ease_out = Some(Interpolation::Hold),
                 EasingChoice::Custom(curve) => set.easing = Some(Easing::Curve(curve)),
+                EasingChoice::Spring(preset) => set.easing = Some(Easing::Preset(preset)),
             }
             MotionOp::KeysInterpolationSet(set)
         })
         .collect();
     run(app, ops);
+}
+
+/// Which handle of a motion path's point (MO14.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PathSide {
+    /// Towards the previous point.
+    In,
+    /// Towards the next point.
+    Out,
+}
+
+/// `motion_path_set`: gives `node`'s path point at composition time `time_ms` the handle `handle` (`[dx, dy]`
+/// pixels from the point) on `side`, or makes the side straight with `None` (the viewer's handle drag and its
+/// double-click on a point).
+pub fn set_path_handle(app: &mut FrankApp, node: Id, time_ms: f32, side: PathSide, handle: Option<[f32; 2]>) -> bool {
+    let mut point = PathPointInput { time_ms, ..Default::default() };
+    match side {
+        PathSide::In => point.path_in = Some(handle),
+        PathSide::Out => point.path_out = Some(handle),
+    }
+    run_path(app, node, vec![point])
+}
+
+/// `motion_path_set`: makes both sides of `node`'s path point at `time_ms` straight (a corner).
+pub fn straighten_path_point(app: &mut FrankApp, node: Id, time_ms: f32) -> bool {
+    let point = PathPointInput { time_ms, path_in: Some(None), path_out: Some(None) };
+    run_path(app, node, vec![point])
+}
+
+fn run_path(app: &mut FrankApp, node_id: Id, points: Vec<PathPointInput>) -> bool {
+    let path = MotionPathSet { composition: active(app), nodes: vec![node(node_id)], points };
+    run(app, vec![MotionOp::MotionPathSet(path)])
 }
 
 /// Ctrl+Alt+H: hold, or back to linear when every picked key already holds.

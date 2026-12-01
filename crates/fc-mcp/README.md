@@ -246,7 +246,8 @@ are composition milliseconds. The workflow (`motion_guide` has the full text):
 | `animation_style_apply` | The quick animation menu: fade, slide, scale in and out, with a stagger |
 | `keys_set`, `keys_move`, `keys_remove`, `keys_paste`, `keys_quantize` | The ◆ button and edits at the playhead, dragging keys, Delete, Ctrl+V, snap to frames |
 | `keys_scale` | Alt+drag a selection's end key (MO10.5.1): stretch keys in time by a `factor` or to a `duration_ms`, around the first key, each layer's own or a time |
-| `keys_interpolation_set` | The easing menu, F9: a preset, a CSS curve, or one side (linear, hold, bezier) |
+| `keys_interpolation_set` | The easing menu, F9: a preset, a CSS curve, a spring (`spring`, `spring_bouncy`, `{"spring": {"bounce": 0.4}}`), or one side (linear, hold, bezier, spring) |
+| `motion_path_set` | Drag the handles of a key's point on the motion path in the viewer (MO14.2): `path_in` / `path_out` `[dx, dy]` per point, `null` straight |
 | `layer_timing_update`, `layers_stagger`, `layers_sequence` | Dragging a layer's bar and ends, staggering and sequencing layers |
 | `timeline_read`, `composition_list`, `keys_copy` | The timeline and the frames browser; Ctrl+C on keys (read) |
 | `composition_frame_render` | The viewer at the playhead: PNGs of instants (read) |
@@ -265,6 +266,12 @@ an `item_create` of `{"FramePreview": {"board": B, "frame": F}}` placed under th
 `composition_update` also takes `extend_ms` (500 adds half a second at the end, keys stay). Editing someone else's
 animation by name is MOA3 (`scripts/scenarios/motion_edit_by_name.py`): `timeline_read`, one `motion_apply` with
 `keys_scale`, `keys_interpolation_set` and `extend_ms`, a frame render, `timeline_read` again.
+
+**Springs and curved paths (MOA5, `scripts/scenarios/motion_spring_path.py`).** A spring is an easing of the whole
+segment (Figma Motion's time-based spring: the time to the next key is its length, `bounce` 0–0.9 its shape; it
+settles exactly on the next key). A motion path is the `x` and `y` keys at the same instants; `motion_path_set`
+gives a point its handles (`[dx, dy]` pixels), stored as each axis's part on its keys (`path_in`, `path_out`), so
+the path's shape and its timing are edited apart.
 
 **Animated components (MOA4, `scripts/scenarios/motion_component.py`).** A main component can be a composition
 (`composition_create` with the main as `frame`, even a variant inside a set); it plays once by default. Every

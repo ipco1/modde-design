@@ -16,6 +16,7 @@ use crate::widgets::{self, IconButtonSize, MenuRowKind};
 use eframe::egui::{self, Align2, Popup, Rect, Sense, Ui, Vec2, pos2, vec2};
 use fc_core::motion::apply::CompositionUpdate;
 use fc_core::motion::composition::{Property, Repeat};
+use fc_core::motion::easing::EasingPreset;
 use fc_core::motion::styles::{AnimationStyle, Side};
 
 /// Gap between the toolbar and the viewer's top edge (points).
@@ -154,6 +155,8 @@ pub fn easing_rows(app: &mut FrankApp, ui: &mut Ui, keys: &[edit::KeyRef]) -> bo
         ("Ease out", EasingChoice::EaseOut, "Ctrl+Shift+F9"),
         ("Easy ease", EasingChoice::EasyEase, "F9"),
         ("Hold", EasingChoice::Hold, "Ctrl+Alt+H"),
+        ("Spring", EasingChoice::Spring(EasingPreset::Spring), ""),
+        ("Bouncy spring", EasingChoice::Spring(EasingPreset::SpringBouncy), ""),
     ];
     for (label, choice, shortcut) in rows {
         if widgets::menu_row(ui, MenuRowKind::Default, None, label, shortcut).clicked() {

@@ -5,10 +5,11 @@
 //! a selected one goes one level deeper), a drag moves the selection and on release writes position keys when
 //! recording is on or the position is animated, else moves the design (`edit::move_nodes`). The Rotate tool turns
 //! the selection the same way. The Rectangle, Ellipse and Text tools add a layer to the frame at the click,
-//! starting at the playhead. The selected layers show their motion path (MO4.6). With recording on, a red border and
-//! a "Recording" pill say so (pen M-05).
+//! starting at the playhead. The selected layers show their motion path with its points and handles (MO4.6,
+//! `path.rs`): dragging a handle bends the path, double-clicking a point straightens it. With recording on, a red
+//! border and a "Recording" pill say so (pen M-05).
 
-use super::{MotionTool, bars, edit};
+use super::{MotionTool, bars, edit, path};
 use crate::app::FrankApp;
 use crate::canvas::camera::Camera;
 use crate::canvas::cards::{self, CardPaint, CardView};
@@ -31,10 +32,6 @@ pub const TRANSPORT_HEIGHT: f32 = 40.0;
 const RECORDING_BORDER: f32 = 2.0;
 const PILL_HEIGHT: f32 = 24.0;
 const PILL_PADDING: f32 = 10.0;
-/// Points on a drawn motion path, and the radius of its key dots (points).
-const PATH_SAMPLES: usize = 60;
-const PATH_DOT_RADIUS: f32 = 2.0;
-const PATH_KEY_RADIUS: f32 = 3.5;
 /// A press that moves less than this is a click, not a drag (points).
 const DRAG_THRESHOLD: f32 = 3.0;
 /// Size of a layer the Rectangle, Ellipse or Text tool adds with a click (world units).
@@ -69,6 +66,8 @@ pub enum ViewerDrag {
     Move { nodes: Vec<Id>, moved: Vec<usize>, delta: V2 },
     /// Turning the selected layers around their centres (radians so far).
     Rotate { nodes: Vec<Id>, start: V2, center: V2, angle: f32 },
+    /// Bending a motion path by one of its handles.
+    Path(path::PathDrag),
     Pan,
 }
 
@@ -100,7 +99,11 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) -> Rect {
         preview_drag(app);
         paint_frame(app, ui, &painter, viewer_rect);
         paint_selection(app, &painter, viewer_rect);
-        paint_motion_paths(app, &painter, viewer_rect);
+        let path_drag = match &app.motion_ui.viewer.drag {
+            Some(ViewerDrag::Path(drag)) => Some(*drag),
+            _ => None,
+        };
+        path::paint(app, &painter, viewer_rect, path_drag.as_ref());
     } else {
         paint_empty(app, &painter, viewer_rect);
     }
@@ -310,6 +313,19 @@ fn interact(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect: 
     }
     let tool = app.motion_ui.tool;
     let create = app.motion_ui.viewer.create_tool;
+    let is_path_tool = matches!(tool, MotionTool::Select) && create == CreateTool::None;
+    if is_path_tool && response.double_clicked() {
+        if let Some((node, time_ms)) = path::point_at(app, rect, pointer) {
+            edit::straighten_path_point(app, node, time_ms);
+            return;
+        }
+    }
+    // A click on a path's point or handle keeps the selection, so the path stays to work on.
+    let is_on_path = is_path_tool
+        && (path::point_at(app, rect, pointer).is_some() || path::handle_at(app, rect, pointer).is_some());
+    if response.clicked_by(egui::PointerButton::Primary) && is_on_path {
+        return;
+    }
     if response.clicked_by(egui::PointerButton::Primary) {
         if create != CreateTool::None {
             add_layer(app, create, world);
@@ -330,7 +346,11 @@ fn interact(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect: 
         return;
     }
     if response.drag_started_by(egui::PointerButton::Primary) {
-        begin_drag(app, world);
+        let press = ui.input(|input| input.pointer.press_origin()).unwrap_or(pointer);
+        match path::handle_at(app, rect, press).filter(|_| is_path_tool) {
+            Some(drag) => app.motion_ui.viewer.drag = Some(ViewerDrag::Path(drag)),
+            None => begin_drag(app, world),
+        }
     }
     if response.dragged_by(egui::PointerButton::Primary) {
         update_drag(app, world, response.drag_delta() / cam.zoom);
@@ -384,6 +404,7 @@ fn begin_drag(app: &mut FrankApp, world: V2) {
 fn update_drag(app: &mut FrankApp, world: V2, step: Vec2) {
     match &mut app.motion_ui.viewer.drag {
         Some(ViewerDrag::Move { delta, .. }) => *delta = *delta + v2(step.x, step.y),
+        Some(ViewerDrag::Path(drag)) => drag.delta = drag.delta + v2(step.x, step.y),
         Some(ViewerDrag::Rotate { start, center, angle, .. }) => {
             let from = *start - *center;
             let to = world - *center;
@@ -403,6 +424,7 @@ fn end_drag(app: &mut FrankApp, response: &egui::Response) {
         }
         Some(ViewerDrag::Move { .. }) => {}
         Some(ViewerDrag::Rotate { nodes, angle, .. }) => rotate_nodes(app, &nodes, angle.to_degrees()),
+        Some(ViewerDrag::Path(drag)) => path::finish(app, drag),
         Some(ViewerDrag::Pan) | None => {}
     }
 }
@@ -493,37 +515,6 @@ fn paint_selection(app: &FrankApp, painter: &egui::Painter, rect: Rect) {
         let geo = Geo::new(&cam, rect, &transform);
         let outline = egui::epaint::RectShape::stroke(geo.full(), 0.0, stroke, StrokeKind::Outside);
         painter.add(outline.with_angle(geo.rotation));
-    }
-}
-
-/// The path each selected layer's position takes over the composition, with a dot per key (MO4.6, MO14.1).
-fn paint_motion_paths(app: &FrankApp, painter: &egui::Painter, rect: Rect) {
-    let Some(composition) = super::composition(app) else { return };
-    let cam = app.motion_ui.viewer.cam;
-    let duration_ms = composition.duration_ms;
-    for id in &app.sel.items {
-        let Some(layer) = composition.layer(*id) else { continue };
-        let has_position = layer.track(Property::X).is_some() || layer.track(Property::Y).is_some();
-        let Some(item) = app.doc.item(*id).filter(|_| has_position) else { continue };
-        let at = |time_ms: f32| {
-            let number = |property| match edit::current_value(app, composition, *id, property, time_ms) {
-                KeyValue::Number(number) => number,
-                KeyValue::Color(_) => 0.0,
-            };
-            let world = item.transform.pos + v2(number(Property::X), number(Property::Y));
-            cam.to_screen(rect, world)
-        };
-        let dot = theme::accent();
-        for step in 0..=PATH_SAMPLES {
-            let time_ms = duration_ms * step as f32 / PATH_SAMPLES as f32;
-            painter.circle_filled(at(time_ms), PATH_DOT_RADIUS, dot.gamma_multiply(0.6));
-        }
-        for track in layer.tracks.iter().filter(|track| matches!(track.property, Property::X | Property::Y)) {
-            for key in &track.keys {
-                let point = at(key.time_ms + layer.offset_ms);
-                painter.circle(point, PATH_KEY_RADIUS, theme::bg_panel(), Stroke::new(1.5, dot));
-            }
-        }
     }
 }
 

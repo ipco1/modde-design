@@ -81,6 +81,7 @@ pub enum MotionOp {
     KeysPaste(KeysPaste),
     KeysInterpolationSet(KeysInterpolationSet),
     KeysQuantize(KeysQuantize),
+    MotionPathSet(MotionPathSet),
     LayerTimingUpdate(LayerTimingUpdate),
     LayersStagger(LayersStagger),
     LayersSequence(LayersSequence),
@@ -103,6 +104,7 @@ impl MotionOp {
             MotionOp::KeysPaste(_) => "keys_paste",
             MotionOp::KeysInterpolationSet(_) => "keys_interpolation_set",
             MotionOp::KeysQuantize(_) => "keys_quantize",
+            MotionOp::MotionPathSet(_) => "motion_path_set",
             MotionOp::LayerTimingUpdate(_) => "layer_timing_update",
             MotionOp::LayersStagger(_) => "layers_stagger",
             MotionOp::LayersSequence(_) => "layers_sequence",
@@ -248,6 +250,7 @@ pub struct KeysSet {
 
 /// A key as agents write it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct KeyInput {
     /// Composition time (in `keys_paste`: time after `at_ms`).
     pub time_ms: f32,
@@ -257,6 +260,13 @@ pub struct KeyInput {
     /// The easing from this key to the next. Default: keep what is there (linear for a new key).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub easing: Option<Easing>,
+    /// On `x` and `y` keys: this axis's part of the motion path's handle towards the previous key, in pixels from
+    /// the key (`motion_path_set` sets both axes at once). Default: keep what is there (straight for a new key).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path_in: Option<f32>,
+    /// The same towards the next key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path_out: Option<f32>,
 }
 
 /// A number, or a colour (`#RRGGBB`, `#RRGGBBAA`, `[r, g, b, a]`).
@@ -385,6 +395,34 @@ pub struct KeysQuantize {
     pub nodes: Option<Vec<NodeRef>>,
     #[serde(default)]
     pub property: Option<Property>,
+}
+
+/// Bends nodes' motion paths (Motion: drag the handles of a key's point on the path in the viewer, MO14.2). A
+/// point is an instant where the node has both an `x` and a `y` key; `path_out` is the handle the path leaves it
+/// along and `path_in` the one it arrives along, `[dx, dy]` pixels from the point (screen axes: y goes down).
+/// `null` makes that side straight (a corner); a side left out stays. Only the path's shape changes: the keys'
+/// times, values and easing (how fast the node runs along the path) stay, so a spring still bounces, along the
+/// curve. A handle a third of the way to the neighbouring point, in its direction, is the straight line.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MotionPathSet {
+    #[serde(default)]
+    pub composition: Option<NodeRef>,
+    pub nodes: Vec<NodeRef>,
+    pub points: Vec<PathPointInput>,
+}
+
+/// One point of a motion path: the instant of a position key and its handles.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PathPointInput {
+    /// Composition time of the point: the node has an `x` and a `y` key there.
+    pub time_ms: f32,
+    /// `[dx, dy]` pixels: the handle towards the previous point; `null`: straight.
+    #[serde(default, deserialize_with = "crate::patch::clearable", skip_serializing_if = "Option::is_none")]
+    pub path_in: Option<Option<[f32; 2]>>,
+    /// `[dx, dy]` pixels: the handle towards the next point; `null`: straight.
+    #[serde(default, deserialize_with = "crate::patch::clearable", skip_serializing_if = "Option::is_none")]
+    pub path_out: Option<Option<[f32; 2]>>,
 }
 
 // ------------------------------------------------------------------ layers
@@ -524,6 +562,7 @@ impl Run<'_> {
             MotionOp::KeysPaste(paste) => self.keys_paste(paste),
             MotionOp::KeysInterpolationSet(set) => self.keys_interpolation_set(set),
             MotionOp::KeysQuantize(quantize) => self.keys_quantize(quantize),
+            MotionOp::MotionPathSet(path) => self.motion_path_set(path),
             MotionOp::LayerTimingUpdate(update) => self.layer_timing_update(update),
             MotionOp::LayersStagger(stagger) => self.layers_stagger(stagger),
             MotionOp::LayersSequence(sequence) => self.layers_sequence(sequence),

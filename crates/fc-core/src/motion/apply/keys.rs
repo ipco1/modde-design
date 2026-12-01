@@ -2,7 +2,7 @@
 
 use super::{
     AnchorName, AnimationStyleApply, CopiedTrack, KeyInput, KeyPick, KeysInterpolationSet, KeysMove, KeysPaste,
-    KeysQuantize, KeysRemove, KeysScale, KeysSet, Result, Run, ScaleAnchor, ValueInput, check_time,
+    KeysQuantize, KeysRemove, KeysScale, KeysSet, MotionPathSet, Result, Run, ScaleAnchor, ValueInput, check_time,
 };
 use crate::model::Id;
 use crate::motion::composition::{Key, KeyValue, MAX_KEYS_PER_TRACK, Property, PropertyTrack, TimeLayer};
@@ -50,6 +50,8 @@ impl Run<'_> {
                 time_ms,
                 value: ValueInput::Number(value),
                 easing,
+                path_in: None,
+                path_out: None,
             };
             let keys = vec![key(0.0, change.from, Some(easing)), key(duration_ms, change.to, None)];
             tracks.push(CopiedTrack { property: change.property, keys });
@@ -107,8 +109,11 @@ impl Run<'_> {
                     // A key on an existing one's instant takes its value and keeps its easing (spec MO10.1).
                     match track.key_at(time_ms) {
                         Some(existing) => {
-                            track.keys[existing].value = key.value;
-                            track.keys[existing].variable.clone_from(&key.variable);
+                            let existing = &mut track.keys[existing];
+                            existing.value = key.value;
+                            existing.variable.clone_from(&key.variable);
+                            existing.path_in = key.path_in.or(existing.path_in);
+                            existing.path_out = key.path_out.or(existing.path_out);
                         }
                         None => track.insert(Key { time_ms, ..key.clone() }),
                     }
@@ -166,6 +171,9 @@ impl Run<'_> {
             return Err("give `easing`, `ease_in` or `ease_out`".into());
         }
         let sides = set.easing.map(Easing::sides).transpose()?;
+        for side in [set.ease_in, set.ease_out].into_iter().flatten() {
+            check_side(side)?;
+        }
         let count = self.each_track(&set.pick, |_, track, picked| {
             for index in picked {
                 if let Some((out, into)) = sides {
@@ -185,6 +193,50 @@ impl Run<'_> {
         })?;
         if count == 0 {
             return Err(no_keys(&set.pick));
+        }
+        Ok(())
+    }
+
+    pub(super) fn motion_path_set(&mut self, path: &MotionPathSet) -> Result<()> {
+        if path.points.is_empty() {
+            return Err("give at least one point in `points`".into());
+        }
+        let mut points = Vec::new();
+        for point in &path.points {
+            let time_ms = check_time(point.time_ms, "a point's time_ms")?;
+            for handle in [point.path_in, point.path_out].into_iter().flatten().flatten() {
+                check_handle(handle[0])?;
+                check_handle(handle[1])?;
+            }
+            points.push((time_ms, point));
+        }
+        let (index, nodes) = self.nodes(&path.composition, &path.nodes)?;
+        let composition = &mut self.compositions[index];
+        for node in nodes {
+            let Some(layer) = composition.layers.iter_mut().find(|layer| layer.node == node) else {
+                return Err(format!("node {node} has no position keys; set x and y keys first (keys_set)"));
+            };
+            let offset_ms = layer.offset_ms;
+            for (time_ms, point) in &points {
+                for (axis, property) in [(0, Property::X), (1, Property::Y)] {
+                    let missing = || {
+                        format!(
+                            "node {node} has no {} key at {time_ms} ms; a motion path bends at instants where both \
+                             x and y have a key (keys_set)",
+                            property.name()
+                        )
+                    };
+                    let track = layer.tracks.iter_mut().find(|track| track.property == property).ok_or_else(missing)?;
+                    let key_index = track.key_at(time_ms - offset_ms).ok_or_else(missing)?;
+                    let key = &mut track.keys[key_index];
+                    if let Some(path_in) = point.path_in {
+                        key.path_in = path_in.map(|handle| handle[axis]);
+                    }
+                    if let Some(path_out) = point.path_out {
+                        key.path_out = path_out.map(|handle| handle[axis]);
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -361,8 +413,32 @@ fn parse_key(
     if let Some(easing) = input.easing {
         easing.sides()?;
     }
-    let key = Key { time_ms, value, ease_in: Interpolation::Linear, ease_out: Interpolation::Linear, variable };
+    let path_given = input.path_in.is_some() || input.path_out.is_some();
+    if path_given && !matches!(property, Property::X | Property::Y) {
+        return Err(format!("only x and y keys bend a motion path, not {} keys", property.name()));
+    }
+    for handle in [input.path_in, input.path_out].into_iter().flatten() {
+        check_handle(handle)?;
+    }
+    let key = Key { variable, path_in: input.path_in, path_out: input.path_out, ..Key::new(time_ms, value) };
     Ok((key, input.easing))
+}
+
+/// A motion path handle's part on one axis, if it is usable (pixels within the offset cap).
+fn check_handle(handle: f32) -> Result<()> {
+    let max = crate::motion::composition::MAX_OFFSET;
+    if !handle.is_finite() || handle.abs() > max {
+        return Err(format!("a motion path handle is a number of pixels within ±{max}"));
+    }
+    Ok(())
+}
+
+/// One side of a segment as `keys_interpolation_set` takes it: a spring's bounce is checked.
+fn check_side(side: Interpolation) -> Result<()> {
+    if let Interpolation::Spring(spring) = side {
+        spring.check()?;
+    }
+    Ok(())
 }
 
 /// Shapes the segment from the key at `time_ms` to the next one.

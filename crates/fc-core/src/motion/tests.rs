@@ -13,12 +13,12 @@ use crate::workspace::{BoardId, Workspace};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
-fn stamp() -> Stamp {
+pub(super) fn stamp() -> Stamp {
     Stamp { by: Author::User, at_ms: 0 }
 }
 
 /// A board with a 400 × 300 screen: a sidebar and a strip of three cards, laid out by auto layout.
-fn screen() -> (Workspace, BoardId, BTreeMap<String, Id>) {
+pub(super) fn screen() -> (Workspace, BoardId, BTreeMap<String, Id>) {
     let mut ws = Workspace::default();
     let board = ws.add_project("Motion");
     let card = |name: &str| json!({ "type": "frame", "name": name, "width": "fill", "height": 60, "fill": "#FFFFFF",
@@ -35,12 +35,12 @@ fn screen() -> (Workspace, BoardId, BTreeMap<String, Id>) {
     (ws, board, outcome.names)
 }
 
-fn motion(ws: &mut Workspace, board: BoardId, ops: Value) -> Result<Outcome, String> {
+pub(super) fn motion(ws: &mut Workspace, board: BoardId, ops: Value) -> Result<Outcome, String> {
     let apply: MotionApply = serde_json::from_value(json!({ "board": board, "ops": ops })).map_err(|e| e.to_string())?;
     command::apply(ws, &Command::Motion(MotionCommand::Apply(apply)), &stamp()).map_err(|error| error.0)
 }
 
-fn doc(ws: &Workspace, board: BoardId) -> &Document {
+pub(super) fn doc(ws: &Workspace, board: BoardId) -> &Document {
     &ws.board(board).unwrap().doc
 }
 

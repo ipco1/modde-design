@@ -270,6 +270,8 @@ fn key_views(keys: &[Key], offset_ms: f32) -> Vec<KeyInput> {
             time_ms: round(key.time_ms + offset_ms),
             value: value_view(key),
             easing: keys.get(index + 1).map(|next| Easing::of_sides(key.ease_out, next.ease_in)),
+            path_in: key.path_in.map(round_value),
+            path_out: key.path_out.map(round_value),
         })
         .collect()
 }
@@ -280,9 +282,14 @@ fn value_view(key: &Key) -> ValueInput {
         return ValueInput::Color(ColorValue::Text(format!("${variable}")));
     }
     match key.value {
-        KeyValue::Number(number) => ValueInput::Number((number * 10_000.0).round() / 10_000.0),
+        KeyValue::Number(number) => ValueInput::Number(round_value(number)),
         KeyValue::Color(color) => ValueInput::Color(ColorValue::Text(design_tree::hex(color))),
     }
+}
+
+/// Four decimals of a key's number, so float noise doesn't fill the answer.
+fn round_value(number: f32) -> f32 {
+    (number * 10_000.0).round() / 10_000.0
 }
 
 /// Two decimals of a millisecond, so float noise doesn't fill the answer.

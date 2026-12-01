@@ -526,7 +526,7 @@ fn value_text(property: Property, number: f32) -> String {
     }
 }
 
-/// How a key looks: a square holds, a circle eases (bezier), a diamond is linear (pen U85jN).
+/// How a key looks: a square holds, a circle eases (bezier or spring), a diamond is linear (pen U85jN).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum KeyShape {
     Linear,
@@ -538,7 +538,8 @@ fn key_shape(key: &fc_core::motion::composition::Key) -> KeyShape {
     if key.ease_out == Interpolation::Hold {
         return KeyShape::Hold;
     }
-    let is_eased = matches!(key.ease_in, Interpolation::Bezier(_)) || matches!(key.ease_out, Interpolation::Bezier(_));
+    let is_curve = |side: Interpolation| matches!(side, Interpolation::Bezier(_) | Interpolation::Spring(_));
+    let is_eased = is_curve(key.ease_in) || is_curve(key.ease_out);
     if is_eased { KeyShape::Eased } else { KeyShape::Linear }
 }
 

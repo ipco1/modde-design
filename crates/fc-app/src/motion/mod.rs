@@ -23,6 +23,7 @@ pub mod browser;
 pub mod edit;
 pub mod keys;
 pub mod lightbox;
+pub mod path;
 pub mod properties;
 pub mod render;
 pub mod timeline;
@@ -31,6 +32,8 @@ pub mod viewer;
 mod tests;
 #[cfg(test)]
 mod component_tests;
+#[cfg(test)]
+mod path_tests;
 
 use crate::app::FrankApp;
 use crate::{theme, topbar, widgets};
