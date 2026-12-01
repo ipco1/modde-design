@@ -245,15 +245,16 @@ def main():
     with Session(PROJECT, fresh=True) as session:
         project = session.call("project_create", {"name": "Northwind"})["boards"][0]
         board = session.call("board_create", {"parent": project, "name": "Screens", "kind": "Design"})["boards"][0]
-        build(session, board)
+        # DA1's build answers with the ids of what it made; the turn uses them.
+        names = build(session, board)
         session.call("motion_apply", {"board": board, "ops": ENTRANCE})
         session.call("history_checkpoint", {})
         before = len(session.calls)
 
         # The agent's turn: a see-through screen (no fill behind the content), then both web formats.
         session.call("design_apply", {"board": board, "ops": [
-            {"op": "update", "node": "@screen", "fill": "none"},
-            {"op": "update", "node": "@main", "fill": "none"}]})
+            {"op": "update", "node": names["screen"], "fill": "none"},
+            {"op": "update", "node": names["main"], "fill": "none"}]})
         exported = session.call("composition_export", {"board": board, "formats": ["webm", "lottie"],
                                                        "save_to": str(OUT)})
         session.call("history_checkpoint", {})
