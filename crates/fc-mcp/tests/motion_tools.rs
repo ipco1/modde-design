@@ -177,7 +177,7 @@ fn render_queue_items_render_with_their_own_format_and_a_missing_composition_is_
     entrance["ops"][0]["fps"] = json!(10);
     session.ok("motion_apply", entrance);
     let added = session.ok("render_queue_add", json!({ "board": board, "format": "gif", "scale": 0.25 }));
-    assert_eq!(added["compositions"][0]["frame"].as_u64().is_some(), true, "{added}");
+    assert!(added["compositions"][0]["frame"].as_u64().is_some(), "{added}");
     let rendered = session.ok("render_queue_render", json!({ "board": board }));
     let items = rendered["items"].as_array().unwrap();
     assert_eq!(items.len(), 1);
