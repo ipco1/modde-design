@@ -81,7 +81,12 @@ fn double_clicking_a_path_point_makes_it_a_corner_again() {
     harness.app.motion_ui.viewer.cam.center_on(rect, start);
     harness.frame(vec![]);
     let point = screen(&harness, start);
-    let button = |pressed| egui::Event::PointerButton { pos: point, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    let button = |pressed| egui::Event::PointerButton {
+        pos: point,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
     harness.frame(vec![egui::Event::PointerMoved(point)]);
     for _ in 0..2 {
         harness.frame(vec![button(true)]);

@@ -99,7 +99,8 @@ const ALL_TOOLS: &[&str] = &[
     // Motion: compositions, styles, keys, layer timing, reads and frame renders.
     "motion_apply", "composition_create", "composition_update", "composition_delete", "animation_style_apply",
     "keys_set", "keys_move", "keys_scale", "keys_remove", "keys_paste", "keys_interpolation_set", "keys_quantize",
-    "motion_path_set", "layer_timing_update", "layers_stagger", "layers_sequence", "timeline_read", "composition_list", "keys_copy",
+    "motion_path_set", "layer_timing_update", "layers_stagger", "layers_sequence", "timeline_read",
+    "composition_list", "keys_copy",
     "composition_frame_render", "motion_guide", "render_queue_add", "render_queue_remove", "composition_export",
     "render_queue_render", "frame_send_to_draft",
 ];

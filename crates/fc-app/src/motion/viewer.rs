@@ -314,19 +314,20 @@ fn interact(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect: 
     let tool = app.motion_ui.tool;
     let create = app.motion_ui.viewer.create_tool;
     let is_path_tool = matches!(tool, MotionTool::Select) && create == CreateTool::None;
-    if is_path_tool && response.double_clicked() {
-        if let Some((node, time_ms)) = path::point_at(app, rect, pointer) {
-            edit::straighten_path_point(app, node, time_ms);
-            return;
-        }
-    }
-    // A click on a path's point or handle keeps the selection, so the path stays to work on.
-    let is_on_path = is_path_tool
-        && (path::point_at(app, rect, pointer).is_some() || path::handle_at(app, rect, pointer).is_some());
-    if response.clicked_by(egui::PointerButton::Primary) && is_on_path {
+    if is_path_tool
+        && response.double_clicked()
+        && let Some((node, time_ms)) = path::point_at(app, rect, pointer)
+    {
+        edit::straighten_path_point(app, node, time_ms);
         return;
     }
     if response.clicked_by(egui::PointerButton::Primary) {
+        // A click on a path's point or handle keeps the selection, so the path stays to work on.
+        let is_on_path = is_path_tool
+            && (path::point_at(app, rect, pointer).is_some() || path::handle_at(app, rect, pointer).is_some());
+        if is_on_path {
+            return;
+        }
         if create != CreateTool::None {
             add_layer(app, create, world);
             return;

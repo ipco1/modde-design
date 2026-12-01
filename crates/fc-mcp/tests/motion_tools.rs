@@ -292,7 +292,8 @@ fn a_spring_and_motion_path_set_bounce_a_node_in_along_a_curve() {
         { "op": "keys_set", "nodes": ["@sidebar"], "property": "x", "keys": [
             { "time_ms": 0, "value": -300, "easing": "spring_bouncy" }, { "time_ms": 900, "value": 0 }] },
         { "op": "keys_set", "nodes": ["@sidebar"], "property": "y", "keys": [
-            { "time_ms": 0, "value": 200, "easing": { "spring": { "bounce": 0.5 } } }, { "time_ms": 900, "value": 0 }] },
+            { "time_ms": 0, "value": 200, "easing": { "spring": { "bounce": 0.5 } } },
+            { "time_ms": 900, "value": 0 }] },
         { "op": "motion_path_set", "nodes": ["@sidebar"], "points": [
             { "time_ms": 0, "path_out": [0, -240] }, { "time_ms": 900, "path_in": [-160, 0] }] }
     ]});
@@ -307,6 +308,7 @@ fn a_spring_and_motion_path_set_bounce_a_node_in_along_a_curve() {
     let error = session.fail("motion_path_set", json!({ "board": board, "nodes": ["@sidebar"],
         "points": [{ "time_ms": 450, "path_out": [10, 0] }] }));
     assert!(error.contains("no x key at 450 ms"), "{error}");
-    let error = session.fail("keys_interpolation_set", json!({ "board": board, "nodes": ["@sidebar"], "easing": "boing" }));
+    let boing = json!({ "board": board, "nodes": ["@sidebar"], "easing": "boing" });
+    let error = session.fail("keys_interpolation_set", boing);
     assert!(error.contains("spring_bouncy"), "{error}");
 }
