@@ -242,7 +242,8 @@ are composition milliseconds. The workflow (`motion_guide` has the full text):
 | Tool | What the user does in the app |
 |:--|:--|
 | `motion_apply` | Many Motion edits as one undo step (any of the operations below) |
-| `composition_create`, `composition_update`, `composition_delete` | "Animate" a frame, the output section and Ctrl+K, delete a composition |
+| `composition_create`, `composition_update`, `composition_delete` | "Animate" a frame, the output section and Ctrl+K (`fit_to_content` too), delete a composition |
+| `composition_nest` | Drag a composition from the browser onto the timeline, or its menu's "Nest in the open composition" (MO3.6, MO8.12.1) |
 | `animation_style_apply` | The quick animation menu: fade, slide, scale in and out, with a stagger |
 | `keys_set`, `keys_move`, `keys_remove`, `keys_paste`, `keys_quantize` | The ◆ button and edits at the playhead, dragging keys, Delete, Ctrl+V, snap to frames |
 | `keys_scale` | Alt+drag a selection's end key (MO10.5.1): stretch keys in time by a `factor` or to a `duration_ms`, around the first key, each layer's own or a time |
@@ -272,6 +273,14 @@ segment (Figma Motion's time-based spring: the time to the next key is its lengt
 settles exactly on the next key). A motion path is the `x` and `y` keys at the same instants; `motion_path_set`
 gives a point its handles (`[dx, dy]` pixels), stored as each axis's part on its keys (`path_in`, `path_out`), so
 the path's shape and its timing are edited apart.
+
+**Several scenes (MOA6, `scripts/scenarios/motion_scenes.py`).** A composition nests in another as an instance of
+its frame (the frame becomes a main component, so its composition plays in every instance, as in MOA4):
+`composition_nest` puts it in the host's frame, centred, named like the frame, with a bar from `start_ms` that lasts
+the nested composition. `layers_sequence` chains the bars, `layer_timing_update` moves, trims and stretches them
+(`component_duration_ms`), `composition_update` `fit_to_content` sets the host's length. The nested scene plays at
+its own time inside its bar, instances inside it at its time, and it is hidden outside the bar; `frame_at`,
+`PosedBoard`, `composition_frame_render` and `composition_export` all render it so. No cycles.
 
 **Animated components (MOA4, `scripts/scenarios/motion_component.py`).** A main component can be a composition
 (`composition_create` with the main as `frame`, even a variant inside a set); it plays once by default. Every

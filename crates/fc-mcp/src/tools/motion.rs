@@ -11,9 +11,9 @@ use crate::Server;
 use fc_core::command::Command;
 use fc_core::design_tree::NodeRef;
 use fc_core::motion::apply::{
-    AnimationStyleApply, CompositionCreate, CompositionDelete, CompositionUpdate, KeysInterpolationSet, KeysMove,
-    KeysPaste, KeysQuantize, KeysRemove, KeysScale, KeysSet, LayerTimingUpdate, LayersSequence, LayersStagger,
-    MotionPathSet, RenderQueueAdd, RenderQueueRemove,
+    AnimationStyleApply, CompositionCreate, CompositionDelete, CompositionNest, CompositionUpdate,
+    KeysInterpolationSet, KeysMove, KeysPaste, KeysQuantize, KeysRemove, KeysScale, KeysSet, LayerTimingUpdate,
+    LayersSequence, LayersStagger, MotionPathSet, RenderQueueAdd, RenderQueueRemove,
 };
 use fc_core::motion::read::{self, CompositionList, KeysCopy, TimelineRead, TimelineView};
 use fc_core::motion::{MotionApply, MotionCommand, MotionOp, evaluate, target};
@@ -53,6 +53,7 @@ pub(super) fn tools() -> Vec<Tool> {
         op_tool!("composition_create", CompositionCreate),
         op_tool!("composition_update", CompositionUpdate),
         op_tool!("composition_delete", CompositionDelete),
+        op_tool!("composition_nest", CompositionNest),
         op_tool!("animation_style_apply", AnimationStyleApply),
         op_tool!("keys_set", KeysSet),
         op_tool!("keys_move", KeysMove),
@@ -368,6 +369,33 @@ node whose design key is `sidebar`. `timeline_read` and `design_read` give paths
   key is the spring's length, and it has settled exactly on the next key's value when that key comes. Put it on
   every property that should bounce (`x` and `y` for a move).
 
+- Timing: `keys_move` (`by_ms`), `keys_scale` (`factor: 1.5` is 1.5× slower, around the first picked key;
+  `anchor: "each_layer"` keeps every node's start; `duration_ms` sets the span), `keys_remove`, `keys_quantize` (snap to frames), `layer_timing_update`
+  (`shift_ms`, `in_ms`, `out_ms`: the node shows only in between), `layers_stagger` (`interval_ms`),
+  `layers_sequence` (one after another, `overlap_ms`). Keys picks take `property`, `start_ms`, `end_ms`.
+- `composition_update` changes `duration_ms`, or `extend_ms` (500 adds a half-second hold at the end), or
+  `fit_to_content: true` (the length becomes where the last key, out point or nested composition ends).
+
+## Several scenes: compositions inside a composition (precomps)
+Animate each scene as its own frame and composition, then make a frame for the film and nest them:
+```json
+{"board": B, "ops": [
+ {"op": "composition_create", "frame": "Film", "fps": 30},
+ {"op": "composition_nest", "nested": ["Intro", "Screen", "Outro"]},
+ {"op": "layers_sequence", "nodes": ["Intro", "Screen", "Outro"]},
+ {"op": "composition_update", "fit_to_content": true}]}
+```
+A nested composition is an instance of its frame (the frame becomes a main component), centred in the film,
+named like the frame: `"Intro"` names it inside the film, and as a `composition` it still names the scene. Its
+layer is its bar: it starts at `start_ms` (default 0) and lasts the scene's length; `layers_sequence` chains bars,
+`layer_timing_update` moves (`shift_ms`), trims (`in_ms`, `out_ms`: the content doesn't move) and stretches
+(`component_duration_ms`; the bar's end follows) it. Outside its bar the scene is hidden. The scene plays at its
+own time inside the bar, with the instances inside it, and its keys stay on it: edit them with
+`"composition": "Intro"` and every film that holds it follows. Keys the film puts on `"Intro"` (a fade between
+scenes) lie over the scene's. A composition can't go inside itself or one it holds. `timeline_read` of the film
+lists each nested scene in `instances` with its `start_ms`, `end_ms`, `in_ms` and `out_ms`;
+`composition_export` of the film plays them all.
+
 ## Motion paths (a curved move)
 `x` and `y` keys at the same instants make a path; it is straight until you bend it:
 `{"op": "motion_path_set", "nodes": ["@card"], "points": [{"time_ms": 0, "path_out": [0, -240]},
@@ -376,11 +404,6 @@ one it arrives along, `[dx, dy]` pixels from the point (y goes down), like a pen
 side straight. Only the shape changes: the easing still says how fast the node runs along it, so a spring bounces
 along the curve, past the end in the direction the path arrives. A handle a third of the way to the next point is
 straight. `timeline_read` shows each axis's part as `path_in` / `path_out` on the `x` and `y` keys.
-- Timing: `keys_move` (`by_ms`), `keys_scale` (`factor: 1.5` is 1.5× slower, around the first picked key;
-  `anchor: "each_layer"` keeps every node's start; `duration_ms` sets the span), `keys_remove`, `keys_quantize` (snap to frames), `layer_timing_update`
-  (`shift_ms`, `in_ms`, `out_ms`: the node shows only in between), `layers_stagger` (`interval_ms`),
-  `layers_sequence` (one after another, `overlap_ms`). Keys picks take `property`, `start_ms`, `end_ms`.
-- `composition_update` changes `duration_ms`, or `extend_ms` (500 adds a half-second hold at the end).
 
 ## Animated components (a hover every instance plays)
 A main component can be a composition too: `composition_create` with the main as `frame` (a variant inside a

@@ -312,3 +312,54 @@ fn a_spring_and_motion_path_set_bounce_a_node_in_along_a_curve() {
     let error = session.fail("keys_interpolation_set", boing);
     assert!(error.contains("spring_bouncy"), "{error}");
 }
+
+#[test]
+fn composition_nest_puts_scenes_in_a_film_that_plays_them_in_order_and_undoes_as_one_step() {
+    let mut session = Session::new();
+    let project = session.project();
+    let space = session.ok("board_create", json!({ "parent": project, "name": "Trailer", "kind": "Design" }));
+    let board = space["boards"][0].as_u64().unwrap();
+    let scene = |name: &str, x: f32| json!({ "op": "insert", "node": { "type": "frame", "name": name, "x": x,
+        "y": 0, "width": 320, "height": 180, "fill": "#1C1917",
+        "children": [{ "type": "text", "name": "Title", "text": name }] } });
+    let film = json!({ "op": "insert", "node": { "type": "frame", "name": "Film", "y": 400, "width": 320,
+        "height": 180 } });
+    let ops = json!([scene("Intro", 0.0), scene("Outro", 400.0), film]);
+    session.ok("design_apply", json!({ "board": board, "ops": ops }));
+    let scenes = json!({ "board": board, "ops": [
+        { "op": "composition_create", "frame": "Intro", "duration_ms": 800 },
+        { "op": "animate", "nodes": ["Intro/*"], "style": "fade_in" },
+        { "op": "composition_create", "frame": "Outro", "duration_ms": 600 },
+        { "op": "animate", "nodes": ["Outro/*"], "style": "fade_in" },
+        { "op": "composition_create", "frame": "Film" }] });
+    session.ok("motion_apply", scenes);
+    session.ok("history_checkpoint", json!({}));
+
+    let nest = json!({ "board": board, "composition": "Film", "nested": ["Intro", "Outro"] });
+    session.ok("composition_nest", nest);
+    let chain = json!({ "board": board, "ops": [
+        { "op": "layers_sequence", "composition": "Film", "nodes": ["Intro", "Outro"] },
+        { "op": "composition_update", "fit_to_content": true }] });
+    let applied = session.ok("motion_apply", chain);
+    let film = applied["compositions"].as_array().unwrap().iter().find(|view| view["name"] == "Film").unwrap();
+    assert_eq!(film["duration_ms"], 1400.0, "fitted to 800 + 600 ms: {applied}");
+    let timeline = session.ok("timeline_read", json!({ "board": board, "composition": "Film" }));
+    let instances = timeline["compositions"][0]["instances"].as_array().unwrap();
+    let bars: Vec<(String, f64, f64)> = instances
+        .iter()
+        .map(|play| (play["path"].as_str().unwrap().to_owned(), play["in_ms"].as_f64().unwrap(),
+            play["out_ms"].as_f64().unwrap()))
+        .collect();
+    assert_eq!(bars, vec![("Film/Intro".to_owned(), 0.0, 800.0), ("Film/Outro".to_owned(), 800.0, 1400.0)]);
+    let error = session.fail("composition_nest", json!({ "board": board, "composition": "Intro",
+        "nested": ["Film"] }));
+    assert!(error.contains("holds composition"), "{error}");
+
+    session.ok("history_checkpoint", json!({}));
+    let before = session.ok("design_read", json!({ "board": board, "path": "Film" })).to_string();
+    assert!(before.contains("instance"), "{before}");
+    session.ok("history_undo", json!({ "board": board }));
+    let read = session.ok("design_read", json!({ "board": board, "path": "Film" }));
+    let text = read.to_string();
+    assert!(!text.contains("instance"), "one undo takes the nest and the chain out again: {text}");
+}
