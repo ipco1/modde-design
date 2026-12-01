@@ -372,6 +372,12 @@ fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, node: Id, depth: usize, n
     let painter = ui.painter();
     icons::paint(painter, Rect::from_center_size(pos2(name_rect.left() + 7.0, center_y), Vec2::splat(14.0)), icon, theme::icon_secondary());
     painter.with_clip_rect(name_rect).text(pos2(name_rect.left() + 20.0, center_y), Align2::LEFT_CENTER, &item.name, theme::regular(theme::UI_SM), theme::text_primary());
+    if let Some(composition) = super::super::composition(app)
+        && let Some(inherited) = super::super::component::inherited(&app.doc, composition, node)
+    {
+        let mark = pos2(list.left() + MODE_X - 18.0, center_y);
+        super::super::component::paint_mark(ui, mark, &inherited.animation.name, node);
+    }
     let mode = item.paint.as_ref().map_or("normal", |paint| paint.blend.css_name());
     painter.text(pos2(list.left() + MODE_X, center_y), Align2::LEFT_CENTER, capitalised(mode), theme::regular(theme::UI_SM), theme::text_primary());
     painter.text(pos2(list.left() + MATTE_X, center_y), Align2::LEFT_CENTER, "None", theme::regular(theme::UI_SM), theme::text_tertiary());
@@ -441,6 +447,9 @@ fn layer_time(app: &FrankApp, ui: &mut Ui, time: Rect, composition: &Composition
                 paint_key_shape(&painter, pos2(x, time.center().y), KEY_HALF * 0.7, key_shape(key), theme::text_primary());
             }
         }
+    }
+    if let Some(inherited) = super::super::component::inherited(&app.doc, composition, node) {
+        super::super::component::paint_strip(app, ui, time, &inherited);
     }
     let response = ui.interact(bar.intersect(time), ui.scope_id().with(("bar", node)), Sense::click_and_drag());
     let hover = response.hover_pos();
@@ -645,14 +654,17 @@ fn shift_bars(app: &mut FrankApp, composition: &Composition, nodes: &[Id], delta
         .map(|node| {
             let layer = composition.layer(*node);
             let (start, end) = bar_span(layer, composition.duration_ms);
-            let has_in = layer.is_some_and(|layer| layer.in_ms.is_some());
-            let has_out = layer.is_some_and(|layer| layer.out_ms.is_some());
+            // An instance that plays its main's animation moves only that animation: trimming it in or out
+            // would hide the instance before its animation starts.
+            let plays_main = super::super::component::inherited(&app.doc, composition, *node).is_some();
+            let keeps_in = plays_main || layer.is_some_and(|layer| layer.in_ms.is_some());
+            let keeps_out = plays_main || layer.is_some_and(|layer| layer.out_ms.is_some());
             MotionOp::LayerTimingUpdate(LayerTimingUpdate {
                 composition: Some(fc_core::design_tree::NodeRef::Id(composition.frame)),
                 nodes: vec![fc_core::design_tree::NodeRef::Id(*node)],
                 shift_ms: Some(delta),
-                in_ms: if has_in { None } else { Some(Some(start + delta)) },
-                out_ms: if has_out { None } else { Some(Some(end + delta)) },
+                in_ms: if keeps_in { None } else { Some(Some(start + delta)) },
+                out_ms: if keeps_out { None } else { Some(Some(end + delta)) },
                 component_duration_ms: None,
             })
         })

@@ -37,6 +37,7 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
         output(app, ui, &composition);
         widgets::separator(ui);
         composition_section(app, ui, &composition);
+        super::component::main_line(ui, &app.doc, &composition);
         let selected = edit::selected_nodes(app);
         if let [node] = selected.as_slice() {
             widgets::separator(ui);
@@ -188,6 +189,9 @@ fn layer_sections(app: &mut FrankApp, ui: &mut Ui, composition: &Composition, no
     };
     let name = item.name.clone();
     ui.label(egui::RichText::new(name).font(theme::semibold(theme::UI_MD)).color(theme::text_primary()));
+    if let Some(inherited) = super::component::inherited(&app.doc, composition, node) {
+        super::component::properties_line(ui, &app.doc, &inherited);
+    }
     widgets::section_header(ui, "Transform", None);
     for row in &ROWS[..5] {
         property_row(app, ui, composition, node, row, &base);

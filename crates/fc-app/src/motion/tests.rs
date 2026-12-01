@@ -341,13 +341,13 @@ fn f9_eases_both_sides_of_the_selected_keys_and_ctrl_alt_h_holds() {
     let first = KeyRef { node: badge, property: Property::Opacity, time_ms: 0.0 };
     harness.app.motion_ui.timeline.selected_keys = vec![first];
     harness.press(Key::F9, Modifiers::NONE);
-    let key = harness.composition().layer(badge).unwrap().track(Property::Opacity).unwrap().keys[0];
+    let key = harness.composition().layer(badge).unwrap().track(Property::Opacity).unwrap().keys[0].clone();
     assert!(matches!(key.ease_out, Interpolation::Bezier(_)) && matches!(key.ease_in, Interpolation::Bezier(_)));
     harness.press(Key::H, Modifiers::COMMAND | Modifiers::ALT);
-    let key = harness.composition().layer(badge).unwrap().track(Property::Opacity).unwrap().keys[0];
+    let key = harness.composition().layer(badge).unwrap().track(Property::Opacity).unwrap().keys[0].clone();
     assert_eq!(key.ease_out, Interpolation::Hold);
     harness.press(Key::H, Modifiers::COMMAND | Modifiers::ALT);
-    let key = harness.composition().layer(badge).unwrap().track(Property::Opacity).unwrap().keys[0];
+    let key = harness.composition().layer(badge).unwrap().track(Property::Opacity).unwrap().keys[0].clone();
     assert_eq!(key.ease_out, Interpolation::Linear, "Ctrl+Alt+H again goes back");
 }
 

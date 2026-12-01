@@ -245,6 +245,7 @@ are composition milliseconds. The workflow (`motion_guide` has the full text):
 | `composition_create`, `composition_update`, `composition_delete` | "Animate" a frame, the output section and Ctrl+K, delete a composition |
 | `animation_style_apply` | The quick animation menu: fade, slide, scale in and out, with a stagger |
 | `keys_set`, `keys_move`, `keys_remove`, `keys_paste`, `keys_quantize` | The ◆ button and edits at the playhead, dragging keys, Delete, Ctrl+V, snap to frames |
+| `keys_scale` | Alt+drag a selection's end key (MO10.5.1): stretch keys in time by a `factor` or to a `duration_ms`, around the first key, each layer's own or a time (no app gesture yet) |
 | `keys_interpolation_set` | The easing menu, F9: a preset, a CSS curve, or one side (linear, hold, bezier) |
 | `layer_timing_update`, `layers_stagger`, `layers_sequence` | Dragging a layer's bar and ends, staggering and sequencing layers |
 | `timeline_read`, `composition_list`, `keys_copy` | The timeline and the frames browser; Ctrl+C on keys (read) |
@@ -260,6 +261,19 @@ The output format and resolution are `composition_update` fields (`format`, `sca
 process with `fc_render::video` (the app's render queue runs the same code) and write files only; the Draft card is
 an `item_create` of `{"FramePreview": {"board": B, "frame": F}}` placed under the design space's card (MOA2,
 `scripts/scenarios/motion_export.py`).
+
+`composition_update` also takes `extend_ms` (500 adds half a second at the end, keys stay). Editing someone else's
+animation by name is MOA3 (`scripts/scenarios/motion_edit_by_name.py`): `timeline_read`, one `motion_apply` with
+`keys_scale`, `keys_interpolation_set` and `extend_ms`, a frame render, `timeline_read` again.
+
+**Animated components (MOA4, `scripts/scenarios/motion_component.py`).** A main component can be a composition
+(`composition_create` with the main as `frame`, even a variant inside a set); it plays once by default. Every
+instance inside another composition plays it at evaluation time (`fc_core::motion::instances`): the main's layers
+are mapped onto the instance's mirrors by their `source`, so no key is copied and a change to the main reaches
+every instance. An instance's own timing is its layer in the host: `layer_timing_update` `shift_ms` delays it,
+`component_duration_ms` gives it its own length. Fill keys take colour variables (`"$ink-hover"`), resolved in the
+composition frame's mode and again when variables change. `timeline_read` lists the playing instances under
+`instances` and a main's composition says `instance_count`.
 
 ### Components and the design system
 

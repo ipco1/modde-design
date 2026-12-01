@@ -18,6 +18,7 @@
 //! revision, the composition or the expanded rows change, and drawn through a virtualised scroll area.
 
 pub mod bars;
+pub mod component;
 pub mod browser;
 pub mod edit;
 pub mod keys;
@@ -28,6 +29,8 @@ pub mod timeline;
 pub mod viewer;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod component_tests;
 
 use crate::app::FrankApp;
 use crate::{theme, topbar, widgets};

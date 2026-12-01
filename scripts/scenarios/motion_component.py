@@ -63,7 +63,9 @@ def boxes(tree, root):
     stack = [(root, 0.0, 0.0)]
     while stack:
         node_id, left, top = stack.pop()
-        node = nodes[node_id]
+        node = nodes.get(node_id)
+        if node is None:
+            continue
         x = left + (node.get("x", 0.0) if node_id != root else 0.0)
         y = top + (node.get("y", 0.0) if node_id != root else 0.0)
         found[node_id] = (x, y, node.get("width", 0.0), node.get("height", 0.0))

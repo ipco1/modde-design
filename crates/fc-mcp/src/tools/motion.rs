@@ -367,6 +367,14 @@ node whose design key is `sidebar`. `timeline_read` and `design_read` give paths
   (`shift_ms`, `in_ms`, `out_ms`: the node shows only in between), `layers_stagger` (`interval_ms`),
   `layers_sequence` (one after another, `overlap_ms`). Keys picks take `property`, `start_ms`, `end_ms`.
 - `composition_update` changes `duration_ms`, or `extend_ms` (500 adds a half-second hold at the end).
+
+## Animated components (a hover every instance plays)
+A main component can be a composition too: `composition_create` with the main as `frame` (a variant inside a
+set works: `"Button/state=default, type=primary"`). Its keys are its animation ("Hover"); it plays once. Every
+instance inside any other composition plays it, nothing to copy: change the main's keys or length and every
+instance follows. An instance's own timing is its layer in that composition: `layer_timing_update` `shift_ms`
+starts it later, `component_duration_ms` gives it its own length. Fill keys take colour variables
+(`"$ink-hover"`), so a hover goes to its token. `timeline_read` lists the instances that play (`instances`).
 - `keys_copy` (read) + `keys_paste` (`at_ms`) reuse a motion on other nodes.
 Each operation is also a tool of the same name with `board`.
 

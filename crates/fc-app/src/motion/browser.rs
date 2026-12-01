@@ -2,7 +2,8 @@
 //! of pages (the project's design spaces, with how many frames each has) and a column of the open page's top-level
 //! frames with a thumbnail, the name and the size, or the composition's length as a badge. A frame without a
 //! composition offers "Animate" (MO3.4, `composition_create`). Right-click a frame: Send to Draft, Open in Design,
-//! Delete animation.
+//! Delete animation. Below the frames, the board's main components (`component.rs`): opening one edits the
+//! animation every instance plays.
 //!
 //! Thumbnails are the frame previews of `media::frame_preview` (same renderer, same budget); a composition plays
 //! in its thumbnail while hovered (MO3.2.2), never under reduced motion.
@@ -102,6 +103,7 @@ fn frames(app: &mut FrankApp, ui: &mut Ui) {
     section_label(ui, &format!("Frames · {page}"));
     let frames = super::top_frames(&app.doc);
     let mut action = None;
+    let mut component_action = None;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         for frame in frames {
             if let Some(picked) = frame_tile(app, ui, frame) {
@@ -109,7 +111,11 @@ fn frames(app: &mut FrankApp, ui: &mut Ui) {
             }
             ui.add_space(THUMB_GAP);
         }
+        component_action = super::component::browser_section(app, ui);
     });
+    if let Some(super::component::ComponentAction::Open(main)) = component_action {
+        super::open_composition(app, main);
+    }
     let ctx = ui.ctx().clone();
     match action {
         Some(FrameAction::Open(frame)) => super::open_composition(app, frame),
