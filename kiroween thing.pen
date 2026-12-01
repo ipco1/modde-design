@@ -201392,8 +201392,8 @@
         {
           "type": "frame",
           "id": "i3UXht",
-          "x": 0,
-          "y": 24386,
+          "x": 104,
+          "y": 25487,
           "name": "07c-old · Rejected look (2026-11-30), kept until the owner confirms",
           "fill": "$bg/panel",
           "layout": "vertical",
@@ -216399,10 +216399,10 @@
         {
           "type": "frame",
           "id": "eGS4e",
-          "x": 38654,
-          "y": 7000,
+          "x": 39742,
+          "y": 3896,
           "name": "07c · Context menus and floating bars",
-          "width": 12000,
+          "width": 13648,
           "fill": "$bg/panel",
           "layout": "vertical",
           "gap": "$space/64",
@@ -217726,7 +217726,7 @@
                                       "fill": "#FFA8DB",
                                       "width": 18,
                                       "height": 18,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     },
                                     {
@@ -217785,7 +217785,7 @@
                                       "fill": "#FFA8DB",
                                       "width": 18,
                                       "height": 18,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     },
                                     {
@@ -217844,7 +217844,7 @@
                                       "fill": "#FFA8DB",
                                       "width": 18,
                                       "height": 18,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     },
                                     {
@@ -221611,7 +221611,7 @@
                                       "fill": "$card/gray",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -221633,7 +221633,7 @@
                                       "fill": "$card/charcoal",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -221655,7 +221655,7 @@
                                       "fill": "$card/teal",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -221677,7 +221677,7 @@
                                       "fill": "$card/green",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -221699,7 +221699,7 @@
                                       "fill": "$card/brown",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -221722,7 +221722,7 @@
                                       "fill": "$card/yellow",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -221744,7 +221744,7 @@
                                       "fill": "$card/orange",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -221766,7 +221766,7 @@
                                       "fill": "$card/red",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -221788,7 +221788,7 @@
                                       "fill": "$card/pink",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -221810,7 +221810,7 @@
                                       "fill": "$card/purple",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -221832,7 +221832,7 @@
                                       "fill": "$card/sky",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -221854,7 +221854,7 @@
                                       "fill": "$card/blue",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -221886,7 +221886,7 @@
                                       "fill": "#FFFFFF",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -221908,7 +221908,7 @@
                                       "fill": "$card/pastel-1",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -221930,7 +221930,7 @@
                                       "fill": "$card/pastel-2",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -221952,7 +221952,7 @@
                                       "fill": "$card/pastel-3",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -221974,7 +221974,7 @@
                                       "fill": "$card/pastel-4",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -221996,7 +221996,7 @@
                                       "fill": "$card/pastel-5",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -222018,7 +222018,7 @@
                                       "fill": "$card/pastel-6",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -222040,7 +222040,7 @@
                                       "fill": "$card/pastel-7",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -222176,7 +222176,7 @@
                                       "fill": "#1E1E1E",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -222198,7 +222198,7 @@
                                       "fill": "$text-color/gray",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -222220,7 +222220,7 @@
                                       "fill": "$text-color/red",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -222242,7 +222242,7 @@
                                       "fill": "$text-color/orange",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -222264,7 +222264,7 @@
                                       "fill": "$text-color/green",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -222286,7 +222286,7 @@
                                       "fill": "$text-color/blue",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -222308,7 +222308,7 @@
                                       "fill": "$text-color/purple",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -222743,7 +222743,7 @@
                                       "fill": "#FFFFFF",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -222765,7 +222765,7 @@
                                       "fill": "$card/gray",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -222787,7 +222787,7 @@
                                       "fill": "$card/charcoal",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -222809,7 +222809,7 @@
                                       "fill": "$card/teal",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -222831,7 +222831,7 @@
                                       "fill": "$card/green",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -222853,7 +222853,7 @@
                                       "fill": "$card/brown",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -222875,7 +222875,7 @@
                                       "fill": "$card/yellow",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -222897,7 +222897,7 @@
                                       "fill": "$card/orange",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -222919,7 +222919,7 @@
                                       "fill": "$card/red",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -222941,7 +222941,7 @@
                                       "fill": "$card/pink",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -222963,7 +222963,7 @@
                                       "fill": "$card/purple",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -222985,7 +222985,7 @@
                                       "fill": "$card/sky",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -223252,7 +223252,7 @@
                                       "fill": "#1E1E1E",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -223276,7 +223276,7 @@
                                       "fill": "#757575",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -223298,7 +223298,7 @@
                                       "fill": "$card/teal",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -223320,7 +223320,7 @@
                                       "fill": "$card/green",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -223342,7 +223342,7 @@
                                       "fill": "$card/brown",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -223364,7 +223364,7 @@
                                       "fill": "$card/yellow",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -223386,7 +223386,7 @@
                                       "fill": "$card/orange",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -223408,7 +223408,7 @@
                                       "fill": "$card/red",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -223430,7 +223430,7 @@
                                       "fill": "$card/pink",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -223452,7 +223452,7 @@
                                       "fill": "$card/purple",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -223474,7 +223474,7 @@
                                       "fill": "$card/sky",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -223496,7 +223496,7 @@
                                       "fill": "$card/blue",
                                       "width": 24,
                                       "height": 24,
-                                      "stroke": "#FFFFFF26",
+                                      "stroke": "#FFFFFF4D",
                                       "strokeWidth": 1
                                     }
                                   ]
@@ -224900,7 +224900,7 @@
                         },
                         {
                           "type": "frame",
-                          "id": "s5ckji",
+                          "id": "czVzW",
                           "name": "Pop/Dash",
                           "context": "Popover · Dash",
                           "reusable": true,
@@ -224923,64 +224923,79 @@
                           "alignItems": "center",
                           "children": [
                             {
-                              "id": "PnkrN",
-                              "type": "ref",
-                              "ref": "y2RkPb",
-                              "variant": {
-                                "state": "on"
-                              },
+                              "type": "frame",
+                              "id": "TmoiE",
                               "name": "Solid",
-                              "descendants": {
-                                "C2CJv": {
-                                  "id": "AVqHn",
-                                  "type": "ref",
-                                  "ref": "GWnFE",
-                                  "name": "Icon",
-                                  "width": 16,
-                                  "height": 16,
-                                  "fill": "$overlay/text"
+                              "width": 32,
+                              "height": 24,
+                              "fill": "$accent/default",
+                              "cornerRadius": "$radius/sm",
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "Deqdk",
+                                  "name": "Stroke",
+                                  "geometry": "M0 1h18",
+                                  "width": 18,
+                                  "height": 2,
+                                  "stroke": "$overlay/text",
+                                  "strokeWidth": 2
                                 }
-                              }
+                              ]
                             },
                             {
-                              "id": "b60Q9",
-                              "type": "ref",
-                              "ref": "y2RkPb",
-                              "variant": {
-                                "state": "rest"
-                              },
+                              "type": "frame",
+                              "id": "NBLhP",
                               "name": "Dashed",
-                              "descendants": {
-                                "l6hMjD": {
-                                  "id": "V0e5D",
-                                  "type": "ref",
-                                  "ref": "Ci3oQ",
-                                  "name": "Icon",
-                                  "width": 16,
-                                  "height": 16,
-                                  "fill": "$overlay/text"
+                              "width": 32,
+                              "height": 24,
+                              "cornerRadius": "$radius/sm",
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "W08HmD",
+                                  "name": "Stroke",
+                                  "geometry": "M0 1h18",
+                                  "width": 18,
+                                  "height": 2,
+                                  "stroke": "$overlay/text",
+                                  "strokeWidth": 2,
+                                  "strokeDash": [
+                                    4,
+                                    3
+                                  ]
                                 }
-                              }
+                              ]
                             },
                             {
-                              "id": "HQWrB",
-                              "type": "ref",
-                              "ref": "y2RkPb",
-                              "variant": {
-                                "state": "rest"
-                              },
+                              "type": "frame",
+                              "id": "DQzkr",
                               "name": "Dotted",
-                              "descendants": {
-                                "l6hMjD": {
-                                  "id": "NT0gE",
-                                  "type": "ref",
-                                  "ref": "fwsiU",
-                                  "name": "Icon",
-                                  "width": 16,
-                                  "height": 16,
-                                  "fill": "$overlay/text"
+                              "width": 32,
+                              "height": 24,
+                              "cornerRadius": "$radius/sm",
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "BTPTY",
+                                  "name": "Stroke",
+                                  "geometry": "M0 1h18",
+                                  "width": 18,
+                                  "height": 2,
+                                  "stroke": "$overlay/text",
+                                  "strokeWidth": 2,
+                                  "strokeDash": [
+                                    2,
+                                    2
+                                  ]
                                 }
-                              }
+                              ]
                             }
                           ]
                         }
@@ -227590,108 +227605,14 @@
                               "width": 240,
                               "height": 170,
                               "stroke": "$selection/box",
-                              "strokeWidth": 1.5,
-                              "layout": "none",
-                              "children": [
-                                {
-                                  "type": "rectangle",
-                                  "cornerRadius": 2,
-                                  "id": "GXxbe",
-                                  "x": -5,
-                                  "y": -5,
-                                  "name": "Handle",
-                                  "fill": "#FFFFFF",
-                                  "width": 10,
-                                  "height": 10,
-                                  "stroke": "$selection/box",
-                                  "strokeWidth": 1.5
-                                },
-                                {
-                                  "type": "rectangle",
-                                  "cornerRadius": 2,
-                                  "id": "dmifm",
-                                  "x": 235,
-                                  "y": -5,
-                                  "name": "Handle",
-                                  "fill": "#FFFFFF",
-                                  "width": 10,
-                                  "height": 10,
-                                  "stroke": "$selection/box",
-                                  "strokeWidth": 1.5
-                                },
-                                {
-                                  "type": "rectangle",
-                                  "cornerRadius": 2,
-                                  "id": "B9HkUW",
-                                  "x": -5,
-                                  "y": 165,
-                                  "name": "Handle",
-                                  "fill": "#FFFFFF",
-                                  "width": 10,
-                                  "height": 10,
-                                  "stroke": "$selection/box",
-                                  "strokeWidth": 1.5
-                                },
-                                {
-                                  "type": "rectangle",
-                                  "cornerRadius": 2,
-                                  "id": "XL4rL",
-                                  "x": 235,
-                                  "y": 165,
-                                  "name": "Handle",
-                                  "fill": "#FFFFFF",
-                                  "width": 10,
-                                  "height": 10,
-                                  "stroke": "$selection/box",
-                                  "strokeWidth": 1.5
-                                },
-                                {
-                                  "type": "ellipse",
-                                  "id": "El4uR",
-                                  "x": 116.5,
-                                  "y": -21.5,
-                                  "name": "Connector dot",
-                                  "fill": "#7EC8FC",
-                                  "width": 7,
-                                  "height": 7
-                                },
-                                {
-                                  "type": "ellipse",
-                                  "id": "N8AJm",
-                                  "x": 254.5,
-                                  "y": 81.5,
-                                  "name": "Connector dot",
-                                  "fill": "#7EC8FC",
-                                  "width": 7,
-                                  "height": 7
-                                },
-                                {
-                                  "type": "ellipse",
-                                  "id": "G2s4aP",
-                                  "x": 116.5,
-                                  "y": 184.5,
-                                  "name": "Connector dot",
-                                  "fill": "#7EC8FC",
-                                  "width": 7,
-                                  "height": 7
-                                },
-                                {
-                                  "type": "ellipse",
-                                  "id": "qiWtC",
-                                  "x": -21.5,
-                                  "y": 81.5,
-                                  "name": "Connector dot",
-                                  "fill": "#7EC8FC",
-                                  "width": 7,
-                                  "height": 7
-                                }
-                              ]
+                              "strokeWidth": 1,
+                              "layout": "none"
                             },
                             {
                               "type": "frame",
                               "id": "Dg3vV",
                               "x": 255,
-                              "y": 128,
+                              "y": 152,
                               "name": "Floating bar",
                               "clip": true,
                               "height": 40,
@@ -228021,11 +227942,11 @@
                             },
                             {
                               "type": "frame",
-                              "id": "j4ij0",
+                              "id": "qaFzn",
                               "x": 186,
                               "y": 216,
                               "name": "Selection",
-                              "width": 228,
+                              "width": 232,
                               "height": 56,
                               "stroke": "$selection/box",
                               "strokeWidth": 1.5,
@@ -228034,7 +227955,7 @@
                                 {
                                   "type": "rectangle",
                                   "cornerRadius": 2,
-                                  "id": "muO6Z",
+                                  "id": "ATWPI",
                                   "x": -5,
                                   "y": -5,
                                   "name": "Handle",
@@ -228047,8 +227968,8 @@
                                 {
                                   "type": "rectangle",
                                   "cornerRadius": 2,
-                                  "id": "K5MOau",
-                                  "x": 223,
+                                  "id": "vzUik",
+                                  "x": 227,
                                   "y": -5,
                                   "name": "Handle",
                                   "fill": "#FFFFFF",
@@ -228060,7 +227981,7 @@
                                 {
                                   "type": "rectangle",
                                   "cornerRadius": 2,
-                                  "id": "Lbk2n",
+                                  "id": "ynAmD",
                                   "x": -5,
                                   "y": 51,
                                   "name": "Handle",
@@ -228073,8 +227994,8 @@
                                 {
                                   "type": "rectangle",
                                   "cornerRadius": 2,
-                                  "id": "oIsVZ",
-                                  "x": 223,
+                                  "id": "e0Uij",
+                                  "x": 227,
                                   "y": 51,
                                   "name": "Handle",
                                   "fill": "#FFFFFF",
@@ -228085,8 +228006,8 @@
                                 },
                                 {
                                   "type": "ellipse",
-                                  "id": "I8Tst",
-                                  "x": 110.5,
+                                  "id": "iY4GL",
+                                  "x": 112.5,
                                   "y": -21.5,
                                   "name": "Connector dot",
                                   "fill": "#7EC8FC",
@@ -228095,8 +228016,8 @@
                                 },
                                 {
                                   "type": "ellipse",
-                                  "id": "hxpNK",
-                                  "x": 242.5,
+                                  "id": "hIxt2",
+                                  "x": 246.5,
                                   "y": 24.5,
                                   "name": "Connector dot",
                                   "fill": "#7EC8FC",
@@ -228105,8 +228026,8 @@
                                 },
                                 {
                                   "type": "ellipse",
-                                  "id": "xcTZO",
-                                  "x": 110.5,
+                                  "id": "XfGBE",
+                                  "x": 112.5,
                                   "y": 70.5,
                                   "name": "Connector dot",
                                   "fill": "#7EC8FC",
@@ -228115,7 +228036,7 @@
                                 },
                                 {
                                   "type": "ellipse",
-                                  "id": "OrUj0",
+                                  "id": "isqP1",
                                   "x": -21.5,
                                   "y": 24.5,
                                   "name": "Connector dot",
@@ -228130,7 +228051,7 @@
                               "type": "ref",
                               "ref": "Ewn7w",
                               "name": "Floating bar",
-                              "x": 42,
+                              "x": 44,
                               "y": 144
                             }
                           ]
@@ -228185,11 +228106,11 @@
                             },
                             {
                               "type": "frame",
-                              "id": "UneLh",
+                              "id": "i2x7G9",
                               "x": 186,
                               "y": 216,
                               "name": "Selection",
-                              "width": 228,
+                              "width": 232,
                               "height": 56,
                               "stroke": "$selection/box",
                               "strokeWidth": 1,
@@ -228200,7 +228121,7 @@
                               "type": "ref",
                               "ref": "Ewn7w",
                               "name": "Floating bar",
-                              "x": 42,
+                              "x": 44,
                               "y": 168,
                               "descendants": {
                                 "xsqRy": {
@@ -228215,7 +228136,7 @@
                               "type": "ref",
                               "ref": "X5XLCT",
                               "name": "Popover",
-                              "x": 50,
+                              "x": 52,
                               "y": 84
                             }
                           ]
@@ -229341,7 +229262,7 @@
                               "type": "ref",
                               "ref": "E6Pct",
                               "name": "Popover",
-                              "x": 348,
+                              "x": 209,
                               "y": 96
                             }
                           ]
@@ -232134,7 +232055,7 @@
                               "name": "Menu",
                               "width": 220,
                               "x": 252,
-                              "y": 394,
+                              "y": 382,
                               "descendants": {
                                 "M3u1N": {
                                   "type": "frame",
@@ -233117,6 +233038,9 @@
                                       "name": "Paste",
                                       "width": "fill_container",
                                       "descendants": {
+                                        "iVELK": {
+                                          "enabled": true
+                                        },
                                         "fJW0X": {
                                           "content": "Paste"
                                         },
@@ -233136,6 +233060,9 @@
                                       "name": "Paste here",
                                       "width": "fill_container",
                                       "descendants": {
+                                        "iVELK": {
+                                          "enabled": true
+                                        },
                                         "fJW0X": {
                                           "content": "Paste here"
                                         },
@@ -233162,6 +233089,9 @@
                                       "name": "Select all",
                                       "width": "fill_container",
                                       "descendants": {
+                                        "iVELK": {
+                                          "enabled": true
+                                        },
                                         "fJW0X": {
                                           "content": "Select all"
                                         },
@@ -233980,6 +233910,9 @@
                                       "name": "Copy",
                                       "width": "fill_container",
                                       "descendants": {
+                                        "iVELK": {
+                                          "enabled": true
+                                        },
                                         "fJW0X": {
                                           "content": "Copy"
                                         },
@@ -233999,6 +233932,9 @@
                                       "name": "Paste",
                                       "width": "fill_container",
                                       "descendants": {
+                                        "iVELK": {
+                                          "enabled": true
+                                        },
                                         "fJW0X": {
                                           "content": "Paste"
                                         },
@@ -234018,6 +233954,9 @@
                                       "name": "Duplicate",
                                       "width": "fill_container",
                                       "descendants": {
+                                        "iVELK": {
+                                          "enabled": true
+                                        },
                                         "fJW0X": {
                                           "content": "Duplicate"
                                         },
@@ -234044,6 +233983,9 @@
                                       "name": "Trim in at playhead",
                                       "width": "fill_container",
                                       "descendants": {
+                                        "iVELK": {
+                                          "enabled": true
+                                        },
                                         "fJW0X": {
                                           "content": "Trim in at playhead"
                                         },
@@ -234063,6 +234005,9 @@
                                       "name": "Trim out at playhead",
                                       "width": "fill_container",
                                       "descendants": {
+                                        "iVELK": {
+                                          "enabled": true
+                                        },
                                         "fJW0X": {
                                           "content": "Trim out at playhead"
                                         },
@@ -234082,6 +234027,9 @@
                                       "name": "Split layer",
                                       "width": "fill_container",
                                       "descendants": {
+                                        "iVELK": {
+                                          "enabled": true
+                                        },
                                         "fJW0X": {
                                           "content": "Split layer"
                                         },
@@ -234101,6 +234049,9 @@
                                       "name": "Sequence layers…",
                                       "width": "fill_container",
                                       "descendants": {
+                                        "iVELK": {
+                                          "enabled": true
+                                        },
                                         "fJW0X": {
                                           "content": "Sequence layers…"
                                         },
@@ -234120,6 +234071,9 @@
                                       "name": "Stagger…",
                                       "width": "fill_container",
                                       "descendants": {
+                                        "iVELK": {
+                                          "enabled": true
+                                        },
                                         "fJW0X": {
                                           "content": "Stagger…"
                                         },
@@ -234146,6 +234100,9 @@
                                       "name": "Precompose",
                                       "width": "fill_container",
                                       "descendants": {
+                                        "iVELK": {
+                                          "enabled": true
+                                        },
                                         "fJW0X": {
                                           "content": "Precompose"
                                         },
@@ -234165,6 +234122,9 @@
                                       "name": "Parent",
                                       "width": "fill_container",
                                       "descendants": {
+                                        "KbnWy": {
+                                          "enabled": true
+                                        },
                                         "u6wAu6": {
                                           "content": "Parent"
                                         }
@@ -234181,6 +234141,9 @@
                                       "name": "Track matte",
                                       "width": "fill_container",
                                       "descendants": {
+                                        "KbnWy": {
+                                          "enabled": true
+                                        },
                                         "u6wAu6": {
                                           "content": "Track matte"
                                         }
@@ -234223,6 +234186,9 @@
                                       "name": "Send to Draft",
                                       "width": "fill_container",
                                       "descendants": {
+                                        "iVELK": {
+                                          "enabled": true
+                                        },
                                         "fJW0X": {
                                           "content": "Send to Draft"
                                         },
@@ -234249,6 +234215,9 @@
                                       "name": "Delete",
                                       "width": "fill_container",
                                       "descendants": {
+                                        "iVELK": {
+                                          "enabled": true
+                                        },
                                         "fJW0X": {
                                           "content": "Delete"
                                         },
@@ -238591,13 +238560,26 @@
                                   }
                                 },
                                 {
+                                  "id": "rLDd1",
+                                  "type": "ref",
+                                  "ref": "I7aj8",
+                                  "name": "Floating bar",
+                                  "x": 8,
+                                  "y": 64,
+                                  "descendants": {
+                                    "y0oV5c/CoGte": {
+                                      "content": "20"
+                                    }
+                                  }
+                                },
+                                {
                                   "type": "frame",
-                                  "id": "lbOae",
-                                  "x": 132,
-                                  "y": 128,
+                                  "id": "S9W7mD",
+                                  "x": 84,
+                                  "y": 116,
                                   "name": "Selection",
-                                  "width": 200,
-                                  "height": 58,
+                                  "width": 216,
+                                  "height": 54,
                                   "stroke": "$selection/box",
                                   "strokeWidth": 1.5,
                                   "layout": "none",
@@ -238605,7 +238587,7 @@
                                     {
                                       "type": "rectangle",
                                       "cornerRadius": 2,
-                                      "id": "cuCej",
+                                      "id": "fqy9W",
                                       "x": -5,
                                       "y": -5,
                                       "name": "Handle",
@@ -238618,8 +238600,8 @@
                                     {
                                       "type": "rectangle",
                                       "cornerRadius": 2,
-                                      "id": "pN9dd",
-                                      "x": 195,
+                                      "id": "K4dTvB",
+                                      "x": 211,
                                       "y": -5,
                                       "name": "Handle",
                                       "fill": "#FFFFFF",
@@ -238631,9 +238613,9 @@
                                     {
                                       "type": "rectangle",
                                       "cornerRadius": 2,
-                                      "id": "OB16T",
+                                      "id": "bcr5d",
                                       "x": -5,
-                                      "y": 53,
+                                      "y": 49,
                                       "name": "Handle",
                                       "fill": "#FFFFFF",
                                       "width": 10,
@@ -238644,9 +238626,9 @@
                                     {
                                       "type": "rectangle",
                                       "cornerRadius": 2,
-                                      "id": "Z7PjXw",
-                                      "x": 195,
-                                      "y": 53,
+                                      "id": "JDzuj",
+                                      "x": 211,
+                                      "y": 49,
                                       "name": "Handle",
                                       "fill": "#FFFFFF",
                                       "width": 10,
@@ -238655,14 +238637,6 @@
                                       "strokeWidth": 1.5
                                     }
                                   ]
-                                },
-                                {
-                                  "id": "rLDd1",
-                                  "type": "ref",
-                                  "ref": "I7aj8",
-                                  "name": "Floating bar",
-                                  "x": 5,
-                                  "y": 56
                                 }
                               ]
                             },
@@ -238860,7 +238834,7 @@
                                   "ref": "Ewn7w",
                                   "name": "Floating bar",
                                   "x": 8,
-                                  "y": 85,
+                                  "y": 65,
                                   "descendants": {
                                     "n18xm": {
                                       "variant": {
@@ -238875,7 +238849,7 @@
                                   "ref": "WfgwQ",
                                   "name": "Popover",
                                   "x": 134,
-                                  "y": 133
+                                  "y": 113
                                 }
                               ]
                             },
@@ -242664,13 +242638,26 @@
                                   }
                                 },
                                 {
+                                  "id": "o9gVL",
+                                  "type": "ref",
+                                  "ref": "I7aj8",
+                                  "name": "Floating bar",
+                                  "x": 8,
+                                  "y": 64,
+                                  "descendants": {
+                                    "y0oV5c/CoGte": {
+                                      "content": "20"
+                                    }
+                                  }
+                                },
+                                {
                                   "type": "frame",
-                                  "id": "xlE6c",
-                                  "x": 132,
-                                  "y": 128,
+                                  "id": "D6BoWg",
+                                  "x": 84,
+                                  "y": 116,
                                   "name": "Selection",
-                                  "width": 200,
-                                  "height": 58,
+                                  "width": 216,
+                                  "height": 54,
                                   "stroke": "$selection/box",
                                   "strokeWidth": 1.5,
                                   "layout": "none",
@@ -242678,7 +242665,7 @@
                                     {
                                       "type": "rectangle",
                                       "cornerRadius": 2,
-                                      "id": "SjZF0",
+                                      "id": "p4coy",
                                       "x": -5,
                                       "y": -5,
                                       "name": "Handle",
@@ -242691,8 +242678,8 @@
                                     {
                                       "type": "rectangle",
                                       "cornerRadius": 2,
-                                      "id": "HgmCN",
-                                      "x": 195,
+                                      "id": "kDGM4",
+                                      "x": 211,
                                       "y": -5,
                                       "name": "Handle",
                                       "fill": "#FFFFFF",
@@ -242704,9 +242691,9 @@
                                     {
                                       "type": "rectangle",
                                       "cornerRadius": 2,
-                                      "id": "pIUjt",
+                                      "id": "ATO0j",
                                       "x": -5,
-                                      "y": 53,
+                                      "y": 49,
                                       "name": "Handle",
                                       "fill": "#FFFFFF",
                                       "width": 10,
@@ -242717,9 +242704,9 @@
                                     {
                                       "type": "rectangle",
                                       "cornerRadius": 2,
-                                      "id": "f4F9m",
-                                      "x": 195,
-                                      "y": 53,
+                                      "id": "iC2GL",
+                                      "x": 211,
+                                      "y": 49,
                                       "name": "Handle",
                                       "fill": "#FFFFFF",
                                       "width": 10,
@@ -242728,14 +242715,6 @@
                                       "strokeWidth": 1.5
                                     }
                                   ]
-                                },
-                                {
-                                  "id": "o9gVL",
-                                  "type": "ref",
-                                  "ref": "I7aj8",
-                                  "name": "Floating bar",
-                                  "x": 5,
-                                  "y": 56
                                 }
                               ]
                             },
@@ -242933,7 +242912,7 @@
                                   "ref": "Ewn7w",
                                   "name": "Floating bar",
                                   "x": 8,
-                                  "y": 85,
+                                  "y": 65,
                                   "descendants": {
                                     "n18xm": {
                                       "variant": {
@@ -242948,7 +242927,7 @@
                                   "ref": "WfgwQ",
                                   "name": "Popover",
                                   "x": 134,
-                                  "y": 133
+                                  "y": 113
                                 }
                               ]
                             },

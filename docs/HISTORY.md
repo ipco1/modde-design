@@ -2,9 +2,24 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
-## 2026-12-01 · Motion in the app, export and Send to Draft: MOA2 passes, MOP1 ready (branch `feat/motion-app`)
+## 2026-11-30 ┬À Check of the new 07c (layout, sizes, fit)
+- Checked by script over all of `eGS4e`: every overlay (menu, submenu, bar, popover, selection with its handles)
+  inside its stage or screen canvas; 605 menu labels and shortcuts against their row width (none cut); 37 bar
+  instances all 40 px; every bar button 24 px; no icon lost on a variant switch.
+- Fixed: the Image submenu cut 4 px at the bottom of its stage; the Dash popover drew a connector icon and a
+  white block instead of solid, dashed and dotted lines; dark swatches (charcoal, black) vanished on the dark
+  surface (edge raised to 30 % white, 54 swatches); text selections now hug the text; the locked note shows a
+  plain box and its Unlock bar 8 px above it; the board icon popover sits over its button; menus with a check
+  column align every label to it (Design canvas, Motion layer); X-08 selection now marks the real heading, the
+  bar stays inside the canvas and its size field shows 20; X-09 bar keeps the 12 px gap below the title.
+- Left as is (not from this work): clipping warnings inside old components (image stack layers, the
+  `todo-space` connector label, Motion ruler ticks) are by design; the `fill_container` warning on the Motion
+  output rows (`EYaUe` and others) is a false alarm, the parent is vertical and the panel renders right.
+- Re-exported the 18 screens and 8 sections. Verified with Pencil screenshots of every scene.
+
+## 2026-12-01 ┬À Motion in the app, export and Send to Draft: MOA2 passes, MOP1 ready (branch `feat/motion-app`)
 - **Data safety.** `FILE_VERSION` 6 (`model.rs`, `migrate.rs`): a build now refuses a `workspace.json` newer than
-  its own version ("saved by a newer Frankencanvas … nothing was changed") instead of opening it and dropping the
+  its own version ("saved by a newer Frankencanvas ÔÇª nothing was changed") instead of opening it and dropping the
   fields it doesn't know on the next save. The app never writes over a project it couldn't open
   (`Autosave::refuse_writes`; the error stays as a toast). Builds before this one can't be fixed: they still open
   a v6 file and lose Motion (and a `FramePreview` card makes them fail to parse, which shows their sample instead
@@ -18,7 +33,7 @@ Every agent adds an entry after each session: date, what changed and where, veri
   Send to Draft puts it. `BoardView::render_queue` for live reads.
 - **fc-render** (new crate, shared by app and MCP): `raster.rs` (moved from `fc-mcp/src/render.rs`, plus exact-size
   pixels) and `video.rs` (frames drawn once and fed to one ffmpeg per format: H.264 MP4 with even sides, palette GIF
-  at ≤ 30 fps looping like the composition, PNG sequence; ping-pong renders there and back; a stopped or failed
+  at Ôëñ 30 fps looping like the composition, PNG sequence; ping-pong renders there and back; a stopped or failed
   render deletes its files; at most 36 000 frames).
 - **MCP:** `render_queue_add`, `render_queue_remove`, `composition_export`, `render_queue_render`,
   `frame_send_to_draft` (267 tools), tests in `tests/motion_tools.rs`, README section.
@@ -33,11 +48,11 @@ Every agent adds an entry after each session: date, what changed and where, veri
   bars in the label colour, property rows with keys shaped by easing, graph editor, footer with frame render time
   and time zoom). Editing: keys (diamond, auto-key drags, edits at the playhead), select, drag on whole frames,
   copy/paste, delete, bar move and trim, stagger, the key easing menu (Linear, Ease in, Ease out, Easy ease, Hold,
-  Custom…). After Effects keys scoped to Motion (`keys.rs`, `shortcuts.rs`). Render queue worker with progress and
-  toasts (`render.rs`). Draft: `FramePreview` card playing the loop (budget `MAX_PLAYING` 6, ≤ 48 frames at ≤ 384 px,
+  CustomÔÇª). After Effects keys scoped to Motion (`keys.rs`, `shortcuts.rs`). Render queue worker with progress and
+  toasts (`render.rs`). Draft: `FramePreview` card playing the loop (budget `MAX_PLAYING` 6, Ôëñ 48 frames at Ôëñ 384 px,
   one worker, evicted after 10 s; still under reduced motion) and its lightbox. Design's frame menu has Send to
   Draft and Animate in Motion. Every edit is `Command::Motion` (or the Design/Draft command it is).
-- **Scenarios.** MOA2 passed on `3028e04`: 3 calls; MP4 H.264 1440 × 1024, 60 frames, 2.0 s; GIF 60 frames, loops;
+- **Scenarios.** MOA2 passed on `3028e04`: 3 calls; MP4 H.264 1440 ├ù 1024, 60 frames, 2.0 s; GIF 60 frames, loops;
   Draft card animated; render 31.7 s in a dev build (`docs/scenarios/MOA2-export-and-send.md`,
   `scripts/scenarios/motion_export.py`; files in `target/scenarios/MOA2/`, frames looked at). MOP1 is **ready for a
   person** (`docs/scenarios/MOP1-first-15-minutes-in-motion.md`): every step has a headless test in
@@ -48,7 +63,7 @@ Every agent adds an entry after each session: date, what changed and where, veri
   --workspace` (all pass), MOA2 end to end with a fresh `fc-mcp`. Not verified: nobody has used the Motion screen;
   no screenshot of the app was taken (owner's rule); no release-build timing.
 
-## 2026-12-01 · Motion core and MCP: MOA1 passes (branch `feat/motion-core`)
+## 2026-12-01 ┬À Motion core and MCP: MOA1 passes (branch `feat/motion-core`)
 - Goal: scenario MOA1 (`docs/scenarios/MOA1-animate-a-screen.md`): an agent animates DA1's *Customers* screen over
   MCP only. **Passed** on `bc1cf15`: 4 calls for the turn, 0 coordinates sent, the 2 s frame 0 pixels off
   `design_render`, one undo step. Script `scripts/scenarios/motion_customers.py`; renders in `target/scenarios/MOA1/`.
@@ -74,14 +89,14 @@ Every agent adds an entry after each session: date, what changed and where, veri
   the 0, 1, 2 s renders plus 250 and 550 ms looked at. Not verified: no app change beyond keeping it compiling; the
   app has no Motion screen (MOP1), no person has used Motion.
 
-## 2026-11-30 · Menus and floating bars rebuilt after Figma and FigJam
+## 2026-11-30 ┬À Menus and floating bars rebuilt after Figma and FigJam
 - Owner: "the one you made is wrong, it must look like Figma", with every button, state and working screen. He left
   the Figma desktop app open as the reference.
 - Reference captured from FigJam (board "Pruebas"; a throwaway text, shape and connector were created and deleted
   again): the sticky note, text, shape and connector bars, every popover they open, tooltips, the canvas and object
   menus and a submenu. Colours and sizes were measured from the pixels (bar `#1E1E1E`, 40 px, radius 12; menu rows
   24 px, 11 px text; hover `#2C2C2C`; dividers `#383838`; selection `#0D99FF`).
-- Pencil, new frame `07c · Context menus and floating bars` (`eGS4e`); the rejected one is parked as `07c-old`
+- Pencil, new frame `07c ┬À Context menus and floating bars` (`eGS4e`); the rejected one is parked as `07c-old`
   (`i3UXht`), not deleted:
   - new variables `overlay/*` (same values in both themes; border and shadow differ in dark);
   - base `MenuItem`, `ContextMenu`, `MenuSeparator`, `MenuHeader`, `TextFormatBar` and every other menu or
@@ -100,16 +115,16 @@ Every agent adds an entry after each session: date, what changed and where, veri
 - Verified: Pencil screenshots of every section and screen. Not verified: no app code changed (the app still has
   the old menus; TODO lists the `theme.rs` and canvas work). The owner has not reviewed it yet.
 
-## 2026-11-30 · Short context menus, floating bars, English kit, Windows build
+## 2026-11-30 ┬À Short context menus, floating bars, English kit, Windows build
 - Owner: the right-click menu is "gigantic"; collapse it like Figma and Pencil. Selecting a note or a text needs a
   FigJam-style floating property bar. Design every missing component, button, icon and state. The whole interface
   in English. Work alone; the owner reviews at the end.
 - `docs/design/menus-and-bars.md`: the rules and, for each context (Draft canvas, one card, several cards, Design
   canvas and layer, Motion layer, keyframe and composition), where every entry the app has today now lives.
-- Pencil, new frame `07c · Context menus and floating bars` (`i3UXht`), light = components, dark = instances:
-  - Menus: `ContextMenu/Draft/Lienzo` (40 → 11 rows), `/Draft/Tarjeta` (~65 → 15), `/Draft/Varias` (14),
+- Pencil, new frame `07c ┬À Context menus and floating bars` (`i3UXht`), light = components, dark = instances:
+  - Menus: `ContextMenu/Draft/Lienzo` (40 ÔåÆ 11 rows), `/Draft/Tarjeta` (~65 ÔåÆ 15), `/Draft/Varias` (14),
     `/Design/Lienzo`, `/Design/Capa` (Figma-style, with Send to Draft and Add motion), `/Motion/Capa`,
-    `/Motion/Keyframe`, `/Motion/Composición`, and every submenu they open (Add, Paste special, View, Board
+    `/Motion/Keyframe`, `/Motion/Composici├│n`, and every submenu they open (Add, Paste special, View, Board
     background, Present, Copy/paste as, Order, Arrange, Select, Image, Export and present, Align, Distribute,
     Layout, Add motion, Flip, Easing).
   - Floating bar parts with every state: `FloatingBar/Button` (default, hover, pressed, on, mixed, disabled),
@@ -120,7 +135,7 @@ Every agent adds an entry after each session: date, what changed and where, veri
   - Screens X-01 to X-08 (light and dark): empty-canvas menu with Add open, card menu with Image open, note bar
     with the palette, image bar, several cards with Align open, Design layer menu with Add motion, Motion keyframe
     menu with Easing, Design text bar.
-  - `02 · Iconos` section P: 19 new icons (paste special, replace, caption, text size, line routes and ends, add
+  - `02 ┬À Iconos` section P: 19 new icons (paste special, replace, caption, text size, line routes and ends, add
     motion position/scale/rotation/opacity, ungroup, flatten, mask, frame selection, show/hide UI).
 - Whole kit translated to English: 1,152 distinct strings across all 21 root frames (text nodes and instance
   overrides), root and section names, `app/name` and `app/version` variables. The app's own strings were already
@@ -132,7 +147,7 @@ Every agent adds an entry after each session: date, what changed and where, veri
   menu; a Design text bar exists although Figma has none. Not verified: no code changed for the menus or bars, so
   the app still shows the long menu until they are built.
 
-## 2026-11-30 · Fonts: every installed family and every Google Fonts family, carried by the project
+## 2026-11-30 ┬À Fonts: every installed family and every Google Fonts family, carried by the project
 - Owner: "the app must come with fonts: every normal font the user has installed on Windows/Linux/macOS, plus Google
   Fonts." New crate `crates/fc-fonts` (shared by the app and `fc-mcp`):
   - `installed.rs`: one fontdb scan per process plus the folders it can miss (`%LOCALAPPDATA%\Microsoft\Windows\Fonts`;
@@ -142,7 +157,7 @@ Every agent adds an entry after each session: date, what changed and where, veri
     refreshed from `fonts.google.com/metadata/fonts` at most once a day into the cache.
   - `google.rs`: CSS API with an old Safari User-Agent (TrueType files), files only from `fonts.gstatic.com`, through
     `fc_net::fetch_as` (new: `fetch` with another User-Agent); cache `~/.cache/frankencanvas/fonts/google`
-    (`%LOCALAPPDATA%\frankencanvas`, `~/Library/Caches/frankencanvas`); 2–10 KB name-only previews for the picker.
+    (`%LOCALAPPDATA%\frankencanvas`, `~/Library/Caches/frankencanvas`); 2ÔÇô10 KB name-only previews for the picker.
   - `obtain.rs`, `usage.rs`, `search.rs`: get a family's files (installed first, then Google), copy them into
     `assets/` as `project_font_embed`; which families a board uses and whether the project carries them; one search.
 - fc-core: `ProjectFont::faces` (`FontFace` per style, by asset hash) and `ProjectCommand::FontEmbed`
@@ -165,7 +180,7 @@ Every agent adds an entry after each session: date, what changed and where, veri
 - Not verified: the app UI (picker, previews, carrying) by a person or in a run (no app runs this session); live mode
   of the MCP font work; Windows and macOS folders (code paths only).
 
-## 2026-11-30 · Design 1.0: DA1–DA9 pass on main
+## 2026-11-30 ┬À Design 1.0: DA1ÔÇôDA9 pass on main
 - Merged `feat/design-system` (components, variants, component properties, text styles, collections, aliases,
   `moodboard_read`) and `feat/design-output` (code export HTML + CSS / Tailwind, edit by name and path, grid auto
   layout, layout guides, Geist bundled, Design keys and actions menu). Conflict in `auto_layout/reflow.rs`: both
@@ -176,7 +191,7 @@ Every agent adds an entry after each session: date, what changed and where, veri
   DA4, DA7, DA8 within their budgets). Renders in `target/scenarios/DA*/`.
 - Not verified: the new app UI by hand (DP1).
 
-## 2026-11-30 · v0.1.1: crash log, Windows stack and home folder
+## 2026-11-30 ┬À v0.1.1: crash log, Windows stack and home folder
 - Report: drawing on the mood board crashes the app on Windows. Not reproduced: a headless run of the canvas
   (`canvas::show` with real pointer events: five pencil strokes, both erasers, Discard) on a 1 MB stack thread, in
   debug and release, passes on Linux. Draw mode code is unchanged since v0.1.0. So the cause is still unknown.
@@ -189,12 +204,12 @@ Every agent adds an entry after each session: date, what changed and where, veri
   default project is `Documents\Frankencanvas` instead of `.\Frankencanvas` next to wherever the app was started.
 - Version 0.1.1. Build, clippy (no warnings) and `cargo test --workspace` pass on Linux.
 
-## 2026-11-30 · GitHub Actions only for releases
+## 2026-11-30 ┬À GitHub Actions only for releases
 - Owner asked to stop spending Actions minutes. `.github/workflows/ci.yml` (now "Release") runs only on `v*` tags
   and `workflow_dispatch`: the clippy/test job is gone, the three platform builds stay (`fail-fast`), and the GitHub
   Release is created only when all of them compile. Artifacts kept 7 days. `AGENTS.md` feedback log updated.
 - Not verified on GitHub (no tag pushed); YAML edited by hand.
-## 2026-11-30 · Design system: components, variants, collections, text styles, mood board read (DA2, DA4, DA7, DA8)
+## 2026-11-30 ┬À Design system: components, variants, collections, text styles, mood board read (DA2, DA4, DA7, DA8)
 - Agent `design-system`, branch `feat/design-system`. Scenarios DA2, DA4, DA7, DA8 **passed** on `8e91eee` with
   their scripts in `scripts/scenarios/` (`design_restyle.py`, `design_rows_component.py`,
   `design_from_moodboard.py`, `design_system.py`; the shared Customers builder is `customers_screen.py`). Numbers
@@ -223,7 +238,7 @@ Every agent adds an entry after each session: date, what changed and where, veri
 - Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (clean), `cargo test --workspace
   --no-fail-fast` (green), the four scenario scripts against a fresh `fc-mcp`, every render looked at. One headless
   app test for Ctrl+Alt+K / instance / Ctrl+Alt+B. Not verified: nobody has used the new app UI by hand (DP).
-## 2026-11-30 · Design output: DA1, DA3, DA5, DA6, DA9 pass; grid, guides, code export, Design keys
+## 2026-11-30 ┬À Design output: DA1, DA3, DA5, DA6, DA9 pass; grid, guides, code export, Design keys
 Branch `feat/design-output` (agent `design-output`). Every scenario has its doc in `docs/scenarios/` and its script
 in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `target/scenarios/<Id>/`, looked at.
 - **DA1** (`design_customers.py`): the *Customers* screen back in the repo, 12 calls, 467 nodes, 0 problems light
@@ -239,7 +254,7 @@ in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `ta
   the guides.
 - **DA6** (`design_hand_off.py`): code export from one intermediate tree (`export/code.rs`, `code/emit.rs`): HTML +
   CSS and Tailwind, tokens as CSS variables with `data-mode`, flexbox and CSS grid, bundled fonts; MCP
-  `design_export_code` (`tools/design_output.rs`), app Export ▸ Code… (`design/code_export.rs`). Headless Chromium
+  `design_export_code` (`tools/design_output.rs`), app Export Ôû© CodeÔÇª (`design/code_export.rs`). Headless Chromium
   vs `design_render`: SVG 0.64 %, HTML 1.14 % of pixels differ. Fix: children of a frame created in the same
   command follow it when layout moves it.
 - **Design UI** (app): grid rows and spans and a Layout guide section in the properties panel
@@ -255,26 +270,26 @@ in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `ta
   panel rows, keys, actions menu, rename window and multi-selection handles (DP1 still open); per-corner radius not
   built; number-variable binding is design-system's.
 
-## 2026-11-30 · Motion is a launch mode in the repo docs
-- Owner: "Motion enters the program from the start." `AGENTS.md` §1 (three launch modes, Motion frame ids in the
+## 2026-11-30 ┬À Motion is a launch mode in the repo docs
+- Owner: "Motion enters the program from the start." `AGENTS.md` ┬º1 (three launch modes, Motion frame ids in the
   Pencil kit) and a new feedback-log entry (2026-11-30: Motion, After Effects timeline and shortcuts, layout, send to
   Draft); `.kiro/steering/product.md`, `README.md`, `docs/MILESTONES.md` (Motion rows), `docs/TODO.md` (Motion
   line) and the mcp-parity skill heading no longer call Motion "last / if it makes the cut".
 - `docs/design/interfaz/`: new `pantallas/motion/` (M-01 to M-09 cards), D-14 to D-16 in `draft/`, G-14 in
   `design/`, Motion component and bar sheets in `componentes/` (`U85jN`, `wuTNS`); every existing screen PNG and the
-  cover re-exported (Motion enabled in the switcher, overflow fixes). 1× like the existing files.
+  cover re-exported (Motion enabled in the switcher, overflow fixes). 1├ù like the existing files.
 - No code changed, so no cargo run. Not verified: nothing beyond the PNGs I opened (M-02).
 
-## 2026-11-22 · Motion extra states and HD export (Pencil)
-- `40/41 · Motion`: M-08 navigator in list view (with tooltip) and M-09 render errors (failed item with reason,
+## 2026-11-22 ┬À Motion extra states and HD export (Pencil)
+- `40/41 ┬À Motion`: M-08 navigator in list view (with tooltip) and M-09 render errors (failed item with reason,
   item without output path, error toast with "Ver registro").
 - Fixes found in the HD review: ruler marker no longer sits under the playhead; render-queue "Renderizar"
   column widened (it ran into "#"); composition background chip now white to match "FFFFFF"; second queue item
   numbered 2; Motion toasts moved above the transport bar.
-- HD export (2×, 2882 × 1802) of the 18 Motion screens to `Pantallas HD/Motion/Claro` and `/Oscuro`
+- HD export (2├ù, 2882 ├ù 1802) of the 18 Motion screens to `Pantallas HD/Motion/Claro` and `/Oscuro`
   (local only, like the other HD folders). Saved.
 
-## 2026-11-22 · Send frames to Draft and the expanded preview (spec + Pencil)
+## 2026-11-22 ┬À Send frames to Draft and the expanded preview (spec + Pencil)
 - Owner request (with his "User flow 3" image): right-click "Enviar a Draft" on frames in Design and compositions
   in Motion; a lightweight linked preview card in Draft that shows whether it is static (Design) or animated
   (Motion); double-click opens a centred window over a darkened board (Motion plays, Design is static); bottom
@@ -282,111 +297,111 @@ in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `ta
 - Spec: new `MO28` in `docs/motion-funciones.md` (MO28.1-MO28.4), MCP rows `frame_send_to_draft` and
   `frame_preview_open`, touch point 9, P0 cut updated.
 - Pencil:
-  - `02 · Iconos` section O: `icon/action/send-to-draft`, `icon/view/fullscreen`, `icon/view/exit-fullscreen`,
+  - `02 ┬À Iconos` section O: `icon/action/send-to-draft`, `icon/view/fullscreen`, `icon/view/exit-fullscreen`,
     `icon/nav/previous`, `icon/nav/next`.
-  - `04 · Componentes Draft`, column 2, section "Enviar a Draft y vista ampliada (MO28)": `ContextMenu/Frame`,
-    `Card/FramePreview` (motion/design × default/hover/selected), `Draft/FrameLightbox` (motion/design).
+  - `04 ┬À Componentes Draft`, column 2, section "Enviar a Draft y vista ampliada (MO28)": `ContextMenu/Frame`,
+    `Card/FramePreview` (motion/design ├ù default/hover/selected), `Draft/FrameLightbox` (motion/design).
   - Screens (light + dark): D-14 board with sent frames, D-15 Motion lightbox, D-16 Design lightbox (10/11);
     G-14 send from Design (20/21); M-07 send from Motion (40/41).
 - Judgement calls: lightbox scrim is a fixed near-black so white header text stays legible in both themes;
   prev/next arrows, "1 de 6" counter and "copy link" come from the reference image, not the written brief.
   Saved; checked with screenshots. Stale 50 px bounds from `Get` again (screenshots fine).
 
-## 2026-11-22 · Overflow fixes after the owner's report (Pencil)
+## 2026-11-22 ┬À Overflow fixes after the owner's report (Pencil)
 - `Timeline/Footer`: the zoom slider was resized to 160 while the base `Slider` rail is a fixed 208, so the rail
   ran past the zoom-in icon and out of the panel. The instance now uses the slider's own 208 width.
 - Scripted overflow pass (child box outside its parent, visible nodes only) over 03-07b and every screen; fixed:
   - M-01 (40 and 41): the note text had landed in the right panel and the note still had M-02's text.
   - Queue view of `BottomPanel/Motion`: the third item was cut by the panel; it now shows two items.
   - Graph view: the value graph was 4 px taller than its slot (toolbar row 28 now).
-  - `10/11 · Draft`, D-05 ghost table: the "Receta" column was squeezed to 28 px (text over the next column);
+  - `10/11 ┬À Draft`, D-05 ghost table: the "Receta" column was squeezed to 28 px (text over the next column);
     the table is now 540 wide.
 - Left as intended: labels that sit outside their box on purpose (zone-frame label, selection count, ruler tick
   labels, smart-guide ticks), cards cut by the canvas edge in the E-02 skeleton (infinite canvas), and the
   offline banner pushing the board down in E-03. Saved; checked with screenshots.
 
-## 2026-11-22 · Motion interface, phase 4: screens (Pencil)
-- New root frames `40 · Motion · Claro` (`smUKp`, x 37656 / y 14820) and `41 · Motion · Oscuro` (`lABwq`, a copy
-  with the dark theme), 1440 × 900 screens built from 07 / 07b in the owner's layout:
+## 2026-11-22 ┬À Motion interface, phase 4: screens (Pencil)
+- New root frames `40 ┬À Motion ┬À Claro` (`smUKp`, x 37656 / y 14820) and `41 ┬À Motion ┬À Oscuro` (`lABwq`, a copy
+  with the dark theme), 1440 ├ù 900 screens built from 07 / 07b in the owner's layout:
   - M-01 Entrar en Motion (no composition open: empty viewer with "Animar", empty bottom panel).
-  - M-02 Composición abierta (reference layout; card layer selected and expanded, motion path and anchor point).
+  - M-02 Composici├│n abierta (reference layout; card layer selected and expanded, motion path and anchor point).
   - M-03 Keyframe seleccionado (right panel in keyframe mode, position keyframe selected).
-  - M-04 Editor de gráficos (bottom panel in graph view).
+  - M-04 Editor de gr├íficos (bottom panel in graph view).
   - M-05 Grabando keyframes (auto-key on, red recording frame and tag in the viewer).
   - M-06 Cola de render (queue tab, nothing selected, full output section).
 - New sample component `Sample/MotionCard` (recipe card frame at 30 %; content colours invented for the sample).
-  Cover legend row "40 / 41 · Motion". Saved; checked with screenshots in both themes. pen.dev keeps warning
+  Cover legend row "40 / 41 ┬À Motion". Saved; checked with screenshots in both themes. pen.dev keeps warning
   about `fill_container` rows in the instances of `Props/Output` (no visible effect).
 
-## 2026-11-22 · Motion interface, phase 3: bars and panels (Pencil)
+## 2026-11-22 ┬À Motion interface, phase 3: bars and panels (Pencil)
 - `TopBar` (06) gets `mode: motion` (short, truncated): ModeSwitcher with Motion active, breadcrumb ends in the
   open composition.
-- New root frame `07b · Barras y paneles Motion` (`MbAyr`, x 35238 / y 7000, right of 07), light = components,
+- New root frame `07b ┬À Barras y paneles Motion` (`MbAyr`, x 35238 / y 7000, right of 07), light = components,
   dark = instances:
   - "Estructura de la ventana Motion": 1:2 diagram (top bar 44, navigator 304, viewer with toolbar on top and
     transport below, properties 240, full-width bottom panel 320).
   - `Toolbar/Motion` (autokey off/on; recording uses `status/danger` as a state): select, hand, zoom, rotate,
-    anchor · shapes, pen, text · add keyframe, auto-key, motion path · presets, easing.
+    anchor ┬À shapes, pen, text ┬À add keyframe, auto-key, motion path ┬À presets, easing.
   - `LeftPanel/Motion` (thumbnails, list): DaVinci-style pages column + frames column.
   - `RightPanel/Motion` (composition, layer, keyframe): Output always on top (full with nothing selected, compact
     with a selection). New component `Props/Keyframe` in 07 (time, value, interpolation, easing curve, presets,
     copy as CSS).
-  - `BottomPanel/Motion` (layers, graph, queue), 1440 × 320: composition tabs + queue tab, After Effects layer
+  - `BottomPanel/Motion` (layers, graph, queue), 1440 ├ù 320: composition tabs + queue tab, After Effects layer
     list and time area with flat label-colour bars and playhead; graph view replaces the tracks with the value
     graph; queue view with controls, header and items.
 - Cover legend: row for 07b. Judgement calls: navigator 304 wide (240 was too narrow for two columns), page
   "Onboarding" renamed "Registro" in the sample to fit. Saved; checked with screenshots in both themes.
 
-## 2026-11-22 · Motion components: After Effects style layer bars (Pencil)
+## 2026-11-22 ┬À Motion components: After Effects style layer bars (Pencil)
 - Owner: layers in the timeline should work like After Effects, not Figma Motion or Lottielab.
 - `Timeline/Track` layer variants: flat bar from in to out, full row height (24 in a 28 row), no rounded corners,
   border or visible trim handles, filled with the layer's label colour (`highlight/*`; selected = `card/sky`,
   lighter); empty row outside the bar; 1 px separator under every layer row (also on `Timeline/LayerRow` and the
   property track). Section note rewritten.
-- New sample "Ejemplo · capas en el tiempo" (light and dark) in `07`: column header + ruler, four staggered layers
+- New sample "Ejemplo ┬À capas en el tiempo" (light and dark) in `07`: column header + ruler, four staggered layers
   with different label colours, the selected one expanded with two property rows and keyframes. Saved; checked
   with screenshots.
 
-## 2026-11-22 · Motion interface, phase 2: components (Pencil)
-- New root frame `07 · Componentes Motion` (`kXscc`, x 28624 / y 7000, right of 06). Light column holds the
+## 2026-11-22 ┬À Motion interface, phase 2: components (Pencil)
+- New root frame `07 ┬À Componentes Motion` (`kXscc`, x 28624 / y 7000, right of 06). Light column holds the
   components, dark column holds instances. Sections and components:
-  - Keyframes: `Keyframe` (bezier, linear, hold × default, selected), `KeyButton` (empty, outline, filled),
+  - Keyframes: `Keyframe` (bezier, linear, hold ├ù default, selected), `KeyButton` (empty, outline, filled),
     `Marker` (composition, layer), `Timeline/Playhead`.
   - Layer view (640 wide, After Effects columns): `Timeline/ColumnHeader`, `Timeline/LayerRow` (default, hover,
-    selected × expanded), `Timeline/PropertyRow` (animated yes/no × default, selected).
-  - Time area: `Timeline/Ruler` (2 s, work area, marker), `Timeline/Track` (layer bar or property keyframes ×
-    default, selected), `Timeline/CompTab` (composition or queue × active, inactive, preview), `Timeline/Footer`.
+    selected ├ù expanded), `Timeline/PropertyRow` (animated yes/no ├ù default, selected).
+  - Time area: `Timeline/Ruler` (2 s, work area, marker), `Timeline/Track` (layer bar or property keyframes ├ù
+    default, selected), `Timeline/CompTab` (composition or queue ├ù active, inactive, preview), `Timeline/Footer`.
   - Graph editor: `Graph/Area` (value, speed), `Graph/Toolbar` (graph type, fit, easing presets).
   - Render queue: `RenderQueue/Header`, `RenderQueue/Item` (queued, needs-output, rendering, done, failed).
   - Viewer and navigator: `Viewport/Transport` (playing no/yes), `Navigator/Bin`, `Navigator/FrameThumb`
-    (composition or frame × default, hover, selected).
+    (composition or frame ├ù default, hover, selected).
   - Properties panel: `Props/Output` (add to queue + export at the top), `Props/Composition`, `Props/Transform`
     (key diamonds).
 - Judgement calls: sample content reuses `img/recipe-*`; scrubbable values and
   render-queue settings use `accent/text` like After Effects' blue values; the layer label chip uses
-  `text-color/blue`. Cover legend gets a "07 · Componentes Motion" row.
+  `text-color/blue`. Cover legend gets a "07 ┬À Componentes Motion" row.
 - Verified with screenshots (light and dark). `Get` reports clipping on everything in 07 with bounds shifted 50 px;
   screenshots show nothing clipped (same stale-bounds issue as phase 1). Saved.
 
-## 2026-11-22 · Motion is a launch mode: mode switcher enabled (Pencil)
+## 2026-11-22 ┬À Motion is a launch mode: mode switcher enabled (Pencil)
 - Owner: Motion ships at launch, so it must not appear disabled or "Pronto" anywhere.
-- `ModeSwitcher` (`03 · Componentes base`): the Motion segment is a normal inactive segment in all 16 variants
+- `ModeSwitcher` (`03 ┬À Componentes base`): the Motion segment is a normal inactive segment in all 16 variants
   (no `Badge/soon`, icon `icon/secondary`, label `text/secondary`). `motion-hover` now shows a normal hover with
-  the tooltip "Motion · Ctrl+3". New axis value `active: motion` with 8 variants (Motion segment active; hovering
+  the tooltip "Motion ┬À Ctrl+3". New axis value `active: motion` with 8 variants (Motion segment active; hovering
   the active segment changes nothing). Rows added to the light and dark showcases; section note rewritten.
-- Every screen that uses the switcher (08-31) picks this up. `30/31 · Estados extra`: E-01 is now
+- Every screen that uses the switcher (08-31) picks this up. `30/31 ┬À Estados extra`: E-01 is now
   "Cambiar a Motion" (hover over Motion, the click enters Motion, MO1.1); subtitles and the cover legend updated.
-  Cover version text: "Inicio, Draft, Design y Motion". `icon/mode/motion` context no longer says "próximamente".
+  Cover version text: "Inicio, Draft, Design y Motion". `icon/mode/motion` context no longer says "pr├│ximamente".
 - Kept: `Badge/soon` as a generic badge component (no longer used by the switcher). Saved; checked with screenshots
   and a layout-problems pass on `03`.
 
-## 2026-11-22 · Motion interface, phase 1: icons (Pencil)
-- `02 · Iconos`: three new sections at the end of the light and dark columns (light holds the components, dark
+## 2026-11-22 ┬À Motion interface, phase 1: icons (Pencil)
+- `02 ┬À Iconos`: three new sections at the end of the light and dark columns (light holds the components, dark
   holds instances). 46 new icon components:
   - L "Motion: herramientas, keyframes y easing": `icon/motion/*` (keyframe, auto-key, anchor-point, motion-path,
     onion-skin, presets, stagger, sequence, time-stretch, graph-editor, speed-graph, ease-custom) plus five
     hand-drawn easings (`ease-linear`, `ease-in`, `ease-out`, `ease-in-out`, `ease-hold`, marked `*`).
-  - M "Motion: capas y línea de tiempo": `icon/timeline/*` (solo, shy, motion-blur, pick-whip, track-matte,
+  - M "Motion: capas y l├¡nea de tiempo": `icon/timeline/*` (solo, shy, motion-blur, pick-whip, track-matte,
     switches, marker, work-area, composition, precompose, split, bin).
   - N "Motion: transporte, visor, salida y cola de render": `icon/transport/*`, `icon/view/safe-zones`,
     `icon/view/transparency`, `icon/render/*`.
@@ -395,7 +410,7 @@ in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `ta
 - Verified with screenshots of every new cell. `Get` reports the new rows as "partially clipped" (titles reported
   50 px low); screenshots show nothing clipped, so this looks like stale bounds.
 
-## 2026-11-22 · Motion spec: After Effects shortcuts, customizable
+## 2026-11-22 ┬À Motion spec: After Effects shortcuts, customizable
 - Owner: shortcuts must be After Effects' and the user must be able to customize them.
 - `docs/motion-funciones.md`: Appendix A rewritten as the default "After Effects" set (Windows), grouped by scope
   (App, viewer, timeline, queue), from Adobe's keyboard shortcut reference. Inline shortcuts across MO1-MO13 moved to
@@ -406,7 +421,7 @@ in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `ta
 - Not verified: B/N, markers and Ctrl+M come from a third-party list (Logickeyboard). Ctrl+N, Ctrl+K, Alt+PgUp/PgDn
   and Alt+wheel are not in the part of Adobe's page that I could read. No code changed.
 
-## 2026-11-22 · Motion mode function spec
+## 2026-11-22 ┬À Motion mode function spec
 - New `docs/motion-funciones.md` (Spanish, like the Draft and Design specs; local only, added to `.gitignore` next to
   them). 27 systems `MO1`-`MO27` plus touch points, shortcuts, P0 cut, glossary and sources. Covers Figma Motion and
   Rive functions with an After Effects style free timeline, graph editor and render queue, following the owner's
@@ -417,25 +432,25 @@ in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `ta
   Design hierarchy nested in the timeline plus an optional transform parent, render on a document snapshot.
 - Not verified: After Effects shortcuts are from known behaviour, not checked against Adobe's list. No code changed.
 
-## 2026-11-27 · The plan becomes scenarios
-- `docs/ROADMAP.md` is the plan now: scenarios for Design (DA1–DA7 agents, DP1–DP3 people), the mood board
-  (MA1–MA4, MP1–MP3), platform and submission, each with targets in numbers and a status that says when it last
+## 2026-11-27 ┬À The plan becomes scenarios
+- `docs/ROADMAP.md` is the plan now: scenarios for Design (DA1ÔÇôDA7 agents, DP1ÔÇôDP3 people), the mood board
+  (MA1ÔÇôMA4, MP1ÔÇôMP3), platform and submission, each with targets in numbers and a status that says when it last
   passed. It replaces the function-count roadmap, which reached "Design ~70 %" and then failed its first real use.
 - `docs/scenarios/` (template, DA1, DP1, MA1) and `scripts/scenarios/mcp_session.py` (stdio MCP client that refuses a
   stale `fc-mcp`, counts calls, saves returned images; smoke-tested with 4 calls and a render).
 - `docs/TODO.md`, `docs/design-gap.md`, `.kiro/specs/kiroween-cut/tasks.md` marked as reference backlogs;
   `docs/MILESTONES.md` percentages retired (the submission checklist stays). `design-gap.md`'s duplicated summary
-  table merged. AGENTS.md §2 rule and §3 feedback, steering `product.md` and `tech.md`, and the Kiro agent's prompt
+  table merged. AGENTS.md ┬º2 rule and ┬º3 feedback, steering `product.md` and `tech.md`, and the Kiro agent's prompt
   and spawn hook point at the roadmap.
 - DA1's 2026-11-27 script (9 calls) was in `/tmp` and was lost on a reboot: re-creating it is in the roadmap.
 
-## 2026-11-27 · Design UX: Design mode behaves like Figma (agent design-ux, branch `feat/design-ux`)
+## 2026-11-27 ┬À Design UX: Design mode behaves like Figma (agent design-ux, branch `feat/design-ux`)
 - Selection after Figma (`design/pick.rs`, `design/tree.rs`): a click picks the top-level layer or a top-level
-  frame's child, clicks stay at the selected depth, double-click goes deeper, Ctrl/⌘+click picks the deepest,
+  frame's child, clicks stay at the selected depth, double-click goes deeper, Ctrl/Ôîÿ+click picks the deepest,
   Enter / Shift+Enter go to children / parents, a marquee from a frame's empty area selects its children. Hover
   outline of what a click would pick (`design/hover.rs`), also from the layers panel.
 - Handles (`design/handles.rs`): 4 corners + 4 grabbable edges, rotation outside the corners, turned resize cursors,
-  "W × H" label; Shift keeps the ratio, Alt resizes from the centre (`canvas/drag.rs`).
+  "W ├ù H" label; Shift keeps the ratio, Alt resizes from the centre (`canvas/drag.rs`).
 - Smart guides (`design/guides.rs`): siblings and parent edges and centres, equal spacing with gap values, resize
   edges snap too; the frame a moved layer will drop into is outlined.
 - Text tool (`design/text_tool.rs`): click types where clicked (empty label dropped), drag draws a fixed-width box;
@@ -448,7 +463,7 @@ in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `ta
   hover ~1 ms, drag ~6 ms per frame. Not verified: a look at the running app (its window was on another workspace;
   see `docs/agents/history/design-ux.md`). Requests for design-mcp: `docs/agents/history/design-ux-requests.md`.
 
-## 2026-11-27 · Design v2, MCP side (`design-mcp`, branch `feat/design-mcp`)
+## 2026-11-27 ┬À Design v2, MCP side (`design-mcp`, branch `feat/design-mcp`)
 - **Explicit parent** (`fc-core/src/kinds/frame.rs`): `Item::frame` stores the frame an item is in; `parents()`
   reads it. `frame::settle` (after every board command) adopts items a gesture created or moved by where they land
   (old geometry, kept as the default for drops), keeps every frame's children after it in the item list, drops
@@ -476,12 +491,12 @@ in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `ta
 - **Small fixes:** `item_create` takes `"Ellipse"`, `{"Ellipse": {}}` and double-encoded kinds; new rects, ellipses
   and polygons have no stroke; `board_read` filters (`ids`, `kinds`, `within`) and comes back compact when asked
   or past 60 000 characters; `arrange_align` `to` + `inset`; F15 checked (both reads come from one workspace).
-- **Discoverability:** `initialize` instructions point design work at `design_guide` → `design_apply` →
-  `design_check` → `design_render`; `serverInfo.version` is `<version>+<git commit>` (`fc-mcp/build.rs`); README
+- **Discoverability:** `initialize` instructions point design work at `design_guide` ÔåÆ `design_apply` ÔåÆ
+  `design_check` ÔåÆ `design_render`; `serverInfo.version` is `<version>+<git commit>` (`fc-mcp/build.rs`); README
   section on keeping `target/debug/fc-mcp` fresh.
-- **Acceptance (study §7)**, offline against `/tmp/fc-crm`, script `/tmp/design-mcp/acceptance.py`: the Customers
-  screen (1440×1024, v5 tokens light/dark, Inter 400/500/600 since Geist isn't installed, Phosphor icons) in
-  **9 tool calls** (project, design space, guide, variables, 2 × `design_apply`, check, render, checkpoint),
+- **Acceptance (study ┬º7)**, offline against `/tmp/fc-crm`, script `/tmp/design-mcp/acceptance.py`: the Customers
+  screen (1440├ù1024, v5 tokens light/dark, Inter 400/500/600 since Geist isn't installed, Phosphor icons) in
+  **9 tool calls** (project, design space, guide, variables, 2 ├ù `design_apply`, check, render, checkpoint),
   0 coordinates computed, 228 nodes all inside the root frame, `design_check` 0 problems, render
   `/tmp/design-mcp/customers.png`.
 - Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (clean), `cargo test --workspace
@@ -489,14 +504,14 @@ in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `ta
   `text_metrics.rs`, `frame.rs`, `migrate.rs`, `arrange/align.rs`; MCP tests in `tests/design_tree_tools.rs`).
   Not run in the app (owner asked for no screenshot rounds); the app compiles and its tests pass.
 
-## 2026-11-27 · `frame_create` MCP tool
+## 2026-11-27 ┬À `frame_create` MCP tool
 - `Command::FrameCreate` (`fc-core/src/kinds/frame.rs`): a frame from a preset (Desktop, Tablet, Phone, any case) or
   a size, with a name (default: the preset's), a fill and clip content; without a position it goes right of the
   content, top-aligned (`frame::free_position`, moved from the app). The G-01 preset buttons dispatch it. Tool
   `frame_create` in `fc-mcp/src/tools/design.rs`; parity inventory updated.
 - Verified: build, clippy, 4 core tests, 2 MCP tests (`design_tools.rs`), fc-app tests. Not run in the app.
 
-## 2026-11-27 · Licence: AGPL-3.0 from the first commit
+## 2026-11-27 ┬À Licence: AGPL-3.0 from the first commit
 - Owner's decision: no version of the project may stay under MIT. Every commit of `main` (349) and the tag `v0.1.0`
   were rewritten so `LICENSE` holds the AGPL-3.0 text and the root `Cargo.toml` says `license = "AGPL-3.0-only"`.
   Nothing else changed: code, authors, dates and messages are identical, checked commit by commit.
@@ -507,7 +522,7 @@ in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `ta
 - Backup of the old history (all refs): `~/kiroween1-pre-agpl-2026-11-27.bundle`, local only.
 - Not rewritten: six local `t3/*` branches from 2026-11-23 that were never merged or pushed.
 
-## 2026-11-26 · Mood board finishing run (agent moodboard, branch `feat/moodboard`)
+## 2026-11-26 ┬À Mood board finishing run (agent moodboard, branch `feat/moodboard`)
 - **DR7.1 Free walls, DR7.6 zone frames.** Naming: the spec's Wall is `ItemKind::FreeWall` ("Free wall"); our
   stacking `Wall` (the spec's Column) keeps its name until the owner decides. `fc-core/src/kinds/free_wall.rs`:
   containment by geometry (smallest expanded free wall holding the item's centre; walls nest by size), content
@@ -517,14 +532,14 @@ in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `ta
   ponytail), header styles bar/underline/filled/plain, walls in sequence via `place_next`. `kinds/zone.rs`: zones
   group nothing and are slides, ordered by a fractional key (`zone_move`). Tools `free_wall_create`,
   `free_wall_collapse`, `free_wall_update`, `free_wall_theme`, `zone_move`. App: `canvas/cards/free_wall.rs`
-  (cards, chevron, canvas menu entries, item menu "Group in a free wall" and Free wall ▸).
+  (cards, chevron, canvas menu entries, item menu "Group in a free wall" and Free wall Ôû©).
 - **DR13 Present and lock.** `fc-app/src/present.rs`: full screen, no bars or grid; board, selection (only it is
   drawn) or zones as slides; arrows, Space, Home/End, Esc; click a card to zoom on it; the camera comes back.
   Ctrl+Alt+P, canvas and item menu, MCP `present` (live). Lock editing = a view setting per board for this window
   (DR13.4 says "for the current user"; a board setting would lock it for everyone): the canvas only pans, keys and
   the toolbar are off, a pill says so. `view_set editing_locked`.
 - **DR14 Export and import.** Board as PNG, JPEG or PDF (`board_export.rs`): the canvas is drawn without interface
-  and read back with egui's screenshot, tile by tile (2×2 for high quality); the PDF is one page around the JPEG
+  and read back with egui's screenshot, tile by tile (2├ù2 for high quality); the PDF is one page around the JPEG
   (`board_export/pdf.rs`, no PDF crate). MCP `board_export` is live only and answers when the file is written
   (`remote.rs` hands it its reply channel). One project as one `.fcproject` zip (`fc-core/src/project_archive.rs`,
   new deps `zip` 9 with Deflate and `flate2` rust backend): its boards as a small workspace (so `migrate.rs` reads
@@ -534,10 +549,10 @@ in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `ta
   stay), `board_copy_items` (copies into another board's tray), `card_count`. App `boards/space_card.rs`: Delete on
   a space card keeps the space, the last card asks (keep is the default); Ctrl+D adds another card of the space;
   dropping images, stacks, swatches or fonts on a space card copies them in and puts them back; canvas menu "Link a
-  design space ▸". Resizing was already free with an undistorted thumbnail (test added).
+  design space Ôû©". Resizing was already free with an undistorted thumbnail (test added).
 - **DR18 preferences** (`prefs.rs`, `prefs_window.rs`): undo/redo buttons (top-left of the canvas), the shortcuts
   window (`?`) with a switch per shortcut, 12/24 h clock (due chips), grid and start zoom for new boards; canvas menu
-  "Preferences…"; MCP `prefs_set` (live). **DR8.2** custom reminder time field in both reminder pickers.
+  "PreferencesÔÇª"; MCP `prefs_set` (live). **DR8.2** custom reminder time field in both reminder pickers.
 - **Ticks fixed:** DR13.5 (merged), DR11.4.4 (the tray restore already existed), DR6.8 (cards; the page editor
   still doesn't strike broken links). DR2.2.6 new window not done (needs a second canvas state; ponytail in TODO).
 - **Verified:** `cargo build --workspace`, `cargo clippy --workspace --all-targets` (no warnings),
@@ -546,12 +561,12 @@ in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `ta
   filled header, a zone and a design space card draw as expected (window-only screenshot). **Not verified by
   hand:** presenting, the export screenshots (PNG/PDF files), project import in the app, dropping on a space card,
   the last-card window, the preferences window.
-## 2026-11-26 · Design layout: typography, auto layout, constraints, tool groups, rulers and guides, Assets (agent `design-layout`, branch `feat/design-layout`)
+## 2026-11-26 ┬À Design layout: typography, auto layout, constraints, tool groups, rulers and guides, Assets (agent `design-layout`, branch `feat/design-layout`)
 - **Typography (E).** `fc-core/src/typography.rs`: `Typography` on `Typeface` (line height %, letter spacing %,
   paragraph spacing, left/centre/right/justify, top/middle/bottom, auto width / auto height / fixed, case, italic, max
   lines), one command `Command::TextTypography` (MCP `text_typography`), field-level, checked ranges. App: the rich
   text layout takes a `Typesetting` on the look (`richtext/look.rs`, `layout.rs`: faces, line height, letter spacing,
-  paragraph spacing, alignment and justify per line, max rows with "…", case drawn without touching the source);
+  paragraph spacing, alignment and justify per line, max rows with "ÔÇª", case drawn without touching the source);
   `canvas/cards/text.rs` resizing modes and vertical alignment; resizing a wrapping label sets its box
   (`canvas/drag.rs`). Fonts: `design/typefaces.rs` resolves a label's family through the font cards' library and
   budget (installed families get an id of their own), `design/font_picker.rs` is G-05 (search, "In this file" in
@@ -567,15 +582,15 @@ in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `ta
   (Figma's rule; `kinds/frame.rs` test changed accordingly).
 - **Ruler guides.** `fc-core/src/ruler_guides.rs` in `BoardSettings::guides`, `ruler_guide_add/move/remove`.
 - **App.** Properties panel split (`inspector/design.rs` + `design/text.rs`, `design/layout.rs`): Text section, Auto
-  layout section (direction, 3 × 3 box, gap, distribution, padding, row gap), Hug/Fixed under W/H, a child's
+  layout section (direction, 3 ├ù 3 box, gap, distribution, padding, row gap), Hug/Fixed under W/H, a child's
   Fixed/Hug/Fill, min/max, Ignore auto layout, or its constraints. `design/overlay.rs`: G-04 padding and gap bands with
-  values and "Hug × Fixed", Alt measurements (G-12), pixel grid from 600 %. `design/rulers.rs`: rulers with the
+  values and "Hug ├ù Fixed", Alt measurements (G-12), pixel grid from 600 %. `design/rulers.rs`: rulers with the
   selection span, drag guides out, move, drag back to delete. `design/flyouts.rs`: G-13 groups on the Design bar
   (Move, Frame, Shapes with Image or video, Pen, Text), Ctrl+Shift+K. `design/assets.rs`: Assets tab (colours, fonts,
   images; click applies, drag places). One hook in `canvas/mod.rs` (`design::canvas_layer`), Design bindings in
   `shortcuts.rs`, tabs in `design/layers.rs`.
 - MCP: 8 new tools (208), `fc-mcp/tests/layout_tools.rs`; inventory in the mcp-parity skill. `docs/design-gap.md`: 33
-  rows moved (A6.8, A6.9, A7.1, B12.1, E2–E7, F1–F12), summary table recounted from the rows; M10 59 %.
+  rows moved (A6.8, A6.9, A7.1, B12.1, E2ÔÇôE7, F1ÔÇôF12), summary table recounted from the rows; M10 59 %.
 - Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (no warnings), `cargo test --workspace
   --no-fail-fast` all green. App run on `/tmp/fc-dl` seeded over MCP offline (Noto Serif bold title centred, an
   upper-case label cut at two lines, a three-card auto layout row with a fill child, two guides): window-only
@@ -583,13 +598,13 @@ in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `ta
   the tool groups and the Text and Layout sections. Not verified by hand: clicks and drags (font picker, flyout
   menus, guide drags, Assets drag and drop, Shift+A from the keyboard), the light theme, release-build timings.
 
-## 2026-11-26 · M1 finished: load check, image bank, web video player (agent m1, branch `feat/m1`)
+## 2026-11-26 ┬À M1 finished: load check, image bank, web video player (agent m1, branch `feat/m1`)
 - **Load check (spec 1.8).** Throwaway project `/tmp/fcl` seeded with fc-mcp offline (`media_import`, `item_create`):
-  110 JPEG images (1600×1000), 40 GIFs (320×240, 3 s), 25 H.264 videos (1280×720, 8 s), all ffmpeg `testsrc` with a
+  110 JPEG images (1600├ù1000), 40 GIFs (320├ù240, 3 s), 25 H.264 videos (1280├ù720, 8 s), all ffmpeg `testsrc` with a
   different `hue` each, plus 300 notes: 475 items on one board. New ignored bench
   `canvas::bench::loaded_project_frame_time` (`FC_BENCH_PROJECT=/tmp/fcl cargo test -p fc-app canvas::bench::loaded
   -- --ignored --nocapture`): opens the folder, lets the media workers settle 6 s per scenario, then times 120 paced
-  frames of `canvas::show` + `media.end_frame()` in a 1600×1000 window. Dev build (our crates unoptimised):
+  frames of `canvas::show` + `media.end_frame()` in a 1600├ù1000 window. Dev build (our crates unoptimised):
 
   | Scenario | avg | p95 | worst |
   |:--|--:|--:|--:|
@@ -604,16 +619,16 @@ in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `ta
   worst, zoomed in 0.1 ms; `rich_bench` 300 rich notes 0.18 ms at 100 %, 0.68 ms at 50 %. No hot spot over a few
   ms, so nothing was changed. Not measured: GPU texture upload and VRAM (the bench has no renderer), RAM, release
   build, panning by hand.
-- **DR15.4 image bank.** `fc-net/src/image_bank.rs`: Openverse search (no API key; 20 per page, pages 1–12, mature
+- **DR15.4 image bank.** `fc-net/src/image_bank.rs`: Openverse search (no API key; 20 per page, pages 1ÔÇô12, mature
   off), one image by id, thumbnail, download with the credit. `Origin` gets `license` (serde default, so files stay
-  at version 4) and the credit line reads "Author · Flickr via Openverse · CC BY 2.0". MCP `image_bank_search`
+  at version 4) and the credit line reads "Author ┬À Flickr via Openverse ┬À CC BY 2.0". MCP `image_bank_search`
   (read-only) and `image_bank_add` (`tools/image_bank.rs`): re-reads the credit from Openverse by id, downloads, then
-  `item_create` + `item_update` origin, like `url_add`. App: "Image bank…" in the toolbar's More menu and the canvas
+  `item_create` + `item_update` origin, like `url_add`. App: "Image bankÔÇª" in the toolbar's More menu and the canvas
   menu (`canvas/cards/media.rs` `ADD`), a floating window (`web/image_bank.rs`) with search, a 4-column grid of
-  thumbnails (decoded on the web worker at ≤256 px), pager, click to add a step apart. Openverse instead of Pexels or
+  thumbnails (decoded on the web worker at Ôëñ256 px), pager, click to add a step apart. Openverse instead of Pexels or
   Unsplash because those need a key (lead's judgment).
 - **DR5.8.1 web video player.** `web/player.rs`: double-click on a YouTube or Vimeo card (or "Play in mini player"
-  in its menu) opens a 640×400 app window (`--app=`) of the first Chromium-family browser on `PATH`, with YouTube's
+  in its menu) opens a 640├ù400 app window (`--app=`) of the first Chromium-family browser on `PATH`, with YouTube's
   watch page or Vimeo's player (`WebEmbed::player_url`); without one, the default browser as before. "Open in
   browser" stays in the menu. No new dependency; yt-dlp was not used (downloads from YouTube aren't allowed, see the
   recommendations doc).
@@ -623,14 +638,14 @@ in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `ta
 - **DR4.7, DR2.3, DR8.3, DR2.2.7.** DR4.7: test that a drawing stuck to a deleted card goes with it and comes back
   with undo and with a trash restore. DR2.2.7 was already wired in `drag.rs` (TODO was stale). DR2.3 and DR8.3
   ticked for M1: what is left needs multi-viewport, `projects.rs` (Design agent's file) or accounts (DR10).
-- Docs: TODO, MILESTONES (M1 99 %, M6–M8 recounted), spec tasks 1.6 and 1.8, mcp-parity inventory.
+- Docs: TODO, MILESTONES (M1 99 %, M6ÔÇôM8 recounted), spec tasks 1.6 and 1.8, mcp-parity inventory.
 - Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (no warnings), `cargo test --workspace
   --no-fail-fast` 1 246 passed, 1 failed (the known `migrate::tests::the_version_1_sample_project_loads_with_every_item_and_link`).
   Ignored network tests run by hand and passed: real Openverse search, thumbnail and download (fc-net), real
   `image_bank_search` + `image_bank_add` over MCP. The app starts on a fresh project.
   Not verified: the image bank window and the mini player by eye or by hand (the app opened on another workspace,
   and agents can't drive the pointer); the More flyout with one more tile.
-## 2026-11-26 · GitHub Actions: CI and release builds
+## 2026-11-26 ┬À GitHub Actions: CI and release builds
 - `.github/workflows/ci.yml`: on push to `main` and PRs, clippy (`-D warnings`) + `cargo test --workspace` on Linux,
   and release builds of `frankencanvas` + `fc-mcp` for Linux x86_64, Windows x86_64 and macOS arm64 (run artifacts).
   A `v*` tag also publishes them as a GitHub Release.
@@ -641,7 +656,7 @@ in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `ta
 - Versioning: SemVer tags `vMAJOR.MINOR.PATCH` matching `Cargo.toml`, first release `v0.1.0`.
 - Verified: YAML parses, clippy `-D warnings` clean, `cargo test --workspace` all green, local release build.
   `cargo fmt --check` is not in CI (the tree isn't formatted).
-## 2026-11-26 · Design shapes: groups, masks, polygons, vector edit, booleans, paint and effects (agent `design-shapes`, branch `feat/design-shapes`)
+## 2026-11-26 ┬À Design shapes: groups, masks, polygons, vector edit, booleans, paint and effects (agent `design-shapes`, branch `feat/design-shapes`)
 - Bugs: dark text on a light frame looked grey in the dark theme (each text run was made readable on the dark board
   under the label, `richtext::look::run_format`); with literal colours the backdrop is now the black or white the
   stored colour reads on (`canvas/rich_card.rs`). Items inside a hidden frame are no longer clickable (`hit.rs`,
@@ -677,10 +692,10 @@ in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `ta
   windows onto the user's workspace. Nothing was looked at on screen: the look of gradients, shadows, image fills,
   the vector edit overlay, the text colour fix, the light theme, and frame times on a heavy design space.
 
-## 2026-11-26 · Design mode, basic, and SVG export (agent `design`, branch `feat/design`)
+## 2026-11-26 ┬À Design mode, basic, and SVG export (agent `design`, branch `feat/design`)
 - Spec: Requirement 6 and task 7 added to `.kiro/specs/kiroween-cut/`; tasks 6 (SVG export) and 7 ticked.
 - Core: `BoardKind::Design` (a design space); `ItemKind::Frame` in `kinds/frame.rs` (title = name, fill, clip
-  content, presets Desktop 1440×1024 / Tablet 768×1024 / Phone 390×844). Containment is geometric: an item is inside
+  content, presets Desktop 1440├ù1024 / Tablet 768├ù1024 / Phone 390├ù844). Containment is geometric: an item is inside
   the topmost frame drawn below it whose box holds its centre; `Contents::before/follow` moves a frame's content with
   it from any board command (not on resize). `layers.rs`: `layer_hide`, `layer_move` (in front of / behind an item, a
   frame takes its content). `typeface.rs`: font family and weight on text labels through `item_style`.
@@ -694,7 +709,7 @@ in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `ta
   empty space with frame presets (G-01). Frames clip their content in the paint loop; hidden layers aren't drawn.
   In design spaces layers keep their order on drag, items dropped on a frame come to the front, and colours paint as
   stored (a white frame stays white in the dark theme). Draft: the toolbar's design space button is real, the card
-  says "Open in Design"; context menu Copy as ▸ SVG and Export as SVG… for any selection.
+  says "Open in Design"; context menu Copy as Ôû© SVG and Export as SVGÔÇª for any selection.
 - Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (no warnings), `cargo test
   --workspace --no-fail-fast` green except the known `migrate::tests::the_version_1_sample_project_loads_with_every_item_and_link`.
   App run on `/tmp/fc-design` seeded over MCP: window-only screenshots of the design space (layers, clipping,
@@ -703,7 +718,7 @@ in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `ta
   theme, release-build timings on a heavy design space. Dark text on a light frame looks grey in the dark theme
   (TODO).
 
-## 2026-11-23 · Interface kit applied to the app (light and dark)
+## 2026-11-23 ┬À Interface kit applied to the app (light and dark)
 - Source: `kiroween thing.pen` (Sebastian's kit). Brief `docs/agents/ui-kit-run.md`, status
   `docs/agents/ui-kit-status.md`, agent reports `docs/agents/history/ui-*.md`, reviews
   `docs/agents/review-ui-design.md` and `review-ui-code.md`. Lead groundwork `7e06551`, `ff3012d`; merges up to
@@ -712,20 +727,20 @@ in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `ta
   `FRANKENCANVAS_THEME`, `view_set.theme` and `view_set.interface_hidden` over MCP. Phosphor regular icons (whole set
   vendored), tail-less select arrow. Kit components in `widgets.rs` + `widgets/`, toasts, banner.
 - Shell: 44 px top bar (mode switcher with Design/Motion "Soon", breadcrumb with back/forward/up, avatars, Share modal,
-  zoom menu), docked 240 px panels, D-13 hide interface (Ctrl+\), E-05 compact window (≤1024 px: panels as sheets).
+  zoom menu), docked 240 px panels, D-13 hide interface (Ctrl+\), E-05 compact window (Ôëñ1024 px: panels as sheets).
 - Left panel: Boards and Unsorted tabs, 28 px tree rows. Right panel: board settings, note, multiple selection,
   format bar, context menus. Toolbar: kit tool buttons, More flyout, click to place, draw bar, compact bar.
 - Home (H-01..H-06) takes the whole window, Ctrl+K search with groups and filters, D-01 "Start your idea"; new tool
   `recent_remove`. Every card restyled with dark variants (`paint::surface`/`ink`), flat skeletons, failed states,
   label chips in the card footer. Every other window and modal on the kit; upload and link errors as toasts with Retry.
-- Review fixes: multi-selection panel 1.31 ms → 104 µs (1,380 items, dev), GIF still frames for thumbnails (no idle
+- Review fixes: multi-selection panel 1.31 ms ÔåÆ 104 ┬Ás (1,380 items, dev), GIF still frames for thumbnails (no idle
   repaint), rename on scrolled rows, import progress as a toast, contrast test for text on translucent fills.
 - Verified: build, clippy (no warnings), `cargo test --workspace` green except
   `migrate::tests::the_version_1_sample_project_loads_with_every_item_and_link` (fails since `3eb0cc4` committed
   `app/workspace.json` at a newer version; unrelated). App run in light and dark, window-only screenshots.
   Not verified: anything that needs real clicks or keys (agents could not drive the pointer), release-build timings.
 
-## 2026-11-23 · Live MCP reads without copying the workspace
+## 2026-11-23 ┬À Live MCP reads without copying the workspace
 - `FrankApp::read_workspace(|ws| ...)` (`app.rs`): moves the open doc into `ws` for the read and back, with no clone
   and no `doc_revision` bump. `remote.rs` uses it for `Tree`, `Read`, `Search`, `ProjectList`, `Templates` and
   `Organisation`; `versions/mod.rs` for the agent's `live_save`, `live_compare` and `live_restore`. `snapshot()` stays
@@ -744,7 +759,7 @@ in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `ta
 - Found on the way (in TODO): `board_read` of a big board is a 3 MB answer (DR16.4.2 pagination); right after an
   agent creates 1 500 cards, the first frames lay out all the new text and live requests wait ~1 s for them.
 
-## 2026-11-23 · Fixes: link-preview UTF-8 crash, autosave off the UI thread
+## 2026-11-23 ┬À Fixes: link-preview UTF-8 crash, autosave off the UI thread
 - `fc-net/src/page.rs`: `decode_entities` searches the bytes for `;` (`MAX_ENTITY_BYTES`) instead of slicing the
   `str` at byte 12, which panicked inside a multi-byte character. Test
   `an_ampersand_before_multi_byte_text_never_panics_and_keeps_the_text` tries every distance for 2-, 3- and 4-byte
@@ -761,14 +776,14 @@ in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `ta
 
   | `item_create` calls over live MCP | Before: time / writes of `workspace.json` | After: time / writes |
   |:--|:--|:--|
-  | 100 (file ~30 KB) | 0.57 s / 115 | 0.54–0.57 s / 1–3 |
+  | 100 (file ~30 KB) | 0.57 s / 115 | 0.54ÔÇô0.57 s / 1ÔÇô3 |
   | 1 500 (file grows to 2 MB) | 282 s (median 24 ms, p95 1.0 s per call) / 1 535 | 8.3 s (median 5.6 ms, p95 5.9 ms) / 9 |
 
   Every card was in the saved file in all runs.
 - Not done: a kill (SIGTERM) skips `on_exit`, so up to 1 s of changes can be lost; view state and autosave writers
   are two copies of one pattern; live read requests still clone the whole workspace. All three in `docs/TODO.md`.
 
-## 2026-11-23 · Global code check and code-style skill
+## 2026-11-23 ┬À Global code check and code-style skill
 - Checked `main` (`ff3012d`), not the unmerged `ui/*` branches: `cargo build --workspace --all-targets`,
   `cargo clippy --workspace --all-targets` (1 old warning, `image_viewer/mod.rs:458`), `cargo test --workspace`
   (1 140 passed, 0 failed, 4 ignored), a pedantic clippy pass, `cargo fmt --check` (~5 500 diffs at width 100), and
@@ -783,21 +798,21 @@ in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `ta
   visibility, 3.5 invalid values, 3.6 UTF-8 slicing, 4.6 `unsafe`, 6.4 saving, hostile-input tests; stale facts
   updated (board index, theme tokens, fmt count, fc-core dependencies).
 
-## 2026-11-23 · Milestones
+## 2026-11-23 ┬À Milestones
 - New `docs/MILESTONES.md`: M1 mood board (90 %), M2 interface kit (8 branches, none merged), M3 agents for the demo
-  (13 %), M4 SVG export (0 %), M5 Kiroween submission checklist from the official rules, then M6–M12 after the
+  (13 %), M4 SVG export (0 %), M5 Kiroween submission checklist from the official rules, then M6ÔÇôM12 after the
   deadline (Draft P0 local 88 %, Draft P0 full 77 %, Draft 72 %, collaboration 0 %, Design basic 41 % as reusable
   capability, design system 12 %, code export 0 %). Counts from `docs/TODO.md` and `docs/design-gap.md`: done 1,
   partly 0.5. Milestone membership and target dates are the lead's proposal.
-- `AGENTS.md` §2 and `.kiro/steering/product.md`: keep the milestones current.
+- `AGENTS.md` ┬º2 and `.kiro/steering/product.md`: keep the milestones current.
 
-## 2026-11-23 · Recommendations written down
+## 2026-11-23 ┬À Recommendations written down
 - `docs/agents/recommendations-2026-11-23.md`: the session's judgment calls, not decisions: YouTube/Vimeo in the app
   (floating webview mini player recommended), frames without downloads (screen-region capture recommended), Design
   export order (SVG first, code after frames), what to spend time on before the deadline, Kiro usage for the
   submission. Linked from `docs/TODO.md` open decisions.
 
-## 2026-11-23 · Fact check of the function specs
+## 2026-11-23 ┬À Fact check of the function specs
 - Checked the competitor claims in `docs/draft-funciones-v1.01.md` (local) against `docs/research/` and the
   Milanote and Storyflow sites. The spec's own sources (`milanote-funciones.md`, `storyflow-funciones.md`) are not
   in the repo.
@@ -806,25 +821,25 @@ in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `ta
   were Milanote Pro's), DR19 (Storyflow's free plan isn't out yet), DR9.1 (Milanote has 100+ templates), DR6.5.1,
   DR16 ("the most complete MCP" dropped), DR5.8.1 and DR5.8.3 (egui can't embed a web player; no YouTube downloads;
   decisions pending), DR5.3.6 (AI-text detector dropped, owner), DR6 (TipTap is JavaScript). Storyflow MCP numbers
-  marked unverified. New note in §0.2 on functions that need a server, and a "Verificación" section under Fuentes.
+  marked unverified. New note in ┬º0.2 on functions that need a server, and a "Verificaci├│n" section under Fuentes.
 - `docs/TODO.md`: two open decisions (video inside the app, frames from YouTube/Vimeo), DR5.8.3 and DR14.3.4 lines.
 - `docs/design-funciones.md` part K: two wrong references fixed (Part B scope notes, D5.2).
 - Not verified: docs only. Backup of the spec before the edits in the session scratchpad.
 
-## 2026-11-23 · Design mode export (part K)
+## 2026-11-23 ┬À Design mode export (part K)
 - Owner: what is made in Design must export as HTML + CSS + JS, HTML + Tailwind and React + CSS, and logos and other
   vectors as SVG. The inventory had excluded code generation and export.
 - `docs/design-funciones.md` (local): new **Parte K** (5 systems, 16 functions, tag `[Nuevo]`): K1 SVG, K2 the
   intermediate tree and the design-to-code mapping, K3 the three code formats, K4 where you export (panel, preview,
   Copy as, zip, MCP), K5 order and dependencies. Scope, legend, summary (493 functions) and the B9.7 note updated.
 - `docs/design-gap.md`: part K rows, all missing (15 `[ ]`, 1 n/a) with what exists to build on; totals updated.
-- `docs/TODO.md`: export under "Later → Design mode", SVG first, code after frames and auto layout.
+- `docs/TODO.md`: export under "Later ÔåÆ Design mode", SVG first, code after frames and auto layout.
 - Owner: SVG export goes into the Kiroween cut. `.kiro/specs/kiroween-cut/`: Requirement 5 (8 EARS criteria), an
   `export/svg.rs` row and decision in the design (a query in fc-core, not a Command), task 6 (7 subtasks) and PBT 5.4.
   `docs/TODO.md` cut step 5. Shapes have no dashes today (only connectors), so the spec doesn't promise them.
 - Not verified: nothing to run, docs only.
 
-## 2026-11-23 · Kiroween submission checks: LICENSE and `.kiro/`
+## 2026-11-23 ┬À Kiroween submission checks: LICENSE and `.kiro/`
 - `LICENSE` (AGPL-3.0, matches `Cargo.toml`) so GitHub shows the licence in the About box.
 - `.kiro/steering/`: `product.md` (always, pulls in AGENTS.md), `tech.md` (always, verification commands),
   `structure.md` (when touching `crates/**`).
@@ -836,45 +851,45 @@ in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `ta
 - Verified: `kiro-cli agent validate` passes and `kiro-cli agent list` shows it; each hook command runs; fc-mcp answers
   `initialize` through the agent's `cargo run` command. Not verified: a full Kiro session using the agent.
 
-## 2026-11-22 · Pencil file: layout reflow and recovery
+## 2026-11-22 ┬À Pencil file: layout reflow and recovery
 - pen.dev froze while reflowing the canvas (the file is ~8 MB, ~3,400 instances, remote stock images). Killed all
   `Pen` processes and relaunched it through Explorer (launching from the agent's shell exits immediately). The file
-  takes ~4–5 minutes and ~4 GB of RAM to open. Backup before the reflow:
+  takes ~4ÔÇô5 minutes and ~4 GB of RAM to open. Backup before the reflow:
   `docs/design/backup/kiroween thing.backup-interfaz-2026-11-22.pen`.
-- Reflow (owner request: frames side by side instead of going down): rows are now 00–02 · 03, 04, 05, 06 ·
-  08–31 screens in one row. 04 and 06 panels split into 3 columns; 06 light and dark side by side. 03 was not split
+- Reflow (owner request: frames side by side instead of going down): rows are now 00ÔÇô02 ┬À 03, 04, 05, 06 ┬À
+  08ÔÇô31 screens in one row. 04 and 06 panels split into 3 columns; 06 light and dark side by side. 03 was not split
   (the operation timed out twice and did not apply).
 - Suggested next step to keep pen.dev usable: split into several `.pen` files (system vs screens) and use local
   images instead of remote URLs.
 
-## 2026-11-22 · App interface: contrast fixes and extra states (Pencil)
+## 2026-11-22 ┬À App interface: contrast fixes and extra states (Pencil)
 - Owner chose options 1 and 4 (not AGENTS.md update, not code).
-- Contrast: `accent/default` #0D99FF → #0070D6 (4.9:1 with white), `accent/hover` #005FB8 / dark #0075D9,
+- Contrast: `accent/default` #0D99FF ÔåÆ #0070D6 (4.9:1 with white), `accent/hover` #005FB8 / dark #0075D9,
   `accent/pressed` #00519E / dark #0062B8, `accent/subtle` #0070D61A / dark #3D9BFF33, `accent/text` light
   #0068C7 (5.5:1 on white). `selection/box` stays #0D99FF (graphic, 3:1 is enough). `text/tertiary` keeps its value
   but is now used only for disabled states: hidden layer names and out-of-month calendar days moved to
   `text/secondary`. Fundamentos notes, swatch labels and the Modal/Variables sample row updated.
-- New frames `30 · Estados extra · Claro` (`B0kVK`) and `31 · Estados extra · Oscuro` (`F0fk3`): E-01 Motion
+- New frames `30 ┬À Estados extra ┬À Claro` (`B0kVK`) and `31 ┬À Estados extra ┬À Oscuro` (`F0fk3`): E-01 Motion
   disabled, E-02 board loading (skeleton in place), E-03 offline + upload error + failed link + error toast,
-  E-04 public read-only view, E-05 compact window 1024 × 720. Cover legend updated.
+  E-04 public read-only view, E-05 compact window 1024 ├ù 720. Cover legend updated.
 - HD exports: `Pantallas HD/Estados extra/`. Flow thumbnails re-exported. Earlier HD exports (components, bars,
   screens) still show the old accent and need re-exporting if they are used.
 - Icons: no changes; the owner had already approved them.
 
-## 2026-11-22 · App interface, phase 5 of 5: screens, delivery 3 (Design + transition) and final review (Pencil)
-- `20 · Design · Claro` (`b3W41`) and `21 · Design · Oscuro` (`VWmoM`): G-01 to G-13 from brief 7.2, plus the
-  transition row (7.3: H-05 → D-01 → D-06 → G-01 → G-02 → D-02) using thumbnails in `docs/design/interfaz/flujo/`.
+## 2026-11-22 ┬À App interface, phase 5 of 5: screens, delivery 3 (Design + transition) and final review (Pencil)
+- `20 ┬À Design ┬À Claro` (`b3W41`) and `21 ┬À Design ┬À Oscuro` (`VWmoM`): G-01 to G-13 from brief 7.2, plus the
+  transition row (7.3: H-05 ÔåÆ D-01 ÔåÆ D-06 ÔåÆ G-01 ÔåÆ G-02 ÔåÆ D-02) using thumbnails in `docs/design/interfaz/flujo/`.
   Sample content `Sample/AppScreen` (home, recipe, profile) is the user's app being designed; its colours are
   fixed on purpose (content, not chrome) and stay light in the dark theme.
 - Final review: 14 root frames; 423 components + 77 variant sets (508 variants); 3,371 instances; 377 icons
   (289 Phosphor, 88 hand-drawn). Hard-coded colours outside sample content: 15 value chips in Modal/Variables (they
   show the variable values) and the white ring of the colour picker. Library icons used directly instead of as
   components: `navigation-arrow-fill` (cursors) and `thumbs-up` (reaction chip), both Phosphor. The layout check
-  reported clipped notes in 20 · Design, but a full export showed them intact (stale bounds after a move).
+  reported clipped notes in 20 ┬À Design, but a full export showed them intact (stale bounds after a move).
 - HD exports: `Pantallas HD/Design/Claro`, `/Oscuro` and the two transition rows. Verified visually in both themes.
 
-## 2026-11-22 · App interface, phase 5 of 5: screens, delivery 2 (Draft, Pencil)
-- `10 · Draft · Claro` (`zZiQ3`) and `11 · Draft · Oscuro` (`XDzPi`, copy with `mode: dark`): D-01 to D-13 from
+## 2026-11-22 ┬À App interface, phase 5 of 5: screens, delivery 2 (Draft, Pencil)
+- `10 ┬À Draft ┬À Claro` (`zZiQ3`) and `11 ┬À Draft ┬À Oscuro` (`XDzPi`, copy with `mode: dark`): D-01 to D-13 from
   brief 7.1, each with a state/functions note. Sample board content is a component `Sample/Moodboard` (`CVajk`,
   inside 10) reused by most screens; overlays (selection, menus, pickers, cursors, modals) sit on top.
 - Note for whoever builds more screens: overlays placed by `x/y` inside an absolute canvas came out 50 px low
@@ -883,17 +898,17 @@ in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `ta
   logo + "show panels" button; D-07 shows back/forward buttons on the canvas.
 - HD exports: `Pantallas HD/Draft/Claro` and `/Oscuro` (13 each). Verified visually in both themes.
 
-## 2026-11-22 · App interface, phase 5 of 5: screens, delivery 1 (Inicio, Pencil)
-- `08 · Inicio · Claro` (`brMHZ`) and `09 · Inicio · Oscuro` (`ftQbq`, copy with `mode: dark`): H-01 first use,
+## 2026-11-22 ┬À App interface, phase 5 of 5: screens, delivery 1 (Inicio, Pencil)
+- `08 ┬À Inicio ┬À Claro` (`brMHZ`) and `09 ┬À Inicio ┬À Oscuro` (`ftQbq`, copy with `mode: dark`): H-01 first use,
   H-02 recents grid, H-03 all projects list with the status filter open, H-04 project context menu, H-05 new
-  project modal (name, description, starting point; note "Crear → D-01"), H-06 project search with grouped results.
+  project modal (name, description, starting point; note "Crear ÔåÆ D-01"), H-06 project search with grouped results.
   Each screen has a note with its state and function codes. Built only from instances plus screen-level overlays.
 - Invented: sample projects, owners, dates, search results.
 - HD exports: `Pantallas HD/Inicio/Claro` and `/Oscuro`. Verified visually in both themes.
 
-## 2026-11-22 · App interface, phase 4 of 5: bars and panels (Pencil)
-- New frame `06 · Barras y paneles` (`WEDZ9`), light masters (`rvlkR`) and dark instance mirror (`F3gkG0`).
-- Components: window diagram (6.1), TopBar (mode draft/design × breadcrumb short/truncated, "Volver a Draft" in
+## 2026-11-22 ┬À App interface, phase 4 of 5: bars and panels (Pencil)
+- New frame `06 ┬À Barras y paneles` (`WEDZ9`), light masters (`rvlkR`) and dark instance mirror (`F3gkG0`).
+- Components: window diagram (6.1), TopBar (mode draft/design ├ù breadcrumb short/truncated, "Volver a Draft" in
   Design), Toolbar/Draft (More flyout as icon grid), Toolbar/Design (flyouts move, frame, shape, pen, text with
   shortcuts), Toolbar/DraftDrawing, Toolbar/Design-Draw (instance of Toolbar/Draw), CanvasZoom (minimap + zoom),
   LeftPanel/Draft (boards, unsorted), LeftPanel/Design (layers, assets, empty), RightPanel/Draft (none, note,
@@ -903,12 +918,12 @@ in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `ta
   bottom of the Draft left panel; "Ajustes" and "Ayuda" at the bottom of the Home sidebar; sample project names.
 - HD exports: `Barras y paneles HD/Claro` and `/Oscuro` (13 each). Verified visually in both themes.
 
-## 2026-11-22 · App interface, phase 3 of 5: components, part 2 (Draft and Design, Pencil)
-- `04 · Componentes Draft` (`hqWmw`): 23 sections from brief 5.2. Sample images `img/*` (stock), chips (Label,
+## 2026-11-22 ┬À App interface, phase 3 of 5: components, part 2 (Draft and Design, Pencil)
+- `04 ┬À Componentes Draft` (`hqWmw`): 23 sections from brief 5.2. Sample images `img/*` (stock), chips (Label,
   Reaction, Due, Assignee), CommentPin/CommentThread, all Card/* types with default/hover/selected (8 handles) and
   editing where it applies, Card/DesignSpace with empty/preview/updating/deleted/presence/hover/selected, TaskRow,
   Ticket, Container/Wall/Column/ZoneFrame, Connector, SelectionOverlay, TextFormatBar, UnsortedItem, Minimap.
-- `05 · Componentes Design` (`KELfE`): 9 sections from brief 5.3. Canvas overlays (FrameLabel, Selection, Measure,
+- `05 ┬À Componentes Design` (`KELfE`): 9 sections from brief 5.3. Canvas overlays (FrameLabel, Selection, Measure,
   SmartGuide, AutoLayoutOverlay, VectorPoints, Ruler), Layers/Row, Layers/PageRow, Assets/ComponentTile, Props/*
   (Position, Layout fixed/auto, Appearance, Fill solid/media, Stroke, Effects, Typography, Component),
   Popover/ColorPicker, Popover/EffectMenu (3D and Perspective with a Beta badge), Toolbar/VectorEdit, Toolbar/Draw,
@@ -917,8 +932,8 @@ in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `ta
 - Invented: all sample copy ("App de recetas"), the Fraunces sample font, connector label, brush names.
 - HD exports: `Componentes Draft HD/` and `Componentes Design HD/` (Claro/Oscuro). Verified visually in both themes.
 
-## 2026-11-22 · App interface, phase 3 of 5: components, part 1 (base components, Pencil)
-- New frame `03 · Componentes base` (`EtTVv`), light masters (`V2wCs5`) and dark instances (`hbq4h`, mirrors the light
+## 2026-11-22 ┬À App interface, phase 3 of 5: components, part 1 (base components, Pencil)
+- New frame `03 ┬À Componentes base` (`EtTVv`), light masters (`V2wCs5`) and dark instances (`hbq4h`, mirrors the light
   layout). 23 sections, all from brief 5.1: Button, IconButton, ToolButton, Tooltip, Badge, StatusBadge, ShortcutKey,
   Segment/SegmentedControl, ModeSwitcher, Input, MenuItem/Menu/ContextMenu, Select, Tab/Tabs, Checkbox/Switch/Radio,
   Slider, ColorChip/ColorField, PropertyRow, PanelSection, TreeRow, Avatar/AvatarStack, BreadcrumbItem/Breadcrumb,
@@ -929,44 +944,44 @@ in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `ta
   Colours, radii, gaps, paddings and type still use variables.
 - Stock photos (Unsplash via pen.dev) fill the ProjectCard thumbnails and the image avatars: sample content.
 - HD exports per section: `Componentes base HD/Claro` and `/Oscuro`. Verified visually in both themes.
-- Not done yet: `04 · Componentes Draft` and `05 · Componentes Design` (the rest of phase 3).
+- Not done yet: `04 ┬À Componentes Draft` and `05 ┬À Componentes Design` (the rest of phase 3).
 
-## 2026-11-22 · App interface, phase 2 of 5: icons (Pencil)
+## 2026-11-22 ┬À App interface, phase 2 of 5: icons (Pencil)
 - Owner decisions: Phosphor regular for every icon; tail-less select cursor (`navigation-arrow`); one accent (A).
   Logged in AGENTS.md. The Fundamentos notes for `Acento` and `Identidad de cada modo` now say so.
-- New frame `02 · Iconos` (`VxxJu`): rules sheet (16 px grid, base shapes, rules, do/don't), a review sheet of the
-  hand-drawn icons at 16 and 48 px, and categories J, A–I plus K (playback) in light (377 master components,
+- New frame `02 ┬À Iconos` (`VxxJu`): rules sheet (16 px grid, base shapes, rules, do/don't), a review sheet of the
+  hand-drawn icons at 16 and 48 px, and categories J, AÔÇôI plus K (playback) in light (377 master components,
   `icon/<category>/<name>`, each with `context`) and dark (instances, theme `mode: dark`).
 - 289 icons come from Phosphor; 88 are hand-drawn (filled paths built from 1 px round-cap strokes, or Inter glyphs for
-  AA/aa/Aa/fi/¶/ / /B). 23 icons were added after reviewing the function docs (marked `+`).
+  AA/aa/Aa/fi/┬Â/ / /B). 23 icons were added after reviewing the function docs (marked `+`).
 - pen.dev's Phosphor set is older than 2.1: names such as `images`, `waveform`, `unite`, `flip-horizontal`, `paragraph`
   do not exist, and `text-h`, `text-bolder`, `text-align-*` exist but render empty. Those were swapped or hand-drawn.
 - Verified with PNG exports (`docs/design/interfaz/02-*.png`), checked visually for empty icons in every category.
 
-## 2026-11-22 · App interface, phase 2 of 5: icons, step 1 (library comparison)
-- New frame `02a · Comparación de bibliotecas de iconos` (`WJdfW`): 12 icons in Phosphor regular, Material Symbols
-  Outlined 200 and 300, and Lucide, at 16 px and ×2, dark and light, next to the reference image
+## 2026-11-22 ┬À App interface, phase 2 of 5: icons, step 1 (library comparison)
+- New frame `02a ┬À Comparaci├│n de bibliotecas de iconos` (`WJdfW`): 12 icons in Phosphor regular, Material Symbols
+  Outlined 200 and 300, and Lucide, at 16 px and ├ù2, dark and light, next to the reference image
   (copied to `docs/design/interfaz/referencia-iconos.png`). Recommendation: Phosphor regular. Waiting for approval.
 - Verified with a PNG export. The bounds check over-reports clipping inside horizontal rows (y offset of ~50 px),
   so the export is the source of truth for this frame.
 
-## 2026-11-22 · App interface, phase 1 of 5: foundations (Pencil)
+## 2026-11-22 ┬À App interface, phase 1 of 5: foundations (Pencil)
 - Brief: `~/.t3/scratch/2026-11-22-puedes-revisar-la-web-o-c1492cda/interfaz-kit/instrucciones-interfaz.md`.
   Built in `kiroween thing.pen` because the owner asked for "ese mismo pen.dev" (the brief suggested a new file).
 - Variables: theme axis `mode` (light/dark), 133 variables (UI colours, mode colours, Draft card colours, editor text
   and highlight colours, type sizes and line heights, weights, spacing, radii, control sizes, shadows, focus ring).
-- Frames: `00 · Portada` (`S6fIOP`) and `01 · Fundamentos` (`kyKL4`, light and dark columns). Sheet components
+- Frames: `00 ┬À Portada` (`S6fIOP`) and `01 ┬À Fundamentos` (`kyKL4`, light and dark columns). Sheet components
   `doc/*`, `brand/logo` (`SeZoN`), `brand/name` (`ZVVU2`) and `brand/lockup` (`oMDtG`).
 - Invented (not in the brief): all Draft card / text / highlight colour values, `card/<color>-on` text colours,
   shadow colour variables. pen.dev does not bind variables in text content, so the app name is the `brand/name` component.
-- Previews: `docs/design/interfaz/`. Verified with screenshots in both themes; phases 2–5 not started.
+- Previews: `docs/design/interfaz/`. Verified with screenshots in both themes; phases 2ÔÇô5 not started.
 - Layout fixes after owner review: the spacing, radius and shadow rows overflowed their 560 px half-columns
   (Radios by 96 px); spacing and radii now stack full width, shadows have a fixed 640 px column. The spacing bars were
   0 px wide (a variable-bound width did not resolve) and are now numeric. Size table rows have equal height, the
   sheet components wrap into two rows, and the note dot on the cover is centred on the first line. A bounds check over
   every node in both themes reports no overflow and no zero-size nodes.
 
-## 2026-11-22 · Pencil file cleared (owner request)
+## 2026-11-22 ┬À Pencil file cleared (owner request)
 - The owner asked to empty `kiroween thing.pen`. Deleted all 7 top-level frames (icons `x2tmo`, v2 `gdhY3`/`qRWlK`/`Nufg1`,
   v3 `T0uGix`, v4 `EsSjE`, `xYNfe`), which also removed every reusable icon component, and cleared the variables. Saved.
 - Backup of the previous file: `docs/design/backup/kiroween thing.backup-2026-11-22.pen`. The PNG exports in `docs/design/`
@@ -974,19 +989,19 @@ in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `ta
 - AGENTS.md still points to frame `T0uGix` as the visual reference; that frame now only exists in the backup and in
   `docs/design/frankencanvas-v3.png`.
 - Verified: the document has 0 top-level nodes and no variables after saving.
-## 2026-11-22 · `.kiro/` goes in the repo
+## 2026-11-22 ┬À `.kiro/` goes in the repo
 - Owner: Kiroween disqualifies a project without `.kiro/`. `.gitignore` no longer ignores `.kiro/skills/` (a comment
   says never to ignore `.kiro/`), and both skills are committed: `mcp-parity` and `code-style`.
-- AGENTS.md: a rule in §2 to keep `.kiro/` tracked, "gitignored" dropped from the two skill rules, the owner's words
-  in §3.
+- AGENTS.md: a rule in ┬º2 to keep `.kiro/` tracked, "gitignored" dropped from the two skill rules, the owner's words
+  in ┬º3.
 - Verified: `git check-ignore` no longer matches anything under `.kiro/`; both skills read through before committing
   (rules and tool inventory only, no secrets or private paths).
 
-## 2026-11-22 · Draft spec v1.01 and the Design gap analysis
+## 2026-11-22 ┬À Draft spec v1.01 and the Design gap analysis
 - Copied `~/Downloads/draft-funciones-v1.01.md` and `design-funciones.md` to `docs/` (gitignored, like the first
   draft).
 - `docs/TODO.md` now follows v1.01: the new DR5.21 design space card with its 16 subfunctions (all open; the live
-  preview waits for Design's renderer), DR7.6 renamed to zone frames, §20.4 and §20.5, the `E` key in appendix A and
+  preview waits for Design's renderer), DR7.6 renamed to zone frames, ┬º20.4 and ┬º20.5, the `E` key in appendix A and
   the card in appendix B. Appendix A was also brought up to date with the shortcuts phase 2 built.
 - New `docs/design-gap.md`: every one of the 477 functions in `design-funciones.md` checked against the code by five
   read-only agents (one per pair of parts), plus the shortcut table. Result: 49 there, 141 partly, 280 missing,
@@ -995,7 +1010,7 @@ in `scripts/scenarios/`, run against a freshly built `fc-mcp`; renders under `ta
 - Verified: one row per inventory function (477), counts summed by script. Not verified: statuses come from reading
   the code; nobody ran the app for this.
 
-## 2026-11-22 · Phase 2: DR1–DR6 in 16 areas, merged and reviewed (agents A1–A16, looker-2)
+## 2026-11-22 ┬À Phase 2: DR1ÔÇôDR6 in 16 areas, merged and reviewed (agents A1ÔÇôA16, looker-2)
 
 Merged into `main` by the lead in the order below (newest first), then reviewed and integrated by looker-2. Each
 area's entry is the agent's own from `docs/agents/history/`, kept as written under its original headline (in
@@ -1031,10 +1046,10 @@ looker-2 subsection says so.
 - **Checks:** stacking a locked image, splitting a locked stack, deleting or moving a board whose card is locked
   are refused; `item_create` refuses asset ids that are paths (`kinds::asset_ids`, exhaustive over kinds), and
   `assets::asset_path` never resolves outside `assets/`.
-- **People:** `Command::People` (`people_add`, `people_rename`) and an "Add a person…" field under task and ticket
+- **People:** `Command::People` (`people_add`, `people_rename`) and an "Add a personÔÇª" field under task and ticket
   assignees, so assignees aren't only "Me". `Outcome::people`.
-- **One upload entry:** the toolbar's Upload and the canvas menu's "Upload…" open the same any-file picker; "Upload
-  media…" removed.
+- **One upload entry:** the toolbar's Upload and the canvas menu's "UploadÔÇª" open the same any-file picker; "Upload
+  mediaÔÇª" removed.
 - **MCP tests** for the 13 core tools only the tool list named (`tests/core_tools.rs`). `main` merged in (A13).
 - Docs: this history (agent entries folded in), TODO ticks and "Final integration follow-ups", AGENTS.md code
   layout, canvas README (shortcut scopes), fc-mcp README (people, asset ids, origin), mcp-parity skill inventory.
@@ -1046,8 +1061,8 @@ looker-2 subsection says so.
   videos. Not verified: clicks and keys by hand (headless tests cover the key scopes), a release-build measurement,
   map and link previews (offline seed, no fetch).
 
-### A13 · table (DR5.14)
-_2026-11-22 · Table card (DR5.14), agent A13 table_
+### A13 ┬À table (DR5.14)
+_2026-11-22 ┬À Table card (DR5.14), agent A13 table_
 
 - fc-core `kinds/table/` (split from `kinds/table.rs`): typed columns with alignment and currency, cells stored in
   one canonical form per type (`cell.rs`: parse what a user types in their region, format values for a region,
@@ -1085,14 +1100,14 @@ _2026-11-22 · Table card (DR5.14), agent A13 table_
   through by hand: the open table's menus, drags and inspector (covered by headless tests where they emit
   commands). Not measured in a release build.
 
-### A11 · swatch and font card (DR5.11, DR5.12)
-_2026-11-22 · A11 swatch and font card (DR5.11, DR5.12)_
+### A11 ┬À swatch and font card (DR5.11, DR5.12)
+_2026-11-22 ┬À A11 swatch and font card (DR5.11, DR5.12)_
 
 Two runs (the first stopped at the rate limit; its branch `t3/swatch-font-cards` was merged into the newer main and
 finished here).
 
 - **fc-core `color/`**: `convert.rs` (HSL, CMYK, OKLab of a `Color16`), `names.rs` (readable name: nearest CSS named
-  colour in OKLab, DR5.11.1), `extract.rs` (5–8 main colours of an image's pixels: 15-bit histogram, then weighted
+  colour in OKLab, DR5.11.1), `extract.rs` (5ÔÇô8 main colours of an image's pixels: 15-bit histogram, then weighted
   k-means in OKLab, deterministic, DR5.11.3). `project_color_create` without a name now names the colour.
 - **fc-core `kinds/swatch.rs`**: `value_text` (HEX, RGB, HSL, CMYK as designers type them), the card layout numbers
   (`card_height`, `card_size`: Classic 160 wide, Spec 208, Chip 256), `SwatchCreate` (new top-level
@@ -1108,11 +1123,11 @@ finished here).
   (font, weight) face on one worker and registers it with egui within a 128 MB / 64-face budget; font upload on a
   worker into a new card or the selected one), `eyedropper.rs` (screenshot of the window, a magnifier layer over it,
   click picks, Esc/right-click cancels; the picked colour goes to the button that asked).
-- **fc-app cards**: `cards/swatch.rs` (Classic, Spec, Chip; inspector: name, "Name it …", picker + HEX + eyedropper,
+- **fc-app cards**: `cards/swatch.rs` (Classic, Spec, Chip; inspector: name, "Name it ÔÇª", picker + HEX + eyedropper,
   "Show in every colour picker", which colour, format, style; menu entry "Swatch" proposes a palette colour the
   project doesn't have), `cards/font.rs` (family and source, one sample line per weight in its own face, skeleton
   while loading, reason when it can't load; inspector: font, sample, weights, installed fonts with search, upload;
-  menu entries "Font card" and "Upload a font…"). Double-click on either opens the inspector.
+  menu entries "Font card" and "Upload a fontÔÇª"). Double-click on either opens the inspector.
 - **Shared files** (additive): `main.rs` (`mod swatch_font`), `app.rs` (field, default, `poll` call), `menu.rs`
   (one section line), `cards/mod.rs` (`Card::inspector_with_app`), `inspector.rs` (Content section calls it),
   `icons.rs` (Eyedropper, TextAa), `color_picker.rs` (eyedropper next to the HEX field), `command.rs`,
@@ -1124,14 +1139,14 @@ finished here).
   Not verified by hand: clicking the eyedropper and the menus (no input injection here; the flows have unit and
   app tests), a release-build measurement on a heavy board.
 
-### A12 · to-do (DR5.13)
-_2026-11-22 · A12 to-do card: tasks, subtasks, title suggestion, done and clear, due date and assignees, drag (DR5.13)_
+### A12 ┬À to-do (DR5.13)
+_2026-11-22 ┬À A12 to-do card: tasks, subtasks, title suggestion, done and clear, due date and assignees, drag (DR5.13)_
 
 - **fc-core `kinds/todo.rs`** (+ `todo/dates.rs`, `todo/title.rs`): moving a task takes its subtasks along
   (`TaskMove` with a new level), `TaskTransfer` moves a task and its subtasks into another list with fresh ids
   (one undo step, both lists stamped), subtask progress, deepest Tab level, the suggested title (the word most
   tasks share, skipping leading verbs, stop words and numbers), date helpers without a clock or date crate
-  (days ⇄ dates, reminder presets at 9:00 on the day or the day before).
+  (days Ôçä dates, reminder presets at 9:00 on the day or the day before).
 - **fc-mcp**: `todo_task_transfer`, `todo_suggest_title` (read only); tests in `tests/todo_tools.rs`, `ALL_TOOLS`.
 - **fc-app `canvas/cards/todo.rs` + `todo/`**: the card (white card, title row, checkbox, rich text per task through
   a to-do layout cache with a budget, chips for due date (overdue in red), subtask progress and assignee initials,
@@ -1139,7 +1154,7 @@ _2026-11-22 · A12 to-do card: tasks, subtasks, title suggestion, done and clear
   the title in place with `RichEditor`; Enter adds the next task, Enter on an empty one leaves, Tab/Shift+Tab
   change the level, Backspace on an empty task goes up, Enter in an empty title takes the suggestion.
   `controls.rs` (`Card::interact`): checkboxes, the bin that deletes done tasks, and a drag handle that reorders
-  (drag right nests) or drops onto another list, with an accent drop line. `details.rs`: a "…" button per hovered
+  (drag right nests) or drops onto another list, with an accent drop line. `details.rs`: a "ÔÇª" button per hovered
   task opens a popup with quick due dates, a date field that refuses past days, time, reminder presets and
   assignees from the workspace people list. "New to-do list" in the context menu and More menu.
 - Shared, additive: `Card::interact` and `CardPaint::commands` (`cards/mod.rs`, called and drained in `items.rs`),
@@ -1153,8 +1168,8 @@ _2026-11-22 · A12 to-do card: tasks, subtasks, title suggestion, done and clear
   dimmed done tasks and wrapping draw as intended (screenshot). Not verified by hand: the popup and the drag in
   the running app (covered headless only), a heavy board in a release build.
 
-### A1 · projects (DR1)
-_A1 · projects (DR1)_
+### A1 ┬À projects (DR1)
+_A1 ┬À projects (DR1)_
 
 What changed:
 - **Projects dashboard (DR1.4)**, `crates/fc-app/src/dashboard/` (`mod.rs`, `views.rs`, `card.rs`, `dialog.rs`):
@@ -1182,8 +1197,8 @@ and kanban looked right after two fixes (the canvas islands drew over the dashbo
 out sideways). Not verified: clicks, drags and shortcuts in the running app (input injection didn't reach the
 window), a release build, a heavy board.
 
-### A7 · page and comment card (DR5.3, DR5.18)
-_A7 · page and comment card (DR5.3, DR5.18), 2026-11-22_
+### A7 ┬À page and comment card (DR5.3, DR5.18)
+_A7 ┬À page and comment card (DR5.3, DR5.18), 2026-11-22_
 
 Two runs: the first stopped on a rate limit (its work is on `t3/page-comment`); the second merged it into the newer
 `main` and finished it.
@@ -1209,7 +1224,7 @@ What changed:
   resolved thread folds to its first message, dimmed. Heights measured at 100 % so zooming doesn't resize it.
 - MCP: `page_read` (outline, analysis, side notes, link), `page_export`, `page_open` (live only).
 - Small edits outside A7's files: `menu.rs` (two section lines), `canvas/mod.rs` (re-exports), `cards/mod.rs`
-  (module and re-exports), `icons.rs` (six icons), `remote.rs` ×2 (`PageOpen` view arm), `app.rs` (dropped a
+  (module and re-exports), `icons.rs` (six icons), `remote.rs` ├ù2 (`PageOpen` view arm), `app.rs` (dropped a
   `dead_code` expect), `richtext/editor.rs` (dropped two fulfilled expects), `editor.rs` (`ProjectChoices` public),
   `format_bar.rs` (`BAR_GAP` public), `rich_card.rs` (one line: a followed link opens a page),
   `fc-mcp/tests/handler.rs` (tool list).
@@ -1219,13 +1234,13 @@ Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (n
 live opened the docked editor in place above the toolbar. Not verified: typing and the toolbar by hand (a
 headless test types into the editor), full screen by hand, a release-build measurement on a heavy board.
 
-### A14 · kanban (DR5.15)
-_2026-11-22 · Kanban and ticket cards (DR5.15), agent A14 kanban_
+### A14 ┬À kanban (DR5.15)
+_2026-11-22 ┬À Kanban and ticket cards (DR5.15), agent A14 kanban_
 
 - fc-core `kinds/kanban.rs`: `ItemKind::Ticket` (a ticket on its own, DR5.15.3), `KanbanCommand::TicketDetach`
   (a ticket out of its kanban onto the board as a card, data kept) and `TicketAttach` (a ticket card into a
   column; refused for a locked card), `TicketUpdate` edits a ticket in a kanban or a ticket card. Ticket cards are
-  checked for unknown labels and people on create (`command.rs`), get the 240×96 default size, resize width-only
+  checked for unknown labels and people on create (`command.rs`), get the 240├ù96 default size, resize width-only
   (as kanbans now do, `place.rs`), copy as title + description text (`items/clip.rs`), and their description is
   rich text for `rich_text_read` / `rich_text_check_toggle` (`richtext/command.rs`).
 - fc-app `cards/kanban.rs` + `cards/kanban/`: `layout.rs` (one layout shared by paint, hits, drags and drops,
@@ -1248,23 +1263,23 @@ _2026-11-22 · Kanban and ticket cards (DR5.15), agent A14 kanban_
   expected. Not verified by hand in the app: the open kanban's drags, menus and detail panel (covered by the
   headless tests, not clicked through).
 
-### A6 · arrange (DR4.10–DR4.15, DR4.17)
-_2026-11-22 · A6 arrange: align, distribute, layouts, swap, avoid overlaps, wrap, bulk connect, convert (DR4.10–DR4.15, DR4.17)_
+### A6 ┬À arrange (DR4.10ÔÇôDR4.15, DR4.17)
+_2026-11-22 ┬À A6 arrange: align, distribute, layouts, swap, avoid overlaps, wrap, bulk connect, convert (DR4.10ÔÇôDR4.15, DR4.17)_
 
 - **fc-core `arrange/`** (was `arrange.rs`), one file per topic, every op one `ArrangeCommand` variant and one undo
   step: `align.rs` (align six edges, distribute with equal gaps), `layout.rs` (row, stack, grid with N columns,
   masonry with one column width and images keeping their aspect, orbit clockwise around a centre item),
   `swap.rs` (position and size, or two wall slots), `room.rs` (make room: push the neighbours a grown item covers,
   or open a row of walls; locked neighbours stay), `wrap.rs` (a new wall around the selection's bounds plus a
-  margin), `connect.rs` (chain, star, cycle over A15's links; disconnect), `convert.rs` (note ↔ page, page → notes
-  by headings, notes → page in reading order, notes ↔ to-do, table → kanban by its status column). Locked items
+  margin), `connect.rs` (chain, star, cycle over A15's links; disconnect), `convert.rs` (note Ôåö page, page ÔåÆ notes
+  by headings, notes ÔåÆ page in reading order, notes Ôåö to-do, table ÔåÆ kanban by its status column). Locked items
   refuse every op that names them. `command.rs`: `arrange::apply` gets the stamp; a conversion keeps the converted
   item's created stamp.
 - **fc-mcp**: `arrange_distribute`, `arrange_layout`, `arrange_swap`, `arrange_make_room`, `arrange_wrap`,
   `arrange_connect`, `arrange_disconnect`, `arrange_convert` (plus the existing `arrange_align`); tests in
   `tests/area_tools.rs`, `ALL_TOOLS` updated. `view_set` takes `avoids_overlaps`.
-- **fc-app `canvas/arrange_menu.rs`**: item menu Arrange ▸ (Align ▸, Distribute, Layout ▸ with a Columns field for
-  grid and masonry, Swap, Wrap in wall, Avoid overlaps), Connect ▸, Convert to ▸, and "Turn this long note into a
+- **fc-app `canvas/arrange_menu.rs`**: item menu Arrange Ôû© (Align Ôû©, Distribute, Layout Ôû© with a Columns field for
+  grid and masonry, Swap, Wrap in wall, Avoid overlaps), Connect Ôû©, Convert to Ôû©, and "Turn this long note into a
   page" for a long note. Hooks: a card that grows while edited makes room (`items.rs`), a dropped wall opens its
   row (`drag.rs`). The avoid-overlaps switch lives in `ViewPrefs` (session only). The text toolbar's long-note hint
   (A16, DR5.1.3) is now a "Convert to page" button (`format_bar.rs`, `editor.rs`).
@@ -1274,8 +1289,8 @@ _2026-11-22 · A6 arrange: align, distribute, layouts, swap, avoid overlaps, wra
   in live mode laid them out in 5 columns in one step. Not verified by hand: clicking the menus and the toolbar
   button (no input injection here).
 
-### A2 · boards (DR2)
-_2026-11-22 · A2 boards: icons, summary, shortcuts, duplicate, settings, back/forward, deep links (DR2)_
+### A2 ┬À boards (DR2)
+_2026-11-22 ┬À A2 boards: icons, summary, shortcuts, duplicate, settings, back/forward, deep links (DR2)_
 
 - **fc-core**: `board.rs` gains `BoardCommand::Duplicate` (board + subtree, cards and shortcuts point at the copies,
   one undo step) and a test that `MoveItems` carries drawings stuck to moved items. `ItemKind::BoardShortcut`
@@ -1286,22 +1301,22 @@ _2026-11-22 · A2 boards: icons, summary, shortcuts, duplicate, settings, back/f
 - **fc-mcp**: `board_duplicate`, `board_info`, `board_icon_suggest`, `board_icon_upload`; tests in
   `tests/board_tools.rs`, `ALL_TOOLS` updated. Shortcuts are created with `item_create`.
 - **fc-app `boards/`**: settings window (icon, colour, background colour or image, grid, cell size, snap, start
-  zoom, link, disabled template entry), icon picker, back/forward history (`history.rs`, Alt+←/→, mouse buttons),
+  zoom, link, disabled template entry), icon picker, back/forward history (`history.rs`, Alt+ÔåÉ/ÔåÆ, mouse buttons),
   icon painting shared by card and crumb (`icon.rs`), the library's SVGs (`library.rs`, `assets/board-icons/`,
   Phosphor duotone, MIT), item-menu and tree-menu board entries, a start zoom applied on a board's first visit,
   images copied on a worker thread, `board_card_at` / `drop_on_board` for the move drag, deep link parsing.
 - **Board card** (`cards/board.rs`): icon on a chip of the board's colour, name, summary by sort, thumbnail with up
   to 8 images, shortcut badge, "Missing board". **Breadcrumb**: back, forward, up, each crumb's own icon and colour.
 - Shared lines: `main.rs` (deep link), `shortcuts.rs` (`boards::BINDINGS`), `menu.rs` (`boards::menu_section`),
-  `projects.rs` (`boards::tree_menu`, unused `kind_icon` removed), `view_menu.rs` ("Board settings…"), `app.rs`
+  `projects.rs` (`boards::tree_menu`, unused `kind_icon` removed), `view_menu.rs` ("Board settingsÔÇª"), `app.rs`
   (`#[expect(dead_code)]` on `boards_ui` removed).
 - Verified: build, clippy (no warnings), `cargo test --workspace` green. App run on `/tmp/fc-a2` seeded over MCP:
   board cards with icons, colour chips, summaries, image thumbnails and a shortcut; `fc://board/2/...` on the command
   line opens that board with its crumb icon. Not verified by hand: clicking through the settings window and picker
   (a headless test draws both), back/forward clicks, the image file dialog.
 
-### A10 · file, video, audio (DR5.7–DR5.9)
-_2026-11-22 · File card, PDF preview, video speed and frame grab, audio card (DR5.7, DR5.8.2–DR5.8.4, DR5.9), agent A10 file-video-audio_
+### A10 ┬À file, video, audio (DR5.7ÔÇôDR5.9)
+_2026-11-22 ┬À File card, PDF preview, video speed and frame grab, audio card (DR5.7, DR5.8.2ÔÇôDR5.8.4, DR5.9), agent A10 file-video-audio_
 
 - fc-core: `assets.rs` imports any file as a generic asset (`import_any_file`, `import_any_bytes`, `Imported`) and
   refuses files over 100 MB per image and 5 GB per other file (`AssetError::TooLarge`). `kinds/file.rs`:
@@ -1314,10 +1329,10 @@ _2026-11-22 · File card, PDF preview, video speed and frame grab, audio card (D
   (never overwrites), `video_frame_grab` (ffmpeg); `src/files.rs`, `tools/file.rs`, `tools/video.rs`; tests in
   `tests/file_video_audio.rs`. `file_import` refuses URL files (use `url_add` / `media_import`).
 - fc-app: `import.rs` imports any file on the worker with progress, fills placeholders and cards, "Upload
-  files…", "Add sound…", "Choose file…", "Choose cover…", grabs frames on a worker, "Save a copy…", opens a file in
+  filesÔÇª", "Add soundÔÇª", "Choose fileÔÇª", "Choose coverÔÇª", grabs frames on a worker, "Save a copyÔÇª", opens a file in
   the system's app. `media/pdf.rs` renders PDF pages with `pdftoppm` (2 workers, size buckets, 128 MiB texture
   budget, evicted after 10 s off screen). `media/audio.rs` plays sounds with `ffplay` (one at a time, pause keeps
-  the position, loop regions, lengths from `ffprobe` on workers). `media/video.rs`: speed (0.25×–4×, pacing
+  the position, loop regions, lengths from `ffprobe` on workers). `media/video.rs`: speed (0.25├ùÔÇô4├ù, pacing
   only) and the position of the frame on screen. `cards/file.rs` (type icon, name, size, PDF page with a page
   badge, dashed placeholder), `cards/audio.rs` (cover, play disc, time, progress with the loop region, inspector),
   `canvas/media_controls.rs` (bar under a selected video / audio / file card, and the context-menu section).
@@ -1334,8 +1349,8 @@ _2026-11-22 · File card, PDF preview, video speed and frame grab, audio card (D
   to them. Not verified: clicks in the bars by hand (no input automation), sound output from ffplay, a release
   build.
 
-### A16 · rich text, notes and headings (DR6, DR5.1, DR5.2)
-_2026-11-22 · Rich text in the app, notes and headings (DR6.1–DR6.10, DR5.1, DR5.2), agent A16 `richtext-notes`_
+### A16 ┬À rich text, notes and headings (DR6, DR5.1, DR5.2)
+_2026-11-22 ┬À Rich text in the app, notes and headings (DR6.1ÔÇôDR6.10, DR5.1, DR5.2), agent A16 `richtext-notes`_
 
 - **Core** (`fc-core/src/richtext/command.rs`, `complete.rs`): `Command::RichText(RichTextCommand)` with
   `CheckToggle` and `FoldToggle` (tick a checklist box, open or close a toggle, by source line) and `rich_text_read`
@@ -1347,7 +1362,7 @@ _2026-11-22 · Rich text in the app, notes and headings (DR6.1–DR6.10, DR5.1, 
   card's Markdown sits and which command stores it. Notes and headings draw through the shared layout cache
   (`richtext::cache::shared_layout`), measured at 100 % so zooming never sends resize commands; below readable size
   they draw grey bars per row (no glyphs, no layout at the zoom). Headings are semibold and hug their text
-  (`RichLayout::natural_width`). Text colours are moved to ≥ 4.5:1 on the note's fill. Note colour from the palette
+  (`RichLayout::natural_width`). Text colours are moved to ÔëÑ 4.5:1 on the note's fill. Note colour from the palette
   and a Transparent switch in the inspector (`item_style`).
 - **Clicks** (hook in `pointer.rs`): a checkbox or toggle arrow dispatches `Command::RichText`; a link to a board
   opens it, to an item opens its board, selects and centres it; http(s)/mailto open in the browser. A link whose
@@ -1368,25 +1383,25 @@ _2026-11-22 · Rich text in the app, notes and headings (DR6.1–DR6.10, DR5.1, 
 - Decisions / `ponytail:`: typing on a selected card appends at the end; Transparent is fill alpha 0 (no new field);
   a transparent card's text is checked against the default board colour; rotated text cards draw glyphs without
   decorations; only emoji egui's monochrome font draws as one glyph are offered; the inspector's note colour has no
-  project colours (`Card::inspector` gets no workspace); mention access/invites and notifications are DR10; hashtag →
+  project colours (`Card::inspector` gets no workspace); mention access/invites and notifications are DR10; hashtag ÔåÆ
   label linking waits for label commands (DR7.4); the long-note hint points at Convert instead of converting
   (A6's `ItemsConvert` isn't merged); 150 words is my threshold.
 - Measured (`canvas::rich_bench`, debug build, our crates unoptimised, headless `show`, no tessellation), 300 rich
-  notes: 100 % (≈ 20 on screen) 0.20 ms median / 0.29 ms worst; 50 % (≈ 70) 0.64 / 0.73 ms; 18 % (all 300, bars)
-  1.45 / 1.53 ms; zooming 50 → 115 % 0.36 ms median, 12.3 ms worst (a zoom-step change lays out the visible notes).
+  notes: 100 % (Ôëê 20 on screen) 0.20 ms median / 0.29 ms worst; 50 % (Ôëê 70) 0.64 / 0.73 ms; 18 % (all 300, bars)
+  1.45 / 1.53 ms; zooming 50 ÔåÆ 115 % 0.36 ms median, 12.3 ms worst (a zoom-step change lays out the visible notes).
   Not measured in a release build (disk limit for this run).
 - Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (no warnings), `cargo test
   --workspace` (all pass; new: 7 canvas tests in `rich_tests.rs`, 5 popup, 3 emoji, 2 note tests; core and MCP tests
   for the rich text commands). The app started on a throwaway project without errors; the window could not be
   captured, so the look is not verified by eye.
 
-### A4 · create, select, move, resize (DR4.1–DR4.4)
-_2026-11-22 · A4 create-select-move: create, select, move, resize (DR4.1–DR4.4)_
+### A4 ┬À create, select, move, resize (DR4.1ÔÇôDR4.4)
+_2026-11-22 ┬À A4 create-select-move: create, select, move, resize (DR4.1ÔÇôDR4.4)_
 
 - **fc-core `place.rs`** (new): `Command::Place(PlaceCommand)` with `Next` (an empty item of the same kind next to
   one, right or below, inside its wall when stacked, optional arrow; a board card makes a new board; media, files,
   links, swatches, fonts, audio and paths refuse with "duplicate it instead"), `Scale` (items and their distances
-  from an anchor, text font and path points too, 0.01–100) and `MatchSize` (width, height or both from the largest,
+  from an anchor, text font and path points too, 0.01ÔÇô100) and `MatchSize` (width, height or both from the largest,
   smallest or first; images keep their ratio, notes and walls their content height). `place::resize_rule` holds the
   per-kind resize rules that the canvas handles follow too. Locked items refuse scale and match size. Tests in
   `place/tests.rs`. **`select.rs`** (new): `find_items(doc, kind, label)`.
@@ -1400,7 +1415,7 @@ _2026-11-22 · A4 create-select-move: create, select, move, resize (DR4.1–DR4.
   items stay out of a moving selection, dropping on a board card moves the items into that board
   (`board_move_items`, card outlined while over it), resize follows `resize_rule` (images: Shift frees the ratio),
   corner handles on a multi-selection's box scale it together. `selection_keys.rs`: arrow nudge 4 / 40 units.
-  `selection_menu.rs`: Add next, Select ▸ (cards in the wall, every kind, by label, everything), Same size ▸.
+  `selection_menu.rs`: Add next, Select Ôû© (cards in the wall, every kind, by label, everything), Same size Ôû©.
   `handles.rs`: no resize or rotate handles on locked items; the multi-selection box.
 - **Shared files** (additive): `shortcuts.rs` gets `Keys::Exact` (exact modifiers, not consumed, so text fields keep
   arrows and Ctrl+A) and calls `tool::press_key` for tool keys; `canvas/mod.rs` mod lines and re-exports;
@@ -1413,8 +1428,8 @@ _2026-11-22 · A4 create-select-move: create, select, move, resize (DR4.1–DR4.
   No release-build measurement: the new per-frame work is the ghost (one rect) and, during a move drag, one linear
   scan for a board card under the pointer.
 
-### A9 · image and image stack (DR5.5, DR5.6)
-_2026-11-22 · Image and image stack (DR5.5, DR5.6), agent A9 `image`_
+### A9 ┬À image and image stack (DR5.5, DR5.6)
+_2026-11-22 ┬À Image and image stack (DR5.5, DR5.6), agent A9 `image`_
 
 - **Image edits** (`fc-core/src/kinds/image.rs`): `ImageEdits { crop, ratio, adjust, origin }` on a new common
   field `Item::image` (`None` for other kinds and untouched media), and `Command::Image(ImageCommand)` with
@@ -1423,14 +1438,14 @@ _2026-11-22 · Image and image stack (DR5.5, DR5.6), agent A9 `image`_
 - **Image stack** (`kinds/image_stack.rs`): stacked images keep their edits; stacking a stack with images joins
   them; `Command::ImageStack(ImageStackCommand)` with `reorder` and `pull`.
 - **SVG** (`fc-core/src/svg.rs`, `assets.rs`): SVG files import as images, stored as a sanitised copy (no scripts,
-  `on…` attributes, foreign content, animations, external `href`/`url()`/`@import`); the app rasterises them with
+  `onÔÇª` attributes, foreign content, animations, external `href`/`url()`/`@import`); the app rasterises them with
   resvg at the size on screen (`media/still.rs`), with no file access and Inter as the fallback font.
 - **Project gallery** (`fc-core/src/gallery.rs`, `image_viewer/gallery.rs`): every image of a project once; the
-  context menu and toolbar More menu entry "Image from the project…" places one again (same asset).
+  context menu and toolbar More menu entry "Image from the projectÔÇª" places one again (same asset).
 - **App:** the media card draws the crop and adjusted pixels (`still::cache_key`, one cache entry per adjustment),
   edits its caption in place (the card grows by the caption row), and opens the large viewer on double-click. The
   inspector section (`cards/media_panel.rs`) has the caption, file actions, credit and adjustment sliders.
-  `image_viewer/` is the viewer (zoom at the pointer, pan, 2× on double-click, caption and credit), the crop tool
+  `image_viewer/` is the viewer (zoom at the pointer, pan, 2├ù on double-click, caption and credit), the crop tool
   (drag the frame or a corner, ratio presets, Apply/Cancel), the stack's grid view (put on top, take out), and
   Replace / Download original / Copy file path on worker threads. `canvas/image_menu.rs` adds the selection menu
   section (View large, Crop, Add caption, Replace, Download, Copy path, Open gallery, Unstack, Stack images). The
@@ -1446,8 +1461,8 @@ _2026-11-22 · Image and image stack (DR5.5, DR5.6), agent A9 `image`_
   this session; the viewer was opened with a temporary hook, removed), Replace/Download dialogs, a release-build
   frame-time measurement on a heavy board.
 
-### A15 · connectors and drawing (DR5.16, DR5.17)
-_2026-11-22 · Connectors and freehand drawing (DR5.16, DR5.17), agent A15 connectors-drawing_
+### A15 ┬À connectors and drawing (DR5.16, DR5.17)
+_2026-11-22 ┬À Connectors and freehand drawing (DR5.16, DR5.17), agent A15 connectors-drawing_
 
 - fc-core: `link/route.rs` computes where a link runs (auto or side anchors, straight, curved, orthogonal, through
   waypoints), shared by drawing and hit testing. `Command::Link(LinkCommand::Reconnect)` moves one end to an item
@@ -1476,15 +1491,15 @@ _2026-11-22 · Connectors and freehand drawing (DR5.16, DR5.17), agent A15 conne
   stuck drawing with pressure and highlighter, and a sketch render. Not verified by hand: pointer drawing and the
   handles in the real window (covered by headless tests in `canvas/draw_tests.rs`); release-build frame times.
 
-### A8 · web: link card, web video, map, images from a URL (DR5.4, DR5.8.1, DR5.10)
-_2026-11-22 · Link card, web video, map, images from a URL (DR5.4, DR5.8.1, DR5.10, DR5.5.1 URL part), agent A8 web_
+### A8 ┬À web: link card, web video, map, images from a URL (DR5.4, DR5.8.1, DR5.10)
+_2026-11-22 ┬À Link card, web video, map, images from a URL (DR5.4, DR5.8.1, DR5.10, DR5.5.1 URL part), agent A8 web_
 
 - fc-net: `page.rs` reads a page's `<head>` (Open Graph / Twitter tags, `<title>`, description, icon) and oEmbed
-  answers; `tiles.rs` makes a 512 × 320 map picture centred on a point from OpenStreetMap tiles (zoom 15);
+  answers; `tiles.rs` makes a 512 ├ù 320 map picture centred on a point from OpenStreetMap tiles (zoom 15);
   `cards.rs` (`link_preview`, `map_preview`, `download_media`) fetches, stores pictures as assets and returns the
   fc-core updates, shared by the app and fc-mcp. `fetch` now sends a User-Agent; new `fetch_start` (first N bytes)
   and `resolve` (final URL after redirects). New deps of fc-net: fc-core, serde, serde_json, image (all workspace).
-- fc-core: `kinds/map.rs` reads Google Maps URLs (`/place/<name>`, `@lat,lng`, `!3d…!4d…`, `?q=`, `/search/`,
+- fc-core: `kinds/map.rs` reads Google Maps URLs (`/place/<name>`, `@lat,lng`, `!3dÔÇª!4dÔÇª`, `?q=`, `/search/`,
   short links, the consent page) and keeps a map picture (`Place::view`); a new URL in `map_update` fills the place
   in. `kinds/bookmark.rs`: `kind_for_url` (map / web video / link), `is_image_url`, `WebEmbed::oembed_url` and
   `thumbnail_url`, `BookmarkUpdate::from_preview`. New `origin.rs`: `Item.origin` and `ItemUpdate.origin`
@@ -1493,12 +1508,12 @@ _2026-11-22 · Link card, web video, map, images from a URL (DR5.4, DR5.8.1, DR5
   `tools/map.rs`); `media_import` accepts `{"url": ...}` files and sets their origin.
 - fc-app: `cards/bookmark.rs` (v3 link card, web video with thumbnail and play disc, inspector), `cards/map.rs`
   (map picture, pin, OSM credit, name, address, coordinates), `cards/web.rs` (shared helpers), `net.rs` (two web
-  worker threads), `web.rs` ("Add link…" / "Add map…" prompt, `add_url` for paste, open in the browser,
+  worker threads), `web.rs` ("Add linkÔÇª" / "Add mapÔÇª" prompt, `add_url` for paste, open in the browser,
   context-menu "Open link" / "Refresh preview" / "Open source").
 - Decisions and `// ponytail:`: web videos and maps can't be live inside egui (thumbnail / stored picture, the
   browser opens them); OSM tile servers used directly with our User-Agent and the credit on the card; the prompt
   window's layout is mine; preview images are refreshed without wiping fields the fetch didn't find; a preview
-  lands as its own undo step after the card's creation; the "Choose image…" file dialog blocks like the media
+  lands as its own undo step after the card's creation; the "Choose imageÔÇª" file dialog blocks like the media
   picker; ICO and SVG favicons are skipped; URL downloads stop at 200 MB / 2 min.
 - Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (clean), `cargo test --workspace`
   (all green; fc-core 180, fc-app 96, fc-net 20 + 1 ignored real-network test, fc-mcp 6 new). Ran the ignored
@@ -1508,12 +1523,12 @@ _2026-11-22 · Link card, web video, map, images from a URL (DR5.4, DR5.8.1, DR5
   Not verified: a release build (no release dependency seed, disk at 96 %); the inspector sections by eye (the
   test window was too narrow to show the inspector).
 
-### A5 · clipboard, synced copies, delete, lock, order, item menu (DR4.5–DR4.9, DR4.16)
-_2026-11-22 · A5 clipboard-items: copy/cut/paste, synced copies, delete, lock, order, item menu (DR4.5–DR4.9, DR4.16)_
+### A5 ┬À clipboard, synced copies, delete, lock, order, item menu (DR4.5ÔÇôDR4.9, DR4.16)
+_2026-11-22 ┬À A5 clipboard-items: copy/cut/paste, synced copies, delete, lock, order, item menu (DR4.5ÔÇôDR4.9, DR4.16)_
 
 - **fc-core `items/`** (was `items.rs`): `ItemsCommand` gains `Paste`, `PasteText`, `PasteStyle`, `SyncedCopy`,
   `Unsync`, now applied at workspace level. `items/clip.rs`: `Clip` (items, wall cards, stuck drawings, tracks,
-  links between them) pasted with fresh ids and the same offset. `items/paste_text.rs`: text → note / Markdown note /
+  links between them) pasted with fresh ids and the same offset. `items/paste_text.rs`: text ÔåÆ note / Markdown note /
   link card / web video / map (Google Maps URL parser). `items/sync.rs`: synced copies across boards; content (kind
   data, caption, style) propagates after every content command (`items::propagate_synced`, hooked in
   `command::apply`). Duplicate now goes through the clip (a wall takes its cards, links come along). Deleting a wall
@@ -1522,8 +1537,8 @@ _2026-11-22 · A5 clipboard-items: copy/cut/paste, synced copies, delete, lock, 
   `items_unsync`; tests in `tests/items_tools.rs`, `ALL_TOOLS` updated.
 - **fc-app `clipboard/`**: Ctrl+C/X from egui events, Ctrl+V through `import::handle_paste` (one call first, one
   `else` for text). The newest clipboard content wins: our clip only while the OS clipboard holds our text or image
-  (fingerprint). Other apps get the words, a media file path, or the image (decoded on a worker, ≤ 4096 px).
-  Ctrl+Shift+L lock, Ctrl+Alt+V paste style, Ctrl+Shift+↑/↓ layer order. Delete and cut keep locked items.
+  (fingerprint). Other apps get the words, a media file path, or the image (decoded on a worker, Ôëñ 4096 px).
+  Ctrl+Shift+L lock, Ctrl+Alt+V paste style, Ctrl+Shift+Ôåæ/Ôåô layer order. Delete and cut keep locked items.
   `duplicate_in_place` for Alt+drag (A4 calls it).
 - **Context menu** (`canvas/menu.rs`): cut, copy, paste style, duplicate, synced copy, break sync, move to board,
   lock/unlock, order submenu, delete, authorship footer; background: Paste, Paste synced copy.
@@ -1535,8 +1550,8 @@ _2026-11-22 · A5 clipboard-items: copy/cut/paste, synced copies, delete, lock, 
   synced copy, map and web video cards land. Not verified by hand: the menus, the lock badge and real OS clipboard
   round trips (no input injection here).
 
-### A3 · canvas view (DR3)
-_2026-11-22 · Canvas view (DR3.1–DR3.7), agent A3 `canvas-view`_
+### A3 ┬À canvas view (DR3)
+_2026-11-22 ┬À Canvas view (DR3.1ÔÇôDR3.7), agent A3 `canvas-view`_
 
 - **Spatial index** (`canvas/index.rs`): a uniform grid of 512-unit world cells over the open board, plus draw order,
   cards per wall, item and link bounds and content bounds. Rebuilt when the new `FrankApp::doc_revision` changes
@@ -1549,11 +1564,11 @@ _2026-11-22 · Canvas view (DR3.1–DR3.7), agent A3 `canvas-view`_
   Shift+0 goes to 100 %. **Scrollbars** (`scrollbars.rs`) on the right and bottom edges, shown per axis when the
   content reaches past the view; drag the thumb or click the track.
 - **Minimap** (`minimap.rs`), top-right: item boxes from the index (mesh cached per index generation), selection in
-  blue, the view outlined; click or drag moves the camera; hidden on a canvas under 640 × 480.
+  blue, the view outlined; click or drag moves the camera; hidden on a canvas under 640 ├ù 480.
 - **Background and dot grid** (`grid.rs`): the board's background colour or a screen-fixed cover image, and the dot
-  grid when `grid.is_shown`, doubling the spacing until dots are ≥ 16 pt apart and ≤ 40 000 on screen; mesh cached
+  grid when `grid.is_shown`, doubling the spacing until dots are ÔëÑ 16 pt apart and Ôëñ 40 000 on screen; mesh cached
   by camera.
-- **Snap** (`snap.rs`): with `grid.snaps` (Ctrl/⌘ while dragging inverts it) a moved item's top-left corner and a
+- **Snap** (`snap.rs`): with `grid.snaps` (Ctrl/Ôîÿ while dragging inverts it) a moved item's top-left corner and a
   resized size land on the grid; otherwise smart guides snap edges and centres to the items on screen within 6 pt,
   and `overlays.rs` draws them.
 - **Background menu** (`view_menu.rs`, one line in `menu.rs`): select all, "Add upload placeholder" (an empty file
@@ -1566,14 +1581,14 @@ _2026-11-22 · Canvas view (DR3.1–DR3.7), agent A3 `canvas-view`_
 - Decisions / `ponytail:`: minimap on by default and top-right; view preferences live for the session only (DR18);
   background image is screen-fixed and cover-fitted; dot colour is the background mixed 16 % toward its text colour.
 - Measured (debug build, our crates unoptimised, headless `show` only, no tessellation; machine under load ~10):
-  1 380 items zoomed in at 100 %: 0.86–1.09 ms → 0.26–0.33 ms per frame; all on screen at 9 %: 1.71–1.91 ms →
-  1.36–1.48 ms (with the minimap and scrollbars added). Not measured: a release build (it would rebuild every
+  1 380 items zoomed in at 100 %: 0.86ÔÇô1.09 ms ÔåÆ 0.26ÔÇô0.33 ms per frame; all on screen at 9 %: 1.71ÔÇô1.91 ms ÔåÆ
+  1.36ÔÇô1.48 ms (with the minimap and scrollbars added). Not measured: a release build (it would rebuild every
   dependency in release, too much disk with 16 worktrees), media-heavy boards, real trackpad pinch.
 - Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (no warnings), `cargo test
   --workspace` (all pass; fc-app 111 + 1 ignored, fc-core 163, new fc-mcp `tests/view.rs` 2). Ran the app on
   `/tmp/fc-a3` and drove it over MCP live: dot grid, minimap, scrollbars and selection look right.
 
-## 2026-11-22 · Phase 2 seams (agent S1 `seams`)
+## 2026-11-22 ┬À Phase 2 seams (agent S1 `seams`)
 - **Command sub-enums** (`fc-core`): `Command::Project(ProjectCommand)` in `project_info.rs` (update, colour create
   and update, font create, moved in), `Command::Board(BoardCommand)` in new `board.rs` (`BoardUpdate` moved in, new
   `BoardMoveItems`), `Command::Items(ItemsCommand)` in new `items.rs` (`ItemsLock` plus the locked rule
@@ -1603,7 +1618,7 @@ _2026-11-22 · Canvas view (DR3.1–DR3.7), agent A3 `canvas-view`_
   --workspace` (302 tests: fc-app 87, fc-core 162 + 11 integration, fc-mcp 6 + 30 integration + stdio 1, fc-net 5).
   Not verified: the app window was not opened; no network fetch was made (the fc-net tests need no network).
 
-## 2026-11-22 · Phase 1 review and trial merge (looker-1): F3, then F1, then F2
+## 2026-11-22 ┬À Phase 1 review and trial merge (looker-1): F3, then F1, then F2
 - **Merge:** `t3/fc-app-structure`, `t3/core-model` and `t3/rich-text-editing` merged in that order. F1's fc-app
   edits (made against the old `canvas.rs`) re-applied on F3's `canvas/`: new kinds map to their cards in
   `cards::card()`, `links::item_ends` resolves a link's two item ends (free-ended lines aren't drawn or hit yet),
@@ -1612,7 +1627,7 @@ _2026-11-22 · Canvas view (DR3.1–DR3.7), agent A3 `canvas-view`_
   Now `fc_core::color::ColorRef` (F1's tagged JSON, the typed `PaletteColor`, project colours by `ColorId`), with
   F2's Markdown spelling as `ColorRef::parse` / `Display`. F2's palette moved to `fc_core::color::palette`; its
   `Swatch` is `PaletteEntry` (Swatch is the DR5.11 item kind). `Rgba` derives `Hash`.
-- **Rich text fixes:** a backslash escapes only markup characters mid-line, so `¯\_(ツ)_/¯` and `C:\repo\.git` keep
+- **Rich text fixes:** a backslash escapes only markup characters mid-line, so `┬»\_(Òâä)_/┬»` and `C:\repo\.git` keep
   their backslashes; `richtext::escape_plain` for notes written before rich text; the layout cache never evicts a
   layout drawn in the same frame (it re-laid out every card every frame once the screen held more text than the
   budget).
@@ -1628,18 +1643,18 @@ _2026-11-22 · Canvas view (DR3.1–DR3.7), agent A3 `canvas-view`_
   verified: the app window was not opened (no virtual display, and launching on a hidden Hyprland workspace failed
   with its Lua config), so the placeholder cards were only checked headless. No measurements at the target load.
 
-## 2026-11-22 · Rich text engine (DR6), agent F2 `rich-text`
+## 2026-11-22 ┬À Rich text engine (DR6), agent F2 `rich-text`
 - **Format:** rich text is a Markdown source string (lead's decision for this run). The dialect is documented in
   `crates/fc-core/src/richtext/mod.rs`: one block per source line, plus extensions for what Markdown lacks: `-# `
   small text, `! `/`!warning ` callouts, `++underline++`, `[t]{color=red highlight=mint}`, `==highlight==`,
   ` {.center}`, `::: summary` toggles, `@handle`/`@{Full Name}`, `#tag`, `fc://board/<id>` and
   `fc://item/<board>/<item>` links. Plain notes from older files read and write back unchanged.
 - **fc-core `richtext/`** (new, no new dependencies): `lines.rs` (block reading with byte ranges), `inline.rs`
-  (CommonMark-style delimiter matching with byte ranges), `parse.rs` and `serialize.rs` (tree ⇄ Markdown,
+  (CommonMark-style delimiter matching with byte ranges), `parse.rs` and `serialize.rs` (tree Ôçä Markdown,
   `parse(to_markdown(t)) == t.normalized()`), `tree.rs` (typed tree, normal form), `palette.rs` (DR6.1: 12 solid +
   7 soft colours, light and dark fills, contrast helpers), `edit.rs` (Enter, Tab, Backspace, marks, link, block
   style, centre, `[] `, paste, caret snapping, checkbox and toggle clicks as pure functions).
-- **fc-app `richtext/`** (new): `layout.rs` (source → one galley with markup at a near-zero size, rows moved for
+- **fc-app `richtext/`** (new): `layout.rs` (source ÔåÆ one galley with markup at a near-zero size, rows moved for
   indents and centring, decorations for bullets, numbers, checkboxes, quote bars, callout and code panels, dividers,
   toggles, table rules; click targets), `cache.rs` (layout cache keyed by source, width, zoom step and look; 300 000
   byte / 2 048 entry budget, LRU and idle eviction), `editor.rs` (`RichEditor` over egui's `TextEdit`), `look.rs`
@@ -1652,8 +1667,8 @@ _2026-11-22 · Canvas view (DR3.1–DR3.7), agent A3 `canvas-view`_
   rendering on screen; editor keys tested headlessly. Not verified: a heavy board (nothing on the canvas uses the
   engine yet), a release-build timing, the dark theme on screen.
 
-## 2026-11-22 · F1 core model: operations, transactions, project and board fields, 13 new item kinds
-- **Operations and transactions (§0.4):** new `fc_core::journal::Journal` records every applied command (id,
+## 2026-11-22 ┬À F1 core model: operations, transactions, project and board fields, 13 new item kinds
+- **Operations and transactions (┬º0.4):** new `fc_core::journal::Journal` records every applied command (id,
   transaction, author, time, command) in a log bounded to 5 000 operations / 4 MB, and undoes per transaction on
   top of the snapshot `History`. User commands join one gesture until the app is at rest; an agent's join its turn.
   `command::apply` now takes a `Stamp` (author + time) and writes `created` / `edited` on items and `created` /
@@ -1661,7 +1676,7 @@ _2026-11-22 · Canvas view (DR3.1–DR3.7), agent A3 `canvas-view`_
 - **Agent turns (fc-mcp):** changes are signed `Author::Agent { client }` from `clientInfo.name`; a turn ends on the
   new `history_checkpoint` tool, after 60 s idle, on undo/redo, or on a user edit (live). Live protocol:
   `Request::Apply { command, agent }` and `Request::Checkpoint`. Offline store runs on the journal. README updated.
-- **Data model (§1.1, §1.2):** `ProjectInfo` (description, cover, status, colours, fonts, labels), the workspace
+- **Data model (┬º1.1, ┬º1.2):** `ProjectInfo` (description, cover, status, colours, fonts, labels), the workspace
   people list (local user), `BoardSettings` (icon, colour, background, grid, snap, start zoom), common item fields
   (caption on every kind, locked, hidden, labels, reactions, stamps, synced group), `Link` ends as an item or a free
   point plus style, routing, width, colour, arrowheads, waypoints. New id newtypes in `ids.rs`, `ColorRef` and
@@ -1683,7 +1698,7 @@ _2026-11-22 · Canvas view (DR3.1–DR3.7), agent A3 `canvas-view`_
   because the window opened on a workspace that wasn't active. Not verified: how the placeholder cards look, and no
   measurements at the target load.
 
-## 2026-11-22 · fc-app seams for parallel work (F3 app-structure, no behaviour change)
+## 2026-11-22 ┬À fc-app seams for parallel work (F3 app-structure, no behaviour change)
 - `canvas.rs` (1 851 lines) is now `crates/fc-app/src/canvas/`: camera, hit testing, pointer input, drags, item
   creation, context menu, links, item drawing, overlays, handles, inline editor, paint helpers, tests, and
   `cards/` with one file per item kind (note, scene, text, shapes, path, media, wall, board, plus a placeholder).
@@ -1698,28 +1713,28 @@ _2026-11-22 · Canvas view (DR3.1–DR3.7), agent A3 `canvas-view`_
   for commands whose outcome isn't needed (the error is on the status line), canvas colours switched to theme tokens
   where the value was the same, link drawing builds an id map once per frame instead of two scans per link.
 - Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (no warnings), `cargo test --workspace`
-  (fc-app 46 → 55 tests: tool table, shortcuts, double-click on a board card and on empty space, connect branching,
+  (fc-app 46 ÔåÆ 55 tests: tool table, shortcuts, double-click on a board card and on empty space, connect branching,
   the resize test split in two). Behaviour check: a temporary test (not committed) scripted a session (every board of
   the demo workspace: select, hover, edit each field, move, marquee, context menus, every tool, wall drop, branch, pen,
   resize, double-click) and dumped every painted shape and the model at 224 points; the old and new builds gave
   byte-identical dumps. The same on the 138-file media sample (`app/`) matched except texture ids, which follow decode
   order. The app window itself was not opened (no free workspace to show it without covering the owner's screen).
 
-## 2026-11-22 · Target load: media decodes at the size on screen, import off the UI thread, idle frames skip the undo compare
+## 2026-11-22 ┬À Target load: media decodes at the size on screen, import off the UI thread, idle frames skip the undo compare
 - Media (`media/mod.rs`, `media/still.rs`): images and GIFs decode near the size their card covers on screen, in the
-  same 128/256/512… buckets as video (`decode_side`), and decode again sharper when the card reaches twice the decoded
+  same 128/256/512ÔÇª buckets as video (`decode_side`), and decode again sharper when the card reaches twice the decoded
   side. Big reductions use `thumbnail` (one averaging pass); the Triangle filter made decoding slower than before.
   GIF frames share `GIF_TEXTURE_BUDGET` (512 MiB, a ponytail guess): each new GIF gets an equal share among the GIFs on
   screen and keeps every n-th frame if it needs more (`still::thin_frames`, loop length kept). Off-screen GIFs are
   dropped first when the total is over.
 - Import (`import.rs`, `toolbar.rs`, `app.rs`): a worker thread hashes and copies the files, and `import::poll` places
   the cards when the copy ends, as one undo step like before. While files copy, the hint line reads
-  "Importing · 3 of 30 files" (new UI, marked ponytail).
+  "Importing ┬À 3 of 30 files" (new UI, marked ponytail).
 - Undo commit (`app.rs`): `at_rest` compares the workspace with the last snapshot only after a change
   (`has_uncommitted_changes`, set by `after_ws_change`, by wall normalisation and at load).
 - Tests: decode buckets, sharper decode on zoom, GIF budget and eviction, frame thinning, import on a worker, the
   at-rest commit. `cargo test --workspace` (100 tests) and `cargo clippy --workspace --all-targets` pass, no warnings.
-- Measured on a stress board: 100 JPG (1080p), 40 GIF (480×270, 60 frames), 30 MP4 (720p) and 300 notes, built with
+- Measured on a stress board: 100 JPG (1080p), 40 GIF (480├ù270, 60 frames), 30 MP4 (720p) and 300 notes, built with
   fc-mcp offline. Each build opened the board on a hidden Hyprland workspace (no focus stolen), driven over MCP live.
 
   | Scene | Before | After |
@@ -1739,39 +1754,39 @@ _2026-11-22 · Canvas view (DR3.1–DR3.7), agent A3 `canvas-view`_
 - Found while measuring (TODO): a live socket path over 107 bytes fails to bind; `app.status` is drawn nowhere;
   nothing saves on exit; dev builds decode several times slower than release.
 
-## 2026-11-22 · Code style skill (Rust now, web view later), performance at the target load
+## 2026-11-22 ┬À Code style skill (Rust now, web view later), performance at the target load
 - New local skill `.kiro/skills/code-style/SKILL.md` (gitignored, like the other skills): the owner's style guide for
   a Go + React app, adapted to this repo. Sections: data names and a glossary, names, functions and flow, data, types
-  and errors, comments, egui UI code, performance at the target load (100+ images, 20–30+ videos, 40+ GIFs, lots of
+  and errors, comments, egui UI code, performance at the target load (100+ images, 20ÔÇô30+ videos, 40+ GIFs, lots of
   text), tests, the future web view, enforcement, and a checklist. Every "Before" example is real code from the repo.
-- AGENTS.md: pointer to the skill in §2, and the owner's two new instructions in §3.
+- AGENTS.md: pointer to the skill in ┬º2, and the owner's two new instructions in ┬º3.
 - Found while writing it, added to `docs/TODO.md`: the idle-frame workspace compare, GIF decode size and VRAM, autosave
   and import on the UI thread, id lookups in the link loop, id aliases, colours outside theme.rs, no formatter config,
   and "project" meaning two things. No code changed.
 - Verified: the "Before" snippets match the current code, and the new "After" code compiles (rustc 1.99, edition 2024,
   scratch file). Not built or run, since no code changed.
 
-## 2026-11-22 · Draft mode spec brought in, TODO rebuilt from it
+## 2026-11-22 ┬À Draft mode spec brought in, TODO rebuilt from it
 - Copied `~/Downloads/draft-funciones.md` to `docs/draft-funciones.md` (owner's spec for Draft mode, in Spanish) and
   gitignored it.
 - `docs/TODO.md` rewritten around the spec: open decisions for the owner, a proposed Kiroween cut (lead's judgment,
-  not confirmed), the backlog by spec system (DR1–DR19, §20, appendix A) with what the code already does, the old
+  not confirmed), the backlog by spec system (DR1ÔÇôDR19, ┬º20, appendix A) with what the code already does, the old
   engineering backlog, and the earlier done items.
 - Status ticks come from reading the code (commands, tools, canvas input, save path), not from running the app.
   Two stale items are closed: board undo (History is workspace-wide now) and wiring the media cache.
 - Second pass (owner: "le falta mucho del draft"): the first version folded most subfunctions into one-liners, and
-  186 of 227 had no line. Now every function and subfunction (346 ids) has its own line, plus §0.4, §1, the DR17
-  flows, DR18 preferences, DR19 quotas, §20, appendix A shortcuts and appendix B. A script checks that every spec id
+  186 of 227 had no line. Now every function and subfunction (346 ids) has its own line, plus ┬º0.4, ┬º1, the DR17
+  flows, DR18 preferences, DR19 quotas, ┬º20, appendix A shortcuts and appendix B. A script checks that every spec id
   starts a line. Found while checking: search only matches board names, and the zoom pill already resets to 100 %.
 
-## 2026-11-22 · `cargo run` opens the canvas
+## 2026-11-22 ┬À `cargo run` opens the canvas
 - Root `Cargo.toml`: `default-members = ["crates/fc-app"]`, so plain `cargo run` starts the app instead of failing with
   "could not determine which binary to run". fc-mcp stays a separate binary because the harness spawns it over stdio;
   it reaches the running app through `<project>/.frankencanvas.sock`.
 - Side effect: plain `cargo build/test/clippy` now cover only fc-app. README and AGENTS.md commands use `--workspace`.
 - Verified: `cargo run` picks `frankencanvas`; `cargo build --workspace` and `cargo clippy --workspace --all-targets` pass.
 
-## 2026-11-22 · MCP parity: code review, command layer, fc-mcp server (lead + 4 agents)
+## 2026-11-22 ┬À MCP parity: code review, command layer, fc-mcp server (lead + 4 agents)
 - Code review first. Findings:
   - UI mutations happened in about 60 places across canvas, inspector, import, sidebar and app.
   - Undo was per board, so board create/move/delete couldn't be undone.
@@ -1800,41 +1815,41 @@ _2026-11-22 · Canvas view (DR3.1–DR3.7), agent A3 `canvas-view`_
   - a screenshot, because the window wasn't on the visible workspace
   - a normal window close (killing the app leaves a stale socket, which the next start replaces)
 
-## 2026-11-22 · Research out of git (lead)
+## 2026-11-22 ┬À Research out of git (lead)
 - Owner request: `docs/research/` removed from the repo (`git rm --cached`) and gitignored. The files stay on disk locally.
 - AGENTS.md marks the research as local only.
 
-## 2026-11-22 · MCP parity rule (lead)
+## 2026-11-22 ┬À MCP parity rule (lead)
 - New local skill `.kiro/skills/mcp-parity/SKILL.md` (gitignored, as the owner asked). It sets the rule, the target
   architecture and a checklist, and holds an inventory of every current user action with its planned tool name.
   - Architecture: a `Command` layer in fc-core, and an `fc-mcp` stdio server with a live mode (over a socket to the running app) and an offline mode (on the project folder).
 - AGENTS.md points to the skill and logs the owner's instruction. TODO.md has the MCP parity backlog.
 - Nothing is implemented yet. No code changed.
 
-## 2026-11-22 · Video performance with many selected videos (lead)
+## 2026-11-22 ┬À Video performance with many selected videos (lead)
 - Owner report: with every video selected they all start playing, and the viewport stutters and lags.
 - Cause: each selected video started its own ffmpeg process (about 50 in the report), decoded at 1024 px and converted every frame on the UI thread.
 - Fixes, all in `media/mod.rs` and `media/video.rs`, plus 4 lines in `canvas.rs`:
   - Playback budget: at most 6 videos decode at once (`MAX_PLAYING`). The hovered card always plays on top of that.
-    Videos over the budget keep their last frame or poster, and their ▶ badge only shows while actually decoding.
-  - Decode size follows the card's size on screen, in steps of 128/256/512/1024. A player reopens sharper after zooming in 2×.
+    Videos over the budget keep their last frame or poster, and their ÔûÂ badge only shows while actually decoding.
+  - Decode size follows the card's size on screen, in steps of 128/256/512/1024. A player reopens sharper after zooming in 2├ù.
   - Frames are converted to `ColorImage` on the reader thread, so the UI thread only uploads them.
   - ffmpeg runs with `-threads 2`, so the processes don't fight over every core.
   - Posters are decoded at 512 px instead of 1024 px.
   - A paused video keeps its last frame instead of jumping back to the poster.
 - Verified:
   - `cargo clippy --all-targets` is clean and `cargo test` passes: 37 app and 19 core tests.
-  - New tests cover the budget (12 playing → 6 + the hovered one) and the size buckets.
+  - New tests cover the budget (12 playing ÔåÆ 6 + the hovered one) and the size buckets.
 - Not verified: the owner's 50-video board by hand.
 
-## 2026-11-22 · Mood board milestone 1: parallel build + integration (lead + 9 agents)
+## 2026-11-22 ┬À Mood board milestone 1: parallel build + integration (lead + 9 agents)
 - Agents, one file set each:
   - `core-wall`: `wall.rs` (stacking, auto height, insert/detach, drop target), 7 tests.
   - `core-assets`: `assets.rs` + `project.rs` (magic-byte detection, blake3 dedupe, atomic save, loads old `Document` files), 11 tests.
-  - `media-image`: `media/mod.rs` + `still.rs` (4-thread decoder pool, images ≤2048 px, animated GIFs ≤300 frames, video poster/player, 10 s eviction).
+  - `media-image`: `media/mod.rs` + `still.rs` (4-thread decoder pool, images Ôëñ2048 px, animated GIFs Ôëñ300 frames, video poster/player, 10 s eviction).
   - `media-video`: `media/video.rs` (ffmpeg/ffprobe child process, muted loop, paced by fps, backpressure pause).
   - `theme-icons`: v3 light tokens, Inter 4.1 + Geist Mono (OFL), 32 official Phosphor duotone SVGs rasterized with resvg, `icon_button`.
-  - `projects-nav`: Projects sidebar (search, tree with guide lines, counts, inline rename, context menu, drag a board into another) + breadcrumb (back, clickable crumbs, "…" overflow).
+  - `projects-nav`: Projects sidebar (search, tree with guide lines, counts, inline rename, context menu, drag a board into another) + breadcrumb (back, clickable crumbs, "ÔÇª" overflow).
   - `canvas-moodboard`: image/GIF/video/wall/board cards in v3 style, skeleton while loading, drag in/out of walls with an insertion line, Wall and Board tools, double-click a board card to open it.
   - `import-dnd`: OS drop of one or many files (grid placement, into walls), image/path paste, file picker, drop overlay.
   - `toolbar`: floating toolbar (Select Hand | Note Wall Board Upload | Connect Text | More), zoom pill, hint line.
@@ -1854,7 +1869,7 @@ _2026-11-22 · Canvas view (DR3.1–DR3.7), agent A3 `canvas-view`_
   - mouse drags into walls, and hover-to-play on video
 - Note: commits `7447b99` and `caeef2e` appeared during the agent run under the owner's git identity. Agents were told not to commit.
 
-## 2026-11-22 · Mood board milestone: core + media back end (agents, committed by lead)
+## 2026-11-22 ┬À Mood board milestone: core + media back end (agents, committed by lead)
 - Core: `wall.rs` (stacking, auto height, insert/detach), `assets.rs` (magic-byte kind detection, hash-named copy,
   dedupe, size probe), `project.rs` (atomic `workspace.json` save/load, old `.frank.json` migration). All tested.
 - App: `media/mod.rs` + `media/still.rs` (worker-pool image/GIF decoding, texture cache), `media/video.rs`
@@ -1867,7 +1882,7 @@ _2026-11-22 · Canvas view (DR3.1–DR3.7), agent A3 `canvas-view`_
 - Not verified: media, video and icons are not wired into the canvas yet, so ~29 dead-code warnings remain.
   Projects sidebar, breadcrumb, import and toolbar are still stubs.
 
-## 2026-11-22 · Mood board milestone: scaffold for parallel agents (lead)
+## 2026-11-22 ┬À Mood board milestone: scaffold for parallel agents (lead)
 - New core: `workspace.rs` holds projects + nested boards/folders, implemented and tested (path, move with cycle guard,
   rename keeps card labels in sync, delete removes the subtree). `history.rs` is now generic.
 - New item kinds `Media { asset, media, caption }`, `Wall { title }`, `BoardRef { board }`, plus `Item.parent` for wall membership.
@@ -1879,11 +1894,11 @@ _2026-11-22 · Canvas view (DR3.1–DR3.7), agent A3 `canvas-view`_
 - Docs: `AGENTS.md`, `docs/TODO.md`, this file.
 - Verified: `cargo check` and `cargo test -p fc-core` pass. Not verified: the app does not run yet (the `wall::layout` stub panics).
 
-## 2026-11-21 · Design and research
+## 2026-11-21 ┬À Design and research
 - Pencil `kiroween thing.pen`: v1 copy of the egui app (`bi8Au`), v2 light shell (`qRWlK`, collapsed `gdhY3`),
-  v3 full workspace 4320×2700 (`T0uGix`). Briefs in `docs/design/`.
+  v3 full workspace 4320├ù2700 (`T0uGix`). Briefs in `docs/design/`.
 - Research: Milanote, StoryFlow Editor, Pen (3 agents), storyflow.so from its 27 videos (`docs/research/`).
 
-## 2026-11-21 · First build
+## 2026-11-21 ┬À First build
 - Rust workspace `fc-core` + `fc-app` (egui/eframe 0.37): notes, scenes + links + story preview, shapes/pen/text,
   keyframes + timeline, undo, JSON save. The owner's verdict on the look: "horripilante".
