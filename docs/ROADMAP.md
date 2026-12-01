@@ -89,14 +89,14 @@ Spec: `docs/motion-funciones.md` (MO1–MO28, local only; P0 cut in its Appendix
 | Id | Job | Targets | Status | Needs |
 |:--|:--|:--|:--|:--|
 | MOA1 | Animate DA1's sidebar and cards in: a composition on the frame, staggered fade and slide in, ease out, 2 s at 30 fps; look at three instants | ≤ 8 calls · 0 hand coordinates · `composition_frame_render` at 0, 1 and 2 s looked at · 2 s frame = the design · one undo step | **passed** 2026-12-01 (`bc1cf15`, branch `feat/motion-core`): 4 calls, 0 `x`/`y` sent, cards 0.1 s apart, 2 s frame 0 pixels off `design_render`, undo one step; `scripts/scenarios/motion_customers.py` | app side is MOP1 |
-| MOA2 | Export it: MP4 and GIF of the composition, and send it to Draft as a playing card | ≤ 3 calls · files play · the Draft card loops | not run | output settings, render queue (ffmpeg), send to Draft |
+| MOA2 | Export it: MP4 and GIF of the composition, and send it to Draft as a playing card | ≤ 3 calls · files play · the Draft card loops | **passed** 2026-12-01 (`3028e04`, branch `feat/motion-app`): 3 calls; MP4 H.264 1440 × 1024, 60 frames, 2.0 s; GIF 60 frames, loops forever; card `FramePreview` on the project board, animated; render 31.7 s (dev build); `scripts/scenarios/motion_export.py` | — |
 | MOA3 | Edit someone else's animation by name: slow the cards down, change the easing, add a hold at the end | ≤ 5 calls · `timeline_read` before and after | not run | `timeline_read`, `keys_move`, `keys_interpolation_set` |
 
 ### Motion · people (app)
 
 | Id | Job | Targets | Status |
 |:--|:--|:--|:--|
-| MOP1 | **First 15 minutes in Motion**: open a Design frame in Motion, add keyframes with the diamond and auto-key, drag bars in time, change an easing, play, export a GIF, send it to Draft | no blocker · ≤ 3 "how do I…?" · After Effects keys work · friction log | not run |
+| MOP1 | **First 15 minutes in Motion**: open a Design frame in Motion, add keyframes with the diamond and auto-key, drag bars in time, change an easing, play, export a GIF, send it to Draft | no blocker · ≤ 3 "how do I…?" · After Effects keys work · friction log | **ready for a person** 2026-12-01 (branch `feat/motion-app`): checklist in `docs/scenarios/MOP1-first-15-minutes-in-motion.md`, every step covered by a headless test (`motion/tests.rs`); nobody has run it |
 
 ### Mood board · agents (MCP)
 

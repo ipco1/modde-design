@@ -123,18 +123,26 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Play story preview, choose a choice | `story_start`, `story_choose` | [ ] |
 | Keyframes: set/remove key, easing, record | `key_set`, `key_remove` (+ `time`/`record` on transforms) | [x] |
 
-### Motion mode (spec MO1–MO26; core and MCP 2026-12-01, MOA1; the app's Motion screen is MOP1)
+### Motion mode (spec MO1–MO28; core and MCP 2026-12-01, MOA1; app and output 2026-12-01, MOA2; MOP1 awaits a person)
 | Action (UI) | Tool | Status |
 |:--|:--|:--|
-| Many Motion edits as one undo step | `motion_apply` (`Command::Motion`) | [~] app UI not built |
-| Animate a frame (frames browser, Ctrl+N); composition settings (output section, Ctrl+K); delete it | `composition_create`, `composition_update`, `composition_delete` | [~] app UI not built |
-| Quick animation: fade / slide / scale in and out, stagger | `animation_style_apply` | [~] app UI not built |
-| ◆ and edits at the playhead; drag keys; Delete; Ctrl+V; snap to frames | `keys_set`, `keys_move`, `keys_remove`, `keys_paste`, `keys_quantize` | [~] app UI not built |
-| Easing menu, F9, keyframe section | `keys_interpolation_set` | [~] app UI not built |
-| Drag a layer's bar or ends, `[` `]`; stagger; sequence | `layer_timing_update`, `layers_stagger`, `layers_sequence` | [~] app UI not built |
-| The timeline, frames browser; Ctrl+C on keys | `timeline_read`, `composition_list`, `keys_copy` (reads) | [x] |
+| Many Motion edits as one undo step (every gesture of the Motion screen, `motion/edit.rs`) | `motion_apply` (`Command::Motion`) | [x] |
+| Animate a frame (browser "Animate", mode switcher, Ctrl+N); output and composition sections; delete its animation (browser menu) | `composition_create`, `composition_update` (`format`, `scale` too), `composition_delete` | [x] |
+| Quick animation menu (magic wand): fade / slide / scale in and out, stagger | `animation_style_apply`, `layers_stagger` | [x] |
+| ◆ in the panel and the rows, Add keys button, Alt+Shift+P/S/R/T, auto-key drags and edits at the playhead; drag keys, Alt+arrows; Delete; Ctrl+V | `keys_set`, `keys_move`, `keys_remove`, `keys_paste` | [x] |
+| Snap to frames | `keys_quantize` (the app snaps each move to whole frames itself) | [x] |
+| Key easing menu (right-click), F9, Shift+F9, Ctrl+Shift+F9, Ctrl+Alt+H, Custom… (Ctrl+Alt+K) | `keys_interpolation_set` | [x] |
+| Drag a layer bar or its ends, `[` `]`, Alt+`[` `]`, Alt+Page Up/Down | `layer_timing_update` | [x] |
+| Sequence layers | `layers_sequence` | [~] no app entry yet |
+| Eye and lock of a layer row | `layer_hide`, `items_lock` | [x] |
+| Ctrl+D duplicates a layer with its keys | `items_duplicate` + `keys_copy` / `keys_paste` | [x] |
+| Rectangle, Ellipse, Text tools in the viewer | `item_create` (+ `layer_timing_update` for the in point) | [x] |
+| Add to queue (Ctrl+M), remove a queue row | `render_queue_add`, `render_queue_remove` | [x] |
+| Export (Output section), Render (queue tab) | `composition_export`, `render_queue_render` (files only; the app's progress is UI-only) | [x] |
+| Send to Draft (browser, Design's frame menu) | `frame_send_to_draft` (`item_create` `FramePreview`) | [x] |
+| The timeline, the browser; Ctrl+C on keys | `timeline_read`, `composition_list`, `keys_copy` (reads) | [x] |
 | The viewer at the playhead | `composition_frame_render` (read, MCP images) | [x] |
-| Play, pause, scrub, playhead | — | UI-only: viewing (`playhead_set` live comes with the app screen) |
+| Play, pause, scrub, step, J/K/I/O, playhead, time zoom, tabs, solo, reveal (P/S/R/T/U), graph editor, recording switch, frame preview lightbox | — | UI-only: view state (spec 0.4.6); `playhead_set` live can come later |
 | — (agent help) | `motion_guide` (read) | UI-only for agents: the workflow text |
 
 ### Projects (DR1)
@@ -288,7 +296,7 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Export ▸ Code… (HTML, CSS, Tailwind; Copy, Save folder…) | `design_export_code` (read; `save_to` writes the folder) | [x] (DA6) |
 
 ### Status (2026-11-22, after the DR1–DR6 run)
-147 tools then, 208 after the Design layout run (2026-11-26), 218 after Design v2 (2026-11-27), 262 after Motion core (2026-12-01) (`fc-mcp/tests/handler.rs` `ALL_TOOLS`, checked
+147 tools then, 208 after the Design layout run (2026-11-26), 218 after Design v2 (2026-11-27), 262 after Motion core (2026-12-01), 267 after Motion output (2026-12-01) (`fc-mcp/tests/handler.rs` `ALL_TOOLS`, checked
 against `tools/list`; `every_command_variant_has_a_tool` reads the `Command` schema). Every tool has an MCP test (`tests/core_tools.rs` covers the older board and item
 tools). Gaps: story preview tools, board export, pages outside a board (DR5.3.8), removing people (DR10).
 `image_origin_set` was removed: the credit is `item_update`'s `origin`.

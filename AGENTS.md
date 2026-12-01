@@ -92,7 +92,9 @@ on one infinite canvas, written in Rust.
 | Free walls, zones, present, export | core `kinds/{free_wall,zone}.rs`, `project_archive.rs`, `space_card.rs`; app `canvas/cards/free_wall.rs`, `present.rs`, `board_export.rs`, `prefs_window.rs`, `boards/space_card.rs`; tools `fc-mcp/src/tools/{free_wall,output}.rs` |
 | Image bank, web player | `fc-net/src/image_bank.rs`, app `web/image_bank.rs`, `web/player.rs`, tool `fc-mcp/src/tools/image_bank.rs` |
 | Fonts (installed, Google Fonts, embedding) | `crates/fc-fonts/` (`installed.rs`, `catalogue.rs` + `data/google-fonts.tsv`, `google.rs`, `obtain.rs`, `usage.rs`, `search.rs`); app `swatch_font/{fonts,carry,previews}.rs`, `design/font_picker.rs`; tools `fc-mcp/src/tools/font.rs` |
-| Parked (not compiled) | `crates/fc-app/parked/` (Motion timeline) |
+| Motion mode | `crates/fc-app/src/motion/` (`mod.rs` mode, layout, playback; `browser.rs` pages and frames; `viewer.rs` posed draw and in-place editing; `bars.rs` toolbar and transport; `properties.rs` Output at the top and key diamonds; `timeline/` tabs, layer rows, graph editor; `render.rs` render queue worker; `keys.rs` After Effects shortcuts, scoped to Motion; `edit.rs` every `Command::Motion` the screen sends; `lightbox.rs` Draft lightbox; `tests.rs` MOP1 steps), Draft card `canvas/cards/frame_preview.rs` + `media/frame_preview.rs`; core `motion/` (`composition.rs`, `easing.rs`, `evaluate.rs`, `pose_cache.rs`, `output.rs`, `apply/`, `read.rs`), `kinds/frame_preview.rs`; tools `fc-mcp/src/tools/{motion,motion_output}.rs` |
+| Renders (rasters, composition video) | `crates/fc-render/` (`raster.rs` SVG → pixels with resvg and the shared fonts, `video.rs` MP4/GIF/PNG sequence through ffmpeg), used by fc-app and fc-mcp |
+| Parked (not compiled) | `crates/fc-app/parked/` (Draft's old item-key timeline) |
 
 Rules for parallel agents:
 - Edit **only** the files you were assigned.

@@ -2,6 +2,52 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-01 · Motion in the app, export and Send to Draft: MOA2 passes, MOP1 ready (branch `feat/motion-app`)
+- **Data safety.** `FILE_VERSION` 6 (`model.rs`, `migrate.rs`): a build now refuses a `workspace.json` newer than
+  its own version ("saved by a newer Frankencanvas … nothing was changed") instead of opening it and dropping the
+  fields it doesn't know on the next save. The app never writes over a project it couldn't open
+  (`Autosave::refuse_writes`; the error stays as a toast). Builds before this one can't be fixed: they still open
+  a v6 file and lose Motion (and a `FramePreview` card makes them fail to parse, which shows their sample instead
+  of the project and saves it on the first edit). Tests: `migrate` refuses newer files, `autosave` leaves an
+  unreadable file untouched, `motion::tests::every_motion_field_round_trips_through_autosave_and_load`.
+- **Core.** `motion/output.rs`: a composition's output (`format` mp4 / gif / png_sequence, `scale`), the board's
+  render queue (`Timeline::render_queue`) with `render_queue_add` / `render_queue_remove` operations (ids from the
+  command when given), file names under `renders/`. `motion/pose_cache.rs`: `PosePlan` (layer order and the indexes
+  each pose touches, once per revision) and `PosedBoard` (one posed copy, re-posing only the animated nodes per
+  frame; equal to `frame_at`, tested). `kinds/frame_preview.rs`: `ItemKind::FramePreview { board, frame }` and where
+  Send to Draft puts it. `BoardView::render_queue` for live reads.
+- **fc-render** (new crate, shared by app and MCP): `raster.rs` (moved from `fc-mcp/src/render.rs`, plus exact-size
+  pixels) and `video.rs` (frames drawn once and fed to one ffmpeg per format: H.264 MP4 with even sides, palette GIF
+  at ≤ 30 fps looping like the composition, PNG sequence; ping-pong renders there and back; a stopped or failed
+  render deletes its files; at most 36 000 frames).
+- **MCP:** `render_queue_add`, `render_queue_remove`, `composition_export`, `render_queue_render`,
+  `frame_send_to_draft` (267 tools), tests in `tests/motion_tools.rs`, README section.
+- **App, `motion/`:** Motion is a mode over a design space (`MotionState::board`); the mode switcher enables it (no
+  "Soon") and opens it from Draft or Design, making the composition with `composition_create`. Layout per the pen:
+  top bar, browser (pages, frame thumbnails with duration badges, Animate, Send to Draft), viewer with the Motion
+  toolbar (select, hand, zoom, rotate, rectangle/ellipse/text, add keys, record with the red border and
+  "Recording" pill, quick animation and quick easing menus) and the transport below (time code, fps, start, frame
+  steps, play/pause, end, repeat, zoom), properties (Output at the top with Add to queue, Export, summary, format,
+  resolution; composition; Transform / Appearance / Fill with key diamonds), bottom panel (composition tabs, Render
+  queue tab, layer list with eye/solo/lock, label, #, name, Mode, Matte, Parent & Link, ruler and playhead, flat
+  bars in the label colour, property rows with keys shaped by easing, graph editor, footer with frame render time
+  and time zoom). Editing: keys (diamond, auto-key drags, edits at the playhead), select, drag on whole frames,
+  copy/paste, delete, bar move and trim, stagger, the key easing menu (Linear, Ease in, Ease out, Easy ease, Hold,
+  Custom…). After Effects keys scoped to Motion (`keys.rs`, `shortcuts.rs`). Render queue worker with progress and
+  toasts (`render.rs`). Draft: `FramePreview` card playing the loop (budget `MAX_PLAYING` 6, ≤ 48 frames at ≤ 384 px,
+  one worker, evicted after 10 s; still under reduced motion) and its lightbox. Design's frame menu has Send to
+  Draft and Animate in Motion. Every edit is `Command::Motion` (or the Design/Draft command it is).
+- **Scenarios.** MOA2 passed on `3028e04`: 3 calls; MP4 H.264 1440 × 1024, 60 frames, 2.0 s; GIF 60 frames, loops;
+  Draft card animated; render 31.7 s in a dev build (`docs/scenarios/MOA2-export-and-send.md`,
+  `scripts/scenarios/motion_export.py`; files in `target/scenarios/MOA2/`, frames looked at). MOP1 is **ready for a
+  person** (`docs/scenarios/MOP1-first-15-minutes-in-motion.md`): every step has a headless test in
+  `motion/tests.rs` (24 tests through the whole Motion screen with synthetic input).
+- **Performance.** `motion_frame_bench` (ignored test): a 467-node frame with 233 animated layers playing: pose
+  0.24 ms a frame, the whole Motion screen 3.0 ms a frame (dev build, headless: no GPU upload or tessellation).
+- Verified: `cargo build --workspace`, `cargo clippy --workspace --all-targets` (no warnings), `cargo test
+  --workspace` (all pass), MOA2 end to end with a fresh `fc-mcp`. Not verified: nobody has used the Motion screen;
+  no screenshot of the app was taken (owner's rule); no release-build timing.
+
 ## 2026-12-01 · Motion core and MCP: MOA1 passes (branch `feat/motion-core`)
 - Goal: scenario MOA1 (`docs/scenarios/MOA1-animate-a-screen.md`): an agent animates DA1's *Customers* screen over
   MCP only. **Passed** on `bc1cf15`: 4 calls for the turn, 0 coordinates sent, the 2 s frame 0 pixels off

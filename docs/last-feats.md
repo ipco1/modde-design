@@ -12,48 +12,49 @@ Sebastian's Pencil work of 2026-11-30 (`0c066ab`, `3877c0b`, `5560f4f`, `38bae01
 
 | What the pen has | Frames / exports | In the app today | Kiroween |
 |:--|:--|:--|:--|
-| The whole Motion mode: browser of pages and frames on the left, viewer with transport, After Effects timeline (tabs, layer list with Mode / Matte / Parent & Link, flat bars in the label colour, keyframe rows), graph editor, render queue, output section at the top of the properties panel, recording state (red border "Recording") | `40/41 · Motion` (M-01 to M-09), components `U85jN`, bars `wuTNS`, `pantallas/motion/` | nothing; the switcher still says "Soon" | **yes**, the P0 cut |
-| Motion errors and extra states: navigator list view, failed render with reason, missing output path, error toast "See log" | M-08, M-09 | nothing | with Motion |
-| Send to Draft: right-click a frame (Design) or a composition (Motion), a linked preview card on the board (static or animated), double-click opens a lightbox over a darkened board with "Edit in Design/Motion", fullscreen, prev/next, "1 of 6" | D-14, D-15, D-16, G-14, M-07; `Card/FramePreview`, `Draft/FrameLightbox`, `ContextMenu/Frame` | nothing (design space cards exist, but not per frame) | **yes** |
+| The whole Motion mode: browser of pages and frames on the left, viewer with transport, After Effects timeline (tabs, layer list with Mode / Matte / Parent & Link, flat bars in the label colour, keyframe rows), graph editor, render queue, output section at the top of the properties panel, recording state (red border "Recording") | `40/41 · Motion` (M-01 to M-09), components `U85jN`, bars `wuTNS`, `pantallas/motion/` | **untested**: built 2026-12-01 (`motion/`, branch `feat/motion-app`), MOP1 waits for a person | **yes**, the P0 cut |
+| Motion errors and extra states: navigator list view, failed render with reason, missing output path, error toast "See log" | M-08, M-09 | partly: failed render with its reason and the error toast; no list view, no missing-path state (renders always go to `renders/`), no "See log" | with Motion |
+| Send to Draft: right-click a frame (Design) or a composition (Motion), a linked preview card on the board (static or animated), double-click opens a lightbox over a darkened board with "Edit in Design/Motion", fullscreen, prev/next, "1 of 6" | D-14, D-15, D-16, G-14, M-07; `Card/FramePreview`, `Draft/FrameLightbox`, `ContextMenu/Frame` | **untested**: `FramePreview` card (plays in a loop within a budget), lightbox with Edit in Motion/Design, fullscreen, prev/next, "1 of N"; Send to Draft in the browser and Design's frame menu; MCP `frame_send_to_draft` (MOA2 passed) | **yes** |
 | Context menus rebuilt after Figma: always dark (`overlay/*` tokens, same in both themes), rows 24 px with 11 px text, no icons, accent hover row, ≤ ~12 top-level rows with submenus per context (empty canvas, one item, several, Design layer, Motion layer, keyframe) | `07c · Context menus and floating bars` (`eGS4e`), X-01 to X-09, `pantallas/menus/`, spec `docs/design/menus-and-bars.md` | light kit menus (`widgets::menu_frame`), long flat lists | **yes**: the owner called the current one "gigantic" |
 | Floating property bars on selection (FigJam): 40 px dark bar above the selection for note, text, shape, shape with text, image, line, video, board, several, Design text, Design frame, with 18 popovers (colour dots, text style, width, arrowheads…) and dark tooltips with an arrow | `07c` (11 bars, 18 popovers), X-01 to X-09 | only the text format bar while editing a note | **yes** |
 | FigJam selection look: 1.5 px `#0D99FF` box, 10 px white corner squares, connector dots outside each edge | `07c` | blue box with smaller handles | with the bars |
-| New icons: send to Draft, fullscreen, exit fullscreen, previous, next | `02 · Icons` section O | not in `icons.rs` | with Send to Draft |
+| New icons: send to Draft, fullscreen, exit fullscreen, previous, next | `02 · Icons` section O | done (Phosphor `paper-plane-tilt`, `arrows-out`/`arrows-in`, carets) plus Motion's (`record`, `magic-wand`, `skip-back`/`skip-forward`, `chart-line`, `list-plus`, `headphones`, `repeat-once`) | with Send to Draft |
 | Kit translated to English | all frames | the app is already in English | done |
-| Motion enabled in the mode switcher on every screen | every re-exported screen | "Soon" | with Motion |
+| Motion enabled in the mode switcher on every screen | every re-exported screen | done: Motion opens from Draft and Design | with Motion |
 
 ## Motion (spec `docs/motion-funciones.md`, MO1–MO28)
 
 The core and MCP half is built (2026-12-01, branch `feat/motion-core`, MOA1 passed): `fc-core/src/motion/`
 (compositions on Design frames, time layers, keys relative to the design, per-side easing, styles, `frame_at`) and
-the Motion tools in `fc-mcp/src/tools/motion.rs`. The app has no Motion screen yet (MOP1); the old timeline is
-parked and not compiled (`crates/fc-app/parked/timeline.rs`). The top bar still shows Motion as "Soon", which the
-owner's rule (2026-11-30) forbids once Motion ships.
+the Motion tools in `fc-mcp/src/tools/motion.rs`. The app's Motion screen is built (2026-12-01, branch
+`feat/motion-app`, `crates/fc-app/src/motion/`) and **untested by a person** (MOP1 is ready); output and Send to
+Draft pass MOA2 (`fc-render`, `tools/motion_output.rs`). The old timeline stays parked
+(`crates/fc-app/parked/timeline.rs`).
 
 | Feature | Spec | Status | Kiroween |
 |:--|:--|:--|:--|
-| Enter Motion; turn a frame into a composition; duration, FPS, background, loop | MO1.1, MO1.2, MO1.4, MO1.5 | core + MCP (`composition_create/update/delete`); entering the mode in the app missing | **yes** |
-| Motion toolbar: move/scale/rotate in the viewer, keyframe tools, quick animate | MO2.1–MO2.4 | missing | **yes** (no quick animate) |
-| Page/frame browser on the left (DaVinci Media Pool style) | MO3.1–MO3.4 | missing | **yes**, simple list |
-| Viewer: draws the composition at the playhead, edit in place, zoom | MO4.1–MO4.3 | missing | **yes** |
-| Motion path drawn in the viewer | MO4.6, MO14.1 | missing | yes if time |
-| Transport: play/pause, step frames, timecode, loop, scrub | MO5.1–MO5.4, MO5.6 | missing | **yes** |
-| Properties panel: output section at the top, composition settings, Design properties with keyframe state | MO6.1–MO6.3 | missing | **yes** |
-| Timeline panel (After Effects): tabs, layer list + time area, ruler and playhead, time zoom, footer, layers ⇄ graph editor | MO7.1–MO7.7 | missing | **yes**, without the graph editor toggle polish |
-| Layer rows: columns, switches (visible, solo, lock), flat bars in the label colour, in/out, free timing, select, duplicate/delete/rename | MO8.1–MO8.6, MO8.11 | in/out, shift, stagger, sequence in core + MCP (`layer_timing_update`, `layers_stagger`, `layers_sequence`); rows, switches and stretch missing | **yes** |
-| Animatable properties: transform, size, opacity, radius, fill colour; expand rows, summary rows, remove animation | MO9.1–MO9.3, MO9.5 | the P0 properties and remove animation in core + MCP (relative to the design); rows in the app missing | **yes** |
-| Keyframes: create (diamond, auto-key), edit at playhead, select, move, copy/paste, delete, snap to frames | MO10.1–MO10.4, MO10.6, MO10.7 | core + MCP (`keys_set`, `keys_move`, `keys_copy`/`keys_paste`, `keys_remove`, `keys_quantize`); the diamond, auto-key and selection in the app missing | **yes** |
-| Easing: linear, bezier, hold, presets, custom curve | MO11.1–MO11.3 | core + MCP: per-side linear / hold / bezier, CSS presets + `ease_out_back`, custom curve (`keys_interpolation_set`); the panel missing | **yes** (presets + hold) |
-| Graph editor: value graph, which curves show, fit | MO12.1, MO12.4, MO12.5 | missing | if time |
-| Snap and time grid | MO13.3, MO13.4 | missing | yes |
-| Animation styles library: apply as in/out, stack, chain | MO15.1, MO15.2 | core + MCP: fade, slide, scale in and out, together, with a stagger (`animation_style_apply`); chaining after another style and the menu missing | if time (3–5 presets) |
+| Enter Motion; turn a frame into a composition; duration, FPS, background, loop | MO1.1, MO1.2, MO1.4, MO1.5 | untested: mode switcher, browser Animate, Ctrl+N, output and composition sections (background has no field yet) | **yes** |
+| Motion toolbar: move/scale/rotate in the viewer, keyframe tools, quick animate | MO2.1–MO2.4 | untested: select, hand, zoom, rotate, rectangle/ellipse/text, add keys, record, quick animation, quick easing; no anchor point or pen | **yes** (no quick animate) |
+| Page/frame browser on the left (DaVinci Media Pool style) | MO3.1–MO3.4 | untested: pages with counts, frame thumbnails (rendered previews) with duration badges, Animate, context menu; no list view or search | **yes**, simple list |
+| Viewer: draws the composition at the playhead, edit in place, zoom | MO4.1–MO4.3 | untested: posed draw, select, move/rotate with auto-key or design edit, Fit/50/100/200 %, AE zoom keys | **yes** |
+| Motion path drawn in the viewer | MO4.6, MO14.1 | untested: dotted path and key dots of the selected layers (not editable) | yes if time |
+| Transport: play/pause, step frames, timecode, loop, scrub | MO5.1–MO5.4, MO5.6 | untested: all, plus repeat toggle | **yes** |
+| Properties panel: output section at the top, composition settings, Design properties with keyframe state | MO6.1–MO6.3 | untested: Output (queue, export, summary, format, resolution), composition (duration, fps, repeat), Transform/Appearance/Fill with diamonds | **yes** |
+| Timeline panel (After Effects): tabs, layer list + time area, ruler and playhead, time zoom, footer, layers ⇄ graph editor | MO7.1–MO7.7 | untested: all of it; panel resizable, no maximise | **yes**, without the graph editor toggle polish |
+| Layer rows: columns, switches (visible, solo, lock), flat bars in the label colour, in/out, free timing, select, duplicate/delete/rename | MO8.1–MO8.6, MO8.11 | untested: columns (Mode read-only, Matte/Parent "None"), eye/solo/lock, label-colour bars, move/trim, duplicate; no rename or delete in the rows | **yes** |
+| Animatable properties: transform, size, opacity, radius, fill colour; expand rows, summary rows, remove animation | MO9.1–MO9.3, MO9.5 | untested: rows per animated or revealed property, summary keys on closed layers, remove animation; width/height have no panel field | **yes** |
+| Keyframes: create (diamond, auto-key), edit at playhead, select, move, copy/paste, delete, snap to frames | MO10.1–MO10.4, MO10.6, MO10.7 | untested: all in the app | **yes** |
+| Easing: linear, bezier, hold, presets, custom curve | MO11.1–MO11.3 | untested: key menu, F9 family, Ctrl+Alt+H, Custom… window with the curve | **yes** (presets + hold) |
+| Graph editor: value graph, which curves show, fit | MO12.1, MO12.4, MO12.5 | untested: value graph of the selected property, auto-fit height, keys move in time only | if time |
+| Snap and time grid | MO13.3, MO13.4 | untested: every move snaps to whole frames (no toggle) | yes |
+| Animation styles library: apply as in/out, stack, chain | MO15.1, MO15.2 | untested: quick animation menu (fade, slide from below/left, scale in; fade and slide out) from the playhead; chain missing | if time (3–5 presets) |
 | Motion blur per layer and composition | MO18.1 | missing | no |
-| Output: duration/range, FPS, resolution, MP4, GIF, PNG sequence, background/transparency | MO22.1–MO22.4, MO22.6 | missing | **yes** (MP4 + GIF through the bundled ffmpeg) |
-| Render queue: add, item settings, output module, states, render in the background, manage | MO23.1–MO23.6 | missing | minimal: one render at a time with progress |
+| Output: duration/range, FPS, resolution, MP4, GIF, PNG sequence, background/transparency | MO22.1–MO22.4, MO22.6 | done for agents (MOA2), untested in the app: MP4, GIF, PNG sequence at 0.5–3×; range is always the whole composition | **yes** (MP4 + GIF through the bundled ffmpeg) |
+| Render queue: add, item settings, output module, states, render in the background, manage | MO23.1–MO23.6 | untested: add, render, stop, states with progress, remove; one render at a time; item settings are the composition's at add time | minimal: one render at a time with progress |
 | History: one undo step per transaction | MO25 | exists for the app | **yes** |
-| MCP: `composition_*`, `timeline_read`, `keys_*`, `layer_timing_update`, `output_settings_update`, `render_queue_*`, `composition_frame_render` (PNG of an instant) | MO26 | done except output and render queue: `motion_apply` + 13 operation tools, `timeline_read`, `composition_list`, `keys_copy`, `composition_frame_render`, `motion_guide` (MOA1) | **yes** (create, keys, read, frame render, export) |
-| After Effects shortcuts by default and the shortcut editor | MO27.1, App. A | missing (Draft has on/off only) | AE defaults yes, editor later |
-| Send to Draft: a linked card that plays the animation; double-click opens it over a darkened board | MO28 (§28) | missing | **yes** |
+| MCP: `composition_*`, `timeline_read`, `keys_*`, `layer_timing_update`, `output_settings_update`, `render_queue_*`, `composition_frame_render` (PNG of an instant) | MO26 | done (MOA1, MOA2): output settings are `composition_update` fields; `render_queue_add/remove/render`, `composition_export`, `frame_send_to_draft` | **yes** (create, keys, read, frame render, export) |
+| After Effects shortcuts by default and the shortcut editor | MO27.1, App. A | untested: Appendix A's main keys, scoped to Motion; the editor missing | AE defaults yes, editor later |
+| Send to Draft: a linked card that plays the animation; double-click opens it over a darkened board | MO28 (§28) | untested in the app; MCP passes MOA2 | **yes** |
 | P1 later: several compositions per frame, work area, markers, speed graph, spring, editable paths, mattes, parenting, nested compositions, animated components, timing variables, morph and trim path, WebM/MOV/APNG/Lottie, colour profile, output templates, preview cache, onion skin, timed comments | MO1.3, MO5.5, MO8.7–MO8.12, MO10.5, MO10.9, MO11.4, MO11.6, MO12.2–MO12.6, MO13.1, MO13.2, MO14.2, MO14.3, MO16, MO17.1–MO17.2, MO22.5, MO22.7, MO24, MO4.4, MO4.5, MO4.7 | missing | no |
 | P2 later: expressions, state machine, audio, text animators, follow a path, roving keys, 3D, shaders, AVI, animated SVG | MO19.2, MO20, MO5.7, MO17.3, MO14.4, MO10.8, MO21 | missing | no |
 

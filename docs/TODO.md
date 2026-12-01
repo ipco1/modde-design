@@ -1113,8 +1113,13 @@ binary can run in the cloud later.
   - [x] Core and MCP for MOA1 (2026-12-01): compositions, time layers, relative keys, per-side easing, styles,
     `frame_at`, `motion_apply` + operation tools, `timeline_read`, `composition_frame_render` (MOA1 passed)
   - [ ] The app's Motion screen on that core (MOP1): viewer from `motion::evaluate::pose_at`, transport, timeline,
-    properties with ◆, emitting `Command::Motion`; the mode switcher without "Soon"
-  - [ ] Output and render queue (MOA2): MP4 / GIF / PNG sequence through ffmpeg, send to Draft
+    properties with ◆, emitting `Command::Motion`; the mode switcher without "Soon". Built 2026-12-01 (branch
+    `feat/motion-app`); tick when a person passes MOP1
+  - [x] Output and render queue (MOA2 passed 2026-12-01): MP4 / GIF / PNG sequence through ffmpeg (`fc-render`),
+    `composition_export`, `render_queue_*`, send to Draft (`frame_send_to_draft`, `FramePreview` card)
+  - [ ] Motion's missing P0 bits found while building MOP1: anchor point tool and property, pen in Motion, work
+    area, layer rename/delete from the rows, label colours, Mode menu, keyframe section (MO6.4), graph editor value
+    and handle drags, shortcut editor (MO27.1.2), a render's range and its own settings, background field
   - [ ] Motion keeps time layers through the trash (today only undo restores them) and when a node is duplicated
 - [ ] Short context menus and floating bars (owner 2026-11-30; design done in Pencil `07c`, rules in
   `docs/design/menus-and-bars.md`)

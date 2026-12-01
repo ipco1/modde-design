@@ -250,9 +250,16 @@ are composition milliseconds. The workflow (`motion_guide` has the full text):
 | `timeline_read`, `composition_list`, `keys_copy` | The timeline and the frames browser; Ctrl+C on keys (read) |
 | `composition_frame_render` | The viewer at the playhead: PNGs of instants (read) |
 | `motion_guide` | (agents) the workflow text |
+| `render_queue_add`, `render_queue_remove` | Add to queue (Ctrl+M) in the Output section; Delete on a render queue row |
+| `composition_export` | Export in the Output section: MP4 (H.264), GIF, PNG sequence from one call, into `renders/` or `save_to` |
+| `render_queue_render` | Render in the render queue tab: every queued item with its own format and scale |
+| `frame_send_to_draft` | Right-click a frame (Design) or a composition (Motion) → Send to Draft: a linked card that plays |
 
 Each operation tool takes `board` plus the operation's fields and sends a `motion_apply` with that one operation.
-Output (MP4, GIF) and the render queue are not built yet (MOA2).
+The output format and resolution are `composition_update` fields (`format`, `scale`). Renders run in the server
+process with `fc_render::video` (the app's render queue runs the same code) and write files only; the Draft card is
+an `item_create` of `{"FramePreview": {"board": B, "frame": F}}` placed under the design space's card (MOA2,
+`scripts/scenarios/motion_export.py`).
 
 ### Components and the design system
 
