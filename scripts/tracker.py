@@ -59,7 +59,7 @@ summary small { color:var(--muted); font-weight:400; }
 """
 
 SCRIPT = """
-const state = { area: 'all', status: 'open', text: '' };
+const state = { area: 'all', status: 'all', text: '' };
 function apply() {
   document.querySelectorAll('.row').forEach(row => {
     const okArea = state.area === 'all' || row.dataset.area === state.area;
@@ -123,7 +123,7 @@ def main(is_embed=False):
         closed = counts["done"]
         cards.append(
             f'<div class="card"><h2>{area}</h2><div class="big">{closed} / {total - counts["server"]}</div>'
-            f'<div class="sub">closed of the local items</div>{bar(counts)}{legend(counts)}</div>'
+            f'<div class="sub">built, of the items that need no server</div>{bar(counts)}{legend(counts)}</div>'
         )
     sections = defaultdict(list)
     for item in items:
@@ -159,8 +159,9 @@ def main(is_embed=False):
     page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Modde · what is left</title>
 <style>{STYLE}{EMBED_ROOT if is_embed else ""}</style></head><body>
 <header><h1>Modde Design · what is left</h1>
-<div class="sub">Open items of the Motion (P0), Design and mood board function lists, from the recount of
-2026-12-02 (docs/function-recount.md). Updated {updated}.</div></header>
+<div class="sub">Every item of the Motion (P0), Design and mood board function lists: built, partial, missing or
+waiting for a server. Statuses from the recount of 2026-12-02 (docs/function-recount.md); "Done" with a commit was
+closed after it. Updated {updated}.</div></header>
 <div class="cards">{"".join(cards)}</div>
 <div class="tools">{area_buttons}<span style="width:12px"></span>{status_buttons}
 <input id="q" placeholder="Search id, function or what is missing"></div>
