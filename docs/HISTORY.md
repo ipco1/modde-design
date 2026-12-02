@@ -2,6 +2,17 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-02 · Build limits; recount of the function lists
+- Owner: at most five sub-agents, one build at a time within 5 cores and 8 GB. `scripts/cargo-limited.sh` (a lock
+  plus a systemd scope on cores 0–4, 8 GB) is now the only way to build on Linux; AGENTS.md updated.
+- `docs/function-recount.md`: five read-only agents recounted Motion's P0 (38 of 103 built, 53 partial, 12 missing:
+  anchor point, motion blur, time snapping, shortcut editor, render queue management), Design's 493 functions
+  (191 built, 130 partial, 164 missing, 20 need a server; top gaps: pages, colour picker, editing several layers,
+  component properties and variants in the app, local styles) and the mood board's open TODO lines (27 built but
+  unticked, 40 partial, 36 missing locally, 51 need a server; top gaps: browser link drops, a board picture for
+  agents, many cards in one call, anchored comments).
+- **Verified:** the build script runs. **Not verified:** the recount reads code only; nothing was used by a person.
+
 ## 2026-12-02 · Settings review fixes (Linux)
 - Worked through `docs/design/review/settings-review.md` (20 issues); its new §5 gives the status of each.
 - **Clicks:** the board ignores a press that starts over a menu, a window or a modal's backdrop
