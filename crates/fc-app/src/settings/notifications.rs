@@ -12,12 +12,8 @@ use super::rows;
 use crate::app::FrankApp;
 use crate::toast::{self, Toast};
 use crate::widgets::{self, ButtonKind, ButtonSize, SelectOption};
-use eframe::egui::{self, Response, Ui, vec2};
+use eframe::egui::Ui;
 use fc_core::remote::PrefsSet;
-
-/// The switch as the pen draws it in a row: 28 × 16 (`widgets::switch` keeps a 24 px tall hit target).
-const SWITCH_WIDTH: f32 = 28.0;
-const SWITCH_HEIGHT: f32 = 16.0;
 
 /// Width of the email select (pen: 160 px).
 const SELECT_WIDTH: f32 = 160.0;
@@ -68,21 +64,10 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
 fn switch_row(ui: &mut Ui, label: &str, description: &str, is_on: bool, on_change: impl FnOnce(bool)) {
     let mut value = is_on;
     rows::row(ui, label, description, |ui| {
-        if switch(ui, &mut value).changed() {
+        if rows::switch(ui, &mut value).changed() {
             on_change(value);
         }
     });
-}
-
-/// A row's switch: it takes the pen's 16 px of the row's height, and its 24 px hit target reaches into the row's
-/// padding, so a row with a switch is as tall as the pen draws it (41 px without a description).
-// ponytail: belongs in `rows.rs` next to `row`, for every section's switches (General, Appearance, Canvas too).
-pub(super) fn switch(ui: &mut Ui, is_on: &mut bool) -> Response {
-    let (rect, _) = ui.allocate_exact_size(vec2(SWITCH_WIDTH, SWITCH_HEIGHT), egui::Sense::hover());
-    let target = rect.expand2(vec2(0.0, (crate::theme::FIELD_HEIGHT - SWITCH_HEIGHT) / 2.0));
-    let builder = egui::UiBuilder::new().max_rect(target).layout(egui::Layout::left_to_right(egui::Align::Center));
-    let mut switch_ui = ui.new_child(builder);
-    widgets::switch(&mut switch_ui, is_on, "")
 }
 
 /// Desktop notifications: the switch, and "Send a test" before it.
@@ -90,7 +75,7 @@ fn desktop_row(app: &mut FrankApp, ui: &mut Ui, is_on: bool, set: &mut PrefsSet)
     let mut value = is_on;
     let description = "Show them even when the app is in the background.";
     rows::row(ui, "Desktop notifications", description, |ui| {
-        if switch(ui, &mut value).changed() {
+        if rows::switch(ui, &mut value).changed() {
             set.shows_desktop_notifications = Some(value);
         }
         if widgets::button(ui, ButtonKind::Ghost, ButtonSize::Small, None, "Send a test").clicked() {

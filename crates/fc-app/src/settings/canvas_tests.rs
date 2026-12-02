@@ -265,3 +265,20 @@ fn new_boards_get_the_dot_grid_and_snapping_from_the_preferences() {
     let prefs = crate::prefs::Prefs::default();
     assert!(prefs.new_board_shows_grid && prefs.new_board_snaps_to_grid, "the pen's defaults: grid and snapping on");
 }
+
+/// From the title of the row `above` to the title of the row under it, on `section`'s page.
+fn title_pitch(section: Section, above: &str, below: &str) -> f32 {
+    let mut harness = SectionHarness::open_at(&format!("pitch-{section:?}"), section);
+    harness.find_nth(below, 0).y - harness.find_nth(above, 0).y
+}
+
+#[test]
+fn a_switch_row_without_a_description_is_as_tall_as_the_pen_draws_it_in_every_section() {
+    // 12 + 16 + 12 + 1 (pen `Settings/Row` with a 28 × 16 switch and no description).
+    assert_eq!(title_pitch(Section::Canvas, "Double-click adds a note", "Keep the tool after use"), 41.0);
+    let version = format!("Version {}", super::super::updates::VERSION);
+    assert_eq!(title_pitch(Section::General, "Check for updates automatically", &version), 41.0);
+    assert_eq!(title_pitch(Section::Agent, "Ask before an agent deletes", "Show the agent's cursor"), 41.0);
+    // With a description: 12 + 16 + 2 + 14 + 12 + 1.
+    assert_eq!(title_pitch(Section::Notifications, "Comments and mentions", "Play a sound"), 57.0);
+}

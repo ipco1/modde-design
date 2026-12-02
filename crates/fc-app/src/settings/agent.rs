@@ -81,13 +81,13 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     ui.add_enabled_ui(is_running, |ui| {
         let mut agents_can_edit = prefs.agents_can_edit;
         rows::row(ui, "Let agents edit", "Off: agents can read and suggest, not change.", |ui| {
-            if super::notifications::switch(ui, &mut agents_can_edit).changed() {
+            if rows::switch(ui, &mut agents_can_edit).changed() {
                 set.agents_can_edit = Some(agents_can_edit);
             }
         });
         let mut asks = prefs.asks_before_agent_deletes;
         rows::row(ui, "Ask before an agent deletes", "", |ui| {
-            if super::notifications::switch(ui, &mut asks).changed() {
+            if rows::switch(ui, &mut asks).changed() {
                 set.asks_before_agent_deletes = Some(asks);
             }
         });
@@ -96,7 +96,7 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     if is_running {
         let mut shows_cursor = prefs.shows_agent_cursor;
         rows::row(ui, "Show the agent's cursor", "", |ui| {
-            if super::notifications::switch(ui, &mut shows_cursor).changed() {
+            if rows::switch(ui, &mut shows_cursor).changed() {
                 set.shows_agent_cursor = Some(shows_cursor);
             }
         });
