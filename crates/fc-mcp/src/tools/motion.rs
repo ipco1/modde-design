@@ -416,6 +416,41 @@ scenes) lie over the scene's. A composition can't go inside itself or one it hol
 lists each nested scene in `instances` with its `start_ms`, `end_ms`, `in_ms` and `out_ms`;
 `composition_export` of the film plays them all.
 
+## Several animations on one frame (a button's Intro, Hover and Outro)
+A frame can hold several named compositions, like Rive's timelines on an artboard: each has its own keys,
+length and settings, on the same nodes and design. `composition_create` with a new `name` adds one; operations
+after it in the call work on it.
+```json
+{"board": B, "ops": [
+ {"op": "composition_create", "frame": "Button", "name": "Intro", "duration_ms": 600},
+ {"op": "animate", "nodes": ["Button/*"], "style": ["fade_in", "slide_in"], "stagger_ms": 100},
+ {"op": "composition_create", "frame": "Button", "name": "Hover", "duration_ms": 200},
+ {"op": "keys_set", "nodes": ["Button"], "property": "scale", "keys": [{"time_ms": 0, "value": 1},
+  {"time_ms": 200, "value": 1.04}]},
+ {"op": "composition_duplicate", "composition": "Intro", "name": "Outro"}]}
+```
+- Name a composition by its name (`"Hover"`), by its frame (`"Button"` means the frame's **default**: its first
+  composition, the one the frame opens with, the Draft card plays and instances and nests play), or by both
+  (`"Button/Hover"`) when two frames have a *Hover*. A bare name that several frames share is refused with the
+  choices.
+- `composition_duplicate` copies keys and settings under a new name (default "<name> copy").
+  `composition_update` renames (`name`) and `is_default: true` makes it the frame's default.
+- With several compositions on the board, say which in `composition` (or let the previous operation's carry on).
+- `composition_nest` of `"Button/Outro"` nests that one; an instance plays its main's default unless
+  `layer_timing_update` `main_composition: "Hover"` picks another for it.
+- `composition_list` gives each one's `id`, `frame`, `name` and `is_default`.
+
+## Precompose (turn layers into a scene of their own)
+`layers_precompose` (After Effects' Ctrl+Shift+C): `{"op": "layers_precompose", "composition": "Button",
+"nodes": ["Button/Icon", "Button/Label"], "name": "Content"}`. The nodes (siblings, any composition of their frame)
+move into a new top-level frame *Content*, a main component without fill or clip, and an instance of it takes their
+place: in an auto layout at their place in the flow (the new frame lays them out with the same direction, gap and
+alignment), elsewhere on their box. Their keys move too: *Content* gets one composition for each of the frame's
+compositions, with the same names and lengths, and in each one the instance plays its namesake. So every
+composition looks exactly as before. Afterwards `"Intro"` names two compositions: write `"Button/Intro"` and
+`"Content/Intro"`. Inside the button, the instance is `"Button/Content"`. Not in a wrap or grid layout, a
+space-between row, nor for nodes that fill their frame.
+
 ## Motion paths (a curved move)
 `x` and `y` keys at the same instants make a path; it is straight until you bend it:
 `{"op": "motion_path_set", "nodes": ["@card"], "points": [{"time_ms": 0, "path_out": [0, -240]},
