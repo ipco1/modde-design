@@ -77,8 +77,6 @@ pub struct Palette {
     pub bg_tooltip_action: Color32,
     /// The offline banner under the top bar (pen `highlight/yellow`).
     pub bg_banner_warning: Color32,
-    /// The banner's warning icon (pen `text-color/orange`).
-    pub icon_banner_warning: Color32,
     /// Idle fill of a secondary button (`Button/secondary`): white in light; in dark a faint lift, so the button
     /// keeps its shape on `bg/elevated` (a modal) as well as on `bg/panel`. Not a pen variable.
     pub bg_button_secondary: Color32,
@@ -87,6 +85,12 @@ pub struct Palette {
     pub highlight_pink: Color32,
     pub text_color_green: Color32,
     pub text_color_red: Color32,
+    /// Orange text and marks (pen `text-color/orange`): the offline banner's warning icon, Storage's Fonts.
+    pub text_color_orange: Color32,
+    /// Purple text and marks (pen `text-color/purple`): Storage's Cache and thumbnails.
+    pub text_color_purple: Color32,
+    /// The purple card fill (pen `card/purple`), dark enough for white text: the agent's cursor.
+    pub card_purple: Color32,
     pub accent: Color32,
     pub accent_hover: Color32,
     pub accent_pressed: Color32,
@@ -152,12 +156,14 @@ pub const LIGHT: Palette = Palette {
     text_on_tooltip_secondary: rgb(0xA3A3A3),
     bg_tooltip_action: rgba(0xFFFFFF1F),
     bg_banner_warning: rgb(0xFFE98A),
-    icon_banner_warning: rgb(0xB35600),
     bg_button_secondary: rgb(0xFFFFFF),
     highlight_green: rgb(0xC8F0C8),
     highlight_pink: rgb(0xFFD3E6),
     text_color_green: rgb(0x187A35),
     text_color_red: rgb(0xC62828),
+    text_color_orange: rgb(0xB35600),
+    text_color_purple: rgb(0x7440D0),
+    card_purple: rgb(0x7C4DDB),
     accent: rgb(0x0070D6),
     accent_hover: rgb(0x005FB8),
     accent_pressed: rgb(0x00519E),
@@ -212,13 +218,15 @@ pub const DARK: Palette = Palette {
     text_on_tooltip_secondary: rgb(0xC7C7C7),
     bg_tooltip_action: rgba(0xFFFFFF1F),
     bg_banner_warning: rgb(0x6B5A12),
-    icon_banner_warning: rgb(0xFFA552),
     // ponytail: the pen has no dark secondary fill; a 4 % white lift reads on both dark surfaces.
     bg_button_secondary: rgba(0xFFFFFF0A),
     highlight_green: rgb(0x1F5230),
     highlight_pink: rgb(0x6B2445),
     text_color_green: rgb(0x5CD68A),
     text_color_red: rgb(0xFF7A7A),
+    text_color_orange: rgb(0xFFA552),
+    text_color_purple: rgb(0xB794FF),
+    card_purple: rgb(0x6A42BA),
     accent: rgb(0x0070D6),
     accent_hover: rgb(0x0075D9),
     accent_pressed: rgb(0x0062B8),
@@ -342,6 +350,9 @@ tokens!(
     highlight_pink,
     text_color_green,
     text_color_red,
+    text_color_orange,
+    text_color_purple,
+    card_purple,
     /// The one accent: selection, primary action, focus.
     accent,
     /// Selected rows, text selection, accent tints.
@@ -733,6 +744,18 @@ mod tests {
             assert!(contrast(palette.text_on_tooltip_secondary, palette.bg_tooltip) >= 4.5);
             assert!(contrast(palette.text_primary, palette.bg_banner_warning) >= 4.5);
             assert!(contrast(palette.text_on_accent, palette.accent) >= 4.5);
+        }
+    }
+
+    #[test]
+    fn the_purple_tokens_are_the_pen_variables_and_white_reads_on_the_card_purple() {
+        // Pen `text-color/purple`, `card/purple` and `text-color/orange`, light then dark.
+        assert_eq!((LIGHT.text_color_purple, DARK.text_color_purple), (rgb(0x7440D0), rgb(0xB794FF)));
+        assert_eq!((LIGHT.card_purple, DARK.card_purple), (rgb(0x7C4DDB), rgb(0x6A42BA)));
+        assert_eq!((LIGHT.text_color_orange, DARK.text_color_orange), (rgb(0xB35600), rgb(0xFFA552)));
+        for palette in [&LIGHT, &DARK] {
+            // The agent's cursor label: white text on `card/purple`.
+            assert!(contrast(palette.text_on_accent, palette.card_purple) >= 4.5);
         }
     }
 

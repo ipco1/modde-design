@@ -9,7 +9,6 @@ use crate::app::FrankApp;
 use crate::icons::{self, Icon};
 use crate::theme;
 use eframe::egui::{self, Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, pos2, vec2};
-use fc_core::color::palette::{PALETTE, PaletteColor};
 
 /// How long the pointer takes to reach the items of a new change.
 const GLIDE_SECS: f64 = 0.3;
@@ -77,15 +76,9 @@ fn ease_out(progress: f64) -> f64 {
     1.0 - (1.0 - progress).powi(3)
 }
 
-/// The agents' colour: the palette's purple (pen `card/purple`), dark enough for white text in both themes.
-// ponytail: `card/purple` isn't a theme token yet; the palette's dark purple (#6B37B8) is the pen's within a shade.
-fn agent_color() -> Color32 {
-    let purple = PALETTE.iter().find(|entry| entry.color == PaletteColor::Purple);
-    purple.map_or_else(theme::accent, |entry| theme::color(entry.dark, 1.0))
-}
-
 fn paint_cursor(painter: &Painter, tip: Pos2, agent: &str, opacity: f32) {
-    let fill = agent_color().gamma_multiply(opacity);
+    // The agents' colour, pen `card/purple`: dark enough for white text in both themes.
+    let fill = theme::card_purple().gamma_multiply(opacity);
     let edge = Color32::WHITE.gamma_multiply(opacity);
     let points: Vec<Pos2> = ARROW.iter().map(|(x, y)| tip + vec2(*x, *y)).collect();
     let mut mesh = egui::Mesh::default();
@@ -107,8 +100,7 @@ fn paint_cursor(painter: &Painter, tip: Pos2, agent: &str, opacity: f32) {
     painter.rect_filled(label, LABEL_HEIGHT / 2.0, fill);
     let icon_min = pos2(label.left() + LABEL_PADDING_X, label.center().y - LABEL_ICON_SIZE / 2.0);
     let icon = Rect::from_min_size(icon_min, egui::Vec2::splat(LABEL_ICON_SIZE));
-    // ponytail: the pen's icon is Phosphor `plug`, which has no `Icon` yet; `plugs-connected` stands in for it.
-    icons::paint(painter, icon, Icon::PlugsConnected, text_on_agent);
+    icons::paint(painter, icon, Icon::Plug, text_on_agent);
     let text_pos = pos2(icon.right() + LABEL_GAP, label.center().y);
     painter.text(text_pos, Align2::LEFT_CENTER, agent, theme::semibold(theme::UI_XS), text_on_agent);
 }

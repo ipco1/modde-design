@@ -189,6 +189,7 @@ pub enum Icon {
     Keyboard,
     DotsThreeVertical,
     PlugsConnected,
+    Plug,
     SelectionAll,
     // home
     Users,
@@ -433,6 +434,7 @@ icon_table! {
     Keyboard => "keyboard",
     DotsThreeVertical => "dots-three-vertical",
     PlugsConnected => "plugs-connected",
+    Plug => "plug",
     SelectionAll => "selection-all",
     // home
     Users => "users",

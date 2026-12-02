@@ -171,10 +171,8 @@ struct Kind {
 fn kinds(disk_use: &DiskUse) -> [Kind; 4] {
     [
         Kind { label: "Media", bytes: disk_use.media, color: theme::accent() },
-        // ponytail: the pen's `text-color/purple` has no token in theme.rs yet; the component purple stands in
-        // (request for the lead: a `text_color_purple` token, #7440D0 light, #B794FF dark).
-        Kind { label: "Cache and thumbnails", bytes: disk_use.cache, color: theme::selection_component() },
-        Kind { label: "Fonts", bytes: disk_use.fonts, color: theme::palette().icon_banner_warning },
+        Kind { label: "Cache and thumbnails", bytes: disk_use.cache, color: theme::text_color_purple() },
+        Kind { label: "Fonts", bytes: disk_use.fonts, color: theme::text_color_orange() },
         Kind { label: "Other", bytes: disk_use.other, color: theme::text_tertiary() },
     ]
 }
