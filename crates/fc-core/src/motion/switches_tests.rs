@@ -82,8 +82,10 @@ fn a_bent_linear_path_covers_the_same_distance_every_frame() {
     let positions: Vec<(f32, f32, f32)> = (0..=60)
         .map(|frame| placed(doc(&ws, board), names["stage"], names["plane"], frame as f32 * 2_000.0 / 60.0))
         .collect();
-    let steps: Vec<f32> =
-        positions.windows(2).map(|pair| ((pair[1].0 - pair[0].0).powi(2) + (pair[1].1 - pair[0].1).powi(2)).sqrt()).collect();
+    let steps: Vec<f32> = positions
+        .windows(2)
+        .map(|pair| (pair[1].0 - pair[0].0).hypot(pair[1].1 - pair[0].1))
+        .collect();
     let mean = steps.iter().sum::<f32>() / steps.len() as f32;
     assert!(steps.iter().all(|step| (step - mean).abs() / mean < 0.01), "{steps:?}");
 }

@@ -11,6 +11,8 @@
 //! The source keeps its own placement, opacity and paint; what holds it in Design doesn't fade or clip it inside
 //! the mask (After Effects reads a matte layer on its own). A source is left out of the drawing unless a matte
 //! asks for it to show.
+//!
+//! Writing into a `String` can't fail, so the `let _ = write!(...)` here drop a result that is always `Ok`.
 
 use super::{Tree, color_attribute, num};
 use crate::math::Aabb;
@@ -63,8 +65,8 @@ impl Tree<'_, '_> {
         }
         let area = self.mattes.area;
         let size = area.max - area.min;
-        let box_attributes =
-            format!(r#"x="{}" y="{}" width="{}" height="{}""#, num(area.min.x), num(area.min.y), num(size.x), num(size.y));
+        let (x, y, width, height) = (num(area.min.x), num(area.min.y), num(size.x), num(size.y));
+        let box_attributes = format!(r#"x="{x}" y="{y}" width="{width}" height="{height}""#);
         out.push_str("<defs>");
         let invert = matte.mode.is_inverted().then(|| {
             let _ = write!(

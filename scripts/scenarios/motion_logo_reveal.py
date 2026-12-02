@@ -25,7 +25,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from mcp_session import REPO, Session  # noqa: E402
+from mcp_session import REPO, Session, ToolError  # noqa: E402
 from motion_customers import pixels  # noqa: E402
 from motion_web_export import browser, lottie_web  # noqa: E402
 
@@ -238,6 +238,19 @@ def main():
         timeline = session.call("timeline_read", {"board": board, "include_keys": False})
         links = {layer["name"]: layer for layer in timeline["compositions"][0]["layers"]}
 
+        # A parent loop (the moon following the ghost that follows it) and a matte loop must be refused, and
+        # leave the composition as it was.
+        refusals = {}
+        for what, update in [("parent", {"nodes": ["@moon"], "parent": "@ghost"}),
+                             ("matte", {"nodes": ["@wipe"], "matte": {"source": "@word"}})]:
+            try:
+                session.call("layer_update", {"board": board, **update})
+                refusals[what] = None
+            except ToolError as error:
+                refusals[what] = str(error)
+        after = session.call("timeline_read", {"board": board, "include_keys": False})
+        is_unchanged = after["compositions"][0]["layers"] == timeline["compositions"][0]["layers"]
+
         result = {
             "setup_calls": setup_calls,
             "turn_calls": turn_calls,
@@ -253,6 +266,8 @@ def main():
             "lottie_layers": [(layer["nm"], layer.get("tt"), layer.get("td")) for layer in layers],
             "read_back": {name: {"matte": layer.get("matte"), "parent": layer.get("parent")}
                           for name, layer in links.items()},
+            "loop_refusals": refusals,
+            "loops_left_it_unchanged": is_unchanged,
             "renders": [frame["saved_to"] for frame in looked["frames"]],
             "server": session.version,
         }
@@ -285,6 +300,8 @@ def main():
             "timeline_read names the matte and the parents":
                 links["Wordmark"]["matte"]["source"]["path"] == "Stage/Wipe"
                 and all(links[child]["parent"]["path"] == "Stage/Mark/Moon" for child in CHILDREN),
+            "a parent loop and a matte loop are refused and change nothing":
+                all(reason and "loop" in reason for reason in refusals.values()) and is_unchanged,
             f"{len(TIMES_MS)} frames looked at": len(images) == len(TIMES_MS),
         }
         for name, is_met in checks.items():

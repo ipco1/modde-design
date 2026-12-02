@@ -28,7 +28,12 @@ fn row_y(harness: &Harness, node: Id) -> (f32, f32) {
 }
 
 fn click(harness: &mut Harness, at: Pos2) {
-    let button = |pressed| egui::Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    let button = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
     harness.frame(vec![egui::Event::PointerMoved(at)]);
     harness.frame(vec![button(true)]);
     harness.frame(vec![button(false)]);

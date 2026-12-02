@@ -153,7 +153,8 @@ pub enum MatteMode {
 }
 
 impl MatteMode {
-    pub const ALL: [MatteMode; 4] = [MatteMode::Alpha, MatteMode::AlphaInverted, MatteMode::Luma, MatteMode::LumaInverted];
+    pub const ALL: [MatteMode; 4] =
+        [MatteMode::Alpha, MatteMode::AlphaInverted, MatteMode::Luma, MatteMode::LumaInverted];
 
     /// The name the app shows (After Effects' menu).
     pub fn label(self) -> &'static str {

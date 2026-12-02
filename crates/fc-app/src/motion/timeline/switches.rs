@@ -45,7 +45,14 @@ pub enum CellEvent {
 }
 
 /// The Matte cell of `node`, its left edge at `left` on the row's centre line `center_y`.
-pub fn matte_cell(app: &FrankApp, ui: &mut Ui, composition: &Composition, node: Id, left: f32, center_y: f32) -> Vec<CellEvent> {
+pub fn matte_cell(
+    app: &FrankApp,
+    ui: &mut Ui,
+    composition: &Composition,
+    node: Id,
+    left: f32,
+    center_y: f32,
+) -> Vec<CellEvent> {
     let mut events = Vec::new();
     let matte = composition.layer(node).and_then(|layer| layer.matte);
     let toggles_width = 2.0 * SLOT + 4.0;
@@ -70,19 +77,27 @@ pub fn matte_cell(app: &FrankApp, ui: &mut Ui, composition: &Composition, node: 
     let mode_at = pos2(dropdown.right() + 2.0 + SLOT * 0.5, center_y);
     let inverted_at = pos2(mode_at.x + SLOT + 2.0, center_y);
     let Some(matte) = matte else {
-        icons::paint(ui.painter(), Rect::from_center_size(mode_at, Vec2::splat(ICON)), Icon::SelectionBackground, theme::icon_disabled());
-        icons::paint(ui.painter(), Rect::from_center_size(inverted_at, Vec2::splat(ICON)), Icon::SelectionInverse, theme::icon_disabled());
+        let disabled = theme::icon_disabled();
+        let mode_rect = Rect::from_center_size(mode_at, Vec2::splat(ICON));
+        icons::paint(ui.painter(), mode_rect, Icon::SelectionBackground, disabled);
+        let inverted_rect = Rect::from_center_size(inverted_at, Vec2::splat(ICON));
+        icons::paint(ui.painter(), inverted_rect, Icon::SelectionInverse, disabled);
         return events;
     };
     let uses_luma = matte.mode.uses_luma();
     let mode_icon = if uses_luma { Icon::CircleHalf } else { Icon::SelectionBackground };
-    let mode_tip = if uses_luma { "Luma: by brightness (click for alpha)" } else { "Alpha: by opacity (click for luma)" };
+    let mode_tip = if uses_luma {
+        "Luma: by brightness (click for alpha)"
+    } else {
+        "Alpha: by opacity (click for luma)"
+    };
     if toggle(ui, mode_at, mode_icon, uses_luma, mode_tip, ("matte-mode", node)) {
         let mode = mode_of(!uses_luma, matte.mode.is_inverted());
         events.push(CellEvent::Switch { node, switch: matte_switch(matte, mode) });
     }
     let is_inverted = matte.mode.is_inverted();
-    if toggle(ui, inverted_at, Icon::SelectionInverse, is_inverted, "Inverted: show where the matte is clear", ("matte-invert", node)) {
+    let invert_tip = "Inverted: show where the matte is clear";
+    if toggle(ui, inverted_at, Icon::SelectionInverse, is_inverted, invert_tip, ("matte-invert", node)) {
         let mode = mode_of(uses_luma, !is_inverted);
         events.push(CellEvent::Switch { node, switch: matte_switch(matte, mode) });
     }
@@ -90,7 +105,14 @@ pub fn matte_cell(app: &FrankApp, ui: &mut Ui, composition: &Composition, node: 
 }
 
 /// The Parent & Link cell of `node`: the pick whip and the parent's dropdown.
-pub fn parent_cell(app: &FrankApp, ui: &mut Ui, composition: &Composition, node: Id, left: f32, center_y: f32) -> Vec<CellEvent> {
+pub fn parent_cell(
+    app: &FrankApp,
+    ui: &mut Ui,
+    composition: &Composition,
+    node: Id,
+    left: f32,
+    center_y: f32,
+) -> Vec<CellEvent> {
     let mut events = Vec::new();
     let parent = composition.layer(node).and_then(|layer| layer.parent);
     let whip = Rect::from_center_size(pos2(left + WHIP_SLOT * 0.5, center_y), Vec2::splat(WHIP_SLOT));
@@ -103,7 +125,8 @@ pub fn parent_cell(app: &FrankApp, ui: &mut Ui, composition: &Composition, node:
         ui.painter().rect_filled(whip, CornerRadius::same(theme::RADIUS_SM), fill);
     }
     let whip_color = if is_whipping { theme::accent() } else { theme::icon_default() };
-    icons::paint(ui.painter(), Rect::from_center_size(whip.center(), Vec2::splat(ICON + 2.0)), Icon::Spiral, whip_color);
+    let whip_icon = Rect::from_center_size(whip.center(), Vec2::splat(ICON + 2.0));
+    icons::paint(ui.painter(), whip_icon, Icon::Spiral, whip_color);
     if whip_response.drag_started() {
         events.push(CellEvent::BeginWhip { node, from: whip.center() });
     }

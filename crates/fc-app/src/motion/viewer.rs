@@ -345,7 +345,8 @@ fn paint_links(app: &FrankApp, painter: &egui::Painter, rect: Rect) {
             let geo = Geo::new(&cam, rect, &item.transform);
             let full = geo.full();
             let corners = [full.left_top(), full.right_top(), full.right_bottom(), full.left_bottom(), full.left_top()];
-            let turned: Vec<Pos2> = corners.iter().map(|corner| rotate_about(*corner, full.center(), geo.rotation)).collect();
+            let turned: Vec<Pos2> =
+                corners.iter().map(|corner| rotate_about(*corner, full.center(), geo.rotation)).collect();
             painter.extend(egui::Shape::dashed_line(&turned, dashed, LINK_DASH, LINK_GAP));
         }
         let parent = layer.and_then(|layer| layer.parent).and_then(|parent| posed.item(parent));

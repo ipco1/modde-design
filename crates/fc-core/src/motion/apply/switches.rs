@@ -68,24 +68,27 @@ impl Run<'_> {
     }
 }
 
-/// Why `source` can't be the matte of `node`, if it can't (the app greys such rows out with this reason).
+/// Why `source` can't be the matte of `node`, if it can't (the app greys such rows out and words why itself).
 pub fn refuse_matte(doc: &crate::Document, composition: &Composition, node: Id, source: Id) -> Result<()> {
     if source == node {
-        return Err(format!("node {node} can't be its own matte"));
+        return Err(format!("{} can't be its own matte", named(doc, node)));
     }
     if design_tree::subtree(doc, node).contains(&source) {
-        return Err(format!("node {source} is inside node {node}; a matte can't be part of what it mattes"));
+        let (source, node) = (named(doc, source), named(doc, node));
+        return Err(format!("{source} is inside {node}; a matte can't be part of what it mattes"));
     }
     if design_tree::subtree(doc, source).contains(&node) {
-        return Err(format!("node {node} is inside node {source}; a matte can't matte what it holds"));
+        let (source, node) = (named(doc, source), named(doc, node));
+        return Err(format!("{node} is inside {source}; a matte can't matte what it holds"));
     }
     let mattes = composition.mattes();
     let mut current = source;
     for _ in 0..=mattes.len() {
         let Some(next) = mattes.get(&current) else { return Ok(()) };
         if next.source == node {
+            let (source, node) = (named(doc, source), named(doc, node));
             return Err(format!(
-                "node {source} is already matted by node {node} (or through other mattes); mattes can't make a loop"
+                "{source} is already matted by {node} (or through other mattes); mattes can't make a loop"
             ));
         }
         current = next.source;
@@ -93,19 +96,29 @@ pub fn refuse_matte(doc: &crate::Document, composition: &Composition, node: Id, 
     Ok(())
 }
 
-/// Why `parent` can't carry `node`, if it can't (the app greys such rows out with this reason).
+/// Why `parent` can't carry `node`, if it can't (the app greys such rows out and words why itself).
 pub fn refuse_parent(doc: &crate::Document, composition: &Composition, node: Id, parent: Id) -> Result<()> {
     if parent == node {
-        return Err(format!("node {node} can't be its own parent"));
+        return Err(format!("{} can't be its own parent", named(doc, node)));
     }
     if design_tree::subtree(doc, node).contains(&parent) {
-        return Err(format!("node {parent} is inside node {node} in Design; a node can't follow what it holds"));
+        let (parent, node) = (named(doc, parent), named(doc, node));
+        return Err(format!("{parent} is inside {node} in Design; a node can't follow what it holds"));
     }
     // The walk up from the parent stops being an answer once it reaches the node, so the node's own link doesn't
     // matter here.
     let tree = MotionTree::of(doc, composition);
     if tree.chain(parent).any(|ancestor| ancestor == node) {
-        return Err(format!("node {parent} already follows node {node}; parents can't make a loop"));
+        let (parent, node) = (named(doc, parent), named(doc, node));
+        return Err(format!("{parent} already follows {node}; parents can't make a loop"));
     }
     Ok(())
+}
+
+/// A node as a refusal names it: its id and its path in the composition's frame, so an agent knows which one.
+fn named(doc: &crate::Document, node: Id) -> String {
+    match design_tree::find::path_of(doc, node) {
+        Some(path) => format!("node {node} ({path})"),
+        None => format!("node {node}"),
+    }
 }
