@@ -161,7 +161,8 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     if app.reminders_ui.revision != Some(app.doc_revision) {
         rescan(app, switches);
     }
-    fire_due(&mut app.reminders_ui, now.unix_ms, started_ms, &now.date, switches);
+    let today = crate::clock::Today { date: &now.date, format: crate::prefs::get().date_format };
+    fire_due(&mut app.reminders_ui, now.unix_ms, started_ms, today, switches);
     if let Some(next) = app.reminders_ui.schedule.iter().find(|scheduled| scheduled.at_ms > now.unix_ms) {
         let wait = Duration::from_millis(u64::try_from(next.at_ms - now.unix_ms).unwrap_or(0));
         ctx.request_repaint_after(wait.min(MAX_WAKE));
@@ -248,7 +249,13 @@ fn agent_comments_since(journal: &Journal, after: Option<OperationId>) -> Vec<Ag
 /// Shows every reminder whose time came and that wasn't shown yet. Reminders older than [`CATCH_UP_MS`] before the
 /// app started are skipped. With task reminders off they are marked shown without a notice, so turning the switch
 /// back on doesn't bring back old ones.
-fn fire_due(state: &mut RemindersState, now_ms: i64, started_ms: i64, today: &str, switches: NoticeSwitches) {
+fn fire_due(
+    state: &mut RemindersState,
+    now_ms: i64,
+    started_ms: i64,
+    today: crate::clock::Today<'_>,
+    switches: NoticeSwitches,
+) {
     let due: Vec<Scheduled> = state
         .schedule
         .iter()
@@ -692,6 +699,7 @@ mod tests {
     }
 
     fn fire_due_on(state: &mut RemindersState, now_ms: i64, started_ms: i64, today: &str) {
+        let today = crate::clock::Today { date: today, format: fc_core::remote::DateFormat::MonthDayYear };
         fire_due(state, now_ms, started_ms, today, NoticeSwitches::default());
     }
 
@@ -776,7 +784,8 @@ mod tests {
         let mut state = state_for(&ws);
         let at = crate::clock::unix_ms_of_local("2026-11-26T09:00").unwrap();
         let off = NoticeSwitches { task_reminders: false, ..NoticeSwitches::default() };
-        fire_due(&mut state, at, at - MINUTE_MS, "2026-11-26", off);
+        let today = crate::clock::Today { date: "2026-11-26", format: fc_core::remote::DateFormat::MonthDayYear };
+        fire_due(&mut state, at, at - MINUTE_MS, today, off);
         assert!(state.notices.is_empty());
         fire_due_on(&mut state, at + MINUTE_MS, at - MINUTE_MS, "2026-11-26");
         assert!(state.notices.is_empty(), "turning reminders back on doesn't bring back the skipped one");

@@ -276,6 +276,8 @@ pub struct CardPaint<'a> {
     pub fetching: &'a HashSet<(BoardId, Id)>,
     /// Commands from the cards' controls this frame (`Card::interact`), dispatched after every card is painted.
     pub commands: Vec<Command>,
+    /// How cards write dates (Settings › Language and region › Date format), read once per frame.
+    pub date_format: fc_core::remote::DateFormat,
 }
 
 /// One item to paint.

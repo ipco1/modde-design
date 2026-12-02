@@ -95,7 +95,8 @@ pub struct DetailsFrame<'a> {
     pub layout: &'a ListLayout,
     pub geo: &'a Geo,
     pub people: &'a [Person],
-    pub today: &'a str,
+    /// Today and the date format, read once per frame.
+    pub today: crate::clock::Today<'a>,
 }
 
 /// Shows the popup when it is open on this card, right-aligned under the task. Pushes a command per change.
@@ -163,13 +164,18 @@ fn contents(
     change.or_else(|| assignee_rows(ui, task, frame.people))
 }
 
-fn due_date_rows(ui: &mut egui::Ui, open: &mut OpenDetails, task: &Task, today: &str) -> Option<TodoTaskUpdate> {
+fn due_date_rows(
+    ui: &mut egui::Ui,
+    open: &mut OpenDetails,
+    task: &Task,
+    today: crate::clock::Today<'_>,
+) -> Option<TodoTaskUpdate> {
     ui.label(RichText::new("Due date").strong().color(theme::text_primary()));
     let mut change = None;
     ui.horizontal_wrapped(|ui| {
         for (label, days) in QUICK_DATES {
             if ui.button(label).clicked() {
-                change = dates::add_days(today, days).map(|date| set_due(open, task, Some(date)));
+                change = dates::add_days(today.date, days).map(|date| set_due(open, task, Some(date)));
             }
         }
         if task.due_date.is_some() && ui.button("No date").clicked() {
@@ -189,7 +195,7 @@ fn due_date_rows(ui: &mut egui::Ui, open: &mut OpenDetails, task: &Task, today: 
         response
     });
     if field.inner.lost_focus() && open.due_text.trim() != task.due_date.as_deref().unwrap_or("") {
-        match parse_due(&open.due_text, today) {
+        match parse_due(&open.due_text, today.date) {
             Ok(due_date) => change = Some(set_due(open, task, due_date)),
             Err(message) => open.error = Some(message),
         }

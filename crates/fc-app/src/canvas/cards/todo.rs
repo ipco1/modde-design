@@ -228,7 +228,8 @@ fn paint_tasks(
         }
         if row.has_chips {
             let people = &paint.ws.people;
-            let chips = ChipsPaint { painter: paint.painter, fonts: paint.fonts, geo: &row_geo, people, today: &today };
+            let today = crate::clock::Today { date: &today, format: paint.date_format };
+            let chips = ChipsPaint { painter: paint.painter, fonts: paint.fonts, geo: &row_geo, people, today };
             chips::paint(&chips, list, index, row);
         }
     }

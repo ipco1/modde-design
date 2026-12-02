@@ -91,7 +91,7 @@ pub fn interact(ui: &egui::Ui, paint: &mut CardPaint<'_>, view: &CardView<'_>, l
         layout: &layout,
         geo,
         people: &ws.people,
-        today: &today,
+        today: crate::clock::Today { date: &today, format: paint.date_format },
     };
     details::show(ctx, paint, &frame);
 }

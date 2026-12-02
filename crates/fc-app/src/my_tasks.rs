@@ -10,6 +10,7 @@
 use crate::app::FrankApp;
 use crate::calendar;
 use crate::canvas::cards::{due_label, initial, person_fill};
+use crate::clock::Today;
 use crate::canvas::{overdue_fill, overdue_text};
 use crate::icons::{self, Icon};
 use crate::shortcuts::{Binding, Keys, Scope, command_shift};
@@ -337,6 +338,7 @@ fn filter_row(ui: &mut Ui, state: &MyTasksState, actions: &mut Vec<Action>) {
 
 fn list_view(ui: &mut Ui, app: &FrankApp, list: &TaskList, today: &str, actions: &mut Vec<Action>) {
     let state = &app.my_tasks_ui;
+    let today = crate::clock::Today { date: today, format: crate::prefs::get().date_format };
     if list.tasks.is_empty() {
         empty_state(ui, state, actions);
         return;
@@ -402,7 +404,7 @@ fn group_header(ui: &mut Ui, label: &str, count: usize, width: f32) {
 }
 
 /// One task: checkbox, title, where it lives, and its state, due date and assignee chips.
-fn task_row(ui: &mut Ui, people: &[Person], task: &ListedTask, today: &str, width: f32, actions: &mut Vec<Action>) {
+fn task_row(ui: &mut Ui, people: &[Person], task: &ListedTask, today: Today<'_>, width: f32, actions: &mut Vec<Action>) {
     let (rect, response) = ui.allocate_exact_size(vec2(width, TASK_ROW_HEIGHT), Sense::click());
     // The list scrolls: rows out of view are laid out but not painted.
     if !ui.is_rect_visible(rect) {
@@ -449,7 +451,7 @@ fn task_row(ui: &mut Ui, people: &[Person], task: &ListedTask, today: &str, widt
         actions.push(Action::Open(entry.task));
     }
     let response = response.tooltip("Open on its board. Right-click for its due date.");
-    response.context_menu(|ui| due_menu(ui, task, today, actions));
+    response.context_menu(|ui| due_menu(ui, task, today.date, actions));
 }
 
 fn paint_checkbox(painter: &egui::Painter, rect: Rect, is_done: bool, is_hovered: bool) {
@@ -465,7 +467,7 @@ fn paint_checkbox(painter: &egui::Painter, rect: Rect, is_done: bool, is_hovered
 
 /// Paints the chips right-aligned in the row: assignees, then the due date, then the state. Returns where the
 /// leftmost chip starts, so the text stops before it.
-fn paint_chips(ui: &Ui, people: &[Person], task: &ListedTask, today: &str, rect: Rect) -> f32 {
+fn paint_chips(ui: &Ui, people: &[Person], task: &ListedTask, today: Today<'_>, rect: Rect) -> f32 {
     let entry = &task.entry;
     let painter = ui.painter();
     let center_y = rect.center().y;

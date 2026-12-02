@@ -106,6 +106,33 @@ pub fn date_label(date: &str, format: DateFormat) -> String {
     }
 }
 
+/// A date within `today`'s year without its year ("30 Nov", "Nov 30", "30/11", "11/30"), as cards and lists
+/// write near dates; any other date as [`date_label`] writes it.
+// ponytail: ISO dates keep their year this year too ("2026-11-30"): "11-30" reads as neither format. My call.
+pub fn short_date_label(date: &str, today: &str, format: DateFormat) -> String {
+    let (Some(parts), Some(now)) = (DateParts::of(date), DateParts::of(today)) else { return date_label(date, format) };
+    if parts.year != now.year {
+        return date_label(date, format);
+    }
+    let DateParts { month, day, .. } = parts;
+    let month_name = parts.month_name();
+    match format {
+        DateFormat::DayMonthYear => format!("{day} {month_name}"),
+        DateFormat::MonthDayYear => format!("{month_name} {day}"),
+        DateFormat::DayMonthYearNumeric => format!("{day:02}/{month:02}"),
+        DateFormat::MonthDayYearNumeric => format!("{month:02}/{day:02}"),
+        DateFormat::Iso => date.to_owned(),
+    }
+}
+
+/// Today and the user's date format, read once per frame and handed to every label that writes a date in it.
+#[derive(Clone, Copy, Debug)]
+pub struct Today<'a> {
+    /// `YYYY-MM-DD`, the user's day.
+    pub date: &'a str,
+    pub format: DateFormat,
+}
+
 /// A checked `YYYY-MM-DD`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DateParts {
@@ -186,6 +213,23 @@ fn city_of_zone(zone: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_date_this_year_drops_its_year_in_every_format_but_iso() {
+        let today = "2026-06-01";
+        let cases = [
+            (DateFormat::DayMonthYear, "30 Nov", "5 Jan 2027"),
+            (DateFormat::MonthDayYear, "Nov 30", "Jan 5, 2027"),
+            (DateFormat::DayMonthYearNumeric, "30/11", "05/01/2027"),
+            (DateFormat::MonthDayYearNumeric, "11/30", "01/05/2027"),
+            (DateFormat::Iso, "2026-11-30", "2027-01-05"),
+        ];
+        for (format, this_year, next_year) in cases {
+            assert_eq!(short_date_label("2026-11-30", today, format), this_year, "{format:?}");
+            assert_eq!(short_date_label("2027-01-05", today, format), next_year, "{format:?}");
+        }
+        assert_eq!(short_date_label("soon", today, DateFormat::DayMonthYear), "soon", "not a date: as it is");
+    }
 
     #[test]
     fn every_date_format_writes_the_same_day() {
