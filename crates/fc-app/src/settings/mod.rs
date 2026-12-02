@@ -1,7 +1,7 @@
 //! The Settings window (pen `50 · Settings`, `x4w1M`; doc `docs/design/settings-account-collab.md` part 1).
 //!
-//! A modal over a dimmed board (S-01), opened with `Ctrl+,`, the app menu's "Settings…" or the canvas menu's
-//! "Preferences…". A 48 px header with the title and Close; under it the list of sections on the left, grouped
+//! A modal over a dimmed board (S-01), opened with `Ctrl+,` or the app menu's "Settings…" (also under
+//! Preferences ›). A 48 px header with the title and Close; under it the list of sections on the left, grouped
 //! Account · App · Connections · Help, and the open section scrolling on the right. Every change applies at once:
 //! there is no Save button.
 //!
@@ -24,6 +24,8 @@ pub(crate) mod rows;
 #[cfg(test)]
 mod shell_tests;
 mod storage;
+#[cfg(test)]
+mod app_tests;
 #[cfg(test)]
 pub(crate) mod tests;
 pub(crate) mod updates;
@@ -180,7 +182,7 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
             ui.set_width(WINDOW_WIDTH);
             ui.set_height(WINDOW_HEIGHT);
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-            is_closing = header(ui);
+            let header_rect = header(ui);
             rows::divider(ui);
             ui.horizontal_top(|ui| {
                 let body_height = WINDOW_HEIGHT - HEADER_HEIGHT - 1.0;
@@ -188,23 +190,31 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
                 vertical_separator(ui, body_height);
                 content(app, ui, body_height);
             });
+            // Last, so nothing in the window can sit over it in egui's hit test.
+            is_closing = close_button(ui, header_rect);
         });
     if modal.should_close() || is_closing {
         app.settings.is_open = false;
     }
 }
 
-/// The title and the Close button. Returns whether Close was clicked.
-fn header(ui: &mut Ui) -> bool {
+/// The header with its title. Returns its rect, for the Close button drawn after the rest of the window.
+fn header(ui: &mut Ui) -> Rect {
     let (rect, _) = ui.allocate_exact_size(vec2(WINDOW_WIDTH, HEADER_HEIGHT), Sense::hover());
     let title_pos = pos2(rect.left() + HEADER_PADDING_LEFT, rect.center().y);
     let font = theme::semibold(theme::UI_MD);
     ui.painter().text(title_pos, egui::Align2::LEFT_CENTER, "Settings", font, theme::text_primary());
+    rect
+}
+
+/// The header's Close button (32 × 32, 8 px from the right edge). Returns whether it was clicked.
+fn close_button(ui: &mut Ui, header: Rect) -> bool {
     let close_rect = Rect::from_center_size(
-        pos2(rect.right() - HEADER_PADDING_RIGHT - CLOSE_BUTTON_SIZE / 2.0, rect.center().y),
+        pos2(header.right() - HEADER_PADDING_RIGHT - CLOSE_BUTTON_SIZE / 2.0, header.center().y),
         egui::Vec2::splat(CLOSE_BUTTON_SIZE),
     );
-    let mut close_ui = ui.new_child(egui::UiBuilder::new().max_rect(close_rect));
+    let builder = egui::UiBuilder::new().id_salt("fc-settings-close").max_rect(close_rect);
+    let mut close_ui = ui.new_child(builder);
     widgets::icon_button(&mut close_ui, Icon::X, IconButtonSize::Large, false, "Close (Esc)").clicked()
 }
 

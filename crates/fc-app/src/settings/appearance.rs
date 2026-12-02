@@ -78,7 +78,9 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
 
     rows::section_title(ui, "Interface");
     let mut scale = prefs.interface_scale;
-    let description = "Size of panels, menus and text. The board keeps its own zoom.";
+    // ponytail: the pen says "The board keeps its own zoom", but egui scales the whole window, the board too;
+    // keeping the board's size needs the canvas to divide its zoom by the scale (owner's call, see the review).
+    let description = "Size of panels, menus, text and the board.";
     rows::row(ui, "Interface scale", description, |ui| {
         if widgets::segmented(ui, &mut scale, &SCALES).changed() {
             set.interface_scale = Some(scale);
@@ -142,11 +144,12 @@ fn paint_preview(painter: &Painter, preview: Rect, choice: ThemeChoice) {
         ThemeChoice::Light => paint_mini_ui(painter, preview, CornerRadius::same(radius), &theme::LIGHT),
         ThemeChoice::Dark => paint_mini_ui(painter, preview, CornerRadius::same(radius), &theme::DARK),
         ThemeChoice::System => {
-            let (left, right) = preview.split_left_right_at_fraction(0.5);
-            let left_corners = CornerRadius { nw: radius, sw: radius, ..CornerRadius::ZERO };
-            let right_corners = CornerRadius { ne: radius, se: radius, ..CornerRadius::ZERO };
-            paint_mini_ui(painter, left, left_corners, &theme::LIGHT);
-            paint_mini_ui(painter, right, right_corners, &theme::DARK);
+            // One miniature, light on the left and dark on the right of the seam, as the pen draws it.
+            let corners = CornerRadius::same(radius);
+            paint_mini_ui(painter, preview, corners, &theme::LIGHT);
+            let (_, right) = preview.split_left_right_at_fraction(0.5);
+            let right_painter = painter.with_clip_rect(right.intersect(painter.clip_rect()));
+            paint_mini_ui(&right_painter, preview, corners, &theme::DARK);
         }
     }
 }

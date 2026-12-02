@@ -169,6 +169,9 @@ pub struct CanvasState {
     pub draw: draw_mode::DrawState,
     /// The line being drawn from a card's side handle or edited by its handles (DR5.16).
     connector: connectors::ConnectorState,
+    /// The press in progress started over something on top of the board (a menu, a window, the dimmed backdrop of
+    /// a modal), so its click or drag is not the board's (`pointer::note_press`).
+    is_press_elsewhere: bool,
 }
 
 impl Default for CanvasState {
@@ -192,6 +195,7 @@ impl Default for CanvasState {
             view: view::ViewState::default(),
             draw: draw_mode::DrawState::default(),
             connector: connectors::ConnectorState::default(),
+            is_press_elsewhere: false,
         }
     }
 }
@@ -238,7 +242,8 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     let (response, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
     let rect = response.rect;
     app.canvas.rect = rect;
-    app.canvas.was_board_clicked = response.clicked();
+    let is_press_elsewhere = pointer::note_press(app, ui.ctx(), rect);
+    app.canvas.was_board_clicked = response.clicked() && !is_press_elsewhere;
     let is_tool_dragging = !matches!(app.canvas.drag, Drag::None);
     view::begin_frame(app, ui, is_tool_dragging);
     if app.canvas.fit_requested || app.canvas.startup_frames > 0 {
@@ -256,7 +261,11 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     camera::navigate(app, ui, &response, rect);
     // Space+drag pans instead of using the tool (`camera::navigate`). A board locked for editing only pans (DR13.4).
     let is_locked = crate::present::is_locked(app);
-    if !app.canvas.view.is_space_panning && !is_locked {
+    if is_press_elsewhere {
+        // A click on a menu row or in a window must not also select or create on the board under it; a card or a
+        // tool dragged in from the tray or the toolbar still lands.
+        pointer::handle_drops(app, ui, &response, rect);
+    } else if !app.canvas.view.is_space_panning && !is_locked {
         pointer::handle(app, ui, &response, rect);
     } else if is_locked && response.dragged_by(egui::PointerButton::Primary) {
         app.canvas.cam.offset += response.drag_delta();

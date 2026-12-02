@@ -15,23 +15,30 @@ const NAV_ICON_SIZE: f32 = 16.0;
 const NAV_PADDING: f32 = 8.0;
 /// Left inset of the list inside its 216 px column.
 const NAV_INSET: f32 = 16.0;
+/// `Settings/SectionHeader/group`: 12 px above, an 11 px label (14 px line), 4 px below.
+const GROUP_HEADER_HEIGHT: f32 = 30.0;
+const GROUP_HEADER_PADDING_BOTTOM: f32 = 4.0;
 /// `Settings/Row` body: 12 px above and below, 24 px between the text and the control.
 const ROW_PADDING_Y: f32 = 12.0;
+/// Between a row's label and its description.
+const DESCRIPTION_GAP: f32 = 2.0;
+/// The pen's line boxes: 12 px × 1.35 for a row's label, 11 px × 1.3 for its description.
+const TITLE_LINE_HEIGHT: f32 = 16.0;
+const DESCRIPTION_LINE_HEIGHT: f32 = 14.0;
 const ROW_GAP: f32 = 24.0;
 /// Room the control column gets on the right of a row.
 const CONTROL_WIDTH: f32 = 240.0;
 
-/// A group title in the list ("App", "Connections").
+/// A group title in the list ("App", "Connections"): `Settings/SectionHeader/group`, 30 tall with 12 px above and
+/// 4 px below its 11 px label.
 pub fn group_header(ui: &mut Ui, title: &str) {
-    ui.add_space(12.0);
-    ui.horizontal(|ui| {
-        ui.add_space(NAV_INSET + NAV_PADDING);
-        ui.label(RichText::new(title).font(theme::medium(11.0)).color(theme::text_secondary()));
-    });
-    ui.add_space(4.0);
+    let (rect, _) = ui.allocate_exact_size(vec2(NAV_INSET + NAV_ITEM_WIDTH, GROUP_HEADER_HEIGHT), Sense::hover());
+    let text_pos = egui::pos2(rect.left() + NAV_INSET + NAV_PADDING, rect.bottom() - GROUP_HEADER_PADDING_BOTTOM);
+    let font = theme::medium(theme::UI_XS);
+    ui.painter().text(text_pos, egui::Align2::LEFT_BOTTOM, title, font, theme::text_secondary());
 }
 
-/// One section in the list: default, hover, selected.
+/// One section in the list: default, hover, selected (12 px Medium, SemiBold when selected).
 pub fn nav_item(ui: &mut Ui, icon: Icon, label: &str, is_selected: bool) -> Response {
     let (row, _) = ui.allocate_exact_size(vec2(NAV_INSET + NAV_ITEM_WIDTH, NAV_ITEM_HEIGHT), Sense::hover());
     let rect = Rect::from_min_size(row.min + vec2(NAV_INSET, 0.0), vec2(NAV_ITEM_WIDTH, NAV_ITEM_HEIGHT));
@@ -48,7 +55,7 @@ pub fn nav_item(ui: &mut Ui, icon: Icon, label: &str, is_selected: bool) -> Resp
             egui::Vec2::splat(NAV_ICON_SIZE),
         );
         icons::paint(painter, icon_rect, icon, theme::palette().icon_default);
-        let font = if is_selected { theme::semibold(13.0) } else { theme::medium(13.0) };
+        let font = if is_selected { theme::semibold(theme::UI_SM) } else { theme::medium(theme::UI_SM) };
         let text_pos = egui::pos2(icon_rect.right() + 8.0, rect.center().y);
         painter.text(text_pos, egui::Align2::LEFT_CENTER, label, font, theme::text_primary());
     }
@@ -62,31 +69,50 @@ pub fn section_title(ui: &mut Ui, title: &str) {
     ui.add_space(4.0);
 }
 
-/// `Settings/Row`: `label`, an optional `description` under it, and `control` on the right. Returns what the
-/// control returns.
+/// `Settings/Row`: `label` (12 px Medium), an optional `description` under it (11 px, 2 px below), and `control`
+/// on the right, centred on the text; 12 px above and below, then the divider. Returns what the control returns.
+///
+/// The row is as tall as the taller of its text and its control. The control's height is only known once it is
+/// drawn, so the row keeps the last one it measured and asks egui to draw the frame again when it changes.
 pub fn row<R>(ui: &mut Ui, label: &str, description: &str, control: impl FnOnce(&mut Ui) -> R) -> R {
     let width = ui.available_width();
-    let mut result = None;
-    ui.add_space(ROW_PADDING_Y);
-    ui.horizontal(|ui| {
-        ui.set_width(width);
-        let text_width = (width - CONTROL_WIDTH - ROW_GAP).max(0.0);
-        ui.allocate_ui_with_layout(vec2(text_width, 0.0), Layout::top_down(Align::Min), |ui| {
-            ui.set_width(text_width);
-            ui.spacing_mut().item_spacing.y = 2.0;
-            ui.label(RichText::new(label).font(theme::medium(13.0)).color(theme::text_primary()));
-            if !description.is_empty() {
-                ui.label(RichText::new(description).font(theme::regular(theme::UI_XS)).color(theme::text_secondary()));
-            }
-        });
-        ui.add_space(ROW_GAP);
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            result = Some(control(ui));
-        });
-    });
-    ui.add_space(ROW_PADDING_Y);
+    let text_width = (width - CONTROL_WIDTH - ROW_GAP).max(0.0);
+    let title = ui.painter().layout(label.to_owned(), theme::medium(theme::UI_SM), theme::text_primary(), text_width);
+    let description = if description.is_empty() {
+        None
+    } else {
+        let font = theme::regular(theme::UI_XS);
+        Some(ui.painter().layout(description.to_owned(), font, theme::text_secondary(), text_width))
+    };
+    let title_height = title.size().y.max(TITLE_LINE_HEIGHT);
+    let description_height =
+        description.as_ref().map_or(0.0, |galley| DESCRIPTION_GAP + galley.size().y.max(DESCRIPTION_LINE_HEIGHT));
+    let text_height = title_height + description_height;
+    let memory_id = Id::unique(("fc-settings-row-control", label));
+    let last_control_height = ui.data(|data| data.get_temp::<f32>(memory_id)).unwrap_or(0.0);
+    let body_height = text_height.max(last_control_height);
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 2.0 * ROW_PADDING_Y + body_height), Sense::hover());
+    let body = Rect::from_min_size(rect.min + vec2(0.0, ROW_PADDING_Y), vec2(width, body_height));
+    // Each text sits in the middle of its line box (the pen's line heights), as the pen centres glyphs.
+    let text_top = body.center().y - text_height / 2.0;
+    let title_top = text_top + (title_height - title.size().y) / 2.0;
+    ui.painter().galley(egui::pos2(body.left(), title_top), title, theme::text_primary());
+    if let Some(galley) = description {
+        let line_height = galley.size().y.max(DESCRIPTION_LINE_HEIGHT);
+        let description_top = text_top + title_height + DESCRIPTION_GAP + (line_height - galley.size().y) / 2.0;
+        ui.painter().galley(egui::pos2(body.left(), description_top), galley, theme::text_secondary());
+    }
+    let control_rect = Rect::from_min_max(egui::pos2(body.right() - CONTROL_WIDTH, body.top()), body.max);
+    let builder = egui::UiBuilder::new().max_rect(control_rect).layout(Layout::right_to_left(Align::Center));
+    let mut control_ui = ui.new_child(builder);
+    let result = control(&mut control_ui);
+    let control_height = control_ui.min_rect().height();
+    if (control_height - last_control_height).abs() > 0.5 {
+        ui.data_mut(|data| data.insert_temp(memory_id, control_height));
+        ui.ctx().request_discard("a Settings row measured its control");
+    }
     divider(ui);
-    result.expect("the control closure always runs")
+    result
 }
 
 /// The hairline under a row (`border/subtle`).
@@ -180,4 +206,41 @@ pub fn confirm(ctx: &egui::Context, id_salt: &str, question: &Confirm<'_>) -> Op
         answer = Some(ConfirmAnswer::Cancelled);
     }
     answer
+}
+
+
+#[cfg(test)]
+mod tests {
+    use eframe::egui;
+
+    /// The heights of a row with a description and of one without, after a frame to measure the control.
+    fn measured_rows() -> (f32, f32) {
+        let ctx = egui::Context::default();
+        crate::theme::apply(&ctx);
+        let mut heights = (0.0, 0.0);
+        for _ in 0..2 {
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 800.0));
+            let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+            let mut output = ctx.run_ui(input, |ui| {
+                ui.set_width(599.0);
+                ui.spacing_mut().item_spacing = egui::vec2(8.0, 0.0);
+                let top = ui.cursor().top();
+                super::row(ui, "Open on start", "What you see when the app opens.", |ui| ui.label("x"));
+                let middle = ui.cursor().top();
+                super::row(ui, "Check for updates automatically", "", |ui| ui.label("x"));
+                heights = (middle - top, ui.cursor().top() - middle);
+            });
+            output.textures_delta.clear(); // no renderer in tests
+        }
+        heights
+    }
+
+    #[test]
+    fn a_row_is_as_tall_as_the_pen_draws_it() {
+        let (with_description, without) = measured_rows();
+        // 12 + 16 (label) + 2 + 14 (description) + 12 + 1 (divider).
+        assert_eq!(with_description, 57.0);
+        // 12 + 16 + 12 + 1.
+        assert_eq!(without, 41.0);
+    }
 }

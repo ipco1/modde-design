@@ -20,7 +20,7 @@ const TOP_SPACE: f32 = 180.0;
 const BUTTONS_WIDTH: f32 = 213.0;
 /// Why the buttons are disabled.
 // ponytail: accounts need the sync server (DR10); enable the buttons when it exists.
-const NO_SERVER_YET: &str = "Accounts need a Modde Design server, which isn't available yet.";
+const NO_SERVER_YET: &str = "Accounts need a Modde Design server, which isn’t available yet.";
 
 pub fn show(_app: &mut FrankApp, ui: &mut Ui) {
     ui.with_layout(Layout::top_down(Align::Center), |ui| {
@@ -42,11 +42,13 @@ pub fn show(_app: &mut FrankApp, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.add_space((ui.available_width() - BUTTONS_WIDTH).max(0.0) / 2.0);
             ui.add_enabled_ui(false, |ui| {
-                widgets::button(ui, ButtonKind::Secondary, ButtonSize::Medium, None, "Create an account")
-                    .on_disabled_hover_text(NO_SERVER_YET);
-                widgets::button(ui, ButtonKind::Primary, ButtonSize::Medium, None, "Sign in")
-                    .on_disabled_hover_text(NO_SERVER_YET);
+                widgets::button(ui, ButtonKind::Secondary, ButtonSize::Medium, None, "Create an account");
+                widgets::button(ui, ButtonKind::Primary, ButtonSize::Medium, None, "Sign in");
             });
         });
+        // Said under the buttons, not in a tooltip, so keyboard and touch users read it too.
+        ui.add_space(GAP);
+        let note = RichText::new(NO_SERVER_YET).font(theme::regular(theme::UI_XS)).color(theme::text_secondary());
+        ui.label(note);
     });
 }

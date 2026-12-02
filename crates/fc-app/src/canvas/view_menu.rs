@@ -1,10 +1,11 @@
-//! The background part of the canvas context menu (DR3.6): select all, an upload placeholder at the clicked
-//! point, the board's background colour, and the view toggles (grid, snap, minimap, double-click-to-note).
+//! The background part of the canvas context menu (DR3.6): select all, View › (grid, snap, minimap,
+//! double-click-to-note), the board's background colour, Present ›, and the upload placeholder that Add › makes.
 //!
 //! Shown when the right-click was on empty canvas. Board changes go through `BoardUpdate` (MCP `board_update`),
 //! the selection through the same path as `selection_set`, and the view toggles are MCP `view_set` fields.
 
 use super::emit;
+use super::menu::submenu;
 use super::hit::hit_at;
 use crate::app::FrankApp;
 use crate::color_picker;
@@ -18,23 +19,24 @@ use fc_core::color::palette::PaletteColor;
 use fc_core::kinds::file::Attachment;
 use fc_core::{Command, ItemKind, V2, command};
 
-/// The menu section, after the entries that add things.
+/// The menu section, after Paste and Add › (pen rules, `docs/design/menus-and-bars.md`, Draft · empty canvas):
+/// Select all, View ›, Board background ›, Present ›, then the board's own entries and export. Preferences live in
+/// the app menu.
 pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     let point = app.canvas.menu_world;
     if hit_at(app, point).is_some() {
         return;
     }
-    menu_separator(ui);
     if row(ui, Some(Icon::SelectionAll), "Select all", "Ctrl+A").clicked() {
         select_all(app);
         ui.close();
     }
-    if row(ui, Some(Icon::FileDashed), "Add upload placeholder", "").clicked() {
-        add_upload_placeholder(app, point);
-        ui.close();
-    }
+    menu_separator(ui);
+    submenu(ui, "View", true, |ui| view_rows(app, ui));
+    submenu(ui, "Board background", true, |ui| background_menu(app, ui));
+    submenu(ui, "Present", true, |ui| crate::present::menu_rows(app, ui));
+    menu_separator(ui);
     crate::boards::space_card::link_menu(app, ui, point);
-    ui.menu_button("Background", |ui| background_menu(app, ui));
     if row(ui, Some(Icon::GearSix), "Board settings…", "").clicked() {
         ui.close();
         crate::boards::open_settings(app, app.current);
@@ -43,11 +45,12 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
         ui.close();
         crate::templates::open_library(app);
     }
-    if row(ui, Some(Icon::GearSix), "Preferences…", "").clicked() {
-        ui.close();
-        crate::settings::open(app);
-    }
     menu_separator(ui);
+    crate::board_export::menu_entries(app, ui);
+}
+
+/// View ›: the board's grid and snap, the minimap, double-click adds a note.
+fn view_rows(app: &mut FrankApp, ui: &mut egui::Ui) {
     board_toggles(app, ui);
     let prefs = &mut app.canvas.view.prefs;
     if toggle_row(ui, prefs.is_minimap_shown, "Show minimap").clicked() {
@@ -56,7 +59,6 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     if toggle_row(ui, prefs.double_click_creates_note, "Double-click adds a note").clicked() {
         prefs.double_click_creates_note = !prefs.double_click_creates_note;
     }
-    crate::present::menu_section(app, ui);
 }
 
 /// A plain menu row (`MenuItem/default`).
@@ -66,12 +68,16 @@ fn row(ui: &mut egui::Ui, icon: Option<Icon>, label: &str, shortcut: &str) -> eg
 
 /// A row that shows a check mark while `is_on` (`MenuItem/checked`). The menu stays open, so the mark is seen.
 fn toggle_row(ui: &mut egui::Ui, is_on: bool, label: &str) -> egui::Response {
-    let kind = if is_on { MenuRowKind::Checked } else { MenuRowKind::Default };
+    let kind = if is_on { MenuRowKind::Checked } else { MenuRowKind::Unchecked };
     widgets::menu_row(ui, kind, None, label, "")
 }
 
 /// A hairline between groups of rows, 4 px above and below.
 fn menu_separator(ui: &mut egui::Ui) {
+    if widgets::overlay::is_dark_menu(ui) {
+        widgets::menu_separator(ui);
+        return;
+    }
     ui.add_space(4.0);
     widgets::separator(ui);
     ui.add_space(4.0);
@@ -84,7 +90,7 @@ pub fn select_all(app: &mut FrankApp) {
 }
 
 /// An empty file card at `point` that a file can be dropped or picked into later (DR3.6, DR5.7.3).
-fn add_upload_placeholder(app: &mut FrankApp, point: V2) {
+pub(super) fn add_upload_placeholder(app: &mut FrankApp, point: V2) {
     let create = command::ItemCreate {
         board: app.current,
         kind: ItemKind::File(Attachment::default()),

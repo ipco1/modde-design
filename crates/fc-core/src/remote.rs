@@ -238,6 +238,8 @@ pub enum StartPlace {
     LastBoard,
     /// Home, the projects dashboard.
     Home,
+    /// A new, empty board in the project opened last (Home when there is no project yet).
+    NewBoard,
 }
 
 /// Whether the interface animates.

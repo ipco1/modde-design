@@ -29,6 +29,8 @@ use std::ops::ControlFlow;
 pub const MENU_WIDTH: f32 = 240.0;
 /// Inner padding of `widgets::menu_frame`, left plus right.
 const MENU_FRAME_PADDING: f32 = 8.0;
+/// Inner padding of a dark menu (`widgets::overlay::menu_frame`), left plus right.
+const DARK_MENU_FRAME_PADDING: f32 = 16.0;
 /// Space above and below a divider line, so groups read apart (4 px grid).
 const DIVIDER_MARGIN: f32 = 4.0;
 /// Height of the "Move to board" list before it scrolls (points).
@@ -116,7 +118,8 @@ const ADD_SECTIONS: &[&[AddEntry]] = &[
 ];
 
 pub fn show(app: &mut FrankApp, response: &egui::Response) {
-    egui::Popup::context_menu(response).frame(widgets::menu_frame()).width(MENU_WIDTH).show(|ui| {
+    let menu = egui::Popup::context_menu(response).frame(widgets::overlay::menu_frame());
+    menu.style(widgets::overlay::menu_style()).width(MENU_WIDTH).show(|ui| {
         setup(ui);
         // A board locked for editing has a menu that changes nothing (DR13.4).
         if crate::present::is_locked(app) {
@@ -132,22 +135,42 @@ pub fn show(app: &mut FrankApp, response: &egui::Response) {
             divider(ui);
         }
         let point = app.canvas.menu_world;
-        for (index, section) in ADD_SECTIONS.iter().enumerate() {
+        add_entries(app, ui, point);
+        super::view_menu::show(app, ui);
+    });
+}
+
+/// Paste, Paste special › and Add › with every entry that creates something at `point` (pen rules: at most ~12
+/// top-level rows, the rest in submenus named after what they hold).
+fn add_entries(app: &mut FrankApp, ui: &mut egui::Ui, point: V2) {
+    let [paste_section, create_sections @ ..] = ADD_SECTIONS else { return };
+    add_buttons(app, ui, paste_section.iter(), point);
+    if clipboard::has_copy(app) {
+        submenu(ui, "Paste special", true, |ui| {
+            if entry(ui, "Paste synced copy", "") {
+                ui.close();
+                clipboard::paste_synced_copy(app, point);
+            }
+        });
+    }
+    divider(ui);
+    submenu(ui, "Add", true, |ui| {
+        for (index, section) in create_sections.iter().enumerate() {
             if index > 0 {
                 divider(ui);
             }
             add_buttons(app, ui, section.iter(), point);
-            if index == 0 && clipboard::has_copy(app) && entry(ui, "Paste synced copy", "") {
-                ui.close();
-                clipboard::paste_synced_copy(app, point);
-            }
         }
         let mut kind_entries = cards::ADD_ENTRIES.iter().flat_map(|entries| entries.iter()).peekable();
         if kind_entries.peek().is_some() {
             divider(ui);
             add_buttons(app, ui, kind_entries, point);
         }
-        super::view_menu::show(app, ui);
+        divider(ui);
+        if entry(ui, "Upload placeholder", "") {
+            ui.close();
+            super::view_menu::add_upload_placeholder(app, point);
+        }
     });
 }
 
@@ -157,7 +180,8 @@ pub fn show(app: &mut FrankApp, response: &egui::Response) {
 
 /// Sizes a menu's `Ui` like the kit: rows fill `MENU_WIDTH` and touch each other.
 pub fn setup(ui: &mut egui::Ui) {
-    ui.set_width(MENU_WIDTH - MENU_FRAME_PADDING);
+    let padding = if widgets::overlay::is_dark_menu(ui) { DARK_MENU_FRAME_PADDING } else { MENU_FRAME_PADDING };
+    ui.set_width(MENU_WIDTH - padding);
     ui.spacing_mut().item_spacing.y = 0.0;
 }
 
@@ -185,7 +209,7 @@ pub fn danger_entry(ui: &mut egui::Ui, is_enabled: bool, label: &str, shortcut: 
 
 /// An on/off entry: a check mark in the icon slot while `is_on`. Returns true when clicked.
 pub fn toggle_entry(ui: &mut egui::Ui, is_on: bool, label: &str) -> bool {
-    let kind = if is_on { MenuRowKind::Checked } else { MenuRowKind::Default };
+    let kind = if is_on { MenuRowKind::Checked } else { MenuRowKind::Unchecked };
     widgets::menu_row(ui, kind, None, label, "").clicked()
 }
 
@@ -207,6 +231,10 @@ pub fn submenu<R>(
 
 /// The line between two groups of entries.
 pub fn divider(ui: &mut egui::Ui) {
+    if widgets::overlay::is_dark_menu(ui) {
+        widgets::menu_separator(ui);
+        return;
+    }
     ui.add_space(DIVIDER_MARGIN);
     widgets::separator(ui);
     ui.add_space(DIVIDER_MARGIN);
@@ -216,7 +244,8 @@ pub fn divider(ui: &mut egui::Ui) {
 pub fn note(ui: &mut egui::Ui, text: &str) {
     ui.horizontal(|ui| {
         ui.add_space(NOTE_INSET);
-        let text = egui::RichText::new(text).font(theme::regular(theme::UI_XS)).color(theme::text_secondary());
+        let color = widgets::overlay::secondary_text(ui);
+        let text = egui::RichText::new(text).font(theme::regular(theme::UI_XS)).color(color);
         ui.label(text);
     });
 }

@@ -19,6 +19,7 @@
 mod choices;
 mod fields;
 mod hints;
+pub mod overlay;
 mod surfaces;
 
 pub use choices::*;
@@ -692,12 +693,16 @@ pub fn drag_value(ui: &mut Ui, drag: egui::DragValue<'_>, width: f32) -> Respons
     ui.scope(|ui| {
         let palette = theme::palette();
         let outline = fields::field_outline(ui).unwrap_or(Stroke::NONE);
+        // Inside a dark menu the field is the overlay's own grey, so its light text reads.
+        let is_dark_menu = overlay::is_dark_menu(ui);
+        let fill = if is_dark_menu { theme::overlay_field() } else { palette.bg_input };
+        let hovered = if is_dark_menu { theme::overlay_field() } else { fields::hovered_input(palette) };
         let widgets = &mut ui.visuals_mut().widgets;
-        widgets.inactive.weak_bg_fill = palette.bg_input;
+        widgets.inactive.weak_bg_fill = fill;
         widgets.inactive.bg_stroke = outline;
-        widgets.hovered.weak_bg_fill = fields::hovered_input(palette);
+        widgets.hovered.weak_bg_fill = hovered;
         widgets.hovered.bg_stroke = outline;
-        widgets.active.weak_bg_fill = palette.bg_input;
+        widgets.active.weak_bg_fill = fill;
         widgets.active.bg_stroke = Stroke::new(1.0, palette.accent);
         ui.add_sized([width, theme::FIELD_HEIGHT], drag)
     })
@@ -723,6 +728,8 @@ pub enum MenuRowKind {
     Default,
     /// Shows a check mark in the icon slot.
     Checked,
+    /// A checkable row that is off: no mark, but a dark menu keeps the check column for it.
+    Unchecked,
     /// Shows a caret on the right; the caller opens the submenu.
     Submenu,
     /// Red label: destructive actions.
@@ -730,7 +737,11 @@ pub enum MenuRowKind {
 }
 
 /// One menu row: optional icon, label, and a shortcut hint on the right (`MenuItem`). 28 tall, full width.
+/// Inside a dark menu (`overlay::menu_style`) the row is the pen's dark `MenuItem` instead, without the icon.
 pub fn menu_row(ui: &mut Ui, kind: MenuRowKind, icon: Option<Icon>, label: &str, shortcut: &str) -> Response {
+    if overlay::is_dark_menu(ui) {
+        return overlay::menu_row(ui, &overlay::Row { kind, label, shortcut });
+    }
     let width = ui.available_width().max(160.0);
     let (rect, response) = ui.allocate_exact_size(vec2(width, MENU_ROW_HEIGHT), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
@@ -745,12 +756,16 @@ pub fn menu_row(ui: &mut Ui, kind: MenuRowKind, icon: Option<Icon>, label: &str,
     let text_color = match (ui.is_enabled(), kind) {
         (false, _) => palette.text_tertiary,
         (true, MenuRowKind::Danger) => palette.danger,
-        (true, MenuRowKind::Default | MenuRowKind::Checked | MenuRowKind::Submenu) => palette.text_primary,
+        (true, MenuRowKind::Default | MenuRowKind::Checked | MenuRowKind::Unchecked | MenuRowKind::Submenu) => {
+            palette.text_primary
+        }
     };
     let icon_color = match (ui.is_enabled(), kind) {
         (false, _) => palette.icon_disabled,
         (true, MenuRowKind::Danger) => palette.danger,
-        (true, MenuRowKind::Default | MenuRowKind::Checked | MenuRowKind::Submenu) => palette.icon_default,
+        (true, MenuRowKind::Default | MenuRowKind::Checked | MenuRowKind::Unchecked | MenuRowKind::Submenu) => {
+            palette.icon_default
+        }
     };
     // On the hover overlay of a dark menu the secondary grey drops under 4.5:1, so a hovered row's shortcut is primary.
     let shortcut_color = match (ui.is_enabled(), response.hovered()) {
@@ -778,6 +793,10 @@ pub fn menu_row(ui: &mut Ui, kind: MenuRowKind, icon: Option<Icon>, label: &str,
 
 /// Small caps-less group title inside a menu (`MenuHeader`).
 pub fn menu_header(ui: &mut Ui, title: &str) {
+    if overlay::is_dark_menu(ui) {
+        overlay::menu_header(ui, title);
+        return;
+    }
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(vec2(width, 24.0), Sense::hover());
     let pos = pos2(rect.left() + 8.0, rect.center().y);
@@ -786,6 +805,10 @@ pub fn menu_header(ui: &mut Ui, title: &str) {
 
 /// Hairline between groups of menu rows (`MenuSeparator`), with 4 px above and below.
 pub fn menu_separator(ui: &mut Ui) {
+    if overlay::is_dark_menu(ui) {
+        overlay::menu_separator(ui);
+        return;
+    }
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(vec2(width, MENU_SEPARATOR_HEIGHT), Sense::hover());
     let x_range = egui::Rangef::new(rect.left() - 4.0, rect.right() + 4.0);

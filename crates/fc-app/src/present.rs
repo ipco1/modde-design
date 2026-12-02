@@ -13,7 +13,7 @@
 //! Neither changes the project, so neither is a `Command`.
 
 use crate::app::FrankApp;
-use crate::canvas::menu::{divider, entry, toggle_entry};
+use crate::canvas::menu::{entry, toggle_entry};
 use crate::shortcuts::{Binding, Keys, Scope};
 use crate::theme;
 use eframe::egui::{self, Align2, Key, KeyboardShortcut, Modifiers, PointerButton, ViewportCommand};
@@ -360,16 +360,14 @@ pub fn show_lock_pill(app: &mut FrankApp, ui: &mut egui::Ui, rect: egui::Rect) {
         });
 }
 
-/// The canvas menu's present, lock and export entries, after the view toggles.
-pub fn menu_section(app: &mut FrankApp, ui: &mut egui::Ui) {
-    divider(ui);
+/// The canvas menu's Present ›: present the board or its zones, and lock editing.
+pub fn menu_rows(app: &mut FrankApp, ui: &mut egui::Ui) {
     present_entries(app, ui);
     let is_locked = app.present_ui.locked_boards.contains(&app.current);
     if toggle_entry(ui, is_locked, "Lock editing") {
         set_locked(app, !is_locked);
         ui.close();
     }
-    crate::board_export::menu_entries(app, ui);
 }
 
 /// The only menu a locked board has: present, unlock, export.
