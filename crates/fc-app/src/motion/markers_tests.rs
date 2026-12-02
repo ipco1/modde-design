@@ -156,3 +156,37 @@ fn a_queue_item_renders_only_its_range() {
     let frames = std::fs::read_dir(&folder).map(|entries| entries.count()).unwrap_or(0);
     assert_eq!(frames, 30, "0.5 s at 60 fps, between the markers");
 }
+
+#[test]
+fn the_preview_speed_slows_playback_and_a_negative_one_plays_it_backwards() {
+    let mut composition = fc_core::motion::composition::Composition::new(1, "Clip".into());
+    composition.repeat = fc_core::motion::composition::Repeat::Loop;
+    composition.speed = 0.5;
+    assert_eq!(super::playback_time(&composition, 0.0, 1_000.0), (500.0, false), "half speed");
+    composition.speed = -1.0;
+    assert_eq!(super::playback_time(&composition, 0.0, 500.0), (1_500.0, false), "from the start it runs from the end");
+    assert_eq!(super::playback_time(&composition, 1_200.0, 200.0), (1_000.0, false), "backwards from the playhead");
+    composition.repeat = fc_core::motion::composition::Repeat::Once;
+    assert_eq!(super::playback_time(&composition, 1_200.0, 1_500.0), (0.0, true), "a single play stops at the start");
+}
+
+#[test]
+fn the_composition_section_shows_background_speed_and_poster_frame_and_they_reach_the_composition() {
+    let mut harness = opened("composition-settings");
+    harness.app.sel.clear();
+    let texts = super::component_tests::painted_texts(&mut harness);
+    for label in ["Background", "Speed", "Poster frame", "None"] {
+        assert!(texts.iter().any(|text| text == label), "{label} is shown: {texts:?}");
+    }
+    super::seek(&mut harness.app, 400.0);
+    let update = fc_core::motion::apply::CompositionUpdate {
+        speed: Some(2.0),
+        poster_ms: Some(harness.app.motion_ui.playhead_ms),
+        ..Default::default()
+    };
+    edit::update_composition(&mut harness.app, update);
+    let composition = harness.composition();
+    assert_eq!((composition.speed, composition.poster_ms), (2.0, 400.0));
+    let texts = super::component_tests::painted_texts(&mut harness);
+    assert!(texts.iter().any(|text| text == "2×"), "the select shows the new speed: {texts:?}");
+}

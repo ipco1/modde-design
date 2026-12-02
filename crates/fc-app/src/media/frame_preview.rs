@@ -171,7 +171,7 @@ impl FramePreviews {
                 ctx.request_repaint_after(Duration::from_secs_f32(entry.frame_ms / 1_000.0));
                 ((time_ms / entry.frame_ms) as usize).min(entry.frames.len() - 1)
             }
-            _ => 0,
+            _ => still_index(entry.composition.as_ref(), entry.frame_ms, entry.frames.len()),
         };
         PreviewFrame::Ready { texture: entry.frames[index].id(), size: entry.size }
     }
@@ -238,6 +238,14 @@ fn side_for(display_px: f32) -> u32 {
         side *= 2;
     }
     side.min(MAX_SIDE)
+}
+
+/// The frame a preview shows when it isn't playing: the composition's poster frame (MO1.4), the first frame of a
+/// still. `frame_count` is at least 1.
+fn still_index(composition: Option<&Composition>, frame_ms: f32, frame_count: usize) -> usize {
+    let Some(composition) = composition else { return 0 };
+    let index = (composition.poster_time() / frame_ms.max(f32::EPSILON)).round() as usize;
+    index.min(frame_count.saturating_sub(1))
 }
 
 /// Frames a preview loop holds: one for a still frame, else the composition at [`PREVIEW_FPS`] up to
@@ -320,4 +328,20 @@ fn render(job: &Job) -> Result<(Vec<egui::ColorImage>, f32), String> {
         images.push(egui::ColorImage::new([width as usize, height as usize], pixels));
     }
     Ok((images, frame_ms.max(1.0)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_preview_that_isnt_playing_shows_the_poster_frame() {
+        let mut composition = Composition::new(1, "Intro".into());
+        assert_eq!(still_index(Some(&composition), 100.0, 20), 0, "the start by default");
+        composition.poster_ms = 1_500.0;
+        assert_eq!(still_index(Some(&composition), 100.0, 20), 15);
+        composition.poster_ms = 5_000.0;
+        assert_eq!(still_index(Some(&composition), 100.0, 20), 19, "clamped into the loop");
+        assert_eq!(still_index(None, 100.0, 1), 0, "a still frame");
+    }
 }

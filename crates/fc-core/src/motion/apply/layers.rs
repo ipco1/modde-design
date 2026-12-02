@@ -106,6 +106,17 @@ impl Run<'_> {
         if let Some(repeat) = update.repeat {
             composition.repeat = repeat;
         }
+        if let Some(speed) = update.speed {
+            composition.speed = crate::motion::composition::check_speed(speed)?;
+        }
+        if let Some(poster_ms) = update.poster_ms {
+            let poster_ms = check_time(poster_ms, "poster_ms")?;
+            if poster_ms < 0.0 || poster_ms > composition.duration_ms {
+                let duration_ms = composition.duration_ms;
+                return Err(format!("poster_ms goes from 0 to the composition's {duration_ms} ms, not {poster_ms}"));
+            }
+            composition.poster_ms = poster_ms;
+        }
         if let Some(format) = update.format {
             composition.output.format = format;
         }

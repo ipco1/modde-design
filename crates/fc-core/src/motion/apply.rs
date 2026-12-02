@@ -217,6 +217,14 @@ pub struct CompositionUpdate {
     /// `null` clears it.
     #[serde(default, deserialize_with = "crate::patch::clearable", skip_serializing_if = "Option::is_none")]
     pub background: Option<Option<ColorValue>>,
+    /// Preview speed in the Motion viewer (MO1.4, MO5.5): 0.1–4 either way, negative plays backwards; renders and
+    /// exports stay real time.
+    #[serde(default)]
+    pub speed: Option<f32>,
+    /// The poster frame (MO1.4): the instant its Draft card and the browser show when it isn't playing, in ms
+    /// from the start (0 to the length).
+    #[serde(default)]
+    pub poster_ms: Option<f32>,
     #[serde(default)]
     pub repeat: Option<Repeat>,
     /// The format it renders to by default: `mp4` (H.264), `gif` or `png_sequence`.

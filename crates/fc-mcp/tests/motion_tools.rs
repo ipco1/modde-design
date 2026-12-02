@@ -92,6 +92,13 @@ fn single_operation_tools_take_the_board_and_the_operations_fields() {
     let composition = &timeline["compositions"][0];
     assert_eq!(composition["duration_ms"], 3000.0);
     assert_eq!(composition["repeat"], "ping_pong");
+    session.ok("composition_update", json!({ "board": board, "background": "#101820", "speed": 0.5,
+        "poster_ms": 1500 }));
+    let settings = &session.ok("composition_list", json!({ "board": board }))["compositions"][0];
+    assert_eq!((settings["background"].clone(), settings["speed"].clone()), (json!("#101820"), json!(0.5)));
+    assert_eq!(settings["poster_ms"], 1500.0);
+    let error = session.fail("composition_update", json!({ "board": board, "speed": 0 }));
+    assert!(error.contains("speed"), "a speed of 0 is a tool error: {error}");
     let layers = composition["layers"].as_array().unwrap();
     let sidebar = layers.iter().find(|layer| layer["node"] == names["sidebar"]).unwrap();
     assert_eq!(sidebar["properties"], json!(["opacity"]));

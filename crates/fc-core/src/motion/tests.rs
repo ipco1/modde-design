@@ -237,6 +237,44 @@ fn composition_update_extend_ms_adds_a_hold_without_moving_keys() {
 }
 
 #[test]
+fn composition_settings_hold_background_speed_and_poster_frame() {
+    let (mut ws, board, names) = screen();
+    motion(&mut ws, board, entrance()).unwrap();
+    let settings = json!([{ "op": "composition_update", "background": "#101820", "speed": -0.5, "poster_ms": 1500 }]);
+    motion(&mut ws, board, settings).unwrap();
+    let composition = doc(&ws, board).timeline.composition(names["screen"]).unwrap();
+    assert_eq!(composition.background, Some(crate::model::Rgba([0x10, 0x18, 0x20, 0xFF])));
+    assert_eq!((composition.speed, composition.poster_ms), (-0.5, 1_500.0));
+    let read = crate::motion::read::TimelineRead { board, composition: None, ..Default::default() };
+    let view = &crate::motion::read::timeline(doc(&ws, board), &read).unwrap().compositions[0];
+    assert_eq!((view.speed, view.poster_ms), (Some(-0.5), Some(1_500.0)));
+    motion(&mut ws, board, json!([{ "op": "composition_update", "background": null }])).unwrap();
+    assert_eq!(doc(&ws, board).timeline.composition(names["screen"]).unwrap().background, None, "transparent");
+    for bad in [json!({ "speed": 0 }), json!({ "speed": 5 }), json!({ "speed": 0.05 }), json!({ "poster_ms": 2500 }),
+        json!({ "poster_ms": -1 })]
+    {
+        let mut op = bad.clone();
+        op["op"] = json!("composition_update");
+        assert!(motion(&mut ws, board, json!([op])).is_err(), "{bad} is refused");
+    }
+}
+
+#[test]
+fn a_shorter_composition_clamps_its_poster_frame_and_old_files_play_in_real_time() {
+    let (mut ws, board, names) = screen();
+    motion(&mut ws, board, entrance()).unwrap();
+    motion(&mut ws, board, json!([{ "op": "composition_update", "poster_ms": 1800 }])).unwrap();
+    motion(&mut ws, board, json!([{ "op": "composition_update", "duration_ms": 1000 }])).unwrap();
+    let composition = doc(&ws, board).timeline.composition(names["screen"]).unwrap();
+    assert_eq!(composition.poster_time(), 1_000.0);
+    let old: crate::motion::composition::Composition =
+        serde_json::from_value(json!({ "frame": 1, "name": "Old", "duration_ms": 2000, "fps": 30 })).unwrap();
+    assert_eq!((old.speed, old.poster_ms), (1.0, 0.0));
+    let saved = serde_json::to_value(&old).unwrap();
+    assert!(saved.get("speed").is_none() && saved.get("poster_ms").is_none(), "defaults are not written");
+}
+
+#[test]
 fn layers_stagger_and_sequence_shift_whole_layers() {
     let (mut ws, board, names) = screen();
     let ops = json!([

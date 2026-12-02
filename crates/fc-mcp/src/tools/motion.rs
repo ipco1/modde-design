@@ -489,7 +489,10 @@ node whose design key is `sidebar`. `timeline_read` and `design_read` give paths
   (`shift_ms`, `in_ms`, `out_ms`: the node shows only in between), `layers_stagger` (`interval_ms`),
   `layers_sequence` (one after another, `overlap_ms`). Keys picks take `property`, `start_ms`, `end_ms`.
 - `composition_update` changes `duration_ms`, or `extend_ms` (500 adds a half-second hold at the end), or
-  `fit_to_content: true` (the length becomes where the last key, out point or nested composition ends).
+  `fit_to_content: true` (the length becomes where the last key, out point or nested composition ends). Its other
+  settings (MO1.4): `fps`, `repeat`, `background` (`null`: transparent), `speed` (the viewer's preview speed,
+  0.1–4 either way, negative plays backwards; renders stay real time) and `poster_ms` (the still its Draft card
+  and the browser show).
 
 ## Several scenes: compositions inside a composition (precomps)
 Animate each scene as its own frame and composition, then make a frame for the film and nest them:

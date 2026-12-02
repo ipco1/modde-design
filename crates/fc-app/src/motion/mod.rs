@@ -312,12 +312,23 @@ fn advance_playback(app: &mut FrankApp, ctx: &egui::Context) {
 }
 
 /// The playhead `elapsed_ms` after play started at `from_ms`, and whether a single play has ended: it moves
-/// through the work area (or the whole composition) after the repeat mode.
+/// through the work area (or the whole composition) after the repeat mode, at the composition's preview speed
+/// (MO5.5). A negative speed plays backwards: the span is walked from its end, and a play that starts at the
+/// span's start begins at its end.
 pub fn playback_time(composition: &Composition, from_ms: f32, elapsed_ms: f32) -> (f32, bool) {
     let span = composition.play_span();
-    let since_start_ms = (from_ms - span.start_ms).max(0.0) + elapsed_ms;
+    let advanced_ms = elapsed_ms * composition.speed.abs();
+    let is_backwards = composition.speed < 0.0;
+    // Backwards is forwards through the span mirrored around its middle.
+    let mirror = |time_ms: f32| span.start_ms + span.end_ms - time_ms;
+    let mut start_from_ms = if is_backwards { mirror(from_ms) } else { from_ms };
+    if is_backwards && start_from_ms >= span.end_ms {
+        start_from_ms = span.start_ms;
+    }
+    let since_start_ms = (start_from_ms - span.start_ms).max(0.0) + advanced_ms;
     let has_ended = composition.repeat == Repeat::Once && since_start_ms >= span.length_ms();
-    (span.time_at(composition.repeat, since_start_ms), has_ended)
+    let time_ms = span.time_at(composition.repeat, since_start_ms);
+    (if is_backwards { mirror(time_ms) } else { time_ms }, has_ended)
 }
 
 /// Poses the board at the playhead (`MotionState::posed`), timing it for the footer.
