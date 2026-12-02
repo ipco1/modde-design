@@ -618,7 +618,9 @@ impl FrankApp {
         // Toasts last, over every window, on Home as on a board (E-03). The import progress sits at their foot.
         self.show_status(&ctx);
         let import_progress = import::progress(self);
-        toast::show(&ctx, toast_area, import_progress.as_deref());
+        // While Settings is open its toasts (Clear cache's) sit inside its window, as the pen draws them.
+        let toast_anchor = crate::settings::toast_anchor(self).unwrap_or_else(|| toast::board_anchor(toast_area));
+        toast::show(&ctx, toast_anchor, import_progress.as_deref());
         self.media.end_frame();
         self.at_rest(&ctx);
         self.autosave(&ctx);

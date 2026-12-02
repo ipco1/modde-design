@@ -1,5 +1,6 @@
 //! Toasts (`Toast`: info, success, error; an optional action such as Undo or Retry, and a close button), shown at
-//! the bottom of the canvas above the floating toolbar, on `bg/tooltip` in both themes (E-03).
+//! the bottom of the canvas above the floating toolbar (inside the Settings window while it is open), on
+//! `bg/tooltip` in both themes (E-03).
 //!
 //! Any module raises one with [`push`]; the frame loop draws them once per frame with [`show`], on a board and on
 //! Home. While files import, a progress toast ("Importing · 3 of 30 files") sits at the foot of the stack: it has
@@ -132,17 +133,23 @@ pub fn take_clicked(ctx: &egui::Context, key: &str) -> bool {
     })
 }
 
-/// Draws the toasts at the bottom centre of `area` (the canvas, or the window on Home), newest at the bottom, with
-/// the import's `progress` ("3 of 30 files") under them while files import. Call once per frame, after everything
-/// else. Actions nobody took since the last call are dropped here.
-pub fn show(ctx: &egui::Context, area: Rect, progress: Option<&str>) {
+/// Where the lowest toast sits over `area` (the canvas, or the window on Home): its bottom centre, above the
+/// floating toolbar.
+pub fn board_anchor(area: Rect) -> egui::Pos2 {
+    pos2(area.center().x, area.bottom() - BOTTOM_OFFSET)
+}
+
+/// Draws the toasts stacked up from `anchor` (the bottom centre of the lowest one; [`board_anchor`] on a board),
+/// newest at the bottom, with the import's `progress` ("3 of 30 files") under them while files import. Call once
+/// per frame, after everything else. Actions nobody took since the last call are dropped here.
+pub fn show(ctx: &egui::Context, anchor: egui::Pos2, progress: Option<&str>) {
     let now = ctx.input(|input| input.time);
     let mut toasts: Toasts = ctx.data(|data| data.get_temp(memory_id())).unwrap_or_default();
     toasts.clicked.clear();
     toasts.shown.retain(|shown| shown.expires_at.is_none_or(|expires_at| expires_at > now));
-    let mut bottom = area.bottom() - BOTTOM_OFFSET;
+    let mut bottom = anchor.y;
     if let Some(progress) = progress {
-        progress_area(ctx, progress, pos2(area.center().x, bottom));
+        progress_area(ctx, progress, pos2(anchor.x, bottom));
         bottom -= TOAST_HEIGHT + TOAST_GAP;
     }
     if toasts.shown.is_empty() {
@@ -151,7 +158,7 @@ pub fn show(ctx: &egui::Context, area: Rect, progress: Option<&str>) {
     }
     let mut closed = Vec::new();
     for shown in toasts.shown.iter().rev() {
-        let pressed = toast_area(ctx, shown, pos2(area.center().x, bottom));
+        let pressed = toast_area(ctx, shown, pos2(anchor.x, bottom));
         bottom -= TOAST_HEIGHT + TOAST_GAP;
         match pressed {
             Pressed::Nothing => {}
@@ -176,10 +183,12 @@ enum Pressed {
     Action(&'static str),
 }
 
-/// One toast in its own foreground area, its bottom centre at `anchor`.
+/// One toast in its own area, its bottom centre at `anchor`. Toasts sit on egui's tooltip layer, over every window:
+/// a click inside a modal (Settings) raises the modal over the other foreground areas, and the toast must stay on
+/// top of it and keep its buttons.
 fn toast_area(ctx: &egui::Context, shown: &Shown, anchor: egui::Pos2) -> Pressed {
     let area = egui::Area::new(Id::unique(("fc-toast", shown.id)))
-        .order(egui::Order::Foreground)
+        .order(egui::Order::Tooltip)
         .pivot(Align2::CENTER_BOTTOM)
         .fixed_pos(anchor)
         .interactable(true);
@@ -189,7 +198,7 @@ fn toast_area(ctx: &egui::Context, shown: &Shown, anchor: egui::Pos2) -> Pressed
 /// The import's progress as a toast without buttons, its bottom centre at `anchor`. Never cut: the text is short.
 fn progress_area(ctx: &egui::Context, progress: &str, anchor: egui::Pos2) {
     let area = egui::Area::new(Id::unique("fc-toast-progress"))
-        .order(egui::Order::Foreground)
+        .order(egui::Order::Tooltip)
         .pivot(Align2::CENTER_BOTTOM)
         .fixed_pos(anchor)
         .interactable(false);
@@ -297,7 +306,7 @@ mod tests {
 
     fn frame(ctx: &egui::Context, time: f64) {
         let input = egui::RawInput { time: Some(time), ..Default::default() };
-        let mut output = ctx.run_ui(input, |ui| show(ui.ctx(), ui.max_rect(), None));
+        let mut output = ctx.run_ui(input, |ui| show(ui.ctx(), board_anchor(ui.max_rect()), None));
         output.textures_delta.clear(); // no renderer in tests
     }
 
@@ -337,7 +346,7 @@ mod tests {
     fn the_import_progress_shows_without_any_toast_and_raises_none() {
         let ctx = egui::Context::default();
         let input = egui::RawInput { time: Some(0.0), ..Default::default() };
-        let mut output = ctx.run_ui(input, |ui| show(ui.ctx(), ui.max_rect(), Some("3 of 30 files")));
+        let mut output = ctx.run_ui(input, |ui| show(ui.ctx(), board_anchor(ui.max_rect()), Some("3 of 30 files")));
         output.textures_delta.clear(); // no renderer in tests
         assert_eq!(count(&ctx), 0, "progress isn't a queued toast, it leaves when the import ends");
     }
