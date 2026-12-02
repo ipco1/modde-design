@@ -19,12 +19,16 @@ pub mod evaluate;
 pub mod instances;
 pub mod output;
 pub mod pose_cache;
+pub mod pose_read;
 pub mod read;
+pub mod spatial;
 pub mod styles;
 pub mod target;
 pub mod variables;
 #[cfg(test)]
 mod spring_path_tests;
+#[cfg(test)]
+mod switches_tests;
 #[cfg(test)]
 mod nest_tests;
 #[cfg(test)]

@@ -20,8 +20,12 @@
 //! lowest one with a `<clipPath>`), and an item's design paint (stacked fills, gradients, image fills, stroke
 //! position, dashes, caps and joins, shadows, layer blur, blend mode) through `svg/paint.rs`.
 //!
+//! Motion's track mattes (MO8.9) come in through [`Framing::mattes`]: a matted node is drawn inside a `<mask>` made
+//! from its source's picture, and the source isn't drawn itself (`svg/matte.rs`). Design exports pass none.
+//!
 //! Writing into a `String` can't fail, so the `fmt::Result` of each `write!` is dropped with `let _`.
 
+mod matte;
 mod paint;
 
 use crate::command::CommandError;
@@ -75,12 +79,14 @@ pub fn export(
 }
 
 /// The page an export is drawn on: by default the box around what is drawn, on nothing.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Framing {
     /// Draw exactly this world box (a composition's frame): what sticks out is cut, a gap stays empty.
     pub area: Option<Aabb>,
     /// Paint this colour under everything.
     pub background: Option<Rgba>,
+    /// A composition's track mattes, by matted node (`motion::evaluate::mattes`).
+    pub mattes: std::collections::BTreeMap<Id, crate::motion::composition::Matte>,
 }
 
 /// [`export`] on the page `framing` gives (Motion's frame renders: the frame's box, whatever slides out of it).
@@ -147,7 +153,7 @@ pub fn export_framed(
             color_attribute("fill", background),
         );
     }
-    let tree = Tree::new(&shapes, &holders);
+    let tree = Tree::new(&shapes, &holders, &framing.mattes, bounds);
     for root in &tree.roots {
         tree.write(&mut svg, *root);
     }
@@ -624,10 +630,16 @@ struct Tree<'s, 'a> {
     shapes: HashMap<Id, &'s Shape<'a>>,
     children: HashMap<Id, Vec<Id>>,
     roots: Vec<Id>,
+    mattes: matte::Mattes<'s>,
 }
 
 impl<'s, 'a> Tree<'s, 'a> {
-    fn new(shapes: &'s [Shape<'a>], holders: &HashMap<Id, Id>) -> Self {
+    fn new(
+        shapes: &'s [Shape<'a>],
+        holders: &HashMap<Id, Id>,
+        mattes: &'s std::collections::BTreeMap<Id, crate::motion::composition::Matte>,
+        area: Aabb,
+    ) -> Self {
         let mut children: HashMap<Id, Vec<Id>> = HashMap::new();
         let mut roots = Vec::new();
         for shape in shapes {
@@ -637,10 +649,26 @@ impl<'s, 'a> Tree<'s, 'a> {
             }
         }
         let shapes = shapes.iter().map(|shape| (shape.item.id, shape)).collect();
-        Tree { shapes, children, roots }
+        Tree { shapes, children, roots, mattes: matte::Mattes::new(mattes, area) }
     }
 
+    /// Writes an item and what is inside it; a matte source only inside its mattes' masks.
     fn write(&self, out: &mut String, id: Id) {
+        if self.mattes.is_hidden_source(id) {
+            return;
+        }
+        self.write_matted(out, id);
+    }
+
+    /// Writes an item, inside its track matte's mask when it has one.
+    fn write_matted(&self, out: &mut String, id: Id) {
+        match self.mattes.of(id) {
+            Some(matte) => self.write_with_matte(out, id, matte),
+            None => self.write_item(out, id),
+        }
+    }
+
+    fn write_item(&self, out: &mut String, id: Id) {
         let Some(shape) = self.shapes.get(&id) else { return };
         let transform = transform_attribute(&shape.item.transform);
         let opacity = opacity_attribute(shape.item.transform.opacity);

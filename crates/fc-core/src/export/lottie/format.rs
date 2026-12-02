@@ -119,6 +119,13 @@ pub struct Layer {
     /// A shape layer's content.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shapes: Option<Vec<ShapeItem>>,
+    /// Track matte type: the layer right above it in the list mattes it (1 alpha, 2 alpha inverted, 3 luma, 4 luma
+    /// inverted).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tt: Option<u8>,
+    /// 1 on a layer that is only a matte for the layer under it (not drawn itself).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub td: Option<u8>,
 }
 
 /// A layer's transform: anchor, position, scale (percent), rotation (degrees clockwise) and opacity (percent).

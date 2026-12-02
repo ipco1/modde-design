@@ -237,3 +237,58 @@ fn a_frame_without_a_composition_is_refused() {
     let error = export(&ws.board(board).unwrap().doc, names["screen"], &|_| None, &mut draw).unwrap_err();
     assert!(error.0.contains("no composition"), "{}", error.0);
 }
+
+#[test]
+fn a_track_matte_becomes_a_td_layer_right_above_its_tt_layer_and_the_source_is_not_drawn_twice() {
+    let (mut ws, board, names) = board();
+    animate(&mut ws, board, json!([
+        { "op": "composition_create", "frame": "@screen", "duration_ms": 1000, "fps": 10 },
+        { "op": "keys_set", "nodes": ["@bar"], "property": "x", "keys": [
+            { "time_ms": 0, "value": -300 }, { "time_ms": 1000, "value": 0 }] },
+        { "op": "layer_update", "nodes": ["@card"], "matte": { "source": "@bar", "mode": "alpha_inverted" } }]));
+    let doc = &ws.board(board).unwrap().doc;
+    let (export, _) = export_with_counter(doc, names["screen"]);
+    let file: Value = serde_json::from_str(&export.json).unwrap();
+    let layers = file["layers"].as_array().unwrap();
+    let matted = layers.iter().position(|layer| layer["tt"] == 2).expect("the card's precomposition is matted");
+    assert_eq!(layers[matted]["nm"], "Card");
+    assert_eq!(layers[matted - 1]["td"], 1, "the matte is the layer right above");
+    assert_eq!(layers[matted - 1]["nm"], "Bar");
+    let bars = layers.iter().filter(|layer| layer["nm"] == "Bar").count();
+    assert_eq!(bars, 1, "the source only mattes");
+    assert!(export.notes.iter().all(|note| note.topic != NoteTopic::MatteLeftOut));
+}
+
+#[test]
+fn a_matte_whose_source_holds_layers_is_left_out_with_a_note() {
+    let (mut ws, board, names) = board();
+    animate(&mut ws, board, json!([
+        { "op": "composition_create", "frame": "@screen", "duration_ms": 1000, "fps": 10 },
+        { "op": "layer_update", "nodes": ["@bar"], "matte": { "source": "@card" } }]));
+    let doc = &ws.board(board).unwrap().doc;
+    let (export, _) = export_with_counter(doc, names["screen"]);
+    let note = export.notes.iter().find(|note| note.topic == NoteTopic::MatteLeftOut).unwrap();
+    assert_eq!(note.items, vec![names["bar"]]);
+}
+
+#[test]
+fn a_heading_that_crosses_half_a_turn_keeps_turning_the_short_way_in_the_file() {
+    let (mut ws, board, names) = board();
+    // The bar flies a loop to the left, so its heading passes ±180°.
+    animate(&mut ws, board, json!([
+        { "op": "composition_create", "frame": "@screen", "duration_ms": 1000, "fps": 10 },
+        { "op": "keys_set", "nodes": ["@bar"], "property": "x", "keys": [
+            { "time_ms": 0, "value": 0 }, { "time_ms": 1000, "value": 0 }] },
+        { "op": "keys_set", "nodes": ["@bar"], "property": "y", "keys": [
+            { "time_ms": 0, "value": 0 }, { "time_ms": 1000, "value": -60 }] },
+        { "op": "motion_path_set", "nodes": ["@bar"], "points": [
+            { "time_ms": 0, "path_out": [-200, 0] }, { "time_ms": 1000, "path_in": [200, 0] }] },
+        { "op": "layer_update", "nodes": ["@bar"], "orient_along_path": true }]));
+    let doc = &ws.board(board).unwrap().doc;
+    let (export, _) = export_with_counter(doc, names["screen"]);
+    let file: Value = serde_json::from_str(&export.json).unwrap();
+    let bar = file["layers"].as_array().unwrap().iter().find(|layer| layer["nm"] == "Bar").unwrap();
+    let keys = bar["ks"]["r"]["k"].as_array().unwrap();
+    let values: Vec<f64> = keys.iter().map(|key| key["s"][0].as_f64().unwrap()).collect();
+    assert!(values.windows(2).all(|pair| (pair[1] - pair[0]).abs() < 180.0), "{values:?}");
+}

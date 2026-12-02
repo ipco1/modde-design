@@ -250,7 +250,9 @@ are composition milliseconds. The workflow (`motion_guide` has the full text):
 | `keys_interpolation_set` | The easing menu, F9: a preset, a CSS curve, a spring (`spring`, `spring_bouncy`, `{"spring": {"bounce": 0.4}}`), or one side (linear, hold, bezier, spring) |
 | `motion_path_set` | Drag the handles of a key's point on the motion path in the viewer (MO14.2): `path_in` / `path_out` `[dx, dy]` per point, `null` straight |
 | `layer_timing_update`, `layers_stagger`, `layers_sequence` | Dragging a layer's bar and ends, staggering and sequencing layers |
+| `layer_update` | A layer row's switches: Orient along path (MO14.3), the Matte column (MO8.9: source and alpha / alpha inverted / luma / luma inverted) and the Parent & Link column (MO8.10); the properties panel's Layer section |
 | `timeline_read`, `composition_list`, `keys_copy` | The timeline and the frames browser; Ctrl+C on keys (read) |
+| `composition_pose_read` | The viewer at the playhead: each node's centre, rotation, scale and opacity at instants (read) |
 | `composition_frame_render` | The viewer at the playhead: PNGs of instants (read) |
 | `motion_guide` | (agents) the workflow text |
 | `render_queue_add`, `render_queue_remove` | Add to queue (Ctrl+M) in the Output section; Delete on a render queue row |
@@ -286,6 +288,18 @@ segment (Figma Motion's time-based spring: the time to the next key is its lengt
 settles exactly on the next key). A motion path is the `x` and `y` keys at the same instants; `motion_path_set`
 gives a point its handles (`[dx, dy]` pixels), stored as each axis's part on its keys (`path_in`, `path_out`), so
 the path's shape and its timing are edited apart.
+
+**Following a curve (MOA10, `scripts/scenarios/motion_follow_curve.py`).** Where both axes share a segment's
+instants and easing and the segment is bent, the node runs along the 2D curve at an even speed by arc length
+(`fc_core::motion::spatial`), so a linear easing covers the same distance every frame. `layer_update`
+`orient_along_path: true` adds the path's heading to the node's rotation (After Effects' Auto-Orient), on top of
+any rotation keys; draw the node pointing right. `composition_pose_read` gives the centre and rotation at instants.
+
+**Logo reveal (MOA11, `scripts/scenarios/motion_logo_reveal.py`).** `layer_update` `matte: {"source", "mode"}` is
+a track matte: the node and what is inside it show only through the source's picture (an SVG luminance `<mask>` in
+renders, `tt` / `td` in Lottie), and the source isn't drawn unless `is_source_shown`. `parent` links a node to
+another's move, turn and scale in place of its Design holder (`evaluate::MotionTree`); nothing moves at rest. Loops
+of mattes or parents, a node's own content and the node itself are refused.
 
 **Several scenes (MOA6, `scripts/scenarios/motion_scenes.py`).** A composition nests in another as an instance of
 its frame (the frame becomes a main component, so its composition plays in every instance, as in MOA4):

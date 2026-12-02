@@ -31,9 +31,10 @@ pub struct PosePlan {
 
 impl PosePlan {
     pub fn new(doc: &Document, composition: &Composition) -> Self {
-        let depth_of = evaluate::depths(doc);
+        let tree = evaluate::MotionTree::of(doc, composition);
+        let depth_of = tree.depths(doc);
         let index_of: HashMap<Id, usize> = doc.items.iter().enumerate().map(|(index, item)| (item.id, index)).collect();
-        let children = evaluate::children_of(doc);
+        let children = tree.children();
         let mut layers: Vec<(usize, PlannedLayer)> = Vec::new();
         for (layer_index, layer) in composition.layers.iter().enumerate() {
             let (Some(&depth), Some(&node_index)) = (depth_of.get(&layer.node), index_of.get(&layer.node)) else {

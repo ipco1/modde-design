@@ -391,3 +391,44 @@ fn composition_nest_puts_scenes_in_a_film_that_plays_them_in_order_and_undoes_as
     let text = read.to_string();
     assert!(!text.contains("instance"), "one undo takes the nest and the chain out again: {text}");
 }
+
+#[test]
+fn layer_update_orients_a_node_along_its_path_and_composition_pose_read_gives_its_heading() {
+    let mut session = Session::new();
+    let (board, names) = screen(&mut session);
+    session.ok("motion_apply", json!({ "board": board, "ops": [
+        { "op": "composition_create", "frame": "@screen", "duration_ms": 1000, "fps": 30 },
+        { "op": "keys_set", "nodes": ["@sidebar"], "property": "x", "keys": [
+            { "time_ms": 0, "value": 0 }, { "time_ms": 1000, "value": 200 }] },
+        { "op": "keys_set", "nodes": ["@sidebar"], "property": "y", "keys": [
+            { "time_ms": 0, "value": 0 }, { "time_ms": 1000, "value": 200 }] }] }));
+    session.ok("layer_update", json!({ "board": board, "nodes": ["@sidebar"], "orient_along_path": true }));
+    let read = session.ok("composition_pose_read", json!({ "board": board, "time_ms": [500] }));
+    let sidebar = &read["frames"][0]["nodes"][0];
+    assert_eq!(sidebar["node"], names["sidebar"]);
+    assert_eq!(sidebar["rotation"], 45.0, "a diagonal path heads 45° down to the right");
+    assert_eq!((sidebar["x"].clone(), sidebar["y"].clone()), (json!(150.0), json!(250.0)));
+    let timeline = session.ok("timeline_read", json!({ "board": board, "include_keys": false }));
+    assert_eq!(timeline["compositions"][0]["layers"][0]["orient_along_path"], true);
+}
+
+#[test]
+fn layer_update_mattes_and_parents_nodes_and_refuses_a_loop() {
+    let mut session = Session::new();
+    let (board, names) = screen(&mut session);
+    session.ok("composition_create", json!({ "board": board, "frame": "@screen" }));
+    session.ok("layer_update", json!({ "board": board, "nodes": ["Summary/Two"], "matte": {
+        "source": "Summary/One", "mode": "luma" }, "parent": "@sidebar" }));
+    let timeline = session.ok("timeline_read", json!({ "board": board, "nodes": ["Summary/Two"] }));
+    let layer = &timeline["compositions"][0]["layers"][0];
+    assert_eq!(layer["matte"]["source"]["path"], "Screen/Summary/One");
+    assert_eq!(layer["matte"]["mode"], "luma");
+    assert_eq!(layer["parent"]["node"], names["sidebar"]);
+    let error = session.fail("layer_update", json!({ "board": board, "nodes": ["@sidebar"], "parent": "Summary/Two" }));
+    assert!(error.contains("loop"), "{error}");
+    let error = session.fail("layer_update", json!({ "board": board, "nodes": ["Summary/One"], "matte": {
+        "source": "Summary/Two" } }));
+    assert!(error.contains("loop"), "{error}");
+    let render = session.ok("composition_frame_render", json!({ "board": board, "time_ms": 0 }));
+    assert_eq!(render["frames"][0]["is_static_design"], false, "a matte changes how the design looks");
+}

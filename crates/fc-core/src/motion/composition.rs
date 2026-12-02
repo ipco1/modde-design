@@ -17,7 +17,13 @@
 //! two tracks draw that bezier in 2D. A missing handle is a third of the way along the straight line, so keys
 //! without handles move in a straight line exactly as before. The easing still says how fast the node runs along
 //! the path, so the path's shape and its timing are edited apart (MO14.2's rule). An easing that overshoots (a
-//! spring) carries the node past the key along the path's arrival direction.
+//! spring) carries the node past the key along the path's arrival direction. Where both axes share a segment's
+//! instants and easing and the segment has a handle, the node runs along the 2D curve at an even speed by arc
+//! length (`spatial.rs`), After Effects' way; the per-axis curve here is the fallback for axes keyed apart.
+//!
+//! **Layer switches** (MO14.3, MO8.9, MO8.10). A layer may turn to face where its path heads
+//! (`orient_along_path`, on top of its rotation keys), use another layer as a track matte (`matte`), and follow
+//! another layer's move, turn and scale (`parent`) instead of what holds it in Design.
 
 use super::easing::{self, Interpolation};
 use crate::model::{Id, Rgba};
@@ -107,6 +113,65 @@ pub struct TimeLayer {
     pub component_duration_ms: Option<f32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tracks: Vec<PropertyTrack>,
+    /// Turns the node to face where its motion path heads (MO14.3, After Effects' Auto-Orient): the path's
+    /// direction in degrees is added to its rotation, so a node drawn pointing right flies nose first and rotation
+    /// keys turn it on top of that.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub orient_along_path: bool,
+    /// Another node of the composition whose picture shows or hides this node and what is inside it (MO8.9).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matte: Option<Matte>,
+    /// The node whose move, turn and scale this node follows (MO8.10, Parent & Link), in place of the frame or
+    /// group that holds it in Design; its place in the Design tree doesn't change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<Id>,
+}
+
+/// A track matte (MO8.9): the source node's picture decides where the matted node shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Matte {
+    pub source: Id,
+    pub mode: MatteMode,
+    /// The source is drawn too; by default a node used as a matte only masks (After Effects hides it).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_source_shown: bool,
+}
+
+/// What part of the matte source's picture shows the matted node.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MatteMode {
+    /// Where the source is opaque.
+    #[default]
+    Alpha,
+    /// Where the source is clear.
+    AlphaInverted,
+    /// Where the source is bright (black and clear hide).
+    Luma,
+    /// Where the source is dark or clear.
+    LumaInverted,
+}
+
+impl MatteMode {
+    pub const ALL: [MatteMode; 4] = [MatteMode::Alpha, MatteMode::AlphaInverted, MatteMode::Luma, MatteMode::LumaInverted];
+
+    /// The name the app shows (After Effects' menu).
+    pub fn label(self) -> &'static str {
+        match self {
+            MatteMode::Alpha => "Alpha",
+            MatteMode::AlphaInverted => "Alpha inverted",
+            MatteMode::Luma => "Luma",
+            MatteMode::LumaInverted => "Luma inverted",
+        }
+    }
+
+    pub fn is_inverted(self) -> bool {
+        matches!(self, MatteMode::AlphaInverted | MatteMode::LumaInverted)
+    }
+
+    pub fn uses_luma(self) -> bool {
+        matches!(self, MatteMode::Luma | MatteMode::LumaInverted)
+    }
 }
 
 /// A property a composition can animate on a Design node (spec MO9.1, P0), and how its keys read.
@@ -348,7 +413,17 @@ fn mix(from: KeyValue, to: KeyValue, progress: f32) -> KeyValue {
 
 impl TimeLayer {
     pub fn new(node: Id) -> Self {
-        TimeLayer { node, offset_ms: 0.0, in_ms: None, out_ms: None, component_duration_ms: None, tracks: Vec::new() }
+        TimeLayer {
+            node,
+            offset_ms: 0.0,
+            in_ms: None,
+            out_ms: None,
+            component_duration_ms: None,
+            tracks: Vec::new(),
+            orient_along_path: false,
+            matte: None,
+            parent: None,
+        }
     }
 
     pub fn track(&self, property: Property) -> Option<&PropertyTrack> {
@@ -447,6 +522,11 @@ impl Composition {
             .iter()
             .find(|entry| entry.instance == instance && entry.variable == variable)
             .map(|entry| entry.color)
+    }
+
+    /// The track mattes of its layers, by matted node (a node's last layer with one wins).
+    pub fn mattes(&self) -> std::collections::BTreeMap<Id, Matte> {
+        self.layers.iter().filter_map(|layer| Some((layer.node, layer.matte?))).collect()
     }
 
     pub fn layer(&self, node: Id) -> Option<&TimeLayer> {

@@ -86,10 +86,10 @@ pub(super) fn frame_times(composition: &Composition) -> Vec<f32> {
 /// Poses every node of `tree` at each of `times`, relative to `area`'s top-left corner.
 pub(super) fn sample(doc: &Document, composition: &Composition, tree: &Tree<'_>, times: &[f32], area: Aabb) -> Poses {
     let mut posed = PosedBoard::default();
-    let mut frames = Vec::with_capacity(times.len());
+    let mut frames: Vec<Vec<Pose>> = Vec::with_capacity(times.len());
     for &time_ms in times {
         posed.pose_at(doc, 0, composition, time_ms);
-        let poses = tree
+        let mut poses: Vec<Pose> = tree
             .nodes
             .iter()
             .map(|node| {
@@ -97,9 +97,22 @@ pub(super) fn sample(doc: &Document, composition: &Composition, tree: &Tree<'_>,
                 Pose::of(item, area.min)
             })
             .collect();
+        if let Some(before) = frames.last() {
+            for (pose, previous) in poses.iter_mut().zip(before) {
+                pose.rotation_degrees = unwrapped(pose.rotation_degrees, previous.rotation_degrees);
+            }
+        }
         frames.push(poses);
     }
     Poses { frames }
+}
+
+/// `degrees` plus the whole turns that bring it within half a turn of `previous`: a heading that crosses ±180°
+/// (a node oriented along its path) keeps turning the short way, instead of the player spinning it back between two
+/// frames.
+fn unwrapped(degrees: f32, previous: f32) -> f32 {
+    let turns = ((previous - degrees) / 360.0).round();
+    degrees + turns * 360.0
 }
 
 impl Poses {

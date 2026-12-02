@@ -8,6 +8,8 @@
 //!   frame's `<g opacity>` fades its content. Other nodes multiply their ancestors' opacity into their own.
 //! - **Clips.** A clipping frame or a mask group puts a mask on every layer drawn inside it, its outline carried
 //!   into that layer's space at each frame (still when they move together).
+//! - **Track mattes.** A matte layer (`td`) right above each matted layer (`tt`); a matted node with content is a
+//!   precomposition so the matte covers it whole (`mattes.rs`).
 //! - **Paint order.** The tree's order is bottom first; Lottie lists the top layer first.
 
 use super::bake::{self, Samples, Shape};
@@ -43,6 +45,7 @@ pub(super) struct Context<'t, 'a> {
     pub poses: &'t Poses,
     /// The picture of each node drawn as one, by node index.
     pub pictures: &'t HashMap<usize, Picture>,
+    pub mattes: &'t super::mattes::FileMattes,
     /// Frames in the file (the last sampled frame's number).
     pub last_frame: f32,
     /// The file's size.
@@ -60,7 +63,10 @@ impl Context<'_, '_> {
     /// The file's layers (top first) and the precomposition assets they use.
     pub fn layers(&self) -> (Vec<Layer>, Vec<Asset>) {
         let fades: Vec<bool> = (0..self.tree.nodes.len())
-            .map(|node| self.tree.nodes[node].has_children && self.poses.fades(node))
+            .map(|node| {
+                let is_matted = self.mattes.by_target.contains_key(&node);
+                self.tree.nodes[node].has_children && (is_matted || self.poses.fades(node))
+            })
             .collect();
         let container = |node: Option<usize>| -> Option<usize> {
             let mut current = node;
@@ -82,7 +88,7 @@ impl Context<'_, '_> {
                 list_of.insert(Some(node), lists.len());
                 lists.push((Some(node), Vec::new()));
             }
-            if is_drawn(&data.drawing) {
+            if is_drawn(&data.drawing) && !self.mattes.hidden_sources.contains(&node) {
                 lists[list_of[&container(Some(node))]].1.push(Entry::Drawn(node));
             }
         }
@@ -105,16 +111,36 @@ impl Context<'_, '_> {
     fn list(&self, entries: &[Entry], container: &dyn Fn(Option<usize>) -> Option<usize>) -> Vec<Layer> {
         let mut layers: Vec<Layer> = Vec::with_capacity(entries.len());
         for entry in entries.iter().rev() {
-            let index = u32::try_from(layers.len() + 1).unwrap_or(u32::MAX);
-            let layer = match entry {
-                Entry::Drawn(node) => self.drawn(*node, index, container(Some(*node))),
+            let (node, layer) = match entry {
+                Entry::Drawn(node) => (*node, self.drawn(*node, next_index(&layers), container(Some(*node)))),
                 Entry::Precomposition(node) => {
-                    Some(self.precomposition(*node, index, container(self.tree.nodes[*node].parent)))
+                    let stop = container(self.tree.nodes[*node].parent);
+                    (*node, Some(self.precomposition(*node, next_index(&layers), stop)))
                 }
             };
-            layers.extend(layer);
+            let Some(mut layer) = layer else { continue };
+            // A matted node's own drawing inside its precomposition is matted by the precomposition layer.
+            let is_matted_here = matches!(entry, Entry::Precomposition(_)) || !self.tree.nodes[node].has_children;
+            if let Some(matte) = self.mattes.by_target.get(&node).filter(|_| is_matted_here)
+                && let Some(mut source) = self.matte_layer(matte.source, next_index(&layers))
+            {
+                source.td = Some(1);
+                layers.push(source);
+                layer.ind = next_index(&layers);
+                layer.tt = Some(super::mattes::track_type(matte.mode));
+            }
+            layers.push(layer);
         }
         layers
+    }
+
+    /// The source of a matte as a layer of its own, faded only by itself and clipped by nothing (as the SVG's
+    /// mask reads it).
+    fn matte_layer(&self, source: usize, index: u32) -> Option<Layer> {
+        let mut layer = self.drawn(source, index, self.tree.nodes[source].parent)?;
+        layer.masks.clear();
+        layer.has_mask = false;
+        Some(layer)
     }
 
     /// The layer of a fading node's content: a precomposition at the file's own size and place.
@@ -190,6 +216,8 @@ impl Context<'_, '_> {
             sw: None,
             sh: None,
             shapes: None,
+            tt: None,
+            td: None,
         }
     }
 
@@ -489,4 +517,9 @@ fn blend_mode(node: &Node<'_>) -> u8 {
     let Some(paint) = &node.item.paint else { return 0 };
     let position = crate::paint::BlendMode::ALL.iter().position(|mode| *mode == paint.blend).unwrap_or(0);
     u8::try_from(position).unwrap_or(0)
+}
+
+/// The index the next layer of a list gets (1 first).
+fn next_index(layers: &[Layer]) -> u32 {
+    u32::try_from(layers.len() + 1).unwrap_or(u32::MAX)
 }
