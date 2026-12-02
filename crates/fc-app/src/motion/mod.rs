@@ -24,6 +24,7 @@ pub mod edit;
 pub mod keys;
 pub mod lightbox;
 pub mod path;
+pub mod precompose;
 pub mod properties;
 pub mod render;
 pub mod timeline;
@@ -36,6 +37,8 @@ mod component_tests;
 mod path_tests;
 #[cfg(test)]
 mod nest_tests;
+#[cfg(test)]
+mod compositions_tests;
 
 use crate::app::FrankApp;
 use crate::{theme, topbar, widgets};
@@ -96,7 +99,8 @@ pub struct Playback {
 pub struct MotionState {
     /// The design space Motion is open on; `None`: Motion is off.
     pub board: Option<BoardId>,
-    /// Open composition tabs (their frames), in order, and the one shown.
+    /// Open composition tabs, in order, and the one shown: composition ids (`Composition::id`; a frame's default
+    /// made first has its frame's id).
     pub tabs: Vec<Id>,
     pub active: Option<Id>,
     pub bottom_tab: BottomTab,
@@ -119,6 +123,10 @@ pub struct MotionState {
     pub custom_easing: Option<edit::CustomEasing>,
     /// The output section's compatibility notes (MO22.4.1).
     pub output_notes: properties::NotesCache,
+    /// The browser's composition row being renamed in place, with the text typed so far (MO1.3).
+    pub renaming: Option<browser::Renaming>,
+    /// The Precompose dialog (Ctrl+Shift+C, MO8.12.2), while it is open.
+    pub precompose: Option<precompose::PrecomposeDialog>,
 }
 
 /// Whether Motion is on: the open board is the design space Motion was opened on.
@@ -128,8 +136,13 @@ pub fn is_active(app: &FrankApp) -> bool {
 
 /// The composition shown in the viewer and the timeline.
 pub fn composition(app: &FrankApp) -> Option<&Composition> {
-    let frame = app.motion_ui.active?;
-    app.doc.timeline.composition(frame)
+    let composition = app.motion_ui.active?;
+    app.doc.timeline.composition_by_id(composition)
+}
+
+/// The frame of the composition shown.
+pub fn active_frame(app: &FrankApp) -> Option<Id> {
+    composition(app).map(|composition| composition.frame)
 }
 
 /// The mode switcher's Motion (MO1.1). From Draft it opens the board's design space first (making one with a
@@ -145,10 +158,15 @@ pub fn enter(app: &mut FrankApp) {
     }
     app.motion_ui.board = Some(app.current);
     app.motion_ui.playback = None;
-    let frame = frame_to_open(app);
-    match frame {
-        Some(frame) => open_composition(app, frame),
-        None => app.motion_ui.active = None,
+    let selected = app.sel.items.iter().find_map(|id| top_frame_of(app, *id));
+    let remembered = composition(app).map(Composition::id);
+    match (selected, remembered) {
+        (Some(frame), _) if active_frame(app) != Some(frame) => open_composition(app, frame),
+        (_, Some(remembered)) => open_tab(app, remembered),
+        _ => match frame_to_open(app) {
+            Some(frame) => open_composition(app, frame),
+            None => app.motion_ui.active = None,
+        },
     }
 }
 
@@ -158,12 +176,11 @@ pub fn leave(app: &mut FrankApp) {
     app.motion_ui.playback = None;
 }
 
-/// The frame [`enter`] opens.
+/// The frame [`enter`] opens when nothing is selected and no composition was open: the first animated one, else
+/// the first frame.
 fn frame_to_open(app: &FrankApp) -> Option<Id> {
-    let selected = app.sel.items.iter().find_map(|id| top_frame_of(app, *id));
-    let remembered = app.motion_ui.active.filter(|frame| app.doc.item(*frame).is_some());
     let first_composition = app.doc.timeline.compositions.iter().map(|composition| composition.frame).next();
-    selected.or(remembered).or(first_composition).or_else(|| top_frames(&app.doc).first().copied())
+    first_composition.or_else(|| top_frames(&app.doc).first().copied())
 }
 
 /// The top-level frame `id` is (or is inside).
@@ -187,18 +204,28 @@ pub fn top_frames(doc: &fc_core::Document) -> Vec<Id> {
         .collect()
 }
 
-/// Opens `frame`'s composition in a tab and shows it, making it with `composition_create` when the frame has none
-/// ("Animate" in the browser, MO3.4).
+/// Opens `frame`'s default composition in a tab and shows it, making it with `composition_create` when the frame
+/// has none ("Animate" in the browser, MO3.4).
 pub fn open_composition(app: &mut FrankApp, frame: Id) {
     if app.doc.timeline.composition(frame).is_none() && !edit::create_composition(app, frame) {
         return;
     }
-    let motion = &mut app.motion_ui;
-    if !motion.tabs.contains(&frame) {
-        motion.tabs.push(frame);
+    let Some(default) = app.doc.timeline.composition(frame).map(Composition::id) else { return };
+    open_tab(app, default);
+}
+
+/// Opens composition `composition` (`Composition::id`) in a tab and shows it (a row of the browser, a tab, a
+/// nested layer's "Open composition").
+pub fn open_tab(app: &mut FrankApp, composition: Id) {
+    if app.doc.timeline.composition_by_id(composition).is_none() {
+        return;
     }
-    if motion.active != Some(frame) {
-        motion.active = Some(frame);
+    let motion = &mut app.motion_ui;
+    if !motion.tabs.contains(&composition) {
+        motion.tabs.push(composition);
+    }
+    if motion.active != Some(composition) {
+        motion.active = Some(composition);
         motion.playhead_ms = 0.0;
         motion.playback = None;
         motion.timeline.selected_keys.clear();
@@ -207,10 +234,10 @@ pub fn open_composition(app: &mut FrankApp, frame: Id) {
 }
 
 /// Closes a composition tab (Ctrl+W); the composition stays.
-pub fn close_tab(app: &mut FrankApp, frame: Id) {
+pub fn close_tab(app: &mut FrankApp, composition: Id) {
     let motion = &mut app.motion_ui;
-    motion.tabs.retain(|tab| *tab != frame);
-    if motion.active == Some(frame) {
+    motion.tabs.retain(|tab| *tab != composition);
+    if motion.active == Some(composition) {
         motion.active = motion.tabs.last().copied();
         motion.playback = None;
         motion.viewer.fit_requested = true;
@@ -266,8 +293,8 @@ fn advance_playback(app: &mut FrankApp, ctx: &egui::Context) {
 
 /// Poses the board at the playhead (`MotionState::posed`), timing it for the footer.
 pub fn pose(app: &mut FrankApp) {
-    let Some(frame) = app.motion_ui.active else { return };
-    let Some(composition) = app.doc.timeline.composition(frame) else { return };
+    let Some(active) = app.motion_ui.active else { return };
+    let Some(composition) = app.doc.timeline.composition_by_id(active) else { return };
     let started = Instant::now();
     let playhead_ms = app.motion_ui.playhead_ms;
     app.motion_ui.posed.pose_at(&app.doc, app.doc_revision, composition, playhead_ms);
@@ -278,11 +305,11 @@ pub fn pose(app: &mut FrankApp) {
 /// middle. Returns the viewer's rect, where the toasts go.
 pub fn shell(app: &mut FrankApp, ui: &mut egui::Ui) -> egui::Rect {
     let ctx = ui.ctx().clone();
-    if app.motion_ui.active.is_some_and(|frame| app.doc.timeline.composition(frame).is_none()) {
-        // The composition was deleted (undo, an agent): close its tab.
-        if let Some(frame) = app.motion_ui.active {
-            close_tab(app, frame);
-        }
+    // A composition that was deleted (undo, an agent) closes its tab.
+    let gone: Vec<Id> =
+        app.motion_ui.tabs.iter().copied().filter(|tab| app.doc.timeline.composition_by_id(*tab).is_none()).collect();
+    for tab in gone {
+        close_tab(app, tab);
     }
     advance_playback(app, &ctx);
     render::poll(app, &ctx);
@@ -312,5 +339,6 @@ pub fn shell(app: &mut FrankApp, ui: &mut egui::Ui) -> egui::Rect {
         viewer_rect = viewer::show(app, ui);
     });
     edit::show_custom_easing(app, &ctx);
+    precompose::show(app, &ctx);
     viewer_rect
 }

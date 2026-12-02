@@ -112,6 +112,7 @@ pub const BINDINGS: &[Binding] = &[
     bind!(|app| nudge_layers(app, -BIG_STEP), key(ALT_SHIFT, Key::PageUp)),
     bind!(|app| nudge_layers(app, BIG_STEP), key(ALT_SHIFT, Key::PageDown)),
     bind!(duplicate_layers, key(COMMAND, Key::D)),
+    bind!(super::precompose::begin, key(COMMAND_SHIFT, Key::C)),
     // Compositions, queue, tabs.
     bind!(new_composition, key(COMMAND, Key::N)),
     bind!(|app| app.sel.clear(), key(COMMAND, Key::K)),
@@ -177,7 +178,7 @@ fn zoom_viewer(app: &mut FrankApp, factor: f32) {
 }
 
 fn fit_within_100(app: &mut FrankApp) {
-    let Some(frame) = app.motion_ui.active.and_then(|frame| app.doc.item(frame)) else { return };
+    let Some(frame) = super::active_frame(app).and_then(|frame| app.doc.item(frame)) else { return };
     let bounds = frame.transform.aabb();
     let rect = app.motion_ui.viewer.rect.0;
     super::viewer::fit(&mut app.motion_ui.viewer.cam, rect, bounds, 1.0);
@@ -322,7 +323,7 @@ fn deselect_all(app: &mut FrankApp) {
 
 /// Ctrl+A: every top-level layer of the composition.
 fn select_all_layers(app: &mut FrankApp) {
-    let Some(frame) = app.motion_ui.active else { return };
+    let Some(frame) = super::active_frame(app) else { return };
     let layers: Vec<fc_core::Id> = app
         .doc
         .items
@@ -352,7 +353,7 @@ fn duplicate_layers(app: &mut FrankApp) {
         let Some(layer) = composition.layer(node) else { continue };
         let read = fc_core::motion::read::KeysCopy {
             board: app.current,
-            composition: Some(fc_core::design_tree::NodeRef::Id(composition.frame)),
+            composition: Some(fc_core::design_tree::NodeRef::Id(composition.id())),
             node: fc_core::design_tree::NodeRef::Id(node),
             properties: None,
             start_ms: None,
@@ -360,7 +361,7 @@ fn duplicate_layers(app: &mut FrankApp) {
         };
         let Ok(copied) = fc_core::motion::read::copy(&app.doc, &read) else { continue };
         let paste = fc_core::motion::apply::KeysPaste {
-            composition: Some(fc_core::design_tree::NodeRef::Id(composition.frame)),
+            composition: Some(fc_core::design_tree::NodeRef::Id(composition.id())),
             nodes: vec![fc_core::design_tree::NodeRef::Id(copy)],
             at_ms: layer.start_ms(),
             tracks: copied.tracks,
@@ -373,13 +374,19 @@ fn duplicate_layers(app: &mut FrankApp) {
     }
 }
 
-/// Ctrl+N: a composition of the selected frame (or the open one's tab again).
+/// Ctrl+N: a composition of the selected frame, another one when it has one already (MO1.3); without a
+/// selection, the first frame that isn't animated yet.
 fn new_composition(app: &mut FrankApp) {
-    let frame = app.sel.items.iter().find_map(|id| super::top_frame_of(app, *id));
-    let frame = frame.or_else(|| super::top_frames(&app.doc).into_iter().find(|frame| app.doc.timeline.composition(*frame).is_none()));
+    let selected = app.sel.items.iter().find_map(|id| super::top_frame_of(app, *id));
+    if let Some(frame) = selected.filter(|frame| app.doc.timeline.composition(*frame).is_some()) {
+        edit::add_composition(app, frame);
+        return;
+    }
+    let is_plain = |frame: &fc_core::Id| app.doc.timeline.composition(*frame).is_none();
+    let frame = selected.or_else(|| super::top_frames(&app.doc).into_iter().find(is_plain));
     match frame {
         Some(frame) => super::open_composition(app, frame),
-        None => app.status = "Every frame here is a composition already".into(),
+        None => app.status = "Every frame here is a composition already; select one to add another".into(),
     }
 }
 
@@ -403,5 +410,5 @@ fn cycle_tab(app: &mut FrankApp, step: isize) {
     let Some(index) = tabs.iter().position(|tab| *tab == active) else { return };
     let count = tabs.len() as isize;
     let next = (index as isize + step).rem_euclid(count) as usize;
-    super::open_composition(app, tabs[next]);
+    super::open_tab(app, tabs[next]);
 }

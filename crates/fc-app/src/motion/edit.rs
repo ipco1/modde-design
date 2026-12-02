@@ -13,7 +13,7 @@ use fc_core::command::{Command, ItemPos, ItemTransform, ItemsMove};
 use fc_core::design_tree::NodeRef;
 use fc_core::design_tree::spec::ColorValue;
 use fc_core::motion::apply::{
-    AnimationStyleApply, CompositionCreate, CompositionUpdate, KeyInput, KeyPick, KeysInterpolationSet, KeysMove,
+    AnimationStyleApply, CompositionCreate, CompositionDelete, CompositionDuplicate, CompositionUpdate, KeyInput, KeyPick, KeysInterpolationSet, KeysMove,
     KeysPaste, KeysRemove, KeysScale, KeysSet, LayerTimingUpdate, LayersStagger, MAX_SCALE_FACTOR, RenderQueueAdd,
     MotionPathSet, PathPointInput, ScaleAnchor, StyleList, ValueInput, CompositionNest,
 };
@@ -81,8 +81,8 @@ pub fn run(app: &mut FrankApp, ops: Vec<MotionOp>) -> bool {
     app.dispatch(command).is_ok()
 }
 
-/// The active composition's frame as a reference.
-fn active(app: &FrankApp) -> Option<NodeRef> {
+/// The active composition as a reference (its id).
+pub(super) fn active(app: &FrankApp) -> Option<NodeRef> {
     app.motion_ui.active.map(node)
 }
 
@@ -91,6 +91,7 @@ pub fn create_composition(app: &mut FrankApp, frame: Id) -> bool {
     let create = CompositionCreate {
         frame: node(frame),
         name: None,
+        id: None,
         duration_ms: None,
         fps: None,
         background: None,
@@ -149,9 +150,9 @@ fn keys_set(app: &FrankApp, nodes: Vec<Id>, property: Property, time_ms: f32, va
     })
 }
 
-fn pick(app: &FrameRef, key: &KeyRef) -> KeyPick {
+fn pick(composition: &CompositionRef, key: &KeyRef) -> KeyPick {
     KeyPick {
-        composition: Some(node(app.0)),
+        composition: Some(node(composition.0)),
         nodes: vec![node(key.node)],
         property: Some(key.property),
         start_ms: Some(key.time_ms - PICK_SLACK_MS),
@@ -159,15 +160,15 @@ fn pick(app: &FrameRef, key: &KeyRef) -> KeyPick {
     }
 }
 
-/// The active composition's frame, for picks.
-struct FrameRef(Id);
+/// The active composition (`Composition::id`), for picks.
+struct CompositionRef(Id);
 
 /// The ◆ of a property (MO6.3): a key at the playhead goes, else one is set with the value shown now.
 pub fn toggle_key(app: &mut FrankApp, node_id: Id, property: Property) {
     let Some(composition) = super::composition(app) else { return };
     let time_ms = app.motion_ui.playhead_ms;
     if has_key_at(composition, node_id, property, time_ms) {
-        let frame = FrameRef(composition.frame);
+        let frame = CompositionRef(composition.id());
         let remove = KeysRemove { pick: pick(&frame, &KeyRef { node: node_id, property, time_ms }) };
         run(app, vec![MotionOp::KeysRemove(remove)]);
         return;
@@ -189,7 +190,7 @@ pub fn toggle_selected_keys(app: &mut FrankApp, properties: &[Property]) {
 
 /// The selected nodes inside the active composition's frame (not the frame itself).
 pub fn selected_nodes(app: &FrankApp) -> Vec<Id> {
-    let Some(frame) = app.motion_ui.active else { return Vec::new() };
+    let Some(frame) = super::active_frame(app) else { return Vec::new() };
     app.sel.items.iter().copied().filter(|id| *id != frame && super::top_frame_of(app, *id) == Some(frame)).collect()
 }
 
@@ -295,7 +296,7 @@ pub fn move_keys(app: &mut FrankApp, keys: &[KeyRef], by_ms: f32) -> Vec<KeyRef>
     if by_ms == 0.0 || keys.is_empty() {
         return keys.to_vec();
     }
-    let frame = FrameRef(composition.frame);
+    let frame = CompositionRef(composition.id());
     let mut ordered = keys.to_vec();
     ordered.sort_by(|a, b| a.time_ms.total_cmp(&b.time_ms));
     if by_ms > 0.0 {
@@ -313,7 +314,7 @@ pub fn move_keys(app: &mut FrankApp, keys: &[KeyRef], by_ms: f32) -> Vec<KeyRef>
 /// stretching (nearest first when squeezing), so a key never lands on a selected one that hasn't moved yet.
 /// Returns the keys where they ended up.
 pub fn scale_keys(app: &mut FrankApp, keys: &[KeyRef], anchor_ms: f32, factor: f32) -> Vec<KeyRef> {
-    let Some(frame) = app.motion_ui.active.map(FrameRef) else { return keys.to_vec() };
+    let Some(frame) = app.motion_ui.active.map(CompositionRef) else { return keys.to_vec() };
     if keys.is_empty() || (factor - 1.0).abs() < f32::EPSILON {
         return keys.to_vec();
     }
@@ -352,14 +353,14 @@ pub fn scale_factor(composition: &Composition, anchor_ms: f32, grab_ms: f32, del
 
 /// Deletes keys (Delete, MO10.7).
 pub fn delete_keys(app: &mut FrankApp, keys: &[KeyRef]) {
-    let Some(frame) = app.motion_ui.active.map(FrameRef) else { return };
+    let Some(frame) = app.motion_ui.active.map(CompositionRef) else { return };
     let ops = keys.iter().map(|key| MotionOp::KeysRemove(KeysRemove { pick: pick(&frame, key) })).collect();
     run(app, ops);
 }
 
 /// Sets the easing of keys (the key's menu, F9 and its family).
 pub fn set_easing(app: &mut FrankApp, keys: &[KeyRef], choice: EasingChoice) {
-    let Some(frame) = app.motion_ui.active.map(FrameRef) else { return };
+    let Some(frame) = app.motion_ui.active.map(CompositionRef) else { return };
     let ops = keys
         .iter()
         .map(|key| {
@@ -597,14 +598,15 @@ pub fn queue_add(app: &mut FrankApp) -> Option<u64> {
     outcome.items.first().copied()
 }
 
-/// `composition_nest`: puts the composition on `frame` into the open one, its bar starting at `start_ms` (the
-/// browser's "Nest in …" menu at the playhead, or a drag from the browser dropped on the timeline, MO3.6). The new
-/// nested bar is selected. `false` if it was refused (a cycle, no open composition); the reason goes to the toast.
-pub fn nest_composition(app: &mut FrankApp, frame: Id, start_ms: f32) -> bool {
+/// `composition_nest`: puts composition `nested` (`Composition::id`; a frame's id nests its default) into the open
+/// one, its bar starting at `start_ms` (the browser's "Nest in …" menu at the playhead, or a drag from the browser
+/// dropped on the timeline, MO3.6). The new nested bar is selected. `false` if it was refused (a cycle, no open
+/// composition); the reason goes to the toast.
+pub fn nest_composition(app: &mut FrankApp, nested: Id, start_ms: f32) -> bool {
     let Some(host) = app.motion_ui.active else { return false };
     let nest = CompositionNest {
         composition: Some(node(host)),
-        nested: vec![node(frame)],
+        nested: vec![node(nested)],
         start_ms: Some(start_ms.max(0.0)),
     };
     let command = Command::Motion(MotionCommand::Apply(MotionApply {
@@ -654,6 +656,84 @@ pub fn send_to_draft(app: &mut FrankApp, ctx: &egui::Context, frame: Id) {
     app.motion_ui.lightbox.sent_to = Some(target);
     let message = format!("“{}” was sent to Draft · {target_name}", name.unwrap_or_default());
     crate::toast::push(ctx, crate::toast::Toast::success(message).with_action("Open in Draft", super::lightbox::OPEN_DRAFT));
+}
+
+// ------------------------------------------------------------------ several compositions per frame (MO1.3)
+
+/// The browser's "New composition" on a frame (Ctrl+N on a frame that has one): `composition_create` with the
+/// frame's name and the next free number ("Button 2"), opened in a tab. Returns its id.
+pub fn add_composition(app: &mut FrankApp, frame: Id) -> Option<Id> {
+    let frame_name = app.doc.item(frame)?.name.clone();
+    let taken: Vec<&str> = app.doc.timeline.compositions_of(frame).map(|composition| composition.name.as_str()).collect();
+    let name = (2..).map(|number| format!("{frame_name} {number}")).find(|name| !taken.contains(&name.as_str()))?;
+    let create = CompositionCreate {
+        frame: node(frame),
+        name: Some(name.clone()),
+        id: None,
+        duration_ms: None,
+        fps: None,
+        background: None,
+        repeat: None,
+    };
+    if !run(app, vec![MotionOp::CompositionCreate(create)]) {
+        return None;
+    }
+    let made = app.doc.timeline.compositions_of(frame).find(|composition| composition.name == name)?.id();
+    super::open_tab(app, made);
+    Some(made)
+}
+
+/// Renames composition `composition` (the browser's Rename, F2 on its row). `false` if refused (a name its frame
+/// has already); the reason goes to the toast.
+pub fn rename_composition(app: &mut FrankApp, composition: Id, name: &str) -> bool {
+    let update = CompositionUpdate {
+        composition: Some(node(composition)),
+        name: Some(name.to_owned()),
+        ..Default::default()
+    };
+    run(app, vec![MotionOp::CompositionUpdate(update)])
+}
+
+/// Duplicate on a composition's row (MO1.3.1): a copy with its keys and settings, opened in a tab.
+pub fn duplicate_composition(app: &mut FrankApp, composition: Id) {
+    let before: Vec<Id> = app.doc.timeline.compositions.iter().map(Composition::id).collect();
+    let duplicate = CompositionDuplicate { composition: Some(node(composition)), ..Default::default() };
+    if !run(app, vec![MotionOp::CompositionDuplicate(duplicate)]) {
+        return;
+    }
+    let made = app.doc.timeline.compositions.iter().map(Composition::id).find(|id| !before.contains(id));
+    if let Some(made) = made {
+        super::open_tab(app, made);
+    }
+}
+
+/// "Set as default" on a composition's row (MO1.3.2). The old default gets an id of its own, so the tabs that
+/// showed it by its frame's id follow it.
+pub fn make_default(app: &mut FrankApp, composition: Id) {
+    let Some(target) = app.doc.timeline.composition_by_id(composition) else { return };
+    let frame = target.frame;
+    let old_default = app.doc.timeline.composition(frame).map(|old| old.name.clone());
+    let update = CompositionUpdate { composition: Some(node(composition)), is_default: true, ..Default::default() };
+    if !run(app, vec![MotionOp::CompositionUpdate(update)]) {
+        return;
+    }
+    let Some(old_default) = old_default else { return };
+    let Some(moved) = app.doc.timeline.compositions_of(frame).find(|old| old.name == old_default).map(Composition::id)
+    else {
+        return;
+    };
+    let motion = &mut app.motion_ui;
+    for tab in motion.tabs.iter_mut().chain(motion.active.iter_mut()) {
+        if *tab == frame && moved != frame {
+            *tab = moved;
+        }
+    }
+}
+
+/// Delete on a composition's row: the composition with its keys; the frame stays as designed.
+pub fn delete_composition(app: &mut FrankApp, composition: Id) {
+    let delete = CompositionDelete { composition: node(composition) };
+    run(app, vec![MotionOp::CompositionDelete(delete)]);
 }
 
 /// The custom easing window: four numbers of a CSS curve and a preview of it, applied to the keys it was opened on.

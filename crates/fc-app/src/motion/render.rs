@@ -115,7 +115,7 @@ fn start_next(app: &mut FrankApp) {
     }
     while let Some(id) = app.motion_ui.queue.pending.pop_front() {
         let Some(item) = app.doc.timeline.render_queue.iter().find(|item| item.id == id).copied() else { continue };
-        if app.doc.timeline.composition(item.composition).is_none() {
+        if app.doc.timeline.composition_by_id(item.composition).is_none() {
             app.motion_ui.queue.statuses.insert(id, ItemStatus::Failed("The composition is missing".into()));
             continue;
         }
@@ -273,7 +273,7 @@ fn queue_row(app: &FrankApp, ui: &mut Ui, index: usize, item: &RenderItem) -> bo
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
     let painter = ui.painter();
     painter.hline(rect.x_range(), rect.bottom(), egui::Stroke::new(1.0, theme::border_subtle()));
-    let composition = app.doc.timeline.composition(item.composition);
+    let composition = app.doc.timeline.composition_by_id(item.composition);
     let name = composition.map_or("Composition missing".to_owned(), |composition| composition.name.clone());
     let top = rect.top() + 16.0;
     painter.text(pos2(rect.left() + 16.0, top), Align2::LEFT_CENTER, (index + 1).to_string(), theme::regular(theme::UI_SM), theme::text_secondary());
@@ -284,7 +284,8 @@ fn queue_row(app: &FrankApp, ui: &mut Ui, index: usize, item: &RenderItem) -> bo
     let (status_text, status_color) = status_label(&status);
     let status_x = rect.right() - 280.0;
     painter.text(pos2(status_x, top), Align2::LEFT_CENTER, status_text, theme::regular(theme::UI_SM), status_color);
-    let frame_size = app.doc.item(item.composition).map(|frame| frame.transform.size).unwrap_or_default();
+    let frame = composition.and_then(|composition| app.doc.item(composition.frame));
+    let frame_size = frame.map(|frame| frame.transform.size).unwrap_or_default();
     let (width, height) = output::pixel_size(frame_size.x, frame_size.y, item.scale, item.format);
     let module = format!("Output module  {} · {width} × {height}", item.format.label());
     painter.text(pos2(rect.left() + 62.0, top + 20.0), Align2::LEFT_CENTER, module, theme::regular(theme::UI_XS), theme::text_secondary());
