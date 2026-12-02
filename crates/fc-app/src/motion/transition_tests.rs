@@ -43,3 +43,22 @@ fn the_section_writes_keys_that_land_on_each_variant() {
     let texts = painted_texts(&mut harness);
     assert!(has_text(&texts, "Variant transition") && has_text(&texts, "Write keys"), "the section shows");
 }
+
+#[test]
+fn the_browser_s_pick_names_each_variant_by_what_differs_and_writes_one_step() {
+    let children = json!([{ "type": "component_set", "key": "set", "name": "Button", "children": [
+        button("default", "#0C0A09", json!([8, 12])), button("hover", "#3F3B37", json!([8, 12])),
+        button("pressed", "#262626", json!([10, 12, 6, 12]))] }]);
+    let mut harness = Harness::with_children("transition-pick", children);
+    let (start, hover) = (harness.id("default"), harness.id("hover"));
+    let targets = super::transition::targets(&harness.app.doc, start);
+    let labels: Vec<&str> = targets.iter().map(|(_, label)| label.as_str()).collect();
+    assert_eq!(labels, ["state = hover", "state = pressed"]);
+    assert!(super::transition::write_one_step(&mut harness.app, start, hover));
+    let doc = &harness.app.doc;
+    let composition = doc.timeline.composition(start).expect("the pick made the main's composition");
+    assert_eq!((composition.name.as_str(), composition.duration_ms), ("default → hover", 150.0));
+    let fill_at = |time_ms: f32| frame_at(doc, start, time_ms).unwrap().item(start).unwrap().style.fill;
+    assert_eq!(fill_at(150.0), doc.item(hover).unwrap().style.fill, "the hover at 150 ms");
+    assert_eq!(harness.app.motion_ui.transition.steps.len(), 1, "the section shows the step it wrote");
+}

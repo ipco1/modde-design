@@ -23,7 +23,7 @@ use std::collections::BTreeMap;
 const FIELD_WIDTH: f32 = 120.0;
 const LENGTH_WIDTH: f32 = 64.0;
 /// A new step's length: MOA4's hover, the length the kit's frame shows.
-const NEW_STEP_MS: f32 = 150.0;
+pub const NEW_STEP_MS: f32 = 150.0;
 const MAX_STEP_MS: f32 = 10_000.0;
 /// The easings a step offers, by label.
 const EASINGS: [(&str, EasingPreset); 6] = [
@@ -62,6 +62,33 @@ pub fn variants(doc: &Document, main: Id) -> Vec<Id> {
     }
     let is_main = |id: &&Id| doc.item(**id).is_some_and(components::is_main);
     tree.children_of(set).iter().filter(is_main).copied().collect()
+}
+
+/// The variants `main` can go to, each named by the values that differ from `main`'s ("state = hover"), for the
+/// browser's "Transition to variant ›".
+pub fn targets(doc: &Document, main: Id) -> Vec<(Id, String)> {
+    let from = variant_values(doc, main);
+    variants(doc, main)
+        .into_iter()
+        .filter(|target| *target != main)
+        .map(|target| {
+            let values = variant_values(doc, target);
+            let differing: Vec<String> = values
+                .iter()
+                .filter(|(property, value)| from.get(*property) != Some(*value))
+                .map(|(property, value)| format!("{property} = {value}"))
+                .collect();
+            (target, differing.join(", "))
+        })
+        .collect()
+}
+
+/// Writes a one-step transition from `main` to `target` (the browser's pick: `NEW_STEP_MS`, ease out) and keeps
+/// the step in the section's draft, so the properties panel shows what was written; `false` if it was refused.
+pub fn write_one_step(app: &mut FrankApp, main: Id, target: Id) -> bool {
+    let step = DraftStep { target, duration_ms: NEW_STEP_MS, easing: EasingPreset::EaseOut };
+    app.motion_ui.transition = TransitionDraft { main: Some(main), steps: vec![step], notes: Vec::new() };
+    write_keys(app, main)
 }
 
 fn variant_values(doc: &Document, main: Id) -> BTreeMap<String, String> {

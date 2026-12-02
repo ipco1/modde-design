@@ -119,8 +119,15 @@ fn frames(app: &mut FrankApp, ui: &mut Ui) {
         }
         component_action = super::component::browser_section(app, ui);
     });
-    if let Some(super::component::ComponentAction::Open(main)) = component_action {
-        super::open_composition(app, main);
+    match component_action {
+        Some(super::component::ComponentAction::Open(main)) => super::open_composition(app, main),
+        Some(super::component::ComponentAction::Transition { main, target }) => {
+            // The transition makes the main's composition (named after its stages) when it has none.
+            if super::transition::write_one_step(app, main, target) {
+                super::open_composition(app, main);
+            }
+        }
+        None => {}
     }
     let ctx = ui.ctx().clone();
     match action {
