@@ -77,4 +77,32 @@ error), `Account/SessionRow` (this device, other), `Account/LinkedRow` (linked, 
 MCP parity: none of this changes the board model. Sign-in and tokens are app and server state; an agent never
 signs in for the user.
 
-## Part 3 · Collaboration (next)
+## Part 3 · Collaboration (done, waiting for approval)
+
+Pencil: frame `14 · Collaboration` (`CrUcg`), after Account. Exports: `docs/design/interfaz/pantallas/collaboration/`.
+
+Sources: Figma's Share dialog (invite field with a role, who has access, link access, copy link), its multiplayer
+(avatars in the toolbar, click to follow, spotlight, cursor chat with `/`), comments (`C`, pins and a panel with
+filters), notifications (the bell) and version history; the app today (`topbar/share.rs`: you, agents over MCP,
+the board link, the MCP config; `people.rs`; the existing `CommentThread`, `CommentPin`, `Cursor` and `AvatarStack`).
+Agents are collaborators: they appear in the people list, with a cursor, in mentions and in the activity.
+
+| Place | Content |
+|:--|:--|
+| Share, signed in | Invite field (chips: person, valid, invalid with a message; suggestions) and a role · Who has access (you, owner, editor, viewer, pending invite with resend, agent) · role menu (can edit, view, comment, make owner, remove access) · Link (only people invited / anyone with the link, can view or edit; expiry and password *judgment*) · Copy link · Connect an agent · toast after inviting |
+| Share, signed out | Today's local share: sign in banner, who can edit (you, agents), the `fc://` board link, the MCP config |
+| Presence | Avatars in the top bar (active, idle, following, agent, +N) · hover card (follow, wave, comment) · follow mode (frame in the person's colour, Stop · Esc) · spotlight request · cursors with names, cursor chat, the agent's cursor with what it is doing |
+| Comments | Pins on the board · panel with All, Unread, Mine, Resolved · thread · new comment with @ for people and agents |
+| Notifications | Bell panel: All, Mentions, Requests · access request with Decline and Let them edit · mentions, agent finished, resolved, task due |
+| Activity | Changes by people and agents (Undo on an agent's change) · named versions (show, restore, duplicate, rename, copy link) · Save a version… |
+| Access states | No access (request with a note, switch account) · view only (toolbar hidden, Request to edit) · offline (changes kept, sync later) |
+| Settings › Team | Team name · invite · members with roles (owner, admin, member, guest) · pending invite · leave the team. Roles are *judgment*, after Figma's team roles |
+
+**Components:** `Collab/PersonRow` (you, editor, viewer, pending, agent, owner), `Collab/InviteChip` (valid,
+invalid, person), `Collab/LinkAccess` (restricted, view, edit, local), `Collab/PresenceAvatar` (active, idle,
+following, agent, more), `Collab/NotificationRow` (unread, read, request), `Collab/ActivityRow` (person, agent,
+version), `Collab/CommentItem` (unread, read, resolved, selected).
+
+MCP parity, when built: invites, roles, link access, comments, resolve and versions are user actions, so each needs
+a Command and a tool (people and comments already have some, `people_add`, `people_rename`). Follow, spotlight and
+cursor chat are view state, not model changes.

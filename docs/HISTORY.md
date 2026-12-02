@@ -2,6 +2,16 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-30 · Collaboration (part 3 of settings, account, collaboration)
+- Pencil, new frame `14 · Collaboration` (`CrUcg`) after `13 · Account`: 7 components with their states (person
+  row, invite chip, link access, presence avatar, notification, activity, comment item); Share signed in, typing
+  invites with an error and suggestions, role menu, link menu, signed-out local share, invite toast; presence
+  (avatars, hover card, follow, spotlight, cursors and cursor chat with the agent); comments panel with pins, new
+  comment with mentions, notifications, activity with versions; no access, view only, offline; Settings › Team;
+  dark copies.
+- Doc: `docs/design/settings-account-collab.md` part 3. Exports: `docs/design/interfaz/pantallas/collaboration/`.
+- Verified: Pencil screenshots of every screen and component. Not verified: no app code changed.
+
 ## 2026-11-30 · Account (part 2 of settings, account, collaboration)
 - Pencil, new frame `13 · Account` (`tNvZS`) next to `12 · Settings`: 9 components with their states (avatar
   button, field, provider button, code input, session, linked method, token, plan card, invoice), 8 sign-in
