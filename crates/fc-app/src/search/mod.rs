@@ -18,7 +18,7 @@ mod panel;
 mod results;
 
 use crate::app::FrankApp;
-use crate::shortcuts::{Binding, Keys, Scope, command};
+use crate::shortcuts::{Binding, Group, Keys, Scope, command};
 use eframe::egui::{self, Key};
 use fc_core::author::Author;
 use fc_core::search::{LastSeen, SearchArgs, SearchIndex, SearchResults};
@@ -30,8 +30,22 @@ pub use mark::paint as paint_marks;
 /// Ctrl+K opens the search box (also over the page editor and the dashboard; in a text field Ctrl+K stays the
 /// text's link shortcut), Ctrl+F finds in the open board.
 pub const BINDINGS: &[Binding] = &[
-    Binding { keys: Keys::Consume(&[command(Key::K)]), scope: Scope::App, run: open_panel },
-    Binding { keys: Keys::Consume(&[command(Key::F)]), scope: Scope::Canvas, run: find::open },
+    Binding {
+        id: "app.search",
+        name: "Search",
+        group: Group::App,
+        keys: Keys::Consume(&[command(Key::K)]),
+        scope: Scope::App,
+        run: open_panel,
+    },
+    Binding {
+        id: "edit.find",
+        name: "Find in the board",
+        group: Group::Edit,
+        keys: Keys::Consume(&[command(Key::F)]),
+        scope: Scope::Canvas,
+        run: find::open,
+    },
 ];
 
 /// The search UI's state. Lives in `FrankApp::search_ui`.

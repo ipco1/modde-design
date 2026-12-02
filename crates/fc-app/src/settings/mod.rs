@@ -64,6 +64,9 @@ pub const HELP_PAGE: &str = "https://github.com/ipco1/kiroween1#readme";
 
 /// `Ctrl+,` opens Settings, from anywhere but a text field.
 pub const BINDINGS: &[Binding] = &[Binding {
+    id: "app.settings",
+    name: "Settings",
+    group: crate::shortcuts::Group::App,
     keys: Keys::Consume(&[KeyboardShortcut::new(Modifiers::COMMAND, Key::Comma)]),
     scope: Scope::App,
     run: open,
@@ -147,7 +150,6 @@ pub struct SettingsState {
     pub is_open: bool,
     pub section: Section,
     /// The Keyboard shortcuts section's state (search, the row being recorded).
-    #[expect(dead_code, reason = "the shortcuts section's search and recording are being built")]
     pub keyboard: keyboard::KeyboardState,
     /// The last update check (General and About show it).
     pub updates: updates::UpdatesState,

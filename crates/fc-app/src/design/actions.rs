@@ -4,7 +4,7 @@
 
 use crate::app::FrankApp;
 use crate::canvas;
-use crate::shortcuts::{Binding, Keys, Scope};
+use crate::shortcuts::{Binding, Group, Keys, Scope};
 use crate::theme;
 use crate::tool::{TOOLS, Tool};
 use crate::widgets::{self, MenuRowKind};
@@ -18,8 +18,14 @@ use fc_core::Command;
 const MENU_WIDTH: f32 = 420.0;
 const LIST_HEIGHT: f32 = 360.0;
 
-pub const BINDINGS: &[Binding] =
-    &[Binding { keys: Keys::Consume(&[crate::shortcuts::command(Key::Slash)]), scope: Scope::Canvas, run: open }];
+pub const BINDINGS: &[Binding] = &[Binding {
+    id: "design.actions",
+    name: "Actions menu",
+    group: Group::Design,
+    keys: Keys::Consume(&[crate::shortcuts::command(Key::Slash)]),
+    scope: Scope::Canvas,
+    run: open,
+}];
 
 /// One action of the menu.
 struct Action {

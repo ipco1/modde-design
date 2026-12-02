@@ -10,6 +10,7 @@ use crate::model::Id;
 use crate::workspace::BoardId;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub const SOCKET_FILE: &str = ".frankencanvas.sock";
@@ -349,10 +350,6 @@ pub struct PrefsSet {
     /// Times read 21:30 (true, the default) or 9:30 PM (false).
     #[serde(default)]
     pub uses_24_hour_clock: Option<bool>,
-    /// The shortcuts turned off, as the shortcuts window (`?`) writes their keys ("Ctrl+D", "N"). Replaces the list;
-    /// `[]` turns every shortcut back on.
-    #[serde(default)]
-    pub disabled_shortcuts: Option<Vec<String>>,
     /// New boards show the dot grid (Settings › Canvas › Show the dot grid). On by default.
     #[serde(default)]
     pub new_board_shows_grid: Option<bool>,
@@ -391,6 +388,33 @@ pub struct PrefsSet {
     pub reduce_motion: Option<ReduceMotion>,
 
     // -- Keyboard shortcuts --
+    /// Which keyboard shortcuts are in use (Settings › Keyboard shortcuts, the select at the top):
+    /// `after_effects` (the default set: After Effects' keys in Motion, the app's own keys in Draft and Design) or
+    /// `custom` (the default set with the user's changes in `custom_shortcuts` and `shortcuts_on`, kept while the
+    /// default set is in use). Changing a shortcut switches to `custom`, unless this field says otherwise in the same
+    /// call.
+    #[serde(default)]
+    pub shortcut_set: Option<ShortcutSet>,
+    /// New keys for shortcuts, by shortcut id (Settings › Keyboard shortcuts: click a row's keys and press new
+    /// ones), such as `{"edit.duplicate": ["Ctrl+J"]}`. Each id gets every combination that fires it, at most 4,
+    /// written like `Ctrl+Shift+D`, `Alt+Up`, `F9`, `Shift+/` (Ctrl is Cmd on a Mac); `[]` leaves it with no keys and
+    /// `null` gives it back its default keys. Ids not named keep theirs. Keys another shortcut that is on already
+    /// uses are refused: give that one other keys, or turn it off, in the same call. `lists_shortcuts` lists every id.
+    #[serde(default)]
+    pub custom_shortcuts: Option<BTreeMap<String, Option<Vec<String>>>>,
+    /// Turns shortcuts on (`true`) or off (`false`) by id (Settings › Keyboard shortcuts, the switch on each row).
+    /// An off shortcut keeps its keys and does nothing; its keys reach the rest of the app. Ids not named stay.
+    #[serde(default)]
+    pub shortcuts_on: Option<BTreeMap<String, bool>>,
+    /// `true` restores every shortcut (Settings › Keyboard shortcuts › Restore defaults): the `after_effects` set,
+    /// every shortcut on with its default keys, the user's changes gone. Applied before the other shortcut fields of
+    /// the same call.
+    #[serde(default)]
+    pub restores_default_shortcuts: Option<bool>,
+    /// `true` makes the answer list every shortcut in `shortcuts` (its id, name, group, the keys in use, whether it
+    /// is on and whether it has its default keys), to find the ids. Changes nothing.
+    #[serde(default)]
+    pub lists_shortcuts: Option<bool>,
 
     // -- Canvas, Media, Storage --
     /// The minimap shows in the board's corner (Settings › Canvas › Show the minimap). On by default. The toolbar's
@@ -729,6 +753,20 @@ pub fn call_from(
     _timeout: std::time::Duration,
 ) -> std::io::Result<Response> {
     Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "live mode needs Unix sockets"))
+}
+
+// The preference types of Settings › Keyboard shortcuts (`PrefsSet`).
+
+/// A set of keyboard shortcuts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ShortcutSet {
+    /// The default keys: After Effects' in Motion, the app's own in Draft and Design. It can't be edited: a change
+    /// goes into `custom`, as "Save as" does in After Effects.
+    #[default]
+    AfterEffects,
+    /// The default keys with the user's changes.
+    Custom,
 }
 
 // The preference types of Settings › Canvas, Media and Storage (`PrefsSet`).

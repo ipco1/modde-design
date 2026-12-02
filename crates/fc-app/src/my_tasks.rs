@@ -13,7 +13,7 @@ use crate::canvas::cards::{due_label, initial, person_fill};
 use crate::clock::Today;
 use crate::canvas::{overdue_fill, overdue_text};
 use crate::icons::{self, Icon};
-use crate::shortcuts::{Binding, Keys, Scope, command_shift};
+use crate::shortcuts::{Binding, Group, Keys, Scope, command_shift};
 use crate::theme;
 use crate::widgets::{self, BadgeKind, IconButtonSize, MenuRowKind, Segment, SegmentContent};
 use crate::widgets::TooltipExt;
@@ -29,8 +29,14 @@ use fc_core::workspace::BoardId;
 use std::collections::HashMap;
 
 /// Ctrl+Shift+T opens or closes My tasks.
-pub const BINDINGS: &[Binding] =
-    &[Binding { keys: Keys::Consume(&[command_shift(Key::T)]), scope: Scope::App, run: toggle }];
+pub const BINDINGS: &[Binding] = &[Binding {
+    id: "app.my_tasks",
+    name: "Show or hide My tasks",
+    group: Group::App,
+    keys: Keys::Consume(&[command_shift(Key::T)]),
+    scope: Scope::App,
+    run: toggle,
+}];
 
 /// Space between the canvas edge and the screen's content.
 const PAGE_MARGIN: f32 = 32.0;

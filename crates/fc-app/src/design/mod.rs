@@ -45,7 +45,7 @@ mod bench;
 
 use crate::app::FrankApp;
 use crate::canvas;
-use crate::shortcuts::{Binding, Keys, Scope};
+use crate::shortcuts::{Binding, Group, Keys, Scope};
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 use fc_core::auto_layout::{LayoutCommand, LayoutSet, LayoutWrap};
 use crate::tool::Tool;
@@ -65,16 +65,25 @@ const LINE_WIDTH: f32 = 2.0;
 /// Ctrl+Shift+4 shows or hides layout guides.
 pub const BINDINGS: &[Binding] = &[
     Binding {
+        id: "design.auto_layout",
+        name: "Add auto layout",
+        group: Group::Design,
         keys: Keys::Consume(&[KeyboardShortcut::new(Modifiers::SHIFT, Key::A)]),
         scope: Scope::Canvas,
         run: add_auto_layout,
     },
     Binding {
+        id: "design.place_image",
+        name: "Place an image",
+        group: Group::Design,
         keys: Keys::Consume(&[crate::shortcuts::command_shift(Key::K)]),
         scope: Scope::Canvas,
         run: place_image,
     },
     Binding {
+        id: "design.layout_guides",
+        name: "Show or hide layout guides",
+        group: Group::Design,
         keys: Keys::Consume(&[crate::shortcuts::command_shift(Key::Num4)]),
         scope: Scope::Canvas,
         run: layout_guides::toggle,
