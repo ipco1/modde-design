@@ -112,7 +112,8 @@ fn the_language_select_offers_english() {
 fn the_region_preferences_patch_and_old_files_keep_the_defaults() {
     let mut prefs = crate::prefs::Prefs::default();
     assert_eq!((prefs.date_format, prefs.week_start), (DateFormat::DayMonthYear, WeekStart::Monday));
-    let set = PrefsSet { date_format: Some(DateFormat::Iso), week_start: Some(WeekStart::Saturday), ..Default::default() };
+    let set =
+        PrefsSet { date_format: Some(DateFormat::Iso), week_start: Some(WeekStart::Saturday), ..Default::default() };
     assert_eq!(crate::prefs::check(&set), Ok(()));
     crate::prefs::patch(&mut prefs, &set);
     assert_eq!((prefs.date_format, prefs.week_start), (DateFormat::Iso, WeekStart::Saturday));

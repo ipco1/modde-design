@@ -17,7 +17,8 @@ const GLIDE_SECS: f64 = 0.3;
 const LINGER_SECS: f64 = 8.0;
 const FADE_SECS: f64 = 1.0;
 /// The pointer (pen `Cursor Kiro` › Arrow: 13 × 19, a 1 px white edge), from its tip.
-const ARROW: [(f32, f32); 7] = [(0.0, 0.0), (0.0, 16.0), (4.5, 12.0), (7.5, 19.0), (10.0, 18.0), (7.0, 11.0), (13.0, 11.0)];
+const ARROW: [(f32, f32); 7] =
+    [(0.0, 0.0), (0.0, 16.0), (4.5, 12.0), (7.5, 19.0), (10.0, 18.0), (7.0, 11.0), (13.0, 11.0)];
 /// The arrow as triangles over [`ARROW`]'s points: it isn't convex, so it is filled in parts.
 const ARROW_TRIANGLES: [[usize; 3]; 5] = [[0, 1, 2], [0, 2, 5], [0, 5, 6], [2, 3, 4], [2, 4, 5]];
 /// The label (pen `Cursor/agent` › Label): 14 px right of the tip and 18 below, 22 tall, 8 px padding, a 12 px plug

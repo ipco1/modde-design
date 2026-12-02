@@ -266,15 +266,12 @@ pub fn poll_with(app: &mut FrankApp, ctx: &egui::Context, access: Access) {
             let _ = p.reply.send(Response::err(refusal));
             continue;
         }
-        let p = match into_question(p, access) {
-            Ok(waiting) => {
-                if let Some(server) = app.remote.as_mut() {
-                    server.asks.push(waiting);
-                }
-                continue;
+        if let Some((agent, deletion)) = question_for(&p, access) {
+            if let Some(server) = app.remote.as_mut() {
+                server.asks.push(ask::Waiting { pending: p, agent, deletion });
             }
-            Err(p) => p,
-        };
+            continue;
+        }
         let resp = handle(app, ctx, p.req, p.from.as_ref());
         let _ = p.reply.send(resp);
     }
@@ -334,15 +331,14 @@ fn changes_the_project(req: &Request) -> bool {
     }
 }
 
-/// `p` as a question for the user when it is an agent's deletion and the user asks first; else `p` back.
-fn into_question(p: Pending, access: Access) -> Result<ask::Waiting, Pending> {
+/// The agent and its deletion, when `p` is an agent's deletion and the user asks first.
+fn question_for(p: &Pending, access: Access) -> Option<(String, fc_core::remote::Deletion)> {
     if !access.asks_before_deletes {
-        return Err(p);
+        return None;
     }
-    let Request::Apply { command, agent: Some(turn) } = &p.req else { return Err(p) };
-    let Some(deletion) = fc_core::remote::deletion(command) else { return Err(p) };
-    let agent = turn.client.clone();
-    Ok(ask::Waiting { pending: p, agent, deletion })
+    let Request::Apply { command, agent: Some(turn) } = &p.req else { return None };
+    let deletion = fc_core::remote::deletion(command)?;
+    Some((turn.client.clone(), deletion))
 }
 
 /// Remembers the agents heard from in `prefs.json` (for "Last seen" after a restart), at most every
@@ -394,7 +390,8 @@ fn handle(app: &mut FrankApp, ctx: &egui::Context, req: Request, from: Option<&C
         }
         Request::Checkpoint => {
             app.end_agent_turn();
-            let finished = app.remote.as_ref().and_then(|server| server.shared.change_clients(|registry| registry.end_turn(from)));
+            let server = app.remote.as_ref();
+            let finished = server.and_then(|server| server.shared.change_clients(|registry| registry.end_turn(from)));
             if let Some(finished) = finished {
                 crate::reminders::agent_finished(app, &finished.agent, finished.changes, finished.board);
             }
@@ -528,7 +525,10 @@ fn handle(app: &mut FrankApp, ctx: &egui::Context, req: Request, from: Option<&C
             Err(message) => Response::err(message),
         },
         // The socket threads answer hellos themselves; one that reaches the UI thread (tests) gets the same.
-        Request::Hello => Response::ok(hello_reply(app.remote.as_ref().is_none_or(|server| server.access.is_server_on))),
+        Request::Hello => {
+            let is_accepting = app.remote.as_ref().is_none_or(|server| server.access.is_server_on);
+            Response::ok(hello_reply(is_accepting))
+        }
     }
 }
 
@@ -756,7 +756,8 @@ mod unix {
     /// the UI thread.
     fn answer(req: Request, line: &[u8], tx: &Sender<Pending>, ctx: &egui::Context, shared: &Shared) -> Response {
         // The `from` beside the request; a line without one (or with a broken one) is anonymous.
-        let from = serde_json::from_slice::<RequestFrom>(line).ok().and_then(|line| line.from).map(|from| from.capped());
+        let from = serde_json::from_slice::<RequestFrom>(line).ok().and_then(|line| line.from);
+        let from = from.map(fc_core::remote::ClientHello::capped);
         let now_ms = fc_core::author::unix_ms_now();
         let key = match shared.change_clients(|registry| registry.saw(from.as_ref(), &req, now_ms)) {
             Ok(key) => key,
@@ -771,7 +772,8 @@ mod unix {
         }
         // A deletion may wait for the user ("Ask before an agent deletes"), but only from an fc-mcp that sends
         // `from`, which waits as long.
-        let is_deletion = matches!(&req, Request::Apply { command, .. } if fc_core::remote::deletion(command).is_some());
+        let is_deletion =
+            matches!(&req, Request::Apply { command, .. } if fc_core::remote::deletion(command).is_some());
         let timeout = if is_deletion && from.is_some() { ASK_TIMEOUT } else { REPLY_TIMEOUT };
         ask_ui(req, key, tx, ctx, timeout)
     }
@@ -1042,8 +1044,10 @@ mod tests {
     /// Sends `req` from a client thread as `from`, polling the app with `access` until it answers.
     fn ask_with(app: &mut FrankApp, ctx: &egui::Context, access: Access, req: Request) -> Response {
         let root = app.root.clone();
-        let from = fc_core::remote::ClientHello { client: "kiro".into(), session: 9, fc_mcp_version: clients::APP_VERSION.into() };
-        let client = std::thread::spawn(move || fc_core::remote::call_from(&root, &req, Some(&from), Duration::from_secs(5)));
+        let version = clients::APP_VERSION.into();
+        let from = fc_core::remote::ClientHello { client: "kiro".into(), session: 9, fc_mcp_version: version };
+        let timeout = Duration::from_secs(5);
+        let client = std::thread::spawn(move || fc_core::remote::call_from(&root, &req, Some(&from), timeout));
         let start = Instant::now();
         while !client.is_finished() {
             assert!(start.elapsed() < Duration::from_secs(5), "no answer");
@@ -1082,8 +1086,9 @@ mod tests {
         for change in [Request::UndoOwn { client: "kiro".into() }, Request::Undo, Request::Redo] {
             assert_eq!(ask_with(&mut app, &ctx, reads_only, change).error.as_deref(), Some(READS_ONLY));
         }
-        let prefs = ViewCommand::PrefsSet(fc_core::remote::PrefsSet { shows_undo_redo: Some(false), ..Default::default() });
-        assert_eq!(ask_with(&mut app, &ctx, reads_only, Request::View { view: prefs }).error.as_deref(), Some(READS_ONLY));
+        let set = fc_core::remote::PrefsSet { shows_undo_redo: Some(false), ..Default::default() };
+        let prefs = Request::View { view: ViewCommand::PrefsSet(set) };
+        assert_eq!(ask_with(&mut app, &ctx, reads_only, prefs).error.as_deref(), Some(READS_ONLY));
 
         assert!(ask_with(&mut app, &ctx, reads_only, Request::Tree).ok, "reads still work");
         assert!(ask_with(&mut app, &ctx, reads_only, Request::Status).ok);

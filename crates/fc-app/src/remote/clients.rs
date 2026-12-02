@@ -102,9 +102,17 @@ impl Registry {
     /// Notes a request line from `from` (or, from an older fc-mcp, the client its request names) at `now_ms`.
     /// Returns who sent it, or `Err` when the user disconnected that agent. Lines that name no agent (scripts,
     /// tests) pass unlisted.
-    pub fn saw(&mut self, from: Option<&ClientHello>, request: &Request, now_ms: u64) -> Result<Option<ClientKey>, Disconnected> {
+    pub fn saw(
+        &mut self,
+        from: Option<&ClientHello>,
+        request: &Request,
+        now_ms: u64,
+    ) -> Result<Option<ClientKey>, Disconnected> {
         let (key, version) = match from {
-            Some(hello) => (ClientKey { name: hello.client.clone(), session: Some(hello.session) }, Some(&hello.fc_mcp_version)),
+            Some(hello) => {
+                let key = ClientKey { name: hello.client.clone(), session: Some(hello.session) };
+                (key, Some(&hello.fc_mcp_version))
+            }
             None => match client_named_in(request) {
                 Some(name) => (ClientKey { name: name.to_owned(), session: None }, None),
                 None => return Ok(None),
@@ -156,7 +164,10 @@ impl Registry {
     pub fn end_turn(&mut self, key: Option<&ClientKey>) -> Option<FinishedTurn> {
         let entry = match key {
             Some(key) => self.entries.iter_mut().find(|entry| entry.key == *key)?,
-            None => self.entries.iter_mut().filter(|entry| entry.changes_in_turn > 0).max_by_key(|entry| entry.last_edit_ms)?,
+            None => {
+                let changed = self.entries.iter_mut().filter(|entry| entry.changes_in_turn > 0);
+                changed.max_by_key(|entry| entry.last_edit_ms)?
+            }
         };
         let changes = std::mem::take(&mut entry.changes_in_turn);
         (changes > 0).then(|| FinishedTurn { agent: entry.key.name.clone(), changes, board: entry.last_board })
@@ -301,7 +312,8 @@ mod tests {
         let mut registry = Registry::default();
         registry.saw(Some(&hello("Claude Desktop", 2, "0.0.1+old")), &Request::Status, 5).unwrap();
         let turn = fc_core::remote::AgentTurn { client: "T3 Code".into(), turn: 1 };
-        let apply = Request::Apply { command: fc_core::Command::BoardDelete(fc_core::command::BoardDelete { board: 1 }), agent: Some(turn) };
+        let command = fc_core::Command::BoardDelete(fc_core::command::BoardDelete { board: 1 });
+        let apply = Request::Apply { command, agent: Some(turn) };
         let key = registry.saw(None, &apply, 6).unwrap().expect("named by its command");
         assert_eq!(key.session, None);
         let rows = registry.rows(7);
@@ -347,7 +359,8 @@ mod tests {
         let known = vec![KnownAgent { name: "Kiro".into(), last_seen_ms: 1 }];
         let seen = vec![KnownAgent { name: "Kiro".into(), last_seen_ms: 9 }];
         assert_eq!(remember(&known, &seen), seen);
-        let many: Vec<KnownAgent> = (0..12).map(|index| KnownAgent { name: format!("A{index}"), last_seen_ms: index }).collect();
+        let agent = |index: u64| KnownAgent { name: format!("A{index}"), last_seen_ms: index };
+        let many: Vec<KnownAgent> = (0..12).map(agent).collect();
         let kept = remember(&[], &many);
         assert_eq!(kept.len(), MAX_KNOWN_AGENTS);
         assert_eq!(kept[0].name, "A11");

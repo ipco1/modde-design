@@ -56,9 +56,10 @@ fn rasterize(harness: &mut AppHarness) -> (Vec<Pixel>, usize, usize) {
     for primitive in primitives {
         let epaint::Primitive::Mesh(mesh) = primitive.primitive else { continue };
         let Some(texture) = textures.get(&mesh.texture_id) else { continue };
-        let clip = primitive.clip_rect.intersect(Rect::from_min_size(Pos2::ZERO, Vec2::new(width as f32, height as f32)));
-        for triangle in mesh.indices.chunks_exact(3) {
-            let [a, b, c] = [0, 1, 2].map(|corner| &mesh.vertices[triangle[corner] as usize]);
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(width as f32, height as f32));
+        let clip = primitive.clip_rect.intersect(screen);
+        for triangle in mesh.indices.as_chunks::<3>().0 {
+            let [a, b, c] = triangle.map(|index| &mesh.vertices[index as usize]);
             fill_triangle(&mut canvas, width, clip, [a, b, c], texture);
         }
     }
@@ -69,7 +70,13 @@ fn edge(a: Pos2, b: Pos2, p: Pos2) -> f32 {
     (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)
 }
 
-fn fill_triangle(canvas: &mut [Pixel], width: usize, clip: Rect, corners: [&epaint::Vertex; 3], texture: &epaint::ColorImage) {
+fn fill_triangle(
+    canvas: &mut [Pixel],
+    width: usize,
+    clip: Rect,
+    corners: [&epaint::Vertex; 3],
+    texture: &epaint::ColorImage,
+) {
     let [a, b, c] = corners;
     let area = edge(a.pos, b.pos, c.pos);
     if area.abs() < 1e-8 {

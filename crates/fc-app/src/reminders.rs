@@ -184,7 +184,8 @@ fn rescan(app: &mut FrankApp, switches: NoticeSwitches) {
     state.last_operation = app.journal.operations().next_back().map(|operation| operation.id);
     state.schedule = scan.schedule;
     for comment in comments {
-        let notice = Notice { kind: NoticeKind::Commented { by: comment.by }, target: comment.target, title: comment.text };
+        let kind = NoticeKind::Commented { by: comment.by };
+        let notice = Notice { kind, target: comment.target, title: comment.text };
         push_notice(state, notice, switches);
     }
     let now_assigned: HashSet<TaskRef> = scan.assigned_to_me.iter().map(|(task, _)| *task).collect();
@@ -198,7 +199,8 @@ fn rescan(app: &mut FrankApp, switches: NoticeSwitches) {
         let Some(agent) = agents.get(&task.board()) else { continue };
         if !before.contains(&task) {
             let title = richtext::plain_text(&text);
-            let notice = Notice { kind: NoticeKind::Assigned { by: agent.clone() }, target: NoticeTarget::Task(task), title };
+            let kind = NoticeKind::Assigned { by: agent.clone() };
+            let notice = Notice { kind, target: NoticeTarget::Task(task), title };
             push_notice(state, notice, switches);
         }
     }

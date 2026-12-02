@@ -767,7 +767,8 @@ mod client_tests {
     fn only_the_access_fields_count_as_agent_access() {
         let set = PrefsSet { agents_can_edit: Some(false), shows_agent_cursor: Some(false), ..Default::default() };
         assert_eq!(set.agent_access_fields(), vec!["agents_can_edit"]);
-        assert!(PrefsSet { week_start: Some(WeekStart::Sunday), ..Default::default() }.agent_access_fields().is_empty());
+        let region = PrefsSet { week_start: Some(WeekStart::Sunday), ..Default::default() };
+        assert!(region.agent_access_fields().is_empty());
     }
 
     #[test]
