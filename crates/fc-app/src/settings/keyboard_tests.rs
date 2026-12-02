@@ -358,3 +358,76 @@ fn capture_the_page_and_its_states_in_both_themes() {
     }
     crate::theme::set_mode(&eframe::egui::Context::default(), crate::theme::ThemeMode::Light);
 }
+
+/// MCP parity: an agent's `prefs_set` over the live socket lists the shortcuts, rebinds one, turns one off and
+/// restores the defaults, as the page's rows do.
+#[cfg(unix)]
+#[test]
+fn an_agent_rebinds_turns_off_lists_and_restores_shortcuts_over_the_live_socket() {
+    use fc_core::remote::{ClientHello, Request, ViewCommand};
+    let _turn = ShortcutsTurn::take();
+    let mut harness = super::super::agent::full_app::AppHarness::new("keyboard-agent");
+    let agent = ClientHello { client: "Kiro".into(), session: 1, fc_mcp_version: crate::remote::APP_VERSION.into() };
+    let mut ask = |set: PrefsSet| {
+        let request = Request::View { view: ViewCommand::PrefsSet(set) };
+        harness.ask(request, Some(agent.clone()))
+    };
+    let listed = ask(PrefsSet { lists_shortcuts: Some(true), ..Default::default() });
+    assert!(listed.ok, "{:?}", listed.error);
+    let shortcuts = listed.result["shortcuts"].as_array().expect("the answer lists the shortcuts");
+    let duplicate = shortcuts.iter().find(|shortcut| shortcut["id"] == "edit.duplicate").expect("edit.duplicate");
+    assert_eq!(duplicate["keys"], serde_json::json!(["Ctrl+D"]));
+
+    let custom = BTreeMap::from([("edit.duplicate".to_owned(), Some(vec!["Ctrl+J".to_owned()]))]);
+    let off = BTreeMap::from([("view.present".to_owned(), false)]);
+    let changed = ask(PrefsSet { custom_shortcuts: Some(custom), shortcuts_on: Some(off), ..Default::default() });
+    assert!(changed.ok, "{:?}", changed.error);
+    assert_eq!(changed.result["custom_shortcuts"]["edit.duplicate"], serde_json::json!(["Ctrl+J"]));
+    assert_eq!(changed.result["shortcut_set"], "custom");
+    assert!(!crate::prefs::is_shortcut_on("view.present"));
+
+    let taken = BTreeMap::from([("app.my_tasks".to_owned(), Some(vec!["Ctrl+K".to_owned()]))]);
+    let refused = ask(PrefsSet { custom_shortcuts: Some(taken), ..Default::default() });
+    assert!(!refused.ok);
+    assert!(refused.error.unwrap_or_default().contains("already used by Search"));
+
+    let restored = ask(PrefsSet { restores_default_shortcuts: Some(true), ..Default::default() });
+    assert!(restored.ok);
+    assert_eq!(restored.result["shortcut_set"], "after_effects");
+    assert!(restored.result.get("custom_shortcuts").is_none(), "nothing custom is left");
+}
+
+/// One frame of the whole app's key handling in which `key` goes down with `modifiers` held.
+fn press_in(app: &mut crate::app::FrankApp, ctx: &eframe::egui::Context, key: Key, modifiers: Modifiers) {
+    let press = eframe::egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
+    let events = vec![eframe::egui::Event::ModifiersChanged(modifiers), press];
+    let input = eframe::egui::RawInput { events, ..Default::default() };
+    let mut output = ctx.run_ui(input, |ui| crate::shortcuts::handle(app, ui.ctx()));
+    output.textures_delta.clear(); // no renderer in tests
+}
+
+/// The user's keys reach Motion's own map (After Effects' keys) too: a rebound Motion shortcut fires there and its
+/// After Effects key no longer does; back on the After Effects set, the old key works again.
+#[test]
+fn a_rebound_motion_shortcut_fires_in_motion_and_its_after_effects_key_no_longer_does() {
+    let _turn = ShortcutsTurn::take();
+    let dir = std::env::temp_dir().join(format!("fc-keyboard-test-{}-motion", std::process::id()));
+    let mut app = crate::app::FrankApp::new(Some(dir));
+    crate::motion::enter(&mut app);
+    assert!(crate::motion::is_active(&app), "Motion is on");
+    let ctx = eframe::egui::Context::default();
+    let custom = BTreeMap::from([("motion.graph_editor".to_owned(), Some(vec!["Ctrl+Alt+G".to_owned()]))]);
+    crate::prefs::apply_set(&PrefsSet { custom_shortcuts: Some(custom), ..Default::default() }).unwrap();
+
+    press_in(&mut app, &ctx, Key::F3, Modifiers::SHIFT);
+    assert!(!app.motion_ui.timeline.shows_graph, "Shift+F3 no longer opens the graph editor");
+    press_in(&mut app, &ctx, Key::G, Modifiers::COMMAND.plus(Modifiers::ALT));
+    assert!(app.motion_ui.timeline.shows_graph, "Ctrl+Alt+G opens it");
+
+    let after_effects = PrefsSet { shortcut_set: Some(ShortcutSet::AfterEffects), ..Default::default() };
+    crate::prefs::apply_set(&after_effects).unwrap();
+    press_in(&mut app, &ctx, Key::G, Modifiers::COMMAND.plus(Modifiers::ALT));
+    assert!(app.motion_ui.timeline.shows_graph, "the custom keys rest with the After Effects set");
+    press_in(&mut app, &ctx, Key::F3, Modifiers::SHIFT);
+    assert!(!app.motion_ui.timeline.shows_graph, "Shift+F3 toggles it again");
+}
