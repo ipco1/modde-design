@@ -149,6 +149,23 @@ fn keep_the_tool_after_use_keeps_the_note_tool_for_the_next_note() {
     assert_eq!(harness.app.tool, Tool::Select, "off, the tool goes back to Select");
 }
 
+#[test]
+fn keep_the_tool_after_use_keeps_the_rectangle_tool_after_a_drag() {
+    let _turn = PrefsTurn::take();
+    let mut harness = canvas_page("keep-tool-shape");
+    harness.app.settings.is_open = false;
+    crate::prefs::apply_set(&PrefsSet { keeps_tool_after_use: Some(true), ..Default::default() }).unwrap();
+    let count = harness.app.doc.items.len();
+    harness.app.set_tool(Tool::Rect);
+    harness.drag(pos2(400.0, 400.0), pos2(520.0, 480.0));
+    assert_eq!(harness.app.doc.items.len(), count + 1, "the drag drew a rectangle");
+    assert_eq!(harness.app.tool, Tool::Rect, "on, the tool stays for the next shape");
+    crate::prefs::apply_set(&PrefsSet { keeps_tool_after_use: Some(false), ..Default::default() }).unwrap();
+    harness.drag(pos2(600.0, 400.0), pos2(720.0, 480.0));
+    assert_eq!(harness.app.doc.items.len(), count + 2, "the second drag drew another");
+    assert_eq!(harness.app.tool, Tool::Select, "off, the tool goes back to Select");
+}
+
 /// Opens the app menu's Preferences › submenu; returns once its rows are painted.
 fn open_preferences_menu(harness: &mut SectionHarness) {
     harness.app.settings.is_open = false;
