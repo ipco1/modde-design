@@ -32,7 +32,21 @@ pub struct Animation {
     pub assets: Vec<Asset>,
     /// Top layer first.
     pub layers: Vec<Layer>,
+    /// Named instants and spans (the composition's markers).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub markers: Vec<Marker>,
     pub meta: Meta,
+}
+
+/// A marker: lottie-web's `playSegments` and `goToAndPlay` take its name.
+#[derive(Clone, Debug, Serialize)]
+pub struct Marker {
+    /// Frame.
+    pub tm: f32,
+    /// Name.
+    pub cm: String,
+    /// Duration in frames.
+    pub dr: f32,
 }
 
 #[derive(Clone, Debug, Serialize)]

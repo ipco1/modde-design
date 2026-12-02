@@ -14,6 +14,7 @@
 
 use crate::raster;
 use fc_core::motion::composition::{Composition, Repeat};
+use fc_core::motion::markers::{self, TimeSpan};
 use fc_core::motion::output::{self, CompatibilityNote, ExportFormat};
 use fc_core::motion::pose_cache::PosedBoard;
 use fc_core::{Document, Id, Rgba};
@@ -50,6 +51,8 @@ pub struct Job {
     pub folder: PathBuf,
     /// The project's `assets/`, for the images the frame shows.
     pub assets: PathBuf,
+    /// The stretch to render (a queue item's or an export's range, MO23.2); `None`: the whole composition.
+    pub span: Option<TimeSpan>,
 }
 
 /// A file a render wrote.
@@ -72,23 +75,9 @@ pub enum Flow {
     Stop,
 }
 
-/// The composition times a render draws, in order: one per frame at `fps` over the duration (the end instant only
-/// for a composition that plays once, so a loop doesn't show its first frame twice), then the way back for a
-/// ping-pong.
+/// The composition times a render of the whole composition draws at `fps` (see `markers::frame_times`).
 pub fn frame_times(composition: &Composition, fps: f32) -> Vec<f32> {
-    let frame_ms = 1_000.0 / fps;
-    let count = (composition.duration_ms / frame_ms).round().max(1.0) as u32;
-    let mut times: Vec<f32> = (0..count).map(|index| index as f32 * frame_ms).collect();
-    match composition.repeat {
-        Repeat::Once => times.push(composition.duration_ms),
-        Repeat::Loop => {}
-        Repeat::PingPong => {
-            let back: Vec<f32> = times.iter().rev().skip(1).take(times.len().saturating_sub(2)).copied().collect();
-            times.push(composition.duration_ms);
-            times.extend(back);
-        }
-    }
-    times
+    markers::frame_times(composition, TimeSpan { start_ms: 0.0, end_ms: composition.duration_ms }, fps)
 }
 
 /// Renders `job`, calling `on_frame(done, total)` after each frame. Returns the files written.
@@ -99,7 +88,8 @@ pub fn render(job: &Job, mut on_frame: impl FnMut(u32, u32) -> Flow) -> Result<V
     if job.formats.is_empty() {
         return Err("pick at least one format".into());
     }
-    let times = frame_times(&composition, composition.fps);
+    let span = job.span.unwrap_or(TimeSpan { start_ms: 0.0, end_ms: composition.duration_ms });
+    let times = markers::frame_times(&composition, span, composition.fps);
     let total = u32::try_from(times.len()).unwrap_or(u32::MAX);
     if total > MAX_FRAMES {
         return Err(format!("a render draws at most {MAX_FRAMES} frames; this one needs {total}"));
@@ -159,7 +149,7 @@ pub fn render(job: &Job, mut on_frame: impl FnMut(u32, u32) -> Flow) -> Result<V
 /// Writes the Lottie file of `job` (its pictures are drawn here, before any frame).
 fn write_lottie(job: &Job, composition: &Composition, size: fc_core::V2) -> Result<Written, String> {
     let path = job.folder.join(output::file_name(composition, ExportFormat::Lottie));
-    let export = crate::lottie::write(&job.doc, job.composition, job.scale, &job.assets, &path)?;
+    let export = crate::lottie::write_range(&job.doc, job.composition, job.span, job.scale, &job.assets, &path)?;
     let (width, height) = output::pixel_size(size.x, size.y, job.scale, ExportFormat::Lottie);
     let mut notes = output::compatibility(&job.doc, composition, ExportFormat::Lottie);
     // The export knows of pictures that couldn't be drawn; the check before it can't.

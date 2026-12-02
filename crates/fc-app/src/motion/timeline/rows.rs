@@ -90,6 +90,11 @@ pub enum BarPart {
     Out,
 }
 
+/// The strong label colour `index` (0 grey, 1 blue, 2 purple, 3 green, 4 yellow, 5 pink): a marker's flag.
+pub fn label_strong(index: usize) -> Color32 {
+    LABELS[index % LABELS.len()].0
+}
+
 /// The label colours of layer number `number`.
 fn label(number: usize) -> (Color32, Color32, Color32) {
     LABELS[number.saturating_sub(1) % LABELS.len()]
@@ -223,6 +228,8 @@ fn paint_ruler(app: &mut FrankApp, ui: &mut Ui, ruler: Rect, composition: &Compo
     if response.drag_stopped() || response.clicked() {
         app.motion_ui.timeline.drag = None;
     }
+    super::markers::ruler_menu(app, &response);
+    super::markers::ruler(app, ui, ruler, composition);
 }
 
 /// Ruler ticks: a step that leaves room for a label every other tick.
@@ -300,6 +307,8 @@ enum RowEvent {
     Precompose(Id),
     /// A right-click on a key: the easing menu at `at` for `keys` (pen X-07).
     EasingMenu { keys: Vec<KeyRef>, at: egui::Pos2 },
+    /// A layer marker's gesture (`markers.rs`).
+    Marker(super::markers::MarkerEvent),
 }
 
 fn paint_row(app: &FrankApp, ui: &mut Ui, row: &Row, rect: Rect, composition: &Composition, part: Part, events: &mut Vec<RowEvent>) {
@@ -418,6 +427,10 @@ fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, node: Id, depth: usize, n
             events.push(RowEvent::Precompose(node));
             ui.close();
         }
+        if crate::widgets::menu_row(ui, crate::widgets::MenuRowKind::Default, None, "Add layer marker", "*").clicked() {
+            events.push(RowEvent::Marker(super::markers::MarkerEvent::AddOnLayer(node)));
+            ui.close();
+        }
         if crate::widgets::menu_row(ui, crate::widgets::MenuRowKind::Default, None, "Stagger selected layers", "").clicked() {
             events.push(RowEvent::Stagger);
             ui.close();
@@ -478,6 +491,9 @@ fn layer_time(app: &FrankApp, ui: &mut Ui, time: Rect, composition: &Composition
     if let Some(inherited) = super::super::component::inherited(&app.doc, composition, node) {
         super::super::component::paint_strip(app, ui, time, &inherited);
     }
+    let mut marker_events = Vec::new();
+    super::markers::layer(app, ui, time, composition, node, &mut marker_events);
+    events.extend(marker_events.into_iter().map(RowEvent::Marker));
     let response = ui.interact(bar.intersect(time), ui.scope_id().with(("bar", node)), Sense::click_and_drag());
     let hover = response.hover_pos();
     let edge = hover.map(|pointer| {
@@ -828,6 +844,7 @@ fn apply(app: &mut FrankApp, ui: &Ui, composition: &Composition, event: RowEvent
             app.motion_ui.timeline.easing_menu = Some((keys, at));
             app.motion_ui.timeline.is_easing_menu_new = true;
         }
+        RowEvent::Marker(event) => super::markers::apply(app, composition, event),
     }
     let _ = ui;
 }

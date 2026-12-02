@@ -13,10 +13,12 @@
 
 mod keys;
 mod layers;
+mod markers;
 mod nest;
 mod precompose;
 
 pub use keys::MAX_SCALE_FACTOR;
+pub use markers::{MarkerAdd, MarkerDelete, MarkerUpdate, RenderQueueUpdate, WorkAreaSet};
 pub use precompose::precompose_refusal;
 
 use super::composition::{Composition, Property, Repeat};
@@ -101,6 +103,11 @@ pub enum MotionOp {
     LayersPrecompose(LayersPrecompose),
     RenderQueueAdd(RenderQueueAdd),
     RenderQueueRemove(RenderQueueRemove),
+    RenderQueueUpdate(RenderQueueUpdate),
+    MarkerAdd(MarkerAdd),
+    MarkerUpdate(MarkerUpdate),
+    MarkerDelete(MarkerDelete),
+    WorkAreaSet(WorkAreaSet),
 }
 
 impl MotionOp {
@@ -127,6 +134,11 @@ impl MotionOp {
             MotionOp::LayersPrecompose(_) => "layers_precompose",
             MotionOp::RenderQueueAdd(_) => "render_queue_add",
             MotionOp::RenderQueueRemove(_) => "render_queue_remove",
+            MotionOp::RenderQueueUpdate(_) => "render_queue_update",
+            MotionOp::MarkerAdd(_) => "marker_add",
+            MotionOp::MarkerUpdate(_) => "marker_update",
+            MotionOp::MarkerDelete(_) => "marker_delete",
+            MotionOp::WorkAreaSet(_) => "work_area_set",
         }
     }
 }
@@ -589,6 +601,12 @@ pub struct RenderQueueAdd {
     /// The new item's id, if the caller picks it (unique in the queue). Default: the next free one.
     #[serde(default)]
     pub id: Option<u64>,
+    /// What it renders: `"whole"` (default), `"work_area"`, `{"from_marker": "Intro end", "to_marker": "Loop
+    /// end"}` (markers by name or id; the range follows them when they move) or `{"start_ms": 600, "end_ms":
+    /// 1800}`. A range is cut from the timeline: one frame per frame of the composition's fps from its start, up
+    /// to its end (the end frame too only when the composition plays once).
+    #[serde(default)]
+    pub range: Option<super::markers::RangeInput>,
 }
 
 /// Takes items out of the render queue (Motion: Delete on a render queue row).
@@ -624,12 +642,13 @@ pub fn apply(
         render_queue: view.timeline.render_queue.clone(),
         current: None,
         queued: Vec::new(),
+        parts: Vec::new(),
         names: std::collections::BTreeMap::new(),
     };
     for (index, op) in apply.ops.iter().enumerate() {
         run.op(op).map_err(|error| CommandError(format!("op {} ({}): {error}", index + 1, op.name())))?;
     }
-    let Run { doc: edited, compositions, render_queue, queued, names, .. } = run;
+    let Run { doc: edited, compositions, render_queue, queued, parts, names, .. } = run;
     // `composition_nest` placed instances on a copy of the board; it replaces the board, then the timeline.
     if let Cow::Owned(edited) = edited {
         *doc = edited;
@@ -638,7 +657,7 @@ pub fn apply(
     doc.timeline.render_queue = render_queue;
     // New bound keys need the colours a main's instances in other modes play.
     crate::motion::variables::resolve_keys(doc, palette);
-    Ok(Outcome { items: queued, names, ..Default::default() })
+    Ok(Outcome { items: queued, parts, names, ..Default::default() })
 }
 
 /// The operations of one call, on a copy of the board's compositions.
@@ -653,6 +672,8 @@ struct Run<'a> {
     current: Option<usize>,
     /// Render queue items this call added.
     queued: Vec<u64>,
+    /// Markers this call added.
+    parts: Vec<u64>,
     /// Nodes this call made, by name (`composition_nest`'s instances, by their frames' names).
     names: std::collections::BTreeMap<String, crate::Id>,
 }
@@ -680,6 +701,11 @@ impl Run<'_> {
             MotionOp::LayersPrecompose(precompose) => self.layers_precompose(precompose),
             MotionOp::RenderQueueAdd(add) => self.render_queue_add(add),
             MotionOp::RenderQueueRemove(remove) => self.render_queue_remove(remove),
+            MotionOp::RenderQueueUpdate(update) => self.render_queue_update(update),
+            MotionOp::MarkerAdd(add) => self.marker_add(add),
+            MotionOp::MarkerUpdate(update) => self.marker_update(update),
+            MotionOp::MarkerDelete(delete) => self.marker_delete(delete),
+            MotionOp::WorkAreaSet(set) => self.work_area_set(set),
         }
     }
 
@@ -713,7 +739,11 @@ impl Run<'_> {
             return Err(format!("render queue item {id} already exists"));
         }
         let format = add.format.unwrap_or(composition.output.format);
-        self.render_queue.push(RenderItem { id, composition: composition.id(), format, scale });
+        let range = match &add.range {
+            Some(range) => range.resolve(composition)?,
+            None => super::markers::RenderRange::Whole,
+        };
+        self.render_queue.push(RenderItem { id, composition: composition.id(), format, scale, range });
         self.queued.push(id);
         Ok(())
     }

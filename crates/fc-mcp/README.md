@@ -259,6 +259,9 @@ are composition milliseconds. The workflow (`motion_guide` has the full text):
 | `composition_export` | Export in the Output section: MP4 (H.264), GIF, PNG sequence, WebM (VP9 with alpha) and Lottie (JSON) from one call, into `renders/` or `save_to`; each file says `has_alpha` and its compatibility `notes` |
 | `render_queue_render` | Render in the render queue tab: every queued item with its own format and scale |
 | `frame_send_to_draft` | Right-click a frame (Design) or a composition (Motion) → Send to Draft: a linked card that plays |
+| `marker_add`, `marker_update`, `marker_delete` | `*` at the playhead, the ruler menu's Add marker, dragging a marker, its popover (name, time, duration, colour, note), Delete marker (MO13.1); `layer` puts it on a layer bar |
+| `work_area_set` | `B` and `N` at the playhead, dragging the work area's handles, the marker menu's "Work area to this span" (MO13.2): times, two markers, a span marker, or `clear` |
+| `render_queue_update` | A render queue row's range menu (whole composition, work area, between two markers), its format and scale (MO23.2) |
 
 Each operation tool takes `board` plus the operation's fields and sends a `motion_apply` with that one operation.
 The output format and resolution are `composition_update` fields (`format`, `scale`). Renders run in the server
@@ -278,6 +281,18 @@ precomposition; texts, icons, images and paint Lottie shapes can't draw (gradien
 outside strokes) are PNG pictures inside the file, drawn at 2× the render's scale. Videos are left out. Each of
 these is a compatibility note (`topic`, `note`, `count`, `items`), in the export's answer and in
 `composition_list`'s `output.notes` before any export (MO22.4.1).
+
+**Markers, the work area and render ranges (MOA13, `scripts/scenarios/motion_markers.py`).** Markers are named
+instants or spans of a composition (`marker_add` `name`, `time_ms`, `duration_ms`, `color`, `note`; `layer` puts one
+on a node's bar, stored in that layer's time so it moves with the bar). A name used once names its marker in every
+tool. The work area (`work_area_set`) is composition data: the app plays and loops inside it, and a render can use
+it. A render range (`render_queue_add` / `render_queue_update` / `composition_export` `range`) is `"whole"`
+(default), `"work_area"`, `{"from_marker": "Intro end", "to_marker": "Loop end"}` (kept as marker ids, so it follows
+the markers) or `{"start_ms", "end_ms"}`; it renders one frame per frame of the composition's fps from the range's
+start up to its end (the end frame too only when the composition plays once), and a Lottie file of a range starts
+at its start and carries the composition markers inside it as Lottie `markers`. `timeline_read` lists `markers`
+(composition time), `work_area` and the board's `render_queue` with each item's `range`, `range_label`, `start_ms`,
+`end_ms`, `frames` or the `error` that keeps it from rendering (a deleted marker).
 
 `composition_update` also takes `extend_ms` (500 adds half a second at the end, keys stay). Editing someone else's
 animation by name is MOA3 (`scripts/scenarios/motion_edit_by_name.py`): `timeline_read`, one `motion_apply` with

@@ -16,11 +16,23 @@ use std::path::Path;
 /// Pixels per world unit of a picture inside a Lottie file at scale 1: sharp on a 2× (retina) screen.
 pub const PICTURE_DENSITY: f32 = 2.0;
 
-/// Builds the Lottie file of composition `composition` (`Composition::id`) and writes it to `path`. `assets` is the project's
-/// `assets/` folder (images the frame shows); `scale` multiplies the pictures' density.
+/// Builds the Lottie file of composition `composition` (`Composition::id`) and writes it to `path`. `assets` is the
+/// project's `assets/` folder (images the frame shows); `scale` multiplies the pictures' density.
 pub fn write(
     doc: &Document,
     composition: fc_core::Id,
+    scale: f32,
+    assets: &Path,
+    path: &Path,
+) -> Result<LottieExport, String> {
+    write_range(doc, composition, None, scale, assets, path)
+}
+
+/// The same for the stretch `span` of the composition (`None`: all of it); see `lottie::export_range`.
+pub fn write_range(
+    doc: &Document,
+    composition: fc_core::Id,
+    span: Option<fc_core::motion::markers::TimeSpan>,
     scale: f32,
     assets: &Path,
     path: &Path,
@@ -34,7 +46,8 @@ pub fn write(
     };
     let density = PICTURE_DENSITY * scale;
     let mut draw = |picture: &ItemPicture| draw_picture(picture, density);
-    let export = lottie::export(doc, composition, &read_asset, &mut draw).map_err(|error| error.to_string())?;
+    let export =
+        lottie::export_range(doc, composition, span, &read_asset, &mut draw).map_err(|error| error.to_string())?;
     std::fs::write(path, &export.json).map_err(|error| format!("can't write {}: {error}", path.display()))?;
     Ok(export)
 }

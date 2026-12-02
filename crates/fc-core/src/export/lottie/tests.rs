@@ -237,3 +237,38 @@ fn a_frame_without_a_composition_is_refused() {
     let error = export(&ws.board(board).unwrap().doc, names["screen"], &|_| None, &mut draw).unwrap_err();
     assert!(error.0.contains("no composition"), "{}", error.0);
 }
+
+#[test]
+fn a_range_starts_the_file_at_its_start_and_carries_the_markers_inside_it() {
+    let (mut ws, board, names) = board();
+    animate(&mut ws, board, entrance());
+    animate(&mut ws, board, json!([
+        { "op": "marker_add", "name": "Intro end", "time_ms": 300 },
+        { "op": "marker_add", "name": "Loop", "time_ms": 400, "duration_ms": 300 },
+        { "op": "marker_add", "name": "Too late", "time_ms": 900 }
+    ]));
+    let doc = &ws.board(board).unwrap().doc;
+    let span = TimeSpan { start_ms: 300.0, end_ms: 800.0 };
+    let mut draw = |_: &ItemPicture| Ok(b"PNG".to_vec());
+    let export = export_range(doc, names["screen"], Some(span), &|_| None, &mut draw).unwrap();
+    let file = json_of(&export);
+    assert_eq!((file["ip"].as_f64(), file["op"].as_f64()), (Some(0.0), Some(5.0)), "0.5 s at 10 fps");
+    assert_eq!(export.frame_count, 5);
+    let markers: Vec<(String, f64, f64)> = file["markers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|marker| {
+            let name = marker["cm"].as_str().unwrap().to_owned();
+            (name, marker["tm"].as_f64().unwrap(), marker["dr"].as_f64().unwrap())
+        })
+        .collect();
+    assert_eq!(markers, vec![("Intro end".into(), 0.0, 0.0), ("Loop".into(), 1.0, 3.0)]);
+    // Frame 2 of the file is composition time 500 ms.
+    let layers = layers_by_name(&file);
+    let posed = frame_at(doc, names["screen"], 500.0).unwrap();
+    let screen = doc.item(names["screen"]).unwrap().transform.aabb().min;
+    let card = posed.item(names["card"]).unwrap().transform.pos - screen;
+    let got = value_at(&layers["Card"]["ks"]["p"], 2.0);
+    assert!((got[1] - f64::from(card.y)).abs() < 0.01, "{got:?} vs {card:?}");
+}

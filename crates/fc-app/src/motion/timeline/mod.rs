@@ -6,6 +6,7 @@
 //! Time maps to x through `TimelineState::{scroll_ms, px_per_ms}`; the first frame a composition shows fits it.
 
 pub mod graph;
+pub mod markers;
 pub mod rows;
 
 use super::edit::KeyRef;
@@ -56,6 +57,8 @@ pub struct TimelineState {
     pub easing_menu: Option<(Vec<KeyRef>, egui::Pos2)>,
     /// The menu opened this frame, so the click that opened it doesn't also close it.
     pub is_easing_menu_new: bool,
+    /// Markers and the work area: the selected marker, a drag, the open popover.
+    pub markers: markers::MarkerUiState,
 }
 
 impl TimelineState {
@@ -79,6 +82,8 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     let mut tabs_ui = ui.new_child(egui::UiBuilder::new().max_rect(tabs_rect));
     tabs(app, &mut tabs_ui);
     ui.painter().hline(rect.x_range(), tabs_rect.bottom(), egui::Stroke::new(1.0, theme::border()));
+    markers::handle_star_key(app, ui.ctx());
+    markers::popover(app, ui.ctx());
     let body = Rect::from_min_max(pos2(rect.left(), tabs_rect.bottom()), rect.max);
     let mut body_ui = ui.new_child(egui::UiBuilder::new().max_rect(body));
     match app.motion_ui.bottom_tab {
@@ -205,6 +210,8 @@ fn timeline_body(app: &mut FrankApp, ui: &mut Ui) {
         rows::rows(app, ui, middle, &composition, rows::Part::Both);
     }
     accept_nest_drop(app, ui, middle, &composition);
+    let time_area = Rect::from_min_max(pos2(area_left, header.top()), pos2(rect.right(), footer.top()));
+    markers::shade_outside_work_area(app, ui, time_area, &composition);
     rows::playhead(app, ui, &composition, Rect::from_min_max(pos2(area_left, header.top()), pos2(rect.right(), footer.top())));
     footer_bar(app, ui, footer, composition.duration_ms);
 }

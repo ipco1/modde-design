@@ -104,6 +104,8 @@ const ALL_TOOLS: &[&str] = &[
     "composition_list", "keys_copy",
     "composition_frame_render", "motion_guide", "render_queue_add", "render_queue_remove", "composition_export",
     "render_queue_render", "frame_send_to_draft",
+    // Motion: markers, the work area and a render queue item's range (MOA13).
+    "marker_add", "marker_update", "marker_delete", "work_area_set", "render_queue_update",
 ];
 
 struct T {

@@ -122,6 +122,10 @@ pub struct RenderItem {
     pub composition: Id,
     pub format: ExportFormat,
     pub scale: f32,
+    /// What it renders: the whole composition (default), the work area, between two markers or two times
+    /// (MO23.2).
+    #[serde(default, skip_serializing_if = "super::markers::RenderRange::is_whole")]
+    pub range: super::markers::RenderRange,
 }
 
 /// `scale` if a render can use it.

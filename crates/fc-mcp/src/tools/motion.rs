@@ -13,8 +13,8 @@ use fc_core::design_tree::NodeRef;
 use fc_core::motion::apply::{
     AnimationStyleApply, CompositionCreate, CompositionDelete, CompositionDuplicate, CompositionNest,
     CompositionUpdate, KeysInterpolationSet, KeysMove, KeysPaste, KeysQuantize, KeysRemove, KeysScale, KeysSet,
-    LayerTimingUpdate, LayersPrecompose, LayersSequence, LayersStagger, MotionPathSet, RenderQueueAdd,
-    RenderQueueRemove,
+    LayerTimingUpdate, LayersPrecompose, LayersSequence, LayersStagger, MarkerAdd, MarkerDelete, MarkerUpdate,
+    MotionPathSet, RenderQueueAdd, RenderQueueRemove, RenderQueueUpdate, WorkAreaSet,
 };
 use fc_core::motion::read::{self, CompositionList, KeysCopy, TimelineRead, TimelineView};
 use fc_core::motion::{MotionApply, MotionCommand, MotionOp, evaluate, target};
@@ -71,6 +71,11 @@ pub(super) fn tools() -> Vec<Tool> {
         op_tool!("layers_precompose", LayersPrecompose),
         op_tool!("render_queue_add", RenderQueueAdd),
         op_tool!("render_queue_remove", RenderQueueRemove),
+        op_tool!("render_queue_update", RenderQueueUpdate),
+        op_tool!("marker_add", MarkerAdd),
+        op_tool!("marker_update", MarkerUpdate),
+        op_tool!("marker_delete", MarkerDelete),
+        op_tool!("work_area_set", WorkAreaSet),
         Tool {
             name: "timeline_read",
             desc: Desc::Schema("Reads a board's compositions, layers and keys."),
@@ -552,6 +557,27 @@ channel) and `lottie` (JSON for lottie-web and other players). For a see-through
 can't carry (in Lottie, texts, icons and images are pictures inside the file; fill keys on them don't play).
 `composition_list` shows the same notes for the composition's own format before any export. `frame_send_to_draft`
 puts a playing card on the mood board.
+
+## Markers, the work area and a render range
+Mark instants by name, then use the names: `{"op": "marker_add", "name": "Intro end", "time_ms": 600}`
+(`duration_ms` makes a span, `color`, `note`, `layer` puts it on a node's bar so it moves with it); `marker_update`
+and `marker_delete` take `"marker": "Intro end"` (or its id). The work area is the stretch the app plays and loops:
+`{"op": "work_area_set", "from_marker": "Intro end", "to_marker": "Loop end"}` (or `start_ms` / `end_ms`, a span
+marker as `marker`, `clear: true`). A render renders the whole composition unless given a `range`:
+`render_queue_add` / `render_queue_update` / `composition_export` take `"work_area"`,
+`{"from_marker": "Intro end", "to_marker": "Loop end"}` or `{"start_ms": 600, "end_ms": 1800}`. A range is cut from
+the timeline: one frame per frame from its start up to its end (1200 ms at 30 fps is 36 frames; the end frame too
+only for a composition that plays once), so a looping GIF of the range loops seamlessly. A Lottie file of a range
+starts at its start and carries the markers inside it (lottie-web plays a marker by name). `timeline_read` shows
+`markers`, `work_area` and the `render_queue` with each item's range and frame count.
+```json
+{"board": B, "ops": [
+ {"op": "marker_add", "name": "Intro end", "time_ms": 600},
+ {"op": "marker_add", "name": "Loop end", "time_ms": 1800},
+ {"op": "work_area_set", "from_marker": "Intro end", "to_marker": "Loop end"},
+ {"op": "render_queue_add", "format": "gif", "range": {"from_marker": "Intro end", "to_marker": "Loop end"}}]}
+```
+then `render_queue_render`.
 
 Call `history_checkpoint` when the request is done: everything since the last one undoes as one step.
 "##;

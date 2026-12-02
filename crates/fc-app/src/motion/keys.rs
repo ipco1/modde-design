@@ -5,6 +5,7 @@
 //!
 //! None of these keys fires while a text field has the keyboard.
 
+use super::edit::markers::AreaEnd;
 use super::edit::{self, EasingChoice, KeyRef, LayerEnd};
 use super::viewer::CreateTool;
 use super::{MotionTool, bars, composition, timeline};
@@ -51,6 +52,12 @@ pub const BINDINGS: &[Binding] = &[
     bind!(|app| go_to_key(app, Direction::Forward), key(NONE, Key::K)),
     bind!(|app| go_to_layer_end(app, LayerEnd::In), key(NONE, Key::I)),
     bind!(|app| go_to_layer_end(app, LayerEnd::Out), key(NONE, Key::O)),
+    // Work area and markers (MO13): B and N at the playhead, Shift+Home and Shift+End go to its ends; `*` is read
+    // as typed text in `timeline::markers::handle_star_key`.
+    bind!(|app| edit::markers::work_area_at_playhead(app, AreaEnd::Start), key(NONE, Key::B)),
+    bind!(|app| edit::markers::work_area_at_playhead(app, AreaEnd::End), key(NONE, Key::N)),
+    bind!(|app| go_to_work_area(app, AreaEnd::Start), key(SHIFT, Key::Home)),
+    bind!(|app| go_to_work_area(app, AreaEnd::End), key(SHIFT, Key::End)),
     // Tools (Viewer).
     bind!(|app| bars::set_tool(app, MotionTool::Select), key(NONE, Key::V)),
     bind!(|app| bars::set_tool(app, MotionTool::Hand), key(NONE, Key::H)),
@@ -136,11 +143,24 @@ enum Direction {
     Forward,
 }
 
-/// J and K: the previous or next key of any layer, or the composition's start and end (MO2.3.3).
+/// Shift+Home and Shift+End: the work area's start or end (the composition's without one).
+fn go_to_work_area(app: &mut FrankApp, end: AreaEnd) {
+    let Some(span) = composition(app).map(|composition| composition.play_span()) else { return };
+    let time_ms = if end == AreaEnd::Start { span.start_ms } else { span.end_ms };
+    super::seek(app, time_ms);
+}
+
+/// J and K: the previous or next key of any layer, marker or work area end, or the composition's start and end
+/// (MO2.3.3, MO5.2).
 fn go_to_key(app: &mut FrankApp, direction: Direction) {
     let Some(composition) = composition(app) else { return };
     let playhead_ms = app.motion_ui.playhead_ms;
     let mut times: Vec<f32> = vec![0.0, composition.duration_ms];
+    times.extend(composition.marker_times());
+    if composition.work_area.is_some() {
+        let span = composition.play_span();
+        times.extend([span.start_ms, span.end_ms]);
+    }
     for layer in &composition.layers {
         times.extend(layer.tracks.iter().flat_map(|track| track.keys.iter().map(|key| key.time_ms + layer.offset_ms)));
     }
@@ -291,8 +311,15 @@ fn nudge_layers(app: &mut FrankApp, frames: f32) {
     edit::shift_layers(app, &nodes, frames * frame_ms);
 }
 
+/// Delete: the selected keys, else the selected marker.
 fn delete_selected_keys(app: &mut FrankApp) {
     let keys = std::mem::take(&mut app.motion_ui.timeline.selected_keys);
+    if keys.is_empty()
+        && let Some(marker) = app.motion_ui.timeline.markers.selected
+    {
+        edit::markers::delete(app, marker);
+        return;
+    }
     edit::delete_keys(app, &keys);
 }
 
@@ -316,6 +343,10 @@ fn select_all_keys(app: &mut FrankApp) {
 }
 
 fn deselect_all(app: &mut FrankApp) {
+    // Escape closes an open marker popover first, without a change (as Figma's popovers).
+    if timeline::markers::close_popover(app) {
+        return;
+    }
     app.sel.clear();
     app.motion_ui.timeline.selected_keys.clear();
     app.motion_ui.viewer.create_tool = CreateTool::None;

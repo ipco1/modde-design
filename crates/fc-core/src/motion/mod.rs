@@ -17,6 +17,7 @@ pub mod composition;
 pub mod easing;
 pub mod evaluate;
 pub mod instances;
+pub mod markers;
 pub mod output;
 pub mod pose_cache;
 pub mod read;
@@ -29,6 +30,8 @@ mod spring_path_tests;
 mod nest_tests;
 #[cfg(test)]
 mod compositions_tests;
+#[cfg(test)]
+mod markers_tests;
 #[cfg(test)]
 mod tests;
 
@@ -258,6 +261,7 @@ impl Timeline {
         self.compositions.retain(|composition| !ids.contains(&composition.frame));
         for composition in &mut self.compositions {
             composition.layers.retain(|layer| !ids.contains(&layer.node));
+            composition.markers.retain(|marker| marker.layer.is_none_or(|node| !ids.contains(&node)));
         }
     }
 }

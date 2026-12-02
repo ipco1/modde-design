@@ -12,6 +12,7 @@ use crate::Server;
 use fc_core::command::{Command, ItemCreate};
 use fc_core::design_tree::NodeRef;
 use fc_core::kinds::{FramePreview, frame_preview};
+use fc_core::motion::markers::{RangeInput, RenderRange};
 use fc_core::motion::output::{self, CompatibilityNote, ExportFormat};
 use fc_core::motion::target;
 use fc_core::{BoardId, BoardKind, Id, ItemKind};
@@ -75,6 +76,12 @@ pub struct CompositionExport {
     /// An absolute folder for the files. Default: `<project>/renders`.
     #[serde(default)]
     pub save_to: Option<String>,
+    /// What to render: `"whole"` (default), `"work_area"`, `{"from_marker": "Intro end", "to_marker": "Loop end"}`
+    /// (names or ids) or `{"start_ms": 600, "end_ms": 1800}`. A range is cut from the timeline: one frame per frame
+    /// of the composition's fps from its start, up to its end (the end frame too only when the composition plays
+    /// once); a Lottie file starts at the range's start and carries the markers inside it.
+    #[serde(default)]
+    pub range: Option<RangeInput>,
 }
 
 #[derive(Serialize)]
@@ -82,6 +89,9 @@ struct Exported {
     /// The composition's id (`composition_list`).
     composition: Id,
     name: String,
+    /// The stretch rendered, in composition time.
+    start_ms: f32,
+    end_ms: f32,
     files: Vec<ExportedFile>,
     /// How long the render took.
     render_ms: u128,
@@ -112,6 +122,11 @@ fn composition_export(server: &mut Server, args: Value) -> Result<Value, String>
     let formats = export.formats.clone().unwrap_or_else(|| vec![composition.output.format]);
     let scale = export.scale.unwrap_or(composition.output.scale);
     let name = composition.name.clone();
+    let range = match &export.range {
+        Some(range) => range.resolve(composition)?,
+        None => RenderRange::Whole,
+    };
+    let span = range.span(composition)?;
     let folder = output_folder(server, export.save_to.as_deref())?;
     let job = Job {
         doc,
@@ -120,11 +135,13 @@ fn composition_export(server: &mut Server, args: Value) -> Result<Value, String>
         scale,
         folder,
         assets: fc_core::project::assets_dir(server.root()),
+        span: Some(span),
     };
     let started = Instant::now();
     let written = video::render(&job, |_, _| Flow::Continue)?;
     let files = written.iter().map(exported_file).collect();
-    to_json(Exported { composition: id, name, files, render_ms: started.elapsed().as_millis() })
+    let render_ms = started.elapsed().as_millis();
+    to_json(Exported { composition: id, name, start_ms: span.start_ms, end_ms: span.end_ms, files, render_ms })
 }
 
 fn output_folder(server: &Server, save_to: Option<&str>) -> Result<PathBuf, String> {
@@ -160,8 +177,9 @@ fn size_on_disk(path: &std::path::Path) -> u64 {
 // ------------------------------------------------------------------ render_queue_render
 
 /// Renders the items of a board's render queue in order (Motion: Render in the render queue tab), each with its own
-/// format and scale, into the project's `renders/` folder. An item whose composition was deleted is reported, not
-/// rendered. The queue stays as it is (remove items with `render_queue_remove`).
+/// format, scale and range (the whole composition, the work area or between two markers; `render_queue_update`
+/// changes it), into the project's `renders/` folder. An item whose composition or markers were deleted is
+/// reported, not rendered. The queue stays as it is (remove items with `render_queue_remove`).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct RenderQueueRender {
     pub board: BoardId,
@@ -179,6 +197,11 @@ struct QueueRendered {
 struct QueueItemResult {
     id: u64,
     composition: Id,
+    /// The stretch rendered, in composition time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    start_ms: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    end_ms: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     file: Option<ExportedFile>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -198,6 +221,10 @@ fn render_queue_render(server: &mut Server, args: Value) -> Result<Value, String
     let assets = fc_core::project::assets_dir(server.root());
     let mut items = Vec::new();
     for item in queue {
+        let span = match doc.timeline.composition_by_id(item.composition) {
+            Some(composition) => item.range.span(composition),
+            None => Err("the composition is missing".to_owned()),
+        };
         let job = Job {
             doc: doc.clone(),
             composition: item.composition,
@@ -205,17 +232,21 @@ fn render_queue_render(server: &mut Server, args: Value) -> Result<Value, String
             scale: item.scale,
             folder: folder.clone(),
             assets: assets.clone(),
+            span: span.as_ref().ok().copied(),
         };
-        let result = if doc.timeline.composition_by_id(item.composition).is_none() {
-            Err("the composition is missing".to_owned())
-        } else {
-            video::render(&job, |_, _| Flow::Continue)
+        let result = match &span {
+            Ok(_) => video::render(&job, |_, _| Flow::Continue),
+            Err(error) => Err(error.clone()),
         };
         let (file, error) = match result {
             Ok(written) => (written.first().map(exported_file), None),
             Err(error) => (None, Some(error)),
         };
-        items.push(QueueItemResult { id: item.id, composition: item.composition, file, error });
+        let (start_ms, end_ms) = match span {
+            Ok(span) => (Some(span.start_ms), Some(span.end_ms)),
+            Err(_) => (None, None),
+        };
+        items.push(QueueItemResult { id: item.id, composition: item.composition, start_ms, end_ms, file, error });
     }
     to_json(QueueRendered { items })
 }

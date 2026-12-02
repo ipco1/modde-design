@@ -3,6 +3,7 @@
 
 use super::apply::{CopiedTrack, KeyInput, ValueInput};
 use super::composition::{Composition, Key, KeyValue, Property, Repeat, TimeLayer};
+use super::markers::{RenderRange, TimeSpan};
 use super::easing::Easing;
 use super::target;
 use crate::design_tree::spec::ColorValue;
@@ -66,6 +67,52 @@ pub struct KeysCopy {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct TimelineView {
     pub compositions: Vec<CompositionView>,
+    /// The board's render queue, in order, each item with the stretch it renders (only in `timeline_read`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub render_queue: Vec<QueueItemView>,
+}
+
+/// A render queue item as the render queue tab shows it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct QueueItemView {
+    pub id: u64,
+    /// The composition's frame.
+    pub composition: Id,
+    pub format: super::output::ExportFormat,
+    pub scale: f32,
+    pub range: RenderRange,
+    /// What the range means now ("Between markers Intro end → Loop end").
+    pub range_label: String,
+    /// The stretch it renders and its frame count, when it can render.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_ms: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_ms: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frames: Option<usize>,
+    /// Why it can't render (its composition or a marker is gone, no work area).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// A marker in composition time, as the ruler and the layer bars show it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MarkerView {
+    pub id: u64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    /// Composition time (a layer marker's moves with its layer).
+    pub time_ms: f32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub duration_ms: f32,
+    pub color: super::markers::MarkerColor,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
+    /// For a layer marker: its node and that node's layer path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer: Option<Id>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer_path: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -100,6 +147,12 @@ pub struct CompositionView {
     /// name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub instances: Vec<InstancePlayView>,
+    /// Composition and layer markers, in time order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub markers: Vec<MarkerView>,
+    /// The stretch playback stays in and a `"work_area"` render draws; absent: the whole composition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work_area: Option<TimeSpan>,
     /// The output section (only in `composition_list`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<OutputView>,
@@ -212,7 +265,41 @@ pub fn timeline(doc: &Document, read: &TimelineRead) -> Result<TimelineView, Str
         }
         views.push(view);
     }
-    Ok(TimelineView { compositions: views })
+    Ok(TimelineView { compositions: views, render_queue: queue_views(doc) })
+}
+
+/// The board's render queue with what each item renders.
+pub fn queue_views(doc: &Document) -> Vec<QueueItemView> {
+    doc.timeline
+        .render_queue
+        .iter()
+        .map(|item| {
+            let composition = doc.timeline.composition(item.composition);
+            let span = match composition {
+                Some(composition) => item.range.span(composition).map(|span| (span, composition)),
+                None => Err("the composition is missing".to_owned()),
+            };
+            let (start_ms, end_ms, frames, error) = match span {
+                Ok((span, composition)) => {
+                    let frames = super::markers::frame_times(composition, span, composition.fps).len();
+                    (Some(round(span.start_ms)), Some(round(span.end_ms)), Some(frames), None)
+                }
+                Err(error) => (None, None, None, Some(error)),
+            };
+            QueueItemView {
+                id: item.id,
+                composition: item.composition,
+                format: item.format,
+                scale: item.scale,
+                range: item.range,
+                range_label: item.range.label(composition),
+                start_ms,
+                end_ms,
+                frames,
+                error,
+            }
+        })
+        .collect()
 }
 
 /// Every composition on the board, without layers.
@@ -233,6 +320,7 @@ pub fn list(doc: &Document) -> TimelineView {
                 CompositionView { output: Some(output), ..summary(doc, composition) }
             })
             .collect(),
+        render_queue: Vec::new(),
     }
 }
 
@@ -281,8 +369,30 @@ fn summary(doc: &Document, composition: &Composition) -> CompositionView {
         is_cut: false,
         instance_count: if is_main { super::instances::instance_count(doc, composition.frame) } else { 0 },
         instances: Vec::new(),
+        markers: marker_views(doc, composition),
+        work_area: composition.work_area.map(|_| composition.play_span()),
         output: None,
     }
+}
+
+/// The composition's markers in composition time order.
+fn marker_views(doc: &Document, composition: &Composition) -> Vec<MarkerView> {
+    let mut views: Vec<MarkerView> = composition
+        .markers
+        .iter()
+        .map(|marker| MarkerView {
+            id: marker.id,
+            name: marker.name.clone(),
+            time_ms: round(composition.marker_time_ms(marker)),
+            duration_ms: round(marker.duration_ms),
+            color: marker.color,
+            note: marker.note.clone(),
+            layer: marker.layer,
+            layer_path: marker.layer.and_then(|node| find::path_of(doc, node)),
+        })
+        .collect();
+    views.sort_by(|a, b| a.time_ms.total_cmp(&b.time_ms).then(a.id.cmp(&b.id)));
+    views
 }
 
 fn layer_view(doc: &Document, composition: &Composition, layer: &TimeLayer, read: &TimelineRead) -> LayerView {
