@@ -298,7 +298,9 @@ at its start and carries the composition markers inside it as Lottie `markers`. 
 (composition time), `work_area` and the board's `render_queue` with each item's `range`, `range_label`, `start_ms`,
 `end_ms`, `frames` or the `error` that keeps it from rendering (a deleted marker).
 
-`composition_update` also takes `extend_ms` (500 adds half a second at the end, keys stay). Editing someone else's
+`composition_update` also takes `extend_ms` (500 adds half a second at the end, keys stay), `speed` (the viewer's
+preview speed, 0.1–4 either way, negative backwards; renders stay real time) and `poster_ms` (the still the Draft
+card and the browser show; MO1.4). Editing someone else's
 animation by name is MOA3 (`scripts/scenarios/motion_edit_by_name.py`): `timeline_read`, one `motion_apply` with
 `keys_scale`, `keys_interpolation_set` and `extend_ms`, a frame render, `timeline_read` again.
 

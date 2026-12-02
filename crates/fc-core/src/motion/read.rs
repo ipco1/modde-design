@@ -132,6 +132,12 @@ pub struct CompositionView {
     pub repeat: Repeat,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub background: Option<String>,
+    /// Preview speed in the Motion viewer; absent: real time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed: Option<f32>,
+    /// The poster frame's instant; absent: the start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub poster_ms: Option<f32>,
     pub layer_count: usize,
     pub key_count: usize,
     /// Left out of `composition_list`.
@@ -393,6 +399,8 @@ fn summary(doc: &Document, composition: &Composition) -> CompositionView {
         frame_count: composition.frame_count(),
         repeat: composition.repeat,
         background: composition.background.map(design_tree::hex),
+        speed: if composition.speed == 1.0 { None } else { Some(composition.speed) },
+        poster_ms: if composition.poster_ms == 0.0 { None } else { Some(round(composition.poster_ms)) },
         layer_count: composition.layers.len(),
         key_count: composition.layers.iter().map(TimeLayer::key_count).sum(),
         layers: Vec::new(),

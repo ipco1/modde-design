@@ -45,6 +45,10 @@ pub const MAX_FPS: f32 = 240.0;
 pub const MAX_TIME_MS: f32 = 2.0 * MAX_DURATION_MS;
 /// Most keys one track holds (an hour at 120 fps is 432 000; nobody keys every frame of that by hand).
 pub const MAX_KEYS_PER_TRACK: usize = 10_000;
+/// Fastest preview playback either way (MO5.5): 4× forwards, or backwards at `-MAX_SPEED`.
+pub const MAX_SPEED: f32 = 4.0;
+/// Slowest preview playback either way (MO5.5): a tenth of real time.
+pub const MIN_SPEED: f32 = 0.1;
 
 /// A Design frame with time.
 ///
@@ -73,6 +77,14 @@ pub struct Composition {
     /// Painted under the frame in renders; `None`: transparent where the frame has no fill.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub background: Option<Rgba>,
+    /// How fast the Motion viewer previews it (MO1.4, MO5.5): 1 is real time, 0.5 half speed, negative plays
+    /// backwards. Renders and exports always run in real time.
+    #[serde(default = "real_time", skip_serializing_if = "is_real_time")]
+    pub speed: f32,
+    /// The instant that stands for it when it isn't playing (MO1.4 "poster frame"): the still of its Draft card
+    /// and of the browser's thumbnail. Clamped into the composition.
+    #[serde(default, skip_serializing_if = "is_start")]
+    pub poster_ms: f32,
     #[serde(default)]
     pub repeat: Repeat,
     /// How it renders by default (format and resolution, the output section).
@@ -552,6 +564,8 @@ impl Composition {
             repeat: Repeat::default(),
             output: super::output::Output::default(),
             layers: Vec::new(),
+            speed: 1.0,
+            poster_ms: 0.0,
             instance_colors: Vec::new(),
             markers: Vec::new(),
             work_area: None,
@@ -622,4 +636,33 @@ impl Composition {
             }
         }
     }
+}
+
+fn real_time() -> f32 {
+    1.0
+}
+
+fn is_real_time(speed: &f32) -> bool {
+    *speed == 1.0
+}
+
+fn is_start(time_ms: &f32) -> bool {
+    *time_ms == 0.0
+}
+
+impl Composition {
+    /// The poster frame's instant inside the composition (`poster_ms` clamped to 0..duration).
+    pub fn poster_time(&self) -> f32 {
+        self.poster_ms.clamp(0.0, self.duration_ms)
+    }
+}
+
+/// A preview speed (MO5.5): `MIN_SPEED`–`MAX_SPEED` either way, never 0.
+pub fn check_speed(speed: f32) -> Result<f32, String> {
+    let magnitude = speed.abs();
+    if !speed.is_finite() || !(MIN_SPEED..=MAX_SPEED).contains(&magnitude) {
+        let range = format!("{MIN_SPEED} to {MAX_SPEED} either way (negative plays backwards)");
+        return Err(format!("speed goes from {range}, not {speed}"));
+    }
+    Ok(speed)
 }

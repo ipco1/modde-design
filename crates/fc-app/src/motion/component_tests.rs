@@ -11,7 +11,8 @@ use serde_json::json;
 /// Every text the Motion screen paints in one frame.
 pub(super) fn painted_texts(harness: &mut Harness) -> Vec<String> {
     let input = egui::RawInput {
-        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1440.0, 900.0))),
+        // Tall enough that the properties panel shows every section without scrolling.
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1440.0, 1600.0))),
         ..Default::default()
     };
     let app = &mut harness.app;

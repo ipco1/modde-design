@@ -15,6 +15,7 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::widgets::{self, ButtonKind, ButtonSize, SelectOption};
 use eframe::egui::{self, Rect, Sense, Ui, Vec2, vec2};
+use fc_core::design_tree::spec::ColorValue;
 use fc_core::motion::apply::CompositionUpdate;
 use fc_core::motion::composition::{Composition, KeyValue, Property, Repeat};
 use fc_core::motion::output::{self, CompatibilityNote, ExportFormat};
@@ -154,6 +155,103 @@ fn composition_section(app: &mut FrankApp, ui: &mut Ui, composition: &Compositio
     if widgets::segmented(ui, &mut repeat, &segments).changed() {
         edit::update_composition(app, CompositionUpdate { repeat: Some(repeat), ..Default::default() });
     }
+    background_row(app, ui, composition);
+    speed_row(app, ui, composition);
+    poster_row(app, ui, composition);
+}
+
+/// MO1.4's background (pen `Props/Composition` › Background, a `ColorField`): the colour renders paint under the
+/// frame, or "None" (transparent where the frame has no fill). A click opens the picker; the minus clears it.
+fn background_row(app: &mut FrankApp, ui: &mut Ui, composition: &Composition) {
+    let shown = composition.background;
+    let hex = shown.map(fc_core::design_tree::hex);
+    let mut picked: Option<fc_core::Rgba> = None;
+    let mut is_cleared = false;
+    widgets::property_row(ui, "Background", |ui| {
+        let chip = match shown {
+            Some(fc_core::Rgba([red, green, blue, alpha])) => {
+                egui::Color32::from_rgba_unmultiplied(red, green, blue, alpha)
+            }
+            None => egui::Color32::TRANSPARENT,
+        };
+        let label = hex.as_deref().unwrap_or("None");
+        let opacity_percent = shown.map(|_| 100);
+        let value = widgets::ColorFieldValue { color: chip, label, is_variable: false, opacity_percent };
+        let width = if shown.is_some() { FIELD_WIDTH - theme::ICON_BUTTON_SIZE - 4.0 } else { FIELD_WIDTH };
+        let field = widgets::color_field(ui, &value, width).on_hover_cursor(egui::CursorIcon::PointingHand);
+        let start = shown.unwrap_or(fc_core::Rgba([0xFF, 0xFF, 0xFF, 0xFF]));
+        let popup = egui::Popup::from_toggle_button_response(&field)
+            .frame(widgets::menu_frame().inner_margin(egui::Margin::same(8)))
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
+                let mut edited = egui::ecolor::Hsva::from_srgba_unmultiplied(start.0);
+                let alpha = egui::color_picker::Alpha::Opaque;
+                egui::color_picker::color_picker_hsva_2d(ui, &mut edited, alpha).then_some(edited)
+            });
+        if let Some(Some(edited)) = popup.map(|inner| inner.inner) {
+            picked = Some(fc_core::Rgba(edited.to_srgba_unmultiplied()));
+        }
+        if shown.is_some() {
+            let remove = widgets::icon_button(ui, Icon::Minus, widgets::IconButtonSize::Small, false, "No background");
+            is_cleared = remove.clicked();
+        }
+        false
+    });
+    let background = match (picked, is_cleared) {
+        (_, true) => Some(None),
+        (Some(color), false) => Some(Some(ColorValue::Text(fc_core::design_tree::hex(color)))),
+        (None, false) => return,
+    };
+    edit::update_composition(app, CompositionUpdate { background, ..Default::default() });
+}
+
+/// Preview speed choices (MO5.5: 0.1–4× either way; agents may set any value in that range).
+// ponytail: the pen's Composition section has no speed row; these choices and the row are the lead's, after the
+// spec's MO1.4 list, until the pen designs it.
+const SPEED_CHOICES: [(f32, &str); 6] =
+    [(0.25, "0.25×"), (0.5, "0.5×"), (1.0, "1× (real time)"), (2.0, "2×"), (4.0, "4×"), (-1.0, "−1× (backwards)")];
+
+/// MO1.4 / MO5.5: how fast the viewer previews the composition; renders stay real time.
+fn speed_row(app: &mut FrankApp, ui: &mut Ui, composition: &Composition) {
+    let mut speed = composition.speed;
+    let custom_label = format!("{speed}×");
+    let mut options: Vec<SelectOption<'_, f32>> =
+        SPEED_CHOICES.iter().map(|(value, label)| SelectOption { value: *value, label }).collect();
+    if !SPEED_CHOICES.iter().any(|(value, _)| *value == speed) {
+        options.push(SelectOption { value: speed, label: &custom_label });
+    }
+    let changed = widgets::property_row(ui, "Speed", |ui| {
+        widgets::select(ui, "motion-speed", &mut speed, &options, FIELD_WIDTH).changed()
+    });
+    if changed {
+        edit::update_composition(app, CompositionUpdate { speed: Some(speed), ..Default::default() });
+    }
+}
+
+/// MO1.4's poster frame: the instant the Draft card and the browser show when the composition isn't playing.
+// ponytail: like Speed, the pen has no poster row yet; a field in ms and "Use playhead" are the lead's.
+fn poster_row(app: &mut FrankApp, ui: &mut Ui, composition: &Composition) {
+    let mut poster_ms = composition.poster_time();
+    let mut wants_playhead = false;
+    let changed = widgets::property_row(ui, "Poster frame", |ui| {
+        let drag = egui::DragValue::new(&mut poster_ms)
+            .range(0.0..=composition.duration_ms)
+            .speed(f64::from(composition.frame_ms()))
+            .suffix(" ms")
+            .max_decimals(0);
+        let field_width = FIELD_WIDTH - theme::ICON_BUTTON_SIZE - 4.0;
+        let is_changed = widgets::drag_value(ui, drag, field_width).changed();
+        let tooltip = "Use the playhead as the poster frame";
+        wants_playhead = widgets::icon_button(ui, Icon::MapPin, widgets::IconButtonSize::Small, false, tooltip)
+            .clicked();
+        is_changed
+    });
+    let poster_ms = match (wants_playhead, changed) {
+        (true, _) => composition.snap(app.motion_ui.playhead_ms).clamp(0.0, composition.duration_ms),
+        (false, true) => composition.snap(poster_ms),
+        (false, false) => return,
+    };
+    edit::update_composition(app, CompositionUpdate { poster_ms: Some(poster_ms), ..Default::default() });
 }
 
 /// One animatable property row: label, diamond, value field(s).
