@@ -280,7 +280,7 @@ fn empty_block(ui: &mut Ui, text: &str) {
 
 /// "Connect another agent": what to do, Copy config, and the config itself.
 fn config_block(app: &FrankApp, ui: &mut Ui) {
-    let config = mcp_config_line(&app.root);
+    let config = mcp_config(&app.root, ConfigLayout::OneLine);
     ui.add_space(CONFIG_PADDING_Y);
     let head_height = NAME_LINE_HEIGHT + TEXT_GAP + DETAIL_LINE_HEIGHT;
     let width = ui.available_width();
@@ -323,17 +323,31 @@ fn code_block(ui: &mut Ui, code: &str) {
     ui.painter().galley(rect.min + vec2(CODE_PADDING, CODE_PADDING), galley, theme::text_primary());
 }
 
-/// The MCP host config that runs `fc-mcp` on this project, on one line as the pen shows it (it is valid JSON, so it
-/// pastes as it is into `.kiro/settings/mcp.json` and the like).
-pub(crate) fn mcp_config_line(root: &std::path::Path) -> String {
+/// How [`mcp_config`] lays out its JSON.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ConfigLayout {
+    /// One key per line, two spaces deep: the Share modal's code block.
+    Indented,
+    /// On one line, as Settings › Agent and MCP shows it.
+    OneLine,
+}
+
+/// The MCP host config that runs `fc-mcp` on this project. Either layout is valid JSON, so it pastes as it is into
+/// `.kiro/settings/mcp.json` and the like.
+pub(crate) fn mcp_config(root: &std::path::Path, layout: ConfigLayout) -> String {
     // An absolute path, so the config works whatever folder the host starts in.
     let project = std::path::absolute(root).unwrap_or_else(|_| root.to_path_buf());
     // Written by hand so "command" comes before "args", as in every host's docs; the path is escaped by serde.
     let project_json = serde_json::to_string(&project.display().to_string()).expect("a string always serializes");
-    format!(
-        "{{ \"mcpServers\": {{ \"frankencanvas\": {{ \"command\": \"fc-mcp\", \
-         \"args\": [\"--project\", {project_json}] }} }} }}"
-    )
+    let indented = format!(
+        "{{\n  \"mcpServers\": {{\n    \"frankencanvas\": {{\n      \"command\": \"fc-mcp\",\n      \
+         \"args\": [\"--project\", {project_json}]\n    }}\n  }}\n}}"
+    );
+    match layout {
+        ConfigLayout::Indented => indented,
+        // serde escapes line breaks inside the path, so every line break here is the layout's.
+        ConfigLayout::OneLine => indented.lines().map(str::trim_start).collect::<Vec<_>>().join(" "),
+    }
 }
 
 #[cfg(test)]

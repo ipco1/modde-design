@@ -30,6 +30,8 @@ mod app_tests;
 pub(crate) mod tests;
 pub(crate) mod updates;
 
+pub(crate) use agent::{ConfigLayout, mcp_config};
+
 use crate::app::FrankApp;
 use crate::icons::Icon;
 use crate::shortcuts::{Binding, Keys, Scope};
