@@ -127,18 +127,34 @@ def main():
         set_tree = session.call("design_read", {"board": board, "ids": [names["button"]], "depth": 1})
         variant_ids = {node["name"]: node["id"] for node in set_tree["nodes"]}
         offsets = {}
+        framing = {}
+        # The variants through the composition renderer too (an empty composition is the static design), so both
+        # sides are cut at the frame's box the same way.
+        targets = {(kind, state): variant_ids[variant_name(kind, state).removeprefix("Button/")]
+                   for kind in KINDS for state in ("default", "hover", "pressed")}
+        session.call("motion_apply", {"board": board, "ops": [
+            {"op": "composition_create", "frame": targets[(kind, state)], "duration_ms": 100}
+            for kind in KINDS for state in ("hover", "pressed")]})
         for kind in KINDS:
             start = len(session.images)
             session.call("composition_frame_render", {
-                "board": board, "composition": variant_name(kind, "default"), "time_ms": [HOVER_MS, PRESSED_MS],
+                "board": board, "composition": targets[(kind, "default")], "time_ms": [0, HOVER_MS, PRESSED_MS],
                 "scale": SCALE, "save_to": str(OUT / f"{kind}-check.png")})
             for state in ("hover", "pressed"):
-                variant = variant_ids[variant_name(kind, state).removeprefix("Button/")]
-                session.call("design_render", {"board": board, "items": [variant], "scale": SCALE,
+                session.call("composition_frame_render", {
+                    "board": board, "composition": targets[(kind, state)], "time_ms": 0, "scale": SCALE,
+                    "save_to": str(OUT / f"{kind}-{state}-variant.png")})
+            for state in ("default", "hover", "pressed"):
+                session.call("design_render", {"board": board, "items": [targets[(kind, state)]], "scale": SCALE,
                                                "save_to": str(OUT / f"{kind}-{state}-design.png")})
-            posed_hover, posed_pressed, design_hover, design_pressed = images_of(session, start)
-            offsets[f"{kind} {HOVER_MS} ms = hover"] = pixels_off(posed_hover, design_hover)
-            offsets[f"{kind} {PRESSED_MS} ms = pressed"] = pixels_off(posed_pressed, design_pressed)
+            rest, at_hover, at_pressed, hover, pressed, design_rest, design_hover, design_pressed = \
+                images_of(session, start)
+            offsets[f"{kind} {HOVER_MS} ms = hover"] = pixels_off(at_hover, hover)
+            offsets[f"{kind} {PRESSED_MS} ms = pressed"] = pixels_off(at_pressed, pressed)
+            # design_render draws a stroke's outer half past the box; the cut changes the same pixels at rest.
+            framing[f"{kind} default at 0 ms vs design_render"] = pixels_off(rest, design_rest)
+            framing[f"{kind} {HOVER_MS} ms vs design_render of hover"] = pixels_off(at_hover, design_hover)
+            framing[f"{kind} {PRESSED_MS} ms vs design_render of pressed"] = pixels_off(at_pressed, design_pressed)
         bar_posed = images_of(session, bar_images)[:3]
         timeline = session.call("timeline_read", {"board": board, "composition": "Top bar", "include_keys": False})
         for state, posed in (("hover", bar_posed[1]), ("pressed", bar_posed[2])):
@@ -163,6 +179,7 @@ def main():
             "notes": applied.get("notes", []),
             "bar_instances": [(play["name"], play["animation"], play["start_ms"], play["end_ms"]) for play in plays],
             "pixels_off": offsets,
+            "design_render_framing": framing,
             "server": session.version,
         }
         (OUT / "result.json").write_text(json.dumps(result, indent=2, ensure_ascii=False))
@@ -178,6 +195,12 @@ def main():
         }
         for name, count in offsets.items():
             checks[f"{name}: 0 px off (got {count})"] = count == 0
+        for kind in KINDS:
+            at_rest = framing[f"{kind} default at 0 ms vs design_render"]
+            for state, time_ms in (("hover", HOVER_MS), ("pressed", PRESSED_MS)):
+                against = framing[f"{kind} {time_ms} ms vs design_render of {state}"]
+                checks[f"{kind} {state} vs design_render: only the cut's {at_rest} px, as at rest (got {against})"] = \
+                    against == at_rest
         for name, is_met in checks.items():
             print(("PASS " if is_met else "FAIL ") + name)
         return 0 if all(checks.values()) else 1

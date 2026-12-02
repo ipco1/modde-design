@@ -417,6 +417,17 @@ instance follows. An instance's own timing is its layer in that composition: `la
 starts it later, `component_duration_ms` gives it its own length. Fill keys take colour variables
 (`"$ink-hover"`), so a hover goes to its token, in each instance's own mode (an instance in a dark frame plays the
 dark hover). `timeline_read` lists the instances that play (`instances`).
+
+## Variant transitions (default → hover → pressed, keys from the variants)
+`{"op": "variant_transition", "component": "Button", "from": {"state": "default"}, "steps": [{"to": {"state":
+"hover"}, "duration_ms": 150, "easing": "ease_out"}, {"to": {"state": "pressed"}, "duration_ms": 100}]}` gives
+every variant of the set with `from`'s values (here the primary and the secondary default) a composition (named
+`"default → hover → pressed"`, played once, as long as the steps; every instance plays it) and keys computed from
+the variants themselves: each step ends exactly on the variant whose values are the one before's with `to` laid
+over (the primary default goes to the primary hover). Position, size, radius, opacity and fill are keyed; fills
+stay bound to their colour variables. You type no value. What differs and can't animate (text colour, stroke,
+words) is listed in `notes` and stays as in the start variant. A step takes `delay_ms` (a hold before it); step
+length defaults to 300 ms with `ease_out`. Without `component`, `composition` names one variant main.
 - `keys_copy` (read) + `keys_paste` (`at_ms`) reuse a motion on other nodes.
 Each operation is also a tool of the same name with `board`.
 
