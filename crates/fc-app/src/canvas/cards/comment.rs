@@ -30,6 +30,7 @@ use fc_core::kinds::comment::{
 };
 use fc_core::kinds::CommentCommand;
 use fc_core::project_info::{Person, ProjectInfo};
+use fc_core::remote::DateFormat;
 use fc_core::{Author, BoardId, Command, Id, Item, ItemKind, V2, v2};
 use std::ops::ControlFlow;
 use std::sync::Arc;
@@ -106,6 +107,7 @@ impl Card for CommentCard {
             text_color: view.text_color(),
             message: message_look,
             now_ms: unix_ms_now(),
+            date_format: paint.date_format,
         };
         paint_header(painter, geo, thread, &look);
         paint_messages(painter, geo, thread, &layout, &look, editing.map(|state| state.target));
@@ -193,9 +195,10 @@ impl Card for CommentCard {
             edits.push(target.resolve(!thread.is_resolved));
         }
         let now_ms = unix_ms_now();
+        let date_format = crate::prefs::get().date_format;
         for message in &thread.messages {
             ui.separator();
-            let when = when_label(message.posted.at_ms, now_ms);
+            let when = when_label(message.posted.at_ms, now_ms, date_format);
             ui.label(egui::RichText::new(format!("{} · {when}", inspector_name(&message.posted.by))).strong());
             ui.label(fc_core::richtext::plain_text(&message.text));
             if message.posted.by == Author::User && ui.small_button("Delete").clicked() {
@@ -436,6 +439,8 @@ struct ThreadLook<'a> {
     /// The messages' rich text look.
     message: RichLook,
     now_ms: u64,
+    /// How older messages write their date (Settings › Language and region › Date format).
+    date_format: DateFormat,
 }
 
 /// Icon, "Comment" or the message count, and the Resolved chip.
@@ -497,7 +502,7 @@ fn paint_messages(
     for (message, row) in thread.messages.iter().zip(&layout.rows) {
         let name = author_name(&message.posted.by, look.people);
         paint_avatar(painter, geo, look.fonts, &name, row.top);
-        let when = when_label(message.posted.at_ms, look.now_ms);
+        let when = when_label(message.posted.at_ms, look.now_ms, look.date_format);
         let edited = if message.edited_at_ms.is_some() { " · edited" } else { "" };
         let header = format!("{name} · {when}{edited}");
         let line = Line { text: &header, font: look.fonts.strong(NAME_FONT), color: theme::text_secondary() };
@@ -550,20 +555,21 @@ fn inspector_name(author: &Author) -> String {
     }
 }
 
-/// "just now", "5 min ago", "3 h ago", "2 d ago", then the date (`2026-11-20`, UTC).
-fn when_label(at_ms: u64, now_ms: u64) -> String {
+/// "just now", "5 min ago", "3 h ago", "2 d ago", then the day (UTC) in the user's date `format`, without its
+/// year when it is this year's.
+fn when_label(at_ms: u64, now_ms: u64, format: DateFormat) -> String {
     let age = now_ms.saturating_sub(at_ms);
     match age {
         age if age < MINUTE_MS => "just now".to_owned(),
         age if age < HOUR_MS => format!("{} min ago", age / MINUTE_MS),
         age if age < DAY_MS => format!("{} h ago", age / HOUR_MS),
         age if age < RELATIVE_FOR_MS => format!("{} d ago", age / DAY_MS),
-        _ => date_label(at_ms),
+        _ => crate::clock::short_date_label(&utc_date(at_ms), &utc_date(now_ms), format),
     }
 }
 
 /// `YYYY-MM-DD` (UTC) of a time in ms since the Unix epoch (Howard Hinnant's days-to-civil algorithm).
-fn date_label(at_ms: u64) -> String {
+fn utc_date(at_ms: u64) -> String {
     let days = i64::try_from(at_ms / DAY_MS).unwrap_or(0) + 719_468;
     let era = days.div_euclid(146_097);
     let day_of_era = days.rem_euclid(146_097);
@@ -583,18 +589,29 @@ mod tests {
     #[test]
     fn recent_messages_say_how_long_ago_and_older_ones_their_date() {
         let now = 1_795_000_000_000;
-        assert_eq!(when_label(now - 5_000, now), "just now");
-        assert_eq!(when_label(now - 5 * MINUTE_MS, now), "5 min ago");
-        assert_eq!(when_label(now - 3 * HOUR_MS, now), "3 h ago");
-        assert_eq!(when_label(now - 2 * DAY_MS, now), "2 d ago");
-        assert_eq!(when_label(now + 1_000, now), "just now", "a clock a little ahead is not the future");
+        assert_eq!(when_label(now - 5_000, now, DateFormat::Iso), "just now");
+        assert_eq!(when_label(now - 5 * MINUTE_MS, now, DateFormat::Iso), "5 min ago");
+        assert_eq!(when_label(now - 3 * HOUR_MS, now, DateFormat::Iso), "3 h ago");
+        assert_eq!(when_label(now - 2 * DAY_MS, now, DateFormat::Iso), "2 d ago");
+        assert_eq!(when_label(now + 1_000, now, DateFormat::Iso), "just now", "a clock a little ahead is not the future");
+    }
+
+    #[test]
+    fn older_messages_write_their_day_in_the_date_format_without_this_years_year() {
+        // 2026-11-22 and, 40 days later, 2027-01-01 (UTC).
+        let posted = 1_795_305_600_000;
+        let same_year_now = posted + 30 * DAY_MS;
+        let next_year_now = posted + 40 * DAY_MS;
+        assert_eq!(when_label(posted, same_year_now, DateFormat::DayMonthYear), "22 Nov");
+        assert_eq!(when_label(posted, next_year_now, DateFormat::DayMonthYear), "22 Nov 2026");
+        assert_eq!(when_label(posted, next_year_now, DateFormat::MonthDayYearNumeric), "11/22/2026");
     }
 
     #[test]
     fn dates_are_civil_utc_days() {
-        assert_eq!(date_label(0), "1970-01-01");
-        assert_eq!(date_label(951_782_400_000), "2000-02-29");
-        assert_eq!(date_label(1_795_305_600_000), "2026-11-22");
+        assert_eq!(utc_date(0), "1970-01-01");
+        assert_eq!(utc_date(951_782_400_000), "2000-02-29");
+        assert_eq!(utc_date(1_795_305_600_000), "2026-11-22");
     }
 
     #[test]

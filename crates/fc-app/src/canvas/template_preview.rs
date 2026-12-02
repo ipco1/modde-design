@@ -48,6 +48,7 @@ pub fn paint(app: &mut FrankApp, painter: &Painter, rect: Rect) {
         is_loading: false,
         fetching: &fetching,
         commands: Vec::new(),
+        date_format: crate::prefs::get().date_format,
     };
     for index in order {
         let item = &preview.doc.items[index];

@@ -13,7 +13,8 @@ use fc_core::Rgba;
 use fc_core::color::palette::{self, PALETTE, PaletteGroup};
 use fc_core::ids::PersonId;
 use fc_core::kinds::TodoList;
-use fc_core::kinds::todo::dates;
+use crate::clock::Today;
+use fc_core::kinds::todo::dates::days_from_date;
 use fc_core::project_info::Person;
 
 /// Chip text size (world units).
@@ -30,21 +31,20 @@ const DATE_ICON_GAP: f32 = 4.0;
 /// An assignee chip's name is cut at this width (world units).
 const NAME_MAX_WIDTH: f32 = 96.0;
 
-const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
 /// Today's date (`YYYY-MM-DD`), for due-date labels and the date picker.
 pub fn today() -> String {
     crate::clock::today()
 }
 
-/// "Today", "Tomorrow", "Yesterday" or "Oct 31" (with the year when it isn't this year), then the time if set.
-pub fn due_label(due_date: &str, due_time: Option<&str>, today: &str) -> String {
-    let days = dates::days_from_date(due_date).zip(dates::days_from_date(today)).map(|(due, now)| due - now);
+/// "Today", "Tomorrow", "Yesterday" or the date in the user's format ("31 Oct", with the year when it isn't this
+/// year), then the time if set.
+pub fn due_label(due_date: &str, due_time: Option<&str>, today: Today<'_>) -> String {
+    let days = days_from_date(due_date).zip(days_from_date(today.date)).map(|(due, now)| due - now);
     let day = match days {
         Some(0) => "Today".to_owned(),
         Some(1) => "Tomorrow".to_owned(),
         Some(-1) => "Yesterday".to_owned(),
-        _ => short_date(due_date, today),
+        _ => crate::clock::short_date_label(due_date, today.date, today.format),
     };
     match due_time {
         Some(time) => format!("{day} {}", crate::prefs::time_label(time)),
@@ -54,20 +54,9 @@ pub fn due_label(due_date: &str, due_time: Option<&str>, today: &str) -> String 
 
 /// A due date before today. It can happen with time even though the picker offers no past dates (DR8.1).
 pub fn is_overdue(due_date: &str, today: &str) -> bool {
-    match (dates::days_from_date(due_date), dates::days_from_date(today)) {
+    match (days_from_date(due_date), days_from_date(today)) {
         (Some(due), Some(now)) => due < now,
         _ => false,
-    }
-}
-
-fn short_date(date: &str, today: &str) -> String {
-    let month: usize = date.get(5..7).and_then(|month| month.parse().ok()).unwrap_or(0);
-    let day: u32 = date.get(8..10).and_then(|day| day.parse().ok()).unwrap_or(0);
-    let Some(month_name) = month.checked_sub(1).and_then(|index| MONTHS.get(index)) else { return date.to_owned() };
-    if date.get(..4) == today.get(..4) {
-        format!("{month_name} {day}")
-    } else {
-        format!("{month_name} {day}, {}", &date[..4])
     }
 }
 
@@ -91,7 +80,8 @@ pub struct ChipsPaint<'a> {
     pub fonts: &'a Fonts,
     pub geo: &'a Geo,
     pub people: &'a [Person],
-    pub today: &'a str,
+    /// Today and the date format, read once per frame.
+    pub today: Today<'a>,
 }
 
 /// Paints the task's chips left to right from its text's left edge, until the text width runs out.
@@ -102,7 +92,7 @@ pub fn paint(chips: &ChipsPaint<'_>, list: &TodoList, index: usize, row: &TaskRo
     let mut x = row.text_x;
     if let Some(due_date) = &task.due_date {
         let label = due_label(due_date, task.due_time.as_deref(), chips.today);
-        let is_late = !task.is_done && is_overdue(due_date, chips.today);
+        let is_late = !task.is_done && is_overdue(due_date, chips.today.date);
         let tone = match (task.is_done, is_late) {
             (true, _) => ChipTone { fill: success_fill(), text: success_text() },
             (false, true) => ChipTone { fill: overdue_fill(), text: overdue_text() },
@@ -199,15 +189,27 @@ fn avatar(chips: &ChipsPaint<'_>, person: PersonId, x: f32, top: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fc_core::remote::DateFormat;
 
     #[test]
     fn due_dates_read_as_days_near_today_and_as_short_dates_further_away() {
-        let today = "2026-11-22";
+        let today = Today { date: "2026-11-22", format: DateFormat::MonthDayYear };
         assert_eq!(due_label("2026-11-22", None, today), "Today");
         assert_eq!(due_label("2026-11-23", Some("18:00"), today), "Tomorrow 18:00");
         assert_eq!(due_label("2026-11-21", None, today), "Yesterday");
         assert_eq!(due_label("2026-10-31", None, today), "Oct 31");
         assert_eq!(due_label("2027-01-05", None, today), "Jan 5, 2027");
+    }
+
+    #[test]
+    fn due_dates_further_away_follow_the_date_format() {
+        let date = "2026-11-22";
+        let day_first = Today { date, format: DateFormat::DayMonthYear };
+        assert_eq!(due_label("2026-10-31", None, day_first), "31 Oct");
+        assert_eq!(due_label("2027-01-05", None, day_first), "5 Jan 2027");
+        let numeric = Today { date, format: DateFormat::DayMonthYearNumeric };
+        assert_eq!(due_label("2026-10-31", None, numeric), "31/10");
+        assert_eq!(due_label("2026-11-23", None, numeric), "Tomorrow", "near days keep their names");
     }
 
     #[test]

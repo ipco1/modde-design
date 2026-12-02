@@ -251,6 +251,7 @@ fn paint_frame(app: &mut FrankApp, ui: &egui::Ui, painter: &egui::Painter, rect:
         is_loading: false,
         fetching: &web.fetching,
         commands: Vec::new(),
+        date_format: crate::prefs::get().date_format,
     };
     let mut is_picture_drawn = false;
     for index in order {
