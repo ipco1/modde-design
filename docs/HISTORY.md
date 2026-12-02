@@ -2,6 +2,30 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-02 · Settings tracks C and D merged (Linux)
+- **Track C · Canvas, Media, Storage** (`feat/settings-canvas-media`, `8aa4fa6`), after pen `uKJ4t`, `dEbRK`,
+  `Gy3sM`: 13 new `prefs_set` fields wired into new boards (dot grid and snap now on by default), smart guides,
+  nudge (now 1 / 10 px), keep the tool after use, the video budget (1–12, default 6), GIF playback, the sound of the
+  clicked video, image shrink on import; ffmpeg and pdftoppm found on a worker; disk use by kind, Clear cache with
+  its toast, trash retention and Empty trash behind a danger Confirm (`trash_empty`).
+- **Track D · Agent and MCP, Notifications, Language and region** (`feat/settings-agent-region`, `a2d3bb3`), after
+  pen `m8tAC`, `xK3Sb`, `O1xF8`: agent access enforced on the socket (a stopped server refuses but keeps the socket,
+  reads-only mode, ask before an agent deletes; the three access fields are user-only and refused from agents);
+  `from` on live request lines and `hello` every 20 s for the Connected list; the agent's cursor on the board;
+  notices for agent finished and comments, chime, desktop switch, Send a test; date format, first day of the week
+  (calendar follows it), time zone.
+- Both followed the track A review (`docs/design/review/settings-review.md`); headless captures next to the pen in
+  `docs/design/review/settings/`.
+- **Verified on merged `main`:** `cargo clippy --workspace --all-targets` 0 warnings, `cargo test --workspace` 1888
+  passed, 0 failed; track D also ran the real app with the real `fc-mcp` (refusals confirmed). **Not verified:** a
+  person in the window; Windows (track D's socket code never compiled there; free disk space is Unix only).
+- **Open (lead requests in the agents' reports):** shared `rows::switch` (41 px switch rows in every section),
+  `text_color_purple` and `card_purple` tokens, `Plug` icon, Nudge amount › under Theme ›, keep the tool for shape
+  drags (`canvas/drag.rs`), toast inside the Settings window, Confirm body 12 px, dates in to-do chips and comments
+  follow the date format, fc-core "This week" groups follow the week start, one MCP config helper
+  (`topbar/share.rs` vs `settings/agent.rs`), one test lock for shared preferences. Track B (keyboard shortcuts) not
+  started.
+
 ## 2026-12-02 · Build limits; recount of the function lists
 - Owner: at most five sub-agents, one build at a time within 5 cores and 8 GB. `scripts/cargo-limited.sh` (a lock
   plus a systemd scope on cores 0–4, 8 GB) is now the only way to build on Linux; AGENTS.md updated.
