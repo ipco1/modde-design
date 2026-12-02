@@ -21,6 +21,8 @@ mod notifications;
 mod region;
 pub(crate) mod rows;
 mod storage;
+#[cfg(test)]
+pub(crate) mod tests;
 
 use crate::app::FrankApp;
 use crate::icons::Icon;
@@ -129,7 +131,7 @@ pub fn open(app: &mut FrankApp) {
 }
 
 /// Opens the window on `section` (the app menu's "Keyboard shortcuts…", the account menu).
-#[expect(dead_code, reason = "the app menu's entries into a section call it; they are being built")]
+#[cfg_attr(not(test), expect(dead_code, reason = "the app menu's entries into a section call it; being built"))]
 pub fn open_at(app: &mut FrankApp, section: Section) {
     app.settings.is_open = true;
     app.settings.section = section;
