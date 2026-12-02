@@ -12,9 +12,10 @@ use fc_core::command::Command;
 use fc_core::design_tree::NodeRef;
 use fc_core::motion::apply::{
     AnimationStyleApply, CompositionCreate, CompositionDelete, CompositionDuplicate, CompositionNest,
-    CompositionUpdate, KeysInterpolationSet, KeysMove, KeysPaste, KeysQuantize, KeysRemove, KeysScale, KeysSet,
-    LayerTimingUpdate, LayersPrecompose, LayersSequence, LayersStagger, MarkerAdd, MarkerDelete, MarkerUpdate,
-    MotionPathSet, RenderQueueAdd, RenderQueueRemove, RenderQueueUpdate, WorkAreaSet,
+    CompositionUpdate, KeysInterpolationSet, KeysLengthSet, KeysMove, KeysPaste, KeysQuantize, KeysRemove, KeysScale,
+    KeysSet, LayerTimingUpdate, LayersPrecompose, LayersSequence, LayersStagger, MarkerAdd, MarkerDelete,
+    MarkerUpdate, MotionPathSet, RenderQueueAdd, RenderQueueRemove, RenderQueueUpdate, VariantTransition,
+    WorkAreaSet,
 };
 use fc_core::motion::read::{self, CompositionList, KeysCopy, TimelineRead, TimelineView};
 use fc_core::motion::{MotionApply, MotionCommand, MotionOp, evaluate, target};
@@ -63,8 +64,10 @@ pub(super) fn tools() -> Vec<Tool> {
         op_tool!("keys_remove", KeysRemove),
         op_tool!("keys_paste", KeysPaste),
         op_tool!("keys_interpolation_set", KeysInterpolationSet),
+        op_tool!("keys_length_set", KeysLengthSet),
         op_tool!("keys_quantize", KeysQuantize),
         op_tool!("motion_path_set", MotionPathSet),
+        op_tool!("variant_transition", VariantTransition),
         op_tool!("layer_timing_update", LayerTimingUpdate),
         op_tool!("layers_stagger", LayersStagger),
         op_tool!("layers_sequence", LayersSequence),
@@ -155,6 +158,9 @@ fn on_board<T: JsonSchema>() -> schemars::Schema {
 struct Applied {
     #[serde(flatten)]
     timeline: TimelineView,
+    /// What the call left undone and why (a variant transition's differences no property animates).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    notes: Vec<String>,
 }
 
 fn motion_apply(server: &mut Server, args: Value) -> Result<Value, String> {
@@ -165,10 +171,10 @@ fn motion_apply(server: &mut Server, args: Value) -> Result<Value, String> {
 
 fn run_ops(server: &mut Server, board: BoardId, ops: Vec<MotionOp>) -> Result<Value, String> {
     let command = Command::Motion(MotionCommand::Apply(MotionApply { board, ops }));
-    server.apply(command)?;
+    let outcome = server.apply(command)?;
     let (doc, _) = server.board_doc(board)?;
     let read = TimelineRead { board, include_keys: Some(false), ..Default::default() };
-    to_json(Applied { timeline: read::timeline(&doc, &read)? })
+    to_json(Applied { timeline: read::timeline(&doc, &read)?, notes: outcome.notes })
 }
 
 // ------------------------------------------------------------------ reads
@@ -539,6 +545,34 @@ instance follows. An instance's own timing is its layer in that composition: `la
 starts it later, `component_duration_ms` gives it its own length. Fill keys take colour variables
 (`"$ink-hover"`), so a hover goes to its token, in each instance's own mode (an instance in a dark frame plays the
 dark hover). `timeline_read` lists the instances that play (`instances`).
+
+## Project timing: duration and easing variables (change once, every animation follows)
+Make them with `variables_set` (`kind`: `duration`, milliseconds, or `easing`: `ease_out`,
+`cubic-bezier(0.2, 0, 0, 1)`, `spring(0.3)`), in a collection with modes if you want a reduced-motion mode:
+`{"collections": [{"name": "motion", "modes": ["standard", "reduced"]}], "variables": [{"name": "fast", "kind":
+"duration", "collection": "motion", "values": {"standard": 150, "reduced": 0}}, {"name": "smooth", "kind": "easing",
+"collection": "motion", "value": "cubic-bezier(0.2, 0, 0, 1)"}]}`. Bind them where you'd write a number or a curve:
+- a key: `{"time_ms": 0, "value": 0, "easing": "$smooth", "length_ms": "$fast"}`: the segment to the next key
+  takes the curve and lasts `fast` (the next key moves there; the layer's later keys move with it);
+- `animate` and `variant_transition` steps: `"duration_ms": "$fast"`, `"easing": "$smooth"`;
+- existing keys: `keys_interpolation_set` `"easing": "$smooth"` (a plain easing detaches), `keys_length_set`
+  `"length_ms": "$fast"` (`null` detaches).
+Then one `variables_set` changes every bound animation: segments get the new length or curve, a composition that
+ended with its last key still does (a 150 ms hover becomes 200 ms), and a frame in another mode plays that mode's
+values. `timeline_read` shows `"easing": "$smooth"` and `"length_ms": "$fast"` on bound keys. Dragging a bound key
+by itself is undone by the binding: detach first. A plain easing may be written the variables' way too
+(`"cubic-bezier(0.2, 0, 0, 1)"`, `"spring(0.3)"`, `"ease-out"`), the same as `[0.2, 0, 0, 1]`.
+
+## Variant transitions (default → hover → pressed, keys from the variants)
+`{"op": "variant_transition", "component": "Button", "from": {"state": "default"}, "steps": [{"to": {"state":
+"hover"}, "duration_ms": 150, "easing": "ease_out"}, {"to": {"state": "pressed"}, "duration_ms": 100}]}` gives
+every variant of the set with `from`'s values (here the primary and the secondary default) a composition (named
+`"default → hover → pressed"`, played once, as long as the steps; every instance plays it) and keys computed from
+the variants themselves: each step ends exactly on the variant whose values are the one before's with `to` laid
+over (the primary default goes to the primary hover). Position, size, radius, opacity and fill are keyed; fills
+stay bound to their colour variables. You type no value. What differs and can't animate (text colour, stroke,
+words) is listed in `notes` and stays as in the start variant. A step takes `delay_ms` (a hold before it); step
+length defaults to 300 ms with `ease_out`. Without `component`, `composition` names one variant main.
 - `keys_copy` (read) + `keys_paste` (`at_ms`) reuse a motion on other nodes.
 Each operation is also a tool of the same name with `board`.
 

@@ -40,12 +40,16 @@ const ALIAS_LIST_HEIGHT: f32 = 160.0;
 const NAME_ICON_INSET: f32 = 12.0;
 const NAME_TEXT_INSET: f32 = 28.0;
 /// The kinds "Create variable" offers, and the name a new one starts with, numbered when taken ("color-2").
-const NEW_NAMES: [(VariableKind, &str, &str); 4] = [
+const NEW_NAMES: [(VariableKind, &str, &str); 6] = [
     (VariableKind::Color, "color", "Colour"),
     (VariableKind::Number, "number", "Number"),
     (VariableKind::String, "text", "String"),
     (VariableKind::Boolean, "flag", "Boolean"),
+    (VariableKind::Duration, "duration", "Duration"),
+    (VariableKind::Easing, "easing", "Easing"),
 ];
+/// The longest a duration field drags to (milliseconds); typing allows up to the variable kind's cap.
+const DURATION_DRAG_MAX_MS: f64 = 10_000.0;
 /// The left column's name for the project's default collection.
 const DEFAULT_COLLECTION_LABEL: &str = "Default";
 
@@ -87,6 +91,8 @@ pub struct VariablesState {
     hex: String,
     /// The variable being renamed (a double-click on its name) and the name typed so far.
     renaming: Option<(String, String)>,
+    /// The easing being typed (variable, mode, text) while it doesn't parse yet.
+    easing_edit: Option<(String, String, String)>,
 }
 
 /// The open board's palette and the mode of one item, worked out once per board revision: `Palette::of` clones
@@ -286,7 +292,13 @@ fn table(ui: &mut Ui, state: &mut VariablesState, all: &[Variable], modes: &[Str
         let (kind, size) = (widgets::ButtonKind::Ghost, widgets::ButtonSize::Small);
         let create = widgets::button(ui, kind, size, Some(Icon::Plus), "Create variable");
         egui::Popup::menu(&create).frame(widgets::menu_frame()).show(|ui| {
+            widgets::menu_header(ui, "Create variable");
             for (variable_kind, _, label) in NEW_NAMES {
+                // Motion's kinds in their own group (pen `EOAAw`).
+                if variable_kind == VariableKind::Duration {
+                    widgets::menu_separator(ui);
+                    widgets::menu_header(ui, "Motion");
+                }
                 let row_kind = widgets::MenuRowKind::Default;
                 if widgets::menu_row(ui, row_kind, Some(kind_icon(variable_kind)), label, "").clicked() {
                     let name = new_name(all, variable_kind);
@@ -336,6 +348,8 @@ fn kind_icon(kind: VariableKind) -> Icon {
         VariableKind::Number => Icon::Hash,
         VariableKind::String => Icon::TextT,
         VariableKind::Boolean => Icon::ToggleLeft,
+        VariableKind::Duration => Icon::Timer,
+        VariableKind::Easing => Icon::BezierCurve,
     }
 }
 
@@ -481,7 +495,49 @@ fn value_cell(
             let response = widgets::Input::new(&mut text).width(field_width).id_salt(id).show(ui);
             if response.changed() { Some(VariableValue::Text(text)) } else { None }
         }
+        VariableKind::Duration => {
+            let mut duration_ms = value.as_ref().and_then(variables::number_of).unwrap_or(0.0);
+            let field = egui::DragValue::new(&mut duration_ms)
+                .range(0.0..=DURATION_DRAG_MAX_MS)
+                .speed(5.0)
+                .max_decimals(0)
+                .suffix(" ms");
+            let changed = widgets::drag_value(ui, field, field_width).changed();
+            if changed { Some(VariableValue::Number(duration_ms)) } else { None }
+        }
+        VariableKind::Easing => easing_cell(ui, state, (&variable.name, mode), value, field_width),
     }
+}
+
+/// An easing value: its text (`ease_out`, `cubic-bezier(0.2, 0, 0, 1)`, `spring(0.3)`), sent only once it parses,
+/// so a half-typed curve never reaches the project.
+fn easing_cell(
+    ui: &mut Ui,
+    state: &mut VariablesState,
+    key: (&str, &str),
+    value: Option<VariableValue>,
+    width: f32,
+) -> Option<VariableValue> {
+    let stored = match value {
+        Some(VariableValue::Text(text)) => text,
+        Some(VariableValue::Number(_) | VariableValue::Bool(_)) | None => String::new(),
+    };
+    let is_editing = state.easing_edit.as_ref().is_some_and(|(name, mode, _)| name == key.0 && mode == key.1);
+    let mut text = match &state.easing_edit {
+        Some((_, _, text)) if is_editing => text.clone(),
+        _ => stored.clone(),
+    };
+    let id = ("variable-easing", key.0, key.1);
+    let response = widgets::Input::new(&mut text).width(width).id_salt(id).show(ui);
+    let parses = fc_core::motion::timing::parse_easing(&text).is_ok();
+    if response.changed() {
+        state.easing_edit = Some((key.0.to_owned(), key.1.to_owned(), text.clone()));
+    }
+    if response.lost_focus() && is_editing {
+        state.easing_edit = None;
+    }
+    let response = response.on_hover_text("A preset (ease_out), cubic-bezier(x1, y1, x2, y2) or spring(0.3)");
+    if response.changed() && parses && text != stored { Some(VariableValue::Text(text)) } else { None }
 }
 
 /// A colour value: the kit's colour field with its hex; a click opens a picker and a hex field.
@@ -572,6 +628,9 @@ fn new_variable(name: &str, kind: VariableKind) -> VariableSpec {
         VariableKind::Number => VariableValue::Number(0.0),
         VariableKind::String => VariableValue::Text(String::new()),
         VariableKind::Boolean => VariableValue::Bool(true),
+        // ponytail: a new duration starts at 300 ms and a new easing at ease_out (Figma's smart animate defaults).
+        VariableKind::Duration => VariableValue::Number(300.0),
+        VariableKind::Easing => VariableValue::Text("ease_out".to_owned()),
     };
     VariableSpec { name: name.to_owned(), value: Some(value), kind: Some(kind), ..VariableSpec::default() }
 }

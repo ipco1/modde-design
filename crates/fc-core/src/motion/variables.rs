@@ -33,6 +33,7 @@ pub fn key_color(palette: &Palette, chain: &[String], value: &ColorValue) -> Res
 /// composition the colours its instances in other modes play (`Composition::instance_colors`). Nothing when no key
 /// names a variable.
 pub fn resolve_keys(doc: &mut Document, palette: &Palette) {
+    super::timing::resolve(doc, palette);
     let has_bound_keys = doc.timeline.compositions.iter().any(|composition| !bound_variables(composition).is_empty());
     if !has_bound_keys {
         return;

@@ -251,6 +251,8 @@ are composition milliseconds. The workflow (`motion_guide` has the full text):
 | `keys_scale` | Alt+drag a selection's end key (MO10.5.1): stretch keys in time by a `factor` or to a `duration_ms`, around the first key, each layer's own or a time |
 | `keys_interpolation_set` | The easing menu, F9: a preset, a CSS curve, a spring (`spring`, `spring_bouncy`, `{"spring": {"bounce": 0.4}}`), or one side (linear, hold, bezier, spring) |
 | `motion_path_set` | Drag the handles of a key's point on the motion path in the viewer (MO14.2): `path_in` / `path_out` `[dx, dy]` per point, `null` straight |
+| `keys_length_set` | A key's menu "Length ▸" (MO16.3): the segment to the next key lasts a duration variable (`"$fast"`), `null` detaches |
+| `variant_transition` | "Transition to variant" on a main component's composition (MO16.2): keys from a variant to the next ones, computed from the variants' own values; what can't animate comes back in `notes` |
 | `layer_timing_update`, `layers_stagger`, `layers_sequence` | Dragging a layer's bar and ends, staggering and sequencing layers |
 | `timeline_read`, `composition_list`, `keys_copy` | The timeline and the frames browser; Ctrl+C on keys (read) |
 | `composition_frame_render` | The viewer at the playhead: PNGs of instants (read) |
@@ -303,6 +305,23 @@ segment (Figma Motion's time-based spring: the time to the next key is its lengt
 settles exactly on the next key). A motion path is the `x` and `y` keys at the same instants; `motion_path_set`
 gives a point its handles (`[dx, dy]` pixels), stored as each axis's part on its keys (`path_in`, `path_out`), so
 the path's shape and its timing are edited apart.
+
+**Project timing (MOA12, `scripts/scenarios/motion_project_timing.py`).** Two more variable kinds, `duration`
+(milliseconds) and `easing` (`ease_out`, `cubic-bezier(…)`, `spring(…)`), with modes like colours. A key's `easing`
+may be `"$smooth"` and its `length_ms` `"$fast"` (also `animate`'s and `variant_transition`'s `duration_ms` and
+`easing`, `keys_interpolation_set`, `keys_length_set`); the key stores the names (`Key::easing_variable`,
+`length_variable`) and `fc_core::motion::timing::resolve` writes the curves and moves the keys after every command
+and variable change, in the composition frame's mode. A changed length moves the segment's end key and the layer's
+later keys, stretches what lies inside it, and a composition that ended with its last key keeps ending with it. A
+plain easing also takes the variables' text (`"cubic-bezier(0.2, 0, 0, 1)"`), the same as `[0.2, 0, 0, 1]`.
+
+**Variant transitions (MOA9, `scripts/scenarios/motion_variant_transition.py`).** `variant_transition` names a set
+and the variant values it starts from (`component: "Button"`, `from: {"state": "default"}`: every variant with
+them) and steps (`to`, `duration_ms`, `easing`, `delay_ms`). Each start variant gets a composition (once, as long as
+the steps) and keys computed node by node against each target variant (the one before's values with `to` laid
+over): `x`/`y` from the root's top-left corner (a parent's move carries its children), `width`, `height`,
+`radius`, `opacity` and `fill` (bound fills stay bound). Differences are exact, so the last frame of each step is
+the variant, to the pixel. The keys are ordinary keys afterwards; run it again after editing the variants.
 
 **Several scenes (MOA6, `scripts/scenarios/motion_scenes.py`).** A composition nests in another as an instance of
 its frame (the frame becomes a main component, so its composition plays in every instance, as in MOA4):

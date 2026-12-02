@@ -165,9 +165,22 @@ pub fn easing_rows(app: &mut FrankApp, ui: &mut Ui, keys: &[edit::KeyRef]) -> bo
             return true;
         }
     }
+    if super::timing::saved_easing_rows(app, ui, keys) {
+        ui.close();
+        return true;
+    }
     widgets::menu_separator(ui);
     if widgets::menu_row(ui, MenuRowKind::Default, None, "Custom…", "Ctrl+Alt+K").clicked() {
         open_custom_easing(app, keys);
+        ui.close();
+        return true;
+    }
+    if widgets::menu_row(ui, MenuRowKind::Default, None, "Save as easing…", "").clicked() {
+        super::timing::save_easing(app, keys);
+        ui.close();
+        return true;
+    }
+    if super::timing::length_rows(app, ui, keys) {
         ui.close();
         return true;
     }

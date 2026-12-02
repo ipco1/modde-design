@@ -512,6 +512,10 @@ pub struct Outcome {
     /// Nodes `design_apply` created, by the local name (`key`) the call gave them.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub names: std::collections::BTreeMap<String, Id>,
+    /// What the command left undone and why, for the caller to read (a variant transition's differences that no
+    /// Motion property animates).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

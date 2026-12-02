@@ -270,6 +270,14 @@ pub struct Key {
     /// The same towards the next key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path_out: Option<f32>,
+    /// The easing variable (`smooth`, without the `$`) the segment from this key to the next follows; `ease_out`
+    /// here and `ease_in` on the next key hold its curve, written again when it changes (`motion::timing`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub easing_variable: Option<String>,
+    /// The duration variable (`fast`) the segment from this key to the next lasts; the next keys move when it
+    /// changes (`motion::timing`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length_variable: Option<String>,
 }
 
 impl Key {
@@ -283,6 +291,8 @@ impl Key {
             variable: None,
             path_in: None,
             path_out: None,
+            easing_variable: None,
+            length_variable: None,
         }
     }
 }

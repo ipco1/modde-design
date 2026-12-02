@@ -175,6 +175,8 @@ pub fn main_line(ui: &mut Ui, doc: &Document, composition: &Composition) {
 /// What a click in the browser's *Components* section asks for.
 pub enum ComponentAction {
     Open(Id),
+    /// "Transition to variant ›" picked one variant: a one-step transition from `main` to `target`.
+    Transition { main: Id, target: Id },
 }
 
 /// The *Components* section of the browser: each main with its animation's length, or "Animate".
@@ -205,9 +207,48 @@ pub fn browser_section(app: &FrankApp, ui: &mut Ui) -> Option<ComponentAction> {
             None => "Animate".to_owned(),
         };
         painter.text(pos2(rect.right() - 4.0, rect.center().y), Align2::RIGHT_CENTER, badge, theme::regular(theme::UI_XS), theme::text_secondary());
-        if response.on_hover_text("Open this component's animation (every instance plays it)").clicked() {
+        let response = response.on_hover_text("Open this component's animation (every instance plays it)");
+        if response.clicked() {
             action = Some(ComponentAction::Open(main));
         }
+        response.context_menu(|ui| {
+            if let Some(picked) = main_menu(&app.doc, ui, main) {
+                action = Some(picked);
+                ui.close();
+            }
+        });
     }
     action
+}
+
+/// A main's right-click menu in the browser (pen `EOAAw`, MO16.2): Open, and on a variant "Transition to
+/// variant ›", whose rows are the set's other variants by the values that differ ("state = hover").
+fn main_menu(doc: &Document, ui: &mut Ui, main: Id) -> Option<ComponentAction> {
+    crate::canvas::menu::setup(ui);
+    if widgets::menu_row(ui, widgets::MenuRowKind::Default, None, "Open", "Enter").clicked() {
+        return Some(ComponentAction::Open(main));
+    }
+    let targets = super::transition::targets(doc, main);
+    if targets.is_empty() {
+        return None;
+    }
+    widgets::menu_separator(ui);
+    let from = doc.item(main).map(|item| item.name.clone()).unwrap_or_default();
+    let picked = crate::canvas::menu::submenu(ui, "Transition to variant", true, |ui| {
+        widgets::menu_header(ui, &format!("From {from}"));
+        let length = format!("{:.0} ms", super::transition::NEW_STEP_MS);
+        let mut picked = None;
+        for (target, label) in &targets {
+            if widgets::menu_row(ui, widgets::MenuRowKind::Default, None, label, &length).clicked() {
+                picked = Some(ComponentAction::Transition { main, target: *target });
+            }
+        }
+        widgets::menu_separator(ui);
+        // The section in the properties panel takes several steps, lengths and easings.
+        if widgets::menu_row(ui, widgets::MenuRowKind::Default, None, "Several steps…", "").clicked() {
+            picked = Some(ComponentAction::Open(main));
+        }
+        picked
+    });
+    picked.flatten()
 }

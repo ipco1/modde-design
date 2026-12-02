@@ -82,6 +82,11 @@ pub enum VariableKind {
     String,
     /// Yes or no; binds a node's visibility.
     Boolean,
+    /// Milliseconds (Motion: a key's length, a style's or a variant transition's duration; MO16.3).
+    Duration,
+    /// A curve: a preset name (`ease_out`), `cubic-bezier(x1, y1, x2, y2)` or `spring(0.3)` (Motion: a key's easing;
+    /// a saved easing, MO11.6).
+    Easing,
 }
 
 /// A project variable: a name and one value per mode.
@@ -764,6 +769,10 @@ fn variable_from(spec: &VariableSpec, modes: &[String], known: &[Variable]) -> R
             (VariableKind::String, VariableValue::Text(text)) => text.chars().count() <= MAX_STRING_CHARS,
             (VariableKind::String, VariableValue::Number(number)) => number.is_finite(),
             (VariableKind::String, VariableValue::Bool(_)) => false,
+            (VariableKind::Duration, value) => number_of(value)
+                .is_some_and(|duration_ms| (0.0..=crate::motion::timing::MAX_DURATION_VALUE_MS).contains(&duration_ms)),
+            (VariableKind::Easing, VariableValue::Text(text)) => crate::motion::timing::parse_easing(text).is_ok(),
+            (VariableKind::Easing, VariableValue::Number(_) | VariableValue::Bool(_)) => false,
         };
         if !is_valid {
             return Err(CommandError(format!("variable `{name}` has a bad {kind:?} value in mode `{mode}`")));
@@ -787,6 +796,17 @@ fn guess_kind<'a>(values: impl Iterator<Item = &'a VariableValue> + Clone, known
     }
     if values.clone().all(|value| color_of(value).is_some()) {
         return VariableKind::Color;
+    }
+    let is_curve = |value: &VariableValue| match value {
+        VariableValue::Text(text) => {
+            let text = text.trim();
+            (text.starts_with("cubic-bezier(") || text.starts_with("spring("))
+                && crate::motion::timing::parse_easing(text).is_ok()
+        }
+        VariableValue::Number(_) | VariableValue::Bool(_) => false,
+    };
+    if values.clone().all(is_curve) {
+        return VariableKind::Easing;
     }
     VariableKind::String
 }

@@ -9,7 +9,7 @@ use fc_core::Command;
 use serde_json::json;
 
 /// Every text the Motion screen paints in one frame.
-fn painted_texts(harness: &mut Harness) -> Vec<String> {
+pub(super) fn painted_texts(harness: &mut Harness) -> Vec<String> {
     let input = egui::RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1440.0, 900.0))),
         ..Default::default()
@@ -34,7 +34,7 @@ fn painted_texts(harness: &mut Harness) -> Vec<String> {
     texts
 }
 
-fn has_text(texts: &[String], wanted: &str) -> bool {
+pub(super) fn has_text(texts: &[String], wanted: &str) -> bool {
     texts.iter().any(|text| text.contains(wanted))
 }
 

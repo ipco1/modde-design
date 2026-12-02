@@ -5,6 +5,7 @@ use super::apply::{CopiedTrack, KeyInput, ValueInput};
 use super::composition::{Composition, Key, KeyValue, Property, Repeat, TimeLayer};
 use super::markers::{RenderRange, TimeSpan};
 use super::easing::Easing;
+use super::timing::EasingValue;
 use super::target;
 use crate::design_tree::spec::ColorValue;
 use crate::design_tree::{self, NodeRef, find};
@@ -427,11 +428,20 @@ fn key_views(keys: &[Key], offset_ms: f32) -> Vec<KeyInput> {
         .map(|(index, key)| KeyInput {
             time_ms: round(key.time_ms + offset_ms),
             value: value_view(key),
-            easing: keys.get(index + 1).map(|next| Easing::of_sides(key.ease_out, next.ease_in)),
+            easing: keys.get(index + 1).map(|next| easing_view(key, next)),
+            length_ms: key.length_variable.as_ref().map(|name| format!("${name}")),
             path_in: key.path_in.map(round_value),
             path_out: key.path_out.map(round_value),
         })
         .collect()
+}
+
+/// A segment's easing as agents write it: the variable it follows (`"$smooth"`), else its curve.
+fn easing_view(key: &Key, next: &Key) -> EasingValue {
+    match &key.easing_variable {
+        Some(name) => EasingValue::Variable(format!("${name}")),
+        None => EasingValue::Easing(Easing::of_sides(key.ease_out, next.ease_in)),
+    }
 }
 
 /// A key's value as agents write it: a number, a `#hex` colour, or the `$variable` a fill key names.

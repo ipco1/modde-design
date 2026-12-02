@@ -15,9 +15,10 @@ use fc_core::command::{Command, ItemPos, ItemTransform, ItemsMove};
 use fc_core::design_tree::NodeRef;
 use fc_core::design_tree::spec::ColorValue;
 use fc_core::motion::apply::{
-    AnimationStyleApply, CompositionCreate, CompositionDelete, CompositionDuplicate, CompositionUpdate, KeyInput, KeyPick, KeysInterpolationSet, KeysMove,
-    KeysPaste, KeysRemove, KeysScale, KeysSet, LayerTimingUpdate, LayersStagger, MAX_SCALE_FACTOR, RenderQueueAdd,
-    MotionPathSet, PathPointInput, ScaleAnchor, StyleList, ValueInput, CompositionNest,
+    AnimationStyleApply, CompositionCreate, CompositionDelete, CompositionDuplicate, CompositionNest,
+    CompositionUpdate, KeyInput, KeyPick, KeysInterpolationSet, KeysMove, KeysPaste, KeysRemove, KeysScale, KeysSet,
+    LayerTimingUpdate, LayersStagger, MAX_SCALE_FACTOR, MotionPathSet, PathPointInput, RenderQueueAdd, ScaleAnchor,
+    StyleList, ValueInput,
 };
 use fc_core::motion::composition::{Composition, KeyValue, Property, SAME_INSTANT_MS};
 use fc_core::motion::easing::{Easing, EasingPreset, Interpolation};
@@ -147,7 +148,14 @@ fn keys_set(app: &FrankApp, nodes: Vec<Id>, property: Property, time_ms: f32, va
         composition: active(app),
         nodes: nodes.into_iter().map(node).collect(),
         property,
-        keys: vec![KeyInput { time_ms, value: value_input(value), easing: None, path_in: None, path_out: None }],
+        keys: vec![KeyInput {
+            time_ms,
+            value: value_input(value),
+            easing: None,
+            length_ms: None,
+            path_in: None,
+            path_out: None,
+        }],
         stagger_ms: None,
     })
 }
@@ -160,6 +168,12 @@ fn pick(composition: &CompositionRef, key: &KeyRef) -> KeyPick {
         start_ms: Some(key.time_ms - PICK_SLACK_MS),
         end_ms: Some(key.time_ms + PICK_SLACK_MS),
     }
+}
+
+/// The pick of one key of composition `composition` (`Composition::id`; the timing menu and section in
+/// `timing.rs`).
+pub(super) fn key_pick(composition: Id, key: &KeyRef) -> KeyPick {
+    pick(&CompositionRef(composition), key)
 }
 
 /// The active composition (`Composition::id`), for picks.
@@ -379,8 +393,8 @@ pub fn set_easing(app: &mut FrankApp, keys: &[KeyRef], choice: EasingChoice) {
                     set.ease_out = Some(EASY_EASE_OUT);
                 }
                 EasingChoice::Hold => set.ease_out = Some(Interpolation::Hold),
-                EasingChoice::Custom(curve) => set.easing = Some(Easing::Curve(curve)),
-                EasingChoice::Spring(preset) => set.easing = Some(Easing::Preset(preset)),
+                EasingChoice::Custom(curve) => set.easing = Some(Easing::Curve(curve).into()),
+                EasingChoice::Spring(preset) => set.easing = Some(Easing::Preset(preset).into()),
             }
             MotionOp::KeysInterpolationSet(set)
         })
@@ -582,7 +596,7 @@ pub fn quick_animate(app: &mut FrankApp, styles: &[AnimationStyle], side: Option
         style: StyleList::Many(styles.to_vec()),
         side,
         start_ms: Some(start_ms),
-        duration_ms: Some(QUICK_DURATION_MS),
+        duration_ms: Some(QUICK_DURATION_MS.into()),
         ..Default::default()
     };
     run(app, vec![MotionOp::AnimationStyleApply(apply)]);
