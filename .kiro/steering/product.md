@@ -2,7 +2,10 @@
 inclusion: always
 ---
 
-# Product: Frankencanvas
+# Product: Modde Design (code name Frankencanvas)
+
+Name: **Modde Design**, short **Modde**, domain **modde.design** (owner, 2026-12-01). Code, crates and data folders
+still say Frankencanvas until the rename lands.
 
 Kiroween 2026, category **Frankenstein**: Milanote + Storyflow + Pen + Figma, with a pinch of Motion, stitched onto
 one infinite canvas, written in Rust. Every action in the app is also an MCP tool, so the user's agent (Kiro over

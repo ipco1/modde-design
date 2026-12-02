@@ -55,6 +55,14 @@ pub struct Prefs {
     /// Font families picked last, newest first, at most [`MAX_RECENT_FONTS`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recent_fonts: Vec<String>,
+    // Each Settings track adds its fields under its own heading, so parallel work merges cleanly.
+    // -- General, Appearance, About --
+
+    // -- Keyboard shortcuts --
+
+    // -- Canvas, Media, Storage --
+
+    // -- Agent and MCP, Notifications, Language and region --
 }
 
 impl Default for Prefs {
@@ -67,6 +75,14 @@ impl Default for Prefs {
             new_board_shows_grid: false,
             new_board_start_zoom: None,
             recent_fonts: Vec::new(),
+            // Each Settings track adds its fields under its own heading, so parallel work merges cleanly.
+            // -- General, Appearance, About --
+
+            // -- Keyboard shortcuts --
+
+            // -- Canvas, Media, Storage --
+
+            // -- Agent and MCP, Notifications, Language and region --
         }
     }
 }
@@ -151,25 +167,52 @@ pub fn new_board_update(board: fc_core::BoardId) -> Option<fc_core::board_settin
     })
 }
 
-/// Applies a `prefs_set` (the Preferences window and MCP live mode) and answers the preferences now in use.
+/// Applies a `prefs_set` (the Settings window and MCP live mode) and answers the preferences now in use. A refused
+/// value changes nothing.
 pub fn apply_set(set: &fc_core::remote::PrefsSet) -> Result<Prefs, String> {
+    check(set)?;
+    update(|prefs| patch(prefs, set));
+    Ok(get())
+}
+
+/// Refuses values out of range, with a message for the user or the agent.
+fn check(set: &fc_core::remote::PrefsSet) -> Result<(), String> {
     if let Some(Some(zoom)) = set.new_board_start_zoom
         && !(MIN_START_ZOOM..=MAX_START_ZOOM).contains(&zoom)
     {
         return Err(format!("new_board_start_zoom must be {MIN_START_ZOOM}–{MAX_START_ZOOM}"));
     }
-    update(|prefs| {
-        fc_core::patch::set(&mut prefs.shows_undo_redo, &set.shows_undo_redo);
-        fc_core::patch::set(&mut prefs.uses_24_hour_clock, &set.uses_24_hour_clock);
-        fc_core::patch::set(&mut prefs.new_board_shows_grid, &set.new_board_shows_grid);
-        if let Some(zoom) = set.new_board_start_zoom {
-            prefs.new_board_start_zoom = zoom;
-        }
-        if let Some(disabled) = &set.disabled_shortcuts {
-            prefs.disabled_shortcuts = disabled.iter().cloned().collect();
-        }
-    });
-    Ok(get())
+    // Each Settings track adds its checks under its own heading, so parallel work merges cleanly.
+    // -- General, Appearance, About --
+
+    // -- Keyboard shortcuts --
+
+    // -- Canvas, Media, Storage --
+
+    // -- Agent and MCP, Notifications, Language and region --
+
+    Ok(())
+}
+
+/// Writes the fields `set` carries into `prefs`. Pure, so tests can check it without the shared preferences.
+pub(crate) fn patch(prefs: &mut Prefs, set: &fc_core::remote::PrefsSet) {
+    fc_core::patch::set(&mut prefs.shows_undo_redo, &set.shows_undo_redo);
+    fc_core::patch::set(&mut prefs.uses_24_hour_clock, &set.uses_24_hour_clock);
+    fc_core::patch::set(&mut prefs.new_board_shows_grid, &set.new_board_shows_grid);
+    if let Some(zoom) = set.new_board_start_zoom {
+        prefs.new_board_start_zoom = zoom;
+    }
+    if let Some(disabled) = &set.disabled_shortcuts {
+        prefs.disabled_shortcuts = disabled.iter().cloned().collect();
+    }
+    // Each Settings track adds its fields under its own heading, so parallel work merges cleanly.
+    // -- General, Appearance, About --
+
+    // -- Keyboard shortcuts --
+
+    // -- Canvas, Media, Storage --
+
+    // -- Agent and MCP, Notifications, Language and region --
 }
 
 /// The start zooms a board accepts (`board_update`'s range).

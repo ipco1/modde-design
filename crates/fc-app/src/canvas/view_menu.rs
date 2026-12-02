@@ -45,7 +45,7 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     }
     if row(ui, Some(Icon::GearSix), "Preferences…", "").clicked() {
         ui.close();
-        crate::prefs_window::open_prefs(app);
+        crate::settings::open(app);
     }
     menu_separator(ui);
     board_toggles(app, ui);

@@ -192,6 +192,14 @@ pub struct PrefsSet {
     /// The zoom new boards open with (0.05–8, 1 = 100 %). `null`: 100 %.
     #[serde(default, deserialize_with = "crate::patch::clearable", skip_serializing_if = "Option::is_none")]
     pub new_board_start_zoom: Option<Option<f32>>,
+    // Each Settings track adds its fields under its own heading, so parallel work merges cleanly.
+    // -- General, Appearance, About --
+
+    // -- Keyboard shortcuts --
+
+    // -- Canvas, Media, Storage --
+
+    // -- Agent and MCP, Notifications, Language and region --
 }
 
 /// What the presentation shows now, the answer of `present`.
