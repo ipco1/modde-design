@@ -108,7 +108,8 @@ Rules for parallel agents:
   the main checkout's `target/`; a worktree never gets its own (that recompiles every dependency, ~12 GB). On
   Windows the twin is `scripts/cargo-limited.ps1`. Because `target/debug/fc-mcp` is
   shared, a scenario run copies it right after building and passes the copy: `FC_MCP=/tmp/fc-mcp-<branch>`
-  (`mcp_session.py` reads it), so the other worktree's build can't swap it mid-run.
+  (`mcp_session.py` reads it), so the other worktree's build can't swap it mid-run. `/tmp` lives in RAM on this
+  machine: delete the copy (and any browser profile a check made) when the run ends.
 - **Build fewer times** (each `test --workspace` is ~90 s and queues on the lock). While working: `check -p <crate>`
   and `test -p <crate> <filter>`. Once at the end: `clippy --workspace --all-targets` and `test --workspace`; a
   separate `build --workspace` adds nothing (`test` builds everything). The dev profile lives in `Cargo.toml`: never
