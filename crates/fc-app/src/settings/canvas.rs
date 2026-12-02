@@ -25,3 +25,9 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     });
     super::apply(app, &set);
 }
+
+/// The canvas rows of the app menu's Preferences › submenu (pen `GIOVn`): snap to grid, snap to other items, keep
+/// the tool after use, double-click adds a note, Nudge amount ›. The same preferences as this section's rows.
+pub(crate) fn preferences_menu_rows(_app: &mut FrankApp, _ui: &mut Ui) {
+    // ponytail: filled in with the Canvas section's editing preferences.
+}

@@ -206,6 +206,12 @@ fn content(app: &mut FrankApp, ui: &mut Ui) {
     });
 }
 
+/// The canvas rows of the app menu's Preferences › submenu, which the top bar's app menu shows.
+#[expect(dead_code, reason = "the app menu's Preferences submenu calls it; being built")]
+pub(crate) fn preferences_menu_canvas_rows(app: &mut FrankApp, ui: &mut Ui) {
+    canvas::preferences_menu_rows(app, ui);
+}
+
 /// Applies a preference change from a row; a refusal shows in the status line.
 pub(crate) fn apply(app: &mut FrankApp, set: &fc_core::remote::PrefsSet) {
     if *set == fc_core::remote::PrefsSet::default() {
