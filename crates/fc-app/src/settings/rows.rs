@@ -1,9 +1,11 @@
 //! The Settings window's parts (pen `50 · Settings` › 1 · Components): `Settings/NavItem`, `Settings/SectionHeader`
 //! (group and title) and `Settings/Row` (a label, an optional one-line description, the control on the right, a
-//! divider under it). Every section builds its page from these, so equal rows look equal.
+//! divider under it), `Settings/StatusPill` and `Settings/Confirm`. Every section builds its page from these, so
+//! equal rows look equal.
 
 use crate::icons::{self, Icon};
 use crate::theme;
+use crate::widgets::{ButtonKind, ButtonSize};
 use eframe::egui::{self, Align, Id, Layout, Rect, Response, RichText, Sense, Ui, vec2};
 
 /// `Settings/NavItem`: 184 × 28, radius 6, 8 px padding, a 16 px icon.
@@ -97,4 +99,90 @@ pub fn row<R>(ui: &mut Ui, label: &str, description: &str, control: impl FnOnce(
 pub fn divider(ui: &mut Ui) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
     ui.painter().rect_filled(rect, 0.0, theme::border_subtle());
+}
+
+/// What a `Settings/StatusPill` says: the colour of its dot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(dead_code, reason = "the Media and Agent sections use the pill; being built")]
+pub enum PillStatus {
+    Ok,
+    Warning,
+    Error,
+    Off,
+}
+
+/// `Settings/StatusPill`: 20 px high, a 6 px dot in the status colour and an 11 px label ("Running", "Not found").
+#[expect(dead_code, reason = "the Media and Agent sections use the pill; being built")]
+pub fn status_pill(ui: &mut Ui, status: PillStatus, label: &str) -> Response {
+    const HEIGHT: f32 = 20.0;
+    const DOT: f32 = 6.0;
+    const PADDING_X: f32 = 8.0;
+    const GAP: f32 = 6.0;
+    let font = theme::medium(11.0);
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), font, theme::text_primary());
+    let width = PADDING_X + DOT + GAP + galley.size().x + PADDING_X;
+    let (rect, response) = ui.allocate_exact_size(vec2(width, HEIGHT), Sense::hover());
+    if ui.is_rect_visible(rect) {
+        let dot_color = match status {
+            PillStatus::Ok => theme::success(),
+            PillStatus::Warning => theme::warning(),
+            PillStatus::Error => theme::danger(),
+            PillStatus::Off => theme::text_tertiary(),
+        };
+        let painter = ui.painter();
+        painter.rect_filled(rect, HEIGHT / 2.0, theme::bg_input());
+        let dot_center = egui::pos2(rect.left() + PADDING_X + DOT / 2.0, rect.center().y);
+        painter.circle_filled(dot_center, DOT / 2.0, dot_color);
+        let text_pos = egui::pos2(dot_center.x + DOT / 2.0 + GAP, rect.center().y - galley.size().y / 2.0);
+        painter.galley(text_pos, galley, theme::text_primary());
+    }
+    response
+}
+
+/// What a `Settings/Confirm` asks for.
+#[expect(dead_code, reason = "restore shortcuts and empty the trash ask with it; being built")]
+pub struct Confirm<'a> {
+    pub title: &'a str,
+    pub body: &'a str,
+    pub confirm_label: &'a str,
+    /// A destructive action (red button), such as emptying the trash.
+    pub is_danger: bool,
+}
+
+/// The user's answer to a [`Confirm`] this frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(dead_code, reason = "restore shortcuts and empty the trash ask with it; being built")]
+pub enum ConfirmAnswer {
+    Confirmed,
+    Cancelled,
+}
+
+/// `Settings/Confirm`: a 400 px dialog over the Settings window with Cancel and the action. Call it every frame
+/// while the question is open; it answers once, on the frame the user picks.
+#[expect(dead_code, reason = "restore shortcuts and empty the trash ask with it; being built")]
+pub fn confirm(ctx: &egui::Context, id_salt: &str, question: &Confirm<'_>) -> Option<ConfirmAnswer> {
+    const WIDTH: f32 = 400.0;
+    let mut answer = None;
+    let modal = egui::Modal::new(Id::unique(("fc-settings-confirm", id_salt)))
+        .frame(crate::widgets::modal_frame())
+        .backdrop_color(theme::overlay_scrim())
+        .show(ctx, |ui| {
+            ui.set_width(WIDTH - 48.0);
+            ui.label(RichText::new(question.title).font(theme::semibold(13.0)).color(theme::text_primary()));
+            ui.label(RichText::new(question.body).font(theme::regular(13.0)).color(theme::text_secondary()));
+            ui.add_space(12.0);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let kind = if question.is_danger { ButtonKind::Danger } else { ButtonKind::Primary };
+                if crate::widgets::button(ui, kind, ButtonSize::Medium, None, question.confirm_label).clicked() {
+                    answer = Some(ConfirmAnswer::Confirmed);
+                }
+                if crate::widgets::button(ui, ButtonKind::Secondary, ButtonSize::Medium, None, "Cancel").clicked() {
+                    answer = Some(ConfirmAnswer::Cancelled);
+                }
+            });
+        });
+    if modal.should_close() && answer.is_none() {
+        answer = Some(ConfirmAnswer::Cancelled);
+    }
+    answer
 }
