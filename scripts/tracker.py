@@ -56,10 +56,25 @@ summary small { color:var(--muted); font-weight:400; }
 .pill.server { background:var(--server); } .pill.done { background:var(--done); }
 .row.done .fn { text-decoration:line-through; color:var(--muted); }
 .hidden { display:none; }
+@media (max-width: 900px) {
+  header, .cards, .tools, main { padding-left:16px; padding-right:16px; }
+  .cards { grid-template-columns:1fr; }
+  .tools input { width:100%; }
+  .row { grid-template-columns:72px 1fr; }
+  .row .pill { grid-column:2; justify-self:start; }
+}
 """
 
 SCRIPT = """
-const state = { area: 'all', status: 'all', text: '' };
+// The page is rebuilt every time an item closes, and a viewer reloads it. What the reader had open (filters,
+// search, open sections, scroll) is kept in localStorage and put back, so a rebuild never closes what they read.
+const KEY = 'modde-tracker-view';
+const saved = JSON.parse(localStorage.getItem(KEY) || '{}');
+const state = { area: saved.area || 'all', status: saved.status || 'all', text: saved.text || '' };
+const opened = new Set(saved.opened || []);
+function save() {
+  localStorage.setItem(KEY, JSON.stringify({ ...state, opened: [...opened], scroll: window.scrollY }));
+}
 function apply() {
   document.querySelectorAll('.row').forEach(row => {
     const okArea = state.area === 'all' || row.dataset.area === state.area;
@@ -69,18 +84,31 @@ function apply() {
     const okText = !state.text || row.textContent.toLowerCase().includes(state.text);
     row.classList.toggle('hidden', !(okArea && okStatus && okText));
   });
-  document.querySelectorAll('details').forEach(sec => {
+  document.querySelectorAll('details[data-key]').forEach(sec => {
     sec.classList.toggle('hidden', !sec.querySelector('.row:not(.hidden)'));
   });
   document.querySelectorAll('[data-pick]').forEach(b => {
     const [k, v] = b.dataset.pick.split(':'); b.classList.toggle('on', state[k] === v);
   });
+  save();
 }
+document.querySelectorAll('details[data-key]').forEach(sec => {
+  sec.open = opened.has(sec.dataset.key);
+  sec.addEventListener('toggle', () => {
+    if (sec.open) { opened.add(sec.dataset.key); } else { opened.delete(sec.dataset.key); }
+    save();
+  });
+});
 document.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => {
   const [k, v] = b.dataset.pick.split(':'); state[k] = v; apply();
 });
-document.getElementById('q').oninput = e => { state.text = e.target.value.toLowerCase(); apply(); };
+const search = document.getElementById('q');
+search.value = state.text;
+search.oninput = e => { state.text = e.target.value.toLowerCase(); apply(); };
+let scrollTimer = 0;
+window.addEventListener('scroll', () => { clearTimeout(scrollTimer); scrollTimer = setTimeout(save, 150); });
 apply();
+if (saved.scroll) { window.scrollTo(0, saved.scroll); }
 """
 
 
@@ -143,7 +171,8 @@ def main(is_embed=False):
                 f'<span class="pill {row["status"]}">{STATUS_LABEL[row["status"]]}</span></div>'
             )
         blocks.append(
-            f'<details><summary>{area} · {html.escape(section)} <small>{open_count} open of {len(rows)}</small>'
+            f'<details data-key="{html.escape(area + " · " + section)}">'
+            f'<summary>{area} · {html.escape(section)} <small>{open_count} open of {len(rows)}</small>'
             '</summary>' + "".join(lines) + "</details>"
         )
     area_buttons = "".join(
