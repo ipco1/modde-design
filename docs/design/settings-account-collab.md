@@ -3,7 +3,7 @@
 Owner request (2026-11-30): the settings menu, the account and the collaboration panel are missing. Design every
 icon, component and screen for all their options, after Figma or Pencil. Work in parts; the owner approves each.
 
-Pencil: frame `12 · Settings` (`x4w1M`), row "Settings, account and collaboration" on the page. Icons: section Q
+Pencil: frame `50 · Settings` (`x4w1M`), row "Settings, account and collaboration" on the page. Icons: section Q
 of `02 · Icons`. PNG exports: `docs/design/interfaz/pantallas/settings/`.
 
 Sources: Figma's account settings (Account, Notifications, Security with active sessions; Figma Learn, "View and
@@ -50,7 +50,7 @@ MCP parity: every row is a preference. The app needs a `prefs_set` tool for each
 
 ## Part 2 · Account (done, waiting for approval)
 
-Pencil: frame `13 · Account` (`tNvZS`), next to Settings. Exports: `docs/design/interfaz/pantallas/account/`.
+Pencil: frame `51 · Account` (`tNvZS`), next to Settings. Exports: `docs/design/interfaz/pantallas/account/`.
 
 **Principle (*judgment*, the app is local first):** the app works without an account. Signing in only adds sync
 between computers and sharing. Every sign-in screen offers "Continue without an account".
@@ -79,7 +79,7 @@ signs in for the user.
 
 ## Part 3 · Collaboration (done, waiting for approval)
 
-Pencil: frame `14 · Collaboration` (`CrUcg`), after Account. Exports: `docs/design/interfaz/pantallas/collaboration/`.
+Pencil: frame `52 · Collaboration` (`CrUcg`), after Account. Exports: `docs/design/interfaz/pantallas/collaboration/`.
 
 Sources: Figma's Share dialog (invite field with a role, who has access, link access, copy link), its multiplayer
 (avatars in the toolbar, click to follow, spotlight, cursor chat with `/`), comments (`C`, pins and a panel with

@@ -1140,13 +1140,13 @@ binary can run in the cloud later.
 - [ ] Icons from the kit's icon pass (owner 2026-11-30): `icons.rs` maps Draft text/heading to the T, Design space
   to the frame card, mode Design to `bounding-box`, sketch to `notepad`, and the other changed glyphs (list in
   HISTORY 2026-11-30 "Icons")
-- [ ] Settings window and Preferences menu (design `12 · Settings`, rows in `docs/design/settings-account-collab.md`
+- [ ] Settings window and Preferences menu (design `50 · Settings`, rows in `docs/design/settings-account-collab.md`
   part 1): replace the egui Preferences window (`prefs_window.rs`) with the sectioned window, move Preferences ›
   and Settings… to the app menu, add the new prefs keys with a `prefs_set` tool each; shortcut recording and
   conflicts (MO27.1)
-- [ ] Account (design `13 · Account`, part 2): needs accounts and a server; until then only the signed-out states
+- [ ] Account (design `51 · Account`, part 2): needs accounts and a server; until then only the signed-out states
   (account menu signed out, Settings › Sign in panel)
-- [ ] Collaboration (design `14 · Collaboration`, part 3): the signed-out Share is today's `topbar/share.rs` in the
+- [ ] Collaboration (design `52 · Collaboration`, part 3): the signed-out Share is today's `topbar/share.rs` in the
   new look; presence, comments panel, notifications, activity and versions need Commands and MCP tools (invite,
   role, link access, comment, resolve, save and restore a version)
 

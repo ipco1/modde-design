@@ -21,7 +21,9 @@ on one infinite canvas, written in Rust.
   screens Inicio `brMHZ`/`ftQbq`, Draft `zZiQ3`/`XDzPi`, Design `b3W41`/`VWmoM`, extra states `B0kVK`/`F0fk3`
   (light/dark). The page is laid out in labelled rows, top to bottom: kit (cover, foundations, icons), components
   (base, Draft, Design, bars), components (Motion, menus and bars), screens Home + Draft, screens Design + extra
-  states, screens Motion, archive. New frames go in the row of their kind. Motion: components `kXscc`, bars and panels `MbAyr`, screens `smUKp`/`lABwq` (M-01 to M-09); its
+  states, screens Motion, settings · account · collaboration (`50 · Settings` `x4w1M`, `51 · Account` `tNvZS`,
+  `52 · Collaboration` `CrUcg`; rows in `docs/design/settings-account-collab.md`), archive. New frames go in the
+  row of their kind. Every layer name is English too. Motion: components `kXscc`, bars and panels `MbAyr`, screens `smUKp`/`lABwq` (M-01 to M-09); its
   layout is the owner's (After Effects timeline, DaVinci-style page/frame browser, output section at the top of the
   properties panel). Context menus and floating bars: `eGS4e` (rules in `docs/design/menus-and-bars.md`; screens
   X-01 to X-09; built after Figma/FigJam, always dark). Every string in the kit is English. PNG exports: `docs/design/interfaz/` (`pantallas/<area>/<frame id>.png`, `componentes/`). The old v3

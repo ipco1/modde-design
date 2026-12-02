@@ -2,6 +2,25 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-30 · Whole-kit check: sizes, layout, order, missing pieces
+- Checked by script over the whole Pencil page: no overlapping root frames; every overlay inside its screen or
+  canvas in all 117 screens; the remaining clipping warnings are overlays that sit outside their component on
+  purpose (tooltips, flyouts, handles) or board content cut by the viewport.
+- Fixed:
+  - `States/E-02 Loading the board` (light, dark): the last skeleton column ran 148 px past the canvas; four
+    columns now fit with 24 px margins, and 26 skeleton bars no longer stick out of their cards.
+  - Values off the 4 px grid in the new frames: cursor tags 22 → 24, the "This device" tag 18 → 20, text style
+    rows Heading 2 30 → 32 and Heading 1 34 → 36. Selections follow their content, mini theme previews are drawings.
+  - 363 layer names still in Spanish (sections, screens such as `Draft/D-11 Compartir`, menus such as
+    `ContextMenu/Draft/Lienzo`, `Estados/E-0x`) renamed to English. Visible text was already English.
+  - Frames 12, 13, 14 renamed `50 · Settings`, `51 · Account`, `52 · Collaboration`, so numbers run in page order
+    after the Motion screens (40, 41); docs and TODO updated.
+- Added what was missing:
+  - The account button (`Account/AvatarButton`) in every `TopBar` variant, after Share, so every editor screen
+    shows the account menu's entry point (Home already had one).
+  - `Draft/S-01 Settings over the board` (light, dark) in `50 · Settings` § 5: the window as it opens in the app.
+- Verified: Pencil screenshots and scripts; exports for Settings refreshed. Not verified: no app code changed.
+
 ## 2026-11-30 · Check of frames 12-14; TODO for the app work
 - Checked by script: no overlay outside its stage in `12 · Settings`, `13 · Account`, `14 · Collaboration`; no
   label cut. The remaining `fill_container` warning on `Settings/Row` › Description is a false alarm (its parent
