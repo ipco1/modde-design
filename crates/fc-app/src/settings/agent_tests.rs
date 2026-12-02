@@ -262,3 +262,19 @@ fn the_agent_preferences_patch_and_are_never_out_of_range() {
     let old: crate::prefs::Prefs = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
     assert!(old.agents_can_edit && old.known_agents.is_empty(), "a file from before keeps the defaults");
 }
+
+#[cfg(unix)]
+#[test]
+fn the_connected_list_reads_connected_then_idle_then_errors_as_the_pen_does() {
+    let _turn = lock();
+    reset_agent_prefs();
+    let yesterday = fc_core::author::unix_ms_now() - 30 * 3_600_000;
+    let t3 = crate::remote::KnownAgent { name: "T3 Code".into(), last_seen_ms: yesterday };
+    crate::prefs::update(|prefs| prefs.known_agents = vec![t3]);
+    let mut harness = AppHarness::open_at("agent-order", Section::Agent);
+    harness.ask(Request::Hello, Some(hello("Claude Desktop", 3, "0.0.1+old")));
+    harness.ask(Request::Hello, Some(kiro()));
+    let rows: Vec<f32> = ["Kiro", "T3 Code", "Claude Desktop"].map(|name| harness.find(name).rect.top()).to_vec();
+    assert!(rows.windows(2).all(|pair| pair[0] < pair[1]), "{rows:?}");
+    reset_agent_prefs();
+}
