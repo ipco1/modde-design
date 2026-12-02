@@ -274,7 +274,7 @@ pub fn queue_views(doc: &Document) -> Vec<QueueItemView> {
         .render_queue
         .iter()
         .map(|item| {
-            let composition = doc.timeline.composition(item.composition);
+            let composition = doc.timeline.composition_by_id(item.composition);
             let span = match composition {
                 Some(composition) => item.range.span(composition).map(|span| (span, composition)),
                 None => Err("the composition is missing".to_owned()),

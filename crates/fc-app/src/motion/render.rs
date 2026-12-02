@@ -132,7 +132,7 @@ fn start_next(app: &mut FrankApp) {
 /// Starts rendering `item` on the worker; `false` when it can't start (its range doesn't resolve, no thread),
 /// with the reason as its status.
 fn start(app: &mut FrankApp, item: RenderItem) -> bool {
-    let span = match app.doc.timeline.composition(item.composition) {
+    let span = match app.doc.timeline.composition_by_id(item.composition) {
         Some(composition) => item.range.span(composition),
         None => Err("the composition is missing".to_owned()),
     };

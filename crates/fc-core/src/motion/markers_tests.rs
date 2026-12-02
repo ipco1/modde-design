@@ -250,3 +250,73 @@ fn deleting_a_node_drops_its_layer_markers() {
     let names: Vec<&str> = first(&ws, board).markers.iter().map(|marker| marker.name.as_str()).collect();
     assert_eq!(names, vec!["Intro end"]);
 }
+
+/// The screen's default composition plus a second one, *Hover* (1000 ms at 30 fps), which the call ends on.
+fn with_hover(ws: &mut Workspace, board: BoardId) {
+    motion(ws, board, json!([
+        { "op": "composition_create", "frame": "@screen", "name": "Hover", "duration_ms": 1000, "fps": 30 },
+        { "op": "animate", "nodes": ["@logo"], "style": "fade_in", "duration_ms": 300 }
+    ]))
+    .unwrap();
+}
+
+fn hover(ws: &Workspace, board: BoardId) -> &super::Composition {
+    doc(ws, board).timeline.compositions.iter().find(|composition| composition.name == "Hover").unwrap()
+}
+
+#[test]
+fn markers_and_the_work_area_go_to_the_composition_named_not_to_the_frames_default() {
+    let (mut ws, board) = composition();
+    with_hover(&mut ws, board);
+    motion(&mut ws, board, json!([
+        { "op": "marker_add", "composition": "Screen/Hover", "name": "Peak", "time_ms": 200 },
+        { "op": "marker_add", "composition": "Hover", "name": "Settle", "time_ms": 700, "layer": "@logo" },
+        { "op": "marker_update", "composition": "Hover", "marker": "Peak", "color": "blue" },
+        { "op": "work_area_set", "composition": "Hover", "from_marker": "Peak", "to_marker": "Settle" }
+    ]))
+    .unwrap();
+    let hover = hover(&ws, board);
+    let names: Vec<&str> = hover.markers.iter().map(|marker| marker.name.as_str()).collect();
+    assert_eq!(names, vec!["Peak", "Settle"]);
+    assert_eq!(hover.markers[0].color, MarkerColor::Blue);
+    assert_eq!(hover.work_area, Some(TimeSpan { start_ms: 200.0, end_ms: 700.0 }));
+    let default = first(&ws, board);
+    assert!(default.markers.is_empty() && default.work_area.is_none(), "the frame's default is untouched");
+    let error = motion(&mut ws, board, json!([{ "op": "marker_delete", "composition": "Screen", "markers": ["Peak"] }]))
+        .unwrap_err();
+    assert!(error.contains("Peak"), "the frame's name means its default, which has no Peak: {error}");
+    motion(&mut ws, board, json!([{ "op": "marker_delete", "composition": "Hover", "markers": ["Peak"] }])).unwrap();
+    assert_eq!(hover_markers(&ws, board), vec!["Settle"]);
+}
+
+fn hover_markers(ws: &Workspace, board: BoardId) -> Vec<String> {
+    hover(ws, board).markers.iter().map(|marker| marker.name.clone()).collect()
+}
+
+#[test]
+fn a_render_range_on_a_second_composition_resolves_against_that_composition() {
+    let (mut ws, board) = composition();
+    with_hover(&mut ws, board);
+    motion(&mut ws, board, json!([
+        { "op": "marker_add", "composition": "Hover", "name": "Peak", "time_ms": 200 },
+        { "op": "marker_add", "composition": "Hover", "name": "Settle", "time_ms": 700 },
+        { "op": "render_queue_add", "composition": "Hover", "format": "gif",
+          "range": { "from_marker": "Peak", "to_marker": "Settle" } }
+    ]))
+    .unwrap();
+    let item = doc(&ws, board).timeline.render_queue[0];
+    let hover_id = hover(&ws, board).id();
+    assert_ne!(hover_id, first(&ws, board).id());
+    assert_eq!(item.composition, hover_id, "the queue item names Hover by its own id");
+    // Only Hover has a work area: an update that looked the item up by its frame would find the default and
+    // refuse it.
+    motion(&mut ws, board, json!([
+        { "op": "work_area_set", "composition": "Hover", "start_ms": 100, "end_ms": 400 },
+        { "op": "render_queue_update", "id": item.id, "range": "work_area" }
+    ]))
+    .unwrap();
+    let view = read::timeline(doc(&ws, board), &TimelineRead { board, ..Default::default() }).unwrap();
+    let row = &view.render_queue[0];
+    assert_eq!((row.composition, row.error.as_deref()), (hover_id, None));
+    assert_eq!((row.start_ms, row.end_ms, row.frames), (Some(100.0), Some(400.0), Some(9)), "0.3 s at 30 fps");
+}

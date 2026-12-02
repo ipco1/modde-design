@@ -316,3 +316,26 @@ fn nesting_a_frames_other_composition_plays_that_one() {
     let key = &named(doc, "Outro").layers[0].tracks[0].keys[0];
     assert!(matches!(key.value, KeyValue::Number(_)));
 }
+
+#[test]
+fn precompose_moves_layer_markers_with_their_layers_and_keeps_the_rest() {
+    let (mut ws, board) = button();
+    motion(&mut ws, board, three_animations()).unwrap();
+    // The label keeps its id when it moves into the new frame.
+    let label = id(doc(&ws, board), "Button/Label");
+    motion(&mut ws, board, json!([
+        { "op": "marker_add", "composition": "Button/Hover", "name": "Grow", "time_ms": 100, "layer": "Button/Label" },
+        { "op": "marker_add", "composition": "Button/Hover", "name": "Peak", "time_ms": 150 },
+        { "op": "layers_precompose", "composition": "Button", "nodes": ["Button/Icon", "Button/Label"],
+          "name": "Content" }
+    ]))
+    .unwrap();
+    let doc = doc(&ws, board);
+    let host = doc.timeline.composition_by_id(target_composition(doc, "Button/Hover")).unwrap();
+    let names: Vec<&str> = host.markers.iter().map(|marker| marker.name.as_str()).collect();
+    assert_eq!(names, ["Peak"], "the composition marker stays on the button's Hover");
+    let nested = doc.timeline.composition_by_id(target_composition(doc, "Content/Hover")).unwrap();
+    let moved: Vec<(&str, Option<Id>)> = nested.markers.iter().map(|marker| (marker.name.as_str(), marker.layer)).collect();
+    assert_eq!(moved, [("Grow", Some(label))], "the label's marker went with its layer");
+    assert_eq!(nested.marker_time_ms(&nested.markers[0]), 100.0);
+}

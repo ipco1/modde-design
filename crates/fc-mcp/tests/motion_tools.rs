@@ -533,3 +533,51 @@ fn markers_by_name_set_the_work_area_and_a_queue_item_renders_only_between_them(
     let refused = session.fail("composition_export", json!({ "board": board, "range": "work_area" }));
     assert!(refused.contains("no work area"), "{refused}");
 }
+
+#[test]
+fn markers_work_area_and_render_ranges_address_a_frames_second_composition_by_name() {
+    let mut session = Session::new();
+    let board = button(&mut session);
+    let ops = json!({ "board": board, "ops": [
+        { "op": "composition_create", "frame": "Button", "name": "Intro", "duration_ms": 600, "fps": 10 },
+        { "op": "animate", "nodes": ["Button/*"], "style": "fade_in" },
+        { "op": "composition_create", "frame": "Button", "name": "Hover", "duration_ms": 1000, "fps": 10 },
+        { "op": "keys_set", "nodes": ["Button/Label"], "property": "scale", "keys": [
+            { "time_ms": 0, "value": 1 }, { "time_ms": 1000, "value": 1.1 }] }] });
+    session.ok("motion_apply", ops);
+    session.ok("marker_add", json!({ "board": board, "composition": "Button/Hover", "name": "Peak", "time_ms": 200 }));
+    session.ok("marker_add", json!({ "board": board, "composition": "Hover", "name": "Settle", "time_ms": 700 }));
+    let between = json!({ "board": board, "composition": "Hover", "from_marker": "Peak", "to_marker": "Settle" });
+    session.ok("work_area_set", between);
+    session.ok("render_queue_add", json!({ "board": board, "composition": "Hover", "format": "png_sequence",
+        "scale": 0.25, "range": "work_area", "id": 7 }));
+    let queued = 7;
+
+    let read = session.ok("timeline_read", json!({ "board": board, "composition": "Button/Hover", "include_keys": false }));
+    let hover = &read["compositions"][0];
+    assert_eq!((hover["name"].as_str(), hover["markers"].as_array().map(Vec::len)), (Some("Hover"), Some(2)), "{read}");
+    assert_eq!(hover["work_area"], json!({ "start_ms": 200.0, "end_ms": 700.0 }));
+    let intro = session.ok("timeline_read", json!({ "board": board, "composition": "Intro", "include_keys": false }));
+    assert!(intro["compositions"][0].get("markers").is_none_or(|markers| markers.as_array().unwrap().is_empty()));
+    let row = &read["render_queue"][0];
+    assert_eq!((row["composition"].as_u64(), row["frames"].as_u64()), (hover["id"].as_u64(), Some(5)), "{read}");
+
+    let rendered = session.ok("render_queue_render", json!({ "board": board, "ids": [queued] }));
+    let item = &rendered["items"][0];
+    assert_eq!((item["start_ms"].as_f64(), item["end_ms"].as_f64()), (Some(200.0), Some(700.0)), "{rendered}");
+    assert_eq!(item["file"]["frames"], 5, "0.5 s of Hover at 10 fps: {rendered}");
+    let update = json!({ "board": board, "id": queued, "range": { "from_marker": "Settle", "to_marker": "Peak" } });
+    let updated = session.ok("render_queue_update", update);
+    let row = &updated["render_queue"][0];
+    assert_eq!(row["range_label"], "Between markers Settle → Peak", "Hover's markers, found by name: {updated}");
+    assert_eq!((row["start_ms"].as_f64(), row["end_ms"].as_f64()), (Some(200.0), Some(700.0)));
+
+    let exported = session.ok("composition_export", json!({ "board": board, "composition": "Hover",
+        "formats": ["gif"], "scale": 0.25, "range": { "from_marker": "Peak", "to_marker": "Settle" } }));
+    assert_eq!((exported["name"].as_str(), exported["composition"].as_u64()), (Some("Hover"), hover["id"].as_u64()));
+    assert_eq!(exported["files"][0]["frames"], 5, "{exported}");
+    assert!(exported["files"][0]["path"].as_str().unwrap().ends_with("Hover.gif"), "{exported}");
+    let refused = session.fail("composition_export", json!({ "board": board, "composition": "Intro",
+        "range": "work_area" }));
+    assert!(refused.contains("no work area"), "Intro has none of its own: {refused}");
+}

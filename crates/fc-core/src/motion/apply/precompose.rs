@@ -21,6 +21,7 @@ use crate::design_tree::{self, NodeRef, NodeType};
 use crate::math::{Aabb, V2};
 use crate::model::{Document, Id, ItemKind};
 use crate::motion::composition::Composition;
+use crate::motion::markers::Marker;
 use crate::motion::target;
 use std::collections::HashSet;
 
@@ -179,7 +180,12 @@ impl Run<'_> {
             let source = &mut self.compositions[host];
             let (layers, kept): (Vec<_>, Vec<_>) = source.layers.drain(..).partition(|layer| moved.contains(&layer.node));
             source.layers = kept;
+            // Layer markers go with their layers (their times are layer time, so they stay on the same beats).
+            let is_moved_marker = |marker: &Marker| marker.layer.is_some_and(|node| moved.contains(&node));
+            let (markers, kept): (Vec<_>, Vec<_>) = source.markers.drain(..).partition(is_moved_marker);
+            source.markers = kept;
             let mut nested = Composition::new(new_frame, source.name.clone());
+            nested.markers = markers;
             nested.id = id;
             nested.duration_ms = source.duration_ms;
             nested.fps = source.fps;

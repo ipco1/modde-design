@@ -267,12 +267,13 @@ impl Run<'_> {
         let Some(position) = self.render_queue.iter().position(|item| item.id == update.id) else {
             return Err(format!("render queue item {} does not exist", update.id));
         };
-        let composition_frame = self.render_queue[position].composition;
+        // The item names its composition by `Composition::id`, so a frame's second composition is found too.
+        let composition_id = self.render_queue[position].composition;
         if let Some(range) = &update.range {
             let composition = self
                 .compositions
                 .iter()
-                .find(|composition| composition.frame == composition_frame)
+                .find(|composition| composition.id() == composition_id)
                 .ok_or("the item's composition is missing")?;
             self.render_queue[position].range = range.resolve(composition)?;
         }
