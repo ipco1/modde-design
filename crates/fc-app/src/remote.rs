@@ -456,8 +456,10 @@ fn handle(app: &mut FrankApp, ctx: &egui::Context, req: Request, from: Option<&C
             Response::ok(app.read_workspace(|ws| fc_core::project_dashboard::project_list(ws, &args)))
         }
         Request::TrashList { args } => Response::ok(fc_core::trash::list(&app.ws, &args)),
-        Request::TaskList { args } => {
+        Request::TaskList { mut args } => {
             let open = Some((app.current, &app.doc));
+            // An agent that doesn't say gets the groups the user sees in My tasks.
+            args.week_start = args.week_start.or(Some(crate::clock::week_start()));
             match fc_core::tasks::task_list(&app.ws, open, &args, &crate::clock::today()) {
                 Ok(list) => Response::ok(list),
                 Err(message) => Response::err(message),

@@ -9,6 +9,7 @@ use crate::ids::{PersonId, TicketId};
 use crate::kinds::Ticket;
 use crate::kinds::todo::dates::days_from_date;
 use crate::model::{Document, ItemKind};
+use crate::remote::WeekStart;
 use crate::richtext;
 use crate::workspace::{BoardId, Workspace};
 use schemars::JsonSchema;
@@ -50,7 +51,7 @@ pub enum DateGroup {
     /// Before today and not done.
     Overdue,
     Today,
-    /// After today, up to Sunday of this week.
+    /// After today, up to the last day of this week (Sunday when weeks start on Monday).
     ThisWeek,
     /// After this week.
     Later,
@@ -108,6 +109,10 @@ pub struct TaskListArgs {
     /// The day the date groups count from (`YYYY-MM-DD`). Default: today on the machine that answers.
     #[serde(default)]
     pub today: Option<String>,
+    /// The first day of the week, where the "This week" group ends: Settings › Language and region › First day of
+    /// the week. Default: the app's setting when the app is running, Monday otherwise.
+    #[serde(default)]
+    pub week_start: Option<WeekStart>,
 }
 
 /// One listed task and its date group.
@@ -125,8 +130,9 @@ pub struct TaskList {
     pub tasks: Vec<ListedTask>,
 }
 
-/// The tasks `args` asks for, grouped against `today` (`YYYY-MM-DD`; `args.today` wins when set). `open` is the
-/// board the app has open, whose document isn't in the workspace meanwhile.
+/// The tasks `args` asks for, grouped against `today` (`YYYY-MM-DD`; `args.today` wins when set) in weeks that start
+/// on `args.week_start` (Monday when unset). `open` is the board the app has open, whose document isn't in the
+/// workspace meanwhile.
 pub fn task_list(
     ws: &Workspace,
     open: Option<(BoardId, &Document)>,
@@ -142,6 +148,7 @@ pub fn task_list(
         }
     }
     let person = args.person.unwrap_or(PersonId::LOCAL);
+    let week_start = args.week_start.unwrap_or_default();
     let is_listed = |entry: &TaskEntry| {
         let is_in_range = match entry.due_date.as_deref() {
             Some(due) => {
@@ -159,7 +166,7 @@ pub fn task_list(
         .into_iter()
         .filter(is_listed)
         .map(|entry| {
-            let group = date_group(entry.due_date.as_deref(), entry.is_done, today);
+            let group = date_group(entry.due_date.as_deref(), entry.is_done, today, week_start);
             ListedTask { entry, group }
         })
         .collect();
@@ -182,13 +189,14 @@ fn sort(ws: &Workspace, tasks: &mut [ListedTask]) {
     });
 }
 
-/// Which group a task due on `due_date` falls in, seen from `today`. Weeks start on Monday.
-// ponytail: Monday-first weeks (ISO); a regional first day of the week comes with the project's region (DR5.14.7).
-pub fn date_group(due_date: Option<&str>, is_done: bool, today: &str) -> DateGroup {
+/// Which group a task due on `due_date` falls in, seen from `today`, in weeks that start on `week_start` (the
+/// caller's: fc-core reads no preferences).
+pub fn date_group(due_date: Option<&str>, is_done: bool, today: &str, week_start: WeekStart) -> DateGroup {
     let (Some(due), Some(now)) = (due_date.and_then(days_from_date), days_from_date(today)) else {
         return DateGroup::NoDate;
     };
-    let end_of_week = now + 6 - i64::from(weekday_of_days(now));
+    let days_into_week = (i64::from(weekday_of_days(now)) - i64::from(week_start.days_from_monday())).rem_euclid(7);
+    let end_of_week = now + 6 - days_into_week;
     if due < now {
         return if is_done { DateGroup::Earlier } else { DateGroup::Overdue };
     }
