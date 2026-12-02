@@ -106,6 +106,10 @@ fn empty_trash_asks_first_and_cancel_keeps_the_trash() {
     let texts = harness.frame(vec![]);
     assert!(names(&texts).contains(&"Empty the trash?"));
     assert!(names(&texts).contains(&"1 item is deleted for good. This can't be undone."));
+    // Pen `Settings/Confirm`: a 13 px title over a 12 px body.
+    let size_of = |label: &str| texts.iter().find(|text| text.text == label).map(|text| text.font_size);
+    assert_eq!(size_of("Empty the trash?"), Some(13.0));
+    assert_eq!(size_of("1 item is deleted for good. This can't be undone."), Some(12.0));
     harness.click_text("Cancel");
     assert_eq!(harness.app.ws.trash.len(), 1, "Cancel keeps the trash");
     assert!(harness.app.settings.is_open, "and Settings stays open");
