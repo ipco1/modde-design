@@ -203,6 +203,15 @@ fn paint_place_hint(painter: &Painter, canvas: Rect, ghost: Rect) {
     painter.galley(pill.center() - galley.size() / 2.0, galley, text_color);
 }
 
+/// After a creation tool added something: back to Select, unless Settings › Canvas › Keep the tool after use is
+/// on (`prefs.rs` `keeps_tool_after_use`), which keeps the tool for the next one.
+pub fn finish_tool_use(app: &mut FrankApp) {
+    if crate::prefs::get().keeps_tool_after_use {
+        return;
+    }
+    app.tool = Tool::Select;
+}
+
 /// Adds a text item centred at `point` and starts editing it. A note over a wall is stacked in it there.
 pub fn create_text_item(app: &mut FrankApp, text_item: TextItem, point: V2) {
     let (kind, size, field) = match text_item {
@@ -214,7 +223,7 @@ pub fn create_text_item(app: &mut FrankApp, text_item: TextItem, point: V2) {
         TextItem::Label => (ItemKind::Text { text: "Text".into(), font_size: LABEL_FONT }, LABEL_SIZE, Field::Main),
     };
     let into_wall = if text_item == TextItem::Note { wall_slot_at(app, point) } else { None };
-    app.tool = Tool::Select;
+    finish_tool_use(app);
     let Some(id) = create_item(app, kind, point, size, into_wall) else { return };
     app.sel.set(id);
     app.canvas.start_editing(id, field);
@@ -240,12 +249,12 @@ pub fn add_shape(app: &mut FrankApp, kind: ItemKind, point: V2, size: f32) {
     if let Some(id) = create_item(app, kind, point, v2(size, size), None) {
         app.sel.set(id);
     }
-    app.tool = Tool::Select;
+    finish_tool_use(app);
 }
 
 /// Adds an empty wall at `point` and starts editing its title.
 pub fn add_wall(app: &mut FrankApp, point: V2) {
-    app.tool = Tool::Select;
+    finish_tool_use(app);
     let kind = ItemKind::Wall { title: String::new() };
     let size = v2(wall::DEFAULT_WIDTH, wall::EMPTY_HEIGHT);
     let Some(id) = create_item(app, kind, point, size, None) else { return };
@@ -262,7 +271,7 @@ pub fn add_board(app: &mut FrankApp, point: V2, kind: BoardKind) {
         BoardKind::Folder => "New folder",
         BoardKind::Design => "New design space",
     };
-    app.tool = Tool::Select;
+    finish_tool_use(app);
     let slot = wall_slot_at(app, point);
     let create = command::BoardCreate {
         parent,
@@ -372,6 +381,6 @@ pub fn finish_pen(app: &mut FrankApp, end: PathEnd) {
         && let Some(&id) = outcome.items.first()
     {
         app.sel.set(id);
-        app.tool = Tool::Select;
+        finish_tool_use(app);
     }
 }

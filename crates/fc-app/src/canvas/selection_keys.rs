@@ -2,7 +2,8 @@
 //! - Ctrl+A (⌘A) selects every item, or a selected wall's cards (DR4.2.4);
 //! - Shift+Enter adds an empty item of the same kind next to the selected one, Ctrl+Enter also links them
 //!   (DR4.1.5);
-//! - the arrow keys nudge the selection by [`NUDGE_STEP`], with Shift by [`NUDGE_BIG_STEP`] (DR4.3.2).
+//! - the arrow keys nudge the selection by Settings › Canvas › Nudge's small step, with Shift by its big step
+//!   (DR4.3.2; `prefs.rs` `nudge_small_px`, `nudge_big_px`: 1 and 10 world units by default).
 //!
 //! The keys are matched exactly and not consumed, so a text field that has the keyboard still gets them.
 
@@ -14,11 +15,12 @@ use eframe::egui::{Key, KeyboardShortcut, Modifiers};
 use fc_core::{Command, Id, V2, command as cmd, v2};
 use std::collections::HashSet;
 
-// ponytail: steps on the 4 px grid (one grid unit, ten with Shift) are my call; Figma uses 1 and 10.
-/// One arrow press moves the selection this far (world units)...
-pub const NUDGE_STEP: f32 = 4.0;
+/// The default nudge steps (`prefs.rs`), for tests: one arrow press moves the selection this far (world units)...
+#[cfg(test)]
+pub const NUDGE_STEP: f32 = 1.0;
 /// ...and this far with Shift (world units).
-pub const NUDGE_BIG_STEP: f32 = 40.0;
+#[cfg(test)]
+pub const NUDGE_BIG_STEP: f32 = 10.0;
 
 const fn plain(key: Key) -> KeyboardShortcut {
     KeyboardShortcut::new(Modifiers::NONE, key)
@@ -70,11 +72,13 @@ pub const BINDINGS: &[Binding] = &[
 ];
 
 fn nudge(app: &mut FrankApp, x: f32, y: f32) {
-    move_selection_by(app, v2(x, y) * NUDGE_STEP);
+    let step = crate::prefs::get().nudge_small_px;
+    move_selection_by(app, v2(x, y) * step);
 }
 
 fn nudge_big(app: &mut FrankApp, x: f32, y: f32) {
-    move_selection_by(app, v2(x, y) * NUDGE_BIG_STEP);
+    let step = crate::prefs::get().nudge_big_px;
+    move_selection_by(app, v2(x, y) * step);
 }
 
 /// Moves the selected items by `delta` (world units) in one `items_move`. Cards stacked in a wall keep their place

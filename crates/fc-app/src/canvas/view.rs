@@ -4,13 +4,19 @@
 //!
 //! [`begin_frame`] runs once at the top of every canvas frame. Live mode's `view_set` reaches the fields here
 //! through [`apply_view_set`].
+//!
+//! The view preferences start as the user's Settings › Canvas preferences (`prefs.rs`: `shows_minimap`,
+//! `double_click_adds_note`, `snaps_to_items`) and follow them whenever they change (the Settings window, the app
+//! menu, MCP `prefs_set`). The toolbar, the View menu and `view_set` change them for this session only.
 
 use super::grid::DotCache;
 use super::index::BoardIndex;
 use super::minimap::MinimapState;
 use super::scrollbars::ScrollbarState;
 use crate::app::FrankApp;
+use crate::media::{HeardVideo, PlaybackPrefs};
 use eframe::egui::{self, Key};
+use fc_core::{ItemKind, MediaKind};
 use fc_core::remote::ViewSet;
 
 /// View state that only this window has (never saved in the project).
@@ -27,33 +33,97 @@ pub struct ViewState {
     pub dots: DotCache,
     pub minimap: MinimapState,
     pub scrollbars: ScrollbarState,
+    /// The saved preferences copied into `prefs` last; `None` before the first frame.
+    synced: Option<SavedViewPrefs>,
 }
 
-/// The user's view preferences.
-// ponytail: kept for the session only; they move to the app preferences file with DR18.
+/// The user's view preferences in this window.
 pub struct ViewPrefs {
     pub is_minimap_shown: bool,
     /// Double-clicking empty canvas adds a note (DR3.7).
     pub double_click_creates_note: bool,
+    /// Moved items snap to the edges and centres of the items around them (DR3.5.3, `snap.rs`).
+    pub snaps_to_items: bool,
     /// Growing cards push their neighbours and dropped walls open their row (DR4.13, `arrange_menu`).
+    // ponytail: kept for the session only; Settings has no row for it.
     pub avoids_overlaps: bool,
 }
 
 impl Default for ViewPrefs {
     fn default() -> Self {
-        // ponytail: the minimap is on by default (my call): a mood board grows past the screen quickly.
-        ViewPrefs { is_minimap_shown: true, double_click_creates_note: true, avoids_overlaps: true }
+        ViewPrefs {
+            is_minimap_shown: true,
+            double_click_creates_note: true,
+            snaps_to_items: true,
+            avoids_overlaps: true,
+        }
+    }
+}
+
+/// The saved preferences the view follows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct SavedViewPrefs {
+    shows_minimap: bool,
+    double_click_adds_note: bool,
+    snaps_to_items: bool,
+}
+
+impl SavedViewPrefs {
+    fn from_prefs(prefs: &crate::prefs::Prefs) -> Self {
+        SavedViewPrefs {
+            shows_minimap: prefs.shows_minimap,
+            double_click_adds_note: prefs.double_click_adds_note,
+            snaps_to_items: prefs.snaps_to_items,
+        }
     }
 }
 
 /// Start of a canvas frame: refresh the board index and read the keys that change the pointer.
 pub fn begin_frame(app: &mut FrankApp, ui: &egui::Ui, is_tool_dragging: bool) {
     refresh_index(app);
+    let prefs = crate::prefs::get();
+    follow_saved_prefs(&mut app.canvas.view, SavedViewPrefs::from_prefs(&prefs));
+    let playback = PlaybackPrefs {
+        max_playing: usize::try_from(prefs.max_playing_videos).unwrap_or(usize::MAX),
+        gif_playback: prefs.gif_playback,
+        video_sound: prefs.video_sound,
+    };
+    app.media.set_playback(playback);
+    let heard = heard_video(app);
+    app.media.set_heard_video(heard);
     let is_typing = ui.ctx().egui_wants_keyboard_input();
     let (is_space_down, is_command_down) = ui.input(|input| (input.key_down(Key::Space), input.modifiers.command));
     let view = &mut app.canvas.view;
     view.is_snap_toggled = is_command_down;
     view.is_space_panning = is_space_down && !is_typing && !is_tool_dragging;
+}
+
+/// The video whose sound plays while it plays: the one video card selected alone (Settings › Media › Video sound,
+/// "Muted until clicked").
+fn heard_video(app: &FrankApp) -> Option<HeardVideo> {
+    let item = app.doc.item(app.sel.single()?)?;
+    let ItemKind::Media { asset, media: MediaKind::Video } = &item.kind else { return None };
+    Some(HeardVideo { card: (app.current, item.id), asset: asset.as_str().to_owned() })
+}
+
+/// Copies each saved preference into the view when it changed since the last copy, so a change in Settings (or
+/// over MCP) shows at once, while a session-only toggle of the same preference stays until then.
+fn follow_saved_prefs(view: &mut ViewState, saved: SavedViewPrefs) {
+    let last = view.synced;
+    if last == Some(saved) {
+        return;
+    }
+    let prefs = &mut view.prefs;
+    if last.is_none_or(|last| last.shows_minimap != saved.shows_minimap) {
+        prefs.is_minimap_shown = saved.shows_minimap;
+    }
+    if last.is_none_or(|last| last.double_click_adds_note != saved.double_click_adds_note) {
+        prefs.double_click_creates_note = saved.double_click_adds_note;
+    }
+    if last.is_none_or(|last| last.snaps_to_items != saved.snaps_to_items) {
+        prefs.snaps_to_items = saved.snaps_to_items;
+    }
+    view.synced = Some(saved);
 }
 
 /// Rebuilds the board index if a command changed the board since the last refresh. The canvas calls it at the
@@ -97,5 +167,23 @@ mod tests {
         assert!(app.canvas.view.fit_selection_requested);
         assert!(!app.canvas.view.prefs.double_click_creates_note);
         assert!(!app.canvas.view.prefs.is_minimap_shown);
+    }
+
+    #[test]
+    fn the_view_follows_each_changed_preference_and_keeps_a_session_toggle_until_then() {
+        let mut view = ViewState::default();
+        let saved = SavedViewPrefs { shows_minimap: true, double_click_adds_note: true, snaps_to_items: true };
+        follow_saved_prefs(&mut view, saved);
+        view.prefs.is_minimap_shown = false;
+        follow_saved_prefs(&mut view, saved);
+        assert!(!view.prefs.is_minimap_shown, "the toolbar's toggle holds while the preference stays");
+        let changed = SavedViewPrefs { double_click_adds_note: false, snaps_to_items: false, ..saved };
+        follow_saved_prefs(&mut view, changed);
+        assert!(!view.prefs.is_minimap_shown, "another preference changing leaves the minimap's toggle");
+        assert!(!view.prefs.double_click_creates_note);
+        assert!(!view.prefs.snaps_to_items);
+        follow_saved_prefs(&mut view, SavedViewPrefs { shows_minimap: false, ..changed });
+        follow_saved_prefs(&mut view, changed);
+        assert!(view.prefs.is_minimap_shown, "the minimap preference turned back on shows it");
     }
 }

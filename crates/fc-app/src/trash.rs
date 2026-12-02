@@ -38,7 +38,7 @@ const RETENTION_WIDTH: f32 = 120.0;
 const MS_PER_DAY: u64 = 24 * 60 * 60 * 1_000;
 /// Retentions offered in the window. Any 1–3650 days works over MCP.
 // ponytail: my choice of steps (Storyflow's 7 days, a month, Milanote's 3 months, a year).
-const RETENTION_CHOICES: [u32; 4] = [7, 30, 90, 365];
+pub(crate) const RETENTION_CHOICES: [u32; 4] = [7, 30, 90, 365];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Tab {
@@ -342,7 +342,8 @@ fn restore_hint(row: &TrashRow) -> String {
     }
 }
 
-fn days_label(days: u32) -> String {
+/// A retention as the selects show it: "1 week", "30 days", "3 months", "1 year", else "12 days".
+pub(crate) fn days_label(days: u32) -> String {
     match days {
         7 => "1 week".to_owned(),
         30 => "30 days".to_owned(),
