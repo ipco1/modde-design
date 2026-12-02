@@ -109,6 +109,15 @@ Rules for parallel agents:
   Windows the twin is `scripts/cargo-limited.ps1`. Because `target/debug/fc-mcp` is
   shared, a scenario run copies it right after building and passes the copy: `FC_MCP=/tmp/fc-mcp-<branch>`
   (`mcp_session.py` reads it), so the other worktree's build can't swap it mid-run.
+- **Build fewer times** (each `test --workspace` is ~90 s and queues on the lock). While working: `check -p <crate>`
+  and `test -p <crate> <filter>`. Once at the end: `clippy --workspace --all-targets` and `test --workspace`; a
+  separate `build --workspace` adds nothing (`test` builds everything). The dev profile lives in `Cargo.toml`: never
+  override it in a local `.cargo/config.toml`, or that checkout and the worktrees rebuild each other's cache.
+- **Specs are local files in the main checkout**, not in worktrees: read them by absolute path
+  (`/home/longrun/.t3/projects/kiroween1/docs/motion-funciones.md`, `design-funciones.md`, `draft-funciones.md`,
+  `docs/research/`).
+- **A brief names** the tracker row, the files, what to test, and what "done" means (`docs/HISTORY.md` entry,
+  build limits, no merge into `main`).
 - **Few worktrees.** Make one only when two agents work at the same time, remove it (`git worktree remove`) as soon
   as its branch is merged, and delete merged branches. The disk filled up once with 45 of them.
 - Edit **only** the files you were assigned.

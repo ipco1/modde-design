@@ -56,8 +56,10 @@ viewport feedback, such as hover-to-play. Default to exposing it.
 1. Add or extend the `Command` variant and its `apply` arm in `fc-core`, with a unit test.
 2. Make the UI emit that Command (`app.dispatch(cmd)`), and delete any direct mutation it replaces.
 3. Add the MCP tool in `fc-mcp`: its schema, the mapping to the Command, the outcome as JSON, and a test.
-4. Update the inventory below and `docs/TODO.md` / `docs/HISTORY.md`.
-5. Verify with `cargo test`. Then try the tool from a real MCP host, or with the stdio smoke script once it exists.
+4. Ask what happens to it when the thing that holds it is deleted, undone or restored (a composition when its
+   frame is deleted, a key when its layer goes), and test that path too.
+5. Update the inventory below and `docs/TODO.md` / `docs/HISTORY.md`.
+6. Verify with `cargo test`. Then try the tool from a real MCP host, or with the stdio smoke script once it exists.
 
 ## Inventory of user actions (keep it current)
 
