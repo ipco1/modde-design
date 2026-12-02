@@ -112,6 +112,7 @@ The turn:
 
 | Date | Commit | Result | Numbers | Notes |
 |:--|:--|:--|:--|:--|
+| 2026-12-01 | `5b9635b` (branch `feat/motion-moa9-12`) | passed | the change 3 calls (setup 9), 2 hand-typed values; both Hovers 150 → 200 ms with keys 0–200; the top bar's two instances play 0–200; the Toast's rows 0–200, 60–260, 120–320 and it keeps 1200 ms; reduced Toast 0–75, 60–135, 120–195; Badge 0–150; 10 of 10 bound keys read `"$smooth"` / `"$fast"`; Toast row 1 at 100 ms grey 127 (new curve 128, old curve 31) | renders `target/scenarios/MOA12/` looked at: `toast-100ms.png` row 1 mid grey, row 2 light, row 3 not yet in; `toast-reduced.png` (37.5 ms) row 1 half in, row 2 not started; `primary-200ms.png` the hover's charcoal fill, grown |
 
 ## Friction log
 

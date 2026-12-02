@@ -433,7 +433,8 @@ Make them with `variables_set` (`kind`: `duration`, milliseconds, or `easing`: `
 Then one `variables_set` changes every bound animation: segments get the new length or curve, a composition that
 ended with its last key still does (a 150 ms hover becomes 200 ms), and a frame in another mode plays that mode's
 values. `timeline_read` shows `"easing": "$smooth"` and `"length_ms": "$fast"` on bound keys. Dragging a bound key
-by itself is undone by the binding: detach first.
+by itself is undone by the binding: detach first. A plain easing may be written the variables' way too
+(`"cubic-bezier(0.2, 0, 0, 1)"`, `"spring(0.3)"`, `"ease-out"`), the same as `[0.2, 0, 0, 1]`.
 
 ## Variant transitions (default → hover → pressed, keys from the variants)
 `{"op": "variant_transition", "component": "Button", "from": {"state": "default"}, "steps": [{"to": {"state":

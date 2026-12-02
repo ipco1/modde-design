@@ -295,7 +295,8 @@ may be `"$smooth"` and its `length_ms` `"$fast"` (also `animate`'s and `variant_
 `easing`, `keys_interpolation_set`, `keys_length_set`); the key stores the names (`Key::easing_variable`,
 `length_variable`) and `fc_core::motion::timing::resolve` writes the curves and moves the keys after every command
 and variable change, in the composition frame's mode. A changed length moves the segment's end key and the layer's
-later keys, stretches what lies inside it, and a composition that ended with its last key keeps ending with it.
+later keys, stretches what lies inside it, and a composition that ended with its last key keeps ending with it. A
+plain easing also takes the variables' text (`"cubic-bezier(0.2, 0, 0, 1)"`), the same as `[0.2, 0, 0, 1]`.
 
 **Variant transitions (MOA9, `scripts/scenarios/motion_variant_transition.py`).** `variant_transition` names a set
 and the variant values it starts from (`component: "Button"`, `from: {"state": "default"}`: every variant with
