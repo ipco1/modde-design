@@ -1020,6 +1020,44 @@ mod tests {
 }
 
 #[cfg(test)]
+mod playback_prefs_tests {
+    use super::*;
+    use crate::prefs::GifPlayback;
+
+    #[test]
+    fn play_gifs_moves_every_gif_only_the_hovered_one_or_none_and_thumbnails_never() {
+        assert_eq!(gif_motion(Motion::Animated, GifPlayback::Always, false), Motion::Animated);
+        assert_eq!(gif_motion(Motion::Animated, GifPlayback::WhenHovered, false), Motion::Still);
+        assert_eq!(gif_motion(Motion::Animated, GifPlayback::WhenHovered, true), Motion::Animated);
+        assert_eq!(gif_motion(Motion::Animated, GifPlayback::Never, true), Motion::Still);
+        assert_eq!(gif_motion(Motion::Still, GifPlayback::Always, true), Motion::Still);
+    }
+
+    #[test]
+    fn the_clicked_videos_sound_starts_with_its_picture_and_stops_when_it_is_let_go() {
+        let first: audio::CardKey = (1, 10);
+        let second: audio::CardKey = (1, 11);
+        assert_eq!(sound_decision(None, Some(first), Some(1_500)), SoundDecision::Start { from_ms: 1_500 });
+        assert_eq!(sound_decision(Some(first), Some(first), Some(1_600)), SoundDecision::Keep, "plays on");
+        assert_eq!(sound_decision(Some(first), Some(second), Some(0)), SoundDecision::Start { from_ms: 0 });
+        assert_eq!(sound_decision(Some(first), None, None), SoundDecision::Stop, "nothing clicked");
+        assert_eq!(sound_decision(Some(first), Some(first), None), SoundDecision::Stop, "its video stopped");
+        assert_eq!(sound_decision(None, Some(first), None), SoundDecision::Keep, "waits for the picture");
+        assert_eq!(sound_decision(None, None, None), SoundDecision::Keep);
+    }
+
+    #[test]
+    fn the_video_budget_follows_the_preference() {
+        let dir = std::env::temp_dir().join(format!("fc-media-prefs-{}", std::process::id()));
+        let mut cache = MediaCache::new(dir);
+        assert_eq!(cache.playback.max_playing, MAX_PLAYING, "6 until the canvas hands over the preferences");
+        let playback = PlaybackPrefs { max_playing: 2, ..PlaybackPrefs::default() };
+        cache.set_playback(playback);
+        assert_eq!(cache.playback, playback);
+    }
+}
+
+#[cfg(test)]
 mod video_tests {
     use super::*;
     use std::process::{Command, Stdio};

@@ -125,16 +125,20 @@ fn capture_the_storage_page_its_confirm_and_its_toast_in_both_themes() {
         for _ in 0..12 {
             trash_a_note(&mut harness);
         }
+        // Measure again now that the files are there.
         measured(&mut harness);
-        harness.frame(vec![]);
+        let memory_id = eframe::egui::Id::unique("fc-settings-storage");
+        harness.ctx.data_mut(|data| data.remove::<super::SharedState>(memory_id));
+        measured(&mut harness);
+        harness.settle();
         harness.capture(&folder.join(format!("12-storage-app-{name}.png")));
         harness.click_text("Empty trash");
-        harness.frame(vec![]);
+        harness.settle();
         harness.capture(&folder.join(format!("12-storage-empty-trash-confirm-app-{name}.png")));
         harness.click_text("Cancel");
         harness.click_text("Clear cache");
         harness.frames_until(|texts| texts.iter().any(|text| text.text.starts_with("Cache cleared")));
-        harness.frame(vec![]);
+        harness.settle();
         harness.capture(&folder.join(format!("12-storage-cache-cleared-app-{name}.png")));
     }
     crate::theme::set_mode(&eframe::egui::Context::default(), crate::theme::ThemeMode::Light);

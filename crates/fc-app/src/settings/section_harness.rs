@@ -235,10 +235,7 @@ impl SectionHarness {
         };
         self.frame(vec![select_all]);
         self.frame(vec![egui::Event::Text(text.to_owned())]);
-        let enter =
-            egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE };
-        self.frame(vec![enter]);
-        self.frame(vec![]);
+        self.key(egui::Key::Enter, Modifiers::NONE);
     }
 
     /// Presses `key` with `modifiers`.
@@ -285,6 +282,13 @@ impl SectionHarness {
                     *pixel = image.pixels[row * width + column];
                 }
             }
+        }
+    }
+
+    /// Runs frames for a second, so windows and dialogs finish fading in before a capture.
+    pub fn settle(&mut self) {
+        for _ in 0..60 {
+            self.frame(vec![]);
         }
     }
 
@@ -352,7 +356,7 @@ impl Canvas {
     }
 
     fn draw_mesh(&mut self, mesh: &egui::Mesh, clip: Rect, texture: Option<&Texture>) {
-        for triangle in mesh.indices.chunks_exact(3) {
+        for triangle in mesh.indices.as_chunks::<3>().0 {
             let corners = [
                 &mesh.vertices[triangle[0] as usize],
                 &mesh.vertices[triangle[1] as usize],
@@ -365,10 +369,11 @@ impl Canvas {
     fn draw_triangle(&mut self, corners: [&egui::epaint::Vertex; 3], clip: Rect, texture: Option<&Texture>) {
         let points = corners.map(|vertex| vertex.pos - self.origin.to_vec2());
         let clip = clip.translate(-self.origin.to_vec2());
-        let min_x = points.iter().map(|p| p.x).fold(f32::INFINITY, f32::min).max(clip.left()).max(0.0);
-        let max_x = points.iter().map(|p| p.x).fold(f32::NEG_INFINITY, f32::max).min(clip.right()).min(self.width as f32);
-        let min_y = points.iter().map(|p| p.y).fold(f32::INFINITY, f32::min).max(clip.top()).max(0.0);
-        let max_y = points.iter().map(|p| p.y).fold(f32::NEG_INFINITY, f32::max).min(clip.bottom()).min(self.height as f32);
+        let bounds = Rect::from_points(&points).intersect(clip);
+        let min_x = bounds.left().max(0.0);
+        let max_x = bounds.right().min(self.width as f32);
+        let min_y = bounds.top().max(0.0);
+        let max_y = bounds.bottom().min(self.height as f32);
         if min_x >= max_x || min_y >= max_y {
             return;
         }
@@ -443,13 +448,12 @@ fn sample(texture: &Texture, uv: [f32; 2]) -> [f32; 4] {
     let (x1, y1) = ((x0 + 1).min(width - 1), (y0 + 1).min(height - 1));
     let (fx, fy) = (x - x0 as f32, y - y0 as f32);
     let texel = |column: usize, row: usize| texture.pixels[row * width + column].to_array();
-    let mut out = [0.0; 4];
-    for channel in 0..4 {
-        let top = f32::from(texel(x0, y0)[channel]) * (1.0 - fx) + f32::from(texel(x1, y0)[channel]) * fx;
-        let bottom = f32::from(texel(x0, y1)[channel]) * (1.0 - fx) + f32::from(texel(x1, y1)[channel]) * fx;
-        out[channel] = (top * (1.0 - fy) + bottom * fy) / 255.0;
-    }
-    out
+    let channel = |index: usize| {
+        let top = f32::from(texel(x0, y0)[index]) * (1.0 - fx) + f32::from(texel(x1, y0)[index]) * fx;
+        let bottom = f32::from(texel(x0, y1)[index]) * (1.0 - fx) + f32::from(texel(x1, y1)[index]) * fx;
+        (top * (1.0 - fy) + bottom * fy) / 255.0
+    };
+    [channel(0), channel(1), channel(2), channel(3)]
 }
 
 /// Where a capture run writes its PNGs: `FC_CAPTURE_DIR`, or nowhere (normal test runs write nothing).

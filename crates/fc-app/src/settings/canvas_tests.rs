@@ -195,6 +195,7 @@ fn capture_the_canvas_page_in_both_themes() {
         for _ in 0..3 {
             harness.frame(vec![]);
         }
+        harness.settle();
         harness.capture(&folder.join(format!("06-canvas-app-{name}.png")));
     }
     crate::theme::set_mode(&eframe::egui::Context::default(), crate::theme::ThemeMode::Light);

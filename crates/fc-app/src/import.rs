@@ -390,7 +390,8 @@ fn shrink_large_photo(source: &Source) -> Option<ShrunkPhoto> {
         return None;
     }
     let smaller = picture.resize(SHRINK_MAX_SIDE, SHRINK_MAX_SIDE, image::imageops::FilterType::Lanczos3);
-    let stem = Path::new(&name).file_stem().map_or_else(|| "image".to_owned(), |stem| stem.to_string_lossy().into_owned());
+    let stem = Path::new(&name).file_stem().map(|stem| stem.to_string_lossy().into_owned());
+    let stem = stem.unwrap_or_else(|| "image".to_owned());
     let mut encoded = Vec::new();
     if format == image::ImageFormat::Jpeg {
         let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut encoded, SHRINK_JPEG_QUALITY);
