@@ -189,6 +189,33 @@ fn the_app_menu_preferences_rows_set_the_canvas_preferences() {
 }
 
 #[test]
+fn the_app_menu_preferences_rows_follow_the_pen_order_with_nudge_amount_under_theme() {
+    let mut harness = canvas_page("app-menu-order");
+    open_preferences_menu(&mut harness);
+    let texts = harness.frame(vec![]);
+    let order = [
+        "Snap to grid",
+        "Snap to other items",
+        "Keep the tool after use",
+        "Double-click adds a note",
+        "Show undo and redo buttons",
+        "Reduce motion",
+        "Theme",
+        "Nudge amount",
+        "Keyboard shortcuts…",
+        "Settings…",
+    ];
+    let tops: Vec<f32> = order
+        .iter()
+        .map(|label| {
+            let found = texts.iter().filter(|text| text.text == *label).last();
+            found.unwrap_or_else(|| panic!("{label} in {:?}", names(&texts))).rect.top()
+        })
+        .collect();
+    assert!(tops.windows(2).all(|pair| pair[0] < pair[1]), "{order:?} top to bottom: {tops:?}");
+}
+
+#[test]
 fn capture_the_canvas_page_in_both_themes() {
     let Some(folder) = capture_dir() else { return };
     let _turn = PrefsTurn::take();

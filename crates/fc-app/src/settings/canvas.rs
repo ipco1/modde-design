@@ -1,6 +1,7 @@
 //! Settings › Canvas (pen `uKJ4t`): how new boards start (dot grid, start zoom, minimap), editing (snap to grid, snap
 //! to other items, double-click adds a note, keep the tool after use) and the nudge steps. The app menu's
-//! Preferences › shows the editing switches and Nudge amount › too ([`preferences_menu_rows`]).
+//! Preferences › shows the editing switches ([`preferences_menu_rows`]) and Nudge amount ›
+//! ([`preferences_menu_nudge_row`]) too.
 //!
 //! MCP parity: every row is a preference (`prefs_set`: `new_board_shows_grid`, `new_board_start_zoom`,
 //! `shows_minimap`, `new_board_snaps_to_grid`, `snaps_to_items`, `double_click_adds_note`, `keeps_tool_after_use`,
@@ -202,9 +203,7 @@ fn set_snap_to_grid(app: &mut FrankApp, snaps: bool) {
 }
 
 /// The canvas rows of the app menu's Preferences › submenu (pen `GIOVn`): Snap to grid, Snap to other items, Keep
-/// the tool after use, Double-click adds a note, then Nudge amount ›. The same preferences as this section's rows.
-// ponytail: the pen puts Nudge amount › under Theme ›; the top bar calls this once, above its own rows, so it sits
-// here until the top bar has a second hook (requested from the lead).
+/// the tool after use, Double-click adds a note, then a separator. The same preferences as this section's rows.
 pub(crate) fn preferences_menu_rows(app: &mut FrankApp, ui: &mut Ui) {
     use crate::canvas::menu::toggle_entry;
     let prefs = crate::prefs::get();
@@ -222,12 +221,22 @@ pub(crate) fn preferences_menu_rows(app: &mut FrankApp, ui: &mut Ui) {
     if toggle_entry(ui, prefs.double_click_adds_note, "Double-click adds a note") {
         set.double_click_adds_note = Some(!prefs.double_click_adds_note);
     }
-    nudge_amount_menu(ui, &prefs, &mut set);
     if set != PrefsSet::default() {
         super::apply(app, &set);
         ui.close();
     }
     crate::widgets::menu_separator(ui);
+}
+
+/// Preferences › Nudge amount › (pen `GIOVn`, right under Theme ›): the step pairs, the current one checked.
+pub(crate) fn preferences_menu_nudge_row(app: &mut FrankApp, ui: &mut Ui) {
+    let prefs = crate::prefs::get();
+    let mut set = PrefsSet::default();
+    nudge_amount_menu(ui, &prefs, &mut set);
+    if set != PrefsSet::default() {
+        super::apply(app, &set);
+        ui.close();
+    }
 }
 
 /// Nudge amount ›: the step pairs, the current one checked.
