@@ -16,6 +16,7 @@ pub mod audio;
 pub mod frame_preview;
 pub mod pdf;
 pub mod still;
+pub mod tools;
 pub mod video;
 
 use eframe::egui;
@@ -91,6 +92,8 @@ pub struct MediaCache {
     pub pdf: pdf::PdfPreviews,
     /// Design frames sent to Draft, still or playing (MO28).
     pub frame_previews: frame_preview::FramePreviews,
+    /// Whether ffmpeg and pdftoppm are on this computer (Settings › Media).
+    pub tools: tools::ToolsCheck,
 }
 
 /// Settings › Media's playback preferences, as the cache uses them.
@@ -365,6 +368,7 @@ impl MediaCache {
             audio: audio::AudioPlayer::default(),
             pdf: pdf::PdfPreviews::default(),
             frame_previews: frame_preview::FramePreviews::new(assets_dir.clone()),
+            tools: tools::ToolsCheck::default(),
             assets_dir,
         }
     }
