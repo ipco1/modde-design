@@ -74,6 +74,7 @@ What the better tools do (read before deciding):
 | The matte source isn't drawn | no white pixel of the wipe outside the wordmark's box, at any of those instants |
 | Moving the parent moves every child | for the 26 frames of the moon's motion, each child's centre is the moon's move, turn and scale applied to its design place (≤ 0.5 px) and its rotation is the moon's (≤ 0.1°) |
 | Lottie | the file has the wipe as a `td` layer right above the wordmark's `tt` layer, and lottie-web in Chromium shows it hidden at frame 0, clear right of the edge at frame 33 (≤ 0.2 % of those pixels off), whole at frame 72 |
+| A loop is refused | `layer_update` making the moon follow the ghost (which follows it), and the wipe matted by the wordmark (which it mattes), are both tool errors that say "loop" and name the nodes' paths; the timeline is unchanged |
 | Read back | `timeline_read` names the matte's source and each child's parent by path |
 | Looked at | `composition_frame_render` PNGs of twelve instants under `target/scenarios/MOA11/` |
 
@@ -111,7 +112,7 @@ build, not the turn. The turn the script plays:
 
 | Date | Commit | Result | Numbers | Notes |
 |:--|:--|:--|:--|:--|
-| 2026-12-01 | see the report's final run (branch `feat/motion-moa10-11`) | passed | turn 3 calls; setup 6; wordmark box 438 × 92 at (281, 179); right of the edge 0 of 40 296 / 32 476 / 23 828 / 15 088 / 2 208 pixels off the stage colour at 0 / 1 000 / 1 100 / 1 200 / 1 400 ms, words left of it (1 526 → 7 270 ink pixels); 0 wipe pixels seen; children ≤ 0.037 px and 0° off their parent's carry over 26 frames (21 with the moon turning or scaling); Lottie: `Wipe` `td` 1 right above `Wordmark` `tt` 1, lottie-web 0 pixels off right of the edge at frame 33, 7 438 ink pixels at frame 72 | renders `target/scenarios/MOA11/logo-{0..2400}ms.png`, `logo-sheet.png` and `lottie-stills.png` looked at: the moon grows out of nothing at 150 ms with the ghost and sparkles tiny and turned around it, swings upright as it lands (300–600 ms) with the pieces orbiting with it, and the wordmark appears letter by letter behind an edge nobody sees (HC, HOLL, HOLLOW, HOLLOW HILL); lottie-web's stills match |
+| 2026-12-01 | `e3c0dff` (branch `feat/motion-moa10-11`) | passed | turn 3 calls; setup 6; wordmark box 438 × 92 at (281, 179); right of the edge 0 of 40 296 / 32 476 / 23 828 / 15 088 / 2 208 pixels off the stage colour at 0 / 1 000 / 1 100 / 1 200 / 1 400 ms, words left of it (1 526 → 7 270 ink pixels); 0 wipe pixels seen; children ≤ 0.037 px and 0° off their parent's carry over 26 frames (21 with the moon turning or scaling); parent loop and matte loop refused ("node 4 (Stage/Mark/Ghost) already follows node 3 (Stage/Mark/Moon); parents can't make a loop"), timeline unchanged; Lottie: `Wipe` `td` 1 right above `Wordmark` `tt` 1, lottie-web 0 pixels off right of the edge at frame 33, 7 438 ink pixels at frame 72. MOA1–MOA7 scripts pass on the same binary | renders `target/scenarios/MOA11/logo-{0..2400}ms.png`, `logo-sheet.png` and `lottie-stills.png` looked at: the moon grows out of nothing at 150 ms with the ghost and sparkles tiny and turned around it, swings upright as it lands (300–600 ms) with the pieces orbiting with it, and the wordmark appears letter by letter behind an edge nobody sees (HC, HOLL, HOLLOW, HOLLOW HILL); lottie-web's stills match (HOLL at frame 33, whole at 72) |
 
 ## Friction log
 
@@ -121,7 +122,13 @@ build, not the turn. The turn the script plays:
   check now names 1 000–1 400 ms, where the edge crosses them.
 - Placing the wipe takes a read of the wordmark's laid-out box and an absolute rect there (setup). A "matte the
   size of its target" shortcut would save that call; not built (After Effects has none either).
-- App side: headless tests only, no person yet (MOP1).
+- The study's script didn't try a loop; the final run does (both refusals now name the nodes' paths, not only
+  their ids, so an agent can tell which is which).
+- App side: headless tests only, no person yet (MOP1). The layer menus grey a refused layer out with how it is
+  tied to the row ("Ghost (follows this layer)", "Mark (holds this layer)"); a pick whip dropped on such a row
+  sends nothing and the properties panel's Layer section says why, in the layers' names. The composition frame
+  is an allowed parent (the Pencil menu had greyed it out; the core allows it, After Effects too), and the Pencil
+  frame now shows it enabled.
 - Not built: After Effects' "keep position" at a time other than the design pose; parenting opacity (AE doesn't
   either); a matte's source that holds layers in Lottie (noted); preserve transparency (MO8.8).
 

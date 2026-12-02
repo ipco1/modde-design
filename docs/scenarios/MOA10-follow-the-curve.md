@@ -110,7 +110,7 @@ The turn the script plays:
 
 | Date | Commit | Result | Numbers | Notes |
 |:--|:--|:--|:--|:--|
-| 2026-12-01 | see the report's final run (branch `feat/motion-moa10-11`) | passed | turn 3 calls (`motion_apply`, `composition_frame_render`, `history_checkpoint`); setup 4; no rotation key; rotation off the tangent ≤ 0.022° over 61 frames; steps 13.36–13.49 px, mean 13.41, ≤ 0.6 % off the mean; drawn plane within 0.31° of the read rotation at all 12 instants (−41° at 0 ms, −5.7° at 1 000 ms, −41° again at 2 000 ms); `orient_along_path` read back | renders `target/scenarios/MOA10/plane-{0..2400}ms.png` (480 × 270) and `plane-trail.png` looked at: the plane climbs out of the lower left nose up, levels off through the middle of the S nose almost flat, climbs again into the moon, evenly spaced on the trail, and holds its last heading at 2 400 ms |
+| 2026-12-01 | `e3c0dff` (branch `feat/motion-moa10-11`) | passed | turn 3 calls (`motion_apply`, `composition_frame_render`, `history_checkpoint`); setup 4; no rotation key; rotation off the tangent ≤ 0.022° over 61 frames; steps 13.36–13.49 px, mean 13.41, ≤ 0.6 % off the mean; drawn plane within 0.31° of the read rotation at all 12 instants (−41.2° at 0 ms, −5.7° at 1 000 ms, −41.2° again at 2 000 ms); `orient_along_path` read back. MOA1–MOA7 scripts pass on the same binary | renders `target/scenarios/MOA10/plane-{0..2400}ms.png` (480 × 270) and `plane-trail.png` looked at: the plane climbs out of the lower left nose up, levels off through the middle of the S nose almost flat, climbs again into the moon, evenly spaced on the trail, and holds its last heading at 2 400 ms |
 
 ## Friction log
 
@@ -121,7 +121,9 @@ The turn the script plays:
   the pixel grid: Python's `round` rounds halves to even and dropped every other pixel of the comparison.
 - MOA5's ticket now runs its arc by length too; `motion_spring_path.py` still passes (its numbers move: see the
   report).
-- App side: headless tests only, no person yet (MOP1).
+- App side: headless tests only, no person yet (MOP1). The viewer's chip for an oriented layer ("Orient along
+  path · −20°", its heading at the playhead) sits at the composition frame's bottom-left corner, so it stays still
+  while the layer flies; the Pencil frame was moved to match *(judgment: next to the layer would follow it around)*.
 - Not built: follow a Design vector (MO14.4); roving keys (even speed across several segments of different
   lengths: each segment is even on its own, After Effects needs roving keys for the same); orient for a node whose
   parent turns (the heading is of its own path, in board axes).
