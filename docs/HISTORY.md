@@ -2,6 +2,32 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-01 · HANDOFF: Motion MOA8–MOA13 merged into `main` (switching to Windows)
+- **State:** `main` now holds MOA8 (several compositions per frame, precompose), MOA9 (variant transitions),
+  MOA10 (orient along path, even speed), MOA11 (track mattes, Parent & Link), MOA12 (timing and easing variables)
+  and MOA13 (markers, work area, render ranges), merged through `feat/motion-integrate` on top of the Settings
+  foundation. Each branch passed its own scenario script plus MOA1–MOA7 before the merge (see each
+  `docs/scenarios/MOA8…MOA13-*.md`).
+- **Verified after the merge (before pulling in the Settings commits):** `cargo test --workspace` 1777 passed,
+  0 failed; `cargo clippy --workspace --all-targets` 0 warnings. The merge with `origin/main` (Settings
+  foundation) had no conflicts and was **not re-tested**.
+- **Not done yet (next session):**
+  1. Re-run `cargo build/clippy/test --workspace` on `main`, then all 13 Motion scripts against one fresh `fc-mcp`
+     (`scripts/scenarios/motion_*.py`; set `FC_MCP` to a copy of the binary).
+  2. Integration tests on a non-default composition (markers, render range, matte, timing on "Hover"): the
+     composition-id fixes are in (`22531fd`, `fedef13` and the MOA10/11 merge), the dedicated tests are not.
+  3. Shared docs from the agents' reports: ROADMAP status cells MOA8–MOA13, TODO ticks (MO1.3, MO8.12.2, MO16.2,
+     MO11.6, MO16.3, MO14.3, MO8.9, MO8.10, MO13.1, MO13.2, MO23 range), mcp-parity inventory rows and tool count,
+     last-feats rows. The agents' reports are in the chat of this session.
+  4. Known gaps: Send to Draft of a non-default composition (`FramePreview` has no composition field); the stale
+     `fc-mcp` build stamp in the shared `target/` (touch `crates/fc-mcp/build.rs` before building); the app parts of
+     MOA8–MOA13 are tested headless only (MOP1 needs a person).
+- **Windows:** build with plain `cargo build` (the `CARGO_TARGET_DIR`/`nice` rule in AGENTS.md is for the Linux
+  machine). The app needs ffmpeg/ffprobe/ffplay on PATH for video and Motion export, Chromium only for MOA7/MOA11's
+  browser checks.
+- Old worktrees `motion-moa8`, `motion-moa9-12`, `motion-moa10-11`, `motion-moa13`, `motion-integrate` and their
+  branches can be removed once `main` is checked.
+
 ## 2026-12-01 · Settings foundation (handoff before the tracks start)
 - Owner: build all of Settings as the Pencil kit designs it (`50 · Settings`, `x4w1M`). Plan: four parallel tracks,
   written in `docs/design/settings-build-brief.md` (rules, pen ids, how to add a preference, file ownership).
