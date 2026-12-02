@@ -57,6 +57,8 @@ fn the_page_shows_the_pens_rows_in_order() {
         assert!(at >= last, "{label} comes in the pen's order");
         last = at;
     }
+    let (asks, cursor) = (harness.find("Ask before an agent deletes"), harness.find("Show the agent's cursor"));
+    assert_eq!(cursor.rect.center().y - asks.rect.center().y, 41.0, "a switch row is 41 px, as the pen draws it");
     let (running, stop) = (harness.find("Running"), harness.find("Stop"));
     assert!(running.rect.right() < stop.rect.left(), "the pill, then its button");
 }

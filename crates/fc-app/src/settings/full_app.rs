@@ -40,6 +40,11 @@ pub struct AppHarness {
 impl AppHarness {
     /// An app on a board covered by one huge rectangle, so any click that reaches the board selects it.
     pub fn new(name: &str) -> Self {
+        AppHarness::with_textures(name, false)
+    }
+
+    /// [`AppHarness::new`] that keeps every texture from the first frame on, for captures.
+    pub fn with_textures(name: &str, keeps_textures: bool) -> Self {
         let dir = std::env::temp_dir().join(format!("fc-settings-d-{}-{name}", std::process::id()));
         // A leftover folder from an earlier run would only hold an older project; starting clean keeps runs equal.
         let _ = std::fs::remove_dir_all(&dir);
@@ -56,14 +61,17 @@ impl AppHarness {
             index: None,
         };
         app.dispatch(Command::ItemCreate(cover)).unwrap();
+        let ctx = egui::Context::default();
+        // The app's fonts and style, as `main` installs them: texts measure and paint as in the app.
+        crate::theme::apply(&ctx);
         let mut harness = AppHarness {
-            ctx: egui::Context::default(),
+            ctx,
             app,
             time_secs: 0.0,
             screen: SCREEN,
             last_output: None,
             textures: egui::TexturesDelta::default(),
-            keeps_textures: false,
+            keeps_textures,
         };
         for _ in 0..6 {
             harness.frame(vec![]);
@@ -91,6 +99,8 @@ impl AppHarness {
             events,
             ..Default::default()
         };
+        // Other tests change the shared interface scale while these run; these clicks are made at 100 %.
+        self.ctx.set_zoom_factor(1.0);
         let app = &mut self.app;
         let mut output = self.ctx.run_ui(input, |ui| app.frame_ui(ui));
         let mut delta = std::mem::take(&mut output.textures_delta);
