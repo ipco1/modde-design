@@ -2,6 +2,22 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-02 · Settings track B (keyboard shortcuts) and the Settings fixes merged (Linux)
+- **Track B** (`feat/settings-shortcuts`): every binding has an id, a name and a group; the user's set lives in
+  prefs and is set by `prefs_set`; the Settings › Keyboard shortcuts page (record, conflict with Replace, reset, off
+  switch, search with no match, preset, Restore defaults); rebound Motion keys; full-app tests incl. MOP4 and
+  `prefs_set` over the live socket; captures `docs/design/review/settings/08-keyboard-app-*.png`.
+- **Fixes** (`feat/settings-fixes`): one `rows::switch` (41 px rows), `text_color_purple`, `text_color_orange`,
+  `card_purple`, Plug icon, Nudge amount › under Theme ›, shape drags keep the tool, toasts inside the Settings
+  window, Confirm as pen `cizWU`, dates on cards / My tasks / reminders follow the date format, "This week" follows
+  the week start, one MCP config builder, one test lock for shared preferences, folder picker over the app (#16).
+- The last commit of each branch holds the work an interrupted run left uncommitted (#18 control style in progress
+  on the fixes branch); it builds and its tests pass, but nobody reviewed it.
+- **Verified on merged `main`:** `cargo clippy --workspace --all-targets` 0 warnings, `cargo test --workspace` 1939
+  passed, 0 failed. **Not verified:** a person in the window; Windows.
+- **Not done:** review #18 (control style) and #14 (pen strings) finished and checked; the agent's deletion
+  question drawn above an open Settings window; a Windows compile check (`x86_64-pc-windows-gnu`).
+
 ## 2026-12-02 · Settings tracks C and D merged (Linux)
 - **Track C · Canvas, Media, Storage** (`feat/settings-canvas-media`, `8aa4fa6`), after pen `uKJ4t`, `dEbRK`,
   `Gy3sM`: 13 new `prefs_set` fields wired into new boards (dot grid and snap now on by default), smart guides,

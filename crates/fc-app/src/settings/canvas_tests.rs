@@ -225,7 +225,7 @@ fn the_app_menu_preferences_rows_follow_the_pen_order_with_nudge_amount_under_th
     let tops: Vec<f32> = order
         .iter()
         .map(|label| {
-            let found = texts.iter().filter(|text| text.text == *label).last();
+            let found = texts.iter().rfind(|text| text.text == *label);
             found.unwrap_or_else(|| panic!("{label} in {:?}", names(&texts))).rect.top()
         })
         .collect();
