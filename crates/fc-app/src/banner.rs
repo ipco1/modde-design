@@ -66,7 +66,7 @@ fn paint(ui: &mut Ui, banner: &Banner<'_>) -> bool {
         pos2(rect.left() + BANNER_PADDING_X, rect.center().y - theme::ICON_SIZE / 2.0),
         Vec2::splat(theme::ICON_SIZE),
     );
-    icons::paint(ui.painter(), icon_rect, banner.icon, palette.icon_banner_warning);
+    icons::paint(ui.painter(), icon_rect, banner.icon, palette.text_color_orange);
     let mut text_right = rect.right() - BANNER_PADDING_X;
     let mut is_pressed = false;
     if !banner.action.is_empty() {
