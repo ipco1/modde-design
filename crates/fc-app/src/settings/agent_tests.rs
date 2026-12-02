@@ -114,7 +114,7 @@ fn copy_config_copies_a_config_that_runs_fc_mcp_on_this_project() {
     harness.click_text("Copy config");
     // The click's frame put the text on the clipboard; the toast says so in the frames after.
     assert!(harness.shows("Copied the MCP config"));
-    let config = super::mcp_config_line(&harness.app.root);
+    let config = super::mcp_config(&harness.app.root, super::ConfigLayout::OneLine);
     let parsed: serde_json::Value = serde_json::from_str(&config).expect("the config is JSON");
     let server = &parsed["mcpServers"]["frankencanvas"];
     assert_eq!(server["command"], "fc-mcp");

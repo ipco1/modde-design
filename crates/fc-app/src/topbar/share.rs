@@ -13,7 +13,6 @@ use crate::theme;
 use crate::toast::{self, Toast};
 use crate::widgets::{self, AvatarPerson, BadgeKind, ButtonKind, ButtonSize, IconButtonSize, TooltipExt};
 use eframe::egui::{self, Align, Id, Layout, RichText, Ui, Vec2, vec2};
-use std::path::Path;
 
 /// Width of the modal's content (the pen's modal is 600 wide with 24 px padding).
 const CONTENT_WIDTH: f32 = 552.0;
@@ -52,7 +51,7 @@ impl ShareState {
             is_open: true,
             project_name,
             board_link: fc_core::board_info::board_link(app.current, board_name),
-            mcp_config: mcp_config(&app.root),
+            mcp_config: crate::settings::mcp_config(&app.root, crate::settings::ConfigLayout::Indented),
         };
     }
 
@@ -123,18 +122,6 @@ pub fn show(app: &FrankApp, ctx: &egui::Context, state: &mut ShareState) {
             }
         }
     }
-}
-
-/// The MCP host config that runs `fc-mcp` on this project (`.kiro/settings/mcp.json` and the like).
-fn mcp_config(root: &Path) -> String {
-    // An absolute path, so the config works whatever folder the host starts in.
-    let project = std::path::absolute(root).unwrap_or_else(|_| root.to_path_buf());
-    // Written by hand so "command" comes before "args", as in every host's docs; the path is escaped by serde.
-    let project_json = serde_json::to_string(&project.display().to_string()).expect("a string always serializes");
-    format!(
-        "{{\n  \"mcpServers\": {{\n    \"frankencanvas\": {{\n      \"command\": \"fc-mcp\",\n      \
-         \"args\": [\"--project\", {project_json}]\n    }}\n  }}\n}}"
-    )
 }
 
 /// How agents reach this window: live (they edit as you watch) or not, and why.
@@ -302,15 +289,23 @@ fn read_only_field(ui: &mut Ui, text: &str, width: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
 
     #[test]
-    fn the_mcp_config_runs_fc_mcp_on_the_absolute_project_folder() {
-        let config = mcp_config(Path::new("/tmp/fc-share \"quoted\""));
-        let parsed: serde_json::Value = serde_json::from_str(&config).unwrap();
-        let server = &parsed["mcpServers"]["frankencanvas"];
-        assert_eq!(server["command"], "fc-mcp");
-        assert_eq!(server["args"][0], "--project");
-        assert_eq!(server["args"][1], "/tmp/fc-share \"quoted\"");
+    fn the_mcp_config_runs_fc_mcp_on_the_absolute_project_folder_in_both_layouts() {
+        use crate::settings::{ConfigLayout, mcp_config};
+        let root = Path::new("/tmp/fc-share \"quoted\"\nline");
+        let indented = mcp_config(root, ConfigLayout::Indented);
+        let one_line = mcp_config(root, ConfigLayout::OneLine);
+        assert!(indented.lines().count() > 1);
+        assert_eq!(one_line.lines().count(), 1);
+        for config in [indented, one_line] {
+            let parsed: serde_json::Value = serde_json::from_str(&config).unwrap();
+            let server = &parsed["mcpServers"]["frankencanvas"];
+            assert_eq!(server["command"], "fc-mcp");
+            assert_eq!(server["args"][0], "--project");
+            assert_eq!(server["args"][1], "/tmp/fc-share \"quoted\"\nline");
+        }
     }
 
     #[test]
