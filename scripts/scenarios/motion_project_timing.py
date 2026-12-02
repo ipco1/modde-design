@@ -10,7 +10,7 @@ Button mains (fill and scale, bound to `$fast` and `$smooth`) that the top bar's
 rows fade in with `$fast` / `$smooth` and a 60 ms stagger in a 1200 ms composition, the same Toast in a frame set to
 the `reduced` mode, and a Badge with a 150 ms fade typed by hand (not bound: it must not move).
 
-The turn: one `variables_set` (fast 200 in `standard`, smooth = cubic-bezier(0.3, 0, 0, 1)), one `timeline_read`,
+The turn: one `variables_set` (fast 200 in `standard`, smooth = cubic-bezier(0.4, 0, 0.6, 1)), one `timeline_read`,
 one `composition_frame_render` of the Toast halfway through its first row's fade.
 
 Targets (docs/scenarios/MOA12-project-timing.md): ≤ 3 calls for the change; every bound composition follows (the
@@ -41,9 +41,9 @@ FAST_REDUCED_MS = 75
 STAGGER_MS = 60
 TOAST_MS = 1200
 SMOOTH_BEFORE = (0.2, 0.0, 0.0, 1.0)
-SMOOTH_AFTER = (0.3, 0.0, 0.0, 1.0)
+SMOOTH_AFTER = (0.4, 0.0, 0.6, 1.0)
 # ponytail: the timing values, the Toast and the Badge are the scenario's own (Material's 150/200 ms and its
-# standard and emphasized curves).
+# standard curve, changed to a symmetric in-out so the halfway opacity moves from 0.88 to 0.5).
 TIMING = {
     "collections": [{"name": "motion", "modes": ["standard", "reduced"]}],
     "variables": [
@@ -152,12 +152,12 @@ def compositions_by_name(timeline):
 
 
 def spans(composition):
-    return [(layer["start_ms"], layer["end_ms"]) for layer in composition["layers"]]
+    return [(layer["start_ms"], layer["end_ms"]) for layer in composition.get("layers", [])]
 
 
 def bound_keys(composition):
     """(easing, length_ms) of every key that starts a segment."""
-    keys = [key for layer in composition["layers"] for track in layer["tracks"] for key in track["keys"]]
+    keys = [key for layer in composition.get("layers", []) for track in layer["tracks"] for key in track["keys"]]
     return [(key.get("easing"), key.get("length_ms")) for key in keys if "easing" in key]
 
 
@@ -166,7 +166,10 @@ def main():
     with Session(PROJECT, fresh=True) as session:
         board, names = setup(session)
         session.call("motion_apply", {"board": board, "ops": setup_animations()})
-        before = compositions_by_name(session.call("timeline_read", {"board": board}))
+        before_timeline = session.call("timeline_read", {"board": board})
+        before = compositions_by_name(before_timeline)
+        before_hovers = [composition for composition in before_timeline["compositions"]
+                         if composition["name"] == "Hover"]
         setup_calls = len(session.calls)
 
         # The agent's turn.
@@ -231,6 +234,10 @@ def main():
                 key == ("$smooth", "$fast") for key in bound),
             f"the Toast's first row at 100 ms has the new curve (grey {expected_grey} ± 2, got {first_row})":
                 abs(first_row - expected_grey) <= 2,
+            "the old curve would show another grey (the check can fail)":
+                abs(result["toast_row_1_at_100ms"]["old_curve_would_be"] - expected_grey) > 10,
+            "before the change the hovers were 150 ms": [spans(composition) for composition in
+                                                          before_hovers] == [[(0, FAST_BEFORE_MS)]] * 2,
         }
         for name, is_met in checks.items():
             print(("PASS " if is_met else "FAIL ") + name)
