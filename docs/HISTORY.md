@@ -2,6 +2,19 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-02 · Motion MO1.4 composition settings finished (Linux)
+- Core (`motion/composition.rs`, `apply/layers.rs`, `read.rs`): `speed` (the viewer's preview speed, 0.1–4×
+  either way, negative plays backwards; renders and exports stay real time) and `poster_ms` (the still a Draft
+  card and the browser show; clamped into the composition) on `Composition`, set by `composition_update`, shown by
+  `timeline_read` / `composition_list`. Additive file format (defaults not written).
+- App: the panel's Composition section adds Background (pen `Props/Composition` › Background, a ColorField;
+  "None" is transparent, the minus clears it), Speed and Poster frame (with "use the playhead"); playback follows
+  the speed (`motion::playback_time`); frame previews show the poster frame when not playing
+  (`media/frame_preview.rs` `still_index`). Speed and Poster rows are not in the pen yet (`ponytail`).
+- MCP: `motion_guide` and README; test in `tests/motion_tools.rs`. Tests: core 2, app 3.
+- Verified: clippy 0 warnings, `cargo test --workspace` 1944 passed, 0 failed; MOA1 script passes on `4aa55ed`.
+  `settings::agent` deletion test failed once under load and passed on re-run. Not verified: by a person.
+
 ## 2026-12-02 · Settings track B (keyboard shortcuts) and the Settings fixes merged (Linux)
 - **Track B** (`feat/settings-shortcuts`): every binding has an id, a name and a group; the user's set lives in
   prefs and is set by `prefs_set`; the Settings › Keyboard shortcuts page (record, conflict with Replace, reset, off
