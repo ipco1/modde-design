@@ -228,7 +228,7 @@ def main():
             for position, frame in enumerate(LOTTIE_FRAMES):
                 area = (word_x, word_y + position * 450, word_w, word_h)
                 found = region_pixels(sheet, area)
-                cut = edge if frame == LOTTIE_FRAMES[1] else (word_x + word_w + 10 if frame == 0 else word_x - 10)
+                cut = edge if frame == LOTTIE_FRAMES[1] else (word_x - 10 if frame == 0 else word_x + word_w + 10)
                 outside = [rgb for x, _, rgb in found if x >= cut + 1]
                 lottie_matte[frame] = {
                     "outside_pixels": len(outside),
