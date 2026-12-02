@@ -47,9 +47,21 @@ impl<'de> Deserialize<'de> for EasingValue {
         {
             return Ok(EasingValue::Variable(text.trim().to_owned()));
         }
-        Easing::deserialize(value).map(EasingValue::Easing).map_err(|error| {
-            serde::de::Error::custom(format!("{error}, or an easing variable such as \"$smooth\""))
-        })
+        let error = match Easing::deserialize(&value) {
+            Ok(easing) => return Ok(EasingValue::Easing(easing)),
+            Err(error) => error,
+        };
+        // An easing variable's spelling (`cubic-bezier(0.2, 0, 0, 1)`, `spring(0.3)`, `ease-out`) works here too, so
+        // a curve copied from a variable or from CSS needs no rewriting.
+        if let Some(text) = value.as_str()
+            && let Ok(easing) = parse_easing(text)
+        {
+            return Ok(EasingValue::Easing(easing));
+        }
+        Err(serde::de::Error::custom(format!(
+            "{error}, the same as text (\"cubic-bezier(0.2, 0, 0, 1)\", \"spring(0.3)\"), or an easing variable such \
+             as \"$smooth\""
+        )))
     }
 }
 

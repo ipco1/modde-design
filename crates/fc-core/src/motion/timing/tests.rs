@@ -200,3 +200,16 @@ fn easing_text_reads_back_what_it_wrote() {
     assert!(parse_easing("").is_err());
     assert_eq!(parse_easing("ease-in-out").unwrap(), Easing::Preset(EasingPreset::EaseInOut));
 }
+
+#[test]
+fn a_key_takes_an_easing_in_the_variables_spelling_too() {
+    use crate::motion::timing::EasingValue;
+    let curve: EasingValue = serde_json::from_value(json!("cubic-bezier(0.2, 0, 0, 1)")).unwrap();
+    assert_eq!(curve, EasingValue::Easing(Easing::Curve([0.2, 0.0, 0.0, 1.0])));
+    let array: EasingValue = serde_json::from_value(json!([0.2, 0, 0, 1])).unwrap();
+    assert_eq!(array, curve, "the array and the text are the same curve");
+    let preset: EasingValue = serde_json::from_value(json!("ease-out")).unwrap();
+    assert_eq!(preset, EasingValue::Easing(Easing::Preset(EasingPreset::EaseOut)));
+    let error = serde_json::from_value::<EasingValue>(json!("wobbly")).unwrap_err().to_string();
+    assert!(error.contains("cubic-bezier") && error.contains("$smooth"), "{error}");
+}
