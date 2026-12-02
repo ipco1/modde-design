@@ -60,7 +60,7 @@ fn every_row_reads_as_the_pen_writes_it_once_measured() {
 }
 
 #[test]
-fn clear_cache_empties_the_cache_folder_and_says_how_much_it_freed() {
+fn clear_cache_empties_the_cache_folder_and_says_how_much_it_freed_inside_the_window() {
     let cache = super::cache_folder().unwrap();
     std::fs::create_dir_all(cache.join("fonts/google/inter")).unwrap();
     std::fs::write(cache.join("fonts/google/inter/Inter.ttf"), vec![0; 3_000]).unwrap();
@@ -71,6 +71,17 @@ fn clear_cache_empties_the_cache_folder_and_says_how_much_it_freed() {
     let texts = harness.frames_until(|texts| texts.iter().any(|text| text.text.starts_with("Cache cleared")));
     assert!(names(&texts).contains(&"Cache cleared · 3.0 KB freed"), "{:?}", names(&texts));
     assert!(names(&texts).iter().filter(|text| **text == "Open folder").count() >= 2, "the toast's Open folder");
+    // Pen `LCZli`: the 40 px toast sits 20 px above the window's bottom edge, centred on the window.
+    let toast = texts.iter().find(|text| text.text == "Cache cleared · 3.0 KB freed").unwrap();
+    let window = harness.window();
+    assert!(window.contains_rect(toast.rect), "the toast {:?} is inside the window {window:?}", toast.rect);
+    assert!((toast.rect.center().y - (window.bottom() - 40.0)).abs() < 2.0, "{:?} in {window:?}", toast.rect);
+    // A click inside the window raises it; the toast stays painted over it.
+    harness.click_text("Project folder");
+    let texts = harness.frame(vec![]);
+    let position = |label: &str| texts.iter().rposition(|text| text.text == label);
+    let (header, toast) = (position("Settings").unwrap(), position("Cache cleared · 3.0 KB freed").unwrap());
+    assert!(toast > header, "the toast is painted after the window");
     assert!(std::fs::read_dir(&cache).unwrap().next().is_none(), "the cache folder is empty");
     assert!(!harness.board_was_touched());
 }

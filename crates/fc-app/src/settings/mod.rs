@@ -48,6 +48,8 @@ const CLOSE_BUTTON_SIZE: f32 = 32.0;
 /// The section list on the left (pen: 216 px, 8 px above the first group).
 const NAV_WIDTH: f32 = 216.0;
 const NAV_PADDING_TOP: f32 = 8.0;
+/// From the window's bottom edge to the bottom of its lowest toast (pen `LCZli`: a 40 px toast at y 560 of 620).
+const TOAST_BOTTOM_INSET: f32 = 20.0;
 /// The open section's padding (pen: 8 top, 32 sides, 24 bottom).
 const CONTENT_MARGIN: egui::Margin = egui::Margin { left: 32, right: 32, top: 8, bottom: 24 };
 
@@ -147,6 +149,8 @@ pub struct SettingsState {
     pub keyboard: keyboard::KeyboardState,
     /// The last update check (General and About show it).
     pub updates: updates::UpdatesState,
+    /// Where the window was drawn this frame, while it is open: its toasts and questions sit over it.
+    pub window_rect: Option<Rect>,
 }
 
 /// Opens the window on the section it showed last.
@@ -171,6 +175,7 @@ pub fn poll(app: &mut FrankApp, ctx: &egui::Context) {
 
 /// Draws the window while it is open. Esc, Close and a click on the dimmed board close it.
 pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
+    app.settings.window_rect = None;
     if !app.settings.is_open {
         return;
     }
@@ -195,7 +200,16 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
         });
     if modal.should_close() || is_closing {
         app.settings.is_open = false;
+        return;
     }
+    app.settings.window_rect = Some(modal.response.rect);
+}
+
+/// Where toasts go while the window is open: the bottom centre of the lowest one, inside the window (pen
+/// `LCZli`). `None` while it is closed.
+pub fn toast_anchor(app: &FrankApp) -> Option<egui::Pos2> {
+    let window = app.settings.window_rect?;
+    Some(pos2(window.center().x, window.bottom() - TOAST_BOTTOM_INSET))
 }
 
 /// The header with its title. Returns its rect, for the Close button drawn after the rest of the window.
