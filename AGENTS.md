@@ -141,6 +141,13 @@ cargo clippy --workspace --all-targets
 
 ## 3. Owner feedback log (newest first)
 
+- **2026-12-01 (name)**
+  - The app is called **Modde Design**; the short name is **Modde**; the domain is **modde.design**. This is the
+    rename planned on 2026-11-26. Code, crates, data folders and docs still say Frankencanvas until the rename is
+    done; new visible strings use the new name.
+  - "Revisa el pencil por diseños que no tenemos en la app ahora": audit of the Pencil kit against the app in
+    `docs/design/pencil-vs-app.md`.
+
 - **2026-12-01 (MOA8–MOA13)**
   - "Empieza MOA8 hasta MOA13, máx 4 agents. Usa Pencil, recuerda que ahí tenemos la UI que seguir." Up to four
     sub-agents at the same time now (this replaces "two at most"). New Motion UI follows the Pencil kit and is

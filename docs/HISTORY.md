@@ -2,6 +2,17 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-01 · Pull, app name, Pencil kit vs app audit
+- **Pull:** merged `origin/main` (11 Pencil commits: Settings, Account, Collaboration, icon pass, page in rows) into
+  local `main` (`3dc328e`); AGENTS and HISTORY conflicts kept both sides. The uncommitted Motion frames for MOA8–MOA13
+  (`F8rg25`, `EOAAw`, `msEt2`, `SKM9w`) were added on top of the upstream `.pen`; the local move of `eGS4e` was
+  dropped for upstream's layout.
+- **Name:** the app is Modde Design (short Modde, domain modde.design). Recorded in AGENTS.md and
+  `.kiro/steering/product.md`; nothing renamed in code yet.
+- **Audit:** `docs/design/pencil-vs-app.md`, every kit frame against the code, with the biggest gaps first.
+- **Verified:** the merged `.pen` parses, its new frames' refs all resolve. **Not verified:** no build (no code
+  changed); the audit was done by reading code, not by using the app.
+
 ## 2026-12-01 · Motion: MOA5, MOA6 and MOA7 pass (merged into `main`, `43f9c54`)
 - **MOA5** (branch `feat/motion-moa5-6`, `2d2e4df`): spring easing, time-based like Figma Motion (`bounce` 0–0.9;
   `spring`, `spring_bouncy`, `{"spring": {"bounce": b}}`), on the out side of a segment's first key; motion path
