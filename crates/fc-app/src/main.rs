@@ -28,6 +28,7 @@ mod organise;
 mod page_editor;
 mod prefs;
 mod prefs_window;
+mod settings;
 mod present;
 mod projects;
 mod reminders;

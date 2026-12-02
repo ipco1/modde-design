@@ -110,6 +110,8 @@ pub struct FrankApp {
     pub export_ui: crate::board_export::ExportState,
     /// The Preferences and shortcuts windows (DR18, `prefs_window.rs`).
     pub prefs_ui: crate::prefs_window::PrefsWindowState,
+    /// The Settings window (`settings/`).
+    pub settings: crate::settings::SettingsState,
     pub show_inspector: bool,
     pub show_projects: bool,
     /// Animation clock (kept for animated props; the Motion timeline UI is parked).
@@ -186,6 +188,7 @@ impl FrankApp {
             present_ui: crate::present::PresentState::default(),
             export_ui: crate::board_export::ExportState::default(),
             prefs_ui: crate::prefs_window::PrefsWindowState::default(),
+            settings: crate::settings::SettingsState::default(),
             show_inspector: false,
             show_projects: true,
             time: 0.0,
@@ -591,6 +594,7 @@ impl eframe::App for FrankApp {
         crate::versions::tick(self, &ctx);
         crate::templates::show(self, &ctx);
         crate::prefs_window::show(self, &ctx);
+        crate::settings::show(self, &ctx);
         // Toasts last, over every window, on Home as on a board (E-03). The import progress sits at their foot.
         self.show_status(&ctx);
         let import_progress = import::progress(self);

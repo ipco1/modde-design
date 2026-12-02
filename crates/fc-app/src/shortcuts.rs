@@ -90,6 +90,7 @@ const AREAS: &[&[Binding]] = &[
     crate::topbar::BINDINGS,
     crate::present::BINDINGS,
     crate::prefs_window::BINDINGS,
+    crate::settings::BINDINGS,
     crate::design::BINDINGS,
     crate::design::groups::BINDINGS,
     crate::design::components::BINDINGS,
@@ -156,6 +157,7 @@ fn is_canvas_covered(app: &FrankApp, ctx: &egui::Context) -> bool {
         || crate::topbar::covers_canvas(app)
         || crate::present::is_locked(app)
         || crate::motion::lightbox::is_open(app)
+        || crate::settings::is_open(app)
 }
 
 /// Every area's bindings, in [`AREAS`] order.

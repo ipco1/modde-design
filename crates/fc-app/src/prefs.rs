@@ -55,6 +55,14 @@ pub struct Prefs {
     /// Font families picked last, newest first, at most [`MAX_RECENT_FONTS`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recent_fonts: Vec<String>,
+    // Each Settings track adds its fields under its own heading, so parallel work merges cleanly.
+    // -- General, Appearance, About --
+
+    // -- Keyboard shortcuts --
+
+    // -- Canvas, Media, Storage --
+
+    // -- Agent and MCP, Notifications, Language and region --
 }
 
 impl Default for Prefs {
@@ -67,6 +75,14 @@ impl Default for Prefs {
             new_board_shows_grid: false,
             new_board_start_zoom: None,
             recent_fonts: Vec::new(),
+            // Each Settings track adds its fields under its own heading, so parallel work merges cleanly.
+            // -- General, Appearance, About --
+
+            // -- Keyboard shortcuts --
+
+            // -- Canvas, Media, Storage --
+
+            // -- Agent and MCP, Notifications, Language and region --
         }
     }
 }
@@ -168,6 +184,14 @@ pub fn apply_set(set: &fc_core::remote::PrefsSet) -> Result<Prefs, String> {
         if let Some(disabled) = &set.disabled_shortcuts {
             prefs.disabled_shortcuts = disabled.iter().cloned().collect();
         }
+        // Each Settings track adds its fields under its own heading, so parallel work merges cleanly.
+        // -- General, Appearance, About --
+
+        // -- Keyboard shortcuts --
+
+        // -- Canvas, Media, Storage --
+
+        // -- Agent and MCP, Notifications, Language and region --
     });
     Ok(get())
 }

@@ -1,8 +1,9 @@
-//! The Preferences window (DR18), the shortcuts reference (`?`), and the undo and redo buttons it can show.
+//! The shortcuts reference (`?`) and the undo and redo buttons in the canvas corner.
 //!
-//! The preferences themselves are `prefs.rs`. The shortcuts window lists every tool key and every binding from
-//! `shortcuts.rs` by the keys that fire it, with a switch per row that turns it off (DR18 "Turn each keyboard
-//! shortcut on or off"). A binding has no description of its own, so the common ones are named in [`DESCRIPTIONS`].
+//! The preferences are `prefs.rs`; the Settings window that edits them is `settings/`. The shortcuts window lists
+//! every tool key and every binding from `shortcuts.rs` by the keys that fire it, with a switch per row that turns
+//! it off (DR18 "Turn each keyboard shortcut on or off"). A binding has no description of its own, so the common
+//! ones are named in [`DESCRIPTIONS`].
 
 use crate::app::FrankApp;
 use crate::icons::Icon;
@@ -11,7 +12,6 @@ use crate::theme;
 use crate::tool::TOOLS;
 use crate::widgets::{self, IconButtonSize};
 use eframe::egui::{self, Key, KeyboardShortcut, ModifierNames};
-use fc_core::remote::PrefsSet;
 
 /// `?` opens the shortcuts reference.
 pub const BINDINGS: &[Binding] =
@@ -48,20 +48,14 @@ const UNDO_PILL_MARGIN: f32 = 12.0;
 /// The shortcuts window's height when it opens (screen points).
 const SHORTCUTS_HEIGHT: f32 = 480.0;
 
-/// Which of the windows are open.
+/// Whether the shortcuts window is open.
 #[derive(Default)]
 pub struct PrefsWindowState {
-    pub is_prefs_open: bool,
     pub is_shortcuts_open: bool,
 }
 
 fn open_shortcuts(app: &mut FrankApp) {
     app.prefs_ui.is_shortcuts_open = true;
-}
-
-/// Opens the Preferences window (canvas menu "Preferences…").
-pub fn open_prefs(app: &mut FrankApp) {
-    app.prefs_ui.is_prefs_open = true;
 }
 
 /// How the shortcuts window writes the keys of a binding, which is also how `prefs.json` names a turned-off one.
@@ -84,13 +78,6 @@ pub fn tool_key_label(key: Key) -> String {
 
 /// The windows, once per frame.
 pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
-    if app.prefs_ui.is_prefs_open {
-        let mut is_open = true;
-        egui::Window::new("Preferences").open(&mut is_open).resizable(false).collapsible(false).show(ctx, |ui| {
-            prefs_body(app, ui);
-        });
-        app.prefs_ui.is_prefs_open = is_open;
-    }
     if app.prefs_ui.is_shortcuts_open {
         let mut is_open = true;
         let window = egui::Window::new("Keyboard shortcuts").open(&mut is_open).collapsible(false);
@@ -98,42 +85,6 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
             egui::ScrollArea::vertical().show(ui, shortcuts_body);
         });
         app.prefs_ui.is_shortcuts_open = is_open;
-    }
-}
-
-fn prefs_body(app: &mut FrankApp, ui: &mut egui::Ui) {
-    let prefs = crate::prefs::get();
-    let mut set = PrefsSet::default();
-    let mut shows_undo_redo = prefs.shows_undo_redo;
-    if ui.checkbox(&mut shows_undo_redo, "Show undo and redo buttons").changed() {
-        set.shows_undo_redo = Some(shows_undo_redo);
-    }
-    let mut uses_24 = prefs.uses_24_hour_clock;
-    if ui.checkbox(&mut uses_24, "24 hour clock (21:30, not 9:30 PM)").changed() {
-        set.uses_24_hour_clock = Some(uses_24);
-    }
-    ui.separator();
-    ui.label(egui::RichText::new("New boards").strong());
-    let mut shows_grid = prefs.new_board_shows_grid;
-    if ui.checkbox(&mut shows_grid, "Show the dot grid").changed() {
-        set.new_board_shows_grid = Some(shows_grid);
-    }
-    ui.horizontal(|ui| {
-        ui.label("Start zoom");
-        for (label, zoom) in [("100 %", None), ("50 %", Some(0.5)), ("200 %", Some(2.0))] {
-            if ui.radio(prefs.new_board_start_zoom == zoom, label).clicked() {
-                set.new_board_start_zoom = Some(zoom);
-            }
-        }
-    });
-    ui.separator();
-    if ui.button("Keyboard shortcuts…").clicked() {
-        app.prefs_ui.is_shortcuts_open = true;
-    }
-    if set != PrefsSet::default()
-        && let Err(message) = crate::prefs::apply_set(&set)
-    {
-        app.status = message;
     }
 }
 
