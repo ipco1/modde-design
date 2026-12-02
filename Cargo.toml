@@ -28,5 +28,12 @@ roxmltree = "0.21"
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 tempfile = "3"
 
+# Line tables only: backtraces still name file and line, and the debug app binary is ~790 MB instead of ~1 GB.
+# Kept here (not in a local .cargo/config.toml) so every checkout and worktree builds the same profile into the
+# shared target/ and none of them invalidates the others' cache.
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.dev.package."*"]
 opt-level = 2
+debug = false
