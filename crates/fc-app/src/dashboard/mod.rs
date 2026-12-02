@@ -27,7 +27,7 @@ mod views;
 
 use crate::app::FrankApp;
 use crate::resume::{self, ResumeState};
-use crate::shortcuts::{Binding, Keys, Scope, command_shift};
+use crate::shortcuts::{Binding, Group, Keys, Scope, command_shift};
 use crate::theme;
 use eframe::egui::{self, Color32, Key, Ui};
 use fc_core::command::ProjectCreate;
@@ -41,8 +41,14 @@ pub(crate) use menu::project_entries;
 pub(crate) use start::is_empty_project_root;
 
 /// Ctrl+Shift+H opens or closes Home.
-pub const BINDINGS: &[Binding] =
-    &[Binding { keys: Keys::Consume(&[command_shift(Key::H)]), scope: Scope::App, run: toggle }];
+pub const BINDINGS: &[Binding] = &[Binding {
+    id: "app.home",
+    name: "Show or hide Home",
+    group: Group::App,
+    keys: Keys::Consume(&[command_shift(Key::H)]),
+    scope: Scope::App,
+    run: toggle,
+}];
 
 /// What Home remembers between frames.
 #[derive(Default)]

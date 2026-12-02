@@ -10,7 +10,7 @@
 use super::create::{self, NextLink};
 use super::{emit, select};
 use crate::app::FrankApp;
-use crate::shortcuts::{Binding, Keys, Scope, command};
+use crate::shortcuts::{Binding, Group, Keys, Scope, command};
 use eframe::egui::{Key, KeyboardShortcut, Modifiers};
 use fc_core::{Command, Id, V2, command as cmd, v2};
 use std::collections::HashSet;
@@ -31,8 +31,18 @@ const fn shift(key: Key) -> KeyboardShortcut {
 }
 
 pub const BINDINGS: &[Binding] = &[
-    Binding { keys: Keys::Exact(&[command(Key::A)]), scope: Scope::Canvas, run: select::select_all_or_contents },
     Binding {
+        id: "edit.select_all",
+        name: "Select all",
+        group: Group::Edit,
+        keys: Keys::Exact(&[command(Key::A)]),
+        scope: Scope::Canvas,
+        run: select::select_all_or_contents,
+    },
+    Binding {
+        id: "draft.create_next",
+        name: "Create the next card (Design: select the parent)",
+        group: Group::Draft,
         keys: Keys::Exact(&[shift(Key::Enter)]),
         scope: Scope::Canvas,
         // In a design space Shift+Enter selects the parent layers instead, as in Figma.
@@ -45,31 +55,79 @@ pub const BINDINGS: &[Binding] = &[
         },
     },
     Binding {
+        id: "draft.create_next_linked",
+        name: "Create the next card, linked",
+        group: Group::Draft,
         keys: Keys::Exact(&[command(Key::Enter)]),
         scope: Scope::Canvas,
         run: |app| create::create_next(app, NextLink::Arrow),
     },
-    Binding { keys: Keys::Exact(&[plain(Key::ArrowLeft)]), scope: Scope::Canvas, run: |app| nudge(app, -1.0, 0.0) },
-    Binding { keys: Keys::Exact(&[plain(Key::ArrowRight)]), scope: Scope::Canvas, run: |app| nudge(app, 1.0, 0.0) },
-    Binding { keys: Keys::Exact(&[plain(Key::ArrowUp)]), scope: Scope::Canvas, run: |app| nudge(app, 0.0, -1.0) },
-    Binding { keys: Keys::Exact(&[plain(Key::ArrowDown)]), scope: Scope::Canvas, run: |app| nudge(app, 0.0, 1.0) },
     Binding {
+        id: "edit.nudge_left",
+        name: "Nudge left",
+        group: Group::Edit,
+        keys: Keys::Exact(&[plain(Key::ArrowLeft)]),
+        scope: Scope::Canvas,
+        run: |app| nudge(app, -1.0, 0.0),
+    },
+    Binding {
+        id: "edit.nudge_right",
+        name: "Nudge right",
+        group: Group::Edit,
+        keys: Keys::Exact(&[plain(Key::ArrowRight)]),
+        scope: Scope::Canvas,
+        run: |app| nudge(app, 1.0, 0.0),
+    },
+    Binding {
+        id: "edit.nudge_up",
+        name: "Nudge up",
+        group: Group::Edit,
+        keys: Keys::Exact(&[plain(Key::ArrowUp)]),
+        scope: Scope::Canvas,
+        run: |app| nudge(app, 0.0, -1.0),
+    },
+    Binding {
+        id: "edit.nudge_down",
+        name: "Nudge down",
+        group: Group::Edit,
+        keys: Keys::Exact(&[plain(Key::ArrowDown)]),
+        scope: Scope::Canvas,
+        run: |app| nudge(app, 0.0, 1.0),
+    },
+    Binding {
+        id: "edit.nudge_left_big",
+        name: "Nudge left, big step",
+        group: Group::Edit,
         keys: Keys::Exact(&[shift(Key::ArrowLeft)]),
         scope: Scope::Canvas,
         run: |app| nudge_big(app, -1.0, 0.0),
     },
     Binding {
+        id: "edit.nudge_right_big",
+        name: "Nudge right, big step",
+        group: Group::Edit,
         keys: Keys::Exact(&[shift(Key::ArrowRight)]),
         scope: Scope::Canvas,
         run: |app| nudge_big(app, 1.0, 0.0),
     },
-    Binding { keys: Keys::Exact(&[shift(Key::ArrowUp)]), scope: Scope::Canvas, run: |app| nudge_big(app, 0.0, -1.0) },
     Binding {
+        id: "edit.nudge_up_big",
+        name: "Nudge up, big step",
+        group: Group::Edit,
+        keys: Keys::Exact(&[shift(Key::ArrowUp)]),
+        scope: Scope::Canvas,
+        run: |app| nudge_big(app, 0.0, -1.0),
+    },
+    Binding {
+        id: "edit.nudge_down_big",
+        name: "Nudge down, big step",
+        group: Group::Edit,
         keys: Keys::Exact(&[shift(Key::ArrowDown)]),
         scope: Scope::Canvas,
         run: |app| nudge_big(app, 0.0, 1.0),
     },
 ];
+
 
 fn nudge(app: &mut FrankApp, x: f32, y: f32) {
     let step = crate::prefs::get().nudge_small_px;

@@ -2,23 +2,34 @@
 //! (`pub const BINDINGS: &[Binding]` in its module); this file only joins the lists and matches keys.
 //!
 //! The app calls [`handle`] once per frame, before any widget runs, so consumed shortcuts never reach a widget.
-//! To add a shortcut: add a [`Binding`] line to your area's `BINDINGS` (or start that list and add it to [`AREAS`]).
-//! A binding's `run` is a plain `fn(&mut FrankApp)`, so there is no central enum of actions to edit.
-//! The tools' one-key shortcuts come from `tool::TOOLS`, so a new tool gets its key there.
+//! To add a shortcut: add a [`Binding`] line to your area's `BINDINGS` (or start that list and add it to [`AREAS`]),
+//! with a new stable `id` (`<area>.<action>`, never renamed or reused: the user's set names shortcuts by it), the
+//! `name` Settings › Keyboard shortcuts lists and its [`Group`]. A binding's `run` is a plain `fn(&mut FrankApp)`, so
+//! there is no central enum of actions to edit. The tools' one-key shortcuts come from `tool::TOOLS`; their ids
+//! and names are in `catalog::tool_id_and_name`.
+//!
+//! The user can give any shortcut other keys or turn it off (MO27.1, `user_set.rs`); [`handle`] reads their set
+//! from the preferences. A shortcut that is off doesn't consume its keys, so they reach the widgets.
 //!
 //! Consumed combinations match their modifiers exactly: Ctrl+Z never fires on Ctrl+Shift+Z, so the order of the
 //! lists doesn't decide which one wins. Bindings that fire in the same frame run tool keys first, then the areas
 //! in [`AREAS`] order, then each list in its own order.
 //!
 //! Every binding is a UI action that ends in a `Command` (or a view change), so MCP parity is kept by the
-//! functions the bindings call, not by this file.
+//! functions the bindings call, not by this file. Changing the keys themselves is `prefs_set`.
+
+pub mod catalog;
+pub mod chord;
+pub mod user_set;
 
 use crate::app::FrankApp;
-use crate::tool::TOOLS;
+use crate::tool::{TOOLS, ToolInfo};
 use crate::{app, boards, breadcrumb, canvas, clipboard, dashboard};
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
+use user_set::UserKeys;
 
-/// The keys that fire a binding.
+/// The keys that fire a binding by default. A user's own keys for it always match their modifiers exactly, and
+/// are consumed when the default keys are.
 #[derive(Clone, Copy, Debug)]
 pub enum Keys {
     /// Any of these combinations, with exactly these modifiers. Consumed from the input, so widgets (text fields)
@@ -26,14 +37,22 @@ pub enum Keys {
     Consume(&'static [KeyboardShortcut]),
     /// Any of these keys, whatever modifiers are held. Not consumed.
     Pressed(&'static [Key]),
-    /// The key while Shift is held (other modifiers are ignored). Not consumed.
-    Shift(Key),
+    /// Any of these keys while Shift is held (other modifiers are ignored). Not consumed. Several keys for one
+    /// action: Shift+1 reads as `!` on some layouts.
+    Shift(&'static [Key]),
     /// The key with no modifier held. Not consumed.
     #[expect(dead_code, reason = "for one-key shortcuts of phase 2 areas; tool keys come from `tool::TOOLS`")]
     Plain(Key),
     /// Any of these combinations, with exactly these modifiers. Not consumed, so a text field that has the keyboard
     /// still gets them (arrows, Ctrl+A, Shift+Enter); pair it with `Scope::Canvas`.
     Exact(&'static [KeyboardShortcut]),
+}
+
+impl Keys {
+    /// Whether a press of these keys is taken out of the input.
+    fn is_consumed(self) -> bool {
+        matches!(self, Keys::Consume(_))
+    }
 }
 
 /// When a binding may fire. A binding that may not fire is also not consumed, so the focused widget still gets its
@@ -59,6 +78,50 @@ impl Scope {
     }
 }
 
+/// The groups of Settings › Keyboard shortcuts, in the order it lists them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Group {
+    Tools,
+    Edit,
+    View,
+    Boards,
+    App,
+    /// Draft only: making cards and moving them.
+    Draft,
+    Design,
+    MotionPlayback,
+    MotionTools,
+    MotionViewer,
+    MotionTimeline,
+    MotionProperties,
+    MotionKeyframes,
+    MotionLayers,
+    MotionCompositions,
+}
+
+impl Group {
+    /// The group's title in the list.
+    pub fn label(self) -> &'static str {
+        match self {
+            Group::Tools => "Tools",
+            Group::Edit => "Edit",
+            Group::View => "View",
+            Group::Boards => "Boards",
+            Group::App => "App",
+            Group::Draft => "Draft",
+            Group::Design => "Design",
+            Group::MotionPlayback => "Motion · Playback",
+            Group::MotionTools => "Motion · Tools",
+            Group::MotionViewer => "Motion · Viewer",
+            Group::MotionTimeline => "Motion · Timeline",
+            Group::MotionProperties => "Motion · Properties",
+            Group::MotionKeyframes => "Motion · Keyframes",
+            Group::MotionLayers => "Motion · Layers",
+            Group::MotionCompositions => "Motion · Compositions",
+        }
+    }
+}
+
 /// Who has the keyboard this frame.
 #[derive(Clone, Copy, Debug, Default)]
 struct Keyboard {
@@ -70,13 +133,18 @@ struct Keyboard {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Binding {
+    /// Stable id: the user's set and `prefs_set` name the shortcut by it. Never renamed or reused.
+    pub id: &'static str,
+    /// What it does, as Settings › Keyboard shortcuts lists it ("Duplicate").
+    pub name: &'static str,
+    pub group: Group,
     pub keys: Keys,
     pub scope: Scope,
     pub run: fn(&mut FrankApp),
 }
 
-/// Every area's bindings. A new area adds its list here once.
-const AREAS: &[&[Binding]] = &[
+/// Every area's bindings on Draft and Design boards. A new area adds its list here once.
+pub(crate) const AREAS: &[&[Binding]] = &[
     app::BINDINGS,
     clipboard::BINDINGS,
     breadcrumb::BINDINGS,
@@ -98,6 +166,11 @@ const AREAS: &[&[Binding]] = &[
     crate::design::actions::BINDINGS,
 ];
 
+/// The bindings while Motion is on: its own map (After Effects' keys), plus save, undo, redo, the top bar's and
+/// the shortcuts list's.
+pub(crate) const MOTION_AREAS: &[&[Binding]] =
+    &[app::BINDINGS, crate::topbar::BINDINGS, crate::prefs_window::BINDINGS, crate::motion::keys::BINDINGS];
+
 /// The shortcut `key` with the platform's command key (Ctrl, or ⌘ on a Mac).
 pub const fn command(key: Key) -> KeyboardShortcut {
     KeyboardShortcut::new(Modifiers::COMMAND, key)
@@ -110,37 +183,60 @@ pub const fn command_shift(key: Key) -> KeyboardShortcut {
 
 /// Runs the tools and bindings whose keys were pressed this frame.
 pub fn handle(app: &mut FrankApp, ctx: &egui::Context) {
+    // Settings › Keyboard shortcuts is recording new keys: every key goes to it and no shortcut fires.
+    let is_shortcuts_page_open =
+        crate::settings::is_open(app) && app.settings.section == crate::settings::Section::Keyboard;
+    if app.settings.keyboard.capture_keys(ctx, is_shortcuts_page_open) {
+        return;
+    }
     let is_canvas_covered = is_canvas_covered(app, ctx);
     // Typing a letter on a selected note starts editing it (DR5.1.1) instead of picking a tool.
     let is_typing = ctx.egui_wants_keyboard_input()
         || (!is_canvas_covered && canvas::start_typing_on_selection(app, ctx));
     let keyboard = Keyboard { is_typing, is_canvas_covered };
+    // The user's keys are read only in a frame where a key went down: nothing can fire in the others.
+    let user = if has_key_press(ctx) { UserKeys::in_use(&crate::prefs::get()) } else { UserKeys::default() };
     // Motion has its own map (After Effects' keys); only save, undo, redo and the top bar's stay.
     if crate::motion::is_active(app) {
         let keyboard = Keyboard { is_typing: ctx.egui_wants_keyboard_input(), is_canvas_covered: false };
-        let motion: Vec<Binding> = [app::BINDINGS, crate::topbar::BINDINGS, crate::motion::keys::BINDINGS]
-            .iter()
-            .flat_map(|area| area.iter().copied())
-            .collect();
-        for binding in fired_bindings(ctx, &motion, keyboard) {
+        let motion: Vec<Binding> = MOTION_AREAS.iter().flat_map(|area| area.iter().copied()).collect();
+        for binding in fired_bindings(ctx, &motion, keyboard, &user) {
             (binding.run)(app);
         }
         return;
     }
     if Scope::Canvas.may_fire(keyboard) {
-        let picked = ctx.input(|input| {
-            // Several tool keys in one frame: the last tool in the table wins.
-            TOOLS.iter().rev().find(|info| input.modifiers.is_none() && input.key_pressed(info.key))
-        });
-        // A tool key the user turned off (DR18) picks nothing.
-        let picked = picked.filter(|info| crate::prefs::is_shortcut_on(&crate::prefs_window::tool_key_label(info.key)));
+        // Several tool keys in one frame: the last tool in the table wins.
+        let picked = ctx.input(|input| TOOLS.iter().rev().find(|info| is_tool_key_pressed(input, info, &user)));
         if let Some(info) = picked {
             crate::tool::press_key(app, ctx, info.tool);
         }
     }
-    for binding in fired_bindings(ctx, &bindings(), keyboard) {
+    for binding in fired_bindings(ctx, &bindings(), keyboard, &user) {
         (binding.run)(app);
     }
+}
+
+/// Whether a key went down this frame.
+fn has_key_press(ctx: &egui::Context) -> bool {
+    ctx.input(|input| input.events.iter().any(|event| matches!(event, egui::Event::Key { pressed: true, .. })))
+}
+
+/// Whether the keys that pick `info`'s tool were pressed: its own key with no modifier, or the user's keys for it.
+fn is_tool_key_pressed(input: &egui::InputState, info: &ToolInfo, user: &UserKeys) -> bool {
+    let (id, _) = catalog::tool_id_and_name(info.tool);
+    if !user.is_on(id) {
+        return false;
+    }
+    match user.custom(id) {
+        Some(chords) => chords.iter().any(|chord| is_exact_press(input, chord)),
+        None => input.modifiers.is_none() && input.key_pressed(info.key),
+    }
+}
+
+/// Whether `chord` went down with exactly its modifiers.
+fn is_exact_press(input: &egui::InputState, chord: &KeyboardShortcut) -> bool {
+    input.modifiers.matches_exact(chord.modifiers) && input.key_pressed(chord.logical_key)
 }
 
 /// Whether a window over the canvas, or a card open for editing (a table, a kanban, a to-do list), owns the keys
@@ -167,37 +263,41 @@ pub fn bindings() -> Vec<Binding> {
 
 /// The bindings whose keys fired and whose scope lets them run, in list order. Consuming bindings are checked
 /// first, so a consumed combination (Ctrl+S) can't also fire a plain key (S) further down the list. A binding that
-/// may not run leaves its keys in the input for the widget that has the keyboard.
-fn fired_bindings(ctx: &egui::Context, bindings: &[Binding], keyboard: Keyboard) -> Vec<Binding> {
+/// may not run, or that the user turned off, leaves its keys in the input for the widget that has the keyboard.
+fn fired_bindings(ctx: &egui::Context, bindings: &[Binding], keyboard: Keyboard, user: &UserKeys) -> Vec<Binding> {
+    let may_run = |binding: &Binding| binding.scope.may_fire(keyboard) && user.is_on(binding.id);
     let mut has_fired = vec![false; bindings.len()];
     ctx.input_mut(|input| {
         for (index, binding) in bindings.iter().enumerate() {
-            if let Keys::Consume(shortcuts) = binding.keys
-                && binding.scope.may_fire(keyboard)
-            {
-                has_fired[index] = shortcuts.iter().any(|shortcut| consume_exact(input, shortcut));
+            if !binding.keys.is_consumed() || !may_run(binding) {
+                continue;
             }
+            let chords = user.custom(binding.id).unwrap_or(match binding.keys {
+                Keys::Consume(shortcuts) => shortcuts,
+                _ => &[],
+            });
+            has_fired[index] = chords.iter().any(|chord| consume_exact(input, chord));
         }
     });
     ctx.input(|input| {
         for (index, binding) in bindings.iter().enumerate() {
-            if !binding.scope.may_fire(keyboard) {
+            if binding.keys.is_consumed() || !may_run(binding) {
                 continue;
             }
-            has_fired[index] |= match binding.keys {
+            if let Some(chords) = user.custom(binding.id) {
+                has_fired[index] = chords.iter().any(|chord| is_exact_press(input, chord));
+                continue;
+            }
+            has_fired[index] = match binding.keys {
                 Keys::Consume(_) => false,
                 Keys::Pressed(keys) => keys.iter().any(|key| input.key_pressed(*key)),
-                Keys::Shift(key) => input.modifiers.shift && input.key_pressed(key),
+                Keys::Shift(keys) => input.modifiers.shift && keys.iter().any(|key| input.key_pressed(*key)),
                 Keys::Plain(key) => input.modifiers.is_none() && input.key_pressed(key),
-                Keys::Exact(shortcuts) => shortcuts.iter().any(|shortcut| {
-                    input.modifiers.matches_exact(shortcut.modifiers) && input.key_pressed(shortcut.logical_key)
-                }),
+                Keys::Exact(shortcuts) => shortcuts.iter().any(|shortcut| is_exact_press(input, shortcut)),
             };
         }
     });
-    let fired = bindings.iter().zip(has_fired).filter(|(_, fired)| *fired).map(|(binding, _)| *binding);
-    // A shortcut the user turned off (DR18) doesn't run. ponytail: its keys were still consumed above.
-    fired.filter(|binding| crate::prefs::is_shortcut_on(&crate::prefs_window::keys_label(binding.keys))).collect()
+    bindings.iter().zip(has_fired).filter(|(_, fired)| *fired).map(|(binding, _)| *binding).collect()
 }
 
 /// Consumes the presses of `shortcut` whose modifiers match it exactly. egui's `consume_shortcut` ignores extra
@@ -240,6 +340,10 @@ mod tests {
             let mut output = self.ctx.run_ui(key_press(key, modifiers), |ui| handle(app, ui.ctx()));
             output.textures_delta.clear(); // no renderer in tests
         }
+    }
+
+    fn test_binding(id: &'static str, keys: Keys, scope: Scope) -> Binding {
+        Binding { id, name: "Test", group: Group::Edit, keys, scope, run: |_| {} }
     }
 
     fn key_press(key: Key, modifiers: Modifiers) -> egui::RawInput {
@@ -291,11 +395,14 @@ mod tests {
         let ctx = egui::Context::default();
         const UNDO_KEYS: &[KeyboardShortcut] = &[command(Key::Z)];
         const REDO_KEYS: &[KeyboardShortcut] = &[command_shift(Key::Z)];
-        let undo = Binding { keys: Keys::Consume(UNDO_KEYS), scope: Scope::Canvas, run: |_| {} };
-        let redo = Binding { keys: Keys::Consume(REDO_KEYS), scope: Scope::Canvas, run: |_| {} };
+        let undo = test_binding("test.undo", Keys::Consume(UNDO_KEYS), Scope::Canvas);
+        let redo = test_binding("test.redo", Keys::Consume(REDO_KEYS), Scope::Canvas);
         let mut fired = Vec::new();
+        let none = UserKeys::default();
         let input = key_press(Key::Z, Modifiers::COMMAND | Modifiers::SHIFT);
-        let mut output = ctx.run_ui(input, |ui| fired = fired_bindings(ui.ctx(), &[undo, redo], Keyboard::default()));
+        let mut output = ctx.run_ui(input, |ui| {
+            fired = fired_bindings(ui.ctx(), &[undo, redo], Keyboard::default(), &none);
+        });
         output.textures_delta.clear();
         assert_eq!(fired.len(), 1);
         assert!(matches!(fired[0].keys, Keys::Consume(shortcuts) if shortcuts[0].modifiers.shift));
@@ -305,12 +412,12 @@ mod tests {
     fn while_typing_a_canvas_shortcut_stays_in_the_input_for_the_text_field() {
         let ctx = egui::Context::default();
         const UNDO_KEYS: &[KeyboardShortcut] = &[command(Key::Z)];
-        let undo = Binding { keys: Keys::Consume(UNDO_KEYS), scope: Scope::App, run: |_| {} };
+        let undo = test_binding("test.undo", Keys::Consume(UNDO_KEYS), Scope::App);
         let typing = Keyboard { is_typing: true, is_canvas_covered: false };
         let mut fired = Vec::new();
         let mut is_left_for_widgets = false;
         let mut output = ctx.run_ui(key_press(Key::Z, Modifiers::COMMAND), |ui| {
-            fired = fired_bindings(ui.ctx(), &[undo], typing);
+            fired = fired_bindings(ui.ctx(), &[undo], typing, &UserKeys::default());
             is_left_for_widgets = ui.input(|input| input.key_pressed(Key::Z));
         });
         output.textures_delta.clear();
@@ -348,7 +455,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut fired = Vec::new();
         let mut output = ctx.run_ui(shift_enter, |ui| {
-            fired = fired_bindings(ui.ctx(), canvas::BINDINGS, Keyboard::default());
+            fired = fired_bindings(ui.ctx(), canvas::BINDINGS, Keyboard::default(), &UserKeys::default());
         });
         output.textures_delta.clear();
         assert!(fired.is_empty(), "plain Enter (end the pen path) is not Shift+Enter");

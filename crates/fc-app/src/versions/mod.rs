@@ -13,7 +13,7 @@ mod snapshots;
 mod versions_tab;
 
 use crate::app::FrankApp;
-use crate::shortcuts::{Binding, Keys, Scope};
+use crate::shortcuts::{Binding, Group, Keys, Scope};
 use crate::theme;
 use crate::widgets::{self, Tab as KitTab};
 use eframe::egui::{self, Align2, Key, KeyboardShortcut, Modifiers, Rect, Sense, pos2, vec2};
@@ -28,6 +28,9 @@ use std::time::Duration;
 
 /// Ctrl+Alt+Z undoes the newest agent turn, whatever the user did since (DR11.2).
 pub const BINDINGS: &[Binding] = &[Binding {
+    id: "edit.undo_agent_turn",
+    name: "Undo the agent's last turn",
+    group: Group::Edit,
     keys: Keys::Consume(&[KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::ALT), Key::Z)]),
     scope: Scope::App,
     run: undo_last_agent_turn,

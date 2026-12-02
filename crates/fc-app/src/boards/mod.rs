@@ -17,7 +17,7 @@ pub use icon::{IconStyle, paint as paint_icon, paint_library};
 
 use crate::app::FrankApp;
 use crate::icons::Icon;
-use crate::shortcuts::{Binding, Keys, Scope};
+use crate::shortcuts::{Binding, Group, Keys, Scope};
 use crate::widgets::{self, MenuRowKind, TooltipExt};
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, PointerButton};
 use fc_core::board::{BoardCommand, BoardDuplicate, BoardMoveItems};
@@ -32,11 +32,17 @@ use std::sync::mpsc::Receiver;
 /// Alt+← goes back, Alt+→ goes forward (DR2.3.3), like a browser.
 pub const BINDINGS: &[Binding] = &[
     Binding {
+        id: "boards.back",
+        name: "Back",
+        group: Group::Boards,
         keys: Keys::Consume(&[KeyboardShortcut::new(Modifiers::ALT, Key::ArrowLeft)]),
         scope: Scope::Canvas,
         run: go_back,
     },
     Binding {
+        id: "boards.forward",
+        name: "Forward",
+        group: Group::Boards,
         keys: Keys::Consume(&[KeyboardShortcut::new(Modifiers::ALT, Key::ArrowRight)]),
         scope: Scope::Canvas,
         run: go_forward,

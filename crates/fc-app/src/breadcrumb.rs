@@ -11,7 +11,7 @@ use crate::boards::{self, IconStyle};
 use crate::icons::Icon;
 use crate::media::MediaCache;
 use crate::projects::{BoardDrag, can_nest, nest_board};
-use crate::shortcuts::{Binding, Keys, Scope};
+use crate::shortcuts::{Binding, Group, Keys, Scope};
 use crate::theme;
 use crate::widgets::{self, IconButtonSize, MenuRowKind, TooltipExt};
 use eframe::egui::{self, Align2, Color32, FontId, Key, KeyboardShortcut, Modifiers, Popup, Rect, Sense, Stroke};
@@ -24,6 +24,9 @@ use std::sync::Arc;
 
 /// Alt+↑ opens the parent board.
 pub const BINDINGS: &[Binding] = &[Binding {
+    id: "boards.parent",
+    name: "Open the parent board",
+    group: Group::Boards,
     keys: Keys::Consume(&[KeyboardShortcut::new(Modifiers::ALT, Key::ArrowUp)]),
     scope: Scope::Canvas,
     run: FrankApp::go_up,

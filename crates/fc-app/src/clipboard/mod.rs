@@ -16,7 +16,7 @@
 mod os;
 
 use crate::app::FrankApp;
-use crate::shortcuts::{Binding, Keys, Scope, command};
+use crate::shortcuts::{Binding, Group, Keys, Scope, command};
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 use fc_core::command::{self, Order};
 use fc_core::items::{
@@ -32,24 +32,50 @@ const COMMAND_ALT: Modifiers = Modifiers::COMMAND.plus(Modifiers::ALT);
 /// Duplicate, delete, lock, paste style and layer order of the selection. Copy, cut and paste arrive as egui
 /// events, not keys (see [`handle`]).
 pub const BINDINGS: &[Binding] = &[
-    Binding { keys: Keys::Consume(&[command(Key::D)]), scope: Scope::Canvas, run: duplicate_selection },
-    Binding { keys: Keys::Pressed(&[Key::Delete, Key::Backspace]), scope: Scope::Canvas, run: delete_selection },
     Binding {
+        id: "edit.duplicate",
+        name: "Duplicate",
+        group: Group::Edit,
+        keys: Keys::Consume(&[command(Key::D)]),
+        scope: Scope::Canvas,
+        run: duplicate_selection,
+    },
+    Binding {
+        id: "edit.delete",
+        name: "Delete",
+        group: Group::Edit,
+        keys: Keys::Pressed(&[Key::Delete, Key::Backspace]),
+        scope: Scope::Canvas,
+        run: delete_selection,
+    },
+    Binding {
+        id: "edit.lock",
+        name: "Lock or unlock",
+        group: Group::Edit,
         keys: Keys::Consume(&[KeyboardShortcut::new(COMMAND_SHIFT, Key::L)]),
         scope: Scope::Canvas,
         run: toggle_lock,
     },
     Binding {
+        id: "edit.paste_style",
+        name: "Paste style",
+        group: Group::Edit,
         keys: Keys::Consume(&[KeyboardShortcut::new(COMMAND_ALT, Key::V)]),
         scope: Scope::Canvas,
         run: paste_style,
     },
     Binding {
+        id: "edit.bring_forward",
+        name: "Bring forward",
+        group: Group::Edit,
         keys: Keys::Consume(&[KeyboardShortcut::new(COMMAND_SHIFT, Key::ArrowUp)]),
         scope: Scope::Canvas,
         run: |app| reorder(app, Order::Forward),
     },
     Binding {
+        id: "edit.send_backward",
+        name: "Send backward",
+        group: Group::Edit,
         keys: Keys::Consume(&[KeyboardShortcut::new(COMMAND_SHIFT, Key::ArrowDown)]),
         scope: Scope::Canvas,
         run: |app| reorder(app, Order::Backward),
