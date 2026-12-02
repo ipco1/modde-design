@@ -153,3 +153,19 @@ fn change_folder_asks_for_the_picker_after_the_frame_instead_of_opening_it_insid
     assert!(harness.app.settings.wants_projects_folder);
     assert!(!harness.board_was_touched());
 }
+
+#[test]
+fn the_interface_scale_control_is_the_pens_settings_segmented_control() {
+    let mut harness = super::canvas::harness::SectionHarness::open_at("scale-control", Section::Appearance);
+    let texts = harness.frame(vec![]);
+    let find = |label: &str| texts.iter().find(|text| text.text == label).unwrap_or_else(|| panic!("{label}"));
+    for label in ["90 %", "100 %", "110 %", "125 %"] {
+        assert_eq!(find(label).font_size, 11.0, "pen: 11 px Medium labels");
+    }
+    // From the track's left edge (2 px inset, 10 px padding before the first label) to the page's right padding.
+    let track_left = find("90 %").rect.left() - 12.0;
+    let track_right = harness.window().right() - 32.0;
+    let width = track_right - track_left;
+    // Pen `GC1vh`: 214 px (Pencil measures Inter a little differently from egui).
+    assert!((width - 214.0).abs() <= 4.0, "the control is {width} px wide");
+}

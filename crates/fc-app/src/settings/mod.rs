@@ -275,22 +275,29 @@ fn content(app: &mut FrankApp, ui: &mut Ui, height: f32) {
             egui::Frame::new().inner_margin(CONTENT_MARGIN).show(ui, |ui| {
                 ui.set_width(width - f32::from(CONTENT_MARGIN.left) - f32::from(CONTENT_MARGIN.right));
                 ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
-                match app.settings.section {
-                    Section::Account => account::show(app, ui),
-                    Section::General => general::show(app, ui),
-                    Section::Appearance => appearance::show(app, ui),
-                    Section::Canvas => canvas::show(app, ui),
-                    Section::Media => media::show(app, ui),
-                    Section::Keyboard => keyboard::show(app, ui),
-                    Section::Notifications => notifications::show(app, ui),
-                    Section::Region => region::show(app, ui),
-                    Section::Agent => agent::show(app, ui),
-                    Section::Storage => storage::show(app, ui),
-                    Section::About => about::show(app, ui),
-                }
+                // The pen draws the window's fields flat in the dark theme too (dark `jQdaP`).
+                let flat_fields = egui::UiStackInfo::default().with_tag(widgets::FLAT_FIELDS);
+                ui.scope_builder(egui::UiBuilder::new().ui_stack_info(flat_fields), |ui| section_page(app, ui));
             });
         });
     });
+}
+
+/// The open section's rows.
+fn section_page(app: &mut FrankApp, ui: &mut Ui) {
+    match app.settings.section {
+        Section::Account => account::show(app, ui),
+        Section::General => general::show(app, ui),
+        Section::Appearance => appearance::show(app, ui),
+        Section::Canvas => canvas::show(app, ui),
+        Section::Media => media::show(app, ui),
+        Section::Keyboard => keyboard::show(app, ui),
+        Section::Notifications => notifications::show(app, ui),
+        Section::Region => region::show(app, ui),
+        Section::Agent => agent::show(app, ui),
+        Section::Storage => storage::show(app, ui),
+        Section::About => about::show(app, ui),
+    }
 }
 
 /// The canvas rows of the app menu's Preferences › submenu, which the top bar's app menu shows.
