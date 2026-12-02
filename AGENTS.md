@@ -175,6 +175,13 @@ cargo clippy --workspace --all-targets
     `target/`, and old worktrees piled up. Builds now share one `target/` with `nice` and `-j 8`, and worktrees are
     removed once merged (section 2, rules for parallel agents).
 
+- **2026-11-30 (one frame component)**
+  - Don't split or duplicate frame components by mode (Motion or Design). One component, `Card/Frame`: if the
+    frame has motion it plays (play icon, duration); if it is static it shows without motion parts, keeping its
+    static data (size, context). The header says just "Frame". States (default, hover with "Double-click to
+    expand", selected) and actions (Send to Draft, Open in Motion…) live in that same component and follow the
+    content.
+
 - **2026-11-30 (settings, account, collaboration; icons; order)**
   - Still missing: the settings menu, the account and the collaboration panel. Design every icon, component and
     screen for all their options, after Figma or Pencil.
