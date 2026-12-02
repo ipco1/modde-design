@@ -381,6 +381,7 @@ fn preferences_rows(app: &mut FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) 
             }
         }
     });
+    crate::settings::preferences_menu_nudge_row(app, ui);
     menu_separator(ui);
     let keyboard = Action::OpenSettings(crate::settings::Section::Keyboard);
     menu_entry(ui, actions, "Keyboard shortcuts…", "?", keyboard);

@@ -275,6 +275,11 @@ pub(crate) fn preferences_menu_canvas_rows(app: &mut FrankApp, ui: &mut Ui) {
     canvas::preferences_menu_rows(app, ui);
 }
 
+/// Preferences › Nudge amount ›, which the top bar's app menu shows right under Theme ›.
+pub(crate) fn preferences_menu_nudge_row(app: &mut FrankApp, ui: &mut Ui) {
+    canvas::preferences_menu_nudge_row(app, ui);
+}
+
 /// Applies a preference change from a row; a refusal shows in the status line.
 pub(crate) fn apply(app: &mut FrankApp, set: &fc_core::remote::PrefsSet) {
     if *set == fc_core::remote::PrefsSet::default() {
