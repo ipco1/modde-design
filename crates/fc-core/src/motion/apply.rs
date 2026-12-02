@@ -17,6 +17,7 @@ mod nest;
 mod precompose;
 
 pub use keys::MAX_SCALE_FACTOR;
+pub use precompose::precompose_refusal;
 
 use super::composition::{Composition, Property, Repeat};
 use super::easing::{Easing, Interpolation};

@@ -87,7 +87,7 @@ fn a_frame_holds_several_named_compositions_each_with_its_own_keys() {
     let label = id(doc, "Button/Label");
     let posed = |name: &str, time_ms: f32| {
         let posed = frame_at(doc, named(doc, name).id(), time_ms).unwrap();
-        posed.item(label).unwrap().transform.clone()
+        posed.item(label).unwrap().transform
     };
     assert!((posed("Hover", 200.0).scale - 1.1).abs() < 0.001, "Hover grows the label");
     assert!((posed("Intro", 600.0).scale - 1.0).abs() < 0.001, "Intro doesn't");
@@ -258,6 +258,18 @@ fn precompose_refuses_the_frame_itself_and_nodes_from_different_parents() {
     let gap = motion(&mut ws, board, json!([{ "op": "layers_precompose", "composition": "Button",
         "nodes": ["Button/Icon", "Button/Badge"] }])).unwrap_err();
     assert!(gap.contains("next to each other"), "{gap}");
+}
+
+#[test]
+fn precompose_refusal_answers_before_the_command_as_the_command_would() {
+    let (mut ws, board) = button();
+    motion(&mut ws, board, three_animations()).unwrap();
+    let doc = doc(&ws, board);
+    let frame = id(doc, "Button");
+    let siblings = [id(doc, "Button/Icon"), id(doc, "Button/Label")];
+    assert_eq!(super::apply::precompose_refusal(doc, frame, &siblings), None);
+    let itself = super::apply::precompose_refusal(doc, frame, &[frame]).expect("the frame itself is refused");
+    assert!(itself.contains("own frame"), "{itself}");
 }
 
 #[test]

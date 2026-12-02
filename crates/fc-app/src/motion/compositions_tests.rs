@@ -106,3 +106,31 @@ fn a_refused_precompose_keeps_the_dialog_open_with_the_reason() {
     assert!(harness.app.doc.items.iter().filter(|item| item.name == "Card").count() == 1);
     assert_eq!(harness.app.doc.item(harness.id("badge")).and_then(fc_core::design_tree::tree_parent), Some(card));
 }
+
+#[test]
+fn the_precompose_dialog_names_the_layers_and_compositions_it_will_carry() {
+    let mut harness = Harness::new("precompose-explainer");
+    let card = harness.id("card");
+    super::edit::add_composition(&mut harness.app, card).unwrap();
+    harness.app.sel.items = vec![harness.id("badge"), harness.id("title")];
+    super::precompose::begin(&mut harness.app);
+    let dialog = harness.app.motion_ui.precompose.clone().expect("the dialog opens");
+    assert!(dialog.blocked.is_none());
+    assert!(dialog.explainer.starts_with("Badge and Title move into a new frame"), "{}", dialog.explainer);
+    assert!(dialog.explainer.contains("of Card (Card, Card 2)"), "{}", dialog.explainer);
+}
+
+#[test]
+fn layers_in_different_frames_open_the_dialog_already_refused() {
+    let children = serde_json::json!([
+        { "type": "rect", "key": "badge", "name": "Badge", "width": 60, "height": 40, "fill": "#2563EB" },
+        { "type": "frame", "key": "row", "name": "Row", "width": 200, "height": 60, "children": [
+            { "type": "rect", "key": "dot", "name": "Dot", "width": 20, "height": 20, "fill": "#E0533D" }] }
+    ]);
+    let mut harness = Harness::with_children("precompose-blocked", children);
+    harness.app.sel.items = vec![harness.id("badge"), harness.id("dot")];
+    super::precompose::begin(&mut harness.app);
+    let dialog = harness.app.motion_ui.precompose.clone().expect("the dialog opens");
+    let blocked = dialog.blocked.expect("refused before confirming");
+    assert!(blocked.contains("sit in different places"), "{blocked}");
+}

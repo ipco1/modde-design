@@ -1,7 +1,8 @@
 //! Precompose (MO8.12.2, After Effects' Ctrl+Shift+C): the selected layers become a frame of their own. The layer
 //! menu's "Precompose…" and Ctrl+Shift+C open a small dialog for the new frame's name (pen `Motion · MOA8`,
-//! section 4); confirming sends `layers_precompose`, the same command as the MCP tool, so it undoes as one step. A
-//! refusal (layers in different frames, a grid) stays in the dialog as its hint.
+//! section 4); confirming sends `layers_precompose`, the same command as the MCP tool, so it undoes as one step.
+//! Layers that can't be precomposed (in different frames, in a grid) show the reason as the hint, with the field and
+//! the button disabled; a refused name (a frame of that name exists) shows until the name changes.
 
 use crate::app::FrankApp;
 use crate::theme;
@@ -18,17 +19,20 @@ const CONTENT_WIDTH: f32 = 368.0;
 /// Name a precomposed frame gets unless the user types another (After Effects says "Pre-comp 1").
 const DEFAULT_NAME: &str = "Precomp";
 const HINT: &str = "A frame named like this appears in Design and in the browser.";
-const EXPLAINER: &str = "The layers move into a new frame with their keys. It gets one composition for each \
-                         composition of this frame, with the same names, and an instance takes their place, so the \
-                         frame looks the same.";
+/// Most layer names the explainer lists before it says "and N more".
+const NAMED_LAYERS: usize = 3;
 
 /// The open dialog: the layers it takes and the new frame's name as typed.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PrecomposeDialog {
     pub nodes: Vec<Id>,
     pub name: String,
-    /// Why the last try was refused, shown as the hint under the field.
+    /// Why these layers can't be precomposed, whatever the name (checked when the dialog opens).
+    pub blocked: Option<String>,
+    /// Why the last try was refused, shown as the hint under the field until the name changes.
     pub refusal: Option<String>,
+    /// What will happen, naming the layers, the frame and its compositions (pen: "Icon and Label move into…").
+    pub explainer: String,
 }
 
 /// Ctrl+Shift+C or the layer menu's "Precompose…": opens the dialog on the selected layers.
@@ -41,7 +45,35 @@ pub fn begin(app: &mut FrankApp) {
     let is_taken = |name: &str| app.doc.items.iter().any(|item| item.name == name);
     let numbered = (2..).map(|number| format!("{DEFAULT_NAME} {number}"));
     let name = std::iter::once(DEFAULT_NAME.to_owned()).chain(numbered).find(|name| !is_taken(name));
-    app.motion_ui.precompose = Some(PrecomposeDialog { nodes, name: name.unwrap_or_default(), refusal: None });
+    let frame = super::active_frame(app).unwrap_or_default();
+    let blocked = fc_core::motion::apply::precompose_refusal(&app.doc, frame, &nodes);
+    let explainer = explainer(app, frame, &nodes);
+    let name = name.unwrap_or_default();
+    app.motion_ui.precompose = Some(PrecomposeDialog { nodes, name, blocked, refusal: None, explainer });
+}
+
+/// "Icon and Label move into a new frame with their keys. It gets one composition for each composition of Button
+/// (Intro, Hover, Outro), and an instance takes their place, so Button looks the same."
+fn explainer(app: &FrankApp, frame: Id, nodes: &[Id]) -> String {
+    let name_of = |id: Id| app.doc.item(id).map(|item| item.name.clone()).unwrap_or_default();
+    let mut layers: Vec<String> = nodes.iter().take(NAMED_LAYERS).map(|node| name_of(*node)).collect();
+    if nodes.len() > NAMED_LAYERS {
+        layers.push(format!("{} more", nodes.len() - NAMED_LAYERS));
+    }
+    let layers = match layers.split_last() {
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+        None => String::new(),
+    };
+    let verb = if nodes.len() == 1 { "moves" } else { "move" };
+    let frame_name = name_of(frame);
+    let compositions: Vec<&str> =
+        app.doc.timeline.compositions_of(frame).map(|composition| composition.name.as_str()).collect();
+    format!(
+        "{layers} {verb} into a new frame with their keys. It gets one composition for each composition of \
+         {frame_name} ({}), and an instance takes their place, so {frame_name} looks the same.",
+        compositions.join(", ")
+    )
 }
 
 /// Sends `layers_precompose` for the dialog's layers. The new instance is selected; on a refusal the dialog stays
@@ -84,7 +116,9 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     let count = dialog.nodes.len();
     let title = if count == 1 { "Precompose 1 layer".to_owned() } else { format!("Precompose {count} layers") };
     let mut name = dialog.name.clone();
-    let refusal = dialog.refusal.clone();
+    let blocked = dialog.blocked.clone();
+    let refusal = dialog.blocked.clone().or_else(|| dialog.refusal.clone());
+    let explainer = dialog.explainer.clone();
     let mut choice = None;
     let modal = egui::Modal::new(egui::Id::unique("fc-motion-precompose"))
         .frame(widgets::modal_frame())
@@ -96,19 +130,20 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
         }
         let label = egui::RichText::new("New frame name").font(theme::medium(theme::UI_XS));
         ui.label(label.color(theme::text_secondary()));
-        let field = ui.add(egui::TextEdit::singleline(&mut name).desired_width(f32::INFINITY));
-        if !field.has_focus() && !field.lost_focus() {
+        let is_blocked = blocked.is_some();
+        let field = ui.add_enabled(!is_blocked, egui::TextEdit::singleline(&mut name).desired_width(f32::INFINITY));
+        if !is_blocked && !field.has_focus() && !field.lost_focus() {
             field.request_focus();
         }
         let hint_color = if refusal.is_some() { theme::text_primary() } else { theme::text_secondary() };
         let hint = refusal.as_deref().unwrap_or(HINT);
         ui.label(egui::RichText::new(hint).font(theme::regular(theme::UI_XS)).color(hint_color));
         ui.add_space(12.0);
-        let explainer = egui::RichText::new(EXPLAINER).font(theme::regular(theme::UI_SM));
+        let explainer = egui::RichText::new(explainer).font(theme::regular(theme::UI_SM));
         ui.label(explainer.color(theme::text_secondary()));
-        let is_named = !name.trim().is_empty();
+        let can_confirm = !name.trim().is_empty() && refusal.is_none();
         widgets::modal_footer(ui, |ui| {
-            let confirm = ui.add_enabled_ui(is_named, |ui| {
+            let confirm = ui.add_enabled_ui(can_confirm, |ui| {
                 widgets::button(ui, ButtonKind::Primary, ButtonSize::Medium, None, "Precompose")
             });
             if confirm.inner.clicked() {
@@ -118,7 +153,7 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
                 choice = Some(Choice::Cancel);
             }
         });
-        if is_named && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
+        if can_confirm && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
             choice = Some(Choice::Confirm);
         }
     });

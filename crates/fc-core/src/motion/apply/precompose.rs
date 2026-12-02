@@ -41,14 +41,8 @@ impl Run<'_> {
         let host_index = self.composition(&precompose.composition)?;
         let frame = self.compositions[host_index].frame;
         let nodes = target::nodes(&self.doc, frame, &precompose.nodes)?;
-        if nodes.contains(&frame) {
-            return Err("the composition's own frame can't be precomposed; name nodes inside it".into());
-        }
         let name = self.precomp_name(precompose.name.as_deref())?;
-        let parent = shared_parent(&self.doc, &nodes)?;
-        let siblings = siblings_in_order(&self.doc, parent);
-        let nodes: Vec<Id> = siblings.iter().copied().filter(|id| nodes.contains(id)).collect();
-        let placement = placement(&self.doc, parent, &siblings, &nodes)?;
+        let Checked { parent, nodes, placement } = check(&self.doc, frame, &nodes)?;
         let moved: HashSet<Id> = nodes.iter().flat_map(|node| design_tree::subtree(&self.doc, *node)).collect();
 
         let laid_out = crate::auto_layout::Before::note(&self.doc);
@@ -206,6 +200,33 @@ impl Run<'_> {
             .map_err(|error| error.0)?;
         Ok(outcome.items)
     }
+}
+
+/// Why `nodes` of `frame` can't be precomposed as they are, or `None` when they can (the name aside). The app's
+/// Precompose dialog asks before it is confirmed, so a refusal shows with the button disabled.
+pub fn precompose_refusal(doc: &Document, frame: Id, nodes: &[Id]) -> Option<String> {
+    check(doc, frame, nodes).err()
+}
+
+/// What a precompose of some nodes works with, once they are known to be precomposable.
+struct Checked {
+    /// The frame they sit in.
+    parent: Id,
+    /// The nodes in layer order.
+    nodes: Vec<Id>,
+    placement: Placement,
+}
+
+/// The checks of a precompose that don't depend on the new frame's name.
+fn check(doc: &Document, frame: Id, nodes: &[Id]) -> Result<Checked> {
+    if nodes.contains(&frame) {
+        return Err("the composition's own frame can't be precomposed; name nodes inside it".into());
+    }
+    let parent = shared_parent(doc, nodes)?;
+    let siblings = siblings_in_order(doc, parent);
+    let nodes: Vec<Id> = siblings.iter().copied().filter(|id| nodes.contains(id)).collect();
+    let placement = placement(doc, parent, &siblings, &nodes)?;
+    Ok(Checked { parent, nodes, placement })
 }
 
 /// The one frame every node sits directly in; refused for groups, instances and nodes in different places.

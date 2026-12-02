@@ -251,6 +251,16 @@ fn frame_tile(app: &mut FrankApp, ui: &mut Ui, frame: Id) -> Option<FrameAction>
     response.context_menu(|ui| {
         ui.set_min_width(MENU_WIDTH);
         ui.spacing_mut().item_spacing = Vec2::ZERO;
+        // An animated frame's menu starts with another composition of it (pen `Motion · MOA8`, section 3).
+        if composition.is_some()
+            && widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::Plus), "New composition", "Ctrl+N").clicked()
+        {
+            action = Some(FrameAction::AddComposition(frame));
+            ui.close();
+        }
+        if composition.is_some() {
+            widgets::menu_separator(ui);
+        }
         if widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::PaperPlaneTilt), "Send to Draft", "").clicked() {
             action = Some(FrameAction::SendToDraft(frame));
             ui.close();
@@ -265,12 +275,6 @@ fn frame_tile(app: &mut FrankApp, ui: &mut Ui, frame: Id) -> Option<FrameAction>
                 action = Some(FrameAction::Nest(frame));
                 ui.close();
             }
-        }
-        if composition.is_some()
-            && widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::Plus), "New composition", "Ctrl+N").clicked()
-        {
-            action = Some(FrameAction::AddComposition(frame));
-            ui.close();
         }
         widgets::menu_separator(ui);
         if composition.is_some() {
