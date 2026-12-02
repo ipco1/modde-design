@@ -23,6 +23,7 @@ pub mod browser;
 pub mod edit;
 pub mod keys;
 pub mod lightbox;
+pub mod matte_preview;
 pub mod path;
 pub mod properties;
 pub mod render;
@@ -34,6 +35,8 @@ mod tests;
 mod component_tests;
 #[cfg(test)]
 mod path_tests;
+#[cfg(test)]
+mod switches_tests;
 #[cfg(test)]
 mod nest_tests;
 
@@ -119,6 +122,10 @@ pub struct MotionState {
     pub custom_easing: Option<edit::CustomEasing>,
     /// The output section's compatibility notes (MO22.4.1).
     pub output_notes: properties::NotesCache,
+    /// The viewer's picture of the matted layers (MO8.9).
+    pub matte_preview: matte_preview::MattePreview,
+    /// The open composition's mattes, for the board revision and frame they were read at.
+    pub matted: Option<(u64, Id, matte_preview::Matted)>,
 }
 
 /// Whether Motion is on: the open board is the design space Motion was opened on.

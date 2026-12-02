@@ -68,8 +68,8 @@ impl Run<'_> {
     }
 }
 
-/// Why `source` can't be the matte of `node`, if it can't.
-fn refuse_matte(doc: &crate::Document, composition: &Composition, node: Id, source: Id) -> Result<()> {
+/// Why `source` can't be the matte of `node`, if it can't (the app greys such rows out with this reason).
+pub fn refuse_matte(doc: &crate::Document, composition: &Composition, node: Id, source: Id) -> Result<()> {
     if source == node {
         return Err(format!("node {node} can't be its own matte"));
     }
@@ -93,8 +93,8 @@ fn refuse_matte(doc: &crate::Document, composition: &Composition, node: Id, sour
     Ok(())
 }
 
-/// Why `parent` can't carry `node`, if it can't.
-fn refuse_parent(doc: &crate::Document, composition: &Composition, node: Id, parent: Id) -> Result<()> {
+/// Why `parent` can't carry `node`, if it can't (the app greys such rows out with this reason).
+pub fn refuse_parent(doc: &crate::Document, composition: &Composition, node: Id, parent: Id) -> Result<()> {
     if parent == node {
         return Err(format!("node {node} can't be its own parent"));
     }

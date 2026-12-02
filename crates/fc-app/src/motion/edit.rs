@@ -712,3 +712,34 @@ fn paint_curve(ui: &mut egui::Ui, curve: [f32; 4]) {
     painter.line_segment([at(0.0, 0.0), at(curve[0], curve[1])], handle);
     painter.line_segment([at(1.0, 1.0), at(curve[2], curve[3])], handle);
 }
+
+/// A layer switch the screen changes (the row's Orient switch, its Matte and Parent & Link cells, the properties
+/// panel's Layer section), each one `layer_update`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum LayerSwitch {
+    Orient(bool),
+    /// `None` removes the matte.
+    Matte(Option<fc_core::motion::apply::MatteInput>),
+    /// `None` unlinks.
+    Parent(Option<Id>),
+}
+
+/// `layer_update` of `switch` on `nodes` in the open composition; `false` if it was refused (a loop: the reason goes
+/// to the status toast).
+pub fn update_layers(app: &mut FrankApp, nodes: &[Id], switch: LayerSwitch) -> bool {
+    use fc_core::motion::apply::LayerUpdate;
+    if nodes.is_empty() {
+        return false;
+    }
+    let mut update = LayerUpdate {
+        composition: active(app),
+        nodes: nodes.iter().copied().map(node).collect(),
+        ..Default::default()
+    };
+    match switch {
+        LayerSwitch::Orient(is_on) => update.orient_along_path = Some(is_on),
+        LayerSwitch::Matte(matte) => update.matte = Some(matte),
+        LayerSwitch::Parent(parent) => update.parent = Some(parent.map(node)),
+    }
+    run(app, vec![MotionOp::LayerUpdate(update)])
+}

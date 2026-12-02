@@ -7,6 +7,7 @@
 
 pub mod graph;
 pub mod rows;
+pub mod switches;
 
 use super::edit::KeyRef;
 use super::{BottomTab, composition};
@@ -23,7 +24,7 @@ const TABS_HEIGHT: f32 = 32.0;
 const HEADER_HEIGHT: f32 = 32.0;
 pub const FOOTER_HEIGHT: f32 = 28.0;
 /// Width of the layer list (points); the time area takes the rest.
-pub const LIST_WIDTH: f32 = 560.0;
+pub const LIST_WIDTH: f32 = 640.0;
 /// How far the time zoom goes in past fitting the composition.
 const MAX_ZOOM_IN: f32 = 40.0;
 const ZOOM_SLIDER_WIDTH: f32 = 200.0;

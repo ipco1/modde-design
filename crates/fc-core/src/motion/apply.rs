@@ -17,6 +17,7 @@ mod nest;
 mod switches;
 
 pub use keys::MAX_SCALE_FACTOR;
+pub use switches::{refuse_matte, refuse_parent};
 
 use super::composition::{Composition, Property, Repeat};
 use super::easing::{Easing, Interpolation};

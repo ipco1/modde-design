@@ -130,13 +130,10 @@ pub fn finish(app: &mut FrankApp, drag: PathDrag) {
     edit::set_path_handle(app, drag.node, drag.time_ms, drag.side, Some(drag.handle()));
 }
 
-/// Where the layer's position is at composition time `time_ms`, relative to its design.
+/// Where the layer's position is at composition time `time_ms`, relative to its design (along a bent path at its
+/// even speed, as renders draw it).
 fn offset_at(layer: &TimeLayer, time_ms: f32) -> V2 {
-    let axis = |property| match layer.track(property).and_then(|track| track.sample(time_ms - layer.offset_ms)) {
-        Some(KeyValue::Number(number)) => number,
-        Some(KeyValue::Color(_)) | None => 0.0,
-    };
-    v2(axis(Property::X), axis(Property::Y))
+    fc_core::motion::spatial::position(layer, time_ms - layer.offset_ms)
 }
 
 /// The layer's path points (instants with both an `x` and a `y` key), its design centre at `base`.

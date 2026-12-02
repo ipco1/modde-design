@@ -1,0 +1,92 @@
+//! Headless tests of MOA10's and MOA11's app side: the layer row's Orient switch and pick whip, the switches the
+//! properties panel and the menus send (`edit::update_layers`), and the viewer leaving a matte source out of its
+//! drawing and its clicks.
+
+use super::edit::{self, LayerSwitch};
+use super::tests::Harness;
+use super::timeline::rows::{ROW_HEIGHT, Row};
+use eframe::egui::{self, Modifiers, PointerButton, Pos2, pos2};
+use fc_core::Id;
+use fc_core::design_tree::NodeRef;
+use fc_core::motion::apply::MatteInput;
+use fc_core::motion::composition::MatteMode;
+
+/// The timeline's column header height (`timeline/mod.rs`).
+const HEADER_HEIGHT: f32 = 32.0;
+/// Where the Orient switch and the pick whip sit in a row, from the list's left edge (`rows.rs`, `switches.rs`).
+const ORIENT_X: f32 = 618.0;
+const WHIP_X: f32 = 506.0;
+
+/// The centre line of `node`'s layer row, and the list's left edge.
+fn row_y(harness: &Harness, node: Id) -> (f32, f32) {
+    let timeline = &harness.app.motion_ui.timeline;
+    let index = timeline.rows.rows.iter().position(|row| matches!(row, Row::Layer { node: id, .. } if *id == node));
+    let index = index.expect("the layer has a row");
+    let area = timeline.area.0;
+    let top = area.top() + HEADER_HEIGHT;
+    (top + ROW_HEIGHT * index as f32 + ROW_HEIGHT * 0.5, area.left() - super::timeline::LIST_WIDTH)
+}
+
+fn click(harness: &mut Harness, at: Pos2) {
+    let button = |pressed| egui::Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    harness.frame(vec![egui::Event::PointerMoved(at)]);
+    harness.frame(vec![button(true)]);
+    harness.frame(vec![button(false)]);
+    harness.frame(vec![]);
+}
+
+fn ready(name: &str) -> Harness {
+    let mut harness = Harness::new(name);
+    harness.frame(vec![]);
+    harness.frame(vec![]);
+    harness
+}
+
+#[test]
+fn the_rows_compass_turns_orient_along_path_on_and_off() {
+    let mut harness = ready("orient-switch");
+    let badge = harness.id("badge");
+    let (y, left) = row_y(&harness, badge);
+    click(&mut harness, pos2(left + ORIENT_X, y));
+    assert!(harness.composition().layer(badge).is_some_and(|layer| layer.orient_along_path));
+    click(&mut harness, pos2(left + ORIENT_X, y));
+    assert!(!harness.composition().layer(badge).unwrap().orient_along_path);
+}
+
+#[test]
+fn dragging_a_rows_pick_whip_onto_another_row_links_it_as_its_parent() {
+    let mut harness = ready("pick-whip");
+    let (badge, title) = (harness.id("badge"), harness.id("title"));
+    let (badge_y, left) = row_y(&harness, badge);
+    let (title_y, _) = row_y(&harness, title);
+    harness.drag(pos2(left + WHIP_X, badge_y), pos2(left + 200.0, title_y));
+    assert_eq!(harness.composition().layer(badge).and_then(|layer| layer.parent), Some(title));
+}
+
+#[test]
+fn a_switch_that_would_make_a_loop_is_refused_and_changes_nothing() {
+    let mut harness = ready("parent-loop");
+    let (badge, title) = (harness.id("badge"), harness.id("title"));
+    assert!(edit::update_layers(&mut harness.app, &[badge], LayerSwitch::Parent(Some(title))));
+    assert!(!edit::update_layers(&mut harness.app, &[title], LayerSwitch::Parent(Some(badge))));
+    assert_eq!(harness.composition().layer(title).and_then(|layer| layer.parent), None);
+    let matte = MatteInput { source: NodeRef::Id(title), mode: MatteMode::LumaInverted, is_source_shown: false };
+    assert!(edit::update_layers(&mut harness.app, &[badge], LayerSwitch::Matte(Some(matte))));
+    let read = harness.composition().layer(badge).and_then(|layer| layer.matte).unwrap();
+    assert_eq!((read.source, read.mode), (title, MatteMode::LumaInverted));
+}
+
+#[test]
+fn the_viewer_leaves_a_matte_source_out_of_its_cards_and_clicks_go_through_it() {
+    let mut harness = ready("matte-viewer");
+    let (badge, button) = (harness.id("badge"), harness.id("button"));
+    let matte = MatteInput { source: NodeRef::Id(button), mode: MatteMode::Alpha, is_source_shown: false };
+    assert!(edit::update_layers(&mut harness.app, &[badge], LayerSwitch::Matte(Some(matte))));
+    harness.app.sel.items.clear();
+    harness.frame(vec![]);
+    let matted = harness.app.motion_ui.matted.as_ref().map(|(_, _, matted)| matted.clone()).unwrap();
+    assert!(matted.hidden.contains(&button) && matted.in_picture.contains(&badge));
+    let at = harness.on_screen(button);
+    click(&mut harness, at);
+    assert!(!harness.app.sel.items.contains(&button), "the hidden source isn't picked by a click");
+}
