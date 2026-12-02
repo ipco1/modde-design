@@ -112,6 +112,8 @@ Rules for parallel agents:
 - **Few worktrees.** Make one only when two agents work at the same time, remove it (`git worktree remove`) as soon
   as its branch is merged, and delete merged branches. The disk filled up once with 45 of them.
 - Edit **only** the files you were assigned.
+- **Progress tracker:** `docs/tracker/items.json` lists every open item of the function lists. When you close one,
+  set its `status` to `done` and its `commit`, then run `python3 scripts/tracker.py` (page: `docs/tracker/index.html`).
 - If you need a change elsewhere (a new field on `FrankApp`, a new dependency, a core API), don't make it. Put it under
   "Requests for the lead" in your final report.
 - Don't commit. The lead reviews and commits.
