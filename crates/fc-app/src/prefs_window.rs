@@ -1,134 +1,40 @@
-//! The shortcuts reference (`?`) and the undo and redo buttons in the canvas corner.
+//! The `?` shortcut, which opens Settings › Keyboard shortcuts, and the undo and redo buttons in the canvas corner.
 //!
-//! The preferences are `prefs.rs`; the Settings window that edits them is `settings/`. The shortcuts window lists
-//! every tool key and every binding from `shortcuts.rs` by the keys that fire it, with a switch per row that turns
-//! it off (DR18 "Turn each keyboard shortcut on or off"). A binding has no description of its own, so the common
-//! ones are named in [`DESCRIPTIONS`].
+//! The preferences are `prefs.rs`; the Settings window that edits them is `settings/`.
 
 use crate::app::FrankApp;
 use crate::icons::Icon;
-use crate::shortcuts::{Binding, Keys, Scope};
+use crate::shortcuts::{Binding, Group, Keys, Scope};
 use crate::theme;
-use crate::tool::TOOLS;
 use crate::widgets::{self, IconButtonSize};
-use eframe::egui::{self, Key, KeyboardShortcut, ModifierNames};
+use eframe::egui::{self, Key};
 
-/// `?` opens the shortcuts reference.
-pub const BINDINGS: &[Binding] =
-    &[Binding { keys: Keys::Pressed(&[Key::Questionmark]), scope: Scope::Canvas, run: open_shortcuts }];
-
-/// Names of the common shortcuts, by the keys the window shows. Others show their keys only.
-// ponytail: hand-written list; give `Binding` a description field when the owner settles appendix A.
-const DESCRIPTIONS: &[(&str, &str)] = &[
-    ("Ctrl+S", "Save"),
-    ("Ctrl+Z", "Undo"),
-    ("Ctrl+Shift+Z / Ctrl+Y", "Redo"),
-    ("Ctrl+C", "Copy"),
-    ("Ctrl+X", "Cut"),
-    ("Ctrl+V", "Paste"),
-    ("Ctrl+D", "Duplicate"),
-    ("Ctrl+A", "Select all"),
-    ("Ctrl+K", "Search"),
-    ("Ctrl+F", "Find in the board"),
-    ("Delete / Backspace", "Delete"),
-    ("Ctrl+Alt+P", "Present"),
-    ("Ctrl+Shift+L", "Lock or unlock"),
-    ("Alt+ArrowUp", "Parent board"),
-    ("Alt+ArrowLeft", "Back"),
-    ("Alt+ArrowRight", "Forward"),
-    ("Shift+1", "Fit the board"),
-    ("Shift+2", "Fit the selection"),
-    ("Shift+0", "Zoom to 100 %"),
-    ("Ctrl+\\", "Hide the interface"),
-    ("?", "Shortcuts"),
-];
+/// `?` opens Settings › Keyboard shortcuts.
+pub const BINDINGS: &[Binding] = &[Binding {
+    id: "app.keyboard_shortcuts",
+    name: "Keyboard shortcuts",
+    group: Group::App,
+    keys: Keys::Pressed(&[Key::Questionmark]),
+    scope: Scope::Canvas,
+    run: open_shortcuts,
+}];
 
 /// Gap between the undo and redo buttons and the canvas corner (screen points).
 const UNDO_PILL_MARGIN: f32 = 12.0;
-/// The shortcuts window's height when it opens (screen points).
-const SHORTCUTS_HEIGHT: f32 = 480.0;
 
-/// Whether the shortcuts window is open.
+/// Nothing yet: the shortcuts list moved to Settings.
+// ponytail: kept because `app.rs` (lead only) still holds `prefs_ui` and calls `show`; drop both with those lines.
 #[derive(Default)]
-pub struct PrefsWindowState {
-    pub is_shortcuts_open: bool,
-}
+pub struct PrefsWindowState {}
 
 fn open_shortcuts(app: &mut FrankApp) {
-    app.prefs_ui.is_shortcuts_open = true;
+    crate::settings::open_at(app, crate::settings::Section::Keyboard);
 }
 
-/// How the shortcuts window writes the keys of a binding, which is also how `prefs.json` names a turned-off one.
-pub fn keys_label(keys: Keys) -> String {
-    let shortcut = |shortcut: &KeyboardShortcut| shortcut.format(&ModifierNames::NAMES, false);
-    match keys {
-        Keys::Consume(shortcuts) | Keys::Exact(shortcuts) => {
-            shortcuts.iter().map(shortcut).collect::<Vec<_>>().join(" / ")
-        }
-        Keys::Pressed(keys) => keys.iter().map(|key| key.symbol_or_name().to_owned()).collect::<Vec<_>>().join(" / "),
-        Keys::Shift(key) => format!("Shift+{}", key.symbol_or_name()),
-        Keys::Plain(key) => key.symbol_or_name().to_owned(),
-    }
-}
-
-/// The key that picks a tool, as the shortcuts window writes it.
-pub fn tool_key_label(key: Key) -> String {
-    key.symbol_or_name().to_owned()
-}
-
-/// The windows, once per frame.
-pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
-    if app.prefs_ui.is_shortcuts_open {
-        let mut is_open = true;
-        let window = egui::Window::new("Keyboard shortcuts").open(&mut is_open).collapsible(false);
-        window.default_height(SHORTCUTS_HEIGHT).show(ctx, |ui| {
-            egui::ScrollArea::vertical().show(ui, shortcuts_body);
-        });
-        app.prefs_ui.is_shortcuts_open = is_open;
-    }
-}
-
-fn shortcuts_body(ui: &mut egui::Ui) {
-    let prefs = crate::prefs::get();
-    let mut toggled: Option<String> = None;
-    ui.label(egui::RichText::new("Untick a shortcut to turn it off.").color(theme::text_secondary()));
-    egui::Grid::new("fc-shortcuts").num_columns(2).striped(true).show(ui, |ui| {
-        for tool in TOOLS {
-            let keys = tool_key_label(tool.key);
-            shortcut_row(ui, &keys, tool.name, &prefs.disabled_shortcuts, &mut toggled);
-        }
-        let mut seen = std::collections::BTreeSet::new();
-        for binding in crate::shortcuts::bindings() {
-            let keys = keys_label(binding.keys);
-            if !seen.insert(keys.clone()) {
-                continue;
-            }
-            let what = DESCRIPTIONS.iter().find(|(label, _)| *label == keys).map_or("", |(_, what)| *what);
-            shortcut_row(ui, &keys, what, &prefs.disabled_shortcuts, &mut toggled);
-        }
-    });
-    if let Some(keys) = toggled {
-        crate::prefs::update(|prefs| {
-            if !prefs.disabled_shortcuts.remove(&keys) {
-                prefs.disabled_shortcuts.insert(keys);
-            }
-        });
-    }
-}
-
-fn shortcut_row(
-    ui: &mut egui::Ui,
-    keys: &str,
-    what: &str,
-    disabled: &std::collections::BTreeSet<String>,
-    toggled: &mut Option<String>,
-) {
-    let mut is_on = !disabled.contains(keys);
-    if ui.checkbox(&mut is_on, egui::RichText::new(keys).monospace()).changed() {
-        *toggled = Some(keys.to_owned());
-    }
-    ui.label(what);
-    ui.end_row();
+/// Nothing to draw: the shortcuts list is Settings › Keyboard shortcuts.
+// ponytail: an empty stand-in for the call and the field in `app.rs` (lead only); the lead removes them and this.
+pub fn show(app: &mut FrankApp, _ctx: &egui::Context) {
+    let PrefsWindowState {} = &app.prefs_ui;
 }
 
 /// The undo and redo buttons in the canvas's top-left corner, when the preference shows them.
@@ -170,18 +76,5 @@ pub fn show_undo_redo(app: &mut FrankApp, ui: &mut egui::Ui, canvas: egui::Rect)
         });
     if let Some(run) = action {
         run(app);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn keys_are_written_as_the_window_and_the_preferences_file_name_them() {
-        const SAVE: &[KeyboardShortcut] = &[crate::shortcuts::command(Key::S)];
-        assert_eq!(keys_label(Keys::Consume(SAVE)), "Ctrl+S");
-        assert_eq!(keys_label(Keys::Shift(Key::Num1)), "Shift+1");
-        assert_eq!(keys_label(Keys::Pressed(&[Key::Delete, Key::Backspace])), "Delete / Backspace");
     }
 }

@@ -32,13 +32,30 @@ use std::time::Instant;
 
 /// Save, undo and redo. Redo is also Ctrl+Y.
 pub const BINDINGS: &[Binding] = &[
-    Binding { keys: Keys::Consume(&[command(Key::S)]), scope: Scope::Always, run: FrankApp::save },
     Binding {
+        id: "app.save",
+        name: "Save",
+        group: crate::shortcuts::Group::App,
+        keys: Keys::Consume(&[command(Key::S)]),
+        scope: Scope::Always,
+        run: FrankApp::save,
+    },
+    Binding {
+        id: "edit.undo",
+        name: "Undo",
+        group: crate::shortcuts::Group::Edit,
+        keys: Keys::Consume(&[command(Key::Z)]),
+        scope: Scope::App,
+        run: FrankApp::undo,
+    },
+    Binding {
+        id: "edit.redo",
+        name: "Redo",
+        group: crate::shortcuts::Group::Edit,
         keys: Keys::Consume(&[command_shift(Key::Z), command(Key::Y)]),
         scope: Scope::App,
         run: FrankApp::redo,
     },
-    Binding { keys: Keys::Consume(&[command(Key::Z)]), scope: Scope::App, run: FrankApp::undo },
 ];
 
 #[derive(Default)]

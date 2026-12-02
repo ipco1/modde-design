@@ -32,8 +32,22 @@ use eframe::egui::{
 
 /// Ctrl+\ hides or shows the interface (D-13).
 pub const BINDINGS: &[Binding] = &[
-    Binding { keys: Keys::Consume(&[command(Key::Backslash)]), scope: Scope::App, run: toggle_interface },
-    Binding { keys: Keys::Consume(&[command(Key::Q)]), scope: Scope::Always, run: request_quit },
+    Binding {
+        id: "view.hide_interface",
+        name: "Hide the interface",
+        group: crate::shortcuts::Group::View,
+        keys: Keys::Consume(&[command(Key::Backslash)]),
+        scope: Scope::App,
+        run: toggle_interface,
+    },
+    Binding {
+        id: "app.quit",
+        name: "Quit",
+        group: crate::shortcuts::Group::App,
+        keys: Keys::Consume(&[command(Key::Q)]),
+        scope: Scope::Always,
+        run: request_quit,
+    },
 ];
 
 /// Ctrl+Q (app menu › Quit): closes the window on this frame, through [`close_if_quit_requested`].

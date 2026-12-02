@@ -7,7 +7,7 @@
 
 use crate::app::FrankApp;
 use crate::canvas;
-use crate::shortcuts::{Binding, Keys, Scope};
+use crate::shortcuts::{Binding, Group, Keys, Scope};
 use crate::theme;
 use crate::widgets;
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
@@ -25,26 +25,41 @@ const RENAME_WIDTH: f32 = 360.0;
 
 pub const BINDINGS: &[Binding] = &[
     Binding {
+        id: "design.next_layer",
+        name: "Select the next layer",
+        group: Group::Design,
         keys: Keys::Consume(&[KeyboardShortcut::new(Modifiers::NONE, Key::Tab)]),
         scope: Scope::Canvas,
         run: |app| select_sibling(app, Step::Next),
     },
     Binding {
+        id: "design.previous_layer",
+        name: "Select the previous layer",
+        group: Group::Design,
         keys: Keys::Consume(&[KeyboardShortcut::new(Modifiers::SHIFT, Key::Tab)]),
         scope: Scope::Canvas,
         run: |app| select_sibling(app, Step::Previous),
     },
     Binding {
+        id: "design.flip_horizontal",
+        name: "Flip horizontal",
+        group: Group::Design,
         keys: Keys::Consume(&[KeyboardShortcut::new(Modifiers::SHIFT, Key::H)]),
         scope: Scope::Canvas,
         run: |app| flip_selection(app, FlipAxis::Horizontal),
     },
     Binding {
+        id: "design.flip_vertical",
+        name: "Flip vertical",
+        group: Group::Design,
         keys: Keys::Consume(&[KeyboardShortcut::new(Modifiers::SHIFT, Key::V)]),
         scope: Scope::Canvas,
         run: |app| flip_selection(app, FlipAxis::Vertical),
     },
     Binding {
+        id: "design.rename",
+        name: "Rename layers",
+        group: Group::Design,
         keys: Keys::Consume(&[crate::shortcuts::command(Key::R)]),
         scope: Scope::Canvas,
         run: open_rename,
