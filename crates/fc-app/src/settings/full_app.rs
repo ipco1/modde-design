@@ -8,6 +8,9 @@ use fc_core::{Command, ItemKind, command, v2};
 
 /// A laptop-sized window.
 pub const SCREEN: Vec2 = Vec2::new(1440.0, 900.0);
+/// How long a test waits for the app to answer a request.
+#[cfg(unix)]
+const ANSWER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 /// Seconds between two clicks, so egui never reads them as a double-click.
 const CLICK_PAUSE_SECS: f64 = 1.0;
 
@@ -29,8 +32,9 @@ pub struct AppHarness {
     pub screen: Vec2,
     /// The last frame's output, for captures.
     pub last_output: Option<egui::FullOutput>,
-    /// Every texture the frames uploaded, for captures (fonts, icons).
+    /// Every texture the frames uploaded, for captures (fonts, icons). Kept only with `keeps_textures`.
     pub textures: egui::TexturesDelta,
+    pub keeps_textures: bool,
 }
 
 impl AppHarness {
@@ -59,6 +63,7 @@ impl AppHarness {
             screen: SCREEN,
             last_output: None,
             textures: egui::TexturesDelta::default(),
+            keeps_textures: false,
         };
         for _ in 0..6 {
             harness.frame(vec![]);
@@ -88,8 +93,12 @@ impl AppHarness {
         };
         let app = &mut self.app;
         let mut output = self.ctx.run_ui(input, |ui| app.frame_ui(ui));
-        let delta = std::mem::take(&mut output.textures_delta);
-        self.textures.append(delta);
+        let mut delta = std::mem::take(&mut output.textures_delta);
+        if self.keeps_textures {
+            self.textures.append(delta);
+        } else {
+            delta.clear(); // no renderer in tests
+        }
         let mut texts = Vec::new();
         for clipped in &output.shapes {
             collect_texts(&clipped.shape, &mut texts);
@@ -155,9 +164,54 @@ impl AppHarness {
         Rect::from_center_size(Rect::from_min_size(Pos2::ZERO, self.screen).center(), Vec2::new(880.0, 620.0))
     }
 
+    /// Sends `request` to the app's live socket as the agent `from`, running frames until the app answers (the UI
+    /// thread answers in a frame; the socket thread answers hellos and refusals itself).
+    #[cfg(unix)]
+    pub fn ask(
+        &mut self,
+        request: fc_core::remote::Request,
+        from: Option<fc_core::remote::ClientHello>,
+    ) -> fc_core::remote::Response {
+        let client = self.send(request, from);
+        self.wait_for(client)
+    }
+
+    /// Sends `request` from another thread and returns at once; [`AppHarness::wait_for`] gets the answer.
+    #[cfg(unix)]
+    pub fn send(
+        &self,
+        request: fc_core::remote::Request,
+        from: Option<fc_core::remote::ClientHello>,
+    ) -> std::thread::JoinHandle<std::io::Result<fc_core::remote::Response>> {
+        let root = self.app.root.clone();
+        std::thread::spawn(move || fc_core::remote::call_from(&root, &request, from.as_ref(), ANSWER_TIMEOUT))
+    }
+
+    /// Runs frames until `client` has its answer.
+    #[cfg(unix)]
+    pub fn wait_for(
+        &mut self,
+        client: std::thread::JoinHandle<std::io::Result<fc_core::remote::Response>>,
+    ) -> fc_core::remote::Response {
+        let started = std::time::Instant::now();
+        while !client.is_finished() {
+            assert!(started.elapsed() < ANSWER_TIMEOUT, "the app didn't answer");
+            self.frame(vec![]);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        client.join().expect("the client thread").expect("the socket answers")
+    }
+
     /// Whether the board under the window was selected by a click (it must never be).
     pub fn board_was_clicked(&self) -> bool {
         !self.app.sel.items.is_empty()
+    }
+}
+
+impl Drop for AppHarness {
+    fn drop(&mut self) {
+        // The deltas a capture kept have been drawn by then; egui insists they are handled.
+        self.textures.clear();
     }
 }
 

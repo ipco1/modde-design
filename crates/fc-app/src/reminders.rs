@@ -767,4 +767,63 @@ mod tests {
         assert_eq!(app.reminders_ui.notices.len(), 1, "an assignment shows once");
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn with_task_reminders_off_a_due_reminder_is_skipped_for_good() {
+        let ws = workspace_with_tasks(serde_json::json!([{ "text": "Quiet", "reminder": "2026-11-26T09:00" }]));
+        let mut state = state_for(&ws);
+        let at = crate::clock::unix_ms_of_local("2026-11-26T09:00").unwrap();
+        let off = NoticeSwitches { task_reminders: false, ..NoticeSwitches::default() };
+        fire_due(&mut state, at, at - MINUTE_MS, "2026-11-26", off);
+        assert!(state.notices.is_empty());
+        fire_due_on(&mut state, at + MINUTE_MS, at - MINUTE_MS, "2026-11-26");
+        assert!(state.notices.is_empty(), "turning reminders back on doesn't bring back the skipped one");
+    }
+
+    #[test]
+    fn a_comment_an_agent_posts_shows_a_notice_unless_comments_are_off() {
+        let dir = std::env::temp_dir().join(format!("fc-reminders-comment-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut app = FrankApp::new(Some(dir.clone()));
+        let board = app.current;
+        let kind: ItemKind = serde_json::from_value(serde_json::json!({ "Comment": {} })).unwrap();
+        let pos = Some(v2(0.0, 0.0));
+        let create = ItemCreate { board, kind, pos, size: None, name: None, wall: None, index: None };
+        let thread = app.dispatch(Command::ItemCreate(create)).unwrap().items[0];
+        rescan(&mut app, NoticeSwitches::default());
+        let comment = |text: &str| {
+            let add = fc_core::kinds::comment::CommentAdd { board, item: thread, text: text.into() };
+            Command::Comment(fc_core::kinds::CommentCommand::Add(add))
+        };
+        let agent = Author::Agent { client: "kiro".into() };
+        app.dispatch_as(comment("Try **red**"), agent.clone(), TransactionKey::AgentTurn { turn: 1 }).unwrap();
+        rescan(&mut app, NoticeSwitches::default());
+        let notices = &app.reminders_ui.notices;
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices[0].kind, NoticeKind::Commented { by: "kiro".into() });
+        assert_eq!(notices[0].title, "Try red");
+        assert_eq!(notices[0].target, NoticeTarget::Item { board, item: thread });
+
+        app.dispatch(comment("Mine")).unwrap();
+        app.dispatch_as(comment("Again"), agent, TransactionKey::AgentTurn { turn: 1 }).unwrap();
+        let off = NoticeSwitches { comments: false, ..NoticeSwitches::default() };
+        rescan(&mut app, off);
+        assert_eq!(app.reminders_ui.notices.len(), 1, "the user's own comment never shows, and off means off");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_agent_that_finishes_shows_how_much_it_changed_and_where() {
+        let dir = std::env::temp_dir().join(format!("fc-reminders-finished-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut app = FrankApp::new(Some(dir.clone()));
+        let board = app.current;
+        let name = app.ws.board(board).map(|board| board.name.clone()).unwrap_or_default();
+        agent_finished(&mut app, "Kiro", 12, Some(board));
+        let notice = &app.reminders_ui.notices[0];
+        assert_eq!(notice.title, "Kiro finished");
+        assert_eq!(notice.kind, NoticeKind::AgentFinished { detail: format!("12 changes on {name}") });
+        assert_eq!(notice.target, NoticeTarget::Board(board));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

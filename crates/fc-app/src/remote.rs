@@ -27,6 +27,11 @@ mod cursor;
 
 pub use clients::{AgentClient, ClientKey, ClientState, KnownAgent, ago as ago_label};
 pub use cursor::AgentCursor;
+#[cfg(test)]
+pub(crate) use {
+    ask::NOT_ALLOWED,
+    clients::{APP_VERSION, DISCONNECTED},
+};
 
 use crate::app::FrankApp;
 use eframe::egui;
@@ -1030,6 +1035,101 @@ mod tests {
         let lines = client.join().unwrap();
         assert!(!lines[0].ok && lines[0].error.as_deref().unwrap().starts_with("invalid request"));
         assert!(lines[1].ok, "same connection still answers");
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Sends `req` from a client thread as `from`, polling the app with `access` until it answers.
+    fn ask_with(app: &mut FrankApp, ctx: &egui::Context, access: Access, req: Request) -> Response {
+        let root = app.root.clone();
+        let from = fc_core::remote::ClientHello { client: "kiro".into(), session: 9, fc_mcp_version: clients::APP_VERSION.into() };
+        let client = std::thread::spawn(move || fc_core::remote::call_from(&root, &req, Some(&from), Duration::from_secs(5)));
+        let start = Instant::now();
+        while !client.is_finished() {
+            assert!(start.elapsed() < Duration::from_secs(5), "no answer");
+            poll_with(app, ctx, access);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        client.join().unwrap().expect("socket call")
+    }
+
+    fn agent_note(board: fc_core::BoardId) -> Request {
+        let command = Command::ItemCreate(fc_core::command::ItemCreate {
+            board,
+            kind: fc_core::ItemKind::Note { text: "agent".into() },
+            pos: None,
+            size: None,
+            name: None,
+            wall: None,
+            index: None,
+        });
+        Request::Apply { command, agent: Some(fc_core::remote::AgentTurn { client: "kiro".into(), turn: 1 }) }
+    }
+
+    #[test]
+    fn with_let_agents_edit_off_an_agents_change_is_refused_and_its_reads_still_work() {
+        let dir = temp_project("reads-only");
+        let ctx = egui::Context::default();
+        let mut app = FrankApp::new(Some(dir.clone()));
+        app.remote = Some(RemoteServer::start(&dir, ctx.clone()));
+        let reads_only = Access { can_edit: false, ..Access::default() };
+        let items_before = app.doc.items.len();
+        let board = app.current;
+
+        let refused = ask_with(&mut app, &ctx, reads_only, agent_note(board));
+        assert_eq!(refused.error.as_deref(), Some(READS_ONLY));
+        assert_eq!(app.doc.items.len(), items_before, "nothing was created");
+        for change in [Request::UndoOwn { client: "kiro".into() }, Request::Undo, Request::Redo] {
+            assert_eq!(ask_with(&mut app, &ctx, reads_only, change).error.as_deref(), Some(READS_ONLY));
+        }
+        let prefs = ViewCommand::PrefsSet(fc_core::remote::PrefsSet { shows_undo_redo: Some(false), ..Default::default() });
+        assert_eq!(ask_with(&mut app, &ctx, reads_only, Request::View { view: prefs }).error.as_deref(), Some(READS_ONLY));
+
+        assert!(ask_with(&mut app, &ctx, reads_only, Request::Tree).ok, "reads still work");
+        assert!(ask_with(&mut app, &ctx, reads_only, Request::Status).ok);
+        let edits = ask_with(&mut app, &ctx, Access::default(), agent_note(board));
+        assert!(edits.ok, "back on, the same change goes through: {:?}", edits.error);
+        assert_eq!(app.doc.items.len(), items_before + 1);
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_agent_can_never_change_what_agents_may_do() {
+        let dir = temp_project("access-is-the-users");
+        let ctx = egui::Context::default();
+        let mut app = FrankApp::new(Some(dir.clone()));
+        app.remote = Some(RemoteServer::start(&dir, ctx.clone()));
+        for set in [
+            fc_core::remote::PrefsSet { agents_can_edit: Some(true), ..Default::default() },
+            fc_core::remote::PrefsSet { is_agent_server_on: Some(false), ..Default::default() },
+            fc_core::remote::PrefsSet { asks_before_agent_deletes: Some(false), ..Default::default() },
+        ] {
+            let request = Request::View { view: ViewCommand::PrefsSet(set) };
+            let refused = ask_with(&mut app, &ctx, Access::default(), request);
+            assert_eq!(refused.error.as_deref(), Some(ACCESS_IS_THE_USERS));
+        }
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_stopped_server_refuses_every_request_but_hello_without_waiting_for_a_frame() {
+        let dir = temp_project("stopped");
+        let ctx = egui::Context::default();
+        let mut app = FrankApp::new(Some(dir.clone()));
+        app.remote = Some(RemoteServer::start(&dir, ctx.clone()));
+        let stopped = Access { is_server_on: false, ..Access::default() };
+        poll_with(&mut app, &ctx, stopped);
+        // No more frames: the socket thread answers on its own.
+        let root = app.root.clone();
+        let status = fc_core::remote::call(&root, &Request::Status, Duration::from_secs(5)).unwrap();
+        assert_eq!(status.error.as_deref(), Some(SERVER_STOPPED));
+        let hello = fc_core::remote::call(&root, &Request::Hello, Duration::from_secs(5)).unwrap();
+        let reply: fc_core::remote::HelloReply = serde_json::from_value(hello.result).unwrap();
+        assert!(!reply.is_accepting);
+        assert_eq!(reply.app_version, clients::APP_VERSION);
+        assert!(ask_with(&mut app, &ctx, Access::default(), Request::Status).ok, "started again");
         drop(app);
         let _ = std::fs::remove_dir_all(&dir);
     }
