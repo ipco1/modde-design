@@ -77,6 +77,123 @@ Every agent adds an entry after each session: date, what changed and where, veri
   `fc-mcp`. **Not verified:** the app by a person (no app runs on this machine for now); MOA2 not re-run (a full-size
   export).
 
+## 2026-11-30 · Pencil file fully in English
+- Owner: "is everything in English?" Scan of the whole file found Spanish left outside the visible text: the page
+  name ("Página 1" → "Page 1"), 89 layer names (Button "con icono", Título 1–3, Rectángulo, Sin ordenar…) and the
+  635 component descriptions (`context`, shown in the component panel; 631 distinct). All translated; codes,
+  ids and product names kept. A rescan finds no Spanish. What stays on purpose: people and place names in sample
+  content (María, Bogotá, Plaza de San Miguel) and the `Del` key.
+
+## 2026-11-30 · Rejected 07c deleted
+- Owner: delete the frame that is not used. Removed `07c-old · Rejected look` (`i3UXht`) and its "Archive" row
+  label from the Pencil page. Its 68 components had no instances outside it (checked before deleting). Git
+  history keeps the old version. AGENTS and `menus-and-bars.md` updated.
+
+## 2026-11-30 · Whole-kit check: sizes, layout, order, missing pieces
+- Checked by script over the whole Pencil page: no overlapping root frames; every overlay inside its screen or
+  canvas in all 117 screens; the remaining clipping warnings are overlays that sit outside their component on
+  purpose (tooltips, flyouts, handles) or board content cut by the viewport.
+- Fixed:
+  - `States/E-02 Loading the board` (light, dark): the last skeleton column ran 148 px past the canvas; four
+    columns now fit with 24 px margins, and 26 skeleton bars no longer stick out of their cards.
+  - Values off the 4 px grid in the new frames: cursor tags 22 → 24, the "This device" tag 18 → 20, text style
+    rows Heading 2 30 → 32 and Heading 1 34 → 36. Selections follow their content, mini theme previews are drawings.
+  - 363 layer names still in Spanish (sections, screens such as `Draft/D-11 Compartir`, menus such as
+    `ContextMenu/Draft/Lienzo`, `Estados/E-0x`) renamed to English. Visible text was already English.
+  - Frames 12, 13, 14 renamed `50 · Settings`, `51 · Account`, `52 · Collaboration`, so numbers run in page order
+    after the Motion screens (40, 41); docs and TODO updated.
+- Added what was missing:
+  - The account button (`Account/AvatarButton`) in every `TopBar` variant, after Share, so every editor screen
+    shows the account menu's entry point (Home already had one).
+  - `Draft/S-01 Settings over the board` (light, dark) in `50 · Settings` § 5: the window as it opens in the app.
+- Verified: Pencil screenshots and scripts; exports for Settings refreshed. Not verified: no app code changed.
+
+## 2026-11-30 · Check of frames 12-14; TODO for the app work
+- Checked by script: no overlay outside its stage in `12 · Settings`, `13 · Account`, `14 · Collaboration`; no
+  label cut. The remaining `fill_container` warning on `Settings/Row` › Description is a false alarm (its parent
+  is vertical). Widened the spotlight notice so its text fits on one line.
+- `docs/TODO.md`: added the app work for the icon pass, Settings, Account and Collaboration.
+
+## 2026-11-30 · Collaboration (part 3 of settings, account, collaboration)
+- Pencil, new frame `14 · Collaboration` (`CrUcg`) after `13 · Account`: 7 components with their states (person
+  row, invite chip, link access, presence avatar, notification, activity, comment item); Share signed in, typing
+  invites with an error and suggestions, role menu, link menu, signed-out local share, invite toast; presence
+  (avatars, hover card, follow, spotlight, cursors and cursor chat with the agent); comments panel with pins, new
+  comment with mentions, notifications, activity with versions; no access, view only, offline; Settings › Team;
+  dark copies.
+- Doc: `docs/design/settings-account-collab.md` part 3. Exports: `docs/design/interfaz/pantallas/collaboration/`.
+- Verified: Pencil screenshots of every screen and component. Not verified: no app code changed.
+
+## 2026-11-30 · Account (part 2 of settings, account, collaboration)
+- Pencil, new frame `13 · Account` (`tNvZS`) next to `12 · Settings`: 9 components with their states (avatar
+  button, field, provider button, code input, session, linked method, token, plan card, invoice), 8 sign-in
+  screens, the account menu signed in (Switch account open) and signed out, the Settings Account group (Profile,
+  Security, Plan and billing, signed-out panel, Cloud plan with invoices), 4 dialogs (two-factor setup, new token,
+  change email, delete account) and dark copies.
+- The Settings window in `12 · Settings` now has the Account group at the top of its list (24 windows updated).
+- Doc: `docs/design/settings-account-collab.md` part 2. Exports: `docs/design/interfaz/pantallas/account/`.
+- Verified: Pencil screenshots of every screen and component. Not verified: no app code changed.
+
+## 2026-11-30 · Settings window and Preferences menu (part 1 of settings, account, collaboration)
+- Pencil, new frame `12 · Settings` (`x4w1M`) in its own page row: 10 components with their states (nav item,
+  row, section header, theme card, shortcut row, status pill, agent client, storage meter, confirm), the Settings
+  window in all 10 sections (General, Appearance, Canvas, Media, Keyboard shortcuts, Notifications, Language and
+  region, Agent and MCP, Storage, About), 9 states (shortcut recording, conflict, search, no match, agent server
+  stopped, two confirmations, disk full with a toast, app menu with Preferences › Theme ›) and 6 sections in dark.
+- Reference: Figma's account settings and Preferences menu (Figma Learn and the Figma forum; the Figma app was no
+  longer open), plus today's `prefs.rs` and `prefs_window.rs`.
+- New doc `docs/design/settings-account-collab.md` (every row and its source; judgment calls marked).
+- Exports: `docs/design/interfaz/pantallas/settings/` (4 PNG).
+- Verified: Pencil screenshots of every window and component. Not verified: no app code changed.
+
+## 2026-11-30 · Icons: T for text, repeated glyphs removed, section Q
+- Owner: the pen repeats in Draft and "add text / heading" is an H; it must be the classic T.
+- `02 · Icons` (component ids unchanged, so every instance in the kit follows):
+  - `icon/draft/heading` is now a drawn T (was an H); the Draft toolbar shows T.
+  - `icon/draft/design-space` is a card holding a frame with handles (was a card with the Design pen nib);
+    `icon/mode/design` is `bounding-box` (was `pen-nib`, the same as the Pen tool); `icon/draft/sketch` is
+    `notepad` (was `pencil-simple`, the same as Design's pencil). The pen nib is left only on the Pen tool.
+  - Other glyphs that meant two different things: text/small `arrows-in`, text/hashtag `tag-simple` (frame keeps
+    `#`), motion/stagger `equalizer` (timeline keeps its bars), effect/noise `confetti` (snap keeps the dots),
+    timeline/track-matte `intersect` (send to back keeps its glyph), lib/publish `cloud-arrow-up` (send to Draft
+    keeps the plane), home/status `circle-wavy-check`, var/mode `circle-half-tilt`, bar/mask `circle-half` (same
+    as layer/mask), bar/replace `arrow-square-in`, lib/update `arrow-circle-up`, arrange/focus-selection `scan`,
+    arrange/synced-copy `link-simple-horizontal`, arrange/move-to-board `sign-in`, bar/frame-selection `hash`
+    (same as frame), effect/glass `sparkle`, motion/add-opacity and add-rotation match prop/opacity and
+    prop/rotate, arrange/layout-row `dots-three-outline`, view/grid `hash-straight`, draft/agent-undo
+    `arrow-u-up-left`, collab/code-embed `brackets-angle`, view/zoom-fit `arrows-out` (fullscreen keeps the corners).
+  - New section Q (light and dark): 49 icons for settings, account and collaboration, only glyphs the kit did not
+    use yet.
+- Draft toolbar "More items": cells widened to 76 px so Typography and Image stack fit on one line.
+- Page rows re-laid out after the icon sheet grew.
+- Verified: Pencil screenshots of every changed glyph, section Q and the Draft toolbar. Not verified: the app
+  (`icons.rs` still maps the old glyphs; to do with the app work).
+
+## 2026-11-30 · Pencil page organized in rows
+- Owner: the frames are all out of order; organize them before the settings, account and collaboration work.
+- `kiroween thing.pen`, page "Página 1": the 22 root frames now sit in 7 labelled rows (text nodes "Row label"),
+  400 px apart, left to right in number order: kit (00, 01, 02, 02a) · components (03, 04, 05, 06) · components
+  (07, 07b, 07c) · screens Home + Draft (08-11) · screens Design + extra states (20, 21, 30, 31) · screens Motion
+  (40, 41) · archive (`07c-old`). No frame content changed; no overlaps.
+- AGENTS: feedback logged (settings, account, collaboration, repeated icons, T for text, work in parts) and the
+  row layout described.
+- Verified: page screenshot. Not changed yet: icons and the new screens (next parts, waiting for approval).
+
+## 2026-11-30 · Check of the new 07c (layout, sizes, fit)
+- Checked by script over all of `eGS4e`: every overlay (menu, submenu, bar, popover, selection with its handles)
+  inside its stage or screen canvas; 605 menu labels and shortcuts against their row width (none cut); 37 bar
+  instances all 40 px; every bar button 24 px; no icon lost on a variant switch.
+- Fixed: the Image submenu cut 4 px at the bottom of its stage; the Dash popover drew a connector icon and a
+  white block instead of solid, dashed and dotted lines; dark swatches (charcoal, black) vanished on the dark
+  surface (edge raised to 30 % white, 54 swatches); text selections now hug the text; the locked note shows a
+  plain box and its Unlock bar 8 px above it; the board icon popover sits over its button; menus with a check
+  column align every label to it (Design canvas, Motion layer); X-08 selection now marks the real heading, the
+  bar stays inside the canvas and its size field shows 20; X-09 bar keeps the 12 px gap below the title.
+- Left as is (not from this work): clipping warnings inside old components (image stack layers, the
+  `todo-space` connector label, Motion ruler ticks) are by design; the `fill_container` warning on the Motion
+  output rows (`EYaUe` and others) is a false alarm, the parent is vertical and the panel renders right.
+- Re-exported the 18 screens and 8 sections. Verified with Pencil screenshots of every scene.
+
 ## 2026-12-01 · Motion in the app, export and Send to Draft: MOA2 passes, MOP1 ready (branch `feat/motion-app`)
 - **Data safety.** `FILE_VERSION` 6 (`model.rs`, `migrate.rs`): a build now refuses a `workspace.json` newer than
   its own version ("saved by a newer Frankencanvas … nothing was changed") instead of opening it and dropping the

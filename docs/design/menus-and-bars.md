@@ -7,7 +7,7 @@ state (`kiroween thing.pen`, frame `07c · Context menus and floating bars`, id 
 Owner feedback on the first version (2026-11-30): "it's wrong, it must look like Figma", with every button, state
 and screen. The look below was measured from the FigJam desktop app (board "Pruebas"): screenshots of the sticky
 note, text, shape and connector bars, every popover they open, and the canvas and object menus. The rejected first
-version is parked in the Pencil file as `07c-old` (`i3UXht`) until the owner confirms it can go.
+version was deleted from the Pencil file on the owner's word (2026-11-30); git history keeps it.
 
 ## Look (measured from Figma and FigJam)
 
