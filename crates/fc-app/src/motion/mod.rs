@@ -27,6 +27,7 @@ pub mod path;
 pub mod properties;
 pub mod render;
 pub mod timeline;
+pub mod transition;
 pub mod viewer;
 #[cfg(test)]
 mod tests;
@@ -36,6 +37,8 @@ mod component_tests;
 mod path_tests;
 #[cfg(test)]
 mod nest_tests;
+#[cfg(test)]
+mod transition_tests;
 
 use crate::app::FrankApp;
 use crate::{theme, topbar, widgets};
@@ -119,6 +122,8 @@ pub struct MotionState {
     pub custom_easing: Option<edit::CustomEasing>,
     /// The output section's compatibility notes (MO22.4.1).
     pub output_notes: properties::NotesCache,
+    /// The *Variant transition* section's steps (MO16.2).
+    pub transition: transition::TransitionDraft,
 }
 
 /// Whether Motion is on: the open board is the design space Motion was opened on.

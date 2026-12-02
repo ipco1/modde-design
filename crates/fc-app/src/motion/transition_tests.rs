@@ -1,0 +1,45 @@
+//! Headless test of the *Variant transition* section (MOA9's app side): on a variant main's composition the
+//! section shows, its steps make the same `variant_transition` agents send, and the keys land on the variants.
+
+use super::component_tests::{has_text, painted_texts};
+use super::tests::Harness;
+use super::transition::{DraftStep, TransitionDraft};
+use fc_core::motion::easing::EasingPreset;
+use fc_core::motion::evaluate::frame_at;
+use serde_json::json;
+
+fn button(state: &str, fill: &str, padding: serde_json::Value) -> serde_json::Value {
+    json!({ "type": "component", "key": state, "variant": { "state": state }, "layout": "horizontal",
+        "padding": padding, "fill": fill, "children": [{ "type": "text", "key": "label", "text": "Save" }] })
+}
+
+#[test]
+fn the_section_writes_keys_that_land_on_each_variant() {
+    let children = json!([{ "type": "component_set", "key": "set", "name": "Button", "children": [
+        button("default", "#0C0A09", json!([8, 12])), button("hover", "#3F3B37", json!([8, 12])),
+        button("pressed", "#262626", json!([10, 12, 6, 12]))] }]);
+    let mut harness = Harness::with_children("transition", children);
+    let (start, hover, pressed) = (harness.id("default"), harness.id("hover"), harness.id("pressed"));
+    harness.app.motion_ui.transition = TransitionDraft {
+        main: Some(start),
+        steps: vec![
+            DraftStep { target: hover, duration_ms: 150.0, easing: EasingPreset::EaseOut },
+            DraftStep { target: pressed, duration_ms: 100.0, easing: EasingPreset::EaseOut },
+        ],
+        notes: Vec::new(),
+    };
+    assert!(super::transition::write_keys(&mut harness.app, start));
+    let doc = &harness.app.doc;
+    let composition = doc.timeline.composition(start).expect("the main got a composition");
+    assert_eq!(composition.duration_ms, 250.0);
+    let fill_at = |time_ms: f32| frame_at(doc, start, time_ms).unwrap().item(start).unwrap().style.fill;
+    assert_eq!(fill_at(150.0), doc.item(hover).unwrap().style.fill, "the hover at 150 ms");
+    assert_eq!(fill_at(250.0), doc.item(pressed).unwrap().style.fill, "pressed at 250 ms");
+    let label = doc.items.iter().find(|item| item.frame == Some(start)).map(|item| item.id).unwrap();
+    let label_y = |time_ms: f32| frame_at(doc, start, time_ms).unwrap().item(label).unwrap().transform.pos.y;
+    assert_eq!(label_y(250.0) - label_y(0.0), 2.0, "the label sits 2 px lower when pressed");
+
+    super::open_composition(&mut harness.app, start);
+    let texts = painted_texts(&mut harness);
+    assert!(has_text(&texts, "Variant transition") && has_text(&texts, "Write keys"), "the section shows");
+}

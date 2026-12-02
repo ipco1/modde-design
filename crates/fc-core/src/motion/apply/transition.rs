@@ -92,12 +92,18 @@ impl Run<'_> {
             if !transition.from.is_empty() {
                 return Err("`from` picks variants of `component`; name the component set too".into());
             }
-            let index = self.composition(&transition.composition).map_err(|_| {
-                "name the component set and its variant (`component`: \"Button\", `from`: {\"state\": \"default\"}), \
-                 or a main's `composition`"
-                    .to_owned()
-            })?;
-            let frame = self.compositions[index].frame;
+            let frame = match &transition.composition {
+                // A main without a composition gets one, like with `component`.
+                Some(reference) => super::target::frame(&self.doc, reference)?,
+                None => {
+                    let index = self.composition(&None).map_err(|_| {
+                        "name the component set and its variant (`component`: \"Button\", `from`: {\"state\": \
+                         \"default\"}), or a main's `composition`"
+                            .to_owned()
+                    })?;
+                    self.compositions[index].frame
+                }
+            };
             if set_of(&self.doc, tree, frame).is_none() {
                 return Err(format!("frame {frame} is not a variant of a component set; only variants transition"));
             }

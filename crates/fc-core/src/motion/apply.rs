@@ -488,8 +488,8 @@ pub struct VariantTransition {
     /// its own transition. Default: every variant.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub from: BTreeMap<String, String>,
-    /// Instead of `component`: the main component whose composition it goes in (its frame). Default: the composition
-    /// the previous operation used.
+    /// Instead of `component`: the variant main it starts from (its frame; it gets a composition if it has none).
+    /// Default: the composition the previous operation used.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub composition: Option<NodeRef>,
     /// The name of a composition made for a main without one. Default: the variant values it goes through
