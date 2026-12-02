@@ -228,7 +228,12 @@ pub(crate) fn apply(app: &mut FrankApp, action: Action) {
 
 /// What the list asks `task_list` for: the filters, and for the calendar the days it shows.
 fn list_args(state: &MyTasksState, today: &str) -> TaskListArgs {
-    let mut args = TaskListArgs { everyone: state.is_everyone, include_done: state.shows_done, ..Default::default() };
+    let mut args = TaskListArgs {
+        everyone: state.is_everyone,
+        include_done: state.shows_done,
+        week_start: Some(crate::clock::week_start()),
+        ..Default::default()
+    };
     let day = state.calendar_day.as_deref().unwrap_or(today);
     let range = match state.view {
         TasksView::List => None,

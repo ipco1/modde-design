@@ -7,6 +7,7 @@ use crate::kinds::todo::TodoTaskUpdate;
 use crate::kinds::{KanbanCommand, TodoCommand, TodoList};
 use crate::math::V2;
 use crate::model::ItemKind;
+use crate::remote::WeekStart;
 use crate::workspace::Workspace;
 use serde_json::json;
 
@@ -97,15 +98,41 @@ fn assign_me(task: TaskRef) -> TaskUpdate {
 #[test]
 fn date_groups_count_from_today_and_weeks_end_on_sunday() {
     assert_eq!(weekday(TODAY), Some(2));
-    assert_eq!(date_group(Some("2026-11-24"), false, TODAY), DateGroup::Overdue);
-    assert_eq!(date_group(Some("2026-11-24"), true, TODAY), DateGroup::Earlier);
-    assert_eq!(date_group(Some(TODAY), false, TODAY), DateGroup::Today);
-    assert_eq!(date_group(Some("2026-11-29"), false, TODAY), DateGroup::ThisWeek);
-    assert_eq!(date_group(Some("2026-11-30"), false, TODAY), DateGroup::Later);
-    assert_eq!(date_group(None, false, TODAY), DateGroup::NoDate);
-    assert_eq!(date_group(Some("soon"), false, TODAY), DateGroup::NoDate);
+    assert_eq!(date_group(Some("2026-11-24"), false, TODAY, WeekStart::Monday), DateGroup::Overdue);
+    assert_eq!(date_group(Some("2026-11-24"), true, TODAY, WeekStart::Monday), DateGroup::Earlier);
+    assert_eq!(date_group(Some(TODAY), false, TODAY, WeekStart::Monday), DateGroup::Today);
+    assert_eq!(date_group(Some("2026-11-29"), false, TODAY, WeekStart::Monday), DateGroup::ThisWeek);
+    assert_eq!(date_group(Some("2026-11-30"), false, TODAY, WeekStart::Monday), DateGroup::Later);
+    assert_eq!(date_group(None, false, TODAY, WeekStart::Monday), DateGroup::NoDate);
+    assert_eq!(date_group(Some("soon"), false, TODAY, WeekStart::Monday), DateGroup::NoDate);
     // On a Sunday the week has no days left.
-    assert_eq!(date_group(Some("2026-11-30"), false, "2026-11-29"), DateGroup::Later);
+    assert_eq!(date_group(Some("2026-11-30"), false, "2026-11-29", WeekStart::Monday), DateGroup::Later);
+}
+
+#[test]
+fn this_week_ends_the_day_before_the_users_first_day_of_the_week() {
+    // TODAY is Wednesday 2026-11-25.
+    let saturday = "2026-11-28";
+    let sunday = "2026-11-29";
+    assert_eq!(date_group(Some(saturday), false, TODAY, WeekStart::Sunday), DateGroup::ThisWeek);
+    assert_eq!(date_group(Some(sunday), false, TODAY, WeekStart::Sunday), DateGroup::Later, "Sunday starts the next");
+    assert_eq!(date_group(Some("2026-11-27"), false, TODAY, WeekStart::Saturday), DateGroup::ThisWeek);
+    assert_eq!(date_group(Some(saturday), false, TODAY, WeekStart::Saturday), DateGroup::Later);
+    // On the first day of the week, the whole week is ahead.
+    assert_eq!(date_group(Some("2026-12-05"), false, sunday, WeekStart::Sunday), DateGroup::ThisWeek);
+}
+
+#[test]
+fn task_list_groups_by_the_week_start_its_caller_passes() {
+    let mut fixture = Fixture::new();
+    let script = TaskRef::Ticket(fixture.ticket(0));
+    fixture.update(TaskUpdate { due_date: Some(Some("2026-11-29".into())), ..assign_me(script) }).unwrap();
+    let group = |week_start| {
+        let args = TaskListArgs { week_start, ..Default::default() };
+        task_list(&fixture.ws, None, &args, TODAY).unwrap().tasks[0].group
+    };
+    assert_eq!(group(None), DateGroup::ThisWeek, "Monday weeks end on that Sunday");
+    assert_eq!(group(Some(WeekStart::Sunday)), DateGroup::Later, "a Sunday week starts on it");
 }
 
 #[test]
