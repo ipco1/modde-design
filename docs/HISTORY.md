@@ -2,6 +2,43 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-01 · Settings track A: window, General, Appearance, About, Account, app menu (Windows)
+- **Pull:** `origin/main`'s history was rewritten (AGPL), so local `main` was reset onto it (old tip kept in
+  `backup/main-before-rewrite`); the uncommitted `fresh_path.rs` (registry `PATH` at startup) was kept.
+- **Window** (`settings/mod.rs`, `rows.rs`): the pen's 48 px header with Close, the section list on `bg/panel`
+  with the pen's icons (new `Icon`s: `UserCircle`, `Gear`, `DotsNine`, `VideoCamera`, `BellRinging`, `Translate`,
+  `Robot`, `HardDrives`, `FolderOpen`), the Account item reads "Sign in", no page title (the pen has none), 11 px
+  row descriptions. Fixed: the page laid its rows out side by side (the content inherited the body's horizontal
+  layout).
+- **General** (`general.rs`): Open on start (The last board / Home, `resume.rs`), Restore zoom and position
+  (`resume.rs` skips saved cameras when off), Projects folder (Show in folder, Change… saves it; `main.rs` opens it
+  from the next start, a command-line folder still wins), Autosave pill, Check for updates automatically, Version
+  with Check now / Download (`updates.rs`: one GET of GitHub's latest release on a worker; 404 = latest).
+- **Appearance** (`appearance.rs`): theme cards Light / Dark / System (System follows egui's `system_theme` every
+  frame), interface scale 90–125 % (egui zoom factor), reduce motion (follow the system / on / off), undo and redo
+  buttons.
+- **About** (`about.rs`): Modde Design, version · AGPL-3.0, Updates, What's new, Help and documentation, Report a
+  problem (shows the project folder with `crash.log` and opens a prefilled GitHub issue), Licences.
+- **Account** (`account.rs`): signed-out state; both buttons disabled with the reason (no server yet).
+- **App menu** (`topbar.rs` `logo_menu`, pen `Zn6xX`): New ›, Open recent › (Home + 8 recent boards), Undo, Redo,
+  View ›, Preferences › (canvas rows hook, undo/redo buttons, reduce motion, Theme › Light/Dark/System, Keyboard
+  shortcuts…, Settings…), Help ›, Settings… Ctrl+,, Quit. The "Keyboard shortcuts · Soon" row is gone.
+- **Preferences** (`prefs.rs`, `fc-core/src/remote.rs` `PrefsSet`, track A heading): `opens_on_start`,
+  `restores_board_view`, `projects_folder`, `checks_for_updates`, `theme_follows_system`, `interface_scale`,
+  `reduce_motion`; context effects in `prefs::apply_to_context` (once per frame). `prefs.json` now also saves on
+  Windows (`USERPROFILE` when there is no `HOME`). `remote.rs`: the two Windows-only dead-code warnings expected.
+- **Invented (ponytail):** "System" reduce motion reads only `FRANKENCANVAS_REDUCED_MOTION`; interface scale also
+  scales the board on screen (the pen says the board keeps its own zoom: its % does); no Ctrl+Q; the update check
+  repository URL; View › rows.
+- **Verified:** `cargo build`/`clippy --workspace --all-targets` (no warnings), `cargo test --workspace
+  --no-fail-fast` under `scripts/cargo-limited.ps1` (4 CPUs, 7 GB): fc-core 917/0, fc-app 597 passed with 2 failed,
+  fc-mcp 3 failed; all five failures are Windows path/`HOME`/ffmpeg tests in files this session didn't touch
+  (`import::tests::parses_paths_and_uris`, `topbar::share::…absolute_project_folder`, fc-mcp `tilde_expansion`,
+  `cli_args`, `composition_export_…`). 16 Settings tests pass (`settings/shell_tests.rs`, `updates.rs`, `about.rs`).
+  **Not verified:** nobody looked at the finished window; the first screenshot showed the layout bug (fixed and
+  tested headless, not seen again). Live `prefs_set` doesn't exist on Windows (live mode is a Unix socket).
+- **Next:** tracks B (keyboard shortcuts), C (Canvas, Media, Storage), D (Agent and MCP, Notifications, Region).
+
 ## 2026-12-01 · HANDOFF: Motion MOA8–MOA13 merged into `main` (switching to Windows)
 - **State:** `main` now holds MOA8 (several compositions per frame, precompose), MOA9 (variant transitions),
   MOA10 (orient along path, even speed), MOA11 (track mattes, Parent & Link), MOA12 (timing and easing variables)

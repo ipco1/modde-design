@@ -554,6 +554,8 @@ fn sheet(ctx: &egui::Context, id: &str, rect: egui::Rect, add: impl FnOnce(&mut 
 impl eframe::App for FrankApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        crate::prefs::apply_to_context(&ctx);
+        crate::settings::poll(self, &ctx);
         // Canvas colour behind the floating islands (no dark strips in the panel margins).
         ui.painter().rect_filled(ui.max_rect(), 0.0, theme::bg_canvas());
         image_viewer::take_keys(self, &ctx);

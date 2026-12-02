@@ -16,6 +16,7 @@ mod color_picker;
 mod dashboard;
 mod demo;
 mod design;
+mod fresh_path;
 mod icons;
 mod image_viewer;
 mod import;
@@ -54,15 +55,22 @@ mod widgets;
 use eframe::egui;
 
 fn main() -> eframe::Result {
+    // First, while the app has one thread: see programs (FFmpeg, Poppler) installed after this shell opened.
+    fresh_path::refresh();
     // Optional arguments: project folder (default: $FRANKENCANVAS_HOME or ~/Documents/Frankencanvas), and a board
     // link (`fc://board/<id>/<slug>` or `--board <id>`) to open.
     let args: Vec<String> = std::env::args().skip(1).collect();
     let board = boards::board_from_args(&args);
-    let path = boards::args_without_link(&args).into_iter().next().map(std::path::PathBuf::from);
+    let from_args = boards::args_without_link(&args).into_iter().next().map(std::path::PathBuf::from);
+    // A folder on the command line wins over the one picked in Settings › General.
+    let path = from_args.or_else(prefs::saved_projects_folder);
     crash::install(&crash::project_root(path.as_ref()));
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Frankencanvas")
+            // Opens maximized, filling the screen with its title bar kept, like Adobe's apps (owner). The size below
+            // is what the window takes when the user restores it.
+            .with_maximized(true)
             .with_inner_size([1440.0, 900.0])
             .with_min_inner_size([960.0, 600.0]),
         event_loop_builder: x11_for_drag_and_drop(),

@@ -46,15 +46,19 @@ pub struct ResumeState {
     writer: Option<Sender<String>>,
 }
 
-/// Loads the view state and opens the board the user left open, with its camera. Called once from `FrankApp::new`.
+/// Loads the view state and opens the board the user left open, with its camera, as Settings › General asks:
+/// Home instead when "Open on start" says so, and no saved camera when "Restore zoom and position" is off. Called
+/// once from `FrankApp::new`.
 pub fn start(app: &mut FrankApp) {
     let mut state = ViewState::load(&app.root);
     state.prune(&app.ws);
+    let prefs = crate::prefs::get();
     let person = state.person(PersonId::LOCAL).cloned().unwrap_or_default();
     if let Some(project) = person.last_project.filter(|project| app.ws.projects.contains(project)) {
         app.open_board(person.resume_board(&app.ws, project));
     }
-    if let Some(camera) = person.camera(app.current).filter(is_valid) {
+    let camera = person.camera(app.current).filter(|camera| prefs.restores_board_view && is_valid(camera));
+    if let Some(camera) = camera {
         app.canvas.startup_frames = 0;
         app.canvas.fit_requested = false;
         apply_camera(&mut app.canvas, camera);
@@ -65,6 +69,11 @@ pub fn start(app: &mut FrankApp) {
     resume.last_written = state.to_json();
     resume.state = state;
     resume.last_board = Some(app.current);
+    // Without a restored view the other boards open fitted too, as if never seen.
+    resume.has_seeded_cameras = !prefs.restores_board_view;
+    if prefs.opens_on_start == crate::prefs::StartPlace::Home {
+        crate::dashboard::open(app);
+    }
 }
 
 /// Follows board changes and camera moves and saves them. Called once per frame, after the canvas.

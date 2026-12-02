@@ -13,13 +13,19 @@
 //! - `FRANKENCANVAS_REDUCED_MOTION=1` turns decorative motion off (egui has no OS "reduce motion" query).
 //!
 //! MCP parity: the theme is `view_set`'s `theme` field (live), which calls [`set_theme`] like the theme button; the
-//! rest is `prefs_set` (live), which calls [`apply_set`] like the Preferences window (`prefs_window.rs`).
+//! rest is `prefs_set` (live), which calls [`apply_set`] like the Settings window (`settings/`).
+//!
+//! Preferences that change the egui context (the interface scale, reduced motion, a theme that follows the
+//! computer) take effect in [`apply_to_context`], which the shell calls once per frame: `apply_set` has no context,
+//! and an agent's `prefs_set` arrives the same way.
 
 use crate::theme::{self, ThemeMode};
 use eframe::egui;
+pub use fc_core::remote::{ReduceMotion, StartPlace};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Mutex, OnceLock};
 
@@ -30,6 +36,9 @@ pub const REDUCED_MOTION_ENV: &str = "FRANKENCANVAS_REDUCED_MOTION";
 const FILE_NAME: &str = "prefs.json";
 /// Families the font picker remembers as recently used.
 pub const MAX_RECENT_FONTS: usize = 8;
+/// The interface scales Settings › Appearance offers are 90, 100, 110 and 125 %; an agent may pick any in between.
+pub const MIN_INTERFACE_SCALE: f32 = 0.9;
+pub const MAX_INTERFACE_SCALE: f32 = 1.25;
 
 /// What `prefs.json` holds. Unknown keys are ignored and missing ones take their default, so older and newer
 /// versions of the app can share the file.
@@ -57,6 +66,28 @@ pub struct Prefs {
     pub recent_fonts: Vec<String>,
     // Each Settings track adds its fields under its own heading, so parallel work merges cleanly.
     // -- General, Appearance, About --
+    /// What the app shows when it opens: the board open last, or Home.
+    #[serde(default)]
+    pub opens_on_start: StartPlace,
+    /// Each board opens with the zoom and position it had last time.
+    #[serde(default = "is_on")]
+    pub restores_board_view: bool,
+    /// The folder that holds every project, used from the next start. `None`: the default
+    /// (`$FRANKENCANVAS_HOME` or `~/Documents/Frankencanvas`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projects_folder: Option<String>,
+    /// Look for a newer version on GitHub when the app opens.
+    #[serde(default = "is_on")]
+    pub checks_for_updates: bool,
+    /// The theme follows the computer's light or dark setting; `theme` then holds the one shown last.
+    #[serde(default)]
+    pub theme_follows_system: bool,
+    /// Size of panels, menus and text (egui's zoom factor), [`MIN_INTERFACE_SCALE`]–[`MAX_INTERFACE_SCALE`].
+    #[serde(default = "default_interface_scale")]
+    pub interface_scale: f32,
+    /// Whether the interface animates.
+    #[serde(default)]
+    pub reduce_motion: ReduceMotion,
 
     // -- Keyboard shortcuts --
 
@@ -77,6 +108,13 @@ impl Default for Prefs {
             recent_fonts: Vec::new(),
             // Each Settings track adds its fields under its own heading, so parallel work merges cleanly.
             // -- General, Appearance, About --
+            opens_on_start: StartPlace::default(),
+            restores_board_view: true,
+            projects_folder: None,
+            checks_for_updates: true,
+            theme_follows_system: false,
+            interface_scale: default_interface_scale(),
+            reduce_motion: ReduceMotion::default(),
 
             // -- Keyboard shortcuts --
 
@@ -90,6 +128,26 @@ impl Default for Prefs {
 fn is_on() -> bool {
     true
 }
+
+fn default_interface_scale() -> f32 {
+    1.0
+}
+
+/// A projects folder Settings may switch to: an absolute path to a folder that exists.
+fn check_projects_folder(folder: &Path) -> Result<(), String> {
+    if !folder.is_absolute() {
+        return Err(format!("projects_folder must be an absolute path, not {}", folder.display()));
+    }
+    if !folder.is_dir() {
+        return Err(format!("projects_folder {} is not a folder", folder.display()));
+    }
+    Ok(())
+}
+
+/// Set when a preference changed, so the next [`apply_to_context`] applies the scale and reduced motion.
+static CONTEXT_IS_STALE: AtomicBool = AtomicBool::new(true);
+/// A copy of `theme_follows_system`, read every frame without taking the preferences' lock.
+static FOLLOWS_SYSTEM_THEME: AtomicBool = AtomicBool::new(false);
 
 /// The preferences in use this run (the theme also lives in `theme`, which paints with it).
 fn current() -> &'static Mutex<Prefs> {
@@ -108,8 +166,10 @@ pub fn update(change: impl FnOnce(&mut Prefs)) {
         let Ok(mut prefs) = current().lock() else { return };
         change(&mut prefs);
         prefs.theme = theme::mode();
+        FOLLOWS_SYSTEM_THEME.store(prefs.theme_follows_system, Ordering::Relaxed);
         prefs.clone()
     };
+    CONTEXT_IS_STALE.store(true, Ordering::Relaxed);
     save_in_background(saved);
 }
 
@@ -176,7 +236,7 @@ pub fn apply_set(set: &fc_core::remote::PrefsSet) -> Result<Prefs, String> {
 }
 
 /// Refuses values out of range, with a message for the user or the agent.
-fn check(set: &fc_core::remote::PrefsSet) -> Result<(), String> {
+pub(crate) fn check(set: &fc_core::remote::PrefsSet) -> Result<(), String> {
     if let Some(Some(zoom)) = set.new_board_start_zoom
         && !(MIN_START_ZOOM..=MAX_START_ZOOM).contains(&zoom)
     {
@@ -184,6 +244,14 @@ fn check(set: &fc_core::remote::PrefsSet) -> Result<(), String> {
     }
     // Each Settings track adds its checks under its own heading, so parallel work merges cleanly.
     // -- General, Appearance, About --
+    if let Some(scale) = set.interface_scale
+        && !(MIN_INTERFACE_SCALE..=MAX_INTERFACE_SCALE).contains(&scale)
+    {
+        return Err(format!("interface_scale must be {MIN_INTERFACE_SCALE}–{MAX_INTERFACE_SCALE}"));
+    }
+    if let Some(Some(folder)) = &set.projects_folder {
+        check_projects_folder(Path::new(folder))?;
+    }
 
     // -- Keyboard shortcuts --
 
@@ -207,6 +275,15 @@ pub(crate) fn patch(prefs: &mut Prefs, set: &fc_core::remote::PrefsSet) {
     }
     // Each Settings track adds its fields under its own heading, so parallel work merges cleanly.
     // -- General, Appearance, About --
+    fc_core::patch::set(&mut prefs.opens_on_start, &set.opens_on_start);
+    fc_core::patch::set(&mut prefs.restores_board_view, &set.restores_board_view);
+    fc_core::patch::set(&mut prefs.checks_for_updates, &set.checks_for_updates);
+    fc_core::patch::set(&mut prefs.theme_follows_system, &set.theme_follows_system);
+    fc_core::patch::set(&mut prefs.interface_scale, &set.interface_scale);
+    fc_core::patch::set(&mut prefs.reduce_motion, &set.reduce_motion);
+    if let Some(folder) = &set.projects_folder {
+        prefs.projects_folder = folder.clone();
+    }
 
     // -- Keyboard shortcuts --
 
@@ -224,13 +301,58 @@ pub fn apply_at_startup(ctx: &egui::Context) {
     let saved = prefs_path().map(|path| load(&path)).unwrap_or_default();
     let forced = std::env::var(THEME_ENV).ok();
     theme::set_mode(ctx, startup_theme(forced.as_deref(), &saved));
+    FOLLOWS_SYSTEM_THEME.store(saved.theme_follows_system && forced.is_none(), Ordering::Relaxed);
     if let Ok(mut prefs) = current().lock() {
         *prefs = saved;
     }
-    let reduced = std::env::var(REDUCED_MOTION_ENV).ok();
-    if is_reduced_motion_requested(reduced.as_deref()) {
-        theme::set_reduced_motion(ctx, true);
+    CONTEXT_IS_STALE.store(true, Ordering::Relaxed);
+    apply_to_context(ctx);
+}
+
+/// Applies the preferences that live in the egui context: the interface scale and reduced motion after a change,
+/// and, while the theme follows the computer, the computer's theme. Call once per frame; it costs two atomic reads
+/// when nothing changed.
+pub fn apply_to_context(ctx: &egui::Context) {
+    if FOLLOWS_SYSTEM_THEME.load(Ordering::Relaxed)
+        && let Some(system) = ctx.input(|input| input.raw.system_theme)
+    {
+        let mode = match system {
+            egui::Theme::Light => ThemeMode::Light,
+            egui::Theme::Dark => ThemeMode::Dark,
+        };
+        show_theme(ctx, mode);
     }
+    if !CONTEXT_IS_STALE.swap(false, Ordering::Relaxed) {
+        return;
+    }
+    let prefs = get();
+    if (ctx.zoom_factor() - prefs.interface_scale).abs() > f32::EPSILON {
+        ctx.set_zoom_factor(prefs.interface_scale);
+    }
+    let reduced = std::env::var(REDUCED_MOTION_ENV).ok();
+    let wants_reduced_motion = is_motion_reduced(prefs.reduce_motion, reduced.as_deref());
+    if theme::prefers_reduced_motion(ctx) != wants_reduced_motion {
+        theme::set_reduced_motion(ctx, wants_reduced_motion);
+    }
+}
+
+/// Whether the interface stops animating, for the user's choice and the environment's request.
+// ponytail: "the system" is `FRANKENCANVAS_REDUCED_MOTION` only (egui has no OS query); read the OS setting
+// (Windows' animation effects, macOS' reduce motion, GNOME's enable-animations) when a platform crate is added.
+fn is_motion_reduced(choice: ReduceMotion, environment: Option<&str>) -> bool {
+    match choice {
+        ReduceMotion::On => true,
+        ReduceMotion::Off => false,
+        ReduceMotion::FollowSystem => is_reduced_motion_requested(environment),
+    }
+}
+
+/// The projects folder saved in Settings, for `main` to open when no folder is passed on the command line. `None`
+/// when there is none or it is gone (the default folder then opens).
+pub fn saved_projects_folder() -> Option<PathBuf> {
+    let saved = load(&prefs_path()?);
+    let folder = PathBuf::from(saved.projects_folder?);
+    folder.is_dir().then_some(folder)
 }
 
 /// Switches between light and dark (the moon/sun button, the app menu's theme entry) and saves the choice.
@@ -242,9 +364,24 @@ pub fn toggle_theme(ctx: &egui::Context) {
     set_theme(ctx, next);
 }
 
-/// Shows `mode` from the next frame on and saves it as the user's preference. Asking for the mode already shown
-/// does nothing, so an agent repeating `view_set` with the same theme writes no file.
+/// Shows `mode` from the next frame on and saves it as the user's preference; the theme stops following the
+/// computer. Asking for the mode already shown (and already chosen) does nothing, so an agent repeating `view_set`
+/// with the same theme writes no file.
 pub fn set_theme(ctx: &egui::Context, mode: ThemeMode) {
+    let follows_system = FOLLOWS_SYSTEM_THEME.load(Ordering::Relaxed);
+    if theme::mode() == mode && !follows_system {
+        return;
+    }
+    theme::set_mode(ctx, mode);
+    ctx.request_repaint();
+    update(|prefs| {
+        prefs.theme = mode;
+        prefs.theme_follows_system = false;
+    });
+}
+
+/// Shows `mode` while the theme follows the computer. Saves only when it changes.
+fn show_theme(ctx: &egui::Context, mode: ThemeMode) {
     if theme::mode() == mode {
         return;
     }
@@ -278,9 +415,15 @@ fn prefs_path() -> Option<PathBuf> {
     }
     let config = match std::env::var_os("XDG_CONFIG_HOME") {
         Some(dir) if !dir.is_empty() => PathBuf::from(dir),
-        _ => PathBuf::from(std::env::var_os("HOME")?).join(".config"),
+        // Windows has no `HOME` unless a shell sets one; `USERPROFILE` is the same folder there.
+        _ => PathBuf::from(home_dir()?).join(".config"),
     };
     Some(config.join("frankencanvas").join(FILE_NAME))
+}
+
+fn home_dir() -> Option<std::ffi::OsString> {
+    let home = std::env::var_os("HOME").filter(|home| !home.is_empty());
+    home.or_else(|| std::env::var_os("USERPROFILE").filter(|home| !home.is_empty()))
 }
 
 /// The preferences in `path`; the defaults when the file is missing or isn't valid JSON.
@@ -379,6 +522,14 @@ mod tests {
         assert!(!is_reduced_motion_requested(Some("0")));
         assert!(!is_reduced_motion_requested(Some("")));
         assert!(!is_reduced_motion_requested(None));
+    }
+
+    #[test]
+    fn reduce_motion_follows_the_environment_only_when_it_follows_the_system() {
+        assert!(is_motion_reduced(ReduceMotion::On, None));
+        assert!(!is_motion_reduced(ReduceMotion::Off, Some("1")));
+        assert!(is_motion_reduced(ReduceMotion::FollowSystem, Some("1")));
+        assert!(!is_motion_reduced(ReduceMotion::FollowSystem, None));
     }
 
     #[test]

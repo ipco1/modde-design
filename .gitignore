@@ -14,3 +14,6 @@ docs/motion-funciones.md
 # Local design references
 referencias/
 __pycache__/
+
+# Local app project folder (test data, ~96 MB of images)
+/Frankencanvas/
