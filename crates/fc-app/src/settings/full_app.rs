@@ -14,9 +14,6 @@ const ANSWER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 /// Seconds between two clicks, so egui never reads them as a double-click.
 const CLICK_PAUSE_SECS: f64 = 1.0;
 
-/// The preferences are shared by the whole process; the tests of these sections that change them take turns.
-pub static SHARED_PREFERENCES: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
 /// A text a frame painted.
 #[derive(Clone, Debug)]
 pub struct Painted {

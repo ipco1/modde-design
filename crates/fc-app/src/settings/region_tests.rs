@@ -1,13 +1,13 @@
 //! Settings › Language and region in a whole app frame: every select and the time format write their preference,
 //! and the time zone names this computer's.
 
-use super::super::agent::full_app::{AppHarness, SHARED_PREFERENCES};
+use super::super::agent::full_app::AppHarness;
 use crate::prefs::{DateFormat, WeekStart};
 use crate::settings::Section;
 use fc_core::remote::PrefsSet;
 
 fn lock() -> std::sync::MutexGuard<'static, ()> {
-    SHARED_PREFERENCES.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    crate::settings::tests::shared_preferences_turn()
 }
 
 fn reset_region_prefs() {

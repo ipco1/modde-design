@@ -205,7 +205,7 @@ fn capture(name: &str, section: Section, mode: ThemeMode, prepare: impl FnOnce(&
 #[test]
 #[ignore = "writes the captures into docs/; run by hand"]
 fn track_d_captures() {
-    let _turn = super::full_app::SHARED_PREFERENCES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _turn = crate::settings::tests::shared_preferences_turn();
     for (mode, suffix) in [(ThemeMode::Light, ""), (ThemeMode::Dark, "-dark")] {
         capture(&format!("09-notifications{suffix}-track-d.png"), Section::Notifications, mode, |_| {});
         capture(&format!("10-language-region{suffix}-track-d.png"), Section::Region, mode, |_| {});
