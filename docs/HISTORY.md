@@ -2,6 +2,13 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-30 · Pencil file fully in English
+- Owner: "is everything in English?" Scan of the whole file found Spanish left outside the visible text: the page
+  name ("Página 1" → "Page 1"), 89 layer names (Button "con icono", Título 1–3, Rectángulo, Sin ordenar…) and the
+  635 component descriptions (`context`, shown in the component panel; 631 distinct). All translated; codes,
+  ids and product names kept. A rescan finds no Spanish. What stays on purpose: people and place names in sample
+  content (María, Bogotá, Plaza de San Miguel) and the `Del` key.
+
 ## 2026-11-30 · Rejected 07c deleted
 - Owner: delete the frame that is not used. Removed `07c-old · Rejected look` (`i3UXht`) and its "Archive" row
   label from the Pencil page. Its 68 components had no instances outside it (checked before deleting). Git
