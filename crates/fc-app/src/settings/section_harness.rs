@@ -16,10 +16,7 @@ const CAPTURE_MARGIN_X: f32 = 48.0;
 const CAPTURE_MARGIN_TOP: f32 = 36.0;
 const CAPTURE_SIZE: Vec2 = Vec2::new(976.0, 716.0);
 
-/// The preferences are shared by the whole process; the tests that change them take turns and put them back.
-static SHARED_PREFERENCES: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-/// Holds the turn on the shared preferences and restores them when dropped.
+/// Holds the turn on the shared preferences (`settings::tests::SHARED_PREFERENCES`) and restores them when dropped.
 pub struct PrefsTurn {
     saved: crate::prefs::Prefs,
     _turn: std::sync::MutexGuard<'static, ()>,
@@ -27,7 +24,7 @@ pub struct PrefsTurn {
 
 impl PrefsTurn {
     pub fn take() -> Self {
-        let turn = SHARED_PREFERENCES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let turn = super::super::tests::shared_preferences_turn();
         PrefsTurn { saved: crate::prefs::get(), _turn: turn }
     }
 }
@@ -130,9 +127,9 @@ impl SectionHarness {
             events,
             ..Default::default()
         };
-        wait_for_full_scale();
         let app = &mut self.app;
-        // Other tests change the shared interface scale while these run; the pages are measured at 100 %.
+        // Other tests change the shared interface scale while these run; the pages are measured at 100 %. A scale
+        // the app sets during a frame waits for the next one, and this comes first.
         self.ctx.set_zoom_factor(1.0);
         let mut output = self.ctx.run_ui(input, |ui| app.frame_ui(ui));
         self.keep_textures(&output.textures_delta);
@@ -305,19 +302,6 @@ impl SectionHarness {
             canvas.draw_mesh(mesh, primitive.clip_rect, self.textures.get(&mesh.texture_id));
         }
         canvas.save(path);
-    }
-}
-
-/// Waits while another test (`app_tests`' interface scale test) has the shared interface scale away from 100 %:
-/// a frame at another scale moves every row under the pointer.
-// ponytail: the settings tests should share one lock on the preferences (request for the lead); until then this
-// waits up to 20 s.
-fn wait_for_full_scale() {
-    for _ in 0..2_000 {
-        if (crate::prefs::get().interface_scale - 1.0).abs() < f32::EPSILON {
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
     }
 }
 

@@ -1,12 +1,12 @@
 //! Settings › Notifications in a whole app frame: every switch writes its preference, Send a test answers, and
 //! the email row stays disabled until there are accounts.
 
-use super::super::agent::full_app::{AppHarness, SHARED_PREFERENCES};
+use super::super::agent::full_app::AppHarness;
 use crate::settings::Section;
 use fc_core::remote::PrefsSet;
 
 fn lock() -> std::sync::MutexGuard<'static, ()> {
-    SHARED_PREFERENCES.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    crate::settings::tests::shared_preferences_turn()
 }
 
 fn reset_notification_prefs() {

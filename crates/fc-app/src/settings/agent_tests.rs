@@ -1,14 +1,14 @@
 //! Settings › Agent and MCP in a whole app frame: every control clicked, the agents listed as they talk over the
 //! real socket, a deletion asked for, the agent's cursor and the "agent finished" notice.
 
-use super::full_app::{AppHarness, SHARED_PREFERENCES};
+use super::full_app::AppHarness;
 use crate::settings::Section;
 #[cfg(unix)]
 use fc_core::remote::{ClientHello, Request};
 use fc_core::remote::PrefsSet;
 
 fn lock() -> std::sync::MutexGuard<'static, ()> {
-    SHARED_PREFERENCES.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    crate::settings::tests::shared_preferences_turn()
 }
 
 /// Puts the agent preferences back to their defaults, whatever a test left.
@@ -181,6 +181,9 @@ fn an_agent_seen_on_an_earlier_run_is_idle_and_forget_takes_it_off() {
 #[cfg(unix)]
 #[test]
 fn an_agents_deletion_waits_for_the_user_and_happens_only_when_allowed() {
+    // Asking first and the cursor are shared preferences another test switches off meanwhile.
+    let _turn = lock();
+    reset_agent_prefs();
     use fc_core::{Command, ItemKind, command, v2};
     let mut harness = AppHarness::new("agent-ask");
     let board = harness.app.current;
@@ -221,6 +224,9 @@ fn an_agents_deletion_waits_for_the_user_and_happens_only_when_allowed() {
 #[cfg(unix)]
 #[test]
 fn an_agents_change_shows_its_cursor_and_its_finished_turn_a_notice() {
+    // Asking first and the cursor are shared preferences another test switches off meanwhile.
+    let _turn = lock();
+    reset_agent_prefs();
     use fc_core::{Command, ItemKind, command, v2};
     let mut harness = AppHarness::new("agent-cursor");
     let board = harness.app.current;

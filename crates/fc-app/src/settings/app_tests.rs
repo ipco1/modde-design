@@ -140,8 +140,8 @@ fn a_click_on_a_section_in_the_list_never_reaches_the_board() {
 }
 
 
-/// The interface scale and the theme are shared by the whole process; tests that change them take turns.
-static SHARED_PREFERENCES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// The interface scale and the theme are shared by the whole process; tests that change them take turns
+/// (`settings::tests::SHARED_PREFERENCES`).
 
 fn set_interface_scale(harness: &mut AppHarness, scale: f32) {
     let set = fc_core::remote::PrefsSet { interface_scale: Some(scale), ..Default::default() };
@@ -155,7 +155,7 @@ fn set_interface_scale(harness: &mut AppHarness, scale: f32) {
 
 #[test]
 fn every_scale_segment_and_the_close_button_answer_at_every_interface_scale() {
-    let _turn = SHARED_PREFERENCES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _turn = super::tests::shared_preferences_turn();
     for scale in [1.0_f32, 1.1, 1.25, 0.9] {
         let mut harness = AppHarness::new(&format!("scale-{scale}"));
         set_interface_scale(&mut harness, scale);
@@ -182,7 +182,7 @@ fn every_scale_segment_and_the_close_button_answer_at_every_interface_scale() {
 
 #[test]
 fn picking_a_theme_in_the_app_menu_never_selects_the_card_under_it() {
-    let _turn = SHARED_PREFERENCES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _turn = super::tests::shared_preferences_turn();
     let mut harness = AppHarness::new("theme-menu");
     let before = crate::theme::mode();
     harness.click(pos2(32.0, 22.0));
@@ -210,7 +210,7 @@ fn picking_a_theme_in_the_app_menu_never_selects_the_card_under_it() {
 
 #[test]
 fn the_app_menu_is_dark_in_the_light_theme_too() {
-    let _turn = SHARED_PREFERENCES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _turn = super::tests::shared_preferences_turn();
     let mut harness = AppHarness::new("dark-menu");
     let before = crate::theme::mode();
     crate::theme::set_mode(&harness.ctx, crate::theme::ThemeMode::Light);

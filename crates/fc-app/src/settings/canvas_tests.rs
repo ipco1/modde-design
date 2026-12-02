@@ -318,6 +318,8 @@ fn title_pitch(section: Section, above: &str, below: &str) -> f32 {
 
 #[test]
 fn a_switch_row_without_a_description_is_as_tall_as_the_pen_draws_it_in_every_section() {
+    // The Agent page's rows depend on the shared server switch, which other tests turn off meanwhile.
+    let _turn = PrefsTurn::take();
     // 12 + 16 + 12 + 1 (pen `Settings/Row` with a 28 × 16 switch and no description).
     assert_eq!(title_pitch(Section::Canvas, "Double-click adds a note", "Keep the tool after use"), 41.0);
     let version = format!("Version {}", super::super::updates::VERSION);
@@ -325,4 +327,11 @@ fn a_switch_row_without_a_description_is_as_tall_as_the_pen_draws_it_in_every_se
     assert_eq!(title_pitch(Section::Agent, "Ask before an agent deletes", "Show the agent's cursor"), 41.0);
     // With a description: 12 + 16 + 2 + 14 + 12 + 1.
     assert_eq!(title_pitch(Section::Notifications, "Comments and mentions", "Play a sound"), 57.0);
+}
+
+#[test]
+fn the_settings_tests_take_turns_on_one_lock_for_the_shared_preferences() {
+    let _turn = PrefsTurn::take();
+    let lock = &crate::settings::tests::SHARED_PREFERENCES;
+    assert!(lock.try_lock().is_err(), "the canvas tests' turn is the same lock the other sections' tests take");
 }

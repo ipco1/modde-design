@@ -1,10 +1,19 @@
 //! A headless Settings window for tests: an app on a throwaway project, one frame at a time, and the texts painted.
 //!
 //! The preferences are shared by the whole process (`prefs.rs`), and tests run in parallel. So a test checks a
-//! preference change through `prefs::patch` on its own `Prefs`, and a frame test only reads what the window paints.
+//! preference change through `prefs::patch` on its own `Prefs` where it can, and a test that has to change the
+//! shared ones takes [`shared_preferences_turn`] for its whole length.
 
 use crate::app::FrankApp;
 use eframe::egui::{self, Pos2, Rect, Vec2};
+
+/// The one lock for the process's shared preferences: every Settings test that changes them holds it.
+pub(crate) static SHARED_PREFERENCES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Takes the turn on the shared preferences, also after a test that held it failed.
+pub(crate) fn shared_preferences_turn() -> std::sync::MutexGuard<'static, ()> {
+    SHARED_PREFERENCES.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 /// A window large enough for the 880 × 620 modal.
 const SCREEN: Vec2 = Vec2::new(1440.0, 900.0);
