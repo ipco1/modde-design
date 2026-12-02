@@ -103714,7 +103714,7 @@
                                       "content": "Send to Draft and expanded preview (MO28)"
                                     },
                                     "DyKjI": {
-                                      "content": "ContextMenu/Frame: the frame or composition menu in Design and Motion, with “Send to Draft”. Card/FramePreview: the lightweight card created in Draft, linked to the original frame · source design (static, shows its size) or motion (play icon and duration) · default, hover (“Double-click to expand” hint) or selected. Draft/FrameLightbox: the expanded preview a double-click opens."
+                                      "content": "One frame component, whatever mode it comes from. Card/Frame: the card Send to Draft creates, linked to the original; header “Frame”. Content animated (has motion: plays its loop, play icon and duration) or static (no motion: a still with its size) · default, hover (“Double-click to expand”) or selected. Draft/FrameLightbox: the expanded view, with transport only when animated. ContextMenu/Frame: Send to Draft, then Open in Motion when animated, or Open in Design and Add motion… when static."
                                     }
                                   }
                                 },
@@ -103725,200 +103725,441 @@
                                   "gap": "$space/24",
                                   "children": [
                                     {
-                                      "type": "frame",
-                                      "id": "GpY6b",
+                                      "type": "variants",
+                                      "id": "k4p2P2",
                                       "name": "ContextMenu/Frame",
-                                      "context": "Design and Motion · context menu of a frame or composition (MO28.1)",
-                                      "reusable": true,
-                                      "width": 240,
-                                      "fill": "$overlay/bg",
-                                      "cornerRadius": "$radius/lg",
-                                      "stroke": "$overlay/border",
-                                      "strokeWidth": 1,
-                                      "strokeAlignment": "inner",
-                                      "effect": {
-                                        "type": "shadow",
-                                        "shadowType": "outer",
-                                        "color": "$overlay/shadow",
-                                        "offset": {
-                                          "x": 0,
-                                          "y": 5
-                                        },
-                                        "blur": 17
+                                      "context": "Frame · right-click on a frame or composition, in Draft, Design and Motion (MO28.1). The actions follow the content.",
+                                      "reusable": {
+                                        "content": [
+                                          "animated",
+                                          "static"
+                                        ]
                                       },
-                                      "layout": "vertical",
-                                      "padding": "$space/4",
+                                      "fill": "$bg/canvas",
+                                      "cornerRadius": "$radius/lg",
+                                      "gap": 24,
+                                      "padding": 16,
                                       "children": [
                                         {
                                           "type": "frame",
-                                          "id": "q6PQn",
-                                          "name": "Items",
-                                          "width": "fill_container",
+                                          "id": "GpY6b",
+                                          "name": "ContextMenu/Frame/animated",
+                                          "context": "Frame menu · animated: Send to Draft, Open in Motion",
+                                          "reusable": {
+                                            "content": "animated"
+                                          },
+                                          "width": 240,
+                                          "fill": "$overlay/bg",
+                                          "cornerRadius": "$radius/lg",
+                                          "stroke": "$overlay/border",
+                                          "strokeWidth": 1,
+                                          "strokeAlignment": "inner",
+                                          "effect": {
+                                            "type": "shadow",
+                                            "shadowType": "outer",
+                                            "color": "$overlay/shadow",
+                                            "offset": {
+                                              "x": 0,
+                                              "y": 5
+                                            },
+                                            "blur": 17
+                                          },
                                           "layout": "vertical",
+                                          "padding": "$space/4",
                                           "children": [
                                             {
-                                              "id": "e1nM3",
-                                              "type": "ref",
-                                              "ref": "Pfj3V",
-                                              "variant": {
-                                                "type": "default",
-                                                "state": "default"
-                                              },
-                                              "name": "Copiar",
+                                              "type": "frame",
+                                              "id": "q6PQn",
+                                              "name": "Items",
                                               "width": "fill_container",
-                                              "descendants": {
-                                                "fJW0X": {
-                                                  "content": "Copy"
-                                                },
-                                                "I2F8EI": {
-                                                  "content": "Ctrl+C"
-                                                }
-                                              }
-                                            },
-                                            {
-                                              "id": "wC1yd",
-                                              "type": "ref",
-                                              "ref": "Pfj3V",
-                                              "variant": {
-                                                "type": "default",
-                                                "state": "default"
-                                              },
-                                              "name": "Pegar",
-                                              "width": "fill_container",
-                                              "descendants": {
-                                                "fJW0X": {
-                                                  "content": "Paste"
-                                                },
-                                                "I2F8EI": {
-                                                  "content": "Ctrl+V"
-                                                }
-                                              }
-                                            },
-                                            {
-                                              "id": "KNpal",
-                                              "type": "ref",
-                                              "ref": "Pfj3V",
-                                              "variant": {
-                                                "type": "default",
-                                                "state": "default"
-                                              },
-                                              "name": "Duplicar",
-                                              "width": "fill_container",
-                                              "descendants": {
-                                                "fJW0X": {
-                                                  "content": "Duplicate"
-                                                },
-                                                "I2F8EI": {
-                                                  "content": "Ctrl+D"
-                                                }
-                                              }
-                                            },
-                                            {
-                                              "id": "oVL3H",
-                                              "type": "ref",
-                                              "ref": "s3UfUA",
-                                              "name": "Separator",
-                                              "width": "fill_container"
-                                            },
-                                            {
-                                              "id": "JDCD0",
-                                              "type": "ref",
-                                              "ref": "Pfj3V",
-                                              "variant": {
-                                                "type": "default",
-                                                "state": "hover"
-                                              },
-                                              "name": "Enviar a Draft",
-                                              "width": "fill_container",
-                                              "descendants": {
-                                                "C8kc5Z": {
-                                                  "enabled": false
-                                                },
-                                                "vpN6K": {
-                                                  "id": "t1v8r",
+                                              "layout": "vertical",
+                                              "children": [
+                                                {
+                                                  "id": "e1nM3",
                                                   "type": "ref",
-                                                  "ref": "RwU8s",
-                                                  "name": "Icon",
-                                                  "fill": "$overlay/text"
+                                                  "ref": "Pfj3V",
+                                                  "variant": {
+                                                    "type": "default",
+                                                    "state": "default"
+                                                  },
+                                                  "name": "Copy",
+                                                  "width": "fill_container",
+                                                  "descendants": {
+                                                    "fJW0X": {
+                                                      "content": "Copy"
+                                                    },
+                                                    "I2F8EI": {
+                                                      "content": "Ctrl+C"
+                                                    }
+                                                  }
                                                 },
-                                                "lt8fN": {
-                                                  "content": "Send to Draft"
+                                                {
+                                                  "id": "wC1yd",
+                                                  "type": "ref",
+                                                  "ref": "Pfj3V",
+                                                  "variant": {
+                                                    "type": "default",
+                                                    "state": "default"
+                                                  },
+                                                  "name": "Paste",
+                                                  "width": "fill_container",
+                                                  "descendants": {
+                                                    "fJW0X": {
+                                                      "content": "Paste"
+                                                    },
+                                                    "I2F8EI": {
+                                                      "content": "Ctrl+V"
+                                                    }
+                                                  }
                                                 },
-                                                "P5dtM": {
-                                                  "content": ""
+                                                {
+                                                  "id": "KNpal",
+                                                  "type": "ref",
+                                                  "ref": "Pfj3V",
+                                                  "variant": {
+                                                    "type": "default",
+                                                    "state": "default"
+                                                  },
+                                                  "name": "Duplicate",
+                                                  "width": "fill_container",
+                                                  "descendants": {
+                                                    "fJW0X": {
+                                                      "content": "Duplicate"
+                                                    },
+                                                    "I2F8EI": {
+                                                      "content": "Ctrl+D"
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "id": "oVL3H",
+                                                  "type": "ref",
+                                                  "ref": "s3UfUA",
+                                                  "name": "Separator",
+                                                  "width": "fill_container"
+                                                },
+                                                {
+                                                  "id": "JDCD0",
+                                                  "type": "ref",
+                                                  "ref": "Pfj3V",
+                                                  "variant": {
+                                                    "type": "default",
+                                                    "state": "hover"
+                                                  },
+                                                  "name": "Send to Draft",
+                                                  "width": "fill_container",
+                                                  "descendants": {
+                                                    "C8kc5Z": {
+                                                      "enabled": false
+                                                    },
+                                                    "vpN6K": {
+                                                      "id": "t1v8r",
+                                                      "type": "ref",
+                                                      "ref": "RwU8s",
+                                                      "name": "Icon",
+                                                      "fill": "$overlay/text"
+                                                    },
+                                                    "lt8fN": {
+                                                      "content": "Send to Draft"
+                                                    },
+                                                    "P5dtM": {
+                                                      "content": ""
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "id": "ztUmj",
+                                                  "type": "ref",
+                                                  "ref": "Pfj3V",
+                                                  "variant": {
+                                                    "type": "default",
+                                                    "state": "default"
+                                                  },
+                                                  "name": "Open in Motion",
+                                                  "width": "fill_container",
+                                                  "descendants": {
+                                                    "fJW0X": {
+                                                      "content": "Open in Motion"
+                                                    },
+                                                    "I2F8EI": {
+                                                      "content": ""
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "id": "hC4BQ",
+                                                  "type": "ref",
+                                                  "ref": "s3UfUA",
+                                                  "name": "Separator",
+                                                  "width": "fill_container"
+                                                },
+                                                {
+                                                  "id": "Lr0Of",
+                                                  "type": "ref",
+                                                  "ref": "Pfj3V",
+                                                  "variant": {
+                                                    "type": "default",
+                                                    "state": "default"
+                                                  },
+                                                  "name": "Rename",
+                                                  "width": "fill_container",
+                                                  "descendants": {
+                                                    "fJW0X": {
+                                                      "content": "Rename"
+                                                    },
+                                                    "I2F8EI": {
+                                                      "content": "Enter"
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "id": "KjlmJ",
+                                                  "type": "ref",
+                                                  "ref": "s3UfUA",
+                                                  "name": "Separator",
+                                                  "width": "fill_container"
+                                                },
+                                                {
+                                                  "id": "DON3E",
+                                                  "type": "ref",
+                                                  "ref": "Pfj3V",
+                                                  "variant": {
+                                                    "type": "danger",
+                                                    "state": "default"
+                                                  },
+                                                  "name": "Delete",
+                                                  "width": "fill_container",
+                                                  "descendants": {
+                                                    "DsQaH": {
+                                                      "content": "Delete"
+                                                    },
+                                                    "x16zW": {
+                                                      "content": "Del"
+                                                    }
+                                                  }
                                                 }
-                                              }
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "uz1DM",
+                                          "name": "ContextMenu/Frame/static",
+                                          "context": "Frame menu · static: Send to Draft, Open in Design, Add motion",
+                                          "reusable": {
+                                            "content": "static"
+                                          },
+                                          "width": 240,
+                                          "fill": "$overlay/bg",
+                                          "cornerRadius": "$radius/lg",
+                                          "stroke": "$overlay/border",
+                                          "strokeWidth": 1,
+                                          "strokeAlignment": "inner",
+                                          "effect": {
+                                            "type": "shadow",
+                                            "shadowType": "outer",
+                                            "color": "$overlay/shadow",
+                                            "offset": {
+                                              "x": 0,
+                                              "y": 5
                                             },
+                                            "blur": 17
+                                          },
+                                          "layout": "vertical",
+                                          "padding": "$space/4",
+                                          "children": [
                                             {
-                                              "id": "ztUmj",
-                                              "type": "ref",
-                                              "ref": "Pfj3V",
-                                              "variant": {
-                                                "type": "default",
-                                                "state": "default"
-                                              },
-                                              "name": "Open in Motion",
+                                              "type": "frame",
+                                              "id": "BXRZ8",
+                                              "name": "Items",
                                               "width": "fill_container",
-                                              "descendants": {
-                                                "fJW0X": {
-                                                  "content": "Open in Motion"
+                                              "layout": "vertical",
+                                              "children": [
+                                                {
+                                                  "id": "z0twM",
+                                                  "type": "ref",
+                                                  "ref": "Pfj3V",
+                                                  "name": "Copy",
+                                                  "width": "fill_container",
+                                                  "variant": {
+                                                    "type": "default",
+                                                    "state": "default"
+                                                  },
+                                                  "descendants": {
+                                                    "fJW0X": {
+                                                      "content": "Copy"
+                                                    },
+                                                    "I2F8EI": {
+                                                      "content": "Ctrl+C"
+                                                    }
+                                                  }
                                                 },
-                                                "I2F8EI": {
-                                                  "content": ""
-                                                }
-                                              }
-                                            },
-                                            {
-                                              "id": "hC4BQ",
-                                              "type": "ref",
-                                              "ref": "s3UfUA",
-                                              "name": "Separator",
-                                              "width": "fill_container"
-                                            },
-                                            {
-                                              "id": "Lr0Of",
-                                              "type": "ref",
-                                              "ref": "Pfj3V",
-                                              "variant": {
-                                                "type": "default",
-                                                "state": "default"
-                                              },
-                                              "name": "Renombrar",
-                                              "width": "fill_container",
-                                              "descendants": {
-                                                "fJW0X": {
-                                                  "content": "Rename"
+                                                {
+                                                  "id": "cbMkH",
+                                                  "type": "ref",
+                                                  "ref": "Pfj3V",
+                                                  "name": "Paste",
+                                                  "width": "fill_container",
+                                                  "variant": {
+                                                    "type": "default",
+                                                    "state": "default"
+                                                  },
+                                                  "descendants": {
+                                                    "fJW0X": {
+                                                      "content": "Paste"
+                                                    },
+                                                    "I2F8EI": {
+                                                      "content": "Ctrl+V"
+                                                    }
+                                                  }
                                                 },
-                                                "I2F8EI": {
-                                                  "content": "Enter"
-                                                }
-                                              }
-                                            },
-                                            {
-                                              "id": "KjlmJ",
-                                              "type": "ref",
-                                              "ref": "s3UfUA",
-                                              "name": "Separator",
-                                              "width": "fill_container"
-                                            },
-                                            {
-                                              "id": "DON3E",
-                                              "type": "ref",
-                                              "ref": "Pfj3V",
-                                              "variant": {
-                                                "type": "danger",
-                                                "state": "default"
-                                              },
-                                              "name": "Borrar",
-                                              "width": "fill_container",
-                                              "descendants": {
-                                                "DsQaH": {
-                                                  "content": "Delete"
+                                                {
+                                                  "id": "P6iOI",
+                                                  "type": "ref",
+                                                  "ref": "Pfj3V",
+                                                  "name": "Duplicate",
+                                                  "width": "fill_container",
+                                                  "variant": {
+                                                    "type": "default",
+                                                    "state": "default"
+                                                  },
+                                                  "descendants": {
+                                                    "fJW0X": {
+                                                      "content": "Duplicate"
+                                                    },
+                                                    "I2F8EI": {
+                                                      "content": "Ctrl+D"
+                                                    }
+                                                  }
                                                 },
-                                                "x16zW": {
-                                                  "content": "Del"
+                                                {
+                                                  "id": "d4xJx7",
+                                                  "type": "ref",
+                                                  "ref": "s3UfUA",
+                                                  "name": "Separator",
+                                                  "width": "fill_container"
+                                                },
+                                                {
+                                                  "id": "cqWYj",
+                                                  "type": "ref",
+                                                  "ref": "Pfj3V",
+                                                  "name": "Send to Draft",
+                                                  "width": "fill_container",
+                                                  "variant": {
+                                                    "type": "default",
+                                                    "state": "hover"
+                                                  },
+                                                  "descendants": {
+                                                    "C8kc5Z": {
+                                                      "enabled": false
+                                                    },
+                                                    "vpN6K": {
+                                                      "id": "BkiPA",
+                                                      "type": "ref",
+                                                      "ref": "RwU8s",
+                                                      "name": "Icon",
+                                                      "fill": "$overlay/text"
+                                                    },
+                                                    "lt8fN": {
+                                                      "content": "Send to Draft"
+                                                    },
+                                                    "P5dtM": {
+                                                      "content": ""
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "id": "do1Km",
+                                                  "type": "ref",
+                                                  "ref": "Pfj3V",
+                                                  "name": "Open in Design",
+                                                  "width": "fill_container",
+                                                  "variant": {
+                                                    "type": "default",
+                                                    "state": "default"
+                                                  },
+                                                  "descendants": {
+                                                    "fJW0X": {
+                                                      "content": "Open in Design"
+                                                    },
+                                                    "I2F8EI": {
+                                                      "content": ""
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "id": "mj8Sw",
+                                                  "type": "ref",
+                                                  "ref": "Pfj3V",
+                                                  "variant": {
+                                                    "type": "default",
+                                                    "state": "default"
+                                                  },
+                                                  "name": "Add motion…",
+                                                  "width": "fill_container",
+                                                  "descendants": {
+                                                    "fJW0X": {
+                                                      "content": "Add motion…"
+                                                    },
+                                                    "I2F8EI": {
+                                                      "enabled": false
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "id": "zk7ZV",
+                                                  "type": "ref",
+                                                  "ref": "s3UfUA",
+                                                  "name": "Separator",
+                                                  "width": "fill_container"
+                                                },
+                                                {
+                                                  "id": "C0bB8",
+                                                  "type": "ref",
+                                                  "ref": "Pfj3V",
+                                                  "name": "Rename",
+                                                  "width": "fill_container",
+                                                  "variant": {
+                                                    "type": "default",
+                                                    "state": "default"
+                                                  },
+                                                  "descendants": {
+                                                    "fJW0X": {
+                                                      "content": "Rename"
+                                                    },
+                                                    "I2F8EI": {
+                                                      "content": "Enter"
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "id": "jKx1O",
+                                                  "type": "ref",
+                                                  "ref": "s3UfUA",
+                                                  "name": "Separator",
+                                                  "width": "fill_container"
+                                                },
+                                                {
+                                                  "id": "USQoM",
+                                                  "type": "ref",
+                                                  "ref": "Pfj3V",
+                                                  "name": "Delete",
+                                                  "width": "fill_container",
+                                                  "variant": {
+                                                    "type": "danger",
+                                                    "state": "default"
+                                                  },
+                                                  "descendants": {
+                                                    "DsQaH": {
+                                                      "content": "Delete"
+                                                    },
+                                                    "x16zW": {
+                                                      "content": "Del"
+                                                    }
+                                                  }
                                                 }
-                                              }
+                                              ]
                                             }
                                           ]
                                         }
@@ -103927,11 +104168,11 @@
                                     {
                                       "type": "variants",
                                       "id": "K8wIMt",
-                                      "name": "Card/FramePreview",
+                                      "name": "Card/Frame",
                                       "reusable": {
-                                        "source": [
-                                          "motion",
-                                          "design"
+                                        "content": [
+                                          "animated",
+                                          "static"
                                         ],
                                         "state": [
                                           "default",
@@ -103953,10 +104194,10 @@
                                         {
                                           "type": "frame",
                                           "id": "xkh8L",
-                                          "name": "Card/FramePreview/motion/default",
-                                          "context": "Draft · MO28.2 Frame preview · motion · default",
+                                          "name": "Card/Frame/animated/default",
+                                          "context": "Draft · MO28.2 Frame card · animated · default · plays its loop, shows play and duration",
                                           "reusable": {
-                                            "source": "motion",
+                                            "content": "animated",
                                             "state": "default"
                                           },
                                           "width": 240,
@@ -103991,18 +104232,20 @@
                                               "alignItems": "center",
                                               "children": [
                                                 {
-                                                  "id": "c4f9Wr",
+                                                  "id": "ApxrH",
                                                   "type": "ref",
-                                                  "ref": "s0LQn",
+                                                  "ref": "DDqed",
                                                   "name": "Source icon",
-                                                  "fill": "$icon/secondary"
+                                                  "fill": "$icon/secondary",
+                                                  "width": 16,
+                                                  "height": 16
                                                 },
                                                 {
                                                   "type": "text",
                                                   "id": "cCQPy",
                                                   "name": "Source",
                                                   "fill": "$text/secondary",
-                                                  "content": "MOTION",
+                                                  "content": "Frame",
                                                   "lineHeight": "$type/ui-xs-lh",
                                                   "fontFamily": "$font/ui",
                                                   "fontSize": "$type/ui-xs",
@@ -104133,7 +104376,7 @@
                                                   "id": "jHwXD",
                                                   "name": "Meta",
                                                   "fill": "$text/secondary",
-                                                  "content": "Composition · 60 fps · 2 min ago",
+                                                  "content": "2.0 s · 60 fps · from Motion · 2 min ago",
                                                   "lineHeight": "$type/ui-xs-lh",
                                                   "fontFamily": "$font/ui",
                                                   "fontSize": "$type/ui-xs",
@@ -104146,10 +104389,10 @@
                                         {
                                           "type": "frame",
                                           "id": "W2J7c",
-                                          "name": "Card/FramePreview/motion/hover",
-                                          "context": "Draft · MO28.2 Frame preview · motion · hover",
+                                          "name": "Card/Frame/animated/hover",
+                                          "context": "Draft · MO28.2 Frame card · animated · hover · plays its loop, shows play and duration",
                                           "reusable": {
-                                            "source": "motion",
+                                            "content": "animated",
                                             "state": "hover"
                                           },
                                           "width": 240,
@@ -104184,18 +104427,20 @@
                                               "alignItems": "center",
                                               "children": [
                                                 {
-                                                  "id": "tkIiB",
+                                                  "id": "snxY6",
                                                   "type": "ref",
-                                                  "ref": "s0LQn",
+                                                  "ref": "DDqed",
                                                   "name": "Source icon",
-                                                  "fill": "$icon/secondary"
+                                                  "fill": "$icon/secondary",
+                                                  "width": 16,
+                                                  "height": 16
                                                 },
                                                 {
                                                   "type": "text",
                                                   "id": "dYwXf",
                                                   "name": "Source",
                                                   "fill": "$text/secondary",
-                                                  "content": "MOTION",
+                                                  "content": "Frame",
                                                   "lineHeight": "$type/ui-xs-lh",
                                                   "fontFamily": "$font/ui",
                                                   "fontSize": "$type/ui-xs",
@@ -104355,7 +104600,7 @@
                                                   "id": "wUcOZ",
                                                   "name": "Meta",
                                                   "fill": "$text/secondary",
-                                                  "content": "Composition · 60 fps · 2 min ago",
+                                                  "content": "2.0 s · 60 fps · from Motion · 2 min ago",
                                                   "lineHeight": "$type/ui-xs-lh",
                                                   "fontFamily": "$font/ui",
                                                   "fontSize": "$type/ui-xs",
@@ -104368,10 +104613,10 @@
                                         {
                                           "type": "frame",
                                           "id": "fYEXK",
-                                          "name": "Card/FramePreview/motion/selected",
-                                          "context": "Draft · MO28.2 Frame preview · motion · selected",
+                                          "name": "Card/Frame/animated/selected",
+                                          "context": "Draft · MO28.2 Frame card · animated · selected · plays its loop, shows play and duration",
                                           "reusable": {
-                                            "source": "motion",
+                                            "content": "animated",
                                             "state": "selected"
                                           },
                                           "width": 240,
@@ -104406,18 +104651,20 @@
                                               "alignItems": "center",
                                               "children": [
                                                 {
-                                                  "id": "avBA9",
+                                                  "id": "SPoRT",
                                                   "type": "ref",
-                                                  "ref": "s0LQn",
+                                                  "ref": "DDqed",
                                                   "name": "Source icon",
-                                                  "fill": "$icon/secondary"
+                                                  "fill": "$icon/secondary",
+                                                  "width": 16,
+                                                  "height": 16
                                                 },
                                                 {
                                                   "type": "text",
                                                   "id": "zVEsj",
                                                   "name": "Source",
                                                   "fill": "$text/secondary",
-                                                  "content": "MOTION",
+                                                  "content": "Frame",
                                                   "lineHeight": "$type/ui-xs-lh",
                                                   "fontFamily": "$font/ui",
                                                   "fontSize": "$type/ui-xs",
@@ -104548,7 +104795,7 @@
                                                   "id": "JUjNI",
                                                   "name": "Meta",
                                                   "fill": "$text/secondary",
-                                                  "content": "Composition · 60 fps · 2 min ago",
+                                                  "content": "2.0 s · 60 fps · from Motion · 2 min ago",
                                                   "lineHeight": "$type/ui-xs-lh",
                                                   "fontFamily": "$font/ui",
                                                   "fontSize": "$type/ui-xs",
@@ -104561,10 +104808,10 @@
                                         {
                                           "type": "frame",
                                           "id": "bhaE3",
-                                          "name": "Card/FramePreview/design/default",
-                                          "context": "Draft · MO28.2 Frame preview · design · default",
+                                          "name": "Card/Frame/static/default",
+                                          "context": "Draft · MO28.2 Frame card · static · default · still, shows its size",
                                           "reusable": {
-                                            "source": "design",
+                                            "content": "static",
                                             "state": "default"
                                           },
                                           "width": 240,
@@ -104599,18 +104846,20 @@
                                               "alignItems": "center",
                                               "children": [
                                                 {
-                                                  "id": "bQtZG",
+                                                  "id": "ruNCY",
                                                   "type": "ref",
-                                                  "ref": "fndYD",
+                                                  "ref": "DDqed",
                                                   "name": "Source icon",
-                                                  "fill": "$icon/secondary"
+                                                  "fill": "$icon/secondary",
+                                                  "width": 16,
+                                                  "height": 16
                                                 },
                                                 {
                                                   "type": "text",
                                                   "id": "Gnbcb",
                                                   "name": "Source",
                                                   "fill": "$text/secondary",
-                                                  "content": "DESIGN",
+                                                  "content": "Frame",
                                                   "lineHeight": "$type/ui-xs-lh",
                                                   "fontFamily": "$font/ui",
                                                   "fontSize": "$type/ui-xs",
@@ -104722,7 +104971,7 @@
                                                   "id": "wiyX3",
                                                   "name": "Meta",
                                                   "fill": "$text/secondary",
-                                                  "content": "Frame · Recipe app / Home",
+                                                  "content": "390 × 844 · from Design · Recipe app / Home",
                                                   "lineHeight": "$type/ui-xs-lh",
                                                   "fontFamily": "$font/ui",
                                                   "fontSize": "$type/ui-xs",
@@ -104735,10 +104984,10 @@
                                         {
                                           "type": "frame",
                                           "id": "Rmnk5",
-                                          "name": "Card/FramePreview/design/hover",
-                                          "context": "Draft · MO28.2 Frame preview · design · hover",
+                                          "name": "Card/Frame/static/hover",
+                                          "context": "Draft · MO28.2 Frame card · static · hover · still, shows its size",
                                           "reusable": {
-                                            "source": "design",
+                                            "content": "static",
                                             "state": "hover"
                                           },
                                           "width": 240,
@@ -104773,18 +105022,20 @@
                                               "alignItems": "center",
                                               "children": [
                                                 {
-                                                  "id": "eNPpR",
+                                                  "id": "tUi8s",
                                                   "type": "ref",
-                                                  "ref": "fndYD",
+                                                  "ref": "DDqed",
                                                   "name": "Source icon",
-                                                  "fill": "$icon/secondary"
+                                                  "fill": "$icon/secondary",
+                                                  "width": 16,
+                                                  "height": 16
                                                 },
                                                 {
                                                   "type": "text",
                                                   "id": "yq1aU",
                                                   "name": "Source",
                                                   "fill": "$text/secondary",
-                                                  "content": "DESIGN",
+                                                  "content": "Frame",
                                                   "lineHeight": "$type/ui-xs-lh",
                                                   "fontFamily": "$font/ui",
                                                   "fontSize": "$type/ui-xs",
@@ -104925,7 +105176,7 @@
                                                   "id": "Mi4i4",
                                                   "name": "Meta",
                                                   "fill": "$text/secondary",
-                                                  "content": "Frame · Recipe app / Home",
+                                                  "content": "390 × 844 · from Design · Recipe app / Home",
                                                   "lineHeight": "$type/ui-xs-lh",
                                                   "fontFamily": "$font/ui",
                                                   "fontSize": "$type/ui-xs",
@@ -104938,10 +105189,10 @@
                                         {
                                           "type": "frame",
                                           "id": "riMho",
-                                          "name": "Card/FramePreview/design/selected",
-                                          "context": "Draft · MO28.2 Frame preview · design · selected",
+                                          "name": "Card/Frame/static/selected",
+                                          "context": "Draft · MO28.2 Frame card · static · selected · still, shows its size",
                                           "reusable": {
-                                            "source": "design",
+                                            "content": "static",
                                             "state": "selected"
                                           },
                                           "width": 240,
@@ -104976,18 +105227,20 @@
                                               "alignItems": "center",
                                               "children": [
                                                 {
-                                                  "id": "docHd",
+                                                  "id": "dzs8Z",
                                                   "type": "ref",
-                                                  "ref": "fndYD",
+                                                  "ref": "DDqed",
                                                   "name": "Source icon",
-                                                  "fill": "$icon/secondary"
+                                                  "fill": "$icon/secondary",
+                                                  "width": 16,
+                                                  "height": 16
                                                 },
                                                 {
                                                   "type": "text",
                                                   "id": "GAAei",
                                                   "name": "Source",
                                                   "fill": "$text/secondary",
-                                                  "content": "DESIGN",
+                                                  "content": "Frame",
                                                   "lineHeight": "$type/ui-xs-lh",
                                                   "fontFamily": "$font/ui",
                                                   "fontSize": "$type/ui-xs",
@@ -105099,7 +105352,7 @@
                                                   "id": "olHNB",
                                                   "name": "Meta",
                                                   "fill": "$text/secondary",
-                                                  "content": "Frame · Recipe app / Home",
+                                                  "content": "390 × 844 · from Design · Recipe app / Home",
                                                   "lineHeight": "$type/ui-xs-lh",
                                                   "fontFamily": "$font/ui",
                                                   "fontSize": "$type/ui-xs",
@@ -105118,9 +105371,9 @@
                                   "id": "r6rWbr",
                                   "name": "Draft/FrameLightbox",
                                   "reusable": {
-                                    "source": [
-                                      "motion",
-                                      "design"
+                                    "content": [
+                                      "animated",
+                                      "static"
                                     ]
                                   },
                                   "fill": "$bg/canvas",
@@ -105138,10 +105391,10 @@
                                     {
                                       "type": "frame",
                                       "id": "it8ci",
-                                      "name": "Draft/FrameLightbox/motion",
-                                      "context": "Draft · MO28.3 Enlarged view of a frame · motion",
+                                      "name": "Draft/FrameLightbox/animated",
+                                      "context": "Draft · MO28.3 Expanded frame · animated · plays, with transport",
                                       "reusable": {
-                                        "source": "motion"
+                                        "content": "animated"
                                       },
                                       "clip": true,
                                       "width": 1440,
@@ -105167,11 +105420,13 @@
                                           "alignItems": "center",
                                           "children": [
                                             {
-                                              "id": "D9GAx",
+                                              "id": "wwsex",
                                               "type": "ref",
-                                              "ref": "s0LQn",
+                                              "ref": "DDqed",
                                               "name": "Source icon",
-                                              "fill": "#FFFFFF"
+                                              "fill": "$icon/secondary",
+                                              "width": 16,
+                                              "height": 16
                                             },
                                             {
                                               "type": "text",
@@ -105189,7 +105444,7 @@
                                               "id": "OURXE",
                                               "name": "Meta",
                                               "fill": "#FFFFFFB3",
-                                              "content": "Motion · composition · 2.0 s · 60 fps",
+                                              "content": "Frame · 2.0 s · 60 fps · from Motion",
                                               "lineHeight": "$type/ui-sm-lh",
                                               "fontFamily": "$font/ui",
                                               "fontSize": "$type/ui-sm",
@@ -105509,10 +105764,10 @@
                                     {
                                       "type": "frame",
                                       "id": "tgqk4",
-                                      "name": "Draft/FrameLightbox/design",
-                                      "context": "Draft · MO28.3 Enlarged view of a frame · design",
+                                      "name": "Draft/FrameLightbox/static",
+                                      "context": "Draft · MO28.3 Expanded frame · static · still",
                                       "reusable": {
-                                        "source": "design"
+                                        "content": "static"
                                       },
                                       "clip": true,
                                       "width": 1440,
@@ -105538,11 +105793,13 @@
                                           "alignItems": "center",
                                           "children": [
                                             {
-                                              "id": "Rvl18",
+                                              "id": "EPtD3",
                                               "type": "ref",
-                                              "ref": "fndYD",
+                                              "ref": "DDqed",
                                               "name": "Source icon",
-                                              "fill": "#FFFFFF"
+                                              "fill": "$icon/secondary",
+                                              "width": 16,
+                                              "height": 16
                                             },
                                             {
                                               "type": "text",
@@ -105560,7 +105817,7 @@
                                               "id": "dT7PP",
                                               "name": "Meta",
                                               "fill": "#FFFFFFB3",
-                                              "content": "Design · frame · 390 × 844",
+                                              "content": "Frame · 390 × 844 · from Design",
                                               "lineHeight": "$type/ui-sm-lh",
                                               "fontFamily": "$font/ui",
                                               "fontSize": "$type/ui-sm",
@@ -118644,7 +118901,7 @@
                                       "content": "Send to Draft and expanded preview (MO28)"
                                     },
                                     "DyKjI": {
-                                      "content": "ContextMenu/Frame: the frame or composition menu in Design and Motion, with “Send to Draft”. Card/FramePreview: the lightweight card created in Draft, linked to the original frame · source design (static, shows its size) or motion (play icon and duration) · default, hover (“Double-click to expand” hint) or selected. Draft/FrameLightbox: the expanded preview a double-click opens."
+                                      "content": "One frame component, whatever mode it comes from. Card/Frame: the card Send to Draft creates, linked to the original; header “Frame”. Content animated (has motion: plays its loop, play icon and duration) or static (no motion: a still with its size) · default, hover (“Double-click to expand”) or selected. Draft/FrameLightbox: the expanded view, with transport only when animated. ContextMenu/Frame: Send to Draft, then Open in Motion when animated, or Open in Design and Add motion… when static."
                                     }
                                   }
                                 },
@@ -118657,8 +118914,17 @@
                                     {
                                       "id": "N2eus",
                                       "type": "ref",
-                                      "ref": "GpY6b",
-                                      "name": "ContextMenu/Frame"
+                                      "ref": "k4p2P2",
+                                      "name": "ContextMenu/Frame/animated"
+                                    },
+                                    {
+                                      "id": "s6DZY7",
+                                      "type": "ref",
+                                      "ref": "k4p2P2",
+                                      "variant": {
+                                        "content": "static"
+                                      },
+                                      "name": "ContextMenu/Frame/static"
                                     },
                                     {
                                       "type": "frame",
@@ -118676,60 +118942,60 @@
                                           "type": "ref",
                                           "ref": "K8wIMt",
                                           "variant": {
-                                            "source": "motion",
+                                            "content": "animated",
                                             "state": "default"
                                           },
-                                          "name": "Card/FramePreview/motion/default"
+                                          "name": "Card/Frame/animated/default"
                                         },
                                         {
                                           "id": "ca8uG",
                                           "type": "ref",
                                           "ref": "K8wIMt",
                                           "variant": {
-                                            "source": "motion",
+                                            "content": "animated",
                                             "state": "hover"
                                           },
-                                          "name": "Card/FramePreview/motion/hover"
+                                          "name": "Card/Frame/animated/hover"
                                         },
                                         {
                                           "id": "KtT7j",
                                           "type": "ref",
                                           "ref": "K8wIMt",
                                           "variant": {
-                                            "source": "motion",
+                                            "content": "animated",
                                             "state": "selected"
                                           },
-                                          "name": "Card/FramePreview/motion/selected"
+                                          "name": "Card/Frame/animated/selected"
                                         },
                                         {
                                           "id": "F1cKTh",
                                           "type": "ref",
                                           "ref": "K8wIMt",
                                           "variant": {
-                                            "source": "design",
+                                            "content": "static",
                                             "state": "default"
                                           },
-                                          "name": "Card/FramePreview/design/default"
+                                          "name": "Card/Frame/static/default"
                                         },
                                         {
                                           "id": "zYRsn",
                                           "type": "ref",
                                           "ref": "K8wIMt",
                                           "variant": {
-                                            "source": "design",
+                                            "content": "static",
                                             "state": "hover"
                                           },
-                                          "name": "Card/FramePreview/design/hover"
+                                          "name": "Card/Frame/static/hover"
                                         },
                                         {
                                           "id": "bVher",
                                           "type": "ref",
                                           "ref": "K8wIMt",
                                           "variant": {
-                                            "source": "design",
+                                            "content": "static",
                                             "state": "selected"
                                           },
-                                          "name": "Card/FramePreview/design/selected"
+                                          "name": "Card/Frame/static/selected"
                                         }
                                       ]
                                     }
@@ -118751,19 +119017,19 @@
                                       "id": "RHc8C",
                                       "type": "ref",
                                       "ref": "r6rWbr",
+                                      "name": "Draft/FrameLightbox/animated",
                                       "variant": {
-                                        "source": "motion"
-                                      },
-                                      "name": "Draft/FrameLightbox/motion"
+                                        "content": "animated"
+                                      }
                                     },
                                     {
                                       "id": "o6vV4d",
                                       "type": "ref",
                                       "ref": "r6rWbr",
+                                      "name": "Draft/FrameLightbox/static",
                                       "variant": {
-                                        "source": "design"
-                                      },
-                                      "name": "Draft/FrameLightbox/design"
+                                        "content": "static"
+                                      }
                                     }
                                   ]
                                 }
@@ -158544,10 +158810,10 @@
                                   "type": "ref",
                                   "ref": "K8wIMt",
                                   "variant": {
-                                    "source": "motion",
+                                    "content": "animated",
                                     "state": "default"
                                   },
-                                  "name": "Preview Card · Entrance",
+                                  "name": "Frame card · Card · Intro",
                                   "x": 72,
                                   "y": 140,
                                   "descendants": {
@@ -158561,18 +158827,24 @@
                                   "type": "ref",
                                   "ref": "K8wIMt",
                                   "variant": {
-                                    "source": "motion",
+                                    "content": "animated",
                                     "state": "hover"
                                   },
-                                  "name": "Preview Portada · Bucle",
+                                  "name": "Frame card · Cover · Loop",
                                   "x": 344,
                                   "y": 140,
                                   "descendants": {
+                                    "Hzhvj/zxQuv": {
+                                      "content": "2.4 s · 60 fps · from Motion · 1 h ago"
+                                    },
+                                    "xpKJX": {
+                                      "content": "2.4 s"
+                                    },
                                     "jsGk8": {
                                       "content": "Cover · Loop"
                                     },
                                     "wUcOZ": {
-                                      "content": "Composition · 60 fps · 1 h ago"
+                                      "content": "2.4 s · 60 fps · from Motion · 1 h ago"
                                     }
                                   }
                                 },
@@ -158581,15 +158853,18 @@
                                   "type": "ref",
                                   "ref": "K8wIMt",
                                   "variant": {
-                                    "source": "design",
+                                    "content": "static",
                                     "state": "default"
                                   },
-                                  "name": "Preview Perfil",
+                                  "name": "Frame card · Profile",
                                   "x": 616,
                                   "y": 140,
                                   "descendants": {
                                     "wiHgd": {
                                       "content": "Profile"
+                                    },
+                                    "wiyX3": {
+                                      "content": "390 × 844 · from Design · Recipe app / Profile"
                                     }
                                   }
                                 },
@@ -158598,10 +158873,10 @@
                                   "type": "ref",
                                   "ref": "K8wIMt",
                                   "variant": {
-                                    "source": "design",
+                                    "content": "static",
                                     "state": "selected"
                                   },
-                                  "name": "Preview Inicio",
+                                  "name": "Frame card · Home",
                                   "x": 888,
                                   "y": 140,
                                   "descendants": {
@@ -158614,7 +158889,7 @@
                                       "content": "Home"
                                     },
                                     "olHNB": {
-                                      "content": "Frame · Recipe app / Home"
+                                      "content": "390 × 844 · from Design · Recipe app / Home"
                                     }
                                   }
                                 },
@@ -158805,11 +159080,11 @@
                                   "id": "OcF4f",
                                   "type": "ref",
                                   "ref": "K8wIMt",
-                                  "name": "Preview Card · Entrance",
+                                  "name": "Frame card · Card · Intro",
                                   "x": 72,
                                   "y": 140,
                                   "variant": {
-                                    "source": "motion",
+                                    "content": "animated",
                                     "state": "default"
                                   },
                                   "descendants": {
@@ -158822,19 +159097,25 @@
                                   "id": "KHzzs",
                                   "type": "ref",
                                   "ref": "K8wIMt",
-                                  "name": "Preview Portada · Bucle",
+                                  "name": "Frame card · Cover · Loop",
                                   "x": 344,
                                   "y": 140,
                                   "variant": {
-                                    "source": "motion",
+                                    "content": "animated",
                                     "state": "hover"
                                   },
                                   "descendants": {
+                                    "Hzhvj/zxQuv": {
+                                      "content": "2.4 s · 60 fps · from Motion · 1 h ago"
+                                    },
+                                    "xpKJX": {
+                                      "content": "2.4 s"
+                                    },
                                     "jsGk8": {
                                       "content": "Cover · Loop"
                                     },
                                     "wUcOZ": {
-                                      "content": "Composition · 60 fps · 1 h ago"
+                                      "content": "2.4 s · 60 fps · from Motion · 1 h ago"
                                     }
                                   }
                                 },
@@ -158842,16 +159123,19 @@
                                   "id": "A3nf0Z",
                                   "type": "ref",
                                   "ref": "K8wIMt",
-                                  "name": "Preview Perfil",
+                                  "name": "Frame card · Profile",
                                   "x": 616,
                                   "y": 140,
                                   "variant": {
-                                    "source": "design",
+                                    "content": "static",
                                     "state": "default"
                                   },
                                   "descendants": {
                                     "wiHgd": {
                                       "content": "Profile"
+                                    },
+                                    "wiyX3": {
+                                      "content": "390 × 844 · from Design · Recipe app / Profile"
                                     }
                                   }
                                 },
@@ -158859,11 +159143,11 @@
                                   "id": "T6WzEf",
                                   "type": "ref",
                                   "ref": "K8wIMt",
-                                  "name": "Preview Inicio",
+                                  "name": "Frame card · Home",
                                   "x": 888,
                                   "y": 140,
                                   "variant": {
-                                    "source": "design",
+                                    "content": "static",
                                     "state": "selected"
                                   },
                                   "descendants": {
@@ -158876,7 +159160,7 @@
                                       "content": "Home"
                                     },
                                     "olHNB": {
-                                      "content": "Frame · Recipe app / Home"
+                                      "content": "390 × 844 · from Design · Recipe app / Home"
                                     }
                                   }
                                 },
@@ -158970,12 +159254,12 @@
                           "id": "d0O5B0",
                           "type": "ref",
                           "ref": "r6rWbr",
-                          "variant": {
-                            "source": "motion"
-                          },
                           "name": "Lightbox",
                           "x": 0,
-                          "y": 0
+                          "y": 0,
+                          "variant": {
+                            "content": "animated"
+                          }
                         }
                       ]
                     },
@@ -159086,11 +159370,11 @@
                                   "id": "erm18",
                                   "type": "ref",
                                   "ref": "K8wIMt",
-                                  "name": "Preview Card · Entrance",
+                                  "name": "Frame card · Card · Intro",
                                   "x": 72,
                                   "y": 140,
                                   "variant": {
-                                    "source": "motion",
+                                    "content": "animated",
                                     "state": "default"
                                   },
                                   "descendants": {
@@ -159103,19 +159387,25 @@
                                   "id": "g535Mo",
                                   "type": "ref",
                                   "ref": "K8wIMt",
-                                  "name": "Preview Portada · Bucle",
+                                  "name": "Frame card · Cover · Loop",
                                   "x": 344,
                                   "y": 140,
                                   "variant": {
-                                    "source": "motion",
+                                    "content": "animated",
                                     "state": "hover"
                                   },
                                   "descendants": {
+                                    "Hzhvj/zxQuv": {
+                                      "content": "2.4 s · 60 fps · from Motion · 1 h ago"
+                                    },
+                                    "xpKJX": {
+                                      "content": "2.4 s"
+                                    },
                                     "jsGk8": {
                                       "content": "Cover · Loop"
                                     },
                                     "wUcOZ": {
-                                      "content": "Composition · 60 fps · 1 h ago"
+                                      "content": "2.4 s · 60 fps · from Motion · 1 h ago"
                                     }
                                   }
                                 },
@@ -159123,16 +159413,19 @@
                                   "id": "v4jC7",
                                   "type": "ref",
                                   "ref": "K8wIMt",
-                                  "name": "Preview Perfil",
+                                  "name": "Frame card · Profile",
                                   "x": 616,
                                   "y": 140,
                                   "variant": {
-                                    "source": "design",
+                                    "content": "static",
                                     "state": "default"
                                   },
                                   "descendants": {
                                     "wiHgd": {
                                       "content": "Profile"
+                                    },
+                                    "wiyX3": {
+                                      "content": "390 × 844 · from Design · Recipe app / Profile"
                                     }
                                   }
                                 },
@@ -159140,11 +159433,11 @@
                                   "id": "T8c9b",
                                   "type": "ref",
                                   "ref": "K8wIMt",
-                                  "name": "Preview Inicio",
+                                  "name": "Frame card · Home",
                                   "x": 888,
                                   "y": 140,
                                   "variant": {
-                                    "source": "design",
+                                    "content": "static",
                                     "state": "selected"
                                   },
                                   "descendants": {
@@ -159157,7 +159450,7 @@
                                       "content": "Home"
                                     },
                                     "olHNB": {
-                                      "content": "Frame · Recipe app / Home"
+                                      "content": "390 × 844 · from Design · Recipe app / Home"
                                     }
                                   }
                                 },
@@ -159251,12 +159544,12 @@
                           "id": "wFw68",
                           "type": "ref",
                           "ref": "r6rWbr",
-                          "variant": {
-                            "source": "design"
-                          },
                           "name": "Lightbox",
                           "x": 0,
-                          "y": 0
+                          "y": 0,
+                          "variant": {
+                            "content": "static"
+                          }
                         }
                       ]
                     },
@@ -165262,11 +165555,11 @@
                                   "id": "tF4tx",
                                   "type": "ref",
                                   "ref": "K8wIMt",
-                                  "name": "Preview Card · Entrance",
+                                  "name": "Frame card · Card · Intro",
                                   "x": 72,
                                   "y": 140,
                                   "variant": {
-                                    "source": "motion",
+                                    "content": "animated",
                                     "state": "default"
                                   },
                                   "descendants": {
@@ -165279,19 +165572,25 @@
                                   "id": "D8NSE",
                                   "type": "ref",
                                   "ref": "K8wIMt",
-                                  "name": "Preview Portada · Bucle",
+                                  "name": "Frame card · Cover · Loop",
                                   "x": 344,
                                   "y": 140,
                                   "variant": {
-                                    "source": "motion",
+                                    "content": "animated",
                                     "state": "hover"
                                   },
                                   "descendants": {
+                                    "Hzhvj/zxQuv": {
+                                      "content": "2.4 s · 60 fps · from Motion · 1 h ago"
+                                    },
+                                    "xpKJX": {
+                                      "content": "2.4 s"
+                                    },
                                     "jsGk8": {
                                       "content": "Cover · Loop"
                                     },
                                     "wUcOZ": {
-                                      "content": "Composition · 60 fps · 1 h ago"
+                                      "content": "2.4 s · 60 fps · from Motion · 1 h ago"
                                     }
                                   }
                                 },
@@ -165299,16 +165598,19 @@
                                   "id": "gmw2b",
                                   "type": "ref",
                                   "ref": "K8wIMt",
-                                  "name": "Preview Perfil",
+                                  "name": "Frame card · Profile",
                                   "x": 616,
                                   "y": 140,
                                   "variant": {
-                                    "source": "design",
+                                    "content": "static",
                                     "state": "default"
                                   },
                                   "descendants": {
                                     "wiHgd": {
                                       "content": "Profile"
+                                    },
+                                    "wiyX3": {
+                                      "content": "390 × 844 · from Design · Recipe app / Profile"
                                     }
                                   }
                                 },
@@ -165316,11 +165618,11 @@
                                   "id": "rm25k",
                                   "type": "ref",
                                   "ref": "K8wIMt",
-                                  "name": "Preview Inicio",
+                                  "name": "Frame card · Home",
                                   "x": 888,
                                   "y": 140,
                                   "variant": {
-                                    "source": "design",
+                                    "content": "static",
                                     "state": "selected"
                                   },
                                   "descendants": {
@@ -165333,7 +165635,7 @@
                                       "content": "Home"
                                     },
                                     "olHNB": {
-                                      "content": "Frame · Recipe app / Home"
+                                      "content": "390 × 844 · from Design · Recipe app / Home"
                                     }
                                   }
                                 },
@@ -165524,11 +165826,11 @@
                                   "id": "bZtYn",
                                   "type": "ref",
                                   "ref": "K8wIMt",
-                                  "name": "Preview Card · Entrance",
+                                  "name": "Frame card · Card · Intro",
                                   "x": 72,
                                   "y": 140,
                                   "variant": {
-                                    "source": "motion",
+                                    "content": "animated",
                                     "state": "default"
                                   },
                                   "descendants": {
@@ -165541,19 +165843,25 @@
                                   "id": "H0XYd",
                                   "type": "ref",
                                   "ref": "K8wIMt",
-                                  "name": "Preview Portada · Bucle",
+                                  "name": "Frame card · Cover · Loop",
                                   "x": 344,
                                   "y": 140,
                                   "variant": {
-                                    "source": "motion",
+                                    "content": "animated",
                                     "state": "hover"
                                   },
                                   "descendants": {
+                                    "Hzhvj/zxQuv": {
+                                      "content": "2.4 s · 60 fps · from Motion · 1 h ago"
+                                    },
+                                    "xpKJX": {
+                                      "content": "2.4 s"
+                                    },
                                     "jsGk8": {
                                       "content": "Cover · Loop"
                                     },
                                     "wUcOZ": {
-                                      "content": "Composition · 60 fps · 1 h ago"
+                                      "content": "2.4 s · 60 fps · from Motion · 1 h ago"
                                     }
                                   }
                                 },
@@ -165561,16 +165869,19 @@
                                   "id": "vPMp6",
                                   "type": "ref",
                                   "ref": "K8wIMt",
-                                  "name": "Preview Perfil",
+                                  "name": "Frame card · Profile",
                                   "x": 616,
                                   "y": 140,
                                   "variant": {
-                                    "source": "design",
+                                    "content": "static",
                                     "state": "default"
                                   },
                                   "descendants": {
                                     "wiHgd": {
                                       "content": "Profile"
+                                    },
+                                    "wiyX3": {
+                                      "content": "390 × 844 · from Design · Recipe app / Profile"
                                     }
                                   }
                                 },
@@ -165578,11 +165889,11 @@
                                   "id": "FT37s",
                                   "type": "ref",
                                   "ref": "K8wIMt",
-                                  "name": "Preview Inicio",
+                                  "name": "Frame card · Home",
                                   "x": 888,
                                   "y": 140,
                                   "variant": {
-                                    "source": "design",
+                                    "content": "static",
                                     "state": "selected"
                                   },
                                   "descendants": {
@@ -165595,7 +165906,7 @@
                                       "content": "Home"
                                     },
                                     "olHNB": {
-                                      "content": "Frame · Recipe app / Home"
+                                      "content": "390 × 844 · from Design · Recipe app / Home"
                                     }
                                   }
                                 },
@@ -165693,7 +166004,7 @@
                           "x": 0,
                           "y": 0,
                           "variant": {
-                            "source": "motion"
+                            "content": "animated"
                           }
                         }
                       ]
@@ -165805,11 +166116,11 @@
                                   "id": "egDSo",
                                   "type": "ref",
                                   "ref": "K8wIMt",
-                                  "name": "Preview Card · Entrance",
+                                  "name": "Frame card · Card · Intro",
                                   "x": 72,
                                   "y": 140,
                                   "variant": {
-                                    "source": "motion",
+                                    "content": "animated",
                                     "state": "default"
                                   },
                                   "descendants": {
@@ -165822,19 +166133,25 @@
                                   "id": "H9phHU",
                                   "type": "ref",
                                   "ref": "K8wIMt",
-                                  "name": "Preview Portada · Bucle",
+                                  "name": "Frame card · Cover · Loop",
                                   "x": 344,
                                   "y": 140,
                                   "variant": {
-                                    "source": "motion",
+                                    "content": "animated",
                                     "state": "hover"
                                   },
                                   "descendants": {
+                                    "Hzhvj/zxQuv": {
+                                      "content": "2.4 s · 60 fps · from Motion · 1 h ago"
+                                    },
+                                    "xpKJX": {
+                                      "content": "2.4 s"
+                                    },
                                     "jsGk8": {
                                       "content": "Cover · Loop"
                                     },
                                     "wUcOZ": {
-                                      "content": "Composition · 60 fps · 1 h ago"
+                                      "content": "2.4 s · 60 fps · from Motion · 1 h ago"
                                     }
                                   }
                                 },
@@ -165842,16 +166159,19 @@
                                   "id": "O7Ar3E",
                                   "type": "ref",
                                   "ref": "K8wIMt",
-                                  "name": "Preview Perfil",
+                                  "name": "Frame card · Profile",
                                   "x": 616,
                                   "y": 140,
                                   "variant": {
-                                    "source": "design",
+                                    "content": "static",
                                     "state": "default"
                                   },
                                   "descendants": {
                                     "wiHgd": {
                                       "content": "Profile"
+                                    },
+                                    "wiyX3": {
+                                      "content": "390 × 844 · from Design · Recipe app / Profile"
                                     }
                                   }
                                 },
@@ -165859,11 +166179,11 @@
                                   "id": "JX1dQ",
                                   "type": "ref",
                                   "ref": "K8wIMt",
-                                  "name": "Preview Inicio",
+                                  "name": "Frame card · Home",
                                   "x": 888,
                                   "y": 140,
                                   "variant": {
-                                    "source": "design",
+                                    "content": "static",
                                     "state": "selected"
                                   },
                                   "descendants": {
@@ -165876,7 +166196,7 @@
                                       "content": "Home"
                                     },
                                     "olHNB": {
-                                      "content": "Frame · Recipe app / Home"
+                                      "content": "390 × 844 · from Design · Recipe app / Home"
                                     }
                                   }
                                 },
@@ -165974,7 +166294,7 @@
                           "x": 0,
                           "y": 0,
                           "variant": {
-                            "source": "design"
+                            "content": "static"
                           }
                         }
                       ]
@@ -172660,10 +172980,13 @@
                         {
                           "id": "J3wXAq",
                           "type": "ref",
-                          "ref": "GpY6b",
+                          "ref": "k4p2P2",
                           "name": "ContextMenu",
                           "x": 560,
-                          "y": 200
+                          "y": 200,
+                          "variant": {
+                            "content": "static"
+                          }
                         },
                         {
                           "id": "n7DZmj",
@@ -178354,10 +178677,13 @@
                         {
                           "id": "z70wN7",
                           "type": "ref",
-                          "ref": "GpY6b",
+                          "ref": "k4p2P2",
                           "name": "ContextMenu",
                           "x": 560,
-                          "y": 200
+                          "y": 200,
+                          "variant": {
+                            "content": "static"
+                          }
                         },
                         {
                           "id": "Qkpr1",
@@ -201612,10 +201938,13 @@
                         {
                           "id": "CSzDF",
                           "type": "ref",
-                          "ref": "GpY6b",
+                          "ref": "k4p2P2",
                           "name": "ContextMenu",
                           "x": 236,
                           "y": 150,
+                          "variant": {
+                            "content": "animated"
+                          },
                           "descendants": {
                             "ztUmj/fJW0X": {
                               "content": "Open in Design"
@@ -204837,10 +205166,13 @@
                         {
                           "id": "Y5WgJq",
                           "type": "ref",
-                          "ref": "GpY6b",
+                          "ref": "k4p2P2",
                           "name": "ContextMenu",
                           "x": 236,
                           "y": 150,
+                          "variant": {
+                            "content": "animated"
+                          },
                           "descendants": {
                             "ztUmj/fJW0X": {
                               "content": "Open in Design"

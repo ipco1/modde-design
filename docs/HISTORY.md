@@ -238,6 +238,22 @@ Every agent adds an entry after each session: date, what changed and where, veri
   `fc-mcp`. **Not verified:** the app by a person (no app runs on this machine for now); MOA2 not re-run (a full-size
   export).
 
+## 2026-11-30 · One frame component, whatever the mode
+- Owner: no frame components split by mode; one component that plays when the frame has motion and stays still
+  when it doesn't, header "Frame", same states and actions.
+- Pencil, `04 · Draft components` › Send to Draft (light and dark):
+  - `Card/FramePreview` (axes source motion/design × state) is now `Card/Frame` with axes **content
+    animated/static** × state (default, hover, selected). Header "Frame" with the frame icon, no MOTION/DESIGN label.
+    Animated: play, duration badge, "2.0 s · 60 fps · from Motion". Static: no play, size badge, "390 × 844 · from
+    Design". The 30 instances in the Draft screens (D-14, D-15, D-16) keep their state and moved to the new axis.
+  - `Draft/FrameLightbox`: the same axis (animated with transport, static without); 6 instances moved.
+  - The frame context menu is now one component `ContextMenu/Frame` (animated/static): Send to Draft, then Open in
+    Motion when animated, or Open in Design and Add motion… when static. G-14 uses static, M-07 animated. Its
+    Spanish row names are English now.
+- App: nothing to change. It already has one kind, `ItemKind::FramePreview`, and the card and lightbox decide
+  animated or still from the frame's timeline (`motion/lightbox.rs` "Edit in Motion" or "Edit in Design").
+- Verified: Pencil screenshots of the components and of D-14 to D-16.
+
 ## 2026-11-30 · Pencil file fully in English
 - Owner: "is everything in English?" Scan of the whole file found Spanish left outside the visible text: the page
   name ("Página 1" → "Page 1"), 89 layer names (Button "con icono", Título 1–3, Rectángulo, Sin ordenar…) and the
