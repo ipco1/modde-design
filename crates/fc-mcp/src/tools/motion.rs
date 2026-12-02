@@ -191,7 +191,9 @@ fn keys_copy(server: &mut Server, args: Value) -> Result<Value, String> {
 /// Renders a composition at instants as PNG images you can look at (Motion: the viewer at the playhead). Each
 /// picture is the frame's box at that composition time; content that slides out of it is cut, as in the video.
 /// Returns one MCP image per instant, with its frame number and whether it shows the static design (every
-/// animated node as designed). `save_to` also writes the files. Nothing on the board changes.
+/// animated node as designed). `compositions` renders several at once (a button's Intro, Hover and Outro), each at
+/// `time_ms` or at its own start, middle and end; the answer then lists them in `renders`. `save_to` also writes
+/// the files. Nothing on the board changes.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct FrameRender {
     pub board: BoardId,
@@ -199,15 +201,18 @@ pub struct FrameRender {
     /// board's only one.
     #[serde(default)]
     pub composition: Option<NodeRef>,
-    /// One instant or several, in composition milliseconds (at most 12). Default: the start, the middle and the
-    /// end.
+    /// Several compositions instead of `composition`, named the same way, in order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compositions: Option<Vec<NodeRef>>,
+    /// One instant or several, in composition milliseconds (at most 12 pictures in all). Default: each
+    /// composition's start, middle and end.
     #[serde(default)]
     pub time_ms: Option<Times>,
     /// Pixels per world unit, 0.05–4. Default 1.
     #[serde(default)]
     pub scale: Option<f32>,
     /// Also write the PNGs: an absolute path ending in `.png`; with several instants each file gets `-<time>ms`
-    /// before the extension.
+    /// before the extension, and with `compositions` each also gets `-<frame>-<composition>` before that.
     #[serde(default)]
     pub save_to: Option<String>,
 }
@@ -220,6 +225,7 @@ pub enum Times {
     Many(Vec<f32>),
 }
 
+/// The instants of one composition.
 #[derive(Serialize)]
 struct Rendered {
     /// The composition's id (`composition_list`).
@@ -229,7 +235,22 @@ struct Rendered {
     frames: Vec<RenderedFrame>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     skipped: Vec<fc_core::export::svg::SkippedItem>,
+}
+
+/// What `composition_frame_render` answers for one composition: its instants, with the images.
+#[derive(Serialize)]
+struct RenderedOne {
+    #[serde(flatten)]
+    rendered: Rendered,
     /// Turned into MCP image blocks by `tool_result`, in the order of `frames`.
+    #[serde(rename = "_mcp_images")]
+    images: Vec<crate::McpImage>,
+}
+
+/// What it answers for `compositions`: each one's instants, the images in the same order.
+#[derive(Serialize)]
+struct RenderedMany {
+    renders: Vec<Rendered>,
     #[serde(rename = "_mcp_images")]
     images: Vec<crate::McpImage>,
 }
@@ -252,33 +273,87 @@ fn composition_frame_render(server: &mut Server, args: Value) -> Result<Value, S
     let save_to = render.save_to.as_deref().map(super::design_tree::check_png_path).transpose()?;
     crate::fonts::register_board(server, render.board);
     let (doc, _) = server.board_doc(render.board)?;
-    let composition = chosen_composition(&doc, &render.composition)?;
-    let times = match &render.time_ms {
+    let compositions = match (&render.composition, &render.compositions) {
+        (Some(_), Some(_)) => return Err("give `composition` or `compositions`, not both".into()),
+        (_, Some(references)) if references.is_empty() => return Err("name at least one in `compositions`".into()),
+        (_, Some(references)) => {
+            references.iter().map(|reference| chosen_composition(&doc, &Some(reference.clone()))).collect()
+        }
+        (one, None) => chosen_composition(&doc, one).map(|composition| vec![composition]),
+    }?;
+    let times_of = |composition: &fc_core::motion::Composition| match &render.time_ms {
         Some(Times::One(time)) => vec![*time],
         Some(Times::Many(times)) => times.clone(),
         None => vec![0.0, composition.duration_ms * 0.5, composition.duration_ms],
     };
-    if times.is_empty() || times.len() > MAX_RENDER_TIMES {
-        return Err(format!("give 1 to {MAX_RENDER_TIMES} times"));
+    let picture_count: usize = compositions.iter().map(|composition| times_of(composition).len()).sum();
+    if compositions.iter().any(|composition| times_of(composition).is_empty()) || picture_count > MAX_RENDER_TIMES {
+        return Err(format!("give 1 to {MAX_RENDER_TIMES} instants in all"));
     }
-    let frame = doc.item(composition.frame).ok_or("the composition's frame is gone")?;
+    let scale = render.scale.unwrap_or(DEFAULT_RENDER_SCALE);
+    let is_many = render.compositions.is_some();
+    let mut renders = Vec::new();
+    let mut images = Vec::new();
+    for composition in compositions {
+        let times = times_of(composition);
+        let target = save_to.as_ref().map(|path| {
+            let stem = fc_core::motion::output::file_stem(&target::qualified_name(&doc, composition));
+            let path = if is_many { with_suffix(path, &stem) } else { path.clone() };
+            SaveTarget { path, count: times.len() }
+        });
+        let look = Look { doc: &doc, composition, times: &times, scale, save_to: target.as_ref() };
+        let (rendered, mut pictures) = render_instants(server, &look)?;
+        renders.push(rendered);
+        images.append(&mut pictures);
+    }
+    if is_many {
+        return to_json(RenderedMany { renders, images });
+    }
+    let rendered = renders.pop().ok_or("nothing was rendered")?;
+    to_json(RenderedOne { rendered, images })
+}
+
+/// One composition's instants to draw.
+struct Look<'a> {
+    doc: &'a fc_core::Document,
+    composition: &'a fc_core::motion::Composition,
+    times: &'a [f32],
+    scale: f32,
+    save_to: Option<&'a SaveTarget>,
+}
+
+/// Where its PNGs go, and how many instants share the path.
+struct SaveTarget {
+    path: std::path::PathBuf,
+    count: usize,
+}
+
+/// `path` with `-<suffix>` before its extension.
+fn with_suffix(path: &std::path::Path, suffix: &str) -> std::path::PathBuf {
+    let stem = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or("frame");
+    path.with_file_name(format!("{stem}-{suffix}.png"))
+}
+
+/// Draws `look`'s instants: their descriptions and their images.
+fn render_instants(server: &Server, look: &Look) -> Result<(Rendered, Vec<crate::McpImage>), String> {
+    let composition = look.composition;
+    let frame = look.doc.item(composition.frame).ok_or("the composition's frame is gone")?;
     let framing = fc_core::export::svg::Framing {
         area: Some(frame.transform.aabb()),
         background: composition.background,
     };
     let assets_dir = fc_core::project::assets_dir(server.root());
     let read_asset = |id: &str| std::fs::read(fc_core::assets::asset_path(&assets_dir, id)).ok();
-    let scale = render.scale.unwrap_or(DEFAULT_RENDER_SCALE);
     let mut frames = Vec::new();
     let mut images = Vec::new();
     let mut skipped = Vec::new();
-    for time_ms in times {
-        let posed = evaluate::frame_at(&doc, composition.id(), time_ms).map_err(|error| error.to_string())?;
+    for &time_ms in look.times {
+        let posed = evaluate::frame_at(look.doc, composition.id(), time_ms).map_err(|error| error.to_string())?;
         let export = fc_core::export::svg::export_framed(&posed, &[composition.frame], &read_asset, framing)
             .map_err(|error| error.to_string())?;
-        let png = fc_render::png(&export.svg, export.size, scale)?;
-        let saved_to = match &save_to {
-            Some(path) => Some(write_png(path, time_ms, render_count(&render), &png.bytes)?),
+        let png = fc_render::png(&export.svg, export.size, look.scale)?;
+        let saved_to = match look.save_to {
+            Some(target) => Some(write_png(&target.path, time_ms, target.count, &png.bytes)?),
             None => None,
         };
         let clamped = time_ms.clamp(0.0, composition.duration_ms);
@@ -287,7 +362,7 @@ fn composition_frame_render(server: &mut Server, args: Value) -> Result<Value, S
             frame: (clamped * composition.fps / 1_000.0).round() as u32,
             width: png.width,
             height: png.height,
-            is_static_design: evaluate::pose_at(&doc, composition, time_ms).is_at_rest(),
+            is_static_design: evaluate::pose_at(look.doc, composition, time_ms).is_at_rest(),
             saved_to,
         });
         images.push(crate::McpImage { data: crate::base64::encode(&png.bytes), mime_type: "image/png".into() });
@@ -299,9 +374,8 @@ fn composition_frame_render(server: &mut Server, args: Value) -> Result<Value, S
         name: composition.name.clone(),
         frames,
         skipped,
-        images,
     };
-    to_json(rendered)
+    Ok((rendered, images))
 }
 
 /// The composition `reference` names (a name, a frame, `"Frame/Name"`, an id), or the board's only one.
@@ -317,14 +391,6 @@ pub(super) fn chosen_composition<'a>(
             [] => Err("this board has no composition; start with composition_create".into()),
             _ => Err("this board has several compositions; say which in `composition`".into()),
         },
-    }
-}
-
-fn render_count(render: &FrameRender) -> usize {
-    match &render.time_ms {
-        Some(Times::Many(times)) => times.len(),
-        Some(Times::One(_)) => 1,
-        None => 3,
     }
 }
 
@@ -473,7 +539,9 @@ Each operation is also a tool of the same name with `board`.
 
 ## Look (1 call)
 `composition_frame_render` with `time_ms: [0, 1000, 2000]` returns one PNG per instant (default: start, middle,
-end) and says which frames show the static design (`is_static_design`). `timeline_read` lists layers with
+end) and says which frames show the static design (`is_static_design`). `compositions: ["Button/Intro",
+"Button/Hover", "Button/Outro"]` looks at several in one call, each at its own start, middle and end (12 pictures
+at most). `timeline_read` lists layers with
 `start_ms`, `end_ms` and keys (filter with `nodes`, `properties`; `include_keys: false` for a summary).
 
 ## Export (1 call)

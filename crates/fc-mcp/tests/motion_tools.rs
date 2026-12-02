@@ -438,6 +438,19 @@ fn a_frame_gets_named_compositions_that_render_and_list_on_their_own() {
     let default = session.ok("composition_frame_render", json!({ "board": board, "composition": "Button",
         "time_ms": 0 }));
     assert_eq!(default["name"], "Hover", "a frame names its default");
+    let both = session.ok("composition_frame_render", json!({ "board": board,
+        "compositions": ["Button/Intro", "Hover"] }));
+    let renders = both["renders"].as_array().unwrap();
+    let instants: Vec<(String, Vec<f64>)> = renders
+        .iter()
+        .map(|render| (render["name"].as_str().unwrap().to_owned(),
+            render["frames"].as_array().unwrap().iter().map(|frame| frame["time_ms"].as_f64().unwrap()).collect()))
+        .collect();
+    assert_eq!(instants, vec![("Intro".to_owned(), vec![0.0, 300.0, 600.0]), ("Hover".to_owned(),
+        vec![0.0, 100.0, 200.0])], "each at its own start, middle and end");
+    let too_many = session.fail("composition_frame_render", json!({ "board": board,
+        "compositions": ["Intro", "Hover", "Outro"], "time_ms": [0, 1, 2, 3, 4] }));
+    assert!(too_many.contains("1 to 12"), "{too_many}");
 }
 
 #[test]
