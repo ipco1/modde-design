@@ -28,7 +28,7 @@ use crate::components::{self, ComponentRole, Tree};
 use crate::design_tree::{self, NodeRef, find, spec::ColorValue};
 use crate::math::V2;
 use crate::model::{Document, Id, Item, ItemKind};
-use crate::motion::composition::{MAX_DURATION_MS, Property};
+use crate::motion::composition::{Composition, MAX_DURATION_MS, Property};
 use crate::motion::easing::{Easing, EasingPreset};
 use crate::motion::timing::{self, DurationValue, EasingValue};
 use std::collections::BTreeMap;
@@ -71,7 +71,7 @@ impl Run<'_> {
         let start_ms = check_time(transition.start_ms.unwrap_or(0.0), "start_ms")?;
         let tree = Tree::of(&self.doc);
         let mains = self.transition_mains(&tree, transition)?;
-        for main in mains {
+        for (main, chosen) in mains {
             // Timing variables take the values of the main's own mode.
             let chain = crate::variables::mode_chain(&self.doc, self.palette, main);
             let steps = timed_steps(&transition.steps, start_ms, self.palette, &chain)?;
@@ -79,7 +79,7 @@ impl Run<'_> {
             let mut notes = Vec::new();
             let planned = plan(&self.doc, &tree, main, &targets, &mut notes);
             self.notes.append(&mut notes);
-            let index = self.transition_composition(main, transition, &steps)?;
+            let index = self.transition_composition(main, chosen, transition, &steps)?;
             for node in planned {
                 let tracks: Vec<CopiedTrack> = node
                     .tracks
@@ -92,28 +92,28 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// The mains the transition starts from: `component` + `from`, else `composition`'s frame.
-    fn transition_mains(&mut self, tree: &Tree, transition: &VariantTransition) -> Result<Vec<Id>> {
+    /// The mains the transition starts from: `component` + `from`, else `composition`'s frame; each with the
+    /// composition the call named for it (`composition`, or the one the previous operation used), if any.
+    fn transition_mains(&mut self, tree: &Tree, transition: &VariantTransition) -> Result<Vec<(Id, Option<usize>)>> {
         let Some(reference) = &transition.component else {
             if !transition.from.is_empty() {
                 return Err("`from` picks variants of `component`; name the component set too".into());
             }
-            let frame = match &transition.composition {
-                // A main without a composition gets one, like with `component`.
-                Some(reference) => super::target::frame(&self.doc, reference)?,
+            let (frame, chosen) = match &transition.composition {
+                Some(reference) => self.named_composition(reference)?,
                 None => {
                     let index = self.composition(&None).map_err(|_| {
                         "name the component set and its variant (`component`: \"Button\", `from`: {\"state\": \
                          \"default\"}), or a main's `composition`"
                             .to_owned()
                     })?;
-                    self.compositions[index].frame
+                    (self.compositions[index].frame, Some(index))
                 }
             };
             if set_of(&self.doc, tree, frame).is_none() {
                 return Err(format!("frame {frame} is not a variant of a component set; only variants transition"));
             }
-            return Ok(vec![frame]);
+            return Ok(vec![(frame, chosen)]);
         };
         let named = component_candidates(&self.doc, reference);
         let roles: Vec<(Id, &ComponentRole)> = named
@@ -148,14 +148,29 @@ impl Run<'_> {
                 return Err(format!("main {main} is not in a component set; only variants transition"));
             }
         }
-        Ok(picked)
+        Ok(picked.into_iter().map(|main| (main, None)).collect())
     }
 
-    /// The index of `main`'s composition, made (played once, as long as the transition) when it has none, and grown
-    /// to the transition's end when shorter.
+    /// The main and composition `reference` names (`"Hover"`, `"Primary/Press"`, a main's name for its default), or
+    /// a main without a composition (it gets one, like with `component`).
+    fn named_composition(&self, reference: &NodeRef) -> Result<(Id, Option<usize>)> {
+        let error = match super::target::composition(&self.doc, &self.compositions, reference) {
+            Ok(index) => return Ok((self.compositions[index].frame, Some(index))),
+            Err(error) => error,
+        };
+        match super::target::frame(&self.doc, reference) {
+            Ok(frame) if !self.compositions.iter().any(|composition| composition.frame == frame) => Ok((frame, None)),
+            _ => Err(error),
+        }
+    }
+
+    /// The index of the composition of `main` the transition goes in, grown to the transition's end when shorter:
+    /// `chosen` (named by the call), else `main`'s composition called `transition.name`, else `main`'s default when
+    /// no name is given, else a new one (played as long as the transition) with that name or the variant values'.
     fn transition_composition(
         &mut self,
         main: Id,
+        chosen: Option<usize>,
         transition: &VariantTransition,
         steps: &[TimedStep],
     ) -> Result<usize> {
@@ -163,7 +178,13 @@ impl Run<'_> {
         if end_ms <= 0.0 || end_ms > MAX_DURATION_MS {
             return Err(format!("the transition must end after 0 and by {MAX_DURATION_MS} ms, not at {end_ms}"));
         }
-        let existing = self.compositions.iter().position(|composition| composition.frame == main);
+        let is_wanted = |composition: &Composition| match &transition.name {
+            Some(name) => composition.name == *name,
+            None => true,
+        };
+        let existing = chosen.or_else(|| {
+            self.compositions.iter().position(|composition| composition.frame == main && is_wanted(composition))
+        });
         let index = match existing {
             Some(index) => index,
             None => {
@@ -178,6 +199,7 @@ impl Run<'_> {
                     fps: None,
                     background: None,
                     repeat: None,
+                    id: None,
                 };
                 self.composition_create(&create)?;
                 self.compositions.len() - 1

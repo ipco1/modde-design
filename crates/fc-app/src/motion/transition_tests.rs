@@ -62,3 +62,27 @@ fn the_browser_s_pick_names_each_variant_by_what_differs_and_writes_one_step() {
     assert_eq!(fill_at(150.0), doc.item(hover).unwrap().style.fill, "the hover at 150 ms");
     assert_eq!(harness.app.motion_ui.transition.steps.len(), 1, "the section shows the step it wrote");
 }
+
+#[test]
+fn the_section_on_a_mains_second_composition_writes_its_keys_there() {
+    let children = json!([{ "type": "component_set", "key": "set", "name": "Button", "children": [
+        button("default", "#0C0A09", json!([8, 12])), button("hover", "#3F3B37", json!([8, 12]))] }]);
+    let mut harness = Harness::with_children("transition-second", children);
+    let (start, hover) = (harness.id("default"), harness.id("hover"));
+    assert!(super::edit::create_composition(&mut harness.app, start), "the default composition");
+    let second = super::edit::add_composition(&mut harness.app, start).expect("a second composition");
+    super::open_tab(&mut harness.app, second);
+    let open = super::composition(&harness.app).expect("the second composition is open").clone();
+    assert_eq!(open.id(), second);
+    harness.app.motion_ui.transition = TransitionDraft {
+        main: Some(start),
+        steps: vec![DraftStep { target: hover, duration_ms: 150.0, easing: EasingPreset::EaseOut }],
+        notes: Vec::new(),
+    };
+    assert!(super::transition::write_keys(&mut harness.app, open.id()));
+    let doc = &harness.app.doc;
+    assert!(doc.timeline.composition_by_id(second).unwrap().layer(start).is_some(), "the keys went to the open one");
+    assert!(doc.timeline.composition(start).unwrap().layers.is_empty(), "the main's default got none");
+    let fill_at = |time_ms: f32| frame_at(doc, second, time_ms).unwrap().item(start).unwrap().style.fill;
+    assert_eq!(fill_at(150.0), doc.item(hover).unwrap().style.fill, "the hover at 150 ms");
+}

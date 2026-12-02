@@ -318,7 +318,8 @@ plain easing also takes the variables' text (`"cubic-bezier(0.2, 0, 0, 1)"`), th
 **Variant transitions (MOA9, `scripts/scenarios/motion_variant_transition.py`).** `variant_transition` names a set
 and the variant values it starts from (`component: "Button"`, `from: {"state": "default"}`: every variant with
 them) and steps (`to`, `duration_ms`, `easing`, `delay_ms`). Each start variant gets a composition (once, as long as
-the steps) and keys computed node by node against each target variant (the one before's values with `to` laid
+the steps; with `name`, the main's composition of that name, so one main can hold *Hover in* and *Press* apart;
+without `component`, `composition` names the main's composition) and keys computed node by node against each target variant (the one before's values with `to` laid
 over): `x`/`y` from the root's top-left corner (a parent's move carries its children), `width`, `height`,
 `radius`, `opacity` and `fill` (bound fills stay bound). Differences are exact, so the last frame of each step is
 the variant, to the pixel. The keys are ordinary keys afterwards; run it again after editing the variants.

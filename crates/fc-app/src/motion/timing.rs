@@ -87,12 +87,12 @@ pub fn segment_length_ms(app: &FrankApp, keys: &[KeyRef]) -> Option<f32> {
 
 /// Binds the segments from `keys` to easing variable `name` (Saved easings, the Keyframe section).
 pub fn bind_easing(app: &mut FrankApp, keys: &[KeyRef], name: &str) {
-    let Some(frame) = app.motion_ui.active else { return };
+    let Some(composition) = app.motion_ui.active else { return };
     let ops = keys
         .iter()
         .map(|key| {
             let easing = Some(EasingValue::Variable(format!("${name}")));
-            let set = KeysInterpolationSet { pick: edit::key_pick(frame, key), easing, ..Default::default() };
+            let set = KeysInterpolationSet { pick: edit::key_pick(composition, key), easing, ..Default::default() };
             MotionOp::KeysInterpolationSet(set)
         })
         .collect();
@@ -102,7 +102,7 @@ pub fn bind_easing(app: &mut FrankApp, keys: &[KeyRef], name: &str) {
 /// "Detach (keep the curve)": each segment gets its current curve as a plain easing, so it no longer follows a
 /// variable.
 pub fn detach_easing(app: &mut FrankApp, keys: &[KeyRef]) {
-    let Some(frame) = app.motion_ui.active else { return };
+    let Some(composition) = app.motion_ui.active else { return };
     let curves: Vec<(KeyRef, Easing)> = keys
         .iter()
         .filter_map(|key| {
@@ -114,7 +114,7 @@ pub fn detach_easing(app: &mut FrankApp, keys: &[KeyRef]) {
         .iter()
         .map(|(key, easing)| {
             let easing = Some(EasingValue::Easing(*easing));
-            let set = KeysInterpolationSet { pick: edit::key_pick(frame, key), easing, ..Default::default() };
+            let set = KeysInterpolationSet { pick: edit::key_pick(composition, key), easing, ..Default::default() };
             MotionOp::KeysInterpolationSet(set)
         })
         .collect();
@@ -124,12 +124,12 @@ pub fn detach_easing(app: &mut FrankApp, keys: &[KeyRef]) {
 /// Binds the segments from `keys` to duration variable `name`, or detaches them with `None` (the keys stay where
 /// they are).
 pub fn bind_length(app: &mut FrankApp, keys: &[KeyRef], name: Option<&str>) {
-    let Some(frame) = app.motion_ui.active else { return };
+    let Some(composition) = app.motion_ui.active else { return };
     let length_ms = name.map(|name| format!("${name}"));
     let ops = keys
         .iter()
         .map(|key| {
-            let set = KeysLengthSet { pick: edit::key_pick(frame, key), length_ms: length_ms.clone() };
+            let set = KeysLengthSet { pick: edit::key_pick(composition, key), length_ms: length_ms.clone() };
             MotionOp::KeysLengthSet(set)
         })
         .collect();

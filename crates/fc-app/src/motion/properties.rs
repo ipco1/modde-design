@@ -50,7 +50,7 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
         composition_section(app, ui, &composition);
         super::component::main_line(ui, &app.doc, &composition);
         if app.doc.item(composition.frame).is_some_and(fc_core::components::is_main) {
-            super::transition::section(app, ui, composition.frame);
+            super::transition::section(app, ui, &composition);
         }
         let selected = edit::selected_nodes(app);
         if let [node] = selected.as_slice() {

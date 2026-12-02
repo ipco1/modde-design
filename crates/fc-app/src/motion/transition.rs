@@ -13,7 +13,7 @@ use crate::widgets::{self, ButtonKind, ButtonSize, SelectOption};
 use eframe::egui::{self, Ui};
 use fc_core::components::{self, ComponentRole, Tree};
 use fc_core::design_tree::NodeRef;
-use fc_core::motion::MotionOp;
+use fc_core::motion::{Composition, MotionOp};
 use fc_core::motion::apply::{TransitionStep, VariantTransition};
 use fc_core::motion::easing::{Easing, EasingPreset};
 use fc_core::motion::{MotionApply, MotionCommand};
@@ -98,9 +98,10 @@ fn variant_values(doc: &Document, main: Id) -> BTreeMap<String, String> {
     }
 }
 
-/// `variant_transition` for `main` through the draft's steps: each step's `to` is the target variant's values, so
-/// the core lays them over the variant before and lands on the target.
-pub fn operation(doc: &Document, main: Id, steps: &[DraftStep]) -> MotionOp {
+/// `variant_transition` through the draft's steps, into `composition` (`Composition::id` of one of a main's
+/// compositions; a main's own id names its default, and a main without one gets one): each step's `to` is the
+/// target variant's values, so the core lays them over the variant before and lands on the target.
+pub fn operation(doc: &Document, composition: Id, steps: &[DraftStep]) -> MotionOp {
     let steps = steps
         .iter()
         .map(|step| TransitionStep {
@@ -111,16 +112,17 @@ pub fn operation(doc: &Document, main: Id, steps: &[DraftStep]) -> MotionOp {
         })
         .collect();
     MotionOp::VariantTransition(VariantTransition {
-        composition: Some(NodeRef::Id(main)),
+        composition: Some(NodeRef::Id(composition)),
         steps,
         ..Default::default()
     })
 }
 
-/// Sends the draft as one command and keeps its notes; `false` if it was refused.
-pub fn write_keys(app: &mut FrankApp, main: Id) -> bool {
+/// Sends the draft as one command into `composition` (see [`operation`]) and keeps its notes; `false` if it was
+/// refused.
+pub fn write_keys(app: &mut FrankApp, composition: Id) -> bool {
     let steps = app.motion_ui.transition.steps.clone();
-    let op = operation(&app.doc, main, &steps);
+    let op = operation(&app.doc, composition, &steps);
     let command = Command::Motion(MotionCommand::Apply(MotionApply { board: app.current, ops: vec![op] }));
     match app.dispatch(command) {
         Ok(outcome) => {
@@ -132,7 +134,8 @@ pub fn write_keys(app: &mut FrankApp, main: Id) -> bool {
 }
 
 /// The section, on the composition of a variant main; nothing for other compositions.
-pub fn section(app: &mut FrankApp, ui: &mut Ui, main: Id) {
+pub fn section(app: &mut FrankApp, ui: &mut Ui, composition: &Composition) {
+    let main = composition.frame;
     let variants = variants(&app.doc, main);
     if variants.len() < 2 {
         return;
@@ -183,7 +186,7 @@ pub fn section(app: &mut FrankApp, ui: &mut Ui, main: Id) {
     }
     app.motion_ui.transition = draft;
     if wants_write {
-        write_keys(app, main);
+        write_keys(app, composition.id());
     }
 }
 

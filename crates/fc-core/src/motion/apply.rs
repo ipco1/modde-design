@@ -561,12 +561,14 @@ pub struct VariantTransition {
     /// its own transition. Default: every variant.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub from: BTreeMap<String, String>,
-    /// Instead of `component`: the variant main it starts from (its frame; it gets a composition if it has none).
-    /// Default: the composition the previous operation used.
+    /// Instead of `component`: the variant main it starts from and the composition it goes in (`"Hover"`,
+    /// `"Frame/Name"`, or the main's name for its default; a main without a composition gets one). Default: the
+    /// composition the previous operation used.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub composition: Option<NodeRef>,
-    /// The name of a composition made for a main without one. Default: the variant values it goes through
-    /// (`"default → hover → pressed"`).
+    /// The composition it goes in: the main's composition of this name, else a new one of this name (a frame holds
+    /// several). Default: the main's default composition, or for a main without one a new one named by the variant
+    /// values it goes through (`"default → hover → pressed"`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     /// Composition time where the first step starts. Default 0.

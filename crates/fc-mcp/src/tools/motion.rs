@@ -572,7 +572,9 @@ the variants themselves: each step ends exactly on the variant whose values are 
 over (the primary default goes to the primary hover). Position, size, radius, opacity and fill are keyed; fills
 stay bound to their colour variables. You type no value. What differs and can't animate (text colour, stroke,
 words) is listed in `notes` and stays as in the start variant. A step takes `delay_ms` (a hold before it); step
-length defaults to 300 ms with `ease_out`. Without `component`, `composition` names one variant main.
+length defaults to 300 ms with `ease_out`. The keys go in the main's default composition; `name` picks the main's
+composition of that name (made when it has none, since a frame holds several: `"name": "Hover in"`). Without
+`component`, `composition` names one variant main's composition (`"Hover in"`, or the main for its default).
 - `keys_copy` (read) + `keys_paste` (`at_ms`) reuse a motion on other nodes.
 Each operation is also a tool of the same name with `board`.
 

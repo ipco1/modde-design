@@ -213,3 +213,32 @@ fn a_key_takes_an_easing_in_the_variables_spelling_too() {
     let error = serde_json::from_value::<EasingValue>(json!("wobbly")).unwrap_err().to_string();
     assert!(error.contains("cubic-bezier") && error.contains("$smooth"), "{error}");
 }
+
+fn times_in(doc: &Document, name: &str) -> Vec<f32> {
+    let composition = doc.timeline.compositions.iter().find(|composition| composition.name == name).unwrap();
+    let keys = composition.layers.iter().flat_map(|layer| &layer.tracks).flat_map(|track| &track.keys);
+    keys.map(|key| key.time_ms).collect()
+}
+
+#[test]
+fn a_frames_second_composition_follows_its_timing_variables_and_its_frames_mode() {
+    let (mut ws, board, names) = board();
+    motion(&mut ws, board, json!([
+        { "op": "composition_create", "frame": "@toast", "name": "Enter", "duration_ms": 1000 },
+        { "op": "keys_set", "nodes": ["@toast"], "property": "opacity", "keys": [
+            { "time_ms": 0, "value": 0 }, { "time_ms": 500, "value": 1 }] },
+        { "op": "composition_create", "frame": "@toast", "name": "Exit", "duration_ms": 1000 },
+        { "op": "keys_set", "nodes": ["@toast"], "property": "opacity", "keys": [
+            { "time_ms": 0, "value": 1 }, { "time_ms": 500, "value": 0 }] },
+        { "op": "keys_length_set", "composition": "Toast/Exit", "nodes": ["@toast"], "end_ms": 0,
+          "length_ms": "$fast" }])).unwrap();
+    assert_eq!(times_in(doc(&ws, board), "Exit"), [0.0, 150.0], "the key bound in Exit follows `fast`");
+    assert_eq!(times_in(doc(&ws, board), "Enter"), [0.0, 500.0], "the frame's default is not bound");
+    variables(&mut ws, board, json!({ "variables": [{ "name": "fast", "values": { "standard": 200 } }] })).unwrap();
+    assert_eq!(times_in(doc(&ws, board), "Exit"), [0.0, 200.0]);
+    let mode = json!({ "board": board, "item": names["toast"], "mode": "reduced" });
+    let mode: crate::variables::VariableModeSet = serde_json::from_value(mode).unwrap();
+    command::apply(&mut ws, &Command::Variables(VariablesCommand::ModeSet(mode)), &stamp()).unwrap();
+    assert_eq!(times_in(doc(&ws, board), "Exit"), [0.0, 75.0], "the frame's reduced mode");
+    assert_eq!(times_in(doc(&ws, board), "Enter"), [0.0, 500.0]);
+}

@@ -213,3 +213,43 @@ fn a_main_s_composition_names_the_start_without_component() {
     let posed = frame_at(doc, start, 120.0).unwrap();
     assert_eq!(look(&posed, start), look(doc, variant(doc, "secondary", "pressed")));
 }
+
+#[test]
+fn a_transition_named_by_its_composition_goes_into_a_mains_second_composition() {
+    let (mut ws, board, _) = system();
+    let start = variant(doc(&ws, board), "primary", "default");
+    let ops = json!([
+        { "op": "composition_create", "frame": start, "name": "Idle", "duration_ms": 500 },
+        { "op": "composition_create", "frame": start, "name": "Press", "duration_ms": 1000 },
+        { "op": "variant_transition", "composition": "Idle", "steps": [{ "to": { "state": "hover" } }] },
+        { "op": "variant_transition", "composition": "Press", "steps": [
+            { "to": { "state": "pressed" }, "duration_ms": 120 }] }]);
+    motion(&mut ws, board, ops).unwrap();
+    let doc = doc(&ws, board);
+    let press = doc.timeline.compositions.iter().find(|composition| composition.name == "Press").unwrap();
+    assert_ne!(press.id(), start, "Press is the frame's second composition");
+    let posed = frame_at(doc, press.id(), 120.0).unwrap();
+    assert_eq!(look(&posed, start), look(doc, variant(doc, "primary", "pressed")), "Press lands on pressed");
+    let idle = doc.timeline.composition(start).unwrap();
+    assert_eq!(idle.name, "Idle", "the default stays the default");
+    let at_end = frame_at(doc, start, 300.0).unwrap();
+    assert_eq!(look(&at_end, start), look(doc, variant(doc, "primary", "hover")), "Idle went to hover, not pressed");
+}
+
+#[test]
+fn a_named_transition_on_a_component_finds_or_adds_the_composition_of_that_name() {
+    let (mut ws, board, _) = system();
+    let start = variant(doc(&ws, board), "primary", "default");
+    motion(&mut ws, board, json!([{ "op": "composition_create", "frame": start, "name": "Idle" }])).unwrap();
+    let ops = json!([{ "op": "variant_transition", "component": "Button", "from": { "state": "default" },
+        "name": "Hover in", "steps": [{ "to": { "state": "hover" }, "duration_ms": 150 }] }]);
+    motion(&mut ws, board, ops.clone()).unwrap();
+    motion(&mut ws, board, ops).unwrap();
+    let doc = doc(&ws, board);
+    let names: Vec<&str> = doc.timeline.compositions_of(start).map(|composition| composition.name.as_str()).collect();
+    assert_eq!(names, ["Idle", "Hover in"], "a second composition, found again by its name the second time");
+    assert!(doc.timeline.composition(start).unwrap().layers.is_empty(), "the default Idle keeps no keys");
+    let secondary = variant(doc, "secondary", "default");
+    let names: Vec<&str> = doc.timeline.compositions_of(secondary).map(|composition| composition.name.as_str()).collect();
+    assert_eq!(names, ["Hover in"], "a main without a composition gets one of that name");
+}
