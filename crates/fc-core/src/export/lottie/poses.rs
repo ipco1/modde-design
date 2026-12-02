@@ -11,6 +11,7 @@ use crate::kinds::frame;
 use crate::math::{Aabb, V2};
 use crate::model::{Document, Item, ItemKind, Rgba};
 use crate::motion::composition::{Composition, Repeat};
+use crate::motion::markers::TimeSpan;
 use crate::motion::pose_cache::PosedBoard;
 
 /// One node at one frame.
@@ -66,18 +67,19 @@ pub(super) struct Poses {
     pub frames: Vec<Vec<Pose>>,
 }
 
-/// The composition instants the file's frames show: one per frame from 0 to the end (the end included, so the
-/// player's last segment has a target), there and back again for a ping-pong.
-pub(super) fn frame_times(composition: &Composition) -> Vec<f32> {
+/// The composition instants the file's frames show, for the stretch `span` of the composition: one per frame from
+/// its start to its end (the end included, so the player's last segment has a target), there and back again for a
+/// ping-pong. The whole composition is the span 0 to its duration.
+pub(super) fn frame_times(composition: &Composition, span: TimeSpan) -> Vec<f32> {
     let frame_ms = composition.frame_ms();
-    let one_way = composition.frame_count().max(1);
+    let one_way = ((span.length_ms() / frame_ms).round() as u32).max(1);
     let count = if composition.repeat == Repeat::PingPong { one_way * 2 } else { one_way };
     (0..=count)
         .map(|frame| {
             let elapsed_ms = frame as f32 * frame_ms;
             match composition.repeat {
-                Repeat::PingPong => composition.time_at(elapsed_ms),
-                Repeat::Once | Repeat::Loop => elapsed_ms.min(composition.duration_ms),
+                Repeat::PingPong => span.time_at(Repeat::PingPong, elapsed_ms),
+                Repeat::Once | Repeat::Loop => (span.start_ms + elapsed_ms).min(span.end_ms),
             }
         })
         .collect()

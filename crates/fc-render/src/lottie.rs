@@ -25,6 +25,18 @@ pub fn write(
     assets: &Path,
     path: &Path,
 ) -> Result<LottieExport, String> {
+    write_range(doc, frame, None, scale, assets, path)
+}
+
+/// The same for the stretch `span` of the composition (`None`: all of it); see `lottie::export_range`.
+pub fn write_range(
+    doc: &Document,
+    frame: fc_core::Id,
+    span: Option<fc_core::motion::markers::TimeSpan>,
+    scale: f32,
+    assets: &Path,
+    path: &Path,
+) -> Result<LottieExport, String> {
     let asset_cache: RefCell<HashMap<String, Option<Vec<u8>>>> = RefCell::new(HashMap::new());
     let read_asset = |id: &str| -> Option<Vec<u8>> {
         let mut cache = asset_cache.borrow_mut();
@@ -34,7 +46,8 @@ pub fn write(
     };
     let density = PICTURE_DENSITY * scale;
     let mut draw = |picture: &ItemPicture| draw_picture(picture, density);
-    let export = lottie::export(doc, frame, &read_asset, &mut draw).map_err(|error| error.to_string())?;
+    let export =
+        lottie::export_range(doc, frame, span, &read_asset, &mut draw).map_err(|error| error.to_string())?;
     std::fs::write(path, &export.json).map_err(|error| format!("can't write {}: {error}", path.display()))?;
     Ok(export)
 }

@@ -119,12 +119,26 @@ fn start_next(app: &mut FrankApp) {
             app.motion_ui.queue.statuses.insert(id, ItemStatus::Failed("The composition is missing".into()));
             continue;
         }
-        start(app, item);
-        return;
+        if start(app, item) {
+            return;
+        }
     }
 }
 
-fn start(app: &mut FrankApp, item: RenderItem) {
+/// Starts rendering `item` on the worker; `false` when it can't start (its range doesn't resolve, no thread),
+/// with the reason as its status.
+fn start(app: &mut FrankApp, item: RenderItem) -> bool {
+    let span = match app.doc.timeline.composition(item.composition) {
+        Some(composition) => item.range.span(composition),
+        None => Err("the composition is missing".to_owned()),
+    };
+    let span = match span {
+        Ok(span) => span,
+        Err(error) => {
+            app.motion_ui.queue.statuses.insert(item.id, ItemStatus::Failed(error));
+            return false;
+        }
+    };
     register_project_fonts(app);
     let job = Job {
         doc: app.doc.clone(),
@@ -133,6 +147,7 @@ fn start(app: &mut FrankApp, item: RenderItem) {
         scale: item.scale,
         folder: app.root.join(output::RENDERS_DIR),
         assets: fc_core::project::assets_dir(&app.root),
+        span: Some(span),
     };
     let done = Arc::new(AtomicU32::new(0));
     let total = Arc::new(AtomicU32::new(0));
@@ -149,9 +164,11 @@ fn start(app: &mut FrankApp, item: RenderItem) {
         Ok(handle) => {
             app.motion_ui.queue.statuses.insert(item.id, ItemStatus::Rendering { done: 0, total: 0 });
             app.motion_ui.queue.running = Some(Running { item: item.id, handle, done, total, should_stop, started: Instant::now() });
+            true
         }
         Err(error) => {
             app.motion_ui.queue.statuses.insert(item.id, ItemStatus::Failed(format!("Could not start the render: {error}")));
+            false
         }
     }
 }

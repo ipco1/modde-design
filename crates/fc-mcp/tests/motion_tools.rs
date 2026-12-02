@@ -391,3 +391,49 @@ fn composition_nest_puts_scenes_in_a_film_that_plays_them_in_order_and_undoes_as
     let text = read.to_string();
     assert!(!text.contains("instance"), "one undo takes the nest and the chain out again: {text}");
 }
+
+#[test]
+fn markers_by_name_set_the_work_area_and_a_queue_item_renders_only_between_them() {
+    let mut session = Session::new();
+    let (board, _) = screen(&mut session);
+    let mut entrance = entrance(board);
+    entrance["ops"][0]["duration_ms"] = json!(1000);
+    entrance["ops"][0]["fps"] = json!(10);
+    session.ok("motion_apply", entrance);
+    let added = session.ok("marker_add", json!({ "board": board, "name": "Intro end", "time_ms": 300 }));
+    assert_eq!(added["compositions"][0]["markers"][0]["name"], "Intro end", "{added}");
+    session.ok("marker_add", json!({ "board": board, "name": "Loop end", "time_ms": 800, "color": "purple" }));
+    session.ok("marker_update", json!({ "board": board, "marker": "Loop end", "note": "back to the intro end" }));
+    let set = session.ok("work_area_set", json!({ "board": board, "from_marker": "Intro end", "to_marker": "Loop end" }));
+    assert_eq!(set["compositions"][0]["work_area"], json!({ "start_ms": 300.0, "end_ms": 800.0 }));
+    let range = json!({ "from_marker": "Intro end", "to_marker": "Loop end" });
+    session.ok("render_queue_add", json!({ "board": board, "format": "png_sequence", "scale": 0.25, "range": range }));
+    session.ok("render_queue_add", json!({ "board": board, "format": "lottie" }));
+    session.ok("render_queue_update", json!({ "board": board, "id": 2, "range": "work_area" }));
+
+    let timeline = session.ok("timeline_read", json!({ "board": board, "include_keys": false }));
+    let queue = timeline["render_queue"].as_array().unwrap();
+    assert_eq!(queue[0]["range"], json!({ "markers": { "from": 1, "to": 2 } }), "{timeline}");
+    assert_eq!(queue[0]["range_label"], "Between markers Intro end → Loop end");
+    assert_eq!((queue[1]["range"].as_str(), queue[1]["frames"].as_u64()), (Some("work_area"), Some(5)));
+    assert_eq!(timeline["compositions"][0]["markers"][1]["note"], "back to the intro end");
+
+    let rendered = session.ok("render_queue_render", json!({ "board": board }));
+    let items = rendered["items"].as_array().unwrap();
+    assert_eq!((items[0]["start_ms"].as_f64(), items[0]["end_ms"].as_f64()), (Some(300.0), Some(800.0)));
+    assert_eq!(items[0]["file"]["frames"], 5, "0.5 s at 10 fps: {rendered}");
+    assert!(session.root().join("renders/Screen-png/frame-00005.png").exists());
+    assert!(!session.root().join("renders/Screen-png/frame-00006.png").exists());
+    let lottie: Value = serde_json::from_slice(&std::fs::read(items[1]["file"]["path"].as_str().unwrap()).unwrap()).unwrap();
+    assert_eq!((lottie["ip"].as_f64(), lottie["op"].as_f64()), (Some(0.0), Some(5.0)));
+    assert_eq!(lottie["markers"][0]["cm"], "Intro end");
+
+    let exported = session.ok("composition_export", json!({ "board": board, "formats": ["gif"], "scale": 0.25,
+        "range": { "start_ms": 0, "end_ms": 300 } }));
+    assert_eq!(exported["files"][0]["frames"], 3, "{exported}");
+    session.ok("marker_delete", json!({ "board": board, "markers": ["Loop end"] }));
+    let rendered = session.ok("render_queue_render", json!({ "board": board, "ids": [1] }));
+    assert!(rendered["items"][0]["error"].as_str().unwrap().contains("marker 2"), "{rendered}");
+    session.ok("work_area_set", json!({ "board": board, "clear": true }));
+    assert!(session.fail("composition_export", json!({ "board": board, "range": "work_area" })).contains("no work area"));
+}

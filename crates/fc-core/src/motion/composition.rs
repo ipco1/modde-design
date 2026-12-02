@@ -64,6 +64,12 @@ pub struct Composition {
     /// (`motion::variables::resolve_keys`); only the colours that differ from the keys' are kept.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub instance_colors: Vec<InstanceColor>,
+    /// Composition and layer markers (MO13.1, `markers.rs`), in the order they were added.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub markers: Vec<super::markers::Marker>,
+    /// The stretch playback stays in and a render can use (MO13.2); `None`: the whole composition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work_area: Option<super::markers::TimeSpan>,
 }
 
 /// A fill variable's colour in one instance of an animated main (see `Composition::instance_colors`).
@@ -438,6 +444,8 @@ impl Composition {
             output: super::output::Output::default(),
             layers: Vec::new(),
             instance_colors: Vec::new(),
+            markers: Vec::new(),
+            work_area: None,
         }
     }
 

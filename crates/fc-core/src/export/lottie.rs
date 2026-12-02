@@ -30,6 +30,7 @@ use crate::command::CommandError;
 use crate::export::svg::{self, ItemPicture};
 use crate::model::{Document, Id};
 use crate::motion::composition::{Composition, Property, Repeat};
+use crate::motion::markers::TimeSpan;
 use crate::motion::output::{CompatibilityNote, NoteTopic};
 use std::collections::{BTreeMap, HashMap};
 use tree::{Drawing, PictureKind, Tree};
@@ -60,12 +61,26 @@ pub fn export(
     read_asset: &dyn Fn(&str) -> Option<Vec<u8>>,
     draw_picture: &mut dyn FnMut(&ItemPicture) -> Result<Vec<u8>, String>,
 ) -> Result<LottieExport, CommandError> {
+    export_range(doc, frame, None, read_asset, draw_picture)
+}
+
+/// The Lottie file of the stretch `span` of the composition on `frame` (`None`: all of it, MO23.2): the file's
+/// frame 0 is the span's start and it ends at the span's end. The composition markers inside the span become the
+/// file's `markers` (name, frame and duration in frames), which players such as lottie-web play by name.
+pub fn export_range(
+    doc: &Document,
+    frame: Id,
+    span: Option<TimeSpan>,
+    read_asset: &dyn Fn(&str) -> Option<Vec<u8>>,
+    draw_picture: &mut dyn FnMut(&ItemPicture) -> Result<Vec<u8>, String>,
+) -> Result<LottieExport, CommandError> {
     let Some(composition) = doc.timeline.composition(frame) else {
         return Err(CommandError(format!("frame {frame} has no composition; make one with composition_create")));
     };
+    let span = span.unwrap_or(TimeSpan { start_ms: 0.0, end_ms: composition.duration_ms });
     let Some(root) = doc.item(frame) else { return Err(CommandError(format!("frame {frame} is gone"))) };
     let Some(tree) = Tree::new(doc, frame) else { return Err(CommandError(format!("frame {frame} is gone"))) };
-    let times = poses::frame_times(composition);
+    let times = poses::frame_times(composition, span);
     let samples = tree.nodes.len().saturating_mul(times.len());
     if samples > MAX_SAMPLES {
         return Err(CommandError(format!(
@@ -102,11 +117,33 @@ pub fn export(
         ddd: 0,
         assets,
         layers: top,
+        markers: file_markers(composition, span),
         meta: format::Meta { g: "Frankencanvas" },
     };
     let json = serde_json::to_string(&animation).expect("a Lottie animation is always serializable");
     let frame_count = u32::try_from(times.len().saturating_sub(1)).unwrap_or(u32::MAX);
     Ok(LottieExport { json, notes, frame_count, layer_count, picture_count })
+}
+
+/// The composition markers inside `span`, in frames of the file (its frame 0 is the span's start), in time order.
+fn file_markers(composition: &Composition, span: TimeSpan) -> Vec<format::Marker> {
+    let frame_ms = composition.frame_ms();
+    let mut markers: Vec<(f32, &crate::motion::markers::Marker)> = composition
+        .markers
+        .iter()
+        .filter(|marker| marker.layer.is_none())
+        .map(|marker| (composition.marker_time_ms(marker), marker))
+        .filter(|(time_ms, _)| *time_ms >= span.start_ms && *time_ms <= span.end_ms)
+        .collect();
+    markers.sort_by(|a, b| a.0.total_cmp(&b.0));
+    markers
+        .into_iter()
+        .map(|(time_ms, marker)| format::Marker {
+            tm: ((time_ms - span.start_ms) / frame_ms).round(),
+            cm: marker.name.clone(),
+            dr: (marker.duration_ms / frame_ms).round(),
+        })
+        .collect()
 }
 
 /// What a Lottie export of `composition` won't carry as Motion shows it (MO22.4.1), without drawing anything.
