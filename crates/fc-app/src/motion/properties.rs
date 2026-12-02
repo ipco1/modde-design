@@ -60,6 +60,7 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
             widgets::separator(ui);
             ui.label(egui::RichText::new(format!("{} layers selected", selected.len())).color(theme::text_secondary()));
         }
+        super::timing::keyframe_section(app, ui);
     });
 }
 

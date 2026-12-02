@@ -27,6 +27,7 @@ pub mod path;
 pub mod properties;
 pub mod render;
 pub mod timeline;
+pub mod timing;
 pub mod transition;
 pub mod viewer;
 #[cfg(test)]
@@ -39,6 +40,8 @@ mod path_tests;
 mod nest_tests;
 #[cfg(test)]
 mod transition_tests;
+#[cfg(test)]
+mod timing_tests;
 
 use crate::app::FrankApp;
 use crate::{theme, topbar, widgets};

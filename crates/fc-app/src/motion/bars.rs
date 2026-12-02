@@ -165,7 +165,7 @@ pub fn easing_rows(app: &mut FrankApp, ui: &mut Ui, keys: &[edit::KeyRef]) -> bo
             return true;
         }
     }
-    if saved_easing_rows(app, ui, keys) || length_rows(app, ui, keys) {
+    if super::timing::saved_easing_rows(app, ui, keys) {
         ui.close();
         return true;
     }
@@ -176,56 +176,12 @@ pub fn easing_rows(app: &mut FrankApp, ui: &mut Ui, keys: &[edit::KeyRef]) -> bo
         return true;
     }
     if widgets::menu_row(ui, MenuRowKind::Default, None, "Save as easing…", "").clicked() {
-        edit::save_easing(app, keys);
+        super::timing::save_easing(app, keys);
         ui.close();
         return true;
     }
-    false
-}
-
-/// The project's easing variables (MO11.6, pen `Submenu/Easing/Saved`): a click binds the keys' segments to one.
-fn saved_easing_rows(app: &mut FrankApp, ui: &mut Ui, keys: &[edit::KeyRef]) -> bool {
-    let palette = crate::design::variables::palette(app);
-    let mut names = edit::timing_variables(&palette, fc_core::variables::VariableKind::Easing);
-    if names.is_empty() {
-        return false;
-    }
-    names.sort();
-    let bound = edit::bound_easing(app, keys);
-    widgets::menu_separator(ui);
-    widgets::menu_header(ui, "Saved easings");
-    for name in names {
-        let kind = if bound.as_deref() == Some(name.as_str()) { MenuRowKind::Checked } else { MenuRowKind::Default };
-        if widgets::menu_row(ui, kind, Some(Icon::BezierCurve), &name, "").clicked() {
-            edit::bind_easing(app, keys, &name);
-            return true;
-        }
-    }
-    false
-}
-
-/// The project's duration variables as the keys' segment length (MO16.3, pen `Submenu/Length`), and Detach.
-fn length_rows(app: &mut FrankApp, ui: &mut Ui, keys: &[edit::KeyRef]) -> bool {
-    let palette = crate::design::variables::palette(app);
-    let mut names = edit::timing_variables(&palette, fc_core::variables::VariableKind::Duration);
-    if names.is_empty() {
-        return false;
-    }
-    names.sort();
-    let bound = edit::bound_length(app, keys);
-    widgets::menu_separator(ui);
-    widgets::menu_header(ui, "Length");
-    for name in names {
-        let kind = if bound.as_deref() == Some(name.as_str()) { MenuRowKind::Checked } else { MenuRowKind::Default };
-        let shortcut = edit::duration_label(&palette, &name);
-        if widgets::menu_row(ui, kind, Some(Icon::Timer), &name, &shortcut).clicked() {
-            edit::bind_length(app, keys, Some(&name));
-            return true;
-        }
-    }
-    let can_detach = bound.is_some();
-    if can_detach && widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::LinkBreak), "Detach length", "").clicked() {
-        edit::bind_length(app, keys, None);
+    if super::timing::length_rows(app, ui, keys) {
+        ui.close();
         return true;
     }
     false

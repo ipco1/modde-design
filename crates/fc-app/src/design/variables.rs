@@ -292,7 +292,13 @@ fn table(ui: &mut Ui, state: &mut VariablesState, all: &[Variable], modes: &[Str
         let (kind, size) = (widgets::ButtonKind::Ghost, widgets::ButtonSize::Small);
         let create = widgets::button(ui, kind, size, Some(Icon::Plus), "Create variable");
         egui::Popup::menu(&create).frame(widgets::menu_frame()).show(|ui| {
+            widgets::menu_header(ui, "Create variable");
             for (variable_kind, _, label) in NEW_NAMES {
+                // Motion's kinds in their own group (pen `EOAAw`).
+                if variable_kind == VariableKind::Duration {
+                    widgets::menu_separator(ui);
+                    widgets::menu_header(ui, "Motion");
+                }
                 let row_kind = widgets::MenuRowKind::Default;
                 if widgets::menu_row(ui, row_kind, Some(kind_icon(variable_kind)), label, "").clicked() {
                     let name = new_name(all, variable_kind);
