@@ -2,6 +2,11 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-30 · Rejected 07c deleted
+- Owner: delete the frame that is not used. Removed `07c-old · Rejected look` (`i3UXht`) and its "Archive" row
+  label from the Pencil page. Its 68 components had no instances outside it (checked before deleting). Git
+  history keeps the old version. AGENTS and `menus-and-bars.md` updated.
+
 ## 2026-11-30 · Whole-kit check: sizes, layout, order, missing pieces
 - Checked by script over the whole Pencil page: no overlapping root frames; every overlay inside its screen or
   canvas in all 117 screens; the remaining clipping warnings are overlays that sit outside their component on
