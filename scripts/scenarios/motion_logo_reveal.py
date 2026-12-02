@@ -27,6 +27,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mcp_session import REPO, Session  # noqa: E402
 from motion_customers import pixels  # noqa: E402
+from motion_web_export import browser, lottie_web  # noqa: E402
 
 OUT = REPO / "target" / "scenarios" / "MOA11"
 PROJECT = "/tmp/fc-moa11"
@@ -37,6 +38,13 @@ STAGE_COLOR = (0x0B, 0x0B, 0x12)
 TIMES_MS = [0, 150, 300, 450, 600, 800, 1000, 1100, 1200, 1400, 1600, 2400]
 # The instants the matte check reads: before, during and after the reveal.
 MATTE_TIMES_MS = [0, 800, 1000, 1100, 1200, 1400, 1600, 2400]
+# Mid-reveal, where the wipe's edge crosses the words (it reaches them after 900 ms, ease in-out).
+DURING_MS = [1000.0, 1100.0, 1200.0, 1400.0]
+# The frames lottie-web is stopped at: before, mid-reveal and after.
+LOTTIE_FRAMES = [0, 33, 72]
+# Shares of the wordmark's pixels right of the wipe's edge that lottie-web may draw off the stage colour (it
+# anti-aliases the matte's edge on its own).
+MAX_LOTTIE_LEAK = 0.002
 CHILDREN = ["Ghost", "Spark 1", "Spark 2"]
 # How much wider and taller than the wordmark the wipe is, each side (pixels), and how far left it starts.
 WIPE_MARGIN = 20
@@ -95,6 +103,35 @@ def is_stage(rgb):
 
 def is_ink(rgb):
     return min(rgb) > 150
+
+
+def lottie_stills(animation, width, height):
+    """lottie-web's pictures of `animation` stopped at LOTTIE_FRAMES, one under the other (a PNG)."""
+    data_js = OUT / "animation.js"
+    data_js.write_text("window.ANIMATION = " + json.dumps(animation) + ";")
+    players = "".join(f'<div class="player" id="player{index}"></div>' for index in range(len(LOTTIE_FRAMES)))
+    page = OUT / "lottie-stills.html"
+    page.write_text(f"""<!doctype html><html><head><meta charset="utf-8"><style>
+html, body {{ margin: 0; background: #ff00ff; }}
+.player {{ width: {width}px; height: {height}px; overflow: hidden; }}
+</style><script src="{lottie_web().as_uri()}"></script><script src="{data_js.name}"></script></head>
+<body>{players}<script>
+let stopped = 0;
+{json.dumps(LOTTIE_FRAMES)}.forEach((frame, index) => {{
+  const animation = lottie.loadAnimation({{ container: document.getElementById('player' + index), renderer: 'svg',
+    loop: false, autoplay: false, animationData: JSON.parse(JSON.stringify(window.ANIMATION)) }});
+  animation.addEventListener('DOMLoaded', () => {{
+    animation.goToAndStop(frame, true);
+    stopped += 1;
+    if (stopped === {len(LOTTIE_FRAMES)}) {{
+      requestAnimationFrame(() => requestAnimationFrame(() => {{ window.RESULT = {{ stopped }}; }}));
+    }}
+  }});
+}});
+</script></body></html>""")
+    still = OUT / "lottie-stills.png"
+    _, errors = browser(page, width, height * len(LOTTIE_FRAMES), screenshot=still)
+    return still, errors
 
 
 def rotate(vector, degrees):
@@ -180,6 +217,24 @@ def main():
         layers = json.loads(exported.read_text())["layers"] if exported else []
         tt = [index for index, layer in enumerate(layers) if layer.get("tt") == 1]
         carries_matte = bool(tt) and layers[tt[0] - 1].get("td") == 1 and layers[tt[0] - 1]["nm"] == "Wipe"
+        # lottie-web plays it: mid-reveal the words right of the wipe's edge are the stage colour there too.
+        lottie_matte = {}
+        lottie_errors = ["no Lottie file"]
+        if exported:
+            still, lottie_errors = lottie_stills(json.loads(exported.read_text()), 800, 450)
+            sheet = still.read_bytes()
+            mid = LOTTIE_FRAMES[1] * 1000 / FPS
+            edge = matte[mid]["wipe_right_edge"] if mid in matte else None
+            for position, frame in enumerate(LOTTIE_FRAMES):
+                area = (word_x, word_y + position * 450, word_w, word_h)
+                found = region_pixels(sheet, area)
+                cut = edge if frame == LOTTIE_FRAMES[1] else (word_x + word_w + 10 if frame == 0 else word_x - 10)
+                outside = [rgb for x, _, rgb in found if x >= cut + 1]
+                lottie_matte[frame] = {
+                    "outside_pixels": len(outside),
+                    "outside_not_clear": sum(not is_stage(rgb) for rgb in outside),
+                    "ink": sum(is_ink(rgb) for x, _, rgb in found if x < cut - 1),
+                }
         timeline = session.call("timeline_read", {"board": board, "include_keys": False})
         links = {layer["name"]: layer for layer in timeline["compositions"][0]["layers"]}
 
@@ -193,6 +248,8 @@ def main():
             "children_worst_degrees": round(worst_degrees, 3),
             "frames_with_the_parent_moving": len(moved),
             "lottie": str(exported) if exported else None,
+            "lottie_web": lottie_matte,
+            "lottie_web_errors": lottie_errors,
             "lottie_layers": [(layer["nm"], layer.get("tt"), layer.get("td")) for layer in layers],
             "read_back": {name: {"matte": layer.get("matte"), "parent": layer.get("parent")}
                           for name, layer in links.items()},
@@ -207,7 +264,8 @@ def main():
         (OUT / "result.json").write_text(json.dumps(result, indent=2))
         print(json.dumps(result, indent=2))
         print(session.report())
-        during = [matte[time] for time in (800.0, 1000.0, 1100.0, 1200.0, 1400.0)]
+        during = [matte[time] for time in DURING_MS]
+        leaks = [entry["outside_not_clear"] / max(1, entry["outside_pixels"]) for entry in lottie_matte.values()]
         checks = {
             f"turn ≤ {MAX_CALLS} calls (stage build not counted)": turn_calls <= MAX_CALLS,
             "pixels outside the matte clear (every one the stage colour)":
@@ -221,6 +279,9 @@ def main():
             "moving the parent moves every child (≤ 0.5 px, ≤ 0.1°, over the moon's 0.8 s of motion)":
                 worst_px <= 0.5 and worst_degrees <= 0.1 and len(moved) >= 20,
             "the Lottie file carries the matte (td right above tt)": carries_matte,
+            "lottie-web plays the matte: hidden at 0, clear right of the edge mid-reveal, whole at the end":
+                not lottie_errors and len(lottie_matte) == len(LOTTIE_FRAMES) and max(leaks) <= MAX_LOTTIE_LEAK
+                and lottie_matte[0]["ink"] == 0 and lottie_matte[33]["ink"] > 0 and lottie_matte[72]["ink"] > 500,
             "timeline_read names the matte and the parents":
                 links["Wordmark"]["matte"]["source"]["path"] == "Stage/Wipe"
                 and all(links[child]["parent"]["path"] == "Stage/Mark/Moon" for child in CHILDREN),
