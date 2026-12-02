@@ -126,7 +126,6 @@ pub fn divider(ui: &mut Ui) {
 pub enum PillStatus {
     Ok,
     Warning,
-    #[expect(dead_code, reason = "the Media and Agent sections use the other states; being built")]
     Error,
     Off,
 }

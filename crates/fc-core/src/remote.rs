@@ -69,6 +69,173 @@ pub enum Request {
     Status,
     /// `organisation::read`: labels, a board's tray, favourites.
     Organisation { read: crate::organisation::OrganisationRead },
+    /// fc-mcp says it is there: when its agent starts and every [`HELLO_INTERVAL`] after. The app answers at once,
+    /// without waiting for a frame, with a [`HelloReply`]. The line carries `from` (see [`RequestFrom`]), which is
+    /// how the app lists connected agents. An app from before this request answers "invalid request", which fc-mcp
+    /// ignores.
+    Hello,
+}
+
+/// How often fc-mcp says hello while its agent runs. The app shows an agent as connected while hellos keep coming.
+pub const HELLO_INTERVAL: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// How long an agent's deletion waits for the user to answer "Ask before an agent deletes" (Settings › Agent and
+/// MCP). After that the deletion is refused. Only requests that carry `from` wait this long; an older fc-mcp gives
+/// up sooner, and the app refuses its deletion when it does.
+pub const ASK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Longest client name and fc-mcp version the app keeps from a [`ClientHello`] (the rest is cut).
+pub const MAX_CLIENT_TEXT: usize = 64;
+
+/// Who sends a request line: fc-mcp adds it to every line as the key `from`, next to `op`. Optional, so lines from
+/// an older fc-mcp or a script still parse, and an older app ignores it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ClientHello {
+    /// The MCP client's name from `initialize` (`clientInfo.name`), such as "Kiro" or "T3 Code".
+    pub client: String,
+    /// One fc-mcp process: the same client in two sessions shows twice.
+    pub session: u64,
+    /// fc-mcp's version, `MAJOR.MINOR.PATCH+commit`. The app flags a client whose version is older than its own.
+    pub fc_mcp_version: String,
+}
+
+impl ClientHello {
+    /// The hello with its texts cut to [`MAX_CLIENT_TEXT`] characters, as the app keeps it.
+    pub fn capped(mut self) -> Self {
+        self.client = self.client.chars().take(MAX_CLIENT_TEXT).collect();
+        self.fc_mcp_version = self.fc_mcp_version.chars().take(MAX_CLIENT_TEXT).collect();
+        self
+    }
+}
+
+/// The `from` of a request line, read apart from the request itself (every other key is ignored).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct RequestFrom {
+    #[serde(default)]
+    pub from: Option<ClientHello>,
+}
+
+/// The app's answer to [`Request::Hello`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct HelloReply {
+    /// The app's version, `MAJOR.MINOR.PATCH`.
+    pub app_version: String,
+    /// The user started the server for agents (Settings › Agent and MCP); when stopped, every other request is
+    /// refused.
+    pub is_accepting: bool,
+}
+
+/// Whether fc-mcp `version` (`MAJOR.MINOR.PATCH`, maybe `+commit`) is older than the app's `app_version`. A version
+/// that doesn't parse counts as older: it comes from a build that predates versioned hellos.
+pub fn is_older_version(version: &str, app_version: &str) -> bool {
+    fn parse(version: &str) -> Option<(u64, u64, u64)> {
+        let plain = version.split('+').next()?.trim();
+        let mut parts = plain.split('.').map(|part| part.parse::<u64>().ok());
+        let triple = (parts.next()??, parts.next()??, parts.next()??);
+        parts.next().is_none().then_some(triple)
+    }
+    match (parse(version), parse(app_version)) {
+        (Some(client), Some(app)) => client < app,
+        (None, _) => true,
+        (Some(_), None) => false,
+    }
+}
+
+/// What a command of an agent would delete, for "Ask before an agent deletes". Deleting items, a board, a link,
+/// and deleting from the trash for good ask; edits that only change content don't.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Deletion {
+    /// Items on `board` (to the trash).
+    Items { board: BoardId, count: usize },
+    /// A board and everything inside it (to the trash).
+    Board { board: BoardId },
+    /// One link on `board`.
+    Link { board: BoardId },
+    /// Entries of the trash, for good. `count`: `None` empties the whole trash.
+    FromTrash { count: Option<usize> },
+}
+
+/// The deletion `command` would make, or `None` when it deletes nothing.
+pub fn deletion(command: &Command) -> Option<Deletion> {
+    use crate::trash::TrashCommand;
+    match command {
+        Command::ItemsDelete(delete) => Some(Deletion::Items { board: delete.board, count: delete.items.len() }),
+        Command::BoardDelete(delete) => Some(Deletion::Board { board: delete.board }),
+        Command::LinkDelete(delete) => Some(Deletion::Link { board: delete.board }),
+        Command::Trash(TrashCommand::Delete(delete)) => Some(Deletion::FromTrash { count: Some(delete.entries.len()) }),
+        Command::Trash(TrashCommand::Empty(_)) => Some(Deletion::FromTrash { count: None }),
+        // Every other command keeps what it touches (moves, edits, creates) or deletes a part inside a card that
+        // undo brings back with the card's content (a task, a row, a stroke, a key).
+        Command::Trash(TrashCommand::Restore(_))
+        | Command::ProjectCreate(_)
+        | Command::BoardCreate(_)
+        | Command::BoardRename(_)
+        | Command::BoardMove(_)
+        | Command::ItemCreate(_)
+        | Command::PathCreate(_)
+        | Command::ItemUpdate(_)
+        | Command::ItemTransform(_)
+        | Command::ItemsMove(_)
+        | Command::ItemStyle(_)
+        | Command::ItemsDuplicate(_)
+        | Command::ItemsReorder(_)
+        | Command::WallInsert(_)
+        | Command::WallDetach(_)
+        | Command::LinkCreate(_)
+        | Command::LinkUpdate(_)
+        | Command::KeySet(_)
+        | Command::KeyRemove(_)
+        | Command::Project(_)
+        | Command::Board(_)
+        | Command::Items(_)
+        | Command::Arrange(_)
+        | Command::LineCreate(_)
+        | Command::FrameCreate(_)
+        | Command::LinkStyle(_)
+        | Command::ImageStackCreate(_)
+        | Command::ImageStackSplit(_)
+        | Command::Page(_)
+        | Command::Bookmark(_)
+        | Command::Map(_)
+        | Command::File(_)
+        | Command::Swatch(_)
+        | Command::Font(_)
+        | Command::Todo(_)
+        | Command::Table(_)
+        | Command::Kanban(_)
+        | Command::Drawing(_)
+        | Command::Comment(_)
+        | Command::Audio(_)
+        | Command::Link(_)
+        | Command::Image(_)
+        | Command::ImageStack(_)
+        | Command::Place(_)
+        | Command::RichText(_)
+        | Command::SwatchCreate(_)
+        | Command::People(_)
+        | Command::ItemDescribe(_)
+        | Command::Label(_)
+        | Command::Tray(_)
+        | Command::Reaction(_)
+        | Command::Favourite(_)
+        | Command::Task(_)
+        | Command::Template(_)
+        | Command::Guide(_)
+        | Command::Frame(_)
+        | Command::Layer(_)
+        | Command::FreeWall(_)
+        | Command::Zone(_)
+        | Command::TextTypography(_)
+        | Command::Layout(_)
+        | Command::RulerGuide(_)
+        | Command::Group(_)
+        | Command::Polygon(_)
+        | Command::Paint(_)
+        | Command::Vector(_)
+        | Command::Variables(_)
+        | Command::Design(_)
+        | Command::Motion(_) => None,
+    }
 }
 
 /// Which agent sends a command, and which of its turns it belongs to.
@@ -270,6 +437,117 @@ pub struct PrefsSet {
     pub image_import: Option<ImageImport>,
 
     // -- Agent and MCP, Notifications, Language and region --
+    /// The server for agents (Settings › Agent and MCP › Server for agents: Start, Stop). On by default; stopped,
+    /// agents can't reach the open project. Only the user changes it: a `prefs_set` from an agent that carries it
+    /// is refused, so it is not in this tool's schema.
+    #[serde(default)]
+    #[schemars(skip)]
+    pub is_agent_server_on: Option<bool>,
+    /// Agents may change the project (Settings › Agent and MCP › Let agents edit). On by default; off, agents can
+    /// read but every change is refused. Only the user changes it (refused from an agent, not in the schema).
+    #[serde(default)]
+    #[schemars(skip)]
+    pub agents_can_edit: Option<bool>,
+    /// The app asks the user before an agent deletes items, a board, a link or trash entries (Settings › Agent and
+    /// MCP › Ask before an agent deletes). On by default. Only the user changes it (refused from an agent, not in
+    /// the schema).
+    #[serde(default)]
+    #[schemars(skip)]
+    pub asks_before_agent_deletes: Option<bool>,
+    /// Show where an agent works: a labelled pointer at the items it just changed (Settings › Agent and MCP › Show
+    /// the agent's cursor). On by default.
+    #[serde(default)]
+    pub shows_agent_cursor: Option<bool>,
+    /// A notice when a reminder of a task assigned to the user (or to nobody) comes, and when an agent assigns one
+    /// to them (Settings › Notifications › Task reminders). On by default.
+    #[serde(default)]
+    pub notifies_task_reminders: Option<bool>,
+    /// A notice when an agent ends its turn after changing something (`history_checkpoint`; Settings ›
+    /// Notifications › Agent finished). On by default.
+    #[serde(default)]
+    pub notifies_agent_finished: Option<bool>,
+    /// A notice when someone else (an agent) comments on a board (Settings › Notifications › Comments and
+    /// mentions). On by default.
+    #[serde(default)]
+    pub notifies_comments: Option<bool>,
+    /// A short chime with every notice (Settings › Notifications › Play a sound). Off by default.
+    #[serde(default)]
+    pub plays_notification_sound: Option<bool>,
+    /// Notices also go to the computer's notifications, so they show when the app is in the background (Settings ›
+    /// Notifications › Desktop notifications). On by default.
+    #[serde(default)]
+    pub shows_desktop_notifications: Option<bool>,
+    /// The interface language (Settings › Language and region › Interface language). Only English for now.
+    #[serde(default)]
+    pub language: Option<Language>,
+    /// How dates read (Settings › Language and region › Date format): `day_month_year` "30 Nov 2026" (default),
+    /// `month_day_year` "Nov 30, 2026", `day_month_year_numeric` "30/11/2026", `month_day_year_numeric`
+    /// "11/30/2026", `iso` "2026-11-30".
+    #[serde(default)]
+    pub date_format: Option<DateFormat>,
+    /// The day weeks start on in the calendar of My tasks (Settings › Language and region › First day of the
+    /// week). `monday` by default.
+    #[serde(default)]
+    pub week_start: Option<WeekStart>,
+}
+
+impl PrefsSet {
+    /// The fields only the user may change, in Settings, that this change carries (refused when an agent sends
+    /// them): the server for agents, letting agents edit, asking before an agent deletes.
+    pub fn agent_access_fields(&self) -> Vec<&'static str> {
+        let fields = [
+            ("is_agent_server_on", self.is_agent_server_on.is_some()),
+            ("agents_can_edit", self.agents_can_edit.is_some()),
+            ("asks_before_agent_deletes", self.asks_before_agent_deletes.is_some()),
+        ];
+        fields.into_iter().filter(|(_, is_set)| *is_set).map(|(name, _)| name).collect()
+    }
+}
+
+/// The interface language.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Language {
+    #[default]
+    English,
+}
+
+/// How a date reads.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DateFormat {
+    /// 30 Nov 2026.
+    #[default]
+    DayMonthYear,
+    /// Nov 30, 2026.
+    MonthDayYear,
+    /// 30/11/2026.
+    DayMonthYearNumeric,
+    /// 11/30/2026.
+    MonthDayYearNumeric,
+    /// 2026-11-30.
+    Iso,
+}
+
+/// The first day of the week.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WeekStart {
+    #[default]
+    Monday,
+    Sunday,
+    Saturday,
+}
+
+impl WeekStart {
+    /// Days from Monday: 0 for Monday, 6 for Sunday (as `tasks::weekday` counts).
+    pub fn days_from_monday(self) -> u8 {
+        match self {
+            WeekStart::Monday => 0,
+            WeekStart::Saturday => 5,
+            WeekStart::Sunday => 6,
+        }
+    }
 }
 
 /// What the app shows when it opens.
@@ -408,15 +686,35 @@ impl Response {
 }
 
 /// Sends one request to a running app. `Err` = no app listening (use offline mode).
-#[cfg(unix)]
 pub fn call(root: &Path, req: &Request, timeout: std::time::Duration) -> std::io::Result<Response> {
+    call_from(root, req, None, timeout)
+}
+
+/// The line [`call_from`] sends: the request's JSON object, with `from` added when there is one.
+pub fn request_line(req: &Request, from: Option<&ClientHello>) -> serde_json::Result<String> {
+    let mut value = serde_json::to_value(req)?;
+    if let (Some(from), Some(object)) = (from, value.as_object_mut()) {
+        object.insert("from".to_owned(), serde_json::to_value(from)?);
+    }
+    let mut line = serde_json::to_string(&value)?;
+    line.push('\n');
+    Ok(line)
+}
+
+/// [`call`] as the agent `from` (fc-mcp), so the app lists it in Settings › Agent and MCP.
+#[cfg(unix)]
+pub fn call_from(
+    root: &Path,
+    req: &Request,
+    from: Option<&ClientHello>,
+    timeout: std::time::Duration,
+) -> std::io::Result<Response> {
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::UnixStream;
     let mut s = UnixStream::connect(socket_path(root))?;
     s.set_read_timeout(Some(timeout))?;
     s.set_write_timeout(Some(timeout))?;
-    let mut line = serde_json::to_string(req).map_err(std::io::Error::other)?;
-    line.push('\n');
+    let line = request_line(req, from).map_err(std::io::Error::other)?;
     s.write_all(line.as_bytes())?;
     let mut out = String::new();
     BufReader::new(&s).read_line(&mut out)?;
@@ -424,7 +722,12 @@ pub fn call(root: &Path, req: &Request, timeout: std::time::Duration) -> std::io
 }
 
 #[cfg(not(unix))]
-pub fn call(_root: &Path, _req: &Request, _timeout: std::time::Duration) -> std::io::Result<Response> {
+pub fn call_from(
+    _root: &Path,
+    _req: &Request,
+    _from: Option<&ClientHello>,
+    _timeout: std::time::Duration,
+) -> std::io::Result<Response> {
     Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "live mode needs Unix sockets"))
 }
 
@@ -483,6 +786,83 @@ mod tests {
         assert_eq!(serde_json::from_str::<Request>(&j).unwrap(), from_agent);
         let v = Request::View { view: ViewCommand::ViewSet(ViewSet { fit: true, ..Default::default() }) };
         assert_eq!(serde_json::from_str::<Request>(&serde_json::to_string(&v).unwrap()).unwrap(), v);
+    }
+}
+
+#[cfg(test)]
+mod client_tests {
+    use super::*;
+
+    fn kiro() -> ClientHello {
+        ClientHello { client: "Kiro".into(), session: 7, fc_mcp_version: "0.1.2+abc".into() }
+    }
+
+    #[test]
+    fn a_line_with_from_still_parses_as_the_same_request_so_older_apps_accept_it() {
+        for request in [Request::Status, Request::Tree, Request::Hello, Request::Read { board: 3 }] {
+            let line = request_line(&request, Some(&kiro())).unwrap();
+            assert_eq!(serde_json::from_str::<Request>(&line).unwrap(), request, "{line}");
+            assert_eq!(serde_json::from_str::<RequestFrom>(&line).unwrap().from, Some(kiro()));
+        }
+    }
+
+    #[test]
+    fn a_line_without_from_has_no_client() {
+        let line = request_line(&Request::Status, None).unwrap();
+        assert_eq!(line, "{\"op\":\"status\"}\n");
+        assert_eq!(serde_json::from_str::<RequestFrom>(&line).unwrap().from, None);
+    }
+
+    #[test]
+    fn a_hello_keeps_at_most_64_characters_of_each_text() {
+        let long = ClientHello { client: "é".repeat(100), session: 1, fc_mcp_version: "9".repeat(100) }.capped();
+        assert_eq!(long.client.chars().count(), MAX_CLIENT_TEXT);
+        assert_eq!(long.fc_mcp_version.len(), MAX_CLIENT_TEXT);
+    }
+
+    #[test]
+    fn an_fc_mcp_older_than_the_app_is_flagged_and_a_newer_or_equal_one_is_not() {
+        assert!(is_older_version("0.1.1+abc", "0.1.2"));
+        assert!(is_older_version("0.9.9", "1.0.0"));
+        assert!(!is_older_version("0.1.2+abc", "0.1.2"));
+        assert!(!is_older_version("0.2.0", "0.1.2"));
+        assert!(is_older_version("", "0.1.2"), "no version: from before versioned hellos");
+        assert!(is_older_version("one.two.three", "0.1.2"));
+        assert!(!is_older_version("0.1.2", "not a version"));
+    }
+
+    #[test]
+    fn deleting_items_a_board_a_link_or_from_the_trash_asks_and_editing_does_not() {
+        let delete = Command::ItemsDelete(crate::command::ItemsDelete { board: 2, items: vec![4, 5] });
+        assert_eq!(deletion(&delete), Some(Deletion::Items { board: 2, count: 2 }));
+        let board = Command::BoardDelete(crate::command::BoardDelete { board: 9 });
+        assert_eq!(deletion(&board), Some(Deletion::Board { board: 9 }));
+        let empty: Command = serde_json::from_str(r#"{"type":"trash","op":"empty"}"#).unwrap();
+        assert_eq!(deletion(&empty), Some(Deletion::FromTrash { count: None }));
+        let rename = Command::BoardRename(crate::command::BoardRename { board: 9, name: "Crypt".into() });
+        assert_eq!(deletion(&rename), None);
+    }
+
+    #[test]
+    fn only_the_access_fields_count_as_agent_access() {
+        let set = PrefsSet { agents_can_edit: Some(false), shows_agent_cursor: Some(false), ..Default::default() };
+        assert_eq!(set.agent_access_fields(), vec!["agents_can_edit"]);
+        let region = PrefsSet { week_start: Some(WeekStart::Sunday), ..Default::default() };
+        assert!(region.agent_access_fields().is_empty());
+    }
+
+    #[test]
+    fn the_prefs_set_schema_hides_the_fields_only_the_user_may_change() {
+        let schema = serde_json::to_value(schemars::schema_for!(PrefsSet)).unwrap();
+        let properties = &schema["properties"];
+        assert!(properties.get("shows_agent_cursor").is_some());
+        assert!(properties.get("date_format").is_some());
+        for hidden in ["is_agent_server_on", "agents_can_edit", "asks_before_agent_deletes"] {
+            assert!(properties.get(hidden).is_none(), "{hidden} is in the schema");
+        }
+        // They still parse, so a hand-written call gets a clear refusal instead of a silent no-op.
+        let set: PrefsSet = serde_json::from_str(r#"{"agents_can_edit": true}"#).unwrap();
+        assert_eq!(set.agents_can_edit, Some(true));
     }
 }
 

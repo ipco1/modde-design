@@ -1,6 +1,7 @@
 //! The calendar views of My tasks (DR8.5): the dated tasks on a month grid or on a week, one pill per task. A pill
 //! opens its card on the board; its right-click menu moves its due date. The arrows and "Today" move through
-//! months or weeks. Weeks start on Monday, like the date groups of `fc_core::tasks`.
+//! months or weeks. Weeks start on the day the user picked (Settings › Language and region › First day of the week,
+//! Monday by default), and the week's title writes dates in the user's date format.
 
 use crate::canvas::{overdue_fill, overdue_text};
 use crate::icons::Icon;
@@ -8,7 +9,9 @@ use crate::my_tasks::{Action, SMALL_SIZE, TasksView, due_menu};
 use crate::theme;
 use crate::widgets::{self, ButtonKind, ButtonSize, IconButtonSize, TooltipExt};
 use eframe::egui::{self, CornerRadius, Id, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use crate::clock::DateParts;
 use fc_core::kinds::todo::dates;
+use fc_core::remote::{DateFormat, WeekStart};
 use fc_core::tasks::{DateGroup, ListedTask, TaskList, weekday};
 use std::collections::HashMap;
 
@@ -34,30 +37,42 @@ const PILL_PAD_X: f32 = 6.0;
 const PILL_RADIUS: u8 = theme::RADIUS_SM;
 const MIN_CELL_HEIGHT: f32 = 72.0;
 
-/// The days a month grid shows for the month of `day`: from the Monday on or before the 1st, six weeks.
+/// The days a month grid shows for the month of `day`: from the first day of the week on or before the 1st, six
+/// weeks.
 pub fn month_range(day: &str) -> Option<(String, String)> {
+    month_range_from(day, crate::clock::week_start())
+}
+
+/// The week of `day`, from the first day of the week to the day before the next one.
+pub fn week_range(day: &str) -> Option<(String, String)> {
+    week_range_from(day, crate::clock::week_start())
+}
+
+/// [`month_range`] for weeks starting on `week_start`.
+fn month_range_from(day: &str, week_start: WeekStart) -> Option<(String, String)> {
     let first = first_of_month(day)?;
-    let start = monday_of(&first)?;
+    let start = week_start_of(&first, week_start)?;
     let end = dates::add_days(&start, WEEKS_SHOWN * DAYS_PER_WEEK - 1)?;
     Some((start, end))
 }
 
-/// Monday to Sunday of the week of `day`.
-pub fn week_range(day: &str) -> Option<(String, String)> {
-    let start = monday_of(day)?;
+/// [`week_range`] for weeks starting on `week_start`.
+fn week_range_from(day: &str, week_start: WeekStart) -> Option<(String, String)> {
+    let start = week_start_of(day, week_start)?;
     let end = dates::add_days(&start, DAYS_PER_WEEK - 1)?;
     Some((start, end))
 }
 
 /// The month view: a header with the month's name and its arrows, the weekday names and six weeks of days.
 pub(crate) fn month(ui: &mut Ui, list: &TaskList, day: &str, today: &str, actions: &mut Vec<Action>) {
-    let Some((start, _)) = month_range(day) else { return };
+    let week_start = crate::clock::week_start();
+    let Some((start, _)) = month_range_from(day, week_start) else { return };
     let Some(first) = first_of_month(day) else { return };
     header(ui, &month_title(&first), TasksView::Month, day, actions);
     let by_day = tasks_by_day(list);
     let width = ui.available_width();
     let cell_width = (width - CELL_GAP * 6.0) / 7.0;
-    weekday_row(ui, cell_width);
+    weekday_row(ui, cell_width, week_start);
     let height = ui.available_height() - CELL_GAP * 5.0;
     let cell_height = (height / 6.0).max(MIN_CELL_HEIGHT);
     let shown_month = &first[..7];
@@ -79,14 +94,15 @@ pub(crate) fn month(ui: &mut Ui, list: &TaskList, day: &str, today: &str, action
     });
 }
 
-/// The week view: seven columns from Monday, each with every task due that day.
+/// The week view: seven columns from the first day of the week, each with every task due that day.
 pub(crate) fn week(ui: &mut Ui, list: &TaskList, day: &str, today: &str, actions: &mut Vec<Action>) {
-    let Some((start, end)) = week_range(day) else { return };
-    header(ui, &week_title(&start, &end), TasksView::Week, day, actions);
+    let prefs = crate::prefs::get();
+    let Some((start, end)) = week_range_from(day, prefs.week_start) else { return };
+    header(ui, &week_title(&start, &end, prefs.date_format), TasksView::Week, day, actions);
     let by_day = tasks_by_day(list);
     let width = ui.available_width();
     let cell_width = (width - CELL_GAP * 6.0) / 7.0;
-    weekday_row(ui, cell_width);
+    weekday_row(ui, cell_width, prefs.week_start);
     // A week shows every task of each day: the columns grow to the busiest day and scroll.
     let busiest = by_day.values().map(Vec::len).max().unwrap_or(0) as f32;
     let needed = CELL_PAD * 2.0 + DAY_NUMBER_HEIGHT + 4.0 + busiest * (PILL_HEIGHT + PILL_GAP);
@@ -144,11 +160,11 @@ fn header(ui: &mut Ui, title: &str, view: TasksView, day: &str, actions: &mut Ve
     ui.add_space(8.0);
 }
 
-fn weekday_row(ui: &mut Ui, cell_width: f32) {
+fn weekday_row(ui: &mut Ui, cell_width: f32, week_start: WeekStart) {
     let origin = ui.cursor().min;
     let (_, _) = ui.allocate_exact_size(vec2(ui.available_width(), WEEKDAY_ROW_HEIGHT), Sense::hover());
     let painter = ui.painter();
-    for (index, name) in WEEKDAY_NAMES.iter().enumerate() {
+    for (index, name) in weekday_names(week_start).iter().enumerate() {
         let x = origin.x + index as f32 * (cell_width + CELL_GAP) + CELL_PAD;
         let galley = painter.layout_no_wrap((*name).to_owned(), theme::medium(SMALL_SIZE), theme::text_secondary());
         painter.galley(pos2(x, origin.y + 4.0), galley, theme::text_secondary());
@@ -257,9 +273,18 @@ fn first_of_month(day: &str) -> Option<String> {
     Some(format!("{}-01", &day[..7]))
 }
 
-fn monday_of(day: &str) -> Option<String> {
-    let offset = weekday(day)?;
-    dates::add_days(day, -i64::from(offset))
+/// The first day of the week (`week_start`) on or before `day`.
+fn week_start_of(day: &str, week_start: WeekStart) -> Option<String> {
+    let from_monday = i64::from(weekday(day)?);
+    let back = (from_monday - i64::from(week_start.days_from_monday())).rem_euclid(DAYS_PER_WEEK);
+    dates::add_days(day, -back)
+}
+
+/// The weekday names in the order of a week starting on `week_start`.
+fn weekday_names(week_start: WeekStart) -> [&'static str; 7] {
+    let mut names = WEEKDAY_NAMES;
+    names.rotate_left(usize::from(week_start.days_from_monday()));
+    names
 }
 
 /// The first of the month `delta` months after the month of `day`.
@@ -279,19 +304,37 @@ fn month_title(first: &str) -> String {
     format!("{name} {}", &first[..4])
 }
 
-/// "Nov 23 – 29, 2026", or "Nov 30 – Dec 6, 2026" across months.
-fn week_title(start: &str, end: &str) -> String {
-    let short = |date: &str| {
-        let month: usize = date[5..7].parse().unwrap_or(1);
-        let name = MONTH_NAMES.get(month.saturating_sub(1)).copied().unwrap_or_default();
-        (name[..3].to_owned(), date[8..10].trim_start_matches('0').to_owned())
+/// The week from `start` to `end` in `format`: "23 – 29 Nov 2026", "Nov 23 – 29, 2026" (across months "30 Nov –
+/// 6 Dec 2026", "Nov 30 – Dec 6, 2026"); numeric formats write both dates whole ("23/11/2026 – 29/11/2026").
+fn week_title(start: &str, end: &str, format: DateFormat) -> String {
+    const DASH: &str = " \u{2013} ";
+    let (Some(first), Some(last)) = (DateParts::of(start), DateParts::of(end)) else {
+        return format!("{start}{DASH}{end}");
     };
-    let (start_month, start_day) = short(start);
-    let (end_month, end_day) = short(end);
-    if start_month == end_month {
-        format!("{start_month} {start_day} \u{2013} {end_day}, {}", &end[..4])
-    } else {
-        format!("{start_month} {start_day} \u{2013} {end_month} {end_day}, {}", &end[..4])
+    let is_same_month = (first.year, first.month) == (last.year, last.month);
+    let is_same_year = first.year == last.year;
+    match format {
+        DateFormat::DayMonthYear if is_same_month => {
+            format!("{}{DASH}{} {} {}", first.day, last.day, last.month_name(), last.year)
+        }
+        DateFormat::DayMonthYear if is_same_year => {
+            format!("{} {}{DASH}{} {} {}", first.day, first.month_name(), last.day, last.month_name(), last.year)
+        }
+        DateFormat::MonthDayYear if is_same_month => {
+            format!("{} {}{DASH}{}, {}", first.month_name(), first.day, last.day, last.year)
+        }
+        DateFormat::MonthDayYear if is_same_year => {
+            format!("{} {}{DASH}{} {}, {}", first.month_name(), first.day, last.month_name(), last.day, last.year)
+        }
+        DateFormat::DayMonthYear
+        | DateFormat::MonthDayYear
+        | DateFormat::DayMonthYearNumeric
+        | DateFormat::MonthDayYearNumeric
+        | DateFormat::Iso => {
+            let first = crate::clock::date_label(start, format);
+            let last = crate::clock::date_label(end, format);
+            format!("{first}{DASH}{last}")
+        }
     }
 }
 
@@ -302,17 +345,34 @@ mod tests {
     #[test]
     fn a_month_grid_starts_on_the_monday_before_the_first_and_shows_six_weeks() {
         // 2026-11-01 is a Sunday.
-        assert_eq!(month_range("2026-11-25"), Some(("2026-10-26".into(), "2026-12-06".into())));
+        let monday = WeekStart::Monday;
+        assert_eq!(month_range_from("2026-11-25", monday), Some(("2026-10-26".into(), "2026-12-06".into())));
         // 2027-02-01 is a Monday.
-        assert_eq!(month_range("2027-02-14"), Some(("2027-02-01".into(), "2027-03-14".into())));
-        assert_eq!(month_range("soon"), None);
+        assert_eq!(month_range_from("2027-02-14", monday), Some(("2027-02-01".into(), "2027-03-14".into())));
+        assert_eq!(month_range_from("soon", monday), None);
     }
 
     #[test]
     fn a_week_runs_from_monday_to_sunday() {
-        assert_eq!(week_range("2026-11-25"), Some(("2026-11-23".into(), "2026-11-29".into())));
-        assert_eq!(week_range("2026-11-29"), Some(("2026-11-23".into(), "2026-11-29".into())));
-        assert_eq!(week_range("2026-11-30"), Some(("2026-11-30".into(), "2026-12-06".into())));
+        let monday = WeekStart::Monday;
+        assert_eq!(week_range_from("2026-11-25", monday), Some(("2026-11-23".into(), "2026-11-29".into())));
+        assert_eq!(week_range_from("2026-11-29", monday), Some(("2026-11-23".into(), "2026-11-29".into())));
+        assert_eq!(week_range_from("2026-11-30", monday), Some(("2026-11-30".into(), "2026-12-06".into())));
+    }
+
+    #[test]
+    fn a_week_can_start_on_sunday_or_saturday() {
+        // 2026-11-25 is a Wednesday; 2026-11-22 a Sunday.
+        let sunday = week_range_from("2026-11-25", WeekStart::Sunday);
+        assert_eq!(sunday, Some(("2026-11-22".into(), "2026-11-28".into())));
+        let from_sunday = week_range_from("2026-11-22", WeekStart::Sunday).unwrap();
+        assert_eq!(from_sunday.0, "2026-11-22", "a Sunday starts its own week");
+        let saturday = week_range_from("2026-11-25", WeekStart::Saturday);
+        assert_eq!(saturday, Some(("2026-11-21".into(), "2026-11-27".into())));
+        // 2026-11-01 is a Sunday, so a Sunday-first November grid starts on the 1st.
+        assert_eq!(month_range_from("2026-11-25", WeekStart::Sunday).unwrap().0, "2026-11-01");
+        assert_eq!(weekday_names(WeekStart::Sunday)[0], "Sun");
+        assert_eq!(weekday_names(WeekStart::Saturday)[..2], ["Sat", "Sun"]);
     }
 
     #[test]
@@ -320,7 +380,20 @@ mod tests {
         assert_eq!(shift_month("2026-12-15", 1).as_deref(), Some("2027-01-01"));
         assert_eq!(shift_month("2026-01-31", -1).as_deref(), Some("2025-12-01"));
         assert_eq!(month_title("2026-11-01"), "November 2026");
-        assert_eq!(week_title("2026-11-23", "2026-11-29"), "Nov 23 \u{2013} 29, 2026");
-        assert_eq!(week_title("2026-11-30", "2026-12-06"), "Nov 30 \u{2013} Dec 6, 2026");
+        let american = DateFormat::MonthDayYear;
+        assert_eq!(week_title("2026-11-23", "2026-11-29", american), "Nov 23 \u{2013} 29, 2026");
+        assert_eq!(week_title("2026-11-30", "2026-12-06", american), "Nov 30 \u{2013} Dec 6, 2026");
+    }
+
+    #[test]
+    fn the_week_title_follows_the_date_format() {
+        let day_first = DateFormat::DayMonthYear;
+        assert_eq!(week_title("2026-11-23", "2026-11-29", day_first), "23 \u{2013} 29 Nov 2026");
+        assert_eq!(week_title("2026-11-30", "2026-12-06", day_first), "30 Nov \u{2013} 6 Dec 2026");
+        assert_eq!(week_title("2026-12-28", "2027-01-03", day_first), "28 Dec 2026 \u{2013} 3 Jan 2027");
+        let iso = DateFormat::Iso;
+        assert_eq!(week_title("2026-11-23", "2026-11-29", iso), "2026-11-23 \u{2013} 2026-11-29");
+        let numeric = DateFormat::DayMonthYearNumeric;
+        assert_eq!(week_title("2026-11-23", "2026-11-29", numeric), "23/11/2026 \u{2013} 29/11/2026");
     }
 }
