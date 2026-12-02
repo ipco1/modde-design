@@ -502,3 +502,52 @@ pub fn tool_result(out: Result<impl serde::Serialize, String>) -> Value {
         Err(msg) => json!({ "content": [{ "type": "text", "text": msg }], "structuredContent": { "error": msg }, "isError": true }),
     }
 }
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use fc_core::remote::{RequestFrom, Response, socket_path};
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::net::UnixListener;
+
+    /// Answers the next connection on `listener` with `ok` and hands back its line.
+    fn next_line(listener: &UnixListener) -> String {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut line = String::new();
+        BufReader::new(&stream).read_line(&mut line).unwrap();
+        writeln!(stream, "{}", serde_json::to_string(&Response::ok(json!({}))).unwrap()).unwrap();
+        line
+    }
+
+    #[test]
+    fn initialize_says_hello_to_the_app_and_every_live_request_says_who_sends_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let listener = UnixListener::bind(socket_path(dir.path())).unwrap();
+        let mut server = Server::new(dir.path().to_path_buf(), false);
+        let init = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": { "protocolVersion": "2025-06-18", "clientInfo": { "name": "Kiro" } } });
+        server.handle(init).unwrap();
+
+        let hello = next_line(&listener);
+        assert_eq!(serde_json::from_str::<Request>(&hello).unwrap(), Request::Hello);
+        let from = serde_json::from_str::<RequestFrom>(&hello).unwrap().from.expect("the hello says who");
+        assert_eq!((from.client.as_str(), from.fc_mcp_version.as_str()), ("Kiro", VERSION));
+
+        let call = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+            "params": { "name": "app_status", "arguments": {} } });
+        let app = std::thread::spawn(move || next_line(&listener));
+        server.handle(call).unwrap();
+        let status = app.join().unwrap();
+        assert_eq!(serde_json::from_str::<Request>(&status).unwrap(), Request::Status);
+        let from_status = serde_json::from_str::<RequestFrom>(&status).unwrap().from.unwrap();
+        assert_eq!(from_status, from, "the same session");
+    }
+
+    #[test]
+    fn an_offline_server_never_says_hello() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut server = Server::new(dir.path().to_path_buf(), true);
+        server.handle(json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} })).unwrap();
+        assert!(server.hellos.is_none());
+    }
+}
