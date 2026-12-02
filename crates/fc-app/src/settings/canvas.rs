@@ -159,8 +159,26 @@ fn nudge_row(ui: &mut Ui, prefs: &Prefs, set: &mut PrefsSet) {
 }
 
 fn nudge_field(ui: &mut Ui, value: &mut f32) -> egui::Response {
-    let drag = egui::DragValue::new(value).range(MIN_NUDGE..=MAX_NUDGE).speed(NUDGE_DRAG_SPEED).suffix(" px");
+    let drag = egui::DragValue::new(value)
+        .range(MIN_NUDGE..=MAX_NUDGE)
+        .speed(NUDGE_DRAG_SPEED)
+        .custom_formatter(|step, _| step_label(step))
+        .custom_parser(parse_step);
     widgets::drag_value(ui, drag, NUDGE_FIELD_WIDTH)
+}
+
+/// "1 px", "0.5 px": whole steps without decimals, as the pen writes them.
+fn step_label(step: f64) -> String {
+    if step.fract().abs() < 1e-6 {
+        return format!("{step:.0} px");
+    }
+    format!("{step:.1} px")
+}
+
+/// A typed step, with or without its "px".
+fn parse_step(text: &str) -> Option<f64> {
+    let number = text.trim().trim_end_matches("px").trim();
+    number.parse::<f64>().ok().filter(|step| step.is_finite())
 }
 
 /// Whether moves snap to the grid, as the row shows it: the open board's own setting, or the preference for new
@@ -224,6 +242,9 @@ fn nudge_amount_menu(ui: &mut Ui, prefs: &Prefs, set: &mut PrefsSet) {
     });
 }
 
+#[cfg(test)]
+#[path = "section_harness.rs"]
+pub(super) mod harness;
 #[cfg(test)]
 #[path = "canvas_tests.rs"]
 mod tests;
