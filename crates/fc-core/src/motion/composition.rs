@@ -41,10 +41,26 @@ pub const MAX_TIME_MS: f32 = 2.0 * MAX_DURATION_MS;
 pub const MAX_KEYS_PER_TRACK: usize = 10_000;
 
 /// A Design frame with time.
+///
+/// **Several per frame** (MO1.3, Rive's timelines on one artboard): a button's *Intro*, *Hover* and *Outro* share
+/// the frame's nodes and design values, and each has its own layers, keys, length and settings. Their names are
+/// unique within the frame. The frame's **default** composition (MO1.3.2) is the first of its compositions in the
+/// board's list: the one the frame opens with, the Draft card plays, an instance of the frame plays unless its layer
+/// picks another (`TimeLayer::main_composition`), and the one a frame's id or name means in every Motion tool.
+///
+/// **Identity.** A composition is known by [`Composition::id`]: its own id, or its frame's id for the frame's
+/// default composition when that one has none (every file made before frames had several). Only the default can
+/// lack an id of its own: making another the default gives the old one an id first (`composition_update`
+/// `is_default`), so a frame's id always names its default.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Composition {
+    /// Its own id, unique on the board and never an item's id; `None` only on a frame's default composition, which
+    /// is then known by its frame's id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Id>,
     /// The top-level Design frame it animates. Its size is the composition's size.
     pub frame: Id,
+    /// Unique among the frame's compositions.
     pub name: String,
     pub duration_ms: f32,
     pub fps: f32,
@@ -105,6 +121,11 @@ pub struct TimeLayer {
     /// the main's (`instances.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub component_duration_ms: Option<f32>,
+    /// For an instance of an animated component: which of its main's compositions it plays here (a composition
+    /// id); `None`, or one that no longer exists: the main's default. A precomposed frame's instance plays the
+    /// composition named like the one it sits in (`layers_precompose`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub main_composition: Option<Id>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tracks: Vec<PropertyTrack>,
 }
@@ -348,7 +369,15 @@ fn mix(from: KeyValue, to: KeyValue, progress: f32) -> KeyValue {
 
 impl TimeLayer {
     pub fn new(node: Id) -> Self {
-        TimeLayer { node, offset_ms: 0.0, in_ms: None, out_ms: None, component_duration_ms: None, tracks: Vec::new() }
+        TimeLayer {
+            node,
+            offset_ms: 0.0,
+            in_ms: None,
+            out_ms: None,
+            component_duration_ms: None,
+            main_composition: None,
+            tracks: Vec::new(),
+        }
     }
 
     pub fn track(&self, property: Property) -> Option<&PropertyTrack> {
@@ -429,6 +458,7 @@ impl TimeLayer {
 impl Composition {
     pub fn new(frame: Id, name: String) -> Self {
         Composition {
+            id: None,
             frame,
             name,
             duration_ms: DEFAULT_DURATION_MS,
@@ -439,6 +469,11 @@ impl Composition {
             layers: Vec::new(),
             instance_colors: Vec::new(),
         }
+    }
+
+    /// The id tools, tabs and the render queue know it by: its own, or its frame's.
+    pub fn id(&self) -> Id {
+        self.id.unwrap_or(self.frame)
     }
 
     /// The colour fill variable `variable` takes in `instance`, when it differs from the one the keys hold.

@@ -293,9 +293,11 @@ enum RowEvent {
     BeginKeyDrag { grab: KeyRef, wants_scale: bool },
     BeginBarDrag { node: Id, part: BarPart },
     RemoveAnimation(Id),
-    /// Open the composition a nested layer plays (its main's), in a tab.
+    /// Open the composition a nested layer plays (its main's, by `Composition::id`), in a tab.
     OpenComposition(Id),
     Stagger,
+    /// The layer menu's "Precompose…" on `node` (with the other selected layers).
+    Precompose(Id),
     /// A right-click on a key: the easing menu at `at` for `keys` (pen X-07).
     EasingMenu { keys: Vec<KeyRef>, at: egui::Pos2 },
 }
@@ -357,7 +359,7 @@ fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, node: Id, depth: usize, n
         painter.text(pos2(list.left() + NUMBER_X, center_y), Align2::LEFT_CENTER, number.to_string(), theme::regular(theme::UI_SM), theme::text_secondary());
     }
     let indent = NAME_X + depth as f32 * INDENT;
-    if has_children || app.doc.timeline.composition(app.motion_ui.active.unwrap_or_default()).and_then(|composition| composition.layer(node)).is_some() {
+    if has_children || super::super::composition(app).and_then(|composition| composition.layer(node)).is_some() {
         let caret_rect = Rect::from_center_size(pos2(list.left() + indent - 10.0, center_y), Vec2::splat(14.0));
         let is_open = app.motion_ui.timeline.expanded.contains(&node);
         let caret = ui.interact(caret_rect, ui.scope_id().with(("open", node)), Sense::click());
@@ -397,7 +399,7 @@ fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, node: Id, depth: usize, n
     // Effects; other layers open their rows.
     let nested = super::super::composition(app)
         .and_then(|composition| super::super::component::inherited(&app.doc, composition, node))
-        .map(|inherited| inherited.main);
+        .map(|inherited| inherited.animation.id());
     if name_response.double_clicked() {
         events.push(nested.map_or(RowEvent::ToggleOpen(node), RowEvent::OpenComposition));
     }
@@ -410,6 +412,10 @@ fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, node: Id, depth: usize, n
             && open_row(ui).clicked()
         {
             events.push(RowEvent::OpenComposition(main));
+            ui.close();
+        }
+        if crate::widgets::menu_row(ui, crate::widgets::MenuRowKind::Default, None, "Precompose…", "Ctrl+Shift+C").clicked() {
+            events.push(RowEvent::Precompose(node));
             ui.close();
         }
         if crate::widgets::menu_row(ui, crate::widgets::MenuRowKind::Default, None, "Stagger selected layers", "").clicked() {
@@ -712,12 +718,12 @@ fn shift_bars(app: &mut FrankApp, composition: &Composition, nodes: &[Id], delta
             let keeps_in = plays_main || layer.is_some_and(|layer| layer.in_ms.is_some());
             let keeps_out = plays_main || layer.is_some_and(|layer| layer.out_ms.is_some());
             MotionOp::LayerTimingUpdate(LayerTimingUpdate {
-                composition: Some(fc_core::design_tree::NodeRef::Id(composition.frame)),
+                composition: Some(fc_core::design_tree::NodeRef::Id(composition.id())),
                 nodes: vec![fc_core::design_tree::NodeRef::Id(*node)],
                 shift_ms: Some(delta),
                 in_ms: if keeps_in { None } else { Some(Some(start + delta)) },
                 out_ms: if keeps_out { None } else { Some(Some(end + delta)) },
-                component_duration_ms: None,
+                ..Default::default()
             })
         })
         .collect();
@@ -800,17 +806,23 @@ fn apply(app: &mut FrankApp, ui: &Ui, composition: &Composition, event: RowEvent
             let nodes = if nodes.is_empty() { vec![node] } else { nodes };
             app.motion_ui.timeline.drag = Some(TimeDrag::Bar { nodes, part, delta_ms: 0.0 });
         }
-        RowEvent::OpenComposition(main) => super::super::open_composition(app, main),
+        RowEvent::OpenComposition(composition) => super::super::open_tab(app, composition),
         RowEvent::RemoveAnimation(node) => {
             use fc_core::motion::apply::{KeyPick, KeysRemove};
             let pick = KeyPick {
-                composition: Some(fc_core::design_tree::NodeRef::Id(composition.frame)),
+                composition: Some(fc_core::design_tree::NodeRef::Id(composition.id())),
                 nodes: vec![fc_core::design_tree::NodeRef::Id(node)],
                 ..Default::default()
             };
             edit::run(app, vec![fc_core::motion::MotionOp::KeysRemove(KeysRemove { pick })]);
         }
         RowEvent::Stagger => edit::stagger(app, edit::DEFAULT_STAGGER_MS),
+        RowEvent::Precompose(node) => {
+            if !app.sel.items.contains(&node) {
+                app.sel.set(node);
+            }
+            super::super::precompose::begin(app);
+        }
         RowEvent::EasingMenu { keys, at } => {
             app.motion_ui.timeline.selected_keys = keys.clone();
             app.motion_ui.timeline.easing_menu = Some((keys, at));

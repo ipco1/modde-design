@@ -41,7 +41,7 @@ const WEBM_QUALITY: &str = "30";
 pub struct Job {
     /// The board, copied when the render was asked for.
     pub doc: Document,
-    /// The composition's frame.
+    /// The composition (`Composition::id`; a frame's id names its default composition).
     pub composition: Id,
     pub formats: Vec<ExportFormat>,
     /// × the frame's size (`output::MIN_SCALE`–`MAX_SCALE`).
@@ -93,8 +93,8 @@ pub fn frame_times(composition: &Composition, fps: f32) -> Vec<f32> {
 
 /// Renders `job`, calling `on_frame(done, total)` after each frame. Returns the files written.
 pub fn render(job: &Job, mut on_frame: impl FnMut(u32, u32) -> Flow) -> Result<Vec<Written>, String> {
-    let composition = job.doc.timeline.composition(job.composition).ok_or("the composition is missing")?.clone();
-    let frame = job.doc.item(job.composition).ok_or("the composition's frame is gone")?;
+    let composition = job.doc.timeline.composition_by_id(job.composition).ok_or("the composition is missing")?.clone();
+    let frame = job.doc.item(composition.frame).ok_or("the composition's frame is gone")?;
     let scale = output::check_scale(job.scale)?;
     if job.formats.is_empty() {
         return Err("pick at least one format".into());
@@ -180,7 +180,7 @@ fn draw_frames(
 ) -> Result<Flow, String> {
     let mut posed = PosedBoard::default();
     let framing = fc_core::export::svg::Framing {
-        area: job.doc.item(job.composition).map(|frame| frame.transform.aabb()),
+        area: job.doc.item(composition.frame).map(|frame| frame.transform.aabb()),
         background: composition.background,
     };
     // The same images show in every frame; each file is read once per render.
@@ -195,7 +195,7 @@ fn draw_frames(
     let total = u32::try_from(times.len()).unwrap_or(u32::MAX);
     for (index, &time_ms) in times.iter().enumerate() {
         posed.pose_at(&job.doc, 0, composition, time_ms);
-        let export = fc_core::export::svg::export_framed(&posed.doc, &[job.composition], &read_asset, framing)
+        let export = fc_core::export::svg::export_framed(&posed.doc, &[composition.frame], &read_asset, framing)
             .map_err(|error| error.to_string())?;
         for output in outputs.iter_mut() {
             let pixmap = raster::pixels(&export.svg, export.size, output.written.width, output.written.height)?;

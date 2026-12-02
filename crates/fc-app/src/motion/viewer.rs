@@ -117,7 +117,7 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) -> Rect {
 }
 
 fn frame_bounds(app: &FrankApp) -> Option<fc_core::math::Aabb> {
-    let frame = app.motion_ui.active?;
+    let frame = super::active_frame(app)?;
     Some(app.doc.item(frame)?.transform.aabb())
 }
 
@@ -172,7 +172,7 @@ fn navigate(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect: 
 
 /// The frame's items in draw order, rebuilt when the board changes.
 fn members(app: &mut FrankApp) -> Vec<usize> {
-    let Some(frame) = app.motion_ui.active else { return Vec::new() };
+    let Some(frame) = super::active_frame(app) else { return Vec::new() };
     let revision = app.doc_revision;
     let is_fresh = app.motion_ui.viewer.members.as_ref().is_some_and(|members| {
         members.revision == revision && members.frame == frame
@@ -209,7 +209,7 @@ pub fn inside_frame(doc: &fc_core::Document, frame: Id) -> HashSet<Id> {
 /// Paints the posed frame and its content, clipped to the frame (MO4.1: nothing outside it shows).
 fn paint_frame(app: &mut FrankApp, ui: &egui::Ui, painter: &egui::Painter, rect: Rect) {
     let order = members(app);
-    let Some(frame) = app.motion_ui.active else { return };
+    let Some(frame) = super::active_frame(app) else { return };
     let cam = app.motion_ui.viewer.cam;
     let FrankApp { motion_ui, media, canvas, ws, sel, web, design_ui, current, doc, doc_revision, .. } = app;
     let posed = &motion_ui.posed.doc;
@@ -277,7 +277,7 @@ fn is_soloed(doc: &fc_core::Document, id: Id, solo: &HashSet<Id>) -> bool {
 /// The layer a click at `world` picks: the frame's direct child under it, or one level deeper inside a selected
 /// one; `None` on empty space.
 fn hit(app: &FrankApp, world: V2) -> Option<Id> {
-    let frame = app.motion_ui.active?;
+    let frame = super::active_frame(app)?;
     let posed = &app.motion_ui.posed.doc;
     let order = app.motion_ui.viewer.members.as_ref()?.order.clone();
     let under = order.iter().rev().filter_map(|&index| posed.items.get(index)).find(|item| {
@@ -487,7 +487,7 @@ fn add_layer(app: &mut FrankApp, tool: CreateTool, world: V2) {
     let Some(&created) = outcome.items.first() else { return };
     app.sel.set(created);
     let playhead_ms = app.motion_ui.playhead_ms;
-    if playhead_ms > 0.0 && super::top_frame_of(app, created) == app.motion_ui.active {
+    if playhead_ms > 0.0 && super::top_frame_of(app, created) == super::active_frame(app) {
         edit::trim_layers(app, &[created], edit::LayerEnd::In, Some(playhead_ms));
     }
 }

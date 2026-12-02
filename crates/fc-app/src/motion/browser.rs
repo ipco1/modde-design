@@ -2,8 +2,9 @@
 //! of pages (the project's design spaces, with how many frames each has) and a column of the open page's top-level
 //! frames with a thumbnail, the name and the size, or the composition's length as a badge. A frame without a
 //! composition offers "Animate" (MO3.4, `composition_create`). Right-click a frame: Send to Draft, Open in Design,
-//! Delete animation. Below the frames, the board's main components (`component.rs`): opening one edits the
-//! animation every instance plays.
+//! Delete animation, New composition. A frame with several compositions (MO1.3) lists them under its thumbnail
+//! (`browser/compositions.rs`). Below the frames, the board's main components (`component.rs`): opening one edits
+//! the animation every instance plays.
 //!
 //! Thumbnails are the frame previews of `media::frame_preview` (same renderer, same budget); a composition plays
 //! in its thumbnail while hovered (MO3.2.2), never under reduced motion.
@@ -17,6 +18,10 @@ use eframe::egui::{self, Align2, Rect, Sense, Ui, Vec2, pos2, vec2};
 use fc_core::motion::apply::CompositionDelete;
 use fc_core::motion::MotionOp;
 use fc_core::{BoardId, BoardKind, Id};
+
+mod compositions;
+
+pub use compositions::Renaming;
 
 const PAGES_WIDTH: f32 = 128.0;
 const HEADER_HEIGHT: f32 = 40.0;
@@ -101,6 +106,16 @@ enum FrameAction {
     /// Nest the frame's composition into the open one, at the playhead.
     Nest(Id),
     DeleteAnimation(Id),
+    /// Another composition of the frame ("New composition", MO1.3).
+    AddComposition(Id),
+    /// A composition's row (`Composition::id`): open, rename, duplicate, make it the default, queue or delete it.
+    OpenComposition(Id),
+    BeginRename(Id, String),
+    RenameComposition(Id, String),
+    DuplicateComposition(Id),
+    MakeDefault(Id),
+    QueueComposition(Id),
+    DeleteComposition(Id),
 }
 
 /// The open page's top-level frames as thumbnails.
@@ -113,6 +128,9 @@ fn frames(app: &mut FrankApp, ui: &mut Ui) {
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         for frame in frames {
             if let Some(picked) = frame_tile(app, ui, frame) {
+                action = Some(picked);
+            }
+            if let Some(picked) = compositions::rows(app, ui, frame) {
                 action = Some(picked);
             }
             ui.add_space(THUMB_GAP);
@@ -136,9 +154,34 @@ fn frames(app: &mut FrankApp, ui: &mut Ui) {
             super::edit::nest_composition(app, frame, start_ms);
         }
         Some(FrameAction::DeleteAnimation(frame)) => {
-            let delete = CompositionDelete { composition: fc_core::design_tree::NodeRef::Id(frame) };
-            super::edit::run(app, vec![MotionOp::CompositionDelete(delete)]);
+            // Every composition of the frame goes, as one undo step.
+            let ids: Vec<Id> = app.doc.timeline.compositions_of(frame).map(|composition| composition.id()).collect();
+            let ops = ids
+                .into_iter()
+                .map(|id| MotionOp::CompositionDelete(CompositionDelete { composition: fc_core::design_tree::NodeRef::Id(id) }))
+                .collect();
+            super::edit::run(app, ops);
         }
+        Some(FrameAction::AddComposition(frame)) => {
+            super::edit::add_composition(app, frame);
+        }
+        Some(FrameAction::OpenComposition(composition)) => super::open_tab(app, composition),
+        Some(FrameAction::BeginRename(composition, name)) => {
+            app.motion_ui.renaming = Some(Renaming { composition, name });
+        }
+        Some(FrameAction::RenameComposition(composition, name)) => {
+            super::edit::rename_composition(app, composition, &name);
+        }
+        Some(FrameAction::DuplicateComposition(composition)) => super::edit::duplicate_composition(app, composition),
+        Some(FrameAction::MakeDefault(composition)) => super::edit::make_default(app, composition),
+        Some(FrameAction::QueueComposition(composition)) => {
+            let add = fc_core::motion::apply::RenderQueueAdd {
+                composition: Some(fc_core::design_tree::NodeRef::Id(composition)),
+                ..Default::default()
+            };
+            super::edit::run(app, vec![MotionOp::RenderQueueAdd(add)]);
+        }
+        Some(FrameAction::DeleteComposition(composition)) => super::edit::delete_composition(app, composition),
         None => {}
     }
 }
@@ -153,9 +196,9 @@ fn frame_tile(app: &mut FrankApp, ui: &mut Ui, frame: Id) -> Option<FrameAction>
     let (rect, response) = ui.allocate_exact_size(tile_size, Sense::click_and_drag());
     let thumb = Rect::from_min_size(rect.min, vec2(THUMB_WIDTH, thumb_height));
     let composition = app.doc.timeline.composition(frame).cloned();
-    let is_open = app.motion_ui.active == Some(frame);
+    let is_open = super::active_frame(app) == Some(frame);
     // Another composition can go into the open one (MO3.6): by dragging it onto the timeline or from the menu.
-    let open_composition = app.motion_ui.active.and_then(|active| app.doc.timeline.composition(active));
+    let open_composition = super::composition(app);
     let open_name = open_composition.map(|open| open.name.clone());
     let can_nest = composition.is_some() && !is_open && open_name.is_some();
     if can_nest {
@@ -208,6 +251,16 @@ fn frame_tile(app: &mut FrankApp, ui: &mut Ui, frame: Id) -> Option<FrameAction>
     response.context_menu(|ui| {
         ui.set_min_width(MENU_WIDTH);
         ui.spacing_mut().item_spacing = Vec2::ZERO;
+        // An animated frame's menu starts with another composition of it (pen `Motion · MOA8`, section 3).
+        if composition.is_some()
+            && widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::Plus), "New composition", "Ctrl+N").clicked()
+        {
+            action = Some(FrameAction::AddComposition(frame));
+            ui.close();
+        }
+        if composition.is_some() {
+            widgets::menu_separator(ui);
+        }
         if widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::PaperPlaneTilt), "Send to Draft", "").clicked() {
             action = Some(FrameAction::SendToDraft(frame));
             ui.close();

@@ -14,7 +14,7 @@ use fc_core::design_tree::NodeRef;
 use fc_core::kinds::{FramePreview, frame_preview};
 use fc_core::motion::output::{self, CompatibilityNote, ExportFormat};
 use fc_core::motion::target;
-use fc_core::{BoardId, BoardKind, Document, Id, ItemKind};
+use fc_core::{BoardId, BoardKind, Id, ItemKind};
 use fc_render::video::{self, Flow, Job, Written};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -61,7 +61,8 @@ pub(super) fn tools() -> Vec<Tool> {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CompositionExport {
     pub board: BoardId,
-    /// The composition (its frame). Default: the board's only one.
+    /// The composition: its name (`"Hover"`), its frame (the frame's default), or `"Frame/Name"`. Default: the
+    /// board's only one.
     #[serde(default)]
     pub composition: Option<NodeRef>,
     /// `mp4`, `gif`, `png_sequence`, `webm`, `lottie`, one or several. Default: the composition's format (MP4
@@ -78,6 +79,7 @@ pub struct CompositionExport {
 
 #[derive(Serialize)]
 struct Exported {
+    /// The composition's id (`composition_list`).
     composition: Id,
     name: String,
     files: Vec<ExportedFile>,
@@ -105,15 +107,15 @@ fn composition_export(server: &mut Server, args: Value) -> Result<Value, String>
     let export = parse::<CompositionExport>(args)?;
     crate::fonts::register_board(server, export.board);
     let (doc, _) = server.board_doc(export.board)?;
-    let frame = composition_frame(&doc, &export.composition)?;
-    let composition = doc.timeline.composition(frame).ok_or(format!("frame {frame} has no composition"))?;
+    let composition = super::motion::chosen_composition(&doc, &export.composition)?;
+    let id = composition.id();
     let formats = export.formats.clone().unwrap_or_else(|| vec![composition.output.format]);
     let scale = export.scale.unwrap_or(composition.output.scale);
     let name = composition.name.clone();
     let folder = output_folder(server, export.save_to.as_deref())?;
     let job = Job {
         doc,
-        composition: frame,
+        composition: id,
         formats,
         scale,
         folder,
@@ -122,19 +124,7 @@ fn composition_export(server: &mut Server, args: Value) -> Result<Value, String>
     let started = Instant::now();
     let written = video::render(&job, |_, _| Flow::Continue)?;
     let files = written.iter().map(exported_file).collect();
-    to_json(Exported { composition: frame, name, files, render_ms: started.elapsed().as_millis() })
-}
-
-/// The frame of the composition `reference` names, or the board's only composition's.
-fn composition_frame(doc: &Document, reference: &Option<NodeRef>) -> Result<Id, String> {
-    match reference {
-        Some(reference) => target::frame(doc, reference),
-        None => match doc.timeline.compositions.as_slice() {
-            [only] => Ok(only.frame),
-            [] => Err("this board has no composition; start with composition_create".into()),
-            _ => Err("this board has several compositions; say which in `composition`".into()),
-        },
-    }
+    to_json(Exported { composition: id, name, files, render_ms: started.elapsed().as_millis() })
 }
 
 fn output_folder(server: &Server, save_to: Option<&str>) -> Result<PathBuf, String> {
@@ -216,7 +206,7 @@ fn render_queue_render(server: &mut Server, args: Value) -> Result<Value, String
             folder: folder.clone(),
             assets: assets.clone(),
         };
-        let result = if doc.timeline.composition(item.composition).is_none() {
+        let result = if doc.timeline.composition_by_id(item.composition).is_none() {
             Err("the composition is missing".to_owned())
         } else {
             video::render(&job, |_, _| Flow::Continue)

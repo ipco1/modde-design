@@ -30,15 +30,18 @@ impl Run<'_> {
         let host = self.compositions[host_index].frame;
         let start_ms = check_time(nest.start_ms.unwrap_or(0.0), "start_ms")?;
         for reference in &nest.nested {
-            let scene = target::frame(&self.doc, reference)?;
-            let Some(scene_composition) = self.compositions.iter().find(|composition| composition.frame == scene)
-            else {
-                return Err(format!("frame {scene} has no composition; make one with composition_create first"));
-            };
+            let nested_index = target::composition(&self.doc, &self.compositions, reference)?;
+            let scene_composition = &self.compositions[nested_index];
+            let scene = scene_composition.frame;
             let duration_ms = scene_composition.duration_ms;
+            // A frame's other compositions (its "Outro") play when named; its default needs no pick.
+            let is_default = self.compositions.iter().position(|composition| composition.frame == scene)
+                == Some(nested_index);
+            let main_composition = if is_default { None } else { Some(scene_composition.id()) };
             refuse_cycle(&self.doc, host, scene)?;
             let instance = self.place_instance(host, scene)?;
             let layer = self.compositions[host_index].layer_mut(instance);
+            layer.main_composition = main_composition;
             layer.offset_ms = start_ms;
             layer.in_ms = Some(start_ms);
             layer.out_ms = Some(start_ms + duration_ms);

@@ -242,7 +242,9 @@ are composition milliseconds. The workflow (`motion_guide` has the full text):
 | Tool | What the user does in the app |
 |:--|:--|
 | `motion_apply` | Many Motion edits as one undo step (any of the operations below) |
-| `composition_create`, `composition_update`, `composition_delete` | "Animate" a frame, the output section and Ctrl+K (`fit_to_content` too), delete a composition |
+| `composition_create`, `composition_update`, `composition_delete` | "Animate" a frame or the browser's "New composition" on it (several per frame, MO1.3), the output section and Ctrl+K (`fit_to_content` too), Rename and "Set as default" (`is_default`), delete a composition |
+| `composition_duplicate` | The browser's "Duplicate" on a composition (MO1.3.1): keys and settings under a new name |
+| `layers_precompose` | Select layers, Ctrl+Shift+C or the layer menu's "Precompose…" (MO8.12.2): the nodes become a frame of their own with a namesake composition per composition, and an instance takes their place |
 | `composition_nest` | Drag a composition from the browser onto the timeline, or its menu's "Nest in the open composition" (MO3.6, MO8.12.1) |
 | `animation_style_apply` | The quick animation menu: fade, slide, scale in and out, with a stagger |
 | `keys_set`, `keys_move`, `keys_remove`, `keys_paste`, `keys_quantize` | The ◆ button and edits at the playhead, dragging keys, Delete, Ctrl+V, snap to frames |
@@ -294,6 +296,15 @@ the nested composition. `layers_sequence` chains the bars, `layer_timing_update`
 (`component_duration_ms`), `composition_update` `fit_to_content` sets the host's length. The nested scene plays at
 its own time inside its bar, instances inside it at its time, and it is hidden outside the bar; `frame_at`,
 `PosedBoard`, `composition_frame_render` and `composition_export` all render it so. No cycles.
+
+**Several animations per frame and precompose (MOA8, `scripts/scenarios/motion_three_animations.py`).** A frame
+holds named compositions (a button's *Intro*, *Hover*, *Outro*), each with its own layers, keys and settings; the
+first is the frame's default (the one it opens with, the Draft card, instances and nests play). A composition is
+named by its name, its frame (the default) or `"Frame/Name"`; `composition_list` gives each one's `id` (the frame's
+id for a default made first, so files from before keep working) and `is_default`. `layers_precompose` moves nodes
+into a new main-component frame with one namesake composition per composition of their frame, and in each the
+instance plays its namesake (`TimeLayer::main_composition`, also `layer_timing_update` `main_composition`), so the
+frame looks the same at every instant.
 
 **Animated components (MOA4, `scripts/scenarios/motion_component.py`).** A main component can be a composition
 (`composition_create` with the main as `frame`, even a variant inside a set); it plays once by default. Every

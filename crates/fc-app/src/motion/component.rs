@@ -40,8 +40,8 @@ pub fn inherited<'a>(doc: &'a Document, composition: &Composition, node: Id) -> 
     if instance.main == composition.frame {
         return None;
     }
-    let animation = doc.timeline.composition(instance.main)?;
     let own = composition.layer(node);
+    let animation = doc.timeline.played_by(instance.main, own.and_then(|layer| layer.main_composition))?;
     Some(Inherited {
         main: instance.main,
         animation,
@@ -117,12 +117,15 @@ pub fn instance_section(app: &mut FrankApp, ui: &mut Ui, composition: &Compositi
         && widgets::button(ui, ButtonKind::Ghost, ButtonSize::Small, None, &reset_label)
             .on_hover_text("Play the main component's animation at its own length again")
             .clicked();
+    let plays = plays_row(ui, &app.doc, &inherited, node);
     let mut update = LayerTimingUpdate {
-        composition: Some(NodeRef::Id(composition.frame)),
+        composition: Some(NodeRef::Id(composition.id())),
         nodes: vec![NodeRef::Id(node)],
         ..Default::default()
     };
-    if is_start_changed {
+    if let Some(plays) = plays {
+        update.main_composition = Some(plays);
+    } else if is_start_changed {
         let shift_ms = composition.snap(start_ms) - inherited.start_ms;
         if shift_ms == 0.0 {
             return;
@@ -136,6 +139,27 @@ pub fn instance_section(app: &mut FrankApp, ui: &mut Ui, composition: &Compositi
         return;
     }
     super::edit::run(app, vec![MotionOp::LayerTimingUpdate(update)]);
+}
+
+/// The *Plays* select of a main with several compositions (MO1.3; a precomposed frame's instance plays its host's
+/// namesake): the composition picked, by name, or `None` for the main's default. `None` when nothing changed or
+/// the main has one composition.
+fn plays_row(ui: &mut Ui, doc: &Document, inherited: &Inherited, node: Id) -> Option<Option<String>> {
+    let names: Vec<&str> = doc.timeline.compositions_of(inherited.main).map(|composition| composition.name.as_str()).collect();
+    if names.len() < 2 {
+        return None;
+    }
+    let mut current = names.iter().position(|name| *name == inherited.animation.name).unwrap_or(0);
+    let options: Vec<widgets::SelectOption<usize>> =
+        names.iter().enumerate().map(|(index, name)| widgets::SelectOption { value: index, label: name }).collect();
+    let is_changed = widgets::property_row(ui, "Plays", |ui| {
+        widgets::select(ui, ("component-plays", node), &mut current, &options, FIELD_WIDTH).changed()
+    });
+    if !is_changed {
+        return None;
+    }
+    // The main's default is `null`, so the pick follows whichever composition is the default later.
+    Some(if current == 0 { None } else { names.get(current).map(|name| (*name).to_owned()) })
 }
 
 /// The properties panel's line on a main component's own composition: every instance plays it.
@@ -165,7 +189,7 @@ pub fn browser_section(app: &FrankApp, ui: &mut Ui) -> Option<ComponentAction> {
     for main in mains {
         let Some(item) = app.doc.item(main) else { continue };
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
-        let is_open = app.motion_ui.active == Some(main);
+        let is_open = super::active_frame(app) == Some(main);
         let painter = ui.painter();
         if is_open {
             painter.rect_filled(rect, theme::RADIUS_MD, theme::accent_subtle());

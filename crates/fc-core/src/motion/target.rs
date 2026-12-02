@@ -1,7 +1,9 @@
 //! Which composition and which nodes a Motion operation means.
 //!
-//! A composition is named by its frame: an id, a layer path (`"Customers"`; when a path matches several nodes, the
-//! one top-level frame or main component among them) or the key the frame got in `design_apply` (`"@screen"`).
+//! A composition is named by its own name (`"Hover"`), by its frame (an id, a layer path such as `"Customers"`, or
+//! the key the frame got in `design_apply`, `"@screen"`), which means the frame's default composition, or by both
+//! (`"Button/Hover"`) when two frames have compositions of the same name ([`composition`]). When a frame path
+//! matches several nodes, the one top-level frame or main component among them is meant.
 //! A frame that can hold a composition is a top-level frame, or a main component anywhere (its animation plays in
 //! every instance, `components.rs`).
 //!
@@ -9,12 +11,67 @@
 //! with `*` (`"Summary/*"` is every card of the summary strip), or a key several nodes share. They come in layer
 //! order (back to front, which is first to last in auto layout), the order a stagger follows.
 
+use super::composition::Composition;
 use crate::design_tree::{self, NodeRef, find};
 use crate::model::{Document, Id, ItemKind};
 use std::collections::HashSet;
 
 /// Most nodes one operation names, so a `"**"` on a huge board can't stall the call.
 pub const MAX_NODES: usize = 5_000;
+
+/// The index in `compositions` (the board's, or a call's working copy of them) of the composition `reference`
+/// names:
+/// - an id: the composition with that id (`Composition::id`), else the default composition of the frame with it;
+/// - `"@key"`: the default composition of the frame with that design key;
+/// - a name: the composition with that name (`"Hover"`), else the default composition of the frame that name or
+///   path names (`"Button"`), else `"Frame/Name"`: the composition `Name` of frame `Frame` (`"Button/Hover"`, for
+///   when two frames each have a *Hover*).
+pub fn composition(doc: &Document, compositions: &[Composition], reference: &NodeRef) -> Result<usize, String> {
+    let default_of = |frame: Id| {
+        let found = compositions.iter().position(|composition| composition.frame == frame);
+        found.ok_or_else(|| format!("frame {frame} has no composition; make one with composition_create"))
+    };
+    let text = match reference {
+        NodeRef::Id(id) => {
+            if let Some(index) = compositions.iter().position(|composition| composition.id == Some(*id)) {
+                return Ok(index);
+            }
+            return default_of(frame(doc, reference)?);
+        }
+        NodeRef::Key(text) if text.starts_with('@') => return default_of(frame(doc, reference)?),
+        NodeRef::Key(text) => text,
+    };
+    let named: Vec<usize> = (0..compositions.len()).filter(|index| compositions[*index].name == *text).collect();
+    match named.as_slice() {
+        [index] => return Ok(*index),
+        [] => {}
+        many => {
+            let choices: Vec<String> = many.iter().map(|index| qualified_name(doc, &compositions[*index])).collect();
+            return Err(format!("`{text}` names {} compositions; say which: {}", many.len(), choices.join(", ")));
+        }
+    }
+    let frame_error = match frame(doc, reference) {
+        Ok(frame) => return default_of(frame),
+        Err(error) => error,
+    };
+    let Some((frame_text, name)) = text.rsplit_once('/') else { return Err(frame_error) };
+    let Ok(frame) = frame(doc, &NodeRef::Key(frame_text.to_owned())) else { return Err(frame_error) };
+    let found = compositions.iter().position(|composition| composition.frame == frame && composition.name == name);
+    found.ok_or_else(|| {
+        let names: Vec<&str> = compositions
+            .iter()
+            .filter(|composition| composition.frame == frame)
+            .map(|composition| composition.name.as_str())
+            .collect();
+        format!("frame `{frame_text}` has no composition named `{name}`; its compositions: {}", names.join(", "))
+    })
+}
+
+/// `"Frame/Name"`, the name that tells a composition from another frame's composition of the same name.
+pub fn qualified_name(doc: &Document, composition: &Composition) -> String {
+    let frame_name = doc.item(composition.frame).map(|item| item.name.as_str()).unwrap_or_default();
+    format!("{frame_name}/{}", composition.name)
+}
 
 /// The composition frame (a top-level Design frame or a main component) `reference` names.
 pub fn frame(doc: &Document, reference: &NodeRef) -> Result<Id, String> {

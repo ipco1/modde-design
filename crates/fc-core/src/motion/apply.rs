@@ -14,8 +14,10 @@
 mod keys;
 mod layers;
 mod nest;
+mod precompose;
 
 pub use keys::MAX_SCALE_FACTOR;
+pub use precompose::precompose_refusal;
 
 use super::composition::{Composition, Property, Repeat};
 use super::easing::{Easing, Interpolation};
@@ -55,7 +57,7 @@ impl MotionCommand {
     /// follow-ups (instance sync, auto layout) run after it like after a Design edit.
     pub fn edits_design(&self) -> bool {
         let MotionCommand::Apply(apply) = self;
-        apply.ops.iter().any(|op| matches!(op, MotionOp::CompositionNest(_)))
+        apply.ops.iter().any(|op| matches!(op, MotionOp::CompositionNest(_) | MotionOp::LayersPrecompose(_)))
     }
 }
 
@@ -65,7 +67,7 @@ impl MotionCommand {
 /// relative to the design (x/y/width/height/radius/rotation are added, 0 = as designed; scale and opacity
 /// multiply, 1 = as designed; fill is a colour), so you never compute a coordinate. Nodes are ids, layer paths
 /// (`"Summary/*"` names every card of the strip, in layer order) or `"@key"`. Then `composition_frame_render` to
-/// look.
+/// look. A frame may have several compositions (`"Intro"`, `"Hover"`): name them in `composition`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct MotionApply {
     pub board: BoardId,
@@ -80,6 +82,7 @@ pub enum MotionOp {
     CompositionCreate(CompositionCreate),
     CompositionUpdate(CompositionUpdate),
     CompositionDelete(CompositionDelete),
+    CompositionDuplicate(CompositionDuplicate),
     CompositionNest(CompositionNest),
     /// Also accepted as `animate`.
     #[serde(alias = "animate")]
@@ -95,6 +98,7 @@ pub enum MotionOp {
     LayerTimingUpdate(LayerTimingUpdate),
     LayersStagger(LayersStagger),
     LayersSequence(LayersSequence),
+    LayersPrecompose(LayersPrecompose),
     RenderQueueAdd(RenderQueueAdd),
     RenderQueueRemove(RenderQueueRemove),
 }
@@ -106,6 +110,7 @@ impl MotionOp {
             MotionOp::CompositionCreate(_) => "composition_create",
             MotionOp::CompositionUpdate(_) => "composition_update",
             MotionOp::CompositionDelete(_) => "composition_delete",
+            MotionOp::CompositionDuplicate(_) => "composition_duplicate",
             MotionOp::CompositionNest(_) => "composition_nest",
             MotionOp::AnimationStyleApply(_) => "animation_style_apply",
             MotionOp::KeysSet(_) => "keys_set",
@@ -119,6 +124,7 @@ impl MotionOp {
             MotionOp::LayerTimingUpdate(_) => "layer_timing_update",
             MotionOp::LayersStagger(_) => "layers_stagger",
             MotionOp::LayersSequence(_) => "layers_sequence",
+            MotionOp::LayersPrecompose(_) => "layers_precompose",
             MotionOp::RenderQueueAdd(_) => "render_queue_add",
             MotionOp::RenderQueueRemove(_) => "render_queue_remove",
         }
@@ -127,15 +133,22 @@ impl MotionOp {
 
 // ------------------------------------------------------------------ compositions
 
-/// Makes a top-level Design frame a composition (Motion: "Animate" on a frame in the frames browser, Ctrl+N).
-/// Its size is the frame's. One composition per frame.
+/// Makes a top-level Design frame a composition (Motion: "Animate" on a frame in the frames browser, Ctrl+N), or
+/// gives a frame that already has one another named animation (the browser's "New composition" on the frame,
+/// MO1.3: a button's *Intro*, *Hover* and *Outro*). Its size is the frame's. The frame's first composition is its
+/// default (the one it opens with and the Draft card plays); `composition_update` `is_default` changes that.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CompositionCreate {
     /// The frame: an id, its layer name or path, or `"@key"`.
     pub frame: NodeRef,
-    /// Default: the frame's name.
+    /// Unique among the frame's compositions. Default: the frame's name; required when the frame already has a
+    /// composition.
     #[serde(default)]
     pub name: Option<String>,
+    /// The new composition's id, if the caller picks it (unused on the board; only for a frame that already has
+    /// a composition, since a frame's first one is known by the frame's id). Default: the next free one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<crate::Id>,
     /// Default 2000.
     #[serde(default)]
     pub duration_ms: Option<f32>,
@@ -150,15 +163,21 @@ pub struct CompositionCreate {
     pub repeat: Option<Repeat>,
 }
 
-/// Changes a composition's settings (Motion: the output section, Ctrl+K). Changing the duration moves no key
-/// (keys past the end are kept, not shown).
+/// Changes a composition's settings (Motion: the output section, Ctrl+K; the browser's Rename and "Set as
+/// default"). Changing the duration moves no key (keys past the end are kept, not shown).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CompositionUpdate {
-    /// Its frame. Default: the composition the previous operation used, else the board's only one.
+    /// Its name (`"Hover"`), its frame (the frame's default composition), or `"Frame/Name"`. Default: the
+    /// composition the previous operation used, else the board's only one.
     #[serde(default)]
     pub composition: Option<NodeRef>,
+    /// A new name, unique among the frame's compositions.
     #[serde(default)]
     pub name: Option<String>,
+    /// `true` makes it its frame's default composition (MO1.3.2): the one the frame opens with, the Draft card
+    /// plays, instances and nests of the frame play, and the frame's own name or id means.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_default: bool,
     /// The new length. Keys don't move: past the end they are kept, not shown.
     #[serde(default)]
     pub duration_ms: Option<f32>,
@@ -200,17 +219,35 @@ pub struct CompositionNest {
     /// The composition they go into (its frame). Default: the one the previous operation used.
     #[serde(default)]
     pub composition: Option<NodeRef>,
-    /// The compositions to nest, by their frames (names such as `"Intro"`, ids or `"@key"`), in order.
+    /// The compositions to nest, in order: names such as `"Intro"` (a frame's other composition, `"Button/Outro"`,
+    /// plays that one), frames (their default composition), ids or `"@key"`.
     pub nested: Vec<NodeRef>,
     /// Composition time where each nested bar starts. Default 0 (the app: the playhead).
     #[serde(default)]
     pub start_ms: Option<f32>,
 }
 
-/// Deletes a composition with its layers and keys; the frame stays as designed.
+/// Deletes a composition with its layers and keys; the frame stays as designed. When it was its frame's default,
+/// the frame's next composition becomes the default.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CompositionDelete {
     pub composition: NodeRef,
+}
+
+/// Copies a composition with its layers, keys and settings under another name, on the same frame (MO1.3.1, the
+/// browser's "Duplicate" on a composition): start a *Outro* from the *Intro*. The copy comes right after it, so the
+/// frame's default stays.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct CompositionDuplicate {
+    /// The composition to copy. Default: the one the previous operation used, else the board's only one.
+    #[serde(default)]
+    pub composition: Option<NodeRef>,
+    /// The copy's name, unique among the frame's compositions. Default: the name with " copy" (then " copy 2"…).
+    #[serde(default)]
+    pub name: Option<String>,
+    /// The copy's id, if the caller picks it (unused on the board). Default: the next free one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<crate::Id>,
 }
 
 // ------------------------------------------------------------------ styles and keys
@@ -482,6 +519,10 @@ pub struct LayerTimingUpdate {
     /// Only on instances of an animated component: how long its main's animation lasts in this composition.
     #[serde(default, deserialize_with = "crate::patch::clearable", skip_serializing_if = "Option::is_none")]
     pub component_duration_ms: Option<Option<f32>>,
+    /// Only on instances of an animated component whose main has several compositions: which one it plays here,
+    /// by name (`"Hover"`; the properties panel's *Component animation* · Plays); `null`: the main's default.
+    #[serde(default, deserialize_with = "crate::patch::clearable", skip_serializing_if = "Option::is_none")]
+    pub main_composition: Option<Option<String>>,
 }
 
 /// Offsets nodes in time, each `interval_ms` after the one before, keeping their durations (MO8.5.2): the
@@ -506,6 +547,27 @@ pub struct LayersSequence {
     pub overlap_ms: Option<f32>,
     #[serde(default)]
     pub start_ms: Option<f32>,
+}
+
+/// Turns layers into a composition of their own, as After Effects' Pre-compose (Motion: select layers in the
+/// timeline, Ctrl+Shift+C or the layer menu's "Precompose…", MO8.12.2). The nodes (siblings, not the frame itself)
+/// move into a new top-level frame, sized to them, without fill or clip, made a main component; an instance of it
+/// takes their place: where they were in an auto layout, the same direction, gap and alignment inside, so the
+/// frame looks the same. Their tracks move with them: the new frame gets one composition for each composition of
+/// this frame, with the same name, length and settings, holding the nodes' layers, and in each of this frame's
+/// compositions the instance plays its namesake. So every composition of the frame plays as before. Its outcome
+/// names the new frame and the instance; inside this frame the instance is named like the new frame.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LayersPrecompose {
+    /// A composition of the frame that holds the nodes (any of its compositions: all of them follow). Default:
+    /// the one the previous operation used, else the board's only one.
+    #[serde(default)]
+    pub composition: Option<NodeRef>,
+    /// The nodes to precompose: siblings inside the frame, in any order (a path with `*` takes several).
+    pub nodes: Vec<NodeRef>,
+    /// The new frame's name, unique among the board's top-level frames. Default: "Precomp", "Precomp 2"…
+    #[serde(default)]
+    pub name: Option<String>,
 }
 
 // ------------------------------------------------------------------ render queue
@@ -601,6 +663,7 @@ impl Run<'_> {
             MotionOp::CompositionCreate(create) => self.composition_create(create),
             MotionOp::CompositionUpdate(update) => self.composition_update(update),
             MotionOp::CompositionDelete(delete) => self.composition_delete(delete),
+            MotionOp::CompositionDuplicate(duplicate) => self.composition_duplicate(duplicate),
             MotionOp::CompositionNest(nest) => self.composition_nest(nest),
             MotionOp::AnimationStyleApply(style) => self.animation_style_apply(style),
             MotionOp::KeysSet(set) => self.keys_set(set),
@@ -614,6 +677,7 @@ impl Run<'_> {
             MotionOp::LayerTimingUpdate(update) => self.layer_timing_update(update),
             MotionOp::LayersStagger(stagger) => self.layers_stagger(stagger),
             MotionOp::LayersSequence(sequence) => self.layers_sequence(sequence),
+            MotionOp::LayersPrecompose(precompose) => self.layers_precompose(precompose),
             MotionOp::RenderQueueAdd(add) => self.render_queue_add(add),
             MotionOp::RenderQueueRemove(remove) => self.render_queue_remove(remove),
         }
@@ -622,11 +686,7 @@ impl Run<'_> {
     /// The index of the composition `reference` names, or of the one the call is on, else the board's only one.
     fn composition(&mut self, reference: &Option<NodeRef>) -> Result<usize> {
         let index = match reference {
-            Some(reference) => {
-                let frame = target::frame(&self.doc, reference)?;
-                let found = self.compositions.iter().position(|composition| composition.frame == frame);
-                found.ok_or_else(|| format!("frame {frame} has no composition; make one with composition_create"))?
-            }
+            Some(reference) => target::composition(&self.doc, &self.compositions, reference)?,
             None => match (self.current, self.compositions.len()) {
                 (Some(current), _) => current,
                 (None, 1) => 0,
@@ -653,7 +713,7 @@ impl Run<'_> {
             return Err(format!("render queue item {id} already exists"));
         }
         let format = add.format.unwrap_or(composition.output.format);
-        self.render_queue.push(RenderItem { id, composition: composition.frame, format, scale });
+        self.render_queue.push(RenderItem { id, composition: composition.id(), format, scale });
         self.queued.push(id);
         Ok(())
     }
@@ -674,6 +734,29 @@ impl Run<'_> {
         let frame = self.compositions[index].frame;
         let nodes = target::nodes(&self.doc, frame, references)?;
         Ok((index, nodes))
+    }
+}
+
+impl Run<'_> {
+    /// A new composition id: `wanted` if the caller picked one that is free, else the board's next id (so it is
+    /// never an item's). Either way the board's counter moves past it.
+    fn new_composition_id(&mut self, wanted: Option<crate::Id>) -> Result<crate::Id> {
+        let id = match wanted {
+            Some(id) => {
+                let is_taken = self.doc.item(id).is_some()
+                    || self.compositions.iter().any(|composition| composition.id() == id);
+                if is_taken || id == 0 {
+                    return Err(format!("id {id} is already used on this board"));
+                }
+                id
+            }
+            None => self.doc.next_id,
+        };
+        // ponytail: the counter lives on the board, so a second composition copies the board once in this call
+        // (`Cow`); a counter of its own on the timeline avoids it if that ever shows on a heavy board.
+        let doc = self.doc.to_mut();
+        doc.next_id = doc.next_id.max(id.saturating_add(1));
+        Ok(id)
     }
 }
 

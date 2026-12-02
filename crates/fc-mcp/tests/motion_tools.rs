@@ -391,3 +391,96 @@ fn composition_nest_puts_scenes_in_a_film_that_plays_them_in_order_and_undoes_as
     let text = read.to_string();
     assert!(!text.contains("instance"), "one undo takes the nest and the chain out again: {text}");
 }
+
+/// A design space with a 240 × 64 button: an icon square and a label in a centred row.
+fn button(session: &mut Session) -> u64 {
+    let project = session.project();
+    let space = session.ok("board_create", json!({ "parent": project, "name": "Buttons", "kind": "Design" }));
+    let board = space["boards"][0].as_u64().unwrap();
+    let ops = json!([{ "op": "insert", "node": { "type": "frame", "name": "Button", "width": 240, "height": 64,
+        "fill": "#2563EB", "layout": "horizontal", "align": "center", "justify": "center", "gap": 10, "children": [
+            { "type": "rect", "name": "Icon", "width": 24, "height": 24, "fill": "#FFFFFF" },
+            { "type": "text", "name": "Label", "text": "Trick or treat", "color": "#FFFFFF" }] } }]);
+    session.ok("design_apply", json!({ "board": board, "ops": ops }));
+    session.ok("history_checkpoint", json!({}));
+    board
+}
+
+#[test]
+fn a_frame_gets_named_compositions_that_render_and_list_on_their_own() {
+    let mut session = Session::new();
+    let board = button(&mut session);
+    let ops = json!({ "board": board, "ops": [
+        { "op": "composition_create", "frame": "Button", "name": "Intro", "duration_ms": 600 },
+        { "op": "animate", "nodes": ["Button/*"], "style": "fade_in" },
+        { "op": "composition_create", "frame": "Button", "name": "Hover", "duration_ms": 200 },
+        { "op": "keys_set", "nodes": ["Button/Label"], "property": "scale", "keys": [
+            { "time_ms": 0, "value": 1 }, { "time_ms": 200, "value": 1.1 }] }] });
+    session.ok("motion_apply", ops);
+    session.ok("composition_duplicate", json!({ "board": board, "composition": "Intro", "name": "Outro" }));
+    session.ok("composition_update", json!({ "board": board, "composition": "Hover", "is_default": true }));
+    let list = session.ok("composition_list", json!({ "board": board }));
+    let rows: Vec<(String, bool, f64)> = list["compositions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|view| (view["name"].as_str().unwrap().to_owned(), view["is_default"] == true,
+            view["duration_ms"].as_f64().unwrap()))
+        .collect();
+    let expected = [("Hover", true, 200.0), ("Intro", false, 600.0), ("Outro", false, 600.0)];
+    let expected: Vec<(String, bool, f64)> =
+        expected.iter().map(|(name, is_default, ms)| ((*name).to_owned(), *is_default, *ms)).collect();
+    assert_eq!(rows, expected);
+    let rendered = session.ok("composition_frame_render", json!({ "board": board, "composition": "Button/Intro",
+        "time_ms": [0, 600] }));
+    assert_eq!(rendered["name"], "Intro");
+    assert_eq!(rendered["frames"][0]["is_static_design"], false, "the Intro starts faded out");
+    let default = session.ok("composition_frame_render", json!({ "board": board, "composition": "Button",
+        "time_ms": 0 }));
+    assert_eq!(default["name"], "Hover", "a frame names its default");
+    let both = session.ok("composition_frame_render", json!({ "board": board,
+        "compositions": ["Button/Intro", "Hover"] }));
+    let renders = both["renders"].as_array().unwrap();
+    let instants: Vec<(String, Vec<f64>)> = renders
+        .iter()
+        .map(|render| (render["name"].as_str().unwrap().to_owned(),
+            render["frames"].as_array().unwrap().iter().map(|frame| frame["time_ms"].as_f64().unwrap()).collect()))
+        .collect();
+    assert_eq!(instants, vec![("Intro".to_owned(), vec![0.0, 300.0, 600.0]), ("Hover".to_owned(),
+        vec![0.0, 100.0, 200.0])], "each at its own start, middle and end");
+    let too_many = session.fail("composition_frame_render", json!({ "board": board,
+        "compositions": ["Intro", "Hover", "Outro"], "time_ms": [0, 1, 2, 3, 4] }));
+    assert!(too_many.contains("1 to 12"), "{too_many}");
+}
+
+#[test]
+fn layers_precompose_moves_the_label_and_icon_into_a_scene_every_composition_plays() {
+    let mut session = Session::new();
+    let board = button(&mut session);
+    let ops = json!({ "board": board, "ops": [
+        { "op": "composition_create", "frame": "Button", "name": "Intro", "duration_ms": 600 },
+        { "op": "animate", "nodes": ["Button/*"], "style": ["fade_in", "slide_in"], "stagger_ms": 100 },
+        { "op": "composition_create", "frame": "Button", "name": "Outro", "duration_ms": 400 },
+        { "op": "animate", "nodes": ["Button/*"], "style": "fade_out" }] });
+    session.ok("motion_apply", ops);
+    session.ok("history_checkpoint", json!({}));
+    let precomposed = session.ok("layers_precompose", json!({ "board": board, "composition": "Button",
+        "nodes": ["Button/Icon", "Button/Label"], "name": "Content" }));
+    let names: Vec<String> = precomposed["compositions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|view| format!("{}:{}", view["frame"], view["name"].as_str().unwrap()))
+        .collect();
+    assert_eq!(names.len(), 4, "Button's Intro and Outro, Content's Intro and Outro: {names:?}");
+    let ambiguous = session.fail("timeline_read", json!({ "board": board, "composition": "Intro" }));
+    assert!(ambiguous.contains("Button/Intro, Content/Intro"), "{ambiguous}");
+    let outro = session.ok("timeline_read", json!({ "board": board, "composition": "Button/Outro" }));
+    let instances = outro["compositions"][0]["instances"].as_array().unwrap();
+    assert_eq!((instances[0]["path"].clone(), instances[0]["animation"].clone()), (json!("Button/Content"),
+        json!("Outro")));
+    session.ok("history_checkpoint", json!({}));
+    session.ok("history_undo", json!({ "board": board }));
+    let list = session.ok("composition_list", json!({ "board": board }));
+    assert_eq!(list["compositions"].as_array().unwrap().len(), 2, "one undo takes the precompose out");
+}

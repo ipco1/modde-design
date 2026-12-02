@@ -213,10 +213,12 @@ pub(super) fn descendants(children: &HashMap<Id, Vec<Id>>, node: Id) -> Vec<Id> 
     found
 }
 
-/// The board as the composition on `frame` shows it at `time_ms`.
-pub fn frame_at(doc: &Document, frame: Id, time_ms: f32) -> Result<Document, CommandError> {
-    let Some(composition) = doc.timeline.composition(frame) else {
-        return Err(CommandError(format!("frame {frame} has no composition; make one with composition_create")));
+/// The board as composition `composition` (`Composition::id`; a frame's id names its default) shows it at
+/// `time_ms`.
+pub fn frame_at(doc: &Document, composition: Id, time_ms: f32) -> Result<Document, CommandError> {
+    let Some(composition) = doc.timeline.composition_by_id(composition) else {
+        let message = format!("{composition} names no composition; make one with composition_create");
+        return Err(CommandError(message));
     };
     if !time_ms.is_finite() {
         return Err(CommandError("the time must be a number of milliseconds".into()));

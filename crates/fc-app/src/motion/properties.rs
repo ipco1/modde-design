@@ -102,7 +102,7 @@ fn output(app: &mut FrankApp, ui: &mut Ui, composition: &Composition) {
 
 /// MO22.4.1: what the chosen format won't carry, under the format, before the user exports.
 fn compatibility_notes(app: &mut FrankApp, ui: &mut Ui, composition: &Composition) {
-    let key = (app.doc_revision, composition.frame, composition.output.format);
+    let key = (app.doc_revision, composition.id(), composition.output.format);
     let cache = &mut app.motion_ui.output_notes;
     if cache.key != Some(key) {
         cache.notes = output::compatibility(&app.doc, composition, composition.output.format);

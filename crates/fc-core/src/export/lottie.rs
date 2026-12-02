@@ -51,18 +51,21 @@ pub struct LottieExport {
     pub picture_count: usize,
 }
 
-/// The Lottie file of the composition on `frame`. `read_asset` gives image files (asset id → bytes);
+/// The Lottie file of composition `composition` (`Composition::id`; a frame's id names its default). `read_asset`
+/// gives image files (asset id → bytes);
 /// `draw_picture` turns an item's SVG picture into PNG bytes (its size is the picture's in world units; the
 /// caller picks the pixel density). An item whose picture can't be drawn is left out and noted.
 pub fn export(
     doc: &Document,
-    frame: Id,
+    composition: Id,
     read_asset: &dyn Fn(&str) -> Option<Vec<u8>>,
     draw_picture: &mut dyn FnMut(&ItemPicture) -> Result<Vec<u8>, String>,
 ) -> Result<LottieExport, CommandError> {
-    let Some(composition) = doc.timeline.composition(frame) else {
-        return Err(CommandError(format!("frame {frame} has no composition; make one with composition_create")));
+    let Some(composition) = doc.timeline.composition_by_id(composition) else {
+        let message = format!("{composition} names no composition; make one with composition_create");
+        return Err(CommandError(message));
     };
+    let frame = composition.frame;
     let Some(root) = doc.item(frame) else { return Err(CommandError(format!("frame {frame} is gone"))) };
     let Some(tree) = Tree::new(doc, frame) else { return Err(CommandError(format!("frame {frame} is gone"))) };
     let times = poses::frame_times(composition);

@@ -94,7 +94,9 @@ fn tabs(app: &mut FrankApp, ui: &mut Ui) {
     let mut open = None;
     let mut close = None;
     for frame in app.motion_ui.tabs.clone() {
-        let Some(name) = app.doc.timeline.composition(frame).map(|composition| composition.name.clone()) else {
+        // Named Frame · Composition (pen `Timeline/CompTab`), so two frames' Hovers never look alike.
+        let Some(name) = app.doc.timeline.composition_by_id(frame).map(|composition| tab_label(&app.doc, composition))
+        else {
             continue;
         };
         let is_active = app.motion_ui.active == Some(frame) && app.motion_ui.bottom_tab == BottomTab::Timeline;
@@ -112,7 +114,7 @@ fn tabs(app: &mut FrankApp, ui: &mut Ui) {
     }
     if let Some(frame) = open {
         app.motion_ui.bottom_tab = BottomTab::Timeline;
-        super::open_composition(app, frame);
+        super::open_tab(app, frame);
     }
     if let Some(frame) = close {
         super::close_tab(app, frame);
@@ -124,6 +126,16 @@ fn tabs(app: &mut FrankApp, ui: &mut Ui) {
     if widgets::icon_button(&mut toggle_ui, Icon::ChartLine, IconButtonSize::Small, shows_graph, tooltip).clicked() {
         app.motion_ui.timeline.shows_graph = !shows_graph;
     }
+}
+
+/// A tab's label: the frame's name and the composition's ("Button · Hover"), or the one name when they are the
+/// same (a frame's only composition keeps its name).
+fn tab_label(doc: &fc_core::Document, composition: &fc_core::motion::Composition) -> String {
+    let frame_name = doc.item(composition.frame).map(|item| item.name.as_str()).unwrap_or_default();
+    if frame_name == composition.name || frame_name.is_empty() {
+        return composition.name.clone();
+    }
+    format!("{frame_name} · {}", composition.name)
 }
 
 struct TabClick {
@@ -175,8 +187,8 @@ fn timeline_body(app: &mut FrankApp, ui: &mut Ui) {
     let middle = Rect::from_min_max(pos2(rect.left(), header.bottom()), pos2(rect.right(), footer.top()));
     let timeline = &mut app.motion_ui.timeline;
     timeline.area = super::LastRect(Rect::from_min_max(pos2(area_left, header.top()), pos2(rect.right(), footer.top())));
-    if timeline.fitted_to != Some(composition.frame) || timeline.px_per_ms <= 0.0 {
-        timeline.fitted_to = Some(composition.frame);
+    if timeline.fitted_to != Some(composition.id()) || timeline.px_per_ms <= 0.0 {
+        timeline.fitted_to = Some(composition.id());
         fit(timeline, composition.duration_ms);
     }
     let painter = ui.painter();

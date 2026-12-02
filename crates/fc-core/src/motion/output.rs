@@ -226,20 +226,25 @@ fn has_transparency(doc: &crate::model::Document, composition: &Composition) -> 
 /// anything that isn't a letter, a digit, a dash or an underscore turned into `-` (a PNG sequence is a folder of
 /// that name).
 pub fn file_name(composition: &Composition, format: ExportFormat) -> String {
-    let stem: String = composition
-        .name
-        .chars()
-        .map(|character| if character.is_alphanumeric() || character == '_' { character } else { '-' })
-        .take(super::apply::MAX_NAME_CHARS)
-        .collect();
-    let stem = stem.trim_matches('-');
-    let stem = if stem.is_empty() { "composition" } else { stem };
+    let stem = file_stem(&composition.name);
     match format {
         ExportFormat::PngSequence => format!("{stem}-png"),
         ExportFormat::Mp4 | ExportFormat::Gif | ExportFormat::WebM | ExportFormat::Lottie => {
             format!("{stem}.{}", format.extension())
         }
     }
+}
+
+/// `name` as a file name: anything that isn't a letter, a digit or an underscore turned into `-`, never empty and
+/// never a path.
+pub fn file_stem(name: &str) -> String {
+    let stem: String = name
+        .chars()
+        .map(|character| if character.is_alphanumeric() || character == '_' { character } else { '-' })
+        .take(super::apply::MAX_NAME_CHARS)
+        .collect();
+    let stem = stem.trim_matches('-');
+    if stem.is_empty() { "composition".to_owned() } else { stem.to_owned() }
 }
 
 /// The size in pixels of a render of a `width` × `height` frame at `scale`: at least 1, and even for MP4 and
