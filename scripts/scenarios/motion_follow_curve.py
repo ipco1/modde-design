@@ -10,7 +10,7 @@ Targets (docs/scenarios/MOA10-follow-the-curve.md): ≤ 3 calls for the turn (th
 rotation computed by hand (no rotation key in the turn), the plane's rotation within 1° of the path's tangent at
 every frame of the flight (the tangent of the bezier the keys describe, computed here from the keys sent, at the
 point nearest the plane), the distance per frame within 5 % of the mean, frames looked at, and the renders turn too
-(the nose, the white pixel farthest from the plane's centre, points within 10° of the heading). Renders under
+(the resting plane's pixels, turned by the heading, land on the render's within 3°). Renders under
 `target/scenarios/MOA10/`.
 """
 
@@ -30,6 +30,8 @@ OUT = REPO / "target" / "scenarios" / "MOA10"
 PROJECT = "/tmp/fc-moa10"
 MAX_CALLS = 3
 SCALE = 0.5
+# The renders the turn check reads, apart from the turn's: 2 px per design pixel, so a degree is visible.
+CHECK_SCALE = 2
 FPS = 30
 FLIGHT_MS = 2000
 TIMES_MS = [0, 200, 400, 600, 800, 1000, 1200, 1400, 1600, 1800, 2000, 2400]
@@ -97,22 +99,34 @@ def angle_gap(a, b):
     return min(gap, 360 - gap)
 
 
-def nose_degrees(png, center):
-    """The direction from the plane's centre to its farthest white pixel in a render (design pixels)."""
+def white_points(png, center, scale, reach=110):
+    """The white pixels within `reach` of `center` (design pixels), as offsets from it in render pixels."""
     width, height, channels, data = pixels(png)
-    cx, cy = center[0] * SCALE, center[1] * SCALE
-    best = None
-    for y in range(max(0, int(cy) - 40), min(height, int(cy) + 40)):
+    cx, cy = center[0] * scale, center[1] * scale
+    found = []
+    for y in range(max(0, int(cy) - reach), min(height, int(cy) + reach)):
         row = y * width * channels
-        for x in range(max(0, int(cx) - 40), min(width, int(cx) + 40)):
+        for x in range(max(0, int(cx) - reach), min(width, int(cx) + reach)):
             red, green, blue = data[row + x * channels: row + x * channels + 3]
             if red > 200 and green > 200 and blue > 200:
-                distance = (x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2
-                if best is None or distance > best[0]:
-                    best = (distance, x + 0.5, y + 0.5)
-    if best is None:
+                found.append((x + 0.5 - cx, y + 0.5 - cy))
+    return found
+
+
+def drawn_turn(rest, png, center):
+    """The turn (degrees, whole) that best lays the plane's resting pixels on a render's: each angle's rotated
+    resting pixels are counted where the render has white too."""
+    # Floors, not `round`: Python rounds halves to even, which would drop every other pixel of the grid.
+    seen = {(math.floor(x), math.floor(y)) for x, y in white_points(png, center, CHECK_SCALE)}
+    if not seen:
         return None
-    return math.degrees(math.atan2(best[2] - cy, best[1] - cx))
+
+    def hits(degrees):
+        cos, sin = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+        return sum((math.floor(x * cos - y * sin), math.floor(x * sin + y * cos)) in seen for x, y in rest)
+
+    coarse = max(range(-180, 180, 2), key=hits)
+    return max((coarse + step / 4 for step in range(-8, 9)), key=hits)
 
 
 def main():
@@ -150,15 +164,17 @@ def main():
         spread = max(abs(step - mean) / mean for step in steps)
         images = [base64.b64decode(data) for tool, data, _ in session.images if tool == "composition_frame_render"]
         rendered = session.call("composition_pose_read", {"board": board, "nodes": ["@plane"], "time_ms": TIMES_MS})
-        noses = []
-        for png, frame in zip(images, rendered["frames"]):
+        # The plane as designed, from the design render, then the turn each render shows it at.
+        session.call("design_render", {"board": board, "items": [design["parent"]], "scale": CHECK_SCALE})
+        rest = white_points(base64.b64decode(session.images[-1][1]), design_center, CHECK_SCALE)
+        before = len(session.images)
+        session.call("composition_frame_render", {"board": board, "time_ms": TIMES_MS, "scale": CHECK_SCALE})
+        sharp = [base64.b64decode(data) for _, data, _ in session.images[before:]]
+        turns = []
+        for png, frame in zip(sharp, rendered["frames"]):
             placement = frame["nodes"][0]
-            nose = nose_degrees(png, (placement["x"], placement["y"]))
-            noses.append((frame["time_ms"], placement["rotation"], nose))
-        # The icon's tip sits a little off its centre line at rest; the design render says where.
-        session.call("design_render", {"board": board, "items": [design["parent"]], "scale": SCALE})
-        rest_nose = nose_degrees(base64.b64decode(session.images[-1][1]), design_center)
-        nose_gaps = [angle_gap(nose - rest_nose, rotation) for _, rotation, nose in noses if nose is not None]
+            turns.append((frame["time_ms"], placement["rotation"], drawn_turn(rest, png, (placement["x"], placement["y"]))))
+        turn_gaps = [angle_gap(drawn, rotation) for _, rotation, drawn in turns if drawn is not None]
         timeline = session.call("timeline_read", {"board": board, "nodes": ["@plane"], "include_keys": False})
 
         def has_rotation_key(value):
@@ -178,9 +194,8 @@ def main():
             "rotations": [placement["rotation"] for placement in placements],
             "step_px": {"mean": round(mean, 3), "min": round(min(steps), 3), "max": round(max(steps), 3),
                         "max_off_mean": round(spread, 4)},
-            "rest_nose_degrees": rest_nose,
-            "render_noses": noses,
-            "max_render_nose_gap_degrees": round(max(nose_gaps), 2) if nose_gaps else None,
+            "render_turns": turns,
+            "max_render_turn_gap_degrees": round(max(turn_gaps), 2) if turn_gaps else None,
             "orient_read_back": timeline["compositions"][0]["layers"][0].get("orient_along_path"),
             "renders": [frame["saved_to"] for frame in looked["frames"]],
             "server": session.version,
@@ -199,7 +214,8 @@ def main():
             "rotation within 1° of the path's tangent at every frame of the flight": max(gaps) <= 1.0,
             "distance per frame within 5 % of the mean": spread <= 0.05,
             f"{len(TIMES_MS)} frames looked at": len(images) == len(TIMES_MS),
-            "the renders turn too (nose within 10° of the heading)": bool(nose_gaps) and max(nose_gaps) <= 10.0,
+            "the renders turn too (the drawn plane within 3° of the heading)":
+                len(turn_gaps) == len(TIMES_MS) and max(turn_gaps) <= 3.0,
             "timeline_read gives orient_along_path back": result["orient_read_back"] is True,
         }
         for name, is_met in checks.items():
