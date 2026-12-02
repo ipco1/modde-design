@@ -22,7 +22,8 @@ pub const MAX_READ_LAYERS: usize = 2_000;
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct TimelineRead {
     pub board: BoardId,
-    /// Only this composition (its frame). Default: every one on the board.
+    /// Only this composition: its name (`"Hover"`), its frame (the frame's default), or `"Frame/Name"`. Default:
+    /// every one on the board.
     #[serde(default)]
     pub composition: Option<NodeRef>,
     /// Only these nodes' layers (ids, paths such as `"Summary/*"`, or `"@key"`).
@@ -36,8 +37,9 @@ pub struct TimelineRead {
     pub include_keys: Option<bool>,
 }
 
-/// Lists a board's compositions: frame, name, duration, fps, layer and key counts, and the output section's
-/// format and resolution with what that format can't carry (Motion: the frames browser and the Output section).
+/// Lists a board's compositions: id, frame, name, whether it is its frame's default, duration, fps, layer and key
+/// counts, and the output section's format and resolution with what that format can't carry (Motion: the frames
+/// browser and the Output section). A frame's compositions come together, its default first.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CompositionList {
     pub board: BoardId,
@@ -68,8 +70,13 @@ pub struct TimelineView {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CompositionView {
+    /// What tools and the render queue know it by (its frame's id for a frame's default made first).
+    pub id: Id,
     pub frame: Id,
     pub name: String,
+    /// Its frame's default composition (MO1.3.2): the one the frame opens with and the Draft card plays.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub is_default: bool,
     pub duration_ms: f32,
     pub fps: f32,
     /// Frames from 0 to the end.
@@ -126,7 +133,8 @@ pub struct InstancePlayView {
     pub path: String,
     /// The main component whose composition it plays.
     pub main: Id,
-    /// That composition's name (the animation's name, such as "Hover").
+    /// That composition's name (the animation's name, such as "Hover"): the main's default, or the one its layer
+    /// picks.
     pub animation: String,
     /// When it plays here, in composition time: the instance layer's offset, then the main's length or the
     /// instance's own (`has_own_duration`).
@@ -230,11 +238,8 @@ pub fn list(doc: &Document) -> TimelineView {
 
 fn chosen<'a>(doc: &'a Document, reference: &Option<NodeRef>) -> Result<Vec<&'a Composition>, String> {
     let Some(reference) = reference else { return Ok(doc.timeline.compositions.iter().collect()) };
-    let frame = target::frame(doc, reference)?;
-    match doc.timeline.composition(frame) {
-        Some(composition) => Ok(vec![composition]),
-        None => Err(format!("frame {frame} has no composition; make one with composition_create")),
-    }
+    let index = target::composition(doc, &doc.timeline.compositions, reference)?;
+    Ok(vec![&doc.timeline.compositions[index]])
 }
 
 /// The instances of animated components inside `composition`, as `timeline_read` lists them.
@@ -247,7 +252,7 @@ fn instance_views(doc: &Document, composition: &Composition) -> Vec<InstancePlay
             name: doc.item(play.instance).map(|item| item.name.clone()).unwrap_or_default(),
             path: find::path_of(doc, play.instance).unwrap_or_default(),
             main: play.main,
-            animation: doc.timeline.composition(play.main).map(|main| main.name.clone()).unwrap_or_default(),
+            animation: doc.timeline.composition_by_id(play.composition).map(|main| main.name.clone()).unwrap_or_default(),
             start_ms: round(play.start_ms),
             end_ms: round(play.start_ms + play.duration_ms),
             has_own_duration: play.has_own_duration,
@@ -259,9 +264,12 @@ fn instance_views(doc: &Document, composition: &Composition) -> Vec<InstancePlay
 
 fn summary(doc: &Document, composition: &Composition) -> CompositionView {
     let is_main = doc.item(composition.frame).is_some_and(crate::components::is_main);
+    let is_default = doc.timeline.composition(composition.frame).is_some_and(|first| first.id() == composition.id());
     CompositionView {
+        id: composition.id(),
         frame: composition.frame,
         name: composition.name.clone(),
+        is_default,
         duration_ms: composition.duration_ms,
         fps: composition.fps,
         frame_count: composition.frame_count(),

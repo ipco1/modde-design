@@ -28,6 +28,8 @@ mod spring_path_tests;
 #[cfg(test)]
 mod nest_tests;
 #[cfg(test)]
+mod compositions_tests;
+#[cfg(test)]
 mod tests;
 
 pub use apply::{MotionApply, MotionCommand, MotionOp};
@@ -147,7 +149,8 @@ pub struct Timeline {
     pub fps: f32,
     pub looping: bool,
     pub tracks: Vec<Track>,
-    /// One per animated Design frame (spec P0: one per frame), in creation order.
+    /// The Motion compositions of the board's Design frames. A frame's own keep their order, the first being its
+    /// default (several per frame, MO1.3).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub compositions: Vec<Composition>,
     /// Compositions waiting to be rendered (Motion's render queue tab), in order.
@@ -222,9 +225,28 @@ impl Timeline {
         self.tracks.iter().any(|t| t.item == item)
     }
 
-    /// The composition of a Design frame.
+    /// The default composition of a Design frame (its first, MO1.3.2).
     pub fn composition(&self, frame: Id) -> Option<&Composition> {
         self.compositions.iter().find(|composition| composition.frame == frame)
+    }
+
+    /// The composition known by `id` (`Composition::id`): the one with that id of its own, else the default
+    /// composition of the frame with that id.
+    pub fn composition_by_id(&self, id: Id) -> Option<&Composition> {
+        let own = self.compositions.iter().find(|composition| composition.id == Some(id));
+        own.or_else(|| self.composition(id))
+    }
+
+    /// A frame's compositions, the default first.
+    pub fn compositions_of(&self, frame: Id) -> impl Iterator<Item = &Composition> {
+        self.compositions.iter().filter(move |composition| composition.frame == frame)
+    }
+
+    /// The composition an instance of `main` plays when its layer picks `chosen`: that one if it is still one of
+    /// `main`'s, else `main`'s default.
+    pub fn played_by(&self, main: Id, chosen: Option<Id>) -> Option<&Composition> {
+        let picked = chosen.and_then(|id| self.composition_by_id(id)).filter(|composition| composition.frame == main);
+        picked.or_else(|| self.composition(main))
     }
 
     /// Drops what animates removed items: their Draft tracks, their time layers, and the compositions of removed

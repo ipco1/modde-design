@@ -16,6 +16,10 @@
 //! An instance inside another instance (a Button in a nested scene, `composition_nest`) plays at the outer one's
 //! time: its start is where the outer main's composition starts it, moved and stretched like the outer instance.
 //!
+//! A main with several compositions (MO1.3) plays its default in an instance, unless the instance's layer picks
+//! another (`TimeLayer::main_composition`; a precomposed frame's instance plays its host's namesake). Inside a
+//! nested instance, the pick comes from the layer the outer main's composition gives the node it mirrors.
+//!
 //! The inherited animation plays once from its start and holds its last values, whatever the main's repeat says.
 
 use super::composition::{Composition, Key, KeyValue, PropertyTrack, TimeLayer};
@@ -29,6 +33,8 @@ use std::collections::{HashMap, HashSet};
 pub struct InstancePlay {
     pub instance: Id,
     pub main: Id,
+    /// The main's composition it plays (`Composition::id`).
+    pub composition: Id,
     /// Composition time where the inherited animation starts (the instance layer's offset).
     pub start_ms: f32,
     /// How long it plays here: the main's composition length, or the instance's own.
@@ -86,7 +92,8 @@ impl<'a> Board<'a> {
 /// and it runs `factor` times as long. Instances nested in it start from it.
 #[derive(Clone, Copy, Debug)]
 struct Clock {
-    main: Id,
+    /// The main's composition the instance plays (`Composition::id`), whose layers place the instances inside it.
+    composition: Id,
     start_ms: f32,
     factor: f32,
 }
@@ -103,19 +110,22 @@ fn plays_in(doc: &Document, board: &Board, animated: &HashSet<Id>, composition: 
         let own = composition.layer(id);
         let start_ms = placed.start_ms + own.map_or(0.0, |layer| layer.offset_ms);
         let own_duration = own.and_then(|layer| layer.component_duration_ms);
+        let chosen = own.and_then(|layer| layer.main_composition).or(placed.main_composition);
         let main_composition =
-            doc.timeline.composition(instance.main).filter(|_| animated.contains(&instance.main));
+            doc.timeline.played_by(instance.main, chosen).filter(|_| animated.contains(&instance.main));
         let Some(main_composition) = main_composition.filter(|_| instance.main != composition.frame) else {
             // Not animated itself, but what is inside it may be: it keeps the time of what holds it.
-            clocks.insert(id, Clock { main: instance.main, start_ms, factor: placed.factor });
+            clocks.insert(id, Clock { composition: instance.main, start_ms, factor: placed.factor });
             continue;
         };
         let main_duration_ms = main_composition.duration_ms.max(f32::EPSILON);
         let duration_ms = own_duration.or(placed.duration_ms).unwrap_or(main_duration_ms * placed.factor);
-        clocks.insert(id, Clock { main: instance.main, start_ms, factor: duration_ms / main_duration_ms });
+        let factor = duration_ms / main_duration_ms;
+        clocks.insert(id, Clock { composition: main_composition.id(), start_ms, factor });
         found.push(InstancePlay {
             instance: id,
             main: instance.main,
+            composition: main_composition.id(),
             start_ms,
             duration_ms,
             has_own_duration: own_duration.is_some(),
@@ -132,17 +142,22 @@ struct Placement {
     factor: f32,
     /// The length the outer main's composition gives it, in this composition's time.
     duration_ms: Option<f32>,
+    /// The composition of its main the outer main's composition picks for it.
+    main_composition: Option<Id>,
 }
 
 fn placement(doc: &Document, outer: Option<Clock>, source: Option<Id>) -> Placement {
-    let Some(outer) = outer else { return Placement { start_ms: 0.0, factor: 1.0, duration_ms: None } };
+    let Some(outer) = outer else {
+        return Placement { start_ms: 0.0, factor: 1.0, duration_ms: None, main_composition: None };
+    };
     let source_layer = source
-        .and_then(|source| Some((doc.timeline.composition(outer.main)?, source)))
+        .and_then(|source| Some((doc.timeline.composition_by_id(outer.composition)?, source)))
         .and_then(|(outer_composition, source)| outer_composition.layer(source));
     Placement {
         start_ms: outer.start_ms + source_layer.map_or(0.0, |layer| layer.offset_ms) * outer.factor,
         factor: outer.factor,
         duration_ms: source_layer.and_then(|layer| layer.component_duration_ms).map(|length| length * outer.factor),
+        main_composition: source_layer.and_then(|layer| layer.main_composition),
     }
 }
 
@@ -160,7 +175,7 @@ pub fn with_instances<'a>(doc: &Document, composition: &'a Composition) -> Cow<'
     }
     let mut inherited = Vec::new();
     for play in &plays {
-        let Some(main_composition) = doc.timeline.composition(play.main) else { continue };
+        let Some(main_composition) = doc.timeline.composition_by_id(play.composition) else { continue };
         let mirrors = mirrors_of(&board, play.instance);
         // A main's duration is always more than 0 (`composition_update` refuses 0).
         let factor = play.duration_ms / main_composition.duration_ms.max(f32::EPSILON);
@@ -227,6 +242,7 @@ fn moved_layer(layer: &TimeLayer, moved: &Moved, main: &Composition) -> TimeLaye
         in_ms: layer.in_ms.map(|time_ms| start_ms + time_ms * factor),
         out_ms: layer.out_ms.map(|time_ms| start_ms + time_ms * factor),
         component_duration_ms: None,
+        main_composition: layer.main_composition,
         tracks,
     }
 }

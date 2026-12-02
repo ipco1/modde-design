@@ -11,9 +11,10 @@ use crate::Server;
 use fc_core::command::Command;
 use fc_core::design_tree::NodeRef;
 use fc_core::motion::apply::{
-    AnimationStyleApply, CompositionCreate, CompositionDelete, CompositionNest, CompositionUpdate,
-    KeysInterpolationSet, KeysMove, KeysPaste, KeysQuantize, KeysRemove, KeysScale, KeysSet, LayerTimingUpdate,
-    LayersSequence, LayersStagger, MotionPathSet, RenderQueueAdd, RenderQueueRemove,
+    AnimationStyleApply, CompositionCreate, CompositionDelete, CompositionDuplicate, CompositionNest,
+    CompositionUpdate, KeysInterpolationSet, KeysMove, KeysPaste, KeysQuantize, KeysRemove, KeysScale, KeysSet,
+    LayerTimingUpdate, LayersPrecompose, LayersSequence, LayersStagger, MotionPathSet, RenderQueueAdd,
+    RenderQueueRemove,
 };
 use fc_core::motion::read::{self, CompositionList, KeysCopy, TimelineRead, TimelineView};
 use fc_core::motion::{MotionApply, MotionCommand, MotionOp, evaluate, target};
@@ -53,6 +54,7 @@ pub(super) fn tools() -> Vec<Tool> {
         op_tool!("composition_create", CompositionCreate),
         op_tool!("composition_update", CompositionUpdate),
         op_tool!("composition_delete", CompositionDelete),
+        op_tool!("composition_duplicate", CompositionDuplicate),
         op_tool!("composition_nest", CompositionNest),
         op_tool!("animation_style_apply", AnimationStyleApply),
         op_tool!("keys_set", KeysSet),
@@ -66,6 +68,7 @@ pub(super) fn tools() -> Vec<Tool> {
         op_tool!("layer_timing_update", LayerTimingUpdate),
         op_tool!("layers_stagger", LayersStagger),
         op_tool!("layers_sequence", LayersSequence),
+        op_tool!("layers_precompose", LayersPrecompose),
         op_tool!("render_queue_add", RenderQueueAdd),
         op_tool!("render_queue_remove", RenderQueueRemove),
         Tool {
@@ -192,7 +195,8 @@ fn keys_copy(server: &mut Server, args: Value) -> Result<Value, String> {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct FrameRender {
     pub board: BoardId,
-    /// The composition (its frame). Default: the board's only one.
+    /// The composition: its name (`"Hover"`), its frame (the frame's default), or `"Frame/Name"`. Default: the
+    /// board's only one.
     #[serde(default)]
     pub composition: Option<NodeRef>,
     /// One instant or several, in composition milliseconds (at most 12). Default: the start, the middle and the
@@ -218,7 +222,9 @@ pub enum Times {
 
 #[derive(Serialize)]
 struct Rendered {
+    /// The composition's id (`composition_list`).
     composition: Id,
+    frame: Id,
     name: String,
     frames: Vec<RenderedFrame>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -246,17 +252,7 @@ fn composition_frame_render(server: &mut Server, args: Value) -> Result<Value, S
     let save_to = render.save_to.as_deref().map(super::design_tree::check_png_path).transpose()?;
     crate::fonts::register_board(server, render.board);
     let (doc, _) = server.board_doc(render.board)?;
-    let composition = match &render.composition {
-        Some(reference) => {
-            let frame = target::frame(&doc, reference)?;
-            doc.timeline.composition(frame).ok_or(format!("frame {frame} has no composition"))?
-        }
-        None => match doc.timeline.compositions.as_slice() {
-            [only] => only,
-            [] => return Err("this board has no composition; start with composition_create".into()),
-            _ => return Err("this board has several compositions; say which in `composition`".into()),
-        },
-    };
+    let composition = chosen_composition(&doc, &render.composition)?;
     let times = match &render.time_ms {
         Some(Times::One(time)) => vec![*time],
         Some(Times::Many(times)) => times.clone(),
@@ -277,7 +273,7 @@ fn composition_frame_render(server: &mut Server, args: Value) -> Result<Value, S
     let mut images = Vec::new();
     let mut skipped = Vec::new();
     for time_ms in times {
-        let posed = evaluate::frame_at(&doc, composition.frame, time_ms).map_err(|error| error.to_string())?;
+        let posed = evaluate::frame_at(&doc, composition.id(), time_ms).map_err(|error| error.to_string())?;
         let export = fc_core::export::svg::export_framed(&posed, &[composition.frame], &read_asset, framing)
             .map_err(|error| error.to_string())?;
         let png = fc_render::png(&export.svg, export.size, scale)?;
@@ -297,7 +293,31 @@ fn composition_frame_render(server: &mut Server, args: Value) -> Result<Value, S
         images.push(crate::McpImage { data: crate::base64::encode(&png.bytes), mime_type: "image/png".into() });
         skipped = export.skipped;
     }
-    to_json(Rendered { composition: composition.frame, name: composition.name.clone(), frames, skipped, images })
+    let rendered = Rendered {
+        composition: composition.id(),
+        frame: composition.frame,
+        name: composition.name.clone(),
+        frames,
+        skipped,
+        images,
+    };
+    to_json(rendered)
+}
+
+/// The composition `reference` names (a name, a frame, `"Frame/Name"`, an id), or the board's only one.
+pub(super) fn chosen_composition<'a>(
+    doc: &'a fc_core::Document,
+    reference: &Option<NodeRef>,
+) -> Result<&'a fc_core::motion::Composition, String> {
+    let compositions = &doc.timeline.compositions;
+    match reference {
+        Some(reference) => Ok(&compositions[target::composition(doc, compositions, reference)?]),
+        None => match compositions.as_slice() {
+            [only] => Ok(only),
+            [] => Err("this board has no composition; start with composition_create".into()),
+            _ => Err("this board has several compositions; say which in `composition`".into()),
+        },
+    }
 }
 
 fn render_count(render: &FrameRender) -> usize {

@@ -16,11 +16,11 @@ use std::path::Path;
 /// Pixels per world unit of a picture inside a Lottie file at scale 1: sharp on a 2× (retina) screen.
 pub const PICTURE_DENSITY: f32 = 2.0;
 
-/// Builds the Lottie file of the composition on `frame` and writes it to `path`. `assets` is the project's
+/// Builds the Lottie file of composition `composition` (`Composition::id`) and writes it to `path`. `assets` is the project's
 /// `assets/` folder (images the frame shows); `scale` multiplies the pictures' density.
 pub fn write(
     doc: &Document,
-    frame: fc_core::Id,
+    composition: fc_core::Id,
     scale: f32,
     assets: &Path,
     path: &Path,
@@ -34,7 +34,7 @@ pub fn write(
     };
     let density = PICTURE_DENSITY * scale;
     let mut draw = |picture: &ItemPicture| draw_picture(picture, density);
-    let export = lottie::export(doc, frame, &read_asset, &mut draw).map_err(|error| error.to_string())?;
+    let export = lottie::export(doc, composition, &read_asset, &mut draw).map_err(|error| error.to_string())?;
     std::fs::write(path, &export.json).map_err(|error| format!("can't write {}: {error}", path.display()))?;
     Ok(export)
 }

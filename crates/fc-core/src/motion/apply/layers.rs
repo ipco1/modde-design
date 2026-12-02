@@ -1,9 +1,9 @@
-//! `motion_apply`'s composition and layer operations: create, update and delete a composition; trim, shift,
-//! stagger and sequence layers.
+//! `motion_apply`'s composition and layer operations: create, update, duplicate and delete a composition (several
+//! per frame, MO1.3); trim, shift, stagger and sequence layers.
 
 use super::{
-    CompositionCreate, CompositionDelete, CompositionUpdate, LayerTimingUpdate, LayersSequence, LayersStagger,
-    MAX_NAME_CHARS, Result, Run, check_time,
+    CompositionCreate, CompositionDelete, CompositionDuplicate, CompositionUpdate, LayerTimingUpdate, LayersSequence,
+    LayersStagger, MAX_NAME_CHARS, Result, Run, check_time,
 };
 use crate::design_tree::spec::{ColorChoice, ColorValue};
 use crate::model::Item;
@@ -14,15 +14,27 @@ use crate::model::Rgba;
 impl Run<'_> {
     pub(super) fn composition_create(&mut self, create: &CompositionCreate) -> Result<()> {
         let frame = target::frame(&self.doc, &create.frame)?;
-        if self.compositions.iter().any(|composition| composition.frame == frame) {
-            return Err(format!("frame {frame} already has a composition; composition_update changes it"));
-        }
-        let frame_name = self.doc.item(frame).map(|item| item.name.clone()).unwrap_or_default();
-        let name = match &create.name {
-            Some(name) => check_name(name)?,
-            None => frame_name,
+        let first_name = self.compositions.iter().find(|composition| composition.frame == frame).map(|c| &c.name);
+        let name = match (&create.name, first_name) {
+            (Some(name), _) => check_name(name)?,
+            (None, None) => self.doc.item(frame).map(|item| item.name.clone()).unwrap_or_default(),
+            (None, Some(first_name)) => {
+                return Err(format!(
+                    "frame {frame} already has a composition (`{first_name}`); give a new `name` to add another \
+                     (composition_update changes that one)"
+                ));
+            }
+        };
+        let is_first = first_name.is_none();
+        self.check_free_name(frame, &name, None)?;
+        // A frame's first composition is known by the frame's id; the others get one of their own.
+        let id = match (is_first, create.id) {
+            (true, Some(_)) => return Err("a frame's first composition is known by its frame's id; leave out `id`".into()),
+            (true, None) => None,
+            (false, wanted) => Some(self.new_composition_id(wanted)?),
         };
         let mut composition = Composition::new(frame, name);
+        composition.id = id;
         // A component's animation (a hover) plays once in its instances; looping it in its own tab would flicker.
         if self.doc.item(frame).is_some_and(crate::components::is_main) {
             composition.repeat = Repeat::Once;
@@ -39,18 +51,36 @@ impl Run<'_> {
         if let Some(repeat) = create.repeat {
             composition.repeat = repeat;
         }
-        self.compositions.push(composition);
-        self.current = Some(self.compositions.len() - 1);
+        // A frame's compositions stay together, in the order they were made.
+        let after_frames = self.compositions.iter().rposition(|composition| composition.frame == frame);
+        let at = after_frames.map_or(self.compositions.len(), |last| last + 1);
+        self.compositions.insert(at, composition);
+        self.current = Some(at);
+        Ok(())
+    }
+
+    /// Refuses `name` when another composition of `frame` (not the one at `except`) has it.
+    fn check_free_name(&self, frame: crate::Id, name: &str, except: Option<usize>) -> Result<()> {
+        let is_taken = self
+            .compositions
+            .iter()
+            .enumerate()
+            .any(|(index, composition)| composition.frame == frame && composition.name == name && Some(index) != except);
+        if is_taken {
+            return Err(format!("frame {frame} already has a composition named `{name}`"));
+        }
         Ok(())
     }
 
     pub(super) fn composition_update(&mut self, update: &CompositionUpdate) -> Result<()> {
         let index = self.composition(&update.composition)?;
         let fitted_ms = if update.fit_to_content { Some(self.content_end_ms(index)?) } else { None };
-        let composition = &mut self.compositions[index];
         if let Some(name) = &update.name {
-            composition.name = check_name(name)?;
+            let name = check_name(name)?;
+            self.check_free_name(self.compositions[index].frame, &name, Some(index))?;
+            self.compositions[index].name = name;
         }
+        let composition = &mut self.compositions[index];
         let has_length = update.duration_ms.is_some() || update.extend_ms.is_some();
         if update.fit_to_content && has_length {
             return Err("fit_to_content sets the length itself; leave out duration_ms and extend_ms".into());
@@ -82,22 +112,86 @@ impl Run<'_> {
         if let Some(scale) = update.scale {
             composition.output.scale = crate::motion::output::check_scale(scale)?;
         }
+        if update.is_default {
+            self.make_default(index)?;
+        }
         Ok(())
+    }
+
+    /// Makes the composition at `index` its frame's default: it moves before the frame's other compositions. The
+    /// old default, when it was known by the frame's id, gets an id of its own first, and what named it by the
+    /// frame's id (render queue items, instances that play it) names it by that id.
+    fn make_default(&mut self, index: usize) -> Result<()> {
+        let frame = self.compositions[index].frame;
+        let first = self.compositions.iter().position(|composition| composition.frame == frame).unwrap_or(index);
+        if first == index {
+            return Ok(());
+        }
+        if self.compositions[first].id.is_none() {
+            let own_id = self.new_composition_id(None)?;
+            self.compositions[first].id = Some(own_id);
+            for item in self.render_queue.iter_mut().filter(|item| item.composition == frame) {
+                item.composition = own_id;
+            }
+            let layers = self.compositions.iter_mut().flat_map(|composition| composition.layers.iter_mut());
+            for layer in layers.filter(|layer| layer.main_composition == Some(frame)) {
+                layer.main_composition = Some(own_id);
+            }
+        }
+        let moved = self.compositions.remove(index);
+        self.compositions.insert(first, moved);
+        self.current = Some(first);
+        Ok(())
+    }
+
+    pub(super) fn composition_duplicate(&mut self, duplicate: &CompositionDuplicate) -> Result<()> {
+        let index = self.composition(&duplicate.composition)?;
+        let frame = self.compositions[index].frame;
+        let name = match &duplicate.name {
+            Some(name) => check_name(name)?,
+            None => check_name(&self.copy_name(frame, &self.compositions[index].name))?,
+        };
+        self.check_free_name(frame, &name, None)?;
+        let id = self.new_composition_id(duplicate.id)?;
+        let mut copy = self.compositions[index].clone();
+        copy.id = Some(id);
+        copy.name = name;
+        self.compositions.insert(index + 1, copy);
+        self.current = Some(index + 1);
+        Ok(())
+    }
+
+    /// `"<name> copy"`, or `"<name> copy 2"`… when the frame has that one already.
+    fn copy_name(&self, frame: crate::Id, name: &str) -> String {
+        let is_free = |candidate: &str| {
+            !self.compositions.iter().any(|composition| composition.frame == frame && composition.name == candidate)
+        };
+        let first = format!("{name} copy");
+        if is_free(&first) {
+            return first;
+        }
+        let mut number = 2;
+        loop {
+            let candidate = format!("{name} copy {number}");
+            if is_free(&candidate) {
+                return candidate;
+            }
+            number += 1;
+        }
     }
 
     /// Where the content of composition `index` ends: its last key, layer out point, or the end of what an
     /// instance of an animated component plays (a nested composition's bar is its out point).
     fn content_end_ms(&self, index: usize) -> Result<f32> {
         let composition = &self.compositions[index];
-        let main_duration_of = |node| {
-            let main = self.doc.item(node).and_then(crate::components::instance)?.main;
-            let main_composition = self.compositions.iter().find(|composition| composition.frame == main)?;
-            Some(main_composition.duration_ms)
+        let main_duration_of = |layer: &crate::motion::composition::TimeLayer| {
+            let main = self.doc.item(layer.node).and_then(crate::components::instance)?.main;
+            Some(self.played(main, layer.main_composition)?.duration_ms)
         };
         let mut end_ms: Option<f32> = None;
         for layer in &composition.layers {
             let last_key = layer.key_span().map(|(_, last)| last);
-            let played = main_duration_of(layer.node)
+            let played = main_duration_of(layer)
                 .map(|main_ms| layer.offset_ms + layer.component_duration_ms.unwrap_or(main_ms));
             for candidate in [last_key, layer.out_ms, played].into_iter().flatten() {
                 end_ms = Some(end_ms.map_or(candidate, |end| end.max(candidate)));
@@ -129,10 +223,18 @@ impl Run<'_> {
                 "node {node} is not an instance of an animated component; component_duration_ms is for those"
             ));
         }
-        let main_durations: Vec<f32> = nodes.iter().map(|node| self.main_duration_ms(*node).unwrap_or(0.0)).collect();
+        let picks = match &update.main_composition {
+            Some(pick) => Some(self.main_composition_picks(&nodes, pick.as_deref())?),
+            None => None,
+        };
+        let main_durations: Vec<f32> =
+            nodes.iter().map(|node| self.main_duration_ms(index, *node).unwrap_or(0.0)).collect();
         let composition = &mut self.compositions[index];
-        for (node, main_duration_ms) in nodes.into_iter().zip(main_durations) {
+        for (position, (node, main_duration_ms)) in nodes.into_iter().zip(main_durations).enumerate() {
             let layer = composition.layer_mut(node);
+            if let Some(picks) = &picks {
+                layer.main_composition = picks[position];
+            }
             if let Some(component_duration_ms) = component_duration_ms {
                 // A bar that ended where its animation ended (a nested composition) keeps ending there: the
                 // stretch moves its out point too, as After Effects' time stretch does.
@@ -200,11 +302,43 @@ impl Run<'_> {
 }
 
 impl Run<'_> {
-    /// The length of the animation `node` plays as an instance of an animated component, if it is one.
-    fn main_duration_ms(&self, node: crate::Id) -> Option<f32> {
+    /// The length of the animation `node` plays in composition `index` as an instance of an animated component,
+    /// if it is one.
+    fn main_duration_ms(&self, index: usize, node: crate::Id) -> Option<f32> {
         let main = self.doc.item(node).and_then(crate::components::instance)?.main;
-        let main_composition = self.compositions.iter().find(|composition| composition.frame == main)?;
-        Some(main_composition.duration_ms)
+        let chosen = self.compositions[index].layer(node).and_then(|layer| layer.main_composition);
+        Some(self.played(main, chosen)?.duration_ms)
+    }
+
+    /// The composition of `main` an instance plays when its layer picks `chosen` (`Timeline::played_by`, on this
+    /// call's compositions).
+    pub(super) fn played(&self, main: crate::Id, chosen: Option<crate::Id>) -> Option<&Composition> {
+        let picked = chosen.and_then(|id| {
+            self.compositions.iter().find(|composition| composition.frame == main && composition.id() == id)
+        });
+        picked.or_else(|| self.compositions.iter().find(|composition| composition.frame == main))
+    }
+
+    /// For each instance in `nodes`, the id of its main's composition named `name` (`None` for `null`: the
+    /// default).
+    fn main_composition_picks(&self, nodes: &[crate::Id], name: Option<&str>) -> Result<Vec<Option<crate::Id>>> {
+        let mut picks = Vec::with_capacity(nodes.len());
+        for node in nodes {
+            let Some(main) = self.doc.item(*node).and_then(crate::components::instance).map(|instance| instance.main)
+            else {
+                return Err(format!("node {node} is not an instance of a component; main_composition is for those"));
+            };
+            let Some(name) = name else {
+                picks.push(None);
+                continue;
+            };
+            let found = self.compositions.iter().find(|composition| composition.frame == main && composition.name == name);
+            let Some(found) = found else {
+                return Err(format!("main component {main} has no composition named `{name}`"));
+            };
+            picks.push(Some(found.id()));
+        }
+        Ok(picks)
     }
 }
 
