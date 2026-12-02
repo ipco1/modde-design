@@ -78,10 +78,16 @@ Decisions (my judgment where no source says):
   in time; a double-click opens its popover (name, time, duration, colour, note, Delete marker); right-click gives
   the marker menu (Edit marker…, Work area to this span, Work area from here / to here, Delete marker); right-click
   on the ruler gives Add marker (`*`), Work area start here (`B`), end here (`N`), Clear work area.
-- Layer markers sit on their layer's bar.
-- `B` / `N` set the work area's start and end at the playhead, `*` (and Shift+8) adds a marker at the playhead, also
-  while playing; Shift+Home / Shift+End go to the work area's ends; J and K stop on markers too. Play stays inside the
-  work area and loops there (MO5.1.1).
+- Layer markers sit on their layer's bar; the layer row's menu has Add layer marker.
+- `B` / `N` set the work area's start and end at the playhead. `*` (the numeric keypad's, or Shift+8 on a US
+  keyboard: it is read as typed text) adds a marker at the playhead, also while playing: on the selected layer's bar
+  when a layer is selected, else on the ruler, as in After Effects. Shift+Home / Shift+End go to the work area's ends;
+  J and K stop on markers and the work area's ends too; Delete removes the selected marker when no key is selected.
+  Play stays inside the work area and loops there (MO5.1.1); from a playhead outside it, play starts at its start.
+- The range menu shows the pen's Between markers submenu inline, as two lists (From, To) in the same menu
+  (`ponytail:` in `render.rs`): the shared menu widget has no submenu yet.
+- Not built (P1/P2 in the spec): Shift+0–9 numbered markers, snapping keys and bars to markers (MO13.3), locking the
+  work area (MO13.2.3), trimming the composition to it (MO13.2.4).
 - A render queue row shows its range in Render settings; clicking it opens the range menu (Whole composition, Work
   area, Between markers ▸ From / To), which sends `render_queue_update`.
 
