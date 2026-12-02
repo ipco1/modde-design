@@ -291,7 +291,11 @@ fn render(job: &Job) -> Result<(Vec<egui::ColorImage>, f32), String> {
     let height = ((size.y / longest) * job.side as f32).round().max(1.0) as u32;
     let composition = job.doc.timeline.composition(job.key.frame).cloned();
     let background = composition.as_ref().and_then(|composition| composition.background);
-    let framing = fc_core::export::svg::Framing { area: Some(area), background };
+    let mattes = composition
+        .as_ref()
+        .map(|composition| fc_core::motion::evaluate::mattes(&job.doc, composition))
+        .unwrap_or_default();
+    let framing = fc_core::export::svg::Framing { area: Some(area), background, mattes };
     let read_asset = |id: &str| std::fs::read(fc_core::assets::asset_path(&job.assets, id)).ok();
     let mut posed = PosedBoard::default();
     let duration_ms = composition.as_ref().map_or(0.0, |composition| composition.duration_ms);
@@ -305,7 +309,7 @@ fn render(job: &Job) -> Result<(Vec<egui::ColorImage>, f32), String> {
             }
             None => &job.doc,
         };
-        let export = fc_core::export::svg::export_framed(doc, &[job.key.frame], &read_asset, framing)
+        let export = fc_core::export::svg::export_framed(doc, &[job.key.frame], &read_asset, framing.clone())
             .map_err(|error| error.to_string())?;
         let pixmap = fc_render::raster::pixels(&export.svg, export.size, width, height)?;
         let pixels: Vec<egui::Color32> = pixmap

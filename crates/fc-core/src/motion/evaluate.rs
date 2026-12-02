@@ -8,6 +8,12 @@
 //! A node's move, turn, scale and fade carry what is inside it, like a group in Figma Motion: the frame's children
 //! move with the frame. Sizes and radii change on the node alone, and auto layout is not run again: motion is
 //! drawn over the layout, the way CSS transforms are.
+//!
+//! A layer with a `parent` (MO8.10, Parent & Link) follows that node's move, turn and scale instead of the frame or
+//! group around it in Design ([`MotionTree`]): the Design tree and the layout don't change, only which node carries
+//! which. Offsets stay in board axes, as for Design nesting: a turning parent swings its child around it, and the
+//! child's own `x` keys still move it right. A link that would make a loop (a corrupt file) is ignored.
+//! `orient_along_path` adds the path's heading to the rotation (`spatial.rs`).
 
 use super::composition::{Composition, KeyValue, Property, TimeLayer};
 use crate::command::CommandError;
@@ -94,7 +100,7 @@ impl Pose {
 pub fn pose_at(doc: &Document, composition: &Composition, time_ms: f32) -> Pose {
     let composition = super::instances::with_instances(doc, composition);
     let time_ms = time_ms.clamp(0.0, composition.duration_ms);
-    let depth_of = depths(doc);
+    let depth_of = MotionTree::of(doc, &composition).depths(doc);
     let mut nodes: Vec<(usize, NodePose)> = composition
         .layers
         .iter()
@@ -117,32 +123,74 @@ pub(super) fn layer_pose(layer: &TimeLayer, time_ms: f32) -> NodePose {
             pose.set(track.property, value);
         }
     }
+    let has_position = layer.track(Property::X).is_some() || layer.track(Property::Y).is_some();
+    if has_position {
+        pose.offset = super::spatial::position(layer, layer_time);
+    }
+    if layer.orient_along_path
+        && let Some(heading) = super::spatial::heading_degrees(layer, layer_time)
+    {
+        pose.rotation_degrees += heading;
+    }
     pose
 }
 
-/// How deep each design node sits (0 = top level), through the frame and group it is in.
-pub(super) fn depths(doc: &Document) -> HashMap<Id, usize> {
-    let parent_of: HashMap<Id, Id> =
-        doc.items.iter().filter_map(|item| Some((item.id, design_tree::tree_parent(item)?))).collect();
-    let mut depths = HashMap::new();
-    for item in &doc.items {
-        let mut depth = 0;
-        let mut current = item.id;
-        while let Some(parent) = parent_of.get(&current) {
-            depth += 1;
-            current = *parent;
-            if depth > frame::MAX_DEPTH {
-                break;
-            }
-        }
-        depths.insert(item.id, depth);
-    }
-    depths
+/// Which node carries which while a composition plays: each node's Design parent (the frame or group around it),
+/// or the node its layer links to (`TimeLayer::parent`).
+#[derive(Clone, Debug, Default)]
+pub struct MotionTree {
+    parent_of: HashMap<Id, Id>,
 }
 
-/// Writes `pose` onto `doc`.
-pub fn apply_pose(doc: &mut Document, pose: &Pose) {
-    let children = children_of(doc);
+impl MotionTree {
+    pub fn of(doc: &Document, composition: &Composition) -> Self {
+        let parent_of = doc.items.iter().filter_map(|item| Some((item.id, design_tree::tree_parent(item)?))).collect();
+        let mut tree = MotionTree { parent_of };
+        let exists: std::collections::HashSet<Id> = doc.items.iter().map(|item| item.id).collect();
+        // Links in layer order; one that would close a loop with the ones before is left out.
+        for layer in &composition.layers {
+            let Some(parent) = layer.parent.filter(|parent| exists.contains(parent)) else { continue };
+            let is_loop = tree.chain(parent).any(|ancestor| ancestor == layer.node);
+            if !is_loop {
+                tree.parent_of.insert(layer.node, parent);
+            }
+        }
+        tree
+    }
+
+    /// `node` and the nodes that carry it, outwards (bounded, so a corrupt file can't loop).
+    pub fn chain(&self, node: Id) -> impl Iterator<Item = Id> + '_ {
+        let mut current = Some(node);
+        let mut steps = 0;
+        std::iter::from_fn(move || {
+            let found = current?;
+            steps += 1;
+            current = if steps > 2 * frame::MAX_DEPTH { None } else { self.parent_of.get(&found).copied() };
+            Some(found)
+        })
+    }
+
+    /// How many nodes carry each node (0 = nothing).
+    pub fn depths(&self, doc: &Document) -> HashMap<Id, usize> {
+        doc.items.iter().map(|item| (item.id, self.chain(item.id).count() - 1)).collect()
+    }
+
+    /// The nodes each node carries directly.
+    pub fn children(&self) -> HashMap<Id, Vec<Id>> {
+        let mut children: HashMap<Id, Vec<Id>> = HashMap::new();
+        let mut pairs: Vec<(Id, Id)> = self.parent_of.iter().map(|(child, parent)| (*child, *parent)).collect();
+        // Sorted, so the order of what a node carries doesn't depend on the map.
+        pairs.sort_unstable();
+        for (child, parent) in pairs {
+            children.entry(parent).or_default().push(child);
+        }
+        children
+    }
+}
+
+/// Writes `pose` onto `doc`, each node carrying what `tree` says it carries.
+pub fn apply_pose(doc: &mut Document, pose: &Pose, tree: &MotionTree) {
+    let children = tree.children();
     let index_of: HashMap<Id, usize> = doc.items.iter().enumerate().map(|(index, item)| (item.id, index)).collect();
     for node in &pose.nodes {
         let Some(&index) = index_of.get(&node.node) else { continue };
@@ -187,16 +235,6 @@ pub(super) fn restyle(item: &mut crate::model::Item, node: &NodePose) {
     }
 }
 
-pub(super) fn children_of(doc: &Document) -> HashMap<Id, Vec<Id>> {
-    let mut children: HashMap<Id, Vec<Id>> = HashMap::new();
-    for item in &doc.items {
-        if let Some(parent) = design_tree::tree_parent(item) {
-            children.entry(parent).or_default().push(item.id);
-        }
-    }
-    children
-}
-
 /// Everything inside `node`, at any depth.
 pub(super) fn descendants(children: &HashMap<Id, Vec<Id>>, node: Id) -> Vec<Id> {
     let mut found = Vec::new();
@@ -224,7 +262,14 @@ pub fn frame_at(doc: &Document, composition: Id, time_ms: f32) -> Result<Documen
         return Err(CommandError("the time must be a number of milliseconds".into()));
     }
     let pose = pose_at(doc, composition, time_ms);
+    let expanded = super::instances::with_instances(doc, composition);
+    let tree = MotionTree::of(doc, &expanded);
     let mut posed = doc.clone();
-    apply_pose(&mut posed, &pose);
+    apply_pose(&mut posed, &pose, &tree);
     Ok(posed)
+}
+
+/// The track mattes the composition shows, with those of the animated components inside it, by matted node.
+pub fn mattes(doc: &Document, composition: &Composition) -> std::collections::BTreeMap<Id, super::composition::Matte> {
+    super::instances::with_instances(doc, composition).mattes()
 }

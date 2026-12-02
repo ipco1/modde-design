@@ -2,7 +2,8 @@
 //! Export, the summary line, format and resolution, and what the format can't carry, MO22.4.1), the composition
 //! settings (duration, fps, repeat), and for a
 //! selected layer Design's properties at the playhead with a key diamond each (MO6.3): Transform (position, scale,
-//! rotation, opacity), Appearance (corner radius) and Fill.
+//! rotation, opacity), Appearance (corner radius), Fill, and Layer (orient along path, track matte, parent:
+//! `layer_section.rs`).
 //!
 //! A field shows the design value with the animation at the playhead (design + key); typing in it sends the
 //! difference as a key (`edit::set_value`). A diamond is empty when the property isn't animated, an outline when it
@@ -228,6 +229,8 @@ fn layer_sections(app: &mut FrankApp, ui: &mut Ui, composition: &Composition, no
     }
     widgets::section_header(ui, "Fill", None);
     fill_row(app, ui, composition, node);
+    widgets::section_header(ui, "Layer", None);
+    super::layer_section::show(app, ui, composition, node);
 }
 
 fn property_row(app: &mut FrankApp, ui: &mut Ui, composition: &Composition, node: Id, row: &Row, base: &Base) {

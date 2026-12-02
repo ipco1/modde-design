@@ -8,6 +8,7 @@
 pub mod graph;
 pub mod markers;
 pub mod rows;
+pub mod switches;
 
 use super::edit::KeyRef;
 use super::{BottomTab, composition};
@@ -24,7 +25,7 @@ const TABS_HEIGHT: f32 = 32.0;
 const HEADER_HEIGHT: f32 = 32.0;
 pub const FOOTER_HEIGHT: f32 = 28.0;
 /// Width of the layer list (points); the time area takes the rest.
-pub const LIST_WIDTH: f32 = 560.0;
+pub const LIST_WIDTH: f32 = 640.0;
 /// How far the time zoom goes in past fitting the composition.
 const MAX_ZOOM_IN: f32 = 40.0;
 const ZOOM_SLIDER_WIDTH: f32 = 200.0;
@@ -45,6 +46,9 @@ pub struct TimelineState {
     pub revealed: HashMap<Id, Vec<Property>>,
     pub selected_keys: Vec<KeyRef>,
     pub drag: Option<rows::TimeDrag>,
+    /// The last pick whip drop the core refused: the layer whose whip it was and why (the properties panel's Layer
+    /// section shows it until the next switch change).
+    pub whip_refusal: Option<(Id, String)>,
     /// The graph editor replaces the time area (Shift+F3).
     pub shows_graph: bool,
     /// Layers shown alone in the viewer (view state, MO8.2).

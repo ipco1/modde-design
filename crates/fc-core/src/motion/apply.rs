@@ -16,11 +16,13 @@ mod layers;
 mod markers;
 mod nest;
 mod precompose;
+mod switches;
 mod transition;
 
 pub use keys::MAX_SCALE_FACTOR;
 pub use markers::{MarkerAdd, MarkerDelete, MarkerUpdate, RenderQueueUpdate, WorkAreaSet};
 pub use precompose::precompose_refusal;
+pub use switches::{refuse_matte, refuse_parent};
 
 use super::composition::{Composition, Property, Repeat};
 use super::easing::Interpolation;
@@ -103,6 +105,7 @@ pub enum MotionOp {
     MotionPathSet(MotionPathSet),
     VariantTransition(VariantTransition),
     LayerTimingUpdate(LayerTimingUpdate),
+    LayerUpdate(LayerUpdate),
     LayersStagger(LayersStagger),
     LayersSequence(LayersSequence),
     LayersPrecompose(LayersPrecompose),
@@ -136,6 +139,7 @@ impl MotionOp {
             MotionOp::MotionPathSet(_) => "motion_path_set",
             MotionOp::VariantTransition(_) => "variant_transition",
             MotionOp::LayerTimingUpdate(_) => "layer_timing_update",
+            MotionOp::LayerUpdate(_) => "layer_update",
             MotionOp::LayersStagger(_) => "layers_stagger",
             MotionOp::LayersSequence(_) => "layers_sequence",
             MotionOp::LayersPrecompose(_) => "layers_precompose",
@@ -601,8 +605,10 @@ pub struct TransitionStep {
 /// Changes when nodes show and shift them in time (Motion: drag a layer's bar or its ends, `[` and `]`).
 /// `shift_ms` moves the bar with its keys; `in_ms` and `out_ms` trim it (`null`: the composition's start or end).
 /// On an instance of an animated component, `shift_ms` also starts the animation it inherits that much later, and
-/// `component_duration_ms` gives that animation its own length here (`null`: the main's again).
+/// `component_duration_ms` gives that animation its own length here (`null`: the main's again). Orient, matte and
+/// parent are `layer_update`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct LayerTimingUpdate {
     #[serde(default)]
     pub composition: Option<NodeRef>,
@@ -620,6 +626,45 @@ pub struct LayerTimingUpdate {
     /// by name (`"Hover"`; the properties panel's *Component animation* · Plays); `null`: the main's default.
     #[serde(default, deserialize_with = "crate::patch::clearable", skip_serializing_if = "Option::is_none")]
     pub main_composition: Option<Option<String>>,
+}
+
+/// Changes layers' switches (Motion: the layer row's Orient switch, Matte and Parent & Link columns, the
+/// properties panel's Layer section).
+/// - `orient_along_path: true` turns each node to face where its motion path heads (After Effects' Auto-Orient):
+///   draw the node pointing right; rotation keys add to the heading.
+/// - `matte: {"source": "@wipe", "mode": "alpha"}` shows each node only where the source's picture is opaque
+///   (`alpha_inverted`: where it is clear; `luma` / `luma_inverted`: by its brightness), as After Effects' track
+///   matte. The source is animated like any node and isn't drawn itself (`is_source_shown: true` draws it too).
+///   `null` removes the matte. Not the node itself, a node it holds or that holds it, or a loop of mattes.
+/// - `parent: "@moon"` makes each node follow that node's move, turn and scale (Parent & Link) instead of the
+///   frame that holds it in Design; nothing moves at rest, only the parent's animation carries it. `null` unlinks.
+///   Not the node itself, a node it holds, or a loop.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LayerUpdate {
+    #[serde(default)]
+    pub composition: Option<NodeRef>,
+    pub nodes: Vec<NodeRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orient_along_path: Option<bool>,
+    #[serde(default, deserialize_with = "crate::patch::clearable", skip_serializing_if = "Option::is_none")]
+    pub matte: Option<Option<MatteInput>>,
+    #[serde(default, deserialize_with = "crate::patch::clearable", skip_serializing_if = "Option::is_none")]
+    pub parent: Option<Option<NodeRef>>,
+}
+
+/// A track matte as agents write it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MatteInput {
+    /// The node whose picture is the matte (inside the composition's frame).
+    pub source: NodeRef,
+    /// `alpha` (default), `alpha_inverted`, `luma` or `luma_inverted`.
+    #[serde(default)]
+    pub mode: super::composition::MatteMode,
+    /// Draw the source too. Default: it only mattes.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_source_shown: bool,
 }
 
 /// Offsets nodes in time, each `interval_ms` after the one before, keeping their durations (MO8.5.2): the
@@ -786,6 +831,7 @@ impl Run<'_> {
             MotionOp::MotionPathSet(path) => self.motion_path_set(path),
             MotionOp::VariantTransition(transition) => self.variant_transition(transition),
             MotionOp::LayerTimingUpdate(update) => self.layer_timing_update(update),
+            MotionOp::LayerUpdate(update) => self.layer_update(update),
             MotionOp::LayersStagger(stagger) => self.layers_stagger(stagger),
             MotionOp::LayersSequence(sequence) => self.layers_sequence(sequence),
             MotionOp::LayersPrecompose(precompose) => self.layers_precompose(precompose),

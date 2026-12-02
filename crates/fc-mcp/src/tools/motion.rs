@@ -13,11 +13,12 @@ use fc_core::design_tree::NodeRef;
 use fc_core::motion::apply::{
     AnimationStyleApply, CompositionCreate, CompositionDelete, CompositionDuplicate, CompositionNest,
     CompositionUpdate, KeysInterpolationSet, KeysLengthSet, KeysMove, KeysPaste, KeysQuantize, KeysRemove, KeysScale,
-    KeysSet, LayerTimingUpdate, LayersPrecompose, LayersSequence, LayersStagger, MarkerAdd, MarkerDelete,
-    MarkerUpdate, MotionPathSet, RenderQueueAdd, RenderQueueRemove, RenderQueueUpdate, VariantTransition,
-    WorkAreaSet,
+    KeysSet, LayerTimingUpdate, LayerUpdate, LayersPrecompose, LayersSequence, LayersStagger, MarkerAdd,
+    MarkerDelete, MarkerUpdate, MotionPathSet, RenderQueueAdd, RenderQueueRemove, RenderQueueUpdate,
+    VariantTransition, WorkAreaSet,
 };
 use fc_core::motion::read::{self, CompositionList, KeysCopy, TimelineRead, TimelineView};
+use fc_core::motion::pose_read::{self, PoseRead};
 use fc_core::motion::{MotionApply, MotionCommand, MotionOp, evaluate, target};
 use fc_core::{BoardId, Id};
 use schemars::JsonSchema;
@@ -69,6 +70,7 @@ pub(super) fn tools() -> Vec<Tool> {
         op_tool!("motion_path_set", MotionPathSet),
         op_tool!("variant_transition", VariantTransition),
         op_tool!("layer_timing_update", LayerTimingUpdate),
+        op_tool!("layer_update", LayerUpdate),
         op_tool!("layers_stagger", LayersStagger),
         op_tool!("layers_sequence", LayersSequence),
         op_tool!("layers_precompose", LayersPrecompose),
@@ -96,6 +98,12 @@ pub(super) fn tools() -> Vec<Tool> {
             desc: Desc::Schema("Copies a node's keys for keys_paste."),
             schema: || schemars::schema_for!(KeysCopy),
             run: keys_copy,
+        },
+        Tool {
+            name: "composition_pose_read",
+            desc: Desc::Schema("Reads where nodes are at instants of a composition."),
+            schema: || schemars::schema_for!(PoseRead),
+            run: composition_pose_read,
         },
         Tool {
             name: "composition_frame_render",
@@ -189,6 +197,12 @@ fn composition_list(server: &mut Server, args: Value) -> Result<Value, String> {
     let list = parse::<CompositionList>(args)?;
     let (doc, _) = server.board_doc(list.board)?;
     to_json(read::list(&doc))
+}
+
+fn composition_pose_read(server: &mut Server, args: Value) -> Result<Value, String> {
+    let read = parse::<PoseRead>(args)?;
+    let (doc, _) = server.board_doc(read.board)?;
+    to_json(pose_read::poses(&doc, &read)?)
 }
 
 fn keys_copy(server: &mut Server, args: Value) -> Result<Value, String> {
@@ -352,6 +366,7 @@ fn render_instants(server: &Server, look: &Look) -> Result<(Rendered, Vec<crate:
     let framing = fc_core::export::svg::Framing {
         area: Some(frame.transform.aabb()),
         background: composition.background,
+        mattes: evaluate::mattes(look.doc, composition),
     };
     let assets_dir = fc_core::project::assets_dir(server.root());
     let read_asset = |id: &str| std::fs::read(fc_core::assets::asset_path(&assets_dir, id)).ok();
@@ -360,7 +375,8 @@ fn render_instants(server: &Server, look: &Look) -> Result<(Rendered, Vec<crate:
     let mut skipped = Vec::new();
     for &time_ms in look.times {
         let posed = evaluate::frame_at(look.doc, composition.id(), time_ms).map_err(|error| error.to_string())?;
-        let export = fc_core::export::svg::export_framed(&posed, &[composition.frame], &read_asset, framing)
+        let export =
+            fc_core::export::svg::export_framed(&posed, &[composition.frame], &read_asset, framing.clone())
             .map_err(|error| error.to_string())?;
         let png = fc_render::png(&export.svg, export.size, look.scale)?;
         let saved_to = match look.save_to {
@@ -373,7 +389,9 @@ fn render_instants(server: &Server, look: &Look) -> Result<(Rendered, Vec<crate:
             frame: (clamped * composition.fps / 1_000.0).round() as u32,
             width: png.width,
             height: png.height,
-            is_static_design: evaluate::pose_at(look.doc, composition, time_ms).is_at_rest(),
+            // A track matte hides part of the design even when every node is at rest.
+            is_static_design: framing.mattes.is_empty()
+                && evaluate::pose_at(look.doc, composition, time_ms).is_at_rest(),
             saved_to,
         });
         images.push(crate::McpImage { data: crate::base64::encode(&png.bytes), mime_type: "image/png".into() });
@@ -536,6 +554,24 @@ one it arrives along, `[dx, dy]` pixels from the point (y goes down), like a pen
 side straight. Only the shape changes: the easing still says how fast the node runs along it, so a spring bounces
 along the curve, past the end in the direction the path arrives. A handle a third of the way to the next point is
 straight. `timeline_read` shows each axis's part as `path_in` / `path_out` on the `x` and `y` keys.
+
+## Follow a curve, facing forward (paper plane, After Effects' Auto-Orient)
+Bend the path with `motion_path_set`, then `{"op": "layer_update", "nodes": ["@plane"], "orient_along_path": true}`:
+the node turns to face where its path heads. Draw it pointing right (a `paper-plane-right` icon); rotation keys
+add to the heading (a roll). With `x` and `y` keys at the same instants and the same easing, a bent path is run at
+an even speed along its length: `linear` covers the same distance every frame, an easing speeds up and slows down
+along the curve. `composition_pose_read` (`time_ms: [...]`) gives each node's centre and rotation at instants.
+
+## Track mattes and parents (a logo reveal)
+- `{"op": "layer_update", "nodes": ["@wordmark"], "matte": {"source": "@wipe", "mode": "alpha"}}`: the wordmark
+  shows only where the wipe is opaque; animate the wipe like any node (`x: -400 → 0` slides the reveal across).
+  Modes: `alpha`, `alpha_inverted`, `luma`, `luma_inverted`. The source is not drawn itself
+  (`is_source_shown: true` draws it). `null` removes it.
+- `{"op": "layer_update", "nodes": ["@star", "@bat"], "parent": "@moon"}`: they follow the moon's move, turn and
+  scale (Parent & Link), wherever they sit in Design; nothing jumps, only the parent's animation carries them.
+  Their own keys still apply. `null` unlinks.
+- No loops (A mattes B and B mattes A; A follows B and B follows A), no node with itself or what it holds.
+  `timeline_read` shows `orient_along_path`, `matte` and `parent` on each layer.
 
 ## Animated components (a hover every instance plays)
 A main component can be a composition too: `composition_create` with the main as `frame` (a variant inside a

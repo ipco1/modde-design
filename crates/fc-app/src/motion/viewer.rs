@@ -8,6 +8,11 @@
 //! starting at the playhead. The selected layers show their motion path with its points and handles (MO4.6,
 //! `path.rs`): dragging a handle bends the path, double-clicking a point straightens it. With recording on, a red
 //! border and a "Recording" pill say so (pen M-05).
+//!
+//! Track mattes (MO8.9) come from a picture `matte_preview.rs` renders; a matte source isn't drawn, and selecting a
+//! matted layer or its source shows the source as a dashed outline. A selected layer with a parent (MO8.10) shows a
+//! dashed line to it (pen `Motion · MOA10 + MOA11`, Viewer); chips at the frame's corner name its switches
+//! (`switch_chips.rs`).
 
 use super::{MotionTool, bars, edit, path};
 use crate::app::FrankApp;
@@ -36,6 +41,10 @@ const PILL_PADDING: f32 = 10.0;
 const DRAG_THRESHOLD: f32 = 3.0;
 /// Size of a layer the Rectangle, Ellipse or Text tool adds with a click (world units).
 const NEW_LAYER_SIZE: f32 = 120.0;
+/// The dashes of a matte source's outline and a parent link, and the dot on the parent (points).
+const LINK_DASH: f32 = 4.0;
+const LINK_GAP: f32 = 3.0;
+const LINK_DOT_RADIUS: f32 = 3.0;
 
 /// The viewer's view state.
 #[derive(Default)]
@@ -99,6 +108,8 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) -> Rect {
         preview_drag(app);
         paint_frame(app, ui, &painter, viewer_rect);
         paint_selection(app, &painter, viewer_rect);
+        paint_links(app, &painter, viewer_rect);
+        super::switch_chips::paint(app, &painter, viewer_rect);
         let path_drag = match &app.motion_ui.viewer.drag {
             Some(ViewerDrag::Path(drag)) => Some(*drag),
             _ => None,
@@ -211,6 +222,8 @@ fn paint_frame(app: &mut FrankApp, ui: &egui::Ui, painter: &egui::Painter, rect:
     let order = members(app);
     let Some(frame) = super::active_frame(app) else { return };
     let cam = app.motion_ui.viewer.cam;
+    let matted = matted(app);
+    let matte_picture = matte_picture(app, ui, &matted, rect);
     let FrankApp { motion_ui, media, canvas, ws, sel, web, design_ui, current, doc, doc_revision, .. } = app;
     let posed = &motion_ui.posed.doc;
     let Some(frame_item) = posed.item(frame) else { return };
@@ -239,9 +252,18 @@ fn paint_frame(app: &mut FrankApp, ui: &egui::Ui, painter: &egui::Painter, rect:
         fetching: &web.fetching,
         commands: Vec::new(),
     };
+    let mut is_picture_drawn = false;
     for index in order {
         let Some(item) = posed.items.get(index) else { continue };
-        if item.is_hidden || frames.is_hidden_by_frame(item.id) {
+        if item.is_hidden || frames.is_hidden_by_frame(item.id) || matted.hidden.contains(&item.id) {
+            continue;
+        }
+        if matted.in_picture.contains(&item.id) {
+            if let Some(texture) = matte_picture.filter(|_| !is_picture_drawn) {
+                let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                clipped.image(texture, frame_screen, uv, Color32::WHITE);
+            }
+            is_picture_drawn = true;
             continue;
         }
         if !solo.is_empty() && item.id != frame && !is_soloed(posed, item.id, solo) {
@@ -259,6 +281,88 @@ fn paint_frame(app: &mut FrankApp, ui: &egui::Ui, painter: &egui::Painter, rect:
     if paint.is_loading {
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
     }
+}
+
+/// The open composition's mattes and the layers they take out of the cards, read again when the board changes.
+fn matted(app: &mut FrankApp) -> super::matte_preview::Matted {
+    let Some(frame) = app.motion_ui.active else { return Default::default() };
+    let revision = app.doc_revision;
+    let is_fresh = app.motion_ui.matted.as_ref().is_some_and(|(at, at_frame, _)| *at == revision && *at_frame == frame);
+    if !is_fresh {
+        let mattes = match app.doc.timeline.composition(frame) {
+            Some(composition) => fc_core::motion::evaluate::mattes(&app.doc, composition),
+            None => Default::default(),
+        };
+        let matted = super::matte_preview::Matted::of(&app.doc, mattes);
+        app.motion_ui.matted = Some((revision, frame, matted));
+    }
+    app.motion_ui.matted.as_ref().map(|(_, _, matted)| matted.clone()).unwrap_or_default()
+}
+
+/// The picture of the matted layers at the playhead, over the frame's box on screen (`matte_preview.rs`).
+fn matte_picture(
+    app: &mut FrankApp,
+    ui: &egui::Ui,
+    matted: &super::matte_preview::Matted,
+    rect: Rect,
+) -> Option<egui::TextureId> {
+    if matted.is_empty() {
+        return None;
+    }
+    let frame = app.motion_ui.active?;
+    let cam = app.motion_ui.viewer.cam;
+    let area = app.motion_ui.posed.doc.item(frame)?.transform.aabb();
+    let screen = Rect::from_min_max(cam.to_screen(rect, area.min), cam.to_screen(rect, area.max));
+    let request = super::matte_preview::PictureRequest {
+        revision: app.doc_revision,
+        frame,
+        time_ms: app.motion_ui.playhead_ms,
+        area,
+        screen_px: screen.size() * ui.ctx().pixels_per_point(),
+        assets: fc_core::project::assets_dir(&app.root),
+    };
+    let super::MotionState { posed, matte_preview, .. } = &mut app.motion_ui;
+    matte_preview.picture(ui.ctx(), &posed.doc, matted, &request)
+}
+
+/// For the selected layers: the matte source of a matted one (or a selected source itself) as a dashed outline,
+/// since a source isn't drawn, and a dashed line from a linked layer to its parent with a dot on the parent.
+fn paint_links(app: &FrankApp, painter: &egui::Painter, rect: Rect) {
+    let Some(composition) = super::composition(app) else { return };
+    let cam = app.motion_ui.viewer.cam;
+    let posed = &app.motion_ui.posed.doc;
+    let accent = theme::accent();
+    let dashed = Stroke::new(1.5, accent);
+    let sources: Vec<Id> = composition.mattes().into_values().map(|matte| matte.source).collect();
+    for id in &app.sel.items {
+        let layer = composition.layer(*id);
+        let mut outlined: Vec<Id> = layer.and_then(|layer| layer.matte).map(|matte| matte.source).into_iter().collect();
+        if sources.contains(id) {
+            outlined.push(*id);
+        }
+        for source in outlined {
+            let Some(item) = posed.item(source) else { continue };
+            let geo = Geo::new(&cam, rect, &item.transform);
+            let full = geo.full();
+            let corners = [full.left_top(), full.right_top(), full.right_bottom(), full.left_bottom(), full.left_top()];
+            let turned: Vec<Pos2> =
+                corners.iter().map(|corner| rotate_about(*corner, full.center(), geo.rotation)).collect();
+            painter.extend(egui::Shape::dashed_line(&turned, dashed, LINK_DASH, LINK_GAP));
+        }
+        let parent = layer.and_then(|layer| layer.parent).and_then(|parent| posed.item(parent));
+        if let (Some(parent), Some(child)) = (parent, posed.item(*id)) {
+            let from = cam.to_screen(rect, child.transform.pos);
+            let to = cam.to_screen(rect, parent.transform.pos);
+            painter.extend(egui::Shape::dashed_line(&[from, to], dashed, LINK_DASH, LINK_GAP));
+            painter.circle_filled(to, LINK_DOT_RADIUS, accent);
+        }
+    }
+}
+
+fn rotate_about(point: Pos2, center: Pos2, angle: f32) -> Pos2 {
+    let (sin, cos) = angle.sin_cos();
+    let offset = point - center;
+    center + vec2(offset.x * cos - offset.y * sin, offset.x * sin + offset.y * cos)
 }
 
 /// Whether `id` or one of its ancestors is soloed (MO8.2: solo shows only those layers in the preview).
@@ -280,8 +384,10 @@ fn hit(app: &FrankApp, world: V2) -> Option<Id> {
     let frame = super::active_frame(app)?;
     let posed = &app.motion_ui.posed.doc;
     let order = app.motion_ui.viewer.members.as_ref()?.order.clone();
+    // A matte source that only mattes isn't drawn, so a click goes through it.
+    let is_unseen = |id: Id| app.motion_ui.matted.as_ref().is_some_and(|(_, _, matted)| matted.hidden.contains(&id));
     let under = order.iter().rev().filter_map(|&index| posed.items.get(index)).find(|item| {
-        item.id != frame && !item.is_hidden && item.transform.aabb().contains(world)
+        item.id != frame && !item.is_hidden && !is_unseen(item.id) && item.transform.aabb().contains(world)
     })?;
     // Walk up to the frame's child; stop one below a selected layer, so clicking inside it goes deeper.
     let mut chain = vec![under.id];

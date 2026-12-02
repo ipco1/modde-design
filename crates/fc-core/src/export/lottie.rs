@@ -11,6 +11,8 @@
 //!   their solid fills (stacked), fill keys and a centred stroke (caps, joins, dashes); blend modes;
 //! - a frame that clips its content, and a mask group: masks on the layers inside;
 //! - a frame or group that fades: a precomposition, so its content fades as one picture as in Motion;
+//! - track mattes: Lottie's `tt` / `td`, when the source is one shape or picture (`mattes.rs`);
+//! - parents and orientation along a path: baked into each layer's placement like any other motion;
 //! - texts, icons, images (a GIF's first frame) and shapes with gradients, image fills, effects or an inside or
 //!   outside stroke: pictures inside the file (PNG), drawn by the caller from [`crate::export::svg::item_picture`],
 //!   moved, turned, scaled and faded like any layer. Fill and corner keys on them don't play.
@@ -23,6 +25,7 @@ mod bake;
 mod format;
 mod geometry;
 mod layers;
+mod mattes;
 mod poses;
 mod tree;
 
@@ -95,13 +98,22 @@ pub fn export_range(
     let area = root.transform.aabb();
     let size = area.max - area.min;
     let poses = poses::sample(doc, composition, &tree, &times, area);
-    let mut notes = check_tree(&tree, composition);
+    let file_mattes = mattes::FileMattes::new(&tree, &crate::motion::evaluate::mattes(doc, composition));
+    let mut notes = check_tree(&tree, composition, &file_mattes);
     let mut assets = Vec::new();
     let pictures = draw_pictures(&tree, read_asset, draw_picture, &mut assets, &mut notes);
     let width = size.x.round().max(1.0) as u32;
     let height = size.y.round().max(1.0) as u32;
     let last_frame = times.len().saturating_sub(1) as f32;
-    let context = layers::Context { tree: &tree, poses: &poses, pictures: &pictures, last_frame, width, height };
+    let context = layers::Context {
+        tree: &tree,
+        poses: &poses,
+        pictures: &pictures,
+        mattes: &file_mattes,
+        last_frame,
+        width,
+        height,
+    };
     let (mut top, precompositions) = context.layers();
     if let Some(background) = composition.background {
         let index = u32::try_from(top.len() + 1).unwrap_or(u32::MAX);
@@ -153,12 +165,15 @@ fn file_markers(composition: &Composition, span: TimeSpan) -> Vec<format::Marker
 /// What a Lottie export of `composition` won't carry as Motion shows it (MO22.4.1), without drawing anything.
 pub fn check(doc: &Document, composition: &Composition) -> Vec<CompatibilityNote> {
     match Tree::new(doc, composition.frame) {
-        Some(tree) => check_tree(&tree, composition),
+        Some(tree) => {
+            let file_mattes = mattes::FileMattes::new(&tree, &crate::motion::evaluate::mattes(doc, composition));
+            check_tree(&tree, composition, &file_mattes)
+        }
         None => Vec::new(),
     }
 }
 
-fn check_tree(tree: &Tree<'_>, composition: &Composition) -> Vec<CompatibilityNote> {
+fn check_tree(tree: &Tree<'_>, composition: &Composition, file_mattes: &mattes::FileMattes) -> Vec<CompatibilityNote> {
     let mut by_kind: BTreeMap<NoteTopic, Vec<Id>> = BTreeMap::new();
     let mut left_out: BTreeMap<String, Vec<Id>> = BTreeMap::new();
     let mut has_gif = false;
@@ -189,6 +204,14 @@ fn check_tree(tree: &Tree<'_>, composition: &Composition) -> Vec<CompatibilityNo
     for (reason, items) in left_out {
         notes.push(CompatibilityNote::about(NoteTopic::LeftOut, format!("Left out: {reason}."), &items));
     }
+    if !file_mattes.left_out.is_empty() {
+        let count = file_mattes.left_out.len();
+        let text = format!(
+            "{count} layers show without their track matte: Lottie's matte is one layer, and their source holds \
+             other layers or isn't drawn as one shape."
+        );
+        notes.push(CompatibilityNote::about(NoteTopic::MatteLeftOut, text, &file_mattes.left_out));
+    }
     if composition.repeat == Repeat::Once {
         notes.push(CompatibilityNote::whole(
             NoteTopic::PlaysOnce,
@@ -218,7 +241,11 @@ fn note(topic: NoteTopic, items: &[Id], has_gif: bool) -> CompatibilityNote {
         NoteTopic::KeysOnPicture => {
             format!("Fill and corner radius keys on {count} layers drawn as pictures don't play; they move and fade.")
         }
-        NoteTopic::NoTransparency | NoteTopic::SafariTransparency | NoteTopic::LeftOut | NoteTopic::PlaysOnce => {
+        NoteTopic::NoTransparency
+        | NoteTopic::SafariTransparency
+        | NoteTopic::LeftOut
+        | NoteTopic::PlaysOnce
+        | NoteTopic::MatteLeftOut => {
             String::new()
         }
     };

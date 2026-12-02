@@ -22,7 +22,7 @@
 //!
 //! The inherited animation plays once from its start and holds its last values, whatever the main's repeat says.
 
-use super::composition::{Composition, Key, KeyValue, PropertyTrack, TimeLayer};
+use super::composition::{Composition, Key, KeyValue, Matte, PropertyTrack, TimeLayer};
 use crate::components::{self, ComponentRole, Tree};
 use crate::model::{Document, Id, Item};
 use std::borrow::Cow;
@@ -179,11 +179,11 @@ pub fn with_instances<'a>(doc: &Document, composition: &'a Composition) -> Cow<'
         let mirrors = mirrors_of(&board, play.instance);
         // A main's duration is always more than 0 (`composition_update` refuses 0).
         let factor = play.duration_ms / main_composition.duration_ms.max(f32::EPSILON);
+        let map_node = |node: Id| if node == play.main { Some(play.instance) } else { mirrors.get(&node).copied() };
         for layer in &main_composition.layers {
-            let target = if layer.node == play.main { Some(play.instance) } else { mirrors.get(&layer.node).copied() };
-            if let Some(target) = target {
+            if let Some(target) = map_node(layer.node) {
                 let moved = Moved { target, instance: play.instance, start_ms: play.start_ms, factor };
-                inherited.push(moved_layer(layer, &moved, main_composition));
+                inherited.push(moved_layer(layer, &moved, main_composition, &map_node));
             }
         }
     }
@@ -223,7 +223,12 @@ struct Moved {
 
 /// A main's layer moved as `moved` says. A fill key bound to a variable takes the colour the variable has in the
 /// instance's modes (`main`'s `instance_colors`).
-fn moved_layer(layer: &TimeLayer, moved: &Moved, main: &Composition) -> TimeLayer {
+fn moved_layer(
+    layer: &TimeLayer,
+    moved: &Moved,
+    main: &Composition,
+    map_node: &dyn Fn(Id) -> Option<Id>,
+) -> TimeLayer {
     let move_key = |key: &Key| {
         let instance_color = key.variable.as_deref().and_then(|name| main.instance_color(moved.instance, name));
         let value = instance_color.map_or(key.value, KeyValue::Color);
@@ -244,6 +249,10 @@ fn moved_layer(layer: &TimeLayer, moved: &Moved, main: &Composition) -> TimeLaye
         component_duration_ms: None,
         main_composition: layer.main_composition,
         tracks,
+        orient_along_path: layer.orient_along_path,
+        // A matte or parent names nodes of the main: the instance's mirrors of them, else nothing.
+        matte: layer.matte.and_then(|matte| Some(Matte { source: map_node(matte.source)?, ..matte })),
+        parent: layer.parent.and_then(map_node),
     }
 }
 

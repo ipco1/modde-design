@@ -254,7 +254,9 @@ are composition milliseconds. The workflow (`motion_guide` has the full text):
 | `keys_length_set` | A key's menu "Length ▸" (MO16.3): the segment to the next key lasts a duration variable (`"$fast"`), `null` detaches |
 | `variant_transition` | "Transition to variant" on a main component's composition (MO16.2): keys from a variant to the next ones, computed from the variants' own values; what can't animate comes back in `notes` |
 | `layer_timing_update`, `layers_stagger`, `layers_sequence` | Dragging a layer's bar and ends, staggering and sequencing layers |
+| `layer_update` | A layer row's switches: Orient along path (MO14.3), the Matte column (MO8.9: source and alpha / alpha inverted / luma / luma inverted) and the Parent & Link column (MO8.10); the properties panel's Layer section |
 | `timeline_read`, `composition_list`, `keys_copy` | The timeline and the frames browser; Ctrl+C on keys (read) |
+| `composition_pose_read` | The viewer at the playhead: each node's centre, rotation, scale and opacity at instants (read) |
 | `composition_frame_render` | The viewer at the playhead: PNGs of instants (read) |
 | `motion_guide` | (agents) the workflow text |
 | `render_queue_add`, `render_queue_remove` | Add to queue (Ctrl+M) in the Output section; Delete on a render queue row |
@@ -319,10 +321,22 @@ plain easing also takes the variables' text (`"cubic-bezier(0.2, 0, 0, 1)"`), th
 and the variant values it starts from (`component: "Button"`, `from: {"state": "default"}`: every variant with
 them) and steps (`to`, `duration_ms`, `easing`, `delay_ms`). Each start variant gets a composition (once, as long as
 the steps; with `name`, the main's composition of that name, so one main can hold *Hover in* and *Press* apart;
-without `component`, `composition` names the main's composition) and keys computed node by node against each target variant (the one before's values with `to` laid
-over): `x`/`y` from the root's top-left corner (a parent's move carries its children), `width`, `height`,
+without `component`, `composition` names the main's composition) and keys computed node by node against each
+target variant (the one before's values with `to` laid over): `x`/`y` from the root's top-left corner (a parent's move carries its children), `width`, `height`,
 `radius`, `opacity` and `fill` (bound fills stay bound). Differences are exact, so the last frame of each step is
 the variant, to the pixel. The keys are ordinary keys afterwards; run it again after editing the variants.
+
+**Following a curve (MOA10, `scripts/scenarios/motion_follow_curve.py`).** Where both axes share a segment's
+instants and easing and the segment is bent, the node runs along the 2D curve at an even speed by arc length
+(`fc_core::motion::spatial`), so a linear easing covers the same distance every frame. `layer_update`
+`orient_along_path: true` adds the path's heading to the node's rotation (After Effects' Auto-Orient), on top of
+any rotation keys; draw the node pointing right. `composition_pose_read` gives the centre and rotation at instants.
+
+**Logo reveal (MOA11, `scripts/scenarios/motion_logo_reveal.py`).** `layer_update` `matte: {"source", "mode"}` is
+a track matte: the node and what is inside it show only through the source's picture (an SVG luminance `<mask>` in
+renders, `tt` / `td` in Lottie), and the source isn't drawn unless `is_source_shown`. `parent` links a node to
+another's move, turn and scale in place of its Design holder (`evaluate::MotionTree`); nothing moves at rest. Loops
+of mattes or parents, a node's own content and the node itself are refused.
 
 **Several scenes (MOA6, `scripts/scenarios/motion_scenes.py`).** A composition nests in another as an instance of
 its frame (the frame becomes a main component, so its composition plays in every instance, as in MOA4):

@@ -8,7 +8,6 @@ use crate::motion::markers::{
     MAX_MARKERS, MAX_NOTE_CHARS, MIN_SPAN_MS, Marker, MarkerColor, MarkerRef, RangeInput, TimeSpan,
 };
 use crate::motion::output::{self, ExportFormat};
-use crate::motion::target;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -118,7 +117,7 @@ impl Run<'_> {
     pub(super) fn marker_add(&mut self, add: &MarkerAdd) -> Result<()> {
         let index = self.composition(&add.composition)?;
         let layer = match &add.layer {
-            Some(reference) => Some(self.one_node(index, reference)?),
+            Some(reference) => Some(self.one_node(self.compositions[index].frame, reference, "layer marker's layer")?),
             None => None,
         };
         let time_ms = check_time(add.time_ms, "time_ms")?;
@@ -286,14 +285,6 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// The one node `reference` names in composition `index`'s frame.
-    fn one_node(&self, index: usize, reference: &NodeRef) -> Result<crate::Id> {
-        let frame = self.compositions[index].frame;
-        match target::nodes(&self.doc, frame, std::slice::from_ref(reference))?.as_slice() {
-            [node] => Ok(*node),
-            _ => Err("`layer` names several nodes; a layer marker goes on one".into()),
-        }
-    }
 }
 
 fn check_name(name: &str) -> Result<String> {

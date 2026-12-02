@@ -224,6 +224,35 @@ pub struct LayerView {
     pub properties: Vec<Property>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tracks: Vec<TrackView>,
+    /// It turns to face where its motion path heads (`layer_update`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub orient_along_path: bool,
+    /// Its track matte (`layer_update`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matte: Option<MatteView>,
+    /// The node it follows (`layer_update`'s `parent`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<NodeView>,
+}
+
+/// A layer's track matte, its source named as tools take it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MatteView {
+    pub source: NodeView,
+    pub mode: super::composition::MatteMode,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub is_source_shown: bool,
+}
+
+/// A node another layer points at: its id and its path.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct NodeView {
+    pub node: Id,
+    pub path: String,
+}
+
+fn node_view(doc: &Document, node: Id) -> NodeView {
+    NodeView { node, path: find::path_of(doc, node).unwrap_or_default() }
 }
 
 fn is_zero(value: &f32) -> bool {
@@ -418,6 +447,13 @@ fn layer_view(doc: &Document, composition: &Composition, layer: &TimeLayer, read
         } else {
             Vec::new()
         },
+        orient_along_path: layer.orient_along_path,
+        matte: layer.matte.map(|matte| MatteView {
+            source: node_view(doc, matte.source),
+            mode: matte.mode,
+            is_source_shown: matte.is_source_shown,
+        }),
+        parent: layer.parent.map(|parent| node_view(doc, parent)),
     }
 }
 

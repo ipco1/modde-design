@@ -1,5 +1,6 @@
 //! The layer rows (MO8, MO9): the frame's layers nested as in Design, each a row with the switches (eye, solo,
-//! lock), the label colour, the number, the name and the Mode / Matte / Parent & Link columns of the pen, and in the
+//! lock), the label colour, the number, the name, the Mode column and the Matte, Parent & Link and Orient cells
+//! (`switches.rs`, pen frame `Motion · MOA10 + MOA11`), and in the
 //! time area a flat bar from its in point to its out point in the label colour (AGENTS.md, 2026-11-30). An open
 //! layer shows its animated properties (or what P, S, R, T, A, U revealed) as rows with their keys.
 //!
@@ -10,6 +11,7 @@
 
 use super::super::edit::{self, KeyRef, LayerEnd};
 use super::TimelineState;
+use super::switches;
 use crate::app::FrankApp;
 use crate::icons::{self, Icon};
 use crate::theme;
@@ -32,7 +34,9 @@ const NUMBER_X: f32 = 108.0;
 const NAME_X: f32 = 128.0;
 const MODE_X: f32 = 320.0;
 const MATTE_X: f32 = 400.0;
-const PARENT_X: f32 = 480.0;
+const PARENT_X: f32 = 496.0;
+/// The Orient switch's centre (the switches column after Parent & Link).
+const ORIENT_X: f32 = 618.0;
 /// Half the side of a key's diamond, and how far from a bar's end a press trims instead of moving (points).
 const KEY_HALF: f32 = 5.0;
 const BAR_EDGE: f32 = 6.0;
@@ -81,6 +85,8 @@ pub enum TimeDrag {
     /// other selected keys stretch with it, while the key at `anchor_ms` (the other end) stays put.
     ScaleKeys { anchor_ms: f32, grab_ms: f32, delta_ms: f32 },
     Bar { nodes: Vec<Id>, part: BarPart, delta_ms: f32 },
+    /// The pick whip of `child`, dragged from `from` (screen) towards a row to link it to (MO8.10.1).
+    PickWhip { child: Id, from: egui::Pos2 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -188,6 +194,8 @@ pub fn header(app: &mut FrankApp, ui: &mut Ui, rect: Rect, composition: &Composi
     for (x, name) in names {
         painter.text(pos2(rect.left() + x, rect.center().y), Align2::LEFT_CENTER, name, theme::regular(theme::UI_XS), theme::text_secondary());
     }
+    let orient = Rect::from_center_size(pos2(rect.left() + ORIENT_X, rect.center().y), Vec2::splat(12.0));
+    icons::paint(painter, orient, Icon::Compass, theme::icon_secondary());
     painter.text(pos2(rect.left() + NUMBER_X, rect.center().y), Align2::LEFT_CENTER, "#", theme::regular(theme::UI_XS), theme::text_secondary());
     let ruler = Rect::from_min_max(pos2(rect.left() + super::LIST_WIDTH, rect.top()), rect.max);
     paint_ruler(app, ui, ruler, composition);
@@ -278,7 +286,7 @@ pub fn rows(app: &mut FrankApp, ui: &mut Ui, rect: Rect, composition: &Compositi
             }
         },
     );
-    finish_drag(app, ui, composition, &mut events);
+    finish_drag(app, ui, composition, &events);
     for event in events {
         apply(app, ui, composition, event);
     }
@@ -309,6 +317,12 @@ enum RowEvent {
     EasingMenu { keys: Vec<KeyRef>, at: egui::Pos2 },
     /// A layer marker's gesture (`markers.rs`).
     Marker(super::markers::MarkerEvent),
+    /// A Matte, Parent & Link or Orient cell (`switches.rs`).
+    Cell(switches::CellEvent),
+    /// The pick whip being dragged is over layer `node`'s row this frame.
+    WhipOver(Id),
+    /// The pick whip is over a row the core refuses as its parent, for `reason`.
+    WhipRefused { reason: String },
 }
 
 fn paint_row(app: &FrankApp, ui: &mut Ui, row: &Row, rect: Rect, composition: &Composition, part: Part, events: &mut Vec<RowEvent>) {
@@ -398,8 +412,15 @@ fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, node: Id, depth: usize, n
     }
     let mode = item.paint.as_ref().map_or("normal", |paint| paint.blend.css_name());
     painter.text(pos2(list.left() + MODE_X, center_y), Align2::LEFT_CENTER, capitalised(mode), theme::regular(theme::UI_SM), theme::text_primary());
-    painter.text(pos2(list.left() + MATTE_X, center_y), Align2::LEFT_CENTER, "None", theme::regular(theme::UI_SM), theme::text_tertiary());
-    painter.text(pos2(list.left() + PARENT_X, center_y), Align2::LEFT_CENTER, "None", theme::regular(theme::UI_SM), theme::text_tertiary());
+    if let Some(composition) = super::super::composition(app) {
+        let cells = [
+            switches::matte_cell(app, ui, composition, node, list.left() + MATTE_X, center_y),
+            switches::parent_cell(app, ui, composition, node, list.left() + PARENT_X, center_y),
+            switches::orient_switch(ui, composition, node, pos2(list.left() + ORIENT_X, center_y)).into_iter().collect(),
+        ];
+        events.extend(cells.into_iter().flatten().map(RowEvent::Cell));
+        paint_whip_target(app, ui, list, node, events);
+    }
     if name_response.clicked() {
         let is_adding = ui.input(|input| input.modifiers.shift || input.modifiers.command);
         events.push(RowEvent::SelectLayer { node, is_adding });
@@ -440,6 +461,24 @@ fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, node: Id, depth: usize, n
             ui.close();
         }
     });
+}
+
+/// While a pick whip is dragged: the row under the pointer is its target (an accent outline, or nothing when the
+/// core would refuse the link, whose reason a drop shows), and the whip's line follows the pointer.
+fn paint_whip_target(app: &FrankApp, ui: &Ui, list: Rect, node: Id, events: &mut Vec<RowEvent>) {
+    let Some(TimeDrag::PickWhip { child, .. }) = &app.motion_ui.timeline.drag else { return };
+    let Some(pointer) = ui.ctx().pointer_latest_pos() else { return };
+    if !list.contains(pointer) || *child == node {
+        return;
+    }
+    let Some(composition) = super::super::composition(app) else { return };
+    if let Some(refusal) = switches::parent_refusal(app, composition, *child, node) {
+        events.push(RowEvent::WhipRefused { reason: refusal.sentence });
+        return;
+    }
+    let outline = list.shrink(1.0);
+    ui.painter().rect_stroke(outline, 0.0, Stroke::new(1.5, theme::accent()), egui::StrokeKind::Inside);
+    events.push(RowEvent::WhipOver(node));
 }
 
 fn capitalised(text: &str) -> String {
@@ -652,8 +691,15 @@ fn snap_delta(composition: &Composition, delta_ms: f32) -> f32 {
 }
 
 /// Follows a key or bar drag in progress and ends it with its command on release.
-fn finish_drag(app: &mut FrankApp, ui: &Ui, composition: &Composition, _events: &mut Vec<RowEvent>) {
+fn finish_drag(app: &mut FrankApp, ui: &Ui, composition: &Composition, events: &[RowEvent]) {
     let (delta_x, is_down) = ui.input(|input| (input.pointer.delta().x, input.pointer.primary_down()));
+    if let Some(TimeDrag::PickWhip { from, .. }) = &app.motion_ui.timeline.drag
+        && let Some(pointer) = ui.ctx().pointer_latest_pos()
+    {
+        let line = Stroke::new(1.5, theme::accent());
+        let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("motion-pick-whip"));
+        ui.ctx().layer_painter(layer).line_segment([*from, pointer], line);
+    }
     let px_per_ms = app.motion_ui.timeline.px_per_ms.max(f32::EPSILON);
     match &mut app.motion_ui.timeline.drag {
         Some(
@@ -695,6 +741,24 @@ fn finish_drag(app: &mut FrankApp, ui: &Ui, composition: &Composition, _events: 
                         edit::trim_layers(app, &[node], end_kind, Some(time_ms));
                     }
                 }
+            }
+        }
+        TimeDrag::PickWhip { child, .. } => {
+            let target = events.iter().rev().find_map(|event| match event {
+                RowEvent::WhipOver(node) => Some(*node),
+                _ => None,
+            });
+            if let Some(parent) = target {
+                edit::update_layers(app, &[child], edit::LayerSwitch::Parent(Some(parent)));
+                return;
+            }
+            // A drop on a refused row sends nothing; the properties panel says why.
+            let refusal = events.iter().rev().find_map(|event| match event {
+                RowEvent::WhipRefused { reason } => Some(reason.clone()),
+                _ => None,
+            });
+            if let Some(reason) = refusal {
+                app.motion_ui.timeline.whip_refusal = Some((child, reason));
             }
         }
         TimeDrag::Scrub => {}
@@ -845,6 +909,20 @@ fn apply(app: &mut FrankApp, ui: &Ui, composition: &Composition, event: RowEvent
             app.motion_ui.timeline.is_easing_menu_new = true;
         }
         RowEvent::Marker(event) => super::markers::apply(app, composition, event),
+        RowEvent::Cell(switches::CellEvent::Switch { node, switch }) => {
+            // A switch on a selected row changes every selected layer, as After Effects' switches do.
+            let selected = edit::selected_nodes(app);
+            let nodes = if selected.contains(&node) && !matches!(switch, edit::LayerSwitch::Parent(_)) {
+                selected
+            } else {
+                vec![node]
+            };
+            edit::update_layers(app, &nodes, switch);
+        }
+        RowEvent::Cell(switches::CellEvent::BeginWhip { node, from }) => {
+            app.motion_ui.timeline.drag = Some(TimeDrag::PickWhip { child: node, from });
+        }
+        RowEvent::WhipOver(_) | RowEvent::WhipRefused { .. } => {}
     }
     let _ = ui;
 }

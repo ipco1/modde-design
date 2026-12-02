@@ -408,7 +408,11 @@ fn a_framed_export_keeps_the_frame_box_when_content_slides_out() {
     motion(&mut ws, board, entrance()).unwrap();
     let posed = frame_at(doc(&ws, board), names["screen"], 0.0).unwrap();
     let frame = posed.item(names["screen"]).unwrap().transform.aabb();
-    let framing = crate::export::svg::Framing { area: Some(frame), background: Some(crate::model::Rgba::rgb(0, 0, 0)) };
+    let framing = crate::export::svg::Framing {
+        area: Some(frame),
+        background: Some(crate::model::Rgba::rgb(0, 0, 0)),
+        ..Default::default()
+    };
     let export = crate::export::svg::export_framed(&posed, &[names["screen"]], &|_| None, framing).unwrap();
     assert_eq!((export.size.x, export.size.y), (400.0, 300.0));
     assert!(export.svg.contains(r##"fill="#000000""##));

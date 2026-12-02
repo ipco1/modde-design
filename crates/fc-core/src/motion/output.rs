@@ -176,6 +176,8 @@ pub enum NoteTopic {
     LeftOut,
     /// A composition that plays once: Lottie files don't say how many times to play.
     PlaysOnce,
+    /// A track matte whose source Lottie can't use as one (it holds other layers or isn't drawn as one shape).
+    MatteLeftOut,
 }
 
 impl CompatibilityNote {

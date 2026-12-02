@@ -172,6 +172,7 @@ fn draw_frames(
     let framing = fc_core::export::svg::Framing {
         area: job.doc.item(composition.frame).map(|frame| frame.transform.aabb()),
         background: composition.background,
+        mattes: fc_core::motion::evaluate::mattes(&job.doc, composition),
     };
     // The same images show in every frame; each file is read once per render.
     let asset_cache: RefCell<HashMap<String, Option<Vec<u8>>>> = RefCell::new(HashMap::new());
@@ -185,7 +186,7 @@ fn draw_frames(
     let total = u32::try_from(times.len()).unwrap_or(u32::MAX);
     for (index, &time_ms) in times.iter().enumerate() {
         posed.pose_at(&job.doc, 0, composition, time_ms);
-        let export = fc_core::export::svg::export_framed(&posed.doc, &[composition.frame], &read_asset, framing)
+        let export = fc_core::export::svg::export_framed(&posed.doc, &[composition.frame], &read_asset, framing.clone())
             .map_err(|error| error.to_string())?;
         for output in outputs.iter_mut() {
             let pixmap = raster::pixels(&export.svg, export.size, output.written.width, output.written.height)?;
