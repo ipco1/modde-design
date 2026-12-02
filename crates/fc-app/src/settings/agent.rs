@@ -344,6 +344,6 @@ pub(super) mod full_app;
 #[path = "agent_tests.rs"]
 mod tests;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "track_d_captures.rs"]
 mod captures;
