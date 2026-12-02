@@ -194,8 +194,11 @@ pub fn handle(app: &mut FrankApp, ctx: &egui::Context) {
     let is_typing = ctx.egui_wants_keyboard_input()
         || (!is_canvas_covered && canvas::start_typing_on_selection(app, ctx));
     let keyboard = Keyboard { is_typing, is_canvas_covered };
-    // The user's keys are read only in a frame where a key went down: nothing can fire in the others.
-    let user = if has_key_press(ctx) { UserKeys::in_use(&crate::prefs::get()) } else { UserKeys::default() };
+    // Nothing can fire in a frame where no key went down, so idle frames read no preferences and build no lists.
+    if !has_key_press(ctx) {
+        return;
+    }
+    let user = UserKeys::in_use(&crate::prefs::get());
     // Motion has its own map (After Effects' keys); only save, undo, redo and the top bar's stay.
     if crate::motion::is_active(app) {
         let keyboard = Keyboard { is_typing: ctx.egui_wants_keyboard_input(), is_canvas_covered: false };
