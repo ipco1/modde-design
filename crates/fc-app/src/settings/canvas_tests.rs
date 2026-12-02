@@ -139,6 +139,9 @@ fn keep_the_tool_after_use_keeps_the_note_tool_for_the_next_note() {
     harness.click(pos2(500.0, 500.0));
     assert_eq!(harness.app.doc.items.len(), count + 1, "the click added a note");
     assert_eq!(harness.app.tool, Tool::Note, "the tool stayed");
+    harness.click(pos2(700.0, 650.0));
+    assert_eq!(harness.app.doc.items.len(), count + 2, "the next click, while the first note is edited, adds another");
+    assert_eq!(harness.app.tool, Tool::Note);
     crate::prefs::apply_set(&PrefsSet { keeps_tool_after_use: Some(false), ..Default::default() }).unwrap();
     harness.key(Key::Escape, Modifiers::NONE);
     harness.app.set_tool(Tool::Note);
