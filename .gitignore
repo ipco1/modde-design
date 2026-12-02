@@ -17,4 +17,3 @@ __pycache__/
 
 # Local app project folder (test data, ~96 MB of images)
 /Frankencanvas/
-docs/tracker/embed.html
