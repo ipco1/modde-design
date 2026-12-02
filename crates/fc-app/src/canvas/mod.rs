@@ -10,6 +10,7 @@
 //!
 //! Where things live, and how to add a kind, a tool, a menu entry or an overlay: `README.md` next to this file.
 
+mod agent_cursor;
 pub(crate) mod arrange_menu;
 #[cfg(test)]
 mod bench;
@@ -283,6 +284,7 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     items::draw(app, ui, &painter, rect, hovered);
     template_preview::paint(app, &painter, rect);
     overlays::draw(app, ui, &painter, rect);
+    agent_cursor::paint(app, ui.ctx(), &painter, rect);
     crate::design::canvas_layer(app, ui, &painter, rect);
     crate::organise::badges::show(app, ui, &painter, rect);
     minimap::show(app, ui, rect);

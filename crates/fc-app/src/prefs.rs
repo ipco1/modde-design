@@ -21,7 +21,7 @@
 
 use crate::theme::{self, ThemeMode};
 use eframe::egui;
-pub use fc_core::remote::{ReduceMotion, StartPlace};
+pub use fc_core::remote::{DateFormat, Language, ReduceMotion, StartPlace, WeekStart};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -127,6 +127,46 @@ pub struct Prefs {
     pub image_import: ImageImport,
 
     // -- Agent and MCP, Notifications, Language and region --
+    /// The server for agents answers (Settings › Agent and MCP). Stopped, the socket stays but refuses every
+    /// request, so fc-mcp never falls back to editing the open project's file behind the app.
+    #[serde(default = "is_on")]
+    pub is_agent_server_on: bool,
+    /// Agents may change the project; off, they can only read.
+    #[serde(default = "is_on")]
+    pub agents_can_edit: bool,
+    /// The app asks before an agent deletes items, a board, a link or trash entries.
+    #[serde(default = "is_on")]
+    pub asks_before_agent_deletes: bool,
+    /// A labelled pointer shows where an agent just worked on the open board.
+    #[serde(default = "is_on")]
+    pub shows_agent_cursor: bool,
+    /// Agents seen before, for "Last seen" in Settings › Agent and MCP. Not a `prefs_set` field: the app writes it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub known_agents: Vec<crate::remote::KnownAgent>,
+    /// Reminders of the user's tasks, and tasks an agent assigns to them, show a notice.
+    #[serde(default = "is_on")]
+    pub notifies_task_reminders: bool,
+    /// A notice when an agent ends a turn that changed something.
+    #[serde(default = "is_on")]
+    pub notifies_agent_finished: bool,
+    /// A notice when an agent comments on a board.
+    #[serde(default = "is_on")]
+    pub notifies_comments: bool,
+    /// A short chime with every notice.
+    #[serde(default)]
+    pub plays_notification_sound: bool,
+    /// Notices also go to the computer's notifications.
+    #[serde(default = "is_on")]
+    pub shows_desktop_notifications: bool,
+    /// The interface language (English only for now).
+    #[serde(default)]
+    pub language: Language,
+    /// How dates read (`clock::date_label`).
+    #[serde(default)]
+    pub date_format: DateFormat,
+    /// The first day of the calendar's weeks.
+    #[serde(default)]
+    pub week_start: WeekStart,
 }
 
 impl Default for Prefs {
@@ -165,6 +205,19 @@ impl Default for Prefs {
             image_import: ImageImport::default(),
 
             // -- Agent and MCP, Notifications, Language and region --
+            is_agent_server_on: true,
+            agents_can_edit: true,
+            asks_before_agent_deletes: true,
+            shows_agent_cursor: true,
+            known_agents: Vec::new(),
+            notifies_task_reminders: true,
+            notifies_agent_finished: true,
+            notifies_comments: true,
+            plays_notification_sound: false,
+            shows_desktop_notifications: true,
+            language: Language::default(),
+            date_format: DateFormat::default(),
+            week_start: WeekStart::default(),
         }
     }
 }
@@ -316,6 +369,9 @@ pub(crate) fn check(set: &fc_core::remote::PrefsSet) -> Result<(), String> {
     }
 
     // -- Agent and MCP, Notifications, Language and region --
+    // Every field is a switch or a closed list (serde refuses unknown names), so nothing is out of range. Who may
+    // set the agent access fields is checked where agents' requests arrive (`remote.rs`), not here: the Settings
+    // rows set them through this same path.
 
     Ok(())
 }
@@ -359,6 +415,18 @@ pub(crate) fn patch(prefs: &mut Prefs, set: &fc_core::remote::PrefsSet) {
     fc_core::patch::set(&mut prefs.image_import, &set.image_import);
 
     // -- Agent and MCP, Notifications, Language and region --
+    fc_core::patch::set(&mut prefs.is_agent_server_on, &set.is_agent_server_on);
+    fc_core::patch::set(&mut prefs.agents_can_edit, &set.agents_can_edit);
+    fc_core::patch::set(&mut prefs.asks_before_agent_deletes, &set.asks_before_agent_deletes);
+    fc_core::patch::set(&mut prefs.shows_agent_cursor, &set.shows_agent_cursor);
+    fc_core::patch::set(&mut prefs.notifies_task_reminders, &set.notifies_task_reminders);
+    fc_core::patch::set(&mut prefs.notifies_agent_finished, &set.notifies_agent_finished);
+    fc_core::patch::set(&mut prefs.notifies_comments, &set.notifies_comments);
+    fc_core::patch::set(&mut prefs.plays_notification_sound, &set.plays_notification_sound);
+    fc_core::patch::set(&mut prefs.shows_desktop_notifications, &set.shows_desktop_notifications);
+    fc_core::patch::set(&mut prefs.language, &set.language);
+    fc_core::patch::set(&mut prefs.date_format, &set.date_format);
+    fc_core::patch::set(&mut prefs.week_start, &set.week_start);
 }
 
 /// The start zooms a board accepts (`board_update`'s range).

@@ -25,7 +25,7 @@ use fc_core::author::{Author, Stamp, unix_ms_now};
 use fc_core::command::{Command, Outcome};
 use fc_core::journal::TransactionKey;
 use fc_core::query::BoardView;
-use fc_core::remote::{self, AgentTurn, Request};
+use fc_core::remote::{self, AgentTurn, ClientHello, Request};
 use fc_core::{BoardId, Document, Workspace};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -46,6 +46,15 @@ pub const NOT_RUNNING: &str = "Frankencanvas isn't running; open the app to use 
 /// between tool calls; a new user request usually comes later than this.
 // ponytail: a guess; tune it once we see real agent sessions.
 pub const TURN_IDLE: Duration = Duration::from_secs(60);
+
+/// A hello that gets no answer this fast is dropped; the next one comes [`remote::HELLO_INTERVAL`] later.
+const HELLO_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// A number for this process that another fc-mcp of the same client won't share: the start time in ms and the
+/// process id.
+fn session_id() -> u64 {
+    unix_ms_now().wrapping_mul(1_000).wrapping_add(u64::from(std::process::id() % 1_000))
+}
 
 /// Client name used when `initialize` doesn't send one.
 pub const UNKNOWN_CLIENT: &str = "mcp-client";
@@ -117,7 +126,11 @@ pub struct Server {
     tools: Vec<tools::Tool>,
     /// The MCP client's name (`clientInfo.name`), shown as the author of every change.
     client: String,
+    /// This process, so the app tells two sessions of the same client apart (Settings › Agent and MCP).
+    session: u64,
     turns: TurnClock,
+    /// Stops the hello thread when the server goes (dropping it hangs up the channel). `None` until `initialize`.
+    hellos: Option<std::sync::mpsc::Sender<()>>,
 }
 
 /// Counts the agent's turns (see the module docs).
@@ -158,7 +171,40 @@ impl Server {
             force_offline,
             tools: tools::tools(),
             client: UNKNOWN_CLIENT.to_owned(),
+            session: session_id(),
             turns: TurnClock::new(),
+            hellos: None,
+        }
+    }
+
+    /// Who this server is, for the `from` of every live request.
+    fn hello(&self) -> ClientHello {
+        ClientHello { client: self.client.clone(), session: self.session, fc_mcp_version: VERSION.to_owned() }
+    }
+
+    /// Starts saying hello to a running app every [`remote::HELLO_INTERVAL`], first right away, on a thread of its
+    /// own, so the app lists this agent as connected while its session lasts. An app that isn't running (or an
+    /// older one) just doesn't answer. Once per server.
+    fn start_hellos(&mut self) {
+        if self.force_offline || self.hellos.is_some() {
+            return;
+        }
+        let (stop, stopped) = std::sync::mpsc::channel::<()>();
+        let root = self.root.clone();
+        let hello = self.hello();
+        let spawned = std::thread::Builder::new().name("fc-mcp-hello".into()).spawn(move || {
+            loop {
+                // The app may be closed, stopped or older; the next hello tries again.
+                let _ = remote::call_from(&root, &Request::Hello, Some(&hello), HELLO_TIMEOUT);
+                match stopped.recv_timeout(remote::HELLO_INTERVAL) {
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                    _ => return,
+                }
+            }
+        });
+        match spawned {
+            Ok(_) => self.hellos = Some(stop),
+            Err(error) => eprintln!("fc-mcp: the app won't list this agent as connected: {error}"),
         }
     }
 
@@ -235,6 +281,7 @@ impl Server {
         if !client.is_empty() {
             self.client = client.chars().take(MAX_CLIENT_NAME).collect();
         }
+        self.start_hellos();
         let asked = params.get("protocolVersion").and_then(Value::as_str).unwrap_or("");
         let version = PROTOCOL_VERSIONS.iter().find(|v| **v == asked).copied().unwrap_or(PROTOCOL_VERSIONS[0]);
         json!({
@@ -268,7 +315,10 @@ impl Server {
         if self.force_offline {
             return None;
         }
-        match remote::call(&self.root, req, LIVE_TIMEOUT) {
+        // A deletion may wait for the user to allow it ("Ask before an agent deletes").
+        let is_deletion = matches!(req, Request::Apply { command, .. } if remote::deletion(command).is_some());
+        let timeout = if is_deletion { remote::ASK_TIMEOUT + LIVE_TIMEOUT } else { LIVE_TIMEOUT };
+        match remote::call_from(&self.root, req, Some(&self.hello()), timeout) {
             Ok(r) if r.ok => Some(Ok(r.result)),
             Ok(r) => Some(Err(r.error.unwrap_or_else(|| "the app refused the request".into()))),
             Err(e) => {
@@ -450,5 +500,54 @@ pub fn tool_result(out: Result<impl serde::Serialize, String>) -> Value {
             json!({ "content": [{ "type": "text", "text": text }], "structuredContent": structured, "isError": false })
         }
         Err(msg) => json!({ "content": [{ "type": "text", "text": msg }], "structuredContent": { "error": msg }, "isError": true }),
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use fc_core::remote::{RequestFrom, Response, socket_path};
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::net::UnixListener;
+
+    /// Answers the next connection on `listener` with `ok` and hands back its line.
+    fn next_line(listener: &UnixListener) -> String {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut line = String::new();
+        BufReader::new(&stream).read_line(&mut line).unwrap();
+        writeln!(stream, "{}", serde_json::to_string(&Response::ok(json!({}))).unwrap()).unwrap();
+        line
+    }
+
+    #[test]
+    fn initialize_says_hello_to_the_app_and_every_live_request_says_who_sends_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let listener = UnixListener::bind(socket_path(dir.path())).unwrap();
+        let mut server = Server::new(dir.path().to_path_buf(), false);
+        let init = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": { "protocolVersion": "2025-06-18", "clientInfo": { "name": "Kiro" } } });
+        server.handle(init).unwrap();
+
+        let hello = next_line(&listener);
+        assert_eq!(serde_json::from_str::<Request>(&hello).unwrap(), Request::Hello);
+        let from = serde_json::from_str::<RequestFrom>(&hello).unwrap().from.expect("the hello says who");
+        assert_eq!((from.client.as_str(), from.fc_mcp_version.as_str()), ("Kiro", VERSION));
+
+        let call = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+            "params": { "name": "app_status", "arguments": {} } });
+        let app = std::thread::spawn(move || next_line(&listener));
+        server.handle(call).unwrap();
+        let status = app.join().unwrap();
+        assert_eq!(serde_json::from_str::<Request>(&status).unwrap(), Request::Status);
+        let from_status = serde_json::from_str::<RequestFrom>(&status).unwrap().from.unwrap();
+        assert_eq!(from_status, from, "the same session");
+    }
+
+    #[test]
+    fn an_offline_server_never_says_hello() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut server = Server::new(dir.path().to_path_buf(), true);
+        server.handle(json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} })).unwrap();
+        assert!(server.hellos.is_none());
     }
 }

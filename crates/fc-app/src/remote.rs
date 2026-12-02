@@ -8,13 +8,39 @@
 //! - One window per project: if another Frankencanvas already answers on the socket, this window
 //!   does not take it over and live mode stays off here.
 //! - When nothing connects, nothing changes: no requests, no extra repaints.
+//!
+//! What agents may do is the user's, in Settings › Agent and MCP ([`Access`], read from the preferences once per
+//! frame), and it is enforced here, where their requests arrive:
+//! - **Server for agents stopped:** the socket stays bound but the socket threads refuse every request but
+//!   `hello`. Removing the socket instead would send fc-mcp to its offline mode, editing `workspace.json` behind
+//!   the open app.
+//! - **Let agents edit off:** every request that changes the project is refused ([`changes_the_project`]).
+//! - **Ask before an agent deletes:** a deleting command waits for the user's answer (`ask.rs`).
+//! - The agent access preferences themselves can't be changed over the socket (`prefs_set` refuses them).
+//!
+//! The socket threads also list who talks (`clients.rs`, Settings' Connected list), and the UI thread remembers
+//! where each agent last worked, for its cursor (`cursor.rs`, drawn by `canvas/agent_cursor.rs`).
+
+mod ask;
+mod clients;
+mod cursor;
+
+pub use clients::{AgentClient, ClientKey, ClientState, KnownAgent, ago as ago_label, order as order_clients};
+pub use cursor::AgentCursor;
+#[cfg(test)]
+pub(crate) use {
+    ask::NOT_ALLOWED,
+    clients::{APP_VERSION, DISCONNECTED},
+};
 
 use crate::app::FrankApp;
 use eframe::egui;
 use fc_core::query;
 use fc_core::remote::{Request, Response, Status, ViewCommand, ViewSet};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// How long a connection waits for the UI thread to answer.
@@ -24,12 +50,91 @@ const REPLY_TIMEOUT: Duration = Duration::from_secs(10);
 /// Requests handled per frame; the rest wait for the next frame (which is requested right away).
 const MAX_PER_FRAME: usize = 64;
 
+/// The refusals agents read.
+#[cfg_attr(not(unix), expect(dead_code, reason = "only the Unix socket refuses requests"))]
+const SERVER_STOPPED: &str = "the user stopped the server for agents in Settings › Agent and MCP; nothing was \
+     applied. Ask them to start it there.";
+const READS_ONLY: &str = "agents can read this project but not change it: the user turned off \"Let agents edit\" \
+     in Settings › Agent and MCP. Nothing was applied; suggest the change to the user instead.";
+const ACCESS_IS_THE_USERS: &str = "only the user changes what agents may do, in Settings › Agent and MCP";
+
 /// One request waiting for the UI thread.
 struct Pending {
     req: Request,
     reply: Sender<Response>,
     /// After this the connection has already answered "timed out", so the request is dropped unapplied.
     deadline: Instant,
+    /// The agent that sent it, when it says (`from`) or its command names it.
+    from: Option<ClientKey>,
+}
+
+/// What agents may do in this window, from Settings › Agent and MCP.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Access {
+    pub is_server_on: bool,
+    pub can_edit: bool,
+    pub asks_before_deletes: bool,
+    pub shows_cursor: bool,
+}
+
+impl Default for Access {
+    fn default() -> Self {
+        Access { is_server_on: true, can_edit: true, asks_before_deletes: true, shows_cursor: true }
+    }
+}
+
+impl Access {
+    pub fn of(prefs: &crate::prefs::Prefs) -> Self {
+        Access {
+            is_server_on: prefs.is_agent_server_on,
+            can_edit: prefs.agents_can_edit,
+            asks_before_deletes: prefs.asks_before_agent_deletes,
+            shows_cursor: prefs.shows_agent_cursor,
+        }
+    }
+
+    /// The access this frame. Tests share the preferences and run in parallel, so outside the tests that pass
+    /// their own ([`poll_with`]) every request is let in as by default.
+    fn now() -> Self {
+        if cfg!(test) {
+            return Access::default();
+        }
+        Access::of(&crate::prefs::get())
+    }
+}
+
+/// What the socket threads and the UI thread share.
+struct Shared {
+    /// The server for agents is started (Settings): the socket threads refuse every request but `hello` when not.
+    is_accepting: AtomicBool,
+    clients: Mutex<clients::Registry>,
+    /// Bumped whenever `clients` changes, so the UI thread looks at it only then.
+    clients_revision: AtomicU64,
+}
+
+impl Shared {
+    fn new() -> Arc<Shared> {
+        Arc::new(Shared {
+            is_accepting: AtomicBool::new(true),
+            clients: Mutex::new(clients::Registry::default()),
+            clients_revision: AtomicU64::new(0),
+        })
+    }
+
+    /// Reads the registry. A registry poisoned by a panicking thread is used as it is: it holds only times and
+    /// names.
+    fn read_clients<T>(&self, read: impl FnOnce(&clients::Registry) -> T) -> T {
+        let registry = self.clients.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        read(&registry)
+    }
+
+    /// Changes the registry and bumps its revision.
+    fn change_clients<T>(&self, change: impl FnOnce(&mut clients::Registry) -> T) -> T {
+        let mut registry = self.clients.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let result = change(&mut registry);
+        self.clients_revision.fetch_add(1, Ordering::Relaxed);
+        result
+    }
 }
 
 pub struct RemoteServer {
@@ -37,6 +142,13 @@ pub struct RemoteServer {
     rx: Option<Receiver<Pending>>,
     /// Why live mode is off, for the status line.
     note: Option<String>,
+    shared: Arc<Shared>,
+    /// The access the last frame read, for the canvas (the agent's cursor) and Settings.
+    access: Access,
+    asks: ask::Asks,
+    cursors: cursor::Cursors,
+    /// The `clients_revision` the agents were last remembered at, and when.
+    remembered: (u64, u64),
     #[cfg(unix)]
     _bound: Option<unix::Bound>,
 }
@@ -45,23 +157,38 @@ impl RemoteServer {
     /// Starts listening on the project's socket. Never fails: on any problem live mode is just off
     /// (see [`RemoteServer::note`]).
     pub fn start(root: &Path, ctx: egui::Context) -> RemoteServer {
+        let shared = Shared::new();
+        let server = RemoteServer {
+            rx: None,
+            note: None,
+            shared: shared.clone(),
+            access: Access::default(),
+            asks: ask::Asks::default(),
+            cursors: cursor::Cursors::default(),
+            remembered: (0, 0),
+            #[cfg(unix)]
+            _bound: None,
+        };
         #[cfg(unix)]
         {
-            match unix::bind(root, ctx) {
-                Ok((rx, bound)) => RemoteServer { rx: Some(rx), note: None, _bound: Some(bound) },
-                Err(note) => RemoteServer { rx: None, note: Some(note), _bound: None },
+            let mut server = server;
+            match unix::bind(root, ctx, shared) {
+                Ok((rx, bound)) => {
+                    server.rx = Some(rx);
+                    server._bound = Some(bound);
+                }
+                Err(note) => server.note = Some(note),
             }
+            server
         }
         #[cfg(not(unix))]
         {
-            let _ = (root, ctx);
-            RemoteServer { rx: None, note: None }
+            let _ = (root, ctx, shared);
+            server
         }
     }
 
     /// Whether this window answers MCP live requests.
-    #[cfg(test)]
-    #[cfg_attr(not(unix), expect(dead_code, reason = "the tests that read it need the Unix socket"))]
     pub fn is_live(&self) -> bool {
         self.rx.is_some()
     }
@@ -70,11 +197,46 @@ impl RemoteServer {
     pub fn note(&self) -> Option<&str> {
         self.note.as_deref()
     }
+
+    /// What agents may do, as the last frame read it.
+    pub fn access(&self) -> Access {
+        self.access
+    }
+
+    /// The agents' cursors (Settings › Agent and MCP › Show the agent's cursor).
+    pub fn cursors(&self) -> &[AgentCursor] {
+        self.cursors.all()
+    }
+
+    /// The Connected list at `now_ms`.
+    pub fn clients(&self, now_ms: u64) -> Vec<AgentClient> {
+        self.shared.read_clients(|registry| registry.rows(now_ms))
+    }
+
+    /// "Disconnect": refuses this agent session from now on.
+    pub fn disconnect(&self, key: &ClientKey) {
+        self.shared.change_clients(|registry| registry.disconnect(key));
+    }
+
+    /// "Forget" (an idle agent) and "Retry" (an agent in error): takes it off the list until it calls again.
+    pub fn forget(&self, key: &ClientKey) {
+        self.shared.change_clients(|registry| registry.forget(key));
+    }
+
+    /// Whether an agent called `name` talked to this window this run.
+    pub fn has_client(&self, name: &str) -> bool {
+        self.shared.read_clients(|registry| registry.has(name))
+    }
 }
 
 /// Called once per frame, before the canvas is drawn. Starts the server on the first frame
-/// (`FrankApp::new` has no `egui::Context`), then applies pending agent requests.
+/// (`FrankApp::new` has no `egui::Context`), then applies pending agent requests with the access the user set.
 pub fn poll(app: &mut FrankApp, ctx: &egui::Context) {
+    poll_with(app, ctx, Access::now());
+}
+
+/// [`poll`] with the access `access` (tests pass theirs).
+pub fn poll_with(app: &mut FrankApp, ctx: &egui::Context, access: Access) {
     if app.remote.is_none() {
         let server = RemoteServer::start(&app.root, ctx.clone());
         if let Some(note) = server.note() {
@@ -82,7 +244,11 @@ pub fn poll(app: &mut FrankApp, ctx: &egui::Context) {
         }
         app.remote = Some(server);
     }
-    let batch: Vec<Pending> = match app.remote.as_ref().and_then(|r| r.rx.as_ref()) {
+    let Some(server) = app.remote.as_mut() else { return };
+    server.access = access;
+    server.shared.is_accepting.store(access.is_server_on, Ordering::Relaxed);
+    remember_agents(server);
+    let batch: Vec<Pending> = match server.rx.as_ref() {
         Some(rx) => rx.try_iter().take(MAX_PER_FRAME).collect(),
         None => return,
     };
@@ -98,21 +264,121 @@ pub fn poll(app: &mut FrankApp, ctx: &egui::Context) {
             crate::board_export::start(app, export, Some(p.reply));
             continue;
         }
-        let resp = handle(app, ctx, p.req);
+        if let Some(refusal) = refusal(&p.req, access) {
+            // A connection that hung up only means nobody reads the answer.
+            let _ = p.reply.send(Response::err(refusal));
+            continue;
+        }
+        if let Some((agent, deletion)) = question_for(&p, access) {
+            if let Some(server) = app.remote.as_mut() {
+                server.asks.push(ask::Waiting { pending: p, agent, deletion });
+            }
+            continue;
+        }
+        let resp = handle(app, ctx, p.req, p.from.as_ref());
         let _ = p.reply.send(resp);
+    }
+    ask::show(app, ctx);
+}
+
+/// Why `req` is refused with `access`, if it is.
+fn refusal(req: &Request, access: Access) -> Option<&'static str> {
+    if let Request::View { view: ViewCommand::PrefsSet(set) } = req
+        && !set.agent_access_fields().is_empty()
+    {
+        return Some(ACCESS_IS_THE_USERS);
+    }
+    if !access.can_edit && changes_the_project(req) {
+        return Some(READS_ONLY);
+    }
+    None
+}
+
+/// Whether `req` changes the project or the user's own data (their preferences, their recent projects), which
+/// agents may not do while "Let agents edit" is off. Reads, the view (open a board, select, zoom, present) and
+/// exports to a file stay allowed.
+fn changes_the_project(req: &Request) -> bool {
+    match req {
+        Request::Apply { .. }
+        | Request::Undo
+        | Request::Redo
+        | Request::UndoOwn { .. }
+        | Request::RedoOwn { .. }
+        | Request::UndoTransaction { .. }
+        | Request::VersionSave { .. }
+        | Request::VersionRestore { .. } => true,
+        Request::View { view } => match view {
+            ViewCommand::RecentRemove(_) | ViewCommand::PrefsSet(_) => true,
+            ViewCommand::BoardOpen(_)
+            | ViewCommand::SelectionSet(_)
+            | ViewCommand::ViewSet(_)
+            | ViewCommand::PageOpen(_)
+            | ViewCommand::SearchOpen(_)
+            | ViewCommand::Present(_)
+            | ViewCommand::BoardExport(_) => false,
+        },
+        Request::Checkpoint
+        | Request::History
+        | Request::VersionCompare { .. }
+        | Request::Tree
+        | Request::Read { .. }
+        | Request::Search { .. }
+        | Request::SearchItems { .. }
+        | Request::ProjectList { .. }
+        | Request::TrashList { .. }
+        | Request::TaskList { .. }
+        | Request::Templates { .. }
+        | Request::Status
+        | Request::Organisation { .. }
+        | Request::Hello => false,
     }
 }
 
-fn handle(app: &mut FrankApp, ctx: &egui::Context, req: Request) -> Response {
+/// The agent and its deletion, when `p` is an agent's deletion and the user asks first.
+fn question_for(p: &Pending, access: Access) -> Option<(String, fc_core::remote::Deletion)> {
+    if !access.asks_before_deletes {
+        return None;
+    }
+    let Request::Apply { command, agent: Some(turn) } = &p.req else { return None };
+    let deletion = fc_core::remote::deletion(command)?;
+    Some((turn.client.clone(), deletion))
+}
+
+/// Remembers the agents heard from in `prefs.json` (for "Last seen" after a restart), at most every
+/// [`clients::REMEMBER_EVERY_MS`] and only when the list changed.
+fn remember_agents(server: &mut RemoteServer) {
+    let revision = server.shared.clients_revision.load(Ordering::Relaxed);
+    let (remembered_revision, remembered_ms) = server.remembered;
+    let now_ms = fc_core::author::unix_ms_now();
+    if revision == remembered_revision || now_ms.saturating_sub(remembered_ms) < clients::REMEMBER_EVERY_MS {
+        return;
+    }
+    server.remembered = (revision, now_ms);
+    let seen = server.shared.read_clients(|registry| registry.seen_since(remembered_ms));
+    if seen.is_empty() || cfg!(test) {
+        return;
+    }
+    crate::prefs::update(|prefs| prefs.known_agents = clients::remember(&prefs.known_agents, &seen));
+}
+
+/// Agents seen on earlier runs that haven't talked to this window yet, newest first.
+pub fn remembered_agents(app: &FrankApp, prefs: &crate::prefs::Prefs) -> Vec<KnownAgent> {
+    let Some(server) = app.remote.as_ref() else { return prefs.known_agents.clone() };
+    prefs.known_agents.iter().filter(|agent| !server.has_client(&agent.name)).cloned().collect()
+}
+
+/// "Forget" of an agent seen on an earlier run: takes it off the remembered list.
+pub fn forget_remembered(name: &str) {
+    crate::prefs::update(|prefs| prefs.known_agents.retain(|agent| agent.name != name));
+}
+
+fn handle(app: &mut FrankApp, ctx: &egui::Context, req: Request, from: Option<&ClientKey>) -> Response {
     match req {
         Request::Apply { command, agent } => {
             // An agent's command joins its turn's transaction; the journal closes the user's open
             // gesture first, so the user's own edits stay their own undo step.
             let result = match agent {
-                Some(turn) => {
-                    let author = fc_core::Author::Agent { client: turn.client };
-                    app.dispatch_as(command, author, fc_core::TransactionKey::AgentTurn { turn: turn.turn })
-                }
+                Some(turn) => apply_as_agent(app, ctx, command, turn, from),
                 None => {
                     app.commit_history();
                     let result = app.dispatch(command);
@@ -127,6 +393,11 @@ fn handle(app: &mut FrankApp, ctx: &egui::Context, req: Request) -> Response {
         }
         Request::Checkpoint => {
             app.end_agent_turn();
+            let server = app.remote.as_ref();
+            let finished = server.and_then(|server| server.shared.change_clients(|registry| registry.end_turn(from)));
+            if let Some(finished) = finished {
+                crate::reminders::agent_finished(app, &finished.agent, finished.changes, finished.board);
+            }
             Response::ok(())
         }
         Request::Undo => {
@@ -256,7 +527,43 @@ fn handle(app: &mut FrankApp, ctx: &egui::Context, req: Request) -> Response {
             Ok(value) => Response::ok(value),
             Err(message) => Response::err(message),
         },
+        // The socket threads answer hellos themselves; one that reaches the UI thread (tests) gets the same.
+        Request::Hello => {
+            let is_accepting = app.remote.as_ref().is_none_or(|server| server.access.is_server_on);
+            Response::ok(hello_reply(is_accepting))
+        }
     }
+}
+
+/// The answer to a hello.
+fn hello_reply(is_accepting: bool) -> fc_core::remote::HelloReply {
+    fc_core::remote::HelloReply { app_version: clients::APP_VERSION.to_owned(), is_accepting }
+}
+
+/// Applies an agent's command in its turn, notes the change for the Connected list and the agent finished notice,
+/// and points its cursor at what it touched on the open board.
+fn apply_as_agent(
+    app: &mut FrankApp,
+    ctx: &egui::Context,
+    command: fc_core::Command,
+    turn: fc_core::remote::AgentTurn,
+    from: Option<&ClientKey>,
+) -> Result<fc_core::Outcome, fc_core::CommandError> {
+    let board = command.board();
+    let since_ms = fc_core::author::unix_ms_now();
+    let author = fc_core::Author::Agent { client: turn.client.clone() };
+    let outcome = app.dispatch_as(command, author, fc_core::TransactionKey::AgentTurn { turn: turn.turn })?;
+    let key = from.cloned().unwrap_or(ClientKey { name: turn.client.clone(), session: None });
+    let target = if board == Some(app.current) { cursor::target(app, &turn.client, &outcome, since_ms) } else { None };
+    if let Some(server) = app.remote.as_mut() {
+        server.shared.change_clients(|registry| registry.note_change(&key, board, since_ms));
+        if let (Some(to), Some(board)) = (target, board) {
+            let now_secs = ctx.input(|input| input.time);
+            server.cursors.point_at(&turn.client, board, to, now_secs);
+            ctx.request_repaint();
+        }
+    }
+    Ok(outcome)
 }
 
 fn missing(board: fc_core::BoardId) -> Response {
@@ -314,9 +621,9 @@ fn status(app: &FrankApp) -> Status {
 
 #[cfg(unix)]
 mod unix {
-    use super::{Pending, REPLY_TIMEOUT};
+    use super::{ClientKey, Pending, REPLY_TIMEOUT, SERVER_STOPPED, Shared, clients, hello_reply};
     use eframe::egui;
-    use fc_core::remote::{Request, Response, socket_path};
+    use fc_core::remote::{ASK_TIMEOUT, Request, RequestFrom, Response, socket_path};
     use std::io::{BufRead, BufReader, Read, Write};
     use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
     use std::os::unix::net::{UnixListener, UnixStream};
@@ -353,7 +660,11 @@ mod unix {
         }
     }
 
-    pub(super) fn bind(root: &Path, ctx: egui::Context) -> Result<(Receiver<Pending>, Bound), String> {
+    pub(super) fn bind(
+        root: &Path,
+        ctx: egui::Context,
+        shared: Arc<Shared>,
+    ) -> Result<(Receiver<Pending>, Bound), String> {
         let off = |e: &dyn std::fmt::Display| format!("MCP live mode is off: {e}");
         let path = socket_path(root);
         std::fs::create_dir_all(root).map_err(|e| off(&e))?;
@@ -382,23 +693,29 @@ mod unix {
         let stop = bound.stop.clone();
         std::thread::Builder::new()
             .name("fc-remote-accept".into())
-            .spawn(move || accept_loop(listener, tx, ctx, stop))
+            .spawn(move || accept_loop(listener, tx, ctx, stop, shared))
             .map_err(|e| off(&e))?;
         Ok((rx, bound))
     }
 
-    fn accept_loop(listener: UnixListener, tx: Sender<Pending>, ctx: egui::Context, stop: Arc<AtomicBool>) {
+    fn accept_loop(
+        listener: UnixListener,
+        tx: Sender<Pending>,
+        ctx: egui::Context,
+        stop: Arc<AtomicBool>,
+        shared: Arc<Shared>,
+    ) {
         for conn in listener.incoming() {
             if stop.load(Ordering::SeqCst) {
                 return;
             }
             match conn {
                 Ok(stream) => {
-                    let (tx, ctx) = (tx.clone(), ctx.clone());
+                    let (tx, ctx, shared) = (tx.clone(), ctx.clone(), shared.clone());
                     // A connection that can't get a thread is dropped; the agent sees it close and retries.
                     let _ = std::thread::Builder::new()
                         .name("fc-remote-conn".into())
-                        .spawn(move || serve(stream, tx, ctx));
+                        .spawn(move || serve(stream, tx, ctx, &shared));
                 }
                 // E.g. out of file descriptors: back off instead of spinning.
                 Err(_) => std::thread::sleep(Duration::from_millis(50)),
@@ -407,7 +724,7 @@ mod unix {
     }
 
     /// One connection: newline-delimited requests, answered in order.
-    fn serve(stream: UnixStream, tx: Sender<Pending>, ctx: egui::Context) {
+    fn serve(stream: UnixStream, tx: Sender<Pending>, ctx: egui::Context, shared: &Shared) {
         let Ok(mut out) = stream.try_clone() else { return };
         let mut reader = BufReader::new(stream);
         let mut buf = Vec::new();
@@ -425,7 +742,7 @@ mod unix {
                 Response::err("request too long")
             } else {
                 match serde_json::from_slice::<Request>(&buf) {
-                    Ok(req) => ask_ui(req, &tx, &ctx),
+                    Ok(req) => answer(req, &buf, &tx, &ctx, shared),
                     Err(e) => Response::err(format!("invalid request: {e}")),
                 }
             };
@@ -438,18 +755,51 @@ mod unix {
         }
     }
 
-    fn ask_ui(req: Request, tx: &Sender<Pending>, ctx: &egui::Context) -> Response {
+    /// Answers one parsed request line: notes who sent it, answers hellos and refusals here, and hands the rest to
+    /// the UI thread.
+    fn answer(req: Request, line: &[u8], tx: &Sender<Pending>, ctx: &egui::Context, shared: &Shared) -> Response {
+        // The `from` beside the request; a line without one (or with a broken one) is anonymous.
+        let from = serde_json::from_slice::<RequestFrom>(line).ok().and_then(|line| line.from);
+        let from = from.map(fc_core::remote::ClientHello::capped);
+        let now_ms = fc_core::author::unix_ms_now();
+        let key = match shared.change_clients(|registry| registry.saw(from.as_ref(), &req, now_ms)) {
+            Ok(key) => key,
+            Err(clients::Disconnected) => return Response::err(clients::DISCONNECTED),
+        };
+        let is_accepting = shared.is_accepting.load(Ordering::Relaxed);
+        if req == Request::Hello {
+            return Response::ok(hello_reply(is_accepting));
+        }
+        if !is_accepting {
+            return Response::err(SERVER_STOPPED);
+        }
+        // A deletion may wait for the user ("Ask before an agent deletes"), but only from an fc-mcp that sends
+        // `from`, which waits as long.
+        let is_deletion =
+            matches!(&req, Request::Apply { command, .. } if fc_core::remote::deletion(command).is_some());
+        let timeout = if is_deletion && from.is_some() { ASK_TIMEOUT } else { REPLY_TIMEOUT };
+        ask_ui(req, key, tx, ctx, timeout)
+    }
+
+    fn ask_ui(
+        req: Request,
+        from: Option<ClientKey>,
+        tx: &Sender<Pending>,
+        ctx: &egui::Context,
+        timeout: Duration,
+    ) -> Response {
         let (reply, answer) = mpsc::channel();
-        let deadline = Instant::now() + REPLY_TIMEOUT;
-        if tx.send(Pending { req, reply, deadline }).is_err() {
+        let deadline = Instant::now() + timeout;
+        if tx.send(Pending { req, reply, deadline, from }).is_err() {
             return Response::err("the app is closing");
         }
         ctx.request_repaint();
-        match answer.recv_timeout(REPLY_TIMEOUT + GRACE) {
+        match answer.recv_timeout(timeout + GRACE) {
             Ok(r) => r,
-            Err(RecvTimeoutError::Timeout) => Response::err(
-                "the app did not answer within 10 s (is its window minimized?); nothing was applied",
-            ),
+            Err(RecvTimeoutError::Timeout) => Response::err(format!(
+                "the app did not answer within {} s (is its window minimized?); nothing was applied",
+                timeout.as_secs()
+            )),
             Err(RecvTimeoutError::Disconnected) => Response::err("the app is closing"),
         }
     }
@@ -690,6 +1040,104 @@ mod tests {
         let lines = client.join().unwrap();
         assert!(!lines[0].ok && lines[0].error.as_deref().unwrap().starts_with("invalid request"));
         assert!(lines[1].ok, "same connection still answers");
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Sends `req` from a client thread as `from`, polling the app with `access` until it answers.
+    fn ask_with(app: &mut FrankApp, ctx: &egui::Context, access: Access, req: Request) -> Response {
+        let root = app.root.clone();
+        let version = clients::APP_VERSION.into();
+        let from = fc_core::remote::ClientHello { client: "kiro".into(), session: 9, fc_mcp_version: version };
+        let timeout = Duration::from_secs(5);
+        let client = std::thread::spawn(move || fc_core::remote::call_from(&root, &req, Some(&from), timeout));
+        let start = Instant::now();
+        while !client.is_finished() {
+            assert!(start.elapsed() < Duration::from_secs(5), "no answer");
+            poll_with(app, ctx, access);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        client.join().unwrap().expect("socket call")
+    }
+
+    fn agent_note(board: fc_core::BoardId) -> Request {
+        let command = Command::ItemCreate(fc_core::command::ItemCreate {
+            board,
+            kind: fc_core::ItemKind::Note { text: "agent".into() },
+            pos: None,
+            size: None,
+            name: None,
+            wall: None,
+            index: None,
+        });
+        Request::Apply { command, agent: Some(fc_core::remote::AgentTurn { client: "kiro".into(), turn: 1 }) }
+    }
+
+    #[test]
+    fn with_let_agents_edit_off_an_agents_change_is_refused_and_its_reads_still_work() {
+        let dir = temp_project("reads-only");
+        let ctx = egui::Context::default();
+        let mut app = FrankApp::new(Some(dir.clone()));
+        app.remote = Some(RemoteServer::start(&dir, ctx.clone()));
+        let reads_only = Access { can_edit: false, ..Access::default() };
+        let items_before = app.doc.items.len();
+        let board = app.current;
+
+        let refused = ask_with(&mut app, &ctx, reads_only, agent_note(board));
+        assert_eq!(refused.error.as_deref(), Some(READS_ONLY));
+        assert_eq!(app.doc.items.len(), items_before, "nothing was created");
+        for change in [Request::UndoOwn { client: "kiro".into() }, Request::Undo, Request::Redo] {
+            assert_eq!(ask_with(&mut app, &ctx, reads_only, change).error.as_deref(), Some(READS_ONLY));
+        }
+        let set = fc_core::remote::PrefsSet { shows_undo_redo: Some(false), ..Default::default() };
+        let prefs = Request::View { view: ViewCommand::PrefsSet(set) };
+        assert_eq!(ask_with(&mut app, &ctx, reads_only, prefs).error.as_deref(), Some(READS_ONLY));
+
+        assert!(ask_with(&mut app, &ctx, reads_only, Request::Tree).ok, "reads still work");
+        assert!(ask_with(&mut app, &ctx, reads_only, Request::Status).ok);
+        let edits = ask_with(&mut app, &ctx, Access::default(), agent_note(board));
+        assert!(edits.ok, "back on, the same change goes through: {:?}", edits.error);
+        assert_eq!(app.doc.items.len(), items_before + 1);
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_agent_can_never_change_what_agents_may_do() {
+        let dir = temp_project("access-is-the-users");
+        let ctx = egui::Context::default();
+        let mut app = FrankApp::new(Some(dir.clone()));
+        app.remote = Some(RemoteServer::start(&dir, ctx.clone()));
+        for set in [
+            fc_core::remote::PrefsSet { agents_can_edit: Some(true), ..Default::default() },
+            fc_core::remote::PrefsSet { is_agent_server_on: Some(false), ..Default::default() },
+            fc_core::remote::PrefsSet { asks_before_agent_deletes: Some(false), ..Default::default() },
+        ] {
+            let request = Request::View { view: ViewCommand::PrefsSet(set) };
+            let refused = ask_with(&mut app, &ctx, Access::default(), request);
+            assert_eq!(refused.error.as_deref(), Some(ACCESS_IS_THE_USERS));
+        }
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_stopped_server_refuses_every_request_but_hello_without_waiting_for_a_frame() {
+        let dir = temp_project("stopped");
+        let ctx = egui::Context::default();
+        let mut app = FrankApp::new(Some(dir.clone()));
+        app.remote = Some(RemoteServer::start(&dir, ctx.clone()));
+        let stopped = Access { is_server_on: false, ..Access::default() };
+        poll_with(&mut app, &ctx, stopped);
+        // No more frames: the socket thread answers on its own.
+        let root = app.root.clone();
+        let status = fc_core::remote::call(&root, &Request::Status, Duration::from_secs(5)).unwrap();
+        assert_eq!(status.error.as_deref(), Some(SERVER_STOPPED));
+        let hello = fc_core::remote::call(&root, &Request::Hello, Duration::from_secs(5)).unwrap();
+        let reply: fc_core::remote::HelloReply = serde_json::from_value(hello.result).unwrap();
+        assert!(!reply.is_accepting);
+        assert_eq!(reply.app_version, clients::APP_VERSION);
+        assert!(ask_with(&mut app, &ctx, Access::default(), Request::Status).ok, "started again");
         drop(app);
         let _ = std::fs::remove_dir_all(&dir);
     }
