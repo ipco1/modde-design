@@ -44,7 +44,10 @@ impl Cursors {
             }
             None => {
                 if self.cursors.len() >= MAX_CURSORS {
-                    let quietest = self.cursors.iter().enumerate().min_by(|a, b| a.1.moved_at_secs.total_cmp(&b.1.moved_at_secs));
+                    let by_quiet = |a: &(usize, &AgentCursor), b: &(usize, &AgentCursor)| {
+                        a.1.moved_at_secs.total_cmp(&b.1.moved_at_secs)
+                    };
+                    let quietest = self.cursors.iter().enumerate().min_by(by_quiet);
                     if let Some((index, _)) = quietest {
                         self.cursors.remove(index);
                     }

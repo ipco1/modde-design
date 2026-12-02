@@ -365,7 +365,8 @@ mod tests {
         // 2026-11-25 is a Wednesday; 2026-11-22 a Sunday.
         let sunday = week_range_from("2026-11-25", WeekStart::Sunday);
         assert_eq!(sunday, Some(("2026-11-22".into(), "2026-11-28".into())));
-        assert_eq!(week_range_from("2026-11-22", WeekStart::Sunday).unwrap().0, "2026-11-22", "a Sunday starts its own week");
+        let from_sunday = week_range_from("2026-11-22", WeekStart::Sunday).unwrap();
+        assert_eq!(from_sunday.0, "2026-11-22", "a Sunday starts its own week");
         let saturday = week_range_from("2026-11-25", WeekStart::Saturday);
         assert_eq!(saturday, Some(("2026-11-21".into(), "2026-11-27".into())));
         // 2026-11-01 is a Sunday, so a Sunday-first November grid starts on the 1st.

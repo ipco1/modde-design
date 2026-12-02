@@ -78,7 +78,10 @@ pub(super) fn show(app: &mut FrankApp, ctx: &egui::Context) {
 /// The question's title and body, in the user's words: what goes and where.
 // ponytail: the pen has no screen for this question; it uses `Settings/Confirm` (danger) with these strings.
 fn question(app: &FrankApp, agent: &str, deletion: Deletion) -> (String, String) {
-    let board_name = |board| app.ws.board(board).map_or_else(|| "a board".to_owned(), |board| format!("“{}”", board.name));
+    let board_name = |board| {
+        let named = app.ws.board(board).map(|board| format!("“{}”", board.name));
+        named.unwrap_or_else(|| "a board".to_owned())
+    };
     match deletion {
         Deletion::Items { board, count } => {
             let things = if count == 1 { "an item".to_owned() } else { format!("{count} items") };

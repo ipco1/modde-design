@@ -232,7 +232,8 @@ fn client_row(
     let name_pos = pos2(text_left, text_top + NAME_LINE_HEIGHT / 2.0);
     painter.text(name_pos, Align2::LEFT_CENTER, name, theme::medium(theme::UI_SM), theme::text_primary());
     // ponytail: the pen writes the error in `status/danger` (3.6:1 on white); the readable red keeps 4.5:1.
-    let detail_color = if state == ClientState::Error { theme::palette().text_color_red } else { theme::text_secondary() };
+    let detail_color =
+        if state == ClientState::Error { theme::palette().text_color_red } else { theme::text_secondary() };
     let detail_pos = pos2(text_left, text_top + NAME_LINE_HEIGHT + TEXT_GAP + DETAIL_LINE_HEIGHT / 2.0);
     painter.text(detail_pos, Align2::LEFT_CENTER, detail, theme::regular(theme::UI_XS), detail_color);
     let controls = Rect::from_min_max(pos2(rect.right() - CLIENT_CONTROLS_WIDTH, rect.top()), rect.max);
@@ -244,7 +245,8 @@ fn client_row(
         ClientState::Idle => (PillStatus::Off, "Idle", ClientAction::Forget, "Forget"),
         ClientState::Error => (PillStatus::Error, "Error", ClientAction::Retry, "Retry"),
     };
-    let clicked = widgets::button(&mut controls_ui, ButtonKind::Secondary, ButtonSize::Small, None, button_label).clicked();
+    let button = widgets::button(&mut controls_ui, ButtonKind::Secondary, ButtonSize::Small, None, button_label);
+    let clicked = button.clicked();
     rows::status_pill(&mut controls_ui, pill_status, pill_label);
     clicked.then_some(action)
 }
@@ -259,10 +261,12 @@ fn empty_block(ui: &mut Ui, text: &str) {
     let painter = ui.painter();
     let center_x = rect.center().x;
     let icon_top = rect.top() + EMPTY_PADDING_Y;
-    let icon_rect = Rect::from_min_size(pos2(center_x - EMPTY_ICON_SIZE / 2.0, icon_top), egui::Vec2::splat(EMPTY_ICON_SIZE));
+    let icon_min = pos2(center_x - EMPTY_ICON_SIZE / 2.0, icon_top);
+    let icon_rect = Rect::from_min_size(icon_min, egui::Vec2::splat(EMPTY_ICON_SIZE));
     icons::paint(painter, icon_rect, Icon::Robot, theme::icon_secondary());
     let title_y = icon_rect.bottom() + EMPTY_GAP + NAME_LINE_HEIGHT / 2.0;
-    painter.text(pos2(center_x, title_y), Align2::CENTER_CENTER, "No agent connected", title_font, theme::text_primary());
+    let title_pos = pos2(center_x, title_y);
+    painter.text(title_pos, Align2::CENTER_CENTER, "No agent connected", title_font, theme::text_primary());
     let text_y = title_y + NAME_LINE_HEIGHT / 2.0 + EMPTY_GAP + NAME_LINE_HEIGHT / 2.0;
     painter.text(pos2(center_x, text_y), Align2::CENTER_CENTER, text, text_font, theme::text_secondary());
 }
@@ -319,7 +323,10 @@ pub(crate) fn mcp_config_line(root: &std::path::Path) -> String {
     let project = std::path::absolute(root).unwrap_or_else(|_| root.to_path_buf());
     // Written by hand so "command" comes before "args", as in every host's docs; the path is escaped by serde.
     let project_json = serde_json::to_string(&project.display().to_string()).expect("a string always serializes");
-    format!("{{ \"mcpServers\": {{ \"frankencanvas\": {{ \"command\": \"fc-mcp\", \"args\": [\"--project\", {project_json}] }} }} }}")
+    format!(
+        "{{ \"mcpServers\": {{ \"frankencanvas\": {{ \"command\": \"fc-mcp\", \
+         \"args\": [\"--project\", {project_json}] }} }} }}"
+    )
 }
 
 #[cfg(test)]
