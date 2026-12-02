@@ -74,16 +74,22 @@ def has_hand_values(arguments):
     return any(walk(argument) for argument in arguments)
 
 
-def pixels_off(first, second):
-    """How many pixels differ between two PNGs (any channel); -1 when their sizes differ."""
-    width, height, channels, data = pixels(first)
-    other_width, other_height, other_channels, other = pixels(second)
-    if (width, height) != (other_width, other_height):
+def pixels_off(posed, design):
+    """How many pixels of `posed` (a composition frame, cut at the frame's box) differ from the same box of `design`
+    (`design_render`, which also shows the outer half of a stroke around the box); -1 when the boxes can't match."""
+    width, height, channels, data = pixels(posed)
+    design_width, design_height, design_channels, other = pixels(design)
+    margin_x, odd_x = divmod(design_width - width, 2)
+    margin_y, odd_y = divmod(design_height - height, 2)
+    if margin_x < 0 or margin_y < 0 or odd_x or odd_y:
         return -1
     count = 0
-    for index in range(width * height):
-        if data[index * channels:index * channels + 4] != other[index * other_channels:index * other_channels + 4]:
-            count += 1
+    for y in range(height):
+        for x in range(width):
+            start = (y * width + x) * channels
+            other_start = ((y + margin_y) * design_width + x + margin_x) * design_channels
+            if data[start:start + 4] != other[other_start:other_start + 4]:
+                count += 1
     return count
 
 
