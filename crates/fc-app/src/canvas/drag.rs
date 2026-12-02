@@ -618,7 +618,7 @@ pub fn end(app: &mut FrankApp, point: V2) {
                 let cmd = command::ItemTransform { board, item: id, size, time, ..Default::default() };
                 emit(app, Command::ItemTransform(cmd));
             }
-            app.tool = Tool::Select;
+            super::create::finish_tool_use(app);
         }
         Drag::Connect { from } => end_connect(app, from, point),
         Drag::Line { start, end } => crate::design::create_line(app, start, end),
