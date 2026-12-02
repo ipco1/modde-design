@@ -189,16 +189,22 @@ pub enum ConfirmAnswer {
 /// `Settings/Confirm`: a 400 px dialog over the Settings window with Cancel and the action. Call it every frame
 /// while the question is open; it answers once, on the frame the user picks.
 pub fn confirm(ctx: &egui::Context, id_salt: &str, question: &Confirm<'_>) -> Option<ConfirmAnswer> {
+    /// Pen `Settings/Confirm`: 400 wide, padding 20 (16 at the bottom), 8 between its parts, 12 more above the
+    /// buttons; a 13 px SemiBold title over a 12 px body.
     const WIDTH: f32 = 400.0;
+    const PADDING: egui::Margin = egui::Margin { left: 20, right: 20, top: 20, bottom: 16 };
+    const GAP: f32 = 8.0;
+    const ACTIONS_PADDING_TOP: f32 = 12.0;
     let mut answer = None;
     let modal = egui::Modal::new(Id::unique(("fc-settings-confirm", id_salt)))
-        .frame(crate::widgets::modal_frame())
+        .frame(crate::widgets::modal_frame().inner_margin(PADDING))
         .backdrop_color(theme::overlay_scrim())
         .show(ctx, |ui| {
-            ui.set_width(WIDTH - 48.0);
-            ui.label(RichText::new(question.title).font(theme::semibold(13.0)).color(theme::text_primary()));
-            ui.label(RichText::new(question.body).font(theme::regular(13.0)).color(theme::text_secondary()));
-            ui.add_space(12.0);
+            ui.set_width(WIDTH - f32::from(PADDING.left) - f32::from(PADDING.right));
+            ui.spacing_mut().item_spacing.y = GAP;
+            ui.label(RichText::new(question.title).font(theme::semibold(theme::UI_MD)).color(theme::text_primary()));
+            ui.label(RichText::new(question.body).font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
+            ui.add_space(ACTIONS_PADDING_TOP);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let kind = if question.is_danger { ButtonKind::Danger } else { ButtonKind::Primary };
                 if crate::widgets::button(ui, kind, ButtonSize::Medium, None, question.confirm_label).clicked() {

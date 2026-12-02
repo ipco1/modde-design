@@ -62,6 +62,8 @@ impl Drop for PrefsTurn {
 pub struct Painted {
     pub text: String,
     pub rect: Rect,
+    /// The size of its first section's font (points).
+    pub font_size: f32,
 }
 
 pub struct SectionHarness {
@@ -328,7 +330,8 @@ fn collect_texts(shape: &egui::Shape, texts: &mut Vec<Painted>) {
     match shape {
         egui::Shape::Text(text) => {
             let rect = Rect::from_min_size(text.pos, text.galley.size());
-            texts.push(Painted { text: text.galley.text().to_owned(), rect });
+            let font_size = text.galley.job.sections.first().map_or(0.0, |section| section.format.font_id.size);
+            texts.push(Painted { text: text.galley.text().to_owned(), rect, font_size });
         }
         egui::Shape::Vec(shapes) => {
             for shape in shapes {
