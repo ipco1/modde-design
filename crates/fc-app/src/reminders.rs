@@ -11,6 +11,11 @@
 //!
 //! A reminder is for the people assigned to the task. A task nobody is assigned to reminds the local user, who is
 //! the only one using this copy of the project.
+//!
+//! The same corner shows the other notices of Settings › Notifications: an agent finished its turn (`remote.rs`
+//! calls [`agent_finished`]), and an agent commented on a board (read from the operation log like assignments).
+//! Each kind has its switch there ([`NoticeSwitches`]), notices can also go to the desktop, and a chime can play
+//! with them; both run on the notifier's worker thread.
 // ponytail: notifications by email or push, and for other people, are DR10.7. Reminders missed while the app was
 // closed show when it starts (up to `CATCH_UP` back), once per run, since nothing stores which were shown.
 
@@ -66,6 +71,39 @@ pub struct RemindersState {
     desktop: desktop::Notifier,
 }
 
+/// Which notices show, from Settings › Notifications. Read once per frame; tests pass their own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NoticeSwitches {
+    pub task_reminders: bool,
+    pub agent_finished: bool,
+    pub comments: bool,
+    pub plays_sound: bool,
+    pub desktop: bool,
+}
+
+impl Default for NoticeSwitches {
+    fn default() -> Self {
+        NoticeSwitches { task_reminders: true, agent_finished: true, comments: true, plays_sound: false, desktop: true }
+    }
+}
+
+impl NoticeSwitches {
+    /// The switches this frame. Tests share the preferences and run in parallel, so they get the defaults.
+    fn now() -> Self {
+        if cfg!(test) {
+            return NoticeSwitches::default();
+        }
+        let prefs = crate::prefs::get();
+        NoticeSwitches {
+            task_reminders: prefs.notifies_task_reminders,
+            agent_finished: prefs.notifies_agent_finished,
+            comments: prefs.notifies_comments,
+            plays_sound: prefs.plays_notification_sound,
+            desktop: prefs.shows_desktop_notifications,
+        }
+    }
+}
+
 /// A reminder of a task, at a local time.
 #[derive(Clone, Debug, PartialEq)]
 struct Scheduled {
@@ -82,7 +120,8 @@ struct Scheduled {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Notice {
     pub kind: NoticeKind,
-    pub task: TaskRef,
+    /// What Open shows.
+    pub target: NoticeTarget,
     pub title: String,
 }
 
@@ -92,6 +131,18 @@ pub enum NoticeKind {
     Reminder { due: Option<String> },
     /// An agent assigned the task to the user.
     Assigned { by: String },
+    /// An agent ended a turn that changed something ("12 changes on Moodboard").
+    AgentFinished { detail: String },
+    /// An agent commented on a board.
+    Commented { by: String },
+}
+
+/// What a notice's Open button shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoticeTarget {
+    Task(TaskRef),
+    Board(BoardId),
+    Item { board: BoardId, item: fc_core::Id },
 }
 
 /// What a scan of the workspace found.
@@ -105,39 +156,50 @@ struct Scan {
 /// Fires the reminders whose time came, notices new assignments, and draws the notices.
 pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     let now = crate::clock::now();
+    let switches = NoticeSwitches::now();
     let started_ms = *app.reminders_ui.started_ms.get_or_insert(now.unix_ms);
     if app.reminders_ui.revision != Some(app.doc_revision) {
-        rescan(app);
+        rescan(app, switches);
     }
-    fire_due(&mut app.reminders_ui, now.unix_ms, started_ms, &now.date);
+    fire_due(&mut app.reminders_ui, now.unix_ms, started_ms, &now.date, switches);
     if let Some(next) = app.reminders_ui.schedule.iter().find(|scheduled| scheduled.at_ms > now.unix_ms) {
         let wait = Duration::from_millis(u64::try_from(next.at_ms - now.unix_ms).unwrap_or(0));
         ctx.request_repaint_after(wait.min(MAX_WAKE));
     }
     let mut opened = None;
     draw(ctx, app.canvas.rect, &mut app.reminders_ui, &mut opened);
-    if let Some(task) = opened {
-        crate::my_tasks::open_task(app, task);
+    if let Some(target) = opened {
+        open(app, target);
     }
 }
 
-/// Rebuilds the schedule and compares the user's assignments with the last scan's.
-fn rescan(app: &mut FrankApp) {
+/// Rebuilds the schedule, compares the user's assignments with the last scan's, and notices agents' new comments.
+fn rescan(app: &mut FrankApp, switches: NoticeSwitches) {
     let scan = scan(&app.ws, Some((app.current, &app.doc)));
-    let agents = agents_since(&app.journal, app.reminders_ui.last_operation);
+    let after = app.reminders_ui.last_operation;
+    let agents = agents_since(&app.journal, after);
+    let comments = if switches.comments { agent_comments_since(&app.journal, after) } else { Vec::new() };
     let state = &mut app.reminders_ui;
     state.revision = Some(app.doc_revision);
     state.last_operation = app.journal.operations().next_back().map(|operation| operation.id);
     state.schedule = scan.schedule;
+    for comment in comments {
+        let notice = Notice { kind: NoticeKind::Commented { by: comment.by }, target: comment.target, title: comment.text };
+        push_notice(state, notice, switches);
+    }
     let now_assigned: HashSet<TaskRef> = scan.assigned_to_me.iter().map(|(task, _)| *task).collect();
     let before = state.assigned_to_me.replace(now_assigned);
     // The first scan only learns what is assigned already.
     let Some(before) = before else { return };
+    if !switches.task_reminders {
+        return;
+    }
     for (task, text) in scan.assigned_to_me {
         let Some(agent) = agents.get(&task.board()) else { continue };
         if !before.contains(&task) {
             let title = richtext::plain_text(&text);
-            push_notice(state, Notice { kind: NoticeKind::Assigned { by: agent.clone() }, task, title });
+            let notice = Notice { kind: NoticeKind::Assigned { by: agent.clone() }, target: NoticeTarget::Task(task), title };
+            push_notice(state, notice, switches);
         }
     }
 }
@@ -155,9 +217,36 @@ fn agents_since(journal: &Journal, after: Option<OperationId>) -> HashMap<BoardI
     agents
 }
 
+/// A comment an agent posted.
+struct AgentComment {
+    by: String,
+    target: NoticeTarget,
+    text: String,
+}
+
+/// The comments agents posted after operation `after`, oldest first. With `None` (the first scan) there are none:
+/// what was in the log before the app looked is not news.
+fn agent_comments_since(journal: &Journal, after: Option<OperationId>) -> Vec<AgentComment> {
+    let Some(after) = after else { return Vec::new() };
+    let newer = journal.operations().rev().take_while(|operation| operation.id > after);
+    let mut comments: Vec<AgentComment> = newer
+        .filter_map(|operation| {
+            let Author::Agent { client } = &operation.stamp.by else { return None };
+            let fc_core::Command::Comment(fc_core::kinds::comment::CommentCommand::Add(add)) = &operation.command else {
+                return None;
+            };
+            let target = NoticeTarget::Item { board: add.board, item: add.item };
+            Some(AgentComment { by: client.clone(), target, text: richtext::plain_text(&add.text) })
+        })
+        .collect();
+    comments.reverse();
+    comments
+}
+
 /// Shows every reminder whose time came and that wasn't shown yet. Reminders older than [`CATCH_UP_MS`] before the
-/// app started are skipped.
-fn fire_due(state: &mut RemindersState, now_ms: i64, started_ms: i64, today: &str) {
+/// app started are skipped. With task reminders off they are marked shown without a notice, so turning the switch
+/// back on doesn't bring back old ones.
+fn fire_due(state: &mut RemindersState, now_ms: i64, started_ms: i64, today: &str, switches: NoticeSwitches) {
     let due: Vec<Scheduled> = state
         .schedule
         .iter()
@@ -167,23 +256,89 @@ fn fire_due(state: &mut RemindersState, now_ms: i64, started_ms: i64, today: &st
         .collect();
     for scheduled in due {
         state.fired.insert((scheduled.task, scheduled.reminder.clone()));
+        if !switches.task_reminders {
+            continue;
+        }
         let title = richtext::plain_text(&scheduled.text);
         let due = scheduled.due_date.as_deref().map(|date| {
             crate::canvas::cards::due_label(date, scheduled.due_time.as_deref(), today)
         });
-        let body = match &due {
-            Some(due) => format!("Due {due}"),
-            None => String::new(),
-        };
-        state.desktop.send(&format!("Reminder: {title}"), &body);
-        push_notice(state, Notice { kind: NoticeKind::Reminder { due }, task: scheduled.task, title });
+        let notice = Notice { kind: NoticeKind::Reminder { due }, target: NoticeTarget::Task(scheduled.task), title };
+        push_notice(state, notice, switches);
     }
 }
 
-fn push_notice(state: &mut RemindersState, notice: Notice) {
+/// Adds a notice, sends it to the desktop and plays the chime as the switches say.
+fn push_notice(state: &mut RemindersState, notice: Notice, switches: NoticeSwitches) {
+    if switches.desktop {
+        let (summary, body) = desktop_text(&notice);
+        state.desktop.send(desktop::Message::Notify { summary, body });
+    }
+    if switches.plays_sound {
+        state.desktop.send(desktop::Message::Chime);
+    }
     state.notices.push(notice);
     if state.notices.len() > MAX_NOTICES {
         state.notices.remove(0);
+    }
+}
+
+/// A notice's title and body as a desktop notification.
+fn desktop_text(notice: &Notice) -> (String, String) {
+    match &notice.kind {
+        NoticeKind::Reminder { due } => {
+            let body = due.as_ref().map(|due| format!("Due {due}")).unwrap_or_default();
+            (format!("Reminder: {}", notice.title), body)
+        }
+        NoticeKind::Assigned { by } => (format!("Assigned to you: {}", notice.title), format!("By {by}")),
+        NoticeKind::AgentFinished { detail } => (notice.title.clone(), detail.clone()),
+        NoticeKind::Commented { by } => (format!("{by} commented"), notice.title.clone()),
+    }
+}
+
+/// "Kiro finished": the notice of an agent that ended a turn after `changes` changes, the last on `board`
+/// (Settings › Notifications › Agent finished).
+pub fn agent_finished(app: &mut FrankApp, agent: &str, changes: usize, board: Option<BoardId>) {
+    let switches = NoticeSwitches::now();
+    if !switches.agent_finished {
+        return;
+    }
+    let board_name = board.and_then(|board| app.ws.board(board)).map(|board| board.name.clone());
+    let things = if changes == 1 { "1 change".to_owned() } else { format!("{changes} changes") };
+    let detail = match board_name {
+        Some(name) => format!("{things} on {name}"),
+        None => things,
+    };
+    let target = NoticeTarget::Board(board.unwrap_or(app.current));
+    let notice = Notice { kind: NoticeKind::AgentFinished { detail }, target, title: format!("{agent} finished") };
+    push_notice(&mut app.reminders_ui, notice, switches);
+}
+
+/// "Send a test" (Settings › Notifications › Desktop notifications): one desktop notification, and the chime when
+/// sounds are on. Answers whether this computer has desktop notifications at all.
+pub fn send_test(app: &mut FrankApp) -> bool {
+    let summary = crate::settings::APP_NAME.to_owned();
+    let body = "Notifications from Modde Design show like this.".to_owned();
+    app.reminders_ui.desktop.send(desktop::Message::Notify { summary, body });
+    if NoticeSwitches::now().plays_sound {
+        app.reminders_ui.desktop.send(desktop::Message::Chime);
+    }
+    desktop::IS_AVAILABLE
+}
+
+/// Open on a notice: the task, the board, or the commented card.
+fn open(app: &mut FrankApp, target: NoticeTarget) {
+    match target {
+        NoticeTarget::Task(task) => crate::my_tasks::open_task(app, task),
+        NoticeTarget::Board(board) => {
+            app.my_tasks_ui.is_open = false;
+            app.open_board(board);
+        }
+        NoticeTarget::Item { board, item } => {
+            app.my_tasks_ui.is_open = false;
+            app.open_board(board);
+            crate::canvas::center_on_item(app, item);
+        }
     }
 }
 
@@ -281,7 +436,7 @@ impl<'a> TaskFields<'a> {
 
 /// The newest notices, stacked down from the canvas's top-right corner (clear of the zoom pill, the minimap and the
 /// toasts at the bottom). Shown in place, without sliding in.
-fn draw(ctx: &egui::Context, canvas: egui::Rect, state: &mut RemindersState, opened: &mut Option<TaskRef>) {
+fn draw(ctx: &egui::Context, canvas: egui::Rect, state: &mut RemindersState, opened: &mut Option<NoticeTarget>) {
     if state.notices.is_empty() {
         return;
     }
@@ -317,7 +472,7 @@ fn draw(ctx: &egui::Context, canvas: egui::Rect, state: &mut RemindersState, ope
                     ui.set_width(NOTICE_WIDTH);
                     match notice_card(ui, notice) {
                         Some(NoticeChoice::Open) => {
-                            *opened = Some(notice.task);
+                            *opened = Some(notice.target);
                             dismissed.push(index);
                         }
                         Some(NoticeChoice::Dismiss) => dismissed.push(index),
@@ -344,10 +499,14 @@ fn notice_card(ui: &mut Ui, notice: &Notice) -> Option<NoticeChoice> {
     let (kind_label, detail) = match &notice.kind {
         NoticeKind::Reminder { due } => ("Reminder", due.as_ref().map(|due| format!("Due {due}"))),
         NoticeKind::Assigned { by } => ("Assigned to you", Some(format!("By {by}"))),
+        NoticeKind::AgentFinished { detail } => ("Agent finished", Some(detail.clone())),
+        NoticeKind::Commented { by } => ("Comment", Some(format!("By {by}"))),
     };
     let icon = match notice.kind {
         NoticeKind::Reminder { .. } => Icon::Clock,
         NoticeKind::Assigned { .. } => Icon::User,
+        NoticeKind::AgentFinished { .. } => Icon::Robot,
+        NoticeKind::Commented { .. } => Icon::ChatCircle,
     };
     let mut choice = None;
     ui.spacing_mut().item_spacing.y = NOTICE_LINE_GAP;
@@ -384,13 +543,22 @@ fn title_galley(ui: &Ui, title: &str) -> std::sync::Arc<egui::Galley> {
     ui.painter().layout_job(job)
 }
 
-/// Desktop notifications over the session D-Bus (`org.freedesktop.Notifications`), sent by one worker thread so
-/// the frame never waits on the bus. Linux only; elsewhere the in-app notice is all.
+/// Desktop notifications over the session D-Bus (`org.freedesktop.Notifications`) and the notice chime, sent by one
+/// worker thread so the frame never waits on the bus or a process. Desktop notifications are Linux only; elsewhere
+/// the in-app notice is all.
 mod desktop {
     use std::sync::mpsc::{Sender, channel};
 
-    /// A notification's title and body.
-    type Message = (String, String);
+    /// Whether this computer gets desktop notifications from the app.
+    pub const IS_AVAILABLE: bool = cfg!(target_os = "linux");
+
+    /// What the worker does.
+    pub enum Message {
+        /// A desktop notification with a title and a body.
+        Notify { summary: String, body: String },
+        /// The notice chime (Settings › Notifications › Play a sound).
+        Chime,
+    }
 
     #[derive(Default)]
     pub struct Notifier {
@@ -398,55 +566,94 @@ mod desktop {
     }
 
     impl Notifier {
-        /// Queues a notification. The worker starts on the first one.
-        pub fn send(&mut self, summary: &str, body: &str) {
+        /// Queues a message. The worker starts on the first one.
+        pub fn send(&mut self, message: Message) {
             // Tests never talk to the desktop.
             if cfg!(test) {
                 return;
             }
             let sender = self.sender.get_or_insert_with(start);
             // The worker only hangs up when the bus is gone for good; the in-app notice still shows.
-            let _ = sender.send((summary.to_owned(), body.to_owned()));
+            let _ = sender.send(message);
         }
     }
 
     fn start() -> Sender<Message> {
         let (sender, receiver) = channel::<Message>();
-        let spawned = std::thread::Builder::new().name("fc-notifications".into()).spawn(move || {
-            #[cfg(target_os = "linux")]
-            linux::run(receiver);
-            #[cfg(not(target_os = "linux"))]
-            drop(receiver);
-        });
+        let spawned = std::thread::Builder::new().name("fc-notifications".into()).spawn(move || run(receiver));
         if let Err(error) = spawned {
             eprintln!("frankencanvas: no desktop notifications: {error}");
         }
         sender
     }
 
+    fn run(receiver: std::sync::mpsc::Receiver<Message>) {
+        #[cfg(target_os = "linux")]
+        let mut bus = linux::Bus::default();
+        for message in receiver {
+            match message {
+                #[cfg(target_os = "linux")]
+                Message::Notify { summary, body } => bus.notify(&summary, &body),
+                #[cfg(not(target_os = "linux"))]
+                Message::Notify { .. } => {}
+                Message::Chime => chime(),
+            }
+        }
+    }
+
+    /// The chime's tone: a short, soft A5.
+    // ponytail: a generated sine through ffplay (already needed for audio cards); a designed sound file comes with
+    // the brand pass. Without ffplay on PATH nothing plays.
+    const CHIME: &str = "sine=frequency=880:duration=0.18,volume=0.3";
+
+    /// Plays the chime and waits for it, on the worker.
+    fn chime() {
+        let played = std::process::Command::new("ffplay")
+            .args(["-nodisp", "-autoexit", "-loglevel", "quiet", "-f", "lavfi", "-i", CHIME])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+        if let Err(error) = played {
+            eprintln!("frankencanvas: no notice sound (ffplay): {error}");
+        }
+    }
+
     #[cfg(target_os = "linux")]
     mod linux {
-        use super::Message;
         use std::collections::HashMap;
-        use std::sync::mpsc::Receiver;
         use zbus::zvariant::Value;
 
-        const APP_NAME: &str = "Frankencanvas";
         /// Let the desktop decide how long a notification stays.
         const DEFAULT_TIMEOUT: i32 = -1;
 
-        pub fn run(receiver: Receiver<Message>) {
-            let connection = match async_io::block_on(zbus::Connection::session()) {
-                Ok(connection) => connection,
-                Err(error) => {
-                    eprintln!("frankencanvas: no desktop notifications: {error}");
+        /// The session bus, connected on the first notification.
+        #[derive(Default)]
+        pub struct Bus {
+            connection: Option<zbus::Connection>,
+            has_failed: bool,
+        }
+
+        impl Bus {
+            pub fn notify(&mut self, summary: &str, body: &str) {
+                if self.has_failed {
                     return;
                 }
-            };
-            for (summary, body) in receiver {
+                if self.connection.is_none() {
+                    match async_io::block_on(zbus::Connection::session()) {
+                        Ok(connection) => self.connection = Some(connection),
+                        Err(error) => {
+                            eprintln!("frankencanvas: no desktop notifications: {error}");
+                            self.has_failed = true;
+                            return;
+                        }
+                    }
+                }
+                let Some(connection) = &self.connection else { return };
                 let hints: HashMap<&str, Value<'_>> = HashMap::new();
                 let actions: Vec<&str> = Vec::new();
-                let arguments = (APP_NAME, 0u32, "", summary.as_str(), body.as_str(), actions, hints, DEFAULT_TIMEOUT);
+                let app_name = crate::settings::APP_NAME;
+                let arguments = (app_name, 0u32, "", summary, body, actions, hints, DEFAULT_TIMEOUT);
                 let call = connection.call_method(
                     Some("org.freedesktop.Notifications"),
                     "/org/freedesktop/Notifications",
@@ -461,7 +668,6 @@ mod desktop {
         }
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -483,6 +689,10 @@ mod tests {
         ws
     }
 
+    fn fire_due_on(state: &mut RemindersState, now_ms: i64, started_ms: i64, today: &str) {
+        fire_due(state, now_ms, started_ms, today, NoticeSwitches::default());
+    }
+
     fn state_for(ws: &Workspace) -> RemindersState {
         RemindersState { schedule: scan(ws, None).schedule, ..Default::default() }
     }
@@ -494,13 +704,13 @@ mod tests {
         ]));
         let mut state = state_for(&ws);
         let at = crate::clock::unix_ms_of_local("2026-11-26T09:00").unwrap();
-        fire_due(&mut state, at - MINUTE_MS, at - MINUTE_MS, "2026-11-26");
+        fire_due_on(&mut state, at - MINUTE_MS, at - MINUTE_MS, "2026-11-26");
         assert!(state.notices.is_empty(), "not yet");
-        fire_due(&mut state, at, at - MINUTE_MS, "2026-11-26");
+        fire_due_on(&mut state, at, at - MINUTE_MS, "2026-11-26");
         assert_eq!(state.notices.len(), 1);
         assert_eq!(state.notices[0].title, "Light candles");
         assert_eq!(state.notices[0].kind, NoticeKind::Reminder { due: Some("Today".into()) });
-        fire_due(&mut state, at + MINUTE_MS, at - MINUTE_MS, "2026-11-26");
+        fire_due_on(&mut state, at + MINUTE_MS, at - MINUTE_MS, "2026-11-26");
         assert_eq!(state.notices.len(), 1, "a reminder shows once");
     }
 
@@ -510,10 +720,10 @@ mod tests {
         let mut state = state_for(&ws);
         let at = crate::clock::unix_ms_of_local("2026-11-20T09:00").unwrap();
         let started = at + CATCH_UP_MS + MINUTE_MS;
-        fire_due(&mut state, started, started, "2026-11-21");
+        fire_due_on(&mut state, started, started, "2026-11-21");
         assert!(state.notices.is_empty());
         let mut state = state_for(&ws);
-        fire_due(&mut state, at + MINUTE_MS, at + MINUTE_MS, "2026-11-20");
+        fire_due_on(&mut state, at + MINUTE_MS, at + MINUTE_MS, "2026-11-20");
         assert_eq!(state.notices.len(), 1, "missed a minute before the start: shown");
     }
 
@@ -539,7 +749,7 @@ mod tests {
         let pos = Some(v2(0.0, 0.0));
         let create = ItemCreate { board, kind, pos, size: None, name: None, wall: None, index: None };
         let list = app.dispatch(Command::ItemCreate(create)).unwrap().items[0];
-        rescan(&mut app);
+        rescan(&mut app, NoticeSwitches::default());
         let task = fc_core::tasks::TaskRef::Todo(TodoTaskAt { board, item: list, task: fc_core::ids::TaskId(1) });
         let update = fc_core::tasks::TaskUpdate {
             assignees: Some(vec![PersonId::LOCAL]),
@@ -548,12 +758,12 @@ mod tests {
         let agent = Author::Agent { client: "kiro".into() };
         let command = Command::Task(fc_core::tasks::TaskCommand::Update(update));
         app.dispatch_as(command, agent, TransactionKey::AgentTurn { turn: 1 }).unwrap();
-        rescan(&mut app);
+        rescan(&mut app, NoticeSwitches::default());
         let notices = &app.reminders_ui.notices;
         assert_eq!(notices.len(), 1);
         assert_eq!(notices[0].kind, NoticeKind::Assigned { by: "kiro".into() });
         assert_eq!(notices[0].title, "Dig");
-        rescan(&mut app);
+        rescan(&mut app, NoticeSwitches::default());
         assert_eq!(app.reminders_ui.notices.len(), 1, "an assignment shows once");
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -3,9 +3,16 @@
 //! takes these as arguments.
 //!
 //! The time-zone offset comes from the C library (`localtime_r`), which reads the system's zone and `TZ`.
+//!
+//! It also writes dates as the user reads them (Settings › Language and region › Date format, [`date_label`]) and
+//! names the computer's time zone for that page ([`time_zone_label`]).
 // ponytail: other platforms than Unix count in UTC until a time-zone source exists there.
 
 use fc_core::kinds::todo::dates;
+use fc_core::remote::{DateFormat, WeekStart};
+use std::sync::OnceLock;
+
+const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 const MS_PER_SECOND: i64 = 1_000;
 const SECONDS_PER_MINUTE: i64 = 60;
@@ -79,9 +86,140 @@ fn offset_seconds(_unix_seconds: i64) -> i64 {
     0
 }
 
+/// The first day of the week the user picked (Settings › Language and region › First day of the week).
+pub fn week_start() -> WeekStart {
+    crate::prefs::get().week_start
+}
+
+/// `YYYY-MM-DD` as `format` writes it: "30 Nov 2026", "Nov 30, 2026", "30/11/2026", "11/30/2026" or "2026-11-30".
+/// Anything that isn't such a date comes back as it is.
+pub fn date_label(date: &str, format: DateFormat) -> String {
+    let Some(parts) = DateParts::of(date) else { return date.to_owned() };
+    let DateParts { year, month, day } = parts;
+    let month_name = parts.month_name();
+    match format {
+        DateFormat::DayMonthYear => format!("{day} {month_name} {year}"),
+        DateFormat::MonthDayYear => format!("{month_name} {day}, {year}"),
+        DateFormat::DayMonthYearNumeric => format!("{day:02}/{month:02}/{year}"),
+        DateFormat::MonthDayYearNumeric => format!("{month:02}/{day:02}/{year}"),
+        DateFormat::Iso => date.to_owned(),
+    }
+}
+
+/// A checked `YYYY-MM-DD`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DateParts {
+    pub year: i32,
+    /// 1–12.
+    pub month: u8,
+    /// 1–31.
+    pub day: u8,
+}
+
+impl DateParts {
+    /// The parts of `date`, or `None` when it isn't a real `YYYY-MM-DD` day.
+    pub fn of(date: &str) -> Option<DateParts> {
+        dates::days_from_date(date)?;
+        // `days_from_date` accepted it, so it is ASCII `YYYY-MM-DD` and these slices are on character boundaries.
+        let year = date.get(0..4)?.parse().ok()?;
+        let month = date.get(5..7)?.parse().ok()?;
+        let day = date.get(8..10)?.parse().ok()?;
+        if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+            return None;
+        }
+        Some(DateParts { year, month, day })
+    }
+
+    /// "Jan" … "Dec".
+    pub fn month_name(self) -> &'static str {
+        let index = usize::from(self.month).wrapping_sub(1);
+        MONTHS.get(index).copied().unwrap_or_default()
+    }
+}
+
+/// The computer's time zone as Settings shows it: "Bogota (GMT−5)", "Kolkata (GMT+5:30)", or only the offset when
+/// the zone has no city name. Read once per run.
+pub fn time_zone_label() -> String {
+    static NAME: OnceLock<Option<String>> = OnceLock::new();
+    let name = NAME.get_or_init(zone_city);
+    let unix_seconds = i64::try_from(fc_core::author::unix_ms_now()).unwrap_or(0) / MS_PER_SECOND;
+    let offset = offset_label(offset_seconds(unix_seconds));
+    match name {
+        Some(city) => format!("{city} ({offset})"),
+        None => offset,
+    }
+}
+
+/// "GMT−5", "GMT+5:30", "GMT" for an offset in seconds east of UTC (with a real minus sign).
+fn offset_label(offset_seconds: i64) -> String {
+    if offset_seconds == 0 {
+        return "GMT".to_owned();
+    }
+    let sign = if offset_seconds < 0 { '\u{2212}' } else { '+' };
+    let minutes = offset_seconds.abs() / SECONDS_PER_MINUTE;
+    let (hours, minutes) = (minutes / 60, minutes % 60);
+    if minutes == 0 { format!("GMT{sign}{hours}") } else { format!("GMT{sign}{hours}:{minutes:02}") }
+}
+
+/// The city of the computer's zone: from `TZ`, else from where `/etc/localtime` points ("America/Bogota" →
+/// "Bogota"). `None` when neither names one.
+fn zone_city() -> Option<String> {
+    let from_environment = std::env::var("TZ").ok().filter(|zone| !zone.trim().is_empty());
+    let zone = from_environment.or_else(|| {
+        let target = std::fs::read_link("/etc/localtime").ok()?;
+        Some(target.to_string_lossy().into_owned())
+    })?;
+    city_of_zone(&zone)
+}
+
+/// "America/Argentina/Buenos_Aires" → "Buenos Aires"; `None` for names without a region ("UTC", "EST5EDT").
+fn city_of_zone(zone: &str) -> Option<String> {
+    let zone = zone.trim_start_matches(':');
+    let after_zoneinfo = zone.rsplit_once("zoneinfo/").map_or(zone, |(_, name)| name);
+    let (region, city) = after_zoneinfo.rsplit_once('/')?;
+    if region.is_empty() || city.is_empty() || region.starts_with("Etc") {
+        return None;
+    }
+    Some(city.replace('_', " "))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_date_format_writes_the_same_day() {
+        let date = "2026-11-30";
+        assert_eq!(date_label(date, DateFormat::DayMonthYear), "30 Nov 2026");
+        assert_eq!(date_label(date, DateFormat::MonthDayYear), "Nov 30, 2026");
+        assert_eq!(date_label(date, DateFormat::DayMonthYearNumeric), "30/11/2026");
+        assert_eq!(date_label(date, DateFormat::MonthDayYearNumeric), "11/30/2026");
+        assert_eq!(date_label(date, DateFormat::Iso), "2026-11-30");
+        assert_eq!(date_label("2026-02-03", DateFormat::DayMonthYear), "3 Feb 2026");
+    }
+
+    #[test]
+    fn a_date_that_is_not_one_comes_back_as_it_is() {
+        for odd in ["", "soon", "2026-13-01", "2026-11-3é", "ééééééééééé"] {
+            assert_eq!(date_label(odd, DateFormat::DayMonthYear), odd);
+        }
+    }
+
+    #[test]
+    fn offsets_read_with_a_real_minus_and_minutes_only_when_there_are_some() {
+        assert_eq!(offset_label(-5 * 3_600), "GMT\u{2212}5");
+        assert_eq!(offset_label(5 * 3_600 + 30 * 60), "GMT+5:30");
+        assert_eq!(offset_label(0), "GMT");
+    }
+
+    #[test]
+    fn a_zone_names_its_city() {
+        assert_eq!(city_of_zone("America/Bogota").as_deref(), Some("Bogota"));
+        assert_eq!(city_of_zone("/usr/share/zoneinfo/America/Argentina/Buenos_Aires").as_deref(), Some("Buenos Aires"));
+        assert_eq!(city_of_zone(":Europe/Madrid").as_deref(), Some("Madrid"));
+        assert_eq!(city_of_zone("UTC"), None);
+        assert_eq!(city_of_zone("Etc/GMT+5"), None);
+    }
 
     #[test]
     fn an_offset_moves_the_local_date_and_time() {
