@@ -106,6 +106,7 @@ It needs `ffmpeg`, `ffprobe` and `numpy`. Renders and `result.json` go to `targe
 
 | Date | Commit | Result | Numbers | Notes |
 |:--|:--|:--|:--|:--|
+| 2026-12-01 | `1ccbb8a` (branch `feat/motion-moa13`, final) | passed | the same numbers | all MOA1–MOA7 scripts pass on the same binary |
 | 2026-12-01 | `6024ebb` (branch `feat/motion-moa13`, app side built) | passed | the same numbers as on `1c1b36e` | MOA1, MOA2, MOA3, MOA4, MOA5, MOA6 and MOA7 scripts pass on the same binary; `cargo test --workspace` and clippy clean |
 | 2026-12-01 | `1c1b36e` (branch `feat/motion-moa13`) | passed | turn 3 calls; markers and ranges by name only; GIF 36 frames, 1.2 s, loops forever, first and last frames 0 % off the PNGs; Lottie 0–36 at 30 fps, markers `Intro end` 0 and `Loop end` 36, 25 KB; work-area PNG sequence 36 files, 0 pixels off the viewer at 600 and 1766.7 ms, the 566.7 ms frame 0.7 % off the first | looked at GIF frames 0, 6, 12, 35 (bell upright, swung right at 800 ms, upright) and the whole composition at 300, 1000, 2100 ms (intro, in place, outro) |
 
