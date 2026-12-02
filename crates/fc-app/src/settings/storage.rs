@@ -66,7 +66,7 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     let shared = ui.ctx().data_mut(|data| data.get_temp_mut_or_default::<SharedState>(memory_id).clone());
     let Ok(mut state) = shared.lock() else { return };
     poll_workers(app, ui.ctx(), &mut state);
-    let cache = fc_fonts::cache::cache_dir();
+    let cache = cache_folder();
 
     rows::section_title(ui, "This project");
     let measured = state.measured.map(|(disk_use, _)| disk_use);
@@ -82,6 +82,14 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     {
         super::show_in_file_manager(cache);
     }
+}
+
+/// The cache folder Clear cache empties. Tests use their own, so they never touch the user's cache.
+pub(super) fn cache_folder() -> Option<PathBuf> {
+    if cfg!(test) {
+        return Some(std::env::temp_dir().join(format!("fc-settings-test-cache-{}", std::process::id())));
+    }
+    fc_fonts::cache::cache_dir()
 }
 
 /// Picks up finished workers, and starts a measurement when there is none or it is old.
@@ -105,7 +113,7 @@ fn poll_workers(app: &FrankApp, ctx: &egui::Context, state: &mut StorageState) {
     let is_stale = state.measured.as_ref().is_none_or(|(_, at)| at.elapsed() >= MEASURE_EVERY);
     if is_stale && state.measuring.is_none() && state.clearing.is_none() {
         let root = app.root.clone();
-        let cache = fc_fonts::cache::cache_dir();
+        let cache = cache_folder();
         let spawned = std::thread::Builder::new()
             .name("fc-storage-measure".to_owned())
             .spawn(move || disk::measure(&root, cache.as_deref()));
