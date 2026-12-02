@@ -50,7 +50,8 @@ fn marker_add_puts_named_markers_on_the_ruler_and_returns_their_ids() {
 #[test]
 fn a_layer_marker_moves_with_its_layer_bar() {
     let (mut ws, board) = composition();
-    motion(&mut ws, board, json!([{ "op": "marker_add", "name": "Beat", "time_ms": 300, "layer": "@sidebar" }])).unwrap();
+    let add = json!([{ "op": "marker_add", "name": "Beat", "time_ms": 300, "layer": "@sidebar" }]);
+    motion(&mut ws, board, add).unwrap();
     motion(&mut ws, board, json!([{ "op": "layer_timing_update", "nodes": ["@sidebar"], "shift_ms": 200 }])).unwrap();
     let composition = first(&ws, board);
     let marker = &composition.markers[0];

@@ -4,7 +4,9 @@
 use super::{MAX_NAME_CHARS, Result, Run, check_time};
 use crate::design_tree::NodeRef;
 use crate::motion::composition::{MAX_DURATION_MS, SAME_INSTANT_MS};
-use crate::motion::markers::{MAX_MARKERS, MAX_NOTE_CHARS, MIN_SPAN_MS, Marker, MarkerColor, MarkerRef, RangeInput, TimeSpan};
+use crate::motion::markers::{
+    MAX_MARKERS, MAX_NOTE_CHARS, MIN_SPAN_MS, Marker, MarkerColor, MarkerRef, RangeInput, TimeSpan,
+};
 use crate::motion::output::{self, ExportFormat};
 use crate::motion::target;
 use schemars::JsonSchema;
@@ -152,11 +154,11 @@ impl Run<'_> {
         let duration_ms = update.duration_ms.map(check_duration).transpose()?;
         let name = update.name.as_deref().map(check_name).transpose()?;
         let note = update.note.as_deref().map(check_note).transpose()?;
-        let offset_of = |node: Option<crate::Id>| node.and_then(|node| composition.layer(node)).map_or(0.0, |layer| layer.offset_ms);
         let Some(position) = composition.markers.iter().position(|marker| marker.id == id) else {
             return Err(format!("marker {id} does not exist"));
         };
-        let offset_ms = offset_of(composition.markers[position].layer);
+        let layer = composition.markers[position].layer.and_then(|node| composition.layer(node));
+        let offset_ms = layer.map_or(0.0, |layer| layer.offset_ms);
         let marker = &mut composition.markers[position];
         if let Some(time_ms) = time_ms {
             marker.time_ms = time_ms - offset_ms;
@@ -182,8 +184,11 @@ impl Run<'_> {
         if delete.markers.is_empty() {
             return Err("name at least one marker in `markers`".into());
         }
-        let ids: Vec<u64> =
-            delete.markers.iter().map(|reference| composition.marker(reference).map(|marker| marker.id)).collect::<Result<_>>()?;
+        let ids: Vec<u64> = delete
+            .markers
+            .iter()
+            .map(|reference| composition.marker(reference).map(|marker| marker.id))
+            .collect::<Result<_>>()?;
         composition.markers.retain(|marker| !ids.contains(&marker.id));
         Ok(())
     }
@@ -191,11 +196,9 @@ impl Run<'_> {
     pub(super) fn work_area_set(&mut self, set: &WorkAreaSet) -> Result<()> {
         let index = self.composition(&set.composition)?;
         let composition = &mut self.compositions[index];
-        let has_bounds = set.start_ms.is_some()
-            || set.end_ms.is_some()
-            || set.from_marker.is_some()
-            || set.to_marker.is_some()
-            || set.marker.is_some();
+        let has_start = set.start_ms.is_some() || set.from_marker.is_some();
+        let has_ends = has_start || set.end_ms.is_some() || set.to_marker.is_some();
+        let has_bounds = has_ends || set.marker.is_some();
         if set.clear {
             if has_bounds {
                 return Err("clear removes the work area; leave out its start and end".into());
@@ -214,7 +217,7 @@ impl Run<'_> {
         }
         let span_marker = match &set.marker {
             Some(reference) => {
-                if set.start_ms.is_some() || set.end_ms.is_some() || set.from_marker.is_some() || set.to_marker.is_some() {
+                if has_ends {
                     return Err("marker sets both ends; leave out the other fields".into());
                 }
                 let marker = composition.marker(reference)?;
@@ -232,8 +235,10 @@ impl Run<'_> {
                 None => Ok(None),
             }
         };
-        let new_start = set.start_ms.map(|time| check_time(time, "start_ms")).transpose()?.or(marker_time(&set.from_marker)?);
-        let new_end = set.end_ms.map(|time| check_time(time, "end_ms")).transpose()?.or(marker_time(&set.to_marker)?);
+        let start_ms = set.start_ms.map(|time| check_time(time, "start_ms")).transpose()?;
+        let end_ms = set.end_ms.map(|time| check_time(time, "end_ms")).transpose()?;
+        let new_start = start_ms.or(marker_time(&set.from_marker)?);
+        let new_end = end_ms.or(marker_time(&set.to_marker)?);
         let current = composition.work_area.unwrap_or(TimeSpan { start_ms: 0.0, end_ms: composition.duration_ms });
         let mut span = span_marker.unwrap_or(TimeSpan {
             start_ms: new_start.unwrap_or(current.start_ms),

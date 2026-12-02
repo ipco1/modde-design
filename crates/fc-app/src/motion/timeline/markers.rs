@@ -101,9 +101,10 @@ fn shown_area(timeline: &TimelineState, composition: &Composition) -> TimeSpan {
     let span = composition.play_span();
     let Some(Drag::Area { part, delta_ms }) = timeline.markers.drag else { return span };
     let delta = composition.snap(delta_ms);
+    let frame_ms = composition.frame_ms();
     let moved = match part {
-        AreaPart::Start => TimeSpan { start_ms: (span.start_ms + delta).min(span.end_ms - composition.frame_ms()), ..span },
-        AreaPart::End => TimeSpan { end_ms: (span.end_ms + delta).max(span.start_ms + composition.frame_ms()), ..span },
+        AreaPart::Start => TimeSpan { start_ms: (span.start_ms + delta).min(span.end_ms - frame_ms), ..span },
+        AreaPart::End => TimeSpan { end_ms: (span.end_ms + delta).max(span.start_ms + frame_ms), ..span },
         AreaPart::Both => {
             let delta = delta.clamp(-span.start_ms, composition.duration_ms - span.end_ms);
             TimeSpan { start_ms: span.start_ms + delta, end_ms: span.end_ms + delta }
@@ -127,7 +128,14 @@ pub fn ruler(app: &mut FrankApp, ui: &mut Ui, ruler: Rect, composition: &Composi
 }
 
 /// The layer markers of `node` on its bar's row (`time` is the row's time area).
-pub fn layer(app: &FrankApp, ui: &mut Ui, time: Rect, composition: &Composition, node: Id, events: &mut Vec<MarkerEvent>) {
+pub fn layer(
+    app: &FrankApp,
+    ui: &mut Ui,
+    time: Rect,
+    composition: &Composition,
+    node: Id,
+    events: &mut Vec<MarkerEvent>,
+) {
     for marker in composition.markers.iter().filter(|marker| marker.layer == Some(node)) {
         marker_widget(app, ui, time, composition, marker, time.top() + 4.0, LAYER_FLAG_SIZE, events);
     }
@@ -270,7 +278,9 @@ pub fn ruler_menu(app: &mut FrankApp, response: &egui::Response) {
             choice = Some(RulerChoice::End);
             ui.close();
         }
-        let clear = ui.add_enabled_ui(has_work_area, |ui| widgets::menu_row(ui, MenuRowKind::Default, None, "Clear work area", ""));
+        let clear = ui.add_enabled_ui(has_work_area, |ui| {
+            widgets::menu_row(ui, MenuRowKind::Default, None, "Clear work area", "")
+        });
         if clear.inner.clicked() {
             choice = Some(RulerChoice::Clear);
             ui.close();
@@ -327,10 +337,14 @@ pub fn apply(app: &mut FrankApp, composition: &Composition, event: MarkerEvent) 
             let Ok(marker) = composition.marker(&fc_core::motion::markers::MarkerRef::Id(id)) else { return };
             let time_ms = composition.marker_time_ms(marker);
             let area = composition.play_span();
+            // As B and N: an end that would come before the new start goes to the composition's end, and the
+            // other way round.
             let span = if matches!(event, MarkerEvent::WorkAreaFrom(_)) {
-                TimeSpan { start_ms: time_ms, end_ms: if area.end_ms > time_ms { area.end_ms } else { composition.duration_ms } }
+                let end_ms = if area.end_ms > time_ms { area.end_ms } else { composition.duration_ms };
+                TimeSpan { start_ms: time_ms, end_ms }
             } else {
-                TimeSpan { start_ms: if area.start_ms < time_ms { area.start_ms } else { 0.0 }, end_ms: time_ms }
+                let start_ms = if area.start_ms < time_ms { area.start_ms } else { 0.0 };
+                TimeSpan { start_ms, end_ms: time_ms }
             };
             marker_edit::work_area_to(app, span);
         }
@@ -346,9 +360,11 @@ fn work_area_bar(app: &mut FrankApp, ui: &mut Ui, ruler: Rect, composition: &Com
     let start_x = timeline.x_of(area.start_ms);
     let end_x = timeline.x_of(area.end_ms);
     let painter = ui.painter().with_clip_rect(ruler);
-    let bar = Rect::from_min_max(pos2(start_x, row.center().y - AREA_BAR_HEIGHT * 0.5), pos2(end_x, row.center().y + AREA_BAR_HEIGHT * 0.5));
+    let half_bar = AREA_BAR_HEIGHT * 0.5;
+    let bar = Rect::from_min_max(pos2(start_x, row.center().y - half_bar), pos2(end_x, row.center().y + half_bar));
     painter.rect_filled(bar, 1.0, theme::border_strong());
-    let bar_hit = Rect::from_min_max(pos2(start_x + HANDLE_HIT_WIDTH * 0.5, row.top()), pos2(end_x - HANDLE_HIT_WIDTH * 0.5, row.bottom()));
+    let half_hit = HANDLE_HIT_WIDTH * 0.5;
+    let bar_hit = Rect::from_min_max(pos2(start_x + half_hit, row.top()), pos2(end_x - half_hit, row.bottom()));
     let mut gestures = Vec::new();
     if has_area && bar_hit.width() > 0.0 {
         let response = ui.interact(bar_hit, ui.scope_id().with("motion-work-area"), Sense::drag());
@@ -397,8 +413,9 @@ pub fn shade_outside_work_area(app: &FrankApp, ui: &Ui, area: Rect, composition:
     let timeline = &app.motion_ui.timeline;
     let painter = ui.painter().with_clip_rect(area);
     let shade = theme::bg_canvas().gamma_multiply(SHADE_OPACITY);
-    let before = Rect::from_min_max(pos2(area.left(), area.top() + AREA_ROW_HEIGHT), pos2(timeline.x_of(span.start_ms), area.bottom()));
-    let after = Rect::from_min_max(pos2(timeline.x_of(span.end_ms), area.top() + AREA_ROW_HEIGHT), area.max);
+    let top = area.top() + AREA_ROW_HEIGHT;
+    let before = Rect::from_min_max(pos2(area.left(), top), pos2(timeline.x_of(span.start_ms), area.bottom()));
+    let after = Rect::from_min_max(pos2(timeline.x_of(span.end_ms), top), area.max);
     for rect in [before, after] {
         if rect.width() > 0.0 {
             painter.rect_filled(rect, 0.0, shade);
@@ -413,7 +430,8 @@ pub fn handle_star_key(app: &mut FrankApp, ctx: &egui::Context) {
     if ctx.egui_wants_keyboard_input() || !crate::prefs::is_shortcut_on("*") {
         return;
     }
-    let typed_star = ctx.input(|input| input.events.iter().any(|event| matches!(event, egui::Event::Text(text) if text == "*")));
+    let is_star = |event: &egui::Event| matches!(event, egui::Event::Text(text) if text == "*");
+    let typed_star = ctx.input(|input| input.events.iter().any(is_star));
     if typed_star {
         let layer = super::super::edit::selected_nodes(app).into_iter().next();
         marker_edit::add_at_playhead(app, layer);
@@ -457,11 +475,8 @@ pub fn popover(app: &mut FrankApp, ctx: &egui::Context) {
         app.motion_ui.timeline.markers.popover = None;
         return;
     };
-    let title = if composition.marker(&fc_core::motion::markers::MarkerRef::Id(open.id)).is_ok_and(|marker| marker.layer.is_some()) {
-        "Layer marker"
-    } else {
-        "Composition marker"
-    };
+    let marker = composition.marker(&fc_core::motion::markers::MarkerRef::Id(open.id));
+    let title = if marker.is_ok_and(|marker| marker.layer.is_some()) { "Layer marker" } else { "Composition marker" };
     // Read before the fields draw: a focused text field takes Escape for itself.
     let has_escaped = ctx.input(|input| input.key_pressed(egui::Key::Escape));
     let mut choice = PopoverChoice::Keep;
@@ -520,7 +535,8 @@ fn popover_body(ui: &mut Ui, title: &str, open: &mut Popover) -> PopoverChoice {
     });
     ui.add_space(8.0);
     field_label(ui, "Note");
-    ui.add(egui::TextEdit::multiline(&mut open.note).desired_width(f32::INFINITY).desired_rows(2).hint_text("Add a note"));
+    let note = egui::TextEdit::multiline(&mut open.note).desired_width(f32::INFINITY).desired_rows(2);
+    ui.add(note.hint_text("Add a note"));
     ui.add_space(8.0);
     field_label(ui, "Colour");
     ui.horizontal(|ui| {
@@ -537,7 +553,8 @@ fn popover_body(ui: &mut Ui, title: &str, open: &mut Popover) -> PopoverChoice {
     });
     ui.add_space(8.0);
     ui.horizontal(|ui| {
-        if ui.add(egui::Button::new(egui::RichText::new("Delete marker").color(theme::danger())).frame(false)).clicked() {
+        let delete = egui::Button::new(egui::RichText::new("Delete marker").color(theme::danger())).frame(false);
+        if ui.add(delete).clicked() {
             choice = PopoverChoice::Delete;
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

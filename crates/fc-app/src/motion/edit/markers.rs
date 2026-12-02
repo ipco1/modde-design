@@ -108,5 +108,6 @@ pub fn set_queue_range(app: &mut FrankApp, id: u64, range: RangeInput) {
 
 /// The range menu's choice for two markers.
 pub fn between(from: u64, to: u64) -> RangeInput {
-    RangeInput::Markers(motion::markers::MarkersRange { from_marker: MarkerRef::Id(from), to_marker: MarkerRef::Id(to) })
+    let range = motion::markers::MarkersRange { from_marker: MarkerRef::Id(from), to_marker: MarkerRef::Id(to) };
+    RangeInput::Markers(range)
 }

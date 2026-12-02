@@ -364,7 +364,12 @@ fn queue_row(app: &FrankApp, ui: &mut Ui, index: usize, item: &RenderItem) -> Ro
 
 /// The row's "Render settings" line: the range it renders, in seconds and frames, in red when it can't render (a
 /// deleted marker, no work area). A click opens the range menu; returns the range picked there.
-fn range_setting(ui: &mut Ui, at: egui::Pos2, composition: Option<&Composition>, item: &RenderItem) -> Option<RangeInput> {
+fn range_setting(
+    ui: &mut Ui,
+    at: egui::Pos2,
+    composition: Option<&Composition>,
+    item: &RenderItem,
+) -> Option<RangeInput> {
     let label = item.range.label(composition);
     let (text, color) = match composition.map(|composition| (composition, item.range.span(composition))) {
         Some((composition, Ok(span))) => {
@@ -384,7 +389,8 @@ fn range_setting(ui: &mut Ui, at: egui::Pos2, composition: Option<&Composition>,
     let text_rect = ui.painter().text(at, Align2::LEFT_CENTER, text, theme::regular(theme::UI_XS), color);
     let composition = composition?;
     let response = ui.interact(text_rect, ui.scope_id().with(("motion-queue-range", item.id)), Sense::click());
-    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Change what this item renders");
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let response = response.on_hover_text("Change what this item renders");
     let mut picked = None;
     egui::Popup::menu(&response)
         .frame(widgets::menu_frame())
@@ -412,7 +418,11 @@ fn range_menu(ui: &mut Ui, composition: &Composition, current: RenderRange) -> O
         ui.close();
     }
     let area = composition.work_area.map(|_| composition.play_span());
-    let area_hint = area.map_or("None set".to_owned(), |span| format!("{:.1}–{:.1} s", span.start_ms / 1_000.0, span.end_ms / 1_000.0));
+    let seconds = |time_ms: f32| time_ms / 1_000.0;
+    let area_hint = match area {
+        Some(span) => format!("{:.1}–{:.1} s", seconds(span.start_ms), seconds(span.end_ms)),
+        None => "None set".to_owned(),
+    };
     let area_row = ui.add_enabled_ui(area.is_some(), |ui| {
         widgets::menu_row(ui, kind(current == RenderRange::WorkArea), None, "Work area", &area_hint)
     });
@@ -423,7 +433,9 @@ fn range_menu(ui: &mut Ui, composition: &Composition, current: RenderRange) -> O
     let mut ruler_markers: Vec<&fc_core::motion::markers::Marker> = composition.markers.iter().collect();
     ruler_markers.sort_by(|a, b| composition.marker_time_ms(a).total_cmp(&composition.marker_time_ms(b)));
     if ruler_markers.len() < 2 {
-        ui.add_enabled_ui(false, |ui| widgets::menu_row(ui, MenuRowKind::Default, None, "Between markers", "Needs two"));
+        ui.add_enabled_ui(false, |ui| {
+            widgets::menu_row(ui, MenuRowKind::Default, None, "Between markers", "Needs two")
+        });
         return picked;
     }
     let (from, to) = match current {
@@ -438,10 +450,14 @@ fn range_menu(ui: &mut Ui, composition: &Composition, current: RenderRange) -> O
             let name = if marker.name.is_empty() { format!("Marker {}", marker.id) } else { marker.name.clone() };
             let hint = format!("{:.2} s", composition.marker_time_ms(marker) / 1_000.0);
             if widgets::menu_row(ui, kind(is_current), None, &name, &hint).clicked() {
-                let other = |fallback: u64| if is_from { to.unwrap_or(fallback) } else { from.unwrap_or(fallback) };
-                let neighbour = neighbour_of(&ruler_markers, marker.id, is_from);
-                let (from_id, to_id) = if is_from { (marker.id, other(neighbour)) } else { (other(neighbour), marker.id) };
-                picked = Some(super::edit::markers::between(from_id, to_id));
+                // The other end stays; without one, a first pick takes the marker next to this one.
+                let neighbour = neighbour_of(&ruler_markers, marker.id);
+                let range = if is_from {
+                    super::edit::markers::between(marker.id, to.unwrap_or(neighbour))
+                } else {
+                    super::edit::markers::between(from.unwrap_or(neighbour), marker.id)
+                };
+                picked = Some(range);
                 ui.close();
             }
         }
@@ -449,11 +465,13 @@ fn range_menu(ui: &mut Ui, composition: &Composition, current: RenderRange) -> O
     picked
 }
 
-/// The marker after `id` (for a new From) or before it (for a new To), so a first pick is already a range.
-fn neighbour_of(markers: &[&fc_core::motion::markers::Marker], id: u64, wants_after: bool) -> u64 {
+/// The marker after `id` in time, else the one before it, so a first pick is already a range (the range sorts its
+/// two ends by time).
+fn neighbour_of(markers: &[&fc_core::motion::markers::Marker], id: u64) -> u64 {
     let Some(index) = markers.iter().position(|marker| marker.id == id) else { return id };
-    let neighbour = if wants_after { markers.get(index + 1) } else { index.checked_sub(1).and_then(|before| markers.get(before)) };
-    neighbour.or_else(|| if wants_after { markers.get(index.wrapping_sub(1)) } else { markers.get(index + 1) }).map_or(id, |marker| marker.id)
+    let after = markers.get(index + 1);
+    let before = index.checked_sub(1).and_then(|previous| markers.get(previous));
+    after.or(before).map_or(id, |marker| marker.id)
 }
 
 /// A state's words and colour: the colour is only on the state (pen M-09).

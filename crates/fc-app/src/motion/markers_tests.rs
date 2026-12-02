@@ -133,7 +133,8 @@ fn the_screen_draws_markers_layer_markers_the_shade_and_the_queue_rows_range() {
 
 #[test]
 fn a_queue_item_renders_only_its_range() {
-    if !std::process::Command::new(fc_core::bundled::program("ffmpeg")).arg("-version").output().is_ok_and(|out| out.status.success()) {
+    let ffmpeg = std::process::Command::new(fc_core::bundled::program("ffmpeg")).arg("-version").output();
+    if !ffmpeg.is_ok_and(|out| out.status.success()) {
         return;
     }
     let mut harness = opened("queue-range");

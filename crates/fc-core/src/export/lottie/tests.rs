@@ -258,7 +258,10 @@ fn a_range_starts_the_file_at_its_start_and_carries_the_markers_inside_it() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|marker| (marker["cm"].as_str().unwrap().to_owned(), marker["tm"].as_f64().unwrap(), marker["dr"].as_f64().unwrap()))
+        .map(|marker| {
+            let name = marker["cm"].as_str().unwrap().to_owned();
+            (name, marker["tm"].as_f64().unwrap(), marker["dr"].as_f64().unwrap())
+        })
         .collect();
     assert_eq!(markers, vec![("Intro end".into(), 0.0, 0.0), ("Loop".into(), 1.0, 3.0)]);
     // Frame 2 of the file is composition time 500 ms.

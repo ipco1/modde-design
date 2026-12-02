@@ -404,7 +404,8 @@ fn markers_by_name_set_the_work_area_and_a_queue_item_renders_only_between_them(
     assert_eq!(added["compositions"][0]["markers"][0]["name"], "Intro end", "{added}");
     session.ok("marker_add", json!({ "board": board, "name": "Loop end", "time_ms": 800, "color": "purple" }));
     session.ok("marker_update", json!({ "board": board, "marker": "Loop end", "note": "back to the intro end" }));
-    let set = session.ok("work_area_set", json!({ "board": board, "from_marker": "Intro end", "to_marker": "Loop end" }));
+    let between = json!({ "board": board, "from_marker": "Intro end", "to_marker": "Loop end" });
+    let set = session.ok("work_area_set", between);
     assert_eq!(set["compositions"][0]["work_area"], json!({ "start_ms": 300.0, "end_ms": 800.0 }));
     let range = json!({ "from_marker": "Intro end", "to_marker": "Loop end" });
     session.ok("render_queue_add", json!({ "board": board, "format": "png_sequence", "scale": 0.25, "range": range }));
@@ -424,7 +425,8 @@ fn markers_by_name_set_the_work_area_and_a_queue_item_renders_only_between_them(
     assert_eq!(items[0]["file"]["frames"], 5, "0.5 s at 10 fps: {rendered}");
     assert!(session.root().join("renders/Screen-png/frame-00005.png").exists());
     assert!(!session.root().join("renders/Screen-png/frame-00006.png").exists());
-    let lottie: Value = serde_json::from_slice(&std::fs::read(items[1]["file"]["path"].as_str().unwrap()).unwrap()).unwrap();
+    let lottie_path = items[1]["file"]["path"].as_str().unwrap();
+    let lottie: Value = serde_json::from_slice(&std::fs::read(lottie_path).unwrap()).unwrap();
     assert_eq!((lottie["ip"].as_f64(), lottie["op"].as_f64()), (Some(0.0), Some(5.0)));
     assert_eq!(lottie["markers"][0]["cm"], "Intro end");
 
@@ -435,5 +437,6 @@ fn markers_by_name_set_the_work_area_and_a_queue_item_renders_only_between_them(
     let rendered = session.ok("render_queue_render", json!({ "board": board, "ids": [1] }));
     assert!(rendered["items"][0]["error"].as_str().unwrap().contains("marker 2"), "{rendered}");
     session.ok("work_area_set", json!({ "board": board, "clear": true }));
-    assert!(session.fail("composition_export", json!({ "board": board, "range": "work_area" })).contains("no work area"));
+    let refused = session.fail("composition_export", json!({ "board": board, "range": "work_area" }));
+    assert!(refused.contains("no work area"), "{refused}");
 }

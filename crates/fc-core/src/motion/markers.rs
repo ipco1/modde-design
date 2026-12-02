@@ -152,7 +152,9 @@ impl Composition {
                 let mut matches = self.markers.iter().filter(|marker| marker.name == *name);
                 match (matches.next(), matches.next()) {
                     (Some(marker), None) => Ok(marker),
-                    (None, _) => Err(format!("no marker is named `{name}` in `{}`; timeline_read lists them", self.name)),
+                    (None, _) => {
+                        Err(format!("no marker is named `{name}` in `{}`; timeline_read lists them", self.name))
+                    }
                     (Some(_), Some(_)) => Err(format!("several markers are named `{name}`; give its id")),
                 }
             }
@@ -241,7 +243,9 @@ impl RenderRange {
         match self {
             RenderRange::Whole => "Whole composition".into(),
             RenderRange::WorkArea => "Work area".into(),
-            RenderRange::Markers { from, to } => format!("Between markers {} → {}", marker_name(*from), marker_name(*to)),
+            RenderRange::Markers { from, to } => {
+                format!("Between markers {} → {}", marker_name(*from), marker_name(*to))
+            }
             RenderRange::Custom { start_ms, end_ms } => format!("Custom {start_ms:.0}–{end_ms:.0} ms"),
         }
     }
@@ -296,7 +300,9 @@ impl RangeInput {
                 if !times.start_ms.is_finite() || !times.end_ms.is_finite() {
                     return Err("a range's start_ms and end_ms must be numbers".into());
                 }
-                RenderRange::Custom { start_ms: times.start_ms.min(times.end_ms), end_ms: times.start_ms.max(times.end_ms) }
+                let start_ms = times.start_ms.min(times.end_ms);
+                let end_ms = times.start_ms.max(times.end_ms);
+                RenderRange::Custom { start_ms, end_ms }
             }
         };
         range.span(composition)?;
