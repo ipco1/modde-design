@@ -34,6 +34,7 @@ use crate::command::{CommandError, Outcome};
 use crate::design_tree::NodeRef;
 use crate::design_tree::spec::ColorValue;
 use crate::model::Document;
+use crate::trash::PlacedComposition;
 use crate::variables::Palette;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -258,8 +259,10 @@ pub struct CompositionNest {
     pub start_ms: Option<f32>,
 }
 
-/// Deletes a composition with its layers and keys; the frame stays as designed. When it was its frame's default,
-/// the frame's next composition becomes the default.
+/// Deletes a composition with its layers, keys, markers and settings; the frame stays as designed. It goes to the
+/// project trash (`trash_list`, then `trash_restore` puts it back with the same id), and render queue items that
+/// point at it show "Composition missing" until then. When it was its frame's default, the frame's next
+/// composition becomes the default.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CompositionDelete {
     pub composition: NodeRef,
@@ -758,12 +761,12 @@ pub struct RenderQueueRemove {
 type Result<T> = std::result::Result<T, String>;
 
 /// Applies a Motion command to a board, whose project's variables are `palette` (fill keys may name a colour
-/// variable). On error nothing changes.
+/// variable). On error nothing changes. Returns the compositions `composition_delete` took off, for the trash.
 pub fn apply(
     doc: &mut Document,
     command: &MotionCommand,
     palette: &Palette,
-) -> std::result::Result<Outcome, CommandError> {
+) -> std::result::Result<(Outcome, Vec<PlacedComposition>), CommandError> {
     let MotionCommand::Apply(apply) = command;
     if apply.ops.is_empty() {
         return Err(CommandError("give at least one operation in `ops`".into()));
@@ -783,11 +786,12 @@ pub fn apply(
         parts: Vec::new(),
         names: std::collections::BTreeMap::new(),
         notes: Vec::new(),
+        deleted: Vec::new(),
     };
     for (index, op) in apply.ops.iter().enumerate() {
         run.op(op).map_err(|error| CommandError(format!("op {} ({}): {error}", index + 1, op.name())))?;
     }
-    let Run { doc: edited, compositions, render_queue, queued, parts, names, notes, .. } = run;
+    let Run { doc: edited, compositions, render_queue, queued, parts, names, notes, deleted, .. } = run;
     // `composition_nest` placed instances on a copy of the board; it replaces the board, then the timeline.
     if let Cow::Owned(edited) = edited {
         *doc = edited;
@@ -796,7 +800,7 @@ pub fn apply(
     doc.timeline.render_queue = render_queue;
     // New bound keys need the colours a main's instances in other modes play.
     crate::motion::variables::resolve_keys(doc, palette);
-    Ok(Outcome { items: queued, parts, names, notes, ..Default::default() })
+    Ok((Outcome { items: queued, parts, names, notes, ..Default::default() }, deleted))
 }
 
 /// The operations of one call, on a copy of the board's compositions.
@@ -817,6 +821,8 @@ struct Run<'a> {
     names: std::collections::BTreeMap<String, crate::Id>,
     /// What the call left undone and why (`Outcome::notes`).
     notes: Vec<String>,
+    /// Compositions `composition_delete` took off, each with its place when it went.
+    deleted: Vec<PlacedComposition>,
 }
 
 impl Run<'_> {

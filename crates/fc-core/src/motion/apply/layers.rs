@@ -213,7 +213,8 @@ impl Run<'_> {
 
     pub(super) fn composition_delete(&mut self, delete: &CompositionDelete) -> Result<()> {
         let index = self.composition(&Some(delete.composition.clone()))?;
-        self.compositions.remove(index);
+        let composition = self.compositions.remove(index);
+        self.deleted.push(crate::trash::PlacedComposition { index, composition });
         self.current = None;
         Ok(())
     }

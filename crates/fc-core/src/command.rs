@@ -729,7 +729,9 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
         // places instances, so it takes the Design path below.
         C::Motion(motion) if !motion.edits_design() => {
             let palette = crate::variables::Palette::of(ws, motion.board());
-            crate::motion::apply::apply(doc_mut(ws, motion.board())?, motion, &palette)
+            let (outcome, deleted) = crate::motion::apply::apply(doc_mut(ws, motion.board())?, motion, &palette)?;
+            crate::trash::trash_compositions(ws, motion.board(), deleted, stamp);
+            Ok(outcome)
         }
         C::BoardCreate(c) => board_create(ws, c),
         C::BoardRename(c) => {
@@ -785,9 +787,14 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
                 C::Design(_) | C::Motion(_) => None,
                 _ => crate::components::Before::note(doc),
             };
+            let mut deleted_compositions = Vec::new();
             let outcome = match cmd {
                 C::Design(design) => crate::design_tree::apply::apply(doc, design, &palette)?,
-                C::Motion(motion) => crate::motion::apply::apply(doc, motion, &palette)?,
+                C::Motion(motion) => {
+                    let (outcome, deleted) = crate::motion::apply::apply(doc, motion, &palette)?;
+                    deleted_compositions = deleted;
+                    outcome
+                }
                 _ => apply_doc(doc, cmd, stamp)?,
             };
             // Bound values first, so a gap or padding variable is in place for the layout.
@@ -811,6 +818,7 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
             // A frame's mode reaches the items that joined it.
             crate::variables::resolve(doc, &palette);
             kinds::drawing::magnet::follow(doc, stuck);
+            crate::trash::trash_compositions(ws, board, deleted_compositions, stamp);
             Ok(outcome)
         }
     }

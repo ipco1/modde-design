@@ -328,7 +328,7 @@ fn trashed_items(app: &FrankApp, project: fc_core::BoardId) -> usize {
         .filter(|entry| entries.contains(&entry.id))
         .map(|entry| match &entry.content {
             Trashed::Items(items) => items.items.len(),
-            Trashed::Project(_) => 1,
+            Trashed::Project(_) | Trashed::Composition(_) => 1,
         })
         .sum()
 }

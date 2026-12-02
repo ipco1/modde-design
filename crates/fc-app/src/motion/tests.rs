@@ -147,6 +147,23 @@ fn entering_motion_on_a_design_space_makes_the_frames_composition_and_opens_its_
 }
 
 #[test]
+fn deleting_a_composition_in_the_browser_puts_it_in_the_trash_and_restore_brings_it_back() {
+    use fc_core::trash::{self, TrashCommand, TrashListArgs, TrashRestore};
+    let mut harness = Harness::new("trash");
+    let card = harness.id("card");
+    let before = harness.composition().clone();
+    edit::delete_composition(&mut harness.app, card); // the browser's Delete on the composition
+    harness.frame(vec![]);
+    assert!(harness.app.doc.timeline.compositions.is_empty());
+    let rows = trash::list(&harness.app.ws, &TrashListArgs::default());
+    assert_eq!(rows[0].label, "Composition “Card” of “Card”", "the trash window shows it");
+    let restore = TrashRestore { entries: vec![rows[0].entry] };
+    harness.app.dispatch(Command::Trash(TrashCommand::Restore(restore))).unwrap();
+    harness.frame(vec![]);
+    assert_eq!(harness.app.doc.timeline.compositions, vec![before]);
+}
+
+#[test]
 fn draft_and_design_keys_do_not_fire_in_motion_and_p_s_r_t_reveal_properties() {
     let mut harness = Harness::new("scoped-keys");
     let badge = harness.id("badge");
