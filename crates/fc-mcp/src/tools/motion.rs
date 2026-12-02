@@ -13,7 +13,7 @@ use fc_core::design_tree::NodeRef;
 use fc_core::motion::apply::{
     AnimationStyleApply, CompositionCreate, CompositionDelete, CompositionNest, CompositionUpdate,
     KeysInterpolationSet, KeysMove, KeysPaste, KeysQuantize, KeysRemove, KeysScale, KeysSet, LayerTimingUpdate,
-    LayersSequence, LayersStagger, MotionPathSet, RenderQueueAdd, RenderQueueRemove,
+    LayersSequence, LayersStagger, MotionPathSet, RenderQueueAdd, RenderQueueRemove, VariantTransition,
 };
 use fc_core::motion::read::{self, CompositionList, KeysCopy, TimelineRead, TimelineView};
 use fc_core::motion::{MotionApply, MotionCommand, MotionOp, evaluate, target};
@@ -63,6 +63,7 @@ pub(super) fn tools() -> Vec<Tool> {
         op_tool!("keys_interpolation_set", KeysInterpolationSet),
         op_tool!("keys_quantize", KeysQuantize),
         op_tool!("motion_path_set", MotionPathSet),
+        op_tool!("variant_transition", VariantTransition),
         op_tool!("layer_timing_update", LayerTimingUpdate),
         op_tool!("layers_stagger", LayersStagger),
         op_tool!("layers_sequence", LayersSequence),
@@ -147,6 +148,9 @@ fn on_board<T: JsonSchema>() -> schemars::Schema {
 struct Applied {
     #[serde(flatten)]
     timeline: TimelineView,
+    /// What the call left undone and why (a variant transition's differences no property animates).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    notes: Vec<String>,
 }
 
 fn motion_apply(server: &mut Server, args: Value) -> Result<Value, String> {
@@ -157,10 +161,10 @@ fn motion_apply(server: &mut Server, args: Value) -> Result<Value, String> {
 
 fn run_ops(server: &mut Server, board: BoardId, ops: Vec<MotionOp>) -> Result<Value, String> {
     let command = Command::Motion(MotionCommand::Apply(MotionApply { board, ops }));
-    server.apply(command)?;
+    let outcome = server.apply(command)?;
     let (doc, _) = server.board_doc(board)?;
     let read = TimelineRead { board, include_keys: Some(false), ..Default::default() };
-    to_json(Applied { timeline: read::timeline(&doc, &read)? })
+    to_json(Applied { timeline: read::timeline(&doc, &read)?, notes: outcome.notes })
 }
 
 // ------------------------------------------------------------------ reads

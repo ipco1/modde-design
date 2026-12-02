@@ -391,3 +391,33 @@ fn composition_nest_puts_scenes_in_a_film_that_plays_them_in_order_and_undoes_as
     let text = read.to_string();
     assert!(!text.contains("instance"), "one undo takes the nest and the chain out again: {text}");
 }
+
+#[test]
+fn variant_transition_keys_a_set_from_its_variants_and_says_what_it_could_not_animate() {
+    let mut session = Session::new();
+    let project = session.project();
+    let space = session.ok("board_create", json!({ "parent": project, "name": "System", "kind": "Design" }));
+    let board = space["boards"][0].as_u64().unwrap();
+    session.ok("variables_set", json!({ "board": board, "variables": [
+        { "name": "ink", "value": "#0C0A09" }, { "name": "ink-hover", "value": "#3F3B37" }] }));
+    let button = |state: &str, fill: &str, color: &str| json!({ "type": "component", "variant": { "state": state },
+        "layout": "horizontal", "padding": [8, 12], "fill": fill,
+        "children": [{ "type": "text", "key": "label", "text": "Save", "color": color }] });
+    let ops = json!([{ "op": "insert", "node": { "type": "component_set", "name": "Button", "children": [
+        button("default", "$ink", "#FFFFFF"), button("hover", "$ink-hover", "#FFFF00")] } }]);
+    session.ok("design_apply", json!({ "board": board, "ops": ops }));
+    let applied = session.ok("variant_transition", json!({ "board": board, "component": "Button",
+        "from": { "state": "default" }, "steps": [{ "to": { "state": "hover" }, "duration_ms": 150 }] }));
+    let composition = &applied["compositions"][0];
+    assert_eq!((composition["name"].clone(), composition["duration_ms"].clone()), (json!("default → hover"), json!(150.0)));
+    let notes = applied["notes"].as_array().unwrap();
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].as_str().unwrap().contains("text colour differs"), "{notes:?}");
+    let timeline = session.ok("timeline_read", json!({ "board": board, "properties": ["fill"] }));
+    let keys = &timeline["compositions"][0]["layers"][0]["tracks"][0]["keys"];
+    assert_eq!(keys, &json!([{ "time_ms": 0.0, "value": "$ink", "easing": "ease_out" },
+        { "time_ms": 150.0, "value": "$ink-hover" }]));
+    let error = session.fail("variant_transition", json!({ "board": board, "component": "Button",
+        "from": { "state": "default" }, "steps": [{ "to": { "state": "pressed" } }] }));
+    assert!(error.contains("its variants are: state=default; state=hover"), "{error}");
+}

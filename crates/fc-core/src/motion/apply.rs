@@ -14,6 +14,7 @@
 mod keys;
 mod layers;
 mod nest;
+mod transition;
 
 pub use keys::MAX_SCALE_FACTOR;
 
@@ -28,6 +29,7 @@ use crate::design_tree::spec::ColorValue;
 use crate::model::Document;
 use crate::variables::Palette;
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use crate::workspace::BoardId;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -92,6 +94,7 @@ pub enum MotionOp {
     KeysInterpolationSet(KeysInterpolationSet),
     KeysQuantize(KeysQuantize),
     MotionPathSet(MotionPathSet),
+    VariantTransition(VariantTransition),
     LayerTimingUpdate(LayerTimingUpdate),
     LayersStagger(LayersStagger),
     LayersSequence(LayersSequence),
@@ -116,6 +119,7 @@ impl MotionOp {
             MotionOp::KeysInterpolationSet(_) => "keys_interpolation_set",
             MotionOp::KeysQuantize(_) => "keys_quantize",
             MotionOp::MotionPathSet(_) => "motion_path_set",
+            MotionOp::VariantTransition(_) => "variant_transition",
             MotionOp::LayerTimingUpdate(_) => "layer_timing_update",
             MotionOp::LayersStagger(_) => "layers_stagger",
             MotionOp::LayersSequence(_) => "layers_sequence",
@@ -462,6 +466,60 @@ pub struct PathPointInput {
     pub path_out: Option<Option<[f32; 2]>>,
 }
 
+// ------------------------------------------------------------------ variant transitions
+
+/// Animates a component from one of its variants to others, with keys computed from the variants' own values
+/// (Motion: "Transition to variant" in a main component's properties, MO16.2; Figma's "Change to" with smart
+/// animate). Name the variants it starts from with `component` (the set: `"Button"`) and `from` (`{"state":
+/// "default"}`: every variant of the set with those values, so both `type=primary` and `type=secondary`), or give
+/// one main's `composition`. Each step goes to the variant whose values are the one before's with `to` laid over
+/// (`{"state": "hover"}`), in `duration_ms` with `easing`, after `delay_ms`. Each main gets a composition if it has
+/// none (named after the steps, played once; every instance plays it), long enough for the transition, and keys on
+/// every node whose position, size, corner radius, opacity or fill differs between the variants (nodes are paired
+/// by their key or layer name). Fills bound to a colour variable stay bound, so modes still work. So the last
+/// frame of each step is that variant. What differs but can't animate (text colour, stroke, text, a layer only one
+/// variant shows) is listed in the answer's `notes`. Keys already there at those instants are replaced.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct VariantTransition {
+    /// The component set (or one main): its name, path, id or `"@key"`. Leave out to use `composition`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub component: Option<NodeRef>,
+    /// With `component`: the variant values the transition starts from; every variant of the set that has them gets
+    /// its own transition. Default: every variant.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub from: BTreeMap<String, String>,
+    /// Instead of `component`: the main component whose composition it goes in (its frame). Default: the composition
+    /// the previous operation used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub composition: Option<NodeRef>,
+    /// The name of a composition made for a main without one. Default: the variant values it goes through
+    /// (`"default → hover → pressed"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Composition time where the first step starts. Default 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_ms: Option<f32>,
+    /// The variants it goes to, in order (at most 16).
+    pub steps: Vec<TransitionStep>,
+}
+
+/// One step of a variant transition.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TransitionStep {
+    /// The variant values that change (`{"state": "hover"}`); the others stay as in the variant before.
+    pub to: BTreeMap<String, String>,
+    /// How long the step takes. Default 300 (Figma's smart animate).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<f32>,
+    /// Default `ease_out`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub easing: Option<Easing>,
+    /// A hold on the variant before, before this step starts. Default 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delay_ms: Option<f32>,
+}
+
 // ------------------------------------------------------------------ layers
 
 /// Changes when nodes show and shift them in time (Motion: drag a layer's bar or its ends, `[` and `]`).
@@ -563,11 +621,12 @@ pub fn apply(
         current: None,
         queued: Vec::new(),
         names: std::collections::BTreeMap::new(),
+        notes: Vec::new(),
     };
     for (index, op) in apply.ops.iter().enumerate() {
         run.op(op).map_err(|error| CommandError(format!("op {} ({}): {error}", index + 1, op.name())))?;
     }
-    let Run { doc: edited, compositions, render_queue, queued, names, .. } = run;
+    let Run { doc: edited, compositions, render_queue, queued, names, notes, .. } = run;
     // `composition_nest` placed instances on a copy of the board; it replaces the board, then the timeline.
     if let Cow::Owned(edited) = edited {
         *doc = edited;
@@ -576,7 +635,7 @@ pub fn apply(
     doc.timeline.render_queue = render_queue;
     // New bound keys need the colours a main's instances in other modes play.
     crate::motion::variables::resolve_keys(doc, palette);
-    Ok(Outcome { items: queued, names, ..Default::default() })
+    Ok(Outcome { items: queued, names, notes, ..Default::default() })
 }
 
 /// The operations of one call, on a copy of the board's compositions.
@@ -593,6 +652,8 @@ struct Run<'a> {
     queued: Vec<u64>,
     /// Nodes this call made, by name (`composition_nest`'s instances, by their frames' names).
     names: std::collections::BTreeMap<String, crate::Id>,
+    /// What the call left undone and why (`Outcome::notes`).
+    notes: Vec<String>,
 }
 
 impl Run<'_> {
@@ -611,6 +672,7 @@ impl Run<'_> {
             MotionOp::KeysInterpolationSet(set) => self.keys_interpolation_set(set),
             MotionOp::KeysQuantize(quantize) => self.keys_quantize(quantize),
             MotionOp::MotionPathSet(path) => self.motion_path_set(path),
+            MotionOp::VariantTransition(transition) => self.variant_transition(transition),
             MotionOp::LayerTimingUpdate(update) => self.layer_timing_update(update),
             MotionOp::LayersStagger(stagger) => self.layers_stagger(stagger),
             MotionOp::LayersSequence(sequence) => self.layers_sequence(sequence),

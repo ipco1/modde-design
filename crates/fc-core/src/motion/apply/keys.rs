@@ -74,7 +74,7 @@ impl Run<'_> {
     }
 
     /// Writes `tracks` (key times after `start_ms`) on each node, the next node `stagger_ms` later.
-    fn write_keys(
+    pub(super) fn write_keys(
         &mut self,
         index: usize,
         nodes: &[Id],
