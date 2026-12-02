@@ -7,11 +7,16 @@
 //!
 //! Images, GIFs and videos decode near the size their card covers on screen, and decode again sharper when the
 //! card grows past that. The GIFs on screen share `GIF_TEXTURE_BUDGET` for their frames.
+//!
+//! Settings › Media reaches the cache through [`MediaCache::set_playback`] (how many videos play, when GIFs move,
+//! video sound), which the canvas calls once per frame, and [`MediaCache::set_heard_video`] (the one video whose
+//! sound plays).
 
 pub mod audio;
 pub mod frame_preview;
 pub mod pdf;
 pub mod still;
+pub mod tools;
 pub mod video;
 
 use eframe::egui;
@@ -34,7 +39,8 @@ const VIDEO_MAX_SIDE: u32 = 1024;
 /// Posters are stills shown on every video card, so they stay small.
 // ponytail: 512 px keeps 50 posters ~60 MB of VRAM; zoomed-in paused videos look a bit soft.
 const POSTER_SIDE: u32 = 512;
-/// At most this many videos decode at once (each is an ffmpeg process + a texture upload per frame).
+/// At most this many videos decode at once by default (each is an ffmpeg process + a texture upload per frame);
+/// Settings › Media › Videos playing at once changes it (`PlaybackPrefs::max_playing`).
 /// The hovered card always plays on top of this. Others keep their last frame / poster.
 // ponytail: 6 keeps a laptop smooth with 1080p sources; raise if machines are faster.
 const MAX_PLAYING: usize = 6;
@@ -71,6 +77,11 @@ pub struct MediaCache {
     next_gen: u64,
     /// Videos granted playback this frame (see MAX_PLAYING).
     playing_now: usize,
+    /// Settings › Media: the video budget, when GIFs move, video sound.
+    playback: PlaybackPrefs,
+    /// The video whose sound may play (the one clicked), and the one whose sound plays now.
+    heard_video: Option<HeardVideo>,
+    sounding_video: Option<audio::CardKey>,
     /// `GIF_TEXTURE_BUDGET`, kept as a field so tests can make it small.
     gif_budget: usize,
     /// Playback speed of each video the user sped up or slowed down (`video.rs`), kept while the app runs.
@@ -81,6 +92,34 @@ pub struct MediaCache {
     pub pdf: pdf::PdfPreviews,
     /// Design frames sent to Draft, still or playing (MO28).
     pub frame_previews: frame_preview::FramePreviews,
+    /// Whether ffmpeg and pdftoppm are on this computer (Settings › Media).
+    pub tools: tools::ToolsCheck,
+}
+
+/// Settings › Media's playback preferences, as the cache uses them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlaybackPrefs {
+    /// Videos that play at once besides the hovered one.
+    pub max_playing: usize,
+    pub gif_playback: crate::prefs::GifPlayback,
+    pub video_sound: crate::prefs::VideoSound,
+}
+
+impl Default for PlaybackPrefs {
+    fn default() -> Self {
+        PlaybackPrefs {
+            max_playing: MAX_PLAYING,
+            gif_playback: crate::prefs::GifPlayback::default(),
+            video_sound: crate::prefs::VideoSound::default(),
+        }
+    }
+}
+
+/// A video card whose sound may play: its card and its asset (the cache key the card asks with).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeardVideo {
+    pub card: audio::CardKey,
+    pub asset: String,
 }
 
 /// Whether a GIF steps through its frames (a card on the canvas) or stays on its first one (a thumbnail).
@@ -250,6 +289,41 @@ fn decode_side(display_px: f32, max_side: u32) -> u32 {
     side.min(max_side)
 }
 
+/// How a GIF moves under Settings › Media › Play GIFs: thumbnails never move; on the canvas "Always" moves every
+/// GIF, "On hover" only the one under the pointer (`is_engaged`), "Never" none.
+fn gif_motion(motion: Motion, playback: crate::prefs::GifPlayback, is_engaged: bool) -> Motion {
+    use crate::prefs::GifPlayback;
+    match (motion, playback) {
+        (Motion::Still, _) | (_, GifPlayback::Never) => Motion::Still,
+        (Motion::Animated, GifPlayback::Always) => Motion::Animated,
+        (Motion::Animated, GifPlayback::WhenHovered) if is_engaged => Motion::Animated,
+        (Motion::Animated, GifPlayback::WhenHovered) => Motion::Still,
+    }
+}
+
+/// What the video sound does this frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SoundDecision {
+    Keep,
+    Stop,
+    Start { from_ms: u64 },
+}
+
+/// The video sound's next step: `sounding` plays now, `wanted` is the clicked video, `position_ms` where that video
+/// is while it plays (`None` while it doesn't).
+fn sound_decision(
+    sounding: Option<audio::CardKey>,
+    wanted: Option<audio::CardKey>,
+    position_ms: Option<u64>,
+) -> SoundDecision {
+    match (sounding, wanted, position_ms) {
+        (Some(now), Some(card), Some(_)) if now == card => SoundDecision::Keep,
+        (_, Some(_), Some(from_ms)) => SoundDecision::Start { from_ms },
+        (Some(_), _, _) => SoundDecision::Stop,
+        (None, _, _) => SoundDecision::Keep,
+    }
+}
+
 /// Whether a card needs a sharper decode: it now covers at least twice the side its pixels were decoded at, and
 /// the source (`natural` pixel size, if known) has more pixels to give.
 fn wants_sharper(decoded_side: u32, wanted_side: u32, natural: Option<egui::Vec2>) -> bool {
@@ -286,11 +360,15 @@ impl MediaCache {
             frame_no: 0,
             next_gen: 0,
             playing_now: 0,
+            playback: PlaybackPrefs::default(),
+            heard_video: None,
+            sounding_video: None,
             gif_budget: GIF_TEXTURE_BUDGET,
             video_rates: HashMap::new(),
             audio: audio::AudioPlayer::default(),
             pdf: pdf::PdfPreviews::default(),
             frame_previews: frame_preview::FramePreviews::new(assets_dir.clone()),
+            tools: tools::ToolsCheck::default(),
             assets_dir,
         }
     }
@@ -331,9 +409,21 @@ impl MediaCache {
         self.frame_for(ctx, asset, kind, request)
     }
 
+    /// Settings › Media's preferences for the frames that follow. Cheap; call once per frame.
+    pub fn set_playback(&mut self, playback: PlaybackPrefs) {
+        self.playback = playback;
+    }
+
+    /// The one video whose sound plays while it plays (the card clicked alone), or `None`. Under "Always muted" no
+    /// sound plays. Call once per frame; [`end_frame`](Self::end_frame) starts and stops the sound.
+    pub fn set_heard_video(&mut self, video: Option<HeardVideo>) {
+        self.heard_video = video;
+    }
+
     fn frame_for(&mut self, ctx: &egui::Context, asset: &str, kind: MediaKind, request: Request) -> MediaFrame {
         let Request { playing, hovered, display_px, motion } = request;
-        let playing = kind == MediaKind::Video && playing && (hovered || self.playing_now < MAX_PLAYING);
+        let motion = gif_motion(motion, self.playback.gif_playback, playing || hovered);
+        let playing = kind == MediaKind::Video && playing && (hovered || self.playing_now < self.playback.max_playing);
         if playing {
             self.playing_now += 1;
         }
@@ -526,10 +616,50 @@ impl MediaCache {
             let _ = self.jobs.send(Job::Drop(p));
         }
         self.evict_gifs_over_budget();
+        self.update_video_sound();
         self.pdf.end_frame();
         self.audio.end_frame(self.ctx.as_ref());
         self.frame_no += 1;
         self.playing_now = 0;
+    }
+
+    /// Starts the clicked video's sound when its video plays, and stops it when the video stops, another video is
+    /// clicked or the sound is turned off. A sound an audio card started is never stopped here.
+    // ponytail: the sound is a separate ffplay started at the video's position, so it can drift from the picture and
+    // stops at the end while the video loops; a sped-up or slowed-down video stays muted.
+    fn update_video_sound(&mut self) {
+        let wanted = match self.playback.video_sound {
+            crate::prefs::VideoSound::MutedUntilClicked => self.heard_video.clone(),
+            crate::prefs::VideoSound::AlwaysMuted => None,
+        };
+        let position_ms = wanted.as_ref().and_then(|video| self.audible_position_ms(&video.asset));
+        let decision = sound_decision(self.sounding_video, wanted.as_ref().map(|video| video.card), position_ms);
+        match decision {
+            SoundDecision::Keep => {}
+            SoundDecision::Stop => {
+                if let Some(card) = self.sounding_video.take()
+                    && self.audio.is_playing(card)
+                {
+                    self.audio.pause();
+                }
+            }
+            SoundDecision::Start { from_ms } => {
+                let Some(video) = wanted else { return };
+                let path = fc_core::assets::asset_path(&self.assets_dir, still::split_key(&video.asset).0);
+                self.audio.play(video.card, &audio::AudioSource::File(path), from_ms, None);
+                self.sounding_video = Some(video.card);
+            }
+        }
+    }
+
+    /// Where `asset`'s video is (ms) while it plays at normal speed; `None` otherwise.
+    fn audible_position_ms(&self, asset: &str) -> Option<u64> {
+        let Some(Content::Video { player: Player::Open(player), .. }) = self.entries.get(asset).map(|e| &e.content)
+        else {
+            return None;
+        };
+        let is_normal_speed = (player.rate() - 1.0).abs() < f32::EPSILON;
+        (player.is_playing() && is_normal_speed).then(|| player.position_ms())
     }
 
     /// Texture bytes a GIF that just finished decoding may keep: an equal share of the budget among the GIFs on
@@ -886,6 +1016,44 @@ mod tests {
         // Cached: the next call fails immediately without a new job.
         assert!(matches!(cache.frame(&ctx, "bad.png", MediaKind::Image, false), MediaFrame::Failed(_)));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod playback_prefs_tests {
+    use super::*;
+    use crate::prefs::GifPlayback;
+
+    #[test]
+    fn play_gifs_moves_every_gif_only_the_hovered_one_or_none_and_thumbnails_never() {
+        assert_eq!(gif_motion(Motion::Animated, GifPlayback::Always, false), Motion::Animated);
+        assert_eq!(gif_motion(Motion::Animated, GifPlayback::WhenHovered, false), Motion::Still);
+        assert_eq!(gif_motion(Motion::Animated, GifPlayback::WhenHovered, true), Motion::Animated);
+        assert_eq!(gif_motion(Motion::Animated, GifPlayback::Never, true), Motion::Still);
+        assert_eq!(gif_motion(Motion::Still, GifPlayback::Always, true), Motion::Still);
+    }
+
+    #[test]
+    fn the_clicked_videos_sound_starts_with_its_picture_and_stops_when_it_is_let_go() {
+        let first: audio::CardKey = (1, 10);
+        let second: audio::CardKey = (1, 11);
+        assert_eq!(sound_decision(None, Some(first), Some(1_500)), SoundDecision::Start { from_ms: 1_500 });
+        assert_eq!(sound_decision(Some(first), Some(first), Some(1_600)), SoundDecision::Keep, "plays on");
+        assert_eq!(sound_decision(Some(first), Some(second), Some(0)), SoundDecision::Start { from_ms: 0 });
+        assert_eq!(sound_decision(Some(first), None, None), SoundDecision::Stop, "nothing clicked");
+        assert_eq!(sound_decision(Some(first), Some(first), None), SoundDecision::Stop, "its video stopped");
+        assert_eq!(sound_decision(None, Some(first), None), SoundDecision::Keep, "waits for the picture");
+        assert_eq!(sound_decision(None, None, None), SoundDecision::Keep);
+    }
+
+    #[test]
+    fn the_video_budget_follows_the_preference() {
+        let dir = std::env::temp_dir().join(format!("fc-media-prefs-{}", std::process::id()));
+        let mut cache = MediaCache::new(dir);
+        assert_eq!(cache.playback.max_playing, MAX_PLAYING, "6 until the canvas hands over the preferences");
+        let playback = PlaybackPrefs { max_playing: 2, ..PlaybackPrefs::default() };
+        cache.set_playback(playback);
+        assert_eq!(cache.playback, playback);
     }
 }
 

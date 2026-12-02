@@ -125,11 +125,9 @@ pub fn divider(ui: &mut Ui) {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PillStatus {
     Ok,
-    #[expect(dead_code, reason = "the Media and Agent sections use the other states; being built")]
     Warning,
     #[expect(dead_code, reason = "the Media and Agent sections use the other states; being built")]
     Error,
-    #[expect(dead_code, reason = "the Media and Agent sections use the other states; being built")]
     Off,
 }
 
@@ -161,7 +159,6 @@ pub fn status_pill(ui: &mut Ui, status: PillStatus, label: &str) -> Response {
 }
 
 /// What a `Settings/Confirm` asks for.
-#[expect(dead_code, reason = "restore shortcuts and empty the trash ask with it; being built")]
 pub struct Confirm<'a> {
     pub title: &'a str,
     pub body: &'a str,
@@ -172,7 +169,6 @@ pub struct Confirm<'a> {
 
 /// The user's answer to a [`Confirm`] this frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(dead_code, reason = "restore shortcuts and empty the trash ask with it; being built")]
 pub enum ConfirmAnswer {
     Confirmed,
     Cancelled,
@@ -180,7 +176,6 @@ pub enum ConfirmAnswer {
 
 /// `Settings/Confirm`: a 400 px dialog over the Settings window with Cancel and the action. Call it every frame
 /// while the question is open; it answers once, on the frame the user picks.
-#[expect(dead_code, reason = "restore shortcuts and empty the trash ask with it; being built")]
 pub fn confirm(ctx: &egui::Context, id_salt: &str, question: &Confirm<'_>) -> Option<ConfirmAnswer> {
     const WIDTH: f32 = 400.0;
     let mut answer = None;

@@ -186,10 +186,11 @@ pub struct PrefsSet {
     /// `[]` turns every shortcut back on.
     #[serde(default)]
     pub disabled_shortcuts: Option<Vec<String>>,
-    /// New boards show the dot grid.
+    /// New boards show the dot grid (Settings › Canvas › Show the dot grid). On by default.
     #[serde(default)]
     pub new_board_shows_grid: Option<bool>,
-    /// The zoom new boards open with (0.05–8, 1 = 100 %). `null`: 100 %.
+    /// The zoom new boards open with (0.05–8, 1 = 100 %; Settings › Canvas › Start zoom). `null` (the default):
+    /// fitted to their content.
     #[serde(default, deserialize_with = "crate::patch::clearable", skip_serializing_if = "Option::is_none")]
     pub new_board_start_zoom: Option<Option<f32>>,
     // Each Settings track adds its fields under its own heading, so parallel work merges cleanly.
@@ -225,6 +226,48 @@ pub struct PrefsSet {
     // -- Keyboard shortcuts --
 
     // -- Canvas, Media, Storage --
+    /// The minimap shows in the board's corner (Settings › Canvas › Show the minimap). On by default. The toolbar's
+    /// and the View menu's minimap toggle (`view_set` `minimap`) still hide it for the moment.
+    #[serde(default)]
+    pub shows_minimap: Option<bool>,
+    /// Snap to grid (Settings › Canvas › Snap to grid, or the app menu's Preferences ›): new boards snap moved
+    /// items to their dot grid. The app also sets the open board's own setting (`board_update` `snaps_to_grid`),
+    /// which this field doesn't touch. On by default.
+    #[serde(default)]
+    pub new_board_snaps_to_grid: Option<bool>,
+    /// Moved items snap to the edges and centres of the items around them, with guide lines (Settings › Canvas ›
+    /// Snap to other items). On by default.
+    #[serde(default)]
+    pub snaps_to_items: Option<bool>,
+    /// Double-clicking empty canvas adds a note (Settings › Canvas › Double-click adds a note). On by default.
+    #[serde(default)]
+    pub double_click_adds_note: Option<bool>,
+    /// A creation tool (note, shape, pen…) stays picked after it adds something, to add several in a row
+    /// (Settings › Canvas › Keep the tool after use). Off by default: the tool goes back to Select.
+    #[serde(default)]
+    pub keeps_tool_after_use: Option<bool>,
+    /// How far one arrow key moves the selection, in world units, 0.1–1000 (Settings › Canvas › Nudge, first
+    /// field). 1 by default.
+    #[serde(default)]
+    pub nudge_small_px: Option<f32>,
+    /// How far Shift + an arrow key moves the selection, in world units, 0.1–1000 (Settings › Canvas › Nudge,
+    /// second field). 10 by default.
+    #[serde(default)]
+    pub nudge_big_px: Option<f32>,
+    /// How many videos play at once, 1–12 (Settings › Media › Videos playing at once); the rest show a still. The
+    /// video under the pointer always plays. 6 by default.
+    #[serde(default)]
+    pub max_playing_videos: Option<u32>,
+    /// When GIFs move (Settings › Media › Play GIFs). `always` by default.
+    #[serde(default)]
+    pub gif_playback: Option<GifPlayback>,
+    /// Whether a video's sound plays (Settings › Media › Video sound). `muted_until_clicked` by default.
+    #[serde(default)]
+    pub video_sound: Option<VideoSound>,
+    /// What happens to big images dropped, pasted or picked in the app (Settings › Media › Images on import).
+    /// `keep_original` by default. `media_import` over MCP always keeps the original.
+    #[serde(default)]
+    pub image_import: Option<ImageImport>,
 
     // -- Agent and MCP, Notifications, Language and region --
 }
@@ -383,6 +426,43 @@ pub fn call(root: &Path, req: &Request, timeout: std::time::Duration) -> std::io
 #[cfg(not(unix))]
 pub fn call(_root: &Path, _req: &Request, _timeout: std::time::Duration) -> std::io::Result<Response> {
     Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "live mode needs Unix sockets"))
+}
+
+// The preference types of Settings › Canvas, Media and Storage (`PrefsSet`).
+
+/// When GIFs on the board move.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum GifPlayback {
+    /// Every GIF on screen plays.
+    #[default]
+    Always,
+    /// A GIF plays while the pointer is over it; the others show their first frame.
+    WhenHovered,
+    /// GIFs show their first frame.
+    Never,
+}
+
+/// Whether videos play their sound.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum VideoSound {
+    /// Videos play muted; the one video you click (select alone) plays its sound.
+    #[default]
+    MutedUntilClicked,
+    /// Videos never play their sound.
+    AlwaysMuted,
+}
+
+/// What the app does with big images it imports.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ImageImport {
+    /// The file is copied as it is.
+    #[default]
+    KeepOriginal,
+    /// A photo longer than 4096 px on its long side is scaled down to 4096 px before it is copied.
+    ShrinkLarge,
 }
 
 #[cfg(test)]

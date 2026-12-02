@@ -56,9 +56,9 @@ pub struct Prefs {
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub disabled_shortcuts: BTreeSet<String>,
     /// New boards show the dot grid.
-    #[serde(default)]
+    #[serde(default = "is_on")]
     pub new_board_shows_grid: bool,
-    /// The zoom new boards open with the first time (1 = 100 %). `None`: 100 %.
+    /// The zoom new boards open with the first time (1 = 100 %). `None`: fitted to their content.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub new_board_start_zoom: Option<f32>,
     /// Font families picked last, newest first, at most [`MAX_RECENT_FONTS`].
@@ -92,6 +92,39 @@ pub struct Prefs {
     // -- Keyboard shortcuts --
 
     // -- Canvas, Media, Storage --
+    /// The minimap shows in the board's corner.
+    #[serde(default = "is_on")]
+    pub shows_minimap: bool,
+    /// New boards snap moved items to their grid.
+    #[serde(default = "is_on")]
+    pub new_board_snaps_to_grid: bool,
+    /// Moved items snap to the edges and centres of the items around them.
+    #[serde(default = "is_on")]
+    pub snaps_to_items: bool,
+    /// Double-clicking empty canvas adds a note.
+    #[serde(default = "is_on")]
+    pub double_click_adds_note: bool,
+    /// A creation tool stays picked after it adds something.
+    #[serde(default)]
+    pub keeps_tool_after_use: bool,
+    /// One arrow key moves the selection this far (world units), [`MIN_NUDGE`]–[`MAX_NUDGE`].
+    #[serde(default = "default_nudge_small")]
+    pub nudge_small_px: f32,
+    /// Shift + an arrow key moves the selection this far (world units), [`MIN_NUDGE`]–[`MAX_NUDGE`].
+    #[serde(default = "default_nudge_big")]
+    pub nudge_big_px: f32,
+    /// Videos that play at once, [`MIN_PLAYING_VIDEOS`]–[`MAX_PLAYING_VIDEOS`]; the hovered one plays on top.
+    #[serde(default = "default_max_playing_videos")]
+    pub max_playing_videos: u32,
+    /// When GIFs move.
+    #[serde(default)]
+    pub gif_playback: GifPlayback,
+    /// Whether a clicked video plays its sound.
+    #[serde(default)]
+    pub video_sound: VideoSound,
+    /// What the app does with big imported images.
+    #[serde(default)]
+    pub image_import: ImageImport,
 
     // -- Agent and MCP, Notifications, Language and region --
 }
@@ -103,7 +136,7 @@ impl Default for Prefs {
             shows_undo_redo: true,
             uses_24_hour_clock: true,
             disabled_shortcuts: BTreeSet::new(),
-            new_board_shows_grid: false,
+            new_board_shows_grid: true,
             new_board_start_zoom: None,
             recent_fonts: Vec::new(),
             // Each Settings track adds its fields under its own heading, so parallel work merges cleanly.
@@ -119,6 +152,17 @@ impl Default for Prefs {
             // -- Keyboard shortcuts --
 
             // -- Canvas, Media, Storage --
+            shows_minimap: true,
+            new_board_snaps_to_grid: true,
+            snaps_to_items: true,
+            double_click_adds_note: true,
+            keeps_tool_after_use: false,
+            nudge_small_px: default_nudge_small(),
+            nudge_big_px: default_nudge_big(),
+            max_playing_videos: default_max_playing_videos(),
+            gif_playback: GifPlayback::default(),
+            video_sound: VideoSound::default(),
+            image_import: ImageImport::default(),
 
             // -- Agent and MCP, Notifications, Language and region --
         }
@@ -216,12 +260,14 @@ fn format_time(time: &str, uses_24_hour_clock: bool) -> String {
 /// the defaults.
 pub fn new_board_update(board: fc_core::BoardId) -> Option<fc_core::board_settings::BoardUpdate> {
     let prefs = get();
-    if !prefs.new_board_shows_grid && prefs.new_board_start_zoom.is_none() {
+    let is_default = !prefs.new_board_shows_grid && !prefs.new_board_snaps_to_grid;
+    if is_default && prefs.new_board_start_zoom.is_none() {
         return None;
     }
     Some(fc_core::board_settings::BoardUpdate {
         board,
         grid_shown: prefs.new_board_shows_grid.then_some(true),
+        snaps_to_grid: prefs.new_board_snaps_to_grid.then_some(true),
         start_zoom: prefs.new_board_start_zoom.map(Some),
         ..Default::default()
     })
@@ -256,6 +302,18 @@ pub(crate) fn check(set: &fc_core::remote::PrefsSet) -> Result<(), String> {
     // -- Keyboard shortcuts --
 
     // -- Canvas, Media, Storage --
+    for (name, step) in [("nudge_small_px", set.nudge_small_px), ("nudge_big_px", set.nudge_big_px)] {
+        if let Some(step) = step
+            && !(MIN_NUDGE..=MAX_NUDGE).contains(&step)
+        {
+            return Err(format!("{name} must be {MIN_NUDGE}–{MAX_NUDGE}"));
+        }
+    }
+    if let Some(count) = set.max_playing_videos
+        && !(MIN_PLAYING_VIDEOS..=MAX_PLAYING_VIDEOS).contains(&count)
+    {
+        return Err(format!("max_playing_videos must be {MIN_PLAYING_VIDEOS}–{MAX_PLAYING_VIDEOS}"));
+    }
 
     // -- Agent and MCP, Notifications, Language and region --
 
@@ -288,6 +346,17 @@ pub(crate) fn patch(prefs: &mut Prefs, set: &fc_core::remote::PrefsSet) {
     // -- Keyboard shortcuts --
 
     // -- Canvas, Media, Storage --
+    fc_core::patch::set(&mut prefs.shows_minimap, &set.shows_minimap);
+    fc_core::patch::set(&mut prefs.new_board_snaps_to_grid, &set.new_board_snaps_to_grid);
+    fc_core::patch::set(&mut prefs.snaps_to_items, &set.snaps_to_items);
+    fc_core::patch::set(&mut prefs.double_click_adds_note, &set.double_click_adds_note);
+    fc_core::patch::set(&mut prefs.keeps_tool_after_use, &set.keeps_tool_after_use);
+    fc_core::patch::set(&mut prefs.nudge_small_px, &set.nudge_small_px);
+    fc_core::patch::set(&mut prefs.nudge_big_px, &set.nudge_big_px);
+    fc_core::patch::set(&mut prefs.max_playing_videos, &set.max_playing_videos);
+    fc_core::patch::set(&mut prefs.gif_playback, &set.gif_playback);
+    fc_core::patch::set(&mut prefs.video_sound, &set.video_sound);
+    fc_core::patch::set(&mut prefs.image_import, &set.image_import);
 
     // -- Agent and MCP, Notifications, Language and region --
 }
@@ -295,6 +364,28 @@ pub(crate) fn patch(prefs: &mut Prefs, set: &fc_core::remote::PrefsSet) {
 /// The start zooms a board accepts (`board_update`'s range).
 const MIN_START_ZOOM: f32 = 0.05;
 const MAX_START_ZOOM: f32 = 8.0;
+
+// The preferences of Settings › Canvas, Media and Storage: their types, ranges and defaults.
+pub use fc_core::remote::{GifPlayback, ImageImport, VideoSound};
+/// Nudge steps the Canvas section accepts (world units). Figma's are 1 and 10.
+pub const MIN_NUDGE: f32 = 0.1;
+pub const MAX_NUDGE: f32 = 1_000.0;
+/// Videos that may play at once (Settings › Media). Each is an ffmpeg process and a texture upload per frame.
+// ponytail: 12 is my ceiling for a laptop with 1080p sources; the pen's slider shows 6 a bit past its middle.
+pub const MIN_PLAYING_VIDEOS: u32 = 1;
+pub const MAX_PLAYING_VIDEOS: u32 = 12;
+
+fn default_nudge_small() -> f32 {
+    1.0
+}
+
+fn default_nudge_big() -> f32 {
+    10.0
+}
+
+fn default_max_playing_videos() -> u32 {
+    6
+}
 
 /// Reads the saved preferences and the environment, and applies them to `ctx`. Call once, after `theme::apply`.
 pub fn apply_at_startup(ctx: &egui::Context) {
