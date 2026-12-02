@@ -45,6 +45,9 @@ pub struct TimelineState {
     pub revealed: HashMap<Id, Vec<Property>>,
     pub selected_keys: Vec<KeyRef>,
     pub drag: Option<rows::TimeDrag>,
+    /// The last pick whip drop the core refused: the layer whose whip it was and why (the properties panel's Layer
+    /// section shows it until the next switch change).
+    pub whip_refusal: Option<(Id, String)>,
     /// The graph editor replaces the time area (Shift+F3).
     pub shows_graph: bool,
     /// Layers shown alone in the viewer (view state, MO8.2).

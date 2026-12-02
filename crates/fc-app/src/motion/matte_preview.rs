@@ -166,8 +166,8 @@ fn job(posed: &Document, matted: &Matted, request: &PictureRequest, key: Key) ->
     for matte in matted.mattes.values() {
         wanted.extend(fc_core::design_tree::subtree(posed, matte.source));
     }
-    let mut doc = Document::default();
-    doc.items = posed.items.iter().filter(|item| wanted.contains(&item.id)).cloned().collect();
+    let items = posed.items.iter().filter(|item| wanted.contains(&item.id)).cloned().collect();
+    let doc = Document { items, ..Default::default() };
     let items = doc.items.iter().map(|item| item.id).collect();
     Job { key, doc, items, mattes: matted.mattes.clone(), area: request.area, assets: request.assets.clone() }
 }

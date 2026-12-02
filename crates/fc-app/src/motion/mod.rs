@@ -22,11 +22,13 @@ pub mod component;
 pub mod browser;
 pub mod edit;
 pub mod keys;
+pub mod layer_section;
 pub mod lightbox;
 pub mod matte_preview;
 pub mod path;
 pub mod properties;
 pub mod render;
+pub mod switch_chips;
 pub mod timeline;
 pub mod viewer;
 #[cfg(test)]

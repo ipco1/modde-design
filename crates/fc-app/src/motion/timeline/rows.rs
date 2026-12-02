@@ -279,7 +279,7 @@ pub fn rows(app: &mut FrankApp, ui: &mut Ui, rect: Rect, composition: &Compositi
             }
         },
     );
-    finish_drag(app, ui, composition, &mut events);
+    finish_drag(app, ui, composition, &events);
     for event in events {
         apply(app, ui, composition, event);
     }
@@ -310,6 +310,8 @@ enum RowEvent {
     Cell(switches::CellEvent),
     /// The pick whip being dragged is over layer `node`'s row this frame.
     WhipOver(Id),
+    /// The pick whip is over a row the core refuses as its parent, for `reason`.
+    WhipRefused { reason: String },
 }
 
 fn paint_row(app: &FrankApp, ui: &mut Ui, row: &Row, rect: Rect, composition: &Composition, part: Part, events: &mut Vec<RowEvent>) {
@@ -443,7 +445,7 @@ fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, node: Id, depth: usize, n
 }
 
 /// While a pick whip is dragged: the row under the pointer is its target (an accent outline, or nothing when the
-/// core would refuse the link), and the whip's line follows the pointer.
+/// core would refuse the link, whose reason a drop shows), and the whip's line follows the pointer.
 fn paint_whip_target(app: &FrankApp, ui: &Ui, list: Rect, node: Id, events: &mut Vec<RowEvent>) {
     let Some(TimeDrag::PickWhip { child, .. }) = &app.motion_ui.timeline.drag else { return };
     let Some(pointer) = ui.ctx().pointer_latest_pos() else { return };
@@ -451,7 +453,8 @@ fn paint_whip_target(app: &FrankApp, ui: &Ui, list: Rect, node: Id, events: &mut
         return;
     }
     let Some(composition) = super::super::composition(app) else { return };
-    if switches::parent_refusal(app, composition, *child, node).is_some() {
+    if let Some(refusal) = switches::parent_refusal(app, composition, *child, node) {
+        events.push(RowEvent::WhipRefused { reason: refusal.sentence });
         return;
     }
     let outline = list.shrink(1.0);
@@ -666,7 +669,7 @@ fn snap_delta(composition: &Composition, delta_ms: f32) -> f32 {
 }
 
 /// Follows a key or bar drag in progress and ends it with its command on release.
-fn finish_drag(app: &mut FrankApp, ui: &Ui, composition: &Composition, events: &mut Vec<RowEvent>) {
+fn finish_drag(app: &mut FrankApp, ui: &Ui, composition: &Composition, events: &[RowEvent]) {
     let (delta_x, is_down) = ui.input(|input| (input.pointer.delta().x, input.pointer.primary_down()));
     if let Some(TimeDrag::PickWhip { from, .. }) = &app.motion_ui.timeline.drag
         && let Some(pointer) = ui.ctx().pointer_latest_pos()
@@ -725,6 +728,15 @@ fn finish_drag(app: &mut FrankApp, ui: &Ui, composition: &Composition, events: &
             });
             if let Some(parent) = target {
                 edit::update_layers(app, &[child], edit::LayerSwitch::Parent(Some(parent)));
+                return;
+            }
+            // A drop on a refused row sends nothing; the properties panel says why.
+            let refusal = events.iter().rev().find_map(|event| match event {
+                RowEvent::WhipRefused { reason } => Some(reason.clone()),
+                _ => None,
+            });
+            if let Some(reason) = refusal {
+                app.motion_ui.timeline.whip_refusal = Some((child, reason));
             }
         }
         TimeDrag::Scrub => {}
@@ -881,7 +893,7 @@ fn apply(app: &mut FrankApp, ui: &Ui, composition: &Composition, event: RowEvent
         RowEvent::Cell(switches::CellEvent::BeginWhip { node, from }) => {
             app.motion_ui.timeline.drag = Some(TimeDrag::PickWhip { child: node, from });
         }
-        RowEvent::WhipOver(_) => {}
+        RowEvent::WhipOver(_) | RowEvent::WhipRefused { .. } => {}
     }
     let _ = ui;
 }

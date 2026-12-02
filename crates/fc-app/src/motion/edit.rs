@@ -741,5 +741,6 @@ pub fn update_layers(app: &mut FrankApp, nodes: &[Id], switch: LayerSwitch) -> b
         LayerSwitch::Matte(matte) => update.matte = Some(matte),
         LayerSwitch::Parent(parent) => update.parent = Some(parent.map(node)),
     }
+    app.motion_ui.timeline.whip_refusal = None;
     run(app, vec![MotionOp::LayerUpdate(update)])
 }

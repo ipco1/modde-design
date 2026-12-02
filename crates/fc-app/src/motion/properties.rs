@@ -2,8 +2,8 @@
 //! Export, the summary line, format and resolution, and what the format can't carry, MO22.4.1), the composition
 //! settings (duration, fps, repeat), and for a
 //! selected layer Design's properties at the playhead with a key diamond each (MO6.3): Transform (position, scale,
-//! rotation, opacity), Appearance (corner radius), Fill, and Layer (orient along path, track matte, parent; pen
-//! `Props/Layer` in `Motion · MOA10 + MOA11`, the same menus as the layer row's cells).
+//! rotation, opacity), Appearance (corner radius), Fill, and Layer (orient along path, track matte, parent:
+//! `layer_section.rs`).
 //!
 //! A field shows the design value with the animation at the playhead (design + key); typing in it sends the
 //! difference as a key (`edit::set_value`). A diamond is empty when the property isn't animated, an outline when it
@@ -226,79 +226,7 @@ fn layer_sections(app: &mut FrankApp, ui: &mut Ui, composition: &Composition, no
     widgets::section_header(ui, "Fill", None);
     fill_row(app, ui, composition, node);
     widgets::section_header(ui, "Layer", None);
-    layer_switches(app, ui, composition, node);
-}
-
-/// The Layer section: Orient along path, the matte (source, mode, show the source) and the parent. Each change is
-/// one `layer_update` on the selected layers (the parent on this layer only, as the row's pick whip does).
-fn layer_switches(app: &mut FrankApp, ui: &mut Ui, composition: &Composition, node: Id) {
-    use super::edit::LayerSwitch;
-    use super::timeline::switches;
-    use fc_core::motion::composition::{Matte, MatteMode};
-    let layer = composition.layer(node);
-    let matte = layer.and_then(|layer| layer.matte);
-    let parent = layer.and_then(|layer| layer.parent);
-    let mut picked: Option<LayerSwitch> = None;
-    let mut is_parent_pick = false;
-    let name_of = |id: Id| app.doc.item(id).map_or_else(|| format!("Layer {id}"), |item| item.name.clone());
-    ui.horizontal(|ui| {
-        ui.add_sized(vec2(64.0, theme::FIELD_HEIGHT), egui::Label::new(egui::RichText::new("Orient").color(theme::text_secondary())));
-        let mut is_on = layer.is_some_and(|layer| layer.orient_along_path);
-        if widgets::switch(ui, &mut is_on, "Along path").changed() {
-            picked = Some(LayerSwitch::Orient(is_on));
-        }
-    });
-    ui.horizontal(|ui| {
-        ui.add_sized(vec2(64.0, theme::FIELD_HEIGHT), egui::Label::new(egui::RichText::new("Matte").color(theme::text_secondary())));
-        let source = matte.map_or_else(|| "None".to_owned(), |matte| name_of(matte.source));
-        widgets::select_menu(ui, ("props-matte", node), &source, FIELD_WIDTH * 0.5 + 16.0, |ui| {
-            ui.spacing_mut().item_spacing = Vec2::ZERO;
-            if let Some(switch) = switches::matte_menu(app, ui, composition, node) {
-                picked = Some(switch);
-                ui.close();
-            }
-        });
-        let Some(matte) = matte else { return };
-        let mut mode = matte.mode;
-        let options: Vec<SelectOption<'_, MatteMode>> =
-            MatteMode::ALL.iter().map(|mode| SelectOption { value: *mode, label: mode.label() }).collect();
-        if widgets::select(ui, ("props-matte-mode", node), &mut mode, &options, FIELD_WIDTH * 0.5 + 16.0).changed() {
-            picked = Some(matte_switch(Matte { mode, ..matte }));
-        }
-    });
-    if let Some(matte) = matte {
-        ui.horizontal(|ui| {
-            ui.add_space(68.0);
-            let mut is_shown = matte.is_source_shown;
-            if widgets::checkbox(ui, &mut is_shown, "Show the source").changed() {
-                picked = Some(matte_switch(Matte { is_source_shown: is_shown, ..matte }));
-            }
-        });
-    }
-    ui.horizontal(|ui| {
-        ui.add_sized(vec2(64.0, theme::FIELD_HEIGHT), egui::Label::new(egui::RichText::new("Parent").color(theme::text_secondary())));
-        let label = parent.map_or_else(|| "None".to_owned(), name_of);
-        widgets::select_menu(ui, ("props-parent", node), &label, FIELD_WIDTH + 32.0, |ui| {
-            ui.spacing_mut().item_spacing = Vec2::ZERO;
-            if let Some(switch) = switches::parent_menu(app, ui, composition, node) {
-                picked = Some(switch);
-                is_parent_pick = true;
-                ui.close();
-            }
-        });
-    });
-    let Some(switch) = picked else { return };
-    let selected = edit::selected_nodes(app);
-    let nodes = if is_parent_pick || !selected.contains(&node) { vec![node] } else { selected };
-    edit::update_layers(app, &nodes, switch);
-}
-
-fn matte_switch(matte: fc_core::motion::composition::Matte) -> edit::LayerSwitch {
-    edit::LayerSwitch::Matte(Some(fc_core::motion::apply::MatteInput {
-        source: fc_core::design_tree::NodeRef::Id(matte.source),
-        mode: matte.mode,
-        is_source_shown: matte.is_source_shown,
-    }))
+    super::layer_section::show(app, ui, composition, node);
 }
 
 fn property_row(app: &mut FrankApp, ui: &mut Ui, composition: &Composition, node: Id, row: &Row, base: &Base) {

@@ -8,8 +8,8 @@
 //! - **Orient:** the compass switch, orient along path.
 //!
 //! Every change is one `layer_update` (`edit::update_layers`). A layer the core would refuse (a loop, a layer that
-//! holds the row, the row itself) is greyed out in the menus with the core's own reason (`refuse_matte`,
-//! `refuse_parent`); the properties panel's Layer section uses the same menus.
+//! holds the row) is greyed out in the menus with why, in the layers' names (`Refusal`, from the core's
+//! `refuse_matte` and `refuse_parent`); the properties panel's Layer section uses the same menus.
 
 use super::super::edit::LayerSwitch;
 use crate::app::FrankApp;
@@ -145,12 +145,12 @@ pub fn matte_menu(app: &FrankApp, ui: &mut Ui, composition: &Composition, node: 
     }
     egui::ScrollArea::vertical().id_salt(("matte-sources", node)).max_height(MENU_MAX_HEIGHT).show(ui, |ui| {
         for candidate in candidates(app, composition, node) {
-            let refusal = refuse_matte(&app.doc, composition, node, candidate).err();
+            let refusal = matte_refusal(app, composition, node, candidate);
             let is_current = current.is_some_and(|matte| matte.source == candidate);
             let mode = current.map_or(MatteMode::Alpha, |matte| matte.mode);
             let is_source_shown = current.is_some_and(|matte| matte.is_source_shown);
             let matte = Matte { source: candidate, mode, is_source_shown };
-            if layer_row(app, ui, candidate, is_current, refusal.as_deref()) {
+            if layer_row(app, ui, candidate, is_current, refusal.as_ref()) {
                 picked = Some(matte_switch(matte, mode));
             }
         }
@@ -184,8 +184,8 @@ pub fn parent_menu(app: &FrankApp, ui: &mut Ui, composition: &Composition, node:
     }
     egui::ScrollArea::vertical().id_salt(("parents", node)).max_height(MENU_MAX_HEIGHT).show(ui, |ui| {
         for candidate in candidates(app, composition, node) {
-            let refusal = refuse_parent(&app.doc, composition, node, candidate).err();
-            if layer_row(app, ui, candidate, current == Some(candidate), refusal.as_deref()) {
+            let refusal = parent_refusal(app, composition, node, candidate);
+            if layer_row(app, ui, candidate, current == Some(candidate), refusal.as_ref()) {
                 picked = Some(LayerSwitch::Parent(Some(candidate)));
             }
         }
@@ -193,9 +193,41 @@ pub fn parent_menu(app: &FrankApp, ui: &mut Ui, composition: &Composition, node:
     picked
 }
 
-/// Why `node` can't follow `parent`, for the pick whip's drop: the core's refusal.
-pub fn parent_refusal(app: &FrankApp, composition: &Composition, node: Id, parent: Id) -> Option<String> {
-    refuse_parent(&app.doc, composition, node, parent).err()
+/// Why a layer can't be picked, in the layers' names: a short note for its menu row (pen: "Ghost (follows this
+/// layer)") and a sentence for its tooltip and the pick whip's refused drop. The core decides (`refuse_matte`,
+/// `refuse_parent`, whose messages name ids); this only words it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Refusal {
+    pub note: &'static str,
+    pub sentence: String,
+}
+
+/// Why `node` can't follow `parent`, if it can't.
+pub fn parent_refusal(app: &FrankApp, composition: &Composition, node: Id, parent: Id) -> Option<Refusal> {
+    refuse_parent(&app.doc, composition, node, parent).err()?;
+    let (child_name, parent_name) = (layer_name(app, node), layer_name(app, parent));
+    if fc_core::design_tree::subtree(&app.doc, node).contains(&parent) {
+        let sentence = format!("{parent_name} is inside {child_name}; a layer can't follow what it holds.");
+        return Some(Refusal { note: "inside this layer", sentence });
+    }
+    let sentence = format!("{parent_name} already follows {child_name}; parents can't make a loop.");
+    Some(Refusal { note: "follows this layer", sentence })
+}
+
+/// Why `source` can't be the matte of `node`, if it can't.
+pub fn matte_refusal(app: &FrankApp, composition: &Composition, node: Id, source: Id) -> Option<Refusal> {
+    refuse_matte(&app.doc, composition, node, source).err()?;
+    let (node_name, source_name) = (layer_name(app, node), layer_name(app, source));
+    if fc_core::design_tree::subtree(&app.doc, node).contains(&source) {
+        let sentence = format!("{source_name} is inside {node_name}; a matte can't be part of what it mattes.");
+        return Some(Refusal { note: "inside this layer", sentence });
+    }
+    if fc_core::design_tree::subtree(&app.doc, source).contains(&node) {
+        let sentence = format!("{source_name} holds {node_name}; a matte can't matte what it holds.");
+        return Some(Refusal { note: "holds this layer", sentence });
+    }
+    let sentence = format!("{source_name} is already matted by {node_name}; mattes can't make a loop.");
+    Some(Refusal { note: "matted by this layer", sentence })
 }
 
 /// The composition's layers a menu offers for `node`: every node inside the frame, the frame first, but `node`.
@@ -207,14 +239,18 @@ fn candidates(app: &FrankApp, composition: &Composition, node: Id) -> Vec<Id> {
         .collect()
 }
 
-/// One layer's menu row, greyed out with `refusal` as its tooltip; whether it was clicked.
-fn layer_row(app: &FrankApp, ui: &mut Ui, layer: Id, is_current: bool, refusal: Option<&str>) -> bool {
-    let name = layer_name(app, layer);
+/// One layer's menu row, greyed out with the refusal's note after its name and its sentence as the tooltip;
+/// whether it was clicked.
+fn layer_row(app: &FrankApp, ui: &mut Ui, layer: Id, is_current: bool, refusal: Option<&Refusal>) -> bool {
+    let name = match refusal {
+        Some(refusal) => format!("{} ({})", layer_name(app, layer), refusal.note),
+        None => layer_name(app, layer),
+    };
     let kind = if is_current { MenuRowKind::Checked } else { MenuRowKind::Default };
     let row = ui.add_enabled_ui(refusal.is_none(), |ui| widgets::menu_row(ui, kind, None, &name, "")).inner;
     match refusal {
-        Some(reason) => {
-            row.on_disabled_hover_text(reason);
+        Some(refusal) => {
+            row.on_disabled_hover_text(&refusal.sentence);
             false
         }
         None => row.clicked(),

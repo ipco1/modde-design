@@ -11,7 +11,8 @@
 //!
 //! Track mattes (MO8.9) come from a picture `matte_preview.rs` renders; a matte source isn't drawn, and selecting a
 //! matted layer or its source shows the source as a dashed outline. A selected layer with a parent (MO8.10) shows a
-//! dashed line to it (pen `Motion · MOA10 + MOA11`, Viewer).
+//! dashed line to it (pen `Motion · MOA10 + MOA11`, Viewer); chips at the frame's corner name its switches
+//! (`switch_chips.rs`).
 
 use super::{MotionTool, bars, edit, path};
 use crate::app::FrankApp;
@@ -108,6 +109,7 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) -> Rect {
         paint_frame(app, ui, &painter, viewer_rect);
         paint_selection(app, &painter, viewer_rect);
         paint_links(app, &painter, viewer_rect);
+        super::switch_chips::paint(app, &painter, viewer_rect);
         let path_drag = match &app.motion_ui.viewer.drag {
             Some(ViewerDrag::Path(drag)) => Some(*drag),
             _ => None,
@@ -331,7 +333,7 @@ fn paint_links(app: &FrankApp, painter: &egui::Painter, rect: Rect) {
     let posed = &app.motion_ui.posed.doc;
     let accent = theme::accent();
     let dashed = Stroke::new(1.5, accent);
-    let sources: Vec<Id> = composition.mattes().into_iter().map(|(_, matte)| matte.source).collect();
+    let sources: Vec<Id> = composition.mattes().into_values().map(|matte| matte.source).collect();
     for id in &app.sel.items {
         let layer = composition.layer(*id);
         let mut outlined: Vec<Id> = layer.and_then(|layer| layer.matte).map(|matte| matte.source).into_iter().collect();
