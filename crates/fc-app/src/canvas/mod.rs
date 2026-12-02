@@ -72,7 +72,7 @@ pub use editor::ProjectChoices;
 pub use format_bar::{BAR_GAP as FORMAT_BAR_GAP, BarFrame, layer as format_bar_layer, show as show_format_bar};
 
 use crate::app::FrankApp;
-use crate::shortcuts::{Binding, Keys, Scope};
+use crate::shortcuts::{Binding, Group, Keys, Scope};
 use crate::tool::Tool;
 use drag::Drag;
 use eframe::egui::{self, Key, Pos2, Rect, Sense, vec2};
@@ -86,21 +86,50 @@ const STARTUP_FIT_FRAMES: u8 = 10;
 /// Enter is plain only: Shift+Enter and Ctrl+Enter create the next item (`selection_keys`). Shift+1 also matches
 /// `!`, because egui reports the typed character's key on layouts where Shift+1 types it.
 pub const BINDINGS: &[Binding] = &[
-    Binding { keys: Keys::Pressed(&[Key::Escape]), scope: Scope::Canvas, run: escape },
     Binding {
+        id: "edit.cancel",
+        name: "Cancel and go back to Select",
+        group: Group::Edit,
+        keys: Keys::Pressed(&[Key::Escape]),
+        scope: Scope::Canvas,
+        run: escape,
+    },
+    Binding {
+        id: "edit.enter",
+        name: "Finish the path or enter the selection",
+        group: Group::Edit,
         keys: Keys::Exact(&[egui::KeyboardShortcut::new(egui::Modifiers::NONE, Key::Enter)]),
         scope: Scope::Canvas,
         run: enter,
     },
-    Binding { keys: Keys::Shift(Key::Num1), scope: Scope::Canvas, run: request_fit },
-    Binding { keys: Keys::Shift(Key::Exclamationmark), scope: Scope::Canvas, run: request_fit },
     Binding {
-        keys: Keys::Shift(Key::Num2),
+        id: "view.fit_board",
+        name: "Fit the board",
+        group: Group::View,
+        keys: Keys::Shift(&[Key::Num1, Key::Exclamationmark]),
+        scope: Scope::Canvas,
+        run: request_fit,
+    },
+    Binding {
+        id: "view.fit_selection",
+        name: "Fit the selection",
+        group: Group::View,
+        keys: Keys::Shift(&[Key::Num2]),
         scope: Scope::Canvas,
         run: |app| app.canvas.view.fit_selection_requested = true,
     },
-    Binding { keys: Keys::Shift(Key::Num0), scope: Scope::Canvas, run: |app| app.canvas.set_zoom_centered(1.0) },
     Binding {
+        id: "view.zoom_100",
+        name: "Zoom to 100 %",
+        group: Group::View,
+        keys: Keys::Shift(&[Key::Num0]),
+        scope: Scope::Canvas,
+        run: |app| app.canvas.set_zoom_centered(1.0),
+    },
+    Binding {
+        id: "view.zoom_in",
+        name: "Zoom in",
+        group: Group::View,
         keys: Keys::Consume(&[
             crate::shortcuts::command(Key::Equals),
             crate::shortcuts::command(Key::Plus),
@@ -111,6 +140,9 @@ pub const BINDINGS: &[Binding] = &[
         run: |app| app.canvas.zoom_by_step(ZOOM_KEY_STEP),
     },
     Binding {
+        id: "view.zoom_out",
+        name: "Zoom out",
+        group: Group::View,
         keys: Keys::Consume(&[crate::shortcuts::command(Key::Minus)]),
         scope: Scope::Canvas,
         run: |app| app.canvas.zoom_by_step(1.0 / ZOOM_KEY_STEP),

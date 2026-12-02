@@ -1,5 +1,5 @@
 //! The user's own preferences, the same in every project (DR18): the interface theme (light or dark), the undo and
-//! redo buttons, shortcuts turned off, the 12 or 24 hour clock, how new boards start (grid, zoom), and the font
+//! redo buttons, the keyboard shortcut set, the 12 or 24 hour clock, how new boards start (grid, zoom), and the font
 //! families picked last (the font picker lists them first).
 //!
 //! They live outside any project folder, in `$XDG_CONFIG_HOME/frankencanvas/prefs.json` (or
@@ -21,9 +21,9 @@
 
 use crate::theme::{self, ThemeMode};
 use eframe::egui;
-pub use fc_core::remote::{DateFormat, Language, ReduceMotion, StartPlace, WeekStart};
+pub use fc_core::remote::{DateFormat, Language, ReduceMotion, ShortcutSet, StartPlace, WeekStart};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
@@ -52,8 +52,9 @@ pub struct Prefs {
     /// Times read 21:30 (on) or 9:30 PM (off).
     #[serde(default = "is_on")]
     pub uses_24_hour_clock: bool,
-    /// Keyboard shortcuts turned off, by the keys that fire them as the shortcuts window shows them ("Ctrl+D").
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    /// Shortcuts turned off as the first version of the file named them, by their keys ("Ctrl+D"). Only read: on
+    /// load they move to `shortcuts_off` (`shortcuts::user_set::migrate_legacy`), and the file never writes them.
+    #[serde(default, skip_serializing)]
     pub disabled_shortcuts: BTreeSet<String>,
     /// New boards show the dot grid.
     #[serde(default = "is_on")]
@@ -90,6 +91,20 @@ pub struct Prefs {
     pub reduce_motion: ReduceMotion,
 
     // -- Keyboard shortcuts --
+    /// The shortcut set in use: the default (After Effects) or the user's custom set.
+    #[serde(default)]
+    pub shortcut_set: ShortcutSet,
+    /// The custom set's keys, by shortcut id: every chord that fires it ("Ctrl+J"); an empty list means no keys.
+    /// Shortcuts not named keep their defaults.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub custom_shortcuts: BTreeMap<String, Vec<String>>,
+    /// The custom set's shortcuts turned off, by id.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub shortcuts_off: BTreeSet<String>,
+    /// Every shortcut, only in `prefs_set`'s answer to `lists_shortcuts`: never read from or written to the file,
+    /// and empty in the preferences in use.
+    #[serde(default, skip_deserializing, skip_serializing_if = "Vec::is_empty")]
+    pub shortcuts: Vec<crate::shortcuts::user_set::ShortcutListing>,
 
     // -- Canvas, Media, Storage --
     /// The minimap shows in the board's corner.
@@ -190,6 +205,10 @@ impl Default for Prefs {
             reduce_motion: ReduceMotion::default(),
 
             // -- Keyboard shortcuts --
+            shortcut_set: ShortcutSet::default(),
+            custom_shortcuts: BTreeMap::new(),
+            shortcuts_off: BTreeSet::new(),
+            shortcuts: Vec::new(),
 
             // -- Canvas, Media, Storage --
             shows_minimap: true,
@@ -284,9 +303,11 @@ pub fn note_recent_font(family: &str) {
     });
 }
 
-/// Whether the shortcut fired by `keys` (as the shortcuts window writes them) is on.
-pub fn is_shortcut_on(keys: &str) -> bool {
-    current().lock().map_or(true, |prefs| !prefs.disabled_shortcuts.contains(keys))
+/// Whether the shortcut with the id `id` is on (Settings › Keyboard shortcuts; always while the default set is in
+/// use).
+pub fn is_shortcut_on(id: &str) -> bool {
+    let is_off = |prefs: &Prefs| prefs.shortcut_set == ShortcutSet::Custom && prefs.shortcuts_off.contains(id);
+    current().lock().map_or(true, |prefs| !is_off(&prefs))
 }
 
 /// A time of day (`HH:MM`) as the user reads times: as it is on the 24 hour clock, else `9:30 AM`.
@@ -331,7 +352,11 @@ pub fn new_board_update(board: fc_core::BoardId) -> Option<fc_core::board_settin
 pub fn apply_set(set: &fc_core::remote::PrefsSet) -> Result<Prefs, String> {
     check(set)?;
     update(|prefs| patch(prefs, set));
-    Ok(get())
+    let mut answer = get();
+    if set.lists_shortcuts == Some(true) {
+        answer.shortcuts = crate::shortcuts::user_set::listing(&answer);
+    }
+    Ok(answer)
 }
 
 /// Refuses values out of range, with a message for the user or the agent.
@@ -353,6 +378,7 @@ pub(crate) fn check(set: &fc_core::remote::PrefsSet) -> Result<(), String> {
     }
 
     // -- Keyboard shortcuts --
+    crate::shortcuts::user_set::check(&get(), set)?;
 
     // -- Canvas, Media, Storage --
     for (name, step) in [("nudge_small_px", set.nudge_small_px), ("nudge_big_px", set.nudge_big_px)] {
@@ -384,9 +410,6 @@ pub(crate) fn patch(prefs: &mut Prefs, set: &fc_core::remote::PrefsSet) {
     if let Some(zoom) = set.new_board_start_zoom {
         prefs.new_board_start_zoom = zoom;
     }
-    if let Some(disabled) = &set.disabled_shortcuts {
-        prefs.disabled_shortcuts = disabled.iter().cloned().collect();
-    }
     // Each Settings track adds its fields under its own heading, so parallel work merges cleanly.
     // -- General, Appearance, About --
     fc_core::patch::set(&mut prefs.opens_on_start, &set.opens_on_start);
@@ -400,6 +423,7 @@ pub(crate) fn patch(prefs: &mut Prefs, set: &fc_core::remote::PrefsSet) {
     }
 
     // -- Keyboard shortcuts --
+    crate::shortcuts::user_set::patch(prefs, set);
 
     // -- Canvas, Media, Storage --
     fc_core::patch::set(&mut prefs.shows_minimap, &set.shows_minimap);
@@ -585,12 +609,15 @@ fn home_dir() -> Option<std::ffi::OsString> {
     home.or_else(|| std::env::var_os("USERPROFILE").filter(|home| !home.is_empty()))
 }
 
-/// The preferences in `path`; the defaults when the file is missing or isn't valid JSON.
-fn load(path: &Path) -> Prefs {
+/// The preferences in `path`; the defaults when the file is missing or isn't valid JSON. An older file's
+/// shortcuts turned off by their keys move to their ids.
+pub(crate) fn load(path: &Path) -> Prefs {
     let Ok(text) = std::fs::read_to_string(path) else {
         return Prefs::default();
     };
-    serde_json::from_str(&text).unwrap_or_default()
+    let mut prefs: Prefs = serde_json::from_str(&text).unwrap_or_default();
+    crate::shortcuts::user_set::migrate_legacy(&mut prefs);
+    prefs
 }
 
 /// Writes `prefs` to `path` through a temporary file, so a crash mid-write never leaves half a file.

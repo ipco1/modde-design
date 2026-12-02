@@ -14,7 +14,7 @@
 
 use crate::app::FrankApp;
 use crate::canvas::menu::{entry, toggle_entry};
-use crate::shortcuts::{Binding, Keys, Scope};
+use crate::shortcuts::{Binding, Group, Keys, Scope};
 use crate::theme;
 use eframe::egui::{self, Align2, Key, KeyboardShortcut, Modifiers, PointerButton, ViewportCommand};
 use fc_core::kinds::zone;
@@ -25,6 +25,9 @@ use std::collections::HashSet;
 
 /// Ctrl+Alt+P presents (spec appendix A).
 pub const BINDINGS: &[Binding] = &[Binding {
+    id: "view.present",
+    name: "Present",
+    group: Group::View,
     keys: Keys::Consume(&[KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::ALT), Key::P)]),
     // App, not Canvas: a locked board still presents.
     scope: Scope::App,

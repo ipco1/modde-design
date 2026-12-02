@@ -9,7 +9,7 @@ use super::is_design_board;
 use crate::app::FrankApp;
 use crate::canvas;
 use crate::icons::{self, Icon};
-use crate::shortcuts::{Binding, Keys, Scope};
+use crate::shortcuts::{Binding, Group, Keys, Scope};
 use crate::theme;
 use crate::widgets;
 use eframe::egui::{self, Color32, Key, KeyboardShortcut, Modifiers, RichText, Sense, Ui, vec2};
@@ -24,11 +24,17 @@ const ASSET_ROW_HEIGHT: f32 = 28.0;
 /// The component keys, Figma's.
 pub const BINDINGS: &[Binding] = &[
     Binding {
+        id: "design.create_component",
+        name: "Create component",
+        group: Group::Design,
         keys: Keys::Consume(&[KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::ALT), Key::K)]),
         scope: Scope::Canvas,
         run: create_component,
     },
     Binding {
+        id: "design.detach",
+        name: "Detach instance",
+        group: Group::Design,
         keys: Keys::Consume(&[KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::ALT), Key::B)]),
         scope: Scope::Canvas,
         run: detach_selection,

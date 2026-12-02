@@ -11,7 +11,7 @@
 use super::is_design_board;
 use crate::app::FrankApp;
 use crate::canvas;
-use crate::shortcuts::{Binding, Keys, Scope, command, command_shift};
+use crate::shortcuts::{Binding, Group, Keys, Scope, command, command_shift};
 use eframe::egui::{Key, KeyboardShortcut, Modifiers};
 use fc_core::kinds::GroupCommand;
 use fc_core::kinds::group::{self, GroupCreate, GroupUngroup};
@@ -21,15 +21,46 @@ use std::collections::{HashMap, HashSet};
 
 /// Design's selection keys. Each does nothing outside a design space.
 pub const BINDINGS: &[Binding] = &[
-    Binding { keys: Keys::Consume(&[command(Key::G)]), scope: Scope::Canvas, run: |app| group_selection(app, false) },
     Binding {
+        id: "design.group",
+        name: "Group",
+        group: Group::Design,
+        keys: Keys::Consume(&[command(Key::G)]),
+        scope: Scope::Canvas,
+        run: |app| group_selection(app, false),
+    },
+    Binding {
+        id: "design.mask",
+        name: "Use as mask",
+        group: Group::Design,
         keys: Keys::Consume(&[KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::ALT), Key::M)]),
         scope: Scope::Canvas,
         run: |app| group_selection(app, true),
     },
-    Binding { keys: Keys::Consume(&[command_shift(Key::G)]), scope: Scope::Canvas, run: ungroup_selection },
-    Binding { keys: Keys::Consume(&[command(Key::E)]), scope: Scope::Canvas, run: flatten_selection },
-    Binding { keys: Keys::Consume(&[command_shift(Key::O)]), scope: Scope::Canvas, run: outline_selection },
+    Binding {
+        id: "design.ungroup",
+        name: "Ungroup",
+        group: Group::Design,
+        keys: Keys::Consume(&[command_shift(Key::G)]),
+        scope: Scope::Canvas,
+        run: ungroup_selection,
+    },
+    Binding {
+        id: "design.flatten",
+        name: "Flatten",
+        group: Group::Design,
+        keys: Keys::Consume(&[command(Key::E)]),
+        scope: Scope::Canvas,
+        run: flatten_selection,
+    },
+    Binding {
+        id: "design.outline_stroke",
+        name: "Outline stroke",
+        group: Group::Design,
+        keys: Keys::Consume(&[command_shift(Key::O)]),
+        scope: Scope::Canvas,
+        run: outline_selection,
+    },
 ];
 
 /// Groups the selection (or makes a mask group of it) and selects the group.
