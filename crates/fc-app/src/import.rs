@@ -13,6 +13,9 @@
 //! A file that can't be copied (unreadable, too large) raises an error toast with Retry (E-03); Retry copies the
 //! files that failed again, to the same board, point or wall.
 //!
+//! Settings › Media › Images on import "Shrink large images" (`prefs.rs` `image_import`) scales a photo longer than
+//! [`SHRINK_MAX_SIDE`] down before the copy, on the same worker.
+//!
 //! Grabbing a frame (DR5.8.3) runs ffmpeg on a worker too, then places the image with `video::frame_create` and
 //! links it from the video, like MCP `video_frame_grab`.
 
@@ -48,6 +51,12 @@ const PILL_HEIGHT: f32 = 40.0;
 /// Inset of the dashed drop outline from the canvas edge, and its corner radius.
 const DROP_OUTLINE_INSET: f32 = 12.0;
 const DROP_OUTLINE_RADIUS: f32 = 12.0;
+
+/// Longest side a photo keeps under "Shrink large images" (pixels).
+// ponytail: 4096 px is my call: sharp on a 4K screen, a fraction of a 50 MP photo's memory.
+pub const SHRINK_MAX_SIDE: u32 = 4096;
+/// JPEG quality of a shrunk JPEG photo.
+const SHRINK_JPEG_QUALITY: u8 = 90;
 
 /// Extensions offered by the file picker (lower case; upper case is added for case-sensitive portals).
 const MEDIA_EXTS: [&str; 10] = ["png", "jpg", "jpeg", "webp", "gif", "mp4", "mov", "webm", "mkv", "m4v"];
@@ -262,12 +271,13 @@ fn start_import(app: &mut FrankApp, sources: Vec<Source>, at: V2, pre_skipped: u
 /// Starts the worker that copies `sources` into the project; [`poll`] places the cards at `target`.
 fn start_copy(app: &mut FrankApp, sources: Vec<Source>, target: Target, pre_skipped: usize) {
     let assets_dir = project::assets_dir(&app.root);
+    let image_import = crate::prefs::get().image_import;
     let total = sources.len();
     let copied = Arc::new(AtomicUsize::new(0));
     let worker_copied = Arc::clone(&copied);
     let spawned = std::thread::Builder::new()
         .name("fc-import".to_owned())
-        .spawn(move || copy_into_project(&assets_dir, sources, &worker_copied));
+        .spawn(move || copy_into_project(&assets_dir, sources, image_import, &worker_copied));
     let worker = match spawned {
         Ok(worker) => worker,
         Err(error) => {
@@ -320,12 +330,22 @@ pub fn progress(app: &FrankApp) -> Option<String> {
 }
 
 /// Copies each source into the project's assets folder, counting finished files in `copied`. Runs on a worker.
-fn copy_into_project(assets_dir: &Path, sources: Vec<Source>, copied: &AtomicUsize) -> CopyResult {
+fn copy_into_project(
+    assets_dir: &Path,
+    sources: Vec<Source>,
+    image_import: crate::prefs::ImageImport,
+    copied: &AtomicUsize,
+) -> CopyResult {
     let mut result = CopyResult::default();
     for source in sources {
-        let imported = match &source {
-            Source::Path(path) => assets::import_any_file(assets_dir, path),
-            Source::Bytes { bytes, ext, name } => import_any_bytes(assets_dir, bytes, ext, name),
+        let shrunk = match image_import {
+            crate::prefs::ImageImport::KeepOriginal => None,
+            crate::prefs::ImageImport::ShrinkLarge => shrink_large_photo(&source),
+        };
+        let imported = match (&shrunk, &source) {
+            (Some(photo), _) => assets::import_any_bytes(assets_dir, &photo.bytes, &photo.name),
+            (None, Source::Path(path)) => assets::import_any_file(assets_dir, path),
+            (None, Source::Bytes { bytes, ext, name }) => import_any_bytes(assets_dir, bytes, ext, name),
         };
         match imported {
             Ok(asset) => result.imported.push(asset),
@@ -339,13 +359,59 @@ fn copy_into_project(assets_dir: &Path, sources: Vec<Source>, copied: &AtomicUsi
     result
 }
 
+/// A photo scaled down to [`SHRINK_MAX_SIDE`], with the name it is imported under.
+struct ShrunkPhoto {
+    bytes: Vec<u8>,
+    name: String,
+}
+
+/// `source` scaled down when it is a PNG, JPEG or WebP photo longer than [`SHRINK_MAX_SIDE`]: a JPEG stays a JPEG,
+/// the others become PNG. `None` keeps the file as it is (GIFs and SVGs, small or unreadable pictures, other files).
+fn shrink_large_photo(source: &Source) -> Option<ShrunkPhoto> {
+    let (bytes, name) = match source {
+        Source::Path(path) => {
+            let name = path.file_name()?.to_string_lossy().into_owned();
+            // The header alone says whether the photo is large, so small files are never read whole here.
+            let (width, height) = image::image_dimensions(path).ok()?;
+            if width.max(height) <= SHRINK_MAX_SIDE {
+                return None;
+            }
+            (std::fs::read(path).ok()?, name)
+        }
+        Source::Bytes { bytes, ext, name } => (bytes.clone(), with_extension(name, ext)),
+    };
+    let format = image::guess_format(&bytes).ok()?;
+    let is_photo = matches!(format, image::ImageFormat::Png | image::ImageFormat::Jpeg | image::ImageFormat::WebP);
+    if !is_photo {
+        return None;
+    }
+    let picture = image::load_from_memory_with_format(&bytes, format).ok()?;
+    if picture.width().max(picture.height()) <= SHRINK_MAX_SIDE {
+        return None;
+    }
+    let smaller = picture.resize(SHRINK_MAX_SIDE, SHRINK_MAX_SIDE, image::imageops::FilterType::Lanczos3);
+    let stem = Path::new(&name).file_stem().map_or_else(|| "image".to_owned(), |stem| stem.to_string_lossy().into_owned());
+    let mut encoded = Vec::new();
+    if format == image::ImageFormat::Jpeg {
+        let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut encoded, SHRINK_JPEG_QUALITY);
+        smaller.to_rgb8().write_with_encoder(encoder).ok()?;
+        return Some(ShrunkPhoto { bytes: encoded, name: format!("{stem}.jpg") });
+    }
+    smaller.write_to(&mut std::io::Cursor::new(&mut encoded), image::ImageFormat::Png).ok()?;
+    Some(ShrunkPhoto { bytes: encoded, name: format!("{stem}.png") })
+}
+
+/// `name` with `.ext` added when it has no extension and `ext` isn't empty.
+fn with_extension(name: &str, ext: &str) -> String {
+    if Path::new(name).extension().is_some() || ext.is_empty() {
+        return name.to_owned();
+    }
+    format!("{name}.{ext}")
+}
+
 /// [`assets::import_any_bytes`] with an extension hint for media bytes that have no name extension (a paste).
 fn import_any_bytes(assets_dir: &Path, bytes: &[u8], ext: &str, name: &str) -> Result<Imported, AssetError> {
-    let has_extension = Path::new(name).extension().is_some();
-    if has_extension || ext.is_empty() {
-        return assets::import_any_bytes(assets_dir, bytes, name);
-    }
-    assets::import_any_bytes(assets_dir, bytes, &format!("{name}.{ext}"))
+    assets::import_any_bytes(assets_dir, bytes, &with_extension(name, ext))
 }
 
 /// Creates one card per copied file, in a grid around the drop point or stacked into the wall, and selects the new
@@ -970,6 +1036,28 @@ mod flow_tests {
         let text = app.doc.item(ids[1]).unwrap();
         assert!(matches!(&text.kind, ItemKind::File(file) if file.file_name == "notes.txt" && file.size_bytes == 5));
         assert_eq!(app.doc.item(ids[2]).unwrap().transform.size, v2(280.0, 280.0));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn shrink_large_images_scales_a_long_photo_down_and_keeps_small_ones_and_gifs() {
+        let dir = temp_dir("shrink");
+        let (long, small) = (dir.join("long.png"), dir.join("small.png"));
+        png(&long, 5_000, 100);
+        png(&small, 300, 200);
+        let shrunk = shrink_large_photo(&Source::Path(long)).expect("a 5000 px photo is shrunk");
+        assert_eq!(shrunk.name, "long.png");
+        let picture = image::load_from_memory(&shrunk.bytes).unwrap();
+        assert_eq!((picture.width(), picture.height()), (SHRINK_MAX_SIDE, 82));
+        assert!(shrink_large_photo(&Source::Path(small)).is_none(), "a small photo is copied as it is");
+        let mut gif = Vec::new();
+        image::DynamicImage::new_rgba8(5_000, 10)
+            .write_to(&mut std::io::Cursor::new(&mut gif), image::ImageFormat::Gif)
+            .unwrap();
+        let pasted = Source::Bytes { bytes: gif, ext: "gif".into(), name: "wide".into() };
+        assert!(shrink_large_photo(&pasted).is_none(), "GIFs keep their frames");
+        let garbage = Source::Bytes { bytes: b"not a picture".to_vec(), ext: "png".into(), name: "x".into() };
+        assert!(shrink_large_photo(&garbage).is_none(), "unreadable bytes are copied as they are");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
