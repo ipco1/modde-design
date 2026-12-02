@@ -1,9 +1,12 @@
 //! `motion_apply`'s key operations: styles, set, move, remove, paste, easing and snapping to frames.
 
 use super::{
-    AnchorName, AnimationStyleApply, CopiedTrack, KeyInput, KeyPick, KeysInterpolationSet, KeysMove, KeysPaste,
-    KeysQuantize, KeysRemove, KeysScale, KeysSet, MotionPathSet, Result, Run, ScaleAnchor, ValueInput, check_time,
+    AnchorName, AnimationStyleApply, CopiedTrack, KeyInput, KeyPick, KeysInterpolationSet, KeysLengthSet, KeysMove,
+    KeysPaste, KeysQuantize, KeysRemove, KeysScale, KeysSet, MotionPathSet, Result, Run, ScaleAnchor, ValueInput,
+    check_time,
 };
+use crate::motion::timing::{self, DurationValue, EasingValue};
+use crate::variables::VariableKind;
 use crate::model::Id;
 use crate::motion::composition::{Key, KeyValue, MAX_KEYS_PER_TRACK, Property, PropertyTrack, TimeLayer};
 use crate::motion::easing::{Easing, EasingPreset, Interpolation};
@@ -23,7 +26,11 @@ impl Run<'_> {
             distance: apply.distance.unwrap_or(styles::DEFAULT_DISTANCE),
             scale: apply.scale.unwrap_or(styles::DEFAULT_SCALE),
         };
-        let duration_ms = check_time(apply.duration_ms.unwrap_or(styles::DEFAULT_DURATION_MS), "duration_ms")?;
+        let chain = crate::variables::mode_chain(&self.doc, self.palette, self.compositions[index].frame);
+        let duration = apply.duration_ms.clone().unwrap_or(DurationValue::Ms(styles::DEFAULT_DURATION_MS));
+        let (duration_ms, length_variable) = timing::duration_of(self.palette, &chain, &duration)?;
+        let duration_ms = check_time(duration_ms, "duration_ms")?;
+        let length_ms = length_variable.map(|name| format!("${name}"));
         if duration_ms <= 0.0 {
             return Err("duration_ms must be more than 0".into());
         }
@@ -38,7 +45,7 @@ impl Run<'_> {
             None => 0.0,
         };
         let default_easing = if is_exit { EasingPreset::EaseIn } else { EasingPreset::EaseOut };
-        let easing = apply.easing.unwrap_or(Easing::Preset(default_easing));
+        let easing = apply.easing.clone().unwrap_or(EasingValue::Easing(Easing::Preset(default_easing)));
         let mut tracks: Vec<CopiedTrack> = Vec::new();
         for style in styles {
             let change = style.change(reach);
@@ -46,14 +53,16 @@ impl Run<'_> {
             if let Some(other) = styles.iter().filter(|other| *other != style).find(is_same_property) {
                 return Err(format!("{} and {} both animate {}", style.name(), other.name(), change.property.name()));
             }
-            let key = |time_ms: f32, value: f32, easing: Option<Easing>| KeyInput {
+            let key = |time_ms: f32, value: f32, easing: Option<EasingValue>, length_ms: Option<String>| KeyInput {
                 time_ms,
                 value: ValueInput::Number(value),
                 easing,
+                length_ms,
                 path_in: None,
                 path_out: None,
             };
-            let keys = vec![key(0.0, change.from, Some(easing)), key(duration_ms, change.to, None)];
+            let first = key(0.0, change.from, Some(easing.clone()), length_ms.clone());
+            let keys = vec![first, key(duration_ms, change.to, None, None)];
             tracks.push(CopiedTrack { property: change.property, keys });
         }
         self.write_keys(index, &nodes, start_ms, stagger_ms, &tracks)
@@ -112,6 +121,12 @@ impl Run<'_> {
                             let existing = &mut track.keys[existing];
                             existing.value = key.value;
                             existing.variable.clone_from(&key.variable);
+                            if easing.is_some() {
+                                existing.easing_variable.clone_from(&key.easing_variable);
+                            }
+                            if key.length_variable.is_some() {
+                                existing.length_variable.clone_from(&key.length_variable);
+                            }
                             existing.path_in = key.path_in.or(existing.path_in);
                             existing.path_out = key.path_out.or(existing.path_out);
                         }
@@ -170,7 +185,11 @@ impl Run<'_> {
         if set.easing.is_none() && set.ease_in.is_none() && set.ease_out.is_none() {
             return Err("give `easing`, `ease_in` or `ease_out`".into());
         }
-        let sides = set.easing.map(Easing::sides).transpose()?;
+        let index = self.composition(&set.pick.composition)?;
+        let chain = crate::variables::mode_chain(&self.doc, self.palette, self.compositions[index].frame);
+        let resolved = set.easing.as_ref().map(|easing| timing::easing_of(self.palette, &chain, easing)).transpose()?;
+        let sides = resolved.as_ref().map(|(easing, _)| easing.sides()).transpose()?;
+        let easing_variable = resolved.and_then(|(_, variable)| variable);
         for side in [set.ease_in, set.ease_out].into_iter().flatten() {
             check_side(side)?;
         }
@@ -178,16 +197,39 @@ impl Run<'_> {
             for index in picked {
                 if let Some((out, into)) = sides {
                     track.keys[index].ease_out = out;
+                    track.keys[index].easing_variable.clone_from(&easing_variable);
                     if let Some(next) = track.keys.get_mut(index + 1) {
                         next.ease_in = into;
                     }
                 }
+                // One side set by hand is no longer the variable's curve: the segment detaches from it.
                 if let Some(ease_in) = set.ease_in {
                     track.keys[index].ease_in = ease_in;
+                    if let Some(previous) = index.checked_sub(1).and_then(|previous| track.keys.get_mut(previous)) {
+                        previous.easing_variable = None;
+                    }
                 }
                 if let Some(ease_out) = set.ease_out {
                     track.keys[index].ease_out = ease_out;
+                    track.keys[index].easing_variable = None;
                 }
+            }
+            Ok(())
+        })?;
+        if count == 0 {
+            return Err(no_keys(&set.pick));
+        }
+        Ok(())
+    }
+
+    pub(super) fn keys_length_set(&mut self, set: &KeysLengthSet) -> Result<()> {
+        let variable = match &set.length_ms {
+            Some(reference) => Some(timing::timing_variable(self.palette, reference, VariableKind::Duration)?),
+            None => None,
+        };
+        let count = self.each_track(&set.pick, |_, track, picked| {
+            for index in picked {
+                track.keys[index].length_variable.clone_from(&variable);
             }
             Ok(())
         })?;
@@ -410,9 +452,17 @@ fn parse_key(
         }
     };
     property.check(&value)?;
-    if let Some(easing) = input.easing {
-        easing.sides()?;
-    }
+    let (easing, easing_variable) = match &input.easing {
+        Some(value) => {
+            let (easing, variable) = timing::easing_of(palette, chain, value)?;
+            (Some(easing), variable)
+        }
+        None => (None, None),
+    };
+    let length_variable = match &input.length_ms {
+        Some(reference) => Some(timing::timing_variable(palette, reference, VariableKind::Duration)?),
+        None => None,
+    };
     let path_given = input.path_in.is_some() || input.path_out.is_some();
     if path_given && !matches!(property, Property::X | Property::Y) {
         return Err(format!("only x and y keys bend a motion path, not {} keys", property.name()));
@@ -420,8 +470,15 @@ fn parse_key(
     for handle in [input.path_in, input.path_out].into_iter().flatten() {
         check_handle(handle)?;
     }
-    let key = Key { variable, path_in: input.path_in, path_out: input.path_out, ..Key::new(time_ms, value) };
-    Ok((key, input.easing))
+    let key = Key {
+        variable,
+        path_in: input.path_in,
+        path_out: input.path_out,
+        easing_variable,
+        length_variable,
+        ..Key::new(time_ms, value)
+    };
+    Ok((key, easing))
 }
 
 /// A motion path handle's part on one axis, if it is usable (pixels within the offset cap).

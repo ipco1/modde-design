@@ -121,14 +121,16 @@ fn the_keys_are_relative_and_bound_fills_stay_bound() {
     let layers = &view.compositions[0].layers;
     let fill = serde_json::to_value(&layers[0].tracks[0].keys).unwrap();
     let expected = json!([{ "time_ms": 0.0, "value": "$ink", "easing": "ease_out" },
-        { "time_ms": 150.0, "value": "$ink-hover", "easing": "ease_in_out" }, { "time_ms": 250.0, "value": "$ink-pressed" }]);
+        { "time_ms": 150.0, "value": "$ink-hover", "easing": "ease_in_out" },
+        { "time_ms": 250.0, "value": "$ink-pressed" }]);
     assert_eq!(fill, expected);
     // The padding moves the icon and the label 2 px down; the root doesn't move, so they key it themselves.
     let moved: Vec<(&str, Vec<f32>)> = layers[1..]
         .iter()
         .map(|layer| {
             let track = layer.tracks.iter().find(|track| track.property == crate::motion::Property::Y).unwrap();
-            let values = track.keys.iter().map(|key| serde_json::to_value(&key.value).unwrap().as_f64().unwrap() as f32);
+            let number = |key: &crate::motion::apply::KeyInput| serde_json::to_value(&key.value).unwrap().as_f64();
+            let values = track.keys.iter().map(|key| number(key).unwrap() as f32);
             (layer.name.as_str(), values.collect())
         })
         .collect();
@@ -147,7 +149,8 @@ fn an_instance_plays_the_transition_and_shows_the_hover_fill() {
 #[test]
 fn a_delay_holds_the_variant_before_the_step() {
     let (mut ws, board, _) = system();
-    let ops = json!([{ "op": "variant_transition", "component": "Button", "from": { "state": "default", "type": "primary" },
+    let ops = json!([{ "op": "variant_transition", "component": "Button",
+        "from": { "state": "default", "type": "primary" },
         "steps": [{ "to": { "state": "hover" }, "duration_ms": 100 },
                   { "to": { "state": "pressed" }, "duration_ms": 100, "delay_ms": 200 }] }]);
     motion(&mut ws, board, ops).unwrap();
@@ -166,7 +169,8 @@ fn what_no_property_animates_is_noted_and_stays() {
     let edit = json!([{ "op": "update", "node": hover, "stroke": "#FF0000" }]);
     let apply: DesignApply = serde_json::from_value(json!({ "board": board, "ops": edit })).unwrap();
     command::apply(&mut ws, &Command::Design(DesignCommand::Apply(apply)), &stamp()).unwrap();
-    let ops = json!([{ "op": "variant_transition", "component": "Button", "from": { "state": "default", "type": "primary" },
+    let ops = json!([{ "op": "variant_transition", "component": "Button",
+        "from": { "state": "default", "type": "primary" },
         "steps": [{ "to": { "state": "hover" } }] }]);
     let outcome = motion(&mut ws, board, ops).unwrap();
     assert_eq!(outcome.notes.len(), 1, "{:?}", outcome.notes);
@@ -204,7 +208,8 @@ fn a_main_s_composition_names_the_start_without_component() {
     motion(&mut ws, board, ops).unwrap();
     let doc = doc(&ws, board);
     let composition = doc.timeline.composition(start).unwrap();
-    assert_eq!((composition.name.as_str(), composition.duration_ms), ("Press", 1000.0), "an existing one keeps its length");
+    let kept = (composition.name.as_str(), composition.duration_ms);
+    assert_eq!(kept, ("Press", 1000.0), "an existing one keeps its length");
     let posed = frame_at(doc, start, 120.0).unwrap();
     assert_eq!(look(&posed, start), look(doc, variant(doc, "secondary", "pressed")));
 }

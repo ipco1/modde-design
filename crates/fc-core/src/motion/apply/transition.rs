@@ -30,6 +30,7 @@ use crate::math::V2;
 use crate::model::{Document, Id, Item, ItemKind};
 use crate::motion::composition::{MAX_DURATION_MS, Property};
 use crate::motion::easing::{Easing, EasingPreset};
+use crate::motion::timing::{self, DurationValue, EasingValue};
 use std::collections::BTreeMap;
 
 /// Most steps one transition takes.
@@ -44,7 +45,10 @@ struct TimedStep {
     to: BTreeMap<String, String>,
     begin_ms: f32,
     end_ms: f32,
-    easing: Easing,
+    /// As given (a variable stays a variable, so the keys follow it).
+    easing: EasingValue,
+    /// The duration variable the step's length follows, `"$fast"`.
+    length_ms: Option<String>,
     /// Whether the step waits on the variant before (its keys hold first).
     has_delay: bool,
 }
@@ -65,10 +69,12 @@ impl Run<'_> {
             return Err(format!("a transition takes at most {MAX_STEPS} steps"));
         }
         let start_ms = check_time(transition.start_ms.unwrap_or(0.0), "start_ms")?;
-        let steps = timed_steps(&transition.steps, start_ms)?;
         let tree = Tree::of(&self.doc);
         let mains = self.transition_mains(&tree, transition)?;
         for main in mains {
+            // Timing variables take the values of the main's own mode.
+            let chain = crate::variables::mode_chain(&self.doc, self.palette, main);
+            let steps = timed_steps(&transition.steps, start_ms, self.palette, &chain)?;
             let targets = variant_chain(&self.doc, &tree, main, &steps)?;
             let mut notes = Vec::new();
             let planned = plan(&self.doc, &tree, main, &targets, &mut notes);
@@ -147,7 +153,12 @@ impl Run<'_> {
 
     /// The index of `main`'s composition, made (played once, as long as the transition) when it has none, and grown
     /// to the transition's end when shorter.
-    fn transition_composition(&mut self, main: Id, transition: &VariantTransition, steps: &[TimedStep]) -> Result<usize> {
+    fn transition_composition(
+        &mut self,
+        main: Id,
+        transition: &VariantTransition,
+        steps: &[TimedStep],
+    ) -> Result<usize> {
         let end_ms = steps.last().map_or(0.0, |step| step.end_ms);
         if end_ms <= 0.0 || end_ms > MAX_DURATION_MS {
             return Err(format!("the transition must end after 0 and by {MAX_DURATION_MS} ms, not at {end_ms}"));
@@ -179,8 +190,13 @@ impl Run<'_> {
     }
 }
 
-/// The steps in composition time from `start_ms`, checked.
-fn timed_steps(steps: &[TransitionStep], start_ms: f32) -> Result<Vec<TimedStep>> {
+/// The steps in composition time from `start_ms`, checked, their timing variables read in the modes `chain`.
+fn timed_steps(
+    steps: &[TransitionStep],
+    start_ms: f32,
+    palette: &crate::variables::Palette,
+    chain: &[String],
+) -> Result<Vec<TimedStep>> {
     let mut timed = Vec::new();
     let mut time_ms = start_ms;
     for (position, step) in steps.iter().enumerate() {
@@ -192,15 +208,18 @@ fn timed_steps(steps: &[TransitionStep], start_ms: f32) -> Result<Vec<TimedStep>
         if delay_ms < 0.0 {
             return Err(format!("step {number}'s delay_ms can't be negative"));
         }
-        let duration_ms = check_time(step.duration_ms.unwrap_or(DEFAULT_STEP_MS), "duration_ms")?;
+        let duration = step.duration_ms.clone().unwrap_or(DurationValue::Ms(DEFAULT_STEP_MS));
+        let (duration_ms, length_variable) = timing::duration_of(palette, chain, &duration)?;
+        let duration_ms = check_time(duration_ms, "duration_ms")?;
         if duration_ms <= 0.0 {
             return Err(format!("step {number}'s duration_ms must be more than 0"));
         }
-        let easing = step.easing.unwrap_or(Easing::Preset(EasingPreset::EaseOut));
-        easing.sides()?;
+        let easing = step.easing.clone().unwrap_or(EasingValue::Easing(Easing::Preset(EasingPreset::EaseOut)));
+        timing::easing_of(palette, chain, &easing)?;
         let begin_ms = time_ms + delay_ms;
         let end_ms = check_time(begin_ms + duration_ms, "a step's end")?;
-        timed.push(TimedStep { to: step.to.clone(), begin_ms, end_ms, easing, has_delay: delay_ms > 0.0 });
+        let length_ms = length_variable.map(|name| format!("${name}"));
+        timed.push(TimedStep { to: step.to.clone(), begin_ms, end_ms, easing, length_ms, has_delay: delay_ms > 0.0 });
         time_ms = end_ms;
     }
     Ok(timed)
@@ -318,24 +337,25 @@ fn plan(doc: &Document, tree: &Tree, main: Id, targets: &[Id], notes: &mut Vec<S
 /// The keys of one track: the start value where the first step begins, then each step's value where it ends; a
 /// step after a delay holds the value before until it begins.
 fn keys_of(steps: &[TimedStep], values: Vec<ValueInput>) -> Vec<KeyInput> {
-    let key = |time_ms: f32, value: &ValueInput, easing: Option<Easing>| KeyInput {
+    let key = |time_ms: f32, value: &ValueInput, starts: Option<&TimedStep>| KeyInput {
         time_ms,
         value: value.clone(),
-        easing,
+        easing: starts.map(|step| step.easing.clone()),
+        length_ms: starts.and_then(|step| step.length_ms.clone()),
         path_in: None,
         path_out: None,
     };
     let mut keys = Vec::new();
     let Some(first) = steps.first() else { return keys };
-    keys.push(key(first.begin_ms, &values[0], Some(first.easing)));
+    keys.push(key(first.begin_ms, &values[0], Some(first)));
     for (position, step) in steps.iter().enumerate() {
         let value = &values[position + 1];
         match steps.get(position + 1) {
             Some(next) if next.has_delay => {
                 keys.push(key(step.end_ms, value, None));
-                keys.push(key(next.begin_ms, value, Some(next.easing)));
+                keys.push(key(next.begin_ms, value, Some(next)));
             }
-            Some(next) => keys.push(key(step.end_ms, value, Some(next.easing))),
+            Some(next) => keys.push(key(step.end_ms, value, Some(next))),
             None => keys.push(key(step.end_ms, value, None)),
         }
     }

@@ -12,8 +12,8 @@ use fc_core::command::Command;
 use fc_core::design_tree::NodeRef;
 use fc_core::motion::apply::{
     AnimationStyleApply, CompositionCreate, CompositionDelete, CompositionNest, CompositionUpdate,
-    KeysInterpolationSet, KeysMove, KeysPaste, KeysQuantize, KeysRemove, KeysScale, KeysSet, LayerTimingUpdate,
-    LayersSequence, LayersStagger, MotionPathSet, RenderQueueAdd, RenderQueueRemove, VariantTransition,
+    KeysInterpolationSet, KeysLengthSet, KeysMove, KeysPaste, KeysQuantize, KeysRemove, KeysScale, KeysSet,
+    LayerTimingUpdate, LayersSequence, LayersStagger, MotionPathSet, RenderQueueAdd, RenderQueueRemove, VariantTransition,
 };
 use fc_core::motion::read::{self, CompositionList, KeysCopy, TimelineRead, TimelineView};
 use fc_core::motion::{MotionApply, MotionCommand, MotionOp, evaluate, target};
@@ -61,6 +61,7 @@ pub(super) fn tools() -> Vec<Tool> {
         op_tool!("keys_remove", KeysRemove),
         op_tool!("keys_paste", KeysPaste),
         op_tool!("keys_interpolation_set", KeysInterpolationSet),
+        op_tool!("keys_length_set", KeysLengthSet),
         op_tool!("keys_quantize", KeysQuantize),
         op_tool!("motion_path_set", MotionPathSet),
         op_tool!("variant_transition", VariantTransition),
@@ -417,6 +418,22 @@ instance follows. An instance's own timing is its layer in that composition: `la
 starts it later, `component_duration_ms` gives it its own length. Fill keys take colour variables
 (`"$ink-hover"`), so a hover goes to its token, in each instance's own mode (an instance in a dark frame plays the
 dark hover). `timeline_read` lists the instances that play (`instances`).
+
+## Project timing: duration and easing variables (change once, every animation follows)
+Make them with `variables_set` (`kind`: `duration`, milliseconds, or `easing`: `ease_out`,
+`cubic-bezier(0.2, 0, 0, 1)`, `spring(0.3)`), in a collection with modes if you want a reduced-motion mode:
+`{"collections": [{"name": "motion", "modes": ["standard", "reduced"]}], "variables": [{"name": "fast", "kind":
+"duration", "collection": "motion", "values": {"standard": 150, "reduced": 0}}, {"name": "smooth", "kind": "easing",
+"collection": "motion", "value": "cubic-bezier(0.2, 0, 0, 1)"}]}`. Bind them where you'd write a number or a curve:
+- a key: `{"time_ms": 0, "value": 0, "easing": "$smooth", "length_ms": "$fast"}`: the segment to the next key
+  takes the curve and lasts `fast` (the next key moves there; the layer's later keys move with it);
+- `animate` and `variant_transition` steps: `"duration_ms": "$fast"`, `"easing": "$smooth"`;
+- existing keys: `keys_interpolation_set` `"easing": "$smooth"` (a plain easing detaches), `keys_length_set`
+  `"length_ms": "$fast"` (`null` detaches).
+Then one `variables_set` changes every bound animation: segments get the new length or curve, a composition that
+ended with its last key still does (a 150 ms hover becomes 200 ms), and a frame in another mode plays that mode's
+values. `timeline_read` shows `"easing": "$smooth"` and `"length_ms": "$fast"` on bound keys. Dragging a bound key
+by itself is undone by the binding: detach first.
 
 ## Variant transitions (default → hover → pressed, keys from the variants)
 `{"op": "variant_transition", "component": "Button", "from": {"state": "default"}, "steps": [{"to": {"state":

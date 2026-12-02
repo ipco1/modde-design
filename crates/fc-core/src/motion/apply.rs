@@ -19,7 +19,8 @@ mod transition;
 pub use keys::MAX_SCALE_FACTOR;
 
 use super::composition::{Composition, Property, Repeat};
-use super::easing::{Easing, Interpolation};
+use super::easing::Interpolation;
+use super::timing::{DurationValue, EasingValue};
 use super::output::{self, ExportFormat, RenderItem};
 use super::styles::{AnimationStyle, Side};
 use super::target;
@@ -92,6 +93,7 @@ pub enum MotionOp {
     KeysRemove(KeysRemove),
     KeysPaste(KeysPaste),
     KeysInterpolationSet(KeysInterpolationSet),
+    KeysLengthSet(KeysLengthSet),
     KeysQuantize(KeysQuantize),
     MotionPathSet(MotionPathSet),
     VariantTransition(VariantTransition),
@@ -117,6 +119,7 @@ impl MotionOp {
             MotionOp::KeysRemove(_) => "keys_remove",
             MotionOp::KeysPaste(_) => "keys_paste",
             MotionOp::KeysInterpolationSet(_) => "keys_interpolation_set",
+            MotionOp::KeysLengthSet(_) => "keys_length_set",
             MotionOp::KeysQuantize(_) => "keys_quantize",
             MotionOp::MotionPathSet(_) => "motion_path_set",
             MotionOp::VariantTransition(_) => "variant_transition",
@@ -242,15 +245,16 @@ pub struct AnimationStyleApply {
     /// When the first node starts. Default: 0 for entrances; exits end with the composition.
     #[serde(default)]
     pub start_ms: Option<f32>,
-    /// How long each node's animation takes. Default 400.
+    /// How long each node's animation takes: milliseconds, or a duration variable (`"$fast"`) the keys follow.
+    /// Default 400.
     #[serde(default)]
-    pub duration_ms: Option<f32>,
+    pub duration_ms: Option<DurationValue>,
     /// How much later each next node starts. Default 0.
     #[serde(default)]
     pub stagger_ms: Option<f32>,
-    /// Default `ease_out` for entrances, `ease_in` for exits.
+    /// Default `ease_out` for entrances, `ease_in` for exits; an easing variable (`"$smooth"`) binds it.
     #[serde(default)]
-    pub easing: Option<Easing>,
+    pub easing: Option<EasingValue>,
 }
 
 /// One style, or several that play together.
@@ -298,9 +302,14 @@ pub struct KeyInput {
     /// A number relative to the design, or a colour for `fill` (`#hex`, or a colour variable such as
     /// `"$ink-hover"`, which follows the variable and the frame's mode).
     pub value: ValueInput,
-    /// The easing from this key to the next. Default: keep what is there (linear for a new key).
+    /// The easing from this key to the next, or an easing variable it follows (`"$smooth"`, a saved easing).
+    /// Default: keep what is there (linear for a new key).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub easing: Option<Easing>,
+    pub easing: Option<EasingValue>,
+    /// A duration variable (`"$fast"`) the segment from this key to the next lasts: the next key moves to this
+    /// key's time plus the variable, and moves again (with the layer's later keys) when the variable changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length_ms: Option<String>,
     /// On `x` and `y` keys: this axis's part of the motion path's handle towards the previous key, in pixels from
     /// the key (`motion_path_set` sets both axes at once). Default: keep what is there (straight for a new key).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -418,12 +427,27 @@ pub struct CopiedTrack {
 pub struct KeysInterpolationSet {
     #[serde(flatten)]
     pub pick: KeyPick,
+    /// An easing, or an easing variable (`"$smooth"`, a saved easing) the segments follow; a plain easing detaches
+    /// them from one.
     #[serde(default)]
-    pub easing: Option<Easing>,
+    pub easing: Option<EasingValue>,
     #[serde(default)]
     pub ease_in: Option<Interpolation>,
     #[serde(default)]
     pub ease_out: Option<Interpolation>,
+}
+
+/// Binds how long the segments from the picked keys to their next keys last to a duration variable (Motion: a
+/// key's menu "Length ▸", the keyframe section's Length; MO16.3): `"$fast"` moves each next key to the picked
+/// key's time plus the variable, and again whenever the variable or the frame's mode changes (the layer's later
+/// keys move with it). `null` detaches them: the keys stay where they are.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct KeysLengthSet {
+    #[serde(flatten)]
+    pub pick: KeyPick,
+    /// The duration variable, `"$fast"`; `null` detaches.
+    #[serde(default)]
+    pub length_ms: Option<String>,
 }
 
 /// Puts keys on the nearest frame of the composition's fps (MO10.9). Default: every key of the composition.
@@ -509,12 +533,13 @@ pub struct VariantTransition {
 pub struct TransitionStep {
     /// The variant values that change (`{"state": "hover"}`); the others stay as in the variant before.
     pub to: BTreeMap<String, String>,
-    /// How long the step takes. Default 300 (Figma's smart animate).
+    /// How long the step takes: milliseconds, or a duration variable (`"$fast"`) its keys follow. Default 300
+    /// (Figma's smart animate).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub duration_ms: Option<f32>,
-    /// Default `ease_out`.
+    pub duration_ms: Option<DurationValue>,
+    /// Default `ease_out`; an easing variable (`"$smooth"`) binds it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub easing: Option<Easing>,
+    pub easing: Option<EasingValue>,
     /// A hold on the variant before, before this step starts. Default 0.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delay_ms: Option<f32>,
@@ -670,6 +695,7 @@ impl Run<'_> {
             MotionOp::KeysRemove(remove) => self.keys_remove(remove),
             MotionOp::KeysPaste(paste) => self.keys_paste(paste),
             MotionOp::KeysInterpolationSet(set) => self.keys_interpolation_set(set),
+            MotionOp::KeysLengthSet(set) => self.keys_length_set(set),
             MotionOp::KeysQuantize(quantize) => self.keys_quantize(quantize),
             MotionOp::MotionPathSet(path) => self.motion_path_set(path),
             MotionOp::VariantTransition(transition) => self.variant_transition(transition),

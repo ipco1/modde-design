@@ -106,7 +106,7 @@ fn a_style_with_a_stagger_starts_each_next_node_later() {
     let sidebar = &layers[0];
     assert_eq!(sidebar.node, names["sidebar"]);
     let x = sidebar.tracks.iter().find(|track| track.property == Property::X).unwrap();
-    assert_eq!(x.keys[0].easing, Some(Easing::Preset(EasingPreset::EaseOut)));
+    assert_eq!(x.keys[0].easing, Some(Easing::Preset(EasingPreset::EaseOut).into()));
     assert_eq!(x.keys[0].value, apply::ValueInput::Number(-24.0));
 }
 

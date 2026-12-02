@@ -22,6 +22,7 @@ pub mod pose_cache;
 pub mod read;
 pub mod styles;
 pub mod target;
+pub mod timing;
 pub mod variables;
 #[cfg(test)]
 mod spring_path_tests;

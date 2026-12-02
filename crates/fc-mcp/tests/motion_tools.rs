@@ -409,7 +409,8 @@ fn variant_transition_keys_a_set_from_its_variants_and_says_what_it_could_not_an
     let applied = session.ok("variant_transition", json!({ "board": board, "component": "Button",
         "from": { "state": "default" }, "steps": [{ "to": { "state": "hover" }, "duration_ms": 150 }] }));
     let composition = &applied["compositions"][0];
-    assert_eq!((composition["name"].clone(), composition["duration_ms"].clone()), (json!("default → hover"), json!(150.0)));
+    let made = (composition["name"].clone(), composition["duration_ms"].clone());
+    assert_eq!(made, (json!("default → hover"), json!(150.0)));
     let notes = applied["notes"].as_array().unwrap();
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert!(notes[0].as_str().unwrap().contains("text colour differs"), "{notes:?}");
@@ -420,4 +421,34 @@ fn variant_transition_keys_a_set_from_its_variants_and_says_what_it_could_not_an
     let error = session.fail("variant_transition", json!({ "board": board, "component": "Button",
         "from": { "state": "default" }, "steps": [{ "to": { "state": "pressed" } }] }));
     assert!(error.contains("its variants are: state=default; state=hover"), "{error}");
+}
+
+#[test]
+fn changing_a_duration_and_an_easing_variable_changes_every_animation_bound_to_them() {
+    let (mut session, board) = {
+        let mut session = Session::new();
+        let (board, _) = screen(&mut session);
+        (session, board)
+    };
+    session.ok("variables_set", json!({ "board": board, "variables": [
+        { "name": "fast", "kind": "duration", "value": 150 },
+        { "name": "smooth", "kind": "easing", "value": "cubic-bezier(0.2, 0, 0, 1)" }] }));
+    session.ok("motion_apply", json!({ "board": board, "ops": [
+        { "op": "composition_create", "frame": "Screen", "duration_ms": 2000 },
+        { "op": "animate", "nodes": ["Summary/*"], "style": "fade_in", "duration_ms": "$fast", "easing": "$smooth",
+          "stagger_ms": 100 }] }));
+    session.ok("variables_set", json!({ "board": board, "variables": [
+        { "name": "fast", "value": 200 }, { "name": "smooth", "value": "ease_in_out" }] }));
+    let timeline = session.ok("timeline_read", json!({ "board": board, "nodes": ["Summary/*"] }));
+    let layers = timeline["compositions"][0]["layers"].as_array().unwrap();
+    let spans: Vec<(f64, f64)> = layers
+        .iter()
+        .map(|layer| (layer["start_ms"].as_f64().unwrap(), layer["end_ms"].as_f64().unwrap()))
+        .collect();
+    assert_eq!(spans, [(0.0, 200.0), (100.0, 300.0), (200.0, 400.0)]);
+    let first = &layers[0]["tracks"][0]["keys"][0];
+    assert_eq!((first["easing"].clone(), first["length_ms"].clone()), (json!("$smooth"), json!("$fast")));
+    let wrong = json!({ "board": board, "nodes": ["Summary/*"], "length_ms": "$smooth" });
+    let error = session.fail("keys_length_set", wrong);
+    assert!(error.contains("not a duration"), "{error}");
 }

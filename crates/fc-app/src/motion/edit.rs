@@ -13,12 +13,13 @@ use fc_core::command::{Command, ItemPos, ItemTransform, ItemsMove};
 use fc_core::design_tree::NodeRef;
 use fc_core::design_tree::spec::ColorValue;
 use fc_core::motion::apply::{
-    AnimationStyleApply, CompositionCreate, CompositionUpdate, KeyInput, KeyPick, KeysInterpolationSet, KeysMove,
-    KeysPaste, KeysRemove, KeysScale, KeysSet, LayerTimingUpdate, LayersStagger, MAX_SCALE_FACTOR, RenderQueueAdd,
-    MotionPathSet, PathPointInput, ScaleAnchor, StyleList, ValueInput, CompositionNest,
+    AnimationStyleApply, CompositionCreate, CompositionUpdate, KeyInput, KeyPick, KeysInterpolationSet, KeysLengthSet,
+    KeysMove, KeysPaste, KeysRemove, KeysScale, KeysSet, LayerTimingUpdate, LayersStagger, MAX_SCALE_FACTOR,
+    RenderQueueAdd, MotionPathSet, PathPointInput, ScaleAnchor, StyleList, ValueInput, CompositionNest,
 };
 use fc_core::motion::composition::{Composition, KeyValue, Property, SAME_INSTANT_MS};
 use fc_core::motion::easing::{Easing, EasingPreset, Interpolation};
+use fc_core::motion::timing::EasingValue;
 use fc_core::motion::read::KeysCopy;
 use fc_core::motion::styles::{AnimationStyle, Side};
 use fc_core::motion::{MotionApply, MotionCommand, MotionOp};
@@ -144,7 +145,14 @@ fn keys_set(app: &FrankApp, nodes: Vec<Id>, property: Property, time_ms: f32, va
         composition: active(app),
         nodes: nodes.into_iter().map(node).collect(),
         property,
-        keys: vec![KeyInput { time_ms, value: value_input(value), easing: None, path_in: None, path_out: None }],
+        keys: vec![KeyInput {
+            time_ms,
+            value: value_input(value),
+            easing: None,
+            length_ms: None,
+            path_in: None,
+            path_out: None,
+        }],
         stagger_ms: None,
     })
 }
@@ -376,13 +384,111 @@ pub fn set_easing(app: &mut FrankApp, keys: &[KeyRef], choice: EasingChoice) {
                     set.ease_out = Some(EASY_EASE_OUT);
                 }
                 EasingChoice::Hold => set.ease_out = Some(Interpolation::Hold),
-                EasingChoice::Custom(curve) => set.easing = Some(Easing::Curve(curve)),
-                EasingChoice::Spring(preset) => set.easing = Some(Easing::Preset(preset)),
+                EasingChoice::Custom(curve) => set.easing = Some(Easing::Curve(curve).into()),
+                EasingChoice::Spring(preset) => set.easing = Some(Easing::Preset(preset).into()),
             }
             MotionOp::KeysInterpolationSet(set)
         })
         .collect();
     run(app, ops);
+}
+
+/// The names of the project's variables of `kind` (duration or easing), for the key menu.
+pub fn timing_variables(palette: &fc_core::variables::Palette, kind: fc_core::variables::VariableKind) -> Vec<String> {
+    palette.variables.values().filter(|variable| variable.kind == kind).map(|variable| variable.name.clone()).collect()
+}
+
+/// A duration variable's value in the board's mode, as the menu shows it ("150 ms").
+pub fn duration_label(palette: &fc_core::variables::Palette, name: &str) -> String {
+    let modes: Vec<&str> = palette.board_mode.iter().map(String::as_str).collect();
+    let value = palette.value(name, &modes).and_then(fc_core::variables::number_of);
+    value.map(|duration_ms| format!("{duration_ms:.0} ms")).unwrap_or_default()
+}
+
+/// The stored keys `keys` point at, in the active composition.
+fn stored_keys<'a>(app: &'a FrankApp, keys: &[KeyRef]) -> Vec<&'a fc_core::motion::composition::Key> {
+    let Some(composition) = super::composition(app) else { return Vec::new() };
+    keys.iter()
+        .filter_map(|key| {
+            let layer = composition.layer(key.node)?;
+            let track = layer.track(key.property)?;
+            let index = track.key_at(key.time_ms - layer.offset_ms)?;
+            track.keys.get(index)
+        })
+        .collect()
+}
+
+/// The easing variable every one of `keys` follows, if they all follow the same one.
+pub fn bound_easing(app: &FrankApp, keys: &[KeyRef]) -> Option<String> {
+    let stored = stored_keys(app, keys);
+    let first = stored.first()?.easing_variable.clone()?;
+    stored.iter().all(|key| key.easing_variable.as_deref() == Some(first.as_str())).then_some(first)
+}
+
+/// The duration variable every one of `keys` follows as its length, if they all follow the same one.
+pub fn bound_length(app: &FrankApp, keys: &[KeyRef]) -> Option<String> {
+    let stored = stored_keys(app, keys);
+    let first = stored.first()?.length_variable.clone()?;
+    stored.iter().all(|key| key.length_variable.as_deref() == Some(first.as_str())).then_some(first)
+}
+
+/// Binds the segments from `keys` to easing variable `name` (the key menu's Saved easings).
+pub fn bind_easing(app: &mut FrankApp, keys: &[KeyRef], name: &str) {
+    let Some(frame) = app.motion_ui.active.map(FrameRef) else { return };
+    let ops = keys
+        .iter()
+        .map(|key| {
+            let easing = Some(EasingValue::Variable(format!("${name}")));
+            let set = KeysInterpolationSet { pick: pick(&frame, key), easing, ..Default::default() };
+            MotionOp::KeysInterpolationSet(set)
+        })
+        .collect();
+    run(app, ops);
+}
+
+/// Binds the segments from `keys` to duration variable `name`, or detaches them with `None` (the key menu's Length).
+pub fn bind_length(app: &mut FrankApp, keys: &[KeyRef], name: Option<&str>) {
+    let Some(frame) = app.motion_ui.active.map(FrameRef) else { return };
+    let length_ms = name.map(|name| format!("${name}"));
+    let ops = keys
+        .iter()
+        .map(|key| MotionOp::KeysLengthSet(KeysLengthSet { pick: pick(&frame, key), length_ms: length_ms.clone() }))
+        .collect();
+    run(app, ops);
+}
+
+/// "Save as easing…": the first key's segment becomes a new easing variable (`easing`, `easing-2`…) and the keys
+/// follow it: a `variables_set`, then a `keys_interpolation_set`.
+pub fn save_easing(app: &mut FrankApp, keys: &[KeyRef]) {
+    let Some(composition) = super::composition(app) else { return };
+    let Some(first) = keys.first() else { return };
+    let segment = composition.layer(first.node).and_then(|layer| {
+        let track = layer.track(first.property)?;
+        let index = track.key_at(first.time_ms - layer.offset_ms)?;
+        Some((track.keys.get(index)?.ease_out, track.keys.get(index + 1)?.ease_in))
+    });
+    let Some((out, into)) = segment else {
+        app.status = "Pick a key that has a key after it: its segment is the easing to save".into();
+        return;
+    };
+    let text = fc_core::motion::timing::easing_text(Easing::of_sides(out, into));
+    let palette = crate::design::variables::palette(app);
+    // ponytail: the new easing is named "easing", "easing-2"…; renaming it is the variables window's.
+    let name = (1..)
+        .map(|number| if number == 1 { "easing".to_owned() } else { format!("easing-{number}") })
+        .find(|name| !palette.variables.contains_key(name))
+        .expect("an unbounded series");
+    let spec = fc_core::variables::VariableSpec {
+        name: name.clone(),
+        value: Some(fc_core::variables::VariableValue::Text(text)),
+        kind: Some(fc_core::variables::VariableKind::Easing),
+        ..Default::default()
+    };
+    let set = fc_core::variables::VariablesSet { board: app.current, variables: vec![spec], ..Default::default() };
+    let command = Command::Variables(fc_core::variables::VariablesCommand::Set(set));
+    if app.dispatch(command).is_ok() {
+        bind_easing(app, keys, &name);
+    }
 }
 
 /// Which handle of a motion path's point (MO14.2).
@@ -579,7 +685,7 @@ pub fn quick_animate(app: &mut FrankApp, styles: &[AnimationStyle], side: Option
         style: StyleList::Many(styles.to_vec()),
         side,
         start_ms: Some(start_ms),
-        duration_ms: Some(QUICK_DURATION_MS),
+        duration_ms: Some(QUICK_DURATION_MS.into()),
         ..Default::default()
     };
     run(app, vec![MotionOp::AnimationStyleApply(apply)]);

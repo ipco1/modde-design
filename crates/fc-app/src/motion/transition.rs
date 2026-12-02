@@ -78,8 +78,8 @@ pub fn operation(doc: &Document, main: Id, steps: &[DraftStep]) -> MotionOp {
         .iter()
         .map(|step| TransitionStep {
             to: variant_values(doc, step.target),
-            duration_ms: Some(step.duration_ms),
-            easing: Some(Easing::Preset(step.easing)),
+            duration_ms: Some(step.duration_ms.into()),
+            easing: Some(Easing::Preset(step.easing).into()),
             delay_ms: None,
         })
         .collect();
@@ -165,7 +165,8 @@ fn step_rows(ui: &mut Ui, index: usize, step: &mut DraftStep, labels: &[(Id, Str
         labels.iter().map(|(id, label)| SelectOption { value: *id, label: label.as_str() }).collect();
     widgets::property_row(ui, &format!("Step {}", index + 1), |ui| {
         widgets::select(ui, ("transition-to", index), &mut step.target, &options, FIELD_WIDTH);
-        if widgets::button(ui, ButtonKind::Ghost, ButtonSize::Small, Some(Icon::X), "").on_hover_text("Remove step").clicked() {
+        let remove = widgets::button(ui, ButtonKind::Ghost, ButtonSize::Small, Some(Icon::X), "");
+        if remove.on_hover_text("Remove step").clicked() {
             *removed = Some(index);
         }
     });
