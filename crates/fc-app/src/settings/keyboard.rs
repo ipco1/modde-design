@@ -314,7 +314,8 @@ fn restore_confirm(app: &mut FrankApp, ctx: &egui::Context, prefs: &crate::prefs
         1 => "Your change to 1 shortcut goes back to the After Effects defaults.".to_owned(),
         count => format!("Your changes to {count} shortcuts go back to the After Effects defaults."),
     };
-    let question = Confirm { title: "Restore every shortcut?", body: &body, confirm_label: "Restore", is_danger: false };
+    let question =
+        Confirm { title: "Restore every shortcut?", body: &body, confirm_label: "Restore", is_danger: false };
     let Some(answer) = rows::confirm(ctx, "restore-shortcuts", &question) else { return };
     app.settings.keyboard.is_confirming_restore = false;
     if answer == ConfirmAnswer::Confirmed {

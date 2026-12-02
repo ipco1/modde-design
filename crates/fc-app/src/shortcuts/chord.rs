@@ -38,13 +38,13 @@ pub fn parse(text: &str) -> Result<KeyboardShortcut, String> {
     if text.chars().count() > MAX_CHORD_CHARS {
         return Err(format!("a shortcut is at most {MAX_CHORD_CHARS} characters"));
     }
-    // A chord that ends in "++" has the plus key itself.
-    let (modifier_text, key_name) = match text.strip_suffix("++") {
-        Some(modifiers) => (modifiers, "+"),
-        None => match text.rsplit_once('+') {
-            Some((modifiers, key)) => (modifiers, key),
-            None => ("", text),
-        },
+    // The plus key itself: "+" alone, or a chord that ends in "++".
+    let (modifier_text, key_name) = if text == "+" {
+        ("", "+")
+    } else if let Some(modifiers) = text.strip_suffix("++") {
+        (modifiers, "+")
+    } else {
+        text.rsplit_once('+').unwrap_or(("", text))
     };
     let mut modifiers = Modifiers::NONE;
     for part in modifier_text.split('+').map(str::trim).filter(|part| !part.is_empty()) {
@@ -135,7 +135,8 @@ mod tests {
 
     #[test]
     fn a_chord_reads_back_as_it_is_written() {
-        for text in ["Ctrl+Shift+D", "Alt+Up", "F9", "Shift+/", "Ctrl++", "Ctrl+-", "Ctrl+Alt+Shift+PageDown", "?"] {
+        let texts = ["Ctrl+Shift+D", "Alt+Up", "F9", "Shift+/", "Ctrl++", "Ctrl+-", "Ctrl+Alt+Shift+PageDown", "?", "+"];
+        for text in texts {
             assert_eq!(label(&parse(text).unwrap()), text);
         }
     }
@@ -156,7 +157,8 @@ mod tests {
     #[test]
     fn bad_chords_are_refused_with_a_reason_and_never_panic() {
         let long = "Ctrl+".repeat(20);
-        for text in ["", "+", "Ctrl+", "Hyper+D", "Ctrl+Nope", "Shift+ShiftLeft", "é", "Ctrl+é", long.as_str()] {
+        let texts = ["", "Ctrl+Shift+", "Ctrl+", "Hyper+D", "Ctrl+Nope", "Shift+ShiftLeft", "é", "Ctrl+é", long.as_str()];
+        for text in texts {
             assert!(parse(text).is_err(), "{text:?} was accepted");
         }
     }
