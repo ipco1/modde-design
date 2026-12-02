@@ -14,6 +14,8 @@ use crate::widgets::{self, ButtonKind, ButtonSize, MenuRowKind};
 use eframe::egui::{self, Align2, Rect, Sense, Ui, Vec2, pos2, vec2};
 use fc_core::motion::MotionOp;
 use fc_core::motion::apply::RenderQueueRemove;
+use fc_core::motion::composition::Composition;
+use fc_core::motion::markers::{self, RangeInput, RangeName, RenderRange};
 use fc_core::motion::output::{self, CompatibilityNote, RenderItem};
 use fc_render::video::{self, Flow, Job, Written};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -24,7 +26,9 @@ use std::time::{Duration, Instant};
 
 /// How often the progress bar moves while a render runs.
 const POLL: Duration = Duration::from_millis(100);
-const ROW_HEIGHT: f32 = 76.0;
+const ROW_HEIGHT: f32 = 92.0;
+/// Width of a queue row's range menu.
+const RANGE_MENU_WIDTH: f32 = 240.0;
 const HEADER_HEIGHT: f32 = 40.0;
 /// Where the toast's "Show file" action is read back.
 pub const SHOW_FILE: &str = "motion-show-render";
@@ -271,22 +275,42 @@ pub fn queue_tab(app: &mut FrankApp, ui: &mut Ui) {
     ui.painter().hline(rect.x_range(), header.bottom(), egui::Stroke::new(1.0, theme::border()));
     let body = Rect::from_min_max(pos2(rect.left(), header.bottom()), rect.max);
     let mut body_ui = ui.new_child(egui::UiBuilder::new().max_rect(body));
-    let mut removed = None;
+    let mut actions = Vec::new();
     egui::ScrollArea::vertical().id_salt("motion-queue").auto_shrink([false, false]).show(&mut body_ui, |ui| {
         for (index, item) in queue.iter().enumerate() {
-            if queue_row(app, ui, index, item) {
-                removed = Some(item.id);
+            match queue_row(app, ui, index, item) {
+                RowAction::None => {}
+                action => actions.push((item.id, action)),
             }
         }
     });
-    if let Some(id) = removed {
-        app.motion_ui.queue.statuses.remove(&id);
-        super::edit::run(app, vec![MotionOp::RenderQueueRemove(RenderQueueRemove { ids: vec![id] })]);
+    for (id, action) in actions {
+        match action {
+            RowAction::None => {}
+            RowAction::Remove => {
+                app.motion_ui.queue.statuses.remove(&id);
+                super::edit::run(app, vec![MotionOp::RenderQueueRemove(RenderQueueRemove { ids: vec![id] })]);
+            }
+            RowAction::SetRange(range) => {
+                // A new range makes a done item render again.
+                app.motion_ui.queue.statuses.insert(id, ItemStatus::Queued);
+                super::edit::markers::set_queue_range(app, id, range);
+            }
+        }
     }
 }
 
-/// One queue item: number, composition, state, progress, output module and file. Returns whether Remove was picked.
-fn queue_row(app: &FrankApp, ui: &mut Ui, index: usize, item: &RenderItem) -> bool {
+/// What a queue row asked for this frame.
+enum RowAction {
+    None,
+    Remove,
+    /// The range menu's pick (MO23.2).
+    SetRange(RangeInput),
+}
+
+/// One queue item: number, composition, state, progress, render settings (the range, which opens the range
+/// menu), output module and file (pen `RenderQueue/Item`).
+fn queue_row(app: &FrankApp, ui: &mut Ui, index: usize, item: &RenderItem) -> RowAction {
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
     let painter = ui.painter();
     painter.hline(rect.x_range(), rect.bottom(), egui::Stroke::new(1.0, theme::border_subtle()));
@@ -304,10 +328,11 @@ fn queue_row(app: &FrankApp, ui: &mut Ui, index: usize, item: &RenderItem) -> bo
     let frame_size = app.doc.item(item.composition).map(|frame| frame.transform.size).unwrap_or_default();
     let (width, height) = output::pixel_size(frame_size.x, frame_size.y, item.scale, item.format);
     let module = format!("Output module  {} · {width} × {height}", item.format.label());
-    painter.text(pos2(rect.left() + 62.0, top + 20.0), Align2::LEFT_CENTER, module, theme::regular(theme::UI_XS), theme::text_secondary());
+    painter.text(pos2(rect.left() + 62.0, top + 38.0), Align2::LEFT_CENTER, module, theme::regular(theme::UI_XS), theme::text_secondary());
     let file = composition.map(|composition| output::file_name(composition, item.format)).unwrap_or_default();
     let target = format!("Output to  {}/{file}", output::RENDERS_DIR);
-    painter.text(pos2(rect.left() + 62.0, top + 36.0), Align2::LEFT_CENTER, target, theme::regular(theme::UI_XS), theme::accent_text());
+    painter.text(pos2(rect.left() + 62.0, top + 56.0), Align2::LEFT_CENTER, target, theme::regular(theme::UI_XS), theme::accent_text());
+
     if let ItemStatus::Rendering { done, total } = status
         && total > 0
     {
@@ -323,15 +348,112 @@ fn queue_row(app: &FrankApp, ui: &mut Ui, index: usize, item: &RenderItem) -> bo
         }
         _ => response,
     };
-    let mut is_removed = false;
+    let mut action = RowAction::None;
+    if let Some(range) = range_setting(ui, pos2(rect.left() + 62.0, top + 20.0), composition, item) {
+        action = RowAction::SetRange(range);
+    }
     response.context_menu(|ui| {
         ui.spacing_mut().item_spacing = Vec2::ZERO;
         if widgets::menu_row(ui, MenuRowKind::Danger, None, "Remove from the queue", "Delete").clicked() {
-            is_removed = true;
+            action = RowAction::Remove;
             ui.close();
         }
     });
-    is_removed
+    action
+}
+
+/// The row's "Render settings" line: the range it renders, in seconds and frames, in red when it can't render (a
+/// deleted marker, no work area). A click opens the range menu; returns the range picked there.
+fn range_setting(ui: &mut Ui, at: egui::Pos2, composition: Option<&Composition>, item: &RenderItem) -> Option<RangeInput> {
+    let label = item.range.label(composition);
+    let (text, color) = match composition.map(|composition| (composition, item.range.span(composition))) {
+        Some((composition, Ok(span))) => {
+            let frames = markers::frame_times(composition, span, composition.fps).len();
+            let seconds = |time_ms: f32| time_ms / 1_000.0;
+            let text = format!(
+                "Render settings  Best quality · {label} ({:.1} to {:.1} s, {frames} frames) · {} fps",
+                seconds(span.start_ms),
+                seconds(span.end_ms),
+                composition.fps
+            );
+            (text, theme::accent_text())
+        }
+        Some((_, Err(error))) => (format!("Render settings  {label}: {error}"), theme::danger()),
+        None => (format!("Render settings  {label}"), theme::text_secondary()),
+    };
+    let text_rect = ui.painter().text(at, Align2::LEFT_CENTER, text, theme::regular(theme::UI_XS), color);
+    let composition = composition?;
+    let response = ui.interact(text_rect, ui.scope_id().with(("motion-queue-range", item.id)), Sense::click());
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Change what this item renders");
+    let mut picked = None;
+    egui::Popup::menu(&response)
+        .frame(widgets::menu_frame())
+        .width(RANGE_MENU_WIDTH)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::ZERO;
+            ui.set_min_width(RANGE_MENU_WIDTH - 8.0);
+            picked = range_menu(ui, composition, item.range);
+        });
+    picked
+}
+
+/// The range menu (pen `Menu/Render range`): whole composition, work area, and the markers to render between
+/// (the pen's From / To submenu, shown inline).
+// ponytail: From and To are two lists in the same menu instead of the pen's submenu; make it a submenu when the
+// shared menu widget gets one.
+fn range_menu(ui: &mut Ui, composition: &Composition, current: RenderRange) -> Option<RangeInput> {
+    let mut picked = None;
+    widgets::menu_header(ui, "Render range");
+    let whole_hint = format!("0–{:.1} s", composition.duration_ms / 1_000.0);
+    let kind = |is_current: bool| if is_current { MenuRowKind::Checked } else { MenuRowKind::Default };
+    if widgets::menu_row(ui, kind(current == RenderRange::Whole), None, "Whole composition", &whole_hint).clicked() {
+        picked = Some(RangeInput::Named(RangeName::Whole));
+        ui.close();
+    }
+    let area = composition.work_area.map(|_| composition.play_span());
+    let area_hint = area.map_or("None set".to_owned(), |span| format!("{:.1}–{:.1} s", span.start_ms / 1_000.0, span.end_ms / 1_000.0));
+    let area_row = ui.add_enabled_ui(area.is_some(), |ui| {
+        widgets::menu_row(ui, kind(current == RenderRange::WorkArea), None, "Work area", &area_hint)
+    });
+    if area_row.inner.clicked() {
+        picked = Some(RangeInput::Named(RangeName::WorkArea));
+        ui.close();
+    }
+    let mut ruler_markers: Vec<&fc_core::motion::markers::Marker> = composition.markers.iter().collect();
+    ruler_markers.sort_by(|a, b| composition.marker_time_ms(a).total_cmp(&composition.marker_time_ms(b)));
+    if ruler_markers.len() < 2 {
+        ui.add_enabled_ui(false, |ui| widgets::menu_row(ui, MenuRowKind::Default, None, "Between markers", "Needs two"));
+        return picked;
+    }
+    let (from, to) = match current {
+        RenderRange::Markers { from, to } => (Some(from), Some(to)),
+        RenderRange::Whole | RenderRange::WorkArea | RenderRange::Custom { .. } => (None, None),
+    };
+    for (title, is_from) in [("Between markers · from", true), ("Between markers · to", false)] {
+        widgets::menu_separator(ui);
+        widgets::menu_header(ui, title);
+        for marker in &ruler_markers {
+            let is_current = if is_from { from == Some(marker.id) } else { to == Some(marker.id) };
+            let name = if marker.name.is_empty() { format!("Marker {}", marker.id) } else { marker.name.clone() };
+            let hint = format!("{:.2} s", composition.marker_time_ms(marker) / 1_000.0);
+            if widgets::menu_row(ui, kind(is_current), None, &name, &hint).clicked() {
+                let other = |fallback: u64| if is_from { to.unwrap_or(fallback) } else { from.unwrap_or(fallback) };
+                let neighbour = neighbour_of(&ruler_markers, marker.id, is_from);
+                let (from_id, to_id) = if is_from { (marker.id, other(neighbour)) } else { (other(neighbour), marker.id) };
+                picked = Some(super::edit::markers::between(from_id, to_id));
+                ui.close();
+            }
+        }
+    }
+    picked
+}
+
+/// The marker after `id` (for a new From) or before it (for a new To), so a first pick is already a range.
+fn neighbour_of(markers: &[&fc_core::motion::markers::Marker], id: u64, wants_after: bool) -> u64 {
+    let Some(index) = markers.iter().position(|marker| marker.id == id) else { return id };
+    let neighbour = if wants_after { markers.get(index + 1) } else { index.checked_sub(1).and_then(|before| markers.get(before)) };
+    neighbour.or_else(|| if wants_after { markers.get(index.wrapping_sub(1)) } else { markers.get(index + 1) }).map_or(id, |marker| marker.id)
 }
 
 /// A state's words and colour: the colour is only on the state (pen M-09).

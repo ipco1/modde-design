@@ -36,6 +36,8 @@ mod component_tests;
 mod path_tests;
 #[cfg(test)]
 mod nest_tests;
+#[cfg(test)]
+mod markers_tests;
 
 use crate::app::FrankApp;
 use crate::{theme, topbar, widgets};
@@ -217,16 +219,16 @@ pub fn close_tab(app: &mut FrankApp, frame: Id) {
     }
 }
 
-/// Space: plays from the playhead, or pauses where it is (MO5.1).
+/// Space: plays from the playhead, or pauses where it is (MO5.1). Play stays inside the work area when there is
+/// one (MO5.1.1): from a playhead outside it, or at its end, play starts at its start.
 pub fn toggle_playback(app: &mut FrankApp) {
     let motion = &mut app.motion_ui;
     if motion.playback.take().is_some() {
         return;
     }
-    let Some(duration_ms) = composition(app).map(|composition| composition.duration_ms) else { return };
+    let Some(span) = composition(app).map(Composition::play_span) else { return };
     let motion = &mut app.motion_ui;
-    // At the end of a composition that plays once, play starts again from the beginning.
-    let from_ms = if motion.playhead_ms >= duration_ms { 0.0 } else { motion.playhead_ms };
+    let from_ms = if span.contains(motion.playhead_ms) { motion.playhead_ms } else { span.start_ms };
     motion.playback = Some(Playback { started_at: Instant::now(), from_ms });
 }
 
@@ -245,7 +247,8 @@ pub fn step_frames(app: &mut FrankApp, frames: f32) {
     seek(app, (current + frames) * frame_ms);
 }
 
-/// Moves the playhead while playing, after the repeat mode; a composition that plays once stops at its end.
+/// Moves the playhead while playing, after the repeat mode, inside the work area (or the whole composition); a
+/// composition that plays once stops at the end.
 fn advance_playback(app: &mut FrankApp, ctx: &egui::Context) {
     let Some(playback) = app.motion_ui.playback else { return };
     let Some(composition) = composition(app) else {
@@ -253,8 +256,7 @@ fn advance_playback(app: &mut FrankApp, ctx: &egui::Context) {
         return;
     };
     let elapsed_ms = playback.started_at.elapsed().as_secs_f32() * 1_000.0;
-    let time_ms = composition.time_at(playback.from_ms + elapsed_ms);
-    let has_ended = composition.repeat == Repeat::Once && playback.from_ms + elapsed_ms >= composition.duration_ms;
+    let (time_ms, has_ended) = playback_time(composition, playback.from_ms, elapsed_ms);
     app.motion_ui.playhead_ms = time_ms;
     if has_ended {
         app.motion_ui.playback = None;
@@ -262,6 +264,15 @@ fn advance_playback(app: &mut FrankApp, ctx: &egui::Context) {
     }
     // Playback is what the user asked for, so it runs under reduced motion too; it stops with Space.
     ctx.request_repaint();
+}
+
+/// The playhead `elapsed_ms` after play started at `from_ms`, and whether a single play has ended: it moves
+/// through the work area (or the whole composition) after the repeat mode.
+pub fn playback_time(composition: &Composition, from_ms: f32, elapsed_ms: f32) -> (f32, bool) {
+    let span = composition.play_span();
+    let since_start_ms = (from_ms - span.start_ms).max(0.0) + elapsed_ms;
+    let has_ended = composition.repeat == Repeat::Once && since_start_ms >= span.length_ms();
+    (span.time_at(composition.repeat, since_start_ms), has_ended)
 }
 
 /// Poses the board at the playhead (`MotionState::posed`), timing it for the footer.

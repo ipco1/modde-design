@@ -7,6 +7,8 @@
 //! instead, as in After Effects without the stopwatch (position, rotation and opacity, with `items_move` and
 //! `item_transform`); scale, size, radius and fill have no plain design edit here and always write a key.
 
+pub mod markers;
+
 use crate::app::FrankApp;
 use eframe::egui;
 use fc_core::command::{Command, ItemPos, ItemTransform, ItemsMove};
