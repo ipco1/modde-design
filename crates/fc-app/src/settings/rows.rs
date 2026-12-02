@@ -28,6 +28,9 @@ const DESCRIPTION_LINE_HEIGHT: f32 = 14.0;
 const ROW_GAP: f32 = 24.0;
 /// Room the control column gets on the right of a row.
 const CONTROL_WIDTH: f32 = 240.0;
+/// A row's switch as the pen draws it (`switch/*` track: 28 × 16).
+const SWITCH_WIDTH: f32 = 28.0;
+const SWITCH_HEIGHT: f32 = 16.0;
 
 /// A group title in the list ("App", "Connections"): `Settings/SectionHeader/group`, 30 tall with 12 px above and
 /// 4 px below its 11 px label.
@@ -113,6 +116,16 @@ pub fn row<R>(ui: &mut Ui, label: &str, description: &str, control: impl FnOnce(
     }
     divider(ui);
     result
+}
+
+/// A row's switch: it takes the pen's 16 px of the row's height, and its 24 px hit target reaches into the row's
+/// padding, so a row with a switch is as tall as the pen draws it (41 px without a description).
+pub fn switch(ui: &mut Ui, is_on: &mut bool) -> Response {
+    let (rect, _) = ui.allocate_exact_size(vec2(SWITCH_WIDTH, SWITCH_HEIGHT), Sense::hover());
+    let target = rect.expand2(vec2(0.0, (theme::FIELD_HEIGHT - SWITCH_HEIGHT) / 2.0));
+    let builder = egui::UiBuilder::new().max_rect(target).layout(Layout::left_to_right(Align::Center));
+    let mut switch_ui = ui.new_child(builder);
+    crate::widgets::switch(&mut switch_ui, is_on, "")
 }
 
 /// The hairline under a row (`border/subtle`).
@@ -207,26 +220,50 @@ pub fn confirm(ctx: &egui::Context, id_salt: &str, question: &Confirm<'_>) -> Op
 mod tests {
     use eframe::egui;
 
-    /// The heights of a row with a description and of one without, after a frame to measure the control.
-    fn measured_rows() -> (f32, f32) {
+    /// The height of each row `draw` adds, after a frame to measure the controls.
+    fn measured_heights(draw: impl Fn(&mut egui::Ui) -> Vec<f32>) -> Vec<f32> {
         let ctx = egui::Context::default();
         crate::theme::apply(&ctx);
-        let mut heights = (0.0, 0.0);
+        let mut heights = Vec::new();
         for _ in 0..2 {
             let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 800.0));
             let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
             let mut output = ctx.run_ui(input, |ui| {
                 ui.set_width(599.0);
                 ui.spacing_mut().item_spacing = egui::vec2(8.0, 0.0);
-                let top = ui.cursor().top();
-                super::row(ui, "Open on start", "What you see when the app opens.", |ui| ui.label("x"));
-                let middle = ui.cursor().top();
-                super::row(ui, "Check for updates automatically", "", |ui| ui.label("x"));
-                heights = (middle - top, ui.cursor().top() - middle);
+                heights = draw(ui);
             });
             output.textures_delta.clear(); // no renderer in tests
         }
         heights
+    }
+
+    /// The heights of a row with a description and of one without.
+    fn measured_rows() -> (f32, f32) {
+        let heights = measured_heights(|ui| {
+            let top = ui.cursor().top();
+            super::row(ui, "Open on start", "What you see when the app opens.", |ui| ui.label("x"));
+            let middle = ui.cursor().top();
+            super::row(ui, "Check for updates automatically", "", |ui| ui.label("x"));
+            vec![middle - top, ui.cursor().top() - middle]
+        });
+        (heights[0], heights[1])
+    }
+
+    #[test]
+    fn a_switch_row_is_as_tall_as_the_pen_draws_it() {
+        let heights = measured_heights(|ui| {
+            let mut is_on = true;
+            let top = ui.cursor().top();
+            super::row(ui, "Snap to grid", "Items line up on the dot grid when you move them.", |ui| {
+                super::switch(ui, &mut is_on)
+            });
+            let middle = ui.cursor().top();
+            super::row(ui, "Show the minimap", "", |ui| super::switch(ui, &mut is_on));
+            vec![middle - top, ui.cursor().top() - middle]
+        });
+        // 12 + 16 + 2 + 14 + 12 + 1 with a description; 12 + 16 (the switch's track) + 12 + 1 without.
+        assert_eq!(heights, vec![57.0, 41.0]);
     }
 
     #[test]

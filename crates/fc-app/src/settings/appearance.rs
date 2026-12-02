@@ -96,7 +96,7 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     });
     let mut shows_undo_redo = prefs.shows_undo_redo;
     rows::row(ui, "Show undo and redo buttons", "Two buttons in the corner of the board.", |ui| {
-        if widgets::switch(ui, &mut shows_undo_redo, "").changed() {
+        if rows::switch(ui, &mut shows_undo_redo).changed() {
             set.shows_undo_redo = Some(shows_undo_redo);
         }
     });

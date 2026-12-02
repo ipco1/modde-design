@@ -35,7 +35,7 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     });
     let mut restores_board_view = prefs.restores_board_view;
     rows::row(ui, "Restore zoom and position", "Each board opens where you left it.", |ui| {
-        if widgets::switch(ui, &mut restores_board_view, "").changed() {
+        if rows::switch(ui, &mut restores_board_view).changed() {
             set.restores_board_view = Some(restores_board_view);
         }
     });
@@ -49,7 +49,7 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     rows::section_title(ui, "Updates");
     let mut checks_for_updates = prefs.checks_for_updates;
     rows::row(ui, "Check for updates automatically", "", |ui| {
-        if widgets::switch(ui, &mut checks_for_updates, "").changed() {
+        if rows::switch(ui, &mut checks_for_updates).changed() {
             set.checks_for_updates = Some(checks_for_updates);
         }
     });
