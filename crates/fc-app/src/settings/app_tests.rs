@@ -140,8 +140,8 @@ fn a_click_on_a_section_in_the_list_never_reaches_the_board() {
 }
 
 
-/// The interface scale and the theme are shared by the whole process; tests that change them take turns
-/// (`settings::tests::SHARED_PREFERENCES`).
+// The interface scale and the theme are shared by the whole process; tests that change them take turns
+// (`settings::tests::SHARED_PREFERENCES`).
 
 fn set_interface_scale(harness: &mut AppHarness, scale: f32) {
     let set = fc_core::remote::PrefsSet { interface_scale: Some(scale), ..Default::default() };
