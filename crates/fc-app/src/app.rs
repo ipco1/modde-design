@@ -552,8 +552,10 @@ fn sheet(ctx: &egui::Context, id: &str, rect: egui::Rect, add: impl FnOnce(&mut 
 }
 
 impl eframe::App for FrankApp {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.frame_ui(ui);
+        // Dialogs that sit over the native window, which only eframe's `Frame` names.
+        crate::settings::after_frame(self, frame);
     }
 
     /// Closing the window: queue the last changes and wait until everything queued is on disk.

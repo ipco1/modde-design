@@ -153,6 +153,8 @@ pub struct SettingsState {
     pub updates: updates::UpdatesState,
     /// Where the window was drawn this frame, while it is open: its toasts and questions sit over it.
     pub window_rect: Option<Rect>,
+    /// General › Projects folder › Change… was clicked: the picker opens after the frame ([`after_frame`]).
+    pub wants_projects_folder: bool,
 }
 
 /// Opens the window on the section it showed last.
@@ -205,6 +207,11 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
         return;
     }
     app.settings.window_rect = Some(modal.response.rect);
+}
+
+/// Work that needs the app's native window, after the frame: the projects folder picker, opened over it.
+pub fn after_frame(app: &mut FrankApp, window: &eframe::Frame) {
+    general::pick_projects_folder(app, window);
 }
 
 /// Where toasts go while the window is open: the bottom centre of the lowest one, inside the window (pen

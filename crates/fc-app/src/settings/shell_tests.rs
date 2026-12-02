@@ -143,3 +143,13 @@ fn prefs_set_reads_the_new_fields_in_snake_case() {
     assert_eq!(set.projects_folder, Some(None), "null clears the folder");
 }
 
+
+#[test]
+fn change_folder_asks_for_the_picker_after_the_frame_instead_of_opening_it_inside_the_window() {
+    let mut harness = super::canvas::harness::SectionHarness::open_at("change-folder", Section::General);
+    harness.click_text("Change…");
+    // The click's frame only asks; `settings::after_frame` opens the picker over the native window, which a
+    // headless frame doesn't have, so nothing blocks here.
+    assert!(harness.app.settings.wants_projects_folder);
+    assert!(!harness.board_was_touched());
+}

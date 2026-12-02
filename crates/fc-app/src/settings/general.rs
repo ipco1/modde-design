@@ -41,7 +41,9 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     });
 
     rows::section_title(ui, "Projects");
-    projects_folder_row(app, ui, prefs.projects_folder.as_deref(), &mut set);
+    if projects_folder_row(app, ui, prefs.projects_folder.as_deref()) {
+        app.settings.wants_projects_folder = true;
+    }
     rows::row(ui, "Autosave", "Every change is saved as you work.", |ui| {
         rows::status_pill(ui, PillStatus::Ok, "On");
     });
@@ -58,8 +60,9 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
 }
 
 /// The folder of every project, with "Show in folder" and "Change…". A new folder is used from the next start, so
-/// the row says so until then.
-fn projects_folder_row(app: &FrankApp, ui: &mut Ui, saved: Option<&str>, set: &mut PrefsSet) {
+/// the row says so until then. Returns whether Change… was clicked: the folder picker opens after the frame, over
+/// the app's window ([`pick_projects_folder`]).
+fn projects_folder_row(app: &FrankApp, ui: &mut Ui, saved: Option<&str>) -> bool {
     let open_now = app.root.display().to_string();
     let next_start = saved.filter(|folder| *folder != open_now);
     let description = match next_start {
@@ -67,22 +70,26 @@ fn projects_folder_row(app: &FrankApp, ui: &mut Ui, saved: Option<&str>, set: &m
         None => open_now,
     };
     rows::row(ui, "Projects folder", &description, |ui| {
-        if widgets::button(ui, ButtonKind::Secondary, ButtonSize::Small, None, "Change…").clicked()
-            && let Some(folder) = pick_folder(&app.root)
-        {
-            set.projects_folder = Some(Some(folder.display().to_string()));
-        }
+        let change = widgets::button(ui, ButtonKind::Secondary, ButtonSize::Small, None, "Change…");
         let show = widgets::button(ui, ButtonKind::Ghost, ButtonSize::Small, None, "Show in folder");
         if show.clicked() {
             super::show_in_file_manager(&app.root);
         }
-    });
+        change.clicked()
+    })
 }
 
-/// Asks for a folder, starting at `current`.
+/// The folder picker Change… asked for, if it did: a dialog over `window` (so the system centres it on the app,
+/// not in a corner of the screen), starting at the open folder. The pick is the next start's projects folder.
 // ponytail: blocking dialog, like `import::open_upload_dialog`; move it to a worker with the other dialogs.
-fn pick_folder(current: &std::path::Path) -> Option<std::path::PathBuf> {
-    rfd::FileDialog::new().set_title("Projects folder").set_directory(current).pick_folder()
+pub(super) fn pick_projects_folder(app: &mut FrankApp, window: &eframe::Frame) {
+    if !std::mem::take(&mut app.settings.wants_projects_folder) {
+        return;
+    }
+    let dialog = rfd::FileDialog::new().set_title("Projects folder").set_directory(&app.root).set_parent(window);
+    let Some(folder) = dialog.pick_folder() else { return };
+    let set = PrefsSet { projects_folder: Some(Some(folder.display().to_string())), ..Default::default() };
+    super::apply(app, &set);
 }
 
 /// "Version 0.1.2", what the last check found, and Check now (or the newer version's page).
