@@ -12,10 +12,9 @@ branches cut from the foundation. The lead (not the agents) merges, commits, and
 - Don't edit the shared docs (`docs/HISTORY.md`, `docs/TODO.md`, `docs/ROADMAP.md`, `docs/MILESTONES.md`,
   `AGENTS.md`, `.kiro/skills/mcp-parity/SKILL.md`, the fc-mcp README). Put what they need in your report.
 - Don't edit `kiroween thing.pen`.
-- Build with the shared target, low priority, half the cores (always, also for test and clippy). On the Linux
-  machine: `CARGO_TARGET_DIR=/home/longrun/.t3/projects/kiroween1/target nice -n 10 cargo build -j 8 --workspace`.
-  On another machine, point `CARGO_TARGET_DIR` at the main checkout's `target/` the same way (Windows has no
-  `nice`; `-j 8` still applies). "Blocking waiting for file lock" means another agent builds: wait.
+- Build only through `scripts/cargo-limited.sh` (`scripts/cargo-limited.sh build --workspace`, also `test`,
+  `clippy`, `run`): one build at a time, 5 cores, 8 GB (owner, 2026-12-02). If it seems to hang, another agent is
+  building: wait.
 - Every visible string is English. The app's name is **Modde Design** (short **Modde**, domain modde.design) where
   a name shows. Code names (crate names, `fc-mcp`, `~/.config/frankencanvas`, `FRANKENCANVAS_*` env vars) stay.
 - Mark anything invented (a value, a row, a colour the pen doesn't give) with `// ponytail:` and list it in your

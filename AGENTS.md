@@ -101,12 +101,12 @@ on one infinite canvas, written in Rust.
 | Parked (not compiled) | `crates/fc-app/parked/` (Draft's old item-key timeline) |
 
 Rules for parallel agents:
-- At most **four** sub-agents run at the same time (owner, 2026-12-01).
-- **One shared build folder, low priority** (owner, 2026-12-01). Every worktree builds into the main checkout's
-  `target/` and leaves half the cores free:
-  `CARGO_TARGET_DIR=/home/longrun/.t3/projects/kiroween1/target nice -n 10 cargo build -j 8 …` (the same for
-  `test`, `clippy` and `run`). A worktree never gets its own `target/`: that recompiles every dependency (~12 GB,
-  all cores). Two builds wait for each other on the lock; that is expected. Because `target/debug/fc-mcp` is
+- At most **five** sub-agents run at the same time (owner, 2026-12-02).
+- **One build at a time, 5 cores, 8 GB** (owner, 2026-12-02). On the Linux machine every cargo command goes through
+  `scripts/cargo-limited.sh` (`scripts/cargo-limited.sh build --workspace`, the same for `test`, `clippy` and `run`):
+  a lock lets one build run while the others wait, and a systemd scope caps it at cores 0–4 and 8 GB. It builds into
+  the main checkout's `target/`; a worktree never gets its own (that recompiles every dependency, ~12 GB). On
+  Windows the twin is `scripts/cargo-limited.ps1`. Because `target/debug/fc-mcp` is
   shared, a scenario run copies it right after building and passes the copy: `FC_MCP=/tmp/fc-mcp-<branch>`
   (`mcp_session.py` reads it), so the other worktree's build can't swap it mid-run.
 - **Few worktrees.** Make one only when two agents work at the same time, remove it (`git worktree remove`) as soon
@@ -140,6 +140,11 @@ cargo clippy --workspace --all-targets
 ```
 
 ## 3. Owner feedback log (newest first)
+
+- **2026-12-02 (agents and builds)**
+  - "Max 5 agentes, max 5 núcleos y 8 GB de RAM para compilar al tiempo, o sea solo 1 compilando." Up to five
+    sub-agents at once; only one of them builds at a time, within 5 cores and 8 GB (`scripts/cargo-limited.sh`).
+    This replaces "four sub-agents" and the shared `nice -j 8` build of 2026-12-01.
 
 - **2026-12-01 (window)**
   - The app always opens maximized ("fullscreen like Adobe's", not F11): the window fills the screen and keeps its
