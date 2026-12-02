@@ -421,6 +421,10 @@ fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, node: Id, depth: usize, n
             events.push(RowEvent::OpenComposition(main));
             ui.close();
         }
+        if crate::widgets::menu_row(ui, crate::widgets::MenuRowKind::Default, None, "Add layer marker", "*").clicked() {
+            events.push(RowEvent::Marker(super::markers::MarkerEvent::AddOnLayer(node)));
+            ui.close();
+        }
         if crate::widgets::menu_row(ui, crate::widgets::MenuRowKind::Default, None, "Stagger selected layers", "").clicked() {
             events.push(RowEvent::Stagger);
             ui.close();

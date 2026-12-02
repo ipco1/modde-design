@@ -16,6 +16,7 @@ fn opened(name: &str) -> Harness {
     harness.app.sel.items = vec![harness.id("badge")];
     edit::quick_animate(&mut harness.app, &[fc_core::motion::styles::AnimationStyle::FadeIn], None);
     harness.app.commit_history();
+    harness.app.sel.clear();
     harness.frame(vec![]);
     harness
 }
@@ -34,7 +35,13 @@ fn star_adds_a_marker_at_the_playhead_and_b_and_n_set_the_work_area_there() {
     type_star(&mut harness);
     let times: Vec<f32> = harness.composition().markers.iter().map(|marker| marker.time_ms).collect();
     assert_eq!(times, vec![500.0, 1_500.0]);
+    assert!(harness.composition().markers.iter().all(|marker| marker.layer.is_none()), "nothing selected: the ruler");
     assert_eq!(harness.app.motion_ui.timeline.markers.selected, Some(2), "the new marker is selected");
+    let badge = harness.id("badge");
+    harness.app.sel.set(badge);
+    type_star(&mut harness);
+    assert_eq!(harness.composition().markers[2].layer, Some(badge), "a selected layer: on its bar");
+    harness.app.sel.clear();
     super::seek(&mut harness.app, 600.0);
     harness.press(Key::B, Modifiers::NONE);
     super::seek(&mut harness.app, 1_200.0);
@@ -110,6 +117,7 @@ fn the_screen_draws_markers_layer_markers_the_shade_and_the_queue_rows_range() {
     super::seek(&mut harness.app, 400.0);
     type_star(&mut harness);
     edit::markers::add_at_playhead(&mut harness.app, Some(badge));
+    harness.app.motion_ui.timeline.expanded.insert(badge);
     edit::markers::work_area_to(&mut harness.app, TimeSpan { start_ms: 200.0, end_ms: 1_000.0 });
     harness.frame(vec![]);
     let layer_marker = harness.composition().markers.iter().find(|marker| marker.layer == Some(badge)).cloned();

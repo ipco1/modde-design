@@ -204,6 +204,7 @@ pub fn open_composition(app: &mut FrankApp, frame: Id) {
         motion.playhead_ms = 0.0;
         motion.playback = None;
         motion.timeline.selected_keys.clear();
+        motion.timeline.markers.selected = None;
         motion.viewer.fit_requested = true;
     }
 }

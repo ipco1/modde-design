@@ -80,6 +80,8 @@ pub enum MarkerEvent {
     WorkAreaToMarker(u64),
     WorkAreaFrom(u64),
     WorkAreaTo(u64),
+    /// A layer marker at the playhead on this node's bar (its row's menu).
+    AddOnLayer(Id),
 }
 
 /// The colour of a marker's flag (the timeline's label colours; gray is the kit's secondary icon colour).
@@ -317,6 +319,9 @@ pub fn apply(app: &mut FrankApp, composition: &Composition, event: MarkerEvent) 
         }
         MarkerEvent::OpenPopover { id, at } => open_popover(app, composition, id, at),
         MarkerEvent::Delete(id) => marker_edit::delete(app, id),
+        MarkerEvent::AddOnLayer(node) => {
+            marker_edit::add_at_playhead(app, Some(node));
+        }
         MarkerEvent::WorkAreaToMarker(id) => marker_edit::work_area_to_marker(app, id),
         MarkerEvent::WorkAreaFrom(id) | MarkerEvent::WorkAreaTo(id) => {
             let Ok(marker) = composition.marker(&fc_core::motion::markers::MarkerRef::Id(id)) else { return };
@@ -401,15 +406,17 @@ pub fn shade_outside_work_area(app: &FrankApp, ui: &Ui, area: Rect, composition:
     }
 }
 
-/// `*` adds a marker at the playhead, also while playing (MO13.1.3). `*` arrives as typed text (the numeric
-/// keypad's and Shift+8 on a US keyboard), so it is read here rather than as a key binding.
+/// `*` adds a marker at the playhead, also while playing (MO13.1.3): on the selected layer's bar when a layer of the
+/// composition is selected, else on the ruler (After Effects). `*` arrives as typed text (the numeric keypad's and
+/// Shift+8 on a US keyboard), so it is read here rather than as a key binding.
 pub fn handle_star_key(app: &mut FrankApp, ctx: &egui::Context) {
     if ctx.egui_wants_keyboard_input() || !crate::prefs::is_shortcut_on("*") {
         return;
     }
     let typed_star = ctx.input(|input| input.events.iter().any(|event| matches!(event, egui::Event::Text(text) if text == "*")));
     if typed_star {
-        marker_edit::add_at_playhead(app, None);
+        let layer = super::super::edit::selected_nodes(app).into_iter().next();
+        marker_edit::add_at_playhead(app, layer);
     }
 }
 
