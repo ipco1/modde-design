@@ -173,7 +173,7 @@ impl Registry {
         (changes > 0).then(|| FinishedTurn { agent: entry.key.name.clone(), changes, board: entry.last_board })
     }
 
-    /// The rows of the Connected list at `now_ms`: connected first, then errors, then idle, newest first.
+    /// The rows of the Connected list at `now_ms`, in [`order`].
     pub fn rows(&self, now_ms: u64) -> Vec<AgentClient> {
         let mut rows: Vec<AgentClient> = self
             .entries
@@ -185,7 +185,7 @@ impl Registry {
                 last_edit_ms: entry.last_edit_ms,
             })
             .collect();
-        rows.sort_by_key(|row| (state_rank(row.state), std::cmp::Reverse(row.last_seen_ms)));
+        order(&mut rows);
         rows
     }
 
@@ -222,11 +222,16 @@ fn state_of(entry: &Entry, now_ms: u64) -> ClientState {
     ClientState::Idle
 }
 
+/// The pen's order of the Connected list: connected, then idle, then errors, each newest first.
+pub fn order(rows: &mut [AgentClient]) {
+    rows.sort_by_key(|row| (state_rank(row.state), std::cmp::Reverse(row.last_seen_ms)));
+}
+
 fn state_rank(state: ClientState) -> u8 {
     match state {
         ClientState::Connected => 0,
-        ClientState::Error => 1,
-        ClientState::Idle => 2,
+        ClientState::Idle => 1,
+        ClientState::Error => 2,
     }
 }
 

@@ -48,6 +48,9 @@ const CODE_RADIUS: u8 = 6;
 const CODE_SIZE: f32 = 11.0;
 const CODE_LINE_HEIGHT: f32 = 16.0;
 
+/// Why the server can't run where live mode has no socket (Windows today).
+const NO_SOCKET: &str = "On this system agents can't reach the open app yet; they edit the project while it is closed.";
+
 /// What the server for agents is doing in this window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ServerState {
@@ -120,7 +123,9 @@ fn server_state(app: &FrankApp, is_on: bool) -> ServerState {
 
 /// "Server for agents": what it does, its status pill and Stop or Start.
 fn server_row(app: &FrankApp, ui: &mut Ui, state: ServerState, agents_can_edit: bool, set: &mut PrefsSet) {
-    let note = app.remote.as_ref().and_then(|server| server.note()).unwrap_or("Agents can't reach this window.");
+    // ponytail: the pen has no text for a window that can't run the server; without the app's own reason (another
+    // window has the project, the socket failed) this says what happens on a system without the socket.
+    let note = app.remote.as_ref().and_then(|server| server.note()).unwrap_or(NO_SOCKET);
     let description = match state {
         ServerState::Running if agents_can_edit => "Agents on this computer can read and edit the open project.",
         // ponytail: the pen has one running text; with edits off it would promise what agents can't do.
@@ -151,9 +156,17 @@ fn server_row(app: &FrankApp, ui: &mut Ui, state: ServerState, agents_can_edit: 
 /// The agents heard from this run, then the ones remembered from earlier runs; the empty block when none.
 fn connected_list(app: &mut FrankApp, ui: &mut Ui, prefs: &crate::prefs::Prefs) {
     let now_ms = fc_core::author::unix_ms_now();
-    let clients = app.remote.as_ref().map(|server| server.clients(now_ms)).unwrap_or_default();
-    let remembered = crate::remote::remembered_agents(app, prefs);
-    if clients.is_empty() && remembered.is_empty() {
+    let mut clients = app.remote.as_ref().map(|server| server.clients(now_ms)).unwrap_or_default();
+    // Agents seen on earlier runs are idle rows too, in the same order.
+    let remembered = crate::remote::remembered_agents(app, prefs).into_iter().map(|agent| AgentClient {
+        key: crate::remote::ClientKey { name: agent.name, session: None },
+        state: ClientState::Idle,
+        last_seen_ms: agent.last_seen_ms,
+        last_edit_ms: None,
+    });
+    clients.extend(remembered);
+    crate::remote::order_clients(&mut clients);
+    if clients.is_empty() {
         // ponytail: the pen's empty text is for a stopped server; this one fits a running server with no agent.
         empty_block(ui, "Add Frankencanvas to your agent with the config below.");
         return;
@@ -184,12 +197,6 @@ fn connected_list(app: &mut FrankApp, ui: &mut Ui, prefs: &crate::prefs::Prefs) 
                 toast::push(ui.ctx(), Toast::info(message));
             }
             None => {}
-        }
-    }
-    for agent in &remembered {
-        let detail = format!("Last seen {}", crate::remote::ago_label(agent.last_seen_ms, now_ms));
-        if client_row(ui, (agent.name.as_str(), None), &agent.name, &detail, ClientState::Idle).is_some() {
-            crate::remote::forget_remembered(&agent.name);
         }
     }
 }

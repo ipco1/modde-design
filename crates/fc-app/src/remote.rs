@@ -25,7 +25,7 @@ mod ask;
 mod clients;
 mod cursor;
 
-pub use clients::{AgentClient, ClientKey, ClientState, KnownAgent, ago as ago_label};
+pub use clients::{AgentClient, ClientKey, ClientState, KnownAgent, ago as ago_label, order as order_clients};
 pub use cursor::AgentCursor;
 #[cfg(test)]
 pub(crate) use {
@@ -180,7 +180,6 @@ impl RemoteServer {
         #[cfg(not(unix))]
         {
             let _ = (root, ctx, shared);
-            server.note = Some("Agents reach the app through a socket that this system doesn't have yet.".to_owned());
         }
         server
     }
