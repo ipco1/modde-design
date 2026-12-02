@@ -135,7 +135,7 @@ def main():
         # One undo step: the whole turn goes, the button is as designed again.
         session.call("history_undo", {"board": board})
         after_undo = session.call("composition_list", {"board": board})["compositions"]
-        design = session.call("design_read", {"board": board})
+        design = session.call("design_read", {"board": board, "depth": 0})
         top_names = sorted(node["name"] for node in design["nodes"])
         result = {
             "setup_calls": setup_calls,
