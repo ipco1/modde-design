@@ -2,6 +2,24 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-01 · Settings foundation (handoff before the tracks start)
+- Owner: build all of Settings as the Pencil kit designs it (`50 · Settings`, `x4w1M`). Plan: four parallel tracks,
+  written in `docs/design/settings-build-brief.md` (rules, pen ids, how to add a preference, file ownership).
+- **Built (foundation, `85da1b4`–`c263074`):** `crates/fc-app/src/settings/` with the modal (nav grouped Account ·
+  App · Connections · Help, scrolling page), `Ctrl+,` and the canvas menu's "Preferences…" open it; `rows.rs` parts
+  (NavItem, group and section headers, Row, divider, StatusPill, Confirm); one file per section, with today's four
+  preferences moved in (undo/redo buttons, dot grid, start zoom, 24 h clock); the old Preferences window removed
+  (the `?` shortcuts window stays). `prefs.rs`: `apply_set` split into `check` and a pure `patch`; per-track headings
+  in `Prefs`, `Default`, `check`, `patch` and `PrefsSet` so the four branches merge cleanly. `settings/tests.rs`
+  headless harness (2 tests).
+- **Not started:** the four tracks (A shell/General/Appearance/About/Account/app menu, B shortcuts, C
+  Canvas/Media/Storage, D Agent and MCP/Notifications/Region). No agent ran; their worktrees were removed.
+- **Verified:** `cargo build --workspace`, `cargo clippy -p fc-app --all-targets` (no warnings), the Settings and
+  prefs tests. **Not verified:** the window by a person (it looks plain until track A); full `cargo test --workspace`
+  not run after the foundation.
+- Elsewhere in flight (another lead thread, local only, not pushed): Motion MOA9–MOA13 on `feat/motion-moa9-12`,
+  `feat/motion-moa10-11`, `feat/motion-moa13`, being integrated in the `motion-integrate` worktree (uncommitted).
+
 ## 2026-12-01 · Pull, app name, Pencil kit vs app audit
 - **Pull:** merged `origin/main` (11 Pencil commits: Settings, Account, Collaboration, icon pass, page in rows) into
   local `main` (`3dc328e`); AGENTS and HISTORY conflicts kept both sides. The uncommitted Motion frames for MOA8–MOA13
