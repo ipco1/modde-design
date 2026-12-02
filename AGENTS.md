@@ -97,7 +97,7 @@ on one infinite canvas, written in Rust.
 | Parked (not compiled) | `crates/fc-app/parked/` (Draft's old item-key timeline) |
 
 Rules for parallel agents:
-- At most **two** sub-agents run at the same time (owner, 2026-12-01).
+- At most **four** sub-agents run at the same time (owner, 2026-12-01).
 - **One shared build folder, low priority** (owner, 2026-12-01). Every worktree builds into the main checkout's
   `target/` and leaves half the cores free:
   `CARGO_TARGET_DIR=/home/longrun/.t3/projects/kiroween1/target nice -n 10 cargo build -j 8 …` (the same for
@@ -137,9 +137,14 @@ cargo clippy --workspace --all-targets
 
 ## 3. Owner feedback log (newest first)
 
+- **2026-12-01 (MOA8–MOA13)**
+  - "Empieza MOA8 hasta MOA13, máx 4 agents. Usa Pencil, recuerda que ahí tenemos la UI que seguir." Up to four
+    sub-agents at the same time now (this replaces "two at most"). New Motion UI follows the Pencil kit and is
+    designed there first, next to the owner's frames.
+
 - **2026-12-01 (sub-agents)**
   - "¿Por qué 3 agentes? Que sean 2 máx siempre." Never run more than two sub-agents at the same time. Work that
-    needs more is split into two tracks, or done in sequence.
+    needs more is split into two tracks, or done in sequence. (Raised to four the same day, entry above.)
   - The CPU sat at 100 % and the disk filled up: each new worktree compiled every dependency into its own
     `target/`, and old worktrees piled up. Builds now share one `target/` with `nice` and `-j 8`, and worktrees are
     removed once merged (section 2, rules for parallel agents).
