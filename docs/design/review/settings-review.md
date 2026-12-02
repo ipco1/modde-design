@@ -132,3 +132,32 @@ less like a bug than a blank pane.
   tooltip, so long paths don't push the buttons.
 - **Check now feedback:** the "Checking…" state lasts under half a second. Hold it for ~600 ms so people see that
   something happened.
+
+## 5. Fixes (2026-12-02, Linux)
+
+What changed for each issue in §2. "Not reproduced" means a headless test drives the same clicks through a whole app
+frame (`settings/app_tests.rs`) and they work on Linux; the fix makes the path sturdier, and the issue needs a new
+look on Windows with a real mouse.
+
+| # | Status | What changed |
+|--:|:--|:--|
+| 1 | not reproduced; hardened | The X is drawn last in the window (`settings/mod.rs` `close_button`), so nothing in the window can sit over it in egui's hit test. Tests click it at 90, 100, 110 and 125 %. |
+| 2 | not reproduced; hardened | The board ignores any press that starts over something on top of it (a menu, a window, a modal's backdrop), also when that thing closes during the press or egui runs the frame twice (`canvas/pointer.rs` `note_press`). Drops from the tray and the toolbar still land. Tests: Preferences › Theme › Dark over a card, scale segments over a card. |
+| 3 | not a bug | Pixel check of `05-appearance-reduce-motion-open.png`: the rings are `#004380`, the accent `#0070D6` under the 40 % scrim, so they are under it. They show because #2 had selected the card. |
+| 4 | text changed; owner's call | egui scales the whole window, the board too. The row now says so ("Size of panels, menus, text and the board."). Keeping the board's size needs the canvas to divide its zoom by the scale: say if you want that. |
+| 5 | not reproduced; tested | A click on the right part of every segment changes the scale at 90, 100, 110 and 125 %. |
+| 6 | explained | The bars are the board's own scrollbars (`canvas/scrollbars.rs`): at 125 % the board scales (#4) and runs past the view. |
+| 7 | fixed | Row labels and list labels are 12 px Medium, the selected list label 12 px SemiBold (`settings/rows.rs`). |
+| 8 | fixed | Rows are laid out by hand: 12 + 16 + 2 + 14 + 12 + 1 = 57 px with a description, 41 without (test `a_row_is_as_tall_as_the_pen_draws_it`). |
+| 9 | fixed | A group title is one 30 px block (12 above, 4 below an 11 px label); items 28 px, 2 px apart. |
+| 10 | fixed | Open on start offers "A new board": an empty board in the project opened last, made with the canvas's `board_create` (`resume.rs`, test). `prefs_set` `opens_on_start: "new_board"`. |
+| 11 | fixed for the app menu and the canvas menu | Dark menus in both themes (pen `overlay/*` tokens in `theme.rs`, `widgets/overlay.rs`): radius 12, 8 px padding, 24 px rows, 11 px Medium, accent hover, no icons, a check column only in menus with checkable rows. Submenus follow. Other menus (Home, breadcrumb, Motion, popovers) keep the old look until 07c reaches them. |
+| 12 | fixed | Ctrl+Q quits (the window closes and saves) and the menu row shows it. |
+| 13 | partly | Preferences › now has Snap to grid (the open board's setting) and Double-click adds a note. Snap to other items, Keep the tool after use and Nudge amount › wait for the Canvas preferences. The Reduce motion check shows whether motion is reduced now; picking it sets On or Off. |
+| 14 | pen out of date | The pen's About still says Frankencanvas with an "F" tile. Not changed in the pen (owner's frames). |
+| 15 | fixed | The Account tooltips are gone; the reason is a line under the buttons, with a typographic ’. |
+| 16 | open | The folder picker still opens at the screen's corner on Windows: the click handler has no window handle to pass to `rfd`. |
+| 17 | fixed | Same line as #15, readable without hovering. |
+| 18 | open; owner's call | The app keeps its filled dark controls; the pen's flat ones and the 214 px width are not applied. |
+| 19 | fixed | The empty-canvas menu follows `menus-and-bars.md`: Paste, Paste special ›, Add › (every New … entry and the upload placeholder), Select all, View ›, Board background ›, Present ›, Link a design space…, Board settings…, Templates…, then export. Preferences moved to the app menu. |
+| 20 | fixed | The System card is one miniature, light on the left of the seam and dark on the right, so no third tile peeks out. |

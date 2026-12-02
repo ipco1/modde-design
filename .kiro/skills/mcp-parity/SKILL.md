@@ -116,6 +116,8 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Preferences: undo/redo buttons, 12/24 h clock, shortcuts on/off, new board grid and zoom; Settings › General (open on start, restore zoom and position, projects folder, check for updates) and Appearance (System theme, interface scale, reduce motion) | `prefs_set` (live) | [x] |
 | Settings: Show in folder, Check now, About's links and Report a problem | — | UI-only: this computer's file manager, browser and network; no shared data changes |
 | Shortcuts window (`?`) | — | UI-only: a reference; switching a shortcut off is `prefs_set` | 
+| Quit (app menu, Ctrl+Q) | — | UI-only: closes this window; everything is saved first |
+| Settings › General › Open on start (last board, Home, a new board) | `prefs_set` `opens_on_start` (`last_board`, `home`, `new_board`) | [x] |
 | Export / import a project as one file (canvas menu) | `project_export`, `project_import` | [x] |
 
 ### Story (parked) and Motion (a launch mode; its tool list is MO26 in `docs/motion-funciones.md`)

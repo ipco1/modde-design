@@ -15,9 +15,10 @@ use fc_core::remote::PrefsSet;
 /// Width of the Open on start select (pen: 176 px).
 const SELECT_WIDTH: f32 = 176.0;
 
-const START_PLACES: [SelectOption<'static, StartPlace>; 2] = [
+const START_PLACES: [SelectOption<'static, StartPlace>; 3] = [
     SelectOption { value: StartPlace::LastBoard, label: "The last board" },
     SelectOption { value: StartPlace::Home, label: "Home" },
+    SelectOption { value: StartPlace::NewBoard, label: "A new board" },
 ];
 
 pub fn show(app: &mut FrankApp, ui: &mut Ui) {

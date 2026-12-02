@@ -31,8 +31,23 @@ use eframe::egui::{
 };
 
 /// Ctrl+\ hides or shows the interface (D-13).
-pub const BINDINGS: &[Binding] =
-    &[Binding { keys: Keys::Consume(&[command(Key::Backslash)]), scope: Scope::App, run: toggle_interface }];
+pub const BINDINGS: &[Binding] = &[
+    Binding { keys: Keys::Consume(&[command(Key::Backslash)]), scope: Scope::App, run: toggle_interface },
+    Binding { keys: Keys::Consume(&[command(Key::Q)]), scope: Scope::Always, run: request_quit },
+];
+
+/// Ctrl+Q (app menu › Quit): closes the window on this frame, through [`close_if_quit_requested`].
+fn request_quit(app: &mut FrankApp) {
+    app.topbar_ui.is_quit_requested = true;
+}
+
+/// Closes the window when Ctrl+Q was pressed. Call once per frame, after the shortcuts. Closing saves everything
+/// first (`FrankApp::on_exit`).
+pub fn close_if_quit_requested(app: &mut FrankApp, ctx: &egui::Context) {
+    if std::mem::take(&mut app.topbar_ui.is_quit_requested) {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+}
 
 /// Padding left and right of the bar.
 const BAR_PADDING_X: f32 = 12.0;
@@ -76,6 +91,8 @@ pub struct TopBarState {
     /// Set while the window is compact (E-05), with the panels that were docked before it got narrow.
     compact: Option<panels::PutAway>,
     share: share::ShareState,
+    /// Ctrl+Q was pressed: the window closes on this frame (a binding has no context to close it with).
+    is_quit_requested: bool,
 }
 
 impl Default for TopBarState {
@@ -278,8 +295,9 @@ fn logo_menu(app: &mut FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
     }
     let can_undo = app.journal.can_undo_own(&fc_core::Author::User);
     let can_redo = app.journal.can_redo_own(&fc_core::Author::User);
-    Popup::menu(&response).frame(widgets::menu_frame()).width(MENU_WIDTH).show(|ui| {
-        ui.set_min_width(MENU_WIDTH);
+    let menu = Popup::menu(&response).frame(widgets::overlay::menu_frame()).style(widgets::overlay::menu_style());
+    menu.width(MENU_WIDTH).show(|ui| {
+        crate::canvas::menu::setup(ui);
         ui.spacing_mut().item_spacing = Vec2::ZERO;
         use crate::canvas::menu::submenu;
         submenu(ui, "New", true, |ui| {
@@ -305,8 +323,7 @@ fn logo_menu(app: &mut FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
         menu_separator(ui);
         menu_entry(ui, actions, "Settings…", "Ctrl+,", Action::OpenSettings(app.settings.section));
         menu_separator(ui);
-        // ponytail: no Ctrl+Q yet (a binding can't reach the viewport); the row closes the window.
-        menu_entry(ui, actions, "Quit", "", Action::Quit);
+        menu_entry(ui, actions, "Quit", "Ctrl+Q", Action::Quit);
     });
 }
 

@@ -71,9 +71,39 @@ pub fn start(app: &mut FrankApp) {
     resume.last_board = Some(app.current);
     // Without a restored view the other boards open fitted too, as if never seen.
     resume.has_seeded_cameras = !prefs.restores_board_view;
-    if prefs.opens_on_start == crate::prefs::StartPlace::Home {
-        crate::dashboard::open(app);
+    match prefs.opens_on_start {
+        crate::prefs::StartPlace::LastBoard => {}
+        crate::prefs::StartPlace::Home => crate::dashboard::open(app),
+        crate::prefs::StartPlace::NewBoard => open_new_board(app, person.last_project),
     }
+}
+
+/// Opens Settings' "A new board" start: an empty board at the root of `project` (the one opened last, else the
+/// first project), made with the same command as the canvas's New board. Home when there is no project.
+fn open_new_board(app: &mut FrankApp, project: Option<BoardId>) {
+    let project = project.filter(|project| app.ws.projects.contains(project)).or(app.ws.projects.first().copied());
+    let Some(project) = project else {
+        crate::dashboard::open(app);
+        return;
+    };
+    let create = fc_core::command::BoardCreate {
+        parent: project,
+        name: "New board".into(),
+        kind: fc_core::BoardKind::Board,
+        at: None,
+        wall: None,
+        index: None,
+    };
+    let Ok(outcome) = app.dispatch(fc_core::Command::BoardCreate(create)) else {
+        crate::dashboard::open(app);
+        return;
+    };
+    let Some(&board) = outcome.boards.first() else { return };
+    if let Some(update) = crate::prefs::new_board_update(board) {
+        // The new board's grid and zoom; a refusal only leaves the defaults.
+        let _ = app.dispatch(fc_core::Command::Board(fc_core::board::BoardCommand::Update(update)));
+    }
+    app.open_board(board);
 }
 
 /// Follows board changes and camera moves and saves them. Called once per frame, after the canvas.
@@ -269,6 +299,22 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("fc-resume-test-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
+    }
+
+    #[test]
+    fn opening_on_a_new_board_makes_one_in_the_last_project_and_opens_it() {
+        let root = temp_root("new-board");
+        let mut app = FrankApp::new(Some(root.clone()));
+        let project = app.dispatch(Command::ProjectCreate(command::ProjectCreate { name: "Manor".into() })).unwrap();
+        let project = project.boards[0];
+        let boards_before = app.ws.boards.len();
+        open_new_board(&mut app, Some(project));
+        assert_eq!(app.ws.boards.len(), boards_before + 1, "one new board");
+        assert_ne!(app.current, project, "the new board is open");
+        let opened = app.ws.board(app.current).unwrap();
+        assert_eq!(opened.parent, Some(project));
+        assert_eq!(opened.kind, BoardKind::Board);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A saved workspace with a project "Manor" holding "Cellar", and the app that has it open.

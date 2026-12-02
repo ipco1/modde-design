@@ -2,6 +2,24 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-02 · Settings review fixes (Linux)
+- Worked through `docs/design/review/settings-review.md` (20 issues); its new §5 gives the status of each.
+- **Clicks:** the board ignores a press that starts over a menu, a window or a modal's backdrop
+  (`canvas/pointer.rs` `note_press`; tray and toolbar drops still land). The Settings X is drawn last. Issues #1, #2
+  and #5 did not reproduce headless on Linux; new full-app tests (`settings/app_tests.rs`, `FrankApp::frame_ui`)
+  click the X, the list, every scale segment at 90–125 % and Preferences › Theme › Dark over a card.
+- **Look:** Settings rows and list as the pen measures them (57 / 41 px rows, 12 px Medium labels, 30 px group
+  titles); dark menus in both themes for the app menu and the canvas menu (`theme.rs` `overlay_*` tokens,
+  `widgets/overlay.rs`, `MenuRowKind::Unchecked`); the empty-canvas menu collapsed into Paste special ›, Add ›,
+  View ›, Board background ›, Present › (`canvas/menu.rs`, `view_menu.rs`, `present.rs`); System theme card fixed;
+  the Account reason under its buttons.
+- **Behaviour:** Ctrl+Q quits; Open on start › A new board (`StartPlace::NewBoard`, `resume.rs`); Preferences ›
+  has Snap to grid and Double-click adds a note. The Interface scale row now says the board scales too (owner's
+  call whether the board should keep its size).
+- **Verified:** `cargo build --workspace`, `cargo clippy --workspace --all-targets` (no warnings), `cargo test
+  --workspace` (1803 passed, 0 failed). **Not verified:** nobody used it; no screenshot (the desktop was in use);
+  nothing re-run on Windows. Open: #16 folder picker position, #18 control style, #14 pen strings.
+
 ## 2026-12-01 · Settings track A: window, General, Appearance, About, Account, app menu (Windows)
 - **Pull:** `origin/main`'s history was rewritten (AGPL), so local `main` was reset onto it (old tip kept in
   `backup/main-before-rewrite`); the uncommitted `fresh_path.rs` (registry `PATH` at startup) was kept.

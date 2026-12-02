@@ -77,7 +77,7 @@ pub fn follow_window_width(app: &mut FrankApp, is_compact: bool) {
 impl TopBarState {
     /// Nothing hidden, nothing put away, Share closed.
     pub(super) fn new() -> Self {
-        TopBarState { hidden: None, compact: None, share: super::share::ShareState::CLOSED }
+        TopBarState { hidden: None, compact: None, share: super::share::ShareState::CLOSED, is_quit_requested: false }
     }
 }
 

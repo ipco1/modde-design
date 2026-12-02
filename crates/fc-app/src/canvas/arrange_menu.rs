@@ -327,7 +327,8 @@ fn menu_field_row(
         let (rect, _) = ui.allocate_exact_size(label_size, egui::Sense::hover());
         let text_pos = egui::pos2(rect.left(), rect.center().y);
         let font = theme::regular(theme::UI_SM);
-        ui.painter().text(text_pos, egui::Align2::LEFT_CENTER, label, font, theme::text_secondary());
+        let color = crate::widgets::overlay::secondary_text(ui);
+        ui.painter().text(text_pos, egui::Align2::LEFT_CENTER, label, font, color);
         field(ui)
     })
     .inner

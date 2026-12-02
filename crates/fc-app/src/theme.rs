@@ -47,6 +47,15 @@ pub struct Palette {
     /// Wall (column) body on the mood board. Not a pen variable.
     pub bg_wall: Color32,
     pub overlay_scrim: Color32,
+    /// Menus, floating bars, popovers and tooltips are dark in both themes (pen `overlay/*`, Figma's way).
+    pub overlay_bg: Color32,
+    pub overlay_line: Color32,
+    pub overlay_field: Color32,
+    pub overlay_text: Color32,
+    pub overlay_text_secondary: Color32,
+    pub overlay_text_disabled: Color32,
+    pub overlay_border: Color32,
+    pub overlay_shadow: Color32,
     pub border_default: Color32,
     pub border_subtle: Color32,
     pub border_strong: Color32,
@@ -119,6 +128,14 @@ pub const LIGHT: Palette = Palette {
     bg_section: rgb(0xEBEBEB),
     bg_wall: rgb(0xF5F5F5),
     overlay_scrim: rgba(0x00000066),
+    overlay_bg: rgb(0x1E1E1E),
+    overlay_line: rgb(0x383838),
+    overlay_field: rgb(0x383838),
+    overlay_text: rgb(0xFFFFFF),
+    overlay_text_secondary: rgb(0xB3B3B3),
+    overlay_text_disabled: rgb(0x7A7A7A),
+    overlay_border: rgba(0x00000000),
+    overlay_shadow: rgba(0x00000033),
     border_default: rgb(0xE6E6E6),
     border_subtle: rgb(0xF0F0F0),
     border_strong: rgb(0xB3B3B3),
@@ -172,6 +189,14 @@ pub const DARK: Palette = Palette {
     bg_section: rgb(0x262626),
     bg_wall: rgb(0x252525),
     overlay_scrim: rgba(0x00000099),
+    overlay_bg: rgb(0x1E1E1E),
+    overlay_line: rgb(0x383838),
+    overlay_field: rgb(0x383838),
+    overlay_text: rgb(0xFFFFFF),
+    overlay_text_secondary: rgb(0xB3B3B3),
+    overlay_text_disabled: rgb(0x7A7A7A),
+    overlay_border: rgba(0xFFFFFF1A),
+    overlay_shadow: rgba(0x00000099),
     border_default: rgb(0x444444),
     border_subtle: rgb(0x3A3A3A),
     border_strong: rgb(0x6B6B6B),
@@ -284,6 +309,21 @@ tokens!(
     bg_wall,
     /// Behind modals.
     overlay_scrim,
+    /// The dark surface of menus (`overlay/bg`), the same in both themes.
+    overlay_bg,
+    /// Dividers in dark menus (`overlay/line`).
+    overlay_line,
+    /// A number or text field inside a dark menu (`overlay/field`).
+    overlay_field,
+    /// Text and icons on the dark surface (`overlay/text`).
+    overlay_text,
+    /// Shortcuts and headers in dark menus (`overlay/text-secondary`, 8.9:1 on `overlay/bg`).
+    overlay_text_secondary,
+    /// Disabled rows in dark menus (`overlay/text-disabled`; disabled text may fail 4.5:1).
+    overlay_text_disabled,
+    /// The dark surface's edge: none in the light theme, a faint white line in the dark one.
+    overlay_border,
+    overlay_shadow,
     border_subtle,
     /// Strong borders: inputs, focus-less outlines, minimap box.
     border_strong,

@@ -553,6 +553,23 @@ fn sheet(ctx: &egui::Context, id: &str, rect: egui::Rect, add: impl FnOnce(&mut 
 
 impl eframe::App for FrankApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.frame_ui(ui);
+    }
+
+    /// Closing the window: queue the last changes and wait until everything queued is on disk.
+    fn on_exit(&mut self) {
+        if self.dirty_since_save {
+            let snapshot = self.snapshot();
+            self.autosave.send(snapshot, Instant::now());
+            self.dirty_since_save = false;
+        }
+        self.autosave.finish();
+    }
+}
+
+impl FrankApp {
+    /// One frame of the whole window. Tests run it headless; eframe calls it through [`eframe::App::ui`].
+    pub(crate) fn frame_ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         crate::prefs::apply_to_context(&ctx);
         crate::settings::poll(self, &ctx);
@@ -560,6 +577,7 @@ impl eframe::App for FrankApp {
         ui.painter().rect_filled(ui.max_rect(), 0.0, theme::bg_canvas());
         image_viewer::take_keys(self, &ctx);
         shortcuts::handle(self, &ctx);
+        topbar::close_if_quit_requested(self, &ctx);
         clipboard::handle(self, &ctx);
         import::handle_os_drops(self, &ctx);
         import::poll(self, &ctx);
@@ -604,16 +622,6 @@ impl eframe::App for FrankApp {
         self.media.end_frame();
         self.at_rest(&ctx);
         self.autosave(&ctx);
-    }
-
-    /// Closing the window: queue the last changes and wait until everything queued is on disk.
-    fn on_exit(&mut self) {
-        if self.dirty_since_save {
-            let snapshot = self.snapshot();
-            self.autosave.send(snapshot, Instant::now());
-            self.dirty_since_save = false;
-        }
-        self.autosave.finish();
     }
 }
 

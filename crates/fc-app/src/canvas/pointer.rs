@@ -21,9 +21,7 @@ pub fn handle(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect
         return;
     }
     let cam = app.canvas.cam;
-    // Before the tool drop: egui's `take_payload` drops a payload of another type.
-    crate::organise::tray::drop_on_canvas(app, ui, response, rect);
-    drop_dragged_tool(app, ui, response, rect);
+    handle_drops(app, ui, response, rect);
     let Some(screen) = response.interact_pointer_pos().or(response.hover_pos()) else { return };
     let point = cam.to_world(rect, screen);
     let held = ui.input(|i| Held::of(i.modifiers));
@@ -65,6 +63,14 @@ pub fn handle(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect
     }
 }
 
+/// What was dragged onto the board from elsewhere and released over it: a card from the Unsorted tray, a tool
+/// button from the toolbar. These drags start off the board, so they run even when the press was elsewhere.
+pub fn handle_drops(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect: Rect) {
+    // Before the tool drop: egui's `take_payload` drops a payload of another type.
+    crate::organise::tray::drop_on_canvas(app, ui, response, rect);
+    drop_dragged_tool(app, ui, response, rect);
+}
+
 /// A tool button dragged from the toolbar and released over the canvas puts its card down there (DR4.1.1).
 fn drop_dragged_tool(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect: Rect) {
     let Some(dragged) = response.dnd_release_payload::<DraggedTool>() else { return };
@@ -82,6 +88,25 @@ pub fn pointer_world(app: &FrankApp, ctx: &egui::Context) -> Option<V2> {
         return None;
     }
     Some(app.canvas.cam.to_world(rect, screen))
+}
+
+/// Keeps track of where the press in progress started, and returns whether it started over something on top of
+/// the board: a menu, a panel island, a window, or anywhere while a modal (Settings) is open. Such a press never
+/// clicks or drags the board, also when the thing on top closes during the press or egui runs the frame twice.
+pub fn note_press(app: &mut FrankApp, ctx: &egui::Context, rect: Rect) -> bool {
+    let (pressed_at, is_released) = ctx.input(|input| {
+        let pressed_at = if input.pointer.any_pressed() { input.pointer.press_origin() } else { None };
+        (pressed_at, input.pointer.any_released())
+    });
+    if let Some(origin) = pressed_at {
+        let is_modal_open = ctx.memory(|memory| memory.top_modal_layer().is_some());
+        app.canvas.is_press_elsewhere = is_modal_open || !is_over_canvas(ctx, rect, origin);
+    }
+    let is_press_elsewhere = app.canvas.is_press_elsewhere;
+    if is_released {
+        app.canvas.is_press_elsewhere = false;
+    }
+    is_press_elsewhere
 }
 
 /// Whether the screen point is inside the canvas `rect` and no floating island covers it there.
