@@ -61,8 +61,9 @@ How the better tools do it:
   like bound colours.)* Running the operation again after editing a variant rewrites the keys.
 - **App:** the properties panel of a variant main's composition has a *Variant transition* section (pen
   `Props/VariantTransition` in frame `EOAAw`): From, steps (variant, length, easing), Add step, Write keys, the
-  notes. It sends the same operation (`motion/transition.rs`). The browser menu entry "Transition to variant ›" is
-  in the Pencil frame but not built.
+  notes. It sends the same operation (`motion/transition.rs`). A main's right-click menu in the browser's
+  Components section has "Transition to variant ›": one row per other variant, named by the values that differ
+  (`state = hover`, 150 ms), writes a one-step transition and opens it; "Several steps…" opens the section.
 
 ## Targets
 
@@ -100,6 +101,7 @@ The turn:
 
 | Date | Commit | Result | Numbers | Notes |
 |:--|:--|:--|:--|:--|
+| 2026-12-01 | `9702827` (branch `feat/motion-moa9-12`, rerun after MOA12's timing changes and the browser menu) | passed | same numbers as the row below: turn 3 calls, 0 hand-typed values, notes 0, 0 px off at 2× for both types at 150 and 250 ms and for the top bar; `design_render` secondary 30 px at rest and in each step alike | `bar-250ms.png` looked at again: Ask pressed grey, New customer pressed charcoal |
 | 2026-12-01 | see the run below (branch `feat/motion-moa9-12`) | passed | turn 3 calls, 0 hand-typed values; 2 compositions `default → hover → pressed`, 250 ms, 3 layers, 9 keys, 1 instance each; notes 0; both top bar instances play it (0–250 ms); 0 px off at 2× for primary and secondary at 150 (hover) and 250 ms (pressed), and for the top bar against its instances switched to hover and pressed; against `design_render` primary 0 px, secondary 30 px at rest, at 150 and at 250 ms alike (its stroke's outer half) | renders `target/scenarios/MOA9/bar-{0,150,250}ms.png` (2400 × 112) and `primary-{150,250}ms.png` (176 × 69) looked at: at 0 ms Ask is white and New customer black; at 250 ms Ask is the pressed grey and New customer the pressed charcoal, both labels and icons a pixel lower |
 
 ## Friction log
@@ -113,8 +115,10 @@ The turn:
   script compares variants through the same renderer and checks `design_render` only for that known difference.
 - A component reference `{"component": …, "variant": …}` (MOA4's friction) exists only inside this operation
   (`component` + `from`); other operations still name a variant by its layer path.
-- App side (headless test only, no person yet): the section writes the keys (`motion/transition_tests.rs`); the
-  browser's "Transition to variant ›" menu and the one-step pick from it are designed in Pencil, not built.
+- App side (headless tests only, no person yet): the section writes the keys and the browser's one-step pick
+  names each variant by what differs and writes it (`motion/transition_tests.rs`). The main's browser menu has
+  Open and "Transition to variant ›" only; the frame's other rows in the Pencil menu (Rename, Composition
+  settings, Add to queue, Send to Draft, Delete) are on frame tiles, not on mains yet.
 
 ## Inventory rows it touches (reference only)
 
