@@ -2,8 +2,8 @@
 //! opens a menu of options), the colour chip and `ColorField`. Number fields are egui `DragValue`s dressed by
 //! `widgets::drag_value`.
 //!
-//! Every field is 24 tall (32 in modals, [`FieldSize::Large`]) on `bg/input`, with `radius/md` and a 1 px accent
-//! outline while focused. They edit the value they are given and return the egui `Response` (`changed()` when the
+//! Every field is 24 tall (32 in modals, [`FieldSize::Large`]) on `bg/input`, with `radius/sm` (the pen's `Input` and
+//! `Select`), a `border/default` edge on hover and a 1 px accent outline while focused or open. They edit the value they are given and return the egui `Response` (`changed()` when the
 //! value changed); the caller turns a change into a Command when it edits the model.
 
 use super::{MenuRowKind, focus_ring, menu_frame, menu_row};
@@ -16,6 +16,14 @@ use eframe::egui::{
 
 /// Text inset left and right inside a field.
 const FIELD_PADDING_X: f32 = 8.0;
+/// Corner radius of a 24 px field and a select (pen `Input`, `Select`: `radius/sm`).
+pub(super) const FIELD_RADIUS: u8 = theme::RADIUS_SM;
+/// Corner radius of a 32 px field in a modal.
+const LARGE_FIELD_RADIUS: u8 = theme::RADIUS_MD;
+/// A select's caret (pen `Select`: a 16 px `caret-down`, 4 px from the right edge and 4 px after the value).
+const SELECT_CARET_SIDE: f32 = 16.0;
+const SELECT_PADDING_RIGHT: f32 = 4.0;
+const SELECT_CARET_GAP: f32 = 4.0;
 /// Gap between the search icon and the text.
 const FIELD_AFFIX_GAP: f32 = 6.0;
 /// Width a field takes when the caller doesn't set one and the row has more room.
@@ -64,6 +72,13 @@ impl FieldSize {
         match self {
             FieldSize::Medium => theme::regular(theme::UI_SM),
             FieldSize::Large => theme::regular(theme::UI_MD),
+        }
+    }
+
+    fn radius(self) -> u8 {
+        match self {
+            FieldSize::Medium => FIELD_RADIUS,
+            FieldSize::Large => LARGE_FIELD_RADIUS,
         }
     }
 }
@@ -139,7 +154,7 @@ impl<'a> Input<'a> {
             edit = edit.id_salt(id_salt);
         }
         let response = ui.place(text_rect, edit);
-        let frame = field_frame(ui, rect, &response);
+        let frame = field_frame(ui, rect, &response, self.size.radius());
         ui.painter().set(frame_slot, frame);
         response
     }
@@ -173,31 +188,47 @@ fn hint_color(ui: &Ui) -> Color32 {
     if ui.is_enabled() { theme::text_secondary() } else { theme::text_tertiary() }
 }
 
-/// The field's background in its state (`Input`): `bg/input`, darker on hover, the panel fill with a 1 px accent
-/// outline while focused, plain `bg/input` when disabled.
-fn field_frame(ui: &Ui, rect: Rect, response: &Response) -> Shape {
+/// The field's background in its state (`Input`): `bg/input`, with a `border/default` edge on hover, the panel
+/// fill with a 1 px accent outline while focused, plain `bg/input` when disabled.
+fn field_frame(ui: &Ui, rect: Rect, response: &Response, radius: u8) -> Shape {
     let palette = theme::palette();
-    let radius = CornerRadius::same(theme::RADIUS_MD);
+    let radius = CornerRadius::same(radius);
     if response.has_focus() {
         let stroke = Stroke::new(1.0, palette.accent);
         return Shape::Rect(egui::epaint::RectShape::new(rect, radius, palette.bg_panel, stroke, StrokeKind::Inside));
     }
     let is_hovered = ui.is_enabled() && ui.rect_contains_pointer(rect);
-    let fill = if is_hovered { hovered_input(palette) } else { palette.bg_input };
-    let outline = field_outline(ui).unwrap_or(Stroke::NONE);
-    Shape::Rect(egui::epaint::RectShape::new(rect, radius, fill, outline, StrokeKind::Inside))
+    let outline = field_edge(ui, is_hovered).unwrap_or(Stroke::NONE);
+    Shape::Rect(egui::epaint::RectShape::new(rect, radius, palette.bg_input, outline, StrokeKind::Inside))
+}
+
+/// The edge of an idle field: `border/default` while hovered (pen `Input/hover`), else [`field_outline`].
+pub(super) fn field_edge(ui: &Ui, is_hovered: bool) -> Option<Stroke> {
+    if is_hovered {
+        return Some(Stroke::new(1.0, theme::palette().border_default));
+    }
+    field_outline(ui)
 }
 
 /// The hairline a field fill needs where it would vanish: the dark theme's `bg/input` is the same grey as
-/// `bg/elevated`, so a field inside a window, modal, menu or popup gets a `border/default` edge there.
+/// `bg/elevated`, so a field inside a window, modal, menu or popup gets a `border/default` edge there. Not inside a
+/// Ui tagged [`FLAT_FIELDS`]: the Settings window draws its dark fields flat, as the pen does.
 // ponytail: the pen gives dark inputs no edge (it only draws them on panels); the edge is our call, drop it if the
 // pen gets a darker dark `bg/input`.
 pub(super) fn field_outline(ui: &Ui) -> Option<Stroke> {
     let palette = theme::palette();
-    if palette.bg_input != palette.bg_elevated || !is_on_elevated_surface(ui) {
+    if palette.bg_input != palette.bg_elevated || !is_on_elevated_surface(ui) || has_flat_fields(ui) {
         return None;
     }
     Some(Stroke::new(1.0, palette.border_default))
+}
+
+/// The tag of a Ui whose fields are drawn flat in the dark theme (no [`field_outline`]), as the pen draws the
+/// Settings window's selects and segmented controls (`50 · Settings`, dark `jQdaP`).
+pub const FLAT_FIELDS: &str = "fc-flat-fields";
+
+fn has_flat_fields(ui: &Ui) -> bool {
+    ui.stack().iter().any(|frame| frame.tags().contains(FLAT_FIELDS))
 }
 
 /// Whether `ui` sits on `bg/elevated`: inside a window, modal, menu, popup or picker.
@@ -208,17 +239,17 @@ fn is_on_elevated_surface(ui: &Ui) -> bool {
     })
 }
 
-/// Paints `rect` as an idle field fill, with [`field_outline`] when it needs one.
-pub(super) fn paint_field_fill(ui: &Ui, rect: Rect, fill: Color32) {
+/// Paints `rect` as an idle field fill with corner `radius`, with [`field_outline`] when it needs one.
+pub(super) fn paint_field_fill(ui: &Ui, rect: Rect, radius: u8, fill: Color32) {
     let painter = ui.painter();
-    painter.rect_filled(rect, theme::RADIUS_MD, fill);
+    painter.rect_filled(rect, radius, fill);
     if let Some(outline) = field_outline(ui) {
-        painter.rect_stroke(rect, theme::RADIUS_MD, outline, StrokeKind::Inside);
+        painter.rect_stroke(rect, radius, outline, StrokeKind::Inside);
     }
 }
 
 /// `bg/input` with the hover overlay on top, as one opaque colour.
-pub(super) fn hovered_input(palette: &theme::Palette) -> Color32 {
+fn hovered_input(palette: &theme::Palette) -> Color32 {
     let overlay = palette.bg_hover;
     let alpha = f32::from(overlay.a()) / 255.0;
     let unmultiplied = egui::Rgba::from(overlay).to_opaque();
@@ -298,22 +329,24 @@ fn paint_select(ui: &Ui, rect: Rect, response: &Response, label: &str, is_open: 
     let palette = theme::palette();
     let is_enabled = ui.is_enabled();
     let painter = ui.painter();
-    let radius = CornerRadius::same(theme::RADIUS_MD);
-    if is_open {
-        painter.rect_filled(rect, radius, palette.bg_panel);
-        painter.rect_stroke(rect, radius, Stroke::new(1.0, palette.accent), StrokeKind::Inside);
+    let radius = CornerRadius::same(FIELD_RADIUS);
+    // Pen `Select`: `bg/input` in every state; open adds the accent outline. A hover shows the field's edge.
+    let edge = if is_open {
+        Some(Stroke::new(1.0, palette.accent))
     } else {
-        let is_hovered = is_enabled && response.hovered();
-        paint_field_fill(ui, rect, if is_hovered { hovered_input(palette) } else { palette.bg_input });
+        field_edge(ui, is_enabled && response.hovered())
+    };
+    painter.rect_filled(rect, radius, palette.bg_input);
+    if let Some(edge) = edge {
+        painter.rect_stroke(rect, radius, edge, StrokeKind::Inside);
     }
-    focus_ring(ui, response, rect, theme::RADIUS_MD);
+    focus_ring(ui, response, rect, FIELD_RADIUS);
     let text_color = if is_enabled { palette.text_primary } else { palette.text_tertiary };
     let caret = if is_open { Icon::CaretUp } else { Icon::CaretDown };
     let caret_color = if is_enabled { palette.icon_secondary } else { palette.icon_disabled };
-    let caret_rect =
-        Rect::from_center_size(pos2(rect.right() - FIELD_PADDING_X - 6.0, rect.center().y), Vec2::splat(12.0));
+    let caret_rect = select_caret_rect(rect);
     icons::paint(painter, caret_rect, caret, caret_color);
-    let text_clip = rect.with_max_x(caret_rect.left() - FIELD_AFFIX_GAP);
+    let text_clip = rect.with_max_x(caret_rect.left() - SELECT_CARET_GAP);
     let text_pos = pos2(rect.left() + FIELD_PADDING_X, rect.center().y);
     painter.with_clip_rect(text_clip).text(
         text_pos,
@@ -322,6 +355,12 @@ fn paint_select(ui: &Ui, rect: Rect, response: &Response, label: &str, is_open: 
         theme::regular(theme::UI_SM),
         text_color,
     );
+}
+
+/// Where a select's caret sits in the field `rect`.
+fn select_caret_rect(rect: Rect) -> Rect {
+    let center = pos2(rect.right() - SELECT_PADDING_RIGHT - SELECT_CARET_SIDE / 2.0, rect.center().y);
+    Rect::from_center_size(center, Vec2::splat(SELECT_CARET_SIDE))
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -392,7 +431,7 @@ pub fn color_field(ui: &mut Ui, value: &ColorFieldValue<'_>, width: f32) -> Resp
     let palette = theme::palette();
     let is_hovered = ui.is_enabled() && response.hovered();
     let fill = if is_hovered { hovered_input(palette) } else { palette.bg_input };
-    paint_field_fill(ui, rect, fill);
+    paint_field_fill(ui, rect, theme::RADIUS_MD, fill);
     let painter = ui.painter();
     focus_ring(ui, &response, rect, theme::RADIUS_MD);
     let chip_rect = Rect::from_min_size(
@@ -428,6 +467,7 @@ pub fn color_field(ui: &mut Ui, value: &ColorFieldValue<'_>, width: f32) -> Resp
 #[cfg(test)]
 mod tests {
     use super::*;
+    use eframe::egui::Pos2;
 
     #[test]
     fn a_chip_close_to_its_surface_gets_an_edge() {
@@ -435,6 +475,79 @@ mod tests {
         assert!(needs_chip_edge(Color32::from_rgb(0xFA, 0xF5, 0xF0), white), "cream on white");
         assert!(!needs_chip_edge(Color32::from_rgb(0x0E, 0x7C, 0x7B), white), "teal on white");
         assert!(needs_chip_edge(Color32::from_rgba_unmultiplied(0x0E, 0x7C, 0x7B, 128), white), "translucent");
+    }
+
+    #[test]
+    fn a_dark_field_in_a_modal_gets_an_edge_unless_its_ui_draws_fields_flat() {
+        let ctx = egui::Context::default();
+        crate::theme::set_mode(&ctx, crate::theme::ThemeMode::Dark);
+        let mut outlines = (None, None);
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let modal = egui::UiStackInfo::new(egui::UiKind::Modal);
+            ui.scope_builder(egui::UiBuilder::new().ui_stack_info(modal), |ui| {
+                outlines.0 = field_outline(ui);
+                let flat = egui::UiStackInfo::default().with_tag(FLAT_FIELDS);
+                ui.scope_builder(egui::UiBuilder::new().ui_stack_info(flat), |ui| outlines.1 = field_outline(ui));
+            });
+        });
+        output.textures_delta.clear(); // no renderer in tests
+        assert!(outlines.0.is_some(), "dark bg/input on bg/elevated needs its edge");
+        assert!(outlines.1.is_none(), "the Settings window draws it flat, as the pen does");
+    }
+
+    /// The rectangles painted in one frame of `add_contents`, with the pointer at `pointer`.
+    fn painted_rects(pointer: Option<Pos2>, add_contents: impl FnMut(&mut Ui)) -> Vec<egui::epaint::RectShape> {
+        let ctx = egui::Context::default();
+        crate::theme::set_mode(&ctx, crate::theme::ThemeMode::Light);
+        let mut add_contents = add_contents;
+        let input = |events: Vec<egui::Event>| egui::RawInput { events, ..Default::default() };
+        let mut first = ctx.run_ui(input(vec![]), &mut add_contents);
+        first.textures_delta.clear(); // no renderer in tests
+        let events = pointer.map(|pos| vec![egui::Event::PointerMoved(pos)]).unwrap_or_default();
+        let mut output = ctx.run_ui(input(events), &mut add_contents);
+        output.textures_delta.clear();
+        let mut rects = Vec::new();
+        for clipped in output.shapes {
+            if let Shape::Rect(rect) = clipped.shape {
+                rects.push(rect);
+            }
+        }
+        rects
+    }
+
+    #[test]
+    fn a_select_is_drawn_as_the_pens_select_with_radius_4_and_a_16_px_caret_4_px_from_the_edge() {
+        let options = [SelectOption { value: 0, label: "The last board" }, SelectOption { value: 1, label: "Home" }];
+        let mut field = Rect::NOTHING;
+        let rects = painted_rects(None, |ui| {
+            let mut current = 0;
+            field = select(ui, "select", &mut current, &options, 176.0).rect;
+        });
+        let fill = rects.iter().find(|shape| shape.rect == field).expect("the field's fill");
+        assert_eq!(fill.corner_radius, CornerRadius::same(theme::RADIUS_SM));
+        assert_eq!(fill.fill, theme::palette().bg_input);
+        let caret = select_caret_rect(field);
+        assert_eq!(caret.size(), Vec2::splat(16.0));
+        assert_eq!(field.right() - caret.right(), 4.0);
+    }
+
+    #[test]
+    fn a_hovered_input_keeps_its_fill_and_shows_the_default_border_as_the_pen_does() {
+        let mut field = Rect::NOTHING;
+        let mut text = String::from("1 px");
+        let mut add = |ui: &mut Ui| Input::new(&mut text).width(64.0).id_salt("nudge").show(ui).rect;
+        painted_rects(None, |ui| field = add(ui));
+        let pointer = field.center();
+        let rects = painted_rects(Some(pointer), |ui| {
+            add(ui);
+        });
+        // The response covers the text; the frame is the 8 px padding wider.
+        let frame = rects.iter().find(|shape| shape.rect.contains_rect(field) && shape.fill != Color32::TRANSPARENT);
+        let frame = frame.unwrap_or_else(|| panic!("the field's frame around {field:?} in {rects:?}"));
+        let palette = theme::palette();
+        assert_eq!(frame.fill, palette.bg_input);
+        assert_eq!(frame.stroke, Stroke::new(1.0, palette.border_default));
+        assert_eq!(frame.corner_radius, CornerRadius::same(theme::RADIUS_SM));
     }
 
     #[test]

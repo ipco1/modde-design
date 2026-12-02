@@ -21,6 +21,12 @@ const SEGMENT_HEIGHT: f32 = 24.0;
 const SEGMENT_INSET: f32 = 2.0;
 /// Text inset left and right in a segment or a tab.
 const SEGMENT_PADDING_X: f32 = 8.0;
+/// The Settings window's segments (pen `50 · Settings`, Interface scale and Time format): 10 px of padding, 2 px
+/// apart.
+const SETTINGS_SEGMENT_PADDING_X: f32 = 10.0;
+const SETTINGS_SEGMENT_GAP: f32 = 2.0;
+/// Corner radius of a segmented control's track (pen `SegmentedControl`, Settings' `Segmented`: 6).
+const SEGMENTED_TRACK_RADIUS: u8 = theme::RADIUS_MD;
 /// Width of an icon-only segment.
 const ICON_SEGMENT_WIDTH: f32 = 28.0;
 /// Height of the top bar's mode switcher track (`ModeSwitcher`).
@@ -217,12 +223,15 @@ pub enum SegmentedKind {
     Control,
     /// `ModeSwitcher` in the top bar: 28 tall, 13 px text, the chosen mode's icon in the accent.
     ModeSwitcher,
+    /// The Settings window's rows (pen `50 · Settings`): 24 tall, 11 px Medium text, segments 2 px apart, the
+    /// chosen one on `bg/panel`.
+    Settings,
 }
 
 impl SegmentedKind {
     fn track_height(self) -> f32 {
         match self {
-            SegmentedKind::Control => SEGMENT_HEIGHT,
+            SegmentedKind::Control | SegmentedKind::Settings => SEGMENT_HEIGHT,
             SegmentedKind::ModeSwitcher => MODE_SWITCHER_HEIGHT,
         }
     }
@@ -231,13 +240,36 @@ impl SegmentedKind {
         match self {
             SegmentedKind::Control => theme::medium(theme::UI_SM),
             SegmentedKind::ModeSwitcher => theme::medium(theme::UI_MD),
+            SegmentedKind::Settings => theme::medium(theme::UI_XS),
         }
     }
 
     fn icon_segment_width(self) -> f32 {
         match self {
-            SegmentedKind::Control => ICON_SEGMENT_WIDTH,
+            SegmentedKind::Control | SegmentedKind::Settings => ICON_SEGMENT_WIDTH,
             SegmentedKind::ModeSwitcher => self.track_height() - SEGMENT_INSET * 2.0,
+        }
+    }
+
+    fn padding_x(self) -> f32 {
+        match self {
+            SegmentedKind::Control | SegmentedKind::ModeSwitcher => SEGMENT_PADDING_X,
+            SegmentedKind::Settings => SETTINGS_SEGMENT_PADDING_X,
+        }
+    }
+
+    /// Space between two segments.
+    fn gap(self) -> f32 {
+        match self {
+            SegmentedKind::Control | SegmentedKind::ModeSwitcher => 0.0,
+            SegmentedKind::Settings => SETTINGS_SEGMENT_GAP,
+        }
+    }
+
+    fn selected_fill(self, palette: &theme::Palette) -> Color32 {
+        match self {
+            SegmentedKind::Control | SegmentedKind::ModeSwitcher => selected_segment_fill(palette),
+            SegmentedKind::Settings => palette.bg_panel,
         }
     }
 }
@@ -256,16 +288,17 @@ pub fn segmented_as<T: PartialEq + Copy>(
     segments: &[Segment<'_, T>],
 ) -> Response {
     let widths: Vec<f32> = segments.iter().map(|segment| segment_width(ui, kind, segment)).collect();
-    let width = widths.iter().sum::<f32>() + SEGMENT_INSET * 2.0;
+    let gaps = kind.gap() * segments.len().saturating_sub(1) as f32;
+    let width = widths.iter().sum::<f32>() + gaps + SEGMENT_INSET * 2.0;
     // The whole control is allocated once and each segment only senses its part of it, so in a right-to-left row
     // the next widget starts after the control instead of over its left segments.
     let (track, mut control) = ui.allocate_exact_size(vec2(width, kind.track_height()), Sense::hover());
-    super::fields::paint_field_fill(ui, track, theme::bg_input());
+    super::fields::paint_field_fill(ui, track, SEGMENTED_TRACK_RADIUS, theme::bg_input());
     let segment_height = kind.track_height() - SEGMENT_INSET * 2.0;
     let mut x = track.left() + SEGMENT_INSET;
     for (index, (segment, segment_width)) in segments.iter().zip(widths).enumerate() {
         let rect = Rect::from_min_size(pos2(x, track.top() + SEGMENT_INSET), vec2(segment_width, segment_height));
-        x += segment_width;
+        x += segment_width + kind.gap();
         let is_selected = *current == segment.value;
         let sense = if segment.unavailable.is_none() { Sense::click() } else { Sense::hover() };
         let response = ui.interact(rect, control.id.with(index), sense);
@@ -289,7 +322,7 @@ fn segment_width<T>(ui: &Ui, kind: SegmentedKind, segment: &Segment<'_, T>) -> f
         Some(_) => SEGMENT_ICON_GAP + super::badge_width(ui.painter(), super::SOON),
         None => 0.0,
     };
-    content + badge + SEGMENT_PADDING_X * 2.0
+    content + badge + kind.padding_x() * 2.0
 }
 
 fn paint_segment<T>(
@@ -308,7 +341,7 @@ fn paint_segment<T>(
     let radius = CornerRadius::same(theme::RADIUS_SM);
     if is_selected {
         painter.add(theme::shadow_sm().as_shape(rect, radius));
-        painter.rect_filled(rect, radius, selected_segment_fill(palette));
+        painter.rect_filled(rect, radius, kind.selected_fill(palette));
     } else if response.hovered() && is_available {
         painter.rect_filled(rect, radius, palette.bg_hover);
     }
@@ -322,9 +355,9 @@ fn paint_segment<T>(
     let icon_color = match (is_available, is_selected, kind) {
         (false, false, _) => palette.icon_disabled,
         (_, true, SegmentedKind::ModeSwitcher) => palette.accent,
-        (_, true, SegmentedKind::Control) => palette.text_primary,
+        (_, true, SegmentedKind::Control | SegmentedKind::Settings) => palette.text_primary,
         (true, false, SegmentedKind::ModeSwitcher) => palette.icon_default,
-        (true, false, SegmentedKind::Control) => palette.text_secondary,
+        (true, false, SegmentedKind::Control | SegmentedKind::Settings) => palette.text_secondary,
     };
     let text_left = match segment.content {
         SegmentContent::Icon(icon, _) => {
@@ -332,9 +365,9 @@ fn paint_segment<T>(
             icons::paint(painter, icon_rect, icon, icon_color);
             None
         }
-        SegmentContent::Text(text) => Some((rect.left() + SEGMENT_PADDING_X, text)),
+        SegmentContent::Text(text) => Some((rect.left() + kind.padding_x(), text)),
         SegmentContent::IconText(icon, text) => {
-            let icon_min = pos2(rect.left() + SEGMENT_PADDING_X, rect.center().y - theme::ICON_SIZE / 2.0);
+            let icon_min = pos2(rect.left() + kind.padding_x(), rect.center().y - theme::ICON_SIZE / 2.0);
             let icon_rect = Rect::from_min_size(icon_min, Vec2::splat(theme::ICON_SIZE));
             icons::paint(painter, icon_rect, icon, icon_color);
             Some((icon_rect.right() + SEGMENT_ICON_GAP, text))

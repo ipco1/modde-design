@@ -11,7 +11,7 @@
 use super::rows;
 use crate::app::FrankApp;
 use crate::prefs::{DateFormat, Language, WeekStart};
-use crate::widgets::{self, Segment, SegmentContent, SelectOption};
+use crate::widgets::{self, Segment, SegmentContent, SegmentedKind, SelectOption};
 use eframe::egui::{RichText, Ui};
 use fc_core::remote::PrefsSet;
 
@@ -64,7 +64,7 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     });
     let mut uses_24_hour_clock = prefs.uses_24_hour_clock;
     rows::row(ui, "Time format", "Used by the clock, reminders and the calendar.", |ui| {
-        if widgets::segmented(ui, &mut uses_24_hour_clock, &TIME_FORMATS).changed() {
+        if widgets::segmented_as(ui, SegmentedKind::Settings, &mut uses_24_hour_clock, &TIME_FORMATS).changed() {
             set.uses_24_hour_clock = Some(uses_24_hour_clock);
         }
     });

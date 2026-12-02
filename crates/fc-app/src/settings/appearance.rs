@@ -9,7 +9,7 @@ use super::rows;
 use crate::app::FrankApp;
 use crate::prefs::ReduceMotion;
 use crate::theme::{self, Palette, ThemeMode};
-use crate::widgets::{self, Segment, SegmentContent, SelectOption};
+use crate::widgets::{self, Segment, SegmentContent, SegmentedKind, SelectOption};
 use eframe::egui::{self, CornerRadius, Painter, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use fc_core::remote::PrefsSet;
 
@@ -82,7 +82,7 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     // keeping the board's size needs the canvas to divide its zoom by the scale (owner's call, see the review).
     let description = "Size of panels, menus, text and the board.";
     rows::row(ui, "Interface scale", description, |ui| {
-        if widgets::segmented(ui, &mut scale, &SCALES).changed() {
+        if widgets::segmented_as(ui, SegmentedKind::Settings, &mut scale, &SCALES).changed() {
             set.interface_scale = Some(scale);
         }
     });

@@ -686,9 +686,9 @@ fn paint_nav_trailing(painter: &egui::Painter, rect: Rect, trailing: NavTrailing
 /// The label of the "Soon" badge.
 pub const SOON: &str = "Soon";
 
-/// An egui `DragValue` dressed as the kit's number field (`Input`): `bg/input`, no hairline (except where a field
-/// needs one to show, see `fields::field_outline`), darker on hover, `width` wide and 24 tall. Drag and typing work
-/// as egui's.
+/// An egui `DragValue` dressed as the kit's number field (`Input`): `bg/input` with `radius/sm`, no hairline (except
+/// where a field needs one to show, see `fields::field_outline`), a `border/default` edge on hover, `width` wide and
+/// 24 tall. Drag and typing work as egui's.
 pub fn drag_value(ui: &mut Ui, drag: egui::DragValue<'_>, width: f32) -> Response {
     ui.scope(|ui| {
         let palette = theme::palette();
@@ -696,14 +696,18 @@ pub fn drag_value(ui: &mut Ui, drag: egui::DragValue<'_>, width: f32) -> Respons
         // Inside a dark menu the field is the overlay's own grey, so its light text reads.
         let is_dark_menu = overlay::is_dark_menu(ui);
         let fill = if is_dark_menu { theme::overlay_field() } else { palette.bg_input };
-        let hovered = if is_dark_menu { theme::overlay_field() } else { fields::hovered_input(palette) };
+        let hovered_edge = if is_dark_menu { outline } else { fields::field_edge(ui, true).unwrap_or(outline) };
+        let radius = CornerRadius::same(fields::FIELD_RADIUS);
         let widgets = &mut ui.visuals_mut().widgets;
         widgets.inactive.weak_bg_fill = fill;
         widgets.inactive.bg_stroke = outline;
-        widgets.hovered.weak_bg_fill = hovered;
-        widgets.hovered.bg_stroke = outline;
+        widgets.inactive.corner_radius = radius;
+        widgets.hovered.weak_bg_fill = fill;
+        widgets.hovered.bg_stroke = hovered_edge;
+        widgets.hovered.corner_radius = radius;
         widgets.active.weak_bg_fill = fill;
         widgets.active.bg_stroke = Stroke::new(1.0, palette.accent);
+        widgets.active.corner_radius = radius;
         ui.add_sized([width, theme::FIELD_HEIGHT], drag)
     })
     .inner
