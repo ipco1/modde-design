@@ -158,7 +158,7 @@ impl RemoteServer {
     /// (see [`RemoteServer::note`]).
     pub fn start(root: &Path, ctx: egui::Context) -> RemoteServer {
         let shared = Shared::new();
-        let mut server = RemoteServer {
+        let server = RemoteServer {
             rx: None,
             note: None,
             shared: shared.clone(),
@@ -170,18 +170,22 @@ impl RemoteServer {
             _bound: None,
         };
         #[cfg(unix)]
-        match unix::bind(root, ctx, shared) {
-            Ok((rx, bound)) => {
-                server.rx = Some(rx);
-                server._bound = Some(bound);
+        {
+            let mut server = server;
+            match unix::bind(root, ctx, shared) {
+                Ok((rx, bound)) => {
+                    server.rx = Some(rx);
+                    server._bound = Some(bound);
+                }
+                Err(note) => server.note = Some(note),
             }
-            Err(note) => server.note = Some(note),
+            server
         }
         #[cfg(not(unix))]
         {
             let _ = (root, ctx, shared);
+            server
         }
-        server
     }
 
     /// Whether this window answers MCP live requests.

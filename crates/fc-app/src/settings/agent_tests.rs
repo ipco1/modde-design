@@ -3,7 +3,9 @@
 
 use super::full_app::{AppHarness, SHARED_PREFERENCES};
 use crate::settings::Section;
-use fc_core::remote::{ClientHello, PrefsSet, Request};
+#[cfg(unix)]
+use fc_core::remote::{ClientHello, Request};
+use fc_core::remote::PrefsSet;
 
 fn lock() -> std::sync::MutexGuard<'static, ()> {
     SHARED_PREFERENCES.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -22,10 +24,12 @@ fn reset_agent_prefs() {
     crate::prefs::update(|prefs| prefs.known_agents.clear());
 }
 
+#[cfg(unix)]
 fn hello(name: &str, session: u64, version: &str) -> ClientHello {
     ClientHello { client: name.into(), session, fc_mcp_version: version.into() }
 }
 
+#[cfg(unix)]
 fn kiro() -> ClientHello {
     hello("Kiro", 1, crate::remote::APP_VERSION)
 }
