@@ -172,7 +172,7 @@ pub enum PresentMode {
     Stop,
 }
 
-/// Changes the user's preferences (DR18; canvas menu "Preferences…"). They are the user's for every project and
+/// Changes the user's preferences (DR18; the Settings window, `Ctrl+,`). They are the user's for every project and
 /// are saved outside the project folder. Absent fields stay as they are. Answers every preference. Live mode only.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PrefsSet {
@@ -194,12 +194,63 @@ pub struct PrefsSet {
     pub new_board_start_zoom: Option<Option<f32>>,
     // Each Settings track adds its fields under its own heading, so parallel work merges cleanly.
     // -- General, Appearance, About --
+    /// What the app shows when it opens (Settings › General › Open on start): the board open last (default) or
+    /// Home.
+    #[serde(default)]
+    pub opens_on_start: Option<StartPlace>,
+    /// Each board opens with the zoom and position it had last time (Settings › General › Restore zoom and
+    /// position). On by default; off, boards open fitted to their content.
+    #[serde(default)]
+    pub restores_board_view: Option<bool>,
+    /// The folder that holds every project, used from the next start (Settings › General › Projects folder ›
+    /// Change…). An absolute path to an existing folder. `null`: the default (`~/Documents/Frankencanvas`).
+    #[serde(default, deserialize_with = "crate::patch::clearable", skip_serializing_if = "Option::is_none")]
+    pub projects_folder: Option<Option<String>>,
+    /// Look for a newer version when the app opens (Settings › General › Check for updates automatically). On by
+    /// default.
+    #[serde(default)]
+    pub checks_for_updates: Option<bool>,
+    /// The interface follows the computer's light or dark setting (Settings › Appearance › Theme › System). Picking
+    /// Light or Dark (here or with `view_set` `theme`) turns it off.
+    #[serde(default)]
+    pub theme_follows_system: Option<bool>,
+    /// Size of panels, menus and text, 0.9–1.25 (Settings › Appearance › Interface scale: 90, 100, 110 or 125 %).
+    /// 1 by default.
+    #[serde(default)]
+    pub interface_scale: Option<f32>,
+    /// Animations of the interface (Settings › Appearance › Reduce motion). `follow_system` by default.
+    #[serde(default)]
+    pub reduce_motion: Option<ReduceMotion>,
 
     // -- Keyboard shortcuts --
 
     // -- Canvas, Media, Storage --
 
     // -- Agent and MCP, Notifications, Language and region --
+}
+
+/// What the app shows when it opens.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StartPlace {
+    /// The board that was open when the app closed.
+    #[default]
+    LastBoard,
+    /// Home, the projects dashboard.
+    Home,
+}
+
+/// Whether the interface animates.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ReduceMotion {
+    /// Animations stay off when the computer asks for less motion, on otherwise.
+    #[default]
+    FollowSystem,
+    /// Animations off.
+    On,
+    /// Animations on.
+    Off,
 }
 
 /// What the presentation shows now, the answer of `present`.

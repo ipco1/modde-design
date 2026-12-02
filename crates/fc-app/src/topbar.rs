@@ -115,9 +115,21 @@ enum Action {
     Home,
     NewProject,
     Import,
+    /// Open recent › a board.
+    OpenBoard(fc_core::BoardId),
     Undo,
     Redo,
-    ToggleTheme,
+    /// Preferences › Theme ›.
+    Theme(MenuTheme),
+    /// Preferences › Show undo and redo buttons.
+    ToggleUndoRedo,
+    /// Preferences › Reduce motion: turns it on or off (no longer following the system).
+    ToggleReduceMotion,
+    /// Settings… and the Help entries that open a section.
+    OpenSettings(crate::settings::Section),
+    /// Help entries that open a page in the browser.
+    OpenLink(&'static str),
+    Quit,
     ToggleProjects,
     ToggleInspector,
     OpenShare,
@@ -133,6 +145,17 @@ enum Action {
     SwitchMode(Mode),
     BackToDraft,
 }
+
+/// The app menu's Preferences › Theme › choices (pen `iyM71`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MenuTheme {
+    Light,
+    Dark,
+    System,
+}
+
+/// Boards listed in Open recent ›.
+const RECENT_BOARDS_SHOWN: usize = 8;
 
 /// Draws the bar into the top panel's `ui`.
 pub fn show(app: &mut FrankApp, ui: &mut Ui) {
@@ -234,8 +257,9 @@ fn left_group(app: &mut FrankApp, ui: &mut Ui, is_compact: bool, actions: &mut V
     ui.add_space(GROUP_GAP);
 }
 
-/// The logo with a caret; opens the app menu (Home, New project, Import, Undo, Redo, theme, shortcuts).
-fn logo_menu(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
+/// The logo with a caret; opens the app menu (pen `Zn6xX`): New ›, Open recent ›, Undo, Redo, View ›,
+/// Preferences › (`GIOVn`, with Theme › `iyM71`), Help ›, Settings…, Quit.
+fn logo_menu(app: &mut FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
     let (rect, response) = ui.allocate_exact_size(vec2(LOGO_BUTTON_WIDTH, CONTROL_HEIGHT), Sense::click());
     let response = response.tooltip("Menu");
     if ui.is_rect_visible(rect) {
@@ -257,29 +281,106 @@ fn logo_menu(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
     Popup::menu(&response).frame(widgets::menu_frame()).width(MENU_WIDTH).show(|ui| {
         ui.set_min_width(MENU_WIDTH);
         ui.spacing_mut().item_spacing = Vec2::ZERO;
-        menu_action(ui, actions, Icon::House, "Home", "Ctrl+Shift+H", Action::Home);
-        menu_action(ui, actions, Icon::FolderPlus, "New project…", "", Action::NewProject);
-        menu_action(ui, actions, Icon::UploadSimple, "Import files…", "", Action::Import);
+        use crate::canvas::menu::submenu;
+        submenu(ui, "New", true, |ui| {
+            menu_entry(ui, actions, "New project…", "", Action::NewProject);
+            menu_entry(ui, actions, "Import files…", "", Action::Import);
+        });
+        submenu(ui, "Open recent", true, |ui| open_recent_rows(app, ui, actions));
         menu_separator(ui);
         ui.add_enabled_ui(can_undo, |ui| {
-            menu_action(ui, actions, Icon::ArrowCounterClockwise, "Undo", "Ctrl+Z", Action::Undo);
+            menu_entry(ui, actions, "Undo", "Ctrl+Z", Action::Undo);
         });
         ui.add_enabled_ui(can_redo, |ui| {
-            menu_action(ui, actions, Icon::ArrowClockwise, "Redo", "Ctrl+Shift+Z", Action::Redo);
+            menu_entry(ui, actions, "Redo", "Ctrl+Shift+Z", Action::Redo);
         });
         menu_separator(ui);
-        let (theme_icon, theme_label) = match theme::mode() {
-            ThemeMode::Light => (Icon::Moon, "Dark theme"),
-            ThemeMode::Dark => (Icon::Sun, "Light theme"),
-        };
-        menu_action(ui, actions, theme_icon, theme_label, "", Action::ToggleTheme);
-        menu_action(ui, actions, Icon::SidebarSimple, "Hide interface", "Ctrl+\\", Action::HideInterface);
-        // ponytail: there is no shortcut sheet yet (the bindings have no names to list); the row says so.
-        ui.add_enabled_ui(false, |ui| {
-            widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::Keyboard), "Keyboard shortcuts", "Soon")
-                .tooltip("A list of every shortcut is coming soon");
+        submenu(ui, "View", true, |ui| {
+            let projects = if app.show_projects { "Hide the projects panel" } else { "Show the projects panel" };
+            menu_entry(ui, actions, projects, "", Action::ToggleProjects);
+            menu_entry(ui, actions, "Hide interface", "Ctrl+\\", Action::HideInterface);
         });
+        submenu(ui, "Preferences", true, |ui| preferences_rows(app, ui, actions));
+        submenu(ui, "Help", true, |ui| help_rows(ui, actions));
+        menu_separator(ui);
+        menu_entry(ui, actions, "Settings…", "Ctrl+,", Action::OpenSettings(app.settings.section));
+        menu_separator(ui);
+        // ponytail: no Ctrl+Q yet (a binding can't reach the viewport); the row closes the window.
+        menu_entry(ui, actions, "Quit", "", Action::Quit);
     });
+}
+
+/// Home, then the boards opened last (Open recent ›).
+fn open_recent_rows(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
+    menu_entry(ui, actions, "Home", "Ctrl+Shift+H", Action::Home);
+    let mut boards: Vec<fc_core::BoardId> = Vec::new();
+    for recent in crate::resume::recent(app) {
+        let board = recent.target.board();
+        if !boards.contains(&board) && app.ws.board(board).is_some() {
+            boards.push(board);
+        }
+        if boards.len() == RECENT_BOARDS_SHOWN {
+            break;
+        }
+    }
+    if boards.is_empty() {
+        return;
+    }
+    menu_separator(ui);
+    for board in boards {
+        let Some(name) = app.ws.board(board).map(|board| board.name.clone()) else { continue };
+        if widgets::menu_row(ui, MenuRowKind::Default, None, &name, "").clicked() {
+            actions.push(Action::OpenBoard(board));
+            ui.close();
+        }
+    }
+}
+
+/// Preferences › (pen `GIOVn`): the Canvas section's quick switches, the undo and redo buttons, reduce motion,
+/// Theme ›, then the way into the shortcuts and Settings.
+fn preferences_rows(app: &mut FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
+    crate::settings::preferences_menu_canvas_rows(app, ui);
+    let prefs = crate::prefs::get();
+    if crate::canvas::menu::toggle_entry(ui, prefs.shows_undo_redo, "Show undo and redo buttons") {
+        actions.push(Action::ToggleUndoRedo);
+        ui.close();
+    }
+    let is_motion_reduced = theme::prefers_reduced_motion(ui.ctx());
+    if crate::canvas::menu::toggle_entry(ui, is_motion_reduced, "Reduce motion") {
+        actions.push(Action::ToggleReduceMotion);
+        ui.close();
+    }
+    menu_separator(ui);
+    crate::canvas::menu::submenu(ui, "Theme", true, |ui| {
+        let current = match (prefs.theme_follows_system, theme::mode()) {
+            (true, _) => MenuTheme::System,
+            (false, ThemeMode::Light) => MenuTheme::Light,
+            (false, ThemeMode::Dark) => MenuTheme::Dark,
+        };
+        for (choice, label) in [(MenuTheme::Light, "Light"), (MenuTheme::Dark, "Dark"), (MenuTheme::System, "System")] {
+            if crate::canvas::menu::toggle_entry(ui, choice == current, label) {
+                actions.push(Action::Theme(choice));
+                ui.close();
+            }
+        }
+    });
+    menu_separator(ui);
+    let keyboard = Action::OpenSettings(crate::settings::Section::Keyboard);
+    menu_entry(ui, actions, "Keyboard shortcuts…", "?", keyboard);
+    menu_entry(ui, actions, "Settings…", "Ctrl+,", Action::OpenSettings(app.settings.section));
+}
+
+/// Help ›: the shortcuts, the documentation, what changed, About.
+fn help_rows(ui: &mut Ui, actions: &mut Vec<Action>) {
+    let keyboard = Action::OpenSettings(crate::settings::Section::Keyboard);
+    menu_entry(ui, actions, "Keyboard shortcuts…", "?", keyboard);
+    let help = Action::OpenLink(crate::settings::HELP_PAGE);
+    menu_entry(ui, actions, "Help and documentation", "", help);
+    let releases = Action::OpenLink(crate::settings::updates::RELEASES_PAGE);
+    menu_entry(ui, actions, "What's new", "", releases);
+    menu_separator(ui);
+    let about = format!("About {}", crate::settings::APP_NAME);
+    menu_entry(ui, actions, &about, "", Action::OpenSettings(crate::settings::Section::About));
 }
 
 /// The mode switcher (`ModeSwitcher`). Returns the mode picked this frame. Design is on while a design space is
@@ -472,6 +573,14 @@ fn menu_action(ui: &mut Ui, actions: &mut Vec<Action>, icon: Icon, label: &str, 
     }
 }
 
+/// A menu row without an icon, as the app menu's rows are (pen `Zn6xX`).
+fn menu_entry(ui: &mut Ui, actions: &mut Vec<Action>, label: &str, shortcut: &str, action: Action) {
+    if widgets::menu_row(ui, MenuRowKind::Default, None, label, shortcut).clicked() {
+        actions.push(action);
+        ui.close();
+    }
+}
+
 /// A hairline between groups of menu rows, with 4 px above and below.
 fn menu_separator(ui: &mut Ui) {
     ui.add_space(4.0);
@@ -507,7 +616,30 @@ fn apply(app: &mut FrankApp, ctx: &egui::Context, action: Action) {
         Action::Import => crate::import::open_file_dialog(app),
         Action::Undo => app.undo(),
         Action::Redo => app.redo(),
-        Action::ToggleTheme => crate::prefs::toggle_theme(ctx),
+        Action::OpenBoard(board) => app.open_board(board),
+        Action::Theme(MenuTheme::Light) => crate::prefs::set_theme(ctx, ThemeMode::Light),
+        Action::Theme(MenuTheme::Dark) => crate::prefs::set_theme(ctx, ThemeMode::Dark),
+        Action::Theme(MenuTheme::System) => {
+            let set = fc_core::remote::PrefsSet { theme_follows_system: Some(true), ..Default::default() };
+            crate::settings::apply(app, &set);
+        }
+        Action::ToggleUndoRedo => {
+            let shows = !crate::prefs::get().shows_undo_redo;
+            let set = fc_core::remote::PrefsSet { shows_undo_redo: Some(shows), ..Default::default() };
+            crate::settings::apply(app, &set);
+        }
+        Action::ToggleReduceMotion => {
+            let next = if theme::prefers_reduced_motion(ctx) {
+                crate::prefs::ReduceMotion::Off
+            } else {
+                crate::prefs::ReduceMotion::On
+            };
+            let set = fc_core::remote::PrefsSet { reduce_motion: Some(next), ..Default::default() };
+            crate::settings::apply(app, &set);
+        }
+        Action::OpenSettings(section) => crate::settings::open_at(app, section),
+        Action::OpenLink(url) => ctx.open_url(egui::OpenUrl::new_tab(url)),
+        Action::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
         Action::ToggleProjects => app.show_projects = !app.show_projects,
         Action::ToggleInspector => app.show_inspector = !app.show_inspector,
         Action::OpenShare => {

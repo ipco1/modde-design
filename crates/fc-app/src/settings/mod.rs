@@ -1,8 +1,9 @@
 //! The Settings window (pen `50 · Settings`, `x4w1M`; doc `docs/design/settings-account-collab.md` part 1).
 //!
-//! A modal over a dimmed board, opened with `Ctrl+,`, the app menu's "Settings…" or the canvas menu's
-//! "Preferences…". A list of sections on the left, grouped App · Connections · Help (plus Account at the top); the
-//! open section scrolls on the right. Every change applies at once: there is no Save button.
+//! A modal over a dimmed board (S-01), opened with `Ctrl+,`, the app menu's "Settings…" or the canvas menu's
+//! "Preferences…". A 48 px header with the title and Close; under it the list of sections on the left, grouped
+//! Account · App · Connections · Help, and the open section scrolling on the right. Every change applies at once:
+//! there is no Save button.
 //!
 //! Each section is one file with a `show(app, ui)`. The rows are preferences (`prefs.rs`), so MCP parity is
 //! `prefs_set` (live), which runs the same [`crate::prefs::apply_set`] the rows call. Actions that are not
@@ -20,22 +21,40 @@ mod media;
 mod notifications;
 mod region;
 pub(crate) mod rows;
+#[cfg(test)]
+mod shell_tests;
 mod storage;
 #[cfg(test)]
 pub(crate) mod tests;
+pub(crate) mod updates;
 
 use crate::app::FrankApp;
 use crate::icons::Icon;
 use crate::shortcuts::{Binding, Keys, Scope};
 use crate::theme;
-use crate::widgets;
-use eframe::egui::{self, Id, Key, KeyboardShortcut, Modifiers, Ui, vec2};
+use crate::widgets::{self, IconButtonSize};
+use eframe::egui::{self, Id, Key, KeyboardShortcut, Modifiers, Rect, Sense, Ui, pos2, vec2};
 
 /// The window's size (pen: 880 × 620).
 const WINDOW_WIDTH: f32 = 880.0;
 const WINDOW_HEIGHT: f32 = 620.0;
-/// The section list on the left (pen: 216 px).
+/// The header with the title and Close (pen: 48 px, 20 px left padding, the close button 8 px from the right).
+const HEADER_HEIGHT: f32 = 48.0;
+const HEADER_PADDING_LEFT: f32 = 20.0;
+const HEADER_PADDING_RIGHT: f32 = 8.0;
+const CLOSE_BUTTON_SIZE: f32 = 32.0;
+/// The section list on the left (pen: 216 px, 8 px above the first group).
 const NAV_WIDTH: f32 = 216.0;
+const NAV_PADDING_TOP: f32 = 8.0;
+/// The open section's padding (pen: 8 top, 32 sides, 24 bottom).
+const CONTENT_MARGIN: egui::Margin = egui::Margin { left: 32, right: 32, top: 8, bottom: 24 };
+
+/// The app's name where people read it (code names stay Frankencanvas until the rename).
+pub const APP_NAME: &str = "Modde Design";
+/// The repository: help, releases, the licence and new issues live there.
+pub const REPOSITORY: &str = "https://github.com/ipco1/kiroween1";
+/// Help and documentation: the repository's README.
+pub const HELP_PAGE: &str = "https://github.com/ipco1/kiroween1#readme";
 
 /// `Ctrl+,` opens Settings, from anywhere but a text field.
 pub const BINDINGS: &[Binding] = &[Binding {
@@ -62,9 +81,10 @@ pub enum Section {
 }
 
 impl Section {
+    /// The name in the list. Account reads "Sign in" while nobody is signed in (always, until there is a server).
     pub fn label(self) -> &'static str {
         match self {
-            Section::Account => "Account",
+            Section::Account => "Sign in",
             Section::General => "General",
             Section::Appearance => "Appearance",
             Section::Canvas => "Canvas",
@@ -78,25 +98,25 @@ impl Section {
         }
     }
 
-    // ponytail: icons picked from the ones the app has; match them to the pen's nav icons.
+    /// The list's icons, as the pen's `Settings/NavItem` instances use them.
     pub fn icon(self) -> Icon {
         match self {
-            Section::Account => Icon::User,
-            Section::General => Icon::GearSix,
-            Section::Appearance => Icon::CircleHalf,
-            Section::Canvas => Icon::SquaresFour,
-            Section::Media => Icon::Image,
+            Section::Account => Icon::UserCircle,
+            Section::General => Icon::Gear,
+            Section::Appearance => Icon::Sun,
+            Section::Canvas => Icon::DotsNine,
+            Section::Media => Icon::VideoCamera,
             Section::Keyboard => Icon::Keyboard,
-            Section::Notifications => Icon::Bell,
-            Section::Region => Icon::Globe,
-            Section::Agent => Icon::PlugsConnected,
-            Section::Storage => Icon::Tray,
+            Section::Notifications => Icon::BellRinging,
+            Section::Region => Icon::Translate,
+            Section::Agent => Icon::Robot,
+            Section::Storage => Icon::HardDrives,
             Section::About => Icon::Info,
         }
     }
 }
 
-/// The list on the left: a group title (empty for the Account group's own header) and its sections.
+/// The list on the left: a group title and its sections.
 const GROUPS: &[(&str, &[Section])] = &[
     ("Account", &[Section::Account]),
     (
@@ -123,6 +143,8 @@ pub struct SettingsState {
     /// The Keyboard shortcuts section's state (search, the row being recorded).
     #[expect(dead_code, reason = "the shortcuts section's search and recording are being built")]
     pub keyboard: keyboard::KeyboardState,
+    /// The last update check (General and About show it).
+    pub updates: updates::UpdatesState,
 }
 
 /// Opens the window on the section it showed last.
@@ -130,8 +152,7 @@ pub fn open(app: &mut FrankApp) {
     app.settings.is_open = true;
 }
 
-/// Opens the window on `section` (the app menu's "Keyboard shortcuts…", the account menu).
-#[cfg_attr(not(test), expect(dead_code, reason = "the app menu's entries into a section call it; being built"))]
+/// Opens the window on `section` (the app menu's "Keyboard shortcuts…", Help › About).
 pub fn open_at(app: &mut FrankApp, section: Section) {
     app.settings.is_open = true;
     app.settings.section = section;
@@ -141,53 +162,86 @@ pub fn is_open(app: &FrankApp) -> bool {
     app.settings.is_open
 }
 
-/// Draws the window while it is open. Esc and a click on the dimmed board close it.
+/// Work that runs whether or not the window is open: the update check. Call once per frame.
+pub fn poll(app: &mut FrankApp, ctx: &egui::Context) {
+    updates::poll(&mut app.settings.updates, ctx);
+}
+
+/// Draws the window while it is open. Esc, Close and a click on the dimmed board close it.
 pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     if !app.settings.is_open {
         return;
     }
+    let mut is_closing = false;
     let modal = egui::Modal::new(Id::unique("fc-settings"))
         .frame(widgets::modal_frame().inner_margin(egui::Margin::ZERO))
         .backdrop_color(theme::overlay_scrim())
         .show(ctx, |ui| {
             ui.set_width(WINDOW_WIDTH);
             ui.set_height(WINDOW_HEIGHT);
+            ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+            is_closing = header(ui);
+            rows::divider(ui);
             ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-                nav(app, ui);
-                content(app, ui);
+                let body_height = WINDOW_HEIGHT - HEADER_HEIGHT - 1.0;
+                nav(app, ui, body_height);
+                vertical_separator(ui, body_height);
+                content(app, ui, body_height);
             });
         });
-    if modal.should_close() {
+    if modal.should_close() || is_closing {
         app.settings.is_open = false;
     }
 }
 
-fn nav(app: &mut FrankApp, ui: &mut Ui) {
-    ui.allocate_ui(vec2(NAV_WIDTH, WINDOW_HEIGHT), |ui| {
-        ui.set_width(NAV_WIDTH);
-        ui.vertical(|ui| {
-            ui.add_space(16.0);
-            for (group, sections) in GROUPS {
-                rows::group_header(ui, group);
-                for &section in *sections {
-                    let is_selected = app.settings.section == section;
-                    if rows::nav_item(ui, section.icon(), section.label(), is_selected).clicked() {
-                        app.settings.section = section;
-                    }
-                }
-            }
-        });
-    });
+/// The title and the Close button. Returns whether Close was clicked.
+fn header(ui: &mut Ui) -> bool {
+    let (rect, _) = ui.allocate_exact_size(vec2(WINDOW_WIDTH, HEADER_HEIGHT), Sense::hover());
+    let title_pos = pos2(rect.left() + HEADER_PADDING_LEFT, rect.center().y);
+    let font = theme::semibold(theme::UI_MD);
+    ui.painter().text(title_pos, egui::Align2::LEFT_CENTER, "Settings", font, theme::text_primary());
+    let close_rect = Rect::from_center_size(
+        pos2(rect.right() - HEADER_PADDING_RIGHT - CLOSE_BUTTON_SIZE / 2.0, rect.center().y),
+        egui::Vec2::splat(CLOSE_BUTTON_SIZE),
+    );
+    let mut close_ui = ui.new_child(egui::UiBuilder::new().max_rect(close_rect));
+    widgets::icon_button(&mut close_ui, Icon::X, IconButtonSize::Large, false, "Close (Esc)").clicked()
 }
 
-fn content(app: &mut FrankApp, ui: &mut Ui) {
-    let width = WINDOW_WIDTH - NAV_WIDTH;
-    ui.allocate_ui(vec2(width, WINDOW_HEIGHT), |ui| {
+fn nav(app: &mut FrankApp, ui: &mut Ui, height: f32) {
+    let (rect, _) = ui.allocate_exact_size(vec2(NAV_WIDTH, height), Sense::hover());
+    // The panel fill reaches the window's rounded bottom-left corner.
+    let corner = egui::CornerRadius { sw: theme::RADIUS_XL, ..egui::CornerRadius::ZERO };
+    ui.painter().rect_filled(rect, corner, theme::bg_panel());
+    let mut list = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::top_down(egui::Align::Min)));
+    list.add_space(NAV_PADDING_TOP);
+    // Pen: 2 px between the rows of the list.
+    list.spacing_mut().item_spacing.y = 2.0;
+    for (group, sections) in GROUPS {
+        rows::group_header(&mut list, group);
+        for &section in *sections {
+            let is_selected = app.settings.section == section;
+            if rows::nav_item(&mut list, section.icon(), section.label(), is_selected).clicked() {
+                app.settings.section = section;
+            }
+        }
+    }
+}
+
+fn vertical_separator(ui: &mut Ui, height: f32) {
+    let (rect, _) = ui.allocate_exact_size(vec2(1.0, height), Sense::hover());
+    ui.painter().rect_filled(rect, 0.0, theme::border_subtle());
+}
+
+fn content(app: &mut FrankApp, ui: &mut Ui, height: f32) {
+    let width = WINDOW_WIDTH - NAV_WIDTH - 1.0;
+    ui.allocate_ui_with_layout(vec2(width, height), egui::Layout::top_down(egui::Align::Min), |ui| {
         ui.set_width(width);
+        ui.set_height(height);
         egui::ScrollArea::vertical().id_salt("fc-settings-content").auto_shrink([false, false]).show(ui, |ui| {
-            egui::Frame::new().inner_margin(egui::Margin::symmetric(32, 24)).show(ui, |ui| {
-                rows::page_title(ui, app.settings.section.label());
+            egui::Frame::new().inner_margin(CONTENT_MARGIN).show(ui, |ui| {
+                ui.set_width(width - f32::from(CONTENT_MARGIN.left) - f32::from(CONTENT_MARGIN.right));
+                ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
                 match app.settings.section {
                     Section::Account => account::show(app, ui),
                     Section::General => general::show(app, ui),
@@ -207,7 +261,6 @@ fn content(app: &mut FrankApp, ui: &mut Ui) {
 }
 
 /// The canvas rows of the app menu's Preferences › submenu, which the top bar's app menu shows.
-#[expect(dead_code, reason = "the app menu's Preferences submenu calls it; being built")]
 pub(crate) fn preferences_menu_canvas_rows(app: &mut FrankApp, ui: &mut Ui) {
     canvas::preferences_menu_rows(app, ui);
 }
@@ -220,4 +273,22 @@ pub(crate) fn apply(app: &mut FrankApp, set: &fc_core::remote::PrefsSet) {
     if let Err(message) = crate::prefs::apply_set(set) {
         app.status = message;
     }
+}
+
+/// Opens `url` in the browser (About's links, a newer version's page).
+pub(crate) fn open_link(ui: &Ui, url: &str) {
+    ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+}
+
+/// Shows `folder` in the system's file manager. A file manager that doesn't start only means nothing opens.
+pub(crate) fn show_in_file_manager(folder: &std::path::Path) {
+    let program = if cfg!(target_os = "macos") {
+        "open"
+    } else if cfg!(windows) {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    // Nothing to report: the row shows the path, so the user can find the folder by hand.
+    let _ = std::process::Command::new(program).arg(folder).spawn();
 }

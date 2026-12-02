@@ -55,12 +55,6 @@ pub fn nav_item(ui: &mut Ui, icon: Icon, label: &str, is_selected: bool) -> Resp
     response
 }
 
-/// The open section's name at the top of the page.
-pub fn page_title(ui: &mut Ui, title: &str) {
-    ui.label(RichText::new(title).font(theme::semibold(18.0)).color(theme::text_primary()));
-    ui.add_space(8.0);
-}
-
 /// `Settings/SectionHeader/title`: a block of rows inside a page ("Editing").
 pub fn section_title(ui: &mut Ui, title: &str) {
     ui.add_space(20.0);
@@ -82,7 +76,7 @@ pub fn row<R>(ui: &mut Ui, label: &str, description: &str, control: impl FnOnce(
             ui.spacing_mut().item_spacing.y = 2.0;
             ui.label(RichText::new(label).font(theme::medium(13.0)).color(theme::text_primary()));
             if !description.is_empty() {
-                ui.label(RichText::new(description).font(theme::regular(12.0)).color(theme::text_secondary()));
+                ui.label(RichText::new(description).font(theme::regular(theme::UI_XS)).color(theme::text_secondary()));
             }
         });
         ui.add_space(ROW_GAP);
@@ -103,16 +97,17 @@ pub fn divider(ui: &mut Ui) {
 
 /// What a `Settings/StatusPill` says: the colour of its dot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(dead_code, reason = "the Media and Agent sections use the pill; being built")]
 pub enum PillStatus {
     Ok,
+    #[expect(dead_code, reason = "the Media and Agent sections use the other states; being built")]
     Warning,
+    #[expect(dead_code, reason = "the Media and Agent sections use the other states; being built")]
     Error,
+    #[expect(dead_code, reason = "the Media and Agent sections use the other states; being built")]
     Off,
 }
 
 /// `Settings/StatusPill`: 20 px high, a 6 px dot in the status colour and an 11 px label ("Running", "Not found").
-#[expect(dead_code, reason = "the Media and Agent sections use the pill; being built")]
 pub fn status_pill(ui: &mut Ui, status: PillStatus, label: &str) -> Response {
     const HEIGHT: f32 = 20.0;
     const DOT: f32 = 6.0;

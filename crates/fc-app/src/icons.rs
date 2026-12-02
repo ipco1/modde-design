@@ -229,6 +229,16 @@ pub enum Icon {
     // design-system (components)
     DiamondsFour,
     ToggleLeft,
+    // Settings (the section list, General's projects folder)
+    UserCircle,
+    Gear,
+    DotsNine,
+    VideoCamera,
+    BellRinging,
+    Translate,
+    Robot,
+    HardDrives,
+    FolderOpen,
 }
 
 macro_rules! icon_table {
@@ -461,6 +471,15 @@ icon_table! {
     DropHalf => "drop-half",
     DiamondsFour => "diamonds-four",
     ToggleLeft => "toggle-left",
+    UserCircle => "user-circle",
+    Gear => "gear",
+    DotsNine => "dots-nine",
+    VideoCamera => "video-camera",
+    BellRinging => "bell-ringing",
+    Translate => "translate",
+    Robot => "robot",
+    HardDrives => "hard-drives",
+    FolderOpen => "folder-open",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).

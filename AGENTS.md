@@ -141,6 +141,16 @@ cargo clippy --workspace --all-targets
 
 ## 3. Owner feedback log (newest first)
 
+- **2026-12-01 (window)**
+  - The app always opens maximized ("fullscreen like Adobe's", not F11): the window fills the screen and keeps its
+    title bar (`main.rs`, `with_maximized`).
+
+- **2026-12-01 (Windows builds)**
+  - "Al compilar usa máx 4 núcleos y 7 GB de RAM." On the Windows machine every cargo command runs through
+    `scripts/cargo-limited.ps1` (a job object: 4 CPUs, 7 GB of committed memory for cargo and everything it starts;
+    the workspace crates build with line tables only so the test binaries fit). 1 GB and 2 GB were tried first and
+    don't build `fc-core` or the `fc-app` tests.
+
 - **2026-12-01 (name)**
   - The app is called **Modde Design**; the short name is **Modde**; the domain is **modde.design**. This is the
     rename planned on 2026-11-26. Code, crates, data folders and docs still say Frankencanvas until the rename is

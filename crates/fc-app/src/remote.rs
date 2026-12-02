@@ -18,6 +18,8 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
 
 /// How long a connection waits for the UI thread to answer.
+// ponytail: live mode listens on a Unix socket only, so on Windows nothing waits; a named pipe would bring it there.
+#[cfg_attr(not(unix), expect(dead_code, reason = "only the Unix socket waits for replies"))]
 const REPLY_TIMEOUT: Duration = Duration::from_secs(10);
 /// Requests handled per frame; the rest wait for the next frame (which is requested right away).
 const MAX_PER_FRAME: usize = 64;
@@ -59,6 +61,7 @@ impl RemoteServer {
 
     /// Whether this window answers MCP live requests.
     #[cfg(test)]
+    #[cfg_attr(not(unix), expect(dead_code, reason = "the tests that read it need the Unix socket"))]
     pub fn is_live(&self) -> bool {
         self.rx.is_some()
     }

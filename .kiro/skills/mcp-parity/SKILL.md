@@ -113,7 +113,8 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Export board as image/PDF (canvas menu Export board ▸, item menu Export selection ▸) | `board_export` (live only: the app draws it) | [x] |
 | Present the board, the selection or the zones; next/previous slide (Ctrl+Alt+P, arrows, Esc) | `present` (live) | [x] |
 | Lock editing for me (canvas menu "Lock editing") | `view_set` `editing_locked` (live) | [x] |
-| Preferences: undo/redo buttons, 12/24 h clock, shortcuts on/off, new board grid and zoom | `prefs_set` (live) | [x] |
+| Preferences: undo/redo buttons, 12/24 h clock, shortcuts on/off, new board grid and zoom; Settings › General (open on start, restore zoom and position, projects folder, check for updates) and Appearance (System theme, interface scale, reduce motion) | `prefs_set` (live) | [x] |
+| Settings: Show in folder, Check now, About's links and Report a problem | — | UI-only: this computer's file manager, browser and network; no shared data changes |
 | Shortcuts window (`?`) | — | UI-only: a reference; switching a shortcut off is `prefs_set` | 
 | Export / import a project as one file (canvas menu) | `project_export`, `project_import` | [x] |
 
