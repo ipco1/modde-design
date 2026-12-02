@@ -2,6 +2,12 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-11-30 · Check of frames 12-14; TODO for the app work
+- Checked by script: no overlay outside its stage in `12 · Settings`, `13 · Account`, `14 · Collaboration`; no
+  label cut. The remaining `fill_container` warning on `Settings/Row` › Description is a false alarm (its parent
+  is vertical). Widened the spotlight notice so its text fits on one line.
+- `docs/TODO.md`: added the app work for the icon pass, Settings, Account and Collaboration.
+
 ## 2026-11-30 · Collaboration (part 3 of settings, account, collaboration)
 - Pencil, new frame `14 · Collaboration` (`CrUcg`) after `13 · Account`: 7 components with their states (person
   row, invite chip, link access, presence avatar, notification, activity, comment item); Share signed in, typing

@@ -293206,10 +293206,10 @@
                             {
                               "type": "frame",
                               "id": "Y8VJct",
-                              "x": 420,
+                              "x": 390,
                               "y": 64,
                               "name": "Spotlight notice",
-                              "width": 360,
+                              "width": 420,
                               "fill": "$overlay/bg",
                               "cornerRadius": 12,
                               "effect": {
