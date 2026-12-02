@@ -2,6 +2,23 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-02 · Motion MO1.5: a deleted composition goes to the project trash (Linux)
+- Core: `composition_delete` hands what it removed to `trash::trash_compositions`, which adds a
+  `Trashed::Composition` entry (board, frame name, place in the board's list, the whole `Composition`). Restore puts
+  it back with the same id at its place; it is refused with a reason while its frame (or board) is gone, its id is
+  in use again, or its frame has another composition of that name. Deleting a Design frame now keeps the frame's
+  compositions in its `TrashedItems` (`compositions`, additive) and restoring the frame brings them back (before,
+  they were dropped). `TrashKind::Composition` ("Composition “Hover” of “Button”"), `RestoreTarget::NeedsFrame`.
+  `motion::apply::apply` returns the deleted compositions next to the outcome.
+- App: trash window rows for compositions (film-strip icon, Restore off with "restore the frame first"); Settings
+  storage counts them. MCP: `composition_delete` doc, `motion_guide`, README.
+- Not done (`ponytail`): a frame restored into the project root's tray (its board gone) comes back without its
+  compositions; layers of other compositions for a deleted node are still dropped (undo only).
+- Tests: core `motion/trash_tests.rs` (6), MCP `motion_tools.rs` delete → trash_list → trash_restore → queue item
+  renders, app `motion/tests.rs` browser delete → trash row → restore.
+- Verified: `build --workspace`, `clippy --workspace --all-targets` 0 warnings, `test --workspace` 0 failed.
+  Not verified: by a person in the window.
+
 ## 2026-12-02 · Motion MO1.4 composition settings finished (Linux)
 - Core (`motion/composition.rs`, `apply/layers.rs`, `read.rs`): `speed` (the viewer's preview speed, 0.1–4×
   either way, negative plays backwards; renders and exports stay real time) and `poster_ms` (the still a Draft

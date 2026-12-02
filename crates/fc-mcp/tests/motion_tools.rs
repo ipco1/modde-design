@@ -461,6 +461,31 @@ fn a_frame_gets_named_compositions_that_render_and_list_on_their_own() {
 }
 
 #[test]
+fn a_deleted_composition_goes_to_the_trash_and_trash_restore_brings_it_and_its_queue_item_back() {
+    let mut session = Session::new();
+    let board = button(&mut session);
+    let ops = json!({ "board": board, "ops": [
+        { "op": "composition_create", "frame": "Button", "name": "Intro", "duration_ms": 200, "fps": 10 },
+        { "op": "composition_create", "frame": "Button", "name": "Hover", "duration_ms": 200, "fps": 10 },
+        { "op": "keys_set", "nodes": ["Button/Label"], "property": "scale", "keys": [
+            { "time_ms": 0, "value": 1 }, { "time_ms": 200, "value": 1.1 }] }] });
+    session.ok("motion_apply", ops);
+    let before = session.ok("composition_list", json!({ "board": board }));
+    session.ok("render_queue_add", json!({ "board": board, "composition": "Hover", "format": "gif", "scale": 0.25 }));
+    session.ok("composition_delete", json!({ "board": board, "composition": "Hover" }));
+    let rendered = session.ok("render_queue_render", json!({ "board": board }));
+    assert!(rendered["items"][0]["error"].as_str().unwrap().contains("missing"), "{rendered}");
+
+    let rows = session.ok("trash_list", json!({}))["result"].clone();
+    assert_eq!(rows[0]["kind"], "composition", "{rows}");
+    assert_eq!(rows[0]["label"], "Composition “Hover” of “Button”");
+    session.ok("trash_restore", json!({ "entries": [rows[0]["entry"]] }));
+    assert_eq!(session.ok("composition_list", json!({ "board": board })), before, "back with its id, keys and place");
+    let rendered = session.ok("render_queue_render", json!({ "board": board }));
+    assert_eq!(rendered["items"][0]["file"]["format"], "gif", "the queue item works again: {rendered}");
+}
+
+#[test]
 fn layers_precompose_moves_the_label_and_icon_into_a_scene_every_composition_plays() {
     let mut session = Session::new();
     let board = button(&mut session);

@@ -4,6 +4,10 @@
 //!   `Workspace::trash` with what it removed and where it was: the board, each item's place in the draw order
 //!   (which is also its place in its wall), the links that touched it, and for a board card the whole subtree of
 //!   boards inside. Deletes made over MCP go to the trash too (DR16.6).
+//! - Deleting a Motion composition (`composition_delete`, MO1.5) adds a [`Trashed::Composition`] entry with its
+//!   layers, keys, markers and settings; deleting a Design frame takes the frame's compositions along in its
+//!   [`TrashedItems`]. A composition comes back with the same id at its place in the board's list, and only on its
+//!   frame: if the frame is gone, restore is refused until the frame is back.
 //! - [`TrashCommand::Restore`] puts an entry back with the same ids, at the same place. If the board it was on is
 //!   gone, it lands on the project's root board instead (DR11.4.4). A project comes back at its place in the
 //!   sidebar.
@@ -24,6 +28,7 @@ use crate::items::clip::OutsideWall;
 use crate::link::Link;
 use crate::model::{Document, Id, Item, ItemKind};
 use crate::motion::Track;
+use crate::motion::composition::Composition;
 use crate::wall;
 use crate::workspace::{Board, BoardId, Workspace};
 use schemars::JsonSchema;
@@ -62,10 +67,32 @@ pub enum Trashed {
     Items(TrashedItems),
     /// A top-level project with every board inside it.
     Project(TrashedProject),
+    /// A Motion composition deleted on its own (MO1.5); its Design frame stayed.
+    Composition(TrashedComposition),
+}
+
+/// A composition with its place in its board's list of compositions (`Timeline::compositions`) before the delete.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PlacedComposition {
+    pub index: usize,
+    pub composition: Composition,
+}
+
+/// A composition deleted from `board`, with every layer, key, marker and setting it had.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TrashedComposition {
+    pub board: BoardId,
+    /// The board's name when it was deleted, for rows whose board is gone.
+    pub board_name: String,
+    /// The frame's name when it was deleted ("Button" in "Composition “Hover” of “Button”").
+    pub frame_name: String,
+    /// Place in the board's list of compositions before the delete.
+    pub index: usize,
+    pub composition: Composition,
 }
 
 /// Items removed from `board`, with the cards of deleted walls and the drawings stuck to deleted items.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct TrashedItems {
     pub board: BoardId,
     /// The board's name when they were deleted, for rows whose board is gone.
@@ -77,6 +104,9 @@ pub struct TrashedItems {
     pub links: Vec<Link>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tracks: Vec<Track>,
+    /// The Motion compositions of deleted Design frames.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub compositions: Vec<PlacedComposition>,
     /// The boards of deleted board cards and every board inside them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub boards: Vec<Board>,
@@ -269,6 +299,22 @@ fn delete_items_and(
     Ok(Outcome::default())
 }
 
+/// Moves compositions that `composition_delete` took off `board` to the trash, one entry each.
+pub(crate) fn trash_compositions(ws: &mut Workspace, board: BoardId, deleted: Vec<PlacedComposition>, stamp: &Stamp) {
+    let Some(found) = ws.board(board) else { return };
+    let board_name = found.name.clone();
+    let frame_names: Vec<String> = deleted
+        .iter()
+        .map(|placed| found.doc.item(placed.composition.frame).map(|frame| frame.name.clone()).unwrap_or_default())
+        .collect();
+    let project = ws.project_of(board);
+    for (placed, frame_name) in deleted.into_iter().zip(frame_names) {
+        let PlacedComposition { index, composition } = placed;
+        let trashed = TrashedComposition { board, board_name: board_name.clone(), frame_name, index, composition };
+        push(ws, project, Trashed::Composition(trashed), stamp);
+    }
+}
+
 /// Moves a board to the trash: a project with its whole tree, any other board through its card on the parent.
 pub(crate) fn delete_board(ws: &mut Workspace, board: BoardId, stamp: &Stamp) -> Result<Outcome, CommandError> {
     let Some(found) = ws.board(board) else {
@@ -290,7 +336,7 @@ pub(crate) fn delete_board(ws: &mut Workspace, board: BoardId, stamp: &Stamp) ->
     let boards = take_subtree(ws, board);
     let board_name = ws.board(parent).map(|found| found.name.clone()).unwrap_or_default();
     let trashed =
-        TrashedItems { board: parent, board_name, items: Vec::new(), links: Vec::new(), tracks: Vec::new(), boards };
+        TrashedItems { board: parent, board_name, boards, ..TrashedItems::default() };
     let project = ws.project_of(parent);
     push(ws, project, Trashed::Items(trashed), stamp);
     Ok(Outcome::default())
@@ -310,13 +356,18 @@ fn take_items(doc: &mut Document, is_deleted: &HashSet<Id>) -> TrashedItems {
         |link: &Link| [link.from, link.to].iter().any(|end| end.item_id().is_some_and(|id| is_deleted.contains(&id)));
     let links = doc.links.iter().filter(|link| touches_deleted(link)).cloned().collect();
     let tracks = doc.timeline.tracks.iter().filter(|track| is_deleted.contains(&track.item)).cloned().collect();
+    let compositions = doc.timeline.compositions.iter().enumerate();
+    let compositions = compositions
+        .filter(|(_, composition)| is_deleted.contains(&composition.frame))
+        .map(|(index, composition)| PlacedComposition { index, composition: composition.clone() })
+        .collect();
     let ids: Vec<Id> = items.iter().map(|trashed| trashed.item.id).collect();
     doc.remove(&ids);
     for item in doc.items.iter_mut().filter(|item| item.parent.is_some_and(|wall| is_deleted.contains(&wall))) {
         item.parent = None;
     }
     wall::layout(doc);
-    TrashedItems { board: 0, board_name: String::new(), items, links, tracks, boards: Vec::new() }
+    TrashedItems { items, links, tracks, compositions, ..TrashedItems::default() }
 }
 
 /// Removes `board` and every board inside it from the workspace and returns them, `board` first.
@@ -337,7 +388,7 @@ fn take_subtree(ws: &mut Workspace, board: BoardId) -> Vec<Board> {
 fn push(ws: &mut Workspace, project: BoardId, content: Trashed, stamp: &Stamp) {
     let project_name = match &content {
         Trashed::Project(trashed) => trashed.boards.first().map(|root| root.name.clone()),
-        Trashed::Items(_) => ws.board(project).map(|root| root.name.clone()),
+        Trashed::Items(_) | Trashed::Composition(_) => ws.board(project).map(|root| root.name.clone()),
     };
     let id = TrashId(ws.alloc_id());
     let entry =
@@ -360,6 +411,7 @@ pub fn item_count(entry: &TrashEntry) -> usize {
     match &entry.content {
         Trashed::Items(trashed) => trashed.items.len() + on_boards(&trashed.boards),
         Trashed::Project(trashed) => on_boards(&trashed.boards),
+        Trashed::Composition(_) => 1,
     }
 }
 
@@ -369,7 +421,7 @@ pub fn item_count(entry: &TrashEntry) -> usize {
 pub fn retention_days(ws: &Workspace, entry: &TrashEntry) -> u32 {
     let own = match &entry.content {
         Trashed::Project(trashed) => trashed.boards.first().and_then(|root| root.project.as_ref()),
-        Trashed::Items(_) => None,
+        Trashed::Items(_) | Trashed::Composition(_) => None,
     };
     let live = ws.board(entry.project).and_then(|root| root.project.as_ref());
     live.or(own).and_then(|info| info.trash_retention_days).unwrap_or(DEFAULT_RETENTION_DAYS)
@@ -403,6 +455,7 @@ fn restore_entries(ws: &mut Workspace, entries: &[TrashId], stamp: &Stamp) -> Re
         let restored = match entry.content {
             Trashed::Project(project) => restore_project(ws, project),
             Trashed::Items(items) => restore_items(ws, entry.project, items),
+            Trashed::Composition(trashed) => restore_composition(ws, trashed),
         };
         if let Some(board) = restored.board {
             item_boards.insert(board);
@@ -431,6 +484,8 @@ struct Restored {
 fn check_restorable(ws: &Workspace, entries: &[TrashId]) -> Result<(), CommandError> {
     let mut is_listed = HashSet::new();
     let mut restored_boards: HashSet<BoardId> = HashSet::new();
+    // Frames that entries earlier in the list put back on their board (a composition can follow its frame).
+    let mut restored_frames: HashSet<(BoardId, Id)> = HashSet::new();
     for id in entries {
         if !is_listed.insert(*id) {
             return Err(CommandError(format!("trash entry {id} is listed twice")));
@@ -439,6 +494,10 @@ fn check_restorable(ws: &Workspace, entries: &[TrashId]) -> Result<(), CommandEr
         let boards = match &entry.content {
             Trashed::Project(project) => &project.boards,
             Trashed::Items(items) => &items.boards,
+            Trashed::Composition(trashed) => {
+                check_composition_restorable(ws, trashed, &restored_frames)?;
+                continue;
+            }
         };
         if let Some(taken) =
             boards.iter().find(|board| ws.boards.contains_key(&board.id) || restored_boards.contains(&board.id))
@@ -454,6 +513,48 @@ fn check_restorable(ws: &Workspace, entries: &[TrashId]) -> Result<(), CommandEr
             return Err(CommandError(format!("project “{name}” is gone; restore it from the trash first")));
         }
         restored_boards.extend(boards.iter().map(|board| board.id));
+        if let Trashed::Items(items) = &entry.content
+            && ws.boards.contains_key(&items.board)
+        {
+            restored_frames.extend(items.items.iter().map(|restored| (items.board, restored.item.id)));
+        }
+    }
+    Ok(())
+}
+
+/// A composition comes back only onto its frame, with its own id and a name its frame doesn't use.
+fn check_composition_restorable(
+    ws: &Workspace,
+    trashed: &TrashedComposition,
+    restored_frames: &HashSet<(BoardId, Id)>,
+) -> Result<(), CommandError> {
+    let composition = &trashed.composition;
+    let (name, frame_name) = (&composition.name, &trashed.frame_name);
+    let Some(board) = ws.board(trashed.board) else {
+        return Err(CommandError(format!(
+            "the board “{}” of composition “{name}” is gone; restore the board first",
+            trashed.board_name
+        )));
+    };
+    let doc = &board.doc;
+    let is_frame_back = restored_frames.contains(&(trashed.board, composition.frame));
+    if doc.item(composition.frame).is_none() && !is_frame_back {
+        return Err(CommandError(format!(
+            "the frame “{frame_name}” of composition “{name}” is gone; restore the frame first"
+        )));
+    }
+    let id = composition.id();
+    let is_id_taken = doc.timeline.compositions.iter().any(|other| other.id() == id)
+        || (composition.id.is_some() && doc.item(id).is_some());
+    if is_id_taken {
+        return Err(CommandError(format!("composition id {id} is used again on this board; it can't come back")));
+    }
+    let is_name_taken =
+        doc.timeline.compositions.iter().any(|other| other.frame == composition.frame && other.name == *name);
+    if is_name_taken {
+        return Err(CommandError(format!(
+            "frame “{frame_name}” already has a composition named “{name}”; rename that one first"
+        )));
     }
     Ok(())
 }
@@ -466,6 +567,28 @@ fn restore_project(ws: &mut Workspace, project: TrashedProject) -> Restored {
     }
     insert_boards(ws, project.boards);
     Restored { board: None, items: Vec::new(), boards }
+}
+
+/// Puts a composition back in its board's list, at its old place (or the end), with the same id.
+fn restore_composition(ws: &mut Workspace, trashed: TrashedComposition) -> Restored {
+    let doc = &mut ws.boards.get_mut(&trashed.board).expect("checked by check_restorable").doc;
+    insert_compositions(doc, vec![PlacedComposition { index: trashed.index, composition: trashed.composition }]);
+    Restored { board: Some(trashed.board), items: Vec::new(), boards: Vec::new() }
+}
+
+/// Inserts compositions at their old places, lowest first, skipping any whose id came back some other way. Moves
+/// the board's id counter past them.
+fn insert_compositions(doc: &mut Document, mut placed: Vec<PlacedComposition>) {
+    placed.sort_by_key(|restored| restored.index);
+    for PlacedComposition { index, composition } in placed {
+        let id = composition.id();
+        if doc.timeline.compositions.iter().any(|other| other.id() == id) {
+            continue;
+        }
+        let index = index.min(doc.timeline.compositions.len());
+        doc.timeline.compositions.insert(index, composition);
+        doc.next_id = doc.next_id.max(id + 1);
+    }
 }
 
 fn restore_items(ws: &mut Workspace, project: BoardId, trashed: TrashedItems) -> Restored {
@@ -516,6 +639,7 @@ fn insert_at_old_places(doc: &mut Document, trashed: &TrashedItems) -> Vec<Id> {
         doc.links.push(link);
     }
     doc.timeline.tracks.extend(trashed.tracks.iter().cloned());
+    insert_compositions(doc, trashed.compositions.clone());
     let max_id = ids.iter().chain(doc.links.iter().map(|link| &link.id)).copied().max().unwrap_or(0);
     doc.next_id = doc.next_id.max(max_id + 1);
     wall::layout(doc);
@@ -524,6 +648,8 @@ fn insert_at_old_places(doc: &mut Document, trashed: &TrashedItems) -> Vec<Id> {
 
 /// Puts the items in the project's root board's Unsorted tray (their board is gone, DR11.4.4), with new ids. Board
 /// cards, which never go to a tray, land at a free spot of the root board.
+// ponytail: deleted frames' compositions don't follow them into the tray (their ids change there); remap them
+// through `Clip::paste`'s new ids if restoring frames off a deleted board ever matters.
 fn restore_elsewhere(ws: &mut Workspace, trashed: TrashedItems, root: BoardId) -> Restored {
     let doc = &mut ws.boards.get_mut(&root).expect("checked by the caller").doc;
     let clip = clip_of(&trashed);
@@ -606,6 +732,8 @@ pub enum TrashKind {
     /// A board deleted with everything inside it (through its card or the project tree).
     Board,
     Project,
+    /// A Motion composition (MO1.5).
+    Composition,
 }
 
 /// Where a restore puts an entry.
@@ -618,6 +746,8 @@ pub enum RestoreTarget {
     ProjectRoot,
     /// Its project is gone too: restore the project first.
     NeedsProject,
+    /// A composition whose Design frame is gone: restore the frame (or its board) first.
+    NeedsFrame,
 }
 
 /// One row of the trash window.
@@ -656,12 +786,20 @@ fn row(ws: &Workspace, entry: &TrashEntry) -> TrashRow {
             let (kind, label) = items_label(items);
             (kind, label, Some(items.board), items.board_name.clone())
         }
+        Trashed::Composition(trashed) => {
+            let label = format!("Composition “{}” of “{}”", trashed.composition.name, trashed.frame_name);
+            (TrashKind::Composition, label, Some(trashed.board), trashed.board_name.clone())
+        }
     };
-    let restores_to = match board {
-        None => RestoreTarget::OriginalPlace,
-        Some(board) if ws.board(board).is_some() => RestoreTarget::OriginalPlace,
-        Some(_) if ws.board(entry.project).is_some() => RestoreTarget::ProjectRoot,
-        Some(_) => RestoreTarget::NeedsProject,
+    let is_frame_gone = |trashed: &TrashedComposition| {
+        ws.board(trashed.board).is_none_or(|board| board.doc.item(trashed.composition.frame).is_none())
+    };
+    let restores_to = match (&entry.content, board) {
+        (Trashed::Composition(trashed), _) if is_frame_gone(trashed) => RestoreTarget::NeedsFrame,
+        (_, None) => RestoreTarget::OriginalPlace,
+        (_, Some(board)) if ws.board(board).is_some() => RestoreTarget::OriginalPlace,
+        (_, Some(_)) if ws.board(entry.project).is_some() => RestoreTarget::ProjectRoot,
+        (_, Some(_)) => RestoreTarget::NeedsProject,
     };
     TrashRow {
         entry: entry.id,

@@ -239,7 +239,7 @@ fn row_ui(ui: &mut egui::Ui, row: &TrashRow, now_ms: u64, actions: &mut Vec<Acti
     if delete.clicked() {
         actions.push(Action::DeleteForever(row.entry));
     }
-    let can_restore = row.restores_to != RestoreTarget::NeedsProject;
+    let can_restore = !matches!(row.restores_to, RestoreTarget::NeedsProject | RestoreTarget::NeedsFrame);
     let restore_tip = restore_hint(row);
     let restore = buttons.add_enabled_ui(can_restore, |ui| {
         widgets::icon_button(ui, Icon::ArrowCounterClockwise, IconButtonSize::Small, false, &restore_tip)
@@ -317,6 +317,7 @@ fn kind_icon(kind: TrashKind) -> Icon {
         TrashKind::Items => Icon::Note,
         TrashKind::Board => Icon::SquaresFour,
         TrashKind::Project => Icon::FolderSimple,
+        TrashKind::Composition => Icon::FilmStrip,
     }
 }
 
@@ -328,7 +329,9 @@ fn detail(row: &TrashRow, now_ms: u64) -> String {
     let goes = if days_left <= 1 { "goes within a day".to_owned() } else { format!("goes in {days_left} days") };
     match row.kind {
         TrashKind::Project => format!("{who} · {when} · {goes}"),
-        TrashKind::Items | TrashKind::Board => format!("From “{}” · {who} · {when} · {goes}", row.board_name),
+        TrashKind::Items | TrashKind::Board | TrashKind::Composition => {
+            format!("From “{}” · {who} · {when} · {goes}", row.board_name)
+        }
     }
 }
 
@@ -339,6 +342,7 @@ fn restore_hint(row: &TrashRow) -> String {
             format!("“{}” is gone: it goes to the root of “{}”", row.board_name, row.project_name)
         }
         RestoreTarget::NeedsProject => format!("Restore the project “{}” first", row.project_name),
+        RestoreTarget::NeedsFrame => "Its frame is gone: restore the frame first".to_owned(),
     }
 }
 

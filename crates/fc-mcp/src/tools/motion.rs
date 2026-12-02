@@ -537,6 +537,9 @@ after it in the call work on it.
 - `composition_nest` of `"Button/Outro"` nests that one; an instance plays its main's default unless
   `layer_timing_update` `main_composition: "Hover"` picks another for it.
 - `composition_list` gives each one's `id`, `frame`, `name` and `is_default`.
+- `composition_delete` moves a composition (layers, keys, markers, settings) to the project trash; the frame
+  stays. `trash_list` shows it as `Composition “Hover” of “Button”` and `trash_restore` puts it back with the
+  same id while its frame exists. Deleting the frame trashes its compositions with it.
 
 ## Precompose (turn layers into a scene of their own)
 `layers_precompose` (After Effects' Ctrl+Shift+C): `{"op": "layers_precompose", "composition": "Button",

@@ -181,7 +181,7 @@ It takes the same `mcpServers` block. Live mode needs Unix sockets, so on Window
 | `history_undo`, `history_redo` | The agent's own Ctrl+Z, Ctrl+Shift+Z: its last turn (never the user's edits) |
 | `history_list`, `history_transaction_undo` | History window, Changes tab: the recent transactions, and Undo on one of them (an agent turn after later user edits; what changed since is kept and listed) |
 | `history_checkpoint` | Ends the agent's turn (see below) |
-| `trash_list`, `trash_restore`, `trash_delete`, `trash_empty` | Trash window: what was deleted and where it was, Restore, Delete forever, Empty trash (deletes always go to the trash; retention is `project_update`'s `trash_retention_days`) |
+| `trash_list`, `trash_restore`, `trash_delete`, `trash_empty` | Trash window: what was deleted and where it was, Restore, Delete forever, Empty trash (deletes always go to the trash, Motion compositions too; retention is `project_update`'s `trash_retention_days`) |
 | `version_list`, `version_save`, `version_compare`, `version_restore`, `version_delete` | History window, Versions tab: named and automatic versions of the project folder (`.history/`), what changed since, restore a project or one item |
 | `media_import` | Drop, paste or pick images, GIFs and videos (paths, base64 or web URLs; at a point or into a wall) |
 | `file_import` | Drop, paste or pick any files: file cards (type icon, name, size), audio cards for sounds, media cards for images and videos; with `item`, "Choose file…" into a file card or "Choose sound…" / "Choose cover…" on an audio card |
@@ -242,7 +242,7 @@ are composition milliseconds. The workflow (`motion_guide` has the full text):
 | Tool | What the user does in the app |
 |:--|:--|
 | `motion_apply` | Many Motion edits as one undo step (any of the operations below) |
-| `composition_create`, `composition_update`, `composition_delete` | "Animate" a frame or the browser's "New composition" on it (several per frame, MO1.3), the output section and Ctrl+K (`fit_to_content` too), Rename and "Set as default" (`is_default`), delete a composition |
+| `composition_create`, `composition_update`, `composition_delete` | "Animate" a frame or the browser's "New composition" on it (several per frame, MO1.3), the output section and Ctrl+K (`fit_to_content` too), Rename and "Set as default" (`is_default`), delete a composition (to the project trash; `trash_restore` brings it back) |
 | `composition_duplicate` | The browser's "Duplicate" on a composition (MO1.3.1): keys and settings under a new name |
 | `layers_precompose` | Select layers, Ctrl+Shift+C or the layer menu's "Precompose…" (MO8.12.2): the nodes become a frame of their own with a namesake composition per composition, and an instance takes their place |
 | `composition_nest` | Drag a composition from the browser onto the timeline, or its menu's "Nest in the open composition" (MO3.6, MO8.12.1) |
