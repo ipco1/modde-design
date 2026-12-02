@@ -106,6 +106,7 @@ fn capture_the_media_page_in_both_themes() {
         crate::theme::set_mode(&harness.ctx, mode);
         tools_answered(&mut harness);
         harness.frame(vec![]);
+        harness.settle();
         harness.capture(&folder.join(format!("07-media-app-{name}.png")));
     }
     crate::theme::set_mode(&eframe::egui::Context::default(), crate::theme::ThemeMode::Light);

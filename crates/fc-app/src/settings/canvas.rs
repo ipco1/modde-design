@@ -20,6 +20,8 @@ use fc_core::remote::PrefsSet;
 /// Width of a select (pen: 160 px) and of a nudge field (pen: 64 px).
 const SELECT_WIDTH: f32 = 160.0;
 const NUDGE_FIELD_WIDTH: f32 = 64.0;
+/// The switch's track (`switch/*`: 28 × 16).
+const SWITCH_TRACK: egui::Vec2 = egui::vec2(28.0, 16.0);
 /// Units a nudge field moves per point of a drag.
 const NUDGE_DRAG_SPEED: f64 = 0.1;
 
@@ -74,7 +76,8 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     rows::section_title(ui, "Editing");
     let snaps_to_grid = snaps_to_grid(app, &prefs);
     let mut snap_change = None;
-    switch_row(ui, "Snap to grid", "Items line up on the dot grid when you move them.", snaps_to_grid, &mut snap_change);
+    let grid_description = "Items line up on the dot grid when you move them.";
+    switch_row(ui, "Snap to grid", grid_description, snaps_to_grid, &mut snap_change);
     let items_description = "Shows guides and lines up edges and centres.";
     switch_row(ui, "Snap to other items", items_description, prefs.snaps_to_items, &mut set.snaps_to_items);
     let double_click = prefs.double_click_adds_note;
@@ -94,10 +97,19 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
 fn switch_row(ui: &mut Ui, label: &str, description: &str, is_on: bool, change: &mut Option<bool>) {
     let mut value = is_on;
     rows::row(ui, label, description, |ui| {
-        if widgets::switch(ui, &mut value, "").changed() {
+        if row_switch(ui, &mut value).changed() {
             *change = Some(value);
         }
     });
+}
+
+/// The kit's switch, taking only its 28 × 16 track in the row's layout, so a row without a description is as tall
+/// as the pen's (12 + 16 + 12): the kit's switch reserves a 24 px field height. Its click area stays 24 tall.
+fn row_switch(ui: &mut Ui, is_on: &mut bool) -> egui::Response {
+    let (track, _) = ui.allocate_exact_size(SWITCH_TRACK, egui::Sense::hover());
+    let area = egui::Rect::from_center_size(track.center(), egui::vec2(SWITCH_TRACK.x, crate::theme::FIELD_HEIGHT));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area));
+    widgets::switch(&mut child, is_on, "")
 }
 
 fn start_zoom_row(ui: &mut Ui, saved: Option<f32>, set: &mut PrefsSet) {
