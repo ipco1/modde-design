@@ -321,7 +321,9 @@ pub(crate) fn sync(doc: &mut Document, palette: &Palette, before: Option<compone
         clear_stray_parts(doc);
         return;
     }
-    let mut run = Run { doc, palette, keys: BTreeMap::new(), created: Vec::new(), scope: Vec::new() };
+    let mut run = Run {
+        doc, palette, keys: BTreeMap::new(), created: Vec::new(), scope: Vec::new(), fitted_frames: Default::default(),
+    };
     if let Some(before) = before {
         let edits = before.edits(run.doc);
         let tree = Tree::of(run.doc);

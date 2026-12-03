@@ -812,8 +812,11 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
                 _ => crate::components::Before::note(doc),
             };
             let mut deleted_compositions = Vec::new();
+            let mut fitted_frames = crate::design_tree::apply::FittedFrames::new();
             let outcome = match cmd {
-                C::Design(design) => crate::design_tree::apply::apply(doc, design, &palette)?,
+                C::Design(design) => {
+                    crate::design_tree::apply::apply_with_fits(doc, design, &palette, &mut fitted_frames)?
+                }
                 C::Motion(motion) => {
                     let (outcome, deleted) = crate::motion::apply::apply(doc, motion, &palette)?;
                     deleted_compositions = deleted;
@@ -832,12 +835,12 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
                 walled.follow(doc);
             }
             if let Some(framed) = framed {
-                framed.follow(doc);
+                framed.follow(doc, &fitted_frames);
             }
             // Instances follow their mains, keeping what the command changed in them (`components.rs`).
             crate::design_tree::apply::sync_components(doc, &palette, component_edits);
             // Auto layout and constraints after the frames' content followed them (`auto_layout.rs`).
-            laid_out.reflow(doc, frame_adoption(cmd));
+            laid_out.reflow_with_fits(doc, frame_adoption(cmd), fitted_frames);
             crate::design_tree::apply::place_component_parts(doc);
             // A frame's mode reaches the items that joined it.
             crate::variables::resolve(doc, &palette);

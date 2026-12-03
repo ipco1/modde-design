@@ -472,11 +472,35 @@ fn number(
     speed: f64,
     range: Option<std::ops::RangeInclusive<f32>>,
 ) -> egui::Response {
-    let mut field = egui::DragValue::new(value).speed(speed).fixed_decimals(0);
+    let original = f64::from(*value);
+    let parse_result = std::cell::Cell::new(None);
+    let mut field = egui::DragValue::new(value)
+        .speed(speed)
+        .fixed_decimals(0)
+        .update_while_editing(false)
+        .custom_parser(|input| {
+            let result = widgets::number_entry::evaluate(input, original, false);
+            parse_result.set(Some(result));
+            result.ok()
+        });
     if let Some(range) = range {
         field = field.range(range);
     }
-    labelled(ui, label, field)
+    let response = labelled(ui, label, field);
+    let error = response.id.with("number_error");
+    ui.data_mut(|data| {
+        if let Some(Err(message)) = parse_result.get() {
+            data.insert_temp(error, message);
+        } else if response.gained_focus() || response.changed() || parse_result.get().is_some() {
+            data.remove::<&'static str>(error);
+        }
+    });
+    if let Some(message) = ui.data(|data| data.get_temp::<&'static str>(error)) {
+        let stroke = egui::Stroke::new(1.0, theme::danger());
+        ui.painter().rect_stroke(response.rect, theme::RADIUS_SM, stroke, egui::StrokeKind::Inside);
+        return response.on_hover_text(message);
+    }
+    response.on_hover_text("Enter a value or an expression, for example 10*2 or 50%.")
 }
 
 fn labelled(ui: &mut egui::Ui, label: &str, field: egui::DragValue<'_>) -> egui::Response {

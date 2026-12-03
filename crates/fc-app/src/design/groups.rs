@@ -13,14 +13,25 @@ use crate::app::FrankApp;
 use crate::canvas;
 use crate::shortcuts::{Binding, Group, Keys, Scope, command, command_shift};
 use eframe::egui::{Key, KeyboardShortcut, Modifiers};
+use fc_core::design_tree::{DesignApply, DesignCommand, DesignOp, NodeRef};
+use fc_core::design_tree::apply::{FitFrameOp, FrameSelectionOp};
 use fc_core::kinds::GroupCommand;
 use fc_core::kinds::group::{self, GroupCreate, GroupUngroup};
 use fc_core::vector::{BooleanOp, VectorBoolean, VectorCommand, VectorFlatten, VectorOutline};
 use fc_core::{BoardId, Command, Document, Id, ItemKind};
 use std::collections::{HashMap, HashSet};
+use std::ops::ControlFlow;
 
 /// Design's selection keys. Each does nothing outside a design space.
 pub const BINDINGS: &[Binding] = &[
+    Binding {
+        id: "design.frame_selection",
+        name: "Frame selection",
+        group: Group::Design,
+        keys: Keys::Consume(&[KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::ALT), Key::G)]),
+        scope: Scope::Canvas,
+        run: frame_selection,
+    },
     Binding {
         id: "design.group",
         name: "Group",
@@ -62,6 +73,54 @@ pub const BINDINGS: &[Binding] = &[
         run: outline_selection,
     },
 ];
+
+/// Wraps the selected siblings and selects their new frame.
+pub fn frame_selection(app: &mut FrankApp) {
+    if !is_design_board(app) || app.sel.items.is_empty() {
+        return;
+    }
+    let nodes = app.sel.items.iter().copied().map(NodeRef::Id).collect();
+    let op = DesignOp::FrameSelection(FrameSelectionOp { nodes, key: None });
+    let cmd = Command::Design(DesignCommand::Apply(DesignApply { board: app.current, ops: vec![op] }));
+    if let Ok(outcome) = app.dispatch(cmd)
+        && let Some(&id) = outcome.items.first()
+    {
+        app.sel.set(id);
+    }
+}
+
+/// Adds the framing actions to the Design layer context menu, without changing the Draft menu.
+pub(crate) fn frame_menu_section(app: &mut FrankApp, ui: &mut eframe::egui::Ui) -> ControlFlow<()> {
+    if !is_design_board(app) {
+        return ControlFlow::Continue(());
+    }
+    if crate::canvas::menu::entry(ui, "Frame selection", "Ctrl+Alt+G") {
+        frame_selection(app);
+        ui.close();
+        return ControlFlow::Break(());
+    }
+    fit_frame_menu(app, ui);
+    ControlFlow::Continue(())
+}
+
+fn fit_frame_menu(app: &mut FrankApp, ui: &mut eframe::egui::Ui) {
+    let [id] = app.sel.items.as_slice() else { return };
+    let Some(item) = app.doc.item(*id) else { return };
+    if item.is_locked
+        || !matches!(&item.kind, ItemKind::Frame(frame) if frame.layout.is_none())
+        || item.transform.rotation != 0.0
+        || item.transform.scale != 1.0
+        || !app.doc.items.iter().any(|child| child.frame == Some(*id))
+    {
+        return;
+    }
+    if crate::canvas::menu::entry(ui, "Resize to fit", "") {
+        let op = DesignOp::FitFrame(FitFrameOp { node: NodeRef::Id(*id) });
+        let cmd = Command::Design(DesignCommand::Apply(DesignApply { board: app.current, ops: vec![op] }));
+        canvas::emit(app, cmd);
+        ui.close();
+    }
+}
 
 /// Groups the selection (or makes a mask group of it) and selects the group.
 pub fn group_selection(app: &mut FrankApp, is_mask: bool) {

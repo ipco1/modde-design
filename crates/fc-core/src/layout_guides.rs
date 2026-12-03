@@ -1,7 +1,7 @@
 //! Layout guides on frames (Figma's layout grids, inventory B12): columns, rows or a square grid drawn over a
 //! frame to line things up by. They are part of the design (saved with the frame, shown in the app, listed by
-//! `design_read`), but not drawn in exports or renders, and nothing snaps to them on its own: a grid auto layout
-//! with the same columns and gutter puts cards on them.
+//! `design_read`), but not drawn in exports or renders. Design's move and resize gestures can snap to visible
+//! tracks; a grid auto layout with the same columns and gutter keeps cards on them after reflow.
 //!
 //! [`tracks`] gives where each column or row falls inside a frame of a given size, for the app's overlay and for
 //! checks. Set them with `design_apply` (`guides` on a frame); the app's Layout guide section emits the same.

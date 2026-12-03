@@ -173,4 +173,22 @@ mod tests {
         assert!(pos.x.abs() < 0.01 && (pos.y - 100.0).abs() < 0.01, "{pos:?}");
         assert!((item.transform.rotation - quarter).abs() < 0.001);
     }
+
+    #[test]
+    fn frame_geometry_preserves_children_even_when_the_fit_changes_only_the_center() {
+        let mut workspace = Workspace::default();
+        let board = workspace.add_project("Design");
+        let names = run(&mut workspace, board, json!([
+            { "op": "insert", "node": { "type": "rect", "key": "a", "x": -10, "y": 0, "width": 20, "height": 20 } },
+            { "op": "frame_selection", "nodes": ["@a"], "key": "wrapper" },
+        ])).names;
+        let (child, wrapper) = (names["a"], names["wrapper"]);
+        run(&mut workspace, board, json!([{ "op": "update", "node": child, "x": 75 }]));
+        let before = workspace.board(board).unwrap().doc.item(child).unwrap().transform;
+        run(&mut workspace, board, json!([{ "op": "fit_frame", "node": wrapper }]));
+        let doc = &workspace.board(board).unwrap().doc;
+        assert_eq!(doc.item(child).unwrap().transform, before);
+        assert_eq!(doc.item(child).unwrap().frame, Some(wrapper));
+        assert_eq!(doc.item(wrapper).unwrap().transform.aabb(), before.aabb());
+    }
 }

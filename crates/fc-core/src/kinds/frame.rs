@@ -468,13 +468,13 @@ impl Contents {
     }
 
     /// Moves what the command left in place by the delta of its nearest frame that moved (see the module doc).
-    pub(crate) fn follow(self, doc: &mut Document) {
+    pub(crate) fn follow(self, doc: &mut Document, fitted: &crate::design_tree::apply::FittedFrames) {
         let moved_frames: HashMap<Id, V2> = doc
             .items
             .iter()
             .filter(|item| is_frame(&item.kind))
             .filter_map(|item| {
-                let (pos, size) = *self.before.get(&item.id)?;
+                let (pos, size) = *fitted.get(&item.id).or_else(|| self.before.get(&item.id))?;
                 let delta = item.transform.pos - pos;
                 let is_moved_not_resized = delta != V2::ZERO && item.transform.size == size;
                 if is_moved_not_resized { Some((item.id, delta)) } else { None }

@@ -20,6 +20,7 @@ mod choices;
 mod fields;
 mod hints;
 pub mod overlay;
+pub(crate) mod number_entry;
 mod surfaces;
 
 pub use choices::*;
