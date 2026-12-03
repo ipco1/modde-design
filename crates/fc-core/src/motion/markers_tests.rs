@@ -167,7 +167,7 @@ fn a_render_between_two_markers_draws_exactly_the_frames_between_them() {
     ]))
     .unwrap();
     let composition = first(&ws, board);
-    let item = doc(&ws, board).timeline.render_queue[0];
+    let item = doc(&ws, board).timeline.render_queue[0].clone();
     assert_eq!(outcome.items, vec![item.id]);
     assert_eq!(item.range, RenderRange::Markers { from: 1, to: 2 });
     let span = item.range.span(composition).unwrap();
@@ -186,7 +186,7 @@ fn a_range_follows_its_markers_and_reports_a_deleted_one() {
         { "op": "marker_update", "marker": "Loop end", "time_ms": 2100 }
     ]))
     .unwrap();
-    let item = doc(&ws, board).timeline.render_queue[0];
+    let item = doc(&ws, board).timeline.render_queue[0].clone();
     assert_eq!(item.range.span(first(&ws, board)).unwrap(), TimeSpan { start_ms: 600.0, end_ms: 2100.0 });
     motion(&mut ws, board, json!([{ "op": "marker_delete", "markers": ["Loop end"] }])).unwrap();
     let error = item.range.span(first(&ws, board)).unwrap_err();
@@ -207,7 +207,7 @@ fn render_queue_update_changes_the_range_and_refuses_a_missing_work_area() {
         { "op": "render_queue_update", "id": queued, "range": "work_area", "format": "lottie" }
     ]))
     .unwrap();
-    let item = doc(&ws, board).timeline.render_queue[0];
+    let item = doc(&ws, board).timeline.render_queue[0].clone();
     assert_eq!((item.range, item.format), (RenderRange::WorkArea, super::output::ExportFormat::Lottie));
     let view = read::timeline(doc(&ws, board), &TimelineRead { board, ..Default::default() }).unwrap();
     let row = &view.render_queue[0];
@@ -304,7 +304,7 @@ fn a_render_range_on_a_second_composition_resolves_against_that_composition() {
           "range": { "from_marker": "Peak", "to_marker": "Settle" } }
     ]))
     .unwrap();
-    let item = doc(&ws, board).timeline.render_queue[0];
+    let item = doc(&ws, board).timeline.render_queue[0].clone();
     let hover_id = hover(&ws, board).id();
     assert_ne!(hover_id, first(&ws, board).id());
     assert_eq!(item.composition, hover_id, "the queue item names Hover by its own id");

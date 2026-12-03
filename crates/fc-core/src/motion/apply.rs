@@ -16,12 +16,14 @@ mod layers;
 mod markers;
 mod nest;
 mod precompose;
+mod queue;
 mod switches;
 mod transition;
 
 pub use keys::MAX_SCALE_FACTOR;
-pub use markers::{MarkerAdd, MarkerDelete, MarkerUpdate, RenderQueueUpdate, WorkAreaSet};
+pub use markers::{MarkerAdd, MarkerDelete, MarkerUpdate, WorkAreaSet};
 pub use precompose::precompose_refusal;
+pub use queue::{RenderQueueDuplicate, RenderQueueMove, RenderQueueUpdate};
 pub use switches::{refuse_matte, refuse_parent};
 
 use super::composition::{Composition, Property, Repeat};
@@ -113,6 +115,8 @@ pub enum MotionOp {
     RenderQueueAdd(RenderQueueAdd),
     RenderQueueRemove(RenderQueueRemove),
     RenderQueueUpdate(RenderQueueUpdate),
+    RenderQueueMove(RenderQueueMove),
+    RenderQueueDuplicate(RenderQueueDuplicate),
     MarkerAdd(MarkerAdd),
     MarkerUpdate(MarkerUpdate),
     MarkerDelete(MarkerDelete),
@@ -147,6 +151,8 @@ impl MotionOp {
             MotionOp::RenderQueueAdd(_) => "render_queue_add",
             MotionOp::RenderQueueRemove(_) => "render_queue_remove",
             MotionOp::RenderQueueUpdate(_) => "render_queue_update",
+            MotionOp::RenderQueueMove(_) => "render_queue_move",
+            MotionOp::RenderQueueDuplicate(_) => "render_queue_duplicate",
             MotionOp::MarkerAdd(_) => "marker_add",
             MotionOp::MarkerUpdate(_) => "marker_update",
             MotionOp::MarkerDelete(_) => "marker_delete",
@@ -234,6 +240,14 @@ pub struct CompositionUpdate {
     /// The resolution it renders at by default, × the frame's size (0.25–4).
     #[serde(default)]
     pub scale: Option<f32>,
+    /// An exact size it renders at by default, `{"width": 1080, "height": 1080, "mode": "fit" | "crop"}`, instead
+    /// of `scale` (MO22.3). `null` clears it.
+    #[serde(default, deserialize_with = "crate::patch::clearable", skip_serializing_if = "Option::is_none")]
+    pub fixed_size: Option<Option<output::FixedSize>>,
+    /// What it renders by default (MO22.1): `"whole"`, `"work_area"`, `{"from_marker": …, "to_marker": …}` or
+    /// `{"start_ms": 600, "end_ms": 1800}`. Queue items and exports start from it.
+    #[serde(default)]
+    pub range: Option<super::markers::RangeInput>,
 }
 
 /// Puts other compositions inside this one, as AE's precomps (Motion: drag a composition from the browser onto
@@ -748,6 +762,32 @@ pub struct RenderQueueAdd {
     /// to its end (the end frame too only when the composition plays once).
     #[serde(default)]
     pub range: Option<super::markers::RangeInput>,
+    /// Frames per second for this item only (1–240). Default: the composition's.
+    #[serde(default)]
+    pub fps: Option<f32>,
+    /// `best` (default), `good` or `draft`.
+    #[serde(default)]
+    pub quality: Option<output::Quality>,
+    /// An exact size instead of `scale`: `{"width": 1080, "height": 1080, "mode": "fit" | "crop"}`. Default: the
+    /// composition's.
+    #[serde(default)]
+    pub fixed_size: Option<output::FixedSize>,
+    /// More output modules: formats written from the same frames, after `format`'s.
+    #[serde(default)]
+    pub extra_formats: Option<Vec<ExportFormat>>,
+    /// A folder inside the project (`renders/ads`). Default: `renders`.
+    #[serde(default)]
+    pub folder: Option<String>,
+    /// The file name without extension, with `{composition}`, `{format}`, `{width}`, `{height}`, `{size}`, `{fps}`,
+    /// `{scale}` and `{date}`. Default: the composition's name.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// `ask` (default), `replace`, `rename` or `skip`: what to do when a file exists.
+    #[serde(default)]
+    pub overwrite: Option<output::Overwrite>,
+    /// The render checkbox. Default: checked.
+    #[serde(default)]
+    pub enabled: Option<bool>,
 }
 
 /// Takes items out of the render queue (Motion: Delete on a render queue row).
@@ -852,6 +892,8 @@ impl Run<'_> {
             MotionOp::RenderQueueAdd(add) => self.render_queue_add(add),
             MotionOp::RenderQueueRemove(remove) => self.render_queue_remove(remove),
             MotionOp::RenderQueueUpdate(update) => self.render_queue_update(update),
+            MotionOp::RenderQueueMove(moved) => self.render_queue_move(moved),
+            MotionOp::RenderQueueDuplicate(duplicate) => self.render_queue_duplicate(duplicate),
             MotionOp::MarkerAdd(add) => self.marker_add(add),
             MotionOp::MarkerUpdate(update) => self.marker_update(update),
             MotionOp::MarkerDelete(delete) => self.marker_delete(delete),
@@ -891,11 +933,26 @@ impl Run<'_> {
         let format = add.format.unwrap_or(composition.output.format);
         let range = match &add.range {
             Some(range) => range.resolve(composition)?,
-            None => super::markers::RenderRange::Whole,
+            None => composition.output.range,
         };
-        self.render_queue.push(RenderItem { id, composition: composition.id(), format, scale, range });
+        let mut item = RenderItem::new(id, composition.id(), format, scale, range);
+        item.fixed_size = composition.output.fixed_size;
+        self.render_queue.push(item);
         self.queued.push(id);
-        Ok(())
+        // The settings the call names are an update of the new item, so both check them the same way.
+        let settings = RenderQueueUpdate {
+            id,
+            fps: add.fps.map(Some),
+            quality: add.quality,
+            fixed_size: add.fixed_size.map(Some),
+            extra_formats: add.extra_formats.clone(),
+            folder: add.folder.clone().map(Some),
+            name: add.name.clone().map(Some),
+            overwrite: add.overwrite,
+            enabled: add.enabled,
+            ..Default::default()
+        };
+        self.render_queue_update(&settings)
     }
 
     fn render_queue_remove(&mut self, remove: &RenderQueueRemove) -> Result<()> {

@@ -23,10 +23,6 @@ use fc_core::{Id, ItemKind};
 
 const FIELD_WIDTH: f32 = 120.0;
 const DIAMOND_SIZE: f32 = 12.0;
-/// The frame rates the FPS field offers (MO22.2).
-const FPS_CHOICES: [f32; 6] = [24.0, 25.0, 30.0, 50.0, 60.0, 120.0];
-/// The resolutions the output offers (MO22.3).
-const SCALES: [(f32, &str); 4] = [(0.5, "0.5×"), (1.0, "1×"), (2.0, "2×"), (3.0, "3×")];
 const NOTE_ICON_SIZE: f32 = 12.0;
 
 /// The output section's compatibility notes, worked out again only when the board, the composition or its format
@@ -82,12 +78,22 @@ fn output(app: &mut FrankApp, ui: &mut Ui, composition: &Composition) {
         }
     });
     let frame_size = app.doc.item(composition.frame).map(|item| item.transform.size).unwrap_or_default();
-    let (width, height) = fc_core::motion::output::pixel_size(frame_size.x, frame_size.y, composition.output.scale, composition.output.format);
+    let output_settings = composition.output;
+    let (width, height) = output::render_size(
+        frame_size.x,
+        frame_size.y,
+        output_settings.scale,
+        output_settings.fixed_size,
+        output_settings.format,
+    );
+    let length = match super::output_ui::range_summary(composition, output_settings.range, composition.fps) {
+        Ok(text) => text,
+        Err(error) => error,
+    };
     let summary = format!(
-        "{} · {width} × {height} · {} fps · {:.1} s",
-        composition.output.format.short_label(),
+        "{} · {width} × {height} · {} fps · {length}",
+        output_settings.format.short_label(),
         composition.fps,
-        composition.duration_ms / 1_000.0
     );
     ui.label(egui::RichText::new(summary).font(theme::regular(theme::UI_XS)).color(theme::text_secondary()));
     let mut format = composition.output.format;
@@ -97,13 +103,36 @@ fn output(app: &mut FrankApp, ui: &mut Ui, composition: &Composition) {
     if changed {
         edit::update_composition(app, CompositionUpdate { format: Some(format), ..Default::default() });
     }
-    let mut scale = composition.output.scale;
-    let scales: Vec<SelectOption<'_, f32>> = SCALES.iter().map(|(value, label)| SelectOption { value: *value, label }).collect();
-    let changed = widgets::property_row(ui, "Resolution", |ui| widgets::select(ui, "motion-scale", &mut scale, &scales, FIELD_WIDTH).changed());
-    if changed {
-        edit::update_composition(app, CompositionUpdate { scale: Some(scale), ..Default::default() });
+    let picked = widgets::property_row(ui, "Resolution", |ui| {
+        let (scale, fixed) = (composition.output.scale, composition.output.fixed_size);
+        super::output_ui::resolution(ui, "motion-scale", FIELD_WIDTH, scale, fixed, frame_size)
+    });
+    match picked {
+        Some(super::output_ui::SizeChoice::Scale(scale)) => {
+            let clear = Some(None);
+            edit::update_composition(app, CompositionUpdate { scale: Some(scale), fixed_size: clear, ..Default::default() });
+        }
+        Some(super::output_ui::SizeChoice::Fixed(size)) => {
+            edit::update_composition(app, CompositionUpdate { fixed_size: Some(Some(size)), ..Default::default() });
+        }
+        None => {}
     }
+    range_row(app, ui, composition);
     compatibility_notes(app, ui, composition);
+}
+
+/// MO22.1: what a render of this composition draws by default (queue items and Export start from it).
+fn range_row(app: &mut FrankApp, ui: &mut Ui, composition: &Composition) {
+    let mut picked = None;
+    widgets::property_row(ui, "Range", |ui| {
+        let label = composition.output.range.label(Some(composition));
+        widgets::select_menu(ui, "motion-range", &label, FIELD_WIDTH, |ui| {
+            picked = super::output_ui::range_menu(ui, composition, composition.output.range);
+        });
+    });
+    if let Some(range) = picked {
+        edit::update_composition(app, CompositionUpdate { range: Some(range), ..Default::default() });
+    }
 }
 
 /// MO22.4.1: what the chosen format won't carry, under the format, before the user exports.
@@ -137,12 +166,10 @@ fn composition_section(app: &mut FrankApp, ui: &mut Ui, composition: &Compositio
     if changed {
         edit::update_composition(app, CompositionUpdate { duration_ms: Some(duration_ms), ..Default::default() });
     }
-    let mut fps = composition.fps;
-    let labels: Vec<String> = FPS_CHOICES.iter().map(|fps| format!("{fps}")).collect();
-    let options: Vec<SelectOption<'_, f32>> =
-        FPS_CHOICES.iter().zip(&labels).map(|(value, label)| SelectOption { value: *value, label }).collect();
-    let changed = widgets::property_row(ui, "FPS", |ui| widgets::select(ui, "motion-fps", &mut fps, &options, FIELD_WIDTH).changed());
-    if changed {
+    let picked = widgets::property_row(ui, "FPS", |ui| {
+        super::output_ui::fps(ui, "motion-fps", FIELD_WIDTH, Some(composition.fps), None)
+    });
+    if let Some(super::output_ui::FpsChoice::Value(fps)) = picked {
         edit::update_composition(app, CompositionUpdate { fps: Some(fps), ..Default::default() });
     }
     let mut repeat = composition.repeat;

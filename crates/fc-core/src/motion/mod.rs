@@ -38,6 +38,8 @@ mod compositions_tests;
 #[cfg(test)]
 mod markers_tests;
 #[cfg(test)]
+mod queue_tests;
+#[cfg(test)]
 mod trash_tests;
 #[cfg(test)]
 mod tests;

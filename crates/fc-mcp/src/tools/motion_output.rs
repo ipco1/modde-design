@@ -7,21 +7,23 @@
 //! Renders run in this process with `fc_render::video` (the same code the app's render queue runs), live or offline,
 //! on the board as it is when the call starts; they write files and change nothing on the board.
 
+mod run;
+
 use super::{Desc, Tool, parse, to_json};
 use crate::Server;
 use fc_core::command::{Command, ItemCreate};
 use fc_core::design_tree::NodeRef;
 use fc_core::kinds::{FramePreview, frame_preview};
-use fc_core::motion::markers::{RangeInput, RenderRange};
-use fc_core::motion::output::{self, CompatibilityNote, ExportFormat};
+use fc_core::motion::markers::RangeInput;
+use fc_core::motion::output::{self, CompatibilityNote, ExportFormat, Overwrite};
 use fc_core::motion::target;
 use fc_core::{BoardId, BoardKind, Id, ItemKind};
-use fc_render::video::{self, Flow, Job, Written};
+use fc_render::video::{self, Flow, Job, Options, Written};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Most ancestors `frame_send_to_draft` climbs looking for a Draft board (design spaces inside design spaces).
 const MAX_ANCESTORS: usize = 32;
@@ -39,6 +41,24 @@ pub(super) fn tools() -> Vec<Tool> {
             desc: Desc::Schema("Renders the items of a board's render queue."),
             schema: || schemars::schema_for!(RenderQueueRender),
             run: render_queue_render,
+        },
+        Tool {
+            name: "render_queue_status",
+            desc: Desc::Schema("Shows how the render queue run is going."),
+            schema: || schemars::schema_for!(RenderQueueStatus),
+            run: render_queue_status,
+        },
+        Tool {
+            name: "render_queue_stop",
+            desc: Desc::Schema("Stops the render queue run."),
+            schema: || schemars::schema_for!(RenderQueueStop),
+            run: render_queue_stop,
+        },
+        Tool {
+            name: "render_queue_pause",
+            desc: Desc::Schema("Pauses or resumes the render queue run."),
+            schema: || schemars::schema_for!(RenderQueuePause),
+            run: render_queue_pause,
         },
         Tool {
             name: "frame_send_to_draft",
@@ -97,8 +117,8 @@ struct Exported {
     render_ms: u128,
 }
 
-#[derive(Serialize)]
-struct ExportedFile {
+#[derive(Clone, Debug, Serialize)]
+pub(super) struct ExportedFile {
     format: ExportFormat,
     path: String,
     frames: u32,
@@ -111,6 +131,9 @@ struct ExportedFile {
     /// What the format couldn't carry as Motion shows it; empty when nothing.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     notes: Vec<CompatibilityNote>,
+    /// The file existed and the item's rule kept it: nothing was written.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    skipped: bool,
 }
 
 fn composition_export(server: &mut Server, args: Value) -> Result<Value, String> {
@@ -121,10 +144,11 @@ fn composition_export(server: &mut Server, args: Value) -> Result<Value, String>
     let id = composition.id();
     let formats = export.formats.clone().unwrap_or_else(|| vec![composition.output.format]);
     let scale = export.scale.unwrap_or(composition.output.scale);
+    let fixed_size = composition.output.fixed_size;
     let name = composition.name.clone();
     let range = match &export.range {
         Some(range) => range.resolve(composition)?,
-        None => RenderRange::Whole,
+        None => composition.output.range,
     };
     let span = range.span(composition)?;
     let folder = output_folder(server, export.save_to.as_deref())?;
@@ -136,6 +160,7 @@ fn composition_export(server: &mut Server, args: Value) -> Result<Value, String>
         folder,
         assets: fc_core::project::assets_dir(server.root()),
         span: Some(span),
+        options: Options { fixed_size, ..Options::default() },
     };
     let started = Instant::now();
     let written = video::render(&job, |_, _| Flow::Continue)?;
@@ -153,7 +178,7 @@ fn output_folder(server: &Server, save_to: Option<&str>) -> Result<PathBuf, Stri
     Ok(path)
 }
 
-fn exported_file(written: &Written) -> ExportedFile {
+pub(super) fn exported_file(written: &Written) -> ExportedFile {
     ExportedFile {
         format: written.format,
         path: written.path.display().to_string(),
@@ -163,6 +188,7 @@ fn exported_file(written: &Written) -> ExportedFile {
         bytes: size_on_disk(&written.path),
         has_alpha: written.format.has_alpha(),
         notes: written.notes.clone(),
+        skipped: written.is_skipped,
     }
 }
 
@@ -176,79 +202,97 @@ fn size_on_disk(path: &std::path::Path) -> u64 {
 
 // ------------------------------------------------------------------ render_queue_render
 
-/// Renders the items of a board's render queue in order (Motion: Render in the render queue tab), each with its own
-/// format, scale and range (the whole composition, the work area or between two markers; `render_queue_update`
-/// changes it), into the project's `renders/` folder. An item whose composition or markers were deleted is
-/// reported, not rendered. The queue stays as it is (remove items with `render_queue_remove`).
+/// Renders the checked items of a board's render queue in order (Motion: Render in the render queue tab), each with
+/// its own settings (`render_queue_update`: range, format and more output modules, resolution or fixed size,
+/// fps, quality, folder, file name), into the project's `renders/` folder unless the item names another. It works
+/// on a copy of the board, on its own thread. It waits up to `wait_seconds` (default 20) and answers with how the
+/// items are doing; a longer render goes on in the background: follow it with `render_queue_status`, hold it with
+/// `render_queue_pause`, end it with `render_queue_stop`. An item whose composition or markers were deleted is
+/// reported (`failed`), not rendered. An item whose file exists and whose rule is `ask` waits (`needs_decision`)
+/// until `on_exists` or its `overwrite` says what to do. The queue stays as it is (remove items with
+/// `render_queue_remove`).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct RenderQueueRender {
     pub board: BoardId,
-    /// Only these items. Default: every item.
+    /// Only these items, checked or not. Default: every checked item.
     #[serde(default)]
     pub ids: Option<Vec<u64>>,
+    /// For items whose `overwrite` is `ask` and whose file exists: `replace`, `rename` (keep both) or `skip`.
+    #[serde(default)]
+    pub on_exists: Option<Overwrite>,
+    /// Seconds to wait for the render before answering with its progress (it keeps going). Default 20; 0 answers
+    /// at once.
+    #[serde(default)]
+    pub wait_seconds: Option<f32>,
 }
 
-#[derive(Serialize)]
-struct QueueRendered {
-    items: Vec<QueueItemResult>,
+/// How the run in progress, or the last one, is going: each item's state, frames, elapsed and estimated time, and
+/// files.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct RenderQueueStatus {}
+
+/// Stops the run: the item rendering ends and its partial files are deleted; the items waiting are marked
+/// `stopped`. Returns the status.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct RenderQueueStop {}
+
+/// Pauses the run between two frames (`paused: true`, the default) or lets it go on (`paused: false`). Returns
+/// the status.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct RenderQueuePause {
+    #[serde(default)]
+    pub paused: Option<bool>,
 }
 
-#[derive(Serialize)]
-struct QueueItemResult {
-    id: u64,
-    composition: Id,
-    /// The stretch rendered, in composition time.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    start_ms: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    end_ms: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    file: Option<ExportedFile>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    error: Option<String>,
-}
+/// Longest `render_queue_render` waits however much it is told to (a client gives up on a call before long).
+const MAX_WAIT_SECONDS: f32 = 55.0;
+const DEFAULT_WAIT_SECONDS: f32 = 20.0;
 
 fn render_queue_render(server: &mut Server, args: Value) -> Result<Value, String> {
     let render = parse::<RenderQueueRender>(args)?;
     crate::fonts::register_board(server, render.board);
     let (doc, _) = server.board_doc(render.board)?;
-    let wanted = |id: u64| render.ids.as_ref().is_none_or(|ids| ids.contains(&id));
-    let queue: Vec<_> = doc.timeline.render_queue.iter().filter(|item| wanted(item.id)).copied().collect();
+    let queue: Vec<_> = match &render.ids {
+        Some(ids) => doc.timeline.render_queue.iter().filter(|item| ids.contains(&item.id)).cloned().collect(),
+        None => doc.timeline.render_queue.iter().filter(|item| item.enabled).cloned().collect(),
+    };
     if queue.is_empty() {
-        return Err("the render queue has nothing to render; add with render_queue_add".into());
+        let hint = if render.ids.is_none() && !doc.timeline.render_queue.is_empty() {
+            "every item is unchecked; check one with render_queue_update `enabled`, or name items in `ids`"
+        } else {
+            "add with render_queue_add"
+        };
+        return Err(format!("the render queue has nothing to render; {hint}"));
     }
-    let folder = server.root().join(output::RENDERS_DIR);
-    let assets = fc_core::project::assets_dir(server.root());
-    let mut items = Vec::new();
-    for item in queue {
-        let span = match doc.timeline.composition_by_id(item.composition) {
-            Some(composition) => item.range.span(composition),
-            None => Err("the composition is missing".to_owned()),
-        };
-        let job = Job {
-            doc: doc.clone(),
-            composition: item.composition,
-            formats: vec![item.format],
-            scale: item.scale,
-            folder: folder.clone(),
-            assets: assets.clone(),
-            span: span.as_ref().ok().copied(),
-        };
-        let result = match &span {
-            Ok(_) => video::render(&job, |_, _| Flow::Continue),
-            Err(error) => Err(error.clone()),
-        };
-        let (file, error) = match result {
-            Ok(written) => (written.first().map(exported_file), None),
-            Err(error) => (None, Some(error)),
-        };
-        let (start_ms, end_ms) = match span {
-            Ok(span) => (Some(span.start_ms), Some(span.end_ms)),
-            Err(_) => (None, None),
-        };
-        items.push(QueueItemResult { id: item.id, composition: item.composition, start_ms, end_ms, file, error });
+    let start = run::Start {
+        root: server.root().to_path_buf(),
+        assets: fc_core::project::assets_dir(server.root()),
+        items: queue,
+        on_exists: render.on_exists,
+        doc,
+    };
+    let running = run::start(start)?;
+    let wait = render.wait_seconds.unwrap_or(DEFAULT_WAIT_SECONDS).clamp(0.0, MAX_WAIT_SECONDS);
+    running.wait(Duration::from_secs_f32(wait));
+    to_json(running.status())
+}
+
+fn render_queue_status(server: &mut Server, args: Value) -> Result<Value, String> {
+    parse::<RenderQueueStatus>(args)?;
+    match run::current(server.root()) {
+        Some(running) => to_json(running.status()),
+        None => to_json(run::Status { running: false, paused: false, items: Vec::new() }),
     }
-    to_json(QueueRendered { items })
+}
+
+fn render_queue_stop(server: &mut Server, args: Value) -> Result<Value, String> {
+    parse::<RenderQueueStop>(args)?;
+    run::stop(server.root()).map_or_else(|| Err("no render has run in this session".into()), to_json)
+}
+
+fn render_queue_pause(server: &mut Server, args: Value) -> Result<Value, String> {
+    let pause = parse::<RenderQueuePause>(args)?;
+    run::pause(server.root(), pause.paused.unwrap_or(true)).map_or_else(|| Err("no render has run in this session".into()), to_json)
 }
 
 // ------------------------------------------------------------------ frame_send_to_draft

@@ -116,6 +116,12 @@ enum FrameAction {
     MakeDefault(Id),
     QueueComposition(Id),
     DeleteComposition(Id),
+    // ponytail: picking several compositions with Ctrl or Shift+click, their accent outline and the "Add N to the
+    // render queue" menu row are not in the pen (the browser has no multi-select); after Finder and DaVinci's pool.
+    /// Ctrl or Shift+click: picks or unpicks the frame's composition for "Add to the render queue" (MO23.1.1).
+    TogglePick(Id),
+    /// Queues the compositions picked in the browser, or this frame's when it isn't one of them.
+    QueueFrames(Id),
 }
 
 /// The open page's top-level frames as thumbnails.
@@ -189,6 +195,21 @@ fn frames(app: &mut FrankApp, ui: &mut Ui) {
             super::edit::run(app, vec![MotionOp::RenderQueueAdd(add)]);
         }
         Some(FrameAction::DeleteComposition(composition)) => super::edit::delete_composition(app, composition),
+        Some(FrameAction::TogglePick(frame)) => {
+            let picks = &mut app.motion_ui.queue.picks;
+            match picks.iter().position(|picked| *picked == frame) {
+                Some(at) => {
+                    picks.remove(at);
+                }
+                None => picks.push(frame),
+            }
+        }
+        Some(FrameAction::QueueFrames(frame)) => {
+            if !app.motion_ui.queue.picks.contains(&frame) {
+                app.motion_ui.queue.picks = vec![frame];
+            }
+            super::render::add_to_queue(app);
+        }
         None => {}
     }
 }
@@ -210,7 +231,11 @@ fn frame_tile(app: &mut FrankApp, ui: &mut Ui, frame: Id) -> Option<FrameAction>
     let can_nest = composition.is_some() && !is_open && open_name.is_some();
     if can_nest {
         response.dnd_set_drag_payload(NestDrag(frame));
+    } else if composition.is_some() {
+        // Not nestable here (it is the open one): it can still go to the render queue (MO23.1).
+        response.dnd_set_drag_payload(super::render::QueueDrag(frame));
     }
+    let is_picked = app.motion_ui.queue.picks.contains(&frame);
     let ctx = ui.ctx().clone();
     let request = PreviewRequest {
         key: PreviewKey { board: app.current, frame },
@@ -230,8 +255,8 @@ fn frame_tile(app: &mut FrankApp, ui: &mut Ui, frame: Id) -> Option<FrameAction>
             painter.rect_filled(thumb, theme::RADIUS_MD, widgets::skeleton_color());
         }
     }
-    let outline = if is_open { theme::accent() } else { theme::border() };
-    let width = if is_open { 2.0 } else { 1.0 };
+    let outline = if is_open || is_picked { theme::accent() } else { theme::border() };
+    let width = if is_open || is_picked { 2.0 } else { 1.0 };
     painter.rect_stroke(thumb, theme::RADIUS_MD, egui::Stroke::new(width, outline), egui::StrokeKind::Inside);
     if let Some(composition) = &composition {
         duration_badge(painter, thumb, composition.duration_ms);
@@ -243,8 +268,9 @@ fn frame_tile(app: &mut FrankApp, ui: &mut Ui, frame: Id) -> Option<FrameAction>
     if composition.is_some() {
         let size_text = format!("{} × {}", size.x.round(), size.y.round());
         painter.text(pos2(rect.right() - 2.0, caption_y), Align2::RIGHT_CENTER, size_text, theme::regular(theme::UI_XS), theme::text_secondary());
+        let is_picking = ui.input(|input| input.modifiers.command || input.modifiers.shift);
         if response.clicked() {
-            action = Some(FrameAction::Open(frame));
+            action = Some(if is_picking { FrameAction::TogglePick(frame) } else { FrameAction::Open(frame) });
         }
     } else {
         let animate = Rect::from_min_max(pos2(rect.right() - 60.0, thumb.bottom()), rect.max);
@@ -255,6 +281,7 @@ fn frame_tile(app: &mut FrankApp, ui: &mut Ui, frame: Id) -> Option<FrameAction>
             action = Some(FrameAction::Open(frame));
         }
     }
+    let app_picks = app.motion_ui.queue.picks.clone();
     response.context_menu(|ui| {
         ui.set_min_width(MENU_WIDTH);
         ui.spacing_mut().item_spacing = Vec2::ZERO;
@@ -266,6 +293,15 @@ fn frame_tile(app: &mut FrankApp, ui: &mut Ui, frame: Id) -> Option<FrameAction>
             ui.close();
         }
         if composition.is_some() {
+            let picked = app_picks.contains(&frame).then_some(app_picks.len()).filter(|count| *count > 1);
+            let label = match picked {
+                Some(count) => format!("Add {count} to the render queue"),
+                None => "Add to the render queue".to_owned(),
+            };
+            if widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::ListPlus), &label, "").clicked() {
+                action = Some(FrameAction::QueueFrames(frame));
+                ui.close();
+            }
             widgets::menu_separator(ui);
         }
         if widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::PaperPlaneTilt), "Send to Draft", "").clicked() {

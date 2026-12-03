@@ -25,6 +25,7 @@ pub mod keys;
 pub mod layer_section;
 pub mod lightbox;
 pub mod matte_preview;
+pub mod output_ui;
 pub mod path;
 pub mod precompose;
 pub mod properties;

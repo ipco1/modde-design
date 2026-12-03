@@ -7,7 +7,7 @@
 use super::{node, run};
 use crate::app::FrankApp;
 use fc_core::command::Command;
-use fc_core::motion::apply::{MarkerAdd, MarkerDelete, MarkerUpdate, RenderQueueUpdate, WorkAreaSet};
+use fc_core::motion::apply::{MarkerAdd, MarkerDelete, MarkerUpdate, WorkAreaSet};
 use fc_core::motion::markers::{MarkerRef, RangeInput, TimeSpan};
 use fc_core::motion::{MotionApply, MotionCommand, MotionOp};
 use fc_core::{Id, motion};
@@ -100,9 +100,10 @@ fn set_work_area(app: &mut FrankApp, mut set: WorkAreaSet) {
     run(app, vec![MotionOp::WorkAreaSet(set)]);
 }
 
-/// A render queue row's range menu: `render_queue_update` with `range`.
+/// `render_queue_update` with only a `range` (the queue rows send their changes together, in one update).
+#[cfg(test)]
 pub fn set_queue_range(app: &mut FrankApp, id: u64, range: RangeInput) {
-    let update = RenderQueueUpdate { id, range: Some(range), ..Default::default() };
+    let update = fc_core::motion::apply::RenderQueueUpdate { id, range: Some(range), ..Default::default() };
     run(app, vec![MotionOp::RenderQueueUpdate(update)]);
 }
 
