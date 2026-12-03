@@ -11,6 +11,7 @@ use fc_core::assets::{self, AssetError, Imported};
 use fc_core::command::{self, Command, ItemCreate};
 use fc_core::kinds::{self, file::imported_card};
 use fc_core::{BoardId, Id, ItemKind, MediaKind, V2, project, video, wall};
+use fc_core::video::WebFrame;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -55,14 +56,20 @@ pub struct FileExport {
 
 /// Grabs the video's frame at `at_ms` as a new image card next to the video, linked from it, like the video's
 /// "Grab frame" menu entry (DR5.8.3). In a wall, the frame goes right under the video. Needs ffmpeg on this
-/// machine. Returns the new image item and link.
+/// machine. A web video card (YouTube, Vimeo) has no file: its frame is one of the stills the service publishes
+/// (`still`, default the cover; Vimeo only has the cover), downloaded from the service and credited to the video's
+/// page, like its menu "Grab frame ›". Returns the new image item and link.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct VideoFrameGrab {
     pub board: BoardId,
-    /// The video card.
+    /// The video card: an uploaded video, or a YouTube or Vimeo card.
     pub item: Id,
-    /// Time in the video, in milliseconds from its start.
+    /// Time in the video, in milliseconds from its start. Uploaded videos only.
+    #[serde(default)]
     pub at_ms: u64,
+    /// Web video cards only: which still to grab (`cover`, `start`, `middle`, `end`). Default `cover`.
+    #[serde(default)]
+    pub still: Option<WebFrame>,
 }
 
 /// A file that wasn't imported, and why.
@@ -158,16 +165,23 @@ pub fn export(server: &mut Server, args: FileExport) -> Result<Value, String> {
 
 pub fn frame_grab(server: &mut Server, args: VideoFrameGrab) -> Result<Value, String> {
     let (doc, _) = server.board_doc(args.board)?;
-    let asset = match doc.item(args.item).map(|item| &item.kind) {
-        Some(ItemKind::Media { asset, media: MediaKind::Video }) => asset.clone(),
+    let assets_dir = project::assets_dir(server.root());
+    let create = match doc.item(args.item).map(|item| &item.kind) {
+        Some(ItemKind::Media { asset, media: MediaKind::Video }) => {
+            let png = grab_png(&assets::asset_path(&assets_dir, asset), args.at_ms)?;
+            let frame = assets::import_bytes(&assets_dir, &png, "png", "frame.png").map_err(|e| e.to_string())?;
+            video::frame_create(&doc, args.board, args.item, frame.id, frame.size, args.at_ms)
+        }
+        Some(ItemKind::Bookmark(bookmark)) if bookmark.embed.is_some() => {
+            let (_, embed) = video::web_video_item(&doc, args.item).map_err(|e| e.to_string())?;
+            let still = args.still.unwrap_or_default();
+            let frame = fc_net::cards::web_video_frame(&assets_dir, embed, still).map_err(|e| e.to_string())?;
+            video::web_frame_create(&doc, args.board, args.item, frame.id, frame.size, still)
+        }
         Some(other) => return Err(format!("item {} is a {}, not a video", args.item, other.label())),
         None => return Err(format!("item {} does not exist", args.item)),
     };
-    let assets_dir = project::assets_dir(server.root());
-    let png = grab_png(&assets::asset_path(&assets_dir, &asset), args.at_ms)?;
-    let frame = assets::import_bytes(&assets_dir, &png, "png", "frame.png").map_err(|e| e.to_string())?;
-    let create = video::frame_create(&doc, args.board, args.item, frame.id, frame.size, args.at_ms)
-        .map_err(|e| e.to_string())?;
+    let create = create.map_err(|e| e.to_string())?;
     let created = server.apply(Command::ItemCreate(create))?;
     let Some(&image) = created.items.first() else { return Err("the frame card was not created".into()) };
     let linked = server.apply(Command::LinkCreate(video::frame_link(args.board, args.item, image)))?;

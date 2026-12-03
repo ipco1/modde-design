@@ -73,6 +73,7 @@ fn pruning_drops_the_oldest_automatic_versions_and_never_a_named_one() {
         bytes,
         project_names: Vec::new(),
         item_count: 0,
+        board: None,
     };
     let mut index = vec![
         info(1, VersionReason::Named, 10),
@@ -218,4 +219,112 @@ fn a_big_or_deleting_agent_turn_wants_a_version_and_the_users_gestures_never_do(
         journal.apply(&mut ws, &create("mine"), &user_at(2), TransactionKey::Gesture).unwrap();
     }
     assert_eq!(wants_snapshot_before_turn(&journal), None);
+}
+
+fn add_board(ws: &mut Workspace, parent: BoardId, name: &str) -> BoardId {
+    let create = BoardCreate { parent, name: name.into(), kind: BoardKind::Board, at: None, wall: None, index: None };
+    run(ws, Command::BoardCreate(create)).boards[0]
+}
+
+/// A project with a sub-board "Cellar" (and its card on the project) and a note on each.
+fn manor_with_cellar() -> (Workspace, BoardId, BoardId) {
+    let (mut ws, project) = setup();
+    let cellar = add_board(&mut ws, project, "Cellar");
+    note(&mut ws, project, "hall");
+    note(&mut ws, cellar, "barrels");
+    (ws, project, cellar)
+}
+
+#[test]
+fn a_version_of_one_board_holds_only_that_board_and_lists_under_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (ws, project, cellar) = manor_with_cellar();
+    let snapshot = board_snapshot(&ws, cellar).unwrap();
+    assert_eq!(snapshot.boards.keys().copied().collect::<Vec<_>>(), vec![cellar], "the board and nothing else");
+    assert!(snapshot.projects.is_empty(), "a board inside a project isn't a project");
+    assert_eq!(board_snapshot(&ws, project).unwrap().projects, vec![project]);
+    assert!(board_snapshot(&ws, 9_999).is_none());
+
+    let reason = VersionReason::Named;
+    let of_cellar = save_scoped(dir.path(), &ws, Some(cellar), "Before the flood", reason, &user_at(10)).unwrap();
+    let of_project = save(dir.path(), &ws, "Whole", VersionReason::Named, &user_at(20)).unwrap();
+    assert_eq!(of_cellar.board, Some(cellar));
+    assert_eq!((of_cellar.project_names.clone(), of_cellar.item_count), (vec!["Cellar".to_owned()], 1));
+    assert_eq!(of_project.board, None);
+    let listed: Vec<_> = list_board(dir.path(), cellar).unwrap().into_iter().map(|version| version.id).collect();
+    assert_eq!(listed, vec![of_cellar.id], "the project's version isn't one of the board's");
+    assert!(list_board(dir.path(), project).unwrap().is_empty());
+    assert!(save_scoped(dir.path(), &ws, Some(9_999), "x", VersionReason::Named, &user_at(30)).is_err());
+}
+
+#[test]
+fn restoring_a_board_puts_back_its_canvas_and_keeps_the_boards_inside_it() {
+    let (mut ws, project, cellar) = manor_with_cellar();
+    let is_note = |item: &&crate::model::Item| matches!(item.kind, ItemKind::Note { .. });
+    let hall = ws.board(project).unwrap().doc.items.iter().find(is_note).unwrap().id;
+    let version = board_snapshot(&ws, project).unwrap();
+    // Since the version: the note is edited, another is added, and a new board appears with its card.
+    let update = ItemUpdate { board: project, item: hall, text: Some("hall, edited".into()), ..Default::default() };
+    run(&mut ws, Command::ItemUpdate(update));
+    let extra = note(&mut ws, project, "later");
+    let attic = add_board(&mut ws, project, "Attic");
+
+    restore_board(&mut ws, &version, project).unwrap();
+    let doc = &ws.board(project).unwrap().doc;
+    assert_eq!(text_of(&ws, project, hall).as_deref(), Some("hall"), "the old text is back");
+    assert!(doc.item(extra).is_none(), "the later note is gone");
+    let card_of = |board: BoardId| doc.items.iter().any(|item| item.kind == (ItemKind::BoardRef { board }));
+    assert!(card_of(cellar), "the card of Cellar, which the version had, stays");
+    assert!(card_of(attic), "the card of Attic, which the version lacked, stays so Attic isn't orphaned");
+    assert!(ws.board(attic).is_some() && ws.board(cellar).is_some(), "boards inside are untouched");
+    let after = note(&mut ws, project, "new after the restore");
+    assert!(after > extra, "new items take fresh ids");
+}
+
+#[test]
+fn restoring_a_board_drops_cards_of_boards_deleted_since_and_refuses_what_it_cannot_find() {
+    let (mut ws, project, cellar) = manor_with_cellar();
+    let version = board_snapshot(&ws, project).unwrap();
+    run(&mut ws, Command::BoardDelete(BoardDelete { board: cellar }));
+    restore_board(&mut ws, &version, project).unwrap();
+    let doc = &ws.board(project).unwrap().doc;
+    let has_cellar_card = doc.items.iter().any(|item| item.kind == (ItemKind::BoardRef { board: cellar }));
+    assert!(!has_cellar_card, "no card for a gone board");
+    assert!(restore_board(&mut ws, &version, 9_999).is_err(), "the version doesn't hold that board");
+    let empty = Workspace::default();
+    assert!(restore_board(&mut ws, &empty, project).is_err());
+}
+
+#[test]
+fn a_version_of_one_board_cannot_replace_a_project_and_its_boards() {
+    let (ws, project, _) = manor_with_cellar();
+    let version = board_snapshot(&ws, project).unwrap();
+    let mut now = ws.clone();
+    let error = restore_project(&mut now, &version, project).unwrap_err();
+    assert!(error.0.contains("one board only"), "{error}");
+    assert_eq!(now, ws, "nothing changed");
+}
+
+#[test]
+fn comparing_a_board_looks_at_that_board_only() {
+    let (mut ws, project, cellar) = manor_with_cellar();
+    let version = board_snapshot(&ws, cellar).unwrap();
+    note(&mut ws, project, "somewhere else");
+    note(&mut ws, cellar, "more barrels");
+    let diff = compare_board(&version, &ws, cellar);
+    assert_eq!(diff.items_added.len(), 1);
+    assert_eq!(diff.items_added[0].board, cellar);
+    assert!(diff.boards_added.is_empty() && diff.boards_removed.is_empty());
+}
+
+#[test]
+fn restore_with_a_board_and_no_item_restores_the_board() {
+    let (mut ws, project, _) = manor_with_cellar();
+    let version = board_snapshot(&ws, project).unwrap();
+    let extra = note(&mut ws, project, "later");
+    let request = VersionRestore { version: VersionId(1), project: None, board: Some(project), item: None };
+    restore(&mut ws, &version, &request).unwrap();
+    assert!(ws.board(project).unwrap().doc.item(extra).is_none());
+    let nothing = VersionRestore { version: VersionId(1), project: None, board: None, item: None };
+    assert!(restore(&mut ws, &version, &nothing).is_err());
 }

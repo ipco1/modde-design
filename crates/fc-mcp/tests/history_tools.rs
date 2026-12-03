@@ -29,6 +29,45 @@ fn history_list_shows_the_turns_and_history_transaction_undo_reverts_one() {
 }
 
 #[test]
+fn history_list_answers_for_earlier_sessions_and_filters_by_period_author_kind_and_board() {
+    let mut session = Session::new();
+    let board = session.project();
+    let other = session.ok("board_create", json!({ "parent": board, "name": "Refs" }))["boards"][0].as_u64().unwrap();
+    session.ok("history_checkpoint", json!({}));
+    let note = session.create(board, json!({ "Note": { "text": "before the restart" } }));
+    session.ok("history_checkpoint", json!({}));
+    session.ok("items_move", json!({ "board": board, "moves": [{ "item": note, "pos": { "x": 300, "y": 0 } }] }));
+    session.ok("history_checkpoint", json!({}));
+    session.restart();
+
+    let rows = session.ok("history_list", json!({}))["result"].clone();
+    let names: Vec<&str> = rows.as_array().unwrap().iter().map(|row| row["commands"][0]["name"].as_str().unwrap()).collect();
+    assert_eq!(names, vec!["items_move", "item_create", "board_create", "project_create"], "saved before the restart");
+    assert_eq!(rows[0]["is_undoable"], false, "undo steps don't survive a restart");
+    assert_eq!(rows[0]["items"][0], json!({ "board": board, "item": note }));
+
+    let count = |session: &mut Session, filter: serde_json::Value| {
+        session.ok("history_list", filter)["result"].as_array().unwrap().len()
+    };
+    assert_eq!(count(&mut session, json!({ "kinds": ["arrange"] })), 1);
+    assert_eq!(count(&mut session, json!({ "kinds": ["create", "board"] })), 3);
+    assert_eq!(count(&mut session, json!({ "author": { "type": "agents" } })), 4);
+    assert_eq!(count(&mut session, json!({ "author": { "type": "user" } })), 0);
+    assert_eq!(count(&mut session, json!({ "board": other })), 1, "board_create changed the new board");
+    assert_eq!(count(&mut session, json!({ "since": "2000-01-01", "until": "2999-01-01" })), 4);
+    assert_eq!(count(&mut session, json!({ "until": "2000-01-01T00:00" })), 0);
+    assert_eq!(count(&mut session, json!({ "limit": 2 })), 2);
+    let error = session.fail("history_list", json!({ "since": "last week" }));
+    assert!(error.contains("not a time"), "{error}");
+
+    // A new turn after the restart is listed first and can be undone.
+    session.create(board, json!({ "Note": { "text": "after" } }));
+    session.ok("history_checkpoint", json!({}));
+    let rows = session.ok("history_list", json!({}))["result"].clone();
+    assert_eq!((rows[0]["is_undoable"].clone(), rows.as_array().unwrap().len()), (json!(true), 5));
+}
+
+#[test]
 fn a_saved_version_compares_with_now_and_restores_a_deleted_item() {
     let mut session = Session::new();
     let board = session.project();
@@ -53,10 +92,44 @@ fn a_saved_version_compares_with_now_and_restores_a_deleted_item() {
         .collect();
     assert!(reasons.contains(&"before_restore".to_owned()), "{reasons:?}");
 
-    let error = session.fail("version_restore", json!({ "version": version, "board": board }));
-    assert!(error.contains("either"), "{error}");
+    let error = session.fail("version_restore", json!({ "version": version }));
+    assert!(error.contains("give"), "{error}");
     session.ok("version_delete", json!({ "version": version }));
     assert!(session.fail("version_compare", json!({ "version": version })).contains("does not exist"));
+}
+
+#[test]
+fn a_version_of_one_board_lists_under_it_compares_there_and_restores_only_that_board() {
+    let mut session = Session::new();
+    let project = session.project();
+    let created = session.ok("board_create", json!({ "parent": project, "name": "Cellar" }));
+    let cellar = created["boards"][0].as_u64().unwrap();
+    let barrels = session.create(cellar, json!({ "Note": { "text": "barrels" } }));
+    let hall = session.create(project, json!({ "Note": { "text": "hall" } }));
+    let saved = session.ok("version_save", json!({ "name": "Cellar as is", "board": cellar }));
+    assert_eq!(saved["board"], json!(cellar));
+    let version = saved["id"].clone();
+    session.ok("version_save", json!({ "name": "Whole project" }));
+
+    let of_cellar = session.ok("version_list", json!({ "board": cellar }))["result"].clone();
+    assert_eq!(of_cellar.as_array().unwrap().len(), 1);
+    assert_eq!(of_cellar[0]["id"], version);
+    let whole = session.ok("version_list", json!({}))["result"].clone();
+    assert_eq!(whole.as_array().unwrap().len(), 1, "the board's version isn't in the project's list");
+
+    session.ok("items_delete", json!({ "board": cellar, "items": [barrels] }));
+    session.ok("items_delete", json!({ "board": project, "items": [hall] }));
+    let diff = session.ok("version_compare", json!({ "version": version, "board": cellar }));
+    assert_eq!(diff["items_removed"][0]["item"], json!(barrels));
+    assert_eq!(diff["items_removed"].as_array().unwrap().len(), 1, "only the Cellar is compared");
+
+    session.ok("version_restore", json!({ "version": version, "board": cellar }));
+    assert!(matches!(session.item(cellar, barrels).kind, fc_core::ItemKind::Note { text } if text == "barrels"));
+    assert_eq!(session.item_count(project), 1, "the project's own board is untouched: only its Cellar card is left");
+    let error = session.fail("version_save", json!({ "name": "x", "board": 99_999 }));
+    assert!(error.contains("does not exist"), "{error}");
+    let refused = session.fail("version_restore", json!({ "version": version, "project": project }));
+    assert!(refused.contains("one board only") || refused.contains("isn't a project"), "{refused}");
 }
 
 #[test]

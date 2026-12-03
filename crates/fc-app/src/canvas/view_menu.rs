@@ -52,6 +52,11 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
 /// View ›: the board's grid and snap, the minimap, double-click adds a note.
 fn view_rows(app: &mut FrankApp, ui: &mut egui::Ui) {
     board_toggles(app, ui);
+    let are_comments_shown = !app.canvas.view.are_comments_hidden;
+    if toggle_row(ui, are_comments_shown, "Show comments").clicked() {
+        // View only, like `view_set comments_hidden`; the threads stay on the board.
+        app.canvas.view.are_comments_hidden = are_comments_shown;
+    }
     let prefs = &mut app.canvas.view.prefs;
     if toggle_row(ui, prefs.is_minimap_shown, "Show minimap").clicked() {
         prefs.is_minimap_shown = !prefs.is_minimap_shown;

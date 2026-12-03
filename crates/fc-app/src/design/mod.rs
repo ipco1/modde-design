@@ -31,6 +31,7 @@ pub mod overlay;
 pub mod pick;
 pub mod rulers;
 pub(crate) mod scale;
+pub mod space_list;
 pub mod styles;
 pub mod text_tool;
 pub mod tree;
@@ -162,6 +163,10 @@ pub struct DesignState {
     /// The actions menu (Ctrl+/).
     pub actions: actions::ActionsState,
     pub scale: scale::ScaleState,
+    /// The mode switcher's list of design spaces (DR5.21.15).
+    pub space_list: space_list::SpaceListState,
+    /// The board the canvas showed last frame, so entering a design space is noticed once (the cover frame).
+    pub entered: Option<BoardId>,
 }
 
 /// The tabs of a design space's left panel (kit G-02).
@@ -175,6 +180,7 @@ pub enum LeftTab {
 /// What Design draws and takes over a design space's canvas each frame, after the cards: the auto layout,
 /// measurement and pixel grid overlays, the rulers and guides, and assets dropped from the Assets tab.
 pub fn canvas_layer(app: &mut FrankApp, ui: &mut egui::Ui, painter: &egui::Painter, rect: egui::Rect) {
+    space_list::show(app, ui.ctx());
     if !is_design_board(app) {
         return;
     }
@@ -193,6 +199,7 @@ pub fn canvas_layer(app: &mut FrankApp, ui: &mut egui::Ui, painter: &egui::Paint
 
 /// Brings the design caches up to date at the start of the canvas's frame, before anything paints or picks.
 pub fn begin_frame(app: &mut FrankApp) {
+    go_to_cover_on_first_visit(app);
     if is_design_board(app) {
         pick::tree(app);
     }
@@ -273,25 +280,46 @@ pub fn back_to_draft(app: &mut FrankApp) {
     }
 }
 
-/// The first design space on the open Draft board, which the mode switcher's Design opens.
-pub fn design_space_here(app: &FrankApp) -> Option<BoardId> {
-    app.doc.items.iter().find_map(|item| match item.kind {
-        ItemKind::BoardRef { board } if is_design_space(&app.ws, board) => Some(board),
-        _ => None,
-    })
+/// The design spaces the open Draft board has cards of (its own cards and shortcuts), each once, in draw order.
+fn design_spaces_here(app: &FrankApp) -> Vec<BoardId> {
+    let mut spaces: Vec<BoardId> = Vec::new();
+    for item in &app.doc.items {
+        let (ItemKind::BoardRef { board } | ItemKind::BoardShortcut { board }) = item.kind else { continue };
+        if is_design_space(&app.ws, board) && !spaces.contains(&board) {
+            spaces.push(board);
+        }
+    }
+    spaces
 }
 
-/// The mode switcher's Design from a Draft board: opens the board's design space, or, when it has none, makes one
-/// (its card goes at the centre of the view) with a Desktop frame inside and opens it. Board and frame are created
-/// with `board_create` and `frame_create`, so an agent can do the same.
+/// The mode switcher's Design from a Draft board (DR5.21.15): opens the board's one design space; with cards of
+/// several spaces, or none while the project has spaces, it lists the project's spaces to pick from
+/// (`space_list.rs`); on a project without spaces it makes one (its card at the centre of the view) with a Desktop
+/// frame inside and opens it. Board and frame are created with `board_create` and `frame_create`, so an agent can
+/// do the same.
 pub fn open_or_create_design_space(app: &mut FrankApp) {
     if is_design_board(app) {
         return;
     }
-    if let Some(space) = design_space_here(app) {
-        open_design_space(app, space);
+    let here = design_spaces_here(app);
+    if let [space] = here.as_slice() {
+        open_design_space(app, *space);
         return;
     }
+    let project = app.ws.project_of(app.current);
+    let has_spaces = app.ws.boards.values().any(|board| {
+        board.kind == BoardKind::Design && app.ws.project_of(board.id) == project
+    });
+    if has_spaces {
+        space_list::open(app);
+        return;
+    }
+    create_design_space(app);
+}
+
+/// Makes a design space on the open Draft board (its card at the centre of the view) with a Desktop frame inside,
+/// and opens it on that frame.
+pub fn create_design_space(app: &mut FrankApp) {
     let rect = app.canvas.rect;
     let at = app.canvas.cam.to_world(rect, rect.center());
     let create = fc_core::command::BoardCreate {
@@ -318,6 +346,28 @@ pub fn open_or_create_design_space(app: &mut FrankApp) {
 pub fn open_design_space(app: &mut FrankApp, board: BoardId) {
     app.set_tool(Tool::Select);
     app.open_board(board);
+}
+
+/// The first time a design space is opened this session (no camera left there yet), with a cover frame set: the
+/// view goes straight to the cover (DR5.21.5) instead of framing everything, and the cover is selected. Later
+/// visits keep the camera the user left. Runs at the start of the canvas's frame, so every way in (the card's
+/// double-click, the switcher, back and forward, `board_open`) gets it.
+// ponytail: the cover wins only on the first visit (lead's judgment); always landing on it would undo the user's
+// place on every return.
+fn go_to_cover_on_first_visit(app: &mut FrankApp) {
+    if app.design_ui.entered == Some(app.current) {
+        return;
+    }
+    app.design_ui.entered = Some(app.current);
+    if !is_design_board(app) || app.canvas.cameras.contains_key(&app.current) {
+        return;
+    }
+    let Some(cover) = fc_core::kinds::frame::cover(&app.doc) else { return };
+    app.sel.set(cover);
+    // The cover replaces the first visit's "frame everything", including the app's first frames' fit.
+    app.canvas.fit_requested = false;
+    app.canvas.startup_frames = 0;
+    app.canvas.view.fit_selection_requested = true;
 }
 
 /// Creates the Line tool's line from `start` to `end` as a two-point pen path, and selects it.

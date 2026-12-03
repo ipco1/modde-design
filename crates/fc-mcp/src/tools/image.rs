@@ -1,6 +1,6 @@
-//! Tools for image, GIF and video cards (DR5.5): crop, adjust, replace, origin, plus two reads: one card's file
-//! (`image_info`, what "Download original" and "Copy file path" give the user) and the project gallery
-//! (`project_images`, DR5.5.2).
+//! Tools for image, GIF and video cards (DR5.5): crop, adjust, replace, origin, plus three reads: one card's file
+//! (`image_info`, what "Download original" and "Copy file path" give the user), the project gallery
+//! (`project_images`, DR5.5.2) and the picture with its drawings baked in (`image_export`, DR5.17.6).
 //!
 //! `image_crop` and `image_replace` fill in the file's pixel size from its header when the agent leaves it out,
 //! so the card takes the right shape like it does in the app. `image_replace` also takes a file to import.
@@ -55,7 +55,59 @@ pub(super) fn tools() -> Vec<Tool> {
             schema: || schemars::schema_for!(ProjectImagesArgs),
             run: |server, args| project_images(server, parse::<ProjectImagesArgs>(args)?),
         },
+        Tool {
+            name: "image_export",
+            desc: Desc::Schema("Saves an image with its drawings drawn on it."),
+            schema: || schemars::schema_for!(ImageExportArgs),
+            run: |server, args| export(server, parse::<ImageExportArgs>(args)?),
+        },
     ]
+}
+
+/// Saves the whole picture of an image card, at its own size, with the drawings stuck to the card drawn on it, as a
+/// PNG (the image viewer's "Download original" on an image you drew on, DR5.17.6). Strokes drawn on a cropped card
+/// land on the same spot of the uncropped picture. An image without drawings, a GIF, an SVG or a video has nothing
+/// to bake: copy its file from `image_info`'s `path` instead. Returns the file's pixel size; the PNG is also
+/// returned as an image.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ImageExportArgs {
+    pub board: BoardId,
+    /// An image card.
+    pub item: Id,
+    /// Absolute path of the PNG to write, ending in `.png`.
+    pub save_to: String,
+}
+
+#[derive(Serialize)]
+struct ImageExported {
+    saved_to: String,
+    width: u32,
+    height: u32,
+    /// Turned into an MCP image block by `tool_result`.
+    #[serde(rename = "_mcp_image")]
+    image: crate::McpImage,
+}
+
+fn export(server: &mut Server, args: ImageExportArgs) -> Result<Value, String> {
+    let path = super::design_tree::check_png_path(&args.save_to)?;
+    let (doc, _) = server.board_doc(args.board)?;
+    let asset = media_asset(&doc, args.item).ok_or_else(|| format!("item {} is not an image card", args.item))?;
+    let size = source_size(server, &asset).ok_or("the image's file is missing or unreadable")?;
+    let file = fc_core::assets::asset_path(&project::assets_dir(server.root()), &asset);
+    let bytes = std::fs::read(&file).map_err(|error| format!("can't read {}: {error}", file.display()))?;
+    let png = fc_render::drawn_image::render(&doc, args.item, &asset, &bytes, size)?.ok_or(
+        "nothing to draw on this picture (no drawing on it, or a GIF, SVG or video); copy its file from image_info",
+    )?;
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder).map_err(|error| format!("can't create {}: {error}", folder.display()))?;
+    }
+    std::fs::write(&path, &png.bytes).map_err(|error| format!("can't write {}: {error}", path.display()))?;
+    to_json(ImageExported {
+        saved_to: path.display().to_string(),
+        width: png.width,
+        height: png.height,
+        image: crate::McpImage { data: crate::base64::encode(&png.bytes), mime_type: "image/png".into() },
+    })
 }
 
 /// MCP tool name of an image command.

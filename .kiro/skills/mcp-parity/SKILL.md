@@ -100,12 +100,14 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Play / pause a video | — | UI-only: hover/selection playback is viewport feedback; the file is unchanged |
 | Image bank: search free images, add one with its credit (toolbar More / canvas menu "Image bank…", DR15.4) | `image_bank_search` (read), `image_bank_add` | [x] |
 | Play a YouTube / Vimeo card in the mini player (double-click, "Play in mini player") | — | UI-only: playback in a browser window; the card is unchanged |
-| Drag a link or an image in from a browser | `url_add`, `media_import` `{url}` | blocked in the app (winit drops non-file URIs); paste works |
+| Drag a link or an image in from a browser | `url_add`, `media_import` `{url}` | blocked in the app (winit 0.30 drops non-file URIs on X11 and reads only `CF_HDROP` on Windows; fixed on winit master, not in a release eframe uses); paste works |
 
 ### View and app
 | Action (UI) | Planned tool | Status |
 |:--|:--|:--|
 | Undo / redo (Ctrl+Z, Ctrl+Shift+Z) | `history_undo`, `history_redo` | [x] |
+| History window, Changes tab: what changed, who, when, kind, board; filters by person or agent, kind and period; survives a restart (the project's `.history/journal.jsonl`) | `history_list` (`since`, `until`, `author`, `kinds`, `board`, `limit`) | [x] |
+| History window, Versions tab: Project / This board switch, save a version of one board, restore a board | `version_save` / `version_list` / `version_compare` (`board`), `version_restore` (`board` without `item`) | [x] |
 | Save (Ctrl+S, autosave) | implicit: every tool call saves (live: the app saves) | [x] |
 | Zoom in/out/100 %/fit, pan | `view_set` (live mode) | [x] |
 | Toggle sidebar / inspector | `view_set` (live mode) | [x] |
@@ -115,6 +117,7 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Export board as image/PDF (canvas menu Export board ▸, item menu Export selection ▸) | `board_export` (live only: the app draws it) | [x] |
 | Present the board, the selection or the zones; next/previous slide (Ctrl+Alt+P, arrows, Esc) | `present` (live) | [x] |
 | Lock editing for me (canvas menu "Lock editing") | `view_set` `editing_locked` (live) | [x] |
+| Hide or show all comments (canvas menu View ▸ Show comments) | `view_set` `comments_hidden` (live) | [x] |
 | Preferences: undo/redo buttons, 12/24 h clock, shortcuts on/off, new board grid and zoom; Settings › General (open on start, restore zoom and position, projects folder, check for updates) and Appearance (System theme, interface scale, reduce motion) | `prefs_set` (live) | [x] |
 | Settings: Show in folder, Check now, About's links and Report a problem | — | UI-only: this computer's file manager, browser and network; no shared data changes |
 | Shortcuts window (`?`) | — | UI-only: a reference; switching a shortcut off is `prefs_set` | 
@@ -214,7 +217,9 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Image stack: stack, unstack, reorder, take out | `image_stack_create`, `image_stack_split`, `image_stack_reorder`, `image_stack_pull` | [x] |
 | Image viewer zoom and pan | — | UI-only: viewing |
 | File card: import, fill, page, save a copy | `file_import`, `file_update`, `file_export` | [x] |
+| Drop a Word or Markdown file (a page), document card menu "Import text as a page" / "Import as a page" / "Add pages as images", the toast's "Split into cards" (DR14.3.1–2) | `document_import` (`into`: `page`, `cards`, `images`) | [x] |
 | Video frame grab; speed | `video_frame_grab`; speed is UI-only (playback) | [x] |
+| YouTube / Vimeo card "Grab frame ›" (cover, near the start, middle, near the end; DR5.8.3) | `video_frame_grab` `still` | [x] |
 | Audio: loop region, sound, cover; play/pause/seek | `audio_update`, `file_import` (`item`); playback UI-only | [x] |
 | Swatch: new, edit, palette from an image | `swatch_create`, `swatch_update`, `swatch_palette_from_image` | [x] |
 | Font card: edit, upload, installed fonts, Google fonts | `font_update`, `font_import`, `font_system_list` (read), `project_font_create` (`source: library google_fonts`) | [x] |
@@ -229,6 +234,8 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Lines: free ends, style, routing, reconnect, waypoints | `line_create`, `link_style`, `link_reconnect`, `link_update` | [x] |
 | Drawing: strokes, erase, hide, sketch card | `drawing_stroke_add`, `drawing_strokes_erase`, `drawing_erase`, `drawing_update` | [x] |
 | Comment: add, edit, delete, resolve | `comment_add`, `comment_edit`, `comment_delete`, `comment_resolve` | [x] |
+| Comment on an item (item menu or inspector "Comment"): a thread anchored next to it, following it; detach; the open-comment count on each item; the thread's colour (inspector) | `comment_start`, `comment_anchor`, `comment_list` (read; `open_counts`), `item_style` `fill` | [x] |
+| Mentions in comments (`@name`): a notice when an agent mentions the user | notices are UI-only (Settings > Notifications); the text is `comment_start` / `comment_add` | UI-only |
 
 ### Rich text (DR6)
 | Action (UI) | Tool | Status |

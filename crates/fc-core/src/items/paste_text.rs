@@ -10,6 +10,11 @@
 //! File paths and images are pasted by the app's import (they become media or file cards), not here. Links are read
 //! by `kinds::bookmark::kind_for_url`, the same reader a typed URL and `url_add` use. In the app a pasted link goes
 //! through `web::add_url`, which also fetches its preview and downloads image links.
+//!
+//! Whole documents from outside (a dropped Markdown or Word file, a PDF's text) become pages in [`document`].
+
+pub mod document;
+mod docx;
 
 use crate::kinds::bookmark::kind_for_url;
 use crate::model::ItemKind;

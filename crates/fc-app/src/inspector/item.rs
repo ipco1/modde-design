@@ -58,16 +58,20 @@ pub(super) fn panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
     run_actions(app, wants);
 }
 
-/// The kind as the title, the item's name under it, a comment button (Soon) and the "…" menu.
+/// The kind as the title, the item's name under it, a comment button (DR10.5.1) and the "…" menu.
 fn header_section(app: &mut FrankApp, ui: &mut egui::Ui, item: &Item) {
     let subtitle = item.name.trim();
+    let mut wants_comment = false;
     let actions = |ui: &mut egui::Ui| {
-        // ponytail: comments anchored to an item come with DR10.5; until then a Comment card does it.
-        let why = "Comments on an item are coming soon. Add a Comment card from the toolbar.";
-        super::icon_button_if(ui, Icon::ChatCircle, "Comment", false, why);
+        let can_comment = !matches!(item.kind, ItemKind::Comment(_));
+        let why = "This is a comment thread already. Reply in it.";
+        wants_comment = super::icon_button_if(ui, Icon::ChatCircle, "Comment", can_comment, why).clicked();
     };
     let subtitle = header_subtitle(item, subtitle);
     super::header_with_actions(ui, item.kind.label(), subtitle, actions, |ui| item_menu(app, ui, item));
+    if wants_comment {
+        cards::comment_start(app, item.id);
+    }
 }
 
 /// Under the kind: a note's title (its first line, without the heading marks), else the item's name.

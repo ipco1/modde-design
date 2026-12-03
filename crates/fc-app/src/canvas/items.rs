@@ -7,7 +7,7 @@ use super::{camera::Camera, emit};
 use crate::app::FrankApp;
 use crate::theme;
 use eframe::egui::{self, Painter, Rect, Stroke, StrokeKind, epaint, vec2};
-use fc_core::{Command, Document, Id, Item, Transform, V2, command};
+use fc_core::{Command, Document, Id, Item, ItemKind, Transform, V2, command};
 use std::collections::{HashMap, HashSet};
 
 /// Items whose screen box is this close to the canvas are still painted, so shadows and outlines don't pop in.
@@ -53,6 +53,7 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
     let marks = StoryMarks { current: story_current, start: story_start };
     let has_literal_colors = crate::design::is_design_board(app);
     let shown_only = crate::present::shown_only(&app.present_ui, &app.export_ui);
+    let are_comments_hidden = app.canvas.view.are_comments_hidden;
     let frames = app.design_ui.frames.refresh(&app.doc, app.current, app.doc_revision);
     let masks = app.design_ui.masks.refresh(&app.doc, app.current, app.doc_revision);
     let clip_painters = frame_clip_painters(&app.doc, frames, &cam, painter, rect, time);
@@ -95,7 +96,9 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
             continue;
         }
         let is_left_out = shown_only.is_some_and(|only| !only.contains(&item.id));
-        if item.is_hidden || frames.is_hidden_by_frame(item.id) || masks.is_mask(item.id) || is_left_out {
+        let is_hidden_comment = are_comments_hidden && matches!(item.kind, ItemKind::Comment(_));
+        let is_hidden = item.is_hidden || is_hidden_comment || frames.is_hidden_by_frame(item.id);
+        if is_hidden || masks.is_mask(item.id) || is_left_out {
             continue;
         }
         let transform = app.doc.transform_at(item, time);

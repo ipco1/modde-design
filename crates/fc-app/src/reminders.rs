@@ -16,8 +16,13 @@
 //! calls [`agent_finished`]), and an agent commented on a board (read from the operation log like assignments).
 //! Each kind has its switch there ([`NoticeSwitches`]), notices can also go to the desktop, and a chime can play
 //! with them; both run on the notifier's worker thread.
-// ponytail: notifications by email or push, and for other people, are DR10.7. Reminders missed while the app was
-// closed show when it starts (up to `CATCH_UP` back), once per run, since nothing stores which were shown.
+// ponytail: notifications by email or push, and for other people, are DR10.7. A mention of anyone but the local user
+// (and every mention by the user) has nobody to tell without accounts and a server.
+//
+// The reminders shown are remembered in the project folder (`reminders/shown.rs`), so a restart shows only the
+// ones missed since (up to `CATCH_UP` back), once.
+
+mod shown;
 
 use crate::app::FrankApp;
 use crate::icons::{self, Icon};
@@ -25,13 +30,16 @@ use crate::theme;
 use crate::widgets::{self, ButtonKind, ButtonSize};
 use eframe::egui::{self, Align2, Id, Order, RichText, Ui, vec2};
 use fc_core::ids::{PersonId, TicketId};
+use fc_core::kinds::comment::CommentCommand;
+use fc_core::project_info::Person;
 use fc_core::model::{Document, ItemKind};
 use fc_core::tasks::{TaskRef, TicketAt, TodoTaskAt, is_done_column};
 use fc_core::workspace::{BoardId, Workspace};
-use fc_core::{Author, richtext};
+use fc_core::{Author, people, richtext};
 use fc_core::Journal;
 use fc_core::ids::OperationId;
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::time::Duration;
 
 /// How far back a reminder missed while the app was closed still shows at start.
@@ -61,8 +69,16 @@ pub struct RemindersState {
     /// Reminders ahead and the ones already due this run, earliest first.
     schedule: Vec<Scheduled>,
     started_ms: Option<i64>,
-    /// Reminders already shown in this run, so a rebuilt schedule doesn't show them again.
+    /// Reminders already shown, in this run or an earlier one, so a rebuilt schedule or a restart doesn't show them
+    /// again.
     fired: HashSet<(TaskRef, String)>,
+    /// The same reminders as the project's file lists them, newest last (shown.rs).
+    shown_log: Vec<shown::Shown>,
+    /// The file was read (the first frame that looks at reminders).
+    is_shown_loaded: bool,
+    /// A reminder was shown since the file was last written.
+    has_unsaved_shown: bool,
+    shown_saver: shown::Saver,
     /// The tasks assigned to the user at the last scan (`None` before the first), to notice new assignments.
     assigned_to_me: Option<HashSet<TaskRef>>,
     /// The newest operation of the log at the last scan.
@@ -135,6 +151,8 @@ pub enum NoticeKind {
     AgentFinished { detail: String },
     /// An agent commented on a board.
     Commented { by: String },
+    /// An agent's comment mentions the user (`@Me`).
+    Mentioned { by: String },
 }
 
 /// What a notice's Open button shows.
@@ -158,11 +176,13 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     let now = crate::clock::now();
     let switches = NoticeSwitches::now();
     let started_ms = *app.reminders_ui.started_ms.get_or_insert(now.unix_ms);
+    load_shown(&mut app.reminders_ui, &app.root, now.unix_ms);
     if app.reminders_ui.revision != Some(app.doc_revision) {
         rescan(app, switches);
     }
     let today = crate::clock::Today { date: &now.date, format: crate::prefs::get().date_format };
     fire_due(&mut app.reminders_ui, now.unix_ms, started_ms, today, switches);
+    save_shown(&mut app.reminders_ui, &app.root, now.unix_ms);
     if let Some(next) = app.reminders_ui.schedule.iter().find(|scheduled| scheduled.at_ms > now.unix_ms) {
         let wait = Duration::from_millis(u64::try_from(next.at_ms - now.unix_ms).unwrap_or(0));
         ctx.request_repaint_after(wait.min(MAX_WAKE));
@@ -174,18 +194,45 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     }
 }
 
+/// Reads the reminders shown in earlier runs, once.
+fn load_shown(state: &mut RemindersState, root: &Path, now_ms: i64) {
+    if state.is_shown_loaded {
+        return;
+    }
+    state.is_shown_loaded = true;
+    // Reminders shown before the file was read (a test, a very early frame) stay in the list.
+    let earlier = shown::load(root, now_ms);
+    state.fired.extend(earlier.iter().map(|entry| (entry.task, entry.reminder.clone())));
+    state.shown_log.splice(0..0, earlier);
+}
+
+/// Writes the list of shown reminders when one was shown since the last write.
+fn save_shown(state: &mut RemindersState, root: &Path, now_ms: i64) {
+    if !state.has_unsaved_shown {
+        return;
+    }
+    state.has_unsaved_shown = false;
+    shown::prune(&mut state.shown_log, now_ms);
+    state.shown_saver.save(root, state.shown_log.clone());
+}
+
 /// Rebuilds the schedule, compares the user's assignments with the last scan's, and notices agents' new comments.
 fn rescan(app: &mut FrankApp, switches: NoticeSwitches) {
     let scan = scan(&app.ws, Some((app.current, &app.doc)));
     let after = app.reminders_ui.last_operation;
     let agents = agents_since(&app.journal, after);
-    let comments = if switches.comments { agent_comments_since(&app.journal, after) } else { Vec::new() };
+    let comments = if switches.comments {
+        agent_comments_since(&app.journal, after, &app.ws.people)
+    } else {
+        Vec::new()
+    };
     let state = &mut app.reminders_ui;
     state.revision = Some(app.doc_revision);
     state.last_operation = app.journal.operations().next_back().map(|operation| operation.id);
     state.schedule = scan.schedule;
     for comment in comments {
-        let kind = NoticeKind::Commented { by: comment.by };
+        let by = comment.by;
+        let kind = if comment.mentions_user { NoticeKind::Mentioned { by } } else { NoticeKind::Commented { by } };
         let notice = Notice { kind, target: comment.target, title: comment.text };
         push_notice(state, notice, switches);
     }
@@ -225,24 +272,30 @@ struct AgentComment {
     by: String,
     target: NoticeTarget,
     text: String,
+    /// Its text mentions the local user (DR10.5.4).
+    mentions_user: bool,
 }
 
-/// The comments agents posted after operation `after`, oldest first. With `None` (the first scan) there are none:
-/// what was in the log before the app looked is not news.
-fn agent_comments_since(journal: &Journal, after: Option<OperationId>) -> Vec<AgentComment> {
+/// The comments agents posted after operation `after`, oldest first: a reply in a thread (`comment_add`) or a new
+/// thread on an item (`comment_start`). With `None` (the first scan) there are none: what was in the log before
+/// the app looked is not news. `people` tells which mentions are of the local user.
+fn agent_comments_since(journal: &Journal, after: Option<OperationId>, people: &[Person]) -> Vec<AgentComment> {
     let Some(after) = after else { return Vec::new() };
     let newer = journal.operations().rev().take_while(|operation| operation.id > after);
     let mut comments: Vec<AgentComment> = newer
         .filter_map(|operation| {
             let Author::Agent { client } = &operation.stamp.by else { return None };
-            let fc_core::Command::Comment(fc_core::kinds::comment::CommentCommand::Add(add)) = &operation.command else {
-                return None;
+            let fc_core::Command::Comment(command) = &operation.command else { return None };
+            let (board, item, text) = match command {
+                CommentCommand::Add(add) => (add.board, add.item, &add.text),
+                CommentCommand::Start(start) => (start.board, start.item, &start.text),
+                _ => return None,
             };
-            let target = NoticeTarget::Item { board: add.board, item: add.item };
-            Some(AgentComment { by: client.clone(), target, text: richtext::plain_text(&add.text) })
+            let mentions_user = people::mentioned(text, people).contains(&PersonId::LOCAL);
+            let target = NoticeTarget::Item { board, item };
+            Some(AgentComment { by: client.clone(), target, text: richtext::plain_text(text), mentions_user })
         })
-        .collect();
-    comments.reverse();
+        .collect();    comments.reverse();
     comments
 }
 
@@ -265,6 +318,9 @@ fn fire_due(
         .collect();
     for scheduled in due {
         state.fired.insert((scheduled.task, scheduled.reminder.clone()));
+        let entry = shown::Shown { task: scheduled.task, reminder: scheduled.reminder.clone(), at_ms: scheduled.at_ms };
+        state.shown_log.push(entry);
+        state.has_unsaved_shown = true;
         if !switches.task_reminders {
             continue;
         }
@@ -302,6 +358,7 @@ fn desktop_text(notice: &Notice) -> (String, String) {
         NoticeKind::Assigned { by } => (format!("Assigned to you: {}", notice.title), format!("By {by}")),
         NoticeKind::AgentFinished { detail } => (notice.title.clone(), detail.clone()),
         NoticeKind::Commented { by } => (format!("{by} commented"), notice.title.clone()),
+        NoticeKind::Mentioned { by } => (format!("{by} mentioned you"), notice.title.clone()),
     }
 }
 
@@ -510,12 +567,13 @@ fn notice_card(ui: &mut Ui, notice: &Notice) -> Option<NoticeChoice> {
         NoticeKind::Assigned { by } => ("Assigned to you", Some(format!("By {by}"))),
         NoticeKind::AgentFinished { detail } => ("Agent finished", Some(detail.clone())),
         NoticeKind::Commented { by } => ("Comment", Some(format!("By {by}"))),
+        NoticeKind::Mentioned { by } => ("Mention", Some(format!("By {by}"))),
     };
     let icon = match notice.kind {
         NoticeKind::Reminder { .. } => Icon::Clock,
         NoticeKind::Assigned { .. } => Icon::User,
         NoticeKind::AgentFinished { .. } => Icon::Robot,
-        NoticeKind::Commented { .. } => Icon::ChatCircle,
+        NoticeKind::Commented { .. } | NoticeKind::Mentioned { .. } => Icon::ChatCircle,
     };
     let mut choice = None;
     ui.spacing_mut().item_spacing.y = NOTICE_LINE_GAP;
@@ -750,6 +808,62 @@ mod tests {
         ]));
         let texts: Vec<String> = scan(&ws, None).schedule.into_iter().map(|scheduled| scheduled.text).collect();
         assert_eq!(texts, ["Mine", "Nobody's"]);
+    }
+
+    #[test]
+    fn a_reminder_shown_before_a_restart_is_not_shown_again() {
+        let root = std::env::temp_dir().join(format!("fc-reminders-restart-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let ws = workspace_with_tasks(serde_json::json!([{ "text": "Light candles", "reminder": "2026-11-26T09:00" }]));
+        let at = crate::clock::unix_ms_of_local("2026-11-26T09:00").unwrap();
+        let mut first_run = state_for(&ws);
+        load_shown(&mut first_run, &root, at);
+        fire_due_on(&mut first_run, at, at - MINUTE_MS, "2026-11-26");
+        assert_eq!(first_run.notices.len(), 1);
+        save_shown(&mut first_run, &root, at);
+        for _ in 0..100 {
+            if !shown::load(&root, at).is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // The app starts again a minute later, inside the catch-up window: the reminder was shown already.
+        let mut second_run = state_for(&ws);
+        load_shown(&mut second_run, &root, at + MINUTE_MS);
+        fire_due_on(&mut second_run, at + MINUTE_MS, at + MINUTE_MS, "2026-11-26");
+        assert!(second_run.notices.is_empty(), "shown before the restart, not shown again");
+        let mut forgetful = state_for(&ws);
+        fire_due_on(&mut forgetful, at + MINUTE_MS, at + MINUTE_MS, "2026-11-26");
+        assert_eq!(forgetful.notices.len(), 1, "without the file it would show again");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_agent_comment_that_mentions_the_user_is_a_mention_notice() {
+        let dir = std::env::temp_dir().join(format!("fc-reminders-mention-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut app = FrankApp::new(Some(dir.clone()));
+        let board = app.current;
+        let note: ItemKind = serde_json::from_value(serde_json::json!({ "Note": { "text": "Cover" } })).unwrap();
+        let pos = Some(v2(0.0, 0.0));
+        let create = ItemCreate { board, kind: note, pos, size: None, name: None, wall: None, index: None };
+        let item = app.dispatch(Command::ItemCreate(create)).unwrap().items[0];
+        rescan(&mut app, NoticeSwitches::default());
+        let agent = Author::Agent { client: "kiro".into() };
+        let key = TransactionKey::AgentTurn { turn: 1 };
+        let start = |text: &str| {
+            let start = fc_core::kinds::comment::CommentStart { board, item, text: text.into() };
+            Command::Comment(CommentCommand::Start(start))
+        };
+        app.dispatch_as(start("Too dark for the cover, @Me?"), agent.clone(), key).unwrap();
+        app.dispatch_as(start("Crop it tighter"), agent, TransactionKey::AgentTurn { turn: 1 }).unwrap();
+        rescan(&mut app, NoticeSwitches::default());
+        let kinds: Vec<&NoticeKind> = app.reminders_ui.notices.iter().map(|notice| &notice.kind).collect();
+        assert_eq!(
+            kinds,
+            [&NoticeKind::Mentioned { by: "kiro".into() }, &NoticeKind::Commented { by: "kiro".into() }]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

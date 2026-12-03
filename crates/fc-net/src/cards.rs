@@ -9,10 +9,11 @@ use crate::page::{self, Oembed, PagePreview};
 use crate::tiles::{self, MapViewError};
 use crate::{FetchError, Fetched, Limits, fetch, fetch_start, resolve};
 use fc_core::assets::{self, AssetError, AssetId, ImportedAsset};
-use fc_core::kinds::bookmark::{BookmarkUpdate, FetchedPreview};
+use fc_core::kinds::bookmark::{BookmarkUpdate, EmbedProvider, FetchedPreview, WebEmbed};
 use fc_core::kinds::map::MapUpdate;
 use fc_core::kinds::{Bookmark, Place};
 use fc_core::origin::Origin;
+use fc_core::video::WebFrame;
 use fc_core::{BoardId, Id, MediaKind};
 use std::path::Path;
 use std::time::Duration;
@@ -27,6 +28,8 @@ const OEMBED_MAX_BYTES: u64 = 256 * 1024;
 // ponytail: 200 MB / 2 min is a guess at "a long GIF or a short clip"; DR5.7.2 makes size limits a setting.
 pub const MEDIA_MAX_BYTES: u64 = 200 * 1024 * 1024;
 const MEDIA_TIMEOUT: Duration = Duration::from_secs(120);
+/// Width asked of Vimeo for a video's cover picture (pixels): sharp on a card, a few hundred KB.
+const VIMEO_FRAME_WIDTH: u32 = 1280;
 
 /// Why a card couldn't be filled in. The `Display` text is written for the user or the agent that asked.
 #[derive(Debug)]
@@ -39,6 +42,8 @@ pub enum CardFetchError {
     MapView(MapViewError),
     /// A map card with nothing to look up (no coordinates and no link).
     NoPlace,
+    /// A web video's service has no picture of the still asked for, and why.
+    NoStill(String),
 }
 
 impl std::fmt::Display for CardFetchError {
@@ -49,6 +54,7 @@ impl std::fmt::Display for CardFetchError {
             CardFetchError::Asset(reason) => write!(f, "couldn't store the download: {reason}"),
             CardFetchError::MapView(error) => error.fmt(f),
             CardFetchError::NoPlace => f.write_str("the map has no link or coordinates to look up"),
+            CardFetchError::NoStill(reason) => f.write_str(reason),
         }
     }
 }
@@ -129,6 +135,40 @@ pub fn download_media(assets_dir: &Path, url: &str) -> Result<(ImportedAsset, Or
         too_large @ AssetError::TooLarge { .. } => CardFetchError::Asset(too_large.to_string()),
     })?;
     Ok((imported, Origin::of_url(url)))
+}
+
+/// Downloads still `frame` of the web video `embed` into `assets/` (DR5.8.3): YouTube's picture of it (the HD one
+/// when the video has one, else the 480×360 one), or Vimeo's cover from its oEmbed answer. Only the services'
+/// public picture addresses are fetched, never the video.
+pub fn web_video_frame(assets_dir: &Path, embed: &WebEmbed, frame: WebFrame) -> Result<ImportedAsset, CardFetchError> {
+    if !WebFrame::offered_by(embed).contains(&frame) {
+        return Err(CardFetchError::NoStill(format!("{} gives only a cover picture", embed.provider_name())));
+    }
+    let urls = match embed.provider {
+        EmbedProvider::Youtube => frame.youtube_urls(embed),
+        EmbedProvider::Vimeo => {
+            let endpoint = format!("{}&width={VIMEO_FRAME_WIDTH}", embed.oembed_url());
+            fetch_oembed(&endpoint)?.thumbnail_url.into_iter().collect()
+        }
+    };
+    let mut last_error = CardFetchError::NoStill(format!("{} has no picture of this video", embed.provider_name()));
+    for url in urls {
+        let limits = Limits { max_bytes: IMAGE_MAX_BYTES, ..Limits::default() };
+        // The HD still is missing for videos that aren't HD (404): the next address is the fallback.
+        let fetched = match fetch(&url, limits) {
+            Ok(fetched) => fetched,
+            Err(error) => {
+                last_error = error.into();
+                continue;
+            }
+        };
+        let imported = assets::import_bytes(assets_dir, &fetched.body, "jpg", &file_name(&url)).map_err(asset_error)?;
+        if imported.kind == MediaKind::Image {
+            return Ok(imported);
+        }
+        last_error = CardFetchError::NotMedia(url);
+    }
+    Err(last_error)
 }
 
 /// What a page or video site said, before its pictures are stored.
@@ -267,6 +307,33 @@ mod tests {
         let dir = std::env::temp_dir();
         let place = Place { name: "Somewhere".into(), ..Default::default() };
         assert!(matches!(map_preview(&dir, 1, 2, &place), Err(CardFetchError::NoPlace)));
+    }
+
+    #[test]
+    fn a_vimeo_video_has_no_still_but_its_cover_and_nothing_is_fetched_for_one() {
+        let dir = std::env::temp_dir().join(format!("fc-net-still-{}", std::process::id()));
+        let vimeo = WebEmbed { provider: EmbedProvider::Vimeo, video_id: "42".into() };
+        let error = web_video_frame(&dir, &vimeo, WebFrame::Middle).unwrap_err();
+        assert!(matches!(error, CardFetchError::NoStill(_)), "{error}");
+        let broken = WebEmbed { provider: EmbedProvider::Youtube, video_id: "../x".into() };
+        assert!(matches!(web_video_frame(&dir, &broken, WebFrame::Cover), Err(CardFetchError::NoStill(_))));
+        assert!(!dir.exists(), "nothing was written");
+    }
+
+    /// Real fetches, for a manual check: `cargo test -p fc-net -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "needs the internet"]
+    fn real_stills_of_a_youtube_and_a_vimeo_video() {
+        let dir = tempfile_dir("stills");
+        let youtube = WebEmbed { provider: EmbedProvider::Youtube, video_id: "dQw4w9WgXcQ".into() };
+        for frame in WebFrame::ALL {
+            let still = web_video_frame(&dir, &youtube, frame).unwrap();
+            println!("youtube {frame:?}: {:?}", still.size);
+            assert_eq!(still.kind, MediaKind::Image);
+        }
+        let vimeo = WebEmbed { provider: EmbedProvider::Vimeo, video_id: "76979871".into() };
+        let cover = web_video_frame(&dir, &vimeo, WebFrame::Cover).unwrap();
+        println!("vimeo cover: {:?}", cover.size);
     }
 
     /// Real fetches, for a manual check: `cargo test -p fc-net -- --ignored --nocapture`.

@@ -428,9 +428,9 @@ fn handle(app: &mut FrankApp, ctx: &egui::Context, req: Request, from: Option<&C
             }
         }
         Request::History => Response::ok(app.journal.history()),
-        Request::VersionSave { name, client } => {
+        Request::VersionSave { name, client, board } => {
             let author = fc_core::Author::Agent { client };
-            match crate::versions::live_save(app, &name, author) {
+            match crate::versions::live_save(app, &name, board, author) {
                 Ok(info) => Response::ok(info),
                 Err(error) => Response::err(error),
             }

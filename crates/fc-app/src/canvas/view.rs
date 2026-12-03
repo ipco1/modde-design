@@ -31,6 +31,11 @@ pub struct ViewState {
     pub is_snap_toggled: bool,
     /// Space is held over the canvas and no drag of a tool is running: the primary button pans (DR3.2).
     pub is_space_panning: bool,
+    /// Comment threads and the marks on items that have one aren't drawn or clicked (DR10.5.6, canvas menu
+    /// "Hide comments", `view_set comments_hidden`). Session only; the threads stay on the board.
+    pub are_comments_hidden: bool,
+    /// The open-comment count of each item, for the pins (comment_pins.rs).
+    pub pin_counts: super::comment_pins::PinCounts,
     pub dots: DotCache,
     pub minimap: MinimapState,
     pub scrollbars: ScrollbarState,
@@ -153,6 +158,9 @@ pub fn apply_view_set(app: &mut FrankApp, view_set: &ViewSet) {
     if let Some(avoids_overlaps) = view_set.avoids_overlaps {
         view.prefs.avoids_overlaps = avoids_overlaps;
     }
+    if let Some(are_hidden) = view_set.comments_hidden {
+        view.are_comments_hidden = are_hidden;
+    }
 }
 
 #[cfg(test)]
@@ -172,6 +180,19 @@ mod tests {
         assert!(app.canvas.view.fit_selection_requested);
         assert!(!app.canvas.view.prefs.double_click_creates_note);
         assert!(!app.canvas.view.prefs.is_minimap_shown);
+    }
+
+    #[test]
+    fn view_set_hides_and_shows_comments_without_touching_the_board() {
+        let dir = std::env::temp_dir().join(format!("fc-view-comments-{}", std::process::id()));
+        let mut app = FrankApp::new(Some(dir));
+        assert!(!app.canvas.view.are_comments_hidden);
+        apply_view_set(&mut app, &ViewSet { comments_hidden: Some(true), ..Default::default() });
+        assert!(app.canvas.view.are_comments_hidden);
+        apply_view_set(&mut app, &ViewSet { minimap: Some(false), ..Default::default() });
+        assert!(app.canvas.view.are_comments_hidden, "another field leaves it");
+        apply_view_set(&mut app, &ViewSet { comments_hidden: Some(false), ..Default::default() });
+        assert!(!app.canvas.view.are_comments_hidden);
     }
 
     #[test]

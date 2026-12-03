@@ -11,9 +11,10 @@
 use eframe::egui;
 use fc_core::assets::{self, ImportedAsset};
 use fc_core::command::Command;
-use fc_core::kinds::bookmark::BookmarkUpdate;
+use fc_core::kinds::bookmark::{BookmarkUpdate, WebEmbed};
 use fc_core::kinds::{Bookmark, BookmarkCommand, MapCommand, Place};
 use fc_core::origin::Origin;
+use fc_core::video::WebFrame;
 use fc_core::{BoardId, Id, MediaKind, V2};
 use fc_net::cards;
 use fc_net::image_bank::{self, BankImage, BankPage};
@@ -42,6 +43,8 @@ pub enum Job {
     BankThumbnail { image: BankImage },
     /// Download a bank image for a new card at `at`, credited to its author, source and licence.
     BankImage { board: BoardId, image: BankImage, at: V2 },
+    /// Download a still of the web video card `item` (DR5.8.3), for a frame next to it.
+    WebFrame { board: BoardId, item: Id, embed: WebEmbed, still: WebFrame },
 }
 
 /// A finished job.
@@ -64,6 +67,8 @@ pub enum DoneResult {
     BankPage { query: String, page: u32, result: Result<BankPage, String> },
     /// A bank thumbnail, decoded; `None` when it couldn't be fetched or read.
     BankThumbnail { id: String, thumbnail: Option<egui::ColorImage> },
+    /// A web video's still is in `assets/`: place it next to the video card `item`.
+    WebFrame { board: BoardId, item: Id, asset: ImportedAsset, still: WebFrame },
 }
 
 /// The worker threads and their channels. Threads start on the first [`NetWorkers::submit`].
@@ -175,6 +180,13 @@ fn run(assets_dir: &Path, job: Job) -> Done {
             let result = match image_bank::download(assets_dir, &image) {
                 Ok((asset, origin)) => DoneResult::Media { board, at, asset, origin },
                 Err(error) => DoneResult::Failed(format!("Couldn't add “{}” from the image bank: {error}", image.title)),
+            };
+            Done { card: None, result }
+        }
+        Job::WebFrame { board, item, embed, still } => {
+            let result = match cards::web_video_frame(assets_dir, &embed, still) {
+                Ok(asset) => DoneResult::WebFrame { board, item, asset, still },
+                Err(error) => DoneResult::Failed(format!("Couldn't grab the frame: {error}")),
             };
             Done { card: None, result }
         }

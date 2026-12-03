@@ -30,3 +30,5 @@ libc = "0.2"
 
 [dev-dependencies]
 tempfile.workspace = true
+# Builds small Word files (.docx is a zip) for the document_import tests; the same zip fc-core reads them with.
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }

@@ -33,11 +33,20 @@ pub fn hit(doc: &Document, point: V2, time: f32) -> Option<Id> {
 }
 
 /// [`hit`] on the open board, through its index (a full scan if a command changed the board earlier this frame).
+/// A comment card is not under the point while comments are hidden.
 pub fn hit_at(app: &FrankApp, point: V2) -> Option<Id> {
-    if !is_index_fresh(app) || app.design_ui.frames.has_hidden_content() {
-        return hit(&app.doc, point, app.time);
-    }
-    app.canvas.view.index.hit(&app.doc, point, app.time)
+    let id = if !is_index_fresh(app) || app.design_ui.frames.has_hidden_content() {
+        hit(&app.doc, point, app.time)
+    } else {
+        app.canvas.view.index.hit(&app.doc, point, app.time)
+    };
+    id.filter(|id| !is_hidden_comment(app, *id))
+}
+
+/// Whether id is a comment card that the view hides (DR10.5.6).
+fn is_hidden_comment(app: &FrankApp, id: Id) -> bool {
+    let is_comment = app.doc.item(id).is_some_and(|item| matches!(item.kind, fc_core::ItemKind::Comment(_)));
+    app.canvas.view.are_comments_hidden && is_comment
 }
 
 pub(super) fn is_index_fresh(app: &FrankApp) -> bool {
@@ -52,6 +61,9 @@ pub fn pick(app: &mut FrankApp, point: V2, screen: Pos2, rect: Rect, depth: Dept
         return Some(frame);
     }
     let id = hit(&app.doc, point, app.time)?;
+    if is_hidden_comment(app, id) {
+        return None;
+    }
     if !crate::design::is_design_board(app) {
         return Some(id);
     }
