@@ -87,6 +87,8 @@ const ALL_TOOLS: &[&str] = &[
     "free_wall_create", "free_wall_collapse", "free_wall_update", "free_wall_theme", "zone_move",
     "present", "board_export", "project_export", "project_import", "board_card_remove", "board_copy_items",
     "prefs_set",
+    // Draft partials, track E: a design space's preview, an image with its drawings baked in.
+    "space_preview_read", "image_export",
     "text_typography", "layout_set", "layout_remove", "layout_child", "layout_wrap",
     "ruler_guide_add", "ruler_guide_move", "ruler_guide_remove",
     "group_create", "group_ungroup", "polygon_update", "paint_update", "vector_edit", "vector_flatten", "vector_boolean",

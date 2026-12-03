@@ -310,7 +310,7 @@ fn size_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut Vec<
 fn frame_rows(ui: &mut egui::Ui, item: &Item, clips_content: bool, board: BoardId, commands: &mut Vec<Command>) {
     let mut clips = clips_content;
     if widgets::switch(ui, &mut clips, "Clip content").changed() {
-        let update = FrameUpdate { board, item: item.id, clips_content: Some(clips) };
+        let update = FrameUpdate { board, item: item.id, clips_content: Some(clips), is_cover: None };
         commands.push(Command::Frame(FrameCommand::Update(update)));
     }
     ui.horizontal_wrapped(|ui| {

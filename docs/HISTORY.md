@@ -2,6 +2,50 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-02 · Draft partials, track E: space previews, image drawings, layout menu
+Rows of `docs/function-recount.md` (Draft). Every new ability is a core command or read, a core test, an fc-mcp
+tool and an MCP test (`fc-mcp/tests/space_preview_tools.rs`); the app emits the commands through `app.dispatch`.
+- **DR5.21.4 Live preview + cover frame.** A design space card's tile is now a real picture of the space drawn by
+  the Design renderer: the SVG export rasterized with resvg, shared in `fc-render/src/space.rs` (`space::render`)
+  so the app and agents get the same pixels. What it shows is `fc_core::space_card::preview_content`: the cover
+  frame when one is set, else every top-level layer framed together. Cover: `Frame::is_cover` (`kinds/frame.rs`,
+  additive serde field) set with `frame_update` `is_cover` (one cover per board; setting one clears the others;
+  `frame::cover`). In the app, right-click a top-level frame in Design: "Set as cover" / "Remove as cover"
+  (`design/export.rs`). The app's cache is `media/space_preview.rs`: one worker thread, sides 128/256/512 by the
+  size on screen, a fingerprint of the space taken only when the app's revision moves and at most every 500 ms per
+  space, a changed space keeps its old picture with an "Updating" chip and renders again after 2 s of quiet, a
+  card that grows renders bigger at once, pictures unused for 30 s are dropped (512 px ≈ 1 MB of VRAM per card).
+  Until the first picture arrives the tile is the old block thumbnail. `canvas/cards/board.rs` draws it;
+  `FramePreviews::revision()` hands the cache the app's revision without touching `app.rs`.
+- **DR5.21.16 Agent tool reads the preview.** `space_preview_read` (`fc-mcp/src/tools/design.rs`): the PNG as an MCP
+  image, its size, the layers drawn and the cover; `is_empty` for an empty space; refuses a Draft board.
+- **DR5.21.5 Straight to the cover.** The first visit of a space with a cover frame (no camera left there this
+  session) frames and selects the cover instead of everything (`design::go_to_cover_on_first_visit`, run from
+  `design::begin_frame`, so the card's double-click, the switcher, back/forward and `board_open` all get it). Later
+  visits keep the user's camera (my judgment, `// ponytail:`).
+- **DR5.21.15 Mode switch without a card.** Design from a Draft board opens the one space it shows; with no space
+  card while the project has spaces, or cards of several spaces, it opens a dark list of the project's spaces
+  (`design/space_list.rs`, `space_card::spaces_of_project`): each row opens its space, spaces no Draft board shows
+  read "No card", the last row is "New design space". A project without spaces still gets a new space with a
+  Desktop frame. The list is built from the dark menu widgets (no Pencil frame for it; `// ponytail:`).
+- **DR5.17.6 Drawings follow the crop and the download.** `drawing::magnet` keeps a drawing on the same picture
+  pixels when its image's crop (or caption row) changes (`recrop`): a tighter crop enlarges the strokes with the
+  picture, uncropping brings them back. The drawing card and the draw-mode pass cut the ink at a cropped image's
+  picture (`draw_mode::cropped_picture`). "Download original" on a PNG/JPEG/WebP with drawings saves "<name> with
+  drawing.png": the whole picture at its own size with the strokes baked in (`kinds/image/drawings.rs` builds the
+  SVG through the crop, `fc-render/src/drawn_image.rs` rasterizes, the viewer's save thread runs it). GIFs, SVGs,
+  BMPs and videos still download as they are. Agent side: `image_export` (`tools/image.rs`, `save_to` a PNG).
+- **Layout menu: Tree and Flow.** `LAYOUT_CHOICES` (`canvas/arrange_menu.rs`) lists "Mind map from the first
+  selected" and "Flow chart"; the inspector's layout row shows them too (icons share-network and flow-arrow,
+  `// ponytail:`).
+- Outside the assigned files, compile-only: `inspector/design.rs` (the new `FrameUpdate` field), and
+  `canvas/cards/drawing.rs` + `canvas/draw_mode.rs` (the crop clip).
+- Verified: `clippy --workspace --all-targets` 0 warnings; `test --workspace --no-fail-fast` 1989 passed, 0 failed,
+  14 ignored (new: frame cover, preview content, space list rows, recrop, bake SVG, fc-render space pictures,
+  the app's space cache with a real worker, the cover on first visit, the space list from the switcher, the Layout
+  menu's tree and flow, the MCP tools). Not verified: nobody ran the app and looked at the cards, the "Updating"
+  chip, the space list or the clipped ink; not measured on a heavy board in a release build.
+
 ## 2026-12-02 · Draft partials, track A: agent tools
 Rows of `docs/function-recount.md` (Draft, DR16/DR17) finished on the agent side. Every new edit is a core command
 with its apply arm and core tests, an fc-mcp tool and an MCP test (`fc-mcp/tests/agent_draft_tools.rs`).
