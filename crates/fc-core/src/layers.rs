@@ -94,7 +94,7 @@ pub(crate) fn apply(doc: &mut Document, cmd: &LayerCommand) -> Result<Outcome, C
     Ok(Outcome::default())
 }
 
-fn move_layers(doc: &mut Document, items: &[Id], slot: LayerSlot) -> Result<(), CommandError> {
+pub(crate) fn move_layers(doc: &mut Document, items: &[Id], slot: LayerSlot) -> Result<(), CommandError> {
     let target = match slot {
         LayerSlot::InFrontOf(target) | LayerSlot::Behind(target) => target,
     };

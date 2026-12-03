@@ -19,6 +19,8 @@ pub mod export_presets;
 pub mod color;
 pub mod empty;
 pub mod export;
+pub mod figma_keys;
+pub mod flow;
 pub mod flyouts;
 pub mod font_picker;
 pub mod frames;
@@ -51,6 +53,10 @@ mod glass_bench;
 mod paint_panel_tests;
 #[cfg(test)]
 mod styles_tests;
+#[cfg(test)]
+mod figma_keys_tests;
+#[cfg(test)]
+mod flow_tests;
 #[cfg(test)]
 mod ux_tests;
 #[cfg(test)]

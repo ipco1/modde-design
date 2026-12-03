@@ -6,7 +6,7 @@
 //! ponytail: a mask clips to its box on screen (egui clips to rectangles), exact for an unrotated rectangle; the
 //! SVG export clips to the mask's real outline.
 //!
-//! The shape keys that act on the selection live here too: Ctrl+E flattens, Ctrl+Shift+O outlines the stroke.
+//! The shape keys that act on the selection live here too: Ctrl+E flattens, Ctrl+Alt+O outlines the stroke.
 
 use super::is_design_board;
 use crate::app::FrankApp;
@@ -68,7 +68,7 @@ pub const BINDINGS: &[Binding] = &[
         id: "design.outline_stroke",
         name: "Outline stroke",
         group: Group::Design,
-        keys: Keys::Consume(&[command_shift(Key::O)]),
+        keys: Keys::Consume(&[KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::ALT), Key::O)]),
         scope: Scope::Canvas,
         run: outline_selection,
     },
@@ -184,7 +184,7 @@ pub fn flatten_selection(app: &mut FrankApp) {
     canvas::emit(app, Command::Vector(VectorCommand::Flatten(flatten)));
 }
 
-/// Turns the selection's strokes into shapes (Ctrl+Shift+O) and selects them.
+/// Turns the selection's strokes into shapes (Ctrl+Alt+O) and selects them.
 pub fn outline_selection(app: &mut FrankApp) {
     if !is_design_board(app) || app.sel.items.is_empty() {
         return;

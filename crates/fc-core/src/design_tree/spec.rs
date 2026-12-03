@@ -197,6 +197,9 @@ pub enum Align {
     Start,
     Center,
     End,
+    /// Line children up on the first baseline of their text (rows only; CSS `align-items: baseline`). On a grid
+    /// child's cell alignment it reads as `start`.
+    Baseline,
 }
 
 /// How children are spread along the flow (main axis).
@@ -207,6 +210,10 @@ pub enum Justify {
     Center,
     End,
     SpaceBetween,
+    /// The same room around every child, half of it at the ends (CSS `space-around`).
+    SpaceAround,
+    /// The same room between children and at both ends (CSS `space-evenly`).
+    SpaceEvenly,
 }
 
 /// How a text box follows its text.
@@ -297,10 +304,10 @@ pub struct NodeProps {
     /// `16`, `[12, 16]` (vertical, horizontal), `[t, r, b, l]` or `"$pad"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub padding: Option<PaddingValue>,
-    /// Children across the flow: `start`, `center`, `end`.
+    /// Children across the flow: `start`, `center`, `end`, or `baseline` (text lines up on its first baseline; rows).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub align: Option<Align>,
-    /// Children along the flow: `start`, `center`, `end`, `space_between`.
+    /// Children along the flow: `start`, `center`, `end`, `space_between`, `space_around`, `space_evenly`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub justify: Option<Justify>,
     /// The variable mode of a frame and what is inside it: `light`, `dark`.
@@ -367,6 +374,10 @@ pub struct NodeProps {
     pub grid_column: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grid_row: Option<u16>,
+    /// `true` lets a grid child that was pinned to a cell (`grid_column`, `grid_row`) take the next free cell
+    /// in reading order again. Given with `grid_column` or `grid_row`, those win.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_grid_cell_auto: Option<bool>,
     /// How many grid columns and rows the child covers. Default 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub column_span: Option<u16>,

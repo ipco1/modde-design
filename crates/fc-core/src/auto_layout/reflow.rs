@@ -197,6 +197,7 @@ fn effective_layout(doc: &Document, parents: &HashMap<Id, Id>, frame_id: Id, pas
 
 /// The members as the layout sees them. A hidden member takes no room, as in Figma.
 fn flow_children(doc: &Document, frame_data: &Frame, members: &[Id]) -> Vec<FlowChild> {
+    let needs_baselines = frame_data.layout.as_ref().is_some_and(|layout| layout.is_baseline_aligned);
     members
         .iter()
         .map(|member| {
@@ -204,9 +205,31 @@ fn flow_children(doc: &Document, frame_data: &Frame, members: &[Id]) -> Vec<Flow
             let size = item.map_or(V2::ZERO, |item| item.transform.size);
             let mut layout = frame_data.children.get(member).copied().unwrap_or_default();
             layout.is_absolute |= item.is_some_and(|item| item.is_hidden);
-            FlowChild { size, layout }
+            let baseline = item.filter(|_| needs_baselines).and_then(text_baseline);
+            FlowChild { size, layout, baseline }
         })
         .collect()
+}
+
+/// How far below a text label's top its first baseline sits, with the label's vertical alignment in a fixed box.
+/// `None` for anything else (it lines up on its bottom edge).
+fn text_baseline(item: &crate::model::Item) -> Option<f32> {
+    use crate::design_tree::text;
+    use crate::typography::{TextResize, VerticalAlign};
+    let setting = text::setting(item)?;
+    let baseline = crate::text_metrics::first_baseline(&setting);
+    if text::resize(item) != TextResize::Fixed {
+        return Some(baseline);
+    }
+    let text_height = text::measure(item)?.height;
+    let room = (item.transform.size.y - text_height).max(0.0);
+    let vertical_align = item.typeface.as_ref().map(|typeface| typeface.typography.vertical_align).unwrap_or_default();
+    let offset = match vertical_align {
+        VerticalAlign::Top => 0.0,
+        VerticalAlign::Middle => room * 0.5,
+        VerticalAlign::Bottom => room,
+    };
+    Some(baseline + offset)
 }
 
 /// Sets a frame that hugs to the size of its content, keeping its top-left corner.

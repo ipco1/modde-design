@@ -12,7 +12,7 @@ use crate::command::{self, Command, ItemCreate, ItemTransform, ItemPos, ItemsMov
 use crate::workspace::Workspace;
 
 fn child(width: f32, height: f32) -> FlowChild {
-    FlowChild { size: v2(width, height), layout: ChildLayout::default() }
+    FlowChild { size: v2(width, height), layout: ChildLayout::default(), baseline: None }
 }
 
 fn row(gap: f32, padding: f32) -> AutoLayout {

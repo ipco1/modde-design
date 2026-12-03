@@ -10,6 +10,15 @@ pub struct FlowChild {
     /// Its size now (for hug children of a frame with auto layout, the size its own layout gave it).
     pub size: V2,
     pub layout: ChildLayout,
+    /// Distance from its top to the first baseline of its text, for baseline alignment. `None`: its bottom edge.
+    pub baseline: Option<f32>,
+}
+
+impl FlowChild {
+    /// Where its baseline sits below its top, clamped into its own height.
+    fn baseline_from_top(&self, height: f32) -> f32 {
+        self.baseline.unwrap_or(height).clamp(0.0, height)
+    }
 }
 
 /// What [`arrange`] decided: the frame's size and each child's box, from the frame's top-left corner.
@@ -92,6 +101,46 @@ fn cross_need(child: &FlowChild, is_horizontal: bool) -> f32 {
     cross(own_size(child), is_horizontal)
 }
 
+/// Whether a row lines its children up on their baselines: only rows, and only when the frame asks for it.
+fn is_baseline_row(layout: &AutoLayout) -> bool {
+    layout.is_baseline_aligned && layout.direction != Direction::Vertical && layout.direction != Direction::Grid
+}
+
+/// Whether a child lines up on the baseline of its row. A child that fills the row's height is stretched instead.
+fn is_on_baseline(layout: &AutoLayout, child: &FlowChild) -> bool {
+    is_baseline_row(layout) && child.layout.height != Sizing::Fill
+}
+
+/// The height a row asks for: the tallest child, or in a baseline row the room above the lowest-reaching baseline
+/// plus the room below the deepest one.
+fn line_cross_need(layout: &AutoLayout, children: &[FlowChild], line: &[usize]) -> f32 {
+    let is_horizontal = layout.direction != Direction::Vertical;
+    let stretched = line
+        .iter()
+        .filter(|child| !is_on_baseline(layout, &children[**child]))
+        .map(|child| cross_need(&children[*child], is_horizontal))
+        .fold(0.0, f32::max);
+    if !is_baseline_row(layout) {
+        return stretched;
+    }
+    let (above, below) = baseline_extent(layout, children, line);
+    stretched.max(above + below)
+}
+
+/// How far the row's children reach above and below their shared baseline.
+fn baseline_extent(layout: &AutoLayout, children: &[FlowChild], line: &[usize]) -> (f32, f32) {
+    let mut above: f32 = 0.0;
+    let mut below: f32 = 0.0;
+    for index in line.iter().filter(|child| is_on_baseline(layout, &children[**child])) {
+        let child = &children[*index];
+        let height = own_size(child).y;
+        let from_top = child.baseline_from_top(height);
+        above = above.max(from_top);
+        below = below.max(height - from_top);
+    }
+    (above, below)
+}
+
 /// The frame's size after hugging its children on the axes set to hug. A wrapping frame that hugs its width keeps
 /// one row.
 fn hug_size(frame_size: V2, layout: &AutoLayout, children: &[FlowChild], flow: &[usize]) -> V2 {
@@ -113,7 +162,7 @@ fn hug_size(frame_size: V2, layout: &AutoLayout, children: &[FlowChild], flow: &
         let sizes = line.iter().map(|child| own_size(&children[*child]));
         let line_main = sizes.map(|size| main(size, is_horizontal)).sum::<f32>()
             + layout.gap * line.len().saturating_sub(1) as f32;
-        let line_cross = line.iter().map(|child| cross_need(&children[*child], is_horizontal)).fold(0.0, f32::max);
+        let line_cross = line_cross_need(layout, children, line);
         content_main = content_main.max(line_main);
         content_cross += line_cross + if index > 0 { layout.line_gap } else { 0.0 };
     }
@@ -147,7 +196,7 @@ fn break_lines(layout: &AutoLayout, children: &[FlowChild], flow: &[usize], inne
 /// The main length and cross height a row takes (fill children counted at their own size).
 fn line_extent(layout: &AutoLayout, children: &[FlowChild], line: &[usize], inner: V2) -> V2 {
     let is_horizontal = layout.direction != Direction::Vertical;
-    let cross_size = line.iter().map(|child| cross_need(&children[*child], is_horizontal)).fold(0.0, f32::max);
+    let cross_size = line_cross_need(layout, children, line);
     from_parts(main(inner, is_horizontal), cross_size, is_horizontal)
 }
 
@@ -188,16 +237,56 @@ fn place_line(
         })
         .collect();
     let used: f32 = sizes.iter().map(|size| main(*size, is_horizontal)).sum();
-    let is_spread = layout.distribution == Distribution::SpaceBetween && line.len() > 1 && fill_count == 0;
-    let gap = if is_spread { (inner_main - used) / (line.len() - 1) as f32 } else { layout.gap };
-    let place_main = if is_horizontal { layout.align_x } else { layout.align_y };
+    let spread = if fill_count == 0 { spread(layout, inner_main - used - gaps, line.len()) } else { None };
+    let (lead, gap) = match spread {
+        Some(Spread { lead, gap }) => (lead, gap),
+        None => (offset(if is_horizontal { layout.align_x } else { layout.align_y }, inner_main - used - gaps), layout.gap),
+    };
     let place_cross = if is_horizontal { layout.align_y } else { layout.align_x };
-    let mut main_at = if is_spread { 0.0 } else { offset(place_main, inner_main - used - gaps) };
+    let (above, _) = baseline_extent(layout, children, line);
+    let mut main_at = lead;
     for (index, size) in line.iter().zip(sizes) {
-        let cross_at = line_origin + offset(place_cross, line_cross - cross(size, is_horizontal));
+        let child = &children[*index];
+        let cross_at = if is_on_baseline(layout, child) {
+            line_origin + above - child.baseline_from_top(cross(size, is_horizontal))
+        } else {
+            line_origin + offset(place_cross, line_cross - cross(size, is_horizontal))
+        };
         let min = from_parts(main_at, cross_at, is_horizontal);
         boxes[*index] = Some(Aabb { min, max: min + size });
         main_at += main(size, is_horizontal) + gap;
+    }
+}
+
+/// Where a row's children start and how far apart they sit when the distribution spreads them.
+struct Spread {
+    /// Room before the first child (along the flow).
+    lead: f32,
+    /// Distance between the end of one child and the start of the next.
+    gap: f32,
+}
+
+/// How `layout.distribution` shares `free` (the room left in a row after the children and the gaps between them)
+/// among `count` children. `None`: packed, or nothing to share. Space between takes the frame's gap as its own
+/// ("Auto"); space around and space evenly keep it as the least room between children, as CSS does, and fall back
+/// to packed when the children don't fit.
+fn spread(layout: &AutoLayout, free: f32, count: usize) -> Option<Spread> {
+    let children = count as f32;
+    match layout.distribution {
+        Distribution::Packed => None,
+        Distribution::SpaceBetween if count > 1 => {
+            let gaps = layout.gap * (children - 1.0);
+            Some(Spread { lead: 0.0, gap: (free + gaps) / (children - 1.0) })
+        }
+        Distribution::SpaceBetween => None,
+        Distribution::SpaceAround if free > 0.0 && count > 0 => {
+            Some(Spread { lead: free / children * 0.5, gap: layout.gap + free / children })
+        }
+        Distribution::SpaceEvenly if free > 0.0 && count > 0 => {
+            let share = free / (children + 1.0);
+            Some(Spread { lead: share, gap: layout.gap + share })
+        }
+        Distribution::SpaceAround | Distribution::SpaceEvenly => None,
     }
 }
 

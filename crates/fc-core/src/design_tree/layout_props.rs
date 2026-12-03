@@ -123,6 +123,7 @@ pub(super) fn set_exports(item: &mut Item, props: &NodeProps) -> Result<()> {
 pub(super) fn has_child_props(props: &NodeProps) -> bool {
     props.grid_column.is_some()
         || props.grid_row.is_some()
+        || props.is_grid_cell_auto.is_some()
         || props.column_span.is_some()
         || props.row_span.is_some()
         || props.cell_align_x.is_some()
@@ -134,12 +135,17 @@ pub(super) fn has_child_props(props: &NodeProps) -> bool {
 pub(super) fn set_child(settings: &mut ChildLayout, props: &NodeProps) {
     let has_cell = props.grid_column.is_some()
         || props.grid_row.is_some()
+        || props.is_grid_cell_auto.is_some()
         || props.column_span.is_some()
         || props.row_span.is_some()
         || props.cell_align_x.is_some()
         || props.cell_align_y.is_some();
     if has_cell {
         let cell = settings.grid.get_or_insert_with(GridCell::default);
+        if props.is_grid_cell_auto == Some(true) {
+            cell.column = None;
+            cell.row = None;
+        }
         if let Some(column) = props.grid_column {
             cell.column = Some(column);
         }
@@ -171,7 +177,7 @@ pub(super) fn set_child(settings: &mut ChildLayout, props: &NodeProps) {
 
 fn place(align: Align) -> Place {
     match align {
-        Align::Start => Place::Start,
+        Align::Start | Align::Baseline => Place::Start,
         Align::Center => Place::Center,
         Align::End => Place::End,
     }
@@ -222,6 +228,26 @@ mod tests {
         // (1000 - 220) / 12 = 65 a column.
         assert_eq!((nodes[2].x, nodes[2].width), (255.0, 235.0));
         assert_eq!((nodes[6].x, nodes[6].width), (680.0, 320.0));
+    }
+
+    #[test]
+    fn a_pinned_grid_child_goes_back_to_the_next_free_cell_with_is_grid_cell_auto() {
+        let mut workspace = Workspace::default();
+        let board = workspace.add_project("Design");
+        let cell = |key: &str| json!({ "type": "rect", "key": key, "width": 50, "height": 20 });
+        let ops = json!([{ "op": "insert", "node": { "type": "frame", "key": "grid", "width": 200, "columns": 2,
+            "gap": 0, "padding": 0, "children": [cell("first"), cell("second")] }}]);
+        let names = run(&mut workspace, board, ops).unwrap().names;
+        let x_of = |workspace: &Workspace, key: &str| {
+            tree(workspace, board).nodes.into_iter().find(|node| node.id == names[key]).unwrap().x
+        };
+        assert_eq!((x_of(&workspace, "first"), x_of(&workspace, "second")), (0.0, 100.0));
+        let pin = json!([{ "op": "update", "node": names["first"], "grid_column": 1, "grid_row": 1 }]);
+        run(&mut workspace, board, pin).unwrap();
+        assert_eq!(x_of(&workspace, "first"), 100.0);
+        let unpin = json!([{ "op": "update", "node": names["first"], "is_grid_cell_auto": true }]);
+        run(&mut workspace, board, unpin).unwrap();
+        assert_eq!((x_of(&workspace, "first"), x_of(&workspace, "second")), (0.0, 100.0));
     }
 
     #[test]

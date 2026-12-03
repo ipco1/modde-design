@@ -9,10 +9,10 @@ use crate::theme;
 use crate::tool::{TOOLS, Tool};
 use crate::widgets::{self, MenuRowKind};
 use eframe::egui::{self, Key};
-use fc_core::arrange::{AlignEdge, ArrangeCommand, ItemsAlign};
+use fc_core::arrange::{AlignEdge, Axis};
+use fc_core::command::Order;
 use fc_core::design_tree::flip::FlipAxis;
 use fc_core::vector::BooleanOp;
-use fc_core::Command;
 
 /// Width of the menu and the height of its list (screen points).
 const MENU_WIDTH: f32 = 420.0;
@@ -42,7 +42,7 @@ const ACTIONS: &[Action] = &[
     Action { name: "Use as mask", keys: "Ctrl+Alt+M", run: |app| super::groups::group_selection(app, true) },
     Action { name: "Ungroup", keys: "Ctrl+Shift+G", run: super::groups::ungroup_selection },
     Action { name: "Flatten", keys: "Ctrl+E", run: super::groups::flatten_selection },
-    Action { name: "Outline stroke", keys: "Ctrl+Shift+O", run: super::groups::outline_selection },
+    Action { name: "Outline stroke", keys: "Ctrl+Alt+O", run: super::groups::outline_selection },
     Action { name: "Union selection", keys: "", run: |app| super::groups::combine_selection(app, BooleanOp::Union) },
     Action {
         name: "Subtract selection",
@@ -76,12 +76,34 @@ const ACTIONS: &[Action] = &[
         keys: "Shift+Tab",
         run: |app| super::keys::select_sibling(app, super::keys::Step::Previous),
     },
-    Action { name: "Align left", keys: "", run: |app| align(app, AlignEdge::Left) },
-    Action { name: "Align horizontal centres", keys: "", run: |app| align(app, AlignEdge::Center) },
-    Action { name: "Align right", keys: "", run: |app| align(app, AlignEdge::Right) },
-    Action { name: "Align top", keys: "", run: |app| align(app, AlignEdge::Top) },
-    Action { name: "Align vertical centres", keys: "", run: |app| align(app, AlignEdge::Middle) },
-    Action { name: "Align bottom", keys: "", run: |app| align(app, AlignEdge::Bottom) },
+    Action { name: "Align left", keys: "Alt+A", run: |app| align(app, AlignEdge::Left) },
+    Action { name: "Align horizontal centres", keys: "Alt+H", run: |app| align(app, AlignEdge::Center) },
+    Action { name: "Align right", keys: "Alt+D", run: |app| align(app, AlignEdge::Right) },
+    Action { name: "Align top", keys: "Alt+W", run: |app| align(app, AlignEdge::Top) },
+    Action { name: "Align vertical centres", keys: "Alt+V", run: |app| align(app, AlignEdge::Middle) },
+    Action { name: "Align bottom", keys: "Alt+S", run: |app| align(app, AlignEdge::Bottom) },
+    Action {
+        name: "Distribute horizontal spacing",
+        keys: "Alt+Shift+H",
+        run: |app| super::figma_keys::distribute_selection(app, Axis::Horizontal),
+    },
+    Action {
+        name: "Distribute vertical spacing",
+        keys: "Alt+Shift+V",
+        run: |app| super::figma_keys::distribute_selection(app, Axis::Vertical),
+    },
+    Action { name: "Remove auto layout", keys: "Alt+Shift+A", run: super::figma_keys::remove_auto_layout },
+    Action {
+        name: "Bring to front",
+        keys: "Ctrl+Shift+]",
+        run: |app| crate::clipboard::reorder(app, Order::Front),
+    },
+    Action {
+        name: "Send to back",
+        keys: "Ctrl+Shift+[",
+        run: |app| crate::clipboard::reorder(app, Order::Back),
+    },
+    Action { name: "Toggle outlines", keys: "Ctrl+Shift+O", run: super::overlay::toggle_outlines },
     Action { name: "Duplicate", keys: "Ctrl+D", run: crate::clipboard::duplicate_selection },
     Action { name: "Delete", keys: "Delete", run: crate::clipboard::delete_selection },
     Action { name: "Undo", keys: "Ctrl+Z", run: FrankApp::undo },
@@ -114,11 +136,7 @@ pub fn open(app: &mut FrankApp) {
 }
 
 fn align(app: &mut FrankApp, edge: AlignEdge) {
-    if app.sel.items.len() < 2 {
-        return;
-    }
-    let align = ItemsAlign { board: app.current, items: app.sel.items.clone(), edge, to: None, inset: 0.0 };
-    canvas::emit(app, Command::Arrange(ArrangeCommand::Align(align)));
+    super::figma_keys::align_selection(app, edge);
 }
 
 /// What a row of the menu runs: a tool or an action.

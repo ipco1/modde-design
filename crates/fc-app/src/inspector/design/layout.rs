@@ -27,9 +27,11 @@ const DIRECTIONS: [(Direction, Icon, &str); 4] = [
 const PLACES: [Place; 3] = [Place::Start, Place::Center, Place::End];
 /// Side of one cell of the alignment box (screen points).
 const ALIGN_CELL: f32 = 16.0;
-const DISTRIBUTIONS: [SelectOption<'static, Distribution>; 2] = [
+const DISTRIBUTIONS: [SelectOption<'static, Distribution>; 4] = [
     SelectOption { value: Distribution::Packed, label: "Packed" },
     SelectOption { value: Distribution::SpaceBetween, label: "Space between" },
+    SelectOption { value: Distribution::SpaceAround, label: "Space around" },
+    SelectOption { value: Distribution::SpaceEvenly, label: "Space evenly" },
 ];
 const FRAME_SIZINGS: [SelectOption<'static, FrameSizing>; 2] = [
     SelectOption { value: FrameSizing::Fixed, label: "Fixed" },
@@ -116,6 +118,7 @@ pub(super) fn auto_layout_rows(
                 let update = LayoutSet { distribution: Some(distribution), ..set(board, frame) };
                 push(commands, LayoutCommand::Set(update));
             }
+            baseline_button(ui, layout, board, frame, commands);
         });
     });
     padding_rows(ui, layout, board, frame, commands);
@@ -128,6 +131,20 @@ pub(super) fn auto_layout_rows(
         if labelled(ui, "Rows", field).on_hover_text("Gap between wrapped rows").changed() {
             push(commands, LayoutCommand::Set(LayoutSet { line_gap: Some(line_gap), ..set(board, frame) }));
         }
+    }
+}
+
+/// Lines a row's texts up on their first baseline instead of the alignment box (CSS `align-items: baseline`).
+/// Rows only: a column or a grid has no baseline to share.
+fn baseline_button(ui: &mut egui::Ui, layout: &AutoLayout, board: BoardId, frame: &Item, commands: &mut Vec<Command>) {
+    if matches!(layout.direction, Direction::Vertical | Direction::Grid) {
+        return;
+    }
+    let tooltip = "Align text baselines";
+    // ponytail: Phosphor has no baseline glyph; "Aa" stands for it until the kit draws one.
+    if widgets::icon_button(ui, Icon::TextAa, IconButtonSize::Small, layout.is_baseline_aligned, tooltip).clicked() {
+        let update = LayoutSet { is_baseline_aligned: Some(!layout.is_baseline_aligned), ..set(board, frame) };
+        push(commands, LayoutCommand::Set(update));
     }
 }
 

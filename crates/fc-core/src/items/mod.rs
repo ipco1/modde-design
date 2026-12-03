@@ -296,7 +296,11 @@ pub(crate) fn duplicate(doc: &mut Document, duplicate: &ItemsDuplicate) -> Resul
         item.synced = None;
     }
     let offset = duplicate.offset.unwrap_or(v2(DUPLICATE_OFFSET, DUPLICATE_OFFSET));
+    let originals: Vec<Id> = clip.items.iter().map(|item| item.id).collect();
     let (items, links) = clip.paste(doc, offset, OutsideWall::Keep);
+    // In an auto layout the copy comes right after its original, as in Figma.
+    let pairs: Vec<(Id, Id)> = originals.into_iter().zip(items.iter().copied()).collect();
+    crate::auto_layout::seat_copies(doc, &pairs);
     wall::layout(doc);
     Ok(Outcome { items, links, ..Default::default() })
 }

@@ -175,6 +175,10 @@ fn paint_drag(app: &FrankApp, painter: &Painter, rect: Rect, hover: Pos2) {
             painter.extend(Shape::dashed_line(&[start, hover], Stroke::new(1.5, theme::accent()), 8.0, 5.0));
             arrow_head(painter, hover, hover - start, ARROW_SIZE, theme::accent());
         }
+        Drag::Move { flow_drop: Some(slot), origins, start, .. } => {
+            let delta = app.canvas.cam.to_world(rect, hover) - *start;
+            crate::design::flow::paint_drop(app, painter, rect, slot, origins, delta);
+        }
         Drag::Move { drop: Some((wall_id, index)), .. } => paint_wall_drop(app, painter, rect, *wall_id, *index),
         Drag::None
         | Drag::Pan

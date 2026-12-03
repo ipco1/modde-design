@@ -529,10 +529,13 @@ impl<'a> Builder<'a> {
                 if is_horizontal { (layout.align_x, layout.align_y) } else { (layout.align_y, layout.align_x) };
             let justify = match layout.distribution {
                 Distribution::SpaceBetween => "space-between",
+                Distribution::SpaceAround => "space-around",
+                Distribution::SpaceEvenly => "space-evenly",
                 Distribution::Packed => flex_place(along),
             };
             styles.push(("justify-content", justify.into()));
-            styles.push(("align-items", flex_place(across).into()));
+            let align_items = if layout.is_baseline_aligned && is_horizontal { "baseline" } else { flex_place(across) };
+            styles.push(("align-items", align_items.into()));
         }
         let padding = layout.padding;
         let value = match tokens.padding.as_deref() {
