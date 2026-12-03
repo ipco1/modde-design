@@ -131,8 +131,22 @@ command = "fc-mcp"
 args = ["--project", "~/Documents/Frankencanvas"]
 ```
 
-**Cursor**: not written yet. Its MCP page (<https://cursor.com/docs/context/mcp>) redirected to another site on
-2026-12-02, so these steps wait until the official page can be read.
+**Cursor**, from <https://cursor.com/docs/context/mcp> (on 2026-12-02 that address redirects to
+<https://docs.grok.com/build/agents-window/mcp>, where the page now calls the product Grok Build): write the server
+into `.cursor/mcp.json` in the project, or into `~/.cursor/mcp.json` for every project. A stdio server needs
+`type`, `command` (on `PATH` or a full path) and optional `args`:
+
+```json
+{
+  "mcpServers": {
+    "frankencanvas": { "type": "stdio", "command": "fc-mcp", "args": ["--project", "${userHome}/Documents/Frankencanvas"] }
+  }
+}
+```
+
+The page lists `${userHome}` and `${workspaceFolder}` among the variables it resolves in `command` and `args`. Its
+Terminal UI also reads `.cursor/mcp.json`. Hosted Cloud Agents don't read `~/.cursor/mcp.json`, so they can't run
+this local server.
 
 ## Ids and coordinates
 
