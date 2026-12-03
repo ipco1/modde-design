@@ -270,6 +270,8 @@ pub fn add_board(app: &mut FrankApp, point: V2, kind: BoardKind) {
         BoardKind::Board => "New board",
         BoardKind::Folder => "New folder",
         BoardKind::Design => "New design space",
+        // Documents are made in the project tree (`project_page_create`); they have no card to place.
+        BoardKind::Pages => return,
     };
     finish_tool_use(app);
     let slot = wall_slot_at(app, point);

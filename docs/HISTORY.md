@@ -2,6 +2,61 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-02 · Draft, track I: windows, deep links, documents in the project tree
+Rows of `docs/function-recount.md` (Draft). Every new ability is a core command or read with a core test, an fc-mcp
+tool and an MCP test; the app emits the commands through `app.dispatch`. Windows-specific code was run on this
+Windows machine, the rest on the Linux build machine.
+- **Deep links (DR5.3.3, DR12.1.5).** `fc_core::deep_link::DeepLink` parses `fc://board/..`, `fc://item/<board>/<item>`,
+  `fc://page/<board>/<item>`, `fc://page/<item>` (a document outside any board) and `fc://search?q=..` into a typed
+  value (4 KB cap, ids are plain digits); `from_args`/`without_link` replace `boards::board_from_args`. The app opens
+  them in `boards/deep_link.rs` through `open_board`, `page_editor::open` and `search::open_with`; `main.rs` opens
+  the one on the command line. Agents: `link_open` (live, `ViewCommand::LinkOpen`).
+- **Second launch → running app.** `boards/instance.rs`: the first app holds an exclusive lock on
+  `<project>/.frankencanvas.lock` (`File::try_lock`, the same on Windows, Linux and macOS, no socket); a launch that
+  can't take it drops its link in `<project>/.frankencanvas.links/` and exits; a thread of the running app reads the
+  folder every 400 ms (16 files at most per look, 4 KB each), deletes what it reads and wakes the UI. A launch without
+  a link only raises the window. Run for real on Windows: the second launch exited in about 1 s with code 0, the
+  first app opened and consumed the file and stayed alive, and after it closed a new launch became the first again.
+  This also stops two processes from saving into one project. The old live socket stays Unix-only.
+- **DR2.3.5 OS registration.** `boards/scheme.rs`, Settings › General › Links (one row in `settings/general.rs`).
+  Windows writes `HKCU\Software\Classes\fc` with `reg.exe` (no admin rights), Linux writes
+  `~/.local/share/applications/modde-design.desktop` and runs `xdg-mime default`, macOS says the `Info.plist`
+  must declare `CFBundleURLTypes` (an app can't register at run time). The button reads "Register" or "Remove" from
+  the real state, and the system calls run on a worker. The Windows calls were run against a throwaway key
+  (`on_windows_the_registry_calls_..`); the Linux calls were not run (no desktop on the build machine).
+  UI-only for MCP: it edits this computer, not the project.
+- **DR5.3.8 Documents outside any board.** `BoardKind::Pages` and `ProjectCommand::PageCreate`
+  (`project_pages.rs`, tool `project_page_create`): the first document makes a hidden child board of the project
+  (its card is hidden and locked, `children()` still reaches it so delete, duplicate, trash and versions work), the
+  page on it is a normal page item, so `page_update`, `page_export`, `items_delete`, search and undo already work
+  with `(board, item)`. `app.open_board` refuses a Pages board; `workspace_tree` leaves it out and lists a project's
+  `documents` (title, words, link); `BoardSummary` skips hidden cards. `board_create` with kind Pages is refused.
+- **DR2.3.4 Documents in the project tree.** `projects.rs`/`projects/row.rs`: a project's documents are rows under
+  it (page icon, title, filtered by the search), click opens the page editor, the menu has Open, Open in new window,
+  Copy link and Delete; any row's menu has "New document". No rename in the tree (the editor edits the title) and
+  no drag.
+- **DR2.2.6 Open a board in a new window.** `boards/window.rs` + `app/view_swap.rs`: each window is an immediate egui
+  viewport drawn inside the main frame. Its board, `CanvasState`, selection, Design frame and mask caches, page editor
+  and `doc_revision` are swapped into `FrankApp` while it draws, so all existing code works on it; the workspace,
+  journal, preferences and the **media cache** are shared (one decode cache, one video playback budget). A new
+  `model_revision` says whether the model changed since a window last drew, so a window's caches rebuild only on a
+  change. A board window has a header and the canvas with the toolbar, shortcuts, copy/paste and file drops; a
+  document window is the full-screen page editor. Eight windows at most. Entries: the board card's menu, the tree's
+  row menu, a document row's menu, `board_open` `in_new_window` (live). Design spaces open in the main window.
+- **Motion from the space list.** `design/space_list.rs` remembers that Motion's switcher opened the list, and the
+  pick enters Motion (`motion::enter`); Design's pick stays in Design.
+- Small changes in files outside my area: `canvas/rich_card.rs` (following a link to a page of a documents board no
+  longer selects an item of the open board), one-line `BoardKind::Pages` arms in `canvas/{create,menu}.rs`,
+  `inspector/board.rs`, `breadcrumb.rs`, `boards/icon.rs`, `fc-core/{command,place,search/index}.rs`.
+- Verified: `clippy --workspace --all-targets` 0 warnings, `test --workspace --no-fail-fast` 2106 passed, 0 failed,
+  16 ignored (Linux); the Windows-only parts and the instance lock tests ran on Windows (the lock test found that an
+  append-only handle can't be locked there). Not verified: a native second window (headless frames draw both window
+  kinds, the real OS window was not opened), the Linux and macOS registration, a drag of a card between two windows.
+  Known flaky test, not mine: `settings::agent::tests::an_agents_deletion_waits_for_the_user_and_happens_only_when_allowed`
+  waits 3 frames for a socket request and failed 1 of 3 runs on the base branch as well.
+- Left out: `space_previews.begin_frame` (the optional item; it needs `media/space_preview.rs` and `cards/board.rs`).
+
+
 ## 2026-12-02 · Draft partials, track E: space previews, image drawings, layout menu
 Rows of `docs/function-recount.md` (Draft). Every new ability is a core command or read, a core test, an fc-mcp
 tool and an MCP test (`fc-mcp/tests/space_preview_tools.rs`); the app emits the commands through `app.dispatch`.

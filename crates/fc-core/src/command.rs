@@ -726,14 +726,14 @@ pub fn apply(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<Outcome
     Ok(outcome)
 }
 
-fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<Outcome, CommandError> {
+pub(crate) fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<Outcome, CommandError> {
     use Command as C;
     match cmd {
         C::ProjectCreate(create) => {
             let project = ws.add_project(non_empty(&create.name, "Untitled project"));
             Ok(Outcome { boards: vec![project], ..Default::default() })
         }
-        C::Project(project) => project_info::apply(ws, project),
+        C::Project(project) => project_info::apply(ws, project, stamp),
         C::Board(board) => board::apply(ws, board, stamp),
         C::Items(items) => items::apply(ws, items, stamp),
         C::Place(place) => place::apply(ws, place, stamp),
@@ -1182,6 +1182,7 @@ fn board_create(ws: &mut Workspace, c: &BoardCreate) -> Result<Outcome, CommandE
         BoardKind::Board => "Untitled board",
         BoardKind::Folder => "Untitled folder",
         BoardKind::Design => "Untitled design space",
+        BoardKind::Pages => return err("documents live in a project's hidden board; use project_page_create"),
     };
     let name = non_empty(&c.name, default_name);
     let Some(id) = ws.add_child(c.parent, name, c.kind, at) else { return err(format!("board {} does not exist", c.parent)) };
@@ -1492,9 +1493,10 @@ pub(crate) fn check_references(ws: &Workspace, cmd: &Command) -> Result<(), Comm
 /// Writes `stamp` on what `cmd` created (`created` and `edited`) and changed (`edited`), and as the
 /// last change of its board and that board's project.
 fn stamp_changes(ws: &mut Workspace, cmd: &Command, outcome: &Outcome, stamp: &Stamp) {
-    // Restored boards keep who created them; `trash::apply` stamps where they landed.
-    let is_restore = matches!(cmd, Command::Trash(_));
-    for board in outcome.boards.iter().filter(|_| !is_restore) {
+    // Restored boards keep who created them; `trash::apply` stamps where they landed. A new document may reuse its
+    // project's documents board, which `project_pages::create` stamps itself when it makes it.
+    let keeps_board_stamps = matches!(cmd, Command::Trash(_) | Command::Project(ProjectCommand::PageCreate(_)));
+    for board in outcome.boards.iter().filter(|_| !keeps_board_stamps) {
         if let Some(created) = ws.board_mut(*board) {
             created.created = Some(stamp.clone());
             created.changed = Some(stamp.clone());

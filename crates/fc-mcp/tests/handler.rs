@@ -111,6 +111,8 @@ const ALL_TOOLS: &[&str] = &[
     "marker_add", "marker_update", "marker_delete", "work_area_set", "render_queue_update",
     // Agent tools for Draft: batch create, free space, page sections, pictures for agents that see (DR16).
     "items_create", "place_find_space", "page_section_replace", "image_view", "board_render",
+    // Navigation and documents outside boards (DR2.3.5, DR5.3.8): a document in the project tree, an fc:// link.
+    "project_page_create", "link_open",
 ];
 
 struct T {

@@ -185,6 +185,10 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Icon picker suggestions, custom icon image | `board_icon_suggest` (read), `board_icon_upload` | [x] |
 | Board shortcut card | `item_create` (`BoardShortcut`) | [x] |
 | Back / forward (Alt+←/→), deep link | `board_open` | [x] |
+| Open a board in a new window (board card menu, project tree "Open in new window") | `board_open` `in_new_window` (live; a design space opens in the main window) | [x] |
+| Open an `fc://` link: `fc://board/..`, `fc://item/..`, `fc://page/..`, `fc://search?q=..` (command line, a second launch handed to the running app, a click in another program) | `link_open` (live) | [x] |
+| Register `fc://` with the operating system (Settings › General › Links) | — | UI-only: this computer's registry or desktop entries, never the project; an agent shouldn't change the user's system |
+| A document outside any board in the project tree: new, open (also in a new window), copy link, delete | `project_page_create`; `workspace_tree` lists a project's `documents`; edit with `page_update`, delete with `items_delete` (both on the document's `board`), open with `page_open` / `link_open` | [x] |
 
 ### Canvas view (DR3)
 | Action (UI) | Tool | Status |

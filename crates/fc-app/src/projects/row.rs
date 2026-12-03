@@ -21,6 +21,10 @@ const CARET_ICON_SIZE: f32 = 12.0;
 const MENU_MIN_WIDTH: f32 = 200.0;
 
 pub(super) fn row_ui(ui: &mut Ui, st: &mut ProjectsState, view: View<'_>, row: &Row, actions: &mut Vec<Action>) {
+    if let Some(item) = row.document {
+        document_row_ui(ui, row, item, actions);
+        return;
+    }
     let (_, rect) = ui.allocate_space(vec2(ui.available_width(), ROW_HEIGHT));
     let response = ui.interact(rect, Id::unique(("fc-board-row", row.id)), Sense::click_and_drag());
     let indent = rect.left() + ROW_INSET + row.depth as f32 * INDENT;
@@ -106,6 +110,53 @@ pub(super) fn row_ui(ui: &mut Ui, st: &mut ProjectsState, view: View<'_>, row: &
     }
 }
 
+/// A document outside any board (DR5.3.8): a page icon and its title, under its project. Click or double-click opens
+/// the page editor; the menu opens it in a window, copies its link or deletes it. No caret, rename or drag: the
+/// title is edited in the editor, and a document belongs to its project.
+// ponytail: no kit design for a document row; it is a `TreeRow` with the page icon, same height, indent and hover.
+fn document_row_ui(ui: &mut Ui, row: &Row, item: fc_core::Id, actions: &mut Vec<Action>) {
+    let (_, rect) = ui.allocate_space(vec2(ui.available_width(), ROW_HEIGHT));
+    let response = ui.interact(rect, Id::unique(("fc-document-row", row.id, item)), Sense::click());
+    let is_menu_open = response.context_menu_opened();
+    paint_background(ui, rect, row, false, response.hovered() || is_menu_open);
+    let icon_min = pos2(rect.left() + ROW_INSET + row.depth as f32 * INDENT + CARET_WIDTH, rect.center().y - theme::ICON_SIZE * 0.5);
+    let icon_rect = Rect::from_min_size(icon_min, vec2(theme::ICON_SIZE, theme::ICON_SIZE));
+    icons::paint(ui.painter(), icon_rect, Icon::FileText, theme::icon_default());
+    let name_left = icon_rect.right() + NAME_GAP;
+    let name_width = (rect.right() - 8.0 - name_left).max(0.0);
+    let font = theme::regular(theme::UI_MD);
+    let name = super::truncated(ui, &row.name, font, theme::text_primary(), name_width);
+    ui.painter().galley(pos2(name_left, rect.center().y - name.size().y * 0.5), name, theme::text_primary());
+    if response.clicked() {
+        actions.push(Action::OpenDocument { board: row.id, item });
+    }
+    let menu = Popup::context_menu(&response).close_behavior(PopupCloseBehavior::CloseOnClick).frame(widgets::menu_frame());
+    menu.show(|ui| document_menu(ui, row, item, actions));
+    if response.hovered() {
+        let words = if row.count == 1 { "1 word".to_owned() } else { format!("{} words", row.count) };
+        response.tooltip(&format!("{} \u{b7} {words}", row.name));
+    }
+}
+
+fn document_menu(ui: &mut Ui, row: &Row, item: fc_core::Id, actions: &mut Vec<Action>) {
+    ui.set_min_width(MENU_MIN_WIDTH);
+    if widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::FileText), "Open", "").clicked() {
+        actions.push(Action::OpenDocument { board: row.id, item });
+    }
+    let in_window = crate::boards::BoardRequest::OpenPageInWindow { board: row.id, item };
+    if widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::ArrowSquareOut), "Open in new window", "").clicked() {
+        crate::boards::request(ui.ctx(), in_window);
+    }
+    if widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::Link), "Copy link", "").clicked() {
+        let link = fc_core::deep_link::DeepLink::Page { board: Some(row.id), item }.to_link();
+        ui.ctx().copy_text(link);
+    }
+    widgets::separator(ui);
+    if widgets::menu_row(ui, MenuRowKind::Danger, Some(Icon::Trash), "Delete", "").clicked() {
+        actions.push(Action::DeleteDocument { board: row.id, item });
+    }
+}
+
 /// Grey on hover, `accent_subtle` for the open board, `accent_subtle` with an accent outline for a drop target.
 fn paint_background(ui: &Ui, rect: Rect, row: &Row, can_drop: bool, is_hovered: bool) {
     let painter = ui.painter();
@@ -181,6 +232,10 @@ fn row_menu(ui: &mut Ui, st: &mut ProjectsState, view: View<'_>, row: &Row, acti
     }
     if widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::FolderSimple), "New folder inside", "").clicked() {
         actions.push(Action::NewChild(row.id, BoardKind::Folder));
+        ui.close();
+    }
+    if widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::FileText), "New document", "").clicked() {
+        actions.push(Action::NewDocument(row.id));
         ui.close();
     }
     if row.depth == 0 {

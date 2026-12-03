@@ -127,6 +127,30 @@ fn the_mode_switch_lists_the_spaces_when_the_board_has_none_or_several_cards() {
 }
 
 #[test]
+fn picking_a_space_from_the_list_opened_by_motion_ends_in_motion_and_from_design_stays_in_design() {
+    let mut harness = AppHarness::new("space-list-motion");
+    let (space, _) = harness.space_with_far_screens();
+    let draft = harness.app.current;
+    let card = harness.app.doc.items.iter().find(|item| item.kind == fc_core::ItemKind::BoardRef { board: space });
+    let card = card.unwrap().id;
+    let remove = fc_core::space_card::BoardCardRemove { board: draft, items: vec![card] };
+    harness.app.dispatch(Command::Board(fc_core::board::BoardCommand::CardRemove(remove))).unwrap();
+
+    crate::motion::enter(&mut harness.app);
+    assert_eq!(harness.app.current, draft, "Motion asks which space first");
+    assert!(harness.app.design_ui.space_list.is_open());
+    super::space_list::SpaceListState::pick_for_test(&mut harness.app, space);
+    assert_eq!(harness.app.current, space);
+    assert!(crate::motion::is_active(&harness.app), "the pick ended in Motion");
+
+    harness.app.open_board(draft);
+    crate::motion::leave(&mut harness.app);
+    super::open_or_create_design_space(&mut harness.app);
+    super::space_list::SpaceListState::pick_for_test(&mut harness.app, space);
+    assert!(!crate::motion::is_active(&harness.app), "the Design switcher's pick stays in Design");
+}
+
+#[test]
 fn the_mode_switch_opens_the_one_space_the_board_shows() {
     let mut harness = AppHarness::new("one-space");
     let (space, _) = harness.space_with_far_screens();

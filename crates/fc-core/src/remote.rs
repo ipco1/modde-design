@@ -252,6 +252,18 @@ pub struct AgentTurn {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct BoardOpen {
     pub board: BoardId,
+    /// Open it in a new window next to the main one instead of in the main window (the board card's "Open in new
+    /// window"). Refused for a design space, which needs the main window's panels.
+    #[serde(default)]
+    pub in_new_window: bool,
+}
+
+/// Opens an `fc://` link in the app, like clicking it in another program: `fc://board/<id>`,
+/// `fc://item/<board>/<item>`, `fc://page/<item>` (a document outside any board), `fc://page/<board>/<item>` or
+/// `fc://search?q=...`. Live mode only.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LinkOpen {
+    pub link: String,
 }
 
 /// Selects items on the open board (click, Shift+click, marquee). Live mode only.
@@ -682,6 +694,8 @@ pub enum ViewCommand {
     ViewSet(ViewSet),
     /// The large page editor (DR5.3.3).
     PageOpen(crate::kinds::page::PageOpen),
+    /// A deep link, opened as if it came from outside the app (DR2.3.5).
+    LinkOpen(LinkOpen),
     /// The search box with a search in it (DR12).
     SearchOpen(Box<crate::search::SearchOpen>),
     /// Takes a project off the user's recent list (Home's project menu); answers a `view_state::RecentRemoved`.

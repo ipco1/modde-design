@@ -314,6 +314,7 @@ fn changes_the_project(req: &Request) -> bool {
             | ViewCommand::SelectionSet(_)
             | ViewCommand::ViewSet(_)
             | ViewCommand::PageOpen(_)
+            | ViewCommand::LinkOpen(_)
             | ViewCommand::SearchOpen(_)
             | ViewCommand::Present(_)
             | ViewCommand::BoardExport(_) => false,
@@ -475,9 +476,19 @@ fn handle(app: &mut FrankApp, ctx: &egui::Context, req: Request, from: Option<&C
                 if app.ws.board(c.board).is_none() {
                     return missing(c.board);
                 }
+                if c.in_new_window {
+                    return match crate::boards::window::open_board(app, ctx, c.board) {
+                        Ok(()) => Response::ok(status(app)),
+                        Err(message) => Response::err(message),
+                    };
+                }
                 app.open_board(c.board);
                 Response::ok(status(app))
             }
+            ViewCommand::LinkOpen(open) => match crate::boards::deep_link::open_text(app, &open.link) {
+                Ok(()) => Response::ok(status(app)),
+                Err(message) => Response::err(message),
+            },
             ViewCommand::SelectionSet(c) => {
                 if app.ws.board(c.board).is_none() {
                     return missing(c.board);
@@ -908,7 +919,7 @@ mod tests {
         // Errors are answers, not crashes; the connection survives bad JSON.
         let r = ask(&mut app, &ctx, Request::Read { board: 424_242 });
         assert_eq!(r.error.as_deref(), Some("board 424242 does not exist"));
-        let open = fc_core::remote::BoardOpen { board: 424_242 };
+        let open = fc_core::remote::BoardOpen { board: 424_242, in_new_window: false };
         assert!(!ask(&mut app, &ctx, Request::View { view: ViewCommand::BoardOpen(open) }).ok);
         let bad = Command::BoardCreate(BoardCreate {
             parent: 424_242,
@@ -920,13 +931,39 @@ mod tests {
         });
         assert!(!ask(&mut app, &ctx, Request::Apply { command: bad, agent: None }).ok);
 
-        let open = ViewCommand::BoardOpen(fc_core::remote::BoardOpen { board });
+        let open = ViewCommand::BoardOpen(fc_core::remote::BoardOpen { board, in_new_window: false });
         let st = result!(Status, ask(&mut app, &ctx, Request::View { view: open }));
         assert_eq!(st.current_board, board);
         assert_eq!(app.current, board);
 
         drop(app);
         assert!(!fc_core::remote::socket_path(&dir).exists(), "socket removed on drop");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn link_open_and_board_open_in_a_new_window_answer_like_the_ui_does() {
+        use fc_core::remote::{BoardOpen, LinkOpen};
+        let dir = temp_project("links");
+        let ctx = egui::Context::default();
+        let mut app = FrankApp::new(Some(dir.clone()));
+        let parent = app.current;
+        let create = |kind| BoardCreate { parent, name: "B".into(), kind, at: None, wall: None, index: None };
+        let cellar = app.dispatch(Command::BoardCreate(create(BoardKind::Board))).unwrap().boards[0];
+        let space = app.dispatch(Command::BoardCreate(create(BoardKind::Design))).unwrap().boards[0];
+        let ask_view = |app: &mut FrankApp, view| handle(app, &ctx, Request::View { view }, None);
+
+        let link = LinkOpen { link: format!("fc://board/{cellar}/cellar") };
+        assert!(ask_view(&mut app, ViewCommand::LinkOpen(link)).ok);
+        assert_eq!(app.current, cellar);
+        let nonsense = LinkOpen { link: "https://example.com".into() };
+        assert!(!ask_view(&mut app, ViewCommand::LinkOpen(nonsense)).ok);
+
+        let beside = BoardOpen { board: cellar, in_new_window: true };
+        assert!(ask_view(&mut app, ViewCommand::BoardOpen(beside)).ok);
+        assert_eq!(app.boards_ui.window_count(), 1);
+        let in_space_window = BoardOpen { board: space, in_new_window: true };
+        assert!(!ask_view(&mut app, ViewCommand::BoardOpen(in_space_window)).ok, "a design space stays in the main window");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

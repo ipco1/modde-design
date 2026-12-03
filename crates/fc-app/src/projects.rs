@@ -21,7 +21,7 @@ use crate::theme;
 use crate::widgets::{self, IconButtonSize, TooltipExt};
 use eframe::egui::{self, Color32, FontId, Id, Key, Margin, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use fc_core::workspace::BOARD_CARD_SIZE;
-use fc_core::{Aabb, BoardId, BoardKind, Document, ItemKind, V2, Workspace, v2};
+use fc_core::{Aabb, BoardId, BoardKind, Document, Id as ItemId, ItemKind, V2, Workspace, v2};
 use fc_core::{Command, command};
 use std::collections::HashSet;
 
@@ -39,6 +39,8 @@ const PANEL_PADDING: f32 = 8.0;
 const TAB_BAR_HEIGHT: f32 = theme::TOPBAR_HEIGHT;
 /// The places at the bottom of the Boards tab: My tasks, Templates, History, Trash.
 const PLACE_COUNT: f32 = 4.0;
+/// What a document with no title is called in the tree, like the page editor's placeholder.
+const UNTITLED_DOCUMENT: &str = "Untitled page";
 /// Horizontal gap between existing items and a new child card on the parent canvas.
 const CARD_GAP: f32 = 48.0;
 
@@ -108,10 +110,16 @@ impl<'a> View<'a> {
         doc.items
             .iter()
             .filter_map(|item| match item.kind {
-                ItemKind::BoardRef { board } if self.ws.boards.contains_key(&board) => Some(board),
+                ItemKind::BoardRef { board } if self.is_listed(board) => Some(board),
                 _ => None,
             })
             .collect()
+    }
+
+    /// Whether the tree shows the board as a row. A project's documents board (DR5.3.8) is not one: its pages are
+    /// the project's document rows.
+    fn is_listed(&self, board: BoardId) -> bool {
+        self.ws.board(board).is_some_and(|found| found.kind != BoardKind::Pages)
     }
 
     /// Number of cards on a board's canvas.
@@ -145,6 +153,9 @@ pub struct Row {
     pub has_children: bool,
     pub expanded: bool,
     pub current: bool,
+    /// A document outside any board (DR5.3.8): the page's item on the project's documents board, which is `id`.
+    /// Such a row opens the page editor and has no children, rename or drag.
+    pub document: Option<ItemId>,
 }
 
 /// Flattens the project trees into rows, depth-first in canvas order.
@@ -172,13 +183,17 @@ fn walk(
         return Vec::new(); // corrupt file guard (cycles / shared cards)
     }
     let children = view.children(id);
+    let documents = if board.parent.is_none() { fc_core::project_pages::documents(view.ws, id) } else { Vec::new() };
     let is_filtering = !needle.is_empty();
     let descends = is_filtering || expanded.contains(&id);
-    let below: Vec<Row> = if descends {
+    let mut below: Vec<Row> = if descends {
         children.iter().flat_map(|&child| walk(view, child, depth + 1, needle, expanded, seen)).collect()
     } else {
         Vec::new()
     };
+    if descends {
+        below.extend(documents.iter().filter_map(|document| document_row(document, depth + 1, needle)));
+    }
     let matches = !is_filtering || board.name.to_lowercase().contains(needle);
     if is_filtering && !matches && below.is_empty() {
         return Vec::new();
@@ -189,13 +204,33 @@ fn walk(
         name: board.name.clone(),
         kind: board.kind,
         count: view.count(id),
-        has_children: !children.is_empty(),
-        expanded: !below.is_empty() || (!is_filtering && descends && !children.is_empty()),
+        has_children: !children.is_empty() || !documents.is_empty(),
+        expanded: !below.is_empty() || (!is_filtering && descends && !(children.is_empty() && documents.is_empty())),
         current: id == view.current,
+        document: None,
     };
     let mut out = vec![row];
     out.extend(below);
     out
+}
+
+/// The row of one document, unless a search filters it out.
+fn document_row(document: &fc_core::project_pages::DocumentNode, depth: usize, needle: &str) -> Option<Row> {
+    let name = if document.title.trim().is_empty() { UNTITLED_DOCUMENT.to_owned() } else { document.title.clone() };
+    if !needle.is_empty() && !name.to_lowercase().contains(needle) {
+        return None;
+    }
+    Some(Row {
+        id: document.board,
+        depth,
+        name,
+        kind: BoardKind::Pages,
+        count: document.words,
+        has_children: false,
+        expanded: false,
+        current: false,
+        document: Some(document.item),
+    })
 }
 
 /// Where a new child card goes on `doc`: to the right of everything already there, top-aligned.
@@ -244,6 +279,7 @@ fn add_child(app: &mut FrankApp, parent: BoardId, kind: BoardKind) {
         BoardKind::Board => "Untitled board",
         BoardKind::Folder => "Untitled folder",
         BoardKind::Design => "Untitled design space",
+        BoardKind::Pages => return,
     };
     let create = command::BoardCreate { parent, name: name.into(), kind, at: Some(at), wall: None, index: None };
     if let Some(id) = app.dispatch(Command::BoardCreate(create)).ok().and_then(|o| o.boards.first().copied()) {
@@ -253,6 +289,19 @@ fn add_child(app: &mut FrankApp, parent: BoardId, kind: BoardKind) {
         app.projects_ui.expanded.insert(parent);
         app.projects_ui.filter.clear();
         start_rename(app, id);
+    }
+}
+
+/// "New document": a page in the project of `near` that belongs to no board, opened in the page editor.
+fn new_document(app: &mut FrankApp, near: BoardId) {
+    let project = app.ws.project_of(near);
+    let create = fc_core::project_pages::ProjectPageCreate { project, title: None, content: None };
+    let command = Command::Project(fc_core::project_info::ProjectCommand::PageCreate(create));
+    let Ok(outcome) = app.dispatch(command) else { return };
+    app.projects_ui.expanded.insert(project);
+    app.projects_ui.filter.clear();
+    if let (Some(&board), Some(&item)) = (outcome.boards.first(), outcome.items.first()) {
+        crate::page_editor::open(app, board, item);
     }
 }
 
@@ -300,6 +349,10 @@ enum Action {
     CommitRename(BoardId),
     CancelRename,
     NewChild(BoardId, BoardKind),
+    /// A document outside any board, in the project of the row (DR5.3.8).
+    NewDocument(BoardId),
+    OpenDocument { board: BoardId, item: ItemId },
+    DeleteDocument { board: BoardId, item: ItemId },
     NewProject,
     ToTop(BoardId),
     Delete(BoardId),
@@ -321,6 +374,12 @@ fn apply(app: &mut FrankApp, action: Action) {
         Action::CommitRename(id) => commit_rename(app, id),
         Action::CancelRename => app.projects_ui.renaming = None,
         Action::NewChild(parent, kind) => add_child(app, parent, kind),
+        Action::NewDocument(near) => new_document(app, near),
+        Action::OpenDocument { board, item } => crate::page_editor::open(app, board, item),
+        Action::DeleteDocument { board, item } => {
+            // A refusal shows in the status line; the page goes to the trash like any deleted card.
+            let _ = app.dispatch(Command::ItemsDelete(command::ItemsDelete { board, items: vec![item] }));
+        }
         // The new project dialog (name, description, status, cover), shared with the dashboard.
         Action::NewProject => crate::dashboard::apply(app, crate::dashboard::Action::NewProject),
         Action::ToTop(id) => {
@@ -601,6 +660,54 @@ mod tests {
 
     fn ids(rows: &[Row]) -> Vec<BoardId> {
         rows.iter().map(|r| r.id).collect()
+    }
+
+    /// Makes a document in `project` the way the command does, and returns its documents board and item.
+    fn document_in(ws: &mut Workspace, project: BoardId, title: &str) -> (BoardId, ItemId) {
+        let create = fc_core::project_pages::ProjectPageCreate { project, title: Some(title.into()), content: None };
+        let command = Command::Project(fc_core::project_info::ProjectCommand::PageCreate(create));
+        let stamp = fc_core::Stamp::new(fc_core::Author::User, 1_000);
+        let outcome = fc_core::command::apply(ws, &command, &stamp).unwrap();
+        (outcome.boards[0], outcome.items[0])
+    }
+
+    #[test]
+    fn a_projects_documents_are_rows_under_it_and_their_hidden_board_is_not() {
+        let (mut ws, [p, a, _, c, l]) = sample();
+        let (pages, plot) = document_in(&mut ws, p, "Plot");
+        let (_, cast_notes) = document_in(&mut ws, p, "");
+        let doc = take(&mut ws, p);
+        let view = View { ws: &ws, current: p, doc: &doc };
+        let collapsed = visible_tree(view, "", &HashSet::new());
+        assert!(collapsed[0].has_children && collapsed[0].document.is_none());
+        let rows = visible_tree(view, "", &HashSet::from([p]));
+        assert_eq!(ids(&rows), vec![p, a, c, pages, pages, l], "boards first, then documents; no row for the board");
+        let documents: Vec<(Option<ItemId>, &str, usize)> =
+            rows.iter().filter(|row| row.document.is_some()).map(|row| (row.document, row.name.as_str(), row.depth)).collect();
+        assert_eq!(documents, [(Some(plot), "Plot", 1), (Some(cast_notes), UNTITLED_DOCUMENT, 1)]);
+    }
+
+    #[test]
+    fn the_search_finds_a_document_by_its_title_and_keeps_its_project() {
+        let (mut ws, [p, ..]) = sample();
+        let (pages, plot) = document_in(&mut ws, p, "Plot twist");
+        document_in(&mut ws, p, "Cast list");
+        let doc = take(&mut ws, p);
+        let view = View { ws: &ws, current: p, doc: &doc };
+        let rows = visible_tree(view, "twist", &HashSet::new());
+        assert_eq!(ids(&rows), vec![p, pages]);
+        assert_eq!(rows[1].document, Some(plot));
+    }
+
+    #[test]
+    fn a_board_deeper_than_the_project_lists_no_documents() {
+        let (mut ws, [p, a, ..]) = sample();
+        document_in(&mut ws, p, "Plot");
+        let doc = take(&mut ws, a);
+        let view = View { ws: &ws, current: a, doc: &doc };
+        let rows = visible_tree(view, "", &HashSet::from([p, a]));
+        assert!(rows.iter().filter(|row| row.id == a).all(|row| row.document.is_none()));
+        assert_eq!(rows.iter().filter(|row| row.document.is_some()).count(), 1, "only under the project");
     }
 
     #[test]
