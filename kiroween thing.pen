@@ -68,7 +68,7 @@
                   "id": "g7Toi",
                   "name": "Label",
                   "fill": "$text/secondary",
-                  "content": "Components of this sheet (doc/*) and of the placeholder brand (brand/*). The samples below are instances of these.",
+                  "content": "Components of this sheet (doc/*) and of the Modde brand (brand/*). The samples below are instances of these.",
                   "lineHeight": "$type/ui-sm-lh",
                   "fontFamily": "$font/ui",
                   "fontSize": "$type/ui-sm",
@@ -84,31 +84,81 @@
                       "type": "frame",
                       "id": "SeZoN",
                       "name": "brand/logo",
-                      "context": "Placeholder brand · replace the content of this component with the real logo. Every screen uses instances.",
+                      "context": "Modde isotipo (gradient D). Every screen uses instances; keep instances square.",
                       "reusable": true,
                       "width": 20,
                       "height": 20,
-                      "fill": "$icon/default",
-                      "cornerRadius": "$radius/sm",
                       "justifyContent": "center",
                       "alignItems": "center",
                       "children": [
                         {
                           "type": "path",
-                          "id": "qNTSp",
-                          "name": "Glyph",
-                          "geometry": "M5 0.75l4.25 4.25-4.25 4.25-4.25-4.25z",
+                          "id": "cG7ff",
+                          "name": "Isotipo D",
+                          "geometry": "M432.95 56.78c-12.57-18.55-29.9-32.65-51.98-42.3-22.09-9.65-47.4-14.48-75.94-14.48h-244.19l-60.84 285.41h123.23s0.1 0 0.14 0h163.71c24.05 0 46.14-4.01 66.26-12.03 20.11-8.02 37.51-19.26 52.19-33.74 14.68-14.48 26.06-31.5 34.15-51.07 8.09-19.57 12.13-40.84 12.13-63.81 0-26.77-6.29-49.44-18.86-67.99z m-333.78 151.98l27.72-132.1h10.19c12.77 0 23.95 2.01 33.54 6.01 9.58 4.01 17.05 10.1 22.42 18.25 5.37 8.16 8.05 18.42 8.05 30.79 0 11.28-1.67 21.64-4.99 31.09-3.33 9.45-8.16 17.6-14.48 24.47-6.32 6.86-14 12.16-23.04 15.9-9.02 3.73-19.29 5.6-30.81 5.6h-28.61z m260.8-45.97c-3.33 9.45-8.16 17.6-14.48 24.47-6.32 6.86-14 12.16-23.04 15.9-9.04 3.74-19.34 5.61-30.89 5.61h-26.01c3.8-6.43 7.32-13.08 10.26-20.18 8.09-19.57 12.13-40.84 12.13-63.81 0-17.89-2.87-33.89-8.48-48.11h21.48c12.77 0 23.95 2.01 33.54 6.01 9.58 4.01 17.05 10.1 22.42 18.25 5.37 8.16 8.05 18.42 8.05 30.79 0 11.28-1.67 21.64-4.99 31.09z",
                           "viewBox": [
                             0,
-                            0,
-                            10,
-                            10
+                            -83.195,
+                            451.81,
+                            451.81
                           ],
-                          "width": 10,
-                          "height": 10,
-                          "stroke": "$bg/panel",
-                          "strokeWidth": 1.25,
-                          "strokeLinejoin": "round"
+                          "fill": {
+                            "type": "mesh_gradient",
+                            "enabled": true,
+                            "columns": 3,
+                            "rows": 3,
+                            "colors": [
+                              "#FFA400",
+                              "#FEAB00",
+                              "#EE7A14",
+                              "#F87A00",
+                              "#E76B12",
+                              "#C1303A",
+                              "#F75B00",
+                              "#D33921",
+                              "#A80D4C"
+                            ],
+                            "points": [
+                              [
+                                0,
+                                0
+                              ],
+                              [
+                                0.5,
+                                0
+                              ],
+                              [
+                                1,
+                                0
+                              ],
+                              [
+                                0,
+                                0.5
+                              ],
+                              [
+                                0.5,
+                                0.5
+                              ],
+                              [
+                                1,
+                                0.5
+                              ],
+                              [
+                                0,
+                                1
+                              ],
+                              [
+                                0.5,
+                                1
+                              ],
+                              [
+                                1,
+                                1
+                              ]
+                            ]
+                          },
+                          "width": "fill_container",
+                          "height": "fill_container"
                         }
                       ]
                     },
@@ -119,7 +169,7 @@
                       "context": "Placeholder brand · app name. Changing this text updates every screen. Same value as the app/name variable (for code).",
                       "reusable": true,
                       "fill": "$text/primary",
-                      "content": "App name",
+                      "content": "$app/name",
                       "lineHeight": "$type/ui-md-lh",
                       "fontFamily": "$font/ui",
                       "fontSize": "$type/ui-md",
@@ -129,22 +179,108 @@
                       "type": "frame",
                       "id": "oMDtG",
                       "name": "brand/lockup",
-                      "context": "Placeholder brand · logo + app name (reads $app/name)",
+                      "context": "Modde logotipo (wordmark). Letters use $brand/ink (black in light, white in dark); DD uses the brand gradient.",
                       "reusable": true,
                       "gap": "$space/8",
                       "alignItems": "center",
                       "children": [
                         {
-                          "id": "WLN1Z",
-                          "type": "ref",
-                          "ref": "SeZoN",
-                          "name": "Logo"
-                        },
-                        {
-                          "id": "WoXid",
-                          "type": "ref",
-                          "ref": "ZVVU2",
-                          "name": "App name"
+                          "type": "frame",
+                          "id": "PooPA",
+                          "name": "Wordmark",
+                          "width": 89.45,
+                          "height": 18,
+                          "layout": "none",
+                          "children": [
+                            {
+                              "type": "path",
+                              "id": "IhHPX",
+                              "x": 0,
+                              "y": 0,
+                              "name": "Letters",
+                              "geometry": "M124.64 0l-46.3 49.7-21.33-49.7-32.48 0-24.53 116.02 30.66 0 12.86-63.18 15.98 34.34 21.71 0 31.72-30.5-12.99 59.34 32.32 0 24.53-116.02z m341.34 116.02l24.53-116.02h86.02l-6.13 28.84h-52.54l-3.15 15.08h43.09l-5.64 26.35h-43.09l-3.48 16.57h53.2l-6.13 29.17h-86.68z m-212.55-110.14c-8.57-3.74-18.35-5.68-29.31-5.85v-0.03c-0.2 0-0.4 0.01-0.59 0.01-0.03 0-0.06 0-0.1 0h0c-36.78-0.31-66.49 28.3-65.87 65.28-0.76 33.21 27.44 50.88 58.36 50.69h0c0.11 0.01 0.22 0 0.34 0 0.34 0 0.67 0.02 1.01 0.02v-0.04c26.15-0.22 50.32-15.08 60.03-39.32 10.77-27 4.88-58.77-23.87-70.77z m-8.54 60.29c-3.9 11.64-14.57 18.68-26.9 18.65-13.64 0.22-25.71-7.69-25.13-22.34-0.5-17.07 11.3-31.54 28.93-31.29 21.55-0.05 29.45 15.91 23.1 34.97z",
+                              "viewBox": [
+                                0,
+                                0,
+                                576.53,
+                                116.02
+                              ],
+                              "fill": "$brand/ink",
+                              "width": 89.45,
+                              "height": 18
+                            },
+                            {
+                              "type": "path",
+                              "id": "I0L0AL",
+                              "x": 41.83,
+                              "y": 0,
+                              "name": "DD gradient",
+                              "geometry": "M458.31 23.08c-5.11-7.54-12.15-13.27-21.13-17.19-8.98-3.92-19.27-5.89-30.87-5.89h-99.25l-24.73 116.01h50.09s0.04 0 0.06 0h66.54c9.78 0 18.75-1.63 26.93-4.89 8.18-3.26 15.25-7.83 21.21-13.71 5.97-5.88 10.59-12.8 13.88-20.76 3.29-7.95 4.93-16.6 4.93-25.93 0-10.88-2.55-20.09-7.66-27.63z m-135.67 61.78l11.27-53.69h4.14c5.19 0 9.74 0.82 13.63 2.44 3.89 1.63 6.93 4.1 9.11 7.42 2.18 3.32 3.27 7.49 3.27 12.51 0 4.59-0.68 8.8-2.03 12.63-1.35 3.84-3.32 7.15-5.88 9.95-2.57 2.79-5.69 4.94-9.36 6.46-3.67 1.52-7.84 2.27-12.52 2.28h-11.63z m106-18.69c-1.35 3.84-3.32 7.15-5.88 9.95-2.57 2.79-5.69 4.94-9.36 6.46-3.67 1.52-7.86 2.28-12.55 2.28h-10.57c1.55-2.61 2.98-5.32 4.17-8.2 3.29-7.95 4.93-16.6 4.93-25.93 0-7.27-1.17-13.78-3.45-19.56h8.73c5.19 0 9.74 0.82 13.63 2.44 3.89 1.63 6.93 4.1 9.11 7.42 2.18 3.32 3.27 7.49 3.27 12.51 0 4.59-0.68 8.8-2.03 12.63z",
+                              "viewBox": [
+                                269.64,
+                                0,
+                                209.28,
+                                116.02
+                              ],
+                              "fill": {
+                                "type": "mesh_gradient",
+                                "enabled": true,
+                                "columns": 3,
+                                "rows": 3,
+                                "colors": [
+                                  "#FFA400",
+                                  "#FEAB00",
+                                  "#EE7A14",
+                                  "#F87A00",
+                                  "#E76B12",
+                                  "#C1303A",
+                                  "#F75B00",
+                                  "#D33921",
+                                  "#A80D4C"
+                                ],
+                                "points": [
+                                  [
+                                    0,
+                                    0
+                                  ],
+                                  [
+                                    0.5,
+                                    0
+                                  ],
+                                  [
+                                    1,
+                                    0
+                                  ],
+                                  [
+                                    0,
+                                    0.5
+                                  ],
+                                  [
+                                    0.5,
+                                    0.5
+                                  ],
+                                  [
+                                    1,
+                                    0.5
+                                  ],
+                                  [
+                                    0,
+                                    1
+                                  ],
+                                  [
+                                    0.5,
+                                    1
+                                  ],
+                                  [
+                                    1,
+                                    1
+                                  ]
+                                ]
+                              },
+                              "width": 32.47,
+                              "height": 18
+                            }
+                          ]
                         }
                       ]
                     },
@@ -1122,7 +1258,7 @@
                                       "content": "accent/default"
                                     },
                                     "CEFAD": {
-                                      "content": "#0070D6 · #0070D6"
+                                      "content": "#F25B02 · #F25B02"
                                     }
                                   }
                                 },
@@ -1139,7 +1275,7 @@
                                       "content": "accent/hover"
                                     },
                                     "CEFAD": {
-                                      "content": "#005FB8 · #0075D9"
+                                      "content": "#D94F00 · #FF6E1F"
                                     }
                                   }
                                 },
@@ -1156,7 +1292,7 @@
                                       "content": "accent/subtle"
                                     },
                                     "CEFAD": {
-                                      "content": "#0070D61A · #3D9BFF33"
+                                      "content": "#F25B021A · #FF6E1F33"
                                     }
                                   }
                                 },
@@ -1173,7 +1309,7 @@
                                       "content": "accent/text"
                                     },
                                     "CEFAD": {
-                                      "content": "#0068C7 · #4DB5FF"
+                                      "content": "#C94A00 · #FF8A47"
                                     }
                                   }
                                 }
@@ -1223,7 +1359,7 @@
                                       "content": "status/danger"
                                     },
                                     "CEFAD": {
-                                      "content": "#F24822 · #FF6A4D"
+                                      "content": "#DC2626 · #F87171"
                                     }
                                   }
                                 },
@@ -1240,7 +1376,7 @@
                                       "content": "status/warning"
                                     },
                                     "CEFAD": {
-                                      "content": "#F2A60C · #FFC233"
+                                      "content": "#D4B106 · #FFE14D"
                                     }
                                   }
                                 },
@@ -1358,7 +1494,7 @@
                                       "content": "mode/draft"
                                     },
                                     "CEFAD": {
-                                      "content": "#FF8A3D · #FF8A3D"
+                                      "content": "#FFA300 · #FFB733"
                                     }
                                   }
                                 },
@@ -1375,7 +1511,7 @@
                                       "content": "mode/design"
                                     },
                                     "CEFAD": {
-                                      "content": "#0D99FF · #0D99FF"
+                                      "content": "#F25B02 · #FF7A2E"
                                     }
                                   }
                                 },
@@ -1392,7 +1528,7 @@
                                       "content": "mode/motion"
                                     },
                                     "CEFAD": {
-                                      "content": "#9747FF · #9747FF"
+                                      "content": "#B71A43 · #E0456E"
                                     }
                                   }
                                 }
@@ -2807,6 +2943,7 @@
                       "id": "qy19G",
                       "name": "Sizes and brand",
                       "width": "fill_container",
+                      "layout": "vertical",
                       "gap": "$space/48",
                       "children": [
                         {
@@ -3060,7 +3197,7 @@
                         {
                           "type": "frame",
                           "id": "b3Y6a",
-                          "name": "Placeholder name and logo",
+                          "name": "Brand · Modde",
                           "width": "fill_container",
                           "layout": "vertical",
                           "gap": "$space/16",
@@ -3073,10 +3210,10 @@
                               "width": "fill_container",
                               "descendants": {
                                 "BsiCL": {
-                                  "content": "Placeholder name and logo"
+                                  "content": "Brand · Modde"
                                 },
                                 "DyKjI": {
-                                  "content": "brand/logo (20 × 20) and brand/name. They are placeholders: to use the real logo or name, change only the component and every screen updates. The app/name variable holds the same text for the code (pen.dev doesn’t bind variables in text content)."
+                                  "content": "brand/lockup is the Modde logotipo (letters in $brand/ink: black in light, white in dark; DD in the brand gradient). brand/logo is the isotipo (gradient D), keep its instances square. app/name = Modde. Brand palette below; the accent uses brand/orange."
                                 }
                               }
                             },
@@ -3110,24 +3247,181 @@
                                   "ref": "SeZoN",
                                   "name": "Logo 32",
                                   "width": 32,
-                                  "height": 32,
-                                  "descendants": {
-                                    "qNTSp": {
-                                      "width": 16,
-                                      "height": 16,
-                                      "strokeWidth": 2
-                                    }
-                                  }
+                                  "height": 32
                                 },
                                 {
                                   "type": "text",
                                   "id": "zYg3C",
                                   "name": "Var",
                                   "fill": "$text/secondary",
-                                  "content": "brand/name = “App name”",
+                                  "content": "brand/name = “Modde”",
                                   "fontFamily": "$font/ui",
                                   "fontSize": "$type/ui-xs",
                                   "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "GGhII",
+                              "name": "Brand palette",
+                              "fill": "$bg/panel",
+                              "cornerRadius": "$radius/lg",
+                              "stroke": "$border/default",
+                              "strokeWidth": 1,
+                              "gap": "$space/24",
+                              "padding": "$space/16",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "id": "kIkxH",
+                                  "type": "ref",
+                                  "ref": "tKXih",
+                                  "name": "brand/amber",
+                                  "descendants": {
+                                    "wAYyl": {
+                                      "fill": "$brand/amber"
+                                    },
+                                    "uPe1p": {
+                                      "content": "brand/amber"
+                                    },
+                                    "CEFAD": {
+                                      "content": "#FFA300"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "BGJbj",
+                                  "type": "ref",
+                                  "ref": "tKXih",
+                                  "name": "brand/orange",
+                                  "descendants": {
+                                    "wAYyl": {
+                                      "fill": "$brand/orange"
+                                    },
+                                    "uPe1p": {
+                                      "content": "brand/orange"
+                                    },
+                                    "CEFAD": {
+                                      "content": "#F25B02"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "OJnvD",
+                                  "type": "ref",
+                                  "ref": "tKXih",
+                                  "name": "brand/wine",
+                                  "descendants": {
+                                    "wAYyl": {
+                                      "fill": "$brand/wine"
+                                    },
+                                    "uPe1p": {
+                                      "content": "brand/wine"
+                                    },
+                                    "CEFAD": {
+                                      "content": "#B71A43"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "uLWIw",
+                                  "type": "ref",
+                                  "ref": "tKXih",
+                                  "name": "brand/ink",
+                                  "descendants": {
+                                    "wAYyl": {
+                                      "fill": "$brand/ink"
+                                    },
+                                    "uPe1p": {
+                                      "content": "brand/ink"
+                                    },
+                                    "CEFAD": {
+                                      "content": "#0A0204 · #FFFFFF"
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "jLxL8",
+                                  "name": "Brand gradient",
+                                  "layout": "vertical",
+                                  "gap": "$space/6",
+                                  "children": [
+                                    {
+                                      "type": "rectangle",
+                                      "cornerRadius": "$radius/md",
+                                      "id": "U05hgb",
+                                      "name": "Gradient swatch",
+                                      "fill": {
+                                        "type": "mesh_gradient",
+                                        "enabled": true,
+                                        "columns": 3,
+                                        "rows": 3,
+                                        "colors": [
+                                          "#FFA400",
+                                          "#FEAB00",
+                                          "#EE7A14",
+                                          "#F87A00",
+                                          "#E76B12",
+                                          "#C1303A",
+                                          "#F75B00",
+                                          "#D33921",
+                                          "#A80D4C"
+                                        ],
+                                        "points": [
+                                          [
+                                            0,
+                                            0
+                                          ],
+                                          [
+                                            0.5,
+                                            0
+                                          ],
+                                          [
+                                            1,
+                                            0
+                                          ],
+                                          [
+                                            0,
+                                            0.5
+                                          ],
+                                          [
+                                            0.5,
+                                            0.5
+                                          ],
+                                          [
+                                            1,
+                                            0.5
+                                          ],
+                                          [
+                                            0,
+                                            1
+                                          ],
+                                          [
+                                            0.5,
+                                            1
+                                          ],
+                                          [
+                                            1,
+                                            1
+                                          ]
+                                        ]
+                                      },
+                                      "width": 96,
+                                      "height": 40
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "c7wu1",
+                                      "name": "Label",
+                                      "fill": "$text/secondary",
+                                      "content": "brand gradient · logo only",
+                                      "fontFamily": "$font/ui",
+                                      "fontSize": "$type/ui-xs",
+                                      "fontWeight": "normal"
+                                    }
+                                  ]
                                 }
                               ]
                             }
@@ -3652,7 +3946,7 @@
                                       "content": "accent/default"
                                     },
                                     "CEFAD": {
-                                      "content": "#0070D6 · #0070D6"
+                                      "content": "#F25B02 · #F25B02"
                                     }
                                   }
                                 },
@@ -3669,7 +3963,7 @@
                                       "content": "accent/hover"
                                     },
                                     "CEFAD": {
-                                      "content": "#005FB8 · #0075D9"
+                                      "content": "#D94F00 · #FF6E1F"
                                     }
                                   }
                                 },
@@ -3686,7 +3980,7 @@
                                       "content": "accent/subtle"
                                     },
                                     "CEFAD": {
-                                      "content": "#0070D61A · #3D9BFF33"
+                                      "content": "#F25B021A · #FF6E1F33"
                                     }
                                   }
                                 },
@@ -3703,7 +3997,7 @@
                                       "content": "accent/text"
                                     },
                                     "CEFAD": {
-                                      "content": "#0068C7 · #4DB5FF"
+                                      "content": "#C94A00 · #FF8A47"
                                     }
                                   }
                                 }
@@ -3753,7 +4047,7 @@
                                       "content": "status/danger"
                                     },
                                     "CEFAD": {
-                                      "content": "#F24822 · #FF6A4D"
+                                      "content": "#DC2626 · #F87171"
                                     }
                                   }
                                 },
@@ -3770,7 +4064,7 @@
                                       "content": "status/warning"
                                     },
                                     "CEFAD": {
-                                      "content": "#F2A60C · #FFC233"
+                                      "content": "#D4B106 · #FFE14D"
                                     }
                                   }
                                 },
@@ -3888,7 +4182,7 @@
                                       "content": "mode/draft"
                                     },
                                     "CEFAD": {
-                                      "content": "#FF8A3D · #FF8A3D"
+                                      "content": "#FFA300 · #FFB733"
                                     }
                                   }
                                 },
@@ -3905,7 +4199,7 @@
                                       "content": "mode/design"
                                     },
                                     "CEFAD": {
-                                      "content": "#0D99FF · #0D99FF"
+                                      "content": "#F25B02 · #FF7A2E"
                                     }
                                   }
                                 },
@@ -3922,7 +4216,7 @@
                                       "content": "mode/motion"
                                     },
                                     "CEFAD": {
-                                      "content": "#9747FF · #9747FF"
+                                      "content": "#B71A43 · #E0456E"
                                     }
                                   }
                                 }
@@ -5337,6 +5631,7 @@
                       "id": "dmC05",
                       "name": "Sizes and brand",
                       "width": "fill_container",
+                      "layout": "vertical",
                       "gap": "$space/48",
                       "children": [
                         {
@@ -5590,7 +5885,7 @@
                         {
                           "type": "frame",
                           "id": "dhiZx",
-                          "name": "Placeholder name and logo",
+                          "name": "Brand · Modde",
                           "width": "fill_container",
                           "layout": "vertical",
                           "gap": "$space/16",
@@ -5603,10 +5898,10 @@
                               "width": "fill_container",
                               "descendants": {
                                 "BsiCL": {
-                                  "content": "Placeholder name and logo"
+                                  "content": "Brand · Modde"
                                 },
                                 "DyKjI": {
-                                  "content": "brand/logo (20 × 20) and brand/name. They are placeholders: to use the real logo or name, change only the component and every screen updates. The app/name variable holds the same text for the code (pen.dev doesn’t bind variables in text content)."
+                                  "content": "brand/lockup is the Modde logotipo (letters in $brand/ink: black in light, white in dark; DD in the brand gradient). brand/logo is the isotipo (gradient D), keep its instances square. app/name = Modde. Brand palette below; the accent uses brand/orange."
                                 }
                               }
                             },
@@ -5640,24 +5935,181 @@
                                   "ref": "SeZoN",
                                   "name": "Logo 32",
                                   "width": 32,
-                                  "height": 32,
-                                  "descendants": {
-                                    "qNTSp": {
-                                      "width": 16,
-                                      "height": 16,
-                                      "strokeWidth": 2
-                                    }
-                                  }
+                                  "height": 32
                                 },
                                 {
                                   "type": "text",
                                   "id": "Xp9LH",
                                   "name": "Var",
                                   "fill": "$text/secondary",
-                                  "content": "brand/name = “App name”",
+                                  "content": "brand/name = “Modde”",
                                   "fontFamily": "$font/ui",
                                   "fontSize": "$type/ui-xs",
                                   "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "xTDb0",
+                              "name": "Brand palette",
+                              "fill": "$bg/panel",
+                              "cornerRadius": "$radius/lg",
+                              "stroke": "$border/default",
+                              "strokeWidth": 1,
+                              "gap": "$space/24",
+                              "padding": "$space/16",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "id": "eBpMb",
+                                  "type": "ref",
+                                  "ref": "tKXih",
+                                  "name": "brand/amber",
+                                  "descendants": {
+                                    "wAYyl": {
+                                      "fill": "$brand/amber"
+                                    },
+                                    "uPe1p": {
+                                      "content": "brand/amber"
+                                    },
+                                    "CEFAD": {
+                                      "content": "#FFA300"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "VMoT5",
+                                  "type": "ref",
+                                  "ref": "tKXih",
+                                  "name": "brand/orange",
+                                  "descendants": {
+                                    "wAYyl": {
+                                      "fill": "$brand/orange"
+                                    },
+                                    "uPe1p": {
+                                      "content": "brand/orange"
+                                    },
+                                    "CEFAD": {
+                                      "content": "#F25B02"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "D2ScY5",
+                                  "type": "ref",
+                                  "ref": "tKXih",
+                                  "name": "brand/wine",
+                                  "descendants": {
+                                    "wAYyl": {
+                                      "fill": "$brand/wine"
+                                    },
+                                    "uPe1p": {
+                                      "content": "brand/wine"
+                                    },
+                                    "CEFAD": {
+                                      "content": "#B71A43"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "JA2a1",
+                                  "type": "ref",
+                                  "ref": "tKXih",
+                                  "name": "brand/ink",
+                                  "descendants": {
+                                    "wAYyl": {
+                                      "fill": "$brand/ink"
+                                    },
+                                    "uPe1p": {
+                                      "content": "brand/ink"
+                                    },
+                                    "CEFAD": {
+                                      "content": "#0A0204 · #FFFFFF"
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "x0bdY",
+                                  "name": "Brand gradient",
+                                  "layout": "vertical",
+                                  "gap": "$space/6",
+                                  "children": [
+                                    {
+                                      "type": "rectangle",
+                                      "cornerRadius": "$radius/md",
+                                      "id": "CsQLk",
+                                      "name": "Gradient swatch",
+                                      "fill": {
+                                        "type": "mesh_gradient",
+                                        "enabled": true,
+                                        "columns": 3,
+                                        "rows": 3,
+                                        "colors": [
+                                          "#FFA400",
+                                          "#FEAB00",
+                                          "#EE7A14",
+                                          "#F87A00",
+                                          "#E76B12",
+                                          "#C1303A",
+                                          "#F75B00",
+                                          "#D33921",
+                                          "#A80D4C"
+                                        ],
+                                        "points": [
+                                          [
+                                            0,
+                                            0
+                                          ],
+                                          [
+                                            0.5,
+                                            0
+                                          ],
+                                          [
+                                            1,
+                                            0
+                                          ],
+                                          [
+                                            0,
+                                            0.5
+                                          ],
+                                          [
+                                            0.5,
+                                            0.5
+                                          ],
+                                          [
+                                            1,
+                                            0.5
+                                          ],
+                                          [
+                                            0,
+                                            1
+                                          ],
+                                          [
+                                            0.5,
+                                            1
+                                          ],
+                                          [
+                                            1,
+                                            1
+                                          ]
+                                        ]
+                                      },
+                                      "width": 96,
+                                      "height": 40
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "Zprp0",
+                                      "name": "Label",
+                                      "fill": "$text/secondary",
+                                      "content": "brand gradient · logo only",
+                                      "fontFamily": "$font/ui",
+                                      "fontSize": "$type/ui-xs",
+                                      "fontWeight": "normal"
+                                    }
+                                  ]
                                 }
                               ]
                             }
@@ -5703,28 +6155,102 @@
                   "gap": "$space/24",
                   "children": [
                     {
-                      "id": "R2Zk5",
-                      "type": "ref",
-                      "ref": "SeZoN",
-                      "name": "Logo",
-                      "width": 48,
-                      "height": 48,
-                      "cornerRadius": "$radius/xl",
-                      "descendants": {
-                        "qNTSp": {
-                          "width": 22,
-                          "height": 22,
-                          "strokeWidth": 2.5
+                      "type": "frame",
+                      "id": "F8L7CB",
+                      "name": "Wordmark",
+                      "width": 278.29,
+                      "height": 56,
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "aDF4R",
+                          "x": 0,
+                          "y": 0,
+                          "name": "Letters",
+                          "geometry": "M124.64 0l-46.3 49.7-21.33-49.7-32.48 0-24.53 116.02 30.66 0 12.86-63.18 15.98 34.34 21.71 0 31.72-30.5-12.99 59.34 32.32 0 24.53-116.02z m341.34 116.02l24.53-116.02h86.02l-6.13 28.84h-52.54l-3.15 15.08h43.09l-5.64 26.35h-43.09l-3.48 16.57h53.2l-6.13 29.17h-86.68z m-212.55-110.14c-8.57-3.74-18.35-5.68-29.31-5.85v-0.03c-0.2 0-0.4 0.01-0.59 0.01-0.03 0-0.06 0-0.1 0h0c-36.78-0.31-66.49 28.3-65.87 65.28-0.76 33.21 27.44 50.88 58.36 50.69h0c0.11 0.01 0.22 0 0.34 0 0.34 0 0.67 0.02 1.01 0.02v-0.04c26.15-0.22 50.32-15.08 60.03-39.32 10.77-27 4.88-58.77-23.87-70.77z m-8.54 60.29c-3.9 11.64-14.57 18.68-26.9 18.65-13.64 0.22-25.71-7.69-25.13-22.34-0.5-17.07 11.3-31.54 28.93-31.29 21.55-0.05 29.45 15.91 23.1 34.97z",
+                          "viewBox": [
+                            0,
+                            0,
+                            576.53,
+                            116.02
+                          ],
+                          "fill": "$brand/ink",
+                          "width": 278.29,
+                          "height": 56
+                        },
+                        {
+                          "type": "path",
+                          "id": "vALSd",
+                          "x": 130.14,
+                          "y": 0,
+                          "name": "DD gradient",
+                          "geometry": "M458.31 23.08c-5.11-7.54-12.15-13.27-21.13-17.19-8.98-3.92-19.27-5.89-30.87-5.89h-99.25l-24.73 116.01h50.09s0.04 0 0.06 0h66.54c9.78 0 18.75-1.63 26.93-4.89 8.18-3.26 15.25-7.83 21.21-13.71 5.97-5.88 10.59-12.8 13.88-20.76 3.29-7.95 4.93-16.6 4.93-25.93 0-10.88-2.55-20.09-7.66-27.63z m-135.67 61.78l11.27-53.69h4.14c5.19 0 9.74 0.82 13.63 2.44 3.89 1.63 6.93 4.1 9.11 7.42 2.18 3.32 3.27 7.49 3.27 12.51 0 4.59-0.68 8.8-2.03 12.63-1.35 3.84-3.32 7.15-5.88 9.95-2.57 2.79-5.69 4.94-9.36 6.46-3.67 1.52-7.84 2.27-12.52 2.28h-11.63z m106-18.69c-1.35 3.84-3.32 7.15-5.88 9.95-2.57 2.79-5.69 4.94-9.36 6.46-3.67 1.52-7.86 2.28-12.55 2.28h-10.57c1.55-2.61 2.98-5.32 4.17-8.2 3.29-7.95 4.93-16.6 4.93-25.93 0-7.27-1.17-13.78-3.45-19.56h8.73c5.19 0 9.74 0.82 13.63 2.44 3.89 1.63 6.93 4.1 9.11 7.42 2.18 3.32 3.27 7.49 3.27 12.51 0 4.59-0.68 8.8-2.03 12.63z",
+                          "viewBox": [
+                            269.64,
+                            0,
+                            209.28,
+                            116.02
+                          ],
+                          "fill": {
+                            "type": "mesh_gradient",
+                            "enabled": true,
+                            "columns": 3,
+                            "rows": 3,
+                            "colors": [
+                              "#FFA400",
+                              "#FEAB00",
+                              "#EE7A14",
+                              "#F87A00",
+                              "#E76B12",
+                              "#C1303A",
+                              "#F75B00",
+                              "#D33921",
+                              "#A80D4C"
+                            ],
+                            "points": [
+                              [
+                                0,
+                                0
+                              ],
+                              [
+                                0.5,
+                                0
+                              ],
+                              [
+                                1,
+                                0
+                              ],
+                              [
+                                0,
+                                0.5
+                              ],
+                              [
+                                0.5,
+                                0.5
+                              ],
+                              [
+                                1,
+                                0.5
+                              ],
+                              [
+                                0,
+                                1
+                              ],
+                              [
+                                0.5,
+                                1
+                              ],
+                              [
+                                1,
+                                1
+                              ]
+                            ]
+                          },
+                          "width": 101.02,
+                          "height": 56
                         }
-                      }
-                    },
-                    {
-                      "id": "KtUA2",
-                      "type": "ref",
-                      "ref": "ZVVU2",
-                      "name": "App name",
-                      "fontSize": "$type/display",
-                      "lineHeight": "$type/display-lh"
+                      ]
                     },
                     {
                       "type": "text",
@@ -5775,7 +6301,7 @@
                       "fill": "$text/primary",
                       "textGrowth": "fixed-width",
                       "width": "fill_container",
-                      "content": "The name and logo are placeholders. Replace them by editing the brand/name and brand/logo components (in 01 · Foundations › Sheet parts and brand); every screen uses instances.",
+                      "content": "Brand applied: Modde logotipo, isotipo and palette (amber #FFA300, orange #F25B02, wine #B71A43). Edit brand/logo, brand/lockup and the brand/* and accent/* variables in 01 · Foundations.",
                       "lineHeight": "$type/ui-sm-lh",
                       "fontFamily": "$font/ui",
                       "fontSize": "$type/ui-sm",
@@ -62909,7 +63435,7 @@
                                               "type": "ref",
                                               "ref": "iLLDh",
                                               "name": "Icon",
-                                              "fill": "$accent/default"
+                                              "fill": "$mode/draft"
                                             },
                                             {
                                               "type": "text",
@@ -63052,7 +63578,7 @@
                                               "type": "ref",
                                               "ref": "iLLDh",
                                               "name": "Icon",
-                                              "fill": "$accent/default"
+                                              "fill": "$mode/draft"
                                             },
                                             {
                                               "type": "text",
@@ -63191,7 +63717,7 @@
                                           "height": 24,
                                           "fill": "$bg/elevated",
                                           "cornerRadius": "$radius/md",
-                                          "stroke": "$accent/default",
+                                          "stroke": "$mode/draft",
                                           "strokeWidth": "$focus/ring-width",
                                           "strokeAlignment": "outer",
                                           "effect": {
@@ -63216,7 +63742,7 @@
                                               "type": "ref",
                                               "ref": "iLLDh",
                                               "name": "Icon",
-                                              "fill": "$accent/default"
+                                              "fill": "$mode/draft"
                                             },
                                             {
                                               "type": "text",
@@ -63359,7 +63885,7 @@
                                               "type": "ref",
                                               "ref": "iLLDh",
                                               "name": "Icon",
-                                              "fill": "$accent/default"
+                                              "fill": "$mode/draft"
                                             },
                                             {
                                               "type": "text",
@@ -63583,7 +64109,7 @@
                                               "type": "ref",
                                               "ref": "fndYD",
                                               "name": "Icon",
-                                              "fill": "$accent/default"
+                                              "fill": "$mode/design"
                                             },
                                             {
                                               "type": "text",
@@ -63727,7 +64253,7 @@
                                               "type": "ref",
                                               "ref": "fndYD",
                                               "name": "Icon",
-                                              "fill": "$accent/default"
+                                              "fill": "$mode/design"
                                             },
                                             {
                                               "type": "text",
@@ -63865,7 +64391,7 @@
                                           "height": 24,
                                           "fill": "$bg/elevated",
                                           "cornerRadius": "$radius/md",
-                                          "stroke": "$accent/default",
+                                          "stroke": "$mode/design",
                                           "strokeWidth": "$focus/ring-width",
                                           "strokeAlignment": "outer",
                                           "effect": {
@@ -63890,7 +64416,7 @@
                                               "type": "ref",
                                               "ref": "fndYD",
                                               "name": "Icon",
-                                              "fill": "$accent/default"
+                                              "fill": "$mode/design"
                                             },
                                             {
                                               "type": "text",
@@ -64033,7 +64559,7 @@
                                               "type": "ref",
                                               "ref": "fndYD",
                                               "name": "Icon",
-                                              "fill": "$accent/default"
+                                              "fill": "$mode/design"
                                             },
                                             {
                                               "type": "text",
@@ -64257,7 +64783,7 @@
                                               "type": "ref",
                                               "ref": "s0LQn",
                                               "name": "Icon",
-                                              "fill": "$accent/default"
+                                              "fill": "$mode/motion"
                                             },
                                             {
                                               "type": "text",
@@ -64401,7 +64927,7 @@
                                               "type": "ref",
                                               "ref": "s0LQn",
                                               "name": "Icon",
-                                              "fill": "$accent/default"
+                                              "fill": "$mode/motion"
                                             },
                                             {
                                               "type": "text",
@@ -64539,7 +65065,7 @@
                                           "height": 24,
                                           "fill": "$bg/elevated",
                                           "cornerRadius": "$radius/md",
-                                          "stroke": "$accent/default",
+                                          "stroke": "$mode/motion",
                                           "strokeWidth": "$focus/ring-width",
                                           "strokeAlignment": "outer",
                                           "effect": {
@@ -64564,7 +65090,7 @@
                                               "type": "ref",
                                               "ref": "s0LQn",
                                               "name": "Icon",
-                                              "fill": "$accent/default"
+                                              "fill": "$mode/motion"
                                             },
                                             {
                                               "type": "text",
@@ -64707,7 +65233,7 @@
                                               "type": "ref",
                                               "ref": "s0LQn",
                                               "name": "Icon",
-                                              "fill": "$accent/default"
+                                              "fill": "$mode/motion"
                                             },
                                             {
                                               "type": "text",
@@ -64811,7 +65337,7 @@
                                               "type": "ref",
                                               "ref": "iLLDh",
                                               "name": "Icon",
-                                              "fill": "$accent/default"
+                                              "fill": "$mode/draft"
                                             }
                                           ]
                                         },
@@ -64921,7 +65447,7 @@
                                               "type": "ref",
                                               "ref": "iLLDh",
                                               "name": "Icon",
-                                              "fill": "$accent/default"
+                                              "fill": "$mode/draft"
                                             }
                                           ]
                                         },
@@ -65027,7 +65553,7 @@
                                           "height": 24,
                                           "fill": "$bg/elevated",
                                           "cornerRadius": "$radius/md",
-                                          "stroke": "$accent/default",
+                                          "stroke": "$mode/draft",
                                           "strokeWidth": "$focus/ring-width",
                                           "strokeAlignment": "outer",
                                           "effect": {
@@ -65052,7 +65578,7 @@
                                               "type": "ref",
                                               "ref": "iLLDh",
                                               "name": "Icon",
-                                              "fill": "$accent/default"
+                                              "fill": "$mode/draft"
                                             }
                                           ]
                                         },
@@ -65162,7 +65688,7 @@
                                               "type": "ref",
                                               "ref": "iLLDh",
                                               "name": "Icon",
-                                              "fill": "$accent/default"
+                                              "fill": "$mode/draft"
                                             }
                                           ]
                                         },
@@ -65342,7 +65868,7 @@
                                               "type": "ref",
                                               "ref": "fndYD",
                                               "name": "Icon",
-                                              "fill": "$accent/default"
+                                              "fill": "$mode/design"
                                             }
                                           ]
                                         },
@@ -65453,7 +65979,7 @@
                                               "type": "ref",
                                               "ref": "fndYD",
                                               "name": "Icon",
-                                              "fill": "$accent/default"
+                                              "fill": "$mode/design"
                                             }
                                           ]
                                         },
@@ -65558,7 +66084,7 @@
                                           "height": 24,
                                           "fill": "$bg/elevated",
                                           "cornerRadius": "$radius/md",
-                                          "stroke": "$accent/default",
+                                          "stroke": "$mode/design",
                                           "strokeWidth": "$focus/ring-width",
                                           "strokeAlignment": "outer",
                                           "effect": {
@@ -65583,7 +66109,7 @@
                                               "type": "ref",
                                               "ref": "fndYD",
                                               "name": "Icon",
-                                              "fill": "$accent/default"
+                                              "fill": "$mode/design"
                                             }
                                           ]
                                         },
@@ -65693,7 +66219,7 @@
                                               "type": "ref",
                                               "ref": "fndYD",
                                               "name": "Icon",
-                                              "fill": "$accent/default"
+                                              "fill": "$mode/design"
                                             }
                                           ]
                                         },
@@ -65873,7 +66399,7 @@
                                               "type": "ref",
                                               "ref": "s0LQn",
                                               "name": "Icon",
-                                              "fill": "$accent/default"
+                                              "fill": "$mode/motion"
                                             }
                                           ]
                                         }
@@ -65984,7 +66510,7 @@
                                               "type": "ref",
                                               "ref": "s0LQn",
                                               "name": "Icon",
-                                              "fill": "$accent/default"
+                                              "fill": "$mode/motion"
                                             }
                                           ]
                                         },
@@ -66089,7 +66615,7 @@
                                           "height": 24,
                                           "fill": "$bg/elevated",
                                           "cornerRadius": "$radius/md",
-                                          "stroke": "$accent/default",
+                                          "stroke": "$mode/motion",
                                           "strokeWidth": "$focus/ring-width",
                                           "strokeAlignment": "outer",
                                           "effect": {
@@ -66114,7 +66640,7 @@
                                               "type": "ref",
                                               "ref": "s0LQn",
                                               "name": "Icon",
-                                              "fill": "$accent/default"
+                                              "fill": "$mode/motion"
                                             }
                                           ]
                                         }
@@ -66224,7 +66750,7 @@
                                               "type": "ref",
                                               "ref": "s0LQn",
                                               "name": "Icon",
-                                              "fill": "$accent/default"
+                                              "fill": "$mode/motion"
                                             }
                                           ]
                                         }
@@ -129810,7 +130336,7 @@
                                               "cornerRadius": "$radius/xs",
                                               "id": "YYyvN",
                                               "name": "Chip",
-                                              "fill": "#0070D6",
+                                              "fill": "$accent/default",
                                               "width": 16,
                                               "height": 16,
                                               "stroke": "$border/default",
@@ -129822,7 +130348,7 @@
                                               "id": "ojhTd",
                                               "name": "Hex",
                                               "fill": "$text/primary",
-                                              "content": "0070D6",
+                                              "content": "F25B02",
                                               "lineHeight": "$type/ui-sm-lh",
                                               "fontFamily": "$font/ui",
                                               "fontSize": "$type/ui-sm",
@@ -129850,7 +130376,7 @@
                                               "cornerRadius": "$radius/xs",
                                               "id": "R1VrB",
                                               "name": "Chip",
-                                              "fill": "#0070D6",
+                                              "fill": "$accent/default",
                                               "width": 16,
                                               "height": 16,
                                               "stroke": "$border/default",
@@ -129862,7 +130388,7 @@
                                               "id": "iAb7N",
                                               "name": "Hex",
                                               "fill": "$text/primary",
-                                              "content": "0070D6",
+                                              "content": "F25B02",
                                               "lineHeight": "$type/ui-sm-lh",
                                               "fontFamily": "$font/ui",
                                               "fontSize": "$type/ui-sm",
@@ -130080,7 +130606,7 @@
                                               "cornerRadius": "$radius/xs",
                                               "id": "CFDeO",
                                               "name": "Chip",
-                                              "fill": "#F24822",
+                                              "fill": "#DC2626",
                                               "width": 16,
                                               "height": 16,
                                               "stroke": "$border/default",
@@ -130092,7 +130618,7 @@
                                               "id": "KQJbM",
                                               "name": "Hex",
                                               "fill": "$text/primary",
-                                              "content": "F24822",
+                                              "content": "DC2626",
                                               "lineHeight": "$type/ui-sm-lh",
                                               "fontFamily": "$font/ui",
                                               "fontSize": "$type/ui-sm",
@@ -130120,7 +130646,7 @@
                                               "cornerRadius": "$radius/xs",
                                               "id": "t9jLda",
                                               "name": "Chip",
-                                              "fill": "#FF6A4D",
+                                              "fill": "#F87171",
                                               "width": 16,
                                               "height": 16,
                                               "stroke": "$border/default",
@@ -130132,7 +130658,7 @@
                                               "id": "x2xnL",
                                               "name": "Hex",
                                               "fill": "$text/primary",
-                                              "content": "FF6A4D",
+                                              "content": "F87171",
                                               "lineHeight": "$type/ui-sm-lh",
                                               "fontFamily": "$font/ui",
                                               "fontSize": "$type/ui-sm",
@@ -189747,7 +190273,7 @@
                                               "id": "E9tvUA",
                                               "name": "Value",
                                               "fill": "$accent/text",
-                                              "content": "Frankencanvas/Renders/Card-Intro.mp4",
+                                              "content": "Modde/Renders/Card-Intro.mp4",
                                               "lineHeight": "$type/ui-xs-lh",
                                               "fontFamily": "$font/ui",
                                               "fontSize": "$type/ui-xs",
@@ -190349,7 +190875,7 @@
                                               "id": "e42cv",
                                               "name": "Value",
                                               "fill": "$accent/text",
-                                              "content": "Frankencanvas/Renders/Card-Intro.mp4",
+                                              "content": "Modde/Renders/Card-Intro.mp4",
                                               "lineHeight": "$type/ui-xs-lh",
                                               "fontFamily": "$font/ui",
                                               "fontSize": "$type/ui-xs",
@@ -190638,7 +191164,7 @@
                                               "id": "EPcmo",
                                               "name": "Value",
                                               "fill": "$accent/text",
-                                              "content": "Frankencanvas/Renders/Card-Intro.mp4",
+                                              "content": "Modde/Renders/Card-Intro.mp4",
                                               "lineHeight": "$type/ui-xs-lh",
                                               "fontFamily": "$font/ui",
                                               "fontSize": "$type/ui-xs",
@@ -190927,7 +191453,7 @@
                                               "id": "q8tRO",
                                               "name": "Value",
                                               "fill": "$accent/text",
-                                              "content": "Frankencanvas/Renders/Card-Intro.mp4",
+                                              "content": "Modde/Renders/Card-Intro.mp4",
                                               "lineHeight": "$type/ui-xs-lh",
                                               "fontFamily": "$font/ui",
                                               "fontSize": "$type/ui-xs",
@@ -206318,7 +206844,7 @@
                           "id": "eUVLR",
                           "name": "Caption",
                           "fill": "$text/secondary",
-                          "content": "#0070D6",
+                          "content": "#F25B02",
                           "lineHeight": "$type/ui-sm-lh",
                           "fontFamily": "$font/ui",
                           "fontSize": "$type/ui-xs",
@@ -206652,7 +207178,7 @@
                                   },
                                   "width": 24,
                                   "height": 24,
-                                  "fill": "#0070D64D",
+                                  "fill": "#F25B024D",
                                   "cornerRadius": "$radius/sm",
                                   "justifyContent": "center",
                                   "alignItems": "center",
@@ -233216,7 +233742,7 @@
                                                   "name": "Accent",
                                                   "width": 24,
                                                   "height": 16,
-                                                  "fill": "#0070D6",
+                                                  "fill": "$accent/default",
                                                   "cornerRadius": 3
                                                 }
                                               ]
@@ -233336,7 +233862,7 @@
                                                   "name": "Accent",
                                                   "width": 24,
                                                   "height": 16,
-                                                  "fill": "#0070D6",
+                                                  "fill": "$accent/default",
                                                   "cornerRadius": 3
                                                 }
                                               ]
@@ -233456,7 +233982,7 @@
                                                   "name": "Accent",
                                                   "width": 24,
                                                   "height": 16,
-                                                  "fill": "#0070D6",
+                                                  "fill": "$accent/default",
                                                   "cornerRadius": 3
                                                 }
                                               ]
@@ -233584,7 +234110,7 @@
                                                   "name": "Accent",
                                                   "width": 24,
                                                   "height": 16,
-                                                  "fill": "#0070D6",
+                                                  "fill": "$accent/default",
                                                   "cornerRadius": 3
                                                 }
                                               ]
@@ -233704,7 +234230,7 @@
                                                   "name": "Accent",
                                                   "width": 24,
                                                   "height": 16,
-                                                  "fill": "#0070D6",
+                                                  "fill": "$accent/default",
                                                   "cornerRadius": 3
                                                 }
                                               ]
@@ -233824,7 +234350,7 @@
                                                   "name": "Accent",
                                                   "width": 24,
                                                   "height": 16,
-                                                  "fill": "#0070D6",
+                                                  "fill": "$accent/default",
                                                   "cornerRadius": 3
                                                 }
                                               ]
@@ -233951,7 +234477,7 @@
                                                   "name": "Accent",
                                                   "width": 24,
                                                   "height": 16,
-                                                  "fill": "#0070D6",
+                                                  "fill": "$accent/default",
                                                   "cornerRadius": 3
                                                 }
                                               ]
@@ -234008,7 +234534,7 @@
                                                   "name": "Accent",
                                                   "width": 24,
                                                   "height": 16,
-                                                  "fill": "#0070D6",
+                                                  "fill": "$accent/default",
                                                   "cornerRadius": 3
                                                 }
                                               ]
@@ -234127,7 +234653,7 @@
                                                   "name": "Accent",
                                                   "width": 24,
                                                   "height": 16,
-                                                  "fill": "#0070D6",
+                                                  "fill": "$accent/default",
                                                   "cornerRadius": 3
                                                 }
                                               ]
@@ -234184,7 +234710,7 @@
                                                   "name": "Accent",
                                                   "width": 24,
                                                   "height": 16,
-                                                  "fill": "#0070D6",
+                                                  "fill": "$accent/default",
                                                   "cornerRadius": 3
                                                 }
                                               ]
@@ -234303,7 +234829,7 @@
                                                   "name": "Accent",
                                                   "width": 24,
                                                   "height": 16,
-                                                  "fill": "#0070D6",
+                                                  "fill": "$accent/default",
                                                   "cornerRadius": 3
                                                 }
                                               ]
@@ -234360,7 +234886,7 @@
                                                   "name": "Accent",
                                                   "width": 24,
                                                   "height": 16,
-                                                  "fill": "#0070D6",
+                                                  "fill": "$accent/default",
                                                   "cornerRadius": 3
                                                 }
                                               ]
@@ -236995,7 +237521,7 @@
                                       "content": "Projects folder"
                                     },
                                     "Yk1Yl": {
-                                      "content": "C:\\Users\\Sebastian\\Documents\\Frankencanvas"
+                                      "content": "C:\\Users\\Sebastian\\Documents\\Modde"
                                     },
                                     "UOk7S": {
                                       "type": "frame",
@@ -243217,7 +243743,7 @@
                                           "fill": "$text/primary",
                                           "textGrowth": "fixed-width",
                                           "width": "fill_container",
-                                          "content": "{ \"mcpServers\": { \"frankencanvas\": { \"command\": \"fc-mcp\", \"args\": [\"--project\", \"C:/Users/Sebastian/Documents/Frankencanvas\"] } } }",
+                                          "content": "{ \"mcpServers\": { \"modde\": { \"command\": \"fc-mcp\", \"args\": [\"--project\", \"C:/Users/Sebastian/Documents/Modde\"] } } }",
                                           "lineHeight": "$type/ui-sm-lh",
                                           "fontFamily": "JetBrains Mono",
                                           "fontSize": 11,
@@ -243866,7 +244392,7 @@
                                       "content": "Project folder"
                                     },
                                     "Yk1Yl": {
-                                      "content": "C:\\Users\\Sebastian\\Documents\\Frankencanvas"
+                                      "content": "C:\\Users\\Sebastian\\Documents\\Modde"
                                     },
                                     "UOk7S": {
                                       "type": "frame",
@@ -244366,28 +244892,12 @@
                                   "alignItems": "center",
                                   "children": [
                                     {
-                                      "type": "frame",
-                                      "id": "OQ48q",
+                                      "id": "kfL2S",
+                                      "type": "ref",
+                                      "ref": "SeZoN",
                                       "name": "Logo",
                                       "width": 56,
-                                      "height": 56,
-                                      "fill": "$accent/default",
-                                      "cornerRadius": 12,
-                                      "justifyContent": "center",
-                                      "alignItems": "center",
-                                      "children": [
-                                        {
-                                          "type": "text",
-                                          "id": "CaGhQ",
-                                          "name": "Label",
-                                          "fill": "$text/on-accent",
-                                          "content": "F",
-                                          "lineHeight": 1,
-                                          "fontFamily": "$font/ui",
-                                          "fontSize": 28,
-                                          "fontWeight": "$weight/semibold"
-                                        }
-                                      ]
+                                      "height": 56
                                     },
                                     {
                                       "type": "frame",
@@ -244401,7 +244911,7 @@
                                           "id": "BUBs5",
                                           "name": "Label",
                                           "fill": "$text/primary",
-                                          "content": "Frankencanvas",
+                                          "content": "Modde",
                                           "lineHeight": 1.2,
                                           "fontFamily": "$font/ui",
                                           "fontSize": 15,
@@ -244616,7 +245126,7 @@
                                       "content": "Licences"
                                     },
                                     "Yk1Yl": {
-                                      "content": "Frankencanvas is AGPL-3.0. Phosphor icons are MIT."
+                                      "content": "Modde is AGPL-3.0. Phosphor icons are MIT."
                                     },
                                     "UOk7S": {
                                       "type": "frame",
@@ -248501,7 +249011,7 @@
                                           "id": "a4XoE",
                                           "name": "Label",
                                           "fill": "$text/secondary",
-                                          "content": "Start the server, then add Frankencanvas to your agent.",
+                                          "content": "Start the server, then add Modde to your agent.",
                                           "lineHeight": "$type/ui-sm-lh",
                                           "fontFamily": "$font/ui",
                                           "fontSize": 11,
@@ -251484,7 +251994,7 @@
                                       "content": "Projects folder"
                                     },
                                     "Yk1Yl": {
-                                      "content": "C:\\Users\\Sebastian\\Documents\\Frankencanvas"
+                                      "content": "C:\\Users\\Sebastian\\Documents\\Modde"
                                     },
                                     "UOk7S": {
                                       "type": "frame",
@@ -255413,7 +255923,7 @@
                                           "fill": "$text/primary",
                                           "textGrowth": "fixed-width",
                                           "width": "fill_container",
-                                          "content": "{ \"mcpServers\": { \"frankencanvas\": { \"command\": \"fc-mcp\", \"args\": [\"--project\", \"C:/Users/Sebastian/Documents/Frankencanvas\"] } } }",
+                                          "content": "{ \"mcpServers\": { \"modde\": { \"command\": \"fc-mcp\", \"args\": [\"--project\", \"C:/Users/Sebastian/Documents/Modde\"] } } }",
                                           "lineHeight": "$type/ui-sm-lh",
                                           "fontFamily": "JetBrains Mono",
                                           "fontSize": 11,
@@ -256054,7 +256564,7 @@
                                       "content": "Project folder"
                                     },
                                     "Yk1Yl": {
-                                      "content": "C:\\Users\\Sebastian\\Documents\\Frankencanvas"
+                                      "content": "C:\\Users\\Sebastian\\Documents\\Modde"
                                     },
                                     "UOk7S": {
                                       "type": "frame",
@@ -256834,7 +257344,7 @@
                                               "content": "Projects folder"
                                             },
                                             "Yk1Yl": {
-                                              "content": "C:\\Users\\Sebastian\\Documents\\Frankencanvas"
+                                              "content": "C:\\Users\\Sebastian\\Documents\\Modde"
                                             },
                                             "UOk7S": {
                                               "type": "frame",
@@ -257733,7 +258243,7 @@
                                               "content": "Projects folder"
                                             },
                                             "Yk1Yl": {
-                                              "content": "C:\\Users\\Sebastian\\Documents\\Frankencanvas"
+                                              "content": "C:\\Users\\Sebastian\\Documents\\Modde"
                                             },
                                             "UOk7S": {
                                               "type": "frame",
@@ -259445,7 +259955,7 @@
                                           "id": "k07ajA",
                                           "name": "Name",
                                           "fill": "$text/primary",
-                                          "content": "Windows · Frankencanvas 0.1.1",
+                                          "content": "Windows · Modde 0.1.1",
                                           "lineHeight": "$type/ui-sm-lh",
                                           "fontFamily": "$font/ui",
                                           "fontSize": "$type/ui-sm",
@@ -259551,7 +260061,7 @@
                                           "id": "yUskd",
                                           "name": "Name",
                                           "fill": "$text/primary",
-                                          "content": "macOS · Frankencanvas 0.1.0",
+                                          "content": "macOS · Modde 0.1.0",
                                           "lineHeight": "$type/ui-sm-lh",
                                           "fontFamily": "$font/ui",
                                           "fontSize": "$type/ui-sm",
@@ -261156,28 +261666,12 @@
                               "alignItems": "center",
                               "children": [
                                 {
-                                  "type": "frame",
-                                  "id": "rHo8o",
+                                  "id": "f1u7OA",
+                                  "type": "ref",
+                                  "ref": "SeZoN",
                                   "name": "Logo",
                                   "width": 40,
-                                  "height": 40,
-                                  "fill": "$accent/default",
-                                  "cornerRadius": 10,
-                                  "justifyContent": "center",
-                                  "alignItems": "center",
-                                  "children": [
-                                    {
-                                      "type": "text",
-                                      "id": "nuuGR",
-                                      "name": "Label",
-                                      "fill": "$text/on-accent",
-                                      "content": "F",
-                                      "lineHeight": 1,
-                                      "fontFamily": "$font/ui",
-                                      "fontSize": 20,
-                                      "fontWeight": "$weight/semibold"
-                                    }
-                                  ]
+                                  "height": 40
                                 },
                                 {
                                   "type": "frame",
@@ -261193,7 +261687,7 @@
                                       "id": "Duc7g",
                                       "name": "Title",
                                       "fill": "$text/primary",
-                                      "content": "Sign in to Frankencanvas",
+                                      "content": "Sign in to Modde",
                                       "lineHeight": 1.2,
                                       "fontFamily": "$font/ui",
                                       "fontSize": 18,
@@ -261392,28 +261886,12 @@
                               "alignItems": "center",
                               "children": [
                                 {
-                                  "type": "frame",
-                                  "id": "T7Xuu",
+                                  "id": "pIpRA",
+                                  "type": "ref",
+                                  "ref": "SeZoN",
                                   "name": "Logo",
                                   "width": 40,
-                                  "height": 40,
-                                  "fill": "$accent/default",
-                                  "cornerRadius": 10,
-                                  "justifyContent": "center",
-                                  "alignItems": "center",
-                                  "children": [
-                                    {
-                                      "type": "text",
-                                      "id": "KcI2C",
-                                      "name": "Label",
-                                      "fill": "$text/on-accent",
-                                      "content": "F",
-                                      "lineHeight": 1,
-                                      "fontFamily": "$font/ui",
-                                      "fontSize": 20,
-                                      "fontWeight": "$weight/semibold"
-                                    }
-                                  ]
+                                  "height": 40
                                 },
                                 {
                                   "type": "frame",
@@ -261592,28 +262070,12 @@
                               "alignItems": "center",
                               "children": [
                                 {
-                                  "type": "frame",
-                                  "id": "ndFve",
+                                  "id": "mNeQO",
+                                  "type": "ref",
+                                  "ref": "SeZoN",
                                   "name": "Logo",
                                   "width": 40,
-                                  "height": 40,
-                                  "fill": "$accent/default",
-                                  "cornerRadius": 10,
-                                  "justifyContent": "center",
-                                  "alignItems": "center",
-                                  "children": [
-                                    {
-                                      "type": "text",
-                                      "id": "dDj0N",
-                                      "name": "Label",
-                                      "fill": "$text/on-accent",
-                                      "content": "F",
-                                      "lineHeight": 1,
-                                      "fontFamily": "$font/ui",
-                                      "fontSize": 20,
-                                      "fontWeight": "$weight/semibold"
-                                    }
-                                  ]
+                                  "height": 40
                                 },
                                 {
                                   "type": "frame",
@@ -261776,28 +262238,12 @@
                               "alignItems": "center",
                               "children": [
                                 {
-                                  "type": "frame",
-                                  "id": "fqJv2",
+                                  "id": "ywstb",
+                                  "type": "ref",
+                                  "ref": "SeZoN",
                                   "name": "Logo",
                                   "width": 40,
-                                  "height": 40,
-                                  "fill": "$accent/default",
-                                  "cornerRadius": 10,
-                                  "justifyContent": "center",
-                                  "alignItems": "center",
-                                  "children": [
-                                    {
-                                      "type": "text",
-                                      "id": "jRc7w",
-                                      "name": "Label",
-                                      "fill": "$text/on-accent",
-                                      "content": "F",
-                                      "lineHeight": 1,
-                                      "fontFamily": "$font/ui",
-                                      "fontSize": 20,
-                                      "fontWeight": "$weight/semibold"
-                                    }
-                                  ]
+                                  "height": 40
                                 },
                                 {
                                   "type": "frame",
@@ -262300,28 +262746,12 @@
                               "alignItems": "center",
                               "children": [
                                 {
-                                  "type": "frame",
-                                  "id": "pQNwy",
+                                  "id": "UAFGH",
+                                  "type": "ref",
+                                  "ref": "SeZoN",
                                   "name": "Logo",
                                   "width": 40,
-                                  "height": 40,
-                                  "fill": "$accent/default",
-                                  "cornerRadius": 10,
-                                  "justifyContent": "center",
-                                  "alignItems": "center",
-                                  "children": [
-                                    {
-                                      "type": "text",
-                                      "id": "g1KdLG",
-                                      "name": "Label",
-                                      "fill": "$text/on-accent",
-                                      "content": "F",
-                                      "lineHeight": 1,
-                                      "fontFamily": "$font/ui",
-                                      "fontSize": 20,
-                                      "fontWeight": "$weight/semibold"
-                                    }
-                                  ]
+                                  "height": 40
                                 },
                                 {
                                   "type": "frame",
@@ -265284,11 +265714,11 @@
                                   "variant": {
                                     "kind": "this"
                                   },
-                                  "name": "Windows · Frankencanvas 0.1.1",
+                                  "name": "Windows · Modde 0.1.1",
                                   "width": "fill_container",
                                   "descendants": {
                                     "k07ajA": {
-                                      "content": "Windows · Frankencanvas 0.1.1"
+                                      "content": "Windows · Modde 0.1.1"
                                     },
                                     "tBxAy": {
                                       "content": "Bogotá, Colombia · active now"
@@ -265302,11 +265732,11 @@
                                   "variant": {
                                     "kind": "other"
                                   },
-                                  "name": "macOS · Frankencanvas 0.1.0",
+                                  "name": "macOS · Modde 0.1.0",
                                   "width": "fill_container",
                                   "descendants": {
                                     "yUskd": {
-                                      "content": "macOS · Frankencanvas 0.1.0"
+                                      "content": "macOS · Modde 0.1.0"
                                     },
                                     "EcyKF": {
                                       "content": "Medellín, Colombia · 3 days ago"
@@ -271925,14 +272355,14 @@
                                   "id": "IMvwF",
                                   "type": "ref",
                                   "ref": "orDsy",
-                                  "name": "Windows · Frankencanvas 0.1.1",
+                                  "name": "Windows · Modde 0.1.1",
                                   "width": "fill_container",
                                   "variant": {
                                     "kind": "this"
                                   },
                                   "descendants": {
                                     "k07ajA": {
-                                      "content": "Windows · Frankencanvas 0.1.1"
+                                      "content": "Windows · Modde 0.1.1"
                                     },
                                     "tBxAy": {
                                       "content": "Bogotá, Colombia · active now"
@@ -271943,14 +272373,14 @@
                                   "id": "Q4IuMJ",
                                   "type": "ref",
                                   "ref": "orDsy",
-                                  "name": "macOS · Frankencanvas 0.1.0",
+                                  "name": "macOS · Modde 0.1.0",
                                   "width": "fill_container",
                                   "variant": {
                                     "kind": "other"
                                   },
                                   "descendants": {
                                     "yUskd": {
-                                      "content": "macOS · Frankencanvas 0.1.0"
+                                      "content": "macOS · Modde 0.1.0"
                                     },
                                     "EcyKF": {
                                       "content": "Medellín, Colombia · 3 days ago"
@@ -272776,28 +273206,12 @@
                               "alignItems": "center",
                               "children": [
                                 {
-                                  "type": "frame",
-                                  "id": "jeigv",
+                                  "id": "CaTJp",
+                                  "type": "ref",
+                                  "ref": "SeZoN",
                                   "name": "Logo",
                                   "width": 40,
-                                  "height": 40,
-                                  "fill": "$accent/default",
-                                  "cornerRadius": 10,
-                                  "justifyContent": "center",
-                                  "alignItems": "center",
-                                  "children": [
-                                    {
-                                      "type": "text",
-                                      "id": "Ml39G",
-                                      "name": "Label",
-                                      "fill": "$text/on-accent",
-                                      "content": "F",
-                                      "lineHeight": 1,
-                                      "fontFamily": "$font/ui",
-                                      "fontSize": 20,
-                                      "fontWeight": "$weight/semibold"
-                                    }
-                                  ]
+                                  "height": 40
                                 },
                                 {
                                   "type": "frame",
@@ -272813,7 +273227,7 @@
                                       "id": "zpSQX",
                                       "name": "Title",
                                       "fill": "$text/primary",
-                                      "content": "Sign in to Frankencanvas",
+                                      "content": "Sign in to Modde",
                                       "lineHeight": 1.2,
                                       "fontFamily": "$font/ui",
                                       "fontSize": 18,
@@ -279358,7 +279772,7 @@
                                           "fill": "$text/primary",
                                           "textGrowth": "fixed-width",
                                           "width": "fill_container",
-                                          "content": "{ \"mcpServers\": { \"frankencanvas\": { \"command\": \"fc-mcp\", \"args\": [\"--project\", \"C:/Users/Sebastian/Documents/Frankencanvas\"] } } }",
+                                          "content": "{ \"mcpServers\": { \"modde\": { \"command\": \"fc-mcp\", \"args\": [\"--project\", \"C:/Users/Sebastian/Documents/Modde\"] } } }",
                                           "lineHeight": "$type/ui-sm-lh",
                                           "fontFamily": "JetBrains Mono",
                                           "fontSize": 11,
@@ -289549,7 +289963,7 @@
                                   "content": "GIF · 640 × 360 · sRGB"
                                 },
                                 "E9tvUA": {
-                                  "content": "Frankencanvas/renders/Notification.gif"
+                                  "content": "Modde/renders/Notification.gif"
                                 }
                               }
                             },
@@ -289573,7 +289987,7 @@
                                   "content": "Lottie (JSON) · 640 × 360"
                                 },
                                 "E9tvUA": {
-                                  "content": "Frankencanvas/renders/Notification.json"
+                                  "content": "Modde/renders/Notification.json"
                                 }
                               }
                             }
@@ -289931,7 +290345,7 @@
                               "content": "GIF · 640 × 360 · sRGB"
                             },
                             "q8tRO": {
-                              "content": "Frankencanvas/renders/Notification.gif"
+                              "content": "Modde/renders/Notification.gif"
                             },
                             "fk1pd": {
                               "content": "Marker “Loop end” was deleted: pick another range."
@@ -292685,7 +293099,7 @@
                                   "content": "GIF · 640 × 360 · sRGB"
                                 },
                                 "E9tvUA": {
-                                  "content": "Frankencanvas/renders/Notification.gif"
+                                  "content": "Modde/renders/Notification.gif"
                                 }
                               }
                             },
@@ -292709,7 +293123,7 @@
                                   "content": "Lottie (JSON) · 640 × 360"
                                 },
                                 "E9tvUA": {
-                                  "content": "Frankencanvas/renders/Notification.json"
+                                  "content": "Modde/renders/Notification.json"
                                 }
                               }
                             }
@@ -293067,7 +293481,7 @@
                               "content": "GIF · 640 × 360 · sRGB"
                             },
                             "q8tRO": {
-                              "content": "Frankencanvas/renders/Notification.gif"
+                              "content": "Modde/renders/Notification.gif"
                             },
                             "fk1pd": {
                               "content": "Marker “Loop end” was deleted: pick another range."
@@ -311267,13 +311681,13 @@
       "type": "color",
       "value": [
         {
-          "value": "#0070D6",
+          "value": "#F25B02",
           "theme": {
             "mode": "light"
           }
         },
         {
-          "value": "#0070D6",
+          "value": "#F25B02",
           "theme": {
             "mode": "dark"
           }
@@ -311284,13 +311698,13 @@
       "type": "color",
       "value": [
         {
-          "value": "#005FB8",
+          "value": "#D94F00",
           "theme": {
             "mode": "light"
           }
         },
         {
-          "value": "#0075D9",
+          "value": "#FF6E1F",
           "theme": {
             "mode": "dark"
           }
@@ -311301,13 +311715,13 @@
       "type": "color",
       "value": [
         {
-          "value": "#0070D61A",
+          "value": "#F25B021A",
           "theme": {
             "mode": "light"
           }
         },
         {
-          "value": "#3D9BFF33",
+          "value": "#FF6E1F33",
           "theme": {
             "mode": "dark"
           }
@@ -311318,13 +311732,13 @@
       "type": "color",
       "value": [
         {
-          "value": "#0068C7",
+          "value": "#C94A00",
           "theme": {
             "mode": "light"
           }
         },
         {
-          "value": "#4DB5FF",
+          "value": "#FF8A47",
           "theme": {
             "mode": "dark"
           }
@@ -311335,13 +311749,13 @@
       "type": "color",
       "value": [
         {
-          "value": "#F24822",
+          "value": "#DC2626",
           "theme": {
             "mode": "light"
           }
         },
         {
-          "value": "#FF6A4D",
+          "value": "#F87171",
           "theme": {
             "mode": "dark"
           }
@@ -311352,13 +311766,13 @@
       "type": "color",
       "value": [
         {
-          "value": "#F2A60C",
+          "value": "#D4B106",
           "theme": {
             "mode": "light"
           }
         },
         {
-          "value": "#FFC233",
+          "value": "#FFE14D",
           "theme": {
             "mode": "dark"
           }
@@ -311437,13 +311851,13 @@
       "type": "color",
       "value": [
         {
-          "value": "#FF8A3D",
+          "value": "#FFA300",
           "theme": {
             "mode": "light"
           }
         },
         {
-          "value": "#FF8A3D",
+          "value": "#FFB733",
           "theme": {
             "mode": "dark"
           }
@@ -311454,13 +311868,13 @@
       "type": "color",
       "value": [
         {
-          "value": "#0D99FF",
+          "value": "#F25B02",
           "theme": {
             "mode": "light"
           }
         },
         {
-          "value": "#0D99FF",
+          "value": "#FF7A2E",
           "theme": {
             "mode": "dark"
           }
@@ -311471,13 +311885,13 @@
       "type": "color",
       "value": [
         {
-          "value": "#9747FF",
+          "value": "#B71A43",
           "theme": {
             "mode": "light"
           }
         },
         {
-          "value": "#9747FF",
+          "value": "#E0456E",
           "theme": {
             "mode": "dark"
           }
@@ -312497,7 +312911,7 @@
     },
     "app/name": {
       "type": "string",
-      "value": "App name"
+      "value": "Modde"
     },
     "app/version": {
       "type": "string",
@@ -312507,13 +312921,13 @@
       "type": "color",
       "value": [
         {
-          "value": "#00519E",
+          "value": "#BF4500",
           "theme": {
             "mode": "light"
           }
         },
         {
-          "value": "#0062B8",
+          "value": "#E05200",
           "theme": {
             "mode": "dark"
           }
@@ -312575,13 +312989,13 @@
       "type": "color",
       "value": [
         {
-          "value": "#D93C1A",
+          "value": "#B91C1C",
           "theme": {
             "mode": "light"
           }
         },
         {
-          "value": "#FF8266",
+          "value": "#FCA5A5",
           "theme": {
             "mode": "dark"
           }
@@ -312703,6 +313117,35 @@
         },
         {
           "value": "#00000099",
+          "theme": {
+            "mode": "dark"
+          }
+        }
+      ]
+    },
+    "brand/amber": {
+      "type": "color",
+      "value": "#FFA300"
+    },
+    "brand/orange": {
+      "type": "color",
+      "value": "#F25B02"
+    },
+    "brand/wine": {
+      "type": "color",
+      "value": "#B71A43"
+    },
+    "brand/ink": {
+      "type": "color",
+      "value": [
+        {
+          "value": "#0A0204",
+          "theme": {
+            "mode": "light"
+          }
+        },
+        {
+          "value": "#FFFFFF",
           "theme": {
             "mode": "dark"
           }

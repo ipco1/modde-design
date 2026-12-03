@@ -58,7 +58,8 @@ on one infinite canvas, written in Rust.
   without the project's history, and every feature built for the target load: 100+ images, 20–30+ videos, 40+ GIFs
   and lots of text on one board. Load the skill before writing or reviewing code.
 - Design rules come from `~/Documents/design-work/isaac-dsgn.md`. The parts that apply here:
-  - Chrome is grey. Colour only means something: content, people, state, plus **one** blue accent `#0070D6`.
+  - Chrome is grey. Colour only means something: content, people, state, plus **one** accent, Modde orange
+    `#F25B02` (`brand/orange`; it was blue `#0070D6` until 2026-12-02). Canvas selection stays blue.
     Light and dark themes; every colour is a token function in `theme.rs` named after its pen variable.
   - Icons: **Phosphor regular**, official SVGs, one weight. Never use emoji as icons.
   - Text contrast ≥ 4.5:1. Never use `#A1A1AA` for text on white.
@@ -150,6 +151,20 @@ cargo clippy --workspace --all-targets
 ```
 
 ## 3. Owner feedback log (newest first)
+
+- **2026-12-02 (Modde brand in the Pencil kit)**
+  - "Implementa el logotipo y la paleta de marca en el archivo de diseño de Pen": the Modde logos
+    (`assets/` next to the repo) and the brand palette go into `kiroween thing.pen`.
+  - Name: every "App name" and "Frankencanvas" string in the kit says **Modde**. Small places (bars, Sign in,
+    Settings · About) use the isotipo `brand/logo` (the gradient D, redrawn as a vector); the full logotipo
+    `brand/lockup` goes on the cover (black letters in light, white in dark, D in the gradient).
+  - Brand palette: amber `#FFA300`, orange `#F25B02`, wine `#B71A43`. Buttons and the accent use orange with
+    white text; the gradient stays in the logo and the cover, never on buttons. Inter stays the font for now.
+  - Modes get brand variations that stay easy to tell apart: Draft amber, Design orange, Motion wine (lighter in
+    dark). This replaces "The `mode/*` colours stay unused" (2026-11-22).
+  - Canvas selection stays blue. Error moves to a pure red `#DC2626` so it is not confused with the orange.
+  - "Cambia el color de aviso amarillo por uno más diferente al amarillo de la marca": `status/warning` is lemon
+    `#D4B106` (dark `#FFE14D`) instead of `#F2A60C`, everywhere. Foundations must not overflow.
 
 - **2026-12-02 (agents and builds)**
   - "Max 5 agentes, max 5 núcleos y 8 GB de RAM para compilar al tiempo, o sea solo 1 compilando." Up to five
@@ -258,7 +273,8 @@ cargo clippy --workspace --all-targets
 - **2026-11-22 (app interface in Pencil, brief `interfaz-kit/instrucciones-interfaz.md`)**
   - Icon library: **Phosphor regular** for every icon. The select/cursor icon must have no tail (like Lucide's
     `mouse-pointer-2`); use Phosphor `navigation-arrow`.
-  - Accent: **one accent for everything** (option A). The `mode/*` colours stay unused.
+  - Accent: **one accent for everything** (option A). The `mode/*` colours stay unused (replaced on 2026-12-02:
+    each mode has its brand colour).
   - Before moving on, fix anything that is not well fitted (overflowing rows) and look for similar problems.
 
 - **2026-11-22**

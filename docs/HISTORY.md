@@ -2,6 +2,27 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-02 — Modde logo and brand palette in the Pencil kit (Windows)
+- `kiroween thing.pen` (replaced by the owner's updated copy):
+  - Name: "App name" and "Frankencanvas" say **Modde** (30 texts).
+  - `brand/logo` is the isotipo (the gradient D as a vector) in every bar, Sign in and Settings · About;
+    `brand/lockup` is the full MODDE logotipo (`brand/ink` letters: black in light, white in dark). `00 · Cover`
+    shows the big logotipo.
+  - New variables: `brand/amber` `#FFA300`, `brand/orange` `#F25B02`, `brand/wine` `#B71A43`, `brand/ink`.
+  - Accent and buttons: orange `#F25B02` with white text, hover `#D94F00`, pressed `#BF4500`; orange text on
+    white is darker (`#C94A00`) so it reads.
+  - `mode/*`: Draft `#FFA300`, Design `#F25B02`, Motion `#B71A43` (dark: `#FFB733`, `#FF7A2E`, `#E0456E`).
+    `ModeSwitcher` paints the active mode in its own colour.
+  - `status/danger` `#DC2626` (was `#F24822`); `status/warning` `#D4B106` / dark `#FFE14D` (was `#F2A60C` /
+    `#FFC233`), so neither looks like the brand colours. Selection stays blue; Inter stays.
+  - `01 · Foundations`: new `Brand · Modde` section (logos, the brand colours, the tint and the gradient). The
+    section now sits under Control sizes, so the brand colours no longer overflow the theme frames.
+- AGENTS.md (design rules, owner log) and `.kiro/steering/product.md`: the accent is Modde orange.
+- Not done: the app (`theme.rs`) still uses the blue accent and the old mode, error and warning colours; the PNG
+  exports in `docs/design/interfaz/` are not refreshed.
+- Verified: in Pencil, no clipped or overflowing layer in Foundations; screenshots of Foundations and the brand
+  section. Not verified: the app (no code changed), by a person in Pencil.
+
 ## 2026-12-02 · Motion MO1.5: a deleted composition goes to the project trash (Linux)
 - Core: `composition_delete` hands what it removed to `trash::trash_compositions`, which adds a
   `Trashed::Composition` entry (board, frame name, place in the board's list, the whole `Composition`). Restore puts

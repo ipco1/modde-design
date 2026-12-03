@@ -15,7 +15,8 @@ ACP, or any MCP host) builds boards next to them, live.
   Motion are all launch modes (owner, 2026-11-30): Motion is never shown disabled or "coming soon".
 - Target user: someone collecting references for a creative project. Target load per board: 100+ images,
   20–30+ videos, 40+ GIFs, hundreds of text cards. Those numbers are the floor.
-- Halloween lives in the content, never in the chrome. Chrome is grey, one blue accent, Phosphor icons, no emoji.
+- Halloween lives in the content, never in the chrome. Chrome is grey, one Modde orange accent (`#F25B02`), Phosphor
+  icons, no emoji.
 - The plan is `docs/ROADMAP.md`: scenarios with numbers, run for real. The spec `.kiro/specs/kiroween-cut/` and
   `docs/TODO.md` are the reference backlog; the submission checklist is in `docs/MILESTONES.md` (M5).
 
