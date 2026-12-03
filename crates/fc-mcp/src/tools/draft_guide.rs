@@ -160,7 +160,7 @@ mod tests {
     use std::collections::HashSet;
 
     /// What the guide puts in backticks that looks like a tool name but is a field or a flag.
-    const NOT_TOOLS: [&str; 3] = ["has_more", "next_offset", "idempotency_key"];
+    const NOT_TOOLS: [&str; 5] = ["has_more", "next_offset", "idempotency_key", "show_ids", "open_only"];
 
     fn tool_names() -> HashSet<&'static str> {
         crate::tools::tools().iter().map(|tool| tool.name).collect()
