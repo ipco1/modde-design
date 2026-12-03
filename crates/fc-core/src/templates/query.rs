@@ -2,6 +2,7 @@
 //! DR9.4.7 a guide's context): `template_list`, `template_read` and `guide_read`. The app answers the same
 //! questions live through [`TemplateQuery`].
 
+use super::suggest::{TemplateSuggestArgs, suggest_for_board};
 use super::system::SystemTemplate;
 use super::{TemplateCategory, TemplateContent, TemplateOrigin, TemplateRef, content_of};
 use crate::ids::GuideId;
@@ -116,6 +117,7 @@ pub enum TemplateQuery {
     List(TemplateListArgs),
     Read(TemplateReadArgs),
     Guide(GuideReadArgs),
+    Suggest(TemplateSuggestArgs),
 }
 
 /// Answers a query as JSON, for the live socket and fc-mcp.
@@ -124,6 +126,7 @@ pub fn run(ws: &Workspace, query: &TemplateQuery) -> Result<Value, String> {
     match query {
         TemplateQuery::List(args) => to_json(serde_json::to_value(list(ws, args))),
         TemplateQuery::Read(args) => to_json(serde_json::to_value(read(ws, args.template)?)),
+        TemplateQuery::Suggest(args) => to_json(serde_json::to_value(suggest_for_board(ws, args.board)?)),
         TemplateQuery::Guide(args) => {
             let Some(board) = ws.board(args.board) else { return Err(format!("board {} does not exist", args.board)) };
             to_json(serde_json::to_value(guides(&board.doc, args.guide)))
@@ -202,6 +205,21 @@ fn guide_view(doc: &Document, id: GuideId) -> GuideView {
     let name = guide::steps_of(doc, id).first().and_then(|item| guide::step(item)).map(|step| step.guide_name.clone());
     let current_step = steps.iter().find(|step| !step.is_done).map(|step| step.position);
     GuideView { guide: id, name: name.unwrap_or_default(), progress: guide::progress(doc, id), current_step, steps }
+}
+
+/// One template as the library lists it. `None` for a deleted template.
+pub(super) fn summary_of(ws: &Workspace, template: TemplateRef) -> Option<TemplateSummary> {
+    let content = content_of(ws, template)?;
+    match template {
+        TemplateRef::System(system) => {
+            let info = system.info();
+            Some(summary(template, info.name, info.description, info.category, &content))
+        }
+        TemplateRef::User(id) => {
+            let found = ws.templates.get(id)?;
+            Some(summary(template, &found.name, &found.description, found.category, &content))
+        }
+    }
 }
 
 fn summary(
