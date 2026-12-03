@@ -39,6 +39,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread::JoinHandle;
 use std::time::Duration;
+use crate::i18n::trf;
 
 /// Width of a new media card, in world units.
 pub const CARD_W: f32 = 280.0;
@@ -312,7 +313,7 @@ fn start_copy(app: &mut FrankApp, sources: Vec<Source>, target: Target, pre_skip
     let worker = match spawned {
         Ok(worker) => worker,
         Err(error) => {
-            app.status = format!("Could not start the import: {error}");
+            app.status = trf("Could not start the import: {}", &[&error]);
             return;
         }
     };
@@ -593,9 +594,9 @@ pub fn grab_video_frame(app: &mut FrankApp, video: Id, at_ms: u64) {
     match spawned {
         Ok(worker) => {
             app.import_ui.pending_frames.push(PendingFrame { board: app.current, video, at_ms, worker });
-            app.status = format!("Grabbing the frame at {}…", video::timecode(at_ms));
+            app.status = trf("Grabbing the frame at {}…", &[&video::timecode(at_ms)]);
         }
-        Err(error) => app.status = format!("Could not grab the frame: {error}"),
+        Err(error) => app.status = trf("Could not grab the frame: {}", &[&error]),
     }
 }
 
@@ -620,7 +621,7 @@ fn place_frame(app: &mut FrankApp, frame: PendingFrame) {
     let asset = match frame.worker.join() {
         Ok(Ok(asset)) => asset,
         Ok(Err(error)) => {
-            app.status = format!("Could not grab the frame: {error}");
+            app.status = trf("Could not grab the frame: {}", &[&error]);
             return;
         }
         Err(_) => {
@@ -633,7 +634,7 @@ fn place_frame(app: &mut FrankApp, frame: PendingFrame) {
     let create = match video::frame_create(doc, frame.board, frame.video, asset.id, asset.size, frame.at_ms) {
         Ok(create) => create,
         Err(error) => {
-            app.status = format!("Could not place the frame: {error}");
+            app.status = trf("Could not place the frame: {}", &[&error]);
             return;
         }
     };
@@ -642,12 +643,12 @@ fn place_frame(app: &mut FrankApp, frame: PendingFrame) {
     let origin = doc_of(app, frame.board).and_then(|doc| video::frame_origin(doc, frame.board, frame.video, image));
     // A failed link leaves the frame on the board; the status line says why.
     if app.dispatch(Command::LinkCreate(video::frame_link(frame.board, frame.video, image))).is_ok() {
-        app.status = format!("Grabbed the frame at {}", video::timecode(frame.at_ms));
+        app.status = trf("Grabbed the frame at {}", &[&video::timecode(frame.at_ms)]);
     }
     if let Some(origin) = origin
         && let Err(error) = app.dispatch(Command::ItemUpdate(origin))
     {
-        app.status = format!("Grabbed the frame, but not where it came from: {error}");
+        app.status = trf("Grabbed the frame, but not where it came from: {}", &[&error]);
     }
     if frame.board == app.current {
         app.sel.set(image);
@@ -673,7 +674,7 @@ pub fn open_in_system(app: &mut FrankApp, asset: &AssetId) {
         drop(opened);
     });
     if let Err(error) = spawned {
-        app.status = format!("Could not open the file: {error}");
+        app.status = trf("Could not open the file: {}", &[&error]);
     }
 }
 
@@ -707,7 +708,7 @@ pub fn save_copy(app: &mut FrankApp, asset: &AssetId, file_name: &str) {
     });
     match spawned {
         Ok(worker) => app.import_ui.pending_exports.push(worker),
-        Err(error) => app.status = format!("Could not save the copy: {error}"),
+        Err(error) => app.status = trf("Could not save the copy: {}", &[&error]),
     }
 }
 
@@ -721,7 +722,7 @@ fn poll_exports(app: &mut FrankApp, ctx: &egui::Context) {
     for worker in finished {
         app.status = match worker.join() {
             Ok(Ok(target)) => format!("Saved a copy to {}", target.display()),
-            Ok(Err(error)) => format!("Could not save the copy: {error}"),
+            Ok(Err(error)) => trf("Could not save the copy: {}", &[&error]),
             Err(_) => "Could not save the copy: the worker crashed".to_owned(),
         };
     }

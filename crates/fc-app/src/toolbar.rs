@@ -499,10 +499,10 @@ fn zoom_buttons(app: &mut FrankApp, ui: &mut Ui, is_compact: bool) {
             }
             ui.add_space(SLOT_GAP);
         }
-        let prefs = &mut app.canvas.view.prefs;
-        let map_tip = if prefs.is_minimap_shown { "Hide the minimap" } else { "Show the minimap" };
+        let is_minimap_shown = app.canvas.view.prefs.is_minimap_shown;
+        let map_tip = if is_minimap_shown { "Hide the minimap" } else { "Show the minimap" };
         if widgets::icon_button(ui, Icon::MapTrifold, IconButtonSize::Large, false, map_tip).clicked() {
-            prefs.is_minimap_shown = !prefs.is_minimap_shown;
+            crate::canvas::set_minimap_shown(app, !is_minimap_shown);
         }
     });
 }

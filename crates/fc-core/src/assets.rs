@@ -159,6 +159,14 @@ fn kind_from_ext(ext: &str) -> Option<MediaKind> {
     }
 }
 
+/// What kind of media the file named `asset` (`<hash>.<ext>`) is, from its extension. `None` for a name with none
+/// or an extension no media uses. Imports store the extension that fits the file's bytes, so for the project's own
+/// assets this is the kind the import decided.
+pub fn media_kind_of(asset: &str) -> Option<MediaKind> {
+    let (_, ext) = asset.rsplit_once('.')?;
+    kind_from_ext(ext)
+}
+
 fn path_ext(path: &Path) -> String {
     path.extension().and_then(|e| e.to_str()).map(normalize_ext).unwrap_or_default()
 }

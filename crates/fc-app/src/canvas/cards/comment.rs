@@ -36,6 +36,7 @@ use fc_core::remote::DateFormat;
 use fc_core::{Author, BoardId, Command, Id, Item, ItemKind, V2, v2};
 use std::ops::ControlFlow;
 use std::sync::Arc;
+use crate::i18n::tr;
 
 /// Context menu entries that add this kind at the clicked point.
 pub const ADD: &[AddEntry] = &[AddEntry { label: "New comment", icon: Icon::ChatCenteredText, add: add_comment }];
@@ -204,17 +205,17 @@ impl Card for CommentCard {
             let when = when_label(message.posted.at_ms, now_ms, date_format);
             ui.label(egui::RichText::new(format!("{} · {when}", inspector_name(&message.posted.by))).strong());
             ui.label(fc_core::richtext::plain_text(&message.text));
-            if message.posted.by == Author::User && ui.small_button("Delete").clicked() {
+            if message.posted.by == Author::User && ui.small_button(tr("Delete")).clicked() {
                 edits.push(target.delete(message.id));
             }
         }
-        ui.label(egui::RichText::new("Double-click the card to reply.").color(theme::text_secondary()));
+        ui.label(egui::RichText::new(tr("Double-click the card to reply.")).color(theme::text_secondary()));
     }
 }
 
 /// The thread's colour (DR10.5.7): the card's fill, from the shared palette, like a note's.
 fn comment_color_row(ui: &mut egui::Ui, item: &Item, board: BoardId, edits: &mut Vec<Command>) {
-    ui.label(egui::RichText::new("Colour").color(theme::text_secondary()));
+    ui.label(egui::RichText::new(tr("Colour")).color(theme::text_secondary()));
     let mut color = super::note::color_ref_of(item.style.fill);
     // ponytail: project colours aren't offered here, because `Card::inspector` doesn't get the workspace (a note's
     // colour row has the same limit).
@@ -246,7 +247,7 @@ pub fn selection_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<(
         ui.close();
     }
     // An anchored thread follows its item; detached, it stays where it is put.
-    if is_anchored && ui.button("Detach from item").clicked() {
+    if is_anchored && ui.button(tr("Detach from item")).clicked() {
         let detach = CommentAnchor { board: app.current, item: id, target: None };
         emit(app, Command::Comment(CommentCommand::Anchor(detach)));
         ui.close();

@@ -2,13 +2,13 @@
 //! region (DR5.14.7); and the text the cell editor starts from, which reads back through
 //! `fc_core::kinds::table::cell::parse_typed`.
 
+use crate::i18n::numbers;
 use fc_core::color::ColorRef;
 use fc_core::formula::Value;
 use fc_core::kinds::table::cell::{self, Region};
 use fc_core::kinds::{ColumnKind, Table, TableColumn};
 use fc_core::project_info::Person;
 use fc_core::richtext;
-use std::sync::OnceLock;
 
 /// What one cell shows on the card.
 #[derive(Clone, Debug, PartialEq)]
@@ -80,7 +80,7 @@ fn show_value(value: &Value, column: &TableColumn, region: Region) -> CellShow {
         Value::Empty => CellShow::Empty,
         Value::Error(error) => CellShow::Error(error.code()),
         Value::Bool(is_true) if column.kind == ColumnKind::Checkbox => CellShow::Check(*is_true),
-        Value::Number(_) => CellShow::Number(cell::format_value(value, column, region)),
+        Value::Number(number) => CellShow::Number(numbers::table_number(*number, column, region)),
         Value::Bool(_) | Value::Text(_) => {
             CellShow::Text { text: cell::format_value(value, column, region), is_rich: false }
         }
@@ -98,7 +98,7 @@ fn show_stored(stored: &str, column: &TableColumn, context: &ShowContext<'_>) ->
         }
         ColumnKind::Number | ColumnKind::Currency | ColumnKind::Percent | ColumnKind::Duration => {
             match cell::number(stored) {
-                Some(number) => CellShow::Number(cell::format_number_as(number, column, region)),
+                Some(number) => CellShow::Number(numbers::table_number(number, column, region)),
                 None => CellShow::Invalid(stored.to_owned()),
             }
         }
@@ -141,7 +141,7 @@ pub fn edit_text(table: &Table, row: usize, column: usize, region: Region, peopl
     let number = cell::number(stored);
     match (column_data.kind, number) {
         (ColumnKind::Number | ColumnKind::Currency | ColumnKind::Percent | ColumnKind::Duration, Some(number)) => {
-            cell::format_number_as(number, column_data, region)
+            numbers::table_number(number, column_data, region)
         }
         (ColumnKind::DateTime, _) => cell::format_date_time(stored, region).unwrap_or_else(|| stored.to_owned()),
         (ColumnKind::Person, _) => {
@@ -152,16 +152,10 @@ pub fn edit_text(table: &Table, row: usize, column: usize, region: Region, peopl
     }
 }
 
-/// The region the user's system is set to (`LC_ALL`, `LC_NUMERIC`, `LANG`), read once; US English when unset.
+/// The region the user's numbers are written in: their choice in Settings › Language and region › Number format,
+/// else the computer's (`LC_ALL`, `LC_NUMERIC`, `LANG`), else US English.
 pub fn user_region() -> Region {
-    static REGION: OnceLock<Region> = OnceLock::new();
-    *REGION.get_or_init(|| {
-        let locale = ["LC_ALL", "LC_NUMERIC", "LANG"]
-            .into_iter()
-            .filter_map(|name| std::env::var(name).ok())
-            .find(|value| !value.is_empty());
-        locale.and_then(|locale| Region::from_locale(&locale)).unwrap_or_default()
-    })
+    numbers::region()
 }
 
 #[cfg(test)]

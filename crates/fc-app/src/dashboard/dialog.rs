@@ -23,6 +23,7 @@ use fc_core::project_info::{ProjectCommand, ProjectStatus, ProjectUpdate};
 use fc_core::templates::TemplateRef;
 use fc_core::{AssetId, BoardId, Command, ItemKind, MediaKind};
 use std::collections::HashSet;
+use crate::i18n::tr;
 
 /// Images offered as covers, the project's own first.
 const MAX_COVER_CHOICES: usize = 40;
@@ -132,7 +133,7 @@ pub(super) fn show(app: &mut FrankApp, ctx: &egui::Context) {
             .desired_rows(DESCRIPTION_ROWS)
             .desired_width(f32::INFINITY)
             .font(theme::regular(theme::UI_MD))
-            .hint_text(RichText::new("What this project is about").color(theme::text_secondary()));
+            .hint_text(RichText::new(tr("What this project is about")).color(theme::text_secondary()));
         ui.add(description);
         ui.add_space(FIELD_GAP);
         if dialog.project.is_none() {

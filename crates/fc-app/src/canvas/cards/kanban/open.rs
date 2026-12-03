@@ -28,6 +28,7 @@ use fc_core::kinds::kanban::{
 use fc_core::kinds::{Kanban, KanbanCommand};
 use fc_core::project_info::ProjectInfo;
 use fc_core::{BoardId, Command, Id, Item, V2, v2};
+use crate::i18n::tr;
 
 /// Width of the drop line that shows where a dragged ticket or column lands (screen points).
 const DROP_LINE_WIDTH: f32 = 2.0;
@@ -468,11 +469,11 @@ fn show_menu(
             }
             Some(KanbanHit::Title | KanbanHit::AddColumn) | None => {}
         }
-        if ui.button("Add column").clicked() {
+        if ui.button(tr("Add column")).clicked() {
             ui.close();
             state.open_composer(Composer::AddColumn, buffer, String::new());
         }
-        if ui.button("Rename kanban").clicked() {
+        if ui.button(tr("Rename kanban")).clicked() {
             ui.close();
             state.open_composer(Composer::Title, buffer, frame.kanban.title.clone());
         }
@@ -488,7 +489,7 @@ fn ticket_menu(
 ) {
     let Some(data) = frame.kanban.ticket(ticket) else { return };
     let (board, item) = (frame.board, frame.item.id);
-    if ui.button("Open").clicked() {
+    if ui.button(tr("Open")).clicked() {
         ui.close();
         state.detail = Some(ticket);
     }
@@ -501,11 +502,11 @@ fn ticket_menu(
             }
         }
     });
-    if ui.button("Move to the board").clicked() {
+    if ui.button(tr("Move to the board")).clicked() {
         ui.close();
         commands.push(detach_beside(board, frame.item, ticket));
     }
-    if ui.button("Delete ticket").clicked() {
+    if ui.button(tr("Delete ticket")).clicked() {
         ui.close();
         let delete = KanbanTicketDelete { board, item, tickets: vec![ticket] };
         commands.push(Command::Kanban(KanbanCommand::TicketDelete(delete)));
@@ -534,11 +535,11 @@ fn column_menu(
     let Some(position) = frame.kanban.columns.iter().position(|c| c.id == column) else { return };
     let data = &frame.kanban.columns[position];
     let (board, item) = (frame.board, frame.item.id);
-    if ui.button("Add ticket").clicked() {
+    if ui.button(tr("Add ticket")).clicked() {
         ui.close();
         state.open_composer(Composer::AddTicket(column), buffer, String::new());
     }
-    if ui.button("Rename column").clicked() {
+    if ui.button(tr("Rename column")).clicked() {
         ui.close();
         rename_column(frame, state, buffer, column);
     }
@@ -546,11 +547,11 @@ fn column_menu(
         let column_move = KanbanColumnMove { board, item, column, index };
         commands.push(Command::Kanban(KanbanCommand::ColumnMove(column_move)));
     };
-    if position > 0 && ui.button("Move left").clicked() {
+    if position > 0 && ui.button(tr("Move left")).clicked() {
         ui.close();
         move_column(position - 1);
     }
-    if position + 1 < frame.kanban.columns.len() && ui.button("Move right").clicked() {
+    if position + 1 < frame.kanban.columns.len() && ui.button(tr("Move right")).clicked() {
         ui.close();
         move_column(position + 1);
     }
@@ -560,7 +561,7 @@ fn column_menu(
         if color_picker::pick(ui, &mut color, frame.project) {
             picked = Some(Some(color));
         }
-        if ui.button("No colour").clicked() {
+        if ui.button(tr("No colour")).clicked() {
             picked = Some(None);
         }
         if let Some(color) = picked {
@@ -581,7 +582,7 @@ fn delete_column_menu(ui: &mut egui::Ui, frame: &Frame<'_>, column: ColumnId, co
     };
     let ticket_count = frame.kanban.tickets_in(column).count();
     if ticket_count == 0 {
-        if ui.button("Delete column").clicked() {
+        if ui.button(tr("Delete column")).clicked() {
             ui.close();
             delete(None);
         }

@@ -8,6 +8,7 @@ use crate::theme::{self, ThemeMode};
 use crate::widgets::{self, ButtonKind, ButtonSize, IconButtonSize, TooltipExt};
 use eframe::egui::{self, Align, Align2, Layout, Rect, Sense, Ui, UiBuilder, Vec2, pos2, vec2};
 use fc_core::ids::PersonId;
+use crate::i18n::tr;
 
 const BAR_PADDING_X: f32 = 16.0;
 /// The app mark (pen `Brand/mark`).
@@ -106,9 +107,10 @@ fn search(app: &mut FrankApp, ui: &mut Ui, bar: Rect, room: egui::Rangef, action
     icons::paint(painter, icon_rect, Icon::MagnifyingGlass, theme::icon_secondary());
     let text_pos = pos2(icon_rect.right() + SEARCH_ICON_GAP, rect.center().y);
     let font = theme::regular(theme::UI_MD);
-    let text = painter.text(text_pos, Align2::LEFT_CENTER, "Search projects", font.clone(), theme::text_secondary());
+    let hint = tr("Search projects");
+    let text = painter.text(text_pos, Align2::LEFT_CENTER, hint, font.clone(), theme::text_secondary());
     let hint_pos = pos2(text.right() + SEARCH_ICON_GAP, rect.center().y);
-    painter.text(hint_pos, Align2::LEFT_CENTER, "(Ctrl+K)", font, theme::text_secondary());
+    painter.text(hint_pos, Align2::LEFT_CENTER, tr("(Ctrl+K)"), font, theme::text_secondary());
     if response.on_hover_cursor(egui::CursorIcon::Text).clicked() {
         actions.push(Action::OpenSearch);
     }

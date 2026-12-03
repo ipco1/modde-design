@@ -23,6 +23,7 @@ use eframe::egui::{
 };
 use fc_core::project_dashboard::ProjectSummary;
 use fc_core::{AssetId, Board, Document, MediaKind};
+use crate::i18n::tr;
 
 /// Images decoded for one thumbnail; the other cards are plain blocks.
 // ponytail: 6 images × 30 visible projects at ≤256 px is ~45 MB of textures; raise it if covers look sparse.
@@ -168,7 +169,7 @@ pub(super) fn new_project_tile(ui: &mut Ui, width: f32) -> Response {
     ui.painter().galley(text_pos, galley, theme::text_primary());
     let hint_pos = pos2(thumb.left(), thumb.bottom() + NAME_TOP);
     let hint_font = theme::regular(theme::UI_SM);
-    ui.painter().text(hint_pos, Align2::LEFT_TOP, "Starts empty", hint_font, theme::text_secondary());
+    ui.painter().text(hint_pos, Align2::LEFT_TOP, tr("Starts empty"), hint_font, theme::text_secondary());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
     response
 }

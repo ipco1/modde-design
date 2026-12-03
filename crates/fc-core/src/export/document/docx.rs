@@ -190,15 +190,16 @@ impl Body<'_> {
                 }
                 BlockKind::Table(table) => self.table(table, indent_twips),
                 BlockKind::Video { caption, source } => {
-                    // ponytail: a video can't play in Word; the line names it (a link when it is a web video is
-                    // not possible: videos here are files of the project or cards).
-                    let label = if caption.trim().is_empty() { "Video".to_owned() } else { format!("Video: {}", caption.trim()) };
-                    let _ = source;
+                    // ponytail: a video can't play in Word and a picture isn't embedded yet; the line names it (a
+                    // link when it is a web video is not possible: videos here are files of the project or cards).
+                    let (name, mark) = if source.is_picture_file() { ("Image", "") } else { ("Video", "\u{25B6} ") };
+                    let caption = caption.trim();
+                    let label = if caption.is_empty() { name.to_owned() } else { format!("{name}: {caption}") };
                     let properties = format!(r#"<w:pStyle w:val="SmallText"/>{}"#, indent(0));
                     let _ = write!(
                         self.xml,
                         "<w:p><w:pPr>{properties}</w:pPr>{}</w:p>",
-                        plain_run(&format!("\u{25B6} {label}"), &RunLook::default())
+                        plain_run(&format!("{mark}{label}"), &RunLook::default())
                     );
                 }
             }
@@ -589,5 +590,14 @@ mod tests {
         let document = &parts["word/document.xml"];
         assert!(roxmltree::Document::parse(document).is_ok());
         assert!(document.contains("<w:tbl>") && document.contains("\u{2612}") && document.contains("Video: Clip"));
+    }
+
+    #[test]
+    fn a_picture_block_is_an_image_line_without_a_play_mark_and_a_video_keeps_its_mark() {
+        let parts = parts_of("", "![Sunset](asset:ab12.png)\n![Loop](asset:ef56.gif)\n![Walk](asset:cd34.mp4)");
+        let document = &parts["word/document.xml"];
+        assert!(document.contains("Image: Sunset") && document.contains("Image: Loop"));
+        assert!(!document.contains("\u{25B6} Image"), "a picture has no play mark");
+        assert!(document.contains("\u{25B6} Video: Walk"));
     }
 }

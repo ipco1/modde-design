@@ -34,6 +34,7 @@ use fc_core::items::{
 use fc_core::{BoardId, Command, Id, Outcome, V2};
 use std::collections::HashSet;
 use std::path::Path;
+use crate::i18n::trf;
 
 const COMMAND_SHIFT: Modifiers = Modifiers::COMMAND.plus(Modifiers::SHIFT);
 const COMMAND_ALT: Modifiers = Modifiers::COMMAND.plus(Modifiers::ALT);
@@ -173,7 +174,7 @@ pub fn copy_selection(app: &mut FrankApp, ctx: &egui::Context) -> bool {
         items: app.sel.items.clone(),
         fingerprint: os::Fingerprint::of_text(text),
     });
-    app.status = format!("Copied {}", count_text(count));
+    app.status = trf("Copied {}", &[&count_text(count)]);
     true
 }
 
@@ -262,7 +263,7 @@ fn paste_clip(app: &mut FrankApp, at: V2) {
     let paste = ItemsPaste { board: app.current, clip: copied.clip.clone(), at: Some(at) };
     if let Ok(outcome) = app.dispatch(Command::Items(ItemsCommand::Paste(paste))) {
         select_new(app, &outcome);
-        app.status = format!("Pasted {}", count_text(app.sel.items.len()));
+        app.status = trf("Pasted {}", &[&count_text(app.sel.items.len())]);
     }
 }
 
@@ -515,7 +516,7 @@ fn select_new(app: &mut FrankApp, outcome: &Outcome) {
 }
 
 fn count_text(count: usize) -> String {
-    if count == 1 { "1 item".to_owned() } else { format!("{count} items") }
+    crate::i18n::tr_count(count, "{} item", "{} items")
 }
 
 #[cfg(test)]

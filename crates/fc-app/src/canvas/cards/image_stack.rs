@@ -17,6 +17,7 @@ use eframe::egui::{self, Vec2, vec2};
 use fc_core::kinds::image::shown_aspect;
 use fc_core::kinds::{ImageStackSplit, StackImage};
 use fc_core::{BoardId, Command, Item, ItemKind, V2, v2};
+use crate::i18n::{tr, trf};
 
 /// Context menu entries: an image from the project gallery, placed at the clicked point.
 pub const ADD: &[AddEntry] = &[AddEntry {
@@ -78,12 +79,12 @@ impl Card for ImageStackCard {
 
     fn inspector(&self, ui: &mut egui::Ui, item: &Item, board: BoardId, edits: &mut Vec<Command>) {
         let ItemKind::ImageStack(stack) = &item.kind else { return };
-        ui.label(format!("{} images", stack.images.len()));
+        ui.label(trf("{} images", &[&stack.images.len()]));
         ui.horizontal(|ui| {
-            if ui.button("Open gallery").clicked() {
+            if ui.button(tr("Open gallery")).clicked() {
                 image_viewer::request(ui.ctx(), ViewerRequest::Open(Target { board, item: item.id, index: 0 }));
             }
-            if ui.button("Unstack").tooltip("Split into separate image cards").clicked() {
+            if ui.button(tr("Unstack")).tooltip("Split into separate image cards").clicked() {
                 edits.push(Command::ImageStackSplit(ImageStackSplit { board, item: item.id }));
             }
         });

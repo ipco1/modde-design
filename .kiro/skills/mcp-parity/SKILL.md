@@ -140,6 +140,10 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Design › Keyboard marquee selects visible layers | `selection_set` for the resulting selection; toolbar focus and marquee gestures are local UI state | [x] |
 | Templates suggested on an empty board, chosen from its name and your own templates | `template_suggest` (read) | [x] |
 | Settings › Canvas › Drawing: ink effect and magnet on when draw mode starts | `prefs_set` `draws_with_ink_effect`, `draws_with_magnet` (live) | [x] |
+| Settings › Language and region: interface language (English, Español), number format, default currency | `prefs_set` `language`, `number_format`, `currency` (live; the MCP text stays English) | [x] |
+| Minimap on/off (toolbar, View menu, board inspector) is saved with the preference | `prefs_set` `shows_minimap` (live); `view_set` `minimap` stays for this session | [x] |
+| Note inspector › Text size (8–96, 14 clears it) | `item_update` `font_size` on a note | [x] |
+| `/image` in a large page editor (a picture block `![caption](asset:<file>)`); `#tags` drawn in their label's colour | `page_update` with that Markdown line; the tag colour is the project label (`project_color_*`) | [x] |
 | Agent-only (no UI yet): many items and their links in one call, find free space near an item, replace one page section, look at an image or a board, read a file's text in chunks (PDF, Word, Excel, CSV, HTML, web page), how to work on a Draft board | `items_create`, `place_find_space`, `page_section_replace`, `image_view`, `board_render`, `file_read_text`, `draft_guide` | [x] (UI: Layout menu lacks Tree/Flow; no section replace in the page editor) |
 | Layout menu: Mind map from the first selected, Flow chart | `arrange_layout` `tree`, `flow` | [x] |
 | Frame menu "Set as cover" / "Remove as cover"; the Design space card's picture | `frame_update` `is_cover`; `space_preview_read` (read, MCP image) | [x] |

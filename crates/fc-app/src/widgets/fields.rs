@@ -7,6 +7,7 @@
 //! value changed); the caller turns a change into a Command when it edits the model.
 
 use super::{MenuRowKind, focus_ring, menu_frame, menu_row};
+use crate::i18n::tr;
 use crate::icons::{self, Icon};
 use crate::theme;
 use eframe::egui::{
@@ -147,7 +148,7 @@ impl<'a> Input<'a> {
             .margin(egui::Margin::ZERO)
             .font(font)
             .text_color(field_text_color(ui))
-            .hint_text(egui::RichText::new(self.hint).color(hint_color(ui)))
+            .hint_text(egui::RichText::new(tr(self.hint)).color(hint_color(ui)))
             .desired_width(text_rect.width())
             .align(Align2::LEFT_CENTER);
         if let Some(id_salt) = self.id_salt {
@@ -306,6 +307,7 @@ pub fn select_menu(
     width: f32,
     add_contents: impl FnOnce(&mut Ui),
 ) -> Response {
+    let label = tr(label);
     let (rect, response) = ui.allocate_exact_size(vec2(width, theme::FIELD_HEIGHT), Sense::click());
     let popup_id = ui.make_persistent_id(id_salt).with("fc-select");
     let is_open = egui::Popup::is_id_open(ui.ctx(), popup_id);

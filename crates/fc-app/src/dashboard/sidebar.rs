@@ -13,6 +13,7 @@ use eframe::egui::{self, Align2, Rect, Sense, Ui, UiBuilder, Vec2, pos2, vec2};
 use fc_core::board_icon;
 use fc_core::color::palette::Theme;
 use fc_core::{BoardId, Workspace};
+use crate::i18n::tr;
 
 /// Inset of the rows from the sidebar's edges, of the Favourites header inside its row, and the header's gaps.
 const SIDEBAR_INSET: f32 = 8.0;
@@ -69,33 +70,33 @@ fn sections(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
         is_enabled: true,
     };
     let (recent_count, all_count, draft_count) = listing::section_counts(app);
-    let recent = section_row(Icon::Clock, "Recent", recent_count, section == HomeSection::Recent);
+    let recent = section_row(Icon::Clock, tr("Recent"), recent_count, section == HomeSection::Recent);
     if row(ui, &recent, None).clicked() {
         actions.push(Action::ShowSection(HomeSection::Recent));
     }
-    let all = section_row(Icon::FolderSimple, "All projects", all_count, section == HomeSection::AllProjects);
+    let all = section_row(Icon::FolderSimple, tr("All projects"), all_count, section == HomeSection::AllProjects);
     if row(ui, &all, None).clicked() {
         actions.push(Action::ShowSection(HomeSection::AllProjects));
     }
-    let drafts = section_row(Icon::FileText, "Drafts", draft_count, section == HomeSection::Drafts);
+    let drafts = section_row(Icon::FileText, tr("Drafts"), draft_count, section == HomeSection::Drafts);
     if row(ui, &drafts, None).clicked() {
         actions.push(Action::ShowSection(HomeSection::Drafts));
     }
     // ponytail: sharing needs accounts (DR10); the row is disabled with "Soon".
     let shared = Row {
         icon: RowIcon::Plain(Icon::Users),
-        label: "Shared with me",
+        label: tr("Shared with me"),
         trailing: NavTrailing::Soon,
         is_selected: false,
         is_enabled: false,
     };
     row(ui, &shared, None).tooltip("Projects other people share with you need accounts, coming soon");
     let template_count = SYSTEM_TEMPLATE_COUNT + app.ws.templates.templates.len();
-    let templates = section_row(Icon::Layout, "Templates", template_count, section == HomeSection::Templates);
+    let templates = section_row(Icon::Layout, tr("Templates"), template_count, section == HomeSection::Templates);
     if row(ui, &templates, None).clicked() {
         actions.push(Action::ShowSection(HomeSection::Templates));
     }
-    let trash = section_row(Icon::Trash, "Trash", app.ws.trash.len(), false);
+    let trash = section_row(Icon::Trash, tr("Trash"), app.ws.trash.len(), false);
     if row(ui, &trash, None).tooltip("Open the trash").clicked() {
         actions.push(Action::OpenTrash);
     }
@@ -114,7 +115,7 @@ fn favourites(app: &mut FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
     icons::paint(ui.painter(), star, Icon::Star, theme::icon_secondary());
     let label_pos = pos2(star.right() + ROW_ICON_GAP - 2.0, rect.center().y);
     let font = theme::medium(theme::UI_XS);
-    ui.painter().text(label_pos, Align2::LEFT_CENTER, "Favourites", font, theme::text_secondary());
+    ui.painter().text(label_pos, Align2::LEFT_CENTER, tr("Favourites"), font, theme::text_secondary());
     let projects = listing::favourite_projects(app);
     if projects.is_empty() {
         let hint = "Star a project to keep it here.";
@@ -146,7 +147,7 @@ fn favourites(app: &mut FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
 fn footer(ui: &mut Ui) {
     let settings = Row {
         icon: RowIcon::Plain(Icon::GearSix),
-        label: "Settings",
+        label: tr("Settings"),
         trailing: NavTrailing::Soon,
         is_selected: false,
         is_enabled: false,
@@ -154,7 +155,7 @@ fn footer(ui: &mut Ui) {
     row(ui, &settings, None).tooltip("Settings are coming soon; the theme is the moon button in the top bar");
     let help = Row {
         icon: RowIcon::Plain(Icon::Question),
-        label: "Help and shortcuts",
+        label: tr("Help and shortcuts"),
         trailing: NavTrailing::Soon,
         is_selected: false,
         is_enabled: false,

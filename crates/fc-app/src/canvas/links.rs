@@ -18,6 +18,7 @@ use fc_core::link::route::{self, Place};
 use fc_core::link::{Arrowhead, Endpoint, LineStyle, Link, Routing};
 use fc_core::{Aabb, Command, Document, Id, Item, Transform, V2, command};
 use std::collections::HashMap;
+use crate::i18n::tr;
 
 /// Arrow head length for drag previews (screen points).
 pub const ARROW_SIZE: f32 = 10.0;
@@ -223,6 +224,7 @@ fn paint_label(
         background: theme::bg_panel(),
         theme: paint::content_theme(),
         shows_hashtags: context.shows_hashtags,
+        tag_labels: context.tag_labels.clone(),
         project_colors: context.project_colors.clone(),
         ..RichLook::default()
     };
@@ -266,11 +268,11 @@ pub fn inspector(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
         Endpoint::Point { .. } => "Free point".to_owned(),
     };
     let mut edits: Vec<Command> = Vec::new();
-    ui.heading("Line");
+    ui.heading(tr("Line"));
     let ends = format!("{}  →  {}", end_name(link.from), end_name(link.to));
     ui.label(RichText::new(ends).color(theme::text_secondary()));
     ui.add_space(8.0);
-    ui.label("Label");
+    ui.label(tr("Label"));
     let mut label = link.label.clone();
     if ui.text_edit_singleline(&mut label).changed() {
         edits.push(Command::LinkUpdate(command::LinkUpdate { board, link: id, label }));
@@ -295,20 +297,20 @@ pub fn inspector(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
         edits.push(style(command::LinkStyle { width: Some(width), ..Default::default() }));
     }
     ui.add_space(8.0);
-    ui.label("Colour");
+    ui.label(tr("Colour"));
     let mut color = link.color.unwrap_or(ColorRef::Palette { name: PaletteColor::Grey });
     if color_picker::pick(ui, &mut color, app.ws.project_info(board)) {
         edits.push(style(command::LinkStyle { color: Some(Some(color)), ..Default::default() }));
     }
-    if link.color.is_some() && ui.button("Default colour").clicked() {
+    if link.color.is_some() && ui.button(tr("Default colour")).clicked() {
         edits.push(style(command::LinkStyle { color: Some(None), ..Default::default() }));
     }
     ui.add_space(8.0);
     ui.horizontal(|ui| {
-        if !link.waypoints.is_empty() && ui.button("Remove bends").clicked() {
+        if !link.waypoints.is_empty() && ui.button(tr("Remove bends")).clicked() {
             edits.push(style(command::LinkStyle { waypoints: Some(Vec::new()), ..Default::default() }));
         }
-        if ui.button("Delete line").clicked() {
+        if ui.button(tr("Delete line")).clicked() {
             edits.push(Command::LinkDelete(command::LinkDelete { board, link: id }));
         }
     });

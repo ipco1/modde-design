@@ -481,7 +481,7 @@ fn size_label(bytes: u64) -> String {
     const MB: u64 = 1_024 * KB;
     if bytes >= MB {
         let tenths = (bytes * 10 + MB / 2) / MB;
-        format!("{}.{} MB", tenths / 10, tenths % 10)
+        format!("{} MB", crate::i18n::numbers::number_label(tenths as f64 / 10.0, 1))
     } else {
         format!("{} KB", bytes.div_ceil(KB))
     }

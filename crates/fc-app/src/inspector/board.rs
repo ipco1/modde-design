@@ -169,11 +169,14 @@ fn grid_rows(ui: &mut egui::Ui, shown: &Shown, updates: &mut Vec<BoardUpdate>) {
     });
 }
 
-/// The view preferences (the minimap for this session; double-click adds a note saved, like Settings › Canvas's
-/// row) and the window's board lock.
+/// The view preferences (the minimap and double-click adds a note, both saved like Settings › Canvas's rows) and the
+/// window's board lock.
 fn view_rows(app: &mut FrankApp, ui: &mut egui::Ui) {
+    let mut is_minimap_shown = app.canvas.view.prefs.is_minimap_shown;
+    if widgets::switch(ui, &mut is_minimap_shown, "Minimap").changed() {
+        crate::canvas::set_minimap_shown(app, is_minimap_shown);
+    }
     let prefs = &mut app.canvas.view.prefs;
-    widgets::switch(ui, &mut prefs.is_minimap_shown, "Minimap");
     if widgets::switch(ui, &mut prefs.double_click_creates_note, "Double-click adds a note").changed() {
         let set = fc_core::remote::PrefsSet {
             double_click_adds_note: Some(prefs.double_click_creates_note),

@@ -29,6 +29,7 @@ use fc_core::kinds::swatch::{
 };
 use fc_core::project_info::{ProjectColor, ProjectColorUpdate, ProjectCommand};
 use fc_core::{Id, Item, ItemKind, Rgba, V2, v2};
+use crate::i18n::{tr, trf};
 
 /// Context menu and toolbar entry: a new swatch at the point.
 pub const ADD: &[AddEntry] = &[AddEntry { label: "Swatch", icon: Icon::Palette, add: add_swatch }];
@@ -87,7 +88,7 @@ impl Card for SwatchCard {
             Some(color) => color_fields(ui, item.id, color, edits),
             None => {
                 ui.label(
-                    egui::RichText::new("This colour was deleted from the project.").color(theme::text_secondary()),
+                    egui::RichText::new(tr("This colour was deleted from the project.")).color(theme::text_secondary()),
                 );
             }
         }
@@ -95,17 +96,17 @@ impl Card for SwatchCard {
         let update = || SwatchUpdate { board: app.current, item: item.id, ..Default::default() };
         let mut push = |update: SwatchUpdate| edits.push(Command::Swatch(SwatchCommand::Update(update)));
         egui::Grid::new("swatch-card").num_columns(2).spacing([8.0, 8.0]).show(ui, |ui| {
-            ui.label("Shows");
+            ui.label(tr("Shows"));
             if let Some(color) = colour_choice(ui, swatch.color, &colors) {
                 push(SwatchUpdate { color: Some(color), ..update() });
             }
             ui.end_row();
-            ui.label("Value");
+            ui.label(tr("Value"));
             if let Some(format) = format_choice(ui, swatch.format) {
                 push(SwatchUpdate { format: Some(format), ..update() });
             }
             ui.end_row();
-            ui.label("Card");
+            ui.label(tr("Card"));
             if let Some(style) = style_choice(ui, swatch.style) {
                 push(SwatchUpdate { style: Some(style), ..update() });
             }
@@ -220,13 +221,13 @@ fn color_fields(ui: &mut egui::Ui, item: Id, color: &ProjectColor, edits: &mut V
     let mut push = |update: ProjectColorUpdate| edits.push(Command::Project(ProjectCommand::ColorUpdate(update)));
     let mut name = color.name.clone();
     ui.horizontal(|ui| {
-        let field = egui::TextEdit::singleline(&mut name).hint_text("Colour name").desired_width(f32::INFINITY);
+        let field = egui::TextEdit::singleline(&mut name).hint_text(tr("Colour name")).desired_width(f32::INFINITY);
         if ui.add(field).changed() && !name.trim().is_empty() {
             push(ProjectColorUpdate { name: Some(name.clone()), ..update() });
         }
     });
     let suggested = readable_name(color.value);
-    if suggested != color.name && ui.small_button(format!("Name it “{suggested}”")).clicked() {
+    if suggested != color.name && ui.small_button(trf("Name it “{}”", &[&suggested])).clicked() {
         push(ProjectColorUpdate { name: Some(suggested.to_owned()), ..update() });
     }
     ui.horizontal(|ui| {
@@ -243,7 +244,7 @@ fn color_fields(ui: &mut egui::Ui, item: Id, color: &ProjectColor, edits: &mut V
         }
     });
     let mut is_in_palette = color.is_in_palette;
-    if ui.checkbox(&mut is_in_palette, "Show in every colour picker").changed() {
+    if ui.checkbox(&mut is_in_palette, tr("Show in every colour picker")).changed() {
         push(ProjectColorUpdate { is_in_palette: Some(is_in_palette), ..update() });
     }
     let note = "Name and value belong to the project colour: every swatch of it changes.";

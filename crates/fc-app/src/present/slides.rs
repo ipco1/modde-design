@@ -16,6 +16,7 @@ use eframe::egui::{self, Align2, Rect, Sense, Stroke, vec2};
 use fc_core::kinds::ZoneCommand;
 use fc_core::kinds::zone::{self, ZoneMove};
 use fc_core::{BoardId, Command, Id, ItemKind};
+use crate::i18n::tr;
 
 /// Width of the panel and height of one row (screen points, on the 4 px grid).
 const PANEL_WIDTH: f32 = 248.0;
@@ -108,7 +109,7 @@ pub fn show(app: &mut FrankApp, ui: &egui::Ui, canvas_rect: Rect) {
 fn show_header(ui: &mut egui::Ui, count: usize) -> Request {
     let mut request = Request::None;
     ui.horizontal(|ui| {
-        let title = egui::RichText::new("Slides").font(theme::semibold(theme::UI_SM)).color(theme::text_primary());
+        let title = egui::RichText::new(tr("Slides")).font(theme::semibold(theme::UI_SM)).color(theme::text_primary());
         ui.label(title);
         let count_text = egui::RichText::new(count.to_string()).font(theme::regular(theme::UI_SM));
         ui.label(count_text.color(theme::text_secondary()));

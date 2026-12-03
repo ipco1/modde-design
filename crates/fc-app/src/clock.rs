@@ -12,8 +12,6 @@ use fc_core::kinds::todo::dates;
 use fc_core::remote::{DateFormat, WeekStart};
 use std::sync::OnceLock;
 
-const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
 const MS_PER_SECOND: i64 = 1_000;
 const SECONDS_PER_MINUTE: i64 = 60;
 const MINUTES_PER_DAY: i64 = 24 * 60;
@@ -157,10 +155,9 @@ impl DateParts {
         Some(DateParts { year, month, day })
     }
 
-    /// "Jan" … "Dec".
+    /// "Jan" … "Dec", or "ene" … "dic" in Spanish.
     pub fn month_name(self) -> &'static str {
-        let index = usize::from(self.month).wrapping_sub(1);
-        MONTHS.get(index).copied().unwrap_or_default()
+        crate::i18n::names::month_short(self.month)
     }
 }
 

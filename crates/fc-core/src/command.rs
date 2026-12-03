@@ -32,7 +32,7 @@ use crate::kinds::swatch::SwatchCreate;
 use crate::people::PeopleCommand;
 use crate::tasks::TaskCommand;
 use crate::math::{V2, v2};
-use crate::model::{Document, Id, ItemKind, PathPoint, Rgba};
+use crate::model::{Document, Id, ItemKind, MAX_NOTE_FONT_SIZE, MIN_NOTE_FONT_SIZE, NOTE_FONT_SIZE, PathPoint, Rgba};
 use crate::motion::{Ease, Prop};
 use crate::patch;
 use crate::place::{self, PlaceCommand};
@@ -51,6 +51,9 @@ const FREE_SPOT_GAP: f32 = 48.0;
 /// Link widths a link accepts (world units).
 const MIN_LINK_WIDTH: f32 = 0.5;
 const MAX_LINK_WIDTH: f32 = 64.0;
+/// A note whose text size is this close to the standard one has none of its own, so a size set and set back isn't
+/// stored (`Item::font_size`).
+const NOTE_FONT_SIZE_TOLERANCE: f32 = 0.01;
 
 /// One user action. Serialized as `{"type": "board_create", ...fields}`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -244,7 +247,9 @@ pub struct ItemUpdate {
     /// Text under the item. Every kind has one.
     #[serde(default)]
     pub caption: Option<String>,
-    /// Text label font size, 4–1000 world units. Values outside are clamped.
+    /// Text size in world units. On a text label: 4–1000, and a value outside is clamped. On a note: its body text
+    /// size, 8–96, and a value outside is refused; the standard size, 14, takes the note back to the default.
+    /// The inspector's "Text size" field of a note sends this.
     #[serde(default)]
     pub font_size: Option<f32>,
     /// Rectangle corner radius.
@@ -1254,8 +1259,11 @@ fn item_update(doc: &mut Document, c: &ItemUpdate) -> Result<Outcome, CommandErr
     if c.body.is_some() && !matches!(it.kind, ItemKind::Scene { .. }) {
         return Err(bad("body"));
     }
-    if c.font_size.is_some() && !matches!(it.kind, ItemKind::Text { .. }) {
+    if c.font_size.is_some() && !matches!(it.kind, ItemKind::Text { .. } | ItemKind::Note { .. }) {
         return Err(bad("font_size"));
+    }
+    if let (ItemKind::Note { .. }, Some(size)) = (&it.kind, c.font_size) {
+        check_note_font_size(size)?;
     }
     if c.radius.is_some() && !matches!(it.kind, ItemKind::Rect { .. }) {
         return Err(bad("radius"));
@@ -1286,6 +1294,9 @@ fn item_update(doc: &mut Document, c: &ItemUpdate) -> Result<Outcome, CommandErr
     {
         *title = new_title.clone();
     }
+    if let (ItemKind::Note { .. }, Some(size)) = (&it.kind, c.font_size) {
+        it.font_size = if (size - NOTE_FONT_SIZE).abs() < NOTE_FONT_SIZE_TOLERANCE { None } else { Some(size) };
+    }
     match &mut it.kind {
         ItemKind::Scene { body, .. } if c.body.is_some() => *body = c.body.clone().expect("checked"),
         ItemKind::Text { font_size, .. } if c.font_size.is_some() => *font_size = c.font_size.expect("checked").clamp(4.0, 1000.0),
@@ -1297,6 +1308,15 @@ fn item_update(doc: &mut Document, c: &ItemUpdate) -> Result<Outcome, CommandErr
 }
 
 // ------------------------------------------------------------------ helpers
+
+/// A note's text size within [`MIN_NOTE_FONT_SIZE`]–[`MAX_NOTE_FONT_SIZE`]. A refusal says the range, so an agent
+/// that sent 200 learns it and doesn't get 96 silently.
+fn check_note_font_size(size: f32) -> Result<(), CommandError> {
+    if size.is_finite() && (MIN_NOTE_FONT_SIZE..=MAX_NOTE_FONT_SIZE).contains(&size) {
+        return Ok(());
+    }
+    Err(CommandError(format!("a note's text size is {MIN_NOTE_FONT_SIZE}–{MAX_NOTE_FONT_SIZE}, not {size}")))
+}
 
 /// Default size of a new item of this kind.
 pub fn default_size(kind: &ItemKind) -> V2 {

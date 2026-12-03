@@ -20,6 +20,7 @@ use fc_core::kinds::{Task, TodoList};
 use fc_core::project_info::Person;
 use fc_core::tasks::{TaskRef, TodoTaskAt};
 use fc_core::{BoardId, Command, Id};
+use crate::i18n::tr;
 
 /// Centre of the details button, from the card's right edge (world units): mirrors the drag handle on the left.
 const BUTTON_FROM_RIGHT: f32 = GRIP_CENTER_X;
@@ -170,7 +171,7 @@ fn due_date_rows(
     task: &Task,
     today: crate::clock::Today<'_>,
 ) -> Option<TodoTaskUpdate> {
-    ui.label(RichText::new("Due date").strong().color(theme::text_primary()));
+    ui.label(RichText::new(tr("Due date")).strong().color(theme::text_primary()));
     let mut change = None;
     ui.horizontal_wrapped(|ui| {
         for (label, days) in QUICK_DATES {
@@ -178,7 +179,7 @@ fn due_date_rows(
                 change = dates::add_days(today.date, days).map(|date| set_due(open, task, Some(date)));
             }
         }
-        if task.due_date.is_some() && ui.button("No date").clicked() {
+        if task.due_date.is_some() && ui.button(tr("No date")).clicked() {
             change = Some(set_due(open, task, None));
         }
     });
@@ -257,7 +258,7 @@ fn time_row(ui: &mut egui::Ui, open: &mut OpenDetails, task: &Task) -> Option<To
         open.time_text = task.due_time.clone().unwrap_or_default();
     }
     let field = ui.horizontal(|ui| {
-        ui.label(RichText::new("Time").strong().color(theme::text_primary()));
+        ui.label(RichText::new(tr("Time")).strong().color(theme::text_primary()));
         let field = egui::TextEdit::singleline(&mut open.time_text).id(field_id).hint_text("HH:MM");
         ui.add_sized(vec2(TIME_FIELD_WIDTH, ui.spacing().interact_size.y), field)
     });
@@ -279,7 +280,7 @@ fn time_row(ui: &mut egui::Ui, open: &mut OpenDetails, task: &Task) -> Option<To
 /// None, 9:00 on the due day or 9:00 the day before (DR8.2).
 // ponytail: the reminder is stored but nothing notifies yet; notifications are DR10.7.
 fn reminder_rows(ui: &mut egui::Ui, task: &Task, due_date: &str) -> Option<TodoTaskUpdate> {
-    ui.label(RichText::new("Reminder").strong().color(theme::text_primary()));
+    ui.label(RichText::new(tr("Reminder")).strong().color(theme::text_primary()));
     let current = task.reminder.as_deref().map(|reminder| dates::reminder_preset(due_date, reminder));
     let choices = [
         ("None", None),
@@ -306,7 +307,7 @@ fn reminder_rows(ui: &mut egui::Ui, task: &Task, due_date: &str) -> Option<TodoT
 
 /// A checkbox per person in the workspace's people list (DR8.3). The "Add a person" field under it adds names.
 fn assignee_rows(ui: &mut egui::Ui, task: &Task, people: &[Person]) -> Option<TodoTaskUpdate> {
-    ui.label(RichText::new("Assigned to").strong().color(theme::text_primary()));
+    ui.label(RichText::new(tr("Assigned to")).strong().color(theme::text_primary()));
     let mut change = None;
     for person in people {
         let mut is_assigned = task.assignees.contains(&person.id);

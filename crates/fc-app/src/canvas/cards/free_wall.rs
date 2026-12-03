@@ -13,6 +13,7 @@ use crate::theme;
 use eframe::egui::{self, Color32, CursorIcon, Rect, Sense, Stroke, StrokeKind, epaint, vec2};
 use fc_core::kinds::free_wall::{self, FreeWallCollapse, FreeWallCommand, FreeWallCreate, HeaderStyle};
 use fc_core::{BoardId, Command, Item, ItemKind, V2, command};
+use crate::i18n::tr;
 
 /// Where the title starts after the header bar, and where it starts without one (world units).
 const TITLE_X: f32 = 28.0;
@@ -271,7 +272,7 @@ impl Card for FreeWallCard {
             edits.push(Command::ItemUpdate(command::ItemUpdate { title: Some(title), ..update(board, item.id) }));
         }
         let mut is_collapsed = wall.collapsed.is_some();
-        if ui.checkbox(&mut is_collapsed, "Collapsed to the title").changed() {
+        if ui.checkbox(&mut is_collapsed, tr("Collapsed to the title")).changed() {
             let collapse = FreeWallCollapse { board, item: item.id, is_collapsed };
             edits.push(Command::FreeWall(FreeWallCommand::Collapse(collapse)));
         }
@@ -344,6 +345,6 @@ impl Card for ZoneCard {
         if ui.text_edit_singleline(&mut title).changed() {
             edits.push(Command::ItemUpdate(command::ItemUpdate { title: Some(title), ..update(board, item.id) }));
         }
-        ui.label("A zone marks an area for presenting and exporting. It doesn't move what is inside it.");
+        ui.label(tr("A zone marks an area for presenting and exporting. It doesn't move what is inside it."));
     }
 }

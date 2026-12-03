@@ -14,6 +14,7 @@ use eframe::egui;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::thread::JoinHandle;
+use crate::i18n::trf;
 
 /// Extractions running at once. Each holds one decoded image of up to full size for a moment (a 24 MP photo is
 /// ~100 MB of RGBA before the thumbnail), so two keep a burst of clicks from filling memory.
@@ -98,7 +99,7 @@ fn add_swatches(app: &mut FrankApp, board: BoardId, image: Id, colors: &[Rgba]) 
     let new_swatches = colors.iter().map(|color| NewSwatch { hex: Color16::from(*color).to_hex(), name: None });
     let create = SwatchCreate { board, colors: new_swatches.collect(), at, format, style, is_in_palette: false };
     if let Ok(outcome) = app.dispatch(Command::SwatchCreate(create)) {
-        app.status = format!("Added {} swatches", outcome.items.len());
+        app.status = trf("Added {} swatches", &[&outcome.items.len()]);
         if board == app.current {
             app.sel.clear();
             app.sel.items = outcome.items;

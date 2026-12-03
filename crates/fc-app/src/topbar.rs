@@ -711,8 +711,8 @@ fn apply(app: &mut FrankApp, ctx: &egui::Context, action: Action) {
         Action::ZoomFit => app.canvas.fit_requested = true,
         Action::ZoomSelection => app.canvas.view.fit_selection_requested = true,
         Action::ToggleMinimap => {
-            let prefs = &mut app.canvas.view.prefs;
-            prefs.is_minimap_shown = !prefs.is_minimap_shown;
+            let is_shown = app.canvas.view.prefs.is_minimap_shown;
+            crate::canvas::set_minimap_shown(app, !is_shown);
         }
         Action::HideInterface => set_interface_hidden(app, true),
         Action::ShowInterface => set_interface_hidden(app, false),

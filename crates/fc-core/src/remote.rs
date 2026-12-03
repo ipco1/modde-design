@@ -33,7 +33,7 @@ pub fn windows_pipe_key(root: &Path) -> std::io::Result<String> {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
-#[expect(clippy::large_enum_variant, reason = "one request at a time goes through the socket; boxing buys nothing")]
+#[allow(clippy::large_enum_variant, reason = "one request at a time goes through the socket; boxing buys nothing")]
 pub enum Request {
     /// Apply a command (the app saves it within a second). With `agent`, the command is the agent's and joins its
     /// turn's transaction (one undo step per turn); without, it is the user's own step.
@@ -451,8 +451,8 @@ pub struct PrefsSet {
     pub keyboard_layout: Option<KeyboardLayout>,
 
     // -- Canvas, Media, Storage --
-    /// The minimap shows in the board's corner (Settings › Canvas › Show the minimap). On by default. The toolbar's
-    /// and the View menu's minimap toggle (`view_set` `minimap`) still hide it for the moment.
+    /// The minimap shows in the board's corner (Settings › Canvas › Show the minimap). On by default. The toolbar's,
+    /// the View menu's and the board inspector's toggles write this too; `view_set` `minimap` hides it for the session.
     #[serde(default)]
     pub shows_minimap: Option<bool>,
     /// Snap to grid (Settings › Canvas › Snap to grid, or the app menu's Preferences ›): new boards snap moved
@@ -570,7 +570,9 @@ pub struct PrefsSet {
     /// Notifications › Desktop notifications). On by default.
     #[serde(default)]
     pub shows_desktop_notifications: Option<bool>,
-    /// The interface language (Settings › Language and region › Interface language). Only English for now.
+    /// The interface language (Settings › Language and region › Interface language): `english` (default) or
+    /// `spanish`. It changes the app's own words only: what people write (notes, names, file names) is never
+    /// translated, and neither are MCP tool names and results.
     #[serde(default)]
     pub language: Option<Language>,
     /// How dates read (Settings › Language and region › Date format): `day_month_year` "30 Nov 2026" (default),
@@ -582,6 +584,16 @@ pub struct PrefsSet {
     /// week). `monday` by default.
     #[serde(default)]
     pub week_start: Option<WeekStart>,
+    /// How numbers read in tables that have no format of their own, and in the counts the app writes (Settings ›
+    /// Language and region › Number format): `same_as_computer` (default, the computer's region), `point_decimal`
+    /// "1,234.56", `comma_decimal` "1.234,56" or `space_comma_decimal` "1 234,56".
+    #[serde(default)]
+    pub number_format: Option<NumberFormat>,
+    /// The currency a table column gets when it becomes a currency column (Settings › Language and region ›
+    /// Default currency): a three-letter ISO 4217 code such as `EUR` or `COP`. `null` (the default): the currency
+    /// of the number format's region (`USD` for `1,234.56`). Columns that already have a currency keep it.
+    #[serde(default, deserialize_with = "crate::patch::clearable", skip_serializing_if = "Option::is_none")]
+    pub currency: Option<Option<String>>,
 
     // -- Draft: duplicating, drawing and presenting --
     /// Duplicating items offers to make them synced copies instead (Settings › Canvas › Helpers › Offer a synced
@@ -616,11 +628,40 @@ impl PrefsSet {
 }
 
 /// The interface language.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Language {
     #[default]
     English,
+    Spanish,
+}
+
+impl Language {
+    pub const ALL: [Language; 2] = [Language::English, Language::Spanish];
+
+    /// The language as its own speakers write its name: the labels of the language select, which never change with
+    /// the interface language, so a person who ended up in the wrong one can find theirs.
+    pub fn native_name(self) -> &'static str {
+        match self {
+            Language::English => "English",
+            Language::Spanish => "Español",
+        }
+    }
+}
+
+/// How numbers are written: the mark before the decimals and the one between groups of thousands.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NumberFormat {
+    /// As the computer's region writes them (`LANG`, `LC_NUMERIC`).
+    #[default]
+    SameAsComputer,
+    /// 1,234.56
+    PointDecimal,
+    /// 1.234,56
+    CommaDecimal,
+    /// 1 234,56
+    SpaceCommaDecimal,
 }
 
 /// How a date reads.

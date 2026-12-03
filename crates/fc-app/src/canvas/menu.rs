@@ -24,6 +24,7 @@ use fc_core::board::{BoardCommand, BoardMoveItems};
 use fc_core::command::Order;
 use fc_core::{BoardId, BoardKind, Command, Id, ItemKind, V2};
 use std::ops::ControlFlow;
+use crate::i18n::trf;
 
 /// Width of the context menu and its submenus (`ContextMenu` in the kit), outer edge to outer edge.
 pub const MENU_WIDTH: f32 = 240.0;
@@ -400,7 +401,7 @@ pub fn move_selection_to(app: &mut FrankApp, to: BoardId) {
     let move_items = BoardMoveItems { from, items: movable, to, at: None };
     if app.dispatch(Command::Board(BoardCommand::MoveItems(move_items))).is_ok() {
         app.sel.clear();
-        app.status = format!("Moved to {name}'s Unsorted tray");
+        app.status = trf("Moved to {}'s Unsorted tray", &[&name]);
     }
 }
 

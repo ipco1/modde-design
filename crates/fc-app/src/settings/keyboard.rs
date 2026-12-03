@@ -15,6 +15,7 @@ mod row;
 
 use super::rows::{self, Confirm, ConfirmAnswer};
 use crate::app::FrankApp;
+use crate::i18n::tr;
 use crate::icons::{self, Icon};
 use crate::shortcuts::catalog::{self, Entry};
 use crate::shortcuts::chord;
@@ -118,7 +119,7 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     for entry in shown {
         if group != Some(entry.group) {
             group = Some(entry.group);
-            group_title(ui, entry.group.label());
+            group_title(ui, tr(entry.group.label()));
         }
         let view = row_view(&app.settings.keyboard, entry, &keys);
         if let Some(action) = row::show(ui, &view) {

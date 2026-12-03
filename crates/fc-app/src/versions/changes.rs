@@ -12,6 +12,7 @@ use eframe::egui::{self, RichText};
 use fc_core::author::unix_ms_now;
 use fc_core::journal::record::{ActivityFilter, AuthorFilter, ChangeKind, TimePoint};
 use fc_core::journal::{HistoryRow, UndoReport};
+use crate::i18n::tr;
 
 /// Rows shown at most; older transactions stay undoable over MCP.
 const MAX_ROWS: usize = 100;
@@ -179,7 +180,7 @@ fn row_ui(ui: &mut egui::Ui, row: &HistoryRow, now_ms: u64, actions: &mut Vec<Ac
     let title = format!("{who} \u{b7} {when}");
     let (_, mut buttons) = two_line_row(ui, &title, &commands_label(row), false, ROW_ACTIONS_WIDTH);
     if row.is_undone {
-        let tag = RichText::new("Undone").font(theme::regular(theme::UI_SM)).color(theme::text_secondary());
+        let tag = RichText::new(tr("Undone")).font(theme::regular(theme::UI_SM)).color(theme::text_secondary());
         buttons.label(tag);
     } else if row.is_undoable
         && widgets::button(&mut buttons, ButtonKind::Secondary, ButtonSize::Small, None, "Undo").clicked()

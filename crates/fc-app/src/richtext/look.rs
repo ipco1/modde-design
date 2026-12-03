@@ -7,7 +7,8 @@
 use crate::theme;
 use eframe::egui::{Color32, FontFamily, FontId, Stroke, TextFormat};
 use fc_core::Rgba;
-use fc_core::project_info::ProjectColor;
+use fc_core::color::ColorRef;
+use fc_core::project_info::{Label, ProjectColor};
 use fc_core::richtext::inline::{Run, RunRole};
 use fc_core::richtext::lines::LineKind;
 use fc_core::color::palette::{self, Theme};
@@ -55,6 +56,9 @@ pub const HIDDEN_FONT_SIZE: f32 = 0.01;
 
 /// How far a callout's fill moves from its tone colour toward the background (1 = the background).
 const CALLOUT_TINT: f32 = 0.85;
+/// How much of a label's colour tints the chip behind its `#tag` (the same share as the label chips of a card's
+/// footer, `organise::badges`).
+const TAG_TINT: f32 = 0.25;
 
 /// The look of one rich text: its body size, weight and colours. Part of the layout cache key.
 #[derive(Clone, Debug, PartialEq)]
@@ -69,6 +73,9 @@ pub struct RichLook {
     pub theme: Theme,
     /// `#word` shows as a tag (DR6.10, a project setting); otherwise it is plain text.
     pub shows_hashtags: bool,
+    /// The project's labels, whose colour a `#tag` of the same name is drawn in (DR6.10). Empty while tags are not
+    /// shown. Shared, like `project_colors`.
+    pub tag_labels: Arc<[TagLabel]>,
     /// The project's colours, which `project-<id>` text colours and highlights resolve against. Shared, so a look
     /// is cheap to clone for every card.
     pub project_colors: Arc<[ProjectColor]>,
@@ -77,6 +84,30 @@ pub struct RichLook {
     /// The text is a document (a page): a line that is only `![caption](video address)` keeps a poster box. In notes,
     /// line labels and tasks that line is an ordinary paragraph.
     pub is_document: bool,
+}
+
+/// A project label a `#tag` can take its colour from (DR6.10).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct TagLabel {
+    /// The label's name without spaces around it. A tag matches it whatever the case.
+    pub name: String,
+    pub color: ColorRef,
+}
+
+impl TagLabel {
+    pub fn of(label: &Label) -> Self {
+        TagLabel { name: label.name.trim().to_owned(), color: label.color }
+    }
+
+    /// Whether this is `label` as it is now, so a shared list is only rebuilt when a label changes.
+    pub fn is_of(&self, label: &Label) -> bool {
+        self.name == label.name.trim() && self.color == label.color
+    }
+
+    /// Whether `tag` (the name after a `#`) names this label, ignoring case and spaces around it.
+    fn is_named(&self, tag: &str) -> bool {
+        self.name.to_lowercase() == tag.trim().to_lowercase()
+    }
 }
 
 /// The egui families a label's text draws with: its family at its weight, and the bolder face for bold spans.
@@ -128,6 +159,7 @@ impl Default for RichLook {
             // Palette colours (text colours, highlights) resolve for the app's light or dark mode.
             theme: content_theme(),
             shows_hashtags: false,
+            tag_labels: Arc::from(Vec::new()),
             project_colors: Arc::from(Vec::new()),
             typesetting: None,
             is_document: false,
@@ -143,6 +175,7 @@ impl Hash for RichLook {
         self.background.hash(state);
         self.theme.hash(state);
         self.shows_hashtags.hash(state);
+        self.tag_labels.hash(state);
         for color in self.project_colors.iter() {
             color.id.0.hash(state);
             color.value.hash(state);
@@ -325,14 +358,25 @@ impl FormatContext<'_> {
     }
 }
 
-/// The format of a content run (text, code, mention, hashtag). Markers are formatted by the caller.
-pub fn run_format(context: &FormatContext, run: &Run) -> TextFormat {
+/// The chip a `#tag` is drawn on when the project has a label of that name (DR6.10): the label's colour tinted onto
+/// what the text sits on, and the label's colour moved until it reads at 4.5:1 on that tint. `None`: no such label.
+fn tag_chip_colors(look: &RichLook, tag: &str) -> Option<(Color32, Color32)> {
+    let label = look.tag_labels.iter().find(|label| label.is_named(tag))?;
+    let ink = label.color.fill(look.theme, &look.project_colors);
+    let fill = palette::mix(rgba(look.background), ink, TAG_TINT);
+    Some((color32(fill), color32(palette::readable(ink, fill))))
+}
+
+/// The format of a content run (text, code, mention, hashtag). Markers are formatted by the caller. `source` is the
+/// text the run's ranges point into.
+pub fn run_format(context: &FormatContext, run: &Run, source: &str) -> TextFormat {
     let look = context.look;
     let mut format = context.base();
     let style = &run.style;
     let highlight =
         style.highlight.map(|color| color32(palette::highlight_fill(color, look.theme, &look.project_colors)));
-    let background = highlight.unwrap_or(look.background);
+    // What the run's text sits on, which its colour is made readable against: a highlight, a tag's chip or the card.
+    let mut background = highlight.unwrap_or(look.background);
     if let Some(color) = style.color {
         format.color = color32(color.fill(look.theme, &look.project_colors));
     }
@@ -345,9 +389,15 @@ pub fn run_format(context: &FormatContext, run: &Run) -> TextFormat {
             format.color = theme::accent();
             format.background = theme::accent_subtle();
         }
-        RunRole::Hashtag { .. } if look.shows_hashtags => {
+        RunRole::Hashtag { name } if look.shows_hashtags => {
             format.color = muted(look);
             format.font_id = font(Weight::Medium, format.font_id.size);
+            let chip = source.get(name.clone()).and_then(|tag| tag_chip_colors(look, tag));
+            if let Some((fill, ink)) = chip {
+                format.color = ink;
+                format.background = fill;
+                background = highlight.unwrap_or(fill);
+            }
         }
         RunRole::Hashtag { .. } | RunRole::Text | RunRole::Marker { .. } => {}
     }
@@ -374,4 +424,84 @@ pub fn run_format(context: &FormatContext, run: &Run) -> TextFormat {
         format.strikethrough = stroke;
     }
     format
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::richtext::layout::{LayoutParams, Mode, layout};
+    use fc_core::color::palette::{PaletteColor, contrast};
+
+    /// The format of the section of `source`'s layout that reads `section_text`.
+    fn format_of(look: &RichLook, source: &str, section_text: &str) -> TextFormat {
+        let ctx = eframe::egui::Context::default();
+        theme::apply(&ctx);
+        ctx.run_ui(eframe::egui::RawInput::default(), |_| {}).textures_delta.clear();
+        let mut found = None;
+        let mut output = ctx.run_ui(eframe::egui::RawInput::default(), |ui| {
+            let params = LayoutParams { width: 400.0, scale: 1.0, look: look.clone() };
+            let laid_out = layout(ui.ctx(), source, &params, Mode::Display);
+            let job = &laid_out.galley.job;
+            let text_of = |section: &eframe::egui::text::LayoutSection| {
+                &job.text[section.byte_range.start.0..section.byte_range.end.0]
+            };
+            let section = job.sections.iter().find(|section| text_of(section) == section_text);
+            found = section.map(|section| section.format.clone());
+        });
+        output.textures_delta.clear();
+        found.unwrap_or_else(|| panic!("no section {section_text:?} in the layout of {source:?}"))
+    }
+
+    fn tags_look(labels: Vec<TagLabel>) -> RichLook {
+        let tag_labels: Arc<[TagLabel]> = labels.into();
+        RichLook { shows_hashtags: true, tag_labels, ..RichLook::default() }
+    }
+
+    fn label(name: &str, color: PaletteColor) -> TagLabel {
+        let color = ColorRef::Palette { name: color };
+        TagLabel::of(&Label { id: fc_core::ids::LabelId(1), name: name.to_owned(), color })
+    }
+
+    #[test]
+    fn a_tag_with_a_label_is_drawn_on_a_chip_of_the_labels_colour_that_reads_at_4_5_to_1() {
+        let look = tags_look(vec![label("Mood", PaletteColor::Red)]);
+        let tag = format_of(&look, "fog #mood here", "#mood");
+        assert_ne!(tag.background, Color32::TRANSPARENT, "a chip behind the tag");
+        let ratio = contrast(rgba(tag.color), rgba(tag.background));
+        assert!(ratio >= 4.5, "tag text {:?} on its chip {:?} is {ratio}:1", tag.color, tag.background);
+        let plain = format_of(&look, "fog #mood here", "fog ");
+        assert_eq!(plain.background, Color32::TRANSPARENT, "only the tag has a chip");
+    }
+
+    #[test]
+    fn a_tag_matches_its_label_whatever_the_case_and_a_tag_without_one_stays_plain() {
+        let look = tags_look(vec![label("  Mood board ", PaletteColor::Blue)]);
+        let upper = format_of(&look, "#{MOOD BOARD}", "#{MOOD BOARD}");
+        assert_ne!(upper.background, Color32::TRANSPARENT);
+        let unknown = format_of(&look, "a #other tag", "#other");
+        assert_eq!(unknown.background, Color32::TRANSPARENT, "no label named other: the muted tag look");
+    }
+
+    #[test]
+    fn labels_colour_tags_only_while_the_project_shows_tags_and_follow_the_theme() {
+        let mut off = tags_look(vec![label("mood", PaletteColor::Red)]);
+        off.shows_hashtags = false;
+        assert_eq!(format_of(&off, "#mood", "#mood").background, Color32::TRANSPARENT, "tags off: plain text");
+        let light = tags_look(vec![label("mood", PaletteColor::Red)]);
+        let dark = RichLook { theme: Theme::Dark, background: Color32::from_rgb(24, 24, 27), ..light.clone() };
+        assert_ne!(format_of(&light, "#mood", "#mood").background, format_of(&dark, "#mood", "#mood").background);
+    }
+
+    #[test]
+    fn a_layout_made_with_other_labels_is_not_taken_from_the_cache() {
+        let red = tags_look(vec![label("mood", PaletteColor::Red)]);
+        let green = tags_look(vec![label("mood", PaletteColor::Green)]);
+        let hash = |look: &RichLook| {
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            look.hash(&mut hasher);
+            hasher.finish()
+        };
+        assert_ne!(hash(&red), hash(&green), "a label's colour is part of the look's cache key");
+        assert_eq!(hash(&red), hash(&red.clone()));
+    }
 }

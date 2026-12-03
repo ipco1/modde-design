@@ -16,6 +16,7 @@ mod video;
 
 use crate::app::FrankApp;
 use crate::canvas::cards::word_label;
+use crate::i18n::numbers::{count_label, number_label};
 use crate::canvas::menu::{entry, submenu};
 use crate::canvas::{self, BarFrame, ProjectChoices};
 use crate::icons::{self, Icon};
@@ -38,6 +39,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::ControlFlow;
 use std::path::PathBuf;
 use std::thread::JoinHandle;
+use crate::i18n::tr;
 
 /// Width of the docked editor (points). It takes at most `DOCKED_MAX_SHARE` of the canvas.
 const DOCKED_WIDTH: f32 = 640.0;
@@ -853,10 +855,10 @@ fn analysis_tab(ui: &mut egui::Ui, state: &mut PageEditorState) {
         for (label, value) in [
             ("Readability", readability),
             ("Words", word_label(report.words)),
-            ("Sentences", report.sentences.to_string()),
-            ("Paragraphs", report.paragraphs.to_string()),
-            ("Characters", report.characters.to_string()),
-            ("Words per sentence", format!("{:.1}", report.average_sentence_words)),
+            ("Sentences", count_label(report.sentences)),
+            ("Paragraphs", count_label(report.paragraphs)),
+            ("Characters", count_label(report.characters)),
+            ("Words per sentence", number_label(f64::from(report.average_sentence_words), 1)),
             ("Reading time", format!("{} min", report.reading_minutes)),
         ] {
             ui.label(RichText::new(label).font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
@@ -869,7 +871,7 @@ fn analysis_tab(ui: &mut egui::Ui, state: &mut PageEditorState) {
         hint(ui, "No sentence is hard to read.");
         return;
     }
-    ui.label(RichText::new("Hard to read").font(theme::semibold(theme::UI_SM)).color(theme::text_primary()));
+    ui.label(RichText::new(tr("Hard to read")).font(theme::semibold(theme::UI_SM)).color(theme::text_primary()));
     let mut jump = None;
     for warning in &report.warnings {
         let level = match warning.level {
@@ -1005,7 +1007,7 @@ mod tests {
     }
 
     #[test]
-    fn a_video_block_shows_the_file_of_its_card_and_nothing_for_a_card_that_is_gone_or_not_a_video() {
+    fn a_media_block_shows_the_file_of_its_card_with_its_kind_and_nothing_for_a_card_that_is_gone_or_not_media() {
         let mut app = app("video-assets");
         let video = create(&mut app, ItemKind::Media { asset: "ab12cd.mp4".into(), media: MediaKind::Video });
         let picture = create(&mut app, ItemKind::Media { asset: "ef56.png".into(), media: MediaKind::Image });
@@ -1014,11 +1016,14 @@ mod tests {
         let page = page_in(&app.doc, page_id).unwrap().clone();
         let shown = Shown { page: &page, doc: &app.doc, ws: &app.ws, open: OpenPage { board, item: page_id } };
         let card = |item| fc_core::richtext::VideoSource::Item { board, item };
-        assert_eq!(video::asset_of(&shown, &card(video)), Some("ab12cd.mp4"));
-        assert_eq!(video::asset_of(&shown, &card(picture)), None, "a picture is not a video");
-        assert_eq!(video::asset_of(&shown, &card(9_999)), None, "a deleted card");
-        let file = fc_core::richtext::VideoSource::Asset { asset: "cd34.webm".into() };
-        assert_eq!(video::asset_of(&shown, &file), Some("cd34.webm"));
+        assert_eq!(video::media_of(&shown, &card(video)), Some(("ab12cd.mp4", MediaKind::Video)));
+        assert_eq!(video::media_of(&shown, &card(picture)), Some(("ef56.png", MediaKind::Image)));
+        assert_eq!(video::media_of(&shown, &card(page_id)), None, "a page is not media");
+        assert_eq!(video::media_of(&shown, &card(9_999)), None, "a deleted card");
+        let file = |name: &str| fc_core::richtext::VideoSource::Asset { asset: name.into() };
+        assert_eq!(video::media_of(&shown, &file("cd34.webm")), Some(("cd34.webm", MediaKind::Video)));
+        assert_eq!(video::media_of(&shown, &file("cd34.png")), Some(("cd34.png", MediaKind::Image)), "by extension");
+        assert_eq!(video::media_of(&shown, &file("cd34.gif")), Some(("cd34.gif", MediaKind::Gif)));
     }
 
     #[test]
@@ -1122,6 +1127,26 @@ mod tests {
         time += 1.0;
         click_at(&ctx, &mut app, &mut time, center);
         assert_eq!(app.page_editor_ui.video.playing(), None);
+    }
+
+    #[test]
+    fn a_picture_block_has_a_box_but_nothing_to_play_so_a_click_on_it_plays_nothing() {
+        let mut app = app("picture-block");
+        let board = app.current;
+        let content = "Intro\n![Sunset](asset:ab12cd.png)\nEnd".to_owned();
+        let page = create(&mut app, ItemKind::Page(Page { content, ..Page::default() }));
+        open(&mut app, board, page);
+        app.page_editor_ui.layout = PageEditorLayout::FullScreen;
+        let ctx = egui::Context::default();
+        crate::theme::apply(&ctx);
+        for step in 0..5 {
+            frame(&ctx, &mut app, f64::from(step) * 0.1, vec![]);
+        }
+        let poster = EditorIds::new(OpenPage { board, item: page }).content.with(("video", 1usize));
+        let center = ctx.read_response(poster).expect("the picture's box was laid out").rect.center();
+        let mut time = 1.0;
+        click_at(&ctx, &mut app, &mut time, center);
+        assert_eq!(app.page_editor_ui.video.playing(), None, "a picture has nothing to play");
     }
 
     #[test]

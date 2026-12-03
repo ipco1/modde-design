@@ -7,8 +7,8 @@
 //!
 //! The view preferences start as the user's Settings › Canvas preferences (`prefs.rs`: `shows_minimap`,
 //! `double_click_adds_note`, `snaps_to_items`, `avoids_overlaps`) and follow them whenever they change (the Settings
-//! window, the app menu, the View menu's double-click row, Arrange › Avoid overlaps, MCP `prefs_set`). The toolbar's
-//! and the View menu's minimap toggle and `view_set` change them for this session only.
+//! window, the app menu, the View menu's rows, the toolbar's minimap button, Arrange › Avoid overlaps, MCP
+//! `prefs_set`). Only `view_set` changes them for this session alone.
 
 use super::grid::DotCache;
 use super::index::BoardIndex;
@@ -149,6 +149,15 @@ fn follow_saved_prefs(view: &mut ViewState, saved: SavedViewPrefs) {
     view.synced = Some(saved);
 }
 
+/// Shows or hides the minimap and saves the choice (Settings › Canvas › Show the minimap, `prefs_set`
+/// `shows_minimap`). The toolbar's button, the zoom menu, the View menu and the board inspector all call it, so
+/// every way to switch the minimap is remembered.
+pub fn set_minimap_shown(app: &mut FrankApp, is_shown: bool) {
+    app.canvas.view.prefs.is_minimap_shown = is_shown;
+    let set = fc_core::remote::PrefsSet { shows_minimap: Some(is_shown), ..Default::default() };
+    crate::settings::apply(app, &set);
+}
+
 /// Rebuilds the board index if a command changed the board since the last refresh. The canvas calls it at the
 /// start of the frame and again after pointer input, before painting.
 pub fn refresh_index(app: &mut FrankApp) {
@@ -231,5 +240,21 @@ mod tests {
         follow_saved_prefs(&mut view, SavedViewPrefs { shows_minimap: false, ..changed });
         follow_saved_prefs(&mut view, changed);
         assert!(view.prefs.is_minimap_shown, "the minimap preference turned back on shows it");
+    }
+
+    #[test]
+    fn switching_the_minimap_anywhere_saves_the_preference_and_view_set_alone_does_not() {
+        let _turn = crate::settings::tests::shared_preferences_turn();
+        let dir = std::env::temp_dir().join(format!("fc-view-minimap-{}", std::process::id()));
+        let mut app = FrankApp::new(Some(dir));
+        set_minimap_shown(&mut app, false);
+        assert!(!app.canvas.view.prefs.is_minimap_shown);
+        assert!(!crate::prefs::get().shows_minimap, "the toolbar's button, the menus and the inspector are saved");
+        set_minimap_shown(&mut app, true);
+        assert!(app.canvas.view.prefs.is_minimap_shown);
+        assert!(crate::prefs::get().shows_minimap);
+        apply_view_set(&mut app, &ViewSet { minimap: Some(false), ..Default::default() });
+        assert!(!app.canvas.view.prefs.is_minimap_shown);
+        assert!(crate::prefs::get().shows_minimap, "`view_set` changes this window only");
     }
 }

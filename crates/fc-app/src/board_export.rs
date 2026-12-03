@@ -26,6 +26,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
+use crate::i18n::trf;
 
 /// How long a tile is shown before it is captured, so images and video posters can decode (seconds).
 // ponytail: a fixed wait; ask the media cache whether everything on screen is decoded instead.
@@ -529,6 +530,6 @@ fn import_project_with_dialog(app: &mut FrankApp) {
         && let Some(&project) = outcome.boards.first()
     {
         app.open_board(project);
-        app.status = format!("Imported {}", path.display());
+        app.status = trf("Imported {}", &[&path.display()]);
     }
 }

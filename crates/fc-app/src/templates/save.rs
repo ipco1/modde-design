@@ -7,6 +7,7 @@ use crate::widgets::{self, ButtonKind, ButtonSize, SelectOption, TooltipExt};
 use eframe::egui::{self, RichText, Ui};
 use fc_core::templates::{TemplateCategory, TemplateCommand, TemplateSave};
 use fc_core::{BoardId, Command};
+use crate::i18n::tr;
 
 const DIALOG_WIDTH: f32 = 360.0;
 /// Gap between a field's label and the field, and between fields.
@@ -85,7 +86,7 @@ fn fields(ui: &mut Ui, dialog: &mut SaveDialog) {
         .desired_rows(DESCRIPTION_ROWS)
         .desired_width(f32::INFINITY)
         .font(theme::regular(theme::UI_MD))
-        .hint_text(RichText::new("What it is for").color(theme::text_secondary()));
+        .hint_text(RichText::new(tr("What it is for")).color(theme::text_secondary()));
     ui.add(description);
     ui.add_space(FIELD_GAP);
     label(ui, "Category");

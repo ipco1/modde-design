@@ -41,6 +41,7 @@ use fc_core::kinds::drawing::{
 use fc_core::kinds::{Drawing, DrawingCommand, Stroke as InkStroke, StrokePoint, StrokeTool};
 use fc_core::{Aabb, BoardId, Command, Id, ItemKind, Outcome, Rgba, V2, command, v2};
 use std::ops::ControlFlow;
+use crate::i18n::trf;
 
 /// Pencil and highlighter widths the bar offers (world units at 100 % zoom).
 const PENCIL_WIDTHS: [f32; 3] = [2.0, 4.0, 8.0];
@@ -797,7 +798,7 @@ fn pen_widths(app: &mut FrankApp, ui: &mut egui::Ui) {
         let dot = WIDTH_DOT_MIN + WIDTH_DOT_STEP * index as f32;
         ui.painter().circle_filled(rect.center(), dot, dot_color);
         // The tooltip's text is built only while the dot is hovered.
-        let response = if response.hovered() { response.tooltip(&format!("{width} wide")) } else { response };
+        let response = if response.hovered() { response.tooltip(&trf("{} wide", &[&width])) } else { response };
         if response.clicked()
             && let Some(pen) = app.canvas.draw.pen_mut()
         {

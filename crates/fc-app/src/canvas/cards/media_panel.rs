@@ -16,6 +16,7 @@ use fc_core::kinds::image::{ADJUST_LIMIT, ImageAdjust};
 use fc_core::kinds::{Adjust, ImageCommand};
 use fc_core::origin::Origin;
 use fc_core::{BoardId, Command, Id, Item, ItemKind, MediaKind};
+use crate::i18n::tr;
 
 /// Width of the credit fields (points).
 const FIELD_WIDTH: f32 = 200.0;
@@ -25,7 +26,7 @@ const ICON_SIZE: f32 = 16.0;
 pub fn show(ui: &mut egui::Ui, item: &Item, board: BoardId, edits: &mut Vec<Command>) {
     let ItemKind::Media { media, .. } = &item.kind else { return };
     let mut caption = item.caption.clone();
-    let caption_field = egui::TextEdit::singleline(&mut caption).hint_text("Caption").desired_width(f32::INFINITY);
+    let caption_field = egui::TextEdit::singleline(&mut caption).hint_text(tr("Caption")).desired_width(f32::INFINITY);
     if ui.add(caption_field).changed() {
         edits.extend(caption_commands(board, item, caption));
     }
@@ -206,7 +207,7 @@ fn adjustments(ui: &mut egui::Ui, board: BoardId, item: Id, adjust: Adjust, edit
         }
         edits.push(Command::Image(ImageCommand::Adjust(change)));
     }
-    if !adjust.is_neutral() && ui.small_button("Reset adjustments").clicked() {
+    if !adjust.is_neutral() && ui.small_button(tr("Reset adjustments")).clicked() {
         let reset = ImageAdjust { board, item, brightness: Some(0), contrast: Some(0), saturation: Some(0) };
         edits.push(Command::Image(ImageCommand::Adjust(reset)));
     }

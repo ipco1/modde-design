@@ -74,7 +74,7 @@ pub fn show(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
         let hit_area = Rect::from_center_size(center, vec2(PIN_HIT_SIZE, PIN_HIT_SIZE));
         let response = ui.interact(hit_area, id, Sense::click());
         paint_pin(painter, center, count, response.hovered());
-        let tip = if count == 1 { "1 open comment".to_owned() } else { format!("{count} open comments") };
+        let tip = crate::i18n::tr_count(count, "{} open comment", "{} open comments");
         response.clone().on_hover_text(tip);
         if response.clicked() {
             opened = first_open_thread(&app.doc, item.id);

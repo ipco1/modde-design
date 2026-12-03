@@ -27,6 +27,7 @@ use fc_core::project_info::Person;
 use fc_core::tasks::{DateGroup, ListedTask, TaskCommand, TaskList, TaskListArgs, TaskRef, TaskUpdate};
 use fc_core::workspace::BoardId;
 use std::collections::HashMap;
+use crate::i18n::tr;
 
 /// Ctrl+Shift+T opens or closes My tasks.
 pub const BINDINGS: &[Binding] = &[Binding {
@@ -201,7 +202,7 @@ pub fn sidebar_row(app: &mut FrankApp, ui: &mut Ui) {
     icons::paint(painter, icon_rect, Icon::ListChecks, theme::icon_default());
     let label_pos = pos2(icon_rect.right() + SIDEBAR_ROW_INSET, rect.center().y);
     let font = theme::regular(TEXT_SIZE);
-    painter.text(label_pos, egui::Align2::LEFT_CENTER, "My tasks", font, theme::text_primary());
+    painter.text(label_pos, egui::Align2::LEFT_CENTER, tr("My tasks"), font, theme::text_primary());
     if response.tooltip_with_shortcut("Tasks and tickets assigned to you", "Ctrl+Shift+T").clicked() {
         toggle(app);
     }

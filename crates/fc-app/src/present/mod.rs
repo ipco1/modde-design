@@ -31,6 +31,7 @@ use fc_core::math::Aabb;
 use fc_core::remote::{PresentMode, PresentSet, PresentStatus};
 use fc_core::{BoardId, Id};
 use std::collections::HashSet;
+use crate::i18n::tr;
 
 /// Ctrl+Alt+P presents (spec appendix A).
 pub const BINDINGS: &[Binding] = &[Binding {
@@ -505,8 +506,8 @@ pub fn show_lock_pill(app: &mut FrankApp, ui: &mut egui::Ui, rect: egui::Rect) {
                 .inner_margin(egui::Margin::symmetric(12, 6))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new("Editing locked").color(theme::text_secondary()));
-                        if ui.button("Unlock").clicked() {
+                        ui.label(egui::RichText::new(tr("Editing locked")).color(theme::text_secondary()));
+                        if ui.button(tr("Unlock")).clicked() {
                             set_locked(app, false);
                         }
                     });

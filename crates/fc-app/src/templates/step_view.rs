@@ -10,6 +10,7 @@ use eframe::egui::{self, Align2, RichText, Sense, Ui, vec2};
 use fc_core::kinds::GuideStep;
 use fc_core::kinds::guide::{self, GuideCommand, GuideStepUpdate};
 use fc_core::{BoardId, Command, Id};
+use crate::i18n::tr;
 
 /// The window's content width and the height its step scrolls in (points).
 const CONTENT_WIDTH: f32 = 480.0;
@@ -119,24 +120,24 @@ fn fraction(progress: guide::Progress) -> f32 {
 fn front(ui: &mut Ui, step: &GuideStep, update: &mut GuideStepUpdate) {
     let mut title = step.front.title.clone();
     let title_field =
-        egui::TextEdit::singleline(&mut title).font(theme::semibold(STEP_TITLE_SIZE)).hint_text("Untitled step");
+        egui::TextEdit::singleline(&mut title).font(theme::semibold(STEP_TITLE_SIZE)).hint_text(tr("Untitled step"));
     if ui.add(title_field.desired_width(f32::INFINITY)).changed() {
         update.title = Some(title);
     }
     let mut subtitle = step.front.subtitle.clone();
     let subtitle_field =
-        egui::TextEdit::singleline(&mut subtitle).font(theme::regular(theme::UI_MD)).hint_text("Subtitle");
+        egui::TextEdit::singleline(&mut subtitle).font(theme::regular(theme::UI_MD)).hint_text(tr("Subtitle"));
     if ui.add(subtitle_field.desired_width(f32::INFINITY)).changed() {
         update.subtitle = Some(subtitle);
     }
     ui.add_space(PART_GAP);
-    ui.label(RichText::new("My work").font(theme::medium(theme::UI_SM)).color(theme::text_secondary()));
+    ui.label(RichText::new(tr("My work")).font(theme::medium(theme::UI_SM)).color(theme::text_secondary()));
     let mut content = step.front.content.clone();
     let content_field = egui::TextEdit::multiline(&mut content)
         .desired_rows(CONTENT_ROWS)
         .desired_width(f32::INFINITY)
         .font(theme::regular(theme::UI_MD));
-    if ui.add(content_field.hint_text("Your work on this step…")).changed() {
+    if ui.add(content_field.hint_text(tr("Your work on this step…"))).changed() {
         update.content = Some(content);
     }
 }
