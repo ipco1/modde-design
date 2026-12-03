@@ -320,7 +320,8 @@ fn drop_action(drag: &PillDrag, date: &str, today: &str) -> Option<Action> {
     if date < today || drag.due_date.as_deref() == Some(date) {
         return None;
     }
-    let update = TaskUpdate::due_change(drag.task, drag.due_date.as_deref(), drag.reminder.as_deref(), Some(date.to_owned()));
+    let reminder = drag.reminder.as_deref();
+    let update = TaskUpdate::due_change(drag.task, drag.due_date.as_deref(), reminder, Some(date.to_owned()));
     Some(Action::Update(update))
 }
 

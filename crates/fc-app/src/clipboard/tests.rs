@@ -193,6 +193,29 @@ fn duplicating_offers_a_synced_copy_and_pressing_it_makes_the_duplicates_follow_
 }
 
 #[test]
+fn duplicating_in_a_design_space_offers_no_synced_copy_and_raises_no_toast() {
+    crate::prefs::update(|prefs| prefs.offers_synced_copy_on_duplicate = true);
+    let mut harness = Harness::new("offer-design");
+    let project = harness.app.ws.project_of(harness.app.current);
+    let create = command::BoardCreate {
+        parent: project,
+        name: "Design".into(),
+        kind: fc_core::BoardKind::Design,
+        at: None,
+        wall: None,
+        index: None,
+    };
+    let space = harness.app.dispatch(Command::BoardCreate(create)).unwrap().boards[0];
+    harness.app.open_board(space);
+    let layer = harness.note("layer", v2(0.0, 0.0));
+    harness.app.sel.items = vec![layer];
+    duplicate_selection(&mut harness.app);
+    assert!(harness.app.clipboard_ui.sync_offer.is_none(), "Ctrl+D in Design leaves no offer");
+    harness.frame(vec![]);
+    assert!(harness.app.clipboard_ui.sync_offer.is_none(), "the toast only comes from an offer, so none was raised");
+}
+
+#[test]
 fn the_offer_ends_when_the_board_changes_and_alt_drag_and_the_helper_switch_make_none() {
     crate::prefs::update(|prefs| prefs.offers_synced_copy_on_duplicate = true);
     let mut harness = Harness::new("offer-ends");

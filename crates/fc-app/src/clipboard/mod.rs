@@ -346,9 +346,10 @@ fn duplicate(app: &mut FrankApp, offset: Option<V2>) -> bool {
 
 /// Remembers that `created` (the duplicates of `selected`, in board order) can become synced copies, when the
 /// Helpers setting is on and every item can be synced. A selection with walls or attached drawings duplicates more
-/// items than were selected, so it pairs up no more and isn't offered.
+/// items than were selected, so it pairs up no more and isn't offered. Design spaces never offer it: a layer there
+/// is a node of a tree, and Ctrl+D is a routine edit rather than a copy to keep in step.
 fn offer_synced_copy(app: &mut FrankApp, selected: &[Id], created: &[Id]) {
-    if !crate::prefs::get().offers_synced_copy_on_duplicate {
+    if !crate::prefs::get().offers_synced_copy_on_duplicate || crate::design::is_design_board(app) {
         return;
     }
     let wanted: HashSet<Id> = selected.iter().copied().collect();

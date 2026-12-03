@@ -121,6 +121,30 @@ the mcp-parity skill: both sides kept; a new frame still starts without the cove
 - Verified (remote builders): `clippy --workspace --all-targets` 0 warnings; `test --workspace --no-fail-fast` 2198
   passed, 0 failed, 17 ignored. Not verified: nobody used the app (a person is needed for the thumbnails, the PDF
   viewer and the pen); no tablet to try pen pressure; the real-render PDF viewer test skips where poppler isn't installed.
+## 2026-12-02 · Review fixes, Draft track F
+Fixes for the review of templates, slides, the synced-copy offer and the calendar. Built on `draft/partials`
+(`cc690d8`), because `main` has moved on and does not merge cleanly with it.
+- **"Make synced" (blocking).** The toast is offered on Draft boards only: Ctrl+D in Design no longer raises it
+  (`clipboard/mod.rs`, `offer_synced_copy`). `items_sync` refuses a pair of different kinds (so over MCP an image can't
+  turn into a note) and `can_sync` now also refuses frames, groups, zones and free walls, whose children or slide order
+  belong to their board; `items_synced_copy` follows the same rule (`items/sync.rs`). Tests: core (different kinds,
+  the four structured kinds for both commands), MCP (`draft_f_tools.rs`), app (Ctrl+D in a design space).
+- **Cover mark.** A copy made by `design_apply` (`copy`, and the root and parts of an instance rebuilt from its main)
+  is a plain frame; the main keeps its own flag. Tests in `design_tree/tests.rs`.
+- **Slides panel.** Letting go of a slide outside the list sends nothing and Esc cancels the drag
+  (`present/slides.rs`, `landing_slot`); a pointer that left the window no longer leaves the drag stuck.
+- **Presenting** reads the slide-transition preference only when a fit is needed, not a copy of all preferences every
+  frame (`present/mod.rs`). `reading_order` documents that the topmost box of a row decides where the row ends.
+- **Suggestions cache** keys on a fingerprint of the user's templates (id, name, description, category), so renaming
+  a template asks again (`templates/suggest.rs`; test renames one of two templates).
+- **Parity docs.** `items_sync` and `template_suggest` rows in `fc-mcp/README.md`; the `items_sync` row of the
+  mcp-parity skill says Draft only.
+- **Nits.** rustfmt: two statements on one line and a missing blank line in `present/mod.rs`, lines over 120 in
+  `calendar.rs` and `fc-core/templates/suggest.rs`; the suggest module doc no longer says it never reads a
+  template's cards; the Settings label for the `cut` transition is "Cut" (was "None"), as in MCP; trailing newline in
+  `draft_f_tools.rs`.
+- Verified: `clippy --workspace --all-targets` with 0 warnings; `test --workspace --no-fail-fast` 2272 passed, 0 failed.
+  Not verified: a person using the slides panel drag or the toast in the running app.
 
 ## 2026-12-02 · Draft, track C: pages, document export, text engine
 Rows of `docs/function-recount.md` (Draft). Worked on top of the unfinished, never-built branch

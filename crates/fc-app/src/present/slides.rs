@@ -140,13 +140,20 @@ fn show_rows(ui: &mut egui::Ui, rows: &[Row], dragging: &mut Option<Id>, can_reo
         paint_row(ui, rect, index, row, response.hovered(), *dragging == Some(row.id));
     }
     let (Some(list_top), Some(dragged)) = (list_top, *dragging) else { return chosen };
-    let Some(pointer) = ui.input(|input| input.pointer.interact_pos()) else { return chosen };
-    let slot = drop_slot(pointer.y, list_top, rows.len());
-    paint_drop_line(ui, list_top, slot);
+    if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+        *dragging = None;
+        return chosen;
+    }
+    // Only a pointer over the list lands the slide; letting go anywhere else cancels the drag.
+    let pointer = ui.input(|input| input.pointer.interact_pos());
+    let slot = landing_slot(pointer, ui.clip_rect(), list_top, rows.len());
+    if let Some(slot) = slot {
+        paint_drop_line(ui, list_top, slot);
+    }
     if ui.input(|input| input.pointer.any_released()) {
         *dragging = None;
         let order: Vec<Id> = rows.iter().map(|row| row.id).collect();
-        if let Some(before) = move_target(&order, dragged, slot) {
+        if let Some(before) = slot.and_then(|slot| move_target(&order, dragged, slot)) {
             chosen = Some(Request::Move { item: dragged, before });
         }
     }
@@ -211,6 +218,12 @@ fn rows_of(app: &FrankApp) -> Vec<Row> {
     zone::slides(&app.doc).into_iter().map(|id| Row { id, title: title_of(id) }).collect()
 }
 
+/// The gap a pointer lands a dragged slide in, or `None` when it is outside the `list` rect (letting go there cancels).
+fn landing_slot(pointer: Option<egui::Pos2>, list: Rect, list_top: f32, count: usize) -> Option<usize> {
+    let pointer = pointer.filter(|pointer| list.contains(*pointer))?;
+    Some(drop_slot(pointer.y, list_top, count))
+}
+
 /// The gap a pointer at height `pointer_y` is closest to: 0 above the first row, `count` under the last.
 fn drop_slot(pointer_y: f32, list_top: f32, count: usize) -> usize {
     let rows_down = (pointer_y - list_top) / ROW_HEIGHT;
@@ -240,6 +253,17 @@ mod tests {
         assert_eq!(drop_slot(top + ROW_HEIGHT * 0.6, top, 4), 1);
         assert_eq!(drop_slot(top + ROW_HEIGHT * 3.6, top, 4), 4, "under the last row");
         assert_eq!(drop_slot(top + ROW_HEIGHT * 99.0, top, 4), 4);
+    }
+
+    #[test]
+    fn a_drop_outside_the_list_has_no_slot_so_the_slide_stays_where_it_was() {
+        let list = Rect::from_min_size(egui::pos2(16.0, 100.0), vec2(PANEL_WIDTH, ROW_HEIGHT * 4.0));
+        let inside = egui::pos2(40.0, 100.0 + ROW_HEIGHT * 2.6);
+        assert_eq!(landing_slot(Some(inside), list, 100.0, 4), Some(3));
+        for outside in [egui::pos2(600.0, 150.0), egui::pos2(40.0, 20.0), egui::pos2(40.0, 400.0)] {
+            assert_eq!(landing_slot(Some(outside), list, 100.0, 4), None, "{outside:?}");
+        }
+        assert_eq!(landing_slot(None, list, 100.0, 4), None, "the pointer left the window");
     }
 
     #[test]

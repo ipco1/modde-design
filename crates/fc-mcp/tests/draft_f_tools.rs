@@ -47,6 +47,33 @@ fn items_sync_refuses_lists_that_do_not_pair_up() {
     assert!(session.item(board, first).synced.is_none());
 }
 
+#[test]
+fn items_sync_refuses_items_of_different_kinds() {
+    let mut session = Session::new();
+    let board = session.project();
+    let text = session.create(board, json!({ "Note": { "text": "a" } }));
+    let todo = session.create(board, json!({ "Todo": {} }));
+    let refusal = session.fail("items_sync", json!({ "board": board, "items": [text], "with": [todo] }));
+    assert!(refusal.contains("same kind"), "{refusal}");
+    assert!(matches!(session.item(board, text).kind, ItemKind::Note { .. }), "the note stays a note");
+    assert!(session.item(board, text).synced.is_none());
+}
+
+#[test]
+fn items_sync_refuses_frames_zones_and_items_synced_copy_refuses_them_too() {
+    let mut session = Session::new();
+    let board = session.project();
+    for kind in [json!({ "Frame": {} }), json!({ "Zone": {} })] {
+        let first = session.create(board, kind.clone());
+        let second = session.create(board, kind);
+        let sync = session.fail("items_sync", json!({ "board": board, "items": [second], "with": [first] }));
+        assert!(sync.contains("can't be synced"), "{sync}");
+        let copy = session.fail("items_synced_copy", json!({ "board": board, "items": [first] }));
+        assert!(copy.contains("can't have synced copies"), "{copy}");
+        assert!(session.item(board, second).synced.is_none());
+    }
+}
+
 fn schema_of(session: &mut Session, tool: &str) -> String {
     let listed = session.rpc("tools/list", json!({}));
     let found = listed["result"]["tools"].as_array().unwrap().iter().find(|listed| listed["name"] == tool).cloned();
