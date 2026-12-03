@@ -4,10 +4,14 @@
 
 
 use super::paint;
+use super::rich_card::RichContext;
 use crate::app::FrankApp;
 use crate::color_picker;
+use crate::richtext::cache;
+use crate::richtext::layout::LayoutParams;
+use crate::richtext::look::RichLook;
 use crate::theme::{self, to_v2};
-use eframe::egui::{self, Color32, FontId, Painter, Pos2, Rect, RichText, Shape, Stroke, StrokeKind, Vec2, vec2};
+use eframe::egui::{self, Color32, Painter, Pos2, Rect, RichText, Shape, Stroke, StrokeKind, Vec2, vec2};
 use fc_core::color::ColorRef;
 use fc_core::color::palette::PaletteColor;
 use fc_core::link::route::{self, Place};
@@ -22,6 +26,8 @@ const LABEL_FONT: f32 = 12.0;
 const LABEL_MAX_ZOOM: f32 = 1.5;
 /// Labels smaller than this on screen are not drawn.
 const LABEL_MIN_FONT: f32 = 6.0;
+/// A label wraps at this width (world units, so it reads the same at every zoom).
+const LABEL_MAX_WIDTH: f32 = 240.0;
 /// A link never gets thinner than this on screen (screen points), so it stays visible zoomed out.
 const MIN_SCREEN_WIDTH: f32 = 1.0;
 /// Arrowhead length per screen point of line width, and its smallest length (screen points).
@@ -126,6 +132,8 @@ pub fn draw(app: &FrankApp, painter: &Painter, rect: Rect) {
     let visible = super::index::expand(visible, CULL_MARGIN / cam.zoom.max(1e-4));
     let index = &app.canvas.view.index;
     let is_fresh = super::hit::is_index_fresh(app);
+    // The project's colours and hashtag setting for labels, read when the first label on screen needs them.
+    let mut label_context: Option<RichContext> = None;
     for (link_index, link) in app.doc.links.iter().enumerate() {
         let is_off_screen =
             is_fresh && index.link_bounds(link_index).is_some_and(|bounds| !bounds.intersects(&visible));
@@ -157,7 +165,11 @@ pub fn draw(app: &FrankApp, painter: &Painter, rect: Rect) {
         if let [.., before_last, last] = screen.as_slice() {
             head(painter, link.end_head, *last, *last - *before_last, head_size, head_stroke);
         }
-        paint_label(painter, link, &path, cam.zoom, |point| cam.to_screen(rect, point), is_selected);
+        if !link.label.is_empty() {
+            let context = label_context.get_or_insert_with(|| RichContext::for_board(painter.ctx(), &app.ws, app.current));
+            let at = LabelAt { path: &path, zoom: cam.zoom, is_selected };
+            paint_label(painter, context, link, &at, |point| cam.to_screen(rect, point));
+        }
     }
 }
 
@@ -184,27 +196,46 @@ fn paint_line(painter: &Painter, screen: &[Pos2], style: LineStyle, stroke: Stro
     }
 }
 
-fn paint_label(
-    painter: &Painter,
-    link: &Link,
-    path: &[V2],
+/// Where a label goes: halfway along its link's path.
+struct LabelAt<'a> {
+    path: &'a [V2],
     zoom: f32,
-    to_screen: impl Fn(V2) -> Pos2,
     is_selected: bool,
-) {
-    let font = LABEL_FONT * zoom.min(LABEL_MAX_ZOOM);
-    if link.label.is_empty() || font < LABEL_MIN_FONT {
-        return;
-    }
-    let (middle, _) = route::halfway(path);
-    let galley = painter.layout_no_wrap(link.label.clone(), FontId::proportional(font), theme::text_secondary());
-    let pill = Rect::from_center_size(to_screen(middle), galley.size() + vec2(font, font * 0.5));
-    painter.rect_filled(pill, pill.height() * 0.5, theme::bg_panel());
-    let border = if is_selected { theme::accent() } else { theme::border() };
-    painter.rect_stroke(pill, pill.height() * 0.5, Stroke::new(1.0, border), StrokeKind::Inside);
-    painter.galley(pill.center() - galley.size() * 0.5, galley, theme::text_secondary());
 }
 
+/// A link's label in a pill halfway along it. It is rich text like every other text on the board (DR6): bold, colours
+/// from the project, mentions, hashtags and links all read as they do on a card.
+fn paint_label(
+    painter: &Painter,
+    context: &RichContext,
+    link: &Link,
+    at: &LabelAt<'_>,
+    to_screen: impl Fn(V2) -> Pos2,
+) {
+    let scale = at.zoom.min(LABEL_MAX_ZOOM);
+    let font = LABEL_FONT * scale;
+    if font < LABEL_MIN_FONT {
+        return;
+    }
+    let look = RichLook {
+        font_size: LABEL_FONT,
+        text_color: theme::text_secondary(),
+        background: theme::bg_panel(),
+        theme: paint::content_theme(),
+        shows_hashtags: context.shows_hashtags,
+        project_colors: context.project_colors.clone(),
+        ..RichLook::default()
+    };
+    let params = LayoutParams { width: LABEL_MAX_WIDTH, scale, look };
+    let layout = cache::shared_layout(painter.ctx(), &link.label, &params);
+    let (middle, _) = route::halfway(at.path);
+    let text_size = vec2(layout.natural_width * scale, layout.galley.size().y);
+    let pill = Rect::from_center_size(to_screen(middle), text_size + vec2(font, font * 0.5));
+    painter.rect_filled(pill, pill.height() * 0.5, theme::bg_panel());
+    let border = if at.is_selected { theme::accent() } else { theme::border() };
+    painter.rect_stroke(pill, pill.height() * 0.5, Stroke::new(1.0, border), StrokeKind::Inside);
+    layout.paint(painter, pill.center() - text_size * 0.5, 1.0);
+}
 /// The topmost link under the screen point `screen`, if any.
 pub fn link_at(app: &FrankApp, screen: Pos2, rect: Rect) -> Option<Id> {
     let cam = app.canvas.cam;
@@ -307,4 +338,49 @@ fn choice_row<T: Copy + PartialEq>(ui: &mut egui::Ui, label: &str, current: T, c
         }
     });
     picked
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fc_core::project_info::ProjectInfo;
+    use fc_core::{V2, v2};
+
+    /// The pill a label is painted in: the widest filled rectangle of the frame, in screen points.
+    fn pill_width(label: &str) -> f32 {
+        let ctx = egui::Context::default();
+        crate::theme::apply(&ctx);
+        // The app's fonts load one frame after `theme::apply`.
+        ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta.clear();
+        let mut link = Link::between(1, 2, 3);
+        link.label = label.to_owned();
+        let path = [v2(0.0, 0.0), v2(200.0, 0.0)];
+        let mut width = 0.0;
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let context = RichContext::new(ui.ctx(), &ProjectInfo::default());
+            let at = LabelAt { path: &path, zoom: 1.0, is_selected: false };
+            paint_label(ui.painter(), &context, &link, &at, |point: V2| Pos2::new(point.x, point.y));
+        });
+        output.textures_delta.clear();
+        for clipped in &output.shapes {
+            if let Shape::Rect(rect) = &clipped.shape {
+                width = f32::max(width, rect.rect.width());
+            }
+        }
+        width
+    }
+
+    #[test]
+    fn a_label_is_rich_text_so_its_markup_takes_no_room() {
+        let plain = pill_width("approach");
+        let marked = pill_width("**approach**");
+        assert!(plain > 20.0, "{plain}");
+        assert!((marked - plain).abs() < plain * 0.15, "bold is a little wider, never by its asterisks: {marked} vs {plain}");
+    }
+
+    #[test]
+    fn a_long_label_wraps_inside_the_label_width() {
+        let long = pill_width(&"word ".repeat(80));
+        assert!(long <= LABEL_MAX_WIDTH + 24.0, "{long}");
+    }
 }

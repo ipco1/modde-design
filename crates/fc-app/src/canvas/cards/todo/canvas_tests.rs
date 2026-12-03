@@ -6,6 +6,7 @@ use super::layout::{GRIP_CENTER_X, LINE_HEIGHT};
 use super::measure::measure;
 use crate::app::FrankApp;
 use crate::canvas::paint::Geo;
+use crate::canvas::rich_card::RichContext;
 use crate::canvas::{Field, show};
 use crate::theme::vec;
 use eframe::egui::{self, Modifiers, PointerButton, Pos2, Rect, vec2};
@@ -38,6 +39,11 @@ impl Harness {
             harness.frame(vec![]); // let the startup fit settle
         }
         harness
+    }
+
+    /// The project's text look, as the cards get it.
+    fn context(&self) -> RichContext {
+        RichContext::for_board(&self.ctx, &self.app.ws, self.app.current)
     }
 
     /// One frame of the app's input order: shortcuts first, then the canvas.
@@ -145,7 +151,7 @@ impl Harness {
     fn row_point(&self, id: Id, index: usize, spot: RowSpot) -> Pos2 {
         let list = self.list_of(id);
         let width = self.app.doc.item(id).unwrap().transform.size.x;
-        let row = measure(&self.ctx, &list, width).rows[index];
+        let row = measure(&self.ctx, &list, width, &self.context()).rows[index];
         let local = match spot {
             RowSpot::Text => vec(v2(row.text_x + 20.0, row.top + LINE_HEIGHT * 0.5)),
             RowSpot::Checkbox => vec(row.checkbox_min()) + egui::Vec2::splat(super::layout::CHECKBOX_SIZE * 0.5),
@@ -216,7 +222,7 @@ fn dragging_a_task_by_its_handle_reorders_it_and_drops_onto_another_list() {
     assert_eq!(harness.texts(list), ["Bats", "Candles", "Fog"]);
     let grip = harness.row_point(list, 0, RowSpot::Grip);
     let width = harness.app.doc.item(other).unwrap().transform.size.x;
-    let rows = measure(&harness.ctx, &harness.list_of(other), width).rows;
+    let rows = measure(&harness.ctx, &harness.list_of(other), width, &harness.context()).rows;
     let under_rent = harness.screen(other, vec2(GRIP_CENTER_X, rows[0].bottom() + 4.0));
     harness.drag_screen(grip, under_rent);
     assert_eq!(harness.texts(list), ["Candles", "Fog"]);
@@ -243,7 +249,7 @@ fn the_details_button_of_a_hovered_task_opens_its_popup_and_escape_closes_it() {
     let mut harness = Harness::new("details");
     let list = harness.list(&["Fog"], v2(0.0, 0.0));
     let width = harness.app.doc.item(list).unwrap().transform.size.x;
-    let row = measure(&harness.ctx, &harness.list_of(list), width).rows[0];
+    let row = measure(&harness.ctx, &harness.list_of(list), width, &harness.context()).rows[0];
     let button = harness.screen(list, vec2(width - GRIP_CENTER_X, row.top + LINE_HEIGHT * 0.5));
     harness.click_screen(button);
     assert!(super::details::is_open_on(&harness.ctx, list));

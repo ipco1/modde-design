@@ -89,6 +89,8 @@ const ALL_TOOLS: &[&str] = &[
     "prefs_set",
     // Draft partials, track E: a design space's preview, an image with its drawings baked in.
     "space_preview_read", "image_export",
+    // Draft, track C: pages as documents, a video in a page.
+    "pages_export", "page_video_insert",
     "text_typography", "layout_set", "layout_remove", "layout_child", "layout_wrap",
     "ruler_guide_add", "ruler_guide_move", "ruler_guide_remove",
     "group_create", "group_ungroup", "polygon_update", "paint_update", "vector_edit", "vector_flatten", "vector_boolean",

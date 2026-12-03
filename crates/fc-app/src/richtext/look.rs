@@ -43,6 +43,11 @@ pub const BULLET_RADIUS: f32 = 2.5;
 pub const TOGGLE_GUTTER: f32 = 20.0;
 pub const TABLE_CELL_PADDING: f32 = 8.0;
 pub const BOX_CORNER: f32 = 6.0;
+/// A video's poster in a document: 16:9, as wide as the text area up to this height (reference units), with a small
+/// gap above its caption.
+pub const VIDEO_MAX_HEIGHT: f32 = 240.0;
+pub const VIDEO_ASPECT: f32 = 16.0 / 9.0;
+pub const VIDEO_GAP: f32 = 4.0;
 
 /// Font size of markup the editor hides (screen points, not scaled). Small enough that a hidden marker takes no
 /// visible room, big enough that the font code keeps a real glyph for the caret to step over.
@@ -185,6 +190,8 @@ pub fn line_metrics(kind: LineKind, look: &RichLook) -> LineMetrics {
         }
         LineKind::CodeLine | LineKind::CodeFence { .. } => LineMetrics { size: 13.0, weight: Weight::Mono, ..body },
         LineKind::TableHeader => LineMetrics { weight: Weight::Semibold, ..body },
+        // A video's line is its caption, under the poster.
+        LineKind::Video => LineMetrics { size: 12.0, line_height: 16.0, color: muted(look), ..body },
         LineKind::Paragraph(TextSize::Body)
         | LineKind::ToggleStart { .. }
         | LineKind::Callout(_)

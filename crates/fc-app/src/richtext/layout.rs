@@ -15,7 +15,7 @@
 use super::look::{
     self, BOX_CORNER, BOX_GAP, BOX_PADDING, BULLET_RADIUS, CALLOUT_BAR_WIDTH, CHECKBOX_SIZE, FormatContext,
     HEADING_GAP, INDENT_STEP, LIST_GUTTER, QUOTE_BAR_STRENGTH, QUOTE_BAR_WIDTH, QUOTE_GUTTER, RichLook,
-    TABLE_CELL_PADDING, TOGGLE_GUTTER, line_metrics,
+    TABLE_CELL_PADDING, TOGGLE_GUTTER, VIDEO_ASPECT, VIDEO_GAP, VIDEO_MAX_HEIGHT, line_metrics,
 };
 use crate::theme;
 use eframe::egui::epaint::{CornerRadius, TextShape};
@@ -24,8 +24,8 @@ use eframe::egui::text::{Galley, LayoutJob, TextFormat, TextWrapping};
 use eframe::egui::{self, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2, pos2, vec2};
 use fc_core::richtext::edit::{hidden_prefix, line_at};
 use fc_core::richtext::inline::{RunRole, runs};
-use fc_core::richtext::lines::{LineInfo, LineKind, column_align, lines, list_numbers, table_cells};
-use fc_core::richtext::{Align, ColumnAlign, LinkTarget};
+use fc_core::richtext::lines::{LineInfo, LineKind, column_align, lines, list_numbers, table_cells, video_line};
+use fc_core::richtext::{Align, ColumnAlign, LinkTarget, VideoSource};
 use fc_core::typography::{TextAlign, TextCase, apply_case};
 use std::ops::Range;
 use std::sync::Arc;
@@ -83,12 +83,15 @@ enum Decoration {
     CheckBox { rect: Rect, is_checked: bool, edge: Color32 },
     FoldArrow { center: Pos2, size: f32, is_open: bool, color: Color32 },
     Rule { from: Pos2, to: Pos2, color: Color32 },
+    /// The empty box a video's poster goes in (DR5.3.3). Callers with a picture paint it over this box
+    /// ([`RichLayout::videos`]); without one, the box with a play mark is what shows.
+    Poster { rect: Rect },
 }
 
 impl Decoration {
     /// Panels and bars go under the text; marks in the gutter go over it.
     fn is_behind_text(&self) -> bool {
-        matches!(self, Decoration::Panel { .. } | Decoration::QuoteBar { .. })
+        matches!(self, Decoration::Panel { .. } | Decoration::QuoteBar { .. } | Decoration::Poster { .. })
     }
 
     fn shape(&self, origin: Vec2, opacity: f32, scale: f32) -> Shape {
@@ -126,8 +129,24 @@ impl Decoration {
             Decoration::Rule { from, to, color } => {
                 Shape::line_segment([*from + origin, *to + origin], Stroke::new(hairline, fade(*color)))
             }
+            Decoration::Poster { rect } => poster_shape(rect.translate(origin), opacity, scale),
         }
     }
+}
+
+/// The box of a video with no picture yet: a grey panel with a play mark in the middle.
+fn poster_shape(rect: Rect, opacity: f32, scale: f32) -> Shape {
+    let corner = CornerRadius::same((BOX_CORNER * scale).round().clamp(0.0, 255.0) as u8);
+    let panel = Shape::rect_filled(rect, corner, theme::bg_hover().gamma_multiply(opacity));
+    let half = (rect.height() * 0.12).clamp(4.0, 16.0 * scale.max(1.0));
+    let center = rect.center();
+    let mark = vec![
+        center + vec2(-half * 0.6, -half),
+        center + vec2(-half * 0.6, half),
+        center + vec2(half, 0.0),
+    ];
+    let play = Shape::convex_polygon(mark, theme::icon_secondary().gamma_multiply(opacity), Stroke::NONE);
+    Shape::Vec(vec![panel, play])
 }
 
 fn check_box_shape(rect: Rect, is_checked: bool, edge: Color32, opacity: f32, scale: f32) -> Shape {
@@ -172,16 +191,43 @@ pub struct RichLayout {
     pub natural_width: f32,
     decorations: Vec<Decoration>,
     hits: Vec<Hit>,
+    /// Links under their text in [`Mode::Edit`], where `hits` is empty (the editor strikes broken ones).
+    edit_links: Vec<Hit>,
+    videos: Vec<VideoRegion>,
+}
+
+/// Where a video's poster goes: the box in layout points from the galley's origin, and which video it shows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct VideoRegion {
+    pub rect: Rect,
+    pub source: VideoSource,
+    /// The source line the video is on (counted from 0).
+    pub line: usize,
 }
 
 impl RichLayout {
+    /// The videos in the text, in order, with their poster boxes. Hidden or folded lines have none.
+    pub fn videos(&self) -> &[VideoRegion] {
+        &self.videos
+    }
+
+    /// Every link and the box of its text, in either mode (the click targets are empty while editing).
+    pub fn link_regions(&self) -> impl Iterator<Item = (Rect, &LinkTarget)> {
+        let links = self.hits.iter().chain(&self.edit_links);
+        links.filter_map(|hit| match &hit.target {
+            HitTarget::Link(link) => Some((hit.rect, link)),
+            HitTarget::Check { .. } | HitTarget::Fold { .. } => None,
+        })
+    }
+
     /// Height in world units (DR5.1.2: a note's height follows its text).
     pub fn height(&self) -> f32 {
         self.galley.rect.max.y / self.scale
     }
 
     /// The clickable parts (checkboxes, toggle arrows, links) in layout points from the galley's origin. Empty in
-    /// [`Mode::Edit`].
+    /// [`Mode::Edit`]. Tests read them; the canvas asks [`RichLayout::hit`] for the one under the pointer.
+    #[cfg(test)]
     pub fn hit_regions(&self) -> impl Iterator<Item = (Rect, &HitTarget)> {
         self.hits.iter().map(|hit| (hit.rect, &hit.target))
     }
@@ -233,6 +279,8 @@ struct Plan {
     indent_x: f32,
     wrap: f32,
     space_above: f32,
+    /// Height of the video poster in the space above the line (layout points); 0 for a line that is not a shown video.
+    poster_height: f32,
     table_columns: Vec<ColumnAlign>,
     /// Where the rows sit across the wrap width: the label's alignment, or the line's own centring.
     align: TextAlign,
@@ -270,11 +318,21 @@ pub fn layout(ctx: &egui::Context, source: &str, params: &LayoutParams, mode: Mo
     let decorations = ctx.fonts_mut(|fonts| {
         decorate(fonts, &infos, &plans, &boxes, &numbers, params, caret.as_ref())
     });
-    let hits = match mode {
-        Mode::Display => hit_regions(&galley, &infos, &plans, &boxes, &link_runs, params),
-        Mode::Edit { .. } => Vec::new(),
+    let (hits, edit_links) = match mode {
+        Mode::Display => (hit_regions(&galley, &infos, &plans, &boxes, &link_runs, params), Vec::new()),
+        Mode::Edit { .. } => (Vec::new(), link_hits(&galley, &link_runs)),
     };
-    RichLayout { galley: Arc::new(galley), scale: params.scale, width: params.width, natural_width, decorations, hits }
+    let videos = video_regions(source, &infos, &plans, &boxes, params);
+    RichLayout {
+        galley: Arc::new(galley),
+        scale: params.scale,
+        width: params.width,
+        natural_width,
+        decorations,
+        hits,
+        edit_links,
+        videos,
+    }
 }
 
 /// The widest visible row's right edge without centring, in layout points.
@@ -407,12 +465,26 @@ fn plan_lines(source: &str, infos: &[LineInfo], params: &LayoutParams, caret: Op
         if previous.is_some() && !is_spacing_neutral {
             space += paragraph_spacing;
         }
+        let shows_poster = line.kind == LineKind::Video && !line.is_folded && !is_collapsed;
+        let poster_height = if shows_poster { (wrap / VIDEO_ASPECT).min(VIDEO_MAX_HEIGHT * unit) } else { 0.0 };
+        if shows_poster {
+            space += poster_height + VIDEO_GAP * unit;
+        }
         let columns = if group_of(line) == Group::Table { table_columns.clone() } else { Vec::new() };
         let align = match (label_align, line.align) {
             (TextAlign::Left, Align::Center) => TextAlign::Center,
             (label_align, _) => label_align,
         };
-        plans.push(Plan { is_collapsed, x, indent_x, wrap, space_above: space, table_columns: columns, align });
+        plans.push(Plan {
+            is_collapsed,
+            x,
+            indent_x,
+            wrap,
+            space_above: space,
+            poster_height,
+            table_columns: columns,
+            align,
+        });
         if !is_spacing_neutral {
             previous = Some((line, group_of(line)));
         }
@@ -559,7 +631,9 @@ impl LinePieces<'_> {
             LineKind::Divider | LineKind::ToggleEnd => {}
             _ => self.append_inline(job, line.content.clone(), links),
         }
-        self.push(job, line.content.end..line.range.end, look::hidden_format());
+        // The address after a video's caption shows with the rest of its markup while the caret is on the line.
+        let is_video_markup_shown = line.kind == LineKind::Video && self.is_caret_line;
+        self.push(job, line.content.end..line.range.end, self.marker(is_video_markup_shown));
     }
 
     fn append_inline(&self, job: &mut LayoutJob, content: Range<usize>, links: &mut Vec<LinkRun>) {
@@ -744,6 +818,9 @@ fn decorate(
                 };
                 decorations.push(rule);
             }
+            LineKind::Video if plan.poster_height > 0.0 => {
+                decorations.push(Decoration::Poster { rect: poster_rect(plan, line_box, params) });
+            }
             LineKind::TableHeader | LineKind::TableRow => {
                 let color = if line.kind == LineKind::TableHeader { theme::border_strong() } else { theme::border() };
                 let y = line_box.bottom;
@@ -848,12 +925,47 @@ fn hit_regions(
             _ => {}
         }
     }
+    hits.extend(link_hits(galley, links));
+    hits
+}
+
+fn link_hits(galley: &Galley, links: &[LinkRun]) -> Vec<Hit> {
+    let mut hits = Vec::new();
     for link in links {
         for rect in char_rects(galley, link.chars.clone()) {
             hits.push(Hit { rect, target: HitTarget::Link(link.target.clone()) });
         }
     }
     hits
+}
+
+/// The box of a shown video's poster: in the space above its caption line, as wide as 16:9 at that height.
+fn poster_rect(plan: &Plan, line_box: &LineBox, params: &LayoutParams) -> Rect {
+    let gap = VIDEO_GAP * points_per_reference(params);
+    let bottom = line_box.top - gap;
+    let size = vec2(plan.poster_height * VIDEO_ASPECT, plan.poster_height);
+    Rect::from_min_size(pos2(plan.x, bottom - plan.poster_height), size)
+}
+
+/// Which video each shown video line is, and where its poster box is.
+fn video_regions(
+    source: &str,
+    infos: &[LineInfo],
+    plans: &[Plan],
+    boxes: &[LineBox],
+    params: &LayoutParams,
+) -> Vec<VideoRegion> {
+    let mut regions = Vec::new();
+    for (index, ((line, plan), line_box)) in infos.iter().zip(plans).zip(boxes).enumerate() {
+        if line.kind != LineKind::Video || plan.poster_height <= 0.0 {
+            continue;
+        }
+        // The caption starts right after `![`; the line's text runs to its end.
+        let rest = line.content.start.saturating_sub("![".len())..line.range.end;
+        let Some(video) = video_line(source, rest) else { continue };
+        regions.push(VideoRegion { rect: poster_rect(plan, line_box, params), source: video.source, line: index });
+    }
+    regions
 }
 
 /// One rectangle per row covering the characters `chars` (char offsets into the galley's text).

@@ -48,9 +48,9 @@ fn page_export_returns_markdown_or_plain_text_with_a_file_name() {
     let board = session.project();
     let page = session.create(board, json!({ "Page": { "title": "Act I", "content": "**Dark** hall" } }));
     let markdown = session.ok("page_export", json!({ "board": board, "item": page }));
-    assert_eq!(markdown, json!({ "file_name": "Act I.md", "text": "# Act I\n\n**Dark** hall\n" }));
+    assert_eq!(markdown, json!({ "file_name": "Act I.md", "text": "# Act I\n\n**Dark** hall\n", "bytes": 23 }));
     let plain = session.ok("page_export", json!({ "board": board, "item": page, "format": "plain_text" }));
-    assert_eq!(plain, json!({ "file_name": "Act I.txt", "text": "Act I\n\nDark hall\n" }));
+    assert_eq!(plain, json!({ "file_name": "Act I.txt", "text": "Act I\n\nDark hall\n", "bytes": 17 }));
 }
 
 #[test]

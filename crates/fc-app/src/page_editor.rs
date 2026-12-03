@@ -12,8 +12,11 @@
 //! edits buffers and sends one `PageUpdate` per change (MCP parity). A buffer whose widget doesn't have the
 //! keyboard is reloaded from the page when they differ, so an agent's or an undo's change shows up.
 
+mod video;
+
 use crate::app::FrankApp;
 use crate::canvas::cards::word_label;
+use crate::canvas::menu::{entry, submenu};
 use crate::canvas::{self, BarFrame, ProjectChoices};
 use crate::icons::{self, Icon};
 use crate::media::{MediaCache, MediaFrame};
@@ -29,6 +32,7 @@ use eframe::egui::{self, Align, Layout, Rect, RichText, Vec2, vec2};
 use fc_core::kinds::page::analysis::{self, WarningLevel, WritingAnalysis};
 use fc_core::kinds::page::export::{self, ExportFormat};
 use fc_core::kinds::page::{self, OutlineEntry, Page, PageCommand, PageEditorLayout, PageOpen, PageUpdate};
+use fc_core::richtext::LinkTarget;
 use fc_core::{BoardId, Command, Document, Id, ItemKind, MediaKind, Workspace};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::ControlFlow;
@@ -77,6 +81,8 @@ pub struct PageEditorState {
     outline: Option<(u64, Vec<OutlineEntry>)>,
     /// A file being written by an export (off the UI thread).
     export_job: Option<JoinHandle<Result<PathBuf, String>>>,
+    /// Videos in the text: the one playing, and a file being added.
+    video: video::VideoState,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -108,6 +114,8 @@ struct Changes {
     commands: Vec<Command>,
     status: Option<String>,
     is_closed: bool,
+    /// "Add a video from a file" was picked in the page options.
+    wants_video_upload: bool,
 }
 
 /// Draws the open page, if any. Called once per frame.
@@ -116,6 +124,7 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
         open(app, requested.board, requested.item);
     }
     poll_export(app);
+    video::poll(app);
     let Some(open_page) = app.page_editor_ui.open else { return };
     let mut state = std::mem::take(&mut app.page_editor_ui);
     let mut changes = Changes::default();
@@ -135,6 +144,9 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     app.page_editor_ui = state;
     if let Some(status) = changes.status {
         app.status = status;
+    }
+    if changes.wants_video_upload {
+        video::start_upload(app, ctx, open_page);
     }
     for cmd in changes.commands {
         // A refusal goes to the status line (`FrankApp::dispatch`); the editor keeps its buffer.
@@ -191,19 +203,34 @@ pub fn apply_view(app: &mut FrankApp, request: PageOpen) -> Result<(), String> {
     }
 }
 
-/// The selection menu's "Open page", for one selected page card.
+/// The selection menu's page entries: "Open page" for one selected page card, and "Export pages" (one zip with a file
+/// per page) when two or more pages are selected.
 pub fn selection_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
-    let Some(id) = app.sel.single() else { return ControlFlow::Continue(()) };
-    if !matches!(app.doc.item(id).map(|item| &item.kind), Some(ItemKind::Page(_))) {
-        return ControlFlow::Continue(());
-    }
-    if widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::FileText), "Open page", "").clicked() {
+    let is_page = |id: &Id| matches!(app.doc.item(*id).map(|item| &item.kind), Some(ItemKind::Page(_)));
+    let pages: Vec<Id> = app.sel.items.iter().copied().filter(is_page).collect();
+    if let [id] = pages[..]
+        && app.sel.items.len() == 1
+        && widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::FileText), "Open page", "").clicked()
+    {
         open(app, app.current, id);
         ui.close();
     }
+    if pages.len() >= 2 {
+        let mut picked = None;
+        submenu(ui, "Export pages", true, |ui| {
+            for (format, name) in EXPORT_CHOICES {
+                if entry(ui, name, "") {
+                    picked = Some(format);
+                }
+            }
+        });
+        if let Some(format) = picked {
+            ui.close();
+            start_pages_export(app, &pages, format);
+        }
+    }
     ControlFlow::Continue(())
 }
-
 fn request_id() -> egui::Id {
     egui::Id::unique("fc-page-editor-request")
 }
@@ -292,7 +319,7 @@ fn draw(
                     paint_cover(ui, media, cover);
                 }
                 ui.add_space(SIDE_TABS_GAP);
-                body(ui, state, shown, &ids, inner_size.x, changes);
+                body(ui, state, media, shown, &ids, inner_size.x, changes);
             });
         });
     stack_above_the_board_islands(ctx, layer, &ids);
@@ -375,7 +402,7 @@ fn header(ui: &mut egui::Ui, state: &mut PageEditorState, shown: &Shown<'_>, ids
             }
             layout_button(ui, state);
             side_panel_button(ui, state);
-            export_button(ui, state, shown.page, changes);
+            export_button(ui, state, shown, changes);
             options_button(ui, shown, changes);
             let link = widgets::icon_button(ui, Icon::Link, IconButtonSize::Small, false, "Copy the page's link");
             if link.clicked() {
@@ -421,47 +448,83 @@ fn side_panel_button(ui: &mut egui::Ui, state: &mut PageEditorState) {
     }
 }
 
-/// Export menu: save as a file (written off the UI thread) or copy, in Markdown or plain text.
-fn export_button(ui: &mut egui::Ui, state: &mut PageEditorState, page: &Page, changes: &mut Changes) {
+/// The formats the Export menu offers, with their names in the menu.
+const EXPORT_CHOICES: [(ExportFormat, &str); 4] = [
+    (ExportFormat::Markdown, "Markdown"),
+    (ExportFormat::PlainText, "plain text"),
+    (ExportFormat::Word, "Word"),
+    (ExportFormat::Pdf, "PDF"),
+];
+
+/// Export menu: save as a file (written off the UI thread) in Markdown, plain text, Word or PDF, or copy the text.
+fn export_button(ui: &mut egui::Ui, state: &mut PageEditorState, shown: &Shown<'_>, changes: &mut Changes) {
     let button = widgets::icon_button(ui, Icon::Export, IconButtonSize::Small, false, "Export");
     egui::Popup::menu(&button).frame(widgets::menu_frame()).show(|ui| {
-        for (format, name) in [(ExportFormat::Markdown, "Markdown"), (ExportFormat::PlainText, "plain text")] {
+        for (format, name) in EXPORT_CHOICES {
             let save = format!("Save as {name}\u{2026}");
             if widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::DownloadSimple), &save, "").clicked() {
-                start_export(state, page, format, changes);
+                start_export(state, shown, format, changes);
                 ui.close();
+            }
+            if !format.is_text() {
+                continue;
             }
             let copy = format!("Copy as {name}");
             if widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::Copy), &copy, "").clicked() {
-                ui.ctx().copy_text(export::export(page, format));
+                ui.ctx().copy_text(export::export(shown.page, format));
                 changes.status = Some(format!("Copied the page as {name}"));
                 ui.close();
             }
         }
-        widgets::menu_separator(ui);
-        // ponytail: PDF and Word come with the export system (DR14); shown disabled so the menu says where they go.
-        ui.add_enabled_ui(false, |ui| widgets::menu_row(ui, MenuRowKind::Default, None, "PDF and Word", "Soon"));
     });
 }
 
-fn start_export(state: &mut PageEditorState, page: &Page, format: ExportFormat, changes: &mut Changes) {
+fn start_export(state: &mut PageEditorState, shown: &Shown<'_>, format: ExportFormat, changes: &mut Changes) {
     if state.export_job.is_some() {
         changes.status = Some("An export is still being written".to_owned());
         return;
     }
     // ponytail: blocking dialog, like the media picker in import.rs; move both to rfd's async dialog together.
     let picked = rfd::FileDialog::new()
-        .set_file_name(export::file_name(page, format))
+        .set_file_name(export::file_name(shown.page, format))
         .add_filter(format.extension(), &[format.extension()])
         .save_file();
     let Some(path) = picked else { return };
-    let text = export::export(page, format);
+    let page = shown.page.clone();
+    let colors = shown.ws.project_info(shown.open.board).colors.clone();
+    // Word and PDF are typeset here, off the UI thread, from the page as it is now.
     state.export_job = Some(std::thread::spawn(move || {
-        std::fs::write(&path, text).map_err(|error| error.to_string())?;
+        std::fs::write(&path, export::export_bytes(&page, format, &colors)).map_err(|error| error.to_string())?;
         Ok(path)
     }));
 }
 
+/// Saves the pages `items` of the open board as one zip of `format` files, on a thread (the selection menu's "Export
+/// pages").
+fn start_pages_export(app: &mut FrankApp, items: &[Id], format: ExportFormat) {
+    if app.page_editor_ui.export_job.is_some() {
+        app.status = "An export is still being written".to_owned();
+        return;
+    }
+    let pages: Vec<Page> = app
+        .doc
+        .items
+        .iter()
+        .filter(|item| items.contains(&item.id))
+        .filter_map(|item| if let ItemKind::Page(page) = &item.kind { Some(page.clone()) } else { None })
+        .collect();
+    let board_name = app.ws.board(app.current).map_or("Pages".to_owned(), |board| board.name.clone());
+    let stem = export::file_stem(&board_name, "Pages");
+    let picked = rfd::FileDialog::new().set_file_name(format!("{stem} pages.zip")).add_filter("zip", &["zip"]).save_file();
+    let Some(path) = picked else { return };
+    let colors = app.ws.project_info(app.current).colors.clone();
+    app.page_editor_ui.export_job = Some(std::thread::spawn(move || {
+        let refs: Vec<&Page> = pages.iter().collect();
+        let bytes = export::export_zip(&refs, format, &colors).map_err(|error| error.to_string())?;
+        std::fs::write(&path, bytes).map_err(|error| error.to_string())?;
+        Ok(path)
+    }));
+}
 /// Page options: the card's preview, and the cover from the images on the page's board.
 fn options_button(ui: &mut egui::Ui, shown: &Shown<'_>, changes: &mut Changes) {
     let (page, open) = (shown.page, shown.open);
@@ -472,6 +535,11 @@ fn options_button(ui: &mut egui::Ui, shown: &Shown<'_>, changes: &mut Changes) {
         if widgets::menu_row(ui, kind, None, "Show the start of the text on the card", "").clicked() {
             let update = PageUpdate { shows_preview: Some(!shows_preview), ..update(open) };
             changes.commands.push(page_command(update));
+        }
+        let add_video = widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::VideoCamera), "Add a video from a file\u{2026}", "");
+        if add_video.clicked() {
+            changes.wants_video_upload = true;
+            ui.close();
         }
         widgets::menu_separator(ui);
         let has_cover = page.cover.is_some();
@@ -548,6 +616,7 @@ fn paint_cover(ui: &mut egui::Ui, media: &mut MediaCache, asset: &str) {
 fn body(
     ui: &mut egui::Ui,
     state: &mut PageEditorState,
+    media: &mut MediaCache,
     shown: &Shown<'_>,
     ids: &EditorIds,
     total: f32,
@@ -565,7 +634,7 @@ fn body(
         ui.allocate_ui_with_layout(vec2(column_width, height), Layout::top_down(Align::Min), |ui| {
             ui.set_width(column_width);
             ui.spacing_mut().item_spacing = item_spacing;
-            text_column(ui, state, shown, ids, column_width, changes);
+            text_column(ui, state, media, shown, ids, column_width, changes);
         });
         if !state.is_side_hidden {
             ui.add_space(COLUMN_GAP);
@@ -585,6 +654,7 @@ fn body_params(width: f32) -> LayoutParams {
 fn text_column(
     ui: &mut egui::Ui,
     state: &mut PageEditorState,
+    media: &mut MediaCache,
     shown: &Shown<'_>,
     ids: &EditorIds,
     column_width: f32,
@@ -613,6 +683,12 @@ fn text_column(
         if output.changed {
             let content = Some(state.buffers.content.clone());
             changes.commands.push(page_command(PageUpdate { content, ..update(open) }));
+        }
+        if let Some(drawn) = &output.drawn {
+            // Internal links whose board or item is gone get a line through them, as on a card (DR6.8).
+            let exists = |link: &LinkTarget| canvas::link_exists(shown.ws, open.board, shown.doc, link);
+            canvas::strike_broken_links(ui.painter(), &drawn.layout, drawn.origin, exists);
+            video::paint_posters(ui, &mut state.video, media, shown, drawn, ids.content);
         }
         // Clicking under the text puts the caret at its end.
         let rest = ui.available_rect_before_wrap();
@@ -915,6 +991,126 @@ mod tests {
         let expected = editor_rect(&ctx, app.canvas.rect, PageEditorLayout::Docked);
         let drawn = ctx.memory(|memory| memory.area_rect(area_id())).unwrap();
         assert!(expected.expand(0.5).contains_rect(drawn), "drawn {drawn:?}, expected inside {expected:?}");
+    }
+
+    #[test]
+    fn a_video_block_shows_the_file_of_its_card_and_nothing_for_a_card_that_is_gone_or_not_a_video() {
+        let mut app = app("video-assets");
+        let video = create(&mut app, ItemKind::Media { asset: "ab12cd.mp4".into(), media: MediaKind::Video });
+        let picture = create(&mut app, ItemKind::Media { asset: "ef56.png".into(), media: MediaKind::Image });
+        let board = app.current;
+        let page_id = create(&mut app, ItemKind::Page(Page::default()));
+        let page = page_in(&app.doc, page_id).unwrap().clone();
+        let shown = Shown { page: &page, doc: &app.doc, ws: &app.ws, open: OpenPage { board, item: page_id } };
+        let card = |item| fc_core::richtext::VideoSource::Item { board, item };
+        assert_eq!(video::asset_of(&shown, &card(video)), Some("ab12cd.mp4"));
+        assert_eq!(video::asset_of(&shown, &card(picture)), None, "a picture is not a video");
+        assert_eq!(video::asset_of(&shown, &card(9_999)), None, "a deleted card");
+        let file = fc_core::richtext::VideoSource::Asset { asset: "cd34.webm".into() };
+        assert_eq!(video::asset_of(&shown, &file), Some("cd34.webm"));
+    }
+
+    #[test]
+    fn a_page_with_videos_and_broken_links_draws_in_the_editor() {
+        let mut app = app("video-page");
+        let video = create(&mut app, ItemKind::Media { asset: "ab12cd.mp4".into(), media: MediaKind::Video });
+        let board = app.current;
+        let content = format!(
+            "# Act I\n![Walk](fc://item/{board}/{video})\n![](fc://item/{board}/9999)\n\
+             See [the gate](fc://item/{board}/9999) and [site](https://example.com)\n![](asset:cd34.webm)\nEnd"
+        );
+        let page = create(&mut app, ItemKind::Page(Page { content: content.clone(), ..Page::default() }));
+        open(&mut app, board, page);
+        app.page_editor_ui.layout = PageEditorLayout::FullScreen;
+        let ctx = egui::Context::default();
+        crate::theme::apply(&ctx);
+        for step in 0..6 {
+            frame(&ctx, &mut app, f64::from(step) * 0.1, vec![]);
+        }
+        assert_eq!(app.page_editor_ui.open, Some(OpenPage { board, item: page }), "the editor stays open");
+        assert_eq!(content_of(&app, page), content, "drawing changes nothing in the page");
+    }
+
+    /// A left click at `pos`, over four frames from `time` on (it advances `time`).
+    fn click_at(ctx: &egui::Context, app: &mut FrankApp, time: &mut f64, pos: Pos2) {
+        let press = |is_pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: is_pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        for events in [vec![egui::Event::PointerMoved(pos)], vec![press(true)], vec![press(false)], vec![]] {
+            *time += 0.05;
+            frame(ctx, app, *time, events);
+        }
+    }
+
+    /// Every shape of a frame, flattened.
+    fn flat_shapes(shapes: &[egui::epaint::ClippedShape]) -> Vec<egui::Shape> {
+        fn push(shape: &egui::Shape, out: &mut Vec<egui::Shape>) {
+            match shape {
+                egui::Shape::Vec(inner) => inner.iter().for_each(|shape| push(shape, out)),
+                other => out.push(other.clone()),
+            }
+        }
+        let mut out = Vec::new();
+        shapes.iter().for_each(|clipped| push(&clipped.shape, &mut out));
+        out
+    }
+
+    #[test]
+    fn a_link_to_a_deleted_item_is_struck_through_in_the_editor_and_a_live_one_is_not() {
+        let danger_lines = |content: String| {
+            let mut app = app("strike");
+            let board = app.current;
+            let page = create(&mut app, ItemKind::Page(Page { content, ..Page::default() }));
+            open(&mut app, board, page);
+            app.page_editor_ui.layout = PageEditorLayout::FullScreen;
+            let ctx = egui::Context::default();
+            crate::theme::apply(&ctx);
+            let mut count = 0;
+            for step in 0..5 {
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 800.0))),
+                    time: Some(f64::from(step) * 0.1),
+                    ..Default::default()
+                };
+                let mut output = ctx.run_ui(input, |ui| show(&mut app, ui.ctx()));
+                output.textures_delta.clear(); // no renderer in tests
+                let lines = flat_shapes(&output.shapes).into_iter();
+                count = lines
+                    .filter(|shape| matches!(shape, egui::Shape::LineSegment { stroke, .. } if stroke.color == theme::danger()))
+                    .count();
+            }
+            count
+        };
+        assert_eq!(danger_lines("See [the gate](fc://item/1/9999) now".to_owned()), 1);
+        assert_eq!(danger_lines("See [the site](https://example.com) now".to_owned()), 0);
+    }
+
+    #[test]
+    fn clicking_a_poster_plays_that_video_and_clicking_again_stops_it() {
+        let mut app = app("poster-click");
+        let video = create(&mut app, ItemKind::Media { asset: "ab12cd.mp4".into(), media: MediaKind::Video });
+        let board = app.current;
+        let content = format!("Intro\n![Walk](fc://item/{board}/{video})\nEnd");
+        let page = create(&mut app, ItemKind::Page(Page { content, ..Page::default() }));
+        open(&mut app, board, page);
+        app.page_editor_ui.layout = PageEditorLayout::FullScreen;
+        let ctx = egui::Context::default();
+        crate::theme::apply(&ctx);
+        for step in 0..5 {
+            frame(&ctx, &mut app, f64::from(step) * 0.1, vec![]);
+        }
+        let poster = EditorIds::new(OpenPage { board, item: page }).content.with(("video", 1usize));
+        let center = ctx.read_response(poster).expect("the poster was laid out").rect.center();
+        let mut time = 1.0;
+        click_at(&ctx, &mut app, &mut time, center);
+        let source = fc_core::richtext::VideoSource::Item { board, item: video };
+        assert_eq!(app.page_editor_ui.video.playing(), Some(&source));
+        time += 1.0;
+        click_at(&ctx, &mut app, &mut time, center);
+        assert_eq!(app.page_editor_ui.video.playing(), None);
     }
 
     #[test]

@@ -646,7 +646,8 @@ pub struct BoardExport {
     pub is_high_quality: bool,
 }
 
-/// The file type of a board export.
+/// The file type of a board export. The first three are pictures the app draws; the rest are documents and files
+/// made from the board's data (no drawing, so they work without the app too).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ExportFormat {
@@ -655,6 +656,38 @@ pub enum ExportFormat {
     Jpeg,
     /// One page holding the picture.
     Pdf,
+    /// The board's words in reading order, as Markdown (DR14.1.3).
+    Markdown,
+    /// The board's words in reading order, without markup.
+    PlainText,
+    /// The board's words in reading order, as a Word file.
+    Word,
+    /// Every file of the board (pictures, GIFs, videos, sounds, attachments) in one zip, under the cards' names
+    /// (DR14.1.4).
+    Zip,
+}
+
+impl ExportFormat {
+    /// Whether the app draws the board to make this file (pictures), as against writing it from the data.
+    pub fn is_picture(self) -> bool {
+        match self {
+            ExportFormat::Png | ExportFormat::Jpeg | ExportFormat::Pdf => true,
+            ExportFormat::Markdown | ExportFormat::PlainText | ExportFormat::Word | ExportFormat::Zip => false,
+        }
+    }
+
+    /// The file name extension, without the dot.
+    pub fn extension(self) -> &'static str {
+        match self {
+            ExportFormat::Png => "png",
+            ExportFormat::Jpeg => "jpg",
+            ExportFormat::Pdf => "pdf",
+            ExportFormat::Markdown => "md",
+            ExportFormat::PlainText => "txt",
+            ExportFormat::Word => "docx",
+            ExportFormat::Zip => "zip",
+        }
+    }
 }
 
 /// What a board export wrote.

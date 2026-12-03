@@ -342,3 +342,71 @@ fn pasted_markdown_goes_in_with_unix_line_ends() {
     editor.frame(vec![]);
     assert_eq!(editor.source, "# Title\n- item");
 }
+
+#[test]
+fn a_video_line_keeps_a_16_by_9_box_above_its_caption_and_names_its_video() {
+    in_frame(|ctx| {
+        let source = "Intro\n![The walk](fc://item/3/45)\nAfter";
+        let laid_out = display(ctx, source);
+        let [region] = laid_out.videos() else { panic!("one video, got {:?}", laid_out.videos()) };
+        assert_eq!(region.line, 1);
+        assert_eq!(region.source, fc_core::richtext::VideoSource::Item { board: 3, item: 45 });
+        let box_ = region.rect;
+        assert!((box_.width() / box_.height() - 16.0 / 9.0).abs() < 0.01, "{box_:?}");
+        assert!(box_.right() <= 400.0 + 0.5, "inside the text width: {box_:?}");
+        let rows = &laid_out.galley.rows;
+        let intro = rows[0].rect();
+        let caption = rows[1].rect();
+        assert!(box_.top() >= intro.bottom() - 0.5, "the box is below the line before it");
+        assert!(box_.bottom() <= caption.top() + 0.5, "the box is above its caption");
+        assert_eq!(laid_out.galley.text(), source, "the source stays whole for the editor's caret");
+    });
+}
+
+#[test]
+fn a_video_poster_is_at_most_as_tall_as_its_cap_and_follows_a_narrow_column() {
+    in_frame(|ctx| {
+        let source = "![](asset:ab12.mp4)";
+        let wide = layout(ctx, source, &params(2_000.0), Mode::Display);
+        assert!((wide.videos()[0].rect.height() - 240.0).abs() < 0.01, "capped at 240");
+        let narrow = layout(ctx, source, &params(160.0), Mode::Display);
+        assert!((narrow.videos()[0].rect.width() - 160.0).abs() < 0.5, "fills a narrow column");
+    });
+}
+
+#[test]
+fn a_video_inside_a_closed_toggle_has_no_box_and_other_lines_have_none() {
+    in_frame(|ctx| {
+        let folded = display(ctx, "::: More\n![](asset:ab12.mp4)\n:::");
+        assert!(folded.videos().is_empty());
+        assert!(display(ctx, "![not a video](https://example.com/a.mp4)").videos().is_empty());
+        let open = display(ctx, ":::+ More\n![](asset:ab12.mp4)\n:::");
+        assert_eq!(open.videos().len(), 1);
+    });
+}
+
+#[test]
+fn the_editor_shows_a_videos_address_only_while_the_caret_is_on_its_line() {
+    in_frame(|ctx| {
+        let source = "![walk](asset:ab12.mp4)\nnext";
+        let on_line = layout(ctx, source, &params(400.0), Mode::Edit { caret: 3 });
+        let elsewhere = layout(ctx, source, &params(400.0), Mode::Edit { caret: source.len() });
+        let first_row_width = |laid_out: &RichLayout| laid_out.galley.rows[0].rect().width();
+        assert!(first_row_width(&on_line) > first_row_width(&elsewhere) + 20.0);
+        assert_eq!(on_line.videos().len(), 1, "the box stays while its line is edited");
+    });
+}
+
+#[test]
+fn links_are_listed_while_editing_so_broken_ones_can_be_struck() {
+    in_frame(|ctx| {
+        let source = "See [the gate](fc://item/3/45) now";
+        let editing = layout(ctx, source, &params(400.0), Mode::Edit { caret: source.len() });
+        assert_eq!(editing.hit_regions().count(), 0, "no click targets in the editor");
+        let links: Vec<_> = editing.link_regions().collect();
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].1, &LinkTarget::Item { board: 3, item: 45 });
+        let shown = display(ctx, source);
+        assert_eq!(shown.link_regions().count(), 1, "the card lists the same link");
+    });
+}

@@ -251,6 +251,32 @@ impl CompletionSource for ProjectChoices<'_> {
             })
             .collect()
     }
+
+    fn videos(&self) -> Vec<LinkChoice> {
+        video_choices(self.doc, self.board)
+    }
+}
+
+/// The video cards of the page's board, for the `/Video` list (DR5.3.3). Only this board's: a card on another
+/// board is reached by dragging the video onto this one first.
+// ponytail: videos of other boards need their own documents read; the project gallery (DR5.5) would list them all.
+fn video_choices(doc: &Document, board: BoardId) -> Vec<LinkChoice> {
+    let videos = doc.items.iter().filter(|item| {
+        matches!(item.kind, ItemKind::Media { media: fc_core::MediaKind::Video, .. }) && !item.is_hidden
+    });
+    videos
+        .take(MAX_LINKABLE_ITEMS)
+        .map(|item| {
+            let caption = if item.caption.trim().is_empty() { item.name.trim() } else { item.caption.trim() };
+            let source = fc_core::richtext::VideoSource::Item { board, item: item.id };
+            let label = if caption.is_empty() { format!("Video {}", item.id) } else { caption.to_owned() };
+            LinkChoice {
+                source: fc_core::richtext::lines::video_markdown(caption, &source),
+                label,
+                detail: "Video".to_owned(),
+            }
+        })
+        .collect()
 }
 
 /// What an item is called in the link list: its name, else the first line of its text, else its kind.

@@ -24,6 +24,9 @@ use crate::app::FrankApp;
 use crate::canvas::Field;
 use crate::canvas::menu::AddEntry;
 use crate::canvas::paint::{Anchor, CARD_RADIUS, Geo, Line, card, radius};
+use crate::canvas::rich_card::RichContext;
+use crate::task_fields::Boards;
+use fc_core::tasks::TodoTaskAt;
 use crate::icons::Icon;
 use crate::theme::{self, vec};
 use chips::ChipsPaint;
@@ -73,13 +76,14 @@ impl Card for TodoCard {
         let ItemKind::Todo(list) = &view.item.kind else { return None };
         let ctx = paint.painter.ctx().clone();
         let size = view.transform.size;
-        let layout = measure::measure(&ctx, list, size.x);
+        let context = RichContext::for_board(&ctx, paint.ws, paint.board);
+        let layout = measure::measure(&ctx, list, size.x, &context);
         paint_card(paint, view);
         let is_active = paint.hovered == Some(view.item.id) || paint.selection.contains(&view.item.id);
         paint_title(paint, view, list, is_active);
         if view.geo.shows_text(TASK_FONT) {
             let dragged = controls::dragged_range(&ctx, view.item.id, list);
-            paint_tasks(paint, view, list, &layout, dragged);
+            paint_tasks(paint, view, TaskRows { list, layout: &layout, context: &context }, dragged);
         } else {
             paint_bars(paint, view.geo, &layout);
         }
@@ -200,14 +204,16 @@ fn paint_title(paint: &CardPaint<'_>, view: &CardView<'_>, list: &TodoList, is_a
     geo.line_mid(paint.painter, line, at, max_width, Anchor::Start);
 }
 
+/// What painting the rows of one list needs besides the card: its tasks, where each sits, and the project's text look.
+struct TaskRows<'a> {
+    list: &'a TodoList,
+    layout: &'a ListLayout,
+    context: &'a RichContext,
+}
+
 /// Every task row on screen: checkbox, text and chips. `dragged` is the range being dragged away (dimmed).
-fn paint_tasks(
-    paint: &CardPaint<'_>,
-    view: &CardView<'_>,
-    list: &TodoList,
-    layout: &ListLayout,
-    dragged: Option<Range<usize>>,
-) {
+fn paint_tasks(paint: &CardPaint<'_>, view: &CardView<'_>, rows: TaskRows<'_>, dragged: Option<Range<usize>>) {
+    let TaskRows { list, layout, context } = rows;
     let geo = view.geo;
     if list.tasks.is_empty() {
         paint_empty_hint(paint, geo, layout);
@@ -215,6 +221,7 @@ fn paint_tasks(
     }
     let today = chips::today();
     let clip = paint.painter.clip_rect();
+    let boards = Boards { ws: paint.ws, open_board: paint.board, open_doc: paint.doc };
     for (index, (task, row)) in list.tasks.iter().zip(&layout.rows).enumerate() {
         let row_rect = geo.sub(vec2(0.0, row.top), vec2(geo.size.x, row.height));
         if geo.rotation == 0.0 && !row_rect.intersects(clip) {
@@ -226,12 +233,14 @@ fn paint_tasks(
         paint_checkbox(paint, &row_geo, task, row);
         let is_editing = view.editing == Some(Field::Part(edit::task_part(task.id)));
         if !is_editing {
-            paint_task_text(paint, &row_geo, task, row);
+            paint_task_text(paint, &row_geo, task, row, context);
         }
         if row.has_chips {
             let people = &paint.ws.people;
             let today = crate::clock::Today { date: &today, format: paint.date_format };
-            let chips = ChipsPaint { painter: paint.painter, fonts: paint.fonts, geo: &row_geo, people, today };
+            let at = TodoTaskAt { board: paint.board, item: view.item.id, task: task.id };
+            let state = boards.state_of(at, task);
+            let chips = ChipsPaint { painter: paint.painter, fonts: paint.fonts, geo: &row_geo, people, today, state };
             chips::paint(&chips, list, index, row);
         }
     }
@@ -259,7 +268,7 @@ fn paint_checkbox(paint: &CardPaint<'_>, geo: &Geo, task: &Task, row: &TaskRow) 
     paint.painter.add(shape.with_angle(geo.rotation));
 }
 
-fn paint_task_text(paint: &CardPaint<'_>, geo: &Geo, task: &Task, row: &TaskRow) {
+fn paint_task_text(paint: &CardPaint<'_>, geo: &Geo, task: &Task, row: &TaskRow, context: &RichContext) {
     if task.text.is_empty() {
         let at = vec2(row.text_x, row.top + LINE_HEIGHT * 0.5);
         let line = Line { text: EMPTY_TASK_HINT, font: paint.fonts.regular(TASK_FONT), color: theme::text_secondary() };
@@ -267,7 +276,8 @@ fn paint_task_text(paint: &CardPaint<'_>, geo: &Geo, task: &Task, row: &TaskRow)
         return;
     }
     let ctx = paint.painter.ctx();
-    let layout = measure::task_text(ctx, &task.text, row.text_width, geo.scale, task.is_done);
+    let text = measure::TaskText { width: row.text_width, scale: geo.scale, is_done: task.is_done, context };
+    let layout = measure::task_text(ctx, &task.text, text);
     let origin = geo.at(vec2(row.text_x, row.top));
     if geo.rotation != 0.0 {
         // ponytail: like rotated notes, a rotated list shows its glyphs without checklist boxes or highlights.
