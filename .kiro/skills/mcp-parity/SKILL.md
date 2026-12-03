@@ -230,7 +230,7 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Image stack: stack, unstack, reorder, take out | `image_stack_create`, `image_stack_split`, `image_stack_reorder`, `image_stack_pull` | [x] |
 | Image viewer zoom and pan | — | UI-only: viewing |
 | File card: import, fill, page, save a copy | `file_import`, `file_update`, `file_export` | [x] |
-| PDF viewer (double-click a PDF card): page, zoom, pan | - | UI-only: viewing. Its one action, "Show on card", is ile_update preview_page |
+| PDF viewer (double-click a PDF card): page, zoom, pan | - | UI-only: viewing. Its one action, "Show on card", is `file_update` `preview_page` |
 | Drop a Word or Markdown file (a page), document card menu "Import text as a page" / "Import as a page" / "Add pages as images", the toast's "Split into cards" (DR14.3.1–2) | `document_import` (`into`: `page`, `cards`, `images`) | [x] |
 | Video frame grab; speed | `video_frame_grab`; speed is UI-only (playback) | [x] |
 | YouTube / Vimeo card "Grab frame ›" (cover, near the start, middle, near the end; DR5.8.3) | `video_frame_grab` `still` | [x] |

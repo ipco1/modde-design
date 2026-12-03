@@ -8,19 +8,26 @@
 //! marking.
 //!
 //! The marks use the same folding as the search (case and accents ignored) and the same words as the results'
-//! snippets (`fc_core::search::query_terms`).
+//! snippets (`fc_core::search::query_terms`), leaving out one-letter words, which would mark most of a card. The
+//! ranges found in a card are kept between frames, keyed on the card, its text and the words, so a still frame folds
+//! no text.
 
 use crate::app::FrankApp;
 use crate::theme;
 use eframe::egui::{self, Galley, Painter, Pos2, Rect};
 use fc_core::Id;
 use fc_core::search::fold::{fold, original_range};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 /// Words marked in one card, at most, so a card full of the word costs the same as one with a few.
 const MAX_MARKS_PER_CARD: usize = 64;
+/// Shortest word that gets marked (characters).
+const MIN_MARKED_WORD_CHARS: usize = 2;
+/// Cards whose ranges are kept; the cache starts over when it is full. A range list is a few hundred bytes at most.
+const MAX_CACHED_CARDS: usize = 256;
 /// Opacity of the mark's colour over the card.
 // ponytail: the accent at 30 % behind the words; check it against the pen once search marks have a frame there.
 const MARK_OPACITY: f32 = 0.3;
@@ -28,8 +35,10 @@ const MARK_RADIUS: f32 = 2.0;
 
 /// What to mark this frame.
 pub struct FrameWords {
-    /// The query's words, folded.
+    /// The query's words, folded, one-letter ones left out.
     terms: Vec<String>,
+    /// A hash of `terms`, part of the range cache's key.
+    terms_key: u64,
     /// The items whose text gets marked.
     items: Arc<HashSet<Id>>,
     /// 1 while a find bar marks, fading with the ring of an opened result.
@@ -55,14 +64,27 @@ pub fn publish(app: &FrankApp, ctx: &egui::Context) {
 
 fn frame_words(app: &FrankApp, ctx: &egui::Context) -> Option<FrameWords> {
     if let Some(find) = &app.search_ui.find
-        && !find.terms().is_empty()
+        && let Some(words) = FrameWords::new(find.terms(), find.matched(), 1.0)
     {
-        return Some(FrameWords { terms: find.terms().to_vec(), items: find.matched(), opacity: 1.0 });
+        return Some(words);
     }
     let now = ctx.input(|input| input.time);
     let opacity = super::mark::opacity(app, now, theme::prefers_reduced_motion(ctx))?;
-    let mark = app.search_ui.mark.as_ref().filter(|mark| !mark.terms.is_empty())?;
-    Some(FrameWords { terms: mark.terms.clone(), items: Arc::new(HashSet::from([mark.item])), opacity })
+    let mark = app.search_ui.mark.as_ref()?;
+    FrameWords::new(&mark.terms, Arc::new(HashSet::from([mark.item])), opacity)
+}
+
+impl FrameWords {
+    /// The words to mark, or `None` when no word is long enough to mark.
+    fn new(terms: &[String], items: Arc<HashSet<Id>>, opacity: f32) -> Option<FrameWords> {
+        let terms: Vec<String> =
+            terms.iter().filter(|term| term.chars().count() >= MIN_MARKED_WORD_CHARS).cloned().collect();
+        if terms.is_empty() {
+            return None;
+        }
+        let terms_key = hash_of(&terms);
+        Some(FrameWords { terms, terms_key, items, opacity })
+    }
 }
 
 /// The words to mark in `item`'s text, if a search is marking it.
@@ -71,9 +93,17 @@ pub fn words_in(ctx: &egui::Context, item: Id) -> Option<Arc<FrameWords>> {
     words.items.contains(&item).then_some(words)
 }
 
-/// Paints the marks behind `galley`, whose top-left corner is at `origin`. Call before the text itself.
-pub fn paint_words(painter: &Painter, galley: &Galley, origin: Pos2, words: &FrameWords, card_opacity: f32) {
-    let ranges = match_ranges(galley.text(), &words.terms);
+/// Paints the marks behind `galley` (the text of card `item`), whose top-left corner is at `origin`. Call before the
+/// text itself.
+pub fn paint_words(
+    painter: &Painter,
+    item: Id,
+    galley: &Galley,
+    origin: Pos2,
+    words: &FrameWords,
+    card_opacity: f32,
+) {
+    let ranges = cached_ranges(painter.ctx(), item, galley.text(), words);
     if ranges.is_empty() {
         return;
     }
@@ -81,6 +111,54 @@ pub fn paint_words(painter: &Painter, galley: &Galley, origin: Pos2, words: &Fra
     for rect in range_rects(galley, &ranges) {
         painter.rect_filled(rect.translate(origin.to_vec2()), MARK_RADIUS, color);
     }
+}
+
+/// What a card's ranges were found for. The text is part of the key, so an edit finds its ranges again.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct RangesKey {
+    item: Id,
+    text: u64,
+    terms: u64,
+}
+
+/// The ranges found in the cards drawn lately, shared through egui's memory (the card painters have no app).
+#[derive(Default)]
+struct RangeCache {
+    ranges: HashMap<RangesKey, Arc<[Range<usize>]>>,
+}
+
+fn range_cache_id() -> egui::Id {
+    egui::Id::unique("fc-search-range-cache")
+}
+
+fn hash_of(value: &impl Hash) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    value.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// [`match_ranges`] for `text`, found once per (card, text, words) instead of every frame.
+fn cached_ranges(ctx: &egui::Context, item: Id, text: &str, words: &FrameWords) -> Arc<[Range<usize>]> {
+    let key = RangesKey { item, text: hash_of(&text), terms: words.terms_key };
+    let cache = ctx.data_mut(|data| {
+        let existing: Option<Arc<Mutex<RangeCache>>> = data.get_temp(range_cache_id());
+        existing.unwrap_or_else(|| {
+            let created = Arc::new(Mutex::new(RangeCache::default()));
+            data.insert_temp(range_cache_id(), created.clone());
+            created
+        })
+    });
+    // A poisoned lock only means a painter panicked; the cache holds nothing that a half-finished insert breaks.
+    let mut cache = cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(found) = cache.ranges.get(&key) {
+        return found.clone();
+    }
+    if cache.ranges.len() >= MAX_CACHED_CARDS {
+        cache.ranges.clear();
+    }
+    let found: Arc<[Range<usize>]> = match_ranges(text, &words.terms).into();
+    cache.ranges.insert(key, found.clone());
+    found
 }
 
 /// The character ranges of `text` where a term matches, sorted and merged. Case and accents don't matter.
@@ -174,6 +252,28 @@ mod tests {
     fn marks_count_characters_not_bytes() {
         let ranges = match_ranges("ñandú ñandú", &terms(&["nandu"]));
         assert_eq!(ranges, vec![0..5, 6..11]);
+    }
+
+    #[test]
+    fn one_letter_words_are_not_marked_and_a_query_of_only_those_marks_nothing() {
+        let items = Arc::new(HashSet::from([1]));
+        let words = FrameWords::new(&terms(&["a", "fog", "é"]), items.clone(), 1.0).expect("fog is long enough");
+        assert_eq!(words.terms, terms(&["fog"]));
+        assert!(FrameWords::new(&terms(&["a", "x"]), items, 1.0).is_none());
+    }
+
+    #[test]
+    fn a_card_keeps_its_ranges_between_frames_until_its_text_or_the_words_change() {
+        let ctx = egui::Context::default();
+        let words = FrameWords::new(&terms(&["fog"]), Arc::new(HashSet::from([7])), 1.0).unwrap();
+        let first = cached_ranges(&ctx, 7, "fog on the hill", &words);
+        let again = cached_ranges(&ctx, 7, "fog on the hill", &words);
+        assert!(Arc::ptr_eq(&first, &again), "the same card, text and words reuse the ranges");
+        let edited = cached_ranges(&ctx, 7, "more fog on the hill", &words);
+        assert_eq!(edited.to_vec(), vec![5..8]);
+        let other_words = FrameWords::new(&terms(&["hill"]), Arc::new(HashSet::from([7])), 1.0).unwrap();
+        let other = cached_ranges(&ctx, 7, "fog on the hill", &other_words);
+        assert_eq!(other.to_vec(), vec![11..15]);
     }
 
     #[test]

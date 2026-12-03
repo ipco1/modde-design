@@ -462,6 +462,8 @@ impl FrankApp {
         // write the undone text back.
         canvas::stop_editing(self);
         self.history_epoch = self.history_epoch.wrapping_add(1);
+        // These paths write boards back without a new `changed` stamp, so the board cards' thumbnails can't tell.
+        self.media.board_thumbnails.mark_all_stale();
         self.dirty_since_save = true;
         result
     }

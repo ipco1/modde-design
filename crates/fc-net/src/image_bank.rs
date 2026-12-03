@@ -80,6 +80,7 @@ impl BankImage {
             Orientation::Square => (width as f32 / height as f32 - 1.0).abs() <= SQUARE_TOLERANCE,
         }
     }
+
     /// The credit the image's card keeps: author, "<source> via Openverse", licence, and the picture's page.
     pub fn origin(&self) -> Origin {
         let page_url = if self.page_url.is_empty() { self.url.clone() } else { self.page_url.clone() };
@@ -132,10 +133,16 @@ pub struct BankFilters {
 }
 
 impl BankFilters {
+    /// Whether any filter is on.
+    pub fn is_active(&self) -> bool {
+        self.commercial_use || self.orientation.is_some()
+    }
+
     /// Whether `image` passes. A picture whose size isn't known passes the orientation filter: the service has
     /// already applied it, and a missing size says nothing against it.
     pub fn allows(&self, image: &BankImage) -> bool {
-        (!self.commercial_use || image.allows_commercial_use()) && self.orientation.is_none_or(|wanted| image.is_shaped(wanted))
+        let is_commercial_ok = !self.commercial_use || image.allows_commercial_use();
+        is_commercial_ok && self.orientation.is_none_or(|wanted| image.is_shaped(wanted))
     }
 
     /// The query parameters Openverse reads these filters from, each starting with `&`.
@@ -299,7 +306,8 @@ impl RawImage {
 
 fn parse_page(body: &[u8], query: &str, filters: &BankFilters, page: u32) -> Result<BankPage, BankError> {
     let raw: RawPage = serde_json::from_slice(body).map_err(|error| BankError::BadAnswer(error.to_string()))?;
-    let images = raw.results.into_iter().filter_map(RawImage::into_image).filter(|image| filters.allows(image)).collect();
+    let results = raw.results.into_iter().filter_map(RawImage::into_image);
+    let images = results.filter(|image| filters.allows(image)).collect();
     let page_count = raw.page_count.min(MAX_PAGE);
     Ok(BankPage { query: query.to_owned(), page, page_count, result_count: raw.result_count, images })
 }
@@ -406,7 +414,8 @@ mod tests {
     #[test]
     fn an_answer_that_isnt_openverse_json_is_an_error_not_a_panic() {
         for body in ["", "<html>", "{\"results\": 3}", "\u{0}\u{1}"] {
-            assert!(matches!(parse_page(body.as_bytes(), "x", &NO_FILTERS, 1), Err(BankError::BadAnswer(_))), "{body:?}");
+            let parsed = parse_page(body.as_bytes(), "x", &NO_FILTERS, 1);
+            assert!(matches!(parsed, Err(BankError::BadAnswer(_))), "{body:?}");
         }
         assert!(parse_page(b"{}", "x", &NO_FILTERS, 1).unwrap().images.is_empty(), "no results is an empty page");
     }
@@ -477,6 +486,7 @@ mod tests {
         let ids: Vec<&str> = page.images.iter().map(|image| image.id.as_str()).collect();
         assert_eq!(ids, vec!["bb"]);
     }
+
     #[test]
     fn licence_and_source_names_read_as_people_write_them() {
         assert_eq!(license_name("by", Some("4.0")), "CC BY 4.0");

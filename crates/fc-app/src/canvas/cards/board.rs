@@ -319,6 +319,7 @@ impl BlockBatch {
         }
     }
 }
+
 /// The hairline around a tile, so a white tile reads on a white board.
 fn hairline(geo: &Geo) -> Stroke {
     Stroke::new(1.0, theme::border_subtle().gamma_multiply(geo.opacity))

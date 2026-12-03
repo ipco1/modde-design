@@ -35,6 +35,9 @@ const SECTION_GAP: f32 = 12.0;
 const PLACE_STEP: f32 = 24.0;
 /// The search field's width; the Search button sits right of it.
 const SEARCH_FIELD_WIDTH: f32 = WINDOW_WIDTH - 88.0;
+/// What the "Commercial use" filter does and doesn't promise.
+const COMMERCIAL_USE_HINT: &str = "Hides licences marked non-commercial. The licence is what the source says; check \
+                                   it on the picture's page. No-derivatives (ND) licences don't allow changes.";
 
 /// The image bank's UI state, kept in `WebState`.
 #[derive(Default)]
@@ -207,6 +210,7 @@ fn filter_row(ui: &mut egui::Ui, window: &mut BankWindow) -> bool {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = SECTION_GAP;
         let commercial = widgets::checkbox(ui, &mut window.filters.commercial_use, "Commercial use");
+        let commercial = commercial.tooltip(COMMERCIAL_USE_HINT);
         let any_shape = Segment::new(None, SegmentContent::Text("Any shape"));
         let landscape = Segment::new(Some(Orientation::Landscape), SegmentContent::Text("Landscape"));
         let portrait = Segment::new(Some(Orientation::Portrait), SegmentContent::Text("Portrait"));
@@ -231,7 +235,7 @@ fn results(ui: &mut egui::Ui, window: &BankWindow) -> Option<BankImage> {
         return None;
     };
     if page.images.is_empty() {
-        let text = format!("Nothing found for “{}”. Try other words.", page.query);
+        let text = empty_page_message(page, window.asked.as_ref().map(|search| &search.filters));
         ui.label(RichText::new(text).font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
         return None;
     }
@@ -253,6 +257,16 @@ fn results(ui: &mut egui::Ui, window: &BankWindow) -> Option<BankImage> {
         }
     });
     picked
+}
+
+/// What an empty page says. Openverse's counts are for the whole search, so with a local filter on (licence, shape)
+/// a page can come back empty while later pages still have results: then it isn't "nothing found".
+fn empty_page_message(page: &BankPage, filters: Option<&BankFilters>) -> String {
+    let has_filters = filters.is_some_and(BankFilters::is_active);
+    if has_filters && page.result_count > 0 {
+        return "Nothing on this page with these filters. Try the next page or loosen them.".to_owned();
+    }
+    format!("Nothing found for “{}”. Try other words.", page.query)
 }
 
 fn skeleton_grid(ui: &mut egui::Ui) {
@@ -475,6 +489,24 @@ mod tests {
         assert_eq!(*first_board, board);
         assert_eq!(*first, v2(100.0, 100.0));
         assert_eq!(*second, v2(100.0 + PLACE_STEP, 100.0 + PLACE_STEP));
+    }
+
+    #[test]
+    fn an_empty_page_with_filters_on_says_so_and_without_them_says_nothing_was_found() {
+        let page = |result_count| BankPage {
+            query: "fog".into(),
+            page: 2,
+            page_count: 5,
+            result_count,
+            images: Vec::new(),
+        };
+        let commercial = BankFilters { commercial_use: true, orientation: None };
+        let filtered = empty_page_message(&page(100), Some(&commercial));
+        assert!(filtered.starts_with("Nothing on this page with these filters"), "{filtered}");
+        let unfiltered = empty_page_message(&page(100), Some(&BankFilters::default()));
+        assert!(unfiltered.starts_with("Nothing found for"), "{unfiltered}");
+        let nothing_at_all = empty_page_message(&page(0), Some(&commercial));
+        assert!(nothing_at_all.starts_with("Nothing found for"), "no results anywhere: {nothing_at_all}");
     }
 
     #[test]

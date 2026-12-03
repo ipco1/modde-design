@@ -5,7 +5,7 @@
 //! Save. A pill at the top says how to leave. Shift while drawing makes a straight line.
 //!
 //! **Pen pressure.** A pen that reports pressure sets the width of each point (DR5.17.2). egui has no pressure on its
-//! pointer events; it comes as the orce of touch events, which winit fills from Windows Ink (WM_POINTER, pen and
+//! pointer events; it comes as the `force` of touch events, which winit fills from Windows Ink (WM_POINTER, pen and
 //! touch). On Linux (X11, Wayland) and macOS winit reports no force for a pen, so there the ink effect is the only
 //! thinning. A point's pressure is the pen's when the frame has one, else the ink effect's.
 //!
@@ -172,6 +172,8 @@ pub struct DrawState {
     stroke: Option<StrokeInProgress>,
     /// Where the eraser was last frame (world units), while it is pressed.
     eraser_last: Option<V2>,
+    /// The finger or pen whose force sets the width while a stroke is drawn; the other touches are ignored.
+    pen_touch: Option<egui::TouchId>,
 }
 
 impl Default for DrawState {
@@ -185,6 +187,7 @@ impl Default for DrawState {
             session: None,
             stroke: None,
             eraser_last: None,
+            pen_touch: None,
         }
     }
 }
@@ -261,7 +264,9 @@ pub fn handle(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect
     let pointer = response.interact_pointer_pos();
     match (is_down, pointer) {
         (true, Some(screen)) if app.canvas.draw.pen().is_some() => {
-            let (time_secs, device_pressure) = ui.input(|i| (i.time, pen_pressure(&i.events)));
+            let mut pen_touch = app.canvas.draw.pen_touch;
+            let (time_secs, device_pressure) = ui.input(|i| (i.time, pen_pressure(&i.events, &mut pen_touch)));
+            app.canvas.draw.pen_touch = pen_touch;
             add_point(app, screen, rect, time_secs, device_pressure);
         }
         (true, Some(screen)) => erase_at(app, screen, rect),
@@ -269,6 +274,7 @@ pub fn handle(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect
             let is_straight = ui.input(|i| i.modifiers.shift);
             finish_stroke(app, is_straight);
             app.canvas.draw.eraser_last = None;
+            app.canvas.draw.pen_touch = None;
         }
     }
     true
@@ -347,13 +353,25 @@ fn open_on_double_click(app: &mut FrankApp, response: &egui::Response, rect: Rec
     true
 }
 
-/// The pressure a pen reports this frame (0..1), from the last touch event that has one. None for a mouse, a
-/// trackpad and any platform whose pen gives no force.
-fn pen_pressure(events: &[egui::Event]) -> Option<f32> {
-    events.iter().rev().find_map(|event| match event {
-        egui::Event::Touch { force: Some(force), .. } if force.is_finite() => Some(force.clamp(0.0, 1.0)),
-        _ => None,
-    })
+/// The pressure a pen reports this frame (`MIN_INK_PRESSURE`..1), from the last event that has force of the active
+/// touch: the first one seen, until it ends (`active` keeps it between frames). A second finger on the screen
+/// doesn't change the width. `None` for a mouse, a trackpad and any platform whose pen gives no force. A pen that
+/// reports 0 at the first touch still draws a thin line instead of an invisible one.
+fn pen_pressure(events: &[egui::Event], active: &mut Option<egui::TouchId>) -> Option<f32> {
+    let mut pressure = None;
+    for event in events {
+        let egui::Event::Touch { id, phase, force, .. } = event else { continue };
+        if *active.get_or_insert(*id) != *id {
+            continue;
+        }
+        if let Some(force) = force.filter(|force| force.is_finite()) {
+            pressure = Some(force.clamp(0.0, 1.0).max(MIN_INK_PRESSURE));
+        }
+        if matches!(phase, egui::TouchPhase::End | egui::TouchPhase::Cancel) {
+            *active = None;
+        }
+    }
+    pressure
 }
 
 fn add_point(app: &mut FrankApp, screen: Pos2, rect: Rect, time_secs: f64, device_pressure: Option<f32>) {
@@ -826,9 +844,13 @@ mod tests {
     }
 
     fn touch(force: Option<f32>) -> egui::Event {
+        touch_of(1, force)
+    }
+
+    fn touch_of(id: u64, force: Option<f32>) -> egui::Event {
         egui::Event::Touch {
             device_id: egui::TouchDeviceId(0),
-            id: egui::TouchId(1),
+            id: egui::TouchId(id),
             phase: egui::TouchPhase::Move,
             pos: Pos2::ZERO,
             force,
@@ -837,12 +859,36 @@ mod tests {
 
     #[test]
     fn a_pen_reports_the_pressure_of_the_last_touch_that_has_one() {
-        assert_eq!(pen_pressure(&[]), None, "a mouse has none");
-        assert_eq!(pen_pressure(&[touch(None)]), None, "a touch screen without force has none");
-        assert_eq!(pen_pressure(&[touch(Some(0.2)), touch(Some(0.6)), touch(None)]), Some(0.6));
-        assert_eq!(pen_pressure(&[touch(Some(3.0))]), Some(1.0), "clamped to 1");
-        assert_eq!(pen_pressure(&[touch(Some(-1.0))]), Some(0.0), "clamped to 0");
-        assert_eq!(pen_pressure(&[touch(Some(f32::NAN))]), None, "a bad reading is no reading");
+        let mut active = None;
+        assert_eq!(pen_pressure(&[], &mut active), None, "a mouse has none");
+        assert_eq!(pen_pressure(&[touch(None)], &mut None), None, "a touch screen without force has none");
+        assert_eq!(pen_pressure(&[touch(Some(0.4)), touch(Some(0.6)), touch(None)], &mut None), Some(0.6));
+        assert_eq!(pen_pressure(&[touch(Some(3.0))], &mut None), Some(1.0), "clamped to 1");
+        assert_eq!(pen_pressure(&[touch(Some(f32::NAN))], &mut None), None, "a bad reading is no reading");
+    }
+
+    #[test]
+    fn a_pressure_of_zero_still_leaves_a_visible_line() {
+        assert_eq!(pen_pressure(&[touch(Some(0.0))], &mut None), Some(MIN_INK_PRESSURE));
+        assert_eq!(pen_pressure(&[touch(Some(-1.0))], &mut None), Some(MIN_INK_PRESSURE));
+    }
+
+    #[test]
+    fn only_the_first_touch_sets_the_pressure_until_it_ends() {
+        let mut active = None;
+        let events = [touch_of(7, Some(0.5)), touch_of(9, Some(1.0))];
+        assert_eq!(pen_pressure(&events, &mut active), Some(0.5), "the second finger is ignored");
+        assert_eq!(active, Some(egui::TouchId(7)));
+        assert_eq!(pen_pressure(&[touch_of(9, Some(0.9))], &mut active), None, "so it is next frame");
+        let end = egui::Event::Touch {
+            device_id: egui::TouchDeviceId(0),
+            id: egui::TouchId(7),
+            phase: egui::TouchPhase::End,
+            pos: Pos2::ZERO,
+            force: None,
+        };
+        assert_eq!(pen_pressure(&[end], &mut active), None);
+        assert_eq!(active, None, "the touch ended");
     }
 
     /// A draw session on a throwaway project, with a stroke moved over two points 20 screen points apart.

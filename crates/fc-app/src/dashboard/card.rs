@@ -3,8 +3,9 @@
 //! D-01). Used by the grid, the kanban, the empty states and the new project modal.
 //!
 //! A thumbnail is the board's cached layout (`media/board_thumbnail.rs`: at most 200 cards, rebuilt when the board
-//! changes) and draws at most [`THUMB_MAX_IMAGES`] images per project, the largest ones, decoded near the size they cover (the media cache's own budgets and eviction apply), and all the
-//! thumbnails of one frame share [`HOME_MAX_IMAGES`]. Covers are stills (a GIF shows its first frame); GIFs and
+//! changes) and draws at most [`THUMB_MAX_IMAGES`] images per project, the largest ones, decoded near the size they
+//! cover (the media cache's own budgets and eviction apply), and all the thumbnails of one frame share
+//! [`HOME_MAX_IMAGES`]. Covers are stills (a GIF shows its first frame); GIFs and
 //! videos on the board show as blocks, so an open Home doesn't animate or repaint.
 
 use super::menu::{self, MenuTarget};
@@ -102,7 +103,8 @@ fn dots_button(ui: &mut Ui, thumb: Rect, is_hovered: bool, target: &MenuTarget, 
         return;
     }
     let side = theme::ICON_BUTTON_SIZE;
-    let button_rect = Rect::from_min_size(pos2(thumb.right() - DOTS_INSET - side, thumb.top() + DOTS_INSET), Vec2::splat(side));
+    let dots_min = pos2(thumb.right() - DOTS_INSET - side, thumb.top() + DOTS_INSET);
+    let button_rect = Rect::from_min_size(dots_min, Vec2::splat(side));
     let painter = ui.painter();
     painter.rect_filled(button_rect, theme::RADIUS_SM, theme::bg_elevated());
     painter.rect_stroke(button_rect, theme::RADIUS_SM, Stroke::new(1.0, theme::border()), StrokeKind::Inside);
@@ -159,8 +161,8 @@ pub(super) fn new_project_tile(ui: &mut Ui, width: f32) -> Response {
     let font = theme::medium(theme::UI_MD);
     let galley = ui.painter().layout_no_wrap(label.to_owned(), font, theme::text_primary());
     let block_height = TILE_ICON_SIZE + 8.0 + galley.size().y;
-    let icon_rect =
-        Rect::from_center_size(pos2(thumb.center().x, thumb.center().y - block_height / 2.0 + TILE_ICON_SIZE / 2.0), Vec2::splat(TILE_ICON_SIZE));
+    let icon_top = thumb.center().y - block_height / 2.0 + TILE_ICON_SIZE / 2.0;
+    let icon_rect = Rect::from_center_size(pos2(thumb.center().x, icon_top), Vec2::splat(TILE_ICON_SIZE));
     icons::paint(ui.painter(), icon_rect, Icon::FilePlus, theme::icon_default());
     let text_pos = pos2(thumb.center().x - galley.size().x / 2.0, icon_rect.bottom() + 8.0);
     ui.painter().galley(text_pos, galley, theme::text_primary());
@@ -214,7 +216,8 @@ pub(super) fn template_tile(
         TileLook::Card => TILE_FOOTER_HEIGHT,
         TileLook::Choice { .. } => CHOICE_FOOTER_HEIGHT,
     };
-    let picture = Rect::from_min_max(rect.min + Vec2::splat(TILE_INSET), pos2(rect.right() - TILE_INSET, rect.bottom() - footer_height));
+    let picture_min = rect.min + Vec2::splat(TILE_INSET);
+    let picture = Rect::from_min_max(picture_min, pos2(rect.right() - TILE_INSET, rect.bottom() - footer_height));
     let preview = entry.and_then(|entry| entry.preview.as_ref());
     match (entry, preview) {
         (None, _) => {
@@ -236,7 +239,8 @@ pub(super) fn template_tile(
         }
     }
     let name = entry.map_or("Empty", |entry| entry.summary.name.as_str());
-    let footer = Rect::from_min_max(pos2(rect.left() + TILE_INSET + 4.0, picture.bottom()), rect.max - vec2(TILE_INSET, 0.0));
+    let footer_min = pos2(rect.left() + TILE_INSET + 4.0, picture.bottom());
+    let footer = Rect::from_min_max(footer_min, rect.max - vec2(TILE_INSET, 0.0));
     match look {
         TileLook::Card => {
             let description = entry.map_or("", |entry| entry.summary.description.as_str());
@@ -309,6 +313,7 @@ pub(super) fn paint_thumbnail(
         }
     }
 }
+
 /// Takes up to `wanted` images from this frame's [`HOME_MAX_IMAGES`]; returns how many were granted. Counted per
 /// pass, so a second layout pass in the same frame gets the whole budget again.
 fn take_image_budget(ctx: &egui::Context, wanted: usize) -> usize {
@@ -337,7 +342,10 @@ fn paint_board_cards(ui: &Ui, media: &mut MediaCache, area: Rect, thumbnail: &Bo
     let span = thumbnail.span;
     let scale = (area.width() / span.x).min(area.height() / span.y);
     let offset = area.min.to_vec2() + (area.size() - span * scale) * 0.5;
-    let to_screen = |card: &ThumbCard| Rect::from_min_size((card.min * scale + offset).to_pos2(), (card.size * scale).max(Vec2::splat(1.0)));
+    let to_screen = |card: &ThumbCard| {
+        let size = (card.size * scale).max(Vec2::splat(1.0));
+        Rect::from_min_size((card.min * scale + offset).to_pos2(), size)
+    };
     // Only still images come out as pictures: GIFs and videos stay blocks, so an open Home doesn't animate.
     let mut pictured: Vec<usize> = thumbnail
         .pictures_by_area
@@ -372,6 +380,7 @@ fn paint_board_cards(ui: &Ui, media: &mut MediaCache, area: Rect, thumbnail: &Bo
 fn is_still_image(card: &ThumbCard) -> bool {
     matches!(&card.look, ThumbLook::Media { picture: Some(picture) } if picture.kind == MediaKind::Image)
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;

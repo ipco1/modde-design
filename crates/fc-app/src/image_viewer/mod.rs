@@ -65,7 +65,7 @@ pub struct ImageViewerState {
     viewer: Option<Viewer>,
     gallery: Option<gallery::GalleryPanel>,
     jobs: Vec<files::FileJob>,
-    /// The PDF viewer, when it is open (DR5.7.1). Never open together with iewer.
+    /// The PDF viewer, when it is open (DR5.7.1). Never open together with `viewer`.
     pdf: Option<pdf::PdfViewer>,
     /// Keys pressed this frame while the viewer was open, taken from the input before the shortcuts saw them.
     keys: Vec<Key>,
@@ -467,6 +467,7 @@ fn zoom_and_pan_view(
     let limit = fitted * *zoom * 0.5;
     *pan = vec2(pan.x.clamp(-limit.x, limit.x), pan.y.clamp(-limit.y, limit.y));
 }
+
 /// Previous and next buttons at the stage's sides, for a stack.
 fn stack_arrows(ui: &mut egui::Ui, stage: Rect, viewer: &mut Viewer, shown: &Shown) {
     let count = shown.count;
@@ -491,6 +492,7 @@ fn arrow_button(ui: &mut egui::Ui, center: Pos2, icon: Icon, tooltip: &str) -> b
     });
     response.clicked()
 }
+
 /// A stack's images as a grid of thumbnails. A click shows one.
 fn grid(app: &mut FrankApp, ui: &mut egui::Ui, stage: Rect, viewer: &mut Viewer) {
     let Some(ItemKind::ImageStack(stack)) = app.doc.item(viewer.target.item).map(|item| item.kind.clone()) else {

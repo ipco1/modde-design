@@ -164,7 +164,7 @@ pub fn paint(paint: &CardPaint<'_>, view: &CardView<'_>, text: &CardText<'_>, me
         return;
     }
     if let Some(words) = crate::search::words_in(ctx, view.item.id) {
-        crate::search::paint_words(paint.painter, &layout.galley, origin, &words, geo.opacity);
+        crate::search::paint_words(paint.painter, view.item.id, &layout.galley, origin, &words, geo.opacity);
     }
     layout.paint(paint.painter, origin, geo.opacity);
     let exists = |link: &LinkTarget| link_exists(paint.ws, paint.board, paint.doc, link);

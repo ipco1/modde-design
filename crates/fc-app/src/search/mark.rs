@@ -103,6 +103,7 @@ pub(super) fn opacity(app: &FrankApp, now: f64, prefers_reduced_motion: bool) ->
     // Fading explains that the mark is temporary.
     Some(if prefers_reduced_motion { 1.0 } else { (1.0 - age / MARK_SECS) as f32 })
 }
+
 /// Starts the fade clock of a new mark on the frame it is first painted, and drops a mark that is over. Called
 /// once per frame from the search UI.
 pub(super) fn tick(app: &mut FrankApp, now: f64) {

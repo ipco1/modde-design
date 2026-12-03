@@ -2,9 +2,10 @@
 //! double-clicking a PDF card (or the card bar's "Open viewer").
 //!
 //! Pages render off the UI thread: `media::pdf::page_png` (poppler's `pdftoppm`) on a short-lived thread per page,
-//! at most [`MAX_IN_FLIGHT`] at once, and the finished picture is uploaded when the frame loop picks it up. The page
-//! on show renders at the size it covers (a bucket of [`SIDE_STEP`] px, up to [`MAX_SIDE`]) and again sharper when
-//! the zoom asks for more; its two neighbours render at [`PREFETCH_SIDE`] so a page turn is instant.
+//! at most [`MAX_IN_FLIGHT`] at once across every viewer (a render outlives the viewer that asked for it), and the
+//! finished picture is uploaded when the frame loop picks it up. The page on show renders at the size it covers
+//! (a bucket of [`SIDE_STEP`] px, up to [`MAX_SIDE`]) and again sharper when the zoom asks for more; its two
+//! neighbours render at [`PREFETCH_SIDE`] so a page turn is instant.
 //!
 //! **Budget.** At most [`MAX_CACHED_PAGES`] pages stay as textures, the least recently shown going first and the
 //! page on show and its neighbours never. A page at 2048 px is about 12 MB, so the worst case (eight pages all
@@ -26,9 +27,14 @@ use fc_core::kinds::FileCommand;
 use fc_core::{AssetId, BoardId, Command, Id, ItemKind};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::time::{Duration, Instant};
 
-/// Most zoom a page takes, from the fitted size. Past it the 2048 px render would blur.
+/// Most zoom a page takes, from the fitted size.
+// ponytail: the whole page renders at up to `MAX_SIDE` px, so a page fitted to a tall stage (about 1300 px on a 1440p
+// screen) stays sharp up to ~1.5x and is upscaled, a little soft, beyond it. Rendering only the visible region
+// (`pdftoppm -x -y -W -H`) would keep it sharp up to this limit; do it if people read small print in the viewer.
 const MAX_PDF_ZOOM: f32 = 4.0;
 /// Rendered sides are multiples of this (px), so a small zoom change doesn't render again.
 const SIDE_STEP: u32 = 512;
@@ -37,10 +43,50 @@ const MIN_SIDE: u32 = 1024;
 const MAX_SIDE: u32 = 2048;
 /// Longest side of the pages next to the one on show (px): 3 MB each for A4.
 const PREFETCH_SIDE: u32 = 1024;
-/// `pdftoppm` renders running at once.
+/// `pdftoppm` renders running at once, for all viewers together.
 const MAX_IN_FLIGHT: usize = 2;
 /// Pages kept as textures.
 const MAX_CACHED_PAGES: usize = 8;
+/// A page still rendering after this long says so, instead of staying a blank sheet.
+const SLOW_RENDER_AFTER: Duration = Duration::from_secs(3);
+/// How soon a viewer asks again for a render slot when all of them were taken.
+const SLOT_RETRY_AFTER: Duration = Duration::from_millis(100);
+
+/// Shown on the grey sheet of a page that is taking long.
+const SLOW_RENDER_LABEL: &str = "Still rendering\u{2026}";
+
+/// Renders running now, from every viewer. A thread holds a [`RenderSlot`] until its render ends, even when the
+/// viewer that asked for it has closed, so closing and reopening the viewer can't pile up `pdftoppm` processes.
+static RENDERS_RUNNING: AtomicUsize = AtomicUsize::new(0);
+
+/// One of the [`MAX_IN_FLIGHT`] places to render in. Given back when dropped, also if the thread panics.
+struct RenderSlot(&'static AtomicUsize);
+
+impl RenderSlot {
+    /// A free slot, or `None` when [`MAX_IN_FLIGHT`] renders are running.
+    fn take() -> Option<RenderSlot> {
+        RenderSlot::take_from(&RENDERS_RUNNING)
+    }
+
+    fn take_from(running: &'static AtomicUsize) -> Option<RenderSlot> {
+        let mut count = running.load(Ordering::Acquire);
+        loop {
+            if count >= MAX_IN_FLIGHT {
+                return None;
+            }
+            match running.compare_exchange_weak(count, count + 1, Ordering::AcqRel, Ordering::Acquire) {
+                Ok(_) => return Some(RenderSlot(running)),
+                Err(actual) => count = actual,
+            }
+        }
+    }
+}
+
+impl Drop for RenderSlot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
 
 /// What the page-turn buttons and the page badge say while the page count is still being read.
 const COUNTING_LABEL: &str = "Page";
@@ -137,8 +183,10 @@ struct CachedPage {
 /// The rendered pages and the renders on their way.
 struct PageCache {
     pages: HashMap<u32, CachedPage>,
-    /// Page and the side it is rendering at.
+    /// Page and the side it is rendering at, for the renders this viewer started.
     in_flight: HashMap<u32, u32>,
+    /// When each page without a picture was first asked for, to say so when it takes long.
+    asked_at: HashMap<u32, Instant>,
     /// Pages that couldn't be drawn, with why (no poppler, a damaged file).
     failed: HashMap<u32, String>,
     arrivals: Receiver<Arrival>,
@@ -152,6 +200,7 @@ impl PageCache {
         PageCache {
             pages: HashMap::new(),
             in_flight: HashMap::new(),
+            asked_at: HashMap::new(),
             failed: HashMap::new(),
             arrivals,
             sender,
@@ -159,19 +208,26 @@ impl PageCache {
         }
     }
 
-    /// Starts rendering `page` at `side` px unless a picture that sharp is cached or on its way, or both render
-    /// slots are busy (the call is made again next frame).
+    /// Starts rendering `page` at `side` px unless a picture that sharp is cached or on its way, or every render
+    /// slot is busy (the call is made again soon).
     fn want(&mut self, ctx: &egui::Context, path: &Path, page: u32, side: u32) {
         let is_sharp_enough = self.pages.get(&page).is_some_and(|cached| cached.side >= side);
         let is_coming = self.in_flight.get(&page).is_some_and(|rendering| *rendering >= side);
-        if is_sharp_enough || is_coming || self.failed.contains_key(&page) || self.in_flight.len() >= MAX_IN_FLIGHT {
+        if is_sharp_enough || is_coming || self.failed.contains_key(&page) {
             return;
         }
+        self.asked_at.entry(page).or_insert_with(Instant::now);
+        let Some(slot) = RenderSlot::take() else {
+            // The slots may be held by renders of a viewer that closed, which wake nobody.
+            ctx.request_repaint_after(SLOT_RETRY_AFTER);
+            return;
+        };
         self.in_flight.insert(page, side);
         let sender = self.sender.clone();
         let ctx = ctx.clone();
         let path = path.to_owned();
         let spawned = std::thread::Builder::new().name("fc-pdf-viewer".to_owned()).spawn(move || {
+            let _slot = slot;
             let image = render(&path, page, side);
             // The viewer may have closed meanwhile; then nobody is listening and there is nothing to wake.
             if sender.send(Arrival::Page { page, side, image }).is_ok() {
@@ -211,9 +267,10 @@ impl PageCache {
     }
 
     fn store(&mut self, ctx: &egui::Context, page: u32, side: u32, image: Result<egui::ColorImage, String>) {
-        if self.in_flight.get(&page) == Some(&side) {
+        if self.in_flight.get(&page).is_some_and(|rendering| *rendering == side) {
             self.in_flight.remove(&page);
         }
+        self.asked_at.remove(&page);
         match image {
             Ok(image) => {
                 let is_sharper = self.pages.get(&page).is_none_or(|cached| side >= cached.side);
@@ -227,6 +284,11 @@ impl PageCache {
                 self.failed.insert(page, message);
             }
         }
+    }
+
+    /// How long `page` has been asked for without a picture, when it has.
+    fn waiting_for(&self, page: u32) -> Option<Duration> {
+        self.asked_at.get(&page).map(Instant::elapsed)
     }
 
     /// The page, marked as shown just now.
@@ -385,8 +447,12 @@ fn request_pages(ctx: &egui::Context, viewer: &mut PdfViewer, stage: Rect) {
 fn page_stage(ui: &mut egui::Ui, stage: Rect, backdrop: &egui::Response, viewer: &mut PdfViewer) -> Option<Rect> {
     let page = viewer.nav.page;
     let Some(cached) = viewer.pages.show(page) else {
-        let message = viewer.pages.failed.get(&page);
-        paint_missing_page(ui, stage, message.map(String::as_str));
+        let message = viewer.pages.failed.get(&page).map(String::as_str);
+        let waited = viewer.pages.waiting_for(page);
+        if waited.is_some_and(|waited| waited < SLOW_RENDER_AFTER) {
+            ui.ctx().request_repaint_after(SLOW_RENDER_AFTER);
+        }
+        paint_missing_page(ui, stage, message, waited.is_some_and(|waited| waited >= SLOW_RENDER_AFTER));
         return None;
     };
     let natural = cached.texture.size_vec2();
@@ -403,10 +469,16 @@ fn page_stage(ui: &mut egui::Ui, stage: Rect, backdrop: &egui::Response, viewer:
 
 /// A page that isn't there yet: a grey sheet while it renders (the dark theme's skeleton, like the image viewer's
 /// E-02), or the reason it can't be drawn.
-fn paint_missing_page(ui: &egui::Ui, stage: Rect, failure: Option<&str>) {
+fn paint_missing_page(ui: &egui::Ui, stage: Rect, failure: Option<&str>, is_slow: bool) {
     let Some(message) = failure else {
         let sheet = fit(stage, vec2(1.0, PDF_PAGE_RATIO));
         ui.painter().rect_filled(sheet, theme::RADIUS_LG, theme::DARK.bg_pressed);
+        if is_slow {
+            let center = sheet.center();
+            let font = theme::regular(theme::UI_MD);
+            let color = theme::DARK.text_secondary;
+            ui.painter().text(center, egui::Align2::CENTER_CENTER, SLOW_RENDER_LABEL, font, color);
+        }
         return;
     };
     let font = theme::regular(theme::UI_LG);
@@ -548,7 +620,8 @@ fn bottom_bar(ui: &mut egui::Ui, screen: Rect, nav: &mut Nav) -> Option<Rect> {
                 });
                 if next.inner.clicked() {
                     nav.step(1);
-                }            });
+                }
+            });
         });
     });
     Some(placed.response.rect)
@@ -772,6 +845,18 @@ trailer<</Root 1 0 R/Size 5>>\n%%EOF\n";
         let size = second.texture.size_vec2();
         assert!(size.x > size.y, "the second page is landscape: {size:?}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn renders_are_capped_across_viewers_and_a_finished_render_frees_its_slot() {
+        static RUNNING: AtomicUsize = AtomicUsize::new(0);
+        let first = RenderSlot::take_from(&RUNNING).expect("the first slot is free");
+        let second = RenderSlot::take_from(&RUNNING).expect("the second slot is free");
+        assert!(RenderSlot::take_from(&RUNNING).is_none(), "a third render waits, whichever viewer asks");
+        drop(first);
+        let third = RenderSlot::take_from(&RUNNING).expect("a finished render gives its slot back");
+        drop((second, third));
+        assert_eq!(RUNNING.load(Ordering::Acquire), 0);
     }
 
     #[test]

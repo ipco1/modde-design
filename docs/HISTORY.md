@@ -84,6 +84,43 @@ the two implementations still have to be reconciled by the lead.
   nothing was created in the extra folder or the working directory. `reg query` on a throwaway key gave the exact
   `(Default)    REG_SZ    <data>` line the parser reads. Not run: the registry register/remove calls and the lock
   tests as test binaries on Windows (the remote builder downloads only the app and fc-mcp), the Linux desktop entry.
+## 2026-12-02 · Review fixes, Draft track J
+Fixes for the read-only review of track J (board thumbnails, PDF viewer, search highlight, image bank, pen pressure).
+Merged `draft/partials` first (conflicts in `design/mod.rs`, `search/find.rs`, `kinds/frame.rs`, `kinds/mod.rs`,
+the mcp-parity skill: both sides kept; a new frame still starts without the cover mark and only artboards take
+`frame_update`). No change to fc-core.
+- **Thumbnails after undo, redo, restore.** Those paths write boards back without a new `changed` stamp, so the cache
+  key couldn't see them. `FrankApp::with_history` (the one place undo, redo, an agent's undo, a version restore and
+  the live socket's undo go through) calls `BoardThumbnails::mark_all_stale`, a generation counter in the key. Old
+  layouts keep drawing until rebuilt (4 per frame), so nothing flashes. Test: a moved note, undo, the layout rebuilds.
+- **Icon flash.** The 30 s time eviction is gone; the 256-layout cap (~2 MB, least recently drawn first) stays. A
+  board's icon now shows only for the very first build of its layout.
+- **PDF without poppler.** Double-clicking a PDF card opens the system's app when `pdftoppm` isn't found
+  (`media.tools`, looked up on a worker while a PDF card is on screen); while the first look is running it opens the
+  viewer, which says what is missing.
+- **Viewer renders.** One global counter (`RenderSlot`, 2 at once) covers every viewer and every request, also the
+  renders of a viewer that closed; a refused viewer asks again every 100 ms. A page still waiting after 3 s says
+  "Still rendering…". `// ponytail:` `media::pdf::page_png` still has no timeout; track H's shared poppler module
+  should add it.
+- **Pen.** Pressure is clamped to at least `MIN_INK_PRESSURE` (a 0 reading drew an invisible start) and only the
+  first touch (`DrawState::pen_touch`) sets it until it ends, so a second finger doesn't change the width.
+- **Image bank.** An empty page with a filter on and results elsewhere says "Nothing on this page with these
+  filters" (the pager stays). "Commercial use" has a tooltip: the licence is the source's claim, ND licences don't
+  allow changes. `BankFilters::is_active`.
+- **Lost characters.** Three form-feed / vertical-tab bytes (`^Lile_update`, `^Lorce`, `^Kiewer`) restored; no other
+  control character in track J's files.
+- **Nits.** Search marks: words of one letter aren't marked, and the ranges of a card are cached by (item, text hash,
+  words) in egui's memory (256 cards), so a still frame folds no text (a text hash instead of the galley pointer: a
+  freed galley's address can be reused). Inspector "Open viewer" is the kit's Secondary button. The `MAX_PDF_ZOOM`
+  comment now says what is true: the whole page renders at 2048 px, sharp up to ~1.5x on a 1440p stage;
+  rendering the visible region only is the ponytail. Missing blank lines between fns, a misplaced `});` in `pdf.rs`
+  and lines past 120 columns fixed by hand (no `cargo fmt`).
+- **Home thumbnails.** Kept the board card's rule for both: wall children are drawn as small blocks and ink (pen
+  strokes, drawings) is left out. Judgment: ink boxes can span far more than the cards and shrink the picture; the
+  old Home rule (top-level cards only, ink included) made the same board look different on Home and in a board card.
+- Verified (remote builders): `clippy --workspace --all-targets` 0 warnings; `test --workspace --no-fail-fast` 2198
+  passed, 0 failed, 17 ignored. Not verified: nobody used the app (a person is needed for the thumbnails, the PDF
+  viewer and the pen); no tablet to try pen pressure; the real-render PDF viewer test skips where poppler isn't installed.
 
 ## 2026-12-02 · Draft, track C: pages, document export, text engine
 Rows of `docs/function-recount.md` (Draft). Worked on top of the unfinished, never-built branch

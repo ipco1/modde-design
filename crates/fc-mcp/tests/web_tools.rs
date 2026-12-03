@@ -131,6 +131,7 @@ fn the_image_bank_refuses_an_unknown_shape_and_still_checks_the_search_with_filt
     let error = session.fail("image_bank_search", filtered);
     assert!(error.contains("type what to search for"), "{error}");
 }
+
 /// Real search and add, for a manual check: `cargo test -p fc-mcp --test web_tools -- --ignored`.
 #[test]
 #[ignore = "needs the internet"]

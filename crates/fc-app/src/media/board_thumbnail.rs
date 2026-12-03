@@ -6,8 +6,10 @@
 //!
 //! **Keyed by the board's last change.** A layout is kept while the board's `changed` stamp and item count stay the
 //! same. Every command that edits a board stamps it, so a change anywhere else in the project doesn't touch the
-//! layouts. Two edits inside the same millisecond that leave the item count equal can leave a stale layout until
-//! the next edit of that board; that is cosmetic, and the stamp is the only per-board marker the model has.
+//! layouts. Undo, redo and restoring a version write boards without a new stamp, so
+//! [`BoardThumbnails::mark_all_stale`] (called from `FrankApp::with_history`, the one path they all take) bumps a
+//! generation that is part of the key. Two edits inside the same millisecond that leave the item count equal can
+//! leave a stale layout until the next edit of that board; that is cosmetic.
 //!
 //! **Off the per-frame path.** A layout is built when its key changes, at most [`MAX_REBUILDS_PER_FRAME`] per
 //! frame. A card whose layout is stale and over budget keeps drawing the old one (or the board's icon, when it has
@@ -15,14 +17,15 @@
 //! over a few frames instead of in one.
 //!
 //! **Budgets.** One layout is at most [`MAX_CARDS`] cards of ~40 bytes (8 KB); at most [`MAX_ENTRIES`] layouts are
-//! kept (2 MB), and layouts not drawn for [`EVICT_AFTER`] are dropped.
+//! kept (2 MB). There is no time-based eviction: dropping layouts after a pause made every board icon come back for a
+//! few frames when the user returned to Home or scrolled back.
 
 use crate::theme::vec;
 use eframe::egui::{self, Vec2};
 use fc_core::{Aabb, AssetId, Board, BoardId, Document, Item, ItemKind, MediaKind, Rgba};
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 /// At most this many cards are laid out, so a huge board costs the same as a full one.
 pub const MAX_CARDS: usize = 200;
@@ -30,8 +33,6 @@ pub const MAX_CARDS: usize = 200;
 const MAX_REBUILDS_PER_FRAME: usize = 4;
 /// Layouts kept. Past it, the ones drawn longest ago go first.
 const MAX_ENTRIES: usize = 256;
-/// A layout not drawn for this long is dropped.
-const EVICT_AFTER: Duration = Duration::from_secs(30);
 
 /// How a card of the board looks as a block.
 pub enum ThumbLook {
@@ -126,11 +127,14 @@ struct Key {
     /// The board's last change (ms since the Unix epoch), `None` for a board nothing has edited.
     changed_ms: Option<u64>,
     item_count: usize,
+    /// The cache's `generation` when the layout was built.
+    generation: u64,
 }
 
 impl Key {
-    fn of(board: &Board, doc: &Document) -> Self {
-        Key { changed_ms: board.changed.as_ref().map(|stamp| stamp.at_ms), item_count: doc.items.len() }
+    fn of(board: &Board, doc: &Document, generation: u64) -> Self {
+        let changed_ms = board.changed.as_ref().map(|stamp| stamp.at_ms);
+        Key { changed_ms, item_count: doc.items.len(), generation }
     }
 }
 
@@ -146,6 +150,8 @@ struct Entry {
 pub struct BoardThumbnails {
     entries: HashMap<BoardId, Entry>,
     rebuilds_this_frame: usize,
+    /// Bumped by [`BoardThumbnails::mark_all_stale`]; part of every layout's key.
+    generation: u64,
 }
 
 impl BoardThumbnails {
@@ -153,7 +159,7 @@ impl BoardThumbnails {
     /// caller passes them). `None` when the board has nothing to show, or when it has no layout yet and this frame's
     /// rebuilds are spent.
     pub fn get(&mut self, ctx: &egui::Context, board: &Board, doc: &Document) -> Option<Arc<BoardThumbnail>> {
-        let key = Key::of(board, doc);
+        let key = Key::of(board, doc, self.generation);
         let now = Instant::now();
         let previous = self.entries.get_mut(&board.id).map(|entry| {
             entry.last_used = now;
@@ -177,10 +183,17 @@ impl BoardThumbnails {
         thumbnail
     }
 
-    /// Starts the next frame's rebuild budget and drops layouts nobody drew lately. Called once per frame.
+    /// Makes every layout rebuild the next time its card is drawn. Undo, redo and a version restore change boards
+    /// without stamping them, so the key can't see it. The old layouts keep drawing until their rebuild (a few per
+    /// frame), so nothing flashes.
+    pub fn mark_all_stale(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    /// Starts the next frame's rebuild budget and drops the layouts drawn longest ago past the cap. Called once per
+    /// frame.
     pub fn end_frame(&mut self) {
         self.rebuilds_this_frame = 0;
-        self.entries.retain(|_, entry| entry.last_used.elapsed() < EVICT_AFTER);
         let excess = self.entries.len().saturating_sub(MAX_ENTRIES);
         if excess == 0 {
             return;
@@ -315,6 +328,47 @@ mod tests {
         let after = cache.get(&ctx, board, &board.doc).unwrap();
         assert!(!Arc::ptr_eq(&before, &after));
         assert_eq!(after.cards.len(), 4);
+    }
+
+    #[test]
+    fn marking_every_layout_stale_rebuilds_a_board_whose_stamp_did_not_change() {
+        // Undo writes the board back without touching its `changed` stamp.
+        let (mut ws, id) = board_with_notes(2, 10);
+        let ctx = egui::Context::default();
+        let mut cache = BoardThumbnails::default();
+        let before = cache.get(&ctx, ws.board(id).unwrap(), &ws.board(id).unwrap().doc).unwrap();
+        cache.end_frame();
+        ws.board_mut(id).unwrap().doc.items[0].transform.pos = v2(900.0, 0.0);
+        let board = ws.board(id).unwrap();
+        let unmarked = cache.get(&ctx, board, &board.doc).unwrap();
+        assert!(Arc::ptr_eq(&before, &unmarked), "without a mark the key sees no change");
+        cache.end_frame();
+        cache.mark_all_stale();
+        let after = cache.get(&ctx, board, &board.doc).unwrap();
+        assert!(!Arc::ptr_eq(&before, &after));
+        assert_ne!(before.span, after.span);
+    }
+
+    #[test]
+    fn undoing_a_move_rebuilds_the_layout_once_the_history_path_marks_it() {
+        let (mut ws, id) = board_with_notes(2, 10);
+        let mut journal = fc_core::Journal::new(&ws);
+        let first = ws.board(id).unwrap().doc.items[0].id;
+        let moves = vec![command::ItemPos { item: first, pos: v2(900.0, 0.0) }];
+        let move_cmd = Command::ItemsMove(command::ItemsMove { board: id, moves, time: 0.0, record: false });
+        let stamp = Stamp::new(Author::User, 20);
+        journal.apply(&mut ws, &move_cmd, &stamp, fc_core::TransactionKey::Gesture).unwrap();
+        let ctx = egui::Context::default();
+        let mut cache = BoardThumbnails::default();
+        let moved = cache.get(&ctx, ws.board(id).unwrap(), &ws.board(id).unwrap().doc).unwrap();
+        cache.end_frame();
+        journal.settle(&ws);
+        assert!(journal.undo(&mut ws));
+        cache.mark_all_stale();
+        let board = ws.board(id).unwrap();
+        let undone = cache.get(&ctx, board, &board.doc).unwrap();
+        assert!(!Arc::ptr_eq(&moved, &undone));
+        assert!(undone.span.x < moved.span.x);
     }
 
     #[test]
