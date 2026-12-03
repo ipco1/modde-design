@@ -19,6 +19,9 @@ pub fn paint(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, point
     if !super::is_design_board(app) {
         return false;
     }
+    if app.canvas.view.hides_design_highlight {
+        return true;
+    }
     let Some(id) = hovered_layer(app, ui, rect, pointer) else { return true };
     if app.sel.items.contains(&id) {
         return true;

@@ -51,6 +51,23 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
 
 /// View ›: the board's grid and snap, the minimap, double-click adds a note.
 fn view_rows(app: &mut FrankApp, ui: &mut egui::Ui) {
+    if crate::design::is_design_board(app) {
+        let prefs = crate::prefs::get();
+        let toggle = |ui: &mut egui::Ui, is_on, label, shortcut| {
+            let kind = if is_on { MenuRowKind::Checked } else { MenuRowKind::Unchecked };
+            widgets::menu_row(ui, kind, None, label, shortcut).clicked()
+        };
+        if toggle(ui, prefs.shows_pixel_grid, "Pixel grid", "Ctrl+'") {
+            crate::design::overlay::toggle_pixel_grid(app);
+        }
+        if toggle(ui, prefs.shows_pixel_preview, "Pixel preview", "") {
+            let set = fc_core::remote::PrefsSet { shows_pixel_preview: Some(!prefs.shows_pixel_preview), ..Default::default() };
+            crate::settings::apply(app, &set);
+        }
+        if toggle(ui, prefs.shows_design_outlines, "Outlines", "Ctrl+Y") {
+            crate::design::overlay::toggle_outlines(app);
+        }
+    }
     board_toggles(app, ui);
     let prefs = &mut app.canvas.view.prefs;
     if toggle_row(ui, prefs.is_minimap_shown, "Show minimap").clicked() {

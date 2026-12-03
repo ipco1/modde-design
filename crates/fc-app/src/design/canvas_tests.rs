@@ -170,6 +170,65 @@ fn design_section_drag_wraps_only_fully_contained_layers() {
 }
 
 #[test]
+fn keyboard_marquee_selects_layers_without_moving_them_and_escape_keeps_the_selection() {
+    let mut harness = Harness::new("keyboard-marquee");
+    let center = harness.app.canvas.cam.to_world(harness.app.canvas.rect, harness.app.canvas.rect.center());
+    let kind = || ItemKind::Rect { radius: 0.0 };
+    let first = harness.create(kind(), center, v2(8.0, 8.0));
+    let second_position = center + v2(48.0, 0.0);
+    let second = harness.create(kind(), second_position, v2(8.0, 8.0));
+    let other = harness.create(kind(), center + v2(90.0, 0.0), v2(8.0, 8.0));
+    harness.app.sel.set(other);
+    harness.key(egui::Key::F6, Modifiers::SHIFT);
+    for _ in 0..3 {
+        harness.key(egui::Key::ArrowRight, Modifiers::NONE);
+    }
+    harness.key(egui::Key::Enter, Modifiers::NONE);
+    assert_eq!(harness.app.sel.items, [first, second]);
+    assert_eq!(harness.app.doc.item(second).unwrap().transform.pos, second_position);
+    harness.key(egui::Key::F6, Modifiers::SHIFT);
+    harness.key(egui::Key::Escape, Modifiers::NONE);
+    assert_eq!(harness.app.sel.items, [first, second]);
+}
+
+#[test]
+fn design_snap_to_items_does_not_disable_ruler_guides_or_layout_tracks() {
+    use super::guides::{snap_move, snap_resized};
+    use fc_core::layout_guides::LayoutGuide;
+    use fc_core::ruler_guides::{GuideAxis, RulerGuideAdd, RulerGuideCommand};
+
+    let mut harness = Harness::new("design-snap-preference");
+    let frame = Frame { guides: vec![LayoutGuide { count: 1, margin: 20.0, ..Default::default() }], ..Default::default() };
+    harness.create(ItemKind::Frame(frame), V2::ZERO, v2(400.0, 400.0));
+    let rect = || ItemKind::Rect { radius: 0.0 };
+    let moving = harness.create(rect(), v2(-60.0, 0.0), v2(20.0, 20.0));
+    harness.create(rect(), v2(60.0, 40.0), v2(20.0, 20.0));
+    harness.frame(vec![]);
+
+    let app = &mut harness.app;
+    let transform = app.doc.item(moving).unwrap().transform;
+    let resize = |app: &FrankApp, right: f32| {
+        let center = v2((right - 70.0) * 0.5, 0.0);
+        let size = v2(right + 70.0, 20.0);
+        let (center, size) = snap_resized(app, moving, &transform, center, size, v2(1.0, 0.0));
+        center.x + size.x * 0.5
+    };
+    let drag = v2(82.0, 85.0);
+    app.canvas.view.prefs.snaps_to_items = true;
+    assert_eq!(snap_move(app, moving, drag), v2(80.0, 85.0));
+    assert_eq!(resize(app, 67.0), 70.0);
+
+    app.canvas.view.prefs.snaps_to_items = false;
+    assert_eq!(snap_move(app, moving, drag), drag);
+    assert_eq!(resize(app, 67.0), 67.0);
+    assert_eq!(resize(app, 177.0), 180.0);
+
+    let guide = RulerGuideAdd { board: app.current, axis: GuideAxis::Vertical, at: 80.0, id: None };
+    app.dispatch(Command::RulerGuide(RulerGuideCommand::Add(guide))).unwrap();
+    assert_eq!(snap_move(app, moving, v2(88.0, 85.0)), v2(90.0, 85.0));
+}
+
+#[test]
 fn shapes_with_every_kind_of_paint_draw_and_a_group_member_click_picks_the_group() {
     let mut harness = Harness::new("paint");
     let star = harness.create(ItemKind::Polygon(Polygon::star()), v2(-200.0, 0.0), v2(150.0, 150.0));

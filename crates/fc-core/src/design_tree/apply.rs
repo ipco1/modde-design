@@ -32,7 +32,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 mod components;
 mod frame_geometry;
+mod text_replace;
 pub use frame_geometry::{FitFrameOp, FrameSelectionOp};
+pub use text_replace::{ReplaceTextOp, replaceable_text};
 pub(crate) use components::{place_parts as place_component_parts, sync as sync_components};
 pub use components::{
     ComponentCombineOp, ComponentCreateOp, ComponentSpec, DetachOp, InstanceSetOp, ResetOverridesOp, variant_name,
@@ -87,6 +89,7 @@ impl DesignCommand {
         ops.iter()
             .filter_map(|op| match op {
                 DesignOp::Update(update) => named(&update.node),
+                DesignOp::ReplaceText(replace) => replace.node.as_ref().and_then(named),
                 DesignOp::Move(moved) => named(&moved.node),
                 DesignOp::Replace(replace) => named(&replace.node),
                 DesignOp::InstanceSet(set) => named(&set.node),
@@ -126,6 +129,8 @@ pub enum DesignOp {
     Insert(InsertOp),
     Arrow(super::arrow::ArrowOp),
     Update(UpdateOp),
+    /// Replaces literal copy in unlocked plain-text layers.
+    ReplaceText(ReplaceTextOp),
     Move(MoveOp),
     Delete(DeleteOp),
     Copy(CopyOp),
@@ -314,6 +319,7 @@ fn describe(op: &DesignOp) -> String {
             format!("insert {:?} {label:?}", insert.node.node_type).to_lowercase()
         }
         DesignOp::Update(update) => format!("update {}", node(&update.node)),
+        DesignOp::ReplaceText(_) => "replace_text".into(),
         DesignOp::Move(moved) => format!("move {}", node(&moved.node)),
         DesignOp::Delete(delete) => format!("delete {}", node(&delete.node)),
         DesignOp::Copy(copy) => format!("copy {}", node(&copy.node)),
@@ -382,6 +388,7 @@ impl Run<'_> {
                 self.set_props(id, &update.props, false)?;
                 self.record_edit(id, &update.props);
             }
+            DesignOp::ReplaceText(replace) => self.replace_text(replace)?,
             DesignOp::Move(moved) => {
                 let id = self.resolve(&moved.node)?;
                 self.refuse_inside_instance(id, "move")?;

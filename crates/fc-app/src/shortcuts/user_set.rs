@@ -73,9 +73,18 @@ impl UserKeys {
         catalog::entries().iter().find(|other| {
             other.id != entry.id
                 && other.maps.overlap(entry.maps)
+                && !self.shares_default_redo_alias(entry, other, chord)
                 && self.is_on(other.id)
                 && self.keys_of(other).iter().any(|keys| chord::normalized_chord(*keys) == chord)
         })
+    }
+
+    fn shares_default_redo_alias(&self, first: &Entry, second: &Entry, chord: KeyboardShortcut) -> bool {
+        // The default Ctrl+Y opens Outlines only on the Design canvas and stays Redo elsewhere.
+        matches!((first.id, second.id), ("edit.redo", "design.outlines") | ("design.outlines", "edit.redo"))
+            && self.custom(first.id).is_none()
+            && self.custom(second.id).is_none()
+            && chord == chord::normalized_chord(super::command(eframe::egui::Key::Y))
     }
 }
 

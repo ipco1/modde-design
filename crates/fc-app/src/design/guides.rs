@@ -218,21 +218,22 @@ fn paint_gap(app: &FrankApp, painter: &Painter, rect: Rect, gap: Gap, stroke: St
 
 /// The boxes `item` lines up with: its siblings on screen that don't move with the selection, and its parent.
 pub fn targets(app: &FrankApp, item: Id) -> Targets {
-    let tree = &app.design_ui.tree;
-    let cam = app.canvas.cam;
-    let view = app.canvas.rect;
-    let visible = Aabb::from_points(cam.to_world(view, view.min), cam.to_world(view, view.max));
-    let selected: HashSet<Id> = app.sel.items.iter().copied().collect();
-    let siblings = tree
-        .siblings(item)
-        .iter()
-        .filter(|id| !selected.contains(id) && **id != item)
-        .filter_map(|id| bounds_of(&app.doc, tree, *id))
-        .filter(|bounds| bounds.intersects(&visible))
-        .collect();
-    let parent_id = tree.parent(item);
-    let parent = parent_id.and_then(|parent| bounds_of(&app.doc, tree, parent));
-    let mut targets = Targets { siblings, parent, ..Targets::default() };
+    let mut targets = Targets::default();
+    if app.canvas.view.prefs.snaps_to_items {
+        let tree = &app.design_ui.tree;
+        let cam = app.canvas.cam;
+        let view = app.canvas.rect;
+        let visible = Aabb::from_points(cam.to_world(view, view.min), cam.to_world(view, view.max));
+        let selected: HashSet<Id> = app.sel.items.iter().copied().collect();
+        targets.siblings = tree
+            .siblings(item)
+            .iter()
+            .filter(|id| !selected.contains(id) && **id != item)
+            .filter_map(|id| bounds_of(&app.doc, tree, *id))
+            .filter(|bounds| bounds.intersects(&visible))
+            .collect();
+        targets.parent = tree.parent(item).and_then(|parent| bounds_of(&app.doc, tree, parent));
+    }
     if let Some(frame) = app.doc.item(item).and_then(|item| item.frame).and_then(|id| app.doc.item(id))
         && let ItemKind::Frame(data) = &frame.kind
         && !frame.is_hidden

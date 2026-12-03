@@ -120,6 +120,16 @@ const ADD_SECTIONS: &[&[AddEntry]] = &[
 
 pub fn show(app: &mut FrankApp, response: &egui::Response) {
     let menu = egui::Popup::context_menu(response).frame(widgets::overlay::menu_frame());
+    let menu = if !app.canvas.is_press_elsewhere
+        && !app.canvas.view.is_space_panning
+        && !crate::present::is_locked(app)
+        && app.design_ui.vector_edit.is_none()
+        && super::pointer::opens_context_menu_on_ctrl_click(app, response)
+    {
+        menu.open_memory(Some(egui::SetOpenCommand::Bool(true)))
+    } else {
+        menu
+    };
     menu.style(widgets::overlay::menu_style()).width(MENU_WIDTH).show(|ui| {
         setup(ui);
         // A board locked for editing has a menu that changes nothing (DR13.4).

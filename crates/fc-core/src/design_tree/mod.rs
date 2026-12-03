@@ -26,6 +26,7 @@ pub mod transform;
 mod tests;
 
 pub use apply::{DesignApply, DesignCommand, DesignMove, DesignOp};
+pub use apply::{ReplaceTextOp, replaceable_text};
 pub use check::{Problem, ProblemKind};
 pub use spec::{NodeProps, NodeRef, NodeSpec, NodeType};
 

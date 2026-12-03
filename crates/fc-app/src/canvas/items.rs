@@ -28,6 +28,7 @@ const START_PILL_MIN_ZOOM: f32 = 0.3;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Chrome {
     Editor,
+    Outline,
     Artwork,
 }
 
@@ -108,6 +109,10 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
             paint.painter = masked;
         }
         let geo = Geo::new(&cam, rect, &transform);
+        if chrome == Chrome::Outline {
+            crate::design::overlay::paint_outline(paint.painter, item, &geo);
+            continue;
+        }
         let field = editing.filter(|(id, _)| *id == item.id).map(|(_, field)| field);
         let view = CardView { item, transform: &transform, geo: &geo, editing: field, has_literal_colors };
         let card = cards::card(&item.kind);

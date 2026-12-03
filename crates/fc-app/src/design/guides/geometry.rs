@@ -47,6 +47,9 @@ pub(super) fn snap_resize(app: &FrankApp, item: Id, bounds: Aabb, moving: V2, th
 }
 
 fn nearest(app: &FrankApp, item: Id, bounds: Aabb, features: &[V2], axes: V2, threshold: f32) -> Option<V2> {
+    if !app.canvas.view.prefs.snaps_to_items {
+        return None;
+    }
     let tree = &app.design_ui.tree;
     let padding = v2(threshold, threshold);
     let near = Aabb { min: bounds.min - padding, max: bounds.max + padding };

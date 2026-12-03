@@ -126,6 +126,31 @@ fn design_apply_frame_geometry_preserves_a_nested_frames_membership() {
 }
 
 #[test]
+fn design_replace_text_skips_locked_layers_and_undos_as_one_batch() {
+    let mut session = Session::new();
+    let board = design_space(&mut session);
+    let created = session.ok("design_apply", json!({"board": board, "ops": [
+        {"op": "insert", "node": {"type": "text", "key": "editable", "text": "Preview preview Preview"}},
+        {"op": "insert", "node": {"type": "text", "key": "locked", "text": "Preview"}},
+    ]}));
+    let editable = created["names"]["editable"].as_u64().unwrap();
+    let locked = created["names"]["locked"].as_u64().unwrap();
+    session.ok("items_lock", json!({"board": board, "items": [locked], "is_locked": true}));
+    session.ok("history_checkpoint", json!({}));
+    session.ok("design_apply", json!({"board": board, "ops": [
+        {"op": "replace_text", "find": "Preview", "replacement": "Review"},
+    ]}));
+    let text = |session: &mut Session, id| match session.item(board, id).kind {
+        fc_core::ItemKind::Text { text, .. } => text,
+        _ => panic!("expected a text layer"),
+    };
+    assert_eq!(text(&mut session, editable), "Review preview Review");
+    assert_eq!(text(&mut session, locked), "Preview");
+    session.ok("history_undo", json!({}));
+    assert_eq!(text(&mut session, editable), "Preview preview Preview");
+}
+
+#[test]
 fn design_check_finds_clipping_and_design_render_returns_a_png_image_block() {
     let mut session = Session::new();
     let space = design_space(&mut session);

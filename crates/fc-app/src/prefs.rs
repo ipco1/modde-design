@@ -21,7 +21,7 @@
 
 use crate::theme::{self, ThemeMode};
 use eframe::egui;
-pub use fc_core::remote::{DateFormat, Language, ReduceMotion, ShortcutSet, StartPlace, WeekStart};
+pub use fc_core::remote::{DateFormat, KeyboardLayout, Language, ReduceMotion, ShortcutSet, StartPlace, WeekStart};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -94,6 +94,8 @@ pub struct Prefs {
     /// The shortcut set in use: the default (After Effects) or the user's custom set.
     #[serde(default)]
     pub shortcut_set: ShortcutSet,
+    #[serde(default)]
+    pub keyboard_layout: KeyboardLayout,
     /// The custom set's keys, by shortcut id: every chord that fires it ("Ctrl+J"); an empty list means no keys.
     /// Shortcuts not named keep their defaults.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -116,6 +118,18 @@ pub struct Prefs {
     /// Moved items snap to the edges and centres of the items around them.
     #[serde(default = "is_on")]
     pub snaps_to_items: bool,
+    #[serde(default)]
+    pub snaps_to_pixels: bool,
+    #[serde(default = "is_on")]
+    pub shows_pixel_grid: bool,
+    #[serde(default)]
+    pub shows_pixel_preview: bool,
+    #[serde(default)]
+    pub shows_design_outlines: bool,
+    #[serde(default = "is_on")]
+    pub highlights_design_layers: bool,
+    #[serde(default)]
+    pub opens_context_menu_on_ctrl_click: bool,
     /// Double-clicking empty canvas adds a note.
     #[serde(default = "is_on")]
     pub double_click_adds_note: bool,
@@ -218,6 +232,7 @@ impl Default for Prefs {
 
             // -- Keyboard shortcuts --
             shortcut_set: ShortcutSet::default(),
+            keyboard_layout: KeyboardLayout::default(),
             custom_shortcuts: BTreeMap::new(),
             shortcuts_off: BTreeSet::new(),
             shortcuts: Vec::new(),
@@ -226,6 +241,12 @@ impl Default for Prefs {
             shows_minimap: true,
             new_board_snaps_to_grid: true,
             snaps_to_items: true,
+            snaps_to_pixels: false,
+            shows_pixel_grid: true,
+            shows_pixel_preview: false,
+            shows_design_outlines: false,
+            highlights_design_layers: true,
+            opens_context_menu_on_ctrl_click: false,
             double_click_adds_note: true,
             keeps_tool_after_use: false,
             avoids_overlaps: true,
@@ -473,11 +494,18 @@ pub(crate) fn patch(prefs: &mut Prefs, set: &fc_core::remote::PrefsSet) {
 
     // -- Keyboard shortcuts --
     crate::shortcuts::user_set::patch(prefs, set);
+    fc_core::patch::set(&mut prefs.keyboard_layout, &set.keyboard_layout);
 
     // -- Canvas, Media, Storage --
     fc_core::patch::set(&mut prefs.shows_minimap, &set.shows_minimap);
     fc_core::patch::set(&mut prefs.new_board_snaps_to_grid, &set.new_board_snaps_to_grid);
     fc_core::patch::set(&mut prefs.snaps_to_items, &set.snaps_to_items);
+    fc_core::patch::set(&mut prefs.snaps_to_pixels, &set.snaps_to_pixels);
+    fc_core::patch::set(&mut prefs.shows_pixel_grid, &set.shows_pixel_grid);
+    fc_core::patch::set(&mut prefs.shows_pixel_preview, &set.shows_pixel_preview);
+    fc_core::patch::set(&mut prefs.shows_design_outlines, &set.shows_design_outlines);
+    fc_core::patch::set(&mut prefs.highlights_design_layers, &set.highlights_design_layers);
+    fc_core::patch::set(&mut prefs.opens_context_menu_on_ctrl_click, &set.opens_context_menu_on_ctrl_click);
     fc_core::patch::set(&mut prefs.double_click_adds_note, &set.double_click_adds_note);
     fc_core::patch::set(&mut prefs.keeps_tool_after_use, &set.keeps_tool_after_use);
     fc_core::patch::set(&mut prefs.avoids_overlaps, &set.avoids_overlaps);
