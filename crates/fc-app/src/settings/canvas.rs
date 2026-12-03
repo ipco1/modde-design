@@ -100,6 +100,9 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     nudge_row(ui, &prefs, &mut set);
 
     helper_rows(ui, &prefs, &mut set);
+    if crate::design::is_design_board(app) {
+        design_rows(ui, &prefs, &mut set);
+    }
 
     super::apply(app, &set);
     if let Some(snaps) = snap_change {
@@ -108,6 +111,32 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     if let Some(is_on) = suggestion_change {
         set_template_suggestions(app, is_on);
     }
+}
+
+fn design_rows(ui: &mut Ui, prefs: &Prefs, set: &mut PrefsSet) {
+    // ponytail: the three Design-only switches share a group, not shown on Draft boards.
+    rows::section_title(ui, "Design preferences");
+    switch_row(
+        ui,
+        "Snap to pixel grid",
+        "Round moves and sizes to whole pixels.",
+        prefs.snaps_to_pixels,
+        &mut set.snaps_to_pixels,
+    );
+    switch_row(
+        ui,
+        "Highlight layers on hover",
+        "Show an outline around the hovered layer.",
+        prefs.highlights_design_layers,
+        &mut set.highlights_design_layers,
+    );
+    switch_row(
+        ui,
+        "Ctrl+click opens the context menu",
+        "Use secondary click without a mouse button.",
+        prefs.opens_context_menu_on_ctrl_click,
+        &mut set.opens_context_menu_on_ctrl_click,
+    );
 }
 
 /// Helpers: the small suggestions the board makes while you work.

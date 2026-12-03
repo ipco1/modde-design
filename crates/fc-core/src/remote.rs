@@ -415,6 +415,9 @@ pub struct PrefsSet {
     /// is on and whether it has its default keys), to find the ids. Changes nothing.
     #[serde(default)]
     pub lists_shortcuts: Option<bool>,
+    /// Interpret app shortcuts using the system labels or the physical US key positions.
+    #[serde(default)]
+    pub keyboard_layout: Option<KeyboardLayout>,
 
     // -- Canvas, Media, Storage --
     /// The minimap shows in the board's corner (Settings › Canvas › Show the minimap). On by default. The toolbar's
@@ -430,6 +433,24 @@ pub struct PrefsSet {
     /// Snap to other items). On by default.
     #[serde(default)]
     pub snaps_to_items: Option<bool>,
+    /// Round Design moves and sizes to whole pixels instead of the board's dot-grid spacing.
+    #[serde(default)]
+    pub snaps_to_pixels: Option<bool>,
+    /// Show Design's pixel grid from 600% zoom. On by default.
+    #[serde(default)]
+    pub shows_pixel_grid: Option<bool>,
+    /// Rasterize the visible Design artwork at one pixel per world unit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shows_pixel_preview: Option<bool>,
+    /// Draw Design layers as outlines instead of their contents. Off by default.
+    #[serde(default)]
+    pub shows_design_outlines: Option<bool>,
+    /// Draw the hover outline in Design. On by default.
+    #[serde(default)]
+    pub highlights_design_layers: Option<bool>,
+    /// Open the Design canvas context menu on Ctrl+click. Off by default.
+    #[serde(default)]
+    pub opens_context_menu_on_ctrl_click: Option<bool>,
     /// Double-clicking empty canvas adds a note (Settings › Canvas › Double-click adds a note). On by default.
     #[serde(default)]
     pub double_click_adds_note: Option<bool>,
@@ -773,6 +794,14 @@ pub fn call_from(
 }
 
 // The preference types of Settings › Keyboard shortcuts (`PrefsSet`).
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum KeyboardLayout {
+    #[default]
+    System,
+    PhysicalUs,
+}
 
 /// A set of keyboard shortcuts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

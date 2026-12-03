@@ -29,6 +29,7 @@ pub mod layers;
 pub mod layout_guides;
 pub mod overlay;
 pub mod pick;
+pub(crate) mod pixel_preview;
 pub mod rulers;
 pub mod styles;
 pub mod text_tool;

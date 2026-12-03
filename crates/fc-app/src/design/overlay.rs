@@ -11,10 +11,41 @@
 
 use super::pick::{self, Depth};
 use crate::app::FrankApp;
+use crate::shortcuts::{Binding, Group, Keys, Scope, command};
 use crate::theme;
-use eframe::egui::{self, Align2, Color32, Painter, Pos2, Rect, Stroke, pos2, vec2};
+use eframe::egui::{self, Align2, Color32, Key, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, epaint, pos2, vec2};
 use fc_core::auto_layout::{AutoLayout, Direction, FrameSizing};
-use fc_core::{Aabb, Id, ItemKind, V2, v2};
+use fc_core::remote::PrefsSet;
+use fc_core::{Aabb, Id, Item, ItemKind, V2, v2};
+
+pub const BINDINGS: &[Binding] = &[
+    Binding {
+        id: "design.pixel_grid",
+        name: "Toggle the pixel grid",
+        group: Group::Design,
+        keys: Keys::Consume(&[command(Key::Quote)]),
+        scope: Scope::DesignCanvas,
+        run: toggle_pixel_grid,
+    },
+    Binding {
+        id: "design.outlines",
+        name: "Toggle outlines",
+        group: Group::Design,
+        keys: Keys::Consume(&[command(Key::Y)]),
+        scope: Scope::DesignCanvas,
+        run: toggle_outlines,
+    },
+];
+
+pub(crate) fn toggle_pixel_grid(app: &mut FrankApp) {
+    let shows_pixel_grid = !crate::prefs::get().shows_pixel_grid;
+    crate::settings::apply(app, &PrefsSet { shows_pixel_grid: Some(shows_pixel_grid), ..Default::default() });
+}
+
+pub(crate) fn toggle_outlines(app: &mut FrankApp) {
+    let shows_design_outlines = !crate::prefs::get().shows_design_outlines;
+    crate::settings::apply(app, &PrefsSet { shows_design_outlines: Some(shows_design_outlines), ..Default::default() });
+}
 
 /// The zoom from which the pixel grid shows (world units are pixels in Design).
 const PIXEL_GRID_ZOOM: f32 = 6.0;
@@ -50,7 +81,7 @@ fn to_screen(app: &FrankApp, rect: Rect, bounds: Aabb) -> Rect {
 
 fn paint_pixel_grid(app: &FrankApp, painter: &Painter, rect: Rect) {
     let cam = app.canvas.cam;
-    if cam.zoom < PIXEL_GRID_ZOOM {
+    if app.canvas.view.hides_pixel_grid || cam.zoom < PIXEL_GRID_ZOOM {
         return;
     }
     let top_left = cam.to_world(rect, rect.min);
@@ -67,6 +98,25 @@ fn paint_pixel_grid(app: &FrankApp, painter: &Painter, rect: Rect) {
         let screen_y = cam.to_screen(rect, v2(0.0, y)).y;
         painter.hline(rect.x_range(), screen_y, stroke);
         y += 1.0;
+    }
+}
+
+pub(crate) fn paint_outline(painter: &Painter, item: &Item, geo: &crate::canvas::paint::Geo) {
+    if matches!(item.kind, ItemKind::Group(_)) {
+        return;
+    }
+    let stroke = Stroke::new(1.0, theme::text_secondary());
+    if let Some((points, is_closed)) = fc_core::vector::shape_points(item) {
+        let screen = Item::path_outline(&points, is_closed)
+            .into_iter()
+            .map(|point| geo.at(vec2(point.x, point.y) + geo.size * 0.5))
+            .collect();
+        let outline = if is_closed { Shape::closed_line(screen, stroke) } else { Shape::line(screen, stroke) };
+        painter.add(outline);
+    } else {
+        // ponytail: for text, icons and media draw the layer box, not glyphs or image contents.
+        let outline = epaint::RectShape::stroke(geo.full(), 0.0, stroke, StrokeKind::Middle);
+        painter.add(outline.with_angle(geo.rotation));
     }
 }
 

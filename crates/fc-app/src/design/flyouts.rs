@@ -97,8 +97,8 @@ pub fn group_button(app: &mut FrankApp, ui: &Ui, rect: Rect, id: Id, group: &'st
     widgets::paint_flyout_tool_button(ui, rect, &response, info.icon, is_active, is_open);
     let tooltip = format!("{} ({})", info.name, info.key.name());
     let response = response.on_hover_text(tooltip);
-    let is_on_caret = response.interact_pointer_pos().is_some_and(|pos| pos.x > rect.right() - CARET_ZONE);
-    let wants_menu = response.clicked() && (is_on_caret || is_active);
+    let opens_flyout = response.interact_pointer_pos().is_none_or(|pos| pos.x > rect.right() - CARET_ZONE);
+    let wants_menu = response.clicked() && (opens_flyout || is_active);
     if response.clicked() && !wants_menu {
         crate::toolbar::cancel_placing(&ctx);
         pick(app, &ctx, group, shown);

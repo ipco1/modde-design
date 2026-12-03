@@ -262,6 +262,14 @@ fn toolbar_buttons(app: &mut FrankApp, ui: &mut Ui, more_id: Id, bar: &'static [
     let row_size = vec2(bar_width(bar) - 2.0 * BAR_PADDING, theme::TOOL_BUTTON_SIZE);
     let (row, _) = ui.allocate_exact_size(row_size, Sense::hover());
     let armed = placing(ui.ctx()).map(|placing| placing.entry);
+    if std::mem::take(&mut app.canvas.focus_toolbar) && crate::design::is_design_board(app) {
+        let at = bar.iter().position(|slot| matches!(slot, BarSlot::Group(group) if group.holds(app.tool)));
+        let first = bar.iter().position(|slot| !matches!(slot, BarSlot::Divider));
+        if let Some(index) = at.or(first) {
+            let id = ui.scope_id().with(("slot", index));
+            ui.memory_mut(|memory| memory.request_focus(id));
+        }
+    }
     let mut x = row.left();
     for (index, slot) in bar.iter().enumerate() {
         let rect = Rect::from_min_size(pos2(x, row.top()), vec2(slot_width(*slot), row.height()));

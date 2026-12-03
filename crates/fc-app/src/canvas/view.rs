@@ -31,6 +31,13 @@ pub struct ViewState {
     pub is_snap_toggled: bool,
     /// Space is held over the canvas and no drag of a tool is running: the primary button pans (DR3.2).
     pub is_space_panning: bool,
+    pub snaps_to_pixels: bool,
+    pub hides_pixel_grid: bool,
+    pub shows_pixel_preview: bool,
+    pub(crate) pixel_preview: crate::design::pixel_preview::Preview,
+    pub shows_design_outlines: bool,
+    pub hides_design_highlight: bool,
+    pub opens_context_menu_on_ctrl_click: bool,
     pub dots: DotCache,
     pub minimap: MinimapState,
     pub scrollbars: ScrollbarState,
@@ -96,6 +103,12 @@ pub fn begin_frame(app: &mut FrankApp, ui: &egui::Ui, is_tool_dragging: bool) {
     let is_typing = ui.ctx().egui_wants_keyboard_input();
     let (is_space_down, is_command_down) = ui.input(|input| (input.key_down(Key::Space), input.modifiers.command));
     let view = &mut app.canvas.view;
+    view.snaps_to_pixels = prefs.snaps_to_pixels;
+    view.hides_pixel_grid = !prefs.shows_pixel_grid;
+    view.shows_pixel_preview = prefs.shows_pixel_preview;
+    view.shows_design_outlines = prefs.shows_design_outlines;
+    view.hides_design_highlight = !prefs.highlights_design_layers;
+    view.opens_context_menu_on_ctrl_click = prefs.opens_context_menu_on_ctrl_click;
     view.is_snap_toggled = is_command_down;
     view.is_space_panning = is_space_down && !is_typing && !is_tool_dragging;
 }

@@ -91,7 +91,7 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Bring forward / send backward | `items_reorder` | [x] |
 | Put a card into a wall at an index / take it out | `wall_insert`, `wall_detach` | [x] |
 | Connect two items, label a link, delete a link | `link_create`, `link_update`, `link_delete` | [x] |
-| Select items (marquee, click) | `selection_set` (live mode) | [x] |
+| Select items (pointer marquee, keyboard marquee, click) | `selection_set` (live mode); `selection_set` takes the resulting IDs, not key presses | [x] |
 
 ### Media
 | Action (UI) | Planned tool | Status |
@@ -122,6 +122,11 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Settings › General › Open on start (last board, Home, a new board) | `prefs_set` `opens_on_start` (`last_board`, `home`, `new_board`) | [x] |
 | Settings › Canvas: avoid overlaps (also Arrange menu), double-click adds a note (also View menu, board inspector), Helpers (page for long notes, to-do title, done tasks bin) | `prefs_set` `avoids_overlaps`, `double_click_adds_note`, `suggests_page_for_long_notes`, `suggests_todo_title`, `shows_done_tasks_bin` (live) | [x] |
 | Settings › Canvas › Suggest templates on new boards | `template_suggestions_set` | [x] |
+| Design › View › Pixel grid, Pixel preview and Outlines; Settings › Canvas › Snap to pixel grid, Highlight layers on hover, and Ctrl+click opens the context menu | `prefs_set` `shows_pixel_grid`, `shows_pixel_preview`, `shows_design_outlines`, `snaps_to_pixels`, `highlights_design_layers`, `opens_context_menu_on_ctrl_click` (live) | [x] |
+| Settings › Keyboard shortcuts › Keyboard layout (system labels or physical US positions) | `prefs_set` `keyboard_layout` (live) | [x] |
+| Design › Find › Replace / Replace all (unlocked plain-text layers, literal case-sensitive text) | `design_apply` `replace_text` (`node` optional for first match on one layer) | [x] |
+| Design › Nudge the selected path anchor | `vector_edit` with new world points; `prefs_set` sets `nudge_small_px` and `nudge_big_px` (live) | [x] |
+| Design › Apply Snap to other items to both moving and resizing (rulers independent) | `prefs_set` `snaps_to_items` exists; Design's target filtering needs T3 integration | [~] |
 | Agent-only (no UI yet): many items and their links in one call, find free space near an item, replace one page section, look at an image or a board | `items_create`, `place_find_space`, `page_section_replace`, `image_view`, `board_render` | [x] (UI: Layout menu lacks Tree/Flow; no section replace in the page editor) |
 | Export / import a project as one file (canvas menu) | `project_export`, `project_import` | [x] |
 

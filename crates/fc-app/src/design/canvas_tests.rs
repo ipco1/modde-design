@@ -123,6 +123,28 @@ impl Harness {
 }
 
 #[test]
+fn keyboard_marquee_selects_layers_without_moving_them_and_escape_keeps_the_selection() {
+    let mut harness = Harness::new("keyboard-marquee");
+    let center = harness.app.canvas.cam.to_world(harness.app.canvas.rect, harness.app.canvas.rect.center());
+    let kind = || ItemKind::Rect { radius: 0.0 };
+    let first = harness.create(kind(), center, v2(8.0, 8.0));
+    let second_position = center + v2(48.0, 0.0);
+    let second = harness.create(kind(), second_position, v2(8.0, 8.0));
+    let other = harness.create(kind(), center + v2(90.0, 0.0), v2(8.0, 8.0));
+    harness.app.sel.set(other);
+    harness.key(egui::Key::F6, Modifiers::SHIFT);
+    for _ in 0..3 {
+        harness.key(egui::Key::ArrowRight, Modifiers::NONE);
+    }
+    harness.key(egui::Key::Enter, Modifiers::NONE);
+    assert_eq!(harness.app.sel.items, [first, second]);
+    assert_eq!(harness.app.doc.item(second).unwrap().transform.pos, second_position);
+    harness.key(egui::Key::F6, Modifiers::SHIFT);
+    harness.key(egui::Key::Escape, Modifiers::NONE);
+    assert_eq!(harness.app.sel.items, [first, second]);
+}
+
+#[test]
 fn shapes_with_every_kind_of_paint_draw_and_a_group_member_click_picks_the_group() {
     let mut harness = Harness::new("paint");
     let star = harness.create(ItemKind::Polygon(Polygon::star()), v2(-200.0, 0.0), v2(150.0, 150.0));

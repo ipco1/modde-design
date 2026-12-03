@@ -25,7 +25,7 @@ const LOADING_SINCE_MEMORY: &str = "fc-canvas-loading-since";
 /// The "Start" pill of a story is hidden below this zoom.
 const START_PILL_MIN_ZOOM: f32 = 0.3;
 
-pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, hovered: Option<Id>) {
+pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, hovered: Option<Id>, shows_outlines: bool) {
     let cam = app.canvas.cam;
     let time = app.time;
     let story_current = app.story.as_ref().map(|story| story.current);
@@ -97,6 +97,10 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
             paint.painter = masked;
         }
         let geo = Geo::new(&cam, rect, &transform);
+        if shows_outlines {
+            crate::design::overlay::paint_outline(paint.painter, item, &geo);
+            continue;
+        }
         let field = editing.filter(|(id, _)| *id == item.id).map(|(_, field)| field);
         let view = CardView { item, transform: &transform, geo: &geo, editing: field, has_literal_colors };
         let card = cards::card(&item.kind);

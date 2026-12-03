@@ -30,6 +30,7 @@ pub(crate) mod hit;
 pub(crate) mod image_menu;
 mod index;
 mod ink;
+pub(crate) mod keyboard;
 pub(crate) mod items;
 mod links;
 mod lock_badge;
@@ -86,6 +87,22 @@ const STARTUP_FIT_FRAMES: u8 = 10;
 /// Enter is plain only: Shift+Enter and Ctrl+Enter create the next item (`selection_keys`). Shift+1 also matches
 /// `!`, because egui reports the typed character's key on layouts where Shift+1 types it.
 pub const BINDINGS: &[Binding] = &[
+    Binding {
+        id: "design.focus_toolbar",
+        name: "Focus the Design toolbar",
+        group: Group::Design,
+        keys: Keys::Consume(&[egui::KeyboardShortcut::new(egui::Modifiers::NONE, Key::F6)]),
+        scope: Scope::DesignCanvas,
+        run: keyboard::focus_toolbar,
+    },
+    Binding {
+        id: "design.keyboard_marquee",
+        name: "Start a keyboard marquee",
+        group: Group::Design,
+        keys: Keys::Consume(&[egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, Key::F6)]),
+        scope: Scope::DesignCanvas,
+        run: keyboard::begin_marquee,
+    },
     Binding {
         id: "edit.cancel",
         name: "Cancel and go back to Select",
@@ -173,6 +190,8 @@ pub struct Part {
 pub struct CanvasState {
     pub cam: Camera,
     drag: Drag,
+    pub(crate) focus_toolbar: bool,
+    keyboard_marquee: Option<keyboard::Marquee>,
     /// In-progress pen path, world space.
     pub pen: Vec<PathPoint>,
     pub editing: Option<(Id, Field)>,
@@ -212,6 +231,8 @@ impl Default for CanvasState {
         CanvasState {
             cam: Camera::default(),
             drag: Drag::None,
+            focus_toolbar: false,
+            keyboard_marquee: None,
             pen: Vec::new(),
             editing: None,
             focus_edit: false,
@@ -313,9 +334,13 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
         .and_then(|pos| hit::hit_at(app, app.canvas.cam.to_world(rect, pos)));
 
     links::draw(app, &painter, rect);
-    items::draw(app, ui, &painter, rect, hovered);
+    let shows_outlines = crate::design::is_design_board(app) && app.canvas.view.shows_design_outlines;
+    if shows_outlines || !crate::design::pixel_preview::paint(app, &painter, rect) {
+        items::draw(app, ui, &painter, rect, hovered, shows_outlines);
+    }
     template_preview::paint(app, &painter, rect);
     overlays::draw(app, ui, &painter, rect);
+    keyboard::paint(app, &painter, rect, &response);
     agent_cursor::paint(app, ui.ctx(), &painter, rect);
     crate::design::canvas_layer(app, ui, &painter, rect);
     crate::organise::badges::show(app, ui, &painter, rect);
@@ -342,7 +367,7 @@ pub fn show_presentation(app: &mut FrankApp, ui: &mut egui::Ui) -> egui::Respons
     camera::navigate(app, ui, &response, rect);
     view::refresh_index(app);
     links::draw(app, &painter, rect);
-    items::draw(app, ui, &painter, rect, None);
+    items::draw(app, ui, &painter, rect, None, false);
     response
 }
 

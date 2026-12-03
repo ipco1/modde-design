@@ -40,14 +40,27 @@ pub enum Axis {
     Y,
 }
 
-/// Whether moves and resizes snap to the grid in this drag: the board's setting, inverted by the snap modifier.
+/// Whether moves and resizes snap to the chosen grid in this drag, inverted by the snap modifier.
 pub fn is_grid_snapping(app: &FrankApp) -> bool {
     let board_snaps = app.ws.board(app.current).is_some_and(|board| board.settings.grid.snaps);
-    board_snaps != app.canvas.view.is_snap_toggled
+    (uses_pixel_grid(app) || board_snaps) != app.canvas.view.is_snap_toggled
+}
+
+fn uses_pixel_grid(app: &FrankApp) -> bool {
+    app.canvas.view.snaps_to_pixels && crate::design::is_design_board(app)
 }
 
 fn grid_size(app: &FrankApp) -> f32 {
+    if uses_pixel_grid(app) {
+        return 1.0;
+    }
     app.ws.board(app.current).map_or(fc_core::board_settings::DEFAULT_GRID_SIZE, |board| board.settings.grid.size)
+}
+
+/// Whether item geometry should contribute snap lines. Design uses siblings and the parent frame.
+/// Ruler guides are independent of this preference.
+pub(crate) fn snaps_to_other_items(app: &FrankApp) -> bool {
+    app.canvas.view.prefs.snaps_to_items
 }
 
 /// Where the world point `world` lands: the nearest grid crossing while grid snapping is on, else `world`.
@@ -69,7 +82,7 @@ pub fn snap_item(app: &FrankApp, item: Id, center: V2) -> V2 {
     if crate::design::is_design_board(app) {
         return crate::design::guides::snap_move(app, item, center);
     }
-    if !app.canvas.view.prefs.snaps_to_items {
+    if !snaps_to_other_items(app) {
         return center;
     }
     let others = alignment_targets(app);
@@ -94,7 +107,7 @@ pub fn snap_size(app: &FrankApp, size: V2) -> V2 {
 /// screen, on a mood board with Snap to other items on (DR3.5.3). `moving` says which edges move per axis (-1 the
 /// left or top, 1 the right or bottom, 0 none). The caller skips it while the grid snaps.
 pub fn snap_resized_to_items(app: &FrankApp, bounds: Aabb, moving: V2) -> Aabb {
-    if !app.canvas.view.prefs.snaps_to_items {
+    if !snaps_to_other_items(app) {
         return bounds;
     }
     let others = alignment_targets(app);
@@ -117,7 +130,7 @@ pub fn snap_resized_to_items(app: &FrankApp, bounds: Aabb, moving: V2) -> Aabb {
 /// lines up with one of an item on screen. Empty while the grid snaps, and in a design space, which draws its own
 /// (`design::guides`).
 pub fn guides_around(app: &FrankApp, moved: Aabb) -> Vec<Guide> {
-    if is_grid_snapping(app) || crate::design::is_design_board(app) || !app.canvas.view.prefs.snaps_to_items {
+    if is_grid_snapping(app) || crate::design::is_design_board(app) || !snaps_to_other_items(app) {
         return Vec::new();
     }
     let tolerance = GUIDE_MATCH_DISTANCE / app.canvas.cam.zoom;
@@ -261,6 +274,27 @@ mod tests {
         assert_eq!(snap_point(&app, v2(13.0, 13.0)), v2(24.0, 24.0), "off on the board, on while held");
         turn_grid_snapping_on(&mut app, 24.0);
         assert_eq!(snap_point(&app, v2(13.0, 13.0)), v2(13.0, 13.0), "on on the board, off while held");
+    }
+
+    #[test]
+    fn t4_design_pixel_snap_uses_one_pixel_even_with_the_dot_grid_on() {
+        let mut app = app("design-pixel");
+        let create = command::BoardCreate {
+            parent: app.current,
+            name: "Design".into(),
+            kind: fc_core::BoardKind::Design,
+            at: None,
+            wall: None,
+            index: None,
+        };
+        let board = app.dispatch(Command::BoardCreate(create)).unwrap().boards[0];
+        app.open_board(board);
+        turn_grid_snapping_on(&mut app, 24.0);
+        app.canvas.view.snaps_to_pixels = true;
+        assert_eq!(snap_point(&app, v2(13.5, -7.25)), v2(14.0, -7.0));
+        assert_eq!(snap_size(&app, v2(3.2, 5.9)), v2(3.0, 6.0));
+        app.canvas.view.is_snap_toggled = true;
+        assert_eq!(snap_point(&app, v2(13.5, -7.25)), v2(13.5, -7.25));
     }
 
     #[test]
