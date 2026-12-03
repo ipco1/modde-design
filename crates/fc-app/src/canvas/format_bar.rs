@@ -21,6 +21,7 @@ use fc_core::color::ColorRef;
 use fc_core::color::palette::{HIGHLIGHT_COLORS, PaletteColor, TEXT_COLORS, Theme};
 use fc_core::project_info::{ProjectCommand, ProjectInfo, ProjectUpdate};
 use fc_core::richtext::edit::{self, BlockStyle, ColorAttribute, InlineMark, Selection, line_at};
+use fc_core::richtext::span_edit::{self, FontAttribute};
 use fc_core::richtext::lines::{LineKind, lines};
 use fc_core::richtext::{CalloutTone, HeadingLevel, TextSize};
 use fc_core::{BoardId, Command};
@@ -29,6 +30,13 @@ use fc_core::{BoardId, Command};
 const BUTTON_SIDE: f32 = theme::TOOL_BUTTON_SIZE;
 /// Width of the block-style dropdown button ("Paragraph ▾").
 const BLOCK_BUTTON_WIDTH: f32 = 112.0;
+/// Widths of the size and weight dropdown buttons ("24 ▾", "Semibold ▾").
+const SIZE_BUTTON_WIDTH: f32 = 64.0;
+const WEIGHT_BUTTON_WIDTH: f32 = 96.0;
+/// Width of the size and weight lists.
+const FONT_LIST_WIDTH: f32 = 160.0;
+/// Width of the link popover's address field.
+const LINK_FIELD_WIDTH: f32 = 280.0;
 /// Inner padding left and right of the block-style button's text.
 const BLOCK_BUTTON_PADDING: f32 = 8.0;
 /// Size of the carets on the dropdown buttons.
@@ -45,6 +53,15 @@ const DROPDOWN_WIDTH: f32 = 240.0;
 const SWATCH_SIDE: f32 = 24.0;
 /// Space between buttons.
 const BUTTON_GAP: f32 = 4.0;
+// ponytail: the sizes and weights the toolbar offers are my pick (the kit's bar has no size or weight control);
+// any whole size from 4 to 1000 and weight from 100 to 900 still reads and draws, an agent can set those through
+// `design_apply` `rich_text`. Review with the design pass.
+/// Text sizes in the size list (world units).
+const SIZES: [u16; 11] = [12, 14, 16, 18, 20, 24, 32, 40, 48, 64, 96];
+/// Weights in the weight list: name and CSS weight.
+const WEIGHTS: [(&str, u16); 6] =
+    [("Light", 300), ("Regular", 400), ("Medium", 500), ("Semibold", 600), ("Bold", 700), ("Heavy", 800)];
+
 /// A note with more words than this suggests becoming a page (DR5.1.3), the same number as the item menu's
 /// suggestion. Words are counted on the source, so markup like `**` counts as part of a word, which is close enough.
 pub const LONG_NOTE_WORDS: usize = fc_core::arrange::convert::PAGE_SUGGESTION_WORDS;
@@ -150,6 +167,8 @@ pub struct BarOutput {
     /// The bar's layer, for `RichEditor::keeps_focus_over`.
     pub layer: LayerId,
     pub is_changed: bool,
+    /// The link popover's field has the keyboard: the editor is not focused, and must not end editing.
+    pub is_typing_in_bar: bool,
     /// Commands outside the text (the hashtag setting).
     pub commands: Vec<Command>,
     /// The long-note suggestion's button was clicked: the editor stores the text, then converts the note into a
@@ -164,12 +183,19 @@ enum Dropdown {
     Closed,
     Blocks,
     Colors(ColorAttribute),
+    /// The size or weight list of a span (E3.3, E12.1).
+    Font(FontAttribute),
 }
 
-/// Remembered between frames (view state): which list is open.
-#[derive(Clone, Copy, Default)]
+/// Remembered between frames (view state): which list is open, and the link popover's field.
+#[derive(Clone, Default)]
 struct BarState {
     dropdown: Dropdown,
+    /// The address in the link popover's field while it is being typed.
+    link_url: String,
+    /// Where the link's words start in the text while its field has focus, so the edits keep finding the link even
+    /// though the caret is not in the editor.
+    link_anchor: Option<usize>,
 }
 
 /// The bar's layer for the editor `editor_id`.
@@ -182,8 +208,16 @@ pub fn show(ctx: &egui::Context, frame: &BarFrame<'_>, buffer: &mut String) -> B
     let bar_layer = layer(frame.editor_id);
     let state_id = frame.editor_id.with("rich_text_bar_state");
     let mut state: BarState = ctx.data(|data| data.get_temp(state_id)).unwrap_or_default();
-    let mut output = BarOutput { layer: bar_layer, is_changed: false, commands: Vec::new(), wants_page: false };
-    let rows = bar_rows(frame.note_words);
+    let mut output = BarOutput {
+        layer: bar_layer,
+        is_changed: false,
+        is_typing_in_bar: false,
+        commands: Vec::new(),
+        wants_page: false,
+    };
+    let caret = caret_byte(ctx, frame.editor_id, buffer);
+    let link_anchor = link_anchor(&state, buffer, caret);
+    let rows = bar_rows(frame.note_words, link_anchor.is_some());
     let height = rows * BUTTON_SIDE + (rows - 1.0) * BUTTON_GAP + 2.0 * BAR_PADDING;
     let at = Pos2::new(frame.card.left(), frame.card.top() - BAR_GAP - height);
     egui::Area::new(bar_layer.id).order(bar_layer.order).fixed_pos(at).constrain(true).show(ctx, |ui| {
@@ -191,6 +225,9 @@ pub fn show(ctx: &egui::Context, frame: &BarFrame<'_>, buffer: &mut String) -> B
         let bar = widgets::menu_frame().show(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(BUTTON_GAP, BUTTON_GAP);
             let row = ui.horizontal(|ui| button_row(ui, frame, &mut state, buffer, &mut output));
+            if let Some(anchor) = link_anchor {
+                ui.horizontal(|ui| link_row(ui, frame, &mut state, buffer, &mut output, anchor));
+            }
             if let Some(words) = frame.note_words.filter(|words| *words > LONG_NOTE_WORDS) {
                 ui.horizontal(|ui| output.wants_page = long_note_hint(ui, words));
             }
@@ -207,9 +244,67 @@ pub fn show(ctx: &egui::Context, frame: &BarFrame<'_>, buffer: &mut String) -> B
     output
 }
 
-fn bar_rows(note_words: Option<usize>) -> f32 {
+fn bar_rows(note_words: Option<usize>, has_link_row: bool) -> f32 {
     let has_hint = note_words.is_some_and(|words| words > LONG_NOTE_WORDS);
-    1.0 + f32::from(u8::from(has_hint))
+    1.0 + f32::from(u8::from(has_hint)) + f32::from(u8::from(has_link_row))
+}
+
+/// Where the link whose address the popover edits starts (its words' first byte): the link under the caret, or while
+/// the address field has the keyboard (the caret is not in the editor then) the link it was opened on, as long as
+/// it still is one.
+fn link_anchor(state: &BarState, text: &str, caret: usize) -> Option<usize> {
+    if let Some(anchor) = state.link_anchor
+        && span_edit::link_at(text, anchor).is_some()
+    {
+        return Some(anchor);
+    }
+    span_edit::link_at(text, caret).map(|link| link.label.start)
+}
+
+/// The link popover (E9.3): the address of the link under the caret, edited in place, and a button that removes the
+/// link and keeps its words. Typing writes to the text on every keystroke, like the rest of the bar.
+fn link_row(
+    ui: &mut egui::Ui,
+    frame: &BarFrame<'_>,
+    state: &mut BarState,
+    buffer: &mut String,
+    output: &mut BarOutput,
+    anchor: usize,
+) {
+    ui.set_min_height(BUTTON_SIDE);
+    ui.label(egui::RichText::new("Link").font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
+    let was_typing = state.link_anchor.is_some();
+    if !was_typing {
+        state.link_url = span_edit::link_url_at(buffer, anchor).unwrap_or_default();
+    }
+    let field = widgets::Input::new(&mut state.link_url)
+        .hint("Paste or type an address")
+        .width(LINK_FIELD_WIDTH)
+        .id_salt(frame.editor_id.with("link_address"))
+        .show(ui);
+    if field.changed() {
+        let url = state.link_url.clone();
+        output.is_changed |= edit_source(ui.ctx(), frame.editor_id, buffer, |text, selection| {
+            edit_link(text, selection, |text| span_edit::set_link_url(text, anchor, &url))
+        });
+    }
+    state.link_anchor = field.has_focus().then_some(anchor);
+    output.is_typing_in_bar = field.has_focus();
+    let remove = button(Icon::LinkBreak, "Remove link", BarAction::Link);
+    if icon_button(ui, &remove, false, false).clicked() {
+        output.is_changed |= edit_source(ui.ctx(), frame.editor_id, buffer, |text, selection| {
+            edit_link(text, selection, |text| span_edit::remove_link(text, anchor))
+        });
+        state.link_anchor = None;
+    }
+}
+
+/// `change` applied to `text` with the selection kept inside it; the text as it was when `change` finds no link.
+fn edit_link(text: &str, selection: Selection, change: impl FnOnce(&str) -> Option<edit::Edited>) -> edit::Edited {
+    let Some(edited) = change(text) else { return edit::Edited { text: text.to_owned(), selection } };
+    let clamp = |offset: usize| edited.text.floor_char_boundary(offset.min(edited.text.len()));
+    let selection = Selection::new(clamp(selection.anchor), clamp(selection.head));
+    edit::Edited { selection, ..edited }
 }
 
 /// The bar's buttons. Returns the left edge (screen x) of the colour button whose list is open.
@@ -226,6 +321,22 @@ fn button_row(
         state.dropdown = toggled(state.dropdown, Dropdown::Blocks);
     }
     let mut open_button_left = None;
+    let (size, weight) = span_edit::font_at(buffer, caret);
+    let font_buttons = [
+        (FontAttribute::Size, size.map_or_else(|| "Size".to_owned(), |size| size.to_string()), SIZE_BUTTON_WIDTH),
+        (FontAttribute::Weight, weight_label(weight), WEIGHT_BUTTON_WIDTH),
+    ];
+    for (attribute, label, width) in font_buttons {
+        let is_open = state.dropdown == Dropdown::Font(attribute);
+        let tooltip = if attribute == FontAttribute::Size { "Text size" } else { "Text weight" };
+        let response = dropdown_button(ui, &label, width, is_open, tooltip);
+        if is_open {
+            open_button_left = Some(response.rect.left());
+        }
+        if response.clicked() {
+            state.dropdown = toggled(state.dropdown, Dropdown::Font(attribute));
+        }
+    }
     for group in GROUPS.iter() {
         divider(ui);
         for bar_button in group.iter() {
@@ -320,6 +431,17 @@ fn dropdown(
                 });
             });
         }
+        Dropdown::Font(attribute) => {
+            widgets::menu_frame().show(ui, |ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(FONT_LIST_WIDTH);
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    if font_rows(ui, frame, attribute, buffer, output) {
+                        state.dropdown = Dropdown::Closed;
+                    }
+                });
+            });
+        }
         Dropdown::Colors(attribute) => {
             widgets::menu_frame().show(ui, |ui| {
                 ui.spacing_mut().item_spacing = vec2(BUTTON_GAP, BUTTON_GAP);
@@ -331,6 +453,44 @@ fn dropdown(
             });
         }
     }
+}
+
+/// The weight list's button text: the weight's name, or its number when it has none.
+fn weight_label(weight: Option<u16>) -> String {
+    let Some(weight) = weight else { return "Weight".to_owned() };
+    let named = WEIGHTS.iter().find(|(_, value)| *value == weight);
+    named.map_or_else(|| weight.to_string(), |(name, _)| (*name).to_owned())
+}
+
+/// The size or weight rows: "Default" first (it clears the span's own setting), then one row per choice, the
+/// caret's current one checked. Returns true when one was picked.
+fn font_rows(
+    ui: &mut egui::Ui,
+    frame: &BarFrame<'_>,
+    attribute: FontAttribute,
+    buffer: &mut String,
+    output: &mut BarOutput,
+) -> bool {
+    let caret = caret_byte(ui.ctx(), frame.editor_id, buffer);
+    let (size, weight) = span_edit::font_at(buffer, caret);
+    let current = if attribute == FontAttribute::Size { size } else { weight };
+    let choices: Vec<(String, Option<u16>)> = match attribute {
+        FontAttribute::Size => SIZES.iter().map(|size| (size.to_string(), Some(*size))).collect(),
+        FontAttribute::Weight => WEIGHTS.iter().map(|(name, value)| ((*name).to_owned(), Some(*value))).collect(),
+    };
+    let mut rows = vec![("Default".to_owned(), None)];
+    rows.extend(choices);
+    let mut picked = None;
+    for (label, value) in &rows {
+        let kind = if *value == current { MenuRowKind::Checked } else { MenuRowKind::Default };
+        if widgets::menu_row(ui, kind, None, label, "").clicked() {
+            picked = Some(*value);
+        }
+    }
+    let Some(value) = picked else { return false };
+    let edit = |text: &str, selection| span_edit::set_font(text, selection, attribute, value);
+    output.is_changed |= edit_source(ui.ctx(), frame.editor_id, buffer, edit);
+    true
 }
 
 /// One row per block style, the caret line's style checked. Returns true when one was picked.
@@ -467,7 +627,12 @@ fn long_note_hint(ui: &mut egui::Ui, words: usize) -> bool {
 
 /// "Paragraph ▾": the caret line's block style; a click opens the dropdown.
 fn block_button(ui: &mut egui::Ui, label: &str, is_open: bool) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(BLOCK_BUTTON_WIDTH, BUTTON_SIDE), Sense::click());
+    dropdown_button(ui, label, BLOCK_BUTTON_WIDTH, is_open, "Block style")
+}
+
+/// A bar button with a label and a caret ("24 ▾"); a click opens a list under it.
+fn dropdown_button(ui: &mut egui::Ui, label: &str, width: f32, is_open: bool, tooltip: &str) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(width, BUTTON_SIDE), Sense::click());
     let fill = if is_open || response.is_pointer_button_down_on() {
         theme::bg_pressed()
     } else if response.hovered() {
@@ -482,7 +647,7 @@ fn block_button(ui: &mut egui::Ui, label: &str, is_open: bool) -> egui::Response
     let caret_center = pos2(rect.right() - BLOCK_BUTTON_PADDING - CARET_SIDE / 2.0, rect.center().y);
     let caret = Rect::from_center_size(caret_center, Vec2::splat(CARET_SIDE));
     icons::paint(painter, caret, Icon::CaretDown, theme::icon_secondary());
-    response.tooltip("Block style")
+    response.tooltip(tooltip)
 }
 
 /// A 32 px bar button; `is_on` is the pressed fill, `has_dropdown` the kit's small corner marker.
@@ -532,6 +697,41 @@ mod tests {
     fn a_code_block_in_the_middle_of_a_line_splits_it() {
         let edited = insert_code_block("ab", Selection::caret(1));
         assert_eq!(edited.text, "a\n```\n\n```\nb");
+    }
+
+    #[test]
+    fn the_link_popover_follows_the_caret_and_keeps_its_link_while_the_field_has_the_keyboard() {
+        let text = "a [one](https://x.y) b [two](https://z.w)";
+        let idle = BarState::default();
+        assert_eq!(link_anchor(&idle, text, 0), None);
+        assert_eq!(link_anchor(&idle, text, 5), Some(3));
+        assert_eq!(link_anchor(&idle, text, 25), Some(24));
+        // Typing in the field leaves the caret wherever it was; the stored link wins.
+        let typing = BarState { link_anchor: Some(3), ..Default::default() };
+        assert_eq!(link_anchor(&typing, text, 25), Some(3));
+        // A stored link that is gone (removed, or the text changed) falls back to the caret.
+        assert_eq!(link_anchor(&typing, "no links", 2), None);
+    }
+
+    #[test]
+    fn editing_a_links_address_keeps_the_selection_inside_the_text() {
+        let text = "see [docs](https://old.example) now";
+        let selection = Selection::new(6, 8);
+        let edited = edit_link(text, selection, |text| span_edit::set_link_url(text, 5, "https://new.example"));
+        assert_eq!(edited.text, "see [docs](https://new.example) now");
+        assert_eq!(edited.selection, selection);
+        let removed = edit_link(text, Selection::caret(text.len()), |text| span_edit::remove_link(text, 5));
+        assert_eq!(removed.text, "see docs now");
+        assert_eq!(removed.selection, Selection::caret(removed.text.len()));
+        let untouched = edit_link("plain", Selection::caret(2), |text| span_edit::remove_link(text, 2));
+        assert_eq!((untouched.text.as_str(), untouched.selection), ("plain", Selection::caret(2)));
+    }
+
+    #[test]
+    fn the_weight_button_names_the_weight_or_shows_its_number() {
+        assert_eq!(weight_label(None), "Weight");
+        assert_eq!(weight_label(Some(600)), "Semibold");
+        assert_eq!(weight_label(Some(650)), "650");
     }
 
     #[test]

@@ -431,3 +431,47 @@ fn links_are_listed_while_editing_so_broken_ones_can_be_struck() {
         assert_eq!(shown.link_regions().count(), 1, "the card lists the same link");
     });
 }
+#[test]
+fn a_span_with_its_own_size_makes_its_row_taller_and_wider_and_the_markup_stays_hidden() {
+    in_frame(|ctx| {
+        let plain = display(ctx, "Spring sale starts today");
+        let sized = display(ctx, "Spring [sale]{size=48} starts today");
+        let (tall, short) = (sized.galley.size().y, plain.galley.size().y);
+        assert!(tall > short * 2.0, "{tall} vs {short}");
+        assert!(text_width(&sized) > text_width(&plain));
+        let hidden = display(ctx, "Spring [sale]{size=14} starts today");
+        let drift = (text_width(&hidden) - text_width(&plain)).abs();
+        assert!(drift < text_width(&plain) * 0.1, "a span at the label's size adds no width: {drift}");
+        assert_eq!(sized.galley.text(), "Spring [sale]{size=48} starts today");
+    });
+}
+
+#[test]
+fn a_span_size_is_in_world_units_and_follows_the_zoom() {
+    in_frame(|ctx| {
+        let source = "a [big]{size=40} b";
+        let at_one = layout(ctx, source, &LayoutParams { scale: 1.0, ..params(400.0) }, Mode::Display);
+        let at_two = layout(ctx, source, &LayoutParams { scale: 2.0, ..params(400.0) }, Mode::Display);
+        let ratio = at_two.galley.size().y / at_one.galley.size().y;
+        assert!((ratio - 2.0).abs() < 0.1, "{ratio}");
+        // The label's own size does not change what a span's size means.
+        let larger_label = RichLook { font_size: 28.0, ..RichLook::default() };
+        let params = LayoutParams { width: 400.0, scale: 1.0, look: larger_label };
+        let in_big_label = layout(ctx, "[big]{size=40}", &params, Mode::Display);
+        let in_small_label = display(ctx, "[big]{size=40}");
+        assert!((in_big_label.galley.size().y - in_small_label.galley.size().y).abs() < 1.0);
+    });
+}
+
+#[test]
+fn a_span_weight_changes_the_face_and_so_the_width() {
+    in_frame(|ctx| {
+        let regular = text_width(&display(ctx, "Revenue"));
+        let heavy = text_width(&display(ctx, "[Revenue]{weight=800}"));
+        let bold = text_width(&display(ctx, "**Revenue**"));
+        assert!(heavy > regular, "{heavy} vs {regular}");
+        assert!((heavy - bold).abs() < 0.5, "800 and bold draw in the same bundled face: {heavy} vs {bold}");
+        let light = text_width(&display(ctx, "[Revenue]{weight=300}"));
+        assert!((light - regular).abs() < 0.5, "300 draws in Regular, the lightest bundled");
+    });
+}

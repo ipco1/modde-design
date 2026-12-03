@@ -11,7 +11,7 @@ use fc_core::command::{Command, Outcome};
 use fc_core::design_tree::{self, DesignApply, DesignCommand, DesignMove, DesignRead, Node, Problem};
 use fc_core::query::BoardView;
 use fc_core::remote::Request;
-use fc_core::variables::{Variable, VariableModeSet, VariablesCommand, VariablesSet};
+use fc_core::variables::{FontReplace, Variable, VariableModeSet, VariablesCommand, VariablesSet};
 use fc_core::{BoardId, Id};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -67,6 +67,7 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         kind_tool!("variables_set", Variables, VariablesCommand::Set, VariablesSet),
         kind_tool!("variables_mode_set", Variables, VariablesCommand::ModeSet, VariableModeSet),
+        kind_tool!("variables_replace_font", Variables, VariablesCommand::ReplaceFont, FontReplace),
         Tool {
             name: "moodboard_read",
             desc: Desc::Schema("Reads a board's colours, images and fonts."),
@@ -95,6 +96,7 @@ pub(super) fn variables_tool_name(cmd: &VariablesCommand) -> &'static str {
     match cmd {
         VariablesCommand::Set(_) => "variables_set",
         VariablesCommand::ModeSet(_) => "variables_mode_set",
+        VariablesCommand::ReplaceFont(_) => "variables_replace_font",
     }
 }
 
@@ -370,6 +372,10 @@ One call holds many operations; it is one undo step and all or nothing. Insert w
 - Text: plain `text`; `font_size`, `font_family` (default Inter), `font_weight` 400/500/600, `line_height` (×size),
   `letter_spacing` (px), `text_align`. Without a width it grows with its words; `width: "fill"` or a number wraps.
   The answer gives measured sizes.
+- Words in different looks: `rich_text` instead of `text`, in the rich-text Markdown dialect: `**bold**`, `*italic*`,
+  `[a word]{size=48 weight=800 color=red}` (size in world units 4–1000, weight 100–900), `[docs](https://…)`.
+  `design_read` with `fields: ["text"]` returns `rich_text` for a text that has formatting; send it back as it is
+  to rewrite the same words. The layer grows to its tallest span.
 - Icons: `{"type": "icon", "icon": "magnifying-glass", "width": 16, "height": 16, "color": "$fg-2"}` (Phosphor;
   `icon_search` finds names).
 - `key` names a node; later ops (and later inserts' `parent`) use `"@key"`. The answer maps keys to ids.

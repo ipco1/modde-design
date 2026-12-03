@@ -8,6 +8,7 @@ use crate::theme;
 use eframe::egui::{Color32, FontFamily, FontId, Stroke, TextFormat};
 use fc_core::Rgba;
 use fc_core::project_info::ProjectColor;
+use fc_core::richtext::SpanStyle;
 use fc_core::richtext::inline::{Run, RunRole};
 use fc_core::richtext::lines::LineKind;
 use fc_core::color::palette::{self, Theme};
@@ -354,12 +355,8 @@ pub fn run_format(context: &FormatContext, run: &Run) -> TextFormat {
     if style.link.is_some() {
         format.color = theme::accent();
     }
-    if style.is_bold && context.metrics.weight != Weight::Mono && run.role != RunRole::Code {
-        let faces = look.typesetting.as_ref().and_then(|typesetting| typesetting.faces.as_ref());
-        format.font_id = match faces {
-            Some(faces) => FontId::new(format.font_id.size, faces.bold.clone()),
-            None => theme::semibold(format.font_id.size),
-        };
+    if run.role != RunRole::Code {
+        apply_span_font(context, style, &mut format);
     }
     format.italics |= style.is_italic;
     if let Some(fill) = highlight {
@@ -374,4 +371,37 @@ pub fn run_format(context: &FormatContext, run: &Run) -> TextFormat {
         format.strikethrough = stroke;
     }
     format
+}
+
+/// Weights from this one up draw in the bold face; the app bundles Regular, Medium and SemiBold, so SemiBold is the
+/// heaviest it can show (as in `canvas::cards::text::weight_of`).
+const BOLD_FROM_WEIGHT: u16 = 600;
+/// Weights from this one up (and under [`BOLD_FROM_WEIGHT`]) draw in Medium when the label has no faces of its own.
+const MEDIUM_FROM_WEIGHT: u16 = 451;
+
+/// A span's own size and weight (E3.3, E12.1) on top of the line's format: `size=…` sets the text size and scales the
+/// line height with it, `**bold**` and `weight=…` pick the bold or regular face. Code and monospace lines keep theirs.
+fn apply_span_font(context: &FormatContext, style: &SpanStyle, format: &mut TextFormat) {
+    if let Some(size) = style.font_size {
+        // A span's size is absolute, in world units like a label's own font size.
+        let old_size = format.font_id.size.max(f32::EPSILON);
+        let points = f32::from(size) * context.scale;
+        let line_ratio = format.line_height.map_or(1.0, |height| height / old_size);
+        format.font_id.size = points;
+        format.line_height = Some(points * line_ratio);
+        format.extra_letter_spacing *= points / old_size;
+    }
+    if context.metrics.weight == Weight::Mono {
+        return;
+    }
+    let Some(weight) = style.effective_weight() else { return };
+    let faces = context.look.typesetting.as_ref().and_then(|typesetting| typesetting.faces.as_ref());
+    let size = format.font_id.size;
+    format.font_id = match (faces, weight) {
+        (Some(faces), BOLD_FROM_WEIGHT..) => FontId::new(size, faces.bold.clone()),
+        (Some(faces), _) => FontId::new(size, faces.regular.clone()),
+        (None, BOLD_FROM_WEIGHT..) => theme::semibold(size),
+        (None, MEDIUM_FROM_WEIGHT..) => theme::medium(size),
+        (None, _) => theme::regular(size),
+    };
 }

@@ -145,17 +145,7 @@ fn weight_select(
 
 /// CSS's names for the weights.
 pub(super) fn weight_name(weight: u16) -> &'static str {
-    match weight {
-        100 => "Thin",
-        200 => "Extra light",
-        300 => "Light",
-        400 => "Regular",
-        500 => "Medium",
-        600 => "Semibold",
-        700 => "Bold",
-        800 => "Extra bold",
-        _ => "Black",
-    }
+    fc_core::typeface::weight_name(weight)
 }
 
 /// Line height and letter spacing, then paragraph spacing and max lines.

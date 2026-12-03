@@ -82,6 +82,27 @@ pub fn cached(typeface: Option<&Typeface>) -> Option<FontFaces> {
     answers().lock().get(&request).cloned()
 }
 
+/// Why `family` can't be drawn, once the font loader has given up on it: not installed, not on Google Fonts, not
+/// copied into the project. `None` for a bundled family, one still loading and one that is ready (E7.5, the missing
+/// fonts list). Asks for the face like drawing does, so the first call starts the load.
+pub fn missing_reason(
+    ctx: &egui::Context,
+    project_fonts: &[ProjectFont],
+    family: &str,
+    style: Style,
+) -> Option<String> {
+    if bundled(family, style.weight).is_some() {
+        return None;
+    }
+    let font = project_font(project_fonts, family);
+    let library = fonts::library(ctx);
+    let mut library = library.lock();
+    match library.face_in_style(ctx, &font, style) {
+        Face::Missing(reason) => Some(reason.to_owned()),
+        Face::Ready { .. } | Face::Loading => None,
+    }
+}
+
 fn ready_family(face: Face<'_>) -> Option<FontFamily> {
     match face {
         Face::Ready { family, .. } => Some(family),

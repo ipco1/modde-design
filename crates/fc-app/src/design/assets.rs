@@ -68,6 +68,7 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
             let query = app.design_ui.assets.search.trim().to_lowercase();
             local_library(app, ui, &query);
             super::components::assets_section(app, ui, &query);
+            super::missing_fonts::assets_section(app, ui, &query);
             super::styles::assets_section(app, ui, &query);
             colors(app, ui, &query);
             fonts(app, ui, &query);
@@ -172,7 +173,7 @@ fn fill_selection(app: &mut FrankApp, color: Rgba) {
 }
 
 fn fonts(app: &mut FrankApp, ui: &mut Ui, query: &str) {
-    widgets::section_header(ui, "Text styles", None);
+    widgets::section_header(ui, "Fonts", None);
     let project_fonts = app.ws.project_info(app.current).fonts.clone();
     let bundled = super::font_picker::BUNDLED_FAMILIES.iter().map(|name| (*name).to_owned());
     let mut families: Vec<String> = bundled.collect();

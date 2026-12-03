@@ -10,7 +10,9 @@
 
 use crate::color::ColorRef;
 use crate::color::palette::DEFAULT_HIGHLIGHT;
-use super::tree::{LinkTarget, SpanStyle};
+use super::tree::{
+    LinkTarget, MAX_SPAN_FONT_SIZE, MAX_SPAN_FONT_WEIGHT, MIN_SPAN_FONT_SIZE, MIN_SPAN_FONT_WEIGHT, SpanStyle,
+};
 use std::ops::Range;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -81,6 +83,12 @@ impl BracketStyle {
                 }
                 if added.highlight.is_some() {
                     style.highlight = added.highlight;
+                }
+                if added.font_size.is_some() {
+                    style.font_size = added.font_size;
+                }
+                if added.font_weight.is_some() {
+                    style.font_weight = added.font_weight;
                 }
                 style.is_bold |= added.is_bold;
                 style.is_italic |= added.is_italic;
@@ -374,14 +382,18 @@ pub(crate) fn unescape(text: &str) -> String {
     out
 }
 
-/// `color=red highlight=#ffee00 bold italic underline strike`. Unknown words or values make the whole bracket plain
-/// text. The mark words exist so that any tree can be written (see `serialize.rs`); people use the delimiters.
+/// `color=red highlight=#ffee00 size=24 weight=700 bold italic underline strike`. Unknown words or values make the
+/// whole bracket plain text. A size or weight outside its range is unknown too. The mark words exist so that any tree can be written (see `serialize.rs`); people use the delimiters.
 fn parse_attributes(text: &str) -> Option<BracketStyle> {
     let mut style = SpanStyle::default();
     for word in text.split_whitespace() {
         match word.split_once('=') {
             Some(("color", value)) => style.color = Some(ColorRef::parse(value)?),
             Some(("highlight", value)) => style.highlight = Some(ColorRef::parse(value)?),
+            Some(("size", value)) => style.font_size = Some(whole_in(value, MIN_SPAN_FONT_SIZE, MAX_SPAN_FONT_SIZE)?),
+            Some(("weight", value)) => {
+                style.font_weight = Some(whole_in(value, MIN_SPAN_FONT_WEIGHT, MAX_SPAN_FONT_WEIGHT)?);
+            }
             Some(_) => return None,
             None => match word {
                 "bold" => style.is_bold = true,
@@ -396,6 +408,11 @@ fn parse_attributes(text: &str) -> Option<BracketStyle> {
         return None;
     }
     Some(BracketStyle::Attributes(style))
+}
+
+/// `value` as a whole number from `min` to `max`.
+fn whole_in(value: &str, min: u16, max: u16) -> Option<u16> {
+    value.parse::<u16>().ok().filter(|number| (min..=max).contains(number))
 }
 
 /// Emphasis constructs: which emphasis, and the content range it covers.
@@ -685,7 +702,8 @@ mod tests {
 
     #[test]
     fn unknown_attributes_and_bare_brackets_are_text() {
-        assert_eq!(styled("[x]{size=9} [y] [z](").len(), 1);
+        assert_eq!(styled("[x]{size=big} [y] [z](").len(), 1);
+        assert_eq!(styled("[x]{size=3} [y]{weight=950} [z]{weight=0}").len(), 1, "values out of range are text");
     }
 
     #[test]
@@ -723,5 +741,24 @@ mod tests {
         assert_eq!(text, "*not italic*");
         assert!(styles.iter().all(|(_, style)| *style == SpanStyle::default()));
         assert_eq!(styled("a\\b"), vec![("a\\b", SpanStyle::default())]);
+    }
+
+    #[test]
+    fn size_and_weight_attributes_style_their_content() {
+        let styles = styled("[big]{size=32 weight=700} [light]{weight=300 color=red} [**both**]{size=20}");
+        assert_eq!(styles[0].1.font_size, Some(32));
+        assert_eq!(styles[0].1.font_weight, Some(700));
+        assert_eq!(styles[2].1.font_weight, Some(300));
+        assert_eq!(styles[2].1.font_size, None);
+        assert_eq!(styles[2].1.color, ColorRef::parse("red"));
+        assert_eq!(styles[4].1.font_size, Some(20));
+        assert!(styles[4].1.is_bold);
+    }
+
+    #[test]
+    fn a_nested_size_replaces_the_outer_one() {
+        let styles = styled("[a [b]{size=40} c]{size=20}");
+        let sizes: Vec<Option<u16>> = styles.iter().map(|(_, style)| style.font_size).collect();
+        assert_eq!(sizes, vec![Some(20), Some(40), Some(20)]);
     }
 }

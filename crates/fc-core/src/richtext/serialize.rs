@@ -186,11 +186,11 @@ fn write_colour_groups(spans: &[Span], writing: Writing) -> String {
     let mut out = String::new();
     let mut index = 0;
     while index < spans.len() {
-        let (color, highlight) = (spans[index].style.color, spans[index].style.highlight);
-        let end = run_end(spans, index, |span| span.style.color == color && span.style.highlight == highlight);
+        let group = Attributes::of(&spans[index].style);
+        let end = run_end(spans, index, |span| Attributes::of(&span.style) == group);
         let inner = write_marks(&spans[index..end], writing);
-        if color.is_some() || highlight.is_some() {
-            out.push_str(&format!("[{inner}]{{{}}}", attributes(color, highlight)));
+        if group.is_set() {
+            out.push_str(&format!("[{inner}]{{{group}}}"));
         } else {
             out.push_str(&inner);
         }
@@ -207,9 +207,9 @@ fn write_as_attributes(spans: &[Span]) -> String {
         write_content(&mut content, span, Writing::Attributes);
         let mut words: Vec<String> =
             Mark::ALL.into_iter().filter(|mark| mark.is_on(&span.style)).map(|mark| mark.word().to_owned()).collect();
-        let colors = attributes(span.style.color, span.style.highlight);
-        if !colors.is_empty() {
-            words.push(colors);
+        let attributes = Attributes::of(&span.style);
+        if attributes.is_set() {
+            words.push(attributes.to_string());
         }
         if words.is_empty() {
             out.push_str(&content);
@@ -220,15 +220,47 @@ fn write_as_attributes(spans: &[Span]) -> String {
     out
 }
 
-fn attributes(color: Option<ColorRef>, highlight: Option<ColorRef>) -> String {
-    let mut parts = Vec::new();
-    if let Some(color) = color {
-        parts.push(format!("color={color}"));
+/// The key=value attributes of a `[text]{...}` span: what a style sets besides the delimiter marks and the link.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Attributes {
+    color: Option<ColorRef>,
+    highlight: Option<ColorRef>,
+    font_size: Option<u16>,
+    font_weight: Option<u16>,
+}
+
+impl Attributes {
+    fn of(style: &SpanStyle) -> Self {
+        Attributes {
+            color: style.color,
+            highlight: style.highlight,
+            font_size: style.font_size,
+            font_weight: style.font_weight,
+        }
     }
-    if let Some(highlight) = highlight {
-        parts.push(format!("highlight={highlight}"));
+
+    fn is_set(&self) -> bool {
+        self.color.is_some() || self.highlight.is_some() || self.font_size.is_some() || self.font_weight.is_some()
     }
-    parts.join(" ")
+}
+
+impl std::fmt::Display for Attributes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut parts = Vec::new();
+        if let Some(color) = self.color {
+            parts.push(format!("color={color}"));
+        }
+        if let Some(highlight) = self.highlight {
+            parts.push(format!("highlight={highlight}"));
+        }
+        if let Some(size) = self.font_size {
+            parts.push(format!("size={size}"));
+        }
+        if let Some(weight) = self.font_weight {
+            parts.push(format!("weight={weight}"));
+        }
+        f.write_str(&parts.join(" "))
+    }
 }
 
 /// The delimiter marks, closed innermost first. Marks that start together open longest-lasting first, so the
@@ -305,7 +337,7 @@ fn code_span(code: &str) -> String {
     if needs_padding { format!("{fence} {code} {fence}") } else { format!("{fence}{code}{fence}") }
 }
 
-fn escape_url(url: &str) -> String {
+pub(crate) fn escape_url(url: &str) -> String {
     let mut out = String::with_capacity(url.len());
     for c in url.chars() {
         if c == ')' || c == '\\' {
@@ -361,6 +393,20 @@ mod tests {
         for source in sources {
             assert_eq!(round_trip(source), source);
         }
+    }
+
+    #[test]
+    fn size_and_weight_are_written_as_attributes_and_read_back() {
+        let big = SpanStyle { font_size: Some(32), font_weight: Some(800), ..Default::default() };
+        let text = paragraph(vec![Span::plain("a "), Span::text("big", big), Span::plain(" word")]);
+        let written = to_markdown(&text);
+        assert_eq!(written, "a [big]{size=32 weight=800} word");
+        assert_eq!(parse(&written), text);
+        assert_eq!(round_trip("[x]{weight=300 color=red size=9}"), "[x]{color=red size=9 weight=300}");
+        let bold_and_big = SpanStyle { is_bold: true, font_size: Some(20), ..Default::default() };
+        let text = paragraph(vec![Span::text("both", bold_and_big)]);
+        assert_eq!(to_markdown(&text), "[**both**]{size=20}");
+        assert_eq!(parse(&to_markdown(&text)), text);
     }
 
     #[test]
@@ -472,6 +518,12 @@ mod tests {
                 }
                 if random.chance(6) {
                     style.highlight = Some(ColorRef::Custom { rgba: crate::Rgba::rgb(1, 2, 3) });
+                }
+                if random.chance(6) {
+                    style.font_size = Some([4, 12, 24, 1000][random.below(4)]);
+                }
+                if random.chance(6) {
+                    style.font_weight = Some([100, 400, 700, 900][random.below(4)]);
                 }
                 if random.chance(5) {
                     style.link = Some(if random.chance(2) {

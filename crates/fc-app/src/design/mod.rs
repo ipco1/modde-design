@@ -27,6 +27,7 @@ pub mod icon_picker;
 pub mod keys;
 pub mod layers;
 pub mod layout_guides;
+pub mod missing_fonts;
 pub mod overlay;
 pub mod pick;
 pub(crate) mod pixel_preview;
@@ -45,6 +46,8 @@ mod canvas_tests;
 mod glass_bench;
 #[cfg(test)]
 mod paint_panel_tests;
+#[cfg(test)]
+mod styles_tests;
 #[cfg(test)]
 mod ux_tests;
 #[cfg(test)]
