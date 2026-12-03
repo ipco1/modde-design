@@ -163,3 +163,14 @@ fn words_that_are_not_in_the_note_start_no_thread() {
     assert_eq!(harness.app.doc.items.len(), before, "a refused command adds nothing");
     assert_eq!(harness.app.canvas.editing, None);
 }
+
+#[test]
+fn starting_a_comment_while_comments_are_hidden_shows_them_again() {
+    let mut harness = Harness::new("on-hidden");
+    let image = picture(&mut harness);
+    harness.app.canvas.view.are_comments_hidden = true;
+    cards::comment_start(&mut harness.app, image);
+    assert!(!harness.app.canvas.view.are_comments_hidden, "the new thread is there to be typed in");
+    let thread = harness.app.sel.single().expect("the new thread is selected");
+    assert!(matches!(harness.app.doc.item(thread).unwrap().kind, ItemKind::Comment(_)));
+}

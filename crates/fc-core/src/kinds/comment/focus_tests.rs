@@ -204,3 +204,72 @@ fn a_thread_copied_without_its_item_forgets_the_words_and_the_place() {
     alone.follow_copy(&new_ids);
     assert_eq!((alone.anchor, alone.spot), (None, None), "a free comment points at nothing");
 }
+
+/// A board of `notes` notes with a thread about the words, a place or the whole of every note that has an index
+/// divisible by `every`.
+fn heavy_board(notes: usize, every: usize) -> Document {
+    let mut doc = Document::default();
+    let user = Stamp::new(Author::User, 1);
+    for index in 0..notes {
+        let center = v2((index % 50) as f32 * 400.0, (index / 50) as f32 * 300.0);
+        let text = format!("note {index}: too dark for the cover, too small for the wall");
+        let item = doc.add_item(ItemKind::Note { text }, center, v2(300.0, 100.0));
+        if index % every != 0 {
+            continue;
+        }
+        let about_words = Some(quote("too dark", 0));
+        let about_place = Some(Spot { x: 0.5, y: 0.5 });
+        let (words, place) = match index % 3 {
+            0 => (about_words, None),
+            1 => (None, about_place),
+            _ => (None, None),
+        };
+        apply(&mut doc, &start(item, words, place), &user).unwrap();
+    }
+    doc
+}
+
+#[test]
+fn on_a_heavy_board_every_thread_still_follows_and_marks_its_words_and_place() {
+    let mut doc = heavy_board(2_000, 5);
+    assert_eq!(doc.items.len(), 2_000 + 400);
+    for item in doc.items.iter_mut().filter(|item| matches!(item.kind, ItemKind::Note { .. })) {
+        item.transform.pos.y += 1_000.0;
+    }
+    follow_anchors(&mut doc);
+    let by_item = open_counts(&doc);
+    assert_eq!(by_item.len(), 400);
+    let marks = open_quote_marks(&doc);
+    assert_eq!(marks.len(), 134, "a third of the threads quote words that are in their notes' text");
+    assert_eq!(open_spots(&doc).len(), 133, "a third point at a place");
+    for (note, count) in by_item {
+        let thread = threads_on(&doc, note).next().expect("a thread");
+        assert_eq!(count, 1);
+        let note_top = doc.item(note).unwrap().transform.aabb().min.y;
+        let card = doc.item(thread.0).unwrap();
+        assert_eq!(card.transform.pos.y - card.transform.size.y * 0.5, note_top, "level with its note");
+    }
+}
+
+/// Prints how long `work` takes, on average over 200 calls.
+fn time(label: &str, mut work: impl FnMut()) {
+    let runs = 200;
+    let started = std::time::Instant::now();
+    for _ in 0..runs {
+        work();
+    }
+    println!("{label}: {:.1} µs a call", started.elapsed().as_secs_f64() * 1e6 / f64::from(runs));
+}
+
+/// Times what a board with many threads pays: after every command, and when the canvas reads the board again.
+/// Run with `cargo test -p fc-core -- --ignored --nocapture heavy_board_timings`.
+#[test]
+#[ignore = "a timing: run it by hand with --nocapture"]
+fn heavy_board_timings() {
+    let mut doc = heavy_board(2_000, 5);
+    println!("{} items, {} open threads", doc.items.len(), open_counts(&doc).len());
+    time("open_counts", || drop(open_counts(&doc)));
+    time("open_quote_marks", || drop(open_quote_marks(&doc)));
+    time("open_spots", || drop(open_spots(&doc)));
+    time("follow_anchors (after every command)", || follow_anchors(&mut doc));
+}

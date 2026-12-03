@@ -10,7 +10,7 @@ use crate::command::CommandError;
 use crate::model::{Document, Id, ItemKind};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 /// Longest quote, in characters. The app quotes the first characters of a longer selection.
@@ -125,16 +125,22 @@ pub fn open_quote_marks(doc: &Document) -> BTreeMap<Id, Vec<QuoteMark>> {
     if wanted.is_empty() {
         return BTreeMap::new();
     }
-    let targets: HashSet<Id> = wanted.iter().map(|(_, target, _)| *target).collect();
-    let mut texts: HashMap<Id, &str> = HashMap::with_capacity(targets.len());
-    for item in doc.items.iter().filter(|item| targets.contains(&item.id)) {
-        if let Some(text) = quotable_text(&item.kind) {
-            texts.insert(item.id, text);
+    // The text of each quoted item, found in one pass over the board; `texts[n]` belongs to `targets[n]`.
+    let mut targets: Vec<Id> = wanted.iter().map(|(_, target, _)| *target).collect();
+    targets.sort_unstable();
+    targets.dedup();
+    let mut texts: Vec<Option<&str>> = vec![None; targets.len()];
+    for item in &doc.items {
+        if let Ok(slot) = targets.binary_search(&item.id)
+            && texts[slot].is_none()
+        {
+            texts[slot] = quotable_text(&item.kind);
         }
     }
     let mut marks: BTreeMap<Id, Vec<QuoteMark>> = BTreeMap::new();
     for (thread, target, quote) in wanted {
-        let Some(text) = texts.get(&target) else { continue };
+        let Ok(slot) = targets.binary_search(&target) else { continue };
+        let Some(text) = texts[slot] else { continue };
         if let Some(range) = quote_range(text, quote) {
             marks.entry(target).or_default().push(QuoteMark { thread, range });
         }

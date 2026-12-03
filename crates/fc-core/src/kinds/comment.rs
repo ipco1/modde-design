@@ -27,7 +27,7 @@ use crate::project_info::Person;
 use crate::workspace::BoardId;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 pub use quote::{MAX_QUOTE_CHARS, QuoteMark, TextQuote, open_quote_marks, quotable_text, quote_range};
 pub use spot::{Spot, SpotMark, open_spots};
@@ -372,30 +372,32 @@ fn anchored_center(item_right: f32, top: f32, size: V2) -> V2 {
 /// file holds, is ignored: two threads would chase each other.
 pub(crate) fn follow_anchors(doc: &mut Document) {
     // The anchored threads of each item, as their places in `doc.items`, in board order.
-    let mut stacks: BTreeMap<Id, Vec<usize>> = BTreeMap::new();
+    let mut stacks: BTreeMap<Id, Stack> = BTreeMap::new();
     for (index, item) in doc.items.iter().enumerate() {
         if let ItemKind::Comment(CommentThread { anchor: Some(target), .. }) = &item.kind {
-            stacks.entry(*target).or_default().push(index);
+            stacks.entry(*target).or_default().threads.push(index);
         }
     }
     // Most boards have no thread: they stop here. This runs after every command, a drag's included.
     if stacks.is_empty() {
         return;
     }
-    // One map, built once, instead of a search of the whole board for each item.
-    let mut place_of: HashMap<Id, usize> = HashMap::with_capacity(doc.items.len());
+    // The place of each item that has threads (the first one if a hand-edited file repeats an id). A lookup in the
+    // few stacks costs less than a map of the whole board.
     for (index, item) in doc.items.iter().enumerate() {
-        place_of.entry(item.id).or_insert(index);
+        if let Some(stack) = stacks.get_mut(&item.id) {
+            stack.item.get_or_insert(index);
+        }
     }
-    for (target, threads) in stacks {
-        let Some(&target_place) = place_of.get(&target) else { continue };
-        let target_item = &doc.items[target_place];
-        if matches!(target_item.kind, ItemKind::Comment(_)) {
+    for stack in stacks.into_values() {
+        let Some(item_place) = stack.item else { continue };
+        let item = &doc.items[item_place];
+        if matches!(item.kind, ItemKind::Comment(_)) {
             continue;
         }
-        let bounds = target_item.transform.aabb();
+        let bounds = item.transform.aabb();
         let mut top = bounds.min.y;
-        for thread in threads {
+        for thread in stack.threads {
             let card = &mut doc.items[thread];
             let size = card.transform.size * card.transform.scale;
             let center = anchored_center(bounds.max.x, top, size);
@@ -405,6 +407,15 @@ pub(crate) fn follow_anchors(doc: &mut Document) {
             top += size.y + STACK_GAP;
         }
     }
+}
+
+/// The threads of one item, as places in `doc.items`.
+#[derive(Default)]
+struct Stack {
+    /// The item's own place; `None` when it is gone.
+    item: Option<usize>,
+    /// The threads, in board order.
+    threads: Vec<usize>,
 }
 
 /// The anchored threads of `target`, in board order.
@@ -429,8 +440,8 @@ pub fn open_counts(doc: &Document) -> BTreeMap<Id, usize> {
     if counts.is_empty() {
         return counts;
     }
-    // One set of the board's ids instead of a search of the whole board for each counted item.
-    let existing: HashSet<Id> = doc.items.iter().map(|item| item.id).collect();
+    // The counted items that are on the board, found in one pass instead of a search for each of them.
+    let existing: BTreeSet<Id> = doc.items.iter().map(|item| item.id).filter(|id| counts.contains_key(id)).collect();
     counts.retain(|target, _| existing.contains(target));
     counts
 }

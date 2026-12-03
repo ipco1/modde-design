@@ -605,6 +605,63 @@ mod tests {
         assert_eq!(quote.text.chars().count(), MAX_QUOTE_CHARS);
     }
 
+    const EDITOR: &str = "test-editor";
+
+    /// Runs one frame of the bar over a card, with `selected` (a range of characters) selected in the editor, and
+    /// returns what the bar did.
+    fn bar_frame(
+        ctx: &egui::Context,
+        events: Vec<egui::Event>,
+        can_comment: bool,
+        selected: std::ops::Range<usize>,
+    ) -> BarOutput {
+        use eframe::egui::text::{CCursor, CCursorRange};
+        let editor_id = egui::Id::unique(EDITOR);
+        let mut state = egui::text_edit::TextEditState::default();
+        let range = CCursorRange::two(CCursor::new(selected.start), CCursor::new(selected.end));
+        state.cursor.set_char_range(Some(range));
+        state.store(ctx, editor_id);
+        let project = ProjectInfo::default();
+        let card = Rect::from_min_size(pos2(100.0, 200.0), vec2(300.0, 80.0));
+        let frame = BarFrame { editor_id, card, project: &project, board: 1, note_words: None, can_comment };
+        let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 800.0)));
+        let input = egui::RawInput { screen_rect, events, ..Default::default() };
+        let mut buffer = "too dark for the cover".to_owned();
+        let mut output = None;
+        let mut full = ctx.run_ui(input, |_| output = Some(show(ctx, &frame, &mut buffer)));
+        full.textures_delta.clear(); // no renderer in tests
+        output.expect("the frame ran")
+    }
+
+    /// Clicks the bar's last button (Comment): the pointer moves there, then presses, then lets go.
+    fn click_the_comment_button(ctx: &egui::Context, can_comment: bool, selected: std::ops::Range<usize>) -> BarOutput {
+        bar_frame(ctx, vec![], can_comment, selected.clone());
+        let area = ctx.memory(|memory| memory.area_rect(layer(egui::Id::unique(EDITOR)).id)).expect("the bar was shown");
+        // The last button ends a few points inside the bar's right edge.
+        let at = pos2(area.right() - 22.0, area.center().y);
+        let button = egui::PointerButton::Primary;
+        let event = |pressed| egui::Event::PointerButton { pos: at, button, pressed, modifiers: Default::default() };
+        bar_frame(ctx, vec![egui::Event::PointerMoved(at)], can_comment, selected.clone());
+        bar_frame(ctx, vec![event(true)], can_comment, selected.clone());
+        bar_frame(ctx, vec![event(false)], can_comment, selected)
+    }
+
+    #[test]
+    fn a_click_on_the_comment_button_hands_over_the_selected_words() {
+        let ctx = egui::Context::default();
+        let output = click_the_comment_button(&ctx, true, 4..8);
+        assert_eq!(output.comment_quote, Some(TextQuote { text: "dark".into(), start: 4 }));
+        assert!(output.commands.is_empty() && !output.is_changed, "the text itself is not touched");
+    }
+
+    #[test]
+    fn with_no_words_selected_or_a_text_that_cannot_be_quoted_the_comment_button_does_nothing() {
+        let no_words = click_the_comment_button(&egui::Context::default(), true, 4..4);
+        assert_eq!(no_words.comment_quote, None, "a caret quotes nothing");
+        let page = click_the_comment_button(&egui::Context::default(), false, 4..8);
+        assert_eq!(page.comment_quote, None, "the button is greyed out where the text can't be quoted");
+    }
+
     #[test]
     fn the_block_button_names_the_caret_lines_style() {
         let text = "# Title\nbody\n- item\n> quote";

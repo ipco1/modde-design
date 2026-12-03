@@ -172,7 +172,7 @@ mod tests {
     fn marks_left_by_an_earlier_frame_are_not_painted_by_a_canvas_that_does_not_publish() {
         let (mut app, note, _) = app_with_quote("stale", Some("dark"));
         let ctx = egui::Context::default();
-        let mut run = |publishes: bool, app: &mut FrankApp| {
+        let run = |publishes: bool, app: &mut FrankApp| {
             let mut fills = Vec::new();
             let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
                 if publishes {
