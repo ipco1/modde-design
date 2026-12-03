@@ -121,7 +121,8 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
         if let Some(masked) = masks.mask_of(item.id).and_then(|mask| mask_painters.get(&mask)) {
             paint.painter = masked;
         }
-        let geo = Geo::new(&cam, rect, &transform);
+        let marked_item = crate::search::words_in(painter.ctx(), item.id).map(|_| item.id);
+        let geo = Geo { marked_item, ..Geo::new(&cam, rect, &transform) };
         if chrome == Chrome::Outline {
             crate::design::overlay::paint_outline(paint.painter, item, &geo);
             continue;

@@ -5,6 +5,9 @@
 //! each copy's own. [`propagate`] runs after every command that changes an item's content and writes the new content
 //! on the other members of its group, so editing any copy updates all of them, and one undo takes the whole edit back.
 //!
+//! A member waiting in a board's Unsorted tray (DR7.3) is a member like any other: editing a copy writes on it too, so
+//! placing it never brings stale content, and it counts when a group is left with one member.
+//!
 //! Board cards can't be synced (a board has one card), nor can drawings (they stick to an item on their own board).
 //! Nor can items whose structure belongs to the board they are on: a frame or a group (their children), a free wall
 //! (the items it hides while collapsed) and a zone (its place in the slide order). Writing such a kind on another
@@ -109,16 +112,25 @@ pub(crate) fn unsync(ws: &mut Workspace, unsync: &ItemsUnsync) -> Result<Outcome
 /// A group with a single member left is no longer a sync: that copy becomes independent too.
 fn release_lone_members(ws: &mut Workspace, groups: &HashSet<SyncGroupId>) {
     let mut members: HashMap<SyncGroupId, usize> = HashMap::new();
-    for item in ws.boards.values().flat_map(|board| &board.doc.items) {
+    for item in ws.boards.values().flat_map(|board| items_with_tray(&board.doc)) {
         if let Some(group) = item.synced.filter(|group| groups.contains(group)) {
             *members.entry(group).or_default() += 1;
         }
     }
-    for item in ws.boards.values_mut().flat_map(|board| &mut board.doc.items) {
+    for item in ws.boards.values_mut().flat_map(|board| items_with_tray_mut(&mut board.doc)) {
         if item.synced.is_some_and(|group| members.get(&group) == Some(&1)) {
             item.synced = None;
         }
     }
+}
+
+/// The items of a board: those on its canvas and those waiting in its Unsorted tray.
+fn items_with_tray(doc: &Document) -> impl Iterator<Item = &Item> {
+    doc.items.iter().chain(&doc.tray.items)
+}
+
+fn items_with_tray_mut(doc: &mut Document) -> impl Iterator<Item = &mut Item> {
+    doc.items.iter_mut().chain(&mut doc.tray.items)
 }
 
 /// `items_sync`: `items[i]` joins `with[i]`'s group and takes its content. Checked first, so a refusal changes nothing.
@@ -224,7 +236,7 @@ pub(crate) fn propagate(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) {
     let mut changed_boards: Vec<BoardId> = Vec::new();
     for (board_id, found) in ws.boards.iter_mut() {
         let mut has_changed = false;
-        for item in &mut found.doc.items {
+        for item in items_with_tray_mut(&mut found.doc) {
             let Some((source_id, content)) = item.synced.and_then(|group| sources.get(&group)) else { continue };
             let is_source = *board_id == board && item.id == *source_id;
             if is_source || content.is_on(item) {

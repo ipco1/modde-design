@@ -113,6 +113,18 @@ pub fn paint_words(
     }
 }
 
+/// Marks the words of a search in `galley`, a text of the card `geo` draws, painted with its top-left corner at
+/// `origin` (the card's own words: a title, a page's preview, a task). Call before the text itself. Nothing unless a
+/// search marks this card (`Geo::marked_item`), and nothing on a rotated card, whose text isn't laid out upright.
+pub fn paint_card_words(painter: &Painter, geo: &crate::canvas::paint::Geo, galley: &Galley, origin: Pos2) {
+    let Some(item) = geo.marked_item else { return };
+    if geo.rotation != 0.0 {
+        return;
+    }
+    let Some(words) = words_in(painter.ctx(), item) else { return };
+    paint_words(painter, item, galley, origin, &words, geo.opacity);
+}
+
 /// What a card's ranges were found for. The text is part of the key, so an edit finds its ranges again.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct RangesKey {

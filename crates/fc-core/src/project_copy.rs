@@ -91,7 +91,7 @@ fn ids_to_rewrite(
     let sync_groups: HashSet<u64> = boards
         .iter()
         .filter_map(|board| source.board(*board))
-        .flat_map(|board| &board.doc.items)
+        .flat_map(|board| board.doc.items.iter().chain(&board.doc.tray.items))
         .filter_map(|item| item.synced.map(|group| group.0))
         .collect();
     (info, sync_groups)

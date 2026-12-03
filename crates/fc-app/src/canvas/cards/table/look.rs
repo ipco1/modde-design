@@ -270,15 +270,16 @@ impl CellPainter<'_> {
         let line = Line { text, font: font.clone(), color };
         match align {
             CellAlign::Right => {
-                geo.line_mid(self.paint.painter, line, vec2(rect.max.x - CELL_PAD, y), width, Anchor::End);
+                geo.content_line_mid(self.paint.painter, line, vec2(rect.max.x - CELL_PAD, y), width, Anchor::End);
             }
             CellAlign::Center => {
                 let measured = geo.galley(self.paint.painter, text, font, color, width).size().x / geo.scale;
                 let x = rect.center().x - measured * 0.5;
-                geo.line_mid(self.paint.painter, line, vec2(x, y), width, Anchor::Start);
+                geo.content_line_mid(self.paint.painter, line, vec2(x, y), width, Anchor::Start);
             }
             CellAlign::Left | CellAlign::Auto => {
-                geo.line_mid(self.paint.painter, line, vec2(rect.min.x + CELL_PAD, y), width, Anchor::Start);
+                let at = vec2(rect.min.x + CELL_PAD, y);
+                geo.content_line_mid(self.paint.painter, line, at, width, Anchor::Start);
             }
         }
     }
@@ -295,7 +296,9 @@ impl CellPainter<'_> {
         let top = rect.min.y + ((ROW_HEIGHT.min(rect.height()) - laid_out.height()) * 0.5).max(0.0);
         let origin = geo.at(vec2(rect.min.x + CELL_PAD, top));
         let clip = geo.sub(rect.min.to_vec2(), rect.size()).intersect(self.paint.rect);
-        laid_out.paint(&self.paint.painter.with_clip_rect(clip), origin, geo.opacity);
+        let clipped = self.paint.painter.with_clip_rect(clip);
+        crate::search::paint_card_words(&clipped, geo, &laid_out.galley, origin);
+        laid_out.paint(&clipped, origin, geo.opacity);
     }
 
     fn invalid_mark(&self, rect: Rect) {

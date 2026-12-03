@@ -189,6 +189,71 @@ fn items_whose_board_is_gone_restore_to_the_project_root_tray() {
     assert_eq!(restored.kind, ItemKind::Note { text: "bones".into() }, "it waits in the root board's tray");
 }
 
+fn tray_delete(board: BoardId, items: Vec<Id>) -> Command {
+    Command::Tray(crate::tray::TrayCommand::Delete(crate::tray::TrayDelete { board, items }))
+}
+
+fn send_to_tray(board: BoardId, items: Vec<Id>) -> Command {
+    Command::Tray(crate::tray::TrayCommand::Send(crate::tray::TraySend { board, items }))
+}
+
+#[test]
+fn tray_entries_whose_board_is_gone_restore_to_the_project_root_tray_with_new_ids() {
+    let (mut ws, project) = setup();
+    let cellar = child_board(&mut ws, project, "Cellar");
+    let bones = note(&mut ws, cellar, "bones", None);
+    run(&mut ws, send_to_tray(cellar, vec![bones]));
+    run(&mut ws, tray_delete(cellar, vec![bones]));
+    run(&mut ws, Command::BoardDelete(BoardDelete { board: cellar }));
+    let bones_entry = ws.trash.iter().find(|entry| matches!(&entry.content, Trashed::Items(items) if items.from_tray));
+    let bones_entry = bones_entry.expect("the tray delete has its own entry").id;
+
+    let outcome = run(&mut ws, restore(vec![bones_entry]));
+
+    let tray = &doc(&ws, project).tray;
+    assert_eq!(tray.items.len(), 1);
+    assert_eq!(tray.items[0].kind, ItemKind::Note { text: "bones".into() });
+    assert_eq!(outcome.items, vec![tray.items[0].id]);
+}
+
+#[test]
+fn a_tray_entry_whose_id_came_back_some_other_way_is_restored_as_a_copy_in_the_tray() {
+    let (mut ws, board) = setup();
+    let fog = note(&mut ws, board, "fog", None);
+    run(&mut ws, send_to_tray(board, vec![fog]));
+    let on_canvas = ws.board(board).unwrap().doc.tray.items[0].clone();
+    run(&mut ws, tray_delete(board, vec![fog]));
+    // An older file can hold the same id on the canvas again.
+    ws.board_mut(board).unwrap().doc.items.push(on_canvas);
+
+    let entry = ws.trash[0].id;
+    run(&mut ws, restore(vec![entry]));
+
+    let tray = &doc(&ws, board).tray;
+    assert_eq!(tray.items.len(), 1, "it waits in the tray");
+    assert_ne!(tray.items[0].id, fog, "under a new id, so it clashes with nothing");
+    assert_eq!(doc(&ws, board).items.len(), 1, "the one on the canvas is untouched");
+}
+
+#[test]
+fn a_deleted_tray_card_comes_back_without_the_wall_that_was_deleted_on_its_own() {
+    let (mut ws, board) = setup();
+    let column = wall(&mut ws, board);
+    let card = note(&mut ws, board, "top", Some(column));
+    run(&mut ws, send_to_tray(board, vec![column]));
+    run(&mut ws, tray_delete(board, vec![card]));
+    run(&mut ws, tray_delete(board, vec![column]));
+    let (card_entry, wall_entry) = (ws.trash[0].id, ws.trash[1].id);
+
+    run(&mut ws, restore(vec![card_entry]));
+
+    let restored = &doc(&ws, board).tray.items;
+    assert_eq!(restored.len(), 1);
+    assert_eq!(restored[0].parent, None, "its wall is still in the trash, so it stands alone");
+    run(&mut ws, restore(vec![wall_entry]));
+    assert_eq!(doc(&ws, board).tray.items.len(), 2);
+}
+
 #[test]
 fn a_board_whose_parent_is_gone_comes_back_inside_the_project_root() {
     let (mut ws, project) = setup();

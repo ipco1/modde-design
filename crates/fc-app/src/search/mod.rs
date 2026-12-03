@@ -27,7 +27,7 @@ use fc_core::search::{LastSeen, SearchArgs, SearchIndex, SearchResults};
 use fc_core::{BoardId, BoardKind, Id};
 
 pub use describe::menu_section;
-pub use highlight::{paint_words, publish as publish_words, words_in};
+pub use highlight::{paint_card_words, paint_words, publish as publish_words, words_in};
 pub use mark::paint as paint_marks;
 
 /// Ctrl+K opens the search box (also over the page editor and the dashboard; in a text field Ctrl+K stays the

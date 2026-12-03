@@ -6,20 +6,22 @@
 //!   label manager, the active label filter); open, the tray's list sits above that row.
 //!
 //! Drag an entry onto the canvas to place it under the pointer (DR7.3.2), or click it to place it in the middle of
-//! the view. "Send to Unsorted tray" in the item menu sends the selection (DR7.3.3). Both are `Command::Tray`.
+//! the view. "Send to Unsorted tray" in the item menu sends the selection (DR7.3.3). An entry's trash button (shown
+//! on hover) and its menu's Delete delete it straight from the tray: it goes to the project's trash, and Restore
+//! there puts it back in the tray. All of these are `Command::Tray`.
 
 use crate::app::FrankApp;
 use crate::icons::{self, Icon};
 use crate::media::{MediaCache, MediaFrame};
 use crate::theme;
-use crate::widgets::{self, BadgeKind, IconButtonSize, TooltipExt};
+use crate::widgets::{self, BadgeKind, IconButtonSize, MenuRowKind, TooltipExt};
 use eframe::egui::{self, Align2, Color32, Margin, Order, Painter, Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 use fc_core::author::unix_ms_now;
 use fc_core::command::Command;
 use fc_core::items::clip::item_plain_text;
 use fc_core::MediaKind;
 use fc_core::model::{Id, Item, ItemKind};
-use fc_core::tray::{TrayCommand, TrayPlace, TraySend};
+use fc_core::tray::{TrayCommand, TrayDelete, TrayPlace, TraySend};
 use fc_core::workspace::BoardId;
 
 /// Gap between the island and the canvas's left edge (screen points).
@@ -54,6 +56,9 @@ const TITLE_CHARS: usize = 60;
 /// How often the "5 min ago" times are worked out again (ms).
 const AGO_REFRESH_MS: u64 = 60_000;
 
+/// Room the trash button's panel-coloured patch takes around the button (points).
+const DELETE_PATCH_MARGIN: f32 = 2.0;
+
 /// Names of the two entry lists, for their scroll areas and row ids.
 const PANEL_LIST: &str = "fc-tray-panel-list";
 const ISLAND_LIST: &str = "fc-tray-island-list";
@@ -61,6 +66,15 @@ const ISLAND_LIST: &str = "fc-tray-island-list";
 /// An Unsorted tray entry being dragged onto the canvas.
 #[derive(Clone, Copy, Debug)]
 pub struct TrayDrag(pub Id);
+
+/// What the user did to an entry this frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EntryAction {
+    /// Place it in the middle of the view (a click, or the menu's "Place on canvas").
+    Place(Id),
+    /// Delete it from the tray (its trash button, or the menu's "Delete").
+    Delete(Id),
+}
 
 /// The left panel tab's search and the entries both views draw, worked out once per change.
 #[derive(Default)]
@@ -125,7 +139,7 @@ enum Thumb {
 pub fn panel_tab(app: &mut FrankApp, ui: &mut egui::Ui) {
     refresh_entries(app);
     let margin = Margin::same(PANEL_PADDING as i8);
-    let mut place: Option<Id> = None;
+    let mut action: Option<EntryAction> = None;
     egui::Frame::new().inner_margin(margin).show(ui, |ui| {
         let hint = "Search the tray";
         crate::projects::search_field(ui, &mut app.projects_ui.tray.filter, hint, "fc-tray-search");
@@ -144,10 +158,10 @@ pub fn panel_tab(app: &mut FrankApp, ui: &mut egui::Ui) {
             ui.label(empty_text);
             return;
         }
-        place = entry_list(ui, media, &shown, PANEL_LIST, f32::INFINITY);
+        action = entry_list(ui, media, &shown, PANEL_LIST, f32::INFINITY);
     });
-    if let Some(item) = place {
-        place_in_view(app, item);
+    if let Some(action) = action {
+        carry_out(app, action);
     }
     paint_drag_ghost(app, ui.ctx());
 }
@@ -177,7 +191,7 @@ pub fn show(app: &mut FrankApp, ui: &egui::Ui, rect: Rect) {
         refresh_entries(app);
     }
     let corner = pos2(rect.left() + ISLAND_INSET, rect.bottom() - ISLAND_BOTTOM_OFFSET);
-    let mut place: Option<Id> = None;
+    let mut action: Option<EntryAction> = None;
     egui::Area::new(egui::Id::unique("fc-organise-island"))
         .order(Order::Foreground)
         .pivot(Align2::LEFT_BOTTOM)
@@ -186,7 +200,7 @@ pub fn show(app: &mut FrankApp, ui: &egui::Ui, rect: Rect) {
         .show(&ctx, |ui| {
             island_frame().show(ui, |ui| {
                 if app.organise_ui.is_tray_open {
-                    place = island_list(app, ui);
+                    action = island_list(app, ui);
                     ui.add_space(4.0);
                     widgets::separator(ui);
                     ui.add_space(4.0);
@@ -194,8 +208,8 @@ pub fn show(app: &mut FrankApp, ui: &egui::Ui, rect: Rect) {
                 ui.horizontal(|ui| buttons(app, ui));
             });
         });
-    if let Some(item) = place {
-        place_in_view(app, item);
+    if let Some(action) = action {
+        carry_out(app, action);
     }
     paint_drag_ghost(app, &ctx);
 }
@@ -210,8 +224,8 @@ fn island_frame() -> egui::Frame {
         .inner_margin(Margin::same(ISLAND_PADDING))
 }
 
-/// The open island's header ("Unsorted" and its count) and entries. Returns the entry clicked this frame.
-fn island_list(app: &mut FrankApp, ui: &mut egui::Ui) -> Option<Id> {
+/// The open island's header ("Unsorted" and its count) and entries. Returns what was done to an entry this frame.
+fn island_list(app: &mut FrankApp, ui: &mut egui::Ui) -> Option<EntryAction> {
     ui.set_width(ISLAND_LIST_WIDTH);
     ui.horizontal(|ui| {
         ui.set_height(theme::ICON_BUTTON_SIZE);
@@ -342,9 +356,15 @@ pub(crate) fn kind_icon(kind: &ItemKind) -> Icon {
     }
 }
 
-/// The entries in a scroll area that lays out only the rows on screen. Returns the entry clicked this frame.
-fn entry_list(ui: &mut egui::Ui, media: &mut MediaCache, entries: &[&Entry], salt: &str, max_height: f32) -> Option<Id> {
-    let mut clicked = None;
+/// The entries in a scroll area that lays out only the rows on screen. Returns what was done to an entry this frame.
+fn entry_list(
+    ui: &mut egui::Ui,
+    media: &mut MediaCache,
+    entries: &[&Entry],
+    salt: &str,
+    max_height: f32,
+) -> Option<EntryAction> {
+    let mut action = None;
     ui.spacing_mut().item_spacing.y = ENTRY_GAP;
     egui::ScrollArea::vertical().id_salt(salt).max_height(max_height).auto_shrink([false, true]).show_rows(
         ui,
@@ -352,26 +372,72 @@ fn entry_list(ui: &mut egui::Ui, media: &mut MediaCache, entries: &[&Entry], sal
         entries.len(),
         |ui, range| {
             for entry in &entries[range] {
-                if entry_row(ui, media, entry, salt).clicked() {
-                    clicked = Some(entry.id);
-                }
+                action = entry_row(ui, media, entry, salt).or(action);
             }
         },
     );
-    clicked
+    action
 }
 
-/// One entry (`UnsortedItem`): thumbnail, title and kind · time, draggable onto the canvas.
+/// One entry (`UnsortedItem`): thumbnail, title and kind · time, draggable onto the canvas. A click places it, its
+/// trash button (while the pointer is on the row) and its menu delete it.
 /// `list` names the list the row is in, so the tab and the island give the same entry different ids.
-fn entry_row(ui: &mut egui::Ui, media: &mut MediaCache, entry: &Entry, list: &str) -> egui::Response {
+fn entry_row(ui: &mut egui::Ui, media: &mut MediaCache, entry: &Entry, list: &str) -> Option<EntryAction> {
     let (_, rect) = ui.allocate_space(vec2(ui.available_width(), ENTRY_HEIGHT));
     let response = ui.interact(rect, entry_id(list, entry.id), Sense::click_and_drag());
     response.dnd_set_drag_payload(TrayDrag(entry.id));
     let is_dragged = egui::DragAndDrop::payload::<TrayDrag>(ui.ctx()).is_some_and(|drag| drag.0 == entry.id);
-    let shows_handle = response.hovered() || is_dragged;
-    paint_entry(ui.painter(), media, rect, entry, shows_handle);
+    // `contains_pointer` stays true over the trash button, which takes the hover from the row.
+    let is_pointed_at = response.hovered() || response.contains_pointer();
+    paint_entry(ui.painter(), media, rect, entry, is_pointed_at || is_dragged);
+    let mut action = None;
+    if is_pointed_at && !is_dragged && delete_button(ui, rect).clicked() {
+        action = Some(EntryAction::Delete(entry.id));
+    }
     let tooltip = "Drag onto the canvas, or click to place it in the middle of the view";
-    response.on_hover_cursor(egui::CursorIcon::Grab).tooltip(tooltip)
+    let response = response.on_hover_cursor(egui::CursorIcon::Grab).tooltip(tooltip);
+    if response.clicked() && action.is_none() {
+        action = Some(EntryAction::Place(entry.id));
+    }
+    let menu = egui::Popup::context_menu(&response).frame(widgets::menu_frame());
+    menu.show(|ui| {
+        if let Some(chosen) = entry_menu(ui, entry.id) {
+            action = Some(chosen);
+        }
+    });
+    action
+}
+
+/// The row's trash button, at its right end over a panel-coloured patch so the title doesn't show through.
+// ponytail: the Pencil kit's `UnsortedItem` has no delete control; this is a Small icon button on hover.
+fn delete_button(ui: &mut egui::Ui, row: Rect) -> egui::Response {
+    let rect = delete_button_rect(row);
+    ui.painter().rect_filled(rect.expand(DELETE_PATCH_MARGIN), theme::RADIUS_SM, theme::bg_panel());
+    let mut buttons = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+    widgets::icon_button(&mut buttons, Icon::Trash, IconButtonSize::Small, false, "Delete")
+}
+
+/// Where the trash button sits on a row: its right end, centred.
+pub(crate) fn delete_button_rect(row: Rect) -> Rect {
+    let side = theme::ICON_BUTTON_SIZE;
+    let center = pos2(row.right() - THUMB_INSET - side * 0.5, row.center().y);
+    Rect::from_center_size(center, Vec2::splat(side))
+}
+
+/// The row's context menu: Place on canvas and Delete (what the click and the trash button do, for those who use
+/// the menu). Returns the one chosen.
+fn entry_menu(ui: &mut egui::Ui, item: Id) -> Option<EntryAction> {
+    let mut chosen = None;
+    if widgets::menu_row(ui, MenuRowKind::Default, None, "Place on canvas", "").clicked() {
+        chosen = Some(EntryAction::Place(item));
+    }
+    if widgets::menu_row(ui, MenuRowKind::Danger, Some(Icon::Trash), "Delete", "").clicked() {
+        chosen = Some(EntryAction::Delete(item));
+    }
+    if chosen.is_some() {
+        ui.close();
+    }
+    chosen
 }
 
 /// The id of an entry's row in `list`.
@@ -383,6 +449,12 @@ fn entry_id(list: &str, item: Id) -> egui::Id {
 #[cfg(test)]
 pub(crate) fn panel_entry_id(item: Id) -> egui::Id {
     entry_id(PANEL_LIST, item)
+}
+
+/// The id of an entry's row in the canvas island's list (tests click it).
+#[cfg(test)]
+pub(crate) fn island_entry_id(item: Id) -> egui::Id {
+    entry_id(ISLAND_LIST, item)
 }
 
 /// Paints an entry into `rect`. `shows_handle` draws the hover look: a stronger border and the drag handle.
@@ -493,6 +565,22 @@ pub fn drop_on_canvas(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Respon
     let Some(screen) = ui.input(|input| input.pointer.latest_pos()) else { return };
     let point = app.canvas.cam.to_world(rect, screen);
     place_entry(app, dragged.0, point);
+}
+
+fn carry_out(app: &mut FrankApp, action: EntryAction) {
+    match action {
+        EntryAction::Place(item) => place_in_view(app, item),
+        EntryAction::Delete(item) => delete_entry(app, item),
+    }
+}
+
+/// Deletes a tray entry straight from the tray (DR7.3), with the cards in it and the drawings stuck to it. It goes to
+/// the project's trash, whose Restore puts it back in this tray, and Undo brings it back at once.
+pub fn delete_entry(app: &mut FrankApp, item: Id) {
+    let delete = TrayDelete { board: app.current, items: vec![item] };
+    if app.dispatch(Command::Tray(TrayCommand::Delete(delete))).is_ok() {
+        app.status = "Deleted from the tray. Restore it from the trash.".into();
+    }
 }
 
 /// A clicked entry lands in the middle of the canvas's view.

@@ -194,6 +194,8 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Hashtags setting (DR6.10) | `project_update` (`uses_hashtags`) | [x] |
 | Remove a project from recents (Home's project menu) | `recent_remove` (view state; live or offline) | [x] |
 | Add a project to favourites (Home's project menu) | `favourite_add`, `favourite_remove` | [x] |
+| Reorder favourites (drag a row of the sidebar's Favourites, or its menu's Move up / Move down) | `favourite_move` (`before`, the favourite it goes in front of; none = last) | [x] |
+| Delete an entry straight from the Unsorted tray (the entry's trash button or menu "Delete"); Restore from the trash puts it back in the tray | `tray_delete`, `trash_restore` (`trash_list` rows say `from_tray`) | [x] |
 | Open Home, its section, status filter, order and view | — | UI-only: view state |
 
 ### Boards (DR2)

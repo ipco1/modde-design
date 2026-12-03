@@ -170,7 +170,7 @@ fn paint_header(painter: &Painter, geo: &Geo, page: &Page, look: &PageLook<'_>, 
     let text_left = PAD + ICON_TILE + ICON_GAP;
     let text_width = geo.size.x - text_left - PAD;
     let title = Line { text: title_of(page), font: look.fonts.strong(TITLE_FONT), color: look.text_color };
-    geo.line_mid(painter, title, vec2(text_left, top + TITLE_MID), text_width, Anchor::Start);
+    geo.content_line_mid(painter, title, vec2(text_left, top + TITLE_MID), text_width, Anchor::Start);
     let meta = Line { text: words, font: look.fonts.regular(META_FONT), color: look.meta_color };
     geo.line_mid(painter, meta, vec2(text_left, top + META_MID), text_width, Anchor::Start);
 }
@@ -201,7 +201,9 @@ fn paint_preview(painter: &Painter, geo: &Geo, page: &Page, look: &PageLook<'_>,
     let layout = cache::shared_layout(painter.ctx(), source, &params);
     let clip = geo.sub(vec2(PAD, text_top), vec2(width, text_bottom - text_top));
     let clipped = painter.with_clip_rect(clip.intersect(painter.clip_rect()));
-    layout.paint(&clipped, geo.at(vec2(PAD, text_top)), geo.opacity);
+    let origin = geo.at(vec2(PAD, text_top));
+    crate::search::paint_card_words(&clipped, geo, &layout.galley, origin);
+    layout.paint(&clipped, origin, geo.opacity);
 }
 
 fn title_of(page: &Page) -> &str {

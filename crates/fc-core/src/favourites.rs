@@ -4,8 +4,11 @@
 //! A favourite whose board or item is gone (deleted, or moved to another board, which gives an item a new id) stays
 //! in the list but [`list`] leaves it out, so undoing the delete brings it back.
 //!
+//! The list is in the user's order: new favourites go last and [`FavouriteMove`] puts one in front of another
+//! (dragging a row, DR7.7).
+//!
 //! [`FavouriteCommand`] is wrapped by `Command::Favourite` and serialized as `{"type": "favourite", "op": "add", ...}`;
-//! the MCP tools are `favourite_add`, `favourite_remove` and the read `favourite_list`.
+//! the MCP tools are `favourite_add`, `favourite_remove`, `favourite_move` and the read `favourite_list`.
 // ponytail: one list for the local user; per-person favourites come with accounts (DR10).
 
 use crate::command::{CommandError, Outcome};
@@ -40,6 +43,7 @@ impl FavouriteTarget {
 pub enum FavouriteCommand {
     Add(FavouriteAdd),
     Remove(FavouriteRemove),
+    Move(FavouriteMove),
 }
 
 /// Marks a board or an item as a favourite (the star on a sidebar row, or "Add to favourites" on a card). Marking
@@ -53,6 +57,18 @@ pub struct FavouriteAdd {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct FavouriteRemove {
     pub target: FavouriteTarget,
+}
+
+/// Puts a favourite in another place of the list (dragging a row of the sidebar's Favourites section). It goes in
+/// front of `before`, or last when `before` is left out. Names the favourite it goes in front of, not a position, so
+/// it lands right even if the list changed since it was read.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct FavouriteMove {
+    /// The favourite to move.
+    pub target: FavouriteTarget,
+    /// The favourite it goes in front of. Default: last.
+    #[serde(default)]
+    pub before: Option<FavouriteTarget>,
 }
 
 /// Applies a favourites command. On error nothing is changed.
@@ -76,7 +92,33 @@ pub(crate) fn apply(ws: &mut Workspace, command: &FavouriteCommand) -> Result<Ou
             ws.favourites.retain(|target| *target != remove.target);
             Ok(Outcome::default())
         }
+        FavouriteCommand::Move(movement) => {
+            move_before(&mut ws.favourites, movement)?;
+            Ok(Outcome::default())
+        }
     }
+}
+
+/// Moves `movement.target` in front of `movement.before` (or last). A favourite put in front of itself stays where
+/// it is.
+fn move_before(favourites: &mut Vec<FavouriteTarget>, movement: &FavouriteMove) -> Result<(), CommandError> {
+    let not_a_favourite = || CommandError("that is not a favourite".into());
+    let from = favourites.iter().position(|target| *target == movement.target).ok_or_else(not_a_favourite)?;
+    let Some(before) = movement.before else {
+        let moved = favourites.remove(from);
+        favourites.push(moved);
+        return Ok(());
+    };
+    if !favourites.contains(&before) {
+        return Err(not_a_favourite());
+    }
+    if before == movement.target {
+        return Ok(());
+    }
+    let moved = favourites.remove(from);
+    let to = favourites.iter().position(|target| *target == before).ok_or_else(not_a_favourite)?;
+    favourites.insert(to, moved);
+    Ok(())
 }
 
 fn check_exists(ws: &Workspace, target: FavouriteTarget) -> Result<(), CommandError> {
@@ -184,6 +226,76 @@ mod tests {
         ws.board_mut(board).unwrap().doc.remove(&[item]);
         assert!(list(&ws, None).is_empty());
         assert_eq!(ws.favourites.len(), 1, "kept, so an undo brings it back");
+    }
+
+    fn add_boards(ws: &mut Workspace, names: &[&str]) -> Vec<FavouriteTarget> {
+        let mut targets = Vec::new();
+        for name in names {
+            let board = ws.add_project(name);
+            let target = FavouriteTarget::Board { board };
+            run(ws, FavouriteCommand::Add(FavouriteAdd { target })).unwrap();
+            targets.push(target);
+        }
+        targets
+    }
+
+    fn names(ws: &Workspace) -> Vec<String> {
+        list(ws, None).into_iter().map(|row| row.name).collect()
+    }
+
+    fn move_to(
+        ws: &mut Workspace,
+        target: FavouriteTarget,
+        before: Option<FavouriteTarget>,
+    ) -> Result<(), CommandError> {
+        run(ws, FavouriteCommand::Move(FavouriteMove { target, before })).map(|_| ())
+    }
+
+    #[test]
+    fn a_favourite_moves_in_front_of_another_or_to_the_end() {
+        let mut ws = Workspace::default();
+        let [manor, cellar, attic, crypt] = add_boards(&mut ws, &["Manor", "Cellar", "Attic", "Crypt"])[..] else {
+            panic!("four favourites");
+        };
+        move_to(&mut ws, crypt, Some(cellar)).unwrap();
+        assert_eq!(names(&ws), ["Manor", "Crypt", "Cellar", "Attic"]);
+        move_to(&mut ws, manor, None).unwrap();
+        assert_eq!(names(&ws), ["Crypt", "Cellar", "Attic", "Manor"]);
+        move_to(&mut ws, attic, Some(crypt)).unwrap();
+        assert_eq!(names(&ws), ["Attic", "Crypt", "Cellar", "Manor"]);
+    }
+
+    #[test]
+    fn moving_a_favourite_in_front_of_itself_or_to_the_end_when_last_changes_nothing() {
+        let mut ws = Workspace::default();
+        let [manor, cellar] = add_boards(&mut ws, &["Manor", "Cellar"])[..] else { panic!("two favourites") };
+        move_to(&mut ws, manor, Some(manor)).unwrap();
+        move_to(&mut ws, cellar, None).unwrap();
+        assert_eq!(names(&ws), ["Manor", "Cellar"]);
+    }
+
+    #[test]
+    fn moving_something_that_is_not_a_favourite_is_refused_and_changes_nothing() {
+        let mut ws = Workspace::default();
+        let [manor, cellar] = add_boards(&mut ws, &["Manor", "Cellar"])[..] else { panic!("two favourites") };
+        let stranger = FavouriteTarget::Board { board: ws.add_project("Attic") };
+        assert!(move_to(&mut ws, stranger, Some(manor)).is_err(), "the moved one");
+        assert!(move_to(&mut ws, cellar, Some(stranger)).is_err(), "the one it goes in front of");
+        assert_eq!(names(&ws), ["Manor", "Cellar"]);
+    }
+
+    #[test]
+    fn a_favourite_whose_board_is_gone_keeps_its_place_when_others_move_around_it() {
+        let mut ws = Workspace::default();
+        let [manor, cellar, attic] = add_boards(&mut ws, &["Manor", "Cellar", "Attic"])[..] else {
+            panic!("three favourites");
+        };
+        // Deleting a board leaves its favourite in the list but out of the rows (an undo brings it back).
+        ws.boards.remove(&cellar.board());
+        assert_eq!(names(&ws), ["Manor", "Attic"]);
+        move_to(&mut ws, attic, Some(manor)).unwrap();
+        assert_eq!(names(&ws), ["Attic", "Manor"]);
+        assert_eq!(ws.favourites, [attic, manor, cellar], "the hidden one stays last");
     }
 
     #[test]

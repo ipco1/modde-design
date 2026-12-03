@@ -419,6 +419,105 @@ fn week_title(start: &str, end: &str, format: DateFormat) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::FrankApp;
+    use eframe::egui::{Modifiers, PointerButton, Pos2};
+    use fc_core::tasks::TodoTaskAt;
+    use fc_core::{Command, ItemKind, command, v2};
+
+    /// A day far enough ahead that it is never in the past, a Tuesday (the week view starts on Monday).
+    const FAR_TUESDAY: &str = "2099-03-10";
+
+    /// An app with a to-do list of one task assigned to the user and due on `FAR_TUESDAY`.
+    fn app_with_a_dated_task(name: &str) -> (FrankApp, fc_core::Id) {
+        let dir = std::env::temp_dir().join(format!("fc-calendar-test-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut app = FrankApp::new(Some(dir));
+        let project = Command::ProjectCreate(command::ProjectCreate { name: "Manor".into() });
+        let board = app.dispatch(project).unwrap().boards[0];
+        app.open_board(board);
+        let tasks = serde_json::json!([{ "text": "Rent a hearse", "assignees": [0], "due_date": FAR_TUESDAY }]);
+        let kind: ItemKind = serde_json::from_value(serde_json::json!({ "Todo": { "tasks": tasks } })).unwrap();
+        let create = command::ItemCreate {
+            board,
+            kind,
+            pos: Some(v2(0.0, 0.0)),
+            size: None,
+            name: None,
+            wall: None,
+            index: None,
+        };
+        let list = app.dispatch(Command::ItemCreate(create)).unwrap().items[0];
+        (app, list)
+    }
+
+    fn frame(ctx: &egui::Context, app: &mut FrankApp, events: Vec<egui::Event>) {
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 800.0));
+        app.canvas.rect = screen;
+        let input = egui::RawInput { screen_rect: Some(screen), events, ..Default::default() };
+        let mut output = ctx.run_ui(input, |ui| crate::my_tasks::show(app, ui.ctx()));
+        output.textures_delta.clear();
+    }
+
+    fn due_date_of(app: &FrankApp, list: fc_core::Id) -> Option<String> {
+        match &app.doc.item(list)?.kind {
+            ItemKind::Todo(todo) => todo.tasks[0].due_date.clone(),
+            other => panic!("not a to-do list: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn dragging_a_pill_with_the_pointer_to_a_later_day_moves_the_tasks_due_date() {
+        let (mut app, list) = app_with_a_dated_task("drag");
+        let ctx = egui::Context::default();
+        crate::my_tasks::open(&mut app);
+        crate::my_tasks::apply(&mut app, Action::SetView(TasksView::Week));
+        crate::my_tasks::apply(&mut app, Action::ShowDay(Some(FAR_TUESDAY.to_owned())));
+        for _ in 0..3 {
+            frame(&ctx, &mut app, vec![]);
+        }
+        let task = TaskRef::Todo(TodoTaskAt { board: app.current, item: list, task: fc_core::ids::TaskId(1) });
+        let pill = ctx.read_response(Id::unique(("fc-calendar-pill", task))).expect("the pill is drawn").rect;
+        // Columns are one pill, two paddings and a gap apart: Thursday is two columns right of Tuesday.
+        let column_step = pill.width() + CELL_PAD * 2.0 + CELL_GAP;
+        let (button, modifiers) = (PointerButton::Primary, Modifiers::NONE);
+        let drag = |app: &mut FrankApp, from: Pos2, to: Pos2| {
+            frame(&ctx, app, vec![egui::Event::PointerMoved(from)]);
+            frame(&ctx, app, vec![egui::Event::PointerButton { pos: from, button, pressed: true, modifiers }]);
+            for step in 1..=6 {
+                let pos = from + (to - from) * (step as f32 / 6.0);
+                frame(&ctx, app, vec![egui::Event::PointerMoved(pos)]);
+            }
+            frame(&ctx, app, vec![egui::Event::PointerButton { pos: to, button, pressed: false, modifiers }]);
+            frame(&ctx, app, vec![]);
+        };
+
+        let thursday = pill.center() + vec2(column_step * 2.0, 40.0);
+        drag(&mut app, pill.center(), thursday);
+
+        assert_eq!(due_date_of(&app, list).as_deref(), Some("2099-03-12"));
+    }
+
+    #[test]
+    fn a_pill_let_go_on_its_own_day_keeps_its_due_date() {
+        let (mut app, list) = app_with_a_dated_task("same-day");
+        let ctx = egui::Context::default();
+        crate::my_tasks::open(&mut app);
+        crate::my_tasks::apply(&mut app, Action::SetView(TasksView::Week));
+        crate::my_tasks::apply(&mut app, Action::ShowDay(Some(FAR_TUESDAY.to_owned())));
+        for _ in 0..3 {
+            frame(&ctx, &mut app, vec![]);
+        }
+        let task = TaskRef::Todo(TodoTaskAt { board: app.current, item: list, task: fc_core::ids::TaskId(1) });
+        let pill = ctx.read_response(Id::unique(("fc-calendar-pill", task))).expect("the pill is drawn").rect;
+        let (from, to) = (pill.center(), pill.center() + vec2(0.0, 40.0));
+        let (button, modifiers) = (PointerButton::Primary, Modifiers::NONE);
+        frame(&ctx, &mut app, vec![egui::Event::PointerMoved(from)]);
+        frame(&ctx, &mut app, vec![egui::Event::PointerButton { pos: from, button, pressed: true, modifiers }]);
+        frame(&ctx, &mut app, vec![egui::Event::PointerMoved(to)]);
+        frame(&ctx, &mut app, vec![egui::Event::PointerButton { pos: to, button, pressed: false, modifiers }]);
+        frame(&ctx, &mut app, vec![]);
+        assert_eq!(due_date_of(&app, list).as_deref(), Some(FAR_TUESDAY));
+    }
 
     #[test]
     fn a_month_grid_starts_on_the_monday_before_the_first_and_shows_six_weeks() {

@@ -376,6 +376,7 @@ fn edit_geo(edit: &PartEdit<'_>) -> Geo {
         scale: edit.scale,
         rotation: 0.0,
         opacity: 1.0,
+        marked_item: None,
     }
 }
 
@@ -554,7 +555,9 @@ fn paint_messages(
         let is_edited_here = editing == Some(EditTarget::Message(message.id));
         if geo.rotation == 0.0 && !is_edited_here {
             let text = cache::shared_layout(painter.ctx(), &message.text, &params);
-            text.paint(painter, geo.at(vec2(TEXT_X, row.text_top)), geo.opacity * fade);
+            let origin = geo.at(vec2(TEXT_X, row.text_top));
+            crate::search::paint_card_words(painter, geo, &text.galley, origin);
+            text.paint(painter, origin, geo.opacity * fade);
         }
     }
 }

@@ -83,7 +83,7 @@ impl Card for MediaCard {
         if caption_h > 0.0 && !is_editing_caption && geo.shows_text(CAPTION_FONT) {
             let line = Line { text: &item.caption, font: theme::medium(CAPTION_FONT), color: theme::text_primary() };
             let at = vec2(CAPTION_INSET, area.y + caption_h * 0.5);
-            geo.line_mid(paint.painter, line, at, geo.size.x - CAPTION_INSET * 2.0, Anchor::Start);
+            geo.content_line_mid(paint.painter, line, at, geo.size.x - CAPTION_INSET * 2.0, Anchor::Start);
         }
         aspect_fit(paint, item, &picture)
     }

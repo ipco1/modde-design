@@ -337,6 +337,35 @@ fn a_shape_resizes_freely_and_an_image_keeps_its_ratio_unless_shift_frees_it() {
 }
 
 #[test]
+fn an_image_resized_by_a_corner_keeps_its_ratio_and_snaps_the_pulled_edge_to_a_nearby_edge() {
+    let mut harness = Harness::new("resize-aspect-snap");
+    harness.app.canvas.cam.zoom = 1.0;
+    // A rectangle whose left edge is at x = 400.
+    harness.create(ItemKind::Rect { radius: 0.0 }, v2(450.0, 0.0), v2(100.0, 100.0));
+    let media = ItemKind::Media { asset: "a.png".into(), media: fc_core::MediaKind::Image };
+    let image = harness.create(media, v2(200.0, 0.0), v2(200.0, 100.0));
+    harness.app.canvas.sized.insert((harness.app.current, image)); // no file: keep the size given
+    // The corner is pulled to (397, 98.5): a 2:1 box whose right edge is 3 units short of the rectangle's.
+    resize(&mut harness, image, v2(97.0, 48.5), Modifiers::NONE);
+    let size = harness.size(image);
+    assert!(is_near(size, v2(300.0, 150.0)), "the right edge snapped to 400 and the height followed: {size:?}");
+    assert!((size.x / size.y - 2.0).abs() < 0.01, "the ratio holds: {size:?}");
+}
+
+#[test]
+fn an_image_resized_far_from_every_edge_does_not_snap_and_keeps_its_ratio() {
+    let mut harness = Harness::new("resize-aspect-no-snap");
+    harness.app.canvas.cam.zoom = 1.0;
+    harness.create(ItemKind::Rect { radius: 0.0 }, v2(450.0, 0.0), v2(100.0, 100.0));
+    let media = ItemKind::Media { asset: "a.png".into(), media: fc_core::MediaKind::Image };
+    let image = harness.create(media, v2(200.0, 0.0), v2(200.0, 100.0));
+    harness.app.canvas.sized.insert((harness.app.current, image));
+    resize(&mut harness, image, v2(60.0, 30.0), Modifiers::NONE);
+    let size = harness.size(image);
+    assert!(is_near(size, v2(260.0, 130.0)), "{size:?}");
+}
+
+#[test]
 fn dragging_a_corner_of_a_multi_selection_scales_it_from_the_opposite_corner() {
     let mut harness = Harness::new("scale-selection");
     let left = harness.rect_item(v2(-100.0, 0.0));

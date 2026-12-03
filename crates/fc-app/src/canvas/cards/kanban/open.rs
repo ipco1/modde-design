@@ -438,6 +438,7 @@ fn paint_ghost(
         scale: frame.card.scale,
         rotation: 0.0,
         opacity: GHOST_OPACITY,
+        marked_item: None,
     };
     let painter = ui.painter();
     let ticket_painter = TicketPainter {
