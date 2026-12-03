@@ -16,6 +16,7 @@ pub mod components;
 pub mod code_export;
 pub mod empty;
 pub mod export;
+pub mod flow;
 pub mod flyouts;
 pub mod font_picker;
 pub mod frames;
@@ -41,6 +42,8 @@ pub mod typefaces;
 pub mod vector_edit;
 #[cfg(test)]
 mod canvas_tests;
+#[cfg(test)]
+mod flow_tests;
 #[cfg(test)]
 mod ux_tests;
 #[cfg(test)]

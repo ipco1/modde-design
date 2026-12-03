@@ -1,7 +1,8 @@
 //! Auto layout and constraints on frames (Design, inventory F and B12.1).
 //!
 //! - **Auto layout** ([`AutoLayout`], on `Frame::layout`) places a frame's children in a row, a column or wrapping
-//!   rows, with a gap, padding, a 3 × 3 alignment and packed or space-between distribution. The frame can hug its
+//!   rows, with a gap, padding, a 3 × 3 alignment (or baseline alignment in a row) and packed, space-between,
+//!   space-around or space-evenly distribution. The frame can hug its
 //!   children or keep its size; each child can be fixed, hug or fill the frame, with a minimum and maximum, or be
 //!   left out of the flow (absolute). Children flow in layer order: the bottom layer comes first, as in Figma.
 //! - **Grid** (`Direction::Grid`, [`grid`]) places them in columns and rows with spans, as Figma's grid auto layout.
@@ -22,12 +23,17 @@
 
 mod arrange;
 mod command;
+mod flow;
 pub mod grid;
 mod reflow;
+#[cfg(test)]
+mod flow_tests;
 #[cfg(test)]
 mod tests;
 
 pub use arrange::{Arranged, FlowChild, arrange, constrain};
+pub use flow::{FlowSlot, FlowStep, SlotLine, flow_children, flow_frame_at, flow_slot, flow_steps};
+pub(crate) use flow::seat_copies;
 pub use command::{LayoutChild, LayoutCommand, LayoutRemove, LayoutSet, LayoutWrap, PaddingUpdate};
 pub(crate) use command::apply;
 pub(crate) use reflow::Before;
@@ -83,6 +89,12 @@ pub enum Distribution {
     Packed,
     /// The first and last child touch the padding and the rest spread evenly ("Space between").
     SpaceBetween,
+    /// Every child gets the same room on both sides, so the ends get half of what sits between children
+    /// ("Space around"; CSS `justify-content: space-around`). The gap stays the least room between children.
+    SpaceAround,
+    /// The room before the first child, between children and after the last is the same ("Space evenly"; CSS
+    /// `justify-content: space-evenly`). The gap stays the least room between children.
+    SpaceEvenly,
 }
 
 /// How a frame with auto layout is sized on one axis.
@@ -148,6 +160,10 @@ pub struct AutoLayout {
     pub align_y: Place,
     #[serde(default)]
     pub distribution: Distribution,
+    /// Children in a row line up on the first baseline of their text (CSS `align-items: baseline`) instead of the
+    /// vertical alignment box. A child without text lines up on its bottom edge. Only rows (horizontal and wrap).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub is_baseline_aligned: bool,
     #[serde(default)]
     pub width: FrameSizing,
     #[serde(default)]
@@ -170,6 +186,7 @@ impl Default for AutoLayout {
             align_x: Place::Start,
             align_y: Place::Start,
             distribution: Distribution::Packed,
+            is_baseline_aligned: false,
             width: FrameSizing::Hug,
             height: FrameSizing::Hug,
             columns: Vec::new(),

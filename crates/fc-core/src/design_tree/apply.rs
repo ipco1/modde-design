@@ -1326,12 +1326,16 @@ fn set_layout(item: &mut Item, props: &NodeProps, palette: &Palette) -> Result<(
     }
     let is_horizontal = layout.direction != Direction::Vertical;
     let place = |align: Align| match align {
-        Align::Start => Place::Start,
+        Align::Start | Align::Baseline => Place::Start,
         Align::Center => Place::Center,
         Align::End => Place::End,
     };
     if let Some(align) = props.align {
-        if is_horizontal { layout.align_y = place(align) } else { layout.align_x = place(align) }
+        // Baseline alignment is a row's; a column keeps its alignment box.
+        layout.is_baseline_aligned = align == Align::Baseline && is_horizontal;
+        if align != Align::Baseline {
+            if is_horizontal { layout.align_y = place(align) } else { layout.align_x = place(align) }
+        }
     }
     if let Some(justify) = props.justify {
         let (along, distribution) = match justify {
@@ -1339,6 +1343,8 @@ fn set_layout(item: &mut Item, props: &NodeProps, palette: &Palette) -> Result<(
             Justify::Center => (Place::Center, Distribution::Packed),
             Justify::End => (Place::End, Distribution::Packed),
             Justify::SpaceBetween => (Place::Start, Distribution::SpaceBetween),
+            Justify::SpaceAround => (Place::Start, Distribution::SpaceAround),
+            Justify::SpaceEvenly => (Place::Start, Distribution::SpaceEvenly),
         };
         layout.distribution = distribution;
         if is_horizontal { layout.align_x = along } else { layout.align_y = along }

@@ -26,6 +26,7 @@ use crate::clipboard;
 use crate::theme;
 use crate::tool::Tool;
 use eframe::egui::{self, Painter, Pos2, Rect, Stroke, StrokeKind};
+use fc_core::auto_layout;
 use fc_core::place::{self, PlaceCommand, PlaceScale, ResizeRule};
 use fc_core::{Aabb, Command, Id, ItemKind, Transform, V2, command, v2, wall};
 use std::collections::HashSet;
@@ -63,7 +64,15 @@ pub enum Drag {
     Pan,
     /// `drop` = wall + insertion index under the pointer (cards only), for the drop indicator. `board_drop` = the
     /// board card under the pointer, which the moved items go into when they are dropped.
-    Move { start: V2, origins: Vec<(Id, V2)>, drop: Option<(Id, usize)>, board_drop: Option<Id> },
+    /// `flow_drop` = the slot of an auto layout frame under the pointer (Design): the layers wait where they are, the
+    /// slot is drawn, and they land in it on release.
+    Move {
+        start: V2,
+        origins: Vec<(Id, V2)>,
+        drop: Option<(Id, usize)>,
+        board_drop: Option<Id>,
+        flow_drop: Option<auto_layout::FlowSlot>,
+    },
     Marquee { start: V2, additive: bool },
     /// A freehand selection area (world points), closed back to its first point.
     Lasso { points: Vec<V2>, is_additive: bool },
@@ -220,7 +229,7 @@ fn start_move(app: &mut FrankApp, start: V2) -> Drag {
         .iter()
         .filter_map(|id| app.doc.item(*id).map(|item| (*id, app.doc.transform_at(item, app.time).pos)))
         .collect();
-    Drag::Move { start, origins, drop: None, board_drop: None }
+    Drag::Move { start, origins, drop: None, board_drop: None, flow_drop: None }
 }
 
 /// Resize / rotate / connect handles of the single selected item, or a corner of the multi-selection's box.
@@ -344,8 +353,12 @@ pub fn update(app: &mut FrankApp, point: V2, held: Held) {
     let is_shift = held.is_shift;
     let mut drag = std::mem::replace(&mut app.canvas.drag, Drag::None);
     match &mut drag {
-        Drag::Move { start, origins, drop, board_drop } => {
-            update_move(app, point - *start, origins, is_shift);
+        Drag::Move { start, origins, drop, board_drop, flow_drop } => {
+            let moving: Vec<Id> = origins.iter().map(|(id, _)| *id).collect();
+            *flow_drop = crate::design::flow::drop_target(app, &moving, point);
+            if flow_drop.is_none() {
+                update_move(app, point - *start, origins, is_shift);
+            }
             (*drop, *board_drop) = drop_targets(app, origins, point);
         }
         Drag::Lasso { points, .. } => extend_lasso(app, points, point),
@@ -623,6 +636,10 @@ fn line_end(start: V2, point: V2, is_shift: bool) -> V2 {
 /// Finishes the drag with the pointer released at world point `point`.
 pub fn end(app: &mut FrankApp, point: V2) {
     match std::mem::replace(&mut app.canvas.drag, Drag::None) {
+        Drag::Move { origins, flow_drop: Some(slot), .. } => {
+            let moving: Vec<Id> = origins.iter().map(|(id, _)| *id).collect();
+            crate::design::flow::drop_into(app, &moving, &slot);
+        }
         Drag::Move { origins, board_drop, .. } => end_move(app, &origins, point, board_drop),
         Drag::Marquee { start, additive } => {
             let ids = app.doc.items_in(Aabb::from_points(start, point), app.time);

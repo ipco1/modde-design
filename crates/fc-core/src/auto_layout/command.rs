@@ -89,8 +89,13 @@ pub struct LayoutSet {
     /// Down: `start` (top), `center` or `end` (bottom).
     #[serde(default)]
     pub align_y: Option<Place>,
+    /// How free room along the flow is shared: `packed`, `space_between`, `space_around` or `space_evenly`.
     #[serde(default)]
     pub distribution: Option<Distribution>,
+    /// Line children up on the first baseline of their text instead of the alignment box (the Auto layout
+    /// section's baseline button; rows only, `align_y` is ignored while it is on).
+    #[serde(default)]
+    pub is_baseline_aligned: Option<bool>,
     /// `hug` the children or keep a `fixed` width.
     #[serde(default)]
     pub width: Option<FrameSizing>,
@@ -223,6 +228,9 @@ fn layout_set(doc: &mut Document, set: &LayoutSet) -> Result<Outcome, CommandErr
     }
     if let Some(distribution) = set.distribution {
         layout.distribution = distribution;
+    }
+    if let Some(is_baseline_aligned) = set.is_baseline_aligned {
+        layout.is_baseline_aligned = is_baseline_aligned;
     }
     if let Some(width) = set.width {
         layout.width = width;

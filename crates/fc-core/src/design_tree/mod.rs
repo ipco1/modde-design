@@ -466,8 +466,11 @@ fn layout_of(item: &Item) -> Option<NodeLayout> {
     let (along, across) = if is_horizontal { (layout.align_x, layout.align_y) } else { (layout.align_y, layout.align_x) };
     let justify = match layout.distribution {
         Distribution::SpaceBetween => "space_between",
+        Distribution::SpaceAround => "space_around",
+        Distribution::SpaceEvenly => "space_evenly",
         Distribution::Packed => place_name(along),
     };
+    let is_baseline = layout.is_baseline_aligned && is_horizontal;
     let name = match (&data.layout, direction) {
         (None, _) => "none",
         (Some(_), Direction::Horizontal) => "horizontal",
@@ -480,7 +483,7 @@ fn layout_of(item: &Item) -> Option<NodeLayout> {
         layout: name.into(),
         gap: layout.gap,
         padding: [padding.top, padding.right, padding.bottom, padding.left],
-        align: place_name(across).into(),
+        align: if is_baseline { "baseline" } else { place_name(across) }.into(),
         justify: justify.into(),
         clip: data.clips_content,
         mode: data.variable_mode.clone(),

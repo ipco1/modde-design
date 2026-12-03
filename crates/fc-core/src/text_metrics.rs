@@ -150,6 +150,21 @@ fn pick_face<'a>(faces: &'a [Face], family: Option<&str>, weight: u16) -> Option
         .map(|face| &face.face)
 }
 
+/// Distance from the top of a text's first line box down to its baseline (world units): half of the line's
+/// leading (line height minus the font's ascent and descent) plus the ascent, as CSS sets a line. It is what
+/// baseline alignment in a row lines children up on.
+pub fn first_baseline(setting: &TextSetting<'_>) -> f32 {
+    let faces = faces().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let Some(face) = pick_face(&faces, setting.family, setting.weight) else {
+        return setting.font_size;
+    };
+    let scale = setting.font_size / f32::from(face.units_per_em().max(1));
+    let ascent = f32::from(face.ascender()) * scale;
+    let descent = f32::from(face.descender()) * scale;
+    let half_leading = (setting.line_height - (ascent - descent)) * 0.5;
+    half_leading + ascent
+}
+
 fn has_face_of(faces: &[Face], family: &str) -> bool {
     faces.iter().any(|face| face.family.eq_ignore_ascii_case(family))
 }

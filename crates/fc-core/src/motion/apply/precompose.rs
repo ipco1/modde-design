@@ -286,8 +286,10 @@ fn placement(doc: &Document, parent: Id, siblings: &[Id], nodes: &[Id]) -> Resul
             // ponytail: a wrap or grid places each child by its own cell; precompose there when a scene needs it.
             return Err("precompose in a wrap or grid layout isn't supported yet".into());
         }
-        (_, Distribution::SpaceBetween) => {
-            return Err("a space-between layout spreads its children, so one instance can't sit where they were".into());
+        (_, Distribution::SpaceBetween | Distribution::SpaceAround | Distribution::SpaceEvenly) => {
+            return Err("a layout that spreads its children (space between, around or evenly) leaves no fixed place \
+                for one instance"
+                .into());
         }
         _ => {}
     }

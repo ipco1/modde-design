@@ -62,10 +62,44 @@ pub(super) fn grid_rows(
     }
 }
 
-/// Column and row span of a child of a grid frame.
+/// What a cell field shows for a column or row start: "Auto" for the next free cell, else the 1-based number the
+/// grid's own headers would use (the model and `design_apply` count from 0).
+fn start_text(start: f64) -> String {
+    if start < 1.0 { "Auto".to_owned() } else { format!("{start:.0}") }
+}
+
+/// The update for a start field typed as `shown` (0 is Auto, otherwise the 1-based column or row).
+fn cell_start_props(shown: u16, is_column: bool) -> NodeProps {
+    let mut props = NodeProps::default();
+    match (shown, is_column) {
+        (0, _) => props.is_grid_cell_auto = Some(true),
+        (shown, true) => props.grid_column = Some(shown - 1),
+        (shown, false) => props.grid_row = Some(shown - 1),
+    }
+    props
+}
+
+/// A grid child's column and row start, then its spans. Typing 0 (shown "Auto") sends it back to the next free
+/// cell, and clears the row too.
 pub(super) fn cell_rows(ui: &mut egui::Ui, item: &Item, parent: &Frame, board: BoardId, commands: &mut Vec<Command>) {
     let cell: GridCell = parent.children.get(&item.id).and_then(|child| child.grid).unwrap_or_default();
     let max_tracks = u16::try_from(MAX_TRACKS).unwrap_or(u16::MAX);
+    ui.horizontal(|ui| {
+        let columns = parent.layout.as_ref().map_or(1, |layout| layout.columns.len().max(1));
+        let max_column = u16::try_from(columns).unwrap_or(max_tracks);
+        for (label, start, max, is_column) in [("Col", cell.column, max_column, true), ("Row", cell.row, max_tracks, false)] {
+            let mut shown = start.map_or(0, |start| start.saturating_add(1)).min(max);
+            let field = egui::DragValue::new(&mut shown)
+                .speed(0.1)
+                .range(0..=max)
+                .custom_formatter(|value, _| start_text(value));
+            let hint = "Where it starts: Auto takes the next free cell (and frees the row too), a number pins it";
+            if !labelled(ui, label, field).on_hover_text(hint).changed() {
+                continue;
+            }
+            commands.push(update(board, item, cell_start_props(shown, is_column)));
+        }
+    });
     ui.horizontal(|ui| {
         let mut column_span = cell.column_span.max(1);
         let field = egui::DragValue::new(&mut column_span).speed(0.1).range(1..=max_tracks);
@@ -146,5 +180,25 @@ pub(super) fn guide_rows(
     }
     if is_changed {
         commands.push(update(board, frame, NodeProps { guides: Some(guides), ..NodeProps::default() }));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_start_field_shows_auto_for_zero_and_the_one_based_number_otherwise() {
+        assert_eq!(start_text(0.0), "Auto");
+        assert_eq!(start_text(1.0), "1");
+        assert_eq!(start_text(12.0), "12");
+    }
+
+    #[test]
+    fn typing_a_start_pins_that_zero_based_cell_and_auto_frees_it() {
+        assert_eq!(cell_start_props(3, true).grid_column, Some(2));
+        assert_eq!(cell_start_props(1, false).grid_row, Some(0));
+        let auto = cell_start_props(0, false);
+        assert_eq!((auto.is_grid_cell_auto, auto.grid_column, auto.grid_row), (Some(true), None, None));
     }
 }

@@ -2,7 +2,8 @@
 //! - Ctrl+A (⌘A) selects every item, or a selected wall's cards (DR4.2.4);
 //! - Shift+Enter adds an empty item of the same kind next to the selected one, Ctrl+Enter also links them
 //!   (DR4.1.5);
-//! - the arrow keys nudge the selection by Settings › Canvas › Nudge's small step, with Shift by its big step
+//! - the arrow keys move children of an auto layout along its flow (`design/flow.rs`); anything else they nudge
+//!   by Settings › Canvas › Nudge's small step, with Shift by its big step
 //!   (DR4.3.2; `prefs.rs` `nudge_small_px`, `nudge_big_px`: 1 and 10 world units by default).
 //!
 //! The keys are matched exactly and not consumed, so a text field that has the keyboard still gets them.
@@ -130,11 +131,17 @@ pub const BINDINGS: &[Binding] = &[
 
 
 fn nudge(app: &mut FrankApp, x: f32, y: f32) {
+    if crate::design::flow::reorder_with_arrow(app, v2(x, y), false) {
+        return;
+    }
     let step = crate::prefs::get().nudge_small_px;
     nudge_by(app, v2(x, y) * step);
 }
 
 fn nudge_big(app: &mut FrankApp, x: f32, y: f32) {
+    if crate::design::flow::reorder_with_arrow(app, v2(x, y), true) {
+        return;
+    }
     let step = crate::prefs::get().nudge_big_px;
     nudge_by(app, v2(x, y) * step);
 }

@@ -349,7 +349,7 @@ mod tests {
             grid: Some(GridCell { column_span, ..GridCell::default() }),
             ..ChildLayout::default()
         };
-        FlowChild { size: v2(10.0, height), layout }
+        FlowChild { size: v2(10.0, height), layout, baseline: None }
     }
 
     fn boxes(arranged: &super::super::Arranged) -> Vec<(f32, f32, f32)> {
