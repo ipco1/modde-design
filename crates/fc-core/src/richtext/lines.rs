@@ -249,6 +249,11 @@ pub fn write_video_caption(caption: &str) -> String {
     caption.replace('\\', "\\\\").replace(']', "\\]")
 }
 
+/// A video line as written in the source, without indent: `![caption](address)`.
+pub fn video_markdown(caption: &str, source: &VideoSource) -> String {
+    format!("![{}]({})", write_video_caption(caption), source.to_url())
+}
+
 /// Indent level and the rest of the line. Only whole pairs of spaces count, up to [`MAX_INDENT`].
 fn split_indent(source: &str, range: &Range<usize>) -> (u8, Range<usize>) {
     let spaces = source[range.clone()].bytes().take_while(|&b| b == b' ').count();

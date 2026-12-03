@@ -113,6 +113,7 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Hide the interface (Ctrl+\, app menu "Hide interface", D-13) | `view_set` `interface_hidden` (live); `app_status` reports it | [x] |
 | Share modal: copy the board link, copy the MCP config | — | UI-only: copies to the clipboard; the link is `board_info`'s `link` |
 | Export board as image/PDF (canvas menu Export board ▸, item menu Export selection ▸) | `board_export` (live only: the app draws it) | [x] |
+| Export the board's words as Markdown, text or Word, in reading order; every file of the board in one zip (Export board ▸ / Export selection ▸, DR14.1.3, DR14.1.4) | `board_export` `format` `markdown`, `plain_text`, `word`, `zip` (written from the data: live or offline; `items` limits it) | [x] |
 | Present the board, the selection or the zones; next/previous slide (Ctrl+Alt+P, arrows, Esc) | `present` (live) | [x] |
 | Lock editing for me (canvas menu "Lock editing") | `view_set` `editing_locked` (live) | [x] |
 | Preferences: undo/redo buttons, 12/24 h clock, shortcuts on/off, new board grid and zoom; Settings › General (open on start, restore zoom and position, projects folder, check for updates) and Appearance (System theme, interface scale, reduce motion) | `prefs_set` (live) | [x] |
@@ -208,6 +209,8 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Action (UI) | Tool | Status |
 |:--|:--|:--|
 | Page: edit, outline, analysis, export, open the editor | `page_update`, `page_read`, `page_export`, `page_open` (live) | [x] |
+| Page export as Markdown, text, Word or PDF (editor's Export menu, DR5.3.7, DR14.2); several pages as one zip (selection menu "Export pages") | `page_export` (`format` `word`/`pdf`, `path`), `pages_export` | [x] |
+| A video in a page (`/Video`, "Add a video from a file" in the page options, DR5.3.3) | `page_video_insert` (a file or a video card); the picture and play are UI-only | [x] |
 | Link card, web video, map (add a URL, refresh preview) | `url_add`, `bookmark_update`, `bookmark_preview_fetch`, `map_update`, `map_preview_fetch` | [x] |
 | Image: crop, adjust, replace, credit, info, gallery | `image_crop`, `image_adjust`, `image_replace`, `item_update` (`origin`), `image_info`, `project_images` | [x] |
 | Image stack: stack, unstack, reorder, take out | `image_stack_create`, `image_stack_split`, `image_stack_reorder`, `image_stack_pull` | [x] |

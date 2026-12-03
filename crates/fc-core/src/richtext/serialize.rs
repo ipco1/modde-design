@@ -11,7 +11,7 @@
 //! (`**a ++b** c++`), the reopened `++` would sit before whitespace and not open. For those lines the last resort
 //! writes every styled span as an attribute span, `[b]{bold underline}`, which has no such limit.
 
-use super::lines::{CENTER_SUFFIX, INDENT_SPACES, write_video_caption};
+use super::lines::{CENTER_SUFFIX, INDENT_SPACES, video_markdown};
 use super::inline::INLINE_SPECIALS;
 use crate::color::ColorRef;
 use super::parse::parse;
@@ -98,7 +98,7 @@ fn write_block_with(block: &Block, writing: Writing) -> String {
         }
         BlockKind::Table(table) => write_table(&indent, table, writing),
         BlockKind::Video { caption, source } => {
-            format!("{indent}![{}]({})", write_video_caption(caption), source.to_url())
+            format!("{indent}{}", video_markdown(caption, source))
         }
     }
 }

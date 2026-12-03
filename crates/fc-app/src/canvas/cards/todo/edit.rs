@@ -11,6 +11,7 @@
 
 use super::layout::{PAD_X, PAD_Y, Spot, TITLE_HEIGHT, TaskRow};
 use super::measure::{measure, task_look};
+use crate::canvas::rich_card::RichContext;
 use super::{TITLE_FONT, TITLE_PLACEHOLDER};
 use crate::canvas::Part;
 use crate::canvas::cards::PartEdit;
@@ -67,7 +68,8 @@ pub fn edit_part(ui: &mut egui::Ui, list: &TodoList, edit: PartEdit<'_>) -> Opti
 
 /// What a double-click hit: the title, a task, or the space under the last task (which adds a task).
 fn resolve_point(ui: &egui::Ui, list: &TodoList, edit: PartEdit<'_>) {
-    let layout = measure(ui.ctx(), list, edit.card.width() / edit.scale);
+    let context = RichContext::for_board(ui.ctx(), edit.ws, edit.board);
+    let layout = measure(ui.ctx(), list, edit.card.width() / edit.scale, &context);
     *edit.next_part = match layout.spot(point_of(edit.part)) {
         Spot::Title => Some(title_part()),
         Spot::Task(index) => Some(task_part(list.tasks[index].id)),
@@ -142,9 +144,10 @@ fn edit_task(ui: &mut egui::Ui, list: &TodoList, mut edit: PartEdit<'_>) -> Opti
             return None;
         }
     }
-    let layout = measure(ui.ctx(), list, edit.card.width() / edit.scale);
+    let context = RichContext::for_board(ui.ctx(), edit.ws, edit.board);
+    let layout = measure(ui.ctx(), list, edit.card.width() / edit.scale, &context);
     let row = layout.rows[index];
-    let params = LayoutParams { width: row.text_width, scale: edit.scale, look: task_look(task.is_done) };
+    let params = LayoutParams { width: row.text_width, scale: edit.scale, look: task_look(task.is_done, &context) };
     let area = text_area(&edit, &row);
     let editor = RichEditor::new(editor_id, &mut *edit.buffer, params).hint("Task");
     let output = ui.scope_builder(UiBuilder::new().max_rect(area), |ui| editor.show(ui)).inner;

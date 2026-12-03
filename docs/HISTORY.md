@@ -2,6 +2,62 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-02 · Draft, track C: pages, document export, text engine
+Rows of `docs/function-recount.md` (Draft). Worked on top of the unfinished, never-built branch
+`t3/draft-page-export-richtext`: kept its video block in the rich text dialect, its `PageVideoInsert` command and its
+hand-written Word and PDF writers (`export/document/`, no new dependency: `zip` and `ttf-parser` were already in
+fc-core), fixed them until they built, tested them, and finished the rest.
+- **DR5.3.7 + DR14.2 Export a page, documents.** `ExportFormat` of a page (`kinds/page/export.rs`) is now Markdown,
+  plain text, `word` (.docx) and `pdf`; `export_bytes` writes any of them, `export_zip` puts several pages in one zip
+  (each file named after its page, ` (2)` after a repeated title, at most 500 pages, 100 for PDF because each PDF
+  embeds ~0.5 MB of fonts). The editor's Export menu saves all four (written on a thread) and copies the two text
+  ones; with two or more page cards selected the selection menu offers "Export pages" (a zip). MCP: `page_export`
+  takes `format` and `path` (Word and PDF need a path; Markdown also returns its text), new `pages_export`.
+- **DR5.3.3 Video block.** `![caption](asset:<file>)` or `![caption](fc://item/<board>/<item>)` alone on a line is a
+  video (rich text dialect, documents). The layout keeps a 16:9 box above its caption (`VideoRegion`), the page
+  editor paints the poster there (decoded at the size shown, only for posters on screen) with a play disc; a click
+  plays it in place, another stops it, one at a time. `/Video` lists the board's video cards, "Add a video from a
+  file…" in the page options copies a file in on a thread and inserts it below the caret line. A card that was
+  deleted shows "Video not found". `page_video_insert` (`Command::Page(VideoInsert)`) refuses a card that isn't a
+  video, an asset name that could be a path and a caption with a line break.
+- **DR6 One text engine.** Line labels (`canvas/links.rs`) are rich text now (bold, project colours, hashtags,
+  mentions; wrap at 240 world units). To-do tasks take the project's colours and hashtag setting
+  (`cards/todo/measure.rs`: `task_look` and `measure` get a `RichContext`; `edit.rs`, `controls.rs` and `todo.rs`
+  build it from the workspace).
+- **DR6.8 Broken links in the page editor.** The editor lays out in edit mode, where `hit_regions` is empty, so
+  `RichLayout::link_regions` lists links in both modes and `canvas::strike_broken_links` (shared with the cards)
+  draws the line through the dead ones.
+- **DR8.6 State chip.** A to-do task shared with a kanban shows the kanban column's name as a chip
+  (`todo/chips.rs`, `task_fields::Boards::state_of`). `// ponytail:` there is no `Chip/State` in the kit: it reuses
+  the neutral chip with the kanban icon.
+- **DR14.1.3 + DR14.1.4 Board as a document, every file in a zip.** `ExportFormat` of `board_export` (`remote.rs`)
+  adds `markdown`, `plain_text`, `word` and `zip`. `export/board_document.rs` reads the board in reading order (rows
+  top to bottom, left to right, a wall's cards right after the wall) into the Markdown dialect: notes and texts as
+  written, pages under their title, to-do lists as checkboxes, tables as pipe tables, kanbans as one heading per
+  column, videos as video blocks, images as a line naming them. `export/board_files.rs` writes every file the cards
+  name under the cards' names (each file once, ` (2)` for equal names, stored, copied through without reading it
+  whole, temp file then rename). `board_export` writes those from the data, live or offline; a picture still needs
+  the app. The canvas menu "Export board ▸" and the selection menu "Export selection ▸" got "Words as Markdown / plain
+  text / Word document" and "All files as zip" (written on a thread, result in the status line).
+- Tests: core (`kinds/page/export.rs`, `export/board_document.rs`, `export/board_files.rs`, `kinds/page.rs`), fc-mcp
+  (`tests/page_export_tools.rs`, 9 tests; `page_comment.rs` updated for `bytes`), fc-app (video layout in
+  `richtext/tests.rs`, poster click, broken-link strike and video assets in `page_editor.rs`, label markup in
+  `links.rs`, state chip in `task_fields.rs`, task look in `todo/measure.rs`, the `/Video` placement in `popup.rs`).
+- Verified: remote Linux builder, `clippy --workspace --all-targets` 0 warnings, `test --workspace --no-fail-fast`
+  2104 passed, 0 failed. One earlier parallel run failed
+  `settings::agent::tests::an_agents_deletion_waits_for_the_user_and_happens_only_when_allowed`; it passed alone and in
+  the next full run (flaky, not in my files). Not verified: nobody used the app, so the poster, the play click and the
+  export menus have not been tried by a person; `cfg(windows)` code is not compiled on the builder; no heavy-board
+  measurement (a page with tens of videos) was made.
+- Invented (`// ponytail:` in code): the state chip look, the video poster's play and pause discs and its "Video not
+  found" box (kit scrim and danger tokens, no Pencil frame), the "Export pages" and "Words as …" menu entries, the
+  page options row "Add a video from a file…", the print colours and Word styles of the document writers.
+- Requests for the lead: `canvas/mod.rs` exports `link_exists` and `strike_broken_links`; `canvas/editor.rs`
+  (`ProjectChoices::videos`) and `richtext/popup.rs` (`CompletionSource::videos`, `PendingKind::Video`) serve the
+  `/Video` list; `task_fields.rs` got `Boards::state_of`; `fc-mcp/tests/handler.rs` has one block "Draft, track C"
+  (`pages_export`, `page_video_insert`); the `fc-mcp` README does not list the two new tools. The builder's
+  `~/.cargo/config.toml` had text appended with a literal `n` (Windows target lines) that broke every cargo run; it
+  was cut back to its first three lines (the broken copy is `config.toml.broken-by-other-agent`).
 ## 2026-12-02 · Draft partials, track E: space previews, image drawings, layout menu
 Rows of `docs/function-recount.md` (Draft). Every new ability is a core command or read, a core test, an fc-mcp
 tool and an MCP test (`fc-mcp/tests/space_preview_tools.rs`); the app emits the commands through `app.dispatch`.

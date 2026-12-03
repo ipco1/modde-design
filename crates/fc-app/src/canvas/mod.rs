@@ -64,7 +64,7 @@ pub use camera::Camera;
 pub use create::{PathEnd, finish_pen, place_with_tool, placed_size};
 pub use links::inspector as link_inspector;
 pub use pointer::pointer_world;
-pub use rich_card::{center_on_item, start_typing_on_selection};
+pub use rich_card::{center_on_item, link_exists, start_typing_on_selection, strike_broken_links};
 pub use selection_keys::BINDINGS as SELECTION_BINDINGS;
 pub use view::apply_view_set;
 pub use paint::{cover_uv, overdue_fill, overdue_text};

@@ -371,6 +371,7 @@ fn block_label(text: &str, caret: usize) -> &'static str {
         LineKind::Bullet(_) => "Bulleted list",
         LineKind::Numbered(_) => "Numbered list",
         LineKind::Check { .. } => "Checklist",
+        LineKind::Video => "Video",
         LineKind::Paragraph(_)
         | LineKind::Divider
         | LineKind::ToggleStart { .. }

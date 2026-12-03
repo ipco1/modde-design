@@ -120,6 +120,15 @@ impl<'a> Boards<'a> {
         (ticket.task == Some(task)).then_some(kanban)
     }
 
+    /// The state of a shared to-do task (DR8.6): the name of the kanban column its ticket is in. `None` for a task
+    /// that isn't shared, or whose kanban or ticket is gone.
+    pub fn state_of(&self, at: TodoTaskAt, task: &Task) -> Option<&'a str> {
+        let ticket_at = task.ticket?;
+        let kanban = self.shared_kanban(at, ticket_at)?;
+        let column = kanban.ticket(ticket_at.ticket)?.column;
+        kanban.columns.iter().find(|candidate| candidate.id == column).map(|found| found.name.as_str())
+    }
+
     /// Whether the to-do task a ticket names also names the ticket back.
     pub fn is_ticket_shared(&self, ticket: TicketAt, task: Option<TodoTaskAt>) -> bool {
         let Some(task) = task else { return false };
@@ -251,6 +260,55 @@ fn parse_custom_reminder(text: &str) -> Result<Option<String>, &'static str> {
         return Err("Write the reminder as YYYY-MM-DD HH:MM");
     }
     Ok(Some(format!("{}T{time}", date.trim())))
+}
+
+#[cfg(test)]
+mod state_tests {
+    use super::*;
+    use fc_core::author::{Author, Stamp};
+    use fc_core::command::{self, ItemCreate};
+    use fc_core::tasks::TaskUpdate;
+    use fc_core::{V2, v2};
+
+    fn run(ws: &mut Workspace, command: Command) -> command::Outcome {
+        command::apply(ws, &command, &Stamp::new(Author::User, 1_000)).unwrap()
+    }
+
+    fn create(ws: &mut Workspace, board: BoardId, kind: serde_json::Value) -> Id {
+        let kind: ItemKind = serde_json::from_value(kind).unwrap();
+        let create = ItemCreate { board, kind, pos: Some(V2::ZERO), size: Some(v2(200.0, 100.0)), name: None, wall: None, index: None };
+        run(ws, Command::ItemCreate(create)).items[0]
+    }
+
+    #[test]
+    fn a_shared_task_reads_its_state_from_its_tickets_column_and_an_unshared_one_has_none() {
+        let mut ws = Workspace::default();
+        let board = ws.add_project("Manor");
+        let list = create(&mut ws, board, serde_json::json!({ "Todo": { "tasks": [{ "text": "Fog" }, { "text": "Bats" }] } }));
+        let columns = serde_json::json!([{ "name": "To do" }, { "name": "Doing" }]);
+        let kanban = create(&mut ws, board, serde_json::json!({ "Kanban": { "columns": columns } }));
+        let at = |ws: &Workspace, index: usize| {
+            let ItemKind::Todo(todo) = &ws.board(board).unwrap().doc.item(list).unwrap().kind else { panic!("todo") };
+            (TodoTaskAt { board, item: list, task: todo.tasks[index].id }, todo.tasks[index].clone())
+        };
+        let (first, _) = at(&ws, 0);
+        let link = TaskLink { task: first, kanban_board: None, kanban, column: None };
+        run(&mut ws, Command::Task(TaskCommand::Link(link)));
+        let no_open_board = Document::default();
+        let state = |ws: &Workspace, index: usize| {
+            let (task_at, task) = at(ws, index);
+            Boards { ws, open_board: 0, open_doc: &no_open_board }.state_of(task_at, &task).map(str::to_owned)
+        };
+        assert_eq!(state(&ws, 0).as_deref(), Some("To do"));
+        assert_eq!(state(&ws, 1), None, "a task that isn't shared has no state");
+        let ItemKind::Kanban(board_of_columns) = &ws.board(board).unwrap().doc.item(kanban).unwrap().kind else {
+            panic!("kanban")
+        };
+        let doing = board_of_columns.columns[1].id;
+        let update = TaskUpdate { state: Some(doing), ..TaskUpdate::new(TaskRef::Todo(first)) };
+        run(&mut ws, Command::Task(TaskCommand::Update(update)));
+        assert_eq!(state(&ws, 0).as_deref(), Some("Doing"));
+    }
 }
 
 #[cfg(test)]

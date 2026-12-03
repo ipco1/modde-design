@@ -1,11 +1,14 @@
-//! Showing and taking a board out of the app: `present` (DR13, live only), `board_export` (DR14.1, drawn by the
-//! app, so live only), `project_export` and `project_import` (DR14.4, one-file project archives, live or offline).
+//! Showing and taking a board out of the app: `present` (DR13, live only), `board_export` (DR14.1: pictures are
+//! drawn by the app, so live only; a document or a zip of the files is written from the data, live or offline),
+//! `project_export` and `project_import` (DR14.4, one-file project archives, live or offline).
 //! Locking editing for the user is `view_set` `editing_locked`.
 
 use super::{Desc, Tool, parse, to_json};
 use crate::Server;
+use fc_core::export::board_document::only_items;
+use fc_core::export::board_files::write_file;
 use fc_core::remote::{BoardExport, PresentSet, Request, ViewCommand};
-use fc_core::{BoardId, project, project_archive};
+use fc_core::{BoardId, Document, project, project_archive};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -46,12 +49,14 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "board_export",
-            desc: Desc::Schema("Live mode only: exports a board as PNG, JPEG or PDF."),
+            desc: Desc::Hand(
+                "Exports a board like the canvas menu's Export board. PNG, JPEG and PDF are pictures the app draws \
+                 (live mode only). Markdown, plain_text and word write the board's words in reading order as a \
+                 document; zip writes every file of the board (pictures, GIFs, videos, sounds, attachments) under \
+                 the cards' names. Those work without the app. `items` limits any of them to those cards.",
+            ),
             schema: || schemars::schema_for!(BoardExport),
-            run: |server, args| {
-                let view = ViewCommand::BoardExport(parse::<BoardExport>(args)?);
-                server.live_only(&Request::View { view })
-            },
+            run: board_export,
         },
         Tool {
             name: "prefs_set",
@@ -75,6 +80,25 @@ pub(super) fn tools() -> Vec<Tool> {
             run: project_import,
         },
     ]
+}
+
+/// `board_export`: a picture goes to the app, which draws it; a document or a zip is written here from the data.
+fn board_export(server: &mut Server, args: Value) -> Result<Value, String> {
+    let request = parse::<BoardExport>(args)?;
+    if request.format.is_picture() {
+        let view = ViewCommand::BoardExport(request);
+        return server.live_only(&Request::View { view });
+    }
+    if request.zone.is_some() {
+        return Err("a document or a zip has no zones: leave `zone` out".into());
+    }
+    let path = super::page::absolute_file(&request.path, "path")?;
+    let view = super::page::board_view(server, request.board)?;
+    let board = Document { items: view.items, links: view.links, ..Document::default() };
+    let board = only_items(&board, &request.items);
+    let assets_dir = project::assets_dir(server.root());
+    let exported = write_file(&board, &view.name, request.format, &view.project.colors, &assets_dir, &path)?;
+    to_json(exported)
 }
 
 fn absolute(path: &str) -> Result<PathBuf, String> {

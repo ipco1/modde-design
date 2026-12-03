@@ -419,7 +419,7 @@ mod tests {
             let mut file = archive.by_index(index).unwrap();
             let mut content = String::new();
             file.read_to_string(&mut content).unwrap();
-            parts.insert(file.name().to_owned(), content);
+            parts.insert(file.name().expect("part names are text").into_owned(), content);
         }
         parts
     }

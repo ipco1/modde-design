@@ -146,15 +146,23 @@ pub struct PageVideoInsert {
     #[serde(default)]
     pub caption: String,
     /// Source line (counted from 0) the video goes before. Left out, or past the end: after the last line.
+    // ponytail: a line number is a position, which another replica's edit moves. Sync needs "after the line that
+    // starts with ..."; the page editor and agents send the number they just read until then.
     #[serde(default)]
     pub line: Option<usize>,
 }
 
-/// Refuses a caption with a line break, and a video card on the page's own board that isn't a video. A card on
-/// another board can't be checked here; the editor shows it as missing if it isn't there.
+/// Refuses a caption with a line break, a file name that is not an asset id (it could name a path), and a video
+/// card on the page's own board that isn't a video. A card on another board can't be checked here; the editor shows
+/// it as missing if it isn't there.
 fn check_video(doc: &Document, insert: &PageVideoInsert) -> Result<(), CommandError> {
     if insert.caption.contains('\n') {
         return error("a video caption is one line");
+    }
+    if let VideoSource::Asset { asset } = &insert.source
+        && !crate::assets::is_asset_id(asset)
+    {
+        return error(format!("`{asset}` is not an asset id"));
     }
     if let VideoSource::Item { board, item } = insert.source
         && board == insert.board
@@ -341,6 +349,24 @@ two
         let insert = PageVideoInsert { board: 1, item, source: VideoSource::Item { board: 1, item }, caption: String::new(), line: None };
         assert!(apply(&mut doc, &PageCommand::VideoInsert(insert)).is_err());
         assert_eq!(page_of(&doc, item).content, "");
+    }
+
+    #[test]
+    fn video_insert_refuses_a_file_name_that_could_be_a_path_and_a_caption_with_a_line_break() {
+        let mut doc = Document::default();
+        let item = add_page(&mut doc, Page { content: "keep".into(), ..Default::default() });
+        let insert = |source, caption: &str| PageVideoInsert {
+            board: 1,
+            item,
+            source,
+            caption: caption.into(),
+            line: None,
+        };
+        let path = VideoSource::Asset { asset: "../x.mp4".into() };
+        assert!(apply(&mut doc, &PageCommand::VideoInsert(insert(path, ""))).is_err());
+        let asset = VideoSource::Asset { asset: "ab12.mp4".into() };
+        assert!(apply(&mut doc, &PageCommand::VideoInsert(insert(asset, "two\nlines"))).is_err());
+        assert_eq!(page_of(&doc, item).content, "keep");
     }
 
     #[test]

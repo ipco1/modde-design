@@ -82,6 +82,8 @@ pub struct ChipsPaint<'a> {
     pub people: &'a [Person],
     /// Today and the date format, read once per frame.
     pub today: Today<'a>,
+    /// The kanban column a shared task is in (its state, DR8.6).
+    pub state: Option<&'a str>,
 }
 
 /// Paints the task's chips left to right from its text's left edge, until the text width runs out.
@@ -90,6 +92,12 @@ pub fn paint(chips: &ChipsPaint<'_>, list: &TodoList, index: usize, row: &TaskRo
     let top = row.chips_top();
     let end = row.text_x + row.text_width;
     let mut x = row.text_x;
+    // ponytail: no `Chip/State` in the kit yet; a neutral chip with the kanban icon and the column's name, the
+    // look of the progress chip. Replace it with the kit's component when the pen file has one.
+    if let Some(state) = chips.state {
+        let tone = ChipTone { fill: chip_fill(), text: theme::text_secondary() };
+        x = text_chip(chips, state, ChipPlace { x, top, end, icon: Some(Icon::Kanban) }, tone);
+    }
     if let Some(due_date) = &task.due_date {
         let label = due_label(due_date, task.due_time.as_deref(), chips.today);
         let is_late = !task.is_done && is_overdue(due_date, chips.today.date);
