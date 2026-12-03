@@ -181,6 +181,9 @@ pub struct CompositionView {
     /// The stretch playback stays in and a `"work_area"` render draws; absent: the whole composition.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub work_area: Option<TimeSpan>,
+    /// Where the app puts keys dragged with the pointer (`time_grid_set`); absent: on every frame.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_grid: Option<super::snap::TimeGrid>,
     /// The output section (only in `composition_list`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<OutputView>,
@@ -453,6 +456,7 @@ fn summary(doc: &Document, composition: &Composition) -> CompositionView {
         instances: Vec::new(),
         markers: marker_views(doc, composition),
         work_area: composition.work_area.map(|_| composition.play_span()),
+        time_grid: Some(composition.time_grid).filter(|grid| !grid.is_default()),
         output: None,
         motion_blur: composition.motion_blur,
     }

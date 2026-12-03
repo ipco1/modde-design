@@ -107,6 +107,9 @@ pub struct Composition {
     /// The composition's motion blur switch and shutter (MO18, `blur.rs`).
     #[serde(default, skip_serializing_if = "super::blur::MotionBlur::is_default")]
     pub motion_blur: super::blur::MotionBlur,
+    /// Where keys, bars and the playhead land when the app places them with the pointer (MO13.4, `snap.rs`).
+    #[serde(default, skip_serializing_if = "super::snap::TimeGrid::is_default")]
+    pub time_grid: super::snap::TimeGrid,
 }
 
 /// A fill variable's colour in one instance of an animated main (see `Composition::instance_colors`).
@@ -578,6 +581,7 @@ impl Composition {
             markers: Vec::new(),
             work_area: None,
             motion_blur: super::blur::MotionBlur::default(),
+            time_grid: super::snap::TimeGrid::default(),
         }
     }
 

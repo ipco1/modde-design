@@ -7,8 +7,15 @@
 
 pub mod columns;
 pub mod graph;
+pub mod groups;
+pub mod key_time;
 pub mod markers;
+pub mod navigate;
+pub mod reorder;
 pub mod rows;
+pub mod select;
+pub mod snap;
+pub mod summary;
 pub mod switches;
 
 use super::edit::KeyRef;
@@ -21,6 +28,7 @@ use eframe::egui::{self, Align2, Rect, Sense, Ui, Vec2, pos2, vec2};
 use fc_core::Id;
 use fc_core::motion::composition::{Composition, Property};
 use std::collections::{HashMap, HashSet};
+use std::time::Instant;
 
 const TABS_HEIGHT: f32 = 32.0;
 const HEADER_HEIGHT: f32 = 32.0;
@@ -30,11 +38,22 @@ pub const FOOTER_HEIGHT: f32 = 28.0;
 #[cfg(test)]
 pub const LIST_WIDTH: f32 = 664.0;
 /// How far the time zoom goes in past fitting the composition.
-const MAX_ZOOM_IN: f32 = 40.0;
+pub const MAX_ZOOM_IN: f32 = 40.0;
+/// Two presses of U or S this close are one double press (UU, SS: After Effects' "modified" and "selected").
+pub const DOUBLE_PRESS: std::time::Duration = std::time::Duration::from_millis(400);
 const ZOOM_SLIDER_WIDTH: f32 = 200.0;
 /// The switches/modes toggle's centre in the footer (points from its left edge), after the render time text.
 const FOOTER_TOGGLE_X: f32 = 232.0;
 const TAB_MAX_WIDTH: f32 = 200.0;
+/// How far left of the graph toggle the maximize button sits (points).
+const MAXIMIZE_OFFSET: f32 = 28.0;
+
+/// A key that reveals properties and means more when pressed twice quickly: U (then UU) and S (then SS).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RevealPress {
+    Animated,
+    Scale,
+}
 
 /// The timeline's view state.
 #[derive(Default)]
@@ -72,6 +91,23 @@ pub struct TimelineState {
     pub columns: columns::Columns,
     /// The layer whose name is being typed in its row (MO8.2), with the text so far.
     pub renaming: Option<(Id, String)>,
+    /// What the drag in progress shifts by after the grid and the snap targets: the rows draw it, and it is what
+    /// a release sends (`snap.rs`).
+    pub shown_delta_ms: f32,
+    /// The magnet and the targets of the drag in progress.
+    pub snap: snap::SnapState,
+    /// Which property groups the user opened or closed, by layer (MO9.2).
+    pub groups: groups::GroupChoices,
+    /// The layer last clicked, where Shift+click starts a range (MO8.6).
+    pub layer_anchor: Option<Id>,
+    /// The rectangle of a marquee in progress, for the rows that draw keys inside it (MO10.3).
+    pub marquee_rect: Option<Rect>,
+    /// The panel fills the window under the toolbar, the viewer reduced (MO7.6, the ` key).
+    pub is_maximized: bool,
+    /// The pointer was over the panel last frame, so the ` key means this panel (MO7.6).
+    pub is_hovered: bool,
+    /// The last U or S press, for UU and SS.
+    pub last_reveal: Option<(RevealPress, Instant)>,
 }
 
 impl TimelineState {
@@ -91,6 +127,7 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     // allocating, so claim it here.
     ui.set_min_height(ui.available_height());
     let rect = ui.max_rect();
+    app.motion_ui.timeline.is_hovered = ui.rect_contains_pointer(rect);
     let tabs_rect = Rect::from_min_size(rect.min, vec2(rect.width(), TABS_HEIGHT));
     let mut tabs_ui = ui.new_child(egui::UiBuilder::new().max_rect(tabs_rect));
     tabs(app, &mut tabs_ui);
@@ -141,12 +178,29 @@ fn tabs(app: &mut FrankApp, ui: &mut Ui) {
     if let Some(frame) = close {
         super::close_tab(app, frame);
     }
+    maximize_button(app, ui, rect);
     let toggle_rect = Rect::from_center_size(pos2(rect.right() - 20.0, rect.center().y), Vec2::splat(theme::ICON_BUTTON_SIZE));
     let mut toggle_ui = ui.new_child(egui::UiBuilder::new().max_rect(toggle_rect));
     let shows_graph = app.motion_ui.timeline.shows_graph;
     let tooltip = if shows_graph { "Layer bars (Shift+F3)" } else { "Graph editor (Shift+F3)" };
     if widgets::icon_button(&mut toggle_ui, Icon::ChartLine, IconButtonSize::Small, shows_graph, tooltip).clicked() {
         app.motion_ui.timeline.shows_graph = !shows_graph;
+    }
+}
+
+// ponytail: the pen kit has no maximize control; an icon button beside the graph toggle stands in.
+/// The button left of the graph toggle that makes the panel fill the window and back (MO7.6, the ` key).
+fn maximize_button(app: &mut FrankApp, ui: &mut Ui, tabs: Rect) {
+    let rect = Rect::from_center_size(pos2(tabs.right() - 20.0 - MAXIMIZE_OFFSET, tabs.center().y), Vec2::splat(theme::ICON_BUTTON_SIZE));
+    let mut button_ui = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+    let is_maximized = app.motion_ui.timeline.is_maximized;
+    let (icon, tooltip) = if is_maximized {
+        (Icon::ArrowsIn, "Restore the panel (`)")
+    } else {
+        (Icon::ArrowsOut, "Maximize the panel (`)")
+    };
+    if widgets::icon_button(&mut button_ui, icon, IconButtonSize::Small, false, tooltip).clicked() {
+        app.motion_ui.timeline.is_maximized = !is_maximized;
     }
 }
 
@@ -218,6 +272,8 @@ fn timeline_body(app: &mut FrankApp, ui: &mut Ui) {
     painter.vline(area_left, middle.y_range(), egui::Stroke::new(1.0, theme::border()));
     painter.hline(rect.x_range(), header.bottom(), egui::Stroke::new(1.0, theme::border()));
     painter.hline(rect.x_range(), footer.top(), egui::Stroke::new(1.0, theme::border()));
+    let time_area = Rect::from_min_max(pos2(area_left, header.top()), pos2(rect.right(), footer.top()));
+    navigate::handle(app, ui, time_area, composition.duration_ms);
     rows::header(app, ui, header, &composition);
     if app.motion_ui.timeline.shows_graph {
         let list = Rect::from_min_max(middle.min, pos2(area_left, middle.bottom()));
@@ -228,9 +284,9 @@ fn timeline_body(app: &mut FrankApp, ui: &mut Ui) {
         rows::rows(app, ui, middle, &composition, rows::Part::Both);
     }
     accept_nest_drop(app, ui, middle, &composition);
-    let time_area = Rect::from_min_max(pos2(area_left, header.top()), pos2(rect.right(), footer.top()));
+    navigate::space_pan(app, ui, Rect::from_min_max(pos2(area_left, middle.top()), middle.max), composition.duration_ms);
     markers::shade_outside_work_area(app, ui, time_area, &composition);
-    rows::playhead(app, ui, &composition, Rect::from_min_max(pos2(area_left, header.top()), pos2(rect.right(), footer.top())));
+    rows::playhead(app, ui, &composition, time_area);
     footer_bar(app, ui, footer, composition.duration_ms);
 }
 
@@ -249,7 +305,7 @@ pub fn accept_nest_drop(app: &mut FrankApp, ui: &Ui, rows_rect: Rect, compositio
     let Some(dragged) = egui::DragAndDrop::take_payload::<super::browser::NestDrag>(ctx) else { return };
     let timeline = &app.motion_ui.timeline;
     let start_ms = if pointer.x >= timeline.area.0.left() {
-        composition.snap(timeline.time_at(pointer.x))
+        composition.grid_snap(timeline.time_at(pointer.x))
     } else {
         app.motion_ui.playhead_ms
     };
@@ -266,12 +322,9 @@ pub fn fit(timeline: &mut TimelineState, duration_ms: f32) {
 /// `=` and `-` zoom the time around the playhead.
 pub fn zoom_by(app: &mut FrankApp, factor: f32) {
     let Some(duration_ms) = composition(app).map(|composition| composition.duration_ms) else { return };
-    let playhead_ms = app.motion_ui.playhead_ms;
     let timeline = &mut app.motion_ui.timeline;
-    let fitted = (timeline.area.0.width() - 24.0).max(40.0) / duration_ms.max(1.0);
-    let anchor_x = timeline.x_of(playhead_ms);
-    timeline.px_per_ms = (timeline.px_per_ms * factor).clamp(fitted * 0.5, fitted * MAX_ZOOM_IN);
-    timeline.scroll_ms = playhead_ms - (anchor_x - timeline.area.0.left()) / timeline.px_per_ms;
+    let anchor_x = timeline.x_of(app.motion_ui.playhead_ms);
+    navigate::zoom_around(timeline, duration_ms, factor, anchor_x);
 }
 
 /// D: scrolls the time area so the playhead is in view.
@@ -299,6 +352,9 @@ fn footer_bar(app: &mut FrankApp, ui: &mut Ui, rect: Rect, duration_ms: f32) {
     let text = format!("Frame render time: {:.1} ms", app.motion_ui.frame_render_ms);
     painter.text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, text, theme::regular(theme::UI_XS), theme::text_secondary());
     columns_toggle(app, ui, rect);
+    // The snap controls follow the columns toggle, so neither moves with the render time text's width.
+    let snap_left = rect.left() + FOOTER_TOGGLE_X + theme::ICON_BUTTON_SIZE * 0.5 + 8.0;
+    snap::footer_controls(app, ui, snap_left, rect);
     let slider_rect = Rect::from_min_max(pos2(rect.right() - ZOOM_SLIDER_WIDTH - 48.0, rect.top()), pos2(rect.right() - 12.0, rect.bottom()));
     let mut slider_ui = ui.new_child(egui::UiBuilder::new().max_rect(slider_rect).layout(egui::Layout::left_to_right(egui::Align::Center)));
     let timeline = &mut app.motion_ui.timeline;

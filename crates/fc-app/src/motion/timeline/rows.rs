@@ -5,14 +5,20 @@
 //! layer shows its animated properties (or what P, S, R, T, A, U revealed) as rows with their keys.
 //!
 //! Gestures, each one command on release (`edit.rs`): drag the ruler to scrub; click a key to select it (Shift adds),
-//! drag keys to move them on the frame grid; Alt+drag the first or last selected key to stretch the selection in
-//! time around the other end (After Effects, MO10.5.1); right-click a key for its easing (pen X-07); double-click a
-//! property row to add a key there; drag a bar to move the layer with its keys, its ends to trim it.
+//! drag keys to move them on the time grid, sticking to targets with Shift (`snap.rs`); drag on blank space to
+//! select keys in a rectangle (MO10.3); click a property's or group's name to select its keys; click a diamond on a
+//! closed layer's bar or a group row to select the keys of all its properties at that instant (MO9.3); Alt+drag the
+//! first or last selected key to stretch the selection in time around the other end (After Effects, MO10.5.1);
+//! right-click a key for its easing (pen X-07); double-click a property row to add a key there; drag a bar to move
+//! the layer with its keys, its ends to trim it, Alt+drag its end to stretch it (MO8.4.3); drag a layer's name onto
+//! another row to reorder or nest it (MO8.1); Shift+click layers for a range (MO8.6).
 
 use super::super::edit::{self, KeyRef, LayerEnd};
-use super::TimelineState;
 use super::columns::{Column, Layout};
+use super::groups::{self, PropertyGroup};
 use super::switches;
+use super::summary::{self, is_key_selected, shown_time};
+use super::{TimelineState, reorder, select, snap};
 use crate::app::FrankApp;
 use crate::icons::{self, Icon};
 use crate::theme;
@@ -25,19 +31,26 @@ use std::hash::{Hash, Hasher};
 
 pub const ROW_HEIGHT: f32 = 28.0;
 /// Indent per nesting level in the name column (points).
-const INDENT: f32 = 16.0;
+pub(super) const INDENT: f32 = 16.0;
 /// Where the list's columns start (points from the list's left edge), as in the pen.
 const EYE_X: f32 = 18.0;
 const SOLO_X: f32 = 40.0;
 const LOCK_X: f32 = 62.0;
 const LABEL_X: f32 = 86.0;
 const NUMBER_X: f32 = 108.0;
-const NAME_X: f32 = super::columns::NAME_X;
+pub(super) const NAME_X: f32 = super::columns::NAME_X;
 /// Half the side of a key's diamond, and how far from a bar's end a press trims instead of moving (points).
-const KEY_HALF: f32 = 5.0;
+pub(super) const KEY_HALF: f32 = 5.0;
 const BAR_EDGE: f32 = 6.0;
 /// Most nesting levels the rows show (deeper layers stay inside their parent's row).
 const MAX_DEPTH: usize = 12;
+/// The part of a frame's or group's row (from each edge) that puts a dropped layer before or after it, not inside.
+pub(super) const CONTAINER_EDGE: f32 = 0.25;
+pub(super) const DROP_LINE_WIDTH: f32 = 2.0;
+/// How wide a property's name is as a click target, before its value (points).
+const PROPERTY_NAME_WIDTH: f32 = 68.0;
+/// A key within this of the design's value counts as "as designed".
+const MODIFIED_EPSILON: f32 = 1e-4;
 
 /// Label colours of layers, by layer number (AE gives each layer one; the pen shows grey, blue, purple, green):
 /// the chip in the list, the bar, and the bar of a selected layer.
@@ -62,6 +75,8 @@ pub enum Part {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Row {
     Layer { node: Id, depth: usize, number: usize, has_children: bool },
+    /// A group of an open layer's properties (Transform, Size…), with the keys of all of them on its row.
+    Group { node: Id, depth: usize, group: PropertyGroup },
     Property { node: Id, depth: usize, property: Property },
 }
 
@@ -81,6 +96,13 @@ pub enum TimeDrag {
     /// other selected keys stretch with it, while the key at `anchor_ms` (the other end) stays put.
     ScaleKeys { anchor_ms: f32, grab_ms: f32, delta_ms: f32 },
     Bar { nodes: Vec<Id>, part: BarPart, delta_ms: f32 },
+    /// Alt+drag of a bar's end: the layer's keys stretch with the bar around the other end (MO8.4.3).
+    StretchBar { node: Id, part: BarPart, delta_ms: f32 },
+    /// A rectangle dragged from `from` (screen) over blank space: the keys inside are selected, added to `base`
+    /// when Shift or Ctrl was held (MO10.3).
+    Marquee { from: egui::Pos2, is_adding: bool, base: Vec<KeyRef> },
+    /// A layer row dragged by its name: dropped on another row it goes in front of, behind or inside it (MO8.1).
+    Row { node: Id },
     /// The pick whip of `child`, dragged from `from` (screen) towards a row to link it to (MO8.10.1).
     PickWhip { child: Id, from: egui::Pos2 },
 }
@@ -90,6 +112,34 @@ pub enum BarPart {
     Move,
     In,
     Out,
+}
+
+/// What a click on a layer's name or bar does to the layer selection (MO8.6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum LayerClick {
+    /// A plain click: only this layer.
+    Replace,
+    /// Ctrl+click: this layer joins or leaves.
+    Toggle,
+    /// Shift+click: every layer from the last one clicked to this one.
+    Range,
+}
+
+fn layer_click(ui: &Ui) -> LayerClick {
+    ui.input(|input| {
+        if input.modifiers.shift {
+            LayerClick::Range
+        } else if input.modifiers.command {
+            LayerClick::Toggle
+        } else {
+            LayerClick::Replace
+        }
+    })
+}
+
+/// Whether Shift or Ctrl is held: a click adds to the key selection or takes away from it.
+pub(super) fn is_adding(ui: &Ui) -> bool {
+    ui.input(|input| input.modifiers.shift || input.modifiers.command)
 }
 
 /// The strong label colour `index` (0 grey, 1 blue, 2 purple, 3 green, 4 yellow, 5 pink): a marker's flag.
@@ -112,6 +162,9 @@ fn row_key(app: &FrankApp, composition: &Composition) -> u64 {
     let mut revealed: Vec<(&Id, &Vec<Property>)> = app.motion_ui.timeline.revealed.iter().collect();
     revealed.sort_by_key(|(id, _)| **id);
     revealed.hash(&mut hasher);
+    let mut groups: Vec<(&(Id, PropertyGroup), &bool)> = app.motion_ui.timeline.groups.iter().collect();
+    groups.sort();
+    groups.hash(&mut hasher);
     for layer in &composition.layers {
         layer.node.hash(&mut hasher);
         for track in &layer.tracks {
@@ -160,19 +213,58 @@ fn push_layer(
     let inside = children.get(&node).cloned().unwrap_or_default();
     rows.push(Row::Layer { node, depth, number, has_children: !inside.is_empty() });
     let is_open = timeline.expanded.contains(&node);
-    let properties = match timeline.revealed.get(&node) {
-        Some(revealed) => revealed.clone(),
-        None if is_open => animated_properties(composition.layer(node)),
-        None => Vec::new(),
-    };
-    for property in properties {
-        rows.push(Row::Property { node, depth, property });
+    match timeline.revealed.get(&node) {
+        Some(revealed) => {
+            rows.extend(revealed.iter().map(|property| Row::Property { node, depth, property: *property }));
+        }
+        None if is_open => push_groups(rows, composition, timeline, node, depth),
+        None => {}
     }
     if is_open && depth < MAX_DEPTH {
         for child in inside {
             push_layer(rows, children, composition, timeline, child, depth + 1, number);
         }
     }
+}
+
+/// The group rows of an open layer, each followed by every property in it when the group is open (MO9.2).
+fn push_groups(rows: &mut Vec<Row>, composition: &Composition, timeline: &TimelineState, node: Id, depth: usize) {
+    let layer = composition.layer(node);
+    for group in PropertyGroup::ALL {
+        rows.push(Row::Group { node, depth, group });
+        if groups::is_open(&timeline.groups, node, group, layer) {
+            let property_depth = depth + 1;
+            rows.extend(group.properties().iter().map(|property| Row::Property {
+                node,
+                depth: property_depth,
+                property: *property,
+            }));
+        }
+    }
+}
+
+// ponytail: "modified" is read as a key that differs from the design's value; the spec doesn't define it for
+// Motion, where un-animated edits go to Design.
+/// A layer's modified properties: the animated ones with a key that differs from the design (UU, MO9.2.1), so a
+/// track whose keys all say "as designed" doesn't count. A fill key is a colour of its own, so it always does.
+pub fn modified_properties(layer: Option<&TimeLayer>) -> Vec<Property> {
+    let Some(layer) = layer else { return Vec::new() };
+    let is_modified = |property: Property| {
+        let Some(track) = layer.track(property) else { return false };
+        match property.identity() {
+            Some(identity) => track.keys.iter().any(|key| match key.value {
+                KeyValue::Number(number) => (number - identity).abs() > MODIFIED_EPSILON,
+                KeyValue::Color(_) => true,
+            }),
+            None => !track.keys.is_empty(),
+        }
+    };
+    Property::ALL.into_iter().filter(|property| is_modified(*property)).collect()
+}
+
+/// The properties with at least one of `keys`, in the panel's order (SS, MO9.2.1).
+pub fn properties_of_keys(keys: &[KeyRef]) -> Vec<Property> {
+    Property::ALL.into_iter().filter(|property| keys.iter().any(|key| key.property == *property)).collect()
 }
 
 /// A layer's animated properties, in the panel's order.
@@ -254,12 +346,14 @@ fn paint_ruler(app: &mut FrankApp, ui: &mut Ui, ruler: Rect, composition: &Compo
     painter.rect_filled(Rect::from_min_max(pos2(end_x, ruler.top()), ruler.max), 0.0, theme::palette().bg_hover);
     if response.drag_started() || response.clicked() {
         app.motion_ui.timeline.drag = Some(TimeDrag::Scrub);
+        snap::begin_scrub(app, composition);
     }
     if app.motion_ui.timeline.drag == Some(TimeDrag::Scrub)
         && let Some(pointer) = response.interact_pointer_pos()
     {
-        let time_ms = app.motion_ui.timeline.time_at(pointer.x);
-        super::super::seek(app, composition.snap(time_ms));
+        let is_shift_down = ui.input(|input| input.modifiers.shift);
+        let time_ms = snap::scrub_time(app, composition, app.motion_ui.timeline.time_at(pointer.x), is_shift_down);
+        super::super::seek(app, time_ms);
     }
     if response.drag_stopped() || response.clicked() {
         app.motion_ui.timeline.drag = None;
@@ -303,6 +397,7 @@ pub fn rows(app: &mut FrankApp, ui: &mut Ui, rect: Rect, composition: &Compositi
         return;
     }
     let mut events = Vec::new();
+    app.motion_ui.timeline.marquee_rect = marquee_rect(app, ui);
     egui::ScrollArea::vertical().id_salt("motion-rows").auto_shrink([false, false]).show_rows(
         &mut child,
         ROW_HEIGHT,
@@ -322,9 +417,11 @@ pub fn rows(app: &mut FrankApp, ui: &mut Ui, rect: Rect, composition: &Compositi
 }
 
 /// What a row asked for this frame, applied after every row is drawn.
-enum RowEvent {
-    SelectLayer { node: Id, is_adding: bool },
+pub(super) enum RowEvent {
+    SelectLayer { node: Id, click: LayerClick },
     ToggleOpen(Id),
+    /// A group's caret: open it (`is_open`) or close it.
+    ToggleGroup { node: Id, group: PropertyGroup, is_open: bool },
     ToggleHidden(Id),
     ToggleSolo(Id),
     /// Alt+click on solo: this layer alone.
@@ -336,7 +433,19 @@ enum RowEvent {
     EndRename { node: Id, text: Option<String> },
     ToggleKey { node: Id, property: Property },
     SelectKey { key: KeyRef, is_adding: bool },
+    /// Select `keys` (a property's, a group's, a layer's, or the keys of one instant); Shift or Ctrl toggles them.
+    SelectKeys { keys: Vec<KeyRef>, is_adding: bool },
     ClearKeys,
+    /// A drag from blank space at `from` starts a rectangle that selects keys.
+    BeginMarquee { from: egui::Pos2, is_adding: bool },
+    /// A key whose row is drawn this frame lies inside the rectangle.
+    MarqueeHit(KeyRef),
+    /// Alt+drag on a bar's end.
+    BeginStretch { node: Id, part: BarPart },
+    /// A drag on a layer's name.
+    BeginRowDrag(Id),
+    /// The dragged row is over layer `node`'s row, in `drop`.
+    RowDropOver { node: Id, drop: edit::LayerDrop },
     AddKeyAt { node: Id, property: Property, time_ms: f32 },
     /// A drag starts on the key at `grab`; `wants_scale` when Alt was held (stretch instead of move).
     BeginKeyDrag { grab: KeyRef, wants_scale: bool },
@@ -364,7 +473,7 @@ fn paint_row(app: &FrankApp, ui: &mut Ui, row: &Row, rect: Rect, composition: &C
     let list = Rect::from_min_max(rect.min, pos2(rect.left() + layout.width, rect.bottom()));
     let time = Rect::from_min_max(pos2(list.right(), rect.top()), rect.max);
     let node = match row {
-        Row::Layer { node, .. } | Row::Property { node, .. } => *node,
+        Row::Layer { node, .. } | Row::Group { node, .. } | Row::Property { node, .. } => *node,
     };
     let is_selected = app.sel.items.contains(&node);
     let painter = ui.painter();
@@ -377,6 +486,12 @@ fn paint_row(app: &FrankApp, ui: &mut Ui, row: &Row, rect: Rect, composition: &C
             layer_list(app, ui, list, &layout, *node, *depth, *number, *has_children, events);
             if part == Part::Both {
                 layer_time(app, ui, time, composition, *node, *number, events);
+            }
+        }
+        Row::Group { node, depth, group } => {
+            summary::group_list(app, ui, list, composition, *node, *depth, *group, events);
+            if part == Part::Both {
+                summary::group_time(app, ui, time, composition, *node, *group, events);
             }
         }
         Row::Property { node, depth, property } => {
@@ -429,7 +544,7 @@ fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, layout: &Layout, node: Id
     }
     let name_rect = Rect::from_min_max(pos2(list.left() + indent, list.top()), pos2(list.left() + layout.name_right() - 8.0, list.bottom()));
     let is_renaming = app.motion_ui.timeline.renaming.as_ref().is_some_and(|(renaming, _)| *renaming == node);
-    let name_response = ui.interact(name_rect, ui.scope_id().with(("name", node)), Sense::click());
+    let name_response = ui.interact(name_rect, ui.scope_id().with(("name", node)), Sense::click_and_drag());
     let icon = match item.kind {
         ItemKind::Frame(_) => Icon::FrameCorners,
         ItemKind::Text { .. } => Icon::TextT,
@@ -472,9 +587,12 @@ fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, layout: &Layout, node: Id
         paint_whip_target(app, ui, list, node, events);
     }
     if name_response.clicked() && !is_renaming {
-        let is_adding = ui.input(|input| input.modifiers.shift || input.modifiers.command);
-        events.push(RowEvent::SelectLayer { node, is_adding });
+        events.push(RowEvent::SelectLayer { node, click: layer_click(ui) });
     }
+    if name_response.drag_started() && !is_renaming {
+        events.push(RowEvent::BeginRowDrag(node));
+    }
+    reorder::paint_row_drop(app, ui, list, node, events);
     // A nested composition (an instance that plays its main's) opens with a double-click, as a precomp in After
     // Effects; other layers open their rows.
     let nested = super::super::composition(app)
@@ -563,36 +681,39 @@ pub fn bar_span(layer: Option<&TimeLayer>, duration_ms: f32) -> (f32, f32) {
     (start, end)
 }
 
+/// Where a bar is drawn while `drag` moves it: its ends after the drag's shift (the snapped one, `shown_ms`).
+fn dragged_span(drag: Option<&TimeDrag>, node: Id, span: (f32, f32), shown_ms: f32) -> (f32, f32) {
+    let (mut start, mut end) = span;
+    let (part, delta) = match drag {
+        Some(TimeDrag::Bar { nodes, part, .. }) if nodes.contains(&node) => (*part, shown_ms),
+        Some(TimeDrag::StretchBar { node: dragged, part, .. }) if *dragged == node => (*part, shown_ms),
+        _ => return (start, end),
+    };
+    match part {
+        BarPart::Move => {
+            start += delta;
+            end += delta;
+        }
+        BarPart::In => start = (start + delta).min(end),
+        BarPart::Out => end = (end + delta).max(start),
+    }
+    (start, end)
+}
+
 fn layer_time(app: &FrankApp, ui: &mut Ui, time: Rect, composition: &Composition, node: Id, number: usize, events: &mut Vec<RowEvent>) {
     let timeline = &app.motion_ui.timeline;
     let layer = composition.layer(node);
-    let (mut start, mut end) = bar_span(layer, composition.duration_ms);
-    if let Some(TimeDrag::Bar { nodes, part, delta_ms }) = &timeline.drag
-        && nodes.contains(&node)
-    {
-        let delta = snap_delta(composition, *delta_ms);
-        match part {
-            BarPart::Move => {
-                start += delta;
-                end += delta;
-            }
-            BarPart::In => start = (start + delta).min(end),
-            BarPart::Out => end = (end + delta).max(start),
-        }
-    }
+    let span = bar_span(layer, composition.duration_ms);
+    let (start, end) = dragged_span(timeline.drag.as_ref(), node, span, timeline.shown_delta_ms);
     let bar = Rect::from_min_max(pos2(timeline.x_of(start), time.top() + 1.0), pos2(timeline.x_of(end), time.bottom() - 1.0));
     let (_, fill, selected_fill) = label(number.max(1));
     let is_selected = app.sel.items.contains(&node);
     let painter = ui.painter().with_clip_rect(time);
     painter.rect_filled(bar, 0.0, if is_selected { selected_fill } else { fill });
     // A closed layer shows all its keys on its bar (MO9.3.1).
-    if let Some(layer) = layer.filter(|_| !timeline.expanded.contains(&node) && !timeline.revealed.contains_key(&node)) {
-        for track in &layer.tracks {
-            for key in &track.keys {
-                let x = timeline.x_of(key.time_ms + layer.offset_ms);
-                paint_key_shape(&painter, pos2(x, time.center().y), KEY_HALF * 0.7, key_shape(key), theme::text_primary());
-            }
-        }
+    let summary = layer.filter(|_| !timeline.expanded.contains(&node) && !timeline.revealed.contains_key(&node));
+    if summary.is_some() {
+        summary::paint_summary(app, ui, time, composition, node, &Property::ALL, events);
     }
     if let Some(inherited) = super::super::component::inherited(&app.doc, composition, node) {
         super::super::component::paint_strip(app, ui, time, &inherited);
@@ -600,9 +721,11 @@ fn layer_time(app: &FrankApp, ui: &mut Ui, time: Rect, composition: &Composition
     let mut marker_events = Vec::new();
     super::markers::layer(app, ui, time, composition, node, &mut marker_events);
     events.extend(marker_events.into_iter().map(RowEvent::Marker));
+    // Blank space beside the bar: a click clears the key selection, a drag draws a rectangle (MO10.3).
+    let background = ui.interact(time, ui.scope_id().with(("layer-time", node)), Sense::click_and_drag());
+    blank_gesture(ui, &background, events);
     let response = ui.interact(bar.intersect(time), ui.scope_id().with(("bar", node)), Sense::click_and_drag());
-    let hover = response.hover_pos();
-    let edge = hover.map(|pointer| {
+    let part_at = |pointer: egui::Pos2| {
         if (pointer.x - bar.left()).abs() <= BAR_EDGE {
             BarPart::In
         } else if (pointer.x - bar.right()).abs() <= BAR_EDGE {
@@ -610,18 +733,67 @@ fn layer_time(app: &FrankApp, ui: &mut Ui, time: Rect, composition: &Composition
         } else {
             BarPart::Move
         }
-    });
-    if matches!(edge, Some(BarPart::In | BarPart::Out)) {
+    };
+    if response.hover_pos().is_some_and(|pointer| part_at(pointer) != BarPart::Move) {
         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
     }
+    let modifiers = ui.input(|input| input.modifiers);
+    // What a click or a drag grabbed: where the button went down, or on the release frame, where it came up. The
+    // pointer may have moved a few points by the frame a drag is noticed.
+    let grabbed_at = ui.input(|input| input.pointer.press_origin()).or_else(|| response.interact_pointer_pos());
+    let edge = grabbed_at.map(part_at);
+    let summary_key = summary
+        .zip(grabbed_at)
+        .and_then(|(_, pointer)| summary::summary_key_at(&app.motion_ui.timeline, composition, node, &Property::ALL, pointer));
     if response.clicked() {
-        let is_adding = ui.input(|input| input.modifiers.shift || input.modifiers.command);
-        events.push(RowEvent::SelectLayer { node, is_adding });
+        match summary_key.as_ref() {
+            Some(keys) => events.push(RowEvent::SelectKeys { keys: keys.clone(), is_adding: is_adding(ui) }),
+            // ponytail: Alt+click on a bar selects all the layer's keys; the spec's "click the summary row" (MO10.3)
+            // has no single bar to click, and a plain click on the bar selects the layer.
+            None if modifiers.alt => {
+                let keys = select::keys_of(composition, node, &Property::ALL);
+                events.push(RowEvent::SelectKeys { keys, is_adding: is_adding(ui) });
+            }
+            None => events.push(RowEvent::SelectLayer { node, click: layer_click(ui) }),
+        }
     }
     if response.drag_started() {
-        events.push(RowEvent::BeginBarDrag { node, part: edge.unwrap_or(BarPart::Move) });
+        match summary_key {
+            Some(keys) => summary::begin_summary_drag(app, keys, modifiers.alt, events),
+            None if modifiers.alt && matches!(edge, Some(BarPart::In | BarPart::Out)) => {
+                events.push(RowEvent::BeginStretch { node, part: edge.unwrap_or(BarPart::Move) });
+            }
+            None => events.push(RowEvent::BeginBarDrag { node, part: edge.unwrap_or(BarPart::Move) }),
+        }
     }
 }
+
+/// A click or drag on blank space in the time area: a click clears the key selection, a drag starts a rectangle
+/// that selects keys (Shift or Ctrl adds to the selection).
+pub(super) fn blank_gesture(ui: &Ui, response: &egui::Response, events: &mut Vec<RowEvent>) {
+    if response.drag_started_by(egui::PointerButton::Primary) {
+        let from = ui.input(|input| input.pointer.press_origin()).unwrap_or_default();
+        events.push(RowEvent::BeginMarquee { from, is_adding: is_adding(ui) });
+    } else if response.clicked() && !is_adding(ui) {
+        events.push(RowEvent::ClearKeys);
+    }
+}
+
+
+
+
+
+
+/// The rectangle of a marquee in progress, from where it began to the pointer.
+fn marquee_rect(app: &FrankApp, ui: &Ui) -> Option<Rect> {
+    let Some(TimeDrag::Marquee { from, .. }) = &app.motion_ui.timeline.drag else { return None };
+    let pointer = ui.ctx().pointer_latest_pos()?;
+    Some(Rect::from_two_pos(*from, pointer))
+}
+
+
+
+
 
 #[expect(clippy::too_many_arguments, reason = "one row's cells; a struct would only rename the same values")]
 fn property_list(app: &FrankApp, ui: &mut Ui, list: Rect, composition: &Composition, node: Id, depth: usize, property: Property, events: &mut Vec<RowEvent>) {
@@ -635,6 +807,13 @@ fn property_list(app: &FrankApp, ui: &mut Ui, list: Rect, composition: &Composit
         events.push(RowEvent::ToggleKey { node, property });
     }
     let x = list.left() + NAME_X + depth as f32 * INDENT + 20.0;
+    // The name selects the property's keys (MO10.3).
+    let name_rect = Rect::from_min_max(pos2(x - 2.0, list.top()), pos2(x + PROPERTY_NAME_WIDTH, list.bottom()));
+    let name = ui.interact(name_rect, ui.scope_id().with(("property-name", node, property)), Sense::click());
+    if name.clicked() {
+        let keys = select::keys_of(composition, node, &[property]);
+        events.push(RowEvent::SelectKeys { keys, is_adding: is_adding(ui) });
+    }
     let painter = ui.painter();
     painter.text(pos2(x, center_y), Align2::LEFT_CENTER, label_of(property), theme::regular(theme::UI_SM), theme::text_primary());
     let value = edit::current_value(app, composition, node, property, time_ms);
@@ -672,13 +851,13 @@ fn value_text(property: Property, number: f32) -> String {
 
 /// How a key looks: a square holds, a circle eases (bezier or spring), a diamond is linear (pen U85jN).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum KeyShape {
+pub(super) enum KeyShape {
     Linear,
     Eased,
     Hold,
 }
 
-fn key_shape(key: &fc_core::motion::composition::Key) -> KeyShape {
+pub(super) fn key_shape(key: &fc_core::motion::composition::Key) -> KeyShape {
     if key.ease_out == Interpolation::Hold {
         return KeyShape::Hold;
     }
@@ -687,7 +866,7 @@ fn key_shape(key: &fc_core::motion::composition::Key) -> KeyShape {
     if is_eased { KeyShape::Eased } else { KeyShape::Linear }
 }
 
-fn paint_key_shape(painter: &egui::Painter, center: egui::Pos2, half: f32, shape: KeyShape, color: Color32) {
+pub(super) fn paint_key_shape(painter: &egui::Painter, center: egui::Pos2, half: f32, shape: KeyShape, color: Color32) {
     match shape {
         KeyShape::Hold => {
             painter.rect_filled(Rect::from_center_size(center, Vec2::splat(half * 1.6)), 1.0, color);
@@ -704,38 +883,32 @@ fn paint_key_shape(painter: &egui::Painter, center: egui::Pos2, half: f32, shape
 
 fn property_time(app: &FrankApp, ui: &mut Ui, time: Rect, composition: &Composition, node: Id, property: Property, events: &mut Vec<RowEvent>) {
     let timeline = &app.motion_ui.timeline;
-    let background = ui.interact(time, ui.scope_id().with(("track", node, property)), Sense::click());
+    let background = ui.interact(time, ui.scope_id().with(("track", node, property)), Sense::click_and_drag());
     if background.double_clicked()
         && let Some(pointer) = background.interact_pointer_pos()
     {
-        events.push(RowEvent::AddKeyAt { node, property, time_ms: composition.snap(timeline.time_at(pointer.x)) });
-    } else if background.clicked() {
-        events.push(RowEvent::ClearKeys);
+        events.push(RowEvent::AddKeyAt { node, property, time_ms: composition.grid_snap(timeline.time_at(pointer.x)) });
+    } else {
+        blank_gesture(ui, &background, events);
     }
     let Some(layer) = composition.layer(node) else { return };
     let Some(track) = layer.track(property) else { return };
-    let shown_at = |time_ms: f32| match &timeline.drag {
-        Some(TimeDrag::Keys { delta_ms }) => time_ms + snap_delta(composition, *delta_ms),
-        Some(TimeDrag::ScaleKeys { anchor_ms, grab_ms, delta_ms }) => {
-            let factor = edit::scale_factor(composition, *anchor_ms, *grab_ms, *delta_ms);
-            anchor_ms + (time_ms - anchor_ms) * factor
-        }
-        _ => time_ms,
-    };
     let painter = ui.painter().with_clip_rect(time);
     for key in &track.keys {
         let key_ref = KeyRef { node, property, time_ms: key.time_ms + layer.offset_ms };
-        let is_selected = timeline.selected_keys.iter().any(|selected| same_key(selected, &key_ref));
-        let shown_ms = if is_selected { shown_at(key_ref.time_ms) } else { key_ref.time_ms };
+        let is_selected = is_key_selected(timeline, &key_ref);
+        let shown_ms = shown_time(timeline, composition, &key_ref, is_selected);
         let center = pos2(timeline.x_of(shown_ms), time.center().y);
+        if timeline.marquee_rect.is_some_and(|rect| rect.contains(pos2(timeline.x_of(key_ref.time_ms), center.y))) {
+            events.push(RowEvent::MarqueeHit(key_ref));
+        }
         let color = if is_selected { theme::accent() } else { theme::text_primary() };
         paint_key_shape(&painter, center, KEY_HALF, key_shape(key), color);
         let hit = Rect::from_center_size(center, Vec2::splat(KEY_HALF * 2.8));
         let salt = ("key", node, property, (key.time_ms * 100.0).round() as i64);
         let response = ui.interact(hit.intersect(time), ui.scope_id().with(salt), Sense::click_and_drag());
         if response.clicked() || (response.drag_started() && !is_selected) {
-            let is_adding = ui.input(|input| input.modifiers.shift || input.modifiers.command);
-            events.push(RowEvent::SelectKey { key: key_ref, is_adding });
+            events.push(RowEvent::SelectKey { key: key_ref, is_adding: is_adding(ui) });
         }
         if response.drag_started() {
             let wants_scale = ui.input(|input| input.modifiers.alt);
@@ -753,45 +926,41 @@ pub fn same_key(a: &KeyRef, b: &KeyRef) -> bool {
     a.node == b.node && a.property == b.property && (a.time_ms - b.time_ms).abs() < 0.5
 }
 
-fn snap_delta(composition: &Composition, delta_ms: f32) -> f32 {
-    edit::whole_frames(composition, delta_ms)
-}
-
 /// Follows a key or bar drag in progress and ends it with its command on release.
 fn finish_drag(app: &mut FrankApp, ui: &Ui, composition: &Composition, events: &[RowEvent]) {
-    let (delta_x, is_down) = ui.input(|input| (input.pointer.delta().x, input.pointer.primary_down()));
-    if let Some(TimeDrag::PickWhip { from, .. }) = &app.motion_ui.timeline.drag
-        && let Some(pointer) = ui.ctx().pointer_latest_pos()
-    {
-        let line = Stroke::new(1.5, theme::accent());
-        let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("motion-pick-whip"));
-        ui.ctx().layer_painter(layer).line_segment([*from, pointer], line);
-    }
+    let (delta_x, is_down, is_shift_down) =
+        ui.input(|input| (input.pointer.delta().x, input.pointer.primary_down(), input.modifiers.shift));
+    paint_drag_feedback(app, ui);
     let px_per_ms = app.motion_ui.timeline.px_per_ms.max(f32::EPSILON);
     match &mut app.motion_ui.timeline.drag {
         Some(
-            TimeDrag::Keys { delta_ms } | TimeDrag::ScaleKeys { delta_ms, .. } | TimeDrag::Bar { delta_ms, .. },
+            TimeDrag::Keys { delta_ms }
+            | TimeDrag::ScaleKeys { delta_ms, .. }
+            | TimeDrag::Bar { delta_ms, .. }
+            | TimeDrag::StretchBar { delta_ms, .. },
         ) if is_down => *delta_ms += delta_x / px_per_ms,
         _ => {}
     }
     if is_down {
+        follow_drag(app, composition, events, is_shift_down);
         return;
     }
     let Some(drag) = app.motion_ui.timeline.drag.take() else { return };
+    let delta = snap::drag_delta(app, composition, &drag, is_shift_down);
+    app.motion_ui.timeline.shown_delta_ms = 0.0;
     match drag {
-        TimeDrag::Keys { delta_ms } => {
+        TimeDrag::Keys { .. } => {
             let keys = app.motion_ui.timeline.selected_keys.clone();
-            let moved = edit::move_keys(app, &keys, delta_ms);
+            let moved = edit::move_keys_by(app, &keys, delta);
             app.motion_ui.timeline.selected_keys = moved;
         }
-        TimeDrag::ScaleKeys { anchor_ms, grab_ms, delta_ms } => {
+        TimeDrag::ScaleKeys { anchor_ms, grab_ms, .. } => {
             let keys = app.motion_ui.timeline.selected_keys.clone();
-            let factor = edit::scale_factor(composition, anchor_ms, grab_ms, delta_ms);
+            let factor = edit::scale_factor(composition, anchor_ms, grab_ms, delta);
             let scaled = edit::scale_keys(app, &keys, anchor_ms, factor);
             app.motion_ui.timeline.selected_keys = scaled;
         }
-        TimeDrag::Bar { nodes, part, delta_ms } => {
-            let delta = snap_delta(composition, delta_ms);
+        TimeDrag::Bar { nodes, part, .. } => {
             if delta == 0.0 {
                 return;
             }
@@ -809,6 +978,24 @@ fn finish_drag(app: &mut FrankApp, ui: &Ui, composition: &Composition, events: &
                     }
                 }
             }
+        }
+        TimeDrag::StretchBar { node, part, .. } => {
+            let (start, end) = bar_span(composition.layer(node), composition.duration_ms);
+            match part {
+                BarPart::In => edit::stretch_layer_end(app, node, LayerEnd::In, start + delta),
+                BarPart::Out => edit::stretch_layer_end(app, node, LayerEnd::Out, end + delta),
+                BarPart::Move => false,
+            };
+        }
+        TimeDrag::Row { node } => {
+            let target = events.iter().rev().find_map(|event| match event {
+                RowEvent::RowDropOver { node, drop } => Some((*node, *drop)),
+                _ => None,
+            });
+            let Some((target, drop)) = target else { return };
+            let selected = edit::selected_nodes(app);
+            let dragged = if selected.contains(&node) { selected } else { vec![node] };
+            edit::move_layers(app, &dragged, target, drop);
         }
         TimeDrag::PickWhip { child, .. } => {
             let target = events.iter().rev().find_map(|event| match event {
@@ -828,7 +1015,46 @@ fn finish_drag(app: &mut FrankApp, ui: &Ui, composition: &Composition, events: &
                 app.motion_ui.timeline.whip_refusal = Some((child, reason));
             }
         }
-        TimeDrag::Scrub => {}
+        TimeDrag::Marquee { .. } | TimeDrag::Scrub => {}
+    }
+}
+
+/// What a drag in progress shows this frame: the shift it would make after snapping (the rows draw it), and for a
+/// rectangle the keys inside it as the selection.
+fn follow_drag(app: &mut FrankApp, composition: &Composition, events: &[RowEvent], is_shift_down: bool) {
+    let Some(drag) = &app.motion_ui.timeline.drag else { return };
+    if let TimeDrag::Marquee { is_adding, base, .. } = drag {
+        let hits: Vec<KeyRef> = events
+            .iter()
+            .filter_map(|event| match event {
+                RowEvent::MarqueeHit(key) => Some(*key),
+                _ => None,
+            })
+            .collect();
+        let selected = if *is_adding { select::union(base, &hits) } else { hits };
+        app.motion_ui.timeline.selected_keys = selected;
+        return;
+    }
+    let delta = snap::drag_delta(app, composition, drag, is_shift_down);
+    app.motion_ui.timeline.shown_delta_ms = delta;
+}
+
+/// The pick whip's line, the marquee's rectangle and the dragged row's cursor.
+fn paint_drag_feedback(app: &FrankApp, ui: &Ui) {
+    let Some(pointer) = ui.ctx().pointer_latest_pos() else { return };
+    let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("motion-drag-feedback"));
+    let painter = ui.ctx().layer_painter(layer);
+    match &app.motion_ui.timeline.drag {
+        Some(TimeDrag::PickWhip { from, .. }) => {
+            painter.line_segment([*from, pointer], Stroke::new(1.5, theme::accent()));
+        }
+        Some(TimeDrag::Marquee { from, .. }) => {
+            let rect = Rect::from_two_pos(*from, pointer);
+            painter.rect_filled(rect, 0.0, theme::accent_subtle());
+            painter.rect_stroke(rect, 0.0, Stroke::new(1.0, theme::accent()), egui::StrokeKind::Inside);
+        }
+        Some(TimeDrag::Row { .. }) => ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing),
+        _ => {}
     }
 }
 
@@ -880,17 +1106,7 @@ fn shift_bars(app: &mut FrankApp, composition: &Composition, nodes: &[Id], delta
 fn apply(app: &mut FrankApp, ui: &Ui, composition: &Composition, event: RowEvent) {
     let board = app.current;
     match event {
-        RowEvent::SelectLayer { node, is_adding } => {
-            if is_adding {
-                if let Some(position) = app.sel.items.iter().position(|id| *id == node) {
-                    app.sel.items.remove(position);
-                } else {
-                    app.sel.items.push(node);
-                }
-            } else {
-                app.sel.set(node);
-            }
-        }
+        RowEvent::SelectLayer { node, click } => select_layer(app, composition, node, click),
         RowEvent::ToggleOpen(node) => {
             let timeline = &mut app.motion_ui.timeline;
             if !timeline.expanded.remove(&node) {
@@ -937,7 +1153,29 @@ fn apply(app: &mut FrankApp, ui: &Ui, composition: &Composition, event: RowEvent
                 app.sel.set(key.node);
             }
         }
+        RowEvent::SelectKeys { keys, is_adding } => {
+            let selected = &mut app.motion_ui.timeline.selected_keys;
+            *selected = if is_adding { select::toggle(selected, &keys) } else { keys };
+        }
+        RowEvent::ToggleGroup { node, group, is_open } => {
+            app.motion_ui.timeline.groups.insert((node, group), is_open);
+        }
         RowEvent::ClearKeys => app.motion_ui.timeline.selected_keys.clear(),
+        RowEvent::BeginMarquee { from, is_adding } => {
+            let base = if is_adding { app.motion_ui.timeline.selected_keys.clone() } else { Vec::new() };
+            app.motion_ui.timeline.drag = Some(TimeDrag::Marquee { from, is_adding, base });
+        }
+        RowEvent::BeginStretch { node, part } => {
+            snap::begin_bars(app, composition, &[node]);
+            app.motion_ui.timeline.drag = Some(TimeDrag::StretchBar { node, part, delta_ms: 0.0 });
+        }
+        RowEvent::BeginRowDrag(node) => {
+            if !app.sel.items.contains(&node) {
+                app.sel.set(node);
+            }
+            app.motion_ui.timeline.drag = Some(TimeDrag::Row { node });
+        }
+        RowEvent::MarqueeHit(_) | RowEvent::RowDropOver { .. } => {}
         RowEvent::AddKeyAt { node, property, time_ms } => {
             super::super::seek(app, time_ms);
             if !edit::has_key_at(composition, node, property, time_ms) {
@@ -945,6 +1183,7 @@ fn apply(app: &mut FrankApp, ui: &Ui, composition: &Composition, event: RowEvent
             }
         }
         RowEvent::BeginKeyDrag { grab, wants_scale } => {
+            snap::begin_keys(app, composition);
             let timeline = &mut app.motion_ui.timeline;
             let anchor_ms = if wants_scale { scale_anchor(&timeline.selected_keys, &grab) } else { None };
             timeline.drag = Some(match anchor_ms {
@@ -958,6 +1197,7 @@ fn apply(app: &mut FrankApp, ui: &Ui, composition: &Composition, event: RowEvent
             }
             let nodes = if part == BarPart::Move { edit::selected_nodes(app) } else { vec![node] };
             let nodes = if nodes.is_empty() { vec![node] } else { nodes };
+            snap::begin_bars(app, composition, &nodes);
             app.motion_ui.timeline.drag = Some(TimeDrag::Bar { nodes, part, delta_ms: 0.0 });
         }
         RowEvent::OpenComposition(composition) => super::super::open_tab(app, composition),
@@ -1005,6 +1245,28 @@ fn apply(app: &mut FrankApp, ui: &Ui, composition: &Composition, event: RowEvent
         RowEvent::WhipOver(_) | RowEvent::WhipRefused { .. } => {}
     }
     let _ = ui;
+}
+
+/// A click on a layer's name or bar (MO8.6): only it, it joining or leaving the selection, or the range from the
+/// last layer clicked.
+fn select_layer(app: &mut FrankApp, composition: &Composition, node: Id, click: LayerClick) {
+    match click {
+        LayerClick::Replace => app.sel.set(node),
+        LayerClick::Toggle => {
+            if let Some(position) = app.sel.items.iter().position(|id| *id == node) {
+                app.sel.items.remove(position);
+            } else {
+                app.sel.items.push(node);
+            }
+        }
+        LayerClick::Range => {
+            let anchor = app.motion_ui.timeline.layer_anchor.or_else(|| app.sel.items.last().copied());
+            let rows = current_rows(app, composition);
+            app.sel.items = select::layer_range(&rows, anchor.unwrap_or(node), node);
+            return;
+        }
+    }
+    app.motion_ui.timeline.layer_anchor = Some(node);
 }
 
 /// The easing menu a right-click on a key opened, until a row is picked or the user clicks elsewhere.

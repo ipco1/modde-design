@@ -23,6 +23,7 @@ pub mod output;
 pub mod pose_cache;
 pub mod pose_read;
 pub mod read;
+pub mod snap;
 pub mod spatial;
 pub mod styles;
 pub mod target;
@@ -44,6 +45,8 @@ mod markers_tests;
 mod queue_tests;
 #[cfg(test)]
 mod trash_tests;
+#[cfg(test)]
+mod snap_tests;
 #[cfg(test)]
 mod tests;
 

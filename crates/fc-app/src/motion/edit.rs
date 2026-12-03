@@ -18,7 +18,7 @@ use fc_core::motion::apply::{
     AnimationStyleApply, CompositionCreate, CompositionDelete, CompositionDuplicate, CompositionNest,
     CompositionUpdate, KeyInput, KeyPick, KeysInterpolationSet, KeysMove, KeysPaste, KeysRemove, KeysScale, KeysSet,
     LayerTimingUpdate, LayersStagger, MAX_SCALE_FACTOR, MotionPathSet, PathPointInput, RenderQueueAdd, ScaleAnchor,
-    StyleList, ValueInput,
+    StyleList, TimeGridSet, ValueInput,
 };
 use fc_core::motion::composition::{Composition, KeyValue, Property, SAME_INSTANT_MS};
 use fc_core::motion::easing::{Easing, EasingPreset, Interpolation};
@@ -36,6 +36,9 @@ const EASY_EASE_IN: Interpolation = Interpolation::Bezier([2.0 / 3.0, 1.0]);
 const QUICK_DURATION_MS: f32 = 400.0;
 /// A stagger from the timeline's menu puts each next layer this much later.
 pub const DEFAULT_STAGGER_MS: f32 = 100.0;
+
+/// A move shorter than this moves nothing (float noise of a drag that came back to where it started).
+const MIN_MOVE_MS: f32 = 0.001;
 
 /// A key on the timeline, by node, property and composition time.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -293,9 +296,9 @@ fn descendants(app: &FrankApp, node_id: Id) -> Vec<Id> {
     found
 }
 
-/// `time_ms` on the composition's frame grid (MO13.4).
+/// `time_ms` on the composition's time grid (MO13.4): every frame, every few frames, or as it is when it is off.
 pub fn snap(composition: &Composition, time_ms: f32) -> f32 {
-    composition.snap(time_ms)
+    composition.grid_snap(time_ms)
 }
 
 /// A move of `delta_ms` rounded to whole frames, computed from the fps so that 30 frames at 60 fps is exactly
@@ -309,7 +312,14 @@ pub fn whole_frames(composition: &Composition, delta_ms: f32) -> f32 {
 pub fn move_keys(app: &mut FrankApp, keys: &[KeyRef], by_ms: f32) -> Vec<KeyRef> {
     let Some(composition) = super::composition(app) else { return keys.to_vec() };
     let by_ms = whole_frames(composition, by_ms);
-    if by_ms == 0.0 || keys.is_empty() {
+    move_keys_by(app, keys, by_ms)
+}
+
+/// Moves keys in time by exactly `by_ms` (a drag, which has put it on the grid or a snap target already, and a typed
+/// time). Same order and result as [`move_keys`], without rounding.
+pub fn move_keys_by(app: &mut FrankApp, keys: &[KeyRef], by_ms: f32) -> Vec<KeyRef> {
+    let Some(composition) = super::composition(app) else { return keys.to_vec() };
+    if by_ms.abs() < MIN_MOVE_MS || keys.is_empty() {
         return keys.to_vec();
     }
     let frame = CompositionRef(composition.id());
@@ -363,7 +373,7 @@ pub fn scale_factor(composition: &Composition, anchor_ms: f32, grab_ms: f32, del
     if span_ms.abs() < SAME_INSTANT_MS {
         return 1.0;
     }
-    let new_span_ms = composition.snap(grab_ms + delta_ms) - anchor_ms;
+    let new_span_ms = composition.grid_snap(grab_ms + delta_ms) - anchor_ms;
     (new_span_ms / span_ms).clamp(1.0 / MAX_SCALE_FACTOR, MAX_SCALE_FACTOR)
 }
 
@@ -842,4 +852,110 @@ pub fn update_layers(app: &mut FrankApp, nodes: &[Id], switch: LayerSwitch) -> b
     }
     app.motion_ui.timeline.whip_refusal = None;
     run(app, vec![MotionOp::LayerUpdate(update)])
+}
+
+/// `time_grid_set` on the active composition (the footer's grid menu, MO13.4).
+pub fn set_time_grid(app: &mut FrankApp, grid: fc_core::motion::snap::TimeGrid) {
+    let set = TimeGridSet { composition: active(app), grid };
+    run(app, vec![MotionOp::TimeGridSet(set)]);
+}
+
+/// Moves `keys` so the earliest of them is at `time_ms` (typing a key's time in the Keyframe section, MO10.4.1).
+/// Exact: the grid doesn't round a typed time. Returns the keys where they ended up.
+pub fn move_keys_to(app: &mut FrankApp, keys: &[KeyRef], time_ms: f32) -> Vec<KeyRef> {
+    let earliest_ms = keys.iter().map(|key| key.time_ms).fold(f32::INFINITY, f32::min);
+    if !earliest_ms.is_finite() {
+        return keys.to_vec();
+    }
+    move_keys_by(app, keys, time_ms - earliest_ms)
+}
+
+/// Stretches a layer's bar by one end (Alt+drag a bar's end, Ctrl+Shift+`,` and Ctrl+Alt+`,`; MO8.4.3): the end goes
+/// to `time_ms`, the other stays, and the layer's keys scale with the bar around the fixed end. It is a `keys_scale`
+/// and a `layer_timing_update` in one call, one undo step. An instance that plays its main's animation has no keys
+/// of its own: its animation gets the new length (and start). Returns whether it was applied; a stretch to less
+/// than a frame, or to the other side of the fixed end, is refused.
+pub fn stretch_layer_end(app: &mut FrankApp, node_id: Id, end: LayerEnd, time_ms: f32) -> bool {
+    let Some(composition) = super::composition(app) else { return false };
+    let layer = composition.layer(node_id);
+    let (start_ms, finish_ms) = super::timeline::rows::bar_span(layer, composition.duration_ms);
+    let (fixed_ms, moving_ms) = match end {
+        LayerEnd::In => (finish_ms, start_ms),
+        LayerEnd::Out => (start_ms, finish_ms),
+    };
+    let new_span_ms = (time_ms - fixed_ms) * (moving_ms - fixed_ms).signum();
+    if (moving_ms - fixed_ms).abs() < SAME_INSTANT_MS || new_span_ms < composition.frame_ms() {
+        app.status = "A layer can't be stretched to less than a frame".into();
+        return false;
+    }
+    let factor = ((time_ms - fixed_ms) / (moving_ms - fixed_ms)).clamp(1.0 / MAX_SCALE_FACTOR, MAX_SCALE_FACTOR);
+    let nodes = vec![node(node_id)];
+    let timing = |update: LayerTimingUpdate| MotionOp::LayerTimingUpdate(LayerTimingUpdate {
+        composition: active(app),
+        nodes: nodes.clone(),
+        ..update
+    });
+    let mut ops = Vec::new();
+    if let Some(inherited) = super::component::inherited(&app.doc, composition, node_id) {
+        let end_ms = inherited.start_ms + inherited.duration_ms;
+        match end {
+            LayerEnd::Out => {
+                let duration = Some(Some(time_ms - inherited.start_ms));
+                ops.push(timing(LayerTimingUpdate { component_duration_ms: duration, ..Default::default() }));
+            }
+            LayerEnd::In => {
+                ops.push(timing(LayerTimingUpdate { shift_ms: Some(time_ms - inherited.start_ms), ..Default::default() }));
+                let duration = Some(Some(end_ms - time_ms));
+                ops.push(timing(LayerTimingUpdate { component_duration_ms: duration, ..Default::default() }));
+            }
+        }
+        return run(app, ops);
+    }
+    if layer.is_some_and(|layer| layer.key_count() > 0) {
+        let pick = KeyPick { composition: active(app), nodes: nodes.clone(), ..Default::default() };
+        let anchor = Some(ScaleAnchor::At(fixed_ms));
+        ops.push(MotionOp::KeysScale(KeysScale { pick, factor: Some(factor), duration_ms: None, anchor }));
+    }
+    let point = Some(Some(time_ms));
+    let ends = match end {
+        LayerEnd::In => LayerTimingUpdate { in_ms: point, ..Default::default() },
+        LayerEnd::Out => LayerTimingUpdate { out_ms: point, ..Default::default() },
+    };
+    ops.push(timing(ends));
+    run(app, ops)
+}
+
+/// Where a layer row dragged onto another lands (MO8.1): in front of it or behind it among its siblings, or inside
+/// it when it is a frame or a group. The same drop zones as Design's layers panel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LayerDrop {
+    InFront,
+    Behind,
+    Inside,
+}
+
+/// Drops layers on `target`'s row: Design's `design_move` (the same command the layers panel sends), so the stacking
+/// order and nesting are Design's own. The layers keep their order among themselves; a layer can't go into itself
+/// or into what it holds. Returns whether it moved.
+pub fn move_layers(app: &mut FrankApp, dragged: &[Id], target: Id, drop: LayerDrop) -> bool {
+    let Some(target_item) = app.doc.item(target) else { return false };
+    let mut chain = vec![target];
+    let mut current = target_item;
+    while let Some(parent) = fc_core::design_tree::tree_parent(current).and_then(|parent| app.doc.item(parent)) {
+        chain.push(parent.id);
+        current = parent;
+    }
+    if dragged.is_empty() || dragged.iter().any(|id| chain.contains(id)) {
+        return false;
+    }
+    let mut items = dragged.to_vec();
+    items.sort_by_key(|id| app.doc.items.iter().position(|item| item.id == *id).unwrap_or(usize::MAX));
+    let sibling_parent = fc_core::design_tree::tree_parent(target_item);
+    let (parent, slot) = match drop {
+        LayerDrop::Inside => (Some(target), None),
+        LayerDrop::InFront => (sibling_parent, Some(fc_core::layers::LayerSlot::InFrontOf(target))),
+        LayerDrop::Behind => (sibling_parent, Some(fc_core::layers::LayerSlot::Behind(target))),
+    };
+    let design_move = fc_core::design_tree::DesignMove { board: app.current, items, parent, index: None, slot };
+    app.dispatch(Command::Design(fc_core::design_tree::DesignCommand::Move(design_move))).is_ok()
 }
