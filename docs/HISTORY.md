@@ -4,9 +4,9 @@ Every agent adds an entry after each session: date, what changed and where, veri
 
 ## 2026-12-03 · Draft local: tracks A-L integrated (branch draft/local)
 
-Branch `draft/local`, cut from `main` `889d398`, holds eleven finished Draft branches merged with `git merge --no-ff`,
-in this order. Track J (`t3/draft-media-capture-1`) is left out on purpose: the owner has not decided about its
-vendored winit.
+Branch `draft/local`, cut from `main` `889d398`, holds twelve finished Draft branches merged with `git merge --no-ff`.
+Eleven came first (A, B, E, C, D, G, H, K, F, I, L); track J (`t3/draft-media-capture-squashed`) was merged last, with its patched winit
+taken from a git source instead of a vendored copy.
 
 - **A, board render for agents** (`t3/draft-board-agent-render`): `board_render` draws a Draft board from its data and
   the project's files with a look for every card kind (notes sized to their words, images, GIF first frames, video
@@ -51,6 +51,15 @@ vendored winit.
   out within a per-frame budget, people can be removed (command, tool, menu), `check_references` lists every variant,
   the projects tree and panels are remembered, control borders reach 3:1, `NumberInput`, edge resize handles on big
   cards only, kit tooltips, `theme.rs` split into `theme/{palette,fonts,style}.rs`.
+- **J, media and capture** (`t3/draft-media-capture-squashed`): a link or an image dragged in from a browser lands on
+  the board (X11 `text/uri-list` and `text/x-moz-url`, Windows `CF_UNICODETEXT`), through winit 0.30.13 patched in the
+  root `Cargo.toml` (`[patch.crates-io]`, `github.com/ipco1/winit` rev `a1c2dce`, no vendored copy; drop the patch when
+  eframe moves to winit 0.31). The web clipper (`extension/web-clipper/`) sends a page, selected text or a picture to the
+  board's Unsorted tray with `tray_add` (`TrayCommand::Add`, `tray_clip`), credited to the page it came from. The image
+  menu's "Remove background" cuts a picture's plain background (`fc-render/src/cutout.rs`, `fc-core/src/cutout.rs`, MCP
+  `image_remove_background`). Media fixes: a pasted picture is encoded and the clipboard read on workers, skeleton cards
+  show at the drop point while files copy, a card that can't show its picture says why in a tooltip, and import and
+  paste edge cases.
 
 Conflicts (every other file merged without one; the `mcp-parity` skill's rows from each track are all kept):
 
@@ -74,16 +83,28 @@ Conflicts (every other file merged without one; the `mcp-parity` skill's rows fr
   `PersonView`; `keyboard_row.rs`, `free_wall.rs`, `todo/details.rs` and `comment_pins.rs` take both sides' imports
   and calls (the kit tooltip translates by itself).
 
-Fixes after the merges: unused imports in `comment_pins.rs` (D's rewrite no longer uses L's); the guide test from B
-now lists `show_ids` (A) and `open_only` (D) as arguments, not tools.
+- **J**: `tray.rs` and its tests keep K's `TrayDelete` and J's `TrayAdd` side by side (every match arm, struct and test
+  of both); J's note that synced copies don't follow their group is dropped, because K made them follow. The same
+  union in `fc-mcp/src/tools/organisation.rs` (`tray_delete` and `tray_add`), `fc-render/src/lib.rs` (`poster` and
+  `cutout`) and `import.rs` (`notion` and `web_drops`, `cutout` modules and state). `Cargo.toml`'s patch line and
+  `Cargo.lock`'s winit entry (git source `ipco1/winit`, rev `a1c2dce`) merged unchanged.
 
-Flagged as invented: the Spanish sentence for the design space question in `es.tsv` (my wording, owner to review).
+Fixes after the merges: unused imports in `comment_pins.rs` (D's rewrite no longer uses L's); the guide test from B
+now lists `show_ids` (A) and `open_only` (D) as arguments, not tools. After J: its grid and card-size calls moved
+onto B's shared `place::grid_centers`, `place::MEDIA_CARD_WIDTH`, `place::DROP_GAP` and `ImportedAsset::card_size`;
+`tray_add` took 50 KB of `tools/list` because its `kind` carried the whole `ItemKind` schema, which broke E's 800 KB
+budget test, so the `kind` now has a short schema naming the six kinds a clip may be (the command still refuses any
+other with its own message); J's status lines, card failure messages and "Remove background" go through `tr` / `trf`.
+
+Flagged as invented: the Spanish sentence for the design space question in `es.tsv`, and fourteen short Spanish lines
+for J's strings (my wording, owner to review).
 Strings other tracks added after I's pass (comments' "About these words", the spot pin tip) are not in `es.tsv`
 and read in English until someone translates them.
 
-Verified: `clippy --workspace --all-targets` reported 0 warnings, and `test --workspace --no-fail-fast` passed 2916
-tests (0 failed, 21 ignored) across 66 suites; a check after each merge was clean. Not verified: the app was not run,
-no person used any of it, and the scenario scripts (`scripts/scenarios/`) were not run against the merged build.
+Verified: `clippy --workspace --all-targets` reported 0 warnings, and `test --workspace --no-fail-fast` passed 2993
+tests (0 failed, 21 ignored) across 69 suites (2916 across 66 before J); a check after each merge was clean. Not
+verified: the app was not run, no person used any of it (a drop from a real browser and the clipper extension included),
+and the scenario scripts (`scripts/scenarios/`) were not run against the merged build.
 
 ## 2026-12-03 · Merge origin/main into local main
 
