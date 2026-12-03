@@ -485,7 +485,19 @@ fn update_resize(app: &mut FrankApp, resize: &Resize, point: V2, held: Held) {
     let center_local = if is_from_center { V2::ZERO } else { anchor + v2(corner.x * size.x, corner.y * size.y) * 0.5 };
     let mut center = original.local_to_world(center_local);
     if !keeps_aspect && !is_from_center && !snap::is_grid_snapping(app) {
-        (center, size) = crate::design::guides::snap_resized(app, id, original, center, size, corner);
+        // A width-only card (note, wall, ticket, kanban) grabbed by a corner snaps its side edge only.
+        let snap_corner = if rule == ResizeRule::WidthOnly { v2(corner.x, 0.0) } else { corner };
+        (_, size) = crate::design::guides::snap_resized(app, id, original, center, size, snap_corner);
+        // The snap can pull an edge past the minimum size (or past the other edge): clamp again and put the
+        // centre back from the edge that stays put.
+        size = size.max(v2(MIN_RESIZE, MIN_RESIZE));
+        if rule == ResizeRule::WidthOnly {
+            size.y = original.size.y;
+        }
+        if matches!(original_kind, ItemKind::Wall { .. }) {
+            size.x = size.x.max(cards::MIN_WALL_WIDTH);
+        }
+        center = original.local_to_world(anchor + v2(corner.x * size.x, corner.y * size.y) * 0.5);
     }
     // Text labels re-fit their box to the text every frame, so their font size is set from the
     // drag start instead of scaling relative to the current (auto-fitted) size.

@@ -16,10 +16,17 @@ use roxmltree::{Node, ParsingOptions};
 use std::collections::HashMap;
 use std::io::{Cursor, Read};
 
-/// Largest XML part read out of the zip once unpacked (bytes). A 500-page report's `document.xml` is ~20 MB.
-const MAX_PART_BYTES: u64 = 64 * 1024 * 1024;
-/// Most XML nodes one part may hold. A big `document.xml` has a few million.
-const MAX_XML_NODES: u32 = 8_000_000;
+/// Largest `document.xml` read out of the zip once unpacked (bytes). A 500-page report's is ~20 MB.
+const MAX_PART_BYTES: u64 = 24 * 1024 * 1024;
+/// Largest side part (styles, numbering, links) once unpacked: they are small in real files.
+const MAX_SIDE_PART_BYTES: u64 = 4 * 1024 * 1024;
+/// Most XML nodes one part may hold. A 500-page report has about a million and a half.
+const MAX_XML_NODES: u32 = 2_000_000;
+/// Deepest element nesting a part may have. Real documents stay under 30; the readers below walk the tree by
+/// recursion, so a file nesting thousands of `<w:ins>` would overflow the stack (an abort, not an error).
+const MAX_XML_DEPTH: usize = 128;
+/// Most entries the zip may list: a Word file has a few dozen; millions of tiny ones would only cost memory.
+const MAX_ZIP_ENTRIES: usize = 10_000;
 
 const BODY_PART: &str = "word/document.xml";
 const STYLES_PART: &str = "word/styles.xml";
@@ -29,12 +36,16 @@ const RELATIONS_PART: &str = "word/_rels/document.xml.rels";
 /// The text of a `.docx` file as rich text.
 pub(super) fn read(bytes: &[u8]) -> Result<RichText, DocumentError> {
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|error| not_word(error.to_string()))?;
-    let Some(body_xml) = read_part(&mut zip, BODY_PART)? else {
+    if zip.len() > MAX_ZIP_ENTRIES {
+        return Err(not_word(format!("its zip lists {} entries (a Word file has a few dozen)", zip.len())));
+    }
+    let Some(body_xml) = read_part(&mut zip, BODY_PART, MAX_PART_BYTES)? else {
         return Err(not_word("it has no word/document.xml"));
     };
-    let styles = read_part(&mut zip, STYLES_PART)?.map(|xml| style_names(&xml)).transpose()?.unwrap_or_default();
-    let numbering = read_part(&mut zip, NUMBERING_PART)?.map(|xml| list_kinds(&xml)).transpose()?;
-    let links = read_part(&mut zip, RELATIONS_PART)?.map(|xml| web_links(&xml)).transpose()?.unwrap_or_default();
+    let mut side_part = |name| read_part(&mut zip, name, MAX_SIDE_PART_BYTES);
+    let styles = side_part(STYLES_PART)?.map(|xml| style_names(&xml)).transpose()?.unwrap_or_default();
+    let numbering = side_part(NUMBERING_PART)?.map(|xml| list_kinds(&xml)).transpose()?;
+    let links = side_part(RELATIONS_PART)?.map(|xml| web_links(&xml)).transpose()?.unwrap_or_default();
     let parts = Parts { styles, numbering: numbering.unwrap_or_default(), links };
     let xml = parse_xml(&body_xml)?;
     let Some(body) = xml.root_element().children().find(|node| is_word(node, "body")) else {
@@ -65,20 +76,20 @@ fn not_word(reason: impl Into<String>) -> DocumentError {
 }
 
 /// A part of the zip as text, or `None` when the file doesn't have it.
-fn read_part(zip: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str) -> Result<Option<String>, DocumentError> {
+fn read_part(zip: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str, max: u64) -> Result<Option<String>, DocumentError> {
     let mut entry = match zip.by_name(name) {
         Ok(entry) => entry,
         Err(zip::result::ZipError::FileNotFound) => return Ok(None),
         Err(error) => return Err(not_word(error.to_string())),
     };
-    if entry.size() > MAX_PART_BYTES {
-        return Err(DocumentError::TooLarge { bytes: entry.size(), max: MAX_PART_BYTES });
+    if entry.size() > max {
+        return Err(DocumentError::TooLarge { bytes: entry.size(), max });
     }
     let mut bytes = Vec::new();
     // The header's size can lie, so the read is capped too.
-    entry.by_ref().take(MAX_PART_BYTES + 1).read_to_end(&mut bytes).map_err(|error| not_word(error.to_string()))?;
-    if bytes.len() as u64 > MAX_PART_BYTES {
-        return Err(DocumentError::TooLarge { bytes: bytes.len() as u64, max: MAX_PART_BYTES });
+    entry.by_ref().take(max + 1).read_to_end(&mut bytes).map_err(|error| not_word(error.to_string()))?;
+    if bytes.len() as u64 > max {
+        return Err(DocumentError::TooLarge { bytes: bytes.len() as u64, max });
     }
     let text = String::from_utf8(bytes).map_err(|_| not_word(format!("{name} is not UTF-8 XML")))?;
     Ok(Some(text))
@@ -86,7 +97,23 @@ fn read_part(zip: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str) -> Result<Opt
 
 fn parse_xml(text: &str) -> Result<roxmltree::Document<'_>, DocumentError> {
     let options = ParsingOptions { allow_dtd: false, nodes_limit: MAX_XML_NODES, ..ParsingOptions::default() };
-    roxmltree::Document::parse_with_options(text, options).map_err(|error| not_word(error.to_string()))
+    let xml = roxmltree::Document::parse_with_options(text, options).map_err(|error| not_word(error.to_string()))?;
+    check_depth(&xml)?;
+    Ok(xml)
+}
+
+/// Refuses a part nested deeper than [`MAX_XML_DEPTH`] before any reader below walks it by recursion. It doesn't
+/// recurse itself: nodes come in document order, so each one's depth is its parent's plus one.
+fn check_depth(xml: &roxmltree::Document<'_>) -> Result<(), DocumentError> {
+    let mut depths = vec![0usize; xml.descendants().count()];
+    for node in xml.descendants() {
+        let depth = node.parent().map_or(0, |parent| depths[parent.id().get_usize()] + 1);
+        if depth > MAX_XML_DEPTH {
+            return Err(not_word(format!("its XML nests deeper than {MAX_XML_DEPTH} levels")));
+        }
+        depths[node.id().get_usize()] = depth;
+    }
+    Ok(())
 }
 
 /// The WordprocessingML namespace; elements and attributes are matched in it so other markup is never mistaken.
@@ -398,6 +425,17 @@ pub(super) mod tests {
 
     fn markdown(bytes: &[u8]) -> String {
         read(bytes).unwrap().to_markdown()
+    }
+
+    #[test]
+    fn a_file_nested_far_too_deep_is_refused_not_a_crash() {
+        // 100 000 nested insertions: walking them by recursion would overflow the stack and abort the process.
+        let levels = 100_000;
+        let body = format!("<w:p>{}<w:r><w:t>deep</w:t></w:r>{}</w:p>", "<w:ins>".repeat(levels), "</w:ins>".repeat(levels));
+        let error = read(&docx(&body, None, None, None)).unwrap_err();
+        assert!(error.to_string().contains("nests deeper"), "{error}");
+        let shallow = "<w:p><w:ins><w:ins><w:r><w:t>fine</w:t></w:r></w:ins></w:ins></w:p>";
+        assert!(markdown(&docx(shallow, None, None, None)).contains("fine"));
     }
 
     #[test]

@@ -214,12 +214,7 @@ fn import_pages_as_images(
     let assets_dir = project::assets_dir(server.root());
     let mut pages = Vec::new();
     let mut skipped = Vec::new();
-    for page in 1..=page_count {
-        if page > MAX_PDF_IMAGE_PAGES {
-            let reason = format!("only the first {MAX_PDF_IMAGE_PAGES} pages are added as images");
-            skipped.push(SkippedPage { page, reason });
-            continue;
-        }
+    for page in 1..=page_count.min(MAX_PDF_IMAGE_PAGES) {
         let stored = pdf_page_png(&source.path, page, PDF_IMAGE_SIDE)
             .and_then(|png| assets::import_bytes(&assets_dir, &png, "png", "page.png").map_err(|e| e.to_string()));
         match stored {
@@ -229,6 +224,11 @@ fn import_pages_as_images(
     }
     if pages.is_empty() {
         return Err(format!("{}: no page could be drawn ({})", source.name, first_reason(&skipped)));
+    }
+    if page_count > MAX_PDF_IMAGE_PAGES {
+        // One entry for the rest, not one per page: a PDF can claim thousands.
+        let reason = format!("pages {}-{page_count} not added: only the first {MAX_PDF_IMAGE_PAGES} become images", MAX_PDF_IMAGE_PAGES + 1);
+        skipped.push(SkippedPage { page: MAX_PDF_IMAGE_PAGES + 1, reason });
     }
     let sizes: Vec<V2> = pages.iter().map(|(_, asset)| media::card_size(asset)).collect();
     let centers = position(doc, args, source, &sizes);
