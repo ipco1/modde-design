@@ -14,6 +14,7 @@
 //! system; only running them depends on the system we are on.
 
 use eframe::egui;
+use fc_core::deep_link::LINK_FLAG;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -41,9 +42,15 @@ pub enum SchemeState {
     NotAvailable,
 }
 
+/// The command Windows runs for a link: the exe, then `--link` and the link as one quoted argument. `--link` makes
+/// the app use that value alone, so an extra argument a careless launcher adds can't name a project folder.
+fn windows_open_command(exe: &Path) -> String {
+    format!("\"{}\" {LINK_FLAG} \"%1\"", exe.display())
+}
+
 /// Which `reg.exe` calls register the scheme for `exe`. Each inner list is one call's arguments.
 pub fn windows_commands(root_key: &str, exe: &Path) -> Vec<Vec<String>> {
-    let exe = exe.display();
+    let exe_text = exe.display();
     let key = |sub: &str| format!("{root_key}{sub}");
     let add = |sub: &str, name_args: &[&str], data: String| -> Vec<String> {
         let mut args = vec!["add".to_owned(), key(sub)];
@@ -54,28 +61,33 @@ pub fn windows_commands(root_key: &str, exe: &Path) -> Vec<Vec<String>> {
     vec![
         add("", &["/ve"], FRIENDLY_NAME.to_owned()),
         add("", &["/v", "URL Protocol"], String::new()),
-        add(r"\DefaultIcon", &["/ve"], format!("\"{exe}\",0")),
-        add(r"\shell\open\command", &["/ve"], format!("\"{exe}\" \"%1\"")),
+        add(r"\DefaultIcon", &["/ve"], format!("\"{exe_text}\",0")),
+        add(r"\shell\open\command", &["/ve"], windows_open_command(exe)),
     ]
 }
 
-/// The Linux desktop entry for `exe`: it opens `%u` (the link) and lists the scheme as one it handles.
-pub fn desktop_entry(exe: &Path) -> String {
-    // The Exec value is quoted, and a literal `%` or `"` or `\` or `$` or backtick in the path is escaped.
+/// The Linux desktop entry for `exe`: it opens `%u` (the link) and lists the scheme as one it handles. A path with
+/// a line break can't be written in a one-line `Exec` value, so it is refused.
+pub fn desktop_entry(exe: &Path) -> Result<String, String> {
+    let exe = exe.display().to_string();
+    if exe.chars().any(char::is_control) {
+        return Err("the app's path has a control character, so a desktop entry can't name it".to_owned());
+    }
+    // The Exec value is quoted, and a literal `%` or `"` or `\` or `$` or backtick in the path is escaped. The file
+    // format reads backslashes once more before the quoting rule does, so a literal backslash takes four.
     let path: String = exe
-        .display()
-        .to_string()
         .chars()
         .flat_map(|character| match character {
             '%' => vec!['%', '%'],
-            '"' | '\\' | '`' | '$' => vec!['\\', character],
+            '\\' => vec!['\\'; 4],
+            '"' | '`' | '$' => vec!['\\', character],
             other => vec![other],
         })
         .collect();
-    format!(
+    Ok(format!(
         "[Desktop Entry]\nType=Application\nName=Modde Design\nComment=Opens Modde links\nExec=\"{path}\" %u\n\
          Terminal=false\nNoDisplay=true\nMimeType=x-scheme-handler/{SCHEME};\n"
-    )
+    ))
 }
 
 /// Makes this app the handler of `fc://` for the user. The message says what was done.
@@ -135,8 +147,17 @@ fn windows_state(root_key: &str, exe: &Path) -> SchemeState {
         return SchemeState::NotAvailable;
     };
     let listing = String::from_utf8_lossy(&output.stdout);
-    let is_ours = output.status.success() && listing.contains(&exe.display().to_string());
-    if is_ours { SchemeState::Registered } else { SchemeState::NotRegistered }
+    let is_set_by_us = default_value(&listing).is_some_and(|value| value == windows_open_command(exe));
+    if output.status.success() && is_set_by_us { SchemeState::Registered } else { SchemeState::NotRegistered }
+}
+
+/// The data of the `(Default)` value in `reg query <key> /ve` output, whole. Another program's command that merely
+/// contains our path (`...\modde.exe.bak`) is a different value and must not count as ours.
+fn default_value(listing: &str) -> Option<&str> {
+    listing.lines().find_map(|line| {
+        let (_, data) = line.split_once("REG_SZ").or_else(|| line.split_once("REG_EXPAND_SZ"))?;
+        Some(data.trim())
+    })
 }
 
 fn linux_state() -> SchemeState {
@@ -153,7 +174,8 @@ fn register_linux(exe: &Path) -> Result<String, String> {
     if let Some(folder) = file.parent() {
         std::fs::create_dir_all(folder).map_err(|error| format!("could not make {}: {error}", folder.display()))?;
     }
-    std::fs::write(&file, desktop_entry(exe)).map_err(|error| format!("could not write {}: {error}", file.display()))?;
+    let entry = desktop_entry(exe)?;
+    std::fs::write(&file, entry).map_err(|error| format!("could not write {}: {error}", file.display()))?;
     let default = Command::new("xdg-mime")
         .args(["default", DESKTOP_FILE, &format!("x-scheme-handler/{SCHEME}")])
         .status()
@@ -307,13 +329,28 @@ mod tests {
             assert_eq!(args.last().map(String::as_str), Some("/f"));
         }
         let open = commands.iter().find(|args| args[1].ends_with(r"shell\open\command")).unwrap();
-        assert!(open.contains(&r#""C:\Program Files\Modde\modde.exe" "%1""#.to_owned()));
+        assert!(open.contains(&r#""C:\Program Files\Modde\modde.exe" --link "%1""#.to_owned()));
         assert!(commands.iter().any(|args| args.contains(&"URL Protocol".to_owned())), "marks it as a URL scheme");
     }
 
     #[test]
+    fn only_the_whole_registered_command_counts_as_ours() {
+        let exe = Path::new(r"C:\Program Files\Modde\modde.exe");
+        let listing = |data: &str| {
+            format!("\r\nHKEY_CURRENT_USER\\Software\\Classes\\fc\\shell\\open\\command\r\n    (Default)    REG_SZ    {data}\r\n")
+        };
+        let ours = windows_open_command(exe);
+        assert_eq!(default_value(&listing(&ours)), Some(ours.as_str()));
+        let backup = format!("{} --link \"%1\"", r#""C:\Program Files\Modde\modde.exe.bak""#);
+        assert_ne!(default_value(&listing(&backup)), Some(ours.as_str()), "a .bak program is another handler");
+        let other = r#""C:\Other\player.exe" "C:\Program Files\Modde\modde.exe" "%1""#;
+        assert_ne!(default_value(&listing(other)), Some(ours.as_str()), "mentioning our path is not owning it");
+        assert_eq!(default_value("ERROR: The system was unable to find the specified registry key or value."), None);
+    }
+
+    #[test]
     fn the_desktop_entry_handles_the_scheme_and_quotes_an_exe_path_with_spaces_and_percent_signs() {
-        let entry = desktop_entry(Path::new("/opt/My Apps/100%/modde"));
+        let entry = desktop_entry(Path::new("/opt/My Apps/100%/modde")).unwrap();
         assert!(entry.contains("MimeType=x-scheme-handler/fc;"));
         assert!(entry.contains("Exec=\"/opt/My Apps/100%%/modde\" %u"), "{entry}");
         assert!(entry.starts_with("[Desktop Entry]\n"));
@@ -321,8 +358,16 @@ mod tests {
 
     #[test]
     fn a_path_with_a_quote_or_dollar_sign_cannot_break_out_of_the_exec_line() {
-        let entry = desktop_entry(Path::new("/tmp/a\"b$c"));
+        let entry = desktop_entry(Path::new("/tmp/a\"b$c")).unwrap();
         assert!(entry.contains(r#"Exec="/tmp/a\"b\$c" %u"#), "{entry}");
+    }
+
+    #[test]
+    fn a_literal_backslash_takes_four_in_the_exec_line_and_a_line_break_is_refused() {
+        let entry = desktop_entry(Path::new(r"C:\apps\modde")).unwrap();
+        assert!(entry.contains(r#"Exec="C:\\\\apps\\\\modde" %u"#), "{entry}");
+        assert!(desktop_entry(Path::new("/tmp/a\nExec=/bin/evil")).is_err());
+        assert!(desktop_entry(Path::new("/tmp/a\rb")).is_err());
     }
 
     #[test]
@@ -356,6 +401,8 @@ mod tests {
         assert_eq!(windows_state(&key, exe), SchemeState::Registered);
         let elsewhere = Path::new(r"C:\Other\app.exe");
         assert_eq!(windows_state(&key, elsewhere), SchemeState::NotRegistered, "only this app counts as the handler");
+        let backup = Path::new(r"C:\Program Files\Modde Test\modde.exe.bak");
+        assert_eq!(windows_state(&key, backup), SchemeState::NotRegistered, "a longer path is another program");
         run_reg(&windows_delete(&key)).expect("the key is removed");
         assert_eq!(windows_state(&key, exe), SchemeState::NotRegistered);
     }

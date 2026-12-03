@@ -94,6 +94,9 @@ pub struct FrankApp {
     /// Bumped with every doc_revision, and never by a window swap (iew_swap.rs): it says whether the model
     /// changed since a window last drew, so each window keeps its own doc_revision and its caches stay valid.
     pub model_revision: u64,
+    /// Bumped by every undo, redo and restore ([`Self::with_history`]). A window that was not drawing then ends
+    /// its text editing when it next draws (`view_swap.rs`), since its edit buffer holds text the undo took away.
+    pub(crate) history_epoch: u64,
     /// The last feedback for the user ("Copied 3 cards", a refused command). Every new message shows once as a
     /// toast ([`Self::show_status`]).
     pub status: String,
@@ -179,6 +182,7 @@ impl FrankApp {
             doc: Document::default(),
             doc_revision: 0,
             model_revision: 0,
+            history_epoch: 0,
             ws,
             current,
             // The start-up message ("Opened …") isn't news; only later messages raise a toast.
@@ -454,7 +458,10 @@ impl FrankApp {
         self.put_doc();
         let result = change(&mut self.ws, &mut self.journal);
         self.after_ws_change(&path);
-        self.canvas.editing = None;
+        // Editing ends in this window now and in every other window when it next draws: a stale edit buffer would
+        // write the undone text back.
+        canvas::stop_editing(self);
+        self.history_epoch = self.history_epoch.wrapping_add(1);
         self.dirty_since_save = true;
         result
     }

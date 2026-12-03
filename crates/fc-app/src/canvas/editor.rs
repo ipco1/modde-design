@@ -354,6 +354,28 @@ fn send_edit(app: &mut FrankApp, id: Id, target: EditTarget, text: &str) {
     emit(app, Command::ItemUpdate(cmd));
 }
 
+/// Ends the text editing of the open board and keeps what was typed. Text, titles and parts are stored on every
+/// keystroke; a board card's name is written on commit, so a pending one is committed here, as clicking away does.
+pub fn finish_editing(app: &mut FrankApp) {
+    commit_board_name(app);
+    stop_editing(app);
+}
+
+fn commit_board_name(app: &mut FrankApp) {
+    let Some((id, field)) = app.canvas.editing else { return };
+    if app.canvas.edit_cancel || app.canvas.edit_loaded != Some((id, field)) {
+        return;
+    }
+    let Some(ItemKind::BoardRef { board }) = app.doc.item(id).map(|item| &item.kind) else { return };
+    let current = app.ws.board(*board).map(|found| found.name.clone()).unwrap_or_default();
+    let name = std::mem::take(&mut app.canvas.edit_buf);
+    if name.trim() == current {
+        return;
+    }
+    let rename = command::ItemUpdate { board: app.current, item: id, name: Some(name), ..Default::default() };
+    emit(app, Command::ItemUpdate(rename));
+}
+
 pub fn stop_editing(app: &mut FrankApp) {
     app.canvas.editing = None;
     app.canvas.edit_loaded = None;

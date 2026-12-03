@@ -37,6 +37,9 @@ pub struct BoardEntry {
     pub(crate) folded_name: String,
     /// "Project", "Board" or "Folder".
     pub kind: &'static str,
+    /// The hidden board that holds a project's documents: its items are searched, but the board is not a result,
+    /// since it has no canvas to open.
+    pub is_documents: bool,
     /// The project it is in (itself for a project).
     pub project: BoardId,
     /// Project → … → this board.
@@ -101,6 +104,7 @@ impl SearchIndex {
                 name: board.name.clone(),
                 folded_name: fold(&board.name),
                 kind: board_kind_label(is_project, board.kind),
+                is_documents: board.kind == BoardKind::Pages,
                 project: ws.project_of(board.id),
                 path: crumbs(ws, board.id),
                 created: board.created.clone(),

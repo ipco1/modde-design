@@ -6,7 +6,7 @@
 //! | `fc://board/<board>[/<slug>]` | the board |
 //! | `fc://item/<board>/<item>` | the board with the item in the middle (a page opens its editor) |
 //! | `fc://page/<board>/<item>` | the page in the large editor, whatever board holds it |
-//! | `fc://page/<item>` | a document outside any board (DR5.3.8); the item id is looked up in the project's documents |
+//! | `fc://page/<item>` | best effort: a document outside any board (DR5.3.8). Item ids repeat across boards, so the app never writes this form; it looks in the open project first |
 //! | `fc://search?q=...` | the search box with that search (see [`crate::search::link`]) |
 //!
 //! Links come from outside, so [`DeepLink::parse`] reads them into a typed value and refuses anything longer than
@@ -25,6 +25,8 @@ const ITEM_PREFIX: &str = "fc://item/";
 const PAGE_PREFIX: &str = "fc://page/";
 /// The command-line flag that names a board (`--board <id>`).
 const BOARD_FLAG: &str = "--board";
+/// The command-line flag the registered handler puts before the link (modde --link <fc://...>): see [`read_args`].
+pub const LINK_FLAG: &str = "--link";
 
 /// Where a deep link goes.
 #[derive(Clone, Debug, PartialEq)]
@@ -95,37 +97,69 @@ fn parse_id(text: &str) -> Option<u64> {
     if is_digits && is_canonical { text.parse().ok() } else { None }
 }
 
-/// The link a command line carries: `fc://...` or `--board <id>`, whichever comes first. The other arguments are
-/// left for the caller (the project folder), see [`without_link`].
-pub fn from_args(args: &[String]) -> Option<DeepLink> {
+/// What the command line asks for: a link to open, or a project folder, never both.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LaunchArgs {
+    /// The link to open after start.
+    pub link: Option<DeepLink>,
+    /// The project folder, as written. Never comes from a link argument.
+    pub folder: Option<String>,
+    /// Why a link argument was refused. The app starts normally and shows it in the status line.
+    pub link_error: Option<String>,
+}
+
+/// Reads the command line the app was started with.
+///
+/// The system starts the app for every `fc://` click, with text a web page chose, so a link never becomes a folder:
+///
+/// - `--link <value>` (what the registered handler passes) uses that one value and ignores every other argument,
+///   so a launcher that doesn't quote `%1` can't smuggle in a second argument such as a network path;
+/// - failing that, if any argument starts with `fc:` (any case) the first such argument is the link and every
+///   other argument is dropped;
+/// - a link that doesn't parse opens nothing and is reported in `link_error`;
+/// - otherwise `--board <id>` names a board and the first other argument is the project folder.
+pub fn read_args(args: &[String]) -> LaunchArgs {
+    if let Some(position) = args.iter().position(|arg| arg == LINK_FLAG) {
+        return only_link(args.get(position + 1).map(String::as_str));
+    }
+    if let Some(arg) = args.iter().find(|arg| looks_like_link(arg)) {
+        return only_link(Some(arg));
+    }
+    let mut launch = LaunchArgs::default();
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
         if arg == BOARD_FLAG {
-            return iter.next().and_then(|id| parse_id(id)).map(|board| DeepLink::Board { board });
-        }
-        if let Some(link) = DeepLink::parse(arg) {
-            return Some(link);
-        }
-    }
-    None
-}
-
-/// The arguments that aren't a deep link (see [`from_args`]).
-pub fn without_link(args: &[String]) -> Vec<String> {
-    let mut kept = Vec::new();
-    let mut iter = args.iter();
-    while let Some(arg) = iter.next() {
-        if arg == BOARD_FLAG {
-            iter.next();
-            continue;
-        }
-        if DeepLink::parse(arg).is_none() {
-            kept.push(arg.clone());
+            let board = iter.next().and_then(|id| parse_id(id));
+            launch.link = board.map(|board| DeepLink::Board { board });
+            launch.link_error = board.is_none().then(|| format!("{BOARD_FLAG} needs a board number"));
+        } else if launch.folder.is_none() {
+            launch.folder = Some(arg.clone());
         }
     }
-    kept
+    launch
 }
 
+/// Whether `arg` is written as a Modde link, even one that doesn't parse (`FC://board/1`, `fc://x`).
+fn looks_like_link(arg: &str) -> bool {
+    arg.trim_start().get(..3).is_some_and(|scheme| scheme.eq_ignore_ascii_case("fc:"))
+}
+
+fn only_link(text: Option<&str>) -> LaunchArgs {
+    let Some(text) = text else {
+        return LaunchArgs { link_error: Some(format!("{LINK_FLAG} needs a link")), ..LaunchArgs::default() };
+    };
+    match DeepLink::parse(text) {
+        Some(link) => LaunchArgs { link: Some(link), ..LaunchArgs::default() },
+        None => LaunchArgs { link_error: Some(format!("`{}` is not a Modde link", shortened(text))), ..LaunchArgs::default() },
+    }
+}
+
+/// The start of `text`, cut on a character boundary, for an error message.
+pub fn shortened(text: &str) -> String {
+    const MAX_CHARS: usize = 60;
+    let shown: String = text.chars().take(MAX_CHARS).collect();
+    if shown.len() < text.len() { format!("{shown}\u{2026}") } else { shown }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -192,16 +226,57 @@ mod tests {
         assert!(matches!(DeepLink::parse("fc://search"), Some(DeepLink::Search(_))));
     }
 
-    #[test]
-    fn the_command_line_names_a_link_and_leaves_the_project_folder() {
-        let args = |list: &[&str]| list.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>();
-        let page = args(&["/tmp/fc", "fc://page/4/9"]);
-        assert_eq!(from_args(&page), Some(DeepLink::Page { board: Some(4), item: 9 }));
-        assert_eq!(without_link(&page), args(&["/tmp/fc"]));
-        let flag = args(&["--board", "7", "/tmp/fc"]);
-        assert_eq!(from_args(&flag), Some(DeepLink::Board { board: 7 }));
-        assert_eq!(without_link(&flag), args(&["/tmp/fc"]));
-        assert_eq!(from_args(&args(&["--board", "seven"])), None);
-        assert_eq!(from_args(&args(&["/tmp/fc"])), None);
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|arg| (*arg).to_owned()).collect()
     }
-}
+
+    #[test]
+    fn the_command_line_names_a_link_and_never_a_folder_with_it() {
+        let page = read_args(&args(&["/tmp/fc", "fc://page/4/9"]));
+        assert_eq!(page.link, Some(DeepLink::Page { board: Some(4), item: 9 }));
+        assert_eq!(page.folder, None, "a link launch ignores the other arguments");
+        let flag = read_args(&args(&["--board", "7", "/tmp/fc"]));
+        assert_eq!(flag.link, Some(DeepLink::Board { board: 7 }));
+        assert_eq!(flag.folder.as_deref(), Some("/tmp/fc"));
+        let folder = read_args(&args(&["/tmp/fc"]));
+        assert_eq!(folder, LaunchArgs { folder: Some("/tmp/fc".into()), ..LaunchArgs::default() });
+        assert!(read_args(&args(&["--board", "seven"])).link_error.is_some());
+        assert_eq!(read_args(&[]), LaunchArgs::default());
+    }
+
+    #[test]
+    fn a_link_that_does_not_parse_is_an_error_and_never_the_project_folder() {
+        for bad in ["fc://bad", "FC://board/1", "fc://x", "fc://board/abc", " fc:board"] {
+            let launch = read_args(&args(&[bad]));
+            assert_eq!(launch.folder, None, "{bad:?} must not become a folder");
+            assert_eq!(launch.link, None, "{bad:?}");
+            assert!(launch.link_error.is_some_and(|error| error.contains("not a Modde link")), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_launcher_that_does_not_quote_the_link_cannot_add_a_project_folder() {
+        // `fc://x" "\\host\share\project` split at the quote by a launcher that doesn't quote %1.
+        let split = read_args(&args(&["fc://x\"", r"\\host\share\project"]));
+        assert_eq!(split.folder, None);
+        assert!(split.link_error.is_some());
+        let valid_first = read_args(&args(&["fc://board/3", r"C:\y"]));
+        assert_eq!(valid_first, LaunchArgs { link: Some(DeepLink::Board { board: 3 }), ..LaunchArgs::default() });
+        let after_folder = read_args(&args(&[r"C:\y", "fc://board/3"]));
+        assert_eq!(after_folder.folder, None);
+        let unquoted = read_args(&args(&["fc://x\" \"C:\\y"]));
+        assert_eq!(unquoted.folder, None);
+        assert!(unquoted.link_error.is_some());
+    }
+
+    #[test]
+    fn the_link_flag_uses_only_its_value_and_ignores_every_other_argument() {
+        let launch = read_args(&args(&[r"\\host\share\project", "--link", "fc://board/5", "--board", "9", r"C:\y"]));
+        assert_eq!(launch, LaunchArgs { link: Some(DeepLink::Board { board: 5 }), ..LaunchArgs::default() });
+        let bad = read_args(&args(&["--link", "fc://x\"", r"\\host\share\project"]));
+        assert_eq!(bad.folder, None);
+        assert_eq!(bad.link, None);
+        assert!(bad.link_error.is_some());
+        assert!(read_args(&args(&["--link"])).link_error.is_some(), "a flag without a value is an error too");
+        assert_eq!(read_args(&args(&["--link", r"C:\y"])).folder, None, "a path after the flag is not a folder");
+    }}

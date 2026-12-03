@@ -90,8 +90,8 @@ fn board_candidate<'a>(
     terms: &[String],
     seen: &LastSeen,
 ) -> Option<Candidate<'a>> {
-    // A board is found by its name, so a list by filters only holds items.
-    if terms.is_empty() || args.has_item_only_filters() || !is_kind_wanted(kinds, board.kind) {
+    // A board is found by its name, so a list by filters only holds items. The documents board is never a result.
+    if board.is_documents || terms.is_empty() || args.has_item_only_filters() || !is_kind_wanted(kinds, board.kind) {
         return None;
     }
     let stamps = Stamps { created: board.created.as_ref(), changed: board.changed.as_ref() };
