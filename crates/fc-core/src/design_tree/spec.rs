@@ -382,6 +382,10 @@ pub struct NodeProps {
     /// "gutter": 20, "margin": 32}]`, `{"kind": "rows", …}`, `{"kind": "grid", "size": 8}`. Shown in the app only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guides: Option<Vec<crate::layout_guides::LayoutGuide>>,
+    /// A frame's export presets (replaces the list; `[]` removes them): `[{"format": "png", "scale": 2}, {"format":
+    /// "svg"}]`. `frame_export_files` writes the files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exports: Option<Vec<crate::export::preset::ExportPreset>>,
 }
 
 /// A node to insert, with its children.

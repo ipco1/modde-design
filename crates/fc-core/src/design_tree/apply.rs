@@ -889,6 +889,7 @@ impl Run<'_> {
         set_layout(item, props, palette)?;
         super::layout_props::set_grid(item, props, palette)?;
         super::layout_props::set_guides(item, props)?;
+        super::layout_props::set_exports(item, props)?;
         let child_layout = set_size(item, props, is_new, parent_has_layout, parent_box, origin)?;
         let before = item.transform.pos;
         set_position(item, props, origin)?;

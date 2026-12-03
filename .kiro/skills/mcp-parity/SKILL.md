@@ -397,6 +397,8 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Actions menu (Ctrl+/) | the tools of each action it runs | UI-only: a menu over existing actions |
 | Ctrl+= / Ctrl+- zoom the canvas | `view_set` (live) | [x] |
 | Export ▸ Code… (HTML, CSS, Tailwind; Copy, Save folder…) | `design_export_code` (read; `save_to` writes the folder) | [x] (DA6) |
+| Copy as HTML, Copy as Tailwind (context menu ▸ Copy/paste as, Ctrl+Alt+C, Ctrl+Alt+Shift+C) | `design_export_code` (read; the clipboard is the caller's); its `html` and `tailwind` are what the menu copies | [x] |
+| Export section of a frame: presets ("+", scale, format, remove) and "Export <name>" | `frame_exports` (sets the list; `design_apply` `exports`; `design_read` `exports`), `frame_export_files` (writes the files to a folder) | [x] |
 
 ### Status (2026-11-22, after the DR1–DR6 run)
 147 tools then, 208 after the Design layout run (2026-11-26), 218 after Design v2 (2026-11-27), 262 after Motion core (2026-12-01), 267 after Motion output (2026-12-01), 268 after MOA3/MOA4 (`keys_scale`, 2026-12-01), 270 after MOA5–MOA7 (`motion_path_set`, `composition_nest`, 2026-12-01) (`fc-mcp/tests/handler.rs` `ALL_TOOLS`, checked

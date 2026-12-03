@@ -6,7 +6,7 @@
 use super::{Desc, Tool, command_tool, kind_tool, parse, to_json};
 use crate::Server;
 use fc_core::kinds::FrameCommand;
-use fc_core::kinds::frame::{FrameCreate, FrameUpdate};
+use fc_core::kinds::frame::{FrameCreate, FrameExports, FrameUpdate};
 use fc_core::layers::{LayerCommand, LayerHide, LayerMove};
 use fc_core::export::svg::{self, SkippedItem};
 use fc_core::remote::Request;
@@ -37,6 +37,7 @@ pub(super) fn tools() -> Vec<Tool> {
     vec![
         command_tool!("frame_create", FrameCreate, FrameCreate),
         kind_tool!("frame_update", Frame, FrameCommand::Update, FrameUpdate),
+        kind_tool!("frame_exports", Frame, FrameCommand::Exports, FrameExports),
         kind_tool!("layer_hide", Layer, LayerCommand::Hide, LayerHide),
         kind_tool!("layer_move", Layer, LayerCommand::Move, LayerMove),
         Tool {
@@ -154,6 +155,7 @@ fn export_svg(server: &mut Server, args: Value) -> Result<Value, String> {
 pub(super) fn frame_tool_name(cmd: &FrameCommand) -> &'static str {
     match cmd {
         FrameCommand::Update(_) => "frame_update",
+        FrameCommand::Exports(_) => "frame_exports",
     }
 }
 

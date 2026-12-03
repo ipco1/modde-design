@@ -15,18 +15,73 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub(super) fn tools() -> Vec<Tool> {
-    vec![Tool {
-        name: "design_export_code",
-        desc: Desc::Schema("Exports a design node as HTML and CSS, and as HTML with Tailwind classes."),
-        schema: || schemars::schema_for!(DesignExportCode),
-        run: design_export_code,
-    }]
+    vec![
+        Tool {
+            name: "design_export_code",
+            desc: Desc::Schema("Exports a design node as HTML and CSS, and as HTML with Tailwind classes."),
+            schema: || schemars::schema_for!(DesignExportCode),
+            run: design_export_code,
+        },
+        Tool {
+            name: "frame_export_files",
+            desc: Desc::Schema("Writes a frame's export presets (PNG and SVG files) into a folder."),
+            schema: || schemars::schema_for!(FrameExport),
+            run: frame_export_files,
+        },
+    ]
+}
+
+/// Writes the files of a frame's export presets (`frame_exports`; the Export section of the Design panel, "Export
+/// <frame>") into `folder`: `Home.png`, `Home@2x.png`, `Home.svg`… Names come from the frame's name and each
+/// preset's scale or suffix. Existing files with those names are overwritten. Changes nothing on the board.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct FrameExport {
+    pub board: BoardId,
+    /// The frame, section or slice with presets.
+    pub item: Id,
+    /// An absolute folder path; created if missing.
+    pub folder: String,
+}
+
+#[derive(Serialize)]
+struct ExportedFile {
+    file: String,
+    path: String,
+    width: u32,
+    height: u32,
+    bytes: usize,
+}
+
+fn frame_export_files(server: &mut Server, args: Value) -> Result<Value, String> {
+    let request = parse::<FrameExport>(args)?;
+    let folder = check_folder(&request.folder).map_err(|error| error.replace("save_to", "folder"))?;
+    crate::fonts::register_board(server, request.board);
+    let (doc, _) = server.board_doc(request.board)?;
+    let assets_dir = fc_core::project::assets_dir(server.root());
+    let made = fc_render::presets::render(&doc, request.item, &assets_dir)?;
+    std::fs::create_dir_all(&folder).map_err(|error| format!("can't create {}: {error}", folder.display()))?;
+    let mut files = Vec::new();
+    for file in &made.files {
+        let path = folder.join(&file.file_name);
+        std::fs::write(&path, &file.bytes).map_err(|error| format!("can't write {}: {error}", path.display()))?;
+        files.push(ExportedFile {
+            file: file.file_name.clone(),
+            path: path.display().to_string(),
+            width: file.width,
+            height: file.height,
+            bytes: file.bytes.len(),
+        });
+    }
+    to_json(serde_json::json!({ "files": files, "skipped": made.skipped }))
 }
 
 /// Exports a design node, usually a screen's frame, as code (Design: Export panel, Code): a page and its
 /// stylesheet (auto layout as flexbox and CSS grid, variables as CSS custom properties with a `data-mode` per mode,
-/// the bundled fonts as `@font-face`), and the same page with Tailwind classes. Returns the code and what it couldn't
-/// carry over (`notes`). `save_to` writes a folder: `index.html`, `styles.css`, `tailwind.html`, `assets/`, `fonts/`.
+/// the bundled fonts as `@font-face`, design paint as CSS: stacked fills and gradients as `background-image`, image
+/// fills with their size and repeat, shadows as `box-shadow` / `text-shadow`, layer and background blur as `filter`
+/// and `backdrop-filter`, blend mode as `mix-blend-mode`, image adjustments as `filter`, a video card as a looping
+/// `<video>`), and the same page with Tailwind classes. Returns the code and what it couldn't carry over (`notes`:
+/// dashed strokes, an image fill's opacity, an inner shadow on text). `save_to` writes a folder: `index.html`, `styles.css`, `tailwind.html`, `assets/`, `fonts/`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct DesignExportCode {
     pub board: BoardId,
@@ -56,9 +111,11 @@ fn design_export_code(server: &mut Server, args: Value) -> Result<Value, String>
     let folder = request.save_to.as_deref().map(check_folder).transpose()?;
     let (doc, _) = server.board_doc(request.board)?;
     let (palette, project_fonts) = palette(server, request.board)?;
-    let export = code::export(&doc, &palette, &project_fonts, request.item).map_err(|error| error.0)?;
+    let assets_dir = fc_core::project::assets_dir(server.root());
+    let image_size = code::asset_size_reader(assets_dir.clone());
+    let export =
+        code::export_with(&doc, &palette, &project_fonts, request.item, &image_size).map_err(|error| error.0)?;
     if let Some(folder) = &folder {
-        let assets_dir = fc_core::project::assets_dir(server.root());
         fc_core::assets::write_hand_off(folder, &export.files(), &assets_dir)?;
     }
     to_json(Exported {

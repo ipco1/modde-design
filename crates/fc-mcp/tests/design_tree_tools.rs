@@ -292,3 +292,58 @@ fn design_export_code_answers_html_css_and_tailwind_and_writes_a_hand_off_folder
     let message = session.fail("design_export_code", json!({ "board": space, "item": 9_999 }));
     assert!(message.contains("does not exist"), "{message}");
 }
+
+#[test]
+fn design_export_code_writes_paint_as_css_with_no_notes() {
+    let mut session = Session::new();
+    let space = design_space(&mut session);
+    let node = json!({ "type": "frame", "key": "page", "name": "Page", "width": 400, "height": 300, "children": [
+        { "type": "rect", "key": "hero", "name": "Hero", "x": 0, "y": 0, "width": 400, "height": 120 },
+        { "type": "frame", "key": "nav", "name": "Nav", "x": 0, "y": 0, "width": 400, "height": 48, "fill": "#FFFFFF66" }
+    ]});
+    let applied = session.ok("design_apply", json!({ "board": space, "ops": [{ "op": "insert", "node": node }] }));
+    let names = &applied["names"];
+    let (page, hero, nav) = (names["page"].clone(), names["hero"].clone(), names["nav"].clone());
+    let gradient = json!({ "kind": { "type": "linear", "angle_degrees": 90.0, "stops": [
+        { "at": 0.0, "color": [255, 0, 0, 255] }, { "at": 1.0, "color": [0, 0, 255, 255] }] } });
+    let shadow = json!({ "kind": { "type": "drop_shadow", "offset": { "x": 0.0, "y": 4.0 }, "blur": 8.0,
+        "color": [0, 0, 0, 64] } });
+    session.ok("paint_update", json!({ "board": space, "item": hero, "fills": [gradient], "effects": [shadow],
+        "blend": "multiply" }));
+    let blur = json!({ "kind": { "type": "background_blur", "radius": 12.0 } });
+    session.ok("paint_update", json!({ "board": space, "item": nav, "effects": [blur] }));
+    let exported = session.ok("design_export_code", json!({ "board": space, "item": page }));
+    let css = exported["css"].as_str().unwrap();
+    assert!(css.contains("background-image: linear-gradient(180deg, #FF0000 0%, #0000FF 100%);"), "{css}");
+    assert!(css.contains("box-shadow: 0px 4px 8px #00000040;") && css.contains("mix-blend-mode: multiply;"), "{css}");
+    assert!(css.contains("backdrop-filter: blur(6px);"), "{css}");
+    assert_eq!(exported["notes"], json!([]), "{exported}");
+}
+
+#[test]
+fn frame_exports_keeps_the_presets_and_frame_export_writes_their_files() {
+    let mut session = Session::new();
+    let space = design_space(&mut session);
+    let node = json!({ "type": "frame", "key": "home", "name": "Home", "width": 200, "height": 100, "fill": "#FFFFFF" });
+    let applied = session.ok("design_apply", json!({ "board": space, "ops": [{ "op": "insert", "node": node }] }));
+    let home = applied["names"]["home"].clone();
+    let folder = session.root().join("exports");
+    let args = json!({ "board": space, "item": home, "folder": folder.display().to_string() });
+    let message = session.fail("frame_export_files", args.clone());
+    assert!(message.contains("no export presets"), "{message}");
+    let presets = json!([{ "format": "png", "scale": 2 }, { "format": "png" }, { "format": "svg" }]);
+    session.ok("frame_exports", json!({ "board": space, "item": home, "presets": presets }));
+    let tree = session.ok("design_read", json!({ "board": space }));
+    assert_eq!(tree["nodes"][0]["exports"], json!([
+        { "format": "png", "scale": 2.0 }, { "format": "png", "scale": 1.0 }, { "format": "svg", "scale": 1.0 }
+    ]));
+    let exported = session.ok("frame_export_files", args);
+    let names: Vec<&str> = exported["files"].as_array().unwrap().iter().map(|file| file["file"].as_str().unwrap()).collect();
+    assert_eq!(names, ["Home@2x.png", "Home.png", "Home.svg"]);
+    assert_eq!(exported["files"][0]["width"], 400);
+    let png = std::fs::read(folder.join("Home@2x.png")).unwrap();
+    assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+    assert!(std::fs::read_to_string(folder.join("Home.svg")).unwrap().contains("<svg"));
+    let twice = json!([{ "format": "png" }, { "format": "png", "scale": 1 }]);
+    session.fail("frame_exports", json!({ "board": space, "item": home, "presets": twice }));
+}

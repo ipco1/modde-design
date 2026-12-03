@@ -110,6 +110,15 @@ pub(super) fn set_guides(item: &mut Item, props: &NodeProps) -> Result<()> {
     Ok(())
 }
 
+/// Replaces a frame's export presets.
+pub(super) fn set_exports(item: &mut Item, props: &NodeProps) -> Result<()> {
+    let Some(presets) = &props.exports else { return Ok(()) };
+    let ItemKind::Frame(data) = &mut item.kind else { return Err("only frames have export presets".into()) };
+    crate::export::preset::check(presets).map_err(|error| error.0)?;
+    data.exports = presets.clone();
+    Ok(())
+}
+
 /// Whether `props` set anything about the node's cell or constraints in its parent frame.
 pub(super) fn has_child_props(props: &NodeProps) -> bool {
     props.grid_column.is_some()

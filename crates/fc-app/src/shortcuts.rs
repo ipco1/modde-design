@@ -184,6 +184,7 @@ pub(crate) const AREAS: &[&[Binding]] = &[
     crate::design::components::BINDINGS,
     crate::design::keys::BINDINGS,
     crate::design::actions::BINDINGS,
+    crate::design::code_export::BINDINGS,
 ];
 
 /// The bindings while Motion is on: its own map (After Effects' keys), plus save, undo, redo, the top bar's and

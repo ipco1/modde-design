@@ -399,7 +399,11 @@ at; `save_to` writes it. `design_read` gives the tree (compact; `fields: ["style
 - Grid: a frame with `columns: 12` (or `[240, "1fr", "hug"]`), `gap`, `row_gap`; children `column_span`,
   `row_span`, `width: "fill"`. Layout guides: `guides: [{"kind": "columns", "count": 12, "gutter": 20,
   "margin": 32}]`. Resize a screen with `update` `width`: grid columns and fills follow.
-- `design_export_code` gives HTML + CSS and Tailwind (`save_to` writes a folder); `export_svg` gives SVG.
+- `design_export_code` gives HTML + CSS and Tailwind (`save_to` writes a folder); `export_svg` gives SVG. Name
+  layers for the tags: `Header`, `Nav`, `Main`, `Footer`, `Sidebar`, `Hero` (section), `Button/…`, `H1`–`H6` or
+  `Heading`, and give images a description (`item_describe`) for their `alt`.
+- Export presets: `frame_exports` sets a frame's files (`[{"format": "png", "scale": 2}, {"format": "svg"}]`, also
+  `exports` in `design_apply`); `frame_export_files` writes them to a folder.
 
 Call `history_checkpoint` when the request is done: everything since the last one undoes as one step.
 

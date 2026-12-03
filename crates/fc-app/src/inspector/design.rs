@@ -433,21 +433,37 @@ fn has_fill(kind: &ItemKind) -> bool {
     !matches!(kind, ItemKind::Text { .. } | ItemKind::Path { closed: false, .. } | ItemKind::Group(_))
 }
 
-/// "Export as SVG…", "Copy as SVG" and "Code…" (HTML, CSS, Tailwind) for the selection (a frame brings what is
-/// inside it).
+/// The export presets of a selected frame (with "+" in the header), then "Export as SVG…", "Copy as SVG" and
+/// "Code…" (HTML, CSS, Tailwind) for the selection (a frame brings what is inside it).
 fn export_section(app: &mut FrankApp, ui: &mut egui::Ui) {
     let mut wants_file = false;
     let mut wants_copy = false;
     let mut wants_code = false;
-    section(ui, "Export", |ui| {
+    let mut presets = design::export_presets::Edit::default();
+    let frame = design::export_presets::selected_frame(app);
+    let app_ref: &FrankApp = app;
+    let mut buttons = |ui: &mut egui::Ui| {
         wants_file = wide_button(ui, "Export as SVG…", true);
         wants_copy = wide_button(ui, "Copy as SVG", true);
-        if !app.sel.single().and_then(|id| app.doc.item(id)).is_some_and(|item| {
+        if !app_ref.sel.single().and_then(|id| app_ref.doc.item(id)).is_some_and(|item| {
             matches!(&item.kind, ItemKind::Frame(frame) if frame.role == fc_core::kinds::frame::FrameRole::Slice)
         }) {
-            wants_code = wide_button(ui, "Code…", app.sel.single().is_some());
+            wants_code = wide_button(ui, "Code…", app_ref.sel.single().is_some());
         }
-    });
+    };
+    match frame {
+        Some(frame) => section_with_action(ui, "Export", (Icon::Plus, "Add export"), |ui, add| {
+            presets = design::export_presets::rows(app_ref, ui, frame, add.clicked());
+            buttons(ui);
+        }),
+        None => section(ui, "Export", buttons),
+    }
+    for command in presets.commands {
+        canvas::emit(app, command);
+    }
+    if let (true, Some(frame)) = (presets.wants_export, frame) {
+        design::export_presets::export_now(app, frame);
+    }
     if wants_code {
         design::code_export::open(app);
     }

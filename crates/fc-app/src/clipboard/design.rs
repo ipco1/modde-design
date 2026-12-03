@@ -3,6 +3,7 @@
 use super::{has_fresh_copy, os, select_new};
 use crate::app::FrankApp;
 use crate::canvas::menu;
+use crate::design::code_export::CopyAs;
 use eframe::egui::{self, ColorImage};
 use fc_core::items::ItemsCommand;
 use fc_core::items::clip::design::properties::{PasteProperties, PropertyClip, PropertySection};
@@ -46,6 +47,15 @@ pub fn menu(app: &mut FrankApp, ui: &mut egui::Ui, at: V2) {
         if menu::entry(ui, "Copy as PNG", "") {
             ui.close();
             copy_png(app);
+        }
+        for (label, id, flavour) in [
+            ("Copy as HTML", "design.copy_as_html", CopyAs::Html),
+            ("Copy as Tailwind", "design.copy_as_tailwind", CopyAs::Tailwind),
+        ] {
+            if menu::entry(ui, label, &crate::shortcuts::hint(id)) {
+                ui.close();
+                crate::design::code_export::request_copy(app, flavour);
+            }
         }
         if app.sel.single().is_some() && menu::entry(ui, "Copy properties", "") {
             ui.close();

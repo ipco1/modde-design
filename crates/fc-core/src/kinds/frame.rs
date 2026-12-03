@@ -63,6 +63,9 @@ pub struct Frame {
     /// opening the space goes straight to it. At most one frame of a board is the cover (`frame_update`).
     #[serde(default, skip_serializing_if = "is_off")]
     pub is_cover: bool,
+    /// The files this frame exports to (`frame_exports`, the panel's Export section).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exports: Vec<crate::export::preset::ExportPreset>,
 }
 
 fn is_off(value: &bool) -> bool {
@@ -80,6 +83,7 @@ impl Default for Frame {
             variable_mode: None,
             guides: Vec::new(),
             is_cover: false,
+            exports: Vec::new(),
         }
     }
 }
@@ -213,7 +217,7 @@ pub(crate) fn create(doc: &mut Document, create: &FrameCreate) -> Result<Outcome
 
 kind_command!(
     /// Edits a frame.
-    FrameCommand { Update(FrameUpdate) }
+    FrameCommand { Update(FrameUpdate), Exports(FrameExports) }
 );
 
 /// Changes a frame's own settings (Design properties panel, Frame section). Rename it with `item_update`
@@ -232,13 +236,33 @@ pub struct FrameUpdate {
     pub is_cover: Option<bool>,
 }
 
+/// Sets the files a frame exports to (the Export section of the Design panel: "+", format, scale). The list
+/// replaces the old one whole; `[]` clears it. A frame, a section or a slice takes presets. `frame_export_files` writes
+/// them.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct FrameExports {
+    pub board: BoardId,
+    pub item: Id,
+    /// At most 8, each a different file name.
+    pub presets: Vec<crate::export::preset::ExportPreset>,
+}
+
 pub(crate) fn apply(doc: &mut Document, cmd: &FrameCommand) -> Result<Outcome, CommandError> {
     let item = cmd.item();
+    if let FrameCommand::Exports(exports) = cmd {
+        crate::export::preset::check(&exports.presets)?;
+        match kind_mut(doc, item)? {
+            ItemKind::Frame(frame) => frame.exports = exports.presets.clone(),
+            other => return Err(wrong_kind(item, "frame, section or slice", other)),
+        }
+        return Ok(Outcome::default());
+    }
     let kind = kind_mut(doc, item)?;
     if !is_artboard(kind) {
         return Err(wrong_kind(item, "frame", kind));
     }
     match cmd {
+        FrameCommand::Exports(_) => {}
         FrameCommand::Update(update) => {
             if update.is_cover == Some(true) {
                 clear_cover(doc);
