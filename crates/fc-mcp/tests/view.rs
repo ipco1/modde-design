@@ -26,6 +26,7 @@ fn the_view_set_schema_lists_the_canvas_view_fields() {
         "fit",
         "theme",
         "interface_hidden",
+        "comments_hidden",
     ];
     for field in fields {
         assert!(properties.get(field).is_some(), "{field} missing from {properties}");
@@ -98,6 +99,15 @@ fn view_set_sends_interface_hidden_to_the_running_app() {
 
     let expected = ViewSet { interface_hidden: Some(true), ..Default::default() };
     let received = view_set_received(json!({ "interface_hidden": true }));
+    assert_eq!(received, Request::View { view: ViewCommand::ViewSet(expected) });
+}
+
+#[test]
+fn view_set_sends_hide_comments_to_the_running_app() {
+    use fc_core::remote::{Request, ViewCommand, ViewSet};
+
+    let expected = ViewSet { comments_hidden: Some(true), ..Default::default() };
+    let received = view_set_received(json!({ "comments_hidden": true }));
     assert_eq!(received, Request::View { view: ViewCommand::ViewSet(expected) });
 }
 

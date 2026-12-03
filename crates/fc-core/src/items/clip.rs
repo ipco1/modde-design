@@ -1,9 +1,10 @@
 //! A clip: copies of items taken off a board, ready to be pasted on any board (DR4.5).
 //!
 //! Copy and cut (Ctrl+C, Ctrl+X), duplicate (Ctrl+D) and synced copies all go through a [`Clip`]. [`Clip::copy`]
-//! takes the items, the cards of copied walls, the drawings stuck to copied items, their animation tracks and the
-//! links between them. [`Clip::paste`] adds them to a board with fresh ids, all shifted by the same offset, so they
-//! keep their positions relative to each other on any board.
+//! takes the items, the cards of copied walls, the drawings and comment threads stuck to copied items, their
+//! animation tracks and the links between them. [`Clip::paste`] adds them to a board with fresh ids, all shifted by
+//! the same offset, so they keep their positions relative to each other on any board. A thread pasted with its item
+//! is anchored to the item's copy; pasted alone, it is a free comment.
 //!
 //! Board cards are never in a copied clip: a board has exactly one card, so a copy of it would point at the same
 //! board. Moving items to another board (`board::MoveItems`) takes a clip that keeps them ([`BoardCards::Carry`]),
@@ -120,6 +121,11 @@ impl Clip {
             if let ItemKind::Drawing(drawing) = &mut item.kind {
                 drawing.attached_to = drawing.attached_to.and_then(|target| new_ids.get(&target).copied());
             }
+            // A thread follows the copy of its item; pasted without it, it is a free comment, since an id on
+            // another board (or the old item) would point at something it is not about.
+            if let ItemKind::Comment(thread) = &mut item.kind {
+                thread.anchor = thread.anchor.and_then(|target| new_ids.get(&target).copied());
+            }
             // A board has one cover frame (`frame_update` keeps it so); a copy of the cover is a plain frame.
             if let ItemKind::Frame(frame) = &mut item.kind {
                 frame.is_cover = false;
@@ -164,8 +170,8 @@ impl Clip {
     }
 }
 
-/// `items` (in board order) plus the cards of copied walls and the drawings stuck to copied items. Missing ids are
-/// left out, and board cards too unless `board_cards` carries them.
+/// `items` (in board order) plus the cards of copied walls and the drawings and comment threads stuck to copied
+/// items. Missing ids are left out, and board cards too unless `board_cards` carries them.
 pub(crate) fn with_followers(doc: &Document, items: &[Id], board_cards: BoardCards) -> Vec<Id> {
     let asked: HashSet<Id> = items.iter().copied().collect();
     let is_board_card = |item: &Item| board_cards == BoardCards::Skip && matches!(item.kind, ItemKind::BoardRef { .. });
@@ -179,12 +185,15 @@ pub(crate) fn with_followers(doc: &Document, items: &[Id], board_cards: BoardCar
             copied.insert(item.id);
         }
     }
-    let stuck: Vec<Id> = doc
-        .items
-        .iter()
-        .filter(|item| matches!(&item.kind, ItemKind::Drawing(drawing) if drawing.attached_to.is_some_and(|target| copied.contains(&target))))
-        .map(|item| item.id)
-        .collect();
+    let is_stuck = |item: &Item| {
+        let target = match &item.kind {
+            ItemKind::Drawing(drawing) => drawing.attached_to,
+            ItemKind::Comment(thread) => thread.anchor,
+            _ => None,
+        };
+        target.is_some_and(|target| copied.contains(&target))
+    };
+    let stuck: Vec<Id> = doc.items.iter().filter(|item| is_stuck(item)).map(|item| item.id).collect();
     copied.extend(stuck);
     doc.items.iter().filter(|item| copied.contains(&item.id)).map(|item| item.id).collect()
 }

@@ -207,6 +207,95 @@ frame rules now apply to artboard frames only). Rows of `docs/function-recount.m
 - Not verified: no person has used the Slides panel drag, the transitions, the Make synced toast or the calendar
   drag in the running app (a UI-only check on a real window is still open); the calendar drag is tested through its
   drop rule, not with simulated pointer events.
+## 2026-12-02 · Review fixes, Draft track D
+Fixes for the read-only review of the saved journal, anchored comments and versions (branch
+`t3/fix-draft-track-d`, built on track D plus `draft/partials`; merging them needed two conflicts resolved, in
+`kinds/frame.rs` `apply` and `design/mod.rs`, and one in `kinds/mod.rs` `prepare_new`).
+- **Record, broken last line.** `record::append` starts a new line when the file doesn't end in `\n`, so the first
+  transaction after a crash is no longer glued to the broken tail and lost.
+- **Record, unknown commands.** `read` parses only each line's summary, and `compact` keeps the line's text as it
+  was (it only re-writes lines whose commands it drops for the budget). A renamed or removed `Command` variant, or a
+  line from a newer app, no longer empties the history. Lines with no readable summary still go.
+- **Record, two offline servers.** The activity and `load_record` tell transactions apart by id, author and start
+  time, so a repeated id shows both and a transaction saved twice shows once. fc-mcp appends and compacts the record
+  under `.lock` (`save_record_locking`: on `end_turn` and on drop; if the project is busy the transactions wait in
+  the journal); `sync` reads without compacting unless the caller holds the lock.
+- **Anchored comments on copy and move.** `Clip::paste` points a pasted thread at the copy of its item (a thread
+  copied alone becomes a free comment), and `with_followers` takes the threads of copied items, so duplicate, paste,
+  move to another board and the tray carry them. Undo, redo and version restore now run `follow_anchors`.
+- **Hidden comments.** Marquee, lasso and Ctrl+A leave them out of the selection (Delete can't remove what is
+  hidden), and a click or `hit_at` on one goes to the item below.
+- Small: `history_list` description without runs of spaces, rustfmt glitches in `reminders.rs` and `people.rs`,
+  docs of `ChangeKind::Board` and of `reminders-shown.json` (it lives in the project folder, so it is copied with
+  it; a sync must leave it out).
+- Tests added: broken line then append, unknown command survives read and compaction, duplicate transaction ids
+  (activity and `load_record`), record appended only under the lock, thread duplicate / paste / move (alone and with
+  its item), version restore of an item moves its threads, hidden comments (hit, selection).
+- Left for the owner: `restore_board` can duplicate a board card when the restored canvas and the current one both
+  hold it; an anchored thread dragged by hand snaps back to its item (detach it first), which may surprise.
+- Verified: `clippy --workspace --all-targets` 0 warnings; `test --workspace --no-fail-fast` 2 125 passed, 0 failed,
+  16 ignored. Not verified: running the app (no person has tried hidden comments or the pasted threads).
+## 2026-12-02 · Draft, track D: saved activity, comments, reminders, versions
+Rows of `docs/function-recount.md` (Draft). Built on the earlier unfinished work of branch
+`t3/draft-activity-comments-mentions` (journal record, anchored comments, `history_list` filters, about 500 lines,
+never built): it compiled and its tests passed, so it was kept and finished.
+- **A0.4.1 Operation record saved with the project.** `fc-core/src/journal/record.rs`: every closed transaction (and
+  every undo or redo) is one line of `<project>/.history/journal.jsonl` (who, when, commands by name, boards and
+  items touched, and while recent the full commands). Lines are only appended, a broken last line is skipped. Bounds:
+  10 000 transactions, 4 MB of commands (older ones keep their summary, `are_operations_dropped`), a transaction over
+  256 KB keeps its summary only, and the file is compacted past 16 MB (on load and after an append); a full record is
+  ~5 MB of summaries plus 4 MB of commands. The app writes it on the save thread (`autosave.rs`: `Job::Record`,
+  `append_record`; the record never writes a folder the app refused to write), `FrankApp::load_record` reads it
+  once at start (`app.rs`: `load_record`, `save_record`, `on_exit` closes the open turn first). fc-mcp offline
+  appends after every change and when it stops (`store.rs`). Additive file, no version bump.
+- **DR10.8 Board activity.** The History window's Changes tab (`versions/changes.rs`) lists this session and the
+  saved record, with three filters (Anyone / You / Agents, kind of change, period). It builds the same
+  `ActivityFilter` as `history_list` and reads again only when the journal, the filter or the minute changed.
+  Rows of earlier sessions have no Undo (`is_undoable`: undo steps don't survive a restart).
+- **DR16.4.6 What changed in a period.** `history_list` takes `since`, `until` (UTC `2026-12-01`, `2026-12-01T14:30`
+  or ms), `author` (`user`, `agents`, one agent), `kinds`, `board`, `limit`, and answers from the saved record.
+- **DR10.5.1 + DR16.5.12 Comments anchored to an item.** `CommentThread::anchor`; `comment_start` (a thread next to
+  the item, signed by whoever posts it, so an agent's review comment says so) and `comment_anchor` (detach or
+  re-anchor); `follow_anchors` runs after every command on the board, so the thread follows its item, ignores
+  anchors on comments (a hand-edited file) and stays put when its item is in the trash. App: item menu "Comment",
+  the inspector's comment button (was disabled), a comment card's menu "Detach from item" (`canvas/cards/comment.rs`).
+- **DR10.5.5 Open-comment count.** `comment_list` (read; threads with who started them, first message, mentions,
+  plus `open_counts`). The canvas draws a round pin with the count on the top-right corner of an item with open
+  threads; a click selects its first open thread (`canvas/comment_pins.rs`, counts cached per `doc_revision`).
+- **DR10.5.6 Hide all comments.** `view_set comments_hidden` and View ▸ Show comments: the thread cards and the pins
+  aren't drawn or hit; the board isn't touched (`canvas/view.rs`, `items.rs`, `hit.rs`).
+- **DR10.5.7 Comment colour.** A colour row in the comment's inspector (the shared palette picker, the card's fill);
+  agents use `item_style` `fill`.
+- **DR10.5.4 Mentions.** `people::mention_names` / `mentioned`; an agent's comment (`comment_add` or `comment_start`)
+  that mentions the local user (`@Me`) is a "Mention" notice in the corner (and on the desktop), under the
+  Settings > Notifications "comments" switch (`reminders.rs`). Mentions of other people, and email or push, need
+  accounts and a server (DR10.7): not built.
+- **DR8.2 Reminders remembered.** The reminders shown are listed in `<project>/.history/reminders-shown.json`
+  (`reminders/shown.rs`: read once, written by one worker, pruned to 30 days and 2 000), so a restart shows only
+  what was missed since and never twice.
+- **DR11.3 Versions per board.** A version can hold one board (`VersionInfo::board`, `board_snapshot`,
+  `save_board`, `list_board`, `compare_board`, `restore_board`): a workspace with just that board, so its history
+  is small. Restoring a board puts back its canvas and settings, keeps its name, place and the boards inside it
+  (their cards stay, cards of deleted boards go), and undoes like any restore. `version_save` / `version_list` /
+  `version_compare` take `board`; `version_restore` with `board` and no `item` restores the board. A version of one
+  board can't replace a project. History › Versions has a Project / This board switch.
+- **Files outside my list (smallest edits).** `fc-core/src/remote.rs` (`ViewSet::comments_hidden`,
+  `Request::VersionSave::board`), `app.rs` (four small calls), `canvas/{items,hit,mod,view_menu}.rs`,
+  `canvas/cards/{mod,note}.rs`, `inspector/item.rs`, `.kiro/skills/mcp-parity/SKILL.md` inventory.
+- **Verified** (remote Linux builds): `clippy --workspace --all-targets` 0 warnings; `test --workspace` 2 087
+  passed, 0 failed. New tests: record, activity filters, versions of a board, anchors, open counts, `comment_list`,
+  mentions, shown reminders, restart (app and MCP), `view_set`, the autosave record job. Code under `cfg(windows)`
+  isn't checked there.
+- **Not verified:** nobody used the new UI in the running app (filters, pins, menu entries, Versions switch). No
+  heavy-board measurement: the record is read once and appended off the UI thread, the pins visit only the items
+  near the view.
+- **Invented, not in the Pencil kit** (`// ponytail:` where it is code): the pin is the lock badge's shape in the
+  accent colour (the kit's CommentPin has no export, no unread state); the three filters and the Project / This
+  board switch are plain kit selects and segments; "Show comments" and "Detach from item" menu rows; the colour row
+  uses a note's picker; the Mention notice reuses the Comment notice's icon.
+- **Not done:** a comment on a point or a text range of an item (DR10.5.1: only the item); unread marks; mentions of
+  other people (server).
+
 ## 2026-12-02 · Draft partials, track E: space previews, image drawings, layout menu
 Rows of `docs/function-recount.md` (Draft). Every new ability is a core command or read, a core test, an fc-mcp
 tool and an MCP test (`fc-mcp/tests/space_preview_tools.rs`); the app emits the commands through `app.dispatch`.

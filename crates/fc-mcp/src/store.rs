@@ -4,13 +4,18 @@
 //! applies the change and saves atomically with `project::save`. Changes go through an in-process
 //! [`Journal`]: each call is recorded, and the calls of one agent turn undo together. The journal's
 //! undo history is reset whenever the file changed behind our back.
+//!
+//! Closed transactions are appended to the project's operation record (`.history/journal.jsonl`,
+//! `fc_core::journal::record`) after every change and when the server stops, and the record is loaded with the
+//! project, so `history_list` answers for earlier sessions too.
 
 use fc_core::author::Author;
 use fc_core::command::{Command, Outcome};
 use fc_core::ids::TransactionId;
+use fc_core::journal::record::{self, ActivityFilter};
 use fc_core::journal::{HistoryRow, Journal, TransactionKey, UndoReport};
 use fc_core::versions::{self, VersionInfo, VersionReason, VersionRestore};
-use fc_core::{Stamp, Workspace, project};
+use fc_core::{BoardId, Stamp, Workspace, project};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -48,16 +53,40 @@ impl Store {
         Store { root, cache: None }
     }
 
-    /// Loads the workspace if we have none yet or the file changed since our last read/save.
+    /// Loads the workspace if we have none yet or the file changed since our last read/save. For callers that
+    /// don't hold the lock: they never compact the record, and the record they save goes in under the lock.
     fn sync(&mut self) -> Result<&mut Cached, String> {
+        self.sync_with(false)
+    }
+
+    /// [`Store::sync`] for a caller that holds the lock, which may also compact and append to the record.
+    fn sync_locked(&mut self) -> Result<&mut Cached, String> {
+        self.sync_with(true)
+    }
+
+    fn sync_with(&mut self, holds_lock: bool) -> Result<&mut Cached, String> {
         let now = stamp(&self.root);
         let fresh = self.cache.as_ref().is_some_and(|c| c.stamp == now);
         if !fresh {
             let ws = project::load(&self.root)?.unwrap_or_default();
-            if self.cache.is_some() {
+            if let Some(old) = self.cache.as_mut() {
                 eprintln!("fc-mcp: workspace.json changed on disk; reloaded it and cleared undo history");
+                old.journal.end_turn(&old.ws);
+                if holds_lock {
+                    save_record(&self.root, &mut old.journal);
+                } else {
+                    save_record_locking(&self.root, &mut old.journal);
+                }
             }
-            self.cache = Some(Cached { journal: Journal::new(&ws), ws, stamp: now, snapshot_taken_for: None });
+            let mut journal = Journal::new(&ws);
+            // `load` compacts a big record, which replaces the file: only with the lock.
+            let saved = if holds_lock { record::load(&self.root) } else { record::read(&self.root) };
+            match saved {
+                Ok(saved) => journal.load_record(saved),
+                // The record is history, not the project: a broken one must not stop the agent's work.
+                Err(e) => eprintln!("fc-mcp: could not read the operation record: {e}"),
+            }
+            self.cache = Some(Cached { journal, ws, stamp: now, snapshot_taken_for: None });
         }
         Ok(self.cache.as_mut().expect("just set"))
     }
@@ -71,7 +100,7 @@ impl Store {
     pub fn apply(&mut self, cmds: &[Command], by: &Stamp, key: TransactionKey) -> Result<Vec<Outcome>, String> {
         let _lock = Lock::take(&self.root)?;
         let root = self.root.clone();
-        let c = self.sync()?;
+        let c = self.sync_locked()?;
         let before = c.ws.clone();
         let outcomes = c.journal.apply_all(&mut c.ws, cmds, by, key).map_err(|e| e.to_string())?;
         Store::snapshot_before_big_turn(&root, c, by);
@@ -82,13 +111,16 @@ impl Store {
             return Err(e);
         }
         c.stamp = stamp(&root);
+        save_record(&root, &mut c.journal);
         Ok(outcomes)
     }
 
     /// Ends the open transaction, so the next change is a new undo step.
     pub fn end_turn(&mut self) -> Result<(), String> {
+        let root = self.root.clone();
         let c = self.sync()?;
         c.journal.end_turn(&c.ws);
+        save_record_locking(&root, &mut c.journal);
         Ok(())
     }
 
@@ -112,12 +144,18 @@ impl Store {
         Ok(c.journal.history())
     }
 
-    /// Saves the project as a named version.
-    pub fn version_save(&mut self, name: &str, by: &Stamp) -> Result<VersionInfo, String> {
+    /// The activity: this server's history and the project's saved record, newest first, filtered.
+    pub fn activity(&mut self, filter: &ActivityFilter) -> Result<Vec<HistoryRow>, String> {
+        let c = self.sync()?;
+        Ok(c.journal.activity(filter))
+    }
+
+    /// Saves the project, or just `board`, as a named version.
+    pub fn version_save(&mut self, name: &str, board: Option<BoardId>, by: &Stamp) -> Result<VersionInfo, String> {
         let _lock = Lock::take(&self.root)?;
         let root = self.root.clone();
-        let c = self.sync()?;
-        versions::save(&root, &c.ws, name, VersionReason::Named, by)
+        let c = self.sync_locked()?;
+        versions::save_scoped(&root, &c.ws, board, name, VersionReason::Named, by)
     }
 
     /// Restores a version in the transaction `key`, after saving the project as it is as an automatic version.
@@ -125,7 +163,7 @@ impl Store {
         let version = versions::load(&self.root, restore.version)?;
         let root = self.root.clone();
         let _lock = Lock::take(&root)?;
-        let c = self.sync()?;
+        let c = self.sync_locked()?;
         versions::save(&root, &c.ws, "", VersionReason::BeforeRestore, by)?;
         let before = c.ws.clone();
         let restored = |ws: &mut Workspace| versions::restore(ws, &version, restore);
@@ -136,6 +174,7 @@ impl Store {
             return Err(e);
         }
         c.stamp = stamp(&root);
+        save_record(&root, &mut c.journal);
         Ok(())
     }
 
@@ -162,7 +201,7 @@ impl Store {
     ) -> Result<UndoReport, String> {
         let _lock = Lock::take(&self.root)?;
         let root = self.root.clone();
-        let c = self.sync()?;
+        let c = self.sync_locked()?;
         let before = c.ws.clone();
         let report = change(&mut c.ws, &mut c.journal)?;
         if c.ws == before {
@@ -175,7 +214,42 @@ impl Store {
             return Err(e);
         }
         c.stamp = stamp(&root);
+        save_record(&root, &mut c.journal);
         Ok(report)
+    }
+}
+
+impl Drop for Store {
+    /// The server stops: the open turn closes and joins the record, so it isn't lost.
+    fn drop(&mut self) {
+        if let Some(c) = self.cache.as_mut() {
+            c.journal.end_turn(&c.ws);
+            save_record_locking(&self.root, &mut c.journal);
+        }
+    }
+}
+
+/// [`save_record`] for a caller that doesn't hold the lock. Appending and compacting the record read and replace
+/// the file, so two servers on one project would clobber each other without it. If the project stays busy the
+/// transactions stay in the journal for the next try.
+fn save_record_locking(root: &Path, journal: &mut Journal) {
+    if !journal.has_unsaved() {
+        return;
+    }
+    match Lock::take(root) {
+        Ok(_lock) => save_record(root, journal),
+        Err(e) => eprintln!("fc-mcp: could not save the operation record: {e}"),
+    }
+}
+
+/// Appends the journal's newly closed transactions to the project's record. The caller holds the lock. A failure
+/// is logged, not returned: the change itself is saved, and the record is its history.
+fn save_record(root: &Path, journal: &mut Journal) {
+    if !journal.has_unsaved() {
+        return;
+    }
+    if let Err(e) = record::append(root, &journal.take_unsaved()) {
+        eprintln!("fc-mcp: could not save the operation record: {e}");
     }
 }
 
@@ -243,6 +317,38 @@ mod tests {
         drop(Lock::take(dir.path()).unwrap());
     }
 
+    #[test]
+    fn the_record_is_appended_only_under_the_lock_and_kept_for_later_when_the_project_is_busy() {
+        use fc_core::command::ItemCreate;
+        use fc_core::{ItemKind, V2};
+        let dir = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::default();
+        let board = ws.add_project("Manor");
+        let mut journal = Journal::new(&ws);
+        let create = Command::ItemCreate(ItemCreate {
+            board,
+            kind: ItemKind::Note { text: "a".into() },
+            pos: Some(V2::ZERO),
+            size: None,
+            name: None,
+            wall: None,
+            index: None,
+        });
+        let by = Stamp::new(Author::User, 1_000);
+        journal.apply(&mut ws, &create, &by, TransactionKey::Gesture).unwrap();
+        journal.end_turn(&ws);
+
+        let other_server = Lock::take(dir.path()).unwrap();
+        save_record_locking(dir.path(), &mut journal);
+        assert!(journal.has_unsaved(), "a busy project keeps the transaction for the next try");
+        assert!(record::read(dir.path()).unwrap().is_empty());
+        drop(other_server);
+
+        save_record_locking(dir.path(), &mut journal);
+        assert!(!journal.has_unsaved());
+        assert_eq!(record::read(dir.path()).unwrap().len(), 1);
+        assert!(!dir.path().join(LOCK_FILE).exists(), "the lock is released");
+    }
     #[test]
     fn stale_lock_is_taken_over() {
         let dir = tempfile::tempdir().unwrap();

@@ -106,6 +106,8 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Action (UI) | Planned tool | Status |
 |:--|:--|:--|
 | Undo / redo (Ctrl+Z, Ctrl+Shift+Z) | `history_undo`, `history_redo` | [x] |
+| History window, Changes tab: what changed, who, when, kind, board; filters by person or agent, kind and period; survives a restart (the project's `.history/journal.jsonl`) | `history_list` (`since`, `until`, `author`, `kinds`, `board`, `limit`) | [x] |
+| History window, Versions tab: Project / This board switch, save a version of one board, restore a board | `version_save` / `version_list` / `version_compare` (`board`), `version_restore` (`board` without `item`) | [x] |
 | Save (Ctrl+S, autosave) | implicit: every tool call saves (live: the app saves) | [x] |
 | Zoom in/out/100 %/fit, pan | `view_set` (live mode) | [x] |
 | Toggle sidebar / inspector | `view_set` (live mode) | [x] |
@@ -116,6 +118,7 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Export the board's words as Markdown, text or Word, in reading order; every file of the board in one zip (Export board ▸ / Export selection ▸, DR14.1.3, DR14.1.4) | `board_export` `format` `markdown`, `plain_text`, `word`, `zip` (written from the data: live or offline; `items` limits it) | [x] |
 | Present the board, the selection or the zones; next/previous slide (Ctrl+Alt+P, arrows, Esc) | `present` (live) | [x] |
 | Lock editing for me (canvas menu "Lock editing") | `view_set` `editing_locked` (live) | [x] |
+| Hide or show all comments (canvas menu View ▸ Show comments) | `view_set` `comments_hidden` (live) | [x] |
 | Preferences: undo/redo buttons, 12/24 h clock, shortcuts on/off, new board grid and zoom; Settings › General (open on start, restore zoom and position, projects folder, check for updates) and Appearance (System theme, interface scale, reduce motion) | `prefs_set` (live) | [x] |
 | Settings: Show in folder, Check now, About's links and Report a problem | — | UI-only: this computer's file manager, browser and network; no shared data changes |
 | Shortcuts window (`?`) | — | UI-only: a reference; switching a shortcut off is `prefs_set` | 
@@ -245,6 +248,8 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Lines: free ends, style, routing, reconnect, waypoints | `line_create`, `link_style`, `link_reconnect`, `link_update` | [x] |
 | Drawing: strokes, erase, hide, sketch card | `drawing_stroke_add`, `drawing_strokes_erase`, `drawing_erase`, `drawing_update` | [x] |
 | Comment: add, edit, delete, resolve | `comment_add`, `comment_edit`, `comment_delete`, `comment_resolve` | [x] |
+| Comment on an item (item menu or inspector "Comment"): a thread anchored next to it, following it; detach; the open-comment count on each item; the thread's colour (inspector) | `comment_start`, `comment_anchor`, `comment_list` (read; `open_counts`), `item_style` `fill` | [x] |
+| Mentions in comments (`@name`): a notice when an agent mentions the user | notices are UI-only (Settings > Notifications); the text is `comment_start` / `comment_add` | UI-only |
 
 ### Rich text (DR6)
 | Action (UI) | Tool | Status |
