@@ -66,9 +66,9 @@ pub const KEY_ARGUMENT: &str = "idempotency_key";
 
 /// What `tools/list` says the idempotency key is, in every tool's input schema. Short on purpose: it is repeated in
 /// every tool, so each extra sentence costs the whole list (the server instructions and `draft_guide` carry the rest:
-/// the ten minutes, the refusal of the same key with other arguments, ids a replay may no longer have).
-pub const KEY_DESCRIPTION: &str = "Optional text of up to 128 characters. Retrying a call that changed something with \
-the same key and arguments returns its first result (`idempotent_replay`) and applies nothing twice.";
+/// the ten minutes and the refusal of the same key with other arguments).
+pub const KEY_DESCRIPTION: &str = "Optional text, up to 128 characters. The same key with the same arguments again \
+returns the first result (`idempotent_replay`) and applies nothing; its ids may be gone after `history_undo`.";
 
 /// The per-minute limits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
