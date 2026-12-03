@@ -22,6 +22,8 @@ use crate::workspace::BoardId;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+pub mod drawings;
+
 /// Height of the caption row under a media card's picture (world units, v3: 12 px text in a 32 px row).
 /// The card draws it, and the card's height counts it.
 pub const CAPTION_HEIGHT: f32 = 32.0;

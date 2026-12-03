@@ -45,6 +45,8 @@ fn add_sketch(app: &mut crate::app::FrankApp, point: V2) {
 
 pub struct DrawingCard;
 
+
+
 impl Card for DrawingCard {
     fn paint(&self, paint: &mut CardPaint<'_>, view: &CardView<'_>) -> Option<V2> {
         let ItemKind::Drawing(drawing) = &view.item.kind else { return None };
@@ -54,6 +56,8 @@ impl Card for DrawingCard {
         let painter = if drawing.has_frame {
             paint_frame(paint.painter, view, drawing.strokes.is_empty());
             paint.painter.with_clip_rect(view.geo.full().intersect(paint.rect))
+        } else if let Some(picture) = draw_mode::cropped_picture(paint.doc, drawing, &paint.cam, paint.rect) {
+            paint.painter.with_clip_rect(picture.intersect(paint.rect))
         } else {
             paint.painter.clone()
         };

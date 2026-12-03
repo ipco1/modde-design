@@ -1,4 +1,5 @@
 //! File actions on a picture (DR5.5.7): replace it with another file, save a copy of the original, copy its path.
+//! Saving a picture that has drawings stuck to its card bakes them in (DR5.17.6).
 //!
 //! The file dialogs block the frame while they are open, like the import's picker. Copying the file (and hashing
 //! it, for Replace) runs on a thread; [`poll`] picks the result up on a later frame and sends the command.
@@ -60,17 +61,68 @@ pub fn replace(app: &mut FrankApp, target: Target) {
     start(app, spawned);
 }
 
-/// Asks where to save a copy of the original file and copies it there on a thread.
+/// Asks where to save a copy of the original file and copies it there on a thread. An image with drawings stuck to
+/// its card (DR5.17.6) is saved as a PNG of the whole picture with the strokes baked in (`fc_render::drawn_image`,
+/// the agent's `image_export`); GIFs, SVGs and videos are copied as they are.
 pub fn download(app: &mut FrankApp, target: Target) {
     let Some((asset, _, name)) = asset_of(app, target) else { return };
-    let dialog = rfd::FileDialog::new().set_file_name(suggested_name(&name, &asset));
+    let drawn = drawn_copy(app, target, &asset);
+    let file_name = match &drawn {
+        Some(_) => drawn_name(&name, &asset),
+        None => suggested_name(&name, &asset),
+    };
+    let dialog = rfd::FileDialog::new().set_file_name(file_name);
     let Some(destination) = dialog.save_file() else { return };
-    let source = assets::asset_path(&project::assets_dir(&app.root), &asset);
+    let assets_dir = project::assets_dir(&app.root);
+    let source = assets::asset_path(&assets_dir, &asset);
     let spawned = std::thread::Builder::new().name("fc-image-save".into()).spawn(move || {
-        let copied = std::fs::copy(&source, &destination).map(|_| destination).map_err(|e| e.to_string());
-        Finished::Saved(copied)
+        let saved = match drawn {
+            Some(doc) => save_drawn(&doc, target.item, &assets_dir, &asset, &destination),
+            None => std::fs::copy(&source, &destination).map(|_| ()).map_err(|e| e.to_string()),
+        };
+        Finished::Saved(saved.map(|()| destination))
     });
     start(app, spawned);
+}
+
+/// The image card and the drawings stuck to it, alone in a board, for the save thread; `None` when there is
+/// nothing to bake (a stack image, no drawing, a file kind kept as it is).
+fn drawn_copy(app: &FrankApp, target: Target, asset: &str) -> Option<fc_core::Document> {
+    let card = app.doc.item(target.item)?;
+    if !matches!(card.kind, ItemKind::Media { media: MediaKind::Image, .. }) {
+        return None;
+    }
+    // A file the bake can't draw on (SVG, BMP) downloads as it is.
+    fc_core::kinds::image::drawings::picture_mime(asset)?;
+    let drawings = fc_core::kinds::image::drawings::drawings_on(&app.doc, target.item);
+    if drawings.is_empty() {
+        return None;
+    }
+    let mut items = vec![card.clone()];
+    items.extend(drawings.into_iter().cloned());
+    Some(fc_core::Document { items, ..Default::default() })
+}
+
+/// Renders the picture with its drawings and writes it as a PNG (on the save thread).
+fn save_drawn(
+    doc: &fc_core::Document,
+    image: fc_core::Id,
+    assets_dir: &std::path::Path,
+    asset: &str,
+    destination: &std::path::Path,
+) -> Result<(), String> {
+    let source_size = fc_core::gallery::source_size(assets_dir, asset).ok_or("the picture's size can't be read")?;
+    let bytes = std::fs::read(assets::asset_path(assets_dir, asset)).map_err(|e| e.to_string())?;
+    let png = fc_render::drawn_image::render(doc, image, asset, &bytes, source_size)?
+        .ok_or("there is nothing to draw on this picture")?;
+    std::fs::write(destination, &png.bytes).map_err(|e| e.to_string())
+}
+
+/// The file name of a picture saved with its drawings: the card's name and "with drawing", as a PNG.
+fn drawn_name(name: &str, asset: &str) -> String {
+    let plain = suggested_name(name, asset);
+    let stem = plain.rsplit_once('.').map_or(plain.as_str(), |(stem, _)| stem);
+    format!("{stem} with drawing.png")
 }
 
 /// The file name a saved copy starts with: the card's name with the file's extension.
@@ -136,5 +188,11 @@ mod tests {
         assert_eq!(suggested_name("Ravenhurst gate", "ab12.jpg"), "Ravenhurst gate.jpg");
         assert_eq!(suggested_name("gate.jpg", "ab12.jpg"), "gate.jpg");
         assert_eq!(suggested_name("  ", "ab12.png"), "ab12.png");
+    }
+
+    #[test]
+    fn a_picture_saved_with_its_drawing_is_a_png_named_after_the_card() {
+        assert_eq!(drawn_name("Ravenhurst gate", "ab12.jpg"), "Ravenhurst gate with drawing.png");
+        assert_eq!(drawn_name("", "ab12.webp"), "ab12 with drawing.png");
     }
 }
