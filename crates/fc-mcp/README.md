@@ -242,7 +242,8 @@ this local server.
 | `image_info`, `project_images` | Read the file behind an image card or stack (absolute path, size, credit); list every image of a project once (the gallery) |
 | `image_view` | Look at an image or GIF card, or an image stack's images: MCP image blocks, scaled to `max_side` (JPEG, or PNG with transparency) |
 | `board_render` | A sketch of a Draft board (or some items) as an MCP image: images as pictures, notes, walls, scenes and pages with their first words, other cards as labelled boxes, links as lines. To check a mood board you built or compare a board with a screenshot |
-| `space_preview_read` | The picture a Design space card shows (its cover frame, or the whole space) as an MCP image. Choose the cover with `frame_update` `is_cover` |
+| `space_preview_read` | The picture a Design space card shows (its cover frame, or all its visible layers; 3D layers drawn) as an MCP image, with a `version` that changes whenever the space does. Choose the cover with `frame_update` `is_cover` |
+| `space_list` | The design spaces of a project (or of every project), as the Design switcher lists them: how many cards show each (`cards`: 0 is "No card"), whether it is empty, its screens (`frames`) and its `cover`. A space's other pages are not listed |
 | `image_export` | Saves an image card's whole picture with its drawings baked in as a PNG; returns a copy no side longer than 1024 px to look at |
 | `todo_update`, `todo_task_add`, `todo_task_update`, `todo_task_delete`, `todo_task_move`, `todo_clear_done` | Edit a to-do list and its tasks |
 | `table_update`, `table_column_*` (add, update, delete, move), `table_row_*` (add, delete, move), `table_cell_set` | Edit a table |
@@ -256,7 +257,7 @@ this local server.
 | `template_suggestions_set` | "Don't suggest" under the template suggestions on an empty board |
 | `guide_create`, `guide_step_add`, `guide_step_update`, `guide_flip_all` | "New guide", a step's "Add a step", editing a step's front (your work) and back (the guide), the done check and the flip button, "Show every back" / "Show every front" |
 | `guide_read` | The guides on a board with every step's front and back, progress and the first step not done: the context to help with the user's current step |
-| `workspace_tree` | Look at the sidebar |
+| `workspace_tree` | Look at the sidebar. A design space shows its `space` summary (cards, empty, screens, cover); a project also lists its `cardless_spaces`, the spaces no card opens, which the sidebar can't show |
 | `board_read` | Open a board and look at it: items, links, walls, breadcrumb; filter with `ids`, `kinds`, `within`; `compact: true` (automatic past 60 000 characters) |
 | `board_search` | Sidebar search |
 | `search` | The search box (Ctrl+K): board names and every item's words (notes, pages, tasks, cells, tickets, captions, comments, labels, image descriptions), with kind, label, person, date, project and board filters, sort by relevance, last seen or last changed; each hit has the board path, a snippet with byte ranges of the matches and its `fc://item/…` link, and the results the search's `fc://search?…` link. Empty: the recents. With `board`: find in the board (Ctrl+F). Live mode answers from the app's index |

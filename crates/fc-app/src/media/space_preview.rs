@@ -37,6 +37,7 @@ const SETTLE_FOR: Duration = Duration::from_secs(2);
 /// Pictures not drawn for this long leave memory.
 const EVICT_AFTER: Duration = Duration::from_secs(30);
 /// The folder of stored pictures, beside the project's `assets` folder.
+// ponytail: the name is my choice (hidden like `.history`); it is a cache, so a project can delete it any time.
 const STORE_DIR: &str = ".previews";
 
 /// What a design space card shows.

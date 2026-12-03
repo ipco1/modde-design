@@ -7,10 +7,9 @@
 //! or a sync, and every failure here (a full disk, a read-only folder, a broken file) only costs a render. Everything
 //! in it is read as hostile: a file is checked for size and for the dimensions in its header before it is decoded.
 //!
-//! **Budget.** A picture is at most [`fc_render::space::MAX_SIDE`] px on a side and, drawn at a card's size
-//! (128, 256 or 512 px), a design usually takes 20–150 KB as PNG; the folder holds [`MAX_BYTES`] at most, the oldest
-//! files going first, so a project of 100 spaces fits with room to spare. Saving a space's picture also deletes its
-//! files of older versions, and any file of another [`FORMAT`].
+//! **Budget.** A picture is drawn at a card's size (128, 256 or 512 px), and the folder holds [`MAX_BYTES`] at most,
+//! the oldest files going first. Saving a space's picture also deletes its files of older versions, and any file of
+//! another [`FORMAT`].
 
 use fc_core::BoardId;
 use resvg::tiny_skia::Pixmap;
@@ -20,6 +19,9 @@ use std::time::SystemTime;
 /// Bumped when the renderer changes how the same layers look, so stored pictures are drawn again.
 const FORMAT: u32 = 1;
 /// Most bytes the stored pictures take together.
+// ponytail: 48 MB is my estimate. A flat design takes about 1 KB per picture (measured on three 256 px spaces), one
+// full of photographs perhaps a few hundred KB at 512 px (not measured), so 100 spaces at three sizes fit. Measure a
+// photo-heavy project and change it if the folder is ever full.
 pub const MAX_BYTES: u64 = 48 * 1024 * 1024;
 /// A file bigger than this is not read: the largest picture (512 px square, RGBA) is 1 MB raw, and PNG only shrinks it.
 const MAX_FILE_BYTES: usize = 2 * 1024 * 1024;
