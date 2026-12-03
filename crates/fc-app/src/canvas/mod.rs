@@ -47,6 +47,7 @@ mod rich_bench;
 mod rich_card;
 #[cfg(test)]
 mod rich_tests;
+mod smart_reflow;
 mod scrollbars;
 mod select;
 mod selection_keys;
@@ -360,6 +361,7 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
         items::draw(app, ui, &painter, rect, hovered, items::Chrome::Editor);
     }
     template_preview::paint(app, &painter, rect);
+    smart_reflow::paint(app, &painter, rect);
     overlays::draw(app, ui, &painter, rect);
     keyboard::paint(app, &painter, rect, &response);
     agent_cursor::paint(app, ui.ctx(), &painter, rect);

@@ -62,6 +62,7 @@ pub enum ArrangeCommand {
     Distribute(ItemsDistribute),
     Layout(ItemsLayout),
     Tidy(ItemsTidy),
+    SmartReflow(tidy::reflow::SmartReflow),
     Swap(ItemsSwap),
     MakeRoom(ItemsMakeRoom),
     Wrap(ItemsWrap),
@@ -77,6 +78,7 @@ impl ArrangeCommand {
             ArrangeCommand::Distribute(distribute) => distribute.board,
             ArrangeCommand::Layout(layout) => layout.board,
             ArrangeCommand::Tidy(tidy) => tidy.board,
+            ArrangeCommand::SmartReflow(reflow) => reflow.board,
             ArrangeCommand::Swap(swap) => swap.board,
             ArrangeCommand::MakeRoom(room) => room.board,
             ArrangeCommand::Wrap(wrap) => wrap.board,
@@ -95,6 +97,7 @@ impl ArrangeCommand {
             ArrangeCommand::Distribute(distribute) => &distribute.items,
             ArrangeCommand::Layout(layout) => &layout.items,
             ArrangeCommand::Tidy(tidy) => &tidy.items,
+            ArrangeCommand::SmartReflow(reflow) => &reflow.items,
             ArrangeCommand::Swap(swap) => &swap.items,
             ArrangeCommand::Wrap(wrap) => &wrap.items,
             ArrangeCommand::Convert(convert) => &convert.items,
@@ -104,12 +107,15 @@ impl ArrangeCommand {
 }
 
 /// Applies an arrange command made with `stamp`. On error nothing is changed.
-pub(crate) fn apply(doc: &mut Document, command: &ArrangeCommand, stamp: &Stamp) -> Result<Outcome, CommandError> {
+pub(crate) fn apply(
+    doc: &mut Document, command: &ArrangeCommand, stamp: &Stamp, palette: &crate::variables::Palette,
+) -> Result<Outcome, CommandError> {
     match command {
         ArrangeCommand::Align(args) => align::align(doc, args),
         ArrangeCommand::Distribute(args) => align::distribute(doc, args),
         ArrangeCommand::Layout(args) => layout::apply(doc, args),
         ArrangeCommand::Tidy(args) => tidy::apply(doc, args),
+        ArrangeCommand::SmartReflow(args) => tidy::reflow::apply_edit(doc, args, palette),
         ArrangeCommand::Swap(args) => swap::apply(doc, args),
         ArrangeCommand::MakeRoom(args) => room::apply(doc, args, stamp),
         ArrangeCommand::Wrap(args) => wrap::apply(doc, args),

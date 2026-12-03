@@ -857,7 +857,7 @@ pub(crate) fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) 
                     deleted_compositions = deleted;
                     outcome
                 }
-                _ => apply_doc(doc, cmd, stamp)?,
+                _ => apply_doc(doc, cmd, stamp, &palette)?,
             };
             // Bound values first, so a gap or padding variable is in place for the layout.
             crate::variables::resolve(doc, &palette);
@@ -889,7 +889,7 @@ pub(crate) fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) 
 /// How a board command's new and moved items find their frame: by where they land (gestures and the older tools),
 /// or only as the command says (explicit Design edits). See `kinds/frame.rs`.
 fn frame_adoption(cmd: &Command) -> kinds::frame::Adoption {
-    if matches!(cmd, Command::Arrange(ArrangeCommand::Tidy(_))) {
+    if matches!(cmd, Command::Arrange(ArrangeCommand::SmartReflow(_) | ArrangeCommand::Tidy(_))) {
         return kinds::frame::Adoption::Explicit;
     }
     if matches!(cmd, Command::Design(_) | Command::Motion(_)) {
@@ -899,7 +899,9 @@ fn frame_adoption(cmd: &Command) -> kinds::frame::Adoption {
 }
 
 /// Board-local commands that only touch one canvas.
-fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome, CommandError> {
+fn apply_doc(
+    doc: &mut Document, cmd: &Command, stamp: &Stamp, palette: &crate::variables::Palette,
+) -> Result<Outcome, CommandError> {
     use Command as C;
     match cmd {
         C::ItemCreate(c) => {
@@ -1124,7 +1126,7 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
         C::Polygon(polygon) => kinds::polygon::apply(doc, polygon),
         C::Paint(paint) => crate::paint::apply(doc, paint),
         C::Vector(vector) => crate::vector::apply(doc, vector),
-        C::Arrange(arrange) => arrange::apply(doc, arrange, stamp),
+        C::Arrange(arrange) => arrange::apply(doc, arrange, stamp, palette),
         C::LinkUpdate(c) => {
             let Some(l) = doc.links.iter_mut().find(|l| l.id == c.link) else { return err(format!("link {} does not exist", c.link)) };
             l.label = c.label.clone();

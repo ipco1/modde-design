@@ -1,10 +1,11 @@
-//! Gap and spatial reorder in a free Design row or column. The controls only appear while the selection fits.
+//! Gap, spatial reorder and explicit reflow for free Design selections.
 
 use super::super::section;
-use super::bulk::number;
+use super::{MAX_SIZE, MIN_SIZE, bulk::number};
 use crate::{app::FrankApp, canvas, theme};
 use eframe::egui;
-use fc_core::arrange::tidy::{SmartReorder, SmartSelection, smart_selection};
+use fc_core::arrange::tidy::reflow::{SmartEdit, SmartReflow, can_edit_item};
+use fc_core::arrange::tidy::{SmartFlow, SmartReorder, SmartSelection, smart_selection};
 use fc_core::arrange::{ArrangeCommand, ItemsTidy, MAX_GAP};
 use fc_core::{BoardId, Command, Document, Id};
 use std::sync::Arc;
@@ -28,12 +29,21 @@ struct SmartDrag {
 pub(super) fn section_for(app: &mut FrankApp, ui: &mut egui::Ui) {
     let cached = cached_selection(app, ui);
     let Some(smart) = &cached.smart else { return };
-    // ponytail: Free rows/columns use an inspector list and exact gap field, not on-canvas drag handles.
-    let (gap, reorder) = ui.push_id(("design-smart", app.current, &app.sel.items), |ui| {
-        let mut change = (None, None);
+    let active_key = ui.make_persistent_id(("smart-layer", app.current));
+    let (gap, reorder, edit) = ui.push_id(("design-smart", app.current, &app.sel.items), |ui| {
+        let mut change = (None, None, Ok(None));
         section(ui, "Smart selection", |ui| {
+            if let SmartFlow::Grid { columns } = smart.flow {
+                ui.label(format!("{columns} columns"));
+            }
             change.0 = number(ui, "Gap", smart.gap, 0.0..=MAX_GAP);
-            change.1 = reorder_rows(ui, &app.doc, &smart.order);
+            let mut active = ui.data(|data| data.get_temp::<Id>(active_key))
+                .filter(|id| smart.order.contains(id));
+            change.1 = reorder_rows(ui, &app.doc, smart, &mut active);
+            if let Some(item) = active {
+                ui.data_mut(|data| data.insert_temp(active_key, item));
+                change.2 = edit_layer(ui, &app.doc, item, smart.gap.is_some());
+            }
         });
         change
     }).inner;
@@ -45,10 +55,50 @@ pub(super) fn section_for(app: &mut FrankApp, ui: &mut egui::Ui) {
         }
         None => None,
     };
-    if gap.is_some() || reorder.is_some() {
+    let edit = match edit {
+        Ok(edit) => edit,
+        Err(message) => {
+            app.status = message;
+            return;
+        }
+    };
+    if let Some(edit) = edit {
+        let args = SmartReflow { board: app.current, items: app.sel.items.clone(), edit };
+        if let Ok(outcome) = app.dispatch(Command::Arrange(ArrangeCommand::SmartReflow(args)))
+            && let [copy] = outcome.items.as_slice()
+        {
+            app.sel.items.push(*copy);
+            ui.data_mut(|data| data.insert_temp(active_key, *copy));
+        }
+    } else if gap.is_some() || reorder.is_some() {
         let args = ItemsTidy { board: app.current, items: app.sel.items.clone(), gap, reorder };
         canvas::emit(app, Command::Arrange(ArrangeCommand::Tidy(args)));
     }
+}
+
+fn edit_layer(ui: &mut egui::Ui, doc: &Document, id: Id, has_gap: bool) -> Result<Option<SmartEdit>, String> {
+    let Some(item) = doc.item(id).filter(|item| can_edit_item(doc, item)) else { return Ok(None) };
+    // ponytail: Clicking an inspector row chooses the edit target without replacing the canvas selection.
+    if !has_gap {
+        ui.label("Set a shared gap to edit within the selection.");
+        return Ok(None);
+    }
+    ui.push_id(id, |ui| {
+        let width = number(ui, "Width", Some(item.transform.size.x), MIN_SIZE..=MAX_SIZE).transpose()?;
+        let height = number(ui, "Height", Some(item.transform.size.y), MIN_SIZE..=MAX_SIZE).transpose()?;
+        if width.is_some() || height.is_some() {
+            return Ok(Some(SmartEdit::Resize { item: id, width, height }));
+        }
+        Ok(ui.horizontal(|ui| {
+            if ui.button("Duplicate").clicked() {
+                Some(SmartEdit::Duplicate { item: id })
+            } else if ui.button("Delete").clicked() {
+                Some(SmartEdit::Delete { item: id })
+            } else {
+                None
+            }
+        }).inner)
+    }).inner
 }
 
 fn cached_selection(app: &FrankApp, ui: &egui::Ui) -> Arc<CachedSelection> {
@@ -72,23 +122,27 @@ fn cached_selection(app: &FrankApp, ui: &egui::Ui) -> Arc<CachedSelection> {
 }
 
 /// Reorder a free run by dropping above or below a row. The line appears only for moves that change the order.
-fn reorder_rows(ui: &mut egui::Ui, doc: &Document, order: &[Id]) -> Option<SmartReorder> {
+fn reorder_rows(ui: &mut egui::Ui, doc: &Document, smart: &SmartSelection, active: &mut Option<Id>) -> Option<SmartReorder> {
     let context = ui.scope_id();
     egui::ScrollArea::vertical().id_salt("smart-order").max_height(LIST_HEIGHT).show_rows(
-        ui, theme::FIELD_HEIGHT, order.len(), |ui, rows| {
+        ui, theme::FIELD_HEIGHT, smart.order.len(), |ui, rows| {
             let mut picked = None;
             for index in rows {
-                let id = order[index];
+                let id = smart.order[index];
                 let Some(item) = doc.item(id) else { continue };
                 let name = if item.name.is_empty() { item.kind.label() } else { item.name.as_str() };
                 let label = egui::RichText::new(name).font(theme::regular(theme::UI_SM));
-                let row = egui::Button::new(label).sense(egui::Sense::drag()).truncate();
+                let row = egui::Button::new(label).selected(*active == Some(id))
+                    .sense(egui::Sense::click_and_drag()).truncate();
                 let response = ui.push_id(id, |ui| {
                     ui.add_sized([ui.available_width(), theme::FIELD_HEIGHT], row)
                         .on_hover_cursor(egui::CursorIcon::Grab)
                 }).inner;
+                if response.clicked() {
+                    *active = Some(id);
+                }
                 response.dnd_set_drag_payload(SmartDrag { context, item: id });
-                if let Some(move_to) = drop_slot(ui, &response, context, order, index) {
+                if let Some(move_to) = drop_slot(ui, &response, context, smart, index) {
                     picked = Some(move_to);
                 }
             }
@@ -101,7 +155,7 @@ fn drop_slot(
     ui: &egui::Ui,
     response: &egui::Response,
     context: egui::Id,
-    order: &[Id],
+    smart: &SmartSelection,
     row: usize,
 ) -> Option<SmartReorder> {
     let payload = response.dnd_hover_payload::<SmartDrag>()?;
@@ -109,15 +163,12 @@ fn drop_slot(
         return None;
     }
     let pointer = ui.ctx().pointer_hover_pos()?;
-    let from = order.iter().position(|id| *id == payload.item)?;
     let rect = response.rect;
     let is_before = pointer.y < rect.center().y;
     let slot = if is_before { row } else { row + 1 };
-    if slot == from || slot == from + 1 {
-        return None;
-    }
+    let reorder = smart.reorder_at_slot(payload.item, slot)?;
     let y = if is_before { rect.top() + 1.0 } else { rect.bottom() - 1.0 };
     ui.painter().hline(rect.x_range(), y, egui::Stroke::new(DROP_LINE_WIDTH, theme::selection_box()));
-    let released = response.dnd_release_payload::<SmartDrag>()?;
-    Some(SmartReorder { item: released.item, before: order.get(slot).copied() })
+    response.dnd_release_payload::<SmartDrag>()?;
+    Some(reorder)
 }

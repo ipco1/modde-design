@@ -13,6 +13,31 @@ use fc_core::{BoardKind, Command, Id, ItemKind, PathPoint, Rgba, V2, command, v2
 /// Seconds between two clicks that egui must not read as a double-click.
 pub(super) const CLICK_PAUSE_SECS: f64 = 1.0;
 
+#[test]
+fn smart_reflow_canvas_drags_a_handle_but_ignores_outside_drops() {
+    let mut scene = Harness::new("smart-reflow-handle");
+    let make = |scene: &mut Harness, x: f32, y: f32| {
+        scene.create(ItemKind::Rect { radius: 0.0 }, v2(x + 24.0, y + 24.0), v2(48.0, 48.0))
+    };
+    let a = make(&mut scene, 0.0, 0.0);
+    let b = make(&mut scene, 64.0, 0.0);
+    let c = make(&mut scene, 0.0, 64.0);
+    let d = make(&mut scene, 64.0, 64.0);
+    let selection = vec![a, b, c, d];
+    scene.app.sel.items = selection.clone();
+    let order = |scene: &Harness| {
+        fc_core::arrange::tidy::smart_selection(&scene.app.doc, &selection).unwrap().unwrap().order
+    };
+    scene.drag(v2(34.0, 88.0), v2(140.0, 24.0));
+    assert_eq!(order(&scene), [a, b, c, d]);
+    scene.drag(v2(34.0, 88.0), v2(60.0, 24.0));
+    assert_eq!(order(&scene), [a, c, b, d]);
+    let before = scene.app.doc.item(a).unwrap().transform.pos;
+    scene.drag(v2(16.0, 24.0), v2(36.0, 56.0));
+    assert_eq!(order(&scene), [a, c, b, d]);
+    assert!(scene.app.doc.item(a).unwrap().transform.pos.y > before.y);
+}
+
 pub(super) struct Harness {
     pub ctx: egui::Context,
     pub app: FrankApp,

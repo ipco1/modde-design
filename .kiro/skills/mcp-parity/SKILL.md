@@ -368,6 +368,8 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Design multi-selection: common width, height, base fill, stroke, single-line text and font size | `design_apply` (`update` per layer, one batch) | [x] |
 | Switch the variants or change one axis on selected instances of one component set | `design_apply` (`instance_set` with `component` or `variant`, one batch) | [x] |
 | Design Arrange: Tidy up free siblings; Smart selection gap and inspector drag-to-reorder for an aligned free row or column | `arrange_smart_read` (read), `arrange_tidy` (`gap`, `reorder`) | [x] |
+| Design Smart selection: infer regular grids; reorder with the same insertion slot from a canvas handle or the inspector | `arrange_smart_read` (`flow`), `arrange_tidy` (`reorder`) | [x] |
+| Design Smart selection: duplicate, resize or delete a plain layer and reflow only the explicit selection | `arrange_tidy` (`edit`) | [x] |
 | Actions menu (Ctrl+/) | the tools of each action it runs | UI-only: a menu over existing actions |
 | Ctrl+= / Ctrl+- zoom the canvas | `view_set` (live) | [x] |
 | Export ▸ Code… (HTML, CSS, Tailwind; Copy, Save folder…) | `design_export_code` (read; `save_to` writes the folder) | [x] (DA6) |

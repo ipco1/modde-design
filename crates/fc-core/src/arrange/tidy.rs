@@ -1,5 +1,8 @@
 //! Position-driven tidy and smart spacing for free Design siblings. Only selected layers move.
 
+mod grid;
+pub mod reflow;
+
 use super::{Placed, check_exist, free_items, gap_or_default, index_by_id, move_box_to, union};
 use crate::command::{CommandError, Outcome};
 use crate::design_tree::tree_parent;
@@ -42,6 +45,25 @@ pub struct SmartSelectionRead {
 pub struct SmartSelection {
     pub order: Vec<Id>,
     pub gap: Option<f32>,
+    pub flow: SmartFlow,
+}
+
+/// The geometry inferred from the current selection, not a persisted layout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SmartFlow {
+    Row,
+    Column,
+    Grid { columns: usize },
+}
+
+impl SmartSelection {
+    /// Both drag surfaces address the insertion slot before removal of the dragged item.
+    pub fn reorder_at_slot(&self, item: Id, slot: usize) -> Option<SmartReorder> {
+        let from = self.order.iter().position(|&id| id == item)?;
+        (slot <= self.order.len() && slot != from && slot != from + 1)
+            .then(|| SmartReorder { item, before: self.order.get(slot).copied() })
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -79,12 +101,16 @@ pub fn can_tidy(doc: &Document, ids: &[Id]) -> bool {
 }
 
 pub fn smart_selection(doc: &Document, ids: &[Id]) -> Result<Option<SmartSelection>, CommandError> {
-    let mut placed = siblings(doc, ids)?;
-    let Some(direction) = order_run(&mut placed) else { return Ok(None) };
-    let mut gaps = gaps_in(&placed, direction);
-    let first = gaps.next().expect("two or more aligned items");
-    let gap = gaps.all(|gap| (gap - first).abs() <= GAP_EPSILON).then_some(first);
-    Ok(Some(SmartSelection { order: placed.iter().map(|item| item.id).collect(), gap }))
+    let Some((flow, placed)) = infer(siblings(doc, ids)?) else { return Ok(None) };
+    Ok(Some(SmartSelection {
+        order: placed.iter().map(|item| item.id).collect(),
+        gap: uniform_gap(&flow, &placed),
+        flow: match flow {
+            Flow::Run(Direction::Horizontal) => SmartFlow::Row,
+            Flow::Run(Direction::Vertical) => SmartFlow::Column,
+            Flow::Grid(grid) => SmartFlow::Grid { columns: grid.columns },
+        },
+    }))
 }
 
 // ponytail: Two world units of cross-axis drift tolerate hand placement without classifying diagonal lists as runs.
@@ -92,20 +118,32 @@ const ALIGN_TOLERANCE: f32 = 2.0;
 const GAP_EPSILON: f32 = 0.01;
 
 pub(super) fn apply(doc: &mut Document, args: &ItemsTidy) -> Result<Outcome, CommandError> {
-    let mut placed = siblings(doc, &args.items)?;
+    let placed = siblings(doc, &args.items)?;
     let gap = gap_or_default(args.gap)?;
     let targets = if args.gap.is_some() || args.reorder.is_some() {
-        let direction = order_run(&mut placed)
-            .ok_or_else(|| CommandError("select an aligned free row or column".into()))?;
-        let anchor = direction.along(placed[0].bounds.min);
-        let slot_gaps: Vec<_> = gaps_in(&placed, direction).collect();
+        let (flow, mut placed) = infer(placed).ok_or_else(not_smart)?;
+        let origin = placed[0].bounds.min;
+        let slot_gaps: Vec<_> = match &flow {
+            Flow::Run(direction) => gaps_in(&placed, *direction).collect(),
+            Flow::Grid(grid) => vec![grid.gap],
+        };
         if let Some(reorder) = args.reorder {
             reorder_run(&mut placed, reorder)?;
         }
-        space_run(&placed, direction, anchor, |slot| args.gap.unwrap_or(slot_gaps[slot]))
+        match flow {
+            Flow::Run(direction) => space_run(&placed, direction, direction.along(origin), |slot| {
+                args.gap.unwrap_or(slot_gaps[slot])
+            }),
+            Flow::Grid(grid) => grid.targets(&placed, origin, args.gap.unwrap_or(grid.gap)),
+        }
     } else {
         tidy_rows(&placed, gap)
     };
+    move_targets(doc, targets)?;
+    Ok(Outcome::default())
+}
+
+fn move_targets(doc: &mut Document, targets: Vec<(Placed, V2)>) -> Result<(), CommandError> {
     if targets.iter().any(|(item, target)| {
         let delta = *target - item.bounds.min;
         let center = doc.transform_at(&doc.items[item.index], 0.0).pos + delta;
@@ -114,9 +152,39 @@ pub(super) fn apply(doc: &mut Document, args: &ItemsTidy) -> Result<Outcome, Com
         return Err(CommandError("these layers are too far apart to arrange".into()));
     }
     for (item, target) in targets {
-        move_box_to(doc, &item, target);
+        if target != item.bounds.min {
+            move_box_to(doc, &item, target);
+        }
     }
-    Ok(Outcome::default())
+    Ok(())
+}
+
+enum Flow {
+    Run(Direction),
+    Grid(grid::Grid),
+}
+
+fn infer(mut placed: Vec<Placed>) -> Option<(Flow, Vec<Placed>)> {
+    if let Some(direction) = order_run(&mut placed) {
+        return Some((Flow::Run(direction), placed));
+    }
+    let grid = grid::Grid::infer(&mut placed)?;
+    Some((Flow::Grid(grid), placed))
+}
+
+fn uniform_gap(flow: &Flow, placed: &[Placed]) -> Option<f32> {
+    match flow {
+        Flow::Grid(grid) => Some(grid.gap),
+        Flow::Run(direction) => {
+            let mut gaps = gaps_in(placed, *direction);
+            let first = gaps.next()?;
+            gaps.all(|gap| (gap - first).abs() <= GAP_EPSILON).then_some(first)
+        }
+    }
+}
+
+fn not_smart() -> CommandError {
+    CommandError("select an aligned free row, column or regular grid".into())
 }
 
 fn siblings(doc: &Document, ids: &[Id]) -> Result<Vec<Placed>, CommandError> {
@@ -132,15 +200,25 @@ fn siblings(doc: &Document, ids: &[Id]) -> Result<Vec<Placed>, CommandError> {
         let item = &doc.items[placed.index];
         tree_parent(item) != parent || item.is_locked || item.is_hidden
             || matches!(item.kind, ItemKind::Wall { .. } | ItemKind::FreeWall(_))
+            || [placed.bounds.min.x, placed.bounds.min.y, placed.bounds.max.x, placed.bounds.max.y]
+                .iter().any(|component| !component.is_finite())
     }) {
         return Err(CommandError("select visible, unlocked siblings in a free layout".into()));
     }
-    if first.frame.and_then(|id| index.get(&id)).is_some_and(|&at| {
-        matches!(&doc.items[at].kind, ItemKind::Frame(frame) if frame.layout.is_some())
-    }) {
-        return Err(CommandError("use the parent frame's auto layout spacing".into()));
+    let mut parent = parent;
+    for _ in 0..doc.items.len() {
+        let Some(id) = parent else { return Ok(placed) };
+        let item = index.get(&id).map(|&at| &doc.items[at])
+            .ok_or_else(|| CommandError("a selected layer's parent is missing".into()))?;
+        if matches!(&item.kind, ItemKind::Frame(frame) if frame.layout.is_some()) {
+            return Err(CommandError("use the parent frame's auto layout spacing".into()));
+        }
+        if item.is_locked || item.is_hidden {
+            return Err(CommandError("the selection's ancestors must be visible and unlocked".into()));
+        }
+        parent = tree_parent(item);
     }
-    Ok(placed)
+    Err(CommandError("the selection has a cyclic parent chain".into()))
 }
 
 /// Orders one non-overlapping run aligned by its start, centre or end on the cross axis.

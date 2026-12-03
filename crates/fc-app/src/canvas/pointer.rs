@@ -41,6 +41,9 @@ pub fn handle(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect
     {
         return;
     }
+    if super::smart_reflow::handle(app, response, rect) {
+        return;
+    }
     let cam = app.canvas.cam;
     handle_drops(app, ui, response, rect);
     let Some(screen) = response.interact_pointer_pos().or(response.hover_pos()) else { return };
