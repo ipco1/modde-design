@@ -2,6 +2,67 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-02 · Draft, track D: saved activity, comments, reminders, versions
+Rows of `docs/function-recount.md` (Draft). Built on the earlier unfinished work of branch
+`t3/draft-activity-comments-mentions` (journal record, anchored comments, `history_list` filters, about 500 lines,
+never built): it compiled and its tests passed, so it was kept and finished.
+- **A0.4.1 Operation record saved with the project.** `fc-core/src/journal/record.rs`: every closed transaction (and
+  every undo or redo) is one line of `<project>/.history/journal.jsonl` (who, when, commands by name, boards and
+  items touched, and while recent the full commands). Lines are only appended, a broken last line is skipped. Bounds:
+  10 000 transactions, 4 MB of commands (older ones keep their summary, `are_operations_dropped`), a transaction over
+  256 KB keeps its summary only, and the file is compacted past 16 MB (on load and after an append); a full record is
+  ~5 MB of summaries plus 4 MB of commands. The app writes it on the save thread (`autosave.rs`: `Job::Record`,
+  `append_record`; the record never writes a folder the app refused to write), `FrankApp::load_record` reads it
+  once at start (`app.rs`: `load_record`, `save_record`, `on_exit` closes the open turn first). fc-mcp offline
+  appends after every change and when it stops (`store.rs`). Additive file, no version bump.
+- **DR10.8 Board activity.** The History window's Changes tab (`versions/changes.rs`) lists this session and the
+  saved record, with three filters (Anyone / You / Agents, kind of change, period). It builds the same
+  `ActivityFilter` as `history_list` and reads again only when the journal, the filter or the minute changed.
+  Rows of earlier sessions have no Undo (`is_undoable`: undo steps don't survive a restart).
+- **DR16.4.6 What changed in a period.** `history_list` takes `since`, `until` (UTC `2026-12-01`, `2026-12-01T14:30`
+  or ms), `author` (`user`, `agents`, one agent), `kinds`, `board`, `limit`, and answers from the saved record.
+- **DR10.5.1 + DR16.5.12 Comments anchored to an item.** `CommentThread::anchor`; `comment_start` (a thread next to
+  the item, signed by whoever posts it, so an agent's review comment says so) and `comment_anchor` (detach or
+  re-anchor); `follow_anchors` runs after every command on the board, so the thread follows its item, ignores
+  anchors on comments (a hand-edited file) and stays put when its item is in the trash. App: item menu "Comment",
+  the inspector's comment button (was disabled), a comment card's menu "Detach from item" (`canvas/cards/comment.rs`).
+- **DR10.5.5 Open-comment count.** `comment_list` (read; threads with who started them, first message, mentions,
+  plus `open_counts`). The canvas draws a round pin with the count on the top-right corner of an item with open
+  threads; a click selects its first open thread (`canvas/comment_pins.rs`, counts cached per `doc_revision`).
+- **DR10.5.6 Hide all comments.** `view_set comments_hidden` and View ▸ Show comments: the thread cards and the pins
+  aren't drawn or hit; the board isn't touched (`canvas/view.rs`, `items.rs`, `hit.rs`).
+- **DR10.5.7 Comment colour.** A colour row in the comment's inspector (the shared palette picker, the card's fill);
+  agents use `item_style` `fill`.
+- **DR10.5.4 Mentions.** `people::mention_names` / `mentioned`; an agent's comment (`comment_add` or `comment_start`)
+  that mentions the local user (`@Me`) is a "Mention" notice in the corner (and on the desktop), under the
+  Settings > Notifications "comments" switch (`reminders.rs`). Mentions of other people, and email or push, need
+  accounts and a server (DR10.7): not built.
+- **DR8.2 Reminders remembered.** The reminders shown are listed in `<project>/.history/reminders-shown.json`
+  (`reminders/shown.rs`: read once, written by one worker, pruned to 30 days and 2 000), so a restart shows only
+  what was missed since and never twice.
+- **DR11.3 Versions per board.** A version can hold one board (`VersionInfo::board`, `board_snapshot`,
+  `save_board`, `list_board`, `compare_board`, `restore_board`): a workspace with just that board, so its history
+  is small. Restoring a board puts back its canvas and settings, keeps its name, place and the boards inside it
+  (their cards stay, cards of deleted boards go), and undoes like any restore. `version_save` / `version_list` /
+  `version_compare` take `board`; `version_restore` with `board` and no `item` restores the board. A version of one
+  board can't replace a project. History › Versions has a Project / This board switch.
+- **Files outside my list (smallest edits).** `fc-core/src/remote.rs` (`ViewSet::comments_hidden`,
+  `Request::VersionSave::board`), `app.rs` (four small calls), `canvas/{items,hit,mod,view_menu}.rs`,
+  `canvas/cards/{mod,note}.rs`, `inspector/item.rs`, `.kiro/skills/mcp-parity/SKILL.md` inventory.
+- **Verified** (remote Linux builds): `clippy --workspace --all-targets` 0 warnings; `test --workspace` 2 087
+  passed, 0 failed. New tests: record, activity filters, versions of a board, anchors, open counts, `comment_list`,
+  mentions, shown reminders, restart (app and MCP), `view_set`, the autosave record job. Code under `cfg(windows)`
+  isn't checked there.
+- **Not verified:** nobody used the new UI in the running app (filters, pins, menu entries, Versions switch). No
+  heavy-board measurement: the record is read once and appended off the UI thread, the pins visit only the items
+  near the view.
+- **Invented, not in the Pencil kit** (`// ponytail:` where it is code): the pin is the lock badge's shape in the
+  accent colour (the kit's CommentPin has no export, no unread state); the three filters and the Project / This
+  board switch are plain kit selects and segments; "Show comments" and "Detach from item" menu rows; the colour row
+  uses a note's picker; the Mention notice reuses the Comment notice's icon.
+- **Not done:** a comment on a point or a text range of an item (DR10.5.1: only the item); unread marks; mentions of
+  other people (server).
+
 ## 2026-12-02 · Draft partials, track E: space previews, image drawings, layout menu
 Rows of `docs/function-recount.md` (Draft). Every new ability is a core command or read, a core test, an fc-mcp
 tool and an MCP test (`fc-mcp/tests/space_preview_tools.rs`); the app emits the commands through `app.dispatch`.

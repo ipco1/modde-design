@@ -15,7 +15,7 @@ use fc_core::ids::TransactionId;
 use fc_core::journal::record::{self, ActivityFilter};
 use fc_core::journal::{HistoryRow, Journal, TransactionKey, UndoReport};
 use fc_core::versions::{self, VersionInfo, VersionReason, VersionRestore};
-use fc_core::{Stamp, Workspace, project};
+use fc_core::{BoardId, Stamp, Workspace, project};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -134,12 +134,12 @@ impl Store {
         Ok(c.journal.activity(filter))
     }
 
-    /// Saves the project as a named version.
-    pub fn version_save(&mut self, name: &str, by: &Stamp) -> Result<VersionInfo, String> {
+    /// Saves the project, or just `board`, as a named version.
+    pub fn version_save(&mut self, name: &str, board: Option<BoardId>, by: &Stamp) -> Result<VersionInfo, String> {
         let _lock = Lock::take(&self.root)?;
         let root = self.root.clone();
         let c = self.sync()?;
-        versions::save(&root, &c.ws, name, VersionReason::Named, by)
+        versions::save_scoped(&root, &c.ws, board, name, VersionReason::Named, by)
     }
 
     /// Restores a version in the transaction `key`, after saving the project as it is as an automatic version.

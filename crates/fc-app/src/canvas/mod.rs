@@ -32,6 +32,7 @@ mod index;
 mod ink;
 pub(crate) mod items;
 mod links;
+mod comment_pins;
 mod lock_badge;
 mod media_controls;
 pub(crate) mod menu;
@@ -319,6 +320,7 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     agent_cursor::paint(app, ui.ctx(), &painter, rect);
     crate::design::canvas_layer(app, ui, &painter, rect);
     crate::organise::badges::show(app, ui, &painter, rect);
+    comment_pins::show(app, ui, &painter, rect);
     minimap::show(app, ui, rect);
     scrollbars::show(app, ui, rect);
     connectors::paint(app, ui, &painter, rect);

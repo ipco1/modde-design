@@ -4,7 +4,7 @@
 use super::VersionsState;
 use fc_core::ids::VersionId;
 use fc_core::versions::{self, VersionInfo, VersionReason};
-use fc_core::{Stamp, Workspace};
+use fc_core::{BoardId, Stamp, Workspace};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -42,14 +42,26 @@ impl Workers {
         self.loading.as_ref().is_some_and(|(loading, _)| *loading == version)
     }
 
-    /// Saves `ws` as a version. Skipped (with a log line) while [`MAX_SAVES`] saves run.
-    pub(super) fn save(&mut self, root: &Path, ws: Workspace, name: String, reason: VersionReason, stamp: Stamp) {
+    /// Saves `ws` as a version, a version of `board` when `ws` is its snapshot. Skipped (with a log line) while
+    /// [`MAX_SAVES`] saves run.
+    pub(super) fn save(
+        &mut self,
+        root: &Path,
+        ws: Workspace,
+        board: Option<BoardId>,
+        name: String,
+        reason: VersionReason,
+        stamp: Stamp,
+    ) {
         if self.saves.len() >= MAX_SAVES {
             eprintln!("frankencanvas: skipped a version ({reason:?}): two saves are still running");
             return;
         }
         let root = root.to_owned();
-        self.saves.push(std::thread::spawn(move || versions::save(&root, &ws, &name, reason, &stamp)));
+        self.saves.push(std::thread::spawn(move || match board {
+            Some(board) => versions::save_board(&root, &ws, board, &name, reason, &stamp),
+            None => versions::save(&root, &ws, &name, reason, &stamp),
+        }));
     }
 
     pub(super) fn list(&mut self, root: &Path) {

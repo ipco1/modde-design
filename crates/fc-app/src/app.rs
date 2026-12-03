@@ -217,6 +217,9 @@ impl FrankApp {
             has_uncommitted_changes: false,
         };
         app.journal.reset(&app.ws);
+        if unreadable.is_none() {
+            app.load_record();
+        }
         app.take_doc();
         // Normalize walls of files written by older builds (derived layout, not a user action).
         fc_core::wall::layout(&mut app.doc);
@@ -391,6 +394,7 @@ impl FrankApp {
         if let Some(error) = self.autosave.take_failure() {
             self.report_save_failure(&error);
         }
+        self.save_record();
         if !self.dirty_since_save {
             return;
         }
@@ -402,6 +406,24 @@ impl FrankApp {
         let snapshot = self.snapshot();
         self.autosave.send(snapshot, now);
         self.dirty_since_save = false;
+    }
+
+    /// Reads the project's operation record into the journal, so History's Changes tab and history_list remember
+    /// earlier sessions (A0.4.1). Once, at start, before the first transaction closes (ids continue after the saved
+    /// ones). A record that can't be read is logged: it is history, and the project opens without it.
+    fn load_record(&mut self) {
+        match fc_core::journal::record::load(&self.root) {
+            Ok(saved) => self.journal.load_record(saved),
+            Err(error) => eprintln!("modde: could not read the operation record: {error}"),
+        }
+    }
+
+    /// Hands the transactions the journal closed since the last call to the save thread, which appends them to the
+    /// operation record.
+    fn save_record(&mut self) {
+        if self.journal.has_unsaved() {
+            self.autosave.append_record(self.journal.take_unsaved());
+        }
     }
 
     /// Ctrl+Z: undoes the user's own last transaction. An agent's turns undo from the History panel.
@@ -577,6 +599,9 @@ impl eframe::App for FrankApp {
 
     /// Closing the window: queue the last changes and wait until everything queued is on disk.
     fn on_exit(&mut self) {
+        // The open turn closes, so it joins the operation record.
+        self.end_agent_turn();
+        self.save_record();
         if self.dirty_since_save {
             let snapshot = self.snapshot();
             self.autosave.send(snapshot, Instant::now());

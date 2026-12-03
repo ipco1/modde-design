@@ -43,7 +43,13 @@ pub enum Request {
     /// `Journal::history` of the app (`history_list`).
     History,
     /// Saves the app's workspace as a named version (`version_save`); answers a `versions::VersionInfo`.
-    VersionSave { name: String, client: String },
+    VersionSave {
+        name: String,
+        client: String,
+        /// Save only this board (`version_save` `board`).
+        #[serde(default)]
+        board: Option<BoardId>,
+    },
     /// `versions::compare` of a version with the app's workspace (`version_compare`).
     VersionCompare { args: crate::versions::VersionCompare },
     /// Restores a version in the app, in the agent's turn (`version_restore`).
@@ -309,6 +315,11 @@ pub struct ViewSet {
     /// edit it. Kept in this window's view state, not in the project.
     #[serde(default)]
     pub editing_locked: Option<bool>,
+    /// Hide every comment thread and the comment marks on items (canvas menu, "Hide comments"; DR10.5.6). The
+    /// threads stay on the board and still count; they are only not drawn or clicked. Kept in this window's view
+    /// state, not in the project.
+    #[serde(default)]
+    pub comments_hidden: Option<bool>,
 }
 
 /// Starts, steers or stops a presentation (DR13.1–DR13.3; canvas menu "Present", Ctrl+Alt+P): full screen with no

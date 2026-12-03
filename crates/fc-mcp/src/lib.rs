@@ -428,11 +428,12 @@ impl Server {
     }
 
     /// `version_save`: the app's workspace when it runs, else the project on disk.
-    pub(crate) fn version_save(&mut self, name: &str) -> Result<Value, String> {
-        if let Some(r) = self.live(&Request::VersionSave { name: name.to_owned(), client: self.client.clone() }) {
+    pub(crate) fn version_save(&mut self, name: &str, board: Option<BoardId>) -> Result<Value, String> {
+        let request = Request::VersionSave { name: name.to_owned(), client: self.client.clone(), board };
+        if let Some(r) = self.live(&request) {
             return r;
         }
-        tools::to_json(self.store.version_save(name, &Stamp::now(self.author()))?)
+        tools::to_json(self.store.version_save(name, board, &Stamp::now(self.author()))?)
     }
 
     /// `version_restore`, as a change of this agent's current turn.

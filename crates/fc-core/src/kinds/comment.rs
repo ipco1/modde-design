@@ -13,12 +13,13 @@ use super::{error, kind_command, kind_mut, wrong_kind};
 use crate::author::{Author, Stamp};
 use crate::command::{CommandError, Outcome};
 use crate::ids::{CommentId, PersonId, next_part_id};
-use crate::project_info::Person;
 use crate::math::{V2, v2};
 use crate::model::{Document, Id, ItemKind};
+use crate::project_info::Person;
 use crate::workspace::BoardId;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CommentThread {
@@ -237,7 +238,8 @@ fn anchored_center(target_min: V2, target_max: V2, size: V2) -> V2 {
     v2(target_max.x + ANCHOR_GAP + size.x * 0.5, target_min.y + size.y * 0.5)
 }
 
-/// Moves every anchored thread next to its item. Threads whose item is gone stay where they are.
+/// Moves every anchored thread next to its item. Threads whose item is gone stay where they are. An anchor on a
+/// thread (or on itself), which only a hand-edited file holds, is ignored: two threads would chase each other.
 pub(crate) fn follow_anchors(doc: &mut Document) {
     let anchored: Vec<(Id, Id)> = doc
         .items
@@ -248,7 +250,10 @@ pub(crate) fn follow_anchors(doc: &mut Document) {
         })
         .collect();
     for (card, target) in anchored {
-        let Some(bounds) = doc.item(target).map(|item| item.transform.aabb()) else { continue };
+        let is_comment = |item: &crate::model::Item| matches!(item.kind, ItemKind::Comment(_));
+        let Some(bounds) = doc.item(target).filter(|item| !is_comment(item)).map(|item| item.transform.aabb()) else {
+            continue;
+        };
         let Some(item) = doc.item_mut(card) else { continue };
         let size = item.transform.size * item.transform.scale;
         let center = anchored_center(bounds.min, bounds.max, size);
@@ -264,6 +269,74 @@ pub fn threads_on(doc: &Document, target: Id) -> impl Iterator<Item = (Id, &Comm
         ItemKind::Comment(thread) if thread.anchor == Some(target) => Some((item.id, thread)),
         _ => None,
     })
+}
+
+/// How many unresolved threads are anchored to each item that exists on the board (DR10.5.5). Items without any
+/// are left out. Threads whose item is gone (in the trash) count for nothing until it comes back.
+pub fn open_counts(doc: &Document) -> BTreeMap<Id, usize> {
+    let mut counts: BTreeMap<Id, usize> = BTreeMap::new();
+    for item in &doc.items {
+        let ItemKind::Comment(thread) = &item.kind else { continue };
+        if let Some(target) = thread.anchor.filter(|_| !thread.is_resolved) {
+            *counts.entry(target).or_default() += 1;
+        }
+    }
+    counts.retain(|target, _| doc.item(*target).is_some());
+    counts
+}
+
+/// Characters of a thread's first message `comment_list` quotes.
+const SUMMARY_PREVIEW_CHARS: usize = 160;
+
+/// One thread of a board, as `comment_list` shows it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ThreadSummary {
+    /// The thread's comment card.
+    pub thread: Id,
+    /// The item it is about; `None` for a free comment card.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anchor: Option<Id>,
+    pub is_resolved: bool,
+    pub message_count: usize,
+    /// Who started the thread and when (an agent's review comment says so here).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub started: Option<Stamp>,
+    /// The first message without markup, cut at 160 characters.
+    pub first_message: String,
+    /// The names the thread mentions with `@`, as written, in order of first mention.
+    pub mentions: Vec<String>,
+}
+
+/// Lists the comment threads on a board, in board order: `anchor` keeps only the threads about that item and
+/// `open_only` skips resolved ones.
+pub fn list_threads(doc: &Document, anchor: Option<Id>, open_only: bool) -> Vec<ThreadSummary> {
+    let mut threads = Vec::new();
+    for item in &doc.items {
+        let ItemKind::Comment(thread) = &item.kind else { continue };
+        if anchor.is_some() && thread.anchor != anchor || open_only && thread.is_resolved {
+            continue;
+        }
+        let first = thread.messages.first();
+        let preview: String = first.map(|message| crate::richtext::plain_text(&message.text)).unwrap_or_default();
+        let mut mentions: Vec<String> = Vec::new();
+        for message in &thread.messages {
+            for name in crate::people::mention_names(&message.text) {
+                if !mentions.iter().any(|known| known.to_lowercase() == name.to_lowercase()) {
+                    mentions.push(name);
+                }
+            }
+        }
+        threads.push(ThreadSummary {
+            thread: item.id,
+            anchor: thread.anchor,
+            is_resolved: thread.is_resolved,
+            message_count: thread.messages.len(),
+            started: first.map(|message| message.posted.clone()),
+            first_message: preview.chars().take(SUMMARY_PREVIEW_CHARS).collect(),
+            mentions,
+        });
+    }
+    threads
 }
 
 #[cfg(test)]
@@ -359,6 +432,23 @@ mod tests {
     }
 
     #[test]
+    fn an_anchor_on_a_thread_or_on_itself_from_a_hand_edited_file_does_not_move_anything() {
+        let mut doc = Document::default();
+        let first = doc.add_item(ItemKind::Comment(CommentThread::default()), v2(0.0, 0.0), NEW_THREAD_SIZE);
+        let second = doc.add_item(ItemKind::Comment(CommentThread::default()), v2(500.0, 0.0), NEW_THREAD_SIZE);
+        let chase = |anchor: Id| CommentThread { anchor: Some(anchor), ..Default::default() };
+        doc.item_mut(first).unwrap().kind = ItemKind::Comment(chase(second));
+        doc.item_mut(second).unwrap().kind = ItemKind::Comment(chase(first));
+        let before = (doc.item(first).unwrap().transform.pos, doc.item(second).unwrap().transform.pos);
+        follow_anchors(&mut doc);
+        follow_anchors(&mut doc);
+        assert_eq!((doc.item(first).unwrap().transform.pos, doc.item(second).unwrap().transform.pos), before);
+        doc.item_mut(first).unwrap().kind = ItemKind::Comment(chase(first));
+        follow_anchors(&mut doc);
+        assert_eq!(doc.item(first).unwrap().transform.pos, before.0, "a thread anchored to itself stays");
+    }
+
+    #[test]
     fn threads_anchor_only_to_other_items_that_are_not_comments() {
         let mut doc = Document::default();
         let note = doc.add_item(ItemKind::Note { text: "Bat".into() }, V2::ZERO, v2(100.0, 100.0));
@@ -375,6 +465,44 @@ mod tests {
         assert!(apply(&mut doc, &on_missing, &user).is_err());
         let not_a_comment = CommentCommand::Anchor(CommentAnchor { board: 1, item: note, target: Some(card) });
         assert!(apply(&mut doc, &not_a_comment, &user).is_err());
+    }
+
+    #[test]
+    fn open_counts_skip_resolved_threads_and_items_in_the_trash() {
+        let mut doc = Document::default();
+        let note = doc.add_item(ItemKind::Note { text: "Bat".into() }, V2::ZERO, v2(100.0, 100.0));
+        let other = doc.add_item(ItemKind::Note { text: "Cat".into() }, v2(500.0, 0.0), v2(100.0, 100.0));
+        let user = Stamp::new(Author::User, 1);
+        let start = |item: Id| CommentCommand::Start(CommentStart { board: 1, item, text: "Hm".into() });
+        let first = apply(&mut doc, &start(note), &user).unwrap().items[0];
+        apply(&mut doc, &start(note), &user).unwrap();
+        apply(&mut doc, &start(other), &user).unwrap();
+        assert_eq!(open_counts(&doc), BTreeMap::from([(note, 2), (other, 1)]));
+        let resolve = CommentCommand::Resolve(CommentResolve { board: 1, item: first, is_resolved: true });
+        apply(&mut doc, &resolve, &user).unwrap();
+        assert_eq!(open_counts(&doc).get(&note), Some(&1), "a resolved thread no longer counts");
+        doc.remove(&[other]);
+        assert_eq!(open_counts(&doc).get(&other), None, "an item that is gone has no count");
+    }
+
+    #[test]
+    fn listing_threads_filters_by_item_and_state_and_names_who_started_and_who_is_mentioned() {
+        let mut doc = Document::default();
+        let note = doc.add_item(ItemKind::Note { text: "Bat".into() }, V2::ZERO, v2(100.0, 100.0));
+        let agent = Stamp::new(Author::Agent { client: "kiro".into() }, 7);
+        let text = "**Too dark** for the cover, @Me?".to_owned();
+        let start = CommentCommand::Start(CommentStart { board: 1, item: note, text });
+        let thread = apply(&mut doc, &start, &agent).unwrap().items[0];
+        let free = ItemKind::Comment(CommentThread::default());
+        doc.add_item(free, v2(900.0, 0.0), NEW_THREAD_SIZE);
+        let all = list_threads(&doc, None, false);
+        assert_eq!(all.len(), 2);
+        let on_note = list_threads(&doc, Some(note), true);
+        assert_eq!(on_note.len(), 1);
+        assert_eq!(on_note[0].thread, thread);
+        assert_eq!(on_note[0].started.as_ref(), Some(&agent), "marked as the agent's");
+        assert_eq!(on_note[0].first_message, "Too dark for the cover, @Me?");
+        assert_eq!(on_note[0].mentions, vec!["Me".to_owned()]);
     }
 
     #[test]

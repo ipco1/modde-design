@@ -60,26 +60,37 @@ pub(crate) fn apply(ws: &mut Workspace, command: &PeopleCommand) -> Result<Outco
     }
 }
 
-/// The people `text` (rich text, Markdown) mentions with `@handle` or `@{Full Name}`, in the order of their first
-/// mention. A mention matches a person whose name is the same, ignoring case; mentions of no one are left out.
-pub fn mentioned(text: &str, people: &[Person]) -> Vec<PersonId> {
+/// The names `text` (rich text, Markdown) mentions with `@handle` or `@{Full Name}`, as written, in the order of
+/// their first mention and without repeats (ignoring case). Mentions inside code are not mentions.
+pub fn mention_names(text: &str) -> Vec<String> {
     use crate::richtext::inline::{RunRole, runs};
-    let mut found = Vec::new();
+    let mut found: Vec<String> = Vec::new();
     for line in crate::richtext::lines::lines(text) {
         for run in runs(text, line.content.clone()) {
             let RunRole::Mention { name } = run.role else { continue };
             let Some(name) = text.get(name) else { continue };
-            let person = people.iter().find(|person| person.name.to_lowercase() == name.to_lowercase());
-            if let Some(person) = person
-                && !found.contains(&person.id)
-            {
-                found.push(person.id);
+            if !found.iter().any(|known| known.to_lowercase() == name.to_lowercase()) {
+                found.push(name.to_owned());
             }
         }
     }
     found
 }
 
+/// The people `text` mentions, in the order of their first mention. A mention matches a person whose name is the
+/// same, ignoring case; mentions of no one are left out.
+pub fn mentioned(text: &str, people: &[Person]) -> Vec<PersonId> {
+    let mut found = Vec::new();
+    for name in mention_names(text) {
+        let person = people.iter().find(|person| person.name.to_lowercase() == name.to_lowercase());
+        if let Some(person) = person
+            && !found.contains(&person.id)
+        {
+            found.push(person.id);
+        }
+    }
+    found
+}
 fn checked_name(name: &str) -> Result<String, CommandError> {
     let name: String = name.trim().chars().take(MAX_NAME_CHARS).collect();
     if name.is_empty() {

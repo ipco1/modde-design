@@ -4,10 +4,10 @@
 //! `history_list` lives here too: the board activity, read from the project's saved operation record (DR10.8,
 //! DR16.4.6).
 
-use super::{Desc, NoArgs, Tool, parse, to_json};
+use super::{Desc, Tool, parse, to_json};
 use fc_core::journal::record::ActivityFilter;
 use fc_core::remote::Request;
-use fc_core::versions::{self, VersionCompare, VersionDelete, VersionRestore, VersionSave};
+use fc_core::versions::{self, VersionCompare, VersionDelete, VersionList, VersionRestore, VersionSave};
 
 /// `history_list`: what changed, who and when, for this session and earlier ones (History › Changes).
 pub(super) fn history_list_tool() -> Tool {
@@ -31,21 +31,26 @@ pub(super) fn tools() -> Vec<Tool> {
             desc: Desc::Hand(
                 "Lists the saved versions of the project folder, newest first, like the History window's Versions tab: \
                  named ones and automatic ones (hourly while editing, before an agent's big turn, before a restore), \
-                 with who saved each, when, its size and the projects it holds.",
+                 with who saved each, when, its size and the projects it holds. With `board` it lists the versions saved for \
+                 that board alone (`version_save` with `board`) instead of the whole-project ones.",
             ),
-            schema: || schemars::schema_for!(NoArgs),
+            schema: || schemars::schema_for!(VersionList),
             run: |server, args| {
-                parse::<NoArgs>(args)?;
-                to_json(versions::list(server.root())?)
+                let list = parse::<VersionList>(args)?;
+                let found = match list.board {
+                    Some(board) => versions::list_board(server.root(), board)?,
+                    None => versions::list(server.root())?.into_iter().filter(|info| info.board.is_none()).collect(),
+                };
+                to_json(found)
             },
         },
         Tool {
             name: "version_save",
-            desc: Desc::Schema("Saves the project folder as a named version."),
+            desc: Desc::Schema("Saves the project folder, or one board, as a named version."),
             schema: || schemars::schema_for!(VersionSave),
             run: |server, args| {
                 let save = parse::<VersionSave>(args)?;
-                server.version_save(&save.name)
+                server.version_save(&save.name, save.board)
             },
         },
         Tool {
@@ -58,13 +63,16 @@ pub(super) fn tools() -> Vec<Tool> {
                 let request = Request::VersionCompare { args: compare.clone() };
                 server.query(&request, |now| {
                     let version = versions::load(&root, compare.version)?;
-                    to_json(versions::compare(&version, now, compare.project))
+                    match compare.board {
+                        Some(board) => to_json(versions::compare_board(&version, now, board)),
+                        None => to_json(versions::compare(&version, now, compare.project)),
+                    }
                 })
             },
         },
         Tool {
             name: "version_restore",
-            desc: Desc::Schema("Restores a project or one item from a version."),
+            desc: Desc::Schema("Restores a project, one board or one item from a version."),
             schema: || schemars::schema_for!(VersionRestore),
             run: |server, args| server.version_restore(parse::<VersionRestore>(args)?),
         },
