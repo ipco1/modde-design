@@ -17,6 +17,8 @@
 
 pub mod cards;
 pub mod image_bank;
+#[cfg(unix)]
+pub mod link_socket;
 pub mod page;
 pub mod tiles;
 #[cfg(windows)]

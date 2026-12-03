@@ -19,8 +19,14 @@ pub fn open_link(app: &mut FrankApp, link: &LinkOpen) -> Result<(), String> {
     let destination =
         link.destination().map_err(|reason| format!("{reason}: `{}`", shortened(&link.url)))?;
     match destination {
-        DeepLink::Board { .. } | DeepLink::Item { .. } => open_board_or_item(app, link)?,
-        DeepLink::Page { board, item } => open_page(app, board, item)?,
+        DeepLink::Board { .. } | DeepLink::Item { .. } => {
+            open_board_or_item(app, link)?;
+            crate::search::close_panel(app);
+        }
+        DeepLink::Page { board, item } => {
+            open_page(app, board, item)?;
+            crate::search::close_panel(app);
+        }
         DeepLink::Search(args) => crate::search::open_with(app, *args),
     }
     app.dashboard_ui.is_open = false;
@@ -172,6 +178,24 @@ mod tests {
         assert!(crate::page_editor::is_open(&app));
         open_text(&mut app, &format!("fc://page/{pages}/{item}")).unwrap();
         assert!(open_text(&mut app, "fc://page/987654").unwrap_err().contains("does not exist"));
+    }
+
+    #[test]
+    fn a_board_or_page_link_closes_the_search_box_and_a_search_link_opens_it() {
+        let mut app = app("search-box");
+        let cellar = child(&mut app, "Cellar");
+        let (_, item) = document(&mut app);
+        open_text(&mut app, "fc://search?q=fog").unwrap();
+        assert!(crate::search::covers_canvas(&app));
+        open_text(&mut app, &format!("fc://board/{cellar}")).unwrap();
+        assert!(!crate::search::covers_canvas(&app), "the board is not left under the search box");
+        open_text(&mut app, "fc://search?q=fog").unwrap();
+        open_text(&mut app, &format!("fc://page/{item}")).unwrap();
+        assert!(!crate::search::covers_canvas(&app), "the page editor is not left under the search box");
+        assert!(crate::page_editor::is_open(&app));
+        open_text(&mut app, "fc://search?q=fog").unwrap();
+        open_text(&mut app, "fc://board/987654").unwrap_err();
+        assert!(crate::search::covers_canvas(&app), "a refused link leaves the search box as it was");
     }
 
     #[test]

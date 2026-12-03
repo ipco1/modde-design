@@ -80,7 +80,7 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Open, select or close a tab in this workspace | `document_tabs` (live view) | [x] |
 | Follow a board or item link in the current workspace | `link_open` (live view); Windows activation resolves the configured startup workspace | [x] |
 | Open another local workspace in a separate window | — | UI-only file picker and native window, not a document edit |
-| Enable or disable the Windows handler for Modde links | — | UI-only; per-user OS registration requires an explicit local user gesture |
+| Enable or disable the Windows or Linux handler for Modde links | — | UI-only; per-user OS registration requires an explicit local user gesture |
 
 ### Items on a board
 | Action (UI) | Planned tool | Status |
@@ -208,7 +208,8 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Back / forward (Alt+←/→), deep link | `board_open` | [x] |
 | Open a board in a new tab (board card menu, project tree "Open in new tab") | `document_tabs` `open` (live) | [x] (a board in a second OS window is not built: the tab strip is the in-window model) |
 | Open an `fc://` link: `fc://board/..`, `fc://item/..`, `fc://page/..`, `fc://search?q=..` (command line, a launch handed to the running app, a click in another program) | `link_open` `url` (live) | [x] |
-| Register `fc://` with the operating system (Settings > General > Open Modde links, Windows) | — | UI-only: this computer's per-user registry key, never the project; an agent shouldn't change the user's system |
+| Register `fc://` with the operating system (Settings > General > Open Modde links, Windows and Linux) | — | UI-only: this computer's per-user registry key (Windows) or desktop entry and `mimeapps.list` default (Linux), never the project; an agent shouldn't change the user's system |
+| A second launch with a link hands it to the window that has the project open (`xdg-open fc://board/3`; Windows pipe, Linux and macOS Unix socket `.frankencanvas-link.sock`) | `link_open` `url` (live) | [x] the socket is the user's own click, so "Server for agents stopped" does not block it |
 | A document outside any board in the project tree: new, open, copy link, delete | `project_page_create`; `workspace_tree` lists a project's `documents`; edit with `page_update`, delete with `items_delete` (both on the document's `board`), open with `page_open` / `link_open` | [x] |
 
 ### Canvas view (DR3)

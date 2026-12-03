@@ -24,6 +24,8 @@
 mod ask;
 mod clients;
 mod cursor;
+#[cfg(unix)]
+mod link_handover;
 #[cfg(any(unix, windows))]
 mod wire;
 #[cfg(windows)]
@@ -157,6 +159,9 @@ pub struct RemoteServer {
     remembered: (u64, u64),
     #[cfg(unix)]
     _bound: Option<unix::Bound>,
+    /// Links another launch of the app hands to this window (Linux and macOS).
+    #[cfg(unix)]
+    link_handover: link_handover::Handover,
     #[cfg(windows)]
     _windows_pipe: Option<windows::Bound>,
 }
@@ -176,12 +181,17 @@ impl RemoteServer {
             remembered: (0, 0),
             #[cfg(unix)]
             _bound: None,
+            #[cfg(unix)]
+            link_handover: link_handover::Handover::none(),
             #[cfg(windows)]
             _windows_pipe: None,
         };
         #[cfg(unix)]
         {
             let mut server = server;
+            let (link_handover, link_note) = link_handover::Handover::start(root, &ctx);
+            server.link_handover = link_handover;
+            server.note = link_note;
             match unix::bind(root, ctx, shared) {
                 Ok((rx, bound)) => {
                     server.rx = Some(rx);
@@ -268,6 +278,8 @@ pub fn poll_with(app: &mut FrankApp, ctx: &egui::Context, access: Access) {
         }
         app.remote = Some(server);
     }
+    #[cfg(unix)]
+    link_handover::poll(app, ctx);
     let Some(server) = app.remote.as_mut() else { return };
     server.access = access;
     server.shared.is_accepting.store(access.is_server_on, Ordering::Relaxed);
