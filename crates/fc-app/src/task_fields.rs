@@ -12,6 +12,8 @@ use eframe::egui::{self, RichText};
 use fc_core::kinds::todo::dates::{self, ReminderPreset};
 use fc_core::kinds::{Kanban, Task};
 use fc_core::model::{Document, Id, ItemKind};
+use fc_core::people::{PeopleCommand, PersonRemove};
+use fc_core::project_info::Person;
 use fc_core::tasks::{TaskAssignNew, TaskCommand, TaskLink, TaskRef, TaskUnlink, TaskUpdate, TicketAt, TodoTaskAt};
 use fc_core::workspace::{BoardId, Workspace};
 use fc_core::Command;
@@ -21,6 +23,8 @@ use crate::i18n::tr;
 const TIME_FIELD_WIDTH: f32 = 80.0;
 /// A kanban's name in "Share with …" is cut after this many characters, so the button fits the panel.
 const SHARE_NAME_MAX_CHARS: usize = 24;
+/// A person's name in "Remove … from people" is cut after this many characters, so the menu stays narrow.
+const PERSON_NAME_MAX_CHARS: usize = 24;
 
 fn small(text: impl Into<String>) -> RichText {
     RichText::new(text).font(theme::regular(theme::UI_SM))
@@ -42,6 +46,24 @@ pub fn assign_new_field(ui: &mut egui::Ui, task: TaskRef) -> Option<Command> {
     }
     ui.data_mut(|data| data.insert_temp(id, draft));
     None
+}
+
+/// The right-click menu of a person in an assignees list: "Remove from people" takes them off every task, ticket,
+/// table cell and reaction (`people_remove`; Ctrl+Z brings them back). The local user has no menu: they can be
+/// renamed but not removed.
+pub fn person_menu(response: &egui::Response, person: &Person) -> Option<Command> {
+    if person.id == fc_core::ids::PersonId::LOCAL {
+        return None;
+    }
+    let mut command = None;
+    egui::Popup::context_menu(response).frame(widgets::overlay::menu_frame()).show(|ui| {
+        let label = format!("Remove {} from people", cut_chars(&person.name, PERSON_NAME_MAX_CHARS));
+        if widgets::menu_row(ui, widgets::MenuRowKind::Danger, None, &label, "").clicked() {
+            command = Some(Command::People(PeopleCommand::Remove(PersonRemove { person: person.id })));
+            ui.close();
+        }
+    });
+    command
 }
 
 /// The time field of a ticket (`HH:MM`), sent when it loses focus with a valid time or empty. Returns the new time

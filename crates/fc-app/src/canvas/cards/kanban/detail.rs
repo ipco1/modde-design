@@ -268,9 +268,11 @@ fn assignees_row(ui: &mut egui::Ui, target: &DetailTarget<'_>, commands: &mut Ve
     let mut toggled: Option<PersonId> = None;
     ui.horizontal_wrapped(|ui| {
         for person in target.people {
-            if ui.selectable_label(assigned.contains(&person.id), &person.name).clicked() {
+            let chip = ui.selectable_label(assigned.contains(&person.id), &person.name);
+            if chip.clicked() {
                 toggled = Some(person.id);
             }
+            commands.extend(crate::task_fields::person_menu(&chip, person));
         }
     });
     if let Some(person) = toggled {

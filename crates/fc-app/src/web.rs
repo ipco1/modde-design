@@ -17,7 +17,8 @@ pub mod image_bank;
 mod player;
 
 use crate::app::FrankApp;
-use crate::net::{DoneResult, Job, NetWorkers};
+use crate::banner::{self, Banner};
+use crate::net::{DoneResult, Job, NetWorkers, Reach};
 use crate::theme;
 use crate::toast::{self, Toast};
 use crate::widgets::{self, ButtonKind, ButtonSize, MenuRowKind};
@@ -38,6 +39,8 @@ const PROMPT_WIDTH: f32 = 420.0;
 const HINT_GAP: f32 = 8.0;
 /// Names the Retry action of the failed preview toast (`toast::take_clicked`).
 const RETRY_KEY: &str = "web-retry";
+/// The offline banner's action.
+const RETRY_NOW: &str = "Retry now";
 /// Key of the inspector's pending requests in egui's temporary data.
 const REQUESTS_KEY: &str = "fc-web-requests";
 
@@ -56,6 +59,8 @@ pub struct WebState {
     picking_image: HashSet<(BoardId, Id)>,
     /// The card whose preview failed last, for the error toast's Retry. A newer failure replaces it.
     retry: Option<(BoardId, Id)>,
+    /// Cards whose preview got no answer from the network, for the offline banner's "Retry now".
+    waiting_for_network: HashSet<(BoardId, Id)>,
     /// The image bank window (DR15.4).
     pub bank: image_bank::ImageBankState,
 }
@@ -307,6 +312,7 @@ fn place_finished(app: &mut FrankApp, ctx: &egui::Context) {
         let was_image_pick = done.card.is_some_and(|card| app.web.picking_image.remove(&card));
         if let Some(card) = done.card {
             app.web.fetching.remove(&card);
+            note_network(app, card, &done.reach);
         }
         match done.result {
             DoneResult::Apply(command) => apply_if_still_there(app, done.card, command),
@@ -329,6 +335,40 @@ fn place_finished(app: &mut FrankApp, ctx: &egui::Context) {
             DoneResult::BankThumbnail { id, thumbnail } => image_bank::receive_thumbnail(app, ctx, id, thumbnail),
             DoneResult::WebFrame { board, item, asset, still } => place_web_frame(app, board, item, asset, still),
         }
+    }
+}
+
+/// Remembers the cards that couldn't reach the network, and forgets a card the moment it does.
+fn note_network(app: &mut FrankApp, card: (BoardId, Id), reach: &Reach) {
+    match reach {
+        Reach::Unreachable { .. } => {
+            app.web.waiting_for_network.insert(card);
+        }
+        Reach::Reached => {
+            app.web.waiting_for_network.remove(&card);
+        }
+        Reach::Unknown => {}
+    }
+}
+
+/// The offline banner under the top bar (E-03) while the web worker can't reach the network. Its "Retry now"
+/// fetches again the previews that got no answer.
+pub fn show_offline_banner(app: &mut FrankApp, ui: &mut egui::Ui) {
+    if !app.web.workers.reachability.is_offline() {
+        return;
+    }
+    if banner::show(ui, &Banner::offline(RETRY_NOW)) {
+        retry_waiting(app, ui.ctx());
+    }
+}
+
+/// Fetches again the previews that got no answer from the network, and starts counting failures from zero.
+fn retry_waiting(app: &mut FrankApp, ctx: &egui::Context) {
+    app.web.workers.reachability.reset();
+    let mut cards: Vec<(BoardId, Id)> = app.web.waiting_for_network.drain().collect();
+    cards.sort_unstable();
+    for (board, item) in cards {
+        fetch_preview(app, ctx, board, item);
     }
 }
 
@@ -534,6 +574,25 @@ mod tests {
         report_failure(&mut app, &ctx, card, false, "No preview for example.com: timed out".to_owned());
         assert_eq!(app.web.retry, card);
         assert_eq!(app.status, "No preview for example.com: timed out");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn retry_now_fetches_again_only_the_previews_that_got_no_answer_and_forgets_the_failures() {
+        let (mut app, dir) = app();
+        let ctx = egui::Context::default();
+        let silent = add_url(&mut app, "https://silent.example/post", V2::ZERO).unwrap();
+        let answered = add_url(&mut app, "https://answered.example/post", V2::ZERO).unwrap();
+        app.web.workers.held = Some(Vec::new());
+        let board = app.current;
+        let unreachable = Reach::Unreachable { host: "silent.example".into() };
+        note_network(&mut app, (board, silent), &unreachable);
+        note_network(&mut app, (board, answered), &unreachable);
+        note_network(&mut app, (board, answered), &Reach::Reached);
+        retry_waiting(&mut app, &ctx);
+        assert_eq!(held_jobs(&app), 1, "one preview is asked again");
+        assert!(app.web.fetching.contains(&(board, silent)));
+        assert!(app.web.waiting_for_network.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

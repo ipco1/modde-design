@@ -15,7 +15,7 @@ use crate::canvas;
 use crate::canvas::cards::media::{Picture, Playback, crop_uv};
 use crate::media::MediaFrame;
 use crate::theme;
-use crate::widgets;
+use crate::widgets::{self, TooltipExt};
 use eframe::egui::{self, Color32, RichText, Sense, Stroke, StrokeKind, Ui, vec2};
 use fc_core::command::{ItemCreate, ItemStyle};
 use fc_core::gallery::{self, GalleryImage};
@@ -98,7 +98,7 @@ fn local_library(app: &mut FrankApp, ui: &mut Ui, query: &str) {
     let mut open = None;
     for (board, name, count) in &app.design_ui.assets.library_pages {
         if (query.is_empty() || name.to_lowercase().contains(query))
-            && ui.button(format!("{name} · {count} local")).on_hover_text("Open source page").clicked()
+            && ui.button(format!("{name} · {count} local")).tooltip("Open source page").clicked()
         {
             open = Some(*board);
         }
@@ -145,7 +145,7 @@ fn colors(app: &mut FrankApp, ui: &mut Ui, query: &str) {
             let (rect, response) = ui.allocate_exact_size(vec2(CHIP_SIDE, CHIP_SIDE), Sense::click_and_drag());
             ui.painter().rect_filled(rect, theme::RADIUS_SM, theme::color(*color, 1.0));
             ui.painter().rect_stroke(rect, theme::RADIUS_SM, Stroke::new(1.0, theme::border()), StrokeKind::Inside);
-            let response = response.on_hover_text(format!("{name}: click fills the selection, drag adds a shape"));
+            let response = response.tooltip(&format!("{name}: click fills the selection, drag adds a shape"));
             response.dnd_set_drag_payload(AssetDrag::Color(*color));
             if response.clicked() {
                 picked = Some(*color);
@@ -192,7 +192,7 @@ fn fonts(app: &mut FrankApp, ui: &mut Ui, query: &str) {
         let label = RichText::new(format!("Aa  {family}")).font(font).color(theme::text_primary());
         let row = egui::Button::new(label).frame(false).sense(Sense::click_and_drag());
         let response = ui.add_sized([ui.available_width(), 32.0], row);
-        let response = response.on_hover_text("Click sets the selected text's font, drag adds a text label");
+        let response = response.tooltip("Click sets the selected text's font, drag adds a text label");
         response.dnd_set_drag_payload(AssetDrag::Font(family.clone()));
         if response.clicked() {
             picked = Some(family.clone());
@@ -265,7 +265,7 @@ fn thumbnail(app: &mut FrankApp, ui: &mut Ui, image: &GalleryImage) -> egui::Res
     if response.hovered() {
         painter.rect_stroke(rect, theme::RADIUS_SM, Stroke::new(2.0, theme::accent()), StrokeKind::Inside);
     }
-    response.on_hover_text("Drag onto the canvas, or click to place it in the middle of the view")
+    response.tooltip("Drag onto the canvas, or click to place it in the middle of the view")
 }
 
 fn hint(ui: &mut Ui, text: &str) {

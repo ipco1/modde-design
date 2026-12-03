@@ -261,7 +261,7 @@ from their documentation, and the script checks what they depend on.
 | `link_create`, `link_update`, `link_delete` | Connect tool, link label, delete a link |
 | `line_create`, `link_style` | Line tool with free ends; line style, routing, width, colour, arrowheads, anchors |
 | `key_set`, `key_remove` | Motion keyframes (the Motion UI is parked) |
-| `people_add`, `people_rename` | Renaming someone, or adding a name without assigning it; renaming someone (the people list is local until accounts exist) |
+| `people_add`, `people_rename`, `people_remove` | Adding a name without assigning it; renaming someone; removing someone, who then comes off every task, ticket, table person cell and reaction (the local user stays) (the people list is local until accounts exist) |
 | `task_list` | My tasks and the calendar (DR8.4, DR8.5): to-do tasks and kanban tickets assigned to the user (or `everyone`), across projects, grouped by date (`overdue`, `today`, `this_week`, `later`, `no_date`, `earlier`), with `from`/`to` for a month or week; `today` defaults to the answering machine's local date |
 | `task_update` | A row of My tasks or a pill of the calendar: done, due date and time, reminder, assignees, `state` (kanban column) of a to-do task or a ticket (`task: {"kind": "todo", ...}` or `{"kind": "ticket", ...}`); done moves a ticket to its kanban's last column |
 | `task_assign_new` | "Assign someone new…" under a task's or ticket's assignees: adds the person and assigns them in one step (DR8.3) |

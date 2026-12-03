@@ -4,7 +4,7 @@ use super::super::{hint, section};
 use super::{MAX_SIZE, MIN_SIZE};
 use crate::app::FrankApp;
 use crate::canvas;
-use crate::widgets::{self, Input};
+use crate::widgets::{self, Input, TooltipExt};
 use eframe::egui;
 use fc_core::arrange::selection::{fill_color, has_stroke};
 use fc_core::components::{self, ComponentRole};
@@ -317,7 +317,7 @@ fn variant_option(ui: &mut egui::Ui, value: &str, is_current: bool, is_available
     let kind = if is_current { widgets::MenuRowKind::Checked } else { widgets::MenuRowKind::Unchecked };
     let response = ui.add_enabled_ui(is_available, |ui| widgets::menu_row(ui, kind, None, value, "")).inner;
     if !is_available {
-        response.on_disabled_hover_text("This combination is not available for every selected instance.");
+        response.tooltip_when_disabled("This combination is not available for every selected instance.");
         false
     } else if response.clicked() {
         ui.close();
@@ -453,7 +453,7 @@ fn field(
             .width(ui.available_width().min(FIELD_WIDTH))
             .show(ui)
     })
-    .on_hover_text("Enter to apply to every selected layer");
+    .tooltip("Enter to apply to every selected layer");
     if response.lost_focus() {
         ui.data_mut(|data| data.remove::<String>(edit));
         if enter && (has_draft || response.changed()) {

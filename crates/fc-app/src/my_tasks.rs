@@ -473,7 +473,7 @@ fn paint_checkbox(painter: &egui::Painter, rect: Rect, is_done: bool, is_hovered
         icons::paint(painter, rect.shrink(2.0), Icon::Check, theme::palette().text_on_accent);
         return;
     }
-    let stroke = if is_hovered { theme::text_secondary() } else { theme::border_strong() };
+    let stroke = if is_hovered { theme::text_secondary() } else { theme::border_control() };
     painter.rect(rect, radius, theme::bg_panel(), Stroke::new(1.5, stroke), StrokeKind::Inside);
 }
 

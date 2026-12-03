@@ -45,7 +45,9 @@ impl Card for NoteCard {
         let ctx = paint.painter.ctx();
         let context = RichContext::for_board(ctx, paint.ws, paint.board);
         let rich = self.rich_text(view.item, Field::Main, size, &context)?;
-        let measured = rich_card::measure(ctx, &rich, rich.width);
+        // Not measured yet while this frame's layout time is spent: the note shows without its text, keeps its size
+        // and measures on a later frame.
+        let measured = rich_card::try_measure(ctx, &rich, rich.width)?;
         if text.is_empty() && view.editing.is_none() {
             paint_placeholder(paint, view);
         } else {

@@ -14,6 +14,7 @@ use eframe::egui::{self, Color32, CursorIcon, Rect, Sense, Stroke, StrokeKind, e
 use fc_core::kinds::free_wall::{self, FreeWallCollapse, FreeWallCommand, FreeWallCreate, HeaderStyle};
 use fc_core::{BoardId, Command, Item, ItemKind, V2, command};
 use crate::i18n::tr;
+use crate::widgets::TooltipExt;
 
 /// Where the title starts after the header bar, and where it starts without one (world units).
 const TITLE_X: f32 = 28.0;
@@ -258,7 +259,7 @@ impl Card for FreeWallCard {
         }
         let response = ui.interact(target, egui::Id::unique(("fc-free-wall-collapse", view.item.id)), Sense::click());
         let hint = if wall.collapsed.is_some() { "Expand" } else { "Collapse to the title" };
-        if response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(hint).clicked() {
+        if response.on_hover_cursor(CursorIcon::PointingHand).tooltip(hint).clicked() {
             let is_collapsed = wall.collapsed.is_none();
             let collapse = FreeWallCollapse { board: paint.board, item: view.item.id, is_collapsed };
             paint.commands.push(Command::FreeWall(FreeWallCommand::Collapse(collapse)));

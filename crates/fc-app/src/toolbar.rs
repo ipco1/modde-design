@@ -353,9 +353,18 @@ fn add_entry(label: &str) -> Option<&'static AddEntry> {
     all_entries().find(|entry| entry.label == label)
 }
 
-/// Whether the entry has its own button on the bar.
+/// The label of the file card's add entry. The bar's Upload button opens the same picker (`import::open_upload_dialog`),
+/// at the middle of the canvas instead of a clicked point.
+const UPLOAD_ENTRY: &str = "Upload…";
+
+/// Whether the entry has its own button on the bar, or a button that does the same.
 fn is_on_bar(bar: &[BarSlot], entry: &AddEntry) -> bool {
-    bar.iter().any(|slot| matches!(slot, BarSlot::Add(label) if *label == entry.label))
+    bar.iter().any(|slot| match slot {
+        BarSlot::Add(label) => *label == entry.label,
+        // The More flyout doesn't offer the picker a second time beside the bar's Upload button.
+        BarSlot::Action(action) => action.name == UPLOAD.name && entry.label == UPLOAD_ENTRY,
+        BarSlot::Tool(_) | BarSlot::More | BarSlot::Divider | BarSlot::Group(_) => false,
+    })
 }
 
 /// Whether the tool has its own button on `bar`.
@@ -377,13 +386,8 @@ fn flyout_entries(bar: &'static [BarSlot]) -> impl Iterator<Item = &'static AddE
     all_entries().filter(move |entry| !is_on_bar(bar, entry))
 }
 
-/// Short names for the add entries whose context-menu label doesn't shorten well: the file entry is the kit's
-/// "File" tile (the bar's Upload button is another action), and two labels are too long for a tile.
-const SHORT_NAMES: &[(&str, &str)] = &[
-    ("Upload…", "File"),
-    ("Image from the project…", "From project"),
-    ("Upload a font…", "Upload font"),
-];
+/// Short names for the add entries whose context-menu label is too long for a tile.
+const SHORT_NAMES: &[(&str, &str)] = &[("Image from the project…", "From project"), ("Upload a font…", "Upload font")];
 
 /// A tile or tooltip name from a context-menu label: "New table" → "Table", "Add sound…" → "Sound".
 // ponytail: derived from the context menu's wording; give `AddEntry` its own short name if a label reads badly.
@@ -629,6 +633,16 @@ mod tests {
     }
 
     #[test]
+    fn the_flyout_does_not_repeat_the_bars_upload_button() {
+        let upload = add_entry(UPLOAD_ENTRY).expect("the file card adds through an entry");
+        for bar in [BAR, BAR_COMPACT] {
+            assert!(is_on_bar(bar, upload), "the bar's Upload button stands for the entry");
+            assert!(flyout_entries(bar).all(|entry| entry.label != UPLOAD_ENTRY));
+        }
+        assert!(!is_on_bar(DESIGN_BAR, upload), "a bar without the button still offers the entry");
+    }
+
+    #[test]
     fn the_compact_bar_keeps_every_action_and_the_flyout_takes_every_other_tool() {
         for slot in BAR {
             if let BarSlot::Action(action) = slot {
@@ -711,7 +725,7 @@ mod tests {
         assert_eq!(short_label("Add sound…"), "Sound");
         assert_eq!(short_label("New to-do list"), "To-do list");
         assert_eq!(short_label("Swatch"), "Swatch");
-        assert_eq!(short_label("Upload…"), "File", "not a second Upload beside the bar's");
+        assert_eq!(short_label("Upload a font…"), "Upload font");
     }
 
     #[test]

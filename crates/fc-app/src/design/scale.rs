@@ -3,7 +3,7 @@
 use crate::app::FrankApp;
 use crate::canvas;
 use crate::theme;
-use crate::widgets;
+use crate::widgets::{self, TooltipExt};
 use eframe::egui::{self, Sense, Ui, vec2};
 use fc_core::place::{PlaceCommand, PlaceScale};
 use fc_core::{Aabb, Command, Id, V2, v2};
@@ -120,7 +120,7 @@ fn anchor_button(ui: &mut Ui, name: &str, is_selected: bool) -> egui::Response {
     ui.painter().rect_filled(rect, theme::RADIUS_SM, fill);
     ui.painter().circle_filled(rect.center(), ANCHOR_MARK_RADIUS, ink);
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, is_selected, name));
-    response.on_hover_text(name)
+    response.tooltip(name)
 }
 
 #[cfg(test)]

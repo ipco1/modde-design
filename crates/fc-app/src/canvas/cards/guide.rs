@@ -456,7 +456,7 @@ fn paint_clipped(paint: &CardPaint<'_>, geo: &Geo, text: &str, min: Vec2, width:
 
 /// The done check, top-right on both faces.
 fn paint_header_check(paint: &CardPaint<'_>, geo: &Geo, step: &GuideStep) {
-    let color = if step.is_done { theme::accent() } else { theme::border_strong() };
+    let color = if step.is_done { theme::accent() } else { theme::border_control() };
     let icon = if step.is_done { Icon::CheckCircle } else { Icon::Circle };
     let center = vec2(geo.size.x - PAD - ICON_SIZE * 0.5, PAD + LABEL_HEIGHT * 0.5);
     geo.icon(paint.painter, icon, center, ICON_SIZE, color);

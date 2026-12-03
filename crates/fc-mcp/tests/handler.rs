@@ -71,7 +71,7 @@ const ALL_TOOLS: &[&str] = &[
     // Page editor reads and the live editor.
     "page_read", "page_export", "page_open",
     // The people list (assignees, mentions).
-    "people_add", "people_rename",
+    "people_add", "people_rename", "people_remove",
     // Search (DR12).
     "search", "item_describe", "search_open",
     // Organisation: labels, the Unsorted tray, reactions, favourites.

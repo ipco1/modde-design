@@ -11,7 +11,7 @@ use crate::canvas;
 use crate::icons::{self, Icon};
 use crate::shortcuts::{Binding, Group, Keys, Scope};
 use crate::theme;
-use crate::widgets;
+use crate::widgets::{self, TooltipExt};
 use eframe::egui::{self, Color32, Key, KeyboardShortcut, Modifiers, RichText, Sense, Ui, vec2};
 use fc_core::components::ComponentRole;
 use fc_core::design_tree::apply::{ComponentCreateOp, ComponentSpec, DetachOp, InsertOp, MoveOp};
@@ -222,7 +222,7 @@ pub fn assets_section(app: &mut FrankApp, ui: &mut Ui, query: &str) {
         let text_pos = egui::pos2(icon_rect.right() + 8.0, rect.center().y);
         let font = theme::regular(theme::UI_SM);
         ui.painter().text(text_pos, egui::Align2::LEFT_CENTER, name, font, theme::text_component());
-        let response = response.on_hover_text("Click places an instance in the view, drag drops one");
+        let response = response.tooltip("Click places an instance in the view, drag drops one");
         response.dnd_set_drag_payload(ComponentDrag(*id));
         if response.clicked() {
             picked = Some(*id);

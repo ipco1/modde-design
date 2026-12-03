@@ -219,16 +219,6 @@ fn wide_button(ui: &mut egui::Ui, label: &str, is_enabled: bool) -> bool {
     button.inner.clicked()
 }
 
-/// The red Delete row of a header's "…" menu. Greyed out while every item it acts on is locked, with a tooltip
-/// that says so.
-// ponytail: `menu::danger_entry` has no disabled tooltip; this moves there (a `why_disabled` argument) with the lead.
-fn delete_entry(ui: &mut egui::Ui, is_enabled: bool) -> bool {
-    let row = ui.add_enabled_ui(is_enabled, |ui| {
-        widgets::menu_row(ui, widgets::MenuRowKind::Danger, None, "Delete", "Del")
-    });
-    why_disabled(row.inner, "Locked items can't be deleted. Unlock them first (Ctrl+Shift+L).").clicked()
-}
-
 /// A small icon button with the kit's tooltip `label`; greyed out unless `is_enabled`, and then its tooltip also
 /// says `why_disabled` under the label.
 fn icon_button_if(ui: &mut egui::Ui, icon: Icon, label: &str, is_enabled: bool, why_disabled: &str) -> egui::Response {
@@ -240,14 +230,6 @@ fn icon_button_if(ui: &mut egui::Ui, icon: Icon, label: &str, is_enabled: bool, 
         return button.inner;
     }
     button.inner.tooltip_with_hint(label, "", why_disabled)
-}
-
-/// The kit's tooltip with `why`, only while the widget is greyed out.
-fn why_disabled(response: egui::Response, why: &str) -> egui::Response {
-    if response.enabled() {
-        return response;
-    }
-    response.tooltip(why)
 }
 
 /// "F5F5F5" for a colour, as the kit's colour fields show it.

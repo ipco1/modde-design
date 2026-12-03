@@ -194,6 +194,16 @@ impl std::fmt::Display for BankError {
 
 impl std::error::Error for BankError {}
 
+impl BankError {
+    /// Whether the request never got an answer (see [`FetchError::is_unreachable`]).
+    pub fn is_unreachable(&self) -> bool {
+        match self {
+            BankError::Fetch(error) => error.is_unreachable(),
+            BankError::BadRequest(_) | BankError::BadAnswer(_) => false,
+        }
+    }
+}
+
 /// One page of free images that match `query` and `filters` (page 1 first).
 pub fn search(query: &str, filters: &BankFilters, page: u32) -> Result<BankPage, BankError> {
     let url = search_url(query, filters, page)?;

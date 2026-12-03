@@ -157,14 +157,18 @@ fn grid_rows(ui: &mut egui::Ui, shown: &Shown, updates: &mut Vec<BoardUpdate>) {
         updates.push(BoardUpdate { snaps_to_grid: Some(grid.snaps), ..update(shown.board) });
     }
     widgets::property_row(ui, "Size", |ui| {
-        let field = egui::DragValue::new(&mut grid.size)
-            .range(MIN_GRID_SIZE..=MAX_GRID_SIZE)
-            .speed(GRID_STEP)
-            .suffix(" px");
+        let spec = widgets::NumberSpec {
+            range: f64::from(MIN_GRID_SIZE)..=f64::from(MAX_GRID_SIZE),
+            speed: GRID_STEP,
+            decimals: 0,
+            unit: "px",
+            zero_text: "",
+        };
+        let mut size = f64::from(grid.size);
         // The kit's field spans to the panel's padding.
         let width = ui.available_width();
-        if widgets::drag_value(ui, field, width).changed() {
-            updates.push(BoardUpdate { grid_size: Some(grid.size), ..update(shown.board) });
+        if widgets::number_input(ui, "grid-size", &mut size, &spec, width).changed() {
+            updates.push(BoardUpdate { grid_size: Some(size as f32), ..update(shown.board) });
         }
     });
 }

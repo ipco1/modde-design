@@ -1,7 +1,7 @@
 use super::*;
 use crate::author::{Author, Stamp};
 use crate::command::{
-    ItemCreate, ItemPos, ItemTransform, ItemUpdate, ItemsDelete, ItemsMove, LinkCreate, WallInsert, apply,
+    self, ItemCreate, ItemPos, ItemTransform, ItemUpdate, ItemsDelete, ItemsMove, LinkCreate, WallInsert, apply,
 };
 use crate::color::ColorRef;
 use crate::ids::{LabelId, SyncGroupId};

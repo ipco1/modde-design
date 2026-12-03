@@ -4,7 +4,8 @@
 //! The data is `fc_core::view_state` for the local person, in `<root>/view-state.json`. It is view state, not
 //! content: no command, no undo. At startup [`start`] opens the board the user had open last, with its camera, and
 //! locks the boards that were locked; the cameras of the other boards are handed to the canvas once the window has
-//! its real size. Every frame [`track`] notices board changes, camera moves and locks; at most once per
+//! its real size; it also opens the rows of the projects tree and the side panels the way they were left. Every
+//! frame [`track`] notices board changes, camera moves, locks and changes of the side panels; at most once per
 //! [`SAVE_DELAY`] it queues the file for the save thread (`autosave.rs`, the one thread that writes the project's
 //! files), so the UI thread never waits on the disk. [`save_on_exit`] queues the last state without waiting for the
 //! delay, and the window's close waits for the save thread, so what the person did in their last second is kept.
@@ -17,8 +18,9 @@ use crate::canvas::{CanvasState, Camera};
 use eframe::egui;
 use fc_core::author::unix_ms_now;
 use fc_core::ids::PersonId;
-use fc_core::view_state::{BoardCamera, Recent, RecentRemoved, ViewState};
+use fc_core::view_state::{BoardCamera, Recent, RecentRemoved, SidebarView, ViewState};
 use fc_core::{BoardId, Id};
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 /// How long after a change the file is written; changes in between are written together.
@@ -42,10 +44,18 @@ pub struct ResumeState {
     last_board: Option<BoardId>,
     /// The camera seen last frame (board, offset, zoom, canvas size), to notice a move.
     last_camera: Option<(BoardId, [f32; 2], f32, [f32; 2])>,
+    /// The open tree rows and panels seen last frame, to notice a change.
+    last_sidebar: Option<SidebarSeen>,
     /// When the pending change gets queued for the save thread. `None` = nothing waits.
     save_at: Option<Instant>,
     /// The text last queued, so an unchanged state isn't queued again.
     last_written: String,
+}
+
+/// What the side panels looked like: the open rows of the projects tree and the open panels.
+struct SidebarSeen {
+    expanded: HashSet<BoardId>,
+    panels: crate::topbar::OpenPanels,
 }
 
 /// Loads the view state and opens the board the user left open, with its camera, as Settings › General asks:
@@ -60,6 +70,7 @@ pub fn start(app: &mut FrankApp) {
     if let Some(project) = person.last_project.filter(|project| app.ws.projects.contains(project)) {
         app.open_board(person.resume_board(&app.ws, project));
     }
+    apply_sidebar(app, &person.sidebar);
     let camera = person.camera(app.current).filter(|camera| prefs.restores_board_view && is_valid(camera));
     if let Some(camera) = camera {
         app.canvas.startup_frames = 0;
@@ -78,6 +89,20 @@ pub fn start(app: &mut FrankApp) {
         crate::prefs::StartPlace::LastBoard => {}
         crate::prefs::StartPlace::Home => crate::dashboard::open(app),
         crate::prefs::StartPlace::NewBoard => open_new_board(app, person.last_project),
+    }
+}
+
+/// Opens the rows of the projects tree and the side panels the way the person left them. A panel they never touched
+/// keeps its default.
+fn apply_sidebar(app: &mut FrankApp, sidebar: &SidebarView) {
+    let exists = |board: &BoardId| app.ws.board(*board).is_some();
+    let open_rows: Vec<BoardId> = sidebar.expanded.iter().copied().filter(exists).collect();
+    app.projects_ui.expanded.extend(open_rows);
+    if let Some(is_open) = sidebar.is_projects_open {
+        app.show_projects = is_open;
+    }
+    if let Some(is_open) = sidebar.is_inspector_open {
+        app.show_inspector = is_open;
     }
 }
 
@@ -116,6 +141,7 @@ pub fn track(app: &mut FrankApp, ctx: &egui::Context) {
     note_board_change(app);
     note_camera_move(app);
     note_lock_change(app);
+    note_sidebar_change(app);
     save_when_due(app, ctx);
 }
 
@@ -123,9 +149,10 @@ pub fn track(app: &mut FrankApp, ctx: &egui::Context) {
 /// unchanged (a first save may have made the folder since the last attempt). The save thread writes it before the
 /// window is gone.
 pub fn save_on_exit(app: &mut FrankApp) {
-    // A board opened or a lock set after the last frame's `track` is part of it too.
+    // A board opened, a lock set or a panel changed after the last frame's `track` is part of it too.
     note_board_change(app);
     note_lock_change(app);
+    note_sidebar_change(app);
     let json = refreshed_json(app);
     queue_save(app, json);
 }
@@ -256,6 +283,31 @@ fn note_lock_change(app: &mut FrankApp) {
         return;
     }
     resume.state.person_mut(PersonId::LOCAL).set_locked_boards(locked.iter().copied());
+    resume.save_at.get_or_insert_with(|| Instant::now() + SAVE_DELAY);
+}
+
+/// Notices a row of the projects tree opening or closing, or a side panel being shown or put away. The first frame
+/// only looks: what it sees is what [`start`] loaded.
+fn note_sidebar_change(app: &mut FrankApp) {
+    let panels = crate::topbar::open_panels(app);
+    let expanded = &app.projects_ui.expanded;
+    let resume = &mut app.dashboard_ui.resume;
+    if resume.last_sidebar.as_ref().is_some_and(|seen| seen.panels == panels && seen.expanded == *expanded) {
+        return;
+    }
+    let is_first_frame = resume.last_sidebar.is_none();
+    resume.last_sidebar = Some(SidebarSeen { expanded: expanded.clone(), panels });
+    if is_first_frame {
+        return;
+    }
+    let mut open_rows: Vec<BoardId> = expanded.iter().copied().collect();
+    open_rows.sort_unstable();
+    let sidebar = SidebarView {
+        expanded: open_rows,
+        is_projects_open: Some(panels.projects),
+        is_inspector_open: Some(panels.inspector),
+    };
+    resume.state.person_mut(PersonId::LOCAL).sidebar = sidebar;
     resume.save_at.get_or_insert_with(|| Instant::now() + SAVE_DELAY);
 }
 
@@ -419,6 +471,61 @@ mod tests {
 
         let on_disk = std::fs::read_to_string(view_state::view_state_path(&root)).unwrap();
         assert_eq!(on_disk, saved_text, "the sample the window shows doesn't replace the user's view state");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_app_opens_the_tree_rows_and_panels_the_way_the_user_left_them() {
+        let root = temp_root("sidebar-start");
+        let (manor, _cellar) = manor(&root);
+        let mut state = ViewState::default();
+        state.person_mut(PersonId::LOCAL).sidebar = SidebarView {
+            expanded: vec![manor, 9_999],
+            is_projects_open: Some(false),
+            is_inspector_open: Some(true),
+        };
+        view_state::write(&root, &state.to_json()).unwrap();
+
+        let app = FrankApp::new(Some(root.clone()));
+
+        assert!(app.projects_ui.expanded.contains(&manor), "the row that was open is open");
+        assert!(!app.projects_ui.expanded.contains(&9_999), "a board that is gone is not");
+        assert!(!app.show_projects, "the panel the user closed stays closed");
+        assert!(app.show_inspector, "and the one they opened stays open");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_panel_the_user_never_touched_keeps_its_default() {
+        let root = temp_root("sidebar-default");
+        manor(&root);
+        let empty_root = temp_root("sidebar-default-empty");
+        let defaults = FrankApp::new(Some(empty_root.clone()));
+        let app = FrankApp::new(Some(root.clone()));
+        assert_eq!((app.show_projects, app.show_inspector), (defaults.show_projects, defaults.show_inspector));
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&empty_root);
+    }
+
+    #[test]
+    fn opening_a_row_or_closing_a_panel_is_recorded_and_the_first_frame_only_looks() {
+        let root = temp_root("sidebar-track");
+        let (manor, _cellar) = manor(&root);
+        let mut app = FrankApp::new(Some(root.clone()));
+        let ctx = egui::Context::default();
+        track(&mut app, &ctx);
+        assert!(app.dashboard_ui.resume.save_at.is_none(), "nothing changed since the start");
+        let saved = |app: &FrankApp| person(app).map(|person| person.sidebar.clone()).unwrap_or_default();
+        assert_eq!(saved(&app), SidebarView::default());
+
+        app.projects_ui.expanded.insert(manor);
+        app.show_projects = false;
+        track(&mut app, &ctx);
+
+        let sidebar = saved(&app);
+        assert_eq!(sidebar.expanded, vec![manor]);
+        assert_eq!(sidebar.is_projects_open, Some(false));
+        assert!(app.dashboard_ui.resume.save_at.is_some(), "a change is written after the save delay");
         let _ = std::fs::remove_dir_all(&root);
     }
 

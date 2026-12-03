@@ -27,6 +27,7 @@ use crate::tool::{TOOLS, ToolInfo};
 use crate::{app, boards, breadcrumb, canvas, clipboard, dashboard};
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 use fc_core::remote::KeyboardLayout;
+use std::sync::OnceLock;
 use user_set::UserKeys;
 
 /// The keys that fire a binding by default. A user's own keys for it always match their modifiers exactly, and
@@ -197,7 +198,7 @@ pub fn handle(app: &mut FrankApp, ctx: &egui::Context) {
     if app.settings.keyboard.capture_keys(ctx, is_shortcuts_page_open) {
         return;
     }
-    let is_canvas_covered = is_canvas_covered(app, ctx);
+    let is_canvas_covered = is_canvas_covered(app, ctx) || is_escape_for_popup(ctx);
     if canvas::keyboard::handle_marquee(app, ctx, is_canvas_covered) {
         return;
     }
@@ -215,8 +216,7 @@ pub fn handle(app: &mut FrankApp, ctx: &egui::Context) {
     // Motion has its own map (After Effects' keys); only save, undo, redo and the top bar's stay.
     if crate::motion::is_active(app) {
         let keyboard = Keyboard { is_typing: ctx.egui_wants_keyboard_input(), layout, ..Default::default() };
-        let motion: Vec<Binding> = MOTION_AREAS.iter().flat_map(|area| area.iter().copied()).collect();
-        for binding in fired_bindings(ctx, &motion, keyboard, &user) {
+        for binding in fired_bindings(ctx, motion_bindings(), keyboard, &user) {
             (binding.run)(app);
         }
         return;
@@ -228,7 +228,7 @@ pub fn handle(app: &mut FrankApp, ctx: &egui::Context) {
             crate::tool::press_key(app, ctx, info.tool);
         }
     }
-    for binding in fired_bindings(ctx, &bindings(), keyboard, &user) {
+    for binding in fired_bindings(ctx, bindings(), keyboard, &user) {
         (binding.run)(app);
     }
 }
@@ -270,6 +270,13 @@ fn key_pressed(input: &egui::InputState, wanted: Key, layout: KeyboardLayout) ->
     ))
 }
 
+/// Whether Escape went down while a popup (a menu, a flyout, a dropdown) is open. The popup closes on that press
+/// (egui reads it later in the frame, after the shortcuts), so the canvas's Escape, which would also clear the
+/// selection and go back to the Select tool, waits for the next press.
+fn is_escape_for_popup(ctx: &egui::Context) -> bool {
+    ctx.input(|input| input.key_pressed(Key::Escape)) && egui::Popup::is_any_open(ctx)
+}
+
 /// Whether a window over the canvas, or a card open for editing (a table, a kanban, a to-do list), owns the keys
 /// this frame, so canvas keys (Delete, arrows, Escape, tool keys) must not act on the board or the selection.
 fn is_canvas_covered(app: &FrankApp, ctx: &egui::Context) -> bool {
@@ -281,15 +288,24 @@ fn is_canvas_covered(app: &FrankApp, ctx: &egui::Context) -> bool {
         || crate::web::has_prompt(app)
         || crate::search::covers_canvas(app)
         || crate::swatch_font::eyedropper::is_picking(ctx)
+        || crate::canvas::cards::is_details_open(ctx)
         || crate::topbar::covers_canvas(app)
         || crate::present::is_locked(app)
         || crate::motion::lightbox::is_open(app)
         || crate::settings::is_open(app)
 }
 
-/// Every area's bindings, in [`AREAS`] order.
-pub fn bindings() -> Vec<Binding> {
-    AREAS.iter().flat_map(|area| area.iter().copied()).collect()
+/// Every area's bindings, in [`AREAS`] order. Joined once: the lists are constants, so a key press needs no new
+/// `Vec`.
+pub fn bindings() -> &'static [Binding] {
+    static JOINED: OnceLock<Vec<Binding>> = OnceLock::new();
+    JOINED.get_or_init(|| AREAS.iter().flat_map(|area| area.iter().copied()).collect())
+}
+
+/// Motion's bindings, in [`MOTION_AREAS`] order, joined once like [`bindings`].
+fn motion_bindings() -> &'static [Binding] {
+    static JOINED: OnceLock<Vec<Binding>> = OnceLock::new();
+    JOINED.get_or_init(|| MOTION_AREAS.iter().flat_map(|area| area.iter().copied()).collect())
 }
 
 /// The bindings whose keys fired and whose scope lets them run, in list order. Consuming bindings are checked
@@ -448,7 +464,7 @@ mod tests {
             let mut ids = Vec::new();
             let keyboard = Keyboard { is_design, ..Default::default() };
             let mut output = ctx.run_ui(key_press(key, modifiers), |ui| {
-                ids = fired_bindings(ui.ctx(), &bindings(), keyboard, &UserKeys::default())
+                ids = fired_bindings(ui.ctx(), bindings(), keyboard, &UserKeys::default())
                     .into_iter().map(|binding| binding.id).collect();
             });
             output.textures_delta.clear();
@@ -472,7 +488,7 @@ mod tests {
             }
             let keyboard = Keyboard { layout, ..Default::default() };
             let mut output = ctx.run_ui(input, |ui| {
-                fired = fired_bindings(ui.ctx(), &bindings(), keyboard, &UserKeys::default())
+                fired = fired_bindings(ui.ctx(), bindings(), keyboard, &UserKeys::default())
                     .into_iter().map(|binding| binding.id).collect();
             });
             output.textures_delta.clear();
@@ -521,6 +537,36 @@ mod tests {
         assert_eq!(harness.app.tool, Tool::Select, "tool keys wait until the dashboard closes");
         harness.press(Key::H, Modifiers::COMMAND | Modifiers::SHIFT);
         assert!(!harness.app.dashboard_ui.is_open, "the dashboard's own toggle still works over it");
+    }
+
+    #[test]
+    fn escape_closes_an_open_popup_and_the_next_escape_clears_the_selection() {
+        let mut harness = Harness::new("popup-escape");
+        let board = harness.app.current;
+        let create = command::ItemCreate {
+            board,
+            kind: ItemKind::Rect { radius: 0.0 },
+            pos: Some(v2(0.0, 0.0)),
+            size: None,
+            name: None,
+            wall: None,
+            index: None,
+        };
+        let id = harness.app.dispatch(Command::ItemCreate(create)).unwrap().items[0];
+        harness.app.sel.set(id);
+        harness.app.tool = Tool::Hand;
+        // A menu is open: the frame before shows it, so egui's memory holds it when the key goes down.
+        let mut output = harness.ctx.run_ui(egui::RawInput::default(), |ui| {
+            egui::Popup::open_id(ui.ctx(), egui::Id::unique("fc-test-menu"));
+        });
+        output.textures_delta.clear();
+        harness.press(Key::Escape, Modifiers::NONE);
+        assert_eq!(harness.app.sel.items, vec![id], "the first Escape belongs to the menu");
+        assert_eq!(harness.app.tool, Tool::Hand, "and does not go back to Select either");
+        // Nothing shows the menu any more, so egui has dropped it and the next Escape is the canvas's.
+        harness.press(Key::Escape, Modifiers::NONE);
+        assert!(harness.app.sel.items.is_empty());
+        assert_eq!(harness.app.tool, Tool::Select);
     }
 
     #[test]

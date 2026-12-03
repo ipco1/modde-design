@@ -35,6 +35,24 @@ impl PutAway {
     }
 }
 
+/// Which side panels the person has open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OpenPanels {
+    pub projects: bool,
+    pub inspector: bool,
+}
+
+/// The panels the person has open, counting the ones the hidden interface or a compact window put away, which
+/// come back with it: what the next run opens with (`resume`).
+pub fn open_panels(app: &FrankApp) -> OpenPanels {
+    let mut panels = OpenPanels { projects: app.show_projects, inspector: app.show_inspector };
+    for put_away in [app.topbar_ui.hidden, app.topbar_ui.compact].into_iter().flatten() {
+        panels.projects |= put_away.had_projects;
+        panels.inspector |= put_away.had_inspector;
+    }
+    panels
+}
+
 /// Whether the interface is hidden (D-13). The shell skips the top bar while it is.
 pub fn is_interface_hidden(app: &FrankApp) -> bool {
     app.topbar_ui.hidden.is_some()
@@ -102,6 +120,22 @@ mod tests {
         assert!(app.show_projects, "the projects panel was open");
         assert!(!app.show_inspector, "the inspector was closed and stays closed");
         assert!(!is_interface_hidden(&app));
+    }
+
+    #[test]
+    fn the_open_panels_count_the_ones_put_away_by_a_hidden_interface_or_a_compact_window() {
+        let mut app = app("open-panels");
+        app.show_projects = true;
+        app.show_inspector = false;
+        assert_eq!(open_panels(&app), OpenPanels { projects: true, inspector: false });
+        set_interface_hidden(&mut app, true);
+        assert_eq!(open_panels(&app), OpenPanels { projects: true, inspector: false }, "hidden, still the person's");
+        set_interface_hidden(&mut app, false);
+        follow_window_width(&mut app, true);
+        assert!(!app.show_projects, "a compact window docks nothing");
+        assert_eq!(open_panels(&app), OpenPanels { projects: true, inspector: false });
+        app.show_inspector = true; // a sheet opened from the top bar
+        assert_eq!(open_panels(&app), OpenPanels { projects: true, inspector: true });
     }
 
     #[test]

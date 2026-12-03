@@ -2,7 +2,7 @@
 
 use crate::app::FrankApp;
 use crate::icons::Icon;
-use crate::widgets::{self, ButtonKind, ButtonSize, IconButtonSize};
+use crate::widgets::{self, ButtonKind, ButtonSize, IconButtonSize, TooltipExt};
 use eframe::egui;
 use fc_core::remote::{DocumentTabs, DocumentTabsStatus};
 
@@ -101,7 +101,7 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
                     let Some(document) = app.ws.board(board) else { continue };
                     ui.push_id(board, |ui| {
                         let label = egui::Button::selectable(board == app.current, &document.name).truncate();
-                        if ui.add_sized([TAB_TITLE_WIDTH, TAB_HEIGHT], label).on_hover_text(&document.name).clicked() {
+                        if ui.add_sized([TAB_TITLE_WIDTH, TAB_HEIGHT], label).tooltip(&document.name).clicked() {
                             command = Some(DocumentTabs::Open { board });
                         }
 

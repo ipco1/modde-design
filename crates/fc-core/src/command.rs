@@ -22,7 +22,7 @@ use crate::arrange::{self, ArrangeCommand};
 use crate::author::Stamp;
 use crate::board::{self, BoardCommand};
 use crate::color::ColorRef;
-use crate::ids::{ColorId, FontId, LabelId, PersonId};
+use crate::ids::{ColorId, FontId, LabelId};
 use crate::kinds::{
     self, AudioCommand, BookmarkCommand, CommentCommand, DrawingCommand, FileCommand, FontCommand, ImageCommand,
     ImageStackCommand, ImageStackCreate, ImageStackSplit, KanbanCommand, MapCommand, PageCommand, SwatchCommand, TableCommand, TodoCommand,
@@ -583,7 +583,7 @@ impl Command {
         use Command::*;
         if matches!(self, Board(_) | BoardRename(_) | BoardDelete(_) | BoardMove(_) | ItemsDelete(_)
             | Project(_) | DesignPages(_) | Place(_) | Label(_) | Trash(_) | Template(_) | Variables(_)
-            | Todo(_) | Kanban(_) | Task(_)
+            | Todo(_) | Kanban(_) | Task(_) | People(PeopleCommand::Remove(_))
             | Items(items::ItemsCommand::SyncedCopy(_) | items::ItemsCommand::Unsync(_)))
         {
             return true;
@@ -751,10 +751,12 @@ impl Command {
 /// Applies a command made by `stamp.by` at `stamp.at_ms`, and stamps what it created or changed.
 /// On error nothing is changed.
 pub fn apply(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<Outcome, CommandError> {
-    check_references(ws, cmd)?;
+    crate::references::check(ws, cmd)?;
     crate::project_pages::check_documents_board(ws, cmd)?;
     items::check_unlocked(ws, cmd)?;
+    let mut also_changed = crate::stamps::changed_before(ws, cmd);
     let outcome = apply_unstamped(ws, cmd, stamp)?;
+    also_changed.extend(crate::stamps::changed_after(ws, cmd));
     kinds::free_wall::after_apply(ws, cmd, &outcome);
     // Deletes and other workspace-level commands change members too: every group fits its members again.
     if let Some(doc) = cmd.board().and_then(|board| ws.board_mut(board)).map(|board| &mut board.doc) {
@@ -765,6 +767,7 @@ pub fn apply(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<Outcome
     crate::tasks::sync_after(ws, cmd, &outcome, stamp);
     items::propagate_synced(ws, cmd, stamp);
     stamp_changes(ws, cmd, &outcome, stamp);
+    crate::stamps::mark_changed(ws, &also_changed, stamp);
     Ok(outcome)
 }
 
@@ -1501,66 +1504,6 @@ pub(crate) fn with_attached_drawings(doc: &Document, items: &[Id]) -> Vec<Id> {
         }
     }
     all
-}
-
-/// Refuses commands that point at project colours, fonts, labels or people that don't exist.
-pub(crate) fn check_references(ws: &Workspace, cmd: &Command) -> Result<(), CommandError> {
-    let check_color = |color: ColorId| match ws.color(color) {
-        Some(_) => Ok(()),
-        None => err(format!("colour {color} does not exist; create it with project_color_create")),
-    };
-    let check_font = |font: FontId| match ws.font(font) {
-        Some(_) => Ok(()),
-        None => err(format!("font {font} does not exist; create it with project_font_create")),
-    };
-    let check_people = |people: Vec<PersonId>| {
-        let is_known = |person: &PersonId| ws.people.iter().any(|known| known.id == *person);
-        match people.into_iter().find(|person| !is_known(person)) {
-            Some(person) => err(format!("person {person} is not in the people list")),
-            None => Ok(()),
-        }
-    };
-    let check_labels = |board: BoardId, labels: &[LabelId]| {
-        let known = &ws.project_info(board).labels;
-        match labels.iter().find(|label| !known.iter().any(|k| k.id == **label)) {
-            Some(label) => err(format!("label {label} does not exist in this project")),
-            None => Ok(()),
-        }
-    };
-    let check_kind_references = |create: &ItemCreate| match &create.kind {
-        ItemKind::Swatch(swatch) => check_color(swatch.color),
-        ItemKind::Font(sample) => check_font(sample.font),
-        ItemKind::Todo(list) => check_people(list.assignees().collect()),
-        ItemKind::Kanban(kanban) => {
-            check_people(kanban.assignees().collect())?;
-            let labels: Vec<LabelId> = kanban.tickets.iter().flat_map(|t| t.labels.iter().copied()).collect();
-            check_labels(create.board, &labels)
-        }
-        ItemKind::BoardShortcut { board } => crate::board::check_shortcut_target(ws, *board),
-        ItemKind::Ticket(ticket) => {
-            check_people(ticket.assignees.clone())?;
-            check_labels(create.board, &ticket.labels)
-        }
-        _ => Ok(()),
-    };
-    match cmd {
-        Command::ItemCreate(create) => {
-            for asset in kinds::asset_ids(&create.kind) {
-                kinds::image::check_asset_id(asset)?;
-            }
-            check_kind_references(create)
-        }
-        Command::Swatch(SwatchCommand::Update(update)) => update.color.map_or(Ok(()), check_color),
-        Command::Font(FontCommand::Update(update)) => update.font.map_or(Ok(()), check_font),
-        Command::Todo(TodoCommand::TaskUpdate(update)) => {
-            check_people(update.assignees.clone().unwrap_or_default())
-        }
-        Command::Kanban(KanbanCommand::TicketUpdate(update)) => {
-            check_people(update.assignees.clone().unwrap_or_default())?;
-            check_labels(update.board, update.labels.as_deref().unwrap_or_default())
-        }
-        _ => Ok(()),
-    }
 }
 
 /// Writes `stamp` on what `cmd` created (`created` and `edited`) and changed (`edited`), and as the

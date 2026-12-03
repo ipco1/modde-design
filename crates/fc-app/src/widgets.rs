@@ -4,6 +4,7 @@
 //! separators and the frames. The rest is split by topic and re-exported here, so every component is
 //! `widgets::<name>`:
 //! - `fields`: `Input` (text, search), `select`, `paint_color_chip`, `color_field`.
+//! - `number_input`: the draggable number field with its unit (`NumberInput`).
 //! - `choices`: `checkbox`, `radio`, `segmented`, `tabs`.
 //! - `hints`: kit tooltips (`TooltipExt::tooltip`, `tooltip_with_shortcut`) and `shortcut_keys`.
 //! - `surfaces`: `empty_state`, `popover_frame`, `modal_title_bar`, `modal_footer`, `collapsible_section`,
@@ -22,6 +23,7 @@
 mod choices;
 mod fields;
 mod hints;
+mod number_input;
 pub mod overlay;
 pub(crate) mod number_entry;
 pub mod reorder;
@@ -30,6 +32,7 @@ mod surfaces;
 pub use choices::*;
 pub use fields::*;
 pub use hints::*;
+pub use number_input::{NumberSpec, number_input};
 pub use surfaces::*;
 
 use crate::i18n::tr;
@@ -426,7 +429,7 @@ pub fn switch(ui: &mut Ui, is_on: &mut bool, label: &str) -> Response {
     let track_fill = match (is_enabled, *is_on) {
         (false, _) => palette.bg_pressed,
         (true, true) => palette.accent,
-        (true, false) => palette.border_strong,
+        (true, false) => palette.border_control,
     };
     let text_color = if is_enabled { palette.text_primary } else { palette.text_tertiary };
     let painter = ui.painter();

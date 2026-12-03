@@ -15,8 +15,10 @@ use crate::app::FrankApp;
 use crate::theme;
 use eframe::egui::{self, Align2, Painter, Pos2, Rect, Sense, Stroke, vec2};
 use fc_core::ItemKind;
-use fc_core::Id;
-use fc_core::kinds::comment::threads_on;
+use fc_core::kinds::comment::{open_counts, threads_on};
+use fc_core::{BoardId, Id};
+use std::collections::BTreeMap;
+use crate::widgets::TooltipExt;
 
 /// Diameter of the count pin (screen points, on the 4 px grid).
 const PIN_SIZE: f32 = 20.0;
@@ -66,7 +68,7 @@ pub fn show(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
         let response = ui.interact(pin_hit_area(corner), id, Sense::click());
         paint_pin(painter, corner, count, response.hovered());
         let tip = crate::i18n::tr_count(count, "{} open comment", "{} open comments");
-        response.clone().on_hover_text(tip);
+        response.clone().tooltip(&tip);
         if response.clicked() {
             opened = first_open_thread(&app.doc, item.id);
         }

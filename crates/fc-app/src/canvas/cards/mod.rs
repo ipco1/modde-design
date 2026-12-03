@@ -44,7 +44,7 @@ pub use comment::{comment_on_words, comment_start};
 pub use comment::selection_section as comment_selection_section;
 pub use free_wall::menu_section as free_wall_menu_section;
 pub use page::word_label;
-pub use todo::{due_label, initial, parse_due, parse_time, person_fill};
+pub use todo::{due_label, initial, is_details_open, parse_due, parse_time, person_fill};
 pub use guide::TITLE_PART as GUIDE_TITLE_PART;
 pub use frame::title_rect as frame_title_rect;
 /// An entry of a card's `ADD` slice.

@@ -4,12 +4,18 @@
 //! The zoom is snapped to steps of 1/16 octave (4.4 %), so a zoom animation re-lays out a card about every
 //! 3 frames instead of every frame, and the font atlas sees a bounded set of sizes. Text is drawn at the step's size,
 //! at most 2.2 % off its exact size, positioned at the exact zoom. The layout's `scale` says which step it used.
+//!
+//! Laying out text that isn't cached is the one slow thing a frame can ask of the cache for hundreds of cards at
+//! once (an agent just created 500 notes, or the zoom crossed a step). [`LayoutCache::get_within_budget`] and
+//! [`LayoutCache::get_or_nearest`] stop laying out once the frame has spent [`LAYOUT_BUDGET_PER_FRAME`], and the
+//! cards that wait get their text on the next frames, so the app keeps answering meanwhile.
 
 use super::layout::{LayoutParams, Mode, RichLayout, layout};
 use eframe::egui::{self, mutex::Mutex};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// Zoom steps per doubling of the scale.
 pub const SCALE_STEPS_PER_OCTAVE: f32 = 16.0;
@@ -23,6 +29,14 @@ pub const MAX_ENTRIES: usize = 2_048;
 pub const EVICT_AFTER_FRAMES: u64 = 600;
 /// How often stale entries are looked for.
 const SWEEP_EVERY_FRAMES: u64 = 60;
+/// The time one frame may spend laying out text that isn't cached, once it has laid out one. The texts left wait
+/// for the next frame, so a hundred new notes take a few frames instead of one long one. A frame always makes
+/// one layout, so no text waits for ever.
+// ponytail: 6 ms is a third of a 60 fps frame, a guess: `canvas::rich_bench` laid 30 notes out in 12 ms in a debug
+// build. Measure it in a release build on a board of 1 500 notes and tune.
+pub const LAYOUT_BUDGET_PER_FRAME: Duration = Duration::from_millis(6);
+/// Zoom steps either side of the wanted one that [`LayoutCache::get_or_nearest`] looks in for a stand-in.
+const NEAREST_STEPS: i32 = 3;
 
 /// The width is keyed in quarter world units, so float noise doesn't miss the cache.
 const WIDTH_STEPS_PER_UNIT: f32 = 4.0;
@@ -52,6 +66,11 @@ pub struct LayoutCache {
     /// The font atlas the cached galleys point into, checked once per frame.
     atlas: Option<AtlasMark>,
     atlas_checked_frame: Option<u64>,
+    /// How long one frame may spend on layouts that aren't cached (see [`LAYOUT_BUDGET_PER_FRAME`]).
+    layout_budget: Duration,
+    /// The frame `spent` counts for, and the time its layouts took.
+    spent_frame: u64,
+    spent: Duration,
 }
 
 /// What tells a font atlas apart from the one before it. egui builds a new atlas when fonts are added (a font card
@@ -95,6 +114,12 @@ pub fn step_scale(step: i32) -> f32 {
     (step as f32 / SCALE_STEPS_PER_OCTAVE).exp2()
 }
 
+/// The layout time a new cache gives a frame. Tests lay out every text a frame asks for, as a heavily loaded test
+/// machine would otherwise cut frames short, unless a test sets its own budget.
+const fn default_layout_budget() -> Duration {
+    if cfg!(test) { Duration::MAX } else { LAYOUT_BUDGET_PER_FRAME }
+}
+
 impl LayoutCache {
     pub fn with_budget(max_bytes: usize, max_entries: usize) -> Self {
         LayoutCache {
@@ -105,7 +130,16 @@ impl LayoutCache {
             last_sweep_frame: 0,
             atlas: None,
             atlas_checked_frame: None,
+            layout_budget: default_layout_budget(),
+            spent_frame: 0,
+            spent: Duration::ZERO,
         }
+    }
+
+    /// Sets the time a frame may spend on layouts that aren't cached.
+    #[cfg(test)]
+    pub fn set_layout_budget(&mut self, budget: Duration) {
+        self.layout_budget = budget;
     }
 
     /// Drops every layout when the font atlas was replaced or emptied since the last frame, so no galley points
@@ -123,28 +157,109 @@ impl LayoutCache {
         self.atlas = Some(now);
     }
 
-    /// The display layout of `source` at `params`, with the scale snapped to its zoom step.
+    /// The display layout of `source` at `params`, with the scale snapped to its zoom step. Laid out now when it
+    /// isn't cached, whatever the frame has spent.
     pub fn get(&mut self, ctx: &egui::Context, source: &str, params: &LayoutParams) -> Arc<RichLayout> {
+        let frame = self.begin_frame(ctx);
+        let key = key_of(source, params);
+        match self.cached(key, source, frame) {
+            Some(found) => found,
+            None => self.lay_out(ctx, key, source, params, frame),
+        }
+    }
+
+    /// Like [`Self::get`], but a layout that isn't cached is made only while the frame has layout time left, and is
+    /// `None` after that, with a repaint asked: the caller draws without it and asks again next frame. For the
+    /// exact layout a card is sized by, which no other can stand in for.
+    pub fn get_within_budget(
+        &mut self,
+        ctx: &egui::Context,
+        source: &str,
+        params: &LayoutParams,
+    ) -> Option<Arc<RichLayout>> {
+        let frame = self.begin_frame(ctx);
+        let key = key_of(source, params);
+        if let Some(found) = self.cached(key, source, frame) {
+            return Some(found);
+        }
+        if !self.has_time(frame) {
+            // The text is laid out on a later frame: one has to come even if nothing else asks for it.
+            ctx.request_repaint();
+            return None;
+        }
+        Some(self.lay_out(ctx, key, source, params, frame))
+    }
+
+    /// Like [`Self::get_within_budget`], but when the frame has no layout time left, the layout of the same text at
+    /// the nearest zoom step that is cached stands in (up to [`NEAREST_STEPS`] away, drawn a few percent too big or
+    /// small for a frame or two) instead of nothing, and a repaint is asked for the exact one. For text drawn while
+    /// zooming.
+    pub fn get_or_nearest(
+        &mut self,
+        ctx: &egui::Context,
+        source: &str,
+        params: &LayoutParams,
+    ) -> Option<Arc<RichLayout>> {
+        let frame = self.begin_frame(ctx);
+        let key = key_of(source, params);
+        if let Some(found) = self.cached(key, source, frame) {
+            return Some(found);
+        }
+        if self.has_time(frame) {
+            return Some(self.lay_out(ctx, key, source, params, frame));
+        }
+        // The exact layout is made on a later frame: one has to come even if nothing else asks for it.
+        ctx.request_repaint();
+        (1..=NEAREST_STEPS)
+            .flat_map(|distance| [key.scale_step - distance, key.scale_step + distance])
+            .find_map(|scale_step| self.cached(Key { scale_step, ..key }, source, frame))
+    }
+
+    /// Checks the font atlas and sweeps stale entries, once per frame. Returns the frame's number.
+    fn begin_frame(&mut self, ctx: &egui::Context) -> u64 {
         let frame = ctx.cumulative_pass_nr();
         self.drop_if_atlas_changed(ctx, frame);
         self.sweep(frame);
-        let step = scale_step(params.scale);
-        let key = Key {
-            source_hash: hash_of(source),
-            width_steps: (params.width * WIDTH_STEPS_PER_UNIT).round() as i32,
-            scale_step: step,
-            look_hash: hash_of(&params.look),
-        };
-        if let Some(entry) = self.entries.get_mut(&key)
-            && entry.source == source
-        {
-            entry.last_used_frame = frame;
-            return entry.layout.clone();
-        }
-        let snapped = LayoutParams { scale: step_scale(step), ..params.clone() };
+        frame
+    }
+
+    /// The layout under `key` if it is cached for exactly this `source`, marked as used in `frame`.
+    fn cached(&mut self, key: Key, source: &str, frame: u64) -> Option<Arc<RichLayout>> {
+        let entry = self.entries.get_mut(&key).filter(|entry| entry.source == source)?;
+        entry.last_used_frame = frame;
+        Some(entry.layout.clone())
+    }
+
+    /// Whether `frame` may make another layout: it has made none yet, or has not used its budget up.
+    fn has_time(&mut self, frame: u64) -> bool {
+        self.start_counting(frame);
+        self.spent.is_zero() || self.spent < self.layout_budget
+    }
+
+    /// Lays `source` out at the step of `key` and caches it, counting the time against `frame`.
+    fn lay_out(
+        &mut self,
+        ctx: &egui::Context,
+        key: Key,
+        source: &str,
+        params: &LayoutParams,
+        frame: u64,
+    ) -> Arc<RichLayout> {
+        let started = Instant::now();
+        let snapped = LayoutParams { scale: step_scale(key.scale_step), ..params.clone() };
         let laid_out = Arc::new(layout(ctx, source, &snapped, Mode::Display));
+        self.start_counting(frame);
+        self.spent += started.elapsed();
         self.insert(key, source, laid_out.clone(), frame);
         laid_out
+    }
+
+    /// Starts `spent` from zero when `frame` is not the frame it was counting.
+    fn start_counting(&mut self, frame: u64) {
+        if self.spent_frame != frame {
+            self.spent_frame = frame;
+            self.spent = Duration::ZERO;
+        }
     }
 
     /// Entries held now.
@@ -201,6 +316,15 @@ impl LayoutCache {
     }
 }
 
+fn key_of(source: &str, params: &LayoutParams) -> Key {
+    Key {
+        source_hash: hash_of(source),
+        width_steps: (params.width * WIDTH_STEPS_PER_UNIT).round() as i32,
+        scale_step: scale_step(params.scale),
+        look_hash: hash_of(&params.look),
+    }
+}
+
 fn hash_of(value: &(impl Hash + ?Sized)) -> u64 {
     let mut hasher = DefaultHasher::new();
     value.hash(&mut hasher);
@@ -219,6 +343,22 @@ pub fn shared_layout(ctx: &egui::Context, source: &str, params: &LayoutParams) -
     let cache = shared(ctx);
     let mut cache = cache.lock();
     cache.get(ctx, source, params)
+}
+
+/// The layout of `source` from the shared cache while the frame has layout time left, else `None` (see
+/// [`LayoutCache::get_within_budget`]).
+pub fn shared_layout_within_budget(
+    ctx: &egui::Context,
+    source: &str,
+    params: &LayoutParams,
+) -> Option<Arc<RichLayout>> {
+    shared(ctx).lock().get_within_budget(ctx, source, params)
+}
+
+/// The layout of `source` from the shared cache, or the nearest zoom step's when the frame has no layout time left
+/// (see [`LayoutCache::get_or_nearest`]).
+pub fn shared_layout_or_nearest(ctx: &egui::Context, source: &str, params: &LayoutParams) -> Option<Arc<RichLayout>> {
+    shared(ctx).lock().get_or_nearest(ctx, source, params)
 }
 
 #[derive(Clone, Default)]

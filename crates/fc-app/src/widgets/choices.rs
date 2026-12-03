@@ -93,7 +93,7 @@ pub fn paint_checkbox(ui: &Ui, box_rect: Rect, state: CheckState, response: &Res
         }
         (true, false) => {
             painter.rect_filled(box_rect, radius, palette.bg_panel);
-            let border = if response.hovered() { palette.icon_secondary } else { palette.border_strong };
+            let border = if response.hovered() { palette.icon_secondary } else { palette.border_control };
             painter.rect_stroke(box_rect, radius, Stroke::new(1.0, border), StrokeKind::Inside);
         }
     }
@@ -130,7 +130,7 @@ pub fn radio(ui: &mut Ui, is_selected: bool, label: &str) -> Response {
             painter.circle_filled(center, radius, palette.bg_input);
         }
         (true, false) => {
-            let border = if response.hovered() { palette.icon_secondary } else { palette.border_strong };
+            let border = if response.hovered() { palette.icon_secondary } else { palette.border_control };
             painter.circle(center, radius - 0.5, palette.bg_panel, Stroke::new(1.0, border));
         }
     }
