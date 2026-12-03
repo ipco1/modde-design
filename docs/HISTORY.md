@@ -2,6 +2,48 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-02 · Draft partials, track G: document import, web video frames, browser drops
+Rows DR14.3.1, DR14.3.2, DR5.8.3 and DR15.2 of `docs/function-recount.md`. No new `Command` variant: a document
+becomes a page through `ItemCreate` (a `Page` kind), cards through `ItemsConvert` to `notes`, and a web video frame
+through the same `ItemCreate` + `LinkCreate` + `ItemUpdate` as an uploaded video's frame. The readers are pure
+fc-core functions with core tests; one new MCP tool, `document_import`, and a new `still` field on
+`video_frame_grab`.
+- **DR14.3.1 / DR14.3.2 Documents** (`fc-core/src/items/paste_text/document.rs` + `docx.rs`): Markdown, Word
+  (`.docx`) and `pdftotext` output become a `Page`; a first-line heading is the title, else the file name. The Word
+  reader opens the zip with the `zip` crate fc-core already has and the XML with roxmltree (DTDs refused, node and
+  part size caps): Title/Heading 1–3 (by style *name*, so localized files work), quotes, bullet and numbered lists
+  from `numbering.xml` with levels, tables (first row the header), bold, italic, underline, strike, web links;
+  tracked deletions, pictures and text boxes are left out. Caps: 64 MB per file and per XML part, 4 MB of page text
+  (`// ponytail:`), refused rather than cut.
+  - App (`fc-app/src/import.rs`, new `import/documents.rs`): a dropped `.md`/`.markdown`/`.docx` is read on the
+    copy worker and lands as a page; a file that can't be read lands as a file card and the status line says why;
+    a file dropped on a placeholder stays a file. Each new page raises a toast "Added … as a page" with **Split
+    into cards** (`ItemsConvert` to notes). A document file card's menu (`canvas/media_controls.rs`) offers
+    "Import text as a page" and "Add pages as images" for a PDF, "Import as a page" for Word/Markdown; they run on
+    a worker and land right of the card (`document::beside`). PDF pages: up to 30, 1600 px (`MAX_PDF_IMAGE_PAGES`,
+    `PDF_IMAGE_SIDE`, `// ponytail:`). The upload picker got a "Documents" filter. `media/pdf.rs` gained the
+    blocking `page_png`, `text` (pdftotext, output capped) and a public `page_count`.
+  - MCP: `document_import` (`fc-mcp/src/documents.rs`, registered in `tools/file.rs`): `file` or a file card
+    `item`, `into` `page` / `cards` / `images`, `at`, `wall`, `index`. Tests `fc-mcp/tests/document_tools.rs`.
+- **DR5.8.3 Web video frames** (lead's choice, flagged `// ponytail:` in `video.rs`): the services' public stills,
+  no screen capture. `video::WebFrame` (cover, start, middle, end; YouTube's `maxres*`/`hq*` stills on i.ytimg.com,
+  Vimeo only its oEmbed cover at 1280 px), `web_frame_create` (placed like a grabbed frame, credited to the video's
+  page by `frame_origin`). `fc_net::cards::web_video_frame` downloads through `fetch` (SSRF rules hold); a video id
+  that isn't `[A-Za-z0-9_-]` builds no address. App: the web video card's menu "Grab frame ›" (`web.rs`, worker job
+  `net.rs` `Job::WebFrame`). MCP: `video_frame_grab` on a YouTube/Vimeo card, `still` (default cover); `at_ms` is
+  now optional (uploaded videos only).
+- **DR15.2 Browser drops: not built.** On Windows winit 0.30.13 (eframe 0.37) registers an `IDropTarget` that
+  reads only `CF_HDROP`, so a browser's link (`CF_UNICODETEXT`, `UniformResourceLocatorW`) or image (virtual file)
+  is refused at DragEnter. winit master has a data transfer API reading text, URI lists and PNG on Windows
+  (`winit-win32/src/data_transfer.rs`), not in any release eframe uses (winit 0.31.0-beta.4 is the newest). Our
+  own drop target needs winit's turned off in `main.rs` (lead's file) and a hand-written COM `IDropTarget` (unsafe,
+  ~300 lines, redoing file drops too): not contained, so left out. Findings in the `import.rs` ponytail.
+- Verified: `clippy --workspace --all-targets` clean; `test --workspace --no-fail-fast` 1996 passed, 0 failed, 15
+  ignored. Real stills fetched from YouTube (4, 1280×720) and Vimeo (cover) with the ignored fc-net test. Two real
+  Word files (28 and 11 headings) imported through a fresh `fc-mcp` offline: pages with their outline, 29 and 12
+  cards. Not verified: PDF text and page images end to end (no poppler on this machine; the code paths are tested
+  only for the "install poppler" error), and nobody has used the new menu entries, toast or drop in the running app.
+
 ## 2026-12-02 · Draft partials, track A: agent tools
 Rows of `docs/function-recount.md` (Draft, DR16/DR17) finished on the agent side. Every new edit is a core command
 with its apply arm and core tests, an fc-mcp tool and an MCP test (`fc-mcp/tests/agent_draft_tools.rs`).
