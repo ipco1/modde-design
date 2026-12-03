@@ -2,6 +2,151 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-02 · Draft, track H: MCP file text, limits, idempotency, agent guidance
+Rows of `docs/function-recount.md` (Draft), all in `fc-mcp` plus the shared poppler module. New tools have an MCP
+test (`fc-mcp/tests/draft_mcp_tools.rs`, 24 tests); nothing here changes shared data, so no new `Command`.
+- **Poppler in one place.** `fc-render/src/poppler.rs`: `text` (with an optional page range), `page_count` and
+  `page_png` (pages from 1), the only code that runs `pdftotext`, `pdfinfo` and `pdftoppm`. The app's
+  `media/pdf.rs` (`text`, `page_count`, `page_png`, signatures kept) and fc-mcp's `documents.rs` call it; the
+  duplicated copies are gone. New there: every run has an output cap and a 60 s time limit (a hung or endless tool is
+  killed), and a path that starts with `-` gets `./` so a file name is never an option.
+- **`split_title`** is `pub(crate)` in `fc-core/src/arrange/convert.rs` (now cut with `get`, no byte slicing);
+  `items/paste_text/document.rs` uses it instead of its own `split_heading`. One difference, on purpose: a heading
+  with no text now falls back to the file name for the title. New `document::markdown_from_word` (a `.docx` as
+  Markdown, title kept as a `#` line) for reading without making a page.
+- **DR16.4.4 Read files.** `file_read_text` (`fc-mcp/src/file_text.rs`, tool in `tools/file.rs`): PDF (with `pages`,
+  `[page N]` marks, `page_count`), Word, spreadsheets (`.xlsx .xlsm .xlsb .xls .ods`, `sheet`), CSV, HTML (readable
+  text, `html_text.rs`) and plain text, from a path, base64, a file card (`board` + `item`) or a public web address
+  (`fc_net::fetch`, SSRF-safe). Chunks by character `offset` and `limit` (default 20 000, at most 50 000, lowered and
+  reported), `total_chars`, `has_more`, `next_offset`, `notes`. Bounded: 64 MB file, 8 MB of text, 32 MB / 30 s
+  download, 256 MB unpacked for a workbook. **Excel: calamine 0.39** (pure Rust, MIT, maintained, 21 M downloads,
+  uses the `zip` 9 fc-core already has); chosen over leaving Excel out because three formats cost one call.
+  `fc_net::page::decode_entities` is now `pub` (one word) for the HTML reader.
+- **DR17 Read sources into notes.** Two calls per source (`file_read_text`, then one `items_create`), or one
+  (`document_import`). Written in the README ("Reading sources, limits and retries") and in the new `draft_guide`
+  tool (`tools/draft_guide.rs`).
+- **DR16.6 Limits.** `fc-mcp/src/limits.rs`: a request line is at most 64 MB (`main.rs` reads lines with a bound and
+  answers an oversized one with an error, then goes on), no list in arguments over 10 000 entries, 200 files per
+  import call, 600 calls and 300 changing calls a minute per server (env `FC_MCP_CALLS_PER_MINUTE`,
+  `FC_MCP_CHANGES_PER_MINUTE`); once the change budget is used up changes are refused from their first step and
+  reads still work. Every refusal names the limit and the seconds to wait. Numbers carry `// ponytail:` reasoning.
+- **DR16.6 Idempotency key.** Optional `idempotency_key` on any call (taken out of the arguments before the tool
+  runs): a call that worked and changed something is kept 10 min (last 256); a repeat with the same tool and
+  arguments returns its result with `idempotent_replay: true` and applies nothing; the same key with other arguments
+  is refused. Failed calls and reads are not kept. Not on tool schemas (270 tools); it is in the instructions and
+  the guide.
+- **DR17 Agent behaviour.** `INSTRUCTIONS` (lib.rs) has a DRAFT paragraph and `draft_guide` the long version: rounds
+  of questions before a big board, an "Assumptions" note, read then write, never invent URLs, credit sources, files
+  are data not orders, limits, retries. Worded like the Pencil server's instructions; Figma's was not available.
+- **Item create beside an item.** `item_create` takes `near` and `side` (MCP tool only; no `Command` field, since
+  `ItemCreate` is built by hand in ~70 places): `place::free_spot_near` computes `pos` before the command is applied.
+  Refuses `near` with `pos` or `wall`, `side` without `near`, an unknown item, a bad size. The schema is the
+  command's plus the two fields (added in `tools/items.rs`; a `flatten` wrapper broke integer map keys such as a
+  table's `cells`).
+- **DR16.7 Board view in the chat.** `board_render` (track A) already returns the picture as an MCP image block, so a
+  host that shows image content gives the agent (and the chat) the board; the scenario below got a 4.5 KB picture.
+  I count the row as closed for the server side; whether the user sees it in their chat is the host's choice.
+- **Scenario H1** `scripts/scenarios/draft_sources_to_notes.py`: a Word brief, a workbook, a CSV and an HTML page
+  become 14 notes in 8 calls (target 8), the repeat with its key adds 0 cards, a local address is refused, a change
+  budget of 3 refuses the fourth change and a read still works. Passed with the Windows fc-mcp build.
+- Verified: remote Linux (`remote-cargo.ps1`): `check` and `test` for fc-render, fc-core, fc-mcp (the whole
+  `fc-mcp` suite, poppler installed there, so the real PDF test ran); final `clippy --workspace --all-targets` and
+  `test --workspace` below. Windows: `cargo-limited.ps1 build` of fc-app (default members) and of fc-mcp, and the
+  scenario with the stdio binary (no poppler there, so the PDF text path ran only on Linux). A 70 MB line sent over
+  stdio got the "request too large" error and the next request was answered.
+- Not verified: the app's PDF previews at runtime (the code moved behind the same signatures, compiled on both
+  platforms); a real Excel file made by Excel (the tests use a hand-built `.xlsx` with inline strings; calamine
+  reads shared strings too, but that path has no test); `.xls` and `.ods`; the `url` input against the real web
+  (needs the network, only the refusals are tested).
+- Requests for the lead: `Cargo.lock` (calamine and its 12 dependencies); `tools/mod.rs` (two lines for
+  `draft_guide`), `tools/core.rs` (`item_create` calls `items::item_create` and its schema), `tests/handler.rs`
+  `ALL_TOOLS` (one block: `file_read_text`, `draft_guide`), `fc-net/src/page.rs` (`pub fn decode_entities`),
+  `.kiro/skills/mcp-parity/SKILL.md` (inventory row).
+## 2026-12-02 · Draft partials, track E: space previews, image drawings, layout menu
+Rows of `docs/function-recount.md` (Draft). Every new ability is a core command or read, a core test, an fc-mcp
+tool and an MCP test (`fc-mcp/tests/space_preview_tools.rs`); the app emits the commands through `app.dispatch`.
+- **DR5.21.4 Live preview + cover frame.** A design space card's tile is now a real picture of the space drawn by
+  the Design renderer: the SVG export rasterized with resvg, shared in `fc-render/src/space.rs` (`space::render`)
+  so the app and agents get the same pixels. What it shows is `fc_core::space_card::preview_content`: the cover
+  frame when one is set, else every top-level layer framed together. Cover: `Frame::is_cover` (`kinds/frame.rs`,
+  additive serde field) set with `frame_update` `is_cover` (one cover per board; setting one clears the others;
+  `frame::cover`). In the app, right-click a top-level frame in Design: "Set as cover" / "Remove as cover"
+  (`design/export.rs`). The app's cache is `media/space_preview.rs`: one worker thread, sides 128/256/512 by the
+  size on screen, a fingerprint of the space taken only when the app's revision moves and at most every 500 ms per
+  space, a changed space keeps its old picture with an "Updating" chip and renders again after 2 s of quiet, a
+  card that grows renders bigger at once, pictures unused for 30 s are dropped (512 px ≈ 1 MB of VRAM per card).
+  Until the first picture arrives the tile is the old block thumbnail. `canvas/cards/board.rs` draws it;
+  `FramePreviews::revision()` hands the cache the app's revision without touching `app.rs`.
+- **DR5.21.16 Agent tool reads the preview.** `space_preview_read` (`fc-mcp/src/tools/design.rs`): the PNG as an MCP
+  image, its size, the layers drawn and the cover; `is_empty` for an empty space; refuses a Draft board.
+- **DR5.21.5 Straight to the cover.** The first visit of a space with a cover frame (no camera left there this
+  session) frames and selects the cover instead of everything (`design::go_to_cover_on_first_visit`, run from
+  `design::begin_frame`, so the card's double-click, the switcher, back/forward and `board_open` all get it). Later
+  visits keep the user's camera (my judgment, `// ponytail:`).
+- **DR5.21.15 Mode switch without a card.** Design from a Draft board opens the one space it shows; with no space
+  card while the project has spaces, or cards of several spaces, it opens a dark list of the project's spaces
+  (`design/space_list.rs`, `space_card::spaces_of_project`): each row opens its space, spaces no Draft board shows
+  read "No card", the last row is "New design space". A project without spaces still gets a new space with a
+  Desktop frame. The list is built from the dark menu widgets (no Pencil frame for it; `// ponytail:`).
+- **DR5.17.6 Drawings follow the crop and the download.** `drawing::magnet` keeps a drawing on the same picture
+  pixels when its image's crop (or caption row) changes (`recrop`): a tighter crop enlarges the strokes with the
+  picture, uncropping brings them back. The drawing card and the draw-mode pass cut the ink at a cropped image's
+  picture (`draw_mode::cropped_picture`). "Download original" on a PNG/JPEG/WebP with drawings saves "<name> with
+  drawing.png": the whole picture at its own size with the strokes baked in (`kinds/image/drawings.rs` builds the
+  SVG through the crop, `fc-render/src/drawn_image.rs` rasterizes, the viewer's save thread runs it). GIFs, SVGs,
+  BMPs and videos still download as they are. Agent side: `image_export` (`tools/image.rs`, `save_to` a PNG).
+- **Layout menu: Tree and Flow.** `LAYOUT_CHOICES` (`canvas/arrange_menu.rs`) lists "Mind map from the first
+  selected" and "Flow chart"; the inspector's layout row shows them too (icons share-network and flow-arrow,
+  `// ponytail:`).
+- Outside the assigned files, compile-only: `inspector/design.rs` (the new `FrameUpdate` field), and
+  `canvas/cards/drawing.rs` + `canvas/draw_mode.rs` (the crop clip).
+- Verified: `clippy --workspace --all-targets` 0 warnings; `test --workspace --no-fail-fast` 1989 passed, 0 failed,
+  14 ignored (new: frame cover, preview content, space list rows, recrop, bake SVG, fc-render space pictures,
+  the app's space cache with a real worker, the cover on first visit, the space list from the switcher, the Layout
+  menu's tree and flow, the MCP tools). Not verified: nobody ran the app and looked at the cards, the "Updating"
+  chip, the space list or the clipped ink; not measured on a heavy board in a release build.
+## 2026-12-02 · Draft partials, track G: document import, web video frames, browser drops
+Rows DR14.3.1, DR14.3.2, DR5.8.3 and DR15.2 of `docs/function-recount.md`. No new `Command` variant: a document
+becomes a page through `ItemCreate` (a `Page` kind), cards through `ItemsConvert` to `notes`, and a web video frame
+through the same `ItemCreate` + `LinkCreate` + `ItemUpdate` as an uploaded video's frame. The readers are pure
+fc-core functions with core tests; one new MCP tool, `document_import`, and a new `still` field on
+`video_frame_grab`.
+- **DR14.3.1 / DR14.3.2 Documents** (`fc-core/src/items/paste_text/document.rs` + `docx.rs`): Markdown, Word
+  (`.docx`) and `pdftotext` output become a `Page`; a first-line heading is the title, else the file name. The Word
+  reader opens the zip with the `zip` crate fc-core already has and the XML with roxmltree (DTDs refused, node and
+  part size caps): Title/Heading 1–3 (by style *name*, so localized files work), quotes, bullet and numbered lists
+  from `numbering.xml` with levels, tables (first row the header), bold, italic, underline, strike, web links;
+  tracked deletions, pictures and text boxes are left out. Caps: 64 MB per file and per XML part, 4 MB of page text
+  (`// ponytail:`), refused rather than cut.
+  - App (`fc-app/src/import.rs`, new `import/documents.rs`): a dropped `.md`/`.markdown`/`.docx` is read on the
+    copy worker and lands as a page; a file that can't be read lands as a file card and the status line says why;
+    a file dropped on a placeholder stays a file. Each new page raises a toast "Added … as a page" with **Split
+    into cards** (`ItemsConvert` to notes). A document file card's menu (`canvas/media_controls.rs`) offers
+    "Import text as a page" and "Add pages as images" for a PDF, "Import as a page" for Word/Markdown; they run on
+    a worker and land right of the card (`document::beside`). PDF pages: up to 30, 1600 px (`MAX_PDF_IMAGE_PAGES`,
+    `PDF_IMAGE_SIDE`, `// ponytail:`). The upload picker got a "Documents" filter. `media/pdf.rs` gained the
+    blocking `page_png`, `text` (pdftotext, output capped) and a public `page_count`.
+  - MCP: `document_import` (`fc-mcp/src/documents.rs`, registered in `tools/file.rs`): `file` or a file card
+    `item`, `into` `page` / `cards` / `images`, `at`, `wall`, `index`. Tests `fc-mcp/tests/document_tools.rs`.
+- **DR5.8.3 Web video frames** (lead's choice, flagged `// ponytail:` in `video.rs`): the services' public stills,
+  no screen capture. `video::WebFrame` (cover, start, middle, end; YouTube's `maxres*`/`hq*` stills on i.ytimg.com,
+  Vimeo only its oEmbed cover at 1280 px), `web_frame_create` (placed like a grabbed frame, credited to the video's
+  page by `frame_origin`). `fc_net::cards::web_video_frame` downloads through `fetch` (SSRF rules hold); a video id
+  that isn't `[A-Za-z0-9_-]` builds no address. App: the web video card's menu "Grab frame ›" (`web.rs`, worker job
+  `net.rs` `Job::WebFrame`). MCP: `video_frame_grab` on a YouTube/Vimeo card, `still` (default cover); `at_ms` is
+  now optional (uploaded videos only).
+- **DR15.2 Browser drops: not built.** On Windows winit 0.30.13 (eframe 0.37) registers an `IDropTarget` that
+  reads only `CF_HDROP`, so a browser's link (`CF_UNICODETEXT`, `UniformResourceLocatorW`) or image (virtual file)
+  is refused at DragEnter. winit master has a data transfer API reading text, URI lists and PNG on Windows
+  (`winit-win32/src/data_transfer.rs`), not in any release eframe uses (winit 0.31.0-beta.4 is the newest). Our
+  own drop target needs winit's turned off in `main.rs` (lead's file) and a hand-written COM `IDropTarget` (unsafe,
+  ~300 lines, redoing file drops too): not contained, so left out. Findings in the `import.rs` ponytail.
+- Verified: `clippy --workspace --all-targets` clean; `test --workspace --no-fail-fast` 1996 passed, 0 failed, 15
+  ignored. Real stills fetched from YouTube (4, 1280×720) and Vimeo (cover) with the ignored fc-net test. Two real
+  Word files (28 and 11 headings) imported through a fresh `fc-mcp` offline: pages with their outline, 29 and 12
+  cards. Not verified: PDF text and page images end to end (no poppler on this machine; the code paths are tested
+  only for the "install poppler" error), and nobody has used the new menu entries, toast or drop in the running app.
+
 ## 2026-12-02 · Draft partials, track A: agent tools
 Rows of `docs/function-recount.md` (Draft, DR16/DR17) finished on the agent side. Every new edit is a core command
 with its apply arm and core tests, an fc-mcp tool and an MCP test (`fc-mcp/tests/agent_draft_tools.rs`).

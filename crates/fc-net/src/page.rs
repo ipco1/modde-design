@@ -178,7 +178,7 @@ fn text_until_close<'a>(text: &'a str, name: &str) -> (&'a str, &'a str) {
 }
 
 /// `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`, `&#39;`, `&nbsp;` and numeric references. Unknown ones stay.
-fn decode_entities(text: &str) -> String {
+pub fn decode_entities(text: &str) -> String {
     if !text.contains('&') {
         return text.to_owned();
     }

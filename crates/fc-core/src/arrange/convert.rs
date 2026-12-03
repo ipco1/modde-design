@@ -173,15 +173,17 @@ fn with_title(title: &str, body: &str) -> String {
     format!("{heading}\n{body}")
 }
 
-/// A first-line heading as a plain title, and the rest of the text.
-fn split_title(text: &str) -> (String, String) {
+/// A first-line heading as a plain title, and the rest of the text. The title is empty (and the rest is the whole
+/// text) when the text starts with anything but a heading. Also gives a document import its page's title.
+pub(crate) fn split_title(text: &str) -> (String, String) {
     let Some(first) = richtext::lines::lines(text).into_iter().next() else { return (String::new(), text.into()) };
     if !matches!(first.kind, LineKind::Heading(_)) {
         return (String::new(), text.to_owned());
     }
-    let title = richtext::plain_text(&text[first.content.clone()]);
-    let rest = text[first.range.end..].trim_start_matches('\n').to_owned();
-    (title, rest)
+    let (Some(heading), Some(after)) = (text.get(first.content.clone()), text.get(first.range.end..)) else {
+        return (String::new(), text.to_owned());
+    };
+    (richtext::plain_text(heading), after.trim_start_matches('\n').to_owned())
 }
 
 // ------------------------------------------------------------------ notes and to-do lists

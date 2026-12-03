@@ -64,7 +64,7 @@ const ALL_TOOLS: &[&str] = &[
     // Rich text by structure.
     "rich_text_check_toggle", "rich_text_fold_toggle", "rich_text_read",
     // Files, video frames.
-    "file_import", "file_export", "video_frame_grab",
+    "file_import", "document_import", "file_export", "video_frame_grab",
     // Page editor reads and the live editor.
     "page_read", "page_export", "page_open",
     // The people list (assignees, mentions).
@@ -90,6 +90,8 @@ const ALL_TOOLS: &[&str] = &[
     "free_wall_create", "free_wall_collapse", "free_wall_update", "free_wall_theme", "zone_move",
     "present", "board_export", "project_export", "project_import", "board_card_remove", "board_copy_items",
     "prefs_set",
+    // Draft partials, track E: a design space's preview, an image with its drawings baked in.
+    "space_preview_read", "image_export",
     "text_typography", "layout_set", "layout_remove", "layout_child", "layout_wrap",
     "ruler_guide_add", "ruler_guide_move", "ruler_guide_remove",
     "group_create", "group_ungroup", "polygon_update", "paint_update", "vector_edit", "vector_flatten", "vector_boolean",
@@ -113,6 +115,8 @@ const ALL_TOOLS: &[&str] = &[
     "marker_add", "marker_update", "marker_delete", "work_area_set", "render_queue_update",
     // Agent tools for Draft: batch create, free space, page sections, pictures for agents that see (DR16).
     "items_create", "place_find_space", "page_section_replace", "image_view", "board_render",
+    // Agent tools for Draft: read a file's text, how to work on a Draft board.
+    "file_read_text", "draft_guide",
 ];
 
 struct T {

@@ -92,3 +92,45 @@ fn the_first_visit_frames_every_screen_and_the_next_comes_back_to_the_users_came
     let camera = harness.app.canvas.cam;
     assert_eq!((camera.zoom, camera.offset), (left_there.zoom, left_there.offset), "the user's last camera there");
 }
+
+#[test]
+fn the_first_visit_of_a_space_with_a_cover_goes_straight_to_the_cover() {
+    let mut harness = AppHarness::new("cover");
+    let (space, [first, cover]) = harness.space_with_far_screens();
+    let update =
+        fc_core::kinds::frame::FrameUpdate { board: space, item: cover, is_cover: Some(true), ..Default::default() };
+    harness.app.dispatch(Command::Frame(fc_core::kinds::FrameCommand::Update(update))).unwrap();
+    super::open_design_space(&mut harness.app, space);
+    harness.frames(4);
+    assert!(harness.is_on_screen(cover), "the cover is framed");
+    assert!(!harness.is_on_screen(first), "not everything: the view went to the cover");
+    assert_eq!(harness.app.sel.items, vec![cover], "first {first} cover {cover}");
+}
+
+#[test]
+fn the_mode_switch_lists_the_spaces_when_the_board_has_none_or_several_cards() {
+    let mut harness = AppHarness::new("space-list");
+    let (space, _) = harness.space_with_far_screens();
+    let draft = harness.app.current;
+    let card = harness.app.doc.items.iter().find(|item| item.kind == fc_core::ItemKind::BoardRef { board: space });
+    let card = card.unwrap().id;
+    let remove = fc_core::space_card::BoardCardRemove { board: draft, items: vec![card] };
+    harness.app.dispatch(Command::Board(fc_core::board::BoardCommand::CardRemove(remove))).unwrap();
+    super::open_or_create_design_space(&mut harness.app);
+    assert_eq!(harness.app.current, draft, "no space was opened or made");
+    let list = &harness.app.design_ui.space_list;
+    assert!(list.is_open());
+    let row = super::space_list::SpaceRow { space, name: "App screens".into(), has_card: false };
+    assert_eq!(list.rows(), [row], "the space whose card was removed, marked");
+    harness.frames(2);
+    assert!(harness.app.design_ui.space_list.is_open(), "the list stays until a pick, Escape or a click outside");
+}
+
+#[test]
+fn the_mode_switch_opens_the_one_space_the_board_shows() {
+    let mut harness = AppHarness::new("one-space");
+    let (space, _) = harness.space_with_far_screens();
+    super::open_or_create_design_space(&mut harness.app);
+    assert_eq!(harness.app.current, space);
+    assert!(!harness.app.design_ui.space_list.is_open());
+}

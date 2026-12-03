@@ -541,6 +541,31 @@ pub fn paint(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
     }
 }
 
+/// The picture area on screen of the cropped image a drawing is stuck to (DR5.17.6): its ink is cut there, as the
+/// crop cuts the picture. `None` for a drawing on anything else, or on an image shown whole (its strokes may run
+/// past the edges, as drawn).
+// ponytail: one look-up of the image per drawing stuck to a picture and on screen (`Document::item` scans the
+// board); a clip on a turned image is its upright box.
+pub fn cropped_picture(
+    doc: &fc_core::Document,
+    drawing: &Drawing,
+    cam: &super::camera::Camera,
+    rect: egui::Rect,
+) -> Option<egui::Rect> {
+    let image = doc.item(drawing.attached_to?)?;
+    if !matches!(image.kind, ItemKind::Media { .. }) {
+        return None;
+    }
+    let crop = image.image.as_ref().and_then(|edits| edits.crop)?;
+    if crop.is_full() {
+        return None;
+    }
+    let caption = if image.caption.is_empty() { 0.0 } else { fc_core::kinds::image::CAPTION_HEIGHT };
+    let geo = super::paint::Geo::new(cam, rect, &image.transform);
+    let picture = egui::vec2(image.transform.size.x, (image.transform.size.y - caption).max(0.0));
+    Some(geo.sub(egui::Vec2::ZERO, picture))
+}
+
 /// The ink of every shown drawing near the view, so it stays at full strength over the dimmed board. A sketch's
 /// ink is cut off at its frame, as its card does. Only the items near the view are visited (the board index);
 /// while the index is stale this frame, the ink stays dimmed.
@@ -560,6 +585,9 @@ fn paint_drawings_over_dim(app: &FrankApp, painter: &Painter, rect: Rect) {
         let clipped;
         let ink_painter = if drawing.has_frame {
             clipped = painter.with_clip_rect(geo.full().intersect(rect));
+            &clipped
+        } else if let Some(picture) = cropped_picture(&app.doc, drawing, &cam, rect) {
+            clipped = painter.with_clip_rect(picture.intersect(rect));
             &clipped
         } else {
             painter

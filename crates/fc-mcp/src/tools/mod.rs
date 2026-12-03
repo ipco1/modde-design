@@ -17,6 +17,7 @@ mod design;
 mod design_tree;
 mod design_pages;
 mod design_output;
+mod draft_guide;
 mod drawing;
 mod file;
 mod font;
@@ -138,6 +139,7 @@ pub fn tools() -> Vec<Tool> {
         design_tree::tools(),
         design_pages::tools(),
         design_output::tools(),
+        draft_guide::tools(),
         free_wall::tools(),
         output::tools(),
         layout::tools(),

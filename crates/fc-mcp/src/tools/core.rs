@@ -42,12 +42,12 @@ pub(super) fn tools() -> Vec<Tool> {
         Tool {
             name: "item_create",
             desc: Desc::Schema("Applies `item_create`."),
-            schema: || schemars::schema_for!(cmd::ItemCreate),
+            schema: super::items::item_create_schema,
             run: |s, mut args| {
                 if let Some(kind) = args.get_mut("kind") {
                     normalise_kind(kind);
                 }
-                s.apply(fc_core::Command::ItemCreate(parse::<cmd::ItemCreate>(args)?)).and_then(to_json)
+                super::items::item_create(s, args)
             },
         },
         command_tool!("path_create", PathCreate, cmd::PathCreate),

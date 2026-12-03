@@ -5,7 +5,9 @@
 //! is the board's name, renamed when editing ends. A shortcut carries a link badge, and reads as broken once its
 //! board is deleted. Hover draws a dashed outline (`overlays.rs`).
 //!
-//! A design space's card (DR5.21, pen `Card/DesignSpace`) says "Open in Design" under its thumbnail; an empty space
+//! A design space's card (DR5.21, pen `Card/DesignSpace`) says "Open in Design" under its thumbnail, and its tile is
+//! the Design renderer's picture of the space, its cover frame or all its layers (`media/space_preview.rs`, rendered
+//! off the UI thread and redrawn when the space changes, with an "Updating" chip meanwhile); an empty space
 //! shows the Design mark on the canvas grey and "Empty" (`Card/DesignSpace/empty`, DR5.21.3). A shortcut whose
 //! board is in the trash fades, says when it was deleted and has a Restore button (`Card/DesignSpace/deleted`,
 //! DR5.21.9) that sends the trash window's command (`trash_restore`).
@@ -19,6 +21,7 @@ use crate::boards::{self, BoardRequest, IconStyle};
 use crate::canvas::Field;
 use crate::canvas::editor::{EditTarget, EditorSpec};
 use crate::canvas::paint::{self, Anchor, CARD_RADIUS, Fonts, Geo, Line, card_surface, radius, skeleton};
+use crate::media::space_preview::{SpacePicture, SpaceRequest};
 use crate::media::{MediaCache, MediaFrame};
 use crate::theme::{self, vec};
 use eframe::egui::{self, Color32, Painter, Rect, Stroke, StrokeKind, Vec2, epaint, vec2};
@@ -134,7 +137,10 @@ impl Card for BoardCard {
         let painter = paint.painter;
         let geo = view.geo;
         let look = TileLook::of(paint.ws, target.as_ref());
-        let has_thumbnail = paint_thumbnail(painter, paint.media, geo, target.as_ref());
+        let has_thumbnail = match target.as_ref() {
+            Some(space) if is_design_space_with_layers(space) => paint_space_picture(paint, geo, space),
+            _ => paint_thumbnail(painter, paint.media, geo, target.as_ref()),
+        };
         if has_thumbnail {
             paint_icon_chip(paint, geo, &look);
         } else if target.as_ref().is_some_and(is_empty_design_space) {
@@ -449,6 +455,69 @@ fn paint_centered(painter: &Painter, geo: &Geo, line: Line<'_>, center_x: f32, m
     let size = galley.size() / geo.scale;
     let min = vec2(center_x - size.x * 0.5, middle_y - size.y * 0.5);
     painter.add(epaint::TextShape::new(geo.at(min), galley, line.color).with_angle(geo.rotation));
+}
+
+/// A design space with something in it, read from the workspace (not the space on screen).
+fn is_design_space_with_layers(target: &Target<'_>) -> bool {
+    target.board.kind == fc_core::BoardKind::Design && target.doc.is_some_and(|doc| !doc.items.is_empty())
+}
+
+/// A design space's tile (DR5.21.4, pen `Card/DesignSpace`): the Design renderer's picture of its cover frame or of
+/// all its layers (`media/space_preview.rs`), fitted in the tile on the canvas grey, with an "Updating" chip while
+/// a newer picture is on its way. Until the first picture arrives the tile is the block thumbnail. Returns whether
+/// the tile shows the board's content (it always does here).
+fn paint_space_picture(paint: &mut CardPaint<'_>, geo: &Geo, target: &Target<'_>) -> bool {
+    let Some(doc) = target.doc else { return false };
+    let (tile_min, tile) = tile_box(geo);
+    let tile_rect = geo.sub(tile_min, tile);
+    let request = SpaceRequest {
+        space: target.board.id,
+        doc,
+        display_px: tile_rect.size().max_elem() * paint.painter.pixels_per_point(),
+        revision: paint.media.frame_previews.revision(),
+    };
+    let picture = paint.media.space_previews.picture(paint.painter.ctx(), &request);
+    let SpacePicture::Ready { texture, size, is_updating } = picture else {
+        return paint_thumbnail(paint.painter, paint.media, geo, Some(target));
+    };
+    let corners = radius(TILE_RADIUS * geo.scale);
+    let fill = theme::bg_canvas().gamma_multiply(geo.opacity);
+    let backdrop = epaint::RectShape::new(tile_rect, corners, fill, hairline(geo), StrokeKind::Inside);
+    paint.painter.add(backdrop.with_angle(geo.rotation));
+    let inner = tile_rect.shrink(THUMB_PADDING * geo.scale);
+    let fit = (inner.width() / size.x.max(1.0)).min(inner.height() / size.y.max(1.0));
+    let shown = Rect::from_center_size(inner.center(), size * fit);
+    let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+    paint.painter.image(texture, shown, uv, Color32::WHITE.gamma_multiply(geo.opacity));
+    if is_updating {
+        paint_updating_chip(paint, geo);
+    }
+    true
+}
+
+/// The "Updating" chip in the tile's bottom-right corner, while the space's picture is being redrawn.
+// ponytail: the kit's `Card/DesignSpace/updating` badge drawn with the card's chip look (surface, hairline,
+// secondary 12 px text); check its exact colours against the pen.
+fn paint_updating_chip(paint: &mut CardPaint<'_>, geo: &Geo) {
+    if !geo.shows_text(SUMMARY_FONT) {
+        return;
+    }
+    let font = paint.fonts.regular(SUMMARY_FONT);
+    let label = geo.galley(paint.painter, "Updating", font.clone(), theme::text_secondary(), geo.size.x);
+    let width = label.size().x / geo.scale + CHIP_INSET * 2.0;
+    let (tile_min, tile) = tile_box(geo);
+    let min = tile_min + tile - vec2(width + CHIP_INSET, BADGE_SIZE + CHIP_INSET);
+    let corners = radius(f32::from(theme::RADIUS_MD) * geo.scale);
+    let chip = epaint::RectShape::new(
+        geo.sub(min, vec2(width, BADGE_SIZE)),
+        corners,
+        card_surface(),
+        hairline(geo),
+        StrokeKind::Inside,
+    );
+    paint.painter.add(chip.with_angle(geo.rotation));
+    let line = Line { text: "Updating", font, color: theme::text_secondary() };
+    paint_centered(paint.painter, geo, line, min.x + width * 0.5, min.y + BADGE_SIZE * 0.5, width);
 }
 
 /// A design space with nothing in it yet (its card shows `Card/DesignSpace/empty`). The open space reads from

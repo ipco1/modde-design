@@ -23,6 +23,11 @@ image.workspace = true
 # Reads font files and lists installed fonts (`font_import`, `font_system_list`); the same version and features
 # resvg already builds for fc-app.
 fontdb = { version = "0.24", default-features = false, features = ["fs", "fontconfig", "memmap"] }
+# Reads Excel and OpenDocument spreadsheets for `file_read_text` (.xlsx, .xlsm, .xlsb, .xls, .ods). Pure Rust, MIT,
+# maintained (0.39, 2026-11); it unpacks with the same zip version fc-core uses.
+calamine = { version = "0.39", default-features = false }
+# Checks a spreadsheet's unpacked size before calamine reads it, so a zip bomb is refused (`file_text.rs`).
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 
 # The local time zone offset, so `task_list` groups by the user's day like the app (`localtime_r`).
 [target.'cfg(unix)'.dependencies]
@@ -30,3 +35,4 @@ libc = "0.2"
 
 [dev-dependencies]
 tempfile.workspace = true
+# Builds small Word and Excel files (zip archives) for the document and file text tests.
