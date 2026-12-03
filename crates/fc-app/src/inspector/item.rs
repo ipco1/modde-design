@@ -411,3 +411,21 @@ fn authorship(app: &FrankApp, ui: &mut egui::Ui, item: &Item) {
         }
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn editing_x_or_y_in_the_inspector_sends_that_coordinate_alone() {
+        let dir = std::env::temp_dir().join(format!("fc-inspector-xy-{}", std::process::id()));
+        let app = FrankApp::new(Some(dir.clone()));
+        let x = prop_change(&app, 1, Prop::X, 42.0);
+        assert_eq!((x.x, x.y, x.pos), (Some(42.0), None, None), "an animated y gets no key from an edit of x");
+        let y = prop_change(&app, 1, Prop::Y, -7.0);
+        assert_eq!((y.x, y.y, y.pos), (None, Some(-7.0), None));
+        let opacity = prop_change(&app, 1, Prop::Opacity, 50.0);
+        assert_eq!((opacity.opacity, opacity.x, opacity.y), (Some(0.5), None, None), "percent becomes a fraction");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

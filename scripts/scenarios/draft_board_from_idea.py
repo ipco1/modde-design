@@ -25,6 +25,7 @@ from mcp_session import Session  # noqa: E402
 REPO = Path(__file__).resolve().parents[2]
 PROJECT = "/tmp/fc-ma3"
 
+# ponytail: the idea, the mind map's branches and the flow chart's steps are invented sample data for this scenario.
 IDEA = (
     "A one-day shoot of a horror short in a lighthouse: a crew of five. Three scenes (the arrival, the lamp room, the "
     "storm). Props: a lantern, a logbook, a fog machine. Risks: weather and the landowner's permit. Plan it as "
@@ -104,7 +105,7 @@ def board_from_the_idea(session, project):
     created = session.call("items_create", {"board": project, "items": items, "layout": layout, "idempotency_key": "ma3"})
     session.call("board_render", {"board": project, "max_side": 1000})
     session.call("history_checkpoint", {})
-    return len(session.calls) - before, created
+    return session.calls[before:], created
 
 
 def diagram(session, parent, name, items, links, layout):
@@ -129,9 +130,9 @@ def main():
         job_calls, created = board_from_the_idea(session, project)
         view = session.call("board_read", {"board": project})
         kinds = [next(iter(item["kind"])) if isinstance(item["kind"], dict) else item["kind"] for item in view["items"]]
-        print(f"MA3: {job_calls} calls ({', '.join(session.calls[-job_calls:])}), {len(view['items'])} cards: {sorted(set(kinds))}")
+        print(f"MA3: {len(job_calls)} calls ({', '.join(job_calls)}), {len(view['items'])} cards: {sorted(set(kinds))}")
         print("     skipped:", created.get("skipped", "nothing"), "| overlaps:", overlapping(view["items"]))
-        assert job_calls <= 6, f"{job_calls} calls"
+        assert len(job_calls) <= 6, f"{len(job_calls)} calls"
         assert not created.get("skipped"), created["skipped"]
         assert {"Note", "Wall", "Todo", "Kanban"} <= set(kinds), kinds
         assert not overlapping(view["items"]), overlapping(view["items"])

@@ -5,52 +5,31 @@
 //! several at a time and within a time budget, and the one command that follows carries everything: pictures
 //! already stored in `assets/`, link cards with their preview written in, credits as `origin`. An entry that can't
 //! be fetched is skipped with its reason and the rest is made; its place in the call's list is kept in `skipped`.
+//! [`fetch`] does the fetching.
+
+mod fetch;
 
 use crate::Server;
-use fc_core::assets::{self, ImportedAsset};
+use fc_core::assets;
 use fc_core::command::{Command, Outcome, Skipped, SkippedPart};
 use fc_core::gallery;
 use fc_core::items::{ItemRef, ItemsCommand, ItemsCreate, NewItem, NewLayout, NewLink};
-use fc_core::kinds::Bookmark;
-use fc_core::kinds::bookmark::{is_image_url, kind_for_url};
 use fc_core::origin::Origin;
 use fc_core::place::{self, Side};
 use fc_core::{BoardId, ItemKind, V2, project, v2};
-use fc_net::cards::{self, CardFetchError};
-use fc_net::{FetchError, Limits, image_bank};
+use fetch::{FETCH_BUDGET, Fetch, OUT_OF_TIME, WebItem, fetch_all, fetch_from_web};
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc;
-use std::time::{Duration, Instant};
 
 /// Entries of one call that come from the web. Each one is a download or a page fetch, so they are counted apart
 /// from the 500 items a call may hold.
 // ponytail: 40 is Storyflow's limit for one batch; with `FETCH_THREADS` at a time that is about seven rounds of
 // downloads, which fits `FETCH_BUDGET`. Raise both together if a scenario needs more.
-pub const MAX_WEB_ENTRIES: usize = 40;
-/// Fetches that run at the same time.
-// ponytail: 6 is the number of connections a browser opens to one site; a bank or a news site doesn't mind it.
-const FETCH_THREADS: usize = 6;
-/// How long a call may go on starting fetches. An entry not started by then is skipped and says so, so the call
-/// answers within about this time plus one fetch (`PICTURE_LIMITS` bounds that).
-// ponytail: 40 s leaves a host with a 60 s tool timeout room for the command and the answer.
-const FETCH_BUDGET: Duration = Duration::from_secs(40);
-/// What one picture of a batch may take: 32 MB held in memory while it is stored, so `FETCH_THREADS` of them at once
-/// are at most 192 MB, and 30 s. A bigger file goes in with `media_import` or `url_add`.
-const PICTURE_LIMITS: Limits = Limits {
-    timeout: Duration::from_secs(30),
-    max_bytes: 32 * 1024 * 1024,
-    max_redirects: fc_net::DEFAULT_MAX_REDIRECTS,
-};
-
+const MAX_WEB_ENTRIES: usize = 40;
 /// How the core starts the refusal of a call that made nothing (`items/create.rs`).
 const NOTHING_CREATED: &str = "nothing was created: ";
-
-/// Why an entry that was not started before the budget ran out says it was skipped.
-const OUT_OF_TIME: &str = "not fetched: the call's time for fetching ran out. Send this entry again in another call";
 
 // ------------------------------------------------------------------ arguments
 
@@ -139,6 +118,7 @@ impl BatchItem {
 /// What an item of `items_create` is made of: any item kind, or a picture or link fetched from the web.
 #[derive(Clone, Debug, JsonSchema)]
 #[serde(untagged)]
+#[expect(clippy::large_enum_variant, reason = "one per entry of a call, dropped when it ends; boxing buys nothing")]
 pub enum BatchKind {
     Web(WebKind),
     Item(ItemKind),
@@ -183,22 +163,8 @@ impl<'de> Deserialize<'de> for BatchKind {
 
 // ------------------------------------------------------------------ the call
 
-/// What a web entry became.
-enum WebItem {
-    /// A picture stored in `assets/`, with its credit.
-    Picture {
-        asset: ImportedAsset,
-        origin: Origin,
-        name: String,
-    },
-    /// A card made without a download, and what could not be fetched for it.
-    Card { kind: ItemKind, note: Option<String> },
-}
-
-/// Fetches one web entry into the project's `assets/` folder. A function value so a test can stand in for the web.
-type Fetch<'a> = &'a (dyn Fn(&WebKind, &Path) -> Result<WebItem, String> + Sync);
-
 /// What the call makes of one entry, once what needs no network has been checked.
+#[expect(clippy::large_enum_variant, reason = "at most 500 per call, dropped when it ends; boxing buys nothing")]
 enum Step<'a> {
     /// A core entry, ready.
     Ready(NewItem),
@@ -297,125 +263,6 @@ fn check_asset(assets_dir: &Path, asset: &str) -> Result<Option<V2>, String> {
         ));
     }
     Ok(gallery::source_size(assets_dir, asset).map(|[width, height]| v2(width as f32, height as f32)))
-}
-
-// ------------------------------------------------------------------ fetching
-
-/// Runs `fetch` for every job, [`FETCH_THREADS`] at a time, and returns the results in the order of `jobs`. A job not
-/// started before `budget` has passed is not run and comes back as [`OUT_OF_TIME`].
-fn fetch_all(jobs: &[&WebKind], assets_dir: &Path, fetch: Fetch<'_>, budget: Duration) -> Vec<Result<WebItem, String>> {
-    let deadline = Instant::now() + budget;
-    let next_job = AtomicUsize::new(0);
-    let (sender, receiver) = mpsc::channel();
-    std::thread::scope(|scope| {
-        for _ in 0..FETCH_THREADS.min(jobs.len()) {
-            let sender = sender.clone();
-            let next_job = &next_job;
-            scope.spawn(move || {
-                loop {
-                    let at = next_job.fetch_add(1, Ordering::Relaxed);
-                    let Some(web) = jobs.get(at) else { return };
-                    let result = if Instant::now() >= deadline {
-                        Err(OUT_OF_TIME.to_owned())
-                    } else {
-                        fetch(web, assets_dir)
-                    };
-                    if sender.send((at, result)).is_err() {
-                        return;
-                    }
-                }
-            });
-        }
-    });
-    drop(sender);
-    let mut results: Vec<Option<Result<WebItem, String>>> = jobs.iter().map(|_| None).collect();
-    for (at, result) in receiver {
-        results[at] = Some(result);
-    }
-    results
-        .into_iter()
-        .map(|result| result.unwrap_or_else(|| Err(OUT_OF_TIME.to_owned())))
-        .collect()
-}
-
-fn fetch_from_web(web: &WebKind, assets_dir: &Path) -> Result<WebItem, String> {
-    match web {
-        WebKind::FromUrl { url } => from_url(url.trim(), assets_dir),
-        WebKind::FromImageBank { image } => from_image_bank(image, assets_dir),
-    }
-}
-
-/// An image of the bank, with the credit Openverse has for it (read again here, so a credit can't be made up).
-fn from_image_bank(id: &str, assets_dir: &Path) -> Result<WebItem, String> {
-    let image = image_bank::image(id).map_err(|error| error.to_string())?;
-    let (asset, origin) =
-        image_bank::download_with(assets_dir, &image, PICTURE_LIMITS).map_err(|error| error.to_string())?;
-    let name = if image.title.is_empty() {
-        asset.original_name.clone()
-    } else {
-        image.title
-    };
-    Ok(WebItem::Picture { asset, origin, name })
-}
-
-/// What `url_add` makes of an address.
-fn from_url(url: &str, assets_dir: &Path) -> Result<WebItem, String> {
-    let kind = kind_for_url(url).map_err(|error| error.0)?;
-    if is_image_url(url) {
-        return match cards::download_media_with(assets_dir, url, PICTURE_LIMITS) {
-            Ok((asset, origin)) => {
-                let name = asset.original_name.clone();
-                Ok(WebItem::Picture { asset, origin, name })
-            }
-            Err(error) if is_refused_address(&error) => Err(error.to_string()),
-            // Like `url_add` and the app: a picture that can't be downloaded stays as a link to it.
-            Err(error) => Ok(WebItem::Card {
-                kind,
-                note: Some(format!("{url}: the picture could not be downloaded ({error})")),
-            }),
-        };
-    }
-    match kind {
-        ItemKind::Bookmark(bookmark) => link_card(bookmark, url, assets_dir),
-        ItemKind::Map(place) => {
-            let note = format!("{url}: a map card has no map picture yet; map_preview_fetch adds it");
-            Ok(WebItem::Card {
-                kind: ItemKind::Map(place),
-                note: Some(note),
-            })
-        }
-        other => Ok(WebItem::Card {
-            kind: other,
-            note: None,
-        }),
-    }
-}
-
-/// A link card with its preview, or the bare card and what went wrong when the page can't be read.
-fn link_card(bookmark: Bookmark, url: &str, assets_dir: &Path) -> Result<WebItem, String> {
-    match cards::fetch_link_preview(assets_dir, &bookmark) {
-        Ok(preview) => Ok(WebItem::Card {
-            kind: ItemKind::Bookmark(bookmark.with_preview(preview)),
-            note: None,
-        }),
-        Err(error) if is_refused_address(&error) => Err(error.to_string()),
-        Err(error) => {
-            let note = format!("{url}: the preview could not be fetched ({error}); the card keeps its address");
-            Ok(WebItem::Card {
-                kind: ItemKind::Bookmark(bookmark),
-                note: Some(note),
-            })
-        }
-    }
-}
-
-/// Whether the address itself was refused (not a web address, or one on this computer or its network), which is
-/// no reason to make a card for it, as against a server that didn't answer.
-fn is_refused_address(error: &CardFetchError) -> bool {
-    matches!(
-        error,
-        CardFetchError::Fetch(FetchError::BlockedAddress(_) | FetchError::BadUrl(_))
-    )
 }
 
 // ------------------------------------------------------------------ putting it together

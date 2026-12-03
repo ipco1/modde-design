@@ -26,6 +26,7 @@ PROJECT = "/tmp/fc-ma1"
 
 # One wall per theme: its title, what to look for, and a note about it. Six candidates each, so a picture that can't
 # be downloaded doesn't leave the board under twelve.
+# ponytail: the brief, the themes and the notes are invented sample data for this scenario, not product content.
 THEMES = [
     ("Coast and fog", "lighthouse fog", "Fog that hides the tower until it is on top of you. Grey, wet, no horizon."),
     ("The storm", "storm sea waves night", "The storm is the third act: black water, white spray, one light."),
