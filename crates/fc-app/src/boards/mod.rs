@@ -6,12 +6,16 @@
 //! through a `Command` (`Command::Board` in `fc_core::board`, `ItemCreate` for shortcuts); navigation goes through
 //! `app.open_board`. Code that has no `&mut FrankApp` (the inspector, the project tree) asks with [`request`].
 
+pub mod deep_link;
 mod history;
 pub mod icon;
+pub mod instance;
 mod library;
 mod picker;
+pub mod scheme;
 mod settings;
 pub mod space_card;
+pub mod window;
 
 pub use icon::{IconStyle, paint as paint_icon, paint_library};
 
@@ -21,7 +25,7 @@ use crate::shortcuts::{Binding, Group, Keys, Scope};
 use crate::widgets::{self, MenuRowKind, TooltipExt};
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, PointerButton};
 use fc_core::board::{BoardCommand, BoardDuplicate, BoardMoveItems};
-use fc_core::board_info::{board_link, parse_board_link};
+use fc_core::board_info::board_link;
 use fc_core::command::ItemCreate;
 use fc_core::{BoardId, Command, Id, ItemKind, V2, v2};
 use history::NavHistory;
@@ -67,6 +71,13 @@ pub struct BoardsState {
     import: Option<PendingImport>,
     /// A design space's last card was deleted: the question whether to trash the space too (DR5.21.9).
     last_card: Option<space_card::LastCardQuestion>,
+    /// The extra windows (DR2.2.6, window.rs).
+    windows: window::WindowsState,
+    /// Links a second launch handed to this app (instance.rs), read once per frame. None when the folder has no
+    /// lock to hand anything through.
+    inbox: Option<Receiver<instance::Handoff>>,
+    /// Settings > General's c:// registration row (scheme.rs).
+    pub scheme: scheme::SchemeUi,
 }
 
 /// Something a part of the UI without `&mut FrankApp` asks the boards area to do this frame.
@@ -76,6 +87,10 @@ pub enum BoardRequest {
     OpenIconPicker(BoardId),
     Duplicate(BoardId),
     CopyLink(BoardId),
+    /// A board's row in the project tree: open it in a new window.
+    OpenInWindow(BoardId),
+    /// A document's row in the project tree: open its page in a new window.
+    OpenPageInWindow { board: BoardId, item: Id },
 }
 
 /// What a copied image becomes once it is in the project's assets.
@@ -100,6 +115,7 @@ pub fn request(ctx: &egui::Context, request: BoardRequest) {
 
 /// Runs this frame's requests, records navigation, applies a first visit's start zoom and draws the open windows.
 pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
+    poll_inbox(app, ctx);
     for board_request in take_requests(ctx) {
         run_request(app, ctx, board_request);
     }
@@ -116,6 +132,27 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     settings::show(app, ctx);
     picker::show(app, ctx);
     space_card::show_last_card_question(app, ctx);
+    // Last, so the windows draw after everything the main window changed this frame.
+    window::show(app, ctx);
+}
+
+/// Where links from a second launch arrive (instance::Guard::watch_inbox).
+pub fn set_inbox(app: &mut FrankApp, inbox: Receiver<instance::Handoff>) {
+    app.boards_ui.inbox = Some(inbox);
+}
+
+/// Opens what other launches handed over: a link opens, and either way the window comes to the front.
+fn poll_inbox(app: &mut FrankApp, ctx: &egui::Context) {
+    let Some(inbox) = &app.boards_ui.inbox else { return };
+    let handoffs: Vec<instance::Handoff> = inbox.try_iter().collect();
+    for handoff in handoffs {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        let instance::Handoff::Link(link) = handoff else { continue };
+        if let Err(reason) = deep_link::open(app, &link) {
+            app.status = reason;
+        }
+    }
 }
 
 fn take_requests(ctx: &egui::Context) -> Vec<BoardRequest> {
@@ -129,6 +166,21 @@ fn run_request(app: &mut FrankApp, ctx: &egui::Context, board_request: BoardRequ
         BoardRequest::OpenIconPicker(board) => open_icon_picker(app, board),
         BoardRequest::Duplicate(board) => duplicate_board(app, board),
         BoardRequest::CopyLink(board) => copy_link(app, ctx, board),
+        BoardRequest::OpenInWindow(board) => {
+            let result = window::open_board(app, ctx, board);
+            report(app, result);
+        }
+        BoardRequest::OpenPageInWindow { board, item } => {
+            let result = window::open_page(app, ctx, board, item);
+            report(app, result);
+        }
+    }
+}
+
+/// A refusal of a window request goes to the status line.
+fn report(app: &mut FrankApp, result: Result<(), String>) {
+    if let Err(reason) = result {
+        app.status = reason;
     }
 }
 
@@ -278,6 +330,11 @@ pub fn menu_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
         app.open_board(board);
         return ControlFlow::Break(());
     }
+    if row(ui, Icon::ArrowSquareOut, "Open in new window").clicked() {
+        ui.close();
+        let result = window::open_board(app, ui.ctx(), board);
+        report(app, result);
+    }
     if row(ui, Icon::GearSix, "Board settings\u{2026}").clicked() {
         ui.close();
         app.boards_ui.settings = Some(board);
@@ -317,6 +374,7 @@ pub fn tree_menu(ui: &mut egui::Ui, board: BoardId, is_project: bool) {
     let entries = [
         (Icon::GearSix, "Board settings\u{2026}", BoardRequest::OpenSettings(board)),
         (Icon::Smiley, "Change icon\u{2026}", BoardRequest::OpenIconPicker(board)),
+        (Icon::ArrowSquareOut, "Open in new window", BoardRequest::OpenInWindow(board)),
         (Icon::Link, "Copy link", BoardRequest::CopyLink(board)),
     ];
     for (icon, label, board_request) in entries {
@@ -331,37 +389,6 @@ pub fn tree_menu(ui: &mut egui::Ui, board: BoardId, is_project: bool) {
         request(ui.ctx(), BoardRequest::Duplicate(board));
         ui.close();
     }
-}
-
-/// The board a deep link on the command line opens: `fc://board/<id>/<slug>` or `--board <id>`. The other
-/// arguments are left for the caller (the project folder).
-pub fn board_from_args(args: &[String]) -> Option<BoardId> {
-    let mut iter = args.iter();
-    while let Some(arg) = iter.next() {
-        if arg == "--board" {
-            return iter.next().and_then(|id| id.parse().ok());
-        }
-        if let Some(board) = parse_board_link(arg) {
-            return Some(board);
-        }
-    }
-    None
-}
-
-/// The arguments that aren't a deep link (see [`board_from_args`]).
-pub fn args_without_link(args: &[String]) -> Vec<String> {
-    let mut kept = Vec::new();
-    let mut iter = args.iter();
-    while let Some(arg) = iter.next() {
-        if arg == "--board" {
-            iter.next();
-            continue;
-        }
-        if parse_board_link(arg).is_none() {
-            kept.push(arg.clone());
-        }
-    }
-    kept
 }
 
 /// Copies a picked image into the project's assets on a worker thread; [`poll_import`] uses it when it is done.
@@ -456,17 +483,6 @@ mod tests {
             index: None,
         };
         app.dispatch(Command::ItemCreate(create)).unwrap().items[0]
-    }
-
-    #[test]
-    fn a_deep_link_or_board_flag_names_the_board_and_leaves_the_folder() {
-        let args: Vec<String> = ["/tmp/fc", "fc://board/12/the-cellar"].map(String::from).to_vec();
-        assert_eq!(board_from_args(&args), Some(12));
-        assert_eq!(args_without_link(&args), vec!["/tmp/fc".to_owned()]);
-        let flag: Vec<String> = ["--board", "7", "/tmp/fc"].map(String::from).to_vec();
-        assert_eq!(board_from_args(&flag), Some(7));
-        assert_eq!(args_without_link(&flag), vec!["/tmp/fc".to_owned()]);
-        assert_eq!(board_from_args(&["/tmp/fc".to_owned()]), None);
     }
 
     #[test]

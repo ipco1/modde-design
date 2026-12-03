@@ -37,6 +37,10 @@ pub struct BoardSummary {
 
 /// Which count of [`BoardSummary`] an item goes to, or `None` when it isn't counted.
 fn summary_bucket(item: &Item) -> Option<fn(&mut BoardSummary) -> &mut usize> {
+    // A hidden card isn't there for the reader (the project's documents board is one).
+    if item.is_hidden {
+        return None;
+    }
     let bucket: fn(&mut BoardSummary) -> &mut usize = match &item.kind {
         ItemKind::Wall { .. }
         | ItemKind::Drawing(_)

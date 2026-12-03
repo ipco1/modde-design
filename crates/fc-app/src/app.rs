@@ -12,6 +12,8 @@
 //!   `dashboard_ui`, ...), and has one entry the frame loop calls (`dashboard::show`, ...). An area
 //!   adds fields to its own struct, not to `FrankApp`.
 
+pub(crate) mod view_swap;
+
 use crate::autosave::Autosave;
 use crate::canvas::CanvasState;
 use crate::media::MediaCache;
@@ -89,6 +91,9 @@ pub struct FrankApp {
     /// Bumped every time `doc` is (re)taken from the workspace, so after every command, undo, redo and board
     /// switch. Caches of the open board (the canvas's spatial index) rebuild when it changes.
     pub doc_revision: u64,
+    /// Bumped with every doc_revision, and never by a window swap (iew_swap.rs): it says whether the model
+    /// changed since a window last drew, so each window keeps its own doc_revision and its caches stay valid.
+    pub model_revision: u64,
     /// The last feedback for the user ("Copied 3 cards", a refused command). Every new message shows once as a
     /// toast ([`Self::show_status`]).
     pub status: String,
@@ -173,6 +178,7 @@ impl FrankApp {
             journal: Journal::new(&Workspace::default()),
             doc: Document::default(),
             doc_revision: 0,
+            model_revision: 0,
             ws,
             current,
             // The start-up message ("Opened …") isn't news; only later messages raise a toast.
@@ -227,6 +233,7 @@ impl FrankApp {
 
     fn take_doc(&mut self) {
         self.doc_revision = self.doc_revision.wrapping_add(1);
+        self.model_revision = self.model_revision.wrapping_add(1);
         if let Some(b) = self.ws.board_mut(self.current) {
             self.doc = std::mem::take(&mut b.doc);
         }
@@ -306,7 +313,9 @@ impl FrankApp {
 
     /// Switches the canvas to another board (keeps a camera per board).
     pub fn open_board(&mut self, id: BoardId) {
-        if id == self.current || self.ws.board(id).is_none() {
+        // A project's documents board is never a canvas: its pages open in the page editor (project_pages.rs).
+        let is_canvas = self.ws.board(id).is_some_and(|board| board.kind != fc_core::BoardKind::Pages);
+        if id == self.current || !is_canvas {
             return;
         }
         self.canvas.remember_camera(self.current);

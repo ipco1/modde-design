@@ -138,6 +138,7 @@ pub fn board_kind_label(is_project: bool, kind: BoardKind) -> &'static str {
         (false, BoardKind::Board) => "Board",
         (false, BoardKind::Folder) => "Folder",
         (false, BoardKind::Design) => "Design space",
+        (false, BoardKind::Pages) => "Documents",
     }
 }
 

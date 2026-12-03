@@ -36,6 +36,8 @@ pub struct SpaceListState {
     /// The list's top-left corner on screen and the pass it first showed on (the click that opened it doesn't close
     /// it). `None` until it first shows.
     placed: Option<(Pos2, u64)>,
+    /// The list was opened by the mode switcher's Motion: the pick opens its space and then enters Motion.
+    enters_motion: bool,
 }
 
 impl SpaceListState {
@@ -64,7 +66,15 @@ pub fn open(app: &mut FrankApp) {
             has_card,
         })
         .collect();
-    app.design_ui.space_list = SpaceListState { rows: Some(rows), placed: None };
+    app.design_ui.space_list = SpaceListState { rows: Some(rows), placed: None, enters_motion: false };
+}
+
+/// Makes the open list end in Motion: Motion's own switcher asks for a space when the Draft board has no one space,
+/// and the pick must not drop the user in Design instead.
+pub fn enter_motion_after_pick(app: &mut FrankApp) {
+    if app.design_ui.space_list.rows.is_some() {
+        app.design_ui.space_list.enters_motion = true;
+    }
 }
 
 /// What the user picked in the list.
@@ -106,12 +116,30 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     let is_opening_click = ctx.cumulative_pass_nr() == opened_on_pass;
     let is_dismissed = ctx.input(|input| input.key_pressed(egui::Key::Escape))
         || (!is_opening_click && area.response.clicked_elsewhere());
+    finish(app, pick, is_dismissed);
+}
+
+/// Closes the list on a pick or a dismissal and runs the pick: opens or makes the space, and from Motion's switcher
+/// goes on into Motion.
+fn finish(app: &mut FrankApp, pick: Option<Pick>, is_dismissed: bool) {
+    let enters_motion = app.design_ui.space_list.enters_motion;
     if pick.is_some() || is_dismissed {
         app.design_ui.space_list.rows = None;
     }
     match pick {
         Some(Pick::Space(space)) => super::open_design_space(app, space),
         Some(Pick::NewSpace) => super::create_design_space(app),
-        None => {}
+        None => return,
+    }
+    if enters_motion {
+        crate::motion::enter(app);
+    }
+}
+
+#[cfg(test)]
+impl SpaceListState {
+    /// Picks `space` as a click on its row would, for the tests of what a pick leads to.
+    pub fn pick_for_test(app: &mut FrankApp, space: BoardId) {
+        finish(app, Some(Pick::Space(space)), false);
     }
 }

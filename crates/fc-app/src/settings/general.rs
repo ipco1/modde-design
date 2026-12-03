@@ -48,6 +48,9 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
         rows::status_pill(ui, PillStatus::Ok, "On");
     });
 
+    rows::section_title(ui, "Links");
+    links_row(app, ui);
+
     rows::section_title(ui, "Updates");
     let mut checks_for_updates = prefs.checks_for_updates;
     rows::row(ui, "Check for updates automatically", "", |ui| {
@@ -90,6 +93,23 @@ pub(super) fn pick_projects_folder(app: &mut FrankApp, window: &eframe::Frame) {
     let Some(folder) = dialog.pick_folder() else { return };
     let set = PrefsSet { projects_folder: Some(Some(folder.display().to_string())), ..Default::default() };
     super::apply(app, &set);
+}
+
+/// Make `fc://` links open this app, or stop. Registering is the user's choice (`boards::scheme`): it writes the
+/// current user's registry or desktop entries, never needs admin rights, and Remove undoes it. UI-only for MCP: it
+/// changes this computer's settings, not the project.
+fn links_row(app: &mut FrankApp, ui: &mut Ui) {
+    let scheme = &mut app.boards_ui.scheme;
+    scheme.poll(ui.ctx());
+    let description = scheme.description();
+    let label = scheme.button_label();
+    let is_clicked = rows::row(ui, "Open Modde links", &description, |ui| match label {
+        Some(label) => widgets::button(ui, ButtonKind::Secondary, ButtonSize::Small, None, label).clicked(),
+        None => false,
+    });
+    if is_clicked {
+        scheme.toggle(ui.ctx());
+    }
 }
 
 /// "Version 0.1.2", what the last check found, and Check now (or the newer version's page).

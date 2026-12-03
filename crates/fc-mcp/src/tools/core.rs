@@ -4,7 +4,7 @@ use super::{Desc, NoArgs, Tool, command_tool, parse, to_json};
 use crate::media::MediaImport;
 use fc_core::command as cmd;
 use fc_core::query::{self, BoardReadArgs, BoardSearchArgs, TreeArgs};
-use fc_core::remote::{BoardOpen, Request, SelectionSet, ViewCommand, ViewSet};
+use fc_core::remote::{BoardOpen, LinkOpen, Request, SelectionSet, ViewCommand, ViewSet};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -172,6 +172,7 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         // Live only: things that exist only in a running app.
         view_tool!("board_open", BoardOpen),
+        view_tool!("link_open", LinkOpen),
         view_tool!("selection_set", SelectionSet),
         view_tool!("view_set", ViewSet),
         Tool {

@@ -60,11 +60,19 @@ fn main() -> eframe::Result {
     // Optional arguments: project folder (default: $FRANKENCANVAS_HOME or ~/Documents/Frankencanvas), and a board
     // link (`fc://board/<id>/<slug>` or `--board <id>`) to open.
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let board = boards::board_from_args(&args);
-    let from_args = boards::args_without_link(&args).into_iter().next().map(std::path::PathBuf::from);
+    let link = fc_core::deep_link::from_args(&args);
+    let from_args = fc_core::deep_link::without_link(&args).into_iter().next().map(std::path::PathBuf::from);
     // A folder on the command line wins over the one picked in Settings › General.
     let path = from_args.or_else(prefs::saved_projects_folder);
-    crash::install(&crash::project_root(path.as_ref()));
+    let root = crash::project_root(path.as_ref());
+    crash::install(&root);
+    // One app per project folder: a second launch (the system starting us for an fc:// link) hands its link to the
+    // first and ends here, instead of running a second process that would overwrite the first one's saves.
+    let guard = match boards::instance::start(&root, link.as_ref()) {
+        boards::instance::Launch::First(guard) => guard,
+        boards::instance::Launch::HandedOver => return Ok(()),
+    };
+    let holds_lock = guard.holds_lock();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Frankencanvas")
@@ -79,13 +87,20 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "Frankencanvas",
         options,
-        Box::new(|cc| {
+        Box::new(move |cc| {
             theme::apply(&cc.egui_ctx);
             // The user's theme (and reduced motion) before the first frame, so the window never flashes light.
             prefs::apply_at_startup(&cc.egui_ctx);
             let mut app = app::FrankApp::new(path);
-            if let Some(board) = board {
-                app.open_board(board);
+            if holds_lock
+                && let Some(inbox) = boards::instance::watch_inbox(&root, &cc.egui_ctx)
+            {
+                boards::set_inbox(&mut app, inbox);
+            }
+            if let Some(link) = link
+                && let Err(reason) = boards::deep_link::open(&mut app, &link)
+            {
+                app.status = reason;
             }
             Ok(Box::new(app))
         }),

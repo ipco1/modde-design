@@ -239,6 +239,7 @@ fn next_board(ws: &mut Workspace, parent: BoardId, source_board: BoardId, center
         BoardKind::Board => "New board",
         BoardKind::Folder => "New folder",
         BoardKind::Design => "New design space",
+        BoardKind::Pages => return Err(CommandError("documents have no canvas to place boards on".to_owned())),
     };
     let Some(board) = ws.add_child(parent, name, kind, center) else {
         return Err(CommandError(format!("board {parent} does not exist")));

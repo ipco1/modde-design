@@ -276,7 +276,10 @@ fn follow_link(app: &mut FrankApp, ctx: &egui::Context, link: &LinkTarget) {
             if *board != app.current {
                 app.open_board(*board);
             }
-            center_on_item(app, *item);
+            // A page of a project's documents board has no canvas to centre: the board stays as it is.
+            if *board == app.current {
+                center_on_item(app, *item);
+            }
             crate::page_editor::open(app, *board, *item);
         }
     }
