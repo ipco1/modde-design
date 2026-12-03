@@ -421,8 +421,8 @@ fn cli_args() {
     let a = |v: &[&str]| parse_args(v.iter().map(|s| s.to_string()));
     let c = a(&["--project", "/x/p", "--offline"]).unwrap().unwrap();
     assert_eq!((c.root.to_str().unwrap(), c.force_offline), ("/x/p", true));
-    let home = std::env::var("HOME").unwrap();
-    assert_eq!(a(&["--project=~/fc"]).unwrap().unwrap().root, Path::new(&home).join("fc"));
+    let home = fc_mcp::media::home_dir().expect("a home folder: HOME, or USERPROFILE on Windows");
+    assert_eq!(a(&["--project=~/fc"]).unwrap().unwrap().root, home.join("fc"));
     assert_eq!(a(&[]).unwrap().unwrap().root, project::default_root());
     assert!(a(&["--help"]).unwrap().is_none());
     assert!(a(&["--bogus"]).is_err());

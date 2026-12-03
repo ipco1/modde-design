@@ -27,7 +27,8 @@ mod cursor;
 
 pub use clients::{AgentClient, ClientKey, ClientState, KnownAgent, ago as ago_label, order as order_clients};
 pub use cursor::AgentCursor;
-#[cfg(test)]
+// For the Settings tests that talk to the Unix socket.
+#[cfg(all(test, unix))]
 pub(crate) use {
     ask::NOT_ALLOWED,
     clients::{APP_VERSION, DISCONNECTED},

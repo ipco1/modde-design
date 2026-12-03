@@ -763,7 +763,8 @@ fn encode_png(w: u32, h: u32, rgba: Vec<u8>) -> Option<Vec<u8>> {
 }
 
 /// Clipboard text → file paths, if every line names an existing file. Accepts plain paths,
-/// `file://` URIs (text/uri-list, `#` comments) and GNOME's `copy`/`cut` first line.
+/// `file://` URIs (text/uri-list, `#` comments), GNOME's `copy`/`cut` first line and, on Windows, the
+/// double-quoted paths of Explorer's "Copy as path".
 pub fn parse_path_list(text: &str, exists: impl Fn(&Path) -> bool) -> Option<Vec<PathBuf>> {
     let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).peekable();
     if lines.peek().is_some_and(|l| *l == "copy" || *l == "cut") {
@@ -771,6 +772,11 @@ pub fn parse_path_list(text: &str, exists: impl Fn(&Path) -> bool) -> Option<Vec
     }
     let mut paths = Vec::new();
     for line in lines {
+        // A Windows file name can't hold `"`, so quotes around a line only wrap it. On Unix they can be the name's.
+        let line = match line.strip_prefix('"').and_then(|rest| rest.strip_suffix('"')) {
+            Some(inner) if cfg!(windows) => inner,
+            _ => line,
+        };
         let path = match line.strip_prefix("file://") {
             Some(rest) => uri_path(rest)?,
             None => PathBuf::from(line),
@@ -966,6 +972,8 @@ mod tests {
         assert!(grid_centers(&[], v2(0.0, 0.0), 280.0, 16.0).is_empty());
     }
 
+    // `/tmp/…` is absolute only on Unix; Windows paths start with a drive.
+    #[cfg(unix)]
     #[test]
     fn parses_paths_and_uris() {
         let yes = |_: &Path| true;
@@ -973,6 +981,21 @@ mod tests {
         assert_eq!(got, vec![PathBuf::from("/tmp/a b.png"), PathBuf::from("/tmp/c.gif")]);
         let gnome = parse_path_list("copy\nfile://localhost/tmp/x.mp4", yes).unwrap();
         assert_eq!(gnome, vec![PathBuf::from("/tmp/x.mp4")]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn parses_windows_paths_and_uris() {
+        let yes = |_: &Path| true;
+        let text = "file:///C:/Users/me/a%20b.png\r\n# comment\r\nC:\\Users\\me\\c.gif\r\n";
+        let got = parse_path_list(text, yes).unwrap();
+        assert_eq!(got, vec![PathBuf::from("C:/Users/me/a b.png"), PathBuf::from("C:\\Users\\me\\c.gif")]);
+        let localhost = parse_path_list("file://localhost/D:/x.mp4", yes).unwrap();
+        assert_eq!(localhost, vec![PathBuf::from("D:/x.mp4")]);
+        // Explorer's "Copy as path", one file or several.
+        let copied = parse_path_list("\"C:\\My files\\a.png\"\r\n\"C:\\b.gif\"", yes).unwrap();
+        assert_eq!(copied, vec![PathBuf::from("C:\\My files\\a.png"), PathBuf::from("C:\\b.gif")]);
+        assert!(parse_path_list("/tmp/a.png", yes).is_none(), "no drive: not a Windows file");
     }
 
     #[test]

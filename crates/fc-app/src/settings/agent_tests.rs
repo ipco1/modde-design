@@ -34,6 +34,8 @@ fn kiro() -> ClientHello {
     hello("Kiro", 1, crate::remote::APP_VERSION)
 }
 
+// Needs the live socket (Unix only): without it the page is the "Unavailable" one and has none of these controls.
+#[cfg(unix)]
 #[test]
 fn the_page_shows_the_pens_rows_in_order() {
     let _turn = lock();
@@ -67,6 +69,8 @@ fn the_page_shows_the_pens_rows_in_order() {
     assert!(running.rect.right() < stop.rect.left(), "the pill, then its button");
 }
 
+// Needs the live socket (Unix only): without it the page is the "Unavailable" one and has none of these controls.
+#[cfg(unix)]
 #[test]
 fn the_access_switches_write_their_preferences_and_never_reach_the_board() {
     let _turn = lock();
@@ -85,6 +89,8 @@ fn the_access_switches_write_their_preferences_and_never_reach_the_board() {
     reset_agent_prefs();
 }
 
+// Needs the live socket (Unix only): without it the page is the "Unavailable" one and has none of these controls.
+#[cfg(unix)]
 #[test]
 fn stop_shows_the_stopped_state_and_start_brings_the_server_back() {
     let _turn = lock();
@@ -108,6 +114,8 @@ fn stop_shows_the_stopped_state_and_start_brings_the_server_back() {
     reset_agent_prefs();
 }
 
+// Needs the live socket (Unix only): without it the page is the "Unavailable" one and has none of these controls.
+#[cfg(unix)]
 #[test]
 fn copy_config_copies_a_config_that_runs_fc_mcp_on_this_project() {
     let mut harness = AppHarness::open_at("agent-copy", Section::Agent);
@@ -161,6 +169,8 @@ fn an_older_fc_mcp_shows_an_error_and_retry_takes_it_off_until_it_calls_again() 
     assert!(harness.shows("Claude Desktop"), "listed again when it calls");
 }
 
+// Needs the live socket (Unix only): without it the page is the "Unavailable" one and has none of these controls.
+#[cfg(unix)]
 #[test]
 fn an_agent_seen_on_an_earlier_run_is_idle_and_forget_takes_it_off() {
     let _turn = lock();
@@ -251,6 +261,27 @@ fn an_agents_change_shows_its_cursor_and_its_finished_turn_a_notice() {
     assert!(done.ok);
     assert!(harness.shows("Kiro finished"));
     assert!(harness.shows("1 change on Test"));
+}
+
+/// Where live mode has no socket (Windows today) the server can't run: the page says why, offers no Start or Stop,
+/// and the access rows wait for a server, as they do while it is stopped.
+#[cfg(not(unix))]
+#[test]
+fn without_a_socket_the_page_says_why_and_the_access_rows_wait() {
+    let _turn = lock();
+    reset_agent_prefs();
+    let mut harness = AppHarness::open_at("agent-no-socket", Section::Agent);
+    let rows = ["Let agents edit", "Ask before an agent deletes", "No agent connected"];
+    for label in ["Unavailable", super::NO_SOCKET].into_iter().chain(rows) {
+        assert!(harness.shows(label), "{label}");
+    }
+    for label in ["Stop", "Start", "Show the agent's cursor", "Copy config"] {
+        assert!(!harness.shows(label), "{label}");
+    }
+    harness.click_row_control("Let agents edit");
+    assert!(crate::prefs::get().agents_can_edit, "disabled without a server");
+    assert!(!harness.board_was_clicked());
+    reset_agent_prefs();
 }
 
 #[test]

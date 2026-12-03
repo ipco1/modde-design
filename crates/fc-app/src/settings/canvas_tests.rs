@@ -324,9 +324,14 @@ fn a_switch_row_without_a_description_is_as_tall_as_the_pen_draws_it_in_every_se
     assert_eq!(title_pitch(Section::Canvas, "Double-click adds a note", "Keep the tool after use"), 41.0);
     let version = format!("Version {}", super::super::updates::VERSION);
     assert_eq!(title_pitch(Section::General, "Check for updates automatically", &version), 41.0);
+    // The cursor row needs a running server, and only the Unix socket runs one.
+    #[cfg(unix)]
     assert_eq!(title_pitch(Section::Agent, "Ask before an agent deletes", "Show the agent's cursor"), 41.0);
     // With a description: 12 + 16 + 2 + 14 + 12 + 1.
     assert_eq!(title_pitch(Section::Notifications, "Comments and mentions", "Play a sound"), 57.0);
+    // Without the socket the Agent page has no cursor row; its switch row with a description is measured instead.
+    #[cfg(not(unix))]
+    assert_eq!(title_pitch(Section::Agent, "Let agents edit", "Ask before an agent deletes"), 57.0);
 }
 
 #[test]

@@ -2,6 +2,40 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-02 · Windows: clippy and tests clean (Windows)
+- Clippy (lint attributes that only held on one system):
+  - `fc-app/src/remote/clients.rs`: `Disconnected`, `Registry::saw` and `client_named_in` expect `dead_code` only
+    in a non-test build off Unix (this file's tests use them everywhere); the `expect(unused_imports)` on
+    `ClientHello, Request` is gone, since the (dead) functions name those types on every system.
+  - `fc-app/src/remote.rs`: the test-only re-exports (`NOT_ALLOWED`, `APP_VERSION`, `DISCONNECTED`) are
+    `cfg(all(test, unix))`, like the socket tests that read them.
+  - `fc-app/src/reminders.rs`: `Message::Notify` expects `dead_code` off Linux, where the worker drops it.
+  - On Linux every one of these attributes is inactive, as before.
+- Real Windows bugs fixed:
+  - `fc-mcp/src/media.rs` `expand_tilde` read only `HOME`, which Windows usually lacks, so `~/x` (in
+    `--project` and every file argument) stayed literal. New `media::home_dir()`: `HOME`, else on Windows
+    `USERPROFILE` (as `fc_core::project::default_root`); on Windows `~\x` expands too. Linux unchanged.
+  - `fc-app/src/import.rs` `parse_path_list`: on Windows a line wrapped in double quotes (Explorer's "Copy as
+    path") is unwrapped, so pasting it imports the file instead of making a note. Linux keeps quotes as part of
+    the name. Judgment call: not asked for, found while checking the parser on Windows.
+- Tests made platform-correct (the code was right):
+  - `settings/agent_tests.rs`: the five tests that need a running server are `cfg(unix)`. Without the socket the
+    page is the "Unavailable" one by design (access rows disabled, no cursor row, no Copy config), so
+    `the_access_switches…` failing was the disabled switch, not test order. New Windows test
+    `without_a_socket_the_page_says_why_and_the_access_rows_wait` covers that page.
+  - `settings/canvas_tests.rs`: the Agent pitch uses the cursor row on Unix and "Let agents edit" (57 px, with a
+    description) elsewhere.
+  - `topbar/share.rs`: the MCP config test uses an absolute path of each system (`C:\tmp\…` on Windows).
+  - `import.rs`: the `/tmp` cases are Unix only; new `parses_windows_paths_and_uris`.
+  - `fc-mcp/tests/handler.rs` `cli_args` uses `media::home_dir()`; `tests/motion_tools.rs` compares the
+    exported path with `Path::ends_with` (tools report the system's own path, backslashes on Windows, as the
+    webm test already did).
+- Found, not changed: with no socket the Agent page's empty block says "Start the server, then add Frankencanvas
+  to your agent." but offers no Start.
+- Verified on Windows (`scripts/cargo-limited.ps1`): `clippy --workspace --all-targets` 0 warnings;
+  `test --workspace --no-fail-fast` 1927 passed, 0 failed, 14 ignored. Not verified: Linux (no build there);
+  every cfg change was reasoned for both systems.
+
 ## 2026-12-02 — Modde logo and brand palette in the Pencil kit (Windows)
 - `modde ui.pen` (was `kiroween thing.pen`; replaced by the owner's updated copy and renamed to the owner's file
   name; references in AGENTS.md, README, design docs and the `theme.rs` / `widgets.rs` comments follow, older

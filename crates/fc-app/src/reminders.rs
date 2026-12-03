@@ -564,6 +564,10 @@ mod desktop {
     /// What the worker does.
     pub enum Message {
         /// A desktop notification with a title and a body.
+        #[cfg_attr(
+            not(target_os = "linux"),
+            expect(dead_code, reason = "desktop notifications are Linux only; elsewhere the worker drops them")
+        )]
         Notify { summary: String, body: String },
         /// The notice chime (Settings › Notifications › Play a sound).
         Chime,
