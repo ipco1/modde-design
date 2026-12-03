@@ -118,7 +118,16 @@ file's `ADD` slice instead; `cards::ADD_ENTRIES` collects them into the last sec
 The move drag snaps the first dragged item with `snap::snap_item(app, item, center)` and moves the rest of the
 selection by the same amount; the resize drag snaps the new size with `snap_size`. With the board's grid snapping on
 (inverted by Ctrl/⌘ while dragging), the item's top-left corner lands on the grid; otherwise its edges and centre
-snap to the items on screen and `overlays.rs` draws the guides. `snap_point` snaps a bare point to the grid.
+snap to the items on screen and `overlays.rs` draws the guides. `snap_point` snaps a bare point to the grid. A
+resize that keeps its aspect ratio (images, text labels, any card with Shift) tries the pulled edge of each axis
+against the guides, takes the nearer snap and lets the other side follow (`drag::snap_size_keeping_aspect`).
+
+## Search marks on cards
+
+While the find bar or an opened result marks words (`search/highlight.rs`), the paint loop sets `Geo::marked_item` on
+the cards that matched. A card marks its own words, never its chrome: `Geo::content_line_mid` for a title, a name or a
+caption, and `search::paint_card_words` before painting a rich text layout (a note, a page preview, a task, a table
+cell, a comment message). Lines drawn with `line_mid` (counts, times, hints) are never marked.
 
 ## Per-frame work and the board index
 
