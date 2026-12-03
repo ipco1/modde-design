@@ -1,15 +1,11 @@
 //! What a host reads from `tools/list`: every tool's arguments are one object, and the list stays within what a
 //! model's context can hold.
 
-mod common;
-
-use common::Session;
 use serde_json::Value;
 
 fn listed_tools() -> Vec<Value> {
-    let mut session = Session::new();
-    let list = session.rpc("tools/list", serde_json::json!({}));
-    list["result"]["tools"].as_array().unwrap().clone()
+    let (mut server, _dir) = server_started_with(&[]);
+    listed(&mut server)
 }
 
 #[test]
@@ -69,7 +65,8 @@ fn the_paste_tools_describe_a_clip_in_a_few_lines_and_the_whole_list_stays_under
 // ------------------------------------------------------------------------------------------------ toolsets
 
 fn rpc(server: &mut fc_mcp::Server, method: &str, params: Value) -> Value {
-    server.handle(serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params })).expect("a reply")
+    let message = serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+    server.handle(message).expect("a reply")
 }
 
 /// An offline server started with these command-line arguments, as a host starts it.
@@ -98,14 +95,17 @@ fn a_draft_server_lists_the_mood_board_tools_only_and_its_instructions_leave_out
     let all_tools = listed(&mut all);
     let draft_tools = listed(&mut draft);
     let draft_names = names(&draft_tools);
-    for kept in ["board_read", "items_create", "media_import", "file_read_text", "page_update", "table_sort", "board_render"] {
-        assert!(draft_names.contains(&kept), "{kept} is a mood board tool");
+    let kept = ["board_read", "items_create", "media_import", "file_read_text", "page_update", "table_sort"];
+    for name in kept {
+        assert!(draft_names.contains(&name), "{name} is a mood board tool");
     }
-    for dropped in ["design_apply", "motion_apply", "composition_create", "keys_set", "layout_set", "variables_set", "frame_create"] {
-        assert!(!draft_names.contains(&dropped), "{dropped} is not");
+    let dropped = ["design_apply", "motion_apply", "composition_create", "keys_set", "layout_set", "frame_create"];
+    for name in dropped {
+        assert!(!draft_names.contains(&name), "{name} is not");
     }
     let size = |tools: &[Value]| Value::Array(tools.to_vec()).to_string().len();
-    assert!(draft_tools.len() < all_tools.len() && draft_tools.len() > 100, "{} of {}", draft_tools.len(), all_tools.len());
+    let (draft_count, all_count) = (draft_tools.len(), all_tools.len());
+    assert!(draft_count < all_count && draft_count > 100, "{draft_count} of {all_count}");
     assert!(size(&draft_tools) * 10 < size(&all_tools) * 7, "the draft list is at most 70 % of the whole one");
 
     let init = |server: &mut fc_mcp::Server| {
@@ -128,12 +128,14 @@ fn a_tool_that_is_not_listed_is_an_unknown_tool_when_called() {
 
 #[test]
 fn only_tools_and_without_tools_narrow_the_list_by_name_prefix() {
-    let (mut server, _dir) = server_started_with(&["--only-tools", "board_,workspace_tree", "--without-tools", "board_export,board_render"]);
+    let arguments = ["--only-tools", "board_,workspace_tree", "--without-tools", "board_export,board_render"];
+    let (mut server, _dir) = server_started_with(&arguments);
     let tools = listed(&mut server);
     let listed_names = names(&tools);
     assert!(listed_names.contains(&"board_read") && listed_names.contains(&"workspace_tree"));
     assert!(!listed_names.contains(&"board_export") && !listed_names.contains(&"board_render"));
-    assert!(listed_names.iter().all(|name| name.starts_with("board_") || *name == "workspace_tree"), "{listed_names:?}");
+    let is_asked_for = |name: &&str| name.starts_with("board_") || *name == "workspace_tree";
+    assert!(listed_names.iter().all(is_asked_for), "{listed_names:?}");
     // The Design and Motion paragraphs are left out when their tools are.
     let reply = rpc(&mut server, "initialize", serde_json::json!({}));
     assert!(!reply["result"]["instructions"].as_str().unwrap().contains("DESIGN (screens"));
@@ -146,6 +148,7 @@ fn bad_toolset_arguments_are_refused_with_what_to_use_instead() {
     assert!(parse(&["--toolset"]).unwrap_err().contains("--toolset needs a name"));
     assert!(parse(&["--only-tools", " , "]).unwrap_err().contains("--only-tools:"));
     assert!(parse(&["--without-tools", "table_;kanban_"]).unwrap_err().contains("is not part of a tool name"));
-    let config = parse(&["--toolset", "draft", "--without-tools", "table_", "--without-tools", "kanban_"]).unwrap().unwrap();
+    let repeated = ["--toolset", "draft", "--without-tools", "table_", "--without-tools", "kanban_"];
+    let config = parse(&repeated).unwrap().unwrap();
     assert_eq!(config.tools.without, ["table_", "kanban_"], "the flag can be repeated");
 }

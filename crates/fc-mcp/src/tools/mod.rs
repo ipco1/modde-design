@@ -133,25 +133,36 @@ struct FoldedBranches {
     required: Vec<Value>,
 }
 
+/// A property that is a constant in each branch (the tag), with the constants it takes.
+struct Tag {
+    property: String,
+    values: Vec<TagValue>,
+}
+
+/// One constant of a tag and the description of the branch it picks.
+struct TagValue {
+    value: String,
+    branch_description: Option<String>,
+}
+
 /// The properties and the common requirements of `branches`, or `None` when a branch isn't an object with
 /// properties (then the schema is left as it is).
 fn fold_branches(branches: &[Value]) -> Option<FoldedBranches> {
     let mut properties = serde_json::Map::new();
-    // For each property that is a constant in a branch: its values, each with the branch's description.
-    let mut tags: Vec<(String, Vec<(String, Option<String>)>)> = Vec::new();
+    let mut tags: Vec<Tag> = Vec::new();
     let mut required: Option<Vec<Value>> = None;
     for branch in branches {
         let own = branch.get("properties")?.as_object()?;
         let description = branch.get("description").and_then(Value::as_str).map(str::to_owned);
         for (name, property) in own {
-            match property.get("const").and_then(Value::as_str) {
-                Some(value) => match tags.iter_mut().find(|(tag, _)| tag == name) {
-                    Some((_, values)) => values.push((value.to_owned(), description.clone())),
-                    None => tags.push((name.clone(), vec![(value.to_owned(), description.clone())])),
-                },
-                None => {
-                    properties.entry(name.clone()).or_insert_with(|| property.clone());
-                }
+            let Some(constant) = property.get("const").and_then(Value::as_str) else {
+                properties.entry(name.clone()).or_insert_with(|| property.clone());
+                continue;
+            };
+            let tag_value = TagValue { value: constant.to_owned(), branch_description: description.clone() };
+            match tags.iter_mut().find(|tag| tag.property == *name) {
+                Some(tag) => tag.values.push(tag_value),
+                None => tags.push(Tag { property: name.clone(), values: vec![tag_value] }),
             }
         }
         let own_required: Vec<Value> = branch.get("required").and_then(Value::as_array).cloned().unwrap_or_default();
@@ -160,17 +171,18 @@ fn fold_branches(branches: &[Value]) -> Option<FoldedBranches> {
             Some(common) => common.into_iter().filter(|name| own_required.contains(name)).collect(),
         });
     }
-    for (name, values) in tags {
-        let names: Vec<&str> = values.iter().map(|(value, _)| value.as_str()).collect();
-        let explained: Vec<String> = values
+    for tag in tags {
+        let names: Vec<&str> = tag.values.iter().map(|tag_value| tag_value.value.as_str()).collect();
+        let explained: Vec<String> = tag
+            .values
             .iter()
-            .map(|(value, text)| match text {
-                Some(text) => format!("`{value}`: {text}"),
-                None => format!("`{value}`"),
+            .map(|tag_value| match &tag_value.branch_description {
+                Some(text) => format!("`{}`: {text}", tag_value.value),
+                None => format!("`{}`", tag_value.value),
             })
             .collect();
         let property = json!({ "type": "string", "enum": names, "description": explained.join("; ") });
-        properties.insert(name, property);
+        properties.insert(tag.property, property);
     }
     Some(FoldedBranches { properties, required: required.unwrap_or_default() })
 }

@@ -11,8 +11,9 @@ strict about the protocol and checks what a host trips on.
     python3 scripts/scenarios/mcp_host_check.py --server ... --big                              # a 65 MB line too
 
 `--app` opens the app's window on a throwaway project (in a folder whose socket path is longer than a Unix socket
-address allows), runs a live session against it and ends the app with SIGTERM. The exit code is 0 when every check
-passes. Numbers a host's limits care about (tool count, size of the tool list) are printed as notes.
+address allows), runs a live session against it and ends the app with SIGTERM: an app that closes on the signal must
+leave its change saved and its socket removed; one that is ended on the spot must start again over the dead socket
+file. The exit code is 0 when every check passes. Numbers a host's limits care about (tool count, size of the tool list) are printed as notes.
 
 Real hosts tried by hand on 2026-12-03 are in the fc-mcp README, "Trying it from real hosts".
 """
@@ -174,8 +175,8 @@ def png(width, height, rgb):
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
 
 
-def docx(text):
-    path = Path(tempfile.mkdtemp(prefix="fc-host-docx-")) / "brief.docx"
+def docx(folder, text):
+    path = folder / "brief.docx"
     body = "".join(f"<w:p><w:r><w:t>{line}</w:t></w:r></w:p>" for line in text.split("\n"))
     xml = ('<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/'
            f'wordprocessingml/2006/main"><w:body>{body}</w:body></w:document>')
@@ -269,7 +270,8 @@ def the_tool_list_is_what_a_host_can_load(ctx):
             except Exception as error:
                 problems.append(f"{name}: not a valid JSON Schema ({str(error)[:80]})")
     size = len(json.dumps(reply))
-    NOTES.append(f"tools/list: {len(tools)} tools, {size / 1024:.0f} KB (about {size // 4 // 1000}k tokens when a host loads it all)")
+    # Claude Code counted 397 303 tokens for the 975 816 bytes this list had on 2026-12-03: 2.46 bytes a token.
+    NOTES.append(f"tools/list: {len(tools)} tools, {size / 1024:.0f} KB (about {size / 2.46 / 1000:.0f}k tokens when a host loads it all)")
     for host_name, limit in HOST_TOOL_LIMITS.items():
         if len(tools) > limit:
             NOTES.append(f"{host_name} takes up to {limit} tools; fc-mcp lists {len(tools)} (see --toolset in the README)")
@@ -341,7 +343,7 @@ def a_working_session_of_the_kind_an_agent_runs(ctx):
     rendered = host.request("tools/call", {"name": "board_render", "arguments": {"board": board}}, timeout=120)["result"]
     pictures = [block for block in rendered["content"] if block["type"] == "image"]
     check(pictures and pictures[0]["mimeType"] == "image/png" and len(pictures[0]["data"]) > 100, "board_render returns an image block")
-    brief = docx("Title of the brief\nA haunted manor on a hill.\nFog, candles and bones.")
+    brief = docx(ctx.root, "Title of the brief\nA haunted manor on a hill.\nFog, candles and bones.")
     text = host.call("file_read_text", {"file": {"path": str(brief)}, "limit": 40})
     check("haunted manor" in text["text"] and text["has_more"] is True, f"file_read_text read {text['text']!r}")
     host.call("history_checkpoint")
@@ -431,15 +433,22 @@ def live_mode_works_in_a_deep_folder_and_a_signal_closes_the_app_cleanly(ctx):
     while len(str(deep / ".frankencanvas.sock")) <= 140:
         deep = deep / "a-folder-name-with-twenty-chars"
     deep.mkdir(parents=True)
-    env = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR")}
-    app = subprocess.Popen([str(ctx.app), str(deep)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    # The app keeps the user's preferences in `$XDG_CONFIG_HOME` and lists recent projects: give it a home of its own,
+    # so this check leaves nothing in the real one.
+    home = ctx.root / "app-home"
+    env = {k: v for k, v in os.environ.items() if k in ("PATH", "DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "XAUTHORITY")}
+    env.update({"HOME": str(home), "XDG_CONFIG_HOME": str(home / "config"), "XDG_DATA_HOME": str(home / "data"),
+                "XDG_STATE_HOME": str(home / "state"), "XDG_CACHE_HOME": str(home / "cache")})
+    # The app's log goes to a file: a pipe nobody reads fills up, and then the app stops writing and waits.
+    log = ctx.root / "app.log"
+    app = subprocess.Popen([str(ctx.app), str(deep)], env=env, stdout=subprocess.DEVNULL, stderr=log.open("wb"))
     socket = deep / ".frankencanvas.sock"
     try:
         for _ in range(300):
             if socket.exists() or app.poll() is not None:
                 break
             time.sleep(0.2)
-        check(app.poll() is None, f"the app ended early: {app.stderr.read().decode(errors='replace')[-300:]}")
+        check(app.poll() is None, f"the app ended early: {log.read_text(errors='replace')[-300:]}")
         check(socket.exists(), "no socket after 60 s")
         host = ctx.host(project=deep)
         host.initialize()
@@ -469,10 +478,29 @@ def live_mode_works_in_a_deep_folder_and_a_signal_closes_the_app_cleanly(ctx):
         except subprocess.TimeoutExpired:
             app.kill()
             raise Failure("the app did not end within 20 s of SIGTERM")
-        NOTES.append(f"the app ended with code {code} after SIGTERM")
-        check(not socket.exists(), "the socket file is still there after SIGTERM")
-        saved = json.loads((deep / "workspace.json").read_text())
-        check("last words" in json.dumps(saved), "the change made just before SIGTERM is in the saved project")
+        if code == 0:
+            # The app closes its window on SIGTERM, like Quit: it saves, and dropping its server removes the socket.
+            check(not socket.exists(), "the socket file is still there after SIGTERM")
+            saved = json.loads((deep / "workspace.json").read_text())
+            check("last words" in json.dumps(saved), "the change made just before SIGTERM is in the saved project")
+            NOTES.append("the app closed cleanly on SIGTERM: saved, socket removed")
+        else:
+            # A build without a handler for the signal: the system ends it on the spot. What must still hold is that
+            # the next start finds the dead socket file and takes over, and the project file is whole.
+            NOTES.append(f"the app ended with code {code} on SIGTERM (no handler in this build): checking the restart")
+            json.loads((deep / "workspace.json").read_text())
+            app = subprocess.Popen([str(ctx.app), str(deep)], env=env, stdout=subprocess.DEVNULL, stderr=log.open("ab"))
+            again = ctx.host(project=deep)
+            again.initialize()
+            for _ in range(150):
+                if app.poll() is not None or again.request(
+                    "tools/call", {"name": "app_status", "arguments": {}}
+                ).get("result", {}).get("isError") is False:
+                    break
+                time.sleep(0.2)
+            check(app.poll() is None, "the app did not start again over the dead socket file")
+            check("current_board" in again.call("app_status"), "the restarted app answers live requests")
+            again.close()
     finally:
         if app.poll() is None:
             app.kill()

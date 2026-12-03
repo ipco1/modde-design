@@ -21,6 +21,7 @@ pub mod fonts;
 mod local_pipe;
 mod html_text;
 pub mod limits;
+mod text_encoding;
 pub mod media;
 
 pub mod store;
@@ -489,7 +490,9 @@ impl Server {
         let turn = self.begin_change()?;
         let batch = Request::ApplyBatch { commands: cmds.to_vec(), agent: turn.clone() };
         match self.live(&batch) {
-            Some(Ok(answer)) => serde_json::from_value(answer).map_err(|e| format!("unexpected answer from the app: {e}")),
+            Some(Ok(answer)) => {
+                serde_json::from_value(answer).map_err(|e| format!("unexpected answer from the app: {e}"))
+            }
             Some(Err(error)) if error.starts_with(remote::INVALID_REQUEST) => {
                 cmds.iter().map(|cmd| self.apply_live(cmd.clone())).collect()
             }

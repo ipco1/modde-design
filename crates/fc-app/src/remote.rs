@@ -11,8 +11,7 @@
 //!   (`fc_core::remote::bind_socket`).
 //! - Connections are bounded: at most [`slots::MAX_CONNECTIONS`] are served at once, one that goes quiet is closed,
 //!   and one past the cap is told why and closed.
-//! - SIGTERM, SIGINT and SIGHUP close the window like Quit does, so the project is saved and the socket removed
-//!   (`shutdown.rs`).
+//! - Closing the window drops the server, which removes the socket file (only the one this window made).
 //! - When nothing connects, nothing changes: no requests, no extra repaints.
 //!
 //! What agents may do is the user's, in Settings › Agent and MCP ([`Access`], read from the preferences once per
@@ -30,10 +29,6 @@
 mod ask;
 mod clients;
 mod cursor;
-#[cfg(unix)]
-mod shutdown;
-#[cfg(unix)]
-mod signals;
 #[cfg(unix)]
 mod slots;
 #[cfg(any(unix, windows))]
@@ -210,11 +205,8 @@ impl RemoteServer {
     fn start_bounded(root: &Path, ctx: egui::Context, limits: slots::ConnectionLimits) -> RemoteServer {
         let shared = Shared::new();
         let mut server = Self::silent(shared.clone());
-        match unix::bind(root, ctx.clone(), shared, limits) {
+        match unix::bind(root, ctx, shared, limits) {
             Ok((rx, bound)) => {
-                // Tests start many servers in one process, and none may take over its signals.
-                #[cfg(not(test))]
-                shutdown::close_on_signal(ctx, bound.claim());
                 server.rx = Some(rx);
                 server._bound = Some(bound);
             }
@@ -664,7 +656,8 @@ fn apply_batch_as_agent(
         items: outcomes.iter().flat_map(|outcome| outcome.items.iter().copied()).collect(),
         ..Default::default()
     };
-    let target = if last_board == Some(app.current) { cursor::target(app, &turn.client, &made, since_ms) } else { None };
+    let is_on_open_board = last_board == Some(app.current);
+    let target = if is_on_open_board { cursor::target(app, &turn.client, &made, since_ms) } else { None };
     if let Some(server) = app.remote.as_mut() {
         server.shared.change_clients(|registry| {
             for board in &boards {
@@ -772,8 +765,8 @@ mod unix {
 
     /// The socket file this window created. `(device, inode)` says whose file it is, so a window never deletes the
     /// socket another window made after it.
-    #[derive(Clone, Debug)]
-    pub(super) struct Claim {
+    #[derive(Debug)]
+    struct Claim {
         root: PathBuf,
         path: PathBuf,
         file: (u64, u64),
@@ -781,14 +774,14 @@ mod unix {
 
     impl Claim {
         /// The socket file that is in `root` now.
-        pub(super) fn of(root: &Path) -> std::io::Result<Claim> {
+        fn of(root: &Path) -> std::io::Result<Claim> {
             let path = socket_path(root);
             let metadata = std::fs::symlink_metadata(&path)?;
             Ok(Claim { root: root.to_path_buf(), path, file: (metadata.dev(), metadata.ino()) })
         }
 
         /// Removes the socket file, if it is still the one this window made.
-        pub(super) fn release(&self) {
+        fn release(&self) {
             let is_ours = std::fs::symlink_metadata(&self.path)
                 .is_ok_and(|metadata| (metadata.dev(), metadata.ino()) == self.file);
             if is_ours {
@@ -802,13 +795,6 @@ mod unix {
     pub(super) struct Bound {
         claim: Claim,
         stop: Arc<AtomicBool>,
-    }
-
-    impl Bound {
-        /// The socket file, for whoever has to remove it when the process ends without dropping this.
-        pub(super) fn claim(&self) -> Claim {
-            self.claim.clone()
-        }
     }
 
     impl Drop for Bound {
@@ -1406,14 +1392,24 @@ mod tests {
     }
 
     #[test]
-    fn the_claim_of_a_running_window_removes_its_socket_file_when_the_process_must_end_without_closing() {
-        let dir = temp_project("claim");
-        let server = RemoteServer::start(&dir, egui::Context::default());
-        let claim = server._bound.as_ref().expect("bound").claim();
-        assert!(fc_core::remote::socket_path(&dir).exists());
-        claim.release();
-        assert!(!fc_core::remote::socket_path(&dir).exists());
-        drop(server);
+    fn closing_the_window_removes_its_socket_file_but_not_one_another_window_made_since() {
+        let dir = temp_project("drop");
+        let path = fc_core::remote::socket_path(&dir);
+        let first = RemoteServer::start(&dir, egui::Context::default());
+        assert!(path.exists());
+        drop(first);
+        assert!(!path.exists(), "the window's own socket goes with it");
+
+        // A window that lost its socket to a newer one leaves the newer one alone: the old file is moved aside, not
+        // deleted, so its inode number can't be handed to the new file.
+        let older = RemoteServer::start(&dir, egui::Context::default());
+        std::fs::rename(&path, dir.join("moved-aside")).unwrap();
+        let newer = RemoteServer::start(&dir, egui::Context::default());
+        assert!(newer.is_live(), "{:?}", newer.note());
+        drop(older);
+        assert!(path.exists(), "the newer window's socket stays");
+        drop(newer);
+        assert!(!path.exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1466,7 +1462,8 @@ mod tests {
         let board = app.current;
         let before = app.doc.items.len();
         let commands = vec![note_command(board, "fog"), note_command(424_242, "nowhere")];
-        let answer = ask_with(&mut app, &ctx, Access::default(), Request::ApplyBatch { commands, agent: agent_turn(1) });
+        let batch = Request::ApplyBatch { commands, agent: agent_turn(1) };
+        let answer = ask_with(&mut app, &ctx, Access::default(), batch);
         assert!(!answer.ok, "the second command has no board");
         assert_eq!(app.doc.items.len(), before, "the first one was not kept");
         assert!(app.journal.history().is_empty(), "nothing was recorded");

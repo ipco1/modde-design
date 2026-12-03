@@ -110,11 +110,13 @@ impl ToolFilter {
 
 /// The prefixes a `--only-tools` or `--without-tools` value lists, separated by commas.
 pub fn parse_prefixes(value: &str) -> Result<Vec<String>, String> {
-    let prefixes: Vec<String> = value.split(',').map(str::trim).filter(|prefix| !prefix.is_empty()).map(str::to_owned).collect();
+    let listed = value.split(',').map(str::trim).filter(|prefix| !prefix.is_empty());
+    let prefixes: Vec<String> = listed.map(str::to_owned).collect();
     if prefixes.is_empty() {
         return Err("a list of tool name prefixes was expected, such as `board_,items_`".into());
     }
-    match prefixes.iter().find(|prefix| !prefix.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')) {
+    let is_name_char = |ch: char| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-';
+    match prefixes.iter().find(|prefix| !prefix.chars().all(is_name_char)) {
         Some(bad) => Err(format!("`{bad}` is not part of a tool name (letters, digits, `_` and `-`)")),
         None => Ok(prefixes),
     }
@@ -141,11 +143,38 @@ mod tests {
     #[test]
     fn draft_drops_design_and_motion_and_keeps_the_mood_board_and_new_tools() {
         let draft = filter(Toolset::Draft, &[], &[]);
-        for kept in ["board_read", "items_create", "media_import", "page_update", "table_cell_set", "arrange_layout", "board_render", "space_preview_read", "a_tool_added_later"] {
-            assert!(draft.allows(kept), "{kept} stays");
+        let kept = [
+            "board_read",
+            "items_create",
+            "media_import",
+            "page_update",
+            "table_cell_set",
+            "arrange_layout",
+            "board_render",
+            "space_preview_read",
+            "a_tool_added_later",
+        ];
+        for name in kept {
+            assert!(draft.allows(name), "{name} stays");
         }
-        for dropped in ["design_apply", "design_page_create", "motion_apply", "composition_create", "keys_set", "key_set", "layout_set", "vector_edit", "variables_set", "frame_create", "export_svg", "text_typography", "items_design_paste", "arrange_smart_reflow"] {
-            assert!(!draft.allows(dropped), "{dropped} goes");
+        let dropped = [
+            "design_apply",
+            "design_page_create",
+            "motion_apply",
+            "composition_create",
+            "keys_set",
+            "key_set",
+            "layout_set",
+            "vector_edit",
+            "variables_set",
+            "frame_create",
+            "export_svg",
+            "text_typography",
+            "items_design_paste",
+            "arrange_smart_reflow",
+        ];
+        for name in dropped {
+            assert!(!draft.allows(name), "{name} goes");
         }
     }
 

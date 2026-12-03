@@ -20,7 +20,8 @@ fn board_with_notes(session: &mut Session, count: usize) -> u64 {
     let mut made = 0;
     while made < count {
         let batch = (count - made).min(500);
-        let items: Vec<Value> = (made..made + batch).map(|number| json!({ "kind": { "Note": { "text": format!("n{number}") } } })).collect();
+        let note = |number: usize| json!({ "kind": { "Note": { "text": format!("n{number}") } } });
+        let items: Vec<Value> = (made..made + batch).map(note).collect();
         session.ok("items_create", json!({ "board": board, "items": items }));
         made += batch;
     }
@@ -165,7 +166,8 @@ fn pictures(folder: &std::path::Path, count: u8) -> Vec<Value> {
 
 #[cfg(unix)]
 fn call(server: &mut Server, name: &str, args: Value) -> Value {
-    let message = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } });
+    let params = json!({ "name": name, "arguments": args });
+    let message = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params });
     server.handle(message).unwrap()["result"].clone()
 }
 
@@ -268,7 +270,8 @@ fn history_undo_live_says_changed_from_the_apps_report_and_null_means_nothing_ch
     assert_eq!((undone["changed"].as_bool(), undone["reverted"].as_u64()), (Some(true), Some(3)));
     let redone = call(&mut server, "history_redo", json!({}))["structuredContent"].clone();
     assert_eq!(redone["changed"], false);
-    let transaction = call(&mut server, "history_transaction_undo", json!({ "transaction": 5 }))["structuredContent"].clone();
+    let by_id = call(&mut server, "history_transaction_undo", json!({ "transaction": 5 }));
+    let transaction = by_id["structuredContent"].clone();
     assert_eq!(transaction["changed"], false);
     app.join().unwrap();
 }

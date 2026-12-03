@@ -18,6 +18,7 @@ cargo install --path crates/fc-mcp       # or put it on $PATH as `fc-mcp`
 fc-mcp                                   # project: $FRANKENCANVAS_HOME or ~/Documents/Frankencanvas
 fc-mcp --project ~/Documents/Frankencanvas
 fc-mcp --project /tmp/fc-test --offline  # never talk to a running app
+fc-mcp --toolset draft                   # the mood board's tools only: no Design, no Motion (see below)
 ```
 
 `--project` accepts a leading `~/`, which `fc-mcp` expands itself, because harnesses start servers without a shell.
@@ -76,7 +77,8 @@ or commit a `.mcp.json` at the repo root with the same `mcpServers` block as the
 and `disabled`.
 
 **Claude Desktop**: `claude_desktop_config.json` (macOS: `~/Library/Application Support/Claude/`, Windows: `%APPDATA%\Claude\`).
-It takes the same `mcpServers` block. Live mode needs Unix sockets, so on Windows only offline mode works.
+It takes the same `mcpServers` block. Live mode reaches the app through a Unix socket, or a same-user named pipe on
+Windows.
 
 The clients below were set up from their official pages as read on 2026-12-02. Each says only what its page says;
 check the page when a client updates.
@@ -147,6 +149,63 @@ into `.cursor/mcp.json` in the project, or into `~/.cursor/mcp.json` for every p
 The page lists `${userHome}` and `${workspaceFolder}` among the variables it resolves in `command` and `args`. Its
 Terminal UI also reads `.cursor/mcp.json`. Hosted Cloud Agents don't read `~/.cursor/mcp.json`, so they can't run
 this local server.
+
+## How many tools a host takes
+
+The server lists 313 tools, and a host puts every tool's name, description and schema into the model's context:
+`tools/list` is 776 KB, about 320 000 tokens. Measured with Claude Code 2.1.335 on 2026-12-03 (Haiku, one
+`workspace_tree` call), when the list was 976 KB the first request of the session carried 397 303 tokens of tool
+definitions and cost 0.42 USD before the question was read; with `--toolset draft` (229 tools) it carried 197 903
+tokens and cost 0.21 USD. Hosts have limits of their own: VS Code's Copilot Chat refuses a request with more than
+128 tools ("Cannot have more than 128 tools per request") and Cursor warns past about 40 (both as users report them in
+the products' issue trackers; check the host's own page). So a host that loads every tool can be slow, costly or
+refuse, and a smaller list is for it:
+
+| Flags | Tools | `tools/list` |
+|:--|--:|--:|
+| none | 313 | 776 KB |
+| `--toolset draft` (no Design, no Motion) | 229 | 475 KB |
+| `--toolset draft --without-tools table_,kanban_,todo_,task_,label_,template_,guide_` | 166 | 371 KB |
+| `--only-tools workspace_tree,board_,item_create,items_,media_import,url_add,image_bank_,file_read_text,document_import,page_,history_,place_,arrange_layout,wall_,link_,search,view_set,app_status,draft_guide` | 71 | 235 KB |
+
+`--only-tools` keeps the tools whose names start with one of the prefixes, `--without-tools` drops them (after
+`--toolset`), and both take a comma-separated list and can be repeated. A prefix is the start of a name, so `items_`
+matches `items_create` but not `item_create`. A tool that isn't listed doesn't exist for the agent: calling it is an
+unknown tool. The instructions the server sends on `initialize` leave out the Design and Motion paragraphs when their
+tools aren't listed. In a host's config the flags go in `args`:
+`["--project", "~/Documents/Frankencanvas", "--toolset", "draft"]`. Gemini CLI can also trim a server's tools on its
+own side: `gemini mcp add` takes `--include-tools` and `--exclude-tools` (comma-separated names).
+
+Two things made the full list shorter without taking a tool away: a clip (what `items_copy` answers and `items_paste`
+takes) is described in a few lines instead of listing every kind of card, which was 90 KB in each of the two paste
+tools; and a tool whose arguments are a tagged enum (`document_tabs`: `op` is `list`, `open` or `close`) is listed as
+one object with an `op` enum, since some hosts refuse `oneOf` at the top of a schema.
+
+## Trying it from real hosts
+
+`scripts/scenarios/mcp_host_check.py` starts the server the way a host does (no shell, a bare environment, pipes,
+a different working folder) and checks what hosts rely on: the handshake for each protocol version, notifications and
+ids, a tool list every host can load (names, one object per schema, no broken `$ref`), the errors a host expects,
+CRLF lines and pipelined requests, an agent's working session (a project, 120 notes, paged reads, an import, a render,
+a file read, undo), the limits and idempotency keys over the wire, a busy project, a killed server, and a 65 MB line.
+`--app target/debug/frankencanvas` also opens the app on a throwaway project in a folder deeper than a socket address
+allows, runs a live session (a batch import, paging, undo), and ends the app with SIGTERM: an app that closes on the
+signal must leave the socket removed and the last change saved, and one that is ended on the spot must start again
+over the dead socket file. It keeps the app's preferences in a throwaway home, so it leaves nothing in yours.
+
+```bash
+python3 scripts/scenarios/mcp_host_check.py --server target/debug/fc-mcp --app target/debug/frankencanvas --big
+```
+
+Tried by hand on 2026-12-03, with real hosts and a throwaway project:
+
+| Host | What was tried | What happened |
+|:--|:--|:--|
+| Claude Code 2.1.335 | `claude mcp list`, then `claude -p` with `--mcp-config` and one `workspace_tree` call (Haiku) | Connected and answered. It cost 397 303 tokens of tool definitions on the first request (see above), which is why `--toolset` exists. |
+| Kiro CLI 3.8.1 | `kiro-cli chat --no-interactive` with the server in `.kiro/settings/mcp.json`, one `workspace_tree` call | Loaded and answered in 10 s, with the whole list and with `--toolset draft`. |
+
+Not tried: Cursor, VS Code, Gemini CLI, Codex and ChatGPT were not on that machine. Their setup steps above come
+from their documentation, and the script checks what they depend on.
 
 ## Ids and coordinates
 
@@ -257,17 +316,17 @@ this local server.
 | `guide_create`, `guide_step_add`, `guide_step_update`, `guide_flip_all` | "New guide", a step's "Add a step", editing a step's front (your work) and back (the guide), the done check and the flip button, "Show every back" / "Show every front" |
 | `guide_read` | The guides on a board with every step's front and back, progress and the first step not done: the context to help with the user's current step |
 | `workspace_tree` | Look at the sidebar |
-| `board_read` | Open a board and look at it: items, links, walls, breadcrumb; filter with `ids`, `kinds`, `within`; `compact: true` (automatic past 60 000 characters) |
+| `board_read` | Open a board and look at it: items, links, walls, breadcrumb; filter with `ids`, `kinds`, `within`; `compact: true` (automatic past 60 000 characters). A board too big for one answer comes back a page at a time: `has_more` and `next_after` say where it goes on, `after` asks for the next page and `limit` picks the page size (see "Big boards") |
 | `board_search` | Sidebar search |
 | `search` | The search box (Ctrl+K): board names and every item's words (notes, pages, tasks, cells, tickets, captions, comments, labels, image descriptions), with kind, label, person, date, project and board filters, sort by relevance, last seen or last changed; each hit has the board path, a snippet with byte ranges of the matches and its `fc://item/…` link, and the results the search's `fc://search?…` link. Empty: the recents. With `board`: find in the board (Ctrl+F). Live mode answers from the app's index |
 | `item_describe` | Item menu "Describe for search…": what an image shows, in words and tags, so search finds it by content (DR12.3; look at the image with `image_info`'s path first). `search` with `is_described: false` lists the images still to describe |
 | `search_open` | Open the search box with a search, like pasting a search link (live only) |
-| `history_undo`, `history_redo` | The agent's own Ctrl+Z, Ctrl+Shift+Z: its last turn (never the user's edits) |
+| `history_undo`, `history_redo` | The agent's own Ctrl+Z, Ctrl+Shift+Z: its last turn (never the user's edits). The answer says `changed` (whether anything came back), how many things `reverted`, and what it left alone as `kept` |
 | `history_list`, `history_transaction_undo` | History window, Changes tab: the recent transactions, and Undo on one of them (an agent turn after later user edits; what changed since is kept and listed) |
 | `history_checkpoint` | Ends the agent's turn (see below) |
 | `trash_list`, `trash_restore`, `trash_delete`, `trash_empty` | Trash window: what was deleted and where it was, Restore, Delete forever, Empty trash (deletes always go to the trash, Motion compositions too; retention is `project_update`'s `trash_retention_days`) |
 | `version_list`, `version_save`, `version_compare`, `version_restore`, `version_delete` | History window, Versions tab: named and automatic versions of the project folder (`.history/`), what changed since, restore a project or one item |
-| `media_import` | Drop, paste or pick images, GIFs and videos (paths, base64 or web URLs; at a point or into a wall) |
+| `media_import` | Drop, paste or pick images, GIFs and videos (paths, base64 or web URLs; at a point or into a wall). All the cards or none; in the running app they arrive as one request |
 | `file_import` | Drop, paste or pick any files: file cards (type icon, name, size), audio cards for sounds, media cards for images and videos; with `item`, "Choose file…" into a file card or "Choose sound…" / "Choose cover…" on an audio card |
 | `file_export` | "Save a copy…" of a file card's file, an audio card's sound or a media card's original (never overwrites) |
 | `document_import` | Drop a Word or Markdown file (a formatted page), a PDF card's menu "Import text as a page" / "Add pages as images", the page toast's "Split into cards": `into` `page`, `cards` or `images`; from a `file` or a file card `item` |
@@ -502,7 +561,8 @@ The older one-op tools (`item_create`, `item_style`, `layout_set`, `frame_create
 an item they create or move lands in the frame under its centre, as a drop does in the app. `design_apply` and
 `design_move` never guess: their parents are what you say.
 
-## Harness configuration
+## Tool results and errors
+
 Every result has the form `{"content": [{"type": "text", "text": <pretty JSON>}], "structuredContent": {...}, "isError": false}`.
 Array results are wrapped as `{"result": [...]}`. A failure, such as "board 12 does not exist", comes back as a
 result with `isError: true` and a plain text message. Protocol errors use JSON-RPC codes: -32601 for an unknown
@@ -520,8 +580,9 @@ Each file is copied into `<project>/assets/` under a content-hash name, so ident
 type comes from its magic bytes. One media card is created per file: 280 units wide, with the height from the image
 aspect ratio (videos 16:9, unknown sizes 4:3). Several files form a grid of `ceil(sqrt(n))` columns with a 16-unit
 gap, centered on `at`. The default `at` is to the right of the board's content. Pass `wall` (and `index`) to stack
-the cards in a wall instead. The result is `{"items": [ids], "skipped": [{"name", "reason"}]}`. If no file could be
-imported, the call is an error.
+the cards in a wall instead. The result is `{"items": [ids], "skipped": [{"name", "reason"}]}`: a file that can't
+be read is skipped with its reason, and the cards of the others are made together, all or none (one request to the
+running app, one save offline). If no file could be imported, the call is an error.
 
 Paths are read with the permissions of the user running `fc-mcp`. Only images, GIFs and videos are accepted.
 
@@ -536,6 +597,11 @@ characters from `offset` and says `has_more` and `next_offset`, plus `total_char
 has no text". Then one `items_create` call makes all the notes of that source. To keep a whole document on the board
 instead, `document_import` does it in one call (a page, cards split by headings, or a PDF's pages as images).
 `bookmark_preview_fetch` only refreshes a link card's title and picture; to read a page's words use `file_read_text`.
+
+A text file is read as UTF-8, UTF-16 (when it starts with a byte order mark: Excel's "Unicode Text") or, when it
+isn't valid UTF-8, as Windows-1252 (Excel's "CSV (comma delimited)" in most of the world), and `notes` says which, so
+accented letters arrive as letters. Word `.doc`, `.odt`, `.rtf`, `.pages`, presentations and e-books are refused with
+a message that says to save them as `.docx`, PDF or plain text; an old `.xls` the same way (save it as `.xlsx`).
 
 Why calamine for Excel: the other choice was to leave Excel out. It is pure Rust, MIT, maintained (0.39, November
 2026, about 21 million downloads), reads the five spreadsheet formats with one call and unpacks with the same `zip`
@@ -610,10 +676,12 @@ them; `history_checkpoint` sends `Request::Checkpoint`. Offline, the server's ow
 The server decides the mode on every call:
 
 - **Live**: the app is running and listens on `<project>/.frankencanvas.sock`. The call is forwarded as a
-  `fc_core::remote::Request` (Apply, UndoOwn/RedoOwn/UndoTransaction/History, Tree/Read/Search, TrashList,
-  VersionSave/VersionCompare/VersionRestore, View, Status). The app applies it on its next
-  frame, as one undo step, so the user watches the agent work. `media_import` copies the files into the shared
-  assets folder itself and then sends one Apply per card.
+  `fc_core::remote::Request` (Apply, ApplyBatch, UndoOwn/RedoOwn/UndoTransaction/History, Tree/Read/Search,
+  TrashList, VersionSave/VersionCompare/VersionRestore, View, Status). The app applies it on its next frame, as
+  one undo step with the rest of the agent's turn, so the user watches the agent work, and its status line names
+  the agent and the change (`Kiro: item_create`). `media_import` and `file_import` copy the files into the shared
+  assets folder themselves and then send all their cards as one `ApplyBatch`: all or none, in one frame. An app
+  from before `ApplyBatch` answers `invalid request`, and the server sends the cards one by one instead.
 - **Offline**: there is no socket, or the connection is refused, or `--offline` is set. The server edits the
   project folder itself. It takes `<project>/.lock` (waits up to 2 s; a lock older than 30 s counts as stale and is
   removed), loads `workspace.json`, applies the command, saves atomically and releases the lock. Undo and redo use
@@ -626,7 +694,42 @@ If the app accepts the connection but doesn't answer within 12 s, the call fails
 because the app may already have applied the change.
 
 Don't use `--offline` while the app has the same project open: the app keeps its own copy in memory and will
-overwrite the file on its next save.
+overwrite the file on its next save. If it happens anyway, the two never write at once: the app's save thread takes
+the same `<project>/.lock` around every write of `workspace.json` and of the operation record (for up to 2 s; a save
+that finds the project busy is reported and tried again at the next autosave), so the file is never half of one
+and half of the other. What the app writes is the app's copy, so a change the offline server made in between is lost.
+
+**The socket and the app's threads** (what keeps a long session safe):
+
+- A project folder whose path is too long for a Unix socket address (about 100 bytes) works on Linux. The app and the
+  server both open the socket through the folder (`/proc/self/fd/<n>/.frankencanvas.sock`), so the file stays
+  where it always was and nothing depends on the environment a host starts the server with. On macOS such a path
+  is refused with a message that names the limit: keep the project folder under about 100 bytes there.
+- The app serves at most 16 connections at once (one agent session needs one at a time, plus its hello), closes one
+  that sends nothing for 60 s or stops reading its answer for 30 s, and tells a client past the cap to wait. The
+  server shows that refusal as a tool error.
+- Closing the window (Quit, or a signal the app turns into a close) saves what is queued and drops the live server,
+  which removes the socket file, and only the file this window made, never one a newer window made since. A process
+  that is killed outright leaves its socket file behind; the next start finds nothing listening on it and replaces it.
+
+### Big boards
+
+`board_read` of 1 500 cards is about 3 MB, which no host takes in one tool result. So no answer is longer than
+60 000 characters unless the agent picks a `limit`: the whole board when it fits, a compact list (one line per item)
+when the full cards don't, and a page of that list when even it doesn't. A page holds items in id order (the order
+they were made in, which doesn't change when someone brings a card forward) and each link comes with the page of its
+lower item id, so every link is on one page. The answer says `item_count` and `link_count` for the whole board
+(after the filters), and while more follows `has_more: true` and `next_after`:
+
+```json
+{ "board": 12, "compact": true }                    →  { "is_compact": true, "item_count": 1500, "has_more": true,
+                                                          "next_after": 655, "items": [ ... 655 lines ... ] }
+{ "board": 12, "compact": true, "after": 655 }      →  the next page, and so on until `has_more` is gone
+{ "board": 12, "ids": [3, 9, 40] }                  →  just those cards, in full
+{ "board": 12, "limit": 20 }                        →  20 full cards (a `limit` is kept even over 60 000 characters,
+                                                          up to 1 000 items; the form turns compact by itself when
+                                                          they are too big)
+```
 
 ## Tests
 
