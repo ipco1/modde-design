@@ -32,6 +32,8 @@ pub mod variables;
 #[cfg(test)]
 mod blur_tests;
 #[cfg(test)]
+mod anchor_tests;
+#[cfg(test)]
 mod spring_path_tests;
 #[cfg(test)]
 mod switches_tests;

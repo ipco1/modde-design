@@ -8,6 +8,7 @@
 
 use super::composition::Composition;
 use super::evaluate::{self, NodePose, Pose};
+use crate::math::V2;
 use crate::model::{Document, Id};
 use std::collections::HashMap;
 
@@ -89,18 +90,23 @@ impl PosePlan {
         &self.touched
     }
 
-    /// Writes `pose` (made by [`Self::pose`]) onto `doc`, which must be the board the plan was made from.
-    pub fn apply(&self, doc: &mut Document, pose: &Pose) {
+    /// Writes `pose` (made by [`Self::pose`]) onto `doc`, which must be the board the plan was made from. Where each
+    /// posed node's anchor shows goes to `anchors` (cleared first), for the viewer's anchor handle.
+    pub fn apply(&self, doc: &mut Document, pose: &Pose, anchors: &mut Vec<(Id, V2)>) {
+        anchors.clear();
         for (planned, node) in self.layers.iter().zip(&pose.nodes) {
             if planned.node != node.node {
                 continue;
             }
-            apply_node(doc, planned, node);
+            if let Some(anchor) = apply_node(doc, planned, node) {
+                anchors.push((planned.node, anchor));
+            }
         }
     }
 }
 
-fn apply_node(doc: &mut Document, planned: &PlannedLayer, node: &NodePose) {
+/// Poses one planned layer; returns where its anchor shows (`None` for a node that is hidden).
+fn apply_node(doc: &mut Document, planned: &PlannedLayer, node: &NodePose) -> Option<V2> {
     // Outside its bar a node hides with what is inside it, as `evaluate::apply_pose`.
     if node.is_hidden {
         for &index in std::iter::once(&planned.node_index).chain(&planned.inside) {
@@ -108,20 +114,16 @@ fn apply_node(doc: &mut Document, planned: &PlannedLayer, node: &NodePose) {
                 item.is_hidden = true;
             }
         }
-        return;
+        return None;
     }
-    let Some(item) = doc.items.get_mut(planned.node_index) else { return };
-    let center = item.transform.pos;
+    let item = doc.items.get_mut(planned.node_index)?;
+    let carry = evaluate::Carry::of(item, node);
     evaluate::restyle(item, node);
-    let angle = node.rotation_degrees.to_radians();
     for &index in std::iter::once(&planned.node_index).chain(&planned.inside) {
         let Some(item) = doc.items.get_mut(index) else { continue };
-        let transform = &mut item.transform;
-        let from_center = (transform.pos - center) * node.scale;
-        transform.pos = center + from_center.rotate(angle) + node.offset;
-        transform.scale *= node.scale;
-        transform.rotation += angle;
+        carry.apply(&mut item.transform);
     }
+    Some(carry.anchor_shown())
 }
 
 /// The base revision and composition a [`PosedBoard`] was made from.
@@ -144,6 +146,8 @@ pub struct PosedBoard {
     /// Items the last pose changed, to restore from the base.
     dirty: Vec<usize>,
     last_pose: Pose,
+    /// Where each posed layer's anchor shows in the last pose (`PosePlan::apply`).
+    anchors: Vec<(Id, V2)>,
 }
 
 impl PosedBoard {
@@ -216,11 +220,40 @@ impl PosedBoard {
                 posed.clone_from(original);
             }
         }
-        self.plan.apply(&mut self.doc, &pose);
+        self.plan.apply(&mut self.doc, &pose, &mut self.anchors);
         self.dirty.clear();
         self.dirty.extend_from_slice(self.plan.touched());
         self.last_pose = pose;
         &self.last_pose
+    }
+
+    /// Where `node`'s anchor shows in the last pose (board coordinates); `None` for a node that has no layer or is
+    /// hidden, whose anchor is its centre.
+    pub fn anchor_of(&self, node: Id) -> Option<V2> {
+        self.anchors.iter().find(|(id, _)| *id == node).map(|(_, anchor)| *anchor)
+    }
+
+    /// Stretches items of the posed copy around `pivot` by `factor` along axes turned by `angle` radians (a scale
+    /// drag the viewer previews before it is a command); the next [`Self::pose_at`] puts them back. Equal factors
+    /// scale the items, as a `scale` key does; different ones stretch their boxes, as `scale_x` and `scale_y`.
+    pub fn restretch(&mut self, indexes: &[usize], pivot: V2, angle: f32, factor: V2) {
+        let stretch = |vector: V2| {
+            let local = vector.rotate(-angle);
+            crate::math::v2(local.x * factor.x, local.y * factor.y).rotate(angle)
+        };
+        for &index in indexes {
+            let Some(item) = self.doc.items.get_mut(index) else { continue };
+            let transform = &mut item.transform;
+            if factor.x == factor.y {
+                transform.scale *= factor.x;
+            } else {
+                let width = transform.size.x * stretch(crate::math::v2(1.0, 0.0).rotate(transform.rotation)).length();
+                let height = transform.size.y * stretch(crate::math::v2(0.0, 1.0).rotate(transform.rotation)).length();
+                transform.size = crate::math::v2(width, height);
+            }
+            transform.pos = pivot + stretch(transform.pos - pivot);
+            self.dirty.push(index);
+        }
     }
 
     /// Moves items of the posed copy by `delta` (a drag the viewer previews before it is a command); the next

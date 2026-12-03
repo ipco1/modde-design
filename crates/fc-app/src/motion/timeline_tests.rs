@@ -607,7 +607,7 @@ fn an_open_layer_lists_its_groups_and_a_group_opens_to_every_property_animated_o
             })
             .collect()
     };
-    assert_eq!(shown(&rows), vec![Property::Opacity, Property::Radius], "only the animated group is open");
+    assert_eq!(shown(&rows), vec![Property::Opacity, Property::Radius, Property::Blur], "only the animated group is open");
     let transform = rows
         .iter()
         .position(|row| matches!(row, Row::Group { node, group: PropertyGroup::Transform, .. } if *node == badge))
@@ -618,7 +618,19 @@ fn an_open_layer_lists_its_groups_and_a_group_opens_to_every_property_animated_o
     let rows = rows_of(&mut harness);
     assert_eq!(
         shown(&rows),
-        vec![Property::X, Property::Y, Property::Scale, Property::Rotation, Property::Opacity, Property::Radius],
+        vec![
+            Property::X,
+            Property::Y,
+            Property::Scale,
+            Property::Rotation,
+            Property::AnchorX,
+            Property::AnchorY,
+            Property::ScaleX,
+            Property::ScaleY,
+            Property::Opacity,
+            Property::Radius,
+            Property::Blur,
+        ],
         "the transform properties show, with no keys"
     );
 }

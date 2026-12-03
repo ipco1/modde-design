@@ -13,9 +13,10 @@ use fc_core::design_tree::NodeRef;
 use fc_core::motion::apply::{
     AnimationStyleApply, CompositionCreate, CompositionDelete, CompositionDuplicate, CompositionNest,
     CompositionUpdate, KeysInterpolationSet, KeysLengthSet, KeysMove, KeysPaste, KeysQuantize, KeysRemove, KeysReverse,
-    KeysScale, KeysSet, LayerTimingUpdate, LayerUpdate, LayersDuplicate, LayersPrecompose, LayersSequence, LayersStagger,
-    MarkerAdd, MarkerDelete, MarkerUpdate, MotionPathSet, RenderQueueAdd, RenderQueueDuplicate, RenderQueueMove,
-    RenderQueueRemove, RenderQueueUpdate, TimeGridSet, VariantTransition, WorkAreaSet,
+    KeysScale, KeysSet, LayerAnchorSet, LayerTimingUpdate, LayerUpdate, LayersDuplicate, LayersPrecompose,
+    LayersSequence, LayersStagger, MarkerAdd, MarkerDelete, MarkerUpdate, MotionPathSet, RenderQueueAdd,
+    RenderQueueDuplicate, RenderQueueMove, RenderQueueRemove, RenderQueueUpdate, TimeGridSet, VariantTransition,
+    WorkAreaSet,
 };
 use fc_core::motion::read::{self, CompositionList, KeysCopy, TimelineRead, TimelineView};
 use fc_core::motion::pose_read::{self, PoseRead};
@@ -72,6 +73,7 @@ pub(super) fn tools() -> Vec<Tool> {
         op_tool!("variant_transition", VariantTransition),
         op_tool!("layer_timing_update", LayerTimingUpdate),
         op_tool!("layer_update", LayerUpdate),
+        op_tool!("layer_anchor_set", LayerAnchorSet),
         op_tool!("layers_stagger", LayersStagger),
         op_tool!("layers_sequence", LayersSequence),
         op_tool!("layers_duplicate", LayersDuplicate),
@@ -466,6 +468,8 @@ the Design tools (`design_guide`).
 
 ## Values are relative to the design: never compute a coordinate
 - `x`, `y`, `width`, `height`, `radius`: pixels added to the design value (0 = as designed).
+- `scale_x`, `scale_y`: times the design size along the node's own axes, on top of `scale`; `anchor_x`, `anchor_y`:
+  pixels added to the layer's still anchor (see "Anchor point" below).
 - `rotation`: degrees added. `scale`, `opacity`: times the design value (1 = as designed).
 - `fill`: a colour (`#2563EB`).
 So "slide in from 24 px left" is `x: -24 → 0` on any node, and an entrance's last key is the design itself.
@@ -596,6 +600,19 @@ the node turns to face where its path heads. Draw it pointing right (a `paper-pl
 add to the heading (a roll). With `x` and `y` keys at the same instants and the same easing, a bent path is run at
 an even speed along its length: `linear` covers the same distance every frame, an easing speeds up and slows down
 along the curve. `composition_pose_read` (`time_ms: [...]`) gives each node's centre and rotation at instants.
+
+## Anchor point, squash and stretch, and the composition's size
+- A node scales and turns around its **anchor** (the centre unless you move it). `{"op": "layer_anchor_set",
+  "nodes": ["@door"], "x": 420, "y": 200}` puts it where the frame's pixel (420, 200) is (the numbers
+  `composition_pose_read` gives for a centre); `"is_centered": true` puts it back. By default the node stays where
+  it shows at `at_ms` (default 0): where it is scaled or turned there, an `x` and `y` key makes up for the new
+  pivot (After Effects' Pan Behind), so set the anchor before you animate when you can. `keeps_in_place: false`
+  moves only the anchor. `anchor_x` and `anchor_y` keys (pixels, added to the layer's still anchor, `timeline_read`
+  shows it as `anchor_x` / `anchor_y`) animate it, and then `layer_anchor_set` writes a key at `at_ms`.
+- `scale_x` and `scale_y` keys (1 = as designed) squash and stretch along the node's own axes, around the anchor, on
+  top of `scale`.
+- `composition_update` `width` and `height` change the composition's pixel size, which is its Design frame's: the
+  frame is resized and what is inside follows its constraints or auto layout.
 
 ## Track mattes and parents (a logo reveal)
 - `{"op": "layer_update", "nodes": ["@wordmark"], "matte": {"source": "@wipe", "mode": "alpha"}}`: the wordmark

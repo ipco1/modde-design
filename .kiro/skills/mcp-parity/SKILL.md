@@ -182,7 +182,13 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Fit the composition to its content (MO1.4.3) | `composition_update` `fit_to_content` (MOA6) | [~] no app button yet |
 | Eye and lock of a layer row | `layer_hide`, `items_lock` | [x] |
 | Ctrl+D duplicates a layer with its keys | `items_duplicate` + `keys_copy` / `keys_paste` | [x] |
-| Rectangle, Ellipse, Text tools in the viewer | `item_create` (+ `layer_timing_update` for the in point) | [x] |
+| Rectangle, Ellipse, Polygon, Star, Text tools in the viewer | `item_create` (+ `layer_timing_update` for the in point) | [x] |
+| Line tool (drag) and Pen (G, clicks) in the viewer (MO2.2) | `path_create` (+ `layer_timing_update` for the in point) | [x] |
+| Anchor point tool (Y), the panel's Anchor X and Y, double-click to reset (MO2.1.4) | `layer_anchor_set` (`x`, `y` in frame pixels, `is_centered`, `at_ms`, `keeps_in_place`); `anchor_x` / `anchor_y` keys through `keys_set` | [x] |
+| Scale handles in the viewer (per axis, Shift proportional), the panel's Scale X and Y (MO4.2, MO9.1) | `keys_set` `scale_x`, `scale_y`, `scale` | [x] |
+| Ctrl+handle resize, the panel's Width and Height (MO4.2, MO6.3) | `keys_set` `width`, `height`, `x`, `y` when animated; `design_apply` `resize` / `update` at rest | [x] |
+| The composition's pixel size in the panel (MO1.4) | `composition_update` `width`, `height` (resizes the Design frame) | [x] |
+| Holding a tool's key keeps the tool only while it is down (MO2.1) | — | UI-only: tool choice is view state |
 | Add to queue (Ctrl+M), remove a queue row | `render_queue_add`, `render_queue_remove` | [x] |
 | Export (Output section), Render (queue tab): MP4, GIF, PNG sequence, WebM, Lottie; compatibility notes (MO22.4.1) | `composition_export`, `render_queue_render` (files only, each with `has_alpha` and `notes`; `composition_list` shows the notes; the app's progress is UI-only) (MOA7) | [x] |
 | Send to Draft (browser, Design's frame menu) | `frame_send_to_draft` (`item_create` `FramePreview`) | [x] |

@@ -13,6 +13,8 @@
 
 mod duplicate;
 mod hold;
+mod anchor;
+mod frame_size;
 mod keys;
 mod grid;
 mod layers;
@@ -25,6 +27,7 @@ mod switches;
 mod transition;
 
 pub use grid::TimeGridSet;
+pub use anchor::LayerAnchorSet;
 pub use keys::MAX_SCALE_FACTOR;
 pub use markers::{MarkerAdd, MarkerDelete, MarkerUpdate, WorkAreaSet};
 pub use precompose::precompose_refusal;
@@ -72,7 +75,11 @@ impl MotionCommand {
     /// follow-ups (instance sync, auto layout) run after it like after a Design edit.
     pub fn edits_design(&self) -> bool {
         let MotionCommand::Apply(apply) = self;
-        apply.ops.iter().any(|op| matches!(op, MotionOp::CompositionNest(_) | MotionOp::LayersPrecompose(_) | MotionOp::LayersDuplicate(_)))
+        apply.ops.iter().any(|op| match op {
+            MotionOp::CompositionNest(_) | MotionOp::LayersPrecompose(_) | MotionOp::LayersDuplicate(_) => true,
+            MotionOp::CompositionUpdate(update) => update.width.is_some() || update.height.is_some(),
+            _ => false,
+        })
     }
 }
 
@@ -115,6 +122,7 @@ pub enum MotionOp {
     VariantTransition(VariantTransition),
     LayerTimingUpdate(LayerTimingUpdate),
     LayerUpdate(LayerUpdate),
+    LayerAnchorSet(LayerAnchorSet),
     LayersStagger(LayersStagger),
     LayersSequence(LayersSequence),
     LayersDuplicate(LayersDuplicate),
@@ -154,6 +162,7 @@ impl MotionOp {
             MotionOp::VariantTransition(_) => "variant_transition",
             MotionOp::LayerTimingUpdate(_) => "layer_timing_update",
             MotionOp::LayerUpdate(_) => "layer_update",
+            MotionOp::LayerAnchorSet(_) => "layer_anchor_set",
             MotionOp::LayersStagger(_) => "layers_stagger",
             MotionOp::LayersSequence(_) => "layers_sequence",
             MotionOp::LayersDuplicate(_) => "layers_duplicate",
@@ -276,6 +285,13 @@ pub struct CompositionUpdate {
     /// previews with fewer.
     #[serde(default)]
     pub blur_samples: Option<u32>,
+    /// The composition's width in pixels (MO1.4). It is the Design frame's width, so this resizes the frame: what
+    /// is inside follows its constraints or auto layout, and Design shows the new size.
+    #[serde(default)]
+    pub width: Option<f32>,
+    /// The composition's height in pixels; see `width`.
+    #[serde(default)]
+    pub height: Option<f32>,
 }
 
 /// Puts other compositions inside this one, as AE's precomps (Motion: drag a composition from the browser onto
@@ -1012,6 +1028,7 @@ impl Run<'_> {
             MotionOp::VariantTransition(transition) => self.variant_transition(transition),
             MotionOp::LayerTimingUpdate(update) => self.layer_timing_update(update),
             MotionOp::LayerUpdate(update) => self.layer_update(update),
+            MotionOp::LayerAnchorSet(set) => self.layer_anchor_set(set),
             MotionOp::LayersStagger(stagger) => self.layers_stagger(stagger),
             MotionOp::LayersSequence(sequence) => self.layers_sequence(sequence),
             MotionOp::LayersDuplicate(duplicate) => self.layers_duplicate(duplicate),

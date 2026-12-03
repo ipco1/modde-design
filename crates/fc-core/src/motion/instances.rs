@@ -254,6 +254,8 @@ fn moved_layer(
         matte: layer.matte.and_then(|matte| Some(Matte { source: map_node(matte.source)?, ..matte })),
         parent: layer.parent.and_then(map_node),
         has_motion_blur: layer.has_motion_blur,
+        anchor_x: layer.anchor_x,
+        anchor_y: layer.anchor_y,
     }
 }
 

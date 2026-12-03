@@ -843,17 +843,26 @@ pub fn label_of(property: Property) -> &'static str {
         Property::Radius => "Radius",
         Property::Fill => "Fill",
         Property::Blur => "Blur",
+        Property::AnchorX => "Anchor X",
+        Property::AnchorY => "Anchor Y",
+        Property::ScaleX => "Scale X",
+        Property::ScaleY => "Scale Y",
     }
 }
 
 /// A key's relative value as the rows show it: an offset in pixels or degrees, scale and opacity in per cent.
 fn value_text(property: Property, number: f32) -> String {
     match property {
-        Property::Scale | Property::Opacity => format!("{:.0} %", number * 100.0),
+        Property::Scale | Property::Opacity | Property::ScaleX | Property::ScaleY => format!("{:.0} %", number * 100.0),
         Property::Rotation => format!("{number:+.1}°"),
-        Property::X | Property::Y | Property::Width | Property::Height | Property::Radius | Property::Blur => {
-            format!("{number:+.1}")
-        }
+        Property::X
+        | Property::Y
+        | Property::Width
+        | Property::Height
+        | Property::Radius
+        | Property::Blur
+        | Property::AnchorX
+        | Property::AnchorY => format!("{number:+.1}"),
         Property::Fill => String::new(),
     }
 }

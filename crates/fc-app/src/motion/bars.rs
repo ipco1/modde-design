@@ -1,6 +1,7 @@
 //! The Motion toolbar over the viewer (MO2, pen M-02) and the transport strip right below it (MO5).
 //!
-//! Toolbar: Select (V), Hand (H), Zoom (Z), Rotate (W) · Rectangle / Ellipse (Q) and Text (Ctrl+T) · Add keys (◆,
+//! Toolbar: Select (V), Hand (H), Zoom (Z), Rotate (W), Anchor point (Y) · Rectangle / Ellipse / Polygon / Star /
+//! Line (Q), Pen (G) and Text (Ctrl+T) · Add keys (◆,
 //! position, scale, rotation and opacity of the selection at the playhead) and Record (auto-key) · the quick
 //! animation menu (fade, slide, scale in and out, stagger) and the quick easing menu for the selected keys.
 //! Transport: the time code and fps, go to start, previous frame, play/pause, next frame, go to end, the repeat mode,
@@ -48,6 +49,7 @@ fn tool_buttons(app: &mut FrankApp, ui: &mut Ui) {
         (MotionTool::Hand, Icon::Hand, "Hand (H, or hold Space)"),
         (MotionTool::Zoom, Icon::MagnifyingGlassPlus, "Zoom (Z, Alt+click zooms out)"),
         (MotionTool::Rotate, Icon::ArrowClockwise, "Rotate (W)"),
+        (MotionTool::Anchor, Icon::CrosshairSimple, "Anchor point (Y): moves the pivot, not the layer"),
     ];
     for (value, icon, tooltip) in tools {
         let is_active = tool == value && create == CreateTool::None;
@@ -56,9 +58,15 @@ fn tool_buttons(app: &mut FrankApp, ui: &mut Ui) {
         }
     }
     widgets::vertical_separator(ui, theme::TOOL_BUTTON_SIZE * 0.75);
+    // ponytail: the kit's Motion toolbar (`MbAyr`) has Rectangle, Ellipse and Text only; the Polygon, Star, Line and
+    // Pen buttons and the Anchor tool (Phosphor `crosshair-simple`) are mine, after Design's toolbar.
     let creates = [
         (CreateTool::Rectangle, Icon::Square, "Rectangle (Q)"),
         (CreateTool::Ellipse, Icon::Circle, "Ellipse (Q again)"),
+        (CreateTool::Polygon, Icon::Polygon, "Polygon (Q again)"),
+        (CreateTool::Star, Icon::Star, "Star (Q again)"),
+        (CreateTool::Line, Icon::LineSegment, "Line (Q again): drag from one end to the other"),
+        (CreateTool::Pen, Icon::PenNib, "Pen (G): click points, click the first to close, double-click to end"),
         (CreateTool::Text, Icon::TextT, "Text (Ctrl+T)"),
     ];
     for (value, icon, tooltip) in creates {

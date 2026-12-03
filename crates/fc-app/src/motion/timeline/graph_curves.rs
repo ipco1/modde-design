@@ -82,6 +82,11 @@ pub fn color(property: Property) -> Color32 {
         Property::Height => Color32::from_rgb(0xAB, 0x64, 0x00),
         Property::Radius => Color32::from_rgb(0xD6, 0x40, 0x9F),
         Property::Blur => Color32::from_rgb(0x7D, 0x8B, 0x99),
+        // ponytail: the anchor and the per-axis scale take hues of their own, picked by the lead on the same steps.
+        Property::AnchorX => Color32::from_rgb(0x00, 0xA2, 0xC7),
+        Property::AnchorY => Color32::from_rgb(0x7C, 0xB3, 0x42),
+        Property::ScaleX => Color32::from_rgb(0x5B, 0x5B, 0xD6),
+        Property::ScaleY => Color32::from_rgb(0x00, 0x77, 0xFF),
         Property::Fill => Color32::from_rgb(0x7D, 0x8B, 0x99),
     }
 }

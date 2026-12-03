@@ -2,8 +2,9 @@
 //! and opening a group lists every property in it, animated or not, each with its key diamond. A group that holds
 //! animation starts open, so what moves is still in view as soon as a layer opens; the user's own choice wins.
 //!
-//! The groups follow the spec's table (MO9.1): position, scale and rotation are Transform; width and height Size;
-//! opacity and corner radius Appearance; the fill colour Fill. Which rows are open is view state, as the carets.
+//! The groups follow the spec's table (MO9.1): position, scale, rotation, the anchor and the per-axis scale are
+//! Transform; width and height Size; opacity, corner radius and blur Appearance; the fill colour Fill. Which rows
+//! are open is view state, as the carets.
 
 use fc_core::Id;
 use fc_core::motion::composition::{Property, TimeLayer};
@@ -31,12 +32,23 @@ impl PropertyGroup {
         }
     }
 
+    // ponytail: the anchor and the per-axis scale sit in Transform and blur in Appearance, since the spec's table
+    // (MO9.1) predates them; without a place here a key on them would have no row.
     /// Every property of the group, in the panel's order.
     pub fn properties(self) -> &'static [Property] {
         match self {
-            PropertyGroup::Transform => &[Property::X, Property::Y, Property::Scale, Property::Rotation],
+            PropertyGroup::Transform => &[
+                Property::X,
+                Property::Y,
+                Property::Scale,
+                Property::Rotation,
+                Property::AnchorX,
+                Property::AnchorY,
+                Property::ScaleX,
+                Property::ScaleY,
+            ],
             PropertyGroup::Size => &[Property::Width, Property::Height],
-            PropertyGroup::Appearance => &[Property::Opacity, Property::Radius],
+            PropertyGroup::Appearance => &[Property::Opacity, Property::Radius, Property::Blur],
             PropertyGroup::Fill => &[Property::Fill],
         }
     }

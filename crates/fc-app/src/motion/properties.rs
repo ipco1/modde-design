@@ -21,6 +21,8 @@ use fc_core::motion::composition::{Composition, KeyValue, Property, Repeat};
 use fc_core::motion::output::{self, CompatibilityNote, ExportFormat};
 use fc_core::{Id, ItemKind};
 
+mod transform_rows;
+
 const FIELD_WIDTH: f32 = 120.0;
 const DIAMOND_SIZE: f32 = 12.0;
 const NOTE_ICON_SIZE: f32 = 12.0;
@@ -185,6 +187,7 @@ fn composition_section(app: &mut FrankApp, ui: &mut Ui, composition: &Compositio
     if widgets::segmented(ui, &mut repeat, &segments).changed() {
         edit::update_composition(app, CompositionUpdate { repeat: Some(repeat), ..Default::default() });
     }
+    transform_rows::composition_size_row(app, ui, composition);
     background_row(app, ui, composition);
     speed_row(app, ui, composition);
     poster_row(app, ui, composition);
@@ -303,6 +306,10 @@ struct Base {
     rotation_degrees: f32,
     opacity: f32,
     radius: f32,
+    /// The design size and the layer's still anchor (pixels from its centre).
+    width: f32,
+    height: f32,
+    anchor: fc_core::V2,
 }
 
 const ROWS: [Row; 6] = [
@@ -343,6 +350,11 @@ fn layer_sections(app: &mut FrankApp, ui: &mut Ui, composition: &Composition, no
         rotation_degrees: item.transform.rotation.to_degrees(),
         opacity: item.transform.opacity,
         radius: radius.unwrap_or(0.0),
+        width: item.transform.size.x,
+        height: item.transform.size.y,
+        anchor: super::composition(app)
+            .and_then(|composition| composition.layer(node))
+            .map_or(fc_core::V2::ZERO, |layer| fc_core::v2(layer.anchor_x, layer.anchor_y)),
     };
     let name = item.name.clone();
     ui.label(egui::RichText::new(name).font(theme::semibold(theme::UI_MD)).color(theme::text_primary()));
@@ -351,12 +363,15 @@ fn layer_sections(app: &mut FrankApp, ui: &mut Ui, composition: &Composition, no
     for row in &ROWS[..5] {
         property_row(app, ui, composition, node, row, &base);
     }
+    transform_rows::transform_extras(app, ui, composition, node, &base);
+    transform_rows::size_section(app, ui, composition, node, &base);
     if radius.is_some() {
         widgets::section_header(ui, "Appearance", None);
         property_row(app, ui, composition, node, &ROWS[5], &base);
     }
     widgets::section_header(ui, "Fill", None);
     fill_row(app, ui, composition, node);
+    transform_rows::fixed_rows(app, ui, node);
     widgets::section_header(ui, "Layer", None);
     super::layer_section::show(app, ui, composition, node);
 }
@@ -378,7 +393,10 @@ fn property_row(app: &mut FrankApp, ui: &mut Ui, composition: &Composition, node
         edit::toggle_key(app, node, row.property);
     } else if changed {
         let stored = (row.stored)(shown, base);
-        let has_design_edit = matches!(row.property, Property::X | Property::Y | Property::Rotation | Property::Opacity);
+        if transform_rows::edit_still_anchor(app, node, row.property, stored, base) {
+            return;
+        }
+        let has_design_edit = transform_rows::has_design_edit(row.property);
         let design_step = if has_design_edit { Some(design_change(row.property, value, stored)) } else { None };
         edit::set_value(app, node, row.property, edit::Change { key: KeyValue::Number(stored), design_step });
     }

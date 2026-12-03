@@ -144,6 +144,9 @@ impl Run<'_> {
         if let Some(samples) = update.blur_samples {
             composition.motion_blur.samples = blur::check_samples(samples)?;
         }
+        if update.width.is_some() || update.height.is_some() {
+            self.resize_frame(index, update.width, update.height)?;
+        }
         if update.is_default {
             self.make_default(index)?;
         }

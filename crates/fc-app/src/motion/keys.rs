@@ -90,6 +90,9 @@ pub const BINDINGS: &[Binding] = &[
     bind!(MotionTools, "motion.tool_zoom", "Zoom", |app| bars::set_tool(app, MotionTool::Zoom), key(NONE, Key::Z)),
     bind!(MotionTools, "motion.tool_rotate", "Rotate",
         |app| bars::set_tool(app, MotionTool::Rotate), key(NONE, Key::W)),
+    bind!(MotionTools, "motion.tool_anchor", "Anchor point",
+        |app| bars::set_tool(app, MotionTool::Anchor), key(NONE, Key::Y)),
+    bind!(MotionTools, "motion.tool_pen", "Pen", |app| app.motion_ui.viewer.create_tool = CreateTool::Pen, key(NONE, Key::G)),
     bind!(MotionTools, "motion.tool_shape", "Shapes (again: next shape)", next_shape_tool, key(NONE, Key::Q)),
     bind!(MotionTools, "motion.tool_text", "Text",
         |app| app.motion_ui.viewer.create_tool = CreateTool::Text, key(COMMAND, Key::T)),
@@ -144,6 +147,15 @@ pub const BINDINGS: &[Binding] = &[
         |app| reveal(app, &[Property::Rotation], Reveal::Add), key(SHIFT, Key::R)),
     bind!(MotionProperties, "motion.reveal_add_opacity", "Show opacity too",
         |app| reveal(app, &[Property::Opacity], Reveal::Add), key(SHIFT, Key::T)),
+    bind!(MotionProperties, "motion.reveal_anchor", "Anchor point only",
+        |app| reveal(app, &[Property::AnchorX, Property::AnchorY], Reveal::Only), key(NONE, Key::A)),
+    bind!(MotionProperties, "motion.reveal_add_anchor", "Show anchor point too",
+        |app| reveal(app, &[Property::AnchorX, Property::AnchorY], Reveal::Add), key(SHIFT, Key::A)),
+    // ponytail: After Effects has no key for the size; E (effects there) is free in Motion. The owner may pick another.
+    bind!(MotionProperties, "motion.reveal_size", "Width and height only",
+        |app| reveal(app, &[Property::Width, Property::Height], Reveal::Only), key(NONE, Key::E)),
+    bind!(MotionProperties, "motion.reveal_add_size", "Show width and height too",
+        |app| reveal(app, &[Property::Width, Property::Height], Reveal::Add), key(SHIFT, Key::E)),
     bind!(MotionProperties, "motion.reveal_animated", "Animated properties only (twice: modified)",
         press_u, key(NONE, Key::U)),
     bind!(MotionProperties, "motion.key_position", "Add or remove a position key",
@@ -154,6 +166,10 @@ pub const BINDINGS: &[Binding] = &[
         |app| edit::toggle_selected_keys(app, &[Property::Rotation]), key(ALT_SHIFT, Key::R)),
     bind!(MotionProperties, "motion.key_opacity", "Add or remove an opacity key",
         |app| edit::toggle_selected_keys(app, &[Property::Opacity]), key(ALT_SHIFT, Key::T)),
+    bind!(MotionProperties, "motion.key_anchor", "Add or remove an anchor point key",
+        |app| edit::toggle_selected_keys(app, &[Property::AnchorX, Property::AnchorY]), key(ALT_SHIFT, Key::A)),
+    bind!(MotionProperties, "motion.key_size", "Add or remove a width and height key",
+        |app| edit::toggle_selected_keys(app, &[Property::Width, Property::Height]), key(ALT_SHIFT, Key::E)),
     // Keys: easing, move, copy, paste, delete, select.
     bind!(MotionKeyframes, "motion.easy_ease", "Easy ease",
         |app| ease_selected(app, EasingChoice::EasyEase), key(NONE, Key::F9)),
@@ -294,13 +310,10 @@ fn go_to_layer_end(app: &mut FrankApp, end: LayerEnd) {
     super::seek(app, time_ms);
 }
 
-/// Q picks the rectangle, and again the ellipse (MO2.2).
+/// Q picks the rectangle, and again the next shape: ellipse, polygon, star, line (MO2.2).
 fn next_shape_tool(app: &mut FrankApp) {
     let viewer = &mut app.motion_ui.viewer;
-    viewer.create_tool = match viewer.create_tool {
-        CreateTool::Rectangle => CreateTool::Ellipse,
-        CreateTool::Ellipse | CreateTool::Text | CreateTool::None => CreateTool::Rectangle,
-    };
+    viewer.create_tool = super::create_tools::next_shape(viewer.create_tool);
 }
 
 fn zoom_viewer(app: &mut FrankApp, factor: f32) {
