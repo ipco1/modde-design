@@ -39,7 +39,7 @@ const ALL_TOOLS: &[&str] = &[
     // Arranging: distribute, layouts, swap, make room, wrap, bulk connect, convert.
     "arrange_distribute", "arrange_layout", "arrange_swap", "arrange_make_room", "arrange_wrap", "arrange_connect",
     "design_selection_find",
-    "arrange_tidy",
+    "arrange_tidy", "arrange_smart_reflow",
     "arrange_smart_read",
     "arrange_disconnect", "arrange_convert",
     // Item kinds.

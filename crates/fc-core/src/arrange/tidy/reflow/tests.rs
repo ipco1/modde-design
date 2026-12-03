@@ -20,26 +20,6 @@ fn smart_reflow_packs_rows_columns_and_grids_after_each_edit() {
             };
             items.push(create(&mut ws, board, ItemKind::Rect { radius: 0.0 }, min + v2(20.0, 20.0), v2(40.0, 40.0), None));
         }
-
-        #[test]
-        fn smart_reflow_cannot_delete_a_layer_used_in_a_motion_composition() {
-            let (mut ws, board) = board();
-            let frame = create(&mut ws, board, ItemKind::Frame(Default::default()), v2(100.0, 100.0), v2(200.0, 200.0), None);
-            let a = create(&mut ws, board, ItemKind::Ellipse, v2(30.0, 40.0), v2(20.0, 20.0), None);
-            let b = create(&mut ws, board, ItemKind::Ellipse, v2(66.0, 40.0), v2(20.0, 20.0), None);
-            let doc = &mut ws.board_mut(board).unwrap().doc;
-            let mut composition = Composition::new(frame, "Reveal".into());
-            composition.layers.push(TimeLayer::new(a));
-            doc.timeline.compositions.push(composition);
-            let before = doc.items.clone();
-
-            let edit = SmartReflow { board, items: vec![a, b], edit: SmartEdit::Delete { item: a } };
-            let error = arrange(&mut ws, ArrangeCommand::SmartReflow(edit)).unwrap_err();
-            assert!(error.0.contains("without animation"), "{error}");
-            let doc = &ws.board(board).unwrap().doc;
-            assert_eq!(doc.items, before);
-            assert!(doc.timeline.compositions[0].layer(a).is_some());
-        }
         let [a, b, c, d] = items.as_slice() else { unreachable!() };
         let [a, b, c, d] = [*a, *b, *c, *d];
         let unrelated = create(&mut ws, board, ItemKind::Ellipse, v2(560.0, 120.0), v2(42.0, 40.0), None);
@@ -77,4 +57,24 @@ fn smart_reflow_packs_rows_columns_and_grids_after_each_edit() {
             assert_eq!(ws.board(board).unwrap().doc.items, before);
         }
     }
+}
+
+#[test]
+fn smart_reflow_cannot_delete_a_layer_used_in_a_motion_composition() {
+    let (mut ws, board) = board();
+    let frame = create(&mut ws, board, ItemKind::Frame(Default::default()), v2(100.0, 100.0), v2(200.0, 200.0), None);
+    let a = create(&mut ws, board, ItemKind::Ellipse, v2(30.0, 40.0), v2(20.0, 20.0), None);
+    let b = create(&mut ws, board, ItemKind::Ellipse, v2(66.0, 40.0), v2(20.0, 20.0), None);
+    let doc = &mut ws.board_mut(board).unwrap().doc;
+    let mut composition = Composition::new(frame, "Reveal".into());
+    composition.layers.push(TimeLayer::new(a));
+    doc.timeline.compositions.push(composition);
+    let before = doc.items.clone();
+
+    let edit = SmartReflow { board, items: vec![a, b], edit: SmartEdit::Delete { item: a } };
+    let error = arrange(&mut ws, ArrangeCommand::SmartReflow(edit)).unwrap_err();
+    assert!(error.0.contains("without animation"), "{error}");
+    let doc = &ws.board(board).unwrap().doc;
+    assert_eq!(doc.items, before);
+    assert!(doc.timeline.compositions[0].layer(a).is_some());
 }

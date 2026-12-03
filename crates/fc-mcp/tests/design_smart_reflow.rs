@@ -46,4 +46,8 @@ fn smart_reflow_uses_one_tool_for_reorder_and_atomic_edits() {
     session.ok("history_undo", json!({}));
     assert_eq!(session.item(board, a).transform.aabb().min, v2(136.0, 0.0));
     assert_eq!(session.item(board, b).transform.aabb().min, v2(0.0, 0.0));
+
+    // The command's own tool applies the same edit as `arrange_tidy` with `edit`.
+    session.ok("arrange_smart_reflow", arrange(&[a, b, copy], json!({ "op": "resize", "item": copy, "width": 40 })));
+    assert_eq!(session.item(board, a).transform.aabb().min, v2(112.0, 0.0));
 }

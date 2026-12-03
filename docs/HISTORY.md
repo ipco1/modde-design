@@ -2,6 +2,111 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-03 · Smart reflow: test fix and MCP parity
+
+The motion-layer reflow test was nested inside another test and did not compile; it is a top-level test now
+(`fc-core/src/arrange/tidy/reflow/tests.rs`). `ArrangeCommand::SmartReflow` gets its own tool,
+`arrange_smart_reflow`, so `every_command_variant_has_a_tool` passes; `arrange_tidy` with `edit` still works.
+Workspace Clippy clean and workspace tests pass (the known agent deletion test passed on its one rerun).
+
+## 2026-12-03 · Design A/B: pages, frame ungroup, mixed variant axes and selection
+
+Design Pages separators follow their page through reordering and reopening. Ungroup frame promotes the layer
+stack in place and refuses protected frames. The multi-selection inspector changes one component variant axis
+at a time or switches all axes, with unavailable combinations disabled.
+
+Select can match static subtrees across the current page; the earlier sibling and variant paths are unchanged.
+Layers rows expose accessible names and selection state. Windows UI Automation found the two named frames
+and a disclosure button and selected the exact child reported by live MCP. This was not a human screen-reader pass.
+
+Workspace Clippy and tests passed. Fresh Windows MCP passed DA11 (12 page and 5 geometry calls), DA-T3
+(5 frame and 2 ungroup calls) and DA-T2 (19 layout, 5 variant and 3 page-matching calls). Reviewed three PNGs. The Windows
+app opened responsively. UI built, not tried by a person.
+
+## 2026-12-02 · Design A/B: beta depth and perspective
+
+Merged `a338be5`: Design can apply 3D rotations and depth, set a perspective distance and preserve or flatten
+nested layers. Canvas preview, PNG export and Copy as PNG use the same bounded depth compositor. Unsupported
+effects and output formats report a refusal instead of silently flattening. Legacy 2D layers still use their
+existing path.
+
+Workspace tests passed for the integration; Clippy's projection warning was fixed and the amended code
+passed Clippy. The Windows MCP scenario used eight calls after setup, checked eight depth samples and
+12 corner landmarks (worst error 0.549 px), and produced three reviewed PNGs. The Windows app opened the
+Flatten fixture responsively. UI: built, not tried by a person; no pixel comparison from a live window.
+
+## 2026-12-02 · Design A/B: workspace tabs, board locks and local presence
+
+Merged `8ada9d8`: Drafts in Home, document tabs, and Open Project in another native window. A per-window
+board lock allows local selection and inspection while refusing edits. Authorized local agents keep
+their separate access and cursor over the live transport. Windows adds an exclusive writer lease and
+an opt-in reversible `fc:` handler for the configured startup workspace. Other workspaces are not routed
+by external links; public viewers, shared roles and multiplayer presence need a server.
+
+Workspace Clippy and tests passed. The integrated Windows scenario verified Drafts in 8 MCP calls,
+the writer lease in 2, locked review in 11, and tabs in 3. Native activation focused the exact item in
+the existing writer; two app windows answered independently. UI: built, not tried by a person.
+The native picker, OS registration click and cursor appearance were not exercised manually.
+
+## 2026-12-02 · Design A/B: clipboard placement and properties
+
+Merged `9597f02`: paste into one or more eligible containers, paste over or here, and replace a layer
+without changing its ID. Copy as PNG uses the shared renderer. Property paste supports paint, layer
+typography, tokens and effects without replacing text; copying a single property section and transferring
+rich-text run formatting remain open.
+
+Workspace Clippy and tests passed. The Windows app opened a responsive window. DA-T5 used 15 MCP
+calls for four fresh IDs, two parents, one atomic refusal, one preserved ID, one token and one effect.
+The 184 × 64 PNG was reviewed. UI and native clipboard: built, not tried by a person.
+
+## 2026-12-02 · Design A/B: view aids, keyboard shortcuts and Find
+
+Merged `a2faae8`: pixel grid, pixel snap, smart snap toggle, pixel preview and outlines in Design; normal and
+large nudges, hover highlighting, Ctrl+click and keyboard layout preferences. F6 and Shift+F6 give keyboard
+toolbar focus and marquee selection. Find replaces literal text on unlocked plain-text layers. Older
+preference files keep their settings and take the new defaults.
+
+Workspace Clippy and tests passed, with one retry for the known agent deletion test. Windows opened
+a responsive window. DA-T4 verified three replacements in two layers with one edit and one undo, and the
+320 × 180 render was reviewed. Headless checks covered pixel preview, smart snapping and keyboard marquee.
+UI: built, not tried by a person. Screen-reader navigation is not verified.
+
+## 2026-12-02 · Design A/B: pages, sections and Scale
+
+Merged `2ceef34`: Design pages have independent canvases and a page breadcrumb. Sections organize free layers
+without clipping; Slices export a crop. Design has Arrow, Pencil and Comment tools, plus K Scale with a
+nine-position pivot grid. Page separators, text on a path, and cross-page insertion from Libraries remain open.
+
+Workspace Clippy passed without warnings. The known agent deletion test failed both attempts after the
+compatibility fix; every other workspace test passed. The downloaded Windows app opened a responsive window.
+DA11 used 11 MCP calls and no coordinates for the page workflow: names, order and artwork survived reopening.
+Five more calls verified 30 × 40 → 60 × 80 at a fixed pivot, an unclipped section export, and a 20 × 15 slice.
+The screen PNG was reviewed. UI: built, not tried by a person.
+
+## 2026-12-02 · Design A/B: selection and bulk editing
+
+Merged `f20320a`: Design can invert or match selection by fill, stroke and font, tidy free siblings, and
+recognize and space aligned free rows or columns. The multi-selection inspector edits common size, base
+paint and plain text, accepts relative mixed widths, and can switch selected instances to a variant in their
+set. Matching equivalence, bulk properties, inspector-only reordering and free-run reflow remain partial.
+
+Workspace Clippy passed without warnings; the workspace suite passed on its one retry after the known
+agent deletion test flaked. The downloaded Windows app opened a responsive window. DA-T2 passed in 19 MCP
+calls using the downloaded binary: the smart gap changed from 16 to 8, undo restored both labels, and the
+480 × 112 render was reviewed. UI: built, not tried by a person.
+
+## 2026-12-02 · Design A/B: transform and snapping integration
+
+Merged the first Design A/B track into `main` (`b64769a`). Design can frame free siblings with Ctrl+Alt+G and
+fit a frame without moving its children. The Design layer menu and `design_apply` share those edits.
+Move and resize can snap to straight vector segments, path anchors, and visible frame tracks. The Design
+position and size fields accept arithmetic and percentages.
+
+Windows workspace Clippy and tests passed under `scripts/cargo-limited.ps1`. DA-T3 passed with a fresh MCP
+binary in five calls: the frame changed from 130 × 46 to 82 × 42, both layers kept their world positions
+and stack, and the 82 × 42 PNG was inspected. The app opened a responsive window. UI: built, not tried by a
+person. Ungrouping frames, persistent flips, masks, and constraints bound to guide columns are not in this merge.
+
 ## 2026-12-03 · Draft work merged onto main (Windows)
 `draft/partials` (tracks A-J and their review fixes, 826b680) merged into `main` (d007dbe) on branch
 `t3/integrate-draft-work`. Where both sides built the same feature, main's version stays and draft's unique parts

@@ -69,6 +69,7 @@ pub(super) fn tools() -> Vec<Tool> {
                 server.apply(Command::Arrange(arrange)).and_then(to_json)
             },
         },
+        kind_tool!("arrange_smart_reflow", Arrange, ArrangeCommand::SmartReflow, SmartReflow),
         kind_tool!("arrange_swap", Arrange, ArrangeCommand::Swap, ItemsSwap),
         kind_tool!("arrange_make_room", Arrange, ArrangeCommand::MakeRoom, ItemsMakeRoom),
         kind_tool!("arrange_wrap", Arrange, ArrangeCommand::Wrap, ItemsWrap),
@@ -85,7 +86,7 @@ pub(super) fn tool_name(cmd: &ArrangeCommand) -> &'static str {
         ArrangeCommand::Distribute(_) => "arrange_distribute",
         ArrangeCommand::Layout(_) => "arrange_layout",
         ArrangeCommand::Tidy(_) => "arrange_tidy",
-        ArrangeCommand::SmartReflow(_) => "arrange_tidy",
+        ArrangeCommand::SmartReflow(_) => "arrange_smart_reflow",
         ArrangeCommand::Swap(_) => "arrange_swap",
         ArrangeCommand::MakeRoom(_) => "arrange_make_room",
         ArrangeCommand::Wrap(_) => "arrange_wrap",
