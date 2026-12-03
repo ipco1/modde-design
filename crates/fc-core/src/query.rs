@@ -142,6 +142,9 @@ pub struct TreeNode {
     /// The last change on this board (on a project: anywhere inside it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changed: Option<Stamp>,
+    /// Ordered pages on a Design space root, including the original canvas.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub design_pages: Vec<crate::design_pages::DesignPage>,
     pub children: Vec<TreeNode>,
 }
 
@@ -152,7 +155,12 @@ pub fn workspace_tree(ws: &Workspace) -> Vec<TreeNode> {
         let children = if depth > 64 { Vec::new() } else { ws.children(id).into_iter().filter_map(|c| node(ws, c, depth + 1)).collect() };
         let cards = b.doc.items.iter().filter(|i| !matches!(i.kind, ItemKind::Wall { .. })).count();
         let status = b.project.as_ref().filter(|_| b.parent.is_none()).map(|info| info.status);
-        Some(TreeNode { id, name: b.name.clone(), kind: b.kind, cards, status, changed: b.changed.clone(), children })
+        let design_pages = if b.kind == BoardKind::Design && !b.settings.page.is_child {
+            crate::design_pages::read(ws, id).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        Some(TreeNode { id, name: b.name.clone(), kind: b.kind, cards, status, changed: b.changed.clone(), design_pages, children })
     }
     ws.projects.iter().filter_map(|p| node(ws, *p, 0)).collect()
 }

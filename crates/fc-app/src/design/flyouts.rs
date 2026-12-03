@@ -34,13 +34,16 @@ pub struct ToolGroup {
 
 pub const MOVE: ToolGroup =
     ToolGroup { name: "Move", entries: &[GroupEntry::Tool(Tool::Select), GroupEntry::Tool(Tool::Hand)] };
-pub const FRAME: ToolGroup = ToolGroup { name: "Frame", entries: &[GroupEntry::Tool(Tool::Frame)] };
-// ponytail: the kit's Arrow, Polygon and Star rows wait for those shape tools; add a `GroupEntry::Tool` line each.
+pub const FRAME: ToolGroup = ToolGroup {
+    name: "Frame",
+    entries: &[GroupEntry::Tool(Tool::Frame), GroupEntry::Tool(Tool::Section), GroupEntry::Tool(Tool::Slice)],
+};
 pub const SHAPES: ToolGroup = ToolGroup {
     name: "Shapes",
     entries: &[
         GroupEntry::Tool(Tool::Rect),
         GroupEntry::Tool(Tool::Line),
+        GroupEntry::Tool(Tool::Arrow),
         GroupEntry::Tool(Tool::Ellipse),
         GroupEntry::Tool(Tool::Polygon),
         GroupEntry::Tool(Tool::Star),
@@ -48,9 +51,24 @@ pub const SHAPES: ToolGroup = ToolGroup {
         GroupEntry::Action(&crate::toolbar::PICK_ICON, ""),
     ],
 };
-// ponytail: the kit's Pencil row waits for a Design pencil (Draft's Draw mode has its own bar).
-pub const PEN: ToolGroup = ToolGroup { name: "Pen", entries: &[GroupEntry::Tool(Tool::Pen)] };
+const PENCIL: ActionInfo = ActionInfo {
+    name: "Pencil",
+    icon: crate::icons::Icon::ScribbleLoop,
+    hint: "Draw freehand on this page.",
+    run: pencil,
+};
+pub const PEN: ToolGroup = ToolGroup {
+    name: "Pen",
+    entries: &[GroupEntry::Tool(Tool::Pen), GroupEntry::Action(&PENCIL, "Shift+P")],
+};
 pub const TEXT: ToolGroup = ToolGroup { name: "Text", entries: &[GroupEntry::Tool(Tool::Text)] };
+
+pub(super) fn pencil(app: &mut FrankApp) {
+    if super::is_design_board(app) {
+        // ponytail: reuse the existing drawing session and its Draft brush bar rather than adding a second ink model.
+        crate::canvas::begin_design_pencil(app);
+    }
+}
 
 impl ToolGroup {
     fn tools(&self) -> impl Iterator<Item = Tool> + '_ {
@@ -95,7 +113,7 @@ pub fn group_button(app: &mut FrankApp, ui: &Ui, rect: Rect, id: Id, group: &'st
     let response = ui.interact(rect, id, Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, is_active, group.name));
     widgets::paint_flyout_tool_button(ui, rect, &response, info.icon, is_active, is_open);
-    let tooltip = format!("{} ({})", info.name, info.key.name());
+    let tooltip = format!("{} ({})", info.name, info.key_label());
     let response = response.on_hover_text(tooltip);
     let is_on_caret = response.interact_pointer_pos().is_some_and(|pos| pos.x > rect.right() - CARET_ZONE);
     let wants_menu = response.clicked() && (is_on_caret || is_active);
@@ -124,7 +142,7 @@ fn menu(app: &mut FrankApp, ui: &mut Ui, group: &ToolGroup) {
             GroupEntry::Tool(tool) => {
                 let info = tool.info();
                 let kind = if app.tool == *tool { MenuRowKind::Checked } else { MenuRowKind::Default };
-                if widgets::menu_row(ui, kind, Some(info.icon), info.name, info.key.name()).clicked() {
+                if widgets::menu_row(ui, kind, Some(info.icon), info.name, &info.key_label()).clicked() {
                     crate::toolbar::cancel_placing(ui.ctx());
                     pick(app, &ui.ctx().clone(), group, *tool);
                 }
@@ -146,7 +164,7 @@ mod tests {
     fn every_design_tool_is_in_exactly_one_group() {
         let groups = [&MOVE, &FRAME, &SHAPES, &PEN, &TEXT];
         let design_tools =
-            [Tool::Select, Tool::Hand, Tool::Frame, Tool::Rect, Tool::Ellipse, Tool::Line, Tool::Pen, Tool::Text];
+            [Tool::Select, Tool::Hand, Tool::Frame, Tool::Section, Tool::Slice, Tool::Rect, Tool::Ellipse, Tool::Line, Tool::Arrow, Tool::Pen, Tool::Text];
         for tool in design_tools {
             let count = groups.iter().filter(|group| group.holds(tool)).count();
             assert_eq!(count, 1, "{tool:?}");

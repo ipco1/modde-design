@@ -110,6 +110,7 @@ pub(crate) fn prepare_new(kind: &mut ItemKind, stamp: &Stamp) -> Result<(), Comm
             Ok(())
         }
         ItemKind::Audio(audio) => audio.check(),
+        ItemKind::Frame(frame) if !frame.role.is_artboard() => error("create sections and slices with design_apply"),
         ItemKind::GuideStep(_) | ItemKind::Frame(_) => Ok(()),
         ItemKind::FreeWall(_) | ItemKind::Zone(_) => Ok(()),
         ItemKind::Polygon(polygon) => polygon.check(),

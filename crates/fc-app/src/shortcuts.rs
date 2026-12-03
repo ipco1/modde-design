@@ -233,7 +233,7 @@ fn is_tool_key_pressed(input: &egui::InputState, info: &ToolInfo, user: &UserKey
     }
     match user.custom(id) {
         Some(chords) => chords.iter().any(|chord| is_exact_press(input, chord)),
-        None => input.modifiers.is_none() && input.key_pressed(info.key),
+        None => is_exact_press(input, &info.shortcut()),
     }
 }
 

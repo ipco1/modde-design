@@ -15,6 +15,7 @@ mod comment;
 mod core;
 mod design;
 mod design_tree;
+mod design_pages;
 mod design_output;
 mod drawing;
 mod file;
@@ -135,6 +136,7 @@ pub fn tools() -> Vec<Tool> {
         image_bank::tools(),
         design::tools(),
         design_tree::tools(),
+        design_pages::tools(),
         design_output::tools(),
         free_wall::tools(),
         output::tools(),
@@ -221,6 +223,7 @@ pub fn tool_name(c: &Command) -> &'static str {
         Command::Vector(c) => vector::vector_tool_name(c),
         Command::Variables(c) => design_tree::variables_tool_name(c),
         Command::Design(c) => design_tree::design_tool_name(c),
+        Command::DesignPages(c) => design_pages::tool_name(c),
         Command::Motion(c) => motion::tool_name(c),
     }
 }

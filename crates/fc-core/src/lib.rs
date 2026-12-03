@@ -18,6 +18,7 @@ pub mod formula;
 pub mod command;
 pub mod components;
 pub mod design_tree;
+pub mod design_pages;
 pub mod export;
 pub mod gallery;
 pub mod history;

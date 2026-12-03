@@ -424,6 +424,7 @@ fn placed_items(cmd: &Command) -> Option<(BoardId, Vec<Id>)> {
         | C::Template(_)
         | C::Guide(_)
         | C::Frame(_)
-        | C::Layer(_) => None,
+        | C::Layer(_)
+        | C::DesignPages(_) => None,
     }
 }

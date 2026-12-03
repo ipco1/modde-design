@@ -178,6 +178,9 @@ pub fn export(
     if item.parent.is_some() {
         return Err(CommandError(format!("item {root} is stacked in a wall, not a design node")));
     }
+    if matches!(&item.kind, ItemKind::Frame(frame) if frame.role == crate::kinds::frame::FrameRole::Slice) {
+        return Err(CommandError("export a slice as SVG or a PNG render, not as code".into()));
+    }
     let mut children: HashMap<Id, Vec<&Item>> = HashMap::new();
     for child in doc.items.iter().filter(|child| child.parent.is_none() && !child.is_hidden) {
         if let Some(parent) = design_tree::tree_parent(child) {

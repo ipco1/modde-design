@@ -75,6 +75,16 @@ pub fn export(
     items: &[Id],
     read_asset: &dyn Fn(&str) -> Option<Vec<u8>>,
 ) -> Result<SvgExport, CommandError> {
+    if let [id] = items
+        && let Some(slice) = doc.item(*id)
+        && matches!(&slice.kind, ItemKind::Frame(frame) if frame.role == frame::FrameRole::Slice)
+    {
+        let area = slice.transform.aabb();
+        let artwork: Vec<_> = doc.items.iter().filter(|item| {
+            !matches!(&item.kind, ItemKind::Frame(frame) if !frame.role.is_artboard())
+        }).map(|item| item.id).collect();
+        return export_framed(doc, &artwork, read_asset, Framing { area: Some(area), ..Framing::default() });
+    }
     export_framed(doc, items, read_asset, Framing::default())
 }
 
@@ -114,6 +124,9 @@ pub fn export_framed(
     let mut shapes: Vec<Shape<'_>> = Vec::new();
     for item in doc.items.iter().filter(|item| chosen.contains(&item.id)) {
         if is_hidden(doc, &parents, item) {
+            continue;
+        }
+        if matches!(&item.kind, ItemKind::Frame(frame) if !frame.role.is_artboard()) {
             continue;
         }
         match Shape::of(item, read_asset) {

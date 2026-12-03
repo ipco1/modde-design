@@ -67,6 +67,14 @@ const LINE_WIDTH: f32 = 2.0;
 /// Ctrl+Shift+4 shows or hides layout guides.
 pub const BINDINGS: &[Binding] = &[
     Binding {
+        id: "design.pencil",
+        name: "Pencil",
+        group: Group::Design,
+        keys: Keys::Exact(&[KeyboardShortcut::new(Modifiers::SHIFT, Key::P)]),
+        scope: Scope::Canvas,
+        run: flyouts::pencil,
+    },
+    Binding {
         id: "design.auto_layout",
         name: "Add auto layout",
         group: Group::Design,
@@ -108,7 +116,7 @@ pub fn add_auto_layout(app: &mut FrankApp) {
     if let Some(id) = app.sel.single()
         && let Some(ItemKind::Frame(frame)) = app.doc.item(id).map(|item| &item.kind)
     {
-        if frame.layout.is_none() {
+        if frame.role.is_artboard() && frame.layout.is_none() {
             let set = LayoutSet { board: app.current, item: id, ..Default::default() };
             canvas::emit(app, Command::Layout(LayoutCommand::Set(set)));
         }
@@ -228,11 +236,14 @@ pub fn offers_tool(app: &FrankApp, tool: Tool) -> bool {
         Tool::Select
             | Tool::Hand
             | Tool::Frame
+            | Tool::Section
+            | Tool::Slice
             | Tool::Rect
             | Tool::Ellipse
             | Tool::Polygon
             | Tool::Star
             | Tool::Line
+            | Tool::Arrow
             | Tool::Pen
             | Tool::Text
     )
@@ -326,6 +337,75 @@ pub fn create_line(app: &mut FrankApp, start: V2, end: V2) {
     };
     canvas::emit(app, Command::ItemStyle(style));
     app.sel.set(line);
+}
+
+pub fn create_arrow(app: &mut FrankApp, start: V2, end: V2) {
+    use fc_core::design_tree::{DesignApply, DesignCommand, DesignOp, arrow};
+
+    app.set_tool(Tool::Select);
+    if (end - start).length() < MIN_LINE_LENGTH {
+        return;
+    }
+    let op = DesignOp::Arrow(arrow::ArrowOp { start, end, key: None });
+    let command = Command::Design(DesignCommand::Apply(DesignApply { board: app.current, ops: vec![op] }));
+    if let Ok(outcome) = app.dispatch(command)
+        && let Some(&id) = outcome.items.first()
+    {
+        app.sel.set(id);
+    }
+}
+
+pub fn create_region(app: &mut FrankApp, start: V2, end: V2, node_type: fc_core::design_tree::NodeType) {
+    use fc_core::design_tree::apply::{InsertOp, MoveOp};
+    use fc_core::design_tree::spec::Dimension;
+    use fc_core::design_tree::{DesignApply, DesignCommand, DesignOp, NodeProps, NodeRef, NodeSpec, NodeType};
+
+    app.set_tool(Tool::Select);
+    let bounds = fc_core::Aabb::from_points(start, end);
+    let size = bounds.max - bounds.min;
+    if size.x < MIN_LINE_LENGTH || size.y < MIN_LINE_LENGTH {
+        return;
+    }
+
+    let key = "region";
+    let node = NodeSpec {
+        node_type,
+        key: Some(key.into()),
+        props: NodeProps {
+            x: Some(bounds.min.x),
+            y: Some(bounds.min.y),
+            width: Some(Dimension::Fixed(size.x)),
+            height: Some(Dimension::Fixed(size.y)),
+            ..Default::default()
+        },
+        children: Vec::new(),
+        component: Default::default(),
+    };
+    let mut ops = vec![DesignOp::Insert(InsertOp { parent: None, index: None, node })];
+    // ponytail: wrap only fully enclosed, visible, unlocked top-level layers; overlapping layers stay where they are.
+    for item in app.doc.items.iter().filter(|_| node_type == NodeType::Section) {
+        if item.parent.is_some() || item.frame.is_some() || item.group.is_some() || item.is_hidden || item.is_locked {
+            continue;
+        }
+        if matches!(&item.kind, ItemKind::Frame(data) if data.role == fc_core::kinds::frame::FrameRole::Slice) {
+            continue;
+        }
+        let item_bounds = item.transform.aabb();
+        if bounds.contains(item_bounds.min) && bounds.contains(item_bounds.max) {
+            ops.push(DesignOp::Move(MoveOp {
+                node: NodeRef::Id(item.id),
+                parent: Some(Some(NodeRef::Key(format!("@{key}")))),
+                index: None,
+                slot: None,
+            }));
+        }
+    }
+    let cmd = Command::Design(DesignCommand::Apply(DesignApply { board: app.current, ops }));
+    if let Ok(outcome) = app.dispatch(cmd)
+        && let Some(&id) = outcome.names.get(key)
+    {
+        app.sel.set(id);
+    }
 }
 
 /// Adds a frame of a preset's size right of the board's content (or at the centre of an empty board), selects it

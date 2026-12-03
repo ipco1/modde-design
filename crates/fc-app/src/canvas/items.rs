@@ -25,7 +25,13 @@ const LOADING_SINCE_MEMORY: &str = "fc-canvas-loading-since";
 /// The "Start" pill of a story is hidden below this zoom.
 const START_PILL_MIN_ZOOM: f32 = 0.3;
 
-pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, hovered: Option<Id>) {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Chrome {
+    Editor,
+    Artwork,
+}
+
+pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, hovered: Option<Id>, chrome: Chrome) {
     let cam = app.canvas.cam;
     let time = app.time;
     let story_current = app.story.as_ref().map(|story| story.current);
@@ -83,6 +89,11 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
             continue;
         }
         let item = &app.doc.items[index];
+        if chrome == Chrome::Artwork
+            && matches!(&item.kind, fc_core::ItemKind::Frame(frame) if !frame.role.is_artboard())
+        {
+            continue;
+        }
         let is_left_out = shown_only.is_some_and(|only| !only.contains(&item.id));
         if item.is_hidden || frames.is_hidden_by_frame(item.id) || masks.is_mask(item.id) || is_left_out {
             continue;

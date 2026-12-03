@@ -254,6 +254,7 @@ fn changes_content(cmd: &Command) -> bool {
         | C::Tray(_)
         | C::Reaction(_)
         | C::Favourite(_)
-        | C::Trash(_) => false,
+        | C::Trash(_)
+        | C::DesignPages(_) => false,
     }
 }

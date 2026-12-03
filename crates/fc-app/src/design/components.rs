@@ -199,7 +199,7 @@ fn mains(doc: &Document) -> Vec<(Id, String)> {
 /// The Assets tab's "Components" list: a click places an instance in the middle of the view, a drag where it is
 /// dropped.
 pub fn assets_section(app: &mut FrankApp, ui: &mut Ui, query: &str) {
-    widgets::section_header(ui, "Components", None);
+    widgets::section_header(ui, "Local components", None);
     let is_match = |name: &String| query.is_empty() || name.to_lowercase().contains(query);
     let mains: Vec<(Id, String)> = mains(&app.doc).into_iter().filter(|(_, name)| is_match(name)).collect();
     if mains.is_empty() {

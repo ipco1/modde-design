@@ -155,7 +155,7 @@ fn paint_selection(app: &FrankApp, painter: &Painter, rect: Rect) {
 fn paint_drag(app: &FrankApp, painter: &Painter, rect: Rect, hover: Pos2) {
     let cam = app.canvas.cam;
     match &app.canvas.drag {
-        Drag::TextBox { start, end } => {
+        Drag::DesignBox { start, end, .. } => {
             let text_box = Rect::from_two_pos(cam.to_screen(rect, *start), cam.to_screen(rect, *end));
             painter.rect_stroke(text_box, 0.0, Stroke::new(1.0, theme::selection_box()), StrokeKind::Inside);
         }
@@ -183,10 +183,17 @@ fn paint_drag(app: &FrankApp, painter: &Painter, rect: Rect, hover: Pos2) {
         | Drag::GroupRotate { .. }
         | Drag::Create { .. }
         | Drag::PenHandle => {}
-        Drag::Line { start, end } => {
+        Drag::Line { start, end, is_arrow } => {
             let cam = app.canvas.cam;
-            let ends = [cam.to_screen(rect, *start), cam.to_screen(rect, *end)];
-            painter.line_segment(ends, Stroke::new(LINE_PREVIEW_WIDTH, theme::accent()));
+            let stroke = Stroke::new(LINE_PREVIEW_WIDTH, theme::accent());
+            if *is_arrow {
+                if let Some(points) = fc_core::design_tree::arrow::points(*start, *end) {
+                    painter.add(egui::Shape::line(points.map(|point| cam.to_screen(rect, point)).to_vec(), stroke));
+                }
+            } else {
+                let ends = [cam.to_screen(rect, *start), cam.to_screen(rect, *end)];
+                painter.line_segment(ends, stroke);
+            }
         }
     }
 }

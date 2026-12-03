@@ -127,6 +127,7 @@ pub enum Command {
     Vector(crate::vector::VectorCommand),
     Variables(crate::variables::VariablesCommand),
     Design(crate::design_tree::DesignCommand),
+    DesignPages(crate::design_pages::PagesCommand),
     Motion(crate::motion::MotionCommand),
 }
 
@@ -635,6 +636,7 @@ impl Command {
             Vector(c) => c.board(),
             Variables(c) => c.board(),
             Design(c) => c.board(),
+            DesignPages(c) => c.board(),
             Motion(c) => c.board(),
         })
     }
@@ -692,7 +694,7 @@ impl Command {
             | LinkDelete(_) | Project(_) | Board(_) | LineCreate(_) | FrameCreate(_) | LinkStyle(_) | ImageStackCreate(_)
             | ImageStackSplit(_) | Link(_) => Vec::new(),
             SwatchCreate(_) | People(_) | Reaction(_) | Favourite(_) | Trash(_) | Template(_) => Vec::new(),
-            Variables(_) | Motion(_) => Vec::new(),
+            Variables(_) | Motion(_) | DesignPages(_) => Vec::new(),
         }
     }
 
@@ -735,6 +737,7 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
         }
         C::Project(project) => project_info::apply(ws, project),
         C::Board(board) => board::apply(ws, board, stamp),
+        C::DesignPages(pages) => crate::design_pages::apply(ws, pages),
         C::Items(items) => items::apply(ws, items, stamp),
         C::Place(place) => place::apply(ws, place, stamp),
         C::SwatchCreate(create) => kinds::swatch::create(ws, create),
@@ -1125,6 +1128,7 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
         | C::ItemUpdate(_)
         | C::Project(_)
         | C::Board(_)
+        | C::DesignPages(_)
         | C::Items(_)
         | C::Place(_)
         | C::SwatchCreate(_)

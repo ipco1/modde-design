@@ -235,6 +235,7 @@ pub fn deletion(command: &Command) -> Option<Deletion> {
         | Command::Vector(_)
         | Command::Variables(_)
         | Command::Design(_)
+        | Command::DesignPages(_)
         | Command::Motion(_) => None,
     }
 }

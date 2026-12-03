@@ -127,7 +127,10 @@ fn cursor(tool: Tool) -> Option<CursorIcon> {
         | Tool::Ellipse
         | Tool::Pen
         | Tool::Frame
+        | Tool::Section
+        | Tool::Slice
         | Tool::Line
+        | Tool::Arrow
         | Tool::Polygon
         | Tool::Star => Some(CursorIcon::Crosshair),
         Tool::Hand => Some(CursorIcon::Grab),
@@ -151,7 +154,7 @@ fn click(app: &mut FrankApp, point: V2, screen: Pos2, rect: Rect, held: Held) {
             place_with_tool(app, app.tool, point);
         }
         // A line needs a drag; a click draws nothing.
-        Tool::Line => {}
+        Tool::Line | Tool::Arrow | Tool::Section | Tool::Slice => {}
         Tool::Pen => {
             pen_add_point(app, point, screen, rect);
         }
