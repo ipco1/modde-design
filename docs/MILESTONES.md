@@ -151,6 +151,11 @@ From the official rules (2026-11-16 version). Target 2026-12-03 to keep a day of
 | — | Motion | A launch mode (owner, 2026-11-30). Spec `docs/motion-funciones.md` (local); interface in Pencil (`kXscc`, `MbAyr`, `smUKp`/`lABwq`). Old timeline parked in `crates/fc-app/parked/timeline.rs`; keyframe code in `fc-core/src/motion.rs` |
 
 ## Changelog
+- 2026-12-03: M10 scenario evidence: DA11 reopened two isolated pages and a separator; DA-T3 wrapped, fitted and
+  ungrouped free layers without changing their placement. M11: DA-T2 applied one variant axis across different
+  instances and rejected a missing combination atomically. Both still need the people pass; historical counts unchanged.
+- 2026-12-02: DA-T7 exercised beta depth, perspective and nested flattening on Windows for M10. M4 remains SVG;
+  projected designs export to PNG, not SVG. People pass pending; historical counts unchanged.
 - 2026-11-27: design-ux run: B2.2, B4.1, B6.3 done (M10 to 60 %); H2.2, H4.1, H4.8 done, H4.1 from partly (M11 to
   15 %); "Design complete" moved by the same rows. Statuses from the code and headless tests, not from a look.
 - 2026-11-27: `design-mcp` run (MCP side of Design v2): explicit parents, `design_apply`/`read`/`check`/`render`,

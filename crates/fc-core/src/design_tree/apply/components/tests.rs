@@ -212,6 +212,39 @@ fn variants_and_component_properties() {
 }
 
 #[test]
+fn variant_axis_batch_keeps_other_axes_and_rolls_back_an_incomplete_combination() {
+    let mut ws = Workspace::default();
+    let board = ws.add_project("Design");
+    let variant = |key, size, state| json!({"type": "component", "key": key, "variant": {"size": size, "state": state}});
+    let setup = apply_ops(&mut ws, board, json!([
+        {"op": "insert", "node": {"type": "component_set", "children": [
+            variant("small_idle", "Small", "Idle"),
+            variant("large_idle", "Large", "Idle"),
+            variant("small_hover", "Small", "Hover"),
+            variant("large_hover", "Large", "Hover"),
+            variant("small_active", "Small", "Active"),
+        ]}},
+        {"op": "insert", "node": {"type": "instance", "key": "small", "component": "@small_idle"}},
+        {"op": "insert", "node": {"type": "instance", "key": "large", "component": "@large_idle"}},
+    ])).unwrap();
+    let id = |key| setup.names[key];
+    let edit_axis = |state| json!([
+        {"op": "instance_set", "node": id("small"), "variant": {"state": state}},
+        {"op": "instance_set", "node": id("large"), "variant": {"state": state}},
+    ]);
+    let main = |ws: &Workspace, key| {
+        let doc = &ws.board(board).unwrap().doc;
+        crate::components::instance(doc.item(id(key)).unwrap()).unwrap().main
+    };
+    apply_ops(&mut ws, board, edit_axis("Hover")).unwrap();
+    assert_eq!(main(&ws, "small"), id("small_hover"));
+    assert_eq!(main(&ws, "large"), id("large_hover"));
+    assert!(apply_ops(&mut ws, board, edit_axis("Active")).unwrap_err().to_string().contains("no variant"));
+    assert_eq!(main(&ws, "small"), id("small_hover"));
+    assert_eq!(main(&ws, "large"), id("large_hover"));
+}
+
+#[test]
 fn copy_overrides_reach_descendants() {
     let (mut ws, board, outcome) = table();
     let names = &outcome.names;

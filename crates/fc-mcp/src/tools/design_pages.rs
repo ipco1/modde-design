@@ -1,7 +1,7 @@
 use super::{Desc, Tool, kind_tool, parse, to_json};
 use crate::Server;
 use fc_core::BoardId;
-use fc_core::design_pages::{CreatePage, DesignPage, MovePage, PagesCommand, RenamePage};
+use fc_core::design_pages::{CreatePage, DesignPage, MovePage, PagesCommand, RenamePage, SetPageSeparator};
 use fc_core::query::{TreeNode, workspace_tree};
 use fc_core::remote::Request;
 use schemars::JsonSchema;
@@ -13,6 +13,7 @@ pub(super) fn tools() -> Vec<Tool> {
         kind_tool!("design_page_create", DesignPages, PagesCommand::Create, CreatePage),
         kind_tool!("design_page_rename", DesignPages, PagesCommand::Rename, RenamePage),
         kind_tool!("design_page_move", DesignPages, PagesCommand::Move, MovePage),
+        kind_tool!("design_page_set_separator", DesignPages, PagesCommand::SetSeparator, SetPageSeparator),
         Tool {
             name: "design_pages_read",
             desc: Desc::Schema("Lists a design space's pages in sidebar order."),
@@ -27,6 +28,7 @@ pub(super) fn tool_name(command: &PagesCommand) -> &'static str {
         PagesCommand::Create(_) => "design_page_create",
         PagesCommand::Rename(_) => "design_page_rename",
         PagesCommand::Move(_) => "design_page_move",
+        PagesCommand::SetSeparator(_) => "design_page_set_separator",
     }
 }
 

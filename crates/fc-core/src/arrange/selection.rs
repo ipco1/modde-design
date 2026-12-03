@@ -5,7 +5,7 @@ use crate::command::CommandError;
 use crate::components::{self, ComponentRole, Tree};
 use crate::design_tree::tree_parent;
 use crate::paint::{self, Fill, Paint};
-use crate::{BoardId, Document, Id, Item, ItemKind};
+use crate::{BoardId, Document, Id, Item, ItemKind, Transform};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -18,6 +18,7 @@ pub enum SelectionRule {
     SameStroke,
     SameFont,
     MatchingObjects,
+    MatchingPageObjects,
 }
 
 /// Finds what Design's Select submenu would select. Pass the result's `items` to `selection_set` in live mode.
@@ -37,6 +38,7 @@ impl SelectionRule {
             Self::SameStroke => has_stroke(item),
             Self::SameFont => matches!(item.kind, ItemKind::Text { .. }),
             Self::MatchingObjects => is_matchable(item) || components::is_main(item),
+            Self::MatchingPageObjects => is_page_matchable(item),
         }
     }
 }
@@ -63,6 +65,9 @@ pub fn find(doc: &Document, items: &[Id], rule: SelectionRule) -> Result<Vec<Id>
     let source = &doc.items[index[first]];
     if rule != SelectionRule::Invert && (selected.len() != 1 || !rule.applies_to(source)) {
         return Err(CommandError("select one layer that has this property".into()));
+    }
+    if rule == SelectionRule::MatchingPageObjects {
+        return Ok(page_matches(doc, &index, source));
     }
     if rule == SelectionRule::MatchingObjects {
         if let Some(matches) = variant_matches(doc, &index, source) {
@@ -92,6 +97,7 @@ pub fn find(doc: &Document, items: &[Id], rule: SelectionRule) -> Result<Vec<Id>
                 rule.applies_to(item) && font_family(source).eq_ignore_ascii_case(font_family(item))
             }
             SelectionRule::MatchingObjects => matches_object(source, item),
+            SelectionRule::MatchingPageObjects => false,
         }
     }).map(|item| item.id).collect())
 }
@@ -203,4 +209,69 @@ fn matches_object(source: &Item, other: &Item) -> bool {
         && source.transform.rotation == other.transform.rotation && source.transform.opacity == other.transform.opacity
         && source.transform.scale == other.transform.scale
         && source.style == other.style && source.paint == other.paint && source.typeface == other.typeface
+}
+
+fn is_page_matchable(item: &Item) -> bool {
+    item.parent.is_none() && item.component.is_none()
+        && (is_matchable(item) || matches!(item.kind, ItemKind::Frame(_) | ItemKind::Group(_)
+            | ItemKind::Media { media: crate::MediaKind::Image, .. }))
+}
+
+fn page_matches(doc: &Document, index: &HashMap<Id, usize>, source: &Item) -> Vec<Id> {
+    let mut visibility = HashMap::new();
+    if source.is_hidden || !is_visible_context(doc, index, &mut visibility, tree_parent(source)) {
+        return Vec::new();
+    }
+    let tree = Tree::of(doc);
+    doc.items.iter()
+        .filter(|item| is_page_matchable(item) && !item.is_hidden)
+        .filter(|item| {
+            (item.id == source.id || same_subtree(doc, index, &tree, source, item, 0))
+                && is_visible_context(doc, index, &mut visibility, tree_parent(item))
+        })
+        .map(|item| item.id)
+        .collect()
+}
+
+/// Compare geometry and appearance in stacking order, ignoring the root's placement and all editor names.
+fn same_subtree(
+    doc: &Document,
+    index: &HashMap<Id, usize>,
+    tree: &Tree,
+    a: &Item,
+    b: &Item,
+    depth: usize,
+) -> bool {
+    // ponytail: Exact static subtree matches, not pixel or component-graph equivalence. Variants retain their
+    // existing path-based matching action.
+    if depth > crate::kinds::frame::MAX_DEPTH
+        || !is_page_matchable(a) || !is_page_matchable(b)
+        || a.is_hidden != b.is_hidden || a.style != b.style || a.paint != b.paint
+        || a.typeface != b.typeface || a.tokens != b.tokens || a.projection != b.projection || a.image != b.image
+        || (Transform { pos: b.transform.pos, ..a.transform }) != b.transform
+    {
+        return false;
+    }
+    let frames = match (&a.kind, &b.kind) {
+        (ItemKind::Frame(a), ItemKind::Frame(b)) => {
+            if a.role != b.role || a.clips_content != b.clips_content || a.radius != b.radius
+                || a.layout != b.layout || a.variable_mode != b.variable_mode
+            {
+                return false;
+            }
+            Some((a, b))
+        }
+        (a, b) if a == b => None,
+        _ => return false,
+    };
+    let a_children = tree.children_of(a.id);
+    let b_children = tree.children_of(b.id);
+    a_children.len() == b_children.len()
+        && a_children.iter().zip(b_children).all(|(a_id, b_id)| {
+            let a_child = &doc.items[index[a_id]];
+            let b_child = &doc.items[index[b_id]];
+            a_child.transform.pos - a.transform.pos == b_child.transform.pos - b.transform.pos
+                && frames.is_none_or(|(a, b)| a.children.get(a_id) == b.children.get(b_id))
+                && same_subtree(doc, index, tree, a_child, b_child, depth + 1)
+        })
 }

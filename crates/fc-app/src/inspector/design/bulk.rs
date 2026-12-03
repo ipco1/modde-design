@@ -12,7 +12,7 @@ use fc_core::design_tree::apply::{InstanceSetOp, MAX_OPS, UpdateOp, variant_name
 use fc_core::design_tree::spec::{ColorValue, Dimension, NumberValue, TextGrowth};
 use fc_core::design_tree::{DesignApply, DesignCommand, DesignOp, NodeProps, NodeRef, hex};
 use fc_core::{Command, Document, Item, ItemKind};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::RangeInclusive;
 
 const FIELD_WIDTH: f32 = 128.0;
@@ -218,7 +218,7 @@ fn text_content(item: &Item) -> &str {
     }
 }
 
-/// Show fully specified variants only for standalone instances of one component set.
+/// Switch a complete variant or one axis across standalone instances of one component set.
 fn variant_fields(ui: &mut egui::Ui, doc: &Document, items: &[&Item]) -> Option<Vec<DesignOp>> {
     let first = components::instance(items[0])?;
     let index: HashMap<_, _> = doc.items.iter().map(|item| (item.id, item)).collect();
@@ -250,31 +250,60 @@ fn variant_fields(ui: &mut egui::Ui, doc: &Document, items: &[&Item]) -> Option<
     let mut picked = options
         .iter()
         .position(|(id, _)| mains.iter().all(|main| main == id));
-    let mut changed = false;
+    let active: Vec<_> = options.iter().filter(|(main, _)| mains.contains(main)).map(|(_, values)| *values).collect();
+    let mut axes: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for (_, values) in &options {
+        for (axis, value) in *values {
+            axes.entry(axis).or_default().insert(value);
+        }
+    }
+    let mut changes = None;
     section(ui, "Variant", |ui| {
-        // ponytail: Switch complete variants on same-set instances, not variant declarations or individual axes.
-        egui::ComboBox::from_id_salt("bulk-variant")
-            .width(FIELD_WIDTH)
-            .selected_text(picked.map_or_else(|| "Mixed".into(), |at| variant_name(options[at].1)))
-            .show_ui(ui, |ui| {
+        let label = picked.map_or_else(|| "Mixed".into(), |at| variant_name(options[at].1));
+        widgets::property_row(ui, "All axes", |ui| {
+            widgets::select_menu(ui, "bulk-variant", &label, FIELD_WIDTH, |ui| {
                 for (index, (_, variant)) in options.iter().enumerate() {
-                    changed |= ui
-                        .selectable_value(&mut picked, Some(index), variant_name(variant))
-                        .changed();
+                    if variant_option(ui, &variant_name(variant), picked == Some(index), true) {
+                        picked = Some(index);
+                        changes = Some((Some(options[index].0), BTreeMap::new()));
+                    }
                 }
             });
+        });
+        for (axis, values) in axes {
+            let Some(first) = active.first().and_then(|current| current.get(axis)) else { continue };
+            if active.iter().any(|current| !current.contains_key(axis)) || values.len() < 2 {
+                continue;
+            }
+            let current = active.iter().all(|variant| variant.get(axis) == Some(first)).then_some(first.as_str());
+            widgets::property_row(ui, axis, |ui| {
+                widgets::select_menu(ui, ("bulk-variant-axis", axis), current.unwrap_or("Mixed"), FIELD_WIDTH, |ui| {
+                    let variants: HashSet<_> = options.iter().map(|(_, values)| *values).collect();
+                    for value in values {
+                        let available = active.iter().all(|variant| {
+                            let mut target = (*variant).clone();
+                            target.insert(axis.to_owned(), value.to_owned());
+                            variants.contains(&target)
+                        });
+                        if variant_option(ui, value, current == Some(value), available) {
+                            changes = Some((None, BTreeMap::from([(axis.to_owned(), value.to_owned())])));
+                        }
+                    }
+                });
+            });
+        }
     });
-    let (main, _) = options[if changed { picked? } else { return None }];
+    let (main, variant) = changes?;
     Some(
         items
             .iter()
             .filter_map(|item| {
                 let instance = components::instance(item)?;
-                (instance.main != main).then(|| {
+                (Some(instance.main) != main).then(|| {
                     DesignOp::InstanceSet(InstanceSetOp {
                         node: NodeRef::Id(item.id),
-                        component: Some(NodeRef::Id(main)),
-                        variant: BTreeMap::new(),
+                        component: main.map(NodeRef::Id),
+                        variant: variant.clone(),
                         properties: BTreeMap::new(),
                         overrides: BTreeMap::new(),
                     })
@@ -282,6 +311,20 @@ fn variant_fields(ui: &mut egui::Ui, doc: &Document, items: &[&Item]) -> Option<
             })
             .collect(),
     )
+}
+
+fn variant_option(ui: &mut egui::Ui, value: &str, is_current: bool, is_available: bool) -> bool {
+    let kind = if is_current { widgets::MenuRowKind::Checked } else { widgets::MenuRowKind::Unchecked };
+    let response = ui.add_enabled_ui(is_available, |ui| widgets::menu_row(ui, kind, None, value, "")).inner;
+    if !is_available {
+        response.on_disabled_hover_text("This combination is not available for every selected instance.");
+        false
+    } else if response.clicked() {
+        ui.close();
+        !is_current
+    } else {
+        false
+    }
 }
 
 type Action = Result<Vec<DesignOp>, String>;

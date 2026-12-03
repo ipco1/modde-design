@@ -12,6 +12,8 @@ pub struct PageSettings {
     pub(crate) index: usize,
     pub(crate) is_child: bool,
     pub(crate) name: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    separator_before: bool,
 }
 
 impl PageSettings {
@@ -24,6 +26,8 @@ impl PageSettings {
 pub struct DesignPage {
     pub board: BoardId,
     pub name: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub separator_before: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -32,6 +36,7 @@ pub enum PagesCommand {
     Create(CreatePage),
     Rename(RenamePage),
     Move(MovePage),
+    SetSeparator(SetPageSeparator),
 }
 
 /// Adds a blank page at the end of the Design space's page list.
@@ -58,12 +63,20 @@ pub struct MovePage {
     pub before: Option<BoardId>,
 }
 
+/// Adds or removes the rule immediately before a page in the Design sidebar.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct SetPageSeparator {
+    pub board: BoardId,
+    pub separator_before: bool,
+}
+
 impl PagesCommand {
     pub fn board(&self) -> BoardId {
         match self {
             Self::Create(request) => request.board,
             Self::Rename(request) => request.board,
             Self::Move(request) => request.board,
+            Self::SetSeparator(request) => request.board,
         }
     }
 }
@@ -102,6 +115,7 @@ pub fn read(workspace: &Workspace, board: BoardId) -> Option<Vec<DesignPage>> {
     Some(pages.into_iter().map(|page| DesignPage {
         board: page.id,
         name: page_name(workspace, page.id).expect("validated page").to_owned(),
+        separator_before: page.settings.page.separator_before,
     }).collect())
 }
 
@@ -119,7 +133,7 @@ pub(crate) fn apply(workspace: &mut Workspace, command: &PagesCommand) -> Result
                     .expect("one more candidate than existing pages"),
             };
             let id = workspace.add_design_page(space, &name);
-            pages.push(DesignPage { board: id, name });
+            pages.push(DesignPage { board: id, name, separator_before: false });
             set_order(workspace, &pages);
             return Ok(Outcome { boards: vec![id], ..Outcome::default() });
         }
@@ -144,6 +158,11 @@ pub(crate) fn apply(workspace: &mut Workspace, command: &PagesCommand) -> Result
             };
             pages.insert(target, page);
             set_order(workspace, &pages);
+        }
+        PagesCommand::SetSeparator(request) => {
+            // ponytail: the line travels with its following page instead of becoming a canvas or a separate row ID.
+            workspace.boards.get_mut(&board).expect("validated page").settings.page.separator_before =
+                request.separator_before;
         }
     }
     Ok(Outcome::default())
@@ -177,14 +196,15 @@ mod tests {
         let mut run = |cmd| command::apply(&mut workspace, &Command::DesignPages(cmd), &stamp);
         let page = run(PagesCommand::Create(CreatePage { board: space, name: None })).unwrap().boards[0];
         run(PagesCommand::Rename(RenamePage { board: space, name: "Screens".into() })).unwrap();
+        run(PagesCommand::SetSeparator(SetPageSeparator { board: page, separator_before: true })).unwrap();
         run(PagesCommand::Move(MovePage { board: page, before: Some(space) })).unwrap();
         assert!(run(PagesCommand::Move(MovePage { board: page, before: Some(project) })).is_err());
         assert!(run(PagesCommand::Rename(RenamePage { board: page, name: " ".into() })).is_err());
         assert!(run(PagesCommand::Create(CreatePage { board: project, name: None })).is_err());
         let mut workspace = Workspace::from_json(&workspace.to_json()).unwrap();
         assert_eq!(read(&workspace, page).unwrap(), [
-            DesignPage { board: page, name: "Page 2".into() },
-            DesignPage { board: space, name: "Screens".into() },
+            DesignPage { board: page, name: "Page 2".into(), separator_before: true },
+            DesignPage { board: space, name: "Screens".into(), separator_before: false },
         ]);
         assert_eq!(workspace.board(space).unwrap().name, "Design");
         assert_eq!(page_name(&workspace, space), Some("Screens"));

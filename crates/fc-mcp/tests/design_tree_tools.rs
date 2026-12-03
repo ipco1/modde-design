@@ -102,6 +102,14 @@ fn design_apply_frame_geometry_wraps_in_layer_order_and_fits_the_content() {
     ]}));
     assert!(error.contains("sibling"), "{error}");
     assert_eq!(session.item_count(board), count);
+    session.ok("design_apply", json!({ "board": board, "ops": [
+        { "op": "ungroup_frame", "node": frame }
+    ]}));
+    assert_eq!(session.item_count(board), count - 1);
+    assert_eq!(session.item(board, a).frame, None);
+    assert_eq!(session.item(board, b).frame, None);
+    assert_eq!(session.item(board, a).transform.pos.x, 22.0);
+    assert_eq!(session.item(board, b).transform, b_before);
 }
 
 #[test]

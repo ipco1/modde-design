@@ -323,6 +323,7 @@ pub(crate) fn sync(doc: &mut Document, palette: &Palette, before: Option<compone
     }
     let mut run = Run {
         doc, palette, keys: BTreeMap::new(), created: Vec::new(), scope: Vec::new(), fitted_frames: Default::default(),
+        draft_frames: None,
     };
     if let Some(before) = before {
         let edits = before.edits(run.doc);

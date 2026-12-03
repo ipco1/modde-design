@@ -9,6 +9,25 @@
 **Relative input target (B6.7):** Edit widths 41.5 and 70 in a single Mixed field with `Mixed+100.25`. The widths
 become 141.75 and 170.25 without rounding. One undo restores both original values.
 
+**Variant-axis target (B5.3):** In one batch, set two instances of the same button set to Hover while
+keeping one Small and one Large. Then submit an unavailable combination as the second operation of a
+batch; it must roll back the first edit. Use at most 5 calls after project/board setup, including two reads. In the app,
+**State** reads Mixed when the instances differ; the **Size** axis must not change when choosing Hover.
+Pencil variants: `VqZoX` and `yelXO`.
+
+**Page matching target (B4.5):** Use one insert and one `design_selection_find` call to find two identical
+artboard subtrees at different positions. A third has a child offset by 1 unit and a fourth is under a hidden
+ancestor; neither must match. One additional query on a leaf should find its equivalent across visible artboards,
+including the artboard with the offset child. The local matching action must remain sibling- or variant-scoped.
+Use `--page-matching` for this fixture. Pencil Select submenu: `yCrM7`.
+
 **Script:** `scripts/scenarios/design_selection_bulk.py`, with a fresh `fc-mcp` via `mcp_session.py`.
 
 **Status:** Agent pass on the merged tree with the remotely built Windows MCP (`0.1.2+b64769a50a-dirty`) in 19 calls. Returned two same-fill/appearance layers, three same-stroke layers, two same-font layers and three inverted layers. Smart read found a 60-unit gap; the swatches were tidied at 16 units and respaced to 8. One undo restored both labels without reverting the card and swatch edits. The reviewed 480 × 112 PNG showed both edited cards and the unchanged control. The people pass has not been run.
+
+2026-12-03: fresh Windows MCP `0.1.2+a338be5577-dirty` repeated the 19 calls and passed the five-call variant
+extension. Both Size axes were preserved and the unavailable State combination rolled back. The PNG was
+reviewed; the Windows app opened a responsive window. UI built, not tried by a person.
+
+The page-matching fixture also passed on that Windows build in three calls after setup. It found two exact
+artboard subtrees at different positions and three equivalent leaves, excluding the hidden ancestor.

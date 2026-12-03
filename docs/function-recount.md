@@ -234,12 +234,15 @@ person" in `docs/ROADMAP.md:109`.
 
 ## Design recount, parts A–E (2026-12-02)
 
-Read-only recount of `docs/design-gap.md` parts A–E against `main` at `79974b1`. Nothing was built or run, so
-every status comes from reading the code (fc-app `design/`, `inspector/design*`, `settings/`, `search/`,
+The original recount of `docs/design-gap.md` parts A–E was read-only against `main` at `79974b1`
+(fc-app `design/`, `inspector/design*`, `settings/`, `search/`,
 `topbar/panels.rs`; fc-core `paint.rs`, `model.rs`, `kinds/{frame,group,polygon}.rs`, `vector/`, `typography.rs`,
 `design_tree/`, `variables.rs`; fc-mcp `tools/{design,design_tree,vector,font}.rs`; `fc-fonts`).
+Design A/B integration updates below name the evidence when a status changes. UI changes are built, not tried
+by a person, unless a people scenario says otherwise.
 
-Legend: `[x]` usable in Design mode (and an MCP tool where it is an action), `[~]` partial, `[ ]` missing, `n/a`.
+Legend: `[x]` usable in Design mode (and an MCP tool where it is an action), `[~]` partial, `[ ]` missing,
+`needs server` means the requested local slice exists and the remainder is server-bound, `n/a` means not applicable.
 "Change" compares with the **summary table** of `design-gap.md` (A 13/28/15/1, B 22/19/17/0, C 11/15/21/0,
 D 12/21/22/1, E 22/9/22/0). The row marks under each heading had already drifted from that table; the
 "changed rows" lists compare with the row marks as they are in the file today.
@@ -249,18 +252,18 @@ parts A, C, D). "icon only" means the kit has a glyph for it but no screen or co
 
 | Part | Total | [x] | [~] | [ ] | n/a | Change vs summary table |
 |:--|--:|--:|--:|--:|--:|:--|
-| A File, interface, canvas | 57 | 31 | 15 | 10 | 1 | +18 / −13 / −5 / 0 |
-| B Layers, selection, transform | 58 | 29 | 20 | 9 | 0 | +7 / +1 / −8 / 0 |
+| A File, interface, canvas | 57 | 42 | 9 | 5 | 1 | +29 / −19 / −10 / 0 |
+| B Layers, selection, transform | 58 | 37 | 17 | 4 | 0 | +15 / −2 / −13 / 0 |
 | C Shapes, vectors, drawing | 47 | 12 | 14 | 21 | 0 | +1 / −1 / 0 / 0 |
 | D Fill, stroke, effects, images | 56 | 12 | 23 | 20 | 1 | 0 / +2 / −2 / 0 |
 | E Text, typography | 53 | 26 | 9 | 18 | 0 | +4 / 0 / −4 / 0 |
-| **A–E** | **271** | **110** | **81** | **78** | **2** | +30 / −11 / −19 / 0 |
+| **A–E** | **271** | **129** | **72** | **68** | **2** | +49 / −20 / −29 / 0 |
 
 ---
 
 ### A. File, interface and canvas
 
-57 · [x] 31 · [~] 15 · [ ] 10 · n/a 1 (summary table: 13 / 28 / 15 / 1 → +18 / −13 / −5 / 0).
+57 · [x] 45 · [~] 6 · [ ] 3 · needs server 2 · n/a 1. Read-only baseline: 31 / 15 / 10 / 1.
 
 Changed rows vs the file's row marks: A1.1, A1.3, A1.6, A1.7, A1.9, A1.13 `[~]/[ ]` → `[x]` (templates on new
 project, Home search Ctrl+K, automatic versions in `versions/`, projects folder setting, trash window
@@ -272,35 +275,35 @@ indexed, `search/`); A11.1, A11.6 → `[x]` (Settings window Ctrl+, `settings/`;
 
 | Id | Function | Status | What is missing | In Pencil? |
 |:--|:--|:--|:--|:--|
-| A1.2 | Drafts | [~] | Autosave works; no drafts area apart from projects | no |
-| A1.4 | Open files and document tabs | [~] | No open dialog, no tabs, no second window | no |
-| A1.10 | File URL and links to nodes | [~] | `fc://` links work inside the app; the OS doesn't register the scheme | no |
-| A1.11 | Load pages on demand | [~] | Media loads near the view; every board loads from one `workspace.json` at start | no |
-| A1.14 | Working with Git | [~] | All projects share one `workspace.json`; nothing helps with merge conflicts | no |
-| A2.1 | Multiple pages | [~] | A design space is one canvas: no Pages list, add/reorder page, breadcrumb page level | **yes** (`Layers/PageRow`, G-02 Pages section) |
-| A3.1 | Sections | [~] | Draft has free walls and zones; Design has no Section tool or kind | **yes** (G-13 Frame › Section) |
-| A4.2 | Toolbar | [~] | No Section, Arrow, Pencil/Draw, Scale, Text on path; no Comment button in Design | **yes** (G-13, `Toolbar/Design`) |
-| A4.3 | Left sidebar | [~] | Layers and Assets tabs only; no Pages, no Libraries (variables are a modal) | **yes** (`LeftPanel/Design`) |
+| A1.2 | Drafts | [x] | Dedicated Home area and persistent draft flag (DA-T6) | `project_update`, `project_list` |
+| A1.4 | Open files and document tabs | [x] | Live document tabs and Open Project in another native window (DA-T6) | `document_tabs` |
+| A1.10 | File URL and links to nodes | [~] | Focuses exact board or item; opt-in Windows activation only routes to the startup workspace (DA-T6) | `link_open` |
+| A1.11 | Load pages on demand | [~] | Media loads near the view; the per-board store is a decision gate | [options](design/ab-decisions.md) |
+| A1.14 | Working with Git | [~] | Shared workspace manifest and board files proposed, not built | [options](design/ab-decisions.md) |
+| A2.1 | Multiple pages | [x] | Create, rename, reorder and open pages; artwork and the separator survived reopening in DA11 | **yes** (`Layers/PageRow`, `HztDb`) |
+| A3.1 | Sections | [x] | Free-placement Sections wrap layers without clipping; DA11 verified full child export | **yes** (G-13 Frame › Section) |
+| A4.2 | Toolbar | [~] | Section, Arrow, Pencil, Scale, Slice and Comment added. Text on path and dedicated Zoom remain open | **yes** (G-13, `Toolbar/Design`) |
+| A4.3 | Left sidebar | [~] | Pages and local library sources exist; no Variables tab or cross-page component insertion | **yes** (`LeftPanel/Design`) |
 | A4.11 | Interface language | [ ] | English only; Settings › Language and region has only the clock row | **yes** (Settings `O1xF8`) |
-| A4.12 | Read-only access | [ ] | No viewers, roles or edit lock ("Lock editing" disabled) | **yes** (role menu `K16jf`, RightPanel/Draft Lock editing) |
-| A4.13 | Keyboard use | [~] | No toolbar focus, keyboard marquee or screen-reader mode | no |
-| A6.1 | Pixel grid | [~] | Pixel grid from 600 % exists; no Ctrl+' toggle | no |
-| A6.2 | Snap to pixel grid | [~] | Grid snap minimum cell 4; no 1 px rounding | no |
-| A6.3 | Snap to objects | [~] | Smart guides snap in Design; no switch to turn them off ("Snap to other items" is a ponytail in `settings/canvas.rs`) | **yes** (Settings › Canvas, Preferences submenu `GIOVn`) |
-| A6.4 | Pixel preview | [ ] | Not built | no |
-| A6.6 | Multiplayer cursors | [ ] | No presence; even the agent has no cursor | **yes** (`Cursor/person`, `Cursor/agent`, `cc8X8`) |
-| A6.7 | Outlines view | [ ] | Not built | icon only (`outline-view`) |
-| A8.2 | Replace text | [ ] | Find exists, replace doesn't | icon only (`find-replace`) |
+| A4.12 | Read-only access | needs server | Local per-board editing lock works; shared roles and public viewers need a server | `view_set.editing_locked` |
+| A4.13 | Keyboard use | [~] | F6 toolbar, Shift+F6 marquee and native Windows Layers selection verified; no end-to-end keyboard or screen-reader pass | **yes** (`KMYzh`) |
+| A6.1 | Pixel grid | [x] | Ctrl+' and View toggle the grid visible at high zoom | **yes** (Design A/B View) |
+| A6.2 | Snap to pixel grid | [x] | Configurable 1 px move and resize snapping | **yes** (Design A/B Preferences) |
+| A6.3 | Snap to objects | [x] | Moves and resizes respect `Snap to other items`; rulers and tracks stay independent | **yes** (Settings › Canvas, Preferences submenu `GIOVn`) |
+| A6.4 | Pixel preview | [x] | Bounded 1× artwork raster verified in T4 | **yes** (Design A/B View) |
+| A6.6 | Multiplayer cursors | needs server | Local live agent cursor works; other users and cursor chat need a server | Live agent commands |
+| A6.7 | Outlines view | [x] | Ctrl+Y in Design; text and media show bounds | **yes** (Design A/B View) |
+| A8.2 | Replace text | [x] | Literal unlocked plain-text replace; DA-T4 passed with one undo | **yes** (Design A/B Find) |
 | A9.1 | Spell checker | [ ] | No dictionary in the rich text editor | no |
 | A10.1 | Document colour profiles | [ ] | sRGB only | no |
-| A11.2 | Nudge amount | [~] | Fixed 4 / 40 units (`selection_keys.rs:19`); Figma uses 1 / 10; no setting | **yes** (Settings › Canvas, Nudge amount ›) |
-| A11.3 | Highlight layers on hover | [~] | Hover outline exists (`design/hover.rs`); no preference to turn it off | no |
-| A11.4 | Ctrl+click opens the context menu | [ ] | No preference | no |
-| A11.5 | Keyboard layout | [ ] | No layout choice | no |
+| A11.2 | Nudge amount | [x] | Configurable normal and large nudges also apply to Design path anchors | **yes** (Settings › Canvas, Nudge amount ›) |
+| A11.3 | Highlight layers on hover | [x] | Toggle applies to the Design canvas and Layers panel | **yes** (Design A/B Preferences) |
+| A11.4 | Ctrl+click opens the context menu | [x] | Opt-in canvas preference | **yes** (Design A/B Preferences) |
+| A11.5 | Keyboard layout | [x] | System or physical US positions for app shortcuts | **yes** (Design A/B keyboard settings) |
 
 ### B. Layers, selection and transformation
 
-58 · [x] 29 · [~] 20 · [ ] 9 · n/a 0 (summary table: 22 / 19 / 17 / 0 → +7 / +1 / −8 / 0).
+58 · [x] 47 · [~] 10 · [ ] 0 · needs server 1 · n/a 0. Read-only baseline: 29 / 20 / 9 / 0.
 
 Changed rows vs the file's row marks: B2.4 `[~]` → `[x]` (Ctrl+F finds layer names, `fc-core/src/search/extract.rs:100`;
 `design_read` paths for agents); B4.6 `[ ]` → `[x]` (components and instances select in purple,
@@ -310,35 +313,35 @@ Changed rows vs the file's row marks: B2.4 `[~]` → `[x]` (Ctrl+F finds layer n
 
 | Id | Function | Status | What is missing | In Pencil? |
 |:--|:--|:--|:--|:--|
-| B1.1 | Layer types | [~] | No section and no slice layer | **yes** (Section in G-13) |
+| B1.1 | Layer types | [x] | Section and Slice roles added; both verified in DA11 | **yes** (Section and Slice in Design A/B) |
 | B1.2 | Common layer properties | [~] | No flip flag on `Transform`; no per-property enable | **yes** (flip buttons in `Props/Position`) |
-| B3.4 | Resize frames, fit to content | [~] | No "Resize to fit" for a frame without auto layout; no "Frame selection" (Ctrl+Alt+G) | no |
-| B3.6 | Frame vs group vs section | [~] | No sections | **yes** |
-| B4.4 | Invert and select by property | [~] | Select by kind or label only; no invert, no same fill / stroke / font | no |
-| B4.5 | Matching objects | [ ] | Nothing | no |
-| B4.7 | Read-only selection | [ ] | No permission model | **yes** (roles, part D) |
-| B5.1 | Edit many layers at once | [~] | Multi-selection panel has align, group, booleans, export; no shared fill/stroke/size fields, no "mixed" state | **yes** (Input `mixed` column, floating bar `mixed` state) |
-| B5.2 | Multi-edit text | [ ] | One text at a time | no |
-| B5.3 | Multi-edit variants | [ ] | Variants exist (G); no edit across several selected variants | no |
-| B6.4 | Scale tool | [~] | Scale box works; no K tool, anchor grid or factor field | **yes** (G-13 Move › Scale) |
+| B3.4 | Resize frames, fit to content | [x] | Frame selection, Resize to fit and Ungroup frame passed DA-T3 without moving the children | **yes** (Design A/B frame actions, `WUawj`) |
+| B3.6 | Frame vs group vs section | [x] | Sections keep a free, non-clipping subtree separate from frames and groups; DA11 passed | **yes** |
+| B4.4 | Invert and select by property | [x] | Invert and same fill / stroke / font passed DA-T2 among visible siblings | **yes** (Design A/B Select menu) |
+| B4.5 | Matching objects | [x] | Equivalent siblings, variant counterparts and page-wide static subtree matches (DA-T2, three calls) | **yes** (`yCrM7`) |
+| B4.7 | Read-only selection | needs server | Selection and inspection under the local board lock (DA-T6); shared permissions need a server | `selection_set`, `view_set` |
+| B5.1 | Edit many layers at once | [~] | Mixed width, height, base fill and stroke; richer paint and per-kind controls remain single-layer | **yes** (Input `mixed` column, floating bar `mixed` state) |
+| B5.2 | Multi-edit text | [~] | Plain single-line content and font size only; no rich or multiline editing | **yes** (Design A/B bulk inspector) |
+| B5.3 | Multi-edit variants | [x] | Set a whole variant or one mixed axis for instances in one set; DA-T2 verified axis preservation and atomic rollback | **yes** (`VqZoX`, `yelXO`) |
+| B6.4 | Scale tool | [x] | K, nine pivot positions, numeric factor and uniform drag; DA11 passed at 2× | **yes** (G-13 Move › Scale) |
 | B6.6 | Flip | [~] | Shift+H/V mirror positions and path points; text, icons, images aren't drawn mirrored; no panel buttons, no rotate 90° | **yes** (`Props/Position`) |
-| B6.7 | Equations and scrub | [~] | Drag scrubs; no `10*2`, `Mixed+100`, `%` (`widgets.rs:692` is a plain `DragValue`) | no |
-| B7.3 | Tidy up | [~] | Layout row/stack/grid; not automatic from current positions | no |
-| B7.4 | Snapping on move and resize | [~] | No geometry (point/segment) snap | no |
-| B8.1 | Create a smart selection | [ ] | Nothing | no |
-| B8.2 | Adjust spacing between layers | [ ] | Only by re-running Layout | no |
-| B8.3 | Reorder layers (smart selection) | [~] | Swap two; no drop indicator on free lists | no |
+| B6.7 | Equations and scrub | [~] | Single-layer X/Y/W/H and relative mixed size/font size accept expressions; other fields remain open | **yes** (Design A/B equation fields) |
+| B7.3 | Tidy up | [x] | Auto rows and tracks inferred from current positions; DA-T2 passed | **yes** (Design A/B smart selection) |
+| B7.4 | Snapping on move and resize | [x] | Geometry points and straight segments snap; curved paths use anchors only. Built, not tried by a person | no |
+| B8.1 | Create a smart selection | [x] | Aligned free rows and columns are recognized automatically; DA-T2 passed | **yes** (Design A/B smart selection) |
+| B8.2 | Adjust spacing between layers | [x] | Smart gap changed from 16 to 8 in one edit in DA-T2 | **yes** (Design A/B smart selection) |
+| B8.3 | Reorder layers (smart selection) | [~] | Drag reorder and drop indicator in the inspector; no canvas reorder or smart grid | **yes** (Design A/B smart selection) |
 | B8.4 | Duplicate, resize, delete inside | [~] | Walls reflow; free rows and grids don't | no |
-| B9.2 | Auto placement on paste | [~] | No container or viewport rules | no |
-| B9.4 | Paste to replace | [~] | Only Replace file on a media card | no |
-| B9.5 | Paste over, paste here, multi-paste | [~] | No paste over selection or into many frames | no |
-| B9.7 | Copy as image | [~] | Copy as SVG exists (`design/export.rs:38`); no Copy as PNG of a selection | no |
-| B9.8 | Copy and paste properties | [~] | Paste style copies `Style` only (`items/mod.rs:235`): not paint, typeface, tokens or effects | no |
+| B9.2 | Auto placement on paste | [x] | Active parent or viewport, retaining the relative placement (DA-T5) | `items_design_paste` |
+| B9.4 | Paste to replace | [x] | Atomic replacement preserves target ID and parent (DA-T5) | `items_design_paste` |
+| B9.5 | Paste over, paste here, multi-paste | [x] | Paste over, at the pointer or into several containers (DA-T5) | `items_design_paste` |
+| B9.7 | Copy as image | [x] | Copy selection as PNG via the shared renderer; SVG remains available (DA-T5) | `design_render` |
+| B9.8 | Copy and paste properties | [~] | Paint, typography, tokens and effects with selective paste; copying a single section and inline run formatting are open | `items_copy_properties`, `items_paste_properties` |
 | B11.2 | Masks | [~] | Canvas clips to the mask's box; no alpha or luminance masks | no |
-| B12.4 | Combine guides and constraints | [~] | Constraints don't snap to guide columns | no |
-| B13.1 | 3D transform | [ ] | Nothing | **yes** (EffectMenu 3D transform, Beta) |
-| B13.2 | Perspective | [ ] | Nothing | **yes** (EffectMenu Perspective, Beta) |
-| B13.3 | Keep nested layers 3D | [ ] | Nothing | no |
+| B12.4 | Combine guides and constraints | [~] | Move and resize snap to visible tracks of upright, unscaled frames; no persistent track-bound constraints | no |
+| B13.1 | 3D transform | [x] | Beta X/Y rotation, Z and pivot in the canvas and PNG (DA-T7) | `design_apply.update.projection` |
+| B13.2 | Perspective | [x] | Context camera distance and foreshortening (DA-T7) | `design_apply.update.projection.distance` |
+| B13.3 | Keep nested layers 3D | [x] | Preserve 3D and Flatten share depth rules with PNG output; other output formats refuse it (DA-T7) | `design_apply.update.projection.nested` |
 
 ### C. Shapes, vectors, drawing and illustration
 
@@ -487,11 +490,11 @@ is plain. A list in a Design label may measure and export differently from what 
 
 ---
 
-### The 8 most important missing functions for a usable Design mode
+### Original priority list for a usable Design mode
 
 My judgment, ranked by how often a Figma user hits the gap in a normal screen-design session:
 
-1. **Pages** (A2.1, `[~]`): a design space is one canvas with no Pages list. Pencil designs it (`Layers/PageRow`, G-02).
+1. **Page separators** (A2.1): built and exercised in DA11; people pass pending.
 2. **A real colour picker** (D2.1, D2.2, D3.1, D1.3, `[~]`): fill-type tabs, a gradient bar with stops, hex/alpha
    and format fields, the eyedropper. Design uses egui's stock picker today. Pencil G-07.
 3. **Editing a multi-selection** (B5.1 `[~]`, D4.1 `[ ]`): shared fill, stroke and size fields with a "mixed"
@@ -505,9 +508,7 @@ My judgment, ranked by how often a Figma user hits the gap in a normal screen-de
    point at a time. Pencil G-09.
 7. **Background blur and blend modes drawn on the canvas** (D7.5, D9.2, `[~]`): both are saved and exported but
    not drawn, so what you see differs from the export. No Pencil work is needed; the kit already shows them.
-8. **Frame selection and Resize to fit** (B3.4 `[~]`): Ctrl+Alt+G to wrap a selection in a frame, and fitting a
-   free frame to its content. Frames are the main container, and today a selection can only be wrapped in a group.
-   Not in Pencil.
+8. **Frame selection, Resize to fit and Ungroup frame** (B3.4): built and exercised in DA-T3; people pass pending.
 
 Close behind: flip as a real property with rotate 90° (B6.6), 1/10 nudge (A11.2; it is 4/40 today), Alt to draw
 from the centre (C1.1), arrowheads on paths (C1.4, D5.5), and number fields that take equations (B6.7).

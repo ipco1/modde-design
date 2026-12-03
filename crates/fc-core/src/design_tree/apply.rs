@@ -33,7 +33,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 mod components;
 mod frame_geometry;
 mod text_replace;
-pub use frame_geometry::{FitFrameOp, FrameSelectionOp};
+pub use frame_geometry::{FitFrameOp, FrameSelectionOp, UngroupFrameOp};
 pub use text_replace::{ReplaceTextOp, replaceable_text};
 pub(crate) use components::{place_parts as place_component_parts, sync as sync_components};
 pub use components::{
@@ -76,6 +76,10 @@ impl DesignCommand {
         }
     }
 
+    pub(crate) fn ungroups_frames(&self) -> bool {
+        matches!(self, Self::Apply(batch) if batch.ops.iter().any(|op| matches!(op, DesignOp::UngroupFrame(_))))
+    }
+
     /// The existing nodes the command names (created ones come in the outcome).
     pub fn items(&self) -> Vec<Id> {
         let ops = match self {
@@ -97,6 +101,7 @@ impl DesignCommand {
                 DesignOp::ResetOverrides(reset) => named(&reset.node),
                 DesignOp::ComponentCreate(create) => named(&create.node),
                 DesignOp::FitFrame(fit) => named(&fit.node),
+                DesignOp::UngroupFrame(frame) => named(&frame.node),
                 DesignOp::Insert(_)
                 | DesignOp::Arrow(_)
                 | DesignOp::Delete(_)
@@ -153,6 +158,7 @@ pub enum DesignOp {
     Rotate(super::transform::RotateOp),
     FrameSelection(FrameSelectionOp),
     FitFrame(FitFrameOp),
+    UngroupFrame(UngroupFrameOp),
 }
 
 /// Adds a node and its children inside `parent` (a frame or group; leave out for the board itself).
@@ -245,7 +251,7 @@ pub(crate) fn apply(
     cmd: &DesignCommand,
     palette: &Palette,
 ) -> std::result::Result<Outcome, CommandError> {
-    apply_with_fits(doc, cmd, palette, &mut FittedFrames::new())
+    apply_with_fits(doc, cmd, palette, &mut FittedFrames::new(), None)
 }
 
 /// Frame boxes established by fitting, not by moving or resizing the contents.
@@ -256,6 +262,7 @@ pub(crate) fn apply_with_fits(
     cmd: &DesignCommand,
     palette: &Palette,
     fitted_frames: &mut FittedFrames,
+    draft_frames: Option<&HashSet<Id>>,
 ) -> std::result::Result<Outcome, CommandError> {
     let moves: Vec<DesignOp>;
     let ops: &[DesignOp] = match cmd {
@@ -276,6 +283,7 @@ pub(crate) fn apply_with_fits(
         created: Vec::new(),
         scope: Vec::new(),
         fitted_frames: FittedFrames::new(),
+        draft_frames,
     };
     for (index, op) in ops.iter().enumerate() {
         if let Err(error) = run.op(op) {
@@ -334,6 +342,7 @@ fn describe(op: &DesignOp) -> String {
         DesignOp::Rotate(rotate) => format!("rotate {} nodes", rotate.nodes.len()),
         DesignOp::FrameSelection(selection) => format!("frame {} nodes", selection.nodes.len()),
         DesignOp::FitFrame(fit) => format!("fit frame {}", node(&fit.node)),
+        DesignOp::UngroupFrame(frame) => format!("ungroup frame {}", node(&frame.node)),
     }
 }
 
@@ -364,6 +373,7 @@ struct Run<'a> {
     /// Keys of the components being inserted, outermost first (see `register`).
     scope: Vec<String>,
     fitted_frames: FittedFrames,
+    draft_frames: Option<&'a HashSet<Id>>,
 }
 
 impl Run<'_> {
@@ -456,6 +466,7 @@ impl Run<'_> {
             }
             DesignOp::FrameSelection(selection) => self.frame_selection(selection)?,
             DesignOp::FitFrame(fit) => self.fit_frame(fit)?,
+            DesignOp::UngroupFrame(frame) => self.ungroup_frame(frame)?,
         }
         crate::variables::resolve(self.doc, self.palette);
         Ok(())

@@ -87,6 +87,7 @@ fn design_rule(app: &FrankApp, ui: &mut egui::Ui) -> Option<SelectionRule> {
         ("Same stroke", SelectionRule::SameStroke),
         ("Same font", SelectionRule::SameFont),
         ("Matching objects", SelectionRule::MatchingObjects),
+        ("Matching objects on page", SelectionRule::MatchingPageObjects),
     ]
     .into_iter()
     .find_map(|(label, rule)| (rule.applies_to(item) && entry(ui, label, "")).then_some(rule))

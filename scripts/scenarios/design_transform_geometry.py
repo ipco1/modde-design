@@ -65,6 +65,16 @@ def main():
         assert calls <= MAX_CALLS, session.report()
         assert session.images, "design_render did not return an image"
         print(f"{session.version}: {calls} calls; bounds 130x46 -> 82x42; both world positions and stack verified.")
+
+        apply({"op": "ungroup_frame", "node": root})
+        page = session.call("design_read", {"board": board, "problems": False})
+        siblings = [node for node in page["nodes"] if node["id"] in (left, right, root)]
+        assert [node["id"] for node in siblings] == [left, right], siblings
+        assert all(node.get("parent") is None for node in siblings), siblings
+        close(box(siblings[0]), (8, 24, 40, 20))
+        close(box(siblings[1]), (60, 36, 30, 30))
+        assert len(session.calls) - start == calls + 2
+        print("2 more calls: frame removed; both roots kept their bounds and stack.")
         print(*session.save_images(TARGET / "scenarios" / "DA-T3"), sep="\n")
 
 

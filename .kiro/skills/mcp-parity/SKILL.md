@@ -275,6 +275,8 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Layers panel: select, rename, lock | `selection_set` (live), `item_update` (`name`), `items_lock` | [x] |
 | Layers panel: hide/show, drag to reorder | `layer_hide`, `layer_move` | [x] |
 | Pages: list, add, rename, drag to reorder and open | `design_pages_read`, `design_page_create`, `design_page_rename`, `design_page_move`, `board_open` | [x] |
+| Pages: add or remove a separator above a page | `design_page_set_separator`, `design_pages_read` | [x] (separator follows the page when it moves) |
+| Layers and Pages: focus and activate named rows with assistive technology | `design_read`, `selection_set` (live), `app_status`, `board_open` | [x] (same selection and navigation paths as pointer activation; Layers disclosure is view-only) |
 | Assets: open the source page of local components | `design_pages_read`, `design_read`, `board_open` | [x] |
 | Draw a free-placement section around layers | `design_apply` (`section` insert and `move`) | [x] |
 | Draw a slice and export its page region | `design_apply` (`slice` insert), `export_svg`, `design_render` | [x] |
@@ -331,14 +333,15 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Flip horizontal / vertical (Shift+H, Shift+V, actions menu) | `design_apply` (`flip`) | [x] |
 | Resize and rotate a multi-selection (its box's handles) | `design_apply` (`resize`, `rotate`) | [x] |
 | Frame selected siblings (Ctrl+Alt+G) | `design_apply` (`frame_selection`) | [x] |
+| Ungroup a free frame (Ctrl+Shift+G) | `design_apply` (`ungroup_frame`) | [x] (preserves world placement and stack; protected frames are refused) |
 | Resize a free frame to its content | `design_apply` (`fit_frame`) | [~] menu integration pending |
 | Snap to nearby path anchors, straight segments, or layout-guide tracks | Existing move / resize Commands take the resolved coordinates | UI-only: pointer feedback, not saved as a constraint |
 | Enter an arithmetic expression in a numeric field | The existing property Command receives the resolved number | Parser only; inspector integration pending |
 | Batch rename (Ctrl+R) | `design_apply` (`update` `name` per layer) | [x] |
 | Tab / Shift+Tab to the next / previous sibling | `selection_set` (live) | [x] |
-| Design Select: invert, same fill/stroke/font, matching objects and counterpart layers across variants | `design_selection_find` (read), then `selection_set` (live) | [x] |
+| Design Select: invert, same fill/stroke/font, matching siblings, counterparts across variants, or exact objects on the page | `design_selection_find` (`matching_page_objects` for the page-wide scope), then `selection_set` (live) | [x] |
 | Design multi-selection: common width, height, base fill, stroke, single-line text and font size | `design_apply` (`update` per layer, one batch) | [x] |
-| Switch the variants shown by selected instances of one component set | `design_apply` (`instance_set` per changed instance, one batch) | [x] |
+| Switch the variants or change one axis on selected instances of one component set | `design_apply` (`instance_set` with `component` or `variant`, one batch) | [x] |
 | Design Arrange: Tidy up free siblings; Smart selection gap and inspector drag-to-reorder for an aligned free row or column | `arrange_smart_read` (read), `arrange_tidy` (`gap`, `reorder`) | [x] |
 | Actions menu (Ctrl+/) | the tools of each action it runs | UI-only: a menu over existing actions |
 | Ctrl+= / Ctrl+- zoom the canvas | `view_set` (live) | [x] |

@@ -4,7 +4,7 @@ import argparse
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from mcp_session import Session
+from mcp_session import Session, ToolError
 
 MAX_CALLS = 19
 
@@ -101,11 +101,81 @@ def run(session, output):
     print("2 same-fill/appearance, 3 same-stroke, 2 same-font, 3 inverted, smart gaps 60 and 16 → 8, "
           "2 labels restored, 1 render.")
 
+    start = len(session.calls)
+    axes = [
+        ("small", "default"), ("large", "active"), ("small", "hover"),
+        ("large", "hover"), ("small", "pressed"),
+    ]
+    variants = [{"type": "component", "key": f"{size}_{state}", "variant": {"size": size, "state": state}}
+                for size, state in axes]
+    ids = session.call("design_apply", {"board": board, "ops": [
+        {"op": "insert", "node": {"type": "component_set", "key": "button", "children": variants}},
+        {"op": "insert", "node": {"type": "instance", "key": "small_instance", "component": "@small_default"}},
+        {"op": "insert", "node": {"type": "instance", "key": "large_instance", "component": "@large_active"}},
+    ]})["names"]
+    instances = [ids["small_instance"], ids["large_instance"]]
+
+    def set_state(state):
+        return {"board": board, "ops": [{"op": "instance_set", "node": item, "variant": {"state": state}}
+                                      for item in instances]}
+
+    def mains():
+        nodes = session.call("design_read", {"board": board, "ids": instances, "problems": False})["nodes"]
+        return {node["id"]: node["component"]["main"] for node in nodes if node["id"] in instances}
+
+    session.call("design_apply", set_state("hover"))
+    expected = dict(zip(instances, (ids["small_hover"], ids["large_hover"])))
+    assert mains() == expected
+    try:
+        session.call("design_apply", set_state("pressed"))
+    except ToolError as error:
+        assert "no variant" in str(error), error
+    else:
+        raise AssertionError("A missing Large/Pressed variant must refuse the batch")
+    assert mains() == expected
+    assert len(session.calls) - start == 5
+    print("5 variant calls: 2 State changes, both Size axes preserved, unavailable combination refused atomically.")
+
+
+def page_matching(session):
+    project = session.call("project_create", {"name": "Page matching"})["boards"][0]
+    board = session.call("board_create", {"parent": project, "name": "Gallery", "kind": "Design"})["boards"][0]
+    start = len(session.calls)
+
+    def artboard(key, x, badge_x=10):
+        return {
+            "type": "frame", "key": key, "x": x, "width": 100, "height": 80,
+            "children": [
+                {"type": "rect", "key": f"{key}_badge", "x": badge_x, "y": 12, "width": 24, "height": 18},
+                {"type": "text", "key": f"{key}_label", "x": 40, "y": 12, "text": "Trial"},
+            ],
+        }
+
+    nodes = [artboard("a", 0), artboard("b", 200), artboard("offset", 400, 11),
+             {"type": "frame", "visible": False, "children": [artboard("hidden", 600)]}]
+    ids = session.call("design_apply", {
+        "board": board, "ops": [{"op": "insert", "node": node} for node in nodes],
+    })["names"]
+
+    def matches(key):
+        return set(session.call("design_selection_find", {
+            "board": board, "items": [ids[key]], "rule": "matching_page_objects",
+        })["items"])
+
+    assert matches("a") == {ids["a"], ids["b"]}
+    assert matches("a_badge") == {ids[key] for key in ["a_badge", "b_badge", "offset_badge"]}
+    assert len(session.calls) - start == 3
+    print(f"3 page matching calls on {session.version}: 2 artboard matches and 3 equivalent leaf layers.")
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, help="directory for the rendered PNG")
+    parser.add_argument("--page-matching", action="store_true", help="run the page matching fixture")
     args = parser.parse_args()
     with TemporaryDirectory(prefix="fc-t2-") as project:
         with Session(project=project) as session:
-            run(session, args.output)
+            if args.page_matching:
+                page_matching(session)
+            else:
+                run(session, args.output)

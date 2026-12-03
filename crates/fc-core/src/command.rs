@@ -822,6 +822,12 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
         _ => {
             let board = cmd.board().expect("board-local command");
             let palette = crate::variables::Palette::of(ws, board);
+            let draft_frames = matches!(cmd, C::Design(design) if design.ungroups_frames()).then(|| {
+                ws.boards.values().flat_map(|board| &board.doc.items).filter_map(|item| match &item.kind {
+                    ItemKind::FramePreview(preview) if preview.board == board => Some(preview.frame),
+                    _ => None,
+                }).collect()
+            });
             let doc = doc_mut(ws, board)?;
             // Drawings stuck to an item follow it, whatever command moved it (DR5.17.5). So does a frame's content,
             // first, so drawings stuck to that content follow it too.
@@ -839,7 +845,7 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
             let mut fitted_frames = crate::design_tree::apply::FittedFrames::new();
             let outcome = match cmd {
                 C::Design(design) => {
-                    crate::design_tree::apply::apply_with_fits(doc, design, &palette, &mut fitted_frames)?
+                    crate::design_tree::apply::apply_with_fits(doc, design, &palette, &mut fitted_frames, draft_frames.as_ref())?
                 }
                 C::Motion(motion) => {
                     let (outcome, deleted) = crate::motion::apply::apply(doc, motion, &palette)?;

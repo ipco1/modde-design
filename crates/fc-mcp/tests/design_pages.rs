@@ -11,7 +11,12 @@ fn design_pages_tools_share_order_and_preserve_the_design_space_name() {
         ["boards"][0].as_u64().unwrap();
     let page = session.ok("design_page_create", json!({"board": space}))["boards"][0].as_u64().unwrap();
     session.ok("design_page_rename", json!({"board": space, "name": "Screens"}));
+    session.ok("design_page_set_separator", json!({"board": page, "separator_before": true}));
     session.ok("design_page_move", json!({"board": page, "before": space}));
+    assert_eq!(session.ok("design_pages_read", json!({"board": page})), json!({"pages": [
+        {"board": page, "name": "Page 2", "separator_before": true}, {"board": space, "name": "Screens"},
+    ]}));
+    session.ok("design_page_set_separator", json!({"board": page, "separator_before": false}));
     assert_eq!(session.ok("design_pages_read", json!({"board": page})), json!({"pages": [
         {"board": page, "name": "Page 2"}, {"board": space, "name": "Screens"},
     ]}));

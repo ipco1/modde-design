@@ -375,6 +375,8 @@ One call holds many operations; it is one undo step and all or nothing. Insert w
 - `key` names a node; later ops (and later inserts' `parent`) use `"@key"`. The answer maps keys to ids.
 - `update` changes props, `move` re-parents (`parent`, `index`), `copy` duplicates a subtree with overrides
   (repeat a table row), `delete`, `replace`.
+- `frame_selection` wraps free siblings in a frame; `fit_frame` resizes the wrapper without moving its content;
+  `ungroup_frame` removes a free artboard and promotes its children in the same world positions and stack.
 - New shapes have no stroke; give `stroke` (and `stroke_width`) when you want one.
 
 ## 3. Check, then look (2 calls)

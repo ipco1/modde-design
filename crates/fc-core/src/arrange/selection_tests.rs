@@ -47,6 +47,28 @@ fn property_selection_and_inversion_do_not_cross_sibling_contexts() {
 }
 
 #[test]
+fn page_matching_compares_relative_subtrees_only_in_visible_contexts() {
+    let (mut ws, board) = board();
+    let frame = |key, x, offset| json!({
+        "type": "frame", "key": key, "x": x, "width": 100, "height": 80, "children": [
+            { "type": "rect", "key": format!("{key}_badge"), "x": offset, "y": 12, "width": 24, "height": 18 },
+            { "type": "text", "key": format!("{key}_label"), "x": 40, "y": 12, "text": "Trial" }
+        ],
+    });
+    let layers = insert(&mut ws, board, json!([
+        { "op": "insert", "node": frame("a", 0, 10) },
+        { "op": "insert", "node": frame("b", 200, 10) },
+        { "op": "insert", "node": frame("offset", 400, 11) },
+        { "op": "insert", "node": { "type": "frame", "visible": false, "children": [frame("hidden", 600, 10)] } },
+    ])).names;
+    let doc = &ws.board(board).unwrap().doc;
+    let matching = |key| find(doc, &[layers[key]], SelectionRule::MatchingPageObjects).unwrap();
+    assert_eq!(matching("a"), [layers["a"], layers["b"]]);
+    assert_eq!(matching("a_badge"), [layers["a_badge"], layers["b_badge"], layers["offset_badge"]]);
+    assert_eq!(find(doc, &[layers["a_badge"]], SelectionRule::MatchingObjects).unwrap(), [layers["a_badge"]]);
+}
+
+#[test]
 fn bulk_updates_refuse_a_bad_field_atomically_and_undo_both_layers_together() {
     let (mut ws, board) = board();
     let layers = insert(&mut ws, board, json!([

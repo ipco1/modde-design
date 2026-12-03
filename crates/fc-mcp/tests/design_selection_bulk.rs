@@ -18,7 +18,7 @@ fn apply(session: &mut Session, board: u64, ops: Value) -> Value {
 }
 
 #[test]
-fn design_selection_finds_visible_siblings_and_refuses_unknown_references() {
+fn design_page_matching_preserves_sibling_scope_and_refuses_unknown_references() {
     let mut session = Session::new();
     let board = design_space(&mut session);
     let ids = apply(&mut session, board, json!([
@@ -33,6 +33,8 @@ fn design_selection_finds_visible_siblings_and_refuses_unknown_references() {
     let query = |rule| json!({ "board": board, "items": [ids["a"]], "rule": rule });
     let matches = session.ok("design_selection_find", query("matching_objects"));
     assert_eq!(matches["items"], json!([ids["a"], ids["b"]]));
+    let page_matches = session.ok("design_selection_find", query("matching_page_objects"));
+    assert_eq!(page_matches["items"], json!([ids["a"], ids["b"], ids["outside"]]));
     let inverted = session.ok("design_selection_find", query("invert"));
     assert_eq!(inverted["items"], json!([ids["b"], ids["other"]]));
     let missing = json!({ "board": board, "items": [999_999], "rule": "same_fill" });

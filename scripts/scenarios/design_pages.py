@@ -55,6 +55,7 @@ def main():
             page = session.call("design_page_create", {"board": space, "name": "Components"})["boards"][0]
             build(session, page, "Button", kind="component")
             session.call("design_page_rename", {"board": space, "name": "Screens"})
+            session.call("design_page_set_separator", {"board": page, "separator_before": True})
             session.call("design_page_move", {"board": page, "before": space})
             count = len(session.calls)
             assert not session.uses_coordinates()
@@ -62,6 +63,7 @@ def main():
         with Session(project=project) as session:
             pages = session.call("design_pages_read", {"board": page})["pages"]
             assert [(row["board"], row["name"]) for row in pages] == [(page, "Components"), (space, "Screens")]
+            assert [row.get("separator_before", False) for row in pages] == [True, False]
             for board, name, kind in [(space, "Home", "frame"), (page, "Button", "component")]:
                 result = session.call("design_read", {"board": board, "depth": 0, "problems": False})
                 assert [(node["name"], node["type"]) for node in result["nodes"]] == [(name, kind)]
@@ -73,7 +75,7 @@ def main():
             assert len(session.images) == 1
             count += len(session.calls)
             assert count <= 12 and not session.uses_coordinates()
-            print(f"{count} calls on {session.version}; 2 isolated pages, 0 coordinates, 1 screen PNG")
+            print(f"{count} calls on {session.version}; 2 isolated pages, 1 separator, 0 coordinates, 1 screen PNG")
             check_geometry(session, page)
 
 
