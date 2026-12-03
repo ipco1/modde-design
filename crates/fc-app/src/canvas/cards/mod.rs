@@ -278,6 +278,8 @@ pub struct CardPaint<'a> {
     pub commands: Vec<Command>,
     /// How cards write dates (Settings › Language and region › Date format), read once per frame.
     pub date_format: fc_core::remote::DateFormat,
+    /// Settings › Canvas › Helpers (the to-do card's suggested title and done-tasks bin), read once per frame.
+    pub helpers: crate::prefs::Helpers,
 }
 
 /// One item to paint.

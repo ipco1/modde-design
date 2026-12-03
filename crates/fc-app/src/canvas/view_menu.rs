@@ -56,8 +56,12 @@ fn view_rows(app: &mut FrankApp, ui: &mut egui::Ui) {
     if toggle_row(ui, prefs.is_minimap_shown, "Show minimap").clicked() {
         prefs.is_minimap_shown = !prefs.is_minimap_shown;
     }
-    if toggle_row(ui, prefs.double_click_creates_note, "Double-click adds a note").clicked() {
-        prefs.double_click_creates_note = !prefs.double_click_creates_note;
+    let creates_note = prefs.double_click_creates_note;
+    if toggle_row(ui, creates_note, "Double-click adds a note").clicked() {
+        // A saved preference, the same as Settings › Canvas's row (`prefs_set double_click_adds_note`).
+        prefs.double_click_creates_note = !creates_note;
+        let set = fc_core::remote::PrefsSet { double_click_adds_note: Some(!creates_note), ..Default::default() };
+        crate::settings::apply(app, &set);
     }
 }
 

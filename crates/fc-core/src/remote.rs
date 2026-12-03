@@ -437,6 +437,23 @@ pub struct PrefsSet {
     /// (Settings › Canvas › Keep the tool after use). Off by default: the tool goes back to Select.
     #[serde(default)]
     pub keeps_tool_after_use: Option<bool>,
+    /// A card that grows (while you type in it) pushes the cards below it, and a wall dropped between cards opens
+    /// its row (Settings › Canvas › Avoid overlaps, also the item menu's Arrange › Avoid overlaps). On by default.
+    /// `view_set` `avoids_overlaps` changes it for the open window only.
+    #[serde(default)]
+    pub avoids_overlaps: Option<bool>,
+    /// A note longer than 150 words offers to become a page, in its format bar and its menu (Settings › Canvas ›
+    /// Helpers › Suggest a page for long notes). On by default.
+    #[serde(default)]
+    pub suggests_page_for_long_notes: Option<bool>,
+    /// An untitled to-do list shows a title made from its tasks, which Enter in the title fills in (Settings ›
+    /// Canvas › Helpers › Suggest a to-do list title). On by default.
+    #[serde(default)]
+    pub suggests_todo_title: Option<bool>,
+    /// A to-do list with done tasks shows a bin in its title row that deletes them (Settings › Canvas › Helpers ›
+    /// Bin for done tasks). On by default. The card's inspector keeps its "Delete completed tasks" button.
+    #[serde(default)]
+    pub shows_done_tasks_bin: Option<bool>,
     /// How far one arrow key moves the selection, in world units, 0.1–1000 (Settings › Canvas › Nudge, first
     /// field). 1 by default.
     #[serde(default)]
@@ -901,6 +918,19 @@ mod client_tests {
         // They still parse, so a hand-written call gets a clear refusal instead of a silent no-op.
         let set: PrefsSet = serde_json::from_str(r#"{"agents_can_edit": true}"#).unwrap();
         assert_eq!(set.agents_can_edit, Some(true));
+    }
+
+    #[test]
+    fn an_agent_sees_and_sets_avoid_overlaps_and_the_helpers() {
+        let schema = serde_json::to_value(schemars::schema_for!(PrefsSet)).unwrap();
+        let fields = ["avoids_overlaps", "suggests_page_for_long_notes", "suggests_todo_title", "shows_done_tasks_bin"];
+        for field in fields {
+            assert!(schema["properties"].get(field).is_some(), "{field} is in prefs_set's schema");
+        }
+        let json = r#"{"avoids_overlaps": false, "suggests_todo_title": false}"#;
+        let set: PrefsSet = serde_json::from_str(json).unwrap();
+        assert_eq!((set.avoids_overlaps, set.suggests_todo_title), (Some(false), Some(false)));
+        assert_eq!(set.shows_done_tasks_bin, None, "a field left out changes nothing");
     }
 }
 

@@ -122,6 +122,18 @@ pub struct Prefs {
     /// A creation tool stays picked after it adds something.
     #[serde(default)]
     pub keeps_tool_after_use: bool,
+    /// Growing cards push the cards below them, and a dropped wall opens its row (DR4.13).
+    #[serde(default = "is_on")]
+    pub avoids_overlaps: bool,
+    /// Helpers (DR18): a note past `PAGE_SUGGESTION_WORDS` words offers to become a page (DR5.1.3).
+    #[serde(default = "is_on")]
+    pub suggests_page_for_long_notes: bool,
+    /// Helpers: an untitled to-do list shows a title made from its tasks (DR5.13.3).
+    #[serde(default = "is_on")]
+    pub suggests_todo_title: bool,
+    /// Helpers: a to-do list's title row has a bin that deletes its done tasks (DR5.13.4).
+    #[serde(default = "is_on")]
+    pub shows_done_tasks_bin: bool,
     /// One arrow key moves the selection this far (world units), [`MIN_NUDGE`]–[`MAX_NUDGE`].
     #[serde(default = "default_nudge_small")]
     pub nudge_small_px: f32,
@@ -216,6 +228,10 @@ impl Default for Prefs {
             snaps_to_items: true,
             double_click_adds_note: true,
             keeps_tool_after_use: false,
+            avoids_overlaps: true,
+            suggests_page_for_long_notes: true,
+            suggests_todo_title: true,
+            shows_done_tasks_bin: true,
             nudge_small_px: default_nudge_small(),
             nudge_big_px: default_nudge_big(),
             max_playing_videos: default_max_playing_videos(),
@@ -287,6 +303,39 @@ pub fn update(change: impl FnOnce(&mut Prefs)) {
     };
     CONTEXT_IS_STALE.store(true, Ordering::Relaxed);
     save_in_background(saved);
+}
+
+/// The helpers of Settings › Canvas › Helpers (DR18): small suggestions the board makes while you work. Cards read
+/// them once per frame (`CardPaint::helpers`), so a switch costs no lock per card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Helpers {
+    /// A long note offers to become a page (format bar, item menu).
+    pub suggests_page_for_long_notes: bool,
+    /// An untitled to-do list shows a title made from its tasks.
+    pub suggests_todo_title: bool,
+    /// A to-do list's title row has a bin for its done tasks.
+    pub shows_done_tasks_bin: bool,
+}
+
+impl Default for Helpers {
+    fn default() -> Self {
+        Helpers::of(&Prefs::default())
+    }
+}
+
+impl Helpers {
+    pub fn of(prefs: &Prefs) -> Self {
+        Helpers {
+            suggests_page_for_long_notes: prefs.suggests_page_for_long_notes,
+            suggests_todo_title: prefs.suggests_todo_title,
+            shows_done_tasks_bin: prefs.shows_done_tasks_bin,
+        }
+    }
+}
+
+/// The helpers in use, without copying the rest of the preferences.
+pub fn helpers() -> Helpers {
+    current().lock().map_or_else(|_| Helpers::default(), |prefs| Helpers::of(&prefs))
 }
 
 /// Puts `family` first in the recently used fonts (the font picker). Like every preference, it stays on this
@@ -431,6 +480,10 @@ pub(crate) fn patch(prefs: &mut Prefs, set: &fc_core::remote::PrefsSet) {
     fc_core::patch::set(&mut prefs.snaps_to_items, &set.snaps_to_items);
     fc_core::patch::set(&mut prefs.double_click_adds_note, &set.double_click_adds_note);
     fc_core::patch::set(&mut prefs.keeps_tool_after_use, &set.keeps_tool_after_use);
+    fc_core::patch::set(&mut prefs.avoids_overlaps, &set.avoids_overlaps);
+    fc_core::patch::set(&mut prefs.suggests_page_for_long_notes, &set.suggests_page_for_long_notes);
+    fc_core::patch::set(&mut prefs.suggests_todo_title, &set.suggests_todo_title);
+    fc_core::patch::set(&mut prefs.shows_done_tasks_bin, &set.shows_done_tasks_bin);
     fc_core::patch::set(&mut prefs.nudge_small_px, &set.nudge_small_px);
     fc_core::patch::set(&mut prefs.nudge_big_px, &set.nudge_big_px);
     fc_core::patch::set(&mut prefs.max_playing_videos, &set.max_playing_videos);

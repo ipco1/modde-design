@@ -172,7 +172,9 @@ fn show_rich(app: &mut FrankApp, ui: &mut egui::Ui, rect: Rect, id: Id, field: F
         card: geo.full(),
         project: app.ws.project_info(app.current),
         board: app.current,
-        note_words: is_note.then(|| buf.split_whitespace().count()),
+        // Settings › Canvas › Helpers › Suggest a page for long notes: off, the bar never counts the words.
+        note_words: (is_note && crate::prefs::helpers().suggests_page_for_long_notes)
+            .then(|| buf.split_whitespace().count()),
     };
     let bar = format_bar::show(&ctx, &bar_frame, &mut buf);
     let choices = ProjectChoices { ws: &app.ws, doc: &app.doc, board: app.current };

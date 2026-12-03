@@ -6,8 +6,9 @@
 //! through [`apply_view_set`].
 //!
 //! The view preferences start as the user's Settings › Canvas preferences (`prefs.rs`: `shows_minimap`,
-//! `double_click_adds_note`, `snaps_to_items`) and follow them whenever they change (the Settings window, the app
-//! menu, MCP `prefs_set`). The toolbar, the View menu and `view_set` change them for this session only.
+//! `double_click_adds_note`, `snaps_to_items`, `avoids_overlaps`) and follow them whenever they change (the Settings
+//! window, the app menu, the View menu's double-click row, Arrange › Avoid overlaps, MCP `prefs_set`). The toolbar's
+//! and the View menu's minimap toggle and `view_set` change them for this session only.
 
 use super::grid::DotCache;
 use super::index::BoardIndex;
@@ -45,7 +46,6 @@ pub struct ViewPrefs {
     /// Moved items snap to the edges and centres of the items around them (DR3.5.3, `snap.rs`).
     pub snaps_to_items: bool,
     /// Growing cards push their neighbours and dropped walls open their row (DR4.13, `arrange_menu`).
-    // ponytail: kept for the session only; Settings has no row for it.
     pub avoids_overlaps: bool,
 }
 
@@ -66,6 +66,7 @@ struct SavedViewPrefs {
     shows_minimap: bool,
     double_click_adds_note: bool,
     snaps_to_items: bool,
+    avoids_overlaps: bool,
 }
 
 impl SavedViewPrefs {
@@ -74,6 +75,7 @@ impl SavedViewPrefs {
             shows_minimap: prefs.shows_minimap,
             double_click_adds_note: prefs.double_click_adds_note,
             snaps_to_items: prefs.snaps_to_items,
+            avoids_overlaps: prefs.avoids_overlaps,
         }
     }
 }
@@ -122,6 +124,9 @@ fn follow_saved_prefs(view: &mut ViewState, saved: SavedViewPrefs) {
     }
     if last.is_none_or(|last| last.snaps_to_items != saved.snaps_to_items) {
         prefs.snaps_to_items = saved.snaps_to_items;
+    }
+    if last.is_none_or(|last| last.avoids_overlaps != saved.avoids_overlaps) {
+        prefs.avoids_overlaps = saved.avoids_overlaps;
     }
     view.synced = Some(saved);
 }
@@ -172,13 +177,20 @@ mod tests {
     #[test]
     fn the_view_follows_each_changed_preference_and_keeps_a_session_toggle_until_then() {
         let mut view = ViewState::default();
-        let saved = SavedViewPrefs { shows_minimap: true, double_click_adds_note: true, snaps_to_items: true };
+        let saved = SavedViewPrefs {
+            shows_minimap: true,
+            double_click_adds_note: true,
+            snaps_to_items: true,
+            avoids_overlaps: true,
+        };
         follow_saved_prefs(&mut view, saved);
         view.prefs.is_minimap_shown = false;
         follow_saved_prefs(&mut view, saved);
         assert!(!view.prefs.is_minimap_shown, "the toolbar's toggle holds while the preference stays");
-        let changed = SavedViewPrefs { double_click_adds_note: false, snaps_to_items: false, ..saved };
+        let changed =
+            SavedViewPrefs { double_click_adds_note: false, snaps_to_items: false, avoids_overlaps: false, ..saved };
         follow_saved_prefs(&mut view, changed);
+        assert!(!view.prefs.avoids_overlaps, "avoid overlaps follows its saved preference");
         assert!(!view.prefs.is_minimap_shown, "another preference changing leaves the minimap's toggle");
         assert!(!view.prefs.double_click_creates_note);
         assert!(!view.prefs.snaps_to_items);

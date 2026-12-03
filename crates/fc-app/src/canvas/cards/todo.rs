@@ -110,7 +110,8 @@ impl Card for TodoCard {
     fn inspector(&self, ui: &mut egui::Ui, item: &Item, board: BoardId, edits: &mut Vec<Command>) {
         let ItemKind::Todo(list) = &item.kind else { return };
         let mut title = list.title.clone();
-        let hint = list.suggested_title().unwrap_or_else(|| TITLE_PLACEHOLDER.to_owned());
+        let suggestion = if crate::prefs::helpers().suggests_todo_title { list.suggested_title() } else { None };
+        let hint = suggestion.unwrap_or_else(|| TITLE_PLACEHOLDER.to_owned());
         let field = egui::TextEdit::singleline(&mut title).hint_text(hint).desired_width(f32::INFINITY);
         if ui.add(field).tooltip("The list's title (optional)").changed() {
             let update = TodoUpdate { board, item: item.id, title };
@@ -161,11 +162,12 @@ fn paint_card(paint: &CardPaint<'_>, view: &CardView<'_>) {
 }
 
 /// The title, or (muted) the suggested title while the card is hovered or selected, or the placeholder. Then the
-/// bin that deletes done tasks, when there are some (DR5.13.3, DR5.13.4).
+/// bin that deletes done tasks, when there are some (DR5.13.3, DR5.13.4). Settings › Canvas › Helpers turns the
+/// suggestion and the bin off.
 fn paint_title(paint: &CardPaint<'_>, view: &CardView<'_>, list: &TodoList, is_active: bool) {
     let geo = view.geo;
     let width = geo.size.x;
-    let has_done = list.done_count() > 0;
+    let has_done = paint.helpers.shows_done_tasks_bin && list.done_count() > 0;
     if has_done {
         let center = vec(trash_min(width)) + Vec2::splat(TRASH_SIZE * 0.5);
         geo.icon(paint.painter, Icon::Trash, center, TRASH_SIZE, theme::text_secondary());
@@ -188,7 +190,7 @@ fn paint_title(paint: &CardPaint<'_>, view: &CardView<'_>, list: &TodoList, is_a
     let max_width = width - PAD_X * 2.0 - trash_room - progress_room;
     let at = vec2(PAD_X, title_mid);
     // The suggestion scans every task's words, so it is only worked out for the card under the pointer.
-    let suggestion = if is_active { list.suggested_title() } else { None };
+    let suggestion = if is_active && paint.helpers.suggests_todo_title { list.suggested_title() } else { None };
     let (text, color) = match (list.title.trim().is_empty(), suggestion) {
         (false, _) => (list.title.clone(), theme::text_primary()),
         (true, Some(suggestion)) => (suggestion, theme::text_secondary()),

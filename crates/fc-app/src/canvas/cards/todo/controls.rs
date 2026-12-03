@@ -117,7 +117,7 @@ fn checkboxes(ui: &egui::Ui, paint: &mut CardPaint<'_>, geo: &Geo, item: Id, lis
 }
 
 fn trash(ui: &egui::Ui, paint: &mut CardPaint<'_>, geo: &Geo, item: Id, list: &TodoList) {
-    if list.done_count() == 0 {
+    if !paint.helpers.shows_done_tasks_bin || list.done_count() == 0 {
         return;
     }
     let rect = geo.sub(vec(trash_min(geo.size.x)), Vec2::splat(TRASH_SIZE));

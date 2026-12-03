@@ -242,3 +242,75 @@ fn holding_ctrl_snaps_a_moved_card_to_the_grid() {
     let cell = fc_core::board_settings::DEFAULT_GRID_SIZE;
     assert_eq!((top_left.x % cell, top_left.y % cell), (0.0, 0.0), "{top_left:?}");
 }
+
+/// From a board card's bottom edge up to the middle of its name row (`cards/board.rs`: a 44 unit row).
+const NAME_ROW_MIDDLE: f32 = 22.0;
+
+impl Harness {
+    /// A design space's card on the open board and a shortcut to the same space beside it: (space, card, shortcut).
+    fn design_space_with_a_shortcut(&mut self) -> (fc_core::BoardId, Id, Id) {
+        let create = command::BoardCreate {
+            parent: self.app.current,
+            name: "App screens".into(),
+            kind: fc_core::BoardKind::Design,
+            at: Some(v2(-200.0, 0.0)),
+            wall: None,
+            index: None,
+        };
+        let outcome = self.app.dispatch(Command::BoardCreate(create)).unwrap();
+        let (space, card) = (outcome.boards[0], outcome.items[0]);
+        let shortcut = self.create(ItemKind::BoardShortcut { board: space }, v2(200.0, 0.0), v2(280.0, 220.0));
+        self.app.sel.clear();
+        for _ in 0..3 {
+            self.frame(vec![]);
+        }
+        (space, card, shortcut)
+    }
+
+    fn click_screen(&mut self, pos: Pos2) {
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        self.time_secs += CLICK_PAUSE_SECS;
+        self.frame(vec![egui::Event::PointerMoved(pos)]);
+        self.frame(vec![egui::Event::PointerMoved(pos), button(true)]);
+        self.frame(vec![button(false)]);
+        self.frame(vec![]);
+    }
+}
+
+#[test]
+fn a_shortcut_to_a_trashed_design_space_restores_it_with_its_restore_button() {
+    let mut harness = Harness::new("space-restore");
+    harness.app.canvas.cam.zoom = 1.0;
+    harness.app.canvas.cam.center_on(harness.app.canvas.rect, v2(0.0, 0.0));
+    let (space, card, shortcut) = harness.design_space_with_a_shortcut();
+    let delete = command::ItemsDelete { board: harness.app.current, items: vec![card] };
+    harness.app.dispatch(Command::ItemsDelete(delete)).unwrap();
+    assert!(harness.app.ws.board(space).is_none(), "the space went to the trash with its card");
+    harness.frame(vec![]);
+    // The Restore button sits at the right end of the shortcut's name row (`board.rs`, `restore_button`).
+    let bounds = harness.app.doc.item(shortcut).unwrap().transform.aabb();
+    let button = v2(bounds.max.x - 8.0 - 20.0, bounds.max.y - NAME_ROW_MIDDLE);
+    harness.click_screen(harness.screen(button));
+    assert!(harness.app.ws.board(space).is_some(), "Restore brought the space back");
+    assert!(harness.app.ws.trash.is_empty(), "through the trash's own restore");
+    assert!(harness.app.doc.item(card).is_some(), "with its card");
+}
+
+#[test]
+fn a_click_on_a_live_shortcuts_name_row_restores_nothing() {
+    let mut harness = Harness::new("space-no-restore");
+    harness.app.canvas.cam.zoom = 1.0;
+    harness.app.canvas.cam.center_on(harness.app.canvas.rect, v2(0.0, 0.0));
+    let (_, _, shortcut) = harness.design_space_with_a_shortcut();
+    let commands_before = harness.app.doc_revision;
+    let bounds = harness.app.doc.item(shortcut).unwrap().transform.aabb();
+    let row = v2(bounds.max.x - 28.0, bounds.max.y - NAME_ROW_MIDDLE);
+    harness.click_screen(harness.screen(row));
+    assert_eq!(harness.app.sel.items, vec![shortcut], "the click selects the card, as on any card");
+    assert_eq!(harness.app.doc_revision, commands_before);
+}
