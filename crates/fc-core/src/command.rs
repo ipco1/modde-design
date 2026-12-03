@@ -399,6 +399,8 @@ pub struct LinkCreate {
 pub struct LinkUpdate {
     pub board: BoardId,
     pub link: Id,
+    /// The label as Markdown (rich text): `**bold**`, links and project colours work, and a plain label that starts
+    /// like markup (`- step`, `1. there`) needs its first character escaped with `\`.
     pub label: String,
 }
 

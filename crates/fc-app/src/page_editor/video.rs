@@ -4,8 +4,9 @@
 //! What a block shows is a file of the project (`![](asset:<file>)`) or a video card (`![](fc://item/<board>/<item>)`);
 //! a card that was deleted shows "Video not found" and the line stays in the text. A page can hold many videos, so
 //! work follows what is on screen: only posters inside the scroll area's clip rectangle are asked of the media
-//! cache, they decode at the size shown, and only one video plays at a time (the media cache's own budget stays for
-//! the canvas).
+//! cache, they decode at the size shown, and only one video plays at a time. That one is asked for as hovered: the
+//! user clicked it, so it plays outside the media cache's budget for the board's videos (`MAX_PLAYING`) and the
+//! board's own playback never takes its place.
 //!
 //! "Add a video from a file" (the page options menu) copies the file into the project on a thread, then puts a
 //! video block in the text with `page_video_insert`'s command, below the line the caret is on.
@@ -53,8 +54,10 @@ impl VideoState {
 #[derive(Debug)]
 struct Upload {
     page: OpenPage,
-    /// Source line the new video goes before.
+    /// Source line the new video goes before, when the copy started.
     line: usize,
+    /// The text of the line above it, to find that place again if the text changes while the file is copied.
+    anchor: String,
     handle: JoinHandle<Result<ImportedAsset, String>>,
 }
 
@@ -110,7 +113,8 @@ pub(super) fn paint_posters(
 fn paint_picture(ui: &mut egui::Ui, media: &mut MediaCache, asset: &str, rect: Rect, is_playing: bool, display_px: f32) {
     let ctx = ui.ctx().clone();
     let frame = if is_playing {
-        media.frame_sized(&ctx, asset, MediaKind::Video, true, false, display_px)
+        // Hovered, so the budget of the board's videos doesn't hold it back: playing it was an explicit click.
+        media.frame_sized(&ctx, asset, MediaKind::Video, true, true, display_px)
     } else {
         media.still_sized(&ctx, asset, MediaKind::Video, display_px)
     };
@@ -165,12 +169,13 @@ pub(super) fn start_upload(app: &mut FrankApp, ctx: &egui::Context, page: OpenPa
     let ids = super::EditorIds::new(page);
     let caret = editor::caret_byte(ctx, ids.content, content);
     let line = line_after_caret(content, caret);
+    let anchor = content.split('\n').nth(line - 1).unwrap_or_default().to_owned();
     let assets_dir = project::assets_dir(&app.root);
     let spawned = std::thread::Builder::new()
         .name("fc-page-video".into())
         .spawn(move || copy_in(&assets_dir, &path));
     match spawned {
-        Ok(handle) => app.page_editor_ui.video.upload = Some(Upload { page, line, handle }),
+        Ok(handle) => app.page_editor_ui.video.upload = Some(Upload { page, line, anchor, handle }),
         Err(error) => app.status = format!("Could not start copying the video: {error}"),
     }
 }
@@ -187,6 +192,18 @@ fn copy_in(assets_dir: &Path, path: &Path) -> Result<ImportedAsset, String> {
 fn line_after_caret(text: &str, caret: usize) -> usize {
     let before = &text[..text.floor_char_boundary(caret.min(text.len()))];
     before.matches('\n').count() + 1
+}
+
+/// Where the video goes now: below the line it was meant to follow, which may have moved while the file was
+/// copied. Of the lines that read like that one, the nearest to where it was; its old place when none does.
+fn line_below_anchor(content: &str, anchor: &str, line: usize) -> usize {
+    let anchor_index = line.saturating_sub(1);
+    let nearest = content
+        .split('\n')
+        .enumerate()
+        .filter(|(_, text)| *text == anchor)
+        .min_by_key(|(index, _)| index.abs_diff(anchor_index));
+    nearest.map_or(line, |(index, _)| index + 1)
 }
 
 /// Picks up a finished copy and puts the video in the page.
@@ -207,13 +224,19 @@ pub(super) fn poll(app: &mut FrankApp) {
             return;
         }
     };
+    // The page editor holds the text the page has now, when it is the page that is open.
+    let buffers = &app.page_editor_ui.buffers;
+    let line = match buffers.page {
+        Some(open) if open == upload.page => line_below_anchor(&buffers.content, &upload.anchor, upload.line),
+        _ => upload.line,
+    };
     let caption = Path::new(&imported.original_name).file_stem().map_or(String::new(), |stem| stem.to_string_lossy().into());
     let insert = PageVideoInsert {
         board: upload.page.board,
         item: upload.page.item,
         source: VideoSource::Asset { asset: imported.id },
         caption: caption.replace('\n', " "),
-        line: Some(upload.line),
+        line: Some(line),
     };
     // A refusal (the page was deleted meanwhile) reaches the status line through `dispatch`.
     let _ = app.dispatch(Command::Page(PageCommand::VideoInsert(insert)));
@@ -229,5 +252,14 @@ mod tests {
         assert_eq!(line_after_caret("one\ntwo\nthree", 5), 2);
         assert_eq!(line_after_caret("one\ntwo", 7), 2);
         assert_eq!(line_after_caret("é\nb", 99), 2, "a caret past the end is the end");
+    }
+
+    #[test]
+    fn the_video_follows_its_line_when_text_is_added_above_while_the_file_copies() {
+        // The caret was on "two" (line index 1), so the video went at line 2.
+        assert_eq!(line_below_anchor("one\ntwo\nthree", "two", 2), 2);
+        assert_eq!(line_below_anchor("new\nnew\none\ntwo\nthree", "two", 2), 4);
+        assert_eq!(line_below_anchor("x\ny\nx\ny", "y", 2), 2, "of equal lines, the nearest to the old place");
+        assert_eq!(line_below_anchor("one\nthree", "two", 2), 2, "a line that is gone keeps the old place");
     }
 }

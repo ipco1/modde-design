@@ -117,8 +117,25 @@ struct OpenCode {
     indent: u8,
 }
 
+/// What a text may hold: a document (a page) has video lines; a note, a label or a task does not.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Dialect {
+    Document,
+    Short,
+}
+
 /// What every line of `source` is. Always at least one line.
 pub fn lines(source: &str) -> Vec<LineInfo> {
+    read_lines(source, Dialect::Document)
+}
+
+/// What every line of `source` is when the text is not a document (a note, a line label, a task): `![x](asset:.)`
+/// is an ordinary paragraph there, so it takes the height it always had.
+pub fn lines_of_short_text(source: &str) -> Vec<LineInfo> {
+    read_lines(source, Dialect::Short)
+}
+
+fn read_lines(source: &str, dialect: Dialect) -> Vec<LineInfo> {
     let ranges = line_ranges(source);
     let mut infos = Vec::with_capacity(ranges.len());
     let mut code: Option<OpenCode> = None;
@@ -182,7 +199,7 @@ pub fn lines(source: &str) -> Vec<LineInfo> {
             continue;
         } else if text == "---" {
             infos.push(LineInfo { kind: LineKind::Divider, content: rest.end..rest.end, ..base });
-        } else if let Some(video) = video_line(source, rest.clone()) {
+        } else if let Some(video) = video_line(source, rest.clone()).filter(|_| dialect == Dialect::Document) {
             infos.push(LineInfo { kind: LineKind::Video, content: video.caption, ..base });
         } else {
             let (kind, marker_len) = text_marker(text);
@@ -244,9 +261,10 @@ pub fn video_caption(written: &str) -> String {
     caption
 }
 
-/// A caption written for a video line: `\` and `]` escaped.
+/// A caption written for a video line: `\` and `]` escaped, and line breaks turned into spaces (a video line is
+/// one line of the source).
 pub fn write_video_caption(caption: &str) -> String {
-    caption.replace('\\', "\\\\").replace(']', "\\]")
+    caption.replace(['\r', '\n'], " ").replace('\\', "\\\\").replace(']', "\\]")
 }
 
 /// A video line as written in the source, without indent: `![caption](address)`.
@@ -558,6 +576,24 @@ mod tests {
         );
         assert_eq!(contents(source)[0], "rust");
         assert_eq!(contents(source)[2], "  - not a bullet");
+    }
+
+    #[test]
+    fn a_caption_with_a_line_break_still_writes_one_video_line() {
+        let source = VideoSource::Asset { asset: "ab12.mp4".into() };
+        let written = video_markdown("Walk\nin the hall\r\nat dusk", &source);
+        assert_eq!(written, "![Walk in the hall  at dusk](asset:ab12.mp4)");
+        assert_eq!(kinds(&written), vec![LineKind::Video]);
+    }
+
+    #[test]
+    fn outside_a_document_a_video_address_line_is_a_paragraph() {
+        let source = "![x](asset:ab12.mp4)\n![y](fc://item/3/45)";
+        assert_eq!(kinds(source), vec![LineKind::Video, LineKind::Video]);
+        let short: Vec<LineKind> = lines_of_short_text(source).into_iter().map(|line| line.kind).collect();
+        assert_eq!(short, vec![LineKind::Paragraph(TextSize::Body), LineKind::Paragraph(TextSize::Body)]);
+        let content = &source[lines_of_short_text(source)[0].content.clone()];
+        assert_eq!(content, "![x](asset:ab12.mp4)", "the whole line is text, as it was before video lines existed");
     }
 
     #[test]

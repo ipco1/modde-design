@@ -24,7 +24,9 @@ use eframe::egui::text::{Galley, LayoutJob, TextFormat, TextWrapping};
 use eframe::egui::{self, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2, pos2, vec2};
 use fc_core::richtext::edit::{hidden_prefix, line_at};
 use fc_core::richtext::inline::{RunRole, runs};
-use fc_core::richtext::lines::{LineInfo, LineKind, column_align, lines, list_numbers, table_cells, video_line};
+use fc_core::richtext::lines::{
+    LineInfo, LineKind, column_align, lines, lines_of_short_text, list_numbers, table_cells, video_line,
+};
 use fc_core::richtext::{Align, ColumnAlign, LinkTarget, VideoSource};
 use fc_core::typography::{TextAlign, TextCase, apply_case};
 use std::ops::Range;
@@ -297,7 +299,7 @@ pub fn layout(ctx: &egui::Context, source: &str, params: &LayoutParams, mode: Mo
     } else {
         source
     };
-    let infos = lines(source);
+    let infos = if params.look.is_document { lines(source) } else { lines_of_short_text(source) };
     let caret = match mode {
         Mode::Display => None,
         Mode::Edit { caret } => {

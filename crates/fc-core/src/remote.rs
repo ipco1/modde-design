@@ -644,6 +644,10 @@ pub struct BoardExport {
     /// High quality: twice the pixels (PDF: a less compressed picture).
     #[serde(default)]
     pub is_high_quality: bool,
+    /// Replace the file at `path` when it already exists. Default false: an existing file is an error, and a path
+    /// inside the project folder is always refused.
+    #[serde(default)]
+    pub overwrite: bool,
 }
 
 /// The file type of a board export. The first three are pictures the app draws; the rest are documents and files

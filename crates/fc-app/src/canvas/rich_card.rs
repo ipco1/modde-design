@@ -105,6 +105,7 @@ pub fn look(context: &RichContext, style: &TextStyle) -> RichLook {
         shows_hashtags: context.shows_hashtags,
         project_colors: context.project_colors.clone(),
         typesetting: None,
+        is_document: false,
     }
 }
 

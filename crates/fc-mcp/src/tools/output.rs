@@ -86,13 +86,15 @@ pub(super) fn tools() -> Vec<Tool> {
 fn board_export(server: &mut Server, args: Value) -> Result<Value, String> {
     let request = parse::<BoardExport>(args)?;
     if request.format.is_picture() {
+        // The app writes the picture, so the refusal has to come before the request leaves.
+        super::page::output_file(&request.path, "path", server.root(), request.overwrite)?;
         let view = ViewCommand::BoardExport(request);
         return server.live_only(&Request::View { view });
     }
     if request.zone.is_some() {
         return Err("a document or a zip has no zones: leave `zone` out".into());
     }
-    let path = super::page::absolute_file(&request.path, "path")?;
+    let path = super::page::output_file(&request.path, "path", server.root(), request.overwrite)?;
     let view = super::page::board_view(server, request.board)?;
     let board = Document { items: view.items, links: view.links, ..Document::default() };
     let board = only_items(&board, &request.items);

@@ -80,7 +80,7 @@ pub struct PageEditorState {
     analysis: Option<(u64, WritingAnalysis)>,
     outline: Option<(u64, Vec<OutlineEntry>)>,
     /// A file being written by an export (off the UI thread).
-    export_job: Option<JoinHandle<Result<PathBuf, String>>>,
+    export_job: Option<JoinHandle<Result<ExportDone, String>>>,
     /// Videos in the text: the one playing, and a file being added.
     video: video::VideoState,
 }
@@ -261,6 +261,12 @@ struct Shown<'a> {
     open: OpenPage,
 }
 
+/// A finished export: the file, and the characters its format could not set.
+struct ExportDone {
+    path: PathBuf,
+    missing_characters: Vec<char>,
+}
+
 fn poll_export(app: &mut FrankApp) {
     let state = &mut app.page_editor_ui;
     if !state.export_job.as_ref().is_some_and(JoinHandle::is_finished) {
@@ -268,7 +274,11 @@ fn poll_export(app: &mut FrankApp) {
     }
     let Some(job) = state.export_job.take() else { return };
     app.status = match job.join() {
-        Ok(Ok(path)) => format!("Exported to {}", path.display()),
+        Ok(Ok(done)) => {
+            let note = export::missing_characters_note(&done.missing_characters);
+            let note = note.map_or(String::new(), |note| format!(". {note}"));
+            format!("Exported to {}{note}", done.path.display())
+        }
         Ok(Err(error)) => format!("Export failed: {error}"),
         Err(_) => "Export failed".to_owned(),
     };
@@ -494,8 +504,9 @@ fn start_export(state: &mut PageEditorState, shown: &Shown<'_>, format: ExportFo
     let colors = shown.ws.project_info(shown.open.board).colors.clone();
     // Word and PDF are typeset here, off the UI thread, from the page as it is now.
     state.export_job = Some(std::thread::spawn(move || {
-        std::fs::write(&path, export::export_bytes(&page, format, &colors)).map_err(|error| error.to_string())?;
-        Ok(path)
+        let file = export::export_file(&page, format, &colors);
+        std::fs::write(&path, file.bytes).map_err(|error| error.to_string())?;
+        Ok(ExportDone { path, missing_characters: file.missing_characters })
     }));
 }
 
@@ -520,9 +531,9 @@ fn start_pages_export(app: &mut FrankApp, items: &[Id], format: ExportFormat) {
     let colors = app.ws.project_info(app.current).colors.clone();
     app.page_editor_ui.export_job = Some(std::thread::spawn(move || {
         let refs: Vec<&Page> = pages.iter().collect();
-        let bytes = export::export_zip(&refs, format, &colors).map_err(|error| error.to_string())?;
-        std::fs::write(&path, bytes).map_err(|error| error.to_string())?;
-        Ok(path)
+        let zipped = export::export_zip(&refs, format, &colors).map_err(|error| error.to_string())?;
+        std::fs::write(&path, zipped.bytes).map_err(|error| error.to_string())?;
+        Ok(ExportDone { path, missing_characters: zipped.missing_characters })
     }));
 }
 /// Page options: the card's preview, and the cover from the images on the page's board.
@@ -648,7 +659,7 @@ fn body(
 }
 
 fn body_params(width: f32) -> LayoutParams {
-    LayoutParams { width, scale: 1.0, look: RichLook { font_size: BODY_SIZE, ..RichLook::default() } }
+    LayoutParams { width, scale: 1.0, look: RichLook { font_size: BODY_SIZE, is_document: true, ..RichLook::default() } }
 }
 
 fn text_column(

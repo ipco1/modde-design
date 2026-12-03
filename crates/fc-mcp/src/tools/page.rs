@@ -50,6 +50,10 @@ pub struct PageExportArgs {
     /// is also returned; required for Word and PDF.
     #[serde(default)]
     pub path: Option<String>,
+    /// Replace the file at `path` when it already exists. Default false: an existing file is an error. Files inside
+    /// the project folder are never written.
+    #[serde(default)]
+    pub overwrite: bool,
 }
 
 /// One exported page.
@@ -65,6 +69,13 @@ pub struct PageExported {
     pub saved_to: Option<String>,
     /// Size of the file (or of the text) in bytes.
     pub bytes: usize,
+    /// PDF only: how many different characters the PDF's fonts lack (CJK, Arabic, emoji). They print as empty
+    /// boxes; Word keeps them. Left out when none.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub missing_glyphs: usize,
+    /// PDF only: which characters (up to a dozen) and what to do about them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 /// Several pages of one board as one zip, each page its own file named after its title (the canvas's "Export
@@ -78,8 +89,12 @@ pub struct PagesExportArgs {
     /// The format of each file in the zip: `markdown` (default), `plain_text`, `word` or `pdf`.
     #[serde(default)]
     pub format: ExportFormat,
-    /// Absolute path of the zip to write. Its folder must exist.
+    /// Absolute path of the zip to write. Its folder must exist; the file must not exist unless `overwrite` is
+    /// true, and it can't be inside the project folder.
     pub path: String,
+    /// Replace the file at `path` when it already exists. Default false.
+    #[serde(default)]
+    pub overwrite: bool,
 }
 
 /// The zip a `pages_export` wrote.
@@ -88,6 +103,16 @@ pub struct PagesExported {
     pub saved_to: String,
     pub pages: usize,
     pub bytes: usize,
+    /// PDF only: how many different characters the PDFs' fonts lack in any page. Left out when none.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub missing_glyphs: usize,
+    /// PDF only: which characters (up to a dozen) and what to do about them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+fn is_zero(count: &usize) -> bool {
+    *count == 0
 }
 pub(super) fn tools() -> Vec<Tool> {
     vec![
@@ -153,21 +178,29 @@ pub(super) fn tool_name(cmd: &PageCommand) -> &'static str {
 
 fn page_export(server: &mut Server, args: Value) -> Result<Value, String> {
     let args = parse::<PageExportArgs>(args)?;
-    let path = args.path.as_deref().map(|path| absolute_file(path, "path")).transpose()?;
+    let path = args.path.as_deref().map(|path| output_file(path, "path", server.root(), args.overwrite)).transpose()?;
     if path.is_none() && !args.format.is_text() {
         return Err(format!("a {} export is a file: give `path`", args.format.extension()));
     }
     let view = board_view(server, args.board)?;
     let page = page_in(&view, args.board, args.item)?;
-    let bytes = export::export_bytes(&page, args.format, &view.project.colors);
+    let file = export::export_file(&page, args.format, &view.project.colors);
+    let bytes = file.bytes;
     let saved_to = path.map(|path| write_file(&path, &bytes)).transpose()?;
     let text = if args.format.is_text() { Some(export::export(&page, args.format)) } else { None };
-    to_json(PageExported { file_name: export::file_name(&page, args.format), text, saved_to, bytes: bytes.len() })
+    to_json(PageExported {
+        file_name: export::file_name(&page, args.format),
+        text,
+        saved_to,
+        bytes: bytes.len(),
+        missing_glyphs: file.missing_characters.len(),
+        note: export::missing_characters_note(&file.missing_characters),
+    })
 }
 
 fn pages_export(server: &mut Server, args: Value) -> Result<Value, String> {
     let args = parse::<PagesExportArgs>(args)?;
-    let path = absolute_file(&args.path, "path")?;
+    let path = output_file(&args.path, "path", server.root(), args.overwrite)?;
     let view = board_view(server, args.board)?;
     let pages = if args.items.is_empty() {
         view.items
@@ -181,9 +214,15 @@ fn pages_export(server: &mut Server, args: Value) -> Result<Value, String> {
         return Err(format!("board {} has no pages", args.board));
     }
     let refs: Vec<&Page> = pages.iter().collect();
-    let bytes = export::export_zip(&refs, args.format, &view.project.colors).map_err(|error| error.to_string())?;
-    let saved_to = write_file(&path, &bytes)?;
-    to_json(PagesExported { saved_to, pages: pages.len(), bytes: bytes.len() })
+    let zipped = export::export_zip(&refs, args.format, &view.project.colors).map_err(|error| error.to_string())?;
+    let saved_to = write_file(&path, &zipped.bytes)?;
+    to_json(PagesExported {
+        saved_to,
+        pages: pages.len(),
+        bytes: zipped.bytes.len(),
+        missing_glyphs: zipped.missing_characters.len(),
+        note: export::missing_characters_note(&zipped.missing_characters),
+    })
 }
 
 /// The board as the running app shows it, or as saved: its items and the project's colours.
@@ -203,14 +242,34 @@ fn page_in(view: &BoardView, board: BoardId, item: Id) -> Result<Page, String> {
     }
 }
 
-/// `path` as an absolute path whose folder exists, with `~` expanded.
-pub(super) fn absolute_file(path: &str, argument: &str) -> Result<PathBuf, String> {
+/// Where an agent may write an export: an absolute path (`~` expanded) in a folder that exists, outside the
+/// project folder (which holds `workspace.json` and the assets), and not over an existing file unless `overwrite`.
+pub(super) fn output_file(
+    path: &str,
+    argument: &str,
+    project_root: &std::path::Path,
+    overwrite: bool,
+) -> Result<PathBuf, String> {
     let path = crate::media::expand_tilde(path);
     if !path.is_absolute() {
         return Err(format!("{argument} must be an absolute path"));
     }
-    if path.parent().is_some_and(|folder| !folder.is_dir()) {
-        return Err(format!("the folder of {} does not exist", path.display()));
+    let (Some(folder), Some(file_name)) = (path.parent(), path.file_name()) else {
+        return Err(format!("{argument} must name a file: {}", path.display()));
+    };
+    // Resolve `..` and links first, so a path can't reach the project folder by another way in.
+    let folder = folder.canonicalize().map_err(|_| format!("the folder of {} does not exist", path.display()))?;
+    let root = project_root.canonicalize().unwrap_or_else(|_| project_root.to_path_buf());
+    let target = folder.join(file_name);
+    let resolved = target.canonicalize().unwrap_or_else(|_| target.clone());
+    if resolved.starts_with(&root) {
+        return Err(format!("{argument} is inside the project folder; choose a folder outside it"));
+    }
+    if target.is_dir() {
+        return Err(format!("{} is a folder, not a file", path.display()));
+    }
+    if target.exists() && !overwrite {
+        return Err(format!("{} already exists: pass `overwrite: true` to replace it", path.display()));
     }
     Ok(path)
 }

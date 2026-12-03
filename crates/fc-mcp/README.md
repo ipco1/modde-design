@@ -224,6 +224,11 @@ this local server.
 | `arrange_align` | Align the selection's left, center, right, top, middle or bottom; or to another item (`to`) with an `inset` |
 | `page_section_replace` | Rewrite one section of a page (the text under a heading, down to the next heading of the same or a higher level) without sending the whole text; `include_heading` replaces the heading too |
 | `page_update`, `bookmark_update`, `map_update`, `file_update`, `swatch_update`, `font_update`, `audio_update` | Edit a page, link card, map, file card, swatch, font card or audio card |
+| `page_read` | What the page editor shows beside the text: outline, writing analysis, side notes and the page's link |
+| `page_video_insert` | The editor's `/Video` and "Add a video from a file": a video block (`![caption](asset:file)` or a video card's `fc://item/…` address) put in a page's text, before source line `line` or at the end; the source is a video card of the project or an asset, and a card that is not a video is an error |
+| `page_export` | The page editor's Export menu: Markdown or plain text come back as text, Word (`.docx`) and PDF are files written to `path`. A PDF answers `missing_glyphs` and a `note` when the bundled fonts lack some of its characters (CJK, Arabic, emoji: they print as empty boxes; Word keeps them) |
+| `pages_export` | The canvas's "Export pages" on page cards: several pages (`items`, or every page on the board) as one zip of Markdown, plain text, Word or PDF files named after their titles; a zip of PDFs answers `missing_glyphs` too |
+| `board_export` | The canvas menu's "Export board": PNG, JPEG and PDF are pictures the app draws (live mode only); `markdown`, `plain_text` and `word` write the board's words in reading order as a document, `zip` writes every file of the board under the cards' names. Those four work without the app, and `items` limits any of them to those cards |
 | `swatch_create` | Canvas menu "Swatch": swatches for one or more colours, in a row |
 | `swatch_palette_from_image` | Select an image, "Extract palette": 5–8 swatches of its main colours under it |
 | `font_import` | Canvas menu "Upload a font…": a TTF/OTF/TTC file becomes a project font and a font card |

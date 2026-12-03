@@ -223,3 +223,64 @@ fn a_picture_format_still_needs_the_running_app() {
     let error = session.fail("board_export", json!({ "board": board, "path": path.to_str().unwrap(), "format": "png" }));
     assert_eq!(error, fc_mcp::NOT_RUNNING);
 }
+
+#[test]
+fn an_export_never_writes_inside_the_project_folder_and_never_over_a_file_unless_asked() {
+    let mut session = Session::new();
+    let board = session.project();
+    let page = session.create(board, json!({ "Page": { "title": "Act I", "content": "Dark hall" } }));
+    let workspace_file = session.root().join("workspace.json");
+    let saved = std::fs::read(&workspace_file).unwrap();
+
+    for (tool, args) in [
+        ("page_export", json!({ "board": board, "item": page, "path": workspace_file.to_str().unwrap(), "overwrite": true })),
+        ("pages_export", json!({ "board": board, "path": workspace_file.to_str().unwrap(), "overwrite": true })),
+        ("board_export", json!({ "board": board, "path": workspace_file.to_str().unwrap(), "format": "markdown", "overwrite": true })),
+        ("board_export", json!({ "board": board, "path": workspace_file.to_str().unwrap(), "format": "png", "overwrite": true })),
+    ] {
+        let error = session.fail(tool, args);
+        assert!(error.contains("inside the project folder"), "{tool}: {error}");
+    }
+    std::fs::create_dir_all(session.root().join("assets")).unwrap();
+    let sneaky = session.root().join("assets").join("..").join("workspace.json");
+    let error = session.fail("page_export", json!({ "board": board, "item": page, "path": sneaky.to_str().unwrap() }));
+    assert!(error.contains("inside the project folder"), "a `..` path gets in the same way: {error}");
+    assert_eq!(std::fs::read(&workspace_file).unwrap(), saved, "the project file is untouched");
+
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("act.md");
+    std::fs::write(&path, "mine").unwrap();
+    let error = session.fail("page_export", json!({ "board": board, "item": page, "path": path.to_str().unwrap() }));
+    assert!(error.contains("overwrite"), "{error}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "mine");
+    session.ok("page_export", json!({ "board": board, "item": page, "path": path.to_str().unwrap(), "overwrite": true }));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "# Act I\n\nDark hall\n");
+
+    let zip = folder.path().join("pages.zip");
+    std::fs::write(&zip, "mine").unwrap();
+    let error = session.fail("pages_export", json!({ "board": board, "path": zip.to_str().unwrap() }));
+    assert!(error.contains("overwrite"), "{error}");
+    let error = session.fail("board_export", json!({ "board": board, "path": zip.to_str().unwrap(), "format": "zip" }));
+    assert!(error.contains("overwrite"), "{error}");
+    assert_eq!(std::fs::read_to_string(&zip).unwrap(), "mine");
+    session.ok("board_export", json!({ "board": board, "path": zip.to_str().unwrap(), "format": "zip", "overwrite": true }));
+}
+#[test]
+fn a_pdf_export_says_which_characters_its_fonts_lack() {
+    let mut session = Session::new();
+    let board = session.project();
+    let page = session.create(board, json!({ "Page": { "title": "Act I", "content": "Dark hall \u{65E5}\u{672C}" } }));
+    let folder = tempfile::tempdir().unwrap();
+    let pdf = folder.path().join("act.pdf");
+    let answer = session.ok("page_export", json!({ "board": board, "item": page, "format": "pdf", "path": pdf.to_str().unwrap() }));
+    assert_eq!(answer["missing_glyphs"], 2);
+    assert!(answer["note"].as_str().unwrap().contains("\u{65E5}\u{672C}"), "{answer}");
+
+    let word = folder.path().join("act.docx");
+    let answer = session.ok("page_export", json!({ "board": board, "item": page, "format": "word", "path": word.to_str().unwrap() }));
+    assert!(answer.get("missing_glyphs").is_none(), "Word keeps every character: {answer}");
+
+    let zip = folder.path().join("pages.zip");
+    let answer = session.ok("pages_export", json!({ "board": board, "format": "pdf", "path": zip.to_str().unwrap() }));
+    assert_eq!(answer["missing_glyphs"], 2);
+}
