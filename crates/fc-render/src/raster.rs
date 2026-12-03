@@ -83,18 +83,25 @@ pub fn design_png(
 /// Rasterizes `svg` (sized `size` world units) at `scale` pixels per world unit, within [`MAX_PIXELS`]. Only
 /// `data:` images inside the SVG load; nothing else is read.
 pub fn png(svg: &str, size: fc_core::V2, scale: f32) -> Result<Png, String> {
+    let (width, height, scale) = fitted_size(size, scale);
+    let tree = parse(svg)?;
+    let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or("the picture has no size")?;
+    resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
+    let bytes = pixmap.encode_png().map_err(|error| format!("PNG encoding failed: {error}"))?;
+    Ok(Png { bytes, width, height, scale })
+}
+
+/// The pixel size of a picture of `size` world units at `scale` (clamped to the scales a render takes), and the
+/// scale it really has once it fits [`MAX_PIXELS`].
+pub fn fitted_size(size: fc_core::V2, scale: f32) -> (u32, u32, f32) {
     let mut scale = scale.clamp(MIN_SCALE, MAX_SCALE);
     let pixels = size.x * size.y * scale * scale;
     if pixels > MAX_PIXELS {
         scale *= (MAX_PIXELS / pixels).sqrt();
     }
-    let tree = parse(svg)?;
     let width = (size.x * scale).round().max(1.0) as u32;
     let height = (size.y * scale).round().max(1.0) as u32;
-    let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or("the picture has no size")?;
-    resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
-    let bytes = pixmap.encode_png().map_err(|error| format!("PNG encoding failed: {error}"))?;
-    Ok(Png { bytes, width, height, scale })
+    (width, height, scale)
 }
 
 /// Rasterizes `svg` (sized `size` world units) stretched to exactly `width` × `height` pixels, within
@@ -108,6 +115,27 @@ pub fn pixels(svg: &str, size: fc_core::V2, width: u32, height: u32) -> Result<t
     let scale_x = width as f32 / size.x.max(1.0);
     let scale_y = height as f32 / size.y.max(1.0);
     resvg::render(&tree, tiny_skia::Transform::from_scale(scale_x, scale_y), &mut pixmap.as_mut());
+    Ok(pixmap)
+}
+
+/// Rasterizes `svg` (sized `size` world units) into exactly `width` × `height` pixels the way a fixed size asks:
+/// `Fit` draws the whole frame centred, with what is left over transparent; `Crop` fills the size and cuts what
+/// falls outside, centred (MO22.3).
+pub fn pixels_fixed(
+    svg: &str,
+    size: fc_core::V2,
+    (width, height): (u32, u32),
+    mode: fc_core::motion::output::FitMode,
+) -> Result<tiny_skia::Pixmap, String> {
+    if width as f32 * height as f32 > MAX_PIXELS {
+        return Err(format!("a picture of {width} × {height} is over the {MAX_PIXELS} pixel budget"));
+    }
+    let tree = parse(svg)?;
+    let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or("the picture has no size")?;
+    let placed = fc_core::motion::output::FixedSize { width, height, mode };
+    let (scale, left, top) = placed.placement(size.x, size.y);
+    let transform = tiny_skia::Transform::from_scale(scale, scale).post_translate(left, top);
+    resvg::render(&tree, transform, &mut pixmap.as_mut());
     Ok(pixmap)
 }
 

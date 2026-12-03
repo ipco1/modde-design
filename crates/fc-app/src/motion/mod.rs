@@ -17,29 +17,48 @@
 //! animated nodes (`fc_core::motion::pose_cache::PosedBoard`); the timeline rows are rebuilt only when the board
 //! revision, the composition or the expanded rows change, and drawn through a virtualised scroll area.
 
+pub mod anchor_tool;
 pub mod bars;
+pub mod blur_preview;
+pub mod blur_section;
 pub mod component;
+pub mod create_tools;
 pub mod browser;
+pub mod curve_editor;
 pub mod edit;
+pub mod handles;
+pub mod held_tool;
+pub mod focus;
 pub mod keys;
+pub mod layer_columns;
+pub mod layer_edit;
 pub mod layer_section;
 pub mod lightbox;
 pub mod matte_preview;
+pub mod output_ui;
+pub mod new_composition;
 pub mod path;
+pub mod playhead;
 pub mod precompose;
 pub mod properties;
 pub mod render;
+pub mod style_menu;
 pub mod switch_chips;
 pub mod timeline;
 pub mod timing;
 pub mod transition;
 pub mod viewer;
+pub mod view_set;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod anchor_viewer_tests;
 #[cfg(test)]
 mod component_tests;
 #[cfg(test)]
 mod path_tests;
+#[cfg(test)]
+mod layer_columns_tests;
 #[cfg(test)]
 mod switches_tests;
 #[cfg(test)]
@@ -52,6 +71,14 @@ mod markers_tests;
 mod transition_tests;
 #[cfg(test)]
 mod timing_tests;
+#[cfg(test)]
+mod timeline_tests;
+#[cfg(test)]
+mod keys_layers_tests;
+#[cfg(test)]
+mod keys_tests;
+#[cfg(test)]
+mod browser_tests;
 
 use crate::app::FrankApp;
 use crate::{theme, topbar, widgets};
@@ -64,6 +91,9 @@ use std::time::Instant;
 /// Height of the bottom panel when Motion opens (points); the user drags its edge.
 const TIMELINE_HEIGHT: f32 = 300.0;
 const TIMELINE_MIN_HEIGHT: f32 = 160.0;
+// ponytail: 160 points of viewer stay visible; the spec only says "the viewer reduced".
+/// What is left of the viewer while the timeline is maximized (points).
+const MAXIMIZED_VIEWER_HEIGHT: f32 = 160.0;
 /// Width of the frames browser and of the properties panel (points), as in the pen.
 const BROWSER_WIDTH: f32 = 300.0;
 const PROPERTIES_WIDTH: f32 = 240.0;
@@ -80,6 +110,8 @@ pub enum MotionTool {
     Zoom,
     /// W: drag turns the selection around its centre.
     Rotate,
+    /// Y: drag moves the anchor point the selection scales and turns around, without moving the layer on screen.
+    Anchor,
 }
 
 /// The bottom panel's tab: a composition's timeline or the render queue (MO7.1.3).
@@ -134,6 +166,10 @@ pub struct MotionState {
     pub frame_render_ms: f32,
     pub lightbox: lightbox::LightboxState,
     pub custom_easing: Option<edit::CustomEasing>,
+    /// The quick animation menu's choices and its options and stagger windows (MO15, MO8.5.2).
+    pub style_ui: style_menu::StyleUi,
+    /// Layer management: the copied layers and the name being edited (MO8.11).
+    pub layer_ui: layer_edit::LayerUi,
     /// The output section's compatibility notes (MO22.4.1).
     pub output_notes: properties::NotesCache,
     /// The browser's composition row being renamed in place, with the text typed so far (MO1.3).
@@ -146,6 +182,16 @@ pub struct MotionState {
     pub matte_preview: matte_preview::MattePreview,
     /// The open composition's mattes, for the board revision and frame they were read at.
     pub matted: Option<(u64, Id, matte_preview::Matted)>,
+    /// The viewer's picture of the layers with motion blur on (MO18.1).
+    pub blur_preview: blur_preview::BlurPreview,
+    /// The open composition's blurred layers, for the board revision and frame they were read at.
+    pub blurred: Option<(u64, Id, blur_preview::Blurred)>,
+    /// The panel that has the keyboard, and where the panels are (MO27.1.3).
+    pub focus: focus::PanelFocus,
+    /// The time code's typed-time field (MO5.3).
+    pub time_entry: bars::TimeEntry,
+    /// The browser's frames view, sort and page counts (MO3.1, MO3.2).
+    pub browser: browser::BrowserState,
 }
 
 /// Whether Motion is on: the open board is the design space Motion was opened on.
@@ -363,17 +409,30 @@ pub fn shell(app: &mut FrankApp, ui: &mut egui::Ui) -> egui::Rect {
         .resizable(false)
         .frame(widgets::docked_frame())
         .show(ui, |ui| topbar::show(app, ui));
-    egui::Panel::bottom("motion-timeline")
-        .default_size(TIMELINE_HEIGHT)
-        .min_size(TIMELINE_MIN_HEIGHT)
-        .resizable(true)
-        .frame(widgets::docked_frame())
-        .show(ui, |ui| timeline::show(app, ui));
-    egui::Panel::left("motion-browser")
+    let bottom_panel = if app.motion_ui.timeline.is_maximized {
+        // The panel takes all but a strip of viewer (MO7.6). A panel id of its own keeps the height the user
+        // dragged the normal one to.
+        let height = (ui.available_height() - MAXIMIZED_VIEWER_HEIGHT).max(TIMELINE_MIN_HEIGHT);
+        egui::Panel::bottom("motion-timeline-maximized")
+            .exact_size(height)
+            .resizable(false)
+            .frame(widgets::docked_frame())
+            .show(ui, |ui| timeline::show(app, ui))
+    } else {
+        egui::Panel::bottom("motion-timeline")
+            .default_size(TIMELINE_HEIGHT)
+            .min_size(TIMELINE_MIN_HEIGHT)
+            .resizable(true)
+            .frame(widgets::docked_frame())
+            .show(ui, |ui| timeline::show(app, ui))
+    };
+    app.motion_ui.focus.note_rect(focus::MotionPanel::Timeline, bottom_panel.response.rect);
+    let left = egui::Panel::left("motion-browser")
         .exact_size(BROWSER_WIDTH)
         .resizable(false)
         .frame(widgets::docked_frame())
         .show(ui, |ui| browser::show(app, ui));
+    app.motion_ui.focus.note_rect(focus::MotionPanel::Browser, left.response.rect);
     egui::Panel::right("motion-properties")
         .exact_size(PROPERTIES_WIDTH)
         .resizable(false)
@@ -383,7 +442,11 @@ pub fn shell(app: &mut FrankApp, ui: &mut egui::Ui) -> egui::Rect {
     egui::CentralPanel::no_frame().show(ui, |ui| {
         viewer_rect = viewer::show(app, ui);
     });
+    // The viewer panel is the viewer and the transport strip under it.
+    let viewer_panel = egui::Rect::from_min_max(viewer_rect.min, viewer_rect.max + egui::vec2(0.0, viewer::TRANSPORT_HEIGHT));
+    app.motion_ui.focus.note_rect(focus::MotionPanel::Viewer, viewer_panel);
     edit::show_custom_easing(app, &ctx);
     precompose::show(app, &ctx);
+    style_menu::show(app, &ctx);
     viewer_rect
 }

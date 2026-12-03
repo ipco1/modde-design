@@ -14,13 +14,18 @@
 //! which. Offsets stay in board axes, as for Design nesting: a turning parent swings its child around it, and the
 //! child's own `x` keys still move it right. A link that would make a loop (a corrupt file) is ignored.
 //! `orient_along_path` adds the path's heading to the rotation (`spatial.rs`).
+//!
+//! **The anchor** (MO2.1.4). A node scales and turns around its anchor, a point of its own box (the centre unless
+//! the layer says otherwise): the anchor stays where it is, and the rest of the node, and what is inside it,
+//! swings around it ([`Carry`]). `scale_x` and `scale_y` stretch along the node's own axes on top of the uniform
+//! `scale`.
 
 use super::composition::{Composition, KeyValue, Property, TimeLayer};
 use crate::command::CommandError;
 use crate::design_tree;
 use crate::kinds::frame;
-use crate::math::V2;
-use crate::model::{Document, Id, ItemKind, Rgba};
+use crate::math::{V2, v2};
+use crate::model::{Document, Id, Item, ItemKind, Rgba, Transform};
 use std::collections::HashMap;
 
 /// What one animated node changes at an instant, relative to Design (see `composition.rs`).
@@ -29,10 +34,17 @@ pub struct NodePose {
     pub node: Id,
     pub offset: V2,
     pub scale: f32,
+    /// Extra stretch along the node's own x and y axes (1 = none), on top of `scale`.
+    pub axis_scale: V2,
+    /// The point scale and rotation pivot on, in pixels from the node's centre along its own axes: the layer's
+    /// still anchor plus its `anchor_x` and `anchor_y` keys.
+    pub anchor: V2,
     pub rotation_degrees: f32,
     pub opacity: f32,
     pub size_change: V2,
     pub radius_change: f32,
+    /// Pixels added to the node's layer blur.
+    pub blur_change: f32,
     pub fill: Option<Rgba>,
     /// Outside its layer's in and out points.
     pub is_hidden: bool,
@@ -44,18 +56,32 @@ impl NodePose {
             node,
             offset: V2::ZERO,
             scale: 1.0,
+            axis_scale: v2(1.0, 1.0),
+            anchor: V2::ZERO,
             rotation_degrees: 0.0,
             opacity: 1.0,
             size_change: V2::ZERO,
             radius_change: 0.0,
+            blur_change: 0.0,
             fill: None,
             is_hidden: false,
         }
     }
 
-    /// Whether the node looks as designed (a fill key always counts as a change).
+    /// A pose that changes only `values`: what a property keeps in the design when its animation is removed
+    /// (`keys_remove`). Applied with [`apply_pose`], it moves what is inside the node like the animation did.
+    pub(super) fn holding(node: Id, values: &[(Property, KeyValue)]) -> Self {
+        let mut pose = NodePose::at_rest(node);
+        for (property, value) in values {
+            pose.set(*property, *value);
+        }
+        pose
+    }
+
+    /// Whether the node looks as designed (a fill key always counts as a change). Where the anchor sits changes
+    /// nothing until the node scales or turns, so it doesn't count.
     pub fn is_at_rest(&self) -> bool {
-        *self == NodePose::at_rest(self.node)
+        NodePose { anchor: V2::ZERO, ..*self } == NodePose::at_rest(self.node)
     }
 
     fn set(&mut self, property: Property, value: KeyValue) {
@@ -77,6 +103,11 @@ impl NodePose {
             Property::Width => self.size_change.x = number,
             Property::Height => self.size_change.y = number,
             Property::Radius => self.radius_change = number,
+            Property::Blur => self.blur_change = number.max(0.0),
+            Property::AnchorX => self.anchor.x += number,
+            Property::AnchorY => self.anchor.y += number,
+            Property::ScaleX => self.axis_scale.x = number.max(0.0),
+            Property::ScaleY => self.axis_scale.y = number.max(0.0),
             Property::Fill => {}
         }
     }
@@ -112,12 +143,19 @@ pub fn pose_at(doc: &Document, composition: &Composition, time_ms: f32) -> Pose 
 }
 
 pub(super) fn layer_pose(layer: &TimeLayer, time_ms: f32) -> NodePose {
+    layer_pose_sampled(layer, time_ms, time_ms)
+}
+
+/// The layer's pose for the frame at `frame_ms` with its values read at `sample_ms`: a blurred frame draws a layer
+/// at several instants of the shutter, but the layer is there or not by the frame's own instant (MO18).
+pub(super) fn layer_pose_sampled(layer: &TimeLayer, frame_ms: f32, sample_ms: f32) -> NodePose {
     let mut pose = NodePose::at_rest(layer.node);
-    if !layer.is_shown_at(time_ms) {
+    if !layer.is_shown_at(frame_ms) {
         pose.is_hidden = true;
         return pose;
     }
-    let layer_time = time_ms - layer.offset_ms;
+    let layer_time = sample_ms - layer.offset_ms;
+    pose.anchor = v2(layer.anchor_x, layer.anchor_y);
     for track in &layer.tracks {
         if let Some(value) = track.sample(layer_time) {
             pose.set(track.property, value);
@@ -204,17 +242,83 @@ pub fn apply_pose(doc: &mut Document, pose: &Pose, tree: &MotionTree) {
             }
             continue;
         }
-        let center = doc.items[index].transform.pos;
+        let carry = Carry::of(&doc.items[index], node);
         restyle(&mut doc.items[index], node);
-        let angle = node.rotation_degrees.to_radians();
         for id in std::iter::once(node.node).chain(inside) {
             let Some(&index) = index_of.get(&id) else { continue };
-            let transform = &mut doc.items[index].transform;
-            let from_center = (transform.pos - center) * node.scale;
-            transform.pos = center + from_center.rotate(angle) + node.offset;
-            transform.scale *= node.scale;
-            transform.rotation += angle;
+            carry.apply(&mut doc.items[index].transform);
         }
+    }
+}
+
+/// How a posed node moves itself and everything inside it: scaled, stretched, turned and moved around its anchor.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Carry {
+    /// The anchor in board coordinates, before the pose.
+    pivot: V2,
+    /// The node's own turn in Design, radians: the axes `axis_scale` stretches along.
+    design_angle: f32,
+    pose: NodePose,
+}
+
+impl Carry {
+    /// The carry of `pose` for `node`, which still has its Design placement (and what carries it already posed).
+    pub(super) fn of(node: &Item, pose: &NodePose) -> Self {
+        Carry { pivot: node.transform.local_to_world(pose.anchor), design_angle: node.transform.rotation, pose: *pose }
+    }
+
+    /// `offset` from the anchor, stretched along the node's own axes.
+    fn stretch(&self, offset: V2) -> V2 {
+        if self.pose.axis_scale == v2(1.0, 1.0) {
+            return offset;
+        }
+        let local = offset.rotate(-self.design_angle);
+        v2(local.x * self.pose.axis_scale.x, local.y * self.pose.axis_scale.y).rotate(self.design_angle)
+    }
+
+    /// Where a board point goes.
+    pub(super) fn point(&self, point: V2) -> V2 {
+        let from_pivot = self.stretch(point - self.pivot) * self.pose.scale;
+        self.pivot + from_pivot.rotate(self.pose.rotation_degrees.to_radians()) + self.pose.offset
+    }
+
+    /// Where the anchor shows once the node is posed: it doesn't turn or scale, it only follows the offset.
+    pub(super) fn anchor_shown(&self) -> V2 {
+        self.pivot + self.pose.offset
+    }
+
+    /// The same pose around another anchor, without its offset: the node as it would sit if only the anchor
+    /// moved (`layer_anchor_set` works out the offset that keeps a node where it was).
+    pub(super) fn around(&self, pivot: V2) -> Carry {
+        Carry { pivot, pose: NodePose { offset: V2::ZERO, ..self.pose }, ..*self }
+    }
+
+    /// `vector` before the pose's scale, stretch and turn (the offset and the anchor don't touch a vector); `None`
+    /// when the pose squashes the node flat, which can't be undone.
+    pub(super) fn unpose_vector(&self, vector: V2) -> Option<V2> {
+        let scale = self.pose.scale;
+        let axis = self.pose.axis_scale;
+        if scale <= f32::EPSILON || axis.x <= f32::EPSILON || axis.y <= f32::EPSILON {
+            return None;
+        }
+        let unturned = vector.rotate(-self.pose.rotation_degrees.to_radians()) * (1.0 / scale);
+        let local = unturned.rotate(-self.design_angle);
+        Some(v2(local.x / axis.x, local.y / axis.y).rotate(self.design_angle))
+    }
+
+    /// Poses the transform of the node or of something inside it.
+    pub(super) fn apply(&self, transform: &mut Transform) {
+        if self.pose.axis_scale != v2(1.0, 1.0) {
+            // The box follows its own axes: the stretch of the board direction each side lies along.
+            let x_axis = v2(1.0, 0.0).rotate(transform.rotation);
+            let y_axis = v2(0.0, 1.0).rotate(transform.rotation);
+            let width = transform.size.x * self.stretch(x_axis).length();
+            let height = transform.size.y * self.stretch(y_axis).length();
+            transform.size = v2(width, height);
+        }
+        transform.pos = self.point(transform.pos);
+        transform.scale *= self.pose.scale;
+        transform.rotation += self.pose.rotation_degrees.to_radians();
     }
 }
 
@@ -230,8 +334,26 @@ pub(super) fn restyle(item: &mut crate::model::Item, node: &NodePose) {
             _ => {}
         }
     }
+    if node.blur_change > 0.0 {
+        add_layer_blur(item, node.blur_change);
+    }
     if let Some(fill) = node.fill {
         item.style.fill = fill;
+    }
+}
+
+/// Makes the item `extra` pixels blurrier: its layer blur grows by it (the effect is added when the design has
+/// none), up to the widest blur Design takes.
+fn add_layer_blur(item: &mut crate::model::Item, extra: f32) {
+    use crate::paint::{Effect, EffectKind, MAX_BLUR, Paint};
+    let paint = item.paint.get_or_insert_with(Paint::default);
+    let blur = paint.effects.iter_mut().find_map(|effect| match &mut effect.kind {
+        EffectKind::LayerBlur { radius } if effect.is_visible => Some(radius),
+        _ => None,
+    });
+    match blur {
+        Some(radius) => *radius = (*radius + extra).min(MAX_BLUR),
+        None => paint.effects.push(Effect { kind: EffectKind::LayerBlur { radius: extra.min(MAX_BLUR) }, is_visible: true }),
     }
 }
 
@@ -261,12 +383,18 @@ pub fn frame_at(doc: &Document, composition: Id, time_ms: f32) -> Result<Documen
     if !time_ms.is_finite() {
         return Err(CommandError("the time must be a number of milliseconds".into()));
     }
+    Ok(posed_board(doc, composition, time_ms))
+}
+
+/// The board as `composition` shows it at `time_ms`. The composition needn't be in the board's timeline yet, so an
+/// operation that has edited it on a copy (`motion_apply`) can look at the result.
+pub fn posed_board(doc: &Document, composition: &Composition, time_ms: f32) -> Document {
     let pose = pose_at(doc, composition, time_ms);
     let expanded = super::instances::with_instances(doc, composition);
     let tree = MotionTree::of(doc, &expanded);
     let mut posed = doc.clone();
     apply_pose(&mut posed, &pose, &tree);
-    Ok(posed)
+    posed
 }
 
 /// The track mattes the composition shows, with those of the animated components inside it, by matted node.

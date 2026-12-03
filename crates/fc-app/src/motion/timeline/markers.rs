@@ -96,11 +96,14 @@ pub fn flag_color(color: MarkerColor) -> Color32 {
     }
 }
 
-/// The work area as drawn: the stored one with a drag in progress applied, snapped to frames.
+// ponytail: markers, the work area, the poster frame and a nested composition's start follow the composition's time
+// grid (`composition.time_grid`, set from the footer's grid menu), as keys and bars do, so a grid of 5 frames
+// reaches them too. Before they always rounded to whole frames.
+/// The work area as drawn: the stored one with a drag in progress applied, snapped to the time grid.
 fn shown_area(timeline: &TimelineState, composition: &Composition) -> TimeSpan {
     let span = composition.play_span();
     let Some(Drag::Area { part, delta_ms }) = timeline.markers.drag else { return span };
-    let delta = composition.snap(delta_ms);
+    let delta = composition.grid_snap_delta(delta_ms);
     let frame_ms = composition.frame_ms();
     let moved = match part {
         AreaPart::Start => TimeSpan { start_ms: (span.start_ms + delta).min(span.end_ms - frame_ms), ..span },
@@ -157,7 +160,7 @@ fn marker_widget(
     if let Some(Drag::Marker { id, delta_ms }) = timeline.markers.drag
         && id == marker.id
     {
-        time_ms = composition.snap(time_ms + delta_ms);
+        time_ms = composition.grid_snap(time_ms + delta_ms);
     }
     let x = timeline.x_of(time_ms);
     let is_selected = timeline.markers.selected == Some(marker.id);
@@ -200,7 +203,7 @@ fn marker_widget(
 
 fn marker_tooltip(marker: &Marker, time_ms: f32, fps: f32) -> String {
     let name = if marker.name.is_empty() { "Marker" } else { marker.name.as_str() };
-    let time = super::super::bars::timecode(time_ms, fps);
+    let time = super::super::bars::time_label(time_ms, fps);
     let mut text = format!("{name} · {time}");
     if marker.duration_ms > 0.0 {
         text.push_str(&format!(" · {:.0} ms", marker.duration_ms));
@@ -265,7 +268,7 @@ pub fn ruler_menu(app: &mut FrankApp, response: &egui::Response) {
     response.context_menu(|ui| {
         ui.spacing_mut().item_spacing = Vec2::ZERO;
         widgets::menu_header(ui, "Time ruler");
-        if widgets::menu_row(ui, MenuRowKind::Default, None, "Add marker", "*").clicked() {
+        if widgets::menu_row(ui, MenuRowKind::Default, None, "Add marker", &crate::shortcuts::hint("motion.add_marker")).clicked() {
             choice = Some(RulerChoice::AddMarker);
             ui.close();
         }
@@ -320,7 +323,7 @@ pub fn apply(app: &mut FrankApp, composition: &Composition, event: MarkerEvent) 
         MarkerEvent::DragEnd(id) => {
             let Some(Drag::Marker { delta_ms, .. }) = state.drag.take() else { return };
             let Ok(marker) = composition.marker(&fc_core::motion::markers::MarkerRef::Id(id)) else { return };
-            let time_ms = composition.snap(composition.marker_time_ms(marker) + delta_ms);
+            let time_ms = composition.grid_snap(composition.marker_time_ms(marker) + delta_ms);
             if (time_ms - composition.marker_time_ms(marker)).abs() > 0.0 {
                 let mut update = marker_edit::blank_update(id);
                 update.time_ms = Some(time_ms);
@@ -420,21 +423,6 @@ pub fn shade_outside_work_area(app: &FrankApp, ui: &Ui, area: Rect, composition:
         if rect.width() > 0.0 {
             painter.rect_filled(rect, 0.0, shade);
         }
-    }
-}
-
-/// `*` adds a marker at the playhead, also while playing (MO13.1.3): on the selected layer's bar when a layer of the
-/// composition is selected, else on the ruler (After Effects). `*` arrives as typed text (the numeric keypad's and
-/// Shift+8 on a US keyboard), so it is read here rather than as a key binding.
-pub fn handle_star_key(app: &mut FrankApp, ctx: &egui::Context) {
-    if ctx.egui_wants_keyboard_input() || !crate::prefs::is_shortcut_on("*") {
-        return;
-    }
-    let is_star = |event: &egui::Event| matches!(event, egui::Event::Text(text) if text == "*");
-    let typed_star = ctx.input(|input| input.events.iter().any(is_star));
-    if typed_star {
-        let layer = super::super::edit::selected_nodes(app).into_iter().next();
-        marker_edit::add_at_playhead(app, layer);
     }
 }
 

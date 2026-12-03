@@ -28,7 +28,8 @@ use crate::items::clip::OutsideWall;
 use crate::link::Link;
 use crate::model::{Document, Id, Item, ItemKind};
 use crate::motion::Track;
-use crate::motion::composition::Composition;
+use crate::motion::composition::{Composition, TimeLayer};
+use crate::motion::markers::Marker;
 use crate::wall;
 use crate::workspace::{Board, BoardId, Workspace};
 use schemars::JsonSchema;
@@ -107,6 +108,9 @@ pub struct TrashedItems {
     /// The Motion compositions of deleted Design frames.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub compositions: Vec<PlacedComposition>,
+    /// The time layers of deleted nodes in compositions that stayed (a layer deleted from Motion's rows).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<TrashedLayers>,
     /// The boards of deleted board cards and every board inside them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub boards: Vec<Board>,
@@ -118,6 +122,16 @@ pub struct TrashedItems {
 
 fn is_false(value: &bool) -> bool {
     !*value
+}
+
+/// The layers (with their keys and timing) and layer markers a composition had for nodes that were deleted.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TrashedLayers {
+    /// `Composition::id` of the composition they belonged to.
+    pub composition: Id,
+    pub layers: Vec<TimeLayer>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub markers: Vec<Marker>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -379,13 +393,53 @@ fn take_items(doc: &mut Document, is_deleted: &HashSet<Id>) -> TrashedItems {
         .filter(|(_, composition)| is_deleted.contains(&composition.frame))
         .map(|(index, composition)| PlacedComposition { index, composition: composition.clone() })
         .collect();
+    let layers = layers_of(doc, is_deleted);
     let ids: Vec<Id> = items.iter().map(|trashed| trashed.item.id).collect();
     doc.remove(&ids);
     for item in doc.items.iter_mut().filter(|item| item.parent.is_some_and(|wall| is_deleted.contains(&wall))) {
         item.parent = None;
     }
     wall::layout(doc);
-    TrashedItems { items, links, tracks, compositions, ..TrashedItems::default() }
+    TrashedItems { items, links, tracks, compositions, layers, ..TrashedItems::default() }
+}
+
+/// The layers and layer markers of deleted nodes, in the compositions that stay (those of a deleted frame go whole).
+fn layers_of(doc: &Document, is_deleted: &HashSet<Id>) -> Vec<TrashedLayers> {
+    let mut found = Vec::new();
+    for composition in doc.timeline.compositions.iter().filter(|composition| !is_deleted.contains(&composition.frame)) {
+        let layers: Vec<TimeLayer> =
+            composition.layers.iter().filter(|layer| is_deleted.contains(&layer.node)).cloned().collect();
+        let is_on_deleted = |marker: &&Marker| marker.layer.is_some_and(|node| is_deleted.contains(&node));
+        let markers: Vec<Marker> = composition.markers.iter().filter(is_on_deleted).cloned().collect();
+        if !layers.is_empty() || !markers.is_empty() {
+            found.push(TrashedLayers { composition: composition.id(), layers, markers });
+        }
+    }
+    found
+}
+
+/// Gives restored nodes their time layers back, in compositions that still exist and where the node has no layer
+/// yet. A marker whose id was taken meanwhile gets the next free one.
+fn restore_layers(doc: &mut Document, trashed: &[TrashedLayers]) {
+    for entry in trashed {
+        let Some(composition) =
+            doc.timeline.compositions.iter_mut().find(|composition| composition.id() == entry.composition)
+        else {
+            continue;
+        };
+        for layer in &entry.layers {
+            if composition.layer(layer.node).is_none() {
+                composition.layers.push(layer.clone());
+            }
+        }
+        for marker in &entry.markers {
+            let mut marker = marker.clone();
+            if composition.markers.iter().any(|other| other.id == marker.id) {
+                marker.id = composition.markers.iter().map(|other| other.id).max().map_or(1, |id| id + 1);
+            }
+            composition.markers.push(marker);
+        }
+    }
 }
 
 /// Removes `board` and every board inside it from the workspace and returns them, `board` first.
@@ -704,6 +758,7 @@ fn insert_at_old_places(doc: &mut Document, trashed: &TrashedItems) -> Vec<Id> {
     }
     doc.timeline.tracks.extend(trashed.tracks.iter().cloned());
     insert_compositions(doc, trashed.compositions.clone());
+    restore_layers(doc, &trashed.layers);
     let max_id = ids.iter().chain(doc.links.iter().map(|link| &link.id)).copied().max().unwrap_or(0);
     doc.next_id = doc.next_id.max(max_id + 1);
     wall::layout(doc);

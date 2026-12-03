@@ -18,6 +18,7 @@ mod canvas;
 mod general;
 mod keyboard;
 mod media;
+mod motion;
 mod notifications;
 mod region;
 pub(crate) mod rows;
@@ -83,6 +84,7 @@ pub enum Section {
     Appearance,
     Canvas,
     Media,
+    Motion,
     Keyboard,
     Notifications,
     Region,
@@ -100,6 +102,7 @@ impl Section {
             Section::Appearance => "Appearance",
             Section::Canvas => "Canvas",
             Section::Media => "Media",
+            Section::Motion => "Motion",
             Section::Keyboard => "Keyboard shortcuts",
             Section::Notifications => "Notifications",
             Section::Region => "Language and region",
@@ -117,6 +120,7 @@ impl Section {
             Section::Appearance => Icon::Sun,
             Section::Canvas => Icon::DotsNine,
             Section::Media => Icon::VideoCamera,
+            Section::Motion => Icon::FilmSlate,
             Section::Keyboard => Icon::Keyboard,
             Section::Notifications => Icon::BellRinging,
             Section::Region => Icon::Translate,
@@ -137,6 +141,7 @@ const GROUPS: &[(&str, &[Section])] = &[
             Section::Appearance,
             Section::Canvas,
             Section::Media,
+            Section::Motion,
             Section::Keyboard,
             Section::Notifications,
             Section::Region,
@@ -295,6 +300,7 @@ fn section_page(app: &mut FrankApp, ui: &mut Ui) {
         Section::Appearance => appearance::show(app, ui),
         Section::Canvas => canvas::show(app, ui),
         Section::Media => media::show(app, ui),
+        Section::Motion => motion::show(app, ui),
         Section::Keyboard => keyboard::show(app, ui),
         Section::Notifications => notifications::show(app, ui),
         Section::Region => region::show(app, ui),

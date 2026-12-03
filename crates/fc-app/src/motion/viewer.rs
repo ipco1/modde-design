@@ -4,8 +4,11 @@
 //! Editing in place (MO4.2): a click selects a layer (the frame's direct child under the pointer; a second click on
 //! a selected one goes one level deeper), a drag moves the selection and on release writes position keys when
 //! recording is on or the position is animated, else moves the design (`edit::move_nodes`). The Rotate tool turns
-//! the selection the same way. The Rectangle, Ellipse and Text tools add a layer to the frame at the click,
-//! starting at the playhead. The selected layers show their motion path with its points and handles (MO4.6,
+//! the selection the same way. A single selected layer shows Design's eight handles: a drag scales it around its
+//! anchor and Ctrl (⌘) resizes it (`handles.rs`); the Anchor tool (Y) moves the anchor (`anchor_tool.rs`). The
+//! Rectangle, Ellipse, Polygon, Star and Text tools add a layer to the frame at the click, starting at the
+//! playhead; the Line tool draws one with a drag and the Pen (G) clicks points (`create_tools.rs`). Holding a
+//! tool's key keeps the tool only while it is down (`held_tool.rs`). The selected layers show their motion path with its points and handles (MO4.6,
 //! `path.rs`): dragging a handle bends the path, double-clicking a point straightens it. With recording on, a red
 //! border and a "Recording" pill say so (pen M-05).
 //!
@@ -14,7 +17,7 @@
 //! dashed line to it (pen `Motion · MOA10 + MOA11`, Viewer); chips at the frame's corner name its switches
 //! (`switch_chips.rs`).
 
-use super::{MotionTool, bars, edit, path};
+use super::{MotionTool, anchor_tool, bars, create_tools, edit, handles, held_tool, path};
 use crate::app::FrankApp;
 use crate::canvas::camera::Camera;
 use crate::canvas::cards::{self, CardPaint, CardView};
@@ -60,6 +63,10 @@ pub struct ViewerState {
     pub is_space_panning: bool,
     /// The Rectangle, Ellipse or Text tool, until its click adds the layer.
     pub create_tool: CreateTool,
+    /// The keys held this frame, for drags that read Shift, Alt and Ctrl (⌘).
+    pub modifiers: egui::Modifiers,
+    /// The tool-key rule: a tool picked by a held key lasts while the key is down.
+    pub held_tool: held_tool::HeldTool,
 }
 
 struct Members {
@@ -77,6 +84,12 @@ pub enum ViewerDrag {
     Rotate { nodes: Vec<Id>, start: V2, center: V2, angle: f32 },
     /// Bending a motion path by one of its handles.
     Path(path::PathDrag),
+    /// Scaling or resizing the selected layer by one of its handles.
+    Handle(handles::HandleDrag),
+    /// Moving the selected layer's anchor point.
+    Anchor(anchor_tool::AnchorDrag),
+    /// Drawing a line with the Line tool, from where the drag started to where it is (world).
+    Line { start: V2, end: V2 },
     Pan,
 }
 
@@ -87,11 +100,18 @@ pub enum CreateTool {
     None,
     Rectangle,
     Ellipse,
+    Polygon,
+    Star,
+    /// A drag from one end to the other makes a two-point path.
+    Line,
+    /// Clicks add points to a path; a click on the first point closes it and a double-click ends it.
+    Pen,
     Text,
 }
 
 /// Draws the viewer, its toolbar and the transport. Returns the viewer's rect.
 pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) -> Rect {
+    held_tool::update(app, ui.ctx());
     let full = ui.available_rect_before_wrap();
     let viewer_rect = Rect::from_min_max(full.min, pos2(full.max.x, full.max.y - TRANSPORT_HEIGHT));
     let transport_rect = Rect::from_min_max(pos2(full.min.x, viewer_rect.max.y), full.max);
@@ -108,6 +128,9 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) -> Rect {
         preview_drag(app);
         paint_frame(app, ui, &painter, viewer_rect);
         paint_selection(app, &painter, viewer_rect);
+        handles::paint(app, &painter, viewer_rect);
+        anchor_tool::paint(app, &painter, viewer_rect);
+        create_tools::paint_pending(app, ui, &painter, viewer_rect);
         paint_links(app, &painter, viewer_rect);
         super::switch_chips::paint(app, &painter, viewer_rect);
         let path_drag = match &app.motion_ui.viewer.drag {
@@ -171,7 +194,7 @@ fn navigate(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect: 
             viewer.cam.offset += scroll;
         }
     }
-    viewer.is_space_panning = ui.input(|input| input.key_down(egui::Key::Space)) && response.hovered();
+    viewer.is_space_panning = response.hovered() && ui.input(|input| crate::shortcuts::is_held(input, "motion.hand_hold"));
     let pans = response.dragged_by(egui::PointerButton::Middle)
         || (response.dragged_by(egui::PointerButton::Primary)
             && (app.motion_ui.tool == MotionTool::Hand || viewer.is_space_panning));
@@ -224,6 +247,8 @@ fn paint_frame(app: &mut FrankApp, ui: &egui::Ui, painter: &egui::Painter, rect:
     let cam = app.motion_ui.viewer.cam;
     let matted = matted(app);
     let matte_picture = matte_picture(app, ui, &matted, rect);
+    let blurred = blurred(app);
+    let blur_picture = blur_picture(app, ui, &blurred, rect);
     let FrankApp { motion_ui, media, canvas, ws, sel, web, design_ui, current, doc, doc_revision, .. } = app;
     let posed = &motion_ui.posed.doc;
     let Some(frame_item) = posed.item(frame) else { return };
@@ -255,6 +280,7 @@ fn paint_frame(app: &mut FrankApp, ui: &egui::Ui, painter: &egui::Painter, rect:
         helpers: crate::prefs::helpers(),
     };
     let mut is_picture_drawn = false;
+    let mut is_blur_drawn = false;
     for index in order {
         let Some(item) = posed.items.get(index) else { continue };
         if item.is_hidden || frames.is_hidden_by_frame(item.id) || matted.hidden.contains(&item.id) {
@@ -269,6 +295,15 @@ fn paint_frame(app: &mut FrankApp, ui: &egui::Ui, painter: &egui::Painter, rect:
             continue;
         }
         if !solo.is_empty() && item.id != frame && !is_soloed(posed, item.id, solo) {
+            continue;
+        }
+        // Layers with motion blur come from their picture once it is ready (sharp until then).
+        if blurred.in_picture.contains(&item.id) && !matted.in_picture.contains(&item.id) && blur_picture.is_some() {
+            if let Some(texture) = blur_picture.filter(|_| !is_blur_drawn) {
+                let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                clipped.image(texture, frame_screen, uv, Color32::WHITE);
+            }
+            is_blur_drawn = true;
             continue;
         }
         let clip = frames.clipping_frame(item.id).and_then(|clipper| clip_painters.get(&clipper));
@@ -327,6 +362,57 @@ fn matte_picture(
     matte_preview.picture(ui.ctx(), &posed.doc, matted, &request)
 }
 
+/// The open composition's layers with motion blur on and what is inside them, read again when the board changes.
+fn blurred(app: &mut FrankApp) -> super::blur_preview::Blurred {
+    let Some(frame) = app.motion_ui.active else { return Default::default() };
+    let revision = app.doc_revision;
+    let is_fresh = app.motion_ui.blurred.as_ref().is_some_and(|(at, at_frame, _)| *at == revision && *at_frame == frame);
+    if !is_fresh {
+        let blurred = match app.doc.timeline.composition_by_id(frame) {
+            Some(composition) => super::blur_preview::Blurred::of(&app.doc, composition),
+            None => Default::default(),
+        };
+        app.motion_ui.blurred = Some((revision, frame, blurred));
+    }
+    app.motion_ui.blurred.as_ref().map(|(_, _, blurred)| blurred.clone()).unwrap_or_default()
+}
+
+/// The picture of the blurred layers at the playhead, over the frame's box on screen (`blur_preview.rs`).
+fn blur_picture(
+    app: &mut FrankApp,
+    ui: &egui::Ui,
+    blurred: &super::blur_preview::Blurred,
+    rect: Rect,
+) -> Option<egui::TextureId> {
+    if blurred.is_empty() {
+        app.motion_ui.blur_preview.clear();
+        return None;
+    }
+    let active = app.motion_ui.active?;
+    let composition = app.doc.timeline.composition_by_id(active)?;
+    let cam = app.motion_ui.viewer.cam;
+    let area = app.doc.item(composition.frame)?.transform.aabb();
+    let screen = Rect::from_min_max(cam.to_screen(rect, area.min), cam.to_screen(rect, area.max));
+    let frame = composition.frame;
+    let doc = &app.doc;
+    let inside = move || inside_frame(doc, frame);
+    let request = super::blur_preview::PictureRequest {
+        revision: app.doc_revision,
+        doc: &app.doc,
+        composition,
+        time_ms: app.motion_ui.playhead_ms,
+        area,
+        screen_px: screen.size() * ui.ctx().pixels_per_point(),
+        assets: fc_core::project::assets_dir(&app.root),
+        inside_frame: &inside,
+    };
+    // `request` borrows the board and `blur_preview` is another field, so take it out for the call.
+    let mut preview = std::mem::take(&mut app.motion_ui.blur_preview);
+    let texture = preview.picture(ui.ctx(), &request);
+    app.motion_ui.blur_preview = preview;
+    texture
+}
+
 /// For the selected layers: the matte source of a matted one (or a selected source itself) as a dashed outline,
 /// since a source isn't drawn, and a dashed line from a linked layer to its parent with a dot on the parent.
 fn paint_links(app: &FrankApp, painter: &egui::Painter, rect: Rect) {
@@ -382,7 +468,7 @@ fn is_soloed(doc: &fc_core::Document, id: Id, solo: &HashSet<Id>) -> bool {
 
 /// The layer a click at `world` picks: the frame's direct child under it, or one level deeper inside a selected
 /// one; `None` on empty space.
-fn hit(app: &FrankApp, world: V2) -> Option<Id> {
+pub(super) fn hit(app: &FrankApp, world: V2) -> Option<Id> {
     let frame = super::active_frame(app)?;
     let posed = &app.motion_ui.posed.doc;
     let order = app.motion_ui.viewer.members.as_ref()?.order.clone();
@@ -410,7 +496,7 @@ fn hit(app: &FrankApp, world: V2) -> Option<Id> {
     }
 }
 
-/// Clicks and drags of the Select, Rotate, Zoom and create tools.
+/// Clicks and drags of the Select, Rotate, Anchor, Zoom and create tools.
 fn interact(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect: Rect) {
     let cam = app.motion_ui.viewer.cam;
     let pointer = response.interact_pointer_pos().or(response.hover_pos());
@@ -419,6 +505,8 @@ fn interact(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect: 
     if app.motion_ui.viewer.is_space_panning {
         return;
     }
+    let modifiers = ui.input(|input| input.modifiers);
+    app.motion_ui.viewer.modifiers = modifiers;
     let tool = app.motion_ui.tool;
     let create = app.motion_ui.viewer.create_tool;
     let is_path_tool = matches!(tool, MotionTool::Select) && create == CreateTool::None;
@@ -427,6 +515,15 @@ fn interact(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect: 
         && let Some((node, time_ms)) = path::point_at(app, rect, pointer)
     {
         edit::straighten_path_point(app, node, time_ms);
+        return;
+    }
+    if matches!(create, CreateTool::Line | CreateTool::Pen) {
+        create_tools::interact(app, response, rect, pointer, create);
+        return;
+    }
+    if tool == MotionTool::Anchor && create == CreateTool::None && response.double_clicked() {
+        let nodes = edit::selected_nodes(app);
+        anchor_tool::reset(app, &nodes);
         return;
     }
     if response.clicked_by(egui::PointerButton::Primary) {
@@ -446,20 +543,18 @@ fn interact(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect: 
                 let factor = if is_out { 1.0 / ZOOM_STEP } else { ZOOM_STEP };
                 app.motion_ui.viewer.cam.zoom_at(rect, pointer, factor);
             }
-            MotionTool::Select | MotionTool::Rotate => select_at(app, ui, world),
+            MotionTool::Select | MotionTool::Rotate | MotionTool::Anchor => select_at(app, ui, world),
             MotionTool::Hand => {}
         }
         return;
     }
-    if !matches!(tool, MotionTool::Select | MotionTool::Rotate) || create != CreateTool::None {
+    let drags = matches!(tool, MotionTool::Select | MotionTool::Rotate | MotionTool::Anchor);
+    if !drags || create != CreateTool::None {
         return;
     }
     if response.drag_started_by(egui::PointerButton::Primary) {
         let press = ui.input(|input| input.pointer.press_origin()).unwrap_or(pointer);
-        match path::handle_at(app, rect, press).filter(|_| is_path_tool) {
-            Some(drag) => app.motion_ui.viewer.drag = Some(ViewerDrag::Path(drag)),
-            None => begin_drag(app, world),
-        }
+        begin_pointer_drag(app, rect, press, world, modifiers);
     }
     if response.dragged_by(egui::PointerButton::Primary) {
         update_drag(app, world, response.drag_delta() / cam.zoom);
@@ -470,6 +565,34 @@ fn interact(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect: 
     if app.motion_ui.viewer.drag.is_some() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
     }
+}
+
+/// What a press that turns into a drag grabs: a scale or resize handle, a path handle, the anchor, or layers to
+/// move or turn.
+fn begin_pointer_drag(app: &mut FrankApp, rect: Rect, press: Pos2, world: V2, modifiers: egui::Modifiers) {
+    let tool = app.motion_ui.tool;
+    if tool == MotionTool::Anchor {
+        if let Some(id) = hit(app, world).filter(|id| !app.sel.items.contains(id)) {
+            app.sel.set(id);
+        }
+        app.motion_ui.playback = None;
+        app.motion_ui.viewer.drag = anchor_tool::begin(app, world).map(ViewerDrag::Anchor);
+        return;
+    }
+    if tool == MotionTool::Select {
+        let press_world = app.motion_ui.viewer.cam.to_world(rect, press);
+        if let Some(handle) = handles::handle_at(app, rect, press) {
+            app.motion_ui.playback = None;
+            let drag = handles::begin(app, handle, press_world, modifiers.command);
+            app.motion_ui.viewer.drag = drag.map(ViewerDrag::Handle);
+            return;
+        }
+        if let Some(drag) = path::handle_at(app, rect, press) {
+            app.motion_ui.viewer.drag = Some(ViewerDrag::Path(drag));
+            return;
+        }
+    }
+    begin_drag(app, world);
 }
 
 fn select_at(app: &mut FrankApp, ui: &egui::Ui, world: V2) {
@@ -511,9 +634,13 @@ fn begin_drag(app: &mut FrankApp, world: V2) {
 }
 
 fn update_drag(app: &mut FrankApp, world: V2, step: Vec2) {
+    let (modifiers, zoom) = (app.motion_ui.viewer.modifiers, app.motion_ui.viewer.cam.zoom);
     match &mut app.motion_ui.viewer.drag {
         Some(ViewerDrag::Move { delta, .. }) => *delta = *delta + v2(step.x, step.y),
         Some(ViewerDrag::Path(drag)) => drag.delta = drag.delta + v2(step.x, step.y),
+        Some(ViewerDrag::Handle(drag)) => handles::update(drag, world, modifiers),
+        Some(ViewerDrag::Anchor(drag)) => anchor_tool::update(drag, world, zoom, modifiers),
+        Some(ViewerDrag::Line { end, .. }) => *end = world,
         Some(ViewerDrag::Rotate { start, center, angle, .. }) => {
             let from = *start - *center;
             let to = world - *center;
@@ -534,6 +661,9 @@ fn end_drag(app: &mut FrankApp, response: &egui::Response) {
         Some(ViewerDrag::Move { .. }) => {}
         Some(ViewerDrag::Rotate { nodes, angle, .. }) => rotate_nodes(app, &nodes, angle.to_degrees()),
         Some(ViewerDrag::Path(drag)) => path::finish(app, drag),
+        Some(ViewerDrag::Handle(drag)) => handles::finish(app, drag),
+        Some(ViewerDrag::Anchor(drag)) => anchor_tool::finish(app, drag),
+        Some(ViewerDrag::Line { start, end }) => create_tools::finish_line(app, start, end),
         Some(ViewerDrag::Pan) | None => {}
     }
 }
@@ -569,17 +699,13 @@ fn rotate_nodes(app: &mut FrankApp, nodes: &[Id], degrees: f32) {
     }
 }
 
-/// Adds a rectangle, an ellipse or a text to the frame at `world` (MO2.2), showing from the playhead on.
+/// Adds a rectangle, an ellipse, a polygon, a star or a text to the frame at `world` (MO2.2), showing from the
+/// playhead on.
 fn add_layer(app: &mut FrankApp, tool: CreateTool, world: V2) {
-    let kind = match tool {
-        CreateTool::Rectangle => fc_core::ItemKind::Rect { radius: 0.0 },
-        CreateTool::Ellipse => fc_core::ItemKind::Ellipse,
-        CreateTool::Text => fc_core::ItemKind::Text { text: "Text".into(), font_size: 24.0 },
-        CreateTool::None => return,
-    };
+    let Some(kind) = create_tools::kind_of(tool) else { return };
     let size = match tool {
         CreateTool::Text => None,
-        CreateTool::Rectangle | CreateTool::Ellipse | CreateTool::None => Some(v2(NEW_LAYER_SIZE, NEW_LAYER_SIZE)),
+        _ => Some(v2(NEW_LAYER_SIZE, NEW_LAYER_SIZE)),
     };
     let create = fc_core::command::ItemCreate {
         board: app.current,
@@ -593,6 +719,11 @@ fn add_layer(app: &mut FrankApp, tool: CreateTool, world: V2) {
     let Ok(outcome) = app.dispatch(fc_core::Command::ItemCreate(create)) else { return };
     app.motion_ui.viewer.create_tool = CreateTool::None;
     let Some(&created) = outcome.items.first() else { return };
+    start_at_playhead(app, created);
+}
+
+/// Selects a layer just made and, when the playhead isn't at 0, makes it appear there.
+pub(super) fn start_at_playhead(app: &mut FrankApp, created: Id) {
     app.sel.set(created);
     let playhead_ms = app.motion_ui.playhead_ms;
     if playhead_ms > 0.0 && super::top_frame_of(app, created) == super::active_frame(app) {
@@ -602,10 +733,17 @@ fn add_layer(app: &mut FrankApp, tool: CreateTool, world: V2) {
 
 /// Shows a move in progress on the posed copy, before it becomes a command on release.
 fn preview_drag(app: &mut FrankApp) {
-    let Some(ViewerDrag::Move { moved, delta, .. }) = &app.motion_ui.viewer.drag else { return };
-    let moved = moved.clone();
-    let delta = *delta;
-    app.motion_ui.posed.nudge(&moved, delta);
+    match &app.motion_ui.viewer.drag {
+        Some(ViewerDrag::Move { moved, delta, .. }) => {
+            let (moved, delta) = (moved.clone(), *delta);
+            app.motion_ui.posed.nudge(&moved, delta);
+        }
+        Some(ViewerDrag::Handle(drag)) => {
+            let drag = drag.clone();
+            handles::preview(app, &drag);
+        }
+        _ => {}
+    }
 }
 
 /// The selected layers' outlines, where they are at the playhead (moved by a drag in progress).

@@ -1,14 +1,17 @@
 //! One row of Settings › Keyboard shortcuts (`Settings/ShortcutRow`, pen `E5iD0L`) in its states: default, hover
-//! (with the reset arrow when its keys were changed), recording, conflict and off. The row only answers what was
-//! clicked; the page turns it into a preference change.
+//! (with the remove cross, the plus that adds a combination and the reset arrow when its keys were changed),
+//! recording, conflict, keys the system keeps, a warning that a panel shortcut covers an app one, and off. The row
+//! only answers what was clicked; the page turns it into a preference change.
 
+use crate::i18n::tr;
 use crate::icons::{self, Icon};
 use crate::shortcuts::catalog::Entry;
 use crate::shortcuts::chord;
 use crate::theme;
 use crate::widgets::{self, ButtonKind, ButtonSize, TooltipExt};
-use eframe::egui::{self, Align, Align2, Id, KeyboardShortcut, Layout, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
-use crate::i18n::tr;
+use eframe::egui::{
+    self, Align, Align2, Id, KeyboardShortcut, Layout, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
+};
 
 /// The row (pen `Main`): 36 tall, 8 px in from both sides, 12 px between its parts, radius 6 when filled.
 const ROW_HEIGHT: f32 = 36.0;
@@ -26,8 +29,9 @@ const RECORDING_HEIGHT: f32 = 24.0;
 const RECORDING_PADDING_X: f32 = 8.0;
 const RECORDING_GAP: f32 = 6.0;
 const RECORDING_DOT: f32 = 6.0;
-/// The reset button (pen `Reset`): 24 × 24 with a 16 px icon.
+/// The small buttons on a hovered row (pen `Reset`): 24 × 24 with a 16 px icon, 4 px apart.
 const RESET_SIZE: f32 = 24.0;
+const ROW_BUTTON_GAP: f32 = 4.0;
 /// The switch's track width (`widgets::switch`).
 const SWITCH_WIDTH: f32 = 28.0;
 /// The conflict line under the row (pen `Conflict`): 8 px in from the sides and below, a 14 px warning icon 8 px
@@ -36,6 +40,8 @@ const CONFLICT_HEIGHT: f32 = 24.0 + 8.0;
 const CONFLICT_PADDING: f32 = 8.0;
 const CONFLICT_ICON_SIZE: f32 = 14.0;
 const CONFLICT_GAP: f32 = 8.0;
+/// The warning under a row whose panel shortcut covers an app one: a 14 px icon and one line of text.
+const WARNING_HEIGHT: f32 = 24.0;
 
 /// What a row shows.
 pub struct RowView<'a> {
@@ -46,15 +52,30 @@ pub struct RowView<'a> {
     /// The user gave it other keys than its defaults.
     pub has_custom_keys: bool,
     pub state: RowState,
+    /// A panel shortcut whose keys cover an app or mode one (MO27.1.4): said under the row, the keys still work.
+    pub warning: Option<String>,
+    /// The row may take one more key combination.
+    pub can_add: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub enum RowState {
     Idle,
-    /// Waiting for new keys.
-    Recording,
+    /// Waiting for new keys; `adds` says they join the row's keys instead of replacing them.
+    Recording {
+        adds: bool,
+    },
     /// The keys pressed (`chord`) are another shortcut's.
-    Conflict { chord: KeyboardShortcut, other_name: &'static str, can_take: bool },
+    Conflict {
+        chord: KeyboardShortcut,
+        other_name: &'static str,
+        can_take: bool,
+    },
+    /// The keys pressed (`chord`) are kept by the operating system, for `reason`.
+    Reserved {
+        chord: KeyboardShortcut,
+        reason: &'static str,
+    },
 }
 
 /// What was clicked in a row.
@@ -62,10 +83,15 @@ pub enum RowState {
 pub enum RowAction {
     /// The keys: record new ones (or stop recording).
     Record,
+    /// The plus: record one more combination for the shortcut.
+    AddKeys,
+    /// The cross: leave the shortcut with no keys.
+    Remove,
     /// The switch.
     SetOn(bool),
     /// The reset arrow: back to the default keys.
     Reset,
+    /// Cancel on a conflict or on keys the system keeps.
     CancelConflict,
     /// "Use for …": take the keys from the other shortcut.
     TakeKeys,
@@ -82,15 +108,20 @@ enum KeyLook {
 /// Draws the row and answers what was clicked in it this frame.
 pub fn show(ui: &mut Ui, view: &RowView<'_>) -> Option<RowAction> {
     let width = ui.available_width();
-    let is_conflict = matches!(view.state, RowState::Conflict { .. });
-    let height = if is_conflict { ROW_HEIGHT + CONFLICT_HEIGHT } else { ROW_HEIGHT };
+    let has_refusal = matches!(view.state, RowState::Conflict { .. } | RowState::Reserved { .. });
+    let extra_height = match (has_refusal, view.warning.is_some()) {
+        (true, _) => CONFLICT_HEIGHT,
+        (false, true) => WARNING_HEIGHT,
+        (false, false) => 0.0,
+    };
+    let height = ROW_HEIGHT + extra_height;
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     // Rows scrolled out of the page cost nothing more than their space.
     if !ui.is_rect_visible(rect) {
         return None;
     }
     let main = Rect::from_min_size(rect.min, vec2(width, ROW_HEIGHT));
-    let is_recording = matches!(view.state, RowState::Recording);
+    let is_recording = matches!(view.state, RowState::Recording { .. });
     let is_hovered = ui.rect_contains_pointer(rect);
     if is_hovered || is_recording {
         ui.painter().rect_filled(rect, theme::RADIUS_MD, theme::bg_hover());
@@ -105,31 +136,59 @@ pub fn show(ui: &mut Ui, view: &RowView<'_>) -> Option<RowAction> {
     }
     let keys_right = switch_rect.left() - ROW_GAP;
     let keys_rect = match view.state {
-        RowState::Recording => paint_recording(ui, keys_right, main.center().y),
-        RowState::Conflict { chord, .. } => paint_chords(ui, &[chord], keys_right, main.center().y, KeyLook::Conflict),
-        RowState::Idle => paint_chords(ui, view.keys, keys_right, main.center().y, KeyLook::Normal),
+        RowState::Recording { adds } => paint_recording(ui, keys_right, main.center().y, adds),
+        RowState::Conflict { chord, .. } | RowState::Reserved { chord, .. } => {
+            paint_chords(ui, &[chord], None, keys_right, main.center().y, KeyLook::Conflict)
+        }
+        RowState::Idle => {
+            let typed = view.entry.typed.filter(|_| !view.has_custom_keys && !view.keys.is_empty());
+            paint_chords(ui, view.keys, typed, keys_right, main.center().y, KeyLook::Normal)
+        }
     };
     if view.entry.can_change() && keys_button(ui, keys_rect, view) {
         action = Some(RowAction::Record);
     }
     let mut label_right = keys_rect.left() - ROW_GAP;
-    let shows_reset = view.has_custom_keys && is_hovered && matches!(view.state, RowState::Idle);
-    if shows_reset {
-        let reset_rect = Rect::from_min_size(
-            pos2(label_right - RESET_SIZE, main.center().y - RESET_SIZE / 2.0),
-            egui::Vec2::splat(RESET_SIZE),
-        );
-        if reset_button(ui, reset_rect, view.entry.id) {
-            action = Some(RowAction::Reset);
+    let is_idle = matches!(view.state, RowState::Idle);
+    if view.entry.can_change() && is_hovered && is_idle {
+        // From the keys outwards: the reset arrow keeps the place it always had.
+        let buttons = [
+            (RowAction::Reset, Icon::ArrowCounterClockwise, "Back to the default keys", view.has_custom_keys),
+            (RowAction::AddKeys, Icon::Plus, "Add another key combination", view.can_add),
+            (RowAction::Remove, Icon::X, "Remove the keys", !view.keys.is_empty()),
+        ];
+        for (button_action, icon, tooltip, is_shown) in buttons {
+            if !is_shown {
+                continue;
+            }
+            let center = pos2(label_right - RESET_SIZE / 2.0, main.center().y);
+            let button_rect = Rect::from_center_size(center, egui::Vec2::splat(RESET_SIZE));
+            if row_button(ui, button_rect, (view.entry.id, tooltip), icon, tooltip) {
+                action = Some(button_action);
+            }
+            label_right = button_rect.left() - ROW_BUTTON_GAP;
         }
-        label_right = reset_rect.left() - ROW_GAP;
+        label_right -= ROW_GAP - ROW_BUTTON_GAP;
     }
     paint_label(ui, main, label_right, view);
-    if let RowState::Conflict { chord, other_name, can_take } = view.state {
-        let line = Rect::from_min_max(pos2(rect.left(), main.bottom()), rect.max);
-        let message = conflict_message(&chord, other_name, can_take);
-        if let Some(answer) = conflict_line(ui, line, &message, tr(view.entry.name), can_take) {
-            action = Some(answer);
+    let line = Rect::from_min_max(pos2(rect.left(), main.bottom()), rect.max);
+    match view.state {
+        RowState::Conflict { chord, other_name, can_take } => {
+            let message = conflict_message(&chord, other_name, can_take);
+            if let Some(answer) = conflict_line(ui, line, &message, tr(view.entry.name), can_take) {
+                action = Some(answer);
+            }
+        }
+        RowState::Reserved { chord, reason } => {
+            let message = format!("{} is kept by the operating system, which {reason}.", chord::label(&chord));
+            if let Some(answer) = conflict_line(ui, line, &message, tr(view.entry.name), false) {
+                action = Some(answer);
+            }
+        }
+        RowState::Recording { .. } | RowState::Idle => {
+            if let Some(warning) = &view.warning {
+                warning_line(ui, line, warning);
+            }
         }
     }
     action
@@ -151,23 +210,23 @@ fn keys_button(ui: &mut Ui, rect: Rect, view: &RowView<'_>) -> bool {
     let response = ui.interact(rect, Id::unique(("fc-shortcut-keys", view.entry.id)), Sense::click());
     // ponytail: the pen gives the keys no tooltip; this says that a click changes them.
     let hint = match view.state {
-        RowState::Recording => "Press the new keys, or Esc to cancel",
-        RowState::Idle | RowState::Conflict { .. } => "Click to change the keys",
+        RowState::Recording { .. } => "Press the new keys, or Esc to cancel",
+        RowState::Idle | RowState::Conflict { .. } | RowState::Reserved { .. } => "Click to change the keys",
     };
     response.on_hover_cursor(egui::CursorIcon::PointingHand).tooltip(hint).clicked()
 }
 
-/// The reset arrow. Returns whether it was clicked.
-fn reset_button(ui: &mut Ui, rect: Rect, id: &str) -> bool {
-    let response = ui.interact(rect, Id::unique(("fc-shortcut-reset", id)), Sense::click());
+/// One of the small buttons on a hovered row (remove, add, reset). Returns whether it was clicked.
+fn row_button(ui: &mut Ui, rect: Rect, id: (&str, &str), icon: Icon, tooltip: &str) -> bool {
+    let response = ui.interact(rect, Id::unique(("fc-shortcut-row-button", id)), Sense::click());
     let painter = ui.painter();
     if response.hovered() {
         painter.rect_filled(rect, theme::RADIUS_SM, theme::bg_hover());
     }
     let icon_rect = Rect::from_center_size(rect.center(), egui::Vec2::splat(theme::ICON_SIZE));
-    icons::paint(painter, icon_rect, Icon::ArrowCounterClockwise, theme::icon_secondary());
-    // ponytail: the pen's reset has no tooltip; an icon alone needs a name.
-    response.tooltip("Back to the default keys").clicked()
+    icons::paint(painter, icon_rect, icon, theme::icon_secondary());
+    // ponytail: the pen's reset has no tooltip; an icon alone needs a name, and so do the remove and add buttons.
+    response.tooltip(tooltip).clicked()
 }
 
 /// The action's name, 8 px in, clipped before the keys; grey while the shortcut is off.
@@ -180,9 +239,16 @@ fn paint_label(ui: &Ui, main: Rect, right: f32, view: &RowView<'_>) {
     ui.painter().with_clip_rect(clip).text(position, Align2::LEFT_CENTER, tr(view.entry.name), font, color);
 }
 
-/// Draws `chords` as key caps ending at `right`, centred on `center_y`; "No keys" when there are none. Returns the
-/// rect they cover.
-fn paint_chords(ui: &Ui, chords: &[KeyboardShortcut], right: f32, center_y: f32, look: KeyLook) -> Rect {
+/// Draws `chords` as key caps ending at `right`, centred on `center_y`; "No keys" when there are none. `typed`
+/// replaces the first combination's caps. Returns the rect they cover.
+fn paint_chords(
+    ui: &Ui,
+    chords: &[KeyboardShortcut],
+    typed: Option<&str>,
+    right: f32,
+    center_y: f32,
+    look: KeyLook,
+) -> Rect {
     let painter = ui.painter();
     let cap_font = theme::medium(theme::UI_XS);
     let between_font = theme::regular(theme::UI_XS);
@@ -208,7 +274,12 @@ fn paint_chords(ui: &Ui, chords: &[KeyboardShortcut], right: f32, center_y: f32,
             let galley = painter.layout_no_wrap("or".to_owned(), between_font.clone(), theme::text_secondary());
             parts.push((galley, false));
         }
-        for cap in chord::caps(chord) {
+        // A typed character (`*`) is one cap that reads as the character, not as the keys that make it.
+        let caps = match (typed, index) {
+            (Some(text), 0) => vec![text],
+            _ => chord::caps(chord),
+        };
+        for cap in caps {
             parts.push((painter.layout_no_wrap(cap.to_owned(), cap_font.clone(), text_color), true));
         }
     }
@@ -243,9 +314,9 @@ fn paint_chords(ui: &Ui, chords: &[KeyboardShortcut], right: f32, center_y: f32,
 }
 
 /// The recording box: a red dot and "Press the new keys…", in an accent outline. Returns its rect.
-fn paint_recording(ui: &Ui, right: f32, center_y: f32) -> Rect {
+fn paint_recording(ui: &Ui, right: f32, center_y: f32, adds: bool) -> Rect {
     let painter = ui.painter();
-    let hint = "Press the new keys…".to_owned();
+    let hint = if adds { "Press the extra keys…" } else { "Press the new keys…" }.to_owned();
     let galley = painter.layout_no_wrap(hint, theme::regular(theme::UI_XS), theme::text_secondary());
     let width = RECORDING_PADDING_X + RECORDING_DOT + RECORDING_GAP + galley.size().x + RECORDING_PADDING_X;
     let top_left = pos2(right - width, center_y - RECORDING_HEIGHT / 2.0);
@@ -302,4 +373,29 @@ fn conflict_line(ui: &mut Ui, line: Rect, message: &str, name: &str, can_take: b
     let position = pos2(text_left, center_y);
     ui.painter().with_clip_rect(clip).text(position, Align2::LEFT_CENTER, message, font, theme::danger());
     answer
+}
+
+/// The warning under a row: a panel shortcut covers an app or mode one. The icon is the warning colour; the text
+/// stays grey, which the warning colour couldn't be at 4.5:1.
+fn warning_line(ui: &mut Ui, line: Rect, message: &str) {
+    let inner = Rect::from_min_max(
+        pos2(line.left() + CONFLICT_PADDING, line.top()),
+        pos2(line.right() - CONFLICT_PADDING, line.bottom()),
+    );
+    let center_y = inner.center().y;
+    let icon_rect = Rect::from_min_size(
+        pos2(inner.left(), center_y - CONFLICT_ICON_SIZE / 2.0),
+        egui::Vec2::splat(CONFLICT_ICON_SIZE),
+    );
+    icons::paint(ui.painter(), icon_rect, Icon::Warning, theme::warning());
+    let text_left = icon_rect.right() + CONFLICT_GAP;
+    let clip = Rect::from_min_max(pos2(text_left, inner.top()), inner.max);
+    let font = theme::regular(theme::UI_XS);
+    ui.painter().with_clip_rect(clip).text(
+        pos2(text_left, center_y),
+        Align2::LEFT_CENTER,
+        message,
+        font,
+        theme::text_secondary(),
+    );
 }

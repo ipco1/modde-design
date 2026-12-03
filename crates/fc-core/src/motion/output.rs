@@ -7,9 +7,18 @@
 //! is named after the composition in the project's `renders/` folder ([`file_name`]), never a local path.
 
 use super::composition::Composition;
+use super::markers::RenderRange;
 use crate::model::Id;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+
+mod queue;
+
+pub use queue::{
+    FitMode, FixedSize, MAX_FIXED_SIDE, MAX_MODULES, NameFacts, Overwrite, Quality, RenderItem, TEMPLATE_VARIABLES,
+    check_fps, check_folder, check_modules, check_template, civil_date, estimate_remaining_ms, expand_template, frame_count,
+    module_file_name, render_size,
+};
 
 /// Resolutions a render accepts, × the frame's size (spec MO22.3).
 pub const MIN_SCALE: f32 = 0.25;
@@ -94,6 +103,12 @@ pub struct Output {
     /// × the frame's size, 0.25–4. Default 1.
     #[serde(default = "one")]
     pub scale: f32,
+    /// An exact size in pixels that fits or crops the frame, instead of `scale` (MO22.3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixed_size: Option<FixedSize>,
+    /// What a render of it draws by default: the whole composition, the work area or a custom stretch (MO22.1).
+    #[serde(default, skip_serializing_if = "RenderRange::is_whole")]
+    pub range: RenderRange,
 }
 
 fn one() -> f32 {
@@ -102,7 +117,7 @@ fn one() -> f32 {
 
 impl Default for Output {
     fn default() -> Self {
-        Output { format: ExportFormat::default(), scale: 1.0 }
+        Output { format: ExportFormat::default(), scale: 1.0, fixed_size: None, range: RenderRange::Whole }
     }
 }
 
@@ -110,22 +125,6 @@ impl Output {
     pub fn is_default(&self) -> bool {
         *self == Output::default()
     }
-}
-
-/// A composition waiting in the render queue (spec MO23.1), with its own format and resolution.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct RenderItem {
-    /// Unique in the board's queue.
-    pub id: u64,
-    /// The composition's frame. An item whose composition was deleted stays, and renders as "composition missing"
-    /// (MO1.5).
-    pub composition: Id,
-    pub format: ExportFormat,
-    pub scale: f32,
-    /// What it renders: the whole composition (default), the work area, between two markers or two times
-    /// (MO23.2).
-    #[serde(default, skip_serializing_if = "super::markers::RenderRange::is_whole")]
-    pub range: super::markers::RenderRange,
 }
 
 /// `scale` if a render can use it.
@@ -178,6 +177,8 @@ pub enum NoteTopic {
     PlaysOnce,
     /// A track matte whose source Lottie can't use as one (it holds other layers or isn't drawn as one shape).
     MatteLeftOut,
+    /// Motion blur is drawn into video and picture files, not into a Lottie file.
+    MotionBlurLeftOut,
 }
 
 impl CompatibilityNote {
@@ -216,7 +217,16 @@ pub fn compatibility(
                 "Safari doesn't show a WebM's transparency; Chrome, Edge and Firefox do. For Safari, use Lottie.",
             ));
         }
-        ExportFormat::Lottie => notes.extend(crate::export::lottie::check(doc, composition)),
+        ExportFormat::Lottie => {
+            notes.extend(crate::export::lottie::check(doc, composition));
+            if composition.is_blurred(None) {
+                notes.push(CompatibilityNote::whole(
+                    NoteTopic::MotionBlurLeftOut,
+                    "Motion blur isn't in a Lottie file: layers keep their motion and play sharp. MP4, GIF, WebM and \
+                     PNG sequence draw it.",
+                ));
+            }
+        }
         ExportFormat::Mp4 | ExportFormat::Gif | ExportFormat::PngSequence | ExportFormat::WebM => {}
     }
     notes

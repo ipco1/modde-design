@@ -169,6 +169,14 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Animate a main component: open it from the browser's Components section, key it like any composition; instances in other compositions play it (mark, read-only strip, properties section) | `composition_create` on a main, `keys_set` (fill takes `$variables`), `timeline_read` `instances` (MOA4) | [x] |
 | An instance's own start and length for its main's animation (its bar drag; properties *Component animation*: Starts at, Length, Use the main's length) | `layer_timing_update` (`shift_ms`; `component_duration_ms`, `null` for the main's) | [x] |
 | Snap to frames | `keys_quantize` (the app snaps each move to whole frames itself) | [x] |
+| Quick animation menu: In / Out / Both, from the playhead or the layer's in/out point, fade, slide (any side), scale, rotate, bounce, blur; the "More…" window (duration, easing, angle, blur, chain after the layer's keys) | `animation_style_apply` (`style`, `side`, `angle`, `blur`, `anchor`, `chain`, `easing`; "both" is two operations in one `motion_apply`) | [x] |
+| Stagger dialog: amount, order (selection, top layer first, left to right…), easing of the spread | `layers_stagger` (`interval_ms`, `order`, `easing`) | [x] |
+| Delete a layer (Delete with no keys selected; its keys wait in the trash), rename (Enter), lock (Ctrl+L, Ctrl+Shift+L), stacking order (Ctrl+Alt+Up/Down) | `items_delete` + `trash_restore`, `item_update` `name`, `items_lock`, `layer_move` | [x] |
+| Ctrl+D, and Ctrl+C then Ctrl+Alt+V (copied layers start at the playhead) | `layers_duplicate` (`at_ms`) | [x] |
+| "Remove animation" on a layer or one property row (the value at the playhead stays in the design); Delete on the last keys (the last value stays) | `keys_remove` (`keep_value_at_ms`) | [x] |
+| Reverse keys (key menu, property row menu, graph editor's Reverse) | `keys_reverse` (`around_ms` to reverse several picks as one selection) | [x] |
+| Graph editor: drag keys in time and value, drag a segment's bezier handles; custom easing window's draggable curve | `keys_move` + `keys_set`, `keys_interpolation_set` (`ease_out` on the first key, `ease_in` on the second) | [x] |
+| Graph editor: which curves show, fit all, fit selection, auto height | — | UI-only: view state |
 | Key easing menu (right-click), F9, Shift+F9, Ctrl+Shift+F9, Ctrl+Alt+H, Custom… (Ctrl+Alt+K) | `keys_interpolation_set` | [x] |
 | Drag a layer bar or its ends, `[` `]`, Alt+`[` `]`, Alt+Page Up/Down | `layer_timing_update` | [x] |
 | Sequence layers | `layers_sequence` | [~] no app entry yet |
@@ -179,13 +187,28 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Fit the composition to its content (MO1.4.3) | `composition_update` `fit_to_content` (MOA6) | [~] no app button yet |
 | Eye and lock of a layer row | `layer_hide`, `items_lock` | [x] |
 | Ctrl+D duplicates a layer with its keys | `items_duplicate` + `keys_copy` / `keys_paste` | [x] |
-| Rectangle, Ellipse, Text tools in the viewer | `item_create` (+ `layer_timing_update` for the in point) | [x] |
+| Rectangle, Ellipse, Polygon, Star, Text tools in the viewer | `item_create` (+ `layer_timing_update` for the in point) | [x] |
+| Line tool (drag) and Pen (G, clicks) in the viewer (MO2.2) | `path_create` (+ `layer_timing_update` for the in point) | [x] |
+| Anchor point tool (Y), the panel's Anchor X and Y, double-click to reset (MO2.1.4) | `layer_anchor_set` (`x`, `y` in frame pixels, `is_centered`, `at_ms`, `keeps_in_place`); `anchor_x` / `anchor_y` keys through `keys_set` | [x] |
+| Scale handles in the viewer (per axis, Shift proportional), the panel's Scale X and Y (MO4.2, MO9.1) | `keys_set` `scale_x`, `scale_y`, `scale` | [x] |
+| Ctrl+handle resize, the panel's Width and Height (MO4.2, MO6.3) | `keys_set` `width`, `height`, `x`, `y` when animated; `design_apply` `resize` / `update` at rest | [x] |
+| The composition's pixel size in the panel (MO1.4) | `composition_update` `width`, `height` (resizes the Design frame) | [x] |
+| Holding a tool's key keeps the tool only while it is down (MO2.1) | — | UI-only: tool choice is view state |
 | Add to queue (Ctrl+M), remove a queue row | `render_queue_add`, `render_queue_remove` | [x] |
 | Export (Output section), Render (queue tab): MP4, GIF, PNG sequence, WebM, Lottie; compatibility notes (MO22.4.1) | `composition_export`, `render_queue_render` (files only, each with `has_alpha` and `notes`; `composition_list` shows the notes; the app's progress is UI-only) (MOA7) | [x] |
 | Send to Draft (browser, Design's frame menu) | `frame_send_to_draft` (`item_create` `FramePreview`) | [x] |
 | The timeline, the browser; Ctrl+C on keys | `timeline_read`, `composition_list`, `keys_copy` (reads) | [x] |
 | The viewer at the playhead | `composition_frame_render` (read, MCP images) | [x] |
-| Play, pause, scrub, step, J/K/I/O, playhead, time zoom, tabs, solo, reveal (P/S/R/T/U), graph editor, recording switch, frame preview lightbox | — | UI-only: view state (spec 0.4.6); `playhead_set` live can come later |
+| Time code field: type a time, `+10` or `-0.5s` from here, Alt+Shift+J (MO5.3); scrub the ruler | `playhead_set` (live; `time_ms`, or `entry` the way the field reads it, `composition`) | [x] |
+| Open or close a composition tab, time zoom, fit the time axis, the panel that has the keyboard (`\`, a click) | `view_set` (live): `motion_open_composition`, `motion_close_composition`, `motion_time_zoom_px_per_second`, `motion_time_fit`, `motion_focus` | [x] |
+| Settings › Motion: Show time as (time code, seconds, frames), duration and fps of a new composition, Snap to targets | `prefs_set` `time_units`, `default_composition_duration_ms`, `default_composition_fps`, `snaps_in_time` | [x] |
+| Settings › Keyboard shortcuts: change or turn off keys, restore defaults, the shortcut sets (switch, save as, rename, delete) | `prefs_set` `custom_shortcuts`, `shortcuts_on`, `active_shortcut_set`, `renames_shortcut_set`, `deletes_shortcut_set`, `lists_shortcuts` (every id, its keys, level and panels) | [x] |
+| Settings › Keyboard shortcuts, set menu › Save as… | `shortcut_preset_save` (live; `name`) | [x] |
+| The timeline's time grid (footer menu: every frame, every 5 frames, off) | `time_grid_set` (`frames`, or `"off"`); markers, the work area, the poster frame, keys and bars land on it | [x] |
+| Timeline gestures: drag keys with snapping, stretch a bar's end with Alt+drag, drag a layer row to reorder or nest it | `keys_move` (`by_ms`), `keys_scale` + `layer_timing_update`, `design_move` | [x] |
+| Timeline: the footer's snap magnet and Shift (stick to the playhead, keys, layer ends, markers), marquee and range selection (Shift+click layers, drag on blank space), opening and closing property groups, Space-drag and right-drag pan, wheel zoom, maximize the panel (`` ` ``) | — | UI-only: pointer feedback and view state (spec 0.4.6) |
+| Motion browser: grid or list view, sort, page counts | — | UI-only: view state |
+| Play, pause, step, J/K/I/O, tabs' order, solo, reveal (P/S/R/T/U), graph editor, recording switch, frame preview lightbox | — | UI-only: view state (spec 0.4.6) |
 | — (agent help) | `motion_guide` (read) | UI-only for agents: the workflow text |
 
 ### Projects (DR1)

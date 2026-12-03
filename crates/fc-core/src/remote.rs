@@ -363,6 +363,67 @@ pub struct ViewSet {
     /// state, not in the project.
     #[serde(default)]
     pub comments_hidden: Option<bool>,
+    /// Motion: opens this composition (`composition_list`'s `id`) in a tab and shows it, entering Motion on the
+    /// composition's board first (the browser's rows, the tabs). The playhead goes to 0.
+    #[serde(default)]
+    pub motion_open_composition: Option<Id>,
+    /// Motion: closes this composition's tab (Ctrl+W). The composition stays.
+    #[serde(default)]
+    pub motion_close_composition: Option<Id>,
+    /// Motion: zooms the timeline's time axis to this many pixels per second (the footer's slider, `=` and `-`),
+    /// kept between the fitted zoom and 64 times closer. `motion_time_fit` wins when both are set.
+    #[serde(default)]
+    pub motion_time_zoom_px_per_second: Option<f32>,
+    /// Motion: zooms the time axis to show the whole composition (Shift+`;`).
+    #[serde(default)]
+    pub motion_time_fit: bool,
+    /// Motion: the panel that has the keyboard (a click in a panel, or `\` between the viewer and the timeline).
+    /// Shortcuts of a panel only fire while it has focus. `none` lets every panel's shortcuts fire.
+    #[serde(default)]
+    pub motion_focus: Option<MotionFocus>,
+}
+
+/// A Motion panel for keyboard focus (MO27.1.3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MotionFocus {
+    Viewer,
+    Timeline,
+    Browser,
+    /// The render queue tab of the bottom panel.
+    Queue,
+    /// No panel: every panel's shortcuts fire, as before anything was clicked.
+    None,
+}
+
+/// Moves Motion's playhead (MO5.3, `playhead_set`): to a time, or by what a person would type in the time code.
+/// Live mode only; the playhead is view state, not part of the project.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PlayheadSet {
+    /// The time to go to, in milliseconds from the composition's start. Clamped to the composition.
+    #[serde(default)]
+    pub time_ms: Option<f32>,
+    /// A time as typed in the time code field (Alt+Shift+J): `1.5s`, `500ms`, `36f`, `0:00:01:12`, a bare number
+    /// in the user's time units (`prefs_set` `time_units`: seconds for `time`, frames otherwise), and any of
+    /// those after `+` or `-` to move from the playhead (`+10`, `-0.5s`). Used when `time_ms` is absent.
+    #[serde(default)]
+    pub entry: Option<String>,
+    /// The composition to move the playhead of (its `id`). Default: the one shown.
+    #[serde(default)]
+    pub composition: Option<Id>,
+}
+
+/// Where Motion's playhead is, as `playhead_set` answers.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PlayheadState {
+    /// The composition shown.
+    pub composition: Id,
+    pub time_ms: f32,
+    /// The frame number at `time_ms`.
+    pub frame: u64,
+    /// The time as the user's time units show it.
+    pub label: String,
+    pub duration_ms: f32,
 }
 
 /// Starts, steers or stops a presentation (DR13.1–DR13.3; canvas menu "Present", Ctrl+Alt+P): full screen with no
@@ -475,6 +536,24 @@ pub struct PrefsSet {
     /// is on and whether it has its default keys), to find the ids. Changes nothing.
     #[serde(default)]
     pub lists_shortcuts: Option<bool>,
+    /// Switches to the shortcut set with this name (Settings › Keyboard shortcuts, the set select): `After Effects`
+    /// (the default set), the set in use, or one saved with `saves_shortcut_set_as`. The set in use keeps its
+    /// changes under its name. The answer's `shortcut_sets` lists the names.
+    #[serde(default)]
+    pub active_shortcut_set: Option<String>,
+    /// Saves the shortcut set in use under this name and switches to the copy (Settings › Keyboard shortcuts, the set
+    /// select › Save as…, and `shortcut_preset_save`). At most 40 characters; a name another set has, or
+    /// `After Effects`, is refused. The set it was copied from stays as it was.
+    #[serde(default)]
+    pub saves_shortcut_set_as: Option<String>,
+    /// Renames the set in use (Settings › Keyboard shortcuts, the set select › Rename…). The default set can't be
+    /// renamed.
+    #[serde(default)]
+    pub renames_shortcut_set: Option<String>,
+    /// Deletes the set with this name (Settings › Keyboard shortcuts, the set select › Delete). Deleting the set in
+    /// use goes back to the default set. The default set can't be deleted.
+    #[serde(default)]
+    pub deletes_shortcut_set: Option<String>,
     /// Interpret app shortcuts using the system labels or the physical US key positions.
     #[serde(default)]
     pub keyboard_layout: Option<KeyboardLayout>,
@@ -641,6 +720,26 @@ pub struct PrefsSet {
     /// `glide` (default), `fade` or `cut`. Reduced motion always cuts.
     #[serde(default)]
     pub slide_transition: Option<SlideTransition>,
+
+    // -- Motion --
+    /// How Motion shows times (Settings › Motion › Time units): `timecode` (default, `0:00:01:12`), `time`
+    /// (`1.5 s`) or `frames` (`36`). Also what a bare number means in `playhead_set`'s `entry`.
+    #[serde(default)]
+    pub time_units: Option<crate::motion::time_entry::TimeUnits>,
+    /// Length of a composition the app makes from a frame (browser "Animate", Ctrl+N), in milliseconds, 100 to
+    /// 3 600 000 (Settings › Motion › New compositions). 2000 by default. `composition_create` without a duration
+    /// still makes 2000.
+    #[serde(default)]
+    pub default_composition_duration_ms: Option<f32>,
+    /// Frames per second of a composition the app makes from a frame, 1 to 240 (Settings › Motion › New
+    /// compositions). 60 by default. `composition_create` without `fps` still makes 60.
+    #[serde(default)]
+    pub default_composition_fps: Option<f32>,
+    /// Whether dragging in Motion's timeline sticks to the playhead, keys, layer ends and markers without Shift
+    /// (Settings › Motion › Snapping; Shift flips it for one drag). Off by default. The timeline footer's magnet is
+    /// the per-session switch over it.
+    #[serde(default)]
+    pub snaps_in_time: Option<bool>,
 }
 
 impl PrefsSet {
@@ -860,6 +959,7 @@ pub use document_tabs::{DocumentTabs, DocumentTabsStatus};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+#[expect(clippy::large_enum_variant, reason = "one request at a time goes through the socket; boxing buys nothing")]
 pub enum ViewCommand {
     BoardOpen(BoardOpen),
     LinkOpen(crate::board_info::LinkOpen),
@@ -879,6 +979,8 @@ pub enum ViewCommand {
     BoardExport(BoardExport),
     /// The user's preferences (DR18); answers them all.
     PrefsSet(PrefsSet),
+    /// Motion's playhead (MO5.3); answers a [`PlayheadState`].
+    PlayheadSet(PlayheadSet),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]

@@ -11,21 +11,31 @@
 //!
 //! Times are composition milliseconds; key values are relative to Design (`composition.rs`).
 
+mod duplicate;
+mod hold;
+mod anchor;
+mod frame_size;
 mod keys;
+mod grid;
 mod layers;
 mod markers;
 mod nest;
 mod precompose;
+mod queue;
+mod reverse;
 mod switches;
 mod transition;
 
+pub use grid::TimeGridSet;
+pub use anchor::LayerAnchorSet;
 pub use keys::MAX_SCALE_FACTOR;
-pub use markers::{MarkerAdd, MarkerDelete, MarkerUpdate, RenderQueueUpdate, WorkAreaSet};
+pub use markers::{MarkerAdd, MarkerDelete, MarkerUpdate, WorkAreaSet};
 pub use precompose::precompose_refusal;
+pub use queue::{RenderQueueDuplicate, RenderQueueMove, RenderQueueUpdate};
 pub use switches::{refuse_matte, refuse_parent};
 
 use super::composition::{Composition, Property, Repeat};
-use super::easing::Interpolation;
+use super::easing::{Easing, Interpolation};
 use super::timing::{DurationValue, EasingValue};
 use super::output::{self, ExportFormat, RenderItem};
 use super::styles::{AnimationStyle, Side};
@@ -65,7 +75,11 @@ impl MotionCommand {
     /// follow-ups (instance sync, auto layout) run after it like after a Design edit.
     pub fn edits_design(&self) -> bool {
         let MotionCommand::Apply(apply) = self;
-        apply.ops.iter().any(|op| matches!(op, MotionOp::CompositionNest(_) | MotionOp::LayersPrecompose(_)))
+        apply.ops.iter().any(|op| match op {
+            MotionOp::CompositionNest(_) | MotionOp::LayersPrecompose(_) | MotionOp::LayersDuplicate(_) => true,
+            MotionOp::CompositionUpdate(update) => update.width.is_some() || update.height.is_some(),
+            _ => false,
+        })
     }
 }
 
@@ -99,6 +113,7 @@ pub enum MotionOp {
     KeysMove(KeysMove),
     KeysScale(KeysScale),
     KeysRemove(KeysRemove),
+    KeysReverse(KeysReverse),
     KeysPaste(KeysPaste),
     KeysInterpolationSet(KeysInterpolationSet),
     KeysLengthSet(KeysLengthSet),
@@ -107,16 +122,21 @@ pub enum MotionOp {
     VariantTransition(VariantTransition),
     LayerTimingUpdate(LayerTimingUpdate),
     LayerUpdate(LayerUpdate),
+    LayerAnchorSet(LayerAnchorSet),
     LayersStagger(LayersStagger),
     LayersSequence(LayersSequence),
+    LayersDuplicate(LayersDuplicate),
     LayersPrecompose(LayersPrecompose),
     RenderQueueAdd(RenderQueueAdd),
     RenderQueueRemove(RenderQueueRemove),
     RenderQueueUpdate(RenderQueueUpdate),
+    RenderQueueMove(RenderQueueMove),
+    RenderQueueDuplicate(RenderQueueDuplicate),
     MarkerAdd(MarkerAdd),
     MarkerUpdate(MarkerUpdate),
     MarkerDelete(MarkerDelete),
     WorkAreaSet(WorkAreaSet),
+    TimeGridSet(TimeGridSet),
 }
 
 impl MotionOp {
@@ -133,6 +153,7 @@ impl MotionOp {
             MotionOp::KeysMove(_) => "keys_move",
             MotionOp::KeysScale(_) => "keys_scale",
             MotionOp::KeysRemove(_) => "keys_remove",
+            MotionOp::KeysReverse(_) => "keys_reverse",
             MotionOp::KeysPaste(_) => "keys_paste",
             MotionOp::KeysInterpolationSet(_) => "keys_interpolation_set",
             MotionOp::KeysLengthSet(_) => "keys_length_set",
@@ -141,16 +162,21 @@ impl MotionOp {
             MotionOp::VariantTransition(_) => "variant_transition",
             MotionOp::LayerTimingUpdate(_) => "layer_timing_update",
             MotionOp::LayerUpdate(_) => "layer_update",
+            MotionOp::LayerAnchorSet(_) => "layer_anchor_set",
             MotionOp::LayersStagger(_) => "layers_stagger",
             MotionOp::LayersSequence(_) => "layers_sequence",
+            MotionOp::LayersDuplicate(_) => "layers_duplicate",
             MotionOp::LayersPrecompose(_) => "layers_precompose",
             MotionOp::RenderQueueAdd(_) => "render_queue_add",
             MotionOp::RenderQueueRemove(_) => "render_queue_remove",
             MotionOp::RenderQueueUpdate(_) => "render_queue_update",
+            MotionOp::RenderQueueMove(_) => "render_queue_move",
+            MotionOp::RenderQueueDuplicate(_) => "render_queue_duplicate",
             MotionOp::MarkerAdd(_) => "marker_add",
             MotionOp::MarkerUpdate(_) => "marker_update",
             MotionOp::MarkerDelete(_) => "marker_delete",
             MotionOp::WorkAreaSet(_) => "work_area_set",
+            MotionOp::TimeGridSet(_) => "time_grid_set",
         }
     }
 }
@@ -234,6 +260,38 @@ pub struct CompositionUpdate {
     /// The resolution it renders at by default, × the frame's size (0.25–4).
     #[serde(default)]
     pub scale: Option<f32>,
+    /// An exact size it renders at by default, `{"width": 1080, "height": 1080, "mode": "fit" | "crop"}`, instead
+    /// of `scale` (MO22.3). `null` clears it.
+    #[serde(default, deserialize_with = "crate::patch::clearable", skip_serializing_if = "Option::is_none")]
+    pub fixed_size: Option<Option<output::FixedSize>>,
+    /// What it renders by default (MO22.1): `"whole"`, `"work_area"`, `{"from_marker": …, "to_marker": …}` or
+    /// `{"start_ms": 600, "end_ms": 1800}`. Queue items and exports start from it.
+    #[serde(default)]
+    pub range: Option<super::markers::RangeInput>,
+    /// The composition's motion blur switch (MO18.1; the timeline's switch above the layers): `true` blurs the
+    /// layers whose own `has_motion_blur` is on (`layer_update`), in the viewer and in renders; `false` draws
+    /// everything sharp.
+    #[serde(default)]
+    pub has_motion_blur: Option<bool>,
+    /// Motion blur's shutter angle in degrees, 0–720 (default 180: the shutter is open half a frame; 0 blurs
+    /// nothing).
+    #[serde(default)]
+    pub shutter_angle: Option<f32>,
+    /// Where the shutter opens, in degrees from the frame's instant, -360 to 360 (default -90, which centres a
+    /// 180° shutter on the frame).
+    #[serde(default)]
+    pub shutter_phase: Option<f32>,
+    /// Instants a render draws per blurred frame, 2–64 (default 16). More is smoother and slower; the viewer
+    /// previews with fewer.
+    #[serde(default)]
+    pub blur_samples: Option<u32>,
+    /// The composition's width in pixels (MO1.4). It is the Design frame's width, so this resizes the frame: what
+    /// is inside follows its constraints or auto layout, and Design shows the new size.
+    #[serde(default)]
+    pub width: Option<f32>,
+    /// The composition's height in pixels; see `width`.
+    #[serde(default)]
+    pub height: Option<f32>,
 }
 
 /// Puts other compositions inside this one, as AE's precomps (Motion: drag a composition from the browser onto
@@ -286,10 +344,13 @@ pub struct CompositionDuplicate {
 
 // ------------------------------------------------------------------ styles and keys
 
-/// Animates nodes with styles (Motion: the quick animation menu): `fade_in`, `slide_in`, `scale_in` and their
-/// `_out` exits; several play together (`["fade_in", "slide_in"]`). With `stagger_ms` each next node starts that
-/// much later. Writes ordinary keys relative to each node's design, so the last frame of an entrance is the
-/// design itself.
+/// Animates nodes with styles (Motion: the quick animation menu): `fade_in`, `slide_in`, `scale_in`, `rotate_in`,
+/// `bounce_in`, `blur_in` and their `_out` exits; several play together (`["fade_in", "slide_in"]`). With
+/// `stagger_ms` each next node starts that much later. Writes ordinary keys relative to each node's design, so the
+/// last frame of an entrance is the design itself. Where it starts: `start_ms`, or `anchor` (each node's in or out
+/// point), or `chain` (right after what the node's keys already do): the quick animation menu's "In", "Out" and
+/// "Both" are `anchor` calls, one or two in a `motion_apply`. A second style on a property that a first one keyed
+/// replaces the keys at the same instants.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct AnimationStyleApply {
     #[serde(default)]
@@ -306,9 +367,24 @@ pub struct AnimationStyleApply {
     /// Where `scale_in` starts and `scale_out` ends, × the design size. Default 0.9.
     #[serde(default)]
     pub scale: Option<f32>,
+    /// How far `rotate_in` and `rotate_out` turn, in degrees: positive arrives clockwise (a negative angle turns the
+    /// other way). Default 90.
+    #[serde(default)]
+    pub angle: Option<f32>,
+    /// How blurry `blur_in` starts and `blur_out` ends, in pixels added to the design's blur. Default 12.
+    #[serde(default)]
+    pub blur: Option<f32>,
     /// When the first node starts. Default: 0 for entrances; exits end with the composition.
     #[serde(default)]
     pub start_ms: Option<f32>,
+    /// Instead of `start_ms`: `in_point` starts the style at each node's in point (its layer's, else the start of
+    /// the composition); `out_point` ends it at the node's out point (else the end of the composition).
+    #[serde(default)]
+    pub anchor: Option<LayerPoint>,
+    /// `true`: each node's styles start where its own keys end (a second style after the first), and `start_ms`
+    /// only places nodes that have no keys yet. Exits chained this way start there too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chain: bool,
     /// How long each node's animation takes: milliseconds, or a duration variable (`"$fast"`) the keys follow.
     /// Default 400.
     #[serde(default)]
@@ -319,6 +395,14 @@ pub struct AnimationStyleApply {
     /// Default `ease_out` for entrances, `ease_in` for exits; an easing variable (`"$smooth"`) binds it.
     #[serde(default)]
     pub easing: Option<EasingValue>,
+}
+
+/// A point of a layer's bar a style is placed against.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LayerPoint {
+    InPoint,
+    OutPoint,
 }
 
 /// One style, or several that play together.
@@ -455,11 +539,33 @@ pub enum AnchorName {
     EachLayer,
 }
 
-/// Deletes keys (Motion: Delete on selected keys; every key of a property removes its animation, MO9.5).
+/// Deletes keys (Motion: Delete on selected keys; every key of a property removes its animation, MO9.5). A
+/// property left with no keys stops being animated and **keeps a value**: it is written into the design, moving
+/// what is inside the node as the animation did. By default that is the value of the last key removed (MO10.7);
+/// `keep_value_at_ms` gives the instant whose value it keeps instead (the playhead, for "Remove animation").
+/// Other compositions of the frame key relative to the design, so they follow the new design value.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct KeysRemove {
     #[serde(flatten)]
     pub pick: KeyPick,
+    /// Composition time whose value a property with no keys left keeps. Default: its last removed key's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep_value_at_ms: Option<f32>,
+}
+
+/// Plays the picked keys backwards in time (Motion: the key menu's "Reverse keys", After Effects' Time-Reverse
+/// Keyframes, MO10.5.2): each key moves to its mirror image inside the span from the first to the last picked key,
+/// and the two sides of its easing swap (a curve is mirrored), so the motion plays in reverse. The span covers all
+/// picked keys, so keys of several properties stay in step. Springs and holds stay as they are; easing variables
+/// and length variables on reversed keys are detached.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct KeysReverse {
+    #[serde(flatten)]
+    pub pick: KeyPick,
+    /// Composition time to mirror around instead of the middle of the picked keys' span: several operations that
+    /// share it reverse separate picks as one selection (the timeline does this for keys of different properties).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub around_ms: Option<f32>,
 }
 
 /// Pastes keys copied with `keys_copy` (Motion: Ctrl+V at the playhead). Values are relative, so the motion fits
@@ -650,6 +756,9 @@ pub struct LayerTimingUpdate {
 /// - `parent: "@moon"` makes each node follow that node's move, turn and scale (Parent & Link) instead of the
 ///   frame that holds it in Design; nothing moves at rest, only the parent's animation carries it. `null` unlinks.
 ///   Not the node itself, a node it holds, or a loop.
+/// - `has_motion_blur: true` turns the layer's motion blur switch on (MO8.3.2): while the composition's switch is
+///   on too (`composition_update` `has_motion_blur`), the layer is drawn as the average of several instants inside
+///   the shutter, so what moves fast smears along its path. Layers with the switch off stay sharp.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LayerUpdate {
@@ -658,6 +767,8 @@ pub struct LayerUpdate {
     pub nodes: Vec<NodeRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub orient_along_path: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub has_motion_blur: Option<bool>,
     #[serde(default, deserialize_with = "crate::patch::clearable", skip_serializing_if = "Option::is_none")]
     pub matte: Option<Option<MatteInput>>,
     #[serde(default, deserialize_with = "crate::patch::clearable", skip_serializing_if = "Option::is_none")]
@@ -679,7 +790,9 @@ pub struct MatteInput {
 }
 
 /// Offsets nodes in time, each `interval_ms` after the one before, keeping their durations (MO8.5.2): the
-/// nodes' animations start at `start_ms` (default: where the first one starts), then one interval apart.
+/// nodes' animations start at `start_ms` (default: where the first one starts), then one interval apart, in the
+/// `order` given. With `easing` the starts are spread along that curve over the same total time
+/// (`interval_ms` × (nodes − 1)): `ease_out` bunches them at the end, `ease_in` at the start.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct LayersStagger {
     #[serde(default)]
@@ -688,6 +801,48 @@ pub struct LayersStagger {
     pub interval_ms: f32,
     #[serde(default)]
     pub start_ms: Option<f32>,
+    /// Which node goes first. Default: the order of `nodes`.
+    #[serde(default)]
+    pub order: Option<StaggerOrder>,
+    /// How the starts are spread. Default: evenly. A CSS curve or a preset other than `hold` and the springs.
+    #[serde(default)]
+    pub easing: Option<Easing>,
+}
+
+/// The order a stagger visits nodes in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StaggerOrder {
+    /// As `nodes` lists them (the selection's order).
+    #[default]
+    Selection,
+    /// The layers panel top to bottom: the front-most node first.
+    TopDown,
+    /// The layers panel bottom to top.
+    BottomUp,
+    /// By position in the viewer, from the left.
+    LeftToRight,
+    /// By position in the viewer, from the right.
+    RightToLeft,
+    /// By position in the viewer, from the top.
+    TopToBottom,
+    /// By position in the viewer, from the bottom.
+    BottomToTop,
+}
+
+/// Copies layers with their keys and timing (Motion: Ctrl+D, and Ctrl+Alt+V which pastes copied layers at the
+/// playhead, MO8.11). Each node is duplicated in Design (with what is inside it, like `items_duplicate`) and its
+/// time layer is copied to the duplicate: keys, in and out points, switches and the layers of what is inside. With
+/// `at_ms` each copy's animation starts there instead of where the original's does. The copies' ids are in the
+/// answer's `items`, one per node, in order.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LayersDuplicate {
+    #[serde(default)]
+    pub composition: Option<NodeRef>,
+    pub nodes: Vec<NodeRef>,
+    /// Composition time where each copy starts. Default: where the original does.
+    #[serde(default)]
+    pub at_ms: Option<f32>,
 }
 
 /// Plays nodes one after another (MO8.5.1): each starts when the one before ends, less `overlap_ms`.
@@ -748,6 +903,32 @@ pub struct RenderQueueAdd {
     /// to its end (the end frame too only when the composition plays once).
     #[serde(default)]
     pub range: Option<super::markers::RangeInput>,
+    /// Frames per second for this item only (1–240). Default: the composition's.
+    #[serde(default)]
+    pub fps: Option<f32>,
+    /// `best` (default), `good` or `draft`.
+    #[serde(default)]
+    pub quality: Option<output::Quality>,
+    /// An exact size instead of `scale`: `{"width": 1080, "height": 1080, "mode": "fit" | "crop"}`. Default: the
+    /// composition's.
+    #[serde(default)]
+    pub fixed_size: Option<output::FixedSize>,
+    /// More output modules: formats written from the same frames, after `format`'s.
+    #[serde(default)]
+    pub extra_formats: Option<Vec<ExportFormat>>,
+    /// A folder inside the project (`renders/ads`). Default: `renders`.
+    #[serde(default)]
+    pub folder: Option<String>,
+    /// The file name without extension, with `{composition}`, `{format}`, `{width}`, `{height}`, `{size}`, `{fps}`,
+    /// `{scale}` and `{date}`. Default: the composition's name.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// `ask` (default), `replace`, `rename` or `skip`: what to do when a file exists.
+    #[serde(default)]
+    pub overwrite: Option<output::Overwrite>,
+    /// The render checkbox. Default: checked.
+    #[serde(default)]
+    pub enabled: Option<bool>,
 }
 
 /// Takes items out of the render queue (Motion: Delete on a render queue row).
@@ -813,7 +994,7 @@ struct Run<'a> {
     render_queue: Vec<RenderItem>,
     /// The composition the last operation used.
     current: Option<usize>,
-    /// Render queue items this call added.
+    /// What the answer's `items` lists: render queue items this call added and the copies `layers_duplicate` made.
     queued: Vec<u64>,
     /// Markers this call added.
     parts: Vec<u64>,
@@ -838,6 +1019,7 @@ impl Run<'_> {
             MotionOp::KeysMove(moved) => self.keys_move(moved),
             MotionOp::KeysScale(scale) => self.keys_scale(scale),
             MotionOp::KeysRemove(remove) => self.keys_remove(remove),
+            MotionOp::KeysReverse(reverse) => self.keys_reverse(reverse),
             MotionOp::KeysPaste(paste) => self.keys_paste(paste),
             MotionOp::KeysInterpolationSet(set) => self.keys_interpolation_set(set),
             MotionOp::KeysLengthSet(set) => self.keys_length_set(set),
@@ -846,16 +1028,21 @@ impl Run<'_> {
             MotionOp::VariantTransition(transition) => self.variant_transition(transition),
             MotionOp::LayerTimingUpdate(update) => self.layer_timing_update(update),
             MotionOp::LayerUpdate(update) => self.layer_update(update),
+            MotionOp::LayerAnchorSet(set) => self.layer_anchor_set(set),
             MotionOp::LayersStagger(stagger) => self.layers_stagger(stagger),
             MotionOp::LayersSequence(sequence) => self.layers_sequence(sequence),
+            MotionOp::LayersDuplicate(duplicate) => self.layers_duplicate(duplicate),
             MotionOp::LayersPrecompose(precompose) => self.layers_precompose(precompose),
             MotionOp::RenderQueueAdd(add) => self.render_queue_add(add),
             MotionOp::RenderQueueRemove(remove) => self.render_queue_remove(remove),
             MotionOp::RenderQueueUpdate(update) => self.render_queue_update(update),
+            MotionOp::RenderQueueMove(moved) => self.render_queue_move(moved),
+            MotionOp::RenderQueueDuplicate(duplicate) => self.render_queue_duplicate(duplicate),
             MotionOp::MarkerAdd(add) => self.marker_add(add),
             MotionOp::MarkerUpdate(update) => self.marker_update(update),
             MotionOp::MarkerDelete(delete) => self.marker_delete(delete),
             MotionOp::WorkAreaSet(set) => self.work_area_set(set),
+            MotionOp::TimeGridSet(set) => self.time_grid_set(set),
         }
     }
 
@@ -891,11 +1078,26 @@ impl Run<'_> {
         let format = add.format.unwrap_or(composition.output.format);
         let range = match &add.range {
             Some(range) => range.resolve(composition)?,
-            None => super::markers::RenderRange::Whole,
+            None => composition.output.range,
         };
-        self.render_queue.push(RenderItem { id, composition: composition.id(), format, scale, range });
+        let mut item = RenderItem::new(id, composition.id(), format, scale, range);
+        item.fixed_size = composition.output.fixed_size;
+        self.render_queue.push(item);
         self.queued.push(id);
-        Ok(())
+        // The settings the call names are an update of the new item, so both check them the same way.
+        let settings = RenderQueueUpdate {
+            id,
+            fps: add.fps.map(Some),
+            quality: add.quality,
+            fixed_size: add.fixed_size.map(Some),
+            extra_formats: add.extra_formats.clone(),
+            folder: add.folder.clone().map(Some),
+            name: add.name.clone().map(Some),
+            overwrite: add.overwrite,
+            enabled: add.enabled,
+            ..Default::default()
+        };
+        self.render_queue_update(&settings)
     }
 
     fn render_queue_remove(&mut self, remove: &RenderQueueRemove) -> Result<()> {

@@ -716,3 +716,190 @@ fn layer_update_mattes_and_parents_nodes_and_refuses_a_loop() {
     let render = session.ok("composition_frame_render", json!({ "board": board, "time_ms": 0 }));
     assert_eq!(render["frames"][0]["is_static_design"], false, "a matte changes how the design looks");
 }
+
+/// The screen as a 600 ms composition at 10 fps (6 frames).
+fn short_screen(session: &mut Session) -> u64 {
+    let (board, _) = screen(session);
+    let mut entrance = entrance(board);
+    entrance["ops"][0]["duration_ms"] = json!(600);
+    entrance["ops"][0]["fps"] = json!(10);
+    session.ok("motion_apply", entrance);
+    board
+}
+
+/// What `render_queue_render` answered for item `id`.
+fn item_of(rendered: &Value, id: u64) -> &Value {
+    rendered["items"].as_array().unwrap().iter().find(|item| item["id"] == id).unwrap()
+}
+
+#[test]
+fn one_queue_item_writes_an_mp4_and_a_gif_in_its_own_folder_at_its_own_size_and_fps() {
+    let mut session = Session::new();
+    let board = short_screen(&mut session);
+    session.ok("render_queue_add", json!({ "board": board, "format": "mp4", "extra_formats": ["gif"],
+        "folder": "renders/ads", "name": "{composition}-{size}-{fps}fps", "fps": 5, "quality": "draft",
+        "fixed_size": { "width": 64, "height": 64, "mode": "crop" }, "overwrite": "replace" }));
+    let rendered = session.ok("render_queue_render", json!({ "board": board }));
+    let item = item_of(&rendered, 1);
+    assert_eq!(item["state"], "done", "{rendered}");
+    let files = item["files"].as_array().unwrap();
+    assert_eq!(files.len(), 2, "{rendered}");
+    let dir = session.root().join("renders/ads");
+    assert!(dir.join("Screen-64x64-5fps.mp4").metadata().unwrap().len() > 0, "{rendered}");
+    assert!(dir.join("Screen-64x64-5fps.gif").metadata().unwrap().len() > 0, "{rendered}");
+    assert_eq!((files[0]["format"].as_str(), files[1]["format"].as_str()), (Some("mp4"), Some("gif")));
+    assert_eq!((files[0]["width"].as_u64(), files[0]["height"].as_u64()), (Some(64), Some(64)));
+    assert_eq!(files[0]["frames"], 3, "0.6 s at the item's 5 fps: {rendered}");
+    assert_eq!(item["file"]["format"], "mp4", "`file` is still the first module's");
+}
+
+#[test]
+fn the_overwrite_rule_asks_keeps_both_skips_or_replaces_when_a_file_exists() {
+    let mut session = Session::new();
+    let board = short_screen(&mut session);
+    session.ok("render_queue_add", json!({ "board": board, "format": "gif", "scale": 0.25 }));
+    let first = session.ok("render_queue_render", json!({ "board": board }));
+    assert_eq!(item_of(&first, 1)["state"], "done", "{first}");
+
+    let asked = session.ok("render_queue_render", json!({ "board": board }));
+    let item = item_of(&asked, 1);
+    assert_eq!(item["state"], "needs_decision", "{asked}");
+    assert!(item["existing"][0].as_str().unwrap().ends_with("Screen.gif"), "{asked}");
+
+    let renamed = session.ok("render_queue_render", json!({ "board": board, "on_exists": "rename" }));
+    assert_eq!(item_of(&renamed, 1)["state"], "done", "{renamed}");
+    assert!(session.root().join("renders/Screen-2.gif").exists(), "the first file stays");
+    let skipped = session.ok("render_queue_render", json!({ "board": board, "on_exists": "skip" }));
+    assert_eq!(item_of(&skipped, 1)["state"], "skipped", "{skipped}");
+    let replaced = session.ok("render_queue_render", json!({ "board": board, "on_exists": "replace" }));
+    assert_eq!(item_of(&replaced, 1)["state"], "done", "{replaced}");
+    session.ok("render_queue_update", json!({ "board": board, "id": 1, "overwrite": "replace" }));
+    let own_rule = session.ok("render_queue_render", json!({ "board": board }));
+    assert_eq!(item_of(&own_rule, 1)["state"], "done", "the item's own rule applies without on_exists");
+}
+
+#[test]
+fn render_queue_render_skips_unchecked_items_unless_they_are_named() {
+    let mut session = Session::new();
+    let board = short_screen(&mut session);
+    session.ok("render_queue_add", json!({ "board": board, "format": "gif", "scale": 0.25, "name": "kept" }));
+    session.ok("render_queue_add", json!({ "board": board, "format": "gif", "scale": 0.25, "name": "off",
+        "enabled": false }));
+    let rendered = session.ok("render_queue_render", json!({ "board": board }));
+    assert_eq!(rendered["items"].as_array().unwrap().len(), 1, "{rendered}");
+    assert!(session.root().join("renders/kept.gif").exists() && !session.root().join("renders/off.gif").exists());
+    let named = session.ok("render_queue_render", json!({ "board": board, "ids": [2] }));
+    assert_eq!(item_of(&named, 2)["state"], "done", "a named item renders even when unchecked");
+    session.ok("render_queue_update", json!({ "board": board, "id": 1, "enabled": false }));
+    let nothing = session.fail("render_queue_render", json!({ "board": board, "ids": null }));
+    assert!(nothing.contains("unchecked"), "{nothing}");
+}
+
+#[test]
+fn queue_items_are_reordered_and_duplicated_through_their_tools() {
+    let mut session = Session::new();
+    let board = short_screen(&mut session);
+    for name in ["a", "b", "c"] {
+        session.ok("render_queue_add", json!({ "board": board, "format": "gif", "name": name }));
+    }
+    session.ok("render_queue_move", json!({ "board": board, "id": 3, "before": 1 }));
+    session.ok("render_queue_duplicate", json!({ "board": board, "ids": [3] }));
+    let read = session.ok("timeline_read", json!({ "board": board, "include_keys": false }));
+    let order: Vec<u64> = read["render_queue"].as_array().unwrap().iter().map(|row| row["id"].as_u64().unwrap()).collect();
+    assert_eq!(order, [3, 4, 1, 2], "{read}");
+    assert_eq!(read["render_queue"][1]["name"], "c", "the copy has the same settings");
+}
+
+#[test]
+fn a_long_render_runs_in_the_background_and_can_pause_and_stop() {
+    let mut session = Session::new();
+    let board = short_screen(&mut session);
+    session.ok("composition_update", json!({ "board": board, "duration_ms": 30_000, "fps": 30 }));
+    session.ok("render_queue_add", json!({ "board": board, "format": "png_sequence", "scale": 0.5 }));
+    let started = session.ok("render_queue_render", json!({ "board": board, "wait_seconds": 0 }));
+    assert_eq!(started["running"], true, "{started}");
+    let second = session.fail("render_queue_render", json!({ "board": board, "wait_seconds": 0 }));
+    assert!(second.contains("already running"), "{second}");
+
+    let paused = session.ok("render_queue_pause", json!({}));
+    assert_eq!(paused["paused"], true, "{paused}");
+    std::thread::sleep(std::time::Duration::from_millis(1_500));
+    let held = session.ok("render_queue_status", json!({}))["items"][0]["frames_done"].as_u64().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let still = session.ok("render_queue_status", json!({}));
+    assert_eq!(still["items"][0]["frames_done"].as_u64(), Some(held), "a paused render draws no frame: {still}");
+    assert_eq!(still["items"][0]["state"], "rendering");
+    session.ok("render_queue_pause", json!({ "paused": false }));
+
+    let stopped = session.ok("render_queue_stop", json!({}));
+    assert_eq!((stopped["running"].clone(), stopped["items"][0]["state"].clone()), (json!(false), json!("stopped")));
+    assert!(!session.root().join("renders/Screen-png").exists(), "a stopped render leaves no files");
+    let again = session.ok("render_queue_status", json!({}));
+    assert_eq!(again["items"][0]["state"], "stopped");
+}
+
+#[test]
+fn motion_blur_is_set_by_layer_update_and_composition_update_and_timeline_read_shows_it() {
+    let mut session = Session::new();
+    let (board, names) = screen(&mut session);
+    session.ok("motion_apply", json!({ "board": board, "ops": [
+        { "op": "composition_create", "frame": "@screen", "duration_ms": 1000, "fps": 30 },
+        { "op": "keys_set", "nodes": ["@sidebar"], "property": "x", "keys": [
+            { "time_ms": 0, "value": 0 }, { "time_ms": 1000, "value": 200 }] }] }));
+    session.ok("layer_update", json!({ "board": board, "nodes": ["@sidebar"], "has_motion_blur": true }));
+    session.ok("composition_update", json!({ "board": board, "has_motion_blur": true, "shutter_angle": 270,
+        "shutter_phase": -135, "blur_samples": 12 }));
+    let timeline = session.ok("timeline_read", json!({ "board": board, "include_keys": false }));
+    let composition = &timeline["compositions"][0];
+    assert_eq!(composition["motion_blur"], json!({
+        "is_on": true, "shutter_angle": 270.0, "shutter_phase": -135.0, "samples": 12 }));
+    let sidebar = composition["layers"].as_array().unwrap().iter()
+        .find(|layer| layer["node"] == names["sidebar"]).unwrap();
+    assert_eq!(sidebar["has_motion_blur"], true);
+    let refused = session.fail("composition_update", json!({ "board": board, "blur_samples": 100 }));
+    assert!(refused.contains("samples"), "{refused}");
+    let refused = session.fail("composition_update", json!({ "board": board, "shutter_angle": 1000 }));
+    assert!(refused.contains("shutter angle"), "{refused}");
+}
+
+#[test]
+fn the_motion_blur_fields_are_in_the_tools_schemas_and_a_queue_item_can_override_the_switch() {
+    let mut session = Session::new();
+    let (board, _) = screen(&mut session);
+    let listed = session.rpc("tools/list", json!({}));
+    let tools = listed["result"]["tools"].as_array().unwrap().clone();
+    let schema_of = |name: &str| {
+        tools.iter().find(|tool| tool["name"] == name).unwrap_or_else(|| panic!("no tool {name}"))["inputSchema"]
+            .to_string()
+    };
+    assert!(schema_of("layer_update").contains("has_motion_blur"), "layer_update lacks has_motion_blur");
+    for field in ["has_motion_blur", "shutter_angle", "shutter_phase", "blur_samples"] {
+        assert!(schema_of("composition_update").contains(field), "composition_update lacks {field}");
+    }
+    assert!(schema_of("render_queue_update").contains("has_motion_blur"));
+    session.ok("motion_apply", json!({ "board": board, "ops": [
+        { "op": "composition_create", "frame": "@screen", "duration_ms": 1000, "fps": 30 },
+        { "op": "render_queue_add" }] }));
+    session.ok("render_queue_update", json!({ "board": board, "id": 1, "has_motion_blur": false }));
+    let timeline = session.ok("timeline_read", json!({ "board": board, "include_keys": false }));
+    assert_eq!(timeline["render_queue"][0]["has_motion_blur"], false);
+}
+
+#[test]
+fn composition_frame_render_draws_motion_blur_when_the_switches_are_on() {
+    let mut session = Session::new();
+    let (board, _) = screen(&mut session);
+    session.ok("motion_apply", entrance(board));
+    let render = |session: &mut Session| {
+        let reply = session.rpc("tools/call", json!({ "name": "composition_frame_render", "arguments": {
+            "board": board, "time_ms": [150] } }));
+        assert_eq!(reply["result"]["isError"], false, "{reply}");
+        let content = reply["result"]["content"].as_array().unwrap();
+        content.iter().find(|block| block["type"] == "image").unwrap()["data"].clone()
+    };
+    let sharp = render(&mut session);
+    session.ok("layer_update", json!({ "board": board, "nodes": ["@sidebar"], "has_motion_blur": true }));
+    assert_eq!(render(&mut session), sharp, "the composition's switch is still off");
+    session.ok("composition_update", json!({ "board": board, "has_motion_blur": true }));
+    assert_ne!(render(&mut session), sharp, "the sliding sidebar is smeared");
+}

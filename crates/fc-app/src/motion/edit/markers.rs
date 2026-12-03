@@ -7,7 +7,7 @@
 use super::{node, run};
 use crate::app::FrankApp;
 use fc_core::command::Command;
-use fc_core::motion::apply::{MarkerAdd, MarkerDelete, MarkerUpdate, RenderQueueUpdate, WorkAreaSet};
+use fc_core::motion::apply::{MarkerAdd, MarkerDelete, MarkerUpdate, WorkAreaSet};
 use fc_core::motion::markers::{MarkerRef, RangeInput, TimeSpan};
 use fc_core::motion::{MotionApply, MotionCommand, MotionOp};
 use fc_core::{Id, motion};
@@ -16,7 +16,7 @@ use fc_core::{Id, motion};
 /// bar's menu). Works while playing: the playhead is where the beat was heard. Returns the new marker's id.
 pub fn add_at_playhead(app: &mut FrankApp, layer: Option<Id>) -> Option<u64> {
     let composition = super::super::composition(app)?;
-    let time_ms = composition.snap(app.motion_ui.playhead_ms);
+    let time_ms = composition.grid_snap(app.motion_ui.playhead_ms);
     let add = MarkerAdd {
         composition: app.motion_ui.active.map(node),
         time_ms,
@@ -71,7 +71,7 @@ pub enum AreaEnd {
 /// `B` and `N`: the work area's start or end at the playhead (MO13.2.1).
 pub fn work_area_at_playhead(app: &mut FrankApp, end: AreaEnd) {
     let Some(composition) = super::super::composition(app) else { return };
-    let time_ms = composition.snap(app.motion_ui.playhead_ms);
+    let time_ms = composition.grid_snap(app.motion_ui.playhead_ms);
     let set = match end {
         AreaEnd::Start => WorkAreaSet { start_ms: Some(time_ms), ..Default::default() },
         AreaEnd::End => WorkAreaSet { end_ms: Some(time_ms), ..Default::default() },
@@ -100,9 +100,10 @@ fn set_work_area(app: &mut FrankApp, mut set: WorkAreaSet) {
     run(app, vec![MotionOp::WorkAreaSet(set)]);
 }
 
-/// A render queue row's range menu: `render_queue_update` with `range`.
+/// `render_queue_update` with only a `range` (the queue rows send their changes together, in one update).
+#[cfg(test)]
 pub fn set_queue_range(app: &mut FrankApp, id: u64, range: RangeInput) {
-    let update = RenderQueueUpdate { id, range: Some(range), ..Default::default() };
+    let update = fc_core::motion::apply::RenderQueueUpdate { id, range: Some(range), ..Default::default() };
     run(app, vec![MotionOp::RenderQueueUpdate(update)]);
 }
 

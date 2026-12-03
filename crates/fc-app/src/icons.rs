@@ -139,6 +139,7 @@ pub enum Icon {
     ArrowsOutLineHorizontal,
     ArrowsOutLineVertical,
     Rows,
+    Wind,
     GridFour,
     CirclesThree,
     Path,
@@ -173,6 +174,7 @@ pub enum Icon {
     StopCircle,
     BracketsCurly,
     HighlighterCircle,
+    CrosshairSimple,
     // toolbar
     TextH,
     LineSegment,
@@ -383,6 +385,7 @@ icon_table! {
     ArrowsOutLineHorizontal => "arrows-out-line-horizontal",
     ArrowsOutLineVertical => "arrows-out-line-vertical",
     Rows => "rows",
+    Wind => "wind",
     GridFour => "grid-four",
     CirclesThree => "circles-three",
     Path => "path",
@@ -418,6 +421,7 @@ icon_table! {
     StopCircle => "stop-circle",
     BracketsCurly => "brackets-curly",
     HighlighterCircle => "highlighter-circle",
+    CrosshairSimple => "crosshair-simple",
     // toolbar
     TextH => "text-h",
     LineSegment => "line-segment",

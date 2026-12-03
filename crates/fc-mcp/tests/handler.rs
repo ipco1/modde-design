@@ -96,6 +96,8 @@ const ALL_TOOLS: &[&str] = &[
     "free_wall_create", "free_wall_collapse", "free_wall_update", "free_wall_theme", "zone_move",
     "present", "board_export", "project_export", "project_import", "board_card_remove", "board_copy_items",
     "prefs_set",
+    "playhead_set",
+    "shortcut_preset_save",
     // Draft partials, track E: a design space's preview, an image with its drawings baked in.
     "space_preview_read", "image_export",
     // The design spaces of a project and how many cards show each (DR5.21.15).
@@ -116,13 +118,19 @@ const ALL_TOOLS: &[&str] = &[
     "motion_apply", "composition_create", "composition_update", "composition_delete", "composition_nest",
     "composition_duplicate", "layers_precompose", "animation_style_apply",
     "keys_set", "keys_move", "keys_scale", "keys_remove", "keys_paste", "keys_interpolation_set", "keys_length_set",
-    "keys_quantize", "motion_path_set", "variant_transition", "layer_timing_update", "layer_update", "layers_stagger",
+    "keys_quantize", "motion_path_set", "variant_transition", "layer_timing_update", "layer_update", "layer_anchor_set", "layers_stagger",
     "layers_sequence", "timeline_read",
+    // Motion: reverse keys, duplicate layers.
+    "keys_reverse", "layers_duplicate",
     "composition_list", "keys_copy", "composition_pose_read",
     "composition_frame_render", "motion_guide", "render_queue_add", "render_queue_remove", "composition_export",
     "render_queue_render", "frame_send_to_draft",
     // Motion: markers, the work area and a render queue item's range (MOA13).
     "marker_add", "marker_update", "marker_delete", "work_area_set", "render_queue_update",
+    // Motion output: reorder, duplicate, and steer a render run (MO23.5, MO23.6).
+    "render_queue_move", "render_queue_duplicate", "render_queue_status", "render_queue_stop", "render_queue_pause",
+    // Motion timeline interaction: the time grid keys land on.
+    "time_grid_set",
     // Agent tools for Draft: batch create, free space, page sections, pictures for agents that see (DR16).
     "items_create", "place_find_space", "page_section_replace", "image_view", "board_render",
     // Navigation and documents outside boards (DR2.3.5, DR5.3.8): a document in the project tree, an fc:// link.

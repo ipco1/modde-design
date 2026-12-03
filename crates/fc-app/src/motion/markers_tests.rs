@@ -14,7 +14,7 @@ use fc_core::motion::output::ExportFormat;
 fn opened(name: &str) -> Harness {
     let mut harness = Harness::new(name);
     harness.app.sel.items = vec![harness.id("badge")];
-    edit::quick_animate(&mut harness.app, &[fc_core::motion::styles::AnimationStyle::FadeIn], None);
+    edit::styles::apply(&mut harness.app, &edit::styles::QuickStyle::default());
     harness.app.commit_history();
     harness.app.sel.clear();
     harness.frame(vec![]);
@@ -47,6 +47,23 @@ fn star_adds_a_marker_at_the_playhead_and_b_and_n_set_the_work_area_there() {
     super::seek(&mut harness.app, 1_200.0);
     harness.press(Key::N, Modifiers::NONE);
     assert_eq!(harness.composition().work_area, Some(TimeSpan { start_ms: 600.0, end_ms: 1_200.0 }));
+}
+
+#[test]
+fn a_marker_and_the_work_area_edges_land_on_the_time_grid_not_only_on_whole_frames() {
+    use fc_core::motion::snap::TimeGrid;
+    let mut harness = opened("marker-grid");
+    edit::set_time_grid(&mut harness.app, TimeGrid::Frames(5));
+    // Five frames at 60 fps are 83.33 ms: 530 ms is nearest the line at 500, a whole frame would say 533.33.
+    super::seek(&mut harness.app, 530.0);
+    type_star(&mut harness);
+    harness.press(Key::B, Modifiers::NONE);
+    assert_eq!(harness.composition().markers[0].time_ms, 500.0);
+    assert_eq!(harness.composition().work_area.map(|area| area.start_ms), Some(500.0));
+    edit::set_time_grid(&mut harness.app, TimeGrid::Off);
+    super::seek(&mut harness.app, 530.0);
+    harness.press(Key::N, Modifiers::NONE);
+    assert_eq!(harness.composition().work_area.map(|area| area.end_ms), Some(530.0), "grid off: as it is");
 }
 
 #[test]
@@ -148,6 +165,7 @@ fn a_queue_item_renders_only_its_range() {
         range: Some(edit::markers::between(1, 2)),
         format: Some(ExportFormat::PngSequence),
         scale: Some(0.25),
+        ..Default::default()
     };
     edit::run(&mut harness.app, vec![MotionOp::RenderQueueUpdate(update)]);
     super::render::render_all(&mut harness.app);

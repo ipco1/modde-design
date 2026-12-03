@@ -21,6 +21,7 @@
 
 use crate::theme::{self, ThemeMode};
 use eframe::egui;
+pub use fc_core::motion::time_entry::TimeUnits;
 pub use fc_core::remote::{
     DateFormat, KeyboardLayout, Language, NumberFormat, ReduceMotion, ShortcutSet, SlideTransition, StartPlace,
     WeekStart,
@@ -110,6 +111,21 @@ pub struct Prefs {
     /// and empty in the preferences in use.
     #[serde(default, skip_deserializing, skip_serializing_if = "Vec::is_empty")]
     pub shortcuts: Vec<crate::shortcuts::user_set::ShortcutListing>,
+    /// The name of the custom set (`custom_shortcuts` and `shortcuts_off` are its keys): "Custom" until the user
+    /// renames it. While the default set is in use it is the set a change goes into.
+    #[serde(default = "default_shortcut_set_name")]
+    pub shortcut_set_name: String,
+    /// The other sets the user saved (Settings › Keyboard shortcuts › Save as…), by name. Switching to one swaps
+    /// it with the custom set above.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub saved_shortcut_sets: BTreeMap<String, crate::shortcuts::user_set::SavedShortcutSet>,
+    /// The names of every set (the default one, the custom one, the saved ones), only in `prefs_set`'s answer.
+    #[serde(default, skip_deserializing, skip_serializing_if = "Vec::is_empty")]
+    pub shortcut_sets: Vec<String>,
+    /// Shortcuts of a Motion panel that cover an app or mode shortcut's keys (MO27.1.4), only in `prefs_set`'s
+    /// answer. A warning: the keys still work.
+    #[serde(default, skip_deserializing, skip_serializing_if = "Vec::is_empty")]
+    pub shortcut_warnings: Vec<String>,
 
     // -- Canvas, Media, Storage --
     /// The minimap shows in the board's corner.
@@ -232,6 +248,21 @@ pub struct Prefs {
     /// How a presentation moves between slides (DR13.3).
     #[serde(default)]
     pub slide_transition: SlideTransition,
+
+    // -- Motion --
+    /// How Motion shows times and what a bare typed number means (MO27.2).
+    #[serde(default)]
+    pub time_units: TimeUnits,
+    /// Length of a composition the app makes from a frame (MO27.2), in milliseconds.
+    #[serde(default = "default_composition_duration_ms")]
+    pub default_composition_duration_ms: f32,
+    /// Frames per second of a composition the app makes from a frame (MO27.2).
+    #[serde(default = "default_composition_fps")]
+    pub default_composition_fps: f32,
+    /// A drag in the timeline sticks to the playhead, keys, layer ends and markers without Shift (MO27.2).
+    // ponytail: off by default because MO5.6 and MO10.4 say Shift makes the thing stick.
+    #[serde(default)]
+    pub snaps_in_time: bool,
 }
 
 impl Default for Prefs {
@@ -260,6 +291,10 @@ impl Default for Prefs {
             custom_shortcuts: BTreeMap::new(),
             shortcuts_off: BTreeSet::new(),
             shortcuts: Vec::new(),
+            shortcut_set_name: default_shortcut_set_name(),
+            saved_shortcut_sets: BTreeMap::new(),
+            shortcut_sets: Vec::new(),
+            shortcut_warnings: Vec::new(),
 
             // -- Canvas, Media, Storage --
             shows_minimap: true,
@@ -306,6 +341,12 @@ impl Default for Prefs {
             draws_with_ink_effect: true,
             draws_with_magnet: true,
             slide_transition: SlideTransition::default(),
+
+            // -- Motion --
+            time_units: TimeUnits::default(),
+            default_composition_duration_ms: default_composition_duration_ms(),
+            default_composition_fps: default_composition_fps(),
+            snaps_in_time: false,
         }
     }
 }
@@ -324,6 +365,18 @@ pub(crate) fn is_currency_code(code: &str) -> bool {
 }
 
 const CURRENCY_CODE_LETTERS: usize = 3;
+
+fn default_shortcut_set_name() -> String {
+    crate::shortcuts::user_set::DEFAULT_CUSTOM_SET_NAME.to_owned()
+}
+
+fn default_composition_duration_ms() -> f32 {
+    fc_core::motion::composition::DEFAULT_DURATION_MS
+}
+
+fn default_composition_fps() -> f32 {
+    fc_core::motion::composition::DEFAULT_FPS
+}
 
 /// A projects folder Settings may switch to: an absolute path to a folder that exists.
 fn check_projects_folder(folder: &Path) -> Result<(), String> {
@@ -421,11 +474,28 @@ pub fn note_recent_font(family: &str) {
     });
 }
 
-/// Whether the shortcut with the id `id` is on (Settings › Keyboard shortcuts; always while the default set is in
-/// use).
-pub fn is_shortcut_on(id: &str) -> bool {
-    let is_off = |prefs: &Prefs| prefs.shortcut_set == ShortcutSet::Custom && prefs.shortcuts_off.contains(id);
-    current().lock().map_or(true, |prefs| !is_off(&prefs))
+/// Reads the preferences in use without copying them: for the code that asks one small thing every frame (a key
+/// held, the time units), where [`get`]'s copy of every map would cost more than the question.
+pub fn with<R>(read: impl FnOnce(&Prefs) -> R) -> R {
+    match current().lock() {
+        Ok(prefs) => read(&prefs),
+        Err(_) => read(&Prefs::default()),
+    }
+}
+
+/// How Motion shows times now (MO27.2).
+pub fn time_units() -> TimeUnits {
+    with(|prefs| prefs.time_units)
+}
+
+/// Whether a drag in Motion's timeline sticks to targets when the footer's magnet wasn't touched this session.
+pub fn snaps_in_time() -> bool {
+    with(|prefs| prefs.snaps_in_time)
+}
+
+/// The length (ms) and fps a composition made from a frame gets (MO27.2).
+pub fn new_composition_defaults() -> (f32, f32) {
+    with(|prefs| (prefs.default_composition_duration_ms, prefs.default_composition_fps))
 }
 
 /// A time of day (`HH:MM`) as the user reads times: as it is on the 24 hour clock, else `9:30 AM`.
@@ -474,6 +544,8 @@ pub fn apply_set(set: &fc_core::remote::PrefsSet) -> Result<Prefs, String> {
     if set.lists_shortcuts == Some(true) {
         answer.shortcuts = crate::shortcuts::user_set::listing(&answer);
     }
+    answer.shortcut_sets = crate::shortcuts::user_set::set_names(&answer);
+    answer.shortcut_warnings = crate::shortcuts::user_set::warnings(&answer);
     Ok(answer)
 }
 
@@ -510,6 +582,20 @@ pub(crate) fn check(set: &fc_core::remote::PrefsSet) -> Result<(), String> {
         && !(MIN_PLAYING_VIDEOS..=MAX_PLAYING_VIDEOS).contains(&count)
     {
         return Err(format!("max_playing_videos must be {MIN_PLAYING_VIDEOS}–{MAX_PLAYING_VIDEOS}"));
+    }
+
+    // -- Motion --
+    if let Some(duration_ms) = set.default_composition_duration_ms
+        && !(MIN_DEFAULT_DURATION_MS..=fc_core::motion::composition::MAX_DURATION_MS).contains(&duration_ms)
+    {
+        let max_ms = fc_core::motion::composition::MAX_DURATION_MS;
+        return Err(format!("default_composition_duration_ms must be {MIN_DEFAULT_DURATION_MS}–{max_ms}"));
+    }
+    if let Some(fps) = set.default_composition_fps
+        && !(fc_core::motion::composition::MIN_FPS..=fc_core::motion::composition::MAX_FPS).contains(&fps)
+    {
+        let (min, max) = (fc_core::motion::composition::MIN_FPS, fc_core::motion::composition::MAX_FPS);
+        return Err(format!("default_composition_fps must be {min}–{max}"));
     }
 
     // -- Agent and MCP, Notifications, Language and region --
@@ -595,7 +681,16 @@ pub(crate) fn patch(prefs: &mut Prefs, set: &fc_core::remote::PrefsSet) {
     fc_core::patch::set(&mut prefs.draws_with_ink_effect, &set.draws_with_ink_effect);
     fc_core::patch::set(&mut prefs.draws_with_magnet, &set.draws_with_magnet);
     fc_core::patch::set(&mut prefs.slide_transition, &set.slide_transition);
+
+    // -- Motion --
+    fc_core::patch::set(&mut prefs.time_units, &set.time_units);
+    fc_core::patch::set(&mut prefs.default_composition_duration_ms, &set.default_composition_duration_ms);
+    fc_core::patch::set(&mut prefs.default_composition_fps, &set.default_composition_fps);
+    fc_core::patch::set(&mut prefs.snaps_in_time, &set.snaps_in_time);
 }
+
+/// Shortest composition Settings › Motion accepts as the default: under a tenth of a second, a render is a still.
+const MIN_DEFAULT_DURATION_MS: f32 = 100.0;
 
 /// The start zooms a board accepts (`board_update`'s range).
 const MIN_START_ZOOM: f32 = 0.05;

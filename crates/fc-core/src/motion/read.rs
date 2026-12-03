@@ -82,6 +82,24 @@ pub struct QueueItemView {
     pub format: super::output::ExportFormat,
     pub scale: f32,
     pub range: RenderRange,
+    /// The render checkbox (MO23.4.1).
+    pub enabled: bool,
+    /// The frame rate it renders at: its own (`fps_is_own`) or the composition's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fps: Option<f32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fps_is_own: bool,
+    pub quality: super::output::Quality,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixed_size: Option<super::output::FixedSize>,
+    /// Every output module's format, the first one `format` (MO23.3).
+    pub formats: Vec<super::output::ExportFormat>,
+    /// The folder inside the project it writes to.
+    pub folder: String,
+    /// The file name template; none: the composition's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub overwrite: super::output::Overwrite,
     /// What the range means now ("Between markers Intro end → Loop end").
     pub range_label: String,
     /// The stretch it renders and its frame count, when it can render.
@@ -94,6 +112,9 @@ pub struct QueueItemView {
     /// Why it can't render (its composition or a marker is gone, no work area).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Its own motion blur choice; absent: it follows the composition's switch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub has_motion_blur: Option<bool>,
 }
 
 /// A marker in composition time, as the ruler and the layer bars show it.
@@ -160,9 +181,15 @@ pub struct CompositionView {
     /// The stretch playback stays in and a `"work_area"` render draws; absent: the whole composition.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub work_area: Option<TimeSpan>,
+    /// Where the app puts keys dragged with the pointer (`time_grid_set`); absent: on every frame.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_grid: Option<super::snap::TimeGrid>,
     /// The output section (only in `composition_list`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<OutputView>,
+    /// Its motion blur switch and shutter (`composition_update`); absent while they are the defaults.
+    #[serde(default, skip_serializing_if = "super::blur::MotionBlur::is_default")]
+    pub motion_blur: super::blur::MotionBlur,
 }
 
 /// How the composition exports by default, and what that format won't carry (spec MO22.4.1), as the Output
@@ -173,6 +200,11 @@ pub struct OutputView {
     pub scale: f32,
     /// Whether that format keeps transparency.
     pub has_alpha: bool,
+    /// An exact size instead of `scale` (MO22.3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixed_size: Option<super::output::FixedSize>,
+    /// What a render draws by default (MO22.1).
+    pub range: RenderRange,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<super::output::CompatibilityNote>,
 }
@@ -233,12 +265,20 @@ pub struct LayerView {
     /// It turns to face where its motion path heads (`layer_update`).
     #[serde(default, skip_serializing_if = "is_false")]
     pub orient_along_path: bool,
+    /// Its motion blur switch (`layer_update`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub has_motion_blur: bool,
     /// Its track matte (`layer_update`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub matte: Option<MatteView>,
     /// The node it follows (`layer_update`'s `parent`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<NodeView>,
+    /// Its still anchor, pixels from the node's centre (`layer_anchor_set`); left out at the centre.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub anchor_x: f32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub anchor_y: f32,
 }
 
 /// A layer's track matte, its source named as tools take it.
@@ -328,11 +368,21 @@ pub fn queue_views(doc: &Document) -> Vec<QueueItemView> {
                 format: item.format,
                 scale: item.scale,
                 range: item.range,
+                enabled: item.enabled,
+                fps: item.fps.or(composition.map(|composition| composition.fps)),
+                fps_is_own: item.fps.is_some(),
+                quality: item.quality,
+                fixed_size: item.fixed_size,
+                formats: item.formats(),
+                folder: item.folder_or_default().to_owned(),
+                name: item.name.clone(),
+                overwrite: item.overwrite,
                 range_label: item.range.label(composition),
                 start_ms,
                 end_ms,
                 frames,
                 error,
+                has_motion_blur: item.has_motion_blur,
             }
         })
         .collect()
@@ -351,6 +401,8 @@ pub fn list(doc: &Document) -> TimelineView {
                     format,
                     scale: composition.output.scale,
                     has_alpha: format.has_alpha(),
+                    fixed_size: composition.output.fixed_size,
+                    range: composition.output.range,
                     notes: super::output::compatibility(doc, composition, format),
                 };
                 CompositionView { output: Some(output), ..summary(doc, composition) }
@@ -409,7 +461,9 @@ fn summary(doc: &Document, composition: &Composition) -> CompositionView {
         instances: Vec::new(),
         markers: marker_views(doc, composition),
         work_area: composition.work_area.map(|_| composition.play_span()),
+        time_grid: Some(composition.time_grid).filter(|grid| !grid.is_default()),
         output: None,
+        motion_blur: composition.motion_blur,
     }
 }
 
@@ -456,12 +510,15 @@ fn layer_view(doc: &Document, composition: &Composition, layer: &TimeLayer, read
             Vec::new()
         },
         orient_along_path: layer.orient_along_path,
+        has_motion_blur: layer.has_motion_blur,
         matte: layer.matte.map(|matte| MatteView {
             source: node_view(doc, matte.source),
             mode: matte.mode,
             is_source_shown: matte.is_source_shown,
         }),
         parent: layer.parent.map(|parent| node_view(doc, parent)),
+        anchor_x: layer.anchor_x,
+        anchor_y: layer.anchor_y,
     }
 }
 

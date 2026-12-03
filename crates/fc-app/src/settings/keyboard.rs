@@ -1,10 +1,13 @@
 //! Settings › Keyboard shortcuts (pen `QLbyW`; rows `Settings/ShortcutRow` `E5iD0L`; states: recording `RrppN`,
 //! conflict `dhe5L`, search `EWiIu`, no match `g5PgPL`, restore confirm `jwk3g`).
 //!
-//! The top bar searches by action or keys, picks the set (After Effects, the default, or the user's custom set)
-//! and restores the defaults after a `Settings/Confirm`. Under it, every shortcut by group (`shortcuts::catalog`):
-//! click a row's keys and press new ones (Esc cancels); keys another shortcut uses name it and offer to take them;
-//! the arrow on a changed row gives its default keys back; the switch turns it off.
+//! The top bar searches by action or keys, picks the set (After Effects, the default, or one of the user's own:
+//! save as, rename, delete in `keyboard_sets.rs`) and restores the defaults after a `Settings/Confirm`. Under it,
+//! every shortcut by group (`shortcuts::catalog`), also the ones with no default key: click a row's keys and press
+//! new ones (Esc cancels); the plus on a hovered row adds another combination and the cross removes the keys; keys
+//! another shortcut uses name it and offer to take them; keys the system keeps are refused with the reason; a panel
+//! shortcut that covers an app one gets a warning line; the arrow on a changed row gives its default keys back; the
+//! switch turns it off.
 //!
 //! MCP parity: every change is a `PrefsSet` (`shortcut_set`, `custom_shortcuts`, `shortcuts_on`,
 //! `restores_default_shortcuts`) applied through `super::apply`, the same path `prefs_set` takes, so its checks
@@ -12,19 +15,22 @@
 
 #[path = "keyboard_row.rs"]
 mod row;
+#[path = "keyboard_sets.rs"]
+mod sets;
 
 use super::rows::{self, Confirm, ConfirmAnswer};
 use crate::app::FrankApp;
 use crate::i18n::tr;
 use crate::icons::{self, Icon};
-use crate::shortcuts::catalog::{self, Entry};
+use crate::shortcuts::catalog::{self, Entry, Level};
 use crate::shortcuts::chord;
 use crate::shortcuts::user_set::{self, UserKeys};
 use crate::theme;
 use crate::widgets::{self, ButtonKind, ButtonSize, SelectOption};
 use eframe::egui::{self, Event, Key, KeyboardShortcut, Sense, Ui, pos2, vec2};
-use fc_core::remote::{KeyboardLayout, PrefsSet, ShortcutSet};
+use fc_core::remote::{KeyboardLayout, PrefsSet};
 use row::{RowAction, RowState, RowView};
+use sets::NameDialog;
 use std::collections::BTreeMap;
 
 /// The bar over the list (pen `Toolbar`): 16 px above, 8 below, 8 between its controls; the set select is 192 wide.
@@ -55,7 +61,14 @@ pub struct KeyboardState {
     recorded: Option<KeyboardShortcut>,
     /// A row whose new keys another shortcut already uses.
     conflict: Option<Conflict>,
+    /// A row whose new keys the system keeps.
+    refusal: Option<Refusal>,
+    /// The recording row adds a combination to its keys instead of replacing them (the plus button).
+    adds_keys: bool,
     is_confirming_restore: bool,
+    /// The Save as and Rename dialog of the set menu.
+    name_dialog: Option<NameDialog>,
+    is_confirming_delete: bool,
 }
 
 /// Keys the user pressed for `id` that `other` already answers.
@@ -64,6 +77,16 @@ struct Conflict {
     id: &'static str,
     chord: KeyboardShortcut,
     other: &'static Entry,
+    /// The keys were meant as one more combination, not as the only one.
+    adds: bool,
+}
+
+/// Keys the user pressed for `id` that the operating system keeps (MO27.1.7).
+#[derive(Clone, Copy, Debug)]
+struct Refusal {
+    id: &'static str,
+    chord: KeyboardShortcut,
+    reason: &'static str,
 }
 
 impl KeyboardState {
@@ -78,6 +101,7 @@ impl KeyboardState {
         if !is_page_open {
             self.recording = None;
             self.recorded = None;
+            self.adds_keys = false;
             return false;
         }
         let layout = crate::prefs::get().keyboard_layout;
@@ -87,6 +111,7 @@ impl KeyboardState {
                 if *key == Key::Escape {
                     self.recording = None;
                     self.recorded = None;
+                    self.adds_keys = false;
                     break;
                 }
                 let key = crate::shortcuts::shortcut_key(*key, *physical_key, layout);
@@ -130,6 +155,8 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
         run_action(app, entry, action);
     }
     restore_confirm(app, ui.ctx(), &prefs);
+    sets::name_dialog(app, ui.ctx());
+    sets::delete_confirm(app, ui.ctx(), &prefs);
 }
 
 fn keyboard_layout(app: &mut FrankApp, ui: &mut Ui, mut layout: KeyboardLayout) {
@@ -161,20 +188,13 @@ fn toolbar(app: &mut FrankApp, ui: &mut Ui, prefs: &crate::prefs::Prefs) {
             let restore = ui.add_enabled_ui(can_restore, |ui| {
                 widgets::button(ui, ButtonKind::Secondary, ButtonSize::Small, None, "Restore defaults")
             });
-            let mut shortcut_set = prefs.shortcut_set;
-            let options = [
-                SelectOption { value: ShortcutSet::AfterEffects, label: "After Effects (default)" },
-                // ponytail: one custom set; naming, copying and deleting sets (MO27.1.5) come later.
-                SelectOption { value: ShortcutSet::Custom, label: "Custom" },
-            ];
-            let set_select = widgets::select(ui, "fc-shortcut-set", &mut shortcut_set, &options, SET_SELECT_WIDTH);
+            let picked_set = sets::set_select(ui, prefs, SET_SELECT_WIDTH);
             let search_width = ui.available_width();
             widgets::Input::search(&mut app.settings.keyboard.query)
                 .hint("Search shortcuts")
                 .width(search_width)
                 .id_salt("fc-shortcuts-search")
                 .show(ui);
-            let picked_set = if set_select.changed() { Some(shortcut_set) } else { None };
             (restore.inner.clicked(), picked_set)
         },
     );
@@ -183,9 +203,8 @@ fn toolbar(app: &mut FrankApp, ui: &mut Ui, prefs: &crate::prefs::Prefs) {
     if wants_restore {
         app.settings.keyboard.is_confirming_restore = true;
     }
-    if let Some(shortcut_set) = picked_set {
-        app.settings.keyboard.conflict = None;
-        super::apply(app, &PrefsSet { shortcut_set: Some(shortcut_set), ..Default::default() });
+    if let Some(action) = picked_set {
+        sets::run(app, action, prefs);
     }
 }
 
@@ -197,7 +216,11 @@ fn matches_query(entry: &Entry, keys: &UserKeys, query: &str) -> bool {
     if entry.name.to_lowercase().contains(query) || entry.group.label().to_lowercase().contains(query) {
         return true;
     }
-    keys.keys_of(entry).iter().any(|keys| chord::label(keys).to_lowercase().contains(query))
+    if keys.keys_of(entry).iter().any(|keys| chord::label(keys).to_lowercase().contains(query)) {
+        return true;
+    }
+    // The typed `*` also answers a search for `*` while it has its default keys.
+    entry.typed.is_some_and(|text| query == text && keys.custom(entry.id).is_none())
 }
 
 /// A group's title (`Tools`, `Edit`).
@@ -242,32 +265,50 @@ fn no_match(ui: &mut Ui, query: &str) {
 
 /// What `entry`'s row shows this frame.
 fn row_view<'a>(state: &KeyboardState, entry: &'a Entry, keys: &'a UserKeys) -> RowView<'a> {
-    let row_state = match (state.recording, state.conflict) {
-        (Some(id), _) if id == entry.id => RowState::Recording,
-        (_, Some(conflict)) if conflict.id == entry.id => RowState::Conflict {
+    let row_state = match (state.recording, state.conflict, state.refusal) {
+        (Some(id), _, _) if id == entry.id => RowState::Recording { adds: state.adds_keys },
+        (_, Some(conflict), _) if conflict.id == entry.id => RowState::Conflict {
             chord: conflict.chord,
             other_name: conflict.other.name,
             can_take: conflict.other.can_change(),
         },
+        (_, _, Some(refusal)) if refusal.id == entry.id => {
+            RowState::Reserved { chord: refusal.chord, reason: refusal.reason }
+        }
         _ => RowState::Idle,
     };
+    let has_custom_keys = keys.custom(entry.id).is_some();
     RowView {
         entry,
         keys: keys.keys_of(entry),
         is_on: keys.is_on(entry.id),
-        has_custom_keys: keys.custom(entry.id).is_some(),
+        has_custom_keys,
         state: row_state,
+        warning: if has_custom_keys { shadow_warning(entry, keys) } else { None },
+        can_add: keys.keys_of(entry).len() < user_set::MAX_CHORDS_PER_SHORTCUT,
     }
+}
+
+/// The line under a panel shortcut whose keys cover an app or mode shortcut's (MO27.1.4): a warning, the keys work.
+fn shadow_warning(entry: &Entry, keys: &UserKeys) -> Option<String> {
+    if !matches!(entry.level, Level::Panel(_)) || !keys.is_on(entry.id) {
+        return None;
+    }
+    let shadowed = keys.keys_of(entry).iter().find_map(|chord| Some((chord, keys.shadowed_by(entry, *chord)?)));
+    shadowed.map(|(chord, other)| user_set::shadow_message(entry, other, chord))
 }
 
 fn run_action(app: &mut FrankApp, entry: &'static Entry, action: RowAction) {
     let state = &mut app.settings.keyboard;
     match action {
-        RowAction::Record => {
+        RowAction::Record | RowAction::AddKeys => {
             state.conflict = None;
+            state.refusal = None;
             state.recorded = None;
             // A second click on the recording box stops recording.
-            state.recording = if state.recording == Some(entry.id) { None } else { Some(entry.id) };
+            let is_same_row = state.recording == Some(entry.id);
+            state.adds_keys = action == RowAction::AddKeys;
+            state.recording = if is_same_row { None } else { Some(entry.id) };
         }
         RowAction::SetOn(is_on) => {
             let shortcuts_on = BTreeMap::from([(entry.id.to_owned(), is_on)]);
@@ -277,40 +318,69 @@ fn run_action(app: &mut FrankApp, entry: &'static Entry, action: RowAction) {
             let custom = BTreeMap::from([(entry.id.to_owned(), None)]);
             super::apply(app, &PrefsSet { custom_shortcuts: Some(custom), ..Default::default() });
         }
-        RowAction::CancelConflict => state.conflict = None,
+        RowAction::Remove => super::apply(app, &keys_set(&[(entry, Vec::new())])),
+        RowAction::CancelConflict => {
+            state.conflict = None;
+            state.refusal = None;
+        }
         RowAction::TakeKeys => take_conflicting_keys(app),
     }
 }
 
-/// Gives the recorded keys to their row, or holds them as a conflict when another shortcut that is on uses them.
+/// Gives the recorded keys to their row, or holds them as a conflict when another shortcut that is on uses them,
+/// or refuses them when the system keeps them.
 fn finish_recording(app: &mut FrankApp) {
     let state = &mut app.settings.keyboard;
     let (Some(id), Some(recorded)) = (state.recording, state.recorded) else { return };
+    let adds = state.adds_keys;
     state.recording = None;
     state.recorded = None;
+    state.adds_keys = false;
     let Some(entry) = catalog::entry(id) else { return };
+    if let Some(reason) = chord::reserved_reason(&recorded) {
+        state.refusal = Some(Refusal { id, chord: recorded, reason });
+        return;
+    }
     // The change goes into the custom set as saved, so that is what the keys must be free in.
     let saved = UserKeys::saved(&crate::prefs::get());
     if let Some(other) = saved.taken_by(entry, recorded) {
-        state.conflict = Some(Conflict { id, chord: recorded, other });
+        state.conflict = Some(Conflict { id, chord: recorded, other, adds });
         return;
     }
-    super::apply(app, &keys_set(&[(entry, vec![recorded])]));
+    let keys = keys_after_recording(&crate::prefs::get(), entry, recorded, adds);
+    super::apply(app, &keys_set(&[(entry, keys)]));
+}
+
+/// The keys `entry` has once `recorded` is added to them, or replaces them.
+fn keys_after_recording(
+    prefs: &crate::prefs::Prefs,
+    entry: &Entry,
+    recorded: KeyboardShortcut,
+    adds: bool,
+) -> Vec<KeyboardShortcut> {
+    if !adds {
+        return vec![recorded];
+    }
+    // Added to the keys the custom set has for it (the change goes into the custom set, whichever set is in use).
+    let mut keys = UserKeys::saved(prefs).keys_of(entry).to_vec();
+    let recorded_normalized = chord::normalized_chord(recorded);
+    if !keys.iter().any(|existing| chord::normalized_chord(*existing) == recorded_normalized) {
+        keys.push(recorded);
+    }
+    keys
 }
 
 /// The conflict's "Use for …": the row gets the keys and the other shortcut loses them.
 fn take_conflicting_keys(app: &mut FrankApp) {
     let Some(conflict) = app.settings.keyboard.conflict.take() else { return };
     let Some(entry) = catalog::entry(conflict.id) else { return };
-    let saved = UserKeys::saved(&crate::prefs::get());
+    let prefs = crate::prefs::get();
+    let saved = UserKeys::saved(&prefs);
     let taken = chord::normalized_chord(conflict.chord);
-    let other_keys: Vec<KeyboardShortcut> = saved
-        .keys_of(conflict.other)
-        .iter()
-        .copied()
-        .filter(|keys| chord::normalized_chord(*keys) != taken)
-        .collect();
-    super::apply(app, &keys_set(&[(entry, vec![conflict.chord]), (conflict.other, other_keys)]));
+    let other_keys: Vec<KeyboardShortcut> =
+        saved.keys_of(conflict.other).iter().copied().filter(|keys| chord::normalized_chord(*keys) != taken).collect();
+    let keys = keys_after_recording(&prefs, entry, conflict.chord, conflict.adds);
+    super::apply(app, &keys_set(&[(entry, keys), (conflict.other, other_keys)]));
 }
 
 /// A `prefs_set` that gives each entry its keys.

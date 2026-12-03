@@ -3,13 +3,16 @@
 
 use super::{
     CompositionCreate, CompositionDelete, CompositionDuplicate, CompositionUpdate, LayerTimingUpdate, LayersSequence,
-    LayersStagger, MAX_NAME_CHARS, Result, Run, check_time,
+    LayersStagger, MAX_NAME_CHARS, Result, Run, StaggerOrder, check_time,
 };
 use crate::design_tree::spec::{ColorChoice, ColorValue};
 use crate::model::Item;
+use crate::motion::blur;
 use crate::motion::composition::{Composition, MAX_DURATION_MS, MAX_FPS, MIN_FPS, Repeat, SAME_INSTANT_MS};
+use crate::motion::easing::{self, Easing, Interpolation};
 use crate::motion::target;
 use crate::model::Rgba;
+use std::collections::HashMap;
 
 impl Run<'_> {
     pub(super) fn composition_create(&mut self, create: &CompositionCreate) -> Result<()> {
@@ -122,6 +125,27 @@ impl Run<'_> {
         }
         if let Some(scale) = update.scale {
             composition.output.scale = crate::motion::output::check_scale(scale)?;
+        }
+        if let Some(fixed_size) = update.fixed_size {
+            composition.output.fixed_size = fixed_size.map(crate::motion::output::FixedSize::checked).transpose()?;
+        }
+        if let Some(range) = &update.range {
+            composition.output.range = range.resolve(composition)?;
+        }
+        if let Some(has_motion_blur) = update.has_motion_blur {
+            composition.motion_blur.is_on = has_motion_blur;
+        }
+        if let Some(angle) = update.shutter_angle {
+            composition.motion_blur.shutter_angle = blur::check_shutter_angle(angle)?;
+        }
+        if let Some(phase) = update.shutter_phase {
+            composition.motion_blur.shutter_phase = blur::check_shutter_phase(phase)?;
+        }
+        if let Some(samples) = update.blur_samples {
+            composition.motion_blur.samples = blur::check_samples(samples)?;
+        }
+        if update.width.is_some() || update.height.is_some() {
+            self.resize_frame(index, update.width, update.height)?;
         }
         if update.is_default {
             self.make_default(index)?;
@@ -276,21 +300,55 @@ impl Run<'_> {
     }
 
     pub(super) fn layers_stagger(&mut self, stagger: &LayersStagger) -> Result<()> {
-        let (index, nodes) = self.nodes(&stagger.composition, &stagger.nodes)?;
+        let (index, mut nodes) = self.nodes(&stagger.composition, &stagger.nodes)?;
         let interval_ms = check_time(stagger.interval_ms, "interval_ms")?;
+        let curve = match stagger.easing {
+            Some(easing) => Some(spread_curve(easing)?),
+            None => None,
+        };
+        self.order_nodes(&mut nodes, stagger.order.unwrap_or_default());
         let composition = &mut self.compositions[index];
         let first_start = composition.layer(nodes[0]).map_or(0.0, |layer| layer.start_ms());
         let start_ms = match stagger.start_ms {
             Some(start_ms) => check_time(start_ms, "start_ms")?,
             None => first_start,
         };
+        let last_position = nodes.len().saturating_sub(1);
         for (position, node) in nodes.into_iter().enumerate() {
             let layer = composition.layer_mut(node);
-            let wanted = start_ms + interval_ms * position as f32;
+            // How many intervals after the start this node begins: its place, or where the curve puts it.
+            // The first and last keep their exact place: the curve's solver leaves float dust at the ends.
+            let steps = match curve {
+                Some((out, into)) if position > 0 && position < last_position => {
+                    easing::progress(out, into, position as f32 / last_position as f32) * last_position as f32
+                }
+                _ => position as f32,
+            };
+            let wanted = start_ms + interval_ms * steps;
             let delta = wanted - layer.start_ms();
             layer.shift(delta);
         }
         Ok(())
+    }
+
+    /// Sorts `nodes` for a stagger: as listed, by the layers panel, or by where they are in the viewer.
+    fn order_nodes(&self, nodes: &mut [crate::Id], order: StaggerOrder) {
+        let stack: HashMap<crate::Id, usize> =
+            self.doc.items.iter().enumerate().map(|(position, item)| (item.id, position)).collect();
+        let place = |node: &crate::Id| stack.get(node).and_then(|position| self.doc.items.get(*position));
+        let x = |node: &crate::Id| place(node).map_or(0.0, |item| item.transform.pos.x);
+        let y = |node: &crate::Id| place(node).map_or(0.0, |item| item.transform.pos.y);
+        let layer = |node: &crate::Id| stack.get(node).copied().unwrap_or(0);
+        match order {
+            StaggerOrder::Selection => {}
+            // The front-most layer is the last item of the board and the first row of the panel.
+            StaggerOrder::TopDown => nodes.sort_by_key(|node| std::cmp::Reverse(layer(node))),
+            StaggerOrder::BottomUp => nodes.sort_by_key(layer),
+            StaggerOrder::LeftToRight => nodes.sort_by(|a, b| x(a).total_cmp(&x(b))),
+            StaggerOrder::RightToLeft => nodes.sort_by(|a, b| x(b).total_cmp(&x(a))),
+            StaggerOrder::TopToBottom => nodes.sort_by(|a, b| y(a).total_cmp(&y(b))),
+            StaggerOrder::BottomToTop => nodes.sort_by(|a, b| y(b).total_cmp(&y(a))),
+        }
     }
 
     pub(super) fn layers_sequence(&mut self, sequence: &LayersSequence) -> Result<()> {
@@ -394,4 +452,14 @@ pub(super) fn color(value: &ColorValue) -> Result<Rgba> {
         // ponytail: Motion colours are plain; a `$variable` (and its modes) needs the palette at evaluation time.
         ColorChoice::Variable(name) => Err(format!("`${name}`: Motion takes #hex colours, not variables, for now")),
     }
+}
+
+/// The two sides of the curve a stagger spreads starts along; a hold or a spring doesn't spread anything.
+fn spread_curve(easing: Easing) -> Result<(Interpolation, Interpolation)> {
+    let (out, into) = easing.sides()?;
+    let is_stepped = |side: Interpolation| matches!(side, Interpolation::Hold | Interpolation::Spring(_));
+    if is_stepped(out) || is_stepped(into) {
+        return Err("a stagger's easing is a curve: use linear, ease_in, ease_out, ease_in_out or [x1, y1, x2, y2]".into());
+    }
+    Ok((out, into))
 }

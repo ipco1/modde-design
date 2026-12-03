@@ -34,6 +34,7 @@ mod links;
 mod map;
 mod motion;
 mod motion_output;
+mod motion_view;
 mod organisation;
 mod output;
 mod page;
@@ -242,6 +243,7 @@ pub fn tools() -> Vec<Tool> {
         vector::tools(),
         motion::tools(),
         motion_output::tools(),
+        motion_view::tools(),
     ];
     families.into_iter().flatten().collect()
 }

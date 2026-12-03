@@ -6,13 +6,16 @@
 //! None of these keys fires while a text field has the keyboard.
 
 use super::edit::markers::AreaEnd;
+use super::edit::layers::Stack;
 use super::edit::{self, EasingChoice, KeyRef, LayerEnd};
 use super::viewer::CreateTool;
-use super::{MotionTool, bars, composition, timeline};
+use super::bars::QuickAnimation;
+use super::{MotionTool, bars, composition, layer_columns, timeline};
 use crate::app::FrankApp;
 use crate::shortcuts::{Binding, Group, Keys, Scope};
 use eframe::egui::{Key, KeyboardShortcut, Modifiers};
 use fc_core::motion::composition::Property;
+use std::time::Instant;
 
 const NONE: Modifiers = Modifiers::NONE;
 const SHIFT: Modifiers = Modifiers::SHIFT;
@@ -21,6 +24,7 @@ const COMMAND: Modifiers = Modifiers::COMMAND;
 const ALT_SHIFT: Modifiers = Modifiers::ALT.plus(Modifiers::SHIFT);
 const COMMAND_SHIFT: Modifiers = Modifiers::COMMAND.plus(Modifiers::SHIFT);
 const COMMAND_ALT: Modifiers = Modifiers::COMMAND.plus(Modifiers::ALT);
+const COMMAND_ALT_SHIFT: Modifiers = Modifiers::COMMAND.plus(Modifiers::ALT).plus(Modifiers::SHIFT);
 
 /// Frames a Shift step moves (After Effects' ten).
 const BIG_STEP: f32 = 10.0;
@@ -31,6 +35,14 @@ const VIEWER_ZOOM_STEP: f32 = 1.25;
 
 const fn key(modifiers: Modifiers, key: Key) -> KeyboardShortcut {
     KeyboardShortcut::new(modifiers, key)
+}
+
+/// A Motion command with no default key (After Effects has none for it): listed in Settings so the user can give it
+/// one (MO27.1.2).
+macro_rules! bind_free {
+    ($group:ident, $id:literal, $name:literal, $run:expr) => {
+        Binding { id: $id, name: $name, group: Group::$group, keys: Keys::Consume(&[]), scope: Scope::App, run: $run }
+    };
 }
 
 /// One Motion binding: its group (a `Group` variant), stable id, name in Settings, what it runs and its keys.
@@ -70,8 +82,18 @@ pub const BINDINGS: &[Binding] = &[
         |app| go_to_layer_end(app, LayerEnd::In), key(NONE, Key::I)),
     bind!(MotionPlayback, "motion.go_to_layer_out", "Go to the layer's out point",
         |app| go_to_layer_end(app, LayerEnd::Out), key(NONE, Key::O)),
-    // Work area and markers (MO13): B and N at the playhead, Shift+Home and Shift+End go to its ends; `*` is read
-    // as typed text in `timeline::markers::handle_star_key`.
+    // Work area and markers (MO13): B and N at the playhead, Shift+Home and Shift+End go to its ends. `*` is the
+    // character typed (the numeric keypad's, Shift+8 on a US keyboard), which is no key, so it is `Keys::Typed`; the
+    // user can give the marker any key combination instead.
+    Binding {
+        id: "motion.add_marker",
+        name: "Add a marker at the playhead",
+        group: Group::MotionPlayback,
+        keys: Keys::Typed("*", key(SHIFT, Key::Num8)),
+        scope: Scope::App,
+        run: add_marker,
+    },
+    bind!(MotionPlayback, "motion.go_to_time", "Go to a time…", bars::open_time_entry, key(ALT_SHIFT, Key::J)),
     bind!(MotionPlayback, "motion.work_area_start_here", "Start the work area here",
         |app| edit::markers::work_area_at_playhead(app, AreaEnd::Start), key(NONE, Key::B)),
     bind!(MotionPlayback, "motion.work_area_end_here", "End the work area here",
@@ -80,13 +102,25 @@ pub const BINDINGS: &[Binding] = &[
         |app| go_to_work_area(app, AreaEnd::Start), key(SHIFT, Key::Home)),
     bind!(MotionPlayback, "motion.go_to_work_area_end", "Go to the work area's end",
         |app| go_to_work_area(app, AreaEnd::End), key(SHIFT, Key::End)),
-    // Tools (Viewer).
+    // Tools (Viewer). Holding Space is the temporary hand: `viewer.rs` reads it with `shortcuts::is_held`, so the
+    // binding has nothing to run.
+    Binding {
+        id: "motion.hand_hold",
+        name: "Hand while held",
+        group: Group::MotionTools,
+        keys: Keys::Held(&[key(NONE, Key::Space)]),
+        scope: Scope::App,
+        run: |_| {},
+    },
     bind!(MotionTools, "motion.tool_select", "Selection",
         |app| bars::set_tool(app, MotionTool::Select), key(NONE, Key::V)),
     bind!(MotionTools, "motion.tool_hand", "Hand", |app| bars::set_tool(app, MotionTool::Hand), key(NONE, Key::H)),
     bind!(MotionTools, "motion.tool_zoom", "Zoom", |app| bars::set_tool(app, MotionTool::Zoom), key(NONE, Key::Z)),
     bind!(MotionTools, "motion.tool_rotate", "Rotate",
         |app| bars::set_tool(app, MotionTool::Rotate), key(NONE, Key::W)),
+    bind!(MotionTools, "motion.tool_anchor", "Anchor point",
+        |app| bars::set_tool(app, MotionTool::Anchor), key(NONE, Key::Y)),
+    bind!(MotionTools, "motion.tool_pen", "Pen", |app| app.motion_ui.viewer.create_tool = CreateTool::Pen, key(NONE, Key::G)),
     bind!(MotionTools, "motion.tool_shape", "Shapes (again: next shape)", next_shape_tool, key(NONE, Key::Q)),
     bind!(MotionTools, "motion.tool_text", "Text",
         |app| app.motion_ui.viewer.create_tool = CreateTool::Text, key(COMMAND, Key::T)),
@@ -100,22 +134,35 @@ pub const BINDINGS: &[Binding] = &[
     bind!(MotionViewer, "motion.viewer_fit", "Fit",
         |app| app.motion_ui.viewer.fit_requested = true, key(SHIFT, Key::Slash)),
     bind!(MotionViewer, "motion.viewer_fit_within_100", "Fit, at most 100 %", fit_within_100, key(ALT, Key::Slash)),
+    // Layer list columns (MO8.2, MO7.5.2): Mode, rename, the eye of the selection, switches and modes. Shift+`=` is
+    // also the time zoom's second key in other layouts, so these come first.
+    bind!(MotionLayers, "motion.next_blend_mode", "Next blend mode",
+        |app| layer_columns::cycle_blend(app, 1), key(SHIFT, Key::Equals), key(SHIFT, Key::Plus)),
+    bind!(MotionLayers, "motion.previous_blend_mode", "Previous blend mode",
+        |app| layer_columns::cycle_blend(app, -1), key(SHIFT, Key::Minus)),
+    bind!(MotionLayers, "motion.rename_layer", "Rename the layer",
+        layer_columns::begin_rename_selected, key(NONE, Key::Enter)),
+    bind!(MotionLayers, "motion.toggle_selected_eyes", "Show or hide the selected layers",
+        layer_columns::toggle_eye_of_selected, key(COMMAND_ALT_SHIFT, Key::V)),
+    bind!(MotionTimeline, "motion.switches_and_modes", "Switches and modes columns",
+        |app| app.motion_ui.timeline.columns.cycle_view(), key(NONE, Key::F4)),
     // Timeline view.
     bind!(MotionTimeline, "motion.time_zoom_in", "Zoom the time in",
-        |app| timeline::zoom_by(app, 1.5), key(NONE, Key::Equals), key(SHIFT, Key::Equals), key(NONE, Key::Plus)),
+        |app| timeline::zoom_by(app, 1.5), key(NONE, Key::Equals), key(NONE, Key::Plus)),
     bind!(MotionTimeline, "motion.time_zoom_out", "Zoom the time out",
         |app| timeline::zoom_by(app, 1.0 / 1.5), key(NONE, Key::Minus)),
     bind!(MotionTimeline, "motion.time_zoom_frames", "Zoom to frames", zoom_to_frames, key(NONE, Key::Semicolon)),
     bind!(MotionTimeline, "motion.time_fit", "Fit the composition", fit_time, key(SHIFT, Key::Semicolon)),
     bind!(MotionTimeline, "motion.show_playhead", "Bring the playhead into view",
         timeline::show_playhead, key(NONE, Key::D)),
+    bind!(MotionTimeline, "motion.maximize_panel", "Maximize or restore the timeline", toggle_maximized,
+        key(NONE, Key::Backtick)),
     bind!(MotionTimeline, "motion.graph_editor", "Graph editor or layers",
         |app| app.motion_ui.timeline.shows_graph = !app.motion_ui.timeline.shows_graph, key(SHIFT, Key::F3)),
     // Properties: reveal (P, S, R, T, U; Shift adds) and set keys (Alt+Shift).
     bind!(MotionProperties, "motion.reveal_position", "Position only",
         |app| reveal(app, &[Property::X, Property::Y], Reveal::Only), key(NONE, Key::P)),
-    bind!(MotionProperties, "motion.reveal_scale", "Scale only",
-        |app| reveal(app, &[Property::Scale], Reveal::Only), key(NONE, Key::S)),
+    bind!(MotionProperties, "motion.reveal_scale", "Scale only (twice: selected properties)", press_s, key(NONE, Key::S)),
     bind!(MotionProperties, "motion.reveal_rotation", "Rotation only",
         |app| reveal(app, &[Property::Rotation], Reveal::Only), key(NONE, Key::R)),
     bind!(MotionProperties, "motion.reveal_opacity", "Opacity only",
@@ -128,7 +175,17 @@ pub const BINDINGS: &[Binding] = &[
         |app| reveal(app, &[Property::Rotation], Reveal::Add), key(SHIFT, Key::R)),
     bind!(MotionProperties, "motion.reveal_add_opacity", "Show opacity too",
         |app| reveal(app, &[Property::Opacity], Reveal::Add), key(SHIFT, Key::T)),
-    bind!(MotionProperties, "motion.reveal_animated", "Animated properties only", reveal_animated, key(NONE, Key::U)),
+    bind!(MotionProperties, "motion.reveal_anchor", "Anchor point only",
+        |app| reveal(app, &[Property::AnchorX, Property::AnchorY], Reveal::Only), key(NONE, Key::A)),
+    bind!(MotionProperties, "motion.reveal_add_anchor", "Show anchor point too",
+        |app| reveal(app, &[Property::AnchorX, Property::AnchorY], Reveal::Add), key(SHIFT, Key::A)),
+    // ponytail: After Effects has no key for the size; E (effects there) is free in Motion. The owner may pick another.
+    bind!(MotionProperties, "motion.reveal_size", "Width and height only",
+        |app| reveal(app, &[Property::Width, Property::Height], Reveal::Only), key(NONE, Key::E)),
+    bind!(MotionProperties, "motion.reveal_add_size", "Show width and height too",
+        |app| reveal(app, &[Property::Width, Property::Height], Reveal::Add), key(SHIFT, Key::E)),
+    bind!(MotionProperties, "motion.reveal_animated", "Animated properties only (twice: modified)",
+        press_u, key(NONE, Key::U)),
     bind!(MotionProperties, "motion.key_position", "Add or remove a position key",
         |app| edit::toggle_selected_keys(app, &[Property::X, Property::Y]), key(ALT_SHIFT, Key::P)),
     bind!(MotionProperties, "motion.key_scale", "Add or remove a scale key",
@@ -137,6 +194,10 @@ pub const BINDINGS: &[Binding] = &[
         |app| edit::toggle_selected_keys(app, &[Property::Rotation]), key(ALT_SHIFT, Key::R)),
     bind!(MotionProperties, "motion.key_opacity", "Add or remove an opacity key",
         |app| edit::toggle_selected_keys(app, &[Property::Opacity]), key(ALT_SHIFT, Key::T)),
+    bind!(MotionProperties, "motion.key_anchor", "Add or remove an anchor point key",
+        |app| edit::toggle_selected_keys(app, &[Property::AnchorX, Property::AnchorY]), key(ALT_SHIFT, Key::A)),
+    bind!(MotionProperties, "motion.key_size", "Add or remove a width and height key",
+        |app| edit::toggle_selected_keys(app, &[Property::Width, Property::Height]), key(ALT_SHIFT, Key::E)),
     // Keys: easing, move, copy, paste, delete, select.
     bind!(MotionKeyframes, "motion.easy_ease", "Easy ease",
         |app| ease_selected(app, EasingChoice::EasyEase), key(NONE, Key::F9)),
@@ -156,7 +217,9 @@ pub const BINDINGS: &[Binding] = &[
         |app| nudge_keys(app, -BIG_STEP), key(ALT_SHIFT, Key::ArrowLeft)),
     bind!(MotionKeyframes, "motion.copy_keys", "Copy keys", edit::copy_keys, key(COMMAND, Key::C)),
     bind!(MotionKeyframes, "motion.paste_keys", "Paste keys", edit::paste_keys, key(COMMAND, Key::V)),
-    bind!(MotionKeyframes, "motion.delete_keys", "Delete keys",
+    // Delete takes the selected keys, else the marker, else the layers, so it works from the viewer too: it is in the
+    // layers' group, whose panels are the timeline and the viewer.
+    bind!(MotionLayers, "motion.delete_keys", "Delete the selected keys, marker or layers",
         delete_selected_keys, key(NONE, Key::Delete), key(NONE, Key::Backspace)),
     bind!(MotionKeyframes, "motion.select_all_keys", "Select all visible keys",
         select_all_keys, key(COMMAND_ALT, Key::A)),
@@ -165,6 +228,20 @@ pub const BINDINGS: &[Binding] = &[
     bind!(MotionLayers, "motion.deselect_all", "Deselect all",
         deselect_all, key(NONE, Key::F2), key(NONE, Key::Escape)),
     bind!(MotionLayers, "motion.select_all_layers", "Select all layers", select_all_layers, key(COMMAND, Key::A)),
+    bind!(MotionLayers, "motion.deselect_layers", "Deselect all layers",
+        |app| app.sel.clear(), key(COMMAND_SHIFT, Key::A)),
+    bind!(MotionLayers, "motion.select_next_layer", "Select the layer below",
+        |app| select_layer_step(app, 1, LayerStep::Select), key(COMMAND, Key::ArrowDown)),
+    bind!(MotionLayers, "motion.select_previous_layer", "Select the layer above",
+        |app| select_layer_step(app, -1, LayerStep::Select), key(COMMAND, Key::ArrowUp)),
+    bind!(MotionLayers, "motion.extend_to_next_layer", "Add the layer below to the selection",
+        |app| select_layer_step(app, 1, LayerStep::Extend), key(COMMAND_SHIFT, Key::ArrowDown)),
+    bind!(MotionLayers, "motion.extend_to_previous_layer", "Add the layer above to the selection",
+        |app| select_layer_step(app, -1, LayerStep::Extend), key(COMMAND_SHIFT, Key::ArrowUp)),
+    bind!(MotionLayers, "motion.stretch_in_to_playhead", "Stretch the layer's in point to the playhead",
+        |app| stretch_at_playhead(app, LayerEnd::In), key(COMMAND_SHIFT, Key::Comma)),
+    bind!(MotionLayers, "motion.stretch_out_to_playhead", "Stretch the layer's out point to the playhead",
+        |app| stretch_at_playhead(app, LayerEnd::Out), key(COMMAND_ALT, Key::Comma)),
     // Layers: bar ends to the playhead, trim, move, duplicate.
     bind!(MotionLayers, "motion.layer_in_to_playhead", "Move the layer's in point to the playhead",
         |app| edit::layers_to_playhead(app, LayerEnd::In), key(NONE, Key::OpenBracket)),
@@ -183,6 +260,20 @@ pub const BINDINGS: &[Binding] = &[
     bind!(MotionLayers, "motion.layers_later_ten", "Move layers 10 frames later",
         |app| nudge_layers(app, BIG_STEP), key(ALT_SHIFT, Key::PageDown)),
     bind!(MotionLayers, "motion.duplicate_layers", "Duplicate layers", duplicate_layers, key(COMMAND, Key::D)),
+    bind!(MotionLayers, "motion.lock_layers", "Lock or unlock the layers", edit::layers::toggle_lock_selected,
+        key(COMMAND, Key::L)),
+    bind!(MotionLayers, "motion.unlock_all_layers", "Unlock every layer", edit::layers::unlock_all,
+        key(COMMAND_SHIFT, Key::L)),
+    bind!(MotionLayers, "motion.layers_forward", "Bring the layers forward",
+        |app| restack_selected(app, Stack::Forward), key(COMMAND_ALT, Key::ArrowUp)),
+    bind!(MotionLayers, "motion.layers_backward", "Send the layers backward",
+        |app| restack_selected(app, Stack::Backward), key(COMMAND_ALT, Key::ArrowDown)),
+    bind!(MotionLayers, "motion.layers_to_front", "Bring the layers to the front",
+        |app| restack_selected(app, Stack::Front), key(COMMAND_ALT_SHIFT, Key::ArrowUp)),
+    bind!(MotionLayers, "motion.layers_to_back", "Send the layers to the back",
+        |app| restack_selected(app, Stack::Back), key(COMMAND_ALT_SHIFT, Key::ArrowDown)),
+    bind!(MotionLayers, "motion.paste_layers", "Paste layers at the playhead",
+        edit::layers::paste_layers_at_playhead, key(COMMAND_ALT, Key::V)),
     bind!(MotionLayers, "motion.precompose", "Precompose", super::precompose::begin, key(COMMAND_SHIFT, Key::C)),
     // Compositions, queue, tabs.
     bind!(MotionCompositions, "motion.new_composition", "New composition", new_composition, key(COMMAND, Key::N)),
@@ -196,7 +287,38 @@ pub const BINDINGS: &[Binding] = &[
     bind!(MotionCompositions, "motion.close_tab", "Close the tab", close_active_tab, key(COMMAND, Key::W)),
     bind!(MotionCompositions, "motion.previous_tab", "Previous tab", |app| cycle_tab(app, -1), key(SHIFT, Key::Comma)),
     bind!(MotionCompositions, "motion.next_tab", "Next tab", |app| cycle_tab(app, 1), key(SHIFT, Key::Period)),
+    bind!(MotionCompositions, "motion.focus_other_panel", "Switch focus between the viewer and the timeline",
+        |app| app.motion_ui.focus.toggle_viewer_timeline(), key(NONE, Key::Backslash)),
+    // Commands After Effects gives no key (spec Appendix A): listed so the user can assign one.
+    bind_free!(MotionAnimation, "motion.auto_key", "Auto-keyframe on or off",
+        |app| app.motion_ui.is_recording = !app.motion_ui.is_recording),
+    bind_free!(MotionAnimation, "motion.add_keys", "Add keys to the selected layers", bars::add_transform_keys),
+    bind_free!(MotionAnimation, "motion.style_fade_in", "Quick animation: fade in",
+        |app| bars::quick_animation(app, QuickAnimation::FadeIn)),
+    bind_free!(MotionAnimation, "motion.style_slide_in_below", "Quick animation: slide in from below",
+        |app| bars::quick_animation(app, QuickAnimation::SlideInBelow)),
+    bind_free!(MotionAnimation, "motion.style_slide_in_left", "Quick animation: slide in from the left",
+        |app| bars::quick_animation(app, QuickAnimation::SlideInLeft)),
+    bind_free!(MotionAnimation, "motion.style_scale_in", "Quick animation: scale in",
+        |app| bars::quick_animation(app, QuickAnimation::ScaleIn)),
+    bind_free!(MotionAnimation, "motion.style_fade_out", "Quick animation: fade out",
+        |app| bars::quick_animation(app, QuickAnimation::FadeOut)),
+    bind_free!(MotionAnimation, "motion.style_slide_out_down", "Quick animation: slide out down",
+        |app| bars::quick_animation(app, QuickAnimation::SlideOutDown)),
+    bind_free!(MotionAnimation, "motion.stagger", "Stagger the selected layers",
+        |app| {
+            edit::styles::stagger_with(app, &edit::styles::StaggerDraft::default());
+        }),
+    bind_free!(MotionPlayback, "motion.repeat_mode", "Change the repeat mode", bars::cycle_repeat),
+    bind_free!(MotionCompositions, "motion.export_now", "Export now", super::render::export_now),
+    bind_free!(MotionCompositions, "motion.render_queue_start", "Render the queue", super::render::render_all),
 ];
+
+/// `*`: a marker at the playhead, on the selected layer's bar or else on the ruler (MO13.1.3). Works while playing.
+fn add_marker(app: &mut FrankApp) {
+    let layer = edit::selected_nodes(app).into_iter().next();
+    edit::markers::add_at_playhead(app, layer);
+}
 
 fn go_to_end(app: &mut FrankApp) {
     let end = composition(app).map_or(0.0, |composition| composition.duration_ms);
@@ -249,13 +371,10 @@ fn go_to_layer_end(app: &mut FrankApp, end: LayerEnd) {
     super::seek(app, time_ms);
 }
 
-/// Q picks the rectangle, and again the ellipse (MO2.2).
+/// Q picks the rectangle, and again the next shape: ellipse, polygon, star, line (MO2.2).
 fn next_shape_tool(app: &mut FrankApp) {
     let viewer = &mut app.motion_ui.viewer;
-    viewer.create_tool = match viewer.create_tool {
-        CreateTool::Rectangle => CreateTool::Ellipse,
-        CreateTool::Ellipse | CreateTool::Text | CreateTool::None => CreateTool::Rectangle,
-    };
+    viewer.create_tool = super::create_tools::next_shape(viewer.create_tool);
 }
 
 fn zoom_viewer(app: &mut FrankApp, factor: f32) {
@@ -274,6 +393,46 @@ fn zoom_to_frames(app: &mut FrankApp) {
     let Some(frame_ms) = composition(app).map(|composition| composition.frame_ms()) else { return };
     app.motion_ui.timeline.px_per_ms = FRAME_ZOOM_PX / frame_ms;
     timeline::show_playhead(app);
+}
+
+/// The backtick: the timeline fills the window under the toolbar, or goes back to its height. It acts on the panel
+/// under the pointer (MO7.6), and the timeline is the only panel that maximizes.
+fn toggle_maximized(app: &mut FrankApp) {
+    let timeline = &mut app.motion_ui.timeline;
+    if timeline.is_maximized || timeline.is_hovered {
+        timeline.is_maximized = !timeline.is_maximized;
+    }
+}
+
+/// How far Ctrl+arrow moves the layer selection: to the next layer alone, or adding it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LayerStep {
+    Select,
+    Extend,
+}
+
+/// Ctrl+Down and Ctrl+Up select the layer below or above the last selected one; with Shift they add it (MO8.6).
+fn select_layer_step(app: &mut FrankApp, step: isize, mode: LayerStep) {
+    let Some(composition) = composition(app).cloned() else { return };
+    let rows = timeline::rows::current_rows(app, &composition);
+    let selected = edit::selected_nodes(app);
+    let Some(next) = timeline::select::layer_step(&rows, &selected, step) else { return };
+    if mode == LayerStep::Extend {
+        if !app.sel.items.contains(&next) {
+            app.sel.items.push(next);
+        }
+        return;
+    }
+    app.sel.set(next);
+    app.motion_ui.timeline.layer_anchor = Some(next);
+}
+
+/// Ctrl+Shift+`,` and Ctrl+Alt+`,`: stretch each selected layer so its in or out point is at the playhead (MO8.4.3).
+fn stretch_at_playhead(app: &mut FrankApp, end: LayerEnd) {
+    let playhead_ms = app.motion_ui.playhead_ms;
+    for node in edit::selected_nodes(app) {
+        edit::stretch_layer_end(app, node, end, playhead_ms);
+    }
 }
 
 fn fit_time(app: &mut FrankApp) {
@@ -327,6 +486,65 @@ fn reveal(app: &mut FrankApp, properties: &[Property], mode: Reveal) {
     }
 }
 
+/// Whether this press of `press` follows another of the same key within `DOUBLE_PRESS` (UU, SS).
+fn is_double_press(app: &mut FrankApp, press: timeline::RevealPress) -> bool {
+    let now = Instant::now();
+    let timeline = &mut app.motion_ui.timeline;
+    let is_double =
+        matches!(timeline.last_reveal, Some((last, at)) if last == press && now.duration_since(at) < timeline::DOUBLE_PRESS);
+    timeline.last_reveal = if is_double { None } else { Some((press, now)) };
+    is_double
+}
+
+/// U shows the animated properties; UU, two presses in a row, the modified ones (MO9.2.1).
+fn press_u(app: &mut FrankApp) {
+    if is_double_press(app, timeline::RevealPress::Animated) {
+        reveal_where(app, timeline::rows::modified_properties);
+    } else {
+        reveal_animated(app);
+    }
+}
+
+/// S shows only the scale; SS, two presses in a row, the properties of the selected keys (MO9.2.1).
+fn press_s(app: &mut FrankApp) {
+    if is_double_press(app, timeline::RevealPress::Scale) {
+        reveal_selected(app);
+    } else {
+        reveal(app, &[Property::Scale], Reveal::Only);
+    }
+}
+
+/// UU: shows what `pick` takes of each target layer, and nothing for a layer it takes nothing of.
+fn reveal_where(app: &mut FrankApp, pick: fn(Option<&fc_core::motion::composition::TimeLayer>) -> Vec<Property>) {
+    let targets = reveal_targets(app);
+    let Some(composition) = composition(app).cloned() else { return };
+    let revealed = &mut app.motion_ui.timeline.revealed;
+    for node in targets {
+        let properties = pick(composition.layer(node));
+        if properties.is_empty() {
+            revealed.remove(&node);
+        } else {
+            revealed.insert(node, properties);
+        }
+    }
+}
+
+/// SS: on each layer that has selected keys, only the properties those keys are on.
+fn reveal_selected(app: &mut FrankApp) {
+    let keys = app.motion_ui.timeline.selected_keys.clone();
+    if keys.is_empty() {
+        app.status = "Select keys in the timeline to show only their properties".into();
+        return;
+    }
+    let mut nodes: Vec<fc_core::Id> = keys.iter().map(|key| key.node).collect();
+    nodes.sort_unstable();
+    nodes.dedup();
+    for node in nodes {
+        let of_node: Vec<KeyRef> = keys.iter().filter(|key| key.node == node).copied().collect();
+        app.motion_ui.timeline.revealed.insert(node, timeline::rows::properties_of_keys(&of_node));
+    }
+}
+
 /// U: the animated properties of the layers, or closes them again when they show.
 fn reveal_animated(app: &mut FrankApp) {
     let targets = reveal_targets(app);
@@ -377,7 +595,7 @@ fn nudge_layers(app: &mut FrankApp, frames: f32) {
     edit::shift_layers(app, &nodes, frames * frame_ms);
 }
 
-/// Delete: the selected keys, else the selected marker.
+/// Delete: the selected keys, else the selected marker, else the selected layers (they go to the trash).
 fn delete_selected_keys(app: &mut FrankApp) {
     let keys = std::mem::take(&mut app.motion_ui.timeline.selected_keys);
     if keys.is_empty()
@@ -386,7 +604,17 @@ fn delete_selected_keys(app: &mut FrankApp) {
         edit::markers::delete(app, marker);
         return;
     }
+    if keys.is_empty() {
+        let nodes = edit::selected_nodes(app);
+        edit::layers::delete_layers(app, &nodes);
+        return;
+    }
     edit::delete_keys(app, &keys);
+}
+
+fn restack_selected(app: &mut FrankApp, stack: Stack) {
+    let nodes = edit::selected_nodes(app);
+    edit::layers::restack(app, &nodes, stack);
 }
 
 /// Ctrl+Alt+A: every key of the composition.
@@ -440,35 +668,7 @@ fn trim_at_playhead(app: &mut FrankApp, end: LayerEnd) {
 /// Ctrl+D: duplicates the selected layers with their keys and timing (MO8.11).
 fn duplicate_layers(app: &mut FrankApp) {
     let nodes = edit::selected_nodes(app);
-    let Some(composition) = composition(app).cloned() else { return };
-    let mut copies = Vec::new();
-    for node in nodes {
-        let duplicate = fc_core::command::ItemsDuplicate { board: app.current, items: vec![node], offset: None };
-        let Ok(outcome) = app.dispatch(fc_core::Command::ItemsDuplicate(duplicate)) else { continue };
-        let Some(&copy) = outcome.items.first() else { continue };
-        copies.push(copy);
-        let Some(layer) = composition.layer(node) else { continue };
-        let read = fc_core::motion::read::KeysCopy {
-            board: app.current,
-            composition: Some(fc_core::design_tree::NodeRef::Id(composition.id())),
-            node: fc_core::design_tree::NodeRef::Id(node),
-            properties: None,
-            start_ms: None,
-            end_ms: None,
-        };
-        let Ok(copied) = fc_core::motion::read::copy(&app.doc, &read) else { continue };
-        let paste = fc_core::motion::apply::KeysPaste {
-            composition: Some(fc_core::design_tree::NodeRef::Id(composition.id())),
-            nodes: vec![fc_core::design_tree::NodeRef::Id(copy)],
-            at_ms: layer.start_ms(),
-            tracks: copied.tracks,
-            stagger_ms: None,
-        };
-        edit::run(app, vec![fc_core::motion::MotionOp::KeysPaste(paste)]);
-    }
-    if !copies.is_empty() {
-        app.sel.items = copies;
-    }
+    edit::layers::duplicate_layers(app, &nodes, None);
 }
 
 /// Ctrl+N: a composition of the selected frame, another one when it has one already (MO1.3); without a

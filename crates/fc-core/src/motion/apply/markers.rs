@@ -1,13 +1,12 @@
-//! `motion_apply`'s marker, work area and render range operations (MO13.1, MO13.2, MO23.2): add, change and
-//! delete markers, set or clear the work area, change what a render queue item renders.
+//! `motion_apply`'s marker and work area operations (MO13.1, MO13.2): add, change and delete markers, set or
+//! clear the work area. A render queue item's range is changed in `queue.rs`.
 
 use super::{MAX_NAME_CHARS, Result, Run, check_time};
 use crate::design_tree::NodeRef;
 use crate::motion::composition::{MAX_DURATION_MS, SAME_INSTANT_MS};
 use crate::motion::markers::{
-    MAX_MARKERS, MAX_NOTE_CHARS, MIN_SPAN_MS, Marker, MarkerColor, MarkerRef, RangeInput, TimeSpan,
+    MAX_MARKERS, MAX_NOTE_CHARS, MIN_SPAN_MS, Marker, MarkerColor, MarkerRef, TimeSpan,
 };
-use crate::motion::output::{self, ExportFormat};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -96,21 +95,6 @@ pub struct WorkAreaSet {
     /// `true` removes the work area: playback and renders use the whole composition.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub clear: bool,
-}
-
-/// Changes a render queue item (Motion: its row's Render settings range menu, its format and resolution): what it
-/// renders (`range`: `"whole"`, `"work_area"`, `{"from_marker": "Intro end", "to_marker": "Loop end"}` or
-/// `{"start_ms": 600, "end_ms": 1800}`), its format, its scale.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct RenderQueueUpdate {
-    /// The item's id (`render_queue_add` gave it).
-    pub id: u64,
-    #[serde(default)]
-    pub range: Option<RangeInput>,
-    #[serde(default)]
-    pub format: Option<ExportFormat>,
-    #[serde(default)]
-    pub scale: Option<f32>,
 }
 
 impl Run<'_> {
@@ -261,30 +245,6 @@ impl Run<'_> {
         composition.work_area = Some(span);
         Ok(())
     }
-
-    pub(super) fn render_queue_update(&mut self, update: &RenderQueueUpdate) -> Result<()> {
-        let Some(position) = self.render_queue.iter().position(|item| item.id == update.id) else {
-            return Err(format!("render queue item {} does not exist", update.id));
-        };
-        // The item names its composition by `Composition::id`, so a frame's second composition is found too.
-        let composition_id = self.render_queue[position].composition;
-        if let Some(range) = &update.range {
-            let composition = self
-                .compositions
-                .iter()
-                .find(|composition| composition.id() == composition_id)
-                .ok_or("the item's composition is missing")?;
-            self.render_queue[position].range = range.resolve(composition)?;
-        }
-        if let Some(scale) = update.scale {
-            self.render_queue[position].scale = output::check_scale(scale)?;
-        }
-        if let Some(format) = update.format {
-            self.render_queue[position].format = format;
-        }
-        Ok(())
-    }
-
 }
 
 fn check_name(name: &str) -> Result<String> {

@@ -12,10 +12,11 @@ use fc_core::command::Command;
 use fc_core::design_tree::NodeRef;
 use fc_core::motion::apply::{
     AnimationStyleApply, CompositionCreate, CompositionDelete, CompositionDuplicate, CompositionNest,
-    CompositionUpdate, KeysInterpolationSet, KeysLengthSet, KeysMove, KeysPaste, KeysQuantize, KeysRemove, KeysScale,
-    KeysSet, LayerTimingUpdate, LayerUpdate, LayersPrecompose, LayersSequence, LayersStagger, MarkerAdd,
-    MarkerDelete, MarkerUpdate, MotionPathSet, RenderQueueAdd, RenderQueueRemove, RenderQueueUpdate,
-    VariantTransition, WorkAreaSet,
+    CompositionUpdate, KeysInterpolationSet, KeysLengthSet, KeysMove, KeysPaste, KeysQuantize, KeysRemove, KeysReverse,
+    KeysScale, KeysSet, LayerAnchorSet, LayerTimingUpdate, LayerUpdate, LayersDuplicate, LayersPrecompose,
+    LayersSequence, LayersStagger, MarkerAdd, MarkerDelete, MarkerUpdate, MotionPathSet, RenderQueueAdd,
+    RenderQueueDuplicate, RenderQueueMove, RenderQueueRemove, RenderQueueUpdate, TimeGridSet, VariantTransition,
+    WorkAreaSet,
 };
 use fc_core::motion::read::{self, CompositionList, KeysCopy, TimelineRead, TimelineView};
 use fc_core::motion::pose_read::{self, PoseRead};
@@ -63,6 +64,7 @@ pub(super) fn tools() -> Vec<Tool> {
         op_tool!("keys_move", KeysMove),
         op_tool!("keys_scale", KeysScale),
         op_tool!("keys_remove", KeysRemove),
+        op_tool!("keys_reverse", KeysReverse),
         op_tool!("keys_paste", KeysPaste),
         op_tool!("keys_interpolation_set", KeysInterpolationSet),
         op_tool!("keys_length_set", KeysLengthSet),
@@ -71,16 +73,21 @@ pub(super) fn tools() -> Vec<Tool> {
         op_tool!("variant_transition", VariantTransition),
         op_tool!("layer_timing_update", LayerTimingUpdate),
         op_tool!("layer_update", LayerUpdate),
+        op_tool!("layer_anchor_set", LayerAnchorSet),
         op_tool!("layers_stagger", LayersStagger),
         op_tool!("layers_sequence", LayersSequence),
+        op_tool!("layers_duplicate", LayersDuplicate),
         op_tool!("layers_precompose", LayersPrecompose),
         op_tool!("render_queue_add", RenderQueueAdd),
         op_tool!("render_queue_remove", RenderQueueRemove),
         op_tool!("render_queue_update", RenderQueueUpdate),
+        op_tool!("render_queue_move", RenderQueueMove),
+        op_tool!("render_queue_duplicate", RenderQueueDuplicate),
         op_tool!("marker_add", MarkerAdd),
         op_tool!("marker_update", MarkerUpdate),
         op_tool!("marker_delete", MarkerDelete),
         op_tool!("work_area_set", WorkAreaSet),
+        op_tool!("time_grid_set", TimeGridSet),
         Tool {
             name: "timeline_read",
             desc: Desc::Schema("Reads a board's compositions, layers and keys."),
@@ -166,6 +173,9 @@ fn on_board<T: JsonSchema>() -> schemars::Schema {
 struct Applied {
     #[serde(flatten)]
     timeline: TimelineView,
+    /// What the call made: the render queue items `render_queue_add` queued and the copies `layers_duplicate` made.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    items: Vec<Id>,
     /// What the call left undone and why (a variant transition's differences no property animates).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     notes: Vec<String>,
@@ -182,7 +192,7 @@ fn run_ops(server: &mut Server, board: BoardId, ops: Vec<MotionOp>) -> Result<Va
     let outcome = server.apply(command)?;
     let (doc, _) = server.board_doc(board)?;
     let read = TimelineRead { board, include_keys: Some(false), ..Default::default() };
-    to_json(Applied { timeline: read::timeline(&doc, &read)?, notes: outcome.notes })
+    to_json(Applied { timeline: read::timeline(&doc, &read)?, items: outcome.items, notes: outcome.notes })
 }
 
 // ------------------------------------------------------------------ reads
@@ -374,11 +384,20 @@ fn render_instants(server: &Server, look: &Look) -> Result<(Rendered, Vec<crate:
     let mut images = Vec::new();
     let mut skipped = Vec::new();
     for &time_ms in look.times {
-        let posed = evaluate::frame_at(look.doc, composition.id(), time_ms).map_err(|error| error.to_string())?;
-        let export =
-            fc_core::export::svg::export_framed(&posed, &[composition.frame], &read_asset, framing.clone())
-            .map_err(|error| error.to_string())?;
-        let png = fc_render::png(&export.svg, export.size, look.scale)?;
+        // A composition with motion blur on is pictured blurred, as its render draws it.
+        let blurred =
+            fc_render::blur::still(look.doc, composition, time_ms, look.scale, &framing, &read_asset)?;
+        let (png, skipped_items) = match blurred {
+            Some(still) => (still.png, still.skipped),
+            None => {
+                let posed =
+                    evaluate::frame_at(look.doc, composition.id(), time_ms).map_err(|error| error.to_string())?;
+                let export =
+                    fc_core::export::svg::export_framed(&posed, &[composition.frame], &read_asset, framing.clone())
+                        .map_err(|error| error.to_string())?;
+                (fc_render::png(&export.svg, export.size, look.scale)?, export.skipped)
+            }
+        };
         let saved_to = match look.save_to {
             Some(target) => Some(write_png(&target.path, time_ms, target.count, &png.bytes)?),
             None => None,
@@ -395,7 +414,7 @@ fn render_instants(server: &Server, look: &Look) -> Result<(Rendered, Vec<crate:
             saved_to,
         });
         images.push(crate::McpImage { data: crate::base64::encode(&png.bytes), mime_type: "image/png".into() });
-        skipped = export.skipped;
+        skipped = skipped_items;
     }
     let rendered = Rendered {
         composition: composition.id(),
@@ -449,6 +468,8 @@ the Design tools (`design_guide`).
 
 ## Values are relative to the design: never compute a coordinate
 - `x`, `y`, `width`, `height`, `radius`: pixels added to the design value (0 = as designed).
+- `scale_x`, `scale_y`: times the design size along the node's own axes, on top of `scale`; `anchor_x`, `anchor_y`:
+  pixels added to the layer's still anchor (see "Anchor point" below).
 - `rotation`: degrees added. `scale`, `opacity`: times the design value (1 = as designed).
 - `fill`: a colour (`#2563EB`).
 So "slide in from 24 px left" is `x: -24 → 0` on any node, and an entrance's last key is the design itself.
@@ -469,10 +490,15 @@ node whose design key is `sidebar`. `timeline_read` and `design_read` give paths
 ]}
 ```
 - Operations without `composition` use the one the operation before used (or the board's only one).
-- Styles (`animate`, also `animation_style_apply`): `fade_in`, `slide_in`, `scale_in` and `fade_out`,
-  `slide_out`, `scale_out`; a list plays together. `side` (`left`, `right`, `top`, `bottom`), `distance` (px,
-  default 24), `scale` (default 0.9), `start_ms` (default 0; exits end with the composition), `duration_ms`
-  (default 400), `stagger_ms` (each next node that much later), `easing` (default `ease_out` in, `ease_in` out).
+- Styles (`animate`, also `animation_style_apply`): `fade_in`, `slide_in`, `scale_in`, `rotate_in`, `bounce_in`,
+  `blur_in` and `fade_out`, `slide_out`, `scale_out`, `rotate_out`, `bounce_out`, `blur_out`; a list plays
+  together. `side` (`left`, `right`, `top`, `bottom`), `distance` (px, default 24), `scale` (default 0.9; 0.5 for
+  a bounce), `angle` (degrees a rotate turns, default 90, negative the other way), `blur` (px, default 12),
+  `start_ms` (default 0; exits end with the composition), `duration_ms` (default 400), `stagger_ms` (each next
+  node that much later), `easing` (default `ease_out` in, `ease_in` out, `spring_bouncy` for `bounce_in`).
+  Where it goes: `anchor: "in_point"` starts it at each node's in point, `"out_point"` ends it at the out point
+  (an in and out together are two `animate` operations, one with each anchor), and `chain: true` starts each
+  node's style where its keys already end (a second style after the first).
 - Keys by hand: `{"op": "keys_set", "nodes": [...], "property": "rotation", "keys": [{"time_ms": 0, "value": -8,
   "easing": "ease_out"}, {"time_ms": 600, "value": 0}], "stagger_ms": 80}`. `easing` on a key shapes the segment
   to the next key.
@@ -488,6 +514,13 @@ node whose design key is `sidebar`. `timeline_read` and `design_read` give paths
   `anchor: "each_layer"` keeps every node's start; `duration_ms` sets the span), `keys_remove`, `keys_quantize` (snap to frames), `layer_timing_update`
   (`shift_ms`, `in_ms`, `out_ms`: the node shows only in between), `layers_stagger` (`interval_ms`),
   `layers_sequence` (one after another, `overlap_ms`). Keys picks take `property`, `start_ms`, `end_ms`.
+  `layers_stagger` also takes `order` (`selection`, `top_down`, `bottom_up`, `left_to_right`, `right_to_left`,
+  `top_to_bottom`, `bottom_to_top`) and an `easing` that spreads the starts over the same total time.
+- `keys_remove` leaves a property that has no keys left with a value: the last removed key's, or what it showed
+  at `keep_value_at_ms` (the playhead, for "Remove animation"); it is written into the design, moving what is
+  inside the node. `keys_reverse` plays the picked keys backwards (times mirrored, easing sides swapped).
+  `layers_duplicate` copies layers with their keys and what is inside (Ctrl+D); `at_ms` starts the copies there
+  (paste at the playhead). Deleting a layer is `items_delete`: its keys wait in the trash for `trash_restore`.
 - `composition_update` changes `duration_ms`, or `extend_ms` (500 adds a half-second hold at the end), or
   `fit_to_content: true` (the length becomes where the last key, out point or nested composition ends). Its other
   settings (MO1.4): `fps`, `repeat`, `background` (`null`: transparent), `speed` (the viewer's preview speed,
@@ -568,6 +601,19 @@ add to the heading (a roll). With `x` and `y` keys at the same instants and the 
 an even speed along its length: `linear` covers the same distance every frame, an easing speeds up and slows down
 along the curve. `composition_pose_read` (`time_ms: [...]`) gives each node's centre and rotation at instants.
 
+## Anchor point, squash and stretch, and the composition's size
+- A node scales and turns around its **anchor** (the centre unless you move it). `{"op": "layer_anchor_set",
+  "nodes": ["@door"], "x": 420, "y": 200}` puts it where the frame's pixel (420, 200) is (the numbers
+  `composition_pose_read` gives for a centre); `"is_centered": true` puts it back. By default the node stays where
+  it shows at `at_ms` (default 0): where it is scaled or turned there, an `x` and `y` key makes up for the new
+  pivot (After Effects' Pan Behind), so set the anchor before you animate when you can. `keeps_in_place: false`
+  moves only the anchor. `anchor_x` and `anchor_y` keys (pixels, added to the layer's still anchor, `timeline_read`
+  shows it as `anchor_x` / `anchor_y`) animate it, and then `layer_anchor_set` writes a key at `at_ms`.
+- `scale_x` and `scale_y` keys (1 = as designed) squash and stretch along the node's own axes, around the anchor, on
+  top of `scale`.
+- `composition_update` `width` and `height` change the composition's pixel size, which is its Design frame's: the
+  frame is resized and what is inside follows its constraints or auto layout.
+
 ## Track mattes and parents (a logo reveal)
 - `{"op": "layer_update", "nodes": ["@wordmark"], "matte": {"source": "@wipe", "mode": "alpha"}}`: the wordmark
   shows only where the wipe is opaque; animate the wipe like any node (`x: -400 → 0` slides the reveal across).
@@ -578,6 +624,16 @@ along the curve. `composition_pose_read` (`time_ms: [...]`) gives each node's ce
   Their own keys still apply. `null` unlinks.
 - No loops (A mattes B and B mattes A; A follows B and B follows A), no node with itself or what it holds.
   `timeline_read` shows `orient_along_path`, `matte` and `parent` on each layer.
+
+## Motion blur
+Two switches, as in After Effects: the layer's, `{"op": "layer_update", "nodes": ["@ball"], "has_motion_blur": true}`,
+and the composition's, `{"op": "composition_update", "has_motion_blur": true}`. With both on, a render (MP4, GIF,
+WebM, PNG sequence) and `composition_frame_render` draw the layer as the average of `blur_samples` instants (2 to 64,
+16 by default) inside the shutter: `shutter_angle` degrees of a frame (0 to 720, 180 by default) opening at
+`shutter_phase` (-360 to 360; -90 centres a 180° shutter on the frame). Layers with their switch off stay sharp, and
+a blurred layer that doesn't move costs nothing extra. `render_queue_update` `has_motion_blur` (`true`, `false`, or
+`null` to follow the composition) overrides the composition's switch for one queue item. Lottie files don't carry
+blur. `timeline_read` shows the switches and the shutter.
 
 ## Animated components (a hover every instance plays)
 A main component can be a composition too: `composition_create` with the main as `frame` (a variant inside a
@@ -656,6 +712,28 @@ starts at its start and carries the markers inside it (lottie-web plays a marker
  {"op": "render_queue_add", "format": "gif", "range": {"from_marker": "Intro end", "to_marker": "Loop end"}}]}
 ```
 then `render_queue_render`.
+
+## The render queue
+Each item starts from its composition's output (`composition_update` `format`, `scale`, `fixed_size`, `range`) and
+may change them: `render_queue_update` takes `enabled` (the checkbox: `render_queue_render` skips unchecked items),
+`fps` (1–240, `null` = the composition's), `quality` (`best`, `good`, `draft`), `fixed_size`
+(`{"width": 1080, "height": 1080, "mode": "fit" | "crop"}` instead of `scale`, up to 4× with `scale: 4`),
+`extra_formats` (more output modules, drawn once with the first: `["gif"]`), `folder` (inside the project, such as
+`renders/ads`), `name` (a template: `{composition}-{size}`, also `{format}`, `{width}`, `{height}`, `{fps}`,
+`{scale}`, `{date}`) and `overwrite` (`ask` default, `replace`, `rename` keeps both, `skip`). `render_queue_move`
+(`id`, `before`) reorders; `render_queue_duplicate` copies items with their settings (how a done item renders again).
+`render_queue_render` works on its own thread and answers with each item's state, frames, elapsed and estimated time
+and files: for a long render call it with `wait_seconds: 0` and follow with `render_queue_status`;
+`render_queue_pause` and `render_queue_stop` steer it. An `ask` item whose file exists says `needs_decision`: give
+`on_exists` or set its `overwrite`.
+
+## The timeline's gestures as operations
+Every pointer gesture of the timeline is operations you can send: dragging keys is `keys_move` (`by_ms`), typing a
+key's time is a `keys_move` by the difference, stretching a bar's end with Alt+drag is `keys_scale` (`factor`,
+`anchor` the fixed end as a time) followed by `layer_timing_update` (`in_ms` or `out_ms`) in one `motion_apply`,
+and dragging a layer row to reorder or nest it is `design_move`. The pointer snaps to frames and to the playhead,
+keys, layer ends and markers; `time_grid_set` chooses the frame step (`{"frames": 5}`) or turns the grid off
+(`"off"`). Operations never round: give the exact times you want.
 
 Call `history_checkpoint` when the request is done: everything since the last one undoes as one step.
 "##;
