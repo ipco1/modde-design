@@ -194,7 +194,16 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Send to Draft (browser, Design's frame menu) | `frame_send_to_draft` (`item_create` `FramePreview`) | [x] |
 | The timeline, the browser; Ctrl+C on keys | `timeline_read`, `composition_list`, `keys_copy` (reads) | [x] |
 | The viewer at the playhead | `composition_frame_render` (read, MCP images) | [x] |
-| Play, pause, scrub, step, J/K/I/O, playhead, time zoom, tabs, solo, reveal (P/S/R/T/U), graph editor, recording switch, frame preview lightbox | — | UI-only: view state (spec 0.4.6); `playhead_set` live can come later |
+| Time code field: type a time, `+10` or `-0.5s` from here, Alt+Shift+J (MO5.3); scrub the ruler | `playhead_set` (live; `time_ms`, or `entry` the way the field reads it, `composition`) | [x] |
+| Open or close a composition tab, time zoom, fit the time axis, the panel that has the keyboard (`\`, a click) | `view_set` (live): `motion_open_composition`, `motion_close_composition`, `motion_time_zoom_px_per_second`, `motion_time_fit`, `motion_focus` | [x] |
+| Settings › Motion: Show time as (time code, seconds, frames), duration and fps of a new composition, Snap to targets | `prefs_set` `time_units`, `default_composition_duration_ms`, `default_composition_fps`, `snaps_in_time` | [x] |
+| Settings › Keyboard shortcuts: change or turn off keys, restore defaults, the shortcut sets (switch, save as, rename, delete) | `prefs_set` `custom_shortcuts`, `shortcuts_on`, `active_shortcut_set`, `renames_shortcut_set`, `deletes_shortcut_set`, `lists_shortcuts` (every id, its keys, level and panels) | [x] |
+| Settings › Keyboard shortcuts, set menu › Save as… | `shortcut_preset_save` (live; `name`) | [x] |
+| The timeline's time grid (footer menu: every frame, every 5 frames, off) | `time_grid_set` (`frames`, or `"off"`); markers, the work area, the poster frame, keys and bars land on it | [x] |
+| Timeline gestures: drag keys with snapping, stretch a bar's end with Alt+drag, drag a layer row to reorder or nest it | `keys_move` (`by_ms`), `keys_scale` + `layer_timing_update`, `design_move` | [x] |
+| Timeline: the footer's snap magnet and Shift (stick to the playhead, keys, layer ends, markers), marquee and range selection (Shift+click layers, drag on blank space), opening and closing property groups, Space-drag and right-drag pan, wheel zoom, maximize the panel (`` ` ``) | — | UI-only: pointer feedback and view state (spec 0.4.6) |
+| Motion browser: grid or list view, sort, page counts | — | UI-only: view state |
+| Play, pause, step, J/K/I/O, tabs' order, solo, reveal (P/S/R/T/U), graph editor, recording switch, frame preview lightbox | — | UI-only: view state (spec 0.4.6) |
 | — (agent help) | `motion_guide` (read) | UI-only for agents: the workflow text |
 
 ### Projects (DR1)

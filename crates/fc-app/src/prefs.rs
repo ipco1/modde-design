@@ -251,6 +251,10 @@ pub struct Prefs {
     /// Frames per second of a composition the app makes from a frame (MO27.2).
     #[serde(default = "default_composition_fps")]
     pub default_composition_fps: f32,
+    /// A drag in the timeline sticks to the playhead, keys, layer ends and markers without Shift (MO27.2).
+    // ponytail: off by default because MO5.6 and MO10.4 say Shift makes the thing stick.
+    #[serde(default)]
+    pub snaps_in_time: bool,
 }
 
 impl Default for Prefs {
@@ -332,6 +336,7 @@ impl Default for Prefs {
             time_units: TimeUnits::default(),
             default_composition_duration_ms: default_composition_duration_ms(),
             default_composition_fps: default_composition_fps(),
+            snaps_in_time: false,
         }
     }
 }
@@ -455,6 +460,11 @@ pub fn with<R>(read: impl FnOnce(&Prefs) -> R) -> R {
 /// How Motion shows times now (MO27.2).
 pub fn time_units() -> TimeUnits {
     with(|prefs| prefs.time_units)
+}
+
+/// Whether a drag in Motion's timeline sticks to targets when the footer's magnet wasn't touched this session.
+pub fn snaps_in_time() -> bool {
+    with(|prefs| prefs.snaps_in_time)
 }
 
 /// The length (ms) and fps a composition made from a frame gets (MO27.2).
@@ -641,6 +651,7 @@ pub(crate) fn patch(prefs: &mut Prefs, set: &fc_core::remote::PrefsSet) {
     fc_core::patch::set(&mut prefs.time_units, &set.time_units);
     fc_core::patch::set(&mut prefs.default_composition_duration_ms, &set.default_composition_duration_ms);
     fc_core::patch::set(&mut prefs.default_composition_fps, &set.default_composition_fps);
+    fc_core::patch::set(&mut prefs.snaps_in_time, &set.snaps_in_time);
 }
 
 /// Shortest composition Settings › Motion accepts as the default: under a tenth of a second, a render is a still.

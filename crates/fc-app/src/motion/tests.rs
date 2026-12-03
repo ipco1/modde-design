@@ -60,6 +60,8 @@ impl Harness {
         let mut harness = Harness { ctx: egui::Context::default(), app, names: outcome.names, project, space, time_secs: 0.0 };
         super::enter(&mut harness.app);
         harness.app.commit_history();
+        // The magnet starts as the default says (off), whatever a Settings test has the shared preference at.
+        harness.app.motion_ui.timeline.snap.session_choice = Some(false);
         for _ in 0..3 {
             harness.frame(vec![]);
         }

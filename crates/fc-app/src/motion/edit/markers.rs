@@ -16,7 +16,7 @@ use fc_core::{Id, motion};
 /// bar's menu). Works while playing: the playhead is where the beat was heard. Returns the new marker's id.
 pub fn add_at_playhead(app: &mut FrankApp, layer: Option<Id>) -> Option<u64> {
     let composition = super::super::composition(app)?;
-    let time_ms = composition.snap(app.motion_ui.playhead_ms);
+    let time_ms = composition.grid_snap(app.motion_ui.playhead_ms);
     let add = MarkerAdd {
         composition: app.motion_ui.active.map(node),
         time_ms,
@@ -71,7 +71,7 @@ pub enum AreaEnd {
 /// `B` and `N`: the work area's start or end at the playhead (MO13.2.1).
 pub fn work_area_at_playhead(app: &mut FrankApp, end: AreaEnd) {
     let Some(composition) = super::super::composition(app) else { return };
-    let time_ms = composition.snap(app.motion_ui.playhead_ms);
+    let time_ms = composition.grid_snap(app.motion_ui.playhead_ms);
     let set = match end {
         AreaEnd::Start => WorkAreaSet { start_ms: Some(time_ms), ..Default::default() },
         AreaEnd::End => WorkAreaSet { end_ms: Some(time_ms), ..Default::default() },

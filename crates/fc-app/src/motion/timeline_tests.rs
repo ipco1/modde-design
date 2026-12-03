@@ -126,7 +126,7 @@ fn the_footer_magnet_makes_every_drag_stick_and_shift_then_turns_it_off() {
     let mut harness = animated("snap-magnet");
     let badge = harness.id("badge");
     super::seek(&mut harness.app, 700.0);
-    harness.app.motion_ui.timeline.snap.is_on_by_default = true;
+    harness.app.motion_ui.timeline.snap.session_choice = Some(true);
     release_key_drag(&mut harness, vec![key(badge, Property::Opacity, 400.0)], 289.0, Modifiers::NONE);
     assert!(near(times(&harness, badge, Property::Opacity)[1], 700.0), "magnet on: sticks without Shift");
     release_key_drag(&mut harness, vec![key(badge, Property::Opacity, 700.0)], 22.0, Modifiers::SHIFT);

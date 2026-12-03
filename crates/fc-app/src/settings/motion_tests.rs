@@ -25,6 +25,7 @@ impl Drop for MotionTurn {
             time_units: Some(self.saved.time_units),
             default_composition_duration_ms: Some(self.saved.default_composition_duration_ms),
             default_composition_fps: Some(self.saved.default_composition_fps),
+            snaps_in_time: Some(self.saved.snaps_in_time),
             ..Default::default()
         };
         // The saved values passed the same checks when they were set.
@@ -44,11 +45,22 @@ fn pick(harness: &mut SectionHarness, current: &str, choice: &str) {
 
 #[test]
 fn the_page_reads_time_units_and_the_defaults_of_a_new_composition() {
+    // Holds the shared preferences: another test of this page changes the defaults the rows read.
+    let _turn = MotionTurn::take();
     let mut harness = motion_page("rows");
     let texts = harness.frame(vec![]);
-    for wanted in
-        ["Time", "Show time as", "Time code", "New compositions", "Duration", "2.0 s", "Frames per second", "60"]
-    {
+    for wanted in [
+        "Time",
+        "Show time as",
+        "Time code",
+        "Snapping",
+        "Snap to targets",
+        "New compositions",
+        "Duration",
+        "2.0 s",
+        "Frames per second",
+        "60",
+    ] {
         assert!(names(&texts).contains(&wanted), "{wanted} in {:?}", names(&texts));
     }
     assert!(names(&texts).contains(&"Motion"), "the page is in the list on the left");
@@ -95,4 +107,19 @@ fn a_change_made_over_mcp_shows_in_the_page() {
     harness.frame(vec![]);
     let texts = harness.frame(vec![]);
     assert!(names(&texts).contains(&"Frames"), "the select follows {:?}", names(&texts));
+}
+
+#[test]
+fn the_snap_switch_is_a_preference_the_timelines_magnet_starts_from() {
+    let _turn = MotionTurn::take();
+    let mut harness = motion_page("snap-switch");
+    assert!(!crate::prefs::get().snaps_in_time, "off until the user turns it on");
+    let snap = &harness.app.motion_ui.timeline.snap;
+    assert!(!snap.is_on_by_default());
+    harness.click_switch_of("Snap to targets");
+    assert!(crate::prefs::get().snaps_in_time);
+    assert!(harness.app.motion_ui.timeline.snap.is_on_by_default(), "the magnet follows the preference");
+    harness.app.motion_ui.timeline.snap.session_choice = Some(false);
+    assert!(!harness.app.motion_ui.timeline.snap.is_on_by_default(), "the footer's magnet wins for the session");
+    assert!(!harness.board_was_touched());
 }

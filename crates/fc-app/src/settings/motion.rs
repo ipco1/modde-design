@@ -3,7 +3,7 @@
 //! composition the app makes from a frame.
 //!
 //! MCP parity: every row is a preference (`prefs_set`: `time_units`, `default_composition_duration_ms`,
-//! `default_composition_fps`). The shortcuts are Settings › Keyboard shortcuts.
+//! `default_composition_fps`, `snaps_in_time`). The shortcuts are Settings › Keyboard shortcuts.
 // ponytail: the pen has no Motion page; this follows the other pages' rows (`Settings/Row`, a select and number
 // fields as Canvas and Media draw them). Move it under the pen's design when the owner draws one.
 
@@ -40,6 +40,15 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     rows::row(ui, "Show time as", description, |ui| {
         if widgets::select(ui, "fc-settings-time-units", &mut units, &UNIT_CHOICES, SELECT_WIDTH).changed() {
             set.time_units = Some(units);
+        }
+    });
+
+    rows::section_title(ui, "Snapping");
+    let snap_description = "Drags stick to the playhead, keys and markers. Shift flips it for one drag.";
+    let mut snaps = prefs.snaps_in_time;
+    rows::row(ui, "Snap to targets", snap_description, |ui| {
+        if rows::switch(ui, &mut snaps).changed() {
+            set.snaps_in_time = Some(snaps);
         }
     });
 

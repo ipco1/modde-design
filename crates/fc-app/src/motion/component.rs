@@ -126,7 +126,7 @@ pub fn instance_section(app: &mut FrankApp, ui: &mut Ui, composition: &Compositi
     if let Some(plays) = plays {
         update.main_composition = Some(plays);
     } else if is_start_changed {
-        let shift_ms = composition.snap(start_ms) - inherited.start_ms;
+        let shift_ms = composition.grid_snap(start_ms) - inherited.start_ms;
         if shift_ms == 0.0 {
             return;
         }

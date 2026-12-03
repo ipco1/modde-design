@@ -280,8 +280,8 @@ fn poster_row(app: &mut FrankApp, ui: &mut Ui, composition: &Composition) {
         is_changed
     });
     let poster_ms = match (wants_playhead, changed) {
-        (true, _) => composition.snap(app.motion_ui.playhead_ms).clamp(0.0, composition.duration_ms),
-        (false, true) => composition.snap(poster_ms),
+        (true, _) => composition.grid_snap(app.motion_ui.playhead_ms).clamp(0.0, composition.duration_ms),
+        (false, true) => composition.grid_snap(poster_ms),
         (false, false) => return,
     };
     edit::update_composition(app, CompositionUpdate { poster_ms: Some(poster_ms), ..Default::default() });

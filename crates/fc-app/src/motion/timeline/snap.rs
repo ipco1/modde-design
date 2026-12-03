@@ -34,17 +34,24 @@ const FOOTER_GAP: f32 = 8.0;
 /// The snapping the timeline remembers between frames.
 #[derive(Default)]
 pub struct SnapState {
-    /// Snapping to targets is on for every drag; Shift flips it for the drag in hand.
-    // ponytail: off by default because MO5.6 and MO10.4 say Shift makes the thing stick; the preference that picks
-    // the default (MO27.2) is not built, so the footer's magnet is the switch until it is.
-    pub is_on_by_default: bool,
+    /// What the footer's magnet chose this session: `None` until it is clicked, when the preference
+    /// (`Settings › Motion › Snap to targets`) says.
+    pub session_choice: Option<bool>,
     /// The targets of the drag in progress.
     targets: SnapTargets,
 }
 
+impl SnapState {
+    /// Whether snapping to targets is on for every drag (Shift flips it for the drag in hand): the footer's magnet
+    /// when it was clicked this session, else the preference.
+    pub fn is_on_by_default(&self) -> bool {
+        self.session_choice.unwrap_or_else(crate::prefs::snaps_in_time)
+    }
+}
+
 /// Whether a drag sticks to targets now.
 pub fn is_snapping(timeline: &TimelineState, is_shift_down: bool) -> bool {
-    timeline.snap.is_on_by_default != is_shift_down
+    timeline.snap.is_on_by_default() != is_shift_down
 }
 
 fn tolerance_ms(timeline: &TimelineState) -> f32 {
@@ -146,10 +153,10 @@ pub fn footer_controls(app: &mut FrankApp, ui: &mut Ui, left: f32, rect: Rect) -
     let side = theme::ICON_BUTTON_SIZE;
     let button_rect = Rect::from_center_size(pos2(left + side * 0.5, rect.center().y), Vec2::splat(side));
     let mut magnet_ui = ui.new_child(egui::UiBuilder::new().max_rect(button_rect));
-    let is_on = app.motion_ui.timeline.snap.is_on_by_default;
+    let is_on = app.motion_ui.timeline.snap.is_on_by_default();
     let tooltip = "Snap to the playhead, keys, layer ends and markers. Shift flips it while dragging";
     if widgets::icon_button(&mut magnet_ui, Icon::Magnet, IconButtonSize::Small, is_on, tooltip).clicked() {
-        app.motion_ui.timeline.snap.is_on_by_default = !is_on;
+        app.motion_ui.timeline.snap.session_choice = Some(!is_on);
     }
     let grid_rect =
         Rect::from_min_size(pos2(button_rect.right() + FOOTER_GAP, rect.top()), egui::vec2(96.0, rect.height()));

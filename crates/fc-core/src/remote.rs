@@ -693,6 +693,11 @@ pub struct PrefsSet {
     /// compositions). 60 by default. `composition_create` without `fps` still makes 60.
     #[serde(default)]
     pub default_composition_fps: Option<f32>,
+    /// Whether dragging in Motion's timeline sticks to the playhead, keys, layer ends and markers without Shift
+    /// (Settings › Motion › Snapping; Shift flips it for one drag). Off by default. The timeline footer's magnet is
+    /// the per-session switch over it.
+    #[serde(default)]
+    pub snaps_in_time: Option<bool>,
 }
 
 impl PrefsSet {

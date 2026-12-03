@@ -96,11 +96,14 @@ pub fn flag_color(color: MarkerColor) -> Color32 {
     }
 }
 
-/// The work area as drawn: the stored one with a drag in progress applied, snapped to frames.
+// ponytail: markers, the work area, the poster frame and a nested composition's start follow the composition's time
+// grid (`composition.time_grid`, set from the footer's grid menu), as keys and bars do, so a grid of 5 frames
+// reaches them too. Before they always rounded to whole frames.
+/// The work area as drawn: the stored one with a drag in progress applied, snapped to the time grid.
 fn shown_area(timeline: &TimelineState, composition: &Composition) -> TimeSpan {
     let span = composition.play_span();
     let Some(Drag::Area { part, delta_ms }) = timeline.markers.drag else { return span };
-    let delta = composition.snap(delta_ms);
+    let delta = composition.grid_snap_delta(delta_ms);
     let frame_ms = composition.frame_ms();
     let moved = match part {
         AreaPart::Start => TimeSpan { start_ms: (span.start_ms + delta).min(span.end_ms - frame_ms), ..span },
@@ -157,7 +160,7 @@ fn marker_widget(
     if let Some(Drag::Marker { id, delta_ms }) = timeline.markers.drag
         && id == marker.id
     {
-        time_ms = composition.snap(time_ms + delta_ms);
+        time_ms = composition.grid_snap(time_ms + delta_ms);
     }
     let x = timeline.x_of(time_ms);
     let is_selected = timeline.markers.selected == Some(marker.id);
@@ -320,7 +323,7 @@ pub fn apply(app: &mut FrankApp, composition: &Composition, event: MarkerEvent) 
         MarkerEvent::DragEnd(id) => {
             let Some(Drag::Marker { delta_ms, .. }) = state.drag.take() else { return };
             let Ok(marker) = composition.marker(&fc_core::motion::markers::MarkerRef::Id(id)) else { return };
-            let time_ms = composition.snap(composition.marker_time_ms(marker) + delta_ms);
+            let time_ms = composition.grid_snap(composition.marker_time_ms(marker) + delta_ms);
             if (time_ms - composition.marker_time_ms(marker)).abs() > 0.0 {
                 let mut update = marker_edit::blank_update(id);
                 update.time_ms = Some(time_ms);

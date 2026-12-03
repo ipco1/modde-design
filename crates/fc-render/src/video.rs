@@ -349,14 +349,17 @@ fn draw_blurred_frame(
     Ok(())
 }
 
+/// One drawing of a frame for each distinct output size, `(width, height)` first.
+type Pictures = Vec<((u32, u32), tiny_skia::Pixmap)>;
+
 /// A picture of `export` for each distinct output size, at that size, as a fixed size asks (`None`: the frame
 /// stretched). Modules of the same size share one drawing; find it with [`picture_of`].
 fn draw_pictures(
     export: &fc_core::export::svg::SvgExport,
     fixed_size: Option<FixedSize>,
     outputs: &[Output],
-) -> Result<Vec<((u32, u32), tiny_skia::Pixmap)>, String> {
-    let mut drawn: Vec<((u32, u32), tiny_skia::Pixmap)> = Vec::new();
+) -> Result<Pictures, String> {
+    let mut drawn: Pictures = Vec::new();
     for output in outputs {
         let pixels = (output.written.width, output.written.height);
         if drawn.iter().any(|(size, _)| *size == pixels) {
@@ -372,7 +375,7 @@ fn draw_pictures(
 }
 
 /// The picture [`draw_pictures`] made for `output`'s size.
-fn picture_of<'a>(pictures: &'a [((u32, u32), tiny_skia::Pixmap)], output: &Output) -> &'a tiny_skia::Pixmap {
+fn picture_of<'a>(pictures: &'a Pictures, output: &Output) -> &'a tiny_skia::Pixmap {
     let pixels = (output.written.width, output.written.height);
     pictures.iter().find(|(size, _)| *size == pixels).map(|(_, pixmap)| pixmap).expect("drawn for every output size")
 }

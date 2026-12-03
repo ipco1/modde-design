@@ -50,6 +50,23 @@ fn star_adds_a_marker_at_the_playhead_and_b_and_n_set_the_work_area_there() {
 }
 
 #[test]
+fn a_marker_and_the_work_area_edges_land_on_the_time_grid_not_only_on_whole_frames() {
+    use fc_core::motion::snap::TimeGrid;
+    let mut harness = opened("marker-grid");
+    edit::set_time_grid(&mut harness.app, TimeGrid::Frames(5));
+    // Five frames at 60 fps are 83.33 ms: 530 ms is nearest the line at 500, a whole frame would say 533.33.
+    super::seek(&mut harness.app, 530.0);
+    type_star(&mut harness);
+    harness.press(Key::B, Modifiers::NONE);
+    assert_eq!(harness.composition().markers[0].time_ms, 500.0);
+    assert_eq!(harness.composition().work_area.map(|area| area.start_ms), Some(500.0));
+    edit::set_time_grid(&mut harness.app, TimeGrid::Off);
+    super::seek(&mut harness.app, 530.0);
+    harness.press(Key::N, Modifiers::NONE);
+    assert_eq!(harness.composition().work_area.map(|area| area.end_ms), Some(530.0), "grid off: as it is");
+}
+
+#[test]
 fn shift_home_and_end_go_to_the_work_area_and_j_k_stop_on_markers() {
     let mut harness = opened("area-keys");
     edit::markers::work_area_to(&mut harness.app, TimeSpan { start_ms: 600.0, end_ms: 1_200.0 });
