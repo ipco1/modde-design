@@ -78,11 +78,16 @@ pub(super) fn tools() -> Vec<Tool> {
         Tool {
             name: "board_read",
             desc: Desc::Hand(
-                "Reads everything on one board, like opening it: items in draw order (back to front, positions are \
-                 centers), links, walls with their cards top to bottom, the breadcrumb path, the board's settings, its \
+                "Reads everything on one board, like opening it: items (back to front, positions are centers), \
+                 links, walls with their cards top to bottom, the breadcrumb path, the board's settings, its \
                  project's fields (status, colours, fonts, labels) and the people who can be assigned. Filter with \
-                 `ids`, `kinds` and `within`; `compact: true` gives one short line per item, and a board too big for \
-                 one answer comes back compact by itself (`is_compact`). For design spaces, design_read is better.",
+                 `ids`, `kinds` and `within`; `compact: true` gives one short line per item. An answer is never \
+                 longer than a tool result can be: a board too big for it comes back compact by itself \
+                 (`is_compact`), and one with too many items for even that is a page, with `has_more` and \
+                 `next_after`; read the next page with `after` set to `next_after`, or choose the page size with \
+                 `limit`. Pages go in id order (the order items were made), and each link is on the page of its \
+                 lower item id. `item_count` and `link_count` count the whole board. For design spaces, design_read \
+                 is better.",
             ),
             schema: || schemars::schema_for!(BoardReadArgs),
             run: |s, args| {
@@ -91,7 +96,9 @@ pub(super) fn tools() -> Vec<Tool> {
                     let view = query::board_read(ws, a.board).ok_or_else(|| format!("board {} does not exist", a.board));
                     view.and_then(to_json)
                 })?;
-                board_read_answer(view, &a)
+                let view: query::BoardView = serde_json::from_value(view)
+                    .map_err(|error| format!("unexpected answer from the app: {error}"))?;
+                query::board_read_answer(view, &a)
             },
         },
         Tool {
@@ -175,23 +182,6 @@ pub(super) fn tools() -> Vec<Tool> {
             },
         },
     ]
-}
-
-/// `board_read`'s answer: the board filtered by `ids`, `kinds` and `within`, compact when asked or when the full
-/// answer would be longer than `query::AUTO_COMPACT_CHARS`.
-fn board_read_answer(view: serde_json::Value, args: &BoardReadArgs) -> Result<serde_json::Value, String> {
-    let mut view: query::BoardView =
-        serde_json::from_value(view).map_err(|error| format!("unexpected answer from the app: {error}"))?;
-    query::filter_view(&mut view, args);
-    if args.compact == Some(true) {
-        return to_json(query::compact_view(&view));
-    }
-    let full = to_json(&view)?;
-    let is_too_long = args.compact.is_none() && full.to_string().len() > query::AUTO_COMPACT_CHARS;
-    if is_too_long {
-        return to_json(query::compact_view(&view));
-    }
-    Ok(full)
 }
 
 /// Accepts the spellings of a kind JSON clients send besides `"Ellipse"` and `{"Rect": {...}}`: a kind encoded

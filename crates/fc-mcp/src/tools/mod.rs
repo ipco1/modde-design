@@ -93,6 +93,7 @@ impl Tool {
             for k in ["$schema", "title", "description"] {
                 obj.remove(k);
             }
+            fold_one_of_into_one_object(obj);
             obj.insert("type".into(), json!("object"));
             obj.entry("properties").or_insert_with(|| json!({}));
             // Every tool takes the idempotency key; the server strips it before the tool runs (`limits.rs`).
@@ -103,6 +104,75 @@ impl Tool {
         }
         json!({ "name": self.name, "description": description, "inputSchema": schema })
     }
+}
+
+/// Folds a top-level `oneOf` of objects into one object. A tool whose arguments are a tagged enum
+/// (`document_tabs`: `{"op": "open", "board": 3}`) has one, and hosts take a tool's arguments as one object with
+/// `properties`: some refuse a combinator at the top of the schema (Gemini's and OpenAI's function formats do, and
+/// so do strict validators), and a `oneOf` next to the `idempotency_key` property every tool gets would refuse that
+/// key. The folded object lists every property of every branch. A property that is a constant in each branch (the
+/// tag) becomes a string with an `enum` of them and a description of what each does. Only what every branch
+/// requires stays required: a call that lacks a field of its own branch is refused when the tool reads it, with the
+/// field named.
+fn fold_one_of_into_one_object(schema: &mut serde_json::Map<String, Value>) {
+    let Some(Value::Array(branches)) = schema.get("oneOf") else { return };
+    let Some(folded) = fold_branches(branches) else { return };
+    schema.remove("oneOf");
+    let properties = schema.entry("properties").or_insert_with(|| json!({}));
+    if let Some(properties) = properties.as_object_mut() {
+        for (name, property) in folded.properties {
+            properties.entry(name).or_insert(property);
+        }
+    }
+    schema.insert("required".into(), Value::Array(folded.required));
+}
+
+/// What the branches of a `oneOf` have together.
+struct FoldedBranches {
+    properties: serde_json::Map<String, Value>,
+    required: Vec<Value>,
+}
+
+/// The properties and the common requirements of `branches`, or `None` when a branch isn't an object with
+/// properties (then the schema is left as it is).
+fn fold_branches(branches: &[Value]) -> Option<FoldedBranches> {
+    let mut properties = serde_json::Map::new();
+    // For each property that is a constant in a branch: its values, each with the branch's description.
+    let mut tags: Vec<(String, Vec<(String, Option<String>)>)> = Vec::new();
+    let mut required: Option<Vec<Value>> = None;
+    for branch in branches {
+        let own = branch.get("properties")?.as_object()?;
+        let description = branch.get("description").and_then(Value::as_str).map(str::to_owned);
+        for (name, property) in own {
+            match property.get("const").and_then(Value::as_str) {
+                Some(value) => match tags.iter_mut().find(|(tag, _)| tag == name) {
+                    Some((_, values)) => values.push((value.to_owned(), description.clone())),
+                    None => tags.push((name.clone(), vec![(value.to_owned(), description.clone())])),
+                },
+                None => {
+                    properties.entry(name.clone()).or_insert_with(|| property.clone());
+                }
+            }
+        }
+        let own_required: Vec<Value> = branch.get("required").and_then(Value::as_array).cloned().unwrap_or_default();
+        required = Some(match required {
+            None => own_required,
+            Some(common) => common.into_iter().filter(|name| own_required.contains(name)).collect(),
+        });
+    }
+    for (name, values) in tags {
+        let names: Vec<&str> = values.iter().map(|(value, _)| value.as_str()).collect();
+        let explained: Vec<String> = values
+            .iter()
+            .map(|(value, text)| match text {
+                Some(text) => format!("`{value}`: {text}"),
+                None => format!("`{value}`"),
+            })
+            .collect();
+        let property = json!({ "type": "string", "enum": names, "description": explained.join("; ") });
+        properties.insert(name, property);
+    }
+    Some(FoldedBranches { properties, required: required.unwrap_or_default() })
 }
 
 /// Every tool, in `tools/list` order.

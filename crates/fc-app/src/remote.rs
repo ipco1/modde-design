@@ -7,6 +7,12 @@
 //!   blocks on a socket: it only drains the channel with `try_iter`.
 //! - One window per project: if another Frankencanvas already answers on the socket, this window
 //!   does not take it over and live mode stays off here.
+//! - A project whose folder is too deep for a socket address still works on Linux
+//!   (`fc_core::remote::bind_socket`).
+//! - Connections are bounded: at most [`slots::MAX_CONNECTIONS`] are served at once, one that goes quiet is closed,
+//!   and one past the cap is told why and closed.
+//! - SIGTERM, SIGINT and SIGHUP close the window like Quit does, so the project is saved and the socket removed
+//!   (`shutdown.rs`).
 //! - When nothing connects, nothing changes: no requests, no extra repaints.
 //!
 //! What agents may do is the user's, in Settings › Agent and MCP ([`Access`], read from the preferences once per
@@ -24,6 +30,12 @@
 mod ask;
 mod clients;
 mod cursor;
+#[cfg(unix)]
+mod shutdown;
+#[cfg(unix)]
+mod signals;
+#[cfg(unix)]
+mod slots;
 #[cfg(any(unix, windows))]
 mod wire;
 #[cfg(windows)]
@@ -162,14 +174,12 @@ pub struct RemoteServer {
 }
 
 impl RemoteServer {
-    /// Starts listening on the project's socket. Never fails: on any problem live mode is just off
-    /// (see [`RemoteServer::note`]).
-    pub fn start(root: &Path, ctx: egui::Context) -> RemoteServer {
-        let shared = Shared::new();
-        let server = RemoteServer {
+    /// A server that listens to nothing yet.
+    fn silent(shared: Arc<Shared>) -> RemoteServer {
+        RemoteServer {
             rx: None,
             note: None,
-            shared: shared.clone(),
+            shared,
             access: Access::default(),
             asks: ask::Asks::default(),
             cursors: cursor::Cursors::default(),
@@ -178,24 +188,39 @@ impl RemoteServer {
             _bound: None,
             #[cfg(windows)]
             _windows_pipe: None,
-        };
+        }
+    }
+
+    /// Starts listening on the project's socket. Never fails: on any problem live mode is just off
+    /// (see [`RemoteServer::note`]).
+    pub fn start(root: &Path, ctx: egui::Context) -> RemoteServer {
         #[cfg(unix)]
         {
-            let mut server = server;
-            match unix::bind(root, ctx, shared) {
-                Ok((rx, bound)) => {
-                    server.rx = Some(rx);
-                    server._bound = Some(bound);
-                }
-                Err(note) => server.note = Some(note),
-            }
-            server
+            Self::start_bounded(root, ctx, slots::ConnectionLimits::default())
         }
         #[cfg(not(unix))]
         {
-            let _ = (root, ctx, shared);
-            server
+            let _ = (root, ctx);
+            Self::silent(Shared::new())
         }
+    }
+
+    /// [`RemoteServer::start`] with the bounds `limits` on the connections (the tests use small ones).
+    #[cfg(unix)]
+    fn start_bounded(root: &Path, ctx: egui::Context, limits: slots::ConnectionLimits) -> RemoteServer {
+        let shared = Shared::new();
+        let mut server = Self::silent(shared.clone());
+        match unix::bind(root, ctx.clone(), shared, limits) {
+            Ok((rx, bound)) => {
+                // Tests start many servers in one process, and none may take over its signals.
+                #[cfg(not(test))]
+                shutdown::close_on_signal(ctx, bound.claim());
+                server.rx = Some(rx);
+                server._bound = Some(bound);
+            }
+            Err(note) => server.note = Some(note),
+        }
+        server
     }
 
     /// Starts Windows live mode only for a window that already owns the workspace writer lease.
@@ -324,6 +349,7 @@ fn refusal(req: &Request, access: Access) -> Option<&'static str> {
 fn changes_the_project(req: &Request) -> bool {
     match req {
         Request::Apply { .. }
+        | Request::ApplyBatch { .. }
         | Request::Undo
         | Request::Redo
         | Request::UndoOwn { .. }
@@ -365,9 +391,12 @@ fn question_for(p: &Pending, access: Access) -> Option<(String, fc_core::remote:
     if !access.asks_before_deletes {
         return None;
     }
-    let Request::Apply { command, agent: Some(turn) } = &p.req else { return None };
-    let deletion = fc_core::remote::deletion(command)?;
-    Some((turn.client.clone(), deletion))
+    let turn = match &p.req {
+        Request::Apply { agent: Some(turn), .. } | Request::ApplyBatch { agent: turn, .. } => turn,
+        // Everything else is no agent's command: reads, the view, history, or an `Apply` that names no agent.
+        _ => return None,
+    };
+    Some((turn.client.clone(), p.req.deletion()?))
 }
 
 /// Remembers the agents heard from in `prefs.json` (for "Last seen" after a restart), at most every
@@ -426,14 +455,12 @@ fn handle(app: &mut FrankApp, ctx: &egui::Context, req: Request, from: Option<&C
             }
             Response::ok(())
         }
-        Request::Undo => {
-            app.undo();
-            Response::ok(())
-        }
-        Request::Redo => {
-            app.redo();
-            Response::ok(())
-        }
+        Request::ApplyBatch { commands, agent } => match apply_batch_as_agent(app, ctx, commands, agent, from) {
+            Ok(outcomes) => Response::ok(outcomes),
+            Err(error) => Response::err(error.to_string()),
+        },
+        Request::Undo => Response::ok(Changed { changed: app.undo_reported() }),
+        Request::Redo => Response::ok(Changed { changed: app.redo_reported() }),
         Request::UndoOwn { client } => {
             let author = fc_core::Author::Agent { client };
             let report = app.with_history(|ws, journal| journal.undo_own(ws, &author));
@@ -593,7 +620,9 @@ fn apply_as_agent(
     let board = command.board();
     let since_ms = fc_core::author::unix_ms_now();
     let author = fc_core::Author::Agent { client: turn.client.clone() };
+    let status = agent_status(&turn.client, std::slice::from_ref(&command));
     let outcome = app.dispatch_as(command, author, fc_core::TransactionKey::AgentTurn { turn: turn.turn })?;
+    app.status = status;
     let key = from.cloned().unwrap_or(ClientKey { name: turn.client.clone(), session: None });
     let target = if board == Some(app.current) { cursor::target(app, &turn.client, &outcome, since_ms) } else { None };
     if let Some(server) = app.remote.as_mut() {
@@ -605,6 +634,64 @@ fn apply_as_agent(
         }
     }
     Ok(outcome)
+}
+
+/// What `undo` and `redo` answer: whether anything changed back.
+#[derive(serde::Serialize)]
+struct Changed {
+    changed: bool,
+}
+
+/// [`apply_as_agent`] for commands that apply together or not at all: one transaction in the agent's turn, one
+/// frame, one status line, and the cursor at where the last of them landed.
+fn apply_batch_as_agent(
+    app: &mut FrankApp,
+    ctx: &egui::Context,
+    commands: Vec<fc_core::Command>,
+    turn: fc_core::remote::AgentTurn,
+    from: Option<&ClientKey>,
+) -> Result<Vec<fc_core::Outcome>, fc_core::CommandError> {
+    let boards: Vec<Option<fc_core::BoardId>> = commands.iter().map(fc_core::Command::board).collect();
+    let since_ms = fc_core::author::unix_ms_now();
+    let author = fc_core::Author::Agent { client: turn.client.clone() };
+    let status = agent_status(&turn.client, &commands);
+    let key = fc_core::TransactionKey::AgentTurn { turn: turn.turn };
+    let outcomes = app.dispatch_all_as(&commands, author, key)?;
+    app.status = status;
+    let client = from.cloned().unwrap_or(ClientKey { name: turn.client.clone(), session: None });
+    let last_board = boards.iter().rev().find_map(|board| *board);
+    let made = fc_core::Outcome {
+        items: outcomes.iter().flat_map(|outcome| outcome.items.iter().copied()).collect(),
+        ..Default::default()
+    };
+    let target = if last_board == Some(app.current) { cursor::target(app, &turn.client, &made, since_ms) } else { None };
+    if let Some(server) = app.remote.as_mut() {
+        server.shared.change_clients(|registry| {
+            for board in &boards {
+                registry.note_change(&client, *board, since_ms);
+            }
+        });
+        if let (Some(to), Some(board)) = (target, last_board) {
+            let now_secs = ctx.input(|input| input.time);
+            server.cursors.point_at(&turn.client, board, to, now_secs);
+            ctx.request_repaint();
+        }
+    }
+    Ok(outcomes)
+}
+
+/// What the status line says after an agent's change: who, and which command ("Kiro: item_create"; "Kiro:
+/// item_create × 40" for a batch of one command; "Kiro: 12 changes" for a mixed one).
+fn agent_status(client: &str, commands: &[fc_core::Command]) -> String {
+    let labels: Vec<String> = commands.iter().map(fc_core::journal::command_label).collect();
+    let Some(first) = labels.first() else { return format!("{client}: no changes") };
+    if labels.len() == 1 {
+        return format!("{client}: {first}");
+    }
+    if labels.iter().all(|label| label == first) {
+        return format!("{client}: {first} × {}", labels.len());
+    }
+    format!("{client}: {} changes", labels.len())
 }
 
 fn missing(board: fc_core::BoardId) -> Response {
@@ -663,35 +750,73 @@ fn status(app: &FrankApp) -> Status {
 
 #[cfg(unix)]
 mod unix {
+    use super::slots::{ConnectionLimits, Connections};
     use super::{Pending, Shared, wire};
     use eframe::egui;
-    use fc_core::remote::socket_path;
+    use fc_core::remote::{Response, bind_socket, connect_socket, socket_path};
+    use std::io::{Read, Write};
     use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::path::{Path, PathBuf};
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc::{self, Receiver, Sender};
-    use std::sync::Arc;
     use std::time::Duration;
 
     pub(super) const OWNED: &str = "Another window has this project open; MCP live mode is off here";
 
+    /// A client that stops reading its answer is cut off after this long, so it can't hold a thread for good.
+    const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
+    /// How long the accept thread spends telling a client past the cap why it is refused.
+    const REFUSAL_TIMEOUT: Duration = Duration::from_millis(200);
+
+    /// The socket file this window created. `(device, inode)` says whose file it is, so a window never deletes the
+    /// socket another window made after it.
+    #[derive(Clone, Debug)]
+    pub(super) struct Claim {
+        root: PathBuf,
+        path: PathBuf,
+        file: (u64, u64),
+    }
+
+    impl Claim {
+        /// The socket file that is in `root` now.
+        pub(super) fn of(root: &Path) -> std::io::Result<Claim> {
+            let path = socket_path(root);
+            let metadata = std::fs::symlink_metadata(&path)?;
+            Ok(Claim { root: root.to_path_buf(), path, file: (metadata.dev(), metadata.ino()) })
+        }
+
+        /// Removes the socket file, if it is still the one this window made.
+        pub(super) fn release(&self) {
+            let is_ours = std::fs::symlink_metadata(&self.path)
+                .is_ok_and(|metadata| (metadata.dev(), metadata.ino()) == self.file);
+            if is_ours {
+                // Gone already is the same as removed.
+                let _ = std::fs::remove_file(&self.path);
+            }
+        }
+    }
+
     /// The socket this window owns. Dropping it stops the accept thread and removes the file.
     pub(super) struct Bound {
-        path: PathBuf,
-        /// (device, inode) of the socket we created, so we never delete someone else's.
-        file: (u64, u64),
+        claim: Claim,
         stop: Arc<AtomicBool>,
+    }
+
+    impl Bound {
+        /// The socket file, for whoever has to remove it when the process ends without dropping this.
+        pub(super) fn claim(&self) -> Claim {
+            self.claim.clone()
+        }
     }
 
     impl Drop for Bound {
         fn drop(&mut self) {
             self.stop.store(true, Ordering::SeqCst);
             // Wake the accept thread so it sees `stop` and exits.
-            let _ = UnixStream::connect(&self.path);
-            if std::fs::symlink_metadata(&self.path).is_ok_and(|m| (m.dev(), m.ino()) == self.file) {
-                let _ = std::fs::remove_file(&self.path);
-            }
+            let _ = connect_socket(&self.claim.root);
+            self.claim.release();
         }
     }
 
@@ -699,6 +824,7 @@ mod unix {
         root: &Path,
         ctx: egui::Context,
         shared: Arc<Shared>,
+        limits: ConnectionLimits,
     ) -> Result<(Receiver<Pending>, Bound), String> {
         let off = |e: &dyn std::fmt::Display| format!("MCP live mode is off: {e}");
         let path = socket_path(root);
@@ -707,28 +833,28 @@ mod unix {
             if !meta.file_type().is_socket() {
                 return Err(off(&format!("{} exists and is not a socket", path.display())));
             }
-            if UnixStream::connect(&path).is_ok() {
+            if connect_socket(root).is_ok() {
                 return Err(OWNED.to_owned());
             }
             // Left behind by a window that crashed.
             std::fs::remove_file(&path).map_err(|e| off(&e))?;
         }
-        let listener = match UnixListener::bind(&path) {
+        let listener = match bind_socket(root) {
             Ok(l) => l,
             // Another window bound it between our check and our bind.
             Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => return Err(OWNED.to_owned()),
             Err(e) => return Err(off(&e)),
         };
-        let meta = std::fs::symlink_metadata(&path).map_err(|e| off(&e))?;
+        let claim = Claim::of(root).map_err(|e| off(&e))?;
         let stop = Arc::new(AtomicBool::new(false));
-        let bound = Bound { path: path.clone(), file: (meta.dev(), meta.ino()), stop };
+        let bound = Bound { claim, stop };
         // From here on, dropping `bound` cleans up the file on every error path.
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).map_err(|e| off(&e))?;
         let (tx, rx) = mpsc::channel::<Pending>();
         let stop = bound.stop.clone();
         std::thread::Builder::new()
             .name("fc-remote-accept".into())
-            .spawn(move || accept_loop(listener, tx, ctx, stop, shared))
+            .spawn(move || accept_loop(listener, tx, ctx, stop, shared, limits))
             .map_err(|e| off(&e))?;
         Ok((rx, bound))
     }
@@ -739,25 +865,63 @@ mod unix {
         ctx: egui::Context,
         stop: Arc<AtomicBool>,
         shared: Arc<Shared>,
+        limits: ConnectionLimits,
     ) {
+        let connections = Connections::new(limits.max_open);
         for conn in listener.incoming() {
             if stop.load(Ordering::SeqCst) {
                 return;
             }
             match conn {
-                Ok(stream) => {
-                    let (tx, ctx, shared) = (tx.clone(), ctx.clone(), shared.clone());
-                    // A connection that can't get a thread is dropped; the agent sees it close and retries.
-                    let _ = std::thread::Builder::new()
-                        .name("fc-remote-conn".into())
-                        .spawn(move || wire::serve(stream, &tx, &ctx, &shared));
-                }
+                Ok(stream) => serve_or_refuse(stream, &connections, limits.idle, &tx, &ctx, &shared),
                 // E.g. out of file descriptors: back off instead of spinning.
                 Err(_) => std::thread::sleep(Duration::from_millis(50)),
             }
         }
     }
 
+    /// Gives the connection a thread and a place among the open ones, or refuses it when the places are taken.
+    fn serve_or_refuse(
+        stream: UnixStream,
+        connections: &Arc<Connections>,
+        idle: Duration,
+        tx: &Sender<Pending>,
+        ctx: &egui::Context,
+        shared: &Arc<Shared>,
+    ) {
+        let Some(slot) = connections.take() else {
+            refuse(stream, connections.max());
+            return;
+        };
+        let (tx, ctx, shared) = (tx.clone(), ctx.clone(), shared.clone());
+        let spawned = std::thread::Builder::new().name("fc-remote-conn".into()).spawn(move || {
+            // The place goes back when the connection ends, however it ends.
+            let _slot = slot;
+            let has_limits = stream.set_read_timeout(Some(idle)).and(stream.set_write_timeout(Some(WRITE_TIMEOUT)));
+            if has_limits.is_ok() {
+                wire::serve(stream, &tx, &ctx, &shared);
+            }
+        });
+        // A connection that can't get a thread is dropped, and its place with it; the agent sees it close and
+        // retries.
+        drop(spawned);
+    }
+
+    /// Tells a client past the cap why, then closes the connection.
+    fn refuse(mut stream: UnixStream, max: usize) {
+        let message = format!("too many live connections ({max} at once); wait a moment and try again");
+        let mut line = serde_json::to_string(&Response::err(message)).unwrap_or_default();
+        line.push('\n');
+        // Nothing here may wait long: this is the accept thread, and a client that doesn't read must not hold it.
+        // A client that hung up hears nothing, which is fine, so these errors are not looked at.
+        let _ = stream.set_write_timeout(Some(REFUSAL_TIMEOUT));
+        let _ = stream.set_read_timeout(Some(REFUSAL_TIMEOUT));
+        if stream.write_all(line.as_bytes()).is_ok() {
+            // What the client already sent is read before closing: closing on unread data resets the connection,
+            // and the reset can take the message with it.
+            let _ = stream.read(&mut [0_u8; 4096]);
+        }
+    }
 }
 
 #[cfg(all(test, unix))]
@@ -1146,5 +1310,247 @@ mod tests {
         assert!(third.is_live(), "{:?}", third.note());
         drop(third);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[test]
+    fn a_project_folder_too_deep_for_a_socket_address_still_serves_live_requests() {
+        let top = temp_project("deep");
+        let mut dir = top.clone();
+        while fc_core::remote::socket_path(&dir).as_os_str().len() <= 140 {
+            dir.push("a-folder-name-with-twenty-chars");
+        }
+        std::fs::create_dir_all(&dir).unwrap();
+        let ctx = egui::Context::default();
+        let mut app = FrankApp::new(Some(dir.clone()));
+        app.remote = Some(RemoteServer::start(&dir, ctx.clone()));
+        let server = app.remote.as_ref().unwrap();
+        assert!(server.is_live(), "{:?}", server.note());
+        let status = result!(Status, ask(&mut app, &ctx, Request::Status));
+        assert_eq!(status.current_board, app.current);
+        drop(app);
+        assert!(!fc_core::remote::socket_path(&dir).exists(), "the socket is removed when the window closes");
+        let _ = std::fs::remove_dir_all(&top);
+    }
+
+    /// Opens a connection to the project's socket and sends one status request on it.
+    fn connect_and_ask_status(dir: &std::path::Path) -> std::os::unix::net::UnixStream {
+        use std::io::Write;
+        let mut stream = fc_core::remote::connect_socket(dir).unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        stream.write_all(b"{\"op\":\"status\"}\n").unwrap();
+        stream
+    }
+
+    #[test]
+    fn a_connection_past_the_cap_is_told_why_and_closed_and_a_closed_one_frees_its_place() {
+        use std::io::{BufRead, BufReader};
+        let dir = temp_project("cap");
+        let ctx = egui::Context::default();
+        let mut app = FrankApp::new(Some(dir.clone()));
+        let limits = slots::ConnectionLimits { max_open: 2, idle: Duration::from_secs(60) };
+        app.remote = Some(RemoteServer::start_bounded(&dir, ctx.clone(), limits));
+        // Two clients connect and say nothing: they hold both places.
+        let first = fc_core::remote::connect_socket(&dir).unwrap();
+        let _second = fc_core::remote::connect_socket(&dir).unwrap();
+
+        let third = connect_and_ask_status(&dir);
+        let mut line = String::new();
+        BufReader::new(third).read_line(&mut line).unwrap();
+        let refusal: Response = serde_json::from_str(&line).unwrap();
+        assert!(!refusal.ok);
+        let message = refusal.error.unwrap();
+        assert!(message.contains("too many live connections (2 at once)"), "{message}");
+
+        // The first client hangs up: its place is free again, and the next request is served.
+        drop(first);
+        let mut served = false;
+        for _ in 0..100 {
+            let reply = ask(&mut app, &ctx, Request::Status);
+            if reply.ok {
+                served = true;
+                break;
+            }
+            assert!(reply.error.as_deref().unwrap_or("").contains("too many"), "{:?}", reply.error);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(served, "the freed place never came back");
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_connection_that_sends_nothing_is_closed_after_the_idle_time_and_its_place_is_free() {
+        use std::io::Read;
+        let dir = temp_project("idle");
+        let ctx = egui::Context::default();
+        let mut app = FrankApp::new(Some(dir.clone()));
+        let limits = slots::ConnectionLimits { max_open: 1, idle: Duration::from_millis(200) };
+        app.remote = Some(RemoteServer::start_bounded(&dir, ctx.clone(), limits));
+        let mut silent = fc_core::remote::connect_socket(&dir).unwrap();
+        silent.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        // The app hangs up on it: reading says end of file, and it had no answer to wait for.
+        let mut buffer = [0_u8; 16];
+        assert_eq!(silent.read(&mut buffer).unwrap(), 0, "closed by the server");
+        let mut served = false;
+        for _ in 0..100 {
+            if ask(&mut app, &ctx, Request::Status).ok {
+                served = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(served, "the idle connection kept the only place");
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_claim_of_a_running_window_removes_its_socket_file_when_the_process_must_end_without_closing() {
+        let dir = temp_project("claim");
+        let server = RemoteServer::start(&dir, egui::Context::default());
+        let claim = server._bound.as_ref().expect("bound").claim();
+        assert!(fc_core::remote::socket_path(&dir).exists());
+        claim.release();
+        assert!(!fc_core::remote::socket_path(&dir).exists());
+        drop(server);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn agent_turn(turn: u64) -> fc_core::remote::AgentTurn {
+        fc_core::remote::AgentTurn { client: "kiro".into(), turn }
+    }
+
+    fn note_command(board: fc_core::BoardId, text: &str) -> Command {
+        Command::ItemCreate(fc_core::command::ItemCreate {
+            board,
+            kind: fc_core::ItemKind::Note { text: text.into() },
+            pos: None,
+            size: None,
+            name: None,
+            wall: None,
+            index: None,
+        })
+    }
+
+    #[test]
+    fn a_batch_from_an_agent_applies_every_command_in_one_turn_and_the_status_names_the_agent() {
+        let dir = temp_project("batch");
+        let ctx = egui::Context::default();
+        let mut app = FrankApp::new(Some(dir.clone()));
+        app.remote = Some(RemoteServer::start(&dir, ctx.clone()));
+        let board = app.current;
+        let before = app.doc.items.len();
+        let commands = vec![note_command(board, "fog"), note_command(board, "bones"), note_command(board, "candles")];
+        let batch = Request::ApplyBatch { commands, agent: agent_turn(7) };
+
+        let answer = ask_with(&mut app, &ctx, Access::default(), batch);
+        let outcomes = result!(Vec<Outcome>, answer);
+        assert_eq!(outcomes.len(), 3, "one outcome per command");
+        assert!(outcomes.iter().all(|outcome| outcome.items.len() == 1));
+        assert_eq!(app.doc.items.len(), before + 3);
+        assert_eq!(app.status, "kiro: item_create × 3");
+        let rows = app.journal.history();
+        assert_eq!(rows.len(), 1, "one transaction");
+        assert_eq!(rows[0].info.operation_count, 3);
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_batch_with_one_bad_command_changes_nothing_and_says_why() {
+        let dir = temp_project("batch-bad");
+        let ctx = egui::Context::default();
+        let mut app = FrankApp::new(Some(dir.clone()));
+        app.remote = Some(RemoteServer::start(&dir, ctx.clone()));
+        let board = app.current;
+        let before = app.doc.items.len();
+        let commands = vec![note_command(board, "fog"), note_command(424_242, "nowhere")];
+        let answer = ask_with(&mut app, &ctx, Access::default(), Request::ApplyBatch { commands, agent: agent_turn(1) });
+        assert!(!answer.ok, "the second command has no board");
+        assert_eq!(app.doc.items.len(), before, "the first one was not kept");
+        assert!(app.journal.history().is_empty(), "nothing was recorded");
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_single_agent_change_names_the_agent_and_the_command_in_the_status() {
+        let dir = temp_project("status");
+        let ctx = egui::Context::default();
+        let mut app = FrankApp::new(Some(dir.clone()));
+        app.remote = Some(RemoteServer::start(&dir, ctx.clone()));
+        let board = app.current;
+        let note = Request::Apply { command: note_command(board, "fog"), agent: Some(agent_turn(1)) };
+        assert!(ask_with(&mut app, &ctx, Access::default(), note).ok);
+        assert_eq!(app.status, "kiro: item_create");
+        // A change the user makes themselves says nothing about an agent.
+        app.status.clear();
+        let own = ask(&mut app, &ctx, Request::Apply { command: note_command(board, "mine"), agent: None });
+        assert!(own.ok);
+        assert!(!app.status.contains("kiro"), "{}", app.status);
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_status_line_counts_a_batch_of_one_command_and_a_mixed_one() {
+        let rename = |name: &str| Command::BoardRename(fc_core::command::BoardRename { board: 1, name: name.into() });
+        assert_eq!(agent_status("Kiro", &[rename("a")]), "Kiro: board_rename");
+        assert_eq!(agent_status("Kiro", &[rename("a"), rename("b")]), "Kiro: board_rename × 2");
+        assert_eq!(agent_status("Kiro", &[rename("a"), note_command(1, "x")]), "Kiro: 2 changes");
+        assert_eq!(agent_status("Kiro", &[]), "Kiro: no changes");
+    }
+
+    #[test]
+    fn undo_and_redo_answer_whether_anything_changed_back() {
+        #[derive(serde::Deserialize)]
+        struct Changed {
+            changed: bool,
+        }
+        let dir = temp_project("changed");
+        let ctx = egui::Context::default();
+        let mut app = FrankApp::new(Some(dir.clone()));
+        app.remote = Some(RemoteServer::start(&dir, ctx.clone()));
+        app.commit_history();
+        let board = app.current;
+        let mine = app.dispatch(note_command(board, "mine")).unwrap().items[0];
+        app.commit_history();
+        assert!(result!(Changed, ask(&mut app, &ctx, Request::Undo)).changed);
+        assert!(app.doc.item(mine).is_none());
+        assert!(!result!(Changed, ask(&mut app, &ctx, Request::Undo)).changed, "nothing left to undo");
+        assert!(result!(Changed, ask(&mut app, &ctx, Request::Redo)).changed);
+        assert!(app.doc.item(mine).is_some());
+        assert!(!result!(Changed, ask(&mut app, &ctx, Request::Redo)).changed, "nothing left to redo");
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_batch_that_deletes_asks_the_user_first_like_a_single_delete_and_one_that_does_not_does_not() {
+        let pending = |request: Request| {
+            let (reply, _answers) = std::sync::mpsc::channel();
+            Pending { req: request, reply, deadline: Instant::now() + Duration::from_secs(5), from: None }
+        };
+        let delete = Command::ItemsDelete(fc_core::command::ItemsDelete { board: 3, items: vec![8, 9] });
+        let note = note_command(3, "kept");
+        let asking = Access::default();
+        let risky = pending(Request::ApplyBatch { commands: vec![note.clone(), delete], agent: agent_turn(1) });
+        let (agent, deletion) = question_for(&risky, asking).expect("a question");
+        assert_eq!(agent, "kiro");
+        assert_eq!(deletion, fc_core::remote::Deletion::Items { board: 3, count: 2 });
+        let harmless = pending(Request::ApplyBatch { commands: vec![note.clone(), note], agent: agent_turn(1) });
+        assert_eq!(question_for(&harmless, asking), None);
+        let trusting = Access { asks_before_deletes: false, ..Access::default() };
+        assert_eq!(question_for(&risky, trusting), None, "the user turned the question off");
+    }
+
+    #[test]
+    fn with_let_agents_edit_off_a_batch_is_refused_like_any_change() {
+        let board = 1;
+        let batch = Request::ApplyBatch { commands: vec![note_command(board, "x")], agent: agent_turn(1) };
+        let reads_only = Access { can_edit: false, ..Access::default() };
+        assert_eq!(refusal(&batch, reads_only), Some(READS_ONLY));
+        assert_eq!(refusal(&batch, Access::default()), None);
     }
 }

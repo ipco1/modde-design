@@ -4,12 +4,15 @@
 //! <root>/                     e.g. ~/Documents/Frankencanvas
 //!   workspace.json            Workspace (all projects and boards)
 //!   assets/<hash>.<ext>       media referenced by ItemKind::Media
+//!   .lock                     held by whoever is writing the folder (see [`ProjectLock`])
 //! ```
 //!
 //! OWNER: agent `core-assets`.
 
+mod lock;
 #[cfg(windows)]
 mod writer_lease;
+pub use lock::{LOCK_FILE, ProjectLock};
 #[cfg(windows)]
 pub use writer_lease::WriterLease;
 

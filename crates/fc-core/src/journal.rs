@@ -699,6 +699,15 @@ fn report(step: &Step, applied: &history::Applied) -> UndoReport {
     }
 }
 
+/// A command's name as the history lists it (`item_create`, `board_move_items`): its `type`, and its `op` for a
+/// command family. The app's status line names an agent's change with it.
+pub fn command_label(command: &Command) -> String {
+    match serde_json::to_value(command) {
+        Ok(json) => command_name(&json),
+        Err(_) => "command".to_owned(),
+    }
+}
+
 /// A command's name from its JSON: its `type`, and its `op` for a command family (`board_move_items`).
 fn command_name(json: &serde_json::Value) -> String {
     let kind = json.get("type").and_then(serde_json::Value::as_str).unwrap_or("command");

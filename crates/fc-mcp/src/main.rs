@@ -18,13 +18,15 @@ fn main() -> ExitCode {
         }
     };
     eprintln!(
-        "fc-mcp {}: project {}{}",
+        "fc-mcp {}: project {}{}{}",
         env!("CARGO_PKG_VERSION"),
         cfg.root.display(),
-        if cfg.force_offline { " (offline)" } else { "" }
+        if cfg.force_offline { " (offline)" } else { "" },
+        if cfg.tools.is_everything() { String::new() } else { format!(" (tools: {})", cfg.tools.toolset) }
     );
     let limits = fc_mcp::limits::Limits::from_env();
     let mut server = fc_mcp::Server::with_limits(cfg.root, cfg.force_offline, limits);
+    server.filter_tools(&cfg.tools);
     let mut stdin = std::io::stdin().lock();
     let mut stdout = std::io::stdout().lock();
     loop {

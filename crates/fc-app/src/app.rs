@@ -256,6 +256,23 @@ impl FrankApp {
         self.dispatch_inner(cmd, author, key, false)
     }
 
+    /// [`FrankApp::dispatch_as`] for several commands that apply together or not at all (an agent's batch): one
+    /// frame, one transaction. On error nothing changes and the message goes to the status line.
+    pub fn dispatch_all_as(
+        &mut self, cmds: &[Command], author: Author, key: TransactionKey,
+    ) -> Result<Vec<Outcome>, CommandError> {
+        let path_before = self.ws.path(self.current);
+        self.put_doc();
+        let stamp = Stamp::now(author);
+        let result = self.journal.apply_all(&mut self.ws, cmds, &stamp, key);
+        self.after_ws_change(&path_before);
+        match &result {
+            Ok(_) => self.dirty_since_save = true,
+            Err(error) => self.status = error.to_string(),
+        }
+        result
+    }
+
     fn dispatch_inner(
         &mut self, cmd: Command, author: Author, key: TransactionKey, respects_edit_locks: bool,
     ) -> Result<Outcome, CommandError> {
@@ -430,7 +447,17 @@ impl FrankApp {
     /// earlier sessions (A0.4.1). Once, at start, before the first transaction closes (ids continue after the saved
     /// ones). A record that can't be read is logged: it is history, and the project opens without it.
     fn load_record(&mut self) {
-        match fc_core::journal::record::load(&self.root) {
+        let loaded = if fc_core::journal::record::record_path(&self.root).exists() {
+            // Loading compacts a long record, which replaces its file: only with the project lock, since an
+            // offline `fc-mcp` appends to it under the same lock. While the project stays busy, read it as it is.
+            match fc_core::project::ProjectLock::take(&self.root, crate::autosave::LOCK_HOLDER) {
+                Ok(_lock) => fc_core::journal::record::load(&self.root),
+                Err(_busy) => fc_core::journal::record::read(&self.root),
+            }
+        } else {
+            Ok(Vec::new())
+        };
+        match loaded {
             Ok(saved) => self.journal.load_record(saved),
             Err(error) => eprintln!("modde: could not read the operation record: {error}"),
         }
@@ -446,20 +473,32 @@ impl FrankApp {
 
     /// Ctrl+Z: undoes the user's own last transaction. An agent's turns undo from the History panel.
     pub fn undo(&mut self) {
+        self.undo_reported();
+    }
+
+    /// [`FrankApp::undo`], saying whether anything changed back.
+    pub fn undo_reported(&mut self) -> bool {
         if self.local_history_blocked(false) {
-            return;
+            return false;
         }
         let report = self.with_history(|ws, journal| journal.undo_own(ws, &Author::User));
         self.status = crate::versions::undo_status(&report, crate::versions::UndoMove::Undo);
+        report.is_changed()
     }
 
     /// Ctrl+Shift+Z: redoes what the user undid last.
     pub fn redo(&mut self) {
+        self.redo_reported();
+    }
+
+    /// [`FrankApp::redo`], saying whether anything changed back.
+    pub fn redo_reported(&mut self) -> bool {
         if self.local_history_blocked(true) {
-            return;
+            return false;
         }
         let report = self.with_history(|ws, journal| journal.redo_own(ws, &Author::User));
         self.status = crate::versions::undo_status(&report, crate::versions::UndoMove::Redo);
+        report.is_changed()
     }
 
     fn local_history_blocked(&mut self, is_redo: bool) -> bool {

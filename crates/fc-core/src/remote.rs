@@ -15,9 +15,16 @@ use std::path::{Path, PathBuf};
 
 pub const SOCKET_FILE: &str = ".frankencanvas.sock";
 
+/// Where the project's socket file is: `<project>/.frankencanvas.sock`. A path too long for a Unix socket address
+/// still names the file; [`bind_socket`] and [`connect_socket`] open it (`socket.rs`).
 pub fn socket_path(root: &Path) -> PathBuf {
     root.join(SOCKET_FILE)
 }
+
+#[cfg(unix)]
+mod socket;
+#[cfg(unix)]
+pub use socket::{bind_socket, connect_socket};
 
 /// Opaque Windows pipe identity; external links and MCP request payloads never supply this name.
 #[cfg(windows)]
@@ -42,6 +49,11 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         agent: Option<AgentTurn>,
     },
+    /// Applies several commands as the agent `agent`, all of them or none, in its turn: one request, so they land
+    /// together in one frame, and the answer is a `Vec<Outcome>`, one per command in order (`media_import` of many
+    /// files). A command that deletes asks the user first, as an `Apply` of it would. An app from before this
+    /// request answers [`INVALID_REQUEST`]; the sender then falls back to one `Apply` per command.
+    ApplyBatch { commands: Vec<Command>, agent: AgentTurn },
     /// The agent's turn is over: close its transaction, so its next command starts a new undo step.
     Checkpoint,
     Undo,
@@ -94,6 +106,23 @@ pub enum Request {
     /// ignores.
     Hello,
 }
+
+impl Request {
+    /// What the commands of this request would delete, if it applies commands and one of them deletes (the first,
+    /// for a batch): the question "Ask before an agent deletes" puts to the user.
+    pub fn deletion(&self) -> Option<Deletion> {
+        if let Request::Apply { command, .. } = self {
+            return deletion(command);
+        }
+        if let Request::ApplyBatch { commands, .. } = self {
+            return commands.iter().find_map(deletion);
+        }
+        None
+    }
+}
+
+/// What the app answers to a line that isn't a request it knows, followed by `: ` and why.
+pub const INVALID_REQUEST: &str = "invalid request";
 
 /// How often fc-mcp says hello while its agent runs. The app shows an agent as connected while hellos keep coming.
 pub const HELLO_INTERVAL: std::time::Duration = std::time::Duration::from_secs(20);
@@ -867,8 +896,7 @@ pub fn call_from(
     timeout: std::time::Duration,
 ) -> std::io::Result<Response> {
     use std::io::{BufRead, BufReader, Write};
-    use std::os::unix::net::UnixStream;
-    let mut s = UnixStream::connect(socket_path(root))?;
+    let mut s = connect_socket(root)?;
     s.set_read_timeout(Some(timeout))?;
     s.set_write_timeout(Some(timeout))?;
     let line = request_line(req, from).map_err(std::io::Error::other)?;
@@ -1033,6 +1061,32 @@ mod client_tests {
         assert_eq!(deletion(&empty), Some(Deletion::FromTrash { count: None }));
         let rename = Command::BoardRename(crate::command::BoardRename { board: 9, name: "Crypt".into() });
         assert_eq!(deletion(&rename), None);
+    }
+
+    #[test]
+    fn a_batch_request_is_one_json_line_with_every_command_and_the_turn() {
+        let board = Command::BoardRename(crate::command::BoardRename { board: 2, name: "Crypt".into() });
+        let again = Command::BoardRename(crate::command::BoardRename { board: 2, name: "Vault".into() });
+        let turn = AgentTurn { client: "kiro".into(), turn: 4 };
+        let batch = Request::ApplyBatch { commands: vec![board, again], agent: turn };
+        let line = request_line(&batch, Some(&kiro())).unwrap();
+        assert!(line.contains("\"op\":\"apply_batch\"") && line.contains("\"turn\":4"), "{line}");
+        assert_eq!(serde_json::from_str::<Request>(&line).unwrap(), batch);
+        assert_eq!(serde_json::from_str::<RequestFrom>(&line).unwrap().from, Some(kiro()));
+    }
+
+    #[test]
+    fn a_batch_asks_before_deleting_when_any_of_its_commands_deletes() {
+        let turn = AgentTurn { client: "kiro".into(), turn: 4 };
+        let rename = Command::BoardRename(crate::command::BoardRename { board: 2, name: "Crypt".into() });
+        let delete = Command::ItemsDelete(crate::command::ItemsDelete { board: 2, items: vec![4] });
+        let harmless = Request::ApplyBatch { commands: vec![rename.clone(), rename.clone()], agent: turn.clone() };
+        assert_eq!(harmless.deletion(), None);
+        let risky = Request::ApplyBatch { commands: vec![rename.clone(), delete.clone()], agent: turn.clone() };
+        assert_eq!(risky.deletion(), Some(Deletion::Items { board: 2, count: 1 }));
+        let single = Request::Apply { command: delete, agent: Some(turn) };
+        assert_eq!(single.deletion(), Some(Deletion::Items { board: 2, count: 1 }));
+        assert_eq!(Request::Status.deletion(), None);
     }
 
     #[test]

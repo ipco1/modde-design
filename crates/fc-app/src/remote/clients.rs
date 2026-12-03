@@ -245,7 +245,7 @@ fn state_rank(state: ClientState) -> u8 {
 fn client_named_in(request: &Request) -> Option<&str> {
     match request {
         Request::Apply { agent: Some(turn), .. } => Some(&turn.client),
-        Request::VersionRestore { agent, .. } => Some(&agent.client),
+        Request::ApplyBatch { agent, .. } | Request::VersionRestore { agent, .. } => Some(&agent.client),
         Request::UndoOwn { client }
         | Request::RedoOwn { client }
         | Request::UndoTransaction { client, .. }
