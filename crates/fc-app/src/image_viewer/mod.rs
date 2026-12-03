@@ -1,5 +1,6 @@
 //! The large image viewer (DR5.5.3), the crop tool (DR5.5.5), the image stack's gallery view (DR5.6), the
-//! project gallery panel (DR5.5.2) and the file actions on a picture (DR5.5.7).
+//! project gallery panel (DR5.5.2), the file actions on a picture (DR5.5.7) and the page-by-page PDF viewer (DR5.7.1,
+//! pdf.rs).
 //!
 //! The viewer covers the window over a dark backdrop. Scroll or pinch zooms at the pointer, a drag pans, a
 //! double-click toggles 2×, Escape or a click on the backdrop closes it. A stack opens as a grid of its images;
@@ -16,6 +17,7 @@
 mod crop;
 mod files;
 mod gallery;
+mod pdf;
 
 use crate::app::FrankApp;
 use crate::canvas::cards::media::{Picture, Playback};
@@ -63,6 +65,8 @@ pub struct ImageViewerState {
     viewer: Option<Viewer>,
     gallery: Option<gallery::GalleryPanel>,
     jobs: Vec<files::FileJob>,
+    /// The PDF viewer, when it is open (DR5.7.1). Never open together with iewer.
+    pdf: Option<pdf::PdfViewer>,
     /// Keys pressed this frame while the viewer was open, taken from the input before the shortcuts saw them.
     keys: Vec<Key>,
 }
@@ -83,6 +87,8 @@ pub enum ViewerRequest {
     Replace(Target),
     Download(Target),
     CopyPath(Target),
+    /// A PDF card (index is unused).
+    OpenPdf(Target),
 }
 
 struct Viewer {
@@ -139,7 +145,16 @@ pub fn open(app: &mut FrankApp, item: Id) {
     let target = Target { board: app.current, item, index: 0 };
     let is_stack = matches!(app.doc.item(item).map(|found| &found.kind), Some(ItemKind::ImageStack(_)));
     let mode = if is_stack { Mode::Grid } else { Mode::Single };
+    app.image_viewer_ui.pdf = None;
     app.image_viewer_ui.viewer = Some(Viewer { target, mode, zoom: 1.0, pan: Vec2::ZERO, crop: None });
+}
+
+/// Opens a PDF card in the page-by-page viewer.
+pub fn open_pdf(app: &mut FrankApp, item: Id) {
+    if let Some(viewer) = pdf::PdfViewer::open(app, item) {
+        app.image_viewer_ui.viewer = None;
+        app.image_viewer_ui.pdf = Some(viewer);
+    }
 }
 
 /// Opens the crop tool on an image, GIF or video card.
@@ -147,6 +162,7 @@ pub fn open_crop(app: &mut FrankApp, item: Id) {
     let Some(draft) = crop_draft(app, item) else { return };
     let target = Target { board: app.current, item, index: 0 };
     let viewer = Viewer { target, mode: Mode::Single, zoom: 1.0, pan: Vec2::ZERO, crop: Some(draft) };
+    app.image_viewer_ui.pdf = None;
     app.image_viewer_ui.viewer = Some(viewer);
 }
 
@@ -182,7 +198,7 @@ pub fn open_gallery(app: &mut FrankApp, at: V2) {
 /// canvas shortcuts and the tool keys don't see them. Command-key shortcuts stay for the app's own scopes: Ctrl+S
 /// and Ctrl+Z still work, and `shortcuts` keeps canvas ones (Ctrl+D, Ctrl+A) off the board while it is open.
 pub fn take_keys(app: &mut FrankApp, ctx: &egui::Context) {
-    if app.image_viewer_ui.viewer.is_none() {
+    if !is_open(app) {
         return;
     }
     let keys = &mut app.image_viewer_ui.keys;
@@ -200,9 +216,9 @@ pub fn take_keys(app: &mut FrankApp, ctx: &egui::Context) {
     });
 }
 
-/// Whether the large viewer is open.
+/// Whether the large viewer, or the PDF viewer, is open.
 pub fn is_open(app: &FrankApp) -> bool {
-    app.image_viewer_ui.viewer.is_some()
+    app.image_viewer_ui.viewer.is_some() || app.image_viewer_ui.pdf.is_some()
 }
 
 /// Runs the requests, picks up finished file copies, and shows the gallery panel and the viewer.
@@ -214,6 +230,12 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     files::poll(app);
     gallery::show(app, ctx);
     let keys = std::mem::take(&mut app.image_viewer_ui.keys);
+    if let Some(mut viewer) = app.image_viewer_ui.pdf.take() {
+        if pdf::show(app, ctx, &mut viewer, &keys) {
+            app.image_viewer_ui.pdf = Some(viewer);
+        }
+        return;
+    }
     let Some(mut viewer) = app.image_viewer_ui.viewer.take() else { return };
     let Some(shown) = shown(app, viewer.target) else { return };
     let is_open = draw(app, ctx, &mut viewer, &shown, &keys);
@@ -225,12 +247,14 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
 fn run_request(app: &mut FrankApp, ctx: &egui::Context, request: ViewerRequest) {
     match request {
         ViewerRequest::Open(target) if target.board == app.current => open(app, target.item),
+        ViewerRequest::OpenPdf(target) if target.board == app.current => open_pdf(app, target.item),
         ViewerRequest::Crop(target) if target.board == app.current => open_crop(app, target.item),
         ViewerRequest::Replace(target) if target.board == app.current => files::replace(app, target),
         ViewerRequest::Download(target) if target.board == app.current => files::download(app, target),
         ViewerRequest::CopyPath(target) if target.board == app.current => files::copy_path(app, ctx, target),
         // A request for a board that is no longer open is dropped.
         ViewerRequest::Open(_)
+        | ViewerRequest::OpenPdf(_)
         | ViewerRequest::Crop(_)
         | ViewerRequest::Replace(_)
         | ViewerRequest::Download(_)
@@ -404,54 +428,69 @@ fn single(
 
 /// Scroll or pinch zooms at the pointer, a drag pans, a double-click toggles 2×.
 fn zoom_and_pan(ui: &egui::Ui, stage: Rect, backdrop: &egui::Response, viewer: &mut Viewer, fitted: Vec2) {
+    zoom_and_pan_view(ui, stage, backdrop, (&mut viewer.zoom, &mut viewer.pan), MAX_ZOOM, fitted);
+}
+
+/// [`zoom_and_pan`] on a bare zoom and pan, up to `max_zoom`; the PDF viewer shares it.
+fn zoom_and_pan_view(
+    ui: &egui::Ui,
+    stage: Rect,
+    backdrop: &egui::Response,
+    (zoom, pan): (&mut f32, &mut Vec2),
+    max_zoom: f32,
+    fitted: Vec2,
+) {
     if backdrop.hovered() {
-        let (scroll, pinch, pointer) = ui.input(|input| (input.smooth_scroll_delta.y, input.zoom_delta(), input.pointer.hover_pos()));
+        let (scroll, pinch, pointer) =
+            ui.input(|input| (input.smooth_scroll_delta.y, input.zoom_delta(), input.pointer.hover_pos()));
         let factor = (scroll / SCROLL_PER_DOUBLING).exp2() * pinch;
         if (factor - 1.0).abs() > f32::EPSILON {
-            let old_zoom = viewer.zoom;
-            viewer.zoom = (viewer.zoom * factor).clamp(1.0, MAX_ZOOM);
+            let old_zoom = *zoom;
+            *zoom = (*zoom * factor).clamp(1.0, max_zoom);
             // Keep the point under the pointer where it is.
             if let Some(pointer) = pointer {
                 let from_center = pointer - stage.center();
-                viewer.pan = from_center + (viewer.pan - from_center) * (viewer.zoom / old_zoom);
+                *pan = from_center + (*pan - from_center) * (*zoom / old_zoom);
             }
         }
     }
     if backdrop.double_clicked() {
-        viewer.zoom = if viewer.zoom > 1.0 { 1.0 } else { 2.0 };
+        *zoom = if *zoom > 1.0 { 1.0 } else { 2.0 };
     }
-    if backdrop.dragged() && viewer.zoom > 1.0 {
-        viewer.pan += backdrop.drag_delta();
+    if backdrop.dragged() && *zoom > 1.0 {
+        *pan += backdrop.drag_delta();
     }
-    if viewer.zoom <= 1.0 {
-        viewer.pan = Vec2::ZERO;
+    if *zoom <= 1.0 {
+        *pan = Vec2::ZERO;
     }
     // The picture can't be dragged further than half its size off the stage's centre.
-    let limit = fitted * viewer.zoom * 0.5;
-    viewer.pan = vec2(viewer.pan.x.clamp(-limit.x, limit.x), viewer.pan.y.clamp(-limit.y, limit.y));
+    let limit = fitted * *zoom * 0.5;
+    *pan = vec2(pan.x.clamp(-limit.x, limit.x), pan.y.clamp(-limit.y, limit.y));
 }
-
 /// Previous and next buttons at the stage's sides, for a stack.
 fn stack_arrows(ui: &mut egui::Ui, stage: Rect, viewer: &mut Viewer, shown: &Shown) {
     let count = shown.count;
     for (icon, step, x) in [(Icon::CaretLeft, count - 1, stage.left()), (Icon::CaretRight, 1, stage.right())] {
-        let center = pos2(x, stage.center().y);
-        let rect = Rect::from_center_size(center, Vec2::splat(ARROW_SIDE));
         let tooltip = if step == 1 { "Next (\u{2192})" } else { "Previous (\u{2190})" };
-        let response = ui.put(rect, |ui: &mut egui::Ui| {
-            let disc = egui::Frame::new()
-                .fill(theme::bg_elevated())
-                .corner_radius(ARROW_SIDE / 2.0)
-                .shadow(theme::shadow_md())
-                .inner_margin(egui::Margin::same(((ARROW_SIDE - theme::TOOL_BUTTON_SIZE) / 2.0) as i8));
-            disc.show(ui, |ui| widgets::icon_button(ui, icon, IconButtonSize::Large, false, tooltip)).inner
-        });
-        if response.clicked() {
+        if arrow_button(ui, pos2(x, stage.center().y), icon, tooltip) {
             step_to(viewer, (viewer.target.index + step) % count);
         }
     }
 }
 
+/// A round arrow button centred on `center`, floating over the stage. Returns whether it was clicked.
+fn arrow_button(ui: &mut egui::Ui, center: Pos2, icon: Icon, tooltip: &str) -> bool {
+    let rect = Rect::from_center_size(center, Vec2::splat(ARROW_SIDE));
+    let response = ui.put(rect, |ui: &mut egui::Ui| {
+        let disc = egui::Frame::new()
+            .fill(theme::bg_elevated())
+            .corner_radius(ARROW_SIDE / 2.0)
+            .shadow(theme::shadow_md())
+            .inner_margin(egui::Margin::same(((ARROW_SIDE - theme::TOOL_BUTTON_SIZE) / 2.0) as i8));
+        disc.show(ui, |ui| widgets::icon_button(ui, icon, IconButtonSize::Large, false, tooltip)).inner
+    });
+    response.clicked()
+}
 /// A stack's images as a grid of thumbnails. A click shows one.
 fn grid(app: &mut FrankApp, ui: &mut egui::Ui, stage: Rect, viewer: &mut Viewer) {
     let Some(ItemKind::ImageStack(stack)) = app.doc.item(viewer.target.item).map(|item| item.kind.clone()) else {

@@ -66,8 +66,8 @@ pub fn run(index: &SearchIndex, args: &SearchArgs, seen: &LastSeen) -> SearchRes
     SearchResults { hits, total, is_recent: false, link: link::to_link(args) }
 }
 
-/// The folded words of a query, each once, at most [`MAX_TERMS`].
-pub(crate) fn terms(query: &str) -> Vec<String> {
+/// The folded words of a query, each once, at most [`MAX_TERMS`]. The app marks the same words inside a card.
+pub fn terms(query: &str) -> Vec<String> {
     let mut terms: Vec<String> = Vec::new();
     for word in fold(query).split_whitespace() {
         if terms.len() < MAX_TERMS && !terms.iter().any(|kept| kept == word) {

@@ -17,7 +17,7 @@ use fc_core::origin::Origin;
 use fc_core::video::WebFrame;
 use fc_core::{BoardId, Id, MediaKind, V2};
 use fc_net::cards;
-use fc_net::image_bank::{self, BankImage, BankPage};
+use fc_net::image_bank::{self, BankFilters, BankImage, BankPage};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -38,7 +38,7 @@ pub enum Job {
     /// Copy a picture file the user picked into the assets, as a link card's preview image.
     PreviewImageFile { board: BoardId, item: Id, path: PathBuf },
     /// Search the image bank (DR15.4) for one page of results.
-    BankSearch { query: String, page: u32 },
+    BankSearch { query: String, filters: BankFilters, page: u32 },
     /// Fetch and decode a bank result's thumbnail for the image bank window.
     BankThumbnail { image: BankImage },
     /// Download a bank image for a new card at `at`, credited to its author, source and licence.
@@ -64,7 +64,7 @@ pub enum DoneResult {
     /// Nothing changes; the reason goes to the status line.
     Failed(String),
     /// A page of image bank results (or why there is none), for the search `query` and `page`.
-    BankPage { query: String, page: u32, result: Result<BankPage, String> },
+    BankPage { query: String, filters: BankFilters, page: u32, result: Result<BankPage, String> },
     /// A bank thumbnail, decoded; `None` when it couldn't be fetched or read.
     BankThumbnail { id: String, thumbnail: Option<egui::ColorImage> },
     /// A web video's still is in `assets/`: place it next to the video card `item`.
@@ -168,9 +168,9 @@ fn run(assets_dir: &Path, job: Job) -> Done {
             };
             Done { card: Some((board, item)), result }
         }
-        Job::BankSearch { query, page } => {
-            let result = image_bank::search(&query, page).map_err(|error| error.to_string());
-            Done { card: None, result: DoneResult::BankPage { query, page, result } }
+        Job::BankSearch { query, filters, page } => {
+            let result = image_bank::search(&query, &filters, page).map_err(|error| error.to_string());
+            Done { card: None, result: DoneResult::BankPage { query, filters, page, result } }
         }
         Job::BankThumbnail { image } => {
             let thumbnail = image_bank::thumbnail(&image).ok().and_then(|bytes| decode_thumbnail(&bytes));

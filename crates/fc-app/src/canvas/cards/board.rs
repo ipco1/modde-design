@@ -12,18 +12,19 @@
 //! board is in the trash fades, says when it was deleted and has a Restore button (`Card/DesignSpace/deleted`,
 //! DR5.21.9) that sends the trash window's command (`trash_restore`).
 //!
-//! Per frame the card reads only the board it opens, and only while it is on screen (the canvas culls first); the
-//! thumbnail draws at most `THUMB_MAX_CARDS` cards and decodes at most `THUMB_MAX_IMAGES` images at the size they
-//! cover on screen.
+//! Per frame the card reads only the board it opens, and only while it is on screen (the canvas culls first). The
+//! thumbnail is the board's cached layout (`media/board_thumbnail.rs`, at most 200 cards, rebuilt when the board
+//! changes); it decodes at most `THUMB_MAX_IMAGES` images, the largest, at the size they cover on screen.
 
 use super::{AddEntry, Card, CardPaint, CardView, DoubleClick};
 use crate::boards::{self, BoardRequest, IconStyle};
 use crate::canvas::Field;
 use crate::canvas::editor::{EditTarget, EditorSpec};
 use crate::canvas::paint::{self, Anchor, CARD_RADIUS, Fonts, Geo, Line, card_surface, radius, skeleton};
+use crate::media::board_thumbnail::ThumbLook;
 use crate::media::space_preview::{SpacePicture, SpaceRequest};
 use crate::media::{MediaCache, MediaFrame};
-use crate::theme::{self, vec};
+use crate::theme;
 use eframe::egui::{self, Color32, Painter, Rect, Stroke, StrokeKind, Vec2, epaint, vec2};
 use crate::icons::Icon;
 use fc_core::board_icon::{self, ShownIcon};
@@ -31,7 +32,7 @@ use fc_core::board_info::BoardSummary;
 use fc_core::board_settings::Background;
 use fc_core::ids::TrashId;
 use fc_core::trash::{TrashCommand, TrashRestore, Trashed};
-use fc_core::{Aabb, Board, BoardId, Command, Document, Item, ItemKind, MediaKind, V2};
+use fc_core::{Board, BoardId, Command, Document, Item, ItemKind, V2};
 
 /// Bottom area of a board card (name, summary), in world units.
 pub const BOARD_ROW_HEIGHT: f32 = 44.0;
@@ -46,11 +47,11 @@ const CHIP_SIZE: f32 = 24.0;
 const CHIP_INSET: f32 = 8.0;
 /// Inset of the mini cards inside the thumbnail (world units).
 const THUMB_PADDING: f32 = 8.0;
-/// At most this many cards are drawn in the thumbnail, so a huge board costs the same as a full one.
-const THUMB_MAX_CARDS: usize = 200;
 /// At most this many images are drawn as pictures in one thumbnail; the rest stay grey blocks.
 // ponytail: 8 images per card × 30 board cards on screen decode 240 images at 128 px, about 16 MB of textures.
 const THUMB_MAX_IMAGES: usize = 8;
+/// Corner radius of a thumbnail's blocks (world units).
+const BLOCK_RADIUS: f32 = 2.0;
 /// Images draw as pictures once the thumbnail covers this many screen points; smaller, they're grey blocks.
 const THUMB_MIN_IMAGE_SIDE: f32 = 48.0;
 /// The thumbnail shows at least this much of the board (world units), so one note doesn't fill it.
@@ -235,63 +236,87 @@ fn tile_box(geo: &Geo) -> (Vec2, Vec2) {
     (min, size)
 }
 
-/// The board's cards as tiny blocks (images as pictures) on the board's background, in the tile. Returns false
-/// when there is nothing to show (an empty board, the board on screen, a broken shortcut): the tile is then the
-/// board's icon.
+/// The board's cards as tiny blocks (images as pictures) on the board's background, in the tile, drawn from the
+/// board's cached thumbnail (`media/board_thumbnail.rs`). Returns false when there is nothing to show (an empty
+/// board, the board on screen, a broken shortcut, a thumbnail still being laid out): the tile is then the board's
+/// icon.
 fn paint_thumbnail(painter: &Painter, media: &mut MediaCache, geo: &Geo, target: Option<&Target<'_>>) -> bool {
     let Some(target) = target else { return false };
     let Some(doc) = target.doc else { return false };
+    let Some(thumbnail) = media.board_thumbnails.get(painter.ctx(), target.board, doc) else { return false };
     let (thumb_min, thumb) = tile_box(geo);
-    let boxes: Vec<(&Item, Aabb)> = doc
-        .items
-        .iter()
-        .filter(|item| !matches!(item.kind, ItemKind::Drawing(_) | ItemKind::Path { .. }))
-        .take(THUMB_MAX_CARDS)
-        .map(|item| (item, item.transform.aabb()))
-        .collect();
-    let Some(bounds) = boxes.iter().map(|(_, bounds)| *bounds).reduce(union) else { return false };
     let fill = background_fill(target.board);
     let corners = radius(TILE_RADIUS * geo.scale);
     let tile = epaint::RectShape::new(geo.sub(thumb_min, thumb), corners, fill, hairline(geo), StrokeKind::Inside);
     painter.add(tile.with_angle(geo.rotation));
     let inner = thumb - Vec2::splat(THUMB_PADDING * 2.0);
-    let span = vec(bounds.max - bounds.min).max(Vec2::splat(1.0));
+    let span = thumbnail.span;
     let shown_span = span.max(THUMB_MIN_SPAN);
     let scale = (inner.x / shown_span.x).min(inner.y / shown_span.y);
     let offset = thumb_min + Vec2::splat(THUMB_PADDING) + (inner - span * scale) * 0.5;
     let shows_images = thumb.max_elem() * geo.scale >= THUMB_MIN_IMAGE_SIDE;
-    let mut images_left = THUMB_MAX_IMAGES;
-    for (item, card_box) in &boxes {
-        let min = offset + vec(card_box.min - bounds.min) * scale;
-        let size = (vec(card_box.max - card_box.min) * scale).max(Vec2::splat(1.0));
-        let image = match &item.kind {
-            ItemKind::Media { asset, media: kind @ (MediaKind::Image | MediaKind::Gif) } => Some((asset, *kind)),
-            _ => None,
-        };
-        if let Some((asset, kind)) = image
+    let picture_cards = &thumbnail.pictures_by_area[..thumbnail.pictures_by_area.len().min(THUMB_MAX_IMAGES)];
+    let mut batch = BlockBatch::new(geo);
+    for (index, card) in thumbnail.cards.iter().enumerate() {
+        let min = offset + card.min * scale;
+        let size = (card.size * scale).max(Vec2::splat(1.0));
+        if let ThumbLook::Media { picture: Some(picture) } = &card.look
             && shows_images
-            && images_left > 0
+            && picture_cards.contains(&index)
         {
-            images_left -= 1;
             let rect = geo.sub(min, size);
             let display_px = rect.size().max_elem() * painter.pixels_per_point();
-            let frame = media.frame_sized(painter.ctx(), asset, kind, false, false, display_px);
+            let frame = media.frame_sized(painter.ctx(), &picture.asset, picture.kind, false, false, display_px);
             if let MediaFrame::Ready { texture, .. } = frame {
+                // Blocks drawn so far sit under this picture.
+                batch.flush(painter);
                 let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
                 painter.image(texture, rect, uv, Color32::WHITE.gamma_multiply(geo.opacity));
                 continue;
             }
         }
-        let block = match item.kind {
-            ItemKind::Wall { .. } => theme::bg_wall(),
-            ItemKind::Media { .. } => skeleton(),
-            _ => theme::color(paint::surface(item.style.fill), 1.0),
+        let block = match &card.look {
+            ThumbLook::Wall => theme::bg_wall(),
+            ThumbLook::Media { .. } => skeleton(),
+            ThumbLook::Card { fill } => theme::color(paint::surface(*fill), 1.0),
         };
-        geo.fill(painter, min, size, radius(2.0 * geo.scale), block);
+        batch.block(painter, geo, min, size, block);
     }
+    batch.flush(painter);
     true
 }
 
+/// Blocks smaller than this on screen (points) have corners too small to see, so they are drawn square.
+const MAX_SQUARE_CORNER_PX: f32 = 1.5;
+
+/// The thumbnail's blocks. A card that isn't rotated and sits at a distance draws its blocks as one mesh of plain
+/// quads, which costs a fraction of 200 rounded rectangles per card; a rotated or close-up card draws each block
+/// as a rounded rectangle.
+struct BlockBatch {
+    mesh: Option<egui::Mesh>,
+}
+
+impl BlockBatch {
+    fn new(geo: &Geo) -> Self {
+        let is_batched = geo.rotation == 0.0 && BLOCK_RADIUS * geo.scale <= MAX_SQUARE_CORNER_PX;
+        BlockBatch { mesh: is_batched.then(egui::Mesh::default) }
+    }
+
+    fn block(&mut self, painter: &Painter, geo: &Geo, min: Vec2, size: Vec2, color: Color32) {
+        match &mut self.mesh {
+            Some(mesh) => mesh.add_colored_rect(geo.sub(min, size), color.gamma_multiply(geo.opacity)),
+            None => geo.fill(painter, min, size, radius(BLOCK_RADIUS * geo.scale), color),
+        }
+    }
+
+    /// Paints the blocks gathered so far.
+    fn flush(&mut self, painter: &Painter) {
+        let Some(mesh) = &mut self.mesh else { return };
+        if !mesh.is_empty() {
+            painter.add(egui::Shape::mesh(std::mem::take(mesh)));
+        }
+    }
+}
 /// The hairline around a tile, so a white tile reads on a white board.
 fn hairline(geo: &Geo) -> Stroke {
     Stroke::new(1.0, theme::border_subtle().gamma_multiply(geo.opacity))
@@ -372,10 +397,6 @@ fn background_fill(board: &Board) -> Color32 {
         Background::Color { color: choice } => theme::color(choice.fill(paint::content_theme(), &[]), 1.0),
         Background::Default | Background::Image { .. } => theme::bg_canvas(),
     }
-}
-
-fn union(a: Aabb, b: Aabb) -> Aabb {
-    Aabb { min: a.min.min(b.min), max: a.max.max(b.max) }
 }
 
 /// A chip with a link icon in the tile's top-right corner (top-left is the icon chip on a thumbnail).
@@ -672,3 +693,7 @@ mod tests {
         assert_eq!(trashed.deleted_ms, 1_000);
     }
 }
+
+#[cfg(test)]
+#[path = "board_bench.rs"]
+mod board_bench;

@@ -23,7 +23,7 @@ pub use args::{PersonFilter, SearchArgs, SearchOpen, SearchSort};
 pub use describe::{Description, ItemDescribe};
 pub use extract::FieldKind;
 pub use index::SearchIndex;
-pub use rank::run;
+pub use rank::{run, terms as query_terms};
 
 use crate::model::Id;
 use crate::query::Crumb;

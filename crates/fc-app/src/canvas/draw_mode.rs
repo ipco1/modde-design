@@ -4,6 +4,11 @@
 //! and width, the ink effect (the pen thins as it speeds up), the magnet, hide/show drawings, undo, Discard and
 //! Save. A pill at the top says how to leave. Shift while drawing makes a straight line.
 //!
+//! **Pen pressure.** A pen that reports pressure sets the width of each point (DR5.17.2). egui has no pressure on its
+//! pointer events; it comes as the orce of touch events, which winit fills from Windows Ink (WM_POINTER, pen and
+//! touch). On Linux (X11, Wayland) and macOS winit reports no force for a pen, so there the ink effect is the only
+//! thinning. A point's pressure is the pen's when the frame has one, else the ink effect's.
+//!
 //! - **Session.** Entering draw mode closes the open undo step, and nothing is committed until draw mode ends,
 //!   so everything drawn in one session is one undo step (`FrankApp::at_rest` waits while a session is open).
 //!   Save (or Esc, or another tool) keeps it; Discard undoes it. The bar's undo takes back the session's strokes
@@ -256,8 +261,8 @@ pub fn handle(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect
     let pointer = response.interact_pointer_pos();
     match (is_down, pointer) {
         (true, Some(screen)) if app.canvas.draw.pen().is_some() => {
-            let time_secs = ui.input(|i| i.time);
-            add_point(app, screen, rect, time_secs);
+            let (time_secs, device_pressure) = ui.input(|i| (i.time, pen_pressure(&i.events)));
+            add_point(app, screen, rect, time_secs, device_pressure);
         }
         (true, Some(screen)) => erase_at(app, screen, rect),
         _ => {
@@ -337,14 +342,24 @@ fn open_on_double_click(app: &mut FrankApp, response: &egui::Response, rect: Rec
     true
 }
 
-fn add_point(app: &mut FrankApp, screen: Pos2, rect: Rect, time_secs: f64) {
+/// The pressure a pen reports this frame (0..1), from the last touch event that has one. None for a mouse, a
+/// trackpad and any platform whose pen gives no force.
+fn pen_pressure(events: &[egui::Event]) -> Option<f32> {
+    events.iter().rev().find_map(|event| match event {
+        egui::Event::Touch { force: Some(force), .. } if force.is_finite() => Some(force.clamp(0.0, 1.0)),
+        _ => None,
+    })
+}
+
+fn add_point(app: &mut FrankApp, screen: Pos2, rect: Rect, time_secs: f64, device_pressure: Option<f32>) {
     let world = app.canvas.cam.to_world(rect, screen);
     let draw = &mut app.canvas.draw;
     let has_ink_effect = draw.has_ink_effect && draw.tool == DrawTool::Pencil;
     let Some(stroke) = &mut draw.stroke else {
-        let first = StrokePoint { x: world.x, y: world.y, pressure: 1.0 };
+        let pressure = device_pressure.unwrap_or(1.0);
+        let first = StrokePoint { x: world.x, y: world.y, pressure };
         let stroke =
-            StrokeInProgress { points: vec![first], last_screen: screen, last_time_secs: time_secs, pressure: 1.0 };
+            StrokeInProgress { points: vec![first], last_screen: screen, last_time_secs: time_secs, pressure };
         draw.stroke = Some(stroke);
         return;
     };
@@ -353,7 +368,9 @@ fn add_point(app: &mut FrankApp, screen: Pos2, rect: Rect, time_secs: f64) {
         return;
     }
     let elapsed_secs = (time_secs - stroke.last_time_secs).max(1e-3) as f32;
-    if has_ink_effect {
+    if let Some(pressure) = device_pressure {
+        stroke.pressure = pressure;
+    } else if has_ink_effect {
         stroke.pressure = ink_pressure(distance / elapsed_secs, stroke.pressure);
     }
     stroke.points.push(StrokePoint { x: world.x, y: world.y, pressure: stroke.pressure });
@@ -801,6 +818,53 @@ mod tests {
             pressure = ink_pressure(INK_SLOW_SPEED * 0.5, pressure);
         }
         assert!((pressure - 1.0).abs() < 0.01, "{pressure}");
+    }
+
+    fn touch(force: Option<f32>) -> egui::Event {
+        egui::Event::Touch {
+            device_id: egui::TouchDeviceId(0),
+            id: egui::TouchId(1),
+            phase: egui::TouchPhase::Move,
+            pos: Pos2::ZERO,
+            force,
+        }
+    }
+
+    #[test]
+    fn a_pen_reports_the_pressure_of_the_last_touch_that_has_one() {
+        assert_eq!(pen_pressure(&[]), None, "a mouse has none");
+        assert_eq!(pen_pressure(&[touch(None)]), None, "a touch screen without force has none");
+        assert_eq!(pen_pressure(&[touch(Some(0.2)), touch(Some(0.6)), touch(None)]), Some(0.6));
+        assert_eq!(pen_pressure(&[touch(Some(3.0))]), Some(1.0), "clamped to 1");
+        assert_eq!(pen_pressure(&[touch(Some(-1.0))]), Some(0.0), "clamped to 0");
+        assert_eq!(pen_pressure(&[touch(Some(f32::NAN))]), None, "a bad reading is no reading");
+    }
+
+    /// A draw session on a throwaway project, with a stroke moved over two points 20 screen points apart.
+    fn stroke_after_two_points(first: Option<f32>, second: Option<f32>, has_ink_effect: bool) -> Vec<f32> {
+        let dir = std::env::temp_dir().join(format!("fc-pen-pressure-{}-{first:?}-{second:?}", std::process::id()));
+        let mut app = FrankApp::new(Some(dir.clone()));
+        app.canvas.draw.has_ink_effect = has_ink_effect;
+        let rect = Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0));
+        add_point(&mut app, pos2(100.0, 100.0), rect, 0.0, first);
+        add_point(&mut app, pos2(120.0, 100.0), rect, 0.001, second);
+        let stroke = app.canvas.draw.stroke.take().expect("a stroke started");
+        let _ = std::fs::remove_dir_all(&dir);
+        stroke.points.iter().map(|point| point.pressure).collect()
+    }
+
+    #[test]
+    fn the_pens_pressure_sets_each_points_width_and_wins_over_the_ink_effect() {
+        let pressures = stroke_after_two_points(Some(0.3), Some(0.8), true);
+        assert_eq!(pressures, vec![0.3, 0.8], "20 points in a millisecond is fast, but the pen's pressure wins");
+    }
+
+    #[test]
+    fn without_a_pen_pressure_the_ink_effect_or_full_width_applies_as_before() {
+        let thinned = stroke_after_two_points(None, None, true);
+        assert_eq!(thinned[0], 1.0);
+        assert!(thinned[1] < 1.0, "a fast mouse stroke thins with the ink effect on: {thinned:?}");
+        assert_eq!(stroke_after_two_points(None, None, false), vec![1.0, 1.0], "with it off the width stays full");
     }
 
     #[test]

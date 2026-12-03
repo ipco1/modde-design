@@ -2,8 +2,8 @@
 //! the status and "Edited …", a "…" menu on hover), the "New project" tile, and a template tile (H-01, H-05,
 //! D-01). Used by the grid, the kanban, the empty states and the new project modal.
 //!
-//! A thumbnail draws at most [`THUMB_MAX_CARDS`] cards and at most [`THUMB_MAX_IMAGES`] images per project, the
-//! largest ones, decoded near the size they cover (the media cache's own budgets and eviction apply), and all the
+//! A thumbnail is the board's cached layout (`media/board_thumbnail.rs`: at most 200 cards, rebuilt when the board
+//! changes) and draws at most [`THUMB_MAX_IMAGES`] images per project, the largest ones, decoded near the size they cover (the media cache's own budgets and eviction apply), and all the
 //! thumbnails of one frame share [`HOME_MAX_IMAGES`]. Covers are stills (a GIF shows its first frame); GIFs and
 //! videos on the board show as blocks, so an open Home doesn't animate or repaint.
 
@@ -11,6 +11,7 @@ use super::menu::{self, MenuTarget};
 use super::shelf::ShelfEntry;
 use super::{Action, changed_label, status_color};
 use crate::icons::{self, Icon};
+use crate::media::board_thumbnail::{BoardThumbnail, ThumbCard, ThumbLook};
 use crate::media::{MediaCache, MediaFrame};
 use crate::projects::{View, truncated};
 use crate::theme;
@@ -20,10 +21,8 @@ use eframe::egui::{
     pos2, vec2,
 };
 use fc_core::project_dashboard::ProjectSummary;
-use fc_core::{Aabb, AssetId, Document, ItemKind, MediaKind};
+use fc_core::{AssetId, Board, Document, MediaKind};
 
-/// At most this many cards are drawn in a thumbnail, so a huge board costs the same as a full one.
-const THUMB_MAX_CARDS: usize = 200;
 /// Images decoded for one thumbnail; the other cards are plain blocks.
 // ponytail: 6 images × 30 visible projects at ≤256 px is ~45 MB of textures; raise it if covers look sparse.
 const THUMB_MAX_IMAGES: usize = 6;
@@ -82,7 +81,8 @@ pub(super) fn project_card(
     }
     let thumb = Rect::from_min_size(rect.min, vec2(width, thumb_height));
     let is_hovered = ui.rect_contains_pointer(rect);
-    paint_thumbnail(ui, paint.media, thumb, paint.view.doc_of(project.id), project.cover.as_ref());
+    let board = paint.view.ws.board(project.id).zip(paint.view.doc_of(project.id));
+    paint_thumbnail(ui, paint.media, thumb, board, project.cover.as_ref());
     let border = if is_hovered { theme::border_strong() } else { theme::border() };
     ui.painter().rect_stroke(thumb, THUMB_RADIUS, Stroke::new(1.0, border), StrokeKind::Inside);
     widgets::focus_ring(ui, &response, thumb, THUMB_RADIUS);
@@ -225,7 +225,11 @@ pub(super) fn template_tile(
         }
         (Some(_), Some(doc)) => {
             ui.painter().rect_filled(picture, theme::RADIUS_MD, theme::bg_canvas());
-            paint_board_cards(ui, media, picture.shrink(THUMB_PADDING / 2.0), doc);
+            // ponytail: a template's preview has no board id to key a cached layout on, so it is laid out each frame;
+            // the shelf is a dozen tiles. Cache it by template id if the shelf grows.
+            if let Some(thumbnail) = BoardThumbnail::build(doc) {
+                paint_board_cards(ui, media, picture.shrink(THUMB_PADDING / 2.0), &thumbnail);
+            }
         }
         (Some(_), None) => {
             ui.painter().rect_filled(picture, theme::RADIUS_MD, theme::bg_canvas());
@@ -267,12 +271,12 @@ fn paint_choice_footer(ui: &Ui, footer: Rect, name: &str, is_selected: bool) {
     ui.painter().galley(pos2(left, footer.center().y - name.size().y / 2.0), name, theme::text_primary());
 }
 
-/// The cover filling `rect`, or the root board's cards scaled to fit it.
+/// The cover filling `rect`, or the root board's cards scaled to fit it. `board` is the root board and its items.
 pub(super) fn paint_thumbnail(
     ui: &Ui,
     media: &mut MediaCache,
     rect: Rect,
-    doc: Option<&Document>,
+    board: Option<(&Board, &Document)>,
     cover: Option<&AssetId>,
 ) {
     let painter = ui.painter();
@@ -296,18 +300,15 @@ pub(super) fn paint_thumbnail(
             MediaFrame::Failed(_) => {}
         }
     }
-    // ponytail: the root board is drawn from its cards here each frame (culled, capped); swap in the cached board
-    // thumbnail of the boards area (DR2) once it exists, and keep this as its fallback while it renders.
-    let has_cards = doc.is_some_and(|doc| !doc.items.is_empty());
-    match doc {
-        Some(doc) if has_cards => paint_board_cards(ui, media, rect.shrink(THUMB_PADDING), doc),
-        _ => {
+    let thumbnail = board.and_then(|(board, doc)| media.board_thumbnails.get(ui.ctx(), board, doc));
+    match thumbnail {
+        Some(thumbnail) => paint_board_cards(ui, media, rect.shrink(THUMB_PADDING), &thumbnail),
+        None => {
             let icon = Rect::from_center_size(rect.center(), Vec2::splat(TILE_ICON_SIZE));
             icons::paint(painter, icon, Icon::SquaresFour, theme::icon_secondary());
         }
     }
 }
-
 /// Takes up to `wanted` images from this frame's [`HOME_MAX_IMAGES`]; returns how many were granted. Counted per
 /// pass, so a second layout pass in the same frame gets the whole budget again.
 fn take_image_budget(ctx: &egui::Context, wanted: usize) -> usize {
@@ -331,53 +332,33 @@ pub(super) fn paint_image_filling(ui: &Ui, texture: egui::TextureId, size: Vec2,
     image.paint_at(ui, rect);
 }
 
-/// The board's top-level cards as blocks scaled into `area`; its largest images drawn as images.
-fn paint_board_cards(ui: &Ui, media: &mut MediaCache, area: Rect, doc: &Document) {
-    let cards: Vec<(Aabb, Option<&AssetId>)> = doc
-        .items
-        .iter()
-        .filter(|item| item.parent.is_none())
-        .take(THUMB_MAX_CARDS)
-        .map(|item| {
-            let still = match &item.kind {
-                ItemKind::Media { asset, media: MediaKind::Image } => Some(asset),
-                _ => None,
-            };
-            (item.transform.aabb(), still)
-        })
-        .collect();
-    let Some((first, _)) = cards.first() else { return };
-    let mut bounds = *first;
-    for (card_box, _) in &cards {
-        bounds.min = bounds.min.min(card_box.min);
-        bounds.max = bounds.max.max(card_box.max);
-    }
-    let span = vec2(bounds.max.x - bounds.min.x, bounds.max.y - bounds.min.y).max(Vec2::splat(1.0));
+/// The thumbnail's cards as blocks scaled into `area`; its largest images drawn as images.
+fn paint_board_cards(ui: &Ui, media: &mut MediaCache, area: Rect, thumbnail: &BoardThumbnail) {
+    let span = thumbnail.span;
     let scale = (area.width() / span.x).min(area.height() / span.y);
     let offset = area.min.to_vec2() + (area.size() - span * scale) * 0.5;
-    let to_screen = |card_box: &Aabb| {
-        let min = pos2(card_box.min.x - bounds.min.x, card_box.min.y - bounds.min.y) * scale + offset;
-        let card_size = vec2(card_box.max.x - card_box.min.x, card_box.max.y - card_box.min.y);
-        Rect::from_min_size(min, (card_size * scale).max(Vec2::splat(1.0)))
-    };
-    let mut largest_images: Vec<usize> = (0..cards.len()).filter(|index| cards[*index].1.is_some()).collect();
-    let area_of = |index: &usize| {
-        let card_box = cards[*index].0;
-        -((card_box.max.x - card_box.min.x) * (card_box.max.y - card_box.min.y))
-    };
-    largest_images.sort_by(|a, b| area_of(a).total_cmp(&area_of(b)));
-    largest_images.truncate(THUMB_MAX_IMAGES);
-    let granted = take_image_budget(ui.ctx(), largest_images.len());
-    largest_images.truncate(granted);
+    let to_screen = |card: &ThumbCard| Rect::from_min_size((card.min * scale + offset).to_pos2(), (card.size * scale).max(Vec2::splat(1.0)));
+    // Only still images come out as pictures: GIFs and videos stay blocks, so an open Home doesn't animate.
+    let mut pictured: Vec<usize> = thumbnail
+        .pictures_by_area
+        .iter()
+        .copied()
+        .filter(|&index| is_still_image(&thumbnail.cards[index]))
+        .take(THUMB_MAX_IMAGES)
+        .collect();
+    let granted = take_image_budget(ui.ctx(), pictured.len());
+    pictured.truncate(granted);
     let pixels_per_point = ui.ctx().pixels_per_point();
     let block_stroke = Stroke::new(1.0, theme::border());
-    for (index, (card_box, still)) in cards.iter().enumerate() {
-        let screen = to_screen(card_box);
-        let image = still.filter(|_| largest_images.contains(&index));
-        let frame = image.map(|asset| {
-            let display_px = screen.width().max(screen.height()) * pixels_per_point;
-            media.still_sized(ui.ctx(), asset, MediaKind::Image, display_px)
-        });
+    for (index, card) in thumbnail.cards.iter().enumerate() {
+        let screen = to_screen(card);
+        let frame = match &card.look {
+            ThumbLook::Media { picture: Some(picture) } if pictured.contains(&index) => {
+                let display_px = screen.width().max(screen.height()) * pixels_per_point;
+                Some(media.still_sized(ui.ctx(), &picture.asset, MediaKind::Image, display_px))
+            }
+            _ => None,
+        };
         match frame {
             Some(MediaFrame::Ready { texture, size }) => paint_image_filling(ui, texture, size, screen, 2),
             Some(MediaFrame::Loading) => widgets::paint_skeleton(ui.painter(), screen, 2),
@@ -388,6 +369,9 @@ fn paint_board_cards(ui: &Ui, media: &mut MediaCache, area: Rect, doc: &Document
     }
 }
 
+fn is_still_image(card: &ThumbCard) -> bool {
+    matches!(&card.look, ThumbLook::Media { picture: Some(picture) } if picture.kind == MediaKind::Image)
+}
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -324,7 +324,9 @@ fn place_finished(app: &mut FrankApp, ctx: &egui::Context) {
                 }
             }
             DoneResult::Failed(reason) => report_failure(app, ctx, done.card, was_image_pick, reason),
-            DoneResult::BankPage { query, page, result } => image_bank::receive_page(app, query, page, result),
+            DoneResult::BankPage { query, filters, page, result } => {
+                image_bank::receive_page(app, image_bank::Search { query, filters, page }, result);
+            }
             DoneResult::BankThumbnail { id, thumbnail } => image_bank::receive_thumbnail(app, ctx, id, thumbnail),
             DoneResult::WebFrame { board, item, asset, still } => place_web_frame(app, board, item, asset, still),
         }

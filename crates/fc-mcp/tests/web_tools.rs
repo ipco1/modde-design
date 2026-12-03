@@ -108,6 +108,29 @@ fn the_image_bank_refuses_bad_searches_and_ids_before_reaching_the_web() {
     assert_eq!(session.item_count(board), 0);
 }
 
+#[test]
+fn the_image_bank_search_schema_offers_the_licence_and_shape_filters() {
+    let mut session = Session::new();
+    let tools = session.rpc("tools/list", json!({}));
+    let search = tools["result"]["tools"].as_array().unwrap().iter().find(|tool| tool["name"] == "image_bank_search");
+    let schema = &search.expect("the tool is listed")["inputSchema"];
+    assert_eq!(schema["properties"]["commercial_use"]["type"], "boolean");
+    assert!(schema["properties"]["orientation"].is_object());
+    let shapes = schema["$defs"]["BankOrientation"].to_string();
+    for shape in ["landscape", "portrait", "square"] {
+        assert!(shapes.contains(shape), "{shape} missing from {shapes}");
+    }
+}
+
+#[test]
+fn the_image_bank_refuses_an_unknown_shape_and_still_checks_the_search_with_filters_on() {
+    let mut session = Session::new();
+    let error = session.fail("image_bank_search", json!({ "query": "fog", "orientation": "diagonal" }));
+    assert!(error.contains("diagonal") || error.contains("variant"), "{error}");
+    let filtered = json!({ "query": "   ", "commercial_use": true, "orientation": "portrait" });
+    let error = session.fail("image_bank_search", filtered);
+    assert!(error.contains("type what to search for"), "{error}");
+}
 /// Real search and add, for a manual check: `cargo test -p fc-mcp --test web_tools -- --ignored`.
 #[test]
 #[ignore = "needs the internet"]
@@ -115,6 +138,10 @@ fn an_image_from_the_bank_lands_on_the_board_with_its_credit() {
     let mut session = Session::new();
     let board = session.project();
     let found = session.ok("image_bank_search", json!({ "query": "haunted house" }));
+    let commercial = session.ok("image_bank_search", json!({ "query": "haunted house", "commercial_use": true }));
+    for image in commercial["images"].as_array().unwrap() {
+        assert!(!image["license"].as_str().unwrap().contains("NC"), "{image}");
+    }
     let id = found["images"][0]["id"].as_str().unwrap().to_owned();
     let added = session.ok("image_bank_add", json!({ "board": board, "image": id }));
     assert!(added["attribution"].as_str().unwrap().contains("via Openverse"), "{added}");

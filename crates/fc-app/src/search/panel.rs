@@ -601,7 +601,8 @@ fn open(app: &mut FrankApp, panel: &Panel, position: usize) {
         return;
     };
     let opens_page_editor = panel.results.is_recent && hit.item.is_some();
-    super::open_result(app, hit.board, hit.item, opens_page_editor);
+    let terms = fc_core::search::query_terms(&panel.args.query);
+    super::open_result(app, hit.board, hit.item, opens_page_editor, terms);
 }
 
 #[cfg(test)]

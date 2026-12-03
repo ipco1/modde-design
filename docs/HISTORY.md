@@ -2,6 +2,51 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-02 · Draft, track J: thumbnails, PDF viewer, search highlight, image bank, pressure
+Rows of `docs/function-recount.md` (Draft). Verified on the Linux build machine only (clippy `--workspace
+--all-targets` 0 warnings, `test --workspace --no-fail-fast` 2091 passed, 0 failed, 17 ignored); nothing under
+`cfg(windows)` was checked, and no person has used the new screens yet.
+- **DR1.4.1 Cached board thumbnails.** One cache for the board card on the canvas and Home's project card:
+  `media/board_thumbnail.rs` (`MediaCache::board_thumbnails`). A thumbnail is the board's first 200 cards (no pen
+  strokes) laid out once, relative to the content's corner, with its pictures sorted largest first. It is kept while
+  the board's last-change stamp and item count stay the same, rebuilt at most 4 per frame (a stale layout keeps
+  drawing meanwhile), at most 256 kept, dropped after 30 s unseen. The canvas card draws small, unrotated blocks as
+  one mesh of plain quads instead of 200 rounded rectangles each. Measured in a release build with
+  `canvas::cards::board::board_bench` (36 board cards of 200 notes each, all on screen, one frame of `canvas::show`):
+  thumbnails cost 413 µs per frame before, 357 µs with the cache alone, 135 µs with the cache and the mesh
+  (the frame without thumbnails is 0.2 ms). Home's cards were not timed; they share the layout. Template previews on
+  Home are still laid out each frame (`// ponytail:`, a dozen tiles). The key is the stamp, which has millisecond
+  resolution: two edits of one board in the same millisecond that leave the item count equal can leave a stale
+  thumbnail until the next edit of that board.
+- **DR5.7.1 Large PDF viewer.** Double-click a PDF card, the card bar's "Open viewer" or the inspector button
+  (`image_viewer/pdf.rs`, same backdrop and bars as the image viewer). One page at a time, rendered by
+  `media::pdf::page_png` on a short-lived thread per page (2 at once), at the size it covers (1024–2048 px) and
+  sharper as the zoom grows (up to 4×); the two neighbours prefetch at 1024 px. At most 8 pages stay as textures
+  (≈95 MB worst case, ≈4 MB per page at fit size). Keys: arrows, Page Up/Down, Space, Home, End, + − 0, Esc;
+  scroll or pinch zooms, a drag pans, side arrows and a bottom bar page. "Show on card" sends `file_update`
+  `preview_page`; the rest is viewing only (UI-only). Checked end to end on the build machine with a two-page PDF
+  (poppler installed there): the count arrives, both pages render, the second is landscape. No poppler on this
+  Windows machine, so I did not see it on screen. A PDF page read tool for agents is not added: it would be a third
+  copy of the poppler calls, wait for the shared module.
+- **DR12.1.4 Matching words marked inside the card.** `search/highlight.rs`: the find bar marks every word of its
+  query in every matching card, and an opened result marks its words with the ring's fade (reduced motion: solid).
+  Folding is the search's (`fc_core::search::query_terms`, made public). Painted behind the text of cards that use
+  `rich_card::paint` (notes, headings, guides, kanban ticket descriptions). Not marked yet: page previews, to-do
+  rows, table cells, link and file cards, comments, rotated cards.
+- **DR15.4 Image bank filters.** "Commercial use" and Landscape / Portrait / Square / Any shape in the bank window
+  (`web/image_bank.rs`), `commercial_use` and `orientation` on `image_bank_search`. Openverse gets
+  `license_type=commercial` and `aspect_ratio=wide|tall|square`; the answer is checked again locally
+  (`BankFilters::allows`: no "NC" term, shape from the size when it is known). A change of filter searches again
+  from page 1, and an answer for other filters is dropped as stale. Checked against the real Openverse (ignored
+  test): 20 portrait, commercial results. Needed `net.rs` and `web.rs` to carry the filters in `Job::BankSearch` and
+  `DoneResult::BankPage`.
+- **DR5.17.2 Pen pressure.** Windows: winit 0.30.13 turns Windows Ink (`WM_POINTER`, pen and touch) into touch events
+  whose `force` is pressure/1024, and egui passes it as `Event::Touch { force }`; draw mode now uses it as each
+  point's pressure (`draw_mode::pen_pressure`), ahead of the ink effect. No unsafe code. Linux (X11, Wayland) and
+  macOS: winit gives a pen no force, so there the ink effect stays the only thinning. Not tried with a real pen.
+- Tests added: thumbnail cache (8), PDF viewer (12, one with real poppler), highlight (7) and its integration (3),
+  image bank filters (5 in fc-net, 1 in the window, 2 in fc-mcp), pen pressure (3). MCP parity inventory
+  (`.kiro/skills/mcp-parity/SKILL.md`) updated for the bank filters and the PDF viewer.
 ## 2026-12-02 · Draft partials, track E: space previews, image drawings, layout menu
 Rows of `docs/function-recount.md` (Draft). Every new ability is a core command or read, a core test, an fc-mcp
 tool and an MCP test (`fc-mcp/tests/space_preview_tools.rs`); the app emits the commands through `app.dispatch`.
