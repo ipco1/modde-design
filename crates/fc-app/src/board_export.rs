@@ -462,6 +462,8 @@ fn export_with_dialog(app: &mut FrankApp, format: ExportFormat, is_high_quality:
         items,
         zone: single_zone,
         is_high_quality,
+        // The user chose this file in the save dialog, which asks before replacing one.
+        overwrite: true,
     };
     start(app, request, None);
 }

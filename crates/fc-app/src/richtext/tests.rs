@@ -42,6 +42,15 @@ fn display(ctx: &egui::Context, source: &str) -> RichLayout {
     layout(ctx, source, &params(400.0), Mode::Display)
 }
 
+/// Like [`params`], for the text of a page, where a video line keeps its box.
+fn document_params(width: f32) -> LayoutParams {
+    LayoutParams { width, scale: 1.0, look: RichLook { is_document: true, ..RichLook::default() } }
+}
+
+fn display_document(ctx: &egui::Context, source: &str) -> RichLayout {
+    layout(ctx, source, &document_params(400.0), Mode::Display)
+}
+
 /// Width of the widest row, in layout points.
 fn text_width(laid_out: &RichLayout) -> f32 {
     laid_out.galley.rows.iter().map(|row| row.rect().right()).fold(0.0, f32::max)
@@ -347,7 +356,7 @@ fn pasted_markdown_goes_in_with_unix_line_ends() {
 fn a_video_line_keeps_a_16_by_9_box_above_its_caption_and_names_its_video() {
     in_frame(|ctx| {
         let source = "Intro\n![The walk](fc://item/3/45)\nAfter";
-        let laid_out = display(ctx, source);
+        let laid_out = display_document(ctx, source);
         let [region] = laid_out.videos() else { panic!("one video, got {:?}", laid_out.videos()) };
         assert_eq!(region.line, 1);
         assert_eq!(region.source, fc_core::richtext::VideoSource::Item { board: 3, item: 45 });
@@ -367,9 +376,9 @@ fn a_video_line_keeps_a_16_by_9_box_above_its_caption_and_names_its_video() {
 fn a_video_poster_is_at_most_as_tall_as_its_cap_and_follows_a_narrow_column() {
     in_frame(|ctx| {
         let source = "![](asset:ab12.mp4)";
-        let wide = layout(ctx, source, &params(2_000.0), Mode::Display);
+        let wide = layout(ctx, source, &document_params(2_000.0), Mode::Display);
         assert!((wide.videos()[0].rect.height() - 240.0).abs() < 0.01, "capped at 240");
-        let narrow = layout(ctx, source, &params(160.0), Mode::Display);
+        let narrow = layout(ctx, source, &document_params(160.0), Mode::Display);
         assert!((narrow.videos()[0].rect.width() - 160.0).abs() < 0.5, "fills a narrow column");
     });
 }
@@ -377,11 +386,23 @@ fn a_video_poster_is_at_most_as_tall_as_its_cap_and_follows_a_narrow_column() {
 #[test]
 fn a_video_inside_a_closed_toggle_has_no_box_and_other_lines_have_none() {
     in_frame(|ctx| {
-        let folded = display(ctx, "::: More\n![](asset:ab12.mp4)\n:::");
+        let folded = display_document(ctx, "::: More\n![](asset:ab12.mp4)\n:::");
         assert!(folded.videos().is_empty());
-        assert!(display(ctx, "![not a video](https://example.com/a.mp4)").videos().is_empty());
-        let open = display(ctx, ":::+ More\n![](asset:ab12.mp4)\n:::");
+        assert!(display_document(ctx, "![not a video](https://example.com/a.mp4)").videos().is_empty());
+        let open = display_document(ctx, ":::+ More\n![](asset:ab12.mp4)\n:::");
         assert_eq!(open.videos().len(), 1);
+    });
+}
+
+#[test]
+fn a_note_with_a_video_address_line_keeps_the_height_it_always_had() {
+    in_frame(|ctx| {
+        let video_line = display(ctx, "Intro\n![x](asset:ab12.mp4)\n![y](fc://item/3/45)\nAfter");
+        let plain = display(ctx, "Intro\nsome words\nmore words\nAfter");
+        assert!(video_line.videos().is_empty(), "no poster box outside a document");
+        assert!((video_line.galley.size().y - plain.galley.size().y).abs() < 0.5);
+        let page = display_document(ctx, "Intro\n![x](asset:ab12.mp4)\n![y](fc://item/3/45)\nAfter");
+        assert!(page.galley.size().y > plain.galley.size().y + 100.0, "a page does reserve the boxes");
     });
 }
 
@@ -389,8 +410,8 @@ fn a_video_inside_a_closed_toggle_has_no_box_and_other_lines_have_none() {
 fn the_editor_shows_a_videos_address_only_while_the_caret_is_on_its_line() {
     in_frame(|ctx| {
         let source = "![walk](asset:ab12.mp4)\nnext";
-        let on_line = layout(ctx, source, &params(400.0), Mode::Edit { caret: 3 });
-        let elsewhere = layout(ctx, source, &params(400.0), Mode::Edit { caret: source.len() });
+        let on_line = layout(ctx, source, &document_params(400.0), Mode::Edit { caret: 3 });
+        let elsewhere = layout(ctx, source, &document_params(400.0), Mode::Edit { caret: source.len() });
         let first_row_width = |laid_out: &RichLayout| laid_out.galley.rows[0].rect().width();
         assert!(first_row_width(&on_line) > first_row_width(&elsewhere) + 20.0);
         assert_eq!(on_line.videos().len(), 1, "the box stays while its line is edited");

@@ -2,6 +2,42 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-02 · Review fixes, Draft track C
+Fixes for the read-only review of `draft/partials` at `c8b590c` (track C). Branch `t3/draft-track-c-review-fixes`, started from
+`draft/partials` (main has moved on in Design: merging it conflicts in `kinds/frame.rs`, `kinds/mod.rs`, `design/mod.rs`
+and `search/find.rs`, left for the lead).
+- **Word run properties (blocking).** `docx.rs` writes every run property through `RunLook::xml`, once and in
+  Word's order (`rStyle, rFonts, b, i, strike, color, u, shd`); a highlighted code span has one `<w:shd>`, the
+  highlight wins. `docDefaults` and `SmallText` put `color` before `sz`; a ticked task's colour and its spans' share
+  one builder. A test checks the child order of every `<w:rPr>` and `<w:pPr>` in `document.xml` and `styles.xml`
+  against the order written in the test. Validated `document.xml`, `styles.xml` and `numbering.xml` of a rich page
+  against the official `wml.xsd` (ISO 29500-4 transitional) with lxml: valid. That XSD makes `EG_RPrBase` an
+  unordered choice, so it can't see the order; the order follows Word's own files and ECMA-376 1st ed.
+- **Export paths.** `page_export`, `pages_export` and `board_export` refuse a path inside the project folder
+  (`..` and links resolved first) and an existing file unless `overwrite: true` (new argument; the app's own save
+  dialog passes `true`: it asks the user itself). Tests write over `workspace.json`'s path and a sneaky `assets/..`.
+- **Page video** asks the media cache as hovered (the user's click), outside the board's playback budget; comment
+  fixed. The "Add a video" insert line is found again by its line's text if the page changed while the file copied.
+- **Video line only in documents.** `RichLook::is_document` (page editor and page card preview set it); notes, line
+  labels and tasks read `![x](asset:..)` as a paragraph again (`lines_of_short_text`), so their height is unchanged.
+- **PDF.** A table row taller than a page is cut between lines onto the next pages. Characters the faces lack are
+  reported (`Written::missing_characters`; `page_export` / `pages_export` answer `missing_glyphs` and a `note`, the
+  app's status line says it) and glyph 0 is no longer in `ToUnicode`. No-break spaces no longer break a line.
+  Subsetting and fallback faces stay out (`ponytail`).
+- **Line labels (file version 7).** Labels were plain text before track C. `migrate.rs` v6 → v7 runs them through
+  `escape_plain` once (the way notes went in v3), so `- step`, `1. there`, `#tag`, `a*b*c` look as before and edit
+  as `\- step`. Smallest correct way: a marker field on `Link` would have needed a command field, a tool argument
+  and a migration anyway. Older builds refuse a version 7 file. Labels saved by track C builds, if any, get escaped.
+- **Nits.** Docx: dead `continues`/`is_list_start` removed, `startOverride` on the level of the list's first item,
+  U+FFFE/U+FFFF dropped. Windows device names (`CON`, `NUL`, `COM1`…) get a `_` in file names. A video caption with a
+  line break writes one line (`write_video_caption`). A note's open code block or toggle is closed in the board
+  document, so it doesn't swallow the cards after it (it did). Not changed: `project_colors` in labels and tasks is
+  already an `Arc` (`context.project_colors.clone()`); what costs is hashing its colours in `RichLook`'s cache key,
+  which needs a digest type used everywhere.
+- Verified (Linux build machines through `remote-cargo.ps1`): `clippy --workspace --all-targets` 0 warnings,
+  `test --workspace --no-fail-fast` 2164 passed, 0 failed. Not verified: nobody used the app (page video in the
+  editor, line label look, PDF status line).
+
 ## 2026-12-02 · Draft, track C: pages, document export, text engine
 Rows of `docs/function-recount.md` (Draft). Worked on top of the unfinished, never-built branch
 `t3/draft-page-export-richtext`: kept its video block in the rich text dialect, its `PageVideoInsert` command and its

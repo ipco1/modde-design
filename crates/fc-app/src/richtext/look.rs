@@ -74,6 +74,9 @@ pub struct RichLook {
     pub project_colors: Arc<[ProjectColor]>,
     /// A Design text label's settings (font, spacing, alignment, case, truncation). `None` everywhere else.
     pub typesetting: Option<Typesetting>,
+    /// The text is a document (a page): a line that is only `![caption](video address)` keeps a poster box. In notes,
+    /// line labels and tasks that line is an ordinary paragraph.
+    pub is_document: bool,
 }
 
 /// The egui families a label's text draws with: its family at its weight, and the bolder face for bold spans.
@@ -127,6 +130,7 @@ impl Default for RichLook {
             shows_hashtags: false,
             project_colors: Arc::from(Vec::new()),
             typesetting: None,
+            is_document: false,
         }
     }
 }
@@ -144,6 +148,7 @@ impl Hash for RichLook {
             color.value.hash(state);
         }
         self.typesetting.hash(state);
+        self.is_document.hash(state);
     }
 }
 

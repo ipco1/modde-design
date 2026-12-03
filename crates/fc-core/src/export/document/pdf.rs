@@ -5,14 +5,15 @@
 //! written) with a `ToUnicode` map, so text can be selected, searched and copied out of the file. Web links become
 //! link annotations. Italic is the regular face slanted, since the app bundles no italic face.
 // ponytail: faces are embedded whole (about 0.5 MB per file, compressed), not subset; characters the faces lack
-// (emoji, CJK) print as the face's empty glyph. Add subsetting and fallback faces when exports need them.
+// (emoji, CJK, Arabic) print as the face's empty glyph, are left out of the `ToUnicode` map, and are reported in
+// [`Written::missing_characters`]. Add subsetting and fallback faces when exports need them.
 
 use super::{ExportDocument, list_numbers};
 use crate::model::Rgba;
 use crate::richtext::{Align, Block, BlockKind, CalloutTone, ColumnAlign, HeadingLevel, LinkTarget, Span, SpanContent};
 use crate::richtext::{Table, TextSize};
 use crate::text_metrics::BUNDLED_FACES;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::io::Write as _;
 
@@ -97,16 +98,19 @@ impl Face {
     }
 }
 
-/// The parsed faces, and which glyphs each page used (with a character for each, for copy and search).
+/// The parsed faces, and which glyphs the document used (with a character for each, for copy and search).
 struct Fonts {
     faces: [ttf_parser::Face<'static>; 3],
-    used: [BTreeMap<u16, char>; 3],
+    /// The character a glyph stands for, or `None` for the empty glyph 0, which stands for no character.
+    used: [BTreeMap<u16, Option<char>>; 3],
+    /// Characters drawn that the faces don't have.
+    missing: BTreeSet<char>,
 }
 
 impl Fonts {
     fn new() -> Self {
         let parse = |face: Face| ttf_parser::Face::parse(face.bytes(), 0).expect("bundled faces parse");
-        Fonts { faces: Face::ALL.map(parse), used: Default::default() }
+        Fonts { faces: Face::ALL.map(parse), used: Default::default(), missing: BTreeSet::new() }
     }
 
     fn glyph(&self, face: Face, character: char) -> ttf_parser::GlyphId {
@@ -131,8 +135,12 @@ impl Fonts {
         let mut hex = String::with_capacity(text.len() * 4 + 2);
         hex.push('<');
         for character in text.chars() {
-            let glyph = self.glyph(face, character);
-            self.used[face.index()].entry(glyph.0).or_insert(character);
+            let found = self.faces[face.index()].glyph_index(character);
+            let glyph = found.unwrap_or(ttf_parser::GlyphId(0));
+            self.used[face.index()].entry(glyph.0).or_insert(found.map(|_| character));
+            if found.is_none() && !character.is_control() {
+                self.missing.insert(character);
+            }
             let _ = write!(hex, "{:04X}", glyph.0);
         }
         hex.push('>');
@@ -181,6 +189,14 @@ enum Mark {
     Fold,
 }
 
+/// The lines `first_line..end` of a table row, drawn in one box.
+struct RowPiece {
+    face: Face,
+    first_line: usize,
+    end: usize,
+    line_height: f32,
+}
+
 /// One page being written: its drawing operators and its link areas.
 #[derive(Default)]
 struct Page {
@@ -197,8 +213,16 @@ struct Typesetter<'a> {
     y: f32,
 }
 
+/// A PDF file, and what it could not show.
+pub struct Written {
+    pub bytes: Vec<u8>,
+    /// Characters the document uses that the bundled faces don't have, each once, in order. They print as empty
+    /// boxes.
+    pub missing_characters: Vec<char>,
+}
+
 /// Writes `document` as a PDF file.
-pub fn write(document: &ExportDocument<'_>) -> Vec<u8> {
+pub fn write(document: &ExportDocument<'_>) -> Written {
     let mut typesetter = Typesetter { document, fonts: Fonts::new(), pages: vec![Page::default()], y: MARGIN };
     let title = document.title.trim();
     if !title.is_empty() {
@@ -207,7 +231,13 @@ pub fn write(document: &ExportDocument<'_>) -> Vec<u8> {
         typesetter.y += TITLE_GAP;
     }
     typesetter.blocks(&document.text.blocks, 0.0);
-    typesetter.finish(title)
+    let missing_characters = typesetter.fonts.missing.iter().copied().collect();
+    Written { bytes: typesetter.finish(title), missing_characters }
+}
+
+/// Whether a line may break at `character`: white space except the no-break spaces, which belong to their word.
+fn is_breaking_space(character: char) -> bool {
+    character.is_whitespace() && !matches!(character, '\u{00A0}' | '\u{2007}' | '\u{202F}')
 }
 
 fn text_width() -> f32 {
@@ -386,8 +416,8 @@ impl Typesetter<'_> {
             let text = &fragment.text;
             let mut chars = text.char_indices().peekable();
             while let Some((_, character)) = chars.next() {
-                let is_space = character.is_whitespace();
-                let next_is_space = chars.peek().map(|(_, next)| next.is_whitespace());
+                let is_space = is_breaking_space(character);
+                let next_is_space = chars.peek().map(|(_, next)| is_breaking_space(*next));
                 if next_is_space != Some(is_space) {
                     let end = chars.peek().map_or(text.len(), |(next_index, _)| *next_index);
                     let piece = Fragment { text: text[start..end].to_owned(), style: fragment.style.clone() };
@@ -526,36 +556,52 @@ impl Typesetter<'_> {
         let columns = table.columns.len().max(1);
         let column_width = width / columns as f32;
         let cell_width = (column_width - 2.0 * BOX_PADDING).max(1.0);
+        let line_height = BODY_SIZE * LINE_HEIGHT;
+        // A row taller than a page is cut between lines, like a paragraph, and each piece is boxed on its own.
+        let most_lines_per_piece = (((PAGE_HEIGHT - 2.0 * MARGIN - 2.0 * BOX_PADDING) / line_height) as usize).max(1);
         let rows = std::iter::once((&table.header, Face::Bold)).chain(table.rows.iter().map(|row| (row, Face::Regular)));
         for (cells, face) in rows {
             let laid_out: Vec<Vec<Line>> = cells
                 .iter()
                 .map(|cell| self.wrap(&self.fragments(cell, &Style::plain(face, BODY_SIZE, INK)), cell_width))
                 .collect();
-            let line_height = BODY_SIZE * LINE_HEIGHT;
             let most_lines = laid_out.iter().map(Vec::len).max().unwrap_or(1);
-            let row_height = most_lines as f32 * line_height + 2.0 * BOX_PADDING;
-            self.ensure_room(row_height);
-            let top = self.y;
-            for (column, lines) in laid_out.into_iter().enumerate() {
-                let cell_x = x + column as f32 * column_width;
-                if face == Face::Bold {
-                    self.fill_rect(cell_x, top, column_width, row_height, BOX_FILL);
-                }
-                let align = table.columns.get(column).copied().unwrap_or_default();
-                self.y = top + BOX_PADDING;
-                for line in lines {
-                    let shift = match align {
-                        ColumnAlign::Center => (cell_width - line.width).max(0.0) * 0.5,
-                        ColumnAlign::Right => (cell_width - line.width).max(0.0),
-                        ColumnAlign::Default | ColumnAlign::Left => 0.0,
-                    };
-                    self.line(&line, cell_x + BOX_PADDING + shift, cell_width, Align::Left, line_height);
-                }
-                self.cell_border(cell_x, top, column_width, row_height);
+            let mut first_line = 0;
+            while first_line < most_lines {
+                let end = (first_line + most_lines_per_piece).min(most_lines);
+                let piece = RowPiece { face, first_line, end, line_height };
+                self.table_row_piece(table, &laid_out, &piece, (x, column_width));
+                first_line = end;
             }
-            self.y = top + row_height;
         }
+    }
+
+    /// The lines `piece.first_line..piece.end` of every cell of one table row, in a box of their own.
+    fn table_row_piece(&mut self, table: &Table, laid_out: &[Vec<Line>], piece: &RowPiece, columns: (f32, f32)) {
+        let (x, column_width) = columns;
+        let cell_width = (column_width - 2.0 * BOX_PADDING).max(1.0);
+        let row_height = (piece.end - piece.first_line) as f32 * piece.line_height + 2.0 * BOX_PADDING;
+        self.ensure_room(row_height);
+        let top = self.y;
+        for (column, lines) in laid_out.iter().enumerate() {
+            let cell_x = x + column as f32 * column_width;
+            if piece.face == Face::Bold {
+                self.fill_rect(cell_x, top, column_width, row_height, BOX_FILL);
+            }
+            let align = table.columns.get(column).copied().unwrap_or_default();
+            self.y = top + BOX_PADDING;
+            let shown = lines.get(piece.first_line..piece.end.min(lines.len())).unwrap_or_default();
+            for line in shown {
+                let shift = match align {
+                    ColumnAlign::Center => (cell_width - line.width).max(0.0) * 0.5,
+                    ColumnAlign::Right => (cell_width - line.width).max(0.0),
+                    ColumnAlign::Default | ColumnAlign::Left => 0.0,
+                };
+                self.line(line, cell_x + BOX_PADDING + shift, cell_width, Align::Left, piece.line_height);
+            }
+            self.cell_border(cell_x, top, column_width, row_height);
+        }
+        self.y = top + row_height;
     }
 
     fn cell_border(&mut self, x: f32, top: f32, width: f32, height: f32) {
@@ -810,13 +856,14 @@ fn write_face(file: &mut PdfFile, fonts: &Fonts, face: Face, base: usize) {
 }
 
 /// The `ToUnicode` CMap: which character each glyph stands for.
-fn to_unicode_map(used: &BTreeMap<u16, char>) -> String {
+fn to_unicode_map(used: &BTreeMap<u16, Option<char>>) -> String {
     let mut map = String::from(
         "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n\
          /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n\
          /CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n",
     );
-    let entries: Vec<(&u16, &char)> = used.iter().collect();
+    // The empty glyph 0 stands for no character: it is not in the map.
+    let entries: Vec<(u16, char)> = used.iter().filter_map(|(glyph, character)| Some((*glyph, (*character)?))).collect();
     for chunk in entries.chunks(BFCHAR_CHUNK) {
         let _ = writeln!(map, "{} beginbfchar", chunk.len());
         for (glyph, character) in chunk {
@@ -905,8 +952,22 @@ mod tests {
     use crate::richtext::RichText;
 
     fn pdf_of(title: &str, source: &str) -> Vec<u8> {
+        written_of(title, source).bytes
+    }
+
+    fn written_of(title: &str, source: &str) -> Written {
         let text = RichText::parse(source);
         write(&ExportDocument { title, text: &text, project_colors: &[] })
+    }
+
+    /// The text of each line `text` wraps into at `width`.
+    fn wrapped(text: &str, width: f32) -> Vec<String> {
+        let rich = RichText::parse("");
+        let document = ExportDocument { title: "", text: &rich, project_colors: &[] };
+        let typesetter = Typesetter { document: &document, fonts: Fonts::new(), pages: vec![Page::default()], y: MARGIN };
+        let fragments = vec![Fragment { text: text.to_owned(), style: Style::plain(Face::Regular, BODY_SIZE, INK) }];
+        let lines = typesetter.wrap(&fragments, width);
+        lines.iter().map(|line| line.fragments.iter().map(|fragment| fragment.text.as_str()).collect()).collect()
     }
 
     fn count(haystack: &[u8], needle: &str) -> usize {
@@ -949,6 +1010,32 @@ mod tests {
         fonts.encode(Face::Regular, "Añ");
         let map = to_unicode_map(&fonts.used[Face::Regular.index()]);
         assert!(map.contains("<0041>") && map.contains("<00F1>"), "{map}");
+    }
+
+    #[test]
+    fn a_table_row_taller_than_a_page_is_cut_between_lines_onto_more_pages() {
+        let tall_cell = "word ".repeat(4_000);
+        let pdf = pdf_of("", &format!("| a | b |\n| --- | --- |\n| {tall_cell} | x |"));
+        assert!(count(&pdf, "/Type /Page ") >= 3, "the row runs over several pages");
+    }
+
+    #[test]
+    fn characters_the_faces_lack_are_reported_and_never_named_by_the_unicode_map() {
+        let written = written_of("", "Hello \u{65E5}\u{672C} \u{65E5} world \u{1F600}");
+        assert_eq!(written.missing_characters, ['\u{65E5}', '\u{672C}', '\u{1F600}']);
+        assert!(written_of("", "plain text").missing_characters.is_empty());
+        let mut fonts = Fonts::new();
+        fonts.encode(Face::Regular, "A\u{65E5}");
+        let map = to_unicode_map(&fonts.used[Face::Regular.index()]);
+        assert!(map.contains("1 beginbfchar\n<0002> <0041>\n"), "only the letter is named: {map}");
+    }
+
+    #[test]
+    fn a_no_break_space_keeps_its_two_words_on_one_line() {
+        let fonts = Fonts::new();
+        let width = fonts.width(Face::Regular, BODY_SIZE, "bbbb\u{A0}cccc") + 5.0;
+        assert_eq!(wrapped("aaaa bbbb\u{A0}cccc", width), ["aaaa", "bbbb\u{A0}cccc"]);
+        assert_eq!(wrapped("aaaa bbbb cccc", width), ["aaaa bbbb", "cccc"], "an ordinary space breaks there");
     }
 
     #[test]

@@ -15,7 +15,7 @@ use crate::kinds::table::{self, csv};
 use crate::kinds::todo::TodoList;
 use crate::model::{Document, Id, Item, ItemKind};
 use crate::project_info::ProjectColor;
-use crate::richtext::lines::video_markdown;
+use crate::richtext::lines::{LineKind, lines, video_markdown};
 use crate::richtext::{RichText, VideoSource, escape_plain, plain_text};
 use crate::assets::MediaKind;
 use schemars::JsonSchema;
@@ -123,13 +123,13 @@ fn cards_by_wall(doc: &Document) -> HashMap<Id, Vec<&Item>> {
 /// The blocks one item adds to the document: none when it has no words.
 fn item_blocks(item: &Item) -> Vec<String> {
     let mut blocks = match &item.kind {
-        ItemKind::Note { text } | ItemKind::Text { text, .. } => vec![text.trim().to_owned()],
-        ItemKind::Scene { title, body } => vec![heading(3, title), body.trim().to_owned()],
+        ItemKind::Note { text } | ItemKind::Text { text, .. } => vec![written(text)],
+        ItemKind::Scene { title, body } => vec![heading(3, title), written(body)],
         ItemKind::Wall { title } => vec![heading(2, title)],
         ItemKind::FreeWall(wall) => vec![heading(2, &wall.title)],
         ItemKind::Zone(zone) => vec![heading(2, &zone.title)],
-        ItemKind::Page(page) => vec![heading(2, &page.title), page.content.trim().to_owned()],
-        ItemKind::Ticket(ticket) => vec![heading(3, &ticket.title), ticket.description.trim().to_owned()],
+        ItemKind::Page(page) => vec![heading(2, &page.title), written(&page.content)],
+        ItemKind::Ticket(ticket) => vec![heading(3, &ticket.title), written(&ticket.description)],
         ItemKind::Bookmark(bookmark) => vec![link_line(&bookmark.title, &bookmark.url)],
         ItemKind::Map(place) => vec![join_words([place.name.as_str(), place.address.as_str()], " \u{2014} ")],
         ItemKind::Todo(list) => todo_blocks(list),
@@ -137,7 +137,7 @@ fn item_blocks(item: &Item) -> Vec<String> {
         ItemKind::Kanban(board) => kanban_blocks(board),
         ItemKind::GuideStep(step) => {
             let front = &step.front;
-            vec![heading(3, &front.title), plain_line(&front.subtitle), front.content.trim().to_owned()]
+            vec![heading(3, &front.title), plain_line(&front.subtitle), written(&front.content)]
         }
         ItemKind::Media { asset, media } => vec![media_block(item, asset, *media)],
         ItemKind::File(_) | ItemKind::Audio(_) | ItemKind::ImageStack(_) => vec![named_line(item)],
@@ -163,6 +163,35 @@ fn item_blocks(item: &Item) -> Vec<String> {
     }
     blocks.retain(|block| !block.trim().is_empty());
     blocks
+}
+
+/// Markdown a person wrote, as a block that ends where it ends: a code block or toggle left open is closed, so it
+/// can't swallow the blocks after it.
+fn written(text: &str) -> String {
+    let text = text.trim();
+    let mut closed = text.to_owned();
+    let mut open_fence: Option<String> = None;
+    let mut open_toggles = 0usize;
+    for line in lines(text) {
+        match line.kind {
+            LineKind::CodeFence { is_opening: true } => {
+                let backticks = text[line.range.clone()].trim_start().bytes().take_while(|&byte| byte == b'`').count();
+                open_fence = Some("`".repeat(backticks));
+            }
+            LineKind::CodeFence { is_opening: false } => open_fence = None,
+            LineKind::ToggleStart { .. } => open_toggles += 1,
+            LineKind::ToggleEnd => open_toggles = open_toggles.saturating_sub(1),
+            _ => {}
+        }
+    }
+    if let Some(fence) = open_fence {
+        closed.push('\n');
+        closed.push_str(&fence);
+    }
+    for _ in 0..open_toggles {
+        closed.push_str("\n:::");
+    }
+    closed
 }
 
 /// A heading of `level` (1 to 3) with `title` as plain text. Empty for an empty title.
@@ -356,6 +385,29 @@ mod tests {
         assert_eq!(text, "Plan\n\nbold text\n");
         assert_eq!(&export("Plan", &doc, DocumentFormat::Word, &[])[..2], b"PK");
         assert_eq!(String::from_utf8(export("", &Document::default(), DocumentFormat::Markdown, &[])).unwrap(), "");
+    }
+
+    #[test]
+    fn an_unclosed_code_block_or_toggle_in_a_note_does_not_swallow_the_cards_after_it() {
+        let doc = doc_with(vec![
+            (note("```rust\nlet a = 1;"), v2(0.0, 0.0)),
+            (note(":::+ More\ninside"), v2(0.0, 300.0)),
+            (note("after"), v2(0.0, 600.0)),
+        ]);
+        let markdown = markdown_body(&doc);
+        let kinds: Vec<LineKind> = lines(&markdown).into_iter().map(|line| line.kind).collect();
+        let last = kinds.last().unwrap();
+        assert!(matches!(last, LineKind::Paragraph(_)), "`after` is a paragraph again: {kinds:?}\n{markdown}");
+        let blocks = RichText::parse(&markdown).blocks;
+        assert!(matches!(blocks[0].kind, crate::richtext::BlockKind::Code { .. }));
+        assert!(matches!(blocks.last().unwrap().kind, crate::richtext::BlockKind::Paragraph { .. }));
+    }
+
+    #[test]
+    fn a_closed_code_block_and_toggle_are_written_as_they_are() {
+        assert_eq!(written("```\ncode\n```"), "```\ncode\n```");
+        assert_eq!(written("::: More\nx\n:::"), "::: More\nx\n:::");
+        assert_eq!(written("  plain  "), "plain");
     }
 
     #[test]

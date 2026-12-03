@@ -184,7 +184,8 @@ fn preview_look(context: &RichContext, item: &Item) -> RichLook {
         text_color: item.style.text_color,
         background: rich_card::background_of(item.style.fill),
     };
-    rich_card::look(context, &style)
+    // A page is a document: its video lines keep their box.
+    RichLook { is_document: true, ..rich_card::look(context, &style) }
 }
 
 /// The first lines of the text under the header, cut at the card's bottom padding (DR5.3.2).

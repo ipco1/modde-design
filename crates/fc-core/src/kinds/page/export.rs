@@ -11,7 +11,7 @@ use crate::project_info::ProjectColor;
 use crate::richtext::{RichText, escape_plain, plain_text};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::io::Write as _;
 
 /// Pages in one zip. A project of pages is a few dozen; the cap keeps a bad call from writing gigabytes.
@@ -77,15 +77,55 @@ pub fn export(page: &Page, format: ExportFormat) -> String {
     text
 }
 
-/// The page as the bytes of its file: UTF-8 text for Markdown and plain text, a `.docx` or a PDF otherwise.
+/// A page's file, and what the format could not show.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExportedFile {
+    pub bytes: Vec<u8>,
+    /// Characters the PDF's fonts lack (CJK, Arabic, emoji), each once: they print as empty boxes. Always empty for
+    /// the other formats.
+    pub missing_characters: Vec<char>,
+}
+
+/// The page as its file: UTF-8 text for Markdown and plain text, a `.docx` or a PDF otherwise.
 /// `project_colors` are the project's, for text coloured `project-3`.
-pub fn export_bytes(page: &Page, format: ExportFormat, project_colors: &[ProjectColor]) -> Vec<u8> {
+pub fn export_file(page: &Page, format: ExportFormat, project_colors: &[ProjectColor]) -> ExportedFile {
+    let text = RichText::parse(&page.content);
     match format {
-        ExportFormat::Markdown | ExportFormat::PlainText => export(page, format).into_bytes(),
-        ExportFormat::Word => document::docx::write(&document_of(page, &RichText::parse(&page.content), project_colors)),
-        ExportFormat::Pdf => document::pdf::write(&document_of(page, &RichText::parse(&page.content), project_colors)),
+        ExportFormat::Markdown | ExportFormat::PlainText => {
+            ExportedFile { bytes: export(page, format).into_bytes(), missing_characters: Vec::new() }
+        }
+        ExportFormat::Word => {
+            let bytes = document::docx::write(&document_of(page, &text, project_colors));
+            ExportedFile { bytes, missing_characters: Vec::new() }
+        }
+        ExportFormat::Pdf => {
+            let written = document::pdf::write(&document_of(page, &text, project_colors));
+            ExportedFile { bytes: written.bytes, missing_characters: written.missing_characters }
+        }
     }
 }
+
+/// The bytes of [`export_file`].
+pub fn export_bytes(page: &Page, format: ExportFormat, project_colors: &[ProjectColor]) -> Vec<u8> {
+    export_file(page, format, project_colors).bytes
+}
+
+/// What to tell the user about [`ExportedFile::missing_characters`]: how many characters could not be set and
+/// which, or `None` when every character was.
+pub fn missing_characters_note(missing: &[char]) -> Option<String> {
+    if missing.is_empty() {
+        return None;
+    }
+    let shown: String = missing.iter().take(MAX_MISSING_SHOWN).collect();
+    let more = if missing.len() > MAX_MISSING_SHOWN { ", ..." } else { "" };
+    Some(format!(
+        "{} characters are not in the PDF's fonts and print as empty boxes ({shown}{more}); Word keeps them",
+        missing.len()
+    ))
+}
+
+/// Characters [`missing_characters_note`] lists.
+const MAX_MISSING_SHOWN: usize = 12;
 
 fn document_of<'a>(page: &'a Page, text: &'a RichText, project_colors: &'a [ProjectColor]) -> ExportDocument<'a> {
     ExportDocument { title: page.title.trim(), text, project_colors }
@@ -110,9 +150,21 @@ impl std::fmt::Display for ZipError {
     }
 }
 
+/// A zip of pages, and what the format could not show in them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZippedPages {
+    pub bytes: Vec<u8>,
+    /// Characters the PDFs' fonts lack in any page, each once (see [`ExportedFile::missing_characters`]).
+    pub missing_characters: Vec<char>,
+}
+
 /// Several pages as one zip, each as its own file in `format`, named after its title. Pages with the same title get
 /// ` (2)`, ` (3)` after it. The zip keeps the pages' order.
-pub fn export_zip(pages: &[&Page], format: ExportFormat, project_colors: &[ProjectColor]) -> Result<Vec<u8>, ZipError> {
+pub fn export_zip(
+    pages: &[&Page],
+    format: ExportFormat,
+    project_colors: &[ProjectColor],
+) -> Result<ZippedPages, ZipError> {
     let most = if format == ExportFormat::Pdf { MAX_ZIP_PDF_PAGES } else { MAX_ZIP_PAGES };
     if pages.len() > most {
         return Err(ZipError::TooManyPages { count: pages.len(), most });
@@ -123,13 +175,16 @@ pub fn export_zip(pages: &[&Page], format: ExportFormat, project_colors: &[Proje
     let method = if format.is_text() { zip::CompressionMethod::Deflated } else { zip::CompressionMethod::Stored };
     let options = zip::write::SimpleFileOptions::default().compression_method(method);
     let mut taken: HashSet<String> = HashSet::new();
+    let mut missing_characters = BTreeSet::new();
     for page in pages {
         let name = unique_name(&file_name(page, format), &mut taken);
         zip.start_file(name, options).map_err(write_error)?;
-        zip.write_all(&export_bytes(page, format, project_colors)).map_err(|error| ZipError::Write(error.to_string()))?;
+        let file = export_file(page, format, project_colors);
+        zip.write_all(&file.bytes).map_err(|error| ZipError::Write(error.to_string()))?;
+        missing_characters.extend(file.missing_characters);
     }
     let cursor = zip.finish().map_err(write_error)?;
-    Ok(cursor.into_inner())
+    Ok(ZippedPages { bytes: cursor.into_inner(), missing_characters: missing_characters.into_iter().collect() })
 }
 
 /// `name`, or `name (2)`, `name (3)`... before its extension when an earlier file took it. Names compare without
@@ -161,7 +216,22 @@ pub fn file_stem(title: &str, fallback: &str) -> String {
         .map(|character| if is_unsafe_in_file_names(character) { '-' } else { character })
         .collect();
     let stem = safe.trim_matches(|character: char| character == '.' || character.is_whitespace());
-    if stem.is_empty() { fallback.to_owned() } else { stem.to_owned() }
+    if stem.is_empty() {
+        fallback.to_owned()
+    } else if is_reserved_on_windows(stem) {
+        format!("_{stem}")
+    } else {
+        stem.to_owned()
+    }
+}
+
+/// Whether Windows refuses `stem` as a file name: the device names, with or without an extension, in any case.
+fn is_reserved_on_windows(stem: &str) -> bool {
+    let name = stem.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase();
+    let is_numbered_device = |prefix: &str| {
+        name.strip_prefix(prefix).is_some_and(|number| matches!(number.as_bytes(), [b'1'..=b'9']))
+    };
+    matches!(name.as_str(), "CON" | "PRN" | "AUX" | "NUL") || is_numbered_device("COM") || is_numbered_device("LPT")
 }
 
 /// Longest file name stem, in characters; with the extension and a ` (12)` it stays under the 255 bytes of most
@@ -236,7 +306,7 @@ mod tests {
     fn a_zip_holds_one_file_per_page_and_numbers_equal_titles() {
         let pages = [page("Act I", "one"), page("act i", "two"), page("Act II", "three")];
         let refs: Vec<&Page> = pages.iter().collect();
-        let bytes = export_zip(&refs, ExportFormat::Markdown, &[]).unwrap();
+        let bytes = export_zip(&refs, ExportFormat::Markdown, &[]).unwrap().bytes;
         let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
         let names: Vec<String> = (0..archive.len()).map(|index| archive.by_index(index).unwrap().name().unwrap().into_owned()).collect();
         assert_eq!(names, ["Act I.md", "act i (2).md", "Act II.md"]);
@@ -266,5 +336,11 @@ mod tests {
         let name = file_name(&page(&long, ""), ExportFormat::Pdf);
         assert_eq!(name.chars().count(), MAX_STEM_CHARS + ".pdf".len());
         assert_eq!(file_stem("CON/../x", "Untitled"), "CON-..-x");
+        for reserved in ["CON", "nul", "Com1", "LPT9", "aux.txt", "prn .x"] {
+            assert_eq!(file_stem(reserved, "Untitled"), format!("_{}", reserved.trim()), "{reserved}");
+        }
+        for fine in ["COM0", "COM10", "CONSOLE", "Aux-1"] {
+            assert_eq!(file_stem(fine, "Untitled"), fine);
+        }
     }
 }
