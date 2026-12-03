@@ -14,6 +14,8 @@ pub(super) struct Page<'a> {
     pub root: &'a Element,
     pub palette: &'a Palette,
     pub fonts: &'a [FontFile],
+    /// Whether the page has a link: the stylesheet then gives links their text's colour.
+    pub uses_links: bool,
 }
 
 /// A variable's name as a CSS custom property name (without `--`): letters, digits, `-` and `_`.
@@ -35,7 +37,12 @@ fn preamble(page: &Page<'_>) -> String {
     let mut variables: Vec<_> = page.palette.variables.values().collect();
     variables.sort_by(|a, b| a.name.cmp(&b.name));
     for (index, mode) in page.palette.modes.iter().enumerate() {
-        let selector = if index == 0 { ":root".to_owned() } else { format!("[data-mode=\"{}\"]", attribute(mode)) };
+        // With a `prefers-color-scheme` rule on `:root`, a frame that asks for the first mode needs its own rule.
+        let selector = match index {
+            0 if has_color_scheme_rules(page) => format!(":root, [data-mode=\"{}\"]", attribute(mode)),
+            0 => ":root".to_owned(),
+            _ => format!("[data-mode=\"{}\"]", attribute(mode)),
+        };
         let mut rules = String::new();
         for variable in &variables {
             // The first mode fills in for every variable; the others only override what differs.
@@ -48,7 +55,46 @@ fn preamble(page: &Page<'_>) -> String {
             let _ = writeln!(css, "{selector} {{\n{rules}}}");
         }
     }
+    css.push_str(&color_scheme_rules(page));
     css.push_str("*, *::before, *::after { box-sizing: border-box; }\nbody { margin: 0; }\n");
+    if page.uses_links {
+        css.push_str("a { color: inherit; }\n");
+    }
+    css
+}
+
+/// The visitor's own light or dark setting, for a mode named `light` or `dark` that isn't the first one (the
+/// first one is `:root`): `@media (prefers-color-scheme: dark) { :root { … } }` with what that mode changes. A
+/// frame that sets its own mode (`data-mode`) keeps it, since its own rule is closer than `:root`. No script.
+fn is_color_scheme(mode: &str) -> bool {
+    mode.eq_ignore_ascii_case("dark") || mode.eq_ignore_ascii_case("light")
+}
+
+fn has_color_scheme_rules(page: &Page<'_>) -> bool {
+    page.palette.modes.iter().skip(1).any(|mode| is_color_scheme(mode))
+}
+
+fn color_scheme_rules(page: &Page<'_>) -> String {
+    let mut css = String::new();
+    let Some(first_mode) = page.palette.modes.first() else { return css };
+    let mut variables: Vec<_> = page.palette.variables.values().collect();
+    variables.sort_by(|a, b| a.name.cmp(&b.name));
+    for mode in page.palette.modes.iter().skip(1) {
+        if !is_color_scheme(mode) {
+            continue;
+        }
+        let scheme = mode.to_ascii_lowercase();
+        let mut rules = String::new();
+        for variable in &variables {
+            let first = variable.value_in(first_mode, &page.palette.modes);
+            let value = variable.values.get(mode).filter(|value| Some(*value) != first);
+            let Some(value) = value.and_then(|value| css_value(variable.kind, value)) else { continue };
+            let _ = writeln!(rules, "    --{}: {value};", variable_name(&variable.name));
+        }
+        if !rules.is_empty() {
+            let _ = writeln!(css, "@media (prefers-color-scheme: {scheme}) {{\n  :root {{\n{rules}  }}\n}}");
+        }
+    }
     css
 }
 
@@ -119,7 +165,11 @@ fn write_element(html: &mut String, element: &Element, depth: usize, classes: &d
     let indent = "  ".repeat(depth);
     let mut attributes = format!(" class=\"{}\"", attribute(&classes(element)));
     for (name, value) in &element.attributes {
-        let _ = write!(attributes, " {name}=\"{}\"", attribute(value));
+        if value.is_empty() && BOOLEAN_ATTRIBUTES.contains(name) {
+            let _ = write!(attributes, " {name}");
+        } else {
+            let _ = write!(attributes, " {name}=\"{}\"", attribute(value));
+        }
     }
     match (&element.tag, &element.body) {
         (Tag::Svg, Body::Markup(markup)) => {
@@ -133,6 +183,10 @@ fn write_element(html: &mut String, element: &Element, depth: usize, classes: &d
         (tag, Body::Text(words)) => {
             let name = tag_name(*tag);
             let _ = writeln!(html, "{indent}<{name}{attributes}>{}</{name}>", text(words));
+        }
+        (tag, Body::Html(markup)) => {
+            let name = tag_name(*tag);
+            let _ = writeln!(html, "{indent}<{name}{attributes}>{markup}</{name}>");
         }
         (tag, Body::Children(children)) => {
             let name = tag_name(*tag);
@@ -149,10 +203,25 @@ fn write_element(html: &mut String, element: &Element, depth: usize, classes: &d
     }
 }
 
+/// Attributes written as a bare name when they are on.
+const BOOLEAN_ATTRIBUTES: [&str; 4] = ["autoplay", "muted", "loop", "playsinline"];
+
 fn tag_name(tag: Tag) -> &'static str {
     match tag {
         Tag::Div | Tag::Svg | Tag::Img => "div",
         Tag::P => "p",
+        Tag::Span => "span",
+        Tag::Video => "video",
+        Tag::Header => "header",
+        Tag::Nav => "nav",
+        Tag::Main => "main",
+        Tag::Footer => "footer",
+        Tag::Aside => "aside",
+        Tag::Section => "section",
+        Tag::Article => "article",
+        Tag::Button => "button",
+        Tag::A => "a",
+        Tag::Heading(level) => ["h1", "h2", "h3", "h4", "h5", "h6"][usize::from(level.clamp(1, 6)) - 1],
     }
 }
 
@@ -216,6 +285,7 @@ fn utility(property: &str, value: &str) -> String {
         "top" => "top",
         "background" => "bg",
         "border-radius" => "rounded",
+        "background-color" => return format!("bg-[color:{value}]"),
         "font-weight" => "font",
         "line-height" => "leading",
         "letter-spacing" => "tracking",

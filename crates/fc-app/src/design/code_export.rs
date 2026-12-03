@@ -9,9 +9,10 @@
 
 use crate::app::FrankApp;
 use crate::icons::Icon;
+use crate::shortcuts::{Binding, Group, Keys, Scope};
 use crate::theme;
 use crate::widgets::{self, ButtonKind, ButtonSize, IconButtonSize};
-use eframe::egui;
+use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 use fc_core::export::code::{self, CodeExport};
 use fc_core::variables::Palette;
 use fc_core::{Id, project};
@@ -31,29 +32,101 @@ pub enum CodeTab {
 
 const TABS: [(CodeTab, &str); 3] = [(CodeTab::Html, "HTML"), (CodeTab::Css, "CSS"), (CodeTab::Tailwind, "Tailwind")];
 
+/// What "Copy as" puts on the clipboard: the whole page, as the preview's tabs show it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CopyAs {
+    Html,
+    Tailwind,
+}
+
+impl CopyAs {
+    fn label(self) -> &'static str {
+        match self {
+            CopyAs::Html => "HTML",
+            CopyAs::Tailwind => "Tailwind",
+        }
+    }
+}
+
 /// The open preview: which node, its code and the tab shown.
 #[derive(Default)]
 pub struct CodeExportState {
     shown: Option<(Id, CodeExport)>,
     tab: CodeTab,
+    /// A "Copy as" a shortcut asked for; [`show`] has the egui context that copies it.
+    pending_copy: Option<CopyAs>,
+}
+
+/// Ctrl+Alt+C copies the selected frame as HTML (Pencil's key); Ctrl+Alt+Shift+C as HTML with Tailwind classes.
+pub const BINDINGS: &[Binding] = &[
+    Binding {
+        id: "design.copy_as_html",
+        name: "Copy as HTML",
+        group: Group::Design,
+        keys: Keys::Consume(&[KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::ALT), Key::C)]),
+        scope: Scope::DesignCanvas,
+        run: |app| request_copy(app, CopyAs::Html),
+    },
+    Binding {
+        id: "design.copy_as_tailwind",
+        name: "Copy as Tailwind",
+        group: Group::Design,
+        keys: Keys::Consume(&[KeyboardShortcut::new(
+            Modifiers::COMMAND.plus(Modifiers::ALT).plus(Modifiers::SHIFT),
+            Key::C,
+        )]),
+        scope: Scope::DesignCanvas,
+        run: |app| request_copy(app, CopyAs::Tailwind),
+    },
+];
+
+/// Asks for the selection to be copied as code on the next frame (the clipboard needs the egui context).
+pub fn request_copy(app: &mut FrankApp, flavour: CopyAs) {
+    app.design_ui.code_export.pending_copy = Some(flavour);
+}
+
+/// The code of the one selected node as the clipboard gets it, or `None` with the reason on the status line.
+pub fn copy_text(app: &mut FrankApp, flavour: CopyAs) -> Option<String> {
+    let export = export_selection(app)?.1;
+    Some(match flavour {
+        CopyAs::Html => export.html,
+        CopyAs::Tailwind => export.tailwind,
+    })
+}
+
+/// The code export of the one selected node, with its id; the reason on the status line when there is none.
+fn export_selection(app: &mut FrankApp) -> Option<(Id, CodeExport)> {
+    let Some(id) = app.sel.single() else {
+        app.status = "Select one frame or layer to export as code".into();
+        return None;
+    };
+    let palette = Palette::of(&app.ws, app.current);
+    let project_fonts = &app.ws.project_info(app.current).fonts;
+    let image_size = code::asset_size_reader(project::assets_dir(&app.root));
+    match code::export_with(&app.doc, &palette, project_fonts, id, &image_size) {
+        Ok(export) => Some((id, export)),
+        Err(error) => {
+            app.status = error.to_string();
+            None
+        }
+    }
 }
 
 /// Opens the preview for the one selected node (a frame brings what is inside it).
 pub fn open(app: &mut FrankApp) {
-    let Some(id) = app.sel.single() else {
-        app.status = "Select one frame or layer to export as code".into();
-        return;
-    };
-    let palette = Palette::of(&app.ws, app.current);
-    let project_fonts = &app.ws.project_info(app.current).fonts;
-    match code::export(&app.doc, &palette, project_fonts, id) {
-        Ok(export) => app.design_ui.code_export.shown = Some((id, export)),
-        Err(error) => app.status = error.to_string(),
+    if let Some((id, export)) = export_selection(app) {
+        app.design_ui.code_export.shown = Some((id, export));
     }
 }
 
 /// Draws the preview while it is open.
 pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
+    if let Some(flavour) = app.design_ui.code_export.pending_copy.take()
+        && let Some(text) = copy_text(app, flavour)
+    {
+        ctx.copy_text(text);
+        app.status = format!("Copied as {}", flavour.label());
+    }
     let Some((id, _)) = &app.design_ui.code_export.shown else { return };
     let id = *id;
     let mut is_closed = false;

@@ -18,11 +18,18 @@
 //! - Icons are the Phosphor SVG inline, in `currentColor`; images are `<img>` from `assets/<asset id>`; polygons,
 //!   paths and other vector shapes are their SVG export inline.
 //!
-//! What can't be expressed is listed in [`CodeExport::notes`] (design paint beyond one solid colour, effects,
-//! cards with no code form). The function only reads; [`CodeExport::files`] lists what a hand-off folder holds,
+//! - Design paint is CSS (`code/paint.rs`): stacked fills and gradients as `background-image` layers, image fills with
+//!   their size and repeat, shadows as `box-shadow` / `text-shadow` / `drop-shadow()`, blur as `filter` and
+//!   `backdrop-filter`, the blend mode as `mix-blend-mode`, an image card's adjustments as `filter`. A video card is
+//!   `<video autoplay muted loop playsinline>`.
+//!
+//! What can't be expressed is listed in [`CodeExport::notes`] (a dashed stroke, an image fill's opacity, an inner
+//! shadow on text, cards with no code form). The function only reads; [`CodeExport::files`] lists what a hand-off folder holds,
 //! and the app and `fc-mcp` write it.
 
 mod emit;
+mod paint;
+mod structure;
 
 use crate::auto_layout::grid::Track;
 use crate::auto_layout::{AutoLayout, ChildLayout, Direction, Distribution, FrameSizing, Place, Sizing};
@@ -133,8 +140,22 @@ struct Element {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tag {
     Div,
+    Header,
+    Nav,
+    Main,
+    Footer,
+    Aside,
+    Section,
+    Article,
+    Button,
+    /// A link; its `href` is in the element's attributes.
+    A,
+    /// `h1` to `h6`.
+    Heading(u8),
     P,
+    Span,
     Img,
+    Video,
     /// Inline SVG markup (`Body::Markup` is the whole `<svg>`).
     Svg,
 }
@@ -143,6 +164,8 @@ enum Tag {
 enum Body {
     Children(Vec<Element>),
     Text(String),
+    /// Inline markup (links, bold…) already escaped, written as it is.
+    Html(String),
     Markup(String),
     Empty,
 }
@@ -174,6 +197,18 @@ pub fn export(
     project_fonts: &[ProjectFont],
     root: Id,
 ) -> Result<CodeExport, CommandError> {
+    export_with(doc, palette, project_fonts, root, &|_| None)
+}
+
+/// [`export`], with `image_size` giving the pixel size of a picture file by asset id: an image fill shown at a
+/// scale other than 100 % needs it (see [`asset_size_reader`]). Without a size the fill's scale is left out.
+pub fn export_with(
+    doc: &Document,
+    palette: &Palette,
+    project_fonts: &[ProjectFont],
+    root: Id,
+    image_size: &dyn Fn(&str) -> Option<V2>,
+) -> Result<CodeExport, CommandError> {
     let item = doc.item(root).ok_or_else(|| CommandError(format!("node {root} does not exist on this board")))?;
     if !crate::projection::Scopes::new(doc).selected_roots(doc, &[root]).is_empty() {
         return Err(CommandError("HTML/CSS hand-off does not support Design 3D projection; export a PNG instead".into()));
@@ -190,7 +225,7 @@ pub fn export(
             children.entry(parent).or_default().push(child);
         }
     }
-    let mut builder = Builder::default_for(doc, palette);
+    let mut builder = Builder::default_for(doc, palette, image_size);
     builder.children = children;
     let mut element = builder.element(item, Placement::Root)?;
     let first_mode = palette.modes.first().map(String::as_str);
@@ -207,7 +242,7 @@ pub fn export(
             fonts.push(face);
         }
     }
-    let page = emit::Page { title: &item.name, root: &element, palette, fonts: &fonts };
+    let page = emit::Page { title: &item.name, root: &element, palette, fonts: &fonts, uses_links: builder.links_used };
     Ok(CodeExport {
         html: emit::html_page(&page),
         css: emit::stylesheet(&page),
@@ -217,6 +252,14 @@ pub fn export(
         notes: builder.notes,
         size: item.transform.size,
     })
+}
+
+/// The picture sizes in a project's `assets/` folder, read from the file headers, for [`export_with`].
+pub fn asset_size_reader(assets_dir: std::path::PathBuf) -> impl Fn(&str) -> Option<V2> {
+    move |asset| {
+        let size = imagesize::size(crate::assets::asset_path(&assets_dir, asset)).ok()?;
+        Some(V2 { x: size.width as f32, y: size.height as f32 })
+    }
 }
 
 /// The bundled face of `family` nearest `weight`, as a font file.
@@ -249,11 +292,19 @@ struct Builder<'a> {
     notes: Vec<CodeNote>,
     assets: BTreeSet<String>,
     fonts: BTreeSet<(String, u16)>,
+    /// Pixel size of a picture by asset id (image fills shown at a scale).
+    image_size: paint::ImageSize<'a>,
+    /// Whether the page has a link, so its stylesheet resets their colour.
+    links_used: bool,
+    /// How many buttons and links are open around the node being written (their text is a `<span>`), and whether
+    /// one of them is a link (the text inside doesn't link again).
+    inside_action: usize,
+    inside_link: bool,
     count: usize,
 }
 
 impl<'a> Builder<'a> {
-    fn default_for(doc: &'a Document, palette: &'a Palette) -> Builder<'a> {
+    fn default_for(doc: &'a Document, palette: &'a Palette, image_size: paint::ImageSize<'a>) -> Builder<'a> {
         Builder {
             doc,
             palette,
@@ -262,6 +313,10 @@ impl<'a> Builder<'a> {
             notes: Vec::new(),
             assets: BTreeSet::new(),
             fonts: BTreeSet::new(),
+            image_size,
+            links_used: false,
+            inside_action: 0,
+            inside_link: false,
             count: 0,
         }
     }
@@ -294,10 +349,6 @@ impl<'a> Builder<'a> {
             body: Body::Empty,
         };
         self.place(&mut element, item, placement);
-        if item.paint.is_some() && !matches!(item.kind, ItemKind::Polygon(_) | ItemKind::Path { .. }) {
-            let message = "design paint (several fills, gradients, image fills, effects) uses its first solid colour";
-            self.note(item.id, message);
-        }
         match &item.kind {
             ItemKind::Frame(frame) => self.frame(&mut element, item, frame)?,
             ItemKind::Group(_) => self.group(&mut element, item)?,
@@ -314,13 +365,25 @@ impl<'a> Builder<'a> {
             ItemKind::Media { asset, media: crate::assets::MediaKind::Image | crate::assets::MediaKind::Gif } => {
                 element.tag = Tag::Img;
                 element.attributes.push(("src", format!("assets/{asset}")));
-                element.attributes.push(("alt", item.name.clone()));
+                element.attributes.push(("alt", self.alt_text(item)));
+                element.styles.push(("object-fit", "cover".into()));
+                element.styles.push(("display", "block".into()));
+                self.assets.insert(asset.clone());
+            }
+            ItemKind::Media { asset, media: crate::assets::MediaKind::Video } => {
+                element.tag = Tag::Video;
+                element.attributes.push(("src", format!("assets/{asset}")));
+                // Boolean attributes: an empty value is written as the bare name.
+                for name in ["autoplay", "muted", "loop", "playsinline"] {
+                    element.attributes.push((name, String::new()));
+                }
                 element.styles.push(("object-fit", "cover".into()));
                 element.styles.push(("display", "block".into()));
                 self.assets.insert(asset.clone());
             }
             _ => self.vector(&mut element, item),
         }
+        self.effects(&mut element, item);
         if item.transform.opacity < 1.0 {
             element.styles.push(("opacity", number(item.transform.opacity)));
         }
@@ -405,6 +468,7 @@ impl<'a> Builder<'a> {
         if let Some(mode) = &frame.variable_mode {
             element.attributes.push(("data-mode", mode.clone()));
         }
+        let opened = self.open_container(element, item);
         let origin = item.transform.pos - item.transform.size * 0.5;
         let mut children = Vec::new();
         for child in self.children.get(&item.id).cloned().unwrap_or_default() {
@@ -416,6 +480,7 @@ impl<'a> Builder<'a> {
             children.push(self.element(child, placement)?);
         }
         element.body = Body::Children(children);
+        self.close_container(element, opened);
         Ok(())
     }
 
@@ -424,12 +489,14 @@ impl<'a> Builder<'a> {
             element.styles.push(("position", "relative".into()));
         }
         // Members are placed from the group's corner; a group has no paint of its own.
+        let opened = self.open_container(element, item);
         let origin = item.transform.pos - item.transform.size * 0.5;
         let mut children = Vec::new();
         for child in self.children.get(&item.id).cloned().unwrap_or_default() {
             children.push(self.element(child, Placement::Free { origin })?);
         }
         element.body = Body::Children(children);
+        self.close_container(element, opened);
         Ok(())
     }
 
@@ -477,19 +544,6 @@ impl<'a> Builder<'a> {
         }
     }
 
-    fn box_paint(&mut self, element: &mut Element, item: &Item) {
-        let tokens = item.tokens.clone().unwrap_or_default();
-        if item.style.fill.0[3] > 0 {
-            let fill = self.color(item.style.fill, tokens.fill.as_deref());
-            element.styles.push(("background", fill));
-        }
-        if item.style.stroke_width > 0.0 && item.style.stroke.0[3] > 0 {
-            let stroke = self.color(item.style.stroke, tokens.stroke.as_deref());
-            // An inset shadow draws the stroke inside the box without taking room from the layout, as Design does.
-            element.styles.push(("box-shadow", format!("inset 0 0 0 {} {stroke}", px(item.style.stroke_width))));
-        }
-    }
-
     fn radius(&mut self, element: &mut Element, item: &Item, radius: f32) {
         let binding = item.tokens.as_ref().and_then(|tokens| tokens.radius.clone());
         if radius > 0.0 || binding.is_some() {
@@ -500,7 +554,6 @@ impl<'a> Builder<'a> {
 
     fn text(&mut self, element: &mut Element, item: &Item) {
         let ItemKind::Text { text, font_size } = &item.kind else { return };
-        element.tag = Tag::P;
         let tokens = item.tokens.clone().unwrap_or_default();
         let typeface = item.typeface.clone().unwrap_or_default();
         let typography = &typeface.typography;
@@ -555,7 +608,7 @@ impl<'a> Builder<'a> {
             element.styles.push(("flex-direction", "column".into()));
             element.styles.push(("justify-content", place.into()));
         }
-        element.body = Body::Text(crate::richtext::plain_text(text));
+        self.text_body(element, item, text);
     }
 
     fn icon(&mut self, element: &mut Element, item: &Item, name: &str) {

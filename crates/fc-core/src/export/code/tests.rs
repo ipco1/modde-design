@@ -6,11 +6,11 @@ use crate::variables::{VariablesCommand, VariablesSet};
 use crate::workspace::{BoardId, Workspace};
 use serde_json::json;
 
-fn stamp() -> Stamp {
+pub(super) fn stamp() -> Stamp {
     Stamp { by: Author::User, at_ms: 0 }
 }
 
-fn screen(node: serde_json::Value) -> (Workspace, BoardId, Id) {
+pub(super) fn screen(node: serde_json::Value) -> (Workspace, BoardId, Id) {
     let mut workspace = Workspace::default();
     let board = workspace.add_project("Design");
     let variables: VariablesSet = serde_json::from_value(json!({ "board": board, "variables": [
@@ -26,7 +26,7 @@ fn screen(node: serde_json::Value) -> (Workspace, BoardId, Id) {
     (workspace, board, root)
 }
 
-fn exported(node: serde_json::Value) -> CodeExport {
+pub(super) fn exported(node: serde_json::Value) -> CodeExport {
     let (workspace, board, root) = screen(node);
     let palette = Palette::of(&workspace, board);
     export(&workspace.board(board).unwrap().doc, &palette, &workspace.project_info(board).fonts, root).unwrap()
@@ -44,7 +44,7 @@ fn auto_layout_becomes_flexbox_with_fill_as_flex_and_tokens_as_custom_properties
     assert!(code.css.contains("padding: 8px 16px 8px 16px;"));
     assert!(code.css.contains("background: var(--surface);"));
     assert!(code.css.contains(".bar {\n  flex: 1 1 0px;"));
-    assert!(code.css.contains(":root {\n  --gap: 12px;\n  --surface: #FFFFFF;\n}"), "{}", code.css);
+    assert!(code.css.contains(":root, [data-mode=\"light\"] {\n  --gap: 12px;\n  --surface: #FFFFFF;\n}"), "{}", code.css);
     assert!(code.css.contains("[data-mode=\"dark\"] {\n  --surface: #141414;\n}"));
     assert!(code.css.contains("font-family: \"Geist\", sans-serif;") && code.css.contains("white-space: pre;"));
     assert!(code.html.contains("<p class=\"title\">Customers</p>"), "{}", code.html);

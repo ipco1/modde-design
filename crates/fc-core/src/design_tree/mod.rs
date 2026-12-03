@@ -143,6 +143,9 @@ pub struct Node {
     /// Its part in a component: main, set, instance or a part of one (`components.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub component: Option<crate::components::NodeComponent>,
+    /// A frame's export presets (`frame_exports`), when it has some.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exports: Vec<crate::export::preset::ExportPreset>,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -374,6 +377,10 @@ fn node_of(doc: &Document, item: &Item, children: Vec<Id>) -> Node {
         problems: Vec::new(),
         key: item.key.clone(),
         component: crate::components::summary(doc, item),
+        exports: match &item.kind {
+            ItemKind::Frame(frame) => frame.exports.clone(),
+            _ => Vec::new(),
+        },
     }
 }
 

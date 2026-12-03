@@ -8,4 +8,5 @@ pub mod board_picture;
 pub mod code;
 pub mod document;
 pub mod lottie;
+pub mod preset;
 pub mod svg;
