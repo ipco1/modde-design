@@ -22,6 +22,7 @@ const FILTER_MENU_WIDTH: f32 = 220.0;
 pub(super) struct MenuTarget {
     pub project: BoardId,
     pub status: ProjectStatus,
+    pub is_draft: bool,
     pub is_favourite: bool,
     pub is_recent: bool,
 }
@@ -31,6 +32,7 @@ impl MenuTarget {
         MenuTarget {
             project,
             status: app.ws.project_info(project).status,
+            is_draft: app.ws.project_info(project).is_draft,
             is_favourite: super::listing::is_favourite(app, project),
             is_recent: recent.iter().any(|(opened, _)| *opened == project),
         }
@@ -72,6 +74,9 @@ fn project_menu(ui: &mut Ui, target: &MenuTarget, actions: &mut Vec<Action>) {
     widgets::menu_separator(ui);
     push_on_click(ui, actions, MenuRowKind::Default, Some(Icon::PencilSimple), "Rename", Action::Rename(project));
     project_entries(ui, project, target.status, actions);
+    // ponytail: filing keeps the same project and does not change access or workflow status.
+    let filing_label = if target.is_draft { "Move to projects" } else { "Move to Drafts" };
+    push_on_click(ui, actions, MenuRowKind::Default, None, filing_label, Action::SetDraft(project, !target.is_draft));
     // ponytail: sharing needs accounts and a server (DR10); the board screen's Share has what works locally.
     ui.add_enabled_ui(false, |ui| {
         widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::ShareNetwork), "Share", "Soon")

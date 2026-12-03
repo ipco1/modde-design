@@ -18,6 +18,9 @@ pub struct ProjectListArgs {
     /// Only projects with one of these statuses. Empty = every project.
     #[serde(default)]
     pub statuses: Vec<ProjectStatus>,
+    /// `true` lists only Drafts; `false` excludes Drafts; omitted lists both.
+    #[serde(default)]
+    pub is_draft: Option<bool>,
     /// Default: the sidebar's order.
     #[serde(default)]
     pub sort: ProjectSort,
@@ -49,6 +52,8 @@ pub struct ProjectSummary {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
     pub status: ProjectStatus,
+    #[serde(default)]
+    pub is_draft: bool,
     /// Cover image asset. `None` = the dashboard shows a thumbnail of the root board.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover: Option<AssetId>,
@@ -74,6 +79,7 @@ pub fn project_list(ws: &Workspace, args: &ProjectListArgs) -> Vec<ProjectSummar
     let mut list: Vec<ProjectSummary> = ws
         .projects
         .iter()
+        .filter(|&&project| args.is_draft.is_none_or(|draft| ws.project_info(project).is_draft == draft))
         .filter_map(|project| summary(ws, *project))
         .filter(|summary| args.statuses.is_empty() || args.statuses.contains(&summary.status))
         .collect();
@@ -105,6 +111,7 @@ fn summary(ws: &Workspace, project: BoardId) -> Option<ProjectSummary> {
         name: board.name.clone(),
         description: info.description.clone(),
         status: info.status,
+        is_draft: info.is_draft,
         cover: info.cover.clone(),
         owner: PersonId::LOCAL,
         created_by: board.created.as_ref().map(|stamp| stamp.by.clone()),
@@ -169,6 +176,32 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(ids(&project_list(&ws, &args)), vec![manor, attic]);
+    }
+
+    #[test]
+    fn moving_a_project_out_of_drafts_keeps_its_id_contents_and_status() {
+        use crate::command::{Command, apply};
+        use crate::project_info::{ProjectCommand, ProjectUpdate};
+
+        let (mut ws, [manor, attic, lighthouse]) = three_projects();
+        let stamp = Stamp::new(Author::User, 4);
+        let set_draft = |is_draft| Command::Project(ProjectCommand::Update(ProjectUpdate {
+            project: manor,
+            is_draft: Some(is_draft),
+            ..Default::default()
+        }));
+        apply(&mut ws, &set_draft(true), &stamp).unwrap();
+        let drafts = ProjectListArgs { is_draft: Some(true), ..Default::default() };
+        let projects = ProjectListArgs { is_draft: Some(false), ..Default::default() };
+        let mut ws = Workspace::from_json(&ws.to_json()).unwrap();
+        let list = project_list(&ws, &drafts);
+        assert_eq!(ids(&list), vec![manor]);
+        assert_eq!(list[0].boards, 1);
+        assert_eq!(list[0].status, ProjectStatus::InProgress);
+        assert_eq!(ids(&project_list(&ws, &projects)), vec![attic, lighthouse]);
+        apply(&mut ws, &set_draft(false), &stamp).unwrap();
+        assert!(project_list(&ws, &drafts).is_empty());
+        assert_eq!(ids(&project_list(&ws, &projects)), vec![manor, attic, lighthouse]);
     }
 
     #[test]

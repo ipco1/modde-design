@@ -7,7 +7,8 @@
 //!
 //! **Lock editing** is a view setting of this window, for the user at it, kept per board while the app runs (not a
 //! board setting, which every collaborator and agent would share; DR13.4 says "for the current user"). A locked
-//! board pans, zooms and presents, but the canvas takes no edit input: no tool, no drag, no keys on the selection,
+//! board pans, zooms, presents and selects for inspection, but the canvas takes no edit input: no tool, no drag of
+//! items, no edit keys on the selection,
 //! no context menu entries that change the board. Agents can still edit it. MCP: `view_set` `editing_locked`.
 //!
 //! Neither changes the project, so neither is a `Command`.
@@ -69,7 +70,36 @@ pub fn is_active(app: &FrankApp) -> bool {
 
 /// Whether editing of the open board is locked for this window's user, or a presentation or an export runs.
 pub fn is_locked(app: &FrankApp) -> bool {
-    show_instead_is_running(app) || app.present_ui.locked_boards.contains(&app.current)
+    show_instead_is_running(app) || is_board_locked(app, app.current)
+}
+
+pub fn is_board_locked(app: &FrankApp, board: BoardId) -> bool {
+    app.present_ui.locked_boards.contains(&board)
+}
+
+/// The UI's local command policy. Agent eligibility is checked separately by live access settings.
+pub fn local_edit_refusal(app: &FrankApp, target: Option<BoardId>) -> Option<fc_core::command::CommandError> {
+    local_edit_refusal_for(app, target)
+}
+
+pub fn local_edit_refusal_for(
+    app: &FrankApp,
+    targets: impl IntoIterator<Item = BoardId>,
+) -> Option<fc_core::command::CommandError> {
+    (is_board_locked(app, app.current) || targets.into_iter().any(|board| is_board_locked(app, board)))
+        .then(|| fc_core::command::CommandError("Editing is locked for this board".to_owned()))
+}
+
+pub fn has_edit_locks(app: &FrankApp) -> bool {
+    !app.present_ui.locked_boards.is_empty()
+}
+
+pub fn locked_boards(state: &PresentState) -> &HashSet<BoardId> {
+    &state.locked_boards
+}
+
+pub fn subtree_has_lock(app: &FrankApp, root: BoardId) -> bool {
+    app.present_ui.locked_boards.iter().any(|&board| app.ws.path(board).contains(&root))
 }
 
 /// Whether the board is drawn without the Draft shell this frame: a presentation or a board export runs.
@@ -99,8 +129,7 @@ pub fn hides(app: &FrankApp, item: Id) -> bool {
 pub fn set_locked(app: &mut FrankApp, is_locked: bool) {
     if is_locked {
         app.present_ui.locked_boards.insert(app.current);
-        app.sel.clear();
-        app.canvas.editing = None;
+        app.canvas.cancel_edit_gestures();
     } else {
         app.present_ui.locked_boards.remove(&app.current);
     }
@@ -413,7 +442,7 @@ pub fn selection_section(app: &mut FrankApp, ui: &mut egui::Ui) -> std::ops::Con
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fc_core::{Command, ItemKind, command, v2};
+    use fc_core::{Author, Command, ItemKind, command, v2};
 
     fn app_with_zones() -> (FrankApp, std::path::PathBuf) {
         let dir = std::env::temp_dir().join(format!("fc-app-present-{}-{}", std::process::id(), rand_suffix()));
@@ -469,14 +498,59 @@ mod tests {
     }
 
     #[test]
-    fn locking_a_board_is_per_board_and_clears_the_selection() {
+    fn locking_a_board_keeps_selection_and_refuses_local_edits_to_that_board() {
         let (mut app, dir) = app_with_zones();
-        app.sel.set(app.doc.items[0].id);
+        let board = app.current;
+        let item = app.doc.items[0].id;
+        app.commit_history();
+        let before = app.doc.clone();
+        app.sel.set(item);
         set_locked(&mut app, true);
         assert!(is_locked(&app));
-        assert!(app.sel.items.is_empty());
+        assert_eq!(app.sel.single(), Some(item));
+        assert!(local_edit_refusal(&app, Some(board)).is_some());
+        let delete = Command::ItemsDelete(command::ItemsDelete { board, items: vec![item] });
+        assert!(app.dispatch(delete.clone()).is_err());
+        app.undo();
+        assert_eq!(app.doc, before);
+        let key = fc_core::journal::TransactionKey::AgentTurn { turn: 1 };
+        app.dispatch_as(delete, Author::Agent { client: "Review agent".into() }, key).unwrap();
+        assert!(app.doc.item(item).is_none());
         set_locked(&mut app, false);
         assert!(!is_locked(&app));
+        assert!(local_edit_refusal(&app, Some(board)).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn another_board_remains_editable_but_local_history_cannot_modify_the_locked_board() {
+        let (mut app, dir) = app_with_zones();
+        let board = app.current;
+        let other = app.dispatch(Command::BoardCreate(command::BoardCreate {
+            parent: board, name: "Other".into(), kind: fc_core::BoardKind::Board,
+            at: None, wall: None, index: None,
+        })).unwrap().boards[0];
+        app.commit_history();
+        let before = app.doc.clone();
+        set_locked(&mut app, true);
+        app.open_board(other);
+        let rename = Command::BoardRename(command::BoardRename { board: other, name: "Changed".into() });
+        assert!(app.dispatch(rename).is_err(), "renaming would edit the locked parent's board card");
+        assert_eq!(app.ws.board(other).unwrap().name, "Other");
+        app.undo();
+        assert!(app.ws.board(other).is_some());
+        let create = Command::ItemCreate(command::ItemCreate {
+            board: other, kind: ItemKind::Rect { radius: 0.0 }, pos: Some(v2(0.0, 0.0)),
+            size: None, name: None, wall: None, index: None,
+        });
+        let item = app.dispatch(create).unwrap().items[0];
+        app.undo();
+        assert!(app.doc.item(item).is_none());
+        app.redo();
+        assert!(app.doc.item(item).is_some());
+        app.open_board(board);
+        assert!(is_locked(&app));
+        assert_eq!(app.doc, before);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

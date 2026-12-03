@@ -64,14 +64,15 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         ui.set_max_width(width);
         ui.spacing_mut().item_spacing = ITEM_SPACING;
+        let is_locked = crate::present::is_locked(app);
         if crate::design::is_design_board(app) && app.sel.link.is_none() {
-            design::panel(app, ui);
+            ui.add_enabled_ui(!is_locked, |ui| design::panel(app, ui));
         } else if let Some(link) = app.sel.link {
-            link_panel(app, ui, link);
+            ui.add_enabled_ui(!is_locked, |ui| link_panel(app, ui, link));
         } else if let Some(id) = app.sel.single() {
-            item::panel(app, ui, id);
+            ui.add_enabled_ui(!is_locked, |ui| item::panel(app, ui, id));
         } else if !app.sel.items.is_empty() {
-            selection::panel(app, ui);
+            ui.add_enabled_ui(!is_locked, |ui| selection::panel(app, ui));
         } else {
             board::panel(app, ui);
         }

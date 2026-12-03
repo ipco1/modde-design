@@ -12,6 +12,9 @@ use crate::widgets::{self, ButtonKind, ButtonSize, SelectOption};
 use eframe::egui::Ui;
 use fc_core::remote::PrefsSet;
 
+#[cfg(windows)]
+mod link_handler;
+
 /// Width of the Open on start select (pen: 176 px).
 const SELECT_WIDTH: f32 = 176.0;
 
@@ -47,6 +50,8 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     rows::row(ui, "Autosave", "Every change is saved as you work.", |ui| {
         rows::status_pill(ui, PillStatus::Ok, "On");
     });
+    #[cfg(windows)]
+    link_handler::show(app, ui);
 
     rows::section_title(ui, "Updates");
     let mut checks_for_updates = prefs.checks_for_updates;

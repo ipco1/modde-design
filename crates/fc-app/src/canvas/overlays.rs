@@ -38,6 +38,10 @@ pub fn draw(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
     let hover = ui.input(|i| i.pointer.hover_pos());
     paint_hover(app, ui, painter, rect, hover);
     paint_selection(app, painter, rect);
+    if crate::present::is_locked(app) {
+        crate::search::paint_marks(app, ui, painter, rect);
+        return;
+    }
     super::lock_badge::paint(app, ui, painter, rect);
     handles::paint(app, painter, rect);
     if let Some(hover) = hover {

@@ -260,6 +260,12 @@ impl CanvasState {
         &self.drag
     }
 
+    pub(crate) fn cancel_edit_gestures(&mut self) {
+        self.drag = Drag::None;
+        self.editing = None;
+        self.pen.clear();
+    }
+
     pub fn remember_camera(&mut self, board: BoardId) {
         self.cameras.insert(board, self.cam);
     }
@@ -293,6 +299,7 @@ impl CanvasState {
 }
 
 pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
+    crate::boards::tabs::show(app, ui);
     let (response, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
     let rect = response.rect;
     app.canvas.rect = rect;
@@ -313,16 +320,20 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     grid::paint(app, &painter, rect);
 
     camera::navigate(app, ui, &response, rect);
-    // Space+drag pans instead of using the tool (`camera::navigate`). A board locked for editing only pans (DR13.4).
+    // Space+drag pans instead of using the tool (`camera::navigate`). A locked board also allows inspection.
     let is_locked = crate::present::is_locked(app);
     if is_press_elsewhere {
         // A click on a menu row or in a window must not also select or create on the board under it; a card or a
         // tool dragged in from the tray or the toolbar still lands.
-        pointer::handle_drops(app, ui, &response, rect);
-    } else if !app.canvas.view.is_space_panning && !is_locked {
-        pointer::handle(app, ui, &response, rect);
-    } else if is_locked && response.dragged_by(egui::PointerButton::Primary) {
-        app.canvas.cam.offset += response.drag_delta();
+        if !is_locked {
+            pointer::handle_drops(app, ui, &response, rect);
+        }
+    } else if !app.canvas.view.is_space_panning {
+        if is_locked {
+            pointer::inspect(app, ui, &response, rect);
+        } else {
+            pointer::handle(app, ui, &response, rect);
+        }
     }
     menu::show(app, &response);
     view::refresh_index(app);
@@ -348,13 +359,15 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     crate::organise::badges::show(app, ui, &painter, rect);
     minimap::show(app, ui, rect);
     scrollbars::show(app, ui, rect);
-    connectors::paint(app, ui, &painter, rect);
-    draw_mode::paint(app, ui, &painter, rect);
-    crate::design::vector_edit::paint(app, &painter, rect);
+    if !is_locked {
+        connectors::paint(app, ui, &painter, rect);
+        draw_mode::paint(app, ui, &painter, rect);
+        crate::design::vector_edit::paint(app, &painter, rect);
+        editor::show(app, ui, rect);
+        draw_mode::bar(app, ui);
+    }
     media_controls::show(app, ui, rect);
-    editor::show(app, ui, rect);
     overlays::empty_hint(app, &painter, rect);
-    draw_mode::bar(app, ui);
 }
 
 /// The canvas during a presentation or a board export (DR13, DR14.1): the board's background without the dot grid,
@@ -420,6 +433,10 @@ fn is_drawing_a_path(app: &FrankApp) -> bool {
 /// Dispatches a command whose outcome the canvas doesn't need. A refusal is not lost: `FrankApp::dispatch` puts
 /// its message on the status line.
 pub fn emit(app: &mut FrankApp, cmd: Command) {
+    if let Some(error) = crate::present::local_edit_refusal(app, cmd.board()) {
+        app.status = error.to_string();
+        return;
+    }
     let _ = app.dispatch(cmd);
 }
 

@@ -562,6 +562,26 @@ fn err<T>(msg: impl Into<String>) -> Result<T, CommandError> {
 // ------------------------------------------------------------------ apply
 
 impl Command {
+    /// Workspace and shared-content commands can change boards other than [`Self::board`].
+    pub(crate) fn can_change_other_boards(&self, ws: &Workspace) -> bool {
+        use Command::*;
+        if matches!(self, Board(_) | BoardRename(_) | BoardDelete(_) | BoardMove(_) | ItemsDelete(_)
+            | Project(_) | DesignPages(_) | Place(_) | Label(_) | Trash(_) | Template(_) | Variables(_)
+            | Todo(_) | Kanban(_) | Task(_)
+            | Items(items::ItemsCommand::SyncedCopy(_) | items::ItemsCommand::Unsync(_)))
+        {
+            return true;
+        }
+        if !items::sync::changes_content(self) {
+            return false;
+        }
+        let Some(doc) = self.board().and_then(|board| ws.board(board)).map(|board| &board.doc) else { return false };
+        let edited = self.edited_items();
+        doc.items.iter().any(|item| item.synced.is_some() && edited.contains(&item.id)
+            || matches!(self, ItemUpdate(update) if update.name.is_some() && update.item == item.id
+                && matches!(item.kind, ItemKind::BoardRef { .. })))
+    }
+
     /// The board a command acts on, if it is board-local (used by the app to pick the canvas).
     pub fn board(&self) -> Option<BoardId> {
         use Command::*;

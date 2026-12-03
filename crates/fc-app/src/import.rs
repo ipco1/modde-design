@@ -270,6 +270,10 @@ fn start_import(app: &mut FrankApp, sources: Vec<Source>, at: V2, pre_skipped: u
 
 /// Starts the worker that copies `sources` into the project; [`poll`] places the cards at `target`.
 fn start_copy(app: &mut FrankApp, sources: Vec<Source>, target: Target, pre_skipped: usize) {
+    if let Some(error) = crate::present::local_edit_refusal(app, Some(target.board)) {
+        app.status = error.to_string();
+        return;
+    }
     let assets_dir = project::assets_dir(&app.root);
     let image_import = crate::prefs::get().image_import;
     let total = sources.len();
@@ -507,6 +511,10 @@ fn fill_card(app: &mut FrankApp, board: BoardId, card: Id, imported: &Imported) 
 /// Starts grabbing the frame of `video` (on the board on screen) at `at_ms`. The image lands next to the video,
 /// linked from it, when [`poll`] sees ffmpeg finish.
 pub fn grab_video_frame(app: &mut FrankApp, video: Id, at_ms: u64) {
+    if let Some(error) = crate::present::local_edit_refusal(app, None) {
+        app.status = error.to_string();
+        return;
+    }
     let Some(ItemKind::Media { asset, media: MediaKind::Video }) = app.doc.item(video).map(|item| &item.kind) else {
         return;
     };

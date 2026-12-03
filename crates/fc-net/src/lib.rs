@@ -19,6 +19,8 @@ pub mod cards;
 pub mod image_bank;
 pub mod page;
 pub mod tiles;
+#[cfg(windows)]
+pub mod local_pipe;
 
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};

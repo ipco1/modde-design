@@ -26,6 +26,7 @@ fn the_view_set_schema_lists_the_canvas_view_fields() {
         "fit",
         "theme",
         "interface_hidden",
+        "editing_locked",
     ];
     for field in fields {
         assert!(properties.get(field).is_some(), "{field} missing from {properties}");
@@ -145,4 +146,43 @@ fn a_theme_that_is_not_light_or_dark_is_a_tool_error() {
     let mut server = Server::new(dir.path().join("proj"), false);
     let result = rpc(&mut server, "tools/call", json!({ "name": "view_set", "arguments": { "theme": "sepia" } }));
     assert_eq!(result["isError"], true, "{result}");
+}
+
+#[test]
+fn link_open_refuses_bad_links_and_never_opens_a_workspace_offline() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut server = Server::new(dir.path().join("proj"), true);
+    for (url, message) in [
+        ("fc://item/1/5?path=C:\\elsewhere", "Expected a Modde board or item link"),
+        ("fc://item/1/5", fc_mcp::NOT_RUNNING),
+    ] {
+        let result = rpc(&mut server, "tools/call", json!({ "name": "link_open", "arguments": { "url": url } }));
+        assert_eq!(result["isError"], true, "{result}");
+        assert_eq!(result["content"][0]["text"], message);
+    }
+}
+
+#[test]
+fn document_tabs_rejects_an_unknown_operation() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut server = Server::new(dir.path().join("proj"), true);
+    let args = json!({ "name": "document_tabs", "arguments": { "op": "replace_workspace", "board": 8 } });
+    let result = rpc(&mut server, "tools/call", args);
+    assert_eq!(result["isError"], true, "{result}");
+    assert!(result["content"][0]["text"].as_str().unwrap().contains("unknown variant"));
+}
+
+#[cfg(windows)]
+#[test]
+fn offline_project_create_cannot_write_while_the_editor_holds_its_lease() {
+    let dir = tempfile::tempdir().unwrap();
+    let writer = fc_core::project::WriterLease::acquire(dir.path()).unwrap();
+    let mut server = Server::new(dir.path().to_path_buf(), true);
+    let create = json!({ "name": "project_create", "arguments": { "name": "No offline writer" } });
+    let denied = rpc(&mut server, "tools/call", create.clone());
+    assert_eq!(denied["isError"], true, "{denied}");
+    assert!(denied["content"][0]["text"].as_str().unwrap().contains("writer lease"));
+    assert!(!fc_core::project::workspace_path(dir.path()).exists());
+    drop(writer);
+    assert_eq!(rpc(&mut server, "tools/call", create)["isError"], false);
 }

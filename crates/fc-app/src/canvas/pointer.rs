@@ -12,6 +12,20 @@ use crate::tool::{DraggedTool, Tool};
 use eframe::egui::{self, CursorIcon, Order, PointerButton, Pos2, Rect};
 use fc_core::V2;
 
+/// A read-only click selects using the same picking rules as the Select tool; dragging only pans.
+pub(super) fn inspect(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect: Rect) {
+    if response.dragged_by(PointerButton::Primary) {
+        app.canvas.cam.offset += response.drag_delta();
+    }
+    if response.clicked()
+        && let Some(screen) = response.interact_pointer_pos()
+    {
+        let point = app.canvas.cam.to_world(rect, screen);
+        let held = ui.input(|input| Held::of(input.modifiers));
+        click_select(app, point, screen, rect, held);
+    }
+}
+
 pub fn handle(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect: Rect) {
     if app.design_ui.vector_edit.is_none()
         && opens_context_menu_on_ctrl_click(app, response)

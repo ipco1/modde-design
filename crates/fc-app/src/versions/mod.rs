@@ -266,6 +266,14 @@ pub fn undo_status(report: &UndoReport, undo_move: UndoMove) -> String {
 
 /// Undoes one transaction from the window, as the user.
 fn undo_transaction(app: &mut FrankApp, transaction: TransactionId) {
+    if crate::present::has_edit_locks(app) {
+        app.end_agent_turn();
+        let step = app.journal.steps().find(|step| step.info.transaction == transaction);
+        if let Some(error) = crate::present::local_edit_refusal_for(app, step.into_iter().flat_map(|step| step.boards())) {
+            app.status = error.to_string();
+            return;
+        }
+    }
     let result = app.with_history(|ws, journal| journal.undo_transaction(ws, transaction, &Author::User));
     match result {
         Ok(report) => {
@@ -319,6 +327,14 @@ fn take_automatic_versions(app: &mut FrankApp, now_ms: u64) {
 
 /// Restores from the loaded version, after saving the workspace as it is as an automatic version.
 fn restore_loaded(app: &mut FrankApp, request: &VersionRestore) {
+    if let Some(error) = crate::present::local_edit_refusal(app, request.board) {
+        app.status = error.to_string();
+        return;
+    }
+    if request.project.is_some_and(|root| crate::present::subtree_has_lock(app, root)) {
+        app.status = "Editing is locked for a board this action changes".into();
+        return;
+    }
     let Some((loaded_id, version)) = app.versions_ui.loaded.clone() else { return };
     if loaded_id != request.version {
         return;

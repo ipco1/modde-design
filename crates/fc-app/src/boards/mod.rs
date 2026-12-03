@@ -12,6 +12,7 @@ mod library;
 mod picker;
 mod settings;
 pub mod space_card;
+pub mod tabs;
 
 pub use icon::{IconStyle, paint as paint_icon, paint_library};
 
@@ -21,7 +22,7 @@ use crate::shortcuts::{Binding, Group, Keys, Scope};
 use crate::widgets::{self, MenuRowKind, TooltipExt};
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, PointerButton};
 use fc_core::board::{BoardCommand, BoardDuplicate, BoardMoveItems};
-use fc_core::board_info::{board_link, parse_board_link};
+use fc_core::board_info::{LinkOpen, board_link};
 use fc_core::command::ItemCreate;
 use fc_core::{BoardId, Command, Id, ItemKind, V2, v2};
 use history::NavHistory;
@@ -57,6 +58,7 @@ const REQUESTS_KEY: &str = "fc-board-requests";
 #[derive(Debug, Default)]
 pub struct BoardsState {
     history: NavHistory,
+    document_tabs: Vec<BoardId>,
     /// The board whose settings window is open.
     settings: Option<BoardId>,
     /// The board whose icon picker is open, and what the user typed in its search field.
@@ -333,6 +335,40 @@ pub fn tree_menu(ui: &mut egui::Ui, board: BoardId, is_project: bool) {
     }
 }
 
+/// Activates a validated link in this workspace, never by opening a path from the URL.
+pub fn open_link(app: &mut FrankApp, link: &LinkOpen) -> Result<(), String> {
+    let (board, item) = app.read_workspace(|ws| link.resolve(ws))?;
+    app.dashboard_ui.is_open = false;
+    app.open_board(board);
+    if let Some(item) = item {
+        app.sel.set(item);
+        // A subsequent startup fit must not undo the requested focus.
+        app.canvas.startup_frames = 0;
+        app.canvas.view.fit_selection_requested = true;
+    }
+    Ok(())
+}
+
+/// The registered Windows command accepts one URI only; no URI can name a system path.
+pub fn startup_link(args: &[String]) -> Result<Option<LinkOpen>, String> {
+    let activation = if args.first().is_some_and(|arg| arg == "--activate-link") {
+        let [_, uri] = args else { return Err("Expected exactly one Modde link".into()) };
+        Some(uri)
+    } else {
+        let mut links = args.iter().filter(|arg| starts_with_link_scheme(arg));
+        let activation = links.next();
+        if links.next().is_some() {
+            return Err("Expected exactly one Modde link".into());
+        }
+        activation
+    };
+    activation.map(|url| {
+        let link = LinkOpen { url: url.clone() };
+        link.target()?;
+        Ok(link)
+    }).transpose()
+}
+
 /// The board a deep link on the command line opens: `fc://board/<id>/<slug>` or `--board <id>`. The other
 /// arguments are left for the caller (the project folder).
 pub fn board_from_args(args: &[String]) -> Option<BoardId> {
@@ -341,8 +377,9 @@ pub fn board_from_args(args: &[String]) -> Option<BoardId> {
         if arg == "--board" {
             return iter.next().and_then(|id| id.parse().ok());
         }
-        if let Some(board) = parse_board_link(arg) {
-            return Some(board);
+        if starts_with_link_scheme(arg) {
+            let link = LinkOpen { url: arg.clone() };
+            return link.target().ok().and_then(|(board, item)| item.is_none().then_some(board));
         }
     }
     None
@@ -350,6 +387,9 @@ pub fn board_from_args(args: &[String]) -> Option<BoardId> {
 
 /// The arguments that aren't a deep link (see [`board_from_args`]).
 pub fn args_without_link(args: &[String]) -> Vec<String> {
+    if args.first().is_some_and(|arg| arg == "--activate-link") {
+        return Vec::new();
+    }
     let mut kept = Vec::new();
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
@@ -357,15 +397,23 @@ pub fn args_without_link(args: &[String]) -> Vec<String> {
             iter.next();
             continue;
         }
-        if parse_board_link(arg).is_none() {
+        if !starts_with_link_scheme(arg) {
             kept.push(arg.clone());
         }
     }
     kept
 }
 
+fn starts_with_link_scheme(arg: &str) -> bool {
+    arg.trim_start().get(..3).is_some_and(|prefix| prefix.eq_ignore_ascii_case("fc:"))
+}
+
 /// Copies a picked image into the project's assets on a worker thread; [`poll_import`] uses it when it is done.
 fn start_import(app: &mut FrankApp, board: BoardId, image_use: ImageUse) {
+    if let Some(error) = crate::present::local_edit_refusal(app, Some(board)) {
+        app.status = error.to_string();
+        return;
+    }
     if app.boards_ui.import.is_some() {
         return;
     }
@@ -467,6 +515,38 @@ mod tests {
         assert_eq!(board_from_args(&flag), Some(7));
         assert_eq!(args_without_link(&flag), vec!["/tmp/fc".to_owned()]);
         assert_eq!(board_from_args(&["/tmp/fc".to_owned()]), None);
+    }
+
+    #[test]
+    fn invalid_activation_preserves_the_view_and_item_activation_replaces_startup_fit() {
+        let mut app = app("activation");
+        let board = app.current;
+        let item = note(&mut app, v2(5000.0, 600.0));
+        app.canvas.startup_frames = 2;
+        app.sel.clear();
+        let missing = LinkOpen { url: format!("fc://item/{board}/9999") };
+        assert!(open_link(&mut app, &missing).is_err());
+        assert_eq!(app.current, board);
+        assert!(app.sel.items.is_empty());
+        assert_eq!(app.canvas.startup_frames, 2);
+        assert!(!app.canvas.view.fit_selection_requested);
+
+        let link = LinkOpen { url: format!("fc://item/{board}/{item}") };
+        open_link(&mut app, &link).unwrap();
+        assert_eq!(app.sel.single(), Some(item));
+        assert_eq!(app.canvas.startup_frames, 0);
+        assert!(app.canvas.view.fit_selection_requested);
+    }
+
+    #[test]
+    fn external_activation_accepts_exactly_one_uri_without_a_workspace_argument() {
+        let args = ["--activate-link", "fc://item/12/45"].map(String::from);
+        assert_eq!(startup_link(&args).unwrap().unwrap().target(), Ok((12, Some(45))));
+        assert!(args_without_link(&args).is_empty());
+        let injected = ["--activate-link", "fc://item/12/45", r"C:\elsewhere"].map(String::from);
+        assert!(startup_link(&injected).is_err());
+        let path = ["--activate-link", r"C:\elsewhere"].map(String::from);
+        assert!(startup_link(&path).is_err());
     }
 
     #[test]

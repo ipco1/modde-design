@@ -176,7 +176,7 @@ pub(crate) fn propagate(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) {
 
 /// Whether a command can change an item's shared content (kind data, caption, style), as opposed to its place,
 /// size, layer or lock.
-fn changes_content(cmd: &Command) -> bool {
+pub(crate) fn changes_content(cmd: &Command) -> bool {
     use Command as C;
     match cmd {
         C::ItemUpdate(_)

@@ -8,6 +8,11 @@
 //!
 //! OWNER: agent `core-assets`.
 
+#[cfg(windows)]
+mod writer_lease;
+#[cfg(windows)]
+pub use writer_lease::WriterLease;
+
 use crate::model::Document;
 use crate::workspace::Workspace;
 use std::ffi::OsString;

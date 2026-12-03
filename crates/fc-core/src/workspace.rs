@@ -24,6 +24,7 @@ static EMPTY_PROJECT_INFO: ProjectInfo = ProjectInfo {
     description: String::new(),
     cover: None,
     status: crate::project_info::ProjectStatus::Todo,
+    is_draft: false,
     colors: Vec::new(),
     fonts: Vec::new(),
     labels: Vec::new(),

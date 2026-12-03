@@ -66,6 +66,8 @@ fn remove_recent_offline(root: &Path, ws: &Workspace, remove: &RecentRemove) -> 
     if !ws.projects.contains(&remove.project) {
         return Err(format!("project {} does not exist", remove.project));
     }
+    #[cfg(windows)]
+    let _writer = fc_core::project::WriterLease::acquire(root)?;
     let mut state = ViewState::load(root);
     let removed = state.person_mut(PersonId::LOCAL).forget_recent_project(ws, remove.project);
     if removed > 0 {

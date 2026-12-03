@@ -53,6 +53,53 @@ fn project_list_filters_by_status_and_sorts_like_the_dashboard() {
 }
 
 #[test]
+fn project_update_moves_a_project_between_drafts_and_projects() {
+    let mut session = Session::new();
+    let project = session.project();
+    session.ok("project_update", json!({ "project": project, "is_draft": true, "status": "in_progress" }));
+    let drafts = session.ok("project_list", json!({ "is_draft": true }));
+    assert_eq!(drafts["result"][0]["id"], project);
+    assert_eq!(drafts["result"][0]["status"], "in_progress");
+    let projects = session.ok("project_list", json!({ "is_draft": false }));
+    assert_eq!(projects["result"], json!([]));
+
+    session.ok("project_update", json!({ "project": project, "is_draft": false }));
+    let projects = session.ok("project_list", json!({ "is_draft": false }));
+    assert_eq!(projects["result"][0]["id"], project);
+    assert_eq!(projects["result"][0]["status"], "in_progress");
+    let drafts = session.ok("project_list", json!({ "is_draft": true }));
+    assert_eq!(drafts["result"], json!([]));
+}
+
+#[cfg(windows)]
+#[test]
+fn offline_project_tools_cannot_write_while_the_window_owns_the_lease() {
+    let mut session = Session::new();
+    let project = session.project();
+    let root = session.root().to_owned();
+    let mut view = ViewState::default();
+    view.person_mut(PersonId::LOCAL).record_open(project, project, 1);
+    fc_core::view_state::write(&root, &view.to_json()).unwrap();
+
+    let writer = fc_core::project::WriterLease::acquire(&root).unwrap();
+    let args = json!({ "project": project, "is_draft": true });
+
+    let error = session.fail("project_update", args.clone());
+    assert!(error.contains("Cannot acquire the workspace writer lease"), "{error}");
+    let error = session.fail("recent_remove", json!({ "project": project }));
+    assert!(error.contains("Cannot acquire the workspace writer lease"), "{error}");
+    let workspace = fc_core::project::load(&root).unwrap().unwrap();
+    assert!(!workspace.project_info(project).is_draft);
+    assert_eq!(ViewState::load(&root), view);
+
+    drop(writer);
+    session.ok("project_update", args);
+    session.ok("recent_remove", json!({ "project": project }));
+    let workspace = fc_core::project::load(&root).unwrap().unwrap();
+    assert!(workspace.project_info(project).is_draft);
+}
+
+#[test]
 fn recent_remove_takes_a_project_off_the_recent_list_and_keeps_the_others() {
     let mut session = Session::new();
     let manor = session.project();
