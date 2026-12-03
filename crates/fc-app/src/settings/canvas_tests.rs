@@ -109,6 +109,8 @@ fn snap_to_grid_sets_the_open_board_and_the_boards_to_come() {
 fn the_nudge_fields_set_the_steps_the_arrow_keys_move_by() {
     let _turn = PrefsTurn::take();
     let mut harness = canvas_page("nudge");
+    // The nudge row sits under the fold since the Avoid overlaps row and the Helpers section.
+    scroll_to_the_end(&mut harness);
     let small = harness.find_nth("1 px", 0);
     harness.type_into(small, "3");
     assert_eq!(crate::prefs::get().nudge_small_px, 3.0);
@@ -339,4 +341,138 @@ fn the_settings_tests_take_turns_on_one_lock_for_the_shared_preferences() {
     let _turn = PrefsTurn::take();
     let lock = &crate::settings::tests::SHARED_PREFERENCES;
     assert!(lock.try_lock().is_err(), "the canvas tests' turn is the same lock the other sections' tests take");
+}
+
+/// Scrolls the Settings content down to its end, so the rows under the fold are painted on screen.
+fn scroll_to_the_end(harness: &mut SectionHarness) {
+    let over_content = harness.window().center() + eframe::egui::vec2(100.0, 0.0);
+    let wheel = eframe::egui::Event::MouseWheel {
+        unit: eframe::egui::MouseWheelUnit::Point,
+        delta: eframe::egui::vec2(0.0, -2_000.0),
+        phase: eframe::egui::TouchPhase::Move,
+        source: eframe::egui::MouseWheelSource::Unknown,
+        modifiers: Modifiers::NONE,
+    };
+    harness.frame(vec![eframe::egui::Event::PointerMoved(over_content), wheel]);
+    for _ in 0..30 {
+        harness.frame(vec![eframe::egui::Event::PointerMoved(over_content)]);
+    }
+}
+
+#[test]
+fn the_helpers_avoid_overlaps_and_template_rows_read_as_written() {
+    let mut harness = canvas_page("helpers-strings");
+    let painted = harness.frame(vec![]);
+    for wanted in ["Suggest templates", "Empty boards offer a few templates to start from."] {
+        assert!(names(&painted).contains(&wanted), "{wanted} in {:?}", names(&painted));
+    }
+    scroll_to_the_end(&mut harness);
+    let painted = harness.frame(vec![]);
+    for wanted in [
+        "Avoid overlaps",
+        "Growing cards push the cards below them.",
+        "Helpers",
+        "Suggest a page for long notes",
+        "A note over 150 words offers to become a page.",
+        "Suggest to-do list titles",
+        "An untitled list offers a title made from its tasks.",
+        "Bin for done tasks",
+        "To-do lists show a bin that deletes their done tasks.",
+    ] {
+        assert!(names(&painted).contains(&wanted), "{wanted} in {:?}", names(&painted));
+    }
+}
+
+#[test]
+fn each_helper_and_avoid_overlaps_switch_flips_its_own_saved_preference() {
+    let _turn = PrefsTurn::take();
+    let mut harness = canvas_page("helpers-switches");
+    scroll_to_the_end(&mut harness);
+    type Read = fn(&crate::prefs::Prefs) -> bool;
+    let switches: [(&str, Read); 4] = [
+        ("Avoid overlaps", |prefs| prefs.avoids_overlaps),
+        ("Suggest a page for long notes", |prefs| prefs.suggests_page_for_long_notes),
+        ("Suggest to-do list titles", |prefs| prefs.suggests_todo_title),
+        ("Bin for done tasks", |prefs| prefs.shows_done_tasks_bin),
+    ];
+    for (label, read) in switches {
+        let before = crate::prefs::get();
+        harness.click_switch_of(label);
+        let after = crate::prefs::get();
+        assert_eq!(read(&after), !read(&before), "{label} flipped");
+        for (other, read_other) in switches {
+            if other != label {
+                assert_eq!(read_other(&after), read_other(&before), "{label} left {other} alone");
+            }
+        }
+        assert_eq!(crate::prefs::helpers(), crate::prefs::Helpers::of(&after), "the cards read the same helpers");
+        assert!(!harness.board_was_touched(), "the click on {label} didn't reach the board");
+    }
+    harness.frame(vec![]);
+    let saved = crate::prefs::get().avoids_overlaps;
+    assert_eq!(harness.app.canvas.view.prefs.avoids_overlaps, saved, "the board follows Avoid overlaps");
+    let defaults = PrefsSet {
+        avoids_overlaps: Some(true),
+        suggests_page_for_long_notes: Some(true),
+        suggests_todo_title: Some(true),
+        shows_done_tasks_bin: Some(true),
+        ..Default::default()
+    };
+    crate::prefs::apply_set(&defaults).unwrap();
+}
+
+#[test]
+fn suggest_templates_is_the_same_command_as_dont_suggest() {
+    let mut harness = canvas_page("suggest-templates");
+    assert!(harness.app.ws.templates.suggests_templates, "on in a new project");
+    harness.click_switch_of("Suggest templates");
+    assert!(!harness.app.ws.templates.suggests_templates, "off through template_suggestions_set");
+    assert!(!harness.board_was_touched());
+    harness.click_switch_of("Suggest templates");
+    assert!(harness.app.ws.templates.suggests_templates, "and back on");
+}
+
+#[test]
+fn prefs_set_writes_the_helpers_and_avoid_overlaps_and_the_app_follows() {
+    let _turn = PrefsTurn::take();
+    // The JSON an agent sends to `prefs_set`; the app's live socket hands it to `apply_set`, like the rows do.
+    let json = r#"{"avoids_overlaps": false, "suggests_page_for_long_notes": false, "suggests_todo_title": false,
+        "shows_done_tasks_bin": false}"#;
+    let set: PrefsSet = serde_json::from_str(json).unwrap();
+    let mut prefs = crate::prefs::Prefs::default();
+    crate::prefs::patch(&mut prefs, &set);
+    assert!(!prefs.avoids_overlaps && !prefs.suggests_page_for_long_notes);
+    assert!(!prefs.suggests_todo_title && !prefs.shows_done_tasks_bin);
+    assert!(prefs.snaps_to_items && prefs.double_click_adds_note, "the others stay");
+
+    let mut harness = canvas_page("helpers-mcp");
+    harness.app.settings.is_open = false;
+    let words = "word ".repeat(fc_core::arrange::convert::PAGE_SUGGESTION_WORDS + 1);
+    let note = fc_core::command::ItemCreate {
+        board: harness.app.current,
+        kind: fc_core::ItemKind::Note { text: words },
+        pos: Some(fc_core::v2(100.0, 100.0)),
+        size: None,
+        name: None,
+        wall: None,
+        index: None,
+    };
+    let created = harness.app.dispatch(fc_core::Command::ItemCreate(note)).unwrap();
+    harness.app.sel.set(created.items[0]);
+    let is_long_note = |harness: &SectionHarness| crate::canvas::arrange_menu::Targets::of(&harness.app).is_long_note;
+    assert!(is_long_note(&harness), "on, the item menu offers a page");
+    crate::prefs::apply_set(&set).unwrap();
+    harness.frame(vec![]);
+    assert!(!is_long_note(&harness), "off, it doesn't");
+    assert!(!harness.app.canvas.view.prefs.avoids_overlaps, "the board stops pushing cards");
+    let back = PrefsSet {
+        avoids_overlaps: Some(true),
+        suggests_page_for_long_notes: Some(true),
+        suggests_todo_title: Some(true),
+        shows_done_tasks_bin: Some(true),
+        ..Default::default()
+    };
+    crate::prefs::apply_set(&back).unwrap();
+    harness.frame(vec![]);
+    assert!(harness.app.canvas.view.prefs.avoids_overlaps);
 }

@@ -100,8 +100,9 @@ fn snap_resize(app: &FrankApp, item: Id, bounds: Aabb, moving: V2) -> Aabb {
     snapped
 }
 
-/// A resize's new box (`center`, `size` in world units) with its moving edges snapped, when the open board is a
-/// design space and the layer is upright and unscaled. `moving` is the grabbed handle's signs per axis.
+/// A resize's new box (`center`, `size` in world units) with its moving edges snapped, when the layer is upright
+/// and unscaled: to its siblings, parent and ruler guides in a design space, to the items on screen on a mood board
+/// (`canvas::snap`, DR3.5.3). `moving` is the grabbed handle's signs per axis.
 pub fn snap_resized(
     app: &FrankApp,
     item: Id,
@@ -111,11 +112,16 @@ pub fn snap_resized(
     moving: V2,
 ) -> (V2, V2) {
     let is_upright = transform.rotation == 0.0 && transform.scale == 1.0;
-    if !super::is_design_board(app) || !is_upright {
+    if !is_upright {
         return (center, size);
     }
     let half = size * 0.5;
-    let snapped = snap_resize(app, item, Aabb { min: center - half, max: center + half }, moving);
+    let bounds = Aabb { min: center - half, max: center + half };
+    let snapped = if super::is_design_board(app) {
+        snap_resize(app, item, bounds, moving)
+    } else {
+        crate::canvas::snap::snap_resized_to_items(app, bounds, moving)
+    };
     ((snapped.min + snapped.max) * 0.5, snapped.max - snapped.min)
 }
 

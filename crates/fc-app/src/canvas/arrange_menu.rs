@@ -106,7 +106,8 @@ impl Targets {
         let touches = |end: Option<Id>| end.is_some_and(|id| all_ids.contains(&id));
         let has_links = app.doc.links.iter().any(|link| touches(link.from.item_id()) || touches(link.to.item_id()));
         let kinds: Vec<&ItemKind> = unlocked.iter().map(|item| &item.kind).collect();
-        let is_long_note = matches!(kinds[..], [ItemKind::Note { text }] if convert::suggests_page(text));
+        let is_long_note = crate::prefs::helpers().suggests_page_for_long_notes
+            && matches!(kinds[..], [ItemKind::Note { text }] if convert::suggests_page(text));
         Targets {
             unlocked: ids(&unlocked),
             free: ids(&free),
@@ -281,10 +282,12 @@ fn arrange_menu(app: &mut FrankApp, ui: &mut egui::Ui, targets: &Targets) {
         ui.close();
     }
     divider(ui);
-    // The preference lives with the view preferences (session only, `view_set avoids_overlaps` over MCP).
-    let prefs = &mut app.canvas.view.prefs;
-    if toggle_entry(ui, prefs.avoids_overlaps, "Avoid overlaps") {
-        prefs.avoids_overlaps = !prefs.avoids_overlaps;
+    // A saved preference (Settings › Canvas › Avoid overlaps, `prefs_set avoids_overlaps` over MCP).
+    let avoids_overlaps = app.canvas.view.prefs.avoids_overlaps;
+    if toggle_entry(ui, avoids_overlaps, "Avoid overlaps") {
+        let set = fc_core::remote::PrefsSet { avoids_overlaps: Some(!avoids_overlaps), ..Default::default() };
+        crate::settings::apply(app, &set);
+        app.canvas.view.prefs.avoids_overlaps = !avoids_overlaps;
     }
 }
 

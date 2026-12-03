@@ -74,6 +74,7 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
         fetching: &app.web.fetching,
         commands: Vec::new(),
         date_format: crate::prefs::get().date_format,
+        helpers: crate::prefs::helpers(),
     };
     let mut resizes: Vec<(Id, V2)> = Vec::new();
 

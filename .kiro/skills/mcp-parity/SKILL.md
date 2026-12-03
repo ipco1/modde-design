@@ -120,6 +120,9 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Shortcuts window (`?`) | — | UI-only: a reference; switching a shortcut off is `prefs_set` | 
 | Quit (app menu, Ctrl+Q) | — | UI-only: closes this window; everything is saved first |
 | Settings › General › Open on start (last board, Home, a new board) | `prefs_set` `opens_on_start` (`last_board`, `home`, `new_board`) | [x] |
+| Settings › Canvas: avoid overlaps (also Arrange menu), double-click adds a note (also View menu, board inspector), Helpers (page for long notes, to-do title, done tasks bin) | `prefs_set` `avoids_overlaps`, `double_click_adds_note`, `suggests_page_for_long_notes`, `suggests_todo_title`, `shows_done_tasks_bin` (live) | [x] |
+| Settings › Canvas › Suggest templates on new boards | `template_suggestions_set` | [x] |
+| Agent-only (no UI yet): many items and their links in one call, find free space near an item, replace one page section, look at an image or a board | `items_create`, `place_find_space`, `page_section_replace`, `image_view`, `board_render` | [x] (UI: Layout menu lacks Tree/Flow; no section replace in the page editor) |
 | Export / import a project as one file (canvas menu) | `project_export`, `project_import` | [x] |
 
 ### Story (parked) and Motion (a launch mode; its tool list is MO26 in `docs/motion-funciones.md`)
@@ -198,7 +201,7 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Copy, cut, paste, paste style, paste outside text | `items_copy` (read), `items_paste`, `items_paste_style`, `items_paste_text`; a pasted URL in the app = `url_add` | [x] |
 | Synced copy, break the sync | `items_synced_copy`, `items_unsync` | [x] |
 | Lock / unlock (Ctrl+Shift+L) | `items_lock` | [x] |
-| Align, distribute, layouts (masonry), swap, make room, wrap in wall, connect, disconnect, convert | `arrange_align`, `arrange_distribute`, `arrange_layout`, `arrange_swap`, `arrange_make_room`, `arrange_wrap`, `arrange_connect`, `arrange_disconnect`, `arrange_convert` | [x] |
+| Align, distribute, layouts (masonry, tree, flow), swap, make room, wrap in wall, connect, disconnect, convert | `arrange_align`, `arrange_distribute`, `arrange_layout`, `arrange_swap`, `arrange_make_room`, `arrange_wrap`, `arrange_connect`, `arrange_disconnect`, `arrange_convert` | [x] |
 | Alt+drag duplicate, arrow nudge, lasso, Ctrl+click | `items_duplicate`, `items_move`, `selection_set` | [x] |
 
 ### Item kinds (DR5)

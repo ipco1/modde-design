@@ -165,11 +165,18 @@ fn grid_rows(ui: &mut egui::Ui, shown: &Shown, updates: &mut Vec<BoardUpdate>) {
     });
 }
 
-/// The view preferences (session only) and the board lock the kit shows, which the app doesn't have yet.
+/// The view preferences (the minimap for this session; double-click adds a note saved, like Settings › Canvas's
+/// row) and the board lock the kit shows, which the app doesn't have yet.
 fn view_rows(app: &mut FrankApp, ui: &mut egui::Ui) {
     let prefs = &mut app.canvas.view.prefs;
     widgets::switch(ui, &mut prefs.is_minimap_shown, "Minimap");
-    widgets::switch(ui, &mut prefs.double_click_creates_note, "Double-click adds a note");
+    if widgets::switch(ui, &mut prefs.double_click_creates_note, "Double-click adds a note").changed() {
+        let set = fc_core::remote::PrefsSet {
+            double_click_adds_note: Some(prefs.double_click_creates_note),
+            ..Default::default()
+        };
+        crate::settings::apply(app, &set);
+    }
     // ponytail: the kit's "Lock editing" needs a board-level lock in the model (a Command every edit checks);
     // shown disabled with a Soon badge until it exists.
     ui.horizontal(|ui| {

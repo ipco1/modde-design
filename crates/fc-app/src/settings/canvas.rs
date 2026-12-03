@@ -1,12 +1,15 @@
-//! Settings › Canvas (pen `uKJ4t`): how new boards start (dot grid, start zoom, minimap), editing (snap to grid, snap
-//! to other items, double-click adds a note, keep the tool after use) and the nudge steps. The app menu's
-//! Preferences › shows the editing switches ([`preferences_menu_rows`]) and Nudge amount ›
+//! Settings › Canvas (pen `uKJ4t`): how new boards start (dot grid, start zoom, minimap, template suggestions),
+//! editing (snap to grid, snap to other items, double-click adds a note, keep the tool after use, avoid overlaps),
+//! the nudge steps and the helpers (DR18: suggest a page for long notes, suggest to-do list titles, the bin for done
+//! tasks). The app menu's Preferences › shows the editing switches ([`preferences_menu_rows`]) and Nudge amount ›
 //! ([`preferences_menu_nudge_row`]) too.
 //!
 //! MCP parity: every row is a preference (`prefs_set`: `new_board_shows_grid`, `new_board_start_zoom`,
 //! `shows_minimap`, `new_board_snaps_to_grid`, `snaps_to_items`, `double_click_adds_note`, `keeps_tool_after_use`,
-//! `nudge_small_px`, `nudge_big_px`). Snap to grid also sets the open board's own setting through `board_update`
-//! (`snaps_to_grid`), the same command as the View menu's switch.
+//! `avoids_overlaps`, `nudge_small_px`, `nudge_big_px`, `suggests_page_for_long_notes`, `suggests_todo_title`,
+//! `shows_done_tasks_bin`). Two rows also live with the projects: Snap to grid sets the open board's own setting
+//! through `board_update` (`snaps_to_grid`), the same command as the View menu's switch, and Suggest templates is the
+//! workspace's `template_suggestions_set`, the same command as the suggestions' "Don't suggest".
 
 use super::rows;
 use crate::app::FrankApp;
@@ -17,6 +20,7 @@ use fc_core::Command;
 use fc_core::board::BoardCommand;
 use fc_core::board_settings::BoardUpdate;
 use fc_core::remote::PrefsSet;
+use fc_core::templates::{TemplateCommand, TemplateSuggestionsSet};
 
 /// Width of a select (pen: 160 px) and of a nudge field (pen: 64 px).
 const SELECT_WIDTH: f32 = 160.0;
@@ -71,6 +75,12 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     switch_row(ui, "Show the dot grid", "", prefs.new_board_shows_grid, &mut set.new_board_shows_grid);
     start_zoom_row(ui, prefs.new_board_start_zoom, &mut set);
     switch_row(ui, "Show the minimap", "", prefs.shows_minimap, &mut set.shows_minimap);
+    // ponytail: the pen's Canvas page has no row for template suggestions, nor for Avoid overlaps and the Helpers
+    // section below; they copy its switch rows, and the strings are mine.
+    let mut suggestion_change = None;
+    let templates_description = "Empty boards offer a few templates to start from.";
+    let suggests = app.ws.templates.suggests_templates;
+    switch_row(ui, "Suggest templates", templates_description, suggests, &mut suggestion_change);
 
     rows::section_title(ui, "Editing");
     let snaps_to_grid = snaps_to_grid(app, &prefs);
@@ -84,11 +94,44 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     let tool_description = "Draw several notes or shapes in a row.";
     let keeps_tool = prefs.keeps_tool_after_use;
     switch_row(ui, "Keep the tool after use", tool_description, keeps_tool, &mut set.keeps_tool_after_use);
+    let overlaps_description = "Growing cards push the cards below them.";
+    let avoids = prefs.avoids_overlaps;
+    switch_row(ui, "Avoid overlaps", overlaps_description, avoids, &mut set.avoids_overlaps);
     nudge_row(ui, &prefs, &mut set);
+
+    helper_rows(ui, &prefs, &mut set);
 
     super::apply(app, &set);
     if let Some(snaps) = snap_change {
         set_snap_to_grid(app, snaps);
+    }
+    if let Some(is_on) = suggestion_change {
+        set_template_suggestions(app, is_on);
+    }
+}
+
+/// Helpers: the small suggestions the board makes while you work.
+fn helper_rows(ui: &mut Ui, prefs: &Prefs, set: &mut PrefsSet) {
+    rows::section_title(ui, "Helpers");
+    let words = fc_core::arrange::convert::PAGE_SUGGESTION_WORDS;
+    let page_description = format!("A note over {words} words offers to become a page.");
+    let suggests_page = prefs.suggests_page_for_long_notes;
+    let page_change = &mut set.suggests_page_for_long_notes;
+    switch_row(ui, "Suggest a page for long notes", &page_description, suggests_page, page_change);
+    let title_description = "An untitled list offers a title made from its tasks.";
+    let suggests_title = prefs.suggests_todo_title;
+    switch_row(ui, "Suggest to-do list titles", title_description, suggests_title, &mut set.suggests_todo_title);
+    let bin_description = "To-do lists show a bin that deletes their done tasks.";
+    let shows_bin = prefs.shows_done_tasks_bin;
+    switch_row(ui, "Bin for done tasks", bin_description, shows_bin, &mut set.shows_done_tasks_bin);
+}
+
+/// Suggest templates: the workspace's own setting (every project in this folder), the same command as the
+/// suggestions' "Don't suggest".
+fn set_template_suggestions(app: &mut FrankApp, is_on: bool) {
+    let set = TemplateSuggestionsSet { is_on };
+    if let Err(error) = app.dispatch(Command::Template(TemplateCommand::SuggestionsSet(set))) {
+        app.status = error.to_string();
     }
 }
 

@@ -225,7 +225,7 @@ fn edit_title(ui: &mut egui::Ui, list: &TodoList, mut edit: PartEdit<'_>) -> egu
     if !edit.is_loaded {
         edit.buffer.clone_from(&list.title);
     }
-    let suggestion = list.suggested_title();
+    let suggestion = if crate::prefs::helpers().suggests_todo_title { list.suggested_title() } else { None };
     let hint = suggestion.as_deref().unwrap_or(TITLE_PLACEHOLDER);
     let font_size = TITLE_FONT * edit.scale;
     let title_width = edit.card.width() / edit.scale - PAD_X * 2.0;

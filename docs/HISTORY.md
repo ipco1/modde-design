@@ -47,6 +47,45 @@ with its apply arm and core tests, an fc-mcp tool and an MCP test (`fc-mcp/tests
   14 ignored. Not verified: live mode (needs the app on Linux), a real vision agent using the pictures, any
   scenario run (`docs/TODO.md` not ticked).
 
+## 2026-12-02 · Draft partials, track B: preferences, guides, space cards
+- DR18 preferences, saved with the user's preferences and set by `prefs_set` (fields in
+  `fc-core/src/remote.rs` `PrefsSet`, stored in `fc-app/src/prefs.rs` `Prefs`, applied by `prefs::apply_set`, the
+  path the Settings rows and the live socket share):
+  - `avoids_overlaps` (was session only in `canvas/view.rs`): Settings › Canvas › Editing › Avoid overlaps, and
+    the item menu's Arrange › Avoid overlaps now saves it. The view follows it like the other saved view
+    preferences (`SavedViewPrefs`). `view_set avoids_overlaps` stays a session-only toggle.
+  - Double-click adds a note was already saved (`double_click_adds_note`, Settings row); the View menu's row and
+    the board inspector's switch now save it too instead of changing it for the session only.
+  - Suggest templates: Settings › Canvas › New boards › Suggest templates, which dispatches the existing
+    `template_suggestions_set` (a workspace setting, the same command as the suggestions' "Don't suggest").
+  - Helpers, a new Settings › Canvas section: `suggests_page_for_long_notes` (format bar hint and item menu entry
+    for notes past 150 words), `suggests_todo_title` (to-do card, title editor, inspector hint),
+    `shows_done_tasks_bin` (to-do card's bin; the inspector keeps "Delete completed tasks"). Cards read them once
+    per frame through `CardPaint::helpers` (`prefs::Helpers`, `prefs::helpers()` without cloning the preferences).
+  - The pen's Canvas page (`uKJ4t`) has none of these rows: they copy its switch rows (`// ponytail:`, strings
+    mine). "Offer a synced copy on duplicate" is not built (no such helper exists yet).
+- DR3.5.3 smart guides while resizing on Draft boards: `canvas/snap.rs` `snap_resized_to_items` snaps a resize's
+  moving edges to the edges and centres of the items on screen (Snap to other items on, grid not snapping);
+  `design/guides.rs` `snap_resized` calls it off Design boards; `canvas/overlays.rs` draws the guides while
+  resizing too (`snap::guides_around`). Aspect-locked resizes (images, by default) don't snap, as in Design.
+- DR5.21.9: a shortcut whose board is in the trash (`canvas/cards/board.rs`, `TrashedBoard::find`) shows the
+  board as it was at 55 %, "Deleted 5 min ago" and a Restore button (pen `Card/DesignSpace/deleted`), which
+  sends `trash_restore` for that entry. Layout: text moves to the left to make room for the button, as in the
+  pen (`// ponytail:`, board cards centre their text).
+- DR5.21.3: an empty design space's card shows the canvas grey with the Design mark (`bounding-box`) and "Empty"
+  (pen `Card/DesignSpace/empty`).
+- DR5.21.5: frame everything on the first visit already worked (`canvas::restore_camera` fits a board the first
+  time); new full-app test `design/enter_tests.rs` checks it with the Design panels, and that the next visit gets
+  the user's camera back. No code change. "Straight to the cover frame" (P1) skipped: there is no cover frame.
+- DR5.21.15 skipped: the Pencil kit has no design for a list of spaces or the "no card in Draft" mark.
+- Also touched to compile: `motion/viewer.rs` and `canvas/template_preview.rs` (one `helpers` field each).
+- Tests: `settings/canvas_tests.rs` (4 new: rows, switches, Suggest templates, `prefs_set` JSON and the app
+  following it; the nudge test scrolls now), `canvas/view.rs`, `canvas/snap.rs` (resize guides),
+  `canvas/view_tests.rs` (Restore clicked on a trashed space's shortcut; a live shortcut's row restores nothing),
+  `canvas/cards/board.rs` (3), `design/enter_tests.rs`, `fc-core` `remote.rs` (schema has the new fields).
+- Verified: `clippy --workspace --all-targets` with no warnings; `test --workspace --no-fail-fast` 1939 passed,
+  0 failed (Windows). Not verified by a person: the app was not run by hand.
+
 ## 2026-12-02 · Windows: clippy and tests clean (Windows)
 - Clippy (lint attributes that only held on one system):
   - `fc-app/src/remote/clients.rs`: `Disconnected`, `Registry::saw` and `client_named_in` expect `dead_code` only
