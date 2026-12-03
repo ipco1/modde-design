@@ -5,6 +5,7 @@ use super::{Desc, Tool, kind_tool, parse, to_json};
 use fc_core::items::clip::design::DesignPaste;
 use fc_core::items::clip::design::properties::{PasteProperties, PropertyClip};
 use crate::Server;
+use crate::media::{MediaFile, MediaImport};
 use fc_core::command::{self, Command, ItemCreate};
 use fc_core::items::{
     Clip, ItemsCommand, ItemsCreate, ItemsLock, ItemsPaste, ItemsPasteStyle, ItemsPasteText, ItemsSync, ItemsSyncedCopy,
@@ -120,7 +121,23 @@ pub(super) fn tools() -> Vec<Tool> {
             },
         },
         kind_tool!("items_paste", Items, ItemsCommand::Paste, ItemsPaste),
-        kind_tool!("items_paste_text", Items, ItemsCommand::PasteText, ItemsPasteText),
+        Tool {
+            name: "items_paste_text",
+            desc: Desc::Hand(
+                "Pastes text copied in another app, like Ctrl+V: a Google Maps link becomes a map card, any other web \
+                 link a link card, Markdown a formatted note and other text a note with exactly that text. SVG markup \
+                 (text that is an `<svg>` document) becomes an SVG image card, sanitised, the same card an imported \
+                 .svg file makes. Answers the new item ids in `items`.",
+            ),
+            schema: || schemars::schema_for!(ItemsPasteText),
+            run: |server, args| {
+                let paste = parse::<ItemsPasteText>(args)?;
+                match fc_core::svg::pasted_svg(&paste.text) {
+                    Some(markup) => paste_svg(server, &paste, markup),
+                    None => server.apply(Command::Items(ItemsCommand::PasteText(paste))).and_then(to_json),
+                }
+            },
+        },
         kind_tool!("items_paste_style", Items, ItemsCommand::PasteStyle, ItemsPasteStyle),
         kind_tool!("items_design_paste", Items, ItemsCommand::DesignPaste, DesignPaste),
         kind_tool!("items_paste_properties", Items, ItemsCommand::PasteProperties, PasteProperties),
@@ -139,6 +156,21 @@ pub(super) fn tools() -> Vec<Tool> {
         kind_tool!("items_sync", Items, ItemsCommand::Sync, ItemsSync),
     ]
 }
+
+/// Pasted SVG markup goes through `media_import`, so it is sanitised and stored exactly as an SVG file is.
+fn paste_svg(server: &mut Server, paste: &ItemsPasteText, markup: &str) -> Result<serde_json::Value, String> {
+    let file = MediaFile::Bytes {
+        base64: crate::base64::encode(markup.as_bytes()),
+        name: PASTED_SVG_NAME.to_owned(),
+        ext: Some("svg".to_owned()),
+    };
+    let import = MediaImport { board: paste.board, files: vec![file], at: paste.at, wall: None, index: None };
+    let answer = crate::media::run(server, import)?;
+    Ok(serde_json::json!({ "items": answer["items"] }))
+}
+
+/// The name of the card a pasted SVG makes.
+const PASTED_SVG_NAME: &str = "Pasted SVG.svg";
 
 /// MCP tool name of an items command.
 pub(super) fn tool_name(cmd: &ItemsCommand) -> &'static str {

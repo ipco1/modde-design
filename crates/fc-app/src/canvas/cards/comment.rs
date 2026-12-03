@@ -13,7 +13,9 @@ use super::{Card, CardPaint, CardView, DoubleClick, PartEdit};
 use crate::app::FrankApp;
 use crate::canvas::create::create_item;
 use crate::canvas::menu::AddEntry;
-use crate::canvas::paint::{Anchor, CARD_RADIUS, Fonts, Geo, Line, card, success_fill, success_text};
+use crate::canvas::paint::{
+    Anchor, CARD_RADIUS, Fonts, Geo, Line, card, overdue_fill, overdue_text, success_fill, success_text,
+};
 use crate::canvas::rich_card::{self, MEASURE_SCALE, RichContext, TextStyle};
 use crate::canvas::{Field, Part, emit};
 use crate::icons::Icon;
@@ -26,9 +28,13 @@ use eframe::egui::{self, Color32, Key, Modifiers, Painter, Rect, Vec2, vec2};
 use fc_core::author::unix_ms_now;
 use fc_core::color::palette::Theme;
 use fc_core::command::ItemStyle;
-use fc_core::ids::CommentId;
+use fc_core::ids::{CommentId, PersonId};
+use fc_core::kinds::comment::inbox;
+use crate::media::{MediaCache, MediaFrame};
+use fc_core::MediaKind;
 use fc_core::kinds::comment::{
-    CommentAdd, CommentAnchor, CommentDelete, CommentEdit, CommentResolve, CommentStart, CommentThread, author_name,
+    Comment, CommentAdd, CommentAnchor, CommentAttach, CommentDelete, CommentEdit, CommentReact, CommentResolve,
+    CommentStart, CommentThread, author_name,
 };
 use fc_core::kinds::CommentCommand;
 use fc_core::project_info::{Person, ProjectInfo};
@@ -62,10 +68,20 @@ const REPLY_ROW_HEIGHT: f32 = 36.0;
 const REPLY_FIELD_INSET: f32 = 2.0;
 const REPLY_TEXT_INSET: f32 = 8.0;
 const REPLY_FONT: f32 = 13.0;
+/// Thumbnail of an attached image and the gap between thumbnails and around them (world units).
+const ATTACHMENT_SIZE: f32 = 56.0;
+const ATTACHMENT_GAP: f32 = 4.0;
+/// Space between a message's text and its attachment row or reaction row (world units).
+const EXTRA_ROW_GAP: f32 = 6.0;
+/// Reaction chip height and the space between chips (world units).
+const REACTION_HEIGHT: f32 = 20.0;
+const REACTION_GAP: f32 = 4.0;
 /// Resolved chip in the header (world units).
 const CHIP_HEIGHT: f32 = 20.0;
 const CHIP_PAD: f32 = 8.0;
 const CHIP_FONT: f32 = 11.0;
+/// Space between two header chips (world units).
+const CHIP_GAP: f32 = 4.0;
 /// Opacity of a resolved thread's text.
 const RESOLVED_FADE: f32 = 0.6;
 /// A comment card is never shorter than this (world units).
@@ -110,9 +126,10 @@ impl Card for CommentCard {
             message: message_look,
             now_ms: unix_ms_now(),
             date_format: paint.date_format,
+            is_anchor_deleted: inbox::anchor_is_deleted(paint.doc, thread),
         };
         paint_header(painter, geo, thread, &look);
-        paint_messages(painter, geo, thread, &layout, &look, editing.map(|state| state.target));
+        paint_messages(painter, geo, thread, &layout, &look, editing.map(|state| state.target), paint.media);
         if let Some(reply_top) = layout.reply_top
             && editing.is_none_or(|state| state.target != EditTarget::Reply)
         {
@@ -197,6 +214,9 @@ impl Card for CommentCard {
         if ui.button(label).clicked() {
             edits.push(target.resolve(!thread.is_resolved));
         }
+        if ui.button("Copy link").clicked() {
+            ui.ctx().copy_text(inbox::thread_link(board, item.id));
+        }
         let now_ms = unix_ms_now();
         let date_format = crate::prefs::get().date_format;
         for message in &thread.messages {
@@ -204,12 +224,36 @@ impl Card for CommentCard {
             let when = when_label(message.posted.at_ms, now_ms, date_format);
             ui.label(egui::RichText::new(format!("{} · {when}", inspector_name(&message.posted.by))).strong());
             ui.label(fc_core::richtext::plain_text(&message.text));
+            if !message.attachments.is_empty() {
+                let note = format!("{} image(s)", message.attachments.len());
+                ui.label(egui::RichText::new(note).color(theme::text_secondary()));
+            }
+            reaction_buttons(ui, target, message, edits);
             if message.posted.by == Author::User && ui.small_button("Delete").clicked() {
                 edits.push(target.delete(message.id));
             }
         }
         ui.label(egui::RichText::new("Double-click the card to reply.").color(theme::text_secondary()));
     }
+}
+
+/// The emoji a message's reaction row offers, before the panel's full picker.
+// ponytail: the set is mine, the same six as the item reactions (`organise::badges::QUICK_REACTIONS`).
+pub(crate) const QUICK_REACTIONS: [&str; 6] = ["👍", "❤", "😂", "😮", "👻", "🎃"];
+
+/// One button per quick emoji under a message: a click puts your reaction on, or takes it off if it is on.
+pub(crate) fn reaction_buttons(ui: &mut egui::Ui, target: Target, message: &Comment, edits: &mut Vec<Command>) {
+    ui.horizontal_wrapped(|ui| {
+        for emoji in QUICK_REACTIONS {
+            let is_on = message
+                .reactions
+                .iter()
+                .any(|reaction| reaction.emoji == emoji && reaction.people.contains(&PersonId::LOCAL));
+            if ui.selectable_label(is_on, emoji).clicked() {
+                edits.push(target.react(message.id, emoji, !is_on));
+            }
+        }
+    });
 }
 
 /// The thread's colour (DR10.5.7): the card's fill, from the shared palette, like a note's.
@@ -266,24 +310,40 @@ pub fn comment_start(app: &mut FrankApp, item: Id) {
     }
 }
 
-/// "New comment": adds an empty thread at `point` and starts the first message.
+/// "New comment" (the toolbar's comment button, `C` in Design): in a design space, a click on a layer starts a thread
+/// anchored to it, which follows the layer; a click on empty canvas, or any click in Draft, adds a free thread at
+/// `point`. Either way the first message is ready to type.
 fn add_comment(app: &mut FrankApp, point: V2) {
+    if crate::design::is_design_board(app)
+        && let Some(layer) = layer_under(app, point)
+    {
+        comment_start(app, layer);
+        return;
+    }
     let kind = ItemKind::Comment(CommentThread::default());
     let Some(id) = create_item(app, kind, point, COMMENT_SIZE, None) else { return };
     app.sel.set(id);
     app.canvas.start_editing(id, Field::Part(REPLY_PART));
 }
 
+/// The topmost layer under `point` that can carry a thread (not another comment card).
+fn layer_under(app: &FrankApp, point: V2) -> Option<Id> {
+    let hit = crate::canvas::hit::hit_at(app, point)?;
+    let is_comment = app.doc.item(hit).is_some_and(|item| matches!(item.kind, ItemKind::Comment(_)));
+    if is_comment { None } else { Some(hit) }
+}
+
 /// The thread a command goes to.
 #[derive(Clone, Copy)]
-struct Target {
-    board: BoardId,
-    item: Id,
+pub(crate) struct Target {
+    pub(crate) board: BoardId,
+    pub(crate) item: Id,
 }
 
 impl Target {
     fn add(self, text: &str) -> Command {
-        Command::Comment(CommentCommand::Add(CommentAdd { board: self.board, item: self.item, text: text.to_owned() }))
+        let add = CommentAdd { board: self.board, item: self.item, text: text.to_owned(), ..Default::default() };
+        Command::Comment(CommentCommand::Add(add))
     }
 
     fn edit(self, comment: CommentId, text: &str) -> Command {
@@ -295,7 +355,19 @@ impl Target {
         Command::Comment(CommentCommand::Delete(CommentDelete { board: self.board, item: self.item, comment }))
     }
 
-    fn resolve(self, is_resolved: bool) -> Command {
+    pub(crate) fn react(self, comment: CommentId, emoji: &str, is_on: bool) -> Command {
+        let emoji = emoji.to_owned();
+        let react = CommentReact { board: self.board, item: self.item, comment, emoji, is_on, person: None };
+        Command::Comment(CommentCommand::React(react))
+    }
+
+    pub(crate) fn attach(self, comment: CommentId, asset: String) -> Command {
+        let add = vec![asset];
+        let attach = CommentAttach { board: self.board, item: self.item, comment, add, remove: Vec::new() };
+        Command::Comment(CommentCommand::Attach(attach))
+    }
+
+    pub(crate) fn resolve(self, is_resolved: bool) -> Command {
         let resolve = CommentResolve { board: self.board, item: self.item, is_resolved };
         Command::Comment(CommentCommand::Resolve(resolve))
     }
@@ -343,7 +415,7 @@ fn start_edit(ctx: &egui::Context, thread: &CommentThread, geo: &Geo, edit: &Par
     {
         let local = (pointer - edit.card.min) / edit.scale;
         let layout = thread_layout(ctx, thread, geo.size.x, &edit_look(ctx, edit.item), None);
-        let row = layout.rows.iter().find(|row| (row.top..row.bottom()).contains(&local.y));
+        let row = layout.rows.iter().find(|row| (row.top..row.bottom).contains(&local.y));
         let own = row.filter(|row| thread.messages.iter().any(|m| m.id == row.comment && m.posted.by == Author::User));
         if let Some(row) = own {
             target = EditTarget::Message(row.comment);
@@ -394,10 +466,17 @@ struct MessageRow {
     text_top: f32,
     /// The message measured at `MEASURE_SCALE`, for its height (painting lays it out again at the zoom).
     measured: Arc<RichLayout>,
+    /// Top of the row of attached images, if the message has any.
+    attachments_top: Option<f32>,
+    /// Top of the row of reaction chips, if the message has any.
+    reactions_top: Option<f32>,
+    /// Bottom of the whole message: its text, images and reactions.
+    bottom: f32,
 }
 
 impl MessageRow {
-    fn bottom(&self) -> f32 {
+    /// Bottom of the message's text, which is what an edit covers.
+    fn text_bottom(&self) -> f32 {
         self.text_top + self.measured.height().max(MESSAGE_FONT)
     }
 }
@@ -441,9 +520,22 @@ fn thread_layout(
     let mut y = HEADER_HEIGHT;
     for message in thread.messages.iter().take(shown) {
         let measured = cache::shared_layout(ctx, &message.text, &params);
-        let row = MessageRow { comment: message.id, top: y, text_top: y + NAME_ROW_HEIGHT, measured };
-        y = row.bottom() + MESSAGE_GAP;
-        rows.push(row);
+        let top = y;
+        let text_top = top + NAME_ROW_HEIGHT;
+        let mut bottom = text_top + measured.height().max(MESSAGE_FONT);
+        let mut attachments_top = None;
+        if !message.attachments.is_empty() {
+            attachments_top = Some(bottom + EXTRA_ROW_GAP);
+            bottom += EXTRA_ROW_GAP + ATTACHMENT_SIZE;
+        }
+        let mut reactions_top = None;
+        if !message.reactions.is_empty() {
+            reactions_top = Some(bottom + EXTRA_ROW_GAP);
+            bottom += EXTRA_ROW_GAP + REACTION_HEIGHT;
+        }
+        y = bottom + MESSAGE_GAP;
+        let comment = message.id;
+        rows.push(MessageRow { comment, top, text_top, measured, attachments_top, reactions_top, bottom });
     }
     if thread.is_resolved {
         return ThreadLayout { rows, reply_top: None, height: y.max(MIN_HEIGHT) };
@@ -462,7 +554,8 @@ fn editor_area(layout: &ThreadLayout, target: EditTarget, card_width: f32) -> Re
         EditTarget::Reply => None,
     };
     if let Some(row) = message_row {
-        return Rect::from_min_size(egui::pos2(TEXT_X, row.text_top), vec2(text_width, row.bottom() - row.text_top));
+        let height = row.text_bottom() - row.text_top;
+        return Rect::from_min_size(egui::pos2(TEXT_X, row.text_top), vec2(text_width, height));
     }
     let top = layout.reply_top.unwrap_or(HEADER_HEIGHT) + (REPLY_ROW_HEIGHT - REPLY_FONT) * 0.5;
     let inset = PAD + REPLY_TEXT_INSET;
@@ -483,6 +576,8 @@ struct ThreadLook<'a> {
     now_ms: u64,
     /// How older messages write their date (Settings › Language and region › Date format).
     date_format: DateFormat,
+    /// The item the thread was about is gone from the board.
+    is_anchor_deleted: bool,
 }
 
 /// Icon, "Comment" or the message count, and the Resolved chip.
@@ -498,9 +593,7 @@ fn paint_header(painter: &Painter, geo: &Geo, thread: &CommentThread, look: &Thr
     let x = PAD + HEADER_ICON + 8.0;
     let line = Line { text: &title, font: look.fonts.strong(HEADER_FONT), color: look.text_color };
     geo.line_mid(painter, line, vec2(x, mid), geo.size.x * 0.5, Anchor::Start);
-    if thread.is_resolved {
-        paint_resolved_chip(painter, geo, look.fonts, mid);
-    }
+    paint_header_chips(painter, geo, thread, look, mid);
     // The hairline under the header (`CommentThread`), across the whole card.
     let hairline = vec2(geo.size.x, 1.0 / geo.scale);
     geo.fill(
@@ -512,23 +605,42 @@ fn paint_header(painter: &Painter, geo: &Geo, thread: &CommentThread, look: &Thr
     );
 }
 
-/// "Resolved" in green at the right of the header (green = state, as v3's state pills).
-fn paint_resolved_chip(painter: &Painter, geo: &Geo, fonts: &Fonts, mid: f32) {
-    let text = "Resolved";
-    let galley = geo.galley(painter, text, fonts.strong(CHIP_FONT), success_text(), geo.size.x);
+/// A header chip: an icon and a word on a pill.
+struct HeaderChip<'a> {
+    text: &'a str,
+    icon: Icon,
+    fill: Color32,
+    ink: Color32,
+}
+
+/// Paints `chip` in the header with its right edge at `right` (world units from the card's left). Returns its left
+/// edge, so the next chip sits beside it.
+fn paint_header_chip(painter: &Painter, geo: &Geo, fonts: &Fonts, mid: f32, right: f32, chip: &HeaderChip<'_>) -> f32 {
+    let galley = geo.galley(painter, chip.text, fonts.strong(CHIP_FONT), chip.ink, geo.size.x);
     let width = galley.size().x / geo.scale + CHIP_PAD * 2.0 + CHIP_FONT + 4.0;
-    let min = vec2(geo.size.x - PAD - width, mid - CHIP_HEIGHT * 0.5);
+    let min = vec2(right - width, mid - CHIP_HEIGHT * 0.5);
     let corners = crate::canvas::paint::radius(CHIP_HEIGHT * 0.5 * geo.scale);
-    geo.fill(painter, min, vec2(width, CHIP_HEIGHT), corners, success_fill());
-    geo.icon(
-        painter,
-        Icon::CheckCircle,
-        vec2(min.x + CHIP_PAD + CHIP_FONT * 0.5, mid),
-        CHIP_FONT + 2.0,
-        success_text(),
-    );
-    let line = Line { text, font: fonts.strong(CHIP_FONT), color: success_text() };
+    geo.fill(painter, min, vec2(width, CHIP_HEIGHT), corners, chip.fill);
+    geo.icon(painter, chip.icon, vec2(min.x + CHIP_PAD + CHIP_FONT * 0.5, mid), CHIP_FONT + 2.0, chip.ink);
+    let line = Line { text: chip.text, font: fonts.strong(CHIP_FONT), color: chip.ink };
     geo.line_mid(painter, line, vec2(min.x + CHIP_PAD + CHIP_FONT + 4.0, mid), width, Anchor::Start);
+    min.x - CHIP_GAP
+}
+
+/// "Resolved" in green and, when the layer the thread was about is gone, "Layer deleted", at the right of the header
+/// (state colours, as v3's state pills).
+fn paint_header_chips(painter: &Painter, geo: &Geo, thread: &CommentThread, look: &ThreadLook<'_>, mid: f32) {
+    let mut right = geo.size.x - PAD;
+    if thread.is_resolved {
+        let resolved =
+            HeaderChip { text: "Resolved", icon: Icon::CheckCircle, fill: success_fill(), ink: success_text() };
+        right = paint_header_chip(painter, geo, look.fonts, mid, right, &resolved);
+    }
+    if look.is_anchor_deleted {
+        let deleted =
+            HeaderChip { text: "Layer deleted", icon: Icon::Warning, fill: overdue_fill(), ink: overdue_text() };
+        paint_header_chip(painter, geo, look.fonts, mid, right, &deleted);
+    }
 }
 
 fn paint_messages(
@@ -538,6 +650,7 @@ fn paint_messages(
     layout: &ThreadLayout,
     look: &ThreadLook<'_>,
     editing: Option<EditTarget>,
+    media: &mut MediaCache,
 ) {
     let fade = if thread.is_resolved { RESOLVED_FADE } else { 1.0 };
     let params = LayoutParams { width: message_width(geo.size.x), scale: geo.scale, look: look.message.clone() };
@@ -555,7 +668,55 @@ fn paint_messages(
         if geo.rotation == 0.0 && !is_edited_here {
             let text = cache::shared_layout(painter.ctx(), &message.text, &params);
             text.paint(painter, geo.at(vec2(TEXT_X, row.text_top)), geo.opacity * fade);
+            if let Some(top) = row.attachments_top {
+                paint_attachments(painter, geo, &message.attachments, top, media);
+            }
+            if let Some(top) = row.reactions_top {
+                paint_reactions(painter, geo, message, top, look.fonts);
+            }
         }
+    }
+}
+
+/// The message's images as a row of square thumbnails under its text, cropped to fill. A picture that is still
+/// loading is a flat block.
+fn paint_attachments(painter: &Painter, geo: &Geo, assets: &[String], top: f32, media: &mut MediaCache) {
+    let ctx = painter.ctx();
+    for (index, asset) in assets.iter().enumerate() {
+        let left = TEXT_X + index as f32 * (ATTACHMENT_SIZE + ATTACHMENT_GAP);
+        let area = geo.sub(vec2(left, top), Vec2::splat(ATTACHMENT_SIZE));
+        let display_px = area.size().max_elem() * ctx.pixels_per_point();
+        let corners = crate::canvas::paint::radius(f32::from(theme::RADIUS_MD) * geo.scale);
+        match media.still_sized(ctx, asset, MediaKind::Image, display_px) {
+            MediaFrame::Ready { texture, size } => {
+                let uv = crate::canvas::paint::cover_uv(size, area.size());
+                painter.add(egui::epaint::RectShape::filled(area, corners, Color32::WHITE).with_texture(texture, uv));
+            }
+            MediaFrame::Loading | MediaFrame::Failed(_) => {
+                painter.rect_filled(area, corners, crate::canvas::paint::skeleton());
+            }
+        }
+    }
+}
+
+/// One chip per emoji with its count, under the message's text and images.
+fn paint_reactions(painter: &Painter, geo: &Geo, message: &Comment, top: f32, fonts: &Fonts) {
+    let mut left = TEXT_X;
+    for reaction in &message.reactions {
+        let is_mine = reaction.people.contains(&PersonId::LOCAL);
+        let label = format!("{} {}", reaction.emoji, reaction.people.len());
+        let (fill, ink) = if is_mine {
+            (theme::accent_subtle(), theme::accent_text())
+        } else {
+            (theme::bg_hover(), theme::text_primary())
+        };
+        let galley = geo.galley(painter, &label, fonts.regular(CHIP_FONT), ink, geo.size.x);
+        let width = galley.size().x / geo.scale + CHIP_PAD * 2.0;
+        let corners = crate::canvas::paint::radius(REACTION_HEIGHT * 0.5 * geo.scale);
+        geo.fill(painter, vec2(left, top), vec2(width, REACTION_HEIGHT), corners, fill);
+        let line = Line { text: &label, font: fonts.regular(CHIP_FONT), color: ink };
+        geo.line_mid(painter, line, vec2(left + CHIP_PAD, top + REACTION_HEIGHT * 0.5), width, Anchor::Start);
+        left += width + REACTION_GAP;
     }
 }
 

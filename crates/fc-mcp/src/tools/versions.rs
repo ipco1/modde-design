@@ -7,7 +7,9 @@
 use super::{Desc, Tool, parse, to_json};
 use fc_core::journal::record::ActivityFilter;
 use fc_core::remote::Request;
-use fc_core::versions::{self, VersionCompare, VersionDelete, VersionList, VersionRestore, VersionSave};
+use fc_core::versions::{
+    self, VersionCompare, VersionDelete, VersionDuplicate, VersionList, VersionRename, VersionRestore, VersionSave,
+};
 
 /// `history_list`: what changed, who and when, for this session and earlier ones (History › Changes).
 pub(super) fn history_list_tool() -> Tool {
@@ -77,9 +79,45 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "version_restore",
-            desc: Desc::Schema("Restores a project, one board or one item from a version."),
+            desc: Desc::Schema(
+                "Restores a project, one board or one item from a version. With `duplicate_as` it adds the project \
+                 or board as a new one instead (same as version_duplicate). Answers the boards it restored or added.",
+            ),
             schema: || schemars::schema_for!(VersionRestore),
             run: |server, args| server.version_restore(parse::<VersionRestore>(args)?),
+        },
+        Tool {
+            name: "version_duplicate",
+            desc: Desc::Hand(
+                "Adds a version's project as a new project, or its board as a new board next to the current one, \
+                 without changing anything that exists now (the Versions tab's Duplicate as a new board). Use it to \
+                 look at, compare with or take pieces from an earlier state. A version of one board can only be \
+                 duplicated as that board. Answers the new boards' ids in `boards`; it undoes like any change.",
+            ),
+            schema: || schemars::schema_for!(VersionDuplicate),
+            run: |server, args| {
+                let duplicate = parse::<VersionDuplicate>(args)?;
+                if duplicate.project.is_some() == duplicate.board.is_some() {
+                    return Err("give `project` (copy it as a new project) or `board` (copy it as a new board)".into());
+                }
+                let restore = VersionRestore {
+                    version: duplicate.version,
+                    project: duplicate.project,
+                    board: duplicate.board,
+                    item: None,
+                    duplicate_as: Some(duplicate.name),
+                };
+                server.version_restore(restore)
+            },
+        },
+        Tool {
+            name: "version_rename",
+            desc: Desc::Schema("Renames a version. Naming an automatic version keeps it from being pruned."),
+            schema: || schemars::schema_for!(VersionRename),
+            run: |server, args| {
+                let rename = parse::<VersionRename>(args)?;
+                to_json(versions::rename(server.root(), rename.version, &rename.name)?)
+            },
         },
         Tool {
             name: "version_delete",

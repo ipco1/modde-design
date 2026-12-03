@@ -113,6 +113,9 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Undo / redo (Ctrl+Z, Ctrl+Shift+Z) | `history_undo`, `history_redo` | [x] |
 | History window, Changes tab: what changed, who, when, kind, board; filters by person or agent, kind and period; survives a restart (the project's `.history/journal.jsonl`) | `history_list` (`since`, `until`, `author`, `kinds`, `board`, `limit`) | [x] |
 | History window, Versions tab: Project / This board switch, save a version of one board, restore a board | `version_save` / `version_list` / `version_compare` (`board`), `version_restore` (`board` without `item`) | [x] |
+| History window, Versions tab: View a version on the canvas (read only, bar with Restore, Duplicate and Back; Esc goes back) | `view_set` `view_version` / `leave_version` (live); `app_status` reports `viewing_version`; Restore is `version_restore` with `board` | [x] |
+| History window, Versions tab: Duplicate as a new board or project; Rename | `version_duplicate` (also `version_restore` with `duplicate_as`), `version_rename` | [x] |
+| Paste SVG markup as text (Ctrl+V, canvas menu Paste): the same sanitised image card an imported `.svg` makes | `items_paste_text` (text that is an `<svg>` document), `media_import` with the file's bytes | [x] |
 | Save (Ctrl+S, autosave) | implicit: every tool call saves (live: the app saves) | [x] |
 | Zoom in/out/100 %/fit, pan | `view_set` (live mode) | [x] |
 | Toggle sidebar / inspector | `view_set` (live mode) | [x] |
@@ -283,6 +286,11 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Lines: free ends, style, routing, reconnect, waypoints | `line_create`, `link_style`, `link_reconnect`, `link_update` | [x] |
 | Drawing: strokes, erase, hide, sketch card | `drawing_stroke_add`, `drawing_strokes_erase`, `drawing_erase`, `drawing_update` | [x] |
 | Comment: add, edit, delete, resolve | `comment_add`, `comment_edit`, `comment_delete`, `comment_resolve` | [x] |
+| Comment tool (`C` in Design, the toolbar's comment button): a click on a layer starts a thread anchored to it, which follows it; on empty canvas a free thread | `comment_start` (anchored), `comment_add` on a free card, `comment_anchor` | [x] |
+| Comment images (attach under a message, Comments panel "Attach image…") and reactions per message | `comment_add` / `comment_attach` (asset ids), `comment_react` | [x] |
+| Comments panel (View menu): tabs All, Unread, Mine, Resolved; "Mark all as read"; a thread's link; the layer-deleted note | `comment_list` (`filter`; each thread has `is_unread`, `anchor_is_deleted`, `link`), `comment_read` (local read marks in `view-state.json`) | [x] |
+| Comments panel open or closed, pins grouped into clusters at low zoom | — | UI-only: view state |
+| `@` list offers the agents that wrote in a thread | `comment_list` (`mentions`) reads the result | [x] |
 | Comment on an item (item menu or inspector "Comment"): a thread anchored next to it, following it; detach; the open-comment count on each item; the thread's colour (inspector) | `comment_start`, `comment_anchor`, `comment_list` (read; `open_counts`), `item_style` `fill` | [x] |
 | Mentions in comments (`@name`): a notice when an agent mentions the user | notices are UI-only (Settings > Notifications); the text is `comment_start` / `comment_add` | UI-only |
 

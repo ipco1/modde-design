@@ -90,7 +90,8 @@ pub(super) fn show(app: &mut FrankApp, ui: &mut egui::Ui, actions: &mut Vec<Acti
             version_row(ui, version, is_selected, now_ms, actions);
             if is_selected {
                 let scope = Scope { id: scope_id, name: &project_name, is_board: selected_board.is_some() };
-                selected_details(ui, version.id, &scope, diff.as_ref(), is_loading, actions);
+                let renaming = &mut app.versions_ui.renaming;
+                selected_details(ui, version, &scope, diff.as_ref(), is_loading, renaming, actions);
             }
         }
     });
@@ -176,12 +177,14 @@ struct Scope<'a> {
 
 fn selected_details(
     ui: &mut egui::Ui,
-    version: VersionId,
+    info: &VersionInfo,
     scope: &Scope<'_>,
     diff: Option<&VersionDiff>,
     is_loading: bool,
+    renaming: &mut Option<(VersionId, String)>,
     actions: &mut Vec<Action>,
 ) {
+    let version = info.id;
     let frame = egui::Frame::new().fill(theme::bg_hover()).corner_radius(theme::RADIUS_MD);
     frame.inner_margin(DETAILS_PADDING).show(ui, |ui| {
         ui.set_width(ui.available_width());
@@ -205,9 +208,53 @@ fn selected_details(
             };
             actions.push(action);
         }
+        version_actions(ui, info, scope, renaming, actions);
         item_group(ui, "Deleted since", &diff.items_removed, version, actions);
         item_group(ui, "Changed since", &diff.items_changed, version, actions);
     });
+}
+
+/// View on the canvas, duplicate as something new, rename: what a version offers besides restoring it.
+fn version_actions(
+    ui: &mut egui::Ui,
+    info: &VersionInfo,
+    scope: &Scope<'_>,
+    renaming: &mut Option<(VersionId, String)>,
+    actions: &mut Vec<Action>,
+) {
+    let version = info.id;
+    let title = info.title();
+    ui.horizontal_wrapped(|ui| {
+        let view = widgets::button(ui, ButtonKind::Secondary, ButtonSize::Small, Some(Icon::Eye), "View")
+            .tooltip("Look at the open board as it was in this version, read only. Back or Restore ends it");
+        if view.clicked() {
+            actions.push(Action::View { version, title: title.clone(), saved_ms: info.saved.at_ms });
+        }
+        let (label, noun) =
+            if scope.is_board { ("Duplicate as a new board", "board") } else { ("Duplicate as a new project", "project") };
+        let copy = widgets::button(ui, ButtonKind::Secondary, ButtonSize::Small, Some(Icon::Copy), label)
+            .tooltip(&format!("Add this version's {noun} as a new one and keep the current one as it is"));
+        if copy.clicked() {
+            let name = format!("{} \u{b7} {title}", scope.name);
+            let (project, board) = if scope.is_board { (None, Some(scope.id)) } else { (Some(scope.id), None) };
+            actions.push(Action::Duplicate { version, project, board, name });
+        }
+        let rename = widgets::button(ui, ButtonKind::Ghost, ButtonSize::Small, Some(Icon::PencilSimple), "Rename");
+        if rename.clicked() {
+            *renaming = Some((version, info.name.clone()));
+        }
+    });
+    let Some((_, draft)) = renaming.as_mut().filter(|(renamed, _)| *renamed == version) else { return };
+    let field = widgets::Input::new(draft).hint("Version name").width(ui.available_width());
+    let response = field.id_salt("fc-version-rename").show(ui);
+    let is_entered = response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+    let is_escaped = ui.input(|input| input.key_pressed(egui::Key::Escape));
+    if is_entered && !draft.trim().is_empty() {
+        let name = draft.trim().to_owned();
+        actions.push(Action::Rename(version, name));
+    } else if is_escaped {
+        *renaming = None;
+    }
 }
 
 /// "Since this version, in “Manor”: 3 cards added, 2 deleted, 1 changed; 1 board added."

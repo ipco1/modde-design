@@ -155,3 +155,41 @@ fn a_big_agent_turn_saves_a_version_of_the_project_before_it() {
     assert_eq!(listed[0]["reason"], json!({ "type": "before_agent_turn", "client": "kiro" }));
     assert_eq!(listed[0]["item_count"], 0, "the project as it was before the turn");
 }
+
+#[test]
+fn a_version_is_renamed_and_the_rename_keeps_an_automatic_one() {
+    let mut session = Session::new();
+    let board = session.project();
+    session.create(board, json!({ "Note": { "text": "bones" } }));
+    let version = session.ok("version_save", json!({ "name": "Start" }))["id"].clone();
+    let renamed = session.ok("version_rename", json!({ "version": version, "name": "  Act one  " }));
+    assert_eq!(renamed["name"], "Act one");
+    let listed = session.ok("version_list", json!({}))["result"].clone();
+    assert_eq!(listed[0]["name"], "Act one");
+    assert!(session.fail("version_rename", json!({ "version": version, "name": " " })).contains("empty"));
+    assert!(session.fail("version_rename", json!({ "version": 1, "name": "x" })).contains("does not exist"));
+}
+
+#[test]
+fn version_duplicate_adds_the_old_board_beside_the_current_one() {
+    let mut session = Session::new();
+    let project = session.project();
+    let created = session.ok("board_create", json!({ "parent": project, "name": "Cellar" }));
+    let cellar = created["boards"][0].as_u64().unwrap();
+    let barrels = session.create(cellar, json!({ "Note": { "text": "barrels" } }));
+    let version = session.ok("version_save", json!({ "name": "Cellar as is", "board": cellar }))["id"].clone();
+    session.ok("items_delete", json!({ "board": cellar, "items": [barrels] }));
+
+    let copied = session.ok("version_duplicate", json!({ "version": version, "board": cellar, "name": "Cellar, old" }));
+    let copy = copied["boards"][0].as_u64().unwrap();
+    assert_ne!(copy, cellar);
+    assert_eq!(session.item_count(cellar), 0, "the current cellar keeps the deletion");
+    assert_eq!(session.item_count(copy), 1, "the copy has the barrels back");
+    let tree = session.ok("workspace_tree", json!({}));
+    assert!(tree.to_string().contains("Cellar, old"), "{tree}");
+
+    let error = session.fail("version_duplicate", json!({ "version": version }));
+    assert!(error.contains("give `project`"), "{error}");
+    let refused = session.fail("version_duplicate", json!({ "version": version, "project": project }));
+    assert!(refused.contains("one board only") || refused.contains("isn't a project"), "{refused}");
+}

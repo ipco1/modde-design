@@ -147,6 +147,9 @@ pub(crate) fn asset_ids(kind: &ItemKind) -> Vec<&str> {
         ItemKind::ImageStack(stack) => stack.images.iter().map(|image| image.asset.as_str()).collect(),
         ItemKind::Audio(audio) => audio.asset.iter().chain(&audio.cover).map(String::as_str).collect(),
         ItemKind::GuideStep(step) => step.front.image.iter().map(String::as_str).collect(),
+        ItemKind::Comment(thread) => {
+            thread.messages.iter().flat_map(|message| message.attachments.iter().map(String::as_str)).collect()
+        }
         ItemKind::Note { .. }
         | ItemKind::Scene { .. }
         | ItemKind::Text { .. }
@@ -164,7 +167,6 @@ pub(crate) fn asset_ids(kind: &ItemKind) -> Vec<&str> {
         | ItemKind::Kanban(_)
         | ItemKind::Ticket(_)
         | ItemKind::Drawing(_)
-        | ItemKind::Comment(_)
         | ItemKind::Frame(_)
         | ItemKind::FreeWall(_)
         | ItemKind::Zone(_) => Vec::new(),

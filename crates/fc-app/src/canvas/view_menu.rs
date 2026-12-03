@@ -74,6 +74,11 @@ fn view_rows(app: &mut FrankApp, ui: &mut egui::Ui) {
         // View only, like `view_set comments_hidden`; the threads stay on the board.
         app.canvas.view.are_comments_hidden = are_comments_shown;
     }
+    let is_panel_open = app.canvas.view.comments_panel.is_open;
+    if toggle_row(ui, is_panel_open, "Comments panel").clicked() {
+        // View only; the list itself is `comment_list`.
+        app.canvas.view.comments_panel.is_open = !is_panel_open;
+    }
     let prefs = &mut app.canvas.view.prefs;
     if toggle_row(ui, prefs.is_minimap_shown, "Show minimap").clicked() {
         prefs.is_minimap_shown = !prefs.is_minimap_shown;

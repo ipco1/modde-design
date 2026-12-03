@@ -6,6 +6,9 @@
 //! attributes of other namespaces, comments, processing instructions and the DTD, and every reference that leaves
 //! the file (`href`s other than `#id` or an embedded raster image, CSS `url(…)` other than `url(#id)`,
 //! `@import`). The import runs it before the file is hashed and stored, so `assets/` only holds clean SVGs.
+//!
+//! SVG markup pasted as text ([`pasted_svg`]) goes through the same import as a file, so it becomes the same card.
+//! [`inline`] gives an SVG node's drawing as markup that sits inside an HTML page (C12.1).
 
 use std::fmt::Write;
 
@@ -72,6 +75,79 @@ pub fn sanitize(svg: &[u8]) -> Result<String, SvgError> {
     let mut out = String::with_capacity(text.len());
     write_element(&mut out, root, true);
     Ok(out)
+}
+
+/// The SVG document in pasted `text`, trimmed, or `None` when the text is anything else (a note, a link, HTML that
+/// mentions an `<svg>`). Pasting it imports it as an SVG file would be (`media_import`, the file picker), so the card
+/// is the same one. Text over [`MAX_SVG_BYTES`] isn't taken for an SVG.
+pub fn pasted_svg(text: &str) -> Option<&str> {
+    let trimmed = text.trim();
+    if trimmed.len() > MAX_SVG_BYTES || !looks_like_svg(trimmed.as_bytes()) {
+        return None;
+    }
+    let document = roxmltree::Document::parse_with_options(trimmed, parse_options()).ok()?;
+    let root = document.root_element();
+    let is_svg = root.tag_name().name() == "svg" && is_svg_namespace(root.tag_name().namespace());
+    is_svg.then_some(trimmed)
+}
+
+/// An SVG's drawing ready to sit inside an HTML page: what the export writes for an SVG node instead of an `<img>`
+/// (C12.1).
+#[derive(Clone, Debug, PartialEq)]
+pub struct InlineSvg {
+    /// The root's `viewBox`, or one made from its `width` and `height`; `None` when the file has neither.
+    pub view_box: Option<String>,
+    /// The root's `preserveAspectRatio`, if it has one.
+    pub preserve_aspect_ratio: Option<String>,
+    /// The sanitised markup inside the root.
+    pub content: String,
+}
+
+impl InlineSvg {
+    /// The `<svg>` element to put in a page: it fills the box CSS gives it (`width`/`height` 100 %), so the node's
+    /// size comes from the page's styles, not from the file. `class` is the node's CSS class.
+    ///
+    /// Ids inside (`url(#id)`, gradients) are the file's own: two inlined files that reuse an id can pick each
+    /// other's, so a page with several should prefix them.
+    // ponytail: ids are not prefixed; icon sets reuse `a`, `b`, `clip0`. Prefix them per node when a page inlines
+    // more than one SVG with defs.
+    pub fn markup(&self, class: &str) -> String {
+        let mut out = String::with_capacity(self.content.len() + 160);
+        out.push_str("<svg class=\"");
+        escape_into(&mut out, class, Escape::Attribute);
+        let _ = write!(out, "\" xmlns=\"{SVG_NAMESPACE}\" xmlns:xlink=\"{XLINK_NAMESPACE}\"");
+        for (name, value) in [("viewBox", &self.view_box), ("preserveAspectRatio", &self.preserve_aspect_ratio)] {
+            if let Some(value) = value {
+                let _ = write!(out, " {name}=\"");
+                escape_into(&mut out, value, Escape::Attribute);
+                out.push('"');
+            }
+        }
+        out.push_str(" width=\"100%\" height=\"100%\">");
+        out.push_str(&self.content);
+        out.push_str("</svg>");
+        out
+    }
+}
+
+/// The drawing of `svg` for an HTML page, after sanitising it again (a stored file was sanitised on import; one
+/// edited by hand since is not trusted).
+pub fn inline(svg: &[u8]) -> Result<InlineSvg, SvgError> {
+    let clean = sanitize(svg)?;
+    let document = roxmltree::Document::parse_with_options(&clean, parse_options())
+        .map_err(|e| SvgError(format!("not a valid SVG: {e}")))?;
+    let root = document.root_element();
+    let view_box = match (root.attribute("viewBox"), size(&clean)) {
+        (Some(view_box), _) => Some(view_box.to_owned()),
+        (None, Some([width, height])) => Some(format!("0 0 {width} {height}")),
+        (None, None) => None,
+    };
+    let content = match (root.first_child(), root.last_child()) {
+        (Some(first), Some(last)) => clean.get(first.range().start..last.range().end).unwrap_or_default().to_owned(),
+        _ => String::new(),
+    };
+    let preserve_aspect_ratio = root.attribute("preserveAspectRatio").map(str::to_owned);
+    Ok(InlineSvg { view_box, preserve_aspect_ratio, content })
 }
 
 /// The picture's size in user units, from the root's `width` and `height` or else its `viewBox`.
@@ -260,6 +336,40 @@ mod tests {
         assert!(out.contains(r#"<text>a &lt; b &amp; "c"</text>"#), "{out}");
         let laughs = r#"<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;"><!ENTITY c "&b;&b;&b;&b;&b;&b;&b;&b;&b;&b;"><!ENTITY d "&c;&c;&c;&c;&c;&c;&c;&c;&c;&c;"><!ENTITY e "&d;&d;&d;&d;&d;&d;&d;&d;&d;&d;"><!ENTITY f "&e;&e;&e;&e;&e;&e;&e;&e;&e;&e;"><!ENTITY g "&f;&f;&f;&f;&f;&f;&f;&f;&f;&f;"><!ENTITY h "&g;&g;&g;&g;&g;&g;&g;&g;&g;&g;">]><svg xmlns="http://www.w3.org/2000/svg"><text>&h;</text></svg>"#;
         assert!(sanitize(laughs.as_bytes()).is_err(), "roxmltree refuses runaway entity expansion");
+    }
+
+    #[test]
+    fn pasted_text_is_an_svg_only_when_it_is_an_svg_document() {
+        assert_eq!(pasted_svg(&format!("\n  {CLEAN}  \n")), Some(CLEAN));
+        let with_declaration = format!("<?xml version=\"1.0\"?>\n{CLEAN}");
+        assert_eq!(pasted_svg(&with_declaration), Some(with_declaration.as_str()));
+        for not_svg in ["", "hello <svg> world", "<html><body><svg/></body></html>", "<!DOCTYPE html><p>x</p>", "<svg", "<svg><g></svg>"] {
+            assert_eq!(pasted_svg(not_svg), None, "{not_svg}");
+        }
+        let huge = format!("<svg xmlns=\"{SVG_NAMESPACE}\">{}</svg>", " ".repeat(MAX_SVG_BYTES));
+        assert_eq!(pasted_svg(&huge), None, "over the size limit it is text");
+    }
+
+    #[test]
+    fn a_pasted_hostile_svg_is_clean_after_the_same_import_as_a_file() {
+        let hostile = r#"<svg xmlns="http://www.w3.org/2000/svg" onload="x()"><script>x()</script><rect width="2" height="2"/></svg>"#;
+        let markup = pasted_svg(hostile).expect("it is an SVG document");
+        let clean = sanitize(markup.as_bytes()).unwrap();
+        assert!(!clean.contains("script") && !clean.contains("onload") && clean.contains("<rect"), "{clean}");
+    }
+
+    #[test]
+    fn an_inline_svg_fills_its_box_keeps_its_viewbox_and_is_sanitised() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20" onload="x()"><script>x()</script><path id="a" d="M0 0h4"/></svg>"##;
+        let drawing = inline(svg.as_bytes()).unwrap();
+        assert_eq!(drawing.view_box.as_deref(), Some("0 0 40 20"), "made from width and height");
+        let markup = drawing.markup("hero \"logo\"");
+        assert!(markup.starts_with(r#"<svg class="hero &quot;logo&quot;" xmlns="#), "{markup}");
+        assert!(markup.contains(r#"viewBox="0 0 40 20" width="100%" height="100%">"#), "{markup}");
+        assert!(markup.contains(r#"<path id="a" d="M0 0h4">"#) && !markup.contains("script"), "{markup}");
+        assert!(inline(b"not svg").is_err());
+        let empty = inline(br#"<svg xmlns="http://www.w3.org/2000/svg"/>"#).unwrap();
+        assert_eq!((empty.view_box, empty.content.as_str()), (None, ""));
     }
 
     #[test]

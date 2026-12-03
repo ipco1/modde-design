@@ -1,0 +1,143 @@
+use super::*;
+use crate::canvas::camera::Camera;
+use eframe::egui::{Pos2, Vec2};
+use fc_core::kinds::CommentCommand;
+use fc_core::kinds::comment::{CommentAdd, CommentStart};
+use fc_core::v2;
+
+fn test_app(name: &str) -> FrankApp {
+    let dir = std::env::temp_dir().join(format!("fc-comments-panel-{name}-{}", std::process::id()));
+    let mut app = FrankApp::new(Some(dir));
+    app.canvas.rect = Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0));
+    app.canvas.cam = Camera {
+        offset: Vec2::ZERO,
+        zoom: 1.0,
+    };
+    app
+}
+
+/// A note and a thread an agent started on it, as the agent would over MCP.
+fn note_with_agent_thread(app: &mut FrankApp) -> (Id, Id) {
+    let create = fc_core::command::ItemCreate {
+        board: app.current,
+        kind: ItemKind::Note { text: "Hero".into() },
+        pos: Some(v2(100.0, 100.0)),
+        size: None,
+        name: None,
+        wall: None,
+        index: None,
+    };
+    let note = app.dispatch(Command::ItemCreate(create)).unwrap().items[0];
+    let start = CommentStart {
+        board: app.current,
+        item: note,
+        text: "Too dark?".into(),
+    };
+    let agent = fc_core::Author::Agent { client: "kiro".into() };
+    let command = Command::Comment(CommentCommand::Start(start));
+    let key = fc_core::TransactionKey::Gesture;
+    let thread = app.dispatch_as(command, agent, key).unwrap().items[0];
+    (note, thread)
+}
+
+fn threads_in(app: &FrankApp, filter: ThreadFilter) -> Vec<Id> {
+    let reads = crate::resume::comment_reads(&app.dashboard_ui.resume);
+    let query = ThreadQuery { anchor: None, filter };
+    list_threads(&app.doc, app.current, &query, reads)
+        .iter()
+        .map(|thread| thread.thread)
+        .collect()
+}
+
+#[test]
+fn selecting_an_unread_thread_marks_it_read_and_nothing_else_does() {
+    let mut app = test_app("select");
+    let (note, thread) = note_with_agent_thread(&mut app);
+    assert_eq!(threads_in(&app, ThreadFilter::Unread), vec![thread]);
+    app.sel.set(note);
+    mark_selected_read(&mut app);
+    assert_eq!(
+        threads_in(&app, ThreadFilter::Unread),
+        vec![thread],
+        "selecting the note reads nothing"
+    );
+    app.sel.set(thread);
+    mark_selected_read(&mut app);
+    assert!(threads_in(&app, ThreadFilter::Unread).is_empty());
+}
+
+#[test]
+fn mark_all_as_read_from_the_panel_reads_every_thread_of_the_board() {
+    let mut app = test_app("mark-all");
+    note_with_agent_thread(&mut app);
+    note_with_agent_thread(&mut app);
+    assert_eq!(threads_in(&app, ThreadFilter::Unread).len(), 2);
+    run(&mut app, &egui::Context::default(), Action::MarkAllRead);
+    assert!(threads_in(&app, ThreadFilter::Unread).is_empty());
+}
+
+#[test]
+fn opening_a_row_selects_the_thread_centres_the_camera_on_it_and_reads_it() {
+    let mut app = test_app("open");
+    let (_, thread) = note_with_agent_thread(&mut app);
+    run(&mut app, &egui::Context::default(), Action::Open(thread));
+    assert_eq!(app.sel.single(), Some(thread));
+    assert_eq!(app.canvas.view.comments_panel.selected, Some(thread));
+    mark_selected_read(&mut app);
+    assert!(threads_in(&app, ThreadFilter::Unread).is_empty());
+}
+
+#[test]
+fn the_list_is_read_again_only_when_the_board_or_the_read_marks_change() {
+    let mut app = test_app("refresh");
+    let (_, thread) = note_with_agent_thread(&mut app);
+    let mut state = PanelState::default();
+    refresh(&app, &mut state);
+    assert_eq!(state.list.as_ref().unwrap().threads.len(), 1);
+    state.list.as_mut().unwrap().threads.clear();
+    refresh(&app, &mut state);
+    assert!(
+        state.list.as_ref().unwrap().threads.is_empty(),
+        "same board, same marks: the list stands"
+    );
+    app.sel.set(thread);
+    mark_selected_read(&mut app);
+    refresh(&app, &mut state);
+    assert_eq!(
+        state.list.as_ref().unwrap().threads.len(),
+        1,
+        "a read mark changes the key"
+    );
+    assert!(!state.list.as_ref().unwrap().threads[0].is_unread);
+}
+
+#[test]
+fn the_tabs_keep_unread_mine_and_resolved_threads_apart() {
+    let mut app = test_app("tabs");
+    let (_, thread) = note_with_agent_thread(&mut app);
+    let (_, mine) = note_with_agent_thread(&mut app);
+    let add = CommentAdd {
+        board: app.current,
+        item: mine,
+        text: "I answer".into(),
+        ..Default::default()
+    };
+    app.dispatch(Command::Comment(CommentCommand::Add(add))).unwrap();
+    let mut state = PanelState::default();
+    refresh(&app, &mut state);
+    let listed = state.list.as_ref().unwrap();
+    let names = |tab: Tab| -> Vec<Id> {
+        visible_indexes(&listed.threads, tab)
+            .iter()
+            .map(|i| listed.threads[*i].thread)
+            .collect()
+    };
+    assert_eq!(names(Tab::All), vec![thread, mine]);
+    assert_eq!(names(Tab::Mine), vec![mine]);
+    assert_eq!(
+        names(Tab::Unread),
+        vec![thread, mine],
+        "the agent's first message in each is still unread"
+    );
+    assert!(names(Tab::Resolved).is_empty());
+}

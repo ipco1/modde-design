@@ -351,6 +351,14 @@ pub struct ViewSet {
     /// Shortcuts of a panel only fire while it has focus. `none` lets every panel's shortcuts fire.
     #[serde(default)]
     pub motion_focus: Option<MotionFocus>,
+    /// Shows this earlier version (`version_list`) of the open board on the canvas, read only, like View in the
+    /// History window's Versions tab. The board isn't touched; `leave_version` or any edit ends it, and
+    /// `version_restore` with `board` restores it. `app_status` reports `viewing_version`.
+    #[serde(default)]
+    pub view_version: Option<crate::ids::VersionId>,
+    /// Ends the view of a version: the board comes back as it is.
+    #[serde(default)]
+    pub leave_version: bool,
 }
 
 /// A Motion panel for keyboard focus (MO27.1.3).
@@ -884,7 +892,6 @@ pub use document_tabs::{DocumentTabs, DocumentTabsStatus};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
-#[expect(clippy::large_enum_variant, reason = "one request at a time goes through the socket; boxing buys nothing")]
 pub enum ViewCommand {
     BoardOpen(BoardOpen),
     LinkOpen(crate::board_info::LinkOpen),
@@ -898,6 +905,9 @@ pub enum ViewCommand {
     SearchOpen(Box<crate::search::SearchOpen>),
     /// Takes a project off the user's recent list (Home's project menu); answers a `view_state::RecentRemoved`.
     RecentRemove(crate::view_state::RecentRemove),
+    /// Marks comment threads read for the user (opening a thread, "Mark all as read"); answers a
+    /// `kinds::comment::inbox::CommentsMarked`.
+    CommentsRead(crate::kinds::comment::inbox::CommentsRead),
     /// Presentation mode (DR13); answers a [`PresentStatus`].
     Present(PresentSet),
     /// Board export drawn by the app (DR14.1); answers a [`BoardExported`] once the file is written.
@@ -922,6 +932,9 @@ pub struct Status {
     /// Editing is locked locally for this board, independently of agent access.
     #[serde(default)]
     pub editing_locked: bool,
+    /// The earlier version of the open board that is on the canvas instead of it, if any.
+    #[serde(default)]
+    pub viewing_version: Option<crate::ids::VersionId>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

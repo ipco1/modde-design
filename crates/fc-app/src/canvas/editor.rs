@@ -226,6 +226,10 @@ impl CompletionSource for ProjectChoices<'_> {
         self.ws.people.iter().map(|person| person.name.clone()).collect()
     }
 
+    fn agents(&self) -> Vec<String> {
+        fc_core::kinds::comment::inbox::agents_in_comments(self.ws, Some(self.doc))
+    }
+
     fn boards(&self) -> Vec<LinkChoice> {
         self.ws
             .boards

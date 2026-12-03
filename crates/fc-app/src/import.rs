@@ -1179,6 +1179,26 @@ mod flow_tests {
     }
 
     #[test]
+    fn pasted_svg_markup_becomes_the_same_sanitised_image_card_a_svg_file_makes() {
+        let dir = temp_dir("paste-svg");
+        let mut app = FrankApp::new(Some(dir.join("project")));
+        app.doc = fc_core::Document::default();
+        let markup = r#"  <svg xmlns="http://www.w3.org/2000/svg" width="40" height="20" onload="x()"><script>x()</script><rect width="40" height="20"/></svg>  "#;
+        crate::clipboard::paste_text(&mut app, markup, v2(30.0, 40.0));
+        assert!(app.doc.items.is_empty(), "the copy runs on a worker, like a dropped file");
+        let ids = wait_for_imports(&mut app);
+        assert_eq!(ids.len(), 1);
+        let ItemKind::Media { asset, media } = &app.doc.item(ids[0]).unwrap().kind else { panic!("not a media card") };
+        assert_eq!(*media, fc_core::MediaKind::Image);
+        assert!(asset.ends_with(".svg"), "{asset}");
+        let stored = std::fs::read_to_string(project::assets_dir(&app.root).join(asset)).unwrap();
+        assert!(stored.contains("<rect") && !stored.contains("script") && !stored.contains("onload"), "{stored}");
+        crate::clipboard::paste_text(&mut app, "<svg>not closed", v2(0.0, 0.0));
+        assert!(app.import_ui.pending.is_empty(), "text that only starts like an SVG is a note, not an import");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_file_that_fails_to_copy_raises_a_retry_toast_and_retry_lands_it_at_the_drop_point() {
         let dir = temp_dir("retry");
         let missing = dir.join("late.png");

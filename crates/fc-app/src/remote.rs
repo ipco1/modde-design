@@ -332,7 +332,7 @@ fn changes_the_project(req: &Request) -> bool {
         | Request::VersionSave { .. }
         | Request::VersionRestore { .. } => true,
         Request::View { view } => match view {
-            ViewCommand::RecentRemove(_) | ViewCommand::PrefsSet(_) => true,
+            ViewCommand::RecentRemove(_) | ViewCommand::CommentsRead(_) | ViewCommand::PrefsSet(_) => true,
             ViewCommand::BoardOpen(_)
             | ViewCommand::LinkOpen(_)
             | ViewCommand::DocumentTabs(_)
@@ -468,7 +468,7 @@ fn handle(app: &mut FrankApp, ctx: &egui::Context, req: Request, from: Option<&C
         Request::VersionRestore { args, agent } => {
             let result = crate::versions::live_restore(app, &args, agent);
             match result {
-                Ok(()) => Response::ok(()),
+                Ok(boards) => Response::ok(serde_json::json!({ "boards": boards })),
                 Err(error) => Response::err(error),
             }
         }
@@ -546,6 +546,10 @@ fn handle(app: &mut FrankApp, ctx: &egui::Context, req: Request, from: Option<&C
             }
             ViewCommand::RecentRemove(remove) => match crate::resume::forget_recent_project(app, remove.project) {
                 Ok(removed) => Response::ok(removed),
+                Err(message) => Response::err(message),
+            },
+            ViewCommand::CommentsRead(read) => match crate::resume::mark_comments_read(app, &read) {
+                Ok(marked) => Response::ok(marked),
                 Err(message) => Response::err(message),
             },
             ViewCommand::PlayheadSet(request) => match crate::motion::playhead::apply(app, &request) {
@@ -651,6 +655,12 @@ fn view_set(app: &mut FrankApp, ctx: &egui::Context, v: ViewSet) -> Result<(), S
     if let Some(is_locked) = v.editing_locked {
         crate::present::set_locked(app, is_locked);
     }
+    if v.leave_version {
+        crate::versions::preview::leave(app);
+    }
+    if let Some(version) = v.view_version {
+        crate::versions::preview::view_saved_version(app, version)?;
+    }
     crate::canvas::apply_view_set(app, &v);
     if crate::motion::view_set::is_motion_view(&v) {
         crate::motion::view_set::apply(app, &v)?;
@@ -666,6 +676,7 @@ fn status(app: &FrankApp) -> Status {
         theme: crate::theme::mode(),
         interface_hidden: crate::topbar::is_interface_hidden(app),
         editing_locked: crate::present::is_board_locked(app, app.current),
+        viewing_version: app.versions_ui.previewing(),
     }
 }
 
@@ -929,6 +940,43 @@ mod tests {
         let light = ViewSet { theme: Some(ThemeMode::Light), ..Default::default() };
         let status = result!(Status, ask(&mut app, &ctx, Request::View { view: ViewCommand::ViewSet(light) }));
         assert_eq!(status.theme, ThemeMode::Light);
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn view_set_shows_an_earlier_version_read_only_and_leave_version_brings_the_board_back() {
+        use fc_core::command::{Command, ItemCreate};
+        let dir = temp_project("view-version");
+        let ctx = egui::Context::default();
+        let mut app = FrankApp::new(Some(dir.clone()));
+        app.remote = Some(RemoteServer::start(&dir, ctx.clone()));
+        let note = |app: &mut FrankApp, text: &str| {
+            let kind = fc_core::ItemKind::Note { text: text.into() };
+            let board = app.current;
+            let create = ItemCreate { board, kind, pos: None, size: None, name: None, wall: None, index: None };
+            app.dispatch(Command::ItemCreate(create)).unwrap().items[0]
+        };
+        let first = note(&mut app, "first");
+        app.commit_history();
+        let stamp = fc_core::Stamp::new(fc_core::Author::User, 5);
+        let named = fc_core::versions::VersionReason::Named;
+        let saved = fc_core::versions::save(&dir, &app.snapshot(), "Before", named, &stamp);
+        let version = saved.unwrap().id;
+        let later = note(&mut app, "later");
+
+        let view = ViewSet { view_version: Some(version), ..Default::default() };
+        let status = result!(Status, ask(&mut app, &ctx, Request::View { view: ViewCommand::ViewSet(view) }));
+        assert_eq!(status.viewing_version, Some(version));
+        assert!(app.doc.item(first).is_some() && app.doc.item(later).is_none(), "the old canvas is on screen");
+
+        let unknown = ViewSet { view_version: Some(fc_core::ids::VersionId(1)), ..Default::default() };
+        assert!(!ask(&mut app, &ctx, Request::View { view: ViewCommand::ViewSet(unknown) }).ok);
+
+        let leave = ViewSet { leave_version: true, ..Default::default() };
+        let status = result!(Status, ask(&mut app, &ctx, Request::View { view: ViewCommand::ViewSet(leave) }));
+        assert_eq!(status.viewing_version, None);
+        assert!(app.doc.item(later).is_some(), "the board is as it was");
         drop(app);
         let _ = std::fs::remove_dir_all(&dir);
     }

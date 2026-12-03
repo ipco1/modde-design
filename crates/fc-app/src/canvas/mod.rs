@@ -35,6 +35,7 @@ pub(crate) mod keyboard;
 pub(crate) mod items;
 mod links;
 mod comment_pins;
+mod comments_panel;
 mod lock_badge;
 mod media_controls;
 pub(crate) mod menu;
@@ -369,6 +370,7 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     crate::design::canvas_layer(app, ui, &painter, rect);
     crate::organise::badges::show(app, ui, &painter, rect);
     comment_pins::show(app, ui, &painter, rect);
+    comments_panel::show(app, ui.ctx(), rect);
     minimap::show(app, ui, rect);
     scrollbars::show(app, ui, rect);
     if !is_locked {
