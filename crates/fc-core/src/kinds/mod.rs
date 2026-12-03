@@ -110,7 +110,12 @@ pub(crate) fn prepare_new(kind: &mut ItemKind, stamp: &Stamp) -> Result<(), Comm
             Ok(())
         }
         ItemKind::Audio(audio) => audio.check(),
-        ItemKind::GuideStep(_) | ItemKind::Frame(_) => Ok(()),
+        // The cover is chosen with `frame_update`, which keeps one per board; a new frame starts as a plain one.
+        ItemKind::Frame(frame) => {
+            frame.is_cover = false;
+            Ok(())
+        }
+        ItemKind::GuideStep(_) => Ok(()),
         ItemKind::FreeWall(_) | ItemKind::Zone(_) => Ok(()),
         ItemKind::Polygon(polygon) => polygon.check(),
         ItemKind::Icon(icon) => icon.check(),

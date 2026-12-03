@@ -236,6 +236,8 @@ this local server.
 | `image_info`, `project_images` | Read the file behind an image card or stack (absolute path, size, credit); list every image of a project once (the gallery) |
 | `image_view` | Look at an image or GIF card, or an image stack's images: MCP image blocks, scaled to `max_side` (JPEG, or PNG with transparency) |
 | `board_render` | A sketch of a Draft board (or some items) as an MCP image: images as pictures, notes, walls, scenes and pages with their first words, other cards as labelled boxes, links as lines. To check a mood board you built or compare a board with a screenshot |
+| `space_preview_read` | The picture a Design space card shows (its cover frame, or the whole space) as an MCP image. Choose the cover with `frame_update` `is_cover` |
+| `image_export` | Saves an image card's whole picture with its drawings baked in as a PNG; returns a copy no side longer than 1024 px to look at |
 | `todo_update`, `todo_task_add`, `todo_task_update`, `todo_task_delete`, `todo_task_move`, `todo_clear_done` | Edit a to-do list and its tasks |
 | `table_update`, `table_column_*` (add, update, delete, move), `table_row_*` (add, delete, move), `table_cell_set` | Edit a table |
 | `kanban_update`, `kanban_column_*` (add, update, delete, move), `kanban_ticket_*` (add, update, move, delete) | Edit a kanban |
