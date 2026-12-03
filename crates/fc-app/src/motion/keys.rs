@@ -13,6 +13,7 @@ use crate::app::FrankApp;
 use crate::shortcuts::{Binding, Group, Keys, Scope};
 use eframe::egui::{Key, KeyboardShortcut, Modifiers};
 use fc_core::motion::composition::Property;
+use std::time::Instant;
 
 const NONE: Modifiers = Modifiers::NONE;
 const SHIFT: Modifiers = Modifiers::SHIFT;
@@ -109,13 +110,14 @@ pub const BINDINGS: &[Binding] = &[
     bind!(MotionTimeline, "motion.time_fit", "Fit the composition", fit_time, key(SHIFT, Key::Semicolon)),
     bind!(MotionTimeline, "motion.show_playhead", "Bring the playhead into view",
         timeline::show_playhead, key(NONE, Key::D)),
+    bind!(MotionTimeline, "motion.maximize_panel", "Maximize or restore the timeline", toggle_maximized,
+        key(NONE, Key::Backtick)),
     bind!(MotionTimeline, "motion.graph_editor", "Graph editor or layers",
         |app| app.motion_ui.timeline.shows_graph = !app.motion_ui.timeline.shows_graph, key(SHIFT, Key::F3)),
     // Properties: reveal (P, S, R, T, U; Shift adds) and set keys (Alt+Shift).
     bind!(MotionProperties, "motion.reveal_position", "Position only",
         |app| reveal(app, &[Property::X, Property::Y], Reveal::Only), key(NONE, Key::P)),
-    bind!(MotionProperties, "motion.reveal_scale", "Scale only",
-        |app| reveal(app, &[Property::Scale], Reveal::Only), key(NONE, Key::S)),
+    bind!(MotionProperties, "motion.reveal_scale", "Scale only (twice: selected properties)", press_s, key(NONE, Key::S)),
     bind!(MotionProperties, "motion.reveal_rotation", "Rotation only",
         |app| reveal(app, &[Property::Rotation], Reveal::Only), key(NONE, Key::R)),
     bind!(MotionProperties, "motion.reveal_opacity", "Opacity only",
@@ -128,7 +130,8 @@ pub const BINDINGS: &[Binding] = &[
         |app| reveal(app, &[Property::Rotation], Reveal::Add), key(SHIFT, Key::R)),
     bind!(MotionProperties, "motion.reveal_add_opacity", "Show opacity too",
         |app| reveal(app, &[Property::Opacity], Reveal::Add), key(SHIFT, Key::T)),
-    bind!(MotionProperties, "motion.reveal_animated", "Animated properties only", reveal_animated, key(NONE, Key::U)),
+    bind!(MotionProperties, "motion.reveal_animated", "Animated properties only (twice: modified)",
+        press_u, key(NONE, Key::U)),
     bind!(MotionProperties, "motion.key_position", "Add or remove a position key",
         |app| edit::toggle_selected_keys(app, &[Property::X, Property::Y]), key(ALT_SHIFT, Key::P)),
     bind!(MotionProperties, "motion.key_scale", "Add or remove a scale key",
@@ -165,6 +168,20 @@ pub const BINDINGS: &[Binding] = &[
     bind!(MotionLayers, "motion.deselect_all", "Deselect all",
         deselect_all, key(NONE, Key::F2), key(NONE, Key::Escape)),
     bind!(MotionLayers, "motion.select_all_layers", "Select all layers", select_all_layers, key(COMMAND, Key::A)),
+    bind!(MotionLayers, "motion.deselect_layers", "Deselect all layers",
+        |app| app.sel.clear(), key(COMMAND_SHIFT, Key::A)),
+    bind!(MotionLayers, "motion.select_next_layer", "Select the layer below",
+        |app| select_layer_step(app, 1, LayerStep::Select), key(COMMAND, Key::ArrowDown)),
+    bind!(MotionLayers, "motion.select_previous_layer", "Select the layer above",
+        |app| select_layer_step(app, -1, LayerStep::Select), key(COMMAND, Key::ArrowUp)),
+    bind!(MotionLayers, "motion.extend_to_next_layer", "Add the layer below to the selection",
+        |app| select_layer_step(app, 1, LayerStep::Extend), key(COMMAND_SHIFT, Key::ArrowDown)),
+    bind!(MotionLayers, "motion.extend_to_previous_layer", "Add the layer above to the selection",
+        |app| select_layer_step(app, -1, LayerStep::Extend), key(COMMAND_SHIFT, Key::ArrowUp)),
+    bind!(MotionLayers, "motion.stretch_in_to_playhead", "Stretch the layer's in point to the playhead",
+        |app| stretch_at_playhead(app, LayerEnd::In), key(COMMAND_SHIFT, Key::Comma)),
+    bind!(MotionLayers, "motion.stretch_out_to_playhead", "Stretch the layer's out point to the playhead",
+        |app| stretch_at_playhead(app, LayerEnd::Out), key(COMMAND_ALT, Key::Comma)),
     // Layers: bar ends to the playhead, trim, move, duplicate.
     bind!(MotionLayers, "motion.layer_in_to_playhead", "Move the layer's in point to the playhead",
         |app| edit::layers_to_playhead(app, LayerEnd::In), key(NONE, Key::OpenBracket)),
@@ -276,6 +293,46 @@ fn zoom_to_frames(app: &mut FrankApp) {
     timeline::show_playhead(app);
 }
 
+/// The backtick: the timeline fills the window under the toolbar, or goes back to its height. It acts on the panel
+/// under the pointer (MO7.6), and the timeline is the only panel that maximizes.
+fn toggle_maximized(app: &mut FrankApp) {
+    let timeline = &mut app.motion_ui.timeline;
+    if timeline.is_maximized || timeline.is_hovered {
+        timeline.is_maximized = !timeline.is_maximized;
+    }
+}
+
+/// How far Ctrl+arrow moves the layer selection: to the next layer alone, or adding it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LayerStep {
+    Select,
+    Extend,
+}
+
+/// Ctrl+Down and Ctrl+Up select the layer below or above the last selected one; with Shift they add it (MO8.6).
+fn select_layer_step(app: &mut FrankApp, step: isize, mode: LayerStep) {
+    let Some(composition) = composition(app).cloned() else { return };
+    let rows = timeline::rows::current_rows(app, &composition);
+    let selected = edit::selected_nodes(app);
+    let Some(next) = timeline::select::layer_step(&rows, &selected, step) else { return };
+    if mode == LayerStep::Extend {
+        if !app.sel.items.contains(&next) {
+            app.sel.items.push(next);
+        }
+        return;
+    }
+    app.sel.set(next);
+    app.motion_ui.timeline.layer_anchor = Some(next);
+}
+
+/// Ctrl+Shift+`,` and Ctrl+Alt+`,`: stretch each selected layer so its in or out point is at the playhead (MO8.4.3).
+fn stretch_at_playhead(app: &mut FrankApp, end: LayerEnd) {
+    let playhead_ms = app.motion_ui.playhead_ms;
+    for node in edit::selected_nodes(app) {
+        edit::stretch_layer_end(app, node, end, playhead_ms);
+    }
+}
+
 fn fit_time(app: &mut FrankApp) {
     let Some(duration_ms) = composition(app).map(|composition| composition.duration_ms) else { return };
     timeline::fit(&mut app.motion_ui.timeline, duration_ms);
@@ -324,6 +381,65 @@ fn reveal(app: &mut FrankApp, properties: &[Property], mode: Reveal) {
                 }
             }
         }
+    }
+}
+
+/// Whether this press of `press` follows another of the same key within `DOUBLE_PRESS` (UU, SS).
+fn is_double_press(app: &mut FrankApp, press: timeline::RevealPress) -> bool {
+    let now = Instant::now();
+    let timeline = &mut app.motion_ui.timeline;
+    let is_double =
+        matches!(timeline.last_reveal, Some((last, at)) if last == press && now.duration_since(at) < timeline::DOUBLE_PRESS);
+    timeline.last_reveal = if is_double { None } else { Some((press, now)) };
+    is_double
+}
+
+/// U shows the animated properties; UU, two presses in a row, the modified ones (MO9.2.1).
+fn press_u(app: &mut FrankApp) {
+    if is_double_press(app, timeline::RevealPress::Animated) {
+        reveal_where(app, timeline::rows::modified_properties);
+    } else {
+        reveal_animated(app);
+    }
+}
+
+/// S shows only the scale; SS, two presses in a row, the properties of the selected keys (MO9.2.1).
+fn press_s(app: &mut FrankApp) {
+    if is_double_press(app, timeline::RevealPress::Scale) {
+        reveal_selected(app);
+    } else {
+        reveal(app, &[Property::Scale], Reveal::Only);
+    }
+}
+
+/// UU: shows what `pick` takes of each target layer, and nothing for a layer it takes nothing of.
+fn reveal_where(app: &mut FrankApp, pick: fn(Option<&fc_core::motion::composition::TimeLayer>) -> Vec<Property>) {
+    let targets = reveal_targets(app);
+    let Some(composition) = composition(app).cloned() else { return };
+    let revealed = &mut app.motion_ui.timeline.revealed;
+    for node in targets {
+        let properties = pick(composition.layer(node));
+        if properties.is_empty() {
+            revealed.remove(&node);
+        } else {
+            revealed.insert(node, properties);
+        }
+    }
+}
+
+/// SS: on each layer that has selected keys, only the properties those keys are on.
+fn reveal_selected(app: &mut FrankApp) {
+    let keys = app.motion_ui.timeline.selected_keys.clone();
+    if keys.is_empty() {
+        app.status = "Select keys in the timeline to show only their properties".into();
+        return;
+    }
+    let mut nodes: Vec<fc_core::Id> = keys.iter().map(|key| key.node).collect();
+    nodes.sort_unstable();
+    nodes.dedup();
+    for node in nodes {
+        let of_node: Vec<KeyRef> = keys.iter().filter(|key| key.node == node).copied().collect();
+        app.motion_ui.timeline.revealed.insert(node, timeline::rows::properties_of_keys(&of_node));
     }
 }
 

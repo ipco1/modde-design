@@ -12,6 +12,7 @@
 //! Times are composition milliseconds; key values are relative to Design (`composition.rs`).
 
 mod keys;
+mod grid;
 mod layers;
 mod markers;
 mod nest;
@@ -19,6 +20,7 @@ mod precompose;
 mod switches;
 mod transition;
 
+pub use grid::TimeGridSet;
 pub use keys::MAX_SCALE_FACTOR;
 pub use markers::{MarkerAdd, MarkerDelete, MarkerUpdate, RenderQueueUpdate, WorkAreaSet};
 pub use precompose::precompose_refusal;
@@ -117,6 +119,7 @@ pub enum MotionOp {
     MarkerUpdate(MarkerUpdate),
     MarkerDelete(MarkerDelete),
     WorkAreaSet(WorkAreaSet),
+    TimeGridSet(TimeGridSet),
 }
 
 impl MotionOp {
@@ -151,6 +154,7 @@ impl MotionOp {
             MotionOp::MarkerUpdate(_) => "marker_update",
             MotionOp::MarkerDelete(_) => "marker_delete",
             MotionOp::WorkAreaSet(_) => "work_area_set",
+            MotionOp::TimeGridSet(_) => "time_grid_set",
         }
     }
 }
@@ -856,6 +860,7 @@ impl Run<'_> {
             MotionOp::MarkerUpdate(update) => self.marker_update(update),
             MotionOp::MarkerDelete(delete) => self.marker_delete(delete),
             MotionOp::WorkAreaSet(set) => self.work_area_set(set),
+            MotionOp::TimeGridSet(set) => self.time_grid_set(set),
         }
     }
 

@@ -52,6 +52,8 @@ mod markers_tests;
 mod transition_tests;
 #[cfg(test)]
 mod timing_tests;
+#[cfg(test)]
+mod timeline_tests;
 
 use crate::app::FrankApp;
 use crate::{theme, topbar, widgets};
@@ -64,6 +66,9 @@ use std::time::Instant;
 /// Height of the bottom panel when Motion opens (points); the user drags its edge.
 const TIMELINE_HEIGHT: f32 = 300.0;
 const TIMELINE_MIN_HEIGHT: f32 = 160.0;
+// ponytail: 160 points of viewer stay visible; the spec only says "the viewer reduced".
+/// What is left of the viewer while the timeline is maximized (points).
+const MAXIMIZED_VIEWER_HEIGHT: f32 = 160.0;
 /// Width of the frames browser and of the properties panel (points), as in the pen.
 const BROWSER_WIDTH: f32 = 300.0;
 const PROPERTIES_WIDTH: f32 = 240.0;
@@ -363,12 +368,23 @@ pub fn shell(app: &mut FrankApp, ui: &mut egui::Ui) -> egui::Rect {
         .resizable(false)
         .frame(widgets::docked_frame())
         .show(ui, |ui| topbar::show(app, ui));
-    egui::Panel::bottom("motion-timeline")
-        .default_size(TIMELINE_HEIGHT)
-        .min_size(TIMELINE_MIN_HEIGHT)
-        .resizable(true)
-        .frame(widgets::docked_frame())
-        .show(ui, |ui| timeline::show(app, ui));
+    if app.motion_ui.timeline.is_maximized {
+        // The panel takes all but a strip of viewer (MO7.6). A panel id of its own keeps the height the user
+        // dragged the normal one to.
+        let height = (ui.available_height() - MAXIMIZED_VIEWER_HEIGHT).max(TIMELINE_MIN_HEIGHT);
+        egui::Panel::bottom("motion-timeline-maximized")
+            .exact_size(height)
+            .resizable(false)
+            .frame(widgets::docked_frame())
+            .show(ui, |ui| timeline::show(app, ui));
+    } else {
+        egui::Panel::bottom("motion-timeline")
+            .default_size(TIMELINE_HEIGHT)
+            .min_size(TIMELINE_MIN_HEIGHT)
+            .resizable(true)
+            .frame(widgets::docked_frame())
+            .show(ui, |ui| timeline::show(app, ui));
+    }
     egui::Panel::left("motion-browser")
         .exact_size(BROWSER_WIDTH)
         .resizable(false)

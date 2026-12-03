@@ -15,7 +15,7 @@ use fc_core::motion::apply::{
     CompositionUpdate, KeysInterpolationSet, KeysLengthSet, KeysMove, KeysPaste, KeysQuantize, KeysRemove, KeysScale,
     KeysSet, LayerTimingUpdate, LayerUpdate, LayersPrecompose, LayersSequence, LayersStagger, MarkerAdd,
     MarkerDelete, MarkerUpdate, MotionPathSet, RenderQueueAdd, RenderQueueRemove, RenderQueueUpdate,
-    VariantTransition, WorkAreaSet,
+    TimeGridSet, VariantTransition, WorkAreaSet,
 };
 use fc_core::motion::read::{self, CompositionList, KeysCopy, TimelineRead, TimelineView};
 use fc_core::motion::pose_read::{self, PoseRead};
@@ -81,6 +81,7 @@ pub(super) fn tools() -> Vec<Tool> {
         op_tool!("marker_update", MarkerUpdate),
         op_tool!("marker_delete", MarkerDelete),
         op_tool!("work_area_set", WorkAreaSet),
+        op_tool!("time_grid_set", TimeGridSet),
         Tool {
             name: "timeline_read",
             desc: Desc::Schema("Reads a board's compositions, layers and keys."),
@@ -656,6 +657,14 @@ starts at its start and carries the markers inside it (lottie-web plays a marker
  {"op": "render_queue_add", "format": "gif", "range": {"from_marker": "Intro end", "to_marker": "Loop end"}}]}
 ```
 then `render_queue_render`.
+
+## The timeline's gestures as operations
+Every pointer gesture of the timeline is operations you can send: dragging keys is `keys_move` (`by_ms`), typing a
+key's time is a `keys_move` by the difference, stretching a bar's end with Alt+drag is `keys_scale` (`factor`,
+`anchor` the fixed end as a time) followed by `layer_timing_update` (`in_ms` or `out_ms`) in one `motion_apply`,
+and dragging a layer row to reorder or nest it is `design_move`. The pointer snaps to frames and to the playhead,
+keys, layer ends and markers; `time_grid_set` chooses the frame step (`{"frames": 5}`) or turns the grid off
+(`"off"`). Operations never round: give the exact times you want.
 
 Call `history_checkpoint` when the request is done: everything since the last one undoes as one step.
 "##;

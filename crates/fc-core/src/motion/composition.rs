@@ -104,6 +104,9 @@ pub struct Composition {
     /// The stretch playback stays in and a render can use (MO13.2); `None`: the whole composition.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub work_area: Option<super::markers::TimeSpan>,
+    /// Where keys, bars and the playhead land when the app places them with the pointer (MO13.4, `snap.rs`).
+    #[serde(default, skip_serializing_if = "super::snap::TimeGrid::is_default")]
+    pub time_grid: super::snap::TimeGrid,
 }
 
 /// A fill variable's colour in one instance of an animated main (see `Composition::instance_colors`).
@@ -569,6 +572,7 @@ impl Composition {
             instance_colors: Vec::new(),
             markers: Vec::new(),
             work_area: None,
+            time_grid: super::snap::TimeGrid::default(),
         }
     }
 

@@ -118,6 +118,8 @@ const ALL_TOOLS: &[&str] = &[
     "render_queue_render", "frame_send_to_draft",
     // Motion: markers, the work area and a render queue item's range (MOA13).
     "marker_add", "marker_update", "marker_delete", "work_area_set", "render_queue_update",
+    // Motion timeline interaction: the time grid keys land on.
+    "time_grid_set",
     // Agent tools for Draft: batch create, free space, page sections, pictures for agents that see (DR16).
     "items_create", "place_find_space", "page_section_replace", "image_view", "board_render",
     // Navigation and documents outside boards (DR2.3.5, DR5.3.8): a document in the project tree, an fc:// link.
