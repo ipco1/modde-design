@@ -4,10 +4,15 @@
 //! applies the change and saves atomically with `project::save`. Changes go through an in-process
 //! [`Journal`]: each call is recorded, and the calls of one agent turn undo together. The journal's
 //! undo history is reset whenever the file changed behind our back.
+//!
+//! Closed transactions are appended to the project's operation record (`.history/journal.jsonl`,
+//! `fc_core::journal::record`) after every change and when the server stops, and the record is loaded with the
+//! project, so `history_list` answers for earlier sessions too.
 
 use fc_core::author::Author;
 use fc_core::command::{Command, Outcome};
 use fc_core::ids::TransactionId;
+use fc_core::journal::record::{self, ActivityFilter};
 use fc_core::journal::{HistoryRow, Journal, TransactionKey, UndoReport};
 use fc_core::versions::{self, VersionInfo, VersionReason, VersionRestore};
 use fc_core::{Stamp, Workspace, project};
@@ -54,10 +59,18 @@ impl Store {
         let fresh = self.cache.as_ref().is_some_and(|c| c.stamp == now);
         if !fresh {
             let ws = project::load(&self.root)?.unwrap_or_default();
-            if self.cache.is_some() {
+            if let Some(old) = self.cache.as_mut() {
                 eprintln!("fc-mcp: workspace.json changed on disk; reloaded it and cleared undo history");
+                old.journal.end_turn(&old.ws);
+                save_record(&self.root, &mut old.journal);
             }
-            self.cache = Some(Cached { journal: Journal::new(&ws), ws, stamp: now, snapshot_taken_for: None });
+            let mut journal = Journal::new(&ws);
+            match record::load(&self.root) {
+                Ok(saved) => journal.load_record(saved),
+                // The record is history, not the project: a broken one must not stop the agent's work.
+                Err(e) => eprintln!("fc-mcp: could not read the operation record: {e}"),
+            }
+            self.cache = Some(Cached { journal, ws, stamp: now, snapshot_taken_for: None });
         }
         Ok(self.cache.as_mut().expect("just set"))
     }
@@ -82,13 +95,16 @@ impl Store {
             return Err(e);
         }
         c.stamp = stamp(&root);
+        save_record(&root, &mut c.journal);
         Ok(outcomes)
     }
 
     /// Ends the open transaction, so the next change is a new undo step.
     pub fn end_turn(&mut self) -> Result<(), String> {
+        let root = self.root.clone();
         let c = self.sync()?;
         c.journal.end_turn(&c.ws);
+        save_record(&root, &mut c.journal);
         Ok(())
     }
 
@@ -110,6 +126,12 @@ impl Store {
     pub fn history(&mut self) -> Result<Vec<HistoryRow>, String> {
         let c = self.sync()?;
         Ok(c.journal.history())
+    }
+
+    /// The activity: this server's history and the project's saved record, newest first, filtered.
+    pub fn activity(&mut self, filter: &ActivityFilter) -> Result<Vec<HistoryRow>, String> {
+        let c = self.sync()?;
+        Ok(c.journal.activity(filter))
     }
 
     /// Saves the project as a named version.
@@ -136,6 +158,7 @@ impl Store {
             return Err(e);
         }
         c.stamp = stamp(&root);
+        save_record(&root, &mut c.journal);
         Ok(())
     }
 
@@ -175,7 +198,29 @@ impl Store {
             return Err(e);
         }
         c.stamp = stamp(&root);
+        save_record(&root, &mut c.journal);
         Ok(report)
+    }
+}
+
+impl Drop for Store {
+    /// The server stops: the open turn closes and joins the record, so it isn't lost.
+    fn drop(&mut self) {
+        if let Some(c) = self.cache.as_mut() {
+            c.journal.end_turn(&c.ws);
+            save_record(&self.root, &mut c.journal);
+        }
+    }
+}
+
+/// Appends the journal's newly closed transactions to the project's record. A failure is logged, not returned:
+/// the change itself is saved, and the record is its history.
+fn save_record(root: &Path, journal: &mut Journal) {
+    if !journal.has_unsaved() {
+        return;
+    }
+    if let Err(e) = record::append(root, &journal.take_unsaved()) {
+        eprintln!("fc-mcp: could not save the operation record: {e}");
     }
 }
 

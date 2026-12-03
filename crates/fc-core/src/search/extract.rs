@@ -299,7 +299,7 @@ mod tests {
             vec![FieldKind::Title, FieldKind::Task, FieldKind::Caption, FieldKind::Description, FieldKind::Tag]
         );
         let message = Comment { text: "Too dark?".into(), ..Default::default() };
-        let thread = CommentThread { messages: vec![message], is_resolved: false };
+        let thread = CommentThread { messages: vec![message], is_resolved: false, anchor: None };
         let comment = doc.add_item(ItemKind::Comment(thread), v2(0.0, 0.0), v2(10.0, 10.0));
         assert_eq!(fields_of(doc.item(comment).unwrap()), vec![(FieldKind::Comment, "Too dark?".to_owned())]);
     }

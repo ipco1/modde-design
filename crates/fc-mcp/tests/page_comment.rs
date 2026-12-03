@@ -77,3 +77,26 @@ fn a_comment_thread_is_answered_resolved_and_reopened_over_mcp() {
     let ItemKind::Comment(saved) = session.item(board, thread).kind else { panic!("not a comment") };
     assert!(!saved.is_resolved, "reopened");
 }
+
+#[test]
+fn an_agent_review_comment_is_anchored_to_an_item_signed_and_follows_it() {
+    let mut session = Session::new();
+    let board = session.project();
+    let image = session.create(board, json!({ "Note": { "text": "Hero shot" } }));
+    let started = session.ok("comment_on_item", json!({ "board": board, "item": image, "text": "Too dark for the cover?" }));
+    let thread = started["items"][0].as_u64().unwrap();
+    let ItemKind::Comment(saved) = session.item(board, thread).kind else { panic!("not a comment") };
+    assert_eq!(saved.anchor, Some(image));
+    assert_eq!(saved.messages[0].posted.by, fc_core::Author::Agent { client: "kiro".into() }, "marked as the agent's");
+
+    let before = session.item(board, thread).transform.pos;
+    session.ok("items_move", json!({ "board": board, "moves": [{ "item": image, "pos": { "x": 500, "y": 40 } }] }));
+    let after = session.item(board, thread).transform.pos;
+    assert_ne!(before, after, "the thread follows its item");
+
+    session.ok("comment_anchor", json!({ "board": board, "item": thread }));
+    let ItemKind::Comment(saved) = session.item(board, thread).kind else { panic!("not a comment") };
+    assert_eq!(saved.anchor, None, "detached");
+    let error = session.fail("comment_on_item", json!({ "board": board, "item": thread, "text": "x" }));
+    assert!(error.contains("another comment"), "{error}");
+}

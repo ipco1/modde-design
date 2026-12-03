@@ -1,7 +1,7 @@
-//! Tools for comment cards (DR5.18).
+//! Tools for comment cards (DR5.18) and comments anchored to items (DR10.5.1, DR16.5.12).
 
 use super::{Tool, kind_tool};
-use fc_core::kinds::comment::{CommentAdd, CommentDelete, CommentEdit, CommentResolve};
+use fc_core::kinds::comment::{CommentAdd, CommentAnchor, CommentDelete, CommentEdit, CommentResolve, CommentStart};
 use fc_core::kinds::CommentCommand;
 
 pub(super) fn tools() -> Vec<Tool> {
@@ -10,6 +10,8 @@ pub(super) fn tools() -> Vec<Tool> {
         kind_tool!("comment_edit", Comment, CommentCommand::Edit, CommentEdit),
         kind_tool!("comment_delete", Comment, CommentCommand::Delete, CommentDelete),
         kind_tool!("comment_resolve", Comment, CommentCommand::Resolve, CommentResolve),
+        kind_tool!("comment_on_item", Comment, CommentCommand::Start, CommentStart),
+        kind_tool!("comment_anchor", Comment, CommentCommand::Anchor, CommentAnchor),
     ]
 }
 
@@ -20,5 +22,7 @@ pub(super) fn tool_name(cmd: &CommentCommand) -> &'static str {
         CommentCommand::Edit(_) => "comment_edit",
         CommentCommand::Delete(_) => "comment_delete",
         CommentCommand::Resolve(_) => "comment_resolve",
+        CommentCommand::Start(_) => "comment_on_item",
+        CommentCommand::Anchor(_) => "comment_anchor",
     }
 }

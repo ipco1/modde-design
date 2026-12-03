@@ -128,19 +128,7 @@ pub(super) fn tools() -> Vec<Tool> {
                 s.history(true)
             },
         },
-        Tool {
-            name: "history_list",
-            desc: Desc::Hand(
-                "Lists the recent transactions, newest first, like the History panel: who made each one (the user or \
-                 an agent), when, how many operations and which commands. Undone ones wait for a redo; the open one \
-                 may still grow.",
-            ),
-            schema: || schemars::schema_for!(NoArgs),
-            run: |s, args| {
-                parse::<NoArgs>(args)?;
-                s.history_list()
-            },
-        },
+        super::versions::history_list_tool(),
         Tool {
             name: "history_transaction_undo",
             desc: Desc::Schema("Undoes one transaction by id."),

@@ -414,12 +414,16 @@ impl Server {
         tools::to_json(report)
     }
 
-    /// `history_list`: the app's history when it runs, else the turns of this server since it loaded the project.
-    pub(crate) fn history_list(&mut self) -> Result<Value, String> {
-        if let Some(r) = self.live(&Request::History) {
-            return r;
+    /// `history_list`: the activity, newest first. When the app runs, its session's history (with what can be
+    /// undone) joined with the project's saved record; otherwise this server's history and the saved record.
+    pub(crate) fn history_list(&mut self, filter: &fc_core::journal::record::ActivityFilter) -> Result<Value, String> {
+        use fc_core::journal::{HistoryRow, record};
+        if let Some(live) = self.live(&Request::History) {
+            let session: Vec<HistoryRow> = serde_json::from_value(live?).map_err(|e| e.to_string())?;
+            let saved = record::read(self.root())?;
+            return tools::to_json(record::activity(session, saved.iter(), filter));
         }
-        tools::to_json(self.store.history()?)
+        tools::to_json(self.store.activity(filter)?)
     }
 
     /// `version_save`: the app's workspace when it runs, else the project on disk.

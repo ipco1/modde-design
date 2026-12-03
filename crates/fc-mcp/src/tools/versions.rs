@@ -1,10 +1,28 @@
 //! Tools for the version history (DR11.3): list, save, compare, restore and delete versions of the project folder.
 //! Versions live in `<project>/.history/`; the app also takes automatic ones (hourly while editing, before an
 //! agent's big turn, before a restore). Restoring isn't a `Command` (the version is on disk), like `history_undo`.
+//! `history_list` lives here too: the board activity, read from the project's saved operation record (DR10.8,
+//! DR16.4.6).
 
 use super::{Desc, NoArgs, Tool, parse, to_json};
+use fc_core::journal::record::ActivityFilter;
 use fc_core::remote::Request;
 use fc_core::versions::{self, VersionCompare, VersionDelete, VersionRestore, VersionSave};
+
+/// `history_list`: what changed, who and when, for this session and earlier ones (History › Changes).
+pub(super) fn history_list_tool() -> Tool {
+    Tool {
+        name: "history_list",
+        desc: Desc::Hand(
+            "Lists what changed in the project, newest first, like the History window's Changes tab: each              transaction with who made it (the user or an agent), when, which commands, and the boards and items it              changed. It reads the project's saved record, so it answers for earlier sessions too. Filter by period              (`since`, `until`: a UTC date `2026-12-01`, a date and time `2026-12-01T14:30`, or ms since the epoch),              by `author` (user, agents, one agent), by `kinds` of change and by `board`. `is_undoable` rows can be              undone with history_transaction_undo; undone ones wait for a redo; the open one may still grow.",
+        ),
+        schema: || schemars::schema_for!(ActivityFilter),
+        run: |server, args| {
+            let filter = parse::<ActivityFilter>(args)?;
+            server.history_list(&filter)
+        },
+    }
+}
 
 pub(super) fn tools() -> Vec<Tool> {
     vec![
