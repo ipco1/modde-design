@@ -290,6 +290,9 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Delete a space's card and keep the space (Delete; last card asks) | `board_card_remove` (or `items_delete` to trash the space too) | [x] |
 | Drop images, colours, fonts on a space's card | `board_copy_items` | [x] |
 | Another card of this space (Ctrl+D, card menu), link a space on another board | `item_create` `BoardShortcut` | [x] |
+| The mode switcher's list of the project's spaces, with "No card" on the ones no Draft board shows (a space's other pages are not spaces) | `space_list` (read; `cards`, `is_empty`, `frames`, `cover`; `workspace_tree` carries the same `space` summary) | [x] |
+| The picture on a space's card, versioned and kept on disk (redrawn when the space changes; text in the project's fonts; 3D layers drawn) | `space_preview_read` (read, MCP image; `version` changes whenever the space does) | [x] |
+| Restore a deleted space from its shortcut card's Restore button | `trash_restore` | [x] |
 
 ### Design mode (spec Requirement 6) and SVG export (Requirement 5)
 | Action (UI) | Tool | Status |

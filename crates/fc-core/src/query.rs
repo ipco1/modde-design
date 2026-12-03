@@ -8,6 +8,7 @@ use crate::wall;
 use crate::workspace::{BoardId, BoardKind, Workspace};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 
 mod page;
 pub use page::{MAX_PAGE_ITEMS, board_read_answer};
@@ -168,6 +169,15 @@ pub struct TreeNode {
     /// Ordered pages on a Design space root, including the original canvas.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub design_pages: Vec<crate::design_pages::DesignPage>,
+    /// On a design space (not one of its pages): how many cards show it on Draft, whether it is empty, its screens
+    /// and its cover. `space_list` lists these.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space: Option<crate::space_card::SpaceSummary>,
+    /// On a project: its design spaces that no board shows on a card any more (`board_card_remove`). The tree
+    /// follows the cards, so they are not in `children`. Open one with `board_open`, or give it a card again with
+    /// `item_create` `{"BoardShortcut": {"board": <space>}}`; `space_list` lists them with the others.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cardless_spaces: Vec<TreeNode>,
     pub children: Vec<TreeNode>,
     /// On a project: its documents outside any board (DR5.3.8). Their hidden board is not a child.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -179,23 +189,67 @@ fn is_pages_board(ws: &Workspace, board: BoardId) -> bool {
     ws.board(board).is_some_and(|found| found.kind == BoardKind::Pages)
 }
 
-/// Projects and the boards/folders inside them, like the sidebar.
+/// Projects and the boards/folders inside them, like the sidebar. A project also lists its design spaces that have
+/// no card (`TreeNode::cardless_spaces`): the sidebar can't show them, but an agent must be able to find them.
 pub fn workspace_tree(ws: &Workspace) -> Vec<TreeNode> {
-    fn node(ws: &Workspace, id: BoardId, depth: usize) -> Option<TreeNode> {
-        let b = ws.board(id)?;
-        let children = if depth > 64 { Vec::new() } else { ws.children(id).into_iter().filter(|c| !is_pages_board(ws, *c)).filter_map(|c| node(ws, c, depth + 1)).collect() };
-        let cards = b.doc.items.iter().filter(|i| !matches!(i.kind, ItemKind::Wall { .. }) && !i.is_hidden).count();
-        let status = b.project.as_ref().filter(|_| b.parent.is_none()).map(|info| info.status);
-        let documents = if b.parent.is_none() { crate::project_pages::documents(ws, id) } else { Vec::new() };
-        let design_pages = if b.kind == BoardKind::Design && !b.settings.page.is_child {
-            crate::design_pages::read(ws, id).unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-        let changed = b.changed.clone();
-        Some(TreeNode { id, name: b.name.clone(), kind: b.kind, cards, status, changed, design_pages, children, documents })
+    let draft_cards = crate::space_card::draft_card_counts(ws);
+    let mut tree: Vec<TreeNode> = ws.projects.iter().filter_map(|p| tree_node(ws, *p, 0, &draft_cards)).collect();
+    for project in &mut tree {
+        project.cardless_spaces = cardless_spaces(ws, project, &draft_cards);
     }
-    ws.projects.iter().filter_map(|p| node(ws, *p, 0)).collect()
+    tree
+}
+
+fn tree_node(ws: &Workspace, id: BoardId, depth: usize, draft_cards: &HashMap<BoardId, usize>) -> Option<TreeNode> {
+    let b = ws.board(id)?;
+    let children = if depth > 64 {
+        Vec::new()
+    } else {
+        let kids = ws.children(id).into_iter().filter(|c| !is_pages_board(ws, *c));
+        kids.filter_map(|c| tree_node(ws, c, depth + 1, draft_cards)).collect()
+    };
+    let cards = b.doc.items.iter().filter(|i| !matches!(i.kind, ItemKind::Wall { .. }) && !i.is_hidden).count();
+    let status = b.project.as_ref().filter(|_| b.parent.is_none()).map(|info| info.status);
+    let documents = if b.parent.is_none() { crate::project_pages::documents(ws, id) } else { Vec::new() };
+    let design_pages = if b.kind == BoardKind::Design && !b.settings.page.is_child {
+        crate::design_pages::read(ws, id).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let space = crate::space_card::summary(ws, id, draft_cards);
+    let changed = b.changed.clone();
+    Some(TreeNode {
+        id,
+        name: b.name.clone(),
+        kind: b.kind,
+        cards,
+        status,
+        changed,
+        design_pages,
+        space,
+        cardless_spaces: Vec::new(),
+        children,
+        documents,
+    })
+}
+
+/// The design spaces of `project` the tree below it doesn't reach, because no card opens them.
+fn cardless_spaces(ws: &Workspace, project: &TreeNode, draft_cards: &HashMap<BoardId, usize>) -> Vec<TreeNode> {
+    fn reached(node: &TreeNode, out: &mut HashSet<BoardId>) {
+        out.insert(node.id);
+        for child in &node.children {
+            reached(child, out);
+        }
+    }
+    let mut in_tree = HashSet::new();
+    reached(project, &mut in_tree);
+    ws.boards
+        .keys()
+        .copied()
+        .filter(|board| !in_tree.contains(board) && crate::space_card::is_space(ws, *board))
+        .filter(|board| ws.project_of(*board) == project.id)
+        .filter_map(|board| tree_node(ws, board, 0, draft_cards))
+        .collect()
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -310,5 +364,21 @@ mod tests {
         assert_eq!(v.path.iter().map(|c| c.id).collect::<Vec<_>>(), vec![p, a]);
         assert_eq!(board_search(&ws, "cell")[0].id, a);
         assert!(board_read(&ws, 99).is_none());
+    }
+
+    #[test]
+    fn the_tree_summarises_each_design_space_but_not_its_pages_or_other_boards() {
+        let mut ws = Workspace::default();
+        let project = ws.add_project("Manor");
+        let space = ws.add_child(project, "Screens", BoardKind::Design, V2::ZERO).unwrap();
+        let page = ws.add_design_page(space, "Page 2");
+        let tree = workspace_tree(&ws);
+        assert_eq!(tree[0].space, None, "a project is not a space");
+        let space_node = &tree[0].children[0];
+        assert_eq!(space_node.id, space);
+        let summary = crate::space_card::SpaceSummary { cards: 1, is_empty: true, frames: 0, cover: None };
+        assert_eq!(space_node.space, Some(summary), "its own card counts, and it holds nothing yet");
+        let page_node = space_node.children.iter().find(|node| node.id == page).expect("the page is under its space");
+        assert_eq!(page_node.space, None, "a page has no card of its own");
     }
 }

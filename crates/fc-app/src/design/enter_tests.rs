@@ -1,7 +1,9 @@
-//! Entering a design space (DR5.21.5) through the whole app frame, panels included: the first visit frames
-//! everything in it, later visits come back to the camera the user left there.
+//! Design spaces through the whole app frame, panels included: entering one (DR5.21.5: the first visit frames
+//! everything in it, later visits come back to the camera the user left there) and its card on the Draft board
+//! (DR5.21.3–4: the worker draws its picture, an edit marks it as updating, a space with nothing visible says empty).
 
 use crate::app::FrankApp;
+use crate::media::space_preview::Shown;
 use eframe::egui::{self, Pos2, Rect, vec2};
 use fc_core::kinds::frame::FrameCreate;
 use fc_core::{BoardId, BoardKind, Command, Id, command, v2};
@@ -60,6 +62,25 @@ impl AppHarness {
             *screen = self.app.dispatch(Command::FrameCreate(frame)).unwrap().items[0];
         }
         (space, screens)
+    }
+
+    /// Puts the Draft board's view on its cards, at 100 %, so they are on screen and drawn.
+    fn look_at_the_cards(&mut self) {
+        self.app.canvas.cam.zoom = 1.0;
+        self.app.canvas.cam.center_on(self.app.canvas.rect, v2(0.0, 0.0));
+        self.frames(2);
+    }
+
+    /// Runs frames, giving the render thread real time, until `space`'s card shows `wanted` (or five seconds pass).
+    fn wait_for_card(&mut self, space: BoardId, wanted: Shown) {
+        for _ in 0..500 {
+            if self.app.media.space_previews.shown(space) == wanted {
+                return;
+            }
+            self.frames(2);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("the card of space {space} shows {:?}, not {wanted:?}", self.app.media.space_previews.shown(space));
     }
 
     /// Whether `item` lies inside the canvas on screen.
@@ -157,4 +178,51 @@ fn the_mode_switch_opens_the_one_space_the_board_shows() {
     super::open_or_create_design_space(&mut harness.app);
     assert_eq!(harness.app.current, space);
     assert!(!harness.app.design_ui.space_list.is_open());
+}
+
+#[test]
+fn a_space_card_on_the_draft_board_gets_its_picture_and_shows_it_updating_after_an_edit() {
+    let mut harness = AppHarness::new("card-picture");
+    let (space, _) = harness.space_with_far_screens();
+    harness.look_at_the_cards();
+    harness.wait_for_card(space, Shown::Picture);
+
+    // The space changes while its card is on screen: the picture stays, marked, until the space settles.
+    let third = FrameCreate { board: space, pos: Some(v2(9_000.0, 3_000.0)), ..Default::default() };
+    harness.app.dispatch(Command::FrameCreate(third)).unwrap();
+    harness.frames(2);
+    assert_eq!(harness.app.media.space_previews.shown(space), Shown::Updating);
+}
+
+#[test]
+fn a_space_card_stays_a_picture_while_the_draft_board_around_it_changes() {
+    let mut harness = AppHarness::new("card-steady");
+    let (space, _) = harness.space_with_far_screens();
+    harness.look_at_the_cards();
+    harness.wait_for_card(space, Shown::Picture);
+    let note = fc_core::command::ItemCreate {
+        board: harness.app.current,
+        kind: fc_core::ItemKind::Note { text: "Moodboard".into() },
+        pos: Some(v2(900.0, 900.0)),
+        size: None,
+        name: None,
+        wall: None,
+        index: None,
+    };
+    for _ in 0..5 {
+        harness.app.dispatch(Command::ItemCreate(note.clone())).unwrap();
+        harness.frames(2);
+        let shown = harness.app.media.space_previews.shown(space);
+        assert_eq!(shown, Shown::Picture, "not Updating: the space itself is the same");
+    }
+}
+
+#[test]
+fn a_space_whose_layers_are_all_hidden_shows_its_empty_card() {
+    let mut harness = AppHarness::new("card-hidden");
+    let (space, screens) = harness.space_with_far_screens();
+    let hide = fc_core::layers::LayerHide { board: space, items: screens.to_vec(), is_hidden: true };
+    harness.app.dispatch(Command::Layer(fc_core::layers::LayerCommand::Hide(hide))).unwrap();
+    harness.look_at_the_cards();
+    harness.wait_for_card(space, Shown::Empty);
 }
