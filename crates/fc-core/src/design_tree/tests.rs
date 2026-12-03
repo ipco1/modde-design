@@ -216,3 +216,26 @@ fn design_move_with_a_slot_puts_the_items_next_to_a_sibling_in_its_parent_in_ord
     let frame = node(&tree, names["frame"]);
     assert_eq!(frame.children, vec![names["back"], names["one"], names["two"], names["front"]]);
 }
+#[test]
+fn design_section_and_slice_keep_editor_chrome_out_of_svg() {
+    let mut workspace = crate::Workspace::default();
+    let board = workspace.add_project("Design regions");
+    let apply = serde_json::from_value(serde_json::json!({"board": board, "ops": [
+        {"op": "insert", "node": {
+            "type": "section", "key": "section", "x": 0, "y": 0, "width": 200, "height": 200,
+            "children": [{"type": "frame", "key": "frame", "x": 10, "y": 20, "width": 25, "height": 30}]
+        }},
+        {"op": "insert", "node": {"type": "slice", "key": "slice", "x": 20, "y": 30, "width": 30, "height": 20}}
+    ]})).unwrap();
+    let stamp = crate::Stamp::now(crate::Author::User);
+    let command = crate::Command::Design(crate::design_tree::DesignCommand::Apply(apply));
+    let result = crate::command::apply(&mut workspace, &command, &stamp).unwrap();
+    let doc = &workspace.board(board).unwrap().doc;
+    let artboard = doc.item(result.names["frame"]).unwrap();
+    assert_eq!(artboard.frame, Some(result.names["section"]));
+    assert!(crate::kinds::frame::is_top_artboard(doc, artboard));
+    let crop = crate::export::svg::export(doc, &[result.names["slice"]], &|_| None).unwrap();
+    assert_eq!(crop.size, crate::v2(30.0, 20.0));
+    assert!(crop.svg.contains(r#"viewBox="20 30 30 20""#));
+    assert!(!crop.svg.contains(r#"width="200""#));
+}

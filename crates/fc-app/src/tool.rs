@@ -18,6 +18,8 @@ use eframe::egui::{self, Key};
 pub enum Tool {
     Select,
     Hand,
+    /// Design: scales the selected layers uniformly around an anchor.
+    Scale,
     Note,
     Wall,
     Board,
@@ -33,8 +35,14 @@ pub enum Tool {
     Draw,
     /// Design: drags out a frame (an artboard, `kinds/frame.rs`).
     Frame,
+    /// Design: drags a titled boundary around free-placed layers.
+    Section,
+    /// Design: drags out a named SVG export region.
+    Slice,
     /// Design: drags out a straight line, a two-point pen path.
     Line,
+    /// Design: drags out a line with an open arrowhead.
+    Arrow,
     /// Design: drags out a polygon (a triangle; more corners in the properties panel).
     Polygon,
     /// Design: drags out a five-pointed star.
@@ -68,6 +76,13 @@ pub const TOOLS: &[ToolInfo] = &[
         name: "Hand",
         key: Key::H,
         hint: "Drag to pan. Scroll pans, Ctrl+scroll zooms.",
+    },
+    ToolInfo {
+        tool: Tool::Scale,
+        icon: Icon::ArrowsOut,
+        name: "Scale",
+        key: Key::K,
+        hint: "Drag a corner to scale uniformly, or enter a factor and choose an anchor.",
     },
     ToolInfo {
         tool: Tool::Note,
@@ -147,11 +162,33 @@ pub const TOOLS: &[ToolInfo] = &[
         hint: "Drag to draw a frame, or pick a size (Desktop, Tablet, Phone) in the properties panel.",
     },
     ToolInfo {
+        tool: Tool::Section,
+        icon: Icon::SelectionAll,
+        name: "Section",
+        key: Key::S,
+        hint: "Drag a section around layers to organize them without clipping.",
+    },
+    // ponytail: Shift+E avoids Draft's S shortcut while keeping the export tool available from the keyboard.
+    ToolInfo {
+        tool: Tool::Slice,
+        icon: Icon::FrameCorners,
+        name: "Slice",
+        key: Key::E,
+        hint: "Drag an export area. Select it to export the artwork inside as SVG.",
+    },
+    ToolInfo {
         tool: Tool::Line,
         icon: Icon::LineSegment,
         name: "Line",
         key: Key::L,
         hint: "Drag to draw a straight line. Shift keeps it to 45° steps.",
+    },
+    ToolInfo {
+        tool: Tool::Arrow,
+        icon: Icon::ArrowUpRight,
+        name: "Arrow",
+        key: Key::L,
+        hint: "Drag from the arrow's tail to its tip. Shift keeps it to 45° steps.",
     },
     // ponytail: Figma gives polygons and stars no key; Y and J are free here. Ask the owner if others suit better.
     ToolInfo {
@@ -183,13 +220,17 @@ impl Tool {
             Tool::Note | Tool::Wall | Tool::Board | Tool::Text | Tool::Scene => true,
             Tool::Select
             | Tool::Hand
+            | Tool::Scale
             | Tool::Connect
             | Tool::Rect
             | Tool::Ellipse
             | Tool::Pen
             | Tool::Draw
             | Tool::Frame
+            | Tool::Section
+            | Tool::Slice
             | Tool::Line
+            | Tool::Arrow
             | Tool::Polygon
             | Tool::Star => false,
         }
@@ -197,7 +238,18 @@ impl Tool {
 
     /// Whether the tool belongs to Design mode only (it is on the Design toolbar and not in Draft's).
     pub fn is_design_only(self) -> bool {
-        matches!(self, Tool::Frame | Tool::Line | Tool::Polygon | Tool::Star)
+        matches!(self, Tool::Scale | Tool::Frame | Tool::Section | Tool::Slice | Tool::Line | Tool::Arrow | Tool::Polygon | Tool::Star)
+    }
+}
+
+impl ToolInfo {
+    pub fn shortcut(self) -> egui::KeyboardShortcut {
+        let modifiers = if matches!(self.tool, Tool::Arrow | Tool::Section | Tool::Slice) { egui::Modifiers::SHIFT } else { egui::Modifiers::NONE };
+        egui::KeyboardShortcut::new(modifiers, self.key)
+    }
+
+    pub fn key_label(self) -> String {
+        self.shortcut().format(&egui::ModifierNames::NAMES, false)
     }
 }
 
@@ -231,7 +283,7 @@ mod tests {
     #[test]
     fn every_tool_has_one_line_and_its_own_key() {
         let tools: HashSet<Tool> = TOOLS.iter().map(|info| info.tool).collect();
-        let keys: HashSet<_> = TOOLS.iter().map(|info| info.key).collect();
+        let keys: HashSet<_> = TOOLS.iter().map(|info| (info.key, info.shortcut().modifiers.shift)).collect();
         assert_eq!(tools.len(), TOOLS.len(), "a tool is listed twice");
         assert_eq!(keys.len(), TOOLS.len(), "two tools share a key");
         for info in TOOLS {

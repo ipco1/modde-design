@@ -106,7 +106,7 @@ fn tool_entry(info: &ToolInfo) -> Entry {
         id,
         name,
         group: Group::Tools,
-        defaults: vec![KeyboardShortcut::new(Modifiers::NONE, info.key)],
+        defaults: vec![info.shortcut()],
         kind: EntryKind::Tool(info.tool),
         maps: Maps { board: true, motion: false },
     }
@@ -117,6 +117,7 @@ pub fn tool_id_and_name(tool: Tool) -> (&'static str, &'static str) {
     match tool {
         Tool::Select => ("tool.select", "Select"),
         Tool::Hand => ("tool.hand", "Hand"),
+        Tool::Scale => ("tool.scale", "Scale"),
         Tool::Note => ("tool.note", "Note"),
         Tool::Wall => ("tool.wall", "Wall"),
         Tool::Board => ("tool.board", "Board"),
@@ -130,7 +131,10 @@ pub fn tool_id_and_name(tool: Tool) -> (&'static str, &'static str) {
         Tool::Ellipse => ("tool.ellipse", "Ellipse"),
         Tool::Pen => ("tool.pen", "Pen"),
         Tool::Frame => ("tool.frame", "Frame"),
+        Tool::Section => ("tool.section", "Section"),
+        Tool::Slice => ("tool.slice", "Slice"),
         Tool::Line => ("tool.line", "Line"),
+        Tool::Arrow => ("tool.arrow", "Arrow"),
         Tool::Polygon => ("tool.polygon", "Polygon"),
         Tool::Star => ("tool.star", "Star"),
     }

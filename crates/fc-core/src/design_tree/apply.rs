@@ -17,7 +17,7 @@ use super::spec::{
 use super::text;
 use crate::auto_layout::{AutoLayout, ChildLayout, Constraint, Direction, Distribution, FrameSizing, Place, Sizing};
 use crate::command::{CommandError, Outcome};
-use crate::kinds::frame::{self, Frame};
+use crate::kinds::frame::{self, Frame, FrameRole};
 use crate::kinds::{Icon, Polygon, icon};
 use crate::layers::LayerSlot;
 use crate::math::{V2, v2};
@@ -95,6 +95,7 @@ impl DesignCommand {
                 DesignOp::ComponentCreate(create) => named(&create.node),
                 DesignOp::FitFrame(fit) => named(&fit.node),
                 DesignOp::Insert(_)
+                | DesignOp::Arrow(_)
                 | DesignOp::Delete(_)
                 | DesignOp::Copy(_)
                 | DesignOp::ComponentCombine(_)
@@ -123,6 +124,7 @@ pub struct DesignApply {
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum DesignOp {
     Insert(InsertOp),
+    Arrow(super::arrow::ArrowOp),
     Update(UpdateOp),
     Move(MoveOp),
     Delete(DeleteOp),
@@ -306,6 +308,7 @@ fn describe(op: &DesignOp) -> String {
         NodeRef::Key(key) => key.clone(),
     };
     match op {
+        DesignOp::Arrow(_) => "draw arrow".into(),
         DesignOp::Insert(insert) => {
             let label = insert.node.key.clone().or(insert.node.props.name.clone()).unwrap_or_default();
             format!("insert {:?} {label:?}", insert.node.node_type).to_lowercase()
@@ -360,6 +363,16 @@ struct Run<'a> {
 impl Run<'_> {
     fn op(&mut self, op: &DesignOp) -> Result<()> {
         match op {
+            DesignOp::Arrow(arrow) => {
+                if self.created.len() >= MAX_NEW_NODES {
+                    return Err(format!("a batch may create at most {MAX_NEW_NODES} nodes"));
+                }
+                let id = super::arrow::insert(self.doc, arrow)?;
+                self.created.push(id);
+                if let Some(key) = &arrow.key {
+                    self.register(key, id)?;
+                }
+            }
             DesignOp::Insert(insert) => {
                 let holder = self.holder_from(insert.parent.as_ref())?;
                 self.insert(holder, insert.index, &insert.node)?;
@@ -488,7 +501,7 @@ impl Run<'_> {
         self.can_hold(id)?;
         let item = self.doc.item(id).expect("resolved");
         match item.kind {
-            ItemKind::Frame(_) => Ok(Holder::Frame(id)),
+            ItemKind::Frame(ref frame) if frame.role != FrameRole::Slice => Ok(Holder::Frame(id)),
             ItemKind::Group(_) => Ok(Holder::Group(id)),
             ref other => Err(format!("node {id} is a {}; only frames and groups hold nodes", other.label().to_lowercase())),
         }
@@ -573,8 +586,11 @@ impl Run<'_> {
             return Err(format!("one call creates at most {MAX_NEW_NODES} nodes"));
         }
         let kind = kind_for(spec)?;
+        if spec.node_type == NodeType::Slice && holder != Holder::Board {
+            return Err("slices must be on the page, not inside a layer".into());
+        }
         let can_hold =
-            matches!(spec.node_type, NodeType::Frame | NodeType::Group | NodeType::Component | NodeType::ComponentSet);
+            matches!(spec.node_type, NodeType::Frame | NodeType::Section | NodeType::Group | NodeType::Component | NodeType::ComponentSet);
         if !spec.children.is_empty() && !can_hold {
             return Err(format!("a {:?} node can't have children", spec.node_type).to_lowercase());
         }
@@ -719,6 +735,11 @@ impl Run<'_> {
     }
 
     fn move_node(&mut self, id: Id, holder: Holder, anchor: Anchor) -> Result<()> {
+        if holder != Holder::Board
+            && self.doc.item(id).is_some_and(|item| matches!(&item.kind, ItemKind::Frame(frame) if frame.role == FrameRole::Slice))
+        {
+            return Err("slices must be on the page, not inside a layer".into());
+        }
         if let Holder::Frame(target) | Holder::Group(target) = holder
             && self.is_under(target, id)
         {
@@ -831,6 +852,11 @@ impl Run<'_> {
         let origin = self.origin(holder);
         let palette = self.palette;
         let item = self.doc.item_mut(id).expect("resolved");
+        if matches!(&item.kind, ItemKind::Frame(frame) if !frame.role.is_artboard())
+            && (props.clip == Some(true) || props.layout.is_some() || props.columns.is_some() || props.rows.is_some())
+        {
+            return Err("sections and slices do not use clipping or auto layout".into());
+        }
         set_content(item, props, palette)?;
         set_typography(item, props, palette)?;
         set_style(item, props, palette)?;
@@ -902,6 +928,8 @@ fn kind_for(spec: &NodeSpec) -> Result<ItemKind> {
         NodeType::Frame | NodeType::Component | NodeType::Instance => {
             ItemKind::Frame(Frame { clips_content: props.clip.unwrap_or(true), ..Frame::default() })
         }
+        NodeType::Section => ItemKind::Frame(Frame::section()),
+        NodeType::Slice => ItemKind::Frame(Frame::slice()),
         NodeType::ComponentSet => ItemKind::Frame(Frame { clips_content: false, ..Frame::default() }),
         NodeType::Text => ItemKind::Text { text: String::new(), font_size: DEFAULT_FONT_SIZE },
         NodeType::Rect => ItemKind::Rect { radius: 0.0 },
@@ -943,7 +971,7 @@ fn design_style(node_type: NodeType, kind_style: &Style) -> Style {
     let clear = Rgba::TRANSPARENT;
     let (fill, text_color) = match node_type {
         NodeType::Frame | NodeType::Component | NodeType::Instance => (FRAME_FILL, INK),
-        NodeType::ComponentSet => (clear, INK),
+        NodeType::ComponentSet | NodeType::Section | NodeType::Slice => (clear, INK),
         NodeType::Rect | NodeType::Ellipse | NodeType::Polygon => (SHAPE_FILL, INK),
         NodeType::Icon => (INK, INK),
         NodeType::Text | NodeType::Group => (clear, INK),

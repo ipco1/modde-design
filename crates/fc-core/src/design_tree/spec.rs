@@ -15,6 +15,10 @@ use serde::{Deserialize, Serialize};
 pub enum NodeType {
     /// A box that holds other nodes, clips them and can lay them out (auto layout).
     Frame,
+    /// Titled, non-clipping free-placement container; its boundary is editor chrome.
+    Section,
+    /// Axis-aligned export region, never visible artwork and never a parent.
+    Slice,
     Text,
     Rect,
     Ellipse,
@@ -365,7 +369,7 @@ pub struct NodeSpec {
     pub key: Option<String>,
     #[serde(flatten)]
     pub props: NodeProps,
-    /// Child nodes, back to front (in auto layout: first to last). Frames and groups only.
+    /// Child nodes, back to front (in auto layout: first to last). Frames, sections and groups only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<NodeSpec>,
     /// What a `component`, `component_set` or `instance` node adds.

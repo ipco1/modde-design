@@ -313,7 +313,7 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
         .and_then(|pos| hit::hit_at(app, app.canvas.cam.to_world(rect, pos)));
 
     links::draw(app, &painter, rect);
-    items::draw(app, ui, &painter, rect, hovered);
+    items::draw(app, ui, &painter, rect, hovered, items::Chrome::Editor);
     template_preview::paint(app, &painter, rect);
     overlays::draw(app, ui, &painter, rect);
     agent_cursor::paint(app, ui.ctx(), &painter, rect);
@@ -342,7 +342,7 @@ pub fn show_presentation(app: &mut FrankApp, ui: &mut egui::Ui) -> egui::Respons
     camera::navigate(app, ui, &response, rect);
     view::refresh_index(app);
     links::draw(app, &painter, rect);
-    items::draw(app, ui, &painter, rect, None);
+    items::draw(app, ui, &painter, rect, None, items::Chrome::Artwork);
     response
 }
 
@@ -394,4 +394,9 @@ fn is_drawing_a_path(app: &FrankApp) -> bool {
 /// its message on the status line.
 pub fn emit(app: &mut FrankApp, cmd: Command) {
     let _ = app.dispatch(cmd);
+}
+
+pub fn begin_design_pencil(app: &mut FrankApp) {
+    app.canvas.draw.set_tool(draw_mode::DrawTool::Pencil);
+    app.set_tool(crate::tool::Tool::Draw);
 }

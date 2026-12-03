@@ -104,7 +104,10 @@ fn drawn_items<'a>(doc: &'a Document, items: Option<&[Id]>) -> Vec<&'a Item> {
         None => true,
         Some(set) => set.contains(&item.id) || item.parent.is_some_and(|wall| set.contains(&wall)),
     };
-    doc.items.iter().filter(|item| !item.is_hidden && is_wanted(item)).collect()
+    doc.items.iter().filter(|item| {
+        !item.is_hidden && is_wanted(item)
+            && !matches!(&item.kind, ItemKind::Frame(frame) if !frame.role.is_artboard())
+    }).collect()
 }
 
 /// Draws one item. Returns `false` for an image whose picture wasn't given.

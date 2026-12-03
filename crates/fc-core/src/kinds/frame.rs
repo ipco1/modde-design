@@ -37,6 +37,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 /// A frame's own data. Its title, fill and size are the item's.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Frame {
+    #[serde(default, skip_serializing_if = "FrameRole::is_artboard")]
+    pub role: FrameRole,
     /// Hide the parts of the items inside that fall outside the frame (Figma's "Clip content"). Default on.
     #[serde(default = "is_on")]
     pub clips_content: bool,
@@ -62,6 +64,7 @@ pub struct Frame {
 impl Default for Frame {
     fn default() -> Self {
         Frame {
+            role: FrameRole::Artboard,
             clips_content: true,
             layout: None,
             children: BTreeMap::new(),
@@ -69,6 +72,32 @@ impl Default for Frame {
             variable_mode: None,
             guides: Vec::new(),
         }
+    }
+}
+
+impl Frame {
+    pub fn section() -> Self {
+        // ponytail: sections reuse frame parent links for free placement and subtree transforms.
+        Self { role: FrameRole::Section, clips_content: false, ..Self::default() }
+    }
+
+    pub fn slice() -> Self {
+        Self { role: FrameRole::Slice, clips_content: false, ..Self::default() }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FrameRole {
+    #[default]
+    Artboard,
+    Section,
+    Slice,
+}
+
+impl FrameRole {
+    pub fn is_artboard(&self) -> bool {
+        *self == Self::Artboard
     }
 }
 
@@ -192,7 +221,7 @@ pub struct FrameUpdate {
 pub(crate) fn apply(doc: &mut Document, cmd: &FrameCommand) -> Result<Outcome, CommandError> {
     let item = cmd.item();
     let frame = match kind_mut(doc, item)? {
-        ItemKind::Frame(frame) => frame,
+        ItemKind::Frame(frame) if frame.role.is_artboard() => frame,
         other => return Err(wrong_kind(item, "frame", other)),
     };
     match cmd {
@@ -207,7 +236,28 @@ pub(crate) fn apply(doc: &mut Document, cmd: &FrameCommand) -> Result<Outcome, C
 
 /// Whether the item is a frame.
 pub fn is_frame(kind: &ItemKind) -> bool {
-    matches!(kind, ItemKind::Frame(_))
+    matches!(kind, ItemKind::Frame(frame) if frame.role != FrameRole::Slice)
+}
+
+pub fn is_artboard(kind: &ItemKind) -> bool {
+    matches!(kind, ItemKind::Frame(frame) if frame.role.is_artboard())
+}
+
+/// Sections organize artboards without making them nested artwork.
+pub fn is_top_artboard(doc: &Document, item: &crate::Item) -> bool {
+    if item.parent.is_some() || !is_artboard(&item.kind) {
+        return false;
+    }
+    let mut parent = crate::design_tree::tree_parent(item);
+    for _ in 0..MAX_DEPTH {
+        let Some(id) = parent else { return true };
+        let Some(container) = doc.item(id) else { return false };
+        if !matches!(&container.kind, ItemKind::Frame(frame) if frame.role == FrameRole::Section) {
+            return false;
+        }
+        parent = crate::design_tree::tree_parent(container);
+    }
+    false
 }
 
 /// The frame each item is directly inside (`Item::frame`), for every item inside one. Empty when the board has no
@@ -339,7 +389,9 @@ fn adopt_by_geometry(doc: &mut Document, was: &HashMap<Id, V2>) {
     };
     let mut changes: Vec<(Id, Option<Id>)> = Vec::new();
     for item in &doc.items {
-        if item.parent.is_some() || item.group.is_some() {
+        if item.parent.is_some() || item.group.is_some()
+            || matches!(&item.kind, ItemKind::Frame(frame) if frame.role == FrameRole::Slice)
+        {
             continue;
         }
         let is_new = !was.contains_key(&item.id);

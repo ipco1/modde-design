@@ -50,6 +50,10 @@ const MAX_RADIUS: f32 = 10_000.0;
 const NEW_STROKE_COLOR: fc_core::Rgba = fc_core::Rgba::rgb(0, 0, 0);
 
 pub(super) fn panel(app: &mut FrankApp, ui: &mut egui::Ui) {
+    if app.tool == Tool::Scale {
+        section(ui, "Scale", |ui| design::scale::controls(app, ui));
+        return;
+    }
     if app.tool == Tool::Frame || app.sel.items.is_empty() {
         frame_sizes_panel(app, ui);
         return;
@@ -127,6 +131,15 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
     let mode = design::variables::mode_of(app, id);
     let tokens = TokenContext { board, palette: &palette, mode };
     header(ui, item.kind.label(), item.name.trim(), |_| {});
+    if matches!(&item.kind, ItemKind::Frame(data) if !data.role.is_artboard()) {
+        section(ui, "Position", |ui| position_rows(ui, &item, board, frame, &mut commands));
+        section(ui, "Size", |ui| size_rows(ui, &item, board, &mut commands));
+        for command in commands {
+            canvas::emit(app, command);
+        }
+        export_section(app, ui);
+        return;
+    }
     component::section_for(app, ui, &item);
     // Order as Figma's UI3 (and the kit's G-03): Frame, Position, Layout, Appearance, Fill, Stroke, Effects.
     if let ItemKind::Frame(data) = &item.kind {
@@ -455,7 +468,11 @@ fn export_section(app: &mut FrankApp, ui: &mut egui::Ui) {
     section(ui, "Export", |ui| {
         wants_file = wide_button(ui, "Export as SVG…", true);
         wants_copy = wide_button(ui, "Copy as SVG", true);
-        wants_code = wide_button(ui, "Code…", app.sel.single().is_some());
+        if !app.sel.single().and_then(|id| app.doc.item(id)).is_some_and(|item| {
+            matches!(&item.kind, ItemKind::Frame(frame) if frame.role == fc_core::kinds::frame::FrameRole::Slice)
+        }) {
+            wants_code = wide_button(ui, "Code…", app.sel.single().is_some());
+        }
     });
     if wants_code {
         design::code_export::open(app);

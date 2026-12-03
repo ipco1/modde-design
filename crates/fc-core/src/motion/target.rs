@@ -13,7 +13,7 @@
 
 use super::composition::Composition;
 use crate::design_tree::{self, NodeRef, find};
-use crate::model::{Document, Id, ItemKind};
+use crate::model::{Document, Id};
 use std::collections::HashSet;
 
 /// Most nodes one operation names, so a `"**"` on a huge board can't stall the call.
@@ -112,11 +112,9 @@ pub fn is_composition_frame(doc: &Document, id: Id) -> bool {
     is_top_level_frame(doc, id) || doc.item(id).is_some_and(crate::components::is_main)
 }
 
-/// Whether `id` is a frame on the board itself (not inside another frame or group, not in a wall).
+/// Whether `id` is an artboard on the page, possibly organized inside a Section.
 pub fn is_top_level_frame(doc: &Document, id: Id) -> bool {
-    doc.item(id).is_some_and(|item| {
-        matches!(item.kind, ItemKind::Frame(_)) && item.parent.is_none() && design_tree::tree_parent(item).is_none()
-    })
+    doc.item(id).is_some_and(|item| crate::kinds::frame::is_top_artboard(doc, item))
 }
 
 /// The nodes `references` name inside `frame` (the frame itself included), each once, in layer order within each

@@ -197,6 +197,7 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Action (UI) | Tool | Status |
 |:--|:--|:--|
 | Create next (Shift/Ctrl+Enter), scale a selection, same size | `place_next`, `place_scale`, `place_match_size` | [x] |
+| Design Scale (K): scale from a chosen anchor by handle or factor | `place_scale` | [x] |
 | Select by kind or label | `items_find` (read) + `selection_set` | [x] |
 | Copy, cut, paste, paste style, paste outside text | `items_copy` (read), `items_paste`, `items_paste_style`, `items_paste_text`; a pasted URL in the app = `url_add` | [x] |
 | Synced copy, break the sync | `items_synced_copy`, `items_unsync` | [x] |
@@ -261,6 +262,12 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Line tool | `path_create` (two points) + `item_style` | [x] |
 | Layers panel: select, rename, lock | `selection_set` (live), `item_update` (`name`), `items_lock` | [x] |
 | Layers panel: hide/show, drag to reorder | `layer_hide`, `layer_move` | [x] |
+| Pages: list, add, rename, drag to reorder and open | `design_pages_read`, `design_page_create`, `design_page_rename`, `design_page_move`, `board_open` | [x] |
+| Assets: open the source page of local components | `design_pages_read`, `design_read`, `board_open` | [x] |
+| Draw a free-placement section around layers | `design_apply` (`section` insert and `move`) | [x] |
+| Draw a slice and export its page region | `design_apply` (`slice` insert), `export_svg`, `design_render` | [x] |
+| Draw an arrow on a design page | `design_apply` (`arrow`) | [x] |
+| Design Pencil and Comment tools | Existing `drawing_*` and `comment_*` tools | [x] |
 | Properties: X, Y, W, H, rotation, opacity; radius, font size; fill, stroke, text colour, font family and weight; align to frame | `item_transform`, `item_update`, `item_style` (`font_family`, `font_weight`), `arrange_align` | [x] |
 | Export as SVG…, Copy as ▸ SVG | `export_svg` (read-only; the file or clipboard is the caller's) | [x] |
 | Layers panel fold, scroll | — | UI-only: view state |
