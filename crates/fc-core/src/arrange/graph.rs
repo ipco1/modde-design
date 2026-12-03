@@ -6,8 +6,10 @@
 //!   still reads from its root. Items the root doesn't reach form further trees below it.
 //! - **Flow** follows the arrows from top to bottom: an item's row is one below its lowest predecessor (longest
 //!   path), rows are centred on each other, and items in a row are ordered by where their predecessors are, so
-//!   lines cross less. A cycle is broken at the item with the most arrows out and the fewest in (first in reading
-//!   order on a tie), so a loop back to the start keeps the start on top.
+//!   lines cross less. A walk that starts at the items nothing points at (in reading order) finds the arrows that
+//!   close a loop, such as "try again" back to an earlier step; those go back up and don't count for the rows, so
+//!   the steps before a loop keep their order. A group of items that only point at each other starts at the one
+//!   with the most arrows out and the fewest in, so a loop back to the start keeps the start on top.
 
 use super::{Placed, SequenceOrder, move_box_to, reading_order};
 use crate::math::{V2, v2};
@@ -184,16 +186,18 @@ fn post_order(start: usize, children: &[Vec<usize>]) -> Vec<usize> {
 /// centred on `origin`'s x.
 pub(super) fn flow(doc: &mut Document, placed: &[Placed], origin: V2, gap: f32, order: SequenceOrder) {
     let count = placed.len();
-    let edges = edges(doc, placed);
     let sequence = sequence(placed, order);
     let rank = rank_of(&sequence, count);
-    let row_of = rows(count, &edges, &sequence);
+    let edges = edges(doc, placed);
+    let going_back = back_edges(count, &edges, &sequence, &rank);
+    let forward: Vec<(usize, usize)> = edges.into_iter().filter(|edge| !going_back.contains(edge)).collect();
+    let row_of = rows(count, &forward, &sequence);
     let row_count = row_of.iter().copied().max().unwrap_or(0) + 1;
     let mut rows: Vec<Vec<usize>> = vec![Vec::new(); row_count];
     for &position in &sequence {
         rows[row_of[position]].push(position);
     }
-    reduce_crossings(&mut rows, &edges, count, &rank);
+    reduce_crossings(&mut rows, &forward, count, &rank);
     let between = level_gap(gap);
     let mut top = origin.y;
     for row in &rows {
@@ -209,8 +213,67 @@ pub(super) fn flow(doc: &mut Document, placed: &[Placed], origin: V2, gap: f32, 
     }
 }
 
-/// Each position's row: 0 for items nothing points at, otherwise one below the lowest predecessor. When only cycles
-/// are left, [`cycle_breaker`] picks the item that goes on as if nothing pointed at it.
+/// The arrows that close a loop: found by a depth first walk that follows arrows in reading order from the items
+/// nothing points at, then from whatever only a cycle reaches (the item with the most arrows out and the fewest in
+/// first). An arrow to an item still on the walk's path goes back to it. Without those arrows nothing points in a
+/// circle, so every item has a row.
+fn back_edges(count: usize, edges: &[(usize, usize)], sequence: &[usize], rank: &[usize]) -> HashSet<(usize, usize)> {
+    let mut successors = vec![Vec::new(); count];
+    let mut arrows_in = vec![0usize; count];
+    for &(from, to) in edges {
+        successors[from].push(to);
+        arrows_in[to] += 1;
+    }
+    for next in &mut successors {
+        next.sort_by_key(|to| rank[*to]);
+    }
+    let mut starts: Vec<usize> = sequence.iter().copied().filter(|at| arrows_in[*at] == 0).collect();
+    let mut inside_cycles: Vec<usize> = sequence.iter().copied().filter(|at| arrows_in[*at] > 0).collect();
+    // A stable sort, so equal scores keep reading order.
+    inside_cycles.sort_by_key(|at| std::cmp::Reverse(successors[*at].len() as i64 - arrows_in[*at] as i64));
+    starts.extend(inside_cycles);
+    let mut state = vec![Walk::New; count];
+    let mut going_back = HashSet::new();
+    for start in starts {
+        if state[start] != Walk::New {
+            continue;
+        }
+        state[start] = Walk::OnPath;
+        // Each entry is an item on the path and how many of its arrows the walk has taken.
+        let mut path = vec![(start, 0usize)];
+        while let Some((node, taken)) = path.last_mut() {
+            let node = *node;
+            let Some(&to) = successors[node].get(*taken) else {
+                state[node] = Walk::Done;
+                path.pop();
+                continue;
+            };
+            *taken += 1;
+            match state[to] {
+                Walk::New => {
+                    state[to] = Walk::OnPath;
+                    path.push((to, 0));
+                }
+                Walk::OnPath => {
+                    going_back.insert((node, to));
+                }
+                Walk::Done => {}
+            }
+        }
+    }
+    going_back
+}
+
+/// Where a depth first walk has been to an item.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Walk {
+    New,
+    OnPath,
+    Done,
+}
+
+/// Each position's row: 0 for items nothing points at, otherwise one below the lowest predecessor. `edges` must not
+/// go in a circle (see [`back_edges`]).
 fn rows(count: usize, edges: &[(usize, usize)], sequence: &[usize]) -> Vec<usize> {
     let mut successors = vec![Vec::new(); count];
     let mut waiting = vec![0usize; count];
@@ -219,45 +282,18 @@ fn rows(count: usize, edges: &[(usize, usize)], sequence: &[usize]) -> Vec<usize
         waiting[to] += 1;
     }
     let mut row = vec![0usize; count];
-    let mut done = vec![false; count];
     let mut ready: Vec<usize> = sequence.iter().copied().filter(|at| waiting[*at] == 0).collect();
     ready.reverse();
-    let mut finished = 0;
-    while finished < count {
-        let Some(node) = ready.pop().or_else(|| cycle_breaker(sequence, &successors, &waiting, &done)) else { break };
-        if done[node] {
-            continue;
-        }
-        done[node] = true;
-        finished += 1;
+    while let Some(node) = ready.pop() {
         for &next in &successors[node] {
-            if done[next] {
-                continue;
-            }
             row[next] = row[next].max(row[node] + 1);
-            waiting[next] = waiting[next].saturating_sub(1);
+            waiting[next] -= 1;
             if waiting[next] == 0 {
                 ready.push(next);
             }
         }
     }
     row
-}
-
-/// The item not yet placed with the most arrows to unplaced items minus arrows still waiting on it; the first in
-/// `sequence` on a tie.
-fn cycle_breaker(sequence: &[usize], successors: &[Vec<usize>], waiting: &[usize], done: &[bool]) -> Option<usize> {
-    let score = |at: usize| {
-        let out = successors[at].iter().filter(|next| !done[**next]).count() as i64;
-        out - waiting[at] as i64
-    };
-    let mut best: Option<usize> = None;
-    for &at in sequence.iter().filter(|at| !done[**at]) {
-        if best.is_none_or(|current| score(at) > score(current)) {
-            best = Some(at);
-        }
-    }
-    best
 }
 
 /// Reorders each row by the mean place of its neighbours in the row above (sweeping down) and below (sweeping up).
@@ -300,4 +336,85 @@ fn sort_by_neighbours(row: &mut [usize], neighbours: &[Vec<usize>], place: &[f32
         around.iter().map(|other| place[*other]).sum::<f32>() / around.len() as f32
     };
     row.sort_by(|a, b| key(*a).total_cmp(&key(*b)).then(rank[*a].cmp(&rank[*b])));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The rows of items `0..count`, listed in reading order, joined by `edges`, and the arrows that go back.
+    fn rows_of(count: usize, edges: &[(usize, usize)]) -> (Vec<usize>, HashSet<(usize, usize)>) {
+        let sequence: Vec<usize> = (0..count).collect();
+        let rank = rank_of(&sequence, count);
+        let going_back = back_edges(count, edges, &sequence, &rank);
+        let forward: Vec<(usize, usize)> = edges.iter().copied().filter(|edge| !going_back.contains(edge)).collect();
+        (rows(count, &forward, &sequence), going_back)
+    }
+
+    #[test]
+    fn arrows_that_go_in_no_circle_are_all_followed_and_none_goes_back() {
+        // 0 -> 1 -> 3, 0 -> 2 -> 3, 3 -> 4: a diamond with a tail.
+        let (rows, going_back) = rows_of(5, &[(0, 1), (0, 2), (1, 3), (2, 3), (3, 4)]);
+        assert!(going_back.is_empty());
+        assert_eq!(rows, vec![0, 1, 1, 2, 3]);
+    }
+
+    #[test]
+    fn a_retry_loop_is_the_arrow_that_goes_back_and_the_steps_before_it_keep_their_order() {
+        // 0 brief -> 1 scout -> 2 permit -> 3 pick another place -> back to 1; 2 -> 4 shoot -> 5 cut.
+        let (rows, going_back) = rows_of(6, &[(0, 1), (1, 2), (2, 3), (3, 1), (2, 4), (4, 5)]);
+        assert_eq!(going_back, HashSet::from([(3, 1)]));
+        assert_eq!(rows, vec![0, 1, 2, 3, 3, 4]);
+    }
+
+    #[test]
+    fn a_loop_back_to_the_very_first_item_keeps_it_on_top() {
+        let (rows, going_back) = rows_of(3, &[(0, 1), (1, 2), (2, 0)]);
+        assert_eq!(going_back, HashSet::from([(2, 0)]));
+        assert_eq!(rows, vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn items_that_only_point_at_each_other_start_at_the_one_with_most_arrows_out() {
+        // Nothing points at no one: 3 points at 0 and 1 and is pointed at by 2, so it starts the walk.
+        let (rows, going_back) = rows_of(4, &[(0, 2), (1, 2), (2, 3), (3, 0), (3, 1)]);
+        assert_eq!(going_back, HashSet::from([(2, 3)]));
+        assert_eq!(rows, vec![1, 1, 2, 0]);
+    }
+
+    #[test]
+    fn two_separate_groups_are_each_laid_out_from_their_own_start() {
+        let (rows, going_back) = rows_of(5, &[(0, 1), (1, 0), (2, 3), (3, 4)]);
+        assert_eq!(going_back, HashSet::from([(1, 0)]));
+        assert_eq!(rows, vec![0, 1, 0, 1, 2]);
+    }
+
+    /// A deterministic stream of numbers for the property test below.
+    fn next_number(state: &mut u64) -> usize {
+        *state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (*state >> 33) as usize
+    }
+
+    #[test]
+    fn on_any_graph_every_arrow_goes_down_or_is_one_that_goes_back() {
+        let mut state = 7_u64;
+        for round in 0..300 {
+            let count = 2 + round % 30;
+            let arrow_count = next_number(&mut state) % (count * 3);
+            let mut edges = Vec::new();
+            for _ in 0..arrow_count {
+                let (from, to) = (next_number(&mut state) % count, next_number(&mut state) % count);
+                if from != to && !edges.contains(&(from, to)) {
+                    edges.push((from, to));
+                }
+            }
+            let (rows, going_back) = rows_of(count, &edges);
+            assert_eq!(rows.len(), count);
+            for edge in &edges {
+                let goes_down = rows[edge.1] > rows[edge.0];
+                assert!(goes_down || going_back.contains(edge), "round {round}: {edge:?} in {edges:?} gives {rows:?}");
+            }
+            assert!(going_back.iter().all(|edge| edges.contains(edge)), "round {round}");
+        }
+    }
 }
